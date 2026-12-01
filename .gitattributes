@@ -1,0 +1,4 @@
+# Godot doporučuje LF konce řádků i na Windows
+* text=auto eol=lf
+*.wav binary
+*.png binary

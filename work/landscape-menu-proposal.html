@@ -1,0 +1,100 @@
+<style>
+#landscape-menu-proposal { font-family:system-ui,sans-serif; color:light-dark(#4d6343,#e5e5ce); --grass:light-dark(#bfdc9a,#6d8658); --floor:light-dark(#a4c184,#536c43); --leaf:light-dark(#6f9657,#72955e); --leaf-light:light-dark(#8eaf6d,#8ba770); --wood:light-dark(#896c4b,#b29670); --field:light-dark(#dec47e,#a98e51); --furrow:light-dark(#c2a258,#d1b67c); --cream:light-dark(#fff6df,#333e2e); --panel:light-dark(#f2e8ce,#3c4834); --selected:light-dark(#d5e5ba,#506640); --ink:light-dark(#4d6343,#e5e5ce); --bed:light-dark(#d6c8ab,#aa9e88); --tie:light-dark(#9e6e45,#8d684c); --rail:light-dark(#625b5c,#ded1b9); }
+#landscape-menu-proposal .preview { position:relative; min-height:368px; overflow:hidden; border-radius:16px; background:var(--grass); }
+#landscape-menu-proposal .terrain { display:block; width:100%; height:270px; }
+#landscape-menu-proposal .tools { position:absolute; bottom:12px; left:12px; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; width:min(302px,calc(100% - 24px)); padding:6px; box-sizing:border-box; border-radius:18px; background:var(--panel); }
+#landscape-menu-proposal button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; min-height:68px; min-width:0; padding:6px 4px; font:400 14px system-ui,sans-serif; color:var(--ink); border:2px solid transparent; border-radius:12px; background:var(--cream); }
+#landscape-menu-proposal button[aria-pressed="true"] { background:var(--selected); border-color:light-dark(#608450,#a0bd83); }
+#landscape-menu-proposal button:focus-visible { outline:3px solid var(--ink); outline-offset:2px; }
+#landscape-menu-proposal button svg { width:25px; height:25px; }
+#landscape-menu-proposal button .icon { font-style:normal; font-size:25px; line-height:28px; }
+#landscape-menu-proposal button:disabled { opacity:.45; }
+#landscape-menu-proposal .tool-label { display:flex; gap:3px; align-items:center; }
+#landscape-menu-proposal [data-tool="terrain"] { position:relative; }
+#landscape-menu-proposal .chevron { position:absolute; right:6px; top:4px; font-size:12px; }
+#landscape-menu-proposal .tool-label svg { width:12px; height:12px; }
+#landscape-menu-proposal .picker { position:absolute; left:clamp(8px,calc(100% - 244px),164px); bottom:106px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; width:228px; padding:8px; border-radius:18px; box-sizing:border-box; background:var(--panel); box-shadow:0 5px 14px #0002; }
+#landscape-menu-proposal .picker[hidden] { display:none; }
+#landscape-menu-proposal .picker button { min-height:74px; }
+#landscape-menu-proposal .picker [data-biome="forest"] > svg { color:light-dark(#597b44,#b2ce94); }
+#landscape-menu-proposal .picker [data-biome="field"] > svg { color:light-dark(#95732b,#e0c175); }
+@media(max-width:400px) { #landscape-menu-proposal .preview { min-height:344px; } #landscape-menu-proposal .terrain { height:246px; } }
+</style>
+<div id="landscape-menu-proposal">
+  <div class="preview" aria-label="Návrh: nabídka krajiny nad hlavní lištou" lang="cs">
+    <svg class="terrain" viewBox="0 0 736 270" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Koleje vedou průsekem v lese a pokračují přes pole. Stromy a obilí ponechávají kolem trati volné místo.">
+      <defs>
+        <pattern id="lmp-crops" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)">
+          <rect width="14" height="14" fill="var(--field)"/>
+          <path d="M4 0v14M9 0v14" stroke="var(--furrow)" stroke-width="1.4" fill="none"/>
+        </pattern>
+        <g id="lmp-tree">
+          <ellipse cx="3" cy="15" rx="16" ry="8" fill="var(--wood)" opacity=".16"/>
+          <path d="M0 4v14" stroke="var(--wood)" stroke-width="6" stroke-linecap="round"/>
+          <circle cx="-8" cy="-4" r="13" fill="var(--leaf)"/>
+          <circle cx="9" cy="-5" r="14" fill="var(--leaf)"/>
+          <circle cx="0" cy="-13" r="15" fill="var(--leaf-light)"/>
+        </g>
+      </defs>
+      <path d="M68 44C106 10 166 20 190 42C236 17 301 47 292 91C320 124 297 194 262 213C204 235 162 222 123 229C58 229 34 189 50 144C29 99 34 60 68 44Z" fill="var(--floor)"/>
+      <path d="M416 53Q420 31 444 34L673 51Q694 54 690 75L666 220Q661 239 639 234L423 213Q404 208 407 184Z" fill="url(#lmp-crops)"/>
+      <path d="M24 154C170 197 247 191 346 154S546 133 714 183" fill="none" stroke="var(--grass)" stroke-width="72" stroke-linecap="round"/>
+      <use href="#lmp-tree" transform="translate(86 90)"/>
+      <use href="#lmp-tree" transform="translate(133 77) scale(.9)"/>
+      <use href="#lmp-tree" transform="translate(180 91)"/>
+      <use href="#lmp-tree" transform="translate(230 80) scale(.9)"/>
+      <use href="#lmp-tree" transform="translate(269 109) scale(.8)"/>
+      <use href="#lmp-tree" transform="translate(97 242) scale(.86)"/>
+      <use href="#lmp-tree" transform="translate(147 250) scale(.94)"/>
+      <use href="#lmp-tree" transform="translate(202 250)"/>
+      <use href="#lmp-tree" transform="translate(254 239) scale(.85)"/>
+      <path d="M24 154C170 197 247 191 346 154S546 133 714 183" fill="none" stroke="var(--bed)" stroke-width="32" stroke-linecap="round"/>
+      <path d="M24 154C170 197 247 191 346 154S546 133 714 183" fill="none" stroke="var(--tie)" stroke-width="28" stroke-dasharray="5 15"/>
+      <path d="M24 146C170 189 247 183 346 146S546 125 714 175M24 162C170 205 247 199 346 162S546 141 714 191" fill="none" stroke="var(--rail)" stroke-width="2.5"/>
+    </svg>
+    <div class="picker" role="group" aria-label="Typ krajiny">
+      <button type="button" class="cursor-interaction" data-biome="forest" aria-pressed="true"><i class="icon" data-lucide="trees" aria-hidden="true">🌲</i>Les</button>
+      <button type="button" class="cursor-interaction" data-biome="field" aria-pressed="false"><i class="icon" data-lucide="wheat" aria-hidden="true">🌾</i>Pole</button>
+      <button type="button" class="cursor-interaction" data-biome="meadow" aria-pressed="false"><i class="icon" data-lucide="flower-2" aria-hidden="true">🌼</i>Louka</button>
+    </div>
+    <div class="tools" role="group" aria-label="Výřez hlavní lišty">
+      <button type="button" class="cursor-interaction" data-tool="track" aria-pressed="false"><i class="icon" data-lucide="train-track" aria-hidden="true">🛤️</i>Koleje</button>
+      <button type="button" class="cursor-interaction" data-tool="train" aria-pressed="false"><i class="icon" data-lucide="train-front" aria-hidden="true">🚂</i>Vlak</button>
+      <button type="button" class="cursor-interaction" data-tool="terrain" aria-pressed="true" aria-expanded="true" aria-label="Krajina: Les, výběr typu krajiny"><i class="icon" data-lucide="paintbrush" aria-hidden="true">🖌️</i><span class="tool-label">Krajina</span><span class="chevron" aria-hidden="true">▴</span></button>
+      <button type="button" data-undo aria-label="Zpět" disabled><i class="icon" data-lucide="undo-2" aria-hidden="true">↶</i>Zpět</button>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('landscape-menu-proposal');
+  const picker = root.querySelector('.picker');
+  const trigger = root.querySelector('[data-tool="terrain"]');
+  const labels = {forest:'Les',field:'Pole',meadow:'Louka'};
+  const saved = window.openai?.widgetState;
+  const state = {biome: labels[saved?.modelContent?.biome] ? saved.modelContent.biome : 'forest', tool:'terrain', open:true};
+  function render() {
+    picker.hidden = !state.open;
+    trigger.setAttribute('aria-expanded', String(state.open));
+    trigger.setAttribute('aria-label', 'Krajina: ' + labels[state.biome] + ', výběr typu krajiny');
+    root.querySelectorAll('[data-biome]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.biome === state.biome)));
+    root.querySelectorAll('[data-tool]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.tool === state.tool)));
+  }
+  function remember() {
+    window.openai?.setWidgetState?.({modelContent:{biome:state.biome},privateContent:{open:state.open}})?.catch(() => {});
+  }
+  root.querySelectorAll('[data-biome]').forEach(button => button.addEventListener('click', () => {
+    state.biome = button.dataset.biome; state.open = false; state.tool = 'terrain'; render(); remember();
+  }));
+  trigger.addEventListener('click', () => { state.open = !state.open; state.tool = 'terrain'; render(); remember(); });
+  root.querySelectorAll('[data-tool]:not([data-tool="terrain"])').forEach(button => button.addEventListener('click', () => { state.tool = button.dataset.tool; state.open = false; render(); }));
+  root.querySelector('.terrain').addEventListener('click', () => { state.open = false; render(); });
+  root.addEventListener('keydown', event => { if (event.key === 'Escape') { state.open = false; render(); trigger.focus(); } });
+  window.addEventListener('openai:set_globals', event => {
+    const next = event.detail?.globals?.widgetState;
+    if (labels[next?.modelContent?.biome]) { state.biome = next.modelContent.biome; render(); }
+  });
+  render();
+  if (globalThis.lucide) globalThis.lucide.createIcons();
+})();
+</script>

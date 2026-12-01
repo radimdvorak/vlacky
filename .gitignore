@@ -1,0 +1,16 @@
+# Godot 4
+.godot/
+/android/
+
+# Exporty a podpisové klíče
+/build/
+*.apk
+*.aab
+*.keystore
+export_credentials.cfg
+*.jks
+*.private.pem
+/addons/android_updates/bin/
+/tools/android-plugin/work/
+/addons/sentry/
+/diagnostics/Sentry-LICENSE.txt

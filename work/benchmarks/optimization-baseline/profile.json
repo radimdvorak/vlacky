@@ -1,0 +1,29 @@
+﻿[
+    {
+        "case":  "fixed_traffic",
+        "features_ms_mean":  0.09,
+        "frame_ms_max":  35.424,
+        "frame_ms_mean":  29.68,
+        "frame_ms_p95":  33.357,
+        "samples":  180,
+        "traffic_ms_mean":  2.79,
+        "trains_ms_mean":  1.05
+    },
+    {
+        "bytes":  129203,
+        "capture_ms":  11.158,
+        "case":  "save_parts",
+        "encode_ms":  14.113,
+        "valid":  true,
+        "validate_ms":  34.706
+    },
+    {
+        "case":  "switch_passage",
+        "frame_ms_max":  34.651,
+        "frame_ms_mean":  32.62,
+        "frame_ms_p95":  33.714,
+        "samples":  210,
+        "trains_ms_max":  2.347,
+        "transitions":  4
+    }
+]

@@ -1,0 +1,191 @@
+extends Node
+## Little helpers at a station that sends trains off by itself and has its helper
+## badge switched on. When a train stops there, the passengers in its wagons get off
+## one after another onto the platform; then the people and animals standing on the
+## platform board the empty wagons. Everyone walks, the train waits for them, and
+## whatever the child does by hand (stopping the train, carrying someone) wins.
+const STEP_GAP := 0.55
+const WALK_SPEED := 60.0
+var world
+var _visits: Array = []
+var _counter := 0
+
+
+## A bus has stopped at a bus stop: people waiting there who wish to ride to another
+## stop board it, and passengers whose goal this is get off.
+func arrive_bus(bus: Node2D, stop: Node2D) -> void:
+	if not _has_trip_business(bus, stop): return
+	for visit in _visits.duplicate():
+		if visit.station == stop: _finish(visit)
+	_counter += 1
+	_visits.append({"train": bus, "station": stop, "phase": "alight", "wait": 0.7, "id": _counter, "reserved": [], "walkers": [], "held": false, "full": false})
+
+
+## A train has just stopped at `station`: starts a visit.
+func arrive(train: Node2D, station: Node2D) -> void:
+	var full: bool = station.helpers and station.automatic_departure
+	if not full and not _has_trip_business(train, station): return
+	for visit in _visits.duplicate():
+		if visit.station == station: _finish(visit)
+	_counter += 1
+	_visits.append({"train": train, "station": station, "phase": "alight", "wait": 0.7, "id": _counter, "reserved": [], "walkers": [], "held": false, "full": full})
+
+
+func _process(delta: float) -> void:
+	if _visits.is_empty() or world.simulation_paused: return
+	for visit in _visits.duplicate():
+		if not _step(visit, delta): _finish(visit)
+
+
+## Ends a visit and lets the train go on if it was kept waiting for it.
+func _finish(visit: Dictionary) -> void:
+	_visits.erase(visit)
+	if visit.held and is_instance_valid(visit.train): visit.train.release_loading()
+	visit.held = false
+
+
+## Advances one visit; false when it is over or cancelled.
+func _step(visit: Dictionary, delta: float) -> bool:
+	var train: Node2D = visit.train
+	var station: Node2D = visit.station
+	if not is_instance_valid(train) or not is_instance_valid(station) or (station not in world._all_stations() and station not in world._features): return false
+	# A stop by hand, or a vehicle that has left, ends the visit.
+	if _is_bus(train):
+		if train.waiting_stop != station: return false
+	elif not train.stopped or train._waiting_station != station or (visit.full and not station.helpers): return false
+	# The train waits while anyone is still on the way (one hold per visit, so a figure
+	# that disappears on the way can never keep the train for good).
+	visit.walkers = visit.walkers.filter(func(item) -> bool: return is_instance_valid(item) and item.is_moving())
+	var walking: bool = not visit.walkers.is_empty()
+	if walking != visit.held:
+		visit.held = walking
+		if walking: train.hold_for_loading()
+		else: train.release_loading()
+	visit.wait -= delta
+	if visit.wait > 0.0: return true
+	if visit.phase == "alight":
+		var wagon = _wagon_with_passenger(train, visit)
+		if wagon != null and _alight(visit, wagon): visit.wait = STEP_GAP
+		else:
+			visit.phase = "board"
+			visit.wait = 0.9
+		return true
+	if walking: return true
+	var pair: Dictionary = _next_boarding(visit)
+	if pair.is_empty(): return false
+	_board(visit, pair.item, pair.wagon)
+	visit.wait = STEP_GAP
+	return true
+
+
+func _is_bus(vehicle) -> bool:
+	return "seats" in vehicle
+
+
+## The places of a vehicle that carry a passenger: the wagons of a train, the seats of a bus.
+func _carriers(vehicle) -> Array:
+	return vehicle.seats if _is_bus(vehicle) else vehicle.cars.slice(1)
+
+
+func _is_character(item) -> bool:
+	return is_instance_valid(item) and "character_kind" in item and not item.character_kind.is_empty()
+
+
+func _wagon_with_passenger(train: Node2D, visit: Dictionary):
+	for carrier in _carriers(train):
+		var item = carrier.load_item
+		if _is_character(item) and item.visible and (visit.full or item.trip_to == visit.station or (_is_bus(train) and not is_instance_valid(item.trip_to))): return carrier
+	return null
+
+
+## A figure on the platform that wishes to ride to a station this train serves.
+func _trip_ready(item, train: Node2D, station: Node2D) -> bool:
+	if not _is_character(item) or not is_instance_valid(item.trip_to) or item.trip_to == station: return false
+	if _is_bus(train): return item.trip_to.kind in ["bus_stop", "bus_terminal"] and world._traffic.stops_connected(station, item.trip_to)
+	return item.trip_to in train._stations
+
+
+## Whether somebody arrives here or waits to ride, so a visit is worth starting.
+func _has_trip_business(train: Node2D, station: Node2D) -> bool:
+	for carrier in _carriers(train):
+		var item = carrier.load_item
+		if _is_character(item) and (item.trip_to == station or (_is_bus(train) and not is_instance_valid(item.trip_to))): return true
+	for child in station.get_children():
+		if _trip_ready(child, train, station): return true
+	return false
+
+
+## Lets the passenger of `wagon` step out onto a free place of the platform.
+func _alight(visit: Dictionary, wagon: Node2D) -> bool:
+	var station: Node2D = visit.station
+	var spot = _free_spot(station)
+	if spot == null: return false
+	var item = wagon.load_item
+	wagon.load_item = null
+	item.arrived = item.trip_to == station or (_is_bus(visit.train) and not is_instance_valid(item.trip_to))
+	item.trip_to = null
+	item.helper_visit = visit.id
+	item.place(station, station.to_local(item.global_position), false)
+	var from: Vector2 = item.position
+	item.walk_to(spot, clampf(from.distance_to(spot) / WALK_SPEED, 0.5, 1.6), func() -> void:
+		if is_instance_valid(item): item.hop())
+	visit.walkers.append(item)
+	return true
+
+
+## A free place on the platform, or null when it is full.
+func _free_spot(station: Node2D):
+	var taken: Array[Vector2] = []
+	for child in station.get_children():
+		if "character_kind" in child and child.visible: taken.append(child.saved_position())
+	for spot in station.helper_spots():
+		if taken.all(func(other: Vector2) -> bool: return other.distance_to(spot) >= 18.0): return spot
+	return _free_place(station, taken)
+
+
+## Every marked place is taken: any free place on the platform will do, so that a
+## passenger still gets off where it wants to be.
+func _free_place(station: Node2D, taken: Array[Vector2]):
+	for spot in station.helper_spots():
+		for offset in [Vector2(-22, 0), Vector2(22, 0), Vector2(0, -20), Vector2(0, 20), Vector2(-20, -18), Vector2(20, 18)]:
+			var candidate: Vector2 = spot + offset
+			if not station.platform_hit_test(station.to_global(candidate)): continue
+			if taken.all(func(other: Vector2) -> bool: return other.distance_to(candidate) >= 18.0): return candidate
+	return null
+
+
+## The person or animal standing on the platform closest to an empty wagon, with that wagon.
+func _next_boarding(visit: Dictionary) -> Dictionary:
+	var station: Node2D = visit.station
+	var train: Node2D = visit.train
+	var best: Dictionary = {}
+	var nearest := INF
+	for child in station.get_children():
+		if not _is_character(child) or not child.visible or child.is_moving() or child == world._dragged_cargo: continue
+		if not child.play_slot.is_empty() or child.helper_visit == visit.id or not station.platform_hit_test(child.global_position): continue
+		if not visit.full and not _trip_ready(child, train, station): continue
+		for wagon in _carriers(train):
+			if wagon.load_item != null or wagon in visit.reserved: continue
+			var distance: float = child.global_position.distance_to(wagon.global_position)
+			if distance < nearest:
+				nearest = distance
+				best = {"item": child, "wagon": wagon}
+	return best
+
+
+## Sends the figure walking to the wagon; the train waits until it is aboard.
+func _board(visit: Dictionary, item: Node2D, wagon: Node2D) -> void:
+	var station: Node2D = visit.station
+	var train: Node2D = visit.train
+	visit.reserved.append(wagon)
+	item.arrived = false
+	var target: Vector2 = station.to_local(wagon.global_position)
+	item.walk_to(target, clampf(item.position.distance_to(target) / WALK_SPEED, 0.5, 1.8), func() -> void:
+		if not is_instance_valid(item) or not is_instance_valid(station): return
+		if is_instance_valid(train) and is_instance_valid(wagon) and wagon in _carriers(train) and wagon.load_item == null and item.global_position.distance_to(wagon.global_position) < 40.0:
+			wagon.load_item = item
+			item.place(wagon, Vector2.ZERO)
+		else:
+			# The train has moved on: the figure stays on the platform.
+			item.place(station, item.position, false))
+	visit.walkers.append(item)

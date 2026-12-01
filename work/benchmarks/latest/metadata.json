@@ -1,0 +1,43 @@
+{
+    "measured_on":  "2026-11-08",
+    "source_was_uncommitted":  true,
+    "description":  "Užší prostorové dotazy a opakované použití průsečíků nezměněných silnic a kolejí.",
+    "godot":  "4.7.2.stable",
+    "renderer":  "gl_compatibility",
+    "device":  "Samsung Galaxy Tab A7 SM-T500",
+    "os":  "Android 12",
+    "gpu":  "Adreno 610",
+    "display_pixels":  [
+                           2000,
+                           1200
+                       ],
+    "command":  "tools/performance_android.ps1 -KeepInstalled",
+    "fixed_profile":  {
+                          "zoom":  0.4,
+                          "samples":  180,
+                          "step_seconds":  0.016666666666666666,
+                          "warmup_steps":  30
+                      },
+    "ordinary_profile":  {
+                             "samples":  180,
+                             "warmup_frames":  8
+                         },
+    "package":  "cz.vlacky.hra.benchmark",
+    "source_run":  "vlacky-tablet-probe-07f1e6abc4c245d58fa7116bcdbec2f9",
+    "base_commit":  "d8a0e9215fd6429ded0a78a1bc9fd9184db82041",
+    "switch_profile":  {
+                           "total_steps":  240,
+                           "warmup_steps":  30,
+                           "samples":  210,
+                           "transitions":  4,
+                           "step_seconds":  0.016666666666666666
+                       },
+    "terrain_preparation":  {
+                                "soft_budget_usec":  1500,
+                                "prefetch_chunk_rings":  1,
+                                "settled_before_each_case":  true,
+                                "visible_pending_at_end":  false
+                            },
+    "stage":  "preview",
+    "post_measurement_change":  "Strict ordering of nearly equal rail contacts; ordinary profile geometry is unchanged. Final source will be checked by release tests."
+}

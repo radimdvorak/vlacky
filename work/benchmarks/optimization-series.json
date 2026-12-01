@@ -1,0 +1,72 @@
+[
+    {
+        "stage":  "baseline",
+        "source_run":  "vlacky-tablet-probe-b4dcd7cdcec14641899f83b1091a303c",
+        "fixed_ms":  29.68,
+        "fixed_p95_ms":  33.357,
+        "idle_ms":  32.66,
+        "idle_calls":  2098.0,
+        "driving_ms":  37.92,
+        "landscape_max_ms":  99.767
+    },
+    {
+        "stage":  "atlas",
+        "source_run":  "vlacky-tablet-probe-f4280dd8b3524bd3af663bd8a6a2a625",
+        "fixed_ms":  28.09,
+        "fixed_p95_ms":  30.476,
+        "idle_ms":  28.49,
+        "idle_calls":  1725.0,
+        "driving_ms":  35.05,
+        "landscape_max_ms":  95.608
+    },
+    {
+        "stage":  "geometry",
+        "source_run":  "vlacky-tablet-probe-8a043dee954b408f9655ce3e3f1c1a79",
+        "fixed_ms":  27.84,
+        "fixed_p95_ms":  30.011,
+        "idle_ms":  27.85,
+        "idle_calls":  1621.0,
+        "driving_ms":  34.77,
+        "landscape_max_ms":  91.894
+    },
+    {
+        "stage":  "terrain",
+        "source_run":  "vlacky-tablet-probe-ab84fea941c14d258026f6f87fd3ba37",
+        "fixed_ms":  28.0,
+        "fixed_p95_ms":  30.78,
+        "idle_ms":  27.67,
+        "idle_calls":  1621.0,
+        "driving_ms":  34.65,
+        "landscape_max_ms":  24.972
+    },
+    {
+        "stage":  "bridges",
+        "source_run":  "vlacky-tablet-probe-52d3a4db85dc4c4b926bdc8cfd00e280",
+        "fixed_ms":  24.32,
+        "fixed_p95_ms":  26.701,
+        "idle_ms":  23.32,
+        "idle_calls":  921.0,
+        "driving_ms":  28.78,
+        "landscape_max_ms":  25.146
+    },
+    {
+        "stage":  "cold",
+        "source_run":  "vlacky-tablet-probe-b0a65f701d0f4c79abd558c6e22ba1b2",
+        "fixed_ms":  24.38,
+        "fixed_p95_ms":  26.788,
+        "idle_ms":  23.3,
+        "idle_calls":  921.0,
+        "driving_ms":  28.75,
+        "landscape_max_ms":  33.343
+    },
+    {
+        "stage":  "preview",
+        "source_run":  "vlacky-tablet-probe-07f1e6abc4c245d58fa7116bcdbec2f9",
+        "fixed_ms":  24.5,
+        "fixed_p95_ms":  27.03,
+        "idle_ms":  23.43,
+        "idle_calls":  921.0,
+        "driving_ms":  28.81,
+        "landscape_max_ms":  33.729
+    }
+]

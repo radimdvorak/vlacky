@@ -1,0 +1,63 @@
+{
+    "measured_on":  "2026-11-08",
+    "base_commit":  "ff36cce7304a880e6b82967981f7c77779641190",
+    "source_run":  "vlacky-tablet-probe-ee1d0076dfa54273a15fba35ef548e91",
+    "case":  "toys_idle",
+    "issue":  "Each train crossing a switch refreshed world geometry and invalidated terrain caches.",
+    "refresh_events":  [
+                           {
+                               "event":  "refresh_station_stops",
+                               "features_ms":  0.298,
+                               "frame":  1407,
+                               "network_ms":  3.849,
+                               "streams_ms":  194.98,
+                               "total_ms":  199.285,
+                               "trains_ms":  0.161
+                           },
+                           {
+                               "event":  "refresh_station_stops",
+                               "features_ms":  0.296,
+                               "frame":  1407,
+                               "network_ms":  0.815,
+                               "streams_ms":  194.482,
+                               "total_ms":  195.727,
+                               "trains_ms":  0.137
+                           },
+                           {
+                               "event":  "refresh_station_stops",
+                               "features_ms":  0.295,
+                               "frame":  1407,
+                               "network_ms":  0.812,
+                               "streams_ms":  194.698,
+                               "total_ms":  195.937,
+                               "trains_ms":  0.135
+                           },
+                           {
+                               "event":  "refresh_station_stops",
+                               "features_ms":  0.294,
+                               "frame":  1407,
+                               "network_ms":  0.812,
+                               "streams_ms":  196.623,
+                               "total_ms":  197.863,
+                               "trains_ms":  0.136
+                           }
+                       ],
+    "slow_frame":  {
+                       "case":  "toys_idle",
+                       "chunks":  96,
+                       "clearance_dirty":  false,
+                       "decorations":  1435,
+                       "draw_ms":  29.775,
+                       "elapsed_ms":  1125.081,
+                       "engine_physics_ms":  0.054,
+                       "engine_process_ms":  35.081,
+                       "frame":  60,
+                       "nodes":  481.0,
+                       "objects":  2578.0,
+                       "physics_frame":  1811,
+                       "process_to_draw_ms":  1093.339,
+                       "until_process_ms":  1.967
+                   },
+    "interval_note":  "Wall-clock intervals around process_frame and frame_pre_draw/frame_post_draw; not GPU timestamp queries.",
+    "corrected_benchmark_note":  "The old idle case unintentionally kept trains moving after the fixed-step profile."
+}

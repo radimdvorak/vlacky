@@ -1,0 +1,157 @@
+extends RefCounted
+## Records every frame of a measurement in a ring buffer of a few seconds and, when a frame is longer
+## than the threshold, keeps the time around it (frames before and after), not only the frame itself.
+## No log or picture per frame: nothing is written until the measurement ends. Frames are stored in
+## fixed arrays, so recording allocates nothing except when a hitch is found.
+const Probe := preload("res://scripts/cpu_probe.gd")
+const RING := 600
+const BEFORE := 40
+const AFTER := 30
+const MAX_EVENTS := 60
+const COLUMNS := ["t", "frame_ms", "update_ms", "render_ms", "before_ms", "camera_ms", "lod_ms", "sync_ms", "traffic_ms", "train_ms", "lod_changes", "builds", "guard", "viewport_w", "distance", "speed", "prims", "draws", "mem_mb"]
+const PROBES := ["controller.camera", "controller.model_lod", "view.sync", "traffic.process", "train.process"]
+
+var threshold := 100.0
+var minor_threshold := 66.7
+var minor: Array = []  # Rows of the frames between the two thresholds (no surrounding frames).
+var _ring: Array[PackedFloat32Array] = []
+var _head := 0
+var _filled := 0
+var _last_probe := PackedInt64Array([0, 0, 0, 0, 0])
+var _last_lod_changes := 0
+var _last_builds := 0
+var _last_pose := PackedFloat32Array([0, 0, 0, 0])
+var _mem := 0.0
+var frames := 0
+var frame_times := PackedFloat32Array()
+var seconds_max := PackedFloat32Array()  # Longest frame of each second, for the time chart.
+var events: Array = []
+var dropped := 0
+var _after_left := 0
+var _event: Dictionary = {}
+var self_cost_us := 0
+
+
+func _init() -> void:
+	for c in COLUMNS.size():
+		var column := PackedFloat32Array()
+		column.resize(RING)
+		_ring.append(column)
+
+
+func start(lod_changes: int, builds: int) -> void:
+	_last_lod_changes = lod_changes
+	_last_builds = builds
+	for i in PROBES.size(): _last_probe[i] = Probe.total_us(PROBES[i])
+
+
+## One finished frame. `focus` is the camera focus on the map plane (x, z), `distance` its distance
+## and `yaw` its heading; the speed is the movement of those since the last frame.
+func record(t: float, frame_ms: float, update_ms: float, render_ms: float, before_ms: float, lod_changes: int, builds: int, guard: int, viewport_w: int, focus: Vector3, distance: float, yaw: float) -> void:
+	var started := Time.get_ticks_usec()
+	var slot := _head
+	var column := 0
+	# Probe time of this frame is what the totals gained since the last frame.
+	var probes := PackedFloat32Array([0, 0, 0, 0, 0])
+	for i in PROBES.size():
+		var total := Probe.total_us(PROBES[i])
+		probes[i] = (total - _last_probe[i]) / 1000.0
+		_last_probe[i] = total
+	var moved := Vector2(focus.x - _last_pose[0], focus.z - _last_pose[1]).length() + absf(distance - _last_pose[2]) + absf(angle_difference(_last_pose[3], yaw)) * distance
+	var speed := moved / maxf(frame_ms / 1000.0, 0.001) if frames > 0 else 0.0
+	_last_pose[0] = focus.x
+	_last_pose[1] = focus.z
+	_last_pose[2] = distance
+	_last_pose[3] = yaw
+	if frames % 30 == 0: _mem = Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
+	var row := [t, frame_ms, update_ms, render_ms, before_ms, probes[0], probes[1], probes[2], probes[3], probes[4], lod_changes - _last_lod_changes, builds - _last_builds, guard, viewport_w, distance, speed, Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), _mem]
+	_last_lod_changes = lod_changes
+	_last_builds = builds
+	for c in COLUMNS.size(): _ring[c][slot] = row[c]
+	_head = (_head + 1) % RING
+	_filled = mini(_filled + 1, RING)
+	frames += 1
+	frame_times.append(frame_ms)
+	var second := int(t)
+	while seconds_max.size() <= second: seconds_max.append(0.0)
+	seconds_max[second] = maxf(seconds_max[second], frame_ms)
+	if frame_ms >= minor_threshold and frame_ms < threshold and minor.size() < 700: minor.append(row)
+	if frame_ms >= threshold:
+		if _after_left > 0: _after_left = AFTER
+		elif events.size() < MAX_EVENTS: _begin_event(frame_ms)
+		else: dropped += 1
+	elif _after_left > 0:
+		_after_left -= 1
+		if _after_left == 0: _end_event()
+	if _after_left > 0 and not _event.is_empty() and _event.rows.back()[0] != t: _event.rows.append(row)
+	self_cost_us += Time.get_ticks_usec() - started
+
+
+func _begin_event(frame_ms: float) -> void:
+	var rows: Array = []
+	var first := (_head - mini(BEFORE, _filled) + RING) % RING
+	for k in mini(BEFORE, _filled):
+		var slot := (first + k) % RING
+		var row: Array = []
+		for c in COLUMNS.size(): row.append(snappedf(_ring[c][slot], 0.001))
+		rows.append(row)
+	_event = {"rows": rows, "peak_ms": frame_ms}
+	_after_left = AFTER
+
+
+func _end_event() -> void:
+	var peak := 0.0
+	for row in _event.rows: peak = maxf(peak, row[1])
+	_event.peak_ms = peak
+	events.append(_event)
+	_event = {}
+
+
+## Everything the recorder holds, ready to be written once the measurement is over.
+func result() -> Dictionary:
+	if not _event.is_empty(): _end_event()
+	var sorted := frame_times.duplicate()
+	sorted.sort()
+	var count := sorted.size()
+	var over := func(limit: float) -> int:
+		var n := 0
+		for x in frame_times:
+			if x > limit: n += 1
+		return n
+	var summary := {"frames": count, "mean_ms": 0.0, "p50_ms": 0.0, "p95_ms": 0.0, "p99_ms": 0.0, "max_ms": 0.0, "over_66": over.call(66.7), "over_100": over.call(100.0), "over_150": over.call(150.0), "over_200": over.call(200.0), "dropped_events": dropped, "recorder_us_per_frame": snappedf(float(self_cost_us) / maxf(1.0, frames), 0.1)}
+	if count > 0:
+		var total := 0.0
+		for x in sorted: total += x
+		summary.mean_ms = snappedf(total / count, 0.01)
+		summary.p50_ms = snappedf(sorted[count / 2], 0.01)
+		summary.p95_ms = snappedf(sorted[ceili(count * 0.95) - 1], 0.01)
+		summary.p99_ms = snappedf(sorted[ceili(count * 0.99) - 1], 0.01)
+		summary.max_ms = snappedf(sorted[-1], 0.01)
+	var seconds: Array = []
+	for x in seconds_max: seconds.append(snappedf(x, 0.1))
+	var minor_rows: Array = []
+	for row in minor:
+		var rounded: Array = []
+		for v in row: rounded.append(snappedf(v, 0.001))
+		minor_rows.append(rounded)
+	return {"columns": COLUMNS, "summary": summary, "seconds_max": seconds, "events": events, "minor": minor_rows}
+
+
+## The camera path of a scenario at `t` seconds. `p` holds the wide and close focus and distance. Returns
+## true when the camera is meant to be moving.
+static func drive(experiment, scenario: String, p: Dictionary, t: float) -> bool:
+	var controller = experiment.controller
+	match scenario:
+		"zoom_slow", "zoom_fast":
+			var period := 24.0 if scenario == "zoom_slow" else 6.0
+			var amount := 0.5 - 0.5 * cos(TAU * t / period)
+			experiment._focus = p.close_focus3
+			experiment._distance = lerpf(p.close_distance, p.wide_distance, amount)
+			return true
+		"pan_orbit":
+			var angle := TAU * t / 20.0
+			experiment._focus = p.close_focus3 + Vector3(cos(angle) * 14.0, 0, sin(angle) * 9.0)
+			experiment._distance = 22.0
+			controller._yaw = angle
+			return true
+	return false

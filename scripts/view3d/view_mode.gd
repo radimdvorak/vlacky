@@ -1,0 +1,1037 @@
+extends Node
+## In-game 3D views over the one shared simulation: the 2D map, a 3D overview
+## of the landscape and the cab of a chosen vehicle. Built on first use; the
+## 2D world keeps running and owns every edit, the top toolbar stays usable.
+const View := preload("res://scripts/view3d/world_view.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
+const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
+const CabPicker := preload("res://scripts/view3d/cab_picker.gd")
+const Train := preload("res://scripts/train.gd")
+const FigureMove := preload("res://scripts/view3d/figure_move.gd")
+const MAP := 0
+const LANDSCAPE := 1
+const CAB := 2
+## Canvas items carrying this bit stay visible while the window culls 2D.
+const OVERLAY_BIT := 1 << 1
+const ALL_LAYERS := 0xFFFFF
+signal changed(mode: int, subject: int)
+
+# The experiment supplies its header and synchronous benchmark preparation;
+# camera, gestures, rendering and geometry still use this single controller.
+var render_profile := ""
+## Pixels of the 3D picture per logical (canvas) pixel; 0 chooses automatically.
+## 1 draws at the logical size, which the window then stretches (soft on dense
+## displays); the window's pixel ratio is native sharpness at a higher cost.
+var render_factor := 0.0
+const FrameGuard := preload("res://scripts/view3d/frame_guard.gd")
+## Lowers the picture's resolution while real frame times stay over budget.
+var frame_guard := FrameGuard.new()
+var frame_guard_enabled := true
+## Diagnostics: frame budget in ms instead of the device's own (0 = automatic).
+var guard_budget_override := 0.0
+var _motion_until_msec := 0
+var _subject_kind := ""
+var _applied_factor := 0.0
+## Adapter name and its measured factors; the GPU does not change while running.
+var _android_factor_set := false
+var _android_factor_adapter := ""
+var _android_factor := 1.0
+var _android_still_factor := 1.0
+## Last camera transform written by the controller; a still view keeps it.
+var _camera_pose := Transform3D.IDENTITY
+var _camera_pose_set := false
+## Edge smoothing (Viewport.MSAA_*); -1 chooses automatically: 2x on desktop,
+## on Android per measured GPU (ANDROID_GPU_MSAA), otherwise none.
+var render_msaa := -1
+## Android GPU name part -> Viewport.MSAA_* (see android_factor for the keys).
+## Not for PowerVR BXM-8-256: with MSAA the whole screen stays one flat colour
+## (the 3D picture is never drawn), although frame times look excellent.
+const ANDROID_GPU_MSAA := {}
+## Android draws at the logical size (factor 1) unless the GPU has been measured:
+## key = normalized adapter name part, value = factor. Moto G73 (PowerVR
+## BXM-8-256) holds P95 under 28 ms at 1.25 in the regular scene; its native
+## 1.5 reached 35 ms.
+const ANDROID_GPU_FACTORS := {"BXM8256": 1.25}
+## Android GPUs that draw sharper only while the camera is still, and stay at
+## their base factor while it moves: sharpness costs 3-10 ms there (Galaxy Tab A7,
+## Adreno 610: P95 47 ms in the zoom case at 1.25, which needs 40 ms or less).
+const ANDROID_STILL_FACTORS := {"ADRENO(TM)610": 1.25, "BXM8256": 1.5}
+## How long after the last gesture the picture is still drawn at the moving factor.
+const MOTION_HOLD_MSEC := 500
+## The close landscape view shows the meadow details and stays at the base factor:
+## standing still at 1.25 there reached P95 45-48 ms on the Galaxy Tab A7.
+const STILL_MIN_DISTANCE := 26.0
+const MAX_FACTOR := 2.0
+## Engine fog costs about 8 ms a frame on the Galaxy Tab A7 whatever its density, and
+## fewer pixels are what removes it (85 % of each side halves it; see work/fog-cost.md).
+## The fog hides detail, so the softer picture is hardly noticed.
+const FOG_FACTOR := 0.85
+var overlay_layer := 15
+var synchronous_preparation := false
+var allow_paused_navigation := false
+var input_blocker: Callable
+var subject_provider: Callable
+var show_game_toolbar := true
+var last_sync_ms := 0.0
+
+var world
+var mode := MAP
+var view: Node3D
+var figure_move: Node3D
+var viewport: SubViewport
+var container: SubViewportContainer
+var subject_id := 0  # Pose id of the vehicle whose cab is shown.
+## True while a notice covers the first (or changed) 3D build and warm-up.
+var preparing := false
+var _pending_subject := 0
+var _pending := MAP
+var _notice: PanelContainer
+var _notice_progress: ProgressBar
+var _layer := CanvasLayer.new()
+var _controls := CanvasLayer.new()
+var _look_reset: Button
+var _chase_button: Button
+var _turn_button: Button
+var _slower_button: Button
+var _faster_button: Button
+var _auto_button: Button
+## Quick switch between the bird's-eye view and the cab, big and always at the bottom.
+var _bird_button: Button
+var _cab_button: Button
+const CHASE_DISTANCE := {"car": 2.1, "bus": 3.2, "locomotive": 4.4, "boat": 2.3}
+const CHASE_HEIGHT := {"car": 0.5, "bus": 0.9, "locomotive": 1.1, "boat": 0.85}
+## The view aims this far below the boat's pivot, so the hull clears the vehicle row.
+## The camera stands straight behind the stern, as behind every vehicle; the sail then
+## lies in the line of sight and is seen edge-on.
+const CHASE_AIM_DROP := {"boat": 0.5}
+## The eye in the view from the boat, in the hull's frame (+X the bow): on the centre
+## line just behind the stern bench, about where a seated passenger's eyes are, so the
+## bow and the water ahead stay in sight. The passengers are hidden there as in a cab.
+const BOAT_EYE := Vector3(-0.5, 0.45, 0.0)
+## Under a bridge the eye sinks to this height above the hull's water line: the lowest
+## deck a boat may pass is about 0.28 above it (StreamNetwork.BOAT_REACH + DECK_CLEARANCE).
+const BOAT_EYE_UNDER := 0.2
+## Depth precision of the overview. The lake layers are 1 cm apart and field tiles sit 1 cm
+## above the ground plate; with the old 0.05 near plane a 24-bit depth buffer cannot tell
+## those surfaces apart from about 30 units on, so they flicker while zooming
+## (work/3d-surface-flicker.md). The overview never gets closer than 6 units, where 0.5
+## still clips nothing; the cab keeps 0.05 for the vehicle body right in front of the eye.
+const LANDSCAPE_NEAR := 0.5
+const CAB_NEAR := 0.05
+var _cab_picker: Control
+var _picker_clock := 0.0
+var _view_before: Dictionary = {}
+var _focus := Vector3.ZERO
+var _distance := 26.0
+var _distance_limit := 150.0
+var _yaw := 0.0
+var _cab_angle := 0.0
+var _cab_pitch := 0.0
+var _cab_angle_velocity := 0.0
+var _cab_pitch_velocity := 0.0
+## Natural frequency of the cab heading and pitch spring (rad/s). A vehicle
+## turns at up to ~300 deg/s in a tight bend and its heading starts and stops
+## at once; a critically damped spring turns that into a smooth swing whose
+## lag behind the vehicle is about 2 / frequency seconds.
+var cab_turn_response := 11.0
+## Road vehicles report the heading they will have `cab_look_ahead` seconds
+## further on, so the camera can ease into a bend much more gently (a lower
+## frequency) and still arrive with the vehicle: lag is about 2 / frequency.
+var cab_look_ahead := 0.4
+var cab_look_ahead_response := 5.0
+## Orientation of the camera behind a vehicle; it lags the vehicle a little so bends and ramps swing in softly.
+var _chase_rotation := Quaternion.IDENTITY
+## Higher follows faster (per second); the camera stays at its fixed distance from the vehicle.
+## 0 pins the camera rigidly to the vehicle's frame (geometry checks).
+var chase_turn_rate := 3.0
+var _look_yaw := 0.0
+var _look_pitch := 0.0
+var _snap := true
+var _touches: Dictionary = {}
+var _drag_mouse := MOUSE_BUTTON_NONE
+var _tap_start := Vector2.ZERO
+var _tap_possible := false
+var _tap_snapshot: Dictionary = {}
+
+
+func _init(owner_world) -> void:
+	world = owner_world
+
+
+func _ready() -> void:
+	process_priority = 100
+	# Under the game toolbar (layer 20), above every 2D world layer.
+	_layer.layer = overlay_layer
+	add_child(_layer)
+	_controls.layer = overlay_layer + 2
+	add_child(_controls)
+	container = SubViewportContainer.new()
+	# The picture is drawn at its own pixel size and scaled to the logical
+	# canvas by the container's scale (see _resize).
+	container.stretch = false
+	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_layer.add_child(container)
+	viewport = SubViewport.new()
+	viewport.own_world_3d = true
+	viewport.msaa_3d = current_msaa()
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	container.add_child(viewport)
+	view = View.new()
+	view.model_lod_enabled = render_profile.is_empty()
+	if render_profile.is_empty() and View.SurfaceDetails.painted_ground(OS.get_name(), RenderingServer.get_video_adapter_name()): view.use_painted_shadows()
+	set_shadows_enabled(world.shadows_3d)
+	# Tablets use the cheaper orthogonal shadow measured in the experiment.
+	view.compact_shadows = render_profile == "tablet" or (render_profile.is_empty() and OS.get_name() == "Android")
+	viewport.add_child(view)
+	figure_move = FigureMove.new(self)
+	view.add_child(figure_move)
+	_look_reset = CabPicker.ToyButton.new()
+	_look_reset.icon_name = "view_forward"
+	_look_reset.tooltip_text = "Vrátit pohled dopředu"
+	_look_reset.focus_mode = Control.FOCUS_NONE
+	_look_reset.custom_minimum_size = Vector2(48, 48)
+	_look_reset.pressed.connect(reset_look)
+	_controls.add_child(_look_reset)
+	_look_reset.mouse_filter = Control.MOUSE_FILTER_STOP
+	_chase_button = _toy_button("view_chase", "Pohled zpoza vozidla", toggle_chase)
+	_turn_button = _toy_button("turn_around", "Otočit vozidlo", _turn_vehicle)
+	_slower_button = _toy_button("slower", "Pomaleji", _change_speed.bind(-1))
+	_faster_button = _toy_button("faster", "Rychleji", _change_speed.bind(1))
+	_auto_button = _toy_button("auto_drive", "Jede sám", _toggle_auto)
+	_bird_button = _toy_button("view_landscape", "Ptačí pohled", func(): set_mode(LANDSCAPE))
+	_cab_button = _toy_button("view_cab", "Pohled z kabiny", func(): if _cab_picker.has_choices(): set_mode(CAB))
+	_cab_picker = CabPicker.new()
+	_cab_picker.toggle_requested.connect(_toggle_cab_picker)
+	_cab_picker.selected.connect(_select_cab)
+	_cab_picker.drive_requested.connect(_drive_vehicle)
+	_cab_picker.opened_changed.connect(func(_opened):
+		_touches.clear()
+		_drag_mouse = MOUSE_BUTTON_NONE
+		_tap_possible = false
+		_tap_snapshot.clear())
+	_controls.add_child(_cab_picker)
+	_notice = PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.13, 0.23, 0.21, 0.94)
+	style.set_corner_radius_all(18)
+	style.set_content_margin_all(22)
+	_notice.add_theme_stylebox_override("panel", style)
+	var notice_box := VBoxContainer.new()
+	notice_box.add_theme_constant_override("separation", 12)
+	var label := Label.new()
+	label.text = "Připravuji 3D krajinu…"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 26)
+	label.add_theme_color_override("font_color", Color("eef2e6"))
+	notice_box.add_child(label)
+	_notice_progress = ProgressBar.new()
+	_notice_progress.min_value = 0.0
+	_notice_progress.max_value = 1.0
+	_notice_progress.value = 0.0
+	_notice_progress.show_percentage = false
+	_notice_progress.custom_minimum_size = Vector2(280, 12)
+	var bar_bg := StyleBoxFlat.new()
+	bar_bg.bg_color = Color(0.08, 0.15, 0.14, 0.95)
+	bar_bg.set_corner_radius_all(6)
+	var bar_fill := StyleBoxFlat.new()
+	bar_fill.bg_color = Color("b6d89c")
+	bar_fill.set_corner_radius_all(6)
+	_notice_progress.add_theme_stylebox_override("background", bar_bg)
+	_notice_progress.add_theme_stylebox_override("fill", bar_fill)
+	notice_box.add_child(_notice_progress)
+	_notice.add_child(notice_box)
+	_controls.add_child(_notice)
+	_notice.hide()
+	view.build_progress_changed.connect(_set_notice_progress)
+	container.hide()
+	_look_reset.hide()
+	_chase_button.hide()
+	_turn_button.hide()
+	_slower_button.hide()
+	_faster_button.hide()
+	_auto_button.hide()
+	_bird_button.hide()
+	_cab_button.hide()
+	_mark_overlay(_layer)
+	_mark_overlay(_controls)
+	get_viewport().size_changed.connect(_resize)
+	_resize()
+
+
+func active() -> bool:
+	return mode != MAP
+
+
+func set_shadows_enabled(enabled: bool) -> void:
+	view.shadows_enabled = enabled and render_profile not in ["no_shadows", "balanced"]
+	apply_shadows()
+
+
+## The sun shadow follows the chosen 3D shadows, except in the landscape view
+## on weak GPUs (see View.shadows_in_landscape).
+func apply_shadows() -> void:
+	view.landscape_shadows_active = mode == LANDSCAPE
+	if view.landscape_shadow_range > 0.0:
+		view.sun.directional_shadow_max_distance = view.landscape_shadow_range if mode == LANDSCAPE else (45.0 if view.compact_shadows else 100.0)
+	view.sun.shadow_enabled = view.shadows_enabled and (mode != LANDSCAPE or view.shadows_in_landscape)
+	view.refresh_sun()
+	view.set_fake_shadows_visible(view.fake_shadows and not view.painted_shadows and not view.sun.shadow_enabled and mode != MAP)
+	if view.painted_shadows or view.hybrid_shadows: view.ground_shadows.refresh(view)
+
+
+func set_mode(value: int, vehicle_id := 0) -> void:
+	if world._crash_reports != null: world._crash_reports.record("view_request", {"mode": value})
+	if figure_move != null: figure_move.clear()
+	if preparing:
+		_pending = value
+		_pending_subject = vehicle_id
+		return
+	if not synchronous_preparation and mode == MAP and value != MAP and view.needs_build(world.world_state):
+		# Building takes a noticeable moment on tablets: say so first, then
+		# show 3D only after its first frames have compiled their shaders.
+		_prepare(value, vehicle_id)
+		return
+	if value == CAB:
+		if vehicle_id != 0: subject_id = vehicle_id
+		elif not _choose_subject(): value = LANDSCAPE if mode == MAP else mode
+	if value == mode and value != CAB: return
+	if mode == MAP and value != MAP:
+		world._cancel_interaction()
+		_view_before = {"position": world._camera.position, "zoom": world._camera.zoom}
+		view.ensure_built(world.world_state, true)
+		_focus = View.point(view.bounds.get_center())
+		_distance = clampf(maxf(view.bounds.size.x, view.bounds.size.y) * View.SCALE * 0.75, 12, 100)
+		_distance_limit = 150.0
+	mode = value
+	_cab_picker.close()
+	_touches.clear()
+	_tap_possible = false
+	reset_look()
+	var shown := mode != MAP
+	world._weather_effects.set_spatial_view(shown, _layer.layer + 1)
+	container.visible = shown
+	_look_reset.visible = mode == CAB
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if shown else SubViewport.UPDATE_DISABLED
+	if shown and show_game_toolbar: _mark_overlay(world._toolbar)
+	if not show_game_toolbar: world._toolbar.visible = not shown
+	# The 2D world keeps simulating; only its drawing is culled in 3D.
+	get_viewport().canvas_cull_mask = OVERLAY_BIT if shown else ALL_LAYERS
+	world._toolbar.set_view(mode)
+	if not shown and not _view_before.is_empty():
+		world._camera.position = _view_before.position
+		world._camera.zoom = _view_before.zoom
+		world._camera.force_update_scroll()
+	var followed = current_vehicle() if mode == CAB else null
+	_subject_kind = followed.kind if followed != null else ""
+	view.set_cab_subject(subject_id if _cab_from_inside() else 0)
+	_snap = true
+	apply_shadows()
+	frame_guard.restart(Time.get_ticks_msec())
+	_update_camera(0)
+	_refresh_cab_picker()
+	changed.emit(mode, subject_id)
+
+
+func _set_notice_progress(value: float) -> void:
+	if _notice_progress != null:
+		_notice_progress.value = clampf(value, 0.0, 1.0)
+
+
+func _prepare(value: int, vehicle_id := 0) -> void:
+	preparing = true
+	_pending = value
+	_pending_subject = vehicle_id
+	var already_active := active()
+	if already_active: viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	world._cancel_interaction()
+	_set_notice_progress(0.0)
+	_resize()
+	_notice.show()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	view.incremental_build = true
+	await view.ensure_built(world.world_state, true)
+	view.incremental_build = false
+	preparing = false
+	set_mode(_pending, _pending_subject)
+	if already_active:
+		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active() else SubViewport.UPDATE_DISABLED
+		_refresh_cab_picker()
+		_update_camera(0)
+	for i in 3:
+		_set_notice_progress(0.98 + 0.02 * float(i + 1) / 3.0)
+		await get_tree().process_frame
+	if not preparing: _notice.hide()
+
+
+func _choose_subject() -> bool:
+	subject_id = subject_provider.call() if subject_provider.is_valid() else world.cab_subject_id()
+	return subject_id != 0
+
+
+func current_vehicle():
+	for pose in world.world_state.read_vehicles():
+		if pose.id == subject_id: return pose
+	return _boat_pose(subject_id)
+
+
+## A sailing boat that can be followed: a boat carried in a hand is not.
+func _boat_pose(id: int):
+	for boat in world.world_state.read_boats():
+		if boat.id == id and not boat.held: return boat
+	return null
+
+
+## Whether the followed subject is a boat, which has no speed, turn or auto controls.
+func _subject_is_boat() -> bool:
+	return mode == CAB and _subject_kind == "boat"
+
+
+## The cab from inside the vehicle; for a boat the view from its stern bench.
+func _cab_from_inside() -> bool:
+	return mode == CAB and not world.chase_camera
+
+
+## Everything the picker lists: road and rail vehicles, then the boats that are not carried.
+func _picker_poses() -> Array:
+	# An untyped copy: the vehicle list is typed and cannot take a boat.
+	var poses: Array = []
+	poses.append_array(world.world_state.read_vehicles())
+	for boat in world.world_state.read_boats():
+		if not boat.held: poses.append(boat)
+	return poses
+
+
+func _refresh_cab_picker() -> void:
+	_cab_picker.sync(_picker_poses(), subject_id, world._appearance.dark)
+	_look_reset.dark = world._appearance.dark
+	_look_reset.queue_redraw()
+	_bird_button.chosen = mode == LANDSCAPE
+	_cab_button.chosen = mode == CAB
+	_cab_button.modulate.a = 1.0 if _cab_picker.has_choices() else 0.4
+	for button in [_chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _bird_button, _cab_button]:
+		button.dark = world._appearance.dark
+		button.queue_redraw()
+	_auto_button.chosen = world.vehicle_auto_state(subject_id) == 1
+	_auto_button.visible = _slower_button.visible and world.vehicle_auto_state(subject_id) >= 0
+	# At either end of the range the speed button fades.
+	var level: int = world.vehicle_speed_level(subject_id)
+	_slower_button.modulate.a = 0.45 if level == 0 else 1.0
+	_faster_button.modulate.a = 0.45 if level == Train.SPEED_STEPS.size() - 1 else 1.0
+	# The button shows where it leads: the wheel from behind, the car from inside.
+	_chase_button.icon_name = "view_cab" if world.chase_camera else "view_chase"
+	if _subject_is_boat(): _chase_button.tooltip_text = "Pohled z loďky" if world.chase_camera else "Pohled zpoza loďky"
+	else: _chase_button.tooltip_text = "Pohled z kabiny" if world.chase_camera else "Pohled zpoza vozidla"
+	_cab_picker.visible = active() and _cab_picker.has_choices()
+	_sync_drive_button()
+	if not _cab_picker.visible: _cab_picker.close()
+	_resize()
+
+
+func _toggle_cab_picker() -> void:
+	if not active() or preparing or (world.simulation_paused and not allow_paused_navigation): return
+	if _cab_picker.opened:
+		_cab_picker.close()
+		return
+	world._toolbar.close_menus()
+	_refresh_cab_picker()
+	_cab_picker.open()
+
+
+func _toy_button(icon: String, tip: String, action: Callable) -> Button:
+	var button := CabPicker.ToyButton.new()
+	button.icon_name = icon
+	button.tooltip_text = tip
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(48, 48)
+	button.pressed.connect(action)
+	_controls.add_child(button)
+	button.mouse_filter = Control.MOUSE_FILTER_STOP
+	button.hide()
+	return button
+
+
+## Third person (behind the vehicle) or from inside the cab; the choice is remembered.
+func toggle_chase() -> void:
+	world.set_chase_camera(not world.chase_camera)
+
+
+func apply_chase() -> void:
+	if mode != CAB: return
+	view.set_cab_subject(subject_id if _cab_from_inside() else 0)
+	reset_look()
+	_snap = true
+	_refresh_cab_picker()
+	_resize()
+
+
+func _toggle_auto() -> void:
+	if mode != CAB or preparing: return
+	world.request_train_auto(subject_id)
+	_refresh_cab_picker()
+
+
+func _change_speed(direction: int) -> void:
+	if mode != CAB or preparing: return
+	world.request_vehicle_speed(subject_id, direction)
+	_refresh_cab_picker()
+
+
+func _turn_vehicle() -> void:
+	if mode != CAB or preparing: return
+	world.request_vehicle_turn(subject_id)
+	_refresh_cab_picker()
+
+
+func _select_cab(vehicle_id: int) -> void:
+	for pose in world.world_state.read_vehicles():
+		if pose.id == vehicle_id and pose.kind in ["car", "bus", "locomotive"]:
+			set_mode(CAB, vehicle_id)
+			return
+	if _boat_pose(vehicle_id) != null:
+		set_mode(CAB, vehicle_id)
+		return
+	# A vehicle may disappear while its old button is still under the finger.
+	_refresh_cab_picker()
+
+
+func _sync_drive_button() -> bool:
+	var action := ""
+	if subject_id != 0 and active() and not preparing:
+		action = world.vehicle_drive_action(subject_id)
+	return _cab_picker.sync_drive(subject_id, action, world._appearance.dark)
+
+
+func _drive_vehicle(vehicle_id: int, action: String) -> void:
+	if not active() or preparing or vehicle_id != subject_id: return
+	_cab_picker.close()
+	world.request_vehicle_drive(vehicle_id, action)
+	_refresh_cab_picker()
+
+
+func _process(delta: float) -> void:
+	if mode == MAP or preparing: return
+	# Season changes can also need new masks. Keep the old picture under the
+	# preparation notice while that work is spread over frames.
+	if not synchronous_preparation and (view.painted_shadows or view.hybrid_shadows or view.model_lod_enabled) and view._geometry_dirty and view.needs_build(world.world_state):
+		_prepare(mode, subject_id)
+		return
+	var started := Time.get_ticks_usec()
+	Probe.begin("controller.process")
+	view.sync()
+	Probe.begin("controller.camera")
+	var subject = view.pose_for(subject_id) if mode == CAB else null
+	_update_camera(delta, subject)
+	Probe.end()
+	if _sync_drive_button(): _refresh_cab_picker()
+	if frame_guard_enabled:
+		frame_guard.budget_ms = guard_budget()
+		frame_guard.frame_floor_ms = 1000.0 / Engine.max_fps if Engine.max_fps > 0 else 0.0
+		frame_guard.feed(delta * 1000.0, Time.get_ticks_msec())
+	_refresh_factor()
+	if _cab_picker.dark != world._appearance.dark: _refresh_cab_picker()
+	if world.simulation_paused and not allow_paused_navigation: _cab_picker.close()
+	if _cab_picker.opened:
+		_picker_clock += delta
+		if _picker_clock >= 0.25:
+			_picker_clock = 0
+			_refresh_cab_picker()
+	else: _picker_clock = 0
+	Probe.end()
+	last_sync_ms = (Time.get_ticks_usec() - started) / 1000.0
+
+
+func _update_camera(delta: float, vehicle = null) -> void:
+	if mode == MAP: return
+	if mode == CAB:
+		if vehicle == null: vehicle = current_vehicle()
+		if vehicle == null:
+			# The followed vehicle left the world: fall back to the overview.
+			set_mode(LANDSCAPE)
+			return
+		var frame: Transform3D = view.pose_frame(vehicle)
+		var pitch := asin(clampf(frame.basis.x.y, -1, 1))
+		if _snap:
+			_cab_angle = vehicle.transform.get_rotation()
+			_cab_pitch = pitch
+			_cab_angle_velocity = 0.0
+			_cab_pitch_velocity = 0.0
+		else:
+			var target: float = vehicle.transform.get_rotation()
+			var response: float = cab_turn_response
+			var ahead: float = world.world_state.read_heading_ahead(vehicle.id, cab_look_ahead)
+			if not is_nan(ahead):
+				target = ahead
+				response = cab_look_ahead_response
+			var heading := _spring(_cab_angle, target, _cab_angle_velocity, delta, true, response)
+			_cab_angle = heading.x
+			_cab_angle_velocity = heading.y
+			var tilt := _spring(_cab_pitch, pitch, _cab_pitch_velocity, delta, false, cab_turn_response)
+			_cab_pitch = tilt.x
+			_cab_pitch_velocity = tilt.y
+		var yaw := _cab_angle + _look_yaw
+		var elevation := clampf(_cab_pitch + _look_pitch, deg_to_rad(-80), deg_to_rad(80))
+		var forward := Vector3(cos(yaw) * cos(elevation), sin(elevation), sin(yaw) * cos(elevation))
+		var eye := 1.25 if vehicle.kind == "locomotive" else (1.1 if vehicle.kind == "bus" else (0.34 if view.model_lod_enabled else 0.72))
+		if world.chase_camera:
+			# Anchor the entire orbit in the model's frame. Adding the rail pitch
+			# to a world-space lift moves the camera the wrong way on bridge ramps.
+			var kind: String = vehicle.kind
+			var back := CHASE_DISTANCE.get(kind, 2.5) as float
+			var height := CHASE_HEIGHT.get(kind, 0.6) as float
+			# Bring the camera down and into the same clear strip as the boat
+			# before either end of the chase view can reach a bridge.
+			var under := 0.0
+			if kind == "boat":
+				var reach := back / View.SCALE
+				under = 1.0 - smoothstep(reach, reach + 35.0, vehicle.deck_distance)
+				back = lerpf(back, 1.55, under)
+			# Follow the vehicle's orientation smoothly: rail joints and tight bends
+			# would otherwise jerk the view, and the camera should swing like a
+			# camera on an arm rather than stick rigidly to the vehicle.
+			var target := frame.basis.get_rotation_quaternion()
+			if _snap or chase_turn_rate <= 0.0: _chase_rotation = target
+			else: _chase_rotation = _chase_rotation.slerp(target, 1.0 - exp(-delta * chase_turn_rate))
+			var chase_basis := Basis(_chase_rotation)
+			var pivot: Vector3 = frame.origin + chase_basis * Vector3(0, height * 0.45, 0)
+			# Under a bridge the look-around eases back to straight behind the stern.
+			var orbit := lerp_angle(_look_yaw, 0.0, under)
+			var orbit_forward: Vector3 = chase_basis * Vector3(cos(orbit), 0, sin(orbit))
+			var lift := deg_to_rad(18) + _look_pitch
+			# A boat's camera never sinks below the lake: at a low lift it would sit under the surface.
+			if kind == "boat": lift = maxf(lift, deg_to_rad(5))
+			# Clear following wagon roofs even where the ramp bends below the nose.
+			var desired_position: Vector3 = pivot - orbit_forward * back * cos(lift) + chase_basis.y * (back * sin(lift) + height)
+			# Leave room for the route ahead instead of centring the locomotive.
+			var aim: Vector3 = pivot + orbit_forward * back * 0.5 - chase_basis.y * CHASE_AIM_DROP.get(kind, 0.0)
+			desired_position.y = lerpf(desired_position.y, 0.19, under)
+			aim.y = lerpf(aim.y, 0.15, under)
+			_place_camera(desired_position, aim, chase_basis.y, CAB_NEAR, 250.0)
+		else:
+			var desired_position: Vector3 = frame.origin + Vector3.UP * eye
+			if vehicle.kind == "boat":
+				# The eye sits on the stern bench and sinks before any part of the hull
+				# can reach a deck, so it never meets a bridge (and never the water).
+				var under := 1.0 - smoothstep(0.0, 35.0, vehicle.deck_distance)
+				desired_position = frame * Vector3(BOAT_EYE.x, lerpf(BOAT_EYE.y, BOAT_EYE_UNDER, under), BOAT_EYE.z)
+			_place_camera(desired_position, desired_position + forward, Vector3.UP, CAB_NEAR, 250.0)
+		view.set_detail_zoom(0.0)
+	else:
+		var axes := Vector2.ZERO
+		if Input.is_physical_key_pressed(KEY_W): axes.y -= 1
+		if Input.is_physical_key_pressed(KEY_S): axes.y += 1
+		if Input.is_physical_key_pressed(KEY_A): axes.x -= 1
+		if Input.is_physical_key_pressed(KEY_D): axes.x += 1
+		_focus += (Vector3(cos(_yaw), 0, -sin(_yaw)) * axes.x + Vector3(sin(_yaw), 0, cos(_yaw)) * axes.y) * delta * _distance * 0.5
+		var desired_position: Vector3 = _focus + Vector3(sin(_yaw), 0.85, cos(_yaw)) * _distance
+		_place_camera(desired_position, _focus, Vector3.UP, LANDSCAPE_NEAR, maxf(250.0, _distance * 3.0))
+		view.set_detail_zoom(_distance)
+	if view.model_lod_enabled and not view.build_running:
+		Probe.begin("controller.model_lod")
+		view.model_lod.update(get_viewport().get_visible_rect().size.y, _snap)
+		Probe.end()
+	Probe.begin("controller.snow")
+	world._weather_effects.sync_spatial_snow(view.camera, delta)
+	Probe.end()
+	_snap = false
+
+
+## Moves the camera only when its pose really changes; a still view just keeps
+## the existing transform. Near and far are cheap scalar assignments.
+func _place_camera(position: Vector3, target: Vector3, up: Vector3, near: float, far: float) -> void:
+	if view.camera.near != near: view.camera.near = near
+	if view.camera.far != far: view.camera.far = far
+	# Skip only when the camera still holds exactly the pose we last wrote and
+	# the wanted pose did not change; an external camera move is always applied.
+	var wanted := Transform3D(Basis.looking_at(target - position, up), position)
+	if _camera_pose_set and view.camera.transform == _camera_pose and wanted == _camera_pose: return
+	view.camera.position = position
+	view.camera.look_at(target, up)
+	_camera_pose = view.camera.transform
+	_camera_pose_set = true
+
+
+## One step of a critically damped spring pulling `value` to `target`
+## (exact for any step length). Returns (value, velocity). An angle takes the
+## short way round.
+func _spring(value: float, target: float, velocity: float, delta: float, angle: bool, omega: float) -> Vector2:
+	var error := angle_difference(target, value) if angle else value - target
+	var decay := exp(-omega * delta)
+	var impulse := (velocity + omega * error) * delta
+	var new_error := (error + impulse) * decay
+	var new_velocity := (velocity - omega * impulse) * decay
+	return Vector2(wrapf(target + new_error, -PI, PI) if angle else target + new_error, new_velocity)
+
+
+func reset_look() -> void:
+	_look_yaw = 0.0
+	_look_pitch = 0.0
+	_touches.clear()
+	_tap_possible = false
+	_tap_snapshot.clear()
+	_drag_mouse = MOUSE_BUTTON_NONE
+	if mode == CAB: _update_camera(0)
+
+
+## Fit the child's construction, as on the map, without changing the overview's yaw.
+## Eight corners include room above the ground for roofs, bridges and tree crowns.
+func focus_railway() -> void:
+	if mode != LANDSCAPE: return
+	_cab_picker.close()
+	reset_look()
+	world._follow = null
+	var bounds: Rect2 = world._scene_bounds(not world._landscape.generated)
+	if not bounds.has_area(): bounds = Rect2(-240, -160, 480, 320)
+	_focus = View.point(bounds.get_center(), 2.25)
+	_distance = 6.0
+	_update_camera(0)
+	var size := get_viewport().get_visible_rect().size
+	var scale := maxf(1.0, size.x / maxf(1, get_window().size.x))
+	var top: float = world._toolbar._home.get_global_rect().end.y + 16 * scale if show_game_toolbar else 16 * scale
+	var bottom: float = _cab_picker._selector.get_global_rect().position.y - 16 * scale if _cab_picker.visible else size.y - 16 * scale
+	# Use a centred rectangle wholly inside the free screen; even a rotated long
+	# railway stays clear of the top controls and the bottom vehicle selector.
+	var half_width := maxf(1, size.x * 0.5 - 16 * scale)
+	var half_height := maxf(1, minf(size.y * 0.5 - top, bottom - size.y * 0.5))
+	var projection: Projection = view.camera.get_camera_projection()
+	var slope_x := half_width / (size.x * 0.5 * projection.x.x)
+	var slope_y := half_height / (size.y * 0.5 * projection.y.y)
+	var inverse: Basis = view.camera.basis.inverse()
+	var length := 6.0 * Vector3(0, 0.85, 1).length()
+	for x in [bounds.position.x, bounds.end.x]:
+		for z in [bounds.position.y, bounds.end.y]:
+			for height in [0.0, 4.5]:
+				var local: Vector3 = inverse * (View.point(Vector2(x, z), height) - _focus)
+				length = maxf(length, local.z + maxf(absf(local.x) / slope_x, absf(local.y) / slope_y))
+	_distance = length / Vector3(0, 0.85, 1).length() * 1.04
+	_distance_limit = maxf(150.0, _distance * 2.0)
+	note_motion()
+	_update_camera(0)
+	if world._crash_reports != null: world._crash_reports.camera_changed()
+
+
+func _input(event: InputEvent) -> void:
+	if mode == MAP or preparing: return
+	# Pausing and resuming, the toolbar and its menus stay with the game.
+	if not allow_paused_navigation and (world.simulation_paused or not world._resume_pointers.is_empty()):
+		_cab_picker.close()
+		return
+	# The always-available game controls keep their ordinary pointer owner.
+	if _cab_picker.opened and (event is InputEventScreenTouch or event is InputEventMouseButton) and event.pressed and world._toolbar.contains(event.position):
+		_cab_picker.close()
+		return
+	if _cab_picker.handle(event):
+		get_viewport().set_input_as_handled()
+		return
+	if _cab_picker.opened:
+		if event is InputEventKey and event.pressed and event.physical_keycode == KEY_ESCAPE:
+			_cab_picker.close()
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
+		set_mode(MAP)
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventScreenDrag or event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey or (event is InputEventMouseMotion and event.button_mask != 0): note_motion()
+	if _gesture(event): get_viewport().set_input_as_handled()
+
+
+func _gesture(event: InputEvent) -> bool:
+	# Native touch owns its gesture; its emulated mouse must not act twice.
+	if event.device == InputEvent.DEVICE_ID_EMULATION: return false
+	if event is InputEventScreenTouch:
+		if event.pressed and not event.canceled:
+			if _blocked(event.position): return false
+			if mode == CAB and not _touches.is_empty(): return true
+			_touches[event.index] = event.position
+			if _touches.size() == 1:
+				_tap_start = event.position
+				_tap_possible = mode == LANDSCAPE
+				_capture_tap(event.position)
+			else:
+				_tap_possible = false
+				_tap_snapshot.clear()
+			return true
+		if not _touches.has(event.index): return false
+		_touches.erase(event.index)
+		if _touches.is_empty():
+			var select: bool = _tap_possible and not event.canceled and _tap_start.distance_to(event.position) <= 8
+			_tap_possible = false
+			if select: _pick_cab(event.position)
+			_tap_snapshot.clear()
+		return true
+	if event is InputEventScreenDrag:
+		if not _touches.has(event.index): return false
+		if event.position.distance_to(_tap_start) > 8:
+			_tap_possible = false
+			_tap_snapshot.clear()
+		var old: Array = _touches.values()
+		_touches[event.index] = event.position
+		if mode == CAB:
+			if event.index == _touches.keys()[0]: _turn(event.relative)
+			return true
+		var points: Array = _touches.values()
+		var movement: Vector2 = points[0] - old[0]
+		if points.size() >= 2:
+			movement = (points[0] + points[1] - old[0] - old[1]) * 0.5
+			var span: float = points[0].distance_to(points[1])
+			if span > 12:
+				_distance = clampf(_distance * old[0].distance_to(old[1]) / span, 6, _distance_limit)
+				if world._crash_reports != null: world._crash_reports.camera_changed()
+		_pan(movement)
+		return true
+	if event is InputEventMouseButton:
+		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			_tap_possible = false
+			_tap_snapshot.clear()
+			if mode == LANDSCAPE:
+				_distance = clampf(_distance * (0.9 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1 / 0.9), 6, _distance_limit)
+				if world._crash_reports != null: world._crash_reports.camera_changed()
+			return true
+		if event.button_index not in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]: return false
+		if not event.pressed:
+			if event.button_index != _drag_mouse: return false
+			_drag_mouse = MOUSE_BUTTON_NONE
+			var select: bool = _tap_possible and _tap_start.distance_to(event.position) <= 8
+			_tap_possible = false
+			if select and not _blocked(event.position): _pick_cab(event.position)
+			_tap_snapshot.clear()
+			return true
+		if _blocked(event.position): return false
+		if _drag_mouse == MOUSE_BUTTON_NONE:
+			_drag_mouse = event.button_index
+			_tap_start = event.position
+			_tap_possible = mode == LANDSCAPE and event.button_index == MOUSE_BUTTON_LEFT
+			_capture_tap(event.position)
+		return true
+	if event is InputEventMouseMotion and _drag_mouse != MOUSE_BUTTON_NONE:
+		if event.position.distance_to(_tap_start) > 8:
+			_tap_possible = false
+			_tap_snapshot.clear()
+		if not event.button_mask & (1 << (_drag_mouse - 1)):
+			_drag_mouse = MOUSE_BUTTON_NONE
+			return false
+		if mode == CAB: _turn(event.relative)
+		elif _drag_mouse == MOUSE_BUTTON_RIGHT: _yaw -= event.relative.x * 0.006
+		else: _pan(event.relative)
+		return true
+	return false
+
+
+func _capture_tap(position: Vector2) -> void:
+	_tap_snapshot.clear()
+	if not _tap_possible: return
+	var scale := Vector2(viewport.size) / (container.size * container.scale)
+	_tap_snapshot = VehiclePick.capture(view, (position - container.position) * scale)
+
+
+func _pick_cab(position: Vector2) -> void:
+	if mode != LANDSCAPE or _blocked(position): return
+	var scale := Vector2(viewport.size) / (container.size * container.scale)
+	var at := (position - container.position) * scale
+	var picked := VehiclePick.pick(view, at, _tap_snapshot)
+	if picked == 0:
+		# No vehicle: a picked figure goes to the place tapped; otherwise a figure
+		# is picked and hops, a swing swings.
+		if figure_move.send_to(at): return
+		var play := VehiclePick.pick_play(view, at)
+		if play.is_empty(): figure_move.clear()
+		else:
+			world.request_play_tap(play.kind, play.id, play.get("bed", 0))
+			if play.kind == "cargo": figure_move.select(play.id)
+			else: figure_move.clear()
+		return
+	figure_move.clear()
+	set_mode(CAB, picked)
+
+
+func _blocked(position: Vector2) -> bool:
+	if input_blocker.is_valid() and input_blocker.call(position): return true
+	return world._toolbar.contains(position) or world._toolbar.picker_open() or _cab_picker.hit_test(position) or [_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _bird_button, _cab_button].any(func(button): return button.visible and button.get_global_rect().has_point(position))
+
+
+func _pan(movement: Vector2) -> void:
+	var right := Vector3(cos(_yaw), 0, -sin(_yaw))
+	var down := Vector3(sin(_yaw), 0, cos(_yaw))
+	_focus -= (right * movement.x + down * movement.y) * _distance * 0.0015
+
+
+func _turn(movement: Vector2) -> void:
+	# Scaled by the logical screen so a swipe feels alike on PC and tablet.
+	var size := get_viewport().get_visible_rect().size
+	var sensitivity := 3.0 / maxf(1, minf(size.x, size.y))
+	_look_yaw = clampf(_look_yaw + movement.x * sensitivity, deg_to_rad(-160), deg_to_rad(160))
+	_look_pitch = clampf(_look_pitch - movement.y * sensitivity, deg_to_rad(-60), deg_to_rad(60))
+	_update_camera(0)
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		_touches.clear()
+		_drag_mouse = MOUSE_BUTTON_NONE
+		_tap_possible = false
+		_tap_snapshot.clear()
+		if is_instance_valid(_cab_picker): _cab_picker.close()
+
+
+## Physical window pixels per logical canvas pixel.
+func pixel_ratio() -> float:
+	var logical := get_viewport().get_visible_rect().size
+	if logical.x <= 0.0: return 1.0
+	return maxf(1.0, float(get_window().size.x) / logical.x)
+
+
+## Pixels of the 3D picture per logical pixel: an explicit render_factor,
+## half for the diagnostic "balanced" profile, otherwise automatic.
+func current_render_factor() -> float:
+	if render_profile == "balanced": return 0.5
+	if render_factor > 0.0: return render_factor
+	var scale := frame_guard.scale() if frame_guard_enabled else 1.0
+	return maxf(0.5, _automatic_factor() * scale)
+
+
+## Frame time the guard tries to stay within (P95): 33.3 ms (30 FPS), 40 ms (25 FPS)
+## on weak GPUs, and never tighter than the frame cap of the battery saver allows.
+## The 1.22 margin keeps the 30 FPS cap itself (33.3 ms plus jitter) from looking
+## like overload while still catching a scene that really runs at ~24 FPS.
+func guard_budget() -> float:
+	if guard_budget_override > 0.0: return guard_budget_override
+	var budget := 40.0 if view.weak_gpu else 33.3
+	if Engine.max_fps > 0: budget = maxf(budget, 1000.0 / Engine.max_fps * 1.22)
+	return budget
+
+
+func _automatic_factor() -> float:
+	if OS.get_name() == "Android":
+		var adapter := RenderingServer.get_video_adapter_name()
+		if not _android_factor_set or adapter != _android_factor_adapter:
+			_android_factor_set = true
+			_android_factor_adapter = adapter
+			_android_factor = android_factor(adapter)
+			_android_still_factor = android_still_factor(adapter)
+		var factor := _android_factor
+		if not is_moving() and _still_sharpening_allowed(): factor = maxf(factor, _android_still_factor)
+		if world.world_state.weather == "fog": factor *= FOG_FACTOR
+		return minf(pixel_ratio(), factor)
+	return minf(pixel_ratio(), MAX_FACTOR)
+
+
+## Where the picture may sharpen while the camera stands still: the wide
+## landscape view and the locomotive cab. The close landscape view shows the
+## meadow details, and the car and bus cabs are the heaviest views (P95 34-35 ms
+## on the Moto G73 at 1.5, 45-48 ms close up on the Galaxy Tab A7 at 1.25).
+func _still_sharpening_allowed() -> bool:
+	if mode == LANDSCAPE: return _distance >= STILL_MIN_DISTANCE
+	return mode == CAB and _subject_kind == "locomotive"
+
+
+## Factor for an Android GPU while the camera stands still (see ANDROID_STILL_FACTORS).
+static func android_still_factor(adapter: String) -> float:
+	var gpu := adapter.to_upper().replace("-", "").replace(" ", "")
+	for part in ANDROID_STILL_FACTORS:
+		if gpu.contains(part): return ANDROID_STILL_FACTORS[part]
+	return 1.0
+
+
+## The player is dragging, zooming, looking around or pressing keys.
+func note_motion() -> void:
+	_motion_until_msec = Time.get_ticks_msec() + MOTION_HOLD_MSEC
+
+
+func is_moving() -> bool:
+	return Time.get_ticks_msec() < _motion_until_msec
+
+
+## Resizes the picture when the camera started or stopped moving.
+func _refresh_factor() -> void:
+	var wanted := current_render_factor()
+	if is_equal_approx(wanted, _applied_factor): return
+	_applied_factor = wanted
+	frame_guard.defer(Time.get_ticks_msec())
+	_resize()
+
+
+## The diagnostic profiles keep their meaning ("original" smooths, "no_msaa",
+## "balanced" and "no_shadows" do not); everything else follows the automatic rule.
+func current_msaa() -> int:
+	if render_msaa >= 0: return render_msaa
+	if render_profile == "original": return Viewport.MSAA_2X
+	if render_profile in ["no_msaa", "balanced", "no_shadows"]: return Viewport.MSAA_DISABLED
+	if OS.get_name() == "Android": return android_msaa(RenderingServer.get_video_adapter_name())
+	return Viewport.MSAA_2X
+
+
+## MSAA mode for an Android GPU name; none for GPUs that were not measured.
+static func android_msaa(adapter: String) -> int:
+	var gpu := adapter.to_upper().replace("-", "").replace(" ", "")
+	for part in ANDROID_GPU_MSAA:
+		if gpu.contains(part): return ANDROID_GPU_MSAA[part]
+	return Viewport.MSAA_DISABLED
+
+
+## Render factor for an Android GPU name; 1 for GPUs that were not measured.
+static func android_factor(adapter: String) -> float:
+	var gpu := adapter.to_upper().replace("-", "").replace(" ", "")
+	for part in ANDROID_GPU_FACTORS:
+		if gpu.contains(part): return ANDROID_GPU_FACTORS[part]
+	return 1.0
+
+
+func _resize() -> void:
+	var size := get_viewport().get_visible_rect().size
+	var factor := current_render_factor()
+	_applied_factor = factor
+	viewport.size = Vector2i(maxi(2, roundi(size.x * factor)), maxi(2, roundi(size.y * factor)))
+	container.position = Vector2.ZERO
+	container.size = Vector2(viewport.size)
+	container.scale = Vector2(size.x / viewport.size.x, size.y / viewport.size.y)
+	var scale := maxf(1.0, size.x / maxf(1, get_window().size.x))
+	var together: bool = _cab_picker.visible and mode == CAB
+	# A boat has no speed, turn or auto choices: the camera choice and the look reset stay beside it.
+	var controls := together and not _subject_is_boat()
+	var drive_width := 76.0 if _cab_picker.has_drive() else 0.0
+	# Vehicle row: picture, drive, turn, camera, look reset (64 px targets, 12 px apart).
+	# A wider gap separates "which vehicle" (picture, drive) from "what to do with it".
+	var group := 12.0
+	var slots := 6.0 if controls else (2.0 if together else 0.0)
+	var row_width := 128.0 + drive_width + (76.0 * slots + group if together else 0.0)
+	var k := clampf((size.x / scale - 24.0) / maxf(row_width, 1.0), 0.6, 1.0)
+	var unit := 64.0 * k * scale
+	var gap := 12.0 * k * scale
+	var bottom := size.y - 84.0 * scale
+	var mode_bottom := bottom
+	var vehicle_y := bottom - unit - gap
+	var left := (size.x - (row_width * k) * scale) * 0.5
+	_cab_picker.layout(size, Rect2(Vector2(left, vehicle_y), Vector2(2.0 * unit, unit)), scale * k)
+	var x := left + 2.0 * unit + gap + drive_width * k * scale + (group * k * scale if together else 0.0)
+	for button in [_look_reset, _turn_button, _chase_button, _slower_button, _faster_button, _auto_button]:
+		button.custom_minimum_size = Vector2(unit, unit)
+		button.size = Vector2(unit, unit)
+	_turn_button.visible = controls
+	_chase_button.visible = together
+	_slower_button.visible = controls
+	_faster_button.visible = controls
+	_auto_button.visible = controls and world.vehicle_auto_state(subject_id) >= 0
+	# Without the turn button (a boat) the camera choice takes its place.
+	var chase_x := x + (unit + gap if controls else 0.0)
+	_look_reset.position = Vector2(chase_x + unit + gap, vehicle_y) if together else Vector2((size.x - unit) * 0.5, vehicle_y)
+	_turn_button.position = Vector2(x, vehicle_y)
+	_chase_button.position = Vector2(chase_x, vehicle_y)
+	_slower_button.position = Vector2(x + 3.0 * (unit + gap), vehicle_y)
+	_faster_button.position = Vector2(x + 4.0 * (unit + gap), vehicle_y)
+	_auto_button.position = Vector2(x + 5.0 * (unit + gap), vehicle_y)
+	# Mode row: bird's-eye view and cab, centred at the very bottom.
+	var wide := Vector2(unit * 1.5, unit)
+	var mode_left := (size.x - 2.0 * wide.x - gap) * 0.5
+	for button in [_bird_button, _cab_button]:
+		button.custom_minimum_size = wide
+		button.size = wide
+		button.visible = active()
+	_bird_button.position = Vector2(mode_left, mode_bottom)
+	_cab_button.position = Vector2(mode_left + wide.x + gap, mode_bottom)
+	if _notice != null: _notice.position = (size - _notice.get_combined_minimum_size()) * 0.5
+
+
+func _mark_overlay(node: Node) -> void:
+	if node is CanvasItem: node.visibility_layer |= OVERLAY_BIT
+	for child in node.get_children(): _mark_overlay(child)

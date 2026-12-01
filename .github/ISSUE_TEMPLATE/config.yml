@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Stáhnout hru / Download the game
+    url: https://github.com/radimdvorak/vlacky-releases/releases/latest
+    about: Nejnovější verze pro Android a Windows / Latest version for Android and Windows
+  - name: Ochrana soukromí / Privacy
+    url: https://github.com/radimdvorak/vlacky/blob/main/PRIVACY.md
+    about: Co hra posílá a jak to vypnout / What the game sends and how to turn it off

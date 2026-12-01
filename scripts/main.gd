@@ -1,0 +1,5737 @@
+extends Node2D
+
+const WorldState := preload("res://scripts/world_state.gd")
+var world_state := WorldState.new()
+## KreslenĂˇ traĹĄ â€“ prvnĂ­ hraÄŤka.
+## DĂ­tÄ› prstem stavĂ­ koleje, vlak vloĹľĂ­ nĂˇstrojem, aĹľ bude pĹ™ipravenĂ©.
+## Ĺ¤uknutĂ­ na vlĂˇÄŤek = houkĂˇnĂ­. ZpÄ›t vracĂ­ tahy, spojenĂ­ i gumovĂˇnĂ­.
+
+const Track := preload("res://scripts/track.gd")
+const Train := preload("res://scripts/train.gd")
+const Smoke := preload("res://scripts/smoke.gd")
+const Cargo := preload("res://scripts/cargo.gd")
+const Station := preload("res://scripts/station.gd")
+const Toolbar := preload("res://scripts/toolbar.gd")
+const Connections := preload("res://scripts/track_connections.gd")
+const ConnectionHint := preload("res://scripts/connection_hint.gd")
+const Erasing := preload("res://scripts/track_erasing.gd")
+const ErasePreview := preload("res://scripts/erase_preview.gd")
+const WorldStore := preload("res://scripts/world_store.gd")
+const SaveJob := preload("res://scripts/world_save_job.gd")
+const HistoryState := preload("res://scripts/history_state.gd")
+const Repair := preload("res://scripts/track_repair.gd")
+const RailNetwork := preload("res://scripts/rail_network.gd")
+const Junction := preload("res://scripts/rail_junction.gd")
+const BRANCH_BLEND := 110.0  # length over which a branch eases off the rail
+const RailCrossings := preload("res://scripts/rail_crossings.gd")
+const RailFeature := preload("res://scripts/rail_feature.gd")
+const Pier := preload("res://scripts/pier.gd")
+const BusStop := preload("res://scripts/bus_stop.gd")
+const BusTerminal := preload("res://scripts/bus_terminal.gd")
+const Lamp := preload("res://scripts/lamp.gd")
+const LampStroke := preload("res://scripts/lamp_stroke.gd")
+const Garden := preload("res://scripts/garden.gd")
+const Playground := preload("res://scripts/playground.gd")
+const ParkingLot := preload("res://scripts/parking_lot.gd")
+const FuelStation := preload("res://scripts/fuel_station.gd")
+const Depot := preload("res://scripts/depot.gd")
+const RockCluster := preload("res://scripts/rock_cluster.gd")
+const HouseRotation := preload("res://scripts/house_rotation.gd")
+var _house_rotation: Node2D
+var _selection_hint: Node2D
+const Atmosphere := preload("res://scripts/atmosphere.gd")
+const Weather := preload("res://scripts/weather.gd")
+var _weather_effects: CanvasLayer
+var _weather: String:
+	get: return world_state.weather
+	set(value): world_state.weather = value
+const Soundscape := preload("res://scripts/soundscape.gd")
+const WorldGenerator := preload("res://scripts/world_generator.gd")
+const ViewMode := preload("res://scripts/view3d/view_mode.gd")
+const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
+const Updater := preload("res://scripts/updates/updater.gd")
+var _updater: Node
+const CrashReports := preload("res://scripts/diagnostics/crash_reports.gd")
+var _crash_reports: Node
+var _soundscape: Node
+## Session-only simulation gate. UI, editing, camera and saving keep running.
+## New autonomous simulation processors should observe this alongside vehicles.
+var simulation_paused: bool:
+	get: return world_state.paused
+	set(value): world_state.paused = value
+var _in_background := false
+var _application_platform := OS.get_name()
+var _resume_pointers: Dictionary = {}
+var automatic_updates_enabled := true
+var diagnostic_experiment := false
+const Landscape := preload("res://scripts/landscape.gd")
+const Streams := preload("res://scripts/streams.gd")
+const Walkways := preload("res://scripts/walkways.gd")
+var _streams: Node2D
+const Roads := preload("res://scripts/roads.gd")
+var _roads: Node2D
+const RoadCar := preload("res://scripts/road_car.gd")
+const Boat := preload("res://scripts/boat.gd")
+const BoatArt := preload("res://scripts/boat_art.gd")
+const PondArt := preload("res://scripts/pond_art.gd")
+const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
+const BridgeProfile := preload("res://scripts/bridge_profile.gd")
+const WalkCrossings := preload("res://scripts/walkway_crossings.gd")
+const LakeNavigation := preload("res://scripts/lake_navigation.gd")
+const StreamNetwork := preload("res://scripts/stream_network.gd")
+const StreamTraffic := preload("res://scripts/stream_traffic.gd")
+## How close to a stream centre line a sailboat may be put down (the water is 40 wide).
+const STREAM_PLACE_REACH := 16.0
+const Scenery := preload("res://scripts/view3d/scenery.gd")
+const RoadTraffic := preload("res://scripts/road_traffic.gd")
+const StationHelpers := preload("res://scripts/station_helpers.gd")
+const FigureWalks := preload("res://scripts/figure_walks.gd")
+const CarParking := preload("res://scripts/car_parking.gd")
+const ProduceTakers := preload("res://scripts/produce_takers.gd")
+const WaitingInvitations := preload("res://scripts/waiting_invitations.gd")
+var _traffic: Node
+var _helpers: Node
+var _invitations: Node
+var _walks: Node
+var _parking: Node
+var _takers: Node
+var _cars: Array[Node2D]:
+	get: return world_state.road_cars
+	set(value): world_state.road_cars = value
+var _placing_car := false
+var _pressed_car: Node2D
+var _dragged_car: Node2D
+var _car_drag_before: Dictionary = {}
+var _car_drag_pose: Dictionary = {}
+var _car_drag_offset := Vector2.ZERO
+var _car_drag_stall := {}  # {lot, slot} while the carried car hovers over a free stall.
+var _car_drag_parking := {}  # Stall the carried car came from, restored if the drop fails.
+var _boats: Array[Node2D]:
+	get: return world_state.boats
+	set(value): world_state.boats = value
+var _placing_boat := false
+var _placing_pond := false
+var _pressed_boat: Node2D
+var _dragged_boat: Node2D
+var _boat_drag_before: Dictionary = {}
+var _boat_drag_offset := Vector2.ZERO
+## Safe water per lake index, rebuilt only when the water itself changes.
+var _boat_waters := {}
+var _boat_water_revision := -1
+## The stream graph and the boats' traffic on it; see stream_network() and stream_traffic().
+var _stream_network: StreamNetwork = null
+var _waterway_revisions := Vector2i(-1, -1)
+var _stream_inputs: Array = []
+var _stream_deck_inputs: Array = []
+var _stream_decks_dirty := true
+var _pier_inputs: Array = []
+var _pier_geometry_revision := 0
+var _stream_traffic: StreamTraffic = null
+var _traffic_dirty := true
+var _traffic_frame := -1
+var _pier_routes := {}
+var _pier_routes_revision := -1
+var _pier_routes_water_revision := -1
+var _road_drawing := false
+var _road_points := PackedVector2Array()
+var _roads_before: Array = []
+var _forest_before: Array = []
+var _signs_before: Array = []
+var _road_last := Vector2.ZERO
+var _road_overflow := false
+var _road_start_end: Dictionary = {}
+var _walkways: Node2D
+var _walking_draw := false
+var _walk_points := PackedVector2Array()
+var _walk_last := Vector2.ZERO
+var _walk_tied := Vector2.INF
+var _walk_erase_changed := false
+var _walk_anchor_clock := 0.0
+var _walks_before: Array = []
+var _streaming := false
+var _stream_points := PackedVector2Array()
+var _streams_before: Array = []
+var _lakes_before: Array = []
+var _pools_before: Array = []
+var _generate_pending := false
+var _stream_last := Vector2.ZERO
+var _stream_overflow := false
+const Appearance := preload("res://scripts/appearance.gd")
+const WorldUploader := preload("res://scripts/world_uploader.gd")
+var _appearance: Node
+var _season: String:
+	get: return world_state.season
+	set(value): world_state.season = value
+var _landscape: Node2D
+var _painting := false
+var _terrain_before: Dictionary = {}
+var _paint_last := Vector2.ZERO
+var _features: Array[Node2D]:
+	get: return world_state.features
+	set(value): world_state.features = value
+var _evening: bool:
+	get: return world_state.evening
+	set(value): world_state.evening = value
+var _lamp_stroke: LampStroke
+var _feature_preview: Node2D
+var _feature_original: Node2D
+var _feature_valid := false
+var _depots: Array = []  # Engine sheds, rebuilt with every network refresh.
+var _feature_resize_side := 0
+var _feature_grab := Vector2.ZERO
+var _bridge_anchor: Dictionary = {}
+var _pending_feature: Node2D
+## A tap of a sign tool, applied on release at the junction under the press.
+var _pending_sign := false
+var _pressed_depot: Node2D  # Engine shed under the finger: tap toggles its door, drag moves it.
+var _pressed_fuel: FuelStation
+var _wish_clock := 0.0
+var _wish_zoom := 0.0
+var _pressed_house: Node2D  # House with someone indoors: a tap lets them out, a drag moves the house.
+var _pressed_garden: Node2D  # Garden with a ripe carrot under the finger: a tap picks it, a drag moves the plot.
+var _network: RefCounted
+var _switches: Array[Node2D]:
+	get: return world_state.switches
+	set(value): world_state.switches = value
+var _pending_switch: Node2D
+var record_object_history := true
+var multiple_stations_enabled := true
+var _stations: Array[Station]:
+	get: return world_state.stations
+	set(value): world_state.stations = value
+var _moving_station: Station
+var _pressed_station: Station
+var _loose_wagons: Array[Node2D]:
+	get: return world_state.loose_wagons
+	set(value): world_state.loose_wagons = value
+var _wagon_drag: Node2D
+var _placing_person := false
+var _placement_preview: Node2D
+var _placement_point := Vector2.ZERO
+var _placement_refresh := 0.0
+var _redo_stack: Array[Dictionary] = []
+var _action_before: Dictionary = {}
+var _repair_start: Dictionary = {}
+
+@export var persistence_enabled := true
+var save_path := "user://world.json"
+var _save_timer: Timer
+var _checkpoint_timer: Timer
+var _persistence_ready := false
+var _save_blocked := false
+var _last_saved_json := ""
+var _last_save_error := OK
+var _save_job := SaveJob.new()
+var _save_job_path := ""
+var _save_pending := false
+var _autosave_delay := 2.0
+var _autosave_min_interval := 10.0
+var _last_autosave_msec := -1000000000
+var _save_dirty := false
+var _view_dirty := false
+var _motion_dirty := false
+
+const MIN_POINT_DIST := 14.0     # px mezi body pĹ™i kreslenĂ­
+const MIN_TRACK_LENGTH := 160.0  # kratĹˇĂ­ ÄŤmĂˇrnutĂ­ se zahodĂ­
+const TAP_RADIUS := 60.0         # jak blĂ­zko vozu musĂ­ ĹĄuknutĂ­ bĂ˝t
+const MOUSE_POINTER := -2
+const WHEEL_STEP := 80.0
+const MIN_ZOOM := 0.4
+const MAX_ZOOM := 2.5
+const WHEEL_ZOOM_FACTOR := 1.12
+const MIN_PINCH_SPAN := 20.0
+const HOLD_TIME := 0.45
+const TAP_SLOP := 24.0
+## Seconds a figure plays before it wishes to go home.
+const PLAY_WISH_SECONDS := 30.0
+const LOAD_RADIUS := 44.0
+const TRAIN_SNAP_RADIUS := 48.0
+const MAX_TRAINS_PER_TRACK := 3
+const MAX_TRAINS := 5
+## A lake is small; more boats than this would only clutter it.
+const MAX_BOATS := 8
+const STATION_SNAP_RADIUS := 180.0
+const ENDPOINT_SNAP_RADIUS := 40.0
+const MIN_CONNECTION_LENGTH := 24.0
+const ERASE_PICK_RADIUS := 30.0
+
+const TRAIN_COLORS := [
+	Color("e4572e"),  # ÄŤervenĂˇ
+	Color("2e86ab"),  # modrĂˇ
+	Color("f2a541"),  # ĹľlutĂˇ
+	Color("3bb273"),  # zelenĂˇ
+	Color("8e5ea2"),  # fialovĂˇ
+]
+
+var _tracks: Array[Track]:
+	get: return world_state.tracks
+	set(value): world_state.tracks = value
+var _trains: Array[Train]:
+	get: return world_state.trains
+	set(value): world_state.trains = value
+var _history: Array[Dictionary] = []
+var _snap_start: Dictionary = {}
+var _snap_end: Dictionary = {}
+var _branching := false  # Stroke started on a rail's middle: it becomes a branch.
+var _snap_mid: Dictionary = {}  # Plain stroke ending on another path's middle: becomes a switch.
+var _hover_endpoint: Dictionary = {}
+var _edit_trains: Array[Train] = []
+var _draw_travel := 0.0
+var _last_draw_pointer := Vector2.ZERO
+var _drawing: Track = null
+var _drawing_index := -1
+var _erasing := false
+var _erase_track: Track
+var _erase_span: Dictionary = {}
+var _erase_blocked := false
+var _erase_last_pointer := Vector2.ZERO
+var _erase_runs: Array = []
+var _erase_run: Array = []
+var _color_i: int:
+	get: return world_state.color_index
+	set(value): world_state.color_index = value
+var _touches: Dictionary = {}    # index prstu -> pozice v obrazovce
+var _touch_panning := false     # trvĂˇ aĹľ do zvednutĂ­ vĹˇech prstĹŻ
+var _gesture_anchor := Vector2.ZERO
+var _gesture_zoom := 1.0
+var _gesture_span := 0.0
+var _mouse_pan_buttons := 0
+var _active_index := -1
+var _press_origin := Vector2.ZERO
+var _pressed_train: Train
+var _dragged_train: Train
+var _train_drag_before: Dictionary = {}
+var _train_drag_offset := Vector2.ZERO
+var _train_drag_valid := false
+var _train_drag_processing := false
+var _train_drag_z := 5
+var _train_drag_poses: Array = []
+var _train_drag_plan: Dictionary = {}
+var _train_grab_is_loco := false
+var _pressed_train_direction := 0.0
+var _press_time := 0.0
+var _hold_done := false
+var _tool := Toolbar.Action.HAND
+var _ui_action := Toolbar.Action.NONE
+var _ui_press_msec := 0
+## Parents' actions (updates, error reports, uploads) need this long a press.
+var parent_gate_msec := 1500
+var _uploader: WorldUploader
+var _zoom_interacting := false
+var _music_interacting := false
+## Hand mode: a finger on empty ground moves the view instead of building.
+var _hand_panning := false
+## Following is an explicit contextual action; cinema chooses its own targets.
+var _follow: Node2D
+var _vehicle_controls: Node2D
+var _follow_press := false
+var _follow_action := ""
+var _cinema := false
+var _cinema_clock := 0.0
+var _cinema_point := Vector2.ZERO
+var _hand_last := Vector2.ZERO
+var _placing_train := false
+var _station_preview: Station
+var _station_preview_valid := false
+var _station_on_ramp := false
+var _station_drag_offset := Vector2.ZERO
+var _cargo: Array[Cargo]:
+	get: return world_state.cargo
+	set(value): world_state.cargo = value
+var _dragged_cargo: Cargo
+var _drag_offset := Vector2.ZERO
+var _drag_parent: Node2D
+var _drag_local_pos := Vector2.ZERO
+## The boat seat a dragged passenger left, or -1; a cancelled drag returns it there.
+var _drag_seat := -1
+var _drag_source_train: Train
+var _drag_source_bus: Node2D
+
+var _camera: Camera2D
+var _track_layer: Node2D
+var _crossings: Node2D
+var _snap_hints: Node2D
+var _hint_clock := 0.0
+var _train_layer: Node2D
+var _cargo_layer: Node2D
+var _station: Station
+var _toolbar: Toolbar
+var _erase_overlay: ErasePreview
+var _smoke: Smoke
+
+var _pop := AudioStreamPlayer.new()
+var _bell := AudioStreamPlayer.new()
+var _clack := AudioStreamPlayer.new()
+
+
+func _ready() -> void:
+	var vehicle_atlas := preload("res://scripts/vehicle_atlas.gd").new()
+	set_meta("vehicle_atlas", vehicle_atlas)
+	add_child(vehicle_atlas)
+	_network = RailNetwork.new()
+	_network.world = self
+	_camera = Camera2D.new()
+	_camera.anchor_mode = Camera2D.ANCHOR_MODE_FIXED_TOP_LEFT
+	_camera.limit_enabled = false
+	add_child(_camera)
+	_camera.force_update_scroll()
+
+	_landscape = Landscape.new()
+	_landscape.world = self
+	_landscape.model = world_state
+	_landscape.z_index = -5
+	add_child(_landscape)
+	_streams = Streams.new()
+	_streams.world = self
+	_streams.model = world_state
+	_streams.z_index = -3
+	add_child(_streams)
+	_walkways = Walkways.new()
+	_walkways.world = self
+	_walkways.model = world_state
+	_walkways.z_index = -2
+	add_child(_walkways)
+	_roads = Roads.new()
+	_roads.world = self
+	_roads.model = world_state
+	_roads.z_index = -1
+	add_child(_roads)
+	_traffic = RoadTraffic.new()
+	_traffic.world = self
+	add_child(_traffic)
+	_helpers = StationHelpers.new()
+	_helpers.world = self
+	add_child(_helpers)
+	_takers = ProduceTakers.new()
+	_takers.world = self
+	add_child(_takers)
+	_parking = CarParking.new()
+	_parking.world = self
+	add_child(_parking)
+	_walks = FigureWalks.new()
+	_walks.world = self
+	add_child(_walks)
+	_invitations = WaitingInvitations.new()
+	_invitations.world = self
+	add_child(_invitations)
+	_soundscape = Soundscape.new()
+	add_child(_soundscape)
+	_soundscape.set_season(_season)
+	_appearance = Appearance.new()
+	add_child(_appearance)
+	draw.connect(_landscape.queue_redraw)
+	_track_layer = Node2D.new()
+	add_child(_track_layer)
+	# Plain crossings sit just above the tracks and below trains.
+	_crossings = RailCrossings.new()
+	_crossings.world = self
+	_crossings.z_index = 1
+	_track_layer.add_child(_crossings)
+	# While drawing, free ends and joinable rails pulse above everything else.
+	_snap_hints = Node2D.new()
+	_snap_hints.z_index = 12
+	_snap_hints.draw.connect(_draw_snap_hints)
+	add_child(_snap_hints)
+	_house_rotation = HouseRotation.new()
+	_house_rotation.world = self
+	# Editing controls remain legible above evening and night overlays.
+	var house_controls := CanvasLayer.new()
+	house_controls.layer = 19
+	add_child(house_controls)
+	house_controls.add_child(_house_rotation)
+	_vehicle_controls = preload("res://scripts/vehicle_controls.gd").new()
+	_vehicle_controls.world = self
+	house_controls.add_child(_vehicle_controls)
+	_selection_hint = preload("res://scripts/selection_hint.gd").new()
+	_selection_hint.world = self
+	house_controls.add_child(_selection_hint)
+	_erase_overlay = ErasePreview.new()
+	_erase_overlay.z_index = 12
+	_erase_overlay.visible = false
+	add_child(_erase_overlay)
+	_train_layer = Node2D.new()
+	add_child(_train_layer)
+	_cargo_layer = Node2D.new()
+	_cargo_layer.z_index = 6
+	add_child(_cargo_layer)
+	_smoke = Smoke.new()
+	_smoke.world = self
+	add_child(_smoke)
+	_placement_preview = preload("res://scripts/placement_preview.gd").new()
+	_placement_preview.world = self
+	add_child(_placement_preview)
+
+	_pop.stream = preload("res://sounds/pop.wav")
+	_pop.volume_db = -6.0
+	add_child(_pop)
+	_bell.stream = preload("res://sounds/bell.wav")
+	_bell.volume_db = -8.0
+	add_child(_bell)
+	_clack.stream = preload("res://sounds/pop.wav")
+	_clack.volume_db = -12.0
+	_clack.pitch_scale = 0.65
+	add_child(_clack)
+	_toolbar = Toolbar.new()
+	add_child(_toolbar)
+	_toolbar.tool_selected.connect(_select_tool)
+	_toolbar.undo_requested.connect(_undo_last_track)
+	_toolbar.return_requested.connect(_return_to_railway)
+	_toolbar.redo_requested.connect(_redo_last_action)
+	_toolbar.evening_requested.connect(_toggle_evening)
+	_toolbar.season_requested.connect(_set_season)
+	_toolbar.weather_requested.connect(_set_weather)
+	_toolbar.day_requested.connect(func(): _set_evening(false))
+	_toolbar.appearance_requested.connect(_set_appearance)
+	_toolbar.music_requested.connect(_set_music)
+	_toolbar.battery_saver_requested.connect(set_battery_saver)
+	_toolbar.shadows_3d_requested.connect(set_shadows_3d)
+	_toolbar.performance_info_requested.connect(set_performance_info)
+	if persistence_enabled:
+		_uploader = WorldUploader.new()
+		add_child(_uploader)
+	_toolbar.upload_requested.connect(_set_upload)
+	_toolbar.set_upload(_uploader != null and _uploader.enabled)
+	if persistence_enabled: shadows_3d = GraphicsSettings.load_shadows(graphics_settings_path)
+	_toolbar.set_shadows_3d(shadows_3d)
+	if persistence_enabled: set_performance_info(GraphicsSettings.load_performance_info(graphics_settings_path), false)
+	if persistence_enabled: chase_camera = GraphicsSettings.load_chase(graphics_settings_path)
+	_toolbar.view_requested.connect(set_view_mode)
+	_toolbar.bind_music(_soundscape)
+	_toolbar._music_controls.enabled_requested.connect(_set_music)
+	_toolbar._music_controls.volume_requested.connect(_set_music_volume)
+	_toolbar._music_controls.next_requested.connect(_soundscape.next_track)
+	_appearance.changed.connect(_apply_appearance)
+	_toolbar.reset_requested.connect(_request_world_reset)
+	_toolbar.generate_requested.connect(func(): _request_world_reset(true))
+	_toolbar.reset_confirmed.connect(func(): _reset_world(_generate_pending))
+	_toolbar.zoom_requested.connect(_zoom_from_control)
+	_toolbar.zoom_reset_requested.connect(func(): _zoom_from_control(1.0))
+	_toolbar.cinema_requested.connect(_start_cinema)
+	_toolbar.pause_requested.connect(func(): set_simulation_paused(not simulation_paused))
+	var atmosphere := Atmosphere.new()
+	_weather_effects = Weather.new()
+	_weather_effects.world = self
+	add_child(_weather_effects)
+	atmosphere.world = self
+	add_child(atmosphere)
+
+	get_viewport().size_changed.connect(queue_redraw)
+	_crash_reports = CrashReports.new()
+	_crash_reports.world = self
+	add_child(_crash_reports)
+	_toolbar.diagnostics_requested.connect(_crash_reports.show_settings)
+	_start_persistence()
+	_updater = Updater.new()
+	_updater.world = self
+	add_child(_updater)
+	_toolbar.update_requested.connect(_updater.show_updates)
+	_updater.available_changed.connect(_toolbar.set_update_available)
+	_apply_environment()
+	_sync_screen_awake()
+
+
+func _start_persistence() -> void:
+	if not persistence_enabled:
+		return
+	_import_android_world()
+	var saved := WorldStore.load_world(save_path)
+	var repaired_roads := false
+	if saved.status == "loaded":
+		WorldStore.restore(self, saved.data)
+		var restored := WorldStore.capture(self)
+		repaired_roads = restored.roads != saved.data.roads
+		if not saved.recovered and not repaired_roads:
+			_last_saved_json = WorldStore.encode(restored)
+	elif saved.status != "missing":
+		_save_blocked = true
+		_toolbar.set_save_notice("UloĹľenĂ© kolejiĹˇtÄ› se nepodaĹ™ilo naÄŤĂ­st.\nPĹŻvodnĂ­ svÄ›t zĹŻstĂˇvĂˇ zachovanĂ˝, novĂ© zmÄ›ny se zatĂ­m neuklĂˇdajĂ­.")
+		push_warning("UloĹľenĂ© kolejiĹˇtÄ› nelze naÄŤĂ­st (%s). Soubory zĹŻstĂˇvajĂ­ zachovanĂ©: %s" % [saved.status, save_path])
+	_save_timer = Timer.new()
+	_save_timer.one_shot = true
+	_save_timer.wait_time = _autosave_delay
+	_save_timer.timeout.connect(_scheduled_autosave)
+	add_child(_save_timer)
+	_checkpoint_timer = Timer.new()
+	_checkpoint_timer.wait_time = 30.0
+	_checkpoint_timer.timeout.connect(_checkpoint_world)
+	add_child(_checkpoint_timer)
+	_checkpoint_timer.start()
+	get_tree().auto_accept_quit = false
+	get_window().close_requested.connect(_close_and_save)
+	_persistence_ready = true
+	if saved.get("recovered", false) or repaired_roads:
+		_request_save()
+
+
+func _import_android_world(source := "") -> void:
+	# Only the explicit adb migration writes this app-owned external file.
+	if FileAccess.file_exists(save_path): return
+	if source.is_empty():
+		if not Engine.has_singleton("VlackyUpdates"): return
+		source = Engine.get_singleton("VlackyUpdates").pending_world_path()
+	if source.is_empty() or not FileAccess.file_exists(source): return
+	var imported := WorldStore.load_world(source)
+	if imported.status == "loaded" and WorldStore.save_world(save_path, imported.data) == OK:
+		DirAccess.rename_absolute(source, source + ".imported")
+	else:
+		_save_blocked = true
+		_toolbar.set_save_notice("Import kolejiště se nezdařil.\nZáloha zůstává zachovaná; nový svět se zatím neukládá.")
+		push_warning("Import kolejiště se nezdařil; záloha zůstává zachovaná.")
+
+
+func _request_save(edit := true) -> void:
+	if not persistence_enabled or not _persistence_ready or _save_blocked: return
+	if edit:
+		_save_dirty = true
+		_schedule_save()
+	else:
+		_view_dirty = true
+
+
+func _autosave_remaining() -> float:
+	return maxf(0, _autosave_min_interval - (Time.get_ticks_msec() - _last_autosave_msec) / 1000.0)
+
+
+func _schedule_save() -> void:
+	if persistence_enabled and _persistence_ready and not _save_blocked and _save_dirty:
+		_save_timer.start(maxf(_autosave_delay, _autosave_remaining()))
+
+
+func _scheduled_autosave() -> void:
+	if not _save_dirty or _save_status() != OK: return
+	var remaining := _autosave_remaining()
+	if remaining > 0:
+		_save_timer.start(remaining)
+		return
+	_autosave_world()
+
+
+func _checkpoint_world() -> void:
+	if _save_status() != OK or _autosave_remaining() > 0: return
+	if _save_dirty or _view_dirty or _motion_dirty: _autosave_world()
+
+
+func _save_status() -> Error:
+	if not persistence_enabled or not _persistence_ready:
+		return ERR_UNAVAILABLE
+	if _save_blocked:
+		return ERR_FILE_CORRUPT
+	if _active_index != -1 or _drawing != null or _erasing or _streaming or _walking_draw or _road_drawing or _dragged_cargo != null or _station_preview != null or _wagon_drag != null or _feature_preview != null:
+		return ERR_BUSY
+	return OK
+
+
+func _autosave_world() -> void:
+	if _save_status() != OK: return
+	if _save_job.active():
+		_save_pending = true
+		return
+	_save_job_path = save_path
+	var error := _save_job.start(save_path, WorldStore.capture(self, false), _last_saved_json, _landscape.cells.duplicate())
+	if error == OK:
+		_save_dirty = false
+		_view_dirty = false
+		_motion_dirty = false
+		_last_autosave_msec = Time.get_ticks_msec()
+		if _save_timer != null: _save_timer.stop()
+	else: _save_completed({"error": error, "encoded": ""})
+
+
+func _poll_save_job() -> void:
+	var result := _save_job.finish()
+	if result.is_empty(): return
+	if _save_job_path == save_path: _save_completed(result)
+	if _save_pending:
+		_save_pending = false
+		_autosave_world()
+
+
+## Pause, close and installer must wait for older writes, then durably save
+## the latest complete state. A worker can never overwrite this newer snapshot.
+func _save_world() -> Error:
+	var status := _save_status()
+	if status != OK: return status
+	if _save_job.active():
+		var finished := _save_job.finish(true)
+		if _save_job_path == save_path: _save_completed(finished)
+	_save_pending = false
+	var result := WorldStore.save_snapshot(save_path, WorldStore.capture(self), _last_saved_json)
+	_save_completed(result)
+	if result.error == OK:
+		_save_dirty = false
+		_view_dirty = false
+		_motion_dirty = false
+		_last_autosave_msec = Time.get_ticks_msec()
+		if _save_timer != null: _save_timer.stop()
+	return result.error
+
+
+func _save_completed(result: Dictionary) -> void:
+	var error: Error = result.error
+	if error != OK: _save_dirty = true
+	if error == OK:
+		_last_saved_json = result.encoded
+		_toolbar.set_save_notice("")
+	else:
+		_toolbar.set_save_notice("KolejiĹˇtÄ› se teÄŹ nepodaĹ™ilo uloĹľit.\nNovĂ© zmÄ›ny zatĂ­m nejsou uloĹľenĂ©.")
+		if error != _last_save_error:
+			push_warning("KolejiĹˇtÄ› se nepodaĹ™ilo uloĹľit: %s (%s)" % [save_path, error_string(error)])
+	_last_save_error = error
+
+
+func _exit_tree() -> void:
+	DisplayServer.screen_set_keep_on(false)
+	# The worker owns only plain data; join it before releasing the script.
+	if _save_job.active(): _save_job.finish(true)
+
+
+func _close_and_save() -> void:
+	_cancel_interaction()
+	_save_world()
+	get_tree().quit()
+
+
+func set_simulation_paused(value: bool) -> void:
+	simulation_paused = value
+	if _toolbar != null: _toolbar.set_simulation_paused(value)
+	if _soundscape != null: _soundscape.set_paused(value)
+	_sync_screen_awake()
+
+
+func _sync_screen_awake() -> void:
+	# Let the OS use its normal timeout while paused or outside the game.
+	# This only controls sleep inhibition, never the display brightness.
+	DisplayServer.screen_set_keep_on(not simulation_paused and not _in_background)
+
+
+func _process(delta: float) -> void:
+	_wish_clock += delta
+	# A figure that plays for a while starts to wish for its home.
+	if not simulation_paused:
+		for item in _cargo:
+			if not item.visible: continue
+			if not item.play_slot.is_empty() or _in_yard(item): item.play_time += delta
+	# Zooming out enlarges the bubbles at once; everything else can wait a moment.
+	if _wish_clock >= 0.4 or not is_equal_approx(_wish_zoom, _camera.zoom.x):
+		_wish_clock = 0.0
+		_refresh_wishes()
+	if _save_job.active(): _poll_save_job()
+	# The pointer can stand still while a train departs or frees a wagon.
+	# Refresh only during placement, at a modest UI rate, not every world frame.
+	if (_placing_train or _placing_person or _dragged_train != null) and not simulation_paused:
+		_placement_refresh += delta
+		if _placement_refresh >= 0.1:
+			if _dragged_train != null: _update_train_drag(_placement_point)
+			else: _update_placement_preview(_placement_point)
+	# Remember motion through its final stopped pose. Once dirty, avoid
+	# scanning vehicles again until a snapshot has actually been started.
+	if persistence_enabled and _persistence_ready and not _motion_dirty and not simulation_paused:
+		_motion_dirty = _trains.any(func(train): return not train.is_stopped()) or _cars.any(func(car): return car.road >= 0 and not car.stopped) or _boats.any(func(boat): return boat.sailing() or boat.speed > 0.0)
+	_hint_clock += delta
+	if performance_info:
+		_performance_clock += delta
+		if _performance_clock >= 0.5:
+			_performance_clock = 0.0
+			_refresh_performance_text()
+	_toolbar.set_cab_available(not _trains.is_empty() or not _cars.is_empty())
+	if _tool == Toolbar.Action.WALKWAY:
+		_walk_anchor_clock += delta
+		if _walk_anchor_clock >= 0.25:
+			_walk_anchor_clock = 0.0
+			_walkways.set_anchors(_walk_anchors(), _walkways.hover)
+	elif not _walkways.anchors.is_empty():
+		_walkways.set_anchors([])
+	var drawing_road := _tool in [Toolbar.Action.ROAD, Toolbar.Action.FOREST_ROAD]
+	if _roads.ends_shown != drawing_road:
+		_roads.ends_shown = drawing_road
+		_roads.queue_redraw()
+	var placing_sign := Toolbar.SIGN_ACTIONS.has(_tool)
+	if _roads.signs_shown != placing_sign:
+		_roads.signs_shown = placing_sign
+		_roads.queue_redraw()
+	if _drawing != null or _snap_hints.get_meta("shown", false):
+		_snap_hints.set_meta("shown", _drawing != null)
+		_snap_hints.queue_redraw()
+	if is_instance_valid(_pressed_train) and not _hold_done:
+		_press_time += delta
+		_vehicle_controls.show_hold(_pressed_train.cars[0], _press_time / HOLD_TIME)
+		if _press_time >= HOLD_TIME:
+			_pressed_train.set_stopped(not _pressed_train.stopped)
+			_hold_done = true
+			_request_save()
+	if _follow != null or _cinema: _update_camera_follow(delta)
+
+
+# --- Vstup -------------------------------------------------------------------
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		_toolbar._music_controls.hover_at(event.position, _active_index == -1 and _touches.is_empty() and not _cinema)
+	var pointer_press: bool = event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT)
+	if pointer_press and (simulation_paused or not _resume_pointers.is_empty()):
+		var pointer: int = event.index if event is InputEventScreenTouch else MOUSE_POINTER
+		if event.pressed:
+			_resume_pointers[pointer] = true
+			if simulation_paused:
+				_cancel_interaction()
+				set_simulation_paused(false)
+				_soundscape.unlock()
+		else: _resume_pointers.erase(pointer)
+		get_viewport().set_input_as_handled()
+		return
+	if not _resume_pointers.is_empty() and (event is InputEventMouseMotion or event is InputEventScreenDrag):
+		get_viewport().set_input_as_handled()
+		return
+	_selection_hint.refresh.call_deferred()
+	if _cinema and (event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventKey) and event.pressed:
+		# Any touch only leaves cinema; it never builds or moves anything.
+		_stop_cinema()
+		get_viewport().set_input_as_handled()
+		return
+	if (event is InputEventMouseButton or event is InputEventScreenTouch) and event.pressed: _soundscape.unlock()
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and (_toolbar.picker_open() or _drawing != null or _erasing or _painting or _streaming or _walking_draw or _road_drawing or _pressed_car != null or _dragged_car != null or _placing_car or _placing_train or _placing_person or _pressed_train != null or _dragged_train != null or _dragged_cargo != null or _wagon_drag != null or _feature_preview != null or _station_preview != null or _vehicle_controls.available() or is_instance_valid(_house_rotation.house) or _pressed_boat != null or _dragged_boat != null or _placing_boat or _placing_pond):
+		_cancel_interaction()
+		_house_rotation.clear_selection()
+		_vehicle_controls.clear()
+		_selection_hint.refresh()
+		return
+	if _toolbar.reset_pending and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		_cancel_interaction()
+		_toolbar.cancel_reset()
+		return
+	if event is InputEventScreenTouch:
+		_touch(event)
+	elif event is InputEventScreenDrag:
+		_touch_drag(event)
+	elif event is InputEventMouseButton:
+		_mouse_button(event)
+	elif event is InputEventMouseMotion:
+		if not _touches.is_empty():
+			return
+		if _mouse_pan_buttons != 0:
+			_pan_world(event.relative)
+		else:
+			_move_interaction(MOUSE_POINTER, event.position)
+			if _active_index == -1 and _tool == Toolbar.Action.TRACK:
+				_hover_endpoint = _endpoint_at(_screen_to_world(event.position)) if not _toolbar.contains(event.position) else {}
+				queue_redraw()
+
+
+func _touch(event: InputEventScreenTouch) -> void:
+	if event.pressed:
+		if _touches.is_empty():
+			# SkuteÄŤnĂ˝ dotyk pĹ™ebĂ­rĂˇ ovlĂˇdĂˇnĂ­ od pĹ™Ă­padnĂ©ho rozpracovanĂ©ho vstupu myĹˇĂ­.
+			var unfinished := _active_index != -1 or _mouse_pan_buttons != 0
+			_mouse_pan_buttons = 0
+			if unfinished: _cancel_interaction(false)
+		_touches[event.index] = event.position
+		if _touches.size() >= 2:
+			_toolbar._music_controls.dismiss()
+			_touch_panning = true
+			_follow = null
+			_cancel_interaction()
+			_toolbar._zoom_control.set_gesture_active(true)
+			_rebase_touch_view()
+		elif not _touch_panning and _mouse_pan_buttons == 0:
+			_begin_interaction(event.index, event.position)
+	else:
+		if not _touches.has(event.index):
+			return
+		if not _touch_panning:
+			_end_interaction(event.index, event.position, event.canceled)
+		_touches.erase(event.index)
+		if _touches.size() < 2: _toolbar._zoom_control.set_gesture_active(false)
+		if _touches.size() >= 2:
+			_rebase_touch_view()
+		if _touches.is_empty():
+			_touch_panning = false
+
+
+func _touch_drag(event: InputEventScreenDrag) -> void:
+	if not _touches.has(event.index):
+		return
+	_touches[event.index] = event.position
+	if _touch_panning:
+		if _touches.size() >= 2:
+			var zoom := _gesture_zoom
+			var span := _touch_span()
+			if _gesture_span >= MIN_PINCH_SPAN:
+				zoom *= maxf(span, 1.0) / _gesture_span
+			# PevnĂ˝ zĂˇklad gesta brĂˇnĂ­ driftu pĹ™i mezĂ­ch zoomu a postupnĂ˝ch udĂˇlostech prstĹŻ.
+			var previous_zoom := _camera.zoom.x
+			_set_view_anchor(_gesture_anchor, _touch_center(), zoom)
+			if not is_equal_approx(previous_zoom, _camera.zoom.x) or not is_equal_approx(zoom, _gesture_zoom):
+				_toolbar._zoom_control.present(_camera.zoom.x)
+			if _gesture_span < MIN_PINCH_SPAN and span >= MIN_PINCH_SPAN:
+				_rebase_touch_view()
+	else:
+		_move_interaction(event.index, event.position)
+
+
+func _rebase_touch_view() -> void:
+	_gesture_anchor = _screen_to_world(_touch_center())
+	_gesture_zoom = _camera.zoom.x
+	_gesture_span = _touch_span()
+
+
+func _touch_center() -> Vector2:
+	var center := Vector2.ZERO
+	for point in _touches.values():
+		center += point
+	return center / maxf(1.0, _touches.size())
+
+
+func _touch_span() -> float:
+	# TĹ™etĂ­ prst dĂˇl dovoluje posun, ale nemÄ›nĂ­ pĹ™iblĂ­ĹľenĂ­.
+	if _touches.size() != 2:
+		return 0.0
+	var points := _touches.values()
+	return (points[0] as Vector2).distance_to(points[1])
+
+
+func _mouse_button(event: InputEventMouseButton) -> void:
+	if not _touches.is_empty():
+		return
+	if _toolbar.reset_pending and event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if event.button_index == MOUSE_BUTTON_RIGHT or event.button_index == MOUSE_BUTTON_MIDDLE:
+		var mask := MOUSE_BUTTON_MASK_RIGHT if event.button_index == MOUSE_BUTTON_RIGHT else MOUSE_BUTTON_MASK_MIDDLE
+		if event.pressed:
+			_mouse_pan_buttons |= mask
+			_follow = null
+			_cancel_interaction()
+		else:
+			_mouse_pan_buttons &= ~mask
+	elif event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			if _mouse_pan_buttons == 0:
+				_begin_interaction(MOUSE_POINTER, event.position)
+		else:
+			_end_interaction(MOUSE_POINTER, event.position)
+	elif event.pressed:
+		var shift := Vector2.ZERO
+		match event.button_index:
+			MOUSE_BUTTON_WHEEL_UP:
+				if not event.shift_pressed:
+					_cancel_interaction()
+					_zoom_at(event.position, _camera.zoom.x * pow(WHEEL_ZOOM_FACTOR, event.factor))
+					return
+				shift = Vector2.RIGHT
+			MOUSE_BUTTON_WHEEL_DOWN:
+				if not event.shift_pressed:
+					_cancel_interaction()
+					_zoom_at(event.position, _camera.zoom.x / pow(WHEEL_ZOOM_FACTOR, event.factor))
+					return
+				shift = Vector2.LEFT
+			MOUSE_BUTTON_WHEEL_LEFT:
+				shift = Vector2.RIGHT
+			MOUSE_BUTTON_WHEEL_RIGHT:
+				shift = Vector2.LEFT
+		if shift != Vector2.ZERO:
+			_cancel_interaction()
+			_pan_world(shift * WHEEL_STEP * event.factor)
+
+
+func _begin_interaction(index: int, screen_pos: Vector2) -> void:
+	if _active_index != -1:
+		return
+	_active_index = index
+	_press_origin = screen_pos
+	if _toolbar.picker_open() and not _toolbar.contains(screen_pos):
+		_toolbar.close_menus()
+		_ui_action = Toolbar.Action.BLOCKED
+		return
+	if _toolbar._music_controls.begin_interaction(screen_pos):
+		_music_interacting = true
+		return
+	if not _toolbar.reset_pending and _toolbar._zoom_control.begin_interaction(screen_pos):
+		_zoom_interacting = true
+		return
+	if _toolbar.contains(screen_pos):
+		_ui_action = _toolbar.action_at(screen_pos)
+		_ui_press_msec = Time.get_ticks_msec()
+		_toolbar.set_held(_ui_action)
+		return
+	if _vehicle_controls.hit_test(screen_pos):
+		_follow_press = true
+		_follow_action = _vehicle_controls.action_at(screen_pos)
+		return
+	# Give the world its space back as soon as building or carrying starts.
+	# The pointer owns the view now; following a carried vehicle would chase
+	# its preview and move the ground beneath every subsequent drag event.
+	_follow = null
+	_vehicle_controls.clear()
+	_toolbar._zoom_control.dismiss()
+	var world_pos := _screen_to_world(screen_pos)
+	_action_before = HistoryState.capture(self) if record_object_history else {}
+	# A boat on the water comes first: its tap switches the mode and its drag carries it.
+	var boat := _boat_at(world_pos)
+	if boat != null and _tool in [Toolbar.Action.HAND, Toolbar.Action.ERASE]:
+		_pressed_boat = boat
+		return
+	if _tool == Toolbar.Action.BOAT:
+		_placing_boat = true
+		_update_placement_preview(world_pos)
+		return
+	if _tool == Toolbar.Action.POND:
+		_placing_pond = true
+		_update_placement_preview(world_pos)
+		return
+	if _house_rotation.hit_test(world_pos):
+		_house_rotation.begin(world_pos)
+		return
+	_house_rotation.clear_selection()
+	if Toolbar.SIGN_ACTIONS.has(_tool):
+		_pending_sign = true
+		return
+	if _tool in [Toolbar.Action.CAR, Toolbar.Action.BUS]:
+		_pressed_car = _road_car_at(world_pos)
+		_placing_car = _pressed_car == null
+		if _placing_car: _update_placement_preview(world_pos)
+		return
+	if Toolbar.ROAD_ACTIONS.has(_tool):
+		_road_drawing = true
+		_roads_before = _roads.paths.duplicate()
+		_forest_before = _roads.forest.duplicate()
+		_signs_before = _roads.signs.duplicate(true)
+		_road_last = world_pos
+		_road_overflow = false
+		_road_start_end = _roads.free_end(world_pos, _road_end_radius()) if _tool != Toolbar.Action.ROAD_ERASE else {}
+		_road_points = PackedVector2Array([_road_start_end.position if not _road_start_end.is_empty() else _roads.snap(world_pos, maxf(34, _screen_radius(24)))])
+		_roads.targeted_ends = [] if _road_start_end.is_empty() else [_road_start_end]
+		if _tool == Toolbar.Action.ROAD_ERASE: _update_road(world_pos)
+		else: _roads.set_preview([])
+		return
+	if Toolbar.WALK_ACTIONS.has(_tool):
+		_walking_draw = true
+		_walks_before = _walkways.paths.duplicate()
+		_walk_last = world_pos
+		var info := _walk_snap_info(world_pos)
+		_walk_points = PackedVector2Array([info["point"]])
+		_walk_tied = info["point"]
+		_walk_erase_changed = false
+		if _tool == Toolbar.Action.WALKWAY_ERASE: _update_walkway(world_pos)
+		else: _walkways.set_preview(_walk_points)
+		return
+	if Toolbar.WATER_ACTIONS.has(_tool):
+		_streaming = true
+		_streams_before = _streams.paths.duplicate()
+		_lakes_before = _streams.lakes.duplicate()
+		_pools_before = _streams.pools.duplicate()
+		_stream_last = world_pos
+		_stream_overflow = false
+		_stream_points = PackedVector2Array([world_pos if _tool == Toolbar.Action.LAKE else _streams.snap(world_pos, _screen_radius(24))])
+		if _tool == Toolbar.Action.STREAM_ERASE: _update_stream(world_pos)
+		elif _tool == Toolbar.Action.LAKE: _update_lake_preview(world_pos)
+		else: _streams.set_preview(_stream_points)
+		return
+	if Toolbar.LANDSCAPE_ACTIONS.has(_tool):
+		_painting = true
+		_terrain_before = _landscape.cells.duplicate()
+		_paint_last = world_pos
+		_landscape.paint_segment(world_pos, world_pos, Toolbar.LANDSCAPE_ACTIONS[_tool])
+		queue_redraw()
+		return
+	if _tool == Toolbar.Action.HAND:
+		var tunnel := _hand_tunnel_at(world_pos)
+		if tunnel != null:
+			_begin_feature(world_pos, tunnel)
+			return
+	for junction in _switches:
+		# Tapping the fork flips the route (the eraser removes it); a train standing there keeps its own tap.
+		if junction.area_hit(world_pos, _screen_radius(26.0), _tool in [Toolbar.Action.HAND, Toolbar.Action.ERASE]) and _train_at(world_pos) == null:
+			_pending_switch = junction
+			return
+	if Toolbar.FEATURE_ACTIONS.has(_tool):
+		_begin_feature(world_pos)
+		return
+	if _tool == Toolbar.Action.REPAIR:
+		_start_repair(index, world_pos)
+		return
+	if _tool == Toolbar.Action.WAGON:
+		_begin_wagon_drag(world_pos)
+		return
+	if _tool == Toolbar.Action.ERASE:
+		_begin_erasing(world_pos)
+		return
+	var item := _cargo_at(world_pos)
+	# A loaded wagon must not steal a rail-building gesture from its train.
+	if _tool == Toolbar.Action.TRACK and _train_at(world_pos) != null: item = null
+	if item != null and _cargo_outranked(item, world_pos): item = null
+	if item != null:
+		_pick_up_cargo(item, world_pos)
+		return
+	for feature in _features:
+		if _tool == Toolbar.Action.HAND and feature.kind == "playground" and feature.swing_hit(world_pos):
+			_pending_feature = feature
+			feature.begin_swing()
+			return
+		if _tool == Toolbar.Action.HAND and feature.kind == "playground" and feature.carousel_hit(world_pos):
+			_pending_feature = feature
+			feature.begin_carousel()
+			return
+		if feature.kind == "animal" and feature.position.distance_to(world_pos) < _screen_radius(28):
+			_pending_feature = feature
+			return
+	if Toolbar.CHARACTER_ACTIONS.has(_tool):
+		_placing_person = true
+		_update_placement_preview(world_pos)
+		return
+	if _tool in [Toolbar.Action.TRACK, Toolbar.Action.HAND] and _train_at(world_pos) == null:
+		_pressed_car = _road_car_at(world_pos)
+		if _pressed_car != null:
+			var fuel := _pressed_car.parked_lot as FuelStation
+			# The car's generous touch radius also reaches the exposed part of the pump.
+			if _tool == Toolbar.Action.HAND and fuel != null and fuel.pump_at(world_pos) >= 0 and not RoadCar.Art.BODY_BOUNDS.has_point(_pressed_car.to_local(world_pos)):
+				_pressed_fuel = fuel
+				_pressed_car = null
+			return
+	_pressed_train = _train_at(world_pos)
+	if _pressed_train != null:
+		_vehicle_controls.show_hold(_pressed_train.cars[0], 0)
+		_pressed_train_direction = _pressed_train.tap_direction_at(world_pos)
+		_train_grab_is_loco = _pressed_train.cars.all(func(car): return car.global_position.distance_squared_to(world_pos) >= _pressed_train.cars[0].global_position.distance_squared_to(world_pos))
+		return
+	for station in _all_stations():
+		if station.hit_test(world_pos):
+			_pressed_station = station
+			return
+	if _tool == Toolbar.Action.TRACK:
+		for feature in _features:
+			if feature.house_hit(world_pos):
+				_begin_feature(world_pos, feature)
+				return
+	if _tool == Toolbar.Action.HAND:
+		var feature := _feature_at(world_pos)
+		if feature is FuelStation and feature.pump_at(world_pos) >= 0:
+			_pressed_fuel = feature
+			return
+		if feature != null and feature.kind == "depot":
+			_pressed_depot = feature
+			return
+		if feature != null and feature.is_house() and feature.resident() != null:
+			_pressed_house = feature
+			return
+		if feature != null and feature.kind == "garden" and not feature.ripe_at(world_pos).is_empty():
+			_pressed_garden = feature
+			return
+		if feature != null:
+			_begin_feature(world_pos, feature)
+			return
+		if _begin_wagon_drag(world_pos, false): return
+		_hand_panning = true
+		_hand_last = screen_pos
+		return
+	if _tool in [Toolbar.Action.STATION, Toolbar.Action.SMALL_STATION]:
+		_begin_station_placement(world_pos)
+	elif _tool == Toolbar.Action.TRAIN:
+		_placing_train = true
+		_update_placement_preview(world_pos)
+	else:
+		_start_drawing(index, world_pos)
+
+
+func _move_interaction(index: int, screen_pos: Vector2) -> void:
+	if index != _active_index:
+		return
+	if _music_interacting:
+		_toolbar._music_controls.move_interaction(screen_pos)
+		return
+	if _zoom_interacting:
+		_toolbar._zoom_control.move_interaction(screen_pos)
+		return
+	if _follow_press: return
+	if _pressed_train != null and screen_pos.distance_to(_press_origin) > TAP_SLOP: _vehicle_controls.end_hold()
+	if _ui_action != Toolbar.Action.NONE:
+		if _toolbar.action_at(screen_pos) != _ui_action or screen_pos.distance_to(_press_origin) > TAP_SLOP:
+			_ui_action = Toolbar.Action.BLOCKED
+			_toolbar.set_held(Toolbar.Action.NONE)
+		return
+	if _toolbar.contains(screen_pos):
+		_cancel_interaction()
+		return
+	if _tool == Toolbar.Action.TRACK and (_pressed_train != null or _pressed_car != null) and screen_pos.distance_to(_press_origin) > TAP_SLOP:
+		_pressed_train = null
+		_pressed_car = null
+		_vehicle_controls.end_hold()
+		_start_drawing(index, _screen_to_world(_press_origin))
+		_move_interaction(index, screen_pos)
+		return
+	if _placing_train or _placing_car or _placing_person or _placing_boat or _placing_pond:
+		_update_placement_preview(_screen_to_world(screen_pos))
+		return
+	if _house_rotation.rotating:
+		_house_rotation.move(_screen_to_world(screen_pos))
+		return
+	if _hand_panning:
+		_pan_world(screen_pos - _hand_last)
+		_hand_last = screen_pos
+		return
+	if _road_drawing:
+		_update_road(_screen_to_world(screen_pos))
+		return
+	if _walking_draw:
+		_update_walkway(_screen_to_world(screen_pos))
+		return
+	if _streaming:
+		_update_stream(_screen_to_world(screen_pos))
+		return
+	if _painting:
+		var point := _screen_to_world(screen_pos)
+		_landscape.paint_segment(_paint_last, point, Toolbar.LANDSCAPE_ACTIONS[_tool])
+		_paint_last = point
+		queue_redraw()
+	elif _erasing:
+		_update_erase_preview(_screen_to_world(screen_pos))
+	elif _dragged_train != null:
+		_update_train_drag(_screen_to_world(screen_pos))
+	elif _pending_sign:
+		# A drag is no tap, even when it comes back to the junction.
+		if screen_pos.distance_to(_press_origin) > TAP_SLOP: _pending_sign = false
+	elif _pending_switch != null:
+		if screen_pos.distance_to(_press_origin) > TAP_SLOP:
+			_pending_switch = null
+			# Dragging the eraser across a fork erases the rail as before.
+			if _tool == Toolbar.Action.ERASE:
+				_begin_erasing(_screen_to_world(_press_origin))
+				_update_erase_preview(_screen_to_world(screen_pos))
+	elif _pressed_boat != null:
+		if screen_pos.distance_to(_press_origin) > TAP_SLOP:
+			_dragged_boat = _pressed_boat
+			_pressed_boat = null
+			_boat_drag_before = _dragged_boat.capture_state()
+			_boat_drag_offset = _dragged_boat.position - _screen_to_world(_press_origin)
+			_dragged_boat.held = true
+			_dragged_boat.speed = 0.0
+			_dragged_boat.wake_visible = false
+			_update_boat_drag(_screen_to_world(screen_pos))
+	elif _dragged_boat != null:
+		_update_boat_drag(_screen_to_world(screen_pos))
+	elif _pressed_fuel != null:
+		if screen_pos.distance_to(_press_origin) > TAP_SLOP:
+			var fuel := _pressed_fuel
+			_pressed_fuel = null
+			_begin_feature(_screen_to_world(_press_origin), fuel)
+			_update_feature(_screen_to_world(screen_pos))
+	elif _pressed_depot != null:
+		if screen_pos.distance_to(_press_origin) > TAP_SLOP:
+			var depot := _pressed_depot
+			_pressed_depot = null
+			_begin_feature(_screen_to_world(_press_origin), depot)
+			_update_feature(_screen_to_world(screen_pos))
+	elif _pressed_house != null:
+		if screen_pos.distance_to(_press_origin) > TAP_SLOP:
+			var house := _pressed_house
+			_pressed_house = null
+			_begin_feature(_screen_to_world(_press_origin), house)
+			_update_feature(_screen_to_world(screen_pos))
+	elif _pressed_garden != null:
+		if screen_pos.distance_to(_press_origin) > TAP_SLOP:
+			var garden := _pressed_garden
+			_pressed_garden = null
+			_begin_feature(_screen_to_world(_press_origin), garden)
+			_update_feature(_screen_to_world(screen_pos))
+	elif _pending_feature != null:
+		if _pending_feature.kind == "playground": _pending_feature.drag_play(_screen_to_world(screen_pos))
+		elif screen_pos.distance_to(_press_origin) > TAP_SLOP: _pending_feature = null
+	elif _feature_preview != null:
+		_update_feature(_screen_to_world(screen_pos))
+	elif _wagon_drag != null:
+		_wagon_drag.position = _screen_to_world(screen_pos)
+		var snap := _point_on_track(_wagon_drag.position)
+		_wagon_drag.modulate = Color.WHITE if not snap.is_empty() else Color(1, 0.6, 0.5)
+	elif _pressed_station != null:
+		if screen_pos.distance_to(_press_origin) > TAP_SLOP:
+			_begin_station_placement(_screen_to_world(_press_origin), _pressed_station)
+			_pressed_station = null
+			_update_station_preview(_screen_to_world(screen_pos))
+	elif _station_preview != null:
+		_update_station_preview(_screen_to_world(screen_pos))
+	elif _dragged_cargo != null:
+		_dragged_cargo.global_position = _screen_to_world(screen_pos) + _drag_offset
+		_update_door_hints()
+	elif _dragged_car != null:
+		_update_car_drag(_screen_to_world(screen_pos))
+	elif _pressed_car != null:
+		if screen_pos.distance_to(_press_origin) > TAP_SLOP:
+			_dragged_car = _pressed_car
+			_pressed_car = null
+			_car_drag_before = _dragged_car.capture_motion()
+			_car_drag_offset = _dragged_car.position - _screen_to_world(_press_origin)
+			_car_drag_parking = {"lot": _dragged_car.parked_lot, "slot": _dragged_car.parked_slot} if _dragged_car.parked_lot != null else {}
+			_dragged_car.parked_lot = null
+			_dragged_car.parked_slot = -1
+			_dragged_car.road = -1
+			_dragged_car.turn = {}
+			_dragged_car.stopped = true
+			_dragged_car.speed = 0
+			_update_car_drag(_screen_to_world(screen_pos))
+	elif _pressed_train != null:
+		if screen_pos.distance_to(_press_origin) > TAP_SLOP:
+			if _train_grab_is_loco:
+				_begin_train_drag()
+				_update_train_drag(_screen_to_world(screen_pos))
+			elif _tool == Toolbar.Action.HAND and _pressed_train.is_stopped():
+				# Pulling a wagon of a standing train uncouples it, as with the Wagons tool.
+				_pressed_train = null
+				if _begin_wagon_drag(_screen_to_world(_press_origin), false): _wagon_drag.position = _screen_to_world(screen_pos)
+			else:
+				_pressed_train = null
+	elif _drawing != null:
+		if _tool == Toolbar.Action.REPAIR:
+			_move_repair(_screen_to_world(screen_pos))
+		elif _branching:
+			_move_branch(_screen_to_world(screen_pos))
+		else:
+			_move_drawing(_screen_to_world(screen_pos))
+	var removing := _toolbar.update_remove(_carried_object() != null, screen_pos)
+	if removing: _placement_preview.clear(true)
+	# Over the remove target the carried object fades, showing it will disappear.
+	var visual: Node2D = _feature_preview if _feature_preview != null else (_station_preview if _station_preview != null else _carried_object())
+	if visual != null and removing: visual.modulate.a = 0.3
+	elif visual != null and visual == _dragged_cargo: visual.modulate.a = 1.0
+
+
+func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> void:
+	if index != _active_index:
+		return
+	if canceled:
+		_cancel_interaction()
+		return
+	if _zoom_interacting:
+		_toolbar._zoom_control.end_interaction(screen_pos)
+		_clear_press()
+		return
+	if _music_interacting:
+		_toolbar._music_controls.end_interaction(screen_pos)
+		_clear_press()
+		return
+	if _follow_press:
+		if _vehicle_controls.available() and _vehicle_controls.action_at(screen_pos) == _follow_action and screen_pos.distance_to(_press_origin) <= TAP_SLOP:
+			if _follow_action == "follow": _follow = null if _follow == _vehicle_controls.target else _vehicle_controls.target
+			elif _follow_action == "auto": request_train_auto(_vehicle_controls.speed_vehicle_id())
+			else: request_vehicle_speed(_vehicle_controls.speed_vehicle_id(), -1 if _follow_action == "slower" else 1)
+			_vehicle_controls.renew()
+			_vehicle_controls.queue_redraw()
+		_clear_press()
+		return
+	if _carried_object() != null and _toolbar.remove_contains(screen_pos):
+		_remove_carried()
+		return
+	if _ui_action != Toolbar.Action.NONE:
+		var action := _ui_action
+		if _toolbar.action_at(screen_pos) == action and screen_pos.distance_to(_press_origin) <= TAP_SLOP:
+			_clear_press()
+			if action in Toolbar.PARENT_ACTIONS and Time.get_ticks_msec() - _ui_press_msec < parent_gate_msec:
+				_toolbar.show_play_notice("Pro rodiče: podrž tlačítko déle.")
+				return
+			_toolbar.activate(action)
+			return
+	elif _toolbar.contains(screen_pos):
+		_cancel_interaction()
+		return
+	elif _house_rotation.rotating:
+		_house_rotation.finish(_screen_to_world(screen_pos))
+	elif _road_drawing:
+		_update_road(_screen_to_world(screen_pos))
+		_finish_road()
+	elif _walking_draw:
+		_update_walkway(_screen_to_world(screen_pos))
+		_finish_walkway()
+	elif _streaming:
+		_update_stream(_screen_to_world(screen_pos))
+		_finish_stream()
+	elif _painting:
+		_move_interaction(index, screen_pos)
+		if _painting and _terrain_before != _landscape.cells:
+			_push_history({"kind": "landscape", "before": _terrain_before, "after": _landscape.cells.duplicate()})
+		_painting = false
+		_terrain_before = {}
+		queue_redraw()
+	elif _erasing:
+		var pier := _feature_at(_screen_to_world(_press_origin)) as Pier if screen_pos.distance_to(_press_origin) <= TAP_SLOP else null
+		if pier != null:
+			pier.release_passengers()
+			pier.hide()
+			_features.erase(pier)
+			_refresh_station_stops()
+			_commit_object_action()
+		else:
+			_update_erase_preview(_screen_to_world(screen_pos))
+			_finish_erasing()
+	elif _dragged_train != null:
+		_update_train_drag(_screen_to_world(screen_pos))
+		_finish_train_drag()
+	elif _pending_sign:
+		_apply_sign(_screen_to_world(_press_origin))
+	elif _pending_switch != null:
+		if _network.locked(_pending_switch) or not _pending_switch.active:
+			_pending_switch.blocked = 1.2
+		elif _tool == Toolbar.Action.ERASE:
+			# Only the fork goes; the rails it joined stay where they are.
+			_pending_switch.hide()
+			_switches.erase(_pending_switch)
+			_network.refresh()
+			_clack.play()
+			_commit_object_action()
+		else:
+			_pending_switch.toggle()
+			_commit_object_action()
+	elif _dragged_boat != null:
+		_finish_boat_drag(_screen_to_world(screen_pos))
+	elif _pressed_boat != null:
+		var boat := _pressed_boat
+		_pressed_boat = null
+		if screen_pos.distance_to(_press_origin) <= TAP_SLOP:
+			if _tool == Toolbar.Action.ERASE:
+				_remove_boat(boat)
+			else:
+				if boat.toggle_mode():
+					_pop.play()
+					_commit_object_action()
+				else:
+					_toolbar.show_play_notice("Na tomto jezeře už pluje jiná loďka.")
+	elif _pressed_house != null:
+		var house := _pressed_house
+		_pressed_house = null
+		if screen_pos.distance_to(_press_origin) <= TAP_SLOP and house.release_resident():
+			_clack.play()
+			_commit_object_action()
+		else:
+			_begin_feature(_screen_to_world(_press_origin), house)
+			_update_feature(_screen_to_world(screen_pos))
+			_finish_feature()
+	elif _pressed_garden != null:
+		var garden := _pressed_garden
+		_pressed_garden = null
+		if screen_pos.distance_to(_press_origin) <= TAP_SLOP:
+			_harvest_garden(garden,_screen_to_world(_press_origin))
+		else:
+			_begin_feature(_screen_to_world(_press_origin), garden)
+			_update_feature(_screen_to_world(screen_pos))
+			_finish_feature()
+	elif _pressed_fuel != null:
+		var fuel := _pressed_fuel
+		_pressed_fuel = null
+		var origin := _screen_to_world(_press_origin)
+		if screen_pos.distance_to(_press_origin) <= TAP_SLOP:
+			var slot := fuel.pump_at(origin)
+			if slot >= 0: fuel.react_at_pump(slot)
+		else:
+			_begin_feature(origin, fuel)
+			_update_feature(_screen_to_world(screen_pos))
+			_finish_feature()
+	elif _pressed_depot != null:
+		var depot := _pressed_depot
+		_pressed_depot = null
+		if screen_pos.distance_to(_press_origin) <= TAP_SLOP:
+			if depot.tap():
+				_clack.play()
+				_commit_object_action()
+		else:
+			_begin_feature(_screen_to_world(_press_origin), depot)
+			_update_feature(_screen_to_world(screen_pos))
+			_finish_feature()
+	elif _pending_feature != null:
+		if _pending_feature.kind == "playground":
+			_pending_feature.finish_play(screen_pos.distance_to(_press_origin) <= TAP_SLOP)
+			_commit_object_action()
+		else: _pending_feature.react_to_horn(_pending_feature.position)
+	elif _feature_preview != null:
+		_update_feature(_screen_to_world(screen_pos))
+		_finish_feature()
+	elif _wagon_drag != null:
+		_finish_wagon_drag(_screen_to_world(screen_pos))
+	elif _placing_person:
+		_place_person(_screen_to_world(screen_pos))
+	elif _placing_boat:
+		_place_boat(_screen_to_world(screen_pos))
+	elif _placing_pond:
+		_place_pond(_screen_to_world(screen_pos))
+	elif _dragged_cargo != null:
+		_move_interaction(index, screen_pos)
+		_drop_cargo()
+	elif is_instance_valid(_pressed_train):
+		if not _hold_done:
+			_honk_train(_pressed_train, _pressed_train_direction)
+		if _tool == Toolbar.Action.HAND: _vehicle_controls.select_vehicle(_pressed_train.cars[0])
+	elif _pressed_station != null:
+		if screen_pos.distance_to(_press_origin) <= TAP_SLOP:
+			if _pressed_station.helper_hit(_screen_to_world(_press_origin)):
+				_pressed_station.helpers = not _pressed_station.helpers
+				_toolbar.show_play_notice("Pomocníčci pomáhají" if _pressed_station.helpers else "Pomocníčci odpočívají")
+			else:
+				_pressed_station.automatic_departure = not _pressed_station.automatic_departure
+				if not _pressed_station.automatic_departure: _pressed_station.helpers = false
+			_refresh_station_stops()
+			_clack.play()
+			_commit_object_action()
+		else:
+			_begin_station_placement(_screen_to_world(_press_origin), _pressed_station)
+			_update_station_preview(_screen_to_world(screen_pos))
+			_finish_station_placement()
+	elif _station_preview != null:
+		_update_station_preview(_screen_to_world(screen_pos))
+		_finish_station_placement()
+	elif _placing_train:
+		_place_train(_screen_to_world(screen_pos))
+	elif _dragged_car != null:
+		_update_car_drag(_screen_to_world(screen_pos))
+		if not _car_drag_stall.is_empty():
+			_dragged_car.parked_lot = _car_drag_stall.lot
+			_dragged_car.parked_slot = _car_drag_stall.slot
+			_dragged_car.stopped = true
+			_dragged_car.road = -1
+		elif _car_drag_pose.is_empty():
+			_dragged_car.restore_motion(_car_drag_before)
+			_restore_car_parking(_dragged_car)
+		else:
+			_dragged_car.road = _car_drag_pose.road
+			_dragged_car.offset = _car_drag_pose.offset
+			_dragged_car.direction = _car_drag_pose.direction
+		_dragged_car.modulate = Color.WHITE
+		_traffic.adopt_network()
+		_dragged_car.refresh_visual()
+		_dragged_car = null
+		_car_drag_before = {}
+		_car_drag_stall = {}
+		_car_drag_parking = {}
+		_commit_object_action()
+	elif _pressed_car != null:
+		if screen_pos.distance_to(_press_origin) <= TAP_SLOP:
+			var departing: bool = _pressed_car.dwell_remaining > 0
+			_pressed_car.honk()
+			if _tool == Toolbar.Action.HAND and _pressed_car.road >= 0: _vehicle_controls.select_vehicle(_pressed_car)
+			if _pressed_car.road < 0:
+				if not (_pressed_car.auto_parked and _pressed_car.parked_lot is FuelStation):
+					_toolbar.show_play_notice("Auto přenes zpátky na silnici.")
+			else:
+				_pressed_car.stopped = false if departing else not _pressed_car.stopped
+				if departing:
+					_pressed_car.dwell_remaining = 0
+					_pressed_car.waiting_stop = null
+				_pressed_car.queue_redraw()
+				_commit_object_action()
+	elif _placing_car:
+		_place_car(_screen_to_world(screen_pos))
+	elif _drawing != null:
+		_move_interaction(index, screen_pos)
+		if _tool == Toolbar.Action.REPAIR:
+			_finish_deck_edit(_finish_repair)
+		elif _branching:
+			_finish_deck_edit(_finish_branch)
+		else:
+			_finish_drawing()
+	_clear_press()
+
+
+func _clear_press() -> void:
+	_vehicle_controls.end_hold()
+	_follow_press = false
+	_placement_preview.clear()
+	if _house_rotation != null: _house_rotation.cancel()
+	_cancel_erasing()
+	_cancel_station_placement()
+	_active_index = -1
+	_pressed_train = null
+	_train_grab_is_loco = false
+	_pressed_station = null
+	_pressed_train_direction = 0.0
+	_press_time = 0.0
+	_hold_done = false
+	_ui_action = Toolbar.Action.NONE
+	_zoom_interacting = false
+	_music_interacting = false
+	_toolbar._music_controls.cancel_interaction()
+	_hand_panning = false
+	_placing_train = false
+	_placing_person = false
+	_placing_car = false
+	_placing_boat = false
+	_placing_pond = false
+	_pressed_car = null
+	_pressed_boat = null
+	_pending_switch = null
+	_pending_sign = false
+	_pending_feature = null
+	_pressed_depot = null
+	_pressed_fuel = null
+	_pressed_house = null
+	_pressed_garden = null
+	_clear_door_hints()
+	_cancel_feature()
+	_action_before = {}
+	if _toolbar != null:
+		_toolbar._zoom_control.cancel_interaction()
+		_toolbar.set_held(Toolbar.Action.NONE)
+		_toolbar.update_remove(false, Vector2.ZERO)
+	if _traffic != null and _traffic.dirty: _traffic.reconcile()
+	if _selection_hint != null: _selection_hint.refresh()
+	_schedule_save()
+
+
+## Existing object currently carried by the finger, if it can be removed.
+func _carried_object() -> Node2D:
+	if _dragged_train != null: return _dragged_train
+	if _dragged_car != null: return _dragged_car
+	if _dragged_boat != null: return _dragged_boat
+	if _feature_preview != null and _feature_original != null and _feature_resize_side == 0: return _feature_original
+	if _dragged_cargo != null: return _dragged_cargo
+	if _wagon_drag != null: return _wagon_drag
+	if _station_preview != null and _moving_station != null: return _moving_station
+	return null
+
+
+## Dropped on the remove target: the object disappears; Zpět brings it back.
+func _remove_carried() -> void:
+	var target := _carried_object()
+	if target != null and target == _feature_original and target.kind in ["parking", "fuel"] and target.occupied():
+		# Parked cars keep their lot: it gently returns to where it stood.
+		_cancel_feature()
+		target.pose_cars()
+		_clear_press()
+		return
+	if target != null and target == _feature_original and target.kind in ["depot", "bus_terminal"] and target.occupied():
+		# Occupied infrastructure stays put and releases the rejected gesture.
+		_cancel_feature()
+		_clear_press()
+		return
+	if target == _dragged_train:
+		for car in target.cars:
+			if car.load_item != null: _cargo.erase(car.load_item)
+		target.modulate = Color.WHITE
+		target.z_index = _train_drag_z
+		target.hide()
+		target.set_process(false)
+		_trains.erase(target)
+		_dragged_train = null
+		_train_drag_before = {}
+		_train_drag_poses.clear()
+		_train_drag_plan.clear()
+	elif target == _dragged_car:
+		for seat in target.seats:
+			if seat.load_item != null: _cargo.erase(seat.load_item)
+		target.hide()
+		_cars.erase(target)
+		_dragged_car = null
+		_car_drag_before = {}
+		_car_drag_stall = {}
+		_car_drag_parking = {}
+	elif target == _dragged_boat:
+		target.release_passenger_safely()
+		target.held = false
+		target.modulate = Color.WHITE
+		target.hide()
+		target.set_process(false)
+		_boats.erase(target)
+		_dragged_boat = null
+		_boat_drag_before = {}
+		_settle_boats()
+	elif target == _feature_original:
+		if target.kind in ["playground", "garden", "pier"] or target.is_house(): target.release_passengers()
+		for item in _cargo.duplicate():
+			if item.get_parent() == target: _cargo.erase(item)
+		_feature_original.modulate = Color.WHITE
+		_feature_original.hide()
+		_features.erase(_feature_original)
+		# A removed bridge, tunnel or level crossing changes what a footpath may
+		# cross; the derived crossings are rebuilt from the remaining world.
+		if target.kind in ["bridge", "tunnel", "crossing"]: _streams.refresh()
+		_feature_original = null
+		_cancel_feature()
+	elif target == _dragged_cargo:
+		if _drag_source_train != null: _drag_source_train.release_loading()
+		if _drag_source_bus != null: _drag_source_bus.loading_holds = maxi(0, _drag_source_bus.loading_holds - 1)
+		target.hide()
+		_cargo.erase(target)
+		_dragged_cargo = null
+		_drag_parent = null
+		_drag_source_train = null
+		_drag_source_bus = null
+	elif target == _wagon_drag:
+		if target.load_item != null: _cargo.erase(target.load_item)
+		_loose_wagons.erase(target)
+		target.modulate = Color.WHITE
+		target.hide()
+		_wagon_drag = null
+	elif target == _moving_station:
+		for item in _cargo.duplicate():
+			if item.get_parent() == target: _cargo.erase(item)
+		_stations.erase(target)
+		if _station == target: _station = _stations.back() if not _stations.is_empty() else null
+		target.hide()
+		_cancel_station_placement()
+	_refresh_station_stops()
+	_commit_object_action()
+	_pop.play()
+	_clear_press()
+
+
+func _cancel_interaction(close_menus := true) -> void:
+	if _pending_feature != null and _pending_feature.kind == "playground": _pending_feature.cancel_play()
+	if _vehicle_controls != null: _vehicle_controls.clear()
+	if _placement_preview != null: _placement_preview.clear(true)
+	if close_menus and _toolbar != null: _toolbar.close_menus()
+	if _dragged_car != null:
+		_dragged_car.restore_motion(_car_drag_before)
+		_restore_car_parking(_dragged_car)
+		_dragged_car.modulate = Color.WHITE
+		_dragged_car = null
+		_car_drag_stall = {}
+		_car_drag_parking = {}
+		_car_drag_before = {}
+		_traffic.adopt_network()
+	if _dragged_boat != null:
+		_dragged_boat.restore_state(_boat_drag_before)
+		_dragged_boat.held = false
+		_dragged_boat.modulate = Color.WHITE
+		_dragged_boat = null
+		_boat_drag_before = {}
+		_settle_boats()
+	if _road_drawing:
+		_road_drawing = false
+		_road_start_end = {}
+		_roads.targeted_ends = []
+		_roads.join_marks = []
+		_roads.preview = []
+		# Erasing drops the signs of a junction it cuts; a cancelled stroke keeps them.
+		_roads.signs = _signs_before
+		_roads.replace(_roads_before)
+		_roads.set_forest(_forest_before)
+		_road_points = PackedVector2Array()
+		_roads_before = []
+	if _walking_draw:
+		_walking_draw = false
+		_walkways.set_preview(PackedVector2Array())
+		if _walk_erase_changed: _walkways.replace(_walks_before)
+		_walk_points = PackedVector2Array()
+		_walk_tied = Vector2.INF
+		_walk_erase_changed = false
+		_walks_before = []
+	if _streaming:
+		_streaming = false
+		_streams.preview = PackedVector2Array()
+		_streams.clear_lake_preview()
+		_streams.lakes = _lakes_before.duplicate()
+		_streams.pools = _pools_before.duplicate()
+		_streams.replace(_streams_before)
+		# Restoring an erased lake must rebuild the walk graph and reroute walkers,
+		# exactly like a finished water edit.
+		if _walkways != null: _walkways.refresh()
+		if _walks != null: _walks.reroute_all()
+		_stream_points = PackedVector2Array()
+		_streams_before = []
+		_lakes_before = []
+		_pools_before = []
+	if _painting:
+		_landscape.cells = _terrain_before
+		_terrain_before = {}
+		_painting = false
+		queue_redraw()
+	if _dragged_train != null:
+		_dragged_train.modulate = Color.WHITE
+		_dragged_train.z_index = _train_drag_z
+		_dragged_train.restore_motion(_train_drag_before)
+		_dragged_train.set_process(_train_drag_processing)
+		_dragged_train = null
+		_train_drag_before = {}
+		_train_drag_poses.clear()
+		_train_drag_plan.clear()
+		_refresh_station_stops()
+	_cancel_drawing()
+	if _wagon_drag != null:
+		_wagon_drag.modulate = Color.WHITE
+		_wagon_drag = null
+		if not _action_before.is_empty(): HistoryState.apply(self, _action_before)
+	if _dragged_cargo != null:
+		if _drag_parent is Boat:
+			# The seat may be taken meanwhile: another free one, or else the pier or the ground.
+			_drag_parent.return_passenger(_dragged_cargo, _drag_seat)
+		else:
+			var from_playground: bool = "kind" in _drag_parent and _drag_parent.kind in ["playground", "garden"]
+			_dragged_cargo.place(_drag_parent, _drag_local_pos, not from_playground)
+			if from_playground: _drag_parent.refresh()
+			if "load_item" in _drag_parent:
+				_drag_parent.load_item = _dragged_cargo
+		if _drag_source_train != null:
+			_drag_source_train.release_loading()
+		if _drag_source_bus != null: _drag_source_bus.loading_holds = maxi(0, _drag_source_bus.loading_holds - 1)
+		_dragged_cargo = null
+		_drag_parent = null
+		_drag_source_train = null
+		_drag_source_bus = null
+	_clear_press()
+
+
+# --- PĹ™enĂˇĹˇenĂ­ nĂˇkladu --------------------------------------------------------
+
+func _update_road(point: Vector2) -> void:
+	if _tool == Toolbar.Action.ROAD_ERASE:
+		_roads.erase(_road_last, point, maxf(64, _screen_radius(24)))
+		_road_last = point
+		return
+	if _road_points[-1].distance_to(point) >= 8:
+		if _road_points.size() >= Roads.MAX_POINTS: _road_overflow = true
+		else: _road_points.append(point)
+	var pieces := _road_plan(false)
+	var valid := _road_pieces_valid(pieces) and not pieces.any(func(piece): return _deck_crosses_pond(piece.points, "road"))
+	_roads.show_blockers({"zones": [], "spots": []} if valid else _roads.find_blockers(pieces))
+	_roads.set_preview(pieces.map(func(piece): return piece.points), valid)
+
+
+func _road_end_radius() -> float:
+	return maxf(56, _screen_radius(44))
+
+
+## Same pieces for preview and release. Dead ends attract more than road sides;
+## parts of the stroke on existing roadway are ridden, not built again.
+func _road_plan(_final: bool) -> Array:
+	var radius := maxf(34, _screen_radius(24))
+	var points := _road_points.duplicate()
+	var start: Dictionary = _road_start_end
+	var end: Dictionary = {}
+	var closed := points.size() > 3 and Streams.length(points) > 200 and points[-1].distance_to(points[0]) < _screen_radius(18)
+	if closed:
+		start = {}
+		points[-1] = points[0]
+	elif points.size() >= 2:
+		end = _roads.free_end(points[-1], _road_end_radius(), start)
+		if not end.is_empty(): points[-1] = end.position
+		else: points[-1] = _roads.snap(points[-1], radius)
+	var pieces: Array = _roads.plan(_roads.connect_crossings(points, radius), start, end, closed)
+	var targeted: Array = [start] if not start.is_empty() else []
+	var marks: Array = []
+	for piece in pieces:
+		for anchor in [piece.start, piece.end]:
+			if anchor.get("kind") == "end": targeted.append(anchor)
+			elif anchor.get("kind") == "join": marks.append(anchor.position)
+	_roads.targeted_ends = targeted
+	_roads.join_marks = marks
+	return pieces
+
+
+func _road_pieces_valid(pieces: Array) -> bool:
+	return not _road_overflow and _roads.can_plan(pieces)
+
+
+func _finish_road() -> void:
+	if _tool in [Toolbar.Action.ROAD, Toolbar.Action.FOREST_ROAD]:
+		_finish_deck_edit(_finish_road_stroke)
+	else:
+		_finish_road_stroke()
+
+
+func _finish_road_stroke() -> void:
+	var valid := true
+	var over_pond := false
+	var pieces: Array = []
+	if _tool in [Toolbar.Action.ROAD, Toolbar.Action.FOREST_ROAD]:
+		pieces = _road_plan(true)
+		over_pond = pieces.any(func(piece): return _deck_crosses_pond(piece.points, "road"))
+		valid = _road_pieces_valid(pieces) and not over_pond
+		if valid:
+			for piece in pieces:
+				_roads.commit(piece.points, piece.start, piece.end)
+				if _tool == Toolbar.Action.FOREST_ROAD: _roads.add_forest(piece.points)
+	_road_drawing = false
+	_road_start_end = {}
+	_roads.targeted_ends = []
+	_roads.join_marks = []
+	_roads.preview = []
+	_roads.refresh()
+	_traffic.reconcile()
+	_road_points = PackedVector2Array()
+	_roads_before = []
+	if valid:
+		_roads.clear_blockers()
+		_commit_object_action()
+	elif over_pond:
+		_toolbar.show_play_notice(ROAD_POND_NOTICE)
+	else:
+		# Keep the obstacle lit for a moment so the child sees what is in the way.
+		_roads.show_blockers(_roads.find_blockers(pieces), 2.0)
+		_toolbar.show_play_notice("Silnici blokuje červeně označená překážka." if _roads.has_blockers() else "Silnice potřebuje širší oblouk nebo volné místo mimo stavby, tunely a souběžné koleje.")
+
+
+## A tap of a sign tool: only the point of a junction of three or more roads
+## takes a sign. Each change is one step of undo.
+func _apply_sign(point: Vector2) -> void:
+	var node: int = _roads.Signs.junction_at(_roads.network, point, maxf(40, _screen_radius(36)))
+	if node < 0:
+		_toolbar.show_play_notice("Značku dej na křižovatku – ťukni na světlé kolečko.")
+		return
+	if not _roads.apply_sign(node, Toolbar.SIGN_ACTIONS[_tool]): return
+	_commit_object_action()
+
+
+func _road_car_at(point: Vector2) -> Node2D:
+	var nearest: Node2D
+	var best := INF
+	for car in _cars:
+		var distance: float = car.position.distance_to(point)
+		if distance < best and distance < _screen_radius(24) + car.body_half_length() - RoadCar.HALF_LENGTH:
+			best = distance
+			nearest = car
+	return nearest
+
+
+func _place_car(point: Vector2) -> void:
+	var plan := _car_placement(point)
+	if not plan.valid:
+		_update_placement_preview(point)
+		_placement_preview.reject()
+		_toolbar.show_play_notice("V krajině už je 32 aut." if plan.reason == "limit_world" else "Auto polož na volný úsek silnice mimo křižovatku a přejezd.")
+		return
+	var at: Dictionary = plan.destination
+	var car := RoadCar.new()
+	car.kind = "bus" if _tool == Toolbar.Action.BUS else "car"
+	car.world = self
+	car.color = TRAIN_COLORS[_cars.size() % TRAIN_COLORS.size()]
+	car.road = at.road
+	car.offset = at.offset
+	car.direction = at.direction
+	car.choice = randi_range(0, 2147483646)
+	add_child(car)
+	_cars.append(car)
+	_traffic.adopt_network()
+	_pop.play()
+	_commit_object_action()
+	_return_to_hand()
+
+
+func _update_car_drag(point: Vector2) -> void:
+	var target := point + _car_drag_offset
+	_car_drag_stall = _stall_for(target, _dragged_car)
+	if not _car_drag_stall.is_empty():
+		var pose: Dictionary = _car_drag_stall.lot.stall_pose(_car_drag_stall.slot)
+		_car_drag_pose = {}
+		_dragged_car.position = pose.position
+		_dragged_car.rotation = pose.rotation
+		_dragged_car.modulate = Color(1, 1, 1, 0.8)
+		_dragged_car.queue_redraw()
+		return
+	_car_drag_pose = _traffic.place(target, _screen_radius(48), _dragged_car)
+	_dragged_car.position = _car_drag_pose.get("position", target)
+	if not _car_drag_pose.is_empty(): _dragged_car.rotation = _car_drag_pose.rotation
+	_dragged_car.modulate = Color(1, 1, 1, 0.65) if not _car_drag_pose.is_empty() else Color(1, 0.5, 0.4, 0.65)
+	_dragged_car.queue_redraw()
+
+
+## A free stall near the carried car; only ordinary cars park, buses stay on the road.
+func _stall_for(point: Vector2, car: Node2D) -> Dictionary:
+	if car.kind != "car": return {}
+	var best := {}
+	var reach := maxf(34.0, _screen_radius(30))
+	for feature in _features:
+		if feature.kind not in ["parking", "fuel"]: continue
+		var slot: int = feature.nearest_stall(point, reach, car)
+		if slot < 0: continue
+		reach = feature.to_local(point).distance_to(feature.stall_center(slot))
+		best = {"lot": feature, "slot": slot}
+	return best
+
+
+func _restore_car_parking(car: Node2D) -> void:
+	if _car_drag_parking.is_empty() or not _car_drag_parking.lot in _features: return
+	car.parked_lot = _car_drag_parking.lot
+	car.parked_slot = _car_drag_parking.slot
+	car.stopped = true
+	car.road = -1
+	car.refresh_visual()
+
+
+## The places a footpath can begin, end or join: the ends of the footpaths, the platform of every
+## station, stop and terminal, the door of every house and the gate of every garden and playground.
+## The boat under a fingertip, or null. The mode mark above it counts too.
+func _boat_at(point: Vector2) -> Node2D:
+	var nearest: Node2D
+	var best := INF
+	for boat in _boats:
+		if not is_instance_valid(boat) or not boat.visible: continue
+		if not boat.hit_test(point, _screen_radius(8)): continue
+		var distance := boat.position.distance_squared_to(point)
+		if distance < best:
+			best = distance
+			nearest = boat
+	return nearest
+
+
+## Safe water of the lake at `point`, shared by the placement preview, the boats
+## and their route checks: the whole hull fits both the drawn map shore and the
+## rounded 3D water. Rebuilt only when the water changes, never per frame.
+func boat_water(point: Vector2) -> Dictionary:
+	_check_boat_water_cache()
+	for index in _streams.lakes.size():
+		var lake: PackedVector2Array = _streams.lakes[index]
+		if not Geometry2D.is_point_in_polygon(point, lake): continue
+		return _lake_water(index)
+	return {}
+
+
+func _check_boat_water_cache() -> void:
+	if _boat_water_revision != _streams.revision:
+		_boat_water_revision = _streams.revision
+		_boat_waters = {}
+
+
+## The safe water of lake `index`, built once per water revision.
+func _lake_water(index: int) -> Dictionary:
+	_check_boat_water_cache()
+	if not _boat_waters.has(index):
+		var lake: PackedVector2Array = _streams.lakes[index]
+		var profile: Dictionary = Scenery.lake_profile(lake, Scenery.lake_style)
+		var nav := LakeNavigation.new()
+		nav.build(lake, BoatArt.HULL_RADIUS, profile.water)
+		_boat_waters[index] = {"nav": nav, "deep": profile.deep, "outline": profile.water, "index": index}
+	return _boat_waters[index]
+
+
+## Transit navigation of a lake (pier clearance included) for the stream network.
+func lake_transit(index: int) -> LakeNavigation:
+	var water := _lake_water(index)
+	return pier_navigation(water)
+
+
+## Check the geometry after an edit. The general edit signal also covers actions such
+## as honking, and the water refresh also updates bridges without changing the water.
+func _refresh_waterway_inputs() -> void:
+	var revisions := Vector2i(_streams.revision, world_state.revision)
+	if revisions == _waterway_revisions: return
+	_waterway_revisions = revisions
+	var piers: Array = []
+	var bridges: Array = []
+	for feature in _features:
+		if feature.kind == "pier":
+			piers.append([feature.get_instance_id(), feature.global_transform, feature.dock_offset])
+		if feature.kind == "bridge":
+			var track_id: int = feature.attached_track.get_instance_id() if is_instance_valid(feature.attached_track) else 0
+			bridges.append([track_id, feature.dock_offset, feature.half_length])
+		# An engine shed shapes the ramp of its track end.
+		if feature.kind == "depot": bridges.append(["depot", feature.global_transform])
+	if piers != _pier_inputs:
+		_pier_inputs = piers
+		_pier_geometry_revision += 1
+	var tracks: Array = []
+	for track in _tracks:
+		tracks.append([track.get_instance_id(), track.global_transform, track.closed, track.curve])
+	var crossings: Array = []
+	for crossing in world_state.read_crossings():
+		crossings.append([crossing.transform, crossing.track_id, crossing.offset, crossing.road_origin])
+	var inputs := [_streams.paths.duplicate(), _streams.lakes.duplicate(), _streams.pools.duplicate(), _pier_geometry_revision]
+	if inputs != _stream_inputs:
+		_stream_inputs = inputs
+		_stream_network = null
+	var deck_inputs := [tracks, bridges, _roads.paths.duplicate(), _walkways.paths.duplicate(), crossings]
+	if deck_inputs != _stream_deck_inputs:
+		_stream_deck_inputs = deck_inputs
+		_stream_decks_dirty = true
+
+
+func pier_geometry_revision() -> int:
+	_refresh_waterway_inputs()
+	return _pier_geometry_revision
+
+
+## The graph and its segment indices survive edits that leave its inputs unchanged.
+func stream_network() -> StreamNetwork:
+	_refresh_waterway_inputs()
+	if _stream_network == null or _stream_decks_dirty:
+		_stream_decks_dirty = false
+		var decks := deck_polylines()
+		# An unchanged graph means unchanged streams: its crossing scan is valid for the rebuild.
+		var crossings: Array = _stream_network.deck_crossings(decks) if _stream_network != null else []
+		if _stream_network != null and _stream_network.same_crossings(crossings): return _stream_network
+		var network := StreamNetwork.new()
+		network.build(_streams.paths, _streams.lakes, Callable(self, "lake_transit"), _streams.pools, decks, crossings)
+		_stream_network = network
+		_traffic_dirty = true
+	return _stream_network
+
+
+## Every track, road and footpath as a world polyline with its kind and the height of its deck
+## above the water at each point, read from the same infrastructure the 3D build uses. Without
+## a stream there is no crossing to check, so nothing is computed.
+func deck_polylines() -> Array:
+	var decks: Array = []
+	if _streams.paths.is_empty(): return decks
+	var infrastructure := Infrastructure.new()
+	infrastructure.configure(null, world_state.read_geometry(), world_state.read_crossings())
+	for track in _tracks:
+		var curve: Curve2D = track.curve
+		var id: int = track.get_instance_id()
+		decks.append(_sample_deck("rail", curve, track.global_transform, func(at): return infrastructure.rail_height(id, at),
+			infrastructure.rail_offsets(id, 8.0)))
+	for index in _roads.paths.size():
+		decks.append(_sample_deck("road", infrastructure.road_curves[index], Transform2D.IDENTITY,
+			func(at): return infrastructure.road_height(index, at), infrastructure.road_offsets(index, 8.0)))
+	var raised := {}
+	for bridge in world_state.walkway_footbridges:
+		decks.append({"points": bridge.points, "kind": "walk", "heights": bridge.heights, "half_width": bridge.width * 0.5})
+		if not raised.has(bridge.path): raised[bridge.path] = []
+		raised[bridge.path].append_array(Geometry2D.offset_polyline(bridge.points, 2.0, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND))
+	for i in _walkways.paths.size():
+		var ground: Array = [_walkways.paths[i]]
+		for deck_outline in raised.get(i, []):
+			var remainder: Array = []
+			for piece in ground: remainder.append_array(Geometry2D.clip_polyline_with_polygon(piece, deck_outline))
+			ground = remainder
+		for piece in ground:
+			decks.append({"points": piece, "kind": "walk", "heights": PackedFloat32Array(), "half_width": Walkways.WIDTH * 0.5})
+	if not _streams.pools.is_empty():
+		var blocked_pools: Array = []
+		for pond in _streams.pond_banks():
+			for deck in decks:
+				if not _deck_touches_bank(pond.bank, deck): continue
+				blocked_pools.append({"kind": "pond", "centre": pond.centre})
+				break
+		decks.append_array(blocked_pools)
+	return decks
+
+
+## A raised piece is as wide as its bridge beam, a piece on the ground only as
+## wide as its real surface, so a road beside a pond does not count as a bridge.
+func _deck_touches_bank(bank: PackedVector2Array, deck: Dictionary) -> bool:
+	var points: PackedVector2Array = deck.points
+	var heights: PackedFloat32Array = deck.heights
+	var ground_half: float = BridgeProfile.GROUND_HALF[deck.kind]
+	if deck.kind == "walk": ground_half = Walkways.WIDTH * 0.5
+	if heights.size() != points.size(): return PondArt.deck_overlaps(bank, points, ground_half)
+	if PondArt.deck_overlaps(bank, points, ground_half): return true
+	var raised_half: float = deck.get("half_width", BridgeProfile.STREAM_DECK_HALF[deck.kind])
+	var piece := PackedVector2Array()
+	for i in points.size():
+		var raised := heights[i] >= BridgeProfile.GROUND_HEIGHT or \
+			(i > 0 and heights[i - 1] >= BridgeProfile.GROUND_HEIGHT) or \
+			(i + 1 < points.size() and heights[i + 1] >= BridgeProfile.GROUND_HEIGHT)
+		if raised:
+			piece.append(points[i])
+			continue
+		if piece.size() >= 2 and PondArt.deck_overlaps(bank, piece, raised_half): return true
+		piece = PackedVector2Array()
+	return piece.size() >= 2 and PondArt.deck_overlaps(bank, piece, raised_half)
+
+
+func _sample_deck(kind: String, curve: Curve2D, pose: Transform2D, height: Callable, offsets := PackedFloat32Array()) -> Dictionary:
+	var points := PackedVector2Array()
+	var heights := PackedFloat32Array()
+	var length := curve.get_baked_length()
+	if offsets.is_empty():
+		var steps := maxi(1, ceili(length / 8.0))
+		for i in steps + 1: offsets.append(length * i / steps)
+	for at in offsets:
+		points.append(pose * curve.sample_baked(at))
+		heights.append(height.call(at))
+	return {"points": points, "kind": kind, "heights": heights}
+
+
+## Ordinary bridges clear the hull. Keep the existing world and history if a
+## particular edit would introduce a low crossing that traps a boat.
+func _finish_deck_edit(build: Callable) -> void:
+	if _streams.paths.is_empty():
+		build.call()
+		return
+	var previous := stream_network() if not _boats.is_empty() or not _streams.pools.is_empty() else null
+	var ramp_contacts: Array = _roads.stream_ramp_conflicts.duplicate()
+	var history_size := _history.size()
+	var redo := _redo_stack.duplicate()
+	# Pointer input already recorded the state used by the ordinary undo step.
+	var before := _action_before if not _action_before.is_empty() else HistoryState.capture(self)
+	build.call()
+	_waterway_revisions = Vector2i(-1, -1)
+	var candidate := stream_network() if previous != null else null
+	var ramp_conflict: bool = _roads.stream_ramp_conflicts.any(func(point): return not ramp_contacts.any(func(old): return old.distance_squared_to(point) < 4.0))
+	var pond_conflict := candidate != null and candidate.barriers.any(func(barrier): return barrier.kind == "pond" and barrier not in previous.barriers)
+	if not ramp_conflict and not pond_conflict and (candidate == null or not _new_barrier_over_boat(previous, candidate)): return
+	var frame: Dictionary = _history.pop_back() if _history.size() > history_size else {}
+	if frame.get("kind") == "draw":
+		_tracks.erase(frame.track)
+		frame.track.queue_free()
+		_refresh_station_stops()
+	elif frame.get("kind") == "join":
+		_undo_connection(frame)
+	else:
+		var existing := {}
+		for key in ["tracks", "switches", "features"]:
+			for entry in before[key]: existing[entry.node] = true
+		var added := (_tracks + _switches + _features).filter(func(node): return not existing.has(node))
+		HistoryState.apply(self, frame.get("before", before))
+		for node in added:
+			if _feature_original == node: _feature_original = null
+			node.queue_free()
+	_redo_stack.assign(redo)
+	_update_history_buttons()
+	if pond_conflict: _toolbar.show_play_notice(POND_BRIDGE_NOTICE)
+	elif ramp_conflict: _toolbar.show_play_notice("Přejezd potřebuje místo za nájezdem na most.")
+	else: _toolbar.show_play_notice("Pod nízkým mostem by se loďka nevešla. Počkej, až odpluje.")
+
+
+func _new_barrier_over_boat(previous: StreamNetwork, candidate: StreamNetwork) -> bool:
+	if candidate == previous or candidate.barriers.is_empty(): return false
+	for boat in _boats:
+		if not is_instance_valid(boat) or not boat.visible or boat.held: continue
+		var axis: Vector2 = boat.position
+		var graph: StreamNetwork = boat._stream_graph
+		if boat.on_stream and graph != null and boat._s_path >= 0 and boat._s_path < graph.paths.size():
+			axis = graph.point_at(boat._s_path, boat._s_u)
+		elif _boat_lake(axis) >= 0:
+			continue
+		var found := candidate.locate(axis, 2.5)
+		if found.is_empty(): continue
+		for barrier in candidate.barriers:
+			if barrier.path != found.path or not barrier.has("low"): continue
+			if found.u < barrier.low or found.u > barrier.high: continue
+			if not previous.barriers.any(func(old): return old.has("low") and old.path == barrier.path and old.kind == barrier.kind and absf(old.arc - barrier.arc) < 0.5 and old.low <= barrier.low and old.high >= barrier.high):
+				return true
+	return false
+
+
+## Who holds which stream segment; the boats register once per simulation frame.
+func stream_traffic() -> StreamTraffic:
+	var network := stream_network()
+	if _stream_traffic == null or _stream_traffic.net != network:
+		_stream_traffic = StreamTraffic.new()
+		_stream_traffic.setup(network)
+		_traffic_dirty = true
+	return _stream_traffic
+
+
+func begin_traffic_frame() -> void:
+	var traffic := stream_traffic()
+	var frame := Engine.get_process_frames()
+	if not _traffic_dirty and frame == _traffic_frame: return
+	_traffic_dirty = false
+	_traffic_frame = frame
+	traffic.begin(_boats)
+
+
+## The stream point nearest to `point` within `reach`, or {} when no stream is that near.
+func stream_locate(point: Vector2, reach: float) -> Dictionary:
+	if _streams.paths.is_empty(): return {}
+	return stream_network().locate(point, reach)
+
+
+## Live, accessible piers of this lake. Array indices are only valid for the
+## current water revision; a pier keeps its identity when another lake is erased.
+func piers_at(lake_index: int, ignore: Node2D = null) -> Array:
+	if lake_index < 0: return []
+	return _features.filter(func(feature): return feature != ignore and feature.kind == "pier" and feature.lake_index() == lake_index)
+
+
+func pier_navigation(water: Dictionary) -> LakeNavigation:
+	var revision := pier_geometry_revision()
+	if water.get("pier_revision", -1) != revision:
+		var cuts: Array = []
+		for pier in piers_at(water.index):
+			cuts.append(pier.polygon(pier.manoeuvre_bounds()))
+		var nav: LakeNavigation = water.nav
+		water["pier_nav"] = nav if cuts.is_empty() else nav.with_clearance(cuts)
+		water["pier_revision"] = revision
+	return water.pier_nav
+
+
+## A physical route from any safe position, including an occupied berth.
+## Departure and arrival legs are straight; consumers get their full length.
+func route_to_pier(from: Vector2, pier: Node2D) -> Dictionary:
+	if not is_instance_valid(pier) or pier not in _features or pier.kind != "pier": return {}
+	var goal: Dictionary = pier.access()
+	var water := boat_water(from)
+	if goal.is_empty() or water.is_empty() or goal.index != water.index: return {}
+	var transit := pier_navigation(water)
+	var start := from
+	for source in piers_at(goal.index):
+		if source.in_lane(from) and source.blocks_turn(from):
+			if source == pier:
+				return {"points": PackedVector2Array([from, goal.berth]), "length": from.distance_to(goal.berth)}
+			start = source.access().approach
+			break
+	var points := transit.path(start, goal.approach)
+	if points.is_empty(): return {}
+	if start != from: points.insert(0, from)
+	points.append(goal.berth)
+	return {"points": points, "length": Streams.length(points)}
+
+
+func pier_route(source: Node2D, destination: Node2D) -> Dictionary:
+	if not is_instance_valid(source) or source not in _features or source.kind != "pier": return {}
+	if not is_instance_valid(destination) or destination not in _features or destination.kind != "pier": return {}
+	if _pier_routes_revision != world_state.revision or _pier_routes_water_revision != _streams.revision:
+		_pier_routes.clear()
+		_pier_routes_revision = world_state.revision
+		_pier_routes_water_revision = _streams.revision
+	var key := [source.get_instance_id(), destination.get_instance_id()]
+	if not _pier_routes.has(key):
+		var access: Dictionary = source.access()
+		_pier_routes[key] = {} if access.is_empty() else route_to_pier(access.berth, destination)
+	return _pier_routes[key].duplicate(true)
+
+
+## The lake under a boat, including its shallows, as for manual placement.
+func _boat_lake(point: Vector2) -> int:
+	var water := boat_water(point)
+	return int(water.get("index", -1))
+
+
+func _lake_has_boat(index: int, ignore: Node2D = null) -> bool:
+	for boat in _boats:
+		if boat == ignore or not is_instance_valid(boat) or not boat.visible or boat.on_stream: continue
+		if _boat_lake(boat.position) == index: return true
+	return false
+
+
+func _settle_boats() -> void:
+	_traffic_dirty = true
+	_repair_overlapping_boats()
+	var taken := {}
+	for boat in _boats:
+		if not is_instance_valid(boat) or not boat.visible: continue
+		var lake: int = -1 if boat.on_stream else _boat_lake(boat.position)
+		if lake < 0:
+			boat.autonomous = boat.on_stream or not stream_locate(boat.position, STREAM_PLACE_REACH).is_empty()
+			continue
+		boat.autonomous = not taken.has(lake)
+		taken[lake] = true
+		if not boat.autonomous:
+			boat.mode = Boat.MODE_WAIT
+			boat.speed = 0.0
+			boat.queue_redraw()
+
+
+## A legacy save may already contain overlapping hulls. Keep the earlier boat
+## and give the later boat a nearby place, preferring sailable water.
+func _repair_overlapping_boats() -> void:
+	for i in _boats.size():
+		var boat := _boats[i]
+		if not is_instance_valid(boat) or not boat.visible: continue
+		for j in i:
+			var earlier := _boats[j]
+			if not is_instance_valid(earlier) or not earlier.visible: continue
+			if not BoatArt.hulls_overlap(boat.position, boat.rotation, earlier.position, earlier.rotation): continue
+			_rehome_boat(boat)
+			break
+
+
+func _rehome_boat(boat: Node2D) -> void:
+	var origin := boat.position
+	var heading := boat.rotation
+	var dry := Vector2.INF
+	for ring in range(1, MAX_BOATS + 1):
+		for ray in 16:
+			var point := origin + Vector2.from_angle(ray * TAU / 16.0) * ring * BoatArt.HULL_RADIUS
+			var plan := _boat_placement(point, heading, boat, true)
+			if plan.valid:
+				boat.teleport(plan.position)
+				boat.rotation = plan.rotation
+				return
+			if dry == Vector2.INF and boat_pose_clear(boat, point, heading): dry = point
+	if dry != Vector2.INF: boat.teleport(dry)
+
+
+## Where a boat may stand. `ignore` is the boat being carried.
+func _boat_placement(point: Vector2, heading := 0.0, ignore: Node2D = null, restoring := false) -> Dictionary:
+	var plan := {"valid": false, "reason": "missing", "position": point, "rotation": heading, "poses": [{"position": point, "rotation": heading}], "blockers": []}
+	var water := boat_water(point)
+	if not water.is_empty() and pier_navigation(water).part_at(point) >= 0:
+		plan.reason = "taken" if not restoring and _lake_has_boat(int(water.index), ignore) else ""
+	elif not stream_locate(point, STREAM_PLACE_REACH).is_empty():
+		# A stream: the boat rests on its centre line, pointing along the water it is on.
+		var found := stream_locate(point, STREAM_PLACE_REACH)
+		var segment := stream_network().segment_at(int(found.path), float(found.u))
+		if segment < 0 or stream_network().segments[segment].barrier:
+			plan.reason = "barrier"
+			return plan
+		var along := stream_network().tangent_at(int(found.path), float(found.u), 1).angle()
+		if cos(heading - along) < 0.0: along += PI
+		plan = {"valid": false, "reason": "", "position": found.pos, "rotation": along, "poses": [{"position": found.pos, "rotation": along}], "blockers": [], "stream": true}
+		point = found.pos
+	else:
+		plan.reason = "missing"
+		return plan
+	if not plan.reason.is_empty(): return plan
+	for other in _boats:
+		if other == ignore or not is_instance_valid(other) or not other.visible: continue
+		if other.position.distance_to(point) < BoatArt.HULL_RADIUS * 2.0:
+			plan.reason = "overlap"
+			return plan
+	plan.valid = true
+	plan.reason = ""
+	return plan
+
+
+## A carried boat occupies its original place until the drop is confirmed. Sailing
+## boats cannot take that place while a cancelled drag can still put it back there.
+func boat_pose_clear(boat: Node2D, point: Vector2, heading: float) -> bool:
+	for other in _boats:
+		if other == boat or not is_instance_valid(other) or not other.visible: continue
+		var at: Vector2 = other.position
+		var facing: float = other.rotation
+		if BoatArt.hulls_overlap(point, heading, at, facing): return false
+		if other == _dragged_boat and not _boat_drag_before.is_empty():
+			at = Vector2(_boat_drag_before.position[0], _boat_drag_before.position[1])
+			facing = float(_boat_drag_before.rotation)
+			if BoatArt.hulls_overlap(point, heading, at, facing): return false
+	return true
+
+
+func _update_boat_drag(point: Vector2) -> void:
+	var target := point + _boat_drag_offset
+	# The carried boat must not count as the boat already standing there.
+	var plan := _boat_placement(target, _dragged_boat.rotation, _dragged_boat)
+	if boat_pose_clear(_dragged_boat, target, _dragged_boat.rotation):
+		_dragged_boat.position = target
+	_dragged_boat.modulate = Color(1, 1, 1, 0.8) if plan.valid else Color(1, 0.55, 0.45, 0.7)
+	_dragged_boat.queue_redraw()
+
+
+func _finish_boat_drag(point: Vector2) -> void:
+	var boat := _dragged_boat
+	_dragged_boat = null
+	var plan := _boat_placement(point + _boat_drag_offset, boat.rotation, boat)
+	boat.held = false
+	boat.modulate = Color.WHITE
+	if plan.valid:
+		# A new place on another lake: drop the water and route of the old one.
+		boat.teleport(plan.position)
+		if plan.get("stream", false): boat.rotation = plan.rotation
+	else:
+		boat.restore_state(_boat_drag_before)
+		boat.held = false
+		boat.modulate = Color.WHITE
+		var messages := {"taken": "Na tomto jezeře už jedna loďka pluje.", "overlap": "Tady už jiná loďka stojí."}
+		_toolbar.show_play_notice(messages.get(plan.reason, "Loďka plave jen po vodě, dost daleko od břehu."))
+	boat.speed = 0.0
+	boat.wake_visible = false
+	boat.queue_redraw()
+	_boat_drag_before = {}
+	_settle_boats()
+	_commit_object_action()
+
+
+## A passing pool on the stream under `point`, snapped to its centre line and turned along
+## it. Invalid places say why, as other placements do.
+func _pond_placement(point: Vector2) -> Dictionary:
+	var plan := {"valid": false, "reason": "missing", "position": point, "rotation": 0.0, "poses": [{"position": point, "rotation": 0.0}], "blockers": [], "markers": false}
+	if _streams.pools.size() >= WorldStore.MAX_POOLS:
+		plan.reason = "limit"
+		return plan
+	var found := stream_locate(point, STREAM_PLACE_REACH)
+	if found.is_empty(): return plan
+	var net := stream_network()
+	var centre: Vector2 = found.pos
+	var along := net.tangent_at(int(found.path), float(found.u), 1)
+	var course := StreamNetwork.pool_course(centre, _streams.paths)
+	if course.is_empty(): return plan
+	plan.position = centre
+	plan.rotation = along.angle()
+	plan.poses = [{"position": centre, "rotation": along.angle()}]
+	plan.pond_water = PondArt.outline(course)
+	plan.pond_bank = PondArt.outline(course, PondArt.BANK_GROW)
+	if not StreamNetwork.pool_fits(centre, _streams.paths):
+		var reason := "junction"
+		var length: float = net.length_of(int(found.path))
+		if float(found.u) - StreamNetwork.POOL_HALF < StreamNetwork.POOL_MARGIN or float(found.u) + StreamNetwork.POOL_HALF > length - StreamNetwork.POOL_MARGIN: reason = "end"
+		plan.reason = reason
+		return plan
+	for other in _streams.pools:
+		if other.distance_to(centre) < StreamNetwork.POOL_HALF * 2.0 + StreamNetwork.POOL_MARGIN * 2.0:
+			plan.reason = "overlap"
+			return plan
+	if _streams.near_lake(centre, StreamNetwork.POOL_PASSAGE_CLEARANCE):
+		plan.reason = "lake"
+		return plan
+	var pond_outline: PackedVector2Array = plan.pond_bank
+	if _pond_crosses_deck(pond_outline):
+		plan.reason = "bridge"
+		return plan
+	if not _streams.can_add(pond_outline):
+		plan.reason = "built"
+		return plan
+	plan.valid = true
+	plan.reason = ""
+	return plan
+
+
+const POND_BRIDGE_NOTICE := "Pod mostem ani u lávky tůňka není."
+const ROAD_POND_NOTICE := "Silnice musí vést kolem tůňky."
+
+
+## Both orders of construction use the bank and the width the boat graph uses:
+## a raised deck (with its ramp) is as wide as its beam, a piece on the ground
+## only as wide as its surface.
+func _pond_crosses_deck(outline: PackedVector2Array) -> bool:
+	var widths := BridgeProfile.STREAM_DECK_HALF
+	for track in _tracks:
+		if PondArt.deck_overlaps(outline, track.global_transform * track.curve.get_baked_points(), widths.rail): return true
+	for path in _roads.paths:
+		if PondArt.deck_overlaps(outline, path, BridgeProfile.GROUND_HALF.road): return true
+	for bridge in _roads.bridges:
+		if bridge.road < 0 or bridge.road >= _roads.network.curves.size(): continue
+		var curve: Curve2D = _roads.network.curves[bridge.road]
+		var length := curve.get_baked_length()
+		var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
+		# The longest ramp a road deck can have: the lake bridge.
+		var ramp := maxf(BridgeProfile.STREAM_ROAD_RAMP, BridgeProfile.ROAD_LAKE_HEIGHT * BridgeProfile.RAMP_PER_HEIGHT)
+		var low: float = bridge.interval.x - ramp
+		var high: float = bridge.interval.y + ramp
+		if not closed:
+			low = maxf(0.0, low)
+			high = minf(length, high)
+		var deck := PackedVector2Array()
+		var steps := maxi(1, ceili((high - low) / 8.0))
+		for i in steps + 1:
+			var at := lerpf(low, high, float(i) / steps)
+			deck.append(curve.sample_baked(fposmod(at, length) if closed else at))
+		if PondArt.deck_overlaps(outline, deck, widths.road): return true
+	for path in _walkways.paths:
+		if PondArt.deck_overlaps(outline, path, Walkways.WIDTH * 0.5): return true
+	for bridge in world_state.walkway_footbridges:
+		if PondArt.deck_overlaps(outline, bridge.points, bridge.width * 0.5): return true
+	return false
+
+
+## The drawing tools test their own stroke: rails are raised near water, so
+## they use the bridge beam; a road or a path lies on the ground there.
+func _deck_crosses_pond(points: PackedVector2Array, kind: String) -> bool:
+	var half: float = BridgeProfile.STREAM_DECK_HALF[kind] if kind == "rail" else (BridgeProfile.GROUND_HALF.road if kind == "road" else BridgeProfile.STREAM_DECK_HALF.walk)
+	for pond in _streams.pond_banks():
+		if PondArt.deck_overlaps(pond.bank, points, half): return true
+	return false
+
+
+func _place_pond(point: Vector2) -> void:
+	var plan := _pond_placement(point)
+	if not plan.valid:
+		_update_placement_preview(point)
+		_placement_preview.reject()
+		if plan.reason == "limit":
+			_toolbar.show_play_notice("Ve světě může být nejvýše %d tůněk." % WorldStore.MAX_POOLS)
+			return
+		var messages := {"missing": "Tůňku polož na potok.", "end": "Tůňka potřebuje víc místa od konce potoka.", "junction": "Tůňka nepatří k rozvětvení ani k ústí do jezera.", "overlap": "Vedle je už jiná tůňka.", "lake": "Tůňku polož na potok, ne k jezeru.", "bridge": POND_BRIDGE_NOTICE, "built": "Tady je stavba; tůňka potřebuje volnou vodu."}
+		_toolbar.show_play_notice(messages.get(plan.reason, "Tůňku tady nejde položit."))
+		return
+	_streams.pools = _streams.pools + [plan.position]
+	_streams.refresh()
+	_pop.play()
+	_commit_object_action()
+	_return_to_hand()
+
+
+func _place_boat(point: Vector2) -> void:
+	var plan := _boat_placement(point)
+	if not plan.valid:
+		_update_placement_preview(point)
+		_placement_preview.reject()
+		var messages := {"taken": "Na tomto jezeře už jedna loďka pluje.", "overlap": "Tady už jiná loďka stojí."}
+		_toolbar.show_play_notice(messages.get(plan.reason, "Loďku polož na jezírko, dost daleko od břehu."))
+		return
+	if _boats.size() >= MAX_BOATS:
+		_update_placement_preview(point)
+		_placement_preview.reject()
+		_toolbar.show_play_notice("Na světě může být nejvýše %d loďek." % MAX_BOATS)
+		return
+	var boat := Boat.new()
+	boat.world = self
+	boat.position = plan.position
+	boat.rotation = plan.rotation
+	add_child(boat)
+	_boats.append(boat)
+	_settle_boats()
+	_pop.play()
+	_commit_object_action()
+	_return_to_hand()
+
+
+## A user removal; Zpět brings the boat back where it stood.
+func _remove_boat(boat: Node2D) -> void:
+	boat.release_passenger_safely()
+	boat.held = false
+	boat.modulate = Color.WHITE
+	boat.hide()
+	boat.set_process(false)
+	stream_traffic().leave(boat)
+	_boats.erase(boat)
+	_settle_boats()
+	_pop.play()
+	_commit_object_action()
+
+
+func _walk_anchors() -> Array:
+	var points: Array = []
+	for path in _walkways.paths:
+		points.append(path[0])
+		points.append(path[path.size() - 1])
+	for station in _all_stations():
+		points.append(station.to_global(Vector2(0, -48)))
+		if not station.small:
+			for x in [-100.0, 100.0]: points.append(station.to_global(Vector2(x, -48)))
+	for feature in _features:
+		if not is_instance_valid(feature) or feature.preview: continue
+		if feature.kind == "bus_stop": points.append(feature.to_global(Vector2(0, 14)))
+		elif feature.kind == "bus_terminal": points.append(feature.to_global(Vector2(232, 0)))
+		elif feature.is_house(): points.append(feature.exit_global())
+		elif feature.kind in ["garden", "playground"]: points.append(feature.to_global(Vector2(0, feature.art_bounds().end.y - 4.0)))
+		elif feature.kind == "pier": points.append(feature.entry_point())
+	return points
+
+
+## The point itself, or the anchor or existing footpath course it is close enough to
+## snap to. Fixed anchors (doors, gates, ends) win over the course of a stroke.
+## `snapped` stays true even when the finger is exactly on the course, so the ring
+## does not disappear at the very moment it matters.
+func _walk_snap_info(point: Vector2) -> Dictionary:
+	var reach := maxf(34.0, _screen_radius(26))
+	var anchor: Vector2 = _walkways.anchor_near(point, reach)
+	if anchor.is_finite(): return {"point": anchor, "snapped": true}
+	var on_path: Vector2 = _walkways.nearest_point_on_paths(point, reach)
+	if on_path.is_finite(): return {"point": on_path, "snapped": true}
+	return {"point": point, "snapped": false}
+
+
+func _walk_snap(point: Vector2) -> Vector2:
+	return _walk_snap_info(point)["point"]
+
+
+## The drawn points with the last one moved to `end` (the snapped end).
+func _walk_with_end(end: Vector2) -> PackedVector2Array:
+	var points := _walk_points.duplicate()
+	points[points.size() - 1] = end
+	return points
+
+
+func _update_walkway(point: Vector2) -> void:
+	if _tool == Toolbar.Action.WALKWAY_ERASE:
+		if _walkways.erase(_walk_last, point, maxf(30, _screen_radius(22)), false): _walk_erase_changed = true
+		_walk_last = point
+		return
+	if _walk_points[-1].distance_to(point) >= 8 and _walk_points.size() < Walkways.MAX_POINTS: _walk_points.append(point)
+	var info := _walk_snap_info(point)
+	var tied: Vector2 = info["point"]
+	_walk_tied = tied
+	_walkways.set_anchors(_walk_anchors(), tied if info["snapped"] else Vector2.INF)
+	var shaped := Track._smooth(_walk_with_end(tied), 2, false)
+	_walkways.set_preview(shaped, _walkways.can_add(shaped) and not _walkways.crosses_lake(shaped) and not _deck_crosses_pond(shaped, "walk"))
+
+
+func _finish_walkway() -> void:
+	if _tool == Toolbar.Action.WALKWAY:
+		_finish_deck_edit(_finish_walkway_stroke)
+	else:
+		_finish_walkway_stroke()
+
+
+func _finish_walkway_stroke() -> void:
+	var valid := true
+	var changed := false
+	var over_lake := false
+	var over_pond := false
+	if _tool == Toolbar.Action.WALKWAY:
+		var end := _walk_tied if _walk_tied.is_finite() else _walk_snap(_walk_points[-1])
+		var shaped := Track._smooth(_walk_with_end(end), 2, false)
+		over_lake = _walkways.crosses_lake(shaped)
+		over_pond = _deck_crosses_pond(shaped, "walk")
+		valid = _walkways.can_add(shaped) and not over_lake and not over_pond
+		if valid and Walkways.length(shaped) >= Walkways.MIN_LENGTH:
+			_walkways.paths.append(shaped)
+			changed = true
+	elif _tool == Toolbar.Action.WALKWAY_ERASE:
+		changed = _walk_erase_changed
+	_walking_draw = false
+	_walkways.set_preview(PackedVector2Array())
+	_walkways.set_anchors(_walkways.anchors, Vector2.INF)
+	if changed: _walkways.refresh()
+	_walk_points = PackedVector2Array()
+	_walk_tied = Vector2.INF
+	_walk_erase_changed = false
+	_walks_before = []
+	if _tool == Toolbar.Action.WALKWAY_ERASE:
+		if changed: _commit_object_action()
+	elif valid and changed: _commit_object_action()
+	elif over_pond: _toolbar.show_play_notice(POND_BRIDGE_NOTICE)
+	elif over_lake: _toolbar.show_play_notice("Přes hluboké jezero chodník nevede. Přejdi po břehu nebo po molu.")
+	elif not valid: _toolbar.show_play_notice("Chodníků je v krajině už dost.")
+
+
+func _update_stream(point: Vector2) -> void:
+	if _tool == Toolbar.Action.STREAM_ERASE:
+		_streams.erase(_stream_last, point, maxf(56, _screen_radius(24)))
+		_stream_last = point
+		return
+	var spacing := clampf(_screen_radius(5), 2.0, 20.0) if _tool == Toolbar.Action.LAKE else 8.0
+	if _stream_points[-1].distance_to(point) >= spacing:
+		if _stream_points.size() >= Streams.MAX_POINTS: _stream_overflow = true
+		else: _stream_points.append(point)
+	if _tool == Toolbar.Action.LAKE:
+		_update_lake_preview(point)
+		return
+	var shaped := Track._smooth(_stream_points, 2, false)
+	_streams.set_preview(shaped, not _stream_overflow and _streams.can_add(shaped))
+
+
+func _update_lake_preview(point: Vector2) -> void:
+	if _stream_overflow:
+		_streams.clear_lake_preview()
+		return
+	var stroke := _stream_points
+	if stroke[-1].distance_to(point) > 0.1:
+		stroke = stroke.duplicate()
+		stroke.append(point)
+	_streams.set_lake_preview(stroke, _screen_radius(52), _screen_radius(8))
+
+
+func _finish_stream() -> void:
+	var notice := ""
+	var lake_changed := false
+	var stream_shape := PackedVector2Array()
+	var lake_shape := PackedVector2Array()
+	if _tool == Toolbar.Action.STREAM:
+		var points := _stream_points.duplicate()
+		points[-1] = _streams.snap(points[-1], _screen_radius(24))
+		var shaped := Track._smooth(points, 2, false)
+		var valid: bool = not _stream_overflow and _streams.can_add(shaped)
+		if valid and Streams.length(shaped) >= Streams.MIN_LENGTH: stream_shape = shaped
+		if not valid: notice = "Potok potřebuje volné místo mimo stanici, domek a tunel; případně je příliš dlouhý."
+	elif _tool == Toolbar.Action.LAKE:
+		if not _streams.lake_preview.is_empty(): lake_shape = _streams.lake_preview
+		elif not _streams.lake_blocker.is_empty(): notice = "Jezírko potřebuje volné místo mimo stavby a tunely."
+		elif _stream_overflow or _streams.lake_at_limit: notice = "Zkus menší jezírko nebo uber trochu vody jinde."
+		elif _streams.lake_stroke.size() >= 2: notice = "Jezírko vznikne, až se břeh uzavře a uvnitř se objeví voda."
+		else: notice = "Nakresli prstem břeh a vrať se k začátku."
+	_streaming = false
+	_streams.preview = PackedVector2Array()
+	_streams.clear_lake_preview()
+	var adding := not stream_shape.is_empty() or not lake_shape.is_empty()
+	var blocked_before: Array = []
+	if adding:
+		# The decks the preview raised are gone; measure what already stood on a ramp.
+		_streams.refresh(true)
+		blocked_before = _ramp_blocked_structures()
+	var pools_before: Array = _streams.pools.duplicate()
+	if not stream_shape.is_empty(): _streams.paths.append(stream_shape)
+	if not lake_shape.is_empty():
+		_streams.lakes.append(lake_shape)
+		lake_changed = true
+	_streams.refresh()
+	if adding and _new_ramp_block(blocked_before):
+		# The new water would lift a station, an engine shed or a level crossing
+		# onto a bridge ramp. Nothing is removed: the stroke is not built.
+		if not stream_shape.is_empty(): _streams.paths.pop_back()
+		else: _streams.lakes.pop_back()
+		_streams.pools = pools_before
+		lake_changed = false
+		_streams.refresh()
+		notice = WATER_RAMP_NOTICE
+	# Lakes cut the footpath graph, not only the water picture.
+	if lake_changed and _walkways != null: _walkways.refresh()
+	if lake_changed and _walks != null: _walks.reroute_all()
+	_settle_boats()
+	_stream_points = PackedVector2Array()
+	_streams_before = []
+	_lakes_before = []
+	_pools_before = []
+	if notice.is_empty(): _commit_object_action()
+	else: _toolbar.show_play_notice(notice)
+
+
+func _cargo_at(world_pos: Vector2) -> Cargo:
+	var nearest: Cargo = null
+	var best := _screen_radius(Cargo.PICK_RADIUS)
+	for item in _cargo:
+		if item.inside(): continue
+		var owner_train := item.get_parent().get_parent() as Train
+		if owner_train != null and not owner_train.is_stopped():
+			continue
+		var owner_bus := item.get_parent().get_parent() as RoadCar
+		if owner_bus != null and not owner_bus.can_board(): continue
+		var distance := item.global_position.distance_to(world_pos)
+		if distance <= best:
+			nearest = item
+			best = distance
+	if nearest != null and nearest.get_parent() is Station:
+		return nearest.get_parent().top_parcel_for(nearest) as Cargo
+	return nearest
+
+
+## Zoomed far out, screen-sized pick radii overlap neighbours; a locomotive,
+## wagon or station building closer to the tap than the crate keeps the tap.
+func _cargo_outranked(item: Cargo, pos: Vector2) -> bool:
+	var own := item.global_position.distance_to(pos)
+	if _tool == Toolbar.Action.HAND:
+		for feature in _features:
+			if feature.kind == "playground" and feature.swing_hit(pos) and feature.to_global(feature.Art.project(feature.Art.SWING_PIVOT)).distance_to(pos) < own - 0.5: return true
+	for car in _cars:
+		var nose := Rect2(16, -14, 16, 28) if car.kind == "bus" else Rect2(9, -10, 9, 20)
+		if nose.has_point(car.to_local(pos)): return true
+	for train in _trains:
+		for car in train.cars:
+			if car.global_position.distance_to(pos) < own - 0.5: return true
+	for station in _all_stations():
+		if station.hit_test(pos) and station.to_global(station.building_center()).distance_to(pos) < own: return true
+	return false
+
+
+## A character standing in front of a house shows a thought bubble with a place it
+## could go to, but only a place that exists: a playground and/or a garden.
+## A character that has been playing for a while wishes to go home instead.
+func _refresh_wishes() -> void:
+	var places: Array[String] = []
+	for kind in ["playground", "garden"]:
+		if _features.any(func(feature): return feature.kind == kind): places.append(kind)
+	# A boat trip is only worth a bubble where a boat really sails to a reachable
+	# pier with room for another passenger. The routes are checked once for the
+	# whole pass, not once per figure.
+	var piers: Array = sailing_piers()
+	if not piers.is_empty(): places.append("boat")
+	_assign_flags()
+	if not riding_stations().is_empty(): places.append("trip")
+	if not riding_bus_stops().is_empty(): places.append("bus")
+	_wish_zoom = _camera.zoom.x
+	var size := maxf(1.0, 1.0 / _wish_zoom)
+	for item in _cargo:
+		# A figure standing in front of a free house belongs to it from then on;
+		# a house that already has its resident is not taken over.
+		var house := _house_in_front_of(item)
+		if house != null and house.resident() == null: item.home = house
+		item.set_wish(_wish_for(item, places, piers), size)
+	_refresh_wish_crowding()
+
+
+## Retain proximity per pair, so entering and leaving a group is symmetric.
+var _wish_near_pairs: Dictionary = {}
+
+func _refresh_wish_crowding() -> void:
+	var active: Array = []
+	for item in _cargo:
+		if not is_instance_valid(item): continue
+		if item.wish.is_empty() or not item.visible or item.inside():
+			item.wish_compact = false
+			item.wish_side = ""
+			item.wish_hidden = false
+			item.wish_neighbor_id = 0
+			continue
+		active.append(item)
+	var pairs := {}
+	var neighbors := {}
+	for item in active: neighbors[item] = []
+	for i in active.size():
+		for j in range(i + 1, active.size()):
+			var a: Cargo = active[i]
+			var b: Cargo = active[j]
+			var ids := [a.get_instance_id(), b.get_instance_id()]
+			ids.sort()
+			var key := "%s:%s" % ids
+			var limit := 108.0 if _wish_near_pairs.has(key) else 86.0
+			if a.global_position.distance_squared_to(b.global_position) < limit * limit:
+				pairs[key] = true
+				neighbors[a].append(b)
+				neighbors[b].append(a)
+	_wish_near_pairs = pairs
+	# Connected components of equal wishes use the first cargo as stable owner.
+	var visited := {}
+	for item in active:
+		item.wish_hidden = false
+	for item in active:
+		if visited.has(item): continue
+		var pending := [item]
+		visited[item] = true
+		while not pending.is_empty():
+			var current: Cargo = pending.pop_back()
+			for other: Cargo in neighbors[current]:
+				if visited.has(other) or other.wish != item.wish or other.wish_badge() != item.wish_badge(): continue
+				visited[other] = true
+				other.wish_hidden = true
+				pending.append(other)
+	# Compare visible representatives only; closest neighbor determines direction.
+	for item: Cargo in active:
+		if item.wish_hidden:
+			item.wish_compact = false
+			item.wish_side = ""
+			item.wish_neighbor_id = 0
+			continue
+		var nearest: Cargo = null
+		var nearest_sq := INF
+		for other: Cargo in neighbors[item]:
+			if other.wish_hidden: continue
+			var distance := item.global_position.distance_squared_to(other.global_position)
+			if distance < nearest_sq:
+				nearest = other
+				nearest_sq = distance
+		if nearest == null:
+			item.wish_compact = false
+			item.wish_side = ""
+			item.wish_neighbor_id = 0
+			continue
+		var delta := nearest.global_position - item.global_position
+		var same_neighbor := item.wish_neighbor_id == nearest.get_instance_id()
+		var horizontal := absf(delta.x) >= absf(delta.y)
+		if same_neighbor and item.wish_compact:
+			horizontal = absf(delta.y) <= 1.3 * absf(delta.x)
+		elif same_neighbor and not item.wish_side.is_empty():
+			horizontal = absf(delta.x) > 1.3 * absf(delta.y)
+		if horizontal:
+			item.wish_side = ""
+			item.wish_compact = true
+		else:
+			if not same_neighbor or item.wish_side.is_empty():
+				item.wish_side = "l" if delta.y > 0 else "r"
+			item.wish_compact = false
+		item.wish_neighbor_id = nearest.get_instance_id()
+
+
+## The house whose door the figure stands at, or null. Only a figure standing
+## on the ground can stand at a door; one walking past or riding in a wagon does not.
+func _house_in_front_of(item: Cargo) -> Node2D:
+	if item.character_kind.is_empty() or item == _dragged_cargo or item.inside() or not item.visible or item.is_moving(): return null
+	if item.get_parent() != _cargo_layer: return null
+	for feature in _features:
+		if not feature.is_house(): continue
+		if _door_area(feature).has_point(feature.to_local(item.global_position)): return feature
+	return null
+
+
+## The area in front of the doors of a house.
+func _door_area(feature: Node2D) -> Rect2:
+	var art: Rect2 = feature.HouseArt.bounds(feature.kind)
+	return Rect2(art.position.x - 24.0, art.end.y - 8.0, art.size.x + 48.0, 90.0)
+
+
+## Whether the figure stands in a playground or a garden.
+func _in_yard(item: Cargo) -> bool:
+	var parent = item.get_parent()
+	return parent != null and "kind" in parent and parent.kind in ["playground", "garden"]
+
+
+## The house of a figure: its own if it still stands, otherwise the nearest free
+## one. A figure without a house of its own (an older world) takes a free one.
+func _home_of(item: Cargo) -> RailFeature:
+	var own := item.home as RailFeature
+	if own != null and is_instance_valid(own) and _features.has(own): return own
+	return _nearest_free_house(item)
+
+
+## The nearest house that still has room.
+func _nearest_free_house(item: Cargo) -> RailFeature:
+	var best: RailFeature = null
+	var best_distance := INF
+	for feature in _features:
+		if not feature.is_house() or feature.resident() != null: continue
+		var distance: float = feature.door_global().distance_to(item.global_position)
+		if distance < best_distance:
+			best_distance = distance
+			best = feature
+	return best
+
+
+func _wish_for(item: Cargo, places: Array[String], piers: Array) -> String:
+	if item.character_kind.is_empty() or item == _dragged_cargo or item.inside() or not item.visible: return ""
+	# A passenger on a pier wishes for a boat to the other pier; one already
+	# aboard keeps its destination quietly.
+	if item.get_parent() is Boat: return ""
+	if item.get_parent() is Pier: return _pier_wish(item, places, piers)
+	# A figure already walking to its wish keeps it in view, only fainter (see Cargo).
+	if item.is_moving() and not item.wish.is_empty(): return item.wish
+	# On a platform the figure wishes for a trip to another station; in a wagon it keeps
+	# its goal quietly. A figure walking keeps the wish it set off with; one standing
+	# on the ground gets a fresh wish below.
+	if item.get_parent() is Station or _is_bus_stop(item.get_parent()): return _trip_wish(item, places, piers)
+	if not (item.get_parent() is Train.Car or item.get_parent() is RoadCar.Seat):
+		item.trip_to = null
+		item.arrived = false
+	# One riding in a wagon or a bus passing a house has no wish.
+	if item.get_parent() != _cargo_layer and item.play_slot.is_empty() and not _in_yard(item): return ""
+	# Playing at a playground or a garden: after a while the figure wants to
+	# go home, and says so as long as there is a house to go to.
+	if not item.play_slot.is_empty() or _in_yard(item):
+		if item.play_time >= PLAY_WISH_SECONDS and _home_is_free(item): return "house"
+		return ""
+	# Standing in front of a house: it wishes for a playground or a garden that
+	# still has a free place; a full yard is not worth a bubble.
+	if _house_in_front_of(item) != null:
+		var open := _open_places(item, places, piers)
+		if item.wish in ["trip", "bus"] and item.wish in places: return item.wish
+		if open.is_empty(): open = _secondary_places(places)
+		if open.is_empty(): return ""
+		return _next_place_wish(item, open)
+	# Anywhere on the ground — a footpath, a meadow — the figure still wants to go
+	# somewhere. It only names a place that is actually free, so a full playground
+	# or house does not keep it retrying, and falls back to its own free home.
+	if item.get_parent() == _cargo_layer and not item.is_moving():
+		var open := _open_places(item, places, piers)
+		if item.wish in ["trip", "bus"] and item.wish in places: return item.wish
+		if not open.is_empty(): return _next_place_wish(item, open)
+		var secondary := _secondary_places(places)
+		if not secondary.is_empty(): return _next_place_wish(item, secondary)
+		if _home_is_free(item): return "house"
+	return ""
+
+
+## Piers where a boat can really carry a figure now: valid water, another
+## reachable pier, a free waiting place and a sailing boat with a route here.
+func sailing_piers() -> Array:
+	if _boats.is_empty() or _season == "winter": return []
+	var result: Array = []
+	for pier in _features:
+		if not is_instance_valid(pier) or pier.preview or pier.kind != "pier": continue
+		if pier.access().is_empty() or pier.free_waiting_spot() == Vector2.INF: continue
+		var reachable := false
+		for other in piers_at(pier.lake_index()):
+			if other == pier: continue
+			if not pier_route(pier, other).is_empty():
+				reachable = true
+				break
+		if not reachable: continue
+		var boat_ready := false
+		for boat in _boats:
+			if not is_instance_valid(boat) or not boat.visible or not boat.autonomous or boat.held or boat.frozen: continue
+			if not route_to_pier(boat.position, pier).is_empty():
+				boat_ready = true
+				break
+		if boat_ready: result.append(pier)
+	return result
+
+
+## Hubs with a free platform and an available service.
+func riding_stations() -> Array:
+	return _all_stations().filter(func(station): return is_instance_valid(station) and station.flag >= 0 and _helpers._free_spot(station) != null and _trains.any(func(train): return station in train._stations and train._stations.size() >= 2))
+
+
+func riding_bus_stops() -> Array:
+	if not _cars.any(func(car): return is_instance_valid(car) and car.kind == "bus"): return []
+	var stops := _features.filter(func(f): return is_instance_valid(f) and f.kind in ["bus_stop", "bus_terminal"] and f.flag >= 0)
+	return stops.filter(func(stop): return _helpers._free_spot(stop) != null and stops.any(func(other): return other != stop and _traffic.stops_connected(stop, other)))
+
+
+func _secondary_places(places: Array[String]) -> Array[String]:
+	var result: Array[String] = []
+	for kind in ["trip", "bus"]:
+		if kind in places: result.append(kind)
+	return result
+
+
+## The places from `places` that still have a free spot for this figure.
+func _open_places(item: Cargo, places: Array[String], piers: Array) -> Array[String]:
+	var open: Array[String] = []
+	for spot in play_spots(item, piers):
+		if not spot.free or spot.slot == "door": continue
+		var feature = instance_from_id(spot.feature)
+		if feature == null: continue
+		var kind: String = "boat" if feature.kind == "pier" else feature.kind
+		if kind not in places or kind in open: continue
+		open.append(kind)
+	return open
+
+
+## A home the figure can really enter (its own, or a free one for an older world).
+func _home_is_free(item: Cargo) -> bool:
+	var home := _home_of(item)
+	return home != null and home.resident() == null
+
+
+## The chosen place holds while the wish lasts; the next one alternates.
+func _next_place_wish(item: Cargo, places: Array[String]) -> String:
+	if item.wish in places: return item.wish
+	return places[item.wish_turn % places.size()]
+
+
+## The pennant colour of every station that has none yet: the first unused one.
+func _assign_flags() -> void:
+	_assign_flags_to(_all_stations())
+	_assign_flags_to(_features.filter(func(feature): return feature.kind in ["bus_stop", "bus_terminal"]))
+
+
+func _assign_flags_to(places: Array) -> void:
+	var used: Array = places.filter(func(place): return place.flag >= 0).map(func(place): return place.flag)
+	var next := 0
+	for place in places:
+		if place.flag >= 0: continue
+		while next in used: next += 1
+		place.flag = next
+		used.append(next)
+
+
+func _is_bus_stop(node) -> bool:
+	return node is RailFeature and node.kind in ["bus_stop", "bus_terminal"]
+
+
+## Resolves the next wish for a figure standing on a transit hub while it is
+## on a multi-hop journey towards `item.journey_wish`.
+func _journey_wish_for(item: Cargo, places: Array[String], piers: Array, mode: String) -> String:
+	if item.journey_wish.is_empty(): return ""
+	var valid := false
+	if item.journey_wish == "house":
+		valid = _home_is_free(item)
+	else:
+		valid = item.journey_wish in _open_places(item, places, piers)
+	if not valid:
+		item.journey_wish = ""
+		return ""
+	var step: Dictionary = _walks.plan_transit(item, item.journey_wish, piers)
+	if step.is_empty():
+		item.journey_wish = ""
+		return ""
+	if step.action == "walk_goal" or step.action == "walk_hub":
+		item.trip_to = null
+		return item.journey_wish
+	if step.action == "ride":
+		var dest: Node2D = step.hub
+		item.arrived = false
+		item.trip_to = dest
+		if mode == "boat": return "boat%d" % dest.flag
+		return ("bus%d" if mode == "bus" else "trip%d") % dest.flag
+	return ""
+
+
+## A figure standing on a platform wishes to ride to another station that a train
+## serving this one also serves. The goal holds while it stays possible.
+func _trip_wish(item: Cargo, places: Array[String], piers: Array) -> String:
+	var here = item.get_parent()
+	if not item.play_slot.is_empty() or here.flag < 0:
+		item.trip_to = null
+		item.journey_wish = ""
+		return ""
+	var bus := _is_bus_stop(here)
+	if not item.journey_wish.is_empty():
+		var planned := _journey_wish_for(item, places, piers, "bus" if bus else "train")
+		if not planned.is_empty(): return planned
+	# Just arrived: now it would like to play (or go home), so the child can carry
+	# it there or it can walk / transfer on. Only a place with room counts; with
+	# nowhere to go it rests instead of wishing to ride straight back.
+	if item.arrived:
+		item.trip_to = null
+		var open := _open_places(item, places, piers)
+		if not open.is_empty(): return _next_place_wish(item, open)
+		if _home_is_free(item): return "house"
+		return ""
+	var options: Array = []
+	if bus:
+		for stop in _features:
+			if stop != here and stop.kind in ["bus_stop", "bus_terminal"] and stop.flag >= 0 and _traffic.stops_connected(here, stop): options.append(stop)
+	else:
+		for station in _all_stations():
+			if station == here or station.flag < 0: continue
+			if _trains.any(func(train): return here in train._stations and station in train._stations): options.append(station)
+	if options.is_empty():
+		item.trip_to = null
+		return ""
+	options.sort_custom(func(a, b): return a.flag < b.flag)
+	if not is_instance_valid(item.trip_to) or item.trip_to not in options: item.trip_to = options[item.wish_turn % options.size()]
+	return ("bus%d" if bus else "trip%d") % item.trip_to.flag
+
+
+## A figure waiting on a pier wants the boat to another reachable pier. The
+## chosen destination stays until it stops being possible; after leaving the
+## boat the figure does not ask to go straight back, but goes on to a free
+## playground, garden or its own free home.
+func _pier_wish(item: Cargo, places: Array[String], piers: Array) -> String:
+	var here = item.get_parent()
+	if not here is Pier or here.lake_index() < 0:
+		item.trip_to = null
+		item.journey_wish = ""
+		return ""
+	if not item.journey_wish.is_empty():
+		var planned := _journey_wish_for(item, places, piers, "boat")
+		if not planned.is_empty(): return planned
+	if item.arrived:
+		item.trip_to = null
+		# Never a boat straight back: the crossing has just ended.
+		var open: Array[String] = []
+		for kind in _open_places(item, places, piers):
+			if kind != "boat": open.append(kind)
+		if not open.is_empty(): return _next_place_wish(item, open)
+		if _home_is_free(item): return "house"
+		return ""
+	return _boat_wish(item)
+
+
+## A figure waiting on a pier asks for the boat to another reachable pier on the
+## same lake. The chosen destination stays until it stops being possible; on
+## winter ice the bubble hides, but the chosen pier waits for the thaw.
+func _boat_wish(item: Cargo) -> String:
+	if _season == "winter": return ""
+	var here = item.get_parent()
+	var options: Array = []
+	for pier in piers_at(here.lake_index()):
+		if pier == here or not is_instance_valid(pier) or pier.lake_index() != here.lake_index(): continue
+		if pier_route(here, pier).is_empty(): continue
+		options.append(pier)
+	if options.is_empty():
+		item.trip_to = null
+		return ""
+	options.sort_custom(func(a, b): return a.flag < b.flag)
+	if not is_instance_valid(item.trip_to) or item.trip_to not in options:
+		item.trip_to = options[item.wish_turn % options.size()]
+	return "boat%d" % item.trip_to.flag
+
+
+## While a lamp is being placed, the sockets of every playground show their rings.
+func _update_socket_hints() -> void:
+	var placing: bool = _feature_preview != null and _feature_preview.kind == "lamp"
+	for feature in _features:
+		if feature.kind == "playground": feature.set_socket_hint(placing)
+
+
+## While a character is carried, free houses show their door and the hovered one lights up.
+func _update_door_hints() -> void:
+	var carrying := _dragged_cargo != null and not _dragged_cargo.character_kind.is_empty()
+	for feature in _features:
+		if not feature.is_house(): continue
+		if not carrying or (feature.resident() != null and feature.resident() != _dragged_cargo): feature.set_door_hint(0)
+		else: feature.set_door_hint(2 if feature.house_hit(_dragged_cargo.global_position) else 1)
+
+
+func _clear_door_hints() -> void:
+	for feature in _features:
+		if feature.is_house(): feature.set_door_hint(0)
+
+
+func _pick_up_cargo(item: Cargo, world_pos: Vector2) -> void:
+	_dragged_cargo = item
+	_drag_parent = item.get_parent() as Node2D
+	_drag_local_pos = item.saved_position()
+	_drag_source_train = _drag_parent.get_parent() as Train
+	_drag_source_bus = _drag_parent.get_parent() as RoadCar
+	if _drag_source_bus != null: _drag_source_bus.loading_holds += 1
+	if _drag_source_train != null:
+		_drag_source_train.hold_for_loading()
+	_drag_seat = -1
+	if _drag_parent is Boat:
+		_drag_seat = _drag_parent.unseat(item)
+	elif "load_item" in _drag_parent:
+		_drag_parent.load_item = null
+	_drag_offset = item.global_position - world_pos
+	item.journey_wish = ""
+	item.reparent(_cargo_layer, true)
+	item.lift()
+	# The figure answers the touch before the child carries it away.
+	item.react()
+	_update_door_hints()
+
+
+func _drop_cargo() -> void:
+	var playground_target: Node2D
+	var playground_slot := {}
+	if not _dragged_cargo.character_kind.is_empty():
+		for feature in _features:
+			if feature.kind not in ["playground", "garden"]: continue
+			var slot: Dictionary = feature.slot_at(_dragged_cargo.global_position, _dragged_cargo)
+			if slot.is_empty(): continue
+			if not slot.valid:
+				_cancel_interaction()
+				return
+			playground_target = feature
+			playground_slot = slot
+			break
+	# A character dropped on a house goes in through its door; one resident per house.
+	var home: Node2D
+	if not _dragged_cargo.character_kind.is_empty():
+		for feature in _features:
+			if not feature.is_house() or not feature.house_hit(_dragged_cargo.global_position): continue
+			if feature.resident() != null:
+				_cancel_interaction()
+				return
+			home = feature
+			break
+	var wagon: Node2D = null
+	var best := _screen_radius(LOAD_RADIUS)
+	for train in _trains:
+		var candidate := train.empty_wagon_at(_dragged_cargo.global_position, best)
+		if candidate != null:
+			wagon = candidate
+			best = candidate.global_position.distance_to(_dragged_cargo.global_position)
+	for loose in _loose_wagons:
+		var distance: float = loose.position.distance_to(_dragged_cargo.position)
+		if loose.load_item == null and distance < best:
+			wagon = loose
+			best = distance
+	if not _dragged_cargo.character_kind.is_empty():
+		var seat := _bus_seat_at(_dragged_cargo.global_position)
+		if seat != null and seat.global_position.distance_to(_dragged_cargo.global_position) < best: wagon = seat
+	if home != null: wagon = null
+	var bus := _road_car_at(_dragged_cargo.global_position)
+	if home == null and wagon == null and (_train_at(_dragged_cargo.global_position, 30.0) != null or bus != null):
+		# Bedna nad lokomotivou ÄŤi nepĹ™Ă­stupnĂ˝m vagonem nesmĂ­ vypadat jako naloĹľenĂˇ.
+		_cancel_interaction()
+		return
+	if home != null:
+		home.enter(_dragged_cargo)
+	elif wagon != null:
+		wagon.load_item = _dragged_cargo
+		_dragged_cargo.place(wagon, Vector2.ZERO)
+	else:
+		var parent: Node2D = _cargo_layer
+		for station in _all_stations():
+			if station.platform_hit_test(_dragged_cargo.global_position):
+				parent = station
+				break
+		for feature in _features:
+			if feature.kind in ["bus_stop", "bus_terminal"] and feature.platform_hit_test(_dragged_cargo.global_position): parent = feature
+			if feature.kind == "pier" and not _dragged_cargo.character_kind.is_empty() and feature.platform_hit_test(_dragged_cargo.global_position):
+				parent = feature
+				# Putting a figure on a pier by hand is a new journey, even if it
+				# has just arrived from another one.
+				_dragged_cargo.arrived = false
+				_dragged_cargo.trip_to = null
+		_dragged_cargo.place(parent, parent.to_local(_dragged_cargo.global_position))
+		if playground_target != null: playground_target.attach(_dragged_cargo, playground_slot.slot)
+	if _drag_source_train != null:
+		_drag_source_train.release_loading()
+	if _drag_source_bus != null: _drag_source_bus.loading_holds = maxi(0, _drag_source_bus.loading_holds - 1)
+	_dragged_cargo.react_to_horn(_dragged_cargo.global_position)
+	_dragged_cargo = null
+	_drag_parent = null
+	_drag_source_train = null
+	_drag_source_bus = null
+	_clack.play()
+	_commit_object_action()
+
+
+func _refresh_station_stops() -> void:
+	_landscape.invalidate_clearance()
+	_network.refresh()
+	for train in _trains:
+		_refresh_train_stations(train)
+	_refresh_loose_wagons()
+	for feature in _features: feature.rebind(_tracks)
+	_depots = _features.filter(func(feature): return feature.kind == "depot")
+	_streams.refresh()
+
+
+## Changing a train's graph edge changes its stops, not the world's geometry.
+func _refresh_train_stations(train: Train) -> void:
+	train.network = _network
+	train._update_network_bounds()
+	if multiple_stations_enabled:
+		var offsets: Array[float] = []
+		for station in _all_stations():
+			var offset: float = station.stop_offset_for(train)
+			if offset >= 0:
+				offsets.append(offset)
+		train.set_station_offsets(offsets)
+	else:
+		train.set_station_offset(_station.stop_offset_for(train) if _station != null else -1.0)
+	train.configure_stations(_all_stations())
+
+
+func _honk_train(train: Train, direction := 0.0) -> void:
+	train.honk(direction)
+	_request_save()
+	for feature in _features: feature.react_to_horn(train.cars[0].global_position)
+	for item in _cargo: item.react_to_horn(train.cars[0].global_position)
+
+
+func _toggle_evening() -> void:
+	_set_evening(not _evening)
+
+
+func _set_evening(value: bool) -> void:
+	if _evening == value: return
+	var before := HistoryState.capture(self)
+	_evening = value
+	_apply_environment()
+	if record_object_history:
+		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+	_request_save()
+
+
+func _set_weather(value: String) -> void:
+	if value not in Weather.KINDS or _weather == value: return
+	var before := HistoryState.capture(self)
+	_weather = value
+	# Screen decoration does not invalidate terrain, vehicles or bridge art.
+	_toolbar.set_weather(_weather)
+	_weather_effects.set_weather(_weather)
+	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+	_request_save()
+
+
+func _set_season(value: String) -> void:
+	if value not in Appearance.SEASONS or _season == value: return
+	var before := HistoryState.capture(self)
+	_season = value
+	_apply_environment()
+	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+	_request_save()
+
+
+func _set_appearance(value: String) -> void:
+	_appearance.set_mode(value)
+	_apply_appearance()
+	_request_save()
+
+
+## 3D views exist only after the first request; the 2D map needs none.
+var view_mode: ViewMode
+var shadows_3d := true
+## Cab view from behind the vehicle (third person) instead of from inside.
+var chase_camera := false
+var graphics_settings_path := "user://graphics.cfg"
+## The FPS and picture size readout in the top left corner (a device setting).
+var performance_info := false
+var _performance_clock := 0.0
+
+
+func set_shadows_3d(value: bool) -> void:
+	if value == shadows_3d: return
+	# Persist first: a driver failure after switching on must not lose the choice.
+	if persistence_enabled and GraphicsSettings.save_shadows(graphics_settings_path, value) != OK:
+		_toolbar.show_play_notice("Nastavení stínů se nepodařilo uložit. Zkuste to znovu.")
+		return
+	shadows_3d = value
+	_toolbar.set_shadows_3d(value)
+	if view_mode != null: view_mode.set_shadows_enabled(value)
+	if _crash_reports != null: _crash_reports.record("shadows_3d", {"enabled": value})
+
+
+func set_performance_info(value: bool, save := true) -> void:
+	performance_info = value
+	if save and persistence_enabled: GraphicsSettings.save_performance_info(graphics_settings_path, value)
+	_toolbar.set_performance_info(value)
+	_performance_clock = 0.0
+	_refresh_performance_text()
+
+
+## Text of the readout: frames per second, in 3D also the size of the 3D picture
+## as a share of the screen's own pixels (the frame guard lowers it under load).
+func performance_text() -> String:
+	var text := "%d FPS" % roundi(Engine.get_frames_per_second())
+	if in_3d():
+		var native: float = view_mode.pixel_ratio()
+		if native > 0.0: text += " · 3D %d %%" % roundi(clampf(view_mode.current_render_factor() / native, 0.0, 1.0) * 100.0)
+	return text
+
+
+func _refresh_performance_text() -> void:
+	_toolbar.set_performance_text(performance_text() if performance_info else "")
+
+
+func set_chase_camera(value: bool) -> void:
+	if value == chase_camera: return
+	chase_camera = value
+	if persistence_enabled: GraphicsSettings.save_chase(graphics_settings_path, value)
+	if view_mode != null: view_mode.apply_chase()
+
+
+func set_view_mode(value: int) -> void:
+	if view_mode == null:
+		if value == ViewMode.MAP: return
+		view_mode = ViewMode.new(self)
+		add_child(view_mode)
+	view_mode.set_mode(value)
+
+
+func in_3d() -> bool:
+	return view_mode != null and view_mode.active()
+
+
+## The cab follows the followed or selected vehicle, otherwise the first train.
+func cab_subject_id() -> int:
+	for node in [_follow, _vehicle_controls.target]:
+		if node == null or not is_instance_valid(node): continue
+		if node in _cars: return node.get_instance_id()
+		# `_trains` is a typed array: looking a wagon or any other node up in it
+		# makes the engine log an error, so only a Train is ever looked up.
+		var train = node if node is Train else node.get_parent()
+		if train is Train and train in _trains and not train.cars.is_empty(): return train.cars[0].get_instance_id()
+	if not _trains.is_empty() and not _trains[0].cars.is_empty(): return _trains[0].cars[0].get_instance_id()
+	if not _cars.is_empty(): return _cars[0].get_instance_id()
+	# A sailing boat is the only vehicle left: its view follows it from behind.
+	for boat in _boats:
+		if is_instance_valid(boat) and boat.visible and not boat.held: return boat.get_instance_id()
+	return 0
+
+
+## Parent setting: a steady 30 frames per second instead of uneven 30-50
+## on tablets, with less heat and battery use. Saved with the world.
+var battery_saver := false
+
+
+func set_battery_saver(value: bool) -> void:
+	battery_saver = value
+	Engine.max_fps = 30 if value else 0
+	_toolbar.set_battery_saver(value)
+	_request_save()
+
+
+func _set_music(value: bool) -> void:
+	if value and _soundscape.volume <= 0: _soundscape.set_volume(_soundscape.last_volume)
+	_soundscape.set_enabled(value)
+	_toolbar.set_music(value)
+	_request_save()
+
+
+func _set_music_volume(value: float) -> void:
+	_soundscape.set_volume(value)
+	if value > 0: _soundscape.set_enabled(true)
+	_request_save()
+
+
+func _apply_appearance() -> void:
+	_toolbar.set_appearance(_appearance.mode, _appearance.dark)
+	if _updater != null: _updater.panel.set_dark(_appearance.dark)
+	if _crash_reports != null: _crash_reports.panel.set_dark(_appearance.dark)
+	for car in _cars: car.queue_redraw()
+	for feature in _features:
+		if feature.can_rotate(): feature.refresh()
+
+
+func _apply_environment() -> void:
+	if _soundscape != null: _soundscape.set_season(_season)
+	_landscape.queue_redraw()
+	_streams.queue_redraw()
+	_walkways.redraw_all()
+	_roads.queue_redraw()
+	for bridge in _streams.bridges: bridge.refresh()
+	for feature in _features: feature.refresh()
+	for station in _all_stations(): station.winter = _season == "winter"
+	if _station_preview != null: _station_preview.winter = _season == "winter"
+	_toolbar.set_environment(_season, _evening)
+	_toolbar.set_weather(_weather)
+	_weather_effects.set_weather(_weather)
+	_apply_appearance()
+
+
+func _structure_end_at(pos: Vector2, kind: String, only: RailFeature = null) -> Dictionary:
+	var result: Dictionary = {}
+	var best := _screen_radius(36)
+	for feature in _features:
+		if feature.kind != kind or (only != null and feature != only): continue
+		var ends := [feature.mouth(-1).position, feature.mouth(1).position]
+		var distances := [ends[0].distance_to(pos), ends[1].distance_to(pos)]
+		# At low zoom the two hit circles can overlap over the body's centre.
+		# A central grab still moves the structure instead of picking an arbitrary end.
+		if absf(distances[0] - distances[1]) < _screen_radius(4) and feature._spine_distance(feature.to_local(pos)) < 35: continue
+		for i in 2:
+			if distances[i] < best:
+				best = distances[i]
+				result = {"feature": feature, "side": -1 if i == 0 else 1, "distance": best}
+	return result
+
+
+func _hand_tunnel_at(pos: Vector2) -> RailFeature:
+	# The roof and stone portals are drawn above toys; hidden toys must not
+	# steal their gestures via the more generous vehicle/cargo pick radius.
+	for feature in _features:
+		if feature.kind == "tunnel" and feature.covers(pos): return feature
+	var end := _structure_end_at(pos, "tunnel")
+	if end.is_empty(): return null
+	var tunnel: RailFeature = end.feature
+	for train in _trains:
+		for car in train.cars:
+			if not tunnel.covers(car.global_position) and car.global_position.distance_to(pos) < end.distance - 0.5: return null
+	for toys in [_cars, _cargo]:
+		for toy in toys:
+			if not tunnel.covers(toy.global_position) and toy.global_position.distance_to(pos) < end.distance - 0.5: return null
+	return tunnel
+
+
+func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
+	var kind: String = existing.kind if existing != null else Toolbar.FEATURE_ACTIONS[_tool]
+	_feature_original = existing
+	_feature_resize_side = 0
+	_bridge_anchor = {}
+	# Both bridge ends and tunnel portals stretch along their own railway.
+	if kind in ["tunnel", "bridge"]:
+		var end := _structure_end_at(pos, kind, existing)
+		if not end.is_empty():
+			_feature_original = end.feature
+			_feature_resize_side = end.side
+		if _feature_original == null:
+			for feature in _features:
+				if feature.kind == kind and (feature.covers(pos) if kind == "tunnel" else feature._spine_distance(feature.to_local(pos)) < 35): _feature_original = feature
+	# Choosing the other construction tool explicitly replaces a level crossing
+	# or manual bridge. Derived crossings are rebuilt from the road geometry.
+	if existing == null and kind in ["bridge", "crossing"] and _feature_original == null:
+		var other := "crossing" if kind == "bridge" else "bridge"
+		for feature in _features:
+			if feature.kind == other and feature.position.distance_to(pos) < _screen_radius(40):
+				_feature_original = feature
+				break
+	if _feature_original == null:
+		for feature in _features:
+			if feature.kind == kind and (feature.house_hit(pos) if feature.can_rotate() else (feature.BOUNDS.has_point(feature.to_local(pos)) if kind in ["parking", "fuel", "depot", "bus_terminal", "pier"] else feature.position.distance_to(pos) < _screen_radius(40))):
+				_feature_original = feature
+				break
+	_feature_preview = Pier.new() if kind == "pier" else Garden.new() if kind == "garden" else Lamp.new() if kind == "lamp" else Playground.new() if kind == "playground" else RockCluster.new() if kind == "rocks" else (BusTerminal.new() if kind == "bus_terminal" else (BusStop.new() if kind == "bus_stop" else (FuelStation.new() if kind == "fuel" else (ParkingLot.new() if kind == "parking" else (Depot.new() if kind == "depot" else RailFeature.new())))))
+	if kind == "rocks": _feature_preview.variant = _feature_original.variant if _feature_original != null else _features.filter(func(feature): return feature.kind == "rocks").size() % 3
+	_feature_preview.kind = kind
+	_feature_preview.world = self
+	_feature_preview.preview = true
+	if kind == "bridge": _feature_preview.creates_water = false
+	if _feature_original != null:
+		_feature_original.modulate.a = 0.35
+		_feature_preview.half_length = _feature_original.half_length
+		_feature_preview.transform = _feature_original.transform
+		_feature_preview.attached_track = _feature_original.attached_track
+		_feature_preview.dock_offset = _feature_original.dock_offset
+		if _feature_original.kind == kind: _feature_preview.creates_water = _feature_original.creates_water
+	elif kind == "bridge": _bridge_anchor = _point_on_track(pos)
+	# Moving keeps the grabbed spot under the finger instead of jumping to it.
+	_feature_grab = _feature_original.position - pos if _feature_original != null else Vector2.ZERO
+	if kind == "crossing" and _feature_original != null and _feature_original.kind == "bridge":
+		var contacts: Array = _roads._crossing_contacts().filter(func(contact): return contact.track == _feature_original.attached_track and _feature_original._spine_distance(_feature_original.to_local(contact.position)) < 2)
+		contacts.sort_custom(func(a, b): return a.position.distance_squared_to(pos) < b.position.distance_squared_to(pos))
+		if not contacts.is_empty(): _feature_grab = contacts[0].position - pos
+	add_child(_feature_preview)
+	# A lamp pressed beside a playground goes to its socket instead of lining a road.
+	if kind == "lamp" and _feature_original == null and Lamp.socket_near(self, pos, [_feature_preview]).is_empty():
+		_lamp_stroke = LampStroke.new(self, pos, _feature_preview)
+		if _lamp_stroke.route.is_empty(): _lamp_stroke = null
+	_update_socket_hints()
+	_update_feature(pos)
+
+
+func _update_feature(pos: Vector2) -> void:
+	if _lamp_stroke != null:
+		_lamp_stroke.update(pos)
+		return
+	_feature_valid = true
+	if _feature_resize_side != 0:
+		_resize_structure(pos)
+		return
+	if _feature_original == null and _feature_preview.kind == "bridge" and not _bridge_anchor.is_empty() and pos.distance_to(_bridge_anchor.position) > _screen_radius(TAP_SLOP):
+		_stretch_bridge(pos)
+		return
+	pos += _feature_grab
+	_feature_preview.position = pos
+	if _feature_preview.kind in ["bus_stop", "parking", "fuel", "depot", "bus_terminal", "pier"]:
+		_feature_valid = _feature_preview.place_near(pos)
+		if _feature_original != null and _feature_original.kind in ["parking", "fuel"]: _feature_original.pose_cars(_feature_preview.transform)
+	if _feature_preview.kind == "lamp":
+		_feature_valid = _feature_preview.place_near(pos)
+	elif _feature_preview.kind in ["rocks", "playground", "garden"]:
+		_feature_valid = _feature_preview.can_place()
+	elif _feature_preview.can_rotate():
+		_feature_valid = not _streams.footprint_wet(_feature_preview, _feature_preview.placement_footprint()) and not _roads.footprint_blocked(_feature_preview, _feature_preview.placement_footprint())
+	if _feature_preview.kind not in ["animal", "bus_stop", "parking", "fuel", "depot", "bus_terminal", "pier"] and not _feature_preview.can_rotate():
+		var snap := _point_on_track(pos)
+		_feature_valid = not snap.is_empty()
+		if _feature_valid:
+			_feature_preview.position = snap.position
+			_feature_preview.rotation = snap.track.curve.sample_baked_with_rotation(snap.offset).get_rotation()
+			_feature_preview.attached_track = snap.track
+			_feature_preview.dock_offset = snap.offset
+			if _feature_preview.kind == "tunnel":
+				_feature_valid = _tunnel_clear(_feature_preview)
+			elif _feature_preview.kind == "bridge": _feature_valid = _bridge_clear(_feature_preview)
+			elif _feature_preview.kind == "crossing" and _feature_original != null and _feature_original.kind == "bridge":
+				_feature_valid = not _streams.near_water(snap.position, Track.BED_HALF + 18)
+	_feature_preview.modulate = Color(1, 1, 1, 0.6) if _feature_valid else Color(1, 0.5, 0.4, 0.5)
+	_feature_preview.refresh()
+
+
+func _tunnel_clear(tunnel: Node2D) -> bool:
+	for point in tunnel.spine():
+		if _streams.near_water(tunnel.to_global(point), RailFeature.HILL_HALF_WIDTH) or _roads.near_road(tunnel.to_global(point), RailFeature.HILL_HALF_WIDTH): return false
+		for feature in _features:
+			if feature.kind == "bridge" and feature._spine_distance(feature.to_local(tunnel.to_global(point))) < RailFeature.HILL_HALF_WIDTH + 35: return false
+	return true
+
+
+func _bridge_clear(bridge: Node2D) -> bool:
+	if not is_instance_valid(bridge.attached_track): return false
+	for feature in _features:
+		if feature == _feature_original or feature.kind != "tunnel": continue
+		for point in bridge.spine():
+			if feature.covers(bridge.to_global(point)): return false
+	return true
+
+
+func _stretch_bridge(pos: Vector2) -> void:
+	var track: Track = _bridge_anchor.track
+	if not _bridge_pointer_near(track, pos): return
+	var fixed: float = _bridge_anchor.offset
+	var reach: float = track.curve.get_closest_offset(track.to_local(pos)) - fixed
+	if track.closed: reach = fposmod(reach + track.length() * 0.5, track.length()) - track.length() * 0.5
+	_set_bridge_span(track, fixed, reach)
+
+
+func _bridge_pointer_near(track: Track, pos: Vector2) -> bool:
+	var offset := track.curve.get_closest_offset(track.to_local(pos))
+	if track.to_global(track.curve.sample_baked(offset)).distance_to(pos) <= _screen_radius(65): return true
+	_feature_valid = false
+	_feature_preview.modulate = Color(1, 0.5, 0.4, 0.5)
+	_feature_preview.refresh()
+	return false
+
+
+func _set_bridge_span(track: Track, fixed: float, reach: float) -> void:
+	var direction := -1.0 if reach < 0 else 1.0
+	var span := clampf(absf(reach), RailFeature.TUNNEL_MIN_HALF * 2, RailFeature.TUNNEL_MAX_HALF * 2)
+	if track.closed: span = minf(span, track.length() * 0.5)
+	else:
+		fixed = clampf(fixed, 0, track.length())
+		span = minf(span, track.length() - fixed if direction > 0 else fixed)
+	var offset := fixed + direction * span * 0.5
+	if track.closed: offset = fposmod(offset, track.length())
+	_feature_preview.half_length = span * 0.5
+	_feature_preview.attached_track = track
+	_feature_preview.dock_offset = offset
+	_feature_preview.transform = track.global_transform * track.curve.sample_baked_with_rotation(offset)
+	_feature_valid = span >= RailFeature.TUNNEL_MIN_HALF * 2 and _bridge_clear(_feature_preview)
+	_feature_preview.modulate = Color(1, 1, 1, 0.6) if _feature_valid else Color(1, 0.5, 0.4, 0.5)
+	_feature_preview.refresh()
+
+
+func _resize_structure(pos: Vector2) -> void:
+	var tunnel := _feature_preview
+	var track: Track = _feature_original.attached_track
+	if track == null or not track in _tracks: return
+	var length := track.curve.get_baked_length()
+	var center: float = _feature_original.dock_offset
+	var fixed: float = center - _feature_resize_side * _feature_original.half_length
+	var reach: float = track.curve.get_closest_offset(pos) - fixed
+	if track.closed: reach = fposmod(reach + length * 0.5, length) - length * 0.5
+	if tunnel.kind == "bridge":
+		if not _bridge_pointer_near(track, pos): return
+		_set_bridge_span(track, fixed, float(_feature_resize_side) * maxf(RailFeature.TUNNEL_MIN_HALF * 2, reach * _feature_resize_side))
+		return
+	var span := clampf(absf(reach), RailFeature.TUNNEL_MIN_HALF * 2.0, RailFeature.TUNNEL_MAX_HALF * 2.0)
+	var direction := float(_feature_resize_side) if is_zero_approx(reach) else signf(reach)
+	if direction != _feature_resize_side: span = RailFeature.TUNNEL_MIN_HALF * 2.0
+	var offset := fixed + _feature_resize_side * span * 0.5
+	if track.closed: offset = fposmod(offset, length)
+	else:
+		offset = clampf(offset, 0.0, length)
+		span = absf(offset - fixed) * 2.0
+	tunnel.half_length = maxf(span * 0.5, RailFeature.TUNNEL_MIN_HALF * 0.5)
+	tunnel.dock_offset = offset
+	tunnel.position = track.curve.sample_baked(offset)
+	tunnel.rotation = track.curve.sample_baked_with_rotation(offset).get_rotation()
+	tunnel.attached_track = track
+	_feature_valid = _tunnel_clear(tunnel)
+	tunnel.modulate = Color(1, 1, 1, 0.6) if _feature_valid else Color(1, 0.5, 0.4, 0.5)
+	tunnel.refresh()
+
+
+func _finish_feature() -> void:
+	if is_instance_valid(_feature_preview) and _feature_preview.kind == "bridge":
+		_finish_deck_edit(_finish_feature_placement)
+	else:
+		_finish_feature_placement()
+
+
+func _finish_feature_placement() -> void:
+	# Dropped beside the track, a moved piece simply stays where it was.
+	if not _feature_valid:
+		if is_instance_valid(_feature_preview) and _feature_preview.kind == "depot" and _feature_preview.on_ramp:
+			_toolbar.show_play_notice(RAMP_DEPOT_NOTICE)
+		return
+	if _lamp_stroke != null:
+		_lamp_stroke.commit()
+		_lamp_stroke = null
+		_update_socket_hints()
+		return
+	if _feature_original != null and _feature_original.kind != _feature_preview.kind:
+		_feature_original.modulate = Color.WHITE
+		_feature_original.hide()
+		_features.erase(_feature_original)
+		_feature_original = null
+	if _feature_original == null:
+		_feature_original = _feature_preview
+		_feature_preview = null
+		_feature_original.preview = false
+		_features.append(_feature_original)
+		if _feature_original.kind in ["bus_stop", "bus_terminal"]:
+			for point in _feature_original.SEATS:
+				var person := Cargo.new()
+				person.character_kind = "person"
+				person.person_color = TRAIN_COLORS[_cargo.size() % TRAIN_COLORS.size()]
+				_feature_original.add_child(person)
+				person.position = point
+				person.z_index = 1
+				_cargo.append(person)
+	else:
+		_feature_original.transform = _feature_preview.transform
+		_feature_original.attached_track = _feature_preview.attached_track
+		_feature_original.dock_offset = _feature_preview.dock_offset
+		if _feature_original.kind == "pier": _feature_original.flag = _feature_preview.flag
+		_feature_original.half_length = _feature_preview.half_length
+		_feature_original.creates_water = _feature_preview.creates_water
+		_feature_original.host = _feature_preview.host
+		_feature_original.socket = _feature_preview.socket
+	_feature_original.modulate = Color.WHITE
+	# Static structures keep their draw commands until their geometry changes.
+	_feature_original.refresh()
+	if _feature_original.kind in ["parking", "fuel"]: _feature_original.pose_cars()
+	if _feature_original.kind == "depot": _refresh_station_stops()
+	if _feature_original.kind in ["bus_stop", "bus_terminal", "pier"]: _feature_original.rebind(_tracks)
+	_update_socket_hints()
+	_commit_object_action()
+	_landscape.invalidate_clearance()
+	_return_to_hand()
+	_streams.refresh()
+	if _feature_original.can_rotate(): _house_rotation.select_house(_feature_original)
+	if _feature_original.kind in ["bus_stop", "bus_terminal"]: _traffic.adopt_network()
+
+
+func _cancel_feature() -> void:
+	if _lamp_stroke != null:
+		_lamp_stroke.cancel()
+		_lamp_stroke = null
+	if _feature_preview != null:
+		_feature_preview.queue_free()
+		_feature_preview = null
+	if _feature_original != null:
+		_feature_original.modulate = Color.WHITE
+		if _feature_original.kind in ["parking", "fuel"]: _feature_original.pose_cars()
+	_feature_original = null
+	_feature_valid = false
+	_feature_resize_side = 0
+	_feature_grab = Vector2.ZERO
+	_bridge_anchor = {}
+	_update_socket_hints()
+
+
+func _refresh_loose_wagons() -> void:
+	for wagon in _loose_wagons:
+		var match_point := _point_on_track(wagon.position)
+		if match_point.is_empty() or match_point.position.distance_to(wagon.position) > 3.0:
+			wagon.loose_track = null
+		else:
+			wagon.loose_track = match_point.track
+			wagon.loose_offset = match_point.offset
+
+
+func _begin_wagon_drag(pos: Vector2, create := true) -> bool:
+	var best := _screen_radius(40.0)
+	var source: Train
+	for train in _trains:
+		if not train.is_stopped(): continue
+		for car in train.cars.slice(1):
+			if car.global_position.distance_to(pos) < best:
+				best = car.global_position.distance_to(pos)
+				_wagon_drag = car
+				source = train
+	for wagon in _loose_wagons:
+		if wagon.position.distance_to(pos) < best:
+			best = wagon.position.distance_to(pos)
+			_wagon_drag = wagon
+			source = null
+	if _wagon_drag == null:
+		if not create or _point_on_track(pos).is_empty(): return false
+		_wagon_drag = Train.Car.new()
+		_wagon_drag.color = Color("87b5bc")
+		_cargo_layer.add_child(_wagon_drag)
+		_wagon_drag.position = pos
+		_loose_wagons.append(_wagon_drag)
+	elif source != null:
+		var head := source._head
+		source.cars.erase(_wagon_drag)
+		_wagon_drag.reparent(_cargo_layer, true)
+		_loose_wagons.append(_wagon_drag)
+		source.restore_parked(head, source.facing, source._dir, source._car_spacing)
+	_wagon_drag.scale = Vector2.ONE
+	_wagon_drag.z_index = 15
+	return true
+
+
+## Existing structure or house under the finger, for moving it in hand mode.
+func _feature_at(pos: Vector2) -> RailFeature:
+	for feature in _features:
+		if feature.kind == "animal": continue
+		if feature.can_rotate():
+			if feature.house_hit(pos): return feature
+		elif feature.kind in ["tunnel", "bridge"]:
+			if (feature.covers(pos) if feature.kind == "tunnel" else feature._spine_distance(feature.to_local(pos)) < 35) or [-1, 1].any(func(side): return feature.mouth(side).position.distance_to(pos) < _screen_radius(36)): return feature
+		elif feature.kind in ["parking", "fuel", "depot", "bus_terminal", "pier"]:
+			if feature.BOUNDS.has_point(feature.to_local(pos)): return feature
+		elif feature.position.distance_to(pos) < _screen_radius(40): return feature
+	return null
+
+
+func _finish_wagon_drag(pos: Vector2) -> void:
+	var target: Train
+	var best := _screen_radius(52.0)
+	for train in _trains:
+		if not train.is_stopped() or train.cars.size() - 1 >= Train.MAX_WAGONS: continue
+		var offset := train._head - train.cars.size() * train._car_spacing * train.facing
+		var point: Vector2
+		if not _switches.is_empty():
+			var tail: Dictionary = _network.walk(train.track, train._head, -train.cars.size() * train._car_spacing * train.facing, train._route_choices)
+			if tail.overflow > 0.001: continue
+			point = tail.position
+		else:
+			if not train.track.closed and (offset < 0 or offset > train._length): continue
+			point = train.track.curve.sample_baked(fposmod(offset, train._length) if train.track.closed else offset)
+		if point.distance_to(pos) < best:
+			best = point.distance_to(pos)
+			target = train
+	if target != null:
+		_loose_wagons.erase(_wagon_drag)
+		_wagon_drag.reparent(target, false)
+		target.cars.append(_wagon_drag)
+		target.restore_parked(target._head, target.facing, target._dir, target._car_spacing)
+		_wagon_drag.loose_track = null
+	else:
+		var snap := _point_on_track(pos)
+		if snap.is_empty():
+			_cancel_interaction()
+			return
+		_wagon_drag.position = snap.position
+		_wagon_drag.rotation = snap.track.curve.sample_baked_with_rotation(snap.offset).get_rotation()
+		_wagon_drag.loose_track = snap.track
+		_wagon_drag.loose_offset = snap.offset
+	_wagon_drag.modulate = Color.WHITE
+	_wagon_drag.z_index = 1
+	_wagon_drag = null
+	_refresh_station_stops()
+	_commit_object_action()
+
+
+func _bus_seat_at(pos: Vector2) -> Node2D:
+	var best := _screen_radius(LOAD_RADIUS)
+	var result: Node2D
+	for car in _cars:
+		var seat: Node2D = car.empty_seat_at(pos, best)
+		if seat != null:
+			best = seat.global_position.distance_to(pos)
+			result = seat
+	return result
+
+
+func _person_placement(pos: Vector2) -> Dictionary:
+	var parent: Node2D = _cargo_layer
+	for wagon in _loose_wagons:
+		if wagon.load_item == null and wagon.position.distance_to(pos) < _screen_radius(LOAD_RADIUS): parent = wagon
+	for train in _trains:
+		var wagon := train.empty_wagon_at(pos, _screen_radius(LOAD_RADIUS))
+		if wagon != null:
+			parent = wagon
+			break
+	var seat := _bus_seat_at(pos)
+	if seat != null and (parent == _cargo_layer or seat.global_position.distance_to(pos) < parent.global_position.distance_to(pos)): parent = seat
+	if parent == _cargo_layer:
+		var bus := _road_car_at(pos)
+		if _train_at(pos, 30) != null or bus != null:
+			return {"valid": false, "reason": "full", "poses": [{"position": pos}], "parent": parent}
+		for feature in _features:
+			if feature.kind not in ["playground", "garden"]: continue
+			var slot: Dictionary = feature.slot_at(pos)
+			if not slot.is_empty(): return {"valid": slot.valid, "reason": "" if slot.valid else "full", "parent": feature, "play_slot": slot.slot, "poses": [{"position": slot.position}]}
+		for station in _all_stations():
+			if station.platform_hit_test(pos): parent = station
+		for feature in _features:
+			if feature.kind in ["bus_stop", "bus_terminal", "pier"] and feature.platform_hit_test(pos): parent = feature
+	return {"valid": true, "reason": "", "parent": parent, "poses": [{"position": parent.global_position if "load_item" in parent else pos}]}
+
+
+func _place_person(pos: Vector2) -> void:
+	var plan := _person_placement(pos)
+	if not plan.valid:
+		_update_placement_preview(pos)
+		_placement_preview.reject()
+		return
+	var parent: Node2D = plan.parent
+	var person := Cargo.new()
+	person.character_kind = Toolbar.CHARACTER_ACTIONS.get(_tool, "person")
+	person.person_color = TRAIN_COLORS[_cargo.filter(func(item): return item.is_person).size() % TRAIN_COLORS.size()]
+	parent.add_child(person)
+	person.position = Vector2.ZERO if "load_item" in parent else parent.to_local(pos)
+	person.z_index = 1
+	if "load_item" in parent: parent.load_item = person
+	if plan.has("play_slot"): parent.attach(person, plan.play_slot)
+	_cargo.append(person)
+	_commit_object_action()
+	_return_to_hand()
+
+
+func _all_stations() -> Array:
+	return _stations.duplicate() if not _stations.is_empty() else ([_station] if _station != null else [])
+
+
+func _push_history(frame: Dictionary) -> void:
+	_history.append(frame)
+	_redo_stack.clear()
+	_update_history_buttons()
+	_request_save()
+
+
+func _commit_object_action() -> void:
+	world_state.notify_edited()
+	_refresh_wishes()
+	_request_save()
+	if not _action_before.is_empty():
+		var after := HistoryState.capture(self)
+		if _action_before != after:
+			_push_history({"kind": "state", "before": _action_before, "after": after})
+
+
+func _update_history_buttons() -> void:
+	world_state.notify_edited()
+	_toolbar.set_can_undo(not _history.is_empty())
+	_toolbar.set_can_redo(not _redo_stack.is_empty())
+
+
+func _redo_last_action() -> void:
+	if _active_index != -1 or _drawing != null or _erasing:
+		_cancel_interaction()
+		return
+	_cancel_interaction()
+	if _redo_stack.is_empty():
+		return
+	var frame: Dictionary = _redo_stack.pop_back()
+	if frame.kind == "train_move":
+		frame.train.restore_motion(frame.after, true)
+		_refresh_station_stops()
+	elif frame.kind == "landscape":
+		_landscape.cells = frame.after.duplicate()
+		_landscape.queue_redraw()
+	else:
+		HistoryState.apply(self, frame.after if frame.kind == "state" else frame.redo_state)
+	_history.append(frame)
+	_update_history_buttons()
+	_request_save()
+
+
+# --- RuÄŤnĂ­ stanice a nĂˇhled pĹ™ichycenĂ­ -----------------------------------------
+
+func _begin_station_placement(world_pos: Vector2, existing: Station = null) -> void:
+	_station_preview = Station.new()
+	_station_preview.winter = _season == "winter"
+	_station_preview.small = _tool == Toolbar.Action.SMALL_STATION
+	add_child(_station_preview)
+	_station_drag_offset = Vector2.ZERO
+	_moving_station = existing if existing != null else (_station if not multiple_stations_enabled else null)
+	if _moving_station != null:
+		_station_preview.small = _moving_station.small
+		_station_preview.automatic_departure = _moving_station.automatic_departure
+		_station_preview.helpers = _moving_station.helpers
+		_moving_station.modulate.a = 0.35
+		if _moving_station.hit_test(world_pos):
+			_station_drag_offset = _moving_station.to_global(_moving_station.building_center()) - world_pos
+	_update_station_preview(world_pos)
+
+
+const WATER_RAMP_NOTICE := "Voda by zvedla most moc blízko stanice, depa nebo přejezdu."
+const RAMP_STATION_NOTICE := "Stanice potřebuje rovnou kolej, ne nájezd na most."
+const RAMP_DEPOT_NOTICE := "Depo potřebuje rovnou kolej, ne nájezd na most."
+
+
+## Whether the stretch [low, high] of a track reaches the long ramp of a rail
+## deck over water. Platforms and engine sheds stand on the ground.
+func in_stream_ramp(track: Node2D, low: float, high: float) -> bool:
+	if track == null or not is_instance_valid(track): return false
+	var length: float = track.length()
+	for bridge in _streams.bridges:
+		if bridge.attached_track != track: continue
+		var ramp: float = BridgeProfile.LAKE_RAIL_RAMP if _bridge_over_lake(track, bridge) else BridgeProfile.STATION_RAMP_CLEAR
+		var reach: float = bridge.half_length + ramp
+		var centres: Array = [bridge.dock_offset - length, bridge.dock_offset, bridge.dock_offset + length] if track.closed else [bridge.dock_offset]
+		for centre in centres:
+			if centre + reach > low and centre - reach < high: return true
+	return false
+
+
+## A deck over a lake keeps its taller profile and its longer ramp.
+func _bridge_over_lake(track: Node2D, bridge: Node2D) -> bool:
+	if not _streams.has_lakes(): return false
+	var steps := maxi(1, ceili(bridge.half_length * 2.0 / BridgeProfile.SAMPLE_STEP))
+	for i in steps + 1:
+		var offset: float = bridge.dock_offset - bridge.half_length + bridge.half_length * 2.0 * i / steps
+		offset = fposmod(offset, track.length()) if track.closed else clampf(offset, 0.0, track.length())
+		if _streams.near_lake(track.to_global(track.curve.sample_baked(offset)), BridgeProfile.DECK_HALF - 6.0): return true
+	return false
+
+
+## Stations and engine sheds of `track` that a water ramp would reach if the
+## track had the shape `curve`.
+func _curve_ramp_blocks(track: Track, curve: Curve2D) -> Array:
+	var found: Array = []
+	var length := curve.get_baked_length()
+	var intervals: Array = _streams.water_intervals(curve, track.global_transform, track.closed, Track.BED_HALF, 20)
+	if intervals.is_empty(): return found
+	var stretches: Array = []
+	for station in _all_stations():
+		if station.attached_track != track: continue
+		var at := curve.get_closest_offset(track.to_local(station.global_position))
+		var reach: float = station.platform_rect().size.x * 0.5
+		stretches.append([station, at - reach, at + reach])
+	for feature in _features:
+		if feature.kind != "depot" or feature.track != track: continue
+		var end: float = length if feature.end_at_max else 0.0
+		stretches.append([feature, end - Depot.LENGTH, end + Depot.LENGTH])
+	for stretch in stretches:
+		for interval in intervals:
+			var low: float = interval.x - BridgeProfile.STATION_RAMP_CLEAR
+			var high: float = interval.y + BridgeProfile.STATION_RAMP_CLEAR
+			if high > float(stretch[1]) and low < float(stretch[2]):
+				found.append(stretch[0])
+				break
+	return found
+
+
+func _new_ramp_block(before: Array) -> bool:
+	for item in _ramp_blocked_structures():
+		if item is Vector2:
+			if not before.any(func(old): return old is Vector2 and old.distance_squared_to(item) < 4.0): return true
+		elif not before.has(item): return true
+	return false
+
+
+## Stations, engine sheds and level crossings a water ramp now reaches. New
+## water may not lift any of them onto a ramp.
+func _ramp_blocked_structures() -> Array:
+	var found: Array = []
+	for station in _all_stations():
+		if not is_instance_valid(station.attached_track): continue
+		var reach: float = station.platform_rect().size.x * 0.5
+		if in_stream_ramp(station.attached_track, station.dock_offset - reach, station.dock_offset + reach): found.append(station)
+	for feature in _features:
+		if feature.kind != "depot" or feature.track == null or not is_instance_valid(feature.track): continue
+		var end: float = feature.track.length() if feature.end_at_max else 0.0
+		if in_stream_ramp(feature.track, end - Depot.LENGTH, end + Depot.LENGTH): found.append(feature)
+	for point in _roads.stream_ramp_conflicts: found.append(point)
+	return found
+
+
+func _update_station_preview(world_pos: Vector2) -> void:
+	var target := world_pos + _station_drag_offset
+	var nearest: Track = null
+	var offset := 0.0
+	var best := STATION_SNAP_RADIUS
+	for track in _tracks:
+		var candidate := track.curve.get_closest_offset(track.to_local(target))
+		var point := track.to_global(track.curve.sample_baked(candidate))
+		var distance := point.distance_to(target)
+		if distance < best:
+			nearest = track
+			offset = candidate
+			best = distance
+	_station_on_ramp = false
+	_station_preview_valid = nearest != null
+	if nearest != null:
+		var xf := nearest.global_transform * nearest.curve.sample_baked_with_rotation(offset)
+		var side := (target - xf.origin).dot(xf.y) > 12.0
+		_station_preview.snap_to(nearest, offset, side)
+		var reach: float = _station_preview.platform_rect().size.x * 0.5
+		_station_on_ramp = in_stream_ramp(nearest, offset - reach, offset + reach)
+		_station_preview_valid = not _streams.footprint_wet(_station_preview, _station_preview.bounds_rect()) and not _roads.footprint_blocked(_station_preview, _station_preview.bounds_rect()) and not _station_on_ramp
+		_station_preview.modulate = Color(1, 1, 1, 0.6) if _station_preview_valid else Color(1, 0.55, 0.45, 0.5)
+	else:
+		_station_preview.global_position = target - _station_preview.building_center()
+		_station_preview.rotation = 0.0
+		_station_preview.modulate = Color(1, 0.55, 0.45, 0.5)
+	_station_preview.z_index = 12
+
+
+func _finish_station_placement() -> void:
+	if not _station_preview_valid:
+		if _station_on_ramp: _toolbar.show_play_notice(RAMP_STATION_NOTICE)
+		return
+	if _moving_station == null:
+		_station = _station_preview
+		_station_preview = null
+		_stations.append(_station)
+		for spot in _station.cargo_spots():
+			var item := Cargo.new()
+			_station.add_child(item)
+			item.place(_station, spot, false)
+			_cargo.append(item)
+		for spot in _station.passenger_spots():
+			var person := Cargo.new()
+			person.character_kind = "person"
+			person.person_color = TRAIN_COLORS[_cargo.filter(func(item): return item.is_person).size() % TRAIN_COLORS.size()]
+			_station.add_child(person)
+			person.place(_station, spot, false)
+			_cargo.append(person)
+	else:
+		_station = _moving_station
+		_station.global_transform = _station_preview.global_transform
+		_station.attached_track = _station_preview.attached_track
+		_station.dock_offset = _station_preview.dock_offset
+	_station.modulate = Color.WHITE
+	_station.z_index = 1
+	_cancel_station_placement()
+	_refresh_station_stops()
+	_clack.play()
+	_return_to_hand()
+	_commit_object_action()
+
+
+func _cancel_station_placement() -> void:
+	_station_on_ramp = false
+	if _station_preview != null:
+		_station_preview.queue_free()
+		_station_preview = null
+	for station in _all_stations():
+		station.modulate = Color.WHITE
+	_moving_station = null
+	_station_preview_valid = false
+	_station_drag_offset = Vector2.ZERO
+
+
+func _unload_train(train: Train) -> void:
+	for item in _cargo:
+		if item.get_parent() in train.cars:
+			item.get_parent().load_item = null
+			item.place(_cargo_layer, _cargo_layer.to_local(item.global_position), false)
+
+
+func _screen_to_world(screen_pos: Vector2) -> Vector2:
+	return get_canvas_transform().affine_inverse() * screen_pos
+
+
+func _pan_world(screen_delta: Vector2) -> void:
+	if _toolbar.reset_pending: return
+	_follow = null
+	_camera.position -= screen_delta / _camera.zoom.x
+	_camera.force_update_scroll()
+	queue_redraw()
+	_request_save(false)
+
+
+func _zoom_at(screen_pos: Vector2, zoom: float) -> void:
+	_set_view_anchor(_screen_to_world(screen_pos), screen_pos, zoom)
+	if not _toolbar.reset_pending: _toolbar._zoom_control.present(_camera.zoom.x)
+
+
+func _zoom_from_control(zoom: float) -> void:
+	_zoom_at(get_viewport_rect().size * 0.5, zoom)
+
+
+func _set_view_anchor(anchor: Vector2, to_screen: Vector2, zoom: float) -> void:
+	if _toolbar.reset_pending: return
+	_follow = null
+	_camera.zoom = Vector2.ONE * clampf(zoom, MIN_ZOOM, MAX_ZOOM)
+	_camera.force_update_scroll()
+	_camera.position += anchor - _screen_to_world(to_screen)
+	_camera.force_update_scroll()
+	_hover_endpoint = {}
+	queue_redraw()
+	_request_save(false)
+
+
+func _screen_radius(pixels: float) -> float:
+	return pixels / _camera.zoom.x
+
+
+func _visible_world_rect() -> Rect2:
+	var start := _screen_to_world(Vector2.ZERO)
+	return Rect2(start, _screen_to_world(get_viewport_rect().size) - start)
+
+
+## Eases the view toward the followed vehicle or, in cinema, a wandering point.
+func _update_camera_follow(delta: float) -> void:
+	if _cinema:
+		_cinema_clock -= delta
+		if _cinema_clock <= 0.0 or (_follow != null and not is_instance_valid(_follow)): _choose_cinema_target()
+	var focus := _cinema_point
+	if _follow != null and is_instance_valid(_follow): focus = _follow.global_position
+	elif not _cinema:
+		_follow = null
+		return
+	var middle := get_viewport_rect().size * 0.5 if _cinema else _toolbar.safe_view_rect().get_center()
+	var ease_rate := 1.0 - exp(-delta * (1.1 if _cinema else 4.0))
+	var previous := _camera.position
+	_camera.position += (focus - _screen_to_world(middle)) * ease_rate
+	_camera.force_update_scroll()
+	queue_redraw()
+	if _camera.position != previous: _request_save(false)
+
+
+func _choose_cinema_target() -> void:
+	_cinema_clock = randf_range(9.0, 14.0)
+	var movers: Array = []
+	for train in _trains:
+		if not train.is_stopped(): movers.append(train.cars[0])
+	for car in _cars:
+		if car.road >= 0 and not car.stopped: movers.append(car)
+	if movers.size() > 1: movers = movers.filter(func(node): return node != _follow)
+	if not movers.is_empty():
+		_follow = movers.pick_random()
+		return
+	_follow = null
+	var area := _scene_bounds()
+	_cinema_point = area.position + area.size * Vector2(randf(), randf())
+
+
+func _start_cinema() -> void:
+	_cancel_interaction()
+	_toolbar.close_menus()
+	_toolbar._zoom_control.dismiss()
+	_cinema = true
+	_toolbar.visible = false
+	_choose_cinema_target()
+
+
+func _stop_cinema() -> void:
+	_cinema = false
+	_follow = null
+	_toolbar.visible = true
+
+
+func _return_to_railway() -> void:
+	if view_mode != null and view_mode.mode == ViewMode.LANDSCAPE:
+		view_mode.focus_railway()
+		return
+	set_view_mode(ViewMode.MAP)
+	_cancel_interaction()
+	_follow = null
+	var previous_zoom := _camera.zoom.x
+	var bounds := _scene_bounds(not _landscape.generated)
+	var view := _toolbar.safe_view_rect()
+	if bounds.size.x > 0.0 and bounds.size.y > 0.0:
+		# Fit the whole drawn scene into the part of the screen no control covers.
+		var fit := minf(view.size.x / bounds.size.x, view.size.y / bounds.size.y)
+		_camera.zoom = Vector2.ONE * clampf(fit, MIN_ZOOM, MAX_ZOOM)
+		_camera.force_update_scroll()
+		_camera.position = bounds.get_center() - (view.position + view.size * 0.5) / _camera.zoom.x
+	else:
+		_camera.zoom = Vector2.ONE
+		_camera.position = -view.get_center() if _landscape.generated else Vector2.ZERO
+	_camera.force_update_scroll()
+	_hover_endpoint = {}
+	if not is_equal_approx(previous_zoom, _camera.zoom.x): _toolbar._zoom_control.present(_camera.zoom.x)
+	queue_redraw()
+	_request_save(false)
+
+
+## World-space box around everything the child has built, with room for its width.
+func _scene_bounds(include_nature := true) -> Rect2:
+	var bounds := Rect2()
+	var found := false
+	var boxes: Array[Rect2] = []
+	for car in _cars: boxes.append(Rect2(car.position, Vector2.ZERO).grow(24))
+	for points in _roads.paths:
+		for point in points: boxes.append(Rect2(point, Vector2.ZERO).grow(Roads.Art.SHOULDER * 0.5))
+	if include_nature:
+		for points in _streams.paths + _streams.lakes:
+			for point in points: boxes.append(Rect2(point, Vector2.ZERO).grow(Streams.Art.BANK_WIDTH * 0.5))
+	for track in _tracks:
+		if track.curve == null: continue
+		var low := Vector2(INF, INF)
+		var high := Vector2(-INF, -INF)
+		for point in track.curve.get_baked_points():
+			var at := track.to_global(point)
+			low = low.min(at)
+			high = high.max(at)
+		boxes.append(Rect2(low, high - low).grow(26.0))
+	for station in _all_stations():
+		var low := Vector2(INF, INF)
+		var high := Vector2(-INF, -INF)
+		var station_bounds: Rect2 = station.bounds_rect()
+		for corner in [station_bounds.position, station_bounds.end, Vector2(station_bounds.position.x, station_bounds.end.y), Vector2(station_bounds.end.x, station_bounds.position.y)]:
+			var at: Vector2 = station.to_global(corner)
+			low = low.min(at)
+			high = high.max(at)
+		boxes.append(Rect2(low, high - low).grow(10.0))
+	for feature in _features:
+		if feature.can_rotate():
+			var house_bounds: Rect2 = feature.art_bounds().grow(6)
+			var transformed := Rect2(feature.to_global(house_bounds.position), Vector2.ZERO)
+			for corner in [house_bounds.end, Vector2(house_bounds.position.x, house_bounds.end.y), Vector2(house_bounds.end.x, house_bounds.position.y)]:
+				transformed = transformed.expand(feature.to_global(corner))
+			boxes.append(transformed)
+			continue
+		if feature.kind == "bridge" and feature.draw_legacy_water:
+			for point in feature.bridge_water_points(): boxes.append(Rect2(feature.to_global(point), Vector2.ZERO).grow(Streams.Art.BANK_WIDTH * 0.5))
+		if feature.kind == "crossing" and not feature.road_connected and not feature.crossing_suppressed:
+			for point in feature.crossing_road_points(): boxes.append(Rect2(point, Vector2.ZERO).grow(Roads.Art.SHOULDER * 0.5))
+		var reach: float = {"tunnel": 80.0, "crossing": 110.0, "bridge": 135.0}.get(feature.kind, 40.0)
+		var points: PackedVector2Array = feature.spine() if feature.kind == "tunnel" else PackedVector2Array([Vector2.ZERO])
+		for point in points: boxes.append(Rect2(feature.to_global(point), Vector2.ZERO).grow(reach))
+	for wagon in _loose_wagons: boxes.append(Rect2(wagon.global_position, Vector2.ZERO).grow(34.0))
+	for train in _trains:
+		for car in train.cars: boxes.append(Rect2(car.global_position, Vector2.ZERO).grow(34.0))
+	if include_nature and not _landscape.cells.is_empty():
+		var low := Vector2(INF, INF)
+		var high := Vector2(-INF, -INF)
+		for cell in _landscape.cells:
+			low = low.min(Vector2(cell) * Landscape.CELL)
+			high = high.max((Vector2(cell) + Vector2.ONE) * Landscape.CELL)
+		boxes.append(Rect2(low, high - low).grow(16))
+	for box in boxes:
+		bounds = box if not found else bounds.merge(box)
+		found = true
+	return bounds
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
+		_in_background = false
+		_sync_screen_awake()
+		if _soundscape != null: _soundscape.set_background(false)
+		if _updater != null: _updater.resumed()
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		_in_background = true
+		var suspend := _application_platform != "Windows" or what == NOTIFICATION_APPLICATION_PAUSED
+		if suspend: set_simulation_paused(true)
+		else: _sync_screen_awake()
+		if _soundscape != null: _soundscape.set_background(suspend)
+		_cancel_interaction()
+		_resume_pointers.clear()
+		_toolbar._music_controls.dismiss()
+		if _toolbar != null: _toolbar.cancel_reset()
+		_touches.clear()
+		_touch_panning = false
+		_toolbar._zoom_control.set_gesture_active(false)
+		_mouse_pan_buttons = 0
+		_save_world()
+
+
+func _request_world_reset(generated := false) -> void:
+	set_view_mode(ViewMode.MAP)
+	_cancel_interaction()
+	_hover_endpoint = {}
+	_generate_pending = generated
+	_toolbar.show_reset_confirmation(generated)
+	queue_redraw()
+
+
+func _set_upload(value: bool) -> void:
+	if _uploader == null or not _uploader.set_enabled(value):
+		_toolbar.show_play_notice("Posílání světů zatím není v této verzi hry nastavené.")
+		return
+	_toolbar.set_upload(_uploader.enabled)
+	_toolbar.show_play_notice("Posílání světů je zapnuté." if _uploader.enabled else "Posílání světů je vypnuté.")
+
+
+## The finished world is handed to the uploader (own thread) before it is replaced.
+func _upload_current_world(reason: String) -> void:
+	if _uploader != null and _uploader.enabled: _uploader.submit(WorldStore.capture(self, true), reason)
+
+
+func _reset_world(generated := false) -> void:
+	_cancel_interaction()
+	_upload_current_world("generated" if generated else "reset")
+	var before := HistoryState.capture(self)
+	before["view"] = {"position": _camera.position, "zoom": _camera.zoom}
+	var empty := {"tracks": [], "trains": [], "stations": [], "cargo": [], "loose": [], "switches": [], "features": [], "evening": false, "color": 0, "landscape": {},
+		"view": {"position": Vector2.ZERO, "zoom": Vector2.ONE}}
+	if generated:
+		var seed_value := randi()
+		_crash_reports.generation_seed = seed_value
+		_crash_reports.record("generate", {"seed": seed_value})
+		empty.merge(WorldGenerator.generate(seed_value), true)
+		empty.view = {"position": -_toolbar.safe_view_rect().get_center(), "zoom": Vector2.ONE}
+	HistoryState.apply(self, empty)
+	_push_history({"kind": "state", "before": before, "after": empty})
+	for player in find_children("*", "AudioStreamPlayer", true, false):
+		if player.get_parent() != _soundscape: player.stop()
+	_smoke._puffs.clear()
+	_smoke.queue_redraw()
+	_select_tool(Toolbar.Action.HAND)
+	_request_save()
+
+
+func _train_at(pos: Vector2, radius := TAP_RADIUS) -> Train:
+	for train in _trains:
+		if train.hit_test(pos, _screen_radius(radius)):
+			return train
+	return null
+
+
+# --- KreslenĂ­ trati ------------------------------------------------------------
+
+func _begin_erasing(pos: Vector2) -> void:
+	_erasing = true
+	_hover_endpoint = {}
+	_erase_last_pointer = pos
+	var best := _screen_radius(ERASE_PICK_RADIUS)
+	for track in _tracks:
+		var offset := track.curve.get_closest_offset(pos)
+		var distance := track.curve.sample_baked(offset).distance_to(pos)
+		if distance < best:
+			best = distance
+			_erase_track = track
+	if _erase_track != null:
+		for train in _trains:
+			if train.track == _erase_track:
+				train.hold_for_edit(true)
+				_edit_trains.append(train)
+	_update_erase_preview(pos)
+
+
+func _update_erase_preview(pos: Vector2) -> void:
+	if _erase_track == null:
+		return
+	var curve := _erase_track.curve
+	var blocked_points := PackedVector2Array()
+	var center := pos
+	_erase_blocked = false
+	# I rychlĂ˝ tah s Ĺ™Ă­dkĂ˝mi udĂˇlostmi projde celou skuteÄŤnou stopu ukazatele.
+	# Nespojujeme pouhĂ© vzdĂˇlenosti na kĹ™ivce: pĹ™es vnitĹ™ek okruhu by mazaly oklikou.
+	var steps := maxi(1, ceili(_erase_last_pointer.distance_to(pos) / minf(12.0, _screen_radius(ERASE_PICK_RADIUS) * 0.5)))
+	var max_offset_step := Erasing.HALF_SPAN + 2.0 * _erase_last_pointer.distance_to(pos) / steps
+	for i in range(1, steps + 1):
+		var pointer := _erase_last_pointer.lerp(pos, float(i) / steps)
+		var offset := curve.get_closest_offset(pointer)
+		if curve.sample_baked(offset).distance_to(pointer) >= _screen_radius(ERASE_PICK_RADIUS):
+			continue
+		var span := Erasing.select_span(curve, offset, _erase_track.closed)
+		if _erase_plan_protected(span):
+			_record_erase_sample(offset, [], max_offset_step)
+			if i == steps:
+				_erase_blocked = true
+				blocked_points = span.points
+				center = span.center
+		else:
+			_record_erase_sample(offset, span.cuts, max_offset_step)
+	_erase_last_pointer = pos
+	var cuts: Array = []
+	for run: Array in _erase_runs:
+		for sample: Dictionary in run:
+			cuts.append_array(sample.cuts)
+	var plan := Erasing.plan_cuts(curve, cuts, _erase_track.closed)
+	# Ani slouÄŤenĂ­ blĂ­zkĂ˝ch Ĺ™ezĹŻ a odstranÄ›nĂ­ drobkĹŻ nesmĂ­ zasĂˇhnout soupravu.
+	if plan.is_empty() or not _erase_plan_protected(plan):
+		_erase_span = plan
+	_erase_overlay.show_spans(_erase_span.get("strokes", []), blocked_points, center)
+
+
+func _record_erase_sample(offset: float, cuts: Array, max_step: float) -> void:
+	if not _erase_run.is_empty():
+		var previous: float = _erase_run[-1].offset
+		var delta := offset - previous
+		if _erase_track.closed:
+			var length := _erase_track.length()
+			delta = wrapf(delta, -length * 0.5, length * 0.5)
+		if absf(delta) > max_step:
+			# NĂˇvrat na vzdĂˇlenou ÄŤĂˇst cesty zaklĂˇdĂˇ oddÄ›lenĂ˝ zĂˇsah, bez spojenĂ­ oklikou.
+			_erase_run = []
+		else:
+			offset = previous + delta
+			var direction := signf(previous - float(_erase_run[0].offset))
+			if delta * direction < 0.0:
+				# NĂˇvrat po vlastnĂ­ stopÄ› zahazuje vzorky za aktuĂˇlnĂ­m koncem vĂ˝bÄ›ru.
+				while _erase_run.size() > 1 and (float(_erase_run[-1].offset) - offset) * direction > 0.001:
+					_erase_run.pop_back()
+	if _erase_run.is_empty():
+		_erase_runs.append(_erase_run)
+	var sample := {"offset": offset, "cuts": cuts}
+	if not _erase_run.is_empty() and absf(float(_erase_run[-1].offset) - offset) <= 0.001:
+		_erase_run[-1] = sample
+	else:
+		_erase_run.append(sample)
+
+
+func _erase_plan_protected(plan: Dictionary) -> bool:
+	for train in _trains:
+		if not _switches.is_empty():
+			for cut: Vector2 in plan.cuts:
+				if _network.protected_span(_erase_track, {"low": cut.x, "high": cut.y}, train): return true
+		if train.track == _erase_track:
+			for cut: Vector2 in plan.cuts:
+				if Erasing.is_protected({"low": cut.x, "high": cut.y}, train, _erase_track.closed):
+					return true
+	return false
+
+
+func _finish_erasing() -> void:
+	if _erase_span.is_empty() or _erase_plan_protected(_erase_span):
+		return
+	var source := _erase_track
+	var pieces: Array = []
+	for range_data in _erase_span.pieces:
+		var piece := Erasing.make_piece(source.curve, range_data.start, range_data.length, source.closed)
+		var track := Track.new()
+		_track_layer.add_child(track)
+		track.use_curve(piece.curve, false)
+		track.sources = [source] + source.sources
+		piece["track"] = track
+		pieces.append(piece)
+	var plans: Array = []
+	for train in _trains:
+		if train.track != source:
+			continue
+		var mapped := _erased_offset(pieces, train._head)
+		if mapped.is_empty():
+			# PĹ™ed potvrzenĂ­m vĹľdy musĂ­ existovat pĹ™eĹľivĹˇĂ­ cesta pro kaĹľdou soupravu.
+			for piece in pieces:
+				piece.track.queue_free()
+			return
+		mapped["train"] = train
+		plans.append(mapped)
+	var stations: Array = []
+	for station in _all_stations():
+		if station.attached_track == source:
+			stations.append({"node": station, "offset": station.dock_offset, "transform": station.global_transform,
+				"mapped": _erased_offset(pieces, station.dock_offset)})
+	_push_history({"kind": "erase", "source": source, "order": _tracks.duplicate(), "pieces": pieces,
+		"stations": stations})
+	var index := _tracks.find(source)
+	_tracks.remove_at(index)
+	for i in pieces.size():
+		_tracks.insert(index + i, pieces[i].track)
+	source.visible = false
+	for plan in plans:
+		plan.train.rebind_track(plan.track, plan.offset, false)
+	for plan in stations:
+		plan.node.attached_track = plan.mapped.track if not plan.mapped.is_empty() else null
+		if not plan.mapped.is_empty():
+			plan.node.dock_offset = plan.mapped.offset
+	_refresh_station_stops()
+	_toolbar.set_can_undo(true)
+	_clack.play()
+
+
+func _erased_offset(pieces: Array, offset: float) -> Dictionary:
+	for piece in pieces:
+		var mapped := Erasing.to_piece(piece, offset)
+		if mapped >= 0.0:
+			var point: Vector2 = piece.source_curve.sample_baked(offset)
+			mapped = Connections.closest_in_range(piece.curve, point, mapped - 12.0, mapped + 12.0)
+			return {"track": piece.track, "offset": mapped}
+	return {}
+
+
+func _cancel_erasing() -> void:
+	if not _erasing:
+		return
+	_erasing = false
+	_erase_track = null
+	_erase_span = {}
+	_erase_blocked = false
+	_erase_last_pointer = Vector2.ZERO
+	_erase_runs.clear()
+	_erase_run = []
+	_erase_overlay.visible = false
+	_reset_draw_snaps()
+
+
+func _undo_erasing(frame: Dictionary) -> void:
+	var source: Track = frame.source
+	var plans: Array = []
+	var station_plans: Dictionary = {}
+	for piece in frame.pieces:
+		for train in _trains:
+			if train.track == piece.track:
+				var offset := Erasing.to_source(piece, train._head)
+				offset = Connections.closest_in_range(source.curve, piece.curve.sample_baked(train._head), offset - 12.0, offset + 12.0)
+				plans.append({"train": train, "offset": offset})
+		for station in _all_stations():
+			if station.attached_track == piece.track:
+				station_plans[station] = Erasing.to_source(piece, station.dock_offset)
+		_retire_history_node(piece.track)
+	for saved in frame.stations:
+		if saved.node in _all_stations() and saved.node.attached_track == null and saved.node.global_transform.is_equal_approx(saved.transform):
+			station_plans[saved.node] = saved.offset
+	source.visible = true
+	_tracks.assign(frame.order)
+	for plan in plans:
+		plan.train.rebind_track(source, plan.offset, false)
+	for station in station_plans:
+		station.attached_track = source
+		station.dock_offset = station_plans[station]
+	_refresh_station_stops()
+
+
+func _cancel_drawing() -> void:
+	if _drawing != null:
+		_drawing.queue_free()
+		_drawing = null
+	_drawing_index = -1
+	_reset_draw_snaps()
+	_repair_start = {}
+
+
+func _start_drawing(index: int, pos: Vector2) -> void:
+	# A stroke starting on a rail's middle (not at a free end) grows a branch.
+	if _endpoint_at(pos).is_empty():
+		var point := _point_on_track(pos)
+		if not point.is_empty() and (point.track.closed or (point.offset > 30.0 and point.offset < point.track.length() - 30.0)):
+			_start_branch(index, pos)
+			if _drawing != null:
+				_branching = true
+				return
+	_snap_start = _endpoint_at(pos)
+	_snap_end = {}
+	_hover_endpoint = {}
+	_draw_travel = 0.0
+	_last_draw_pointer = pos
+	_drawing = Track.new()
+	_drawing_index = index
+	_track_layer.add_child(_drawing)
+	_drawing.add_point(_snap_start.position if not _snap_start.is_empty() else pos)
+	_sync_edit_holds()
+	queue_redraw()
+	_pop.play()
+
+
+func _finish_drawing() -> void:
+	_finish_deck_edit(_finish_track_stroke)
+
+
+func _finish_track_stroke() -> void:
+	var track := _drawing
+	_drawing = null
+	_drawing_index = -1
+
+	var connecting := not _snap_start.is_empty() or not _snap_end.is_empty() or not _snap_mid.is_empty()
+	var minimum := MIN_CONNECTION_LENGTH if connecting else MIN_TRACK_LENGTH
+	if track.raw_length() < minimum or (connecting and _draw_travel < MIN_CONNECTION_LENGTH):
+		track.fade_out()
+		_reset_draw_snaps()
+		return
+	if _roads.rail_overlaps(track.points):
+		track.fade_out()
+		_reset_draw_snaps()
+		_toolbar.show_play_notice("Koleje mohou silnici křížit, potřebují ale vlastní trasu.")
+		return
+
+	var supplied := track.points.duplicate()
+	if not _snap_end.is_empty(): supplied[-1] = _snap_end.position
+	if not _snap_mid.is_empty(): supplied[-1] = _snap_mid.position
+	if _deck_crosses_pond(supplied, "rail"):
+		track.fade_out()
+		_reset_draw_snaps()
+		_toolbar.show_play_notice(POND_BRIDGE_NOTICE)
+		return
+	if not _snap_mid.is_empty():
+		_finish_drawing_to_track(track)
+		_reset_draw_snaps()
+		return
+	if not _snap_end.is_empty():
+		track.points[-1] = _snap_end.position
+	track.finalize(not connecting)
+	if _deck_crosses_pond(track.curve.get_baked_points(), "rail"):
+		track.fade_out()
+		_reset_draw_snaps()
+		_toolbar.show_play_notice(POND_BRIDGE_NOTICE)
+		return
+	if connecting:
+		_connect_tracks(track)
+	else:
+		_tracks.append(track)
+		_refresh_station_stops()
+		_push_history({"kind": "draw", "track": track})
+	_reset_draw_snaps()
+	_toolbar.set_can_undo(true)
+
+
+## A plain stroke may end on another path's middle; it then joins it through a new switch.
+func _can_join_mid(point: Dictionary) -> bool:
+	if point.is_empty(): return false
+	if not _snap_start.is_empty() and point.track == _snap_start.track: return false
+	if not point.track.closed and (point.offset < 30.0 or point.offset > point.track.length() - 30.0): return false
+	for junction in _switches:
+		if junction.active and junction.position.distance_to(point.position) < 48.0: return false
+	return true
+
+
+func _finish_drawing_to_track(track: Track) -> void:
+	var mid := _snap_mid
+	track.points[-1] = mid.position
+	track.finalize(false)
+	var result: Track = track
+	if not _snap_start.is_empty():
+		var depth := _history.size()
+		_connect_tracks(track)
+		if _history.size() == depth: return
+		# One state step covers the join and the switch, so a single ZpÄ›t removes both.
+		_history.pop_back()
+		result = _snap_start.track
+	else:
+		_tracks.append(track)
+	# Shape the arrival only now: joining recomposes the whole curve.
+	var points := result.curve.get_baked_points()
+	var tangents := _branch_tangents(points, {}, mid)
+	var curve := Curve2D.new()
+	curve.bake_interval = 4.0
+	for point in Track.blend_ends(points, Vector2.ZERO, tangents[1], _arrival_reach(points, tangents[1])): curve.add_point(point)
+	result.use_curve(curve, false)
+	_create_junction(mid, result, result.length(), -1.0)
+	_refresh_station_stops()
+	_commit_object_action()
+	_toolbar.set_can_undo(not _history.is_empty())
+
+
+## Sharper arrivals ease in over a longer stretch.
+func _arrival_reach(path: PackedVector2Array, arrival: Vector2) -> float:
+	var coming := (path[-1] - _path_point(path, 50.0, true)).normalized()
+	return BRANCH_BLEND * (1.0 + 0.7 * (1.0 - absf(arrival.dot(coming))))
+
+
+func _endpoint_at(pos: Vector2, exclude: Dictionary = {}) -> Dictionary:
+	var result: Dictionary = {}
+	var nearest := _screen_radius(ENDPOINT_SNAP_RADIUS)
+	for track in _tracks:
+		if track.closed:
+			continue
+		for at_start in [true, false]:
+			if not exclude.is_empty() and exclude.track == track and exclude.at_start == at_start:
+				continue
+			var point := track.curve.sample_baked(0.0 if at_start else track.length())
+			var distance := point.distance_to(pos)
+			if distance < nearest:
+				result = {"track": track, "at_start": at_start, "position": point}
+				nearest = distance
+	return result
+
+
+func _move_drawing(pos: Vector2) -> void:
+	_draw_travel += _last_draw_pointer.distance_to(pos)
+	_last_draw_pointer = pos
+	_drawing.add_point_if_far(pos, _screen_radius(MIN_POINT_DIST))
+	_snap_end = _endpoint_at(pos, _snap_start)
+	_snap_mid = {}
+	if _snap_end.is_empty():
+		var mid := _point_on_track(pos)
+		if _can_join_mid(mid):
+			var path := _drawing.points.duplicate()
+			path.append(mid.position)
+			var eased := _eased_anchor(path, mid, true)
+			_snap_mid = eased if _can_join_mid(eased) else mid
+	_drawing.has_preview_end = not _snap_end.is_empty()
+	if _drawing.has_preview_end:
+		_drawing.preview_end = _snap_end.position
+	_drawing.shaped = PackedVector2Array()
+	if not _snap_mid.is_empty():
+		# Preview the eased arrival alongside the rail the new switch will join.
+		var preview := _drawing.points.duplicate()
+		preview.append(_snap_mid.position)
+		var tangents := _branch_tangents(preview, {}, _snap_mid)
+		_drawing.shaped = Track.blend_ends(preview, Vector2.ZERO, tangents[1], _arrival_reach(preview, tangents[1]))
+	_drawing.queue_redraw()
+	_sync_edit_holds()
+	queue_redraw()
+
+
+func _sync_edit_holds() -> void:
+	for train in _trains:
+		var affected: bool = (not _snap_start.is_empty() and train.track == _snap_start.track) or (not _snap_end.is_empty() and train.track == _snap_end.track) or (not _snap_mid.is_empty() and train.track == _snap_mid.track)
+		if affected and not train in _edit_trains:
+			train.hold_for_edit(true)
+			_edit_trains.append(train)
+		elif not affected and train in _edit_trains:
+			train.hold_for_edit(false)
+			_edit_trains.erase(train)
+
+
+func _reset_draw_snaps() -> void:
+	for train in _edit_trains:
+		if is_instance_valid(train):
+			train.hold_for_edit(false)
+	_edit_trains.clear()
+	_branching = false
+	_snap_start = {}
+	_snap_end = {}
+	_snap_mid = {}
+	_hover_endpoint = {}
+	_draw_travel = 0.0
+	queue_redraw()
+
+
+func _connect_tracks(stroke: Track) -> void:
+	var parts: Array = []
+	var sources: Array[Track] = []
+	if not _snap_start.is_empty():
+		sources.append(_snap_start.track)
+		parts.append({"track": _snap_start.track, "reverse": _snap_start.at_start})
+	parts.append({"track": stroke, "reverse": false, "source": false})
+	var closed := false
+	if not _snap_end.is_empty():
+		if _snap_end.track in sources:
+			closed = true
+		else:
+			sources.append(_snap_end.track)
+			parts.append({"track": _snap_end.track, "reverse": not _snap_end.at_start})
+	var base: Track = sources[0]
+	var snapshots: Array = []
+	for source in sources:
+		snapshots.append({"track": source, "curve": source.curve, "closed": source.closed, "sources": source.sources.duplicate()})
+	var joined := Connections.compose(parts, closed)
+	if joined.is_empty():
+		stroke.fade_out()
+		return
+	var before_trains: Dictionary = {}
+	var plans: Array = []
+	for train in _trains:
+		if train.track in sources:
+			before_trains[train] = train.track
+			var mapped := Connections.forward(joined.maps, train.track, train._head, joined.curve)
+			plans.append({"train": train, "offset": mapped.offset, "reverse": mapped.reverse})
+	var station_sources: Dictionary = {}
+	var station_offsets: Dictionary = {}
+	for station in _all_stations():
+		if station.attached_track in sources:
+			station_sources[station] = station.attached_track
+			station_offsets[station] = Connections.forward(joined.maps, station.attached_track, station.dock_offset, joined.curve).offset
+	_push_history({"kind": "join", "base": base, "order": _tracks.duplicate(), "snapshots": snapshots,
+		"maps": joined.maps, "train_sources": before_trains, "station_sources": station_sources,
+		"switches": _switches.map(func(junction): return {"node": junction, "ports": junction.ports.duplicate(true)})})
+	base.use_curve(joined.curve, closed)
+	for source in sources:
+		if source != base and source not in base.sources: base.sources.append(source)
+		for ancestor in source.sources.duplicate():
+			if ancestor != base and ancestor not in base.sources: base.sources.append(ancestor)
+	for source in sources:
+		if source != base:
+			_tracks.erase(source)
+			source.visible = false  # zĹŻstĂˇvĂˇ ve stromu kvĹŻli pĹ™esnĂ©mu vrĂˇcenĂ­ historie
+	for plan in plans:
+		plan.train.rebind_track(base, plan.offset, plan.reverse)
+	for station in station_sources:
+		station.attached_track = base
+		station.dock_offset = station_offsets[station]
+	_refresh_station_stops()
+	stroke.queue_free()
+
+
+func _undo_connection(frame: Dictionary) -> void:
+	var base: Track = frame.base
+	var result := base.curve
+	var plans: Array = []
+	for train in _trains:
+		if train.track == base:
+			var mapped := Connections.backward(frame.maps, train._head, result, frame.train_sources.get(train, base))
+			mapped["train"] = train
+			plans.append(mapped)
+	var station_plans: Dictionary = {}
+	for station in _all_stations():
+		if station.attached_track == base:
+			station_plans[station] = Connections.backward(frame.maps, station.dock_offset, result, frame.station_sources.get(station))
+	for snapshot in frame.snapshots:
+		snapshot.track.use_curve(snapshot.curve, snapshot.closed)
+		snapshot.track.sources = snapshot.sources.duplicate()
+		snapshot.track.visible = true
+	_tracks.assign(frame.order)
+	for record in frame.switches:
+		record.node.ports = record.ports.duplicate(true)
+	for plan in plans:
+		plan.train.rebind_track(plan.track, plan.offset, plan.reverse)
+	for station in station_plans:
+		station.attached_track = station_plans[station].track
+		station.dock_offset = station_plans[station].offset
+	_refresh_station_stops()
+
+
+func _return_to_hand() -> void:
+	_tool = Toolbar.Action.HAND
+	_toolbar.set_tool(_tool)
+	_toolbar.flash_hand()
+
+func _select_tool(tool: int) -> void:
+	_cancel_interaction()
+	_follow = null
+	_house_rotation.clear_selection()
+	_tool = tool
+	_hover_endpoint = {}
+	queue_redraw()
+	_toolbar.set_tool(tool)
+
+
+func _begin_train_drag() -> void:
+	_dragged_train = _pressed_train
+	_pressed_train = null
+	if record_object_history: _action_before = HistoryState.capture(self)
+	_train_drag_before = _dragged_train.capture_motion()
+	_train_drag_offset = _dragged_train.cars[0].global_position - _screen_to_world(_press_origin)
+	_train_drag_processing = _dragged_train.is_processing()
+	_train_drag_z = _dragged_train.z_index
+	_train_drag_poses = _dragged_train.cars.map(func(car): return car.global_transform)
+	_dragged_train.set_process(false)
+	_dragged_train.z_index = 20
+	_dragged_train.set_stopped(true)
+	_hold_done = true
+
+
+func _update_train_drag(point: Vector2) -> void:
+	_placement_point = point
+	_placement_refresh = 0.0
+	_train_drag_plan = preload("res://scripts/train_transfer.gd").plan(self, _dragged_train, point + _train_drag_offset, _train_drag_before, _train_drag_poses)
+	_train_drag_valid = _train_drag_plan.valid
+	for i in _dragged_train.cars.size():
+		var car: Node2D = _dragged_train.cars[i]
+		car.global_position = _train_drag_plan.poses[i].position
+		car.global_rotation = _train_drag_plan.poses[i].rotation
+	_dragged_train.modulate = Color(1, 1, 1, 0.85) if _train_drag_valid else Color(1, 0.65, 0.55, 0.7)
+	_dragged_train._wait_indicator.queue_redraw()
+	if _toolbar.remove_contains(get_canvas_transform() * point): _placement_preview.clear(true)
+	else: _placement_preview.present("train", _train_drag_plan, _dragged_train.color)
+
+
+func _finish_train_drag() -> void:
+	if not _train_drag_valid:
+		_cancel_interaction()
+		return
+	var train := _dragged_train
+	train.modulate = Color.WHITE
+	train.z_index = _train_drag_z
+	train.restore_motion(_train_drag_plan.motion, true)
+	train.set_process(_train_drag_processing)
+	_refresh_station_stops()
+	# A gentle release near the platform seats the whole formation at its stop.
+	for station in [_train_drag_plan.station] if _train_drag_plan.station != null else []:
+		var offset: float = station.stop_offset_for(train)
+		if offset < 0: continue
+		var distance := absf(offset - train._head)
+		if train.track.closed: distance = minf(distance, train._length - distance)
+		if distance <= _screen_radius(18.0):
+			var direction := train._dir
+			train.park_at(offset)
+			train._dir = direction
+			train._last_station = offset
+			train._arrive_at_station()
+			break
+	var after := train.capture_motion()
+	if record_object_history and (_train_drag_before.track != after.track or not is_equal_approx(_train_drag_before.head, after.head) or _train_drag_before.facing != after.facing or _train_drag_before.choices != after.choices):
+		_push_history({"kind": "train_move", "train": train, "before": _train_drag_before, "after": after})
+	_dragged_train = null
+	_train_drag_before = {}
+	_train_drag_poses.clear()
+	_train_drag_plan.clear()
+	_clack.play()
+
+
+func _train_placement(point: Vector2, keep_node := false) -> Dictionary:
+	var plan := {"valid": false, "reason": "missing", "poses": [{"position": point, "loco": true}], "blockers": []}
+	var nearest: Track
+	var offset := 0.0
+	var best := _screen_radius(TRAIN_SNAP_RADIUS)
+	for track in _tracks:
+		var candidate := track.curve.get_closest_offset(track.to_local(point))
+		var at := track.to_global(track.curve.sample_baked(candidate))
+		if at.distance_to(point) <= best:
+			nearest = track
+			offset = candidate
+			best = at.distance_to(point)
+	if nearest == null: return plan
+	var occupied: Array[Dictionary] = []
+	for existing in _trains: occupied.append(_train_occupancy(existing))
+	var train := Train.new()
+	train.network = _network
+	train.setup(nearest, TRAIN_COLORS[_color_i % TRAIN_COLORS.size()])
+	train.park_at(offset)
+	plan.poses = train.cars.map(func(car): return {"position": car.global_position, "rotation": car.global_rotation, "loco": car.is_loco})
+	plan.reason = ""
+	if _trains.size() >= MAX_TRAINS: plan.reason = "limit_world"
+	elif occupied.filter(func(spans): return spans.has(nearest)).size() >= MAX_TRAINS_PER_TRACK: plan.reason = "limit_track"
+	elif not _train_space_available(train, occupied): plan.reason = "occupied"
+	plan.valid = plan.reason.is_empty()
+	if not plan.valid:
+		for existing in _trains:
+			for car in existing.cars:
+				if train.cars.any(func(part): return part.global_position.distance_to(car.global_position) < Train.CAR_SPACING): plan.blockers.append(car.global_position)
+		for wagon in _loose_wagons:
+			if train.cars.any(func(part): return part.global_position.distance_to(wagon.global_position) < Train.CAR_SPACING): plan.blockers.append(wagon.global_position)
+	if keep_node and plan.valid: plan["train"] = train
+	else:
+		# These members are adopted by _ready only for a real train.
+		train._wait_indicator.free()
+		train._horn.free()
+		train.free()
+	return plan
+
+
+func _car_placement(point: Vector2) -> Dictionary:
+	var prototype: Node2D
+	if _tool == Toolbar.Action.BUS:
+		prototype = RoadCar.new()
+		prototype.kind = "bus"
+		prototype.position = point
+	var at: Dictionary = _traffic.place(point, _screen_radius(48), prototype)
+	if prototype != null: prototype.free()
+	var near: Dictionary = _traffic.nearest(point, _screen_radius(48))
+	var reason := "" if not at.is_empty() else ("missing" if near.is_empty() else "occupied")
+	if _cars.size() >= RoadTraffic.MAX_CARS: reason = "limit_world"
+	return {"valid": reason.is_empty(), "reason": reason, "destination": at, "poses": [{"position": near.get("position", point), "rotation": near.get("rotation", 0.0)}], "blockers": _cars.filter(func(car): return car.position.distance_to(point) < 65).map(func(car): return car.position)}
+
+
+func _update_placement_preview(point: Vector2) -> void:
+	_placement_point = point
+	_placement_refresh = 0.0
+	if _tool == Toolbar.Action.TRAIN:
+		_placement_preview.present("train", _train_placement(point), TRAIN_COLORS[_color_i % TRAIN_COLORS.size()])
+	elif _tool in [Toolbar.Action.CAR, Toolbar.Action.BUS]:
+		_placement_preview.present("bus" if _tool == Toolbar.Action.BUS else "car", _car_placement(point), TRAIN_COLORS[_cars.size() % TRAIN_COLORS.size()])
+	elif _tool == Toolbar.Action.BOAT:
+		_placement_preview.present("boat", _boat_placement(point), Color.WHITE)
+	elif _tool == Toolbar.Action.POND:
+		_placement_preview.present("pond", _pond_placement(point), Color.WHITE)
+	elif Toolbar.CHARACTER_ACTIONS.has(_tool):
+		var color: Color = TRAIN_COLORS[_cargo.filter(func(item): return item.is_person).size() % TRAIN_COLORS.size()]
+		_placement_preview.present("person", _person_placement(point), color, Toolbar.CHARACTER_ACTIONS[_tool])
+
+
+func _place_train(world_pos: Vector2) -> void:
+	var plan := _train_placement(world_pos, true)
+	if not plan.valid:
+		_update_placement_preview(world_pos)
+		_placement_preview.reject()
+		var messages := {"missing": "Polož vláček na koleje.", "limit_world": "Ve světě může být nejvýše 5 vláčků.", "limit_track": "Na jednu kolej lze přidat nejvýše 3 vlaky.", "occupied": "Tady není místo pro celou soupravu."}
+		_toolbar.show_play_notice(messages[plan.reason])
+		return
+	var train: Train = plan.train
+	_train_layer.add_child(train)
+	_color_i += 1
+	train.puff.connect(_smoke.add_puff)
+	_trains.append(train)
+	_refresh_station_stops()
+	_toolbar.show_play_notice("")
+	_bell.play()
+	_return_to_hand()
+	_commit_object_action()
+
+func _train_occupancy(train: Train) -> Dictionary:
+	# Include the couplers and any wagons still on the previous switch edge.
+	var occupied: Dictionary = {}
+	for i in range(ceili(train.car_span() / 12.0) + 1):
+		var at: Dictionary = _network.walk(train.track, train._head, -minf(i * 12.0, train.car_span()) * train.facing, train._route_choices)
+		if not occupied.has(at.track): occupied[at.track] = []
+		occupied[at.track].append(at.offset)
+	return occupied
+
+
+func _train_space_available(train: Train, occupied: Array[Dictionary]) -> bool:
+	var candidate := _train_occupancy(train)
+	var obstacles := occupied.duplicate()
+	for wagon in _loose_wagons:
+		if wagon.loose_track != null:
+			obstacles.append({wagon.loose_track: [wagon.loose_offset]})
+	for other in obstacles:
+		for track in candidate:
+			if not other.has(track): continue
+			for point in candidate[track]:
+				for obstacle in other[track]:
+					var distance := absf(point - obstacle)
+					if track.closed: distance = minf(distance, track.length() - distance)
+					if distance < Train.CAR_SPACING: return false
+	return true
+
+
+func _undo_last_track() -> void:
+	if _drawing != null or _erasing or _dragged_train != null or _painting or _streaming or _walking_draw or _road_drawing or _dragged_car != null or _pressed_car != null or _placing_car or _house_rotation.rotating:
+		_cancel_interaction()
+		return
+	_cancel_interaction()
+	if _history.is_empty():
+		return
+	_request_save()
+	var frame: Dictionary = _history.pop_back()
+	if record_object_history:
+		frame["redo_state"] = HistoryState.capture(self)
+		_redo_stack.append(frame)
+	if frame.kind == "train_move":
+		frame.train.restore_motion(frame.before, true)
+		_refresh_station_stops()
+		_update_history_buttons()
+		return
+	if frame.kind == "state":
+		HistoryState.apply(self, frame.before)
+		_update_history_buttons()
+		return
+	if frame.kind == "landscape":
+		_landscape.cells = frame.before.duplicate()
+		_landscape.queue_redraw()
+		_update_history_buttons()
+		return
+	if frame.kind == "erase":
+		_undo_erasing(frame)
+		_update_history_buttons()
+		return
+	if frame.kind == "join":
+		_undo_connection(frame)
+		_update_history_buttons()
+		return
+	var track: Track = frame.track
+	_tracks.erase(track)
+	for train in _trains.duplicate():
+		if train.track == track:
+			_unload_train(train)
+			_trains.erase(train)
+			_retire_history_node(train)
+	for station in _all_stations():
+		if station.attached_track == track:
+			station.attached_track = null
+	_refresh_station_stops()
+	_retire_history_node(track)
+	_update_history_buttons()
+
+
+func _retire_history_node(node: Node2D) -> void:
+	if record_object_history:
+		node.hide()
+		if node is Train:
+			node.set_process(false)
+	else:
+		node.queue_free()
+
+
+func _point_on_track(pos: Vector2, only: Track = null) -> Dictionary:
+	var result: Dictionary = {}
+	var best := _screen_radius(40.0)
+	for track in _tracks:
+		if only != null and track != only:
+			continue
+		var offset := track.curve.get_closest_offset(pos)
+		var point := track.curve.sample_baked(offset)
+		if point.distance_to(pos) < best:
+			best = point.distance_to(pos)
+			result = {"track": track, "offset": offset, "position": point}
+	return result
+
+
+func _start_repair(index: int, pos: Vector2) -> void:
+	_repair_start = _point_on_track(pos)
+	if _repair_start.is_empty():
+		return
+	_drawing = Track.new()
+	_track_layer.add_child(_drawing)
+	_drawing.modulate = Color(0.7, 0.5, 0.9, 0.8)
+	_drawing.add_point(_repair_start.position)
+	_drawing_index = index
+	for train in _trains:
+		if train.track == _repair_start.track:
+			train.hold_for_edit(true)
+			_edit_trains.append(train)
+
+
+func _move_repair(pos: Vector2) -> void:
+	_drawing.add_point_if_far(pos, _screen_radius(MIN_POINT_DIST))
+	_snap_end = _point_on_track(pos, _repair_start.track)
+	_drawing.has_preview_end = not _snap_end.is_empty()
+	if _drawing.has_preview_end:
+		_drawing.preview_end = _snap_end.position
+		var low: float = minf(_repair_start.offset, _snap_end.offset)
+		var high: float = maxf(_repair_start.offset, _snap_end.offset)
+		if _repair_start.track.closed and high - low > _repair_start.track.length() * 0.5:
+			var old_low := low
+			low = high
+			high = old_low + _repair_start.track.length()
+		var blocked := false
+		for train in _trains:
+			if train.track == _repair_start.track and Erasing.is_protected({"low": low, "high": high}, train, train.track.closed):
+				blocked = true
+		_drawing.modulate = Color(1.0, 0.7, 0.2, 0.8) if blocked else Color(0.7, 0.5, 0.9, 0.8)
+	_drawing.queue_redraw()
+	queue_redraw()
+
+
+func _finish_repair() -> void:
+	if _repair_start.is_empty() or _snap_end.is_empty() or absf(_repair_start.offset - _snap_end.offset) < 24.0 or _drawing.raw_length() < 24.0:
+		_cancel_drawing()
+		return
+	var source: Track = _repair_start.track
+	_drawing.points[-1] = _snap_end.position
+	_drawing.finalize(false)
+	var result := Repair.compose(source.curve, _drawing.curve, _repair_start.offset, _snap_end.offset, source.closed)
+	if _roads.rail_overlaps(result.curve.get_baked_points()):
+		_cancel_drawing()
+		return
+	if _deck_crosses_pond(_drawing.points, "rail"):
+		_cancel_drawing()
+		_toolbar.show_play_notice(POND_BRIDGE_NOTICE)
+		return
+	# A reshaped track over water may not bring a bridge ramp under its own
+	# station or engine shed.
+	var on_ramp_before := _curve_ramp_blocks(source, source.curve)
+	if _curve_ramp_blocks(source, result.curve).any(func(item): return not on_ramp_before.has(item)):
+		_cancel_drawing()
+		_toolbar.show_play_notice(WATER_RAMP_NOTICE)
+		return
+	for train in _trains:
+		if not _switches.is_empty() and _network.protected_span(source, result, train):
+			_cancel_drawing()
+			return
+		if train.track == source and Erasing.is_protected(result, train, source.closed):
+			_cancel_drawing()
+			return
+	var train_points: Dictionary = {}
+	for train in _trains:
+		if train.track == source:
+			train_points[train] = train.cars[0].position
+	source.use_curve(result.curve, source.closed)
+	for train in train_points:
+		train.rebind_track(source, source.curve.get_closest_offset(train_points[train]), false)
+	for station in _all_stations():
+		if station.attached_track == source:
+			station.dock_offset = source.curve.get_closest_offset(station.position)
+			if source.curve.sample_baked(station.dock_offset).distance_to(station.position) > Station.DOCK_RADIUS:
+				station.attached_track = null
+	_refresh_station_stops()
+	_commit_object_action()
+	_cancel_drawing()
+
+
+func _start_branch(index: int, pos: Vector2) -> void:
+	var point := _point_on_track(pos)
+	if point.is_empty(): return
+	for junction in _switches:
+		if junction.active and junction.position.distance_to(point.position) < 40: return
+	_repair_start = point
+	_drawing = Track.new()
+	_track_layer.add_child(_drawing)
+	_drawing.add_point(point.position)
+	_drawing_index = index
+	for train in _trains:
+		if train.track == point.track:
+			train.hold_for_edit(true)
+			_edit_trains.append(train)
+
+
+func _move_branch(pos: Vector2) -> void:
+	_drawing.add_point_if_far(pos, _screen_radius(MIN_POINT_DIST))
+	_snap_end = _point_on_track(pos)
+	_drawing.has_preview_end = not _snap_end.is_empty()
+	if _drawing.has_preview_end: _drawing.preview_end = _snap_end.position
+	var preview := _drawing.points.duplicate()
+	if not _snap_end.is_empty(): preview.append(_snap_end.position)
+	var ends := _eased_branch_ends(preview)
+	preview[0] = ends[0].position
+	if not ends[1].is_empty(): preview[-1] = ends[1].position
+	var tangents := _branch_tangents(preview, ends[0], ends[1])
+	_drawing.shaped = Track.blend_ends(preview, tangents[0], tangents[1], BRANCH_BLEND)
+	_drawing.queue_redraw()
+	queue_redraw()
+
+
+func _finish_branch() -> void:
+	if _drawing.raw_length() < MIN_TRACK_LENGTH:
+		_cancel_drawing()
+		return
+	if not _snap_end.is_empty():
+		if _snap_end.position.distance_to(_repair_start.position) < 48:
+			_cancel_drawing()
+			return
+		_drawing.points[-1] = _snap_end.position
+	for junction in _switches:
+		if junction.active and not _snap_end.is_empty() and junction.position.distance_to(_snap_end.position) < 40:
+			_cancel_drawing()
+			return
+	var ends := _eased_branch_ends(_drawing.points)
+	_repair_start = ends[0]
+	_snap_end = ends[1]
+	_drawing.points[0] = _repair_start.position
+	if not _snap_end.is_empty(): _drawing.points[-1] = _snap_end.position
+	_drawing.finalize(false)
+	# The branch leaves (and joins) the rail alongside it, then bends into the stroke.
+	var tangents := _branch_tangents(_drawing.points, _repair_start, _snap_end)
+	var shaped := Track.blend_ends(_drawing.points, tangents[0], tangents[1], BRANCH_BLEND)
+	var curve := Curve2D.new()
+	curve.bake_interval = 4.0
+	for point in shaped: curve.add_point(point)
+	if _roads.rail_overlaps(curve.get_baked_points()):
+		_cancel_drawing()
+		return
+	if _deck_crosses_pond(shaped, "rail"):
+		_cancel_drawing()
+		_toolbar.show_play_notice(POND_BRIDGE_NOTICE)
+		return
+	_drawing.use_curve(curve, false)
+	var branch: Track = _drawing
+	branch.modulate = Color.WHITE
+	_tracks.append(branch)
+	for junction in _switches.duplicate():
+		if not junction.active and (junction.position.distance_to(_repair_start.position) < 40 or (not _snap_end.is_empty() and junction.position.distance_to(_snap_end.position) < 40)):
+			junction.hide()
+			_switches.erase(junction)
+	_create_junction(_repair_start, branch, 0.0, 1.0)
+	if not _snap_end.is_empty(): _create_junction(_snap_end, branch, branch.length(), -1.0)
+	_drawing = null
+	for train in _edit_trains: train.set_stopped(true)
+	_reset_draw_snaps()
+	_repair_start = {}
+	_refresh_station_stops()
+	_commit_object_action()
+
+
+## Eased start/end junction points for a branch stroke (callers move the path ends).
+func _eased_branch_ends(path: PackedVector2Array) -> Array:
+	var start := _eased_anchor(path, _repair_start, false)
+	var end := _eased_anchor(path, _snap_end, true) if not _snap_end.is_empty() else {}
+	return [start, end]
+
+
+## Start and arrival directions that make a branch run alongside the rails it meets.
+func _branch_tangents(path: PackedVector2Array, start: Dictionary, end: Dictionary) -> Array:
+	var result := [Vector2.ZERO, Vector2.ZERO]
+	if path.size() < 2: return result
+	var ends := [start, end]
+	for i in 2:
+		var point: Dictionary = ends[i]
+		if point.is_empty(): continue
+		var rail: Vector2 = point.track.curve.sample_baked_with_rotation(point.offset).x
+		var anchor := path[0] if i == 0 else path[-1]
+		var probe := _path_point(path, 50.0, i == 1)
+		var away := probe - anchor
+		# Start: leave towards the stroke. End: arrive coming from the stroke.
+		var turn := 1.0 if rail.dot(away) >= 0 else -1.0
+		result[i] = rail * turn if i == 0 else -rail * turn
+	return result
+
+
+## Slide a junction along its rail so a steep stroke can turn onto it in one
+## smooth arc instead of an S-bend; a stroke already alongside stays put.
+func _eased_anchor(path: PackedVector2Array, point: Dictionary, at_end: bool) -> Dictionary:
+	if point.is_empty() or path.size() < 2: return point
+	var track: Track = point.track
+	var rail: Vector2 = track.curve.sample_baked_with_rotation(point.offset).x
+	var anchor := path[-1] if at_end else path[0]
+	var away := (_path_point(path, 80.0, at_end) - anchor).normalized()
+	var along := rail.dot(away)
+	var turn := 1.0 if along >= 0 else -1.0
+	var shift := BRANCH_BLEND * 0.95 * (1.0 - absf(along))
+	var length := track.length()
+	var offset: float = point.offset - turn * shift
+	if track.closed: offset = fposmod(offset, length)
+	else: offset = clampf(offset, 30.0, length - 30.0)
+	var eased := {"track": track, "offset": offset, "position": track.curve.sample_baked(offset)}
+	for junction in _switches:
+		if junction.active and junction.position.distance_to(eased.position) < 48.0: return point
+	return eased
+
+
+func _path_point(path: PackedVector2Array, distance: float, from_end: bool) -> Vector2:
+	var walked := 0.0
+	for step in range(1, path.size()):
+		var a := path[path.size() - step] if from_end else path[step - 1]
+		var b := path[path.size() - step - 1] if from_end else path[step]
+		walked += a.distance_to(b)
+		if walked >= distance: return b
+	return path[0] if from_end else path[-1]
+
+
+func _create_junction(point: Dictionary, branch: Track, offset: float, direction: float) -> void:
+	var junction := Junction.new()
+	junction.position = point.position
+	junction.z_index = 12
+	var directions: Array = [-1.0, 1.0]
+	if point.offset < 0.1: directions = [1.0]
+	elif point.offset > point.track.length() - 0.1: directions = [-1.0]
+	# Port 0 is the stem: the side of the main rail the branch turns away from.
+	var branch_tangent: Vector2 = branch.curve.sample_baked_with_rotation(offset).x * direction
+	if directions.size() == 2 and branch_tangent.dot(point.track.curve.sample_baked_with_rotation(point.offset).x) < 0: directions = [1.0, -1.0]
+	for out in directions:
+		junction.ports.append({"track": point.track, "origin": point.track, "offset": point.offset, "direction": out,
+			"tangent": point.track.curve.sample_baked_with_rotation(point.offset).x * out})
+	junction.ports.append({"track": branch, "origin": branch, "offset": offset, "direction": direction,
+		"tangent": branch.curve.sample_baked_with_rotation(offset).x * direction})
+	add_child(junction)
+	_switches.append(junction)
+
+
+# --- PozadĂ­: louka s trsy trĂˇvy a kytiÄŤkami ------------------------------------
+
+func _draw() -> void:
+	if _painting:
+		draw_circle(_paint_last, Landscape.BRUSH_RADIUS, Color(1, 0.96, 0.8, 0.12))
+		draw_arc(_paint_last, Landscape.BRUSH_RADIUS, 0, TAU, 48, Color(0.31, 0.48, 0.29, 0.6), _screen_radius(2), true)
+	for endpoint in [_snap_start, _snap_end, _hover_endpoint, _repair_start]:
+		if not endpoint.is_empty():
+			draw_arc(endpoint.position, _screen_radius(28.0), 0.0, TAU, 32, Color("538565"), _screen_radius(3.0), true)
+
+
+func _drawing_plain_track() -> bool:
+	return _drawing != null and _tool == Toolbar.Action.TRACK
+
+
+func _draw_snap_hints() -> void:
+	if not _drawing_plain_track(): return
+	var marked: Array = []
+	for snap in [_snap_start, _snap_end, _snap_mid, _repair_start if _branching else {}]:
+		if snap.is_empty() or marked.any(func(other): return other.track == snap.track and absf(other.offset - snap.offset) < 1): continue
+		marked.append(snap)
+		ConnectionHint.draw(_snap_hints, snap.track.curve, snap.offset, _screen_radius(1), _evening, snap.track.transform)
+	var ink := Color("538565")
+	var pulse := 0.5 + 0.5 * sin(_hint_clock * 5.0)
+	var view := _visible_world_rect()
+	for end in _crossings.ends:
+		if not view.has_point(end.position): continue
+		if not _snap_start.is_empty() and end.track == _snap_start.track and end.at_start == _snap_start.at_start: continue
+		var radius := _screen_radius(16.0 + 6.0 * pulse)
+		_snap_hints.draw_circle(end.position, radius, Color(ink, 0.10 + 0.08 * pulse))
+		_snap_hints.draw_arc(end.position, radius, 0.0, TAU, 32, Color(ink, 0.45 + 0.3 * pulse), _screen_radius(2.5), true)
+	if not _snap_mid.is_empty():
+		# Joining a rail's middle: a solid ring with a small fork tells a switch will appear.
+		var center: Vector2 = _snap_mid.position
+		var radius := _screen_radius(26.0)
+		_snap_hints.draw_circle(center, radius, Color(1, 0.92, 0.6, 0.35))
+		_snap_hints.draw_arc(center, radius, 0.0, TAU, 32, Color("c48a32"), _screen_radius(3.0), true)
+		var rail: Vector2 = _snap_mid.track.curve.sample_baked_with_rotation(_snap_mid.offset).x
+		var step := _screen_radius(10.0)
+		_snap_hints.draw_line(center - rail * step, center + rail * step, Color("c48a32"), _screen_radius(3.0), true)
+		_snap_hints.draw_line(center, center + (_drawing.points[maxi(0, _drawing.points.size() - 4)] - center).normalized() * step, Color("c48a32"), _screen_radius(3.0), true)
+
+
+## Commands for alternate presentations; simulation remains the only writer.
+func vehicle_drive_action(vehicle_id: int) -> String:
+	if _active_index != -1: return ""
+	for train in world_state.trains:
+		if train.cars.is_empty() or train.cars[0].get_instance_id() != vehicle_id: continue
+		if train.editing: return ""
+		return "depart" if train.stopped else "stop"
+	for car in world_state.road_cars:
+		if car.get_instance_id() != vehicle_id: continue
+		if car.road < 0: return ""
+		return "depart" if car.stopped or car.dwell_remaining > 0 else "stop"
+	for boat in world_state.boats:
+		if not is_instance_valid(boat) or boat.get_instance_id() != vehicle_id: continue
+		# Only a sailing boat of its own lake, in the warm season, can be started or anchored.
+		if not boat.autonomous or not boat.on_water or boat.frozen or boat.held: return ""
+		return "depart" if boat.mode == Boat.MODE_WAIT else "stop"
+	return ""
+
+
+func request_vehicle_drive(vehicle_id: int, action: String) -> bool:
+	if simulation_paused or action not in ["depart", "stop"] or vehicle_drive_action(vehicle_id).is_empty(): return false
+	for train in world_state.trains:
+		if not train.cars.is_empty() and train.cars[0].get_instance_id() == vehicle_id:
+			return request_train_action(train.get_instance_id(), action)
+	for boat in world_state.boats:
+		if is_instance_valid(boat) and boat.get_instance_id() == vehicle_id: return request_boat_drive(boat, action)
+	return request_road_vehicle_action(vehicle_id, action)
+
+
+## The same switch as a tap on the boat: waiting becomes sailing ("depart"), sailing
+## anchors again ("stop").
+func request_boat_drive(boat: Node2D, action: String) -> bool:
+	if (action == "depart") != (boat.mode == Boat.MODE_WAIT): return false
+	if not boat.toggle_mode():
+		_toolbar.show_play_notice("Na tomto jezeře už pluje jiná loďka.")
+		return false
+	_pop.play()
+	_commit_object_action()
+	return true
+
+
+## A tap in the 3D view on a standing figure or a playground swing: the figure
+## hops, a swing (or the child sitting on it) is pushed off.
+func request_play_tap(kind: String, id: int, extra := 0) -> bool:
+	if _active_index != -1 or simulation_paused: return false
+	if kind == "swing":
+		for feature in _features:
+			if feature.kind == "playground" and feature.get_instance_id() == id: return _push_swing(feature)
+		return false
+	if kind == "carrot":
+		for feature in _features:
+			if feature.kind != "garden" or feature.get_instance_id() != id: continue
+			var slot: String = feature.Art.HARVEST_SLOTS[clampi(extra, 0, feature.Art.HARVEST_SLOTS.size() - 1)]
+			return _harvest_garden(feature,feature.harvest_point(slot))
+		return false
+	for item in _cargo:
+		if item.get_instance_id() != id: continue
+		var parent = item.get_parent()
+		if item.play_slot == "swing" and "kind" in parent and parent.kind == "playground": return _push_swing(parent)
+		return item.hop()
+	return false
+
+
+## Places of the playgrounds, gardens, houses and sailing piers a figure can be
+## sent to from the 3D view: [{feature, slot, point (map), height (3D units), free}];
+## `item` does not block its own place. Only piers where a boat really sails get a
+## ring, and never the pier the figure already stands on.
+func play_spots(item, piers = null) -> Array:
+	var result: Array = []
+	for feature in _features:
+		if not is_instance_valid(feature) or feature.preview: continue
+		if feature.kind not in ["playground", "garden"]: continue
+		for slot in feature.Art.SLOTS:
+			var pose: Vector3 = feature.slot_pose(slot) if feature.has_method("slot_pose") else feature.Art.slot_pose(slot)
+			var free := true
+			for other in feature.get_children():
+				if other != item and "play_slot" in other and other.visible and other.play_slot == slot: free = false
+			result.append({"feature": feature.get_instance_id(), "slot": slot, "point": feature.to_global(feature.Art.project(pose)), "height": pose.z * 0.02, "free": free})
+	# The doors: the figure's own house first, then the other free houses, so
+	# that a figure without a home (an older world) still has a way back.
+	var own := item.home as RailFeature
+	if own != null and is_instance_valid(own) and _features.has(own) and own.resident() == null:
+		result.append({"feature": own.get_instance_id(), "slot": "door", "point": own.door_global(), "height": 0.0, "free": true, "own": true})
+	for feature in _features:
+		if not feature.is_house() or feature == own or feature.resident() != null: continue
+		result.append({"feature": feature.get_instance_id(), "slot": "door", "point": feature.door_global(), "height": 0.0, "free": true, "own": false})
+	# The sailing piers: the ring lies on the planks by the dry entry.
+	var sailing: Array = piers if piers != null else sailing_piers()
+	for feature in sailing:
+		if not is_instance_valid(feature) or feature.preview or feature not in _features: continue
+		if feature == item.get_parent(): continue
+		var waiting: Vector2 = feature.free_waiting_spot(item)
+		if waiting == Vector2.INF: continue
+		result.append({"feature": feature.get_instance_id(), "slot": "pier_entry", "point": waiting, "approach": feature.entry_point(), "height": 0.158, "free": true})
+	return result
+
+
+## A figure picked in the 3D view goes to a free swing, slide, bench, bed or pier
+## deck; it starts exactly as when carried there in the map.
+func request_figure_move(figure_id: int, feature_id: int, slot: String) -> bool:
+	if _active_index != -1 or simulation_paused or _dragged_cargo != null: return false
+	var item = null
+	for candidate in _cargo:
+		if candidate.get_instance_id() == figure_id: item = candidate
+	if item == null or item.character_kind.is_empty() or item.inside() or item.get_parent() == null: return false
+	if "load_item" in item.get_parent() or item.get_parent() is Boat: return false  # Riding a wagon, a bus or a boat.
+	for spot in play_spots(item):
+		if spot.feature != feature_id or spot.slot != slot: continue
+		var park: Node2D = instance_from_id(feature_id)
+		if park == null: continue
+		if slot == "pier_entry":
+			if not park is Pier or park not in _features: return false
+			if not sailing_piers().has(park): return false
+			var waiting: Vector2 = park.free_waiting_spot(item)
+			if waiting == Vector2.INF: return false
+			_action_before = HistoryState.capture(self) if record_object_history else {}
+			item.arrived = false
+			item.trip_to = null
+			item.journey_wish = ""
+			item.set_wish("")
+			item.place(park, park.to_local(waiting), true)
+			item.hop()
+			_clack.play()
+			_commit_object_action()
+			_action_before = {}
+			return true
+		_action_before = HistoryState.capture(self) if record_object_history else {}
+		if slot == "door":
+			# A free house: the figure walks in through the door and stays inside.
+			if park.resident() != null:
+				_action_before = {}
+				return false
+			item.journey_wish = ""
+			park.enter(item)
+		else:
+			if not spot.free: continue
+			item.journey_wish = ""
+			park.attach(item, slot)
+		item.hop()
+		_clack.play()
+		_commit_object_action()
+		_action_before = {}
+		return true
+	return false
+
+
+func _push_swing(park: Node2D) -> bool:
+	_action_before = HistoryState.capture(self) if record_object_history else {}
+	park.begin_swing()
+	park.finish_swing(true)
+	_commit_object_action()
+	_action_before = {}
+	return true
+
+
+## Picks the ripe carrot of a bed: a crate with the harvest appears on the spot
+## and the bed starts again from the seed.
+func _harvest_garden(garden, point: Vector2) -> bool:
+	var slot: String = garden.ripe_at(point)
+	if slot.is_empty(): return false
+	_action_before = HistoryState.capture(self) if record_object_history else {}
+	var crate := Cargo.new()
+	crate.produce = garden.Art.produce_of(slot)
+	_cargo_layer.add_child(crate)
+	crate.position = _cargo_layer.to_local(garden.harvest_point(slot))
+	crate.z_index = 1
+	_cargo.append(crate)
+	garden.harvest(slot)
+	_clack.play()
+	_commit_object_action()
+	_action_before = {}
+	return true
+
+
+## Speed level (index into Train.SPEED_STEPS) of a train or road vehicle, -1 if unknown.
+func vehicle_speed_level(vehicle_id: int) -> int:
+	var scale := -1.0
+	for train in world_state.trains:
+		if not train.cars.is_empty() and train.cars[0].get_instance_id() == vehicle_id: scale = train.speed_scale
+	for car in world_state.road_cars:
+		if car.get_instance_id() == vehicle_id: scale = car.speed_scale
+	if scale < 0.0: return -1
+	var best := 0
+	for i in Train.SPEED_STEPS.size():
+		if absf(Train.SPEED_STEPS[i] - scale) < absf(Train.SPEED_STEPS[best] - scale): best = i
+	return best
+
+
+## One step slower (-1) or faster (+1) for a single vehicle; shows the new pace.
+func request_vehicle_speed(vehicle_id: int, direction: int) -> bool:
+	var level := vehicle_speed_level(vehicle_id)
+	if level < 0 or direction == 0: return false
+	var chosen := clampi(level + signi(direction), 0, Train.SPEED_STEPS.size() - 1)
+	if chosen == level:
+		_toolbar.show_play_notice(Train.SPEED_NAMES[level] + (" – nejpomaleji" if direction < 0 else " – nejrychleji"))
+		return false
+	for train in world_state.trains:
+		if not train.cars.is_empty() and train.cars[0].get_instance_id() == vehicle_id: train.speed_scale = Train.SPEED_STEPS[chosen]
+	for car in world_state.road_cars:
+		if car.get_instance_id() == vehicle_id: car.speed_scale = Train.SPEED_STEPS[chosen]
+	_toolbar.show_play_notice(Train.SPEED_NAMES[chosen])
+	world_state.notify_edited()
+	_request_save()
+	return true
+
+
+## 1 when the train of this engine drives by itself, 0 when not, -1 for anything
+## else (a car, an unknown id): only trains have the switch.
+func vehicle_auto_state(vehicle_id: int) -> int:
+	for train in world_state.trains:
+		if not train.cars.is_empty() and train.cars[0].get_instance_id() == vehicle_id: return 1 if train.auto_drive else 0
+	return -1
+
+
+## Toggles driving by itself for a train. A standing train is sent off with a toot.
+func request_train_auto(vehicle_id: int) -> bool:
+	if _active_index != -1 or simulation_paused: return false
+	for train in world_state.trains:
+		if train.cars.is_empty() or train.cars[0].get_instance_id() != vehicle_id: continue
+		if train.editing: return false
+		train.set_auto_drive(not train.auto_drive)
+		_toolbar.show_play_notice("Jede sám" if train.auto_drive else "Čeká na ťuknutí")
+		world_state.notify_edited()
+		_request_save()
+		return true
+	return false
+
+
+## Reverses a vehicle: a train drives the other way, a car swings into the opposite lane.
+func request_vehicle_turn(vehicle_id: int) -> bool:
+	if _active_index != -1 or simulation_paused: return false
+	for train in world_state.trains:
+		if train.cars.is_empty() or train.cars[0].get_instance_id() != vehicle_id: continue
+		if train.editing: return false
+		_action_before = HistoryState.capture(self) if record_object_history else {}
+		train.turn_around()
+		_commit_object_action()
+		_action_before = {}
+		world_state.notify_edited()
+		return true
+	for car in world_state.road_cars:
+		if car.get_instance_id() != vehicle_id: continue
+		_action_before = HistoryState.capture(self) if record_object_history else {}
+		var turned: bool = _traffic.turn_around(car)
+		if turned: _commit_object_action()
+		_action_before = {}
+		if not turned: car.honk()
+		return turned
+	return false
+
+
+func request_train_action(id: int, action: String) -> bool:
+	if _active_index != -1: return false
+	for train in world_state.trains:
+		if train.get_instance_id() != id: continue
+		if train.editing or action not in ["honk", "reverse", "depart", "stop"]: return false
+		if action in ["depart", "stop"]: train.set_stopped(action == "stop")
+		else: train.honk(-train._dir if action == "reverse" else 0.0)
+		world_state.notify_edited()
+		_request_save()
+		return true
+	return false
+
+
+func request_switch_toggle(id: int) -> bool:
+	if _active_index != -1: return false
+	for junction in world_state.switches:
+		if junction.get_instance_id() != id: continue
+		if not junction.active or _network.locked(junction): return false
+		_action_before = HistoryState.capture(self) if record_object_history else {}
+		junction.toggle()
+		_commit_object_action()
+		_action_before = {}
+		return true
+	return false
+
+
+func request_road_vehicle_action(id: int, action: String) -> bool:
+	if _active_index != -1: return false
+	for car in world_state.road_cars:
+		if car.get_instance_id() != id: continue
+		if action == "honk":
+			car.honk()
+			return true
+		if action not in ["toggle_stop", "depart", "stop"]: return false
+		var departing: bool = car.dwell_remaining > 0
+		car.stopped = true if action == "stop" else (false if action == "depart" or departing else not car.stopped)
+		if departing:
+			car.dwell_remaining = 0
+			car.waiting_stop = null
+		_commit_object_action()
+		return true
+	return false

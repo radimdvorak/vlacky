@@ -1,0 +1,218 @@
+[
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "spring-none.png",
+		"layout_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+		"season": "spring",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "none",
+		"view": "overview"
+	},
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "spring-cheap.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "spring",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "cheap",
+		"view": "overview"
+	},
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "spring-lit2.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "spring",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "lit2",
+		"view": "overview"
+	},
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "spring-lit.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "spring",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "lit",
+		"view": "overview"
+	},
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "summer-none.png",
+		"layout_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+		"season": "summer",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "none",
+		"view": "overview"
+	},
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "summer-cheap.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "summer",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "cheap",
+		"view": "overview"
+	},
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "summer-lit2.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "summer",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "lit2",
+		"view": "overview"
+	},
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "summer-lit.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "summer",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "lit",
+		"view": "overview"
+	},
+	{
+		"camera": "Transform3D(0.24216272, 0, 0.97023565, 0, 1, 0, -0.97023565, 0, 0.24216272, 8.572684, 1.25, 11.110893)",
+		"file": "summer-cab-none.png",
+		"layout_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+		"season": "summer",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "none",
+		"view": "cab"
+	},
+	{
+		"camera": "Transform3D(0.24216272, 0, 0.97023565, 0, 1, 0, -0.97023565, 0, 0.24216272, 8.572684, 1.25, 11.110893)",
+		"file": "summer-cab-cheap.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "summer",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "cheap",
+		"view": "cab"
+	},
+	{
+		"camera": "Transform3D(0.24216272, 0, 0.97023565, 0, 1, 0, -0.97023565, 0, 0.24216272, 8.572684, 1.25, 11.110893)",
+		"file": "summer-cab-lit2.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "summer",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "lit2",
+		"view": "cab"
+	},
+	{
+		"camera": "Transform3D(0.24216272, 0, 0.97023565, 0, 1, 0, -0.97023565, 0, 0.24216272, 8.572684, 1.25, 11.110893)",
+		"file": "summer-cab-lit.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "summer",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "lit",
+		"view": "cab"
+	},
+	{
+		"camera": "Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 7.2, 0.72, 8.06)",
+		"file": "summer-driver-none.png",
+		"layout_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+		"season": "summer",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "none",
+		"view": "driver"
+	},
+	{
+		"camera": "Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 7.2, 0.72, 8.06)",
+		"file": "summer-driver-cheap.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "summer",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "cheap",
+		"view": "driver"
+	},
+	{
+		"camera": "Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 7.2, 0.72, 8.06)",
+		"file": "summer-driver-lit2.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "summer",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "lit2",
+		"view": "driver"
+	},
+	{
+		"camera": "Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 7.2, 0.72, 8.06)",
+		"file": "summer-driver-lit.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "summer",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "lit",
+		"view": "driver"
+	},
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "autumn-none.png",
+		"layout_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+		"season": "autumn",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "none",
+		"view": "overview"
+	},
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "autumn-cheap.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "autumn",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "cheap",
+		"view": "overview"
+	},
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "autumn-lit2.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "autumn",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "lit2",
+		"view": "overview"
+	},
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "autumn-lit.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "autumn",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "lit",
+		"view": "overview"
+	},
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "winter-none.png",
+		"layout_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+		"season": "winter",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "none",
+		"view": "overview"
+	},
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "winter-cheap.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "winter",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "cheap",
+		"view": "overview"
+	},
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "winter-lit2.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "winter",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "lit2",
+		"view": "overview"
+	},
+	{
+		"camera": "Transform3D(0.87758255, 0.31049925, -0.3652932, 0, 0.7619393, 0.64764845, 0.47942558, -0.568365, 0.66866463, 8.68517, 7.65, 15.698243)",
+		"file": "winter-lit.png",
+		"layout_sha256": "7aabf9c88e9618549e2daf4cc42c0764c84ca594b15227f633399acff8f001d2",
+		"season": "winter",
+		"snapshot_sha256": "3d50e45cec593767324f22e1a9a780994758017abeee3c527362a42d62b00f21",
+		"variant": "lit",
+		"view": "overview"
+	}
+]

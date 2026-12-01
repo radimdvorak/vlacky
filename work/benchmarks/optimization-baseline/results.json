@@ -1,0 +1,173 @@
+﻿[
+    {
+        "background_save":  false,
+        "case":  "meadow",
+        "draw_calls_mean":  107.0,
+        "frame_ms_max":  21.188,
+        "frame_ms_mean":  16.66,
+        "frame_ms_p95":  17.549,
+        "frames_over_33ms":  0,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ]
+    },
+    {
+        "background_save":  false,
+        "case":  "landscape_idle",
+        "draw_calls_mean":  144.0,
+        "frame_ms_max":  17.744,
+        "frame_ms_mean":  16.56,
+        "frame_ms_p95":  17.234,
+        "frames_over_33ms":  0,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ]
+    },
+    {
+        "background_save":  false,
+        "case":  "landscape_pan",
+        "draw_calls_mean":  144.0,
+        "frame_ms_max":  99.767,
+        "frame_ms_mean":  18.42,
+        "frame_ms_p95":  34.217,
+        "frames_over_33ms":  11,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ]
+    },
+    {
+        "background_save":  false,
+        "case":  "wide_idle",
+        "draw_calls_mean":  157.0,
+        "frame_ms_max":  20.822,
+        "frame_ms_mean":  19.38,
+        "frame_ms_p95":  20.153,
+        "frames_over_33ms":  0,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ]
+    },
+    {
+        "background_save":  false,
+        "case":  "wide_pan",
+        "draw_calls_mean":  156.71,
+        "frame_ms_max":  31.643,
+        "frame_ms_mean":  17.14,
+        "frame_ms_p95":  19.443,
+        "frames_over_33ms":  0,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ]
+    },
+    {
+        "background_save":  false,
+        "case":  "generated_pan",
+        "draw_calls_mean":  321.19,
+        "frame_ms_max":  19.115,
+        "frame_ms_mean":  16.62,
+        "frame_ms_p95":  17.857,
+        "frames_over_33ms":  0,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ]
+    },
+    {
+        "background_save":  false,
+        "case":  "toys_idle",
+        "draw_calls_mean":  2098.0,
+        "frame_ms_max":  35.206,
+        "frame_ms_mean":  32.66,
+        "frame_ms_p95":  33.468,
+        "frames_over_33ms":  17,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ]
+    },
+    {
+        "background_save":  false,
+        "case":  "toys_without_periodic_redraw",
+        "draw_calls_mean":  2098.0,
+        "frame_ms_max":  33.912,
+        "frame_ms_mean":  32.69,
+        "frame_ms_p95":  33.355,
+        "frames_over_33ms":  11,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ]
+    },
+    {
+        "background_save":  false,
+        "case":  "vehicles_pan",
+        "draw_calls_mean":  1565.04,
+        "frame_ms_max":  46.052,
+        "frame_ms_mean":  37.92,
+        "frame_ms_p95":  42.804,
+        "frames_over_33ms":  144,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ]
+    },
+    {
+        "background_save":  true,
+        "case":  "vehicles_save",
+        "draw_calls_mean":  1946.34,
+        "frame_ms_max":  44.987,
+        "frame_ms_mean":  39.91,
+        "frame_ms_p95":  42.145,
+        "frames_over_33ms":  180,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+                        5.006,
+                        5.082
+                    ],
+        "slow_frames":  [
+
+                        ]
+    }
+]

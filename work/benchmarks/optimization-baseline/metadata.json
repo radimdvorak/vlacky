@@ -1,0 +1,8 @@
+{
+    "measured_on":  "2026-11-08",
+    "source_commit":  "1d85e694aabf2b3bb6f77a95dbb94499a93594f5",
+    "source_run":  "vlacky-tablet-probe-b4dcd7cdcec14641899f83b1091a303c",
+    "renderer":  "gl_compatibility",
+    "device":  "Samsung Galaxy Tab A7 SM-T500",
+    "command":  "tools/performance_android.ps1 -Device R9TR30LB53J -KeepInstalled -Apk \u003cmuted probe APK built from 1d85e69\u003e"
+}

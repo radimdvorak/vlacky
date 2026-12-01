@@ -1,0 +1,6 @@
+{
+    "date":  "2026-11-10",
+    "status":  "withdrawn",
+    "reason":  "Earlier data measured parked road vehicles and a fixed simulation step; it is not a valid gameplay FPS comparison. Newer fixed-step PC attempts ended at the external timeout before all cases completed.",
+    "current_validation":  "36 focused view checks and 20 Android tool checks passed; 44 complete tablet benchmark cases including evening before/after; see work/benchmarks/tablet-2026-11-10.json"
+}

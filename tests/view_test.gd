@@ -1,0 +1,1607 @@
+extends SceneTree
+## Map, 3D landscape and cab views from the top toolbar over one simulation.
+
+const Main := preload("res://scripts/main.gd")
+const TestSupport := preload("res://tests/test_support.gd")
+const ViewMode := preload("res://scripts/view3d/view_mode.gd")
+const WorldView := preload("res://scripts/view3d/world_view.gd")
+const State := preload("res://scripts/world_state.gd")
+const Scenery := preload("res://scripts/view3d/scenery.gd")
+const RailsideBlockers := preload("res://scripts/railside_blockers.gd")
+const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
+
+var _world: Main
+var _failures := 0
+var _checks := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	if "--garden-only" in OS.get_cmdline_user_args():
+		await preload("res://tests/garden_view_checks.gd").run(self)
+		await _finish()
+		return
+	if "--playground-only" in OS.get_cmdline_user_args():
+		await preload("res://tests/playground_view_checks.gd").run(self)
+		await _finish()
+		return
+	if "--boats-only" in OS.get_cmdline_user_args():
+		await preload("res://tests/boat_view_checks.gd").run(self)
+		await _finish()
+		return
+	if "--forest-only" in OS.get_cmdline_user_args():
+		await preload("res://tests/forest_view_checks.gd").run(self)
+		await _finish()
+		return
+	if "--walkway-crossings-only" in OS.get_cmdline_user_args():
+		var output := ""
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--forest-renders="): output = arg.trim_prefix("--forest-renders=")
+		await preload("res://tests/walkway_crossing_view_checks.gd").run(self, output)
+		await _finish()
+		return
+	if "--water-only" in OS.get_cmdline_user_args():
+		await preload("res://tests/water_view_checks.gd").run(self)
+		await _finish()
+		return
+	if "--terminal-only" in OS.get_cmdline_user_args():
+		await preload("res://tests/bus_terminal_view_checks.gd").run(self)
+		await _finish()
+		return
+	if "--bridges-only" in OS.get_cmdline_user_args():
+		var output := ""
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--bridge-renders="): output = arg.trim_prefix("--bridge-renders=")
+		await preload("res://tests/bridge_height_view_checks.gd").run(self, output)
+		await _finish()
+		return
+	await preload("res://tests/bridge_height_view_checks.gd").run_quick(self)
+	_world = await TestSupport.fresh_world(self, _world)
+	var Action = Main.Toolbar.Action
+	var toolbar = _world._toolbar
+	_check(toolbar._view_map.is_visible_in_tree() and toolbar._view_3d.is_visible_in_tree() and not toolbar._view_3d.selected and toolbar._view_map.selected and _world.view_mode == null, "2D and 3D buttons are ready; no 3D view exists before first use")
+	_graphics_settings_checks()
+	preload("res://tests/road_surface_checks.gd").run(_check)
+	preload("res://tests/ballast_bed_checks.gd").run(self, _check)
+	preload("res://tests/rail_strip_checks.gd").run(_check)
+	_grove_cache_checks()
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	var shadows_button: Control = toolbar._buttons[Action.SHADOWS_3D]
+	_check(shadows_button.is_visible_in_tree() and shadows_button.selected, "Game menu exposes enabled 3D shadows before the first 3D view")
+	_tap(shadows_button.get_global_rect().get_center())
+	_check(not _world.shadows_3d and not shadows_button.selected and _world.view_mode == null, "Menu tap disables shadows without constructing a 3D view")
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	var readout_button: Control = toolbar._buttons[Action.PERFORMANCE_INFO]
+	_check(readout_button.is_visible_in_tree() and not readout_button.selected and not toolbar._performance_label.visible, "The FPS readout is off by default and has a menu switch")
+	_tap(readout_button.get_global_rect().get_center())
+	_check(_world.performance_info and readout_button.selected and toolbar._performance_label.visible and toolbar._performance_label.text.ends_with("FPS"), "Switching the readout on shows the frames per second in the map")
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	_tap(readout_button.get_global_rect().get_center())
+	_check(not _world.performance_info and not toolbar._performance_label.visible, "The readout can be switched off again")
+	await process_frame
+	_check(not toolbar.cab_available, "Cab view is unavailable without vehicles")
+	toolbar.activate(Action.VIEW_3D)
+	_check(_world.view_mode != null and _world.view_mode.preparing and _world.view_mode._notice.visible and _world.view_mode._notice_progress.visible and not _world.in_3d(), "First 3D entry shows a preparation notice with a progress bar over the map")
+	await _settle()
+	_check(_world.view_mode.mode == ViewMode.LANDSCAPE and not _world.view_mode._notice.visible and _world.view_mode._notice_progress.value >= 0.99, "The first 3D entry fills the progress bar and opens the landscape once prepared")
+	_world.set_performance_info(true, false)
+	_world._refresh_performance_text()
+	var readout: String = toolbar._performance_label.text
+	_check(readout.contains(" FPS · 3D ") and readout.ends_with(" %") and int(readout.split("3D ")[1]) in range(1, 101), "In 3D the readout adds the picture size as a share of the screen")
+	_world.set_performance_info(false, false)
+	_check(not _world.view_mode._cab_button.modulate.a > 0.9 and _world.view_mode._bird_button.chosen and _world.view_mode._bird_button.visible, "Bottom switch shows the bird's-eye view chosen and the cab faded without vehicles")
+	_check(not _world.view_mode._cab_picker.has_drive(), "An empty 3D landscape has no drive button")
+	toolbar.activate(Action.HOME)
+	_check(_world.in_3d() and _world.view_mode._focus.is_finite() and is_finite(_world.view_mode._distance), "Focusing an empty landscape stays in 3D with a usable camera")
+	_check(not _world.view_mode.view.sun.shadow_enabled, "First 3D entry respects disabled shadows before its warm-up frames")
+	toolbar.activate(Action.VIEW_MAP)
+	_check(not _world.in_3d() and root.canvas_cull_mask == ViewMode.ALL_LAYERS and toolbar._panel.visible, "Map restores 2D drawing and the building tools")
+
+	# Build a looping railway with a train, then look at it in 3D.
+	_world._select_tool(Action.TRACK)
+	var loop := PackedVector2Array()
+	for i in 33: loop.append(Vector2(640, 360) + Vector2.from_angle(TAU * i / 32) * Vector2(360, 190))
+	_stroke(loop)
+	_world._select_tool(Action.TRAIN)
+	_tap(Vector2(1000, 360))
+	_check(_world._trains.size() == 1, "Fixture places a train on the loop")
+	await process_frame
+	_check(toolbar.cab_available, "Cab view becomes available with a vehicle")
+	await preload("res://tests/shadow_compatibility_checks.gd").run(self, _world.world_state, _check)
+	_world._roads.replace([PackedVector2Array([Vector2(70, 620), Vector2(1210, 620)])])
+	_world._select_tool(Action.CAR)
+	_world._place_car(Vector2(400, 633))
+	_world._select_tool(Action.BUS)
+	_world._place_car(Vector2(900, 607))
+	_world._vehicle_controls.clear()
+	_check(_world._cars.size() == 2, "Cab fixture has a car and bus on a separate road")
+	_world._walkways.replace([PackedVector2Array([Vector2(200, 680), Vector2(520, 680)])])
+	# One passenger for the cached payload projection: seated figures follow
+	# their car and become visible through the windows.
+	_world._select_tool(Action.PERSON)
+	_world._place_person(_world._cars[0].seats[0].global_position)
+	_world._select_tool(Action.TRACK)
+	_world._camera.position = Vector2(40, 30)
+	_world._camera.zoom = Vector2.ONE * 0.8
+	_world._camera.force_update_scroll()
+	var before := Main.WorldStore.capture(_world)
+	var tracks := _world._tracks.size()
+	_world._select_tool(Action.TRACK)
+	toolbar.activate(Action.VIEW_3D)
+	await _settle()
+	var view: ViewMode = _world.view_mode
+	_check(_world.in_3d() and view.view.geometry_builds > 0 and view.viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "Landscape builds and renders the 3D view")
+	var bed := _ballast_bed(view.view)
+	_check(bed != null, "The 3D view draws the ballast bed as its own gravel mesh")
+	if bed != null:
+		var bed_arrays: Array = bed.mesh.surface_get_arrays(0)
+		var segments := 0
+		for track in view.view.scenery.geometry.tracks: segments += maxi(1, ceili(track.length() / 10.0))
+		var triangles: int = bed_arrays[Mesh.ARRAY_VERTEX].size() / 3
+		_check(triangles > segments * 2, "The built ballast bed adds join triangles at its bends (%d triangles for %d segments)" % [triangles, segments])
+	_check(not view.view.scenery.clear_at(Vector2(360, 680)), "3D vegetation keeps clear of a drawn footpath")
+	_check(is_equal_approx(WorldView.WALKWAY_HEIGHT, 0.002) and is_equal_approx(WorldView.ROAD_SHOULDER_HEIGHT, 0.004) and is_equal_approx(WorldView.ROAD_ASPHALT_HEIGHT, 0.008) and is_equal_approx(WorldView.ROAD_MARK_HEIGHT, 0.012) and is_equal_approx(WorldView.FOREST_ROAD_HEIGHT, 0.014) and is_equal_approx(WorldView.RAIL_BED_HEIGHT, 0.020), "3D ground layers keep their original heights with footpaths just above the terrain")
+	_check(WorldView.WALKWAY_HEIGHT < WorldView.ROAD_SHOULDER_HEIGHT, "Footpaths stay below the road shoulder")
+	await _sync_cache_checks(view)
+	var fake_geometry := State.Geometry.new()
+	fake_geometry.walkways = [
+		PackedVector2Array([Vector2(400, 620), Vector2(880, 620)]),
+		PackedVector2Array([Vector2(640, 560), Vector2(640, 720)]),
+		PackedVector2Array([Vector2(500, 560), Vector2(780, 700)]),
+		PackedVector2Array([Vector2(500, 700), Vector2(780, 560)]),
+	]
+	var pieces: Array = view.view._walkway_polygons(fake_geometry)
+	var triangulated := not pieces.is_empty()
+	for polygon in pieces:
+		if Geometry2D.triangulate_polygon(polygon).is_empty(): triangulated = false
+	_check(triangulated, "Four crossing footpaths become simple triangulable pieces")
+	_check(not pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(640, 620), polygon)), "A footpath is cut away under the ground road")
+	_check(pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(640, 680), polygon)), "The footpath remains beside the road")
+	var loop_geometry := State.Geometry.new()
+	loop_geometry.walkways = [PackedVector2Array([Vector2(200, 300), Vector2(500, 300), Vector2(500, 500), Vector2(200, 500), Vector2(200, 300)])]
+	var loop_pieces: Array = view.view._walkway_polygons(loop_geometry)
+	var loop_triangulated := not loop_pieces.is_empty()
+	for polygon in loop_pieces:
+		if Geometry2D.triangulate_polygon(polygon).is_empty(): loop_triangulated = false
+	_check(loop_triangulated and loop_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(210, 400), polygon)) and not loop_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(350, 400), polygon)), "A closed loop keeps its grass hole instead of filling it")
+	var two_loops := State.Geometry.new()
+	two_loops.walkways = [
+		PackedVector2Array([Vector2(300, 300), Vector2(450, 300), Vector2(450, 450), Vector2(300, 450), Vector2(300, 300)]),
+		PackedVector2Array([Vector2(450, 300), Vector2(600, 300), Vector2(600, 450), Vector2(450, 450), Vector2(450, 300)]),
+	]
+	var two_pieces: Array = view.view._walkway_polygons(two_loops)
+	var two_triangulated := not two_pieces.is_empty()
+	for polygon in two_pieces:
+		if Geometry2D.triangulate_polygon(polygon).is_empty(): two_triangulated = false
+	_check(two_triangulated and not two_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(375, 375), polygon)) and not two_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(525, 375), polygon)) and two_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(375, 310), polygon)), "Two adjoining loops keep both grass holes and valid triangles")
+	var multi_loop := State.Geometry.new()
+	var dense_path := PackedVector2Array()
+	for idx in 4:
+		var cx := 200.0 + idx * 170.0
+		for step in 150:
+			var a := PI + (TAU + PI) * float(step) / 149.0
+			dense_path.append(Vector2(cx + cos(a) * 80.0, 400.0 + sin(a) * 65.0))
+	multi_loop.walkways = [dense_path]
+	var multi_started := Time.get_ticks_msec()
+	var multi_pieces: Array = view.view._walkway_polygons(multi_loop)
+	var multi_ms := Time.get_ticks_msec() - multi_started
+	var multi_triangulated := not multi_pieces.is_empty()
+	for polygon in multi_pieces:
+		if Geometry2D.triangulate_polygon(polygon).is_empty(): multi_triangulated = false
+	var holes_open := true
+	for idx in 4:
+		if multi_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(200.0 + idx * 170.0, 400.0), polygon)):
+			holes_open = false
+	_check(multi_triangulated and holes_open and multi_ms < 1000, "A dense multi-loop footpath splits all holes quickly (%d ms) into triangulable pieces" % multi_ms)
+	var inside_loop := _world.world_state.read_geometry()
+	inside_loop.walkways = [PackedVector2Array([Vector2(500, 350), Vector2(780, 350)])]
+	var inside_pieces: Array = view.view._walkway_polygons(inside_loop)
+	_check(inside_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(640, 350), polygon)), "A footpath inside a closed rail loop is not covered by the loop")
+	var long_started := Time.get_ticks_msec()
+	var scenery_probe = Scenery.new()
+	scenery_probe._index(Vector2(1, 65), Vector2(100000000, 64), 26.0)
+	var blockers_probe = RailsideBlockers.new(State.Geometry.new())
+	blockers_probe._index(Vector2(1, 65), Vector2(100000000, 64), "walkway")
+	_check(scenery_probe._index_cells <= Scenery.MAX_INDEX_CELLS and blockers_probe._index_cells <= RailsideBlockers.MAX_INDEX_CELLS and Time.get_ticks_msec() - long_started < 2000, "Long footpaths in 3D and railside indexes stop at their cell budget")
+	_check(root.canvas_cull_mask == ViewMode.OVERLAY_BIT and not toolbar._panel.visible and toolbar._view_3d.visible, "3D hides the 2D map and building tools but keeps the top buttons")
+	_check(toolbar._view_3d.selected and not toolbar._view_map.selected, "The 3D button is highlighted while in 3D")
+	var warm_builds: int = view.view.geometry_builds
+	_world._walkways.paths.append(PackedVector2Array([Vector2(200, 100), Vector2(500, 100)]))
+	_world.world_state.notify_edited()
+	await view.view.ensure_built(_world.world_state, true)
+	_check(view.view.geometry_builds > warm_builds, "A footpath edit rebuilds the static 3D world")
+	_infrastructure_cache_checks(view.view)
+	await _landscape_bridge_cache_checks(view.view)
+	await _cold_rebuild_cache_checks(view.view)
+	var builds: int = view.view.geometry_builds
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	_tap(shadows_button.get_global_rect().get_center())
+	_check(_world.shadows_3d and view.view.sun.shadow_enabled and shadows_button.selected and view.view.geometry_builds == builds, "Shadows can be enabled in 3D without rebuilding the world")
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	_tap(shadows_button.get_global_rect().get_center())
+	_check(not _world.shadows_3d and not view.view.sun.shadow_enabled, "Shadows can be disabled again in the existing 3D view")
+	var focus: Vector3 = view._focus
+	_touch(0, true, Vector2(640, 380))
+	_drag(0, Vector2(720, 420), Vector2(80, 40))
+	_touch(0, false, Vector2(720, 420))
+	_check(view._focus != focus and _world._tracks.size() == tracks and _world._drawing == null and _world._active_index == -1, "A drag in 3D moves the camera and never builds in the hidden map")
+	var distance: float = view._distance
+	_mouse(MOUSE_BUTTON_WHEEL_UP, true, Vector2(640, 380))
+	_check(view._distance < distance and _world._camera.zoom == Vector2.ONE * 0.8, "Wheel zooms the 3D camera, not the hidden map")
+	await _overview_focus_checks(view)
+	_tap(toolbar._pause.get_global_rect().get_center())
+	_check(_world.simulation_paused, "Top toolbar still works in 3D")
+	_tap(Vector2(640, 380))
+	_check(not _world.simulation_paused and _world.in_3d(), "A tap in 3D resumes a paused game like on the map")
+	_picking_checks(view)
+	_guard_checks(view)
+	_house_variant_checks()
+	_moving_car_checks(view)
+	_cab_heading_checks(view)
+
+	view._cab_button.pressed.emit()
+	var locomotive: int = _world._trains[0].cars[0].get_instance_id()
+	# A followed wagon, not a whole train: the cab must pick its locomotive without
+	# the engine logging "Attempted to find an object into a TypedArray" (VLACKY-6/7).
+	var wagon = _world._trains[0].cars[-1]
+	_world._follow = wagon
+	_check(_world.cab_subject_id() == locomotive, "The cab of a followed wagon belongs to its locomotive")
+	_world._follow = null
+	_check(view.mode == ViewMode.CAB and view.subject_id == locomotive and view._look_reset.visible, "Cab follows the locomotive with a forward button")
+	view._bird_button.pressed.emit()
+	_check(view.mode == ViewMode.LANDSCAPE and view._bird_button.chosen and not view._cab_button.chosen, "The bottom bird's-eye button leaves the cab")
+	view._cab_button.pressed.emit()
+	_check(view.mode == ViewMode.CAB and view._cab_button.chosen, "The bottom cab button returns to the cab")
+	toolbar.activate(Action.VIEW_MAP)
+	toolbar.activate(Action.VIEW_3D)
+	_check(view.mode == ViewMode.CAB and toolbar._view_3d.selected, "The 3D button reopens the last used 3D view")
+	var frame: Transform3D = view.view.pose_frame(view.current_vehicle())
+	_check(view.view.camera.position.distance_to(frame.origin + Vector3.UP * 1.25) < 0.01, "Cab camera sits in the actual locomotive")
+	_touch(0, true, Vector2(640, 380))
+	_drag(0, Vector2(760, 380), Vector2(120, 0))
+	_touch(0, false, Vector2(760, 380))
+	_check(view._look_yaw > 0.1, "Dragging in the cab looks around")
+	view.reset_look()
+	_check(view._look_yaw == 0.0, "Forward button looks ahead again")
+	await _vehicle_drive_checks(view)
+	await _lamp_lod_checks()
+	await _cab_picker_checks(view)
+	await _chase_and_turn_checks(view)
+	_world._return_to_railway()
+	_check(not _world.in_3d(), "The target in a cab still returns to the map")
+	view.set_mode(ViewMode.CAB, locomotive)
+	_world._set_weather("rain")
+	_world._weather_effects._process(1)
+	view.view.sync()
+	_check(_world._weather_effects.spatial_view and _world._weather_effects._rain.visibility_layer == ViewMode.OVERLAY_BIT and _world._weather_effects.layer > view._layer.layer, "Game weather renders above 3D and below the toolbar")
+	_snow_motion_checks(view)
+	await preload("res://tests/painted_view_checks.gd").run(self, _world, _check)
+	var geometry_builds: int = view.view.geometry_builds
+	_world._set_evening(true)
+	view.view.sync()
+	var atmosphere = _world.get_children().filter(func(node): return node.get_script() == Main.Atmosphere)[0]
+	atmosphere._process(0)
+	_check(not atmosphere.visible, "3D evening skips hidden 2D lamp and occlusion work")
+	_check(view.view.geometry_builds == geometry_builds and view.view._sun_energy < 0.4, "Evening updates the in-game light without geometry work")
+	_world._set_weather("clear")
+	_world._set_evening(false)
+	view.view.sync()
+	_check(is_equal_approx(view.view._sun_energy, 0.27) and is_equal_approx(view.view.environment.ambient_light_energy, 0.49) and not view.view.environment.fog_enabled, "Clear daylight is softer without enabling the experimental haze")
+
+	# Like dropping the train on the remove target.
+	var train = _world._trains[0]
+	_world._trains.erase(train)
+	train.queue_free()
+	for i in 4: await process_frame
+	_check(view.mode != ViewMode.CAB, "Losing the followed vehicle leaves the cab")
+
+	toolbar.activate(Action.VIEW_MAP)
+	_check(not _world.in_3d() and toolbar._panel.visible, "The map view restores building after leaving the overview")
+	_check(not _world._weather_effects.spatial_view and _world._weather_effects.layer == 14 and _world._weather_effects._rain.visibility_layer == 1, "Returning to the map restores the original weather layer")
+	_world._set_evening(true)
+	atmosphere._process(0)
+	_check(atmosphere.visible, "Map evening restores its original light decoration")
+	_check(Main.Atmosphere.rear_light_offsets("bus") == [Vector2(-28.5, -8), Vector2(-28.5, 8)] and Main.Atmosphere.rear_light_offsets("car") == [Vector2(-15, -5), Vector2(-15, 3)], "Evening rear-light glow matches bus and car taillight positions")
+	_world._set_evening(false)
+	_world._camera.position = Vector2(-60, 25)
+	_world._camera.zoom = Vector2.ONE * 1.2
+	toolbar.activate(Action.VIEW_3D)
+	_check(not view.preparing and _world.in_3d(), "Unchanged world re-enters 3D at once")
+	toolbar.activate(Action.VIEW_MAP)
+	_check(_world._camera.position == Vector2(-60, 25) and _world._camera.zoom == Vector2.ONE * 1.2, "Map view returns to the same 2D camera")
+	var after := Main.WorldStore.capture(_world)
+	_check(after.tracks == before.tracks and after.roads == before.roads, "Switching views never edits the railway")
+	await _crossing_gate_checks()
+	await preload("res://tests/character_lod_checks.gd").run(self, _check)
+	await preload("res://tests/bus_terminal_view_checks.gd").run(self)
+	await preload("res://tests/garden_view_checks.gd").run(self)
+	await preload("res://tests/playground_view_checks.gd").run(self)
+	await preload("res://tests/boat_view_checks.gd").run(self)
+
+	await preload("res://tests/lamp_checks.gd").view(self, _check)
+	await preload("res://tests/walkway_crossing_view_checks.gd").run(self)
+	await _finish()
+
+
+func _finish() -> void:
+	for player in _world.find_children("*", "AudioStreamPlayer", true, false): player.stop()
+	await create_timer(0.05).timeout
+	_world.queue_free()
+	await process_frame
+	# The audio mixer may still own WAV playback after the players are freed.
+	# Headless process frames alone need not give its real thread a full cycle.
+	await create_timer(0.1).timeout
+	print("Views: %d checks, %d failures" % [_checks, _failures])
+	quit(0 if _failures == 0 else 1)
+
+
+func _crossing_gate_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	var center := Vector2(640, 360)
+	var rail := Vector2.from_angle(0.63)
+	var track := Main.Track.new()
+	track.add_point(center - rail * 500)
+	track.add_point(center + rail * 500)
+	track.finalize()
+	_world._track_layer.add_child(track)
+	_world._tracks.append(track)
+	var roads: Array[PackedVector2Array] = []
+	for i in 2:
+		var at := center + rail * (i * 400 - 200)
+		var axis := rail.rotated(0.5 if i == 0 else -0.8)
+		roads.append(PackedVector2Array([at - axis * 200, at + axis * 200]))
+	_world._roads.replace(roads)
+	for crossing in _world._roads.crossings:
+		crossing.feature.set_process(false)
+		crossing.feature.barrier = 1
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	var view = _world.view_mode.view
+	_check(view.infrastructure.gates.size() == 2, "3D fixture builds both oblique crossings")
+	for crossing in _world._roads.crossings:
+		var feature = crossing.feature
+		var pivots: Array = view.infrastructure.gates[feature.get_instance_id()]
+		for i in 2:
+			var pivot: Node3D = pivots[i]
+			var side := -1 if i == 0 else 1
+			var post: Vector2 = feature.to_global(feature.crossing_post(side))
+			var tip: Vector2 = feature.to_global(feature.crossing_post(side) + feature.barrier_arm(side))
+			var rendered_tip := pivot.to_global(Vector3(1.24, 0, 0))
+			_check(pivot.global_position.distance_to(view.point(post) + Vector3.UP * 0.54) < 0.001
+				and rendered_tip.distance_to(view.point(tip) + Vector3.UP * 0.54) < 0.001,
+				"3D gate posts and full-length closed arms match the rail-parallel 2D geometry")
+		feature.barrier = 0
+		view.infrastructure.sync_gates()
+		_check(pivots.all(func(pivot): return pivot.global_basis.x.normalized().y > 0.99), "Both oblique 3D gates rise vertically")
+		for i in 3: view.infrastructure.sync_gates()
+		# An unchanged input must not rewrite the arm. Nudge both arms off the
+		# vertical and sync idle: a gate that wrote every frame would snap them
+		# back to PI/2, a cached gate leaves the nudged transform alone.
+		for pivot in pivots: pivot.rotation.z = 0.3
+		view.infrastructure.sync_gates()
+		_check(pivots.all(func(p): return is_equal_approx(p.rotation.z, 0.3)), "Idle syncs leave an unchanged open gate unwritten")
+		feature.barrier = 1
+		view.infrastructure.sync_gates()
+		_check(pivots.all(func(pivot): return absf(pivot.global_basis.x.normalized().y) < 0.01), "A closed gate after idle syncs still lowers its arm")
+		feature.barrier = 1
+	view.infrastructure.sync_gates()
+	# A rebuild while a barrier is open bakes that non-zero arm angle into the
+	# freshly created pivots, before any live sync runs.
+	for crossing in _world._roads.crossings:
+		crossing.feature.barrier = 0
+	var gate_builds: int = view.geometry_builds
+	await view.rebuild(_world.world_state)
+	_check(view.geometry_builds > gate_builds, "An open barrier rebuilds the 3D world")
+	for crossing in _world._roads.crossings:
+		var feature = crossing.feature
+		var rebuilt: Array = view.infrastructure.gates[feature.get_instance_id()]
+		_check(rebuilt.size() == 2 and rebuilt.all(func(p): return p.global_basis.x.normalized().y > 0.99),
+			"A rebuild with an open gate creates arms already raised")
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--gate-screenshot="):
+			_world._return_to_railway()
+			await process_frame
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png(arg.trim_prefix("--gate-screenshot="))
+
+
+func _sync_cache_checks(view: ViewMode) -> void:
+	var world_view = view.view
+	var car = _world._cars[0]
+	var rider = car.seats[0].load_item
+	_check(rider != null, "3D sync fixture seats one passenger in a car")
+	if rider == null: return
+	world_view.sync()
+	var car_model: Node3D = world_view.models.get(car.get_instance_id())
+	var rider_model: Node3D = world_view.payloads.get(rider.get_instance_id())
+	_check(car_model != null and rider_model != null, "The 3D view projects the car and its seated passenger")
+	if car_model == null or rider_model == null: return
+	var car_before: Transform3D = car_model.transform
+	var rider_before: Transform3D = rider_model.transform
+	for i in 3: world_view.sync()
+	_check(car_model.transform == car_before and rider_model.transform == rider_before, "Repeated sync at rest keeps vehicle and passenger transforms")
+	car.position += Vector2(12, 0)
+	car.rotation += 0.05
+	world_view.sync()
+	_check(car_model.transform != car_before and rider_model.transform != rider_before, "A moved car and its seated passenger reach the 3D view")
+	var glass: MeshInstance3D = car_model.get_meta("glass")
+	glass.visible = false
+	world_view.sync()
+	_check(not rider_model.visible, "A hidden car window hides its passenger")
+	for i in 2: world_view.sync()
+	glass.visible = true
+	world_view.sync()
+	_check(rider_model.visible, "A restored car window shows its passenger after idle frames")
+	# A wish bubble appears, fades while walking and clears again; idle frames
+	# in between must not freeze the last state.
+	var walker := Main.Cargo.new()
+	walker.character_kind = "person"
+	walker.person_color = Main.TRAIN_COLORS[0]
+	_world._cargo_layer.add_child(walker)
+	_world._cargo.append(walker)
+	walker.position = Vector2(330, 680)
+	walker.set_wish("house")
+	walker.walk_to(Vector2(430, 680), 10.0)
+	world_view.sync()
+	var walker_model: Node3D = world_view.payloads.get(walker.get_instance_id())
+	_check(walker_model != null and is_equal_approx(_bubble_transparency(walker_model), WorldView.WISH_WALK_TRANSPARENCY), "A walking figure has a faded wish bubble")
+	for i in 2: world_view.sync()
+	walker.place(_world._cargo_layer, walker.position, false)
+	world_view.sync()
+	_check(is_equal_approx(_bubble_transparency(walker_model), 0.0), "A figure that stopped walking gets a full wish bubble after idle frames")
+	for i in 2: world_view.sync()
+	walker.walk_to(Vector2(330, 680), 10.0)
+	world_view.sync()
+	_check(is_equal_approx(_bubble_transparency(walker_model), WorldView.WISH_WALK_TRANSPARENCY), "Walking again fades the same bubble after idle frames")
+	walker.place(_world._cargo_layer, walker.position, false)
+	world_view.sync()
+	var bubble_sprite: Sprite3D = null
+	for child in walker_model.get_children():
+		if child.get_meta("wish_bubble", false) and child is Sprite3D:
+			bubble_sprite = child
+	_check(bubble_sprite != null and bubble_sprite.billboard == BaseMaterial3D.BILLBOARD_ENABLED and bubble_sprite.region_enabled, "3D wish bubble is a camera-facing billboard sprite from the shared atlas")
+	walker.set_wish("bus1")
+	walker.journey_wish = "garden"
+	world_view.sync()
+	var badged_model: Node3D = world_view.payloads.get(walker.get_instance_id())
+	_check(walker.wish_spec() == "bus1>garden" and world_view._wish_slots.has("bus1>garden") and badged_model != null, "A transit wish with a final destination gets its own badged billboard slot")
+	walker.wish_compact = true
+	world_view.sync()
+	_check(walker.wish_spec() == "bus1>garden|c" and world_view._wish_slots.has("bus1>garden|c"), "Crowded figures switch to the compact vertical billboard slot")
+	var neighbor := Main.Cargo.new()
+	neighbor.character_kind = "person"
+	_world._cargo_layer.add_child(neighbor)
+	_world._cargo.append(neighbor)
+	neighbor.position = walker.position + Vector2(0, 20)
+	neighbor.set_wish("bus1")
+	neighbor.journey_wish = "garden"
+	_world._refresh_wish_crowding()
+	world_view.sync()
+	var neighbor_model: Node3D = world_view.payloads.get(neighbor.get_instance_id())
+	_check(not walker.wish_hidden and neighbor.wish_hidden and neighbor.wish == "bus1" and neighbor.wish_spec().is_empty() and _bubble_transparency(neighbor_model) < 0.0, "Equal nearby wishes share one bubble without changing the wish or creating a 3D billboard")
+	neighbor.position = walker.position + Vector2(0, 100)
+	_world._refresh_wish_crowding()
+	_check(neighbor.wish_hidden, "Equal wish grouping remains stable within the exit distance")
+	neighbor.position = walker.position + Vector2(0, 109)
+	_world._refresh_wish_crowding()
+	_check(not neighbor.wish_hidden, "Equal wishes separate beyond the exit distance")
+	neighbor.position = walker.position + Vector2(0, 100)
+	_world._refresh_wish_crowding()
+	_check(not neighbor.wish_hidden, "Equal wishes stay separate outside the entry distance")
+	neighbor.set_wish("house")
+	neighbor.position = walker.position + Vector2(30, 0)
+	_world._refresh_wish_crowding()
+	_check(walker.wish_spec().ends_with("|c") and neighbor.wish_spec().ends_with("|c"), "Different wishes side by side use compact clouds")
+	neighbor.position = walker.position + Vector2(0, 20)
+	_world._refresh_wish_crowding()
+	world_view.sync()
+	var left_spec := walker.wish_spec()
+	var right_spec := neighbor.wish_spec()
+	var slot_count: int = world_view._wish_slots.size()
+	_check(left_spec.ends_with("|l") and right_spec.ends_with("|r") and world_view._wish_slot(left_spec) == world_view._wish_slot("bus1>garden|r") and world_view._wish_slot(right_spec) == world_view._wish_slot("house|l") and world_view._wish_slots.size() == slot_count, "Both leaning directions reuse one dotless atlas slot per wish")
+	var left_model: Node3D = world_view.payloads.get(walker.get_instance_id())
+	var right_model: Node3D = world_view.payloads.get(neighbor.get_instance_id())
+	var left_offset := 0.0
+	var right_offset := 0.0
+	for child in left_model.get_children():
+		if child.get_meta("wish_bubble", false) and not child.get_meta("wish_dots", false) and child is Sprite3D: left_offset = child.offset.x
+	for child in right_model.get_children():
+		if child.get_meta("wish_bubble", false) and not child.get_meta("wish_dots", false) and child is Sprite3D: right_offset = child.offset.x
+	_check(left_offset < 0.0 and right_offset > 0.0 and WorldView.WISH_ATLAS_W == 216, "Leaning billboards move in opposite directions with the original atlas width")
+	var left_dots: Sprite3D = null
+	var right_dots: Sprite3D = null
+	for child in left_model.get_children():
+		if child.get_meta("wish_dots", false): left_dots = child
+	for child in right_model.get_children():
+		if child.get_meta("wish_dots", false): right_dots = child
+	_check(left_dots != null and right_dots != null and left_dots.flip_h and not right_dots.flip_h and left_dots.offset.x == 0.0 and right_dots.offset.x == 0.0 and left_dots.billboard == BaseMaterial3D.BILLBOARD_ENABLED, "Separate thought dots remain anchored over each head and point to the correct side")
+	walker.walk_to(walker.position + Vector2(100, 0), 10.0)
+	world_view.sync()
+	_check(is_equal_approx(left_dots.transparency, WorldView.WISH_WALK_TRANSPARENCY) and is_equal_approx(_bubble_transparency(left_model), left_dots.transparency), "Walking fades the separate thought dots with their cloud")
+	walker.place(_world._cargo_layer, walker.position, false)
+
+	neighbor.position = walker.position + Vector2(24, 20)
+	_world._refresh_wish_crowding()
+	_check(walker.wish_side == "l" and neighbor.wish_side == "r", "Sideways layout stays stable within the directional hysteresis band")
+	neighbor.position = walker.position + Vector2(27, 20)
+	_world._refresh_wish_crowding()
+	_check(walker.wish_compact and neighbor.wish_compact, "A clearly horizontal neighbor selects compact layout")
+	neighbor.position = walker.position + Vector2(20, 24)
+	_world._refresh_wish_crowding()
+	_check(walker.wish_compact and neighbor.wish_compact, "Compact layout stays stable within the directional hysteresis band")
+	neighbor.position = walker.position + Vector2(20, 27)
+	_world._refresh_wish_crowding()
+	_check(walker.wish_side == "l" and neighbor.wish_side == "r", "A clearly vertical neighbor selects sideways layout")
+	neighbor.position = walker.position + Vector2(0, -20)
+	_world._refresh_wish_crowding()
+	_check(walker.wish_side == "l" and neighbor.wish_side == "r", "The same neighbor keeps the chosen sides across a vertical crossing")
+	_world._cargo.erase(neighbor)
+	neighbor.queue_free()
+	walker.wish_side = ""
+	walker.wish_compact = false
+	walker.journey_wish = ""
+	walker.set_wish("")
+	world_view.sync()
+	var train = _world._trains[0]
+	train.set_stopped(true)
+	var locomotive = train.cars[0]
+	var locomotive_model: Node3D = world_view.models.get(locomotive.get_instance_id())
+	var locomotive_before: Transform3D = locomotive_model.transform
+	for i in 2: world_view.sync()
+	_check(locomotive_model.transform == locomotive_before, "A standing train keeps its 3D transform on idle syncs")
+	train._head += 6.0
+	train._place_cars()
+	world_view.sync()
+	_check(locomotive_model.transform != locomotive_before, "A moved locomotive reaches the 3D view after idle syncs")
+	# Leave no seated figure behind: a later scenario frees this car.
+	car.seats[0].load_item = null
+	rider.get_parent().remove_child(rider)
+	_world._cargo.erase(rider)
+	rider.queue_free()
+	world_view.sync()
+
+
+func _bubble_transparency(model: Node3D) -> float:
+	for child in model.get_children():
+		if child.get_meta("wish_bubble", false) and child is GeometryInstance3D:
+			return child.transparency
+	return -1.0
+
+
+func _overview_focus_checks(view: ViewMode) -> void:
+	var map_position: Vector2 = _world._camera.position
+	var map_zoom: Vector2 = _world._camera.zoom
+	var original_generated: bool = _world._landscape.generated
+	var original_cells: Dictionary = _world._landscape.cells.duplicate()
+	_world._landscape.generated = true
+	_world._landscape.cells[Vector2i(5000, -4000)] = "forest"
+	var bounds: Rect2 = _world._scene_bounds(false)
+	var snapshot := Main.WorldStore.capture(_world)
+	view._focus = Vector3(500, 0, -300)
+	view._distance = 7
+	view._yaw = 0.73
+	var home: Vector2 = _world._toolbar._home.get_global_rect().get_center()
+	_touch(9, true, home)
+	_touch(9, false, home)
+	_check(view.mode == ViewMode.LANDSCAPE and is_equal_approx(view._yaw, 0.73) and Vector2(view._focus.x, view._focus.z).distance_to(bounds.get_center() * ViewMode.View.SCALE) < 0.01, "Native touch on the target centres construction in 3D, retaining yaw and excluding generated distant forest")
+	_check(_overview_fits(view, bounds), "Perspective fit includes the ground and roofs outside the toolbar and vehicle selector")
+	var fitted: float = view._distance
+	_tap(home)
+	_check(is_equal_approx(view._distance, fitted), "Repeated target clicks keep a stable overview")
+	_check(_world._camera.position == map_position and _world._camera.zoom == map_zoom and Main.WorldStore.capture(_world) == snapshot, "3D focus changes neither the map camera nor the saved construction")
+	var original_size := root.size
+	root.size = Vector2i(480, 800)
+	await process_frame
+	await process_frame
+	view._yaw = -1.2
+	_world._return_to_railway()
+	_check(_overview_fits(view, bounds), "A rotated construction also fits a portrait viewport")
+	root.size = original_size
+	await process_frame
+	await process_frame
+	_world._landscape.generated = original_generated
+	_world._landscape.cells = original_cells
+	# The fit may exceed the ordinary gesture limit in a genuinely large world.
+	var original_roads: Array = _world._roads.paths.duplicate()
+	_world._roads.paths.append(PackedVector2Array([Vector2(-12000, -4000), Vector2(14000, 5000)]))
+	_world._return_to_railway()
+	_check(view._distance > 150 and _overview_fits(view, _world._scene_bounds(not original_generated)), "A large built world fits beyond the ordinary zoom range and far plane")
+	var large_distance: float = view._distance
+	_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, Vector2(640, 380))
+	_check(is_equal_approx(view._distance, large_distance / 0.9), "Zooming out after a large fit continues smoothly without snapping to the old limit")
+	_world._roads.paths.assign(original_roads)
+	_world._return_to_railway()
+
+
+func _overview_fits(view: ViewMode, bounds: Rect2) -> bool:
+	var size := root.get_visible_rect().size
+	var top: float = _world._toolbar._home.get_global_rect().end.y
+	var bottom: float = view._cab_picker._selector.get_global_rect().position.y
+	var free := Rect2(0, top, size.x, bottom - top)
+	for x in [bounds.position.x, bounds.end.x]:
+		for z in [bounds.position.y, bounds.end.y]:
+			for height in [0.0, 4.5]:
+				var point := ViewMode.View.point(Vector2(x, z), height)
+				if not view.view.camera.is_position_in_frustum(point): return false
+				var screen: Vector2 = view.view.camera.unproject_position(point) * size / Vector2(view.viewport.size)
+				if not free.has_point(screen): return false
+	return true
+
+
+## Brake lights and blinkers on the shared LOD models the game draws (the boxes
+## above are the fallback look): on every level they sit at the rear corners and
+## the body's sides, stay lit while the level changes and hide with the model from
+## its own cab.
+func _lamp_lod_checks() -> void:
+	var car = _world._cars[0]
+	var bus = _world._cars[1]
+	var lod_view := WorldView.new()
+	lod_view.model_lod_enabled = true
+	_world.add_child(lod_view)
+	await lod_view.rebuild(_world.world_state)
+	var kept := [car.stopped, bus.stopped]
+	for vehicle in [car, bus]:
+		vehicle.stopped = false
+		vehicle.junction_held = true
+		vehicle.signal_side = -1 if vehicle == car else 1
+	_world._traffic._sim_time = 0.0
+	lod_view.sync()
+	var placed := true
+	var lit := true
+	var levels := true
+	for vehicle in [car, bus]:
+		var model: Node3D = lod_view.models[vehicle.get_instance_id()]
+		var lamps: Node3D = model.get_meta("lamps")
+		var part: MeshInstance3D = model.get_child(0)
+		for lod in 3:
+			lod_view.camera.position = model.position + Vector3(0, 0.6, ([2.5, 7.0, 60.0] if vehicle == bus else [2.0, 4.5, 40.0])[lod])
+			lod_view.camera.look_at(model.position + Vector3(0, 0.2, 0))
+			lod_view.model_lod.update(720, true)
+			levels = levels and model.get_meta("lod_level") == lod
+			var body: AABB = part.transform * part.mesh.get_aabb()
+			for lamp in lamps.get_child(0).get_children():
+				var size: Vector3 = lamp.mesh.size
+				placed = placed and absf(lamp.position.x - body.position.x) < 0.04 and absf(lamp.position.z) + size.z * 0.5 <= body.end.z + 0.01 and absf(lamp.position.z) > size.z * 0.5 and lamp.position.y > body.position.y and lamp.position.y < body.end.y
+			var side: Node3D = lamps.get_child(1 if vehicle == car else 2)
+			for lamp in side.get_children():
+				placed = placed and absf(absf(lamp.position.x) - body.end.x) < 0.06 and absf(absf(lamp.position.z) - body.end.z) < 0.08 and signf(lamp.position.z) == (-1.0 if vehicle == car else 1.0)
+			lit = lit and lamps.get_children().map(func(group): return group.visible) == ([true, true, false] if vehicle == car else [true, false, true])
+	_check(model_lod_ok(lod_view, [car, bus]) and levels, "Cars and buses use the shared LOD models, checked at levels 0, 1 and 2")
+	_check(placed, "On the LOD models the brake lamps sit at the rear corners and the blinkers on the turning side, at every level")
+	_check(lit, "The lamps of the LOD models stay lit while the level changes")
+	lod_view.set_cab_subject(car.get_instance_id())
+	var hidden: bool = (lod_view.models[car.get_instance_id()].get_meta("lamps").get_child(0).get_children() + lod_view.models[car.get_instance_id()].get_meta("lamps").get_child(1).get_children()).all(func(lamp): return lamp.layers == 2)
+	var others: bool = lod_view.models[bus.get_instance_id()].get_meta("lamps").get_child(0).get_children().all(func(lamp): return lamp.layers == 1)
+	lod_view.set_cab_subject(0)
+	_check(hidden and others, "The lamps hide with the model from its own cab, other vehicles keep theirs")
+	for i in 2:
+		[car, bus][i].junction_held = false
+		[car, bus][i].signal_side = 0
+		[car, bus][i].stopped = kept[i]
+	lod_view.queue_free()
+	await process_frame
+
+
+func model_lod_ok(lod_view, vehicles: Array) -> bool:
+	return vehicles.all(func(vehicle): return lod_view.models[vehicle.get_instance_id()].has_meta("lod_level"))
+
+
+func _vehicle_drive_checks(view: ViewMode) -> void:
+	var picker = view._cab_picker
+	var train = _world._trains[0]
+	var head: int = train.cars[0].get_instance_id()
+	var car = _world._cars[0]
+	var bus = _world._cars[1]
+	train.set_stopped(true)
+	view.set_mode(ViewMode.CAB, head)
+	var direction: float = train._dir
+	var target: Vector2 = picker._drive.get_global_rect().get_center()
+	_check(picker.has_drive() and picker._drive.icon_name == "play", "A parked train exposes the triangle action in its cab")
+	_check(not picker._selector.get_global_rect().intersects(picker._drive.get_global_rect()) and not picker._drive.get_global_rect().intersects(view._look_reset.get_global_rect()), "Vehicle picture, drive button and forward view occupy separate targets")
+	_touch(12, true, target)
+	_touch(12, false, target)
+	_check(not train.stopped and train._dir == direction and picker._drive.icon_name == "stop", "Touch starts the selected train in its existing direction and exposes the square")
+	var before_head: float = train._head
+	train._process(0.2)
+	_check(not is_equal_approx(train._head, before_head), "The started train really moves in the shared simulation")
+	_tap(target)
+	before_head = train._head
+	train._process(0.2)
+	_check(train.stopped and is_equal_approx(train._head, before_head) and _world.world_state.read_train(train.get_instance_id()).stopped, "The square stops the train in the shared state without stopping the world")
+	view.set_mode(ViewMode.LANDSCAPE)
+	_tap(picker._drive.get_global_rect().get_center())
+	_check(not train.stopped and view.mode == ViewMode.LANDSCAPE, "The same drive control works in the overview without entering a cab")
+	for vehicle in [car, bus]:
+		var id: int = vehicle.get_instance_id()
+		vehicle.stopped = true
+		view.set_mode(ViewMode.CAB, id)
+		_touch(13, true, picker._drive.get_global_rect().get_center())
+		_touch(13, false, picker._drive.get_global_rect().get_center())
+		_check(not vehicle.stopped and picker._drive.icon_name == "stop" and view.subject_id == id, "The triangle starts the selected %s" % vehicle.kind)
+		_tap(picker._drive.get_global_rect().get_center())
+		_check(vehicle.stopped and not train.stopped and not _world.simulation_paused, "The square parks only the selected %s" % vehicle.kind)
+	bus.stopped = false
+	bus.dwell_remaining = 3.0
+	view._process(0)
+	_check(picker._drive.icon_name == "play", "A bus waiting at its stop offers departure")
+	_tap(picker._drive.get_global_rect().get_center())
+	_check(not bus.stopped and bus.dwell_remaining == 0 and bus.waiting_stop == null, "Bus departure uses the shared command and clears its station wait")
+	# A car held at a junction lights its brake lamps and the blinker of its turn;
+	# lamps of every vehicle share the same two materials and only change visibility.
+	for vehicle in [car, bus]:
+		vehicle.stopped = false
+		vehicle.junction_held = true
+		vehicle.signal_side = -1 if vehicle == car else 1
+	_world._traffic._sim_time = 0.0
+	view.view.sync()
+	var car_lamps: Node3D = view.view.models[car.get_instance_id()].get_meta("lamps")
+	var bus_lamps: Node3D = view.view.models[bus.get_instance_id()].get_meta("lamps")
+	var lit := func(lamps: Node3D): return lamps.get_children().map(func(group): return group.visible)
+	var shared: bool = car_lamps.get_child(0).get_child(0).material_override == bus_lamps.get_child(0).get_child(0).material_override and car_lamps.get_child(1).get_child(0).material_override == bus_lamps.get_child(2).get_child(0).material_override
+	_check(lit.call(car_lamps) == [true, true, false] and lit.call(bus_lamps) == [true, false, true] and shared, "Waiting at a junction lights the brake lamps and the blinker of the turn, from shared materials")
+	_world._traffic._sim_time = car.BLINK_PERIOD * 0.8
+	view.view.sync()
+	_check(lit.call(car_lamps) == [true, false, false], "The blinker blinks while the brake lamps stay lit")
+	for vehicle in [car, bus]:
+		vehicle.junction_held = false
+		vehicle.signal_side = 0
+	view.view.sync()
+	_check(lit.call(car_lamps) == [car.braking(), false, false] and lit.call(bus_lamps) == [bus.braking(), false, false], "Lamps go out when the car no longer waits at the junction")
+	car.stopped = false
+	car.waiting = true
+	car.speed = 0
+	view.set_mode(ViewMode.CAB, car.get_instance_id())
+	_check(picker._drive.icon_name == "stop", "A car blocked by traffic still offers a manual stop, not forced departure")
+	_tap(picker._drive.get_global_rect().get_center())
+	_check(car.stopped and car.waiting, "Manual stop does not clear traffic's waiting decision")
+	car.waiting = false
+	# Snapshot the requested action, not a toggle of the state at release time.
+	target = picker._drive.get_global_rect().get_center()
+	_touch(14, true, target)
+	car.stopped = false
+	view._process(0)
+	_touch(14, false, target)
+	_check(not car.stopped, "A captured departure never becomes a stop when state changes under the finger")
+	car.stopped = true
+	view._process(0)
+	var look: float = view._look_yaw
+	_touch(14, true, target)
+	_drag(14, target + Vector2(30, 0), Vector2(30, 0))
+	_touch(14, false, target + Vector2(30, 0))
+	_check(car.stopped and view._look_yaw == look, "Dragging away cancels the drive action without steering behind the button")
+	_touch(14, true, target)
+	_touch(15, true, Vector2(10, 220))
+	_touch(15, false, Vector2(10, 220))
+	_touch(14, false, target)
+	_check(car.stopped, "A second finger anywhere cancels a held drive action")
+	_world.set_simulation_paused(true)
+	_touch(14, true, target)
+	_touch(14, false, target)
+	_check(not _world.simulation_paused and car.stopped, "The first paused touch only resumes the game, never the vehicle")
+	bus.stopped = true
+	_touch(14, true, target)
+	view.set_mode(ViewMode.CAB, bus.get_instance_id())
+	_touch(14, false, picker._drive.get_global_rect().get_center())
+	_check(car.stopped and bus.stopped, "Changing the selected cab cancels the old vehicle's held action")
+	view.set_mode(ViewMode.CAB, car.get_instance_id())
+	target = picker._drive.get_global_rect().get_center()
+	_touch(14, true, target)
+	_world._cars.erase(car)
+	_touch(14, false, target)
+	_check(car.stopped and not picker.has_drive(), "A removed vehicle cannot receive a stale drive request")
+	_world._cars.insert(0, car)
+	train.set_stopped(false)
+	view.set_mode(ViewMode.CAB, head)
+	await process_frame
+
+
+func _chase_and_turn_checks(view: ViewMode) -> void:
+	var train = _world._trains[0]
+	var id: int = train.cars[0].get_instance_id()
+	view.set_mode(ViewMode.CAB, id)
+	await process_frame
+	await process_frame
+	_check(view._chase_button.is_visible_in_tree() and view._turn_button.is_visible_in_tree() and not view._turn_button.get_global_rect().intersects(view._chase_button.get_global_rect()) and not view._chase_button.get_global_rect().intersects(view._look_reset.get_global_rect()), "Cab bar shows separate turn, camera and look-reset buttons")
+	_check(not _world.chase_camera and view._chase_button.icon_name == "view_chase", "The camera button first leads behind the vehicle")
+	_tap(view._chase_button.get_global_rect().get_center())
+	view._process(0.3)
+	var frame: Transform3D = view.view.pose_frame(view.current_vehicle())
+	_check(_world.chase_camera and view._chase_button.icon_name == "view_cab" and view.view.camera.position.distance_to(frame.origin) > 2.0, "Third person puts the camera behind the vehicle")
+	_check(view.view.models.has(id) and view.view.models[id].get_children().all(func(part): return not part is VisualInstance3D or part.layers == 1), "The own vehicle is visible from behind")
+	_chase_bridge_checks(view)
+	var direction: float = train._dir
+	_tap(view._turn_button.get_global_rect().get_center())
+	_check(train._dir == -direction and train._speed == 0.0, "The turn button reverses the train")
+	_tap(view._chase_button.get_global_rect().get_center())
+	view._process(0.3)
+	_check(not _world.chase_camera and view.view.camera.position.distance_to(view.view.pose_frame(view.current_vehicle()).origin) < 2.0, "The camera button returns to the cab")
+
+
+func _chase_bridge_checks(view: ViewMode) -> void:
+	var train = _world._trains[0]
+	var motion: Dictionary = train.capture_motion()
+	var infrastructure = view.view.infrastructure
+	var saved_spans: Dictionary = infrastructure.rail_spans
+	var saved_profiles: Dictionary = infrastructure._profiles
+	var track_id: int = train.track.get_instance_id()
+	var length: float = train.track.length()
+	# Use the real rail envelope and moving-vehicle poses, without changing the
+	# saved world or rebuilding the presentation just to exercise the camera.
+	infrastructure.rail_spans = saved_spans.duplicate()
+	infrastructure.rail_spans[track_id] = [{"center": length * 0.5, "half": length * 0.08, "height": infrastructure.RAIL_HEIGHT, "ramp": infrastructure.RAIL_RAMP}]
+	infrastructure._profiles = saved_profiles.duplicate()
+	infrastructure._profiles.erase([true, track_id])
+	view.chase_turn_rate = 0.0  # Geometry is checked rigidly; smoothing has its own check below.
+	var expected_position := Vector3.ZERO
+	var expected_direction := Vector3.ZERO
+	var slopes := Vector2i.ZERO
+	for facing in [1.0, -1.0]:
+		var stable := true
+		for fraction in [0.05, 0.2, 0.35, 0.45, 0.5, 0.55, 0.65, 0.8, 0.95]:
+			train.restore_parked(length * fraction, facing, facing, train._car_spacing)
+			view._snap = fraction == 0.05
+			view._update_camera(1.0 / 60)
+			var frame: Transform3D = view.view.pose_frame(view.current_vehicle())
+			var position: Vector3 = frame.affine_inverse() * view.view.camera.position
+			var direction: Vector3 = frame.basis.inverse() * -view.view.camera.basis.z
+			if fraction == 0.05 and facing == 1.0:
+				expected_position = position
+				expected_direction = direction
+			stable = stable and position.distance_to(expected_position) < 0.005 and direction.dot(expected_direction) > 0.999
+			if frame.basis.x.y > 0.01: slopes.x += 1
+			if frame.basis.x.y < -0.01: slopes.y += 1
+		_check(stable, "Chase camera keeps its locomotive-relative position and viewing direction across both bridge ramps, facing " + str(facing))
+	_check(slopes.x > 0 and slopes.y > 0 and expected_position.x < -2.0 and expected_position.y > 2.5 and expected_direction.x > 0.9, "Bridge camera fixture covers climbing and descending, looking ahead with clearance above following wagons")
+	view._look_yaw = 0.6
+	view._look_pitch = 0.25
+	var orbit_stable := true
+	for fraction in [0.05, 0.35, 0.65]:
+		train.restore_parked(length * fraction, 1, 1, train._car_spacing)
+		view._update_camera(1.0 / 60)
+		var frame: Transform3D = view.view.pose_frame(view.current_vehicle())
+		var position: Vector3 = frame.affine_inverse() * view.view.camera.position
+		var direction: Vector3 = frame.basis.inverse() * -view.view.camera.basis.z
+		if fraction == 0.05:
+			expected_position = position
+			expected_direction = direction
+		orbit_stable = orbit_stable and position.distance_to(expected_position) < 0.005 and direction.dot(expected_direction) > 0.999
+	_check(orbit_stable and view._look_yaw == 0.6 and view._look_pitch == 0.25, "Looking around remains relative to the locomotive while crossing bridge ramps")
+	view._look_yaw = 0.0
+	view._look_pitch = 0.0
+	# Smoothing: after the vehicle's heading jumps, the view swings round over several frames.
+	view.chase_turn_rate = 3.0
+	train.restore_parked(length * 0.05, 1, 1, train._car_spacing)
+	view._snap = true
+	view._update_camera(1.0 / 60)
+	var before: Vector3 = -view.view.camera.basis.z
+	train.restore_parked(length * 0.05, -1, -1, train._car_spacing)
+	view._update_camera(1.0 / 60)
+	var first: Vector3 = -view.view.camera.basis.z
+	for i in 120: view._update_camera(1.0 / 60)
+	var settled: Vector3 = -view.view.camera.basis.z
+	var turned: Vector3 = view.view.pose_frame(view.current_vehicle()).basis.x
+	_check(first.dot(before) > 0.9 and settled.dot(before) < 0.0 and settled.dot(turned) > 0.9, "The chase camera swings round gradually after the vehicle turns, then settles behind it")
+	infrastructure.rail_spans = saved_spans
+	infrastructure._profiles = saved_profiles
+	train.restore_motion(motion)
+	view._snap = true
+	view.reset_look()
+
+
+func _cab_picker_checks(view: ViewMode) -> void:
+	var picker = view._cab_picker
+	var head: int = _world._trains[0].cars[0].get_instance_id()
+	var car = _world._cars[0]
+	var bus = _world._cars[1]
+	var car_id: int = car.get_instance_id()
+	var bus_id: int = bus.get_instance_id()
+	_touch(4, true, picker._selector.get_global_rect().get_center())
+	_touch(4, false, picker._selector.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(picker.opened and view.subject_id == head and not _world.simulation_paused, "A touch opens vehicle pictures directly in the cab without pausing traffic")
+	_check(picker._buttons.size() == 3 and picker._buttons[car_id].vehicle_color == car.color and picker._buttons[bus_id].vehicle_kind == "bus" and picker._buttons[head].chosen, "Picker shows real colours, vehicle types and the current cab, excluding wagons")
+	var buttons: Array = picker._buttons.values().map(func(button): return button.get_instance_id())
+	_world._traffic.step(0.25)
+	view._process(0.3)
+	_check(picker._buttons.values().map(func(button): return button.get_instance_id()) == buttons, "Driving refreshes neither the picture buttons nor their stable order")
+	var snapshot := Main.WorldStore.capture(_world)
+	var point: Vector2 = picker._buttons[car_id].get_global_rect().get_center()
+	_touch(4, true, point)
+	_touch(4, false, point)
+	_check(view.mode == ViewMode.CAB and view.subject_id == car_id and not picker.opened and picker._selector.vehicle_color == car.color, "A picture switches directly from the locomotive to that car")
+	_check(Main.WorldStore.capture(_world) == snapshot, "Choosing a cab changes neither traffic nor the saved world")
+	_tap(picker._selector.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_tap(picker._buttons[bus_id].get_global_rect().get_center())
+	_check(view.subject_id == bus_id and not picker.opened and view._subject_kind == "bus", "Mouse selection switches directly from a car to the bus")
+	_tap(picker._selector.get_global_rect().get_center())
+	var look: float = view._look_yaw
+	_touch(5, true, Vector2(8, 220))
+	_touch(5, false, Vector2(8, 220))
+	_check(not picker.opened and view.subject_id == bus_id and view._look_yaw == look, "Outside dismissal never turns the camera or changes vehicles")
+	_tap(picker._selector.get_global_rect().get_center())
+	var escape := InputEventKey.new()
+	escape.pressed = true
+	escape.keycode = KEY_ESCAPE
+	escape.physical_keycode = KEY_ESCAPE
+	root.push_input(escape, true)
+	_check(not picker.opened and view.mode == ViewMode.CAB, "Escape closes the picker before leaving 3D")
+	_tap(picker._selector.get_global_rect().get_center())
+	_tap(_world._toolbar._pause.get_global_rect().get_center())
+	_check(_world.simulation_paused and not picker.opened, "The game pause button still acts on the first click while the picker is open")
+	_touch(5, true, picker._selector.get_global_rect().get_center())
+	_touch(5, false, picker._selector.get_global_rect().get_center())
+	_check(not _world.simulation_paused and not picker.opened, "The first touch on a paused picker button only resumes play")
+	_touch(8, true, picker._selector.get_global_rect().get_center())
+	view._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_check(picker._pointer == -2 and view._touches.is_empty(), "Losing focus cancels a held selector even before the popover opens")
+	_touch(8, true, picker._selector.get_global_rect().get_center())
+	_touch(8, false, picker._selector.get_global_rect().get_center())
+	_check(picker.opened, "The selector accepts a fresh touch after focus loss")
+	picker.close()
+	# The stale button may emit before the next membership refresh.
+	_tap(picker._selector.get_global_rect().get_center())
+	_world._cars.erase(car)
+	car.queue_free()
+	picker._choose(car_id)
+	_check(view.subject_id == bus_id and picker.opened and not picker._buttons.has(car_id), "A removed vehicle cannot be entered through a stale choice")
+	picker.close()
+	# Exercise a full road fleet without constructing extra simulation vehicles.
+	var fleet: Array = []
+	for i in 31:
+		var pose := Main.WorldState.VehiclePose.new()
+		pose.id = 1000 + i
+		pose.kind = "car"
+		pose.color = Color.from_hsv(float(i) / 31, 0.5, 0.8)
+		fleet.append(pose)
+	for pose in _world.world_state.read_vehicles():
+		if pose.kind in ["bus", "locomotive"]: fleet.append(pose)
+	view.set_process(false)
+	picker.sync(fleet, bus_id, false)
+	picker.open()
+	await process_frame
+	await process_frame
+	picker._scroll.scroll_vertical = 0
+	await process_frame
+	var first: Vector2 = picker._buttons[1000].get_global_rect().get_center()
+	_touch(6, true, first)
+	_drag(6, first - Vector2(0, 100), Vector2(0, -100))
+	_touch(6, false, first - Vector2(0, 100))
+	_check(picker.opened and picker._scroll.scroll_vertical > 0 and view.subject_id == bus_id and view._touches.is_empty(), "Dragging the fleet scrolls its pictures without choosing a cab or steering behind it")
+	picker.layout(Vector2(320, 360), Rect2(46, 292, 96, 48), 1)
+	await process_frame
+	await process_frame
+	_check(Rect2(0, 0, 320, 360).encloses(picker._panel.get_global_rect()) and picker._grid.columns == 2, "A full fleet remains inside a narrow screen with scrolling rows")
+	picker.close()
+	view.set_process(true)
+	view.set_mode(ViewMode.CAB, head)
+	view.view.sync()
+
+
+func _moving_car_checks(view: ViewMode) -> void:
+	view.set_mode(ViewMode.LANDSCAPE)
+	var car = _world._cars[0]
+	var id: int = car.get_instance_id()
+	var center: Vector3 = view.view.models[id].position + Vector3.UP * 0.5
+	view.view.camera.position = center + Vector3(0, 7, 0.01)
+	view.view.camera.look_at(center)
+	var screen: Vector2 = view.view.camera.unproject_position(center)
+	screen = screen * (view.container.size * view.container.scale) / Vector2(view.viewport.size)
+	_touch(7, true, screen)
+	var old: Vector2 = car.position
+	for i in 4: _world._traffic.step(0.25)
+	view.view.sync()
+	_check(car.position.distance_to(old) > 35, "Moving selection fixture really drives away while the finger is down")
+	_touch(7, false, screen)
+	_check(view.mode == ViewMode.CAB and view.subject_id == id, "A short touch enters the car originally under the finger even after it moved away")
+	view.set_mode(ViewMode.LANDSCAPE)
+	center = view.view.models[id].position + Vector3.UP * 0.5
+	view.view.camera.position = center + Vector3(0, 7, 0.01)
+	view.view.camera.look_at(center)
+	screen = view.view.camera.unproject_position(center) * (view.container.size * view.container.scale) / Vector2(view.viewport.size)
+	_mouse(MOUSE_BUTTON_LEFT, true, screen)
+	for i in 3: _world._traffic.step(0.25)
+	view.view.sync()
+	_mouse(MOUSE_BUTTON_LEFT, false, screen)
+	_check(view.mode == ViewMode.CAB and view.subject_id == id, "Mouse clicks also retain the intended moving vehicle")
+
+
+## Cab heading: a road vehicle reports where it will point shortly, and the
+## camera spring eases toward it instead of snapping.
+func _cab_heading_checks(view: ViewMode) -> void:
+	var state = _world.world_state
+	var car = _world._cars[0]
+	var id: int = car.get_instance_id()
+	_check(is_nan(state.read_heading_ahead(_world._trains[0].cars[0].get_instance_id(), 0.4)) and is_nan(state.read_heading_ahead(-1, 0.4)), "Rail vehicles and unknown ids report no look-ahead heading")
+	var old_turn: Dictionary = car.turn
+	var old_curve = car.turn_curve
+	var old_speed: float = car.speed
+	# A quarter turn of radius 40 turning right (screen clockwise), 1 unit apart.
+	var curve := Curve2D.new()
+	curve.bake_interval = 1
+	var center: Vector2 = car.position + Vector2(0, 40)
+	for i in 13: curve.add_point(center + Vector2.from_angle(-PI * 0.5 + PI * 0.5 * i / 12.0) * 40.0)
+	car.turn_curve = curve
+	car.turn = {"distance": 0.0, "road": car.road}
+	var parent_turn: float = car.global_rotation - car.rotation
+	var start: float = curve.sample_baked_with_rotation(0.0).get_rotation() + parent_turn
+	var finish: float = curve.sample_baked_with_rotation(curve.get_baked_length()).get_rotation() + parent_turn
+	_check(is_equal_approx(car.heading_ahead(0.0), car.global_rotation), "No distance ahead is the car's own heading")
+	var short: float = car.heading_ahead(10.0)
+	var long: float = car.heading_ahead(30.0)
+	_check(absf(angle_difference(start, short)) > 0.05 and absf(angle_difference(start, long)) > absf(angle_difference(start, short)), "Inside a turn the heading ahead swings progressively toward the exit")
+	_check(absf(angle_difference(finish, car.heading_ahead(500.0))) < 0.02, "Far ahead the heading is the one the turn leaves with")
+	car.turn = {"distance": curve.get_baked_length() - 3.0, "road": car.road}
+	_check(absf(angle_difference(finish, car.heading_ahead(20.0))) < 0.02, "Past the end of the turn the heading stays at the exit heading")
+	car.speed = 40.0
+	car.turn = {"distance": 5.0, "road": car.road}
+	_check(is_finite(state.read_heading_ahead(id, 0.4)) and absf(angle_difference(car.heading_ahead(16.0), state.read_heading_ahead(id, 0.4))) < 1e-6, "The world state reads the heading a given driving time ahead")
+	car.turn = old_turn
+	car.turn_curve = old_curve
+	car.speed = old_speed
+	# The spring: smooth start, no overshoot, short way round, any step length.
+	var response: float = view.cab_look_ahead_response
+	var rest: Vector2 = view._spring(0.0, 1.0, 0.0, 1.0 / 60.0, true, response)
+	_check(rest.x > 0.0 and rest.y < 0.5, "A jump in the target starts a gentle swing instead of snapping")
+	var spring := Vector2(0.0, 0.0)
+	var overshoot := false
+	for i in 240:
+		spring = view._spring(spring.x, 1.2, spring.y, 1.0 / 60.0, true, response)
+		overshoot = overshoot or spring.x > 1.2 + 1e-6
+	_check(absf(spring.x - 1.2) < 0.01 and not overshoot, "The spring settles on the target without overshooting")
+	var across: Vector2 = view._spring(3.0, -3.0, 0.0, 1.0 / 60.0, true, response)
+	_check(absf(angle_difference(3.0, across.x)) < 0.3 and across.x > 2.99, "The spring turns the short way across the half-turn")
+	var coarse: Vector2 = view._spring(0.0, 1.0, 0.0, 0.1, true, response)
+	var fine := Vector2(0.0, 0.0)
+	for i in 10: fine = view._spring(fine.x, 1.0, fine.y, 0.01, true, response)
+	_check(absf(coarse.x - fine.x) < 0.01 and absf(coarse.y - fine.y) < 0.05, "The spring gives the same result for one long and many short steps")
+	var still: Vector2 = view._spring(0.4, 1.0, 0.2, 0.0, true, response)
+	_check(still == Vector2(0.4, 0.2), "A zero-length step changes nothing")
+
+
+func _snow_motion_checks(view: ViewMode) -> void:
+	var fx = _world._weather_effects
+	_world._set_weather("snow")
+	fx._process(1)
+	view._update_camera(0)
+	var snow = fx._spatial_snow
+	_check(is_instance_valid(snow) and snow.visible and not fx._snow.visible and snow.multimesh.instance_count == Main.Weather.SNOW_COUNT, "3D snow replaces the flat overlay with the same fixed flake budget")
+	var camera: Camera3D = view.view.camera
+	var original: Transform3D = camera.global_transform
+	var points: PackedVector3Array = snow._points.duplicate()
+	camera.global_position += Vector3(0.1, 0, 0)
+	fx.sync_spatial_snow(camera, 0)
+	var checked := 0
+	var anchored := true
+	for i in points.size():
+		if (points[i] - camera.global_position).abs().x < snow.EXTENT.x - 0.1:
+			checked += 1
+			anchored = anchored and snow._points[i].is_equal_approx(points[i])
+	_check(checked > 0 and anchored, "Driving past flakes does not drag world positions along with the vehicle")
+	points = snow._points.duplicate()
+	var screen_before := camera.unproject_position(points[0])
+	camera.rotate_y(0.3)
+	fx.sync_spatial_snow(camera, 0)
+	_check(snow._points == points and not camera.unproject_position(points[0]).is_equal_approx(screen_before), "Looking sideways changes flake projection while their world positions stay fixed")
+	fx.sync_spatial_snow(camera, 0.05)
+	_check(snow._points[0] != points[0], "Unpaused snow falls independently of camera movement")
+	_world.set_simulation_paused(true)
+	points = snow._points.duplicate()
+	fx._process(0.1)
+	fx.sync_spatial_snow(camera, 0.1)
+	_check(snow._points == points, "Pause freezes world-space flakes")
+	_world.set_simulation_paused(false)
+	camera.global_position += Vector3(12000, -500, 3000)
+	fx.sync_spatial_snow(camera, 0)
+	var bounded := true
+	for point in snow._points: bounded = bounded and snow.multimesh.custom_aabb.has_point(point)
+	_check(bounded and snow.multimesh.instance_count == Main.Weather.SNOW_COUNT, "A distant cab jump recycles the same bounded flakes without growing the effect")
+	camera.global_transform = original
+	var subject := view.subject_id
+	view.set_mode(ViewMode.MAP)
+	_check(fx._snow.visible and not snow.visible, "Returning to the map restores 2D snow and hides spatial flakes")
+	view.set_mode(ViewMode.CAB, subject)
+	_world._set_weather("clear")
+	fx._process(1)
+	_check(not snow.visible and not fx.visible, "Clear weather stops drawing both kinds of snow")
+
+
+func _picking_checks(view: ViewMode) -> void:
+	var train = _world._trains[0]
+	var head: int = train.cars[0].get_instance_id()
+	var center: Vector3 = view.view.models[head].position + Vector3.UP * 0.7
+	var screen: Vector2 = view.view.camera.unproject_position(center)
+	_check(ViewMode.VehiclePick.pick(view.view, screen) == head, "Ray picking finds the displayed locomotive")
+	_touch(0, true, screen)
+	_touch(0, false, screen)
+	_check(view.mode == ViewMode.CAB and view.subject_id == head, "A touch tap on the train enters its cab")
+	view.set_mode(ViewMode.LANDSCAPE)
+	var wagon: int = train.cars[1].get_instance_id()
+	var wagon_screen: Vector2 = view.view.camera.unproject_position(view.view.models[wagon].position + Vector3.UP * 0.75)
+	_tap(wagon_screen)
+	_check(view.mode == ViewMode.CAB and view.subject_id == head, "A mouse tap on a coupled wagon chooses its locomotive")
+	view.set_mode(ViewMode.LANDSCAPE)
+	var barrier: MeshInstance3D = view.view.box(view.view.static_root, Vector3(3, 3, 3), view.view.camera.position.lerp(center, 0.5), Color.WHITE)
+	_check(ViewMode.VehiclePick.pick(view.view, screen) == 0, "A building or tunnel in front of the train blocks selection through its mesh")
+	barrier.get_parent().remove_child(barrier)
+	barrier.queue_free()
+	_touch(0, true, screen)
+	_drag(0, screen + Vector2(60, 0), Vector2(60, 0))
+	_touch(0, false, screen + Vector2(60, 0))
+	_check(view.mode == ViewMode.LANDSCAPE, "Dragging from a vehicle pans instead of entering its cab")
+	_touch(0, true, screen)
+	_touch(1, true, screen + Vector2(20, 0))
+	_touch(1, false, screen + Vector2(20, 0))
+	_touch(0, false, screen)
+	_check(view.mode == ViewMode.LANDSCAPE, "A two-finger gesture never selects a cab")
+	_tap(Vector2(10, 220))
+	_check(view.mode == ViewMode.LANDSCAPE, "Tapping empty sky leaves the landscape view unchanged")
+
+
+func _graphics_settings_checks() -> void:
+	var settings := Main.GraphicsSettings
+	var directory := OS.get_environment("TEMP").path_join("vlacky-graphics-check-" + str(Time.get_ticks_usec()))
+	DirAccess.make_dir_recursive_absolute(directory)
+	var path := directory.path_join("graphics.cfg")
+	_check(settings.load_shadows(path), "A missing graphics preference keeps shadows enabled")
+	_check(settings.save_shadows(path, false) == OK and not settings.load_shadows(path), "Disabled shadows survive a settings reload independently of the world")
+	_check(settings.save_shadows(path, true) == OK and settings.load_shadows(path), "Re-enabling shadows replaces the existing saved preference")
+	var invalid := ConfigFile.new()
+	invalid.set_value("graphics", "shadows_3d", "false")
+	invalid.save(path)
+	_check(settings.load_shadows(path), "Invalid graphics preference types keep the default")
+	_check(settings.save_shadows(directory.path_join("missing/graphics.cfg"), false) != OK, "Settings report an unwritable destination")
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(directory)
+
+
+func _settle() -> void:
+	for i in 30:
+		if _world.view_mode == null or not _world.view_mode.preparing: break
+		await process_frame
+	for i in 4: await process_frame
+
+
+func _stroke(points: PackedVector2Array) -> void:
+	_mouse(MOUSE_BUTTON_LEFT, true, points[0])
+	for i in range(1, points.size()): _motion(points[i], points[i] - points[i - 1])
+	_mouse(MOUSE_BUTTON_LEFT, false, points[-1])
+
+
+func _tap(pos: Vector2) -> void:
+	_mouse(MOUSE_BUTTON_LEFT, true, pos)
+	_mouse(MOUSE_BUTTON_LEFT, false, pos)
+
+
+func _check(condition: bool, label: String) -> void:
+	_checks += 1
+	if not condition:
+		_failures += 1
+		push_error(label)
+
+
+func _mouse(button: MouseButton, pressed: bool, pos := Vector2.ZERO) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = pressed
+	event.position = pos
+	root.push_input(event, true)
+
+
+func _motion(pos: Vector2, relative: Vector2) -> void:
+	var event := InputEventMouseMotion.new()
+	event.position = pos
+	event.relative = relative
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(event, true)
+
+
+func _touch(index: int, pressed: bool, pos: Vector2) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.pressed = pressed
+	event.position = pos
+	root.push_input(event, true)
+
+
+func _drag(index: int, pos: Vector2, relative: Vector2) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = index
+	event.position = pos
+	event.relative = relative
+	root.push_input(event, true)
+
+
+## Runs a guard through `seconds` of frames of `frame_ms` each; returns the end time.
+func _run_guard(guard, frame_ms: float, seconds: float, start_msec: int) -> int:
+	var now := start_msec
+	var end := start_msec + int(seconds * 1000.0)
+	while now < end:
+		guard.feed(frame_ms, now)
+		now += maxi(1, roundi(frame_ms))
+	return now
+
+
+func _guard_checks(view: ViewMode) -> void:
+	var Guard = view.FrameGuard
+	var guard = Guard.new()
+	guard.restart(0)
+	var now := _run_guard(guard, 16.0, 20.0, 0)
+	_check(guard.level == 0 and guard.changes == 0, "Calm frame times leave the 3D resolution alone")
+	var steady = Guard.new()
+	steady.restart(0)
+	var hitches := 0
+	var t := 4000
+	for i in 600:
+		steady.feed(220.0 if i % 40 == 0 else 16.0, t)
+		t += 16
+		hitches += 1
+	_check(steady.level == 0, "A few hitches never lower the 3D resolution")
+	var borderline = Guard.new()
+	borderline.restart(0)
+	for i in Guard.WINDOW:
+		borderline.feed(40.0 if i < 5 else 20.0, 4000 + i * 20)
+	_check(borderline.level == 1, "Five over-budget frames out of ninety violate P95 and lower resolution")
+	var almost_calm = Guard.new()
+	almost_calm.level = 1
+	almost_calm.restart(0)
+	now = _run_guard(almost_calm, 26.0, 25.0, 0)
+	_check(almost_calm.level == 1, "Calm low-resolution frames do not trigger a raise whose projected pixel cost exceeds budget")
+	now = _run_guard(almost_calm, 20.0, 25.0, now)
+	_check(almost_calm.level == 0, "Enough headroom for the next pixel count restores full resolution")
+	var probe = Guard.new()
+	probe.level = 1
+	probe.restart(0)
+	now = _run_guard(probe, 26.0, 40.0, 0)
+	_check(probe.level == 0, "Long calm permits a delayed real-cost trial when fixed CPU work makes the pixel estimate too conservative")
+	now = _run_guard(probe, 40.0, 8.0, now)
+	_check(probe.level >= 1 and probe._wait_msec > Guard.CALM_MSEC, "A failed real-cost trial rolls back and waits longer before retrying")
+	var capped = Guard.new()
+	capped.level = 2
+	capped.budget_ms = 1000.0 / 30 * 1.3
+	capped.frame_floor_ms = 1000.0 / 30
+	capped.restart(0)
+	_run_guard(capped, 1000.0 / 30, 60.0, 0)
+	_check(capped.level == 0, "FPS pacing alone does not prevent recovering from both reduced-resolution levels")
+	var slow = Guard.new()
+	slow.restart(0)
+	now = _run_guard(slow, 45.0, 8.0, 0)
+	_check(slow.level >= 1 and is_equal_approx(slow.scale(), Guard.SCALES[slow.level]), "Frame times over budget lower the 3D resolution")
+	now = _run_guard(slow, 45.0, 30.0, now)
+	_check(slow.level == Guard.SCALES.size() - 1 and slow.changes == slow.level, "The guard stops at the lowest step")
+	var before: int = slow.changes
+	now = _run_guard(slow, 14.0, 70.0, now)
+	_check(slow.level == 0 and slow.changes > before, "A long calm stretch gives the resolution back step by step")
+	var flapping = Guard.new()
+	flapping.restart(0)
+	now = _run_guard(flapping, 45.0, 10.0, 0)
+	flapping.defer(now)
+	now = _run_guard(flapping, 14.0, 24.0, now)
+	var raised: int = flapping.level
+	flapping.defer(now)
+	now = _run_guard(flapping, 45.0, 12.0, now)
+	_check(raised == 0 and flapping.level >= 1 and flapping._wait_msec > Guard.CALM_MSEC, "Dropping again soon after a raise makes the next raise wait longer")
+	var frame_cap: int = Engine.max_fps
+	Engine.max_fps = 30
+	var capped_budget: float = view.guard_budget()
+	_check(capped_budget > 40.0 and capped_budget < 42.0, "The battery saver's 30 FPS cap is not mistaken for overload and still leaves only a small margin")
+	Engine.max_fps = frame_cap
+	view.guard_budget_override = 21.0
+	_check(is_equal_approx(view.guard_budget(), 21.0), "A diagnostic budget replaces the device budget")
+	view.guard_budget_override = 0.0
+	var base: float = view._automatic_factor()
+	view.frame_guard.level = 1
+	_check(is_equal_approx(view.current_render_factor(), maxf(0.5, base * Guard.SCALES[1])), "The guard's step scales the automatic render factor")
+	view.frame_guard.level = 0
+	view.frame_guard_enabled = false
+	view.frame_guard.level = 2
+	_check(is_equal_approx(view.current_render_factor(), maxf(0.5, base)), "A disabled guard leaves the render factor alone")
+	view.frame_guard.level = 0
+	view.frame_guard_enabled = true
+
+
+func _grove_cache_checks() -> void:
+	var scenery = load("res://scripts/view3d/scenery.gd").new()
+	scenery.geometry = {"landscape": {}, "lakes": []}
+	var initial: Array = scenery._cell_signature(Vector2i.ZERO)
+	scenery.geometry.landscape[Vector2i(18, 8)] = "forest"
+	var neighbour: Array = scenery._cell_signature(Vector2i.ZERO)
+	_check(initial != neighbour, "Painting a nearby grove anchor invalidates the neighbouring terrain chunk")
+	scenery.geometry.landscape[Vector2i(30, 8)] = "forest"
+	_check(neighbour == scenery._cell_signature(Vector2i.ZERO), "A distant forest edit leaves the terrain chunk cached")
+	for y in range(-4, 8):
+		for x in range(-4, 8): scenery.geometry.landscape[Vector2i(x, y)] = "forest"
+	var at := Vector2(60, 60)
+	var candidate: Vector2 = scenery._grove_position(at)
+	_check(candidate != at and candidate == scenery._grove_position(at), "Grove placement is deterministic for an unchanged forest")
+	scenery._areas.append({"transform": Transform2D.IDENTITY, "rect": Rect2(candidate - Vector2.ONE, Vector2.ONE * 2)})
+	_check(scenery._grove_position(at) == at, "A blocked grove target preserves the original clear tree position")
+
+
+func _house_variant_checks() -> void:
+	var HouseArt = load("res://scripts/house_art.gd")
+	var seen := {}
+	var stable := true
+	for i in 40:
+		var at := Vector2(i * 37.0, 400.0 - i * 11.0)
+		var value: int = HouseArt.variant(at)
+		seen[value] = true
+		stable = stable and value == HouseArt.variant(at) and value >= 0 and value < HouseArt.PALETTES["cottage"].size()
+	_check(stable and seen.size() >= 3, "House colour variants follow the position and spread over the palette")
+	var identity := true
+	for kind in HouseArt.KINDS:
+		var shift: Dictionary = HouseArt.shift(kind, 0)
+		identity = identity and is_equal_approx(shift.wall.r, 1.0) and is_equal_approx(shift.roof.b, 1.0)
+		identity = identity and HouseArt.PALETTES[kind].size() == HouseArt.PALETTES["cottage"].size()
+	_check(identity and HouseArt.colors("cottage", 0).roof == Color("bd7053"), "Variant 0 keeps the original house colours")
+	_check(HouseArt.colors("cottage", 2).roof != HouseArt.colors("cottage", 0).roof and HouseArt.colors("farm", 5) == HouseArt.colors("farm", 1), "Other variants change the colours and indices wrap around")
+
+
+## A small world with a rail bridge over a road bridge: enough for every input of
+## Infrastructure.configure() to be changed and its heights checked.
+func _cache_geometry() -> State.Geometry:
+	var geometry := State.Geometry.new()
+	var track := State.TrackData.new()
+	track.id = 7
+	var curve := Curve2D.new()
+	curve.bake_interval = 4.0
+	for x in [0.0, 400.0, 800.0]: curve.add_point(Vector2(x, 0))
+	track.curve = curve
+	geometry.tracks.append(track)
+	geometry.roads = [PackedVector2Array([Vector2(0, 260), Vector2(800, 260)])]
+	geometry.walkways = [PackedVector2Array([Vector2(100, 500), Vector2(500, 500)])]
+	geometry.road_bridges = [{"road": 0, "interval": Vector2(320, 380)}]
+	var bridge := State.FeatureData.new()
+	bridge.kind = "bridge"
+	bridge.track_id = 7
+	bridge.offset = 400.0
+	bridge.half_length = 60.0
+	geometry.features.append(bridge)
+	return geometry
+
+
+## A crossing at the fixture's road under the rail bridge.
+func _cache_crossing(id: int, direction: Vector2) -> State.FeatureData:
+	var crossing := State.FeatureData.new()
+	crossing.id = id
+	crossing.kind = "crossing"
+	crossing.track_id = 7
+	crossing.offset = 400.0
+	crossing.road_origin = Vector2(400, 260)
+	crossing.road_direction = direction
+	return crossing
+
+
+## Warms the shared fixture, then changes exactly one configure input. The changed
+## input must miss the cache; the caller checks the recomputed height afterwards.
+func _cache_change_miss(infra, renderer, base, base_crossings: Array,
+		changed, changed_crossings: Array, label: String) -> void:
+	infra.configure(renderer, base, base_crossings)
+	var misses: int = infra.configure_cache_misses
+	infra.configure(renderer, changed, changed_crossings)
+	_check(infra.configure_cache_misses == misses + 1, label)
+
+
+## A change of only landscape, season or houses must reuse every derived rail,
+## road and water height; any real change of those inputs must recompute them.
+func _infrastructure_cache_checks(renderer) -> void:
+	var infra = Infrastructure.new()
+	infra.configure(renderer, _cache_geometry(), [])
+	_check(infra.configure_cache_misses == 1 and infra.configure_cache_hits == 0, "The first infrastructure configure is a cache miss")
+	var rail_before: float = infra.rail_height(7, 400.0)
+	var road_before: float = infra.road_height(0, 350.0)
+	_check(rail_before > 0.5 and is_equal_approx(road_before, Infrastructure.ROAD_HEIGHT), "The cache fixture builds a rail bridge and a road bridge")
+
+	infra.configure(renderer, _cache_geometry(), [])
+	_check(infra.configure_cache_hits == 1 and infra.configure_cache_misses == 1, "Identical geometry reuses the cached infrastructure")
+
+	var scenery := _cache_geometry()
+	scenery.landscape = {Vector2i(3, 3): "forest"}
+	scenery.season = "winter"
+	var house := State.FeatureData.new()
+	house.kind = "house"
+	house.transform = Transform2D(0.0, Vector2(200, 200))
+	scenery.features.append(house)
+	infra.configure(renderer, scenery, [])
+	_check(infra.configure_cache_hits == 2 and infra.configure_cache_misses == 1, "A landscape, season or house change reuses the infrastructure")
+	_check(is_equal_approx(infra.rail_height(7, 400.0), rail_before), "A clean scenery edit keeps the same bridge height")
+
+	# The gate id and arm direction only belong to build(); the heights must survive.
+	var crossing := _cache_crossing(99, Vector2.RIGHT)
+	var other_crossing := _cache_crossing(100, Vector2.DOWN)
+	infra.configure(renderer, _cache_geometry(), [crossing])
+	var tight: float = infra.rail_height(7, 340.0)
+	var hits: int = infra.configure_cache_hits
+	infra.configure(renderer, _cache_geometry(), [other_crossing])
+	_check(infra.configure_cache_hits == hits + 1 and infra.crossings[0] == other_crossing and is_equal_approx(infra.rail_height(7, 340.0), tight), "A crossing id or gate direction change reuses the heights and refreshes crossings")
+
+	var base := _cache_geometry()
+	infra.configure(renderer, base, [])
+	var road_plain: float = infra.road_height(0, 350.0)
+	var without_bridge := _cache_geometry()
+	without_bridge.road_bridges.clear()
+	_cache_change_miss(infra, renderer, base, [], without_bridge, [], "Removing a road bridge misses the cache")
+	_check(is_equal_approx(road_plain, Infrastructure.ROAD_HEIGHT) and is_zero_approx(infra.road_height(0, 350.0)), "Removing a road bridge drops the road deck")
+
+	base = _cache_geometry()
+	var with_lake := _cache_geometry()
+	with_lake.lakes = [PackedVector2Array([Vector2(300, 230), Vector2(410, 230), Vector2(410, 290), Vector2(300, 290)])]
+	infra.configure(renderer, base, [])
+	road_plain = infra.road_height(0, 350.0)
+	_cache_change_miss(infra, renderer, base, [], with_lake, [], "Adding a lake under the road bridge misses the cache")
+	_check(infra.road_height(0, 350.0) > road_plain + 0.5, "A lake under the road bridge raises the deck")
+
+	base = _cache_geometry()
+	var with_walkway := _cache_geometry()
+	with_walkway.walkways = [PackedVector2Array([Vector2(300, 0), Vector2(500, 0)])]
+	infra.configure(renderer, base, [])
+	rail_before = infra.rail_height(7, 400.0)
+	_cache_change_miss(infra, renderer, base, [], with_walkway, [], "Adding a footpath under the rail bridge misses the cache")
+	_check(infra.rail_height(7, 400.0) > rail_before + 0.3, "A footpath under the rail bridge raises the deck")
+
+	base = _cache_geometry()
+	var moved_road := _cache_geometry()
+	moved_road.roads = [PackedVector2Array([Vector2(0, 0), Vector2(800, 0)])]
+	infra.configure(renderer, base, [])
+	rail_before = infra.rail_height(7, 400.0)
+	_cache_change_miss(infra, renderer, base, [], moved_road, [], "Moving a road under the rail bridge misses the cache")
+	_check(infra.rail_height(7, 400.0) > rail_before + 0.5, "Moving a road under the rail bridge raises the deck")
+
+	base = _cache_geometry()
+	var moved_track := _cache_geometry()
+	var moved_curve := Curve2D.new()
+	moved_curve.bake_interval = 4.0
+	for x in [0.0, 400.0, 800.0]: moved_curve.add_point(Vector2(x, 260))
+	moved_track.tracks[0].curve = moved_curve
+	infra.configure(renderer, base, [])
+	rail_before = infra.rail_height(7, 400.0)
+	_cache_change_miss(infra, renderer, base, [], moved_track, [], "Moving the track onto a road misses the cache")
+	_check(infra.rail_height(7, 400.0) > rail_before + 0.5, "Moving the track onto a road raises its bridge")
+
+	base = _cache_geometry()
+	var moved_bridge := _cache_geometry()
+	moved_bridge.features[0].offset = 700.0
+	infra.configure(renderer, base, [])
+	rail_before = infra.rail_height(7, 400.0)
+	_cache_change_miss(infra, renderer, base, [], moved_bridge, [], "Moving a rail bridge feature misses the cache")
+	_check(infra.rail_height(7, 400.0) < rail_before - 0.1 and infra.rail_height(7, 700.0) > 0.3, "Moving the rail bridge moves its deck")
+
+	base = _cache_geometry()
+	var longer_bridge := _cache_geometry()
+	longer_bridge.features[0].half_length = 120.0
+	infra.configure(renderer, base, [])
+	var old_edge: float = infra.rail_height(7, 290.0)
+	_cache_change_miss(infra, renderer, base, [], longer_bridge, [], "Extending a rail bridge misses the cache")
+	_check(infra.rail_height(7, 290.0) > old_edge + 0.3, "Extending the rail bridge raises the deck at its old edge")
+
+	base = _cache_geometry()
+	var with_crossing := _cache_geometry()
+	var new_crossing := _cache_crossing(99, Vector2.RIGHT)
+	infra.configure(renderer, base, [])
+	rail_before = infra.rail_height(7, 340.0)
+	_cache_change_miss(infra, renderer, base, [], with_crossing, [new_crossing], "Adding a crossing misses the cache")
+	_check(not infra.road_levels.is_empty() and infra.rail_height(7, 340.0) < rail_before, "A new crossing tightens the rail bridge")
+
+	infra.configure(renderer, base, [])
+	var bridge_height: float = infra.rail_height(7, 400.0)
+	infra.clear_cache()
+	var cold_misses: int = infra.configure_cache_misses
+	infra.configure(renderer, base, [])
+	_check(infra.configure_cache_misses == cold_misses + 1 and is_equal_approx(infra.rail_height(7, 400.0), bridge_height), "clear_cache() recomputes unchanged data with the same bridge height")
+
+	var alias := _cache_geometry()
+	infra.configure(renderer, alias, [])
+	var misses_now: int = infra.configure_cache_misses
+	var road_points: PackedVector2Array = alias.roads[0]
+	road_points[0] = Vector2(-50, 260)
+	alias.roads[0] = road_points
+	infra.configure(renderer, alias, [])
+	_check(infra.configure_cache_misses == misses_now + 1, "Mutating a road path after configure() cannot fake a cache hit")
+
+	var lake_alias := _cache_geometry()
+	lake_alias.lakes = [PackedVector2Array([Vector2(300, 230), Vector2(410, 230), Vector2(410, 290), Vector2(300, 290)])]
+	infra.configure(renderer, lake_alias, [])
+	misses_now = infra.configure_cache_misses
+	var lake_points: PackedVector2Array = lake_alias.lakes[0]
+	lake_points[1] = lake_points[1] + Vector2(20, 0)
+	lake_alias.lakes[0] = lake_points
+	infra.configure(renderer, lake_alias, [])
+	_check(infra.configure_cache_misses == misses_now + 1, "Mutating a lake path after configure() cannot fake a cache hit")
+
+	var track_alias := _cache_geometry()
+	infra.configure(renderer, track_alias, [])
+	misses_now = infra.configure_cache_misses
+	track_alias.tracks[0].curve.set_point_position(1, Vector2(400, 40))
+	infra.configure(renderer, track_alias, [])
+	_check(infra.configure_cache_misses == misses_now + 1, "Mutating a track curve after configure() cannot fake a cache hit")
+
+
+## A one-cell landscape edit through WorldView must reuse a real bridge deck.
+func _landscape_bridge_cache_checks(view) -> void:
+	var state = _world.world_state
+	var original_bridges: Array = state.road_bridges.duplicate(true)
+	var cells: Dictionary = state.landscape_cells
+	var cell := Vector2i(14, 11)
+	var had_cell: bool = cells.has(cell)
+	var original_kind: String = cells.get(cell, "")
+	state.road_bridges.append({"road": 0, "interval": Vector2(640, 760)})
+	state.notify_edited()
+	await view.ensure_built(state, true)
+	var infra = view.infrastructure
+	var deck: float = infra.road_height(0, 700.0)
+	_check(is_equal_approx(deck, Infrastructure.ROAD_HEIGHT), "The landscape fixture builds a road bridge deck")
+	var hits: int = infra.configure_cache_hits
+	var misses: int = infra.configure_cache_misses
+	cells[cell] = "field" if original_kind == "forest" else "forest"
+	state.notify_edited()
+	await view.ensure_built(state, true)
+	_check(infra.configure_cache_hits > hits and infra.configure_cache_misses == misses, "A one-cell landscape edit reuses the infrastructure")
+	_check(is_equal_approx(infra.road_height(0, 700.0), deck), "A one-cell landscape edit keeps the bridge deck height")
+	state.road_bridges.clear()
+	for bridge in original_bridges: state.road_bridges.append(bridge)
+	if had_cell: cells[cell] = original_kind
+	else: cells.erase(cell)
+	state.notify_edited()
+	await view.ensure_built(state, true)
+
+
+## A world with no cached scenery regions (no landscape cells, no meadow) stays
+## warm: only an explicit cold rebuild may clear the infrastructure cache.
+func _cold_rebuild_cache_checks(view) -> void:
+	var infra = view.infrastructure
+	var original_meadow: bool = view.meadow_enabled
+	var original_cells: Dictionary = _world.world_state.landscape_cells.duplicate()
+	var original_season: String = _world.world_state.season
+	# The benchmark's cold signal: an externally cleared region cache.
+	_check(not view.scenery._chunk_cache.is_empty(), "The warm world has cached scenery regions")
+	var external_misses: int = infra.configure_cache_misses
+	view.scenery._chunk_cache.clear()
+	await view.rebuild(_world.world_state)
+	_check(infra.configure_cache_misses == external_misses + 1, "An external region clear recomputes the infrastructure once")
+	var warm_hits: int = infra.configure_cache_hits
+	await view.rebuild(_world.world_state)
+	_check(infra.configure_cache_hits == warm_hits + 1 and infra.configure_cache_misses == external_misses + 1, "A normal rebuild after an external cold start reuses the infrastructure")
+	view.meadow_enabled = false
+	_world.world_state.landscape_cells.clear()
+	_world.world_state.notify_edited()
+	var cold_misses: int = infra.configure_cache_misses
+	await view.rebuild(_world.world_state, true)
+	_check(infra.configure_cache_misses == cold_misses + 1, "An explicit cold rebuild recomputes the infrastructure once")
+	_check(view.scenery._chunk_cache.is_empty(), "A world without landscape regions leaves the scenery cache empty")
+	warm_hits = infra.configure_cache_hits
+	await view.rebuild(_world.world_state)
+	_check(infra.configure_cache_hits == warm_hits + 1 and infra.configure_cache_misses == cold_misses + 1, "A normal rebuild after an explicit cold start reuses the infrastructure")
+	var cache_hits: int = infra.configure_cache_hits
+	var cache_misses: int = infra.configure_cache_misses
+	var track = infra.geometry.tracks[0]
+	var rail_height: float = infra.rail_height(track.id, track.length() * 0.5)
+	_world.world_state.season = "winter" if original_season != "winter" else "summer"
+	_world.world_state.notify_edited()
+	await view.ensure_built(_world.world_state, true)
+	_check(infra.configure_cache_hits > cache_hits and infra.configure_cache_misses == cache_misses, "A season-only rebuild without landscape regions reuses the infrastructure")
+	_check(is_equal_approx(infra.rail_height(track.id, track.length() * 0.5), rail_height), "A season-only rebuild keeps the same heights")
+	view.meadow_enabled = original_meadow
+	_world.world_state.landscape_cells.clear()
+	for cell in original_cells: _world.world_state.landscape_cells[cell] = original_cells[cell]
+	_world.world_state.season = original_season
+	_world.world_state.notify_edited()
+	await view.ensure_built(_world.world_state, true)
+
+
+## The unmerged gravel bed of the built world, or null.
+func _ballast_bed(view) -> MeshInstance3D:
+	for node in view.static_root.find_children("*", "MeshInstance3D", true, false):
+		if node.mesh == null or node.mesh.get_surface_count() == 0: continue
+		var material = node.get_active_material(0)
+		if material is StandardMaterial3D and material.albedo_texture != null and material.albedo_texture.resource_path.contains("ballast"): return node
+	return null

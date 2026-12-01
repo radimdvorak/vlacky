@@ -1,0 +1,105 @@
+<style>
+#seasons-proposal { display:grid; gap:12px; --grass:light-dark(#bfdc9a,#6d8658); --floor:light-dark(#a0bf7e,#536c43); --leaf:light-dark(#6f9657,#72955e); --light-leaf:light-dark(#8eaf6d,#8ba770); --trunk:light-dark(#896c4b,#b29670); --field:light-dark(#dec47e,#a98e51); --furrow:light-dark(#c2a258,#d1b67c); --bed:light-dark(#d6c8ab,#aa9e88); --rail:light-dark(#625b5c,#ded1b9); --tie:light-dark(#9e6e45,#8d684c); }
+#seasons-proposal[data-season="spring"] { --grass:light-dark(#cbe2a4,#7d965e); --floor:light-dark(#b3ce8f,#647c4f); --leaf:light-dark(#88b365,#8dae70); --light-leaf:light-dark(#aed087,#b0c98e); --field:light-dark(#b7cc7a,#869d60); --furrow:light-dark(#8fa85e,#b0c486); }
+#seasons-proposal[data-season="autumn"] { --grass:light-dark(#d6c38b,#8d7c50); --floor:light-dark(#bfa16b,#7b653f); --leaf:light-dark(#bc7547,#c68d5d); --light-leaf:light-dark(#dba354,#e0b36e); --field:light-dark(#bda076,#8c7556); --furrow:light-dark(#95764d,#b69c78); }
+#seasons-proposal[data-season="winter"] { --grass:light-dark(#e5edef,#899ca5); --floor:light-dark(#d2dfe0,#718991); --leaf:light-dark(#98adb0,#8da4a9); --light-leaf:light-dark(#c6d6d7,#b2c7cc); --field:light-dark(#d5dedb,#81949a); --furrow:light-dark(#bdcbc8,#a3b7bd); --bed:light-dark(#c5c6ba,#a5b0b0); }
+#seasons-proposal { --winter-display:none; --spring-display:none; }
+#seasons-proposal[data-season="spring"] { --spring-display:inline; }
+#seasons-proposal[data-season="winter"] { --winter-display:inline; }
+#seasons-proposal .scene { display:block; width:100%; height:auto; }
+#seasons-proposal .season-options { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; width:min(360px,100%); }
+#seasons-proposal button { min-height:44px; padding:8px 6px; border:1px solid var(--border); border-radius:9px; background:var(--surface); color:var(--text); font:400 14px var(--font-sans); }
+#seasons-proposal button[aria-pressed="true"] { background:var(--accent-soft); border-color:var(--accent); }
+#seasons-proposal .a11y { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+#seasons-proposal .spring-detail, #seasons-proposal .autumn-detail, #seasons-proposal .winter-detail { display:none; }
+#seasons-proposal[data-season="spring"] .spring-detail, #seasons-proposal[data-season="autumn"] .autumn-detail, #seasons-proposal[data-season="winter"] .winter-detail { display:inline; }
+</style>
+<div id="seasons-proposal" data-season="summer">
+  <svg class="scene" viewBox="0 0 736 290" role="img" aria-label="Tatáž železniční krajina v létě">
+    <defs>
+      <pattern id="sp-crops" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(-14)">
+        <rect width="14" height="14" fill="var(--field)"/>
+        <path d="M4 0v14M9 0v14" stroke="var(--furrow)" stroke-width="1.5"/>
+      </pattern>
+      <g id="sp-tree">
+        <ellipse cx="3" cy="16" rx="17" ry="9" fill="var(--trunk)" opacity=".14"/>
+        <path d="M0 4v15" stroke="var(--trunk)" stroke-width="6" stroke-linecap="round"/>
+        <circle cx="-8" cy="-4" r="13" fill="var(--leaf)"/>
+        <circle cx="9" cy="-5" r="14" fill="var(--leaf)"/>
+        <circle cx="0" cy="-14" r="15" fill="var(--light-leaf)"/>
+        <g style="display:var(--winter-display)" fill="light-dark(#f7faf9,#dbe7eb)">
+          <ellipse cx="-2" cy="-21" rx="12" ry="6"/>
+          <ellipse cx="11" cy="-10" rx="8" ry="4"/>
+        </g>
+        <g style="display:var(--spring-display)" fill="light-dark(#f5d6d3,#f0d2d1)">
+          <circle cx="-12" cy="-8" r="3"/><circle cx="4" cy="-20" r="3"/><circle cx="13" cy="-5" r="3"/>
+        </g>
+      </g>
+    </defs>
+    <rect width="736" height="290" rx="16" fill="var(--grass)"/>
+    <path d="M50 62C78 24 129 24 170 41C224 18 277 47 268 94C307 131 280 171 243 175C195 195 168 180 126 184C76 194 42 162 48 121C28 98 33 80 50 62Z" fill="var(--floor)"/>
+    <path d="M435 53Q446 34 473 39L661 57Q682 62 675 86L639 165Q633 180 610 174L440 147Q423 142 425 120Z" fill="url(#sp-crops)"/>
+    <use href="#sp-tree" transform="translate(79 83) scale(.85)"/>
+    <use href="#sp-tree" transform="translate(125 65)"/>
+    <use href="#sp-tree" transform="translate(174 86) scale(1.05)"/>
+    <use href="#sp-tree" transform="translate(222 77) scale(.9)"/>
+    <use href="#sp-tree" transform="translate(94 129) scale(.88)"/>
+    <use href="#sp-tree" transform="translate(142 128)"/>
+    <use href="#sp-tree" transform="translate(192 142)"/>
+    <use href="#sp-tree" transform="translate(242 131) scale(.84)"/>
+    <g class="autumn-detail" fill="var(--leaf)">
+      <ellipse cx="102" cy="171" rx="5" ry="2" transform="rotate(30 102 171)"/>
+      <ellipse cx="175" cy="178" rx="5" ry="2" transform="rotate(-20 175 178)"/>
+      <ellipse cx="271" cy="160" rx="5" ry="2"/>
+      <ellipse cx="213" cy="259" rx="5" ry="2" transform="rotate(40 213 259)"/>
+    </g>
+    <g class="spring-detail" fill="light-dark(#f9ebe1,#f0ddd0)">
+      <circle cx="312" cy="74" r="4"/><circle cx="347" cy="113" r="3"/><circle cx="391" cy="58" r="4"/>
+      <circle cx="419" cy="262" r="3"/><circle cx="620" cy="267" r="4"/>
+    </g>
+    <path d="M36 220C165 246 257 236 344 205S530 177 700 219" fill="none" stroke="var(--bed)" stroke-width="34" stroke-linecap="round"/>
+    <path d="M36 220C165 246 257 236 344 205S530 177 700 219" fill="none" stroke="var(--tie)" stroke-width="29" stroke-dasharray="5 15"/>
+    <path d="M36 212C165 238 257 228 344 197S530 169 700 211M36 228C165 254 257 244 344 213S530 185 700 227" fill="none" stroke="var(--rail)" stroke-width="2.5"/>
+    <g transform="translate(410 190) rotate(-10)">
+      <path d="M-150 0H-5" stroke="var(--rail)" stroke-width="3"/>
+      <rect x="-148" y="-11" width="39" height="22" rx="5" fill="light-dark(#ed9f88,#d68b75)"/>
+      <rect x="-101" y="-11" width="39" height="22" rx="5" fill="light-dark(#ed9f88,#d68b75)"/>
+      <rect x="-54" y="-11" width="39" height="22" rx="5" fill="light-dark(#ed9f88,#d68b75)"/>
+      <rect x="-6" y="-12" width="45" height="24" rx="6" fill="light-dark(#e4572e,#e77951)"/>
+      <rect x="-6" y="-12" width="15" height="24" rx="4" fill="light-dark(#943f25,#9d533d)"/>
+      <circle cx="27" cy="0" r="5" fill="var(--rail)"/>
+      <circle cx="39" cy="0" r="3" fill="light-dark(#fff3a7,#fff3c7)"/>
+    </g>
+  </svg>
+  <div class="season-options" role="group" aria-label="Roční období">
+    <button type="button" class="cursor-interaction" data-season="spring" aria-pressed="false">Jaro</button>
+    <button type="button" class="cursor-interaction" data-season="summer" aria-pressed="true">Léto</button>
+    <button type="button" class="cursor-interaction" data-season="autumn" aria-pressed="false">Podzim</button>
+    <button type="button" class="cursor-interaction" data-season="winter" aria-pressed="false">Zima</button>
+  </div>
+  <output class="a11y" aria-live="polite"></output>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('seasons-proposal');
+  const names = {spring:'na jaře',summer:'v létě',autumn:'na podzim',winter:'v zimě'};
+  const saved = window.openai?.widgetState;
+  let selected = names[saved?.modelContent?.season] ? saved.modelContent.season : 'summer';
+  function render(announce = false) {
+    root.dataset.season = selected;
+    root.querySelector('.scene').setAttribute('aria-label', 'Tatáž železniční krajina ' + names[selected]);
+    root.querySelectorAll('button[data-season]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.season === selected)));
+    if (announce) root.querySelector('output').textContent = 'Návrh krajiny ' + names[selected];
+  }
+  root.querySelectorAll('button[data-season]').forEach(button => button.addEventListener('click', () => {
+    selected = button.dataset.season;
+    render(true);
+    window.openai?.setWidgetState?.({modelContent:{season:selected}})?.catch(() => {});
+  }));
+  window.addEventListener('openai:set_globals', event => {
+    const next = event.detail?.globals?.widgetState?.modelContent?.season;
+    if (names[next]) { selected = next; render(); }
+  });
+  render();
+})();
+</script>

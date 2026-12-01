@@ -1,0 +1,1235 @@
+{
+    "date":  "2026-11-12",
+    "source_game_commit":  "d47d839dfa89acd5d99598232f6d17753b8d1d49",
+    "apk_sha256":  "d8bf7845dc8d90fbf3db0434959d71e37434e6dfabb02785450efef5a0b54dc1",
+    "method":  "Realtime; each view: 30 seconds fog without guard, then fresh world with 30 seconds fog and 30 seconds clear using normal guard. Per-window P95, not averaged percentiles.",
+    "screenshot_affected_windows":  {
+                                        "driver_guard":  [
+                                                             "0-15",
+                                                             "30-40"
+                                                         ],
+                                        "driver_off":  [
+                                                           "0-10"
+                                                       ],
+                                        "overview_guard":  [
+                                                               "30-40"
+                                                           ]
+                                    },
+    "metadata":  {
+                     "cases":  6,
+                     "clock":  "realtime",
+                     "device":  "PowerVR B-Series BXM-8-256",
+                     "fixture":  "stress",
+                     "fixture_stats":  {
+                                           "houses":  12,
+                                           "landscape_cells":  744,
+                                           "roads":  4,
+                                           "shadow_compatibility":  true,
+                                           "snapshot_sha256":  "7cd51ed04ac3cc653a3cd827f7f258b66c0d39dca940e6cd537bf3ac25a74543",
+                                           "static_nodes":  230,
+                                           "trees":  699,
+                                           "world_size":  [
+                                                              2496,
+                                                              1728
+                                                          ]
+                                       },
+                     "measure_seconds":  8.0,
+                     "method":  "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+                     "method_revision":  "shared-view-controller-v5",
+                     "model":  "moto g73 5G",
+                     "os":  "Android",
+                     "profile":  "fog_guard",
+                     "renderer":  "Compatibility/OpenGL",
+                     "viewport":  [
+                                      1600.0,
+                                      720.0
+                                  ],
+                     "warmup":  60
+                 },
+    "results":  [
+                    {
+                        "car_distance_world":  60179.9611174213,
+                        "cars":  32,
+                        "clock":  "realtime",
+                        "draw_calls_mean":  309.594963273872,
+                        "evening":  false,
+                        "fixture":  "stress",
+                        "frames":  953,
+                        "game_ui":  true,
+                        "guard":  [
+                                      0,
+                                      0
+                                  ],
+                        "guard_enabled":  false,
+                        "max_ms":  54.341,
+                        "mean_main_update_ms":  18.9018174186779,
+                        "mean_ms":  31.5078719832109,
+                        "mean_render_phase_ms":  5.40969045120671,
+                        "measured_seconds":  30.027002,
+                        "mode":  "overview_off",
+                        "p95_ms":  35.333,
+                        "picture_colors":  29,
+                        "profile":  "fog_guard",
+                        "season":  "summer",
+                        "shadows":  true,
+                        "tracks":  8,
+                        "train_distance_world":  12205.4075897597,
+                        "trains":  5,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "warmup_max_ms":  622.762,
+                        "weather":  "fog"
+                    },
+                    {
+                        "car_distance_world":  122847.49501709,
+                        "cars":  32,
+                        "clock":  "realtime",
+                        "draw_calls_mean":  310.215159889459,
+                        "evening":  false,
+                        "fixture":  "stress",
+                        "frames":  2533,
+                        "game_ui":  true,
+                        "guard":  [
+                                      0,
+                                      2
+                                  ],
+                        "guard_enabled":  true,
+                        "max_ms":  55.169,
+                        "mean_main_update_ms":  15.3222392420055,
+                        "mean_ms":  23.6950694828267,
+                        "mean_render_phase_ms":  4.22678049743387,
+                        "measured_seconds":  60.0196110000001,
+                        "mode":  "overview_guard",
+                        "p95_ms":  31.952,
+                        "picture_colors":  75,
+                        "profile":  "fog_guard",
+                        "season":  "summer",
+                        "shadows":  true,
+                        "tracks":  8,
+                        "train_distance_world":  23253.4480725862,
+                        "trains":  5,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "warmup_max_ms":  619.275,
+                        "weather":  "clear"
+                    },
+                    {
+                        "car_distance_world":  60263.3559079003,
+                        "cars":  32,
+                        "clock":  "realtime",
+                        "draw_calls_mean":  189.59768907563,
+                        "evening":  false,
+                        "fixture":  "stress",
+                        "frames":  952,
+                        "game_ui":  true,
+                        "guard":  [
+                                      0,
+                                      0
+                                  ],
+                        "guard_enabled":  false,
+                        "max_ms":  60.315,
+                        "mean_main_update_ms":  18.6678392857143,
+                        "mean_ms":  31.5410094537815,
+                        "mean_render_phase_ms":  4.49480882352941,
+                        "measured_seconds":  30.027041,
+                        "mode":  "cab_off",
+                        "p95_ms":  42.35,
+                        "picture_colors":  72,
+                        "profile":  "fog_guard",
+                        "season":  "summer",
+                        "shadows":  true,
+                        "tracks":  8,
+                        "train_distance_world":  12229.6502957195,
+                        "trains":  5,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "warmup_max_ms":  581.864,
+                        "weather":  "fog"
+                    },
+                    {
+                        "car_distance_world":  126015.302473951,
+                        "cars":  32,
+                        "clock":  "realtime",
+                        "draw_calls_mean":  203.305208333333,
+                        "evening":  false,
+                        "fixture":  "stress",
+                        "frames":  2880,
+                        "game_ui":  true,
+                        "guard":  [
+                                      1,
+                                      3
+                                  ],
+                        "guard_enabled":  true,
+                        "max_ms":  70.988,
+                        "mean_main_update_ms":  14.9889114583333,
+                        "mean_ms":  20.8382895833333,
+                        "mean_render_phase_ms":  3.33386736111111,
+                        "measured_seconds":  60.0142739999999,
+                        "mode":  "cab_guard",
+                        "p95_ms":  28.562,
+                        "picture_colors":  94,
+                        "profile":  "fog_guard",
+                        "season":  "summer",
+                        "shadows":  true,
+                        "tracks":  8,
+                        "train_distance_world":  23312.6848163544,
+                        "trains":  5,
+                        "viewport_3d":  [
+                                            2040,
+                                            918
+                                        ],
+                        "warmup_max_ms":  578.469,
+                        "weather":  "clear"
+                    },
+                    {
+                        "car_distance_world":  57030.125930164,
+                        "cars":  32,
+                        "clock":  "realtime",
+                        "draw_calls_mean":  225.48948948949,
+                        "evening":  false,
+                        "fixture":  "stress",
+                        "frames":  999,
+                        "game_ui":  true,
+                        "guard":  [
+                                      0,
+                                      0
+                                  ],
+                        "guard_enabled":  false,
+                        "max_ms":  48.145,
+                        "mean_main_update_ms":  17.6993843843844,
+                        "mean_ms":  30.0462002002002,
+                        "mean_render_phase_ms":  4.37901801801802,
+                        "measured_seconds":  30.016154,
+                        "mode":  "driver_off",
+                        "p95_ms":  38.219,
+                        "picture_colors":  93,
+                        "profile":  "fog_guard",
+                        "season":  "summer",
+                        "shadows":  true,
+                        "tracks":  8,
+                        "train_distance_world":  12525.745068673,
+                        "trains":  5,
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "warmup_max_ms":  616.828,
+                        "weather":  "fog"
+                    },
+                    {
+                        "car_distance_world":  124260.063308422,
+                        "cars":  32,
+                        "clock":  "realtime",
+                        "draw_calls_mean":  194.144432194046,
+                        "evening":  false,
+                        "fixture":  "stress",
+                        "frames":  2721,
+                        "game_ui":  true,
+                        "guard":  [
+                                      0,
+                                      2
+                                  ],
+                        "guard_enabled":  true,
+                        "max_ms":  53.041,
+                        "mean_main_update_ms":  15.0150735023888,
+                        "mean_ms":  22.052901139287,
+                        "mean_render_phase_ms":  3.55462660786475,
+                        "measured_seconds":  60.005944,
+                        "mode":  "driver_guard",
+                        "p95_ms":  30.262,
+                        "picture_colors":  114,
+                        "profile":  "fog_guard",
+                        "season":  "summer",
+                        "shadows":  true,
+                        "tracks":  8,
+                        "train_distance_world":  23231.63462028,
+                        "trains":  5,
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "warmup_max_ms":  631.576,
+                        "weather":  "clear"
+                    }
+                ],
+    "events":  [
+                   {
+                       "level":  0,
+                       "mode":  "overview_off",
+                       "seconds":  0.05,
+                       "viewport_3d":  [
+                                           2400,
+                                           1080
+                                       ],
+                       "weather":  "fog"
+                   },
+                   {
+                       "level":  0,
+                       "mode":  "overview_guard",
+                       "seconds":  0.06,
+                       "viewport_3d":  [
+                                           2400,
+                                           1080
+                                       ],
+                       "weather":  "fog"
+                   },
+                   {
+                       "level":  1,
+                       "mode":  "overview_guard",
+                       "seconds":  3.88,
+                       "viewport_3d":  [
+                                           2040,
+                                           918
+                                       ],
+                       "weather":  "fog"
+                   },
+                   {
+                       "level":  0,
+                       "mode":  "overview_guard",
+                       "seconds":  24.34,
+                       "viewport_3d":  [
+                                           2400,
+                                           1080
+                                       ],
+                       "weather":  "fog"
+                   },
+                   {
+                       "level":  0,
+                       "mode":  "overview_guard",
+                       "seconds":  30.04,
+                       "viewport_3d":  [
+                                           2400,
+                                           1080
+                                       ],
+                       "weather":  "clear"
+                   },
+                   {
+                       "level":  0,
+                       "mode":  "cab_off",
+                       "seconds":  0.06,
+                       "viewport_3d":  [
+                                           2400,
+                                           1080
+                                       ],
+                       "weather":  "fog"
+                   },
+                   {
+                       "level":  0,
+                       "mode":  "cab_guard",
+                       "seconds":  0.07,
+                       "viewport_3d":  [
+                                           2400,
+                                           1080
+                                       ],
+                       "weather":  "fog"
+                   },
+                   {
+                       "level":  1,
+                       "mode":  "cab_guard",
+                       "seconds":  3.67,
+                       "viewport_3d":  [
+                                           2040,
+                                           918
+                                       ],
+                       "weather":  "fog"
+                   },
+                   {
+                       "level":  2,
+                       "mode":  "cab_guard",
+                       "seconds":  19.66,
+                       "viewport_3d":  [
+                                           1680,
+                                           756
+                                       ],
+                       "weather":  "fog"
+                   },
+                   {
+                       "level":  2,
+                       "mode":  "cab_guard",
+                       "seconds":  30.03,
+                       "viewport_3d":  [
+                                           1680,
+                                           756
+                                       ],
+                       "weather":  "clear"
+                   },
+                   {
+                       "level":  1,
+                       "mode":  "cab_guard",
+                       "seconds":  57.81,
+                       "viewport_3d":  [
+                                           2040,
+                                           918
+                                       ],
+                       "weather":  "clear"
+                   },
+                   {
+                       "level":  0,
+                       "mode":  "driver_off",
+                       "seconds":  0.05,
+                       "viewport_3d":  [
+                                           2000,
+                                           900
+                                       ],
+                       "weather":  "fog"
+                   },
+                   {
+                       "level":  0,
+                       "mode":  "driver_guard",
+                       "seconds":  0.05,
+                       "viewport_3d":  [
+                                           2000,
+                                           900
+                                       ],
+                       "weather":  "fog"
+                   },
+                   {
+                       "level":  1,
+                       "mode":  "driver_guard",
+                       "seconds":  6.61,
+                       "viewport_3d":  [
+                                           1700,
+                                           765
+                                       ],
+                       "weather":  "fog"
+                   },
+                   {
+                       "level":  1,
+                       "mode":  "driver_guard",
+                       "seconds":  30.04,
+                       "viewport_3d":  [
+                                           1700,
+                                           765
+                                       ],
+                       "weather":  "clear"
+                   },
+                   {
+                       "level":  0,
+                       "mode":  "driver_guard",
+                       "seconds":  47.84,
+                       "viewport_3d":  [
+                                           2000,
+                                           900
+                                       ],
+                       "weather":  "clear"
+                   }
+               ],
+    "windows":  [
+                    {
+                        "frames":  158,
+                        "from":  0,
+                        "level":  0,
+                        "max_ms":  54.341,
+                        "mean_ms":  31.47,
+                        "mode":  "overview_off",
+                        "p95_ms":  42.224,
+                        "to":  5,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  160,
+                        "from":  5,
+                        "level":  0,
+                        "max_ms":  41.841,
+                        "mean_ms":  31.41,
+                        "mode":  "overview_off",
+                        "p95_ms":  34.24,
+                        "to":  10,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  159,
+                        "from":  10,
+                        "level":  0,
+                        "max_ms":  41.91,
+                        "mean_ms":  31.42,
+                        "mode":  "overview_off",
+                        "p95_ms":  35.108,
+                        "to":  15,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  155,
+                        "from":  15,
+                        "level":  0,
+                        "max_ms":  54.036,
+                        "mean_ms":  32.18,
+                        "mode":  "overview_off",
+                        "p95_ms":  38.938,
+                        "to":  20,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  160,
+                        "from":  20,
+                        "level":  0,
+                        "max_ms":  37.013,
+                        "mean_ms":  31.36,
+                        "mode":  "overview_off",
+                        "p95_ms":  34.033,
+                        "to":  25,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  160,
+                        "from":  25,
+                        "level":  0,
+                        "max_ms":  48.956,
+                        "mean_ms":  31.24,
+                        "mode":  "overview_off",
+                        "p95_ms":  33.561,
+                        "to":  30,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  161,
+                        "from":  0,
+                        "level":  1,
+                        "max_ms":  55.169,
+                        "mean_ms":  30.98,
+                        "mode":  "overview_guard",
+                        "p95_ms":  36.587,
+                        "to":  5,
+                        "viewport_3d":  [
+                                            2040,
+                                            918
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  190,
+                        "from":  5,
+                        "level":  1,
+                        "max_ms":  33.167,
+                        "mean_ms":  26.26,
+                        "mode":  "overview_guard",
+                        "p95_ms":  30.71,
+                        "to":  10,
+                        "viewport_3d":  [
+                                            2040,
+                                            918
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  190,
+                        "from":  10,
+                        "level":  1,
+                        "max_ms":  32.011,
+                        "mean_ms":  26.35,
+                        "mode":  "overview_guard",
+                        "p95_ms":  28.679,
+                        "to":  15,
+                        "viewport_3d":  [
+                                            2040,
+                                            918
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  190,
+                        "from":  15,
+                        "level":  1,
+                        "max_ms":  48.214,
+                        "mean_ms":  26.39,
+                        "mode":  "overview_guard",
+                        "p95_ms":  28.863,
+                        "to":  20,
+                        "viewport_3d":  [
+                                            2040,
+                                            918
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  185,
+                        "from":  20,
+                        "level":  0,
+                        "max_ms":  34.941,
+                        "mean_ms":  27.01,
+                        "mode":  "overview_guard",
+                        "p95_ms":  32.422,
+                        "to":  25,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  158,
+                        "from":  25,
+                        "level":  0,
+                        "max_ms":  37.006,
+                        "mean_ms":  31.49,
+                        "mode":  "overview_guard",
+                        "p95_ms":  34.23,
+                        "to":  30,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  241,
+                        "from":  30,
+                        "level":  0,
+                        "max_ms":  41.742,
+                        "mean_ms":  20.87,
+                        "mode":  "overview_guard",
+                        "p95_ms":  25.865,
+                        "to":  35,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  249,
+                        "from":  35,
+                        "level":  0,
+                        "max_ms":  32.144,
+                        "mean_ms":  20.03,
+                        "mode":  "overview_guard",
+                        "p95_ms":  24.72,
+                        "to":  40,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  250,
+                        "from":  40,
+                        "level":  0,
+                        "max_ms":  25.037,
+                        "mean_ms":  20.03,
+                        "mode":  "overview_guard",
+                        "p95_ms":  22.567,
+                        "to":  45,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  234,
+                        "from":  45,
+                        "level":  0,
+                        "max_ms":  41.881,
+                        "mean_ms":  21.38,
+                        "mode":  "overview_guard",
+                        "p95_ms":  25.245,
+                        "to":  50,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  247,
+                        "from":  50,
+                        "level":  0,
+                        "max_ms":  24.902,
+                        "mean_ms":  20.19,
+                        "mode":  "overview_guard",
+                        "p95_ms":  21.545,
+                        "to":  55,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  237,
+                        "from":  55,
+                        "level":  0,
+                        "max_ms":  41.99,
+                        "mean_ms":  21.15,
+                        "mode":  "overview_guard",
+                        "p95_ms":  25.306,
+                        "to":  60,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  156,
+                        "from":  0,
+                        "level":  0,
+                        "max_ms":  58.759,
+                        "mean_ms":  31.88,
+                        "mode":  "cab_off",
+                        "p95_ms":  48.148,
+                        "to":  5,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  164,
+                        "from":  5,
+                        "level":  0,
+                        "max_ms":  36.316,
+                        "mean_ms":  30.51,
+                        "mode":  "cab_off",
+                        "p95_ms":  32.705,
+                        "to":  10,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  165,
+                        "from":  10,
+                        "level":  0,
+                        "max_ms":  36.982,
+                        "mean_ms":  30.36,
+                        "mode":  "cab_off",
+                        "p95_ms":  33.066,
+                        "to":  15,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  158,
+                        "from":  15,
+                        "level":  0,
+                        "max_ms":  59.929,
+                        "mean_ms":  31.65,
+                        "mode":  "cab_off",
+                        "p95_ms":  44.051,
+                        "to":  20,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  140,
+                        "from":  20,
+                        "level":  0,
+                        "max_ms":  60.315,
+                        "mean_ms":  35.67,
+                        "mode":  "cab_off",
+                        "p95_ms":  54.89,
+                        "to":  25,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  168,
+                        "from":  25,
+                        "level":  0,
+                        "max_ms":  41.737,
+                        "mean_ms":  29.85,
+                        "mode":  "cab_off",
+                        "p95_ms":  35.752,
+                        "to":  30,
+                        "viewport_3d":  [
+                                            2400,
+                                            1080
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  165,
+                        "from":  0,
+                        "level":  1,
+                        "max_ms":  70.988,
+                        "mean_ms":  30.16,
+                        "mode":  "cab_guard",
+                        "p95_ms":  43.233,
+                        "to":  5,
+                        "viewport_3d":  [
+                                            2040,
+                                            918
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  219,
+                        "from":  5,
+                        "level":  1,
+                        "max_ms":  31.693,
+                        "mean_ms":  22.88,
+                        "mode":  "cab_guard",
+                        "p95_ms":  27.551,
+                        "to":  10,
+                        "viewport_3d":  [
+                                            2040,
+                                            918
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  222,
+                        "from":  10,
+                        "level":  1,
+                        "max_ms":  31.042,
+                        "mean_ms":  22.55,
+                        "mode":  "cab_guard",
+                        "p95_ms":  26.413,
+                        "to":  15,
+                        "viewport_3d":  [
+                                            2040,
+                                            918
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  213,
+                        "from":  15,
+                        "level":  2,
+                        "max_ms":  49.429,
+                        "mean_ms":  23.46,
+                        "mode":  "cab_guard",
+                        "p95_ms":  33.583,
+                        "to":  20,
+                        "viewport_3d":  [
+                                            1680,
+                                            756
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  216,
+                        "from":  20,
+                        "level":  2,
+                        "max_ms":  36.22,
+                        "mean_ms":  23.12,
+                        "mode":  "cab_guard",
+                        "p95_ms":  32.051,
+                        "to":  25,
+                        "viewport_3d":  [
+                                            1680,
+                                            756
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  254,
+                        "from":  25,
+                        "level":  2,
+                        "max_ms":  25.219,
+                        "mean_ms":  19.71,
+                        "mode":  "cab_guard",
+                        "p95_ms":  21.592,
+                        "to":  30,
+                        "viewport_3d":  [
+                                            1680,
+                                            756
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  271,
+                        "from":  30,
+                        "level":  2,
+                        "max_ms":  24.341,
+                        "mean_ms":  18.48,
+                        "mode":  "cab_guard",
+                        "p95_ms":  19.73,
+                        "to":  35,
+                        "viewport_3d":  [
+                                            1680,
+                                            756
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  272,
+                        "from":  35,
+                        "level":  2,
+                        "max_ms":  34.126,
+                        "mean_ms":  18.39,
+                        "mode":  "cab_guard",
+                        "p95_ms":  26.381,
+                        "to":  40,
+                        "viewport_3d":  [
+                                            1680,
+                                            756
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  267,
+                        "from":  40,
+                        "level":  2,
+                        "max_ms":  25.405,
+                        "mean_ms":  18.69,
+                        "mode":  "cab_guard",
+                        "p95_ms":  20.906,
+                        "to":  45,
+                        "viewport_3d":  [
+                                            1680,
+                                            756
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  259,
+                        "from":  45,
+                        "level":  2,
+                        "max_ms":  24.584,
+                        "mean_ms":  19.29,
+                        "mode":  "cab_guard",
+                        "p95_ms":  21.966,
+                        "to":  50,
+                        "viewport_3d":  [
+                                            1680,
+                                            756
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  264,
+                        "from":  50,
+                        "level":  2,
+                        "max_ms":  26.475,
+                        "mean_ms":  18.95,
+                        "mode":  "cab_guard",
+                        "p95_ms":  22.125,
+                        "to":  55,
+                        "viewport_3d":  [
+                                            1680,
+                                            756
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  257,
+                        "from":  55,
+                        "level":  1,
+                        "max_ms":  24.644,
+                        "mean_ms":  19.49,
+                        "mode":  "cab_guard",
+                        "p95_ms":  21.603,
+                        "to":  60,
+                        "viewport_3d":  [
+                                            2040,
+                                            918
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  164,
+                        "from":  0,
+                        "level":  0,
+                        "max_ms":  48.145,
+                        "mean_ms":  30.4,
+                        "mode":  "driver_off",
+                        "p95_ms":  41.896,
+                        "to":  5,
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  161,
+                        "from":  5,
+                        "level":  0,
+                        "max_ms":  42.065,
+                        "mean_ms":  31.14,
+                        "mode":  "driver_off",
+                        "p95_ms":  36.227,
+                        "to":  10,
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  188,
+                        "from":  10,
+                        "level":  0,
+                        "max_ms":  34.71,
+                        "mean_ms":  26.49,
+                        "mode":  "driver_off",
+                        "p95_ms":  32.452,
+                        "to":  15,
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  185,
+                        "from":  15,
+                        "level":  0,
+                        "max_ms":  42.005,
+                        "mean_ms":  27.05,
+                        "mode":  "driver_off",
+                        "p95_ms":  34.38,
+                        "to":  20,
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  147,
+                        "from":  20,
+                        "level":  0,
+                        "max_ms":  44.051,
+                        "mean_ms":  33.97,
+                        "mode":  "driver_off",
+                        "p95_ms":  39.752,
+                        "to":  25,
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  153,
+                        "from":  25,
+                        "level":  0,
+                        "max_ms":  46.429,
+                        "mean_ms":  32.72,
+                        "mode":  "driver_off",
+                        "p95_ms":  40.287,
+                        "to":  30,
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  165,
+                        "from":  0,
+                        "level":  0,
+                        "max_ms":  53.041,
+                        "mean_ms":  30.26,
+                        "mode":  "driver_guard",
+                        "p95_ms":  41.924,
+                        "to":  5,
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  181,
+                        "from":  5,
+                        "level":  1,
+                        "max_ms":  47.384,
+                        "mean_ms":  27.61,
+                        "mode":  "driver_guard",
+                        "p95_ms":  36.349,
+                        "to":  10,
+                        "viewport_3d":  [
+                                            1700,
+                                            765
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  238,
+                        "from":  10,
+                        "level":  1,
+                        "max_ms":  32.796,
+                        "mean_ms":  20.97,
+                        "mode":  "driver_guard",
+                        "p95_ms":  25.871,
+                        "to":  15,
+                        "viewport_3d":  [
+                                            1700,
+                                            765
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  223,
+                        "from":  15,
+                        "level":  1,
+                        "max_ms":  41.814,
+                        "mean_ms":  22.43,
+                        "mode":  "driver_guard",
+                        "p95_ms":  26.383,
+                        "to":  20,
+                        "viewport_3d":  [
+                                            1700,
+                                            765
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  213,
+                        "from":  20,
+                        "level":  1,
+                        "max_ms":  31.637,
+                        "mean_ms":  23.55,
+                        "mode":  "driver_guard",
+                        "p95_ms":  26.928,
+                        "to":  25,
+                        "viewport_3d":  [
+                                            1700,
+                                            765
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  187,
+                        "from":  25,
+                        "level":  1,
+                        "max_ms":  35.635,
+                        "mean_ms":  26.66,
+                        "mode":  "driver_guard",
+                        "p95_ms":  31.168,
+                        "to":  30,
+                        "viewport_3d":  [
+                                            1700,
+                                            765
+                                        ],
+                        "weather":  "fog"
+                    },
+                    {
+                        "frames":  249,
+                        "from":  30,
+                        "level":  1,
+                        "max_ms":  31.339,
+                        "mean_ms":  20.12,
+                        "mode":  "driver_guard",
+                        "p95_ms":  23.082,
+                        "to":  35,
+                        "viewport_3d":  [
+                                            1700,
+                                            765
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  278,
+                        "from":  35,
+                        "level":  1,
+                        "max_ms":  31.019,
+                        "mean_ms":  17.99,
+                        "mode":  "driver_guard",
+                        "p95_ms":  22.603,
+                        "to":  40,
+                        "viewport_3d":  [
+                                            1700,
+                                            765
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  281,
+                        "from":  40,
+                        "level":  1,
+                        "max_ms":  27.212,
+                        "mean_ms":  17.74,
+                        "mode":  "driver_guard",
+                        "p95_ms":  21.826,
+                        "to":  45,
+                        "viewport_3d":  [
+                                            1700,
+                                            765
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  223,
+                        "from":  45,
+                        "level":  0,
+                        "max_ms":  33.485,
+                        "mean_ms":  22.42,
+                        "mode":  "driver_guard",
+                        "p95_ms":  28.404,
+                        "to":  50,
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  229,
+                        "from":  50,
+                        "level":  0,
+                        "max_ms":  30.39,
+                        "mean_ms":  21.92,
+                        "mode":  "driver_guard",
+                        "p95_ms":  27.056,
+                        "to":  55,
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "weather":  "clear"
+                    },
+                    {
+                        "frames":  253,
+                        "from":  55,
+                        "level":  0,
+                        "max_ms":  24.795,
+                        "mean_ms":  19.71,
+                        "mode":  "driver_guard",
+                        "p95_ms":  21.712,
+                        "to":  60,
+                        "viewport_3d":  [
+                                            2000,
+                                            900
+                                        ],
+                        "weather":  "clear"
+                    }
+                ]
+}

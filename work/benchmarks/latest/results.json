@@ -1,0 +1,213 @@
+﻿[
+    {
+        "background_save":  false,
+        "case":  "meadow",
+        "draw_calls_mean":  107.0,
+        "frame_ms_max":  23.213,
+        "frame_ms_mean":  16.66,
+        "frame_ms_p95":  17.642,
+        "frames_over_33ms":  0,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ],
+        "terrain_pending":  false,
+        "terrain_prepare_ms_max":  0.0,
+        "terrain_prepared_cells":  0,
+        "terrain_visible_pending":  false
+    },
+    {
+        "background_save":  false,
+        "case":  "landscape_idle",
+        "draw_calls_mean":  144.0,
+        "frame_ms_max":  18.001,
+        "frame_ms_mean":  16.64,
+        "frame_ms_p95":  17.32,
+        "frames_over_33ms":  0,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ],
+        "terrain_pending":  false,
+        "terrain_prepare_ms_max":  0.0,
+        "terrain_prepared_cells":  0,
+        "terrain_visible_pending":  false
+    },
+    {
+        "background_save":  false,
+        "case":  "landscape_pan",
+        "draw_calls_mean":  144.0,
+        "frame_ms_max":  33.729,
+        "frame_ms_mean":  16.67,
+        "frame_ms_p95":  17.663,
+        "frames_over_33ms":  1,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ],
+        "terrain_pending":  true,
+        "terrain_prepare_ms_max":  2.033,
+        "terrain_prepared_cells":  803,
+        "terrain_visible_pending":  false
+    },
+    {
+        "background_save":  false,
+        "case":  "wide_idle",
+        "draw_calls_mean":  157.0,
+        "frame_ms_max":  19.959,
+        "frame_ms_mean":  18.55,
+        "frame_ms_p95":  19.277,
+        "frames_over_33ms":  0,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ],
+        "terrain_pending":  false,
+        "terrain_prepare_ms_max":  0.0,
+        "terrain_prepared_cells":  0,
+        "terrain_visible_pending":  false
+    },
+    {
+        "background_save":  false,
+        "case":  "wide_pan",
+        "draw_calls_mean":  156.71,
+        "frame_ms_max":  21.765,
+        "frame_ms_mean":  16.92,
+        "frame_ms_p95":  18.675,
+        "frames_over_33ms":  0,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ],
+        "terrain_pending":  false,
+        "terrain_prepare_ms_max":  1.119,
+        "terrain_prepared_cells":  0,
+        "terrain_visible_pending":  false
+    },
+    {
+        "background_save":  false,
+        "case":  "generated_pan",
+        "draw_calls_mean":  190.17,
+        "frame_ms_max":  19.241,
+        "frame_ms_mean":  16.66,
+        "frame_ms_p95":  17.715,
+        "frames_over_33ms":  0,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ],
+        "terrain_pending":  false,
+        "terrain_prepare_ms_max":  1.51,
+        "terrain_prepared_cells":  0,
+        "terrain_visible_pending":  false
+    },
+    {
+        "background_save":  false,
+        "case":  "toys_idle",
+        "draw_calls_mean":  921.0,
+        "frame_ms_max":  24.35,
+        "frame_ms_mean":  23.43,
+        "frame_ms_p95":  24.0,
+        "frames_over_33ms":  0,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ],
+        "terrain_pending":  false,
+        "terrain_prepare_ms_max":  0.0,
+        "terrain_prepared_cells":  0,
+        "terrain_visible_pending":  false
+    },
+    {
+        "background_save":  false,
+        "case":  "toys_without_periodic_redraw",
+        "draw_calls_mean":  921.0,
+        "frame_ms_max":  24.555,
+        "frame_ms_mean":  23.35,
+        "frame_ms_p95":  23.996,
+        "frames_over_33ms":  0,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ],
+        "terrain_pending":  false,
+        "terrain_prepare_ms_max":  0.0,
+        "terrain_prepared_cells":  0,
+        "terrain_visible_pending":  false
+    },
+    {
+        "background_save":  false,
+        "case":  "vehicles_pan",
+        "draw_calls_mean":  598.65,
+        "frame_ms_max":  32.067,
+        "frame_ms_mean":  28.81,
+        "frame_ms_p95":  30.904,
+        "frames_over_33ms":  0,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+
+                    ],
+        "slow_frames":  [
+
+                        ],
+        "terrain_pending":  false,
+        "terrain_prepare_ms_max":  0.895,
+        "terrain_prepared_cells":  0,
+        "terrain_visible_pending":  false
+    },
+    {
+        "background_save":  true,
+        "case":  "vehicles_save",
+        "draw_calls_mean":  834.43,
+        "frame_ms_max":  33.984,
+        "frame_ms_mean":  29.06,
+        "frame_ms_p95":  30.408,
+        "frames_over_33ms":  4,
+        "renderer":  "optimized",
+        "samples":  180,
+        "save_ms":  [
+                        5.075,
+                        4.96
+                    ],
+        "slow_frames":  [
+
+                        ],
+        "terrain_pending":  false,
+        "terrain_prepare_ms_max":  0.0,
+        "terrain_prepared_cells":  0,
+        "terrain_visible_pending":  false
+    }
+]

@@ -1,0 +1,289 @@
+extends Node2D
+## A small car; RoadTraffic owns movement, lane binding and collision checks.
+const Art := preload("res://scripts/road_car_art.gd")
+const BusArt := preload("res://scripts/bus_art.gd")
+const Atlas := preload("res://scripts/vehicle_atlas.gd")
+const HALF_LENGTH := 16.0
+const MAX_SPEED := 80.0
+const ACCEL := 65.0
+const BUS_HALF_LENGTH := 29.0
+const STOP_SECONDS := 10.0
+var world
+var kind := "car"
+var seats: Array[Node2D] = []
+var dwell_remaining := 0.0
+var waiting_stop: Node2D
+var last_stop: Node2D
+var since_stop := 0.0
+var loading_holds := 0
+var color := Color("2e86ab")
+var road := -1
+var offset := 0.0
+var direction := 1
+var stopped := false
+var choice := 0
+var edge := -1
+var progress := 0.0
+var speed := 0.0
+## Chosen by the child for this vehicle (see Train.SPEED_STEPS).
+var speed_scale := 1.0
+var turn: Dictionary = {}
+## Place in the traffic's car list during one step; the car search by road edge
+## uses it to keep the same tie-break as a scan of the list.
+var sim_slot := 0
+## Overtaking (0 none, 1 pulling out, 2 alongside, 3 pulling back, 4 backing out).
+## Never saved: a loaded car is back in its own lane.
+var pass_phase := 0
+var pass_leader: Node2D
+var pass_clock := 0.0
+## 1 in the car's own lane, -1 in the oncoming lane; between while changing lane.
+var lane_mix := 1.0
+## Extra heading while the car changes lane, so it does not slide sideways.
+var lane_yaw := 0.0
+var turn_curve: Curve2D
+var plan: Dictionary = {}
+var held_node := -1
+var waiting := false
+var wait_seconds := 0.0
+## Right of way at a junction (never saved): traffic time when the car, first in
+## its lane, started giving way to a car from the right (-1 when it does not), and
+## whether the car is held there by the junction rules.
+var priority_since := -1.0
+var junction_held := false
+## Traffic time this car first stood ready as the side-road winner the main road
+## lets go (never saved; -1 when it has not). Starts the main road's wait for it.
+var won_since := -1.0
+## Progress when the traffic began its current substep and that substep's number
+## (never saved): drivers judged after this car moved still see where it was.
+var step_from := 0.0
+var step_lane := -1
+var step_serial := -1
+## Way the car will turn at the junction that holds it (never saved): -1 left,
+## 1 right, 0 straight on or not held. Its blinker shows it while it waits.
+var signal_side := 0
+## STOP sign ahead (never saved): traffic time the car came to stand at the line
+## (-1 while it has not), and whether it has stood there long enough.
+var stop_since := -1.0
+var stop_done := false
+var crossing_retreat := false
+## Parking lot and stall (0-2) this car stands on; set only by the player's drop.
+var parked_lot: Node2D
+var parked_slot := -1
+## Parked by itself (and will drive off again), not put there by hand.
+var auto_parked := false
+var _visual: Array = []
+var _horn := AudioStreamPlayer.new()
+# The planned junction turn as a curve, rebuilt only when the plan changes.
+var _plan_curve: Curve2D
+var _plan_points := PackedVector2Array()
+
+
+func _init() -> void: add_child(_horn)
+
+
+func _ready() -> void:
+	z_index = 1  # Under railway bridges (2), above the road and ordinary rails.
+	_horn.stream = preload("res://sounds/effects/car-horn.wav")
+	_horn.volume_db = -10
+	_horn.pitch_scale = 0.97 + color.g * 0.06
+	# A bus seats two passengers; a car two smaller ones, upright whatever its heading.
+	for x in ([-12, 12] if kind == "bus" else [-7, 5]):
+		var seat := Seat.new()
+		seat.position = Vector2(x, 0)
+		seat.scale = Vector2.ONE * (0.65 if kind == "bus" else 0.42)
+		add_child(seat)
+		seats.append(seat)
+
+
+func _process(_delta: float) -> void:
+	for seat in seats: seat.rotation = -rotation
+
+
+func body_half_length() -> float:
+	return BUS_HALF_LENGTH if kind == "bus" else HALF_LENGTH
+
+
+func can_board() -> bool:
+	return (turn.is_empty() or turn.get("terminal", false)) and (world.simulation_paused or stopped or dwell_remaining > 0 or speed < 0.01) and not world._traffic._on_crossing(self)
+
+
+func empty_seat_at(point: Vector2, radius: float) -> Node2D:
+	if not can_board(): return null
+	var result: Node2D
+	for seat in seats:
+		var distance := point.distance_to(seat.global_position)
+		if seat.load_item == null and distance <= radius:
+			radius = distance
+			result = seat
+	return result
+
+
+func hold_for_loading() -> void:
+	loading_holds += 1
+
+
+func release_loading() -> void:
+	loading_holds = maxi(0, loading_holds - 1)
+
+
+func honk() -> void:
+	if not _horn.playing: _horn.play()
+
+
+func capture_motion() -> Dictionary:
+	return {"kind": kind, "road": road, "offset": offset, "direction": direction, "stopped": stopped, "choice": choice,
+		"position": position, "rotation": rotation, "color": color, "turn": turn.duplicate(true), "speed_scale": speed_scale}
+
+
+func restore_motion(state: Dictionary) -> void:
+	kind = state.get("kind", "car")
+	dwell_remaining = 0
+	waiting_stop = null
+	last_stop = null
+	loading_holds = 0
+	road = state.road
+	offset = state.offset
+	direction = state.direction
+	speed_scale = clampf(float(state.get("speed_scale", 1.0)), 0.5, 2.0)
+	stopped = state.stopped
+	choice = state.choice
+	position = state.position
+	rotation = state.rotation
+	color = state.color
+	turn = state.turn.duplicate(true)
+	turn_curve = curve_from(turn.points) if not turn.is_empty() else null
+	plan = {}
+	pass_phase = 0
+	pass_leader = null
+	lane_mix = 1.0
+	lane_yaw = 0.0
+	held_node = -1
+	speed = 0
+	waiting = false
+	wait_seconds = 0
+	priority_since = -1.0
+	won_since = -1.0
+	junction_held = false
+	signal_side = 0
+	stop_since = -1.0
+	stop_done = false
+	crossing_retreat = false
+	_visual = []
+	refresh_visual()
+
+
+static func curve_from(points: PackedVector2Array) -> Curve2D:
+	var curve := Curve2D.new()
+	curve.bake_interval = 1
+	for i in range(0, points.size(), 3):
+		curve.add_point(points[i], points[i - 1] - points[i] if i > 0 else Vector2.ZERO, points[i + 1] - points[i] if i + 1 < points.size() else Vector2.ZERO)
+	return curve
+
+
+func pose() -> void:
+	if road < 0: return
+	if not turn.is_empty():
+		var at := turn_curve.sample_baked_with_rotation(turn.distance)
+		position = at.origin
+		rotation = at.get_rotation()
+	else:
+		var network = world._roads.network
+		if edge < 0 or edge >= network.edges.size() or (direction != 1 and direction != -1): return
+		var frame: Transform2D = network.lane_frame(edge, direction, progress)
+		position = frame.origin
+		rotation = frame.x.angle()
+		if lane_mix != 1.0:
+			position -= Vector2(-frame.x.y, frame.x.x) * network.LANE_OFFSET * (1.0 - lane_mix)
+			rotation += lane_yaw
+		var segment: Dictionary = network.edges[edge]
+		road = segment.road
+		offset = segment.start + progress if direction > 0 else segment.end - progress
+	for seat in seats: seat.rotation = -rotation
+
+
+## Heading (radians) the car will have `distance` units further along its
+## path: along its lane, then through the turn it has planned at the next
+## junction. Read-only; lets a camera swing into a bend before the car does.
+func heading_ahead(distance: float) -> float:
+	if road < 0 or distance <= 0.0: return global_rotation
+	if not turn.is_empty():
+		var length := turn_curve.get_baked_length()
+		return _heading_in(turn_curve, minf(turn.distance + distance, length))
+	var network = world._roads.network
+	if edge < 0 or edge >= network.edges.size(): return global_rotation
+	var lane_end: float = network.edges[edge].length
+	if plan.is_empty() or plan.points.is_empty():
+		return _lane_heading(network, progress + distance, lane_end)
+	# The turn starts where the plan's first point lies on this lane.
+	var to_turn := position.distance_to(plan.points[0])
+	if distance <= to_turn: return _lane_heading(network, progress + distance, lane_end)
+	if plan.points != _plan_points:
+		_plan_points = plan.points
+		_plan_curve = curve_from(plan.points)
+	return _heading_in(_plan_curve, minf(distance - to_turn, _plan_curve.get_baked_length()))
+
+
+func _lane_heading(network, at: float, lane_end: float) -> float:
+	var lane: Dictionary = network.sample_lane(edge, direction, minf(at, lane_end))
+	return lane.direction.angle() + _parent_turn() if not lane.is_empty() else global_rotation
+
+
+func _heading_in(curve: Curve2D, at: float) -> float:
+	# Curves and lanes lie in the parent's space, like `position`.
+	return curve.sample_baked_with_rotation(at).get_rotation() + _parent_turn()
+
+
+func _parent_turn() -> float:
+	return global_rotation - rotation
+
+
+## Blinker period (seconds of road time) and the share of it the lamp is lit.
+const BLINK_PERIOD := 0.8
+const BLINK_ON := 0.55
+
+
+## Brake lights: standing still or held at a junction to give way.
+func braking() -> bool:
+	return (stopped or waiting or dwell_remaining > 0 or junction_held) and parked_lot == null
+
+
+## Side whose blinker is lit at this moment (-1 left, 1 right, 0 none). Blinks
+## only while the car is held at a junction and will turn there.
+func blinker_lit() -> int:
+	if not junction_held or signal_side == 0 or parked_lot != null or stopped: return 0
+	return signal_side if fposmod(world._traffic._sim_time, BLINK_PERIOD) < BLINK_PERIOD * BLINK_ON else 0
+
+
+func refresh_visual() -> void:
+	var state := [kind, color, stopped, waiting, dwell_remaining, world._evening, rotation if stopped else 0.0, parked_lot != null, junction_held, blinker_lit()]
+	if state != _visual:
+		_visual = state
+		queue_redraw()
+
+
+func _draw() -> void:
+	var atlas := Atlas.find(self)
+	var lights: bool = world._evening and parked_lot == null  # Parked cars switch off.
+	var brake := braking()
+	var cached: bool = atlas != null and atlas.paint(self, kind, color, brake, lights)
+	if not cached:
+		if kind == "bus": BusArt.draw_bus(self, color, brake, lights)
+		else: Art.draw_car(self, color, brake, lights, false)
+	var blinker := blinker_lit()
+	if blinker != 0: Art.draw_blinker(self, blinker, kind == "bus", cached)
+	if lights:
+		draw_set_transform(Vector2(12, 0) if kind == "bus" else Vector2.ZERO)
+		Art.draw_beams(self, cached)
+		draw_set_transform(Vector2.ZERO)
+	if dwell_remaining > 0:
+		draw_set_transform(Vector2.ZERO, -rotation)
+		draw_circle(Vector2(0, -30), 10, Color("fff6df"))
+		draw_arc(Vector2(0, -30), 7, -PI * 0.5, -PI * 0.5 + maxf(0.01, TAU * dwell_remaining / STOP_SECONDS), 24, Color("6b9970"), 4, true)
+	if stopped and parked_lot == null:
+		draw_set_transform(Vector2.ZERO, -rotation)
+		draw_circle(Vector2(0, -22), 7, Color("fff6df"))
+		for x in [-2, 2]: draw_line(Vector2(x, -25), Vector2(x, -19), Color("61715b"), 2, true)
+
+
+class Seat extends Node2D:
+	var load_item: Node2D

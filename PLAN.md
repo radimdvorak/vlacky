@@ -1,0 +1,110 @@
+# Plán rozvoje Vláčků
+
+Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vydané změny v [CHANGELOG](CHANGELOG.md) a dřívější rozhodování v historii Gitu a dokumentech `work/`. Při práci respektovat [AGENTS.md](AGENTS.md).
+
+## Nejbližší kroky
+
+1. **Vyzkoušet s dítětem na tabletu:** novou spodní lištu (čtyři bloky, Voda, Místa, Doprava), hřiště, autobusovou točnu, zahradu, čerpací stanici a přepravu postavičky plachetnicí mezi moly, plavbu po potocích s tůňkami a mosty; ověřit objevitelnost dotyků a přirozenost reakcí; prohlédnout nové vzdálené lesy (HLOD) při zoomu a v kabině. Současně delším hraním zkontrolovat plynulost (krok provozu 1/20 s, mlha při 85 % rozlišení, přepínání LOD korun), zahřívání a chování při návratu ze 3D do 2D.
+2. **Malebnost dál:** okraje kolejí jsou hotové (B-lite, hrubší štěrk, plynulé spoje lože i kolejnic; [work/railside-painted-pilot.md](work/railside-painted-pilot.md)); dál břehy vody a tunel (viz [níže](#malebnost--drobnosti-a-nepravidelnosti)). Louka, pole, krajnice silnic a kmeny stromů jsou hotové; rezerva na A7 je malá, proto každý přírůstek nejdřív změřit (`-Profile fieldroad_cost` a spol.).
+3. **Výkon, otevřené body:** viz [Výkon a měření](#výkon-a-měření).
+4. **Zveřejnění repozitáře:** worker je nasazený (`https://vlacky-upload.vlacky-upload-worker.workers.dev`) a 0.27.0 posílá jen přes něj. Po aktualizaci zařízení na 0.27.0 zneplatnit starý token v `vlacky-svety`; potom doplnit screenshoty do README (`docs/images/`) a zveřejnit repozitář s čistou historií (jeden počáteční commit; prověřit větve a tagy). Následně vydávání přes GitHub Actions (rozhodnout, zda podepisovat APK v Actions, nebo lokálně).
+5. **Sonda posílání na PC:** `tools/upload_probe.gd` spuštěná na PC zapisuje `upload.cfg` do `user://` skutečné hry; dát jí vlastní složku nebo ji omezit na Android.
+6. **Vydávání přes GitHub Actions:** po zveřejnění repa. Rozhodnout, zda APK podepisovat v Actions (klíč jako secret v chráněném prostředí se schválením), nebo dál lokálně a Actions jen sestaví Windows a Linux a publikují. Zvážit i build pro Linux x86_64 (`tar.gz`, vykreslování Compatibility/OpenGL) jako best-effort, nejdřív ověřit spuštění na skutečném Linuxu (WSLg, Steam Deck).
+7. **Překlady textů hry:** zdrojem zůstává čeština; texty přesunout do překladových tabulek Godotu (`tr()`, CSV/PO), nejdřív angličtina. Rozhodnout, jak s texty kreslenými v `_draw()`, s názvy míst/postaviček a s delšími texty v nabídce pro rodiče; hlídat, aby se delší anglické popisky vešly do tlačítek bez čtení (děti nečtou, ale rodiče ano).
+
+## Výkon a měření
+
+Hotové a zdokumentované v `work/` ([cpu-cost](work/cpu-cost.md), [render-cost](work/render-cost.md), [gpu-cost](work/gpu-cost.md), [fog-cost](work/fog-cost.md), [lod-silhouette](work/lod-silhouette.md), [tree-trunk-study](work/tree-trunk-study.md), [painted-meadow-organic](work/painted-meadow-organic.md), [painted-fields-roadsides](work/painted-fields-roadsides.md)). Otevřené:
+
+- **CPU `stress` na A7:** ≈ 5 ms aktualizace mimo sondy nemá prokázanou příčinu (hypotézy v `work/cpu-cost.md`); měřit přímo na A7, teprve potom zvažovat změnu datového modelu (přenos jen změněných vozidel do 3D).
+- **Provoz po odbočení vlevo na A7:** přednost protijedoucím (`acbe51c` proti `577c50d`, 2026-12-01) přidala ve 3D `stress`/`gameplay` ≈ 1 ms CPU aktualizace (+3,5 %) a 1–2 ms P95 ve scénách s provozem; parkoviště přešlo hranici 40 ms (P95 39,8 → 41,8). Ve 2D jen +0,08 ms výpočtu provozu. Nejdřív na A7 sondou `cpu_probe` rozdělit čas mezi výpočet přednosti (`road_traffic.gd`) a přepínání světel aut ve 3D, potom cíleně ušetřit (např. posuzovat jen auta blízko čáry, světla měnit jen při změně stavu) a přeměřit proti `577c50d`. Malá priorita, okem nepoznatelné.
+- **GPU:** `regular` v nadhledu je omezen pixely; přímé měření GPU na A7 není (ani RenderDoc či AGI nezkoušeny). Jediná prokázaná páka bez změny vzhledu je rozlišení. Overdraw louky snížit jen výtvarně (zapracovat záplavy do podkladu, vyžaduje porovnání obrazu).
+- **Mlha:** engine ji počítá celou za ~8 ms; zatím 85 % rozlišení. Příčina ceny není ověřena.
+- **LOD korun:** po sjednocení šířky (0,5) může zbýt poskočení struktury povrchu; případně jemná vertex struktura v LOD1 a LOD2.
+- **Velký 3D svět na Moto G73 (cíl P95 ≤ 33,3 ms):** měřeno 2026-11-26; omezení je **GPU (fill rate vzdálených hájků), ne CPU** (update ≈ 6–9 ms, provoz jen 2 auta; záznamník `hitch_world` potvrdil: i nejhorší snímky mají render 32–40 ms a žádný snímek nad 100 ms). Mapa je omezená stropem 30 FPS (mean ≈ 33,3 ms), její P95 je jen jitter. HLOD v2 je na telefonu ověřený jako přínos (−3,4…−5 ms, přepnutí bez špiček), v1 lze odstranit při úklidu. Nadhled/zblízka zůstávají ≈ 37–41 ms mean / 51–56 ms P95. Ředění vzdálených lesů je změřené (`grove_diag`): ≈ 1,3 ms na 10 %, výchozích 70 % je v nadhledu už u stropu 30 FPS; hlavní rezerva chybí **zblízka** (≈ 53 ms), kde lesy skoro nerozhodují. Cena zblízka byla hlavně sluneční stín; od 2026-11-28 má telefon v nadhledu malované masky (zblízka 33,3 / 39,9 ms při 2000×900, dřív 42,5 / 53,4 ms při 1400×630), kabina se sluncem 34,1 / 44,5 ms. Zbývá ověřit P95 kabiny při skutečném hraní. [work/3d-phone-large-world.md](work/3d-phone-large-world.md).
+- **HLOD v2 s dítětem na tabletu:** vyzkoušet zoom kolem 55 jednotek, pohyb kamery, čtyři období a večer v běžném hraní; posoudit, zda změna tvaru vzdálených korun nevadí u obrazu, který dítě zná.
+- **Přestavba 3D po úpravě na A7:** po cache `configure`, lamp a stínových masek trvá úprava jedné buňky velkého světa ≈ 1,0–1,3 s (dřív 3,1–3,7 s), studená stavba ≈ 2,9–3,0 s. Masky se od 2026-11-28 kreslí 4× rychleji, při prvním otevření 3D a přepnutí večera na pracovních vláknech po zobrazení a večerní sada až při přepnutí (na Moto G73: masky doplněny za 1,2 s, večer za 2,2–2,5 s, úprava +40–100 ms). Na A7 znovu změřit `painted_prepare` a úpravu; `ground_shadows` při úpravě bylo 0,4–0,6 s.
+- **Příprava 3D světa:** studený vstup ≈ 0,7 s a první snímek ≈ 1 s, drahé fáze `scenery_terrain` a `scenery_meadow`; zlepšovat jen se změřeným důvodem (profil `prepare`).
+- **Aliasing polí v dálce:** drobné brázdy a řádky plodin pod jedním pixelem se při pohybu kamery jemně vlní. Hloubková část je opravená; případný vzdálenostní LOD pro plodiny a brázdy chce vlastní A/B a schválení vzhledu, ne spekulativní zásah ([work/3d-surface-flicker.md](work/3d-surface-flicker.md)).
+
+**Příkazy pro měření na A7** (sériové číslo z `adb devices`; benchmark ponechat nainstalovaný kvůli Family Linku):
+
+```powershell
+adb devices
+$device = "SERIOVE_CISLO_Z_ADB_DEVICES"
+.\tools\experiment-3d-android.ps1 -Device $device -KeepInstalled -Fixture regular -Profile gameplay
+.\tools\experiment-3d-android.ps1 -Device $device -KeepInstalled -Fixture stress -Profile gameplay
+# A/B s herním vykreslováním: -Profile lod_cost | trunk_cost | meadow_cost | fieldroad_cost | fog_cost | gpu_cost | render_cost
+```
+
+Benchmark nesmí instalovat/přepsat běžnou hru, její uživatelské kolejiště ani vypínat oznámení Family Linku. Neoznačovat profil s pevným krokem simulace za reálné FPS. Profily `tablet` (`gpu_cost`, `render_cost`) vypínají LOD modelů, herní vykreslování mají `gameplay` a profily `*_cost` kromě těchto dvou. Pro čistě dokumentační úpravu nejsou potřeba herní testy.
+
+## Malebnost — drobnosti a nepravidelnosti
+
+**První výtvarný pilot, až bude stanovena cena vykreslování:**
+
+Okraje kolejí jsou hotové; zůstávají:
+
+1. **Břehy:** malé kameny, rákosí, orobinec, občas leknín; navázat na již existující písečný břeh. Neplést s plánovaným jemným pohybem kreslených tahů na vodě.
+2. **Stavby a stanice:** střídmé varianty truhlíků, okenic, laviček, komínků a popínavé zeleně, bez zakrývání dveří či cestujících.
+3. **Pole a roční období:** několik balíků slámy, nerovnoměrné řádky, jarní okvětní lístky, podzimní listí a zimní stopy.
+4. **Později:** jemný vánek v blízké trávě, rákosí a vlaječkách; otestovat jako samostatnou levnou animaci.
+
+Stejný seed a poloha dekorací v 2D i 3D; sdílené atlasy v 2D, neprůhledné sdílené meshe/`MultiMesh` a vzdálenostní skrývání ve 3D, změny pouze dotčených chunků. Respektovat sezóny a LOD podle `AGENTS.md`. Nejprve vizuální srovnání všech období a obou pohledů, potom A/B výkon `regular`/`stress`. Žádné nově přidané detaily neponechat, pokud se zhorší čitelnost nebo výkon.
+
+## Otevřené ověření na zařízeních
+
+- **Hraní s dítětem:** hřiště a kolotoč (včetně dotyků při oddálení), autobusová točna a dva autobusy, cesta postavičky mezi hřištěm/zahradou/domkem, zahrada a sklizeň, čerpací stanice a její interakce. Sledovat srozumitelnost bez čtení a to, zda automatika neruší volné hraní.
+- **Doprava a stavění:** předjíždění a zpomalování aut v zatáčkách; T/X napojení a ostré silnice, lesní cesty a houpání; stavění pod vozidly, přenášení soupravy s nákladem, náhledy, koš a Zpět/Znovu. U hustých světů prověřit odezvu na delší tahy a výjimečné dlouhé snímky.
+- **3D na Moto G73 a Galaxy Tab A7:** přejezdy přes mosty, tunely, kabina a kamera zpoza vozidla, rozhlížení a výběr vozidel, LOD při zoomu, zimní a večerní světlo. Dlouhý běh se skutečným provozem, zahřívání a baterie. Zvlášť kabina v mlze a návrat ostrosti po zásahu pojistky; po vydání 0.20.2 ověřit, že pravidelné záseky při pohledu na krajinu zmizely. [herní měření](work/3d-gameplay-tablet.md), [mlha](work/3d-fog-guard.md), [masky](work/3d-painted-tablet.md).
+- **Plavba po potocích:** na A7 změřena (scéna `gameplay_boat_streams`, P95 ≤ 37 ms). Zbývá Moto G73, čitelnost přesýpacích hodin na displeji tabletu a delší hraní s několika loďkami a tůňkami.
+- **Voda při zoomu na Moto G73:** na A7 je oprava ověřená včetně vzdálených ploch (skutečné jezero za ohniskem 252,9 jednotek, synteticky 333,3; [work/3d-surface-flicker.md](work/3d-surface-flicker.md)). Na telefonu zbývá stejný profil, hlavně PowerVR a přepnutí rozlišení 1,25 ↔ 1,5.
+- **Obsah a stabilita:** na A7 dověřit skály, hřiště, lampy a zahradu v 2D/3D a při přestavbách; u lamp pokládání řad a světlo na fasádách/mostech. Projít nové přechody se zebrou, dřevěné pěší přechody, lávky a adaptivní výšky 3D mostů s dítětem (včetně měření výkonu na A7): čekání postavičky na vlak, brzdění auta, podjezdy pod mosty a zasněžené varianty. Uložení během chůze či hraní, přechod do pozadí, pauza, hudba, volitelná Sentry diagnostika. [Zprávy o pádech](work/crash-reporting.md).
+- **Kompatibilita:** aktualizace APK a MSI se zachováním uloženého světa, přepínání vzhledu ovládání, jiná GPU a velikosti okna. Případné srovnání Mobile/Vulkan na A7 výhradně jako izolovaný benchmark, nikoli změnu rendereru hry.
+
+## Křižovatky a značky
+
+Postupně, každý krok vyzkoušet před dalším:
+
+1. **Vyzkoušet značky na tabletu:** objevitelnost ťuknutí na křižovatku a cyklování hlavní silnice, čitelnost značek při běžném zoomu a ve 3D (žlutá plocha hlavní silnice je ve 3D tmavší), délka pojistky 8 s při husté hlavní. Čitelnost blinkru a brzdových světel čekajících aut (2D i 3D) a délka čekání odbočujících vlevo v proudu protijedoucích (asi 1,5 s).
+2. Později semafory a jejich řízení.
+
+## Nákladní auta a bedny
+
+1. **Nákladní auto s ložnou plochou** (nabídka Silnice): 2–3 bedny, dítě je rukou nakládá a vykládá ve stojícím autě. Delší a pomalejší, nepředjíždí, nejezdí na parkoviště; počítá se do limitu 32 vozidel. Rozestupy a zatáčky podle délky, výběr v kabině 3D, bedny viditelné na korbě, roční období a LOD.
+2. **Rampa / sklad u silnice** s hromádkou beden, kde nákladní auto zastaví jako autobus.
+3. **Překladiště vlak ↔ sklad ↔ nákladní auto** s pomocníčky jako u stanic.
+4. **Přání s bedýnkou** u domků, zahrady a hřiště jako pozvánka, ne úkol.
+
+## Další připravené práce
+
+- **3D příprava a spolehlivost:** zkrátit pouze prokázané drahé fáze, ověřit dělení práce při přestavbě a první GPU snímek na tabletu. Dohlédnout na stínové masky při změně domků, terénu, sezóny a počasí; projekci masek na zvýšené objekty řešit jen při skutečné vizuální potřebě. [Příprava](work/3d-preparation.md), [stínové masky](work/3d-painted-tablet.md).
+- **3D modely:** A/B ověřit malované detaily v neprůhledném atlasu místo zbytečné geometrie a jemné vertex colors u vozidel či tunelů. Rozšiřovat LOD na lokomotivy, autobusy a zvířátka po samostatném ověření měřítka, kabiny, nástupu a nákladu; [modely](work/3d-models-all-platforms.md), [postavičky](work/3d-character-lod.md). Prověřit čitelnost hran a blikání detailů v pohybu; u tunelů zvlášť překřížení pláště v ostré zatáčce ([diagnostika](work/3d-tunnel-surface.md)).
+- **Krajina a vzhled:** pomalé kreslené tahy na vodě, případně dvě jemné vrstvy vzdálených kopců; vždy nejprve vizuální experiment s výkonovým měřením. 3D zalévání zahrady doplnit o konev, kapky a tmavší mokrou půdu jako ve 2D; zahradu dále rozšířit o květiny či altán až podle hraní dítěte. [Zahrada](work/garden.md).
+- **Lampy a čerpací stanice:** zvážit lampy podél navazujících úseků a na mostech, omezení drahých přípravných operací, samostatné vypnutí lampy. Ve 3D čerpací stanici doplnit hadici, reakci stojanu a večerní světlo, jen pokud současná kvalita a výkon dovolí; [lampy](work/lamps-hybrid.md).
+- **Záseky mimo 3D:** ověřit dlouhé stavební sekvence a náhledy silnic; případnou drahou přípravu velkého 2D světa rozdělit do snímků. U zahrady prošetřit půlsekundové 2D snímky, byly však zaznamenány i bez ní. [Výkon 2D](work/performance-report.md).
+- **Android diagnostika:** ověřit zprávu Sentry, offline frontu, nativní pád a symboly; podle potřeby přidat klasifikaci ukončení kvůli paměti pomocí `ApplicationExitInfo`. Nezaměňovat nepřítomnost crash reportu za důkaz OOM. [Postup](work/crash-reporting.md).
+- **Pozvánky k hraní:** jemné propojené reakce okolí (zahradník mávne projíždějícímu vlaku, králíček reaguje na bedýnku, dítě na skluzavce zamává); případně houpnutí vagonu také ve 3D. Nesmí spouštět další úkoly ani více souběžných rušivých animací. Později střídavá výhybka s předností ručního ťuknutí a pozorovací režim „Nech to běžet“. Ověřit, že automatizace nepřebírá hru dítěti.
+
+## Nápady bez pořadí
+
+- **Cestující v loďce:** váhy a výběr cíle podle délky plavby.
+- **Otočení loďky v tůňce.** Prověřit možnost bezpečně obrátit směr uprostřed potoka, když má loďka v tůňce dost místa na otočku.
+
+- Samostatná garáž pro auta s otevíracími vraty (jiná než lokomotivní depo).
+- Autobusové nádraží s několika stáními a přenášením cestujících.
+- Zúžená autobusová točna ve tvaru kapky ([studie](work/bus-turnaround-concepts.html)).
+- Více postav (např. medvěd), lavičky a další malé reakce zvířat či cestujících.
+- Ruční závory a návěstidla; páčka výhybky a volba směru auta na křižovatce.
+- Pohyb sluníčka pro přechod do večera a rozsvěcení oken.
+- **Noc jako třetí volba po Dni a Večeru.** Ve 3D měsíc a pár hvězd na obloze, výrazné hlavně z kabiny, a jednoduchý stříbrný odlesk na vodě. Ve 2D modré odstíny krajiny, čitelné koleje a cesty, teplé ostrůvky pod lampami a odraz měsíce na jezírku.
+- Úprava břehů jezer štětcem a přesouvání vodních toků.
+- **Lodě na jezírku — další etapy.** Parník s pomalými oběžnými koly, bafáním, krátkým zahoukáním a osvětlenou kabinou v noci. Drobnost: změření integrované loďky s cestujícím na Moto G73.
+- Volitelné automatické přidání vlaku a stanice, jemné přichycení zoomu kolem 100 %.
+- Prověřit při delší simulaci velmi ostrá slučování souběžných silnic.
+- **Známé omezení přednosti na křižovatkách:** když dvě auta bez vzájemné přednosti dorazí ve stejném kroku simulace, kdo pojede první, může o jeden takt záviset na pořadí zpracování aut (živé členství v příjezdovém pruhu, stav nastavený během kroku, přidělení volné rezervace). Kolizi ani zablokování to nezpůsobí (výhradní rezervace a kontrola volného prostoru). Úplné řešení = dvoufázové vyhodnocení se zdvojeným stavem aut v `road_traffic.gd` (`_advance`, `_junction_state`); dělat jen při viditelném problému.
+
+## Odložené
+
+- Kopce a skutečný výškový terén (svahy, rampy); původní návrh v commitu `a6dc78d` a [studie](work/landscape-concept.html).
+- Jiná hračka: vesmírná výprava (raketa, planety, namluvené zajímavosti).

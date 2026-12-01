@@ -1,0 +1,180 @@
+{
+	"cancel_modes": {
+		"escape": 14,
+		"focus": 3,
+		"second_finger": 7
+	},
+	"checks": 448,
+	"coverage": {
+		"history": {
+			"attempts": 12,
+			"changed": 0,
+			"max_ms": 80.331,
+			"unchanged": 12
+		},
+		"rail_base": {
+			"attempts": 5,
+			"changed": 5,
+			"max_ms": 6.685,
+			"unchanged": 0
+		},
+		"rail_branch": {
+			"attempts": 8,
+			"changed": 8,
+			"max_ms": 75.777,
+			"unchanged": 0
+		},
+		"rail_cancel": {
+			"attempts": 11,
+			"changed": 0,
+			"max_ms": 4.407,
+			"unchanged": 11
+		},
+		"rail_connect_ends": {
+			"attempts": 8,
+			"changed": 8,
+			"max_ms": 101.248,
+			"unchanged": 0
+		},
+		"rail_cross": {
+			"attempts": 10,
+			"changed": 9,
+			"max_ms": 94.014,
+			"unchanged": 1
+		},
+		"rail_erase": {
+			"attempts": 12,
+			"changed": 3,
+			"max_ms": 64.314,
+			"unchanged": 9
+		},
+		"rail_extend": {
+			"attempts": 9,
+			"changed": 8,
+			"max_ms": 72.122,
+			"unchanged": 1
+		},
+		"rail_join": {
+			"attempts": 8,
+			"changed": 8,
+			"max_ms": 85.58,
+			"unchanged": 0
+		},
+		"rail_loop": {
+			"attempts": 8,
+			"changed": 7,
+			"max_ms": 74.531,
+			"unchanged": 1
+		},
+		"rail_repair": {
+			"attempts": 13,
+			"changed": 10,
+			"max_ms": 71.293,
+			"unchanged": 3
+		},
+		"road_base": {
+			"attempts": 5,
+			"changed": 5,
+			"max_ms": 98.935,
+			"unchanged": 0
+		},
+		"road_cancel": {
+			"attempts": 13,
+			"changed": 0,
+			"max_ms": 127.152,
+			"unchanged": 13
+		},
+		"road_connect_ends": {
+			"attempts": 9,
+			"changed": 6,
+			"max_ms": 580.767,
+			"unchanged": 3
+		},
+		"road_erase": {
+			"attempts": 13,
+			"changed": 13,
+			"max_ms": 125.229,
+			"unchanged": 0
+		},
+		"road_extend": {
+			"attempts": 9,
+			"changed": 9,
+			"max_ms": 463.842,
+			"unchanged": 0
+		},
+		"road_loop": {
+			"attempts": 10,
+			"changed": 8,
+			"max_ms": 1196.031,
+			"unchanged": 2
+		},
+		"road_parallel": {
+			"attempts": 10,
+			"changed": 2,
+			"max_ms": 227.233,
+			"unchanged": 8
+		},
+		"road_retrace": {
+			"attempts": 9,
+			"changed": 0,
+			"max_ms": 130.002,
+			"unchanged": 9
+		},
+		"road_t": {
+			"attempts": 8,
+			"changed": 6,
+			"max_ms": 153.089,
+			"unchanged": 2
+		},
+		"road_x": {
+			"attempts": 10,
+			"changed": 8,
+			"max_ms": 223.951,
+			"unchanged": 2
+		}
+	},
+	"engine": "4.7.2-stable (official)",
+	"failures": 0,
+	"findings": [],
+	"game_version": "0.2.2",
+	"inputs": {
+		"mouse": 84,
+		"touch": 104
+	},
+	"operations": 200,
+	"rendered": false,
+	"schema": 1,
+	"seeds": [
+		{
+			"findings": 0,
+			"seed": 731,
+			"steps": 40
+		},
+		{
+			"findings": 0,
+			"seed": 2026,
+			"steps": 40
+		},
+		{
+			"findings": 0,
+			"seed": 42,
+			"steps": 40
+		},
+		{
+			"findings": 0,
+			"seed": 1701,
+			"steps": 40
+		},
+		{
+			"findings": 0,
+			"seed": 99173,
+			"steps": 40
+		}
+	],
+	"source_dirty": true,
+	"source_revision": "939bbe407196bb2fabd11a755cfc8d29b966f240",
+	"status": "passed",
+	"timing": "gesture wall time including event dispatch and final frame; not tablet/GPU timing",
+	"zoom_max": 2.5,
+	"zoom_min": 0.4000000059604645
+}

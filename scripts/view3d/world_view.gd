@@ -1,0 +1,2356 @@
+extends Node3D
+## Read-only projection of the existing 2D simulation. No independent movement.
+const StationFlags := preload("res://scripts/station_flags.gd")
+const WishArt := preload("res://scripts/wish_art.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
+const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
+const BridgeProfile := preload("res://scripts/bridge_profile.gd")
+const RoadSurface := preload("res://scripts/view3d/road_surface.gd")
+const ForestRoad := preload("res://scripts/forest_road.gd")
+var infrastructure := Infrastructure.new()
+const Actors := preload("res://scripts/view3d/actors.gd")
+var actors := Actors.new()
+var payload_root := Node3D.new()
+var payloads: Dictionary = {}
+var _payload_styles: Dictionary = {}
+var _payload_owners: Dictionary = {}
+var _cab_subject := 0
+const Scenery := preload("res://scripts/view3d/scenery.gd")
+var scenery := Scenery.new()
+const GroundShadows := preload("res://scripts/view3d/ground_shadows.gd")
+var ground_shadows := GroundShadows.new()
+var painted_shadows := false
+## Set by a build in slices: the ground masks are drawn after it, in the background.
+var ground_shadows_deferred := false
+var hybrid_shadows := false
+var landscape_shadow_range := 0.0
+var landscape_shadows_active := false
+## Road edges: 0 = the asphalt meets the meadow, 1 = a narrow dusty shoulder under the asphalt,
+## 2 = the same with a slowly changing width. The shoulder tapers away where the road rises
+## onto a bridge. See work/painted-fields-roadsides.md.
+static var road_style := 1
+const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
+const BoatModels := preload("res://scripts/view3d/boat_models.gd")
+var model_lod := ModelLOD.new()
+var model_lod_enabled := false
+var _models_lod := false
+const State := preload("res://scripts/world_state.gd")
+const Walkways := preload("res://scripts/walkways.gd")
+const Streams := preload("res://scripts/streams.gd")
+const SCALE := 0.02
+## The highest bob of a sailing boat above the water layer.
+const BOAT_BOB := 0.005
+## The largest roll of a sailing boat in radians.
+const BOAT_ROLL := 0.022
+## Ground layers, in the order the 2D map stacks them: terrain, footpaths, roads,
+## rail bed. Footpaths are one flat clipped surface just above the terrain, so
+## lamps, painted shadows, wheels, the terminal and the depot keep their heights.
+const WALKWAY_HEIGHT := 0.002
+const ROAD_SHOULDER_HEIGHT := 0.004
+const ROAD_ASPHALT_HEIGHT := 0.008
+const ROAD_MARK_HEIGHT := 0.012
+const FOREST_ROAD_HEIGHT := 0.014
+const RAIL_BED_HEIGHT := 0.020
+## Top of the rail a board crossing has to stay just under.
+const RAIL_HEAD_HEIGHT := 0.145
+## Footpaths are cut away under the ground road shoulder and the rail bed, which
+## lie above them; a raised road on a bridge leaves the path below visible.
+const WALKWAY_ROAD_COVER := 38.0
+const WALKWAY_RAIL_COVER := 21.0
+const WALKWAY_SURFACE_EPSILON := 0.01
+const Palette := preload("res://scripts/view3d/palette.gd")
+const HouseArt := preload("res://scripts/house_art.gd")
+const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
+const SurfaceDetails := preload("res://scripts/view3d/surface_details.gd")
+const SignModels := preload("res://scripts/view3d/sign_models.gd")
+var distance_details := SurfaceDetails.supported(OS.get_name(), RenderingServer.get_video_adapter_name())
+var textured_details := distance_details
+var _detail_material: StandardMaterial3D
+var _ballast_material: StandardMaterial3D
+var _ballast_style := 0
+# Set before building to force either path in an isolated diagnostic scene.
+var shadow_compatibility := ShadowCompatibility.detect()
+var environment := Environment.new()
+var _environment_evening := false
+var _environment_weather := ""
+var _environment_soft := false
+var _environment_set := false
+# Gradient sky; its colours follow time of day and weather (see _sync_environment).
+var _sky_material := ProceduralSkyMaterial.new()
+# The ground fades into the horizon colour beyond the scenery with vertex
+# colours only: screen-space fog cost several ms on the phone GPU.
+const HORIZON_OFFSETS := [0.0, 8.0, 20.0, 45.0, 90.0, 160.0, 280.0]
+const HORIZON_FADE := [0.0, 0.03, 0.1, 0.25, 0.5, 0.78, 1.0]
+var _horizon_ring := MeshInstance3D.new()
+var _horizon_material: StandardMaterial3D
+var _horizon_color := Color("dcebf0")
+# Estimate of how much the light brightens the ground, in linear space. The ring
+# is lit like the plate, so its far edge needs the sky colour divided by this.
+var _ground_lit := Color(1.15, 1.18, 1.08)
+# The same light at the far edge of the ring: there the ground lies at the
+# horizon and catches the bright sky around it, so it is lit more. The desktop
+# compatibility renderer adds that sky light, the one on Android does not, so
+# there the far edge needs less of it.
+var _ground_far_lit := Color(1.77, 1.92, 1.41)
+var _far_light_scale := Vector3.ONE if OS.get_name() != "Android" else Vector3(0.66, 0.63, 0.73)
+var _ground_plate := Rect2()
+var _ground_color := Color.WHITE
+var shadows_enabled := true
+## Diagnostics and weak-GPU tiers: draw the gradient sky and the meadow decoration.
+var meadow_enabled := true
+## Trunks and bushes cast no shadow (fewer shadow-pass instances).
+var weak_gpu := SurfaceDetails.weak(OS.get_name(), RenderingServer.get_video_adapter_name())
+var lite_casters := weak_gpu
+## Day/dusk/weather energy of the sun before the shadow compensation.
+var _sun_energy := 0.36
+## Diagnostic reference for paired lighting studies; the game uses softer daylight.
+var soft_daylight := true
+## Weak GPUs draw the sun shadow only close up (cab and driver views).
+var shadows_in_landscape := not weak_gpu
+## Stretched contact patches stand in for the sun shadow where it is not drawn.
+var fake_shadows := weak_gpu
+
+## The overview shows painted ground masks instead of the sun shadow; the cab and
+## driver views keep the sun shadow.
+func use_painted_shadows() -> void:
+	painted_shadows = true
+	shadows_in_landscape = false
+	fake_shadows = true
+var fake_shadows_visible := false
+## Small meadow details end this far from the camera. In the landscape view the
+## range follows the zoom (see set_detail_zoom), on every device.
+const DETAIL_RANGE := 24.0
+var detail_range := DETAIL_RANGE
+var adaptive_detail_range := true
+var compact_shadows := false
+var closed_primitive_culling := true
+var matte_lighting := true
+var sun := DirectionalLight3D.new()
+var source: State
+var _geometry_dirty := false
+var camera := Camera3D.new()
+var static_root := Node3D.new()
+var vehicle_root := Node3D.new()
+## Boats live outside the static build: a sailing toy must never rebuild the world.
+var boat_root := Node3D.new()
+var _boat_art
+var _boat_meshes: Dictionary = {}
+var _boat_rigs: Dictionary = {}
+var _boat_wakes: Dictionary = {}
+var _boats: Dictionary = {}
+var models: Dictionary = {}
+# One merged mesh per vehicle or payload look ([kind, colour]); every vehicle
+# of that look reuses it instead of assembling and merging its parts again.
+var _model_meshes: Dictionary = {}
+var _templates: Dictionary = {}
+const PROBE_A := Color(1.0, 0.0, 1.0)
+const PROBE_B := Color(0.0, 1.0, 0.5)
+var _surface_vertices := PackedVector3Array()
+var _surface_normals := PackedVector3Array()
+var _surface_colors := PackedColorArray()
+# Last pose per model; a vehicle standing still keeps its 3D transform.
+var _pose_keys: Dictionary = {}
+## Reused sets of live ids; a fresh dictionary per frame only feeds the collector.
+var _live_vehicle_ids: Dictionary = {}
+var _live_payload_ids: Dictionary = {}
+## Poses read by the last sync; cab camera and picking reuse them.
+var _live_poses: Dictionary = {}
+## Payload appearance and layout keys; static cargo keeps its node and transform.
+var _payload_looks: Dictionary = {}
+var _payload_keys: Dictionary = {}
+
+
+## The fields that decide a vehicle's 3D transform, compared field by field.
+class PoseKey extends RefCounted:
+	var transform := Transform2D.IDENTITY
+	var track_id := 0
+	var track_offset := 0.0
+	var road := -1
+	var road_offset := 0.0
+
+
+## The appearance fields that decide which payload model is built.
+class PayloadLook extends RefCounted:
+	var kind := ""
+	var color := Color.WHITE
+	var produce := ""
+	var wish := ""
+	var lod := false
+
+
+## Everything a payload transform and its wish bubble depend on. Owner and boat
+## transforms are included, because seated figures follow their moving vehicle.
+class PayloadKey extends RefCounted:
+	var transform := Transform2D.IDENTITY
+	var heading := NAN
+	var height := 0.0
+	var hop := 0.0
+	var support_kind := ""
+	var owner_id := 0
+	var moving := false
+	var owner_transform := Transform3D.IDENTITY
+	var owner_glass := false
+	var boat_transform := Transform3D.IDENTITY
+	var boat_visible := false
+	var seat := -1
+## Rough forest strokes of the built world; vehicles on them bounce.
+var forest_index := ForestRoad.Index.new()
+var lamp_lighting
+var geometry_builds := 0
+var last_build_ms := 0.0
+## Milliseconds per preparation phase of the last rebuild, for benchmarks.
+var build_phases: Dictionary = {}
+var build_progress := 0.0
+signal build_progress_changed(progress: float)
+const _PHASE_PROGRESS := {
+	"read": 0.05,
+	"configure": 0.18,
+	"rail_profiles": 0.22,
+	"rail_strips": 0.25,
+	"rail_ties": 0.27,
+	"rails": 0.30,
+	"roads_stations": 0.40,
+	"scenery_index": 0.48,
+	"scenery_water": 0.52,
+	"scenery_terrain": 0.58,
+	"scenery_meadow": 0.66,
+	"scenery_houses": 0.74,
+	"scenery": 0.78,
+	"infra_bridges": 0.81,
+	"infra_embankments": 0.85,
+	"infra_tunnels": 0.87,
+	"infra_gates": 0.88,
+	"infrastructure": 0.89,
+	"markings": 0.91,
+	"merge": 0.93,
+	"lamps": 0.94,
+	"lod_templates": 0.96,
+	"character_templates": 0.97,
+	"sync": 0.98,
+}
+var _phase_started := 0
+# Static content of the last build; equal content needs no new geometry.
+var _built_signature: Array = []
+## Whether the last build left any scenery region cached. A later empty cache
+## means a deliberate cold start, not a world that simply has no cached regions.
+var _scenery_cache_warm := false
+## Shared 2D atlas of thought clouds rendered once per wish descriptor for 3D billboards.
+const WISH_ATLAS_W := 216
+const WISH_ATLAS_H := 200
+const WISH_ATLAS_COLS := 8
+const WISH_ATLAS_ROWS := 6
+const WISH_ATLAS_SCALE := 2.0
+var _wish_viewport: SubViewport
+var _wish_dots_viewport: SubViewport
+var _wish_sheet: WishSheet
+var _wish_slots: Dictionary = {}
+## The bubble fades to this transparency while its figure walks (0.65 opacity).
+const WISH_WALK_TRANSPARENCY := 0.35
+var bounds := Rect2(Vector2.ZERO, Vector2(1280, 720))
+var _materials: Dictionary = {}
+var _vertex_material: StandardMaterial3D
+## Static meshes merge per square region of this many 3D units (~600 world units).
+const MERGE_REGION := 12.0
+var _switches: Dictionary = {}
+## Shared junction sign meshes by kind and season (sign_models.gd).
+var _sign_meshes: Dictionary = {}
+
+
+static func point(p: Vector2, height := 0.0) -> Vector3:
+	return Vector3(p.x * SCALE, height, p.y * SCALE)
+
+
+func _ready() -> void:
+	add_child(static_root)
+	add_child(vehicle_root)
+	add_child(payload_root)
+	add_child(boat_root)
+	_horizon_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_horizon_ring)
+	var env := WorldEnvironment.new()
+	var settings := environment
+	settings.background_mode = Environment.BG_SKY
+	settings.sky = Sky.new()
+	settings.sky.sky_material = _sky_material
+	# Lighting uses the flat ambient colour; skip the sky reflection pass.
+	settings.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	settings.background_color = Color("dcebf0")
+	settings.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	settings.ambient_light_color = Color("b9c9e6")
+	settings.ambient_light_energy = 0.41
+	env.environment = settings
+	add_child(env)
+	sun.rotation_degrees = Vector3(-55, -35, 0)
+	sun.light_color = Color("ffeccc")
+	sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	sun.shadow_enabled = shadows_enabled
+	refresh_sun()
+	sun.directional_shadow_max_distance = 45 if compact_shadows else 100
+	if compact_shadows: sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	add_child(sun)
+	camera.near = 0.05
+	camera.far = 250
+	camera.fov = 65
+	add_child(camera)
+	camera.make_current()
+
+
+## `tinted` materials multiply their colour with the per-instance colour of a
+## MultiMesh (sRGB), so one material and one draw call serve every colour.
+func material(color: Color, closed := false, tinted := false) -> StandardMaterial3D:
+	var culled := closed and closed_primitive_culling
+	var key := color.to_html() + (":closed" if culled else "") + (":matte" if matte_lighting else "") + (":tinted" if tinted else "")
+	if not _materials.has(key):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = color
+		mat.vertex_color_use_as_albedo = tinted
+		mat.vertex_color_is_srgb = tinted
+		mat.roughness = 0.95
+		mat.metallic_specular = 0.15
+		if matte_lighting: mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+		mat.cull_mode = BaseMaterial3D.CULL_BACK if culled else BaseMaterial3D.CULL_DISABLED
+		if shadow_compatibility: ShadowCompatibility.configure_opaque(mat)
+		_materials[key] = mat
+	return _materials[key]
+
+
+func detail_material(gravel := false) -> StandardMaterial3D:
+	if gravel:
+		if _ballast_material == null or _ballast_style != SurfaceDetails.gravel_style:
+			_ballast_style = SurfaceDetails.gravel_style
+			_ballast_material = detail_material().duplicate()
+			_ballast_material.albedo_texture = SurfaceDetails.GRAVEL if _ballast_style == 0 else SurfaceDetails.GRAVEL_COARSE
+			# Its texture coordinates run far outside 0..1: the texture must tile (also on the copy the lamp light makes).
+			_ballast_material.set_meta("tiled", true)
+		return _ballast_material
+	if _detail_material == null:
+		_detail_material = material(Color.WHITE, false, true).duplicate()
+		_detail_material.albedo_texture = SurfaceDetails.ATLAS
+		_detail_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	return _detail_material
+
+
+## Marks a wall box for painted-in shading and gives it vertices to carry it.
+func paint_walls(node: MeshInstance3D, foot := 0.2, eaves := 0.1) -> MeshInstance3D:
+	node.mesh.subdivide_height = 5
+	node.set_meta("bake_ao", Vector2(foot, eaves))
+	return node
+
+
+func box(parent: Node3D, size: Vector3, at: Vector3, color: Color) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	node.mesh = mesh
+	node.material_override = material(color)
+	node.position = at
+	parent.add_child(node)
+	return node
+
+
+func cylinder(parent: Node3D, radius: float, height: float, at: Vector3, color: Color) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = 12
+	node.mesh = mesh
+	node.material_override = material(color)
+	node.position = at
+	parent.add_child(node)
+	return node
+
+
+## `cold` forces a build with no cached scenery regions (benchmarks). An external
+## clear of the region cache is treated the same way once, so the existing
+## benchmark stays honest without knowing about the infrastructure cache.
+func rebuild(state: State, cold := false) -> void:
+	# A build in slices must not be restarted or synced while half done.
+	if build_running: return
+	build_running = true
+	var started := Time.get_ticks_usec()
+	if source != state:
+		if source != null and source.edited.is_connected(_on_edited): source.edited.disconnect(_on_edited)
+		source = state
+		source.edited.connect(_on_edited)
+	_geometry_dirty = false
+	model_lod.configure(self)
+	model_lod.clear()
+	model_lod.next_update = 0
+	if _models_lod != model_lod_enabled:
+		for model in models.values(): model.queue_free()
+		models.clear()
+		_models_lod = model_lod_enabled
+	_pose_keys.clear()
+	_payload_keys.clear()
+	build_phases = {}
+	build_progress = 0.02
+	build_progress_changed.emit(build_progress)
+	ground_shadows_deferred = false
+	_phase_started = started
+	_slice_started = started
+	longest_slice_ms = 0.0
+	var geometry := source.read_geometry()
+	var crossings := source.read_crossings()
+	_built_signature = signature(geometry, crossings)
+	forest_index = ForestRoad.Index.new(geometry.road_forest)
+	await _phase("read")
+	# A cold build (explicitly or by an external region-cache clear) must recompute
+	# the shared heights too. A world that never caches a region stays warm.
+	if cold or (_scenery_cache_warm and scenery._chunk_cache.is_empty()):
+		scenery._chunk_cache.clear()
+		infrastructure.clear_cache()
+	infrastructure.configure(self, geometry, crossings)
+	await _phase("configure")
+	geometry_builds += 1
+	if is_instance_valid(lamp_lighting): lamp_lighting.free()
+	lamp_lighting = null
+	for child in static_root.get_children():
+		static_root.remove_child(child)
+		child.queue_free()
+	_switches.clear()
+	var paths: Array = []
+	var elevations: Array = []
+	var first := true
+	for track in geometry.tracks:
+		var points := PackedVector2Array()
+		var heights := PackedFloat32Array()
+		var steps := maxi(1, ceili(track.length() / 10.0))
+		for i in steps + 1:
+			var p: Vector2 = track.sample(track.length() * i / steps).origin
+			points.append(p)
+			heights.append(infrastructure.rail_height(track.id, track.length() * i / steps))
+			if first:
+				bounds = Rect2(p, Vector2.ONE)
+				first = false
+			else: bounds = bounds.expand(p)
+		paths.append(points)
+		elevations.append(heights)
+		# Vehicles and ties read these heights instead of resampling the rail.
+		infrastructure.seed_profile(true, track.id, heights, track.length(), track.closed)
+	if first: bounds = Rect2(0, 0, 1280, 720)
+	await _phase("rail_profiles")
+	for path in geometry.roads:
+		for p in path: bounds = bounds.expand(p)
+	bounds = scenery.extend_bounds(bounds, geometry)
+	var ground := bounds.grow(500)
+	# A thin plate: its edge must not read as the rim of a table. It casts no
+	# shadow, or it would shade the lit ring around it.
+	var ground_plate := box(static_root, Vector3(ground.size.x * SCALE, 0.03, ground.size.y * SCALE), point(ground.get_center(), -0.035), Palette.ground(geometry.season))
+	ground_plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ground_plate = ground
+	_ground_color = Palette.ground(geometry.season)
+	_build_horizon()
+	var ties: Array[Transform3D] = []
+	var beds := SurfaceTool.new()
+	var rails := SurfaceTool.new()
+	beds.begin(Mesh.PRIMITIVE_TRIANGLES)
+	rails.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in paths.size():
+		bed_strip(beds, paths[i], 19 * SCALE, RAIL_BED_HEIGHT, elevations[i])
+		for side in [-1, 1]: rail_strip(rails, paths[i], 1.7 * SCALE, RAIL_HEAD_HEIGHT, side * 9 * SCALE, elevations[i])
+	await _phase("rail_strips")
+	for t in geometry.tracks.size():
+		# Same frame as pose_frame(), from the profile sampled above.
+		var track = geometry.tracks[t]
+		var length: float = track.length()
+		var heights: PackedFloat32Array = elevations[t]
+		var offset := 0.0
+		while offset < length:
+			var at: Transform2D = track.sample(offset)
+			var direction := Vector2.from_angle(at.get_rotation())
+			var slope := (_profile_height(heights, length, track.closed, offset + 8) - _profile_height(heights, length, track.closed, offset - 8)) / (16 * SCALE)
+			var forward := Vector3(direction.x, slope, direction.y).normalized()
+			var across := forward.cross(Vector3.UP).normalized()
+			ties.append(Transform3D(Basis(forward, across.cross(forward).normalized(), across), point(at.origin, _profile_height(heights, length, track.closed, offset) + 0.07)))
+			offset += 20
+	await _phase("rail_ties")
+	if not paths.is_empty():
+		if textured_details:
+			var bed := MeshInstance3D.new()
+			bed.mesh = beds.commit()
+			bed.material_override = material(Color("c5bba0"))
+			SurfaceDetails.apply(bed, detail_material(true), "gravel")
+			bed.set_meta("unmerged", true)
+			bed.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			static_root.add_child(bed)
+		else: _surface(beds, Color("c5bba0"))
+		_surface(rails, Color("656965"))
+	_batch_boxes(ties, Vector3(0.09, 0.09, 0.64), Color("947455"))
+	await _phase("rails")
+	if not geometry.roads.is_empty():
+		var roads := SurfaceTool.new()
+		roads.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var shoulders := SurfaceTool.new()
+		shoulders.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for id in infrastructure.road_curves.size():
+			var curve: Curve2D = infrastructure.road_curves[id]
+			var length := curve.get_baked_length()
+			var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
+			# The cached vehicle profile stays uniform; tight crossings use
+			# road_height() exactly. The rendered strip gets explicit breaks.
+			var steps := maxi(1, ceili(length / 10))
+			var seed_heights := PackedFloat32Array()
+			for i in steps + 1: seed_heights.append(infrastructure.road_height(id, length * i / steps))
+			infrastructure.seed_profile(false, id, seed_heights, length, closed)
+			var points := PackedVector2Array()
+			var heights := PackedFloat32Array()
+			for at in infrastructure.road_offsets(id, 10.0):
+				points.append(curve.sample_baked(at))
+				heights.append(infrastructure.road_height(id, at))
+			_road_strip(roads, points, 28 * SCALE, ROAD_ASPHALT_HEIGHT, heights)
+			if road_style > 0: _shoulder_strip(shoulders, points, heights, id)
+		_surface(roads, Color("858c88"))
+		if road_style > 0:
+			var winter := geometry.season == "winter"
+			_surface(shoulders, _ground_color.lerp(Color("c9d0cf") if winter else Color("bfae82"), 0.5).darkened(0.03))
+		_forest_roads(geometry)
+	if not geometry.walkways.is_empty(): _walkway_surface(geometry)
+	if not geometry.walkway_road_crossings.is_empty() or not geometry.walkway_rail_crossings.is_empty() or not geometry.walkway_footbridges.is_empty():
+		_walkway_crossing_surfaces(geometry)
+	for station in geometry.stations:
+		var building := Node3D.new()
+		static_root.add_child(building)
+		building.position = point(station.transform.origin)
+		building.rotation.y = -station.transform.get_rotation()
+		var width := 1.7 if station.small else 2.5
+		var platform: Rect2 = State.Station.SMALL_PLATFORM if station.small else State.Station.PLATFORM
+		box(building, Vector3(platform.size.x * SCALE, 0.12, platform.size.y * SCALE), Vector3(platform.get_center().x * SCALE, 0.08, platform.get_center().y * SCALE), Color("d8c9a7"))
+		paint_walls(box(building, Vector3(width, 1.25, 1.15), Vector3(0, 0.7, -2.1), Color("f0dab2")))
+		box(building, Vector3(width + 0.18, 0.18, 1.35), Vector3(0, 1.4, -2.1), Color("edf0e8") if geometry.season == "winter" else Color("c96948"))
+		for x in [-0.5, 0.5]: box(building, Vector3(0.35, 0.4, 0.025), Vector3(x, 0.8, -1.51), Color("78aebc"))
+		if station.flag >= 0:
+			var corner := -width * 0.5 + 0.1
+			box(building, Vector3(0.04, 0.7, 0.04), Vector3(corner, 1.85, -2.1), Color("66594b"))
+			box(building, Vector3(0.34, 0.2, 0.03), Vector3(corner + 0.19, 2.1, -2.1), StationFlags.color(station.flag))
+		pack_meshes(building)
+	await _phase("roads_stations")
+	await scenery.build(self, geometry)
+	_scenery_cache_warm = not scenery._chunk_cache.is_empty()
+	await _phase("scenery")
+	await infrastructure.build()
+	await _phase("infrastructure")
+	_road_markings(geometry)
+	if not geometry.road_sign_marks.is_empty(): SignModels.build(static_root, geometry.road_sign_marks, geometry.season == "winter", vertex_material(), _sign_meshes)
+	await _phase("markings")
+	for junction in geometry.switches:
+		var marker := Node3D.new()
+		static_root.add_child(marker)
+		# A switch on a bridge ramp sits on its own raised rail and follows its pitch.
+		var rail := infrastructure.switch_rail(junction.track_id, junction.offset)
+		marker.position = point(junction.position, 0.18 + rail.x)
+		marker.set_meta("rail_slope", rail.y / SCALE)
+		marker.set_meta("rail_tangent", junction.tangent)
+		box(marker, Vector3(0.7, 0.07, 0.11), Vector3(0.2, 0, 0), Color("e0ad2f"))
+		marker.set_meta("animated", true)
+		_switches[junction.id] = marker
+	_flush_surfaces()
+	_merge_static()
+	await _phase("merge")
+	var lamps: Array = []
+	for feature in geometry.features:
+		if feature.kind == "lamp": lamps.append({"position": feature.transform.origin, "outward": -feature.transform.x.normalized(), "height": 0.0})
+	if not lamps.is_empty():
+		lamp_lighting = preload("res://scripts/view3d/lamp_lighting.gd").new()
+		add_child(lamp_lighting)
+		lamp_lighting.hybrid = true
+		lamp_lighting.configure(self, lamps, 4)
+		await _phase("lamps")
+	if model_lod_enabled:
+		for pose in source.read_vehicles():
+			if pose.kind not in ["car", "wagon", "bus"]: continue
+			for lod in 3:
+				model_lod.mesh(pose.kind, pose.color, lod)
+				await yield_if_due()
+		await _phase("lod_templates")
+		for pose in source.read_payloads():
+			if pose.kind not in ["person", "rabbit"]: continue
+			for lod in 3:
+				model_lod.mesh(pose.kind, pose.color, lod)
+				await yield_if_due()
+		await _phase("character_templates")
+	build_running = false
+	if ground_shadows_deferred:
+		ground_shadows_deferred = false
+		ground_shadows.build_later(self)
+	sync()
+	await _phase("sync")
+	# Waiting for frames is not build time; a build in slices reports its own work.
+	var worked := 0.0
+	if incremental_build:
+		for phase_ms in build_phases.values(): worked += phase_ms
+	last_build_ms = worked if incremental_build else (Time.get_ticks_usec() - started) / 1000.0
+
+
+func _phase(name: String) -> void:
+	var now := Time.get_ticks_usec()
+	build_phases[name] = (now - _phase_started) / 1000.0
+	_phase_started = now
+	if _PHASE_PROGRESS.has(name):
+		var target := float(_PHASE_PROGRESS[name])
+		if target > build_progress:
+			build_progress = target
+			build_progress_changed.emit(build_progress)
+	await yield_if_due()
+	_phase_started = Time.get_ticks_usec()
+
+
+## Set while the first build runs under the "preparing" notice: the build then
+## hands the thread back to the next frame whenever its slice has used up
+## slice_usec, instead of blocking the picture for the whole build. A caller that
+## does not await still gets a complete, synchronous build.
+var incremental_build := false
+## True from the start of a rebuild until its static world is complete.
+var build_running := false
+## Longest stretch of build work between two frames, in ms.
+var longest_slice_ms := 0.0
+var _slice_started := 0
+var slice_usec := 14000
+
+
+func yield_if_due() -> void:
+	if not incremental_build: return
+	var now := Time.get_ticks_usec()
+	if now - _slice_started < slice_usec: return
+	longest_slice_ms = maxf(longest_slice_ms, (now - _slice_started) / 1000.0)
+	await get_tree().process_frame
+	_slice_started = Time.get_ticks_usec()
+
+
+## One flat triangulated footpath surface. Each stroke becomes a round-capped
+## ribbon, all ribbons are unioned, and the union is clipped by the ground road
+## shoulder and the rail bed that lie above it. The result is one mesh at one
+## height, so crossing strokes, a stroke over itself and the road edge cannot
+## z-fight; lamps, shadows, wheels, the terminal, the depot and the ties keep
+## their original heights.
+func _walkway_surface(geometry: State.Geometry) -> void:
+	var polygons := _walkway_polygons(geometry)
+	if polygons.is_empty(): return
+	var footpaths := SurfaceTool.new()
+	footpaths.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for polygon in polygons:
+		var indices := Geometry2D.triangulate_polygon(polygon)
+		for index in indices:
+			footpaths.set_normal(Vector3.UP)
+			footpaths.add_vertex(point(polygon[index], WALKWAY_HEIGHT))
+	_surface(footpaths, Color("f0f3ee") if geometry.season == "winter" else Color("dccfae"))
+
+
+## Derived crossing pictures: white zebra bars, timber boards over the rails and
+## a low plank bridge over a stream. Each family is one merged static surface;
+## posts and handrails share small MultiMesh batches.
+func _walkway_crossing_surfaces(geometry: State.Geometry) -> void:
+	var winter := geometry.season == "winter"
+	var zebra := SurfaceTool.new()
+	zebra.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for crossing in geometry.walkway_road_crossings:
+		var road: int = crossing.road
+		if road < 0 or road >= infrastructure.road_curves.size(): continue
+		var curve: Curve2D = infrastructure.road_curves[road]
+		var at: float = clampf(crossing.offset, 0.0, curve.get_baked_length())
+		var lift: float = infrastructure.road_height(road, at)
+		# Only flat asphalt carries a zebra; a raised bridge deck does not.
+		if lift > 0.02: continue
+		var frame := curve.sample_baked_with_rotation(at)
+		var axis := frame.x.normalized()
+		var normal := axis.orthogonal()
+		var shift: float = crossing.get("shift", 0.0)
+		var half_along: float = crossing.half
+		var stripe := Walkways.Crossings.ZEBRA_STRIPE
+		var gap := Walkways.Crossings.ZEBRA_GAP
+		var span := Walkways.Crossings.ZEBRA_SPAN
+		for i in Walkways.Crossings.ZEBRA_COUNT:
+			var across: float = i * (stripe + gap) - span * 0.5
+			var center: Vector2 = crossing.point + normal * across + axis * (across * shift)
+			var a: Vector2 = center - axis * half_along
+			var b: Vector2 = center + axis * half_along
+			_flat_quad(zebra, a + normal * stripe * 0.5, b + normal * stripe * 0.5, b - normal * stripe * 0.5, a - normal * stripe * 0.5, Walkways.ZEBRA_HEIGHT + lift)
+	if not geometry.walkway_road_crossings.is_empty():
+		_crossing_surface(zebra, Color("e7edee") if winter else Color("f4f1e4"), "zebra")
+	var boards := SurfaceTool.new()
+	boards.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for crossing in geometry.walkway_rail_crossings:
+		# A raised rail is on a bridge ramp; there are no boards there.
+		if crossing.track == null or not is_instance_valid(crossing.track): continue
+		var track_id: int = crossing.track.get_instance_id()
+		if not infrastructure.tracks.has(track_id): continue
+		if infrastructure.rail_height(track_id, crossing.track_offset) >= 0.04: continue
+		var axis: Vector2 = crossing.axis
+		var across := axis.orthogonal()
+		var half: float = crossing.half
+		var shift: float = crossing.shift
+		var at: float = -crossing.deck_half
+		while at < crossing.deck_half - 0.5:
+			var width := minf(2.0, crossing.deck_half - at)
+			var s0 := at
+			var s1 := at + width * 2.0
+			var near: Vector2 = crossing.point + across * s0 + axis * (s0 * shift)
+			var far: Vector2 = crossing.point + across * s1 + axis * (s1 * shift)
+			_flat_quad(boards, near + axis * half, far + axis * half,
+				far - axis * half, near - axis * half, Walkways.RAIL_PLANK_HEIGHT)
+			at += 5.2
+	if not geometry.walkway_rail_crossings.is_empty():
+		_crossing_surface(boards, Color("cfd9d8") if winter else Color("a9815a"), "boards")
+	_footbridge_surfaces(geometry.walkway_footbridges, winter)
+
+
+## One merged mesh of a crossing family, kept as its own static node so the 3D
+## build can be checked and the layer stays one draw call.
+func _crossing_surface(surface: SurfaceTool, color: Color, kind: String) -> void:
+	var arrays := surface.commit_to_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	if vertices.is_empty(): return
+	if arrays[Mesh.ARRAY_NORMAL] == null:
+		var up := PackedVector3Array()
+		up.resize(vertices.size())
+		up.fill(Vector3.UP)
+		arrays[Mesh.ARRAY_NORMAL] = up
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = material(color)
+	node.set_meta("walkway_crossing", kind)
+	node.set_meta("unmerged", true)
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	static_root.add_child(node)
+
+
+## One horizontal quad with its normal up. The winding matches the rest of the
+## flat ground meshes, where a cross product pointing down is the front face.
+static func _flat_quad(surface: SurfaceTool, a: Vector2, b: Vector2, c: Vector2, d: Vector2, height: float) -> void:
+	var corners := [point(a, height), point(b, height), point(c, height), point(d, height)]
+	var normal: Vector3 = (corners[1] - corners[0]).cross(corners[2] - corners[0])
+	var order := [0, 1, 2, 0, 2, 3]
+	if normal.y > 0.0: order = [0, 2, 1, 0, 3, 2]
+	for index in order:
+		surface.set_normal(Vector3.UP)
+		surface.add_vertex(corners[index])
+
+
+## A raised plank walkway: deck planks follow the path and rise over the water,
+## slim posts and a handrail stand on both sides. In winter the deck is pale and
+## the posts wear snow caps.
+func _footbridge_surfaces(bridges: Array, winter: bool) -> void:
+	if bridges.is_empty(): return
+	var deck := SurfaceTool.new()
+	deck.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var handrails: Array[Transform3D] = []
+	var stringers: Array[Transform3D] = []
+	var posts: Array[Transform3D] = []
+	var caps: Array[Transform3D] = []
+	for bridge in bridges:
+		var points: PackedVector2Array = bridge.points
+		var heights: PackedFloat32Array = bridge.heights
+		if points.size() < 2 or heights.size() != points.size(): continue
+		var half: float = bridge.width * 0.5
+		var plank := 4.2
+		var walked_to := 0.0
+		var next_post := 0.0
+		for i in points.size() - 1:
+			var a: Vector2 = points[i]
+			var b: Vector2 = points[i + 1]
+			var span := a.distance_to(b)
+			if span < 0.01: continue
+			var direction := (b - a) / span
+			var side := direction.orthogonal()
+			var walked := 0.0
+			while walked < span - 0.05:
+				var length := minf(plank, span - walked)
+				var from := a + direction * walked
+				var to := a + direction * minf(span, walked + length)
+				var ha: float = lerpf(heights[i], heights[i + 1], walked / span)
+				var hb: float = lerpf(heights[i], heights[i + 1], minf(1.0, (walked + length) / span))
+				var first := point(from, ha)
+				var second := point(to, hb)
+				var across := Vector3(side.x, 0, side.y) * half * SCALE
+				var corners := [first - across, second - across, second + across, first + across]
+				var normal: Vector3 = (corners[1] - corners[0]).cross(corners[2] - corners[0])
+				var order := [0, 1, 2, 0, 2, 3]
+				if normal.y > 0.0: order = [0, 2, 1, 0, 3, 2]
+				for index in order:
+					deck.set_normal(Vector3.UP)
+					deck.add_vertex(corners[index])
+				walked += plank + 0.8
+			# Posts follow the whole bridge, not every short sample segment.
+			while next_post < walked_to + span:
+				var t := (next_post - walked_to) / span
+				var center: Vector2 = a.lerp(b, t)
+				var h: float = lerpf(heights[i], heights[i + 1], t)
+				for side_sign in [-1.0, 1.0]:
+					posts.append(Transform3D(Basis.IDENTITY, point(center + side * side_sign * (half - 1.2), h + 0.09)))
+					if winter: caps.append(Transform3D(Basis.IDENTITY, point(center + side * side_sign * (half - 1.2), h + 0.185)))
+				next_post += 22.0
+			walked_to += span
+			if span > 0.1:
+				var underside: float = BridgeProfile.DECK_BEAM.walk
+				for edge in [-1.0, 1.0]:
+					var bank_side: Vector2 = side * edge * (half - 2.5)
+					var sa := point(a + bank_side, heights[i] - underside * 0.5)
+					var sb := point(b + bank_side, heights[i + 1] - underside * 0.5)
+					var timber := _beam_between(sa, sb)
+					timber.basis.y = timber.basis.y.normalized() * underside
+					timber.basis.z = timber.basis.z.normalized() * 0.045
+					stringers.append(timber)
+				var from3 := point(a + side * (half - 1.2), heights[i] + 0.17)
+				var to3 := point(b + side * (half - 1.2), heights[i + 1] + 0.17)
+				handrails.append(_beam_between(from3, to3))
+				from3 = point(a - side * (half - 1.2), heights[i] + 0.17)
+				to3 = point(b - side * (half - 1.2), heights[i + 1] + 0.17)
+				handrails.append(_beam_between(from3, to3))
+	_crossing_surface(deck, Color("e3e9e6") if winter else Color("c09662"), "footbridge")
+	_batch_boxes(stringers, Vector3.ONE, Color("9c7750"))
+	var post_mesh := _batch_boxes(posts, Vector3(0.045, 0.18, 0.045), Color("9c7750"))
+	if post_mesh != null: post_mesh.set_meta("walkway_crossing_posts", true)
+	var rail_mesh := _batch_boxes(handrails, Vector3.ONE, Color("b08a5d"))
+	if rail_mesh != null: rail_mesh.set_meta("walkway_crossing_handrails", true)
+	if winter:
+		var cap_mesh := _batch_boxes(caps, Vector3(0.075, 0.025, 0.075), Color("f1f5f3"))
+		if cap_mesh != null: cap_mesh.set_meta("walkway_crossing_snow", true)
+
+
+## A unit box scaled between two 3D points, so a handrail follows the ramp.
+static func _beam_between(a: Vector3, b: Vector3) -> Transform3D:
+	var x := b - a
+	var length := x.length()
+	if length < 0.0001: return Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.0001), a)
+	x /= length
+	var z := x.cross(Vector3.UP)
+	if z.length_squared() < 0.000001: z = Vector3.FORWARD
+	z = z.normalized()
+	var y := z.cross(x).normalized()
+	return Transform3D(Basis(x * length, y * 0.04, z * 0.04), (a + b) * 0.5)
+
+
+func _walkway_polygons(geometry: State.Geometry) -> Array:
+	var ribbons: Array = []
+	for path in geometry.walkways:
+		if path.size() < 2: continue
+		for part in Geometry2D.offset_polyline(path, Walkways.WIDTH * 0.5, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND):
+			if part is PackedVector2Array and part.size() >= 3: ribbons.append(part)
+	if ribbons.is_empty(): return []
+	var polygons := _union_polygons(_filled_polygons(ribbons))
+	var covers := _walkway_covers(geometry)
+	var cut: Array = []
+	for polygon in polygons:
+		var pieces: Array = [polygon]
+		for cover in covers:
+			var next: Array = []
+			for piece in pieces:
+				if not _bounds_overlap(piece, cover):
+					next.append(piece)
+					continue
+				next.append_array(_filled_polygons(Geometry2D.clip_polygons(piece, cover)))
+			pieces = next
+			if pieces.is_empty(): break
+		cut.append_array(pieces)
+	return cut
+
+
+## The ground road shoulder and the rail bed as polygons. A road on a bridge is
+## left out: the path below it is visible under the raised deck.
+func _walkway_covers(geometry: State.Geometry) -> Array:
+	var covers: Array = []
+	var cover_width := WALKWAY_ROAD_COVER if road_style > 0 else 28.0
+	for id in infrastructure.road_curves.size():
+		var curve: Curve2D = infrastructure.road_curves[id]
+		var length := curve.get_baked_length()
+		if length < 0.01: continue
+		var run := PackedVector2Array()
+		var at := 0.0
+		while at < length:
+			var point := curve.sample_baked(at)
+			if infrastructure.road_height(id, at) < 0.04:
+				if run.is_empty() or run[-1].distance_to(point) > 0.01: run.append(point)
+			elif not run.is_empty():
+				_add_walkway_cover(covers, run, cover_width, false)
+				run = PackedVector2Array()
+			at = minf(at + 8.0, length)
+		if infrastructure.road_height(id, length) < 0.04:
+			var end := curve.sample_baked(length)
+			if run.is_empty() or run[-1].distance_to(end) > 0.01: run.append(end)
+		_add_walkway_cover(covers, run, cover_width, false)
+	for track in geometry.tracks:
+		var curve: Curve2D = track.curve
+		var length := curve.get_baked_length()
+		if length < 0.01: continue
+		var run := PackedVector2Array()
+		var at := 0.0
+		while at < length:
+			var point: Vector2 = track.transform * curve.sample_baked(at)
+			if infrastructure.rail_height(track.id, at) < 0.04:
+				if run.is_empty() or run[-1].distance_to(point) > 0.01: run.append(point)
+			elif not run.is_empty():
+				_add_walkway_cover(covers, run, WALKWAY_RAIL_COVER, false)
+				run = PackedVector2Array()
+			at = minf(at + 8.0, length)
+		if infrastructure.rail_height(track.id, length) < 0.04:
+			var end: Vector2 = track.transform * curve.sample_baked(length)
+			if run.is_empty() or run[-1].distance_to(end) > 0.01: run.append(end)
+		_add_walkway_cover(covers, run, WALKWAY_RAIL_COVER, false)
+	# The footpath soil stops at the water; a footbridge deck carries anybody
+	# crossing a stream, so no brown strip shows through the water surface.
+	for path in geometry.streams:
+		if path.size() >= 2: _add_open_walkway_cover(covers, path, Streams.WATER_WIDTH * 0.5 + 2.0)
+	for lake in geometry.lakes:
+		if lake.size() >= 3: covers.append(lake)
+	return covers
+
+
+func _add_walkway_cover(covers: Array, points: PackedVector2Array, half_width: float, closed: bool) -> void:
+	if points.size() < 2: return
+	var ring := closed or points[0].distance_to(points[-1]) <= 0.01
+	if ring:
+		# A closed ring offset as one polygon is a filled disc plus a hole. Split
+		# it into open halves so covers stay narrow strips of the actual bed.
+		var loop := points.duplicate()
+		if loop[0].distance_to(loop[-1]) <= 0.01: loop.remove_at(loop.size() - 1)
+		if loop.size() < 3: return
+		var middle := maxi(1, floori(loop.size() * 0.5))
+		var first := PackedVector2Array()
+		for i in range(0, mini(middle + 1, loop.size())): first.append(loop[i])
+		var second := PackedVector2Array()
+		for i in range(middle, loop.size()): second.append(loop[i])
+		second.append(loop[0])
+		_add_open_walkway_cover(covers, first, half_width, true)
+		_add_open_walkway_cover(covers, second, half_width, true)
+		return
+	_add_open_walkway_cover(covers, points, half_width)
+
+
+func _add_open_walkway_cover(covers: Array, points: PackedVector2Array, half_width: float, rounded := false) -> void:
+	if points.size() < 2: return
+	var end := Geometry2D.END_ROUND if rounded else Geometry2D.END_BUTT
+	for part in Geometry2D.offset_polyline(points, half_width, Geometry2D.JOIN_ROUND, end):
+		if part is PackedVector2Array and part.size() >= 3 and absf(_polygon_area(part)) > WALKWAY_SURFACE_EPSILON: covers.append(part)
+
+
+## Union of simple polygons. A hole produced by a closed loop is split away with
+## exclude_polygons, so every piece stays a simple polygon for triangulation.
+func _union_polygons(polygons: Array) -> Array:
+	var pending: Array = []
+	for polygon in polygons:
+		if polygon is PackedVector2Array and polygon.size() >= 3: pending.append(polygon)
+	var result: Array = []
+	var guard := 0
+	while not pending.is_empty() and guard < 16384:
+		guard += 1
+		var base: PackedVector2Array = pending.pop_back()
+		var joined := true
+		while joined and guard < 16384:
+			guard += 1
+			joined = false
+			for i in range(pending.size() - 1, -1, -1):
+				var other: PackedVector2Array = pending[i]
+				if not _bounds_overlap(base, other) or not _polygons_overlap(base, other): continue
+				var pieces := _filled_polygons(Geometry2D.merge_polygons(base, other))
+				pending.remove_at(i)
+				if pieces.is_empty(): continue
+				base = pieces[0]
+				for k in range(1, pieces.size()): pending.append(pieces[k])
+				joined = true
+				break
+		if base.size() >= 3 and absf(_polygon_area(base)) > WALKWAY_SURFACE_EPSILON: result.append(base)
+	if guard >= 16384: result.append_array(pending)
+	return result
+
+
+func _polygons_overlap(a: PackedVector2Array, b: PackedVector2Array) -> bool:
+	for part in Geometry2D.intersect_polygons(a, b):
+		if part is PackedVector2Array and part.size() >= 3 and absf(_polygon_area(part)) > WALKWAY_SURFACE_EPSILON: return true
+	return false
+
+
+## Filled simple polygons from a Geometry2D result: clockwise rings are outers,
+## counter-clockwise rings are holes, and holes are split open before triangulation.
+func _filled_polygons(rings: Array) -> Array:
+	var separated := _separate_rings(rings)
+	if separated.outers.is_empty(): return []
+	if separated.holes.is_empty(): return separated.outers
+	var result: Array = []
+	for outer in separated.outers:
+		var inside: Array = []
+		for hole in separated.holes:
+			if _bounds_overlap(outer, hole) and Geometry2D.is_point_in_polygon(hole[0], outer):
+				inside.append(hole)
+		if inside.is_empty(): result.append(outer)
+		else: result.append_array(_split_holes(outer, inside))
+	return result
+
+
+func _separate_rings(rings: Array) -> Dictionary:
+	var sign := 1.0
+	var largest := 0.0
+	for polygon in rings:
+		if not polygon is PackedVector2Array or polygon.size() < 3: continue
+		var area := _polygon_area(polygon)
+		if absf(area) > largest:
+			largest = absf(area)
+			sign = signf(area)
+	if largest <= WALKWAY_SURFACE_EPSILON: return {"outers": [], "holes": []}
+	var outers: Array = []
+	var holes: Array = []
+	for polygon in rings:
+		if not polygon is PackedVector2Array or polygon.size() < 3: continue
+		var area := _polygon_area(polygon)
+		if absf(area) <= WALKWAY_SURFACE_EPSILON: continue
+		var oriented: PackedVector2Array = polygon.duplicate()
+		if sign < 0.0: oriented.reverse()
+		if (area > 0.0) == (sign > 0.0): outers.append(oriented)
+		else: holes.append(oriented)
+	return {"outers": outers, "holes": holes}
+
+
+## Removes holes from `outer` by slicing across each hole with Clipper2 in C++.
+## Every resulting piece is a simple polygon without holes or zero-width bridges,
+## so triangulation and subsequent union/clip passes stay fast and robust.
+func _split_holes(outer: PackedVector2Array, holes: Array) -> Array:
+	var work: Array = [[outer, holes, false]]
+	var done: Array = []
+	var guard := 0
+	while not work.is_empty() and guard < 256:
+		guard += 1
+		var item: Array = work.pop_back()
+		var poly: PackedVector2Array = item[0]
+		var pending_holes: Array = item[1]
+		var horizontal: bool = item[2]
+		if pending_holes.is_empty():
+			if poly.size() >= 3 and absf(_polygon_area(poly)) > WALKWAY_SURFACE_EPSILON:
+				done.append(poly)
+			continue
+		var hole: PackedVector2Array = pending_holes[0]
+		var rest: Array = pending_holes.slice(1)
+		var bounds := _polygon_bounds(poly)
+		var hbounds := _polygon_bounds(hole)
+		var pad := 16.0
+		var boxes: Array = []
+		if not horizontal and hbounds.size.x > 1e-3:
+			var cut_x := hbounds.position.x + hbounds.size.x * 0.5
+			var top := bounds.position.y - pad
+			var bottom := bounds.end.y + pad
+			boxes = [
+				PackedVector2Array([Vector2(bounds.position.x - pad, top), Vector2(cut_x, top), Vector2(cut_x, bottom), Vector2(bounds.position.x - pad, bottom)]),
+				PackedVector2Array([Vector2(cut_x, top), Vector2(bounds.end.x + pad, top), Vector2(bounds.end.x + pad, bottom), Vector2(cut_x, bottom)]),
+			]
+		else:
+			var cut_y := hbounds.position.y + hbounds.size.y * 0.5
+			var left := bounds.position.x - pad
+			var right := bounds.end.x + pad
+			boxes = [
+				PackedVector2Array([Vector2(left, bounds.position.y - pad), Vector2(right, bounds.position.y - pad), Vector2(right, cut_y), Vector2(left, cut_y)]),
+				PackedVector2Array([Vector2(left, cut_y), Vector2(right, cut_y), Vector2(right, bounds.end.y + pad), Vector2(left, bounds.end.y + pad)]),
+			]
+		for half_box in boxes:
+			for half in Geometry2D.intersect_polygons(poly, half_box):
+				if not half is PackedVector2Array or half.size() < 3 or absf(_polygon_area(half)) <= WALKWAY_SURFACE_EPSILON: continue
+				var pieces: Array = [half]
+				var next_holes: Array = []
+				# Subtract the split hole (and any other hole crossing this cut) directly.
+				var to_clip: Array = [hole]
+				for rh in rest:
+					if not _bounds_overlap(half, rh): continue
+					var rh_bounds := _polygon_bounds(rh)
+					var crosses_cut := (not horizontal and rh_bounds.position.x < hbounds.position.x + hbounds.size.x * 0.5 and rh_bounds.end.x > hbounds.position.x + hbounds.size.x * 0.5) or (horizontal and rh_bounds.position.y < hbounds.position.y + hbounds.size.y * 0.5 and rh_bounds.end.y > hbounds.position.y + hbounds.size.y * 0.5)
+					if crosses_cut: to_clip.append(rh)
+					else: next_holes.append(rh)
+				var sub_outers: Array = pieces
+				var sub_extra_holes: Array = []
+				for cutter in to_clip:
+					var clipped_outers: Array = []
+					for p in sub_outers:
+						if not _bounds_overlap(p, cutter):
+							clipped_outers.append(p)
+							continue
+						var parts := _separate_rings(Geometry2D.clip_polygons(p, cutter))
+						clipped_outers.append_array(parts.outers)
+						sub_extra_holes.append_array(parts.holes)
+					sub_outers = clipped_outers
+				for sub_outer in sub_outers:
+					var remaining: Array = []
+					for sh in sub_extra_holes:
+						if _bounds_overlap(sub_outer, sh) and Geometry2D.is_point_in_polygon(sh[0], sub_outer):
+							remaining.append(sh)
+					for rh in next_holes:
+						if _bounds_overlap(sub_outer, rh) and Geometry2D.is_point_in_polygon(rh[0], sub_outer):
+							remaining.append(rh)
+					work.append([sub_outer, remaining, not horizontal if remaining.size() >= pending_holes.size() else false])
+	return done
+
+
+static func _polygon_bounds(polygon: PackedVector2Array) -> Rect2:
+	var box := Rect2(polygon[0], Vector2.ZERO)
+	for i in range(1, polygon.size()): box = box.expand(polygon[i])
+	return box
+
+
+static func _polygon_area(polygon: PackedVector2Array) -> float:
+	var total := 0.0
+	for i in polygon.size(): total += polygon[i].cross(polygon[(i + 1) % polygon.size()])
+	return total * 0.5
+
+
+static func _bounds_overlap(a: PackedVector2Array, b: PackedVector2Array) -> bool:
+	if a.size() < 3 or b.size() < 3: return false
+	var bounds := Rect2(a[0], Vector2.ZERO)
+	for point in a: bounds = bounds.expand(point)
+	var other := Rect2(b[0], Vector2.ZERO)
+	for point in b: other = other.expand(point)
+	return bounds.intersects(other, true)
+
+
+## Dirt laid over the road along each forest stroke, lifted into bumps by the same
+## height function the vehicles ride on; three columns let it ripple across too.
+func _forest_roads(geometry: State.Geometry) -> void:
+	if geometry.road_forest.is_empty(): return
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half := 29.0
+	# The dirt rides the road: its height there (ramps up to a bridge) is the base.
+	var bounds_of: Array[Rect2] = []
+	for curve in infrastructure.road_curves:
+		var box := Rect2(curve.get_point_position(0), Vector2.ZERO)
+		for point in curve.get_baked_points(): box = box.expand(point)
+		bounds_of.append(box.grow(40.0))
+	for stroke in geometry.road_forest:
+		var points: PackedVector2Array = stroke
+		if points.size() < 2: continue
+		var rows: Array = []
+		var carried := 0.0
+		for i in points.size() - 1:
+			var a: Vector2 = points[i]
+			var b: Vector2 = points[i + 1]
+			var length := a.distance_to(b)
+			if length < 0.01: continue
+			var direction := (b - a) / length
+			var side := direction.orthogonal()
+			var at := carried
+			while at < length:
+				var center := a + direction * at
+				rows.append([center, side, _road_lift(center, bounds_of)])
+				at += 8.0
+			carried = at - length
+		var last: Vector2 = points[-1]
+		var tail: Vector2 = (last - points[-2]).normalized().orthogonal()
+		rows.append([last, tail, _road_lift(last, bounds_of)])
+		for i in range(1, rows.size()):
+			for column in 2:
+				var offsets := [-half, 0.0, half]
+				var left_offset: float = offsets[column]
+				var right_offset: float = offsets[column + 1]
+				var corners := []
+				for row in [rows[i - 1], rows[i]]:
+					var lift: float = row[2]
+					for offset in [left_offset, right_offset]:
+						var p: Vector2 = row[0] + row[1] * offset
+						# Bumps fade out where the road is raised on a bridge.
+						corners.append(point(p, FOREST_ROAD_HEIGHT + lift + forest_index.bump(p) * (1.0 - smoothstep(0.0, 0.05, lift))))
+				for corner_set in [[0, 1, 2], [1, 3, 2]]:
+					var triangle: Array = corner_set
+					# Godot's front faces run clockwise seen from above, where this cross product points down.
+					var normal: Vector3 = (corners[triangle[1]] - corners[triangle[0]]).cross(corners[triangle[2]] - corners[triangle[0]]).normalized()
+					if normal.y > 0.0: triangle = [triangle[0], triangle[2], triangle[1]]
+					else: normal = -normal
+					for index in triangle:
+						surface.set_normal(normal)
+						surface.add_vertex(corners[index])
+	_surface(surface, Color("e3dfd3") if geometry.season == "winter" else Color("9b8461"))
+
+
+## Height of the nearest road at a map point (0 on the ground), as the road mesh has it.
+func _road_lift(at: Vector2, bounds_of: Array[Rect2]) -> float:
+	var best := 34.0
+	var lift := 0.0
+	for id in infrastructure.road_curves.size():
+		if not bounds_of[id].has_point(at): continue
+		var curve: Curve2D = infrastructure.road_curves[id]
+		var offset := curve.get_closest_offset(at)
+		var distance := curve.sample_baked(offset).distance_to(at)
+		if distance >= best: continue
+		best = distance
+		lift = infrastructure.road_height(id, offset)
+	return lift
+
+
+## A shoulder under the asphalt, nine map units wider on each side. It lies below the road
+## (so crossings and junctions hide it where roads meet), shrinks to nothing where the road
+## is lifted onto a bridge or a ramp, and in style 2 breathes in width along the road. The
+## width follows the position on the road, so it is the same after every rebuild.
+func _shoulder_strip(surface: SurfaceTool, path: PackedVector2Array, heights: PackedFloat32Array, id: int) -> void:
+	var points := PackedVector3Array()
+	var widths := PackedFloat32Array()
+	for i in path.size():
+		var h := heights[i]
+		var taper := 1.0 - clampf(h / 0.04, 0.0, 1.0)
+		var width := (28.0 + 9.0 * taper) * SCALE
+		if road_style == 2 and h < 0.04:
+			var at := 10.0 * i
+			width += (sin(at * 0.045 + id * 1.7) * 3.0 + sin(at * 0.11 + id * 0.9) * 1.8) * SCALE * taper
+		points.append(point(path[i], ROAD_SHOULDER_HEIGHT + h))
+		widths.append(width)
+	# The same joins as the asphalt, so no wedge is left open on the outside of a bend.
+	RoadSurface.append_tapered(surface, points, widths)
+
+
+static func _road_strip(surface: SurfaceTool, path: PackedVector2Array, width: float, height: float, heights := PackedFloat32Array()) -> void:
+	var points := PackedVector3Array()
+	for i in path.size(): points.append(point(path[i], height + (heights[i] if not heights.is_empty() else 0)))
+	RoadSurface.append(surface, points, width)
+
+
+## The ballast bed: segment decks with the same round outer joins as the asphalt, so a
+## bend leaves no green wedge. The height follows the rail profile over bridges and
+## ramps; the width and the world-space gravel UVs stay as before.
+static func bed_strip(surface: SurfaceTool, path: PackedVector2Array, width: float, height: float, heights := PackedFloat32Array()) -> void:
+	var points := PackedVector3Array()
+	for i in path.size(): points.append(point(path[i], height + (heights[i] if not heights.is_empty() else 0)))
+	RoadSurface.append(surface, points, width)
+
+
+## Centre line of one rail: the track samples shifted sideways, with a mitre at every
+## bend so neighbouring sections meet instead of leaving a gap. Closed tracks repeat the
+## first point at the end, so `RoadSurface.append` also joins the loop.
+static func rail_points(path: PackedVector2Array, height: float, shift: float, heights := PackedFloat32Array()) -> PackedVector3Array:
+	var points := PackedVector3Array()
+	for i in path.size():
+		points.append(point(path[i], height + (heights[i] if not heights.is_empty() else 0)))
+	var clean := PackedVector3Array()
+	for p in points:
+		if not clean.is_empty() and Vector2(p.x - clean[-1].x, p.z - clean[-1].z).length_squared() < 0.00000001:
+			clean[-1] = p
+		else: clean.append(p)
+	if clean.size() < 2: return PackedVector3Array()
+	var closed := Vector2(clean[0].x - clean[-1].x, clean[0].z - clean[-1].z).length_squared() < 0.00000001
+	var directions: Array[Vector3] = []
+	for i in range(1, clean.size()):
+		var step := Vector3(clean[i].x - clean[i - 1].x, 0, clean[i].z - clean[i - 1].z)
+		if step.length_squared() < 0.00000001: continue
+		directions.append(step.normalized())
+	if directions.is_empty(): return PackedVector3Array()
+	var result := PackedVector3Array()
+	for i in clean.size():
+		var incoming: Vector3
+		var outgoing: Vector3
+		if i == 0:
+			incoming = directions[-1] if closed else directions[0]
+			outgoing = directions[0]
+		elif i == clean.size() - 1:
+			incoming = directions[-1]
+			outgoing = directions[0] if closed else directions[-1]
+		else:
+			incoming = directions[i - 1]
+			outgoing = directions[i]
+		var tangent := incoming + outgoing
+		if tangent.length_squared() < 0.00000001: tangent = outgoing
+		tangent = tangent.normalized()
+		var across := Vector3(-tangent.z, 0, tangent.x).normalized()
+		# The mitre keeps the rail parallel to the track; a clamp only guards a hairpin.
+		var miter := minf(1.0 / sqrt(maxf(0.5 * (1.0 + clampf(incoming.dot(outgoing), -1.0, 1.0)), 0.04)), 2.5)
+		result.append(clean[i] + across * shift * miter)
+	if closed: result[-1] = result[0]
+	return result
+
+
+## One rail: the offset centre line with the shared round joins, so the outer side of a
+## bend is continuous. The other objects that use `_strip` keep their previous geometry.
+static func rail_strip(surface: SurfaceTool, path: PackedVector2Array, width: float, height: float, shift: float, heights := PackedFloat32Array()) -> void:
+	var points := rail_points(path, height, shift, heights)
+	if points.size() >= 2: RoadSurface.append(surface, points, width)
+
+
+func _strip(surface: SurfaceTool, path: PackedVector2Array, width: float, height: float, shift := 0.0, heights := PackedFloat32Array()) -> void:
+	if path.size() < 2: return
+	for i in range(1, path.size()):
+		var a := point(path[i - 1], height + (heights[i - 1] if not heights.is_empty() else 0))
+		var b := point(path[i], height + (heights[i] if not heights.is_empty() else 0))
+		var delta := b - a
+		if delta.length_squared() < 0.000001: continue
+		var across := Vector3(-delta.z, 0, delta.x).normalized()
+		a += across * shift
+		b += across * shift
+		for v in [a - across * width, b - across * width, b + across * width, a - across * width, b + across * width, a + across * width]:
+			surface.set_normal(across.cross(delta).normalized())
+			surface.add_vertex(v)
+
+
+## Large one-colour surfaces (ballast, rails, roads, banks, water, tunnels)
+## join one shared mesh with whole-array copies instead of a mesh each that
+## the static merge would walk vertex by vertex again.
+func _surface(surface: SurfaceTool, color: Color) -> void:
+	var arrays := surface.commit_to_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	if vertices.is_empty(): return
+	if arrays[Mesh.ARRAY_INDEX] != null:
+		var mesh := MeshInstance3D.new()
+		mesh.mesh = surface.commit()
+		mesh.material_override = material(color)
+		static_root.add_child(mesh)
+		return
+	_surface_vertices.append_array(vertices)
+	if arrays[Mesh.ARRAY_NORMAL] != null: _surface_normals.append_array(arrays[Mesh.ARRAY_NORMAL])
+	else:
+		var up := PackedVector3Array()
+		up.resize(vertices.size())
+		up.fill(Vector3.UP)
+		_surface_normals.append_array(up)
+	var colors := PackedColorArray()
+	colors.resize(vertices.size())
+	colors.fill(color)
+	_surface_colors.append_array(colors)
+
+
+## Water surface material: a little glossy, so the sun glints on it from some
+## angles. Unlike the matte land it must not be merged into the flat colours.
+func water_material(color: Color) -> StandardMaterial3D:
+	var key := "water:" + color.to_html()
+	if not _materials.has(key):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = color
+		mat.roughness = 0.32
+		mat.metallic_specular = 0.6
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if shadow_compatibility: ShadowCompatibility.configure_opaque(mat)
+		_materials[key] = mat
+	return _materials[key]
+
+
+## Flat water triangles with the glossy material; never merged, no shadow.
+func _surface_water(surface: SurfaceTool, color: Color) -> void:
+	var arrays := surface.commit_to_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	if vertices.is_empty(): return
+	var up := PackedVector3Array()
+	up.resize(vertices.size())
+	up.fill(Vector3.UP)
+	arrays[Mesh.ARRAY_NORMAL] = up
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = water_material(color)
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.set_meta("unmerged", true)
+	static_root.add_child(node)
+
+
+func _flush_surfaces() -> void:
+	if not _surface_vertices.is_empty():
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = _surface_vertices
+		arrays[Mesh.ARRAY_NORMAL] = _surface_normals
+		arrays[Mesh.ARRAY_COLOR] = _surface_colors
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		node.material_override = vertex_material()
+		# Already one draw call; the static merge leaves it alone.
+		node.set_meta("merged", true)
+		static_root.add_child(node)
+	_surface_vertices = PackedVector3Array()
+	_surface_normals = PackedVector3Array()
+	_surface_colors = PackedColorArray()
+
+
+static func _profile_height(heights: PackedFloat32Array, length: float, closed: bool, offset: float) -> float:
+	if heights.size() < 2 or length <= 0: return heights[0] if not heights.is_empty() else 0.0
+	var at := fposmod(offset, length) if closed else clampf(offset, 0, length)
+	var position := at / length * (heights.size() - 1)
+	var index := mini(floori(position), heights.size() - 2)
+	return lerpf(heights[index], heights[index + 1], position - index)
+
+
+func _batch_boxes(transforms: Array[Transform3D], size: Vector3, color: Color) -> MultiMeshInstance3D:
+	if transforms.is_empty(): return null
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh.material = material(color, true)  # BoxMesh is closed and outward-facing.
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = mesh
+	batch.instance_count = transforms.size()
+	var low := INF
+	var high := -INF
+	for i in transforms.size():
+		batch.set_instance_transform(i, transforms[i])
+		low = minf(low, transforms[i].origin.z)
+		high = maxf(high, transforms[i].origin.z)
+	var instance := MultiMeshInstance3D.new()
+	instance.multimesh = batch
+	# The rendering server owns the transforms once the node enters the tree;
+	# keep the authored z span for focused layout checks.
+	instance.set_meta("batch_z_span", Vector2(low, high) if is_finite(low) else Vector2.ZERO)
+	static_root.add_child(instance)
+	return instance
+
+
+func _vehicle(car: State.VehiclePose) -> Node3D:
+	if car.kind in ["car", "bus"]: return actors.road_vehicle(self, car)
+	var model := Node3D.new()
+	vehicle_root.add_child(model)
+	var loco: bool = car.kind == "locomotive"
+	var color: Color = car.color
+	box(model, Vector3(1.12, 0.17, 0.55), Vector3(0, 0.43, 0), color.darkened(0.25))
+	for x in [-0.34, 0.32]:
+		for z in [-0.25, 0.25]:
+			var wheel := cylinder(model, 0.16, 0.08, Vector3(x, 0.28, z), Color("444d4b"))
+			wheel.rotation.x = PI * 0.5
+	if loco:
+		var boiler := cylinder(model, 0.25, 0.66, Vector3(0.19, 0.78, 0), color)
+		boiler.rotation.z = PI * 0.5
+		box(model, Vector3(0.4, 0.7, 0.6), Vector3(-0.38, 0.88, 0), color)
+		box(model, Vector3(0.5, 0.09, 0.7), Vector3(-0.38, 1.28, 0), Color("505f5b"))
+		for z in [-0.307, 0.307]: box(model, Vector3(0.23, 0.28, 0.02), Vector3(-0.38, 1.01, z), Color("a8cbd4"))
+		cylinder(model, 0.085, 0.42, Vector3(0.4, 1.1, 0), Color("505f5b"))
+		box(model, Vector3(0.06, 0.16, 0.2), Vector3(0.59, 0.65, 0), Color("fff0b3"))
+	else:
+		box(model, Vector3(1.0, 0.14, 0.53), Vector3(0, 0.58, 0), color)
+		for z in [-0.25, 0.25]: box(model, Vector3(1.0, 0.35, 0.06), Vector3(0, 0.8, z), color)
+		for x in [-0.48, 0.48]: box(model, Vector3(0.06, 0.35, 0.5), Vector3(x, 0.8, 0), color)
+	box(model, Vector3(0.28, 0.06, 0.08), Vector3(-0.66, 0.4, 0), Color("505f5b"))
+	return model
+
+
+## Height of the wake above the water, in world units.
+const WAKE_LIFT := 0.014
+
+
+## A boat model: a hull that swaps LOD on shared meshes, a pivot for the gentle
+## rocking, and the wake lying on the water behind it.
+func add_pier(feature, winter: bool) -> void:
+	if _boat_art == null: _boat_art = BoatModels.new()
+	var model := MeshInstance3D.new()
+	model.mesh = _boat_art.pier(feature.flag, winter)
+	model.material_override = vertex_material()
+	model.position = point(feature.transform.origin)
+	model.rotation.y = -feature.transform.get_rotation()
+	model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	static_root.add_child(model)
+
+
+func _boat_model() -> Node3D:
+	if _boat_art == null: _boat_art = BoatModels.new()
+	var model := Node3D.new()
+	boat_root.add_child(model)
+	var pivot := Node3D.new()
+	model.add_child(pivot)
+	var hull := MeshInstance3D.new()
+	hull.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pivot.add_child(hull)
+	# The mast and sail fold about the mast foot under low decks (see BoatPose.mast_fold).
+	var rig := MeshInstance3D.new()
+	rig.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pivot.add_child(rig)
+	model.set_meta("rig", rig)
+	# The service pennant rides on the pivot, so it rocks with the hull.
+	var service := MeshInstance3D.new()
+	service.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	service.visible = false
+	pivot.add_child(service)
+	var wake := MeshInstance3D.new()
+	wake.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wake.position.y = WAKE_LIFT
+	model.add_child(wake)
+	model.set_meta("pivot", pivot)
+	model.set_meta("hull", hull)
+	model.set_meta("wake", wake)
+	model.set_meta("lod", -1)
+	model.set_meta("service", service)
+	model.set_meta("service_flag", -1)
+	return model
+
+
+func _boat_mesh(lod: int, winter: bool) -> ArrayMesh:
+	var key := [lod, winter]
+	if not _boat_meshes.has(key): _boat_meshes[key] = _boat_art.boat(lod, 0, winter)
+	return _boat_meshes[key]
+
+
+func _boat_rig_mesh(lod: int) -> ArrayMesh:
+	if not _boat_rigs.has(lod): _boat_rigs[lod] = _boat_art.rig(lod, 0)
+	return _boat_rigs[lod]
+
+
+func _wake_mesh(phase: int, bend: float) -> ArrayMesh:
+	var key := [phase, bend]
+	if not _boat_wakes.has(key): _boat_wakes[key] = _boat_art.wake(phase, bend)
+	return _boat_wakes[key]
+
+
+## Live boats: pose, gentle rocking, level of detail and the wake. None of this
+## joins the static signature, so sailing never rebuilds the landscape.
+func _sync_boats() -> void:
+	if source == null: return
+	if _boat_art == null: _boat_art = BoatModels.new()
+	var winter: bool = source.season == "winter"
+	var clock := float(Time.get_ticks_msec()) / 1000.0
+	var live := {}
+	for pose in source.read_boats():
+		live[pose.id] = true
+		# A followed boat finds its pose here, as a vehicle does; a carried boat is not followed.
+		if not pose.held: _live_poses[pose.id] = pose
+		var model: Node3D = _boats.get(pose.id)
+		if model == null:
+			model = _boat_model()
+			_boats[pose.id] = model
+			_apply_boat_subject(pose.id, model)
+		model.transform = boat_frame(pose.transform)
+		model.visible = not pose.held
+		var pivot: Node3D = model.get_meta("pivot")
+		var phase := clock * 1.6 + float(pose.id % 7)
+		pivot.position.y = sin(phase) * (BOAT_BOB if pose.sailing else 0.002)
+		pivot.rotation.x = sin(phase * 0.7) * (BOAT_ROLL if pose.sailing else 0.008)
+		# The folded rig keeps its foot on the deck: the mast shortens about that point.
+		var rig_node: MeshInstance3D = model.get_meta("rig")
+		var fold_scale := lerpf(1.0, BoatModels.LOW_SCALE, pose.mast_fold)
+		rig_node.transform = Transform3D(Basis.from_scale(Vector3(1.0, fold_scale, 1.0)), Vector3(0, BoatModels.MAST_FOOT_Y * (1.0 - fold_scale), 0))
+		var previous: int = model.get_meta("lod")
+		var lod := ModelLOD.level(camera, get_viewport().get_visible_rect().size.y,
+			model.global_position + Vector3(0, 0.2, 0), BoatModels.LENGTH, previous)
+		# The season changes the mesh without a rebuild, so it is part of the key.
+		if lod != previous or model.get_meta("winter", false) != winter:
+			model.set_meta("lod", lod)
+			model.set_meta("winter", winter)
+			var hull: MeshInstance3D = model.get_meta("hull")
+			hull.mesh = _boat_mesh(lod, winter)
+			var rig: MeshInstance3D = model.get_meta("rig")
+			rig.mesh = _boat_rig_mesh(lod)
+		# The pennant is a live state, not part of the static world: it switches with the
+		# pier the boat sails for, and vanishes at the coarsest level of detail.
+		var service: MeshInstance3D = model.get_meta("service")
+		if pose.service_flag != model.get_meta("service_flag"):
+			model.set_meta("service_flag", pose.service_flag)
+			if pose.service_flag >= 0: service.mesh = _boat_art.service_flag(pose.service_flag)
+		service.visible = pose.service_flag >= 0 and lod < 2
+		var wake: MeshInstance3D = model.get_meta("wake")
+		wake.visible = pose.wake and lod < 2 and not winter
+		if wake.visible: wake.mesh = _wake_mesh(pose.wake_phase, pose.wake_bend)
+	for id in _boats.keys():
+		if live.has(id): continue
+		_boats[id].queue_free()
+		_boats.erase(id)
+
+
+func _on_edited(_revision: int) -> void:
+	_geometry_dirty = true
+
+## Rebuild only when the static world differs from the built one. Edit
+## notifications also follow horns, history and loads that change nothing here.
+## `verify` compares content even without a notification (entering 3D).
+func ensure_built(state: State, verify := false) -> void:
+	if state == source and not _geometry_dirty and not verify and not _built_signature.is_empty(): return
+	if state == source and not _built_signature.is_empty() and signature(state.read_geometry(), state.read_crossings()) == _built_signature:
+		_geometry_dirty = false
+		return
+	await rebuild(state)
+
+
+## Whether ensure_built(state, true) would rebuild the static world.
+func needs_build(state: State) -> bool:
+	if state != source or _built_signature.is_empty(): return true
+	return signature(state.read_geometry(), state.read_crossings()) != _built_signature
+
+
+## Everything a rebuild reads, without live values (barriers, switch blades,
+## vehicles) that sync() animates separately.
+static func signature(geometry: State.Geometry, crossings: Array) -> Array:
+	var out: Array = [geometry.roads, geometry.road_forest, geometry.streams, geometry.walkways, geometry.lakes, geometry.pools, geometry.landscape, geometry.generated_ground, geometry.season, geometry.road_bridges, geometry.road_sign_marks]
+	for track in geometry.tracks: out.append([track.id, track.transform, track.closed, track.curve.get_baked_points()])
+	for feature in geometry.stations + geometry.features + crossings:
+		out.append([feature.id, feature.kind, feature.transform, feature.track_id, feature.offset, feature.half_length, feature.small, feature.creates_water, feature.automatic, feature.road_direction, feature.road_origin])
+		if feature.kind == "rocks": out.append([feature.variant, feature.stones])
+		if feature.kind == "pier": out.append(feature.flag)
+	for junction in geometry.switches: out.append([junction.id, junction.position, junction.direction, junction.active])
+	return out
+
+
+## The pose a vehicle had in the last sync, without reading every vehicle again.
+func pose_for(id: int):
+	return _live_poses.get(id)
+
+
+func sync() -> void:
+	if source == null or build_running: return
+	Probe.begin("view.sync")
+	Probe.begin("view.environment")
+	_sync_environment()
+	Probe.end()
+	if _geometry_dirty:
+		var builds := geometry_builds
+		ensure_built(source)
+		# A rebuild ends by syncing vehicles itself.
+		if geometry_builds != builds:
+			Probe.end()
+			return
+	var live: Dictionary = _live_vehicle_ids
+	live.clear()
+	_live_poses.clear()
+	for pose in source.read_vehicles():
+		live[pose.id] = true
+		_live_poses[pose.id] = pose
+		if not models.has(pose.id):
+			models[pose.id] = model_lod.vehicle(pose.kind, pose.color) if model_lod_enabled and pose.kind in ["car", "wagon", "bus"] else _shared_model(vehicle_root, "vehicle", pose.kind, pose.color, func(color: Color):
+				var look := State.VehiclePose.new()
+				look.kind = pose.kind
+				look.color = color
+				return _vehicle(look))
+			models[pose.id].set_meta("kind", pose.kind)
+			_apply_subject()
+		if pose.kind == "car" or pose.kind == "bus": actors.road_lamps(self, models[pose.id], pose)
+		var key: PoseKey = _pose_keys.get(pose.id)
+		if key != null and key.transform == pose.transform and key.track_id == pose.track_id and key.track_offset == pose.track_offset and key.road == pose.road and key.road_offset == pose.road_offset:
+			continue
+		if key == null:
+			key = PoseKey.new()
+			_pose_keys[pose.id] = key
+		key.transform = pose.transform
+		key.track_id = pose.track_id
+		key.track_offset = pose.track_offset
+		key.road = pose.road
+		key.road_offset = pose.road_offset
+		models[pose.id].transform = pose_frame(pose)
+		if not forest_index.is_empty() and pose.kind in ["car", "bus"]:
+			models[pose.id].transform = ForestRoad.shake(forest_index, models[pose.id].transform, SCALE)
+	for id in models.keys():
+		if not live.has(id):
+			models[id].queue_free()
+			models.erase(id)
+			_pose_keys.erase(id)
+	# One pass over the scenery feeds every live group below.
+	var scan: State.FeatureScan = source.scan_live_features()
+	Probe.begin("view.boats")
+	_sync_boats()
+	Probe.end()
+	Probe.begin("view.payloads")
+	_sync_payloads()
+	Probe.end()
+	Probe.begin("view.gates")
+	infrastructure.sync_gates(scan.crossings)
+	Probe.end()
+	Probe.begin("view.depots")
+	scenery.sync_depots(scan.depots)
+	Probe.end()
+	Probe.begin("view.playgrounds")
+	scenery.sync_playgrounds(scan.playgrounds)
+	Probe.end()
+	Probe.begin("view.gardens")
+	scenery.sync_gardens(scan.gardens)
+	Probe.end()
+	Probe.begin("view.switches")
+	for junction in source.read_switches():
+		if not _switches.has(junction.id): continue
+		var node: Node3D = _switches[junction.id]
+		var angle := -junction.direction.angle()
+		if node.rotation.y != angle: node.rotation.y = angle
+		# Pitch along the shown direction: the rail slope, signed by the way it points.
+		var along: float = float(node.get_meta("rail_slope", 0.0)) * junction.direction.normalized().dot(node.get_meta("rail_tangent", Vector2.RIGHT))
+		var pitch := atan(along)
+		if node.rotation.z != pitch: node.rotation.z = pitch
+	Probe.end()
+	Probe.end()
+
+
+## Compatibility lights a directional light with a shadow about 3.5 times
+## stronger than the same light without one (measured: ground brightness is
+## 0.145 + 1.49 x energy with the shadow, 0.145 + 0.425 x without). Without the
+## compensation, switching shadows off made the whole 3D scene dark.
+const UNSHADOWED_SUN_BOOST := 3.5
+
+
+## The stretched fake shadows only make sense, and only pay off, while the real
+## sun shadow is off; with it on they would just add overdraw.
+func set_fake_shadows_visible(shown: bool) -> void:
+	fake_shadows_visible = shown
+	for child in static_root.get_children():
+		if child.get_meta("fake_blob", false): child.visible = shown
+
+
+## Range of the meadow details for a landscape camera `distance` from its focus
+## (the camera sits about 0.85 x distance above the ground). Close up, the range
+## reaches the ground around the focus plus a margin; from far away, or in the
+## cab (distance <= 0), it is the base range, which hides the details.
+static func detail_range_for(distance: float) -> float:
+	if distance <= 0.0 or distance > 30.0: return DETAIL_RANGE
+	var radius := clampf(distance + 6.0, DETAIL_RANGE, 34.0)
+	return snappedf(sqrt(radius * radius + pow(0.85 * distance, 2.0)), 1.0)
+
+
+## Height of a passenger above the ground for each vehicle kind.
+static func _seat_height(kind: String) -> float:
+	return 0.38 if kind == "bus" else (0.105 if kind == "car" else 0.63)
+
+
+func set_detail_zoom(distance: float) -> void:
+	var wanted := detail_range_for(distance) if adaptive_detail_range else DETAIL_RANGE
+	if is_equal_approx(wanted, detail_range): return
+	detail_range = wanted
+	for child in static_root.get_children():
+		if child.get_meta("distance_detail", false): child.visibility_range_end = wanted
+
+
+func refresh_sun() -> void:
+	sun.light_energy = _sun_energy * (1.0 if sun.shadow_enabled else UNSHADOWED_SUN_BOOST)
+
+
+## Gradient sky or a flat background colour (cheaper on weak GPUs).
+func set_sky(enabled: bool) -> void:
+	environment.background_mode = Environment.BG_SKY if enabled else Environment.BG_COLOR
+
+
+func _sync_environment() -> void:
+	if _environment_set and _environment_evening == source.evening and _environment_weather == source.weather and _environment_soft == soft_daylight: return
+	_environment_set = true
+	_environment_evening = source.evening
+	_environment_weather = source.weather
+	_environment_soft = soft_daylight
+	var dusk := source.evening
+	var cloudy := source.weather in ["rain", "snow", "fog"]
+	var sky_top: Color
+	var horizon: Color
+	# Compatibility amplifies ambient ~1.7x and the sun ~2.3x (measured), so a
+	# flat top face gets about 1.7 * ambient + 1.9 * sun. Levels are chosen so a lit
+	# top stays near 1.0 (palette colours are not clipped, which used to turn the
+	# grass into flat lime): a warm sun against a cool ambient shade.
+	if dusk:
+		environment.ambient_light_color = Color("b6bfd7")
+		environment.ambient_light_energy = 0.32
+		sun.light_color = Color("efbb94")
+		_sun_energy = 0.28
+		sky_top = Color("46598c")
+		horizon = Color("c99f9d")
+		_ground_lit = Color(0.59, 0.48, 0.47)
+		_ground_far_lit = Color(0.80, 0.70, 0.59)
+	elif cloudy:
+		environment.ambient_light_color = Color("d3d9de")
+		environment.ambient_light_energy = 0.58
+		sun.light_color = Color("e8eef4")
+		_sun_energy = 0.12
+		sky_top = Color("9eaab6")
+		horizon = Color("cdd6dc")
+		_ground_lit = Color(0.88, 0.93, 0.95)
+		_ground_far_lit = Color(0.97, 1.02, 1.05)
+	elif soft_daylight:
+		environment.ambient_light_color = Color("c5d0df")
+		environment.ambient_light_energy = 0.49
+		sun.light_color = Color("fff0db")
+		_sun_energy = 0.27
+		sky_top = Color("86b6e4")
+		horizon = Color("dcebf0")
+		_ground_lit = Color(1.10, 1.14, 1.09)
+		_ground_far_lit = Color(1.69, 1.85, 1.43)
+	else:
+		environment.ambient_light_color = Color("b9c9e6")
+		environment.ambient_light_energy = 0.41
+		sun.light_color = Color("ffeccc")
+		_sun_energy = 0.36
+		sky_top = Color("86b6e4")
+		horizon = Color("dcebf0")
+		_ground_lit = Color(1.15, 1.18, 1.08)
+		_ground_far_lit = Color(1.77, 1.92, 1.41)
+	sun.rotation_degrees.x = -22 if dusk else -55
+	refresh_sun()
+	if painted_shadows or hybrid_shadows: ground_shadows.refresh(self)
+	_sky_material.sky_top_color = sky_top
+	_sky_material.sky_horizon_color = horizon
+	_sky_material.ground_horizon_color = horizon
+	_sky_material.ground_bottom_color = horizon
+	environment.background_color = horizon
+	_horizon_color = horizon
+	_build_horizon()
+	# Screen-space fog only for the thick weather fog (it also covers the sky).
+	# Compatibility renders fog ~15-20 % brighter than its colour, hence 0.85.
+	environment.fog_enabled = source.weather == "fog"
+	environment.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	environment.fog_light_color = horizon
+	environment.fog_light_energy = 0.85
+	environment.fog_density = 0.025
+	environment.fog_sky_affect = 1.0
+
+
+## Ring around the ground plate: vertex colours fade from the lit ground to the
+## horizon colour, so the plate has no visible edge. It casts no shadow.
+func _build_horizon() -> void:
+	if not _ground_plate.has_area(): return
+	if _horizon_material == null:
+		_horizon_material = StandardMaterial3D.new()
+		# The ring is lit like the plate, so at the plate edge it shows exactly the
+		# plate's colour. An unlit ring would need a hand-picked colour there and
+		# the straight edge of the world board would show as a seam.
+		_horizon_material.albedo_color = Color.WHITE
+		_horizon_material.vertex_color_use_as_albedo = true
+		_horizon_material.vertex_color_is_srgb = true
+		_horizon_material.roughness = 0.95
+		_horizon_material.metallic_specular = 0.15
+		if matte_lighting: _horizon_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+		# Nothing stands on the ring, so it must not fall into the shadow of the
+		# scenery or of the ground plate itself.
+		_horizon_material.disable_receive_shadows = true
+		_horizon_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if shadow_compatibility: ShadowCompatibility.configure_opaque(_horizon_material)
+	var low := _ground_plate.position * SCALE
+	var high := _ground_plate.end * SCALE
+	var ground_linear := _ground_color.srgb_to_linear()
+	var horizon_linear := _horizon_color.srgb_to_linear()
+	# The colour the plate really shows: its palette colour times the light.
+	var plate := Color(ground_linear.r * _ground_lit.r, ground_linear.g * _ground_lit.g, ground_linear.b * _ground_lit.b)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in HORIZON_OFFSETS.size() - 1:
+		var inner_offset: float = HORIZON_OFFSETS[i]
+		var outer_offset: float = HORIZON_OFFSETS[i + 1]
+		var inner_color := _ring_albedo(plate.lerp(horizon_linear, HORIZON_FADE[i]), _ring_light(HORIZON_FADE[i]))
+		var outer_color := _ring_albedo(plate.lerp(horizon_linear, HORIZON_FADE[i + 1]), _ring_light(HORIZON_FADE[i + 1]))
+		var inner := _rect_corners(low, high, inner_offset)
+		var outer := _rect_corners(low, high, outer_offset)
+		for k in 4:
+			var n := (k + 1) % 4
+			# Wound so the face looks up: a back-facing triangle has its normal
+			# flipped and the ring would stay in shade.
+			for vertex in [[inner[k], inner_color], [outer[n], outer_color], [inner[n], inner_color], [inner[k], inner_color], [outer[k], outer_color], [outer[n], outer_color]]:
+				surface.set_color(vertex[1])
+				surface.set_normal(Vector3.UP)
+				surface.add_vertex(vertex[0])
+	_horizon_ring.mesh = surface.commit()
+	_horizon_ring.material_override = _horizon_material
+
+
+## The light on the ring: on the plate it is the usual daylight, but the far edge
+## lies at the horizon, where the ground catches the bright sky around it.
+func _ring_light(fade: float) -> Color:
+	var far := Vector3(_ground_far_lit.r * _far_light_scale.x, _ground_far_lit.g * _far_light_scale.y, _ground_far_lit.b * _far_light_scale.z)
+	return Color(
+		lerpf(_ground_lit.r, far.x, fade),
+		lerpf(_ground_lit.g, far.y, fade),
+		lerpf(_ground_lit.b, far.z, fade))
+
+
+## The colour of a ring vertex as albedo: the wanted colour divided by the light
+## that falls on it, so the ring shows exactly the colour it was asked for.
+func _ring_albedo(wanted: Color, light: Color) -> Color:
+	return Color(
+		minf(wanted.r / maxf(light.r, 0.01), 1.0),
+		minf(wanted.g / maxf(light.g, 0.01), 1.0),
+		minf(wanted.b / maxf(light.b, 0.01), 1.0)).linear_to_srgb()
+
+
+static func _rect_corners(low: Vector2, high: Vector2, offset: float) -> Array[Vector3]:
+	return [Vector3(low.x - offset, -0.02, low.y - offset), Vector3(high.x + offset, -0.02, low.y - offset), Vector3(high.x + offset, -0.02, high.y + offset), Vector3(low.x - offset, -0.02, high.y + offset)]
+
+
+## The thought cloud above a figure: the same 2D cloud as on the map, rendered
+## once into a shared atlas and anchored directly over the head crown in screen space.
+func _add_wish_bubble(model: Node3D, wish: String) -> void:
+	var slot := _wish_slot(wish)
+	if slot < 0: return
+	var sprite := Sprite3D.new()
+	sprite.texture = _wish_viewport.get_texture()
+	sprite.region_enabled = true
+	var col := slot % WISH_ATLAS_COLS
+	var row := slot / WISH_ATLAS_COLS
+	sprite.region_rect = Rect2(col * WISH_ATLAS_W, row * WISH_ATLAS_H, WISH_ATLAS_W, WISH_ATLAS_H)
+	sprite.pixel_size = 0.0038
+	var side := -1.0 if wish.ends_with("|l") else (1.0 if wish.ends_with("|r") else 0.0)
+	sprite.offset = Vector2(side * 50.0 * WISH_ATLAS_SCALE, WISH_ATLAS_H * 0.5 - 10.0)
+	sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sprite.shaded = false
+	sprite.transparent = true
+	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	sprite.position = Vector3(0, 0.52, 0)
+	sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sprite.visibility_range_end = 28.0
+	sprite.visibility_range_end_margin = 4.0
+	sprite.render_priority = 1
+	sprite.set_meta("wish_bubble", true)
+	model.add_child(sprite)
+	if side != 0.0:
+		# The cloud moves sideways; the dots stay anchored above the head.
+		if _wish_dots_viewport == null:
+			_wish_dots_viewport = SubViewport.new()
+			_wish_dots_viewport.size = Vector2i(WISH_ATLAS_W, WISH_ATLAS_H)
+			_wish_dots_viewport.world_2d = World2D.new()
+			_wish_dots_viewport.transparent_bg = true
+			_wish_dots_viewport.disable_3d = true
+			_wish_dots_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+			add_child(_wish_dots_viewport)
+			_wish_dots_viewport.add_child(WishDots.new())
+		var dots := Sprite3D.new()
+		dots.texture = _wish_dots_viewport.get_texture()
+		dots.flip_h = side < 0.0
+		dots.pixel_size = sprite.pixel_size
+		dots.offset = Vector2(0, sprite.offset.y)
+		dots.billboard = sprite.billboard
+		dots.shaded = false
+		dots.transparent = true
+		dots.alpha_cut = sprite.alpha_cut
+		dots.texture_filter = sprite.texture_filter
+		dots.position = sprite.position
+		dots.cast_shadow = sprite.cast_shadow
+		dots.visibility_range_end = sprite.visibility_range_end
+		dots.visibility_range_end_margin = sprite.visibility_range_end_margin
+		dots.render_priority = sprite.render_priority
+		dots.set_meta("wish_bubble", true)
+		dots.set_meta("wish_dots", true)
+		model.add_child(dots)
+
+
+## Fades just the bubble sprite while its figure walks.
+func _set_wish_bubble_transparency(model: Node3D, amount: float) -> void:
+	for child in model.get_children():
+		if not child.get_meta("wish_bubble", false): continue
+		if child is GeometryInstance3D:
+			child.transparency = amount
+		else:
+			for mesh in child.find_children("*", "GeometryInstance3D", true, false):
+				mesh.transparency = amount
+
+
+## Allocates (or reuses) a slot in the shared 2D wish bubble atlas.
+func _wish_slot(wish: String) -> int:
+	if wish.ends_with("|l") or wish.ends_with("|r"):
+		wish = wish.left(wish.length() - 2) + "|n"
+	if _wish_slots.has(wish): return _wish_slots[wish]
+	if _wish_slots.size() >= WISH_ATLAS_COLS * WISH_ATLAS_ROWS: return -1
+	if _wish_viewport == null:
+		_wish_viewport = SubViewport.new()
+		_wish_viewport.size = Vector2i(WISH_ATLAS_COLS * WISH_ATLAS_W, WISH_ATLAS_ROWS * WISH_ATLAS_H)
+		_wish_viewport.world_2d = World2D.new()
+		_wish_viewport.transparent_bg = true
+		_wish_viewport.disable_3d = true
+		_wish_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		add_child(_wish_viewport)
+		_wish_sheet = WishSheet.new()
+		_wish_viewport.add_child(_wish_sheet)
+	var slot := _wish_slots.size()
+	_wish_slots[wish] = slot
+	_wish_sheet.items.append(wish)
+	_wish_sheet.queue_redraw()
+	_wish_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	return slot
+
+
+class WishSheet extends Node2D:
+	var items: Array[String] = []
+
+	func _draw() -> void:
+		for i in items.size():
+			var col := i % WISH_ATLAS_COLS
+			var row := i / WISH_ATLAS_COLS
+			# Anchor the bottom thought dot near the lower centre of the tile.
+			var origin := Vector2(col * WISH_ATLAS_W + WISH_ATLAS_W * 0.5, row * WISH_ATLAS_H + WISH_ATLAS_H - 12.0)
+			draw_set_transform(origin, 0.0, Vector2.ONE * WISH_ATLAS_SCALE)
+			var no_dots := items[i].ends_with("|n")
+			var spec: String = items[i].trim_suffix("|n") if no_dots else items[i]
+			WishArt.draw_bubble(self, spec, 1.0, not no_dots)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+class WishDots extends Node2D:
+	func _draw() -> void:
+		var origin := Vector2(WISH_ATLAS_W * 0.5, WISH_ATLAS_H - 12.0)
+		draw_set_transform(origin, 0.0, Vector2.ONE * WISH_ATLAS_SCALE)
+		WishArt.draw_dots(self, 1.0)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _sync_payloads() -> void:
+	var live: Dictionary = _live_payload_ids
+	live.clear()
+	for pose in source.read_payloads():
+		live[pose.id] = true
+		var look: PayloadLook = _payload_looks.get(pose.id)
+		var lod_on := model_lod_enabled
+		if look == null or look.kind != pose.kind or look.color != pose.color or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on:
+			# The style string and its colour text are built only when the look
+			# changes; static cargo and figures skip them on every other frame.
+			var style := pose.kind + pose.color.to_html()
+			if pose.kind in ["person", "rabbit"]: style += ":lod" if lod_on else ":legacy"
+			if not pose.produce.is_empty(): style += ":" + pose.produce
+			if not pose.wish.is_empty(): style += ":wish" + pose.wish
+			if payloads.has(pose.id) and _payload_styles[pose.id] != style:
+				payloads[pose.id].queue_free()
+				payloads.erase(pose.id)
+				_payload_keys.erase(pose.id)
+			if not payloads.has(pose.id):
+				var crate_look := "payload" if pose.produce.is_empty() else "payload_" + pose.produce
+				if not pose.wish.is_empty(): crate_look += "_wish_" + pose.wish
+				payloads[pose.id] = model_lod.character(pose.kind, pose.color) if lod_on and pose.kind in ["person", "rabbit"] else _shared_model(payload_root, crate_look, pose.kind, pose.color, func(color: Color):
+					var node_look := State.PayloadPose.new()
+					node_look.kind = pose.kind
+					node_look.color = color
+					node_look.produce = pose.produce
+					node_look.wish = pose.wish
+					return actors.payload(self, node_look))
+				if not pose.wish.is_empty(): _add_wish_bubble(payloads[pose.id], pose.wish)
+				_payload_styles[pose.id] = style
+				_payload_owners[pose.id] = pose.owner_id
+				_payload_keys.erase(pose.id)
+				_apply_subject()
+			if look == null:
+				look = PayloadLook.new()
+				_payload_looks[pose.id] = look
+			look.kind = pose.kind
+			look.color = pose.color
+			look.produce = pose.produce
+			look.wish = pose.wish
+			look.lod = lod_on
+		if _payload_owners[pose.id] != pose.owner_id:
+			_payload_owners[pose.id] = pose.owner_id
+			_payload_keys.erase(pose.id)
+			_apply_subject()
+		var owner: Node3D = models.get(pose.owner_id)
+		var boat_owner: Node3D = _boats.get(pose.owner_id)
+		var owner_transform := Transform3D.IDENTITY
+		var owner_glass := false
+		if owner != null:
+			owner_transform = owner.transform
+			if owner.has_meta("glass"): owner_glass = owner.get_meta("glass").visible
+		var boat_transform := Transform3D.IDENTITY
+		var boat_visible := false
+		if boat_owner != null:
+			var boat_pivot: Node3D = boat_owner.get_meta("pivot")
+			boat_transform = boat_pivot.global_transform
+			boat_visible = boat_owner.visible
+		var key: PayloadKey = _payload_keys.get(pose.id)
+		var heading_changed: bool = key == null or is_nan(key.heading) != is_nan(pose.heading) or (not is_nan(pose.heading) and key.heading != pose.heading)
+		if key != null and not heading_changed and key.transform == pose.transform and key.height == pose.height and key.hop == pose.hop and key.support_kind == pose.support_kind and key.owner_id == pose.owner_id and key.moving == pose.moving and key.owner_transform == owner_transform and key.owner_glass == owner_glass and key.boat_transform == boat_transform and key.boat_visible == boat_visible and key.seat == pose.seat:
+			continue
+		if key == null:
+			key = PayloadKey.new()
+			_payload_keys[pose.id] = key
+		key.transform = pose.transform
+		key.heading = pose.heading
+		key.height = pose.height
+		key.hop = pose.hop
+		key.support_kind = pose.support_kind
+		key.owner_id = pose.owner_id
+		key.moving = pose.moving
+		key.owner_transform = owner_transform
+		key.owner_glass = owner_glass
+		key.boat_transform = boat_transform
+		key.boat_visible = boat_visible
+		key.seat = pose.seat
+		var facing := pose.transform.get_rotation()
+		if not is_nan(pose.heading): facing = pose.heading
+		var y := (0.14 if pose.support_kind == "station" else 0.04) + pose.height + pose.hop
+		if owner != null: y = owner.position.y + _seat_height(owner.get_meta("kind"))
+		payloads[pose.id].position = point(pose.transform.origin, y)
+		payloads[pose.id].rotation.y = -facing
+		if boat_owner != null:
+			var pivot: Node3D = boat_owner.get_meta("pivot")
+			# A seated figure faces the bow in 3D whatever its 2D turn and shrink are.
+			payloads[pose.id].position = pivot.global_transform * (BoatModels.PASSENGER_SEATS[clampi(pose.seat, 0, 1)] + Vector3(0, pose.hop, 0))
+			# The hull's global basis carries its heading, so the figure faces the bow.
+			payloads[pose.id].basis = pivot.global_transform.basis
+			payloads[pose.id].scale = Vector3.ONE
+			payloads[pose.id].visible = boat_owner.visible
+		else:
+			if owner != null:
+				var angle := atan2(owner.basis.x.z, owner.basis.x.x)
+				var flat := Transform2D(angle, Vector2(owner.position.x, owner.position.z) / SCALE)
+				var local: Vector2 = flat.affine_inverse() * pose.transform.origin
+				# Car passengers sit closer together and smaller, so heads stay inside the glass.
+				var in_cabin: bool = owner.get_meta("kind") == "car"
+				payloads[pose.id].position = owner.transform * Vector3(local.x * SCALE * (0.7 if in_cabin else 1.0), _seat_height(owner.get_meta("kind")), local.y * SCALE)
+				payloads[pose.id].basis = owner.basis * Basis(Vector3.UP, -angle_difference(angle, facing))
+			payloads[pose.id].scale = Vector3.ONE * absf(pose.transform.get_scale().x) * (0.85 if owner != null and owner.get_meta("kind") == "car" else 1.0)
+			# Passengers in a car are seen through its transparent windows, near enough for the glass.
+			var in_car: bool = owner != null and owner.get_meta("kind") == "car"
+			payloads[pose.id].visible = not in_car or (owner.has_meta("glass") and owner.get_meta("glass").visible)
+		if not pose.wish.is_empty():
+			_set_wish_bubble_transparency(payloads[pose.id], WISH_WALK_TRANSPARENCY if pose.moving else 0.0)
+	for id in payloads.keys():
+		if not live.has(id):
+			payloads[id].queue_free()
+			payloads.erase(id)
+			_payload_styles.erase(id)
+			_payload_owners.erase(id)
+			_payload_looks.erase(id)
+			_payload_keys.erase(id)
+
+
+func set_cab_subject(subject: int) -> void:
+	_cab_subject = subject
+	_apply_subject()
+
+
+func _apply_subject() -> void:
+	for id in models:
+		for mesh in models[id].get_children():
+			if mesh is VisualInstance3D: mesh.layers = 2 if id == _cab_subject else 1
+		# Brake lights and blinkers sit one level deeper (see Actors.road_lamps).
+		if models[id].has_meta("lamps"): actors.lamp_layers(models[id], 2 if id == _cab_subject else 1)
+	for id in payloads:
+		for mesh in payloads[id].get_children():
+			if mesh is VisualInstance3D: mesh.layers = 2 if _cab_subject != 0 and _payload_owners[id] == _cab_subject else 1
+	for id in _boats: _apply_boat_subject(id, _boats[id])
+	camera.cull_mask = 1 | (16 if is_instance_valid(lamp_lighting) else 0)
+
+
+## In the view from a boat its hull stays in sight ahead like a bonnet, but the mast,
+## sail and pennant would stand right in the middle of the picture: they are hidden.
+func _apply_boat_subject(id: int, model: Node3D) -> void:
+	var layer := 2 if id == _cab_subject else 1
+	for part in ["rig", "service"]:
+		var mesh: VisualInstance3D = model.get_meta(part)
+		mesh.layers = layer
+
+
+func pose_frame(pose) -> Transform3D:
+	# A boat's root carries only its place and heading; the rocking pivot stays out of
+	# it, so a camera behind the boat does not sway with the hull.
+	if pose.kind == "boat": return boat_frame(pose.transform)
+	return infrastructure.pose_frame(pose)
+
+
+## Where a boat's root node stands, from its 2D pose (the same transform _sync_boats sets).
+func boat_frame(transform: Transform2D) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, -transform.get_rotation()), point(transform.origin, Scenery.water_layer_heights[2]))
+
+
+func _road_markings(geometry: State.Geometry) -> void:
+	var marks := SurfaceTool.new()
+	marks.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var count := 0
+	for id in infrastructure.road_curves.size():
+		var curve: Curve2D = infrastructure.road_curves[id]
+		var at := 10.0
+		while at + 16 < curve.get_baked_length():
+			var center := curve.sample_baked(at + 8)
+			var junction := false
+			for other in infrastructure.road_curves.size():
+				if other == id: continue
+				var road: Curve2D = infrastructure.road_curves[other]
+				if road.sample_baked(road.get_closest_offset(center)).distance_to(center) < 35:
+					junction = true
+					break
+			# The zebra bars lie above the centre line; leave the gaps between them
+			# free of a white line as well.
+			var on_zebra := false
+			for crossing in geometry.walkway_road_crossings:
+				if crossing.road != id: continue
+				if at <= crossing.offset + crossing.half + 0.5 and at + 16.0 >= crossing.offset - crossing.half - 0.5:
+					on_zebra = true
+					break
+			if not junction and not on_zebra:
+				var points := PackedVector2Array([curve.sample_baked(at), curve.sample_baked(at + 8), curve.sample_baked(at + 16)])
+				var heights := PackedFloat32Array([infrastructure.road_height(id, at), infrastructure.road_height(id, at + 8), infrastructure.road_height(id, at + 16)])
+				_road_strip(marks, points, 1.1 * SCALE, ROAD_MARK_HEIGHT, heights)
+				count += 1
+			at += 40
+	if count > 0: _surface(marks, Color("e5e3ce"))
+
+
+func pack_meshes(parent: Node3D, textured := false) -> void:
+	# Merge rigid local pieces into one mesh coloured per vertex, so a vehicle
+	# or building is one draw call. Animated pivots stay separate children.
+	var merged := _Merge.new()
+	var atlas: StandardMaterial3D = detail_material() if textured else null
+	for child in parent.get_children():
+		if textured and child is MeshInstance3D:
+			SurfaceDetails.apply(child, atlas, child.get_meta("detail_style", "plain"))
+		if child is MeshInstance3D and child.mesh != null and merged.add(child, child.transform, self, atlas):
+			parent.remove_child(child)
+			child.queue_free()
+	if not merged.is_empty():
+		var packed := merged.instance(atlas if textured else vertex_material())
+		if textured: packed.set_meta("surface_details", true)
+		parent.add_child(packed)
+
+
+## A model whose rigid parts merge into one mesh, built once per look.
+## Looks with separate parts (none today) keep their own assembled model.
+func _shared_model(parent: Node3D, look: String, kind: String, color: Color, build: Callable) -> Node3D:
+	var key := [look, kind, color]
+	if not _model_meshes.has(key):
+		var mesh = _recoloured(look, kind, color, build)
+		if mesh == null:
+			# A look outside the template rules keeps its own assembled model.
+			var built: Node3D = build.call(color)
+			pack_meshes(built)
+			return built
+		_model_meshes[key] = mesh
+	var model := Node3D.new()
+	parent.add_child(model)
+	var node := MeshInstance3D.new()
+	node.mesh = _model_meshes[key]
+	node.material_override = vertex_material()
+	model.add_child(node)
+	return model
+
+
+## Builds a look once per kind in two probe colours. Vertices that follow
+## the probe (its colour or the darker trim) take the real colour; all other
+## vertices must match in both probes. Null when the look breaks the rule.
+func _recoloured(look: String, kind: String, color: Color, build: Callable):
+	var key := [look, kind]
+	if not _templates.has(key):
+		var probes := [_template_arrays(build, PROBE_A), _template_arrays(build, PROBE_B)]
+		var roles := PackedByteArray()
+		var valid: bool = probes[0] != null and probes[1] != null and probes[0][Mesh.ARRAY_COLOR].size() == probes[1][Mesh.ARRAY_COLOR].size()
+		if valid:
+			var a: PackedColorArray = probes[0][Mesh.ARRAY_COLOR]
+			var b: PackedColorArray = probes[1][Mesh.ARRAY_COLOR]
+			roles.resize(a.size())
+			for i in a.size():
+				if _same(a[i], PROBE_A) and _same(b[i], PROBE_B): roles[i] = 1
+				elif _same(a[i], PROBE_A.darkened(0.25)) and _same(b[i], PROBE_B.darkened(0.25)): roles[i] = 2
+				elif _same(a[i], b[i]): roles[i] = 0
+				else:
+					valid = false
+					break
+		_templates[key] = {"arrays": probes[0], "roles": roles} if valid else null
+	var template = _templates[key]
+	if template == null: return null
+	var arrays: Array = template.arrays.duplicate()
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR].duplicate()
+	var roles: PackedByteArray = template.roles
+	# Same 8-bit colours the per-colour materials would have produced.
+	color = Color.html(color.to_html())
+	var trim := Color.html(color.darkened(0.25).to_html())
+	for i in colors.size():
+		if roles[i] == 1: colors[i] = color
+		elif roles[i] == 2: colors[i] = trim
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## Stored vertex colours keep 8 bits per channel, truncated: one step apart.
+static func _same(a: Color, b: Color) -> bool:
+	const STEP := 1.1 / 255.0
+	return absf(a.r - b.r) < STEP and absf(a.g - b.g) < STEP and absf(a.b - b.b) < STEP and absf(a.a - b.a) < STEP
+
+
+func _template_arrays(build: Callable, probe: Color):
+	var built: Node3D = build.call(probe)
+	pack_meshes(built)
+	var parts := built.get_children()
+	var arrays = null
+	if parts.size() == 1 and parts[0] is MeshInstance3D and parts[0].material_override == vertex_material():
+		arrays = parts[0].mesh.surface_get_arrays(0)
+	built.get_parent().remove_child(built)
+	built.queue_free()
+	return arrays
+
+
+## Shared opaque material; each vertex carries its former material colour.
+func vertex_material() -> StandardMaterial3D:
+	if _vertex_material == null:
+		_vertex_material = StandardMaterial3D.new()
+		_vertex_material.vertex_color_use_as_albedo = true
+		_vertex_material.vertex_color_is_srgb = true
+		_vertex_material.roughness = 0.95
+		_vertex_material.metallic_specular = 0.15
+		_vertex_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if shadow_compatibility: ShadowCompatibility.configure_opaque(_vertex_material)
+	var specular := BaseMaterial3D.SPECULAR_DISABLED if matte_lighting else BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	if _vertex_material.specular_mode != specular: _vertex_material.specular_mode = specular
+	return _vertex_material
+
+
+## After a rebuild: merge every rigid static mesh into a few meshes per
+## region. Moving barrier arms and switch markers are left untouched.
+func _merge_static() -> void:
+	var regions: Dictionary = {}
+	var textured_regions: Dictionary = {}
+	var stack: Array = [[static_root, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var entry: Array = stack.pop_back()
+		for child in entry[0].get_children():
+			if child.has_meta("animated") or child.has_meta("merged") or child.has_meta("unmerged"): continue
+			var transform: Transform3D = entry[1] * child.transform if child is Node3D else entry[1]
+			if child is MeshInstance3D and child.mesh != null:
+				var cell := Vector3i(floori(transform.origin.x / MERGE_REGION), floori(transform.origin.z / MERGE_REGION), child.cast_shadow)
+				if child.get_meta("surface_details", false):
+					if not textured_regions.has(cell): textured_regions[cell] = _Merge.new()
+					if textured_regions[cell].add(child, transform, self, detail_material()):
+						child.get_parent().remove_child(child)
+						child.queue_free()
+					continue
+				if not regions.has(cell): regions[cell] = _Merge.new()
+				if regions[cell].add(child, transform, self):
+					child.get_parent().remove_child(child)
+					child.queue_free()
+			elif child is Node3D and not child is GeometryInstance3D:
+				stack.append([child, transform])
+	for cell in regions:
+		var node: MeshInstance3D = regions[cell].instance(vertex_material())
+		node.cast_shadow = cell.z
+		static_root.add_child(node)
+	for cell in textured_regions:
+		var node: MeshInstance3D = textured_regions[cell].instance(detail_material())
+		node.cast_shadow = cell.z
+		node.set_meta("surface_details", true)
+		static_root.add_child(node)
+
+
+class _Merge:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var uvs := PackedVector2Array()
+
+	func is_empty() -> bool: return indices.is_empty()
+
+	## Painted-in shading: a darker foot (where the wall meets the ground) and a
+	## slightly darker top edge (under the roof's overhang), by the vertex's height
+	## within its own mesh. `strength` is Vector2(foot, eaves) in 0..1. The mesh needs
+	## vertices at those heights, hence the subdivided wall boxes.
+	func _bake_ao(first: int, source: PackedVector3Array, box: AABB, strength: Vector2) -> void:
+		if box.size.y <= 0.0001: return
+		for i in source.size():
+			var t := clampf((source[i].y - box.position.y) / box.size.y, 0.0, 1.0)
+			var shade := 1.0 - strength.x * (1.0 - smoothstep(0.0, 0.35, t)) - strength.y * smoothstep(0.82, 1.0, t)
+			colors[first + i] = colors[first + i] * Color(shade, shade, shade, 1.0)
+
+	## Appends plain colour surfaces, or the selected shared atlas with its UVs.
+	func add(node: MeshInstance3D, transform: Transform3D, view, atlas: StandardMaterial3D = null) -> bool:
+		var mesh: Mesh = node.mesh
+		for i in mesh.get_surface_count():
+			var mat = node.material_override if node.material_override != null else mesh.surface_get_material(i)
+			if atlas != null and mat == atlas: continue
+			if mat == view.vertex_material(): continue
+			if not ShadowCompatibility.is_opaque(mat) or mat.albedo_texture != null or mat.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL: return false
+		var normal_basis := transform.basis.inverse().transposed()
+		for i in mesh.get_surface_count():
+			if mesh is ArrayMesh and mesh.surface_get_primitive_type(i) != Mesh.PRIMITIVE_TRIANGLES: return false
+		for i in mesh.get_surface_count():
+			var mat: StandardMaterial3D = node.material_override if node.material_override != null else mesh.surface_get_material(i)
+			var arrays: Array = mesh.surface_get_arrays(i)
+			var source: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var base := vertices.size()
+			for v in source: vertices.append(transform * v)
+			if arrays[Mesh.ARRAY_NORMAL] != null:
+				for n in arrays[Mesh.ARRAY_NORMAL]: normals.append((normal_basis * n).normalized())
+			else:
+				for v in source: normals.append(Vector3.UP)
+			var first_color := colors.size()
+			if (mat == view.vertex_material() or (atlas != null and mat == atlas)) and arrays[Mesh.ARRAY_COLOR] != null: colors.append_array(arrays[Mesh.ARRAY_COLOR])
+			else:
+				for v in source: colors.append(mat.albedo_color)
+			if node.has_meta("bake_ao"): _bake_ao(first_color, source, mesh.get_aabb(), node.get_meta("bake_ao"))
+			if atlas != null: uvs.append_array(arrays[Mesh.ARRAY_TEX_UV])
+			if arrays[Mesh.ARRAY_INDEX] != null:
+				for index in arrays[Mesh.ARRAY_INDEX]: indices.append(base + index)
+			else:
+				for index in source.size(): indices.append(base + index)
+		return true
+
+	func instance(material: Material) -> MeshInstance3D:
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_COLOR] = colors
+		arrays[Mesh.ARRAY_INDEX] = indices
+		if not uvs.is_empty(): arrays[Mesh.ARRAY_TEX_UV] = uvs
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		node.material_override = material
+		return node

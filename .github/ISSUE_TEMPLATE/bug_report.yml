@@ -1,0 +1,52 @@
+name: Chyba / Bug report
+description: Něco ve hře nefunguje / Something in the game does not work
+labels: [chyba]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Díky za nahlášení! Nepiš prosím osobní údaje ani jména dětí a nepřikládej fotky dětí.
+        Thanks for reporting! Please do not include personal data, children's names or photos of children. English is fine.
+  - type: textarea
+    id: popis
+    attributes:
+      label: Co se stalo? / What happened?
+      description: A co jsi čekal(a), že se stane? / And what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: postup
+    attributes:
+      label: Jak chybu vyvolat / Steps to reproduce
+      placeholder: |
+        1. Nakreslím kolej…
+        2. Postavím vlak…
+        3. …
+  - type: input
+    id: verze
+    attributes:
+      label: Verze hry / Game version
+      description: "☰ → Pro rodiče → Aktualizace (podržet tlačítko) / hold the Aktualizace button"
+      placeholder: např. 0.26.1
+    validations:
+      required: true
+  - type: dropdown
+    id: platforma
+    attributes:
+      label: Platforma / Platform
+      options:
+        - Android tablet
+        - Android telefon / phone
+        - Windows
+    validations:
+      required: true
+  - type: input
+    id: zarizeni
+    attributes:
+      label: Zařízení / Device
+      placeholder: např. Samsung Galaxy Tab A7, Windows 11
+  - type: textarea
+    id: prilohy
+    attributes:
+      label: Screenshot nebo video / Screenshot or video
+      description: Přetáhni sem soubor. / Drag a file here.

@@ -1,0 +1,51 @@
+{
+    "measured_on":  "2026-11-08",
+    "kind":  "cold_chunk_cpu_diagnosis",
+    "platform":  "Windows, Godot 4.7.2 Compatibility, 1280x720",
+    "source_commit":  "5ff0516",
+    "method":  "Temporary instrumented copy of landscape.gd; sampled _draw_chunk calls longer than 0.5ms. This is CPU preparation time, not GPU time and not tablet timing.",
+    "case":  "landscape_pan",
+    "events":  [
+                   {
+                       "coord":  "(4, -1)",
+                       "details":  true,
+                       "cpu_ms":  1.714
+                   },
+                   {
+                       "coord":  "(4, 0)",
+                       "details":  true,
+                       "cpu_ms":  2.94
+                   },
+                   {
+                       "coord":  "(4, 1)",
+                       "details":  true,
+                       "cpu_ms":  3.132
+                   },
+                   {
+                       "coord":  "(4, 2)",
+                       "details":  true,
+                       "cpu_ms":  2.998
+                   }
+               ],
+    "summed_cpu_ms":  10.784,
+    "tablet_after_runs":  [
+                              {
+                                  "source_run":  "vlacky-tablet-probe-b218e7c8c5154c72b1b2d6ec65db2f5b",
+                                  "pan_mean_ms":  16.66,
+                                  "pan_p95_ms":  17.638,
+                                  "pan_max_ms":  32.67,
+                                  "preparation_max_ms":  2.14,
+                                  "prepared_cells":  648,
+                                  "visible_pending_at_end":  null
+                              },
+                              {
+                                  "source_run":  "vlacky-tablet-probe-ab84fea941c14d258026f6f87fd3ba37",
+                                  "pan_mean_ms":  16.67,
+                                  "pan_p95_ms":  17.427,
+                                  "pan_max_ms":  24.972,
+                                  "preparation_max_ms":  2.076,
+                                  "prepared_cells":  650,
+                                  "visible_pending_at_end":  false
+                              }
+                          ]
+}

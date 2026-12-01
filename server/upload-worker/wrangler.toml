@@ -1,0 +1,35 @@
+name = "vlacky-upload"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# No request or console logs are kept in the dashboard (they could include IP addresses).
+[observability]
+enabled = false
+
+[vars]
+GITHUB_REPOSITORY = "radimdvorak/vlacky-svety"
+# Accepted uploads across all devices per UTC day.
+DAILY_LIMIT = "500"
+# Largest sealed world in bytes (2 MiB).
+MAX_BODY_BYTES = "2097152"
+# GITHUB_TOKEN is a secret: npx wrangler secret put GITHUB_TOKEN
+
+# Short-term limits; period must be 10 or 60 seconds. namespace_id is any number unique in the account.
+[[ratelimits]]
+name = "PER_DEVICE_LIMITER"
+namespace_id = "41001"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "PER_IP_LIMITER"
+namespace_id = "41002"
+simple = { limit = 30, period = 60 }
+
+[[durable_objects.bindings]]
+name = "DAILY_COUNTER"
+class_name = "DailyCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DailyCounter"]

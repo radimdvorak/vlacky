@@ -1,0 +1,2163 @@
+extends Node
+## Small fixed steps, exclusive junctions and capsule spacing keep traffic calm.
+const Car := preload("res://scripts/road_car.gd")
+const Stats := preload("res://scripts/simulation_stats.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
+const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
+const ForestRoad := preload("res://scripts/forest_road.gd")
+const MAX_CARS := 32
+const GAP := 21.0
+const TURN_GAP := 19.0  # Two nine-unit bodies, plus clearance in tight turns.
+const APPROACH := 26.0
+const JUNCTION_APPROACH := 40.0  # Keep waiting noses outside turning traffic.
+const YIELD_AFTER := 2.0
+## Right of way at junctions of three or more roads: a vehicle gives way to one
+## approaching from its right within this distance of the junction end of its road.
+const PRIORITY_REACH := 110.0
+## Arms closer to straight ahead or straight back than this (sine of the angle)
+## are not on the right.
+const PRIORITY_SIDE := 0.2
+## After this long giving way, the vehicle that has waited longest goes first,
+## which breaks a circle of cars each waiting for the next one.
+const PRIORITY_PATIENCE := 1.5
+## Nobody gives way for longer than this; the junction stays exclusive anyway.
+const PRIORITY_GIVE_UP := 4.5
+## A vehicle leaving a junction more than this angle (radians) away from straight
+## ahead turns left or right; within it, it goes straight on.
+const TURN_STRAIGHT := 0.6
+## Switches off the rule that a vehicle turning left gives way to oncoming traffic
+## (only for tests that prove the rule matters).
+var left_turn_rule := true
+## Junction signs (road_signs.gd): a vehicle on a minor road gives way to every
+## vehicle coming along the main road. After this long it may go anyway, and the
+## main road then waits for it, so a steady stream never shuts a side road for good.
+const SIGN_GIVE_UP := 8.0
+## STOP: a vehicle on a minor road stands this long at the line before it gives
+## way as at the other signs, even when nothing is coming.
+const STOP_SECONDS := 1.0
+## A vehicle that has to wait at the junction brakes towards the stop line at
+## this share of its acceleration, so it stops smoothly instead of at once.
+const HOLD_BRAKE := 0.7
+## What the junction ahead asks of a vehicle (see _junction_hold).
+enum { HOLD_NONE, HOLD_OWN, HOLD_FREE, HOLD_OWNED, HOLD_GIVE_WAY }
+## A vehicle in a bus terminal loop frees its entrance after this much of the
+## loop, so the next one drives in and queues behind it instead of outside.
+const TERMINAL_RELEASE := 48.0
+## Vehicles on one road in opposite directions ignore each other this far apart along it.
+const ONCOMING_REACH := 120.0
+## Entering a loop only needs the first stretch free; the rest is followed live.
+const TERMINAL_ENTRY_CHECK := 70.0
+## A slow frame catches up at most this much road time. Without the cap each
+## slow frame schedules more 1/60 s substeps and makes the next frame slower.
+const MAX_FRAME_CATCH_UP := 4.0 / 60.0
+## Fine road steps keep 60 FPS motion exactly as before. A slow frame uses
+## coarser steps instead of repeating every rule many times per frame.
+const FINE_STEP := 1.0 / 60.0
+## Longest step a slow frame may use. A frame up to this long is one pass over
+## every car; with 1/30 a frame above 33 ms doubled the passes (and the work)
+## exactly when the game was already slow (A7, 32 cars: P95 48 -> 35 ms).
+const SLOW_FRAME_STEP := 1.0 / 20.0
+## A variable so benchmarks can compare other steps with the shipped one.
+var slow_frame_step := SLOW_FRAME_STEP
+const TRAIN_BODY_HALF := 15.0
+const CAR_BODY_HALF := 9.0
+const CROSSING_REVERSE_SPEED := 22.0
+## Sideways acceleration a vehicle accepts in a bend: speed = sqrt(this / curvature).
+const LATERAL_ACCEL := 40.0
+const MIN_CORNER_SPEED := 24.0
+## Extra room kept behind the vehicle in front, beyond the spacing rule.
+const FOLLOW_MARGIN := 6.0
+const LEAD_REACH := 140.0
+## Overtaking: faster while out in the oncoming lane, and how long a lane change takes.
+const PASS_BOOST := 1.25
+const PASS_LANE_TIME := 0.7
+const PASS_CLEAR := 10.0
+## A car that pulls out gives up if an oncoming vehicle comes this close.
+const PASS_ABORT_REACH := 240.0
+## While overtaking the oncoming lane belongs to the passer, per edge.
+var _components: Dictionary = {}
+var _passers: Dictionary = {}
+var world
+var dirty := false
+var _paths: Array = []
+var _owners: Dictionary = {}
+var _blocks: Array = []
+var _stops: Array = []
+var _body_half := Car.HALF_LENGTH
+var _blocks_serial := 0
+# Where cars hold crossing groups, shared by every train until a car moves.
+var _presence_key: Array = []
+var _presence: Dictionary = {}
+# Crossing closure by feature for one substep; trains and barriers hold still
+# while cars move, so every car may reuse the answer. Null outside step().
+var _closed_memo = null
+const SPACING_CELL := 96.0
+const GRID_FROM_CARS := 12
+var _using_spacing_grid := false
+var _spacing_grid: Dictionary = {}
+var _spacing_cells: Dictionary = {}
+var _turning_cars: Dictionary = {}
+## Search structures. Each replaces a scan of every car or every crossing by a
+## lookup of the few that can matter, and gives the same answers as the scan;
+## the flags exist so a benchmark can switch each one off and compare.
+var idx_crossings := true
+var idx_leader := true
+var idx_candidates := true
+var idx_grid_once := true
+const _EMPTY: Array = []
+var _blocks_by_road: Dictionary = {}
+var _crossings_by_road: Dictionary = {}
+var _union_cache: Dictionary = {}
+var _roads_scratch := PackedInt32Array()
+var _index_serial := -1
+var _index_blocks := -1
+var _index_crossings := -1
+var _lead_buckets: Dictionary = {}
+var _lead_keys: Dictionary = {}
+var _lead_active := false
+## Reused by _leader: _advance consumes the answer before asking again.
+var _leader_result: Dictionary = {}
+var _candidates: Array = []
+## The crossing presence is reused while the frame, the layout and every car's
+## signature (see _presence_signature_same) match.
+var _presence_frame := -1
+var _presence_serial := -1
+var _presence_crossings := -1
+var _presence_cars := -1
+var _presence_ids := PackedInt64Array()
+var _presence_floats := PackedFloat64Array()
+## Zebra crossings with a walking figure on or right before them, refreshed once
+## per substep. Empty means the traffic pays just one branch per car.
+var _pedestrian_blocks: Array = []
+var _pedestrian_by_road: Dictionary = {}
+## Per junction node: incoming lane keys (as in the leader index) and outward
+## directions of its roads. Cleared with every road network change.
+var _arm_cache: Dictionary = {}
+## Road time driven so far (never saved). A vehicle giving way remembers when it
+## started, so all drivers compare the same waits within a step.
+var _sim_time := 0.0
+## Reseeded for each exit prediction (see _exit_arm), so it never allocates.
+var _exit_draw := RandomNumberGenerator.new()
+## Junction snapshot for one substep: per junction node the side-road winner and
+## the left-turn winner (see _junction_winners), worked out before any car moves,
+## so every driver reads the same answer whatever order cars move in. Covers the
+## junctions where some driver was giving way in the previous substep; nobody can
+## have waited long enough to win anywhere else. Null outside step().
+var _snapshot = null
+## Junction nodes where someone gives way in this substep: the next snapshot
+## covers them.
+var _active_nodes: Dictionary = {}
+var _active_spare: Dictionary = {}
+var _snapshot_store: Dictionary = {}
+## Readiness of a waiting car (see _ready_at_line), once per car and substep.
+var _ready_memo: Dictionary = {}
+## The side-road winner of each junction in the last snapshot, so a car that stops
+## being the winner loses its protection.
+var _last_give_up: Dictionary = {}
+## Counts substeps; a car remembers the one it last moved in (see _start_progress).
+var _substep_serial := 0
+## Whether a planned turn runs through a protected crossing block, by turn shape
+## and block. Pure geometry, so a car waiting at a closed block does not search
+## the road again every step; cleared when the blocks are rebuilt.
+var _turn_over_block: Dictionary = {}
+const _NO_WINNERS := {"give_up": null, "left": null}
+
+
+func _process(delta: float) -> void:
+	if world.simulation_paused: return
+	if world._active_index != -1 or world._touch_panning or world._mouse_pan_buttons != 0 or world._toolbar.reset_pending: return
+	if dirty: reconcile()
+	Probe.begin("traffic.process")
+	run_frame(delta)
+	Probe.end()
+
+
+## What one rendered frame of `delta` seconds advances the road traffic.
+func run_frame(delta: float) -> void:
+	step(minf(delta, MAX_FRAME_CATCH_UP), slow_frame_step if delta > 1.5 * FINE_STEP else FINE_STEP)
+
+
+func step(delta: float, max_step := FINE_STEP) -> void:
+	if world.simulation_paused: return
+	var steps := maxi(1, ceili(minf(delta, 0.25) * 60)) if max_step == FINE_STEP else maxi(1, ceili(minf(delta, 0.25) / max_step - 0.0001))
+	Probe.count("traffic.frames_with_steps")
+	for _substep in steps:
+		Probe.count("traffic.substeps")
+		var dt := minf(delta, 0.25) / steps
+		_sim_time += dt
+		_substep_serial += 1
+		_closed_memo = {}
+		_prepare_pedestrian_blocks()
+		if not _passers.is_empty(): _forget_passers()
+		if world._cars.size() >= GRID_FROM_CARS and (_substep == 0 or not idx_grid_once):
+			Probe.begin("traffic.grid_build")
+			_build_spacing_grid()
+			Probe.end()
+		if _substep == 0 and idx_leader: _build_lead_index()
+		for node in _owners.keys():
+			var car = _owners[node]
+			if not is_instance_valid(car) or car not in world._cars or car.road < 0:
+				_owners.erase(node)
+				continue
+			# Stopped by the child before its turn: it does not keep the junction,
+			# unless it stands on a level crossing and has to clear it first.
+			if car.stopped and car.turn.is_empty() and not _on_crossing(car):
+				_owners.erase(node)
+				car.held_node = -1
+				continue
+			var leaving := false
+			if car.road >= 0 and car.edge >= 0 and car.turn.is_empty():
+				var edge: Dictionary = world._roads.network.edges[car.edge]
+				var origin: int = edge.from if car.direction > 0 else edge.to
+				# A returning road can have the same junction at both ends.
+				# Its incoming car still owns the junction while near the far end.
+				leaving = origin == node and car.progress >= _trim(car.edge, origin) - 0.01 and (edge.from != edge.to or car.progress < edge.length * 0.5)
+			var inside_loop: bool = car.turn.get("terminal", false) and car.turn.distance > TERMINAL_RELEASE
+			if leaving or inside_loop or (car.turn.is_empty() and car.position.distance_to(world._roads.network.nodes[node].position) > 65):
+				_owners.erase(node)
+		_take_snapshot()
+		for car in world._cars:
+			if car.road < 0: continue
+			Probe.begin("traffic.advance")
+			_advance(car, dt)
+			Probe.end()
+			if _using_spacing_grid:
+				Probe.begin("traffic.grid_index")
+				_index_spacing_car(car)
+				Probe.end()
+			if _lead_active: _index_lead_car(car)
+	_closed_memo = null
+	_snapshot = null
+	_clear_spacing_grid()
+	_clear_lead_index()
+
+
+## A figure walking over a zebra has the right of way: the occupied crossings are
+## collected once for the whole substep, never per car. With no walker the list
+## stays empty and no road segment is examined.
+func _prepare_pedestrian_blocks() -> void:
+	_pedestrian_by_road.clear()
+	if world._walkways == null or world._walkways.crossings.roads.is_empty():
+		_pedestrian_blocks = _EMPTY
+		return
+	_pedestrian_blocks = world._walkways.occupied_road_crossings()
+	for crossing in _pedestrian_blocks:
+		if not _pedestrian_by_road.has(crossing.road): _pedestrian_by_road[crossing.road] = []
+		_pedestrian_by_road[crossing.road].append(crossing)
+
+
+## Distance to the stop line before an occupied zebra, or -1 when the car may go.
+## A car already past the line (on the zebra) is allowed to clear it.
+func _pedestrian_limit(car: Node2D, horizon: float) -> float:
+	var nearest := INF
+	for crossing in _pedestrian_by_road.get(car.road, _EMPTY):
+		var stop: float = crossing.offset - car.direction * (crossing.get("stop_half", crossing.half) + car.body_half_length() + 2.0)
+		var ahead: float = (stop - car.offset) * car.direction
+		if crossing.closed: ahead = fposmod(ahead, crossing.length)
+		if ahead < -0.01 or ahead > horizon: continue
+		nearest = minf(nearest, ahead)
+	return nearest if is_finite(nearest) else -1.0
+
+
+func _advance(car: Node2D, delta: float) -> void:
+	Stats.advance_calls += 1
+	# Where the car stood when this substep began, for drivers judged after it.
+	car.step_from = car.progress
+	car.step_lane = car.edge * 2 + (1 if car.direction > 0 else 0)
+	car.step_serial = _substep_serial
+	var network = world._roads.network
+	if car.edge < 0 or car.edge >= network.edges.size(): return
+	var clearing := _on_crossing(car)
+	if car.crossing_retreat:
+		if not clearing: car.crossing_retreat = false
+		elif _reverse_from_crossing(car, delta):
+			_forget_right_of_way(car)
+			return
+	if car.kind == "bus" and not clearing:
+		if car.waiting_stop != null and (not is_instance_valid(car.waiting_stop) or car.waiting_stop not in world._features or (not car.turn.get("terminal", false) and (car.waiting_stop.road != car.road or car.waiting_stop.direction != car.direction or absf(car.waiting_stop.dock_offset - car.offset) > 3))):
+			car.dwell_remaining = 0
+			car.waiting_stop = null
+		if car.loading_holds > 0 or (car.dwell_remaining > 0 and not car.stopped):
+			if car.loading_holds == 0: car.dwell_remaining = maxf(0, car.dwell_remaining - delta)
+			car.speed = 0
+			_forget_right_of_way(car)
+			car.refresh_visual()
+			return
+	if car.stopped and not clearing:
+		car.speed = 0
+		_forget_right_of_way(car)
+		return
+	# A passer far out in the oncoming lane no longer follows the car it overtakes.
+	var lead: Dictionary = _leader(car) if car.turn.is_empty() and car.lane_mix > -0.6 else {}
+	if car.kind == "car" and car.turn.is_empty() and car.pass_phase == 0 and not lead.is_empty(): _try_pass(car, delta, lead)
+	var maximum: float = _cruise_speed(car, lead)
+	var hold := _junction_hold(car, lead.is_empty()) if car.turn.is_empty() else HOLD_NONE
+	if hold == HOLD_OWNED or hold == HOLD_GIVE_WAY: maximum = minf(maximum, _hold_speed(car))
+	var pedestrian_limit := -1.0
+	if not _pedestrian_by_road.is_empty() and car.turn.is_empty() and car.edge >= 0:
+		pedestrian_limit = _pedestrian_limit(car, 180.0)
+		if pedestrian_limit >= 0.0:
+			if pedestrian_limit <= 0.5: maximum = 0.0
+			else: maximum = minf(maximum, sqrt(2.0 * Car.ACCEL * 0.9 * maxf(0.0, pedestrian_limit - 4.0)) + 2.0)
+	car.speed = move_toward(car.speed, maximum, Car.ACCEL * delta)
+	var distance: float = car.speed * delta
+	if pedestrian_limit >= 0.0: distance = minf(distance, pedestrian_limit)
+	var bus_stop: Dictionary = _next_bus_stop(car) if car.kind == "bus" and car.turn.is_empty() else {}
+	if not bus_stop.is_empty():
+		car.speed = minf(car.speed, sqrt(2 * Car.ACCEL * bus_stop.distance) + 8)
+		distance = minf(distance, bus_stop.distance)
+	var old: Vector2 = car.position
+	var old_angle: float = car.rotation
+	var old_offset: float = car.offset
+	var obstructing_train: Node2D
+	var stalled_on_crossing: bool = clearing and car.wait_seconds >= YIELD_AFTER
+	if not car.turn.is_empty():
+		var previous: float = car.turn.distance
+		if car.kind == "bus" and car.turn.get("terminal", false) and not car.turn.served:
+			var remaining: float = maxf(0, car.turn.stop_at - previous)
+			car.speed = minf(car.speed, sqrt(2 * Car.ACCEL * remaining) + 8)
+			distance = minf(car.speed * delta, remaining)
+		car.turn.distance = minf(car.turn_curve.get_baked_length(), previous + distance)
+		car.pose()
+		if not clear_pose(car, car.position, car.rotation, old, old_angle, false, true):
+			if stalled_on_crossing: obstructing_train = _crossing_obstacle(car.position, car.rotation, car, old)
+			car.turn.distance = previous
+			car.position = old
+			car.rotation = old_angle
+			car.speed = 0
+		elif car.kind == "bus" and car.turn.get("terminal", false) and not car.turn.served and car.turn.distance >= car.turn.stop_at - 0.001:
+			car.turn.served = true
+			car.waiting_stop = terminal_for(car.turn.road, -car.turn.direction)
+			car.dwell_remaining = Car.STOP_SECONDS
+			car.speed = 0
+			if car.waiting_stop != null and world.get("_helpers") != null: world._helpers.arrive_bus(car, car.waiting_stop)
+		elif car.turn.distance >= car.turn_curve.get_baked_length() - 0.001:
+			car.road = car.turn.road
+			car.offset = car.turn.offset
+			car.direction = car.turn.direction
+			car.turn = {}
+			_bind(car)
+			car.plan = {}
+			car.pose()
+	else:
+		var edge: Dictionary = network.edges[car.edge]
+		var node: int = edge.to if car.direction > 0 else edge.from
+		var trim := minf(_trim(car.edge, node), maxf(0, edge.length - car.progress))
+		var stop: float = edge.length - trim
+		# The limit only shortens this move or gates the junction against 8 and
+		# trim, so closed groups beyond all three cannot change this step.
+		var limit := _crossing_limit(car, maxf(maxf(distance, trim), 8.0) + 1.0)
+		if limit >= 0: distance = minf(distance, limit)
+		if car.progress >= edge.length - 65:
+			if not _owners.has(node) and (limit < 0 or limit > 8) and hold != HOLD_GIVE_WAY:
+				_owners[node] = car
+				car.held_node = node
+			if car.plan.is_empty(): car.plan = _plan(car, node, trim)
+			if _owners.get(node) != car: distance = minf(distance, maxf(0, stop - car.progress))
+		if car.progress + distance >= stop and not car.plan.is_empty():
+			if _owners.get(node) == car and (limit < 0 or limit > trim) and not _turn_blocked(car) and not _entry_reserved(car.plan) and _maneuver_clear(car, car.plan):
+				car.progress = stop
+				car.pose()
+				car.turn = car.plan.duplicate(true)
+				for key in ["angle", "node", "exit"]: car.turn.erase(key)
+				car.turn["distance"] = 0.0
+				car.turn_curve = Car.curve_from(car.turn.points)
+				# Mix the saved choice state: incrementing at every turn traps
+				# cars in the same two exits after a dead-end round trip.
+				car.choice = (car.choice * 48271 + 1) % 2147483647
+			else: distance = minf(distance, maxf(0, stop - car.progress))
+		if car.turn.is_empty():
+			var previous: float = car.progress
+			car.progress = minf(stop, car.progress + distance)
+			_update_lane(car, delta, edge)
+			car.pose()
+			if not clear_pose(car, car.position, car.rotation, old, old_angle, car.progress > previous, true):
+				if stalled_on_crossing: obstructing_train = _crossing_obstacle(car.position, car.rotation, car, old)
+				car.progress = previous
+				car.offset = old_offset
+				car.position = old
+				car.rotation = old_angle
+				car.speed = 0
+	if car.kind == "bus":
+		car.since_stop += old.distance_to(car.position)
+		if car.since_stop > 80: car.last_stop = null
+		if not bus_stop.is_empty() and car.turn.is_empty() and absf(car.offset - bus_stop.stop.dock_offset) < 0.1 and not clearing:
+			car.waiting_stop = bus_stop.stop
+			car.last_stop = bus_stop.stop
+			car.since_stop = 0
+			car.dwell_remaining = Car.STOP_SECONDS
+			car.speed = 0
+			if world.get("_helpers") != null: world._helpers.arrive_bus(car, bus_stop.stop)
+	var stalled := old.distance_to(car.position) < 0.001
+	car.waiting = stalled and not car.stopped
+	var previous_wait: float = car.wait_seconds
+	# A pause request takes effect after clearing the crossing, even when
+	# reaching safety requires backing up first.
+	car.wait_seconds = car.wait_seconds + delta if stalled and (car.waiting or clearing) else 0.0
+	# A train held by a vehicle in the crossing can still block its way forward.
+	# Retrace the approach until the block clears.
+	if obstructing_train != null and not obstructing_train.is_stopped() and train_crossing_limit(obstructing_train) == 0:
+		car.crossing_retreat = true
+	# Keep total stall age; retry at most once per second rather than resetting
+	# the age on every failed attempt and losing the evidence of a deadlock.
+	if car.waiting and car.turn.is_empty() and floori(car.wait_seconds) > floori(previous_wait): _free_exit(car)
+	car.refresh_visual()
+
+
+## Speed the vehicle may keep now: its own pace, slower on a rough track, in a bend
+## and behind a slower vehicle in front.
+func _cruise_speed(car: Node2D, lead: Dictionary) -> float:
+	var maximum: float = (65.0 if car.kind == "bus" else Car.MAX_SPEED) * car.speed_scale
+	if car.pass_phase >= 1 and car.pass_phase <= 3: maximum *= PASS_BOOST
+	if world._roads.rough_at(car.position): maximum *= ForestRoad.PACE
+	if not car.turn.is_empty():
+		maximum *= 0.75
+		if not car.turn.get("terminal", false): maximum = minf(maximum, _turn_speed(car))
+	elif car.edge >= 0:
+		maximum = minf(maximum, _bend_speed(car))
+		if not car.plan.is_empty(): maximum = minf(maximum, _plan_speed(car))
+	if not lead.is_empty(): maximum = minf(maximum, _follow_speed(car, lead))
+	return maximum
+
+
+## Speed at which a bend of this angle over this length feels comfortable.
+func _corner_speed(angle: float, length: float) -> float:
+	if angle < 0.02 or length <= 1.0: return INF
+	return maxf(MIN_CORNER_SPEED, sqrt(LATERAL_ACCEL * length / angle))
+
+
+## The bend of the lane just ahead: sharper means slower.
+func _bend_speed(car: Node2D) -> float:
+	var network = world._roads.network
+	if car.edge >= network.edges.size(): return INF
+	var length: float = network.edges[car.edge].length
+	var from_at: float = car.progress + 6.0
+	var to_at: float = minf(length, car.progress + 56.0)
+	if to_at - from_at < 20.0 or (car.direction != 1 and car.direction != -1): return INF
+	var first: Transform2D = network.lane_frame(car.edge, car.direction, from_at)
+	var second: Transform2D = network.lane_frame(car.edge, car.direction, to_at)
+	return _corner_speed(absf(angle_difference(first.x.angle(), second.x.angle())), to_at - from_at)
+
+
+## The turn the car is driving through, by its sharpness.
+func _turn_speed(car: Node2D) -> float:
+	if car.turn_curve == null: return INF
+	var length: float = car.turn_curve.get_baked_length()
+	var start: float = car.turn_curve.sample_baked_with_rotation(0.0).get_rotation()
+	var end: float = car.turn_curve.sample_baked_with_rotation(length).get_rotation()
+	return _corner_speed(absf(angle_difference(start, end)), length)
+
+
+## Slows down before a planned junction turn so the car enters it at turning speed.
+func _plan_speed(car: Node2D) -> float:
+	if not car.plan.has("points") or car.plan.points.size() != 4: return INF
+	var points: PackedVector2Array = car.plan.points
+	var angle := absf((points[1] - points[0]).angle_to(points[3] - points[2]))
+	var turn := _corner_speed(angle, points[0].distance_to(points[3]) * 1.15)
+	if turn == INF: return INF
+	var network = world._roads.network
+	var edge: Dictionary = network.edges[car.edge]
+	var node: int = edge.to if car.direction > 0 else edge.from
+	var remaining := maxf(0.0, edge.length - _trim(car.edge, node) - car.progress)
+	return sqrt(turn * turn + 2.0 * Car.ACCEL * 0.4 * remaining)
+
+
+## The nearest vehicle in front in the same lane: {"car", "distance"} (between
+## centres along the lane), or {}.
+func _leader(car: Node2D) -> Dictionary:
+	if _lead_active: return _leader_indexed(car)
+	_leader_result.clear()
+	var other_best: Node2D = null
+	var nearest := LEAD_REACH
+	Stats.leader_visits += world._cars.size()
+	for other in world._cars:
+		if other == car or other.road < 0 or other.edge != car.edge or other.direction != car.direction or not other.turn.is_empty(): continue
+		if other.lane_mix <= -0.6: continue
+		var distance: float = other.progress - car.progress
+		if distance <= 0.0 or distance >= nearest: continue
+		nearest = distance
+		other_best = other
+	if other_best != null:
+		_leader_result["car"] = other_best
+		_leader_result["distance"] = nearest
+	return _leader_result
+
+
+## Cars on the same road edge and direction that a car in front can be: not
+## turning, not out in the oncoming lane. Kept up to date after every car update.
+func _build_lead_index() -> void:
+	_lead_buckets.clear()
+	_lead_keys.clear()
+	_lead_active = true
+	for i in world._cars.size():
+		var car = world._cars[i]
+		car.sim_slot = i
+		_index_lead_car(car)
+
+
+func _clear_lead_index() -> void:
+	_lead_active = false
+	_lead_buckets.clear()
+	_lead_keys.clear()
+
+
+func _index_lead_car(car: Node2D) -> void:
+	var key := -1
+	if car.road >= 0 and car.edge >= 0 and car.turn.is_empty() and car.lane_mix > -0.6: key = car.edge * 2 + (1 if car.direction > 0 else 0)
+	var old: int = _lead_keys.get(car, -1)
+	if old == key: return
+	if old >= 0:
+		var bucket: Array = _lead_buckets[old]
+		bucket.erase(car)
+		if bucket.is_empty(): _lead_buckets.erase(old)
+	if key >= 0:
+		if not _lead_buckets.has(key): _lead_buckets[key] = []
+		_lead_buckets[key].append(car)
+	_lead_keys[car] = key
+
+
+## Same car as the scan of every car picks: the nearest in front, and on an exact
+## tie the first one in the car list.
+func _leader_indexed(car: Node2D) -> Dictionary:
+	_leader_result.clear()
+	var best_slot := 0
+	var nearest := LEAD_REACH
+	var bucket = _lead_buckets.get(car.edge * 2 + (1 if car.direction > 0 else 0))
+	if bucket == null: return _leader_result
+	Stats.leader_visits += bucket.size()
+	for other in bucket:
+		if other == car: continue
+		var distance: float = other.progress - car.progress
+		if distance <= 0.0 or distance > nearest: continue
+		if distance == nearest and (_leader_result.is_empty() or other.sim_slot > best_slot): continue
+		nearest = distance
+		best_slot = other.sim_slot
+		_leader_result["car"] = other
+		_leader_result["distance"] = distance
+	return _leader_result
+
+
+## Follows the vehicle in front at its pace and settles at the spacing rule plus a
+## margin; a standing vehicle brings the car to a smooth stop behind it.
+func _follow_speed(car: Node2D, lead: Dictionary) -> float:
+	var other: Node2D = lead.car
+	var minimal: float = GAP + car.body_half_length() - 8.0 + other.body_half_length() - 8.0 + FOLLOW_MARGIN
+	var room: float = maxf(0.0, lead.distance - minimal)
+	return other.speed + sqrt(2.0 * Car.ACCEL * 0.8 * room)
+
+
+# --- Overtaking ---------------------------------------------------------------
+
+## Starts overtaking the slow vehicle in front when the road is straight enough and the
+## oncoming lane is free for the whole manoeuvre. The lane is reserved at once, so
+## no vehicle can turn into it from a junction while the car is out.
+func _try_pass(car: Node2D, delta: float, lead: Dictionary) -> void:
+	car.pass_clock -= delta
+	if car.pass_clock > 0.0: return
+	car.pass_clock = 0.3
+	if not _can_pass(car, lead): return
+	_passers[car.edge] = car
+	car.pass_phase = 1
+	car.pass_leader = lead.car
+
+
+func _can_pass(car: Node2D, lead: Dictionary) -> bool:
+	var other: Node2D = lead.car
+	if car.stopped or car.waiting_stop != null or car.edge < 0 or _passers.has(car.edge): return false
+	if other.kind == "bus" and other.loading_holds > 0: return false
+	var network = world._roads.network
+	var edge: Dictionary = network.edges[car.edge]
+	var target: float = Car.MAX_SPEED * car.speed_scale * (ForestRoad.PACE if world._roads.rough_at(car.position) else 1.0)
+	if other.speed > target * 0.7: return false
+	var vp := target * PASS_BOOST
+	var closing := maxf(vp - other.speed, 1.0)
+	var span: float = lead.distance + car.body_half_length() + other.body_half_length() + PASS_CLEAR + 8.0
+	var time: float = 2.0 * PASS_LANE_TIME + span / maxf(closing * 0.75, 12.0)
+	var reach: float = vp * time + 50.0
+	if edge.length - car.progress < reach + 60.0: return false
+	if not _straight_ahead(car, reach): return false
+	if _crossing_limit(car, reach) >= 0.0: return false
+	# Another slow vehicle just beyond the first one would leave no room to pull back.
+	for second in world._cars:
+		if second == car or second == other or second.road < 0 or second.edge != car.edge or second.direction != car.direction: continue
+		var gap: float = second.progress - car.progress
+		if gap > 0.0 and gap < lead.distance + 160.0: return false
+	return not _oncoming_ahead(car, time * (vp + Car.MAX_SPEED) + 40.0)
+
+
+func _straight_ahead(car: Node2D, reach: float) -> bool:
+	var network = world._roads.network
+	var length: float = network.edges[car.edge].length
+	var here: Dictionary = network.sample_lane(car.edge, car.direction, car.progress)
+	if here.is_empty(): return false
+	for share in [0.33, 0.66, 1.0]:
+		var ahead: Dictionary = network.sample_lane(car.edge, car.direction, minf(length, car.progress + reach * share))
+		if ahead.is_empty() or absf(angle_difference(here.direction.angle(), ahead.direction.angle())) > 0.1: return false
+	return true
+
+
+## Whether a vehicle comes towards the car within `window` units ahead (any lane, any road).
+func _oncoming_ahead(car: Node2D, window: float) -> bool:
+	var along := Vector2.from_angle(car.rotation - car.lane_yaw)
+	for other in world._cars:
+		if other == car or other.road < 0: continue
+		var offset: Vector2 = other.position - car.position
+		var ahead := offset.dot(along)
+		if ahead < -40.0 or ahead > window or absf(offset.cross(along)) > 52.0: continue
+		if not other.turn.is_empty() or Vector2.from_angle(other.rotation).dot(along) < -0.3: return true
+	return false
+
+
+## Moves the lane position of an overtaking car and advances the phases.
+func _update_lane(car: Node2D, delta: float, edge: Dictionary) -> void:
+	if car.pass_phase == 0: return
+	var leader: Node2D = car.pass_leader
+	var leader_ok: bool = is_instance_valid(leader) and leader in world._cars and leader.edge == car.edge and leader.direction == car.direction and leader.turn.is_empty()
+	match car.pass_phase:
+		1:
+			if not leader_ok or _oncoming_ahead(car, PASS_ABORT_REACH): car.pass_phase = 4
+			elif car.lane_mix <= -0.99: car.pass_phase = 2
+		2:
+			if not leader_ok or car.progress - leader.progress >= car.body_half_length() + leader.body_half_length() + PASS_CLEAR: car.pass_phase = 3
+	# Never still out in the oncoming lane when the junction comes near.
+	if car.pass_phase <= 2 and edge.length - car.progress < 70.0: car.pass_phase = 3
+	var pulling_back: bool = car.pass_phase >= 3
+	var before: float = car.lane_mix
+	car.lane_mix = move_toward(car.lane_mix, 1.0 if pulling_back else -1.0, 2.0 * delta / PASS_LANE_TIME)
+	car.lane_yaw = atan2(world._roads.network.LANE_OFFSET * (car.lane_mix - before) / maxf(delta, 0.0001), maxf(car.speed, 8.0))
+	if pulling_back and car.lane_mix >= 0.999: _end_pass(car)
+
+
+func _end_pass(car: Node2D) -> void:
+	if car.pass_phase == 0 and car.lane_mix == 1.0: return
+	if _passers.get(car.edge) == car: _passers.erase(car.edge)
+	car.pass_phase = 0
+	car.pass_leader = null
+	car.lane_mix = 1.0
+	car.lane_yaw = 0.0
+
+
+## Whether a car entering the road through this plan would meet an overtaking car
+## in the lane it is about to drive in.
+func _entry_reserved(plan: Dictionary) -> bool:
+	if _passers.is_empty() or not plan.has("road"): return false
+	var at: Dictionary = world._roads.network.locate(plan.road, plan.offset, plan.direction)
+	if at.is_empty(): return false
+	var passer = _passers.get(at.edge)
+	return passer != null and is_instance_valid(passer) and passer.direction == -plan.direction
+
+
+func _forget_passers() -> void:
+	for edge in _passers.keys():
+		var passer = _passers[edge]
+		if not is_instance_valid(passer) or passer not in world._cars or passer.pass_phase == 0 or passer.edge != edge: _passers.erase(edge)
+
+
+func _trim(edge_id: int, node: int) -> float:
+	var network = world._roads.network
+	return minf(JUNCTION_APPROACH if network.nodes[node].ports.size() > 2 else APPROACH, network.edges[edge_id].length * 0.3)
+
+
+func _plan(car: Node2D, node: int, trim: float, exit_index := -1, bend_scale := 1.0) -> Dictionary:
+	var network = world._roads.network
+	var terminal = terminal_for(car.road, car.direction)
+	if terminal != null and network.nodes[node].ports.size() == 1 and terminal.position.distance_to(network.nodes[node].position) < 2:
+		var approach: Dictionary = network.sample_lane(car.edge, car.direction, network.edges[car.edge].length - trim)
+		var depart: Dictionary = network.sample_lane(car.edge, -car.direction, trim)
+		var result: Dictionary = terminal.manoeuvre(approach.position, depart.position)
+		result.merge({"road": car.road, "offset": car.offset + (network.edges[car.edge].length - trim - car.progress) * car.direction, "direction": -car.direction, "angle": depart.direction.angle()})
+		return result
+	var ports: Array = network.nodes[node].ports.filter(func(port): return port.edge != car.edge or port.direction != -car.direction)
+	if ports.is_empty(): ports = [{"edge": car.edge, "direction": -car.direction}]
+	# One equally likely draw per junction, stable while waiting. The saved
+	# seed keeps undo/reload reproducible; each new car starts independently.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = car.choice
+	var port: Dictionary = ports[rng.randi_range(0, ports.size() - 1) if exit_index < 0 else exit_index]
+	var target: Dictionary = network.edges[port.edge]
+	var outgoing := _trim(port.edge, node)
+	var start: Dictionary = network.sample_lane(car.edge, car.direction, network.edges[car.edge].length - trim)
+	var end: Dictionary = network.sample_lane(port.edge, port.direction, outgoing)
+	var reach := clampf(start.position.distance_to(end.position) * 0.55, 18, 36) * bend_scale
+	return {"road": target.road, "offset": target.start + outgoing if port.direction > 0 else target.end - outgoing, "direction": port.direction,
+		"points": PackedVector2Array([start.position, start.position + start.direction * reach, end.position - end.direction * reach, end.position]), "angle": end.direction.angle(),
+		"node": node, "exit": port.edge * 2 + (1 if port.direction < 0 else 0)}
+
+
+func clear_pose(car: Node2D, point: Vector2, angle: float, previous := Vector2(INF, INF), previous_angle := INF, allow_lane_pass := false, allow_close_escape := false) -> bool:
+	if not previous.is_finite(): previous = car.position if car != null else point
+	if not is_finite(previous_angle): previous_angle = car.rotation if car != null else angle
+	var gap := TURN_GAP if car != null and not car.turn.is_empty() else GAP
+	return _clear_cars(car, point, angle, gap, previous, previous_angle, true, allow_lane_pass, allow_close_escape) and _crossing_clear(point, angle, car, previous)
+
+
+func terminal_for(road: int, direction: int):
+	for feature in world._features:
+		if feature.kind == "bus_terminal" and feature.road == road and feature.direction == direction: return feature
+	return null
+
+
+func _next_bus_stop(car: Node2D) -> Dictionary:
+	var result: Dictionary = {}
+	var best := INF
+	var edge: Dictionary = world._roads.network.edges[car.edge]
+	for stop in _stops:
+		if not is_instance_valid(stop) or stop not in world._features or stop == car.last_stop: continue
+		if stop.road != car.road or stop.direction != car.direction: continue
+		if stop.dock_offset < edge.start or stop.dock_offset > edge.end: continue
+		var ahead: float = (stop.dock_offset - car.offset) * car.direction
+		if ahead >= -0.1 and ahead < best:
+			best = maxf(0, ahead)
+			result = {"stop": stop, "distance": best}
+	return result
+
+
+func _car_gap(point: Vector2, angle: float, other: Node2D, car: Node2D = null) -> float:
+	return _capsule_gap(point, angle, other.position, other.rotation, car.body_half_length() - 8 if car != null else 8, other.body_half_length() - 8)
+
+
+func _capsule_gap(point: Vector2, angle: float, other_point: Vector2, other_angle: float, own_half := 8.0, other_half := 8.0) -> float:
+	var axis := Vector2.from_angle(angle) * own_half
+	var a := point - axis
+	var b := point + axis
+	var along := Vector2.from_angle(other_angle) * other_half
+	var c := other_point - along
+	var d := other_point + along
+	if Geometry2D.segment_intersects_segment(a, b, c, d) != null: return 0.0
+	var gap := minf(Geometry2D.get_closest_point_to_segment(a, c, d).distance_to(a), Geometry2D.get_closest_point_to_segment(b, c, d).distance_to(b))
+	return minf(gap, minf(Geometry2D.get_closest_point_to_segment(c, a, b).distance_to(c), Geometry2D.get_closest_point_to_segment(d, a, b).distance_to(d)))
+
+
+func _clear_cars(car: Node2D, point: Vector2, angle: float, spacing: float, previous: Vector2, previous_angle: float, ignore_oncoming := true, allow_lane_pass := false, allow_close_escape := false, close_previous := Vector2(INF, INF), close_previous_angle := INF) -> bool:
+	var is_new: bool = car == null or car not in world._cars
+	# Each capsule axis reaches eight units from its centre. Far bodies
+	# cannot violate spacing; turning-path reservations still need checking.
+	var own_half: float = car.body_half_length() - 8 if car != null else 8
+	# Upper bound of the spacing test below, so far cars cost one comparison.
+	var near_sq := pow(own_half + Car.BUS_HALF_LENGTH - 8 + spacing, 2)
+	if idx_candidates and _using_spacing_grid: return _clear_cars_grid(car, point, angle, spacing, previous, previous_angle, ignore_oncoming, not is_new, own_half, near_sq, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle)
+	var candidates: Array = _spacing_candidates(point, sqrt(near_sq)) if _using_spacing_grid else world._cars
+	Stats.car_queries += 1
+	Stats.car_candidates += candidates.size()
+	for other in candidates:
+		if other == car: continue
+		if ignore_oncoming and _oncoming(car, other): continue
+		var distance_sq := point.distance_squared_to(other.position)
+		var required := minf(spacing, TURN_GAP) if not other.turn.is_empty() else spacing
+		if distance_sq < near_sq and distance_sq < pow(own_half + other.body_half_length() - 8 + required, 2):
+			Stats.car_exact += 1
+			var gap := _car_gap(point, angle, other, car)
+			# Older saves, or a car backing out of a lot, can sit inside the spacing.
+			# Permit separating motion, never closing in.
+			if gap < required and _spacing_blocks(car, other, gap, required, previous, previous_angle, is_new, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle): return false
+		if not other.turn.is_empty() and (is_new or point.distance_squared_to(previous) > 0.000001 or absf(angle_difference(angle, previous_angle)) > 0.0001):
+			var reserved := _remaining_gap(point, angle, other, own_half)
+			if reserved < TURN_GAP and (is_new or reserved < _remaining_gap(previous, previous_angle, other, own_half) - 0.0001): return false
+	return true
+
+
+## The same test as the loop in _clear_cars, over the cells around the point and
+## the turning cars outside them, without building a set of candidates and
+## without asking the list of cars again for every candidate.
+func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float, previous: Vector2, previous_angle: float, ignore_oncoming: bool, listed: bool, own_half: float, near_sq: float, allow_lane_pass := false, allow_close_escape := false, close_previous := Vector2(INF, INF), close_previous_angle := INF) -> bool:
+	var radius := sqrt(near_sq)
+	var low := Vector2i(((point - Vector2.ONE * radius) / SPACING_CELL).floor())
+	var high := Vector2i(((point + Vector2.ONE * radius) / SPACING_CELL).floor())
+	var candidates := _candidates
+	candidates.clear()
+	for y in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			var cell = _spacing_grid.get(Vector2i(x, y))
+			if cell != null: candidates.append_array(cell)
+	for turning in _turning_cars:
+		var cell: Vector2i = _spacing_cells[turning]
+		if cell.x < low.x or cell.x > high.x or cell.y < low.y or cell.y > high.y: candidates.append(turning)
+	Stats.car_queries += 1
+	Stats.car_candidates += candidates.size()
+	var is_new := not listed
+	var check_oncoming: bool = ignore_oncoming and listed and car.turn.is_empty() and car.edge >= 0 and car.lane_mix > 0.9
+	var moved: bool = is_new or point.distance_squared_to(previous) > 0.000001 or absf(angle_difference(angle, previous_angle)) > 0.0001
+	for other in candidates:
+		if other == car: continue
+		var other_turning: bool = not other.turn.is_empty()
+		if check_oncoming and not other_turning and car.road == other.road and absf(car.offset - other.offset) < ONCOMING_REACH and car.direction != other.direction and other.lane_mix > 0.9: continue
+		var distance_sq := point.distance_squared_to(other.position)
+		var required := minf(spacing, TURN_GAP) if other_turning else spacing
+		if distance_sq < near_sq and distance_sq < pow(own_half + other.body_half_length() - 8 + required, 2):
+			Stats.car_exact += 1
+			var gap := _car_gap(point, angle, other, car)
+			if gap < required and _spacing_blocks(car, other, gap, required, previous, previous_angle, is_new, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle): return false
+		if other_turning and moved:
+			var reserved := _remaining_gap(point, angle, other, own_half)
+			if reserved < TURN_GAP and (is_new or reserved < _remaining_gap(previous, previous_angle, other, own_half) - 0.0001): return false
+	return true
+
+
+## Whether a pose `gap` from `other`, already under the `required` spacing, must be
+## refused. Below physical clearance (`TURN_GAP`) only strictly separating motion
+## passes, so a car pressed against the one behind it can still drive away.
+func _spacing_blocks(car: Node2D, other: Node2D, gap: float, required: float, previous: Vector2, previous_angle: float, is_new: bool, allow_lane_pass: bool, allow_close_escape: bool, close_previous: Vector2, close_previous_angle: float) -> bool:
+	if is_new: return true
+	# Turn planning uses the original pose for the comfort margin, but compares
+	# neighboring samples for movement below physical clearance.
+	var before := _car_gap(previous, previous_angle, other, car)
+	if gap < TURN_GAP:
+		if close_previous.is_finite(): before = _car_gap(close_previous, close_previous_angle, other, car)
+		return not allow_close_escape or gap <= before + 0.0001
+	return gap < before - 0.0001 and not (allow_lane_pass and _clears_along_lane(car, other, required))
+
+
+## Whether continuing along the car's own lane clears a stationary `other` back
+## to `required` without ever dropping below physical clearance (`TURN_GAP`).
+## Prevents a gentle curve from deadlocking a vehicle whose side is grazed at
+## `GAP` by a waiting car.
+func _clears_along_lane(car: Node2D, other: Node2D, required: float) -> bool:
+	if car == null or not car.turn.is_empty() or car.edge < 0 or car.pass_phase != 0 or car.lane_mix != 1.0: return false
+	if other.speed >= 0.01: return false
+	var network = world._roads.network
+	if car.edge >= network.edges.size(): return false
+	var edge: Dictionary = network.edges[car.edge]
+	var node: int = edge.to if car.direction > 0 else edge.from
+	var reach: float = car.body_half_length() + other.body_half_length() + required + 16.0
+	var limit: float = minf(edge.length - _trim(car.edge, node), car.progress + reach)
+	if limit <= car.progress: return false
+	var cross_limit: float = _crossing_limit(car, limit - car.progress)
+	if cross_limit >= 0.0: limit = minf(limit, car.progress + cross_limit)
+	if not _pedestrian_by_road.is_empty():
+		var ped_limit: float = _pedestrian_limit(car, limit - car.progress)
+		if ped_limit >= 0.0: limit = minf(limit, car.progress + ped_limit)
+	if limit <= car.progress: return false
+	var at: float = car.progress
+	while at < limit:
+		at = minf(limit, at + 2.0)
+		var frame: Transform2D = network.lane_frame(car.edge, car.direction, at)
+		var ahead_gap := _car_gap(frame.origin, frame.x.angle(), other, car)
+		if ahead_gap < TURN_GAP + 0.25: return false
+		if ahead_gap >= required: return true
+	return false
+
+
+## Vehicles passing each other in the two lanes of one road never block
+## each other; in a tight bend their bodies would otherwise overlap and both stop.
+func _oncoming(car: Node2D, other: Node2D) -> bool:
+	# A car out in the oncoming lane shares it with the traffic there.
+	return car != null and car in world._cars and car.turn.is_empty() and other.turn.is_empty() and car.edge >= 0 and car.road == other.road and absf(car.offset - other.offset) < ONCOMING_REACH and car.direction != other.direction and car.lane_mix > 0.9 and other.lane_mix > 0.9
+
+
+func _build_spacing_grid() -> void:
+	_clear_spacing_grid()
+	_using_spacing_grid = true
+	for car in world._cars: _index_spacing_car(car)
+
+
+func _clear_spacing_grid() -> void:
+	_using_spacing_grid = false
+	_spacing_grid.clear()
+	_spacing_cells.clear()
+	_turning_cars.clear()
+
+
+func _index_spacing_car(car: Node2D) -> void:
+	var cell := Vector2i((car.position / SPACING_CELL).floor())
+	if _spacing_cells.get(car) != cell:
+		if _spacing_cells.has(car):
+			var old: Vector2i = _spacing_cells[car]
+			_spacing_grid[old].erase(car)
+			if _spacing_grid[old].is_empty(): _spacing_grid.erase(old)
+		if not _spacing_grid.has(cell): _spacing_grid[cell] = []
+		_spacing_grid[cell].append(car)
+		_spacing_cells[car] = cell
+	if car.turn.is_empty(): _turning_cars.erase(car)
+	else: _turning_cars[car] = true
+
+
+func _spacing_candidates(point: Vector2, radius: float) -> Array:
+	var low := Vector2i(((point - Vector2.ONE * radius) / SPACING_CELL).floor())
+	var high := Vector2i(((point + Vector2.ONE * radius) / SPACING_CELL).floor())
+	var candidates: Dictionary = {}
+	for y in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			for car in _spacing_grid.get(Vector2i(x, y), []): candidates[car] = true
+	# A distant turning car reserves its whole future curve, not just its body.
+	# Keep these few cars in every query, including long custom connectors.
+	for car in _turning_cars: candidates[car] = true
+	return candidates.keys()
+
+
+func _remaining_gap(point: Vector2, angle: float, other: Node2D, own_half := 8.0) -> float:
+	Stats.turn_queries += 1
+	var start: float = other.turn.distance
+	var length: float = other.turn_curve.get_baked_length()
+	var reach: float = length - start + own_half + other.body_half_length() - 8 + TURN_GAP + 1
+	if point.distance_squared_to(other.position) > reach * reach: return INF
+	Stats.turn_exact += 1
+	var steps := maxi(1, ceili((length - start) / 4))
+	var gap := INF
+	for i in steps + 1:
+		var at: Transform2D = other.turn_curve.sample_baked_with_rotation(lerpf(start, length, float(i) / steps))
+		gap = minf(gap, _capsule_gap(point, angle, at.origin, at.get_rotation(), own_half, other.body_half_length() - 8))
+	return gap - 1.0  # Reserve a small allowance between sampled poses.
+
+
+func _maneuver_clear(car: Node2D, plan: Dictionary) -> bool:
+	var curve := Car.curve_from(plan.points)
+	var checked: float = minf(curve.get_baked_length(), TERMINAL_ENTRY_CHECK) if plan.get("terminal", false) else curve.get_baked_length()
+	var steps := maxi(1, ceili(checked / 4))
+	var previous: Vector2 = car.position
+	var previous_angle: float = car.rotation
+	for i in steps + 1:
+		var at := curve.sample_baked_with_rotation(checked * i / steps)
+		if i == 0 and at.origin.distance_squared_to(previous) < 0.000001 and absf(angle_difference(at.get_rotation(), previous_angle)) < 0.0001: continue
+		if not _clear_cars(car, at.origin, at.get_rotation(), TURN_GAP + 1, car.position, car.rotation, false, false, true, previous, previous_angle): return false
+		if not _crossing_clear(at.origin, at.get_rotation(), car, car.position): return false
+		previous = at.origin
+		previous_angle = at.get_rotation()
+	return true
+
+
+func _free_exit(car: Node2D) -> void:
+	var network = world._roads.network
+	var edge: Dictionary = network.edges[car.edge]
+	var node: int = edge.to if car.direction > 0 else edge.from
+	var trim := minf(_trim(car.edge, node), maxf(0, edge.length - car.progress))
+	# A car held by the junction stops up to half a unit before its line (see
+	# _hold_speed); it still counts as standing there.
+	if car.progress < edge.length - trim - 0.51: return
+	var owner = _owners.get(node)
+	var yielding: bool = owner != car
+	if yielding:
+		# A car already inside a tiny connector may block the reservation holder
+		# outside it. Let a waiting driver with a safe exit clear the junction.
+		# Never override an active turn, a deliberate stop or bus boarding.
+		if not is_instance_valid(owner) or owner not in world._cars or owner.stopped or not owner.turn.is_empty(): return
+		if not owner.waiting or owner.wait_seconds < YIELD_AFTER or car.wait_seconds < YIELD_AFTER: return
+		if owner.dwell_remaining > 0 or owner.loading_holds > 0: return
+		# At a junction with signs a side car takes over only after its STOP and
+		# when the rules let it go, unless it is what blocks the holder's turn.
+		var sign = _sign_at(node)
+		if sign != null and not sign.keys.has(car.edge * 2 + (1 if car.direction > 0 else 0)) and not _blocks_plan(owner, car):
+			if (sign.stop and not car.stop_done) or _right_of_way(car, node) == 1: return
+	var ports: Array = network.nodes[node].ports.filter(func(port): return port.edge != car.edge or port.direction != -car.direction)
+	for i in ports.size():
+		for bend_scale in [1.0, 0.5]:
+			# A driver already deep inside a restored junction may need a tighter
+			# turn to clear another waiting car. Keep the same body clearance and
+			# test the entire curve before transferring the reservation.
+			if bend_scale != 1.0 and car.wait_seconds < YIELD_AFTER: continue
+			var plan := _plan(car, node, trim, i, bend_scale)
+			if (not yielding and plan == car.plan) or _turn_blocked(car, plan) or not _maneuver_clear(car, plan): continue
+			# Turning left instead would cut across oncoming traffic it has to give
+			# way to: leave that exit until the oncoming car has gone (it may take
+			# the junction over itself), unless the car has stood very long.
+			if car.wait_seconds < PRIORITY_GIVE_UP and _left_cuts_in(car, node, plan): continue
+			if yielding:
+				_owners[node] = car
+				car.held_node = node
+			car.plan = plan
+			return
+
+
+## Whether following `plan` the car would turn left across an oncoming vehicle it
+## has to give way to (and is not the junction's left-turn winner). Judged on the
+## oncoming traffic alone, whatever other rule also holds the car.
+func _left_cuts_in(car: Node2D, node: int, plan: Dictionary) -> bool:
+	if not left_turn_rule: return false
+	var kept: Dictionary = car.plan
+	car.plan = plan
+	var arms := _arms(node)
+	var cuts := _turn_side(car, node, arms) < 0 and _left_turn_winner(node) != car and _oncoming_through(car, node, arms)
+	car.plan = kept
+	return cuts
+
+
+## Whether arm `i` comes towards a vehicle on arm `own` (heading `heading`): at a
+## junction without signs and between side roads, an arm straight ahead that the
+## right-hand rule does not order; along the main road, the other main arm.
+func _is_ahead(own: int, i: int, heading: Vector2, arms: Dictionary, sign) -> bool:
+	if not left_turn_rule or i == own: return false
+	if sign == null: return heading.cross(arms.axes[i]) <= PRIORITY_SIDE and _opposite(heading, arms.axes[i])
+	var main: Dictionary = sign.keys
+	if main.has(arms.keys[own]): return main.has(arms.keys[i])
+	return not main.has(arms.keys[i]) and heading.cross(arms.axes[i]) <= PRIORITY_SIDE and _opposite(heading, arms.axes[i])
+
+
+## How far along its lane a vehicle was when the substep began: drivers judged
+## before and after it moves see the same distance to the junction.
+func _start_progress(car: Node2D) -> float:
+	# Only on the same lane: a car that turned round at a dead end keeps its edge
+	# but now runs the other way.
+	return car.step_from if car.step_serial == _substep_serial and car.step_lane == car.edge * 2 + (1 if car.direction > 0 else 0) else car.progress
+
+
+## Whether a vehicle coming towards `car` goes straight on or turns right, near
+## the junction and able to use its right of way.
+func _oncoming_through(car: Node2D, node: int, arms: Dictionary) -> bool:
+	var keys: PackedInt32Array = arms.keys
+	var own := keys.find(car.edge * 2 + (1 if car.direction > 0 else 0))
+	if own < 0: return false
+	var heading: Vector2 = -arms.axes[own]
+	var sign = _sign_at(node)
+	var edges: Array = world._roads.network.edges
+	for i in keys.size():
+		if not _is_ahead(own, i, heading, arms, sign): continue
+		var length: float = edges[keys[i] >> 1].length
+		for other in _incoming(keys[i]):
+			if other == car or length - _start_progress(other) > PRIORITY_REACH: continue
+			if other.stopped or other.crossing_retreat or other.dwell_remaining > 0 or other.loading_holds > 0: continue
+			if other.wait_seconds >= PRIORITY_PATIENCE and not other.junction_held: continue
+			if _turn_side(other, node, arms) >= 0: return true
+	return false
+
+
+# --- Right of way at junctions ------------------------------------------------
+
+## What the junction ahead asks of a vehicle on a road edge: nothing (no junction
+## of three or more roads within PRIORITY_REACH), it already holds it, it may take
+## it, another vehicle holds it, or it gives way to one from its right. Also keeps
+## the vehicle's own right-of-way state, which the other drivers read.
+func _junction_hold(car: Node2D, first_in_lane: bool) -> int:
+	var hold := _junction_state(car, first_in_lane)
+	car.junction_held = hold == HOLD_OWNED or hold == HOLD_GIVE_WAY
+	if hold == HOLD_NONE or hold == HOLD_OWN:
+		car.priority_since = -1.0
+		car.won_since = -1.0
+	# A vehicle held at the junction shows the way it will turn (its blinker).
+	car.signal_side = 0
+	if car.junction_held or car.priority_since >= 0.0:
+		var edge: Dictionary = world._roads.network.edges[car.edge]
+		var node: int = edge.to if car.direction > 0 else edge.from
+		if car.junction_held: car.signal_side = _turn_side(car, node, _arms(node))
+		# Someone gives way here: the next snapshot covers this junction. Nobody
+		# can win anywhere else, as winning takes giving way first.
+		if car.priority_since >= 0.0: _active_nodes[node] = true
+	return hold
+
+
+func _junction_state(car: Node2D, first_in_lane: bool) -> int:
+	var network = world._roads.network
+	var edge: Dictionary = network.edges[car.edge]
+	if edge.length - car.progress > PRIORITY_REACH: return HOLD_NONE
+	var node: int = edge.to if car.direction > 0 else edge.from
+	if network.nodes[node].ports.size() < 3: return HOLD_NONE
+	var sign = _sign_at(node)
+	var stopping: bool = sign != null and sign.stop and _stop_pending(car, sign, edge.length - _trim(car.edge, node) - car.progress)
+	if _owners.has(node) and _owners[node] == car:
+		if not stopping: return HOLD_OWN
+		# A STOP laid after the car reserved the junction: it gives the
+		# reservation back until it has stood at the line.
+		_owners.erase(node)
+		car.held_node = -1
+	if _owners.has(node):
+		# A side road counts its wait while the main road holds the junction as
+		# well, or a steady stream would never let it reach SIGN_GIVE_UP.
+		if sign != null and first_in_lane and car.priority_since < 0.0 and not sign.keys.has(car.edge * 2 + (1 if car.direction > 0 else 0)): car.priority_since = _sim_time
+		# So does a vehicle turning left across oncoming traffic: otherwise, with
+		# the oncoming stream taking the junction one after another, whether it
+		# ever starts its wait would depend on the order cars move in.
+		if first_in_lane and car.priority_since < 0.0 and left_turn_rule and _turn_side(car, node, _arms(node)) < 0 and _right_of_way(car, node) != 0: car.priority_since = _sim_time
+		return HOLD_OWNED
+	# Only the first vehicle at the line counts its wait; a queue behind it does
+	# not collect patience to jump the right of way later.
+	if not first_in_lane:
+		car.priority_since = -1.0
+		car.won_since = -1.0
+	var answer := _right_of_way(car, node)
+	if answer != 0 and first_in_lane and car.priority_since < 0.0: car.priority_since = _sim_time
+	return HOLD_GIVE_WAY if answer == 1 or stopping else HOLD_FREE
+
+
+## The signs of a junction node, or null when it keeps the right-hand rule.
+func _sign_at(node: int):
+	var signs: Dictionary = world._roads.sign_nodes
+	return null if signs.is_empty() else signs.get(node)
+
+
+## Whether a vehicle on a STOP road has yet to stand at the line. Counts the
+## standing time from the traffic clock, so it does not depend on the step.
+func _stop_pending(car: Node2D, sign: Dictionary, remaining: float) -> bool:
+	if car.stop_done or sign.keys.has(car.edge * 2 + (1 if car.direction > 0 else 0)): return false
+	if remaining > 0.5 or car.speed > 0.01:
+		car.stop_since = -1.0
+		return true
+	if car.stop_since < 0.0: car.stop_since = _sim_time
+	elif _sim_time - car.stop_since >= STOP_SECONDS - 0.0001:
+		car.stop_done = true
+		return false
+	return true
+
+
+## How long the vehicle has been giving way at the junction ahead.
+func _given_way(car: Node2D) -> float:
+	return _sim_time - car.priority_since if car.priority_since >= 0.0 else 0.0
+
+
+## Tie-break between vehicles that started giving way in the same step.
+func _car_order(car: Node2D) -> int:
+	return car.sim_slot if _lead_active else world._cars.find(car)
+
+
+## Drops the right-of-way state of a vehicle that is not driving up to a junction
+## on its own (stopped, boarding, backing off a crossing, moved or turned round).
+func _forget_right_of_way(car: Node2D) -> void:
+	car.priority_since = -1.0
+	car.won_since = -1.0
+	car.junction_held = false
+	car.signal_side = 0
+	car.stop_since = -1.0
+	car.stop_done = false
+
+
+## 0 when no vehicle comes to the junction from the car's right (or, when it turns
+## left, straight towards it and not turning left too), 1 when the car gives way to
+## it, 2 when it has waited long enough to go first anyway. Looks only at vehicles
+## on the junction's other incoming lanes, near their end. The start times compared
+## here do not depend on the order in which cars are processed.
+func _right_of_way(car: Node2D, node: int, skip_oncoming := false) -> int:
+	var arms := _arms(node)
+	var keys: PackedInt32Array = arms.keys
+	var own := keys.find(car.edge * 2 + (1 if car.direction > 0 else 0))
+	if own < 0: return 0
+	var sign = _sign_at(node)
+	if sign != null: return _signed_right_of_way(car, node, arms, own, sign, skip_oncoming)
+	var heading: Vector2 = -arms.axes[own]
+	var edges: Array = world._roads.network.edges
+	var waited := _given_way(car)
+	var patient: bool = waited >= PRIORITY_PATIENCE
+	var longest := true
+	var from_right := false
+	var oncoming := false
+	var turning := 2  # The car's own turn, worked out only once it matters.
+	for i in keys.size():
+		if i == own: continue
+		var on_right: bool = heading.cross(arms.axes[i]) > PRIORITY_SIDE
+		var ahead: bool = not skip_oncoming and not on_right and _is_ahead(own, i, heading, arms, null)
+		if not on_right and not ahead and not patient: continue
+		var length: float = edges[keys[i] >> 1].length
+		for other in _incoming(keys[i]):
+			if other == car or length - _start_progress(other) > PRIORITY_REACH: continue
+			if other.stopped or other.crossing_retreat or other.dwell_remaining > 0 or other.loading_holds > 0: continue
+			# Stuck for another reason (a train, a parked car ahead): it cannot use
+			# its right of way, so nobody waits for it.
+			if other.wait_seconds >= PRIORITY_PATIENCE and not other.junction_held: continue
+			if on_right: from_right = true
+			elif ahead and not oncoming:
+				if turning == 2: turning = _turn_side(car, node, arms)
+				oncoming = _oncoming_yield(turning, other, node, arms)
+			if patient and longest and other.priority_since >= 0.0 and (other.priority_since < car.priority_since or (other.priority_since == car.priority_since and _car_order(other) < _car_order(car))): longest = false
+	var answer := 0
+	if from_right: answer = 2 if waited >= PRIORITY_GIVE_UP or (patient and longest) else 1
+	return _with_oncoming(car, node, answer, oncoming, turning, waited)
+
+
+## Between two vehicles coming towards each other: whether the one turning `turning`
+## has to mind `other`. Turning left it gives way to the other going straight on or
+## turning right; going straight on or right it lets the junction's left-turn winner
+## go first. Two vehicles both turning left never wait for each other.
+func _oncoming_yield(turning: int, other: Node2D, node: int, arms: Dictionary) -> bool:
+	if turning < 0: return _turn_side(other, node, arms) >= 0
+	return other == _left_turn_winner(node)
+
+
+## Combines the answer from the other rules with oncoming traffic. Turning left,
+## the car goes past oncoming vehicles only as the junction's left-turn winner (or
+## after PRIORITY_GIVE_UP); going straight on or right, it waits for that winner.
+## Both sides read the same winner, so they always agree.
+func _with_oncoming(car: Node2D, node: int, answer: int, oncoming: bool, turning: int, waited: float) -> int:
+	if not oncoming: return answer
+	if turning >= 0: return 1
+	if _left_turn_winner(node) == car or waited >= PRIORITY_GIVE_UP: return 2 if answer != 1 else 1
+	return 1
+
+
+## The vehicle turning left that oncoming traffic now lets go first (from the
+## junction snapshot).
+func _left_turn_winner(node: int) -> Node2D:
+	return _winners(node).left
+
+
+## The side-road vehicle the main road lets go after SIGN_GIVE_UP (from the
+## junction snapshot).
+func _give_up_winner(node: int, _arms_unused = null, _sign_unused = null) -> Node2D:
+	return _winners(node).give_up
+
+
+## Works out the snapshot of every junction judged in the previous substep, before
+## any car moves in this one.
+func _take_snapshot() -> void:
+	_snapshot = _snapshot_store
+	_snapshot.clear()
+	_ready_memo.clear()
+	var nodes := _active_nodes
+	_active_nodes = _active_spare
+	_active_spare = nodes
+	_active_nodes.clear()
+	var count: int = world._roads.network.nodes.size()
+	for node in nodes:
+		if node < count and world._roads.network.nodes[node].ports.size() >= 3:
+			var entry := _junction_winners(node, true)
+			if entry.give_up == null and entry.left == null: _snapshot.erase(node)
+	for node in _last_give_up.keys():
+		if not nodes.has(node): _lose_protection(node, null)
+
+
+## The winners of a junction: the snapshot during a step; outside a step (tools,
+## tests) the same answer worked out now.
+func _winners(node: int) -> Dictionary:
+	if _snapshot != null: return _snapshot.get(node, _NO_WINNERS)
+	_snapshot = {}
+	var result := _junction_winners(node, false)
+	_snapshot = null
+	return result
+
+
+## The side-road winner of `node` is now `winner` (or nobody): a previous winner
+## that is not any more loses its protection, so it starts afresh when it is ready
+## again.
+func _lose_protection(node: int, winner) -> void:
+	var previous = _last_give_up.get(node)
+	if previous != null and previous != winner and is_instance_valid(previous): previous.won_since = -1.0
+	if winner == null: _last_give_up.erase(node)
+	else: _last_give_up[node] = winner
+
+
+## Whether a waiting vehicle could drive off now as far as the junction is
+## concerned: standing at its line, not stopped or boarding, its STOP done, no
+## closed crossing on the approach or on the turn it has planned.
+func _ready_at_line(car: Node2D, node: int, key: int, sign) -> bool:
+	if is_same(_snapshot, _snapshot_store):
+		var known = _ready_memo.get(car)
+		if known != null: return known
+		var ready := _ready_now(car, node, key, sign)
+		_ready_memo[car] = ready
+		return ready
+	return _ready_now(car, node, key, sign)
+
+
+func _ready_now(car: Node2D, node: int, key: int, sign) -> bool:
+	var edge_id: int = key >> 1
+	var length: float = world._roads.network.edges[edge_id].length
+	if car.progress < length - _trim(edge_id, node) - 1.0: return false
+	if car.stopped or car.crossing_retreat or car.dwell_remaining > 0 or car.loading_holds > 0: return false
+	if sign != null and sign.stop and not sign.keys.has(key) and not car.stop_done: return false
+	var limit := _crossing_limit(car, maxf(0.0, length - car.progress) + 1.0)
+	if limit >= 0.0 and limit <= 8.0: return false
+	return car.plan.get("node", -1) == node and not _turn_blocked(car)
+
+
+## Whether the side-road winner could start its turn now: the junction free for
+## it and the same checks the turn itself makes (no closed crossing, no overtaking
+## car in its new lane, its path clear of other vehicles).
+func _winner_chance(car: Node2D, node: int) -> bool:
+	if _owners.has(node) and _owners[node] != car: return false
+	return not _turn_blocked(car) and not _entry_reserved(car.plan) and _maneuver_clear(car, car.plan)
+
+
+## The side-road winner and the left-turn winner of a junction. Side-road winner:
+## of the vehicles that have given way SIGN_GIVE_UP and stand ready, the one
+## waiting longest; its protection (won_since) starts at its first real chance (see
+## _winner_chance) and starts afresh when it loses that chance or stops winning.
+## Left-turn winner: of the vehicles turning left that have given way
+## PRIORITY_PATIENCE, stand ready and have no other reason to wait than oncoming
+## traffic, the one waiting longest. Ties go to the first in order.
+func _junction_winners(node: int, in_step: bool) -> Dictionary:
+	var entry := {"give_up": null, "left": null}
+	# Stored first: judging a left turner below reads the side-road winner.
+	_snapshot[node] = entry
+	var arms := _arms(node)
+	var keys: PackedInt32Array = arms.keys
+	var sign = _sign_at(node)
+	if sign != null:
+		var best: Node2D = null
+		for i in keys.size():
+			if sign.keys.has(keys[i]): continue
+			for other in _incoming(keys[i]):
+				if other.priority_since < 0.0 or _sim_time - other.priority_since < SIGN_GIVE_UP: continue
+				if best != null and not (other.priority_since < best.priority_since or (other.priority_since == best.priority_since and _car_order(other) < _car_order(best))): continue
+				if _ready_at_line(other, node, keys[i], sign): best = other
+		entry.give_up = best
+		if in_step:
+			_lose_protection(node, best)
+			if best != null:
+				# A real chance: the junction free for it and its turn clear now, as
+				# the turn itself requires. Without one the protection starts afresh.
+				if _winner_chance(best, node):
+					if best.won_since < 0.0: best.won_since = _sim_time
+				else: best.won_since = -1.0
+	if left_turn_rule:
+		var best: Node2D = null
+		for i in keys.size():
+			for other in _incoming(keys[i]):
+				if other.priority_since < 0.0 or _sim_time - other.priority_since < PRIORITY_PATIENCE: continue
+				if best != null and not (other.priority_since < best.priority_since or (other.priority_since == best.priority_since and _car_order(other) < _car_order(best))): continue
+				if _turn_side(other, node, arms) >= 0: continue
+				# With nothing coming towards it the winner would change nothing.
+				if not _oncoming_through(other, node, arms): continue
+				if not _ready_at_line(other, node, keys[i], sign): continue
+				# Waiting for something besides oncoming traffic (a car on its right,
+				# the main road, an older driver): the oncoming road does not stop for it.
+				if _right_of_way(other, node, true) == 1: continue
+				best = other
+		entry.left = best
+	return entry
+
+
+## Whether an arm lies straight ahead of a vehicle heading this way: neither of the
+## two has the other on its right, so the right-hand rule does not order them.
+func _opposite(heading: Vector2, axis: Vector2) -> bool:
+	return left_turn_rule and heading.dot(axis) > 0.0 and absf(heading.cross(axis)) <= PRIORITY_SIDE
+
+
+## Which way a vehicle leaves the junction ahead: -1 left, 0 straight on, 1 right,
+## measured between the arm it arrives on and the arm it leaves by. Uses the turn
+## planned at this junction; before the vehicle plans it, the exit the same draw in
+## _plan will pick.
+func _turn_side(car: Node2D, node: int, arms: Dictionary) -> int:
+	var own: int = arms.keys.find(car.edge * 2 + (1 if car.direction > 0 else 0))
+	var exit := _exit_arm(car, node)
+	if own < 0 or exit < 0: return 0
+	var heading: Vector2 = -arms.axes[own]
+	var out: Vector2 = arms.axes[exit]
+	var angle := atan2(heading.cross(out), heading.dot(out))
+	return 1 if angle > TURN_STRAIGHT else (-1 if angle < -TURN_STRAIGHT else 0)
+
+
+## Port (and arm) index of the junction exit the vehicle takes, or -1.
+func _exit_arm(car: Node2D, node: int) -> int:
+	var network = world._roads.network
+	var ports: Array = network.nodes[node].ports
+	# A plan made for this junction names its exit; any other plan is stale.
+	if car.plan.get("node", -1) == node:
+		for i in ports.size():
+			if ports[i].edge * 2 + (1 if ports[i].direction < 0 else 0) == car.plan.exit: return i
+		return -1
+	var count := 0
+	for port in ports:
+		if port.edge != car.edge or port.direction != -car.direction: count += 1
+	if count == 0: return -1
+	_exit_draw.seed = car.choice
+	var pick := _exit_draw.randi_range(0, count - 1)
+	for i in ports.size():
+		if ports[i].edge == car.edge and ports[i].direction == -car.direction: continue
+		if pick == 0: return i
+		pick -= 1
+	return -1
+
+
+## The same answer at a junction with signs. On the main road nobody gives way,
+## except to a vehicle that has waited SIGN_GIVE_UP on a minor road and, turning
+## left, to the oncoming main road. On a minor road a vehicle gives way to everything
+## coming along the main road and, among the minor roads, to the right and turning
+## left to the one opposite, as without signs.
+func _signed_right_of_way(car: Node2D, node: int, arms: Dictionary, own: int, sign: Dictionary, skip_oncoming := false) -> int:
+	var keys: PackedInt32Array = arms.keys
+	var edges: Array = world._roads.network.edges
+	var main: Dictionary = sign.keys
+	var waited := _given_way(car)
+	var heading: Vector2 = -arms.axes[own]
+	var patient: bool = waited >= PRIORITY_PATIENCE
+	var longest := true
+	var turning := 2  # The car's own turn, worked out only once it matters.
+	if main.has(keys[own]):
+		# The main road waits for the side-road winner for PRIORITY_GIVE_UP from the
+		# moment it first could go (won_since), whatever the main car waited before.
+		# After that the ordinary main-road rules apply again.
+		var winner := _give_up_winner(node)
+		if winner != null:
+			var since: float = winner.won_since if winner.won_since >= 0.0 else _sim_time
+			if _sim_time - since < PRIORITY_GIVE_UP: return 1
+		# Along the main road only turning left counts, between the vehicles of
+		# its two arms (the other main arm is the oncoming one, also when bent).
+		if skip_oncoming or not left_turn_rule: return 0
+		var oncoming := false
+		for i in keys.size():
+			if i == own or not main.has(keys[i]): continue
+			var length: float = edges[keys[i] >> 1].length
+			for other in _incoming(keys[i]):
+				if other == car or length - _start_progress(other) > PRIORITY_REACH: continue
+				if other.stopped or other.crossing_retreat or other.dwell_remaining > 0 or other.loading_holds > 0: continue
+				if other.wait_seconds >= PRIORITY_PATIENCE and not other.junction_held: continue
+				if turning == 2: turning = _turn_side(car, node, arms)
+				if _oncoming_yield(turning, other, node, arms):
+					oncoming = true
+					break
+			if oncoming: break
+		return _with_oncoming(car, node, 0, oncoming, turning, waited)
+	var from_main := false
+	var oncoming := false
+	var from_right := false
+	for i in keys.size():
+		if i == own: continue
+		var on_main: bool = main.has(keys[i])
+		var on_right: bool = not on_main and heading.cross(arms.axes[i]) > PRIORITY_SIDE
+		var ahead: bool = not skip_oncoming and not on_main and not on_right and _is_ahead(own, i, heading, arms, sign)
+		if not on_main and not on_right and not ahead and not patient: continue
+		var length: float = edges[keys[i] >> 1].length
+		for other in _incoming(keys[i]):
+			if other == car or length - _start_progress(other) > PRIORITY_REACH: continue
+			if other.stopped or other.crossing_retreat or other.dwell_remaining > 0 or other.loading_holds > 0: continue
+			if other.wait_seconds >= PRIORITY_PATIENCE and not other.junction_held: continue
+			if on_main: from_main = true
+			elif on_right: from_right = true
+			elif ahead and not oncoming:
+				# Between two side roads facing each other, turning left gives way.
+				if turning == 2: turning = _turn_side(car, node, arms)
+				oncoming = _oncoming_yield(turning, other, node, arms)
+			if patient and longest and not on_main and other.priority_since >= 0.0 and (other.priority_since < car.priority_since or (other.priority_since == car.priority_since and _car_order(other) < _car_order(car))): longest = false
+	if from_main: return 2 if waited >= SIGN_GIVE_UP and _give_up_winner(node) == car else 1
+	var answer := 0
+	if from_right: answer = 2 if waited >= PRIORITY_GIVE_UP or (patient and longest) else 1
+	return _with_oncoming(car, node, answer, oncoming, turning, waited)
+
+
+## Gives up the reservation of a junction whose signs changed, unless the car
+## already drives through it; the new signs then apply to it.
+func release_junction(node: int) -> void:
+	_lose_protection(node, null)
+	var owner = _owners.get(node)
+	if owner == null: return
+	if is_instance_valid(owner) and not owner.turn.is_empty(): return
+	_owners.erase(node)
+	if is_instance_valid(owner): owner.held_node = -1
+
+
+## Whether `car` stands in the way of the turn `owner` has planned.
+func _blocks_plan(owner: Node2D, car: Node2D) -> bool:
+	if owner.plan.is_empty() or not owner.plan.has("points"): return false
+	var curve := Car.curve_from(owner.plan.points)
+	var length := curve.get_baked_length()
+	var steps := maxi(1, ceili(length / 4.0))
+	for i in steps + 1:
+		var at := curve.sample_baked_with_rotation(length * i / steps)
+		if _capsule_gap(at.origin, at.get_rotation(), car.position, car.rotation, owner.body_half_length() - 8, car.body_half_length() - 8) < TURN_GAP + 1: return true
+	return false
+
+
+## Vehicles on one incoming lane (leader index key): the index during a step,
+## otherwise the same vehicles found in the car list.
+func _incoming(key: int) -> Array:
+	if _lead_active: return _lead_buckets.get(key, _EMPTY)
+	var found: Array = []
+	for other in world._cars:
+		if other.road >= 0 and other.edge >= 0 and other.turn.is_empty() and other.lane_mix > -0.6 and other.edge * 2 + (1 if other.direction > 0 else 0) == key: found.append(other)
+	return found
+
+
+## Incoming lane keys and outward road directions of a junction, measured like
+## the junction test in the road network.
+func _arms(node: int) -> Dictionary:
+	var network = world._roads.network
+	var data: Dictionary = network.nodes[node]
+	var cached = _arm_cache.get(node)
+	if cached != null and cached.position == data.position and cached.keys.size() == data.ports.size():
+		# The same lanes as now: a rebuilt network may reuse the node number.
+		var same := true
+		for i in data.ports.size():
+			var port: Dictionary = data.ports[i]
+			same = same and cached.keys[i] == port.edge * 2 + (1 if port.direction < 0 else 0)
+		if same: return cached
+	var keys := PackedInt32Array()
+	var axes := PackedVector2Array()
+	for port in data.ports:
+		var edge: Dictionary = network.edges[port.edge]
+		var at: float = edge.start if port.direction > 0 else edge.end
+		var look: float = minf(48.0, edge.length * 0.5) * port.direction
+		keys.append(port.edge * 2 + (1 if port.direction < 0 else 0))
+		axes.append((network.curves[edge.road].sample_baked(at + look) - data.position).normalized())
+	cached = {"keys": keys, "axes": axes, "position": data.position}
+	_arm_cache[node] = cached
+	return cached
+
+
+## Speed from which a vehicle that has to wait still stops at the junction's stop
+## line with gentle braking.
+func _hold_speed(car: Node2D) -> float:
+	var network = world._roads.network
+	var edge: Dictionary = network.edges[car.edge]
+	var node: int = edge.to if car.direction > 0 else edge.from
+	var remaining := maxf(0.0, edge.length - _trim(car.edge, node) - car.progress)
+	# Standing at the line really stands, so passengers can board.
+	if remaining <= 0.5: return 0.0
+	return sqrt(2.0 * Car.ACCEL * HOLD_BRAKE * maxf(0.0, remaining - 1.0)) + 3.0
+
+
+func _crossing_clear(point: Vector2, angle: float, car: Node2D, previous: Vector2) -> bool:
+	return _crossing_obstacle(point, angle, car, previous) == null
+
+
+func _crossing_obstacle(point: Vector2, angle: float, car: Node2D, previous: Vector2) -> Node2D:
+	# Only a real, connected crossing can obstruct a car. Trains on adjacent
+	# rails and cars detached by road editing do not participate in traffic.
+	var visit: Array = world._roads.crossings
+	if _index_ok():
+		if car == null: return null
+		var turn_road: int = car.turn.get("road", -1) if not car.turn.is_empty() else -1
+		visit = _crossings_by_road.get(car.road, _EMPTY) if turn_road < 0 or turn_road == car.road else _crossings_for(car.road, turn_road, -1)
+	Stats.crossing_visits += visit.size()
+	for crossing in visit:
+		if point.distance_squared_to(crossing.position) > crossing.get("radius_sq", INF): continue
+		if not _uses_crossing(car, crossing, point): continue
+		var track = crossing.track
+		var at: float = _closest(track.curve, track.to_local(point))
+		var gap: float = track.to_global(track.curve.sample_baked(at)).distance_to(point)
+		var reach: float = 37 + car.body_half_length() - Car.HALF_LENGTH
+		if gap >= reach: continue
+		if world._streams.near_water(point, 19) or world._features.any(func(feature): return feature.bridge_covers(point)): continue
+		for train in world._trains:
+			if not _train_spans(train, crossing): continue
+			# Do not enter an occupied crossing. A car already inside may escape,
+			# but must wait for this crossing's wagons before moving through them.
+			var old_offset: float = _closest(track.curve, track.to_local(previous))
+			if track.to_global(track.curve.sample_baked(old_offset)).distance_to(previous) >= reach: return train
+			if not _crossing_body_clear(point, angle, train, car): return train
+	return null
+
+
+func _reverse_from_crossing(car: Node2D, delta: float) -> bool:
+	var distance := CROSSING_REVERSE_SPEED * delta
+	var turn_distance: float = car.turn.get("distance", 0.0)
+	var on_turn := turn_distance > 0
+	var next_progress := maxf(0, car.progress - distance)
+	var next: Transform2D
+	if on_turn:
+		next = car.turn_curve.sample_baked_with_rotation(maxf(0, turn_distance - distance))
+	else:
+		if next_progress >= car.progress: return false
+		var lane: Dictionary = world._roads.network.sample_lane(car.edge, car.direction, next_progress)
+		var heading: Vector2 = lane.direction
+		var point: Vector2 = lane.position - heading.orthogonal() * world._roads.network.LANE_OFFSET * (1.0 - car.lane_mix)
+		var yaw: float = car.lane_yaw if car.lane_mix != 1.0 else 0.0
+		next = Transform2D(heading.angle() + yaw, point)
+		# Editing may have rebuilt the lane underneath a saved turn.
+		if not car.turn.is_empty() and point.distance_to(car.position) > distance + 1.0: return false
+	var angle := next.get_rotation()
+	if not _clear_cars(car, next.origin, angle, GAP, car.position, car.rotation, false): return false
+	for train in world._trains:
+		if not _crossing_body_clear(next.origin, angle, train, car): return false
+	if on_turn:
+		car.turn.distance = maxf(0, turn_distance - distance)
+	else:
+		car.turn = {}
+		car.plan = {}
+		car.progress = next_progress
+	car.pose()
+	car.speed = 0
+	car.waiting = false
+	car.wait_seconds = 0
+	car.refresh_visual()
+	return true
+
+
+func _crossing_body_clear(point: Vector2, angle: float, train: Node2D, car: Node2D = null) -> bool:
+	# A local recovery guard, evaluated only inside an occupied level crossing.
+	var axis: Vector2 = Vector2.from_angle(angle) * (car.body_half_length() - 8 if car != null else 8)
+	for vehicle in train.cars:
+		var center: Vector2 = vehicle.global_position
+		if center.distance_squared_to(point) > 80 * 80: continue
+		var along := Vector2.from_angle(vehicle.global_rotation) * 18
+		if Geometry2D.segment_intersects_segment(point - axis, point + axis, center - along, center + along) != null: return false
+		var gap := INF
+		for end in [point - axis, point + axis]: gap = minf(gap, Geometry2D.get_closest_point_to_segment(end, center - along, center + along).distance_to(end))
+		for end in [center - along, center + along]: gap = minf(gap, Geometry2D.get_closest_point_to_segment(end, point - axis, point + axis).distance_to(end))
+		if gap < TRAIN_BODY_HALF + CAR_BODY_HALF: return false
+	return true
+
+
+func nearest(point: Vector2, radius: float, car: Node2D = null) -> Dictionary:
+	var result: Dictionary = {}
+	var network = world._roads.network
+	var best := radius
+	for edge in network.edges.size():
+		var section: Dictionary = network.edges[edge]
+		var curve: Curve2D = network.curves[section.road]
+		var offset := clampf(_closest(curve, point), section.start, section.end)
+		for direction in [-1, 1]:
+			var progress: float = offset - section.start if direction > 0 else section.end - offset
+			var at: Dictionary = network.sample_lane(edge, direction, progress)
+			var gap: float = point.distance_to(at.position)
+			if car != null and Vector2.from_angle(car.rotation).dot(at.direction) < 0.5: continue
+			if gap <= best:
+				best = gap
+				result = {"edge": edge, "progress": progress, "road": section.road, "offset": offset, "direction": direction, "position": at.position, "rotation": at.direction.angle()}
+	return result
+
+
+func place(point: Vector2, radius: float, car: Node2D = null) -> Dictionary:
+	var result := nearest(point, radius)
+	if result.is_empty() or not clear_pose(car, result.position, result.rotation): return {}
+	for crossing in world._roads.crossings:
+		for port in crossing.roads:
+			if port.road == result.road and absf(port.offset - result.offset) < _crossing_reach(crossing, port): return {}
+	for node in world._roads.network.nodes:
+		if node.ports.size() > 2 and node.position.distance_to(result.position) < 48: return {}
+	return result
+
+
+func _bind(car: Node2D) -> void:
+	_end_pass(car)
+	_forget_right_of_way(car)
+	var at: Dictionary = world._roads.network.locate(car.road, car.offset, car.direction)
+	car.edge = at.get("edge", -1)
+	car.progress = at.get("progress", 0.0)
+	if car.edge < 0:
+		car.road = -1
+		car.stopped = true
+		car.turn = {}
+	car.plan = {}
+
+
+## Swings the car into the opposite lane of its road, facing the other way.
+## Refused inside a junction turn, off the road or when the other lane is occupied.
+func turn_around(car: Node2D) -> bool:
+	if car.road < 0 or not car.turn.is_empty() or _on_crossing(car): return false
+	var before := {"direction": car.direction, "position": car.position, "rotation": car.rotation, "edge": car.edge, "progress": car.progress}
+	car.direction = -car.direction
+	_bind(car)
+	car.pose()
+	if car.edge < 0 or not clear_pose(car, car.position, car.rotation, before.position, before.rotation):
+		car.direction = before.direction
+		_bind(car)
+		car.pose()
+		return false
+	car.speed = 0.0
+	car.waiting_stop = null
+	car.dwell_remaining = 0
+	car.refresh_visual()
+	return true
+
+
+## Whether a bus can drive from one stop to the other: the roads are connected and a bus
+## drives on them.
+func stops_connected(a: Node2D, b: Node2D) -> bool:
+	if a.road < 0 or b.road < 0: return false
+	var roads: Dictionary = _road_component(a.road)
+	if not roads.has(b.road): return false
+	return world._cars.any(func(car): return car.kind == "bus" and roads.has(car.road))
+
+
+## The roads joined to `start` through junctions and seams (cached until the network changes).
+func _road_component(start: int) -> Dictionary:
+	if _components.has(start): return _components[start]
+	var network = world._roads.network
+	var found := {start: true}
+	var queue: Array = [start]
+	while not queue.is_empty():
+		var road: int = queue.pop_back()
+		for node in network.nodes:
+			var touches := false
+			for port in node.ports:
+				if network.edges[port.edge].road == road: touches = true
+			if not touches: continue
+			for port in node.ports:
+				var other: int = network.edges[port.edge].road
+				if not found.has(other):
+					found[other] = true
+					queue.append(other)
+	_components[start] = found
+	return found
+
+
+func adopt_network() -> void:
+	_components.clear()
+	for feature in world._features:
+		if feature.kind == "bus_terminal": feature.rebind([])
+	_stops = world._features.filter(func(feature): return feature.kind == "bus_stop")
+	for stop in _stops: stop.rebind([])
+	var max_half := Car.HALF_LENGTH
+	for car in world._cars: max_half = maxf(max_half, car.body_half_length())
+	if max_half != _body_half:
+		_body_half = max_half
+		rebuild_crossing_blocks()
+	_paths = world._roads.paths.duplicate()
+	_owners.clear()
+	_passers.clear()
+	_arm_cache.clear()
+	_active_nodes.clear()
+	_turn_over_block.clear()
+	_last_give_up.clear()
+	for car in world._cars:
+		car.wait_seconds = 0
+		_forget_right_of_way(car)
+		car.waiting = false
+		car.crossing_retreat = false
+		_bind(car)
+		car.pose()
+		car.refresh_visual()
+		if not car.turn.is_empty():
+			var target: Dictionary = world._roads.network.locate(car.turn.road, car.turn.offset, car.turn.direction)
+			if not target.is_empty():
+				var edge: Dictionary = world._roads.network.edges[target.edge]
+				var node: int = edge.from if car.turn.direction > 0 else edge.to
+				_owners[node] = car
+	dirty = false
+
+
+func reconcile() -> void:
+	var paths: Array = world._roads.paths
+	for car in world._cars:
+		if car.road < 0: continue
+		var mapped: int = paths.find(_paths[car.road]) if car.road < _paths.size() else -1
+		var target := -1
+		if not car.turn.is_empty() and car.turn.road < _paths.size(): target = paths.find(_paths[car.turn.road])
+		if mapped >= 0 and (car.turn.is_empty() or target >= 0):
+			car.road = mapped
+			if not car.turn.is_empty(): car.turn.road = target
+		else:
+			var at := nearest(car.position, 5, car)
+			car.turn = {}
+			car.road = at.get("road", -1)
+			if not at.is_empty():
+				car.offset = at.offset
+				car.direction = at.direction
+			else: car.stopped = true
+		car.speed = 0
+	adopt_network()
+
+
+func remap_geometry(previous: Array) -> void:
+	var paths: Array = world._roads.paths
+	for car in world._cars:
+		if car.road < 0: continue
+		var survived: bool = car.road < _paths.size() and previous.has(_paths[car.road])
+		if not car.turn.is_empty():
+			survived = survived and car.turn.road < _paths.size() and previous.has(_paths[car.turn.road])
+		var mapped: Dictionary = world._roads.Geometry.remap(paths, _paths, car.road, car.offset, car.direction) if survived else nearest(car.position, 5, car)
+		if mapped.is_empty():
+			car.road = -1
+			car.stopped = true
+			car.turn = {}
+			continue
+		car.road = mapped.road
+		car.offset = mapped.offset
+		car.direction = mapped.direction
+		if not car.turn.is_empty():
+			var target: Dictionary = world._roads.Geometry.remap(paths, _paths, car.turn.road, car.turn.offset, car.turn.direction) if survived else {}
+			if not target.is_empty():
+				car.turn.road = target.road
+				car.turn.offset = target.offset
+				car.turn.direction = target.direction
+			else: car.turn = {}
+	_paths = paths.duplicate()
+	_arm_cache.clear()
+
+
+func _crossing_reach(crossing: Dictionary, port: Dictionary) -> float:
+	var at: Transform2D = world._roads.network.curves[port.road].sample_baked_with_rotation(port.offset)
+	var rail: Transform2D = crossing.track.global_transform * crossing.track.curve.sample_baked_with_rotation(crossing.track_offset)
+	var axis := at.x.rotated(-rail.get_rotation()).normalized()
+	# A rail-parallel gate meets the two lanes at different road offsets.
+	# Keep the whole body (including the outer front corner of a bus) behind it.
+	var lane_reach: float = (world._roads.network.LANE_OFFSET + CAR_BODY_HALF) * absf(axis.x) / CrossingGeometry.sine(axis)
+	return CrossingGeometry.approach(axis) + lane_reach + _body_half + 8
+
+
+func _on_crossing(car: Node2D) -> bool:
+	if _index_ok():
+		var turn_road: int = car.turn.get("road", -1) if not car.turn.is_empty() else -1
+		var near_blocks: Array = _blocks_by_road.get(car.road, _EMPTY) if turn_road < 0 or turn_road == car.road else _blocks_for(car.road, turn_road, -1)
+		var near_crossings: Array = _crossings_by_road.get(car.road, _EMPTY) if turn_road < 0 or turn_road == car.road else _crossings_for(car.road, turn_road, -1)
+		Stats.crossing_visits += near_blocks.size() + near_crossings.size()
+		for block in near_blocks:
+			if block.has("bounds") and not block.bounds.has_point(car.position): continue
+			if _in_block(car, block): return true
+		for crossing in near_crossings:
+			if car.position.distance_squared_to(crossing.position) > crossing.get("radius_sq", INF): continue
+			if _occupies(car, crossing): return true
+		return false
+	Stats.crossing_visits += _blocks.size() + world._roads.crossings.size()
+	for block in _blocks:
+		if block.has("bounds") and not block.bounds.has_point(car.position): continue
+		if _in_block(car, block): return true
+	for crossing in world._roads.crossings:
+		if car.position.distance_squared_to(crossing.position) > crossing.get("radius_sq", INF): continue
+		if _occupies(car, crossing): return true
+	return false
+
+
+func _occupies(car: Node2D, crossing: Dictionary) -> bool:
+	if not _uses_crossing(car, crossing, car.position): return false
+	var track = crossing.track
+	var at: float = _closest(track.curve, track.to_local(car.position))
+	var point: Vector2 = track.to_global(track.curve.sample_baked(at))
+	if world._streams.near_water(point, 19): return false
+	if world._features.any(func(feature): return feature.kind == "bridge" and feature.attached_track == track and absf(feature.dock_offset - at) <= feature.half_length): return false
+	return point.distance_to(car.position) < _rail_body_reach(car, track, at)
+
+
+func _rail_body_reach(car: Node2D, track: Node2D, offset: float) -> float:
+	var normal: Vector2 = track.global_transform.basis_xform(track.curve.sample_baked_with_rotation(offset).y).normalized()
+	var axis := Vector2.from_angle(car.global_rotation)
+	return TRAIN_BODY_HALF + car.body_half_length() * absf(axis.dot(normal)) + CAR_BODY_HALF * absf(axis.orthogonal().dot(normal))
+
+
+func _uses_crossing(car: Node2D, crossing: Dictionary, point: Vector2, target_road := -1) -> bool:
+	if car == null: return false
+	Stats.crossing_exact += 1
+	# Match a real road approach and its local arc, not a radius around rails.
+	# A pending turn may enter from another road; a folded/parallel leg may not.
+	for port in crossing.roads:
+		if port.road != car.road and port.road != car.turn.get("road", -1) and port.road != target_road: continue
+		var reach: float = port.reach if port.has("reach") else _crossing_reach(crossing, port)
+		# A match lies within 40 of the road, at most `reach` along it from the
+		# port; a chord never exceeds its arc, so farther points cannot match.
+		if port.has("at") and point.distance_squared_to(port.at) > pow(reach + 41, 2): continue
+		var curve: Curve2D = world._roads.network.curves[port.road]
+		var offset := _closest(curve, point)
+		var along: float = absf(offset - port.offset)
+		if curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1)):
+			along = minf(along, curve.get_baked_length() - along)
+		if along <= reach and curve.sample_baked(offset).distance_to(point) <= 40: return true
+	return false
+
+
+func _crossing_limit(car: Node2D, horizon := INF) -> float:
+	var nearest := INF
+	var visit: Array = _blocks_by_road.get(car.road, _EMPTY) if _index_ok() else _blocks
+	Stats.crossing_visits += visit.size()
+	for block in visit:
+		if block.road != car.road or _in_block(car, block): continue
+		var offset := _block_offset(car.offset, block)
+		var entry: float = block.start if car.direction > 0 else block.end
+		var ahead: float = (entry - offset) * car.direction
+		if block.closed: ahead = fposmod(ahead, block.length)
+		if ahead < -0.01 or ahead > horizon: continue
+		if _block_closed(block, car.direction, car): nearest = minf(nearest, maxf(0, ahead))
+	return nearest if is_finite(nearest) else -1.0
+
+
+func rebuild_crossing_blocks() -> void:
+	_blocks_serial += 1
+	_blocks.clear()
+	_turn_over_block.clear()
+	var network = world._roads.network
+	for road in network.curves.size():
+		var curve: Curve2D = network.curves[road]
+		var intervals: Array = []
+		var length := curve.get_baked_length()
+		var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
+		for crossing in world._roads.crossings:
+			for port in crossing.roads:
+				if port.road != road: continue
+				var reach := _crossing_reach(crossing, port)
+				# Static per layout; lets traffic skip far points cheaply.
+				port.reach = reach
+				port.at = curve.sample_baked(port.offset)
+				intervals.append({"road": road, "start": port.offset - reach, "end": port.offset + reach,
+					"crossings": [crossing], "closed": closed, "length": length})
+		intervals.sort_custom(func(a, b): return a.start < b.start)
+		var merged: Array = []
+		for interval in intervals:
+			# A gap must fit a whole waiting car with some margin.
+			if not merged.is_empty() and interval.start <= merged[-1].end + _body_half * 2 + 8:
+				merged[-1].end = maxf(merged[-1].end, interval.end)
+				merged[-1].crossings.append_array(interval.crossings)
+			else: merged.append(interval)
+		if closed and merged.size() > 1 and merged[-1].end + _body_half * 2 + 8 >= merged[0].start + length:
+			merged[-1].end = merged[0].end + length
+			merged[-1].crossings.append_array(merged[0].crossings)
+			merged.pop_front()
+		for block in merged: block.bounds = _block_bounds(curve, block)
+		_blocks.append_array(merged)
+	# No port of a crossing can match a point beyond this radius (see
+	# _uses_crossing), so callers skip far crossings without a call.
+	for crossing in world._roads.crossings:
+		var radius := 0.0
+		for port in crossing.roads:
+			if not port.has("reach"):
+				radius = INF
+				break
+			radius = maxf(radius, crossing.position.distance_to(port.at) + port.reach + 41)
+		crossing.radius_sq = radius * radius
+	_build_crossing_index()
+
+
+## Blocks and crossings by road, in the order of the full lists, so a search
+## visits only those of the roads a car is on. Rebuilt with the blocks.
+func _build_crossing_index() -> void:
+	_blocks_by_road.clear()
+	_crossings_by_road.clear()
+	_union_cache.clear()
+	for i in _blocks.size():
+		var block: Dictionary = _blocks[i]
+		block.order = i
+		if not _blocks_by_road.has(block.road): _blocks_by_road[block.road] = []
+		_blocks_by_road[block.road].append(block)
+	var crossings: Array = world._roads.crossings
+	for i in crossings.size():
+		var crossing: Dictionary = crossings[i]
+		crossing.order = i
+		var seen: Dictionary = {}
+		for port in crossing.roads:
+			if seen.has(port.road): continue
+			seen[port.road] = true
+			if not _crossings_by_road.has(port.road): _crossings_by_road[port.road] = []
+			_crossings_by_road[port.road].append(crossing)
+	_index_serial = _blocks_serial
+	_index_blocks = _blocks.size()
+	_index_crossings = crossings.size()
+
+
+## The index describes the lists as they are now (and was not switched off).
+func _index_ok() -> bool:
+	return idx_crossings and _index_serial == _blocks_serial and _index_blocks == _blocks.size() and _index_crossings == world._roads.crossings.size()
+
+
+func _blocks_for(a: int, b: int, c: int) -> Array:
+	return _road_union(a, b, c, _blocks_by_road, 0)
+
+
+func _crossings_for(a: int, b: int, c: int) -> Array:
+	return _road_union(a, b, c, _crossings_by_road, 1)
+
+
+## Entries of up to three roads, once each, in the order of the full list.
+func _road_union(a: int, b: int, c: int, by_road: Dictionary, kind: int) -> Array:
+	_roads_scratch.clear()
+	if a >= 0: _roads_scratch.append(a)
+	if b >= 0 and b != a: _roads_scratch.append(b)
+	if c >= 0 and c != a and c != b: _roads_scratch.append(c)
+	var count := _roads_scratch.size()
+	if count == 0: return _EMPTY
+	if count == 1: return by_road.get(_roads_scratch[0], _EMPTY)
+	_roads_scratch.sort()
+	var key := Vector3i(_roads_scratch[0], _roads_scratch[1], _roads_scratch[2] if count > 2 else -1) * 2 + Vector3i(kind, kind, kind)
+	if _union_cache.has(key): return _union_cache[key]
+	var seen: Dictionary = {}
+	var merged: Array = []
+	for road in _roads_scratch:
+		for entry in by_road.get(road, _EMPTY):
+			if seen.has(entry.order): continue
+			seen[entry.order] = true
+			merged.append(entry)
+	merged.sort_custom(func(x, y): return x.order < y.order)
+	_union_cache[key] = merged
+	return merged
+
+
+func _block_bounds(curve: Curve2D, block: Dictionary) -> Rect2:
+	# Every point of the block's road section, grown by the 40-unit lane test
+	# plus the sampling step, so only cars near the section are examined.
+	var low: float = block.start if block.closed else maxf(0, block.start)
+	var high: float = block.end if block.closed else minf(block.length, block.end)
+	var at := low
+	var bounds := Rect2(curve.sample_baked(fposmod(low, block.length) if block.closed else low), Vector2.ZERO)
+	while at < high:
+		at = minf(high, at + 8)
+		bounds = bounds.expand(curve.sample_baked(fposmod(at, block.length) if block.closed else at))
+	return bounds.grow(48)
+
+
+func _block_offset(offset: float, block: Dictionary) -> float:
+	if not block.closed: return offset
+	# Unwrap around the middle of this block, including a road-loop seam.
+	return (block.start + block.end) * 0.5 + wrapf(offset - (block.start + block.end) * 0.5, -block.length * 0.5, block.length * 0.5)
+
+
+func _in_block(car: Node2D, block: Dictionary) -> bool:
+	if car.road != block.road and (car.turn.is_empty() or car.turn.road != block.road): return false
+	if block.has("bounds") and not block.bounds.has_point(car.position): return false
+	Stats.crossing_exact += 1
+	var curve: Curve2D = world._roads.network.curves[block.road]
+	var offset := _block_offset(_closest(curve, car.position), block)
+	if curve.sample_baked(fposmod(offset, block.length) if block.closed else offset).distance_to(car.position) > 40: return false
+	return offset > block.start + 8 and offset < block.end - 8
+
+
+func _block_closed(block: Dictionary, direction: int, car: Node2D) -> bool:
+	for crossing in block.crossings:
+		if _closed(crossing): return true
+	# Do not queue on the railway when the exit lane is occupied.
+	# The exit pose belongs to the layout, so blocks remember it per direction.
+	if not block.has("exits"): block.exits = {}
+	if not block.exits.has(direction):
+		var offset: float = block.end if direction > 0 else block.start
+		if block.closed: offset = fposmod(offset, block.length)
+		var at: Dictionary = world._roads.network.locate(block.road, offset, direction)
+		block.exits[direction] = {} if at.is_empty() else world._roads.network.sample_lane(at.edge, direction, at.progress)
+	var pose: Dictionary = block.exits[direction]
+	if pose.is_empty(): return false
+	return not clear_pose(car, pose.position, pose.direction.angle())
+
+
+func _closed(crossing: Dictionary) -> bool:
+	if _closed_memo == null: return _closed_now(crossing)
+	if not _closed_memo.has(crossing.feature): _closed_memo[crossing.feature] = _closed_now(crossing)
+	return _closed_memo[crossing.feature]
+
+
+func _closed_now(crossing: Dictionary) -> bool:
+	if crossing.feature.approaching or crossing.feature.barrier > 0.01: return true
+	for train in world._trains:
+		if train.is_stopped(): continue
+		# Once admitted, cars reserve the group and incoming trains yield.
+		# Looking a whole block traversal ahead starves cars on small loops.
+		if train.distance_ahead_to(world._network, crossing.track, crossing.track_offset, 200) >= 0: return true
+	return false
+
+
+func _turn_blocked(car: Node2D, plan: Dictionary = {}) -> bool:
+	if _on_crossing(car): return false
+	if plan.is_empty(): plan = car.plan
+	var near_blocks: Array = _blocks
+	var near_crossings: Array = world._roads.crossings
+	if _index_ok():
+		near_blocks = _blocks_for(car.road, plan.road, -1)
+		near_crossings = _crossings_for(car.road, plan.road, car.turn.get("road", -1))
+	# The turn's curve is built only for a closed block or crossing near it.
+	var curve: Curve2D = null
+	for block in near_blocks:
+		if block.road != car.road and block.road != plan.road: continue
+		# Whether the turn runs through the block first: remembered geometry,
+		# cheaper than asking whether the block is closed.
+		var key := [plan.points, block.road, block.start, block.end]
+		if not _turn_over_block.has(key):
+			if _turn_over_block.size() >= 256: _turn_over_block.clear()
+			if curve == null: curve = Car.curve_from(plan.points)
+			var road: Curve2D = world._roads.network.curves[block.road]
+			var over := false
+			for i in 9:
+				var point := curve.sample_baked(curve.get_baked_length() * i / 8.0)
+				var offset := _block_offset(_closest(road, point), block)
+				if offset > block.start and offset < block.end and road.sample_baked(fposmod(offset, block.length) if block.closed else offset).distance_to(point) < 40:
+					over = true
+					break
+			_turn_over_block[key] = over
+		if _turn_over_block[key] and _block_closed(block, plan.direction, car): return true
+	for crossing in near_crossings:
+		if not _closed(crossing): continue
+		if curve == null: curve = Car.curve_from(plan.points)
+		for i in 9:
+			var point := curve.sample_baked(curve.get_baked_length() * i / 8.0)
+			if point.distance_to(crossing.position) < 45 and _uses_crossing(car, crossing, point, plan.road): return true
+	return false
+
+
+func train_crossing_limit(train: Node2D) -> float:
+	if world._cars.is_empty() or world._roads.crossings.is_empty(): return -1
+	var nearest := INF
+	# Normally cars yield. Only a car already admitted to a crossing group
+	# can hold an incoming train briefly, until the road corridor is clear.
+	var presence := _crossing_presence()
+	for index in _blocks.size():
+		if not presence.held[index]: continue
+		var block: Dictionary = _blocks[index]
+		# A train already spanning this group must be allowed to finish,
+		# subject to an occupied road crossing below.
+		var occupying := false
+		for crossing in block.crossings:
+			occupying = occupying or _train_spans(train, crossing)
+		if occupying: continue
+		for crossing in block.crossings:
+			var distance := _train_distance(train, crossing.track, crossing.track_offset)
+			if distance >= 0: nearest = minf(nearest, maxf(0, distance - 60))
+	for occupant in presence.occupants:
+		var distance := _train_distance(train, occupant[0].track, occupant[1])
+		if distance >= 0: nearest = minf(nearest, maxf(0, distance - 60))
+	return nearest if is_finite(nearest) else -1.0
+
+
+func _crossing_presence() -> Dictionary:
+	if _index_ok(): return _crossing_presence_indexed()
+	# Crossing groups holding a car and cars standing on level crossings with
+	# their rail offset. Identical for every train until a car moves or turns.
+	var key: Array = [Engine.get_process_frames(), _blocks_serial, world._roads.crossings.size()]
+	for car in world._cars: key.append([car, car.position, car.rotation, car.road, car.turn.get("road", -1)])
+	if key == _presence_key: return _presence
+	_presence_key = key
+	Stats.crossing_visits += (_blocks.size() + world._roads.crossings.size()) * world._cars.size()
+	var held: Array[bool] = []
+	for block in _blocks:
+		var holding := false
+		for car in world._cars:
+			if block.bounds.has_point(car.position) and _in_block(car, block):
+				holding = true
+				break
+		held.append(holding)
+	var occupants: Array = []
+	for crossing in world._roads.crossings:
+		for car in world._cars:
+			if car.position.distance_squared_to(crossing.position) > crossing.get("radius_sq", INF): continue
+			if not _occupies(car, crossing): continue
+			occupants.append([crossing, _closest(crossing.track.curve, crossing.track.to_local(car.position))])
+	_presence = {"held": held, "occupants": occupants}
+	return _presence
+
+
+## What decides a car's presence on a crossing, compared with the last answer
+## without building anything: a car moved from outside the traffic step (drag,
+## parking, loading a world) changes it, so the answer is never stale.
+func _presence_signature_same(cars: Array) -> bool:
+	var floats := _presence_floats
+	var ids := _presence_ids
+	if ids.size() != cars.size(): return false
+	for i in cars.size():
+		var car = cars[i]
+		var at := i * 5
+		if ids[i] != car.get_instance_id() or floats[at] != car.position.x or floats[at + 1] != car.position.y or floats[at + 2] != car.rotation or floats[at + 3] != car.road or floats[at + 4] != car.turn.get("road", -1): return false
+	return true
+
+
+func _store_presence_signature(cars: Array) -> void:
+	_presence_ids.resize(cars.size())
+	_presence_floats.resize(cars.size() * 5)
+	for i in cars.size():
+		var car = cars[i]
+		var at := i * 5
+		_presence_ids[i] = car.get_instance_id()
+		_presence_floats[at] = car.position.x
+		_presence_floats[at + 1] = car.position.y
+		_presence_floats[at + 2] = car.rotation
+		_presence_floats[at + 3] = car.road
+		_presence_floats[at + 4] = car.turn.get("road", -1)
+
+
+## The same answer without the whole-world scans or the cache key: each car looks
+## only at the crossing groups and crossings of its own road (and the road it is
+## turning into). Occupants keep the order of the scan (crossing, then car).
+func _crossing_presence_indexed() -> Dictionary:
+	var frame := Engine.get_process_frames()
+	var cars: Array = world._cars
+	if _presence_frame == frame and _presence_serial == _blocks_serial and _presence_crossings == world._roads.crossings.size() and _presence_cars == cars.size() and _presence_signature_same(cars): return _presence
+	_presence_frame = frame
+	_presence_serial = _blocks_serial
+	_presence_crossings = world._roads.crossings.size()
+	_presence_cars = cars.size()
+	_store_presence_signature(cars)
+	var held: Array[bool] = []
+	held.resize(_blocks.size())
+	held.fill(false)
+	var found: Array = []
+	for i in cars.size():
+		var car = cars[i]
+		var turn_road: int = car.turn.get("road", -1)
+		var near_blocks: Array = _blocks_for(car.road, turn_road, -1)
+		var near_crossings: Array = _crossings_for(car.road, turn_road, -1)
+		Stats.crossing_visits += near_blocks.size() + near_crossings.size()
+		for block in near_blocks:
+			if block.bounds.has_point(car.position) and _in_block(car, block): held[block.order] = true
+		for crossing in near_crossings:
+			if car.position.distance_squared_to(crossing.position) > crossing.get("radius_sq", INF): continue
+			if not _occupies(car, crossing): continue
+			found.append([crossing.order, i, crossing, _closest(crossing.track.curve, crossing.track.to_local(car.position))])
+	found.sort_custom(func(a, b): return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
+	var occupants: Array = []
+	for entry in found: occupants.append([entry[2], entry[3]])
+	_presence = {"held": held, "occupants": occupants}
+	return _presence
+
+
+func _train_spans(train: Node2D, crossing: Dictionary) -> bool:
+	for at in train.car_locations():
+		if at.track != crossing.track: continue
+		var gap: float = absf(at.offset - crossing.track_offset)
+		if at.track.closed: gap = minf(gap, at.track.length() - gap)
+		if gap < 72: return true
+	return false
+
+
+func _train_distance(train: Node2D, target: Node2D, offset: float) -> float:
+	return train.distance_ahead_to(world._network, target, offset, 250)
+
+
+func _closest(curve: Curve2D, point: Vector2) -> float:
+	Stats.closest_offset += 1
+	return curve.get_closest_offset(point)

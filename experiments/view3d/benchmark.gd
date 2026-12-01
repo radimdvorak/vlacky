@@ -1,0 +1,129 @@
+extends SceneTree
+const Comparison := preload("res://experiments/view3d/comparison.gd")
+const Store := preload("res://scripts/world_store.gd")
+
+func _initialize() -> void: run.call_deferred()
+
+func run() -> void:
+	var comparison := Comparison.new()
+	var requested_profiles: Array[String] = []
+	var fixed_step := false
+	var arguments := OS.get_cmdline_user_args()
+	for argument_index in arguments.size():
+		var arg: String = arguments[argument_index]
+		if arg == "--fixed-step": fixed_step = true
+		if arg.begins_with("--fixture="): comparison.fixture = arg.trim_prefix("--fixture=")
+		if arg.begins_with("--world="):
+			var stored := Store.load_world(arg.trim_prefix("--world="))
+			if stored.status != "loaded":
+				push_error("Unable to load the supplied world: " + stored.status)
+				comparison.free()
+				quit(1)
+				return
+			comparison.supplied_world = stored.data
+		if arg == "--close-tune":
+			requested_profiles.append("close_tune")
+			comparison.profile = ""
+			comparison.profile_label = "close_tune"
+			comparison.close_tune_cases = true
+			comparison.hlod_groves = true
+			comparison.game_ui = true
+		if arg == "--scene-breakdown":
+			requested_profiles.append("scene_breakdown")
+			comparison.profile = ""
+			comparison.profile_label = "scene_breakdown"
+			comparison.scene_breakdown_cases = true
+			comparison.hlod_groves = true
+			comparison.game_ui = true
+		if arg.begins_with("--capture="): comparison.close_tune_capture = arg.trim_prefix("--capture=")
+		if arg in ["--render-cost", "--render-cost-trees"]:
+			requested_profiles.append("render_cost")
+			comparison.profile = "tablet"
+			comparison.profile_label = "render_cost"
+			comparison.camera_cases = true
+			comparison.render_cost_cases = true
+			comparison.tree_kinds_only = arg == "--render-cost-trees"
+			comparison.game_ui = true
+		if arg == "--gpu-cost":
+			requested_profiles.append("gpu_cost")
+			comparison.profile = "tablet"
+			comparison.profile_label = "gpu_cost"
+			comparison.camera_cases = true
+			comparison.render_cost_cases = true
+			comparison.gpu_cost_cases = true
+			comparison.game_ui = true
+		if arg == "--camera":
+			requested_profiles.append("camera")
+			comparison.profile = "tablet"
+			comparison.profile_label = "camera"
+			comparison.camera_cases = true
+			comparison.game_ui = true
+		if arg in ["--cpu-cost", "--profile=cpu_cost"] or (arg == "--profile" and argument_index + 1 < arguments.size() and arguments[argument_index + 1] == "cpu_cost"):
+			requested_profiles.append("cpu_cost")
+			comparison.profile = "tablet"
+			comparison.profile_label = "cpu_cost"
+			comparison.camera_cases = true
+			comparison.cpu_cost_cases = true
+			comparison.game_ui = true
+		if arg == "--models":
+			requested_profiles.append("models")
+			comparison.profile = "tablet"
+			comparison.profile_label = "models"
+			comparison.model_cases = true
+			comparison.game_ui = true
+		if arg == "--model-lod":
+			requested_profiles.append("model_lod")
+			comparison.profile = "tablet"
+			comparison.profile_label = "model_lod"
+			comparison.model_cases = true
+			comparison.model_lod_cases = true
+			comparison.game_ui = true
+		if arg == "--model-lod-tune":
+			requested_profiles.append("model_lod_tune")
+			comparison.profile = "tablet"
+			comparison.profile_label = "model_lod_tune"
+			comparison.model_cases = true
+			comparison.model_lod_cases = true
+			comparison.model_lod_focus = true
+			comparison.game_ui = true
+		if arg in ["--gameplay-boat-live", "--gameplay-boat-view", "--gameplay-piers", "--gameplay-boat-streams"]:
+			requested_profiles.append(arg.trim_prefix("--"))
+			comparison.profile = ""
+			comparison.profile_label = arg.trim_prefix("--").replace("-", "_")
+			comparison.game_ui = true
+			if arg == "--gameplay-boat-streams":
+				comparison.stream_boat_cases = true
+				comparison.measure_seconds = 8.0
+			else:
+				comparison.live_boat_cases = true
+				comparison.live_boat_views = arg != "--gameplay-boat-live"
+				comparison.measure_seconds = 4.0 if arg == "--gameplay-boat-view" else 12.0
+		if arg.begins_with("--seconds="): comparison.measure_seconds = float(arg.trim_prefix("--seconds="))
+		if arg.begins_with("--fixed-factor="): comparison.fixed_render_factor = float(arg.trim_prefix("--fixed-factor="))
+		if arg == "--uncapped": comparison.uncapped_frames = true
+	var unique_profiles: Array[String] = []
+	for name in requested_profiles:
+		if name not in unique_profiles: unique_profiles.append(name)
+	if unique_profiles.size() > 1:
+		push_error("Choose only one comparison profile: " + ", ".join(unique_profiles))
+		comparison.free()
+		quit(1)
+		return
+	if fixed_step and (unique_profiles.has("close_tune") or unique_profiles.has("cpu_cost")):
+		push_error("--close-tune and --cpu-cost measure real time and cannot be combined with --fixed-step")
+		comparison.free()
+		quit(1)
+		return
+	if fixed_step: comparison.clock = "fixed"
+	root.add_child(comparison)
+	var report := await comparison.run()
+	if report.is_empty():
+		quit(1)
+		return
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--report="):
+			var file := FileAccess.open(arg.trim_prefix("--report="), FileAccess.WRITE)
+			file.store_string(JSON.stringify(report, "\t"))
+	comparison.queue_free()
+	print("PC frame comparison complete")
+	quit()

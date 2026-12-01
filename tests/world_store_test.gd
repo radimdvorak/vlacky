@@ -1,0 +1,1085 @@
+extends SceneTree
+## Ukládání používá výhradně vlastní dočasný adresář, nikdy skutečný user:// svět.
+
+const Main := preload("res://scripts/main.gd")
+const TestSupport := preload("res://tests/test_support.gd")
+const Store := Main.WorldStore
+const Action := Main.Toolbar.Action
+
+var _world: Main
+var _directory: String
+var _checks := 0
+var _failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--close-probe="):
+			await _close_probe(argument.trim_prefix("--close-probe="))
+			return
+	_directory = OS.get_environment("TEMP").path_join("vlacky-save-test-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	if DirAccess.make_dir_absolute(_directory) != OK:
+		push_error("Cannot create isolated save test directory")
+		quit(1)
+		return
+	var path := _directory.path_join("world.json")
+	_check(Store.load_world(path).status == "missing", "Missing save starts fresh")
+	await _fresh_world(path)
+	_line(Vector2(200, 430), Vector2(750, 430))
+	_line(Vector2(900, 430), Vector2(1150, 430))
+	await _place_train(Vector2(550, 430))
+	await _place_train(Vector2(1120, 430))
+	await _click_tool(Action.TRACK)
+	_line(Vector2(750, 430), Vector2(900, 430))
+	var loop: Array = []
+	for i in 33:
+		loop.append(Vector2(650, 200) + Vector2.from_angle(i * TAU / 32) * 100)
+	_stroke(loop)
+	var loop_track = _world._tracks[-1]
+	await _place_train(loop_track.curve.sample_baked(25))
+	_world._trains[-1]._dir = -1.0
+	await TestSupport.select_station(self, _world)
+	_stroke([Vector2(400, 320)])
+	TestSupport.settle_animations(self)
+	if not _check(_world._trains.size() == 3 and _world._station != null and _world._cargo.size() == 5, "Build connected routes, wrapped loop train and station"):
+		await _finish()
+		return
+	var first = _world._trains[0]
+	_stroke([_world._cargo[0].global_position, first.cars[1].global_position])
+	_check(first.cars[1].load_item == _world._cargo[0], "Load wagon before save")
+	_check(_world._cargo[0].saved_position().is_zero_approx(), "Cargo snapshot uses destination during snap animation")
+	_stroke([_world._cargo[1].global_position, Vector2(850, 550)])
+	first.rebind_track(first.track, first._head, true)
+	var short_curve := Curve2D.new()
+	short_curve.bake_interval = 4
+	short_curve.add_point(Vector2(100, 100))
+	short_curve.add_point(Vector2(220, 100))
+	var short_track = _add_curve(short_curve)
+	var compressed := Main.Train.new()
+	compressed.setup(short_track, Color("8e5ea2"), 3)
+	compressed.restore_parked(0, -1, 1, 40)
+	_world._train_layer.add_child(compressed)
+	_world._trains.append(compressed)
+	compressed.set_process(false)
+	_world._color_i += 1
+	var bezier := Curve2D.new()
+	bezier.bake_interval = 4
+	bezier.add_point(Vector2(900, 150), Vector2.ZERO, Vector2(40, -80))
+	bezier.add_point(Vector2(1100, 250), Vector2(-40, -90))
+	_add_curve(bezier)
+	_world._pan_world(Vector2(111, -65))
+	_world._zoom_at(Vector2(680, 300), 1.45)
+	_world._station.automatic_departure = true
+	_world._set_season("autumn")
+	_world._set_weather("rain")
+	_world._set_evening(true)
+	_world._set_appearance("dark")
+	_world._set_music(false)
+	_world._soundscape.set_volume(0.23)
+	_world._toolbar.activate(Action.BATTERY)
+	_check(_world.battery_saver and Engine.max_fps == 30 and _world._toolbar._buttons[Action.BATTERY].selected, "Battery saver button caps frames at 30 and shows as selected")
+	_world._toolbar.activate(Action.BATTERY)
+	_check(not _world.battery_saver and Engine.max_fps == 0 and not _world._toolbar._buttons[Action.BATTERY].selected, "Battery saver turns off again")
+	_world._toolbar.activate(Action.BATTERY)
+	_world._roads.paths = [PackedVector2Array([Vector2(200, -150), Vector2(1000, -150)]), PackedVector2Array([Vector2(600, -250), Vector2(600, -50)])]
+	_world._roads.refresh()
+	_world._traffic.set_process(false)
+	_world._place_car(Vector2(400, -137))
+	var saved_car = _world._cars[0]
+	for i in 360:
+		_world._traffic.step(1.0 / 60)
+		if not saved_car.turn.is_empty() and saved_car.turn.distance > 8: break
+	var expected := Store.capture(_world)
+	expected.landscape = [[-4, 5, "forest"], [7, -9, "field"]]
+	_world._landscape.cells = {Vector2i(-4, 5): "forest", Vector2i(7, -9): "field"}
+	_check(Store.validate(expected), "Complex completed world validates")
+	_check(expected.tracks.size() == 4 and _world._track_layer.get_child_count() > 4, "Snapshot excludes hidden history paths")
+	_check(expected.cargo[0].parent == "wagon" and expected.cargo[1].parent == "ground" and expected.cargo[2].parent == "station", "Snapshot retains all cargo parent types")
+	_check(_world._save_world() == OK and FileAccess.file_exists(path), "Save creates primary JSON file")
+	_check(Store.load_world(path).status == "loaded", "Written JSON can be read and validated")
+	var pose := _poses()
+	TestSupport.settle_animations(self)
+	await _screenshot("before")
+	await _fresh_world(path)
+	var actual := Store.capture(_world)
+	_check(not actual.music_enabled and not _world._soundscape.enabled and _world._toolbar._music.icon_action == Action.MUSIC_OFF, "Actual JSON restart preserves disabled music preference and crossed-out note")
+	_check(is_equal_approx(actual.music_volume, 0.23) and is_equal_approx(_world._soundscape.volume, 0.23), "Actual JSON restart restores independent music volume")
+	var old_volume := expected.duplicate(true)
+	old_volume.version = 21
+	old_volume.erase("music_volume")
+	old_volume = Store._upgrade(old_volume)
+	_check(Store.validate(old_volume) and old_volume.music_volume == Main.Soundscape.DEFAULT_VOLUME, "Older saves retain previous listening level through default volume")
+	for value in [-0.1, 1.1, "loud"]:
+		var invalid_volume := expected.duplicate(true)
+		invalid_volume.music_volume = value
+		_check(not Store.validate(invalid_volume), "Out-of-range or malformed music volume is rejected")
+	_check(actual.battery_saver and _world.battery_saver and Engine.max_fps == 30 and _world._toolbar._buttons[Action.BATTERY].selected, "Actual JSON restart keeps the battery saver")
+	var old_battery := expected.duplicate(true)
+	old_battery.erase("battery_saver")
+	_check(Store.validate(old_battery), "Saves without the battery saver remain valid")
+	var invalid_battery := expected.duplicate(true)
+	invalid_battery.battery_saver = "yes"
+	_check(not Store.validate(invalid_battery), "Battery saver rejects non-boolean save values")
+	Engine.max_fps = 0  # Remaining checks need not wait for capped frames.
+	var old_music := expected.duplicate(true)
+	old_music.version = 16
+	old_music.erase("music_enabled")
+	old_music = Store._upgrade(old_music)
+	_check(Store.validate(old_music) and old_music.music_enabled, "Version-sixteen save receives default music preference without changing scene")
+	var invalid_music := expected.duplicate(true)
+	invalid_music.music_enabled = "on"
+	_check(not Store.validate(invalid_music), "Music preference rejects non-boolean save values")
+	_check(_world._cars.size() == 1 and _world._cars[0].position.distance_to(Vector2(expected.cars[0].position[0], expected.cars[0].position[1])) < 0.01 and not _world._cars[0].turn.is_empty(), "Actual restart restores car at exact position midway through junction turn")
+	var parked_car: Vector2 = _world._cars[0].position
+	_world._traffic.step(0.25)
+	_check(_world._cars[0].stopped and _world._cars[0].position == parked_car, "Loaded cars wait for tap without losing pending turn")
+	_check(_same(actual.roads, expected.roads) and _world._roads.network.nodes.any(func(node): return node.ports.size() == 4), "Actual restart restores roads and rebuilds connected two-way junction graph")
+	_check(_world._tracks.size() == 4 and _world._trains.size() == 4 and _world._cargo.size() == 5, "Restart restores all active objects")
+	_check(Store.encode(actual.tracks) == Store.encode(expected.tracks), "Restart preserves exact curves, handles and closed flags without smoothing")
+	_check(_same(actual.trains, expected.trains), "Restart preserves wagon counts, spacing, orientation, direction, head and colors")
+	_check(_same(actual.stations, expected.stations) and _same(actual.cargo, expected.cargo), "Restart restores station binding and local cargo positions")
+	_check(_world._station.automatic_departure, "Restart preserves automatic station mode while keeping loaded trains parked")
+	var old_station_sizes := expected.duplicate(true)
+	old_station_sizes.version = 12
+	for record in old_station_sizes.stations: record.erase("small")
+	old_station_sizes = Store._upgrade(old_station_sizes)
+	_check(Store.validate(old_station_sizes) and old_station_sizes.stations.all(func(record): return record.small == false), "Version-twelve stations migrate to original large size")
+	var small_station_data := expected.duplicate(true)
+	small_station_data.stations[0].small = true
+	var station_sizes_path := _directory.path_join("small-station.json")
+	_check(Store.save_world(station_sizes_path, small_station_data) == OK and Store.load_world(station_sizes_path).data.stations[0].small, "Actual JSON preserves small station size")
+	small_station_data.stations[0].small = "small"
+	_check(not Store.validate(small_station_data), "Station size flag rejects invalid type")
+	var house_data := expected.duplicate(true)
+	var road_data := expected.duplicate(true)
+	var old_cars := expected.duplicate(true)
+	old_cars.version = 15
+	old_cars.erase("cars")
+	old_cars = Store._upgrade(old_cars)
+	_check(Store.validate(old_cars) and old_cars.cars.is_empty() and _same(old_cars.roads, expected.roads), "Version-fifteen worlds keep roads and gain no cars during migration")
+	for random_seed in [100000001, 2147483646, 2147483647]:
+		var seeded_car := expected.duplicate(true)
+		seeded_car.cars[0].choice = random_seed
+		var seed_path := _directory.path_join("car-seed.json")
+		var saved := Store.save_world(seed_path, seeded_car) == OK
+		var restored := Store.load_world(seed_path)
+		_check(saved and restored.status == "loaded" and restored.data.cars[0].choice == random_seed, "Actual JSON round trip preserves full-range car random seed")
+	for bad_car in [{"road": 999}, {"offset": 999999}, {"direction": 0}, {"color": [2, 0, 0, 1]}, {"turn": {"distance": 2}}, {"position": ["bad", 2]}, {"choice": -1}, {"choice": 1.5}, {"choice": 2147483648}]:
+		var invalid_car := expected.duplicate(true)
+		invalid_car.cars[0].merge(bad_car, true)
+		_check(not Store.validate(invalid_car), "Malformed car state and dangling road references are rejected")
+	road_data.roads = [[[200, 300], [1100, 300]], [[600, 150], [600, 550]]]
+	var road_path := _directory.path_join("roads.json")
+	_check(Store.save_world(road_path, road_data) == OK and _same(Store.load_world(road_path).data.roads, road_data.roads), "Actual JSON round trip preserves intersecting roads without graph proxies")
+	var old_roads := expected.duplicate(true)
+	old_roads.version = 14
+	old_roads.erase("roads")
+	old_roads = Store._upgrade(old_roads)
+	_check(Store.validate(old_roads) and old_roads.roads.is_empty(), "Version-fourteen worlds gain no roads during migration")
+	for invalid_roads in [null, [[[0, 0]]], [[[0, 0], ["bad", 2]]], [[[0, 0], [300000, 0]]], [[[0, 0], [0, 0]]]]:
+		road_data.roads = invalid_roads
+		_check(not Store.validate(road_data), "Malformed, degenerate or oversized road geometry is rejected")
+	var water_data := expected.duplicate(true)
+	water_data.streams = [[[700, -150], [700, 230], [720, 560]]]
+	var water_path := _directory.path_join("streams.json")
+	_check(Store.save_world(water_path, water_data) == OK and _same(Store.load_world(water_path).data.streams, water_data.streams), "Actual JSON round trip preserves stream geometry")
+	var old_water := expected.duplicate(true)
+	old_water.version = 13
+	old_water.erase("streams")
+	old_water = Store._upgrade(old_water)
+	_check(Store.validate(old_water) and old_water.streams.is_empty(), "Version-thirteen worlds acquire no new water during migration")
+	water_data.streams = [[[0, 0]]]
+	_check(not Store.validate(water_data), "Single-point water path is rejected")
+	water_data.streams = [[[0, 0], ["bad", 10]]]
+	_check(not Store.validate(water_data), "Malformed water coordinates are rejected")
+	water_data.streams = [[[0, 0], [300000, 0]]]
+	_check(not Store.validate(water_data), "Water geometry has a bounded total length")
+	for kind in Main.RailFeature.HouseArt.KINDS:
+		house_data.features.append({"kind": kind, "position": [-345, 230], "rotation": 0.63, "track": -1, "offset": 0, "length": 80})
+	var house_path := _directory.path_join("houses.json")
+	_check(Store.save_world(house_path, house_data) == OK, "House variants write to isolated JSON file")
+	var houses_reload := Store.load_world(house_path)
+	_check(is_equal_approx(houses_reload.data.features[-1].rotation, 0.63), "Actual JSON round trip preserves house rotation")
+	_check(houses_reload.status == "loaded" and houses_reload.data.features.slice(-3).map(func(record): return record.kind) == ["cottage", "townhouse", "farm"] and _same(houses_reload.data.features[-1].position, [-345, 230]), "Actual JSON round trip preserves house variants and signed coordinates")
+	var legacy_houses := expected.duplicate(true)
+	legacy_houses.version = 11
+	legacy_houses = Store._upgrade(legacy_houses)
+	_check(Store.validate(legacy_houses) and _same(legacy_houses.features, expected.features), "Version-eleven worlds upgrade without adding or changing scenery")
+	house_data.features[-1].kind = "unknown-building"
+	_check(not Store.validate(house_data), "Unknown house or scenery type is rejected")
+	_check(_world._season == "autumn" and _world._evening and _world._appearance.mode == "dark", "Actual JSON restart preserves season, evening and appearance override")
+	var old_environment := expected.duplicate(true)
+	old_environment.version = 10
+	old_environment.erase("season")
+	old_environment.erase("appearance")
+	old_environment = Store._upgrade(old_environment)
+	_check(Store.validate(old_environment) and old_environment.season == "summer" and old_environment.appearance == "auto" and old_environment.evening, "Version-ten worlds migrate to summer and automatic appearance without changing evening")
+	_check(_world._weather == "rain" and _world._weather_effects.kind == "rain", "Actual JSON restart restores weather renderer and selected weather")
+	var old_weather := expected.duplicate(true)
+	old_weather.version = 19
+	old_weather.erase("weather")
+	old_weather = Store._upgrade(old_weather)
+	_check(Store.validate(old_weather) and old_weather.weather == "clear" and _same(old_weather.cars, expected.cars), "Version-nineteen worlds gain clear weather without changing road vehicles")
+	var dry_bridge := expected.duplicate(true)
+	dry_bridge.features.append({"kind": "bridge", "position": [600, 430], "rotation": 0, "track": 0, "offset": 400, "length": 120, "creates_water": false})
+	var bridge_path := _directory.path_join("dry-bridge.json")
+	_check(Store.save_world(bridge_path, dry_bridge) == OK and Store.load_world(bridge_path).data.features[-1].creates_water == false, "Actual JSON preserves dry bridge span without inventing legacy water")
+	var old_bridge := dry_bridge.duplicate(true)
+	old_bridge.version = 20
+	old_bridge.features[-1].erase("creates_water")
+	old_bridge = Store._upgrade(old_bridge)
+	_check(Store.validate(old_bridge) and old_bridge.features[-1].creates_water == true, "Version-twenty bridge migration preserves its original decorative stream")
+	dry_bridge.features[-1].creates_water = "no"
+	_check(not Store.validate(dry_bridge), "Malformed bridge water policy is rejected")
+	for key in ["season", "appearance", "weather"]:
+		var invalid_environment := expected.duplicate(true)
+		invalid_environment[key] = "unknown"
+		_check(not Store.validate(invalid_environment), "Unknown environment preference is rejected: " + key)
+	var legacy := expected.duplicate(true)
+	_check(_world._landscape.cells == {Vector2i(-4, 5): "forest", Vector2i(7, -9): "field"}, "Actual restart restores signed landscape coordinates and types")
+	var old_landscape := expected.duplicate(true)
+	old_landscape.version = 9
+	old_landscape.erase("landscape")
+	old_landscape = Store._upgrade(old_landscape)
+	_check(Store.validate(old_landscape) and old_landscape.landscape.is_empty(), "Version-nine worlds migrate to original meadow")
+	for invalid_cells in [[[0.5, 0, "forest"]], [[0, 0, "ocean"]], [[0, 0, "forest"], [0, 0, "field"]], [[0, 0]], [[INF, 0, "field"]]]:
+		var invalid_terrain := expected.duplicate(true)
+		invalid_terrain.landscape = invalid_cells
+		_check(not Store.validate(invalid_terrain), "Malformed or duplicate landscape cells are rejected before restore")
+	legacy.version = 5
+	legacy.stations[0].erase("automatic_departure")
+	var upgraded := Store._upgrade(legacy)
+	_check(Store.validate(upgraded) and not upgraded.stations[0].automatic_departure, "Version-five saves migrate to manual station mode")
+	var invalid_mode := expected.duplicate(true)
+	invalid_mode.stations[0].automatic_departure = "true"
+	_check(not Store.validate(invalid_mode), "Save validation rejects a nonboolean station mode")
+	var old_colors := expected.duplicate(true)
+	old_colors.version = 6
+	for record in old_colors.cargo: record.erase("color")
+	old_colors = Store._upgrade(old_colors)
+	_check(Store.validate(old_colors) and Color(old_colors.cargo[0].color[0], old_colors.cargo[0].color[1], old_colors.cargo[0].color[2]) == Color("648fc0"), "Version-six cargo migrates with original blue passenger color")
+	var invalid_color := expected.duplicate(true)
+	invalid_color.cargo[0].color = [0.5, 0.5, 2.0, 1.0]
+	_check(not Store.validate(invalid_color), "Save validation rejects passenger color components outside range")
+	var legacy_people := expected.duplicate(true)
+	legacy_people.version = 7
+	legacy_people.cargo.append({"parent": "ground", "position": [700, 140], "person": true, "color": [0.2, 0.7, 0.3, 1.0]})
+	for record in legacy_people.cargo: record.erase("character")
+	legacy_people = Store._upgrade(legacy_people)
+	_check(Store.validate(legacy_people) and legacy_people.cargo[-1].character == "person" and legacy_people.cargo[-1].color == [0.2, 0.7, 0.3, 1.0] and legacy_people.cargo[0].character == "", "Version-seven saves migrate people and crates without changing clothing color")
+	var animals := expected.duplicate(true)
+	for kind in ["person", "cat", "dog", "turtle", "deer", "rabbit"]:
+		animals.cargo.append({"parent": "ground", "position": [700, 140], "person": kind == "person", "character": kind, "color": [0.2, 0.7, 0.3, 1.0]})
+	var animal_path := _directory.path_join("characters.json")
+	_check(Store.save_world(animal_path, animals) == OK, "Animal passenger snapshot writes to isolated save directory")
+	var animal_reload := Store.load_world(animal_path)
+	_check(animal_reload.status == "loaded" and animal_reload.data.cargo.slice(-6).map(func(record): return record.character) == ["person", "cat", "dog", "turtle", "deer", "rabbit"], "Actual JSON round trip preserves all passenger species")
+	var old_rabbit := expected.duplicate(true)
+	old_rabbit.version = 8
+	old_rabbit.features.append({"kind": "animal", "position": [345, 230], "rotation": 0.0, "track": -1, "offset": 0.0, "length": 80.0})
+	var rabbit_path := _directory.path_join("legacy-rabbit.json")
+	_write_text(rabbit_path, JSON.stringify(old_rabbit))
+	var rabbit_reload := Store.load_world(rabbit_path)
+	_check(rabbit_reload.status == "loaded" and _same(rabbit_reload.data.features, expected.features) and rabbit_reload.data.cargo[-1].character == "rabbit" and _same(rabbit_reload.data.cargo[-1].position, [345, 230]) and rabbit_reload.data.cargo[-1].parent == "ground", "Loading version-eight scenery rabbit migrates it to passenger at original position")
+	var invalid_character := expected.duplicate(true)
+	invalid_character.cargo[0].character = "unknown-animal"
+	_check(not Store.validate(invalid_character), "Unknown passenger kind is rejected safely")
+	invalid_character.cargo[0].character = "cat"
+	invalid_character.cargo[0].person = true
+	_check(not Store.validate(invalid_character), "Conflicting person flag and animal kind are rejected")
+	_check(_same(actual.camera, expected.camera) and actual.color_index == expected.color_index, "Restart restores camera, zoom and next train color")
+	_check(_world._history.is_empty() and _world._toolbar._buttons[Action.UNDO].disabled, "Restart begins with empty disabled undo history")
+	_check(_poses_match(pose), "Restart does not shift cars, including reversed, wrapped and compressed formations")
+	var all_parked := true
+	for train in _world._trains:
+		all_parked = all_parked and train.stopped and not train.editing
+		train._process(10)
+	_check(all_parked and _poses_match(pose), "Loaded trains stay parked until child starts them")
+	_check(_world._trains[0].cars[1].load_item == _world._cargo[0], "Restored wagon owns its actual cargo node")
+	_check(_world._trains[0].station_offset >= 0 and _world._trains[2].station_offset < 0, "Restart rebuilds station stops only on attached route")
+	TestSupport.settle_animations(self)
+	await _screenshot("after")
+	var saved_text := FileAccess.get_file_as_string(path)
+	_mouse(true, _screen(_world._cargo[0].global_position))
+	_motion(_screen(Vector2(900, 500)))
+	_check(_world._save_world() == ERR_BUSY and FileAccess.get_file_as_string(path) == saved_text, "Active cargo drag cannot enter save")
+	_world.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	_check(_world._dragged_cargo == null and _world._cargo[0].get_parent() == _world._trains[0].cars[1], "Backgrounding cancels drag back into wagon")
+	_check(_same(Store.load_world(path).data.cargo, expected.cargo), "Background save retains committed cargo placement")
+	var bad := expected.duplicate(true)
+	bad.trains[0].track = 999
+	_check(not Store.validate(bad) and Store.save_world(path, bad) == ERR_INVALID_DATA, "Dangling track reference is rejected before writing")
+	_check(FileAccess.get_file_as_string(path) == saved_text, "Invalid snapshot cannot overwrite valid save")
+	bad = expected.duplicate(true)
+	bad.cargo.append(bad.cargo[0].duplicate(true))
+	_check(not Store.validate(bad), "Duplicate wagon occupancy is rejected")
+	bad = expected.duplicate(true)
+	bad.cargo[0].wagon = 0
+	_check(not Store.validate(bad), "Locomotive cannot own restored cargo")
+	bad = expected.duplicate(true)
+	bad.trains[3].spacing = 64
+	_check(not Store.validate(bad), "Formation that does not fit open path is rejected")
+	bad = expected.duplicate(true)
+	bad.camera.position[0] = NAN
+	_check(not Store.validate(bad), "Nonfinite camera position is rejected")
+	bad = expected.duplicate(true)
+	bad.tracks[0].closed = true
+	_check(not Store.validate(bad), "Nonclosing curve cannot claim to be a loop")
+	bad = expected.duplicate(true)
+	bad.stations = []
+	_check(not Store.validate(bad), "Station cargo cannot reference absent station")
+	bad = expected.duplicate(true)
+	bad.tracks[0].points[0] = [1, 2]
+	_check(not Store.validate(bad), "Malformed curve point is rejected safely")
+	bad = expected.duplicate(true)
+	bad.trains[0].head = -100
+	_check(not Store.validate(bad), "Train head outside curve is rejected")
+	bad = expected.duplicate(true)
+	bad.tracks[0].points[1][0] = 100000000.0
+	_check(not Store.validate(bad), "Huge corrupt segment is rejected before expensive native curve baking")
+
+	# Platná předchozí verze se zachová a porušený primární soubor ji nezničí.
+	var backup_path := _directory.path_join("backup.json")
+	_check(Store.save_world(backup_path, expected) == OK, "Initial atomic save succeeds")
+	var next := expected.duplicate(true)
+	next.camera.zoom = 0.8
+	_check(Store.save_world(backup_path, next) == OK, "Replacement atomic save succeeds on existing file")
+	_check(Store.load_world(backup_path).data.camera.zoom == 0.8, "Primary contains latest successful snapshot")
+	_check(_same(Store.load_world(backup_path + ".bak").data, expected), "Backup contains previous valid snapshot")
+	_write_text(backup_path, "{truncated")
+	var recovered := Store.load_world(backup_path)
+	_check(recovered.status == "loaded" and recovered.recovered and _same(recovered.data, expected), "Corrupt primary falls back to complete validated backup")
+	await _fresh_world(backup_path)
+	_check(_world._tracks.size() == 4 and not _world._save_blocked, "Game restores usable backup automatically")
+	_check(_world._save_world() == OK and not Store.load_world(backup_path).recovered, "Next save repairs primary after recovery")
+	_check(_same(Store.load_world(backup_path + ".bak").data, expected), "Recovery never rotates corrupt primary into backup")
+	_write_text(backup_path + ".tmp", "incomplete")
+	_check(Store.load_world(backup_path).status == "loaded", "Incomplete temporary write is ignored on restart")
+	var unsupported := next.duplicate(true)
+	unsupported.version = Store.VERSION + 1
+	_write_text(backup_path, JSON.stringify(unsupported))
+	_check(Store.load_world(backup_path).status == "unsupported", "Newer format is not silently replaced with older backup")
+	await _fresh_world(backup_path)
+	_check(_world._save_blocked and _world._save_world() == ERR_FILE_CORRUPT and JSON.parse_string(FileAccess.get_file_as_string(backup_path)).version == Store.VERSION + 1, "Unsupported save is preserved without overwrite")
+	_check(_world._toolbar._save_notice.visible, "Unreadable save visibly explains that new changes are not saving")
+	var broken_path := _directory.path_join("broken.json")
+	_write_text(broken_path, "invalid")
+	_write_text(broken_path + ".bak", "also invalid")
+	await _fresh_world(broken_path)
+	_check(_world._tracks.is_empty() and _world._save_blocked, "Unreadable files do not partially restore objects")
+	_check(_world._save_world() == ERR_FILE_CORRUPT and FileAccess.get_file_as_string(broken_path) == "invalid", "Unreadable original remains available for recovery")
+	_check(Store.save_world(_directory.path_join("missing/world.json"), expected) != OK, "Write failure reports error instead of success")
+	_check(Store.load_world(path).status == "loaded", "Failure elsewhere cannot damage existing world")
+
+	# Běžné ukládání po akci, pohyb kamery a zrušení nedokončených náhledů.
+	var auto_path := _directory.path_join("auto.json")
+	await _fresh_world(auto_path)
+	_check(not _world._toolbar._save_notice.visible, "Normal fresh world has no save warning")
+	_line(Vector2(200, 350), Vector2(800, 350))
+	await create_timer(0.4).timeout
+	_check(FileAccess.file_exists(auto_path) and Store.load_world(auto_path).data.tracks.size() == 1, "Completed input automatically saves without explicit save call")
+	_world._pan_world(Vector2(130, -40))
+	_world._zoom_at(Vector2(600, 300), 1.3)
+	_world._checkpoint_timer.wait_time = 0.1
+	_world._checkpoint_timer.start()
+	await create_timer(0.15).timeout
+	_world._checkpoint_timer.stop()
+	_check(_same(Store.load_world(auto_path).data.camera, Store.capture(_world).camera), "Camera-only changes use the periodic checkpoint")
+	saved_text = FileAccess.get_file_as_string(auto_path)
+	_mouse(true, _screen(Vector2(300, 200)))
+	_motion(_screen(Vector2(750, 200)))
+	_check(_world._save_world() == ERR_BUSY and FileAccess.get_file_as_string(auto_path) == saved_text, "Unfinished drawing is never saved")
+	_world.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	_check(_world._drawing == null and Store.load_world(auto_path).data.tracks.size() == 1, "Android pause cancels drawing before final save")
+	await _click_tool(Action.ERASE)
+	_mouse(true, _screen(Vector2(600, 350)))
+	_motion(_screen(Vector2(700, 350)))
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_check(not _world._erasing and Store.load_world(auto_path).data.tracks[0] == Store.capture(_world).tracks[0], "Focus loss cancels entire erase preview before saving")
+	_world.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	_world.set_simulation_paused(false)
+	await _place_train(Vector2(500, 350))
+	_world._trains[0].honk()
+	_world._trains[0]._process(0.5)
+	_world._checkpoint_timer.wait_time = 0.1
+	_world._checkpoint_timer.start()
+	await create_timer(0.15).timeout
+	_check(absf(Store.load_world(auto_path).data.trains[0].head - _world._trains[0]._head) < 0.001, "Periodic checkpoint captures train progress even without input")
+	_world._checkpoint_timer.stop()
+	await _click_tool(Action.TRACK)
+	_world._undo_last_track()
+	_check(_world._save_world() == OK and Store.load_world(auto_path).data.tracks.is_empty(), "Deleting last railway saves a valid empty world")
+	await _fresh_world(auto_path)
+	_check(_world._tracks.is_empty() and _world._trains.is_empty(), "Valid empty primary does not resurrect older backup")
+	_world.save_path = _directory.path_join("missing/retry.json")
+	_check(_world._save_world() != OK and _world._toolbar._save_notice.visible, "Runtime save failure is visible and leaves game open")
+	_world.save_path = auto_path
+	_check(_world._save_world() == OK and not _world._toolbar._save_notice.visible, "Successful retry clears save failure notice")
+	var detached := expected.duplicate(true)
+	detached.stations[0].track = -1
+	var detached_path := _directory.path_join("detached.json")
+	_check(Store.save_world(detached_path, detached) == OK, "Unbound station snapshot remains valid")
+	await _fresh_world(detached_path)
+	_check(_world._station.attached_track == null and _world._cargo.size() == 5, "Unbound station and its cargo restore without recreating rails")
+	await _click_tool(Action.TRACK)
+	_world._pan_world(Vector2(-1500, 0))
+	_line(Vector2(1500, 300), Vector2(1900, 300))
+	_check(_world._save_world() == OK and Store.load_world(detached_path).data.tracks.size() == 5, "Building and saving continue after restore")
+
+	# Samostatný proces skutečně projde signálem zavření okna a teprve pak skončí.
+	var close_path := _directory.path_join("close.json")
+	var output: Array = []
+	var exit_code := OS.execute(OS.get_executable_path(), PackedStringArray(["--headless", "--path", ProjectSettings.globalize_path("res://"), "--log-file", _directory.path_join("close.log"), "--script", "res://tests/world_store_test.gd", "--", "--close-probe=" + close_path]), output, true)
+	_check(exit_code == 0 and FileAccess.file_exists(close_path), "Window close saves before separate process exits")
+	var closed := Store.load_world(close_path)
+	_check(closed.status == "loaded" and closed.data.tracks.size() == 1 and closed.data.camera.zoom > 1.4, "Closed process leaves complete world and camera for next launch")
+
+	var reset_path := _directory.path_join("reset.json")
+	await _fresh_world(reset_path)
+	_line(Vector2(200, 350), Vector2(900, 350))
+	await _place_train(Vector2(600, 350))
+	_world._save_world()
+	await _click_tool(Action.RESET)
+	await process_frame
+	await process_frame
+	await _click_tool(Action.CONFIRM_RESET)
+	await create_timer(0.4).timeout
+	var reset_data := Store.load_world(reset_path)
+	_check(reset_data.status == "loaded" and reset_data.data.tracks.is_empty() and reset_data.data.trains.is_empty(), "Confirmed reset autosaves an empty world")
+	_world._undo_last_track()
+	await create_timer(0.4).timeout
+	_check(Store.load_world(reset_path).data.trains.size() == 1, "Undo reset autosaves restored railway")
+	await _click_tool(Action.RESET)
+	await process_frame
+	await _click_tool(Action.CONFIRM_RESET)
+	await create_timer(0.4).timeout
+	await _fresh_world(reset_path)
+	_check(_world._tracks.is_empty() and _world._trains.is_empty() and _world._camera.position == Vector2.ZERO, "Restart after reset stays empty despite previous world backup")
+	var generated_path := _directory.path_join("generated.json")
+	await _fresh_world(generated_path)
+	_world._reset_world(true)
+	var generated := Store.capture(_world)
+	_check(_world._save_world() == OK and generated.version == Store.VERSION and generated.generated_ground and not generated.lakes.is_empty(), "Generated landscape and lakes save to isolated real JSON")
+	await _fresh_world(generated_path)
+	var restarted := Store.capture(_world)
+	_check(_same(generated.landscape, restarted.landscape) and _same(generated.streams, restarted.streams) and _same(generated.lakes, restarted.lakes) and restarted.generated_ground, "Actual restart preserves exact generated terrain and water without regeneration")
+	var legacy_ground := generated.duplicate(true)
+	legacy_ground.version = 17
+	legacy_ground.erase("lakes")
+	legacy_ground.erase("generated_ground")
+	legacy_ground = Store._upgrade(legacy_ground)
+	_check(Store.validate(legacy_ground) and legacy_ground.lakes.is_empty() and not legacy_ground.generated_ground and legacy_ground.tracks == generated.tracks, "Version seventeen migrates without adding lakes or replacing existing world")
+	for malformed in [null, [], [[0, 0], [1, 1]], [[0, 0], [100, 100], [0, 100], [100, 0]], [[0, 0], [9000, 0], [0, 9000]]]:
+		var invalid := generated.duplicate(true)
+		invalid.lakes = [malformed]
+		_check(not Store.validate(invalid), "Malformed, crossing or oversized lake shores are rejected before restore")
+	var invalid_generated := generated.duplicate(true)
+	invalid_generated.generated_ground = "yes"
+	_check(not Store.validate(invalid_generated), "Generated-ground metadata rejects invalid type")
+	var import_source := _directory.path_join("adb-import.json")
+	var import_target := _directory.path_join("adb-world.json")
+	Store.save_world(import_source, generated)
+	await _fresh_world(import_target)
+	_world._import_android_world(import_source)
+	var imported := Store.load_world(import_target)
+	_check(imported.status == "loaded" and _same(imported.data.lakes, generated.lakes), "ADB migration imports validated backup into missing world")
+	_check(FileAccess.file_exists(import_source + ".imported") and not FileAccess.file_exists(import_source), "Successful migration retains source as imported backup")
+	await _fresh_world(import_target)
+	_check(_world._landscape.generated and _world._streams.lakes.size() == generated.lakes.size(), "Restart loads migrated landscape through ordinary persistence")
+	var unchanged := FileAccess.get_file_as_string(import_target)
+	Store.save_world(import_source, generated)
+	_world._import_android_world(import_source)
+	_check(FileAccess.get_file_as_string(import_target) == unchanged and FileAccess.file_exists(import_source), "Pending import never overwrites existing world")
+	var bad_import := _directory.path_join("bad-adb-import.json")
+	var bad_file := FileAccess.open(bad_import, FileAccess.WRITE)
+	bad_file.store_string('{"version":999}')
+	bad_file.close()
+	var failed_target := _directory.path_join("failed-adb-world.json")
+	await _fresh_world(failed_target)
+	_world._import_android_world(bad_import)
+	_check(_world._save_blocked and _world._save_world() == ERR_FILE_CORRUPT and not FileAccess.file_exists(failed_target), "Failed migration blocks empty-world autosave instead of hiding recoverable backup")
+	_check(FileAccess.file_exists(bad_import), "Failed migration keeps original backup untouched")
+	await _background_saves()
+	await _autosave_frequency()
+	await _shortened_switch_save()
+	await _bus_save()
+	await _terminal_save()
+	await _playground_save()
+	await _garden_save()
+	await _train_transfer_save()
+	await _canonical_road_save()
+	await _road_sign_save()
+	await _finish()
+
+
+func _canonical_road_save() -> void:
+	var path := _directory.path_join("canonical-roads.json")
+	await _fresh_world(path)
+	var data := Store.capture(_world)
+	data.roads = [[[200, 350], [1100, 350]], [[400, 350], [1000, 350]], [[650, 150], [650, 349.4]]]
+	data.cars = [
+		{"kind": "car", "road": 1, "offset": 100.0, "direction": 1, "choice": 13, "stopped": true,
+			"position": [500, 363], "rotation": 0.0, "color": [0.2, 0.5, 0.7, 1.0], "turn": {}},
+		{"kind": "bus", "road": 0, "offset": 600.0, "direction": -1, "choice": 42, "stopped": false,
+			"position": [800, 337], "rotation": PI, "color": [0.7, 0.3, 0.2, 1.0], "turn": {}}]
+	data.features = [
+		{"kind": "bus_stop", "position": [500, 397], "rotation": 0.0, "track": -1, "offset": 0.0, "length": 80.0},
+		{"kind": "bus_terminal", "position": [650, 150], "rotation": -PI * 0.5, "track": -1, "offset": 0.0, "length": 80.0}]
+	_check(Store.save_world(path, data) == OK, "Legacy retrace and almost joined endpoint are valid input for automatic road migration")
+	await _fresh_world(path)
+	var roads = _world._roads
+	_check(roads.paths.size() == 2 and roads.network.edges.size() == 3 and roads.paths.all(func(points): return points.has(Vector2(650, 350))),
+		"Loading merges a retrace and stores an identical exact junction in every centreline")
+	_check(_world._cars[0].road == 0 and _world._cars[0].position.distance_to(Vector2(500, 363)) < 0.01
+		and _world._cars[1].kind == "bus" and _world._cars[1].position.distance_to(Vector2(800, 337)) < 0.01,
+		"Road migration preserves car and bus lane positions while changing source road indexes")
+	_check(_world._features[0].road >= 0 and _world._features[1].road >= 0 and _world._features[0].position == Vector2(500, 397),
+		"Bus stop and terminal rebind to the canonical network without moving their buildings")
+	_check(_world._save_dirty and not _world._save_timer.is_stopped(), "Automatic road migration schedules a durable save after loading")
+	# The load scheduled the normal two-second delay before the fixture
+	# enabled fast autosaving. Re-arm that real timer at its test duration.
+	_world._schedule_save()
+	await create_timer(0.4).timeout
+	_world._poll_save_job()
+	var encoded := Store.load_world(path)
+	var canonical := Store.capture(_world)
+	_check(encoded.status == "loaded" and _same(encoded.data.roads, canonical.roads) and Store.validate(encoded.data),
+		"Loading automatically persists repaired geometry through ordinary saving")
+	await _fresh_world(path)
+	_check(_same(Store.capture(_world).roads, canonical.roads) and _world._cars[0].position.distance_to(Vector2(500, 363)) < 0.01,
+		"Second restart leaves canonical roads and vehicle poses unchanged")
+
+
+## Junction signs survive saving and loading by place and arm directions; worlds
+## without them still load, and malformed signs are rejected.
+func _road_sign_save() -> void:
+	var path := _directory.path_join("road-signs.json")
+	await _fresh_world(path)
+	var roads = _world._roads
+	roads.replace([PackedVector2Array([Vector2(200, 350), Vector2(1100, 350)]), PackedVector2Array([Vector2(650, 100), Vector2(650, 650)]),
+		PackedVector2Array([Vector2(200, 600), Vector2(1100, 600)]), PackedVector2Array([Vector2(400, 600), Vector2(400, 800)])])
+	var cross: int = roads.Signs.junction_at(roads.network, Vector2(650, 350), 5)
+	var tee: int = roads.Signs.junction_at(roads.network, Vector2(400, 600), 5)
+	roads.apply_sign(cross, "main")
+	roads.apply_sign(cross, "main")
+	roads.apply_sign(cross, "main")  # A bent main road.
+	roads.apply_sign(tee, "stop")
+	var signs: Array = roads.signs.duplicate(true)
+	var marks: Array = _world.world_state.road_sign_marks.duplicate(true)
+	var data := Store.capture(_world)
+	_check(Store.validate(data) and data.road_signs.size() == 2, "Junction signs are saved and validate")
+	_check(Store.save_world(path, data) == OK, "A world with junction signs is written")
+	await _fresh_world(path)
+	_check(_same(_world._roads.signs, signs) and _same(_world.world_state.road_sign_marks, marks) and _world._roads.sign_nodes.size() == 2,
+		"Loading restores the bent main road and the STOP junction at the same places")
+	var damaged := data.duplicate(true)
+	damaged.road_signs = [{"at": [650, 350], "main": [[0, 2], [0, -3]], "stop": false}, {"at": [400, 600], "main": [[0, 0], [1, 0]], "stop": true}]
+	_check(Store.validate(damaged) and Store.save_world(path, damaged) == OK, "A world with damaged sign directions is still written")
+	await _fresh_world(path)
+	var restored: Array = _world._roads.signs
+	_check(restored.size() == 1 and restored[0].main[0].is_equal_approx(Vector2(0, 1)) and restored[0].main[1].is_equal_approx(Vector2(0, -1)) and _world._roads.sign_nodes.size() == 1,
+		"Loading normalises a stretched sign direction and drops one without length")
+	var old := data.duplicate(true)
+	old.erase("road_signs")
+	_check(Store.validate(old), "A world saved before junction signs still validates")
+	_check(Store.save_world(path, old) == OK, "An older world without signs is written")
+	await _fresh_world(path)
+	_check(_world._roads.signs.is_empty() and _world._roads.sign_nodes.is_empty() and _world._roads.network.nodes.size() > 0, "An older world loads with its junctions unsigned")
+	for bad in [null, [{}], [{"at": [650, 350], "main": [[1, 0]], "stop": false}], [{"at": [650, 350], "main": [[1, 0], [-1, 0]], "stop": 1}], [{"at": ["x", 0], "main": [[1, 0], [-1, 0]], "stop": false}]]:
+		var broken := data.duplicate(true)
+		broken.road_signs = bad
+		_check(not Store.validate(broken), "Malformed junction signs are rejected")
+	var many := data.duplicate(true)
+	many.road_signs = []
+	for i in Main.Roads.Signs.MAX_SIGNS + 1: many.road_signs.append({"at": [i, 0], "main": [[1, 0], [-1, 0]], "stop": false})
+	_check(not Store.validate(many), "The number of saved junction signs is bounded")
+
+
+func _train_transfer_save() -> void:
+	var path := _directory.path_join("train-transfer.json")
+	await _fresh_world(path)
+	_line(Vector2(200, 430), Vector2(1100, 430))
+	_line(Vector2(200, 250), Vector2(1100, 250))
+	await _place_train(Vector2(600, 430))
+	TestSupport.settle_animations(self)
+	var train = _world._trains[0]
+	var passenger := Main.Cargo.new()
+	passenger.character_kind = "dog"
+	train.cars[1].add_child(passenger)
+	train.cars[1].load_item = passenger
+	_world._cargo.append(passenger)
+	_stroke([train.cars[0].global_position, Vector2(800, 250)])
+	var snapshot := Store.capture(_world)
+	_check(train.track == _world._tracks[1] and _world._save_world() == OK, "Transferred occupied train saves to isolated real JSON")
+	await _fresh_world(path)
+	train = _world._trains[0]
+	_check(train.track == _world._tracks[1] and train.stopped and _same(Store.capture(_world).trains, snapshot.trains), "Actual restart restores transferred route, head and complete formation")
+	_check(train.cars[1].load_item == _world._cargo[0] and _world._cargo[0].character_kind == "dog", "Actual restart restores passenger inside transferred train")
+	_world._select_tool(Action.HAND)
+	var state := train.capture_motion()
+	_mouse(true, _screen(train.cars[0].global_position))
+	_motion(_screen(Vector2(750, 500)))
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_check(_world._dragged_train == null and train.capture_motion() == state, "Backgrounding cancels airborne train before persistence")
+	await _fresh_world(path)
+	_check(_same(Store.capture(_world).trains, snapshot.trains) and _world._cargo.size() == 1, "Restart after cancelled lift never saves a floating preview")
+	train = _world._trains[0]
+	_world._select_tool(Action.HAND)
+	var bin: Vector2 = _world._screen_to_world(_world._toolbar._remove.get_global_rect().get_center())
+	_stroke([train.cars[0].global_position, Vector2(750, 500), bin])
+	_check(_world._trains.is_empty() and _world._cargo.is_empty() and _world._save_world() == OK, "Deleted whole train and passenger save without orphaned references")
+	await _fresh_world(path)
+	_check(_world._trains.is_empty() and _world._cargo.is_empty(), "Actual restart keeps removed train and passenger deleted")
+
+
+func _bus_save() -> void:
+	var path := _directory.path_join("buses.json")
+	await _fresh_world(path)
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 350), Vector2(1100, 350)])])
+	_world._tool = Action.BUS_STOP
+	_world._begin_feature(Vector2(600, 410))
+	_world._finish_feature()
+	_world._cancel_feature()
+	_world._tool = Action.BUS
+	_world._place_car(Vector2(400, 363))
+	var bus = _world._cars[0]
+	bus.stopped = true
+	for i in 2:
+		var person = _world._cargo[i]
+		person.character_kind = "cat" if i == 1 else "person"
+		person.place(bus.seats[i], Vector2.ZERO, false)
+		bus.seats[i].load_item = person
+	var waiting := Main.Cargo.new()
+	waiting.character_kind = "dog"
+	_world._features[0].add_child(waiting)
+	waiting.position = Main.BusStop.SEATS[0]
+	_world._cargo.append(waiting)
+	var data := Store.capture(_world)
+	_check(Store.validate(data) and data.cargo[0].parent == "bus" and data.cargo[2].parent == "bus_stop", "Snapshot distinguishes bus seats from waiting passengers")
+	_check(_world._save_world() == OK and Store.load_world(path).status == "loaded", "Bus world saves to real isolated JSON")
+	await _fresh_world(path)
+	bus = _world._cars[0]
+	_check(bus.kind == "bus" and bus.seats.size() == 2 and bus.stopped, "Restart restores two-seat bus parked on its lane")
+	_check(bus.seats[0].load_item == _world._cargo[0] and bus.seats[1].load_item.character_kind == "cat", "Restart restores people and animals in their bus seats")
+	_check(_world._features[0].road == 0 and _world._cargo[2].get_parent() == _world._features[0], "Restart derives stop road binding and preserves waiting dog")
+	_check(_same(Store.capture(_world).cargo, data.cargo), "Bus and stop cargo round trip keeps parents and local positions")
+	for change in [{"seat": 2}, {"car": 100}, {"character": "", "person": false}]:
+		var invalid := data.duplicate(true)
+		invalid.cargo[0].merge(change, true)
+		_check(not Store.validate(invalid), "Bus cargo rejects missing seat, missing bus and ordinary crate")
+	var duplicate := data.duplicate(true)
+	duplicate.cargo[1].seat = 0
+	_check(not Store.validate(duplicate), "Save validation rejects two passengers occupying one bus seat")
+	var invalid_stop := data.duplicate(true)
+	invalid_stop.cargo[2].feature = 100
+	_check(not Store.validate(invalid_stop), "Waiting cargo rejects missing bus stop")
+	var old := data.duplicate(true)
+	old.version = 18
+	old.cars[0].erase("kind")
+	old.features.clear()
+	old.cargo.clear()
+	old = Store._upgrade(old)
+	_check(Store.validate(old) and old.cars[0].kind == "car", "Existing version-eighteen cars migrate as personal cars")
+	_world._roads.replace([])
+	_world._traffic.reconcile()
+	_check(_world._save_world() == OK, "Detached bus and stop remain saveable after road removal")
+	await _fresh_world(path)
+	_check(_world._cars[0].road == -1 and _world._cars[0].stopped and _world._features[0].road == -1 and _world._cargo.size() == 3, "Detached stop and occupied bus survive restart")
+
+
+func _shortened_switch_save() -> void:
+	var path := _directory.path_join("shortened-switch.json")
+	await _fresh_world(path)
+	_line(Vector2(200, 300), Vector2(1000, 300))
+	var track = _world._tracks[0]
+	var junction := preload("res://scripts/rail_junction.gd").new()
+	junction.position = Vector2(900, 300)
+	for direction in [-1.0, 1.0]:
+		junction.ports.append({"track": track, "origin": track, "offset": 700.0, "direction": direction, "tangent": Vector2.RIGHT * direction})
+	_world.add_child(junction)
+	_world._switches.append(junction)
+	var curve := Curve2D.new()
+	curve.add_point(Vector2(200, 300))
+	curve.add_point(Vector2(600, 300))
+	track.use_curve(curve, false)
+	_world._refresh_station_stops()
+	_check(not junction.active and junction.ports.all(func(port): return port.track == null and port.offset == 0), "Shortened track disconnects unreachable switch ports without stale offsets")
+	_check(_world._save_world() == OK and Store.load_world(path).status == "loaded", "Detached switch round trips through a real isolated save")
+
+
+func _background_saves() -> void:
+	var path := _directory.path_join("background.json")
+	await _fresh_world(path)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	for x in 80:
+		for y in 64: _world._landscape.cells[Vector2i(x, y)] = "forest"
+	var first := Store.capture(_world)
+	_world._autosave_world()
+	_check(_world._save_job.active(), "Autosave starts an independent snapshot writer")
+	_world._landscape.cells[Vector2i(0, 0)] = "field"
+	_world._camera.position += Vector2(120, 30)
+	_world._camera.force_update_scroll()
+	var latest := Store.capture(_world)
+	_world._autosave_world()
+	_check(_world._save_pending, "Edits while writing coalesce into a pending latest snapshot")
+	_check(_world._save_world() == OK and not _world._save_job.active() and not _world._save_pending, "Forced save joins older writer before committing the newest state")
+	_check(_same(Store.load_world(path).data, latest), "An older worker cannot overwrite the forced final snapshot")
+	_check(_same(Store.load_world(path + ".bak").data, first), "Background snapshot owns its terrain and camera; backup contains the original snapshot")
+	for i in 3: await process_frame
+	_check(_same(Store.load_world(path).data, latest), "Completed worker has no delayed stale write after a synchronous flush")
+	_world.save_path = _directory.path_join("missing/background.json")
+	_world._autosave_world()
+	var deadline := Time.get_ticks_msec() + 5000
+	while _world._save_job.active() and Time.get_ticks_msec() < deadline: await process_frame
+	_check(not _world._save_job.active() and _world._last_save_error != OK and _world._toolbar._save_notice.visible, "Background write failure reaches the visible save notice")
+	_world.save_path = path
+	_world.automatic_updates_enabled = false
+	_world._autosave_world()
+	deadline = Time.get_ticks_msec() + 5000
+	while _world._save_job.active() and Time.get_ticks_msec() < deadline: await process_frame
+	_check(not _world._save_job.active() and _world._last_save_error == OK and not _world._toolbar._save_notice.visible, "A successful background retry clears the error")
+	# Pause must save the last edit even when a previous checkpoint is in flight.
+	_world._autosave_world()
+	_world._landscape.cells[Vector2i(-1, -1)] = "field"
+	latest = Store.capture(_world)
+	_world.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	_check(not _world._save_job.active() and _same(Store.load_world(path).data, latest), "Android pause flushes in-flight autosave and the latest completed edit")
+	# Destruction must join a live worker; use its own path and no pending edits.
+	_world.save_path = _directory.path_join("background-exit.json")
+	_world._autosave_world()
+	_world.free()
+	_check(Store.load_world(_directory.path_join("background-exit.json")).status == "loaded", "Leaving the scene joins the writer instead of destroying an active thread")
+	_world = null
+	await _fresh_world(path)
+
+
+func _autosave_frequency() -> void:
+	var path := _directory.path_join("frequency.json")
+	await _fresh_world(path, false)
+	_check(_world._autosave_delay == 2 and _world._autosave_min_interval == 10 and _world._checkpoint_timer.wait_time == 30, "Production policy batches edits after two seconds, at most every ten; motion checkpoint is thirty seconds")
+	# Exercise real timers at shorter intervals; no simulated clock or skipped I/O.
+	_world._autosave_delay = 0.05
+	_world._autosave_min_interval = 0.3
+	_world._checkpoint_timer.stop()
+	_world.record_object_history = true
+	_line(Vector2(200, 350), Vector2(900, 350))
+	await create_timer(0.02).timeout
+	_check(not FileAccess.file_exists(path), "Completed edit waits for a quiet period before saving")
+	await create_timer(0.10).timeout
+	# The debounce starts a worker; its atomic rename may finish just after
+	# this timer when other suites are running. Wait only for a started job,
+	# keeping the real quiet-period and scheduling assertions intact.
+	var write_deadline := Time.get_ticks_msec() + 5000
+	while _world._save_job.active() and Time.get_ticks_msec() < write_deadline: await process_frame
+	_check(Store.load_world(path).status == "loaded", "First batched edit is saved after the real debounce timer")
+	var initial := FileAccess.get_file_as_string(path)
+	var first_start: int = _world._last_autosave_msec
+	_world._set_evening(true)
+	_world._set_season("autumn")
+	await create_timer(0.10).timeout
+	_check(_world._last_autosave_msec == first_start and FileAccess.get_file_as_string(path) == initial, "Rapid edits cannot start a second snapshot before the minimum interval")
+	await create_timer(0.25).timeout
+	var saved := Store.load_world(path)
+	_check(saved.status == "loaded" and saved.data.evening and saved.data.season == "autumn", "A burst of edits coalesces into the newest completed world")
+	_check(_same(Store.load_world(path + ".bak").data, JSON.parse_string(initial)), "One edit burst produces a single replacement and preserves its previous backup")
+	_world._checkpoint_timer.wait_time = 0.05
+	_world._checkpoint_timer.start()
+	var last_start: int = _world._last_autosave_msec
+	await _click_tool(Action.HAND)
+	_stroke([Vector2(500, 180)])
+	await create_timer(0.35).timeout
+	_check(_world._last_autosave_msec == last_start and not _world._save_job.active(), "Idle checkpoints and tool or empty-ground taps do not create snapshots")
+	_world._checkpoint_timer.stop()
+	_world._pan_world(Vector2(50, 20))
+	await create_timer(0.1).timeout
+	_check(_world._last_autosave_msec == last_start and _world._save_timer.is_stopped(), "Camera motion alone does not start the edit debounce")
+	_world._checkpoint_timer.start()
+	await create_timer(0.15).timeout
+	_check(_same(Store.load_world(path).data.camera, Store.capture(_world).camera), "Periodic checkpoint eventually saves the new view")
+	_world._checkpoint_timer.stop()
+	await _place_train(Vector2(600, 350))
+	_world._save_world()
+	var train = _world._trains[0]
+	train.honk()
+	train._process(0.25)
+	await process_frame
+	train.set_stopped(true)
+	_check(_world._motion_dirty, "Simulation remembers a moving train even after it has stopped")
+	_world._checkpoint_timer.start()
+	await create_timer(0.4).timeout
+	_check(absf(Store.load_world(path).data.trains[0].head - train._head) < 0.001, "Motion checkpoint saves the final stopped pose without new input")
+	_world._checkpoint_timer.stop()
+	_world._set_season("winter")
+	_world.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	_check(Store.load_world(path).data.season == "winter" and _world._save_timer.is_stopped(), "Pause bypasses both debounce and minimum interval and clears queued timers")
+	_world._undo_last_track()
+	_check(_world._save_dirty and not _world._save_timer.is_stopped(), "Undo explicitly marks the restored world for saving")
+	_world._save_world()
+	_world._redo_last_action()
+	_check(_world._save_dirty and not _world._save_timer.is_stopped(), "Redo explicitly marks the restored world for saving")
+	_world._save_world()
+	train.set_stopped(false)
+	_world.set_simulation_paused(true)
+	_world._save_world()
+	var paused_save: int = _world._last_autosave_msec
+	_world._process(1)
+	_world._checkpoint_world()
+	_check(not _world._motion_dirty and not _world._save_job.active() and _world._last_autosave_msec == paused_save, "Paused moving vehicles do not dirty the world or repeat unchanged checkpoints")
+	_world._set_season("spring")
+	_check(_world._save_dirty and _world._save_world() == OK and Store.load_world(path).data.season == "spring", "Construction and environment changes still save while simulation is paused")
+	_world.set_simulation_paused(false)
+	_world._process(0.1)
+	_check(_world._motion_dirty, "Resuming simulation restores motion checkpoint tracking")
+
+
+func _terminal_save() -> void:
+	var path := _directory.path_join("terminal.json")
+	await _fresh_world(path)
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(120, 360), Vector2(700, 360)])])
+	_world._traffic.reconcile()
+	var terminal := Main.BusTerminal.new()
+	terminal.world = _world
+	_world.add_child(terminal)
+	terminal.place_near(Vector2(700, 360))
+	_world._features.append(terminal)
+	_world._traffic.adopt_network()
+	_world._select_tool(Action.BUS)
+	_world._place_car(Vector2(600, 373))
+	var bus = _world._cars[0]
+	for i in 900:
+		_world._traffic.step(1.0 / 60)
+		if bus.dwell_remaining > 0: break
+	var person := Main.Cargo.new()
+	person.character_kind = "person"
+	bus.seats[0].add_child(person)
+	bus.seats[0].load_item = person
+	_world._cargo.append(person)
+	var pose: Vector2 = bus.position
+	_check(bus.dwell_remaining > 0 and _world._save_world() == OK, "Loaded bus at terminal saves to isolated JSON")
+	await _fresh_world(path)
+	_world._traffic.set_process(false)
+	bus = _world._cars[0]
+	_check(_world._features[0].kind == "bus_terminal" and bus.turn.get("terminal", false) and bus.position.distance_to(pose) < 0.01 and bus.seats[0].load_item != null, "Actual restart restores terminal, precise loop pose and passenger")
+	bus.stopped = false
+	for i in 900:
+		_world._traffic.step(1.0 / 60)
+		if bus.direction == -1 and bus.turn.is_empty(): break
+	_check(bus.direction == -1 and bus.turn.is_empty(), "Restarted bus finishes saved loop into correct return lane")
+
+
+func _garden_save() -> void:
+	var path := _directory.path_join("garden.json")
+	await _fresh_world(path)
+	_world._select_tool(Action.GARDEN)
+	_world._begin_feature(Vector2(600,350))
+	_world._finish_feature()
+	_world._clear_press()
+	_world._features[0].rotation = 0.4
+	_world._set_season("autumn")
+	_check(_world._save_world() == OK,"Garden saves to a private real disk file")
+	await _fresh_world(path)
+	_check(_world._features.size() == 1 and _world._features[0] is Main.Garden and is_equal_approx(_world._features[0].rotation,0.4) and _world._season == "autumn","Actual restart restores garden position, heading and season")
+	_world._select_tool(Action.LAMP)
+	_world._begin_feature(Vector2(1000,550))
+	_world._finish_feature()
+	_world._clear_press()
+	_check(_world._features.size() == 2 and _world._save_world() == OK,"Garden and lamp save together in the combined world format")
+	var together := Store.capture(_world)
+	await _fresh_world(path)
+	_check(_world._features.size() == 2 and _world._features.any(func(f): return f is Main.Garden) and _world._features.any(func(f): return f is Main.Lamp),"Actual restart keeps both garden and lamp types")
+	var legacy: Dictionary = together.duplicate(true)
+	legacy.version = 29
+	legacy.features = legacy.features.filter(func(f): return f.kind == "lamp")
+	legacy = Store._upgrade(legacy)
+	_check(Store.validate(legacy) and legacy.features.size() == 1 and legacy.features[0].kind == "lamp","Version 29 lamp worlds migrate without losing lamps or adding gardens")
+
+
+func _playground_save() -> void:
+	var path := _directory.path_join("playground.json")
+	await _fresh_world(path)
+	_world._select_tool(Action.PLAYGROUND)
+	_world._begin_feature(Vector2(600, 350))
+	_world._finish_feature()
+	_world._clear_press()
+	var park = _world._features[0]
+	_world._select_tool(Action.PERSON)
+	_world._place_person(park.to_global(park.Art.project(park.slot_pose("slide"))))
+	park.set_process(false)
+	park.step(0.7)
+	park.set_process(false)
+	_check(_world._save_world() == OK, "Mid-slide playground saves to its private disk file")
+	await _fresh_world(path)
+	park = _world._features[0]
+	park.set_process(false)
+	_check(_world._cargo.size() == 1 and _world._cargo[0].get_parent() == park and _world._cargo[0].play_progress >= 0.25, "Real restart restores playground passenger and slide progress")
+	park.step(3)
+	_check(_world._cargo[0].play_slot.is_empty(), "Reloaded passenger completes slide without loss")
+
+
+func _close_probe(path: String) -> void:
+	await _fresh_world(path)
+	_line(Vector2(200, 350), Vector2(900, 350))
+	_world._zoom_at(Vector2(600, 300), 1.5)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
+		player.stop()
+	await create_timer(0.1).timeout
+	create_timer(2).timeout.connect(func(): quit(2))
+	root.close_requested.emit()
+
+
+func _fresh_world(path: String, fast_autosave := true) -> void:
+	root.size = Vector2i(1280, 720)
+	if is_instance_valid(_world):
+		_world._save_timer.stop()
+		_world._checkpoint_timer.stop()
+		for player in _world.find_children("*", "AudioStreamPlayer", true, false):
+			player.stop()
+		await create_timer(0.05).timeout
+		_world.queue_free()
+		await process_frame
+	_world = load("res://main.tscn").instantiate()
+	_world.save_path = path
+	_world.record_object_history = false
+	_world.multiple_stations_enabled = false
+	root.add_child(_world)
+	await process_frame
+	await process_frame
+	_world._select_tool(Main.Toolbar.Action.TRACK)
+	if fast_autosave:
+		_world._autosave_delay = 0.3
+		_world._autosave_min_interval = 0
+	for train in _world._trains:
+		train.set_process(false)
+
+
+func _finish() -> void:
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
+		player.stop()
+	await create_timer(0.1).timeout
+	_world.queue_free()
+	await process_frame
+	# Odstraňovat jen vlastní soubory z právě vytvořeného dočasného adresáře.
+	for name in DirAccess.get_files_at(_directory):
+		DirAccess.remove_absolute(_directory.path_join(name))
+	DirAccess.remove_absolute(_directory)
+	print("World store: %d checks, %d failures" % [_checks, _failures])
+	quit(0 if _failures == 0 else 1)
+
+
+func _add_curve(curve: Curve2D):
+	var track := Main.Track.new()
+	_world._track_layer.add_child(track)
+	track.use_curve(curve, false)
+	_world._tracks.append(track)
+	return track
+
+
+func _poses() -> Array:
+	var poses: Array = []
+	for train in _world._trains:
+		var cars: Array = []
+		for car in train.cars:
+			cars.append(car.position)
+		poses.append(cars)
+	return poses
+
+
+func _poses_match(poses: Array) -> bool:
+	for i in _world._trains.size():
+		for j in _world._trains[i].cars.size():
+			if _world._trains[i].cars[j].position.distance_to(poses[i][j]) > 0.01:
+				return false
+	return true
+
+
+func _screenshot(suffix: String) -> void:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--screenshot-prefix="):
+			await RenderingServer.frame_post_draw
+			_check(root.get_texture().get_image().save_png(argument.trim_prefix("--screenshot-prefix=") + "-" + suffix + ".png") == OK, "Save restored world screenshot " + suffix)
+
+
+func _write_text(path: String, text: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+
+
+func _same(a, b) -> bool:
+	# JSON čte celá čísla jako float; porovnávat význam a nejvýše mikroskopické zaokrouhlení.
+	if (a is int or a is float) and (b is int or b is float):
+		return absf(float(a) - float(b)) < 0.000001
+	if a is Array and b is Array:
+		if a.size() != b.size():
+			return false
+		for i in a.size():
+			if not _same(a[i], b[i]):
+				return false
+		return true
+	if a is Dictionary and b is Dictionary:
+		if a.size() != b.size():
+			return false
+		for key in a:
+			if not b.has(key) or not _same(a[key], b[key]):
+				return false
+		return true
+	return a == b
+
+
+func _check(condition: bool, label: String) -> bool:
+	_checks += 1
+	if not condition:
+		_failures += 1
+		push_error(label)
+	return condition
+
+
+func _screen(point: Vector2) -> Vector2:
+	return _world.get_canvas_transform() * point
+
+
+func _click_tool(action: int) -> void:
+	await TestSupport.select_tool(self, _world, action)
+
+
+func _place_train(point: Vector2) -> void:
+	await _click_tool(Action.TRAIN)
+	_stroke([point])
+	if not _world._trains.is_empty():
+		_world._trains[-1].set_process(false)
+
+
+func _line(from: Vector2, to: Vector2) -> void:
+	_stroke([from, to])
+
+
+func _stroke(points: Array) -> void:
+	_mouse(true, _screen(points[0]))
+	for point in points.slice(1):
+		_motion(_screen(point))
+	_mouse(false, _screen(points[-1]))
+
+
+func _mouse(pressed: bool, point: Vector2) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = pressed
+	event.position = point
+	root.push_input(event, true)
+
+
+func _motion(point: Vector2) -> void:
+	var event := InputEventMouseMotion.new()
+	event.position = point
+	root.push_input(event, true)

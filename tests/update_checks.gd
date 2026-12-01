@@ -1,0 +1,311 @@
+extends RefCounted
+const Updater := preload("res://scripts/updates/updater.gd")
+const Support := preload("res://tests/test_support.gd")
+
+
+class FakeAndroid extends RefCounted:
+	var downloads := 0
+	var installs := 0
+	var permissions := 0
+	var cancels := 0
+	var allowed := false
+	func installed_code() -> int: return 1000
+	func installed_name() -> String: return "0.1.0"
+	func can_install() -> bool: return allowed
+	func allow_installs() -> void: permissions += 1
+	func download(_url, _name, _code, _hash, _size) -> void: downloads += 1
+	func install() -> void: installs += 1
+	func cancel_download() -> void: cancels += 1
+
+
+static func run(tree: SceneTree, world, check: Callable) -> void:
+	var updater = world._updater
+	var key := Crypto.new().generate_rsa(2048)
+	var pem := key.save_to_string(true)
+	var offered := {"version": "0.2.0", "version_code": 2000, "package": "cz.vlacky.hra", "url": "https://github.com/radimdvorak/vlacky-releases/releases/download/v0.2.0/Vlacky-0.2.0.apk", "size": 12345678, "sha256": "a".repeat(64), "notes": "Nová krajina a opravy."}
+	var body := JSON.stringify(offered).to_utf8_buffer()
+	var signed := _sign(body, key)
+	var verified := Updater.verified_release(body, signed, pem, updater.config)
+	check.call(not verified.is_empty() and verified.url == offered.url and verified.version_code == offered.version_code and verified.sha256 == offered.sha256, "Signed Android feed accepts exact trusted release")
+	check.call(Updater.verified_release((JSON.stringify(offered) + " ").to_utf8_buffer(), signed, pem, updater.config).is_empty(), "Modified feed fails its cryptographic signature")
+	check.call(Updater.verified_release(body, signed, "", updater.config).is_empty(), "Missing verification key never accepts update")
+	for change in [{"url": "http://github.com/file.apk"}, {"url": "https://example.com/file.apk"}, {"package": "other.app"}, {"version_code": 1.5}, {"size": Updater.MAX_APK + 1}, {"sha256": "bad"}, {"notes": "x".repeat(2001)}]:
+		var malformed := offered.duplicate()
+		malformed.merge(change, true)
+		var bytes := JSON.stringify(malformed).to_utf8_buffer()
+		check.call(Updater.verified_release(bytes, _sign(bytes, key), pem, updater.config).is_empty(), "Signed but malformed update identity, URL or limits are rejected")
+	var native := FakeAndroid.new()
+	updater.native = native
+	updater.public_key = pem
+	var requested: Array = []
+	updater.fetcher = func(url): requested.append(url); return OK
+	var original = world.HistoryState.capture(world)
+	await Support.select_tool(tree, world, world.Toolbar.Action.UPDATE, true)
+	check.call(updater.state == "feed" and updater.panel.opened and requested.size() == 1, "Native touch opens update check from world menu")
+	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), body)
+	check.call(updater.state == "signature" and requested[-1].ends_with("latest.json.sig"), "Feed signature is fetched before offering APK")
+	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), signed.to_utf8_buffer())
+	check.call(updater.state == "available" and world._toolbar._reset.update_available and native.downloads == 0, "New release shows badge and waits for download consent")
+	original = world.HistoryState.capture(world)
+	# The modal must swallow actual world input, including touch with emulation off.
+	for pressed in [true, false]:
+		var touch := InputEventScreenTouch.new()
+		touch.index = 0
+		touch.pressed = pressed
+		touch.position = Vector2(20, 180)
+		tree.root.push_input(touch, true)
+	check.call(world.HistoryState.capture(world) == original and world._drawing == null, "Update modal prevents touch from modifying world behind it")
+	_touch_button(tree, updater.panel._primary)
+	check.call(native.downloads == 1 and updater.state == "download", "Touch download starts one native transfer")
+	updater._native_event("ready", "Připraveno")
+	_touch_button(tree, updater.panel._primary)
+	check.call(native.installs == 0 and native.permissions == 0 and updater.state == "ready", "Failed save blocks installer and permission settings")
+	updater.save_before_install = func(): return OK
+	_touch_button(tree, updater.panel._primary)
+	check.call(native.permissions == 1 and native.installs == 0 and updater.state == "permission", "Saved world requests Android install permission before installation")
+	native.allowed = true
+	_touch_button(tree, updater.panel._primary)
+	check.call(native.installs == 1 and updater.state == "install", "Allowed installer is invoked after successful world save")
+	updater._native_event("cancelled", "Zrušeno")
+	check.call(updater.state == "available", "Cancelled system install permits retry without losing game")
+	updater._dismiss()
+	updater.check(false)
+	check.call(requested.size() == 2 and not updater.panel.opened, "Foreground checks are rate limited and do not interrupt play")
+	updater.check(true)
+	updater._dismiss()
+	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), body)
+	check.call(not updater.panel.opened and updater.state == "available", "Late response after dismiss cannot reopen update modal")
+	root_resize(tree, Vector2i(320, 360))
+	await tree.process_frame
+	await tree.process_frame
+	updater.show_updates()
+	check.call(Rect2(Vector2.ZERO, tree.root.get_visible_rect().size).encloses(updater.panel._panel.get_global_rect()) and updater.panel._primary.size.y >= 44, "Update panel fits narrow screen with full-size touch targets")
+	updater._dismiss()
+	world._toolbar.activate(world.Toolbar.Action.WORLD)
+	await tree.process_frame
+	check.call(Rect2(Vector2.ZERO, tree.root.get_visible_rect().size).encloses(world._toolbar._group_panels[world.Toolbar.Action.WORLD].get_global_rect()), "Three-option world menu fits narrow viewport")
+	world._toolbar.close_menus()
+	root_resize(tree, Vector2i(960, 600))
+	updater.state = "download"
+	updater.panel.show_status("Stahování")
+	updater._dismiss()
+	check.call(native.cancels == 1 and not updater.panel.opened, "Cancelling download stops native transfer and returns to play")
+	updater._native_event("ready", "Pozdní dokončení")
+	check.call(not updater.panel.opened and updater.state == "cancelling", "Late native completion cannot reopen cancelled download")
+	updater._native_event("cancelled", "Zrušeno")
+	check.call(updater.state == "available", "Finished native cancellation permits a new download")
+	var requests_before := requested.size()
+	updater._last_check = Time.get_ticks_msec() / 1000 - Updater.INTERVAL - 1
+	updater._offer()
+	updater._automatic_check()
+	check.call(requested.size() == requests_before and updater.panel.opened and updater.state == "available", "Scheduled check cannot replace an open update offer")
+	updater._dismiss()
+	updater._automatic_timer.start(0.02)
+	await tree.create_timer(0.06).timeout
+	check.call(requested.size() == requests_before + 1 and updater.state == "feed" and not updater.panel.opened, "Real timer rechecks releases during uninterrupted play without opening a modal")
+	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), body)
+	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), signed.to_utf8_buffer())
+	check.call(updater.state == "available" and world._toolbar._reset.update_available and not updater.panel.opened and native.downloads == 1, "Periodic signed update only lights the menu badge and never starts another download")
+	requests_before = requested.size()
+	updater._automatic_check()
+	check.call(requested.size() == requests_before and updater._automatic_timer.time_left > Updater.INTERVAL - 10, "Repeated timer checks respect the six-hour network interval")
+	updater._last_check -= Updater.INTERVAL
+	updater._automatic_check()
+	updater._response(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
+	check.call(updater.state == "available" and world._toolbar._reset.update_available and not updater.panel.opened, "An offline periodic check quietly preserves a previously verified update badge")
+	# Substitute only eligibility flags; never enable persistence on the test world.
+	updater.world = {"persistence_enabled": true, "automatic_updates_enabled": true}
+	updater._last_check = Time.get_ticks_msec() / 1000 - Updater.FOCUS_INTERVAL - 1
+	requests_before = requested.size()
+	updater.resumed()
+	check.call(requested.size() == requests_before + 1 and updater.state == "feed" and not updater.panel.opened, "Returning to the app refreshes releases before the six-hour interval without opening a panel")
+	updater.resumed()
+	check.call(requested.size() == requests_before + 1, "Duplicate focus events cannot start concurrent update checks")
+	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), body)
+	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), signed.to_utf8_buffer())
+	requests_before = requested.size()
+	updater.resumed()
+	check.call(requested.size() == requests_before and world._toolbar._reset.update_available and not updater.panel.opened, "Rapid focus changes respect the minute cooldown and retain the verified badge")
+	updater._last_check -= Updater.FOCUS_INTERVAL + 1
+	updater.world.automatic_updates_enabled = false
+	updater.resumed()
+	check.call(requested.size() == requests_before, "Returning to the app respects disabled automatic updates")
+	updater.world.automatic_updates_enabled = true
+	updater._offer()
+	updater.resumed()
+	check.call(requested.size() == requests_before and updater.panel.opened, "Focus changes never replace an open update offer")
+	updater._dismiss()
+	updater.resumed()
+	updater._response(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
+	check.call(requested.size() == requests_before + 1 and updater.state == "available" and not updater.panel.opened, "A later return retries quietly and preserves an existing update when offline")
+	updater.world = world
+	updater._automatic_timer.stop()
+	var old := offered.duplicate()
+	old.version = "0.1.0"
+	old.version_code = 1000
+	old.url = "https://github.com/radimdvorak/vlacky-releases/releases/download/v0.1.0/Vlacky-0.1.0.apk"
+	var old_body := JSON.stringify(old).to_utf8_buffer()
+	updater.state = "feed"
+	updater._manual = true
+	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), old_body)
+	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _sign(old_body, key).to_utf8_buffer())
+	check.call(updater.state == "idle" and updater.newest.is_empty() and not world._toolbar._reset.update_available, "Installed or older release is never offered as an update")
+	updater.state = "feed"
+	updater._response(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
+	check.call(updater.state == "idle" and world.HistoryState.capture(world).tracks.size() == original.tracks.size(), "Offline update check remains recoverable and leaves railway intact")
+	updater._dismiss()
+	updater.state = "idle"
+	updater.native = null
+	updater.platform = "Windows"
+	# The simulated desktop must stay older than its offer across project releases.
+	var installed_config: Dictionary = updater.config
+	updater.config = updater.config.duplicate()
+	updater.config.version = "0.2.0"
+	updater.config.version_code = 2000
+	var desktop := offered.duplicate()
+	desktop.version = "0.3.0"
+	desktop.version_code = 3000
+	desktop.url = "https://github.com/radimdvorak/vlacky-releases/releases/download/v0.3.0/Vlacky-0.3.0.apk"
+	var desktop_body := JSON.stringify(desktop).to_utf8_buffer()
+	updater._last_check -= Updater.INTERVAL
+	updater._automatic_check()
+	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), desktop_body)
+	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _sign(desktop_body, key).to_utf8_buffer())
+	check.call(updater.state == "available" and not updater.panel.opened and world._toolbar._reset.update_available, "Windows checks the signed common release and lights the hamburger badge")
+	var opened: Array = []
+	updater.open_release = func(url): opened.append(url); return OK
+	updater.show_updates()
+	check.call(opened.is_empty() and updater.panel._primary.text == "Otevřít vydání", "Windows offer waits for consent before opening its download page")
+	_touch_button(tree, updater.panel._primary)
+	check.call(opened == ["https://github.com/radimdvorak/vlacky-releases/releases/tag/v0.3.0"] and not updater.panel.opened, "Windows opens exactly the verified version's GitHub release after a touch")
+	var payload := "Test MSI payload".to_utf8_buffer()
+	desktop.windows = {"url": "https://github.com/radimdvorak/vlacky-releases/releases/download/v0.3.0/Vlacky-0.3.0-windows-x64.msi", "size": payload.size(), "sha256": "Test MSI payload".sha256_text()}
+	for change in [{"url": "https://example.com/installer.msi"}, {"url": desktop.windows.url.replace("0.3.0-windows", "0.2.0-windows")}, {"size": 1.5}, {"size": 0}, {"size": Updater.MAX_APK + 1}, {"sha256": "bad"}]:
+		var malformed := desktop.duplicate(true)
+		malformed.windows.merge(change, true)
+		var bytes := JSON.stringify(malformed).to_utf8_buffer()
+		check.call(Updater.verified_release(bytes, _sign(bytes, key), pem, updater.config).is_empty(), "Signed MSI metadata rejects invalid identity, size or hash")
+	desktop_body = JSON.stringify(desktop).to_utf8_buffer()
+	updater.state = "feed"
+	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), desktop_body)
+	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _sign(desktop_body, key).to_utf8_buffer())
+	var windows = updater._windows
+	windows.cache_directory = OS.get_environment("TEMP").replace("\\", "/").path_join("vlacky update žluťoučký-" + str(Time.get_ticks_usec()))
+	var downloads: Array = []
+	windows.request = func(url): downloads.append(url); return OK
+	var launches: Array = []
+	var exits: Array = []
+	windows.launch = func(executable, arguments): launches.append([executable, arguments]); return -1
+	updater.close_after_install = func(): exits.append(true)
+	updater.show_updates()
+	check.call(updater.panel._primary.text == "Stáhnout" and downloads.is_empty(), "Verified Windows MSI is offered without downloading before consent")
+	_touch_button(tree, updater.panel._primary)
+	check.call(updater.state == "download" and downloads == [desktop.windows.url], "Windows downloads the exact MSI from the signed manifest")
+	_write(windows._partial, payload)
+	windows._completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
+	check.call(updater.state == "ready" and FileAccess.file_exists(windows.file_path) and updater.panel._primary.text == "Instalovat", "Only matching MSI size and hash enable installation")
+	updater._dismiss()
+	updater.show_updates()
+	updater.save_before_install = func(): return ERR_CANT_CREATE
+	_touch_button(tree, updater.panel._primary)
+	check.call(updater.state == "ready" and launches.is_empty() and exits.is_empty(), "Failed world save blocks Windows Installer and game exit")
+	updater.save_before_install = func(): return OK
+	_touch_button(tree, updater.panel._primary)
+	check.call(updater.state == "ready" and launches.size() == 1 and exits.is_empty() and world.simulation_paused, "Installer launch failure keeps saved game open and permits retry")
+	_write(windows.file_path, "corrupt".to_utf8_buffer())
+	_touch_button(tree, updater.panel._primary)
+	check.call(updater.state == "available" and launches.size() == 1 and exits.is_empty(), "Tampering with cached MSI prevents execution and offers a fresh download")
+	_touch_button(tree, updater.panel._primary)
+	var cancelled_path: String = windows._partial
+	_write(cancelled_path, payload)
+	updater._dismiss()
+	windows._completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
+	check.call(updater.state == "available" and not updater.panel.opened and not FileAccess.file_exists(cancelled_path), "Windows cancellation deletes partial MSI and ignores late completion")
+	updater.show_updates()
+	_touch_button(tree, updater.panel._primary)
+	_write(windows._partial, "wrong bytes".to_utf8_buffer())
+	windows._completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
+	check.call(updater.state == "available" and windows.file_path.is_empty(), "Corrupt or truncated MSI is removed without enabling installation")
+	_touch_button(tree, updater.panel._primary)
+	_write(windows._partial, "Test MSI payloae".to_utf8_buffer())
+	windows._completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
+	check.call(updater.state == "available" and windows.file_path.is_empty(), "Equal-size MSI corruption is rejected by SHA-256")
+	_touch_button(tree, updater.panel._primary)
+	_write(windows._partial, payload)
+	windows._completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
+	windows.launch = func(executable, arguments): launches.append([executable, arguments]); return 123
+	_touch_button(tree, updater.panel._primary)
+	var args: PackedStringArray = launches[-1][1]
+	check.call(updater.state == "install" and exits.size() == 1 and launches[-1][0].replace("\\", "/").ends_with("/System32/msiexec.exe")
+		and args == PackedStringArray(["/i", windows.file_path.replace("/", "\\"), "/norestart"]), "Saved game passes Windows Installer a native path with spaces and Unicode, then closes to release game files")
+	windows._launched = false  # This fixture never launched a real installer.
+	windows._cleanup()
+	await _windows_http(tree, windows, check, payload)
+	DirAccess.remove_absolute(windows.cache_directory)
+	updater._dismiss()
+	updater._automatic_timer.stop()
+	world._toolbar.set_update_available(false)
+	updater.config = installed_config
+
+
+static func _write(path: String, bytes: PackedByteArray) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_buffer(bytes)
+	file.close()
+
+
+static func _windows_http(tree: SceneTree, windows, check: Callable, payload: PackedByteArray) -> void:
+	# Exercise real streaming and HTTP size limits using only a local fixture.
+	var server := TCPServer.new()
+	var listening := server.listen(0, "127.0.0.1")
+	check.call(listening == OK, "Windows download fixture can listen on loopback")
+	if listening != OK: return
+	windows.request = windows._http.request
+	var events: Array = []
+	windows.update_event.connect(func(event, _message): events.append(event))
+	for oversized in [false, true]:
+		events.clear()
+		var artifact := {"url": "http://127.0.0.1:%d/fixture.msi" % server.get_local_port(), "size": payload.size(), "sha256": "Test MSI payload".sha256_text()}
+		windows.download(artifact, "0.3.0")
+		var deadline := Time.get_ticks_msec() + 4000
+		var peer: StreamPeerTCP
+		var request_text := ""
+		var sent := false
+		while Time.get_ticks_msec() < deadline and windows._downloading:
+			if peer == null and server.is_connection_available(): peer = server.take_connection()
+			if peer != null:
+				peer.poll()
+				if peer.get_available_bytes() > 0: request_text += peer.get_utf8_string(peer.get_available_bytes())
+				if not sent and request_text.contains("\r\n\r\n"):
+					var response := payload + payload if oversized else payload
+					peer.put_data(("HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % response.size()).to_utf8_buffer() + response)
+					sent = true
+			await tree.process_frame
+		if peer != null: peer.disconnect_from_host()
+		if oversized:
+			check.call("error" in events and windows.file_path.is_empty(), "Real HTTP rejects a response larger than signed MSI size and deletes partial bytes")
+		else:
+			check.call("ready" in events and FileAccess.get_file_as_bytes(windows.file_path) == payload, "Real HTTP streams exact verified MSI bytes to disk before signalling ready")
+		if windows._downloading: windows.cancel_download()
+		windows._cleanup()
+	server.stop()
+
+
+static func root_resize(tree: SceneTree, size: Vector2i) -> void:
+	tree.root.size = size
+
+
+static func _sign(bytes: PackedByteArray, key: CryptoKey) -> String:
+	var hash := HashingContext.new()
+	hash.start(HashingContext.HASH_SHA256)
+	hash.update(bytes)
+	return Marshalls.raw_to_base64(Crypto.new().sign(HashingContext.HASH_SHA256, hash.finish(), key))
+
+
+static func _touch_button(tree: SceneTree, button: Button) -> void:
+	for pressed in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.index = 0
+		event.pressed = pressed
+		event.position = button.get_global_rect().get_center()
+		tree.root.push_input(event, true)

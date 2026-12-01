@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 256 256" fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+  <title>Sailboat</title>
+  <desc>A small sailboat placed on a lake; a tap switches between waiting and free sailing.</desc>
+  <!-- Hull with a raised bow. -->
+  <path d="M24 176h208c-10 30-48 48-104 48S34 206 24 176Z"/>
+  <!-- Mast, mainsail and foresail. -->
+  <path d="M122 30v142"/>
+  <path d="M140 56v92h58c-9-32-29-64-58-92Z"/>
+  <path d="M104 70v78H54c7-26 24-52 50-78Z"/>
+</svg>

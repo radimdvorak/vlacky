@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 256 256" fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+  <title>Passing pool</title>
+  <desc>A widening on a stream where two sailboats pass each other.</desc>
+  <!-- The stream comes in from both sides. -->
+  <path d="M22 128h58"/>
+  <path d="M176 128h58"/>
+  <!-- The pool, wider than the stream. -->
+  <path d="M80 128c0-34 20-58 48-58s48 24 48 58-20 58-48 58-48-24-48-58Z"/>
+  <!-- A lily pad. -->
+  <path d="M110 150c8-6 22-6 30 0"/>
+</svg>

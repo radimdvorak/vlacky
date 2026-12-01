@@ -1,0 +1,99 @@
+﻿[
+    {
+        "case":  "draw_all",
+        "draw_calls_mean":  885.0,
+        "frame_ms_mean":  21.96,
+        "rail_bridges":  1,
+        "road_bridges":  8,
+        "samples":  32
+    },
+    {
+        "case":  "draw_without_rail_bridges",
+        "draw_calls_mean":  870.0,
+        "frame_ms_mean":  21.67,
+        "rail_bridges":  1,
+        "road_bridges":  8,
+        "samples":  32
+    },
+    {
+        "case":  "draw_without_roads",
+        "draw_calls_mean":  793.0,
+        "frame_ms_mean":  16.48,
+        "rail_bridges":  1,
+        "road_bridges":  8,
+        "samples":  32
+    },
+    {
+        "case":  "draw_without_water",
+        "draw_calls_mean":  862.0,
+        "frame_ms_mean":  20.97,
+        "rail_bridges":  1,
+        "road_bridges":  8,
+        "samples":  32
+    },
+    {
+        "case":  "fixed_traffic",
+        "features_ms_mean":  0.09,
+        "frame_ms_max":  28.284,
+        "frame_ms_mean":  24.5,
+        "frame_ms_p95":  27.03,
+        "samples":  180,
+        "traffic_ms_mean":  2.79,
+        "trains_ms_mean":  1.06
+    },
+    {
+        "bytes":  129208,
+        "capture_ms":  11.249,
+        "case":  "save_parts",
+        "encode_ms":  14.211,
+        "valid":  true,
+        "validate_ms":  34.353
+    },
+    {
+        "case":  "switch_passage",
+        "frame_ms_max":  25.56,
+        "frame_ms_mean":  23.52,
+        "frame_ms_p95":  24.51,
+        "samples":  210,
+        "trains_ms_max":  2.409,
+        "transitions":  4
+    },
+    {
+        "case":  "preview_road",
+        "samples":  12,
+        "update_ms_max":  49.477,
+        "update_ms_mean":  48.12,
+        "update_ms_p95":  49.477
+    },
+    {
+        "case":  "preview_stream",
+        "samples":  12,
+        "update_ms_max":  19.824,
+        "update_ms_mean":  19.49,
+        "update_ms_p95":  19.824
+    },
+    {
+        "case":  "cold_world_restore",
+        "first_frame_ms":  842.456,
+        "pending_frames":  78,
+        "restore_ms":  350.547,
+        "visible_ready_ms":  2921.863
+    },
+    {
+        "case":  "fast_navigation",
+        "chunks":  176,
+        "frame_ms_max":  68.91,
+        "frame_ms_mean":  21.06,
+        "frame_ms_p95":  30.761,
+        "samples":  180,
+        "settle_ms":  16.818,
+        "visible_pending_at_end":  false,
+        "visible_pending_frames":  10,
+        "world_units_per_frame":  80,
+        "zoom_values":  [
+                            0.4,
+                            1.0,
+                            0.25
+                        ]
+    }
+]

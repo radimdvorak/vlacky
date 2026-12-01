@@ -1,0 +1,480 @@
+extends RefCounted
+## Static silhouettes projected onto flat ground. No per-frame baking or screen texture.
+const REGION := 8.0
+const PIXELS := 128
+const SIDE := PIXELS + 2  # Matching one-texel gutters keep region edges continuous.
+const SHADER := preload("res://scripts/view3d/ground_shadows.gdshader")
+const KINDS := ["crown", "cone", "trunk", "shrub", "ball"]
+var cache := {}
+var hits := 0
+var misses := 0
+## Projected scenery batches reused by the last build.
+var batch_hits := 0
+var batch_misses := 0
+var nodes: Array[MeshInstance3D] = []
+## Only the number of silhouettes is exposed; the masks come from the batch cache.
+var shapes: Array[PackedVector3Array] = []
+## [kind, chunk] -> projection for the day and evening, valid while the mesh and poses match.
+var _batch_cache := {}
+## The same projection for the houses, valid while their world-space shapes match.
+var _house_cache := {}
+## Mesh instance -> its local vertices with the duplicated box and seam corners removed.
+var _vertex_cache := {}
+var _next_rev := 0
+## A cache clear during an awaited build makes that build stop before filling it again.
+var _generation := 0
+## Every build start supersedes the previous one; a superseded background build stops
+## without touching the tiles of the newer build.
+var _serial := 0
+## Masks are drawn only for the time of day of the build (day or evening); the other
+## set is drawn in the background when the evening is switched.
+var built_dusk := false
+var _built := false
+## True while a background build attaches its tiles over several frames.
+var pending := false
+## Work per frame of a background build, so the picture keeps its frame rate.
+const SLICE_USEC := 10000
+const RASTER_THREADS := 3
+var _sliced := false
+var _slice_started := 0
+## Weak, so a view that owns this object is not kept alive by it.
+var _view_ref: WeakRef = null
+## Work of the last background build, without the frames it waited for (benchmarks):
+## all of it, the texture uploads with their tile nodes, and the frames it took.
+var work_ms := 0.0
+var upload_ms := 0.0
+var _work_usec := 0
+var _upload_usec := 0
+var _plane_mesh := PlaneMesh.new()
+
+func _init() -> void:
+	_plane_mesh.size = Vector2.ONE * REGION
+
+func clear_cache() -> void:
+	_generation += 1
+	pending = false
+	cache.clear()
+	_batch_cache.clear()
+	_house_cache.clear()
+	_vertex_cache.clear()
+
+## Builds the masks over several frames without blocking the caller: after the first
+## build of the 3D view (shown first, masks fill in) and when the evening is switched.
+func build_later(view) -> void:
+	for node in nodes:
+		if not is_instance_valid(node): continue
+		var parent := node.get_parent()
+		if parent != null: parent.remove_child(node)
+		node.queue_free()
+	nodes.clear()
+	await build(view, true)
+
+func build(view, sliced := false) -> void:
+	_serial += 1
+	var serial := _serial
+	var generation := _generation
+	_sliced = sliced
+	_view_ref = weakref(view)
+	_slice_started = Time.get_ticks_usec()
+	pending = sliced
+	_work_usec = 0
+	_upload_usec = 0
+	var dusk_now: bool = view.source != null and view.source.evening
+	built_dusk = dusk_now
+	_built = true
+	nodes.clear()
+	shapes.clear()
+	hits = 0
+	misses = 0
+	batch_hits = 0
+	batch_misses = 0
+	var used := {}
+	var used_batches := {}
+	var used_meshes := {}
+	var sources: Array = []
+	var total_shapes := 0
+	var rays := [_shadow_ray(false), _shadow_ray(true)]
+	# A background build projects its changed sources on worker threads: [source index,
+	# cache key or "houses", copied poses or house shapes, vertices, mesh id].
+	var jobs: Array = []
+	for kind in KINDS:
+		if not view.scenery._batches.has(kind): continue
+		var batches: Dictionary = view.scenery._batches[kind]
+		if batches.is_empty(): continue
+		var vertices := _mesh_vertices(view, kind)
+		used_meshes[view.scenery._mesh(kind).get_instance_id()] = true
+		# Scenery rebuilds its meshes, so their instance ids change. The deduplicated
+		# vertices are the stable identity of the shape that was projected.
+		var mesh_id := vertices
+		var chunks: Array = batches.keys()
+		chunks.sort_custom(func(a, b): return a.x < b.x or (a.x == b.x and a.y < b.y))
+		for chunk in chunks:
+			var batch: Dictionary = batches[chunk]
+			var source_key := [kind, chunk]
+			used_batches[source_key] = true
+			var entry: Dictionary = _batch_cache.get(source_key, {})
+			if entry.get("mesh_id") == mesh_id and entry.get("poses") == batch.poses:
+				batch_hits += 1
+			else:
+				batch_misses += 1
+				if sliced:
+					# The poses are copied here: a rebuild may replace the batch meanwhile.
+					jobs.append([sources.size(), source_key, batch.poses.duplicate(), vertices, mesh_id])
+					sources.append(null)
+					total_shapes += batch.poses.size()
+					continue
+				entry = await _project_batch(view, batch, vertices, mesh_id, rays, generation, serial)
+				if _stopped(generation, serial): return
+				_batch_cache[source_key] = entry
+			sources.append({"key": source_key, "by_cell": entry.by_cell, "hashes": entry.hashes})
+			total_shapes += entry.shape_count
+	if not view.hybrid_shadows:
+		var house_entry: Dictionary = _house_cache
+		if house_entry.get("shapes") != view.scenery.house_shadows and sliced:
+			var house_shapes: Array[PackedVector3Array] = view.scenery.house_shadows.duplicate(true)
+			jobs.append([sources.size(), "houses", house_shapes, null, null])
+			sources.append(null)
+			total_shapes += house_shapes.size()
+		else:
+			if house_entry.get("shapes") != view.scenery.house_shadows:
+				house_entry = await _project_houses(view, rays, generation, serial)
+				if _stopped(generation, serial): return
+				_house_cache = house_entry
+			sources.append({"key": "houses", "by_cell": house_entry.by_cell, "hashes": house_entry.hashes})
+			total_shapes += house_entry.shape_count
+	else:
+		_house_cache.clear()
+	if not jobs.is_empty():
+		var projected: Array = []
+		projected.resize(jobs.size())
+		var task := WorkerThreadPool.add_group_task(func(i: int): projected[i] = _project_job(jobs[i], rays), jobs.size(), RASTER_THREADS)
+		await _wait_for(task)
+		if _stopped(generation, serial): return
+		for i in jobs.size():
+			var job: Array = jobs[i]
+			var by_cell: Array = projected[i][0]
+			_next_rev += 1
+			var entry := {"rev": _next_rev, "shape_count": job[2].size(), "by_cell": by_cell, "hashes": projected[i][1]}
+			if job[1] is String:
+				entry.shapes = job[2]
+				_house_cache = entry
+			else:
+				entry.mesh_id = job[4]
+				entry.poses = job[2]
+				_batch_cache[job[1]] = entry
+			sources[job[0]] = {"key": job[1], "by_cell": by_cell, "hashes": projected[i][1]}
+	shapes.resize(total_shapes)
+	var tiles: Array = []
+	for dusk in [dusk_now]:
+		var index := 1 if dusk else 0
+		# Collect the contributing sources first. A cached tile never builds the polygon
+		# list; only a miss joins the stored per-cell polygons for the rasterizer.
+		var cells := {}
+		for source in sources:
+			var by_cell: Dictionary = source.by_cell[index]
+			var hashes: Dictionary = source.hashes[index]
+			for cell in by_cell:
+				if not cells.has(cell): cells[cell] = []
+				cells[cell].append([source.key, hashes[cell], by_cell[cell]])
+			if not await _yield(view, generation, serial): return
+		for cell in cells:
+			var contributors: Array = cells[cell]
+			var contributor_hashes: Array = []
+			for contributor in contributors:
+				contributor_hashes.append([contributor[0], contributor[1]])
+			# A 32-bit content hash may collide; for a visual mask cache that is acceptable.
+			var key := [dusk, cell, contributor_hashes]
+			used[key] = true
+			tiles.append({"dusk": dusk, "cell": cell, "contributors": contributors, "key": key})
+	# Release the masks this build no longer uses before its new textures are made.
+	# The other time of day keeps its masks for a quick switch back.
+	for key in cache.keys():
+		if key[0] == dusk_now and not used.has(key): cache.erase(key)
+	# A background build rasterizes its missing tiles on worker threads, so the frames
+	# keep their pace; the main thread only uploads the textures and adds the tiles.
+	var images := {}
+	if sliced:
+		var cells: Array[Vector2i] = []
+		var lists: Array = []
+		var keys: Array = []
+		for tile in tiles:
+			if cache.has(tile.key): continue
+			var polygons: Array = []
+			for contributor in tile.contributors:
+				polygons.append_array(contributor[2])
+			cells.append(tile.cell)
+			lists.append(polygons)
+			keys.append(tile.key)
+		if not cells.is_empty():
+			var results: Array = []
+			results.resize(cells.size())
+			# A few threads only: the rest of the cores stay free for the renderer and the driver.
+			var task := WorkerThreadPool.add_group_task(func(i: int): results[i] = rasterize(cells[i], lists[i]), cells.size(), RASTER_THREADS)
+			await _wait_for(task)
+			if _stopped(generation, serial): return
+			for i in keys.size(): images[keys[i]] = results[i]
+	for tile in tiles:
+		if _stopped(generation, serial): return
+		var key: Array = tile.key
+		var texture: ImageTexture
+		if cache.has(key):
+			texture = cache[key]
+			hits += 1
+		else:
+			var image: Image = images.get(key)
+			if image == null:
+				var polygons: Array = []
+				for contributor in tile.contributors:
+					polygons.append_array(contributor[2])
+				image = rasterize(tile.cell, polygons)
+			var upload_started := Time.get_ticks_usec()
+			texture = ImageTexture.create_from_image(image)
+			_upload_usec += Time.get_ticks_usec() - upload_started
+			cache[key] = texture
+			misses += 1
+		var material := ShaderMaterial.new()
+		material.shader = SHADER
+		material.set_shader_parameter("mask", texture)
+		material.set_shader_parameter("pixels", float(PIXELS))
+		var node := MeshInstance3D.new()
+		node.mesh = _plane_mesh
+		node.material_override = material
+		node.position = Vector3((tile.cell.x + 0.5) * REGION, 0.024, (tile.cell.y + 0.5) * REGION)
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.set_meta("unmerged", true)
+		node.set_meta("ignore_pick", true)
+		node.set_meta("shadow_dusk", tile.dusk)
+		_style(view, node)
+		view.static_root.add_child(node)
+		nodes.append(node)
+		if not await _yield(view, generation, serial): return
+	for key in _batch_cache.keys():
+		if not used_batches.has(key): _batch_cache.erase(key)
+	for id in _vertex_cache.keys():
+		if not used_meshes.has(id): _vertex_cache.erase(id)
+	if _sliced: _work_usec += Time.get_ticks_usec() - _slice_started
+	work_ms = _work_usec / 1000.0
+	upload_ms = _upload_usec / 1000.0
+	pending = false
+	_sliced = false
+	refresh(view)
+
+## The renderer's slicing for a build inside a 3D build, or this build's own frames
+## for a background build.
+func yield_if_due() -> void:
+	if not _sliced:
+		var view = _view_ref.get_ref() if _view_ref != null else null
+		if view != null: await view.yield_if_due()
+		return
+	var worked := Time.get_ticks_usec() - _slice_started
+	if worked < SLICE_USEC: return
+	_work_usec += worked
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	_slice_started = Time.get_ticks_usec()
+
+func _yield(_unused, generation: int, serial: int) -> bool:
+	await yield_if_due()
+	return not _stopped(generation, serial)
+
+## A newer build took over: stop quietly, its tiles are not ours to remove.
+func _stopped(generation: int, serial: int) -> bool:
+	if serial != _serial: return true
+	# The view was freed while a background build waited for frames.
+	if _view_ref != null and _view_ref.get_ref() == null:
+		pending = false
+		return true
+	return _cancelled(generation)
+
+## Stops a build whose cache was cleared while it was waiting; its already attached
+## tiles must not stay on the map without the final refresh.
+func _cancelled(generation: int) -> bool:
+	if generation == _generation: return false
+	for node in nodes:
+		if not is_instance_valid(node): continue
+		var parent := node.get_parent()
+		if parent != null: parent.remove_child(node)
+		node.queue_free()
+	nodes.clear()
+	return true
+
+func _shadow_ray(dusk: bool) -> Vector3:
+	var rotation := Basis.from_euler(Vector3(deg_to_rad(-22 if dusk else -55), deg_to_rad(-35), 0))
+	return rotation * Vector3.FORWARD
+
+## Local vertices without the duplicated corners of boxes and the seam copies of spheres.
+func _mesh_vertices(view, kind: String) -> PackedVector3Array:
+	var mesh: Mesh = view.scenery._mesh(kind)
+	var id := mesh.get_instance_id()
+	if not _vertex_cache.has(id):
+		var source: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		_vertex_cache[id] = _dedupe(source)
+	return _vertex_cache[id]
+
+static func _dedupe(points: PackedVector3Array) -> PackedVector3Array:
+	var seen := {}
+	var unique := PackedVector3Array()
+	for vertex in points:
+		var key := Vector3i(roundi(vertex.x * 10000.0), roundi(vertex.y * 10000.0), roundi(vertex.z * 10000.0))
+		if seen.has(key): continue
+		seen[key] = true
+		unique.append(vertex)
+	return unique
+
+## Lets the frames run until a worker group finishes; it must always be waited for.
+func _wait_for(task: int) -> void:
+	while not WorkerThreadPool.is_group_task_completed(task):
+		_work_usec += Time.get_ticks_usec() - _slice_started
+		await (Engine.get_main_loop() as SceneTree).process_frame
+		_slice_started = Time.get_ticks_usec()
+	WorkerThreadPool.wait_for_group_task_completion(task)
+
+## Pure projection of one changed source for a worker thread: [by_cell, hashes].
+## A batch job transforms the mesh vertices by every pose; a house job dedupes shapes.
+static func _project_job(job: Array, rays: Array) -> Array:
+	var by_cell := [{}, {}]
+	var vertices = job[3]
+	for item in job[2]:
+		var points: PackedVector3Array
+		if vertices == null:
+			points = _dedupe(item)
+		else:
+			points.resize(vertices.size())
+			for i in vertices.size():
+				points[i] = item * vertices[i]
+		_append_projection(points, by_cell[0], rays[0])
+		_append_projection(points, by_cell[1], rays[1])
+	return [by_cell, _cell_hashes(by_cell)]
+
+func _project_batch(view, batch: Dictionary, vertices: PackedVector3Array, mesh_id: PackedVector3Array, rays: Array, generation: int, serial: int) -> Dictionary:
+	_next_rev += 1
+	var by_cell := [{}, {}]
+	for pose in batch.poses:
+		var points := PackedVector3Array()
+		points.resize(vertices.size())
+		for i in vertices.size():
+			points[i] = pose * vertices[i]
+		_append_projection(points, by_cell[0], rays[0])
+		_append_projection(points, by_cell[1], rays[1])
+		if not await _yield(view, generation, serial): return {}
+	# The poses are duplicated so a later mutation of the batch cannot poison the cache.
+	return {"mesh_id": mesh_id, "poses": batch.poses.duplicate(), "rev": _next_rev, "shape_count": batch.poses.size(), "by_cell": by_cell, "hashes": _cell_hashes(by_cell)}
+
+func _project_houses(view, rays: Array, generation: int, serial: int) -> Dictionary:
+	_next_rev += 1
+	var source: Array[PackedVector3Array] = view.scenery.house_shadows
+	var by_cell := [{}, {}]
+	for points in source:
+		var unique := _dedupe(points)
+		_append_projection(unique, by_cell[0], rays[0])
+		_append_projection(unique, by_cell[1], rays[1])
+		if not await _yield(view, generation, serial): return {}
+	return {"shapes": source.duplicate(true), "rev": _next_rev, "shape_count": source.size(), "by_cell": by_cell, "hashes": _cell_hashes(by_cell)}
+
+## A hash of the polygons that really fall into each cell. A moved object changes only
+## the cells whose content changed, not every tile of its whole batch.
+static func _cell_hashes(by_cell: Array) -> Array:
+	var hashes := [{}, {}]
+	for index in 2:
+		for cell in by_cell[index]:
+			hashes[index][cell] = hash(by_cell[index][cell])
+	return hashes
+
+static func _append_projection(points: PackedVector3Array, cells: Dictionary, ray: Vector3) -> void:
+	var projected := PackedVector2Array()
+	projected.resize(points.size())
+	for i in points.size():
+		var vertex := points[i]
+		var at := vertex - ray * (vertex.y / ray.y)
+		projected[i] = Vector2(at.x, at.z)
+	var polygon := Geometry2D.convex_hull(projected)
+	if polygon.size() < 3: return
+	var bounds := Rect2(polygon[0], Vector2.ZERO)
+	for point in polygon: bounds = bounds.expand(point)
+	bounds = bounds.grow(REGION / PIXELS)
+	var low := Vector2i((bounds.position / REGION).floor())
+	var high := Vector2i((bounds.end / REGION).floor())
+	for y in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			var cell := Vector2i(x, y)
+			if not cells.has(cell): cells[cell] = []
+			cells[cell].append(polygon)
+
+## Convex silhouette scanlines; overlapping shapes take the maximum coverage.
+## The same world-aligned sample centres are used in adjacent gutters. Fully covered
+## runs are filled natively; only the two partly covered end texels of a row are
+## computed here. Pure: a background build runs it on worker threads.
+static func rasterize(cell: Vector2i, polygons: Array) -> Image:
+	var image := Image.create_empty(SIDE, SIDE, false, Image.FORMAT_L8)
+	var origin := Vector2(cell) * REGION - Vector2.ONE * REGION / PIXELS
+	var lefts := PackedFloat64Array()
+	var rights := PackedFloat64Array()
+	lefts.resize(SIDE)
+	rights.resize(SIDE)
+	for polygon in polygons:
+		var points := PackedVector2Array()
+		var low := SIDE
+		var high := 0
+		for p in polygon:
+			var at: Vector2 = (p - origin) * PIXELS / REGION
+			points.append(at)
+			low = mini(low, floori(at.y))
+			high = maxi(high, ceili(at.y))
+		low = maxi(0, low)
+		high = mini(SIDE, high)
+		if high <= low: continue
+		for y in range(low, high):
+			lefts[y] = INF
+			rights[y] = -INF
+		# Each edge updates only the rows whose centre it crosses.
+		for i in points.size() - 1:
+			var a := points[i]
+			var b := points[i + 1]
+			if a.y == b.y: continue
+			var top := minf(a.y, b.y)
+			var bottom := maxf(a.y, b.y)
+			# Rows with top <= y + 0.5 < bottom.
+			for y in range(maxi(low, ceili(top - 0.5)), mini(high, ceili(bottom - 0.5))):
+				var x := lerpf(a.x, b.x, (y + 0.5 - a.y) / (b.y - a.y))
+				if x < lefts[y]: lefts[y] = x
+				if x > rights[y]: rights[y] = x
+		for y in range(low, high):
+			var left := lefts[y]
+			var right := rights[y]
+			if left == INF: continue
+			var first := maxi(0, floori(left))
+			var last := mini(SIDE, ceili(right))
+			# Texels [inner_from, inner_to) are fully covered.
+			var inner_from := clampi(ceili(left), first, last)
+			var inner_to := clampi(floori(right), inner_from, last)
+			if inner_to > inner_from: image.fill_rect(Rect2i(inner_from, y, inner_to - inner_from, 1), Color.WHITE)
+			for x in range(first, inner_from): _cover(image, x, y, left, right)
+			for x in range(inner_to, last): _cover(image, x, y, left, right)
+	image.generate_mipmaps()
+	return image
+
+static func _cover(image: Image, x: int, y: int, left: float, right: float) -> void:
+	var coverage := clampf(minf(right, x + 1.0) - maxf(left, x), 0.0, 1.0)
+	var value := roundi(255 * coverage)
+	if value > roundi(image.get_pixel(x, y).r * 255.0):
+		image.set_pixel(x, y, Color.from_rgba8(value, value, value))
+
+func refresh(view) -> void:
+	var dusk: bool = view.source != null and view.source.evening
+	# The evening was switched: draw its masks in the background. A 3D build in
+	# progress draws them itself.
+	if _built and dusk != built_dusk and not view.get("build_running"):
+		build_later(view)
+		return
+	for node in nodes:
+		_style(view, node)
+
+func _style(view, node) -> void:
+	if not is_instance_valid(node): return
+	var dusk: bool = view.source != null and view.source.evening
+	var cloudy: bool = view.source != null and view.source.weather in ["rain", "snow", "fog"]
+	node.visible = view.shadows_enabled and node.get_meta("shadow_dusk") == dusk and (not view.hybrid_shadows or view.landscape_shadows_active)
+	if view.hybrid_shadows:
+		var reach: float = view.sun.directional_shadow_max_distance
+		node.material_override.set_shader_parameter("depth_fade", Vector2(reach * view.sun.directional_shadow_fade_start, reach))
+	node.material_override.set_shader_parameter("strength", 0.13 if cloudy else (0.25 if dusk else 0.3))
+	node.material_override.set_shader_parameter("fog_density", 0.025 if view.source != null and view.source.weather == "fog" else 0.0)

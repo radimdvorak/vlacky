@@ -1,0 +1,248 @@
+extends Node
+## A release is trusted only after its RSA signature, identity and limits check.
+const UpdatePanel := preload("res://scripts/updates/update_panel.gd")
+const WindowsInstaller := preload("res://scripts/updates/windows_installer.gd")
+const CONFIG_PATH := "res://updates/release.json"
+const KEY_PATH := "res://updates/release_public.pem"
+const MAX_APK := 512 * 1024 * 1024
+const INTERVAL := 6 * 60 * 60
+const FOCUS_INTERVAL := 60
+signal available_changed(available: bool)
+var world
+var native
+var panel: CanvasLayer
+var fetcher: Callable  # Tests substitute the transport; normal play uses HTTPRequest.
+var open_release: Callable = OS.shell_open
+var platform := OS.get_name()
+var save_before_install: Callable
+var close_after_install: Callable
+var _windows: Node
+var public_key := ""
+var config: Dictionary
+var newest: Dictionary = {}
+var state := "idle"
+var _http: HTTPRequest
+var _body := PackedByteArray()
+var _manual := false
+var _last_check := -INTERVAL
+var _automatic_timer: Timer
+
+
+func _ready() -> void:
+	config = JSON.parse_string(FileAccess.get_file_as_string(CONFIG_PATH))
+	if FileAccess.file_exists(KEY_PATH): public_key = FileAccess.get_file_as_string(KEY_PATH)
+	if Engine.has_singleton("VlackyUpdates"):
+		native = Engine.get_singleton("VlackyUpdates")
+		native.update_event.connect(_native_event)
+	_http = HTTPRequest.new()
+	_http.timeout = 20
+	_http.body_size_limit = 65536
+	_http.max_redirects = 5
+	_http.request_completed.connect(_response)
+	add_child(_http)
+	fetcher = _http.request
+	save_before_install = world._save_world
+	close_after_install = get_tree().quit
+	_windows = WindowsInstaller.new()
+	_windows.update_event.connect(_native_event)
+	add_child(_windows)
+	panel = UpdatePanel.new()
+	add_child(panel)
+	panel.accepted.connect(_accept)
+	panel.dismissed.connect(_dismiss)
+	_automatic_timer = Timer.new()
+	_automatic_timer.one_shot = true
+	_automatic_timer.timeout.connect(_automatic_check)
+	add_child(_automatic_timer)
+	if _supported() and world.persistence_enabled and world.automatic_updates_enabled: _automatic_timer.start(3)
+
+
+func _supported() -> bool:
+	return native != null or platform == "Windows"
+
+
+func _automatic_check() -> void:
+	if not world.automatic_updates_enabled: return
+	# No per-frame polling, unsolicited panel or download. Busy/modal states
+	# keep their current operation; retry later if a check was already due.
+	if not panel.opened and state not in ["ready", "permission", "install"]: check(false)
+	_automatic_timer.start(maxf(60, INTERVAL - (Time.get_ticks_msec() / 1000 - _last_check)))
+
+
+func check(manual := true, minimum_interval := INTERVAL) -> void:
+	if state in ["feed", "signature", "download", "cancelling", "install", "permission"]: return
+	_manual = manual
+	if manual:
+		world._cancel_interaction()
+		world._toolbar.close_menus()
+	if not _supported():
+		if manual: panel.show_status("Vydání pro Android a Windows najdete na GitHub Releases.")
+		return
+	if not manual and Time.get_ticks_msec() / 1000 - _last_check < minimum_interval: return
+	_last_check = Time.get_ticks_msec() / 1000
+	if manual: panel.show_status("Kontroluji novou verzi…")
+	state = "feed"
+	_body.clear()
+	_request(_feed_url())
+
+
+func _feed_url() -> String:
+	return "https://github.com/%s/releases/latest/download/latest.json" % config.repository
+
+
+func _request(url: String) -> void:
+	if fetcher.call(url) != OK: _fail("Kontrola aktualizací se nezdařila. Hra může pokračovat bez připojení.")
+
+
+func _response(result: int, status: int, _headers: PackedStringArray, bytes: PackedByteArray) -> void:
+	if state not in ["feed", "signature"]: return
+	if result != HTTPRequest.RESULT_SUCCESS or status != 200 or bytes.is_empty() or bytes.size() > 65536:
+		_fail("Aktualizace zatím není dostupná. Zkuste to později.")
+		return
+	if state == "feed":
+		_body = bytes
+		state = "signature"
+		_request(_feed_url() + ".sig")
+		return
+	var offered := verified_release(_body, bytes.get_string_from_utf8(), public_key, config)
+	if offered.is_empty():
+		_fail("Informace o aktualizaci se nepodařilo ověřit. Původní hra zůstává zachovaná.")
+		return
+	_body.clear()
+	var installed: int = native.installed_code() if native != null else int(config.version_code)
+	if offered.version_code <= installed:
+		state = "idle"
+		newest = {}
+		available_changed.emit(false)
+		if _manual: panel.show_status("Máte aktuální verzi Vláčků (%s)." % (native.installed_name() if native != null else config.version))
+		return
+	newest = offered
+	state = "available"
+	available_changed.emit(true)
+	if _manual: _offer()
+
+
+static func verified_release(body: PackedByteArray, signature: String, pem: String, expected: Dictionary) -> Dictionary:
+	if body.is_empty() or body.size() > 65536 or signature.length() > 2048 or pem.is_empty(): return {}
+	var key := CryptoKey.new()
+	if key.load_from_string(pem, true) != OK: return {}
+	var hash := HashingContext.new()
+	hash.start(HashingContext.HASH_SHA256)
+	hash.update(body)
+	if not Crypto.new().verify(HashingContext.HASH_SHA256, hash.finish(), Marshalls.base64_to_raw(signature.strip_edges()), key): return {}
+	var value = JSON.parse_string(body.get_string_from_utf8())
+	if not value is Dictionary: return {}
+	for field in ["version", "package", "url", "sha256", "notes"]:
+		if not value.get(field) is String: return {}
+	var version_re := RegEx.create_from_string("^[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}$")
+	if not version_re.search(value.version) or value.package != expected.package: return {}
+	for field in ["version_code", "size"]:
+		if not (value.get(field) is int or value.get(field) is float): return {}
+		if not is_finite(value[field]) or value[field] != floor(value[field]) or value[field] <= 0: return {}
+	if value.version_code > 2100000000 or value.size > MAX_APK or value.notes.length() > 2000: return {}
+	if not RegEx.create_from_string("^[a-f0-9]{64}$").search(value.sha256): return {}
+	var address := "https://github.com/%s/releases/download/v%s/Vlacky-%s.apk" % [expected.repository, value.version, value.version]
+	if value.url != address: return {}
+	# Old Android-only feeds remain readable; never execute an unsigned MSI.
+	if value.has("windows"):
+		if not value.windows is Dictionary: return {}
+		var desktop: Dictionary = value.windows
+		if not desktop.get("url") is String or not desktop.get("sha256") is String: return {}
+		if not (desktop.get("size") is int or desktop.get("size") is float): return {}
+		if not is_finite(desktop.size) or desktop.size != floor(desktop.size) or desktop.size <= 0 or desktop.size > MAX_APK: return {}
+		if not RegEx.create_from_string("^[a-f0-9]{64}$").search(desktop.sha256): return {}
+		if desktop.url != "https://github.com/%s/releases/download/v%s/Vlacky-%s-windows-x64.msi" % [expected.repository, value.version, value.version]: return {}
+	return value
+
+
+func _offer() -> void:
+	var notes: String = newest.notes.left(140)
+	if native != null:
+		panel.show_status("Nová verze %s · %.1f MB\n%s" % [newest.version, newest.size / 1048576.0, notes], "Stáhnout", "Později")
+	elif newest.has("windows"):
+		panel.show_status("Nová verze %s · %.1f MB\n%s\nInstalátor uloží kolejiště a zavře hru." % [newest.version, newest.windows.size / 1048576.0, notes], "Stáhnout", "Později")
+	else:
+		panel.show_status("Nová verze %s\n%s\nInstalátor MSI najdete ve vydání na GitHubu." % [newest.version, notes], "Otevřít vydání", "Později")
+
+
+func _accept() -> void:
+	if state == "available":
+		if native == null and not newest.has("windows"):
+			var url := "https://github.com/%s/releases/tag/v%s" % [config.repository, newest.version]
+			if open_release.call(url) == OK: panel.hide_panel()
+			else: panel.show_status("Vydání se nepodařilo otevřít v prohlížeči.", "Zkusit znovu")
+			return
+		state = "download"
+		panel.show_status("Stahuji verzi %s… 0 %%" % newest.version, "", "Zrušit")
+		if native != null: native.download(newest.url, newest.version, int(newest.version_code), newest.sha256, int(newest.size))
+		else: _windows.download(newest.windows, newest.version)
+	elif state in ["ready", "permission"]:
+		world._cancel_interaction()
+		if save_before_install.call() != OK:
+			panel.show_status("Kolejiště se nepodařilo uložit. Před instalací zkuste uvolnit místo a uložení zopakovat.", "Zkusit znovu")
+			return
+		if native == null:
+			world.set_simulation_paused(true)
+			if _windows.install() == OK:
+				state = "install"
+				close_after_install.call()
+			elif state == "ready": panel.show_status("Instalátor se nepodařilo spustit. Zkuste to znovu.", "Instalovat", "Později")
+			return
+		if not native.can_install():
+			state = "permission"
+			panel.show_status("Povolte instalace pro Vláčky. Po návratu do hry klepněte na Instalovat.", "Instalovat")
+			native.allow_installs()
+			return
+		state = "install"
+		panel.show_status("Kolejiště je uložené. Dokončete instalaci v dialogu Androidu.")
+		native.install()
+
+
+func _native_event(event: String, message: String) -> void:
+	# Godot calls plugin signals on its rendering thread; no UI from a worker.
+	if event == "progress" and state == "download": panel.show_status("Stahuji aktualizaci… %s %%" % message, "", "Zrušit")
+	elif event == "ready" and state == "download":
+		state = "ready"
+		panel.show_status(message, "Instalovat", "Později")
+	elif event == "permission":
+		state = "permission"
+		panel.show_status(message, "Instalovat")
+	elif event in ["error", "cancelled"]:
+		state = "available" if not newest.is_empty() else "idle"
+		if panel.opened: panel.show_status(message, "Stáhnout" if state == "available" else "")
+
+
+func _dismiss() -> void:
+	if state == "download":
+		state = "cancelling"
+		if native != null: native.cancel_download()
+		else: _windows.cancel_download()
+	if state in ["feed", "signature"]:
+		_http.cancel_request()
+		state = "available" if not newest.is_empty() else "idle"
+		_body.clear()
+	panel.hide_panel()
+
+
+func _fail(message: String) -> void:
+	state = "available" if not newest.is_empty() else "idle"
+	_body.clear()
+	if _manual: panel.show_status(message, "Stáhnout" if state == "available" else "")
+
+
+func show_updates() -> void:
+	world._cancel_interaction()
+	world._toolbar.close_menus()
+	if state == "available": _offer()
+	elif state in ["ready", "permission"]: panel.show_status("Aktualizace je připravena k instalaci.", "Instalovat", "Později")
+	else: check(true)
+
+
+func resumed() -> void:
+	# A resume can arrive with both application and window focus notifications.
+	# Refresh promptly, without duplicating requests or interrupting installation.
+	if world.persistence_enabled and world.automatic_updates_enabled and _supported() and not panel.opened and state not in ["ready", "permission", "install"]: check(false, FOCUS_INTERVAL)
+
+
+func _exit_tree() -> void:
+	if native != null and state == "download": native.cancel_download()

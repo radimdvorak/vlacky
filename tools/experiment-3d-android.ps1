@@ -1,0 +1,289 @@
+[CmdletBinding()]
+param(
+    [string]$Device,
+    [string]$Godot = $env:GODOT_CONSOLE,
+    [string]$Apk,
+    [string]$WorldFile,
+    [ValidateSet("demo","regular","stress")][string]$Fixture = "demo",
+    [ValidateSet('lamps','original','no_msaa','no_shadows','balanced','tablet','breakdown','environment','fog_guard','fog_recovery','camera','prepare','render_cost','compat_cost','grove_diag','forest_hlod','forest_hlod_play','forest_hlod_play_b','forest_hlod_zoom','forest_hlod_prepare','painted_prepare','large_world_hlod','large_world_plain','close_tune','hitch_world','hitch_world_b','hitch_world_short','large_world','cpu_cost','gpu_cost','fog_cost','lod_cost','trunk_cost','meadow_cost','fieldroad_cost','shore_cost','surface_flicker','details','cost','guard','near','models','model_lod','model_lod_tune','painted','painted_tune','painted_final','models_guard','models_fog','gameplay','gameplay_hitch','gameplay_rocks','gameplay_playground','gameplay_garden','gameplay_forest','gameplay_boats','gameplay_boat_live','gameplay_boat_view','gameplay_boat_streams','gameplay_piers')][string[]]$Profile = @('tablet'),
+    [switch]$KeepInstalled,
+    [switch]$Play,
+    [switch]$PlayOnly,
+    [switch]$ReuseInstalled,
+    [switch]$LongRun,
+    [switch]$FixedStep,
+    [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
+    [ValidateRange(0,4)][double]$PictureFactor = 0,
+    [ValidateRange(30,900)][int]$TimeoutSeconds = 300
+)
+. "$PSScriptRoot\android-common.ps1"
+# PowerShell is case-insensitive, but the request travels as text: normalise so the
+# app sees exactly the fixture and profile keys it recognises.
+$Fixture = $Fixture.ToLowerInvariant()
+$Profile = @($Profile | ForEach-Object { $_.ToLowerInvariant() })
+if (-not $KeepInstalled) { throw '3D tablet measurements require -KeepInstalled (Family Link policy).' }
+if ($ReuseInstalled -and -not $Apk) { throw '-ReuseInstalled requires the exact previously installed -Apk.' }
+if ($LongRun -and $FixedStep) { throw "Choose real-time long run or fixed-step diagnostics." }
+if (($FixedStep -or $LongRun) -and @($Profile | Where-Object { $_ -ne 'tablet' }).Count -gt 0) { throw '-FixedStep and -LongRun apply only to -Profile tablet.' }
+if (@($Profile | Where-Object { $_.StartsWith('gameplay') }).Count -gt 0 -and $Fixture -eq 'demo') { throw 'Gameplay requires -Fixture regular or stress.' }
+# One shared list for the profiles that read the supplied world; surface_flicker
+# also accepts a world but runs without one as well.
+$worldRequired = @('grove_diag','forest_hlod','forest_hlod_play','forest_hlod_play_b','forest_hlod_zoom','forest_hlod_prepare','painted_prepare','large_world','large_world_hlod','large_world_plain','close_tune','hitch_world','hitch_world_b','hitch_world_short')
+if ($WorldFile) {
+    if ($Play -or $PlayOnly -or $FixedStep -or $LongRun -or @($Profile | Where-Object { $_ -notin $worldRequired -and $_ -ne 'surface_flicker' }).Count) {
+        throw '-WorldFile is supported only by the world-landscape profiles (large_world*, close_tune, grove_diag, forest_hlod*, hitch_world*) and surface_flicker, in real time.'
+    }
+    $WorldFile = (Resolve-Path -LiteralPath $WorldFile -ErrorAction Stop).Path
+} elseif (@($Profile | Where-Object { $_ -in $worldRequired }).Count) {
+    throw 'This profile requires -WorldFile.'
+}
+if ($PlayOnly) { $Profile = @(); $Play = $true }
+$tools = Resolve-AndroidTools $Godot '' ''
+$target = @(Get-AdbTarget $tools.Adb $Device)
+$directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-tablet-3d-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory $directory | Out-Null
+Write-Output "3D tablet: $directory"
+if ($RenderingMethod) { Write-Output "Renderer: $RenderingMethod" }
+if ($PictureFactor -gt 0) { Write-Output "Fixed picture factor: $PictureFactor" }
+if (-not $Apk) {
+    $Apk = Join-Path $directory 'view3d.apk'
+    $buildArguments = @{ Release = $true; View3DProbe = $true; Godot = $tools.Godot; Output = $Apk }
+    if ($RenderingMethod) { $buildArguments.RenderingMethod = $RenderingMethod }
+    if ($PictureFactor -gt 0) { $buildArguments.PictureFactor = $PictureFactor }
+    & "$PSScriptRoot\android.ps1" @buildArguments *> (Join-Path $directory 'build.log')
+    if ([IO.File]::ReadAllText((Join-Path $directory 'build.log')) -match 'SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store)') { throw "3D build reported errors: $directory" }
+}
+$package = 'cz.vlacky.hra.benchmark'
+$badging = & (Join-Path $tools.BuildTools 'aapt.exe') dump badging $Apk
+if ($LASTEXITCODE -or -not ($badging -match "^package: name='$([regex]::Escape($package))' ")) { throw 'Only the isolated benchmark APK is accepted.' }
+function Adb([string[]]$Arguments, [switch]$Optional) {
+    $previous = $ErrorActionPreference
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        try { $ErrorActionPreference = 'Continue'; $output = @(& $tools.Adb @target @Arguments 2>&1); $code = $LASTEXITCODE }
+        finally { $ErrorActionPreference = $previous }
+        # A wireless device or the adb daemon may drop between two polls. Reconnect and
+        # repeat the read; measurements keep running on the tablet while this happens.
+        if ($code -ne 0 -and $attempt -lt 3 -and (($output -join ' ') -match 'daemon not running|failed to start daemon|device offline|device .* not found|connection reset')) {
+            Start-Sleep -Milliseconds 700
+            $device = $target[1]
+            if ($device -match ':\d+$') { & $tools.Adb connect $device *> $null }
+            else { & $tools.Adb reconnect $device *> $null }
+            continue
+        }
+        break
+    }
+    if ($code -ne 0 -and -not $Optional) { throw "ADB failed ($code): $($Arguments -join ' ') / $($output -join ' ')" }
+    return @($output | ForEach-Object { "$_" })
+}
+function Get-ProfileTimeout([string]$Name) {
+    # A profile's own cases and durations decide how long it may take; the
+    # default 300 s is shorter than a full railside zoom or a long hitch run.
+    switch ($Name) {
+        'forest_hlod_zoom' { return 600 }
+        'forest_hlod_play' { return 600 }
+        'forest_hlod_play_b' { return 600 }
+        'hitch_world' { return 900 }
+        'hitch_world_b' { return 900 }
+        'gameplay_hitch' { return 600 }
+        'gameplay_boat_view' { return 500 }
+        'gameplay_boat_streams' { return 500 }
+        'close_tune' { return 420 }
+        default { return 300 }
+    }
+}
+function Save-FailureDiagnostics {
+    # The filtered Godot log hides crashes and system events; keep the full
+    # buffers and the activity/power state when a run fails.
+    @(Adb @('logcat','-d','-v','threadtime') -Optional) | Set-Content (Join-Path $directory 'failure-logcat.txt') -Encoding UTF8
+    @(Adb @('shell','dumpsys','activity','activities') -Optional) | Set-Content (Join-Path $directory 'failure-activity.txt') -Encoding UTF8
+    @(Adb @('shell','dumpsys','power') -Optional) | Set-Content (Join-Path $directory 'failure-power.txt') -Encoding UTF8
+}
+function Stop-Probe {
+    Adb @('shell','am','force-stop',$package) | Out-Null
+    # The old process must be gone before the request is written, or the intent
+    # could reach a dying instance. A half-dead process is a hard error.
+    for ($attempt = 0; $attempt -lt 40; $attempt++) {
+        $left = (Adb @('shell','pidof',$package) -Optional | Where-Object { $_ -match '^\d+$' }) -join ''
+        if (-not $left) { return }
+        Start-Sleep -Milliseconds 250
+    }
+    throw "The benchmark process did not stop before the request: $directory"
+}
+function Start-Probe([string]$RequestId, [switch]$Play) {
+    Adb @('shell','am','start','-n',"$package/com.godot.game.GodotAppLauncher") | Out-Null
+    # The app confirms it read the request (VIEW3D_REQUEST {id}); play instead
+    # waits for the viewing scene to actually come up (VIEW3D_PLAY). An older APK
+    # that does not understand requests only shows the menu and never confirms.
+    # The request is read right after the menu appears; a menu without confirmation
+    # for 20 s means an APK that cannot read requests, so stop instead of waiting.
+    $menuSince = $null
+    for ($attempt = 0; $attempt -lt 240; $attempt++) {
+        $appId = (Adb @('shell','pidof',$package) -Optional | Where-Object { $_ -match '^\d+$' }) -join ''
+        if ($appId) {
+            $script:processId = $appId.Trim()
+            $lines = Read-Log
+            if (-not $menuSince -and ($lines -match 'VIEW3D_READY \{')) { $menuSince = [Diagnostics.Stopwatch]::StartNew() }
+            if ($menuSince -and $menuSince.Elapsed.TotalSeconds -gt 20 -and -not ($lines -match 'VIEW3D_REQUEST \{|VIEW3D_PLAY ')) { break }
+            # A rejected request (bad fixture or action) fails at once instead of waiting.
+            if ($lines -match 'VIEW3D_FAILED') {
+                $lines | Set-Content (Join-Path $directory 'failure.log') -Encoding UTF8
+                throw "The benchmark rejected the request: $(@($lines -match 'VIEW3D_FAILED')[0]) ($directory)"
+            }
+            if ($Play) {
+                if ($lines -match 'VIEW3D_PLAY ') { return }
+            } else {
+                $confirm = @($lines | Where-Object { $_ -match 'VIEW3D_REQUEST \{' } | ForEach-Object { ($_ -replace '^.*?VIEW3D_REQUEST ', '') | ConvertFrom-Json })
+                if (@($confirm | Where-Object { $_.id -eq $RequestId }).Count) { return }
+            }
+        }
+        Start-Sleep -Milliseconds 300
+    }
+    $lines = @(Adb @('logcat','-d',"--pid=$script:processId",'-v','brief','-s','godot:I') -Optional)
+    if ($lines -match 'VIEW3D_READY \{') {
+        throw "The installed benchmark APK does not support launch requests (it stayed in the menu). Build and install a new APK: $directory"
+    }
+    throw "3D launcher did not start: $directory"
+}
+function Read-Log {
+    $lines = @(Adb @('logcat','-d',"--pid=$script:processId",'-v','brief','-s','godot:I'))
+    if ($lines -match 'SCRIPT ERROR:|ERROR:') {
+        $lines | Set-Content (Join-Path $directory 'failure.log') -Encoding UTF8
+        Save-FailureDiagnostics
+        throw "3D reported an error: $directory"
+    }
+    return $lines
+}
+function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$RequestId) {
+    $local = Join-Path $directory ('request-' + [guid]::NewGuid().ToString('N') + '.json')
+    [IO.File]::WriteAllText($local, (@{ id = $RequestId; fixture = $Fixture; action = $Action } | ConvertTo-Json -Compress))
+    $external = $requestPath.Substring(0, $requestPath.LastIndexOf('/'))
+    Adb @('shell','mkdir','-p',$external) | Out-Null
+    # Write under a temporary name, verify the transfer, then rename atomically so
+    # the app never reads a half-written request.
+    $temporary = "$requestPath.tmp"
+    Adb @('push',$local,$temporary) | Out-Null
+    $remoteHash = ((Adb @('shell','sha256sum',$temporary)) -split '\s+')[0]
+    if ($remoteHash -ine (Get-FileHash -LiteralPath $local).Hash) { throw 'Benchmark request transfer digest mismatch.' }
+    Adb @('shell','mv',$temporary,$requestPath) | Out-Null
+    Remove-Item -LiteralPath $local -Force
+}
+if (-not $ReuseInstalled) { Invoke-Checked $tools.Adb ($target + @('install','--no-incremental','-r',$Apk)) }
+$externalWorld = "/sdcard/Android/data/$package/files/vlacky-benchmark-world.json"
+$requestPath = "/sdcard/Android/data/$package/files/vlacky-benchmark-request.json"
+$all = @()
+try {
+    if ($WorldFile) {
+        $external = $externalWorld.Substring(0, $externalWorld.LastIndexOf('/'))
+        Adb @('shell','mkdir','-p',$external) | Out-Null
+        Adb @('push',$WorldFile,$externalWorld) | Out-Null
+        $remoteHash = ((Adb @('shell','sha256sum',$externalWorld)) -split '\s+')[0]
+        if ($remoteHash -ine (Get-FileHash -LiteralPath $WorldFile).Hash) { throw 'Saved world transfer digest mismatch.' }
+    }
+    foreach ($setting in $Profile) {
+        # The app reads a small request file at launch and runs the action itself,
+        # so no tap is needed and profiles below the short landscape screen work.
+        $key = if ($FixedStep) { "${setting}_fixed" } elseif ($LongRun) { "${setting}_long" } else { $setting }
+        $requestId = [guid]::NewGuid().ToString('N')
+        Stop-Probe
+        Write-BenchmarkRequest $Fixture $key $requestId
+        $null = Start-Probe -RequestId $requestId
+        if ($setting -in @('gameplay_boats','gameplay_boat_live','gameplay_boat_view','gameplay_boat_streams','gameplay_piers')) { Start-Sleep -Milliseconds 500 }
+        # An explicit timeout wins; otherwise the profile's own default keeps a
+        # long zoom run from being mistaken for a hang.
+        $profileTimeout = if ($PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds } else { Get-ProfileTimeout $setting }
+        $deadline = (Get-Date).AddSeconds($profileTimeout)
+        $seen = 0
+        $seen_cases = 0
+        # A long profile can outlive logcat's ring buffer. Keep records already
+        # observed instead of replacing the report with each shorter snapshot.
+        $captured = [Collections.Generic.List[string]]::new()
+        $knownLines = [Collections.Generic.HashSet[string]]::new()
+        $pictures = [Collections.Generic.HashSet[string]]::new()
+        $memories = [Collections.Generic.HashSet[string]]::new()
+        do {
+            foreach ($line in @(Read-Log)) {
+                if ($knownLines.Add($line)) { $captured.Add($line) }
+            }
+            $lines = @($captured.ToArray())
+            $lines | Set-Content (Join-Path $directory "$setting.log") -Encoding UTF8
+            $bench = @($lines | Where-Object { $_ -match 'BENCH_3D \{' })
+            if ($bench.Count -gt $seen) { $bench | Select-Object -Skip $seen | Write-Output; $seen = $bench.Count }
+            $cases = @($lines | Where-Object { $_ -match '(HLOD|RAILSIDE)_CASE \{' })
+            if ($cases.Count -gt $seen_cases) { $cases | Select-Object -Skip $seen_cases | Write-Output; $seen_cases = $cases.Count }
+            foreach ($capture in @($lines | Where-Object { $_ -match 'MODEL_CAPTURE (\w+)' })) {
+                $name = $capture -replace '^.*?MODEL_CAPTURE ', ''
+                if ($pictures.Add($name)) {
+                    # The app pauses outside the measured interval for this capture.
+                    $remote = '/data/local/tmp/vlacky-model-study.png'
+                    Adb @('shell','screencap','-p',$remote) | Out-Null
+                    Adb @('pull',$remote,(Join-Path $directory "$name.png")) | Out-Null
+                    Adb @('shell','rm',$remote) | Out-Null
+                    if ($setting -in @('gameplay_boats','gameplay_boat_live','gameplay_boat_view','gameplay_boat_streams','gameplay_piers')) {
+                        Adb @('shell','dumpsys','meminfo',$package) -Optional | Set-Content (Join-Path $directory "$name-meminfo.txt") -Encoding UTF8
+                    }
+                }
+            }
+            foreach ($memory in @($lines | Where-Object { $_ -match 'MODEL_MEM (\w+)' })) {
+                $name = $memory -replace '^.*?MODEL_MEM ', ''
+                if ($memories.Add($name)) {
+                    Adb @('shell','dumpsys','meminfo',$package) -Optional | Set-Content (Join-Path $directory "$name-meminfo.txt") -Encoding UTF8
+                }
+            }
+            if ($lines -match "VIEW3D_DONE $Fixture $setting") { break }
+            if ($lines -match 'VIEW3D_FAILED') {
+                Save-FailureDiagnostics
+                throw "3D measurement failed: $directory"
+            }
+            if ((Get-Date) -ge $deadline) {
+                Save-FailureDiagnostics
+                $capturedCases = @($lines | Where-Object { $_ -match 'BENCH_3D \{' }).Count
+                throw "3D measurement timed out after $profileTimeout s ($capturedCases cases captured): $directory"
+            }
+            $alive = (Adb @('shell','pidof',$package) -Optional | Where-Object { $_ -match '^\d+$' }) -join ''
+            if (-not $alive) {
+                Save-FailureDiagnostics
+                throw "3D application exited during $setting; full logcat is in $directory"
+            }
+            Start-Sleep -Seconds 2
+        } while ($true)
+        $results = @($bench | ForEach-Object { ($_ -replace '^.*?BENCH_3D ', '') | ConvertFrom-Json })
+        # The worst interval travels on its own line, so the summary stays inside
+        # one log entry; put it back with the case it belongs to.
+        $worst = @($lines | Where-Object { $_ -match 'BENCH_3D_WORST \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WORST ', '') | ConvertFrom-Json })
+        foreach ($result in $results) {
+            $entry = @($worst | Where-Object { $_.mode -eq $result.mode -and $_.profile -eq $result.profile })
+            if ($entry.Count) { $result | Add-Member -NotePropertyName worst_frame -NotePropertyValue $entry[-1].frame -Force }
+        }
+        $blank = @($results | Where-Object { $_.PSObject.Properties.Name -contains 'picture_colors' -and $_.picture_colors -ge 0 -and $_.picture_colors -lt 12 })
+        if ($blank.Count) { throw "3D picture looks blank (flat colour) in: $(($blank.mode) -join ', '). Frame times are meaningless: $directory" }
+        $metadata = @($lines | Where-Object { $_ -match 'VIEW3D_META \{' } | ForEach-Object { ($_ -replace '^.*?VIEW3D_META ', '') | ConvertFrom-Json })[-1]
+        # A profile may report its own lines instead of BENCH_3D (surface_flicker).
+        $modes = @($results | ForEach-Object { $_.mode })
+        if ($results.Count -ne $metadata.cases -or @($modes | Select-Object -Unique).Count -ne $metadata.cases -or @($results | Where-Object profile -NE $setting).Count -or $metadata.fixture -ne $Fixture) { throw 'Incomplete or mismatched 3D comparison.' }
+        if ($WorldFile -and $metadata.fixture_stats.supplied_world -ne $true) { throw 'Benchmark did not use the supplied world.' }
+        $windows = @($lines | Where-Object { $_ -match 'BENCH_3D_WINDOW \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WINDOW ', '') | ConvertFrom-Json })
+        $hitches = @($lines | Where-Object { $_ -match 'BENCH_HITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_HITCH ', '') | ConvertFrom-Json })
+        $cpu = @($lines | Where-Object { $_ -match 'BENCH_3D_CPU \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_CPU ', '') | ConvertFrom-Json })
+        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu }
+    }
+    if ($Play) {
+        # Play mode runs under the same cleanup: a failed request must still leave
+        # no stale file behind.
+        $requestId = [guid]::NewGuid().ToString('N')
+        Stop-Probe
+        Write-BenchmarkRequest $Fixture 'play' $requestId
+        $null = Start-Probe -Play
+    }
+} finally {
+    # Each cleanup step is independent, so a failure of one never skips another.
+    if ($WorldFile) { try { Adb @('shell','rm','-f',$externalWorld) | Out-Null } catch {} }
+    # Never leave a stale request behind: a later manual launch must stay idle.
+    try { Adb @('shell','rm','-f',$requestPath) -Optional | Out-Null } catch {}
+    # A failed run must not leave a half-finished benchmark in the foreground
+    # to mix its log with the next attempt. Play mode intentionally keeps it.
+    if (-not $Play) { try { Adb @('shell','am','force-stop',$package) -Optional | Out-Null } catch {} }
+}
+if ($all.Count) { $all | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $directory 'results.json') -Encoding UTF8 }
+Write-Output "Results: $directory"
+Write-Output "Reusable APK: $Apk"
+Write-Output 'The benchmark remains installed; the normal game is untouched.'

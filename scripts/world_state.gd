@@ -1,0 +1,501 @@
+extends RefCounted
+## Shared simulation state and presentation-neutral reads. No renderer or JSON IO.
+const Track := preload("res://scripts/track.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
+const Train := preload("res://scripts/train.gd")
+const Station := preload("res://scripts/station.gd")
+const Cargo := preload("res://scripts/cargo.gd")
+const Boat := preload("res://scripts/boat.gd")
+const WalkwayCrossings := preload("res://scripts/walkway_crossings.gd")
+
+signal edited(revision: int)
+var revision := 0
+# Existing simulation entities still use Node2D internally. Only simulation and
+# persistence adapters access these collections; views use detached data below.
+var tracks: Array[Track] = []
+var trains: Array[Train] = []
+var stations: Array[Station] = []
+var cargo: Array[Cargo] = []
+var features: Array[Node2D] = []
+var switches: Array[Node2D] = []
+var road_cars: Array[Node2D] = []
+var boats: Array[Node2D] = []
+var loose_wagons: Array[Node2D] = []
+var rail_bridges: Array[Node2D] = []  # Derived, never serialized.
+var road_bridges: Array = []
+var road_crossings: Array[Node2D] = []
+var road_paths: Array = []
+var road_forest: Array = []  # Rough forest strokes laid over roads, as drawn (saved).
+var road_forest_active: Array = []  # The same without bridge decks and asphalt junctions (derived).
+## Junction priority signs (saved, see road_signs.gd) and where each sign stands (derived).
+var road_signs: Array = []
+var road_sign_marks: Array = []
+var stream_paths: Array = []
+var walkway_paths: Array = []  # Footpaths drawn by the child (saved).
+## Derived from the footpaths and never serialized: zebra strips, board crossings
+## and wooden footbridges. Rebuilt after every edit of paths, roads, rails or water.
+var walkway_road_crossings: Array = []
+var walkway_rail_crossings: Array = []
+var walkway_footbridges: Array = []
+var lakes: Array = []
+## Passing pools (tůňky) on the streams: centre points, kept only while they fit a stream.
+var pools: Array = []
+var landscape_cells: Dictionary = {}
+var generated_ground := false
+var paused := false
+var season := "summer"
+var weather := "clear"
+var evening := false
+var color_index := 0
+
+
+class TrackData extends RefCounted:
+	var id: int
+	var curve: Curve2D
+	var transform := Transform2D.IDENTITY
+	var closed := false
+	func length() -> float: return curve.get_baked_length()
+	func sample(offset: float) -> Transform2D:
+		return transform * curve.sample_baked_with_rotation(offset)
+
+
+class VehiclePose extends RefCounted:
+	var track_id := 0
+	var track_offset := 0.0
+	var road := -1
+	var road_offset := 0.0
+	var id: int
+	var owner_id: int
+	var kind := "wagon"
+	var transform := Transform2D.IDENTITY
+	var color := Color.WHITE
+	var stopped := true
+	var hidden := false  # Inside an engine shed: not drawn.
+	## Road vehicles: brake lights on and the blinker lit now (-1 left, 1 right).
+	var brake := false
+	var blinker := 0
+
+
+class BoatPose extends RefCounted:
+	var id: int
+	var kind := "boat"  # Lets the cab picker and the camera treat it like a vehicle.
+	var color := Color.WHITE
+	var transform := Transform2D.IDENTITY
+	var mode := "wait"
+	var sailing := false
+	var wake := false
+	var wake_bend := 0.0
+	var wake_phase := 0
+	var held := false
+	var service_flag := -1  # Flag of the pier on a passenger run, or -1 for no run.
+	var mast_fold := 0.0  # 1 while the mast is folded down under a deck, 0 when raised.
+	var deck_distance := INF
+
+
+class PayloadPose extends RefCounted:
+	var id: int
+	var owner_id := 0
+	var kind := "crate"
+	var transform := Transform2D.IDENTITY
+	var color := Color.WHITE
+	var height := 0.0
+	var hop := 0.0  # Extra lift of a figure jumping after a 3D tap.
+	var seat := -1  # Seat of a passenger in a boat: 0 or 1; -1 elsewhere.
+	var support_kind := ""  # Rendering support; not an additional saved object.
+	var produce := ""  # What a crate carries: "" or "carrot".
+	var wish := ""  # What the figure thinks about: "" , "house", "playground", "garden" or "trip<flag>".
+	var moving := false  # Walking to the wish right now (the 3D bubble is fainter).
+	var heading := NAN  # Direction of the last walk in world radians; NAN uses the resting rotation.
+
+
+class TrainData extends RefCounted:
+	var id: int
+	var color := Color.WHITE
+	var direction := 1.0
+	var facing := 1.0
+	var stopped := true
+	var vehicles: Array[VehiclePose] = []
+	var locomotive: VehiclePose
+
+
+class FeatureData extends RefCounted:
+	var variant := 0
+	var stones: Array = []
+	var id: int
+	var kind := ""
+	var transform := Transform2D.IDENTITY
+	var track_id := 0
+	var offset := 0.0
+	var half_length := 0.0
+	var small := false
+	var automatic_departure := false
+	var flag := -1
+	var creates_water := false
+	var automatic := false
+	var barrier := 0.0
+	var road_direction := Vector2.DOWN
+	var road_origin := Vector2.ZERO
+
+
+class SwitchData extends RefCounted:
+	var id: int
+	var position := Vector2.ZERO
+	## The track and offset the switch lies on, and that track's direction there.
+	var track_id := 0
+	var offset := 0.0
+	var tangent := Vector2.RIGHT
+	var selected := 1
+	var direction := Vector2.RIGHT
+	var active := true
+
+
+class Geometry extends RefCounted:
+	var tracks: Array[TrackData] = []
+	var roads: Array = []
+	var stations: Array[FeatureData] = []
+	var features: Array[FeatureData] = []
+	var switches: Array[SwitchData] = []
+	var streams: Array = []
+	var walkways: Array = []
+	## Derived crossing pictures, read by the 3D build but kept out of the
+	## rebuild signature: a walking figure never rebuilds the world.
+	var walkway_road_crossings: Array = []
+	var walkway_rail_crossings: Array = []
+	var walkway_footbridges: Array = []
+	var lakes: Array = []
+	var pools: Array = []
+	var landscape: Dictionary = {}
+	var generated_ground := false
+	var season := "summer"
+	var evening := false
+	var road_bridges: Array = []
+	var road_forest: Array = []
+	var road_sign_marks: Array = []
+	## Growth of the gardens, read for the build but kept out of the signature:
+	## a growing bed must not rebuild the whole 3D world.
+	var gardens: Dictionary = {}
+
+
+## Live scenery grouped in one pass over `features`; the 3D sync reads the
+## crossings, depots, playgrounds and gardens together, not four times.
+class FeatureScan extends RefCounted:
+	var crossings: Array[FeatureData] = []
+	var depots: Array[FeatureData] = []
+	var playgrounds: Array = []
+	var gardens: Array = []
+
+
+func notify_edited() -> void:
+	# Discrete edits/load/undo only. Vehicle motion is read live, without signals
+	# or JSON snapshots on every frame. Consumers may coalesce notifications.
+	revision += 1
+	edited.emit(revision)
+
+
+func read_geometry() -> Geometry:
+	var result := Geometry.new()
+	for track in tracks:
+		var record := TrackData.new()
+		record.id = track.get_instance_id()
+		record.curve = track.curve.duplicate(true)
+		record.transform = track.global_transform
+		record.closed = track.closed
+		result.tracks.append(record)
+	result.roads = road_paths.duplicate(true)
+	result.streams = stream_paths.duplicate(true)
+	result.walkways = walkway_paths.duplicate(true)
+	result.walkway_road_crossings = walkway_road_crossings
+	result.walkway_rail_crossings = walkway_rail_crossings
+	result.walkway_footbridges = walkway_footbridges
+	result.lakes = lakes.duplicate(true)
+	result.pools = pools.duplicate(true)
+	result.landscape = landscape_cells.duplicate(true)
+	result.generated_ground = generated_ground
+	result.season = season
+	result.evening = evening
+	result.road_bridges = road_bridges.duplicate(true)
+	result.road_forest = road_forest_active.duplicate(true)
+	result.road_sign_marks = road_sign_marks.duplicate(true)
+	for station in stations:
+		var record := FeatureData.new()
+		record.id = station.get_instance_id()
+		record.kind = "station"
+		record.transform = station.global_transform
+		record.small = station.small
+		record.automatic_departure = station.automatic_departure
+		record.flag = station.flag
+		record.track_id = station.attached_track.get_instance_id() if is_instance_valid(station.attached_track) else 0
+		record.offset = station.dock_offset
+		result.stations.append(record)
+	for feature in features + rail_bridges + road_crossings:
+		if not is_instance_valid(feature) or not feature.is_visible_in_tree(): continue
+		result.features.append(_feature(feature))
+		if feature.kind == "garden": result.gardens[feature.get_instance_id()] = feature.growth.duplicate()
+	result.switches = read_switches()
+	return result
+
+
+func _pose(node: Node2D, owner_id: int, kind: String, stopped: bool) -> VehiclePose:
+	var result := VehiclePose.new()
+	result.id = node.get_instance_id()
+	result.owner_id = owner_id
+	result.kind = kind
+	result.transform = node.global_transform
+	result.color = node.color
+	result.stopped = stopped
+	return result
+
+
+func read_trains() -> Array[TrainData]:
+	Probe.begin("state.read_trains")
+	var result: Array[TrainData] = read_trains_run()
+	Probe.end()
+	return result
+
+
+func read_trains_run() -> Array[TrainData]:
+	var result: Array[TrainData] = []
+	result.resize(trains.size())
+	for index in trains.size():
+		var train: Train = trains[index]
+		var record := TrainData.new()
+		record.id = train.get_instance_id()
+		record.color = train.color
+		record.direction = train._dir
+		record.facing = train.facing
+		record.stopped = train.is_stopped()
+		var locations: Array = train.car_locations()
+		record.vehicles.resize(train.cars.size())
+		for i in train.cars.size():
+			var pose := _pose(train.cars[i], record.id, "locomotive" if i == 0 else "wagon", record.stopped)
+			var at: Dictionary = locations[i]
+			pose.track_id = at.track.get_instance_id()
+			pose.track_offset = at.offset
+			pose.hidden = not train.cars[i].visible
+			record.vehicles[i] = pose
+		if not record.vehicles.is_empty(): record.locomotive = record.vehicles[0]
+		result[index] = record
+	return result
+
+
+func read_train(id: int) -> TrainData:
+	for record in read_trains():
+		if record.id == id: return record
+	return null
+
+
+func read_vehicles() -> Array[VehiclePose]:
+	Probe.begin("state.read_vehicles")
+	var result: Array[VehiclePose] = read_vehicles_run()
+	Probe.end()
+	return result
+
+
+func read_vehicles_run() -> Array[VehiclePose]:
+	var result: Array[VehiclePose] = []
+	# Read the shared train poses directly: a full TrainData copy per frame would
+	# allocate records that the view never uses.
+	for train in trains:
+		var train_id := train.get_instance_id()
+		var stopped: bool = train.is_stopped()
+		var locations: Array = train.car_locations()
+		for i in train.cars.size():
+			var car: Node2D = train.cars[i]
+			if not car.visible: continue
+			var pose := _pose(car, train_id, "locomotive" if i == 0 else "wagon", stopped)
+			var at: Dictionary = locations[i]
+			pose.track_id = at.track.get_instance_id()
+			pose.track_offset = at.offset
+			result.append(pose)
+	for wagon in loose_wagons:
+		var pose := _pose(wagon, 0, "wagon", true)
+		if is_instance_valid(wagon.loose_track):
+			pose.track_id = wagon.loose_track.get_instance_id()
+			pose.track_offset = wagon.loose_offset
+		result.append(pose)
+	for car in road_cars:
+		var pose := _pose(car, car.get_instance_id(), car.kind, car.stopped)
+		pose.road = car.road
+		pose.road_offset = car.offset
+		pose.brake = car.braking()
+		pose.blinker = car.blinker_lit()
+		result.append(pose)
+	return result
+
+
+## Boats, read live: a sailing toy must never rebuild the static 3D world.
+func read_boats() -> Array[BoatPose]:
+	var result: Array[BoatPose] = []
+	for boat in boats:
+		if not is_instance_valid(boat) or not boat.is_visible_in_tree(): continue
+		var pose := BoatPose.new()
+		pose.id = boat.get_instance_id()
+		pose.transform = boat.global_transform
+		pose.mode = boat.mode
+		pose.sailing = boat.sailing() or (boat.in_service_run() and boat.speed > 0.0)
+		pose.wake = boat.wake_visible
+		pose.wake_bend = boat.wake_bend
+		pose.wake_phase = boat.wake_phase
+		pose.held = boat.held
+		pose.service_flag = boat.service_flag()
+		pose.deck_distance = boat._mast_deck_distance()
+		pose.mast_fold = boat.mast_fold(pose.deck_distance)
+		result.append(pose)
+	return result
+
+
+## Heading (radians) a road vehicle will have `seconds` of driving further
+## along its path, or NAN when unknown (rail vehicles, other ids). Lets
+## presentations ease into bends; the simulation is not changed.
+func read_heading_ahead(id: int, seconds: float) -> float:
+	for car in road_cars:
+		if is_instance_valid(car) and car.get_instance_id() == id: return car.heading_ahead(car.speed * seconds)
+	return NAN
+
+
+func read_switches() -> Array[SwitchData]:
+	Probe.begin("state.read_switches")
+	var result: Array[SwitchData] = read_switches_run()
+	Probe.end()
+	return result
+
+
+func read_switches_run() -> Array[SwitchData]:
+	var result: Array[SwitchData] = []
+	result.resize(switches.size())
+	for index in switches.size():
+		var junction: Node2D = switches[index]
+		var record := SwitchData.new()
+		record.id = junction.get_instance_id()
+		record.position = junction.global_position
+		record.active = junction.active
+		record.selected = junction.selected
+		if junction.selected >= 0 and junction.selected < junction.ports.size():
+			record.direction = junction.ports[junction.selected].tangent
+		if not junction.ports.is_empty() and is_instance_valid(junction.ports[0].track):
+			var port: Dictionary = junction.ports[0]
+			record.track_id = port.track.get_instance_id()
+			record.offset = port.offset
+			record.tangent = port.track.global_transform.basis_xform(port.track.curve.sample_baked_with_rotation(port.offset).x).normalized()
+		result[index] = record
+	return result
+
+
+func _feature(feature: Node2D) -> FeatureData:
+	var record := FeatureData.new()
+	record.id = feature.get_instance_id()
+	record.kind = feature.kind
+	if feature.kind == "rocks":
+		record.variant = feature.variant
+		record.stones = feature.visible_stones()
+	record.transform = feature.global_transform
+	record.track_id = feature.attached_track.get_instance_id() if is_instance_valid(feature.attached_track) else 0
+	record.offset = feature.dock_offset
+	record.flag = feature.flag
+	record.half_length = feature.half_length
+	record.creates_water = feature.creates_water and feature.draw_legacy_water
+	record.automatic = feature.automatic_bridge or feature.automatic_crossing
+	record.barrier = feature.barrier
+	record.road_direction = feature.road_direction
+	record.road_origin = feature.road_origin
+	return record
+
+
+func scan_live_features() -> FeatureScan:
+	var scan := FeatureScan.new()
+	for feature in features:
+		if not is_instance_valid(feature): continue
+		match feature.kind:
+			"crossing":
+				if not feature.crossing_suppressed: scan.crossings.append(_feature(feature))
+			"depot":
+				scan.depots.append(_feature(feature))
+			"playground":
+				scan.playgrounds.append({"id": feature.get_instance_id(), "angle": feature.swing_angle, "carousel": feature.carousel_angle})
+			"garden":
+				scan.gardens.append({"id": feature.get_instance_id(), "growth": feature.growth})
+	for feature in road_crossings:
+		if is_instance_valid(feature) and feature.kind == "crossing" and not feature.crossing_suppressed:
+			scan.crossings.append(_feature(feature))
+	return scan
+
+
+func read_crossings() -> Array[FeatureData]:
+	var result: Array[FeatureData] = []
+	for feature in features:
+		if is_instance_valid(feature) and feature.kind == "crossing" and not feature.crossing_suppressed:
+			result.append(_feature(feature))
+	for feature in road_crossings:
+		if is_instance_valid(feature) and feature.kind == "crossing" and not feature.crossing_suppressed:
+			result.append(_feature(feature))
+	return result
+
+
+func read_depots() -> Array[FeatureData]:
+	var result: Array[FeatureData] = []
+	for feature in features:
+		if is_instance_valid(feature) and feature.kind == "depot": result.append(_feature(feature))
+	return result
+
+
+func read_playgrounds() -> Array:
+	var result: Array = []
+	for feature in features:
+		if is_instance_valid(feature) and feature.kind == "playground":
+			result.append({"id": feature.get_instance_id(), "angle": feature.swing_angle, "carousel": feature.carousel_angle})
+	return result
+
+
+## The gardens and how far their carrot bed has grown; read live, because a
+## growing bed must not rebuild the 3D world.
+func read_gardens() -> Array:
+	var result: Array = []
+	for feature in features:
+		if is_instance_valid(feature) and feature.kind == "garden":
+			result.append({"id": feature.get_instance_id(), "growth": feature.growth.duplicate()})
+	return result
+
+
+func read_payloads() -> Array[PayloadPose]:
+	Probe.begin("state.read_payloads")
+	var result: Array[PayloadPose] = read_payloads_run()
+	Probe.end()
+	return result
+
+
+func read_payloads_run() -> Array[PayloadPose]:
+	var result: Array[PayloadPose] = []
+	for item in cargo:
+		if item.inside(): continue
+		var moving: bool = item.is_moving()
+		var pose := PayloadPose.new()
+		pose.id = item.get_instance_id()
+		pose.kind = item.character_kind if not item.character_kind.is_empty() else "crate"
+		pose.transform = item.global_transform
+		pose.color = item.person_color
+		pose.hop = item.hop_height()
+		pose.produce = item.produce
+		pose.wish = item.wish_spec()
+		pose.moving = moving
+		pose.heading = item.walk_heading()
+		var parent = item.get_parent()
+		# Raise figures standing or walking on the ground, including when they stop on a deck.
+		if not item.character_kind.is_empty() and not ("kind" in parent) and not (parent is Station) and not (parent is Boat) and not ("load_item" in parent):
+			var deck := WalkwayCrossings.footbridge_height(walkway_footbridges, item.global_position)
+			if deck < 0.0: deck = WalkwayCrossings.rail_deck_height(walkway_rail_crossings, item.global_position)
+			if deck >= 0.0: pose.height = maxf(0.0, deck - 0.04)
+		if "kind" in parent and parent.kind in ["playground", "garden"]:
+			var p: Vector3 = parent.payload_pose(item)
+			pose.transform.origin = parent.to_global(Vector2(p.x, p.y))
+			pose.height = p.z * 0.02
+		if parent is Station: pose.support_kind = "station"
+		if "kind" in parent and parent.kind == "pier": pose.height = 0.158
+		if parent is Boat:
+			if parent.held: continue
+			pose.owner_id = parent.get_instance_id()
+			pose.seat = maxi(0, parent.seat_index_of(item))
+			pose.support_kind = "boat"
+		elif parent is Train.Car: pose.owner_id = parent.get_instance_id()
+		elif "load_item" in parent and parent.get_parent() in road_cars: pose.owner_id = parent.get_parent().get_instance_id()
+		result.append(pose)
+	return result

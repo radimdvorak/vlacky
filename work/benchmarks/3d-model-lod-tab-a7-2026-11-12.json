@@ -1,0 +1,1880 @@
+{
+    "date":  "2026-11-12",
+    "device":  "Galaxy Tab A7 (SM-T500)",
+    "timing":  "realtime",
+    "guard_enabled":  false,
+    "render_factor":  1,
+    "battery_start_celsius":  23.5,
+    "battery_end_celsius":  26,
+    "phases":  [
+                   {
+                       "policy":  "logical-px-v1 (100/25; no behind-camera simplification)",
+                       "apk_sha256":  "8979A7C60C5398D3FEF02EDCA57FD09D0296BF028B807EB878FB14AE405C3250",
+                       "measurements":  [
+                                            {
+                                                "metadata":  {
+                                                                 "cases":  24,
+                                                                 "clock":  "realtime",
+                                                                 "device":  "Adreno (TM) 610",
+                                                                 "fixture":  "regular",
+                                                                 "fixture_stats":  {
+                                                                                       "houses":  12,
+                                                                                       "landscape_cells":  744,
+                                                                                       "roads":  4,
+                                                                                       "shadow_compatibility":  false,
+                                                                                       "snapshot_sha256":  "52d7d67ca5284b3eb326247950d188bdc600ec3a81e935abefa567a90203fcb1",
+                                                                                       "static_nodes":  241,
+                                                                                       "trees":  699,
+                                                                                       "world_size":  [
+                                                                                                          2496,
+                                                                                                          1728
+                                                                                                      ]
+                                                                                   },
+                                                                 "measure_seconds":  12.0,
+                                                                 "method":  "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+                                                                 "method_revision":  "shared-view-controller-v5",
+                                                                 "model":  "SM-T500",
+                                                                 "os":  "Android",
+                                                                 "profile":  "model_lod",
+                                                                 "renderer":  "Compatibility/OpenGL",
+                                                                 "viewport":  [
+                                                                                  1280.0,
+                                                                                  768.0
+                                                                              ],
+                                                                 "warmup":  60
+                                                             },
+                                                "results":  [
+                                                                {
+                                                                    "car_distance_world":  7904.45458830148,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  211.54565701559,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  449,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  46.583,
+                                                                    "mean_ms":  26.7608953229399,
+                                                                    "measured_seconds":  12.015642,
+                                                                    "mode":  "near_current_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  36.573,
+                                                                    "picture_colors":  145,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.67335738987,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  113753688.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7752.24487463385,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  212.301418439716,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  282,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  78.209,
+                                                                    "mean_ms":  42.6717304964539,
+                                                                    "measured_seconds":  12.033428,
+                                                                    "mode":  "near_plain_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "plain",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  66.838,
+                                                                    "picture_colors":  134,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.62152051926,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114049160.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7783.10250072181,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  212.235494880546,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  293,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  71.276,
+                                                                    "mean_ms":  40.9692457337884,
+                                                                    "measured_seconds":  12.003989,
+                                                                    "mode":  "near_textured_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "textured",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  66.6,
+                                                                    "picture_colors":  135,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.63300168514,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114461953.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7785.11089365929,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  219.672371638142,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  409,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  61.974,
+                                                                    "mean_ms":  29.3457237163814,
+                                                                    "measured_seconds":  12.002401,
+                                                                    "mode":  "near_lod_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "changes":  152,
+                                                                                        "levels":  [
+                                                                                                       0,
+                                                                                                       160,
+                                                                                                       236
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  39.409,
+                                                                    "picture_colors":  138,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.65701700002,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114624137.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7860.91310277209,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  219.715365239295,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  397,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  61.658,
+                                                                    "mean_ms":  30.2334181360202,
+                                                                    "measured_seconds":  12.002667,
+                                                                    "mode":  "near_lod_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "changes":  152,
+                                                                                        "levels":  [
+                                                                                                       0,
+                                                                                                       160,
+                                                                                                       236
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  40.683,
+                                                                    "picture_colors":  140,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.65456005931,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114624137.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7740.87505996972,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  212.21768707483,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  294,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  70.713,
+                                                                    "mean_ms":  40.8461054421769,
+                                                                    "measured_seconds":  12.008755,
+                                                                    "mode":  "near_textured_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "textured",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  64.476,
+                                                                    "picture_colors":  135,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.62664753199,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114461953.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7747.84902552515,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  212.259515570934,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  289,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  85.278,
+                                                                    "mean_ms":  41.5891903114186,
+                                                                    "measured_seconds":  12.019276,
+                                                                    "mode":  "near_plain_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "plain",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  66.363,
+                                                                    "picture_colors":  135,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.62946602702,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114049160.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7888.72636247799,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  211.524017467249,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  458,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  46.491,
+                                                                    "mean_ms":  26.2254497816594,
+                                                                    "measured_seconds":  12.011256,
+                                                                    "mode":  "near_current_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  34.83,
+                                                                    "picture_colors":  145,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.67677996308,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  113753688.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7724.69903744012,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  146.36,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  625,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  47.888,
+                                                                    "mean_ms":  19.2003792,
+                                                                    "measured_seconds":  12.000237,
+                                                                    "mode":  "cab_current_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  21.064,
+                                                                    "picture_colors":  94,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.69349971041,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  113767920.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7743.12449762225,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  144.604938271605,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  486,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  47.562,
+                                                                    "mean_ms":  24.724341563786,
+                                                                    "measured_seconds":  12.01603,
+                                                                    "mode":  "cab_plain_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "plain",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  33.396,
+                                                                    "picture_colors":  90,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.68795402348,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114063392.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7732.99671441317,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  145.361224489796,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  490,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  48.055,
+                                                                    "mean_ms":  24.4957040816327,
+                                                                    "measured_seconds":  12.002895,
+                                                                    "mode":  "cab_textured_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "textured",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  32.969,
+                                                                    "picture_colors":  92,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.69039239362,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114518737.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7734.76262331754,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  154.898756660746,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  563,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  48.602,
+                                                                    "mean_ms":  21.3415257548845,
+                                                                    "measured_seconds":  12.015279,
+                                                                    "mode":  "cab_lod_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "changes":  64,
+                                                                                        "levels":  [
+                                                                                                       61,
+                                                                                                       293,
+                                                                                                       42
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  25.426,
+                                                                    "picture_colors":  90,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.69258535653,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114638369.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7723.48329282552,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  155.193605683837,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  563,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  46.837,
+                                                                    "mean_ms":  21.3231936056838,
+                                                                    "measured_seconds":  12.004958,
+                                                                    "mode":  "cab_lod_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "changes":  64,
+                                                                                        "levels":  [
+                                                                                                       61,
+                                                                                                       293,
+                                                                                                       42
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  25.77,
+                                                                    "picture_colors":  90,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.69424368627,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114638369.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7735.46889271587,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  145.360887096774,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  496,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  48.833,
+                                                                    "mean_ms":  24.2440362903226,
+                                                                    "measured_seconds":  12.025042,
+                                                                    "mode":  "cab_textured_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "textured",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  30.12,
+                                                                    "picture_colors":  92,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.68713712506,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114476185.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7732.24739677459,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  144.854209445585,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  487,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  46.433,
+                                                                    "mean_ms":  24.659749486653,
+                                                                    "measured_seconds":  12.009298,
+                                                                    "mode":  "cab_plain_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "plain",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  32.642,
+                                                                    "picture_colors":  90,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.68664826266,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114063392.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7742.56622412801,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  146.215210355987,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  618,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  47.772,
+                                                                    "mean_ms":  19.4494045307443,
+                                                                    "measured_seconds":  12.019732,
+                                                                    "mode":  "cab_current_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  21.152,
+                                                                    "picture_colors":  94,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.69591286965,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  113767920.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7735.11354086548,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  195.784347826087,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  575,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  35.356,
+                                                                    "mean_ms":  20.9055686956521,
+                                                                    "measured_seconds":  12.020702,
+                                                                    "mode":  "driver_current_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  22.789,
+                                                                    "picture_colors":  101,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.68937082961,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  113810472.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7742.06488506682,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  195.514412416851,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  451,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  49.435,
+                                                                    "mean_ms":  26.6412527716186,
+                                                                    "measured_seconds":  12.015205,
+                                                                    "mode":  "driver_plain_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "plain",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  35.118,
+                                                                    "picture_colors":  119,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.67319945991,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114105944.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7735.99536988884,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  195.363043478261,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  460,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  43.618,
+                                                                    "mean_ms":  26.1135565217391,
+                                                                    "measured_seconds":  12.012236,
+                                                                    "mode":  "driver_textured_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "textured",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  32.538,
+                                                                    "picture_colors":  121,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.67150198389,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114518737.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7721.06992331892,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  204.859047619048,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  525,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  43.351,
+                                                                    "mean_ms":  22.86356,
+                                                                    "measured_seconds":  12.003369,
+                                                                    "mode":  "driver_lod_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "changes":  211,
+                                                                                        "levels":  [
+                                                                                                       73,
+                                                                                                       307,
+                                                                                                       16
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  27.34,
+                                                                    "picture_colors":  116,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.68333761394,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114680921.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7742.30119004846,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  204.597328244275,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  524,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  49.592,
+                                                                    "mean_ms":  22.9296259541984,
+                                                                    "measured_seconds":  12.015124,
+                                                                    "mode":  "driver_lod_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "changes":  211,
+                                                                                        "levels":  [
+                                                                                                       73,
+                                                                                                       307,
+                                                                                                       16
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  27.501,
+                                                                    "picture_colors":  120,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.68141336367,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114680921.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7868.23830887675,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  195.648068669528,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  466,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  42.907,
+                                                                    "mean_ms":  25.7553862660944,
+                                                                    "measured_seconds":  12.00201,
+                                                                    "mode":  "driver_textured_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "textured",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  32.273,
+                                                                    "picture_colors":  115,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.67419850826,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114518737.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7711.09693186358,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  195.334821428571,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  448,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  49.268,
+                                                                    "mean_ms":  26.80415625,
+                                                                    "measured_seconds":  12.008262,
+                                                                    "mode":  "driver_plain_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "plain",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  34.601,
+                                                                    "picture_colors":  110,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.67417296767,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114105944.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7733.7832820937,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  195.807625649913,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  577,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  40.057,
+                                                                    "mean_ms":  20.8234367417678,
+                                                                    "measured_seconds":  12.015123,
+                                                                    "mode":  "driver_current_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  22.556,
+                                                                    "picture_colors":  106,
+                                                                    "profile":  "model_lod",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.68810524233,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  113810472.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                }
+                                                            ]
+                                            }
+                                        ]
+                   },
+                   {
+                       "policy":  "logical-px-v2 (100/40 on A7; behind-camera LOD2)",
+                       "apk_sha256":  "E6B6AE03138CD0F50B9BDACBEBF78298EF5A64F278C7F0111316198B9946382C",
+                       "measurements":  [
+                                            {
+                                                "metadata":  {
+                                                                 "cases":  12,
+                                                                 "clock":  "realtime",
+                                                                 "device":  "Adreno (TM) 610",
+                                                                 "fixture":  "regular",
+                                                                 "fixture_stats":  {
+                                                                                       "houses":  12,
+                                                                                       "landscape_cells":  744,
+                                                                                       "roads":  4,
+                                                                                       "shadow_compatibility":  false,
+                                                                                       "snapshot_sha256":  "52d7d67ca5284b3eb326247950d188bdc600ec3a81e935abefa567a90203fcb1",
+                                                                                       "static_nodes":  241,
+                                                                                       "trees":  699,
+                                                                                       "world_size":  [
+                                                                                                          2496,
+                                                                                                          1728
+                                                                                                      ]
+                                                                                   },
+                                                                 "measure_seconds":  12.0,
+                                                                 "method":  "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+                                                                 "method_revision":  "shared-view-controller-v5",
+                                                                 "model":  "SM-T500",
+                                                                 "os":  "Android",
+                                                                 "profile":  "model_lod_tune",
+                                                                 "renderer":  "Compatibility/OpenGL",
+                                                                 "viewport":  [
+                                                                                  1280.0,
+                                                                                  768.0
+                                                                              ],
+                                                                 "warmup":  60
+                                                             },
+                                                "results":  [
+                                                                {
+                                                                    "car_distance_world":  7883.22222229838,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  211.542222222222,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  450,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  43.686,
+                                                                    "mean_ms":  26.6919733333333,
+                                                                    "measured_seconds":  12.011388,
+                                                                    "mode":  "near_current_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  35.833,
+                                                                    "picture_colors":  145,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.67506101727,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  113756832.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7778.08533207327,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  215.624113475177,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  423,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  54.599,
+                                                                    "mean_ms":  28.3870709219858,
+                                                                    "measured_seconds":  12.007731,
+                                                                    "mode":  "near_lod_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "changes":  28,
+                                                                                        "levels":  [
+                                                                                                       0,
+                                                                                                       28,
+                                                                                                       368
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "policy":  "logical-px-v2",
+                                                                                        "thresholds":  [
+                                                                                                           100,
+                                                                                                           40.0
+                                                                                                       ],
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  37.699,
+                                                                    "picture_colors":  137,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.66866531223,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114627281.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7774.29676786065,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  215.600928074246,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  431,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  50.471,
+                                                                    "mean_ms":  27.8693874709977,
+                                                                    "measured_seconds":  12.011706,
+                                                                    "mode":  "near_lod_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "changes":  28,
+                                                                                        "levels":  [
+                                                                                                       0,
+                                                                                                       28,
+                                                                                                       368
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "policy":  "logical-px-v2",
+                                                                                        "thresholds":  [
+                                                                                                           100,
+                                                                                                           40.0
+                                                                                                       ],
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  38.27,
+                                                                    "picture_colors":  136,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.67203933746,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114627281.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7891.8147701323,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  211.609813084112,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  428,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  48.26,
+                                                                    "mean_ms":  28.0604322429907,
+                                                                    "measured_seconds":  12.009865,
+                                                                    "mode":  "near_current_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  37.127,
+                                                                    "picture_colors":  145,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.66937506199,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  113756832.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7728.89047729224,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  145.872580645161,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  620,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  47.42,
+                                                                    "mean_ms":  19.3650951612903,
+                                                                    "measured_seconds":  12.006359,
+                                                                    "mode":  "cab_current_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  21.135,
+                                                                    "picture_colors":  94,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.6911792811,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  113771064.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7731.04184102267,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  152.399653979239,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  578,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  46.34,
+                                                                    "mean_ms":  20.7692750865052,
+                                                                    "measured_seconds":  12.004641,
+                                                                    "mode":  "cab_lod_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "changes":  183,
+                                                                                        "levels":  [
+                                                                                                       0,
+                                                                                                       38,
+                                                                                                       358
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "policy":  "logical-px-v2",
+                                                                                        "thresholds":  [
+                                                                                                           100,
+                                                                                                           40.0
+                                                                                                       ],
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  24.375,
+                                                                    "picture_colors":  90,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.69393948652,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114641513.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7737.23335685581,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  152.921232876712,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  584,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  46.65,
+                                                                    "mean_ms":  20.5639006849315,
+                                                                    "measured_seconds":  12.009318,
+                                                                    "mode":  "cab_lod_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "changes":  183,
+                                                                                        "levels":  [
+                                                                                                       0,
+                                                                                                       38,
+                                                                                                       358
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "policy":  "logical-px-v2",
+                                                                                        "thresholds":  [
+                                                                                                           100,
+                                                                                                           40.0
+                                                                                                       ],
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  24.029,
+                                                                    "picture_colors":  90,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.69065647945,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114641513.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7743.22167121619,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  146.541195476575,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  619,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  47.214,
+                                                                    "mean_ms":  19.4166009693053,
+                                                                    "measured_seconds":  12.018876,
+                                                                    "mode":  "cab_current_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  21.03,
+                                                                    "picture_colors":  94,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.6938459482,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  113771064.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7733.79436875135,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  195.105902777778,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  576,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  47.917,
+                                                                    "mean_ms":  20.8587256944445,
+                                                                    "measured_seconds":  12.014626,
+                                                                    "mode":  "driver_current_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  22.99,
+                                                                    "picture_colors":  103,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.68779974431,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  113813616.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7739.45914254338,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  203.116981132075,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  530,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  37.721,
+                                                                    "mean_ms":  22.6779811320755,
+                                                                    "measured_seconds":  12.01933,
+                                                                    "mode":  "driver_lod_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "changes":  189,
+                                                                                        "levels":  [
+                                                                                                       59,
+                                                                                                       36,
+                                                                                                       301
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "policy":  "logical-px-v2",
+                                                                                        "thresholds":  [
+                                                                                                           100,
+                                                                                                           40.0
+                                                                                                       ],
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  26.457,
+                                                                    "picture_colors":  120,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.68459056318,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114684065.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7730.28553807735,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  203.058270676692,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  532,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  39.04,
+                                                                    "mean_ms":  22.5682988721805,
+                                                                    "measured_seconds":  12.006335,
+                                                                    "mode":  "driver_lod_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "changes":  189,
+                                                                                        "levels":  [
+                                                                                                       59,
+                                                                                                       36,
+                                                                                                       301
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "policy":  "logical-px-v2",
+                                                                                        "thresholds":  [
+                                                                                                           100,
+                                                                                                           40.0
+                                                                                                       ],
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  26.501,
+                                                                    "picture_colors":  121,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.68292396516,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  114684065.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  7733.52228806168,
+                                                                    "cars":  10,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  195.781690140845,
+                                                                    "fixture":  "regular",
+                                                                    "frames":  568,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  38.558,
+                                                                    "mean_ms":  21.1536883802817,
+                                                                    "measured_seconds":  12.015295,
+                                                                    "mode":  "driver_current_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  8,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  9
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  22.991,
+                                                                    "picture_colors":  117,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  1805.68523206934,
+                                                                    "trains":  3,
+                                                                    "video_memory_bytes":  113813616.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                }
+                                                            ]
+                                            },
+                                            {
+                                                "metadata":  {
+                                                                 "cases":  12,
+                                                                 "clock":  "realtime",
+                                                                 "device":  "Adreno (TM) 610",
+                                                                 "fixture":  "stress",
+                                                                 "fixture_stats":  {
+                                                                                       "houses":  12,
+                                                                                       "landscape_cells":  744,
+                                                                                       "roads":  4,
+                                                                                       "shadow_compatibility":  false,
+                                                                                       "snapshot_sha256":  "a6edba9353add47e72e56cd4365d05c5859f6f913a2245b920a683d50aaa8a3d",
+                                                                                       "static_nodes":  241,
+                                                                                       "trees":  699,
+                                                                                       "world_size":  [
+                                                                                                          2496,
+                                                                                                          1728
+                                                                                                      ]
+                                                                                   },
+                                                                 "measure_seconds":  12.0,
+                                                                 "method":  "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+                                                                 "method_revision":  "shared-view-controller-v5",
+                                                                 "model":  "SM-T500",
+                                                                 "os":  "Android",
+                                                                 "profile":  "model_lod_tune",
+                                                                 "renderer":  "Compatibility/OpenGL",
+                                                                 "viewport":  [
+                                                                                  1280.0,
+                                                                                  768.0
+                                                                              ],
+                                                                 "warmup":  60
+                                                             },
+                                                "results":  [
+                                                                {
+                                                                    "car_distance_world":  23988.0638805768,
+                                                                    "cars":  32,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  242.303652968037,
+                                                                    "fixture":  "stress",
+                                                                    "frames":  438,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  47.134,
+                                                                    "mean_ms":  27.4257146118721,
+                                                                    "measured_seconds":  12.012463,
+                                                                    "mode":  "near_current_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  30,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  15
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  30.443,
+                                                                    "picture_colors":  148,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  3906.51970784366,
+                                                                    "trains":  5,
+                                                                    "video_memory_bytes":  111886384.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  24108.3782224953,
+                                                                    "cars":  32,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  246.467153284672,
+                                                                    "fixture":  "stress",
+                                                                    "frames":  411,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  53.561,
+                                                                    "mean_ms":  29.2454428223844,
+                                                                    "measured_seconds":  12.019877,
+                                                                    "mode":  "near_lod_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  30,
+                                                                                        "changes":  28,
+                                                                                        "levels":  [
+                                                                                                       0,
+                                                                                                       28,
+                                                                                                       396
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "policy":  "logical-px-v2",
+                                                                                        "thresholds":  [
+                                                                                                           100,
+                                                                                                           40.0
+                                                                                                       ],
+                                                                                        "trees":  379,
+                                                                                        "wagons":  15
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  34.853,
+                                                                    "picture_colors":  140,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  3908.68986023962,
+                                                                    "trains":  5,
+                                                                    "video_memory_bytes":  112756833.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  23915.5611333614,
+                                                                    "cars":  32,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  246.383529411765,
+                                                                    "fixture":  "stress",
+                                                                    "frames":  425,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  52.929,
+                                                                    "mean_ms":  28.3040564705882,
+                                                                    "measured_seconds":  12.029224,
+                                                                    "mode":  "near_lod_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  30,
+                                                                                        "changes":  28,
+                                                                                        "levels":  [
+                                                                                                       0,
+                                                                                                       28,
+                                                                                                       396
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "policy":  "logical-px-v2",
+                                                                                        "thresholds":  [
+                                                                                                           100,
+                                                                                                           40.0
+                                                                                                       ],
+                                                                                        "trees":  379,
+                                                                                        "wagons":  15
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  32.873,
+                                                                    "picture_colors":  138,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  3908.35999857262,
+                                                                    "trains":  5,
+                                                                    "video_memory_bytes":  112756833.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  23909.3080476746,
+                                                                    "cars":  32,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  242.369158878505,
+                                                                    "fixture":  "stress",
+                                                                    "frames":  428,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  60.994,
+                                                                    "mean_ms":  28.0743574766355,
+                                                                    "measured_seconds":  12.015825,
+                                                                    "mode":  "near_current_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  30,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  15
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  31.541,
+                                                                    "picture_colors":  147,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  false,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  3907.84895922244,
+                                                                    "trains":  5,
+                                                                    "video_memory_bytes":  111886384.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  23941.2732638568,
+                                                                    "cars":  32,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  170.809302325581,
+                                                                    "fixture":  "stress",
+                                                                    "frames":  430,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  63.381,
+                                                                    "mean_ms":  27.9467813953489,
+                                                                    "measured_seconds":  12.017116,
+                                                                    "mode":  "cab_current_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  30,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  15
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  37.935,
+                                                                    "picture_colors":  95,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  3909.44141235016,
+                                                                    "trains":  5,
+                                                                    "video_memory_bytes":  111899320.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  24020.4049263969,
+                                                                    "cars":  32,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  174.24644549763,
+                                                                    "fixture":  "stress",
+                                                                    "frames":  422,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  67.66,
+                                                                    "mean_ms":  28.4474146919431,
+                                                                    "measured_seconds":  12.004809,
+                                                                    "mode":  "cab_lod_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  30,
+                                                                                        "changes":  196,
+                                                                                        "levels":  [
+                                                                                                       1,
+                                                                                                       42,
+                                                                                                       381
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "policy":  "logical-px-v2",
+                                                                                        "thresholds":  [
+                                                                                                           100,
+                                                                                                           40.0
+                                                                                                       ],
+                                                                                        "trees":  379,
+                                                                                        "wagons":  15
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  38.944,
+                                                                    "picture_colors":  89,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  3907.39207822457,
+                                                                    "trains":  5,
+                                                                    "video_memory_bytes":  112771065.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  24019.0740085617,
+                                                                    "cars":  32,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  174.509216589862,
+                                                                    "fixture":  "stress",
+                                                                    "frames":  434,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  67.522,
+                                                                    "mean_ms":  27.6816059907834,
+                                                                    "measured_seconds":  12.013817,
+                                                                    "mode":  "cab_lod_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  30,
+                                                                                        "changes":  196,
+                                                                                        "levels":  [
+                                                                                                       1,
+                                                                                                       42,
+                                                                                                       381
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "policy":  "logical-px-v2",
+                                                                                        "thresholds":  [
+                                                                                                           100,
+                                                                                                           40.0
+                                                                                                       ],
+                                                                                        "trees":  379,
+                                                                                        "wagons":  15
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  37.897,
+                                                                    "picture_colors":  89,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  3909.23263083585,
+                                                                    "trains":  5,
+                                                                    "video_memory_bytes":  112771065.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  23652.6306646988,
+                                                                    "cars":  32,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  173.0,
+                                                                    "fixture":  "stress",
+                                                                    "frames":  450,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  63.43,
+                                                                    "mean_ms":  26.6712177777778,
+                                                                    "measured_seconds":  12.002048,
+                                                                    "mode":  "cab_current_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  30,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  15
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  31.928,
+                                                                    "picture_colors":  96,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  3907.59681397304,
+                                                                    "trains":  5,
+                                                                    "video_memory_bytes":  111900616.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  23916.7433255324,
+                                                                    "cars":  32,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  231.269662921348,
+                                                                    "fixture":  "stress",
+                                                                    "frames":  445,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  50.561,
+                                                                    "mean_ms":  26.9978382022472,
+                                                                    "measured_seconds":  12.014038,
+                                                                    "mode":  "driver_current_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  30,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  15
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  31.093,
+                                                                    "picture_colors":  72,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  3907.23814112321,
+                                                                    "trains":  5,
+                                                                    "video_memory_bytes":  111943168.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  24036.062897902,
+                                                                    "cars":  32,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  236.314634146341,
+                                                                    "fixture":  "stress",
+                                                                    "frames":  410,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  60.496,
+                                                                    "mean_ms":  29.3041536585366,
+                                                                    "measured_seconds":  12.014703,
+                                                                    "mode":  "driver_lod_1",
+                                                                    "model_stats":  {
+                                                                                        "cars":  30,
+                                                                                        "changes":  336,
+                                                                                        "levels":  [
+                                                                                                       12,
+                                                                                                       87,
+                                                                                                       325
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "policy":  "logical-px-v2",
+                                                                                        "thresholds":  [
+                                                                                                           100,
+                                                                                                           40.0
+                                                                                                       ],
+                                                                                        "trees":  379,
+                                                                                        "wagons":  15
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  39.402,
+                                                                    "picture_colors":  78,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  3908.63465759531,
+                                                                    "trains":  5,
+                                                                    "video_memory_bytes":  112813617.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  23933.6934731025,
+                                                                    "cars":  32,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  236.475369458128,
+                                                                    "fixture":  "stress",
+                                                                    "frames":  406,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  50.63,
+                                                                    "mean_ms":  29.6135123152709,
+                                                                    "measured_seconds":  12.023086,
+                                                                    "mode":  "driver_lod_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  30,
+                                                                                        "changes":  337,
+                                                                                        "levels":  [
+                                                                                                       12,
+                                                                                                       87,
+                                                                                                       325
+                                                                                                   ],
+                                                                                        "lod":  "adaptive",
+                                                                                        "policy":  "logical-px-v2",
+                                                                                        "thresholds":  [
+                                                                                                           100,
+                                                                                                           40.0
+                                                                                                       ],
+                                                                                        "trees":  379,
+                                                                                        "wagons":  15
+                                                                                    },
+                                                                    "model_variant":  "lod",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  39.649,
+                                                                    "picture_colors":  84,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  3908.10692283139,
+                                                                    "trains":  5,
+                                                                    "video_memory_bytes":  112812321.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                },
+                                                                {
+                                                                    "car_distance_world":  23948.77295845,
+                                                                    "cars":  32,
+                                                                    "clock":  "realtime",
+                                                                    "draw_calls_mean":  230.975280898876,
+                                                                    "fixture":  "stress",
+                                                                    "frames":  445,
+                                                                    "game_ui":  true,
+                                                                    "max_ms":  46.796,
+                                                                    "mean_ms":  26.9961730337078,
+                                                                    "measured_seconds":  12.013297,
+                                                                    "mode":  "driver_current_2",
+                                                                    "model_stats":  {
+                                                                                        "cars":  30,
+                                                                                        "lod":  0,
+                                                                                        "trees":  379,
+                                                                                        "wagons":  15
+                                                                                    },
+                                                                    "model_variant":  "current",
+                                                                    "msaa":  0,
+                                                                    "p95_ms":  30.955,
+                                                                    "picture_colors":  75,
+                                                                    "profile":  "model_lod_tune",
+                                                                    "shadows":  true,
+                                                                    "tracks":  8,
+                                                                    "train_distance_world":  3910.64499099925,
+                                                                    "trains":  5,
+                                                                    "video_memory_bytes":  111943168.0,
+                                                                    "viewport_3d":  [
+                                                                                        1280,
+                                                                                        768
+                                                                                    ]
+                                                                }
+                                                            ]
+                                            }
+                                        ]
+                   }
+               ]
+}

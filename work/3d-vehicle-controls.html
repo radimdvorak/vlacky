@@ -1,0 +1,131 @@
+<!--
+Icon artwork: Tabler Icons, https://github.com/tabler/tabler-icons
+Existing project assets plus outline/player-stop.svg and outline/arrow-right.svg.
+MIT License
+
+Copyright (c) 2020-2026 Paweł Kuna
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-->
+<div id="vlacky-controls" class="viz-carousel viz-dotted-background" aria-label="Návrhy ovládání jízdy ve 3D" data-previous-label="Předchozí" data-next-label="Další">
+  <style>
+    #vlacky-controls .toy-glyph {display:inline-block;flex:none;width:32px;height:32px;background:currentColor;mask:var(--toy-icon) center / contain no-repeat;-webkit-mask:var(--toy-icon) center / contain no-repeat}
+    #vlacky-controls .toy-key .toy-glyph {width:20px;height:20px}
+    #vlacky-controls .toy-vehicle .toy-glyph {width:14px;height:14px}
+    #vlacky-controls .glyph-chevron-down {transform:rotate(180deg)}
+#vlacky-controls .glyph-chevron-down {--toy-icon:url('data:image/svg+xml;base64,PCEtLQp0YWdzOiBbY2hldnJvbiwgYXJyb3csIHVwLCBjb2xsYXBzZSwgbGVzcywgY2xvc2UsIGhpZGUsIGFjY29yZGlvbiwgY2FyZXQtdXAsIGFycm93LXVwLCBkaXJlY3Rpb24sIG5hdmlnYXRpb24sIGFuZ2xlXQpjYXRlZ29yeTogQXJyb3dzCnZlcnNpb246ICIxLjAiCnVuaWNvZGU6ICJlYTYyIgotLT4KPHN2ZwogIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIKICB3aWR0aD0iOTYiCiAgaGVpZ2h0PSI5NiIKICB2aWV3Qm94PSIwIDAgMjQgMjQiCiAgZmlsbD0ibm9uZSIKICBzdHJva2U9IiNmZmZmZmYiCiAgc3Ryb2tlLXdpZHRoPSIyIgogIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIKICBzdHJva2UtbGluZWpvaW49InJvdW5kIgo+CiAgPHBhdGggZD0iTTYgMTVsNiAtNmw2IDYiIC8+Cjwvc3ZnPgo=');}
+#vlacky-controls .glyph-play {--toy-icon:url('data:image/svg+xml;base64,PCEtLQp0YWdzOiBbcGxheSwgc3RhcnQsIHJ1biwgbWVkaWEsIHZpZGVvLCBhdWRpbywgbXVzaWMsIHJlc3VtZSwgdHJpYW5nbGUsIGNvbnRyb2xzLCBidXR0b24sIHBsYXllcl0KY2F0ZWdvcnk6IE1lZGlhCnZlcnNpb246ICIxLjI4Igp1bmljb2RlOiAiZWQ0NiIKLS0+CjxzdmcKICB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciCiAgd2lkdGg9Ijk2IgogIGhlaWdodD0iOTYiCiAgdmlld0JveD0iMCAwIDI0IDI0IgogIGZpbGw9Im5vbmUiCiAgc3Ryb2tlPSIjZmZmZmZmIgogIHN0cm9rZS13aWR0aD0iMiIKICBzdHJva2UtbGluZWNhcD0icm91bmQiCiAgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIKPgogIDxwYXRoIGQ9Ik03IDR2MTZsMTMgLThsLTEzIC04IiAvPgo8L3N2Zz4K');}
+#vlacky-controls .glyph-arrow-right {--toy-icon:url('data:image/svg+xml;base64,PCEtLQp0YWdzOiBbZGlyZWN0aW9uLCBlYXN0LCBuZXh0LCBmb3J3YXJkLCBjb250aW51ZSwgcHJvY2VlZCwgZ28sIHBvaW50ZXIsIGFycm93LCByaWdodF0KY2F0ZWdvcnk6IEFycm93cwp2ZXJzaW9uOiAiMS4wIgp1bmljb2RlOiAiZWExZiIKLS0+CjxzdmcKICB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciCiAgd2lkdGg9IjI0IgogIGhlaWdodD0iMjQiCiAgdmlld0JveD0iMCAwIDI0IDI0IgogIGZpbGw9Im5vbmUiCiAgc3Ryb2tlPSJjdXJyZW50Q29sb3IiCiAgc3Ryb2tlLXdpZHRoPSIyIgogIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIKICBzdHJva2UtbGluZWpvaW49InJvdW5kIgo+CiAgPHBhdGggZD0iTTUgMTJsMTQgMCIgLz4KICA8cGF0aCBkPSJNMTMgMThsNiAtNiIgLz4KICA8cGF0aCBkPSJNMTMgNmw2IDYiIC8+Cjwvc3ZnPgo=');}
+#vlacky-controls .glyph-hand {--toy-icon:url('data:image/svg+xml;base64,PCEtLQp0YWdzOiBbc3RvcCwgaGFuZCwgcGFsbSwgaGFsdCwgYmxvY2ssIHJhaXNlLWhhbmQsIHdhaXQsIGdlc3R1cmUsIGhpZ2gtZml2ZV0KY2F0ZWdvcnk6IEdlc3R1cmVzCnZlcnNpb246ICIxLjEwIgp1bmljb2RlOiAiZWMyZSIKLS0+CjxzdmcKICB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciCiAgd2lkdGg9Ijk2IgogIGhlaWdodD0iOTYiCiAgdmlld0JveD0iMCAwIDI0IDI0IgogIGZpbGw9Im5vbmUiCiAgc3Ryb2tlPSIjZmZmZmZmIgogIHN0cm9rZS13aWR0aD0iMiIKICBzdHJva2UtbGluZWNhcD0icm91bmQiCiAgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIKPgogIDxwYXRoIGQ9Ik04IDEzdi03LjVhMS41IDEuNSAwIDAgMSAzIDB2Ni41IiAvPgogIDxwYXRoIGQ9Ik0xMSA1LjV2LTJhMS41IDEuNSAwIDEgMSAzIDB2OC41IiAvPgogIDxwYXRoIGQ9Ik0xNCA1LjVhMS41IDEuNSAwIDAgMSAzIDB2Ni41IiAvPgogIDxwYXRoIGQ9Ik0xNyA3LjVhMS41IDEuNSAwIDAgMSAzIDB2OC41YTYgNiAwIDAgMSAtNiA2aC0yaC4yMDhhNiA2IDAgMCAxIC01LjAxMiAtMi43YTY5Ljc0IDY5Ljc0IDAgMCAxIC0uMTk2IC0uM2MtLjMxMiAtLjQ3OSAtMS40MDcgLTIuMzg4IC0zLjI4NiAtNS43MjhhMS41IDEuNSAwIDAgMSAuNTM2IC0yLjAyMmExLjg2NyAxLjg2NyAwIDAgMSAyLjI4IC4yOGwxLjQ3IDEuNDciIC8+Cjwvc3ZnPgo=');}
+#vlacky-controls .glyph-square {--toy-icon:url('data:image/svg+xml;base64,PCEtLQp0YWdzOiBbc3RvcCwgc3F1YXJlLCBoYWx0LCBlbmQsIG1lZGlhLCBtdXNpYywgdmlkZW8sIGF1ZGlvLCBjb250cm9scywgYnV0dG9uLCBwbGF5ZXJdCmNhdGVnb3J5OiBNZWRpYQp2ZXJzaW9uOiAiMS4yOCIKdW5pY29kZTogImVkNGEiCi0tPgo8c3ZnCiAgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIgogIHdpZHRoPSIyNCIKICBoZWlnaHQ9IjI0IgogIHZpZXdCb3g9IjAgMCAyNCAyNCIKICBmaWxsPSJub25lIgogIHN0cm9rZT0iY3VycmVudENvbG9yIgogIHN0cm9rZS13aWR0aD0iMiIKICBzdHJva2UtbGluZWNhcD0icm91bmQiCiAgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIKPgogIDxwYXRoIGQ9Ik01IDdhMiAyIDAgMCAxIDIgLTJoMTBhMiAyIDAgMCAxIDIgMnYxMGEyIDIgMCAwIDEgLTIgMmgtMTBhMiAyIDAgMCAxIC0yIC0ybDAgLTEwIiAvPgo8L3N2Zz4K');}
+    #vlacky-controls {--train-art:url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOTIiIGhlaWdodD0iMTc2IiB2aWV3Qm94PSI5MCAxNTQgMTA3MCA5ODEiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZmZmZiIgc3Ryb2tlLXdpZHRoPSIyNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj4KICA8dGl0bGU+U3RlYW0gbG9jb21vdGl2ZTwvdGl0bGU+CiAgPGRlc2M+VmVjdG9yIHJlZHJhd2luZyBvZiB0aGUgdXNlci1wcm92aWRlZCB0cmFpbi5wbmcuIFRyYW5zcGFyZW50IGJhY2tncm91bmQ7IHdoaXRlIHN0cm9rZXMgZm9yIFVJIHRpbnRpbmcuPC9kZXNjPgogIDwhLS0gQ2FiIGFuZCByb3VuZGVkIHJvb2YuIC0tPgogIDxwYXRoIGQ9Ik0xNTggNTU4djM2Nmg0OW0yNDAtMzY2djI5MiIvPgogIDxwYXRoIGQ9Ik0xMjcgNTU4aDMyNmEzNyAzNyAwIDAgMCAwLTc0SDE1N2MtMjQgMC00NCAyMy00NyA1My0xIDEzIDUgMjEgMTcgMjFaIi8+CiAgPHJlY3QgeD0iMjI0IiB5PSI2MjIiIHdpZHRoPSIxNTYiIGhlaWdodD0iMTE5IiByeD0iMjAiLz4KICA8IS0tIFN0ZWFtIGRvbWUsIHNhZmV0eSB2YWx2ZSBhbmQgdGFwZXJlZCBjaGltbmV5LiAtLT4KICA8cGF0aCBkPSJNNTQwIDY1NnYtNjBhNTUgNTUgMCAwIDEgMTEwIDB2NjBtNDUgMHYtMjlhMzEgMzEgMCAwIDEgNjIgMHYyOSIvPgogIDxwYXRoIGQ9Im03OTggNDg2IDI5IDE3MGg2MGwzMC0xNzAiLz4KICA8cmVjdCB4PSI3NzAiIHk9IjQzNSIgd2lkdGg9IjE3NCIgaGVpZ2h0PSI1MSIgcng9IjI1Ii8+CiAgPHBhdGggZD0iTTgwNSAzOTdjLTEzLTQzLTM2LTQ3LTcyLTM1LTI3IDgtNTctMS02Ni0zMy01MCAzMC0xMDAgNS0xMTgtMjktMjUtNTAgMjUtMTA5IDkxLTkxIDIyLTI4IDQ4LTQwIDcyLTMyIDM4IDggNTcgMzMgNjQgNjcgNTgtMjMgMTA2IDIxIDkzIDgwIDI4IDE3IDM1IDQxIDI0IDcyIi8+CiAgPCEtLSBCb2lsZXIsIGl0cyBob29wcywgZnJvbnQgZmFjZSBhbmQgbGFtcC4gLS0+CiAgPHBhdGggZD0iTTQ0NyA2NjBoNDc2YzQ0IDAgNjQgNTQgNjQgMTAzcy0yMCA4Ni02NCA4Nkg0MTFtMTUwLTE4OWMtMTUgNTUtMTUgMTMyIDAgMTg5bTIxNi0xODljLTE1IDU1LTE1IDEzMiAwIDE4OW0xNTctMTg4Yy0yOSA1OC0yOSAxMjYgMCAxODYiLz4KICA8cGF0aCBkPSJNOTg3IDc0NGM0Mi0yNiA2NS0zMSA2NSAwdjY0YzAgMzQtMzYgMTUtNjUgMG0xMTItODAgMjktMTNtLTI2IDU5aDM3bS00MCA0NCAyOCAxNCIvPgogIDwhLS0gQ2hhc3NpcyBhbmQgZnJvbnQgY293Y2F0Y2hlci4gLS0+CiAgPHBhdGggZD0iTTE2MyA5MjNoNDNjMzQtNDkgNzAtODEgMTI4LTgxIDUzIDAgOTYgMzEgMTI1IDgxaDEwOG0xNjQgMGgyNzdjMjIgMCAyMiA0OSAwIDQ5aC01OWwtMTggMzhtLTE0OC0zOGgtNzdtLTE3NiAwSDQ1NG0tMTg3IDI3aC03NWMtMTkgMC0zNC03LTM0LTI1VjkyNSIvPgogIDxyZWN0IHg9IjExMCIgeT0iODg1IiB3aWR0aD0iNDgiIGhlaWdodD0iMTAzIiByeD0iMjAiLz4KICA8cGF0aCBkPSJtMTAxNiA5NzIgODQgOTljOCAxMSAyIDE1LTcgMTVIOTExbDM4LTExNG0yOCAwIDMyIDExMW0tNjctMTExLTMyIDExMSIvPgogIDwhLS0gV2hlZWxzLCBzcG9rZXMgYW5kIHRoZSBob3Jpem9udGFsIGNvdXBsaW5nIHJvZC4gLS0+CiAgPGNpcmNsZSBjeD0iODQ2IiBjeT0iMTA0MSIgcj0iNjMiLz4KICA8Y2lyY2xlIGN4PSI4NDYiIGN5PSIxMDQxIiByPSIxMCIvPgogIDxjaXJjbGUgY3g9IjMzNSIgY3k9Ijk5OSIgcj0iMTA2Ii8+CiAgPGNpcmNsZSBjeD0iNjQ5IiBjeT0iOTk5IiByPSIxMDYiLz4KICA8cGF0aCBkPSJNMzQ0IDg5M3Y3M20tOSA2N3Y3Mm0tOTktMTA2aDY2bS00MC03MyA1MSA1MW0tNTIgOTYgNTEtNDltNjEgOCAzOCA0MG0tMzktOTQgMzktMzltMjM5LTU2djczbS05IDY3djcybTM0LTEwNmg3Mm0tMzMtNzMtNTEgNTFtLTk5LTUxIDUxIDUxbS01MSA5NiA1MS00OW00NyA4IDUxIDQ5Ii8+CiAgPHBhdGggZD0iTTM2OSA5ODhoMjQ2YzgtMjEgMjItMjYgMzQtMjQgMTkgMyAzMiAxNiAzMiAzNXMtMTYgMzUtMzUgMzVjLTEzIDAtMjQtNy0zMS0xN0gzNjljLTggMTUtMTggMjAtMzQgMTctMjEtNC0zNS0xNy0zNS0zNXMxNy0zNSAzNS0zNWMxNiAwIDI2IDcgMzQgMjRaIiBmaWxsPSIjZmZmZmZmIiBzdHJva2U9Im5vbmUiLz4KPC9zdmc+Cg==');--forward-art:url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPgogIDxwYXRoIGQ9Im0xMiAzIDguNSAxNy04LjUtNC04LjUgNFoiIGZpbGw9IiNmZmZmZmYiIGZpbGwtb3BhY2l0eT0iLjEzIiAvPgogIDxwYXRoIGQ9Ik0xMiAzdjEzbC04LjUgNFoiIGZpbGw9IiNmZmZmZmYiIHN0cm9rZT0ibm9uZSIgLz4KICA8cGF0aCBkPSJNMTIgM3YxMyIgLz4KPC9zdmc+Cg==');}
+    #vlacky-controls .toy-stage {--toy-paper:light-dark(#fff6df,#3b4b49);--toy-ink:light-dark(#4d6343,#dce5d2);--toy-edge:light-dark(#dfd6be,#60736a);--toy-active:light-dark(#d5e5ba,#4c665a);--toy-accent:light-dark(#608450,#a4c58a);--toy-land:light-dark(#dce8c9,#263b35);font:16px "Segoe UI",sans-serif;color:var(--toy-ink);padding:24px 12px;min-height:260px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:22px;background:var(--toy-land);border-radius:18px}
+    #vlacky-controls .toy-title {font-weight:500;text-align:center}
+    #vlacky-controls .toy-state {min-height:24px;text-align:center}
+    #vlacky-controls .toy-bar {display:flex;align-items:center;justify-content:center;gap:12px;margin-top:auto}
+    #vlacky-controls button {font:inherit}
+    #vlacky-controls .toy-button {height:52px;min-width:52px;padding:6px;border:1px solid var(--toy-edge);border-radius:10px;background:var(--toy-paper);color:var(--toy-ink);display:inline-flex;align-items:center;justify-content:center;gap:5px;box-sizing:border-box}
+    #vlacky-controls .toy-button:active {background:var(--toy-active);transform:translateY(1px)}
+    #vlacky-controls .toy-button:focus-visible {outline:3px solid var(--toy-accent);outline-offset:3px}
+    #vlacky-controls .toy-vehicle {width:96px}
+    #vlacky-controls .toy-vehicle .vehicle-art {display:block;width:58px;height:40px;background:light-dark(#cb7844,#e1ac78);mask:var(--train-art) center / contain no-repeat;-webkit-mask:var(--train-art) center / contain no-repeat}
+    #vlacky-controls .toy-forward {display:block;width:36px;height:36px;background:var(--toy-ink);mask:var(--forward-art) center / contain no-repeat;-webkit-mask:var(--forward-art) center / contain no-repeat}
+    #vlacky-controls .toy-button svg {width:32px;height:32px;stroke-width:2;fill:none}
+    #vlacky-controls .toy-vehicle svg {width:14px;height:14px}
+    #vlacky-controls .toy-double {display:flex;gap:0;border-radius:10px;overflow:hidden}
+    #vlacky-controls .toy-double .toy-button {border-radius:0}
+    #vlacky-controls .toy-double .toy-button[aria-pressed="true"] {background:var(--toy-active);box-shadow:inset 0 -3px var(--toy-accent)}
+    #vlacky-controls .toy-key {display:flex;gap:24px;justify-content:center;flex-wrap:wrap;font-size:14px}
+    #vlacky-controls .toy-key span {display:inline-flex;gap:6px;align-items:center}
+    #vlacky-controls .toy-key svg {width:20px;height:20px}
+    @media(max-width:400px) {#vlacky-controls .toy-stage{padding:20px 8px}#vlacky-controls .toy-bar{gap:8px}}
+  </style>
+  <section data-variant="Trojúhelník a čtvereček" aria-label="Střídající se rozjetí a stop">
+    <div class="toy-stage" data-design="classic" aria-label="Jedno tlačítko jízdy">
+      <div class="toy-title">Trojúhelník a čtvereček · doporučení</div>
+      <div class="toy-key"><span><span class="toy-glyph glyph-play" aria-hidden="true"></span>Rozjet</span><span><span class="toy-glyph glyph-square" aria-hidden="true"></span>Zastavit</span></div>
+      <div class="toy-state" aria-live="polite">Vlak stojí</div>
+      <div class="toy-bar">
+        <button type="button" class="toy-button toy-vehicle cursor-interaction" aria-label="Vybrané vozidlo: vlak" disabled><span class="vehicle-art" aria-hidden="true"></span><span class="toy-glyph glyph-chevron-down" aria-hidden="true"></span></button>
+        <button type="button" class="toy-button toy-go cursor-interaction" aria-label="Rozjet vybraný vlak"><span class="toy-glyph glyph-play" aria-hidden="true"></span></button>
+        <button type="button" class="toy-button cursor-interaction" aria-label="Návrat pohledu dopředu" disabled><span class="toy-forward" aria-hidden="true"></span></button>
+      </div>
+    </div>
+  </section>
+  <section data-variant="Šipka a dlaň" aria-label="Rozjetí šipkou a zastavení dlaní" hidden>
+    <div class="toy-stage" data-design="gesture" aria-label="Jedno tlačítko s gestem">
+      <div class="toy-title">Šipka a dlaň</div>
+      <div class="toy-key"><span><span class="toy-glyph glyph-arrow-right" aria-hidden="true"></span>Rozjet</span><span><span class="toy-glyph glyph-hand" aria-hidden="true"></span>Zastavit</span></div>
+      <div class="toy-state" aria-live="polite">Vlak stojí</div>
+      <div class="toy-bar">
+        <button type="button" class="toy-button toy-vehicle cursor-interaction" aria-label="Vybrané vozidlo: vlak" disabled><span class="vehicle-art" aria-hidden="true"></span><span class="toy-glyph glyph-chevron-down" aria-hidden="true"></span></button>
+        <button type="button" class="toy-button toy-go cursor-interaction" aria-label="Rozjet vybraný vlak"><span class="toy-glyph glyph-arrow-right" aria-hidden="true"></span></button>
+        <button type="button" class="toy-button cursor-interaction" aria-label="Návrat pohledu dopředu" disabled><span class="toy-forward" aria-hidden="true"></span></button>
+      </div>
+    </div>
+  </section>
+  <section data-variant="Dvě polohy" aria-label="Rozjetí a zastavení vedle sebe" hidden>
+    <div class="toy-stage" data-design="rocker" aria-label="Dvoupolohové ovládání">
+      <div class="toy-title">Dvě polohy · oba symboly stále vidět</div>
+      <div class="toy-key"><span><span class="toy-glyph glyph-play" aria-hidden="true"></span>Rozjet</span><span><span class="toy-glyph glyph-square" aria-hidden="true"></span>Zastavit</span></div>
+      <div class="toy-state" aria-live="polite">Vlak stojí</div>
+      <div class="toy-bar">
+        <button type="button" class="toy-button toy-vehicle cursor-interaction" aria-label="Vybrané vozidlo: vlak" disabled><span class="vehicle-art" aria-hidden="true"></span><span class="toy-glyph glyph-chevron-down" aria-hidden="true"></span></button>
+        <div class="toy-double" role="group" aria-label="Jízda vybraného vlaku">
+          <button type="button" class="toy-button toy-start cursor-interaction" aria-label="Rozjet vybraný vlak" aria-pressed="false"><span class="toy-glyph glyph-play" aria-hidden="true"></span></button>
+          <button type="button" class="toy-button toy-stop cursor-interaction" aria-label="Zastavit vybraný vlak" aria-pressed="true"><span class="toy-glyph glyph-square" aria-hidden="true"></span></button>
+        </div>
+        <button type="button" class="toy-button cursor-interaction" aria-label="Návrat pohledu dopředu" disabled><span class="toy-forward" aria-hidden="true"></span></button>
+      </div>
+    </div>
+  </section>
+  <script>
+    (() => {
+      const root = document.getElementById('vlacky-controls');
+      // Tabler artwork: MIT; same icon family as the game.
+
+      root.querySelectorAll('[data-design]').forEach(stage => {
+        const state = { running:false };
+        const single = stage.querySelector('.toy-go');
+        const start = stage.querySelector('.toy-start');
+        const stop = stage.querySelector('.toy-stop');
+        function render() {
+          stage.querySelector('.toy-state').textContent = state.running ? 'Vlak má pokyn jet' : 'Vlak stojí';
+          if (single) {
+            const symbol = stage.dataset.design === 'gesture' ? (state.running ? 'hand' : 'arrow-right') : (state.running ? 'square' : 'play');
+            single.innerHTML = '<span class="toy-glyph glyph-' + symbol + '" aria-hidden="true"></span>';
+            single.setAttribute('aria-label',state.running ? 'Zastavit vybraný vlak' : 'Rozjet vybraný vlak');
+          }
+          if (start) start.setAttribute('aria-pressed',String(state.running));
+          if (stop) stop.setAttribute('aria-pressed',String(!state.running));
+
+        }
+        if (single) single.addEventListener('click',() => {state.running = !state.running;render();});
+        if (start) start.addEventListener('click',() => {state.running = true;render();});
+        if (stop) stop.addEventListener('click',() => {state.running = false;render();});
+        if (globalThis.Tweak) {
+          const tweak = new Tweak({container:stage,onChange:render});
+          tweak.addToggle(state,'running',{label:'Vozidlo má pokyn jet'});
+        }
+      });
+
+    })();
+  </script>
+</div>

@@ -1,0 +1,94 @@
+﻿[CmdletBinding()]
+param(
+    [string]$Godot = $env:GODOT_CONSOLE,
+    [string]$WorldFile,
+    [ValidateSet("demo","regular","stress")][string]$Fixture = "demo",
+    [switch]$Test,
+    [switch]$Benchmark,
+    [switch]$CpuCost,
+    [ValidateRange(30, 900)][int]$TimeoutSeconds = 180,
+    [switch]$FixedStep,
+    [switch]$Capture,
+    [switch]$Silent,
+    [switch]$Wait,
+    [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
+    [ValidateRange(0,4)][double]$FixedFactor = 0,
+    [switch]$Uncapped
+)
+$ErrorActionPreference = 'Stop'
+$projectRoot = Split-Path -Parent $PSScriptRoot
+if (-not $Godot) {
+    $configPath = Join-Path $env:LOCALAPPDATA 'Vlacky\android-tools.json'
+    if (Test-Path -LiteralPath $configPath) { $Godot = (Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json).Godot }
+}
+if (-not $Godot) { $Godot = Get-Command godot, godot4 -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source }
+if (-not $Godot) { throw 'Předejte -Godot nebo nastavte GODOT_CONSOLE.' }
+$Godot = (Get-Command $Godot -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+# The console wrapper starts the GUI process and can exit before it finishes, so a
+# benchmark waits on the GUI executable itself.
+if ($Benchmark -and $Godot -match '_console\.exe$') {
+    $gui = $Godot -replace '_console\.exe$', '.exe'
+    if (Test-Path -LiteralPath $gui) { $Godot = $gui }
+}
+if ($Capture) { $Test = $true }
+if ($Test -and $Benchmark) { throw 'Vyberte -Test nebo -Benchmark.' }
+if ($Test -and $Benchmark) { throw 'Vyberte -Test nebo -Benchmark.' }
+if ($Test -and $WorldFile) { throw 'Regresní test používá vlastní demo; -WorldFile je pro ruční prohlídku.' }
+# These run before the project import so an invalid invocation fails fast instead
+# of spending a minute importing a scene that would ignore the flags anyway.
+if ($CpuCost -and -not $Benchmark) { throw '-CpuCost je součástí benchmarku; přidejte -Benchmark (jinak ho scéna ignoruje).' }
+if ($CpuCost -and $FixedStep) { throw '-CpuCost měří skutečný čas a nelze ho kombinovat s -FixedStep.' }
+$directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-3d-pc-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $directory | Out-Null
+# First import in a fresh worktree. Normal game and project settings are not changed.
+$importOut = Join-Path $directory 'import.out'
+$importErr = Join-Path $directory 'import.err'
+$import = Start-Process -FilePath $Godot -ArgumentList @('--headless','--path',('"{0}"' -f $projectRoot),'--editor','--import') -WindowStyle Hidden -PassThru -RedirectStandardOutput $importOut -RedirectStandardError $importErr
+$null = $import.Handle
+if (-not $import.WaitForExit(60000)) { $import.Kill(); throw "Import překročil limit. Logy: $directory" }
+$import.WaitForExit()
+if ($import.ExitCode -ne 0 -or ([IO.File]::ReadAllText($importErr) -match 'SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store)')) { throw "Import selhal. Logy: $directory" }
+$arguments = @('--path',('"{0}"' -f $projectRoot),'--log-file',('"{0}"' -f (Join-Path $directory 'engine.log')))
+if ($RenderingMethod) { $arguments += @('--rendering-method', $RenderingMethod) }
+if ($Test -or $Benchmark -or $Silent) { $arguments += @('--audio-driver','Dummy') }
+if ($Benchmark) {
+    $arguments += @('--script','res://experiments/view3d/benchmark.gd')
+} elseif ($Test) {
+    if (-not $Capture) { $arguments += '--headless' }
+    $arguments += @('--script','res://experiments/view3d/smoke_test.gd')
+} else { $arguments += 'res://experiments/view3d/experiment.tscn' }
+$userArguments = @(('"--fixture={0}"' -f $Fixture))
+if ($WorldFile) {
+    $original = (Resolve-Path -LiteralPath $WorldFile -ErrorAction Stop).Path
+    $snapshot = Join-Path $directory 'world-snapshot.json'
+    Copy-Item -LiteralPath $original -Destination $snapshot
+    $userArguments += ('"--world={0}"' -f $snapshot)
+}
+if ($FixedStep) { $userArguments += "--fixed-step" }
+if ($CpuCost) { $userArguments += "--cpu-cost" }
+if ($FixedFactor -gt 0) { $userArguments += ('"--fixed-factor={0}"' -f $FixedFactor) }
+if ($Uncapped) { $userArguments += "--uncapped" }
+if ($Benchmark) { $userArguments += ('"--report={0}"' -f (Join-Path $directory 'pc-frame-comparison.json')) }
+if ($Capture) { $userArguments += ('"--capture={0}"' -f $directory) }
+if ($userArguments.Count) { $arguments += @('--') + $userArguments }
+$start = @{ FilePath=$Godot; ArgumentList=$arguments; WorkingDirectory=$projectRoot; PassThru=$true; RedirectStandardOutput=(Join-Path $directory 'run.out'); RedirectStandardError=(Join-Path $directory 'run.err') }
+if ($Test -or $Benchmark) { $start.WindowStyle = 'Hidden' }
+$process = Start-Process @start
+$null = $process.Handle
+Write-Output "3D experiment PC: $projectRoot"
+if ($RenderingMethod) { Write-Output "Renderer: $RenderingMethod" }
+if ($FixedFactor -gt 0) { Write-Output "Fixed picture factor: $FixedFactor" }
+Write-Output "Logy a případné snímky: $directory"
+Write-Output "Proces: $($process.Id)"
+if ($WorldFile) { Write-Output 'Běží kopie světa bez ukládání. Původní soubor se nemění.' }
+if ($Test -or $Benchmark -or $Wait) {
+    $limitMilliseconds = if ($Benchmark) { $TimeoutSeconds * 1000 } else { 60000 }
+    if (($Test -or $Benchmark) -and -not $process.WaitForExit($limitMilliseconds)) { $process.Kill(); throw "Test překročil limit. Logy: $directory" }
+    $process.WaitForExit()
+    $stdout = [IO.File]::ReadAllText((Join-Path $directory 'run.out'))
+    $stderr = [IO.File]::ReadAllText((Join-Path $directory 'run.err'))
+    Write-Output $stdout
+    if ($process.ExitCode -ne 0 -or $stderr -match 'SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store)') { throw "Experiment selhal. $stderr Logy: $directory" }
+    if ($Benchmark -and $stdout -notmatch 'PC frame comparison complete') { throw 'Chybí úspěšný výsledek měření.' }
+    if ($Test -and $stdout -notmatch '3D experiment: \d+ checks, 0 failures') { throw 'Chybí úspěšný výsledek testu.' }
+}

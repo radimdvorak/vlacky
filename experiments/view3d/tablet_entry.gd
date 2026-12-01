@@ -1,0 +1,651 @@
+extends Node
+const Experiment := preload("res://experiments/view3d/experiment.gd")
+const Comparison := preload("res://experiments/view3d/comparison.gd")
+var panel := PanelContainer.new()
+var status := Label.new()
+var buttons: Dictionary = {}
+var fixture := "demo"
+var busy := false
+const REQUEST_PATH := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-request.json"
+
+func _ready() -> void:
+	AudioServer.set_bus_mute(0, true)
+	Input.emulate_mouse_from_touch = true
+	var ui := CanvasLayer.new()
+	add_child(ui)
+	ui.add_child(panel)
+	panel.position = Vector2(24, 24)
+	panel.anchor_right = 1.0
+	panel.anchor_bottom = 1.0
+	panel.offset_right = -24.0
+	panel.offset_bottom = -24.0
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 4)
+	panel.add_child(column)
+	status.text = "3D experiment / bez ukládání"
+	column.add_child(status)
+	var worlds := HBoxContainer.new()
+	column.add_child(worlds)
+	for entry in [["demo", "Malý"], ["regular", "Větší"], ["stress", "Zátěžový"]]:
+		var button := Button.new()
+		button.text = entry[1]
+		button.toggle_mode = true
+		button.custom_minimum_size = Vector2(128, 48)
+		worlds.add_child(button)
+		buttons["fixture_" + entry[0]] = button
+		button.pressed.connect(choose_fixture.bind(entry[0]))
+	for entry in [["tablet_fixed", "Diagnostika – pevný krok"], ["tablet", "Změřit – tabletové stíny"], ["tablet_long", "Delší měření – tabletové stíny"], ["breakdown", "Rozpis snímku – tabletové stíny"], ["original", "Změřit – původní kvalita"], ["no_msaa", "Změřit – pouze bez MSAA"], ["no_shadows", "Změřit – bez stínů"], ["balanced", "Změřit – poloviční rozlišení"], ["play", "Prohlížet 3D – tablet"], ["play_original", "Prohlížet 3D – původní kvalita"]]:
+		var button := Button.new()
+		button.text = entry[1]
+		button.custom_minimum_size = Vector2(390, 44)
+		column.add_child(button)
+		buttons[entry[0]] = button
+		button.pressed.connect(start.bind(entry[0]))
+	choose_fixture("demo")
+	var weather := Button.new()
+	weather.text = "Změřit počasí a večer – tablet"
+	weather.custom_minimum_size = Vector2(390, 44)
+	column.add_child(weather)
+	buttons["environment"] = weather
+	weather.pressed.connect(start.bind("environment"))
+	var camera_button := Button.new()
+	camera_button.text = "Změřit pohyb kamery – tablet"
+	camera_button.custom_minimum_size = Vector2(390, 44)
+	# Keep the camera diagnostic near the top.
+	column.add_child(camera_button)
+	column.move_child(camera_button, 2)
+	buttons["camera"] = camera_button
+	camera_button.pressed.connect(start.bind("camera"))
+	var render_cost_button := Button.new()
+	render_cost_button.text = "Změřit cenu vykreslování (A/B)"
+	render_cost_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(render_cost_button)
+	column.move_child(render_cost_button, 2)
+	buttons["render_cost"] = render_cost_button
+	render_cost_button.pressed.connect(start.bind("render_cost"))
+	for entry in [["grove_diag", "Vzdálené lesy: diagnostika GPU"], ["large_world_plain", "Velký svět bez ředění lesů"], ["hitch_world", "Záseky: velký svět, kamera (4 × 60 s)"], ["hitch_world_b", "Záseky: kabina, hraní, režie (3 × 60 s)"], ["hitch_world_short", "Záseky: krátký zkušební běh"], ["play_world_thin", "Prohlížet vlastní svět: ředění lesů"], ["play_world_plain", "Prohlížet vlastní svět: všechny stromy"], ["forest_hlod", "Vzdálené lesy: HLOD (A/B)"], ["forest_hlod_play", "Vzdálené lesy: hraní 60 s (A/B)"], ["forest_hlod_play_b", "Vzdálené lesy: hraní 60 s (B/A)"], ["forest_hlod_zoom", "Vzdálené lesy: zoom přes 55 (A/B)"], ["forest_hlod_prepare", "Vzdálené lesy: sestavení světa (A/B)"], ["painted_prepare", "Malované stíny: sestavení světa (A/B)"], ["large_world", "Velký uložený svět"], ["large_world_hlod", "Velký svět s HLOD"], ["close_tune", "Blízko: ladění LOD (A/B)"]]:
+		var button := Button.new()
+		button.text = entry[1]
+		button.custom_minimum_size = Vector2(390, 44)
+		column.add_child(button)
+		column.move_child(button, 2)
+		buttons[entry[0]] = button
+		button.pressed.connect(start.bind(entry[0]))
+	var cpu_cost_button := Button.new()
+	cpu_cost_button.text = "Změřit CPU podle systémů"
+	cpu_cost_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(cpu_cost_button)
+	column.move_child(cpu_cost_button, 2)
+	buttons["cpu_cost"] = cpu_cost_button
+	cpu_cost_button.pressed.connect(start.bind("cpu_cost"))
+	var gpu_cost_button := Button.new()
+	gpu_cost_button.text = "Rozdělit cenu GPU (A/B)"
+	gpu_cost_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(gpu_cost_button)
+	column.move_child(gpu_cost_button, 5)
+	buttons["gpu_cost"] = gpu_cost_button
+	gpu_cost_button.pressed.connect(start.bind("gpu_cost"))
+	var fog_cost_button := Button.new()
+	fog_cost_button.text = "Změřit cenu mlhy (A/B)"
+	fog_cost_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(fog_cost_button)
+	column.move_child(fog_cost_button, 6)
+	buttons["fog_cost"] = fog_cost_button
+	fog_cost_button.pressed.connect(start.bind("fog_cost"))
+	var compat_cost_button := Button.new()
+	compat_cost_button.text = "PowerVR: bez stínů s/bez kompatibilních materiálů (A/B)"
+	compat_cost_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(compat_cost_button)
+	buttons["compat_cost"] = compat_cost_button
+	compat_cost_button.pressed.connect(start.bind("compat_cost"))
+	var lod_cost_button := Button.new()
+	lod_cost_button.text = "Porovnat siluety korun (A/B)"
+	lod_cost_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(lod_cost_button)
+	column.move_child(lod_cost_button, 7)
+	buttons["lod_cost"] = lod_cost_button
+	lod_cost_button.pressed.connect(start.bind("lod_cost"))
+	var trunk_cost_button := Button.new()
+	trunk_cost_button.text = "Porovnat kmeny stromů (A/B)"
+	trunk_cost_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(trunk_cost_button)
+	column.move_child(trunk_cost_button, 8)
+	buttons["trunk_cost"] = trunk_cost_button
+	trunk_cost_button.pressed.connect(start.bind("trunk_cost"))
+	var meadow_cost_button := Button.new()
+	meadow_cost_button.text = "Porovnat louku (A/B)"
+	meadow_cost_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(meadow_cost_button)
+	column.move_child(meadow_cost_button, 9)
+	buttons["meadow_cost"] = meadow_cost_button
+	meadow_cost_button.pressed.connect(start.bind("meadow_cost"))
+	var fieldroad_cost_button := Button.new()
+	fieldroad_cost_button.text = "Porovnat pole a krajnice (A/B)"
+	fieldroad_cost_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(fieldroad_cost_button)
+	column.move_child(fieldroad_cost_button, 10)
+	buttons["fieldroad_cost"] = fieldroad_cost_button
+	fieldroad_cost_button.pressed.connect(start.bind("fieldroad_cost"))
+	var shore_button := Button.new()
+	shore_button.text = "Porovnat břehy jezer (A/B)"
+	shore_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(shore_button)
+	column.move_child(shore_button, 2)
+	buttons["shore_cost"] = shore_button
+	shore_button.pressed.connect(start.bind("shore_cost"))
+	var surface_button := Button.new()
+	surface_button.text = "Voda a pole: zoom, most, dálka"
+	surface_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(surface_button)
+	column.move_child(surface_button, 2)
+	buttons["surface_flicker"] = surface_button
+	surface_button.pressed.connect(start.bind("surface_flicker"))
+	var detail_button := Button.new()
+	detail_button.text = "Změřit vzdálené drobnosti a textury"
+	detail_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(detail_button)
+	column.move_child(detail_button, 3)
+	buttons["details"] = detail_button
+	detail_button.pressed.connect(start.bind("details"))
+	var cost_button := Button.new()
+	cost_button.text = "Změřit cenu oblohy, louky a stínů"
+	cost_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(cost_button)
+	column.move_child(cost_button, 4)
+	buttons["cost"] = cost_button
+	cost_button.pressed.connect(start.bind("cost"))
+	var near_button := Button.new()
+	near_button.text = "Změřit cenu blízkého nadhledu"
+	near_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(near_button)
+	buttons["near"] = near_button
+	near_button.pressed.connect(start.bind("near"))
+	var guard_button := Button.new()
+	guard_button.text = "Změřit pojistku podle času snímku"
+	guard_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(guard_button)
+	column.move_child(guard_button, 5)
+	buttons["guard"] = guard_button
+	guard_button.pressed.connect(start.bind("guard"))
+	var prepare_button := Button.new()
+	prepare_button.text = "Změřit přípravu 3D – tablet"
+	prepare_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(prepare_button)
+	column.move_child(prepare_button, 3)
+	buttons["prepare"] = prepare_button
+	prepare_button.pressed.connect(start.bind("prepare"))
+	# Keep the weather diagnostic alongside camera and preparation.
+	column.move_child(weather, 2)
+	var fog_guard := Button.new()
+	fog_guard.text = "Změřit pojistku v mlze a návrat za jasna"
+	fog_guard.custom_minimum_size = Vector2(390, 44)
+	column.add_child(fog_guard)
+	column.move_child(fog_guard, 2)
+	buttons["fog_guard"] = fog_guard
+	fog_guard.pressed.connect(start.bind("fog_guard"))
+	var fog_recovery := Button.new()
+	fog_recovery.text = "Ověřit pouze návraty pojistky v mlze"
+	fog_recovery.custom_minimum_size = Vector2(390, 44)
+	column.add_child(fog_recovery)
+	column.move_child(fog_recovery, 3)
+	buttons["fog_recovery"] = fog_recovery
+	fog_recovery.pressed.connect(start.bind("fog_recovery"))
+	var models := Button.new()
+	models.text = "Změřit návrhové modely a textury"
+	models.custom_minimum_size = Vector2(390, 44)
+	column.add_child(models)
+	column.move_child(models, 2)
+	buttons["models"] = models
+	models.pressed.connect(start.bind("models"))
+	var model_lod := Button.new()
+	model_lod.text = "Změřit modely s přepínáním LOD"
+	model_lod.custom_minimum_size = Vector2(390, 44)
+	column.add_child(model_lod)
+	column.move_child(model_lod, 2)
+	buttons["model_lod"] = model_lod
+	model_lod.pressed.connect(start.bind("model_lod"))
+	var model_lod_tune := Button.new()
+	model_lod_tune.text = "Ověřit laděné LOD proti současným modelům"
+	model_lod_tune.custom_minimum_size = Vector2(390, 44)
+	column.add_child(model_lod_tune)
+	column.move_child(model_lod_tune, 2)
+	buttons["model_lod_tune"] = model_lod_tune
+	model_lod_tune.pressed.connect(start.bind("model_lod_tune"))
+	var painted := Button.new()
+	painted.text = "Stínové masky a herní LOD"
+	painted.custom_minimum_size = Vector2(390, 44)
+	column.add_child(painted)
+	column.move_child(painted, 2)
+	buttons["painted"] = painted
+	painted.pressed.connect(start.bind("painted"))
+	var painted_tune := Button.new()
+	painted_tune.text = "Ověřit úspornější herní LOD"
+	painted_tune.custom_minimum_size = Vector2(390, 44)
+	column.add_child(painted_tune)
+	column.move_child(painted_tune, 2)
+	buttons["painted_tune"] = painted_tune
+	painted_tune.pressed.connect(start.bind("painted_tune"))
+	var painted_final := Button.new()
+	painted_final.text = "Ověřit herní LOD s počasím a pojistkou"
+	painted_final.custom_minimum_size = Vector2(390, 44)
+	column.add_child(painted_final)
+	column.move_child(painted_final, 3)
+	buttons["painted_final"] = painted_final
+	painted_final.pressed.connect(start.bind("painted_final"))
+	for action in ["models_guard", "models_fog"]:
+		var button := Button.new()
+		button.text = "Nové modely a pojistka" if action == "models_guard" else "Nové modely a pojistka v mlze"
+		button.custom_minimum_size = Vector2(390, 44)
+		column.add_child(button)
+		column.move_child(button, 2)
+		buttons[action] = button
+		button.pressed.connect(start.bind(action))
+	var gameplay := Button.new()
+	gameplay.text = "Parkoviště, depo a cestující v autech"
+	gameplay.custom_minimum_size = Vector2(390, 44)
+	column.add_child(gameplay)
+	column.move_child(gameplay, 2)
+	buttons["gameplay"] = gameplay
+	gameplay.pressed.connect(start.bind("gameplay"))
+	var hitch := Button.new()
+	hitch.text = "Diagnostika záseků u depa"
+	hitch.custom_minimum_size = Vector2(390, 44)
+	column.add_child(hitch)
+	column.move_child(hitch, 2)
+	buttons["gameplay_hitch"] = hitch
+	hitch.pressed.connect(start.bind("gameplay_hitch"))
+	var rocks := Button.new()
+	rocks.text = "Skály proti stejnému světu bez skal"
+	rocks.custom_minimum_size = Vector2(390, 44)
+	column.add_child(rocks)
+	column.move_child(rocks, 2)
+	buttons["gameplay_rocks"] = rocks
+	rocks.pressed.connect(start.bind("gameplay_rocks"))
+	var playground := Button.new()
+	playground.text = "Hřiště: žádné, jedno a šest"
+	playground.custom_minimum_size = Vector2(390, 44)
+	column.add_child(playground)
+	column.move_child(playground, 2)
+	buttons["gameplay_playground"] = playground
+	playground.pressed.connect(start.bind("gameplay_playground"))
+	var garden := Button.new()
+	garden.text = "Zahrady: žádná, jedna a šest"
+	garden.custom_minimum_size = Vector2(390,44)
+	column.add_child(garden)
+	column.move_child(garden,2)
+	buttons["gameplay_garden"] = garden
+	garden.pressed.connect(start.bind("gameplay_garden"))
+	var forest := Button.new()
+	forest.text = "Lesní cesty: žádná, jedna a šest"
+	forest.custom_minimum_size = Vector2(390,44)
+	column.add_child(forest)
+	column.move_child(forest,2)
+	buttons["gameplay_forest"] = forest
+	forest.pressed.connect(start.bind("gameplay_forest"))
+	var boats := Button.new()
+	boats.text = "Lodicky: trup, brazda a palubni kamera"
+	boats.custom_minimum_size = Vector2(390, 44)
+	column.add_child(boats)
+	column.move_child(boats, 2)
+	buttons["gameplay_boats"] = boats
+	boats.pressed.connect(start.bind("gameplay_boats"))
+	var live_boats := Button.new()
+	live_boats.text = "Loďky: skutečná plavba A/B"
+	live_boats.custom_minimum_size = Vector2(390, 44)
+	column.add_child(live_boats)
+	column.move_child(live_boats, 2)
+	buttons["gameplay_boat_live"] = live_boats
+	live_boats.pressed.connect(start.bind("gameplay_boat_live"))
+	var boat_views := Button.new()
+	boat_views.text = "Loďky: 2D, zima, večer, břeh"
+	boat_views.custom_minimum_size = Vector2(390, 44)
+	column.add_child(boat_views)
+	column.move_child(boat_views, 2)
+	buttons["gameplay_boat_view"] = boat_views
+	boat_views.pressed.connect(start.bind("gameplay_boat_view"))
+	var stream_boats := Button.new()
+	stream_boats.text = "Loďky: potoky, tůňky a mosty"
+	stream_boats.custom_minimum_size = Vector2(390, 44)
+	column.add_child(stream_boats)
+	column.move_child(stream_boats, 2)
+	buttons["gameplay_boat_streams"] = stream_boats
+	stream_boats.pressed.connect(start.bind("gameplay_boat_streams"))
+	var piers := Button.new()
+	piers.text = "Mola: přistání A/B"
+	piers.custom_minimum_size = Vector2(390, 44)
+	column.add_child(piers)
+	column.move_child(piers, 2)
+	buttons["gameplay_piers"] = piers
+	piers.pressed.connect(start.bind("gameplay_piers"))
+	var lamp_button := Button.new()
+	lamp_button.text = "Lampy: cache a svetelny LOD"
+	lamp_button.custom_minimum_size = Vector2(390, 44)
+	column.add_child(lamp_button)
+	column.move_child(lamp_button, 2)
+	buttons["lamps"] = lamp_button
+	lamp_button.pressed.connect(start.bind("lamps"))
+	# Keep the far-forest profiles near the top so the manual menu starts with the
+	# diagnostics most often used; the benchmark itself no longer taps buttons.
+	for name in ["close_tune", "large_world_hlod", "large_world", "forest_hlod", "forest_hlod_play", "forest_hlod_play_b", "forest_hlod_zoom", "forest_hlod_prepare", "cpu_cost"]:
+		column.move_child(buttons[name], 2)
+	# A compact three-column grid keeps the menu readable; profiles below the fold
+	# are reachable by scrolling (the benchmark launches them without tapping).
+	for key in buttons:
+		var button_size: Vector2 = buttons[key].custom_minimum_size
+		if is_equal_approx(button_size.y, 44.0):
+			buttons[key].custom_minimum_size = Vector2(button_size.x, 40.0)
+	# The full menu is taller than a landscape phone screen, so the three columns
+	# live in a vertical scroll instead of relying on every button being visible.
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	for node in column.get_children():
+		if node is Button:
+			column.remove_child(node)
+			grid.add_child(node)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(grid)
+	column.add_child(scroll)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	announce()
+	_maybe_run_request()
+
+func choose_fixture(value: String) -> void:
+	fixture = value
+	for kind in ["demo", "regular", "stress"]: buttons["fixture_" + kind].set_pressed_no_signal(kind == fixture)
+
+func announce() -> void:
+	var positions: Dictionary = {}
+	for key in buttons:
+		var at: Vector2 = get_viewport().get_screen_transform() * buttons[key].get_global_rect().get_center()
+		positions[key] = [roundi(at.x), roundi(at.y)]
+	# logcat cuts long lines, so the positions travel in several short ones.
+	var keys: Array = positions.keys()
+	for first in range(0, keys.size(), 12):
+		var part: Dictionary = {}
+		for key in keys.slice(first, first + 12): part[key] = positions[key]
+		print("VIEW3D_READY ", JSON.stringify(part))
+
+## Reads and immediately removes the one-shot launch request written by the
+## Android benchmark launcher, then starts the requested action without tapping.
+## The file is deleted before the action runs, so a later manual launch of the
+## menu stays idle instead of repeating the measurement on its own. A confirmation
+## (VIEW3D_REQUEST) lets the launcher reject an older APK that cannot read requests.
+func _maybe_run_request() -> void:
+	if OS.get_name() != "Android": return
+	if not FileAccess.file_exists(REQUEST_PATH): return
+	var file := FileAccess.open(REQUEST_PATH, FileAccess.READ)
+	if file == null:
+		# A stale or unreadable request must never auto-start a later manual launch.
+		print("VIEW3D_FAILED ", fixture, " (nelze otevřít požadavek benchmarku)")
+		DirAccess.remove_absolute(REQUEST_PATH)
+		return
+	var text := file.get_as_text()
+	file.close()
+	DirAccess.remove_absolute(REQUEST_PATH)
+	var parsed = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		print("VIEW3D_FAILED ", fixture, " (požadavek benchmarku není JSON objekt)")
+		return
+	var requested_id: String = str(parsed.get("id", ""))
+	var requested_fixture: String = str(parsed.get("fixture", ""))
+	var action: String = str(parsed.get("action", ""))
+	if not requested_fixture in ["demo", "regular", "stress"]:
+		print("VIEW3D_FAILED ", fixture, " (neznámá fixture: ", requested_fixture, ")")
+		return
+	choose_fixture(requested_fixture)
+	if action == "":
+		print("VIEW3D_FAILED ", fixture, " (prázdná akce v požadavku)")
+		return
+	print("VIEW3D_REQUEST ", JSON.stringify({"id": requested_id, "action": action, "fixture": requested_fixture}))
+	start(action)
+
+func start(action: String) -> void:
+	if busy: return
+	if action.begins_with("fixture_") or not buttons.has(action):
+		print("VIEW3D_FAILED ", fixture, " ", action, " — neznámá akce benchmarku")
+		return
+	if action.begins_with("gameplay") and fixture == "demo": choose_fixture("regular")
+	busy = true
+	panel.hide()
+	if action.begins_with("play_world"):
+		# Looks at the supplied world (see -WorldFile) in the game's own rendering, with the far-forest
+		# thinning on or off, to compare the two by eye.
+		var world_path := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-world.json"
+		var loaded := preload("res://scripts/world_store.gd").load_world(world_path)
+		if loaded.status != "loaded":
+			push_error("Unable to load the supplied world: " + loaded.status)
+			busy = false
+			panel.show()
+			return
+		preload("res://scripts/view3d/scenery.gd").far_thin = 0.7 if action == "play_world_thin" else 0.0
+		var viewing := Experiment.new()
+		viewing.diagnostic_experiment = true
+		viewing.render_profile = ""
+		viewing.initial_snapshot = loaded.data
+		get_tree().root.add_child(viewing)
+		print("VIEW3D_PLAY world ", action)
+		return
+	if action.begins_with("play"):
+		var experiment := Experiment.new()
+		experiment.diagnostic_experiment = true
+		experiment.render_profile = "tablet" if action == "play" else "original"
+		experiment.fixture_name = fixture
+		get_tree().root.add_child(experiment)
+		print("VIEW3D_PLAY ", fixture, " ", action)
+		return
+	if action == "surface_flicker":
+		var runner = preload("res://experiments/view3d/surface_flicker.gd").new()
+		add_child(runner)
+		var report: Dictionary = await runner.run()
+		runner.queue_free()
+		if report.is_empty():
+			status.text = "Měření selhalo – viz log."
+			print("VIEW3D_FAILED ", fixture, " ", action)
+		else:
+			var file := FileAccess.open("user://view3d-" + fixture + "-" + action + ".json", FileAccess.WRITE)
+			if file != null: file.store_string(JSON.stringify(report, "\t"))
+			var metadata: Dictionary = report.duplicate()
+			metadata.erase("results")
+			metadata.erase("factors")
+			metadata["factor_changes"] = report.get("factors", []).size()
+			metadata["cases"] = 0
+			metadata["fixture"] = fixture
+			metadata["fixture_stats"] = {"supplied_world": report.supplied_world}
+			print("VIEW3D_META ", JSON.stringify(metadata))
+			print("VIEW3D_DONE ", fixture, " ", action)
+			status.text = "Dokončeno: " + fixture + " / " + action
+		panel.show()
+		busy = false
+		announce()
+		return
+	var comparison = preload("res://experiments/lamps/study.gd").new() if action == "lamps" else Comparison.new()
+	if action == "lamps":
+		comparison.destination = "user://lamps"
+		comparison.hybrid_cases = true
+		comparison.mobile_log = true
+		comparison.profile_label = "lamps"
+		comparison.measure_seconds = 6.0
+		comparison.warmup_seconds = 1.5
+	comparison.profile = action.trim_suffix("_long").trim_suffix("_fixed")
+	# A build may pin the picture size, so two renderers draw the same pixels.
+	# The gameplay profile keeps the device's own size and the resolution guard.
+	var picture_factor := float(ProjectSettings.get_setting("experiment/picture_factor", 0.0))
+	if picture_factor > 0.0 and not action.begins_with("gameplay"):
+		comparison.fixed_render_factor = picture_factor
+	if action in ["hybrid_shadows", "landscape_cost", "grove_diag", "forest_hlod", "forest_hlod_play", "forest_hlod_play_b", "forest_hlod_zoom", "forest_hlod_prepare", "painted_prepare", "railside_cost", "railside_zoom", "large_world", "large_world_hlod", "large_world_plain", "close_tune", "hitch_world", "hitch_world_b", "hitch_world_short"]:
+		comparison.profile = ""
+		comparison.profile_label = action
+		comparison.hybrid_shadow_cases = action == "hybrid_shadows"
+		comparison.landscape_cost_cases = action in ["landscape_cost", "grove_diag"]
+		comparison.forest_hlod_cases = action == "forest_hlod"
+		comparison.forest_hlod_play_cases = action in ["forest_hlod_play", "forest_hlod_play_b"]
+		comparison.forest_hlod_play_order = ["thin70", "trees"] if action == "forest_hlod_play" else ["trees", "thin70"]
+		comparison.forest_hlod_zoom_cases = action == "forest_hlod_zoom"
+		comparison.forest_hlod_prepare_cases = action in ["forest_hlod_prepare", "painted_prepare"]
+		if action == "painted_prepare":
+			comparison.prepare_variants = ["base", "painted"]
+		comparison.railside_cases = action == "railside_cost"
+		comparison.railside_zoom_cases = action == "railside_zoom"
+		if action == "grove_diag": comparison.landscape_variants = ["base", "thin_25", "thin_40", "thin_70", "density_75", "density_50"]
+		comparison.large_world_cases = action in ["large_world", "large_world_hlod", "large_world_plain"]
+		comparison.close_tune_cases = action == "close_tune"
+		comparison.hlod_groves = action in ["large_world_hlod", "close_tune", "painted_prepare"]
+		comparison.plain_groves = action == "large_world_plain"
+		comparison.hitch_world_cases = action in ["hitch_world", "hitch_world_b", "hitch_world_short"]
+		comparison.hitch_seconds = 12.0 if action == "hitch_world_short" else 60.0
+		if action == "hitch_world_b": comparison.hitch_scenarios = ["cab", "play", "zoom_fast_off"]
+		if action == "hitch_world_short": comparison.hitch_scenarios = ["wide_static", "zoom_fast", "cab", "zoom_fast_off"]
+		comparison.camera_cases = true
+		comparison.measure_seconds = 20.0 if action in ["large_world", "large_world_hlod", "large_world_plain"] else 7.0
+		if action == "forest_hlod": comparison.measure_seconds = 12.0
+		if action in ["forest_hlod_play", "forest_hlod_play_b"]: comparison.measure_seconds = 60.0
+		if action == "forest_hlod_zoom": comparison.measure_seconds = 30.0
+		if action == "railside_cost": comparison.measure_seconds = 12.0
+		if action == "railside_zoom": comparison.measure_seconds = 30.0
+		comparison.game_ui = true
+		# The standalone benchmark APK has no updater plugin. ADB stages a
+		# disposable input in this package's own external files directory.
+		var path := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-world.json"
+		if OS.get_name() == "Android" and FileAccess.file_exists(path):
+			var loaded := preload("res://scripts/world_store.gd").load_world(path)
+			if loaded.status != "loaded":
+				push_error("Unable to load the supplied benchmark world: " + loaded.status)
+				return
+			comparison.supplied_world = loaded.data
+		if action in ["landscape_cost", "grove_diag", "forest_hlod", "forest_hlod_play", "forest_hlod_play_b", "forest_hlod_zoom", "forest_hlod_prepare", "painted_prepare", "railside_cost", "railside_zoom", "large_world", "large_world_hlod", "large_world_plain", "close_tune", "hitch_world", "hitch_world_b", "hitch_world_short"] and comparison.supplied_world.is_empty():
+			push_error("This benchmark needs a supplied world")
+			return
+	if action == "breakdown":
+		comparison.profile = "tablet"
+		comparison.profile_label = "breakdown"
+		comparison.breakdown = true
+	comparison.clock = "fixed" if action.ends_with("_fixed") else "realtime"
+	comparison.fixture = fixture
+	if action.begins_with("gameplay"):
+		comparison.profile = ""  # The actual shared game rendering, including LOD.
+		comparison.profile_label = action
+		comparison.game_ui = true
+		comparison.measure_seconds = 30.0 if action == "gameplay_hitch" else 18.0
+		if action in ["gameplay_playground","gameplay_garden","gameplay_forest","gameplay_boats"]: comparison.measure_seconds = 12.0
+		if action.begins_with("gameplay_boat") or action == "gameplay_piers":
+			if action == "gameplay_boat_streams":
+				comparison.stream_boat_cases = true
+				comparison.measure_seconds = 8.0
+			else:
+				comparison.live_boat_cases = true
+				comparison.live_boat_views = action in ["gameplay_boat_view", "gameplay_piers"]
+				comparison.measure_seconds = 4.0 if action == "gameplay_boat_view" else 12.0
+	if action in ["models", "model_lod", "model_lod_tune"]:
+		comparison.profile = "tablet"
+		comparison.profile_label = action
+		comparison.model_cases = true
+		comparison.model_lod_cases = action != "models"
+		comparison.model_lod_focus = action == "model_lod_tune"
+		comparison.measure_seconds = 12.0
+		comparison.game_ui = true
+	if action in ["fog_guard", "fog_recovery"]:
+		comparison.profile = "tablet"
+		comparison.profile_label = action
+		comparison.environment_cases = true
+		comparison.fog_guard_cases = true
+		comparison.fog_recovery_only = action == "fog_recovery"
+		comparison.game_ui = true
+	if action == "environment":
+		comparison.profile = "tablet"
+		comparison.profile_label = "environment"
+		comparison.environment_cases = true
+		comparison.game_ui = true
+	if action == "prepare":
+		comparison.profile = "tablet"
+		comparison.profile_label = "prepare"
+		comparison.prepare_cases = true
+	if action == "camera":
+		comparison.profile = "tablet"
+		comparison.profile_label = "camera"
+		comparison.camera_cases = true
+		comparison.game_ui = true
+	if action in ["cpu_cost", "cpu_step", "cpu_index"]:
+		comparison.profile = "tablet"
+		comparison.profile_label = action
+		comparison.camera_cases = true
+		comparison.cpu_cost_cases = true
+		comparison.cpu_ab_kind = {"cpu_step": "step", "cpu_index": "index"}.get(action, "")
+		comparison.game_ui = true
+	if action in ["render_cost", "render_cost_trees", "compat_cost", "gpu_cost", "fog_cost", "lod_cost", "trunk_cost", "meadow_cost", "fieldroad_cost", "shore_cost"]:
+		comparison.profile = "tablet"
+		comparison.profile_label = action
+		comparison.camera_cases = true
+		comparison.render_cost_cases = true
+		comparison.tree_kinds_only = action == "render_cost_trees"
+		comparison.compat_cost_cases = action == "compat_cost"
+		comparison.gpu_cost_cases = action in ["gpu_cost", "fog_cost"]
+		comparison.fog_cost_cases = action == "fog_cost"
+		comparison.lod_cost_cases = action == "lod_cost"
+		comparison.trunk_cost_cases = action in ["trunk_cost", "meadow_cost", "fieldroad_cost", "shore_cost"]
+		comparison.scenery_cost_kind = action.trim_suffix("_cost")
+		comparison.scenery_cost_styles = [0, 1, 2, 3] if action == "meadow_cost" else [0, 1, 2]
+		if action in ["lod_cost", "trunk_cost", "meadow_cost", "fieldroad_cost", "shore_cost"]: comparison.profile = ""  # The shared game rendering, with the model LOD.
+		comparison.game_ui = true
+	if action.ends_with("_long"): comparison.measure_seconds = 30
+	if action in ["painted", "painted_final", "painted_tune", "models_guard", "models_fog"]:
+		comparison.profile = "tablet"
+		comparison.profile_label = action
+		comparison.painted_cases = true
+		comparison.painted_final = action == "painted_final"
+		comparison.painted_tune = action == "painted_tune"
+		comparison.universal_models = action in ["models_guard", "models_fog"]
+		comparison.universal_fog = action == "models_fog"
+		comparison.detail_cases = true
+		comparison.measure_seconds = 18.0 if comparison.painted_final else 10.0
+		if comparison.universal_models: comparison.measure_seconds = 60.0 if comparison.universal_fog else 18.0
+		comparison.game_ui = true
+	if action == "near":
+		comparison.profile = "tablet"
+		comparison.profile_label = "near"
+		comparison.detail_cases = true
+		comparison.cost_variants = true
+		comparison.near_cases = true
+		comparison.measure_seconds = 12.0
+		comparison.game_ui = true
+	if action == "guard":
+		comparison.profile = "tablet"
+		comparison.profile_label = "guard"
+		comparison.detail_cases = true
+		comparison.cost_variants = true
+		comparison.guard_cases = true
+		comparison.measure_seconds = 24.0
+		comparison.game_ui = true
+	if action == "cost":
+		comparison.profile = "tablet"
+		comparison.profile_label = "cost"
+		comparison.detail_cases = true
+		comparison.cost_variants = true
+		comparison.game_ui = true
+	if action == "details":
+		comparison.profile = "tablet"
+		comparison.profile_label = "details"
+		comparison.detail_cases = true
+		comparison.game_ui = true
+	add_child(comparison)
+	print("VIEW3D_START ", fixture, " ", action)
+	var report: Dictionary = await comparison.run()
+	comparison.queue_free()
+	if report.is_empty():
+		status.text = "Měření selhalo – viz log."
+		print("VIEW3D_FAILED ", fixture, " ", action)
+	else:
+		var file := FileAccess.open("user://view3d-" + fixture + "-" + action + ".json", FileAccess.WRITE)
+		file.store_string(JSON.stringify(report, "\t"))
+		var metadata: Dictionary = report.duplicate()
+		metadata.erase("results")
+		print("VIEW3D_META ", JSON.stringify(metadata))
+		print("VIEW3D_DONE ", fixture, " ", comparison.profile_label if comparison.profile_label != "" else comparison.profile)
+		status.text = "Dokončeno: " + fixture + " / " + action
+	panel.show()
+	busy = false
+	announce()

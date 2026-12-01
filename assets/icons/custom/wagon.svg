@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="96" viewBox="52 405 1150 575" fill="none" stroke="#ffffff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+  <title>Passenger wagon</title>
+  <desc>Vector redrawing of the user-provided vagon.png. Transparent background; white strokes for UI tinting.</desc>
+  <!-- Roof and body. -->
+  <path d="M110 516h1033c10 0-9-85-76-85H187c-54 0-88 71-77 85Z"/>
+  <path d="M129 516v278c0 21 14 34 36 34h924c21 0 35-13 35-34V516M129 765h995"/>
+  <!-- End doors and four windows. -->
+  <path d="M183 765V597c0-15 10-26 25-26h46c16 0 27 11 27 26v168m693 0V597c0-15 11-26 26-26h45c15 0 26 11 26 26v168M241 674v23m773-23v23"/>
+  <rect x="337" y="585" width="105" height="88" rx="22"/>
+  <rect x="495" y="585" width="105" height="88" rx="22"/>
+  <rect x="653" y="585" width="105" height="88" rx="22"/>
+  <rect x="811" y="585" width="105" height="88" rx="22"/>
+  <!-- Buffers and bogies. -->
+  <path d="M75 764v47m0-24h54m1051-23v47m0-24h-56M205 829c-4 43-10 55 29 63m234-63c3 36 9 50-30 63m-128 11h58m419-74c-4 43-10 55 29 63m234-63c3 36 9 50-30 63m-128 11h58"/>
+  <circle cx="272" cy="915" r="39"/>
+  <circle cx="399" cy="915" r="39"/>
+  <circle cx="854" cy="915" r="39"/>
+  <circle cx="981" cy="915" r="39"/>
+</svg>

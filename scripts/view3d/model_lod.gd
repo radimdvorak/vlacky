@@ -1,0 +1,729 @@
+extends RefCounted
+## Shared meshes, stable gameplay anchors and three spatial foliage batches.
+const NEAR := 160.0
+## How far the crowns of the two coarser tree levels are widened towards the outline of
+## level 0 (their baked crowns are 11 % and 29 % narrower, so a tree grew visibly when
+## the level changed): 0 = as baked, 1 = as wide as level 0 in both horizontal
+## directions, measured from the models themselves. Height and trunk are untouched.
+## Half-way by default: a full fit makes the forests of the usual overview (all coarse
+## crowns) look noticeably fuller and cost more in the cab (work/lod-silhouette.md).
+static var silhouette := 0.5
+## Distance (map units seen from above) beyond which a grove batch leaves out the trees that
+## Scenery.far_thin marked: each batch gets its own limit within +-15 % (from where it stands) so
+## the change does not happen everywhere at once, and 8 % of hysteresis.
+static var far_thin_distance := 36.0
+## Distance beyond which a grove draws its small-tree canopy instead of its inner trees;
+## 0 turns the far canopy off and keeps every tree (the usual far thinning still applies),
+## which is also the switch for diagnostics and for going back. The same per-grove jitter
+## and hysteresis as the thinning keep the switch from happening everywhere at once.
+## Measured on the A7 and approved: work/forest-hlod.md.
+static var hlod_distance := 55.0
+static var hlod_hysteresis := 0.9
+## 0: one merged rounded canopy per grove that hides all of its trees (the rejected v1).
+## 1: the outer trees of the grove stay, and only the inner ones are replaced by small
+## low-poly trees (broadleaf and conifer) merged into one mesh (the approved v2).
+static var hlod_style := 1
+const MEDIUM := 60.0
+const HLOD := preload("res://scripts/view3d/forest_hlod.gd")
+const CharacterModels := preload("res://scripts/view3d/character_models.gd")
+const CHARACTER_NEAR := 70.0
+const CHARACTER_MEDIUM := 25.0
+var view
+var bases := {}
+var atlas_material: StandardMaterial3D
+var templates := {}
+var groves: Array = []
+var next_update := 0
+## Aktualizace hájů po částech: každý snímek nejvýš slice_us mikrosekund, aby se
+## práce (na A7 ≈ 48 ms najednou každých 250 ms) nesložila do jednoho dlouhého snímku.
+## `force` (skok kamery) jen začne nový průchod hned, části zůstávají.
+var sliced := true
+var slice_us := 4000
+var _cursor := 0
+var _acc := [0, 0, 0]
+## A forced pass rewrites every grove until it completes, also across its slices.
+var _forced := false
+## The camera and switches of the last completed grove pass. While they hold, a new tick
+## only refreshes characters and vehicles; the groves and thin batches stay untouched.
+var _pass_valid := false
+var _pass_camera := Vector3.INF
+var _pass_basis := Basis()
+var _pass_fov := -1.0
+var _pass_height := -1.0
+var _pass_hlod_distance := 0.0
+var _pass_far_thin := 0.0
+var _pass_hlod_style := -1
+var _pass_groves := -1
+## State at the start of the pass currently being sliced. A pass may only be
+## remembered when the camera and switches were the same on every slice.
+var _start_camera := Vector3.INF
+var _start_basis := Basis()
+var _start_fov := -1.0
+var _start_height := -1.0
+var _start_hlod_distance := 0.0
+var _start_far_thin := 0.0
+var _start_hlod_style := -1
+var _start_groves := -1
+var _pass_dirty := false
+## Groves changed in place since the last update (a growing bed). They are rewritten
+## on their own without invalidating the completed pass of all other groves.
+var _dirty_groves: Array = []
+## Diagnostics: the full per-tree path can be compared with the far-grove shortcut.
+var far_grove_shortcut := true
+var grove_updates := 0
+var far_grove_shortcuts := 0
+## Batches of trees that are not level-of-detail groves (trunks, cones) and can show fewer trees far away.
+var thin_batches: Array = []
+var levels := [0, 0, 0]
+var changes := 0
+## CPU spent building the merged far canopy and how many groves have switched to it.
+var hlod_build_ms := 0.0
+## CPU of the whole far-canopy attachment per rebuild; the difference to `hlod_build_ms`
+## is the per-tree bookkeeping around the meshes.
+var hlod_attach_ms := 0.0
+var hlod_switches := 0
+## Built canopy meshes by grove chunk. A rebuild with unchanged trees reuses the mesh;
+## the scenery clears this together with its region cache for a genuinely cold build.
+var hlod_cache: Dictionary = {}
+var hlod_cache_hits := 0
+var hlod_cache_misses := 0
+var hlod_cache_clears := 0
+var _hlod_used: Dictionary = {}
+## Trees drawn as real models and groves drawn as a far canopy in the last finished pass:
+## a density check for the zoom across the switching distance.
+var drawn_trees := 0
+var drawn_hlod := 0
+var _acc_trees := [0, 0, 0]
+var _hlod_winter_material: StandardMaterial3D
+var character_levels := [0, 0, 0]
+var _glass: Dictionary = {}
+
+func configure(renderer) -> void:
+	view = renderer
+	_cursor = 0
+	_acc = [0, 0, 0]
+	_forced = false
+	_pass_valid = false
+	_pass_dirty = false
+	hlod_build_ms = 0.0
+	hlod_attach_ms = 0.0
+	hlod_switches = 0
+
+## Forgets the built canopies. Called when the scenery's region cache is cold, so a
+## benchmark of a cold build does not silently reuse old meshes.
+func clear_hlod_cache() -> void:
+	hlod_cache.clear()
+	hlod_cache_clears += 1
+
+func reset_hlod_metrics() -> void:
+	hlod_cache_hits = 0
+	hlod_cache_misses = 0
+	_hlod_used.clear()
+
+## Drops meshes of chunks that the last build did not attach, so deleted groves do not
+## stay in memory.
+func prune_hlod_cache() -> void:
+	for chunk in hlod_cache.keys():
+		if not _hlod_used.has(chunk): hlod_cache.erase(chunk)
+
+## Any change to a grove or a batch means the completed pass and its counters no longer
+## describe the scene. The next update must run, even with a still camera.
+func mark_dirty() -> void:
+	_pass_valid = false
+	_pass_dirty = true
+	next_update = 0
+
+## A caller changed a grove in place (a growing garden bed): queue only that grove for a
+## rewrite and recompute its decision-point bounds. The completed camera pass stays valid;
+## the next update writes this grove without walking all the others.
+func invalidate_grove(grove: Dictionary) -> void:
+	for entry in grove.entries: entry.lod = -1
+	_refresh_grove(grove)
+	if not grove.get("dirty", false):
+		grove["dirty"] = true
+		_dirty_groves.append(grove)
+
+## Empties the groves of a rebuild; the next scene build fills them again.
+func clear() -> void:
+	groves.clear()
+	_dirty_groves.clear()
+	mark_dirty()
+
+func mesh(kind: String, color: Color, lod: int) -> Dictionary:
+	if kind == "rabbit": color = Color.WHITE  # One fixed coat, independent of the person's colour.
+	var key := [kind, color, lod]
+	if kind in ["person", "rabbit"]:
+		if not templates.has(key):
+			var model: Node3D = CharacterModels.new().build(view, kind, color, lod)
+			view.pack_meshes(model)
+			var part: MeshInstance3D = model.get_child(0)
+			templates[key] = {"mesh": part.mesh, "material": part.material_override}
+			view.payload_root.remove_child(model)
+			model.queue_free()
+		return templates[key]
+	if kind == "bus":
+		if not templates.has(key):
+			var model: Node3D = view.actors.road_vehicle(view, {"kind": "bus", "color": color}, lod)
+			view.pack_meshes(model)
+			var part: MeshInstance3D = model.get_child(0)
+			templates[key] = {"mesh": part.mesh, "material": part.material_override}
+			view.vehicle_root.remove_child(model)
+			model.queue_free()
+		return templates[key]
+	if not templates.has(key):
+		var base_key := [kind, lod]
+		if not bases.has(base_key): bases[base_key] = load("res://assets/models/painted/%s-lod%d.res" % [kind, lod])
+		var source: ArrayMesh = bases[base_key]
+		if atlas_material == null:
+			atlas_material = source.surface_get_material(0).duplicate()
+			if view.shadow_compatibility: view.ShadowCompatibility.configure_opaque(atlas_material)
+		var result: ArrayMesh = source
+		if kind == "tree" and lod > 0 and silhouette > 0.0:
+			result = _widened(source, load("res://assets/models/painted/tree-lod0.res"))
+		if kind != "tree":
+			var arrays: Array = source.surface_get_arrays(0)
+			var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR].duplicate()
+			# Pure white in the baked source marks the player's paint colour only.
+			for i in colors.size():
+				if colors[i].is_equal_approx(Color.WHITE): colors[i] = color
+			arrays[Mesh.ARRAY_COLOR] = colors
+			result = ArrayMesh.new()
+			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		templates[key] = {"mesh": result, "material": atlas_material}
+	return templates[key]
+
+func character(kind: String, color: Color) -> Node3D:
+	for lod in 3: mesh(kind, color, lod)
+	var model := Node3D.new()
+	view.payload_root.add_child(model)
+	var part := MeshInstance3D.new()
+	model.add_child(part)
+	model.set_meta("character_kind", kind)
+	model.set_meta("character_color", color)
+	model.set_meta("lod_level", 2)
+	_set_mesh(part, kind, color, 2)
+	return model
+
+
+func vehicle(kind: String, color: Color) -> Node3D:
+	for lod in 3: mesh(kind, color, lod)
+	var model := Node3D.new()
+	view.vehicle_root.add_child(model)
+	var part := MeshInstance3D.new()
+	# The same transform at every level: do not stretch each mesh to its own AABB.
+	part.scale = Vector3.ONE if kind == "bus" else (Vector3.ONE * 0.4 if kind == "car" else Vector3(0.5, 0.9, 0.55))
+	# Wheels meet the existing road/rail plane; the wagon floor meets payload y=.63.
+	part.position.y = 0 if kind == "bus" else (0.02 if kind == "car" else 0.1)
+	model.add_child(part)
+	model.set_meta("lod_color", color)
+	model.set_meta("lod_level", 2)
+	_set_mesh(part, kind, color, 2)
+	if kind == "car":
+		# Transparent windows (nearer than the far level) show the passengers inside.
+		var glass := MeshInstance3D.new()
+		glass.mesh = _glass_mesh()
+		glass.material_override = _glass_material()
+		glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		glass.scale = part.scale
+		glass.position = part.position
+		glass.visible = false
+		model.add_child(glass)
+		model.set_meta("glass", glass)
+	return model
+
+## Trees use the baked models; bushes pass their own three sphere meshes
+## (finest first) and keep their poses unchanged.
+func add_grove(source: Dictionary, bush_meshes: Array = [], bush_material: Material = null) -> Dictionary:
+	var bushes := not bush_meshes.is_empty()
+	var entries: Array = []
+	for i in source.poses.size():
+		var pose: Transform3D = source.poses[i]
+		var size := pose.basis.get_scale()
+		if bushes:
+			entries.append({"pose": pose, "height": size.y, "color": source.colors[i], "lod": -1})
+			continue
+		var scale := Vector3(size.x / 1.78, (pose.origin.y + size.y * 0.5) / 2.67, size.z / 1.35)
+		entries.append({"pose": Transform3D(Basis.IDENTITY.scaled(scale), Vector3(pose.origin.x, 0, pose.origin.z)), "height": scale.y * 2.67, "crown": size.y, "color": source.colors[i], "lod": -1})
+	var batches: Array[MultiMeshInstance3D] = []
+	var bounds := AABB()
+	var first := true
+	var shape_bounds: AABB = source.get("bounds", AABB(Vector3(-1, 0, -0.8), Vector3(2, 2.75, 1.6)))
+	if not bushes and not source.has("bounds"):
+		# The widened crowns must stay inside the box that culls the whole batch.
+		var reach := Vector2(1.0, 0.8)
+		for lod in 3:
+			var box: AABB = mesh("tree", Color.WHITE, lod).mesh.get_aabb()
+			reach = Vector2(maxf(reach.x, maxf(absf(box.position.x), absf(box.end.x))), maxf(reach.y, maxf(absf(box.position.z), absf(box.end.z))))
+		shape_bounds = AABB(Vector3(-reach.x, 0, -reach.y), Vector3(2.0 * reach.x, 2.75, 2.0 * reach.y))
+	for entry in entries:
+		var box: AABB = entry.pose * shape_bounds
+		bounds = box if first else bounds.merge(box)
+		first = false
+	for lod in 3:
+		var template := {"mesh": bush_meshes[lod], "material": bush_material} if bushes else mesh("tree", Color.WHITE, lod)
+		var multi := MultiMesh.new()
+		multi.transform_format = MultiMesh.TRANSFORM_3D
+		multi.use_colors = true
+		multi.mesh = template.mesh
+		multi.custom_aabb = bounds
+		multi.instance_count = entries.size()
+		multi.visible_instance_count = 0
+		var batch := MultiMeshInstance3D.new()
+		batch.multimesh = multi
+		batch.material_override = template.material
+		if view.painted_shadows or (bushes and view.lite_casters): batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		batch.visible = false
+		view.static_root.add_child(batch)
+		batches.append(batch)
+	var thin_flags: PackedByteArray = source.get("thin", PackedByteArray())
+	for i in entries.size():
+		var flag: int = thin_flags[i] if i < thin_flags.size() else 0
+		entries[i]["thin"] = flag & 1 != 0
+		entries[i]["inner"] = flag & 2 != 0
+		entries[i]["rep"] = flag & 4 != 0
+	var grove := {"entries": entries, "batches": batches, "center": _chunk_center(source.chunk) if source.has("chunk") else Vector2.ZERO,
+		"thinned": false, "chunk": source.get("chunk", Vector2i.ZERO), "trees": not bushes and not source.has("bounds"),
+		"bounds": bounds, "lod_bounds": AABB(), "max_height": 0.0, "writes": 0,
+		"counts": [0, 0, 0], "tree_counts": [0, 0, 0], "dirty": false,
+		"hlod": null, "hlod_on": false, "hlod_inner_only": false, "far_nodes": []}
+	_refresh_grove(grove)
+	groves.append(grove)
+	mark_dirty()
+	return grove
+
+## The fast path decides from the same points as the per-tree LOD (a tree's centre), not
+## from the whole model AABB. `bounds` above stays the larger box that culls the batch.
+func _refresh_grove(grove: Dictionary) -> void:
+	var box := AABB()
+	var first := true
+	var max_height := 0.0
+	for entry in grove.entries:
+		var centre: Vector3 = entry.pose.origin + Vector3.UP * entry.height * 0.5
+		var point := AABB(centre, Vector3.ZERO)
+		box = point if first else box.merge(point)
+		first = false
+		max_height = maxf(max_height, entry.height)
+	grove.lod_bounds = box
+	grove.max_height = max_height
+
+## Builds the merged far canopy of one tree grove from its crowns and the conifer/snow
+## parts that live in separate batches of the same chunk. `nodes` are those separate
+## batches; they are hidden while the canopy is drawn.
+func attach_hlod(chunk: Vector2i, parts: Array, nodes: Array) -> void:
+	if hlod_distance <= 0.0: return
+	var attach_started := Time.get_ticks_usec()
+	for grove in groves:
+		if not grove.trees or grove.chunk != chunk: continue
+		var trees: Array = []
+		var season: String = view.scenery.geometry.season
+		var winter: bool = season == "winter"
+		var mesh: ArrayMesh
+		if hlod_style == 1:
+			# Only the inner trees that stay (the far thinning's rolls) are redrawn; the
+			# outer trees keep their own models.
+			for entry in grove.entries:
+				if not entry.rep: continue
+				var scale: Vector3 = entry.pose.basis.get_scale()
+				trees.append({"pos": Vector2(entry.pose.origin.x, entry.pose.origin.z), "top": entry.height, "crown": minf(entry.crown, entry.height),
+					"radius": maxf(scale.x, scale.z) * 0.89, "color": entry.color, "conifer": false})
+			trees.append_array(_conifers(parts))
+			grove.hlod_inner_only = true
+		else:
+			for entry in grove.entries:
+				var scale: Vector3 = entry.pose.basis.get_scale()
+				trees.append({"pos": Vector2(entry.pose.origin.x, entry.pose.origin.z), "top": entry.height,
+					"radius": maxf(scale.x, scale.z) * 0.89, "color": entry.color})
+			trees.append_array(parts)
+		var cached: Dictionary = hlod_cache.get(chunk, {})
+		if _hlod_cached(cached, season, trees):
+			mesh = cached.mesh
+			hlod_cache_hits += 1
+		else:
+			var build_started := Time.get_ticks_usec()
+			mesh = HLOD.build_trees(trees, winter) if hlod_style == 1 else HLOD.build(trees, posmod(hash(chunk), 3), winter)
+			hlod_build_ms += (Time.get_ticks_usec() - build_started) / 1000.0
+			hlod_cache_misses += 1
+			if mesh != null:
+				hlod_cache[chunk] = {"season": season, "style": hlod_style, "distance": hlod_distance > 0.0,
+					"far_thin": view.scenery.far_thin, "trees": trees, "mesh": mesh}
+		if mesh == null:
+			hlod_attach_ms += (Time.get_ticks_usec() - attach_started) / 1000.0
+			return
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		node.material_override = _hlod_material(winter)
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.visible = false
+		node.set_meta("forest_hlod", true)
+		node.set_meta("unmerged", true)  # Toggled per grove; must not join the static merge.
+		view.static_root.add_child(node)
+		grove.hlod = node
+		grove.far_nodes = nodes
+		_hlod_used[chunk] = true
+		mark_dirty()
+		hlod_attach_ms += (Time.get_ticks_usec() - attach_started) / 1000.0
+		return
+
+
+## A cached mesh is valid only for the same canopy inputs; the tree list is compared
+## exactly, so a hash collision or a changed crown can never reuse a wrong mesh.
+func _hlod_cached(entry: Dictionary, season: String, trees: Array) -> bool:
+	return not entry.is_empty() and entry.season == season and entry.style == hlod_style \
+		and entry.distance == (hlod_distance > 0.0) and entry.far_thin == view.scenery.far_thin \
+		and entry.trees == trees
+
+
+## One conifer per spot out of the three cones each stands on: the widest radius and the
+## highest point. Only the ones marked as staying are used.
+func _conifers(parts: Array) -> Array:
+	var found := {}
+	for part in parts:
+		if part.kind != "cone" or not part.rep: continue
+		var key := Vector2i(roundi(part.pos.x * 1000.0), roundi(part.pos.y * 1000.0))
+		if not found.has(key):
+			found[key] = {"pos": part.pos, "top": part.top, "crown": part.top, "radius": part.radius, "color": part.color, "conifer": true}
+			continue
+		var tree: Dictionary = found[key]
+		tree.top = maxf(tree.top, part.top)
+		tree.crown = tree.top
+		if part.radius > tree.radius:
+			tree.radius = part.radius
+			tree.color = part.color
+	return found.values()
+
+
+## Snowy canopies need a brighter base than the ordinary foliage material.
+func _hlod_material(winter: bool) -> StandardMaterial3D:
+	if not winter: return view.material(Color.WHITE, false, true)
+	if _hlod_winter_material == null:
+		_hlod_winter_material = view.material(Color.WHITE, false, true).duplicate()
+		_hlod_winter_material.albedo_color = Color(1.15, 1.15, 1.15)
+	return _hlod_winter_material
+
+## A copy of a coarser crown with its horizontal size moved towards the reference
+## level's (the baked resource stays as it is). Scaled about the trunk axis, the
+## normals follow the geometry, height and everything else are kept.
+func _widened(source: ArrayMesh, reference: ArrayMesh) -> ArrayMesh:
+	var box := source.get_aabb()
+	var wanted := reference.get_aabb()
+	var sx := lerpf(1.0, wanted.size.x / box.size.x, silhouette)
+	var sz := lerpf(1.0, wanted.size.z / box.size.z, silhouette)
+	var arrays: Array = source.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for i in vertices.size(): vertices[i] = Vector3(vertices[i].x * sx, vertices[i].y, vertices[i].z * sz)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	for i in normals.size(): normals[i] = Vector3(normals[i].x / sx, normals[i].y, normals[i].z / sz).normalized()
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	var result := ArrayMesh.new()
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return result
+
+
+## Registers a batch whose last `total - kept` instances are the ones a far view can do without.
+func add_thin_batch(node: MultiMeshInstance3D, kept: int, total: int, chunk: Vector2i, perimeter := -1) -> void:
+	var entry := {"node": node, "kept": kept, "total": total, "perimeter": total if perimeter < 0 else perimeter, "center": _chunk_center(chunk), "thinned": false}
+	node.set_meta("thin_entry", entry)
+	thin_batches.append(entry)
+	mark_dirty()
+
+
+func _chunk_center(chunk: Vector2i) -> Vector2:
+	var width: float = view.scenery.get_script().grove_chunk_cells * view.scenery.CELL * view.SCALE
+	return (Vector2(chunk) + Vector2(0.5, 0.5)) * width
+
+
+## Whether a batch standing at `center` is far enough to leave its marked trees out.
+func _thinned(center: Vector2, previous: bool) -> bool:
+	var camera: Vector3 = view.camera.global_position
+	var distance := Vector2(camera.x - center.x, camera.z - center.y).length()
+	var jitter := float(posmod(hash(Vector2i(roundi(center.x * 10.0), roundi(center.y * 10.0))), 2001)) / 1000.0 - 1.0
+	var limit := far_thin_distance * (1.0 + 0.15 * jitter)
+	return distance > (limit * 0.92 if previous else limit)
+
+
+## The same distance test for the merged canopy, with its own limit and hysteresis.
+func _hlod_far(center: Vector2, previous: bool) -> bool:
+	var camera: Vector3 = view.camera.global_position
+	var distance := Vector2(camera.x - center.x, camera.z - center.y).length()
+	var jitter := float(posmod(hash(Vector2i(roundi(center.x * 10.0), roundi(center.y * 10.0))), 2001)) / 1000.0 - 1.0
+	var limit := hlod_distance * (1.0 + 0.12 * jitter)
+	return distance > (limit * hlod_hysteresis if previous else limit)
+
+
+func _glass_mesh() -> ArrayMesh:
+	if not _glass.has("mesh"): _glass["mesh"] = preload("res://scripts/view3d/detail_models.gd").glass_mesh()
+	return _glass.mesh
+
+func _glass_material() -> StandardMaterial3D:
+	if not _glass.has("material"):
+		var material := StandardMaterial3D.new()
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.albedo_color = Color(0.47, 0.62, 0.67, 0.38)
+		material.roughness = 0.2
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_glass["material"] = material
+	return _glass.material
+
+func _set_mesh(part: MeshInstance3D, kind: String, color: Color, lod: int) -> void:
+	var template := mesh(kind, color, lod)
+	part.mesh = template.mesh
+	part.material_override = template.material
+
+static func level(camera: Camera3D, logical_height: float, center: Vector3, extent: float, previous: int, near_limit := NEAR, medium_limit := MEDIUM, pixel_scale := -1.0) -> int:
+	if camera.is_position_behind(center): return 2
+	var distance := maxf(0.1, camera.global_position.distance_to(center))
+	var scale := pixel_scale if pixel_scale >= 0.0 else logical_height / (2.0 * tan(deg_to_rad(camera.fov) * 0.5))
+	var pixels := extent * scale / distance
+	if previous == 0 and pixels >= near_limit * 0.85: return 0
+	if previous == 1 and pixels >= medium_limit * 0.85 and pixels <= near_limit * 1.15: return 1
+	if previous == 2 and pixels <= medium_limit * 1.15: return 2
+	return 0 if pixels > near_limit else (1 if pixels > medium_limit else 2)
+
+func update(logical_height: float, force := false) -> void:
+	var now := Time.get_ticks_msec()
+	var camera: Camera3D = view.camera
+	var pixel_scale := logical_height / (2.0 * tan(deg_to_rad(camera.fov) * 0.5))
+	# A camera jump starts a fresh pass even in the middle of one, so the counts never
+	# mix two passes; the pass itself is still sliced like any other.
+	if force: _cursor = 0
+	# A growing bed changed only its own grove: rewrite it immediately, keeping the
+	# completed pass and its next tick for all other groves.
+	if _cursor == 0 and not _dirty_groves.is_empty():
+		_update_dirty_groves(logical_height, pixel_scale)
+		if not force and _pass_matches(camera, logical_height): return
+	if _cursor == 0:
+		if not force and now < next_update: return
+		# A still camera and unchanged switches only need the moving characters and
+		# vehicles refreshed; groves and thin batches cannot have changed.
+		if not force and _pass_matches(camera, logical_height):
+			var saved := _acc
+			_acc = [0, 0, 0]
+			_head(logical_height, pixel_scale)
+			_acc = saved
+			next_update = Time.get_ticks_msec() + 250
+			return
+		_pass_valid = false
+		_pass_dirty = false
+		_remember_start(camera, logical_height)
+		_acc = [0, 0, 0]
+		_acc_trees = [0, 0, 0]
+		_forced = force
+		_head(logical_height, pixel_scale)
+	elif not _start_matches(camera, logical_height):
+		# The remaining slices would use a different camera than the first ones. The pass
+		# may finish, but it must not be remembered; the next update repairs every grove.
+		_pass_dirty = true
+	var started := Time.get_ticks_usec()
+	while _cursor < groves.size():
+		_update_grove(groves[_cursor], logical_height, _forced, pixel_scale)
+		_cursor += 1
+		if sliced and Time.get_ticks_usec() - started > slice_us and _cursor < groves.size(): return
+	_cursor = 0
+	_forced = false
+	levels = _acc
+	drawn_trees = _acc_trees[0] + _acc_trees[1] + _acc_trees[2]
+	var canopy := 0
+	for grove in groves:
+		if grove.hlod != null and grove.hlod.visible: canopy += 1
+	drawn_hlod = canopy
+	for entry in thin_batches:
+		if not is_instance_valid(entry.node): continue
+		var far := _thinned(entry.center, entry.thinned)
+		if far == entry.thinned: continue
+		entry.thinned = far
+		# Under the far canopy only the outer trees are drawn; its switch decides.
+		if entry.node.get_meta("hlod_active", false): continue
+		entry.node.multimesh.visible_instance_count = entry.kept if far else -1
+	if not _pass_dirty and _start_matches(camera, logical_height):
+		_remember_pass(camera, logical_height)
+	else:
+		# A mixed pass is not reused, but the cadence stays the same as before the
+		# optimisation: the repair may start only after the normal 250 ms delay.
+		_pass_valid = false
+	next_update = Time.get_ticks_msec() + 250
+
+## Rewrites only the groves queued by invalidate_grove(). The counters of all other
+## groves (and of vehicles) stay as they were; only the queued grove's delta is applied.
+func _update_dirty_groves(logical_height: float, pixel_scale: float) -> void:
+	var saved_acc := _acc
+	var saved_trees := _acc_trees
+	var accounting := _pass_valid
+	_acc = [0, 0, 0]
+	_acc_trees = [0, 0, 0]
+	for grove in _dirty_groves:
+		if not groves.has(grove): continue
+		var old_counts: Array = grove.get("counts", [0, 0, 0])
+		var old_trees: Array = grove.get("tree_counts", [0, 0, 0])
+		_update_grove(grove, logical_height, true, pixel_scale)
+		if accounting:
+			var counts: Array = grove.counts
+			var trees: Array = grove.tree_counts
+			for i in 3:
+				levels[i] = int(levels[i]) + int(counts[i]) - int(old_counts[i])
+				drawn_trees += int(trees[i]) - int(old_trees[i])
+		grove.dirty = false
+	_dirty_groves.clear()
+	_acc = saved_acc
+	_acc_trees = saved_trees
+	var canopy := 0
+	for grove in groves:
+		if grove.hlod != null and grove.hlod.visible: canopy += 1
+	drawn_hlod = canopy
+
+## Whether the last completed grove pass already saw this camera and these switches.
+func _pass_matches(camera: Camera3D, logical_height: float) -> bool:
+	if not _pass_valid: return false
+	if absf(logical_height - _pass_height) > 1e-4: return false
+	if absf(camera.fov - _pass_fov) > 1e-4: return false
+	if camera.global_position.distance_squared_to(_pass_camera) > 1e-8: return false
+	if not _basis_near(camera.global_basis, _pass_basis): return false
+	if absf(hlod_distance - _pass_hlod_distance) > 1e-4: return false
+	if absf(far_thin_distance - _pass_far_thin) > 1e-4: return false
+	if hlod_style != _pass_hlod_style: return false
+	return groves.size() == _pass_groves
+
+static func _basis_near(a: Basis, b: Basis) -> bool:
+	return (a.x - b.x).length_squared() <= 1e-8 and (a.y - b.y).length_squared() <= 1e-8 and (a.z - b.z).length_squared() <= 1e-8
+
+func _start_matches(camera: Camera3D, logical_height: float) -> bool:
+	if absf(logical_height - _start_height) > 1e-4: return false
+	if absf(camera.fov - _start_fov) > 1e-4: return false
+	if camera.global_position.distance_squared_to(_start_camera) > 1e-8: return false
+	if not _basis_near(camera.global_basis, _start_basis): return false
+	if absf(hlod_distance - _start_hlod_distance) > 1e-4: return false
+	if absf(far_thin_distance - _start_far_thin) > 1e-4: return false
+	if hlod_style != _start_hlod_style: return false
+	return groves.size() == _start_groves
+
+func _remember_start(camera: Camera3D, logical_height: float) -> void:
+	_start_camera = camera.global_position
+	_start_basis = camera.global_basis
+	_start_fov = camera.fov
+	_start_height = logical_height
+	_start_hlod_distance = hlod_distance
+	_start_far_thin = far_thin_distance
+	_start_hlod_style = hlod_style
+	_start_groves = groves.size()
+
+func _remember_pass(camera: Camera3D, logical_height: float) -> void:
+	_pass_valid = true
+	_pass_camera = camera.global_position
+	_pass_basis = camera.global_basis
+	_pass_fov = camera.fov
+	_pass_height = logical_height
+	_pass_hlod_distance = hlod_distance
+	_pass_far_thin = far_thin_distance
+	_pass_hlod_style = hlod_style
+	_pass_groves = groves.size()
+
+func _head(logical_height: float, pixel_scale := -1.0) -> void:
+	character_levels = [0, 0, 0]
+	for model in view.payloads.values():
+		if not model.has_meta("character_kind"): continue
+		var kind: String = model.get_meta("character_kind")
+		var height := 0.56 if kind == "person" else 0.68
+		var extent: float = height * absf(model.global_basis.get_scale().y)
+		var previous: int = model.get_meta("lod_level")
+		var lod := level(view.camera, logical_height, model.global_transform * Vector3(0, height * 0.5, 0), extent, previous, CHARACTER_NEAR, CHARACTER_MEDIUM, pixel_scale)
+		character_levels[lod] += 1
+		if lod == previous: continue
+		changes += 1
+		model.set_meta("lod_level", lod)
+		_set_mesh(model.get_child(0), kind, model.get_meta("character_color"), lod)
+	for model in view.models.values():
+		if not model.has_meta("lod_color"): continue
+		var kind: String = model.get_meta("kind")
+		var bounds := AABB(Vector3(-0.5, 0, -0.3), Vector3(1, 0.95 if kind == "wagon" else 0.35, 0.6))
+		if kind == "bus": bounds = AABB(Vector3(-0.6, 0, -0.3), Vector3(1.2, 1.0, 0.6))
+		var previous: int = model.get_meta("lod_level")
+		var lod := level(view.camera, logical_height, model.global_transform * bounds.get_center(), 1.2 if kind == "bus" else (1.1 if kind == "wagon" else 0.8), previous, NEAR, MEDIUM, pixel_scale)
+		_acc[lod] += 1
+		if lod == previous: continue
+		changes += 1
+		model.set_meta("lod_level", lod)
+		_set_mesh(model.get_child(0), kind, model.get_meta("lod_color"), lod)
+		if model.has_meta("glass"): model.get_meta("glass").visible = lod < 2
+
+## The nearest point of the grove's box is so far that even its tallest tree stays below
+## MEDIUM * 0.85 pixels. The box holds every tree centre, so every per-tree distance is at
+## least this one; the 15 % margin keeps all three hysteresis cases at level 2.
+func _grove_far(grove: Dictionary, pixel_scale: float) -> bool:
+	if pixel_scale <= 0.0 or not grove.has("lod_bounds"): return false
+	var box: AABB = grove.lod_bounds
+	var max_height: float = grove.max_height
+	if max_height <= 0.0: return false
+	var camera: Vector3 = view.camera.global_position
+	var closest := Vector3(
+		clampf(camera.x, box.position.x, box.end.x),
+		clampf(camera.y, box.position.y, box.end.y),
+		clampf(camera.z, box.position.z, box.end.z))
+	return closest.distance_to(camera) > max_height * pixel_scale / (MEDIUM * 0.85)
+
+func _update_grove(grove: Dictionary, logical_height: float, force: bool, pixel_scale := -1.0) -> void:
+	grove_updates += 1
+	if pixel_scale < 0.0:
+		pixel_scale = logical_height / (2.0 * tan(deg_to_rad(view.camera.fov) * 0.5))
+	var groups := [[], [], []]
+	var changed := force
+	var thinned: bool = grove.thinned
+	if grove.has("center") and grove.center != Vector2.ZERO:
+		thinned = _thinned(grove.center, grove.thinned)
+		if thinned != grove.thinned:
+			grove.thinned = thinned
+			changed = true
+	var hlod_on: bool = grove.hlod_on
+	var inner_only: bool = grove.hlod_inner_only
+	if grove.hlod != null and grove.center != Vector2.ZERO:
+		hlod_on = _hlod_far(grove.center, hlod_on)
+		if hlod_on != grove.hlod_on:
+			grove.hlod_on = hlod_on
+			hlod_switches += 1
+			changed = true
+	# Far enough for every tree of this grove to fall below the medium level with
+	# hysteresis to spare: no per-tree distance or projection is needed.
+	var shortcut: bool = far_grove_shortcut and _grove_far(grove, pixel_scale)
+	var shortcut_used := false
+	for entry in grove.entries:
+		if (thinned and entry.thin) or (inner_only and hlod_on and entry.inner):
+			entry.lod = -1
+			continue
+		var lod: int
+		if shortcut:
+			if not shortcut_used:
+				far_grove_shortcuts += 1
+				shortcut_used = true
+			lod = 2
+		else:
+			lod = level(view.camera, logical_height, entry.pose.origin + Vector3.UP * entry.height * 0.5, entry.height, entry.lod, NEAR, MEDIUM, pixel_scale)
+		_acc[lod] += 1
+		if grove.trees: _acc_trees[lod] += 1
+		groups[lod].append(entry)
+		if lod != entry.lod:
+			changed = true
+			if entry.lod >= 0: changes += 1
+			entry.lod = lod
+	var counts := [groups[0].size(), groups[1].size(), groups[2].size()]
+	grove.counts = counts
+	grove.tree_counts = counts.duplicate() if grove.trees else [0, 0, 0]
+	if not changed: return
+	grove.writes += 1
+	for lod in 3:
+		var batch: MultiMeshInstance3D = grove.batches[lod]
+		for i in groups[lod].size():
+			batch.multimesh.set_instance_transform(i, groups[lod][i].pose)
+			batch.multimesh.set_instance_color(i, groups[lod][i].color)
+		batch.multimesh.visible_instance_count = groups[lod].size()
+		batch.visible = (inner_only or not hlod_on) and not groups[lod].is_empty()
+	if grove.hlod != null: grove.hlod.visible = hlod_on
+	for node in grove.far_nodes:
+		if not is_instance_valid(node): continue
+		if not inner_only:
+			node.visible = not hlod_on
+			continue
+		# Cones, snow caps and trunks: the inner ones are sorted last, so showing only the
+		# outer trees is one number.
+		var entry: Dictionary = node.get_meta("thin_entry", {})
+		node.set_meta("hlod_active", hlod_on)
+		if entry.is_empty(): continue
+		node.multimesh.visible_instance_count = entry.perimeter if hlod_on else (entry.kept if entry.thinned else -1)

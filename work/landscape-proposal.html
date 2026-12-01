@@ -1,0 +1,53 @@
+<style>
+#landscape-proposal { display:grid; gap:12px; color:var(--text); font-family:var(--font-sans); }
+#landscape-proposal .landscape { display:block; width:100%; height:auto; --grass:light-dark(#bfdc9a,#6d8658); --tuft:light-dark(#94b976,#95b77b); --forest-floor:light-dark(#a0bf7e,#536c43); --leaf:light-dark(#6f9657,#72955e); --leaf-light:light-dark(#8eaf6d,#8ba770); --trunk:light-dark(#896c4b,#b29670); --field:light-dark(#dec47e,#a98e51); --furrow:light-dark(#c2a258,#d1b67c); --bed:light-dark(#d6c8ab,#aa9e88); --sleeper:light-dark(#9e6e45,#8d684c); --rail:light-dark(#625b5c,#ded1b9); }
+#landscape-proposal .legend { display:flex; flex-wrap:wrap; gap:10px 24px; align-items:center; }
+#landscape-proposal .legend span { display:inline-flex; align-items:center; gap:8px; }
+#landscape-proposal .swatch { width:14px; height:14px; border-radius:50%; display:inline-block; }
+#landscape-proposal .meadow { background:light-dark(#bfdc9a,#6d8658); }
+#landscape-proposal .forest { background:light-dark(#6f9657,#72955e); }
+#landscape-proposal .field { background:light-dark(#dec47e,#a98e51); }
+</style>
+<div id="landscape-proposal">
+  <svg class="landscape" viewBox="0 0 736 300" role="img" aria-label="Návrh krajiny: měkká oblast lesa vlevo, zlaté pole vpravo a louka kolem. Koleje zůstávají průběžné, stromy mají odstup od trati.">
+    <defs>
+      <pattern id="lp-grass" width="86" height="67" patternUnits="userSpaceOnUse">
+        <path d="M24 31l-3-6m3 6v-8m0 8l4-5" fill="none" stroke="var(--tuft)" stroke-width="2" stroke-linecap="round"/>
+      </pattern>
+      <pattern id="lp-field" width="15" height="15" patternUnits="userSpaceOnUse" patternTransform="rotate(-16)">
+        <rect width="15" height="15" fill="var(--field)"/>
+        <path d="M4 0v15M9 0v15" fill="none" stroke="var(--furrow)" stroke-width="1.5" opacity=".65"/>
+      </pattern>
+      <g id="lp-tree">
+        <ellipse cx="3" cy="16" rx="17" ry="9" fill="var(--trunk)" opacity=".16"/>
+        <path d="M0 4v15" stroke="var(--trunk)" stroke-width="6" stroke-linecap="round"/>
+        <circle cx="-8" cy="-4" r="13" fill="var(--leaf)"/>
+        <circle cx="9" cy="-5" r="14" fill="var(--leaf)"/>
+        <circle cx="0" cy="-14" r="15" fill="var(--leaf-light)"/>
+      </g>
+    </defs>
+    <rect width="736" height="300" rx="16" fill="var(--grass)"/>
+    <rect width="736" height="300" rx="16" fill="url(#lp-grass)"/>
+    <path d="M45 62C69 12 136 24 173 38C222 13 281 49 267 97C307 132 274 170 240 171C196 192 172 173 138 184C76 198 38 158 48 119C29 102 32 81 45 62Z" fill="var(--forest-floor)"/>
+    <path d="M438 52Q451 36 474 39L659 59Q676 64 671 84L639 163Q632 177 613 173L443 146Q424 142 426 122Z" fill="url(#lp-field)"/>
+    <use href="#lp-tree" transform="translate(79 81) scale(.84)"/>
+    <use href="#lp-tree" transform="translate(123 64)"/>
+    <use href="#lp-tree" transform="translate(171 83) scale(1.06)"/>
+    <use href="#lp-tree" transform="translate(222 77) scale(.92)"/>
+    <use href="#lp-tree" transform="translate(91 125) scale(.9)"/>
+    <use href="#lp-tree" transform="translate(139 124) scale(1.04)"/>
+    <use href="#lp-tree" transform="translate(190 139)"/>
+    <use href="#lp-tree" transform="translate(242 125) scale(.86)"/>
+    <path d="M36 220C165 246 257 236 344 205S530 177 700 219" fill="none" stroke="var(--bed)" stroke-width="34" stroke-linecap="round"/>
+    <path d="M36 220C165 246 257 236 344 205S530 177 700 219" fill="none" stroke="var(--sleeper)" stroke-width="29" stroke-dasharray="5 15"/>
+    <path d="M36 212C165 238 257 228 344 197S530 169 700 211M36 228C165 254 257 244 344 213S530 185 700 227" fill="none" stroke="var(--rail)" stroke-width="2.5"/>
+    <use href="#lp-tree" transform="translate(108 285) scale(.85)"/>
+    <use href="#lp-tree" transform="translate(161 285) scale(.9)"/>
+    <use href="#lp-tree" transform="translate(207 281) scale(.8)"/>
+  </svg>
+  <div class="legend" aria-label="Typy krajiny">
+    <span><i class="swatch meadow" aria-hidden="true"></i>Louka</span>
+    <span><i class="swatch forest" aria-hidden="true"></i>Les</span>
+    <span><i class="swatch field" aria-hidden="true"></i>Pole</span>
+  </div>
+</div>

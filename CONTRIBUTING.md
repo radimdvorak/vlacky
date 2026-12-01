@@ -1,0 +1,22 @@
+# Jak přispět
+
+Děkuji za zájem! Vláčky jsou malý rodinný projekt, takže:
+
+- **Chyby a nápady jsou vítané.** Založ [issue](https://github.com/radimdvorak/vlacky/issues/new/choose); u chyby pomůže verze hry, zařízení a postup, jak chybu vyvolat. Screenshot nebo krátké video ocení každý.
+- **Pull requesty po domluvě.** Než začneš psát kód, popiš záměr v issue. Hra má pevný směr (klidné volné hraní bez bodů, prohrávání a povinných úkolů) a ne každá funkce do ní zapadne.
+- **Do issues nepiš osobní údaje** ani jména dětí, a nepřikládej fotky, na kterých jsou vidět.
+
+## Vývoj
+
+Hra je v Godotu 4 (GDScript), grafika je převážně kreslená kódem. Jak hru spustit, otestovat a sestavit, popisuje [README](README.md#vývoj); pravidla kódu, testů a dokumentace jsou v [AGENTS.md](AGENTS.md). Před PR spusť alespoň `.\tests\run.ps1` a změnu viditelnou pro hráče zapiš do [CHANGELOG.md](CHANGELOG.md) (část Nevydáno). Texty ve hře i dokumentace jsou česky. Příspěvky se přijímají pod stejnou [licencí MIT](LICENSE) jako zbytek projektu.
+
+---
+
+## English
+
+Thanks for your interest! This is a small family project:
+
+- **Bug reports and ideas are welcome** — please [open an issue](https://github.com/radimdvorak/vlacky/issues/new/choose) (English is fine). Include the game version, device and steps to reproduce.
+- **Pull requests by agreement only** — please describe your idea in an issue first. The game has a clear direction (calm open-ended play: no scores, no losing, no required tasks) and not every feature fits.
+- **Contributions are accepted under the project's [MIT License](LICENSE).**
+- **Please do not post personal data**, children's names or photos of children.

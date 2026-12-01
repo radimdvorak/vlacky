@@ -1,0 +1,93 @@
+﻿[
+    {
+        "case":  "draw_all",
+        "draw_calls_mean":  1585.0,
+        "frame_ms_mean":  26.58,
+        "rail_bridges":  1,
+        "road_bridges":  8,
+        "samples":  32
+    },
+    {
+        "case":  "draw_without_rail_bridges",
+        "draw_calls_mean":  1393.0,
+        "frame_ms_mean":  24.52,
+        "rail_bridges":  1,
+        "road_bridges":  8,
+        "samples":  32
+    },
+    {
+        "case":  "draw_without_roads",
+        "draw_calls_mean":  969.0,
+        "frame_ms_mean":  16.54,
+        "rail_bridges":  1,
+        "road_bridges":  8,
+        "samples":  32
+    },
+    {
+        "case":  "draw_without_water",
+        "draw_calls_mean":  1562.0,
+        "frame_ms_mean":  25.49,
+        "rail_bridges":  1,
+        "road_bridges":  8,
+        "samples":  32
+    },
+    {
+        "case":  "fixed_traffic",
+        "features_ms_mean":  0.09,
+        "frame_ms_max":  32.957,
+        "frame_ms_mean":  28.46,
+        "frame_ms_p95":  31.686,
+        "samples":  180,
+        "traffic_ms_mean":  2.78,
+        "trains_ms_mean":  1.05
+    },
+    {
+        "bytes":  129206,
+        "capture_ms":  11.105,
+        "case":  "save_parts",
+        "encode_ms":  14.109,
+        "valid":  true,
+        "validate_ms":  39.169
+    },
+    {
+        "case":  "switch_passage",
+        "frame_ms_max":  30.268,
+        "frame_ms_mean":  28.04,
+        "frame_ms_p95":  29.197,
+        "samples":  210,
+        "trains_ms_max":  2.491,
+        "transitions":  4
+    },
+    {
+        "case":  "preview_road",
+        "samples":  12,
+        "update_ms_max":  371.029,
+        "update_ms_mean":  369.96,
+        "update_ms_p95":  371.029
+    },
+    {
+        "case":  "preview_stream",
+        "samples":  12,
+        "update_ms_max":  197.619,
+        "update_ms_mean":  196.02,
+        "update_ms_p95":  197.619
+    },
+    {
+        "case":  "cold_world_restore",
+        "first_frame_ms":  1457.641,
+        "pending_frames":  101,
+        "restore_ms":  709.005,
+        "visible_ready_ms":  4676.031
+    },
+    {
+        "case":  "fast_navigation",
+        "chunks":  176,
+        "frame_ms_max":  78.577,
+        "frame_ms_mean":  23.07,
+        "frame_ms_p95":  35.056,
+        "samples":  180,
+        "settle_ms":  8.74,
+        "visible_pending_at_end":  false,
+        "visible_pending_frames":  10
+    }
+]

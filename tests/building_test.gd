@@ -1,0 +1,423 @@
+extends SceneTree
+## Stavění přes skutečné události viewportu: lišta, dotyk, umístění a zpět.
+
+const Main := preload("res://scripts/main.gd")
+const TestSupport := preload("res://tests/test_support.gd")
+const Action := Main.Toolbar.Action
+
+var _world: Main
+var _checks := 0
+var _failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	root.size = Vector2i(1280, 720)
+	_world = load("res://main.tscn").instantiate()
+	_world.persistence_enabled = false
+	_world.record_object_history = false
+	_world.multiple_stations_enabled = false
+	root.add_child(_world)
+	await process_frame
+	await process_frame
+	_check(_world._tool == Action.HAND and _world._toolbar._buttons[Action.HAND].selected, "Hand mode is the initial tool")
+	_world._select_tool(Action.TRACK)
+	_check(_world._toolbar._buttons[Action.UNDO].disabled, "Empty history disables undo")
+	await _click_tool(Action.UNDO)
+	_check(_world._drawing == null and _world._tracks.is_empty(), "Disabled undo creates no world stroke")
+	await _grouped_toolbar()
+	await _toolbar_layout()
+
+	await _click_tool(Action.RAIL_TOOLS)
+	_check(_world._toolbar.group_menu_open(Action.RAIL_TOOLS), "Train button opens dropdown before choosing a tool")
+	var train_button := _button_center(Action.TRAIN)
+	_mouse(true, train_button)
+	_check(_world._tool == Action.TRACK, "Tool is selected on release, not press")
+	_mouse(false, train_button)
+	_check(_world._tool == Action.TRAIN, "Mouse selects train tool")
+	_mouse(true, Vector2(600, 400))
+	_mouse(false, Vector2(600, 400))
+	_check(_world._trains.is_empty() and _world._tracks.is_empty(), "Train tool in empty space cannot draw or spawn")
+	_check(_world._tool == Action.TRAIN, "Invalid placement retains train tool")
+	await _click_tool(Action.TRACK)
+	train_button = _button_center(Action.RAIL_TOOLS)
+	_mouse(true, train_button)
+	_motion(Vector2(500, 570))
+	_mouse(false, Vector2(500, 570))
+	_check(_world._tool == Action.TRACK and _world._drawing == null, "Dragging out of toolbar cancels action")
+	var padding := _world._toolbar._panel.get_global_rect().position + Vector2(2, 2)
+	_mouse(true, padding)
+	_mouse(false, padding)
+	_check(_world._drawing == null, "Toolbar padding cannot start rails")
+
+	for y in [250, 350, 450, 550]:
+		_draw_route(y)
+	_check(_world._tracks.size() == 4, "Four separate tracks remain in world")
+	_check(_world._trains.is_empty() and _world._station == null, "Building alone creates no train or station")
+	var oldest = _world._tracks[0]
+	var last = _world._tracks[3]
+	_check(not _world._toolbar._buttons[Action.UNDO].disabled, "Finished stroke enables undo")
+	await _click_tool(Action.UNDO)
+	_check(_world._tracks.size() == 3 and _world._tracks[0] == oldest, "Undo removes only latest stroke")
+	await process_frame
+	_check(is_instance_valid(oldest) and not is_instance_valid(last), "Undo frees latest track and preserves oldest")
+	_draw_route(550)
+
+	# Dotykové tlačítko musí fungovat i bez emulace myši z dotyku.
+	await _click_tool(Action.RAIL_TOOLS)
+	_touch(0, true, _button_center(Action.TRAIN))
+	_touch(0, false, _button_center(Action.TRAIN))
+	_check(_world._tool == Action.TRAIN, "Touch selects train tool without mouse emulation")
+	_touch(0, true, _screen(Vector2(700, 250)))
+	_check(_world._trains.is_empty(), "Train placement waits for release")
+	_touch_drag(0, _screen(Vector2(760, 250)))
+	_touch(0, false, _screen(Vector2(760, 250)))
+	_check(_world._trains.size() == 1, "Release places train on nearest rails")
+	if _world._trains.is_empty():
+		quit(1)
+		return
+	var first = _world._trains[0]
+	_check(first.track == oldest and first.stopped, "New train belongs to selected track and starts stopped")
+	_check(first.cars[0].global_position.is_equal_approx(Vector2(760, 250)), "Train snaps to release location")
+	var head: float = first._head
+	first._process(10.0)
+	_check(is_equal_approx(first._head, head), "Placed train waits indefinitely for child")
+	_check(_world._tool == Action.HAND and _world._toolbar._buttons[Action.HAND].selected and not _world._toolbar._buttons[Action.RAIL_TOOLS].selected, "Placement returns to visibly selected hand mode")
+	_world._select_tool(Action.TRACK)
+	_check(_world._station == null and _world._cargo.is_empty(), "Train placement creates no automatic station")
+	await TestSupport.select_station(self, _world)
+	_mouse(true, _screen(Vector2(750, 140)))
+	_mouse(false, _screen(Vector2(750, 140)))
+	_check(_world._station != null and _world._cargo.size() == 5, "Manual station supplies cargo")
+	# Vlak nově stojí už při vstupní animaci: nakládání musí fungovat i v prvním snímku.
+	var early_crate = _world._cargo[0]
+	var early_wagon = first.cars[1]
+	_mouse(true, _screen(early_crate.global_position))
+	_motion(_screen(early_wagon.global_position))
+	_mouse(false, _screen(early_wagon.global_position))
+	_check(early_crate.get_parent() == early_wagon, "Cargo can load during train entrance animation")
+	TestSupport.settle_animations(self)
+	_check(early_crate.global_position.is_finite() and early_crate.position.is_equal_approx(Vector2.ZERO), "Early cargo settles without singular transforms")
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--screenshot="):
+			await RenderingServer.frame_post_draw
+			_check(root.get_texture().get_image().save_png(argument.trim_prefix("--screenshot=")) == OK, "Save building screenshot")
+	_mouse(true, _screen(early_crate.global_position))
+	_motion(_screen(Vector2(1000, 600)))
+	_mouse(false, _screen(Vector2(1000, 600)))
+	_check(early_crate.get_parent() == _world._cargo_layer, "Early cargo can unload normally")
+
+	await _click_tool(Action.TRAIN)
+	_mouse(true, _screen(Vector2(870, 250)))
+	_mouse(false, _screen(Vector2(870, 250)))
+	_check(_world._trains.size() == 1, "Whole new formation must fit beside existing train")
+	_check(_world._tool == Action.TRAIN, "Rejected overlapping placement leaves tool available")
+	# Vložení přesně u konce trati musí po rozjetí rovnou couvat dovnitř trati.
+	first.park_at(first._length)
+	first.honk()
+	var end_head: float = first._head
+	first._process(0.1)
+	_check(first._head < end_head and not first.stopped, "Departure from endpoint immediately moves inward")
+	first.park_at(first.station_offset)
+	first.honk()
+	var station_head: float = first._head
+	first._process(0.1)
+	_check(first._head > station_head and not first.stopped, "Train placed at station can depart without stopping again")
+	first.set_stopped(true)
+	_touch(0, true, _screen(Vector2(700, 350)))
+	_touch(1, true, Vector2(1000, 600))
+	_touch(1, false, Vector2(1000, 600))
+	_touch(0, false, _screen(Vector2(700, 350)))
+	_check(_world._trains.size() == 1 and _world._active_index == -1, "Second finger cancels pending placement")
+	_touch(0, true, _screen(Vector2(700, 350)))
+	_touch(1, true, _button_center(Action.UNDO))
+	_touch(1, false, _button_center(Action.UNDO))
+	_touch(0, false, _screen(Vector2(700, 350)))
+	_check(_world._tracks.size() == 4, "Second finger on toolbar does not accidentally undo")
+	_mouse(true, _screen(Vector2(700, 350)))
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_mouse(false, _screen(Vector2(700, 350)))
+	_check(_world._trains.size() == 1, "Focus loss cancels pending placement")
+
+	var button_before := _button_center(Action.TRAIN)
+	_world._pan_world(Vector2(80, 30))
+	_check(_button_center(Action.TRAIN).is_equal_approx(button_before), "Toolbar stays fixed while world pans")
+	_mouse(true, _screen(Vector2(700, 350)))
+	_mouse(false, _screen(Vector2(700, 350)))
+	_check(_world._trains.size() == 2, "Mouse places another train after panning")
+	if _world._trains.size() > 1:
+		var second = _world._trains[1]
+		_check(second.track == _world._tracks[1] and second.stopped, "Panned placement uses correct world track")
+		_check(second.station_offset < 0.0, "Distant track does not acquire unrelated station stop")
+		_check(second.cars[0].global_position.is_equal_approx(Vector2(700, 350)), "Panned placement stays under pointer")
+
+	# Přetažení ze světa přes lištu zruší rozpracovaný tah a neaktivuje tlačítko.
+	_world._select_tool(Action.TRACK)
+	_mouse(true, Vector2(310, 580))
+	_motion(_button_center(Action.TRAIN))
+	_mouse(false, _button_center(Action.TRAIN))
+	_check(_world._tracks.size() == 4 and _world._drawing == null, "World stroke cannot draw beneath toolbar")
+	_check(_world._tool == Action.TRACK, "Entering toolbar during a stroke cannot select tool")
+
+	_touch(0, true, _button_center(Action.UNDO))
+	_touch(0, false, _button_center(Action.UNDO))
+	_check(_world._tracks.size() == 3 and _world._trains.size() == 2, "Touch undo removes latest empty track only")
+	await _click_tool(Action.UNDO)
+	await _click_tool(Action.UNDO)
+	_check(_world._tracks.size() == 1 and _world._trains.size() == 1, "Undo removes train belonging to deleted track")
+	_check(_world._trains[0] == first and first.track == oldest, "Undo preserves unrelated train and track")
+	await _click_tool(Action.UNDO)
+	_check(_world._tracks.is_empty() and _world._trains.is_empty(), "Undo can clear all construction")
+	_check(_world._toolbar._buttons[Action.UNDO].disabled, "Undo disables after last stroke")
+	await _click_tool(Action.UNDO)
+	_check(_world._drawing == null and _world._active_index == -1, "Repeated empty undo leaves input ready")
+
+	await _placement_previews()
+	root.size = Vector2i(640, 360)
+	await process_frame
+	var panel := _world._toolbar._panel.get_global_rect()
+	var viewport_size := _world.get_viewport_rect().size
+	_check(panel.position.x >= 0 and panel.position.y >= 0 and panel.end.x <= viewport_size.x and panel.end.y <= viewport_size.y, "Toolbar stays inside smaller viewport")
+	await _click_tool(Action.RAIL_TOOLS)
+	_touch(0, true, _button_center(Action.TRAIN))
+	_touch(0, false, _button_center(Action.TRAIN))
+	_check(_world._tool == Action.TRAIN, "Toolbar touch targets follow resize")
+	await preload("res://tests/lamp_checks.gd").building(self, _check)
+	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
+		player.stop()
+	await create_timer(0.1).timeout
+	_world.queue_free()
+	await process_frame
+	print("Building: %d checks, %d failures" % [_checks, _failures])
+	quit(0 if _failures == 0 else 1)
+
+
+func _grouped_toolbar() -> void:
+	var toolbar = _world._toolbar
+	for touch in [false, true]:
+		root.size = Vector2i(320, 360) if touch else Vector2i(1280, 720)
+		await process_frame
+		await process_frame
+		# The merged and new pickers; each group button keeps its fixed category icon.
+		for group in [Action.RAIL_TOOLS, Action.WATER, Action.PLACES, Action.SIGNS, Action.LANDSCAPE]:
+			var options: Array = Main.Toolbar.group_options(group)
+			_check(options.all(func(option): return option not in Main.Toolbar.TOOLS), "Grouped tools have no duplicate buttons in main toolbar")
+			for option in options:
+				var previous: int = _world._tool
+				await TestSupport.select_tool(self, _world, group, touch)
+				var panel: Rect2 = toolbar._group_panels[group].get_global_rect()
+				_check(toolbar.group_menu_open(group) and _world._tool == previous and Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel) and not panel.intersects(toolbar._panel.get_global_rect()) and not panel.intersects(toolbar._home.get_global_rect()), "Mouse/touch opens dropdown within playable viewport without changing tool")
+				TestSupport.tap_button(self, _world, option, touch)
+				_check(_world._tool == option and not toolbar.picker_open() and toolbar._buttons[group].selected and toolbar._buttons[group].icon_action == Main.Toolbar.GROUP_ICONS[group], "Choosing grouped tool closes picker and keeps the fixed group icon")
+			await TestSupport.select_tool(self, _world, group, touch)
+			var last: int = toolbar._group_last[group]
+			_check(toolbar._buttons[last].selected, "Reopened dropdown highlights last chosen tool")
+			TestSupport.tap_button(self, _world, group, touch)
+			_check(not toolbar.picker_open(), "Tapping group again closes dropdown")
+		await TestSupport.select_tool(self, _world, Action.ROADS, touch)
+		await TestSupport.select_tool(self, _world, Action.RAIL_TOOLS, touch)
+		_check(toolbar.group_menu_open(Action.RAIL_TOOLS) and not toolbar.group_menu_open(Action.ROADS), "Only one grouped picker stays open")
+		var before := Main.HistoryState.capture(_world)
+		for pressed in [true, false]:
+			if touch: _touch(0, pressed, Vector2(20, 400))
+			else: _mouse(pressed, Vector2(20, 150))
+		_check(not toolbar.picker_open() and Main.HistoryState.capture(_world) == before, "Outside tap dismisses grouped picker without editing world")
+	root.size = Vector2i(1280, 720)
+	await process_frame
+	await process_frame
+	await _click_tool(Action.RAIL_TOOLS)
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	root.push_input(escape, true)
+	_check(not toolbar.picker_open(), "Escape dismisses train picker")
+	await _click_tool(Action.RAIL_TOOLS)
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_check(not toolbar.picker_open(), "Focus loss dismisses railway picker")
+	await TestSupport.select_tool(self, _world, Action.RAIL_TOOLS, true)
+	var previous_tool: int = _world._tool
+	var train_option := _button_center(Action.TRAIN)
+	_touch(0, true, train_option)
+	_touch(1, true, Vector2(400, 180))
+	_touch(1, false, Vector2(400, 180))
+	_touch(0, false, train_option)
+	_check(not toolbar.picker_open() and _world._tool == previous_tool and _world._tracks.is_empty() and _world._trains.is_empty(), "Second finger cancels a pending dropdown selection without placing objects")
+	await _click_tool(Action.TRACK)
+
+
+## Layout contract: twelve main buttons in their blocks, fixed group icons, and every
+## picker opens above the bar inside the playable area in a normal and a compact window.
+func _toolbar_layout() -> void:
+	var toolbar = _world._toolbar
+	_check(Main.Toolbar.TOOLS.size() == 12, "The main toolbar lists twelve buttons")
+	for window in [Vector2i(1280, 720), Vector2i(560, 420)]:
+		root.size = window
+		await process_frame
+		await process_frame
+		var playable := Rect2(Vector2.ZERO, root.get_visible_rect().size)
+		var bar: Rect2 = toolbar._panel.get_global_rect()
+		var main_rects: Array[Rect2] = []
+		for action in Main.Toolbar.TOOLS:
+			var rect: Rect2 = toolbar._buttons[action].get_global_rect()
+			main_rects.append(rect)
+			_check(bar.encloses(rect) and playable.encloses(rect), "Main button %d fits the bar at %s" % [action, window])
+		_check(_no_overlaps(main_rects), "Main buttons do not overlap at %s" % [window])
+		# One row keeps the gaps and the transport plate; a narrow window wraps the buttons into two even rows.
+		var single_row: bool = window.x >= 1000
+		_check(toolbar._transport_band == single_row and toolbar._tool_spacers.size() == 3, "Transport plate and three gaps appear only in a single row at %s" % [window])
+		for group in Main.Toolbar.GROUP_ROWS:
+			_check(toolbar._buttons[group].icon_action == Main.Toolbar.GROUP_ICONS[group], "Group button keeps its fixed icon at %s" % [window])
+			await TestSupport.select_tool(self, _world, group)
+			var panel: Rect2 = toolbar._group_panels[group].get_global_rect()
+			var option_rects: Array[Rect2] = []
+			var rows := {}
+			for action in Main.Toolbar.group_options(group):
+				var rect: Rect2 = toolbar._buttons[action].get_global_rect()
+				option_rects.append(rect)
+				rows[roundi(rect.position.y)] = true
+			_check(toolbar.group_menu_open(group) and playable.encloses(panel), "Picker %d opens inside the playable area at %s" % [group, window])
+			_check(not panel.intersects(bar) and panel.end.y <= bar.position.y, "Picker %d floats above the bar at %s" % [group, window])
+			_check(_no_overlaps(option_rects) and option_rects.all(func(rect): return panel.encloses(rect)), "Picker %d buttons sit inside it without overlap at %s" % [group, window])
+			_check(rows.size() == Main.Toolbar.GROUP_ROWS[group].size(), "Picker %d shows %d rows at %s" % [group, Main.Toolbar.GROUP_ROWS[group].size(), window])
+			TestSupport.tap_button(self, _world, group)
+			await process_frame
+			_check(not toolbar.picker_open(), "Tapping the group button closes picker %d at %s" % [group, window])
+
+
+func _no_overlaps(rects: Array[Rect2]) -> bool:
+	for i in rects.size():
+		for j in range(i + 1, rects.size()):
+			if rects[i].intersects(rects[j]): return false
+	return true
+
+
+func _placement_previews() -> void:
+	for touch in [false, true]:
+		for action in [Action.TRAIN, Action.CAR, Action.CAT]:
+			_world = await TestSupport.fresh_world(self, _world, true, true)
+			_draw_route(430)
+			_world._roads.replace([PackedVector2Array([Vector2(200, 560), Vector2(1100, 560)])])
+			if Main.Toolbar.CHARACTER_ACTIONS.has(action): await _click_tool(Action.PASSENGERS)
+			await _click_tool(action)
+			var point := Vector2(700, 430) if action == Action.TRAIN else (Vector2(700, 573) if action == Action.CAR else Vector2(700, 250))
+			var before := Main.WorldStore.capture(_world)
+			var depth := _world._history.size()
+			if touch: _touch(0, true, _screen(point))
+			else: _mouse(true, _screen(point))
+			var preview = _world._placement_preview
+			_check(not preview.plan.is_empty() and preview.plan.valid and Main.WorldStore.capture(_world) == before and _world._history.size() == depth, "Placement preview leaves world, save and history untouched: %s / touch=%s" % [action, touch])
+			if preview.plan.is_empty():
+				_world._cancel_interaction()
+				continue
+			point.x += 30
+			if touch: _touch_drag(0, _screen(point))
+			else: _motion(_screen(point))
+			var destination: Vector2 = preview.plan.poses[0].position
+			if action == Action.TRAIN: _check(preview.plan.poses.size() == 4, "Train preview includes the entire formation")
+			if touch: _touch(0, false, _screen(point))
+			else: _mouse(false, _screen(point))
+			var placed: Vector2 = _world._trains[0].cars[0].global_position if action == Action.TRAIN else (_world._cars[0].position if action == Action.CAR else _world._cargo[-1].global_position)
+			_check(placed.distance_to(destination) < 0.01 and preview.plan.is_empty(), "Mouse/touch release places exactly at the preview and removes the ghost")
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_draw_route(430)
+	await _click_tool(Action.TRAIN)
+	_mouse(true, Vector2(700, 150))
+	_check(not _world._placement_preview.plan.valid and _world._placement_preview.plan.reason == "missing", "Missing rail shows a required-track picture before release")
+	_mouse(false, Vector2(700, 150))
+	_check(_world._trains.is_empty() and not _world._placement_preview.plan.is_empty(), "Rejected placement leaves a brief world-space explanation")
+	_world._placement_preview._process(1)
+	_check(_world._placement_preview.plan.is_empty() and not _world._placement_preview.is_processing(), "Rejection feedback expires and stops processing")
+	_mouse(true, Vector2(700, 430))
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_check(_world._placement_preview.plan.is_empty(), "Focus loss removes pending placement artwork")
+	_world._place_train(Vector2(600, 430))
+	TestSupport.settle_animations(self)
+	await _click_tool(Action.TRAIN)
+	_mouse(true, Vector2(710, 430))
+	_check(not _world._placement_preview.plan.valid and _world._placement_preview.plan.reason == "occupied" and not _world._placement_preview.plan.blockers.is_empty(), "Whole-formation overlap highlights the existing obstruction before release")
+	_world._cancel_interaction()
+	await _click_tool(Action.PASSENGERS)
+	await _click_tool(Action.DOG)
+	var wagon = _world._trains[0].cars[1]
+	_mouse(true, wagon.global_position)
+	_check(_world._placement_preview.plan.valid and _world._placement_preview.plan.poses[0].position.is_equal_approx(wagon.global_position), "Passenger preview snaps to the actual empty wagon seat")
+	_mouse(false, wagon.global_position)
+	_check(_world._cargo[-1].get_parent() == wagon, "Passenger release uses the preview's destination")
+	await _click_tool(Action.TRAIN)
+	_mouse(true, Vector2(710, 430))
+	_check(not _world._placement_preview.plan.valid, "Stationary placement pointer starts above an occupied train span")
+	var train = _world._trains[0]
+	train.park_at(train._length)
+	_world._process(0.11)
+	_check(_world._placement_preview.plan.valid and _world._trains.size() == 1, "Held preview refreshes when another train frees the route without moving the pointer")
+	_world._cancel_interaction()
+	for action in [Action.TRAIN, Action.CAT]:
+		if Main.Toolbar.CHARACTER_ACTIONS.has(action): await _click_tool(Action.PASSENGERS)
+		await _click_tool(action)
+		var before := Main.WorldStore.capture(_world)
+		var depth := _world._history.size()
+		var point := Vector2(710, 430) if action == Action.TRAIN else Vector2(710, 250)
+		_touch(0, true, point)
+		var key := InputEventKey.new()
+		key.keycode = KEY_ESCAPE
+		key.pressed = true
+		root.push_input(key, true)
+		_touch(0, false, point)
+		_check(_world._placement_preview.plan.is_empty() and Main.WorldStore.capture(_world) == before and _world._history.size() == depth, "Escape cancels placement artwork and release without changing the world")
+
+
+func _check(condition: bool, label: String) -> void:
+	_checks += 1
+	if not condition:
+		_failures += 1
+		push_error(label)
+
+
+func _screen(world_pos: Vector2) -> Vector2:
+	return _world.get_canvas_transform() * world_pos
+
+
+func _button_center(action: int) -> Vector2:
+	return TestSupport.button_center(_world, action)
+
+
+func _click_tool(action: int) -> void:
+	await TestSupport.select_tool(self, _world, action)
+
+
+func _draw_route(y: float) -> void:
+	_mouse(true, _screen(Vector2(350, y)))
+	_motion(_screen(Vector2(1150, y)))
+	_mouse(false, _screen(Vector2(1150, y)))
+
+
+func _mouse(pressed: bool, pos: Vector2) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = pressed
+	event.position = pos
+	root.push_input(event, true)
+
+
+func _motion(pos: Vector2) -> void:
+	var event := InputEventMouseMotion.new()
+	event.position = pos
+	root.push_input(event, true)
+
+
+func _touch(index: int, pressed: bool, pos: Vector2) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.pressed = pressed
+	event.position = pos
+	root.push_input(event, true)
+
+
+func _touch_drag(index: int, pos: Vector2) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = index
+	event.position = pos
+	root.push_input(event, true)

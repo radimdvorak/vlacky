@@ -1,0 +1,153 @@
+﻿# Offline checks for destructive-operation guards and release feed interoperability.
+[CmdletBinding()]
+param()
+. "$PSScriptRoot\android-common.ps1"
+$checks = 0
+function Assert-Tool($Condition, [string]$Message) {
+    $script:checks++
+    if (-not $Condition) { throw $Message }
+}
+Assert-Tool ((Get-ReleaseCode '0.1.0') -eq 1000 -and (Get-ReleaseCode '0.1.1') -eq 1001 -and (Get-ReleaseCode '1.0.0') -eq 1000000) 'Monotonic Android version codes failed.'
+foreach ($version in @('1.0', '1.02.3', '0.0.1', '../1.0.0', '1.1000.0')) {
+    $rejected = $false
+    try { $null = Get-ReleaseCode $version } catch { $rejected = $true }
+    Assert-Tool $rejected "Invalid release version accepted: $version"
+}
+$sample = "# Novinky`r`n`r`n## [Nevydáno]`r`n`r`n## [0.1.1] – 2026-11-08`r`n`r`nShrnutí.`r`n- Bod`r`n`r`n## [0.1.0] – 2026-11-07`r`n`r`nStarší."
+Assert-Tool ((Get-ChangelogSection $sample '0.1.1') -eq "Shrnutí.`n- Bod" -and -not (Get-ChangelogSection $sample 'Nevydáno') -and -not (Get-ChangelogSection $sample '0.2.0')) 'Changelog section parsing failed.'
+$projectChangelog = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'CHANGELOG.md'))
+foreach ($released in ([regex]::Matches($projectChangelog, '(?m)^## \[(\d+\.\d+\.\d+)\]') | ForEach-Object { $_.Groups[1].Value })) {
+    $section = Get-ChangelogSection $projectChangelog $released
+    $summary = ($section -split "`n")[0]
+    Assert-Tool ($section.Length -le 2000 -and $summary.Length -gt 0 -and $summary.Length -le 140) "CHANGELOG.md $released needs a summary up to 140 characters and at most 2000 characters."
+}
+$parseErrors = @()
+foreach ($file in (Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1')) {
+    $tokens = $null
+    $errorsInFile = $null
+    [Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errorsInFile) | Out-Null
+    $parseErrors += $errorsInFile
+}
+Assert-Tool ($parseErrors.Count -eq 0) 'Build and release PowerShell scripts must parse.'
+foreach ($conflict in @('CrashProbe', 'View3DProbe', 'Install')) {
+    $rejected = $false
+    $arguments = @{ ShadowProbe = $true; $conflict = $true }
+    try { & "$PSScriptRoot\android.ps1" @arguments } catch { $rejected = $_.Exception.Message -like 'ShadowProbe je samostatné APK*' }
+    Assert-Tool $rejected "ShadowProbe must reject $conflict before building or installing."
+}
+$artifactDirectory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-feed-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $artifactDirectory | Out-Null
+$artifactPath = Join-Path $artifactDirectory 'Vlacky-0.5.0-windows-x64.msi'
+try {
+    [IO.File]::WriteAllText($artifactPath, 'MSI fixture', [Text.Encoding]::ASCII)
+    $artifact = Get-WindowsUpdateArtifact $artifactPath '0.5.0' 'radimdvorak/vlacky-releases'
+    $roundtrip = ($artifact | ConvertTo-Json | ConvertFrom-Json)
+    Assert-Tool ($roundtrip.url -eq 'https://github.com/radimdvorak/vlacky-releases/releases/download/v0.5.0/Vlacky-0.5.0-windows-x64.msi' -and $roundtrip.size -eq 11 -and $roundtrip.sha256 -eq (Get-FileHash -LiteralPath $artifactPath -Algorithm SHA256).Hash.ToLowerInvariant()) 'Signed Windows metadata must identify the exact MSI, size and SHA-256.'
+    $rejected = $false
+    try { $null = Get-WindowsUpdateArtifact $artifactPath '0.6.0' 'radimdvorak/vlacky-releases' } catch { $rejected = $true }
+    Assert-Tool $rejected 'Windows metadata must reject the wrong artifact version.'
+} finally {
+    if (Test-Path -LiteralPath $artifactPath) { Remove-Item -LiteralPath $artifactPath }
+    Remove-Item -LiteralPath $artifactDirectory
+}
+$adbStub = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-adb-' + [guid]::NewGuid().ToString('N') + '.cmd')
+try {
+    [IO.File]::WriteAllText($adbStub, "@echo off`r`necho * daemon started successfully 1>&2`r`necho List of devices attached`r`necho TEST_SERIAL`tdevice`r`nexit /b 0`r`n", [Text.Encoding]::ASCII)
+    $selected = @(Get-AdbTarget $adbStub '')
+    Assert-Tool ($selected.Count -eq 2 -and $selected[0] -eq '-s' -and $selected[1] -eq 'TEST_SERIAL') 'Normal ADB daemon startup on stderr must not block device detection.'
+} finally { if (Test-Path -LiteralPath $adbStub) { Remove-Item -LiteralPath $adbStub } }
+
+$timed = @(Invoke-TimedStep 'timing result' { [pscustomobject]@{ Value = 42 } } 6>&1)
+$values = @($timed | Where-Object { $_ -isnot [Management.Automation.InformationRecord] })
+$messages = ($timed | Where-Object { $_ -is [Management.Automation.InformationRecord] } | ForEach-Object { $_.MessageData.ToString() }) -join "`n"
+Assert-Tool ($values.Count -eq 1 -and $values[0].Value -eq 42) 'Timing must preserve captured results without adding log strings.'
+Assert-Tool ($messages -match '\[\d{4}-\d{2}-\d{2}T.*\] START timing result' -and $messages -match 'DONE timing result \| elapsed=') 'Successful steps must log a timestamp and duration.'
+$failed = @(& {
+    try { Invoke-TimedStep 'timing failure' { throw 'TIMING_TEST_ERROR' } }
+    catch { Write-Output $_.Exception.Message }
+} 6>&1)
+$failureMessages = ($failed | ForEach-Object { $_.ToString() }) -join "`n"
+Assert-Tool ($failureMessages -match 'TIMING_TEST_ERROR' -and $failureMessages -match 'FAILED timing failure \| elapsed=') 'Timing must preserve exceptions and report failed step durations.'
+
+$nativeStub = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-timing-' + [guid]::NewGuid().ToString('N') + '.cmd')
+try {
+    [IO.File]::WriteAllText($nativeStub, "@echo off`r`necho native-output`r`nexit /b 0`r`n", [Text.Encoding]::ASCII)
+    $records = @(Invoke-Checked $nativeStub @('DO_NOT_LOG_TEST_ARG') -Step 'native timing' 6>&1)
+    $values = @($records | Where-Object { $_ -isnot [Management.Automation.InformationRecord] })
+    $messages = ($records | ForEach-Object { $_.ToString() }) -join "`n"
+    Assert-Tool ($values.Count -eq 1 -and $values[0] -eq 'native-output' -and $messages -match 'DONE native timing' -and $messages -notmatch 'DO_NOT_LOG_TEST_ARG') 'Native command timing must preserve stdout and hide arguments.'
+    [IO.File]::WriteAllText($nativeStub, "@echo off`r`nexit /b 7`r`n", [Text.Encoding]::ASCII)
+    $records = @(& {
+        try { Invoke-Checked $nativeStub @() -Step 'native failure' }
+        catch { Write-Output ('caught native failure: ' + $_.Exception.Message) }
+    } 6>&1)
+    $messages = ($records | ForEach-Object { $_.ToString() }) -join "`n"
+    Assert-Tool ($messages -match 'FAILED native failure \| attempt=1/1 exit=7 elapsed=' -and $messages -match 'caught native failure:') 'Native failures must retain the nonzero exit code and failed timing event.'
+} finally { if (Test-Path -LiteralPath $nativeStub) { Remove-Item -LiteralPath $nativeStub } }
+
+# Simulate a timeout without starting an engine or waiting twenty minutes.
+& {
+    $mock = @{ Starts = 0; Stops = 0; Limits = [Collections.Generic.List[int]]::new(); Paths = [Collections.Generic.List[string]]::new() }
+    function Start-Process($FilePath, $ArgumentList, [switch]$NoNewWindow, [switch]$PassThru) {
+        $mock.Starts++
+        $mock.Paths.Add($FilePath)
+        $process = [pscustomobject]@{ Id = 4242; Handle = 0; ExitCode = 0; First = ($mock.Starts -eq 1); State = $mock }
+        $process | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value {
+            param($Limit)
+            $this.State.Limits.Add($Limit)
+            return -not $this.First
+        }
+        return $process
+    }
+    function Stop-Process($Id, [switch]$Force) { $mock.Stops++ }
+    $records = @(Invoke-Checked 'GodotTimingFixture.exe' @('DO_NOT_LOG_TEST_ARG') -Step 'timing retry' 6>&1 3>&1)
+    $messages = ($records | ForEach-Object { $_.ToString() }) -join "`n"
+    Assert-Tool ($mock.Starts -eq 2 -and $mock.Stops -eq 1 -and $mock.Limits.Count -eq 2 -and $mock.Limits[0] -eq 1200000 -and $mock.Limits[1] -eq 1200000) 'Timing must preserve engine timeout and retry behavior.'
+    Assert-Tool ($messages -match 'TIMEOUT timing retry \| attempt=1/2 pid=4242 elapsed=' -and $messages -match 'RETRY timing retry \| next_attempt=2/2' -and $messages -match 'DONE timing retry \| attempt=2/2 pid=4242 exit=0 elapsed=') 'Retry logs must identify each attempt, PID, duration and final result.'
+    Assert-Tool ($messages -notmatch 'DO_NOT_LOG_TEST_ARG') 'Timing logs must not expose command arguments.'
+    $engineDirectory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-engine-test-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $engineDirectory | Out-Null
+    $launcher = Join-Path $engineDirectory 'GodotFixture_console.exe'
+    $engine = Join-Path $engineDirectory 'GodotFixture.exe'
+    try {
+        [IO.File]::WriteAllText($launcher, '')
+        [IO.File]::WriteAllText($engine, '')
+        $null = Invoke-Checked $launcher @('--headless','--import','--quit') -Step 'direct engine' 6>&1
+        Assert-Tool ($mock.Paths[-1] -eq $engine) 'Godot imports must monitor the engine instead of a lingering console launcher.'
+        Remove-Item -LiteralPath $engine
+        $null = Invoke-Checked $launcher @('--headless','--import','--quit') -Step 'launcher fallback' 6>&1
+        Assert-Tool ($mock.Paths[-1] -eq $launcher) 'A console-only engine distribution must retain its launcher fallback.'
+    } finally {
+        foreach ($file in @($engine,$launcher)) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file } }
+        Remove-Item -LiteralPath $engineDirectory
+    }
+}
+$cleanupStage = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-export-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $cleanupStage | Out-Null
+$lockedPath = Join-Path $cleanupStage 'locked-fixture.dat'
+$lockedFile = [IO.File]::Open($lockedPath, [IO.FileMode]::Create, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+try {
+    $cleanupRecords = @(Remove-AndroidExportStage $cleanupStage 3>&1)
+    $cleanupResults = @($cleanupRecords | Where-Object { $_ -is [bool] })
+    Assert-Tool ($cleanupResults.Count -eq 1 -and -not $cleanupResults[0] -and (Test-Path -LiteralPath $lockedPath)) 'A locked export must remain available without failing a completed APK build.'
+    Assert-Tool (@($cleanupRecords | Where-Object { $_ -is [Management.Automation.WarningRecord] }).Count -ge 1) 'Locked export cleanup must report why the temporary directory remains.'
+} finally {
+    $lockedFile.Dispose()
+    $cleaned = Remove-AndroidExportStage $cleanupStage
+}
+Assert-Tool ($cleaned -and -not (Test-Path -LiteralPath $cleanupStage)) 'Unlocked export cleanup must remove only the validated temporary stage.'
+Assert-Tool (Remove-AndroidExportStage $cleanupStage) 'Repeated cleanup of a removed export must be harmless.'
+$unsafeCleanup = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-unrelated-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $unsafeCleanup | Out-Null
+try {
+    $rejected = $false
+    try { $null = Remove-AndroidExportStage $unsafeCleanup } catch { $rejected = $true }
+    Assert-Tool ($rejected -and (Test-Path -LiteralPath $unsafeCleanup)) 'Cleanup must reject unrelated temporary directories before deleting anything.'
+} finally { Remove-Item -LiteralPath $unsafeCleanup }
+Assert-Tool ((Get-GodotConsolePreference 'C:\explicit\godot.exe' 'C:\proc\godot.exe' 'C:\user\godot.exe') -eq 'C:\explicit\godot.exe') 'Explicit -Godot must win over environment variables.'
+Assert-Tool ((Get-GodotConsolePreference '' 'C:\proc\godot.exe' 'C:\user\godot.exe') -eq 'C:\proc\godot.exe') 'Process GODOT_CONSOLE must win over User GODOT_CONSOLE.'
+Assert-Tool ((Get-GodotConsolePreference '' '' 'C:\user\godot.exe') -eq 'C:\user\godot.exe') 'User GODOT_CONSOLE must apply in non-login shells.'
+Assert-Tool ((Get-GodotConsolePreference '' '' '') -eq '') 'Missing GODOT_CONSOLE must fall through to saved machine config.'
+Write-Output "Android tools: $checks checks passed."
+# The intentional failing fixture must not become this test script's exit code.
+$global:LASTEXITCODE = 0

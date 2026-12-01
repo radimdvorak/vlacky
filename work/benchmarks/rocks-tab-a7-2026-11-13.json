@@ -1,0 +1,2329 @@
+﻿{
+    "date":  "2026-11-13",
+    "source_commit":  "1066d240cc7ae9e60319dfc866eb752d0516cddf",
+    "modified_tree":  true,
+    "device":  "Galaxy Tab A7 SM-T500 / Adreno 610",
+    "apk_sha256":  "481e6370f5f65235c8efa7626c5f14ab4d929281e946bdc66fa8c115a74cd1ec",
+    "later_changes":  "After measured APK: precise culling AABB, earlier picking bounds rejection, selected landscape icon; no changes to rock meshes or counts.",
+    "runs":  [
+                 {
+                     "stage":  "before_2d_batching",
+                     "report":  {
+                                    "windows":  [
+                                                    {
+                                                        "frames":  300,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  35.345,
+                                                        "mean_ms":  16.66,
+                                                        "mode":  "map_base",
+                                                        "p95_ms":  17.477,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  300,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  18.791,
+                                                        "mean_ms":  16.67,
+                                                        "mode":  "map_base",
+                                                        "p95_ms":  17.475,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  300,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  26.28,
+                                                        "mean_ms":  16.66,
+                                                        "mode":  "map_base",
+                                                        "p95_ms":  17.347,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  181,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  24.812,
+                                                        "mean_ms":  16.68,
+                                                        "mode":  "map_base",
+                                                        "p95_ms":  17.592,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  271,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  31.367,
+                                                        "mean_ms":  18.43,
+                                                        "mode":  "map_added",
+                                                        "p95_ms":  19.671,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  297,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  20.292,
+                                                        "mean_ms":  16.85,
+                                                        "mode":  "map_added",
+                                                        "p95_ms":  19.461,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  300,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  17.857,
+                                                        "mean_ms":  16.67,
+                                                        "mode":  "map_added",
+                                                        "p95_ms":  17.496,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  181,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  24.836,
+                                                        "mean_ms":  16.65,
+                                                        "mode":  "map_added",
+                                                        "p95_ms":  17.502,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  190,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  42.212,
+                                                        "mean_ms":  26.2,
+                                                        "mode":  "rocks_base",
+                                                        "p95_ms":  33.461,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  191,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  40.936,
+                                                        "mean_ms":  26.18,
+                                                        "mode":  "rocks_base",
+                                                        "p95_ms":  36.961,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  192,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  42.123,
+                                                        "mean_ms":  26.05,
+                                                        "mode":  "rocks_base",
+                                                        "p95_ms":  37.478,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  116,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  42.664,
+                                                        "mean_ms":  26.14,
+                                                        "mode":  "rocks_base",
+                                                        "p95_ms":  32.717,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  187,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  38.385,
+                                                        "mean_ms":  26.7,
+                                                        "mode":  "rocks_added",
+                                                        "p95_ms":  34.743,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  187,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  42.953,
+                                                        "mean_ms":  26.74,
+                                                        "mode":  "rocks_added",
+                                                        "p95_ms":  35.248,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  186,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  43.567,
+                                                        "mean_ms":  26.84,
+                                                        "mode":  "rocks_added",
+                                                        "p95_ms":  36.462,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  113,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  36.32,
+                                                        "mean_ms":  26.75,
+                                                        "mode":  "rocks_added",
+                                                        "p95_ms":  32.712,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  210,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  54.741,
+                                                        "mean_ms":  23.75,
+                                                        "mode":  "cab_base",
+                                                        "p95_ms":  29.711,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  200,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  33.982,
+                                                        "mean_ms":  24.99,
+                                                        "mode":  "cab_base",
+                                                        "p95_ms":  30.493,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  202,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  32.556,
+                                                        "mean_ms":  24.75,
+                                                        "mode":  "cab_base",
+                                                        "p95_ms":  30.263,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  118,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  38.568,
+                                                        "mean_ms":  25.78,
+                                                        "mode":  "cab_base",
+                                                        "p95_ms":  31.983,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  207,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  54.665,
+                                                        "mean_ms":  24.12,
+                                                        "mode":  "cab_added",
+                                                        "p95_ms":  29.622,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  197,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  35.323,
+                                                        "mean_ms":  25.39,
+                                                        "mode":  "cab_added",
+                                                        "p95_ms":  31.196,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  198,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  35.649,
+                                                        "mean_ms":  25.16,
+                                                        "mode":  "cab_added",
+                                                        "p95_ms":  30.953,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  114,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  50.471,
+                                                        "mean_ms":  26.69,
+                                                        "mode":  "cab_added",
+                                                        "p95_ms":  35.57,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    }
+                                                ],
+                                    "hitches":  [
+
+                                                ],
+                                    "results":  [
+                                                    {
+                                                        "car_distance_world":  9986.31727743149,
+                                                        "cars":  10,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  248.662349676226,
+                                                        "evening":  false,
+                                                        "fixture":  "regular",
+                                                        "frames":  1081,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  35.345,
+                                                        "mean_main_update_ms":  5.86075208140611,
+                                                        "mean_ms":  16.6653145235893,
+                                                        "mean_render_phase_ms":  8.97274838112857,
+                                                        "measured_seconds":  18.015205,
+                                                        "mode":  "map_base",
+                                                        "p95_ms":  17.475,
+                                                        "picture_colors":  76,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  true,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  2092.30025283433,
+                                                        "trains":  3,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "warmup_max_ms":  1063.587,
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "car_distance_world":  9982.80569305271,
+                                                        "cars":  10,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  673.746425166826,
+                                                        "evening":  false,
+                                                        "fixture":  "regular",
+                                                        "frames":  1049,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  31.367,
+                                                        "mean_main_update_ms":  5.50030219256434,
+                                                        "mean_ms":  17.1714337464252,
+                                                        "mean_render_phase_ms":  9.67595996186844,
+                                                        "measured_seconds":  18.012834,
+                                                        "mode":  "map_added",
+                                                        "p95_ms":  19.197,
+                                                        "picture_colors":  76,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  true,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  2087.29913162254,
+                                                        "trains":  3,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "warmup_max_ms":  1171.271,
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "car_distance_world":  9970.14421917126,
+                                                        "cars":  10,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  209.927431059507,
+                                                        "evening":  false,
+                                                        "fixture":  "regular",
+                                                        "frames":  689,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  42.664,
+                                                        "mean_main_update_ms":  12.0078708272859,
+                                                        "mean_ms":  26.1429883889695,
+                                                        "mean_render_phase_ms":  5.85614078374455,
+                                                        "measured_seconds":  18.012519,
+                                                        "mode":  "rocks_base",
+                                                        "p95_ms":  35.304,
+                                                        "picture_colors":  163,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  false,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  2087.81961682066,
+                                                        "trains":  3,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "warmup_max_ms":  1359.093,
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "car_distance_world":  9982.06594977528,
+                                                        "cars":  10,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  211.936106983655,
+                                                        "evening":  false,
+                                                        "fixture":  "regular",
+                                                        "frames":  673,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  43.567,
+                                                        "mean_main_update_ms":  12.1893759286776,
+                                                        "mean_ms":  26.7590341753343,
+                                                        "mean_render_phase_ms":  6.00950668647845,
+                                                        "measured_seconds":  18.00883,
+                                                        "mode":  "rocks_added",
+                                                        "p95_ms":  35.412,
+                                                        "picture_colors":  164,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  false,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  2089.94467108697,
+                                                        "trains":  3,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "warmup_max_ms":  1332.911,
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "car_distance_world":  9997.60836604983,
+                                                        "cars":  10,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  169.868493150685,
+                                                        "evening":  false,
+                                                        "fixture":  "regular",
+                                                        "frames":  730,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  54.741,
+                                                        "mean_main_update_ms":  12.5922780821918,
+                                                        "mean_ms":  24.6956369863014,
+                                                        "mean_render_phase_ms":  5.30244246575342,
+                                                        "measured_seconds":  18.027815,
+                                                        "mode":  "cab_base",
+                                                        "p95_ms":  30.549,
+                                                        "picture_colors":  101,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  true,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  2092.59590642899,
+                                                        "trains":  3,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "warmup_max_ms":  1198.925,
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "car_distance_world":  9993.4616215229,
+                                                        "cars":  10,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  171.237430167598,
+                                                        "evening":  false,
+                                                        "fixture":  "regular",
+                                                        "frames":  716,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  54.665,
+                                                        "mean_main_update_ms":  12.1083477653631,
+                                                        "mean_ms":  25.1657779329609,
+                                                        "mean_render_phase_ms":  5.55764525139665,
+                                                        "measured_seconds":  18.018697,
+                                                        "mode":  "cab_added",
+                                                        "p95_ms":  31.808,
+                                                        "picture_colors":  93,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  true,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  2095.13009682298,
+                                                        "trains":  3,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "warmup_max_ms":  1289.157,
+                                                        "weather":  "clear"
+                                                    }
+                                                ],
+                                    "metadata":  {
+                                                     "cases":  6,
+                                                     "clock":  "realtime",
+                                                     "device":  "Adreno (TM) 610",
+                                                     "fixture":  "regular",
+                                                     "fixture_stats":  {
+                                                                           "gameplay":  {
+                                                                                            "boulders":  25,
+                                                                                            "car_passengers":  16,
+                                                                                            "depots":  1,
+                                                                                            "parked_cars":  2,
+                                                                                            "parking_lots":  2,
+                                                                                            "rock_clusters":  9
+                                                                                        },
+                                                                           "houses":  12,
+                                                                           "landscape_cells":  744,
+                                                                           "roads":  4,
+                                                                           "shadow_compatibility":  false,
+                                                                           "snapshot_sha256":  "7c02b25ee6afa8e14144167a53e505e78d58d57d84a033ddc9131ccc744d3f5c",
+                                                                           "static_nodes":  337,
+                                                                           "trees":  699,
+                                                                           "world_size":  [
+                                                                                              2496,
+                                                                                              1728
+                                                                                          ]
+                                                                       },
+                                                     "measure_seconds":  18.0,
+                                                     "method":  "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+                                                     "method_revision":  "shared-view-controller-v5",
+                                                     "model":  "SM-T500",
+                                                     "os":  "Android",
+                                                     "profile":  "gameplay_rocks",
+                                                     "renderer":  "Compatibility/OpenGL",
+                                                     "viewport":  [
+                                                                      1280.0,
+                                                                      768.0
+                                                                  ],
+                                                     "warmup":  60
+                                                 }
+                                },
+                     "worst_frames":  [
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  13.766,
+                                                            "draw_wait_ms":  21.49,
+                                                            "features_ms":  0.003,
+                                                            "frame":  57,
+                                                            "frame_ms":  35.345,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  12.048,
+                                                            "render_phase_ms":  9.531,
+                                                            "seconds":  0.035345,
+                                                            "simulation_ms":  0.089,
+                                                            "sync_camera_ms":  0.0,
+                                                            "traffic_ms":  0.001,
+                                                            "train_ms":  0.083,
+                                                            "viewport_3d":  [
+                                                                                1280,
+                                                                                768
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "map_base",
+                                              "profile":  "gameplay_rocks"
+                                          },
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  10.479,
+                                                            "draw_wait_ms":  20.791,
+                                                            "features_ms":  0.002,
+                                                            "frame":  49,
+                                                            "frame_ms":  31.367,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  8.421,
+                                                            "render_phase_ms":  12.467,
+                                                            "seconds":  0.031367,
+                                                            "simulation_ms":  0.097,
+                                                            "sync_camera_ms":  0.0,
+                                                            "traffic_ms":  0.002,
+                                                            "train_ms":  0.092,
+                                                            "viewport_3d":  [
+                                                                                1280,
+                                                                                768
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "map_added",
+                                              "profile":  "gameplay_rocks"
+                                          },
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  10.431,
+                                                            "draw_wait_ms":  32.132,
+                                                            "features_ms":  0.003,
+                                                            "frame":  692,
+                                                            "frame_ms":  42.664,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  24.378,
+                                                            "render_phase_ms":  7.855,
+                                                            "seconds":  17.426853,
+                                                            "simulation_ms":  0.101,
+                                                            "sync_camera_ms":  4.566,
+                                                            "traffic_ms":  0.002,
+                                                            "train_ms":  0.095,
+                                                            "viewport_3d":  [
+                                                                                1280,
+                                                                                768
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "rocks_base",
+                                              "profile":  "gameplay_rocks"
+                                          },
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  9.944,
+                                                            "draw_wait_ms":  33.496,
+                                                            "features_ms":  0.003,
+                                                            "frame":  559,
+                                                            "frame_ms":  43.567,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  22.82,
+                                                            "render_phase_ms":  10.803,
+                                                            "seconds":  14.272942,
+                                                            "simulation_ms":  0.127,
+                                                            "sync_camera_ms":  14.045,
+                                                            "traffic_ms":  0.001,
+                                                            "train_ms":  0.122,
+                                                            "viewport_3d":  [
+                                                                                1280,
+                                                                                768
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "rocks_added",
+                                              "profile":  "gameplay_rocks"
+                                          },
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  5.181,
+                                                            "draw_wait_ms":  49.478,
+                                                            "features_ms":  0.002,
+                                                            "frame":  158,
+                                                            "frame_ms":  54.741,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  13.137,
+                                                            "render_phase_ms":  36.423,
+                                                            "seconds":  3.004616,
+                                                            "simulation_ms":  0.082,
+                                                            "sync_camera_ms":  3.427,
+                                                            "traffic_ms":  0.001,
+                                                            "train_ms":  0.078,
+                                                            "viewport_3d":  [
+                                                                                1600,
+                                                                                960
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "cab_base",
+                                              "profile":  "gameplay_rocks"
+                                          },
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  6.485,
+                                                            "draw_wait_ms":  48.103,
+                                                            "features_ms":  0.002,
+                                                            "frame":  153,
+                                                            "frame_ms":  54.665,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  12.54,
+                                                            "render_phase_ms":  35.64,
+                                                            "seconds":  3.001653,
+                                                            "simulation_ms":  0.077,
+                                                            "sync_camera_ms":  3.177,
+                                                            "traffic_ms":  0.001,
+                                                            "train_ms":  0.074,
+                                                            "viewport_3d":  [
+                                                                                1600,
+                                                                                960
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "cab_added",
+                                              "profile":  "gameplay_rocks"
+                                          }
+                                      ]
+                 },
+                 {
+                     "stage":  "batched_regular",
+                     "report":  {
+                                    "windows":  [
+                                                    {
+                                                        "frames":  299,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  47.21,
+                                                        "mean_ms":  16.71,
+                                                        "mode":  "map_base",
+                                                        "p95_ms":  17.412,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  300,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  18.26,
+                                                        "mean_ms":  16.67,
+                                                        "mode":  "map_base",
+                                                        "p95_ms":  17.429,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  300,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  17.973,
+                                                        "mean_ms":  16.67,
+                                                        "mode":  "map_base",
+                                                        "p95_ms":  17.508,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  181,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  26.005,
+                                                        "mean_ms":  16.67,
+                                                        "mode":  "map_base",
+                                                        "p95_ms":  17.424,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  300,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  32.365,
+                                                        "mean_ms":  16.65,
+                                                        "mode":  "map_added",
+                                                        "p95_ms":  17.373,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  300,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  18.516,
+                                                        "mean_ms":  16.67,
+                                                        "mode":  "map_added",
+                                                        "p95_ms":  17.518,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  300,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  19.03,
+                                                        "mean_ms":  16.67,
+                                                        "mode":  "map_added",
+                                                        "p95_ms":  17.452,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  181,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  24.974,
+                                                        "mean_ms":  16.67,
+                                                        "mode":  "map_added",
+                                                        "p95_ms":  17.642,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  190,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  42.78,
+                                                        "mean_ms":  26.26,
+                                                        "mode":  "rocks_base",
+                                                        "p95_ms":  33.429,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  191,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  41.987,
+                                                        "mean_ms":  26.16,
+                                                        "mode":  "rocks_base",
+                                                        "p95_ms":  35.308,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  192,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  42.463,
+                                                        "mean_ms":  26.09,
+                                                        "mode":  "rocks_base",
+                                                        "p95_ms":  38.006,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  116,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  40.445,
+                                                        "mean_ms":  26.12,
+                                                        "mode":  "rocks_base",
+                                                        "p95_ms":  32.394,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  187,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  43.257,
+                                                        "mean_ms":  26.7,
+                                                        "mode":  "rocks_added",
+                                                        "p95_ms":  34.743,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  186,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  43.042,
+                                                        "mean_ms":  26.83,
+                                                        "mode":  "rocks_added",
+                                                        "p95_ms":  37.263,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  186,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  43.366,
+                                                        "mean_ms":  26.88,
+                                                        "mode":  "rocks_added",
+                                                        "p95_ms":  40.091,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  113,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  45.929,
+                                                        "mean_ms":  26.75,
+                                                        "mode":  "rocks_added",
+                                                        "p95_ms":  34.838,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  211,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  54.816,
+                                                        "mean_ms":  23.66,
+                                                        "mode":  "cab_base",
+                                                        "p95_ms":  29.779,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  200,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  34.451,
+                                                        "mean_ms":  24.96,
+                                                        "mode":  "cab_base",
+                                                        "p95_ms":  30.814,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  202,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  33.262,
+                                                        "mean_ms":  24.73,
+                                                        "mode":  "cab_base",
+                                                        "p95_ms":  30.165,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  118,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  43.107,
+                                                        "mean_ms":  25.75,
+                                                        "mode":  "cab_base",
+                                                        "p95_ms":  32.796,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  208,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  54.438,
+                                                        "mean_ms":  24.0,
+                                                        "mode":  "cab_added",
+                                                        "p95_ms":  31.353,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  197,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  33.601,
+                                                        "mean_ms":  25.37,
+                                                        "mode":  "cab_added",
+                                                        "p95_ms":  31.286,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  199,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  36.172,
+                                                        "mean_ms":  25.15,
+                                                        "mode":  "cab_added",
+                                                        "p95_ms":  31.872,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  117,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  38.422,
+                                                        "mean_ms":  25.92,
+                                                        "mode":  "cab_added",
+                                                        "p95_ms":  33.278,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    }
+                                                ],
+                                    "hitches":  [
+
+                                                ],
+                                    "results":  [
+                                                    {
+                                                        "car_distance_world":  9979.638755491,
+                                                        "cars":  10,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  248.646296296296,
+                                                        "evening":  false,
+                                                        "fixture":  "regular",
+                                                        "frames":  1080,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  47.21,
+                                                        "mean_main_update_ms":  5.88825555555556,
+                                                        "mean_ms":  16.6807555555556,
+                                                        "mean_render_phase_ms":  8.79843981481483,
+                                                        "measured_seconds":  18.015216,
+                                                        "mode":  "map_base",
+                                                        "p95_ms":  17.451,
+                                                        "picture_colors":  76,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  true,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  2087.30493979342,
+                                                        "trains":  3,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "warmup_max_ms":  1078.792,
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "car_distance_world":  9983.52227438986,
+                                                        "cars":  10,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  257.633672525439,
+                                                        "evening":  false,
+                                                        "fixture":  "regular",
+                                                        "frames":  1081,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  32.365,
+                                                        "mean_main_update_ms":  5.9078501387604,
+                                                        "mean_ms":  16.6635901942646,
+                                                        "mean_render_phase_ms":  8.82062257169288,
+                                                        "measured_seconds":  18.013341,
+                                                        "mode":  "map_added",
+                                                        "p95_ms":  17.52,
+                                                        "picture_colors":  76,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  true,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  2082.2727485653,
+                                                        "trains":  3,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "warmup_max_ms":  1074.355,
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "car_distance_world":  9986.37227036804,
+                                                        "cars":  10,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  209.928882438316,
+                                                        "evening":  false,
+                                                        "fixture":  "regular",
+                                                        "frames":  689,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  42.78,
+                                                        "mean_main_update_ms":  11.9167111756168,
+                                                        "mean_ms":  26.1583265602322,
+                                                        "mean_render_phase_ms":  5.88182583454282,
+                                                        "measured_seconds":  18.023087,
+                                                        "mode":  "rocks_base",
+                                                        "p95_ms":  34.418,
+                                                        "picture_colors":  162,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  false,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  2087.2872499153,
+                                                        "trains":  3,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "warmup_max_ms":  1353.436,
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "car_distance_world":  9970.0563358441,
+                                                        "cars":  10,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  211.94494047619,
+                                                        "evening":  false,
+                                                        "fixture":  "regular",
+                                                        "frames":  672,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  45.929,
+                                                        "mean_main_update_ms":  12.139,
+                                                        "mean_ms":  26.7942574404762,
+                                                        "mean_render_phase_ms":  5.99142113095238,
+                                                        "measured_seconds":  18.005741,
+                                                        "mode":  "rocks_added",
+                                                        "p95_ms":  36.251,
+                                                        "picture_colors":  164,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  false,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  2083.70048133284,
+                                                        "trains":  3,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "warmup_max_ms":  1216.72,
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "car_distance_world":  9993.33054117113,
+                                                        "cars":  10,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  169.815321477428,
+                                                        "evening":  false,
+                                                        "fixture":  "regular",
+                                                        "frames":  731,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  54.816,
+                                                        "mean_main_update_ms":  12.4686443228454,
+                                                        "mean_ms":  24.6481053351573,
+                                                        "mean_render_phase_ms":  5.32172366621067,
+                                                        "measured_seconds":  18.017765,
+                                                        "mode":  "cab_base",
+                                                        "p95_ms":  30.671,
+                                                        "picture_colors":  100,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  true,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  2091.86417133361,
+                                                        "trains":  3,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "warmup_max_ms":  1202.713,
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "car_distance_world":  9984.52785683423,
+                                                        "cars":  10,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  171.167822468793,
+                                                        "evening":  false,
+                                                        "fixture":  "regular",
+                                                        "frames":  721,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  54.438,
+                                                        "mean_main_update_ms":  12.086959778086,
+                                                        "mean_ms":  25.0027905686546,
+                                                        "mean_render_phase_ms":  5.53422191400832,
+                                                        "measured_seconds":  18.027012,
+                                                        "mode":  "cab_added",
+                                                        "p95_ms":  31.578,
+                                                        "picture_colors":  102,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  true,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  2089.16218423843,
+                                                        "trains":  3,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "warmup_max_ms":  1193.715,
+                                                        "weather":  "clear"
+                                                    }
+                                                ],
+                                    "metadata":  {
+                                                     "cases":  6,
+                                                     "clock":  "realtime",
+                                                     "device":  "Adreno (TM) 610",
+                                                     "fixture":  "regular",
+                                                     "fixture_stats":  {
+                                                                           "gameplay":  {
+                                                                                            "boulders":  25,
+                                                                                            "car_passengers":  16,
+                                                                                            "depots":  1,
+                                                                                            "parked_cars":  2,
+                                                                                            "parking_lots":  2,
+                                                                                            "rock_clusters":  9
+                                                                                        },
+                                                                           "houses":  12,
+                                                                           "landscape_cells":  744,
+                                                                           "roads":  4,
+                                                                           "shadow_compatibility":  false,
+                                                                           "snapshot_sha256":  "7c02b25ee6afa8e14144167a53e505e78d58d57d84a033ddc9131ccc744d3f5c",
+                                                                           "static_nodes":  337,
+                                                                           "trees":  699,
+                                                                           "world_size":  [
+                                                                                              2496,
+                                                                                              1728
+                                                                                          ]
+                                                                       },
+                                                     "measure_seconds":  18.0,
+                                                     "method":  "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+                                                     "method_revision":  "shared-view-controller-v5",
+                                                     "model":  "SM-T500",
+                                                     "os":  "Android",
+                                                     "profile":  "gameplay_rocks",
+                                                     "renderer":  "Compatibility/OpenGL",
+                                                     "viewport":  [
+                                                                      1280.0,
+                                                                      768.0
+                                                                  ],
+                                                     "warmup":  60
+                                                 }
+                                },
+                     "worst_frames":  [
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  23.347,
+                                                            "draw_wait_ms":  23.746,
+                                                            "features_ms":  0.002,
+                                                            "frame":  55,
+                                                            "frame_ms":  47.21,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  15.087,
+                                                            "render_phase_ms":  8.776,
+                                                            "seconds":  0.04721,
+                                                            "simulation_ms":  0.117,
+                                                            "sync_camera_ms":  0.0,
+                                                            "traffic_ms":  0.002,
+                                                            "train_ms":  0.112,
+                                                            "viewport_3d":  [
+                                                                                1280,
+                                                                                768
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "map_base",
+                                              "profile":  "gameplay_rocks"
+                                          },
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  11.784,
+                                                            "draw_wait_ms":  20.491,
+                                                            "features_ms":  0.003,
+                                                            "frame":  55,
+                                                            "frame_ms":  32.365,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  11.507,
+                                                            "render_phase_ms":  9.074,
+                                                            "seconds":  0.032365,
+                                                            "simulation_ms":  0.09,
+                                                            "sync_camera_ms":  0.0,
+                                                            "traffic_ms":  0.001,
+                                                            "train_ms":  0.084,
+                                                            "viewport_3d":  [
+                                                                                1280,
+                                                                                768
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "map_added",
+                                              "profile":  "gameplay_rocks"
+                                          },
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  10.215,
+                                                            "draw_wait_ms":  32.452,
+                                                            "features_ms":  0.002,
+                                                            "frame":  27,
+                                                            "frame_ms":  42.78,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  24.915,
+                                                            "render_phase_ms":  7.65,
+                                                            "seconds":  0.04278,
+                                                            "simulation_ms":  0.113,
+                                                            "sync_camera_ms":  7.012,
+                                                            "traffic_ms":  0.002,
+                                                            "train_ms":  0.108,
+                                                            "viewport_3d":  [
+                                                                                1280,
+                                                                                768
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "rocks_base",
+                                              "profile":  "gameplay_rocks"
+                                          },
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  9.067,
+                                                            "draw_wait_ms":  36.766,
+                                                            "features_ms":  0.003,
+                                                            "frame":  680,
+                                                            "frame_ms":  45.929,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  28.947,
+                                                            "render_phase_ms":  7.915,
+                                                            "seconds":  17.42726,
+                                                            "simulation_ms":  0.096,
+                                                            "sync_camera_ms":  9.716,
+                                                            "traffic_ms":  0.001,
+                                                            "train_ms":  0.091,
+                                                            "viewport_3d":  [
+                                                                                1280,
+                                                                                768
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "rocks_added",
+                                              "profile":  "gameplay_rocks"
+                                          },
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  6.302,
+                                                            "draw_wait_ms":  48.429,
+                                                            "features_ms":  0.002,
+                                                            "frame":  159,
+                                                            "frame_ms":  54.816,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  12.591,
+                                                            "render_phase_ms":  35.923,
+                                                            "seconds":  3.002993,
+                                                            "simulation_ms":  0.085,
+                                                            "sync_camera_ms":  3.221,
+                                                            "traffic_ms":  0.001,
+                                                            "train_ms":  0.082,
+                                                            "viewport_3d":  [
+                                                                                1600,
+                                                                                960
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "cab_base",
+                                              "profile":  "gameplay_rocks"
+                                          },
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  6.919,
+                                                            "draw_wait_ms":  47.447,
+                                                            "features_ms":  0.001,
+                                                            "frame":  157,
+                                                            "frame_ms":  54.438,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  12.314,
+                                                            "render_phase_ms":  35.205,
+                                                            "seconds":  3.011456,
+                                                            "simulation_ms":  0.072,
+                                                            "sync_camera_ms":  3.31,
+                                                            "traffic_ms":  0.001,
+                                                            "train_ms":  0.069,
+                                                            "viewport_3d":  [
+                                                                                1600,
+                                                                                960
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "cab_added",
+                                              "profile":  "gameplay_rocks"
+                                          }
+                                      ]
+                 },
+                 {
+                     "stage":  "batched_stress",
+                     "report":  {
+                                    "windows":  [
+                                                    {
+                                                        "frames":  195,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  46.059,
+                                                        "mean_ms":  25.63,
+                                                        "mode":  "map_base",
+                                                        "p95_ms":  32.025,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  203,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  33.602,
+                                                        "mean_ms":  24.55,
+                                                        "mode":  "map_base",
+                                                        "p95_ms":  27.978,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  211,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  29.44,
+                                                        "mean_ms":  23.74,
+                                                        "mode":  "map_base",
+                                                        "p95_ms":  26.929,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  120,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  34.084,
+                                                        "mean_ms":  25.21,
+                                                        "mode":  "map_base",
+                                                        "p95_ms":  29.804,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  192,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  45.949,
+                                                        "mean_ms":  25.95,
+                                                        "mode":  "map_added",
+                                                        "p95_ms":  31.87,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  202,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  30.558,
+                                                        "mean_ms":  24.81,
+                                                        "mode":  "map_added",
+                                                        "p95_ms":  27.916,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  208,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  29.615,
+                                                        "mean_ms":  23.97,
+                                                        "mode":  "map_added",
+                                                        "p95_ms":  26.993,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  120,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  40.323,
+                                                        "mean_ms":  25.4,
+                                                        "mode":  "map_added",
+                                                        "p95_ms":  30.238,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  143,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  50.293,
+                                                        "mean_ms":  34.87,
+                                                        "mode":  "rocks_base",
+                                                        "p95_ms":  41.905,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  172,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  44.571,
+                                                        "mean_ms":  29.14,
+                                                        "mode":  "rocks_base",
+                                                        "p95_ms":  39.806,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  184,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  35.801,
+                                                        "mean_ms":  27.12,
+                                                        "mode":  "rocks_base",
+                                                        "p95_ms":  31.733,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  109,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  37.952,
+                                                        "mean_ms":  27.7,
+                                                        "mode":  "rocks_base",
+                                                        "p95_ms":  31.091,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  142,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  48.912,
+                                                        "mean_ms":  34.97,
+                                                        "mode":  "rocks_added",
+                                                        "p95_ms":  41.657,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  172,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  43.346,
+                                                        "mean_ms":  29.11,
+                                                        "mode":  "rocks_added",
+                                                        "p95_ms":  40.143,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  187,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  34.039,
+                                                        "mean_ms":  26.88,
+                                                        "mode":  "rocks_added",
+                                                        "p95_ms":  31.854,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  109,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  38.798,
+                                                        "mean_ms":  27.73,
+                                                        "mode":  "rocks_added",
+                                                        "p95_ms":  30.963,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  141,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  82.398,
+                                                        "mean_ms":  35.42,
+                                                        "mode":  "cab_base",
+                                                        "p95_ms":  44.315,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  175,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  44.955,
+                                                        "mean_ms":  28.46,
+                                                        "mode":  "cab_base",
+                                                        "p95_ms":  40.957,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  196,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  35.206,
+                                                        "mean_ms":  25.58,
+                                                        "mode":  "cab_base",
+                                                        "p95_ms":  31.68,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  104,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  42.598,
+                                                        "mean_ms":  29.21,
+                                                        "mode":  "cab_base",
+                                                        "p95_ms":  35.37,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  138,
+                                                        "from":  0,
+                                                        "level":  0,
+                                                        "max_ms":  81.586,
+                                                        "mean_ms":  36.17,
+                                                        "mode":  "cab_added",
+                                                        "p95_ms":  45.22,
+                                                        "to":  5,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  175,
+                                                        "from":  5,
+                                                        "level":  0,
+                                                        "max_ms":  44.539,
+                                                        "mean_ms":  28.6,
+                                                        "mode":  "cab_added",
+                                                        "p95_ms":  41.481,
+                                                        "to":  10,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  194,
+                                                        "from":  10,
+                                                        "level":  0,
+                                                        "max_ms":  34.57,
+                                                        "mean_ms":  25.65,
+                                                        "mode":  "cab_added",
+                                                        "p95_ms":  29.41,
+                                                        "to":  15,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "frames":  103,
+                                                        "from":  15,
+                                                        "level":  0,
+                                                        "max_ms":  43.693,
+                                                        "mean_ms":  29.4,
+                                                        "mode":  "cab_added",
+                                                        "p95_ms":  35.449,
+                                                        "to":  20,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "weather":  "clear"
+                                                    }
+                                                ],
+                                    "hitches":  [
+
+                                                ],
+                                    "results":  [
+                                                    {
+                                                        "car_distance_world":  35965.5700634085,
+                                                        "cars":  32,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  303.543209876543,
+                                                        "evening":  false,
+                                                        "fixture":  "stress",
+                                                        "frames":  729,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  46.059,
+                                                        "mean_main_update_ms":  17.2635747599451,
+                                                        "mean_ms":  24.7158477366255,
+                                                        "mean_render_phase_ms":  5.56250480109739,
+                                                        "measured_seconds":  18.017853,
+                                                        "mode":  "map_base",
+                                                        "p95_ms":  29.626,
+                                                        "picture_colors":  78,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  true,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  3652.81772165932,
+                                                        "trains":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "warmup_max_ms":  1211.119,
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "car_distance_world":  35992.6386188939,
+                                                        "cars":  32,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  312.581717451524,
+                                                        "evening":  false,
+                                                        "fixture":  "stress",
+                                                        "frames":  722,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  45.949,
+                                                        "mean_main_update_ms":  17.373243767313,
+                                                        "mean_ms":  24.9687465373961,
+                                                        "mean_render_phase_ms":  5.6603808864266,
+                                                        "measured_seconds":  18.027435,
+                                                        "mode":  "map_added",
+                                                        "p95_ms":  29.615,
+                                                        "picture_colors":  78,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  true,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  3665.2909936253,
+                                                        "trains":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "warmup_max_ms":  1200.203,
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "car_distance_world":  35934.5964796841,
+                                                        "cars":  32,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  233.881578947368,
+                                                        "evening":  false,
+                                                        "fixture":  "stress",
+                                                        "frames":  608,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  50.293,
+                                                        "mean_main_update_ms":  20.8925789473684,
+                                                        "mean_ms":  29.6180427631579,
+                                                        "mean_render_phase_ms":  4.62012993421053,
+                                                        "measured_seconds":  18.00777,
+                                                        "mode":  "rocks_base",
+                                                        "p95_ms":  38.899,
+                                                        "picture_colors":  172,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  false,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  3661.19211652875,
+                                                        "trains":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "warmup_max_ms":  1457.57,
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "car_distance_world":  35977.1575460881,
+                                                        "cars":  32,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  235.860655737705,
+                                                        "evening":  false,
+                                                        "fixture":  "stress",
+                                                        "frames":  610,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  48.912,
+                                                        "mean_main_update_ms":  20.9972098360656,
+                                                        "mean_ms":  29.5409032786885,
+                                                        "mean_render_phase_ms":  4.67079180327868,
+                                                        "measured_seconds":  18.019951,
+                                                        "mode":  "rocks_added",
+                                                        "p95_ms":  39.13,
+                                                        "picture_colors":  173,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  false,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  3667.18791013211,
+                                                        "trains":  5,
+                                                        "viewport_3d":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                        "warmup_max_ms":  1372.237,
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "car_distance_world":  35924.6930162972,
+                                                        "cars":  32,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  201.982142857143,
+                                                        "evening":  false,
+                                                        "fixture":  "stress",
+                                                        "frames":  616,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  82.398,
+                                                        "mean_main_update_ms":  21.784612012987,
+                                                        "mean_ms":  29.2624399350649,
+                                                        "mean_render_phase_ms":  4.91578084415584,
+                                                        "measured_seconds":  18.025663,
+                                                        "mode":  "cab_base",
+                                                        "p95_ms":  40.04,
+                                                        "picture_colors":  92,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  true,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  3661.25154470652,
+                                                        "trains":  5,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "warmup_max_ms":  1327.792,
+                                                        "weather":  "clear"
+                                                    },
+                                                    {
+                                                        "car_distance_world":  35903.0733474493,
+                                                        "cars":  32,
+                                                        "clock":  "realtime",
+                                                        "draw_calls_mean":  204.191803278689,
+                                                        "evening":  false,
+                                                        "fixture":  "stress",
+                                                        "frames":  610,
+                                                        "game_ui":  true,
+                                                        "guard":  [
+                                                                      0,
+                                                                      0
+                                                                  ],
+                                                        "max_ms":  81.586,
+                                                        "mean_main_update_ms":  21.7062655737705,
+                                                        "mean_ms":  29.511006557377,
+                                                        "mean_render_phase_ms":  4.89870655737705,
+                                                        "measured_seconds":  18.001714,
+                                                        "mode":  "cab_added",
+                                                        "p95_ms":  40.194,
+                                                        "picture_colors":  106,
+                                                        "profile":  "gameplay_rocks",
+                                                        "season":  "summer",
+                                                        "shadows":  true,
+                                                        "shed_departures":  1,
+                                                        "shed_hidden_frames":  1,
+                                                        "tracks":  9,
+                                                        "train_distance_world":  3667.66978929937,
+                                                        "trains":  5,
+                                                        "viewport_3d":  [
+                                                                            1600,
+                                                                            960
+                                                                        ],
+                                                        "warmup_max_ms":  1348.51,
+                                                        "weather":  "clear"
+                                                    }
+                                                ],
+                                    "metadata":  {
+                                                     "cases":  6,
+                                                     "clock":  "realtime",
+                                                     "device":  "Adreno (TM) 610",
+                                                     "fixture":  "stress",
+                                                     "fixture_stats":  {
+                                                                           "gameplay":  {
+                                                                                            "boulders":  25,
+                                                                                            "car_passengers":  60,
+                                                                                            "depots":  1,
+                                                                                            "parked_cars":  2,
+                                                                                            "parking_lots":  2,
+                                                                                            "rock_clusters":  9
+                                                                                        },
+                                                                           "houses":  12,
+                                                                           "landscape_cells":  744,
+                                                                           "roads":  4,
+                                                                           "shadow_compatibility":  false,
+                                                                           "snapshot_sha256":  "cf64dd0522290971e421af6f047769f3e6294ba3c0d149bd7ba8bd58eaf82e53",
+                                                                           "static_nodes":  337,
+                                                                           "trees":  699,
+                                                                           "world_size":  [
+                                                                                              2496,
+                                                                                              1728
+                                                                                          ]
+                                                                       },
+                                                     "measure_seconds":  18.0,
+                                                     "method":  "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+                                                     "method_revision":  "shared-view-controller-v5",
+                                                     "model":  "SM-T500",
+                                                     "os":  "Android",
+                                                     "profile":  "gameplay_rocks",
+                                                     "renderer":  "Compatibility/OpenGL",
+                                                     "viewport":  [
+                                                                      1280.0,
+                                                                      768.0
+                                                                  ],
+                                                     "warmup":  60
+                                                 }
+                                },
+                     "worst_frames":  [
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  13.507,
+                                                            "draw_wait_ms":  31.856,
+                                                            "features_ms":  0.003,
+                                                            "frame":  47,
+                                                            "frame_ms":  46.059,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  23.867,
+                                                            "render_phase_ms":  8.685,
+                                                            "seconds":  0.046059,
+                                                            "simulation_ms":  0.696,
+                                                            "sync_camera_ms":  0.0,
+                                                            "traffic_ms":  0.002,
+                                                            "train_ms":  0.69,
+                                                            "viewport_3d":  [
+                                                                                1280,
+                                                                                768
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "map_base",
+                                              "profile":  "gameplay_rocks"
+                                          },
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  14.525,
+                                                            "draw_wait_ms":  31.278,
+                                                            "features_ms":  0.003,
+                                                            "frame":  48,
+                                                            "frame_ms":  45.949,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  21.975,
+                                                            "render_phase_ms":  9.449,
+                                                            "seconds":  0.045949,
+                                                            "simulation_ms":  0.146,
+                                                            "sync_camera_ms":  0.0,
+                                                            "traffic_ms":  0.002,
+                                                            "train_ms":  0.139,
+                                                            "viewport_3d":  [
+                                                                                1280,
+                                                                                768
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "map_added",
+                                              "profile":  "gameplay_rocks"
+                                          },
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  12.023,
+                                                            "draw_wait_ms":  38.121,
+                                                            "features_ms":  0.002,
+                                                            "frame":  23,
+                                                            "frame_ms":  50.293,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  31.466,
+                                                            "render_phase_ms":  6.804,
+                                                            "seconds":  0.050293,
+                                                            "simulation_ms":  0.149,
+                                                            "sync_camera_ms":  7.782,
+                                                            "traffic_ms":  0.002,
+                                                            "train_ms":  0.144,
+                                                            "viewport_3d":  [
+                                                                                1280,
+                                                                                768
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "rocks_base",
+                                              "profile":  "gameplay_rocks"
+                                          },
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  1.588,
+                                                            "draw_wait_ms":  47.115,
+                                                            "features_ms":  0.001,
+                                                            "frame":  127,
+                                                            "frame_ms":  48.912,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  40.555,
+                                                            "render_phase_ms":  6.769,
+                                                            "seconds":  3.453816,
+                                                            "simulation_ms":  0.209,
+                                                            "sync_camera_ms":  5.617,
+                                                            "traffic_ms":  0.001,
+                                                            "train_ms":  0.206,
+                                                            "viewport_3d":  [
+                                                                                1280,
+                                                                                768
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "rocks_added",
+                                              "profile":  "gameplay_rocks"
+                                          },
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  1.734,
+                                                            "draw_wait_ms":  80.565,
+                                                            "features_ms":  0.002,
+                                                            "frame":  120,
+                                                            "frame_ms":  82.398,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  40.132,
+                                                            "render_phase_ms":  40.532,
+                                                            "seconds":  3.132725,
+                                                            "simulation_ms":  0.099,
+                                                            "sync_camera_ms":  6.461,
+                                                            "traffic_ms":  0.001,
+                                                            "train_ms":  0.095,
+                                                            "viewport_3d":  [
+                                                                                1600,
+                                                                                960
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "cab_base",
+                                              "profile":  "gameplay_rocks"
+                                          },
+                                          {
+                                              "frame":  {
+                                                            "before_step_ms":  1.53,
+                                                            "draw_wait_ms":  79.953,
+                                                            "features_ms":  0.002,
+                                                            "frame":  115,
+                                                            "frame_ms":  81.586,
+                                                            "guard_level":  0,
+                                                            "main_update_ms":  40.102,
+                                                            "render_phase_ms":  39.954,
+                                                            "seconds":  3.120248,
+                                                            "simulation_ms":  0.103,
+                                                            "sync_camera_ms":  6.524,
+                                                            "traffic_ms":  0.001,
+                                                            "train_ms":  0.099,
+                                                            "viewport_3d":  [
+                                                                                1600,
+                                                                                960
+                                                                            ],
+                                                            "weather":  "clear"
+                                                        },
+                                              "mode":  "cab_added",
+                                              "profile":  "gameplay_rocks"
+                                          }
+                                      ]
+                 }
+             ]
+}

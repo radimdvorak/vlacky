@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="176" viewBox="90 154 1070 981" fill="none" stroke="#ffffff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+  <title>Steam locomotive</title>
+  <desc>Vector redrawing of the user-provided train.png. Transparent background; white strokes for UI tinting.</desc>
+  <!-- Cab and rounded roof. -->
+  <path d="M158 558v366h49m240-366v292"/>
+  <path d="M127 558h326a37 37 0 0 0 0-74H157c-24 0-44 23-47 53-1 13 5 21 17 21Z"/>
+  <rect x="224" y="622" width="156" height="119" rx="20"/>
+  <!-- Steam dome, safety valve and tapered chimney. -->
+  <path d="M540 656v-60a55 55 0 0 1 110 0v60m45 0v-29a31 31 0 0 1 62 0v29"/>
+  <path d="m798 486 29 170h60l30-170"/>
+  <rect x="770" y="435" width="174" height="51" rx="25"/>
+  <path d="M805 397c-13-43-36-47-72-35-27 8-57-1-66-33-50 30-100 5-118-29-25-50 25-109 91-91 22-28 48-40 72-32 38 8 57 33 64 67 58-23 106 21 93 80 28 17 35 41 24 72"/>
+  <!-- Boiler, its hoops, front face and lamp. -->
+  <path d="M447 660h476c44 0 64 54 64 103s-20 86-64 86H411m150-189c-15 55-15 132 0 189m216-189c-15 55-15 132 0 189m157-188c-29 58-29 126 0 186"/>
+  <path d="M987 744c42-26 65-31 65 0v64c0 34-36 15-65 0m112-80 29-13m-26 59h37m-40 44 28 14"/>
+  <!-- Chassis and front cowcatcher. -->
+  <path d="M163 923h43c34-49 70-81 128-81 53 0 96 31 125 81h108m164 0h277c22 0 22 49 0 49h-59l-18 38m-148-38h-77m-176 0H454m-187 27h-75c-19 0-34-7-34-25V925"/>
+  <rect x="110" y="885" width="48" height="103" rx="20"/>
+  <path d="m1016 972 84 99c8 11 2 15-7 15H911l38-114m28 0 32 111m-67-111-32 111"/>
+  <!-- Wheels, spokes and the horizontal coupling rod. -->
+  <circle cx="846" cy="1041" r="63"/>
+  <circle cx="846" cy="1041" r="10"/>
+  <circle cx="335" cy="999" r="106"/>
+  <circle cx="649" cy="999" r="106"/>
+  <path d="M344 893v73m-9 67v72m-99-106h66m-40-73 51 51m-52 96 51-49m61 8 38 40m-39-94 39-39m239-56v73m-9 67v72m34-106h72m-33-73-51 51m-99-51 51 51m-51 96 51-49m47 8 51 49"/>
+  <path d="M369 988h246c8-21 22-26 34-24 19 3 32 16 32 35s-16 35-35 35c-13 0-24-7-31-17H369c-8 15-18 20-34 17-21-4-35-17-35-35s17-35 35-35c16 0 26 7 34 24Z" fill="#ffffff" stroke="none"/>
+</svg>

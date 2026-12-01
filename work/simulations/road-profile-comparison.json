@@ -1,0 +1,64 @@
+{
+    "date":  "2026-11-08",
+    "source_base":  "939bbe4",
+    "change":  "Reuse rail/road contacts for roads with unchanged geometry and unchanged railway",
+    "seed":  2026,
+    "steps":  60,
+    "checks_per_run":  135,
+    "findings_before":  0,
+    "findings_after":  0,
+    "environment":  "Windows PC, Godot 4.7.2, headless debug, Dummy audio; sequential isolated runs",
+    "timing":  "Instrumented entire operations, including audit and report writes; not a frame/GPU/tablet benchmark. Nested part totals are inclusive and must not be added together.",
+    "before":  {
+                   "operations":  60,
+                   "wall_ms":  7980.44,
+                   "max_operation_ms":  667.002,
+                   "parts_inclusive_ms":  {
+                                              "plan":  1096.719,
+                                              "can_plan":  1031.289,
+                                              "can_add":  961.033,
+                                              "network":  1087.954,
+                                              "crossings":  2066.233,
+                                              "refresh":  3174.767
+                                          }
+               },
+    "after":  {
+                  "operations":  60,
+                  "wall_ms":  6357.892,
+                  "max_operation_ms":  448.252,
+                  "parts_inclusive_ms":  {
+                                             "plan":  1073.088,
+                                             "can_plan":  985.688,
+                                             "can_add":  917.95,
+                                             "network":  1035.985,
+                                             "crossings":  663.608,
+                                             "refresh":  1718.294
+                                         }
+              },
+    "operations":  [
+                       {
+                           "step":  23,
+                           "pattern":  "road_connect_ends",
+                           "before_ms":  480.922,
+                           "after_ms":  448.252
+                       },
+                       {
+                           "step":  32,
+                           "pattern":  "road_loop",
+                           "before_ms":  667.002,
+                           "after_ms":  350.614
+                       },
+                       {
+                           "step":  46,
+                           "pattern":  "road_extend",
+                           "before_ms":  434.779,
+                           "after_ms":  217.639
+                       },
+                       {
+                           "step":  58,
+                           "pattern":  "road_x",
+                           "before_ms":  553.109,
+                           "after_ms":  433.419
+                       }
+                   ]
+}

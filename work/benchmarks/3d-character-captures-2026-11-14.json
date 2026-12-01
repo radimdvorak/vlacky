@@ -1,0 +1,389 @@
+{
+	"method": "One frozen world; same cameras for old model and three fixed LODs; original game passengers and cargo owners; no textures or extra passes",
+	"records": [
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "spring-platform-legacy.png",
+			"lod": -1,
+			"scene": "platform",
+			"season": "spring",
+			"triangles": {
+				"person": 396,
+				"rabbit": 768
+			},
+			"world_sha256": "f8dbdfff233f44f8caa64a5099b8065ea22adaf2c36c45267df6c8a0d0c86ca6"
+		},
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "spring-platform-lod0.png",
+			"lod": 0,
+			"scene": "platform",
+			"season": "spring",
+			"triangles": {
+				"person": 1944,
+				"rabbit": 2184
+			},
+			"world_sha256": "f8dbdfff233f44f8caa64a5099b8065ea22adaf2c36c45267df6c8a0d0c86ca6"
+		},
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "spring-platform-lod1.png",
+			"lod": 1,
+			"scene": "platform",
+			"season": "spring",
+			"triangles": {
+				"person": 376,
+				"rabbit": 560
+			},
+			"world_sha256": "f8dbdfff233f44f8caa64a5099b8065ea22adaf2c36c45267df6c8a0d0c86ca6"
+		},
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "spring-platform-lod2.png",
+			"lod": 2,
+			"scene": "platform",
+			"season": "spring",
+			"triangles": {
+				"person": 60,
+				"rabbit": 96
+			},
+			"world_sha256": "f8dbdfff233f44f8caa64a5099b8065ea22adaf2c36c45267df6c8a0d0c86ca6"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "spring-wagon-legacy.png",
+			"lod": -1,
+			"scene": "wagon",
+			"season": "spring",
+			"triangles": {
+				"person": 396,
+				"rabbit": 768
+			},
+			"world_sha256": "f8dbdfff233f44f8caa64a5099b8065ea22adaf2c36c45267df6c8a0d0c86ca6"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "spring-wagon-lod0.png",
+			"lod": 0,
+			"scene": "wagon",
+			"season": "spring",
+			"triangles": {
+				"person": 1944,
+				"rabbit": 2184
+			},
+			"world_sha256": "f8dbdfff233f44f8caa64a5099b8065ea22adaf2c36c45267df6c8a0d0c86ca6"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "spring-wagon-lod1.png",
+			"lod": 1,
+			"scene": "wagon",
+			"season": "spring",
+			"triangles": {
+				"person": 376,
+				"rabbit": 560
+			},
+			"world_sha256": "f8dbdfff233f44f8caa64a5099b8065ea22adaf2c36c45267df6c8a0d0c86ca6"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "spring-wagon-lod2.png",
+			"lod": 2,
+			"scene": "wagon",
+			"season": "spring",
+			"triangles": {
+				"person": 60,
+				"rabbit": 96
+			},
+			"world_sha256": "f8dbdfff233f44f8caa64a5099b8065ea22adaf2c36c45267df6c8a0d0c86ca6"
+		},
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "summer-platform-legacy.png",
+			"lod": -1,
+			"scene": "platform",
+			"season": "summer",
+			"triangles": {
+				"person": 396,
+				"rabbit": 768
+			},
+			"world_sha256": "90717f228e85d1233e1f9be00b05ccd318d709842a88dee0a80acec5d0c5ecb9"
+		},
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "summer-platform-lod0.png",
+			"lod": 0,
+			"scene": "platform",
+			"season": "summer",
+			"triangles": {
+				"person": 1944,
+				"rabbit": 2184
+			},
+			"world_sha256": "90717f228e85d1233e1f9be00b05ccd318d709842a88dee0a80acec5d0c5ecb9"
+		},
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "summer-platform-lod1.png",
+			"lod": 1,
+			"scene": "platform",
+			"season": "summer",
+			"triangles": {
+				"person": 376,
+				"rabbit": 560
+			},
+			"world_sha256": "90717f228e85d1233e1f9be00b05ccd318d709842a88dee0a80acec5d0c5ecb9"
+		},
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "summer-platform-lod2.png",
+			"lod": 2,
+			"scene": "platform",
+			"season": "summer",
+			"triangles": {
+				"person": 60,
+				"rabbit": 96
+			},
+			"world_sha256": "90717f228e85d1233e1f9be00b05ccd318d709842a88dee0a80acec5d0c5ecb9"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "summer-wagon-legacy.png",
+			"lod": -1,
+			"scene": "wagon",
+			"season": "summer",
+			"triangles": {
+				"person": 396,
+				"rabbit": 768
+			},
+			"world_sha256": "90717f228e85d1233e1f9be00b05ccd318d709842a88dee0a80acec5d0c5ecb9"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "summer-wagon-lod0.png",
+			"lod": 0,
+			"scene": "wagon",
+			"season": "summer",
+			"triangles": {
+				"person": 1944,
+				"rabbit": 2184
+			},
+			"world_sha256": "90717f228e85d1233e1f9be00b05ccd318d709842a88dee0a80acec5d0c5ecb9"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "summer-wagon-lod1.png",
+			"lod": 1,
+			"scene": "wagon",
+			"season": "summer",
+			"triangles": {
+				"person": 376,
+				"rabbit": 560
+			},
+			"world_sha256": "90717f228e85d1233e1f9be00b05ccd318d709842a88dee0a80acec5d0c5ecb9"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "summer-wagon-lod2.png",
+			"lod": 2,
+			"scene": "wagon",
+			"season": "summer",
+			"triangles": {
+				"person": 60,
+				"rabbit": 96
+			},
+			"world_sha256": "90717f228e85d1233e1f9be00b05ccd318d709842a88dee0a80acec5d0c5ecb9"
+		},
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "autumn-platform-legacy.png",
+			"lod": -1,
+			"scene": "platform",
+			"season": "autumn",
+			"triangles": {
+				"person": 396,
+				"rabbit": 768
+			},
+			"world_sha256": "a9981f0e37af7dec9ea89bdf57fc4e02acdbfceb7ae3b48a0e1105da33d97af5"
+		},
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "autumn-platform-lod0.png",
+			"lod": 0,
+			"scene": "platform",
+			"season": "autumn",
+			"triangles": {
+				"person": 1944,
+				"rabbit": 2184
+			},
+			"world_sha256": "a9981f0e37af7dec9ea89bdf57fc4e02acdbfceb7ae3b48a0e1105da33d97af5"
+		},
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "autumn-platform-lod1.png",
+			"lod": 1,
+			"scene": "platform",
+			"season": "autumn",
+			"triangles": {
+				"person": 376,
+				"rabbit": 560
+			},
+			"world_sha256": "a9981f0e37af7dec9ea89bdf57fc4e02acdbfceb7ae3b48a0e1105da33d97af5"
+		},
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "autumn-platform-lod2.png",
+			"lod": 2,
+			"scene": "platform",
+			"season": "autumn",
+			"triangles": {
+				"person": 60,
+				"rabbit": 96
+			},
+			"world_sha256": "a9981f0e37af7dec9ea89bdf57fc4e02acdbfceb7ae3b48a0e1105da33d97af5"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "autumn-wagon-legacy.png",
+			"lod": -1,
+			"scene": "wagon",
+			"season": "autumn",
+			"triangles": {
+				"person": 396,
+				"rabbit": 768
+			},
+			"world_sha256": "a9981f0e37af7dec9ea89bdf57fc4e02acdbfceb7ae3b48a0e1105da33d97af5"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "autumn-wagon-lod0.png",
+			"lod": 0,
+			"scene": "wagon",
+			"season": "autumn",
+			"triangles": {
+				"person": 1944,
+				"rabbit": 2184
+			},
+			"world_sha256": "a9981f0e37af7dec9ea89bdf57fc4e02acdbfceb7ae3b48a0e1105da33d97af5"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "autumn-wagon-lod1.png",
+			"lod": 1,
+			"scene": "wagon",
+			"season": "autumn",
+			"triangles": {
+				"person": 376,
+				"rabbit": 560
+			},
+			"world_sha256": "a9981f0e37af7dec9ea89bdf57fc4e02acdbfceb7ae3b48a0e1105da33d97af5"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "autumn-wagon-lod2.png",
+			"lod": 2,
+			"scene": "wagon",
+			"season": "autumn",
+			"triangles": {
+				"person": 60,
+				"rabbit": 96
+			},
+			"world_sha256": "a9981f0e37af7dec9ea89bdf57fc4e02acdbfceb7ae3b48a0e1105da33d97af5"
+		},
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "winter-platform-legacy.png",
+			"lod": -1,
+			"scene": "platform",
+			"season": "winter",
+			"triangles": {
+				"person": 396,
+				"rabbit": 768
+			},
+			"world_sha256": "8e58d7f3309618a5695a51021e57219fdb4443e0af2c0b18dbb5e99ea5a4ebc6"
+		},
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "winter-platform-lod0.png",
+			"lod": 0,
+			"scene": "platform",
+			"season": "winter",
+			"triangles": {
+				"person": 1944,
+				"rabbit": 2184
+			},
+			"world_sha256": "8e58d7f3309618a5695a51021e57219fdb4443e0af2c0b18dbb5e99ea5a4ebc6"
+		},
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "winter-platform-lod1.png",
+			"lod": 1,
+			"scene": "platform",
+			"season": "winter",
+			"triangles": {
+				"person": 376,
+				"rabbit": 560
+			},
+			"world_sha256": "8e58d7f3309618a5695a51021e57219fdb4443e0af2c0b18dbb5e99ea5a4ebc6"
+		},
+		{
+			"camera": "[Transform3D(0.9235916, -0.1317526, 0.36002755, 0, 0.93909323, 0.34366253, -0.38337785, -0.31740382, 0.86733866, 10.5, 1.4499999, 11.549999), 50.0, Vector2i(1280, 800)]",
+			"file": "winter-platform-lod2.png",
+			"lod": 2,
+			"scene": "platform",
+			"season": "winter",
+			"triangles": {
+				"person": 60,
+				"rabbit": 96
+			},
+			"world_sha256": "8e58d7f3309618a5695a51021e57219fdb4443e0af2c0b18dbb5e99ea5a4ebc6"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "winter-wagon-legacy.png",
+			"lod": -1,
+			"scene": "wagon",
+			"season": "winter",
+			"triangles": {
+				"person": 396,
+				"rabbit": 768
+			},
+			"world_sha256": "8e58d7f3309618a5695a51021e57219fdb4443e0af2c0b18dbb5e99ea5a4ebc6"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "winter-wagon-lod0.png",
+			"lod": 0,
+			"scene": "wagon",
+			"season": "winter",
+			"triangles": {
+				"person": 1944,
+				"rabbit": 2184
+			},
+			"world_sha256": "8e58d7f3309618a5695a51021e57219fdb4443e0af2c0b18dbb5e99ea5a4ebc6"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "winter-wagon-lod1.png",
+			"lod": 1,
+			"scene": "wagon",
+			"season": "winter",
+			"triangles": {
+				"person": 376,
+				"rabbit": 560
+			},
+			"world_sha256": "8e58d7f3309618a5695a51021e57219fdb4443e0af2c0b18dbb5e99ea5a4ebc6"
+		},
+		{
+			"camera": "[Transform3D(0.9550642, -0.096866556, 0.28012377, 0, 0.94508964, 0.3268112, -0.29639915, -0.31212565, 0.90262127, 18.979998, 1.98, 12.699999), 50.0, Vector2i(1280, 800)]",
+			"file": "winter-wagon-lod2.png",
+			"lod": 2,
+			"scene": "wagon",
+			"season": "winter",
+			"triangles": {
+				"person": 60,
+				"rabbit": 96
+			},
+			"world_sha256": "8e58d7f3309618a5695a51021e57219fdb4443e0af2c0b18dbb5e99ea5a4ebc6"
+		}
+	]
+}
