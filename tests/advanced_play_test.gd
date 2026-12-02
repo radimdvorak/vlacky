@@ -5050,30 +5050,45 @@ func _walkway_lake_guard() -> void:
 
 
 ## P1: an old saved world with a 100-million-unit stroke must find its crossings
-## and footbridges immediately, not scan the whole stroke.
+## and footbridges immediately, not scan the whole stroke. The first rebuild is
+## guarded by counts of its work, which do not depend on the speed of the machine.
 func _walkway_crossing_budgets() -> void:
 	await _fresh()
 	_world._roads.replace([PackedVector2Array([Vector2(100, -100), Vector2(100, 200)])])
 	_world._traffic.adopt_network()
 	_stroke([Vector2(200, 0), Vector2(200, 300)])
 	_world._streams.replace([PackedVector2Array([Vector2(300, 0), Vector2(300, 400)])])
-	var started := Time.get_ticks_msec()
-	_world._walkways.replace([PackedVector2Array([Vector2(0, 0), Vector2(100000000, 100000000)])])
-	var elapsed := Time.get_ticks_msec() - started
-	_check(elapsed < 3000, "An extreme saved footpath derives its crossings within the budget")
-	_check(_world._walkways.crossings.roads.size() == 1, "The extreme path finds its near zebra")
-	_check(_world._walkways.crossings.rails.size() == 1, "The extreme path finds its near board deck")
-	_check(_world._walkways.crossings.bridges.size() == 1, "The extreme path finds its near footbridge")
-	_check(_world._walkways.crossings.roads.size() <= 64 and _world._walkways.crossings.rails.size() <= 64 and _world._walkways.crossings.bridges.size() <= 32, "Crossing outputs stay under their fixed caps")
+	_replace_within_budget("extreme saved footpath", Vector2.ZERO, Vector2.ONE * 100000000.0, 25000, 16400)
+	var crossings: Dictionary = _world._walkways.crossings
+	_check(crossings.roads.size() == 1, "The extreme path finds its near zebra")
+	_check(crossings.rails.size() == 1, "The extreme path finds its near board deck")
+	_check(crossings.bridges.size() == 1, "The extreme path finds its near footbridge")
+	_check(crossings.roads.size() <= 64 and crossings.rails.size() <= 64 and crossings.bridges.size() <= 32, "Crossing outputs stay under their fixed caps")
 	# A long diagonal must reach a crossing at its far end, not exhaust the
 	# rectangular cell budget halfway.
 	await _fresh()
 	_world._roads.replace([PackedVector2Array([Vector2(100000, 99900), Vector2(100000, 100100)])])
 	_world._traffic.adopt_network()
-	var diagonal_started := Time.get_ticks_msec()
-	_world._walkways.replace([PackedVector2Array([Vector2(0, 0), Vector2(100000, 100000)])])
-	var diagonal_elapsed := Time.get_ticks_msec() - diagonal_started
-	_check(diagonal_elapsed < 3000 and _world._walkways.crossings.roads.size() == 1, "A long diagonal finds the crossing at its far end")
+	_replace_within_budget("long diagonal", Vector2.ZERO, Vector2(100000, 100000), 4800, 9000)
+	_check(_world._walkways.crossings.roads.size() == 1, "A long diagonal finds the crossing at its far end")
+
+
+## Replaces the footpaths by one stroke and checks the work of that first rebuild:
+## index steps and cells, graph nodes, cuts and intersection checks, and the part
+## of the stroke searched for crossings (a few cells around roads, rails and
+## water; a scan of the whole stroke would be thousands of times more).
+## The time limit is only a coarse backstop, far above any machine's normal time.
+func _replace_within_budget(subject: String, from: Vector2, to: Vector2, index_budget: int, node_budget: int) -> void:
+	var walks = _world._walkways
+	var started := Time.get_ticks_msec()
+	walks.replace([PackedVector2Array([from, to])])
+	var elapsed := Time.get_ticks_msec() - started
+	var steps := 0
+	for cells in walks._segment_cells_list: steps += cells.size()
+	_check(steps <= index_budget and walks._index_cells <= index_budget, "The index of the %s stays within its budget (%d steps, %d cells)" % [subject, steps, walks._index_cells])
+	_check(walks._nodes.size() <= node_budget and walks.graph_cuts <= node_budget and walks.graph_intersection_checks <= 100, "The graph of the %s stays within its budget (%d nodes, %d cuts, %d checks)" % [subject, walks._nodes.size(), walks.graph_cuts, walks.graph_intersection_checks])
+	_check(Walkways.Crossings.searched_cells <= 64 and Walkways.Crossings.searched_water <= 600.0, "Crossings of the %s are searched only near their obstacles (%d cells, %d units of water)" % [subject, Walkways.Crossings.searched_cells, Walkways.Crossings.searched_water])
+	_check(elapsed < 10000, "The first rebuild of the %s finishes (%d ms)" % [subject, elapsed])
 
 
 ## P2: a bus stop just behind a zebra must not pull the bus onto the stripes, and
@@ -5151,10 +5166,8 @@ func _walkway_zebra_priority() -> void:
 	await _fresh()
 	_world._roads.replace([PackedVector2Array([Vector2(100, 200), Vector2(100, 400)]), PackedVector2Array([Vector2(600000, 200), Vector2(600000, 400)])])
 	_world._traffic.adopt_network()
-	var remote_started := Time.get_ticks_msec()
-	_world._walkways.replace([PackedVector2Array([Vector2(0, 300), Vector2(600100, 300)])])
-	var remote_elapsed := Time.get_ticks_msec() - remote_started
-	_check(remote_elapsed < 3000 and _world._walkways.crossings.roads.size() == 2, "Two short roads far apart are found without scanning the empty distance")
+	_replace_within_budget("path between two distant roads", Vector2(0, 300), Vector2(600100, 300), 8300, 16400)
+	_check(_world._walkways.crossings.roads.size() == 2, "Two short roads far apart are both found")
 	# A bridge crossing the loop seam also has to hide a zebra at offset zero.
 	await _fresh()
 	var loop := PackedVector2Array([Vector2(300, 300), Vector2(900, 300), Vector2(900, 600), Vector2(300, 600), Vector2(300, 300)])

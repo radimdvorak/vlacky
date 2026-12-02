@@ -61,9 +61,17 @@ const ZEBRA_SPAN := (ZEBRA_COUNT - 1) * (ZEBRA_STRIPE + ZEBRA_GAP)
 const ZEBRA_HALF_ACROSS := 22.0
 
 
+## Search work of the last build(), for focused tests: cells walked along the
+## footpaths on roads and rails, and footpath length scanned for water.
+static var searched_cells := 0
+static var searched_water := 0.0
+
+
 ## Every derived crossing of `paths`: `roads` (zebra), `rails` (board crossing) and
 ## `bridges` (wooden footbridge over a stream).
 static func build(world, paths: Array, width: float) -> Dictionary:
+	searched_cells = 0
+	searched_water = 0.0
 	var roads := _road_crossings(world, paths, width)
 	var rails := _rail_crossings(world, paths, width, roads)
 	var bridges := _footbridges(world, paths, width)
@@ -80,7 +88,9 @@ static func _query_bucket(index: Dictionary, cell: float, a: Vector2, b: Vector2
 	if content.size.x <= 0.0 and content.size.y <= 0.0: return result
 	var seen_cells: Dictionary = {}
 	var count := 0
-	for base in _dda_cells(a, b, cell):
+	var walked := _dda_cells(a, b, cell)
+	searched_cells += walked.size()
+	for base in walked:
 		for dy in range(-1, 2):
 			for dx in range(-1, 2):
 				var key := Vector2i(base.x + dx, base.y + dy)
@@ -770,6 +780,7 @@ static func _footbridges(world, paths: Array, width: float) -> Array:
 				for point in piece: curve.add_point(point)
 				var span: float = curve.get_baked_length()
 				if span < 1.0: continue
+				searched_water += span
 				var intervals: Array = []
 				for wet in streams.footbridge_intervals(curve, span, (width + FOOTBRIDGE_EXTRA_WIDTH) * 0.5):
 					# A wet interval cut by the scan window cannot consume a full crossing.
