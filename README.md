@@ -138,6 +138,10 @@ Stačí Godot 4.7.2 a Windows exportní šablony; MSI se sestavuje pomocí souč
 
 Vznikne složka hry a sousední MSI i ZIP. Sestavení automaticky ověří exportované EXE, vykreslení a základní ovládání v izolovaném kolejišti; logy a snímek jsou v systémovém temp. Instalátor ukládá hru do `%LOCALAPPDATA%\Programs\Vlacky\`. Ověření instalace, aktualizace, odmítnutí starší verze a odinstalace spustí `tools/test-windows-installer.ps1 -SourceDirectory C:\vystup\Vlacky-0.11.2-windows-x64`; používá vlastní testovací identitu i dočasné složky a skutečné kolejiště neotevírá.
 
+### Sestavení na GitHubu
+
+Workflow [Sestavení desktopu](.github/workflows/build.yml) lze spustit ručně v Actions s verzí `x.y.z`. Pull requesty měnící sestavení používají testovací verzi `0.0.2`. V artefaktech běhu jsou po dobu 14 dnů nepodepsané Windows x64 ZIP a MSI a experimentální Linux x86_64 `tar.gz` (Compatibility/OpenGL). Windows obsahuje Sentry s hlášením ve výchozím stavu vypnutým. Linuxový balíček Sentry vynechává, protože sestavovací skript SDK připravuje nativní knihovny jen pro Windows a Android.
+
 ### Vydání
 
 Android APK, Windows MSI a ZIP, podepsané informace o aktualizaci obou platforem a kontrolní součty se publikují společně do veřejného [vlacky-releases](https://github.com/radimdvorak/vlacky-releases); zdrojový kód je ve veřejném repozitáři `radimdvorak/vlacky`.

@@ -54,10 +54,18 @@ $preset = [IO.File]::ReadAllText($presetPath)
 $preset = $preset -replace 'application/file_version="[^"]*"', "application/file_version=`"$Version.0`""
 $preset = $preset -replace 'application/product_version="[^"]*"', "application/product_version=`"$Version`""
 Write-Utf8 $presetPath $preset
+function Assert-GodotBuildLog([string]$Path) {
+    $lines = Get-Content -LiteralPath $Path -Encoding UTF8
+    $errors = @($lines -replace '\x1b\[[0-9;]*m', '' -match '^\s*(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))')
+    if ($errors.Count -gt 0) { throw ("Godot hlásí chyby v ${Path}:" + [Environment]::NewLine + ($errors -join [Environment]::NewLine)) }
+}
+$importLog = Join-Path $stage 'import.log'
+Invoke-Checked $Godot @('--headless', '--path', $stage, '--editor', '--import', '--log-file', $importLog) -Step 'Windows import'
+Assert-GodotBuildLog $importLog
 $log = Join-Path $stage 'export.log'
-Invoke-Checked $Godot @('--headless', '--path', $stage, '--editor', '--import', '--log-file', $log) -Step 'Windows import'
 $exe = Join-Path $output 'Vlacky.exe'
 Invoke-Checked $Godot @('--headless', '--path', $stage, '--log-file', $log, '--export-release', 'Windows', $exe) -Step 'Windows export'
+Assert-GodotBuildLog $log
 if (-not (Test-Path -LiteralPath $exe) -or -not (Test-Path -LiteralPath (Join-Path $output 'Vlacky.pck'))) { throw "Export Windows není úplný. Log: $log" }
 if ((Get-Item -LiteralPath $exe).VersionInfo.FileVersion -ne "$Version.0") { throw 'Windows EXE má nesprávnou verzi.' }
 & "$PSScriptRoot\windows-smoke.ps1" -Godot $Godot -Executable $exe -Version $Version
