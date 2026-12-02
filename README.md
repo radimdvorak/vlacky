@@ -140,7 +140,7 @@ Vznikne složka hry a sousední MSI i ZIP. Sestavení automaticky ověří expor
 
 ### Vydání
 
-Android APK, Windows MSI a ZIP, podepsané informace o aktualizaci obou platforem a kontrolní součty se publikují společně do veřejného [vlacky-releases](https://github.com/radimdvorak/vlacky-releases); zdrojový repozitář zůstává soukromý.
+Android APK, Windows MSI a ZIP, podepsané informace o aktualizaci obou platforem a kontrolní součty se publikují společně do veřejného [vlacky-releases](https://github.com/radimdvorak/vlacky-releases); zdrojový kód je ve veřejném repozitáři `radimdvorak/vlacky`.
 
 1. V [CHANGELOG.md](CHANGELOG.md) přesuň novinky z **Nevydáno** pod `## [x.y.z] – datum`.
 2. Pročisti `README.md` a `PLAN.md` podle [AGENTS.md](AGENTS.md) a commitni.
