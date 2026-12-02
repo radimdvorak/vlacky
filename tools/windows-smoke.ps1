@@ -106,6 +106,8 @@ try {
     $process.WaitForExit()
     $text = [IO.File]::ReadAllText((Join-Path $directory 'stdout.log')) + [IO.File]::ReadAllText((Join-Path $directory 'stderr.log'))
     if (Test-Path -LiteralPath $log) { $text += [IO.File]::ReadAllText($log) }
-    if ($process.ExitCode -ne 0 -or $text -notmatch 'WINDOWS_SMOKE_OK' -or $text -match '(?m)^(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))') { throw "Windows smoke selhal: $directory" }
+    if ($process.ExitCode -ne 0 -or $text -notmatch 'WINDOWS_SMOKE_OK' -or $text -match '(?m)^(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))') {
+        throw "Windows smoke selhal (kód $($process.ExitCode)): $directory`n$text"
+    }
     Write-Output "Windows smoke prošel (render, vstup, vlak, verze $Version): $directory"
 } finally { $process.Dispose() }

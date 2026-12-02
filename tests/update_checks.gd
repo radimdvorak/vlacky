@@ -156,6 +156,15 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	updater._dismiss()
 	updater.state = "idle"
 	updater.native = null
+	updater.platform = "Linux"
+	requests_before = requested.size()
+	updater._last_check -= Updater.INTERVAL
+	updater.resumed()
+	updater.check(false)
+	updater.show_updates()
+	check.call(requested.size() == requests_before and updater.state == "idle", "Linux never requests the Android or Windows update feed")
+	check.call(updater.panel.opened and not updater.panel._primary.visible and not world._toolbar._reset.update_available, "Linux gives release information without offering an installer")
+	updater._dismiss()
 	updater.platform = "Windows"
 	# The simulated desktop must stay older than its offer across project releases.
 	var installed_config: Dictionary = updater.config

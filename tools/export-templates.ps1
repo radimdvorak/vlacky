@@ -1,7 +1,8 @@
 ﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
-    [ValidateSet('Android', 'Windows')][string[]]$Platform = @('Android', 'Windows')
+    [ValidateSet('Android', 'Windows')][string[]]$Platform = @('Android', 'Windows'),
+    [ValidatePattern('\A[0-9a-fA-F]{128}\z')][string]$Sha512
 )
 $ErrorActionPreference = 'Stop'
 $cache = Join-Path ([IO.Path]::GetTempPath()) 'vlacky-android-setup'
@@ -11,6 +12,9 @@ $archivePath = Join-Path $cache $name
 if (-not (Test-Path -LiteralPath $archivePath)) {
     & gh release download "$Version-stable" --repo godotengine/godot-builds --pattern $name --dir $cache
     if ($LASTEXITCODE) { throw 'Stažení šablon selhalo.' }
+}
+if ($Sha512 -and (Get-FileHash -LiteralPath $archivePath -Algorithm SHA512).Hash -ne $Sha512) {
+    throw "Exportní šablony: nesouhlasí SHA-512 ($archivePath)."
 }
 $required = @()
 if ('Android' -in $Platform) { $required += @('android_source.zip', 'android_debug.apk', 'android_release.apk') }
