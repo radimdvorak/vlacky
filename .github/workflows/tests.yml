@@ -50,8 +50,18 @@ jobs:
         shell: powershell
         timeout-minutes: 10
         run: |
-          & $env:GODOT_CONSOLE --headless --path . --import
-          if ($LASTEXITCODE -ne 0) { throw "Import skončil kódem $LASTEXITCODE." }
+          $log = Join-Path $env:RUNNER_TEMP 'godot-import'
+          $process = Start-Process -FilePath $env:GODOT_CONSOLE -ArgumentList '--headless', '--path', '.', '--import' -NoNewWindow -Wait -PassThru -RedirectStandardOutput "$log.out" -RedirectStandardError "$log.err"
+          $lines = @(Get-Content -LiteralPath "$log.out", "$log.err" -Encoding UTF8)
+          $lines | Write-Output
+          if ($process.ExitCode -ne 0) { throw "Import skončil kódem $($process.ExitCode)." }
+          # Godot exits with 0 even when an asset or a script fails to load, so read the log.
+          # As in tests/run.ps1, only a missing root certificate store is tolerated.
+          $errors = @($lines -replace '\x1b\[[0-9;]*m', '' -match '^\s*(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))')
+          if ($errors.Count -gt 0) {
+              $errors | Write-Output
+              throw "Import hlásí chyby: $($errors.Count)."
+          }
 
       - name: Testy (Full)
         shell: powershell
