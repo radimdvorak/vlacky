@@ -122,6 +122,9 @@ try {
             & "$PSScriptRoot\release-ci.ps1" -Step Publish -Version $Version -SourceCommit $commit -InputDirectory $signed -Rehearsal -PublicKey $keys.good.Public -Publish:$Publish
         }
         $previousToken = $env:GH_TOKEN
+        # Pretend publishing must not appear in the summary of a real run.
+        $previousSummary = $env:GITHUB_STEP_SUMMARY
+        $env:GITHUB_STEP_SUMMARY = $null
         try {
             Reset-FakeGitHub
             Invoke-TestPublish
@@ -145,7 +148,7 @@ try {
             Add-Content -LiteralPath "$signed\latest.json" -Value ' '
             Assert-Rejected { Invoke-TestPublish } 'SHA256SUMS*' 'Changed files must be refused before upload.'
             Assert-Release ($fakeGitHub.Calls.Count -eq 0) 'Refused files must never reach GitHub.'
-        } finally { $env:GH_TOKEN = $previousToken }
+        } finally { $env:GH_TOKEN = $previousToken; $env:GITHUB_STEP_SUMMARY = $previousSummary }
     }
 } finally {
     Remove-Item Function:\gh -ErrorAction SilentlyContinue

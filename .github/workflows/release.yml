@@ -59,12 +59,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Jen z větve main
-        if: github.event_name != 'pull_request'
-        run: |
-          if ($env:GITHUB_REF -cne 'refs/heads/main') { throw 'Vydávat lze jen z větve main.' }
-
-      - name: Ověřit verzi, novinky a dosavadní vydání
+      - name: Ověřit větev, verzi, novinky a dosavadní vydání
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -337,5 +332,3 @@ jobs:
           # Anything but an explicit false keeps the draft.
           $publish = $env:DRAFT_ONLY -ceq 'false'
           .\tools\release-ci.ps1 -Step Publish -Version $env:RELEASE_VERSION -SourceCommit $env:GITHUB_SHA -InputDirectory (Join-Path $env:RUNNER_TEMP 'vlacky-release') -Publish:$publish
-          $state = if ($publish) { 'zveřejněno' } else { 'draft (zveřejněte ho ručně na GitHubu)' }
-          "Vláčky $($env:RELEASE_VERSION): $state — https://github.com/radimdvorak/vlacky-releases/releases" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append

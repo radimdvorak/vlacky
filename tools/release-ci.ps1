@@ -58,6 +58,7 @@ function Get-RequiredFile([string]$Directory, [string]$Name) {
 if ($Step -eq 'Check') {
     $null = Get-RepositoryInfo
     if (-not $Rehearsal) {
+        if ($env:GITHUB_ACTIONS -and $env:GITHUB_REF -cne 'refs/heads/main') { throw 'Vydávat lze jen z větve main.' }
         $null = Get-Notes
         Assert-NewerThanReleases $repository $code
     }
@@ -161,3 +162,8 @@ catch { throw "$($_.Exception.Message) Zbyl-li draft v$Version z dřívějšího
 $work = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-publish-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 Publish-GitHubRelease -Repository $repository -Version $Version -WorkDirectory $work -Artifacts ($artifacts + $checksums) -Notes $feed.notes -Commit $SourceCommit -DraftOnly:(-not $Publish)
+# Written here, not in the workflow: Windows PowerShell garbles Czech in inline run blocks.
+if ($env:GITHUB_STEP_SUMMARY) {
+    $state = if ($Publish) { 'zveřejněno' } else { 'draft (zveřejněte ho ručně na GitHubu)' }
+    [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "Vláčky ${Version}: $state — https://github.com/$repository/releases`n", [Text.UTF8Encoding]::new($false))
+}
