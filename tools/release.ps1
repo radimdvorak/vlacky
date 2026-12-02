@@ -90,7 +90,7 @@ try {
     $apk = Join-Path $directory $apkName
     Invoke-TimedStep 'Android build' { & "$PSScriptRoot\android.ps1" -Release -Version $Version -Godot $Godot -Jdk $Jdk -Sdk $Sdk -Output $apk }
     $feedPath = Join-Path $directory 'latest.json'
-    Write-UpdateFeed $feedPath $Version $repo $config.package $apk "$windowsMsi" $notes
+    Write-UpdateFeed $feedPath $Version $repo $config.package $apk "$windowsMsi" "$windowsZip" $sourceCommit $notes
     Write-FeedSignature $feedPath (Join-Path (Get-SigningDirectory) 'feed.private.pem') "$projectRoot\updates\release_public.pem"
     $commit = $sourceCommit
     Write-Utf8 (Join-Path $directory 'source-commit.txt') $commit

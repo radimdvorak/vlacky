@@ -9,28 +9,41 @@ function Assert-ReleaseChangelog([string]$Changelog, [string]$Version) {
     return $notes
 }
 
-# Never replace a published release or advertise a downgrade. Drafts count when the token sees them.
-function Assert-NewerThanReleases([string]$Repository, [int]$Code) {
+# All releases the token sees; drafts only with write access.
+function Get-Releases([string]$Repository) {
     $existingJson = & gh api "repos/$Repository/releases" --paginate --slurp
     if ($LASTEXITCODE) { throw 'Nelze ověřit dosavadní vydání.' }
     foreach ($page in ($existingJson | ConvertFrom-Json)) {
-        foreach ($existing in $page) {
-            if ($existing.tag_name -match '^v\d+\.\d+\.\d+$' -and (Get-ReleaseCode $existing.tag_name.Substring(1)) -ge $Code) { throw 'Verze musí být vyšší než všechna dosavadní vydání.' }
-        }
+        foreach ($existing in $page) { $existing }
     }
 }
 
-function Write-UpdateFeed([string]$Path, [string]$Version, [string]$Repository, [string]$Package, [string]$Apk, [string]$Msi, [string]$Notes) {
+# Never replace a published release or advertise a downgrade. Drafts count unless -PublishedOnly.
+function Assert-NewerThanReleases([string]$Repository, [int]$Code, [switch]$PublishedOnly) {
+    foreach ($existing in @(Get-Releases $Repository)) {
+        if ($PublishedOnly -and $existing.draft) { continue }
+        if ($existing.tag_name -match '^v\d+\.\d+\.\d+$' -and (Get-ReleaseCode $existing.tag_name.Substring(1)) -ge $Code) { throw 'Verze musí být vyšší než všechna dosavadní vydání.' }
+    }
+}
+
+# windows_zip and source_commit are ignored by the game; they let a draft be verified later
+# against the signature, not only against the unsigned SHA256SUMS.txt.
+function Write-UpdateFeed([string]$Path, [string]$Version, [string]$Repository, [string]$Package, [string]$Apk, [string]$Msi, [string]$Zip, [string]$Commit, [string]$Notes) {
     $apkName = "Vlacky-$Version.apk"
     $feed = [ordered]@{version=$Version; version_code=(Get-ReleaseCode $Version); package=$Package; url="https://github.com/$Repository/releases/download/v$Version/$apkName"; size=(Get-Item -LiteralPath $Apk).Length; sha256=(Get-FileHash -LiteralPath $Apk -Algorithm SHA256).Hash.ToLowerInvariant(); notes=$Notes}
     if ($Msi) { $feed['windows'] = Get-WindowsUpdateArtifact $Msi $Version $Repository }
+    if ($Zip) { $feed['windows_zip'] = [ordered]@{url="https://github.com/$Repository/releases/download/v$Version/$([IO.Path]::GetFileName($Zip))"; size=(Get-Item -LiteralPath $Zip).Length; sha256=(Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash.ToLowerInvariant()} }
+    $feed['source_commit'] = $Commit
     Write-Utf8 $Path ($feed | ConvertTo-Json)
 }
 
 function Test-FeedSignature([string]$FeedPath, [string]$PublicKey) {
     $signaturePath = "$FeedPath.sig.bin"
     try {
-        [IO.File]::WriteAllBytes($signaturePath, [Convert]::FromBase64String([IO.File]::ReadAllText("$FeedPath.sig").Trim()))
+        $bytes = [Convert]::FromBase64String([IO.File]::ReadAllText("$FeedPath.sig").Trim())
+        # openssl ignores bytes after the signature, the game rejects them (RSA 3072 = 384 bytes).
+        if ($bytes.Length -ne 384) { throw 'Podpis manifestu nemá délku klíče RSA 3072.' }
+        [IO.File]::WriteAllBytes($signaturePath, $bytes)
         Invoke-Checked 'openssl' @('dgst','-sha256','-verify',$PublicKey,'-signature',$signaturePath,$FeedPath) -Step 'Verify update signature'
     } finally { if (Test-Path -LiteralPath $signaturePath) { Remove-Item -LiteralPath $signaturePath } }
 }

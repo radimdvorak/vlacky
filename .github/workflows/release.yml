@@ -1,16 +1,24 @@
 name: Vydání
 
-# Dispatch from main publishes; a pull request only rehearses with throwaway keys.
+# Dispatch from main publishes (build) or finishes an existing draft (publish-draft);
+# a pull request only rehearses with throwaway keys.
 # Setup, secrets and recovery: work/release-actions.md
 on:
   workflow_dispatch:
     inputs:
+      action:
+        description: build = nové vydání, publish-draft = ověřit a zveřejnit existující draft
+        type: choice
+        options:
+          - build
+          - publish-draft
+        default: build
       version:
-        description: Verze x.y.z (její část už je v CHANGELOG.md na main)
+        description: Verze x.y.z (pro build už je její část v CHANGELOG.md na main)
         required: true
         type: string
       draft_only:
-        description: Jen draft (nic nezveřejnit)
+        description: Pro build - jen draft (nic nezveřejnit)
         type: boolean
         default: true
   pull_request:
@@ -25,6 +33,7 @@ on:
       - 'tools/android*/**'
       - 'tools/build-android-plugin.ps1'
       - 'tools/export-templates.ps1'
+      - 'tools/gradle-verification*'
       - 'tools/release*.ps1'
       - 'tools/sentry-sdk.ps1'
       - 'tools/test-*.ps1'
@@ -49,6 +58,7 @@ env:
 jobs:
   check:
     name: Kontrola verze
+    if: github.event_name == 'pull_request' || inputs.action != 'publish-draft'
     runs-on: windows-latest
     timeout-minutes: 10
     defaults:
@@ -84,6 +94,10 @@ jobs:
   build-windows:
     name: Sestavit Windows (bez klíčů)
     needs: tests
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      msi_sha256: ${{ steps.hashes.outputs.msi }}
+      zip_sha256: ${{ steps.hashes.outputs.zip }}
     runs-on: windows-latest
     timeout-minutes: 40
     defaults:
@@ -145,6 +159,15 @@ jobs:
           $output = Join-Path $env:RUNNER_TEMP "vlacky-artifacts\Vlacky-$env:RELEASE_VERSION-windows-x64"
           .\tools\windows.ps1 -Version $env:RELEASE_VERSION -OutputDirectory $output
 
+      # Right after the build; the signing job accepts only these bytes.
+      - name: Otisky pro podpisový job
+        id: hashes
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP "vlacky-artifacts\Vlacky-$env:RELEASE_VERSION-windows-x64"
+          foreach ($kind in 'msi', 'zip') {
+              "$kind=$((Get-FileHash -LiteralPath "$base.$kind").Hash.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          }
+
       - name: Vyzkoušet instalátor
         timeout-minutes: 8
         run: |
@@ -154,6 +177,7 @@ jobs:
           .\tools\test-windows-installer.ps1 -SourceDirectory $output
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
           name: release-windows
           path: |
@@ -181,6 +205,9 @@ jobs:
   build-android:
     name: Sestavit Android APK (bez klíčů)
     needs: tests
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      apk_sha256: ${{ steps.hashes.outputs.apk }}
     runs-on: windows-latest
     timeout-minutes: 40
     defaults:
@@ -225,6 +252,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Stažení knihovny Godotu selhalo.' }
           if ((Get-FileHash -LiteralPath (Join-Path $directory $name) -Algorithm SHA512).Hash -ne $env:GODOT_AAR_SHA512) { throw 'Knihovna Godotu: nesouhlasí SHA-512.' }
 
+      # -Unsigned enforces the Maven checksums in tools/gradle-verification-metadata.xml.
       - name: Sestavit nepodepsané APK
         timeout-minutes: 25
         run: |
@@ -233,7 +261,14 @@ jobs:
           $output = Join-Path $env:RUNNER_TEMP "vlacky-artifacts\Vlacky-$env:RELEASE_VERSION-unsigned.apk"
           .\tools\android.ps1 -Release -Unsigned -Version $env:RELEASE_VERSION -Jdk $env:JAVA_HOME_17_X64 -Sdk $env:ANDROID_HOME -Output $output
 
+      - name: Otisk pro podpisový job
+        id: hashes
+        run: |
+          $apk = Join-Path $env:RUNNER_TEMP "vlacky-artifacts\Vlacky-$env:RELEASE_VERSION-unsigned.apk"
+          "apk=$((Get-FileHash -LiteralPath $apk).Hash.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
           name: release-android
           path: ${{ runner.temp }}/vlacky-artifacts/*-unsigned.apk
@@ -265,26 +300,31 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-android
+          artifact-ids: ${{ needs.build-android.outputs.artifact_id }}
           path: ${{ runner.temp }}/vlacky-build/android
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-windows
+          artifact-ids: ${{ needs.build-windows.outputs.artifact_id }}
           path: ${{ runner.temp }}/vlacky-build/windows
 
       # Signs with generated keys; gh is replaced inside the script, nothing leaves the runner.
       - name: Podpis a publikace nanečisto
         timeout-minutes: 8
+        env:
+          APK_SHA256: ${{ needs.build-android.outputs.apk_sha256 }}
+          MSI_SHA256: ${{ needs.build-windows.outputs.msi_sha256 }}
+          ZIP_SHA256: ${{ needs.build-windows.outputs.zip_sha256 }}
         run: |
           $env:TEMP = $env:RUNNER_TEMP
           $env:TMP = $env:RUNNER_TEMP
-          .\tools\test-release.ps1 -BuildDirectory (Join-Path $env:RUNNER_TEMP 'vlacky-build') -Version $env:RELEASE_VERSION
+          if (-not $env:APK_SHA256 -or -not $env:MSI_SHA256 -or -not $env:ZIP_SHA256) { throw 'Build job outputs are missing.' }
+          .\tools\test-release.ps1 -BuildDirectory (Join-Path $env:RUNNER_TEMP 'vlacky-build') -Version $env:RELEASE_VERSION -ApkSha256 $env:APK_SHA256 -MsiSha256 $env:MSI_SHA256 -ZipSha256 $env:ZIP_SHA256
 
   # The only job with the keys. Nothing is built or installed here: preinstalled apksigner,
   # openssl and gh, two GitHub actions and the scripts of this commit.
   publish:
     name: Podepsat a publikovat
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action == 'build'
     needs: [build-windows, build-android]
     runs-on: windows-latest
     environment: release
@@ -298,11 +338,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-android
+          artifact-ids: ${{ needs.build-android.outputs.artifact_id }}
           path: ${{ runner.temp }}/vlacky-build/android
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-windows
+          artifact-ids: ${{ needs.build-windows.outputs.artifact_id }}
           path: ${{ runner.temp }}/vlacky-build/windows
 
       - name: Podepsat APK a manifest
@@ -311,10 +351,13 @@ jobs:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           FEED_PRIVATE_KEY: ${{ secrets.FEED_PRIVATE_KEY }}
+          APK_SHA256: ${{ needs.build-android.outputs.apk_sha256 }}
+          MSI_SHA256: ${{ needs.build-windows.outputs.msi_sha256 }}
+          ZIP_SHA256: ${{ needs.build-windows.outputs.zip_sha256 }}
         run: |
           $env:TEMP = $env:RUNNER_TEMP
           $env:TMP = $env:RUNNER_TEMP
-          .\tools\release-ci.ps1 -Step Sign -Version $env:RELEASE_VERSION -SourceCommit $env:GITHUB_SHA -InputDirectory (Join-Path $env:RUNNER_TEMP 'vlacky-build') -OutputDirectory (Join-Path $env:RUNNER_TEMP 'vlacky-release')
+          .\tools\release-ci.ps1 -Step Sign -Version $env:RELEASE_VERSION -SourceCommit $env:GITHUB_SHA -InputDirectory (Join-Path $env:RUNNER_TEMP 'vlacky-build') -OutputDirectory (Join-Path $env:RUNNER_TEMP 'vlacky-release') -ApkSha256 $env:APK_SHA256 -MsiSha256 $env:MSI_SHA256 -ZipSha256 $env:ZIP_SHA256
 
       - name: Smazat dočasné klíče
         if: always()
@@ -332,3 +375,28 @@ jobs:
           # Anything but an explicit false keeps the draft.
           $publish = $env:DRAFT_ONLY -ceq 'false'
           .\tools\release-ci.ps1 -Step Publish -Version $env:RELEASE_VERSION -SourceCommit $env:GITHUB_SHA -InputDirectory (Join-Path $env:RUNNER_TEMP 'vlacky-release') -Publish:$publish
+
+  # Finishes a draft without rebuilding; needs only the publishing token. The script checks that
+  # the version is above every published release and that all seven files follow from the signed
+  # manifest, so "latest" cannot move back.
+  publish-draft:
+    name: Ověřit a zveřejnit draft
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action == 'publish-draft'
+    runs-on: windows-latest
+    environment: release
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ověřit a zveřejnit
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          .\tools\release-ci.ps1 -Step PublishDraft -Version $env:RELEASE_VERSION

@@ -9,6 +9,8 @@ param(
     [string]$Version, [string]$SentryDsn = $env:SENTRY_DSN,
     # CI builds the release APK without any key; apksigner signs it afterwards.
     [switch]$Unsigned,
+    # Only for tools/gradle-verification.ps1: record dependency checksums instead of enforcing them.
+    [switch]$WriteGradleVerification,
     [string]$Output = (Join-Path ([IO.Path]::GetTempPath()) 'vlacky-android\vlacky.apk')
 )
 . "$PSScriptRoot\android-common.ps1"
@@ -86,6 +88,20 @@ Write-Utf8 $gradleProperties ($gradleText + "`norg.gradle.daemon=false`norg.grad
 if ($env:GRADLE_DISTRIBUTION_SHA256) {
     $wrapper = Join-Path $androidBuild 'gradle\wrapper\gradle-wrapper.properties'
     Write-Utf8 $wrapper ([IO.File]::ReadAllText($wrapper) + "`ndistributionSha256Sum=$($env:GRADLE_DISTRIBUTION_SHA256)`n")
+}
+# The APK that gets the production signature is built only from Maven artifacts with known
+# checksums (Gradle Dependency Verification). Local signed and debug builds are not affected.
+$verificationSource = Join-Path $PSScriptRoot 'gradle-verification-metadata.xml'
+$verificationTarget = Join-Path $androidBuild 'gradle\verification-metadata.xml'
+if ($WriteGradleVerification) {
+    if (-not $Unsigned) { throw 'WriteGradleVerification vyžaduje -Release -Unsigned.' }
+    $gradlew = Join-Path $androidBuild 'gradlew.bat'
+    $launcher = [IO.File]::ReadAllText($gradlew)
+    $patched = $launcher.Replace('org.gradle.wrapper.GradleWrapperMain %*', 'org.gradle.wrapper.GradleWrapperMain %* --write-verification-metadata sha256')
+    if ($patched -eq $launcher) { throw 'Neznámý tvar gradlew.bat; upravte zápis kontrolních součtů.' }
+    Write-Utf8 $gradlew $patched
+} elseif ($Unsigned) {
+    Copy-Item -LiteralPath $verificationSource -Destination $verificationTarget
 }
 & "$PSScriptRoot\build-android-plugin.ps1" -Tools $tools -Destination (Join-Path $stage 'addons\android_updates\bin\updates.aar')
 & "$PSScriptRoot\sentry-sdk.ps1" -Destination $stage -Dsn $SentryDsn
@@ -180,6 +196,7 @@ try {
     $mode = if ($Release) { '--export-release' } else { '--export-debug' }
     Invoke-Checked $tools.Godot @('--headless','--path',$stage,'--log-file',$log,$mode,'Android',$outPath) -Step 'Android export'
     if (-not (Test-Path -LiteralPath $outPath)) { throw "Export nevytvořil APK. Log: $log" }
+    if ($WriteGradleVerification) { Copy-Item -LiteralPath $verificationTarget -Destination $verificationSource -Force }
     if (-not $Unsigned) { Invoke-Checked (Join-Path $tools.BuildTools 'apksigner.bat') @('verify','--verbose',$outPath) }
     Write-Output ('APK: {0} ({1:N1} MB), verze {2}, kód {3}' -f $outPath, ((Get-Item -LiteralPath $outPath).Length / 1MB), $Version, $versionCode)
     $completed = $true

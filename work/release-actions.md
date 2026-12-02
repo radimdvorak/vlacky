@@ -6,12 +6,14 @@ Workflow [Vydání](../.github/workflows/release.yml) dělá totéž co místní
 
 1. **Kontrola verze** (jen `main`): formát, část v `CHANGELOG.md`, prázdné Nevydáno, vyšší než všechna vydání.
 2. **Testy** (`tests.yml`).
-3. **Sestavení bez klíčů:** Windows ZIP a MSI s testem instalátoru; Android APK nepodepsané. Gradle, Maven a pluginy běží jen tady.
-4. **Podepsat a publikovat:** jediný job s prostředím `release`, spustí se až po schválení. `apksigner` APK podepíše a porovná otisk certifikátu s dosavadním (konstanta v `tools/release-ci.ps1`), `openssl` podepíše `latest.json` a ověří ho proti `updates/release_public.pem`, soubory se nahrají do draftu, stáhnou zpět, porovnají a teprve potom případně zveřejní.
+3. **Sestavení bez klíčů:** Windows ZIP a MSI s testem instalátoru; Android APK nepodepsané, s Maven závislostmi ověřenými podle `tools/gradle-verification-metadata.xml`. Gradle, Maven a pluginy běží jen tady. Každý build job předá ID svého artefaktu a SHA-256 souborů jako své výstupy.
+4. **Podepsat a publikovat:** jediný job, který dostane klíče; má prostředí `release` a spustí se až po schválení. Artefakty stáhne podle ID a před podpisem porovná jejich SHA-256 s výstupy build jobů. `apksigner` APK podepíše a porovná otisk certifikátu s dosavadním (konstanta v `tools/release-ci.ps1`), `openssl` podepíše `latest.json` a ověří ho proti `updates/release_public.pem`, soubory se nahrají do draftu, stáhnou zpět, porovnají a teprve potom případně zveřejní.
 
 Pull request, který mění sestavení nebo vydávání, projde stejnými kroky 1–3 a místo kroku 4 zkouškou s jednorázovými klíči (`tools/test-release.ps1`). Nic se nepublikuje.
 
 Klíče jsou v prostředí proměnných jen v kroku podpisu; skript je zapíše do dočasné složky mimo repozitář a po použití ji smaže. Token pro publikaci dostane až poslední krok.
+
+`latest.json` obsahuje i velikost a SHA-256 ZIP (`windows_zip`) a zdrojový commit (`source_commit`). Hra tato pole nečte; díky nim lze draft později ověřit celý proti podpisu.
 
 ## Jednorázové nastavení
 
@@ -49,25 +51,42 @@ gh secret set RELEASES_TOKEN --env release --repo $repo
 gh secret list --env release --repo $repo   # čtyři názvy, bez hodnot
 ```
 
+Heslo vygeneroval `tools/android-signing.ps1` jako 64 znaků `0–9A–F` a v tomto tvaru se přenáší. Roura PowerShellu k němu přidá konec řádku; workflow proto okraje hodnot ořezává. Ručně změněné heslo s mezerami na okrajích nebo se znaky mimo ASCII by takto nešlo přenést.
+
 `android-common.ps1` zapne v okně přísný režim; po vložení okno zavřete. Záloha složky `signing` zůstává nutná: ze secrets se hodnoty zpět přečíst nedají.
 
 ## Vydání (i z telefonu)
 
 1. Na `main` musí být `CHANGELOG.md` s částí `## [x.y.z] – datum`, prázdné Nevydáno a pročištěné `README.md` a `PLAN.md` ([AGENTS.md](../AGENTS.md)). Drobnou úpravu lze udělat i v editoru na github.com.
-2. V prohlížeči: repozitář → **Actions** → **Vydání** → **Run workflow** → větev `main`, verze. **Jen draft** je zapnuté.
+2. V prohlížeči: repozitář → **Actions** → **Vydání** → **Run workflow** → větev `main`, **action** `build`, verze. **Jen draft** je zapnuté.
 3. Po sestavení přijde žádost o schválení: v běhu **Review deployments** → `release` → **Approve and deploy**. Schválit lze i z upozornění v aplikaci GitHub. Před schválením zkontrolujte, že běh je z `main` a z commitu, který čekáte.
-4. S draftem: [vlacky-releases → Releases](https://github.com/radimdvorak/vlacky-releases/releases) → draft → zkontrolovat sedm souborů a poznámky → tužka → **Publish release** (jako *latest*). Bez draftu se vydání po ověření zveřejní samo.
+4. S draftem: na [vlacky-releases → Releases](https://github.com/radimdvorak/vlacky-releases/releases) si draft prohlédněte a APK vyzkoušejte. Zveřejněte ho **ne tlačítkem Publish release**, ale znovu přes **Run workflow** → **action** `publish-draft`, stejná verze, a schvalte. Bez draftu se vydání po ověření zveřejní samo.
 
-Po selhání v posledním jobu může zůstat draft. Smažte ho (nebo zveřejněte, pokud je úplný) a spusťte workflow znovu; s draftem stejné verze se zastaví. Neschválený starý běh zrušte, jinak další čeká za ním. Nevydávejte současně místně i z Actions.
+### Dokončení draftu
 
-Doporučené první použití: vydat nejbližší verzi jako draft, stáhnout APK a nainstalovat ho přes stávající hru na jednom zařízení, teprve potom zveřejnit.
+Akce `publish-draft` nic nesestavuje a podpisové klíče nepotřebuje, jen `RELEASES_TOKEN`. Zveřejní draft jako *latest* pouze tehdy, když zároveň:
+
+- pro verzi existuje právě jeden draft a žádné zveřejněné vydání s tímto tagem,
+- verze je vyšší než všechna zveřejněná vydání (ověří se před stažením i těsně před zveřejněním),
+- draft má právě sedm souborů vydání,
+- podpis `latest.json` sedí proti `updates/release_public.pem` na `main`,
+- APK, MSI, ZIP a `source-commit.txt` odpovídají podepsanému manifestu a `SHA256SUMS.txt` přesně těmto souborům,
+- draft se během ověřování nezměnil.
+
+Ruční zveřejnění na GitHubu nic z toho nehlídá a u starého zapomenutého draftu by mohlo vrátit *latest* na starší verzi.
+
+Po selhání v posledním jobu může zůstat draft. Když je nahraný celý, dokončete ho přes `publish-draft`; jinak ho smažte a spusťte `build` znovu (s draftem stejné verze se zastaví). Draft starší než poslední vydání jen smažte. Neschválený starý běh zrušte, jinak další čeká za ním. Nevydávejte současně místně i z Actions.
+
+Doporučené první použití: vydat nejbližší verzi jako draft, stáhnout APK a nainstalovat ho přes stávající hru na jednom zařízení, teprve potom spustit `publish-draft`.
 
 ## Co hlídat
 
 - Kdo může zapisovat do `main`, může po schválení pracovat s klíči: před schválením se podívejte na commit; na účtu mějte dvoufázové ověření a zvažte ochranu větve `main`.
 - Přihlášené `gh` na PC (i pro AI agenty v něm) má práva vlastníka: umí spustit workflow i schválit nasazení. V prostředí `release` lze vypnout *Allow administrators to bypass configured protection rules*.
-- Akce jsou připnuté na SHA. Godot, šablony, knihovna Godotu, distribuce Gradle a Sentry SDK se ověřují hashem; Maven závislosti Gradle buildu a nástroje předinstalované na runneru (Android SDK, JDK, openssl, gh) ne.
+- **Přijaté zbytkové riziko:** podpisový job podepíše to, co sestavily build joby. Otisky v jejich výstupech chrání před záměnou souboru mezi joby, ne před kompromitovaným sestavením samotným, to by dostalo produkční podpis. Schvalovatel proto před schválením kontroluje commit.
+- Akce jsou připnuté na SHA. Godot, šablony, knihovna Godotu, distribuce Gradle, Sentry SDK a Maven závislosti APK se ověřují hashem. Neověřuje se, co je předinstalované na runneru nebo si Android Gradle plugin doinstaluje přes Android SDK (SDK, build-tools, JDK, openssl, gh).
 - Při změně verze Godotu upravte v `release.yml` všechny hashe, v `build.yml` a `tests.yml` jejich vlastní.
+- Po změně verze Godotu, Sentry SDK nebo jiné Android závislosti spusťte `tools/gradle-verification.ps1` (několik minut, stahuje vše znovu), zkontrolujte rozdíl v `tools/gradle-verification-metadata.xml` a commitněte ho. Jinak sestavení APK v Actions skončí na `Dependency verification failed`; stejná hláška bez vaší změny znamená, že se stažený soubor liší od dřívějšího, a je potřeba zjistit proč. Místní podepsané i ladicí sestavení tento soubor nepoužívá.
 
 ## Při úniku
 

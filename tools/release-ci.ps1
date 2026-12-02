@@ -1,11 +1,13 @@
 ﻿# GitHub Actions release steps (.github/workflows/release.yml). Windows PowerShell on the runner.
-# Check needs no secret. Sign reads the keys only from its environment, Publish only GH_TOKEN.
-# Without -Publish the verified release stays a draft.
+# Check needs no secret. Sign reads the keys only from its environment, Publish and PublishDraft
+# only GH_TOKEN. Publish without -Publish leaves a verified draft; PublishDraft finishes one.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Check','Sign','Publish')][string]$Step,
+    [Parameter(Mandatory)][ValidateSet('Check','Sign','Publish','PublishDraft')][string]$Step,
     [Parameter(Mandatory)][string]$Version,
     [string]$InputDirectory, [string]$OutputDirectory, [string]$SourceCommit,
+    # Sign: SHA-256 reported by the build jobs for their own files.
+    [string]$ApkSha256, [string]$MsiSha256, [string]$ZipSha256,
     [switch]$Publish,
     # Verification without real keys: no changelog or version checks, throwaway identities.
     [switch]$Rehearsal, [string]$PublicKey, [string]$CertificateSha256
@@ -19,7 +21,7 @@ $repository = 'radimdvorak/vlacky-releases'
 $publishedCertificate = 'e67e8f7cdbd742d08951886babc13d96c27c84c5ad7e6a734e1b2461ba55af41'
 
 if (-not $Rehearsal -and ($PublicKey -or $CertificateSha256)) { throw 'Vlastní klíč a otisk jsou jen pro zkoušku (-Rehearsal).' }
-if ($Rehearsal -and $Step -eq 'Publish' -and (Get-Command gh -ErrorAction SilentlyContinue).CommandType -ne 'Function') { throw 'Zkouška nikdy nepublikuje na skutečný GitHub.' }
+if ($Rehearsal -and $Step -like 'Publish*' -and (Get-Command gh -ErrorAction SilentlyContinue).CommandType -ne 'Function') { throw 'Zkouška nikdy nepublikuje na skutečný GitHub.' }
 if (-not $PublicKey) { $PublicKey = Join-Path $projectRoot 'updates\release_public.pem' }
 if (-not $CertificateSha256) { $CertificateSha256 = $publishedCertificate }
 
@@ -66,6 +68,68 @@ if ($Step -eq 'Check') {
     return
 }
 
+# Written here, not in the workflow: Windows PowerShell garbles Czech in inline run blocks.
+function Write-Summary([string]$Text) {
+    if ($env:GITHUB_STEP_SUMMARY) { [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "$Text — https://github.com/$repository/releases`n", [Text.UTF8Encoding]::new($false)) }
+}
+
+# Everything must follow from the signature over latest.json: the six files are exactly those it
+# describes and SHA256SUMS.txt is exactly their list.
+function Assert-SignedReleaseSet([string]$Directory) {
+    $artifacts = @(Get-ArtifactNames | ForEach-Object { Get-RequiredFile $Directory $_ })
+    $checksums = Get-RequiredFile $Directory 'SHA256SUMS.txt'
+    $feedPath = Join-Path $Directory 'latest.json'
+    Test-FeedSignature $feedPath $PublicKey | Out-Host
+    $feed = [IO.File]::ReadAllText($feedPath) | ConvertFrom-Json
+    $base = "https://github.com/$repository/releases/download/v$Version"
+    if ($feed.version -cne $Version -or $feed.version_code -ne $code -or $feed.package -cne $config.package) { throw 'Manifest patří k jiné verzi nebo balíčku.' }
+    foreach ($entry in @(
+            @{Name="Vlacky-$Version.apk"; Data=$feed},
+            @{Name="Vlacky-$Version-windows-x64.msi"; Data=$feed.windows},
+            @{Name="Vlacky-$Version-windows-x64.zip"; Data=$feed.windows_zip})) {
+        $file = Get-Item -LiteralPath (Join-Path $Directory $entry.Name)
+        if ($entry.Data.url -cne "$base/$($entry.Name)" -or $entry.Data.size -ne $file.Length -or $entry.Data.sha256 -cne (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()) { throw "Soubor neodpovídá podepsanému manifestu: $($entry.Name)" }
+    }
+    $commit = [IO.File]::ReadAllText((Join-Path $Directory 'source-commit.txt'))
+    if ($commit -cnotmatch '\A[0-9a-f]{40}\z' -or $feed.source_commit -cne $commit) { throw 'Soubor neodpovídá podepsanému manifestu: source-commit.txt' }
+    $expected = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-sums-' + [guid]::NewGuid().ToString('N'))
+    try {
+        Write-ReleaseChecksums $expected $artifacts
+        if ([IO.File]::ReadAllText($expected) -cne [IO.File]::ReadAllText($checksums)) { throw 'SHA256SUMS.txt neodpovídá souborům vydání.' }
+    } finally { if (Test-Path -LiteralPath $expected) { Remove-Item -LiteralPath $expected } }
+    return @{ Files = $artifacts + $checksums; Notes = $feed.notes; Commit = $commit }
+}
+
+function Assert-WriteToken {
+    if (-not $env:GH_TOKEN) { throw 'Chybí secret RELEASES_TOKEN v prostředí release (work/release-actions.md).' }
+    if (-not (Get-RepositoryInfo).permissions.push) { throw 'RELEASES_TOKEN nemá zápis do vydávacího repozitáře.' }
+}
+
+if ($Step -eq 'PublishDraft') {
+    if (-not $Rehearsal -and $env:GITHUB_ACTIONS -and $env:GITHUB_REF -cne 'refs/heads/main') { throw 'Vydávat lze jen z větve main.' }
+    Assert-WriteToken
+    # Exactly one draft of this version, with exactly the seven files, newer than everything published.
+    function Get-Draft {
+        $found = @(Get-Releases $repository | Where-Object { $_.tag_name -ceq "v$Version" })
+        if ($found.Count -ne 1 -or -not $found[0].draft) { throw "Čekám právě jeden draft v$Version (nalezeno vydání s tímto tagem: $($found.Count), zveřejněná se znovu nezveřejňují)." }
+        Assert-NewerThanReleases $repository $code -PublishedOnly
+        $names = @($found[0].assets | ForEach-Object { $_.name } | Sort-Object)
+        $wanted = @((Get-ArtifactNames) + 'SHA256SUMS.txt' | Sort-Object)
+        if (($names -join '|') -cne ($wanted -join '|')) { throw "Draft nemá právě těchto sedm souborů: $($wanted -join ', '). Má: $($names -join ', ')." }
+        return $found[0]
+    }
+    function Get-DraftIdentity($Draft) { return "$($Draft.id):" + (@($Draft.assets | ForEach-Object { "$($_.id)" } | Sort-Object) -join ',') }
+    $draft = Get-Draft
+    $work = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-draft-' + [guid]::NewGuid().ToString('N'))
+    Invoke-Checked 'gh' @('release','download',"v$Version",'--repo',$repository,'--dir',$work) -Step 'Download draft'
+    $set = Assert-SignedReleaseSet $work
+    # Checked again just before publishing: nothing may have changed while downloading.
+    if ((Get-DraftIdentity (Get-Draft)) -cne (Get-DraftIdentity $draft)) { throw 'Draft se během ověřování změnil; spusťte zveřejnění znovu.' }
+    Invoke-Checked 'gh' @('release','edit',"v$Version",'--repo',$repository,'--draft=false','--latest') -Step 'Publish release'
+    Write-Summary "Vláčky ${Version}: draft ověřen a zveřejněn (commit $($set.Commit))"
+    return
+}
+
 if ($SourceCommit -notmatch '\A[0-9a-f]{40}\z') { throw 'Chybí -SourceCommit (celé SHA).' }
 if (-not $InputDirectory) { throw 'Chybí -InputDirectory.' }
 $InputDirectory = (Resolve-Path -LiteralPath $InputDirectory).Path
@@ -97,6 +161,10 @@ if ($Step -eq 'Sign') {
     $unsigned = Get-RequiredFile (Join-Path $InputDirectory 'android') "Vlacky-$Version-unsigned.apk"
     $builtZip = Get-RequiredFile (Join-Path $InputDirectory 'windows') "Vlacky-$Version-windows-x64.zip"
     $builtMsi = Get-RequiredFile (Join-Path $InputDirectory 'windows') "Vlacky-$Version-windows-x64.msi"
+    # Sign only the bytes the build jobs reported, not whatever the artifact store returned.
+    foreach ($built in @(@($unsigned, $ApkSha256), @($builtMsi, $MsiSha256), @($builtZip, $ZipSha256))) {
+        if ($built[1] -cnotmatch '\A[0-9a-f]{64}\z' -or (Get-FileHash -LiteralPath $built[0]).Hash.ToLowerInvariant() -cne $built[1]) { throw "Otisk nesouhlasí se sestavením: $([IO.Path]::GetFileName($built[0]))" }
+    }
     # The APK comes from a job without keys; sign only the game of this version.
     $badging = (& (Join-Path $buildTools.FullName 'aapt2.exe') dump badging $unsigned) -join "`n"
     if ($LASTEXITCODE) { throw 'Nelze přečíst APK.' }
@@ -129,7 +197,7 @@ if ($Step -eq 'Sign') {
         Copy-Item -LiteralPath $builtZip -Destination $zip
         Copy-Item -LiteralPath $builtMsi -Destination $msi
         $feedPath = Join-Path $OutputDirectory 'latest.json'
-        Write-UpdateFeed $feedPath $Version $repository $config.package $apk $msi $notes
+        Write-UpdateFeed $feedPath $Version $repository $config.package $apk $msi $zip $SourceCommit $notes
         Write-FeedSignature $feedPath $feedKey $PublicKey
     } finally {
         $secrets.Clear()
@@ -143,27 +211,17 @@ if ($Step -eq 'Sign') {
 }
 
 # Publish
-if (-not $env:GH_TOKEN) { throw 'Chybí secret RELEASES_TOKEN v prostředí release (work/release-actions.md).' }
-$artifacts = @(Get-ArtifactNames | ForEach-Object { Get-RequiredFile $InputDirectory $_ })
-$checksums = Get-RequiredFile $InputDirectory 'SHA256SUMS.txt'
-$expected = $checksums + '.expected'
-Write-ReleaseChecksums $expected $artifacts
-$same = [IO.File]::ReadAllText($expected) -ceq [IO.File]::ReadAllText($checksums)
-Remove-Item -LiteralPath $expected
-if (-not $same) { throw 'SHA256SUMS.txt neodpovídá souborům vydání.' }
-$feedPath = Join-Path $InputDirectory 'latest.json'
-Test-FeedSignature $feedPath $PublicKey
-$feed = [IO.File]::ReadAllText($feedPath) | ConvertFrom-Json
-if ($feed.version -cne $Version -or [IO.File]::ReadAllText((Join-Path $InputDirectory 'source-commit.txt')) -cne $SourceCommit) { throw 'Podepsané soubory patří k jiné verzi nebo commitu.' }
-if (-not (Get-RepositoryInfo).permissions.push) { throw 'RELEASES_TOKEN nemá zápis do vydávacího repozitáře.' }
+$set = Assert-SignedReleaseSet $InputDirectory
+if ($set.Commit -cne $SourceCommit) { throw 'Podepsané soubory patří k jinému commitu.' }
+Assert-WriteToken
 # Repeated here: this token also sees drafts, and approval can take days.
 try { Assert-NewerThanReleases $repository $code }
-catch { throw "$($_.Exception.Message) Zbyl-li draft v$Version z dřívějšího běhu, zveřejněte ho nebo smažte." }
+catch { throw "$($_.Exception.Message) Zbyl-li draft v$Version z dřívějšího běhu, dokončete ho akcí publish-draft, nebo ho smažte." }
 $work = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-publish-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
-Publish-GitHubRelease -Repository $repository -Version $Version -WorkDirectory $work -Artifacts ($artifacts + $checksums) -Notes $feed.notes -Commit $SourceCommit -DraftOnly:(-not $Publish)
-# Written here, not in the workflow: Windows PowerShell garbles Czech in inline run blocks.
-if ($env:GITHUB_STEP_SUMMARY) {
-    $state = if ($Publish) { 'zveřejněno' } else { 'draft (zveřejněte ho ručně na GitHubu)' }
-    [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "Vláčky ${Version}: $state — https://github.com/$repository/releases`n", [Text.UTF8Encoding]::new($false))
+Publish-GitHubRelease -Repository $repository -Version $Version -WorkDirectory $work -Artifacts $set.Files -Notes $set.Notes -Commit $SourceCommit -DraftOnly:(-not $Publish) -BeforePublish {
+    # A higher version published meanwhile must stay the latest one.
+    if ($Publish) { Assert-NewerThanReleases $repository $code -PublishedOnly }
 }
+$state = if ($Publish) { 'zveřejněno' } else { 'draft (zveřejněte ho akcí publish-draft)' }
+Write-Summary "Vláčky ${Version}: $state"
