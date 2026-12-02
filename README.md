@@ -146,6 +146,8 @@ Workflow [Sestavení desktopu](.github/workflows/build.yml) lze spustit ručně 
 
 Android APK, Windows MSI a ZIP, podepsané informace o aktualizaci obou platforem a kontrolní součty se publikují společně do veřejného [vlacky-releases](https://github.com/radimdvorak/vlacky-releases); zdrojový kód je ve veřejném repozitáři `radimdvorak/vlacky`.
 
+Vydat lze z GitHubu (workflow [Vydání](.github/workflows/release.yml), spouští se ručně z `main`, klíče použije až po schválení; nastavení a postup v [work/release-actions.md](work/release-actions.md)) nebo místně:
+
 1. V [CHANGELOG.md](CHANGELOG.md) přesuň novinky z **Nevydáno** pod `## [x.y.z] – datum`.
 2. Pročisti `README.md` a `PLAN.md` podle [AGENTS.md](AGENTS.md) a commitni.
 3. Spusť vydání:

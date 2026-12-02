@@ -7,10 +7,13 @@ param(
     [ValidateRange(0,4)][double]$PictureFactor = 0,
     [string]$Godot = $env:GODOT_CONSOLE, [string]$Device, [string]$Jdk, [string]$Sdk,
     [string]$Version, [string]$SentryDsn = $env:SENTRY_DSN,
+    # CI builds the release APK without any key; apksigner signs it afterwards.
+    [switch]$Unsigned,
     [string]$Output = (Join-Path ([IO.Path]::GetTempPath()) 'vlacky-android\vlacky.apk')
 )
 . "$PSScriptRoot\android-common.ps1"
 if ($View3DProbe) { $PerformanceProbe = $true }
+if ($Unsigned -and (-not $Release -or $Install -or $PerformanceProbe -or $ShadowProbe)) { throw 'Unsigned je jen pro samostatné release APK; použijte s -Release, bez Install a sond.' }
 if ($ShadowProbe -and ($CrashProbe -or $PerformanceProbe -or $Install)) { throw 'ShadowProbe je samostatné APK; nekombinujte s CrashProbe, PerformanceProbe ani Install.' }
 if ($UploadProbe -and ($CrashProbe -or $PerformanceProbe -or $ShadowProbe -or $Install -or $Release)) { throw 'UploadProbe je samostatné ladicí APK; nekombinujte s ostatními volbami.' }
 if ($CrashProbe -and ($PerformanceProbe -or $Release -or $Install)) { throw 'CrashProbe je samostatné ladicí APK; nekombinujte s Release, Install ani PerformanceProbe.' }
@@ -79,12 +82,18 @@ Write-Utf8 (Join-Path $stage 'android\.gdignore') ''
 $gradleProperties = Join-Path $androidBuild 'gradle.properties'
 $gradleText = [IO.File]::ReadAllText($gradleProperties)
 Write-Utf8 $gradleProperties ($gradleText + "`norg.gradle.daemon=false`norg.gradle.workers.max=2`norg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8`n")
+# Optional pin of the Gradle distribution the wrapper downloads (CI starts with an empty cache).
+if ($env:GRADLE_DISTRIBUTION_SHA256) {
+    $wrapper = Join-Path $androidBuild 'gradle\wrapper\gradle-wrapper.properties'
+    Write-Utf8 $wrapper ([IO.File]::ReadAllText($wrapper) + "`ndistributionSha256Sum=$($env:GRADLE_DISTRIBUTION_SHA256)`n")
+}
 & "$PSScriptRoot\build-android-plugin.ps1" -Tools $tools -Destination (Join-Path $stage 'addons\android_updates\bin\updates.aar')
 & "$PSScriptRoot\sentry-sdk.ps1" -Destination $stage -Dsn $SentryDsn
 $presetPath = Join-Path $stage 'export_presets.cfg'
 $preset = Get-Content -LiteralPath $presetPath -Raw -Encoding UTF8
 $preset = $preset -replace 'version/code=\d+', "version/code=$versionCode"
 $preset = $preset -replace 'version/name="[^"]*"', "version/name=`"$Version`""
+if ($Unsigned) { $preset = $preset.Replace('package/signed=true', 'package/signed=false') }
 if ($Architecture -eq 'x86_64') {
     $preset = $preset.Replace('architectures/arm64-v8a=true', 'architectures/arm64-v8a=false').Replace('architectures/x86_64=false', 'architectures/x86_64=true')
 }
@@ -148,7 +157,7 @@ Write-Utf8 $stageProject ($projectText -replace 'config/version="[^"]*"', "confi
 $metadata.version = $Version
 $metadata.version_code = $versionCode
 Write-Utf8 (Join-Path $stage 'updates\release.json') ($metadata | ConvertTo-Json)
-if (-not $Release) {
+if (-not $Release -or $Unsigned) {
     $debugKey = Join-Path $env:APPDATA 'Godot\keystores\debug.keystore'
     if (-not (Test-Path -LiteralPath $debugKey)) {
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $debugKey) | Out-Null
@@ -161,7 +170,7 @@ if (Test-Path -LiteralPath $outPath) { Remove-Item -LiteralPath $outPath }
 $log = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-export-' + [guid]::NewGuid().ToString('N') + '.log')
 $completed = $false
 try {
-    if ($Release) {
+    if ($Release -and -not $Unsigned) {
         $credentials = Get-SigningConfig
         $env:GODOT_ANDROID_KEYSTORE_RELEASE_PATH = Join-Path (Get-SigningDirectory) 'release.keystore'
         $env:GODOT_ANDROID_KEYSTORE_RELEASE_USER = 'vlacky'
@@ -171,7 +180,7 @@ try {
     $mode = if ($Release) { '--export-release' } else { '--export-debug' }
     Invoke-Checked $tools.Godot @('--headless','--path',$stage,'--log-file',$log,$mode,'Android',$outPath) -Step 'Android export'
     if (-not (Test-Path -LiteralPath $outPath)) { throw "Export nevytvořil APK. Log: $log" }
-    Invoke-Checked (Join-Path $tools.BuildTools 'apksigner.bat') @('verify','--verbose',$outPath)
+    if (-not $Unsigned) { Invoke-Checked (Join-Path $tools.BuildTools 'apksigner.bat') @('verify','--verbose',$outPath) }
     Write-Output ('APK: {0} ({1:N1} MB), verze {2}, kód {3}' -f $outPath, ((Get-Item -LiteralPath $outPath).Length / 1MB), $Version, $versionCode)
     $completed = $true
     $machineConfig = Join-Path $env:LOCALAPPDATA 'Vlacky\android-tools.json'
