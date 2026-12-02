@@ -56,6 +56,9 @@ var crossings := {"roads": [], "rails": [], "bridges": []}
 var _zebra_buckets: Dictionary = {}
 var crossing_rebuilds := 0
 var crossing_redraws := 0
+## Work of the last graph build; the index keeps its own in `_segment_cells_list`.
+var graph_cuts := 0
+var graph_intersection_checks := 0
 var _nodes := PackedVector2Array()
 var _node_grid: Dictionary = {}
 var _links: Array = []
@@ -591,6 +594,9 @@ func _build_graph() -> void:
 						pair_count += 1
 						_add_cut(cuts[a], _parameter(at, a0, a1), pair, a0, a1)
 						_add_cut(cuts[b], _parameter(at, b0, b1), pair, b0, b1)
+	graph_intersection_checks = intersection_checks
+	graph_cuts = 0
+	for rows in cuts: graph_cuts += rows.size()
 	# Ends that nearly touch another end: this is the only approximate join. A
 	# T join is exact from the drawing snap and the segment intersection above;
 	# an end near the middle of a parallel stroke never short-cuts the grass.

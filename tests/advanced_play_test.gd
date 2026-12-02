@@ -5050,57 +5050,45 @@ func _walkway_lake_guard() -> void:
 
 
 ## P1: an old saved world with a 100-million-unit stroke must find its crossings
-## and footbridges immediately, not scan the whole stroke. The guards compare work
-## rather than wall time, which differs several times between machines.
+## and footbridges immediately, not scan the whole stroke. The first rebuild is
+## guarded by counts of its work, which do not depend on the speed of the machine.
 func _walkway_crossing_budgets() -> void:
 	await _fresh()
 	_world._roads.replace([PackedVector2Array([Vector2(100, -100), Vector2(100, 200)])])
 	_world._traffic.adopt_network()
 	_stroke([Vector2(200, 0), Vector2(200, 300)])
 	_world._streams.replace([PackedVector2Array([Vector2(300, 0), Vector2(300, 400)])])
-	var walks = _world._walkways
-	# The reference is 100 times shorter and already fills the index and graph
-	# budgets, so the extreme stroke must not cost any more than it does.
-	var reference: Array = [PackedVector2Array([Vector2.ZERO, Vector2.ONE * 1000000.0])]
-	var extreme: Array = [PackedVector2Array([Vector2.ZERO, Vector2.ONE * 100000000.0])]
-	var reference_ms := _fastest_msec(func() -> void: walks.replace(reference))
-	var reference_cells: int = walks._index_cells
-	var reference_nodes: int = walks._nodes.size()
-	var extreme_ms := _fastest_msec(func() -> void: walks.replace(extreme))
-	_check(walks._index_cells == reference_cells and walks._nodes.size() == reference_nodes, "A 100 times longer saved footpath adds no index cells or graph nodes (%d/%d, %d/%d)" % [walks._index_cells, reference_cells, walks._nodes.size(), reference_nodes])
-	# Both runs share the machine and its load; the margin covers timer noise.
-	_check(extreme_ms < reference_ms * 3.0 + 250.0, "A 100 times longer saved footpath takes no longer to rebuild (%d ms, reference %d ms)" % [extreme_ms, reference_ms])
-	_check_crossings_quick("extreme saved footpath")
-	_check(walks.crossings.roads.size() == 1, "The extreme path finds its near zebra")
-	_check(walks.crossings.rails.size() == 1, "The extreme path finds its near board deck")
-	_check(walks.crossings.bridges.size() == 1, "The extreme path finds its near footbridge")
-	_check(walks.crossings.roads.size() <= 64 and walks.crossings.rails.size() <= 64 and walks.crossings.bridges.size() <= 32, "Crossing outputs stay under their fixed caps")
+	_replace_within_budget("extreme saved footpath", Vector2.ZERO, Vector2.ONE * 100000000.0, 25000, 16400)
+	var crossings: Dictionary = _world._walkways.crossings
+	_check(crossings.roads.size() == 1, "The extreme path finds its near zebra")
+	_check(crossings.rails.size() == 1, "The extreme path finds its near board deck")
+	_check(crossings.bridges.size() == 1, "The extreme path finds its near footbridge")
+	_check(crossings.roads.size() <= 64 and crossings.rails.size() <= 64 and crossings.bridges.size() <= 32, "Crossing outputs stay under their fixed caps")
 	# A long diagonal must reach a crossing at its far end, not exhaust the
 	# rectangular cell budget halfway.
 	await _fresh()
 	_world._roads.replace([PackedVector2Array([Vector2(100000, 99900), Vector2(100000, 100100)])])
 	_world._traffic.adopt_network()
-	_world._walkways.replace([PackedVector2Array([Vector2(0, 0), Vector2(100000, 100000)])])
+	_replace_within_budget("long diagonal", Vector2.ZERO, Vector2(100000, 100000), 4800, 9000)
 	_check(_world._walkways.crossings.roads.size() == 1, "A long diagonal finds the crossing at its far end")
-	_check_crossings_quick("long diagonal")
 
 
-## Deriving crossings takes about a millisecond because only the neighbourhood of
-## roads, rails and water is examined. The limit leaves two orders of magnitude
-## for a slow machine and still fails a scan of a whole extreme stroke.
-func _check_crossings_quick(subject: String) -> void:
-	var elapsed := _fastest_msec(_world._walkways.refresh_crossings)
-	_check(elapsed < 250.0, "Crossings of the %s are derived without scanning it (%d ms)" % [subject, elapsed])
-
-
-## The fastest of three runs: one pause of a busy machine must not fail a limit.
-func _fastest_msec(work: Callable) -> float:
-	var best := INF
-	for i in 3:
-		var started := Time.get_ticks_usec()
-		work.call()
-		best = minf(best, (Time.get_ticks_usec() - started) / 1000.0)
-	return best
+## Replaces the footpaths by one stroke and checks the work of that first rebuild:
+## index steps and cells, graph nodes, cuts and intersection checks, and the part
+## of the stroke searched for crossings (a few cells around roads, rails and
+## water; a scan of the whole stroke would be thousands of times more).
+## The time limit is only a coarse backstop, far above any machine's normal time.
+func _replace_within_budget(subject: String, from: Vector2, to: Vector2, index_budget: int, node_budget: int) -> void:
+	var walks = _world._walkways
+	var started := Time.get_ticks_msec()
+	walks.replace([PackedVector2Array([from, to])])
+	var elapsed := Time.get_ticks_msec() - started
+	var steps := 0
+	for cells in walks._segment_cells_list: steps += cells.size()
+	_check(steps <= index_budget and walks._index_cells <= index_budget, "The index of the %s stays within its budget (%d steps, %d cells)" % [subject, steps, walks._index_cells])
+	_check(walks._nodes.size() <= node_budget and walks.graph_cuts <= node_budget and walks.graph_intersection_checks <= 100, "The graph of the %s stays within its budget (%d nodes, %d cuts, %d checks)" % [subject, walks._nodes.size(), walks.graph_cuts, walks.graph_intersection_checks])
+	_check(Walkways.Crossings.searched_cells <= 64 and Walkways.Crossings.searched_water <= 600.0, "Crossings of the %s are searched only near their obstacles (%d cells, %d units of water)" % [subject, Walkways.Crossings.searched_cells, Walkways.Crossings.searched_water])
+	_check(elapsed < 10000, "The first rebuild of the %s finishes (%d ms)" % [subject, elapsed])
 
 
 ## P2: a bus stop just behind a zebra must not pull the bus onto the stripes, and
@@ -5178,9 +5166,8 @@ func _walkway_zebra_priority() -> void:
 	await _fresh()
 	_world._roads.replace([PackedVector2Array([Vector2(100, 200), Vector2(100, 400)]), PackedVector2Array([Vector2(600000, 200), Vector2(600000, 400)])])
 	_world._traffic.adopt_network()
-	_world._walkways.replace([PackedVector2Array([Vector2(0, 300), Vector2(600100, 300)])])
+	_replace_within_budget("path between two distant roads", Vector2(0, 300), Vector2(600100, 300), 8300, 16400)
 	_check(_world._walkways.crossings.roads.size() == 2, "Two short roads far apart are both found")
-	_check_crossings_quick("path between two distant roads")
 	# A bridge crossing the loop seam also has to hide a zebra at offset zero.
 	await _fresh()
 	var loop := PackedVector2Array([Vector2(300, 300), Vector2(900, 300), Vector2(900, 600), Vector2(300, 600), Vector2(300, 300)])
