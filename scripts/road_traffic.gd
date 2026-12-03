@@ -199,6 +199,10 @@ func step(delta: float, max_step := FINE_STEP) -> void:
 			if not is_instance_valid(car) or car not in world._cars or car.road < 0:
 				_owners.erase(node)
 				continue
+			if car.turn.is_empty() and car.edge >= 0 and not _on_crossing(car) and not _leader(car).is_empty():
+				_owners.erase(node)
+				car.held_node = -1
+				continue
 			# Stopped by the child before its turn: it does not keep the junction,
 			# unless it stands on a level crossing and has to clear it first.
 			if car.stopped and car.turn.is_empty() and not _on_crossing(car):
@@ -291,6 +295,12 @@ func _advance(car: Node2D, delta: float) -> void:
 	var lead: Dictionary = _leader(car) if car.turn.is_empty() and car.lane_mix > -0.6 else {}
 	if car.kind == "car" and car.turn.is_empty() and car.pass_phase == 0 and not lead.is_empty(): _try_pass(car, delta, lead)
 	var maximum: float = _cruise_speed(car, lead)
+	if lead.is_empty() and car.turn.is_empty() and car.lane_mix > -0.6 and car.edge >= 0:
+		var approach: Dictionary = network.edges[car.edge]
+		var ahead_node: int = approach.to if car.direction > 0 else approach.from
+		var turning_owner = _owners.get(ahead_node)
+		if is_instance_valid(turning_owner) and turning_owner != car and not turning_owner.turn.is_empty() and turning_owner.edge == car.edge and turning_owner.direction == car.direction and turning_owner.turn.distance < 48.0:
+			maximum = minf(maximum, _follow_speed(car, {"car": turning_owner, "distance": car.position.distance_to(turning_owner.position)}))
 	var hold := _junction_hold(car, lead.is_empty()) if car.turn.is_empty() else HOLD_NONE
 	if hold == HOLD_OWNED or hold == HOLD_GIVE_WAY: maximum = minf(maximum, _hold_speed(car))
 	var pedestrian_limit := -1.0
@@ -349,23 +359,30 @@ func _advance(car: Node2D, delta: float) -> void:
 		var limit := _crossing_limit(car, maxf(maxf(distance, trim), 8.0) + 1.0)
 		if limit >= 0: distance = minf(distance, limit)
 		if car.progress >= edge.length - 65:
-			if not _owners.has(node) and (limit < 0 or limit > 8) and hold != HOLD_GIVE_WAY:
+			if lead.is_empty() and not _owners.has(node) and (limit < 0 or limit > 8) and hold != HOLD_GIVE_WAY:
 				_owners[node] = car
 				car.held_node = node
 			if car.plan.is_empty(): car.plan = _plan(car, node, trim)
 			if _owners.get(node) != car: distance = minf(distance, maxf(0, stop - car.progress))
+		if car.plan.has("start_progress"):
+			if _owners.get(node) != car or not lead.is_empty() or absf(car.progress - car.plan.start_progress) > 0.001:
+				car.plan = {}
+			else:
+				stop = car.plan.start_progress
 		if car.progress + distance >= stop and not car.plan.is_empty():
-			if _owners.get(node) == car and (limit < 0 or limit > trim) and not _turn_blocked(car) and not _entry_reserved(car.plan) and _maneuver_clear(car, car.plan):
+			if lead.is_empty() and _owners.get(node) == car and (limit < 0 or limit > trim) and (pedestrian_limit < 0.0 or pedestrian_limit > maxf(0.0, stop - car.progress) + 0.01) and not _turn_blocked(car) and not _entry_reserved(car.plan) and _maneuver_clear(car, car.plan):
 				car.progress = stop
 				car.pose()
 				car.turn = car.plan.duplicate(true)
-				for key in ["angle", "node", "exit"]: car.turn.erase(key)
+				for key in ["angle", "node", "exit", "start_progress"]: car.turn.erase(key)
 				car.turn["distance"] = 0.0
 				car.turn_curve = Car.curve_from(car.turn.points)
 				# Mix the saved choice state: incrementing at every turn traps
 				# cars in the same two exits after a dead-end round trip.
 				car.choice = (car.choice * 48271 + 1) % 2147483647
-			else: distance = minf(distance, maxf(0, stop - car.progress))
+			else:
+				if car.plan.has("start_progress"): car.plan = {}
+				distance = minf(distance, maxf(0, stop - car.progress))
 		if car.turn.is_empty():
 			var previous: float = car.progress
 			car.progress = minf(stop, car.progress + distance)
@@ -678,9 +695,27 @@ func _plan(car: Node2D, node: int, trim: float, exit_index := -1, bend_scale := 
 	var outgoing := _trim(port.edge, node)
 	var start: Dictionary = network.sample_lane(car.edge, car.direction, network.edges[car.edge].length - trim)
 	var end: Dictionary = network.sample_lane(port.edge, port.direction, outgoing)
-	var reach := clampf(start.position.distance_to(end.position) * 0.55, 18, 36) * bend_scale
+	var v: Vector2 = end.position - start.position
+	var chord := v.length()
+	var dead_end: bool = port.edge == car.edge and port.direction == -car.direction
+	var reach := clampf(chord * 0.55, 18.0 if dead_end else 2.0, 36.0) * bend_scale
+	var r0 := reach
+	var r1 := reach
+	var det: float = start.direction.cross(end.direction)
+	if not dead_end and absf(det) > 0.05:
+		var t0: float = v.cross(end.direction) / det
+		var t1: float = start.direction.cross(v) / det
+		if t0 > 0 and t1 > 0:
+			r0 = minf(r0, maxf(1.0, t0 * 0.8))
+			r1 = minf(r1, maxf(1.0, t1 * 0.8))
+		elif v.dot(start.direction) <= 0:
+			r0 = minf(36.0, chord * 1.5) * bend_scale
+			r1 = chord * 0.1 * bend_scale
+		elif v.dot(end.direction) <= 0:
+			r0 = chord * 0.1 * bend_scale
+			r1 = minf(36.0, chord * 1.5) * bend_scale
 	return {"road": target.road, "offset": target.start + outgoing if port.direction > 0 else target.end - outgoing, "direction": port.direction,
-		"points": PackedVector2Array([start.position, start.position + start.direction * reach, end.position - end.direction * reach, end.position]), "angle": end.direction.angle(),
+		"points": PackedVector2Array([start.position, start.position + start.direction * r0, end.position - end.direction * r1, end.position]), "angle": end.direction.angle(),
 		"node": node, "exit": port.edge * 2 + (1 if port.direction < 0 else 0)}
 
 
@@ -743,7 +778,8 @@ func _clear_cars(car: Node2D, point: Vector2, angle: float, spacing: float, prev
 		if other == car: continue
 		if ignore_oncoming and _oncoming(car, other): continue
 		var distance_sq := point.distance_squared_to(other.position)
-		var required := minf(spacing, TURN_GAP) if not other.turn.is_empty() else spacing
+		var same_lane: bool = car != null and car.turn.is_empty() and car.edge >= 0 and other.edge == car.edge and other.direction == car.direction
+		var required := minf(spacing, TURN_GAP) if not other.turn.is_empty() and not same_lane else spacing
 		if distance_sq < near_sq and distance_sq < pow(own_half + other.body_half_length() - 8 + required, 2):
 			Stats.car_exact += 1
 			var gap := _car_gap(point, angle, other, car)
@@ -782,7 +818,8 @@ func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float,
 		var other_turning: bool = not other.turn.is_empty()
 		if check_oncoming and not other_turning and car.road == other.road and absf(car.offset - other.offset) < ONCOMING_REACH and car.direction != other.direction and other.lane_mix > 0.9: continue
 		var distance_sq := point.distance_squared_to(other.position)
-		var required := minf(spacing, TURN_GAP) if other_turning else spacing
+		var same_lane: bool = car != null and car.turn.is_empty() and car.edge >= 0 and other.edge == car.edge and other.direction == car.direction
+		var required := minf(spacing, TURN_GAP) if other_turning and not same_lane else spacing
 		if distance_sq < near_sq and distance_sq < pow(own_half + other.body_half_length() - 8 + required, 2):
 			Stats.car_exact += 1
 			var gap := _car_gap(point, angle, other, car)
@@ -813,7 +850,7 @@ func _spacing_blocks(car: Node2D, other: Node2D, gap: float, required: float, pr
 ## `GAP` by a waiting car.
 func _clears_along_lane(car: Node2D, other: Node2D, required: float) -> bool:
 	if car == null or not car.turn.is_empty() or car.edge < 0 or car.pass_phase != 0 or car.lane_mix != 1.0: return false
-	if other.speed >= 0.01: return false
+	if other.speed >= 0.01 and not (other.edge == car.edge and other.direction == car.direction and other.progress < car.progress): return false
 	var network = world._roads.network
 	if car.edge >= network.edges.size(): return false
 	var edge: Dictionary = network.edges[car.edge]
@@ -829,10 +866,10 @@ func _clears_along_lane(car: Node2D, other: Node2D, required: float) -> bool:
 	if limit <= car.progress: return false
 	var at: float = car.progress
 	while at < limit:
-		at = minf(limit, at + 2.0)
+		at = minf(limit, at + 1.0)
 		var frame: Transform2D = network.lane_frame(car.edge, car.direction, at)
 		var ahead_gap := _car_gap(frame.origin, frame.x.angle(), other, car)
-		if ahead_gap < TURN_GAP + 0.25: return false
+		if ahead_gap < TURN_GAP: return false
 		if ahead_gap >= required: return true
 	return false
 
@@ -888,10 +925,11 @@ func _remaining_gap(point: Vector2, angle: float, other: Node2D, own_half := 8.0
 	Stats.turn_queries += 1
 	var start: float = other.turn.distance
 	var length: float = other.turn_curve.get_baked_length()
-	var reach: float = length - start + own_half + other.body_half_length() - 8 + TURN_GAP + 1
+	var reach: float = length - start + own_half + other.body_half_length() - 8 + TURN_GAP + 2
 	if point.distance_squared_to(other.position) > reach * reach: return INF
 	Stats.turn_exact += 1
-	var steps := maxi(1, ceili((length - start) / 4))
+	var stride := 2.0 if length - start < 40.0 else 4.0
+	var steps := maxi(1, ceili((length - start) / stride))
 	var gap := INF
 	for i in steps + 1:
 		var at: Transform2D = other.turn_curve.sample_baked_with_rotation(lerpf(start, length, float(i) / steps))
@@ -902,7 +940,8 @@ func _remaining_gap(point: Vector2, angle: float, other: Node2D, own_half := 8.0
 func _maneuver_clear(car: Node2D, plan: Dictionary) -> bool:
 	var curve := Car.curve_from(plan.points)
 	var checked: float = minf(curve.get_baked_length(), TERMINAL_ENTRY_CHECK) if plan.get("terminal", false) else curve.get_baked_length()
-	var steps := maxi(1, ceili(checked / 4))
+	var stride := 2.0 if checked < 40.0 else 4.0
+	var steps := maxi(1, ceili(checked / stride))
 	var previous: Vector2 = car.position
 	var previous_angle: float = car.rotation
 	for i in steps + 1:
@@ -922,7 +961,15 @@ func _free_exit(car: Node2D) -> void:
 	var trim := minf(_trim(car.edge, node), maxf(0, edge.length - car.progress))
 	# A car held by the junction stops up to half a unit before its line (see
 	# _hold_speed); it still counts as standing there.
-	if car.progress < edge.length - trim - 0.51: return
+	var stop: float = edge.length - trim
+	var early: bool = car.progress < stop - 0.51
+	if early:
+		if not car.waiting or car.wait_seconds < YIELD_AFTER or not _leader(car).is_empty() or car.progress < edge.length - 65 or stop - car.progress > 16.0: return
+		if not _pedestrian_by_road.is_empty() and _pedestrian_limit(car, stop - car.progress + 1.0) >= 0.0: return
+		var sign = _sign_at(node)
+		var lane_key: int = car.edge * 2 + (1 if car.direction > 0 else 0)
+		if sign != null and sign.stop and not sign.keys.has(lane_key) and not car.stop_done: return
+		trim = edge.length - car.progress
 	var owner = _owners.get(node)
 	var yielding: bool = owner != car
 	if yielding:
@@ -945,7 +992,7 @@ func _free_exit(car: Node2D) -> void:
 			# test the entire curve before transferring the reservation.
 			if bend_scale != 1.0 and car.wait_seconds < YIELD_AFTER: continue
 			var plan := _plan(car, node, trim, i, bend_scale)
-			if (not yielding and plan == car.plan) or _turn_blocked(car, plan) or not _maneuver_clear(car, plan): continue
+			if (not yielding and plan == car.plan) or _turn_blocked(car, plan) or _entry_reserved(plan) or not _maneuver_clear(car, plan): continue
 			# Turning left instead would cut across oncoming traffic it has to give
 			# way to: leave that exit until the oncoming car has gone (it may take
 			# the junction over itself), unless the car has stood very long.
@@ -953,6 +1000,7 @@ func _free_exit(car: Node2D) -> void:
 			if yielding:
 				_owners[node] = car
 				car.held_node = node
+			if early: plan["start_progress"] = car.progress
 			car.plan = plan
 			return
 
@@ -989,6 +1037,20 @@ func _start_progress(car: Node2D) -> float:
 	return car.step_from if car.step_serial == _substep_serial and car.step_lane == car.edge * 2 + (1 if car.direction > 0 else 0) else car.progress
 
 
+func _lead_incoming(key: int, length: float) -> Node2D:
+	var leader: Node2D = null
+	var furthest := -INF
+	for other in _incoming(key):
+		var progress: float = _start_progress(other)
+		if progress > furthest:
+			leader = other
+			furthest = progress
+	if leader == null or length - furthest > PRIORITY_REACH: return null
+	if leader.stopped or leader.crossing_retreat or leader.dwell_remaining > 0 or leader.loading_holds > 0: return null
+	if leader.wait_seconds >= PRIORITY_PATIENCE and not leader.junction_held: return null
+	return leader
+
+
 ## Whether a vehicle coming towards `car` goes straight on or turns right, near
 ## the junction and able to use its right of way.
 func _oncoming_through(car: Node2D, node: int, arms: Dictionary) -> bool:
@@ -1001,11 +1063,8 @@ func _oncoming_through(car: Node2D, node: int, arms: Dictionary) -> bool:
 	for i in keys.size():
 		if not _is_ahead(own, i, heading, arms, sign): continue
 		var length: float = edges[keys[i] >> 1].length
-		for other in _incoming(keys[i]):
-			if other == car or length - _start_progress(other) > PRIORITY_REACH: continue
-			if other.stopped or other.crossing_retreat or other.dwell_remaining > 0 or other.loading_holds > 0: continue
-			if other.wait_seconds >= PRIORITY_PATIENCE and not other.junction_held: continue
-			if _turn_side(other, node, arms) >= 0: return true
+		var other := _lead_incoming(keys[i], length)
+		if other != null and other != car and _turn_side(other, node, arms) >= 0: return true
 	return false
 
 
@@ -1133,17 +1192,13 @@ func _right_of_way(car: Node2D, node: int, skip_oncoming := false) -> int:
 		var ahead: bool = not skip_oncoming and not on_right and _is_ahead(own, i, heading, arms, null)
 		if not on_right and not ahead and not patient: continue
 		var length: float = edges[keys[i] >> 1].length
-		for other in _incoming(keys[i]):
-			if other == car or length - _start_progress(other) > PRIORITY_REACH: continue
-			if other.stopped or other.crossing_retreat or other.dwell_remaining > 0 or other.loading_holds > 0: continue
-			# Stuck for another reason (a train, a parked car ahead): it cannot use
-			# its right of way, so nobody waits for it.
-			if other.wait_seconds >= PRIORITY_PATIENCE and not other.junction_held: continue
-			if on_right: from_right = true
-			elif ahead and not oncoming:
-				if turning == 2: turning = _turn_side(car, node, arms)
-				oncoming = _oncoming_yield(turning, other, node, arms)
-			if patient and longest and other.priority_since >= 0.0 and (other.priority_since < car.priority_since or (other.priority_since == car.priority_since and _car_order(other) < _car_order(car))): longest = false
+		var other := _lead_incoming(keys[i], length)
+		if other == null or other == car: continue
+		if on_right: from_right = true
+		elif ahead and not oncoming:
+			if turning == 2: turning = _turn_side(car, node, arms)
+			oncoming = _oncoming_yield(turning, other, node, arms)
+		if patient and longest and other.priority_since >= 0.0 and (other.priority_since < car.priority_since or (other.priority_since == car.priority_since and _car_order(other) < _car_order(car))): longest = false
 	var answer := 0
 	if from_right: answer = 2 if waited >= PRIORITY_GIVE_UP or (patient and longest) else 1
 	return _with_oncoming(car, node, answer, oncoming, turning, waited)
@@ -1372,17 +1427,15 @@ func _signed_right_of_way(car: Node2D, node: int, arms: Dictionary, own: int, si
 		for i in keys.size():
 			if i == own or not main.has(keys[i]): continue
 			var length: float = edges[keys[i] >> 1].length
-			for other in _incoming(keys[i]):
-				if other == car or length - _start_progress(other) > PRIORITY_REACH: continue
-				if other.stopped or other.crossing_retreat or other.dwell_remaining > 0 or other.loading_holds > 0: continue
-				if other.wait_seconds >= PRIORITY_PATIENCE and not other.junction_held: continue
-				if turning == 2: turning = _turn_side(car, node, arms)
-				if _oncoming_yield(turning, other, node, arms):
-					oncoming = true
-					break
-			if oncoming: break
+			var other := _lead_incoming(keys[i], length)
+			if other == null or other == car: continue
+			if turning == 2: turning = _turn_side(car, node, arms)
+			if _oncoming_yield(turning, other, node, arms):
+				oncoming = true
+				break
 		return _with_oncoming(car, node, 0, oncoming, turning, waited)
 	var from_main := false
+	var own_exit := -2
 	var oncoming := false
 	var from_right := false
 	for i in keys.size():
@@ -1392,17 +1445,20 @@ func _signed_right_of_way(car: Node2D, node: int, arms: Dictionary, own: int, si
 		var ahead: bool = not skip_oncoming and not on_main and not on_right and _is_ahead(own, i, heading, arms, sign)
 		if not on_main and not on_right and not ahead and not patient: continue
 		var length: float = edges[keys[i] >> 1].length
-		for other in _incoming(keys[i]):
-			if other == car or length - _start_progress(other) > PRIORITY_REACH: continue
-			if other.stopped or other.crossing_retreat or other.dwell_remaining > 0 or other.loading_holds > 0: continue
-			if other.wait_seconds >= PRIORITY_PATIENCE and not other.junction_held: continue
-			if on_main: from_main = true
-			elif on_right: from_right = true
-			elif ahead and not oncoming:
-				# Between two side roads facing each other, turning left gives way.
-				if turning == 2: turning = _turn_side(car, node, arms)
-				oncoming = _oncoming_yield(turning, other, node, arms)
-			if patient and longest and not on_main and other.priority_since >= 0.0 and (other.priority_since < car.priority_since or (other.priority_since == car.priority_since and _car_order(other) < _car_order(car))): longest = false
+		var other := _lead_incoming(keys[i], length)
+		if other == null or other == car: continue
+		if on_main:
+			var other_exit := _exit_arm(other, node)
+			if other_exit < 0 or other_exit in sign.main:
+				from_main = true
+			else:
+				if own_exit == -2: own_exit = _exit_arm(car, node)
+				if _paths_conflict(own, own_exit, i, other_exit, arms): from_main = true
+		elif on_right: from_right = true
+		elif ahead and not oncoming:
+			if turning == 2: turning = _turn_side(car, node, arms)
+			oncoming = _oncoming_yield(turning, other, node, arms)
+		if patient and longest and not on_main and other.priority_since >= 0.0 and (other.priority_since < car.priority_since or (other.priority_since == car.priority_since and _car_order(other) < _car_order(car))): longest = false
 	if from_main: return 2 if waited >= SIGN_GIVE_UP and _give_up_winner(node) == car else 1
 	var answer := 0
 	if from_right: answer = 2 if waited >= PRIORITY_GIVE_UP or (patient and longest) else 1
@@ -1463,9 +1519,30 @@ func _arms(node: int) -> Dictionary:
 		var look: float = minf(48.0, edge.length * 0.5) * port.direction
 		keys.append(port.edge * 2 + (1 if port.direction < 0 else 0))
 		axes.append((network.curves[edge.road].sample_baked(at + look) - data.position).normalized())
-	cached = {"keys": keys, "axes": axes, "position": data.position}
+	var order: Array = range(axes.size())
+	order.sort_custom(func(a, b): return axes[a].angle() < axes[b].angle())
+	var ranks := PackedInt32Array()
+	ranks.resize(axes.size())
+	var degenerate := false
+	for i in order.size():
+		ranks[order[i]] = i
+		for j in i:
+			if axes[order[i]].dot(axes[order[j]]) > 0.999: degenerate = true
+	cached = {"keys": keys, "axes": axes, "ranks": ranks, "degenerate": degenerate, "position": data.position}
 	_arm_cache[node] = cached
 	return cached
+
+
+func _paths_conflict(in_a: int, out_a: int, in_b: int, out_b: int, arms: Dictionary) -> bool:
+	if out_a < 0 or out_b < 0 or out_a == out_b or arms.degenerate: return true
+	var ranks: PackedInt32Array = arms.ranks
+	var slots := 2 * ranks.size()
+	var a0 := 2 * ranks[in_a]
+	var a1 := 2 * ranks[out_a] + 1
+	var b0 := 2 * ranks[in_b]
+	var b1 := 2 * ranks[out_b] + 1
+	var da1 := posmod(a1 - a0, slots)
+	return (posmod(b0 - a0, slots) < da1) != (posmod(b1 - a0, slots) < da1)
 
 
 ## Speed from which a vehicle that has to wait still stops at the junction's stop

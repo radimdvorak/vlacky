@@ -68,7 +68,7 @@ Stejný seed a poloha dekorací v 2D i 3D; sdílené atlasy v 2D, neprůhledné 
 Postupně, každý krok vyzkoušet před dalším:
 
 1. **Vyzkoušet značky na tabletu:** objevitelnost ťuknutí na křižovatku a cyklování hlavní silnice, čitelnost značek při běžném zoomu a ve 3D (žlutá plocha hlavní silnice je ve 3D tmavší), délka pojistky 8 s při husté hlavní. Čitelnost blinkru a brzdových světel čekajících aut (2D i 3D) a délka čekání odbočujících vlevo v proudu protijedoucích (asi 1,5 s).
-2. Později semafory a jejich řízení.
+2. Později zvážit souběžný průjezd nekřížících se drah křižovatkou, pokud samotná úprava přednosti nebude stačit; také semafory a jejich řízení.
 
 ## Nákladní auta a bedny
 
@@ -104,7 +104,7 @@ Postupně, každý krok vyzkoušet před dalším:
 - Úprava břehů jezer štětcem a přesouvání vodních toků.
 - **Lodě na jezírku — další etapy.** Parník s pomalými oběžnými koly, bafáním, krátkým zahoukáním a osvětlenou kabinou v noci. Drobnost: změření integrované loďky s cestujícím na Moto G73.
 - Volitelné automatické přidání vlaku a stanice, jemné přichycení zoomu kolem 100 %.
-- Prověřit při delší simulaci velmi ostrá slučování souběžných silnic.
+- Prověřit při delší simulaci velmi ostrá slučování souběžných silnic. Prověřit také extrémně ostré vlásenky, kde se jízdní pruh může fyzicky přeložit a auta se zablokují.
 - **Známé omezení přednosti na křižovatkách:** když dvě auta bez vzájemné přednosti dorazí ve stejném kroku simulace, kdo pojede první, může o jeden takt záviset na pořadí zpracování aut (živé členství v příjezdovém pruhu, stav nastavený během kroku, přidělení volné rezervace). Kolizi ani zablokování to nezpůsobí (výhradní rezervace a kontrola volného prostoru). Úplné řešení = dvoufázové vyhodnocení se zdvojeným stavem aut v `road_traffic.gd` (`_advance`, `_junction_state`); dělat jen při viditelném problému.
 
 ## Odložené
