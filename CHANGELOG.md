@@ -7,6 +7,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 Auta plynuleji projíždějí křižovatkami a méně se zasekávají v kolonách.
 
 - Auta se lépe vyprostí z těsných zatáček a kolon.
+- Při vyprošťování z kolony auta nadále čekají na chodce na přechodu a respektují STOP.
 - Na vedlejší silnici zbytečně nečekají na auto z hlavní, když se jejich cesty nekříží.
 
 ## [0.27.1] – 2026-12-03

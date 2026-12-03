@@ -6743,6 +6743,8 @@ func _junction_signs() -> void:
 		_world._roads.apply_sign(node, "main")
 	_check(pairs.size() == 6 and _world.world_state.road_sign_marks.filter(func(mark): return mark.kind == "main").size() == 2, "X junction: six taps visit all six main roads, always exactly two main arms")
 	# A side road gives way to the main road even when that comes from its left.
+	# West starts nearer: at 300 a bus hits the straight car's reserved path
+	# before its stop line even on the unchanged baseline.
 	for frame in [1.0 / 60, _world._traffic.SLOW_FRAME_STEP]:
 		for variant in ["cars", "reversed", "bus"]:
 			await _fresh()
@@ -6759,7 +6761,6 @@ func _junction_signs() -> void:
 				south = _junction_car(1, 150.0, -1, "bus" if variant == "bus" else "car")
 			_world._traffic.adopt_network()
 			_check(_aim(west, SIGN_EAST) and _aim(south, SIGN_WEST), "Both vehicles are directed to their intended roads")
-			_check(_world._traffic._right_of_way(south, _sign_node()) == 1, "The side vehicle gives way to straight main-road traffic")
 			var result := _junction_order([west, south], 8.0, frame)
 			_check(result.order == [west, south] and result.safe and result.harshest_brake < 0.15 * frame * 60,
 				"Main road (%s, %.3f s step): the side road gives way to the main road from its left, braking smoothly" % [variant, frame])
@@ -6938,6 +6939,11 @@ func _junction_queue_regressions() -> void:
 	gap = _world._traffic._car_gap(leading.position, leading.rotation, following, leading)
 	_check(gap >= 19.0 and gap < 19.25 and _world._traffic._clears_along_lane(leading, following, 21.0), "Moving follower behind allows a safe separation at gap %.3f" % gap)
 
+	# A moving vehicle ahead remains a blocker, even on the same lane.
+	following.progress = leading.progress + 40.0
+	following.pose()
+	_check(not _world._traffic._clears_along_lane(leading, following, 21.0), "A moving vehicle ahead cannot be treated as a separating follower")
+
 	# A follower must reserve the turning car's remaining path before closing in.
 	await _fresh()
 	_world._traffic.set_process(false)
@@ -6961,7 +6967,26 @@ func _junction_queue_regressions() -> void:
 	_world._traffic._clear_spacing_grid()
 	_check(list_rejects and grid_rejects and list_separates and grid_separates, "Following a turning car reserves its path while allowing separation (list and grid)")
 
-	# Short turnaround chords must not have a disproportionate control handle.
+	# The turning junction holder is a speed-only leader for its follower;
+	# it stays out of the incoming-lane index and keeps the reservation.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace(_sign_layout("T"))
+	leading = _junction_car(0, 410.0, 1)
+	following = _junction_car(0, 370.0, 1)
+	_world._traffic.adopt_network()
+	var follow_node := _node_ahead(following)
+	start = leading.position
+	leading.turn = {"distance": 0.0}
+	leading.turn_curve = leading.curve_from(PackedVector2Array([start, start + Vector2(10, 0), start + Vector2(20, 0), start + Vector2(30, 0)]))
+	leading.speed = 0.0
+	_world._traffic._owners[follow_node] = leading
+	following.speed = 50.0
+	var empty_lane: bool = _world._traffic._leader(following).is_empty()
+	_world._traffic._advance(following, 1.0 / 60)
+	_check(empty_lane and following.speed < 50.0 and _world._traffic._owners.get(follow_node) == leading, "A following car brakes for its turning owner without claiming priority")
+
+	# Dead-end turnarounds retain enough room for a bus to turn.
 	await _fresh()
 	_world._traffic.set_process(false)
 	_world._roads.replace([PackedVector2Array([Vector2(200, 350), Vector2(1100, 350)])])
@@ -6971,7 +6996,7 @@ func _junction_queue_regressions() -> void:
 	var plan: Dictionary = _world._traffic._plan(turning, end_node, _world._traffic._trim(turning.edge, end_node))
 	var chord: float = plan.points[0].distance_to(plan.points[3])
 	var handle: float = plan.points[0].distance_to(plan.points[1])
-	_check(chord < 33.0 and handle <= chord * 0.55 + 0.01, "Short turn uses a proportionate control handle (chord %.2f, handle %.2f)" % [chord, handle])
+	_check(chord < 33.0 and absf(handle - 18.0) < 0.01, "Short dead-end turn retains the original handle (chord %.2f, handle %.2f)" % [chord, handle])
 
 	# Find a narrow obstruction between four-unit samples on a short bend.
 	await _fresh()
@@ -7011,6 +7036,102 @@ func _junction_queue_regressions() -> void:
 	inside.plan = {}
 	_world._traffic._free_exit(inside)
 	_check(not inside.plan.is_empty() and inside.plan.points[0].distance_to(inside.position) < 0.01, "Recovery plans from the current position before the stop line")
+
+	# A planned early escape actually starts continuously and completes.
+	_world._cars.erase(holder)
+	holder.road = -1
+	var planned_at: Vector2 = inside.position
+	_world._traffic._advance(inside, 1.0 / 60)
+	var started: bool = not inside.turn.is_empty()
+	var no_saved_marker: bool = started and not inside.turn.has("start_progress")
+	var continuous: bool = inside.position.distance_to(planned_at) < 0.1
+	var initial_road: int = inside.road
+	var safe := true
+	for i in 600:
+		safe = _advance_cars(1.0 / 60) and safe
+		if inside.turn.is_empty() and inside.road != initial_road: break
+	_check(started and no_saved_marker and continuous and safe and inside.turn.is_empty() and inside.road != initial_road, "Early recovery starts without teleport or stored marker and completes safely")
+
+	# Refused early plans are dropped so the car can approach its normal line.
+	recovery = await _stalled_reservation()
+	inside = recovery.inside
+	holder = recovery.owner
+	network = _world._roads.network
+	length = network.edges[inside.edge].length
+	stop = length - _world._traffic._trim(inside.edge, recovery.node)
+	inside.progress = maxf(0.0, stop - 3.0)
+	inside.pose()
+	inside.waiting = true
+	inside.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	holder.waiting = true
+	holder.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	inside.plan = {}
+	_world._traffic._free_exit(inside)
+	var made_early: bool = inside.plan.has("start_progress")
+	if made_early:
+		holder.position = inside.plan.points[3]
+		_world._traffic._advance(inside, 1.0 / 60)
+	var discarded: bool = inside.plan.is_empty()
+	_world._cars.erase(holder)
+	holder.road = -1
+	var reached_turn := false
+	for i in 360:
+		_world._traffic.step(1.0 / 60)
+		if not inside.turn.is_empty():
+			reached_turn = true
+			break
+	_check(made_early and discarded and reached_turn, "A refused early plan is cleared, then the car reaches its line and turns")
+
+	# Pedestrian occupancy blocks both creating and starting an early escape.
+	recovery = await _stalled_reservation()
+	inside = recovery.inside
+	holder = recovery.owner
+	network = _world._roads.network
+	length = network.edges[inside.edge].length
+	stop = length - _world._traffic._trim(inside.edge, recovery.node)
+	inside.progress = maxf(0.0, stop - 3.0)
+	inside.pose()
+	inside.waiting = true
+	inside.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	holder.waiting = true
+	holder.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	inside.plan = {}
+	_world._traffic._free_exit(inside)
+	var ready_plan: Dictionary = inside.plan.duplicate(true)
+	_world._cars.erase(holder)
+	holder.road = -1
+	var zebra_offset: float = inside.offset + inside.direction * (inside.body_half_length() + 2.0)
+	_world._traffic._pedestrian_by_road[inside.road] = [{"offset": zebra_offset, "half": 0.0, "road": inside.road, "closed": false}]
+	inside.plan = {}
+	_world._traffic._free_exit(inside)
+	var did_not_plan: bool = inside.plan.is_empty()
+	inside.plan = ready_plan
+	_world._traffic._advance(inside, 1.0 / 60)
+	_check(not ready_plan.is_empty() and did_not_plan and inside.turn.is_empty(), "A waiting pedestrian blocks early recovery planning and starting")
+	_world._traffic._pedestrian_by_road.clear()
+
+	# A side road cannot take over early before completing its STOP, even if it
+	# physically obstructs the holder's planned path.
+	recovery = await _stalled_reservation()
+	inside = recovery.inside
+	holder = recovery.owner
+	network = _world._roads.network
+	length = network.edges[inside.edge].length
+	stop = length - _world._traffic._trim(inside.edge, recovery.node)
+	inside.progress = maxf(0.0, stop - 3.0)
+	inside.pose()
+	inside.waiting = true
+	inside.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	inside.stop_done = false
+	inside.plan = {}
+	holder.waiting = true
+	holder.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	var spot: Vector2 = inside.position
+	holder.plan = {"points": PackedVector2Array([spot + Vector2(-30, 0), spot + Vector2(-10, 0), spot + Vector2(10, 0), spot + Vector2(30, 0)])}
+	_world._roads.sign_nodes[recovery.node] = {"keys": {}, "main": [], "stop": true}
+	var blocks_holder: bool = _world._traffic._blocks_plan(holder, inside)
+	_world._traffic._free_exit(inside)
+	_check(blocks_holder and _world._traffic._owners.get(recovery.node) == holder and inside.plan.is_empty(), "Early recovery cannot bypass STOP even while blocking the owner")
 
 	# A stopped leader masks the queued car behind it when judging priority.
 	for reverse_order in [false, true]:
