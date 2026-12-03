@@ -60,7 +60,7 @@ func _run() -> void:
 	var scenarios := [_shared_world_state, _directional_driving, _multiple_stations, _station_departure_modes,
 		_station_sizes, _consists_and_people, _characters_and_menu, _landscape_painting,
 		_landscape_clearance_index, _streams_and_bridges, _manual_road_bridges, _generated_world, _lake_building, _roads_and_junctions, _road_crossings, _road_protection,
-		_personal_cars, _buses_and_stops, _bus_terminals, _gardens, _boats, _playgrounds, _house_doors, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields, _pulled_out_close_ahead, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _walkways, _walkway_anchors, _walkway_geometry, _walkway_graph_regressions, _walkway_limits, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips, _transit_journeys, _walking_figures, _walking_arrival_safety, _walk_saved, _produce_takers, _platform_to_garden, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking, _world_upload, _bus_traffic, _car_traffic, _slow_frame_traffic, _traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _parallel_road_traffic, _car_route_choices, _car_editing, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions, _crossing_cache_regressions, _building_under_vehicles, _hand_mode, _selection_timeout, _hand_carry_camera,
+		_personal_cars, _buses_and_stops, _bus_terminals, _gardens, _boats, _playgrounds, _house_doors, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields, _pulled_out_close_ahead, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _walkways, _walkway_anchors, _walkway_geometry, _walkway_graph_regressions, _walkway_limits, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips, _transit_journeys, _walking_figures, _walking_arrival_safety, _walk_saved, _produce_takers, _platform_to_garden, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking, _world_upload, _bus_traffic, _car_traffic, _slow_frame_traffic, _traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _parallel_road_traffic, _car_route_choices, _car_editing, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions, _crossing_cache_regressions, _building_under_vehicles, _hand_mode, _selection_timeout, _hand_carry_camera,
 		_traffic_broadphase, _sound_and_music, _seasonal_music, _music_rotation, _music_widget, _environment_and_appearance, _structures_and_houses,
 		_rotating_houses, _rock_clusters, _tunnel_resize_input, _train_in_hand, _train_transfer_safety, _train_capacity, _switch_motion_refresh, _short_network_approach,
 		_pause_play, _switch_join_undo, _branch_network, _living_world, _traffic_regressions, _world_reset]
@@ -69,7 +69,7 @@ func _run() -> void:
 	if "--presence-only" in OS.get_cmdline_user_args(): scenarios = [_presence_cache_external_changes]
 	if "--lane-only" in OS.get_cmdline_user_args(): scenarios = [_lane_frame_equivalence]
 	if "--leader-only" in OS.get_cmdline_user_args(): scenarios = [_leader_reach_boundary]
-	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock]
+	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
 	if "--left-turns-only" in OS.get_cmdline_user_args(): scenarios = [_junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final]
 	if "--walkway-crossings-only" in OS.get_cmdline_user_args(): scenarios = [_walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority]
@@ -6753,11 +6753,13 @@ func _junction_signs() -> void:
 			var south: Node2D
 			if variant == "reversed":
 				south = _junction_car(1, 150.0, -1)
-				west = _junction_car(0, 300.0, 1)
+				west = _junction_car(0, 390.0, 1)
 			else:
-				west = _junction_car(0, 300.0, 1)
+				west = _junction_car(0, 390.0, 1)
 				south = _junction_car(1, 150.0, -1, "bus" if variant == "bus" else "car")
 			_world._traffic.adopt_network()
+			_check(_aim(west, SIGN_EAST) and _aim(south, SIGN_WEST), "Both vehicles are directed to their intended roads")
+			_check(_world._traffic._right_of_way(south, _sign_node()) == 1, "The side vehicle gives way to straight main-road traffic")
 			var result := _junction_order([west, south], 8.0, frame)
 			_check(result.order == [west, south] and result.safe and result.harshest_brake < 0.15 * frame * 60,
 				"Main road (%s, %.3f s step): the side road gives way to the main road from its left, braking smoothly" % [variant, frame])
@@ -6837,6 +6839,7 @@ func _junction_signs() -> void:
 		for i in 22: stream.append(_junction_car(0, 1700.0 - 52.0 * i, 1, "car", 5 + i * 7))
 		if setup[1]: _world._cars.reverse()
 		_world._traffic.adopt_network()
+		for car in stream: _aim(car, SIGN_EAST)
 		var started := -1.0
 		var waiting_from := -1.0
 		var frame: float = setup[0]
@@ -6901,6 +6904,203 @@ func _to_line(car: Node2D) -> void:
 ## The traffic pose of `car` for the 3D view.
 func _vehicle_pose(car: Node2D):
 	return _world.world_state.read_vehicles().filter(func(item): return item.id == car.get_instance_id())[0]
+
+
+func _test_maneuver_samples(car: Node2D, plan: Dictionary, stride: float) -> bool:
+	var curve = car.curve_from(plan.points)
+	var length: float = curve.get_baked_length()
+	var steps := maxi(1, ceili(length / stride))
+	var previous: Vector2 = car.position
+	var previous_angle: float = car.rotation
+	for i in steps + 1:
+		var pose: Transform2D = curve.sample_baked_with_rotation(length * i / steps)
+		if i == 0 and pose.origin.distance_squared_to(previous) < 0.000001 and absf(angle_difference(pose.get_rotation(), previous_angle)) < 0.0001: continue
+		if not _world._traffic._clear_cars(car, pose.origin, pose.get_rotation(), _world._traffic.TURN_GAP + 1, car.position, car.rotation, false, false, true, previous, previous_angle): return false
+		previous = pose.origin
+		previous_angle = pose.get_rotation()
+	return true
+
+
+func _junction_queue_regressions() -> void:
+	# A moving follower behind the car cannot prevent its safe departure.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 350), Vector2(1100, 350)])])
+	var leading := _junction_car(0, 400.0, 1)
+	var following := _junction_car(0, 360.0, 1)
+	_world._traffic.adopt_network()
+	following.progress = leading.progress - 40.0
+	following.pose()
+	var gap: float = _world._traffic._car_gap(leading.position, leading.rotation, following, leading)
+	following.progress += gap - 19.1
+	following.pose()
+	following.speed = 1.0
+	gap = _world._traffic._car_gap(leading.position, leading.rotation, following, leading)
+	_check(gap >= 19.0 and gap < 19.25 and _world._traffic._clears_along_lane(leading, following, 21.0), "Moving follower behind allows a safe separation at gap %.3f" % gap)
+
+	# A follower must reserve the turning car's remaining path before closing in.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 350), Vector2(1100, 350)])])
+	leading = _junction_car(0, 400.0, 1)
+	following = _junction_car(0, 360.0, 1)
+	_world._traffic.adopt_network()
+	var start: Vector2 = leading.position
+	leading.turn = {"distance": 0.0}
+	leading.turn_curve = leading.curve_from(PackedVector2Array([start, start + Vector2(10, 0), start + Vector2(20, 0), start + Vector2(30, 0)]))
+	gap = _world._traffic._car_gap(following.position, following.rotation, leading, following)
+	following.position.x += gap - 21.5
+	var before: Vector2 = following.position
+	var closer := before + Vector2(1.0, 0.0)
+	var farther := before - Vector2(1.0, 0.0)
+	var list_rejects: bool = not _world._traffic.clear_pose(following, closer, following.rotation, before, following.rotation)
+	var list_separates: bool = _world._traffic.clear_pose(following, farther, following.rotation, before, following.rotation)
+	_world._traffic._build_spacing_grid()
+	var grid_rejects: bool = not _world._traffic.clear_pose(following, closer, following.rotation, before, following.rotation)
+	var grid_separates: bool = _world._traffic.clear_pose(following, farther, following.rotation, before, following.rotation)
+	_world._traffic._clear_spacing_grid()
+	_check(list_rejects and grid_rejects and list_separates and grid_separates, "Following a turning car reserves its path while allowing separation (list and grid)")
+
+	# Short turnaround chords must not have a disproportionate control handle.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 350), Vector2(1100, 350)])])
+	var turning := _junction_car(0, 850.0, 1)
+	_world._traffic.adopt_network()
+	var end_node := _node_ahead(turning)
+	var plan: Dictionary = _world._traffic._plan(turning, end_node, _world._traffic._trim(turning.edge, end_node))
+	var chord: float = plan.points[0].distance_to(plan.points[3])
+	var handle: float = plan.points[0].distance_to(plan.points[1])
+	_check(chord < 33.0 and handle <= chord * 0.55 + 0.01, "Short turn uses a proportionate control handle (chord %.2f, handle %.2f)" % [chord, handle])
+
+	# Find a narrow obstruction between four-unit samples on a short bend.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 350), Vector2(1100, 350)])])
+	var turning_car := _junction_car(0, 300.0, 1)
+	var obstacle := _junction_car(0, 500.0, 1)
+	_world._traffic.adopt_network()
+	obstacle.stopped = true
+	var origin: Vector2 = turning_car.position
+	var short_plan := {"points": PackedVector2Array([origin, origin + Vector2(8, 0), origin + Vector2(12, 12), origin + Vector2(20, 12)])}
+	var found_narrow := false
+	for x in range(-40, 71):
+		if found_narrow: break
+		for y in range(-40, 71):
+			obstacle.position = origin + Vector2(x, y)
+			obstacle.rotation = 0.0
+			if _test_maneuver_samples(turning_car, short_plan, 4.0) and not _test_maneuver_samples(turning_car, short_plan, 2.0):
+				found_narrow = true
+				break
+	_check(found_narrow, "Short bend fixture contains an obstruction missed by coarse samples")
+	if found_narrow: _check(not _world._traffic._maneuver_clear(turning_car, short_plan), "Turn planner rejects a narrow obstruction between coarse samples")
+
+	# A waiting leader just before the line may request a continuous recovery.
+	var recovery := await _stalled_reservation()
+	var inside: Node2D = recovery.inside
+	var holder: Node2D = recovery.owner
+	var network = _world._roads.network
+	var length: float = network.edges[inside.edge].length
+	var stop: float = length - _world._traffic._trim(inside.edge, recovery.node)
+	inside.progress = maxf(0.0, stop - 3.0)
+	inside.pose()
+	inside.waiting = true
+	inside.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	holder.waiting = true
+	holder.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	inside.plan = {}
+	_world._traffic._free_exit(inside)
+	_check(not inside.plan.is_empty() and inside.plan.points[0].distance_to(inside.position) < 0.01, "Recovery plans from the current position before the stop line")
+
+	# A stopped leader masks the queued car behind it when judging priority.
+	for reverse_order in [false, true]:
+		await _fresh()
+		_world._traffic.set_process(false)
+		_world._roads.replace(_sign_layout("T"))
+		var node := _sign_node()
+		_world._roads.apply_sign(node, "main")
+		var front := _junction_car(0, 410.0, 1)
+		var rear := _junction_car(0, 360.0, 1)
+		var side := _junction_car(1, 250.0, -1)
+		if reverse_order: _world._cars.reverse()
+		_world._traffic.adopt_network()
+		front.stopped = true
+		_check(_world._traffic._right_of_way(side, node) == 0, "Stopped main-road leader masks the queued follower (%s)" % reverse_order)
+		front.stopped = false
+		front.wait_seconds = _world._traffic.PRIORITY_PATIENCE + 1.0
+		front.junction_held = false
+		_check(_world._traffic._right_of_way(side, node) == 0, "Stalled main-road leader masks the queued follower (%s)" % reverse_order)
+
+	# The rear vehicle may neither acquire nor retain an approach reservation.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace(_sign_layout("T"))
+	var node := _sign_node()
+	var front := _junction_car(0, 410.0, 1)
+	var rear := _junction_car(0, 390.0, 1)
+	_world._traffic.adopt_network()
+	front.stopped = true
+	_world._traffic.step(1.0 / 60)
+	_check(_world._traffic._owners.get(node) != rear, "A follower does not acquire the junction behind a stopped leader")
+	_world._traffic._owners[node] = rear
+	rear.held_node = node
+	_world._traffic.step(1.0 / 60)
+	_check(_world._traffic._owners.get(node) != rear and rear.held_node == -1, "A follower releases an existing junction reservation")
+
+	# A right turn from main and a right turn from minor do not cross.
+	for layout in ["T", "X"]:
+		for reverse_order in [false, true]:
+			for frame in [1.0 / 60, _world._traffic.SLOW_FRAME_STEP]:
+				await _fresh()
+				_world._traffic.set_process(false)
+				_world._roads.replace(_sign_layout(layout))
+				node = _sign_node()
+				_choose_main(node, SIGN_WEST, SIGN_EAST)
+				var west := _junction_car(0, 400.0, 1)
+				var south_offset := 250.0 if layout == "T" else 500.0
+				var south := _junction_car(1, south_offset, -1)
+				if reverse_order: _world._cars.reverse()
+				_world._traffic.adopt_network()
+				var aimed := _aim(west, SIGN_SOUTH) and _aim(south, SIGN_EAST)
+				_sign_step(frame)
+				_check(aimed and _world._traffic._right_of_way(south, node) == 0, "Nonconflicting main and minor right turns (%s, %s, %.3f)" % [layout, reverse_order, frame])
+				south.plan = {}
+				_aim(south, SIGN_WEST)
+				south.plan = {}
+				west.plan = {}
+				_aim(south, SIGN_EAST)
+				_aim(west, SIGN_EAST)
+				_check(_world._traffic._right_of_way(south, node) == 1, "Straight main traffic retains priority (%s, %s, %.3f)" % [layout, reverse_order, frame])
+
+	# A main-road vehicle from the east turning toward the minor south arm
+	# crosses the south vehicle's route to the west, on both T and X layouts.
+	for layout in ["T", "X"]:
+		for reverse_order in [false, true]:
+			for frame in [1.0 / 60, _world._traffic.SLOW_FRAME_STEP]:
+				await _fresh()
+				_world._traffic.set_process(false)
+				_world._roads.replace(_sign_layout(layout))
+				node = _sign_node()
+				_choose_main(node, SIGN_WEST, SIGN_EAST)
+				var east := _junction_car(0, 500.0, -1)
+				var side_offset := 250.0 if layout == "T" else 500.0
+				var side := _junction_car(1, side_offset, -1)
+				if reverse_order: _world._cars.reverse()
+				_world._traffic.adopt_network()
+				var aimed := _aim(east, SIGN_SOUTH) and _aim(side, SIGN_WEST)
+				_sign_step(frame)
+				_check(aimed and _world._traffic._right_of_way(side, node) == 1, "Crossing turn from main retains priority (%s, %s, %.3f)" % [layout, reverse_order, frame])
+
+	# At X, both routes may also merge into the same outgoing arm.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace(_sign_layout("X"))
+	node = _sign_node()
+	_choose_main(node, SIGN_WEST, SIGN_EAST)
+	var west := _junction_car(0, 400.0, 1)
+	var south := _junction_car(1, 500.0, -1)
+	_world._traffic.adopt_network()
+	_check(_aim(west, SIGN_NORTH) and _aim(south, SIGN_NORTH) and _world._traffic._right_of_way(south, node) == 1, "Merging routes give priority to the main road")
 
 
 func _junction_left_turns() -> void:
@@ -7569,11 +7769,13 @@ func _junction_sign_review() -> void:
 		_choose_main(_sign_node(), SIGN_WEST, SIGN_EAST)
 		var north := _junction_car(1, 100.0, 1)
 		var south := _junction_car(1, 400.0, -1)
-		for i in 22: _junction_car(0, 1700.0 - 52.0 * i, 1, "car", 5 + i * 7)
+		var stream: Array = []
+		for i in 22: stream.append(_junction_car(0, 1700.0 - 52.0 * i, 1, "car", 5 + i * 7))
 		if reverse_order:
 			_world._cars.erase(north)
 			_world._cars.append(north)
 		_world._traffic.adopt_network()
+		for car in stream: _aim(car, SIGN_EAST)
 		var first: Node2D = null
 		var both := false
 		var same_start := false

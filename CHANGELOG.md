@@ -4,6 +4,11 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+Auta plynuleji projíždějí křižovatkami a méně se zasekávají v kolonách.
+
+- Auta se lépe vyprostí z těsných zatáček a kolon.
+- Na vedlejší silnici zbytečně nečekají na auto z hlavní, když se jejich cesty nekříží.
+
 ## [0.27.1] – 2026-12-03
 
 Technické vydání beze změn ve hře: balíčky se nově sestavují a podepisují na GitHubu.
