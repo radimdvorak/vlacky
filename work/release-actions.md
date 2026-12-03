@@ -7,7 +7,7 @@ Workflow [Vydání](../.github/workflows/release.yml) dělá totéž co místní
 1. **Kontrola verze** (jen `main`): formát, část v `CHANGELOG.md`, prázdné Nevydáno, vyšší než všechna vydání.
 2. **Testy** (`tests.yml`).
 3. **Sestavení bez klíčů:** Windows ZIP a MSI s testem instalátoru; Android APK nepodepsané, s Maven závislostmi ověřenými podle `tools/gradle-verification-metadata.xml`. Gradle, Maven a pluginy běží jen tady. Každý build job předá ID svého artefaktu a SHA-256 souborů jako své výstupy.
-4. **Podepsat a publikovat:** jediný job, který dostane klíče; má prostředí `release` a spustí se až po schválení. Artefakty stáhne podle ID a před podpisem porovná jejich SHA-256 s výstupy build jobů. `apksigner` APK podepíše a porovná otisk certifikátu s dosavadním (konstanta v `tools/release-ci.ps1`), `openssl` podepíše `latest.json` a ověří ho proti `updates/release_public.pem`, soubory se nahrají do draftu, stáhnou zpět, porovnají a teprve potom případně zveřejní.
+4. **Podepsat a publikovat:** jediný job, který dostane klíče; má prostředí `release` a spustí se až po schválení. Artefakty stáhne podle ID a před podpisem porovná jejich SHA-256 s výstupy build jobů. `apksigner` APK podepíše a porovná otisk certifikátu s dosavadním (konstanta v `tools/release-ci.ps1`), `openssl` podepíše `latest.json` a ověří ho proti `updates/release_public.pem`, soubory se nahrají do draftu, stáhnou zpět, porovnají a teprve potom případně zveřejní (viz [Zveřejnění a latest](#zveřejnění-a-latest)).
 
 Pull request, který mění sestavení nebo vydávání, projde stejnými kroky 1–3 a místo kroku 4 zkouškou s jednorázovými klíči (`tools/test-release.ps1`). Nic se nepublikuje.
 
@@ -71,11 +71,25 @@ Akce `publish-draft` nic nesestavuje a podpisové klíče nepotřebuje, jen `REL
 - draft má právě sedm souborů vydání,
 - podpis `latest.json` sedí proti `updates/release_public.pem` na `main`,
 - APK, MSI, ZIP a `source-commit.txt` odpovídají podepsanému manifestu a `SHA256SUMS.txt` přesně těmto souborům,
-- draft se během ověřování nezměnil.
+- draft se během ověřování nezměnil: stejná dvojice název–ID u všech souborů a SHA-256, které o nich hlásí GitHub, odpovídají staženým a ověřeným.
 
 Ruční zveřejnění na GitHubu nic z toho nehlídá a u starého zapomenutého draftu by mohlo vrátit *latest* na starší verzi.
 
-Po selhání v posledním jobu může zůstat draft. Když je nahraný celý, dokončete ho přes `publish-draft`; jinak ho smažte a spusťte `build` znovu (s draftem stejné verze se zastaví). Draft starší než poslední vydání jen smažte. Neschválený starý běh zrušte, jinak další čeká za ním. Nevydávejte současně místně i z Actions.
+### Zveřejnění a latest
+
+**Pravidlo: vydávejte vždy jen z jednoho místa naráz** (Actions, místní `release.ps1`, nebo web GitHubu). Concurrency skupina workflow řadí za sebe jen běhy Actions.
+
+Workflow i `release.ps1` zveřejňují právě ověřený draft podle jeho ID, těsně předtím znovu zkontrolují, že není zveřejněná stejná nebo vyšší verze, a po zveřejnění ověří, že *latest* je nejvyšší zveřejněná verze. Když není, vrátí ho na ni. Pokud mezitím vyšla vyšší verze nebo se *latest* nepodaří potvrdit, běh skončí chybou začínající „vX.Y.Z už je zveřejněná“. Znovu ji nevydávejte; zkontrolujte [Releases](https://github.com/radimdvorak/vlacky-releases/releases) a případně opravte:
+
+```powershell
+gh release edit vNEJVYŠŠÍ --repo radimdvorak/vlacky-releases --latest
+```
+
+Stejnou volbu nabízí web (upravit vydání → *Set as the latest release*).
+
+Zbývající riziko: GitHub neumí zveřejnit podmíněně, takže při souběhu může *latest* na několik sekund ukazovat na starší verzi. Natrvalo tam zůstane, když se běh přeruší mezi zveřejněním a kontrolou nebo když se starší draft zveřejní tlačítkem na webu. Nainstalované hry se tím nevrátí zpět (nabízejí jen vyšší verzi), ale novější aktualizaci nedostanou a nové stažení bude starší. Po neobvyklém vydání proto *latest* zkontrolujte.
+
+Po selhání v posledním jobu může zůstat draft. Když je nahraný celý, dokončete ho přes `publish-draft`; jinak ho smažte a spusťte `build` znovu (s draftem stejné verze se zastaví). Draft starší než poslední vydání jen smažte. Neschválený starý běh zrušte, jinak další čeká za ním.
 
 Doporučené první použití: vydat nejbližší verzi jako draft, stáhnout APK a nainstalovat ho přes stávající hru na jednom zařízení, teprve potom spustit `publish-draft`.
 

@@ -63,6 +63,55 @@ function Write-ReleaseChecksums([string]$Path, [string[]]$Artifacts) {
     Write-Utf8 $Path (($hashLines -join "`n") + "`n")
 }
 
+function Get-DraftRelease([string]$Repository, [string]$Version) {
+    $found = @(Get-Releases $Repository | Where-Object { $_.tag_name -ceq "v$Version" })
+    if ($found.Count -ne 1 -or -not $found[0].draft) { throw "Čekám právě jeden draft v$Version (nalezeno vydání s tímto tagem: $($found.Count), zveřejněná se znovu nezveřejňují)." }
+    return $found[0]
+}
+
+# GitHub keeps a SHA-256 of every asset: each name must hold exactly the verified file.
+function Assert-AssetDigests($Release, [string[]]$Files) {
+    $assets = @($Release.assets)
+    if ($assets.Count -ne $Files.Count) { throw 'Draft nemá právě ověřené soubory.' }
+    foreach ($file in $Files) {
+        $name = [IO.Path]::GetFileName($file)
+        $same = @($assets | Where-Object { $_.name -ceq $name })
+        if ($same.Count -ne 1 -or $same[0].digest -cne ('sha256:' + (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant())) { throw "Soubor v draftu neodpovídá ověřenému: $name" }
+    }
+}
+
+# By ID: gh release edit would look the tag up again.
+function Set-LatestRelease([string]$Repository, $Release) {
+    Invoke-Checked 'gh' @('api','--method','PATCH',"repos/$Repository/releases/$($Release.id)",'-f',"tag_name=$($Release.tag_name)",'-F','draft=false','-f','make_latest=true','--silent') -Step "Publish $($Release.tag_name) as latest"
+}
+
+# GitHub has no conditional update, so another publisher can slip in between the version check
+# and the request. Afterwards "latest" must be the highest published version; put it back if not.
+function Confirm-LatestRelease([string]$Repository, [string]$Version) {
+    for ($attempt = 1; ; $attempt++) {
+        # "latest" is read before the list, so the list is never older than what it is compared with.
+        $json = & gh api "repos/$Repository/releases/latest"
+        if ($LASTEXITCODE) { throw 'Nelze zjistit, které vydání je latest.' }
+        $latest = ($json | ConvertFrom-Json).tag_name
+        $published = @(Get-Releases $Repository | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -match '^v\d+\.\d+\.\d+$' })
+        if (@($published | Where-Object { $_.tag_name -ceq "v$Version" }).Count -ne 1) { throw "v$Version zatím není mezi zveřejněnými vydáními." }
+        $highest = $published | Sort-Object { [version]$_.tag_name.Substring(1) } -Descending | Select-Object -First 1
+        if ($latest -ceq $highest.tag_name) { break }
+        if ($attempt -eq 3) { throw "latest ukazuje na $latest místo $($highest.tag_name)." }
+        Write-Warning "latest ukazuje na $latest, vracím ho na $($highest.tag_name)."
+        Set-LatestRelease $Repository $highest
+    }
+    if ($highest.tag_name -cne "v$Version") { throw "Současně vyšla vyšší verze $($highest.tag_name); latest ukazuje na ni. Zkontrolujte obě vydání." }
+}
+
+# Publishes exactly the verified draft.
+function Publish-VerifiedRelease([string]$Repository, [string]$Version, $Draft) {
+    Assert-NewerThanReleases $Repository (Get-ReleaseCode $Version) -PublishedOnly
+    Set-LatestRelease $Repository $Draft
+    try { Confirm-LatestRelease $Repository $Version }
+    catch { throw "v$Version už je zveřejněná, ale kontrola latest neprošla: $($_.Exception.Message) Zkontrolujte https://github.com/$Repository/releases (work/release-actions.md)." }
+}
+
 # Draft keeps incomplete uploads out of the update feed; publish only when all assets exist
 # and what GitHub returns matches what was built.
 function Publish-GitHubRelease {
@@ -87,6 +136,8 @@ function Publish-GitHubRelease {
         }
     }
     if ($BeforePublish) { & $BeforePublish }
+    $draft = Get-DraftRelease $Repository $Version
+    Assert-AssetDigests $draft $Artifacts
     if ($DraftOnly) { Write-Host "Draft v$Version je nahraný a ověřený, nezveřejněný."; return }
-    Invoke-Checked 'gh' @('release','edit',"v$Version",'--repo',$Repository,'--draft=false','--latest') -Step 'Publish release'
+    Publish-VerifiedRelease $Repository $Version $draft
 }

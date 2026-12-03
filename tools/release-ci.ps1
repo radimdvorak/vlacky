@@ -110,22 +110,24 @@ if ($Step -eq 'PublishDraft') {
     Assert-WriteToken
     # Exactly one draft of this version, with exactly the seven files, newer than everything published.
     function Get-Draft {
-        $found = @(Get-Releases $repository | Where-Object { $_.tag_name -ceq "v$Version" })
-        if ($found.Count -ne 1 -or -not $found[0].draft) { throw "Čekám právě jeden draft v$Version (nalezeno vydání s tímto tagem: $($found.Count), zveřejněná se znovu nezveřejňují)." }
+        $found = Get-DraftRelease $repository $Version
         Assert-NewerThanReleases $repository $code -PublishedOnly
-        $names = @($found[0].assets | ForEach-Object { $_.name } | Sort-Object)
+        $names = @($found.assets | ForEach-Object { $_.name } | Sort-Object)
         $wanted = @((Get-ArtifactNames) + 'SHA256SUMS.txt' | Sort-Object)
         if (($names -join '|') -cne ($wanted -join '|')) { throw "Draft nemá právě těchto sedm souborů: $($wanted -join ', '). Má: $($names -join ', ')." }
-        return $found[0]
+        return $found
     }
-    function Get-DraftIdentity($Draft) { return "$($Draft.id):" + (@($Draft.assets | ForEach-Object { "$($_.id)" } | Sort-Object) -join ',') }
+    # Name and ID together, so swapped names change the identity too.
+    function Get-DraftIdentity($Draft) { return "$($Draft.id):" + (@($Draft.assets | ForEach-Object { "$($_.name)=$($_.id)" } | Sort-Object) -join ',') }
     $draft = Get-Draft
     $work = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-draft-' + [guid]::NewGuid().ToString('N'))
     Invoke-Checked 'gh' @('release','download',"v$Version",'--repo',$repository,'--dir',$work) -Step 'Download draft'
     $set = Assert-SignedReleaseSet $work
     # Checked again just before publishing: nothing may have changed while downloading.
-    if ((Get-DraftIdentity (Get-Draft)) -cne (Get-DraftIdentity $draft)) { throw 'Draft se během ověřování změnil; spusťte zveřejnění znovu.' }
-    Invoke-Checked 'gh' @('release','edit',"v$Version",'--repo',$repository,'--draft=false','--latest') -Step 'Publish release'
+    $verified = Get-Draft
+    if ((Get-DraftIdentity $verified) -cne (Get-DraftIdentity $draft)) { throw 'Draft se během ověřování změnil; spusťte zveřejnění znovu.' }
+    Assert-AssetDigests $verified $set.Files
+    Publish-VerifiedRelease $repository $Version $verified
     Write-Summary "Vláčky ${Version}: draft ověřen a zveřejněn (commit $($set.Commit))"
     return
 }
@@ -219,9 +221,6 @@ try { Assert-NewerThanReleases $repository $code }
 catch { throw "$($_.Exception.Message) Zbyl-li draft v$Version z dřívějšího běhu, dokončete ho akcí publish-draft, nebo ho smažte." }
 $work = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-publish-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
-Publish-GitHubRelease -Repository $repository -Version $Version -WorkDirectory $work -Artifacts $set.Files -Notes $set.Notes -Commit $SourceCommit -DraftOnly:(-not $Publish) -BeforePublish {
-    # A higher version published meanwhile must stay the latest one.
-    if ($Publish) { Assert-NewerThanReleases $repository $code -PublishedOnly }
-}
+Publish-GitHubRelease -Repository $repository -Version $Version -WorkDirectory $work -Artifacts $set.Files -Notes $set.Notes -Commit $SourceCommit -DraftOnly:(-not $Publish)
 $state = if ($Publish) { 'zveřejněno' } else { 'draft (zveřejněte ho akcí publish-draft)' }
 Write-Summary "Vláčky ${Version}: $state"

@@ -19,18 +19,46 @@ function Assert-Rejected([scriptblock]$Action, [string]$Pattern, [string]$Messag
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-release-test-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root, "$root\store" | Out-Null
-$global:fakeGitHub = @{ Store = "$root\store"; Releases = @(); Calls = [Collections.Generic.List[string]]::new(); Edit = ''; Corrupt = $false; Push = $true; OnDownload = $null }
+$global:fakeGitHub = @{ Store = "$root\store" }
 function global:gh {
     $state = $global:fakeGitHub
     $global:LASTEXITCODE = 0
     $state.Calls.Add($args[0] + ' ' + $args[1])
     if ($args[0] -eq 'api') {
-        if ($args[1] -like '*/releases') { return ('[' + (ConvertTo-Json -InputObject @($state.Releases) -Depth 5 -Compress) + ']') }
+        if ($args[1] -eq '--method') {
+            $id = [int]($args[3] -split '/')[-1]
+            $state.Patches.Add($args -join ' ')
+            # Another publisher acting right before or after the first request.
+            $before = $state.BeforePatch; $state.BeforePatch = $null
+            if ($before) { & $before }
+            $target = @($state.Releases | Where-Object { $_.id -eq $id })
+            if ($target.Count -ne 1) { $global:LASTEXITCODE = 1; return }
+            if (-not $state.HidePublished) { $target[0].draft = $false }
+            if (-not $state.IgnoreLatest) { $state.Latest = $target[0].tag_name }
+            $after = $state.AfterPatch; $state.AfterPatch = $null
+            if ($after) { & $after }
+            return
+        }
+        if ($args[1] -like '*/releases/latest') { return (@{tag_name=$state.Latest} | ConvertTo-Json -Compress) }
+        if ($args[1] -like '*/releases') {
+            # Like GitHub, report the SHA-256 of what each asset holds.
+            foreach ($existing in $state.Releases) {
+                foreach ($asset in $existing.assets) {
+                    $file = Join-Path $state.Store $asset.name
+                    if (-not $asset.fixed -and (Test-Path -LiteralPath $file)) { $asset.digest = 'sha256:' + (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() }
+                }
+            }
+            return ('[' + (ConvertTo-Json -InputObject @($state.Releases) -Depth 5 -Compress) + ']')
+        }
         return (@{private=$false; permissions=@{push=$state.Push}} | ConvertTo-Json -Compress)
     }
     switch ($args[1]) {
-        'create' { }
-        'upload' { foreach ($file in $args[5..($args.Count - 1)]) { Copy-Item -LiteralPath $file -Destination $state.Store } }
+        'create' { $state.Releases += New-FakeRelease $args[2] $true @() 50 }
+        'upload' {
+            $names = foreach ($file in $args[5..($args.Count - 1)]) { Copy-Item -LiteralPath $file -Destination $state.Store; [IO.Path]::GetFileName($file) }
+            $tag = $args[2]
+            @($state.Releases | Where-Object { $_.tag_name -ceq $tag })[0].assets = (New-FakeRelease $tag $true $names).assets
+        }
         'download' {
             $directory = $args[[array]::IndexOf($args, '--dir') + 1]
             New-Item -ItemType Directory -Path $directory | Out-Null
@@ -38,23 +66,25 @@ function global:gh {
             if ($state.Corrupt) { Add-Content -LiteralPath "$directory\latest.json" -Value 'x' }
             if ($state.OnDownload) { & $state.OnDownload }
         }
-        'edit' { $state.Edit = $args -join ' ' }
         default { $global:LASTEXITCODE = 1 }
     }
 }
 function Reset-FakeGitHub {
-    $global:fakeGitHub.Calls.Clear()
-    $global:fakeGitHub.Edit = ''
-    $global:fakeGitHub.Corrupt = $false
-    $global:fakeGitHub.Push = $true
-    $global:fakeGitHub.OnDownload = $null
-    $global:fakeGitHub.Releases = @()
-    Get-ChildItem -LiteralPath $global:fakeGitHub.Store | Remove-Item
+    $state = $global:fakeGitHub
+    $state.Releases = @()
+    $state.Latest = ''
+    $state.Calls = [Collections.Generic.List[string]]::new()
+    $state.Patches = [Collections.Generic.List[string]]::new()
+    $state.Push = $true
+    foreach ($flag in @('Corrupt', 'HidePublished', 'IgnoreLatest')) { $state[$flag] = $false }
+    foreach ($hook in @('OnDownload', 'BeforePatch', 'AfterPatch')) { $state[$hook] = $null }
+    Get-ChildItem -LiteralPath $state.Store | Remove-Item
 }
-function New-FakeRelease([string]$Tag, [bool]$Draft, [string[]]$Assets = @(), [int]$Id = 1) {
+function global:New-FakeRelease([string]$Tag, [bool]$Draft, [string[]]$Assets = @(), [int]$Id = 1) {
     $number = 100
-    return @{ id = $Id; tag_name = $Tag; draft = $Draft; assets = @($Assets | ForEach-Object { @{ id = ($number++); name = $_ } }) }
+    return @{ id = $Id; tag_name = $Tag; draft = $Draft; prerelease = $false; assets = @($Assets | ForEach-Object { @{ id = ($number++); name = $_; digest = $null; fixed = $false } }) }
 }
+Reset-FakeGitHub
 
 $openssl = (Get-Command openssl -ErrorAction Stop).Source
 $previousToken = $env:GH_TOKEN
@@ -116,19 +146,19 @@ try {
     }
     Reset-FakeGitHub
     Invoke-TestPublish
-    Assert-Release ($fakeGitHub.Calls -contains 'release upload' -and $fakeGitHub.Calls -contains 'release download' -and $fakeGitHub.Calls -notcontains 'release edit') 'The default keeps a verified draft.'
+    Assert-Release ($fakeGitHub.Calls -contains 'release upload' -and $fakeGitHub.Calls -contains 'release download' -and $fakeGitHub.Patches.Count -eq 0) 'The default keeps a verified draft.'
     Assert-Release (@(Get-ChildItem -LiteralPath $fakeGitHub.Store).Count -eq 7) 'All seven files must be uploaded.'
     Reset-FakeGitHub
     Invoke-TestPublish -Publish
-    Assert-Release ($fakeGitHub.Calls[-1] -eq 'release edit') '-Publish must publish after the download check.'
+    Assert-Release ($fakeGitHub.Patches.Count -eq 1 -and $fakeGitHub.Latest -ceq "v$release") '-Publish must publish after the download check.'
     Reset-FakeGitHub
     $fakeGitHub.Corrupt = $true
     Assert-Rejected { Invoke-TestPublish -Publish } '*zůstává jako draft*' 'A differing download must not be published.'
-    Assert-Release ($fakeGitHub.Calls -notcontains 'release edit') 'A corrupted upload stays a draft.'
+    Assert-Release ($fakeGitHub.Patches.Count -eq 0) 'A corrupted upload stays a draft.'
     Reset-FakeGitHub
-    $fakeGitHub.OnDownload = { $global:fakeGitHub.Releases = @(@{ id = 9; tag_name = 'v9.0.0'; draft = $false; assets = @() }) }
+    $fakeGitHub.OnDownload = { $global:fakeGitHub.Releases += New-FakeRelease 'v9.0.0' $false @() 9 }
     Assert-Rejected { Invoke-TestPublish -Publish } '*vyšší než všechna*' 'A higher version published during upload must stay latest.'
-    Assert-Release ($fakeGitHub.Calls -notcontains 'release edit') 'The older build stays a draft.'
+    Assert-Release ($fakeGitHub.Patches.Count -eq 0) 'The older build stays a draft.'
     Reset-FakeGitHub
     $fakeGitHub.Releases = @(New-FakeRelease "v$release" $true)
     Assert-Rejected { Invoke-TestPublish -Publish } '*publish-draft*' 'An existing draft of the version must stop publishing.'
@@ -142,23 +172,24 @@ try {
         Reset-FakeGitHub
         Copy-Item -Path "$Source\*" -Destination $fakeGitHub.Store
         $fakeGitHub.Releases = @((New-FakeRelease 'v1.2.2' $false), (New-FakeRelease "v$release" $true (Get-SetNames $release) 2))
+        $fakeGitHub.Latest = 'v1.2.2'
     }
     function Invoke-TestDraft([string]$Key = $publicKey) {
         & "$PSScriptRoot\release-ci.ps1" -Step PublishDraft -Version $release -Rehearsal -PublicKey $Key
     }
     function Assert-DraftRefused([string]$Pattern, [string]$Message, [string]$Key = $publicKey) {
         Assert-Rejected { Invoke-TestDraft $Key } $Pattern $Message
-        Assert-Release ($fakeGitHub.Calls -notcontains 'release edit') "Nothing may be published: $Message"
+        Assert-Release ($fakeGitHub.Patches.Count -eq 0) "Nothing may be published: $Message"
     }
 
     Set-Draft
     Invoke-TestDraft
-    Assert-Release ($fakeGitHub.Edit -eq "release edit v$release --repo radimdvorak/vlacky-releases --draft=false --latest") "A verified draft must be published as latest: $($fakeGitHub.Edit)"
+    Assert-Release ($fakeGitHub.Patches.Count -eq 1 -and $fakeGitHub.Patches[0] -ceq "api --method PATCH repos/radimdvorak/vlacky-releases/releases/2 -f tag_name=v$release -F draft=false -f make_latest=true --silent") "The verified release ID must be published as latest: $($fakeGitHub.Patches -join '; ')"
     Assert-Release ($fakeGitHub.Calls -notcontains 'release upload' -and $fakeGitHub.Calls -notcontains 'release create') 'Finishing a draft must not upload anything.'
     Set-Draft
     $fakeGitHub.Releases += New-FakeRelease 'v9.0.0' $true @() 3
     Invoke-TestDraft
-    Assert-Release ($fakeGitHub.Edit -ne '') 'A higher unpublished draft does not block publishing.'
+    Assert-Release ($fakeGitHub.Patches.Count -eq 1) 'A higher unpublished draft does not block publishing.'
 
     foreach ($published in @('v1.2.4', 'v2.0.0')) {
         Set-Draft
@@ -167,11 +198,50 @@ try {
         Assert-Release ($fakeGitHub.Calls -notcontains 'release download') 'The version is checked before downloading.'
     }
     Set-Draft
-    $fakeGitHub.OnDownload = { $global:fakeGitHub.Releases += @{ id = 3; tag_name = 'v1.3.0'; draft = $false; assets = @() } }
+    $fakeGitHub.OnDownload = { $global:fakeGitHub.Releases += New-FakeRelease 'v1.3.0' $false @() 3 }
     Assert-DraftRefused '*vyšší než všechna*' 'A higher version published during verification must stop publishing.'
     Set-Draft
     $fakeGitHub.OnDownload = { $global:fakeGitHub.Releases[1].assets[0].id = 999 }
     Assert-DraftRefused '*během ověřování změnil*' 'An asset replaced during verification must stop publishing.'
+    Set-Draft
+    $fakeGitHub.OnDownload = {
+        $assets = $global:fakeGitHub.Releases[1].assets
+        $assets[0].name, $assets[1].name = $assets[1].name, $assets[0].name
+    }
+    Assert-DraftRefused '*během ověřování změnil*' 'Assets renamed during verification, same names and IDs.'
+    # Same name and ID, other content than what was downloaded and verified.
+    foreach ($digest in @(('sha256:' + '0' * 64), $null)) {
+        Set-Draft
+        $fakeGitHub.Releases[1].assets[0].fixed = $true
+        $fakeGitHub.Releases[1].assets[0].digest = $digest
+        Assert-DraftRefused 'Soubor v draftu neodpovídá ověřenému*' "An asset with digest '$digest'."
+    }
+
+    # Another publisher between the version check and the request: latest must not stay behind.
+    Set-Draft
+    $fakeGitHub.BeforePatch = { $global:fakeGitHub.Releases += New-FakeRelease 'v1.3.0' $false @() 3; $global:fakeGitHub.Latest = 'v1.3.0' }
+    Assert-Rejected { Invoke-TestDraft 3>$null } '*už je zveřejněná*vyšší verze v1.3.0*' 'A version published just before ours must be reported.'
+    Assert-Release ($fakeGitHub.Latest -ceq 'v1.3.0' -and $fakeGitHub.Patches.Count -eq 2 -and $fakeGitHub.Patches[1] -like '*releases/3 -f tag_name=v1.3.0 *') 'latest must be moved back to the higher version.'
+    Set-Draft
+    $fakeGitHub.AfterPatch = { $global:fakeGitHub.Releases += New-FakeRelease 'v1.3.0' $false @() 3; $global:fakeGitHub.Latest = 'v1.3.0' }
+    Assert-Rejected { Invoke-TestDraft } '*vyšší verze v1.3.0*' 'A version published just after ours is reported.'
+    Assert-Release ($fakeGitHub.Latest -ceq 'v1.3.0' -and $fakeGitHub.Patches.Count -eq 1) 'A correct latest is left alone.'
+    Set-Draft
+    $fakeGitHub.AfterPatch = { $global:fakeGitHub.Latest = 'v1.2.2' }
+    Invoke-TestDraft 3>$null
+    Assert-Release ($fakeGitHub.Latest -ceq "v$release" -and $fakeGitHub.Patches.Count -eq 2) 'A latest left on an older version is repaired.'
+    Set-Draft
+    $fakeGitHub.IgnoreLatest = $true
+    Assert-Rejected { Invoke-TestDraft 3>$null } '*už je zveřejněná*latest ukazuje na v1.2.2*' 'A repair that does not hold must fail.'
+    Assert-Release ($fakeGitHub.Patches.Count -eq 3) 'The repair is tried only twice.'
+    Set-Draft
+    $fakeGitHub.HidePublished = $true
+    Assert-Rejected { Invoke-TestDraft } '*zatím není mezi zveřejněnými*' 'A list without our release must not drive a repair.'
+    Assert-Release ($fakeGitHub.Patches.Count -eq 1) 'Nothing is moved on an incomplete list.'
+    Reset-FakeGitHub
+    $fakeGitHub.BeforePatch = { $global:fakeGitHub.Releases += New-FakeRelease 'v1.3.0' $false @() 3 }
+    Assert-Rejected { Invoke-TestPublish -Publish 3>$null } '*vyšší verze v1.3.0*' 'The build publishing path has the same check afterwards.'
+    Assert-Release ($fakeGitHub.Latest -ceq 'v1.3.0') 'latest ends on the highest version.'
 
     Set-Draft
     $fakeGitHub.Releases = @(New-FakeRelease 'v1.2.2' $false)
@@ -292,15 +362,14 @@ try {
         # The really signed set goes through both publishing steps.
         Reset-FakeGitHub
         Invoke-TestPublish -Directory $signed -Of $Version
-        Assert-Release ($fakeGitHub.Calls -notcontains 'release edit') 'The signed set stays a draft.'
-        $fakeGitHub.Releases = @(New-FakeRelease "v$Version" $true (Get-SetNames $Version) 2)
+        Assert-Release ($fakeGitHub.Patches.Count -eq 0) 'The signed set stays a draft.'
         & "$PSScriptRoot\release-ci.ps1" -Step PublishDraft -Version $Version -Rehearsal -PublicKey $publicKey
-        Assert-Release ($fakeGitHub.Edit -like "release edit v$Version *--draft=false --latest") 'The draft of the signed set must pass the later verification.'
+        Assert-Release ($fakeGitHub.Latest -ceq "v$Version") 'The draft of the signed set must pass the later verification.'
     }
 } finally {
     $env:GH_TOKEN = $previousToken
     $env:GITHUB_STEP_SUMMARY = $previousSummary
-    Remove-Item Function:\gh -ErrorAction SilentlyContinue
+    Remove-Item Function:\gh, Function:\New-FakeRelease -ErrorAction SilentlyContinue
     Remove-Variable fakeGitHub -Scope Global -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $root -Recurse -Force
 }
