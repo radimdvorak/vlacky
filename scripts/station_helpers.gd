@@ -4,6 +4,7 @@ extends Node
 ## one after another onto the platform; then the people and animals standing on the
 ## platform board the empty wagons. Everyone walks, the train waits for them, and
 ## whatever the child does by hand (stopping the train, carrying someone) wins.
+const Station := preload("res://scripts/station.gd")
 const STEP_GAP := 0.55
 const WALK_SPEED := 60.0
 var world
@@ -48,7 +49,10 @@ func _finish(visit: Dictionary) -> void:
 func _step(visit: Dictionary, delta: float) -> bool:
 	var train: Node2D = visit.train
 	var station: Node2D = visit.station
-	if not is_instance_valid(train) or not is_instance_valid(station) or (station not in world._all_stations() and station not in world._features): return false
+	if not is_instance_valid(train) or not is_instance_valid(station): return false
+	# Rail stations and bus stops live in differently typed lists; looking one up in the
+	# other's list is an engine error.
+	if station not in (world._all_stations() if station is Station else world._features): return false
 	# A stop by hand, or a vehicle that has left, ends the visit.
 	if _is_bus(train):
 		if train.waiting_stop != station: return false

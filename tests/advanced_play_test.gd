@@ -4367,6 +4367,13 @@ func _transit_journeys() -> void:
 	stray.place(bus.seats[0], Vector2.ZERO, false)
 	stray.trip_to = null
 	_world._cargo.append(stray)
+	# With a rail station in the world the station list is typed, and looking a bus
+	# stop up in it printed an engine error on every step of the visit.
+	_tool(Action.TRACK)
+	_stroke([Vector2(200, 150), Vector2(1100, 150)])
+	_tool(Action.STATION)
+	_stroke([Vector2(600, 90)])
+	_check(not _world._stations.is_empty(), "The bus stop visit is checked next to a rail station")
 	bus.waiting_stop = stops[0]
 	_world._helpers.arrive_bus(bus, stops[0])
 	_run_helpers()
