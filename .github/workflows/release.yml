@@ -1,0 +1,420 @@
+name: Vydání
+
+# Dispatch from main publishes (build) or finishes an existing draft (publish-draft);
+# a pull request only rehearses with throwaway keys.
+# Setup, secrets and recovery: work/release-actions.md
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: build = nové vydání, publish-draft = ověřit a zveřejnit existující draft
+        type: choice
+        options:
+          - build
+          - publish-draft
+        default: build
+      version:
+        description: Verze x.y.z (pro build už je její část v CHANGELOG.md na main)
+        required: true
+        type: string
+      draft_only:
+        description: Pro build - jen draft (nic nezveřejnit)
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - '.github/workflows/tests.yml'
+      - 'addons/**'
+      - 'diagnostics/sentry.json'
+      - 'export_presets.cfg'
+      - 'project.godot'
+      - 'tools/android*'
+      - 'tools/android*/**'
+      - 'tools/build-android-plugin.ps1'
+      - 'tools/export-templates.ps1'
+      - 'tools/gradle-verification*'
+      - 'tools/release*.ps1'
+      - 'tools/sentry-sdk.ps1'
+      - 'tools/test-*.ps1'
+      - 'tools/windows*'
+      - 'updates/**'
+
+# No job may write to this repository, and no job here uses a cache.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  RELEASE_VERSION: ${{ github.event_name == 'pull_request' && '0.0.2' || inputs.version }}
+  GODOT_VERSION: '4.7.2'
+  # Official SHA512-SUMS.txt of godot-builds; update all hashes together with GODOT_VERSION.
+  GODOT_SHA512: 83decd58fdf67b9d657958a1ae6bf1929c20785315a81effe245874cdc57acb709bf868e00778a96984338c1b29dafdb453c6847747694621c6ecf5da2259993
+  GODOT_TEMPLATES_SHA512: ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079
+
+jobs:
+  check:
+    name: Kontrola verze
+    if: github.event_name == 'pull_request' || inputs.action != 'publish-draft'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ověřit větev, verzi, novinky a dosavadní vydání
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:GITHUB_EVENT_NAME -cne 'pull_request') {
+              .\tools\release-ci.ps1 -Step Check -Version $env:RELEASE_VERSION
+              return
+          }
+          .\tools\release-ci.ps1 -Step Check -Version $env:RELEASE_VERSION -Rehearsal
+          # Exercise the version guard against the real public releases.
+          . .\tools\android-common.ps1
+          . .\tools\release-common.ps1
+          Assert-NewerThanReleases 'radimdvorak/vlacky-releases' (Get-ReleaseCode '255.0.0')
+          $rejected = $false
+          try { Assert-NewerThanReleases 'radimdvorak/vlacky-releases' (Get-ReleaseCode '0.0.2') } catch { $rejected = $true }
+          if (-not $rejected) { throw 'Kontrola verze nepoznala existující vydání.' }
+
+  tests:
+    name: Testy
+    needs: check
+    uses: ./.github/workflows/tests.yml
+
+  build-windows:
+    name: Sestavit Windows (bez klíčů)
+    needs: tests
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      msi_sha256: ${{ steps.hashes.outputs.msi }}
+      zip_sha256: ${{ steps.hashes.outputs.zip }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Stáhnout a ověřit Godot
+        timeout-minutes: 5
+        run: |
+          $directory = Join-Path $env:RUNNER_TEMP 'vlacky-godot'
+          New-Item -ItemType Directory -Path $directory | Out-Null
+          $name = "Godot_v$($env:GODOT_VERSION)-stable_win64.exe"
+          $archive = Join-Path $directory "$name.zip"
+          curl.exe --fail --silent --show-error --location --retry 3 --output $archive "https://github.com/godotengine/godot/releases/download/$($env:GODOT_VERSION)-stable/$name.zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Stažení Godotu selhalo.' }
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash -ne $env:GODOT_SHA512) { throw 'Godot: nesouhlasí SHA-512.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath "$directory\bin"
+          $console = Join-Path "$directory\bin" ($name -replace '\.exe$', '_console.exe')
+          if (-not (Test-Path -LiteralPath $console)) { throw 'V archivu chybí konzolový Godot.' }
+          "GODOT_CONSOLE=$console" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Stáhnout a ověřit exportní šablony
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          .\tools\export-templates.ps1 -Version $env:GODOT_VERSION -Platform Windows -Sha512 $env:GODOT_TEMPLATES_SHA512
+
+      - name: Testy nástrojů
+        timeout-minutes: 5
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          .\tools\test-android-tools.ps1
+          .\tools\test-release.ps1
+
+      # The updater check of the installer test runs the project from the checkout.
+      - name: Import projektu
+        timeout-minutes: 10
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'godot-import'
+          $process = Start-Process -FilePath $env:GODOT_CONSOLE -ArgumentList '--headless', '--path', '.', '--import' -NoNewWindow -Wait -PassThru -RedirectStandardOutput "$log.out" -RedirectStandardError "$log.err"
+          $lines = @(Get-Content -LiteralPath "$log.out", "$log.err" -Encoding UTF8)
+          $errors = @($lines -replace '\x1b\[[0-9;]*m', '' -match '^\s*(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))')
+          if ($process.ExitCode -ne 0 -or $errors.Count -gt 0) { $lines | Write-Output; throw 'Import projektu selhal.' }
+          if (git status --porcelain) { git status --porcelain; throw 'Import doplnil zdrojová metadata; zkontrolujte je a commitněte.' }
+
+      - name: Sestavit a spustit kontrolu exportu
+        timeout-minutes: 18
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          $output = Join-Path $env:RUNNER_TEMP "vlacky-artifacts\Vlacky-$env:RELEASE_VERSION-windows-x64"
+          .\tools\windows.ps1 -Version $env:RELEASE_VERSION -OutputDirectory $output
+
+      # Right after the build; the signing job accepts only these bytes.
+      - name: Otisky pro podpisový job
+        id: hashes
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP "vlacky-artifacts\Vlacky-$env:RELEASE_VERSION-windows-x64"
+          foreach ($kind in 'msi', 'zip') {
+              "$kind=$((Get-FileHash -LiteralPath "$base.$kind").Hash.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          }
+
+      - name: Vyzkoušet instalátor
+        timeout-minutes: 8
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          $output = Join-Path $env:RUNNER_TEMP "vlacky-artifacts\Vlacky-$env:RELEASE_VERSION-windows-x64"
+          .\tools\test-windows-installer.ps1 -SourceDirectory $output
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: release-windows
+          path: |
+            ${{ runner.temp }}/vlacky-artifacts/*.zip
+            ${{ runner.temp }}/vlacky-artifacts/*.msi
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Nahrát logy
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows-logs
+          path: |
+            ${{ runner.temp }}/vlacky-windows-export-*/*.log
+            ${{ runner.temp }}/vlacky-windows-smoke-*/*.log
+            ${{ runner.temp }}/vlacky-installer-test-*/*.log
+            ${{ runner.temp }}/vlacky-installer-test-*/*.txt
+            ${{ runner.temp }}/vlacky-msi-*/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Gradle, Maven dependencies and plugins run here, where there is no key.
+  build-android:
+    name: Sestavit Android APK (bez klíčů)
+    needs: tests
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      apk_sha256: ${{ steps.hashes.outputs.apk }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: powershell
+    env:
+      GODOT_AAR_SHA512: 516c28a508dd384313764c43e4e9343f7b5f48c2e55426f8693ed68e0d09b3d8629f17cc4ac8b27b806159b185dff5ec89709a6b50f16443bcebf2f691b446c8
+      # services.gradle.org/distributions/gradle-8.11.1-bin.zip.sha256 (version from android_source.zip)
+      GRADLE_DISTRIBUTION_SHA256: f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Stáhnout a ověřit Godot
+        timeout-minutes: 5
+        run: |
+          $directory = Join-Path $env:RUNNER_TEMP 'vlacky-godot'
+          New-Item -ItemType Directory -Path $directory | Out-Null
+          $name = "Godot_v$($env:GODOT_VERSION)-stable_win64.exe"
+          $archive = Join-Path $directory "$name.zip"
+          curl.exe --fail --silent --show-error --location --retry 3 --output $archive "https://github.com/godotengine/godot/releases/download/$($env:GODOT_VERSION)-stable/$name.zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Stažení Godotu selhalo.' }
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash -ne $env:GODOT_SHA512) { throw 'Godot: nesouhlasí SHA-512.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath "$directory\bin"
+          $console = Join-Path "$directory\bin" ($name -replace '\.exe$', '_console.exe')
+          if (-not (Test-Path -LiteralPath $console)) { throw 'V archivu chybí konzolový Godot.' }
+          "GODOT_CONSOLE=$console" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Stáhnout a ověřit šablony a knihovnu Godotu
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          .\tools\export-templates.ps1 -Version $env:GODOT_VERSION -Platform Android -Sha512 $env:GODOT_TEMPLATES_SHA512
+          # build-android-plugin.ps1 takes the library from this directory.
+          $directory = Join-Path $env:TEMP 'vlacky-android-setup'
+          $name = "godot-lib.$($env:GODOT_VERSION).stable.template_release.aar"
+          gh release download "$($env:GODOT_VERSION)-stable" --repo godotengine/godot-builds --pattern $name --dir $directory
+          if ($LASTEXITCODE -ne 0) { throw 'Stažení knihovny Godotu selhalo.' }
+          if ((Get-FileHash -LiteralPath (Join-Path $directory $name) -Algorithm SHA512).Hash -ne $env:GODOT_AAR_SHA512) { throw 'Knihovna Godotu: nesouhlasí SHA-512.' }
+
+      # -Unsigned enforces the Maven checksums in tools/gradle-verification-metadata.xml.
+      - name: Sestavit nepodepsané APK
+        timeout-minutes: 25
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          $output = Join-Path $env:RUNNER_TEMP "vlacky-artifacts\Vlacky-$env:RELEASE_VERSION-unsigned.apk"
+          .\tools\android.ps1 -Release -Unsigned -Version $env:RELEASE_VERSION -Jdk $env:JAVA_HOME_17_X64 -Sdk $env:ANDROID_HOME -Output $output
+
+      - name: Otisk pro podpisový job
+        id: hashes
+        run: |
+          $apk = Join-Path $env:RUNNER_TEMP "vlacky-artifacts\Vlacky-$env:RELEASE_VERSION-unsigned.apk"
+          "apk=$((Get-FileHash -LiteralPath $apk).Hash.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: release-android
+          path: ${{ runner.temp }}/vlacky-artifacts/*-unsigned.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Nahrát logy
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-android-logs
+          path: ${{ runner.temp }}/vlacky-export-*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  rehearsal:
+    name: Zkouška podpisu a publikace (jednorázové klíče)
+    if: github.event_name == 'pull_request'
+    needs: [build-windows, build-android]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # An empty artifact-ids input would download every artifact of the run.
+      - name: Právě jedno číselné ID artefaktu z každého sestavení
+        env:
+          ANDROID_ARTIFACT_ID: ${{ needs.build-android.outputs.artifact_id }}
+          WINDOWS_ARTIFACT_ID: ${{ needs.build-windows.outputs.artifact_id }}
+        run: |
+          foreach ($id in @($env:ANDROID_ARTIFACT_ID, $env:WINDOWS_ARTIFACT_ID)) {
+            if ($id -cnotmatch '\A[0-9]+\z') { throw "Expected one numeric artifact ID, got '$id'." }
+          }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build-android.outputs.artifact_id }}
+          path: ${{ runner.temp }}/vlacky-build/android
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build-windows.outputs.artifact_id }}
+          path: ${{ runner.temp }}/vlacky-build/windows
+
+      # Signs with generated keys; gh is replaced inside the script, nothing leaves the runner.
+      - name: Podpis a publikace nanečisto
+        timeout-minutes: 8
+        env:
+          APK_SHA256: ${{ needs.build-android.outputs.apk_sha256 }}
+          MSI_SHA256: ${{ needs.build-windows.outputs.msi_sha256 }}
+          ZIP_SHA256: ${{ needs.build-windows.outputs.zip_sha256 }}
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          if (-not $env:APK_SHA256 -or -not $env:MSI_SHA256 -or -not $env:ZIP_SHA256) { throw 'Build job outputs are missing.' }
+          .\tools\test-release.ps1 -BuildDirectory (Join-Path $env:RUNNER_TEMP 'vlacky-build') -Version $env:RELEASE_VERSION -ApkSha256 $env:APK_SHA256 -MsiSha256 $env:MSI_SHA256 -ZipSha256 $env:ZIP_SHA256
+
+  # The only job with the keys. Nothing is built or installed here: preinstalled apksigner,
+  # openssl and gh, two GitHub actions and the scripts of this commit.
+  publish:
+    name: Podepsat a publikovat
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action == 'build'
+    needs: [build-windows, build-android]
+    runs-on: windows-latest
+    environment: release
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # An empty artifact-ids input would download every artifact of the run.
+      - name: Právě jedno číselné ID artefaktu z každého sestavení
+        env:
+          ANDROID_ARTIFACT_ID: ${{ needs.build-android.outputs.artifact_id }}
+          WINDOWS_ARTIFACT_ID: ${{ needs.build-windows.outputs.artifact_id }}
+        run: |
+          foreach ($id in @($env:ANDROID_ARTIFACT_ID, $env:WINDOWS_ARTIFACT_ID)) {
+            if ($id -cnotmatch '\A[0-9]+\z') { throw "Expected one numeric artifact ID, got '$id'." }
+          }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build-android.outputs.artifact_id }}
+          path: ${{ runner.temp }}/vlacky-build/android
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build-windows.outputs.artifact_id }}
+          path: ${{ runner.temp }}/vlacky-build/windows
+
+      - name: Podepsat APK a manifest
+        timeout-minutes: 8
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          FEED_PRIVATE_KEY: ${{ secrets.FEED_PRIVATE_KEY }}
+          APK_SHA256: ${{ needs.build-android.outputs.apk_sha256 }}
+          MSI_SHA256: ${{ needs.build-windows.outputs.msi_sha256 }}
+          ZIP_SHA256: ${{ needs.build-windows.outputs.zip_sha256 }}
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          .\tools\release-ci.ps1 -Step Sign -Version $env:RELEASE_VERSION -SourceCommit $env:GITHUB_SHA -InputDirectory (Join-Path $env:RUNNER_TEMP 'vlacky-build') -OutputDirectory (Join-Path $env:RUNNER_TEMP 'vlacky-release') -ApkSha256 $env:APK_SHA256 -MsiSha256 $env:MSI_SHA256 -ZipSha256 $env:ZIP_SHA256
+
+      - name: Smazat dočasné klíče
+        if: always()
+        run: |
+          Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Directory -Filter 'vlacky-release-keys-*' | Remove-Item -Recurse -Force
+
+      - name: Nahrát, ověřit a zveřejnit
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          DRAFT_ONLY: ${{ inputs.draft_only }}
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          # Anything but an explicit false keeps the draft.
+          $publish = $env:DRAFT_ONLY -ceq 'false'
+          .\tools\release-ci.ps1 -Step Publish -Version $env:RELEASE_VERSION -SourceCommit $env:GITHUB_SHA -InputDirectory (Join-Path $env:RUNNER_TEMP 'vlacky-release') -Publish:$publish
+
+  # Finishes a draft without rebuilding; needs only the publishing token. The script checks that
+  # the version is above every published release and that all seven files follow from the signed
+  # manifest, so "latest" cannot move back.
+  publish-draft:
+    name: Ověřit a zveřejnit draft
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action == 'publish-draft'
+    runs-on: windows-latest
+    environment: release
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ověřit a zveřejnit
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          .\tools\release-ci.ps1 -Step PublishDraft -Version $env:RELEASE_VERSION

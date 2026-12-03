@@ -1,0 +1,153 @@
+﻿# Release steps shared by the local release.ps1 and GitHub Actions (release-ci.ps1).
+# Dot-source after android-common.ps1. Never prints keys or passwords.
+
+# CHANGELOG notes of the version being published; refuses an unfinished changelog.
+function Assert-ReleaseChangelog([string]$Changelog, [string]$Version) {
+    $notes = Get-ChangelogSection $Changelog $Version
+    if (-not $notes) { throw "CHANGELOG.md musí obsahovat část ## [$Version] s novinkami vydání." }
+    if (Get-ChangelogSection $Changelog 'Nevydáno') { throw 'Před publikováním přesuňte novinky z části Nevydáno pod vydávanou verzi.' }
+    return $notes
+}
+
+# All releases the token sees; drafts only with write access.
+function Get-Releases([string]$Repository) {
+    $existingJson = & gh api "repos/$Repository/releases" --paginate --slurp
+    if ($LASTEXITCODE) { throw 'Nelze ověřit dosavadní vydání.' }
+    foreach ($page in ($existingJson | ConvertFrom-Json)) {
+        foreach ($existing in $page) { $existing }
+    }
+}
+
+# Never replace a published release or advertise a downgrade. Drafts count unless -PublishedOnly.
+function Assert-NewerThanReleases([string]$Repository, [int]$Code, [switch]$PublishedOnly) {
+    foreach ($existing in @(Get-Releases $Repository)) {
+        if ($PublishedOnly -and $existing.draft) { continue }
+        if ($existing.tag_name -match '^v\d+\.\d+\.\d+$' -and (Get-ReleaseCode $existing.tag_name.Substring(1)) -ge $Code) { throw 'Verze musí být vyšší než všechna dosavadní vydání.' }
+    }
+}
+
+# windows_zip and source_commit are ignored by the game; they let a draft be verified later
+# against the signature, not only against the unsigned SHA256SUMS.txt.
+function Write-UpdateFeed([string]$Path, [string]$Version, [string]$Repository, [string]$Package, [string]$Apk, [string]$Msi, [string]$Zip, [string]$Commit, [string]$Notes) {
+    $apkName = "Vlacky-$Version.apk"
+    $feed = [ordered]@{version=$Version; version_code=(Get-ReleaseCode $Version); package=$Package; url="https://github.com/$Repository/releases/download/v$Version/$apkName"; size=(Get-Item -LiteralPath $Apk).Length; sha256=(Get-FileHash -LiteralPath $Apk -Algorithm SHA256).Hash.ToLowerInvariant(); notes=$Notes}
+    if ($Msi) { $feed['windows'] = Get-WindowsUpdateArtifact $Msi $Version $Repository }
+    if ($Zip) { $feed['windows_zip'] = [ordered]@{url="https://github.com/$Repository/releases/download/v$Version/$([IO.Path]::GetFileName($Zip))"; size=(Get-Item -LiteralPath $Zip).Length; sha256=(Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash.ToLowerInvariant()} }
+    $feed['source_commit'] = $Commit
+    Write-Utf8 $Path ($feed | ConvertTo-Json)
+}
+
+function Test-FeedSignature([string]$FeedPath, [string]$PublicKey) {
+    $signaturePath = "$FeedPath.sig.bin"
+    try {
+        $bytes = [Convert]::FromBase64String([IO.File]::ReadAllText("$FeedPath.sig").Trim())
+        # openssl ignores bytes after the signature, the game rejects them (RSA 3072 = 384 bytes).
+        if ($bytes.Length -ne 384) { throw 'Podpis manifestu nemá délku klíče RSA 3072.' }
+        [IO.File]::WriteAllBytes($signaturePath, $bytes)
+        Invoke-Checked 'openssl' @('dgst','-sha256','-verify',$PublicKey,'-signature',$signaturePath,$FeedPath) -Step 'Verify update signature'
+    } finally { if (Test-Path -LiteralPath $signaturePath) { Remove-Item -LiteralPath $signaturePath } }
+}
+
+# Writes <feed>.sig and checks it against the public key shipped in the game.
+function Write-FeedSignature([string]$FeedPath, [string]$PrivateKey, [string]$PublicKey) {
+    $signaturePath = "$FeedPath.signature.bin"
+    try {
+        Invoke-Checked 'openssl' @('dgst','-sha256','-sign',$PrivateKey,'-out',$signaturePath,$FeedPath) -Step 'Sign update manifest'
+        Write-Utf8 "$FeedPath.sig" ([Convert]::ToBase64String([IO.File]::ReadAllBytes($signaturePath)))
+    } finally { if (Test-Path -LiteralPath $signaturePath) { Remove-Item -LiteralPath $signaturePath } }
+    Test-FeedSignature $FeedPath $PublicKey
+}
+
+function Write-ReleaseChecksums([string]$Path, [string[]]$Artifacts) {
+    $hashLines = foreach ($artifact in $Artifacts) { (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($artifact) }
+    Write-Utf8 $Path (($hashLines -join "`n") + "`n")
+}
+
+function Get-DraftRelease([string]$Repository, [string]$Version) {
+    $found = @(Get-Releases $Repository | Where-Object { $_.tag_name -ceq "v$Version" })
+    if ($found.Count -ne 1 -or -not $found[0].draft) { throw "Čekám právě jeden draft v$Version (nalezeno vydání s tímto tagem: $($found.Count), zveřejněná se znovu nezveřejňují)." }
+    return $found[0]
+}
+
+# Name and ID of every asset, so swapped names change the identity too.
+function Get-DraftIdentity($Draft) { return "$($Draft.id):" + (@($Draft.assets | ForEach-Object { "$($_.name)=$($_.id)" } | Sort-Object) -join ',') }
+
+function Get-FileDigests([string[]]$Files) {
+    $digests = @{}
+    foreach ($file in $Files) { $digests[[IO.Path]::GetFileName($file)] = 'sha256:' + (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() }
+    return $digests
+}
+
+# GitHub keeps a SHA-256 of every asset: each name must hold exactly the verified file.
+function Assert-AssetDigests($Release, [hashtable]$Digests) {
+    $assets = @($Release.assets)
+    if ($assets.Count -ne $Digests.Count) { throw 'Draft nemá právě ověřené soubory.' }
+    foreach ($name in $Digests.Keys) {
+        $same = @($assets | Where-Object { $_.name -ceq $name })
+        if ($same.Count -ne 1 -or $same[0].digest -cne $Digests[$name]) { throw "Soubor v draftu neodpovídá ověřenému: $name" }
+    }
+}
+
+# By ID: gh release edit would look the tag up again.
+function Set-LatestRelease([string]$Repository, $Release) {
+    Invoke-Checked 'gh' @('api','--method','PATCH',"repos/$Repository/releases/$($Release.id)",'-f',"tag_name=$($Release.tag_name)",'-F','draft=false','-f','make_latest=true','--silent') -Step "Publish $($Release.tag_name) as latest"
+}
+
+# GitHub has no conditional update, so another publisher can slip in between the checks and the
+# request. This only reads: a repairing write could itself move "latest" back.
+function Confirm-LatestRelease([string]$Repository, [string]$Version) {
+    # "latest" is read before the list, so the list is never older than what it is compared with.
+    $json = & gh api "repos/$Repository/releases/latest"
+    if ($LASTEXITCODE) { throw 'Nelze zjistit, které vydání je latest.' }
+    $latest = ($json | ConvertFrom-Json).tag_name
+    $published = @(Get-Releases $Repository | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -match '^v\d+\.\d+\.\d+$' })
+    if (@($published | Where-Object { $_.tag_name -ceq "v$Version" }).Count -ne 1) { throw "v$Version zatím není mezi zveřejněnými vydáními." }
+    $highest = ($published | Sort-Object { [version]$_.tag_name.Substring(1) } -Descending | Select-Object -First 1).tag_name
+    if ($latest -cne $highest) { throw "latest ukazuje na $latest, ale nejvyšší zveřejněná verze je $highest. Nic se samo neopravuje; po kontrole stránky vydání spusťte: gh release edit $highest --repo $Repository --latest" }
+    if ($highest -cne "v$Version") { throw "Současně vyšla vyšší verze $highest; latest ukazuje na ni a zůstává. Zkontrolujte obě vydání." }
+}
+
+# Publishes exactly the draft holding these files; -Identity also pins its ID and asset IDs.
+function Publish-VerifiedRelease([string]$Repository, [string]$Version, [string[]]$Files, [string]$Identity) {
+    # Hashed first, so nothing slow lies between reading the draft and publishing it.
+    $digests = Get-FileDigests $Files
+    Assert-NewerThanReleases $Repository (Get-ReleaseCode $Version) -PublishedOnly
+    $draft = Get-DraftRelease $Repository $Version
+    if ($Identity -and (Get-DraftIdentity $draft) -cne $Identity) { throw 'Draft se během ověřování změnil; spusťte zveřejnění znovu.' }
+    Assert-AssetDigests $draft $digests
+    Set-LatestRelease $Repository $draft
+    try { Confirm-LatestRelease $Repository $Version }
+    catch { throw "v$Version už je zveřejněná, ale kontrola latest neprošla: $($_.Exception.Message) Zkontrolujte https://github.com/$Repository/releases (work/release-actions.md)." }
+}
+
+# Draft keeps incomplete uploads out of the update feed; publish only when all assets exist
+# and what GitHub returns matches what was built.
+function Publish-GitHubRelease {
+    param(
+        [Parameter(Mandatory)][string]$Repository, [Parameter(Mandatory)][string]$Version,
+        [Parameter(Mandatory)][string]$WorkDirectory, [Parameter(Mandatory)][string[]]$Artifacts,
+        [Parameter(Mandatory)][string]$Notes, [Parameter(Mandatory)][string]$Commit,
+        [switch]$AndroidOnly, [switch]$DraftOnly, [scriptblock]$BeforePublish
+    )
+    $bodyPath = Join-Path $WorkDirectory 'release-notes.txt'
+    $downloads = "`n`nAndroid: stáhněte APK. Windows x64: spusťte instalátor MSI; ZIP slouží jako přenosná varianta."
+    if ($AndroidOnly) { $downloads = "`n`nAndroid: stáhněte APK." }
+    Write-Utf8 $bodyPath ($Notes + $downloads + "`n`nSource commit: $Commit")
+    Invoke-Checked 'gh' @('release','create',"v$Version",'--repo',$Repository,'--draft','--title',"Vláčky $Version",'--notes-file',$bodyPath) -Step 'Create draft release'
+    Invoke-Checked 'gh' (@('release','upload',"v$Version",'--repo',$Repository) + $Artifacts) -Step 'Upload release artifacts'
+    $downloaded = Join-Path $WorkDirectory 'verify-upload'
+    Invoke-Checked 'gh' @('release','download',"v$Version",'--repo',$Repository,'--dir',$downloaded) -Step 'Download uploaded artifacts'
+    Invoke-TimedStep 'Verify uploaded checksums' {
+        foreach ($artifact in $Artifacts) {
+            $copy = Join-Path $downloaded ([IO.Path]::GetFileName($artifact))
+            if ((Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash) { throw 'Kontrola nahraných artefaktů selhala; vydání zůstává jako draft.' }
+        }
+    }
+    if ($BeforePublish) { & $BeforePublish }
+    if ($DraftOnly) {
+        Assert-AssetDigests (Get-DraftRelease $Repository $Version) (Get-FileDigests $Artifacts)
+        Write-Host "Draft v$Version je nahraný a ověřený, nezveřejněný."
+        return
+    }
+    Publish-VerifiedRelease $Repository $Version $Artifacts
+}

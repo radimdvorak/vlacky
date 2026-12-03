@@ -6,6 +6,7 @@ param(
     [string]$OutputDirectory=(Join-Path ([IO.Path]::GetTempPath()) 'vlacky-releases')
 )
 . "$PSScriptRoot\android-common.ps1"
+. "$PSScriptRoot\release-common.ps1"
 $releaseWatch = [Diagnostics.Stopwatch]::StartNew()
 $releaseState = 'FAILED'
 Write-BuildTiming 'START' "Release $Version"
@@ -23,8 +24,7 @@ try {
     if ($Publish -and (& git -C $projectRoot status --porcelain)) { throw 'Publikovat lze pouze čistý commit. Nejprve změny ověřte a commitněte.' }
     $changelog = [IO.File]::ReadAllText((Join-Path $projectRoot 'CHANGELOG.md'))
     $changelogNotes = Get-ChangelogSection $changelog $Version
-    if ($Publish -and -not $changelogNotes) { throw "CHANGELOG.md musí obsahovat část ## [$Version] s novinkami vydání." }
-    if ($Publish -and (Get-ChangelogSection $changelog 'Nevydáno')) { throw 'Před publikováním přesuňte novinky z části Nevydáno pod vydávanou verzi.' }
+    if ($Publish) { $changelogNotes = Assert-ReleaseChangelog $changelog $Version }
     $notes = if ($NotesFile) { [IO.File]::ReadAllText([IO.Path]::GetFullPath($NotesFile)) } elseif ($changelogNotes) { $changelogNotes } else { "Vláčky $Version" }
     if ($notes.Length -gt 2000) { throw 'Poznámky mohou mít nejvýše 2000 znaků.' }
     if ($Publish) {
@@ -32,14 +32,7 @@ try {
         if ($LASTEXITCODE) { throw 'Cílový repozitář neexistuje nebo není přístupný.' }
         $repositoryInfo = $repositoryInfo | ConvertFrom-Json
         if ($repositoryInfo.isPrivate -or $repositoryInfo.viewerPermission -ne 'ADMIN') { throw 'Vydávací repozitář musí být veřejný a spravovaný tímto účtem.' }
-        # Never replace a published release or advertise a downgrade.
-        $existingJson = & gh api "repos/$repo/releases" --paginate --slurp
-        if ($LASTEXITCODE) { throw 'Nelze ověřit dosavadní vydání.' }
-        foreach ($page in ($existingJson | ConvertFrom-Json)) {
-            foreach ($existing in $page) {
-                if ($existing.tag_name -match '^v\d+\.\d+\.\d+$' -and (Get-ReleaseCode $existing.tag_name.Substring(1)) -ge $code) { throw 'Verze musí být vyšší než všechna dosavadní vydání.' }
-            }
-        }
+        Assert-NewerThanReleases $repo $code
     }
     $directory = Join-Path ([IO.Path]::GetFullPath($OutputDirectory)) "v$Version"
     if (Test-Path -LiteralPath $directory) { throw "Výstup už existuje; zvolte jiný -OutputDirectory: $directory" }
@@ -96,42 +89,21 @@ try {
     $apkName = "Vlacky-$Version.apk"
     $apk = Join-Path $directory $apkName
     Invoke-TimedStep 'Android build' { & "$PSScriptRoot\android.ps1" -Release -Version $Version -Godot $Godot -Jdk $Jdk -Sdk $Sdk -Output $apk }
-    $feed = [ordered]@{version=$Version; version_code=$code; package=$config.package; url="https://github.com/$repo/releases/download/v$Version/$apkName"; size=(Get-Item -LiteralPath $apk).Length; sha256=(Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant(); notes=$notes}
-    if ($windowsMsi) { $feed['windows'] = Get-WindowsUpdateArtifact $windowsMsi $Version $repo }
     $feedPath = Join-Path $directory 'latest.json'
-    Write-Utf8 $feedPath ($feed | ConvertTo-Json)
-    $signaturePath = Join-Path $directory 'signature.bin'
-    Invoke-Checked 'openssl' @('dgst','-sha256','-sign',(Join-Path (Get-SigningDirectory) 'feed.private.pem'),'-out',$signaturePath,$feedPath) -Step 'Sign update manifest'
-    Write-Utf8 "$feedPath.sig" ([Convert]::ToBase64String([IO.File]::ReadAllBytes($signaturePath)))
-    Invoke-Checked 'openssl' @('dgst','-sha256','-verify',"$projectRoot\updates\release_public.pem",'-signature',$signaturePath,$feedPath) -Step 'Verify update signature'
-    Remove-Item -LiteralPath $signaturePath
+    Write-UpdateFeed $feedPath $Version $repo $config.package $apk "$windowsMsi" "$windowsZip" $sourceCommit $notes
+    Write-FeedSignature $feedPath (Join-Path (Get-SigningDirectory) 'feed.private.pem') "$projectRoot\updates\release_public.pem"
     $commit = $sourceCommit
     Write-Utf8 (Join-Path $directory 'source-commit.txt') $commit
     $artifacts = @($apk, $feedPath, "$feedPath.sig", (Join-Path $directory 'source-commit.txt'))
     if ($windowsZip) { $artifacts += @($windowsZip,$windowsMsi) }
     $checksums = Join-Path $directory 'SHA256SUMS.txt'
-    $hashLines = foreach ($artifact in $artifacts) { (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($artifact) }
-    Write-Utf8 $checksums (($hashLines -join "`n") + "`n")
+    Write-ReleaseChecksums $checksums $artifacts
     $artifacts += $checksums
     if ($Publish) {
         if ((& git -C $projectRoot status --porcelain) -or (& git -C $projectRoot rev-parse HEAD).Trim() -ne $sourceCommit) { throw 'Zdrojový commit se během sestavení změnil; publikování se zastavilo.' }
-        $bodyPath = Join-Path $directory 'release-notes.txt'
-        $downloads = "`n`nAndroid: stáhněte APK. Windows x64: spusťte instalátor MSI; ZIP slouží jako přenosná varianta."
-        if ($AndroidOnly) { $downloads = "`n`nAndroid: stáhněte APK." }
-        Write-Utf8 $bodyPath ($notes + $downloads + "`n`nSource commit: $commit")
-        # Draft keeps incomplete uploads out of the update feed; publish only when all assets exist.
-        Invoke-Checked 'gh' @('release','create',"v$Version",'--repo',$repo,'--draft','--title',"Vláčky $Version",'--notes-file',$bodyPath) -Step 'Create draft release'
-        Invoke-Checked 'gh' (@('release','upload',"v$Version",'--repo',$repo) + $artifacts) -Step 'Upload release artifacts'
-        $downloaded = Join-Path $directory 'verify-upload'
-        Invoke-Checked 'gh' @('release','download',"v$Version",'--repo',$repo,'--dir',$downloaded) -Step 'Download uploaded artifacts'
-        Invoke-TimedStep 'Verify uploaded checksums' {
-            foreach ($artifact in $artifacts) {
-                $copy = Join-Path $downloaded ([IO.Path]::GetFileName($artifact))
-                if ((Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash) { throw 'Kontrola nahraných artefaktů selhala; vydání zůstává jako draft.' }
-            }
+        Publish-GitHubRelease -Repository $repo -Version $Version -WorkDirectory $directory -Artifacts $artifacts -Notes $notes -Commit $commit -AndroidOnly:$AndroidOnly -BeforePublish {
+            if ((& git -C $projectRoot status --porcelain) -or (& git -C $projectRoot rev-parse HEAD).Trim() -ne $sourceCommit) { throw 'Zdrojový commit se během nahrávání změnil; vydání zůstává jako draft.' }
         }
-        if ((& git -C $projectRoot status --porcelain) -or (& git -C $projectRoot rev-parse HEAD).Trim() -ne $sourceCommit) { throw 'Zdrojový commit se během nahrávání změnil; vydání zůstává jako draft.' }
-        Invoke-Checked 'gh' @('release','edit',"v$Version",'--repo',$repo,'--draft=false','--latest') -Step 'Publish release'
     }
     if ($Install) { Invoke-TimedStep 'Install Android release' { & "$PSScriptRoot\install-android.ps1" -Apk $apk -Device $Device -Sdk $Sdk } }
     Write-Output "Vydání připravené: $directory"

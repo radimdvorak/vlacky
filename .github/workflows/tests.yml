@@ -5,13 +5,16 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # release.yml runs the same tests before it builds anything.
+  workflow_call:
 
 # The repository is public: read-only token, no secrets, actions pinned to commits.
 permissions:
   contents: read
 
+# In a called run github.workflow is the caller's name, so it does not cancel the plain run.
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
