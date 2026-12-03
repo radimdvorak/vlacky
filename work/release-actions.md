@@ -71,23 +71,29 @@ Akce `publish-draft` nic nesestavuje a podpisové klíče nepotřebuje, jen `REL
 - draft má právě sedm souborů vydání,
 - podpis `latest.json` sedí proti `updates/release_public.pem` na `main`,
 - APK, MSI, ZIP a `source-commit.txt` odpovídají podepsanému manifestu a `SHA256SUMS.txt` přesně těmto souborům,
-- draft se během ověřování nezměnil: stejná dvojice název–ID u všech souborů a SHA-256, které o nich hlásí GitHub, odpovídají staženým a ověřeným.
+- draft se během ověřování nezměnil: těsně před zveřejněním má stejnou dvojici název–ID u všech souborů a SHA-256, které o nich hlásí GitHub, odpovídají staženým a ověřeným.
 
 Ruční zveřejnění na GitHubu nic z toho nehlídá a u starého zapomenutého draftu by mohlo vrátit *latest* na starší verzi.
 
 ### Zveřejnění a latest
 
-**Pravidlo: vydávejte vždy jen z jednoho místa naráz** (Actions, místní `release.ps1`, nebo web GitHubu). Concurrency skupina workflow řadí za sebe jen běhy Actions.
+**Pravidlo: v jednu chvíli jen jeden vydavatel** (Actions, místní `release.ps1`, nebo web GitHubu). Platí i pro úpravy: dokud publikace běží, draft neupravujte, nenahrávejte ani nemažte jeho soubory a neměňte jiná vydání, ani ručně, ani z druhého místa. Concurrency skupina workflow řadí za sebe jen běhy Actions.
 
-Workflow i `release.ps1` zveřejňují právě ověřený draft podle jeho ID, těsně předtím znovu zkontrolují, že není zveřejněná stejná nebo vyšší verze, a po zveřejnění ověří, že *latest* je nejvyšší zveřejněná verze. Když není, vrátí ho na ni. Pokud mezitím vyšla vyšší verze nebo se *latest* nepodaří potvrdit, běh skončí chybou začínající „vX.Y.Z už je zveřejněná“. Znovu ji nevydávejte; zkontrolujte [Releases](https://github.com/radimdvorak/vlacky-releases/releases) a případně opravte:
+Workflow i `release.ps1` těsně před zveřejněním znovu zkontrolují, že není zveřejněná stejná nebo vyšší verze a že soubory draftu jsou ty ověřené, a zveřejní ho podle ID. Potom jen přečtou, zda je *latest* nejvyšší zveřejněná verze; **nic samy neopravují**, protože druhý zápis by mohl *latest* sám vrátit zpět. Při nesouladu běh skončí chybou začínající „vX.Y.Z už je zveřejněná“.
+
+Postup po takové chybě:
+
+1. Tutéž verzi znovu nevydávejte, je venku.
+2. Počkejte, až doběhne případné druhé vydávání, a na [Releases](https://github.com/radimdvorak/vlacky-releases/releases) zjistěte nejvyšší zveřejněnou verzi a které vydání je *latest*.
+3. Pokud *latest* není na nejvyšší verzi, nastavte ho (na webu: upravit to vydání → *Set as the latest release*):
 
 ```powershell
 gh release edit vNEJVYŠŠÍ --repo radimdvorak/vlacky-releases --latest
 ```
 
-Stejnou volbu nabízí web (upravit vydání → *Set as the latest release*).
+4. Zkontrolujte, že soubory vydání odpovídají jeho `SHA256SUMS.txt`.
 
-Zbývající riziko: GitHub neumí zveřejnit podmíněně, takže při souběhu může *latest* na několik sekund ukazovat na starší verzi. Natrvalo tam zůstane, když se běh přeruší mezi zveřejněním a kontrolou nebo když se starší draft zveřejní tlačítkem na webu. Nainstalované hry se tím nevrátí zpět (nabízejí jen vyšší verzi), ale novější aktualizaci nedostanou a nové stažení bude starší. Po neobvyklém vydání proto *latest* zkontrolujte.
+Zbývající riziko: GitHub neumí zveřejnit podmíněně. Při porušení pravidla se může mezi poslední kontrolou a zveřejněním změnit draft nebo vyjít jiná verze, a *latest* pak zůstane na starší, dokud ho ručně neopravíte. Totéž platí, když se běh přeruší před kontrolou nebo se starší draft zveřejní tlačítkem na webu. Nainstalované hry se tím nevrátí zpět (nabízejí jen vyšší verzi), ale novější aktualizaci nedostanou a nové stažení bude starší. Po neobvyklém vydání proto *latest* zkontrolujte.
 
 Po selhání v posledním jobu může zůstat draft. Když je nahraný celý, dokončete ho přes `publish-draft`; jinak ho smažte a spusťte `build` znovu (s draftem stejné verze se zastaví). Draft starší než poslední vydání jen smažte. Neschválený starý běh zrušte, jinak další čeká za ním.
 

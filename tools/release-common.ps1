@@ -69,14 +69,22 @@ function Get-DraftRelease([string]$Repository, [string]$Version) {
     return $found[0]
 }
 
+# Name and ID of every asset, so swapped names change the identity too.
+function Get-DraftIdentity($Draft) { return "$($Draft.id):" + (@($Draft.assets | ForEach-Object { "$($_.name)=$($_.id)" } | Sort-Object) -join ',') }
+
+function Get-FileDigests([string[]]$Files) {
+    $digests = @{}
+    foreach ($file in $Files) { $digests[[IO.Path]::GetFileName($file)] = 'sha256:' + (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() }
+    return $digests
+}
+
 # GitHub keeps a SHA-256 of every asset: each name must hold exactly the verified file.
-function Assert-AssetDigests($Release, [string[]]$Files) {
+function Assert-AssetDigests($Release, [hashtable]$Digests) {
     $assets = @($Release.assets)
-    if ($assets.Count -ne $Files.Count) { throw 'Draft nemá právě ověřené soubory.' }
-    foreach ($file in $Files) {
-        $name = [IO.Path]::GetFileName($file)
+    if ($assets.Count -ne $Digests.Count) { throw 'Draft nemá právě ověřené soubory.' }
+    foreach ($name in $Digests.Keys) {
         $same = @($assets | Where-Object { $_.name -ceq $name })
-        if ($same.Count -ne 1 -or $same[0].digest -cne ('sha256:' + (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant())) { throw "Soubor v draftu neodpovídá ověřenému: $name" }
+        if ($same.Count -ne 1 -or $same[0].digest -cne $Digests[$name]) { throw "Soubor v draftu neodpovídá ověřenému: $name" }
     }
 }
 
@@ -85,29 +93,29 @@ function Set-LatestRelease([string]$Repository, $Release) {
     Invoke-Checked 'gh' @('api','--method','PATCH',"repos/$Repository/releases/$($Release.id)",'-f',"tag_name=$($Release.tag_name)",'-F','draft=false','-f','make_latest=true','--silent') -Step "Publish $($Release.tag_name) as latest"
 }
 
-# GitHub has no conditional update, so another publisher can slip in between the version check
-# and the request. Afterwards "latest" must be the highest published version; put it back if not.
+# GitHub has no conditional update, so another publisher can slip in between the checks and the
+# request. This only reads: a repairing write could itself move "latest" back.
 function Confirm-LatestRelease([string]$Repository, [string]$Version) {
-    for ($attempt = 1; ; $attempt++) {
-        # "latest" is read before the list, so the list is never older than what it is compared with.
-        $json = & gh api "repos/$Repository/releases/latest"
-        if ($LASTEXITCODE) { throw 'Nelze zjistit, které vydání je latest.' }
-        $latest = ($json | ConvertFrom-Json).tag_name
-        $published = @(Get-Releases $Repository | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -match '^v\d+\.\d+\.\d+$' })
-        if (@($published | Where-Object { $_.tag_name -ceq "v$Version" }).Count -ne 1) { throw "v$Version zatím není mezi zveřejněnými vydáními." }
-        $highest = $published | Sort-Object { [version]$_.tag_name.Substring(1) } -Descending | Select-Object -First 1
-        if ($latest -ceq $highest.tag_name) { break }
-        if ($attempt -eq 3) { throw "latest ukazuje na $latest místo $($highest.tag_name)." }
-        Write-Warning "latest ukazuje na $latest, vracím ho na $($highest.tag_name)."
-        Set-LatestRelease $Repository $highest
-    }
-    if ($highest.tag_name -cne "v$Version") { throw "Současně vyšla vyšší verze $($highest.tag_name); latest ukazuje na ni. Zkontrolujte obě vydání." }
+    # "latest" is read before the list, so the list is never older than what it is compared with.
+    $json = & gh api "repos/$Repository/releases/latest"
+    if ($LASTEXITCODE) { throw 'Nelze zjistit, které vydání je latest.' }
+    $latest = ($json | ConvertFrom-Json).tag_name
+    $published = @(Get-Releases $Repository | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -match '^v\d+\.\d+\.\d+$' })
+    if (@($published | Where-Object { $_.tag_name -ceq "v$Version" }).Count -ne 1) { throw "v$Version zatím není mezi zveřejněnými vydáními." }
+    $highest = ($published | Sort-Object { [version]$_.tag_name.Substring(1) } -Descending | Select-Object -First 1).tag_name
+    if ($latest -cne $highest) { throw "latest ukazuje na $latest, ale nejvyšší zveřejněná verze je $highest. Nic se samo neopravuje; po kontrole stránky vydání spusťte: gh release edit $highest --repo $Repository --latest" }
+    if ($highest -cne "v$Version") { throw "Současně vyšla vyšší verze $highest; latest ukazuje na ni a zůstává. Zkontrolujte obě vydání." }
 }
 
-# Publishes exactly the verified draft.
-function Publish-VerifiedRelease([string]$Repository, [string]$Version, $Draft) {
+# Publishes exactly the draft holding these files; -Identity also pins its ID and asset IDs.
+function Publish-VerifiedRelease([string]$Repository, [string]$Version, [string[]]$Files, [string]$Identity) {
+    # Hashed first, so nothing slow lies between reading the draft and publishing it.
+    $digests = Get-FileDigests $Files
     Assert-NewerThanReleases $Repository (Get-ReleaseCode $Version) -PublishedOnly
-    Set-LatestRelease $Repository $Draft
+    $draft = Get-DraftRelease $Repository $Version
+    if ($Identity -and (Get-DraftIdentity $draft) -cne $Identity) { throw 'Draft se během ověřování změnil; spusťte zveřejnění znovu.' }
+    Assert-AssetDigests $draft $digests
+    Set-LatestRelease $Repository $draft
     try { Confirm-LatestRelease $Repository $Version }
     catch { throw "v$Version už je zveřejněná, ale kontrola latest neprošla: $($_.Exception.Message) Zkontrolujte https://github.com/$Repository/releases (work/release-actions.md)." }
 }
@@ -136,8 +144,10 @@ function Publish-GitHubRelease {
         }
     }
     if ($BeforePublish) { & $BeforePublish }
-    $draft = Get-DraftRelease $Repository $Version
-    Assert-AssetDigests $draft $Artifacts
-    if ($DraftOnly) { Write-Host "Draft v$Version je nahraný a ověřený, nezveřejněný."; return }
-    Publish-VerifiedRelease $Repository $Version $draft
+    if ($DraftOnly) {
+        Assert-AssetDigests (Get-DraftRelease $Repository $Version) (Get-FileDigests $Artifacts)
+        Write-Host "Draft v$Version je nahraný a ověřený, nezveřejněný."
+        return
+    }
+    Publish-VerifiedRelease $Repository $Version $Artifacts
 }

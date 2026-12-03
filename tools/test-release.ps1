@@ -28,13 +28,14 @@ function global:gh {
         if ($args[1] -eq '--method') {
             $id = [int]($args[3] -split '/')[-1]
             $state.Patches.Add($args -join ' ')
+            $state.ListsBeforePatch = $state.Lists
             # Another publisher acting right before or after the first request.
             $before = $state.BeforePatch; $state.BeforePatch = $null
             if ($before) { & $before }
             $target = @($state.Releases | Where-Object { $_.id -eq $id })
             if ($target.Count -ne 1) { $global:LASTEXITCODE = 1; return }
             if (-not $state.HidePublished) { $target[0].draft = $false }
-            if (-not $state.IgnoreLatest) { $state.Latest = $target[0].tag_name }
+            $state.Latest = $target[0].tag_name
             $after = $state.AfterPatch; $state.AfterPatch = $null
             if ($after) { & $after }
             return
@@ -48,7 +49,11 @@ function global:gh {
                     if (-not $asset.fixed -and (Test-Path -LiteralPath $file)) { $asset.digest = 'sha256:' + (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() }
                 }
             }
-            return ('[' + (ConvertTo-Json -InputObject @($state.Releases) -Depth 5 -Compress) + ']')
+            $json = '[' + (ConvertTo-Json -InputObject @($state.Releases) -Depth 5 -Compress) + ']'
+            # Changes made after the n-th listing was answered.
+            $state.Lists++
+            if ($state.AfterList -and $state.AfterList[$state.Lists]) { & $state.AfterList[$state.Lists] }
+            return $json
         }
         return (@{private=$false; permissions=@{push=$state.Push}} | ConvertTo-Json -Compress)
     }
@@ -76,8 +81,9 @@ function Reset-FakeGitHub {
     $state.Calls = [Collections.Generic.List[string]]::new()
     $state.Patches = [Collections.Generic.List[string]]::new()
     $state.Push = $true
-    foreach ($flag in @('Corrupt', 'HidePublished', 'IgnoreLatest')) { $state[$flag] = $false }
-    foreach ($hook in @('OnDownload', 'BeforePatch', 'AfterPatch')) { $state[$hook] = $null }
+    foreach ($flag in @('Corrupt', 'HidePublished')) { $state[$flag] = $false }
+    foreach ($counter in @('Lists', 'ListsBeforePatch')) { $state[$counter] = 0 }
+    foreach ($hook in @('OnDownload', 'BeforePatch', 'AfterPatch', 'AfterList')) { $state[$hook] = $null }
     Get-ChildItem -LiteralPath $state.Store | Remove-Item
 }
 function global:New-FakeRelease([string]$Tag, [bool]$Draft, [string[]]$Assets = @(), [int]$Id = 1) {
@@ -217,31 +223,36 @@ try {
         Assert-DraftRefused 'Soubor v draftu neodpovídá ověřenému*' "An asset with digest '$digest'."
     }
 
-    # Another publisher between the version check and the request: latest must not stay behind.
+    # Another publisher between the checks and the request. Nothing is repaired, only reported:
+    # a second write could itself move latest back.
     Set-Draft
     $fakeGitHub.BeforePatch = { $global:fakeGitHub.Releases += New-FakeRelease 'v1.3.0' $false @() 3; $global:fakeGitHub.Latest = 'v1.3.0' }
-    Assert-Rejected { Invoke-TestDraft 3>$null } '*už je zveřejněná*vyšší verze v1.3.0*' 'A version published just before ours must be reported.'
-    Assert-Release ($fakeGitHub.Latest -ceq 'v1.3.0' -and $fakeGitHub.Patches.Count -eq 2 -and $fakeGitHub.Patches[1] -like '*releases/3 -f tag_name=v1.3.0 *') 'latest must be moved back to the higher version.'
+    Assert-Rejected { Invoke-TestDraft } "*už je zveřejněná*latest ukazuje na v$release, ale nejvyšší zveřejněná verze je v1.3.0*gh release edit v1.3.0 --repo radimdvorak/vlacky-releases --latest*" 'A latest moved back must be reported with the manual step.'
+    Assert-Release ($fakeGitHub.Latest -ceq "v$release" -and $fakeGitHub.Patches.Count -eq 1) 'Only the publishing request may write.'
     Set-Draft
     $fakeGitHub.AfterPatch = { $global:fakeGitHub.Releases += New-FakeRelease 'v1.3.0' $false @() 3; $global:fakeGitHub.Latest = 'v1.3.0' }
-    Assert-Rejected { Invoke-TestDraft } '*vyšší verze v1.3.0*' 'A version published just after ours is reported.'
-    Assert-Release ($fakeGitHub.Latest -ceq 'v1.3.0' -and $fakeGitHub.Patches.Count -eq 1) 'A correct latest is left alone.'
+    Assert-Rejected { Invoke-TestDraft } '*vyšší verze v1.3.0*zůstává*' 'A version published just after ours is reported.'
+    Assert-Release ($fakeGitHub.Patches.Count -eq 1) 'A correct latest is left alone.'
     Set-Draft
     $fakeGitHub.AfterPatch = { $global:fakeGitHub.Latest = 'v1.2.2' }
-    Invoke-TestDraft 3>$null
-    Assert-Release ($fakeGitHub.Latest -ceq "v$release" -and $fakeGitHub.Patches.Count -eq 2) 'A latest left on an older version is repaired.'
-    Set-Draft
-    $fakeGitHub.IgnoreLatest = $true
-    Assert-Rejected { Invoke-TestDraft 3>$null } '*už je zveřejněná*latest ukazuje na v1.2.2*' 'A repair that does not hold must fail.'
-    Assert-Release ($fakeGitHub.Patches.Count -eq 3) 'The repair is tried only twice.'
+    Assert-Rejected { Invoke-TestDraft } "*latest ukazuje na v1.2.2*gh release edit v$release *" 'A latest left on an older version must fail.'
+    Assert-Release ($fakeGitHub.Patches.Count -eq 1) 'The older latest is not rewritten.'
     Set-Draft
     $fakeGitHub.HidePublished = $true
-    Assert-Rejected { Invoke-TestDraft } '*zatím není mezi zveřejněnými*' 'A list without our release must not drive a repair.'
-    Assert-Release ($fakeGitHub.Patches.Count -eq 1) 'Nothing is moved on an incomplete list.'
+    Assert-Rejected { Invoke-TestDraft } '*zatím není mezi zveřejněnými*' 'A list without our release must fail.'
     Reset-FakeGitHub
     $fakeGitHub.BeforePatch = { $global:fakeGitHub.Releases += New-FakeRelease 'v1.3.0' $false @() 3 }
-    Assert-Rejected { Invoke-TestPublish -Publish 3>$null } '*vyšší verze v1.3.0*' 'The build publishing path has the same check afterwards.'
-    Assert-Release ($fakeGitHub.Latest -ceq 'v1.3.0') 'latest ends on the highest version.'
+    Assert-Rejected { Invoke-TestPublish -Publish } '*gh release edit v1.3.0 *' 'The build publishing path has the same check afterwards.'
+    Assert-Release ($fakeGitHub.Patches.Count -eq 1) 'The build path does not repair either.'
+
+    # The draft is read last: a change made during the final version check is still caught.
+    Set-Draft
+    $fakeGitHub.AfterList = @{ 3 = { $assets = $global:fakeGitHub.Releases[1].assets; $assets[0].name, $assets[1].name = $assets[1].name, $assets[0].name } }
+    Assert-DraftRefused '*během ověřování změnil*' 'Assets renamed after the last version check.'
+    Set-Draft
+    Invoke-TestDraft
+    $patch = $fakeGitHub.Calls.IndexOf('api --method')
+    Assert-Release ($fakeGitHub.Lists -eq 5 -and $fakeGitHub.ListsBeforePatch -eq 4 -and $fakeGitHub.Calls[$patch - 1] -ceq 'api repos/radimdvorak/vlacky-releases/releases') 'The listing right before publishing is the one that verifies the draft.'
 
     Set-Draft
     $fakeGitHub.Releases = @(New-FakeRelease 'v1.2.2' $false)

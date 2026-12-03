@@ -117,17 +117,12 @@ if ($Step -eq 'PublishDraft') {
         if (($names -join '|') -cne ($wanted -join '|')) { throw "Draft nemá právě těchto sedm souborů: $($wanted -join ', '). Má: $($names -join ', ')." }
         return $found
     }
-    # Name and ID together, so swapped names change the identity too.
-    function Get-DraftIdentity($Draft) { return "$($Draft.id):" + (@($Draft.assets | ForEach-Object { "$($_.name)=$($_.id)" } | Sort-Object) -join ',') }
     $draft = Get-Draft
     $work = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-draft-' + [guid]::NewGuid().ToString('N'))
     Invoke-Checked 'gh' @('release','download',"v$Version",'--repo',$repository,'--dir',$work) -Step 'Download draft'
     $set = Assert-SignedReleaseSet $work
     # Checked again just before publishing: nothing may have changed while downloading.
-    $verified = Get-Draft
-    if ((Get-DraftIdentity $verified) -cne (Get-DraftIdentity $draft)) { throw 'Draft se během ověřování změnil; spusťte zveřejnění znovu.' }
-    Assert-AssetDigests $verified $set.Files
-    Publish-VerifiedRelease $repository $Version $verified
+    Publish-VerifiedRelease $repository $Version $set.Files -Identity (Get-DraftIdentity $draft)
     Write-Summary "Vláčky ${Version}: draft ověřen a zveřejněn (commit $($set.Commit))"
     return
 }
