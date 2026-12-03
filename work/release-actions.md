@@ -99,6 +99,43 @@ Po selhání v posledním jobu může zůstat draft. Když je nahraný celý, do
 
 Doporučené první použití: vydat nejbližší verzi jako draft, stáhnout APK a nainstalovat ho přes stávající hru na jednom zařízení, teprve potom spustit `publish-draft`.
 
+## Vydání přes agenta
+
+Agent dělá všechno kromě dvou rozhodnutí uživatele: **schválení nasazení v GitHubu** a **pokynu ke zveřejnění**. Stačí zadat například: *„Vydej novou verzi přes GitHub Actions jako draft podle `work/release-actions.md`.“* Takové zadání neznamená souhlas se zveřejněním.
+
+| Krok | Kdo |
+|---|---|
+| 1. Navrhne verzi a novinky z `Nevydáno`, pročistí `README.md` a `PLAN.md` ([AGENTS.md](../AGENTS.md)) | agent, uživatel potvrdí text |
+| 2. Commitne, pushne a spustí draft | agent |
+| 3. Zkontroluje commit a schválí běh | **uživatel** (stačí telefon) |
+| 4. Ověří draft (viz níže) | agent |
+| 5. Nainstaluje APK z draftu přes stávající hru | agent přes `adb`, je-li zařízení připojené; jinak uživatel. Svět zkontroluje uživatel |
+| 6. Na výslovný pokyn „zveřejni“ spustí `publish-draft` | agent |
+| 7. Schválí druhý běh | **uživatel** |
+| 8. Ověří `latest` a uklidí `PLAN.md` | agent |
+
+```powershell
+gh workflow run release.yml --repo radimdvorak/vlacky --ref main -f action=build -f version=x.y.z -f draft=true
+gh run list --repo radimdvorak/vlacky --workflow release.yml --limit 1
+# po zkoušce a pokynu uživatele
+gh workflow run release.yml --repo radimdvorak/vlacky --ref main -f action=publish-draft -f version=x.y.z
+gh api repos/radimdvorak/vlacky-releases/releases/latest --jq .tag_name
+```
+
+**Agent běhy neschvaluje**, ani když mu to přihlášené `gh` technicky dovolí, a draft nezveřejňuje jinak než přes `publish-draft`. Čekající běh oznámí uživateli s odkazem a commitem. Stav `waiting` znamená, že se ještě nic nepodepsalo a draft neexistuje.
+
+### Ověření draftu
+
+Soubory stáhnout do nové dočasné složky mimo repozitář (`gh release download vx.y.z --repo radimdvorak/vlacky-releases --dir <složka>`) a po ověření složku smazat:
+
+- draft má sedm souborů a `latest` je dál předchozí verze,
+- `latest.json.sig` je **base64 text**: před `openssl dgst -sha256 -verify updates/release_public.pem` ho dekódovat (384 bajtů), jinak ověření selže i u správného vydání,
+- soubory odpovídají `SHA256SUMS.txt` a `source-commit.txt` očekávanému commitu na `main`,
+- `apksigner verify --print-certs` ukazuje otisk z `tools/release-ci.ps1` a `aapt dump badging` správnou verzi,
+- `latest.json` číst jako UTF-8; poznámky odpovídají `CHANGELOG.md`.
+
+Instalace: `adb install -r <apk>`. Při chybě hru **neodinstalovávat**, přišlo by se o uložený svět.
+
 ## Co hlídat
 
 - Kdo může zapisovat do `main`, může po schválení pracovat s klíči: před schválením se podívejte na commit; na účtu mějte dvoufázové ověření a zvažte ochranu větve `main`.
