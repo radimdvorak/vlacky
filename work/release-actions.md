@@ -115,7 +115,7 @@ Agent dělá všechno kromě dvou rozhodnutí uživatele: **schválení nasazen�
 | 8. Ověří `latest` a uklidí `PLAN.md` | agent |
 
 ```powershell
-gh workflow run release.yml --repo radimdvorak/vlacky --ref main -f action=build -f version=x.y.z -f draft=true
+gh workflow run release.yml --repo radimdvorak/vlacky --ref main -f action=build -f version=x.y.z -f draft_only=true
 gh run list --repo radimdvorak/vlacky --workflow release.yml --limit 1
 # po zkoušce a pokynu uživatele
 gh workflow run release.yml --repo radimdvorak/vlacky --ref main -f action=publish-draft -f version=x.y.z
