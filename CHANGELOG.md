@@ -4,6 +4,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+## [0.27.1] – 2026-12-03
+
+Technické vydání beze změn ve hře: balíčky se nově sestavují a podepisují na GitHubu.
+
 ## [0.27.0] – 2026-12-01
 
 Nový pohled z loďky, kamera za plachetnicí se dívá rovně a Posílání světů jde bezpečněji přes vlastní server.
