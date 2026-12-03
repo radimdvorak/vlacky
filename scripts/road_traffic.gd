@@ -717,6 +717,8 @@ func _plan(car: Node2D, node: int, trim: float, exit_index := -1, bend_scale := 
 		else:
 			r0 = minf(r0, clampf(chord * 0.35, 1.5, 14.0) * bend_scale)
 			r1 = r0
+	r0 = maxf(r0, 2.0)
+	r1 = maxf(r1, 2.0)
 	return {"road": target.road, "offset": target.start + outgoing if port.direction > 0 else target.end - outgoing, "direction": port.direction,
 		"points": PackedVector2Array([start.position, start.position + start.direction * r0, end.position - end.direction * r1, end.position]), "angle": end.direction.angle(),
 		"node": node, "exit": port.edge * 2 + (1 if port.direction < 0 else 0)}
@@ -994,13 +996,16 @@ func _free_exit(car: Node2D) -> void:
 	# A car may stop just before the line and be unable to close even that
 	# small remaining distance; a recovery must start at its actual pose.
 	var stop: float = edge.length - trim
-	var early: bool = car.progress < stop - 0.001
+	var before_line: bool = car.progress < stop - 0.001
+	var early: bool = car.progress < stop - 0.51
 	if early:
-		if not car.waiting or car.wait_seconds < YIELD_AFTER or not _leader(car).is_empty() or car.progress < edge.length - 65 or stop - car.progress > 16.0: return
-		if not _pedestrian_by_road.is_empty() and _pedestrian_limit(car, stop - car.progress + 1.0) >= 0.0: return
+		if not car.waiting or car.wait_seconds < YIELD_AFTER or car.progress < edge.length - 65 or stop - car.progress > 16.0: return
 		var sign = _sign_at(node)
 		var lane_key: int = car.edge * 2 + (1 if car.direction > 0 else 0)
 		if sign != null and sign.stop and not sign.keys.has(lane_key) and not car.stop_done: return
+	if before_line:
+		if not _leader(car).is_empty(): return
+		if not _pedestrian_by_road.is_empty() and _pedestrian_limit(car, stop - car.progress + 1.0) >= 0.0: return
 		trim = edge.length - car.progress
 	var owner = _owners.get(node)
 	var yielding: bool = owner != car
@@ -1018,7 +1023,7 @@ func _free_exit(car: Node2D) -> void:
 			if (sign.stop and not car.stop_done) or _right_of_way(car, node) == 1: return
 	var ports: Array = network.nodes[node].ports.filter(func(port): return port.edge != car.edge or port.direction != -car.direction)
 	for i in ports.size():
-		for bend_scale in [1.0, 0.5, 0.2]:
+		for bend_scale in [1.0, 0.5]:
 			# A driver already deep inside a restored junction may need a tighter
 			# turn to clear another waiting car. Keep the same body clearance and
 			# test the entire curve before transferring the reservation.
@@ -1032,7 +1037,7 @@ func _free_exit(car: Node2D) -> void:
 			if yielding:
 				_owners[node] = car
 				car.held_node = node
-			if early: plan["start_progress"] = car.progress
+			if before_line: plan["start_progress"] = car.progress
 			car.plan = plan
 			return
 
