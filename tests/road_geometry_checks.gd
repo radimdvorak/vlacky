@@ -43,3 +43,31 @@ static func run(check: Callable) -> void:
 	check.call(Geometry.normalize(parallel) == parallel, "Distinct parallel roads keep their own geometry")
 	var mapped := Geometry.remap(overlapping, [base, PackedVector2Array([Vector2(400, 350), Vector2(1200, 350)])], 1, 100, 1)
 	check.call(mapped.road == 0 and absf(mapped.offset - 300) < 0.01 and mapped.direction == 1, "Vehicle on a merged retrace retains its world location and direction")
+	_clustered_retraces(check)
+
+
+static func _clustered_retraces(check: Callable) -> void:
+	# RoadsStress seed 101, reduced from the short retraces left by the eraser.
+	var south := Vector2(933, 670)
+	var north := Vector2(896, 508)
+	var east := Vector2(976, 582.129)
+	var junction := Vector2(905.929, 582.129)
+	var seam := Vector2(907.386, 590.613)
+	var paths := Geometry.normalize([
+		PackedVector2Array([south, Vector2(908.0044, 596.19244), seam]),
+		PackedVector2Array([seam, junction]),
+		PackedVector2Array([Vector2(906.788, 588.288), Vector2(906.444, 585.821)]),
+		PackedVector2Array([north, junction, Vector2(906.442, 585.811)]),
+		PackedVector2Array([junction, east]),
+	])
+	var total := 0
+	for path in paths: total += path.size()
+	var compact := total <= 16
+	check.call(compact, "Nearby retrace endpoints do not multiply into backtracking fragments")
+	check.call(compact and Geometry.normalize(paths) == paths, "Clustered retraces stay stable when normalized again")
+	var graph := Network.new()
+	graph.rebuild(paths)
+	for endpoint in [north, south, east]:
+		check.call(graph.nodes.any(func(node): return node.position == endpoint and node.ports.size() == 1),
+			"Clustered retraces keep the road continuation at %s" % endpoint)
+	check.call(graph.junctions.has(junction), "Clustered retraces preserve the drivable junction")

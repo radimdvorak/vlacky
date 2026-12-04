@@ -176,21 +176,49 @@ static func _split_overlaps(paths: Array, existing = null) -> Array:
 	var result: Array = []
 	for road in paths.size():
 		var path: PackedVector2Array = paths[road]
-		var points := PackedVector2Array()
+		var on_path := {}
+		for point in path: on_path[point] = true
+		var anchors := {}
+		var cuts_by_part: Array[Dictionary] = []
 		for i in path.size() - 1:
 			var a: Vector2 = path[i]
 			var b: Vector2 = path[i + 1]
-			var cuts: Array[Vector2] = [a, b]
+			var axis := b - a
+			var length_squared := axis.length_squared()
+			var direction := axis.normalized()
+			var cuts := {}
+			cuts_by_part.append(cuts)
 			for id in index.candidates(a, b):
 				var other: Dictionary = index.segments[id]
-				if absf((b - a).normalized().dot((other.b - other.a).normalized())) < 0.995: continue
+				if absf(direction.dot((other.b - other.a).normalized())) < 0.995: continue
+				var prior: PackedVector2Array = paths[other.road]
 				for point in [other.a, other.b]:
-					var prior: PackedVector2Array = paths[other.road]
-					var allowance := HIDDEN_JOIN if other.road < road and (point == prior[0] or point == prior[-1]) else GRID
-					if Geometry2D.get_closest_point_to_segment(point, a, b).distance_to(point) <= allowance:
-						cuts.append(point)
-			cuts.sort_custom(func(first, second): return a.distance_squared_to(first) < a.distance_squared_to(second))
+					var along := axis.dot(point - a)
+					if along <= 0.0 or along >= length_squared: continue
+					var distance := Geometry2D.get_closest_point_to_segment(point, a, b).distance_to(point)
+					if distance <= GRID:
+						cuts[point] = along
+						on_path[point] = true
+						continue
+					if distance > HIDDEN_JOIN or other.road >= road or on_path.has(point): continue
+					if point != prior[0] and point != prior[-1]: continue
+					# A displaced endpoint anchors the retrace once. Copying it
+					# into every nearby span makes the stroke double back, then
+					# the next pass splits and copies those new intersections.
+					if not anchors.has(point) or distance < anchors[point].distance:
+						anchors[point] = {"part": i, "along": along, "distance": distance}
+		for point in anchors:
+			if on_path.has(point): continue
+			var anchor: Dictionary = anchors[point]
+			cuts_by_part[anchor.part][point] = anchor.along
+		var points := PackedVector2Array()
+		for i in cuts_by_part.size():
+			_append(points, path[i])
+			var offsets := cuts_by_part[i]
+			var cuts := offsets.keys()
+			cuts.sort_custom(func(first, second): return offsets[first] < offsets[second])
 			for point in cuts: _append(points, point)
+		_append(points, path[-1])
 		if points.size() >= 2: result.append(points)
 	return result
 
