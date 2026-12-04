@@ -2,6 +2,7 @@ extends SceneTree
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
 const Walkways := preload("res://scripts/walkways.gd")
+const MusicCatalog := preload("res://scripts/music_catalog.gd")
 const CrossingRules := preload("res://scripts/walkway_crossings.gd")
 const Action := Main.Toolbar.Action
 var _world: Main
@@ -61,7 +62,7 @@ func _run() -> void:
 		_station_sizes, _consists_and_people, _characters_and_menu, _landscape_painting,
 		_landscape_clearance_index, _streams_and_bridges, _manual_road_bridges, _generated_world, _lake_building, _roads_and_junctions, _road_crossings, _road_protection,
 		_personal_cars, _buses_and_stops, _bus_terminals, _gardens, _boats, _playgrounds, _house_doors, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields, _pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _walkways, _walkway_anchors, _walkway_geometry, _walkway_graph_regressions, _walkway_limits, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips, _transit_journeys, _walking_figures, _play_waits_for_footpath_home, _walking_arrival_safety, _walk_saved, _produce_takers, _platform_to_garden, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking, _tangent_loop_junction_traffic, _world_upload, _bus_traffic, _car_traffic, _slow_frame_traffic, _traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _parallel_road_traffic, _car_route_choices, _car_editing, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions, _crossing_cache_regressions, _building_under_vehicles, _hand_mode, _selection_timeout, _hand_carry_camera,
-		_traffic_broadphase, _sound_and_music, _seasonal_music, _music_rotation, _music_widget, _environment_and_appearance, _structures_and_houses,
+		_traffic_broadphase, _sound_and_music, _music_catalog, _seasonal_music, _music_playlists, _music_transitions, _music_widget, _audio_settings_panel, _environment_and_appearance, _structures_and_houses,
 		_rotating_houses, _rock_clusters, _tunnel_resize_input, _train_in_hand, _train_transfer_safety, _train_capacity, _switch_motion_refresh, _short_network_approach,
 		_pause_play, _switch_join_undo, _branch_network, _living_world, _traffic_regressions, _world_reset]
 	if "--smoke" in OS.get_cmdline_user_args():
@@ -1006,7 +1007,7 @@ func _environment_and_appearance() -> void:
 	_control_tap(Action.DAY)
 	_check(not _world._evening and _world._appearance.dark, "Scene daylight remains independent of dark game appearance")
 	await process_frame
-	var shade: Node = _world.get_children().filter(func(node): return "_paint" in node)[0]
+	var shade: Node = _world.get_children().filter(func(node): return "_paint" in node and node != _world._audio_panel)[0]
 	_check(not shade.visible, "Dark game appearance does not dim the daytime 2D scene")
 	_world._set_evening(true)
 	await process_frame
@@ -8673,7 +8674,7 @@ func _sound_and_music() -> void:
 	_control_tap(Action.MUSIC, true)
 	await process_frame
 	_check(sound.player.playing and not sound.player.stream_paused, "Native first touch unlocks background music")
-	_check(sound.player.stream.loop_mode == AudioStreamWAV.LOOP_DISABLED and sound.player.stream.get_length() > 40, "Every recording plays once before the next track")
+	_check(sound.player.stream is AudioStreamOggVorbis and not sound.player.stream.loop and sound.player.stream.get_length() > 40, "Every recording is an Ogg that plays once before the next track")
 	_tap_music_control(false, true)
 	Support.advance_animations(self, 2)
 	_check(not sound.enabled and sound.player.stream_paused and _world._toolbar._music.icon_action == Action.MUSIC_OFF, "Music off fades independently of effects and shows crossed-out note")
@@ -8745,104 +8746,221 @@ func _sound_and_music() -> void:
 
 
 func _seasonal_music() -> void:
-	await _fresh()
-	var sound = _world._soundscape
-	sound.set_process(false)
-	sound.unlock()
+	# Každé roční období začíná svou skladbou; samostatný Soundscape s pevným datem nezávisí na světě.
+	var pinned := {"year": 2026, "month": 1, "day": 15}
+	for pair in [["winter", "snow-bells"], ["spring", "blossom-morning"], ["summer", "sunny-branch"], ["autumn", "golden-leaves"]]:
+		var sound = Main.Soundscape.new()
+		sound.set_clock(func(): return pinned)
+		sound.set_season(pair[0])
+		root.add_child(sound)
+		_check(sound.current_track_id() == pair[1] and sound.resolved_playlist_id() == pair[0], "Season %s opens with its own piece %s" % [pair[0], pair[1]])
+		sound.queue_free()
+	var changing = Main.Soundscape.new()
+	changing.set_clock(func(): return pinned)
+	changing.set_season("spring")
+	root.add_child(changing)
+	changing.unlock()
 	Support.settle_animations(self)
-	_check(sound.SEASON_TRACKS.size() == 4 and sound.TITLES.size() == sound.TRACKS.size(), "Every season has its own piece and every piece a title")
+	changing.set_season("autumn")
+	_check(changing.current_track_id() == "golden-leaves" and is_instance_valid(changing._transition), "Autumn changes to its own piece with a crossfade")
+	Support.advance_animations(self, 3)
+	var kept: String = changing.current_track_id()
+	changing.set_season("autumn")
+	_check(changing.current_track_id() == kept and not is_instance_valid(changing._transition), "The same season does not restart the music")
+	changing.queue_free()
+
+
+func _music_catalog() -> void:
+	var catalog = MusicCatalog
+	var ids := {}
+	var titled := true
+	var files := true
+	var credited := true
+	var loop_off := true
+	for entry in catalog.TRACKS:
+		ids[entry.id] = true
+		titled = titled and not String(entry.get("title", "")).is_empty()
+		files = files and ResourceLoader.exists(catalog.path_of(entry.id))
+		credited = credited and entry.has("author") and entry.has("license")
+		if entry.has("source_url"):
+			credited = credited and entry.has("license_url") and entry.has("original_title")
+		var config := ConfigFile.new()
+		loop_off = loop_off and config.load("res://sounds/music/%s.ogg.import" % entry.id) == OK and config.get_value("params", "loop", true) == false
+	_check(titled, "Every catalogued track has a Czech title")
+	_check(files, "Every catalogued track has its Ogg file in sounds/music")
+	_check(credited, "Every track names its author and licence; new ones also link the licence and the source")
+	_check(loop_off, "Every Ogg track is imported without looping, so each piece plays once")
+	var references := true
+	for list_id in catalog.playlist_ids():
+		var entry: Dictionary = catalog.playlist(list_id)
+		var used: Array = []
+		if entry.has("groups"):
+			for group in entry.groups: used.append_array(group.tracks)
+		else:
+			used.append_array(entry.get("tracks", []))
+			used.append_array(entry.get("boost", []))
+		for id in used: references = references and ids.has(id)
+	_check(references, "Every playlist refers only to catalogued tracks")
+	var advent: Dictionary = catalog.playlist("advent")
+	_check(advent.groups.size() == 2 and advent.groups[0].per_cycle == 7 and advent.groups[1].per_cycle == 3, "Advent keeps seven atmosphere pieces and three carols in every cycle")
+	var seasonal := true
+	for season in catalog.SEASONS:
+		seasonal = seasonal and catalog.has_playlist(season) and not catalog.playlist(season).get("boost", []).is_empty()
+	_check(seasonal and catalog.season_playlist("autumn") == "autumn" and catalog.season_playlist("unknown") == "all_year", "Each season has a list with its own boosted piece; unknown seasons use the all-year list")
+
+
+func _music_playlists() -> void:
+	await _fresh()
+	var world_sound = _world._soundscape
+	var date := {"year": 2026, "month": 12, "day": 5}
+	world_sound.set_clock(func(): return date)
 	_world._set_season("winter")
-	_check(sound.TRACKS[sound._track_index] == "snow-bells" and is_instance_valid(sound._transition), "Winter starts its own piece with a crossfade")
-	Support.advance_animations(self, 3)
+	_check(world_sound.resolved_playlist_id() == "advent", "Winter in December plays the advent list in the game")
 	_world._set_season("spring")
-	_check(sound.TRACKS[sound._track_index] == "blossom-morning", "Spring changes to the spring piece")
-	Support.advance_animations(self, 3)
-	_world._set_season("autumn")
-	_check(sound.TRACKS[sound._track_index] == "golden-leaves", "Autumn changes to the autumn piece")
-	Support.advance_animations(self, 3)
-	var own := 0
+	_check(world_sound.resolved_playlist_id() == "spring", "Other seasons keep their own list in December")
+	_world._set_season("winter")
+	date["month"] = 1
+	world_sound.refresh_clock()
+	_check(world_sound.resolved_playlist_id() == "winter", "Winter in January plays the ordinary winter list")
+	var catalog = MusicCatalog
+	_check(catalog.resolve_playlist("spring", "winter", date) == "spring" and catalog.resolve_playlist("all_year", "winter", date) == "all_year", "An explicit list always wins over the season and the date")
+	# December boundaries: advent from 1 December to 31 December, ordinary winter on 30 November and 1 January.
+	var edges: Array = [[11, 30, "winter"], [12, 1, "advent"], [12, 31, "advent"], [1, 1, "winter"]]
+	var sound = Main.Soundscape.new()
+	sound.set_clock(func(): return date)
+	root.add_child(sound)
+	sound.set_season("winter")
+	var boundaries := true
+	for edge in edges:
+		date["month"] = edge[0]
+		date["day"] = edge[1]
+		sound.refresh_clock()
+		boundaries = boundaries and sound.resolved_playlist_id() == edge[2]
+	_check(boundaries, "December 1 to 31 is advent and 30 November or 1 January is ordinary winter")
+	date["month"] = 12
+	date["day"] = 5
+	sound.refresh_clock()
+	# Advent: every cycle of ten picks holds seven atmosphere pieces and three carols.
+	var atmosphere: Array = catalog.playlist("advent").groups[0].tracks
+	var cycles := true
+	for i in 20:
+		var cycle: Array = sound._build_cycle("advent")
+		var atmo := 0
+		for id in cycle:
+			if atmosphere.has(id): atmo += 1
+		cycles = cycles and cycle.size() == 10 and atmo == 7
+	_check(cycles, "Every advent cycle of ten holds seven atmosphere pieces and three carols")
+	var picked_atmo := 0
 	var repeats := 0
-	for i in 40:
-		var before: int = sound._track_index
-		sound._process(sound._remaining + 0.01)
+	var previous := ""
+	for i in 100:
+		var id: String = sound._choose_next()
+		if atmosphere.has(id): picked_atmo += 1
+		if id == previous: repeats += 1
+		previous = id
+	_check(absi(picked_atmo - 70) <= 4 and repeats == 0, "Advent plays about 70 %% atmosphere and never the same piece twice in a row (%d of 100)" % picked_atmo)
+	var winter_cycle: Array = sound._build_cycle("winter")
+	_check(winter_cycle.size() == 7 and winter_cycle.count("snow-bells") == 2, "The season piece plays twice in every cycle of its list")
+	# Every list runs without a back-to-back repeat, and a switch always lands on a piece of the new list.
+	var back_to_back := false
+	var contained := true
+	for list_id in catalog.playlist_ids():
+		if list_id == "auto": continue
+		sound.set_playlist(list_id)
 		Support.advance_animations(self, 3)
-		if sound._track_index == before: repeats += 1
-		if sound.TRACKS[sound._track_index] == "golden-leaves": own += 1
-	_check(repeats == 0 and own >= 2, "The piece of the season returns more often and never twice in a row (%d of 40)" % own)
-	_world._set_season("autumn")
-	var kept: int = sound._track_index
-	_world._set_season("autumn")
-	_check(sound._track_index == kept, "The same season does not restart the music")
+		contained = contained and catalog.playlist_contains(sound.resolved_playlist_id(), sound.current_track_id())
+		var last := ""
+		for i in 30:
+			var id: String = sound._choose_next()
+			back_to_back = back_to_back or id == last
+			last = id
+	_check(not back_to_back and contained, "No list repeats a piece back to back, and a switch always lands on a piece of the chosen list")
+	sound.queue_free()
+	# Without a season piece, a shuffled list plays each of its eight pieces once before any repeat.
+	var shuffle = Main.Soundscape.new()
+	shuffle.set_clock(func(): return date)
+	shuffle.set_playlist("all_year")
+	root.add_child(shuffle)
+	var seen := {shuffle.current_track_id(): true}
+	for i in 7:
+		seen[shuffle._choose_next()] = true
+	_check(seen.size() == 8, "A shuffled list plays each of its pieces once before any repeats")
+	shuffle.queue_free()
 
 
-func _music_rotation() -> void:
+func _music_transitions() -> void:
 	await _fresh()
 	var sound = _world._soundscape
-	sound.set_process(false)  # Advance deadlines, keep real audio and crossfades.
+	sound.set_process(false)  # The test advances time by hand; real audio and crossfades keep running.
 	sound.unlock()
 	Support.settle_animations(self)
-	sound._season = ""  # The plain rotation; the seasons have their own scenario below.
-	_check(sound.TRACKS.size() == 8 and is_equal_approx(sound._remaining, sound.player.stream.get_length() - sound.CROSSFADE_SECONDS), "Eight-piece playlist crossfades at end of the current recording")
-	var visited := [sound._track_index]
+	sound.set_clock(func(): return {"year": 2026, "month": 1, "day": 15})
+	sound.set_playlist("all_year")
+	Support.advance_animations(self, 3)
 	var outgoing = sound.player
-	sound._process(sound._remaining - 0.1)
-	_check(sound.player == outgoing and sound._track_index == visited[0], "Playlist does not switch before scheduled listening time")
-	sound._process(0.2)
-	visited.append(sound._track_index)
-	await create_timer(0.08).timeout
-	_check(sound.player != outgoing and sound.player.playing and outgoing.playing and sound.player.get_playback_position() > 0, "Deadline starts a different real recording while previous track keeps playing")
-	Support.advance_animations(self, 0.6)
-	_check(sound._mix > 0 and sound._mix < 1 and sound.player.volume_db > -50 and outgoing.volume_db > -50, "Transition blends two audible recordings instead of cutting or leaving silence")
-	var remaining: float = sound._remaining
+	var length: float = outgoing.stream.get_length()
+	var first: String = sound.current_track_id()
+	outgoing.seek(length - 5.0)
+	await create_timer(0.1).timeout
+	sound._process(0.0)
+	_check(sound._pending != "" and sound._transition == null and sound.player == outgoing, "A piece five seconds from its end is staged in the background before any crossfade")
+	outgoing.seek(length - 1.8)
+	await create_timer(0.1).timeout
+	sound._process(0.0)
+	var incoming = sound.player
+	_check(incoming != outgoing and outgoing.playing and incoming.playing and is_instance_valid(sound._transition) and sound.current_track_id() != first, "The crossfade begins 2.4 s before the end and the outgoing piece keeps sounding")
+	Support.advance_animations(self, 1.2)
 	var blend: float = sound._mix
-	var incoming_position: float = sound.player.get_playback_position()
-	var outgoing_position: float = outgoing.get_playback_position()
+	_check(blend > 0.2 and blend < 0.8 and incoming.volume_db > -50 and outgoing.volume_db > -50, "The crossfade blends two audible recordings instead of cutting or leaving silence")
 	_world.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	var incoming_position: float = incoming.get_playback_position()
+	var outgoing_position: float = outgoing.get_playback_position()
 	sound._process(600)
 	await create_timer(0.08).timeout
-	_check(sound.player.stream_paused and outgoing.stream_paused and sound._remaining == remaining and sound._mix == blend
-		and absf(sound.player.get_playback_position() - incoming_position) < 0.03 and absf(outgoing.get_playback_position() - outgoing_position) < 0.03, "Background pauses both real tracks, crossfade and playlist clock")
+	_check(incoming.stream_paused and outgoing.stream_paused and sound._mix == blend and absf(incoming.get_playback_position() - incoming_position) < 0.03 and absf(outgoing.get_playback_position() - outgoing_position) < 0.03, "Background pauses both real tracks and freezes the crossfade")
 	_world.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
-	_check(sound.player.stream_paused and outgoing.stream_paused, "Foreground leaves both sides of interrupted crossfade paused")
+	_check(incoming.stream_paused and outgoing.stream_paused, "Foreground leaves both sides of an interrupted crossfade paused until play")
 	_world.set_simulation_paused(false)
-	_check(not sound.player.stream_paused and not outgoing.stream_paused, "Explicit play resumes both sides of interrupted crossfade")
+	_check(not incoming.stream_paused and not outgoing.stream_paused, "Explicit play resumes both sides of the crossfade")
 	_world.set_simulation_paused(true)
 	blend = sound._mix
-	incoming_position = sound.player.get_playback_position()
+	incoming_position = incoming.get_playback_position()
 	outgoing_position = outgoing.get_playback_position()
 	sound._process(600)
 	await create_timer(0.08).timeout
-	_check(sound.player.stream_paused and outgoing.stream_paused and sound._remaining == remaining and sound._mix == blend
-		and absf(sound.player.get_playback_position() - incoming_position) < 0.03 and absf(outgoing.get_playback_position() - outgoing_position) < 0.03, "Manual pause freezes actual music playback, crossfade and playlist clock")
+	_check(incoming.stream_paused and outgoing.stream_paused and sound._mix == blend and absf(incoming.get_playback_position() - incoming_position) < 0.03 and absf(outgoing.get_playback_position() - outgoing_position) < 0.03, "Manual pause freezes actual music playback, the crossfade and the playlist clock")
 	_world.set_simulation_paused(false)
 	_world._set_music(false)
 	blend = sound._mix
 	sound._process(600)
 	await create_timer(0.32).timeout
-	_check(sound.player.stream_paused and outgoing.stream_paused and sound._remaining == remaining and sound._mix == blend, "Music off fades both tracks then freezes transition and listening time")
+	_check(incoming.stream_paused and outgoing.stream_paused and sound._mix == blend, "Music off fades both pieces out and then freezes the crossfade")
 	_world._set_music(true)
 	_world._reset_world()
-	_check(sound.player.playing and outgoing.playing and not sound.player.stream_paused and not outgoing.stream_paused, "World reset preserves both music players during a transition")
+	_check(incoming.playing and outgoing.playing and not incoming.stream_paused and not outgoing.stream_paused, "A world reset keeps both music players during a transition")
 	Support.advance_animations(self, 3)
-	_check(sound.player.playing and not outgoing.playing and outgoing.stream == null and sound._transition == null, "Completed crossfade stops and releases previous recording")
-	var valid_delays := true
-	for i in sound.TRACKS.size() - 2:
-		sound._process(sound._remaining + 0.01)
-		valid_delays = valid_delays and is_equal_approx(sound._remaining, sound.player.stream.get_length() - sound.CROSSFADE_SECONDS)
-		if sound._track_index not in visited: visited.append(sound._track_index)
-		Support.advance_animations(self, 3)
-	_check(visited.size() == sound.TRACKS.size() and valid_delays, "Shuffled playlist visits every other piece before repeating and reschedules each interval")
-	var previous: int = sound._track_index
-	sound._process(sound._remaining + 0.01)
-	_check(sound._track_index != previous, "Refilling playlist never repeats the just-finished piece")
+	_check(sound.player.playing and not outgoing.playing and outgoing.stream == null and sound._transition == null, "A completed crossfade stops and releases the previous recording")
+	# Rapid skips merge into one short fade and leave exactly one new piece sounding.
+	sound.next_track()
+	sound.next_track()
+	sound.next_track()
+	Support.advance_animations(self, 0.3)
 	Support.advance_animations(self, 3)
+	_check(sound._transition == null and not sound._queued and sound.player.playing and not sound.player.stream_paused, "Rapid skips merge into a short fade and leave one piece playing")
+	# Skipping while muted picks a new piece but keeps both recordings silent and paused.
 	sound.set_enabled(false)
 	Support.advance_animations(self, 1)
-	previous = sound._track_index
+	var before: String = sound.current_track_id()
 	sound.next_track()
-	await create_timer(0.08).timeout
-	_check(sound._track_index != previous and not sound.enabled and sound.player.stream_paused and sound._standby.stream_paused and sound._mix == 0,
-		"Skipping muted music selects a new track while both recordings and crossfade remain paused")
+	await create_timer(0.4).timeout
+	_check(sound.current_track_id() != before and not sound.enabled and sound.player.stream_paused and sound._standby.stream_paused and sound._mix == 0, "Skipping muted music selects a new piece and keeps both recordings paused")
+	# Windows keeps the music through Alt+Tab but pauses it while the window is minimised.
+	sound.set_enabled(true)
+	Support.advance_animations(self, 1.5)
+	sound.set_window_probe(func(): return true)
+	_check(not sound.audible() and sound.player.stream_paused, "A minimised Windows window pauses the music")
+	sound.set_window_probe(func(): return false)
+	_check(sound.audible() and not sound.player.stream_paused, "Restoring the window resumes the same music")
 
 
 func _tap_music_control(next: bool, touch := false) -> void:
@@ -8877,9 +8995,11 @@ func _music_widget() -> void:
 		root.push_input(drag, true)
 		_touch_world(0, false, _world._screen_to_world(drag.position))
 		_check(sound.volume == 1 and widget._hide_timer.time_left > 4.8 and _world._active_index == -1, "Slider clamps outside its rail and restarts auto-hide after release")
-		var old_track: int = sound._track_index
+		# A crossfade from the previous tap still runs; let it finish so this tap starts the next piece at once.
+		Support.advance_animations(self, 3)
+		var old_track: String = sound.current_track_id()
 		_tap_music_control(true, true)
-		_check(sound._track_index != old_track and _world._history.size() == history, "Next track updates live title/index without adding railway history")
+		_check(sound.current_track_id() != old_track and _world._history.size() == history, "Next piece updates the title live without adding railway history")
 		_tap_music_control(false, true)
 		_check(not sound.enabled and toolbar._music.icon_action == Action.MUSIC_OFF, "Mute immediately shows crossed-out note")
 		_tap_music_control(false)
@@ -8890,7 +9010,10 @@ func _music_widget() -> void:
 	await process_frame
 	_world._set_music_volume(0.25)
 	Support.settle_animations(self)
-	_check(sound.player.volume_db < -23 and _world._pop.volume_db == -6, "Music gain changes independently of game sound effects")
+	var music_bus := AudioServer.get_bus_index(&"Music")
+	var sfx_bus := AudioServer.get_bus_index(&"SFX")
+	_check(is_equal_approx(AudioServer.get_bus_volume_db(music_bus), Main.Soundscape.bus_db(0.25)) and is_equal_approx(AudioServer.get_bus_volume_db(sfx_bus), 0.0) and _world._pop.volume_db == -6, "Music gain sits on the Music bus while game sound effects keep their own bus")
+	_check(not sound.current_title().is_empty() and sound.current_title() == MusicCatalog.title_of(sound.current_track_id()), "The popover reads the title from the catalogue and shows no position counter")
 	_world._set_music_volume(0)
 	_check(not sound.audible() and sound.player.stream_paused and toolbar._music.icon_action == Action.MUSIC_OFF, "Zero volume freezes playback and shows crossed-out note")
 	_world._set_music(true)
@@ -8903,7 +9026,7 @@ func _music_widget() -> void:
 	hover.position = toolbar._music.get_global_rect().get_center()
 	root.push_input(hover, true)
 	await create_timer(0.52).timeout
-	_check(widget._tip and widget.is_visible_in_tree() and not widget.opened, "Real mouse hover reveals temporary track title and X/Y without opening volume controls")
+	_check(widget._tip and widget.is_visible_in_tree() and not widget.opened, "Real mouse hover reveals the temporary track title without opening volume controls")
 	_control_tap(Action.MUSIC)
 	var snapshot := Main.WorldStore.capture(_world)
 	_stroke([Vector2(400, 250), Vector2(800, 250)])
@@ -8923,6 +9046,55 @@ func _music_widget() -> void:
 	_control_tap(Action.MUSIC)
 	await create_timer(5.15).timeout
 	_check(not widget.opened and not widget.is_visible_in_tree(), "Real five-second inactivity timer hides music panel")
+
+
+## Parental panel Zvuk: opened from Pro rodiče, changes go to the same model and the bus levels.
+func _audio_settings_panel() -> void:
+	await _fresh()
+	var sound = _world._soundscape
+	var panel = _world._audio_panel
+	var music_bus := AudioServer.get_bus_index(&"Music")
+	var sfx_bus := AudioServer.get_bus_index(&"SFX")
+	_check(music_bus >= 0 and sfx_bus >= 0, "The Music and SFX buses exist in the default layout")
+	var saved_music := AudioServer.get_bus_volume_db(music_bus)
+	var saved_sfx := AudioServer.get_bus_volume_db(sfx_bus)
+	sound.set_process(false)
+	sound.unlock()
+	Support.settle_animations(self)
+	await Support.select_tool(self, _world, Action.AUDIO, true)
+	_check(panel.opened and not _world._toolbar._music_controls.opened, "Zvuk opens as a parental modal from Pro rodiče")
+	var names: Array = panel.target_names()
+	var listed := true
+	for id in MusicCatalog.playlist_ids(): listed = listed and names.has("playlist_%s" % id)
+	_check(names.has("music_toggle") and names.has("music_slider") and names.has("sfx_slider") and names.has("credits") and listed and not names.has("ambient_slider"), "Zvuk offers music on or off, two sliders, every playlist and the credits, and no nature-sounds slider")
+	panel.press("music_toggle")
+	_check(not sound.enabled and not _world._audio.values.music_enabled, "The Hudba switch turns music off from the parental panel")
+	panel.press("music_toggle")
+	_check(sound.enabled, "The Hudba switch turns music back on")
+	panel.set_slider("music_slider", 0.8)
+	_check(is_equal_approx(sound.volume, 0.8) and is_equal_approx(AudioServer.get_bus_volume_db(music_bus), Main.Soundscape.bus_db(0.8)), "The Hudba slider sets the Music bus level")
+	panel.set_slider("sfx_slider", 0.5)
+	_check(is_equal_approx(float(_world._audio.values.sfx_volume), 0.5) and is_equal_approx(AudioServer.get_bus_volume_db(sfx_bus), linear_to_db(0.5)) and is_equal_approx(sound.volume, 0.8), "The Herní zvuky slider changes only the SFX bus")
+	panel.press("playlist_winter")
+	_check(sound.playlist_id == "winter" and sound.resolved_playlist_id() == "winter" and _world._audio.values.playlist_id == "winter", "A chosen playlist applies at once and is kept for the next start")
+	panel.press("credits")
+	_check(panel.showing_credits(), "Hudba a licence opens the credits view")
+	var flat: String = panel.credit_text().replace("\n", " ")
+	var urls: String = panel.credit_text().replace("\n", "")
+	var credited := true
+	for entry in MusicCatalog.TRACKS:
+		if entry.has("source_url"):
+			credited = credited and urls.contains(entry.source_url) and flat.contains(entry.author) and flat.contains(entry.license)
+	_check(credited and flat.contains("projekt Vláčky") and flat.contains("CC BY 4.0") and flat.contains("CC0 1.0"), "Credits list every new track with its author, licence and source link")
+	panel.press("back")
+	_check(not panel.showing_credits(), "Zpět returns to the parental Zvuk view")
+	panel.press("close")
+	_check(not panel.opened, "Zavřít closes the parental panel")
+	_world._set_sfx_volume(1.0)
+	_world._set_music_volume(0.5)
+	_check(is_equal_approx(AudioServer.get_bus_volume_db(music_bus), 0.0) and is_equal_approx(AudioServer.get_bus_volume_db(sfx_bus), 0.0), "Bus levels return to their defaults after the panel test")
+	AudioServer.set_bus_volume_db(music_bus, saved_music)
+	AudioServer.set_bus_volume_db(sfx_bus, saved_sfx)
 
 
 func _structures_and_houses() -> void:
@@ -10221,6 +10393,8 @@ func _switch_join_undo() -> void:
 
 func _fresh() -> void:
 	_world = await Support.fresh_world(self, _world, true, true)
+	# Headless runs report a minimised window; music rules are checked against a visible one.
+	_world._soundscape.set_window_probe(func(): return false)
 
 
 func _finish() -> void:

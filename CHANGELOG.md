@@ -9,6 +9,7 @@ Hra už nezamrzá při gumování silnice v místě, kde se těsně překrývá 
 - Téměř rovné pokračování silnice zůstává u křižovatky napojené, i když začíná těsně za ní.
 - Auta při výjezdu z autobusové točny plynuleji uvolňují cestu vozidlům za nimi.
 - Vánoční mód: v zimě v prosinci se vlevo nahoře objeví tlačítko s hvězdičkou. Po zapnutí se stanice, domky, depa, krajina a náklad ozdobí vánočně, večer ozdoby svítí.
+- Hudba se mění podle ročního období: jaro, léto, podzim a zima mají vlastní skladby a v prosinci v zimě zní vánoční seznam s koledami. Výběr seznamu, hlasitost hudby a herních zvuků a vypnutí hudby najdeš v ☰ → Pro rodiče → Zvuk.
 
 ## [0.27.4] – 2026-12-04
 

@@ -130,13 +130,12 @@ func _draw() -> void:
 	plate.bg_color = Color("303d3d") if dark else Color("fff6df")
 	plate.set_corner_radius_all(roundi(16 * ui_scale))
 	draw_style_box(plate, Rect2(Vector2.ZERO, size))
-	var title: String = model.TITLES[model._track_index]
-	var counter := "%d/%d" % [model._track_index + 1, model.TRACKS.size()]
+	# The name only: the shuffled list has no meaningful position to count.
+	var title: String = model.current_title() if not model.current_title().is_empty() else "Hudba"
 	if not opened:
-		_text(title + " · " + counter, Rect2(Vector2(12, 0) * ui_scale, size - Vector2(24, 0) * ui_scale), ink, 16)
+		_text(title, Rect2(Vector2(12, 0) * ui_scale, size - Vector2(24, 0) * ui_scale), ink, 16)
 		return
-	_text(title, Rect2(Vector2(16, 8) * ui_scale, Vector2(size.x - 84 * ui_scale, 36 * ui_scale)), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
-	_text(counter, Rect2(Vector2(size.x - 64 * ui_scale, 8 * ui_scale), Vector2(48, 36) * ui_scale), ink, 16, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(title, Rect2(Vector2(16, 8) * ui_scale, Vector2(size.x - 32 * ui_scale, 36 * ui_scale)), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
 	_text("Hlasitost hudby", Rect2(Vector2(16, 44) * ui_scale, Vector2(180, 32) * ui_scale), ink, 16, HORIZONTAL_ALIGNMENT_LEFT)
 	_text("%d %%" % roundi(model.volume * 100), Rect2(Vector2(size.x - 80 * ui_scale, 44 * ui_scale), Vector2(64, 32) * ui_scale), ink, 16, HORIZONTAL_ALIGNMENT_RIGHT)
 	var rail := slider_rect()

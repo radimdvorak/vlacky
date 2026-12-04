@@ -1,4 +1,5 @@
 extends Node2D
+const AudioSettings := preload("res://scripts/audio_settings.gd")
 ## A small car; RoadTraffic owns movement, lane binding and collision checks.
 const Art := preload("res://scripts/road_car_art.gd")
 const BusArt := preload("res://scripts/bus_art.gd")
@@ -72,7 +73,7 @@ var parked_slot := -1
 ## Parked by itself (and will drive off again), not put there by hand.
 var auto_parked := false
 var _visual: Array = []
-var _horn := AudioStreamPlayer.new()
+var _horn := AudioSettings.sfx_player()
 # The planned junction turn as a curve, rebuilt only when the plan changes.
 var _plan_curve: Curve2D
 var _plan_points := PackedVector2Array()

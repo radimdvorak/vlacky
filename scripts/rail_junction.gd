@@ -1,4 +1,5 @@
 extends Node2D
+const AudioSettings := preload("res://scripts/audio_settings.gd")
 ## Explicit graph vertex. Ports point outwards along an edge at a baked offset.
 ## Port 0 is the shared stem, port 1 the straight route and port 2 the branch.
 const Track := preload("res://scripts/track.gd")
@@ -23,7 +24,7 @@ var blocked := 0.0
 var shown := -1.0
 var _route_canvas  # BatchCanvas while the route overlay draws.
 var _overlay: Node2D
-var _click := AudioStreamPlayer.new()
+var _click := AudioSettings.sfx_player()
 
 
 func _ready() -> void:

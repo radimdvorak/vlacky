@@ -32,6 +32,10 @@ Tyto údaje kromě světa se nešifrují. Server autora je vidí v hlavičkách 
 
 Svět se před odesláním v zařízení **zašifruje**; přečíst ho může jen autor hry svým soukromým klíčem. Posílá se přes malý server autora hry ve službě [Cloudflare Workers](https://www.cloudflare.com/privacypolicy/). Cloudflare při tom jako každý web vidí IP adresu zařízení; server autora ji neukládá ani nezapisuje do záznamů, k omezení zahlcení používá jen její jednosměrný otisk v krátkodobém počítadle. Server svět nerozšifruje, jen ho předá do soukromého repozitáře na GitHubu. Tam se ukládá, nesdílí se s nikým dalším a nepoužívá se k reklamě ani k profilování.
 
+## Nastavení zvuku
+
+Zapnutí hudby, hlasitost hudby a herních zvuků a zvolený seznam skladeb se ukládají jen v zařízení, v souboru `audio.cfg`. Nejsou součástí světa a nikam se neodesílají.
+
 ## Vypnutí a smazání
 
 - Hlášení chyb a Posílání lze kdykoli vypnout ve stejné nabídce. Po vypnutí hra nezačne žádné další odesílání; odeslání jednoho světa, které už právě probíhá, může ještě doběhnout.
@@ -51,5 +55,7 @@ The game connects to the internet in only three cases. Two of them are **off by 
 1. **Update check (on):** the game downloads a small version file from GitHub. It sends nothing about the player or the world; GitHub sees the device's IP address like any website.
 2. **Crash reports (off):** a technical report (error, game version, device model and OS, object counts, recent in-game actions) is sent to [Sentry](https://sentry.io/privacy/), stored in the EU. No saved world, screenshots, logs or personal data; IP addresses are removed.
 3. **World sharing (off):** when a new world is started, the previous world is encrypted on the device and sent to the game's author together with the game version, the time and reason it was saved (new or generated world) and a random device number. These details are not encrypted: the author's server sees them in the request headers, and GitHub receives the device number in the file's folder, the time and reason in the file name and the game version in the commit message; the world itself stays encrypted. It passes through the author's small server on [Cloudflare Workers](https://www.cloudflare.com/privacypolicy/), which sees the device's IP address like any website but does not store or log it (only a one-way hash is used in a short-lived rate-limit counter); the server cannot decrypt the world and stores it in a private GitHub repository. Only the author can decrypt it. It is used solely to improve the game.
+
+Sound settings (music on or off, music and game sound volumes, chosen music list) are stored only on the device, in `audio.cfg`. They are not part of a world and are never sent.
 
 Both options can be turned off at any time; after that no new upload starts, though one already under way may still finish. Uninstalling the game deletes all local data. Uploaded data cannot be linked to a person; to have it deleted, open an [issue on GitHub](https://github.com/radimdvorak/vlacky/issues) (no personal details) with the approximate date and game version.

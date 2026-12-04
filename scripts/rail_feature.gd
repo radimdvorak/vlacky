@@ -1,4 +1,5 @@
 extends Node2D
+const AudioSettings := preload("res://scripts/audio_settings.gd")
 ## Small open-ended scenery toys; all positions are part of the editable world.
 const Track := preload("res://scripts/track.gd")
 const HouseArt := preload("res://scripts/house_art.gd")
@@ -41,7 +42,7 @@ var barrier := 0.0
 var _clock := 0.0
 var _sound_clock := 0.0
 var _canvas  # BatchCanvas while _draw() records crossing, bridge and tunnel art.
-var _sound := AudioStreamPlayer.new()
+var _sound := AudioSettings.sfx_player()
 var _floor: Node2D
 
 

@@ -24,7 +24,7 @@ Klidná hra pro děti na volné stavění železnice, silnic a krajiny. Nejsou t
 - Domečky, zahrady, hřiště, potoky a jezírka; roční období, počasí, den a večer.
 - 3D pohled na krajinu i z kabiny vozidla.
 - Zpět/Znovu u každé úpravy a automatické ukládání.
-- Nastavení pro rodiče (aktualizace, hlášení chyb, posílání světů) je chráněné podržením tlačítka a odesílání je ve výchozím stavu vypnuté.
+- Nastavení pro rodiče (zvuk, aktualizace, hlášení chyb, posílání světů) je chráněné podržením tlačítka a odesílání je ve výchozím stavu vypnuté.
 
 Podrobné ovládání: **[Jak se hraje](docs/hrani.md)**.
 

@@ -46,6 +46,8 @@ var _weather: String:
 	get: return world_state.weather
 	set(value): world_state.weather = value
 const Soundscape := preload("res://scripts/soundscape.gd")
+const AudioSettings := preload("res://scripts/audio_settings.gd")
+const AudioSettingsPanel := preload("res://scripts/audio_settings_panel.gd")
 const WorldGenerator := preload("res://scripts/world_generator.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
@@ -54,6 +56,10 @@ var _updater: Node
 const CrashReports := preload("res://scripts/diagnostics/crash_reports.gd")
 var _crash_reports: Node
 var _soundscape: Node
+## Předvolby zvuku v user://audio.cfg (oddělené od světa) a rodičovský panel Zvuk.
+var audio_settings_path := "user://audio.cfg"
+var _audio := AudioSettings.new()
+var _audio_panel: CanvasLayer
 ## Session-only simulation gate. UI, editing, camera and saving keep running.
 ## New autonomous simulation processors should observe this alongside vehicles.
 var simulation_paused: bool:
@@ -363,9 +369,9 @@ var _toolbar: Toolbar
 var _erase_overlay: ErasePreview
 var _smoke: Smoke
 
-var _pop := AudioStreamPlayer.new()
-var _bell := AudioStreamPlayer.new()
-var _clack := AudioStreamPlayer.new()
+var _pop := AudioSettings.sfx_player()
+var _bell := AudioSettings.sfx_player()
+var _clack := AudioSettings.sfx_player()
 
 
 func _ready() -> void:
@@ -505,6 +511,16 @@ func _ready() -> void:
 	_toolbar._music_controls.enabled_requested.connect(_set_music)
 	_toolbar._music_controls.volume_requested.connect(_set_music_volume)
 	_toolbar._music_controls.next_requested.connect(_soundscape.next_track)
+	_toolbar.audio_settings_requested.connect(_open_audio_settings)
+	_audio_panel = AudioSettingsPanel.new()
+	add_child(_audio_panel)
+	_audio_panel.enabled_requested.connect(_set_music)
+	_audio_panel.music_volume_requested.connect(_set_music_volume)
+	_audio_panel.sfx_volume_requested.connect(_set_sfx_volume)
+	_audio_panel.playlist_requested.connect(_set_audio_playlist)
+	_audio_panel.gesture_ended.connect(_flush_audio)
+	_audio_panel.closed.connect(_flush_audio)
+	_apply_audio_settings()
 	_appearance.changed.connect(_apply_appearance)
 	_toolbar.reset_requested.connect(_request_world_reset)
 	_toolbar.generate_requested.connect(func(): _request_world_reset(true))
@@ -539,6 +555,7 @@ func _start_persistence() -> void:
 	if not persistence_enabled:
 		return
 	_import_android_world()
+	_load_audio_settings()
 	var saved := WorldStore.load_world(save_path)
 	var repaired_roads := false
 	if saved.status == "loaded":
@@ -693,6 +710,7 @@ func _exit_tree() -> void:
 func _close_and_save() -> void:
 	_cancel_interaction()
 	_save_world()
+	_flush_audio()
 	get_tree().quit()
 
 
@@ -1309,6 +1327,7 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 		return
 	if _music_interacting:
 		_toolbar._music_controls.end_interaction(screen_pos)
+		_flush_audio()
 		_clear_press()
 		return
 	if _follow_press:
@@ -3487,17 +3506,68 @@ func set_battery_saver(value: bool) -> void:
 	_request_save()
 
 
+## Hudba a zvuky se ukládají do audio.cfg, ne do světa; zápis posuvníku proběhne až na konci gesta.
 func _set_music(value: bool) -> void:
 	if value and _soundscape.volume <= 0: _soundscape.set_volume(_soundscape.last_volume)
 	_soundscape.set_enabled(value)
 	_toolbar.set_music(value)
-	_request_save()
+	_store_music()
+	_flush_audio()
 
 
 func _set_music_volume(value: float) -> void:
 	_soundscape.set_volume(value)
 	if value > 0: _soundscape.set_enabled(true)
-	_request_save()
+	_store_music()
+
+
+func _set_sfx_volume(value: float) -> void:
+	_audio.set_value("sfx_volume", value)
+	_audio.apply_buses()
+
+
+func _set_audio_playlist(id: String) -> void:
+	_soundscape.set_playlist(id)
+	_store_music()
+	_flush_audio()
+
+
+func _open_audio_settings() -> void:
+	_audio_panel.open(_soundscape, float(_audio.values.sfx_volume), _toolbar._ui_scale)
+
+
+## Jednorázová migrace: bez audio.cfg se hudební pole převezmou z dřívějšího world.json (včetně false a 0).
+func _load_audio_settings() -> void:
+	_audio.path = audio_settings_path
+	if FileAccess.file_exists(audio_settings_path):
+		_audio.load_file(audio_settings_path)
+	else:
+		_audio.migrate(WorldStore.legacy_audio(save_path))
+		_flush_audio()
+	_apply_audio_settings()
+
+
+func _apply_audio_settings() -> void:
+	var values: Dictionary = _audio.values
+	_soundscape.set_playlist(values.playlist_id)
+	_soundscape.set_volume(float(values.music_volume))
+	_soundscape.last_volume = float(values.music_last_volume)
+	_soundscape.set_enabled(bool(values.music_enabled))
+	_audio.apply_buses()
+	if _toolbar != null: _toolbar.set_music(_soundscape.enabled)
+
+
+func _store_music() -> void:
+	_audio.set_value("music_enabled", _soundscape.enabled)
+	_audio.set_value("music_volume", _soundscape.volume)
+	_audio.set_value("music_last_volume", _soundscape.last_volume)
+	_audio.set_value("playlist_id", _soundscape.playlist_id)
+
+
+func _flush_audio() -> void:
+	if not persistence_enabled or not _audio.dirty: return
+	if _audio.flush() != OK:
+		push_warning("Nastavení zvuku se nepodařilo uložit: %s" % audio_settings_path)
 
 
 func _apply_appearance() -> void:
@@ -4409,6 +4479,7 @@ func _notification(what: int) -> void:
 		_toolbar._zoom_control.set_gesture_active(false)
 		_mouse_pan_buttons = 0
 		_save_world()
+		_flush_audio()
 
 
 func _request_world_reset(generated := false) -> void:

@@ -78,8 +78,8 @@ func _run() -> void:
 	_world._set_weather("rain")
 	_world._set_evening(true)
 	_world._set_appearance("dark")
+	_world._set_music_volume(0.23)
 	_world._set_music(false)
-	_world._soundscape.set_volume(0.23)
 	_world._toolbar.activate(Action.BATTERY)
 	_check(_world.battery_saver and Engine.max_fps == 30 and _world._toolbar._buttons[Action.BATTERY].selected, "Battery saver button caps frames at 30 and shows as selected")
 	_world._toolbar.activate(Action.BATTERY)
@@ -106,8 +106,9 @@ func _run() -> void:
 	await _screenshot("before")
 	await _fresh_world(path)
 	var actual := Store.capture(_world)
-	_check(not actual.music_enabled and not _world._soundscape.enabled and _world._toolbar._music.icon_action == Action.MUSIC_OFF, "Actual JSON restart preserves disabled music preference and crossed-out note")
-	_check(is_equal_approx(actual.music_volume, 0.23) and is_equal_approx(_world._soundscape.volume, 0.23), "Actual JSON restart restores independent music volume")
+	_check(not actual.has("music_enabled") and not actual.has("music_volume") and not actual.has("playlist_id"), "The shared world snapshot carries no audio settings")
+	_check(not _world._soundscape.enabled and _world._toolbar._music.icon_action == Action.MUSIC_OFF, "Actual JSON restart keeps music off from audio.cfg and shows the crossed-out note")
+	_check(is_equal_approx(_world._soundscape.volume, 0.23) and is_equal_approx(float(_world._audio.values.music_volume), 0.23), "Actual JSON restart restores the independent music volume from audio.cfg")
 	var old_volume := expected.duplicate(true)
 	old_volume.version = 21
 	old_volume.erase("music_volume")
@@ -515,7 +516,43 @@ func _run() -> void:
 	await _train_transfer_save()
 	await _canonical_road_save()
 	await _road_sign_save()
+	await _audio_config_checks()
 	await _finish()
+
+
+## Hudba v audio.cfg: jednorázový přenos z world.json, přednost souboru, poškozený soubor a atomický zápis.
+func _audio_config_checks() -> void:
+	var source := _directory.path_join("music-source.json")
+	await _fresh_world(source, true, _directory.path_join("music-source.cfg"))
+	_check(_world._save_world() == OK, "A world saves for the audio migration checks")
+	var legacy := _directory.path_join("music-legacy.json")
+	DirAccess.copy_absolute(source, legacy)
+	_patch_world(legacy, {"version": 38, "music_enabled": false, "music_volume": 0.0})
+	var legacy_audio := _directory.path_join("music-legacy.cfg")
+	await _fresh_world(legacy, true, legacy_audio)
+	_check(not _world._soundscape.enabled and is_equal_approx(_world._soundscape.volume, 0.0) and _world._audio.values.music_enabled == false and is_equal_approx(float(_world._audio.values.music_volume), 0.0), "Without audio.cfg the old world.json music settings move once, keeping off and zero")
+	_check(FileAccess.file_exists(legacy_audio), "The migration writes audio.cfg beside the world")
+	_world._set_music(true)
+	_world._set_audio_playlist("winter")
+	var config := ConfigFile.new()
+	_check(config.load(legacy_audio) == OK and config.get_value("audio", "music_enabled", false) == true and config.get_value("audio", "playlist_id", "") == "winter" and not FileAccess.file_exists(legacy_audio + ".tmp"), "Changes are saved atomically into the audio section without a leftover temporary file")
+	var prior := _directory.path_join("music-prior.json")
+	DirAccess.copy_absolute(source, prior)
+	_patch_world(prior, {"version": 38, "music_enabled": false, "music_volume": 0.9})
+	var prior_audio := _directory.path_join("music-prior.cfg")
+	_write_text(prior_audio, "[audio]\nmusic_enabled=true\nmusic_volume=0.4\nmusic_last_volume=0.4\n")
+	await _fresh_world(prior, true, prior_audio)
+	_check(_world._soundscape.enabled and is_equal_approx(_world._soundscape.volume, 0.4), "An existing audio.cfg outranks the music fields still left in world.json")
+	var damaged := _directory.path_join("music-damaged.json")
+	DirAccess.copy_absolute(source, damaged)
+	_patch_world(damaged, {"version": 38, "music_enabled": false})
+	var damaged_audio := _directory.path_join("music-damaged.cfg")
+	# Wrong value types keep the file readable, so no engine parse error is logged; unreadable files fall back the same way.
+	var garbage := "[audio]\nmusic_enabled=\"maybe\"\nmusic_volume=\"loud\"\nplaylist_id=42\n"
+	_write_text(damaged_audio, garbage)
+	await _fresh_world(damaged, true, damaged_audio)
+	_check(_world._soundscape.enabled and is_equal_approx(_world._soundscape.volume, 0.5) and _world._audio.values.music_enabled == true and _world._soundscape.playlist_id == "auto", "A damaged audio.cfg falls back to the defaults and ignores the old world.json fields")
+	_check(FileAccess.get_file_as_string(damaged_audio) == garbage, "A damaged audio.cfg is left as found until the player changes a setting")
 
 
 func _canonical_road_save() -> void:
@@ -1011,7 +1048,7 @@ func _close_probe(path: String) -> void:
 	root.close_requested.emit()
 
 
-func _fresh_world(path: String, fast_autosave := true) -> void:
+func _fresh_world(path: String, fast_autosave := true, audio := "") -> void:
 	root.size = Vector2i(1280, 720)
 	if is_instance_valid(_world):
 		_world._save_timer.stop()
@@ -1023,6 +1060,8 @@ func _fresh_world(path: String, fast_autosave := true) -> void:
 		await process_frame
 	_world = load("res://main.tscn").instantiate()
 	_world.save_path = path
+	# Music and sound settings live beside the test world, never in the real user:// folder.
+	_world.audio_settings_path = audio if not audio.is_empty() else path.get_base_dir().path_join("audio.cfg")
 	_world.record_object_history = false
 	_world.multiple_stations_enabled = false
 	root.add_child(_world)
@@ -1083,6 +1122,12 @@ func _screenshot(suffix: String) -> void:
 		if argument.begins_with("--screenshot-prefix="):
 			await RenderingServer.frame_post_draw
 			_check(root.get_texture().get_image().save_png(argument.trim_prefix("--screenshot-prefix=") + "-" + suffix + ".png") == OK, "Save restored world screenshot " + suffix)
+
+
+func _patch_world(path: String, fields: Dictionary) -> void:
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	for key in fields: data[key] = fields[key]
+	_write_text(path, JSON.stringify(data))
 
 
 func _write_text(path: String, text: String) -> void:

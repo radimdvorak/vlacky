@@ -1,4 +1,5 @@
 extends Node2D
+const AudioSettings := preload("res://scripts/audio_settings.gd")
 ## Přenositelná bedýnka, člověk nebo zvíře na zemi, nástupišti či ve vagonu.
 
 const PICK_RADIUS := 28.0
@@ -201,7 +202,7 @@ func react_to_horn(point: Vector2) -> void:
 	if "load_item" in get_parent() or get_parent() is Boat or global_position.distance_to(point) >= 350: return
 	reaction = 1.4
 	if _rabbit_sound == null:
-		_rabbit_sound = AudioStreamPlayer.new()
+		_rabbit_sound = AudioSettings.sfx_player()
 		_rabbit_sound.stream = preload("res://sounds/pop.wav")
 		_rabbit_sound.volume_db = -19
 		_rabbit_sound.pitch_scale = 1.7
@@ -220,7 +221,7 @@ func react() -> void:
 	react_kind = REACTIONS[variant]
 	react_time = REACT_TIME
 	if _react_sound == null:
-		_react_sound = AudioStreamPlayer.new()
+		_react_sound = AudioSettings.sfx_player()
 		_react_sound.stream = preload("res://sounds/pop.wav")
 		_react_sound.volume_db = -15.0
 		add_child(_react_sound)

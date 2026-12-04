@@ -87,8 +87,6 @@ Volitelná sváteční vrstva navázaná na roční období a kalendář, bez zm
    - **Jaro / Velikonoce:** barevná vajíčka u keřů a v zahradě (reakce na dotyk), rozkvetlé stromy, pampelišky, mašlička/košíček u králíčka.
    - **Léto / prázdniny:** slunečníky a deky u břehů jezer a mol, vlaječkové girlandy u stanic/hřiště, jahody/třešně v zahradě, večerní světlušky u lesa a vody.
    - **Podzim / sklizeň a lampiony:** dýně u domků a v zahradě (večer jemně svítící lucernička), papíroví draci, balíky slámy na polích, hromádky listí s reakcí na dotyk.
-4. **Sezónní hudba na pozadí:** datově řízený katalog skladeb (převod stávajících 8 WAV na Ogg Vorbis + zimní a adventní skladby po poslechu a schválení), oddělené audio sběrnice (`Music`, `SFX`, příprava `Ambient`), nastavení v `user://audio.cfg` a rodičovská volba playlistu s kredity/licencemi. Návrh a výběr kandidátů v [work/seasonal-music.md](work/seasonal-music.md).
-
 ## Další připravené práce
 
 - **3D příprava a spolehlivost:** zkrátit pouze prokázané drahé fáze, ověřit dělení práce při přestavbě a první GPU snímek na tabletu. Dohlédnout na stínové masky při změně domků, terénu, sezóny a počasí; projekci masek na zvýšené objekty řešit jen při skutečné vizuální potřebě. [Příprava](work/3d-preparation.md), [stínové masky](work/3d-painted-tablet.md).
@@ -96,6 +94,7 @@ Volitelná sváteční vrstva navázaná na roční období a kalendář, bez zm
 - **Krajina a vzhled:** pomalé kreslené tahy na vodě, případně dvě jemné vrstvy vzdálených kopců; vždy nejprve vizuální experiment s výkonovým měřením. 3D zalévání zahrady doplnit o konev, kapky a tmavší mokrou půdu jako ve 2D; zahradu dále rozšířit o květiny či altán až podle hraní dítěte. [Zahrada](work/garden.md).
 - **Lampy a čerpací stanice:** zvážit lampy podél navazujících úseků a na mostech, omezení drahých přípravných operací, samostatné vypnutí lampy. Ve 3D čerpací stanici doplnit hadici, reakci stojanu a večerní světlo, jen pokud současná kvalita a výkon dovolí; [lampy](work/lamps-hybrid.md).
 - **Záseky mimo 3D:** ověřit dlouhé stavební sekvence a náhledy silnic; případnou drahou přípravu velkého 2D světa rozdělit do snímků. U zahrady prošetřit půlsekundové 2D snímky, byly však zaznamenány i bez ní. [Výkon 2D](work/performance-report.md).
+- **Zvuky přírody:** samostatný posuvník `Ambient` zatím není a v panelu Zvuk se neukazuje. Sběrnice `Ambient` je připravená; posuvník přidat až s prvním ambientním zvukem.
 - **Extrémní úhlopříčné chodníky:** `_segment_cells` (`scripts/walkways.gd`) a `_dda_cells` (`scripts/walkway_crossings.gd`) v rozích buněk prohledávají celé pole (`cells.has`), takže čas roste kvadraticky. Index patologicky dlouhého uloženého tahu tak na PC trvá asi 0,5 s; u přechodů se tah předem ořezává. Nové tahy omezuje strop délky.
 - **Upload worker, zranitelnosti:** `npm ci` hlásí 4 zranitelnosti s vysokou závažností ve vývojových závislostech `server/upload-worker`; posoudit je a aktualizovat závislosti.
 - **Android diagnostika:** ověřit zprávu Sentry, offline frontu, nativní pád a symboly; podle potřeby přidat klasifikaci ukončení kvůli paměti pomocí `ApplicationExitInfo`. Nezaměňovat nepřítomnost crash reportu za důkaz OOM. [Postup](work/crash-reporting.md).

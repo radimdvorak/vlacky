@@ -27,7 +27,7 @@ const Depot := preload("res://scripts/depot.gd")
 const RockCluster := preload("res://scripts/rock_cluster.gd")
 const Boat := preload("res://scripts/boat.gd")
 const Soundscape := preload("res://scripts/soundscape.gd")
-const VERSION := 38
+const VERSION := 39
 ## Passing pools (tůňky) a stream may hold; each is a centre point on the stream.
 const MAX_POOLS := 16
 const MAX_FILE_BYTES := 64 * 1024 * 1024
@@ -188,15 +188,12 @@ static func capture(world, include_landscape := true) -> Dictionary:
 	for boat in world._boats:
 		boats.append(boat.capture_state())
 	return {"version": VERSION, "tracks": tracks, "trains": trains, "stations": stations, "cargo": cargo, "switches": switches, "landscape": landscape,
-		"streams": streams, "lakes": lakes, "pools": pools, "generated_ground": world._landscape.generated, "roads": roads, "forest_roads": forest, "road_signs": signs, "walkways": walkways, "cars": cars, "boats": boats, "features": features, "evening": world._evening, "season": world._season, "christmas": world._christmas, "weather": world._weather, "appearance": world._appearance.mode, "music_enabled": world._soundscape.enabled, "battery_saver": world.battery_saver, "music_volume": world._soundscape.volume, "loose_wagons": loose, "camera": {"position": _v(world._camera.position), "zoom": world._camera.zoom.x}, "color_index": world._color_i}
+		"streams": streams, "lakes": lakes, "pools": pools, "generated_ground": world._landscape.generated, "roads": roads, "forest_roads": forest, "road_signs": signs, "walkways": walkways, "cars": cars, "boats": boats, "features": features, "evening": world._evening, "season": world._season, "christmas": world._christmas, "weather": world._weather, "appearance": world._appearance.mode, "battery_saver": world.battery_saver, "loose_wagons": loose, "camera": {"position": _v(world._camera.position), "zoom": world._camera.zoom.x}, "color_index": world._color_i}
 
 
 static func restore(world, data: Dictionary) -> void:
 	# Volá se jen nad kompletně ověřenými daty a novým prázdným světem.
 	data = data.duplicate(true)
-	world._soundscape.set_enabled(data.music_enabled)
-	world._soundscape.set_volume(data.music_volume)
-	world._toolbar.set_music(data.music_enabled)
 	# Optional: older saves keep the uncapped default.
 	world.battery_saver = data.get("battery_saver", false)
 	Engine.max_fps = 30 if world.battery_saver else 0
@@ -438,6 +435,17 @@ static func load_world(path: String) -> Dictionary:
 	return {"status": "invalid" if FileAccess.file_exists(path) or FileAccess.file_exists(path + ".bak") else "missing"}
 
 
+## Hudební pole uložená ve světě před verzí 39 pro jednorázový přenos do `audio.cfg`.
+## Čte se bez ověření celého světa, takže i nepoužitelný svět může předat nastavení zvuku.
+static func legacy_audio(path: String) -> Dictionary:
+	var data := _read_document(path)
+	if data.is_empty(): data = _read_document(path + ".bak")
+	var result := {}
+	if data.get("music_enabled") is bool: result["music_enabled"] = data.music_enabled
+	if _number(data.get("music_volume")): result["music_volume"] = float(data.music_volume)
+	return result
+
+
 static func save_world(path: String, data: Dictionary) -> Error:
 	if not validate(data):
 		return ERR_INVALID_DATA
@@ -645,6 +653,8 @@ static func _upgrade(data: Dictionary) -> Dictionary:
 	if data.get("version") == 37:
 		data.version = 38  # The Christmas mode is off in older worlds.
 		data["christmas"] = false
+	if data.get("version") == 38:
+		data.version = 39  # Music settings moved to audio.cfg; old music fields are ignored.
 	return data
 
 
@@ -671,9 +681,10 @@ static func validate(data: Dictionary) -> bool:
 	if data.tracks.size() > 8192 or data.trains.size() > 8192 or data.cargo.size() > 65536:
 		return false
 	if not data.get("evening") is bool: return false
-	if not data.get("music_enabled") is bool: return false
+	# Music fields come only from worlds saved before version 39; new worlds do not carry them.
+	if data.has("music_enabled") and not data.music_enabled is bool: return false
 	if data.has("battery_saver") and not data.battery_saver is bool: return false
-	if not _number(data.get("music_volume")) or data.music_volume < 0 or data.music_volume > 1: return false
+	if data.has("music_volume") and (not _number(data.music_volume) or data.music_volume < 0 or data.music_volume > 1): return false
 	if not data.get("generated_ground") is bool or not _valid_lakes(data.lakes): return false
 	if data.get("season") not in Appearance.SEASONS or data.get("appearance") not in Appearance.MODES: return false
 	if not data.get("christmas") is bool: return false

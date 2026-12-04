@@ -1,4 +1,5 @@
 extends Node2D
+const AudioSettings := preload("res://scripts/audio_settings.gd")
 ## Vláček na jedné trati: lokomotiva a 0–3 vagony s nákladem.
 ## Na otevřené trati dojede na konec a čeká na dítě; ťuknutí na lokomotivu volí směr.
 ## Na uzavřeném okruhu jezdí pořád dokola.
@@ -52,7 +53,7 @@ var _departure_remaining := -1.0
 var _wait_indicator := Node2D.new()
 ## Engine shed the whole formation has driven into (cars inside are hidden), or null.
 var garage: Node2D
-var _horn := AudioStreamPlayer.new()
+var _horn := AudioSettings.sfx_player()
 # Vehicle locations and the route ahead for one formation state and frame,
 # shared by crossings, bridges, road traffic and views instead of re-walking.
 var _locations: Array = []

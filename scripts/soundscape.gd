@@ -1,140 +1,109 @@
 extends Node
-## Quiet original background music. Preference is independent of scene history.
-const TRACKS := ["little-journey", "sunny-branch", "platform-waltz", "picnic-express", "evening-lights", "snow-bells", "blossom-morning", "golden-leaves"]
-const TITLES := ["Malá cesta", "Slunečná odbočka", "Nástupištní valčík", "Výletní expres", "Večerní světla", "Sněhové zvonky", "Jarní ráno", "Zlaté listí"]
-## The piece of each season: it starts as soon as the season begins and comes more often.
-const SEASON_TRACKS := {"summer": 1, "autumn": 7, "winter": 5, "spring": 6}
+## Hudba na pozadí: seznamy z katalogu, předpřipravená další stopa a equal-power přechod.
+## Hlasitost hudby řídí sběrnice Music; přehrávače nesou jen přechod a stav pauzy.
+const MusicCatalog := preload("res://scripts/music_catalog.gd")
 const DEFAULT_VOLUME := 0.5
 const CROSSFADE_SECONDS := 2.4
+## Další stopa se načítá na pozadí o tolik sekund dříve; když nestihne, načte se synchronně.
+const PRELOAD_SECONDS := 6.0
+const SKIP_SECONDS := 0.2
+const CLOCK_SECONDS := 30.0
+const WINDOW_SECONDS := 0.25
+const BUS := &"Music"
+const STREAM_TYPE := "AudioStreamOggVorbis"
+
 signal changed
 var enabled := true
 var volume := DEFAULT_VOLUME
 var last_volume := DEFAULT_VOLUME
+## `auto` nebo id seznamu z katalogu.
+var playlist_id := "auto"
 var player := AudioStreamPlayer.new()
 var _standby := AudioStreamPlayer.new()
-var _track_index := 0
 var _season := ""
-var _bag: Array[int] = []
-var _remaining := 0.0
+var _clock: Callable
+var _window_probe: Callable
+var _active := ""
+var _current := ""
+var _last := ""
+var _cycle: Array = []
+var _pending := ""
+var _pending_stream: AudioStream
+var _broken: Array = []
 var _unlocked := false
 var _background := false
+var _minimized := false
 var _paused := false
-var _fade: Tween
+var _queued := false
+var _queued_id := ""
+var _skipping := false
 var _transition: Tween
-var _level := -60.0:
-	set(value):
-		_level = value
-		_update_volume()
+var _fade: Tween
+var _clock_left := CLOCK_SECONDS
+var _window_left := 0.0
 var _mix := 1.0:
 	set(value):
 		_mix = value
 		_update_volume()
+var _level := -60.0:
+	set(value):
+		_level = value
+		_update_volume()
 
 
 func _ready() -> void:
-	_track_index = randi_range(0, TRACKS.size() - 1)
-	player.stream = _music(_track_index)
+	player.bus = BUS
+	_standby.bus = BUS
 	add_child(player)
 	add_child(_standby)
 	for voice in [player, _standby]: voice.finished.connect(_finished.bind(voice))
 	_update_volume()
-	_schedule()
+	_apply_bus()
+	_refresh_playlist()
 
 
-func _music(index: int) -> AudioStreamWAV:
-	# Load only the current/incoming recordings, not the whole playlist.
-	var music: AudioStreamWAV = load("res://sounds/music/%s.wav" % TRACKS[index]).duplicate()
-	music.loop_mode = AudioStreamWAV.LOOP_DISABLED
-	music.loop_begin = 0
-	music.loop_end = roundi(music.get_length() * music.mix_rate)
-	return music
+## Dynamic-date hook for tests; without it the local system date is used.
+func set_clock(clock: Callable) -> void:
+	_clock = clock
+	_refresh_playlist()
 
 
-func _process(delta: float) -> void:
-	if not audible(): return
-	_remaining -= delta
-	if _remaining <= 0 and not is_instance_valid(_transition): _next_track()
+func refresh_clock() -> void:
+	_refresh_playlist()
 
 
-func _schedule() -> void:
-	_remaining = maxf(0.1, player.stream.get_length() - CROSSFADE_SECONDS)
+## Tests set the window state explicitly; headless runs report a minimised window, so the real one is not used there.
+func set_window_probe(probe: Callable) -> void:
+	_window_probe = probe
+	_check_window()
 
 
-func audible() -> bool:
-	return _unlocked and enabled and volume > 0 and not _background and not _paused and player.playing and not player.stream_paused
-
-
-func next_track() -> void:
-	_next_track()
-
-
-func _finished(voice: AudioStreamPlayer) -> void:
-	# If a long frame misses the crossfade window, still advance instead of looping.
-	if voice == player and _unlocked and enabled and volume > 0 and not _background and not _paused: _next_track()
-
-
-## The season changes: the piece of the new season takes over; the first time (before
-## any music plays) it simply becomes the opening piece.
+## Herní sezóna: sezónní skladba začne hned po změně období (a ve hře se hraje častěji).
 func set_season(value: String) -> void:
-	if value == _season or not SEASON_TRACKS.has(value): return
-	var first := _season.is_empty()
+	if value == _season or not MusicCatalog.SEASONS.has(value): return
 	_season = value
-	var wanted: int = SEASON_TRACKS[value]
-	if wanted == _track_index: return
-	if first and not player.playing:
-		_track_index = wanted
-		player.stream = _music(wanted)
-		_schedule()
-	elif not first:
-		_next_track(wanted)
+	_refresh_playlist()
 
 
-## The next piece: the given one, or the next of the shuffled bag. The piece of the
-## current season sits in the bag twice, so it comes more often.
-func _next_track(forced := -1) -> void:
-	if is_instance_valid(_transition): _transition.kill()
-	_transition = null
-	_standby.stop()
-	_standby.stream = null
-	if forced >= 0:
-		_track_index = forced
-		_bag.erase(forced)
-	else:
-		# The same piece never plays twice in a row, even with the extra copy of the
-		# season's piece: what is left in the bag may be only that piece.
-		if _bag.is_empty() or _bag.all(func(index: int) -> bool: return index == _track_index):
-			_bag.clear()
-			for index in TRACKS.size():
-				if index != _track_index: _bag.append(index)
-			if SEASON_TRACKS.has(_season) and SEASON_TRACKS[_season] != _track_index: _bag.append(SEASON_TRACKS[_season])
-			_bag.shuffle()
-		var pick := _bag.size() - 1
-		while _bag[pick] == _track_index: pick -= 1
-		_track_index = _bag.pop_at(pick)
-	var previous := player
-	player = _standby
-	_standby = previous
-	player.stream = _music(_track_index)
-	_mix = 0
-	player.play()
-	if not enabled:
-		player.stream_paused = true
-		_standby.stream_paused = true
-	_transition = create_tween()
-	_transition.tween_property(self, "_mix", 1.0, CROSSFADE_SECONDS)
-	_transition.tween_callback(func():
-		_standby.stop()
-		_standby.stream = null
-		_transition = null)
-	_schedule()
-	_sync()
+func set_playlist(id: String) -> void:
+	if id != "auto" and not MusicCatalog.has_playlist(id): return
+	if id == playlist_id: return
+	playlist_id = id
+	_refresh_playlist()
+	changed.emit()
 
 
-func _update_volume() -> void:
-	# Equal-power blend; the separate master fade also affects both tracks.
-	var gain := linear_to_db(maxf(0.0001, volume / DEFAULT_VOLUME))
-	player.volume_db = maxf(-80, _level + gain + linear_to_db(maxf(0.0001, sin(_mix * PI * 0.5))))
-	_standby.volume_db = maxf(-80, _level + gain + linear_to_db(maxf(0.0001, cos(_mix * PI * 0.5))))
+## The list that plays now: a chosen one, or the one of the season (advent in December).
+func resolved_playlist_id() -> String:
+	return MusicCatalog.resolve_playlist(playlist_id, _season, _today())
+
+
+func current_track_id() -> String:
+	return _current
+
+
+func current_title() -> String:
+	return MusicCatalog.title_of(_current)
 
 
 func set_volume(value: float) -> void:
@@ -143,8 +112,13 @@ func set_volume(value: float) -> void:
 	if is_equal_approx(volume, value): return
 	volume = value
 	if value > 0: last_volume = value
-	_update_volume()
+	_apply_bus()
 	_sync()
+
+
+## Music bus gain: the default 50 % is 0 dB, the reference level sits on the players.
+static func bus_db(value: float) -> float:
+	return -80.0 if value <= 0 else maxf(-80.0, linear_to_db(value / DEFAULT_VOLUME))
 
 
 func unlock() -> void:
@@ -162,25 +136,305 @@ func set_enabled(value: bool) -> void:
 func set_background(value: bool) -> void:
 	if _background == value: return
 	_background = value
+	if not value: _refresh_playlist()
 	_sync()
 
 
 func set_paused(value: bool) -> void:
 	if _paused == value: return
 	_paused = value
+	if not value: _refresh_playlist()
 	_sync()
+
+
+func audible() -> bool:
+	return _can_play() and enabled and player.playing and not player.stream_paused
+
+
+## Skipping: during a crossfade the current one finishes in a short fade and exactly one
+## further piece follows; repeated taps in that window merge into that single step.
+func next_track() -> void:
+	_advance()
+
+
+func mark_broken(id: String) -> void:
+	_mark_broken(id)
+
+
+func _process(delta: float) -> void:
+	_clock_left -= delta
+	if _clock_left <= 0:
+		_clock_left = CLOCK_SECONDS
+		_refresh_playlist()
+	_window_left -= delta
+	if _window_left <= 0:
+		_window_left = WINDOW_SECONDS
+		_check_window()
+	if not audible() or player.stream == null: return
+	_poll_pending()
+	if is_instance_valid(_transition): return
+	var left := player.stream.get_length() - player.get_playback_position() - AudioServer.get_time_since_last_mix()
+	if left <= PRELOAD_SECONDS: _stage_next()
+	if left <= CROSSFADE_SECONDS: _advance()
+
+
+func _finished(voice: AudioStreamPlayer) -> void:
+	# If a long frame misses the crossfade window, still advance instead of looping.
+	if voice == player and _can_play() and enabled and not is_instance_valid(_transition): _advance()
+
+
+func _today() -> Dictionary:
+	return _clock.call() if _clock.is_valid() else Time.get_date_dict_from_system()
+
+
+func _can_play() -> bool:
+	return _unlocked and volume > 0 and not _background and not _minimized and not _paused
+
+
+## Re-evaluates the list (start, return, season change, midnight). The playing piece stays
+## when it belongs to the new list; otherwise the crossfade moves to one of the new list.
+func _refresh_playlist() -> void:
+	var target := resolved_playlist_id()
+	if target == _active and not _current.is_empty(): return
+	_active = target
+	_cycle.clear()
+	_drop_pending()
+	if _current.is_empty():
+		_prime()
+	elif not _unlocked:
+		# Before the first touch nothing plays: the piece is swapped silently.
+		_current = ""
+		player.stream = null
+		_prime()
+	elif not MusicCatalog.playlist_contains(_active, _current):
+		_advance(_season_piece(_active))
+	changed.emit()
+
+
+## Opening piece: the season's piece when the list has one, otherwise a shuffled one.
+func _prime() -> void:
+	var id := _season_piece(_active)
+	for attempt in 4:
+		if id.is_empty(): id = _choose_next()
+		if id.is_empty(): return
+		var stream := _load_stream(id)
+		if stream != null:
+			player.stream = stream
+			_current = id
+			_last = id
+			return
+		id = ""
+
+
+func _season_piece(list_id: String) -> String:
+	for boosted in MusicCatalog.playlist(list_id).get("boost", []):
+		if _available(boosted): return boosted
+	return ""
+
+
+## Next piece: the shuffled cycle of the list without an immediate repeat of the last one.
+## A cycle holds every piece once, the season piece twice; advent holds 7 atmosphere and 3 carol picks.
+func _choose_next() -> String:
+	var ids := _playlist_tracks(_active)
+	if ids.is_empty(): return ""
+	if ids.size() == 1:
+		_last = ids[0]
+		return _last
+	_cycle = _cycle.filter(func(id): return _available(id))
+	for attempt in 2:
+		for index in _cycle.size():
+			if _cycle[index] != _last:
+				_last = _cycle.pop_at(index)
+				return _last
+		_cycle.append_array(_build_cycle(_active))
+	return ""
+
+
+func _build_cycle(list_id: String) -> Array:
+	var entry := MusicCatalog.playlist(list_id)
+	var cycle: Array = []
+	if entry.has("groups"):
+		for group in entry.groups:
+			var pool := _available_list(group.tracks)
+			pool.shuffle()
+			cycle.append_array(pool.slice(0, mini(int(group.per_cycle), pool.size())))
+	else:
+		cycle = _available_list(entry.get("tracks", []))
+	for boosted in entry.get("boost", []):
+		if _available(boosted): cycle.append(boosted)
+	cycle.shuffle()
+	for attempt in 16:
+		if _no_repeat(cycle): break
+		cycle.shuffle()
+	return cycle
+
+
+func _no_repeat(cycle: Array) -> bool:
+	for index in range(1, cycle.size()):
+		if cycle[index] == cycle[index - 1]: return false
+	return true
+
+
+func _playlist_tracks(list_id: String) -> Array:
+	var entry := MusicCatalog.playlist(list_id)
+	var ids: Array = []
+	if entry.has("groups"):
+		for group in entry.groups: ids.append_array(group.tracks)
+	else:
+		ids = entry.get("tracks", []).duplicate()
+	return _available_list(ids)
+
+
+func _available_list(ids: Array) -> Array:
+	var result: Array = []
+	for id in ids:
+		if _available(id): result.append(id)
+	return result
+
+
+func _available(id: String) -> bool:
+	return MusicCatalog.has_track(id) and not _broken.has(id) and ResourceLoader.exists(MusicCatalog.path_of(id))
+
+
+func _mark_broken(id: String) -> void:
+	if _broken.has(id): return
+	_broken.append(id)
+	push_warning("Skladbu se nepodařilo načíst: %s" % id)
+
+
+func _load_stream(id: String) -> AudioStream:
+	var stream := ResourceLoader.load(MusicCatalog.path_of(id), STREAM_TYPE, ResourceLoader.CACHE_MODE_REUSE) as AudioStreamOggVorbis
+	if stream == null:
+		_mark_broken(id)
+		return null
+	stream.loop = false
+	return stream
+
+
+## Preload: the next piece is chosen and requested in a thread a few seconds before the crossfade.
+func _stage_next() -> void:
+	if not _pending.is_empty(): return
+	_pending = _choose_next()
+	if _pending.is_empty(): return
+	var path := MusicCatalog.path_of(_pending)
+	if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		if ResourceLoader.load_threaded_request(path, STREAM_TYPE, false, ResourceLoader.CACHE_MODE_REUSE) != OK:
+			_mark_broken(_pending)
+			_drop_pending()
+
+
+func _poll_pending() -> void:
+	if _pending.is_empty() or _pending_stream != null: return
+	var path := MusicCatalog.path_of(_pending)
+	var status := ResourceLoader.load_threaded_get_status(path)
+	if status == ResourceLoader.THREAD_LOAD_LOADED:
+		_pending_stream = ResourceLoader.load_threaded_get(path) as AudioStreamOggVorbis
+		if _pending_stream != null: _pending_stream.loop = false
+	elif status == ResourceLoader.THREAD_LOAD_FAILED or status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		_mark_broken(_pending)
+		_drop_pending()
+
+
+func _drop_pending() -> void:
+	_pending = ""
+	_pending_stream = null
+
+
+func _advance(forced := "") -> void:
+	if is_instance_valid(_transition):
+		_queued = true
+		if not forced.is_empty(): _queued_id = forced
+		if not _skipping: _skip_transition()
+		return
+	if not forced.is_empty():
+		_drop_pending()
+		_pending = forced
+	for attempt in 4:
+		if _pending.is_empty(): _pending = _choose_next()
+		if _pending.is_empty(): return
+		var id := _pending
+		var stream: AudioStream = _pending_stream if _pending_stream != null else _load_stream(id)
+		if stream != null:
+			_drop_pending()
+			_start(id, stream)
+			return
+		_drop_pending()
+
+
+func _start(id: String, stream: AudioStream) -> void:
+	var outgoing := player
+	player = _standby
+	_standby = outgoing
+	player.stream = stream
+	_current = id
+	_last = id
+	_mix = 0.0
+	player.play()
+	_transition = create_tween()
+	_transition.tween_property(self, "_mix", 1.0, CROSSFADE_SECONDS)
+	_transition.tween_callback(_finish_transition)
+	_sync()
+	changed.emit()
+
+
+func _skip_transition() -> void:
+	_skipping = true
+	_transition.kill()
+	_transition = create_tween()
+	_transition.tween_property(self, "_mix", 1.0, SKIP_SECONDS)
+	_transition.tween_callback(_finish_transition)
+	_sync()
+
+
+func _finish_transition() -> void:
+	_standby.stop()
+	_standby.stream = null
+	_transition = null
+	_skipping = false
+	if _queued:
+		var id := _queued_id
+		_queued = false
+		_queued_id = ""
+		_advance(id)
+	elif not player.playing and _can_play() and enabled:
+		_advance()
+
+
+func _update_volume() -> void:
+	# Equal-power blend of the two players; the volume itself is on the Music bus.
+	player.volume_db = maxf(-80.0, _level + linear_to_db(maxf(0.0001, sin(_mix * PI * 0.5))))
+	_standby.volume_db = maxf(-80.0, _level + linear_to_db(maxf(0.0001, cos(_mix * PI * 0.5))))
+
+
+func _apply_bus() -> void:
+	var index := AudioServer.get_bus_index(BUS)
+	if index >= 0: AudioServer.set_bus_volume_db(index, bus_db(volume))
+
+
+## Windows keeps the music through Alt+Tab but pauses it when the window is minimised.
+func _check_window() -> void:
+	var minimized := _window_minimized()
+	if minimized == _minimized: return
+	_minimized = minimized
+	if not minimized: _refresh_playlist()
+	_sync()
+
+
+func _window_minimized() -> bool:
+	if _window_probe.is_valid(): return bool(_window_probe.call())
+	return OS.get_name() == "Windows" and DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_MINIMIZED
 
 
 func _sync() -> void:
 	if is_instance_valid(_fade): _fade.kill()
-	if not _unlocked or _background or _paused or volume <= 0:
+	if not _can_play():
 		player.stream_paused = true
 		_standby.stream_paused = true
 		if is_instance_valid(_transition): _transition.pause()
 		changed.emit()
 		return
 	if enabled:
-		if not player.playing:
+		if not player.playing and player.stream != null:
 			_level = -60
 			player.play()
 		player.stream_paused = false
@@ -191,11 +445,13 @@ func _sync() -> void:
 	else:
 		if is_instance_valid(_transition): _transition.pause()
 		if player.playing and not player.stream_paused:
+			var current := player
+			var other := _standby
 			_fade = create_tween()
 			_fade.tween_property(self, "_level", -60.0, 0.25)
 			_fade.tween_callback(func():
-				player.stream_paused = true
-				_standby.stream_paused = true)
+				current.stream_paused = true
+				other.stream_paused = true)
 		else:
 			player.stream_paused = true
 			_standby.stream_paused = true
