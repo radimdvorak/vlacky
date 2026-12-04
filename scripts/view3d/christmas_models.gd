@@ -127,9 +127,10 @@ static func spruce(height: float, seed: int) -> ArrayMesh:
 		var tier: Array = TIERS[i % 3]
 		var fraction := 0.25 + 0.6 * rng.randf()
 		var y: float = lerpf(tier[0], tier[1], fraction) * height
-		var radius: float = tier[2] * height * (1.0 - fraction) * 0.85
+		# The cone's surface radius at this height; a 1.02 share puts the bauble just outside it.
+		var radius: float = tier[2] * height * (1.0 - fraction) * 1.02
 		var angle := rng.randf() * TAU
-		_octa(groups[i % BAUBLE_COLORS.size()], Vector3(cos(angle) * radius, y, sin(angle) * radius), 0.035 * height)
+		_octa(groups[i % BAUBLE_COLORS.size()], Vector3(cos(angle) * radius, y, sin(angle) * radius), 0.045 * height)
 	_star(groups[BAUBLE_COLORS.size()], Vector3(0, 0.98 * height, 0), 0.062 * height, 0.026 * height)
 	for colour in groups.size():
 		var group: SurfaceTool = groups[colour]
@@ -199,11 +200,16 @@ static func gift() -> ArrayMesh:
 	band.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_quad(band, Vector3(-0.216, 0.414, -0.02), Vector3(0.216, 0.414, -0.02), Vector3(0.216, 0.414, 0.02), Vector3(-0.216, 0.414, 0.02))
 	_quad(band, Vector3(-0.02, 0.414, -0.203), Vector3(0.02, 0.414, -0.203), Vector3(0.02, 0.414, 0.203), Vector3(-0.02, 0.414, 0.203))
+	# Vertical strips down the four sides, just outside the box, so the gift reads from every side.
+	for side in [-1.0, 1.0]:
+		_quad(band, Vector3(side * 0.217, 0.01, -0.02), Vector3(side * 0.217, 0.01, 0.02), Vector3(side * 0.217, 0.414, 0.02), Vector3(side * 0.217, 0.414, -0.02))
+		_quad(band, Vector3(-0.02, 0.01, side * 0.203), Vector3(0.02, 0.01, side * 0.203), Vector3(0.02, 0.414, side * 0.203), Vector3(-0.02, 0.414, side * 0.203))
 	_octa(band, Vector3(0, 0.43, 0), 0.05)
 	for side in [-1.0, 1.0]: _octa(band, Vector3(side * 0.07, 0.47, 0.0), 0.045)
 	band.generate_normals()
 	band.commit(mesh)
-	mesh.surface_set_material(0, solid(RIBBON_COLOR))
+	# The same gold as the 2D bow, so it stands out on the red paper.
+	mesh.surface_set_material(0, solid(GOLD))
 	_gift = mesh
 	return mesh
 
