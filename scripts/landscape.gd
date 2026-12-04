@@ -67,7 +67,7 @@ func _ready() -> void:
 	_atlas.add_child(_art)
 	_texture = _atlas.get_texture()
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	for slot in 45: _sources.append(Art.source(slot))
+	for slot in 46: _sources.append(Art.source(slot))
 	# Decoration work runs between renders, including when simulation is paused.
 	RenderingServer.frame_post_draw.connect(_prepare_pending)
 
@@ -398,6 +398,13 @@ func preparation_pending(visible_only := false) -> bool:
 	return false
 
 
+## Christmas: about one conifer in five of the forest wears decorations; the cell decides which,
+## so the grove keeps its look when it is drawn again.
+func _decor_slot(slot: int, cell: Vector2i) -> int:
+	if slot < 36 or slot > 38 or not world.christmas_active(): return slot
+	return 45 if posmod(hash(Vector3i(cell.x, cell.y, 1225)), 100) < 22 else slot
+
+
 func _draw_chunk(canvas: CanvasItem, coord: Vector2i, details: bool) -> void:
 	var first := coord * CHUNK_CELLS
 	for y in range(first.y, first.y + CHUNK_CELLS):
@@ -406,7 +413,7 @@ func _draw_chunk(canvas: CanvasItem, coord: Vector2i, details: bool) -> void:
 			if not cells.has(cell): continue
 			if details:
 				if _decor_cache.has(cell):
-					for item in _decor_cache[cell].items: _sprite(item[0], item[1], canvas)
+					for item in _decor_cache[cell].items: _sprite(_decor_slot(item[0], cell), item[1], canvas)
 				continue
 			var corner_mask := 0
 			for corner in 4:

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Coordinates are (ground x, ground y, height), shared by both renderers and play.
 const LandscapeArt := preload("res://scripts/landscape_art.gd")
+const ChristmasArt := preload("res://scripts/christmas_art.gd")
 const FOOTPRINT := Rect2(-170, -100, 360, 225)
 const BOUNDS := Rect2(-178, -132, 376, 262)
 const TREE_SITES := [Vector2(-128, -65), Vector2(146, -70)]
@@ -119,12 +120,17 @@ static func draw_carousel(canvas, angle: float) -> void:
 	var seat := carousel_seat(angle)
 	draw_box(canvas, seat - Vector3(0, 0, 6), CAROUSEL_SEAT, CAROUSEL_SEAT_COLOR)
 
-static func draw(canvas, season: String, angle: float, carousel := 0.0) -> void:
+static func draw(canvas, season: String, angle: float, carousel := 0.0, christmas := false, lit := false) -> void:
 	var shapes := parts(season)
 	shapes.sort_custom(func(a, b): return a.get("at", a.get("a", Vector3.ZERO)).y < b.get("at", b.get("a", Vector3.ZERO)).y)
 	# Ground before upright toys.
 	for part in parts(season).slice(0, 3): draw_box(canvas, part.at, part.size, part.color)
-	for p in TREE_SITES:
+	for i in TREE_SITES.size():
+		var p: Vector2 = TREE_SITES[i]
+		if christmas:
+			# At Christmas the two yard trees are decorated spruces.
+			ChristmasArt.spruce(canvas, p + Vector2(0, 8), 58.0, 40 + i, lit)
+			continue
 		LandscapeArt.draw_tree(canvas, p, 0.3, FOLIAGE[season], season)
 		if season == "winter": canvas.draw_circle(p + Vector2(0, -26), 10, Color("edf1e8"))
 	for part in shapes:

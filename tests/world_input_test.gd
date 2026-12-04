@@ -175,6 +175,7 @@ func _run() -> void:
 	_check(_world._screen_to_world(Vector2.ZERO).is_equal_approx(before), "Resize preserves world origin")
 	await preload("res://tests/update_checks.gd").run(self, _world, _check)
 	await preload("res://tests/crash_report_checks.gd").run(self, _world, _check)
+	await preload("res://tests/christmas_checks.gd").run(self, _world, _check)
 
 	# Audio běží ve vlastním vlákně; před rychlým ukončením testu necháme doběhnout stop.
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):

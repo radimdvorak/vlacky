@@ -4,6 +4,7 @@ extends "res://scripts/rail_feature.gd"
 ## A lone locomotive drives in through an open door and stays inside; trains with
 ## wagons, or any train facing a closed door, wait in front of it.
 const CarArt := preload("res://scripts/road_car_art.gd")
+const ChristmasArt := preload("res://scripts/christmas_art.gd")
 const LENGTH := 70.0
 const END_PAD := 20.0
 const HALF_WIDTH := 38.0
@@ -247,6 +248,8 @@ func _draw_roof() -> void:
 	for x in range(-LENGTH + 24, END_PAD - 4, 26):
 		canvas.draw_line(Vector2(x, -HALF_WIDTH + 3), Vector2(x, -4), ridge.darkened(0.08), 1.5, true)
 		canvas.draw_line(Vector2(x, 4), Vector2(x, HALF_WIDTH - 3), shade.darkened(0.1), 1.5, true)
+	if world != null and world.christmas_active():
+		ChristmasArt.garland(canvas, Vector2(body.position.x + 8, -HALF_WIDTH + 6), Vector2(body.end.x - 8, -HALF_WIDTH + 6), 3.0, 10, world._evening)
 	# Front wall with the two sliding door leaves.
 	var wall := Color("e8f0ec") if winter else Color("d8c6a3")
 	CarArt.box(canvas, Rect2(-LENGTH - 4, -HALF_WIDTH, 14, HALF_WIDTH * 2), wall, 3)

@@ -2,6 +2,7 @@ extends RefCounted
 ## One geometry shared by the map, traffic and 3D. Local +x leaves the road end.
 const Car := preload("res://scripts/road_car.gd")
 const StopArt := preload("res://scripts/bus_art.gd")
+const ChristmasArt := preload("res://scripts/christmas_art.gd")
 const CENTER := Vector2(126, 0)
 const ISLAND := 58.0
 const STOP := Transform2D(PI * 0.5, Vector2(246, 0))
@@ -35,7 +36,7 @@ static func route(start: Vector2, end: Vector2) -> PackedVector2Array:
 		Vector2(65, -84), Vector2(35, -13), end])
 
 
-static func draw(canvas, season: String, flag := -1) -> void:
+static func draw(canvas, season: String, flag := -1, christmas := false, lit := false) -> void:
 	var winter := season == "winter"
 	var edge := Color("dce3d8") if winter else Color("c6bea4")
 	var pavement := Color("aaaeb0") if winter else Color("a8a397")
@@ -48,9 +49,13 @@ static func draw(canvas, season: String, flag := -1) -> void:
 	island_edge.append(island_edge[0])
 	canvas.draw_polyline(island_edge, edge, 5, true)
 	for x in [-30, -5, 20]: canvas.draw_line(Vector2(x, 0), Vector2(x + 12, 0), Color("eee7d5"), 2, true)
-	canvas.draw_rect(Rect2(CENTER + Vector2(-3, -2), Vector2(6, 15)), Color("85694e"))
-	canvas.draw_circle(CENTER + Vector2(0, -5), 28, FOLIAGE[season])
-	canvas.draw_circle(CENTER + Vector2(-9, -13), 19, Color("edf1e8") if winter else FOLIAGE[season].lightened(0.15))
+	if christmas:
+		# The island's tree is a decorated spruce at Christmas.
+		ChristmasArt.spruce(canvas, CENTER + Vector2(0, 16), 62.0, 31, lit)
+	else:
+		canvas.draw_rect(Rect2(CENTER + Vector2(-3, -2), Vector2(6, 15)), Color("85694e"))
+		canvas.draw_circle(CENTER + Vector2(0, -5), 28, FOLIAGE[season])
+		canvas.draw_circle(CENTER + Vector2(-9, -13), 19, Color("edf1e8") if winter else FOLIAGE[season].lightened(0.15))
 	canvas.draw_set_transform(STOP.origin, STOP.get_rotation())
 	StopArt.draw_stop(canvas, winter, true, flag)
 	canvas.draw_set_transform(Vector2.ZERO)

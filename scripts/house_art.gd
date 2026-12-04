@@ -1,5 +1,6 @@
 extends RefCounted
 ## Shared elevated view for buildings in the landscape and their picker.
+const ChristmasArt := preload("res://scripts/christmas_art.gd")
 const KINDS := ["cottage", "townhouse", "farm"]
 ## Wall and roof colours per kind and variant; variant 0 is the original look. The
 ## variant follows the house's position, so the same house has the same colours in
@@ -47,7 +48,7 @@ static func footprint(kind: String) -> Rect2:
 	return Rect2(-half, -2, half * 2 + 12, 30)
 
 
-static func draw_house(canvas, kind: String, ground: Color, winter := false, lit := false, variant_index := 0) -> void:
+static func draw_house(canvas, kind: String, ground: Color, winter := false, lit := false, variant_index := 0, christmas := false) -> void:
 	if ground.a > 0: _box(canvas, bounds(kind).grow(6), ground.darkened(0.04), 20)
 	_box(canvas, Rect2(-9, 20, 18, 14), Color("c4b59a"), 3)
 	var wide := kind == "farm"
@@ -68,6 +69,7 @@ static func draw_house(canvas, kind: String, ground: Color, winter := false, lit
 	canvas.draw_colored_polygon(near_roof, roof)
 	canvas.draw_line(near_roof[0], near_roof[1], roof.darkened(0.2), 3, true)
 	canvas.draw_line(near_roof[3], near_roof[2], roof.lightened(0.15), 3, true)
+	if christmas: ChristmasArt.garland(canvas, Vector2(-half + 2, top + 3), Vector2(half + 2, top + 3), 2.0, 7, lit)
 	if winter:
 		canvas.draw_colored_polygon(far_roof, Color("e0e8e1"))
 		canvas.draw_colored_polygon(PackedVector2Array([near_roof[0] + Vector2(2, -4), near_roof[1] + Vector2(-1, -4), near_roof[2], near_roof[3]]), Color("f0f3eb"))
@@ -88,6 +90,10 @@ static func draw_house(canvas, kind: String, ground: Color, winter := false, lit
 		_box(canvas, Rect2(point - Vector2(5, 5), Vector2(10, 10)), Color("f2ce7c") if lit else Color("83b2b9"), 2)
 		canvas.draw_line(point + Vector2(0, -4), point + Vector2(0, 4), wall.lightened(0.12), 1.3, true)
 		canvas.draw_line(point + Vector2(-4, 0), point + Vector2(4, 0), wall.lightened(0.12), 1.3, true)
+	if christmas:
+		# A small wreath on the wall just above the door, clear of the door and the windows.
+		var door_rect := door(kind)
+		ChristmasArt.wreath(canvas, Vector2(door_rect.get_center().x, door_rect.position.y - 8.0), 4.5, lit)
 	if kind == "cottage":
 		for x in [-19, 18]:
 			_box(canvas, Rect2(x - 7, 7, 14, 5), Color("95684f"), 2)

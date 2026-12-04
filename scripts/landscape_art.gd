@@ -2,20 +2,21 @@ extends Node2D
 ## Native drawings baked only when the season changes; every detail shares one texture.
 const SLOT := 80.0
 const RASTER_SCALE := 2.0
+const ChristmasArt := preload("res://scripts/christmas_art.gd")
 var season := ""
 var _palette: Array[Color] = []
 
 static func source(slot: int) -> Rect2:
 	var origin := Vector2(slot % 8, floori(slot / 8.0)) * SLOT
 	var crop := Rect2(0, 0, 48, 48)
-	if slot in range(32, 40): crop = Rect2(16, 0, 48, 68)
+	if slot in range(32, 40) or slot == 45: crop = Rect2(16, 0, 48, 68)
 	elif slot == 40: crop = Rect2(35, 27, 10, 15)
 	elif slot == 41: crop = Rect2(34, 27, 12, 15)
 	elif slot >= 42: crop = Rect2(32, 32, 16, 16)
 	return Rect2((origin + crop.position) * RASTER_SCALE, crop.size * RASTER_SCALE)
 
 func _draw() -> void:
-	for slot in 45:
+	for slot in 46:
 		draw_set_transform(Vector2(slot % 8, floori(slot / 8.0)) * SLOT)
 		if slot < 32:
 			var style := StyleBoxFlat.new()
@@ -30,6 +31,7 @@ func _draw() -> void:
 		elif slot == 41:
 			for x in [-4, 0, 4]: draw_line(Vector2(40, 40), Vector2(40 + x, 40 + (-11 if x == 0 else -9)), _palette[1], 2, true)
 		elif slot == 44: draw_circle(Vector2(40, 40), 5, Color("f1f4ed"))
+		elif slot == 45: ChristmasArt.spruce(self, Vector2(40, 58), 54.0, 45)
 		else:
 			var petal := Color.WHITE if slot == 42 else Color(1.0, 0.85, 0.9)
 			for k in 5: draw_circle(Vector2(40, 40) + Vector2.from_angle(k * TAU / 5.0) * 4, 3, petal)

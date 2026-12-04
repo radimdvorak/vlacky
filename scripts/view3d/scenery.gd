@@ -6,6 +6,7 @@ const StationFlags := preload("res://scripts/station_flags.gd")
 const RockArt := preload("res://scripts/rock_art.gd")
 const TerminalArt := preload("res://scripts/bus_terminal_art.gd")
 const PlaygroundModel := preload("res://scripts/view3d/playground.gd")
+const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const GardenModel := preload("res://scripts/view3d/garden.gd")
 const Railside := preload("res://scripts/railside.gd")
 const RailsideBuilder := preload("res://scripts/railside_builder.gd")
@@ -1636,6 +1637,10 @@ func _house(feature) -> void:
 	_roof(house, width + 0.18, 0.8, height, Color("edf0e8") if geometry.season == "winter" else roof_tone)
 	view.box(house, Vector3(0.18, 0.5, 0.2), Vector3(width * 0.28, height + 0.42, 0.12), Color("8a7662"))
 	view.pack_meshes(house, view.textured_details)
+	if geometry.christmas:
+		# A warm string along the front eave and a small wreath above the door.
+		var cord := ChristmasModels.garland(Vector3(-width * 0.5 - 0.05, height - 0.03, 0.67), Vector3(width * 0.5 + 0.05, height - 0.03, 0.67), 0.04, 7)
+		view.add_christmas_decor(ChristmasModels.wreath(Vector3(0, 0.7, 0.63), 0.1, cord), house.transform)
 	if view.painted_shadows:
 		var points := PackedVector3Array()
 		for part in house.get_children():
@@ -1689,6 +1694,8 @@ func _depot(feature) -> void:
 		half_roof.rotation.x = side * 0.14
 	view.box(shed, Vector3(span - 12 * k, 0.07, 5 * k), Vector3(middle + 8 * k, 1.24, 0), ridge)
 	view.pack_meshes(shed)
+	if geometry.christmas:
+		view.add_christmas_decor(ChristmasModels.garland(Vector3(middle - span * 0.4, 1.12, 0.86), Vector3(middle + span * 0.4, 1.12, 0.86), 0.05, 12), shed.transform)
 	var leaves: Array = []
 	for side in [-1, 1]:
 		var leaf: MeshInstance3D = view.box(shed, Vector3(2 * k, 0.87, 26 * k), Vector3((-length - 2.5) * k, 0.435, side * 13 * k), Color("6d8791"))
@@ -1800,7 +1807,11 @@ func _playground(feature) -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 731
 		tree_count += 1
-		_broadleaf(chunk, site, PlaygroundModel.Art.TREE_HEIGHT, rng, view.Palette.ground(geometry.season).darkened(0.32), PlaygroundModel.Art.FOLIAGE[geometry.season], PlaygroundModel.Art.TREE_WIDTH)
+		if geometry.christmas:
+			# At Christmas the yard's trees are decorated spruces.
+			view.add_christmas_decor(ChristmasModels.spruce(1.3, 40 + int(local.x)), Transform3D(Basis.IDENTITY, view.point(site)))
+		else:
+			_broadleaf(chunk, site, PlaygroundModel.Art.TREE_HEIGHT, rng, view.Palette.ground(geometry.season).darkened(0.32), PlaygroundModel.Art.FOLIAGE[geometry.season], PlaygroundModel.Art.TREE_WIDTH)
 
 
 func sync_playgrounds(playgrounds: Array = []) -> void:
@@ -1996,7 +2007,11 @@ func _bus_terminal(feature) -> void:
 	var chunk := Vector2i(floori(site.x / CELL / 16), floori(site.y / CELL / 16))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 731
-	_broadleaf(chunk, site, 1.35, rng, view.Palette.ground(geometry.season).darkened(0.32), TerminalArt.FOLIAGE[geometry.season])
+	if geometry.christmas:
+		# The island's tree is a decorated spruce at Christmas.
+		view.add_christmas_decor(ChristmasModels.spruce(1.5, 31), Transform3D(Basis.IDENTITY, view.point(site)))
+	else:
+		_broadleaf(chunk, site, 1.35, rng, view.Palette.ground(geometry.season).darkened(0.32), TerminalArt.FOLIAGE[geometry.season])
 	# Lane dashes disappear with the existing small scenery details.
 	var fine := Node3D.new()
 	view.static_root.add_child(fine)

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Toy actors built only from WorldState poses.
 var view
+const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 ## Shared lamp meshes (by model look) and the two bright lamp materials.
 var _lamp_meshes: Dictionary = {}
 var _lamp_materials: Dictionary = {}
@@ -52,10 +53,17 @@ func payload(renderer, pose) -> Node3D:
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
 	if pose.kind == "crate":
-		view.box(model, Vector3(0.43, 0.4, 0.4), Vector3(0, 0.21, 0), Color("c69d65"))
-		for angle in [-0.7, 0.7]:
-			var brace = view.box(model, Vector3(0.49, 0.045, 0.025), Vector3(0, 0.21, 0.212), Color("99794e"))
-			brace.rotation.z = angle
+		if pose.christmas:
+			# A wrapped gift: red paper and one shared ribbon-and-bow mesh instead of the wooden braces.
+			view.box(model, Vector3(0.43, 0.4, 0.4), Vector3(0, 0.21, 0), Color("b9473d"))
+			var gift := MeshInstance3D.new()
+			gift.mesh = ChristmasModels.gift()
+			model.add_child(gift)
+		else:
+			view.box(model, Vector3(0.43, 0.4, 0.4), Vector3(0, 0.21, 0), Color("c69d65"))
+			for angle in [-0.7, 0.7]:
+				var brace = view.box(model, Vector3(0.49, 0.045, 0.025), Vector3(0, 0.21, 0.212), Color("99794e"))
+				brace.rotation.z = angle
 		if pose.produce == "apple":
 			view.box(model, Vector3(0.12, 0.12, 0.12), Vector3(0, 0.46, 0), Color("c8553d"))
 			view.box(model, Vector3(0.05, 0.05, 0.05), Vector3(0.04, 0.54, 0), Color("6f9a52"))

@@ -7,6 +7,7 @@ const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const HouseArt := preload("res://scripts/house_art.gd")
 const StationFlags := preload("res://scripts/station_flags.gd")
 const WishArt := preload("res://scripts/wish_art.gd")
+const ChristmasArt := preload("res://scripts/christmas_art.gd")
 const Boat := preload("res://scripts/boat.gd")
 ## `play_slot` of a character that is indoors: hidden, parented to its house.
 const HOME := "home"
@@ -439,14 +440,28 @@ func _draw() -> void:
 		return
 	var shadow := Vector2(3, 7) if _lifted else Vector2(2, 3)
 	_box(Rect2(Vector2(-17, -15) + shadow, Vector2(34, 30)), Color(0, 0, 0, 0.16), 5)
-	_box(Rect2(-17, -15, 34, 30), Color("bd8749"), 4)
-	_box(Rect2(-13, -11, 26, 22), Color("e2b778"), 2)
-	var edge := Color("b37b42")
-	draw_line(Vector2(-11, -9), Vector2(11, 9), edge, 3.0, true)
-	draw_line(Vector2(-11, 9), Vector2(11, -9), edge, 3.0, true)
-	draw_line(Vector2(-13, -13), Vector2(13, -13), Color("f4d49d"), 2.0, true)
+	if _christmas_shown():
+		# At Christmas a crate is a wrapped gift with a bow.
+		_box(Rect2(-17, -15, 34, 30), Color("b9473d"), 4)
+		_box(Rect2(-13, -11, 26, 22), Color("cf5d4f"), 2)
+		ChristmasArt.gift_bow(self, Rect2(-17, -15, 34, 30), Color("f2c14e"))
+	else:
+		_box(Rect2(-17, -15, 34, 30), Color("bd8749"), 4)
+		_box(Rect2(-13, -11, 26, 22), Color("e2b778"), 2)
+		var edge := Color("b37b42")
+		draw_line(Vector2(-11, -9), Vector2(11, 9), edge, 3.0, true)
+		draw_line(Vector2(-11, 9), Vector2(11, -9), edge, 3.0, true)
+		draw_line(Vector2(-13, -13), Vector2(13, -13), Color("f4d49d"), 2.0, true)
 	if produce == "carrot": _draw_carrot()
 	elif produce == "apple": _draw_apple()
+
+
+## Christmas is decided by the world; a crate asks its nearest ancestor that knows it,
+## so a crate never keeps a stale look after the mode changes or after it is moved.
+func _christmas_shown() -> bool:
+	var node: Node = get_parent()
+	while node != null and not node.has_method("christmas_active"): node = node.get_parent()
+	return node != null and node.christmas_active()
 
 
 ## An apple lying on the crate, so the harvest is readable at a glance.

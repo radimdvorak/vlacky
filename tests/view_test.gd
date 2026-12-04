@@ -36,6 +36,10 @@ func _run() -> void:
 		await preload("res://tests/forest_view_checks.gd").run(self)
 		await _finish()
 		return
+	if "--christmas-only" in OS.get_cmdline_user_args():
+		await preload("res://tests/christmas_view_checks.gd").run(self)
+		await _finish()
+		return
 	if "--walkway-crossings-only" in OS.get_cmdline_user_args():
 		var output := ""
 		for arg in OS.get_cmdline_user_args():
@@ -328,6 +332,7 @@ func _run() -> void:
 
 	await preload("res://tests/lamp_checks.gd").view(self, _check)
 	await preload("res://tests/walkway_crossing_view_checks.gd").run(self)
+	await preload("res://tests/christmas_view_checks.gd").run(self)
 	await _finish()
 
 

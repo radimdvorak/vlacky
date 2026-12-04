@@ -509,6 +509,7 @@ func _run() -> void:
 	await _bus_save()
 	await _terminal_save()
 	await _playground_save()
+	await _christmas_save()
 	await _walk_goal_capture()
 	await _garden_save()
 	await _train_transfer_save()
@@ -922,6 +923,47 @@ func _playground_save() -> void:
 	_check(_world._cargo.size() == 1 and _world._cargo[0].get_parent() == park and _world._cargo[0].play_progress >= 0.25, "Real restart restores playground passenger and slide progress")
 	park.step(3)
 	_check(_world._cargo[0].play_slot.is_empty(), "Reloaded passenger completes slide without loss")
+
+
+## The Christmas mode is a choice kept in a winter world: it survives a restart, follows the
+## season and the month, undoes like the season, and is off in worlds saved before version 38.
+func _christmas_save() -> void:
+	var path := _directory.path_join("christmas.json")
+	await _fresh_world(path)
+	_world.set_calendar_month(12)
+	_world._set_season("winter")
+	_check(not _world._christmas and not _world.christmas_active(), "A new winter world starts without the Christmas mode")
+	_world._set_christmas(true)
+	_check(_world.christmas_active(), "The Christmas mode shows in December winter once switched on")
+	_check(_world._save_world() == OK, "Christmas world saves to its private file")
+	var saved := Store.load_world(path)
+	_check(saved.status == "loaded" and saved.data.christmas == true, "The saved world records the Christmas mode")
+	await _fresh_world(path)
+	_world.set_calendar_month(12)
+	_check(_world._season == "winter" and _world.christmas_active(), "Real restart in December restores the Christmas mode in winter")
+	_world.set_calendar_month(1)
+	_check(not _world.christmas_offered() and not _world.christmas_active() and _world._christmas, "In January the choice is kept but no Christmas world is shown")
+	_world.set_calendar_month(12)
+	_world._set_season("summer")
+	_check(not _world.christmas_active() and _world._christmas, "Outside winter the Christmas mode is inactive and the choice stays")
+	_world._set_season("winter")
+	_check(_world.christmas_active(), "Back in December winter the kept choice shows again")
+	_world.record_object_history = true
+	_world._set_christmas(false)
+	_world._undo_last_track()
+	_check(_world._christmas, "Undo brings the Christmas mode back")
+	_world._redo_last_action()
+	_check(not _world._christmas and not _world.christmas_active(), "Redo switches the Christmas mode off again")
+	_world.record_object_history = false
+	_world.set_calendar_month(0)
+	var old: Dictionary = saved.data.duplicate(true)
+	old.version = 37
+	old.erase("christmas")
+	old = Store._upgrade(old)
+	_check(Store.validate(old) and old.christmas == false, "Version 37 worlds migrate with the Christmas mode off")
+	var broken: Dictionary = saved.data.duplicate(true)
+	broken.christmas = "yes"
+	_check(not Store.validate(broken), "A Christmas flag that is not a boolean is rejected")
 
 
 ## A figure walking to a playground or to a station is saved with its goal. The station list is typed,

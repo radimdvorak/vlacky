@@ -52,7 +52,7 @@ static func capture(world) -> Dictionary:
 	var boats: Array = []
 	for boat in world._boats:
 		boats.append({"node": boat, "state": boat.capture_state(), "processing": boat.is_processing()})
-	return {"tracks": paths, "trains": trains, "stations": stations, "cargo": cargo, "loose": loose, "switches": switches, "features": features, "evening": world._evening, "season": world._season, "weather": world._weather, "color": world._color_i, "landscape": world._landscape.cells.duplicate(), "streams": world._streams.paths.duplicate(), "lakes": world._streams.lakes.duplicate(), "pools": world._streams.pools.duplicate(), "generated_ground": world._landscape.generated, "roads": world._roads.paths.duplicate(), "forest_roads": world._roads.forest.duplicate(), "road_signs": world._roads.signs.duplicate(true), "walkways": world._walkways.paths.duplicate(), "cars": cars, "boats": boats}
+	return {"tracks": paths, "trains": trains, "stations": stations, "cargo": cargo, "loose": loose, "switches": switches, "features": features, "evening": world._evening, "season": world._season, "christmas": world._christmas, "weather": world._weather, "color": world._color_i, "landscape": world._landscape.cells.duplicate(), "streams": world._streams.paths.duplicate(), "lakes": world._streams.lakes.duplicate(), "pools": world._streams.pools.duplicate(), "generated_ground": world._landscape.generated, "roads": world._roads.paths.duplicate(), "forest_roads": world._roads.forest.duplicate(), "road_signs": world._roads.signs.duplicate(true), "walkways": world._walkways.paths.duplicate(), "cars": cars, "boats": boats}
 
 
 static func apply(world, state: Dictionary) -> void:
@@ -178,6 +178,7 @@ static func apply(world, state: Dictionary) -> void:
 		world._features.append(record.node)
 	world._evening = state.evening
 	world._season = state.get("season", "summer")
+	world._christmas = state.get("christmas", false)
 	world._weather = state.get("weather", "clear")
 	world._apply_environment()
 	world._cargo.clear()

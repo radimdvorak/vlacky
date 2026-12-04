@@ -13,6 +13,7 @@ const Depot := preload("res://scripts/depot.gd")
 const RockArt := preload("res://scripts/rock_art.gd")
 const Icons := preload("res://scripts/ui/icons.gd")
 const Station := preload("res://scripts/station.gd")
+const ChristmasArt := preload("res://scripts/christmas_art.gd")
 const SignArt := preload("res://scripts/road_sign_art.gd")
 ## Malá nabídka v obrazovce. Vstup myší i dotykem zpracovává společně main.gd,
 ## protože emulace myši z dotyku je vypnutá kvůli dvouprstému posouvání.
@@ -42,8 +43,9 @@ signal zoom_requested(value: float)
 signal zoom_reset_requested
 signal cinema_requested
 signal pause_requested
+signal christmas_requested
 
-enum Action { NONE = -1, TRACK, TRAIN, STATION, ERASE, UNDO, BLOCKED, HOME, REPAIR, REDO, WAGON, PERSON, SWITCH, CROSSING, TUNNEL, BRIDGE, ANIMAL, EVENING, RESET, CONFIRM_RESET, CANCEL_RESET, PASSENGERS, CAT, DOG, TURTLE, DEER, LANDSCAPE, FOREST, FIELD, MEADOW, ENVIRONMENT, SPRING, SUMMER, AUTUMN, WINTER, DAY, AUTO_APPEARANCE, LIGHT_APPEARANCE, DARK_APPEARANCE, COTTAGE, TOWNHOUSE, FARM, SMALL_STATION, RAIL_TOOLS, STREAM, STREAM_ERASE, ROADS, ROAD, ROAD_ERASE, CAR, MUSIC_ON, MUSIC_OFF, WORLD, GENERATE, UPDATE, HAND, CINEMA, PAUSE, RESUME, BUS, BUS_STOP, WEATHER_CLEAR, RAIN, SNOW, FOG, MUSIC, BATTERY, VIEW, VIEW_MAP, VIEW_LANDSCAPE, VIEW_CAB, DIAGNOSTICS, SHADOWS_3D, PARKING, DEPOT, ROCKS, UPLOAD, VIEW_3D, BUS_TERMINAL, PLAYGROUND, LAMP, GARDEN, FOREST_ROAD, PERFORMANCE_INFO, WALKWAYS, WALKWAY, WALKWAY_ERASE, FUEL, LAKE, BOAT, PIER, POND, SIGNS, SIGN_MAIN, SIGN_STOP, SIGN_ERASE, WATER, PLACES }
+enum Action { NONE = -1, TRACK, TRAIN, STATION, ERASE, UNDO, BLOCKED, HOME, REPAIR, REDO, WAGON, PERSON, SWITCH, CROSSING, TUNNEL, BRIDGE, ANIMAL, EVENING, RESET, CONFIRM_RESET, CANCEL_RESET, PASSENGERS, CAT, DOG, TURTLE, DEER, LANDSCAPE, FOREST, FIELD, MEADOW, ENVIRONMENT, SPRING, SUMMER, AUTUMN, WINTER, DAY, AUTO_APPEARANCE, LIGHT_APPEARANCE, DARK_APPEARANCE, COTTAGE, TOWNHOUSE, FARM, SMALL_STATION, RAIL_TOOLS, STREAM, STREAM_ERASE, ROADS, ROAD, ROAD_ERASE, CAR, MUSIC_ON, MUSIC_OFF, WORLD, GENERATE, UPDATE, HAND, CINEMA, PAUSE, RESUME, BUS, BUS_STOP, WEATHER_CLEAR, RAIN, SNOW, FOG, MUSIC, BATTERY, VIEW, VIEW_MAP, VIEW_LANDSCAPE, VIEW_CAB, DIAGNOSTICS, SHADOWS_3D, PARKING, DEPOT, ROCKS, UPLOAD, VIEW_3D, BUS_TERMINAL, PLAYGROUND, LAMP, GARDEN, FOREST_ROAD, PERFORMANCE_INFO, WALKWAYS, WALKWAY, WALKWAY_ERASE, FUEL, LAKE, BOAT, PIER, POND, SIGNS, SIGN_MAIN, SIGN_STOP, SIGN_ERASE, WATER, PLACES, CHRISTMAS }
 const CHARACTER_ACTIONS := {Action.PERSON: "person", Action.CAT: "cat", Action.DOG: "dog", Action.TURTLE: "turtle", Action.DEER: "deer", Action.ANIMAL: "rabbit"}
 const LANDSCAPE_ACTIONS := {Action.FOREST: "forest", Action.FIELD: "field", Action.MEADOW: "meadow"}
 const WATER_ACTIONS := {Action.STREAM: "stream", Action.LAKE: "lake", Action.STREAM_ERASE: "stream_erase"}
@@ -175,6 +177,12 @@ var _environment_rows: Array[GridContainer] = []
 var _environment_labels: Array[Label] = []
 var _group_panels: Dictionary = {}
 var _hand_panel: PanelContainer
+## Vánoční tlačítko v levém horním rohu: vidět jen v zimě v prosinci, připluje po zobrazení.
+var _christmas_button: ToolButton
+var _christmas_offered := false
+var _christmas_active := false
+var _christmas_rest := Vector2.ZERO
+var _christmas_flight: Tween
 ## The option each picker shows as selected: the last one chosen in its group.
 var _group_last := {Action.RAIL_TOOLS: Action.TRACK, Action.ROADS: Action.ROAD, Action.SIGNS: Action.SIGN_MAIN, Action.WATER: Action.STREAM, Action.WALKWAYS: Action.WALKWAY, Action.PASSENGERS: Action.PERSON, Action.PLACES: Action.COTTAGE, Action.LANDSCAPE: Action.FOREST, Action.WORLD: Action.RESET}
 
@@ -260,6 +268,16 @@ func _ready() -> void:
 	root.add_child(_music)
 	_music.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_buttons[Action.MUSIC] = _music
+	_christmas_button = ToolButton.new()
+	_christmas_button.action = Action.CHRISTMAS
+	_christmas_button.icon_only = true
+	_christmas_button.tooltip_text = "Vánoční mód"
+	_christmas_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_christmas_button.focus_mode = Control.FOCUS_NONE
+	_christmas_button.visible = false
+	root.add_child(_christmas_button)
+	_christmas_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_buttons[Action.CHRISTMAS] = _christmas_button
 	_save_notice = Label.new()
 	_save_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_save_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -380,9 +398,14 @@ func _layout() -> void:
 		right = button.offset_left
 	# On narrow displays, use a second row instead of covering the home/reset buttons.
 	_zoom_control.ui_scale = scale
+	# In December the Christmas button takes the top left corner; the zoom plate and the FPS text move beside it.
+	var christmas_gap := _christmas_button.custom_minimum_size.x + 8 * scale if _christmas_offered else 0.0
+	_christmas_rest = Vector2(12, 12) * scale
+	_christmas_button.size = _christmas_button.custom_minimum_size
+	if not _christmas_flying(): _christmas_button.position = _christmas_rest
 	_zoom_control.size = Vector2(minf(308, available - 24), 56) * scale
-	var zoom_top := 12.0 if _view_map.offset_left + viewport_width >= _zoom_control.size.x + 24 * scale else 24.0 + button_size.y
-	_zoom_control.position = Vector2(12 * scale, zoom_top * scale)
+	var zoom_top := 12.0 if _view_map.offset_left + viewport_width >= _zoom_control.size.x + 24 * scale + christmas_gap else 24.0 + button_size.y
+	_zoom_control.position = Vector2(12 * scale + (christmas_gap if zoom_top == 12.0 else 0.0), zoom_top * scale)
 	_zoom_control.queue_redraw()
 	_save_notice.add_theme_font_size_override("font_size", roundi(16 * _ui_scale))
 	_save_notice.offset_left = 12 * _ui_scale
@@ -465,7 +488,7 @@ func _layout() -> void:
 	plate.content_margin_right = 8 * _ui_scale
 	plate.content_margin_top = 3 * _ui_scale
 	plate.content_margin_bottom = 3 * _ui_scale
-	_performance_label.position = Vector2(12, 8) * _ui_scale
+	_performance_label.position = Vector2(12 * scale + christmas_gap, 8 * scale)
 	_play_notice.offset_left = 12 * _ui_scale
 	_play_notice.offset_right = -12 * _ui_scale
 	_play_notice.offset_top = -height - 92 * _ui_scale
@@ -551,7 +574,7 @@ func contains(screen_pos: Vector2) -> bool:
 	if environment_menu_open(): return _environment_panel.get_global_rect().has_point(screen_pos) or _buttons[Action.ENVIRONMENT].get_global_rect().has_point(screen_pos)
 	for panel in _group_panels.values():
 		if panel.is_visible_in_tree() and panel.get_global_rect().has_point(screen_pos): return true
-	return reset_pending or (_panel.visible and _panel.get_global_rect().has_point(screen_pos)) or _reset.get_global_rect().has_point(screen_pos) or _view_map.get_global_rect().has_point(screen_pos) or _view_3d.get_global_rect().has_point(screen_pos) or _home.get_global_rect().has_point(screen_pos) or _pause.get_global_rect().has_point(screen_pos) or _music.get_global_rect().has_point(screen_pos) or _music_controls.contains(screen_pos) or _zoom_control.contains(screen_pos) or (hand_menu_open() and _hand_panel.get_global_rect().has_point(screen_pos))
+	return reset_pending or (_panel.visible and _panel.get_global_rect().has_point(screen_pos)) or _reset.get_global_rect().has_point(screen_pos) or _view_map.get_global_rect().has_point(screen_pos) or _view_3d.get_global_rect().has_point(screen_pos) or _home.get_global_rect().has_point(screen_pos) or _pause.get_global_rect().has_point(screen_pos) or _music.get_global_rect().has_point(screen_pos) or _music_controls.contains(screen_pos) or _zoom_control.contains(screen_pos) or (_christmas_button.is_visible_in_tree() and _christmas_button.get_global_rect().has_point(screen_pos)) or (hand_menu_open() and _hand_panel.get_global_rect().has_point(screen_pos))
 
 
 func action_at(screen_pos: Vector2) -> int:
@@ -606,6 +629,7 @@ func set_tool(tool: int) -> void:
 		if action == Action.MUSIC_ON: _buttons[action].selected = _music_enabled
 		if action == Action.MUSIC_OFF: _buttons[action].selected = not _music_enabled
 		if action == Action.ENVIRONMENT: _buttons[action].selected = environment_menu_open()
+		if action == Action.CHRISTMAS: _buttons[action].selected = _christmas_active
 		_buttons[action].queue_redraw()
 	for group in group_keys():
 		# The group button keeps its fixed category icon and lights up while its picker or one of its tools is in use.
@@ -797,6 +821,33 @@ func cancel_reset() -> void:
 func set_can_redo(value: bool) -> void:
 	_buttons[Action.REDO].disabled = not value
 	_buttons[Action.REDO].queue_redraw()
+
+
+## Offered in winter in December: the button floats in from the left once, quietly, and stays calm
+## until pressed. `active` is the Christmas mode itself (a warm glow when on).
+func set_christmas(offered: bool, active: bool) -> void:
+	_christmas_active = active
+	_christmas_button.selected = active
+	_christmas_button.queue_redraw()
+	if offered == _christmas_offered: return
+	_christmas_offered = offered
+	if is_instance_valid(_christmas_flight): _christmas_flight.kill()
+	_christmas_button.visible = offered
+	_christmas_button.modulate.a = 1.0
+	_layout()
+	if offered: _float_christmas_in()
+
+
+func _christmas_flying() -> bool:
+	return is_instance_valid(_christmas_flight) and _christmas_flight.is_running()
+
+
+func _float_christmas_in() -> void:
+	_christmas_button.position = _christmas_rest - Vector2(_christmas_button.size.x + 24.0 * _ui_scale, 0.0)
+	_christmas_button.modulate.a = 0.0
+	_christmas_flight = create_tween().set_parallel(true)
+	_christmas_flight.tween_property(_christmas_button, "position", _christmas_rest, 1.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_christmas_flight.tween_property(_christmas_button, "modulate:a", 1.0, 1.2)
 
 
 func set_evening(value: bool) -> void:
@@ -1011,6 +1062,8 @@ func activate(action: int) -> void:
 		tool_selected.emit(action)
 	elif action == Action.UNDO and not _buttons[Action.UNDO].disabled:
 		undo_requested.emit()
+	elif action == Action.CHRISTMAS:
+		christmas_requested.emit()
 	elif action == Action.HOME:
 		return_requested.emit()
 	elif action == Action.REDO and not _buttons[Action.REDO].disabled:
@@ -1071,6 +1124,10 @@ class ToolButton extends Button:
 		if selected:
 			plate.set_border_width_all(2)
 			plate.border_color = Color("a4c58a") if dark else Color("608450")
+			if action == Action.CHRISTMAS:
+				# Switched on, the button glows warm instead of green.
+				plate.bg_color = Color("5b4a2b") if dark else Color("f9e3a2")
+				plate.border_color = Color("d99a36")
 		if arrival > 0:
 			plate.bg_color = plate.bg_color.lerp(Color("9cb483") if dark else Color("f5dea0"), arrival * 0.5)
 			plate.set_border_width_all(2 + roundi(arrival * 2))
@@ -1188,6 +1245,8 @@ class ToolButton extends Button:
 						var ray := Vector2.from_angle(i * TAU / 6)
 						draw_line(center, center + ray * 22, ink, 2.5, true)
 						for side in [-1, 1]: draw_line(center + ray * 13, center + ray * 13 + ray.rotated(side * PI / 3) * 7, ink, 2, true)
+				Action.CHRISTMAS:
+					ChristmasArt.draw_button_icon(self, center, selected, dark)
 				Action.ROCKS:
 					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 0.48)
 					RockArt.draw_stones(self, RockArt.stones(0), false)
@@ -1212,7 +1271,7 @@ class ToolButton extends Button:
 		if not icon_only and (action in [Action.ENVIRONMENT, Action.HAND] or GROUP_ROWS.has(action)):
 			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE * ui_scale)
 			Icons.draw_icon(self, "chevron", Rect2(bounds.x - 23, 1, 20, 16), ink)
-		var label: String = {Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.EVENING: "Večer", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.UPDATE: "Aktualizace", Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka"}[drawn_action if action == Action.PAUSE else action]
+		var label: String = {Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.EVENING: "Večer", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.UPDATE: "Aktualizace", Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka", Action.CHRISTMAS: "Vánoce"}[drawn_action if action == Action.PAUSE else action]
 		if action == Action.SHADOWS_3D: label = "3D stíny: ano" if selected else "3D stíny: ne"
 		if action == Action.PERFORMANCE_INFO: label = "FPS: ano" if selected else "FPS: ne"
 		if action == Action.UPLOAD: label = "Posílání: ano" if selected else "Posílání: ne"

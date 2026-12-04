@@ -352,7 +352,7 @@ func _draw() -> void:
 	if is_house():
 		# Let the actual terrain show through, including painted surface boundaries.
 		var canvas := BatchCanvas.new(self)
-		HouseArt.draw_house(canvas, kind, Color.TRANSPARENT, world._season == "winter", world._evening, HouseArt.variant(position))
+		HouseArt.draw_house(canvas, kind, Color.TRANSPARENT, world._season == "winter", world._evening, HouseArt.variant(position), world.christmas_active())
 		canvas.finish()
 		_draw_door_cues()
 		return

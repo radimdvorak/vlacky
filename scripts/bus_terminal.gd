@@ -131,5 +131,5 @@ func helper_spots() -> Array:
 
 func _draw() -> void:
 	var canvas := BatchCanvas.new(self)
-	Art.draw(canvas, world._season if world != null else "summer", flag)
+	Art.draw(canvas, world._season if world != null else "summer", flag, world != null and world.christmas_active(), world != null and world._evening)
 	canvas.finish()

@@ -172,6 +172,10 @@ var _features: Array[Node2D]:
 var _evening: bool:
 	get: return world_state.evening
 	set(value): world_state.evening = value
+## The child's Christmas choice; see `christmas_active` for what is shown.
+var _christmas: bool:
+	get: return world_state.christmas
+	set(value): world_state.christmas = value
 var _lamp_stroke: LampStroke
 var _feature_preview: Node2D
 var _feature_original: Node2D
@@ -478,6 +482,7 @@ func _ready() -> void:
 	_toolbar.return_requested.connect(_return_to_railway)
 	_toolbar.redo_requested.connect(_redo_last_action)
 	_toolbar.evening_requested.connect(_toggle_evening)
+	_toolbar.christmas_requested.connect(_toggle_christmas)
 	_toolbar.season_requested.connect(_set_season)
 	_toolbar.weather_requested.connect(_set_weather)
 	_toolbar.day_requested.connect(func(): _set_evening(false))
@@ -3331,6 +3336,38 @@ func _set_evening(value: bool) -> void:
 	_request_save()
 
 
+## Vánoční mód: switched by the button in the top left corner, undoable like the season.
+func _toggle_christmas() -> void:
+	_set_christmas(not _christmas)
+
+
+func _set_christmas(value: bool) -> void:
+	if _christmas == value: return
+	var before := HistoryState.capture(self)
+	_christmas = value
+	_apply_environment()
+	if record_object_history:
+		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+	_request_save()
+
+
+## Whether the Christmas mode is on and shown now (winter, December, switched on).
+func christmas_active() -> bool:
+	return world_state.christmas_active()
+
+
+## Whether the Christmas button is offered now (winter, December).
+func christmas_offered() -> bool:
+	return world_state.christmas_offered()
+
+
+## Tests and render scripts choose the month instead of the system clock (0 = system clock).
+func set_calendar_month(month: int) -> void:
+	if world_state.calendar_month == month: return
+	world_state.calendar_month = month
+	if is_inside_tree(): _apply_environment()
+
+
 func _set_weather(value: String) -> void:
 	if value not in Weather.KINDS or _weather == value: return
 	var before := HistoryState.capture(self)
@@ -3480,9 +3517,15 @@ func _apply_environment() -> void:
 	_roads.queue_redraw()
 	for bridge in _streams.bridges: bridge.refresh()
 	for feature in _features: feature.refresh()
-	for station in _all_stations(): station.winter = _season == "winter"
-	if _station_preview != null: _station_preview.winter = _season == "winter"
+	for station in _all_stations():
+		station.winter = _season == "winter"
+		station.set_christmas(christmas_active(), _evening)
+	if _station_preview != null:
+		_station_preview.winter = _season == "winter"
+		_station_preview.set_christmas(christmas_active(), _evening)
 	_toolbar.set_environment(_season, _evening)
+	_toolbar.set_christmas(christmas_offered(), christmas_active())
+	for item in _cargo: item.queue_redraw()
 	_toolbar.set_weather(_weather)
 	_weather_effects.set_weather(_weather)
 	_apply_appearance()
@@ -3986,6 +4029,7 @@ func _redo_last_action() -> void:
 func _begin_station_placement(world_pos: Vector2, existing: Station = null) -> void:
 	_station_preview = Station.new()
 	_station_preview.winter = _season == "winter"
+	_station_preview.set_christmas(christmas_active(), _evening)
 	_station_preview.small = _tool == Toolbar.Action.SMALL_STATION
 	add_child(_station_preview)
 	_station_drag_offset = Vector2.ZERO
