@@ -2,6 +2,7 @@ extends Node2D
 ## Ručně umístěná stanice. Místní osa x vede podél připojených kolejí.
 
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
+const ChristmasArt := preload("res://scripts/christmas_art.gd")
 const Flags := preload("res://scripts/station_flags.gd")
 const CARGO_SPOTS := [Vector2(-106, -66), Vector2(-125, -44), Vector2(-87, -44)]
 const BOUNDS := Rect2(-150, -164, 300, 142)
@@ -24,6 +25,9 @@ var automatic_departure := false:
 	set(value):
 		automatic_departure = value
 		queue_redraw()
+## Vánoční mód: a warm string under the roof and a decorated spruce; `evening` lights them.
+var christmas := false
+var evening := false
 ## Little helpers: people and animals standing on the platform board an empty wagon of
 ## the waiting train, and passengers get off. Needs the automatic departure.
 ## Colour of the pennant on the roof (an index into the flag colours); -1 until the
@@ -124,14 +128,22 @@ func top_parcel_for(item: Node2D) -> Node2D:
 	return top
 
 
+## Switches the Christmas picture on or off; `night` lights its lamps.
+func set_christmas(on: bool, night: bool) -> void:
+	if on == christmas and night == evening: return
+	christmas = on
+	evening = night
+	queue_redraw()
+
+
 func _draw() -> void:
 	# One draw call for the whole station picture.
 	var canvas := BatchCanvas.new(self)
-	draw_picture(canvas, small, automatic_departure, winter, helpers, flag)
+	draw_picture(canvas, small, automatic_departure, winter, helpers, flag, christmas, evening)
 	canvas.finish()
 
 
-static func draw_picture(canvas, small := false, automatic := false, winter := false, helpers := false, flag := -1) -> void:
+static func draw_picture(canvas, small := false, automatic := false, winter := false, helpers := false, flag := -1, christmas := false, lit := false) -> void:
 	if small:
 		_box_on(canvas, Rect2(-98, -74, 196, 50), Color("d6c6a6"), 9)
 		for x in range(-80, 90, 28): canvas.draw_line(Vector2(x, -69), Vector2(x, -30), Color("c5b393"), 1.5, true)
@@ -147,6 +159,9 @@ static func draw_picture(canvas, small := false, automatic := false, winter := f
 			_box_on(canvas, Rect2(23, -145, 14, 5), Color("e0e8e1"), 2)
 			canvas.draw_line(Vector2(-88, -71), Vector2(-55, -71), Color("e0e8e1"), 5, true)
 			canvas.draw_line(Vector2(55, -71), Vector2(88, -71), Color("e0e8e1"), 5, true)
+		if christmas:
+			ChristmasArt.garland(canvas, Vector2(-44, -104), Vector2(44, -104), 2.0, 6, lit)
+			ChristmasArt.spruce(canvas, Vector2(76, -76), 46.0, 12, lit)
 		for x in [-28, 16]: _box_on(canvas, Rect2(x, -101, 13, 12), Color("75b2bc"), 3)
 		Flags.draw_pennant(canvas, Vector2(-44, -140), flag, 30.0)
 		canvas.draw_circle(Vector2(0, -100), 10, Color("fff3d4"))
@@ -170,6 +185,10 @@ static func draw_picture(canvas, small := false, automatic := false, winter := f
 	_box_on(canvas, Rect2(-76, -161, 152, 48), Color("c96948"), 8)
 	canvas.draw_line(Vector2(-68, -137), Vector2(68, -137), Color("ad523c"), 3.0, true)
 	if winter: _box_on(canvas, Rect2(-75, -162, 150, 38), Color("f0f3eb"), 8)
+	if christmas:
+		ChristmasArt.garland(canvas, Vector2(-70, -113), Vector2(-17, -113), 2.5, 6, lit)
+		ChristmasArt.garland(canvas, Vector2(17, -113), Vector2(70, -113), 2.5, 6, lit)
+		ChristmasArt.spruce(canvas, Vector2(-120, -86), 58.0, 21, lit)
 	_box_on(canvas, Rect2(43, -161, 16, 20), Color("85644f"), 3)
 	if winter:
 		_box_on(canvas, Rect2(42, -164, 18, 6), Color("e0e8e1"), 2)

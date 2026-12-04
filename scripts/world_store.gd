@@ -27,7 +27,7 @@ const Depot := preload("res://scripts/depot.gd")
 const RockCluster := preload("res://scripts/rock_cluster.gd")
 const Boat := preload("res://scripts/boat.gd")
 const Soundscape := preload("res://scripts/soundscape.gd")
-const VERSION := 37
+const VERSION := 38
 ## Passing pools (tůňky) a stream may hold; each is a centre point on the stream.
 const MAX_POOLS := 16
 const MAX_FILE_BYTES := 64 * 1024 * 1024
@@ -188,7 +188,7 @@ static func capture(world, include_landscape := true) -> Dictionary:
 	for boat in world._boats:
 		boats.append(boat.capture_state())
 	return {"version": VERSION, "tracks": tracks, "trains": trains, "stations": stations, "cargo": cargo, "switches": switches, "landscape": landscape,
-		"streams": streams, "lakes": lakes, "pools": pools, "generated_ground": world._landscape.generated, "roads": roads, "forest_roads": forest, "road_signs": signs, "walkways": walkways, "cars": cars, "boats": boats, "features": features, "evening": world._evening, "season": world._season, "weather": world._weather, "appearance": world._appearance.mode, "music_enabled": world._soundscape.enabled, "battery_saver": world.battery_saver, "music_volume": world._soundscape.volume, "loose_wagons": loose, "camera": {"position": _v(world._camera.position), "zoom": world._camera.zoom.x}, "color_index": world._color_i}
+		"streams": streams, "lakes": lakes, "pools": pools, "generated_ground": world._landscape.generated, "roads": roads, "forest_roads": forest, "road_signs": signs, "walkways": walkways, "cars": cars, "boats": boats, "features": features, "evening": world._evening, "season": world._season, "christmas": world._christmas, "weather": world._weather, "appearance": world._appearance.mode, "music_enabled": world._soundscape.enabled, "battery_saver": world.battery_saver, "music_volume": world._soundscape.volume, "loose_wagons": loose, "camera": {"position": _v(world._camera.position), "zoom": world._camera.zoom.x}, "color_index": world._color_i}
 
 
 static func restore(world, data: Dictionary) -> void:
@@ -319,6 +319,7 @@ static func restore(world, data: Dictionary) -> void:
 			world._features[i].socket = int(record.socket)
 	world._evening = data.evening
 	world._season = data.season
+	world._christmas = data.christmas
 	world._weather = data.weather
 	world._appearance.set_mode(data.appearance)
 	world._apply_environment()
@@ -641,6 +642,9 @@ static func _upgrade(data: Dictionary) -> Dictionary:
 			if record is Dictionary:
 				record["stream"] = null
 				record["route"] = []
+	if data.get("version") == 37:
+		data.version = 38  # The Christmas mode is off in older worlds.
+		data["christmas"] = false
 	return data
 
 
@@ -672,6 +676,7 @@ static func validate(data: Dictionary) -> bool:
 	if not _number(data.get("music_volume")) or data.music_volume < 0 or data.music_volume > 1: return false
 	if not data.get("generated_ground") is bool or not _valid_lakes(data.lakes): return false
 	if data.get("season") not in Appearance.SEASONS or data.get("appearance") not in Appearance.MODES: return false
+	if not data.get("christmas") is bool: return false
 	if data.get("weather") not in ["clear", "rain", "snow", "fog"]: return false
 	if data.landscape.size() > Landscape.MAX_CELLS: return false
 	if not _valid_roads(data.roads): return false

@@ -7,6 +7,9 @@ const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
 const BridgeProfile := preload("res://scripts/bridge_profile.gd")
 const RoadSurface := preload("res://scripts/view3d/road_surface.gd")
 const ForestRoad := preload("res://scripts/forest_road.gd")
+const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
+## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
+var christmas := false
 var infrastructure := Infrastructure.new()
 const Actors := preload("res://scripts/view3d/actors.gd")
 var actors := Actors.new()
@@ -176,6 +179,7 @@ class PayloadLook extends RefCounted:
 	var produce := ""
 	var wish := ""
 	var lod := false
+	var christmas := false
 
 
 ## Everything a payload transform and its wish bubble depend on. Owner and boat
@@ -337,6 +341,19 @@ func paint_walls(node: MeshInstance3D, foot := 0.2, eaves := 0.1) -> MeshInstanc
 	return node
 
 
+## A Christmas decoration is its own node in the static world: merging would lose its
+## distance detail, and it is hidden far away with the other small details.
+func add_christmas_decor(mesh: Mesh, at: Transform3D) -> void:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.transform = at
+	node.set_meta("unmerged", true)
+	node.set_meta("distance_detail", true)
+	node.set_meta("christmas", true)
+	node.visibility_range_end = detail_range
+	static_root.add_child(node)
+
+
 func box(parent: Node3D, size: Vector3, at: Vector3, color: Color) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
@@ -393,6 +410,7 @@ func rebuild(state: State, cold := false) -> void:
 	longest_slice_ms = 0.0
 	var geometry := source.read_geometry()
 	var crossings := source.read_crossings()
+	christmas = geometry.christmas
 	_built_signature = signature(geometry, crossings)
 	forest_index = ForestRoad.Index.new(geometry.road_forest)
 	await _phase("read")
@@ -525,6 +543,12 @@ func rebuild(state: State, cold := false) -> void:
 			box(building, Vector3(0.04, 0.7, 0.04), Vector3(corner, 1.85, -2.1), Color("66594b"))
 			box(building, Vector3(0.34, 0.2, 0.03), Vector3(corner + 0.19, 2.1, -2.1), StationFlags.color(station.flag))
 		pack_meshes(building)
+		if christmas:
+			# A warm string along the front of the roof and a decorated spruce beside the building.
+			add_christmas_decor(ChristmasModels.garland(Vector3(-width * 0.5 + 0.1, 1.45, -1.4), Vector3(width * 0.5 - 0.1, 1.45, -1.4), 0.05, int(width * 6.0)), building.transform)
+			var spruce_at := Vector3(-width * 0.5 - 0.7, 0, -1.9) if not station.small else Vector3(width * 0.5 + 0.6, 0, -1.6)
+			var spruce_height := 1.16 if not station.small else 0.9
+			add_christmas_decor(ChristmasModels.spruce(spruce_height, 21 + station.flag), building.transform * Transform3D(Basis.IDENTITY, spruce_at))
 	await _phase("roads_stations")
 	await scenery.build(self, geometry)
 	_scenery_cache_warm = not scenery._chunk_cache.is_empty()
@@ -1555,7 +1579,7 @@ func needs_build(state: State) -> bool:
 ## Everything a rebuild reads, without live values (barriers, switch blades,
 ## vehicles) that sync() animates separately.
 static func signature(geometry: State.Geometry, crossings: Array) -> Array:
-	var out: Array = [geometry.roads, geometry.road_forest, geometry.streams, geometry.walkways, geometry.lakes, geometry.pools, geometry.landscape, geometry.generated_ground, geometry.season, geometry.road_bridges, geometry.road_sign_marks]
+	var out: Array = [geometry.roads, geometry.road_forest, geometry.streams, geometry.walkways, geometry.lakes, geometry.pools, geometry.landscape, geometry.generated_ground, geometry.season, geometry.christmas, geometry.road_bridges, geometry.road_sign_marks]
 	for track in geometry.tracks: out.append([track.id, track.transform, track.closed, track.curve.get_baked_points()])
 	for feature in geometry.stations + geometry.features + crossings:
 		out.append([feature.id, feature.kind, feature.transform, feature.track_id, feature.offset, feature.half_length, feature.small, feature.creates_water, feature.automatic, feature.road_direction, feature.road_origin])
@@ -1702,6 +1726,7 @@ func _sync_environment() -> void:
 	if _environment_set and _environment_evening == source.evening and _environment_weather == source.weather and _environment_soft == soft_daylight: return
 	_environment_set = true
 	_environment_evening = source.evening
+	ChristmasModels.set_evening(source.evening)
 	_environment_weather = source.weather
 	_environment_soft = soft_daylight
 	var dusk := source.evening
@@ -1961,13 +1986,14 @@ func _sync_payloads() -> void:
 		live[pose.id] = true
 		var look: PayloadLook = _payload_looks.get(pose.id)
 		var lod_on := model_lod_enabled
-		if look == null or look.kind != pose.kind or look.color != pose.color or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on:
+		if look == null or look.kind != pose.kind or look.color != pose.color or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas:
 			# The style string and its colour text are built only when the look
 			# changes; static cargo and figures skip them on every other frame.
 			var style := pose.kind + pose.color.to_html()
 			if pose.kind in ["person", "rabbit"]: style += ":lod" if lod_on else ":legacy"
 			if not pose.produce.is_empty(): style += ":" + pose.produce
 			if not pose.wish.is_empty(): style += ":wish" + pose.wish
+			if christmas and pose.kind == "crate": style += ":xmas"
 			if payloads.has(pose.id) and _payload_styles[pose.id] != style:
 				payloads[pose.id].queue_free()
 				payloads.erase(pose.id)
@@ -1975,12 +2001,14 @@ func _sync_payloads() -> void:
 			if not payloads.has(pose.id):
 				var crate_look := "payload" if pose.produce.is_empty() else "payload_" + pose.produce
 				if not pose.wish.is_empty(): crate_look += "_wish_" + pose.wish
+				if christmas and pose.kind == "crate": crate_look += "_xmas"
 				payloads[pose.id] = model_lod.character(pose.kind, pose.color) if lod_on and pose.kind in ["person", "rabbit"] else _shared_model(payload_root, crate_look, pose.kind, pose.color, func(color: Color):
 					var node_look := State.PayloadPose.new()
 					node_look.kind = pose.kind
 					node_look.color = color
 					node_look.produce = pose.produce
 					node_look.wish = pose.wish
+					node_look.christmas = christmas and pose.kind == "crate"
 					return actors.payload(self, node_look))
 				if not pose.wish.is_empty(): _add_wish_bubble(payloads[pose.id], pose.wish)
 				_payload_styles[pose.id] = style
@@ -1995,6 +2023,7 @@ func _sync_payloads() -> void:
 			look.produce = pose.produce
 			look.wish = pose.wish
 			look.lod = lod_on
+			look.christmas = christmas
 		if _payload_owners[pose.id] != pose.owner_id:
 			_payload_owners[pose.id] = pose.owner_id
 			_payload_keys.erase(pose.id)

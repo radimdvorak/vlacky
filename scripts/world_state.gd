@@ -7,6 +7,7 @@ const Station := preload("res://scripts/station.gd")
 const Cargo := preload("res://scripts/cargo.gd")
 const Boat := preload("res://scripts/boat.gd")
 const WalkwayCrossings := preload("res://scripts/walkway_crossings.gd")
+const Christmas := preload("res://scripts/christmas.gd")
 
 signal edited(revision: int)
 var revision := 0
@@ -46,7 +47,23 @@ var paused := false
 var season := "summer"
 var weather := "clear"
 var evening := false
+## Vánoční mód: the child's choice, saved and undoable. It shows only in winter in December,
+## see `christmas_active`.
+var christmas := false
+## Month used instead of the system clock by tests and render scripts (0 = system clock, not saved).
+var calendar_month := 0
 var color_index := 0
+
+
+## The button that switches the Christmas mode is offered only in winter, in December.
+func christmas_offered() -> bool:
+	return season == "winter" and Christmas.is_december(calendar_month)
+
+
+## The decorations show only when the mode is switched on and it is still offered,
+## so a mode saved in December never leaves a Christmas world behind in January.
+func christmas_active() -> bool:
+	return christmas and christmas_offered()
 
 
 class TrackData extends RefCounted:
@@ -98,6 +115,7 @@ class PayloadPose extends RefCounted:
 	var kind := "crate"
 	var transform := Transform2D.IDENTITY
 	var color := Color.WHITE
+	var christmas := false  # A crate wrapped as a gift (the Christmas mode).
 	var height := 0.0
 	var hop := 0.0  # Extra lift of a figure jumping after a 3D tap.
 	var seat := -1  # Seat of a passenger in a boat: 0 or 1; -1 elsewhere.
@@ -168,6 +186,7 @@ class Geometry extends RefCounted:
 	var generated_ground := false
 	var season := "summer"
 	var evening := false
+	var christmas := false
 	var road_bridges: Array = []
 	var road_forest: Array = []
 	var road_sign_marks: Array = []
@@ -213,6 +232,7 @@ func read_geometry() -> Geometry:
 	result.generated_ground = generated_ground
 	result.season = season
 	result.evening = evening
+	result.christmas = christmas_active()
 	result.road_bridges = road_bridges.duplicate(true)
 	result.road_forest = road_forest_active.duplicate(true)
 	result.road_sign_marks = road_sign_marks.duplicate(true)

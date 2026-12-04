@@ -277,7 +277,7 @@ func release_passengers() -> void:
 
 func _draw() -> void:
 	var canvas := BatchCanvas.new(self)
-	Art.draw(canvas, world._season if world != null else "summer", swing_angle, carousel_angle)
+	Art.draw(canvas, world._season if world != null else "summer", swing_angle, carousel_angle, world != null and world.christmas_active(), world != null and world._evening)
 	canvas.finish()
 	if socket_hint and world != null:
 		var preview_lamp = world._feature_preview
