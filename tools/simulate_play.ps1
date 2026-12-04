@@ -2,6 +2,8 @@
 param(
     [long[]]$Seeds = @(101, 2026, 731),
     [ValidateRange(2, 500)][int]$Steps = 30,
+    # Town: rail, lake and people. RoadsStress: a road-only network with sharp merges, a hairpin and dense traffic.
+    [ValidateSet('Town', 'RoadsStress')][string]$Profile = 'Town',
     [string]$Replay,
     [switch]$SelfTest,
     [string]$Godot = $env:GODOT_CONSOLE,
@@ -22,9 +24,17 @@ $Godot = (Get-Command $Godot -CommandType Application -ErrorAction Stop).Source
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-play-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $directory | Out-Null
 $arguments = @('--headless', '--path', ('"{0}"' -f $projectRoot), '--log-file', ('"{0}"' -f (Join-Path $directory 'engine.log')), '--audio-driver', 'Dummy', '--script', 'res://tests/play_simulation_test.gd')
-$arguments += @('--', ('--seeds=' + ($Seeds -join ',')), ('--steps=' + $Steps), ('"--output={0}"' -f $directory))
+$profileValue = if ($Profile -eq 'RoadsStress') { 'roads_stress' } else { 'town' }
 if ($Replay) {
     $replayPath = (Resolve-Path -LiteralPath $Replay -ErrorAction Stop).Path
+    # A replay names its own profile, so it plays back without -Profile; an explicit -Profile must match it.
+    if (-not $PSBoundParameters.ContainsKey('Profile')) {
+        $recorded = (Get-Content -LiteralPath $replayPath -Raw | ConvertFrom-Json).profile
+        if ($recorded) { $profileValue = [string]$recorded }
+    }
+}
+$arguments += @('--', ('--seeds=' + ($Seeds -join ',')), ('--steps=' + $Steps), ('--profile=' + $profileValue), ('"--output={0}"' -f $directory))
+if ($Replay) {
     $arguments += ('"--replay={0}"' -f $replayPath)
 }
 if ($SelfTest) { $arguments += '--self-test' }
@@ -38,7 +48,7 @@ $stderr = Join-Path $directory 'stderr.log'
 Write-Output "Simulation output: $directory"
 $process = Start-Process -FilePath $Godot -ArgumentList $arguments -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 $null = $process.Handle
-$runInfo = [ordered]@{ ProcessId = $process.Id; Seeds = $Seeds; Steps = $Steps; Replay = $Replay; SelfTest = [bool]$SelfTest }
+$runInfo = [ordered]@{ ProcessId = $process.Id; Profile = $profileValue; Seeds = $Seeds; Steps = $Steps; Replay = $Replay; SelfTest = [bool]$SelfTest }
 [IO.File]::WriteAllText((Join-Path $directory 'run.json'), ($runInfo | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $timedOut = $false

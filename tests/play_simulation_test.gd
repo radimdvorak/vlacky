@@ -11,7 +11,13 @@ const Gesture := preload("res://tests/simulation/play_gesture.gd")
 const Build := preload("res://tests/simulation/play_build.gd")
 const Ops := preload("res://tests/simulation/play_ops.gd")
 const Watch := preload("res://tests/simulation/play_watch.gd")
+const Roads := preload("res://tests/simulation/play_roads_stress.gd")
 const Action := Main.Toolbar.Action
+## Profiles: `town` is the living town with a rail line, a lake and people; `roads_stress` is a road-only
+## network with sharp merges, a tight hairpin and dense traffic (see play_roads_stress.gd).
+const PROFILE_TOWN := "town"
+const PROFILE_ROADS := "roads_stress"
+const ROADS_WARM_UP := 4.0
 const STEP := 1.0 / 60.0
 const WARM_UP := 2.5
 ## The longest wait for a figure to walk after the warm-up; a figure with a wish sets off after its patience.
@@ -29,9 +35,11 @@ var _checks := 0
 var _failures := 0
 var _seen := {}
 var _seed := 0
+var _profile := PROFILE_TOWN
 var _trace: Dictionary = {}
-var _report := {"schema": 1, "status": "running", "seeds": [], "findings": [], "coverage": {}, "operations": 0, "timing": "gesture wall time with event dispatch; headless, not tablet or GPU timing"}
+var _report := {"schema": 1, "status": "running", "profile": PROFILE_TOWN, "seeds": [], "findings": [], "coverage": {}, "operations": 0, "timing": "gesture wall time with event dispatch; headless, not tablet or GPU timing"}
 var _watch
+var _longest_wait := 0.0  # Longest road-car wait of the current seed, kept across watch replacements.
 var _issues: Array = []
 
 
@@ -41,10 +49,12 @@ func _initialize() -> void:
 
 func _run() -> void:
 	AudioServer.set_bus_mute(0, true)
+	var requested_profile := ""
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--seeds="): _seeds = Array(arg.trim_prefix("--seeds=").split(",")).map(func(value): return int(value))
 		elif arg.begins_with("--steps="): _steps = clampi(int(arg.trim_prefix("--steps=")), 2, 500)
 		elif arg.begins_with("--output="): _output = arg.trim_prefix("--output=")
+		elif arg.begins_with("--profile="): requested_profile = arg.trim_prefix("--profile=")
 		elif arg.begins_with("--replay="):
 			var parsed = JSON.parse_string(FileAccess.get_file_as_string(arg.trim_prefix("--replay=")))
 			if not parsed is Dictionary or parsed.get("schema") != 1 or not parsed.get("steps") is Array:
@@ -55,6 +65,18 @@ func _run() -> void:
 		elif arg == "--self-test": _self_test = true
 		elif arg.begins_with("--revision="): _report["source_revision"] = arg.trim_prefix("--revision=")
 		elif arg == "--dirty": _report["source_dirty"] = true
+	# A replay records its profile; a recording made before profiles existed is the town.
+	var replay_profile: String = str(_replay.get("profile", PROFILE_TOWN)) if not _replay.is_empty() else ""
+	if not _replay.is_empty() and not requested_profile.is_empty() and requested_profile != replay_profile:
+		push_error("The replay was recorded with profile %s, not %s" % [replay_profile, requested_profile])
+		quit(2)
+		return
+	_profile = replay_profile if not _replay.is_empty() else (requested_profile if not requested_profile.is_empty() else PROFILE_TOWN)
+	if _profile != PROFILE_TOWN and _profile != PROFILE_ROADS:
+		push_error("Unknown live-play profile: " + _profile)
+		quit(2)
+		return
+	_report["profile"] = _profile
 	if _output.is_empty():
 		_output = OS.get_environment("TEMP").path_join("vlacky-play-%s-%s" % [OS.get_process_id(), Time.get_ticks_usec()])
 	if DirAccess.make_dir_recursive_absolute(_output) != OK:
@@ -89,12 +111,17 @@ func _run_seed(seed_value: int) -> void:
 	_world = await Support.fresh_world(self, _world, true, true)
 	_seen.clear()
 	_watch = Watch.new()
-	_trace = {"schema": 1, "seed": _seed, "steps": [], "viewport": [1280, 720]}
-	var built: Dictionary = await Build.build(self, _world, _seed)
+	_longest_wait = 0.0
+	_trace = {"schema": 1, "profile": _profile, "seed": _seed, "steps": [], "viewport": [1280, 720]}
+	var built: Dictionary
+	if _profile == PROFILE_ROADS: built = await Roads.build(self, _world, _seed)
+	else: built = await Build.build(self, _world, _seed)
 	var entry := {"seed": _seed, "build": built}
-	var living := await _phase_a(entry)
+	var living: bool
+	if _profile == PROFILE_ROADS: living = await _phase_a_roads(entry)
+	else: living = await _phase_a(entry)
 	if living:
-		var generator = Ops.new(_seed)
+		var generator = Roads.new(_seed) if _profile == PROFILE_ROADS else Ops.new(_seed)
 		var count: int = _replay.steps.size() if not _replay.is_empty() else _steps
 		for step in count:
 			var op: Dictionary
@@ -108,6 +135,7 @@ func _run_seed(seed_value: int) -> void:
 			_write("seed-%s-progress.json" % _seed, _trace)
 			if not await _step(op): break
 	entry["steps"] = _trace.steps.size()
+	entry["longest_wait_s"] = snappedf(maxf(_longest_wait, _watch.longest_wait), 0.1)
 	entry["wall_ms"] = Time.get_ticks_msec() - started
 	_report.seeds.append(entry)
 	_write("report.json", _report)
@@ -142,6 +170,26 @@ func _phase_a(entry: Dictionary) -> bool:
 	_check(living.road_car >= 1, "phase_living_car", "A road car drives after the warm-up")
 	_check(living.boat >= 1 or _world._boats.any(func(boat): return is_instance_valid(boat) and boat.on_water), "phase_living_boat", "The boat sails or floats on the lake")
 	_check(living.figure >= 1, "phase_living_figure", "A figure walks within the warm-up (up to %.0f s)" % FIGURE_WARM_UP)
+	return _start_is_sound("The constructed town differs from the recorded run")
+
+
+## Phase A of RoadsStress: a short warm-up must show junctions, five vehicles and a moving road car.
+func _phase_a_roads(entry: Dictionary) -> bool:
+	var built: Dictionary = entry.build
+	var before := _living_poses()
+	_simulate(ROADS_WARM_UP)
+	var moved := _moved_kinds(before, _living_poses())
+	var living := {"road_car": int(moved.get("road_car", 0))}
+	entry["living"] = living
+	entry["layout"] = Build.layout(_world)
+	_check(built.junctions >= 2, "phase_roads_junctions", "The road network has two or more junctions (%d)" % built.junctions)
+	_check(built.road_cars >= 5, "phase_roads_vehicles", "Five or more vehicles stand on the network (%d)" % built.road_cars)
+	_check(living.road_car >= 1, "phase_roads_moving", "A road car drives after the warm-up")
+	return _start_is_sound("The constructed road network differs from the recorded run")
+
+
+## The structural audit and the live watch of the constructed world; a fatal issue ends the run.
+func _start_is_sound(replay_detail: String) -> bool:
 	var structural: Array = Audit.inspect(_world, true)
 	structural.append_array(_watch.inspect(_world))
 	_checks += 1 + _watch.take_checks()
@@ -150,7 +198,7 @@ func _phase_a(entry: Dictionary) -> bool:
 		fatal = fatal or issue.get("fatal", false)
 		_finding(issue)
 	_trace["start_digest"] = _digest()
-	if not _replay.is_empty(): _check(str(_replay.get("start_digest", "")) == _trace.start_digest, "replay_divergence", "The constructed town differs from the recorded run")
+	if not _replay.is_empty(): _check(str(_replay.get("start_digest", "")) == _trace.start_digest, "replay_divergence", replay_detail)
 	return not fatal
 
 
@@ -161,8 +209,10 @@ func _step(op: Dictionary) -> bool:
 		_finding(_bad("replay_divergence", "The world differs from the recorded run before this operation", true))
 		return false
 	var before := _geometry()
+	var vehicles := _road_vehicle_count()
 	var issues: Array = await _apply(op)
-	var changed := not Watch.same(before, _geometry())
+	# Vehicles are not constructed geometry, so an added one counts as a change on its own.
+	var changed := not Watch.same(before, _geometry()) or _road_vehicle_count() != vehicles
 	await Gesture.idle(self)
 	Support.settle_animations(self)
 	_simulate(float(op.advance))
@@ -181,8 +231,10 @@ func _step(op: Dictionary) -> bool:
 
 func _apply(op: Dictionary) -> Array:
 	var touch: bool = op.get("input", "mouse") == "touch"
+	# Past the cap a vehicle is not added; the step then records no change, which is the expected outcome.
+	if op.op == "add_vehicle" and _road_vehicle_count() >= Roads.VEHICLE_CAP: return []
 	match op.op:
-		"rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "junction_sign", "toggle_switch":
+		"rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "junction_sign", "toggle_switch", "sharp_merge", "hairpin_branch", "add_vehicle":
 			await Gesture.select(self, _world, int(op.action), touch)
 			Gesture.frame(_world, op)
 			Gesture.gesture(self, _world, op)
@@ -280,6 +332,7 @@ func _save_reload() -> Array:
 	Main.WorldStore.restore(_world, document)
 	Support.settle_animations(self)
 	await Gesture.idle(self)
+	_longest_wait = maxf(_longest_wait, _watch.longest_wait)
 	_watch = Watch.new()
 	_checks += 1
 	var after := _living_counts()
@@ -393,6 +446,10 @@ func _poses() -> Array:
 
 func _pose(node) -> Array:
 	return [snappedf(node.position.x, 0.001), snappedf(node.position.y, 0.001), snappedf(node.rotation, 0.0001)]
+
+
+func _road_vehicle_count() -> int:
+	return _world._cars.filter(func(car): return is_instance_valid(car)).size()
 
 
 func _living_counts() -> Array:
@@ -538,6 +595,22 @@ func _verify_harness() -> void:
 		car.wait_seconds = 40.0
 		_expect(_has(Watch.new().tick(_world, 0.0), "road_deadlock"), "A road car waiting 40 s is reported as a deadlock")
 		car.wait_seconds = 0.0
+	# A silent stall: the car never reports a wait, yet it stays where it was for 41 s of driving.
+	if not cars.is_empty():
+		var parked = cars[0]
+		var stalled_watch := Watch.new()
+		stalled_watch.tick(_world, 0.0)
+		var stalled: Array = stalled_watch.tick(_world, 41.0)
+		_expect(_has(stalled, "car_stalled"), "A road car that stays within 20 px for 41 s is reported as stalled", stalled)
+		var moving_watch := Watch.new()
+		moving_watch.tick(_world, 0.0)
+		var start: Vector2 = parked.position
+		parked.position = start + Vector2(30.0, 0.0)
+		var moved: Array = moving_watch.tick(_world, 41.0)
+		parked.position = start
+		# Other cars stand still in this test, so only the moved car is judged.
+		var moved_reports: Array = moving_watch._reported.get(parked.get_instance_id(), [])
+		_expect(not moved_reports.has("car_stalled"), "A road car that leaves its 20 px circle is not reported as stalled", moved)
 	var cleared: Array = Watch.new().tick(_world, 0.0)
 	_expect(cleared.is_empty(), "After the planted faults are removed the live checks pass again", cleared)
 	var restored: Array = Audit.inspect(_world, true)

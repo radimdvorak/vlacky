@@ -104,7 +104,7 @@ Postupně, každý krok vyzkoušet před dalším:
 - Úprava břehů jezer štětcem a přesouvání vodních toků.
 - **Lodě na jezírku — další etapy.** Parník s pomalými oběžnými koly, bafáním, krátkým zahoukáním a osvětlenou kabinou v noci. Drobnost: změření integrované loďky s cestujícím na Moto G73.
 - Volitelné automatické přidání vlaku a stanice, jemné přichycení zoomu kolem 100 %.
-- Prověřit při delší simulaci velmi ostrá slučování souběžných silnic. Prověřit také extrémně ostré vlásenky, kde se jízdní pruh může fyzicky přeložit a auta se zablokují. Tento stresový scénář plánujeme jako další krok simulátoru živého hraní (`tools/simulate_play.ps1`).
+- **Nálezy stresového profilu silnic** (`tools/simulate_play.ps1 -Profile RoadsStress`, 30 kroků): auto se zastaví na místě (`car_stalled`) nebo čeká 35 s (`road_deadlock`) u hlavní silnice, kde se potkávají okruh, ostré sloučení a vlásenka. Seedy 101 (krok 21 a 28), 2026 (krok 12), 202612041 (krok 21) a 202612043 (krok 5). Nejdřív zjistit příčinu (skutečný deadlock na křižovatce, nebo čekání, které se nikdy neuvolní) a teprve potom opravit v `scripts/road_traffic.gd`; do nočního běhu profil zatím nepřidávat.
 - **Známé omezení přednosti na křižovatkách:** když dvě auta bez vzájemné přednosti dorazí ve stejném kroku simulace, kdo pojede první, může o jeden takt záviset na pořadí zpracování aut (živé členství v příjezdovém pruhu, stav nastavený během kroku, přidělení volné rezervace). Kolizi ani zablokování to nezpůsobí (výhradní rezervace a kontrola volného prostoru). Úplné řešení = dvoufázové vyhodnocení se zdvojeným stavem aut v `road_traffic.gd` (`_advance`, `_junction_state`); dělat jen při viditelném problému.
 
 ## Odložené

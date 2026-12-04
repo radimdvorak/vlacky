@@ -1,6 +1,10 @@
 extends RefCounted
 ## Live-play invariants. Every function returns issue dictionaries and never edits the world.
 const DEADLOCK_LIMIT := 35.0
+## A vehicle that stays inside a STALL_RADIUS circle for STALL_LIMIT seconds of active driving is stuck,
+## even when it keeps resetting its own wait (for example by oscillating in a hairpin).
+const STALL_LIMIT := 40.0
+const STALL_RADIUS := 20.0
 const WALK_LIMIT := 35.0
 const COORDINATE_LIMIT := 1.0e6
 ## Closed barrier threshold: a railway crossing with a lowered arm holds road traffic back.
@@ -13,6 +17,8 @@ const BOARD_REACH := 72.0
 const HOLD_RADIUS := 120.0
 
 var _walking := {}  # Figure instance id -> seconds of continuous walking.
+var _anchored := {}  # Road car instance id -> {"at": reference position, "time": seconds kept inside STALL_RADIUS}.
+var longest_wait := 0.0  # Longest wait_seconds of an active road car seen by tick(), for the report.
 var _reported := {}  # Entity id -> codes already returned, so one fault is one issue.
 var _checks := 0
 
@@ -93,8 +99,10 @@ func tick(world, delta: float) -> Array:
 		if not is_instance_valid(car): continue
 		_checks += 1
 		var id: int = car.get_instance_id()
-		if _reported.get(id, []).has("road_deadlock"): continue
 		var active: bool = not car.stopped and car.waiting_stop == null and car.road >= 0 and not world.simulation_paused
+		issues.append_array(_stall(car, id, active and not railway_closed, delta))
+		if active: longest_wait = maxf(longest_wait, car.wait_seconds)
+		if _reported.get(id, []).has("road_deadlock"): continue
 		if active and car.wait_seconds > DEADLOCK_LIMIT and not railway_closed and not world._traffic._on_crossing(car):
 			_mark(id, "road_deadlock")
 			issues.append(_bad("road_deadlock", "An active road car has waited %.1f s without a railway block" % car.wait_seconds, false))
@@ -157,6 +165,27 @@ static func same(a, b) -> bool:
 			if not b.has(key) or not same(a[key], b[key]): return false
 		return true
 	return a == b
+
+
+## Silent stall: an active car that stays inside STALL_RADIUS of its reference position for STALL_LIMIT
+## seconds. Leaving the circle moves the reference; any pause in active driving forgets it.
+func _stall(car, id: int, watched: bool, delta: float) -> Array:
+	# The detail names the car's place, so a finding can be read without opening the state file.
+	if not watched:
+		_anchored.erase(id)
+		return []
+	if not _anchored.has(id): _anchored[id] = {"at": car.position, "time": 0.0}
+	var anchor: Dictionary = _anchored[id]
+	if car.position.distance_to(anchor.at) > STALL_RADIUS:
+		anchor.at = car.position
+		anchor.time = 0.0
+		return []
+	anchor.time += delta
+	if anchor.time > STALL_LIMIT and not _reported.get(id, []).has("car_stalled"):
+		_mark(id, "car_stalled")
+		var where := "road %d, offset %.1f, at (%.1f, %.1f), rotation %.3f, %s, %s" % [car.road, car.offset, car.position.x, car.position.y, car.rotation, "turning" if not car.turn.is_empty() else "driving straight", car.kind]
+		return [_bad("car_stalled", "An active road car has stayed within %.0f px for %.1f s of driving (%s)" % [STALL_RADIUS, anchor.time, where], false)]
+	return []
 
 
 func _owned(item, cargo: Dictionary, owners: Dictionary, place: String) -> Array:
