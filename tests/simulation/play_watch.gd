@@ -100,10 +100,12 @@ func tick(world, delta: float) -> Array:
 		_checks += 1
 		var id: int = car.get_instance_id()
 		var active: bool = not car.stopped and car.waiting_stop == null and car.road >= 0 and not world.simulation_paused
-		issues.append_array(_stall(car, id, active and not railway_closed, delta))
+		# A car boxed in on an isolated stub cannot physically turn round, so its wait is not a fault.
+		var boxed: bool = active and _boxed_in_isolated_stub(world, car)
+		issues.append_array(_stall(car, id, active and not railway_closed and not boxed, delta))
 		if active: longest_wait = maxf(longest_wait, car.wait_seconds)
 		if _reported.get(id, []).has("road_deadlock"): continue
-		if active and car.wait_seconds > DEADLOCK_LIMIT and not railway_closed and not world._traffic._on_crossing(car):
+		if active and car.wait_seconds > DEADLOCK_LIMIT and not railway_closed and not boxed and not world._traffic._on_crossing(car):
 			_mark(id, "road_deadlock")
 			issues.append(_bad("road_deadlock", "An active road car has waited %.1f s without a railway block" % car.wait_seconds, false))
 	for item in world._cargo:
@@ -186,6 +188,25 @@ func _stall(car, id: int, watched: bool, delta: float) -> Array:
 		var where := "road %d, offset %.1f, at (%.1f, %.1f), rotation %.3f, %s, %s" % [car.road, car.offset, car.position.x, car.position.y, car.rotation, "turning" if not car.turn.is_empty() else "driving straight", car.kind]
 		return [_bad("car_stalled", "An active road car has stayed within %.0f px for %.1f s of driving (%s)" % [STALL_RADIUS, anchor.time, where], false)]
 	return []
+
+
+## True only for a car on an isolated stub: one road edge whose two ends both have a single port (no junction),
+## where the cars on it, with their lengths and the turn gap, are longer than the edge. Such cars cannot turn
+## round without overlapping, so their waiting is physical. Junctions, merges, hairpins and long streets return false.
+func _boxed_in_isolated_stub(world, car) -> bool:
+	var network = world._roads.network
+	if car.edge < 0 or car.edge >= network.edges.size(): return false
+	var edge: Dictionary = network.edges[car.edge]
+	for node_id in [edge.from, edge.to]:
+		var node: Dictionary = network.nodes[node_id]
+		if node.ports.size() != 1: return false
+	var count := 0
+	var needed: float = world._traffic.TURN_GAP
+	for other in world._cars:
+		if not is_instance_valid(other) or other.road < 0 or other.edge != car.edge: continue
+		count += 1
+		needed += 2.0 * other.body_half_length()
+	return count >= 2 and needed > edge.length
 
 
 func _owned(item, cargo: Dictionary, owners: Dictionary, place: String) -> Array:

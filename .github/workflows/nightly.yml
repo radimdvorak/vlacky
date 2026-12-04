@@ -280,27 +280,29 @@ jobs:
           $steps = 30
           $dayBase = [long]((Get-Date).ToUniversalTime().ToString('yyyyMMdd')) * 10
           $runs = [Collections.ArrayList]::new()
-          $null = $runs.Add([pscustomobject]@{ Label = 'Stálé seedy'; Seeds = [long[]]@(101, 2026, 731) })
-          $null = $runs.Add([pscustomobject]@{ Label = 'Denní seedy'; Seeds = [long[]]@(($dayBase + 1), ($dayBase + 2), ($dayBase + 3)) })
+          $null = $runs.Add([pscustomobject]@{ Label = 'Stálé seedy'; Profile = 'Town'; Seeds = [long[]]@(101, 2026, 731) })
+          $null = $runs.Add([pscustomobject]@{ Label = 'Denní seedy'; Profile = 'Town'; Seeds = [long[]]@(($dayBase + 1), ($dayBase + 2), ($dayBase + 3)) })
+          $null = $runs.Add([pscustomobject]@{ Label = 'RoadsStress (stálé)'; Profile = 'RoadsStress'; Seeds = [long[]]@(101, 2026, 731) })
+          $null = $runs.Add([pscustomobject]@{ Label = 'RoadsStress (denní)'; Profile = 'RoadsStress'; Seeds = [long[]]@(($dayBase + 1), ($dayBase + 2), ($dayBase + 3)) })
 
           $failed = $false
           $repros = [Collections.Generic.List[string]]::new()
           $summary = [Collections.Generic.List[string]]::new()
           $summary.Add('### Noční živé hraní')
           $summary.Add('')
-          $summary.Add('| Skupina | Seedy | Kroky | Výsledek |')
-          $summary.Add('|---|---|---:|---|')
+          $summary.Add('| Skupina | Profil | Seedy | Kroky | Výsledek |')
+          $summary.Add('|---|---|---|---:|---|')
 
           foreach ($run in $runs) {
               $seedList = $run.Seeds -join ','
-              Write-Output "=== $($run.Label): seeds=$seedList steps=$steps ==="
-              .\tools\simulate_play.ps1 -Seeds $run.Seeds -Steps $steps -TimeoutSeconds 480
+              Write-Output "=== $($run.Label): profile=$($run.Profile) seeds=$seedList steps=$steps ==="
+              .\tools\simulate_play.ps1 -Profile $run.Profile -Seeds $run.Seeds -Steps $steps -TimeoutSeconds 480
               $code = $LASTEXITCODE
               $status = if ($code -eq 0) { 'PASS' } else { "FAIL (exit $code)" }
-              $summary.Add("| $($run.Label) | ``$seedList`` | $steps | $status |")
+              $summary.Add("| $($run.Label) | $($run.Profile) | ``$seedList`` | $steps | $status |")
               if ($code -ne 0) {
                   $failed = $true
-                  $repros.Add("- ``.\tools\simulate_play.ps1 -Seeds $seedList -Steps $steps``")
+                  $repros.Add("- ``.\tools\simulate_play.ps1 -Profile $($run.Profile) -Seeds $seedList -Steps $steps``")
               }
           }
 

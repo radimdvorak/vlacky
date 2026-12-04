@@ -653,6 +653,45 @@ func _verify_harness() -> void:
 		# Other cars stand still in this test, so only the moved car is judged.
 		var moved_reports: Array = moving_watch._reported.get(parked.get_instance_id(), [])
 		_expect(not moved_reports.has("car_stalled"), "A road car that leaves its 20 px circle is not reported as stalled", moved)
+	# The stub exemption: a car on a junction edge is always judged, and two cars that cannot fit on an
+	# isolated stub are boxed in only while the stub is too short for them.
+	if cars.size() < 2 or edges.is_empty():
+		_expect(false, "The self-test needs two active road cars and a road edge")
+	else:
+		var network = _world._roads.network
+		var judge := Watch.new()
+		var first = cars[0]
+		var second = cars[1]
+		var saved_edges: Array = [first.edge, second.edge]
+		var junction := -1
+		for i in edges.size():
+			if network.nodes[edges[i].from].ports.size() > 1 or network.nodes[edges[i].to].ports.size() > 1:
+				junction = i
+				break
+		if junction < 0:
+			_expect(false, "The self-test needs a road edge at a junction")
+		else:
+			first.edge = junction
+			_expect(not judge._boxed_in_isolated_stub(_world, first), "A car on a junction edge is never boxed in")
+			first.edge = saved_edges[0]
+		var stub: Dictionary = edges[0]
+		var saved_length: float = stub.length
+		var saved_from = network.nodes[stub.from].ports
+		var saved_to = network.nodes[stub.to].ports
+		network.nodes[stub.from].ports = [{"edge": 0, "direction": 1}]
+		network.nodes[stub.to].ports = [{"edge": 0, "direction": -1}]
+		first.edge = 0
+		second.edge = 0
+		stub.length = 40.0
+		var short_stub: bool = judge._boxed_in_isolated_stub(_world, first)
+		stub.length = 400.0
+		var long_stub: bool = judge._boxed_in_isolated_stub(_world, first)
+		stub.length = saved_length
+		network.nodes[stub.from].ports = saved_from
+		network.nodes[stub.to].ports = saved_to
+		first.edge = saved_edges[0]
+		second.edge = saved_edges[1]
+		_expect(short_stub and not long_stub, "Two cars that cannot fit on an isolated stub are boxed in; on a long enough stub they are not")
 	var cleared: Array = Watch.new().tick(_world, 0.0)
 	_expect(cleared.is_empty(), "After the planted faults are removed the live checks pass again", cleared)
 	var restored: Array = Audit.inspect(_world, true)
