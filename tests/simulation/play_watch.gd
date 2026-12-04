@@ -216,12 +216,21 @@ func _queued_behind_stopped(world, car) -> bool:
 	var current = car
 	var visited := {}
 	for i in world._cars.size():
-		if current.edge < 0 or not current.turn.is_empty() or visited.has(current): return false
+		if current.edge < 0 or visited.has(current): return false
 		visited[current] = true
 		var next = null
 		var distance := INF
 		for other in world._cars:
 			if not is_instance_valid(other) or other == current or other.road < 0 or other.edge != current.edge or other.direction != current.direction: continue
+			if not current.turn.is_empty():
+				# Only the same terminal curve establishes an ordering inside a turn.
+				if not current.turn.get("terminal", false) or not other.turn.get("terminal", false): continue
+				if current.turn.get("points") != other.turn.get("points") or current.turn.get("road") != other.turn.get("road") or current.turn.get("direction") != other.turn.get("direction"): continue
+				var turn_gap: float = other.turn.distance - current.turn.distance
+				if turn_gap > 0 and turn_gap < distance:
+					next = other
+					distance = turn_gap
+				continue
 			# A child may stop a vehicle halfway through its turn at a dead end.
 			if not other.turn.is_empty() and not other.stopped: continue
 			var gap: float = other.progress - current.progress
@@ -230,7 +239,8 @@ func _queued_behind_stopped(world, car) -> bool:
 				distance = gap
 		if next == null: return false
 		var near: float = world._traffic.GAP + current.body_half_length() - 8.0 + next.body_half_length() - 8.0 + world._traffic.FOLLOW_MARGIN + 8.0
-		if distance > near or world._traffic._can_pass(current, {"car": next, "distance": distance}): return false
+		if distance > near: return false
+		if current.turn.is_empty() and world._traffic._can_pass(current, {"car": next, "distance": distance}): return false
 		if next.stopped: return true
 		current = next
 	return false
