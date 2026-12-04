@@ -9,7 +9,9 @@ const Gesture := preload("res://tests/simulation/play_gesture.gd")
 const Action := Main.Toolbar.Action
 const JITTER := 4.0
 const ROAD_Y := 600.0
-const LOOP_CENTER := Vector2(1000, 490)
+## The circuit crosses the main road at about 57 degrees, so it meets the road in two sharp junctions.
+## A circle whose bottom touches the road would be tangent to it (0 degrees), and the lanes would overlap.
+const LOOP_CENTER := Vector2(1000, 540)
 const LOOP_RADIUS := 110.0
 ## Road vehicles on the network at most; an add beyond it changes nothing and is recorded as unchanged.
 const VEHICLE_CAP := 10
@@ -46,8 +48,12 @@ static func build(tree: SceneTree, world, seed_value: int) -> Dictionary:
 	var reach := gap / tan(angle)
 	# Skeleton: a straight main road and a circuit that starts and ends on it.
 	await _stroke(tree, world, rng, Action.ROAD, [Vector2(200, ROAD_Y), Vector2(1120, ROAD_Y)])
+	# The arc over the top, from one crossing with the road to the other.
+	var half_chord := sqrt(LOOP_RADIUS * LOOP_RADIUS - pow(ROAD_Y - LOOP_CENTER.y, 2.0))
+	var start_angle := atan2(ROAD_Y - LOOP_CENTER.y, -half_chord)
+	var end_angle := TAU + atan2(ROAD_Y - LOOP_CENTER.y, half_chord)
 	var circuit: Array = []
-	for i in 25: circuit.append(LOOP_CENTER + Vector2.from_angle(PI / 2.0 + TAU * i / 24.0) * LOOP_RADIUS)
+	for i in 25: circuit.append(LOOP_CENTER + Vector2.from_angle(lerpf(start_angle, end_angle, i / 24.0)) * LOOP_RADIUS)
 	await _stroke(tree, world, rng, Action.ROAD, circuit)
 	# Two bus stops on the upper side and one below the road.
 	await _stroke(tree, world, rng, Action.BUS_STOP, [Vector2(250, ROAD_Y - 60)])
@@ -60,7 +66,7 @@ static func build(tree: SceneTree, world, seed_value: int) -> Dictionary:
 	# A tight hairpin below the main road: a 180 degree turn of `radius`, both arms on the road side.
 	await _stroke(tree, world, rng, Action.ROAD, hairpin_points(Vector2(hairpin_x, ROAD_Y), Vector2.RIGHT, Vector2.DOWN, radius, 150.0))
 	# Dense traffic: five cars and two buses where the merge, the hairpin and the circuit meet.
-	var cars := [Vector2(300, ROAD_Y), Vector2(760, ROAD_Y), Vector2(1000, ROAD_Y - 2.0 * LOOP_RADIUS), Vector2(420, upper), Vector2(hairpin_x + radius, ROAD_Y + 150.0 + radius)]
+	var cars := [Vector2(300, ROAD_Y), Vector2(760, ROAD_Y), Vector2(LOOP_CENTER.x, LOOP_CENTER.y - LOOP_RADIUS), Vector2(420, upper), Vector2(hairpin_x + radius, ROAD_Y + 150.0 + radius)]
 	for point in cars: await _stroke(tree, world, rng, Action.CAR, [point])
 	await _stroke(tree, world, rng, Action.BUS, [Vector2(450, ROAD_Y)])
 	await _stroke(tree, world, rng, Action.BUS, [Vector2(950, ROAD_Y)])

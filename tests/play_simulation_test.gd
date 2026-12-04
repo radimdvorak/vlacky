@@ -322,6 +322,9 @@ func _undo_redo() -> Array:
 func _save_reload() -> Array:
 	var issues: Array = []
 	var before := _living_counts()
+	# A restored vehicle waits for a child's tap (world_store.gd), so the ones that were moving are
+	# started again after the load: a save must not leave the live traffic parked for the rest of the run.
+	var moving := _moving_vehicles()
 	var document = JSON.parse_string(Main.WorldStore.encode(Main.WorldStore.capture(_world)))
 	_checks += 1
 	if not document is Dictionary or not Main.WorldStore.validate(document):
@@ -330,6 +333,7 @@ func _save_reload() -> Array:
 	_world = await Support.fresh_world(self, null, true, true)
 	await _release(previous)
 	Main.WorldStore.restore(_world, document)
+	issues.append_array(_resume_vehicles(moving))
 	Support.settle_animations(self)
 	await Gesture.idle(self)
 	_longest_wait = maxf(_longest_wait, _watch.longest_wait)
@@ -340,6 +344,44 @@ func _save_reload() -> Array:
 	issues.append_array(Audit.inspect(_world, true))
 	issues.append_array(_watch.inspect(_world))
 	_checks += 1 + _watch.take_checks()
+	return issues
+
+
+## Road cars and trains that are moving now, by index and position, so that they can be matched after a restore.
+func _moving_vehicles() -> Dictionary:
+	var cars: Array = []
+	for i in _world._cars.size():
+		var car = _world._cars[i]
+		if is_instance_valid(car) and not car.stopped and car.road >= 0: cars.append([i, car.position])
+	var trains: Array = []
+	for i in _world._trains.size():
+		var train = _world._trains[i]
+		if is_instance_valid(train) and not train.cars.is_empty() and not train.is_stopped(): trains.append([i, train.cars[0].position])
+	return {"cars": cars, "trains": trains}
+
+
+## Starts the vehicles that were moving before the save, as a child's tap would. A vehicle is matched only
+## when the restored one at the same index stands where it stood, so a shuffled restore is a finding.
+func _resume_vehicles(moving: Dictionary) -> Array:
+	var issues: Array = []
+	for entry in moving.cars:
+		var index: int = entry[0]
+		var car = _world._cars[index] if index < _world._cars.size() else null
+		_checks += 1
+		if car == null or not is_instance_valid(car) or car.position.distance_to(entry[1]) > 1.0:
+			issues.append(_bad("reload_order", "A road car at index %d does not stand where it stood before the save" % index, false))
+			continue
+		car.stopped = false
+		_report["resumed_vehicles"] = int(_report.get("resumed_vehicles", 0)) + 1
+	for entry in moving.trains:
+		var index: int = entry[0]
+		var train = _world._trains[index] if index < _world._trains.size() else null
+		_checks += 1
+		if train == null or not is_instance_valid(train) or train.cars.is_empty() or train.cars[0].position.distance_to(entry[1]) > 1.0:
+			issues.append(_bad("reload_order", "A train at index %d does not stand where it stood before the save" % index, false))
+			continue
+		train.set_stopped(false)
+		_report["resumed_vehicles"] = int(_report.get("resumed_vehicles", 0)) + 1
 	return issues
 
 
