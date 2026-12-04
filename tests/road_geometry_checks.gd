@@ -43,3 +43,53 @@ static func run(check: Callable) -> void:
 	check.call(Geometry.normalize(parallel) == parallel, "Distinct parallel roads keep their own geometry")
 	var mapped := Geometry.remap(overlapping, [base, PackedVector2Array([Vector2(400, 350), Vector2(1200, 350)])], 1, 100, 1)
 	check.call(mapped.road == 0 and absf(mapped.offset - 300) < 0.01 and mapped.direction == 1, "Vehicle on a merged retrace retains its world location and direction")
+	_clustered_retraces(check)
+	_retrace_beyond_end(check)
+
+
+static func _clustered_retraces(check: Callable) -> void:
+	# RoadsStress seed 101, reduced from the short retraces left by the eraser.
+	var south := Vector2(933, 670)
+	var north := Vector2(896, 508)
+	var east := Vector2(976, 582.129)
+	var junction := Vector2(905.929, 582.129)
+	var seam := Vector2(907.386, 590.613)
+	var paths := Geometry.normalize([
+		PackedVector2Array([south, Vector2(908.0044, 596.19244), seam]),
+		PackedVector2Array([seam, junction]),
+		PackedVector2Array([Vector2(906.788, 588.288), Vector2(906.444, 585.821)]),
+		PackedVector2Array([north, junction, Vector2(906.442, 585.811)]),
+		PackedVector2Array([junction, east]),
+	])
+	var total := 0
+	for path in paths: total += path.size()
+	var compact := total <= 16
+	check.call(compact, "Nearby retrace endpoints do not multiply into backtracking fragments")
+	check.call(compact and Geometry.normalize(paths) == paths, "Clustered retraces stay stable when normalized again")
+	var graph := Network.new()
+	graph.rebuild(paths)
+	for endpoint in [north, south, east]:
+		check.call(graph.nodes.any(func(node): return node.position == endpoint and node.ports.size() == 1),
+			"Clustered retraces keep the road continuation at %s" % endpoint)
+	check.call(graph.junctions.has(junction), "Clustered retraces preserve the drivable junction")
+
+
+static func _retrace_beyond_end(check: Callable) -> void:
+	# Both a sub-edge gap (seed 319) and a longer shared approach to the junction.
+	var junction := Vector2(200, 0)
+	var continuations := [
+		PackedVector2Array([Vector2(205.2229, 0.016222), Vector2(405.2083, 2.42924)]),
+		PackedVector2Array([Vector2(197.064, 11.968), Vector2(396.964, 18.292)]),
+	]
+	for continuation in continuations:
+		var paths := Geometry.normalize([
+			PackedVector2Array([Vector2.ZERO, junction]),
+			continuation,
+			PackedVector2Array([junction, Vector2(200, 150)]),
+		])
+		var graph := Network.new()
+		graph.rebuild(paths)
+		check.call(graph.nodes.size() == 4 and graph.edges.size() == 3
+			and graph.nodes.any(func(node): return node.position == junction and node.ports.size() == 3),
+			"A near-parallel continuation just beyond a junction shares its three-way anchor at %s" % continuation[0])
+		check.call(Geometry.normalize(paths) == paths, "The connection beyond a junction survives renormalization")
