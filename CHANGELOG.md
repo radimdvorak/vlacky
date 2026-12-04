@@ -4,6 +4,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+## [0.27.4] – 2026-12-04
+
+Plynulejší provoz i chování postaviček: auta se nezasekávají v ostrých napojeních a postavičky po hraní i plavbě klidněji čekají.
+
 - Postavička, která si hraje a chce domů, ale ještě k němu nevede chodník, zůstane na místě a nevstává pořád dokola; po vystoupení z loďky už nejede hned zpátky na stejné molo.
 - Auto, které po smazání kusu silnice zůstalo mimo vozovku, už neblokuje auta na okolních silnicích.
 - Auta se už nezasekávají čelem proti sobě v místě, kde se okruh nebo silnice napojuje na jinou silnici pod velmi ostrým úhlem.
