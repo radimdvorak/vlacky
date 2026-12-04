@@ -65,6 +65,7 @@ jobs:
               $errors | Write-Output
               throw "Import hlásí chyby: $($errors.Count)."
           }
+          if (git status --porcelain) { git status --porcelain; throw 'Import doplnil zdrojová metadata; zkontrolujte je a commitněte.' }
 
       - name: Testy (Full)
         shell: powershell
