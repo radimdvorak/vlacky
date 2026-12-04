@@ -5,7 +5,10 @@ const Actions := preload("res://tests/simulation/actions.gd")
 const Gesture := preload("res://tests/simulation/play_gesture.gd")
 const Main := preload("res://scripts/main.gd")
 const Action := Main.Toolbar.Action
-const CATEGORIES := ["rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "junction_sign", "toggle_switch", "toggle_vehicle", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload"]
+const CATEGORIES := ["rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "junction_sign", "toggle_switch", "toggle_vehicle", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "TUNNEL", "BRIDGE", "CROSSING", "DEPOT", "SMALL_STATION", "TRAIN", "wagon", "STREAM", "POND", "water_erase", "person", "animal", "boat", "pier", "erase_character_place", "FOREST", "FIELD", "MEADOW", "ROCKS", "PARKING", "FUEL", "BUS_TERMINAL", "forest_road", "TOWNHOUSE", "FARM"]
+const RAIL_FEATURES := {"TUNNEL": Action.TUNNEL, "BRIDGE": Action.BRIDGE, "CROSSING": Action.CROSSING, "DEPOT": Action.DEPOT, "SMALL_STATION": Action.SMALL_STATION}
+const TERRAIN := {"FOREST": Action.FOREST, "FIELD": Action.FIELD, "MEADOW": Action.MEADOW}
+const ROAD_PLACES := {"PARKING": Action.PARKING, "FUEL": Action.FUEL, "BUS_TERMINAL": Action.BUS_TERMINAL}
 ## Construction categories reuse the building generator's proven patterns.
 const CONSTRUCTION := {"rail_extend": "rail_extend", "road_extend": "road_extend", "road_branch": "road_t", "rail_erase": "rail_erase", "road_erase": "road_erase"}
 const TOOLS := {"rail": Action.TRACK, "road": Action.ROAD, "rail_erase": Action.ERASE, "road_erase": Action.ROAD_ERASE}
@@ -22,7 +25,6 @@ const ENVIRONMENT := {
 }
 ## Above the train's stop-hold threshold (0.45 s), so the press toggles its stop.
 const HOLD_SECONDS := 0.6
-const FREE_AREA := Rect2(120, 60, 1060, 640)
 
 var _rng := RandomNumberGenerator.new()
 var _actions
@@ -45,13 +47,56 @@ func _init(seed_value: int) -> void:
 func next(world, step: int) -> Dictionary:
 	var category: String = _order[step] if step < _order.size() else CATEGORIES[_rng.randi_range(0, CATEGORIES.size() - 1)]
 	var op: Dictionary = _make(category, world)
-	op["op"] = category
+	if not op.has("op"): op["op"] = category
 	op["advance"] = snappedf(_rng.randf_range(3.0, 6.0), 0.01)
 	return op
 
 
 func _make(category: String, world) -> Dictionary:
+	if RAIL_FEATURES.has(category):
+		var point := _depot_point(world) if category == "DEPOT" else (_tunnel_point(world) if category == "TUNNEL" else _track_point(world))
+		if category == "SMALL_STATION": point = _station_point(world)
+		return _named("rail_feature", category, RAIL_FEATURES[category], [point])
+	if category == "TRAIN": return _named("rail_vehicle", category, Action.TRAIN, [_track_point(world)])
+	if TERRAIN.has(category):
+		var point := _free_point(world)
+		return _named("landscape", category, TERRAIN[category], [point, point + Vector2(100, 40)])
+	if ROAD_PLACES.has(category): return _named("road_place", category, ROAD_PLACES[category], [_road_place_point(world, category)])
+	if category in ["TOWNHOUSE", "FARM", "ROCKS"]:
+		return _named("road_place", category, {"TOWNHOUSE": Action.TOWNHOUSE, "FARM": Action.FARM, "ROCKS": Action.ROCKS}[category], [_free_point(world)])
 	match category:
+		"wagon":
+			var trains: Array = world._trains.filter(func(train): return is_instance_valid(train) and train.cars.size() > 1)
+			if trains.is_empty(): return _stroke(Action.WAGON, [_track_point(world)])
+			var train = trains[_rng.randi_range(0, trains.size() - 1)]
+			return _stroke(Action.WAGON, [train.cars[-1].position, _track_point(world)])
+		"STREAM":
+			return _named("water_draw", category, Action.STREAM, _stream_stroke(world))
+		"POND": return _named("water_draw", category, Action.POND, [_stream_point(world)])
+		"water_erase":
+			var paths: Array = world._streams.paths
+			if paths.is_empty(): return _stroke(Action.STREAM_ERASE, [_free_point(world)])
+			var path = paths[_rng.randi_range(0, paths.size() - 1)]
+			var point: Vector2 = path[path.size() / 2]
+			return _stroke(Action.STREAM_ERASE, [point - Vector2(40, 40), point + Vector2(40, 40)])
+		"boat": return _stroke(Action.BOAT, [_boat_point(world)])
+		"pier": return _stroke(Action.PIER, [_pier_point(world)])
+		"person": return _stroke(Action.PERSON, [_free_point(world)])
+		"animal":
+			var animals := {"CAT": Action.CAT, "DOG": Action.DOG, "TURTLE": Action.TURTLE, "DEER": Action.DEER, "ANIMAL": Action.ANIMAL}
+			var label: String = animals.keys()[_rng.randi_range(0, animals.size() - 1)]
+			return _named("animal", label, animals[label], [_free_point(world)])
+		"forest_road":
+			var point := _road_point(world)
+			return _stroke(Action.FOREST_ROAD, [point, point + Vector2(200, 150)])
+		"erase_character_place":
+			var houses: Array = world._features.filter(func(feature): return is_instance_valid(feature) and feature.is_house())
+			var figures: Array = world._cargo.filter(func(item): return is_instance_valid(item) and "character_kind" in item and not item.character_kind.is_empty())
+			var nearby: Array = houses.filter(func(house): return figures.any(func(person): return person.global_position.distance_to(house.global_position) < 400.0))
+			var point: Vector2 = nearby[_rng.randi_range(0, nearby.size() - 1)].position if not nearby.is_empty() else _free_point(world)
+			var removal := _stroke(Action.HAND, [point])
+			removal["eligible"] = not nearby.is_empty()
+			return removal
 		"rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase":
 			return _construction(category, world)
 		"walkway_add":
@@ -100,6 +145,151 @@ func _make(category: String, world) -> Dictionary:
 			return {"action": ENVIRONMENT[env_label].action, "label": env_label, "expect": ENVIRONMENT[env_label].expect, "input": _input()}
 		_:
 			return {"input": _input()}
+
+
+func _named(kind: String, label: String, action: int, points: Array) -> Dictionary:
+	var result := _stroke(action, points)
+	result["op"] = kind
+	result["label"] = label
+	return result
+
+
+func _track_point(world, endpoint := false) -> Vector2:
+	var tracks: Array = world._tracks.filter(func(track): return is_instance_valid(track) and track.curve != null)
+	if tracks.is_empty(): return _free_point(world)
+	var track = tracks[_rng.randi_range(0, tracks.size() - 1)]
+	return track.curve.sample_baked(track.length() * (0.98 if endpoint else _rng.randf_range(0.25, 0.75)))
+
+
+## The shed needs an actually clear, straight free end, not just a point near a track.
+func _depot_point(world) -> Vector2:
+	var probe = Main.Depot.new()
+	probe.world = world
+	world.add_child(probe)
+	var candidates: Array = []
+	for track in world._tracks:
+		if not is_instance_valid(track) or track.curve == null or track.closed: continue
+		for offset in [0.0, track.length()]:
+			var point: Vector2 = track.curve.sample_baked(offset)
+			if probe.place_near(point): candidates.append(point)
+	probe.free()
+	return candidates[_rng.randi_range(0, candidates.size() - 1)] if not candidates.is_empty() else _track_point(world, true)
+
+
+func _tunnel_point(world) -> Vector2:
+	var candidates: Array = []
+	var probe = Main.RailFeature.new()
+	probe.kind = "tunnel"
+	probe.world = world
+	probe.preview = true
+	world.add_child(probe)
+	for track in world._tracks:
+		if not is_instance_valid(track) or track.curve == null or track.length() < 200: continue
+		for fraction in [0.2, 0.35, 0.5, 0.65, 0.8]:
+			var offset: float = track.length() * fraction
+			var at: Transform2D = track.curve.sample_baked_with_rotation(offset)
+			var point := at.origin
+			probe.position = point
+			probe.rotation = at.get_rotation()
+			probe.attached_track = track
+			probe.dock_offset = offset
+			var clear: bool = world._tunnel_clear(probe)
+			for feature in world._features:
+				if is_instance_valid(feature) and feature.kind == "tunnel" and feature.covers(point): clear = false
+			if clear: candidates.append(point)
+	probe.free()
+	return candidates[_rng.randi_range(0, candidates.size() - 1)] if not candidates.is_empty() else _track_point(world)
+
+
+func _road_point(world) -> Vector2:
+	var curves: Array = world._roads.network.curves
+	if curves.is_empty(): return _free_point(world)
+	var curve: Curve2D = curves[_rng.randi_range(0, curves.size() - 1)]
+	return curve.sample_baked(curve.get_baked_length() * _rng.randf_range(0.25, 0.75))
+
+
+## The terminus attaches to a free road end; parking and fuel stand beside a
+## sufficiently clear stretch. Ask the same preview placement code as the game.
+func _road_place_point(world, category: String) -> Vector2:
+	var probe = Main.BusTerminal.new() if category == "BUS_TERMINAL" else (Main.ParkingLot.new() if category == "PARKING" else Main.FuelStation.new())
+	probe.world = world
+	probe.preview = true
+	world.add_child(probe)
+	var candidates: Array = []
+	if category == "BUS_TERMINAL":
+		for node in world._roads.network.nodes:
+			if node.ports.size() == 1 and probe.place_near(node.position): candidates.append(node.position)
+	else:
+		for curve in world._roads.network.curves:
+			for fraction in [0.2, 0.35, 0.5, 0.65, 0.8]:
+				var at: Transform2D = curve.sample_baked_with_rotation(curve.get_baked_length() * fraction)
+				for side in [-1, 1]:
+					var point: Vector2 = at.origin + at.y * side * 65.0
+					if probe.place_near(point): candidates.append(point)
+	probe.free()
+	return candidates[_rng.randi_range(0, candidates.size() - 1)] if not candidates.is_empty() else _road_point(world)
+
+
+func _pier_point(world) -> Vector2:
+	var probe = Main.Pier.new()
+	probe.world = world
+	probe.preview = true
+	world.add_child(probe)
+	var candidates: Array = []
+	for lake in world._streams.lakes:
+		for i in range(0, lake.size(), 4):
+			if probe.place_near(lake[i]): candidates.append(lake[i])
+	probe.free()
+	return candidates[_rng.randi_range(0, candidates.size() - 1)] if not candidates.is_empty() else _lake_point(world, true)
+
+
+func _stream_point(world) -> Vector2:
+	if world._streams.paths.is_empty(): return _free_point(world)
+	for path in world._streams.paths:
+		for i in range(1, path.size() - 1):
+			if world._pond_placement(path[i]).valid: return path[i]
+	return world._streams.paths[0][0]
+
+
+## A stream needs a clear strip: a random point among houses often makes the
+## preview invalid. Look alongside existing tracks, away from their ramps.
+func _stream_stroke(world) -> Array:
+	var candidates: Array = []
+	for track in world._tracks:
+		if not is_instance_valid(track) or track.curve == null: continue
+		var at: Transform2D = track.curve.sample_baked_with_rotation(track.length() * 0.5)
+		for distance in [600.0, 900.0, 1200.0]:
+			for side in [-1, 1]:
+				var center: Vector2 = at.origin + at.y * distance * side
+				var points := PackedVector2Array()
+				for i in 13: points.append(center + at.x * (float(i) - 6.0) * 25.0)
+				if world._streams.can_add(points): candidates.append([points[0], points[-1]])
+	if not candidates.is_empty(): return candidates[_rng.randi_range(0, candidates.size() - 1)]
+	var point := _free_point(world)
+	return [point, point + Vector2(250, 80)]
+
+
+func _boat_point(world) -> Vector2:
+	for lake in world._streams.lakes:
+		if lake.is_empty(): continue
+		var center := Vector2.ZERO
+		for point in lake: center += point
+		center /= lake.size()
+		if world._boat_placement(center).valid: return center
+	for path in world._streams.paths:
+		for point in path:
+			if world._boat_placement(point).valid: return point
+	return _free_point(world)
+
+
+func _lake_point(world, shore: bool) -> Vector2:
+	if world._streams.lakes.is_empty(): return _free_point(world)
+	var lake: PackedVector2Array = world._streams.lakes[_rng.randi_range(0, world._streams.lakes.size() - 1)]
+	if lake.is_empty(): return _free_point(world)
+	if shore: return lake[_rng.randi_range(0, lake.size() - 1)]
+	var center := Vector2.ZERO
+	for point in lake: center += point
+	return center / lake.size()
 
 
 func _construction(category: String, world) -> Dictionary:
@@ -170,8 +360,15 @@ func _anchor(world) -> Vector2:
 	return feature.position + Vector2(_rng.randf_range(-40.0, 40.0), _rng.randf_range(-40.0, 40.0))
 
 
-func _free_point(_world) -> Vector2:
-	return Vector2(_rng.randf_range(FREE_AREA.position.x, FREE_AREA.end.x), _rng.randf_range(FREE_AREA.position.y, FREE_AREA.end.y))
+func _free_point(world) -> Vector2:
+	if not world._tracks.is_empty():
+		var track = world._tracks[_rng.randi_range(0, world._tracks.size() - 1)]
+		if is_instance_valid(track) and track.curve != null:
+			var at: Transform2D = track.curve.sample_baked_with_rotation(track.length() * _rng.randf_range(0.1, 0.9))
+			return at.origin + at.y * _rng.randf_range(-500, 500) + at.x * _rng.randf_range(-200, 200)
+	if not world._roads.network.curves.is_empty(): return _road_point(world) + Vector2(_rng.randf_range(-400, 400), _rng.randf_range(-400, 400))
+	if not world._streams.lakes.is_empty(): return _lake_point(world, true) + Vector2(_rng.randf_range(-400, 400), _rng.randf_range(-400, 400))
+	return world._camera.position + Vector2(_rng.randf_range(200, 800), _rng.randf_range(150, 500))
 
 
 ## A point on the platform side of a rail: a station stands 110 px beside the line.

@@ -102,10 +102,11 @@ func tick(world, delta: float) -> Array:
 		var active: bool = not car.stopped and car.waiting_stop == null and car.road >= 0 and not world.simulation_paused
 		# A car boxed in on an isolated stub cannot physically turn round, so its wait is not a fault.
 		var boxed: bool = active and _boxed_in_isolated_stub(world, car)
-		issues.append_array(_stall(car, id, active and not railway_closed and not boxed, delta))
+		var parked_queue: bool = active and (car.wait_seconds > 1.0 or float(_anchored.get(id, {}).get("time", 0.0)) > 1.0) and _queued_behind_stopped(world, car)
+		issues.append_array(_stall(car, id, active and not railway_closed and not boxed and not parked_queue, delta))
 		if active: longest_wait = maxf(longest_wait, car.wait_seconds)
 		if _reported.get(id, []).has("road_deadlock"): continue
-		if active and car.wait_seconds > DEADLOCK_LIMIT and not railway_closed and not boxed and not world._traffic._on_crossing(car):
+		if active and car.wait_seconds > DEADLOCK_LIMIT and not railway_closed and not boxed and not parked_queue and not world._traffic._on_crossing(car):
 			_mark(id, "road_deadlock")
 			issues.append(_bad("road_deadlock", "An active road car has waited %.1f s without a railway block" % car.wait_seconds, false))
 	for item in world._cargo:
@@ -207,6 +208,32 @@ func _boxed_in_isolated_stub(world, car) -> bool:
 		count += 1
 		needed += 2.0 * other.body_half_length()
 	return count >= 2 and needed > edge.length
+
+
+## A child can stop a car. A closely spaced queue behind it is expected only if
+## none of its members can currently pass; an unblocked stall remains a finding.
+func _queued_behind_stopped(world, car) -> bool:
+	var current = car
+	var visited := {}
+	for i in world._cars.size():
+		if current.edge < 0 or not current.turn.is_empty() or visited.has(current): return false
+		visited[current] = true
+		var next = null
+		var distance := INF
+		for other in world._cars:
+			if not is_instance_valid(other) or other == current or other.road < 0 or other.edge != current.edge or other.direction != current.direction: continue
+			# A child may stop a vehicle halfway through its turn at a dead end.
+			if not other.turn.is_empty() and not other.stopped: continue
+			var gap: float = other.progress - current.progress
+			if gap > 0 and gap < distance:
+				next = other
+				distance = gap
+		if next == null: return false
+		var near: float = world._traffic.GAP + current.body_half_length() - 8.0 + next.body_half_length() - 8.0 + world._traffic.FOLLOW_MARGIN + 8.0
+		if distance > near or world._traffic._can_pass(current, {"car": next, "distance": distance}): return false
+		if next.stopped: return true
+		current = next
+	return false
 
 
 func _owned(item, cargo: Dictionary, owners: Dictionary, place: String) -> Array:

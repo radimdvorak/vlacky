@@ -68,10 +68,10 @@ static func _stroke(tree: SceneTree, world, rng: RandomNumberGenerator, action: 
 ## A pier needs a clear approach to the bank, and that depends on the jittered shoreline. As a child
 ## would, it tries the next spot along the bank until one stands; each try is a real gesture.
 static func _pier(tree: SceneTree, world, rng: RandomNumberGenerator, spots: Array) -> void:
-	var before: int = world.piers_at(0).size()
+	var before: int = world._features.filter(func(feature): return is_instance_valid(feature) and feature.kind == "pier").size()
 	for spot in spots:
 		await _stroke(tree, world, rng, Action.PIER, [spot])
-		if world.piers_at(0).size() > before: return
+		if world._features.filter(func(feature): return is_instance_valid(feature) and feature.kind == "pier").size() > before: return
 
 
 ## Where the parts stand, written to the report so that a missing part is easy to read.
@@ -80,7 +80,7 @@ static func layout(world) -> Dictionary:
 	for feature in world._features:
 		if is_instance_valid(feature): features.append([feature.kind, snappedf(feature.position.x, 1.0), snappedf(feature.position.y, 1.0)])
 	var piers: Array = []
-	for pier in world.piers_at(0):
+	for pier in world._features.filter(func(feature): return is_instance_valid(feature) and feature.kind == "pier"):
 		if is_instance_valid(pier): piers.append([snappedf(pier.position.x, 1.0), snappedf(pier.position.y, 1.0)])
 	var walkways: Array = []
 	for path in world._walkways.paths: walkways.append([path.size(), _rounded(path[0]), _rounded(path[path.size() - 1])])
@@ -112,7 +112,7 @@ static func _counts(world) -> Dictionary:
 		"trains": world._trains.size(),
 		"road_cars": world._cars.size(),
 		"boats": world._boats.size(),
-		"piers": world.piers_at(0).size(),
+		"piers": int(kinds.get("pier", 0)),
 		"road_junctions": junctions,
 		"bus_stops": int(kinds.get("bus_stop", 0)),
 		"houses": world._features.filter(func(feature): return is_instance_valid(feature) and feature.is_house()).size(),
