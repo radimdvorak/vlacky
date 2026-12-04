@@ -74,7 +74,7 @@ func _draw() -> void:
 				draw_set_transform(Vector2.ZERO)
 				draw_colored_polygon(plan.pond_bank, Color(color, alpha * 0.55))
 				draw_colored_polygon(plan.pond_water, Color(color, alpha * 0.8))
-		else: CharacterArt.draw_character(self, character, color)
+		else: CharacterArt.draw_character(self, character, color, world != null and world.christmas_active())
 		draw_set_transform(Vector2.ZERO)
 		var centre: Vector2 = pose.position
 		if plan.get("markers", true): draw_arc(centre, (32 if kind == "train" else 24) * unit, 0, TAU, 32, Color(ink, alpha * 0.6), 2 * unit, true)

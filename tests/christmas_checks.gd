@@ -4,6 +4,8 @@ extends RefCounted
 ## Kino (the toolbar is hidden there), and a tap only switches the mode.
 
 const Support := preload("res://tests/test_support.gd")
+const CharacterArt := preload("res://scripts/character_art.gd")
+const ChristmasArt := preload("res://scripts/christmas_art.gd")
 
 
 static func run(tree: SceneTree, world, check: Callable) -> void:
@@ -84,6 +86,7 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	await tree.process_frame
 	check.call(button.visible and world.christmas_active(), "Back in December the saved choice is shown again")
 
+	await _winter_details(tree, world, check)
 	world._set_christmas(saved_christmas)
 	world.set_calendar_month(saved_month)
 	world._set_season(saved_season)
@@ -91,3 +94,142 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	await tree.process_frame
 	Support.settle_animations(tree)
 	await tree.process_frame
+
+
+## Snowman, sleigh bells, chimney smoke and the cap look in 2D: each shows only while the
+## Christmas mode shows now (winter, December, switched on), and a tap on the snowman only
+## leans it and rings the bells.
+static func _winter_details(tree: SceneTree, world, check: Callable) -> void:
+	var actions: Dictionary = world.Toolbar.Action
+	world.set_simulation_paused(false)
+	world.set_calendar_month(12)
+	world._set_season("winter")
+	world._set_christmas(true)
+	world._set_view_anchor(Vector2(850, 700), Vector2(640, 360), 1.0)
+	await tree.process_frame
+	var cottage = _place_feature(world, actions.COTTAGE, Vector2(700, 640))
+	var playground = _place_feature(world, actions.PLAYGROUND, Vector2(1150, 900))
+	check.call(cottage != null and playground != null, "The snowman checks place a cottage and a playground")
+	if cottage == null or playground == null: return
+
+	check.call(cottage.has_snowman() and playground.has_snowman(), "Winter in December puts a snowman beside a cottage and a playground")
+	world._set_christmas(false)
+	check.call(not cottage.has_snowman() and not playground.has_snowman(), "With the Christmas mode off there is no snowman")
+	world._set_christmas(true)
+	world.set_calendar_month(4)
+	check.call(not cottage.has_snowman(), "A winter April shows no snowman")
+	world.set_calendar_month(12)
+	world._set_season("summer")
+	check.call(not cottage.has_snowman(), "Summer shows no snowman even in December")
+	world._set_season("winter")
+	check.call(cottage.has_snowman(), "Back in winter December the snowman stands again")
+
+	# A tap on the snowman's feet leans it and rings the bells once; a tap beside it does nothing.
+	world._select_tool(actions.HAND)
+	await tree.process_frame
+	var bells: int = world._soundscape.chimes
+	_tap(tree, world, world.get_canvas_transform() * cottage.to_global(cottage.snowman_local()))
+	await tree.process_frame
+	check.call(world._soundscape.chimes == bells + 1, "A tap on the snowman rings the sleigh bells once")
+	Support.advance_animations(tree, 0.3)
+	check.call(absf(cottage.snow_sway) > 0.01, "The snowman leans while it sways")
+	Support.settle_animations(tree)
+	await tree.process_frame
+	check.call(is_zero_approx(cottage.snow_sway) and is_zero_approx(cottage.snow_hop), "The sway settles back upright")
+	_tap(tree, world, world.get_canvas_transform() * cottage.to_global(cottage.snowman_local() + Vector2(0, 120)))
+	await tree.process_frame
+	check.call(world._soundscape.chimes == bells + 1 and is_zero_approx(cottage.snow_sway), "A tap away from the snowman rings nothing and leans nothing")
+
+	# The bells: switching the mode on rings once, never while paused or when the mode does not show.
+	world._set_christmas(false)
+	world._toggle_christmas()
+	check.call(world._christmas and world.christmas_active() and world._soundscape.chimes == bells + 2, "Switching the Christmas mode on rings the bells once")
+	world.set_simulation_paused(true)
+	world.ring_sleigh_bells(1.0)
+	check.call(world._soundscape.chimes == bells + 2, "The bells stay silent while the simulation is paused")
+	world.set_simulation_paused(false)
+	world.set_calendar_month(4)
+	world.ring_sleigh_bells(1.0)
+	check.call(world._soundscape.chimes == bells + 2, "The bells stay silent outside the Christmas month")
+	world.set_calendar_month(12)
+
+	# A train that starts from a standstill sends its departure once; driving on sends nothing.
+	var train: Node2D = preload("res://scripts/train.gd").new()
+	var departures := [0]
+	train.departed.connect(func() -> void: departures[0] += 1)
+	train.set_stopped(false)
+	train.set_stopped(true)
+	train.set_stopped(false)
+	train.set_stopped(false)
+	check.call(departures[0] == 1, "A standing train that starts to move sends the departure exactly once")
+	train.free()
+
+	# Occupied cottages puff slow white smoke on their own timer; an empty one stays cold.
+	var item = preload("res://scripts/cargo.gd").new()
+	item.character_kind = "person"
+	world._cargo_layer.add_child(item)
+	world._cargo.append(item)
+	cottage.enter(item)
+	var empty = _place_feature(world, actions.COTTAGE, Vector2(1000, 560))
+	check.call(empty != null and cottage.resident() == item and empty.resident() == null, "A cottage with someone inside and an empty one exist for the smoke checks")
+	var smoke = world._smoke
+	smoke._process(2.0)
+	check.call(smoke._chimney_timers.has(cottage.get_instance_id()) and not smoke._chimney_timers.has(empty.get_instance_id()), "Only the occupied cottage starts its chimney timer")
+	check.call(smoke._puffs.any(func(puff): return is_equal_approx(puff["life"], smoke.CHIMNEY_LIFE)), "The occupied cottage sends a slow chimney puff")
+	cottage.release_resident(false)
+	smoke._process(0.1)
+	check.call(not smoke._chimney_timers.has(cottage.get_instance_id()), "A cottage that empties stops its chimney smoke")
+
+	# Cap look in 2D: a person gets the red cap only at Christmas; animals keep their look.
+	var person_off := _colours("person", false)
+	var person_on := _colours("person", true)
+	check.call(not person_off.has(Color("c8322b")) and person_on.has(Color("c8322b")), "A person wears the red cap only in the Christmas mode")
+	check.call(_colours("rabbit", false) == _colours("rabbit", true), "Animals keep the same drawing at Christmas")
+	var snow := ColourCanvas.new()
+	ChristmasArt.snowman(snow, Vector2.ZERO)
+	check.call(snow.colours.has(Color("f4f8fb")), "The 2D snowman is drawn in snow colours")
+
+	world._set_christmas(true)
+	world._set_view_anchor(Vector2(440, 400), Vector2(640, 360), 1.0)
+	world._select_tool(actions.HAND)
+	await tree.process_frame
+	Support.settle_animations(tree)
+
+
+## Places one feature with the toolbar's own path on a free spot; returns it, or null.
+static func _place_feature(world, action: int, spot: Vector2):
+	var before: int = world._features.size()
+	world._select_tool(action)
+	world._begin_feature(spot)
+	world._finish_feature()
+	world._select_tool(world.Toolbar.Action.HAND)
+	return world._features.back() if world._features.size() > before else null
+
+
+## A press and release at one screen point, through the real input path.
+static func _tap(tree: SceneTree, world, screen: Vector2) -> void:
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.position = screen
+		event.pressed = pressed
+		tree.root.push_input(event, true)
+
+
+## The colours a character portrait is drawn with, at Christmas or not.
+static func _colours(kind: String, christmas: bool) -> Array:
+	var canvas := ColourCanvas.new()
+	CharacterArt.draw_character(canvas, kind, Color("648fc0"), christmas)
+	return canvas.colours
+
+
+## A canvas that only records the colour of every shape it is asked to draw.
+class ColourCanvas extends RefCounted:
+	var colours: Array = []
+	func draw_circle(_a = null, _b = null, colour = null, _c = null, _d = null, _e = null) -> void: colours.append(colour)
+	func draw_colored_polygon(_a = null, colour = null, _b = null, _c = null) -> void: colours.append(colour)
+	func draw_line(_a = null, _b = null, colour = null, _c = null, _d = null) -> void: colours.append(colour)
+	func draw_polyline(_a = null, colour = null, _b = null, _c = null) -> void: colours.append(colour)
+	func draw_arc(_a = null, _b = null, _c = null, _d = null, _e = null, colour = null, _f = null, _g = null) -> void: colours.append(colour)
+	func draw_rect(_a = null, colour = null, _b = null, _c = null, _d = null) -> void: colours.append(colour)
+	func draw_style_box(style = null, _rect = null) -> void: colours.append(style.bg_color)

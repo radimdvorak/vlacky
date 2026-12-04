@@ -5,13 +5,14 @@ var _segments := 12
 var _rings := 6
 
 
-func build(renderer, kind: String, color: Color, lod: int) -> Node3D:
+## `christmas` gives a person a red cap with a white pom-pom (LOD 0 and 1; they merge into the same mesh).
+func build(renderer, kind: String, color: Color, lod: int, christmas := false) -> Node3D:
 	view = renderer
 	_segments = [12, 8, 6][lod]
 	_rings = [6, 4, 2][lod]
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
-	if kind == "person": _person(model, color, lod)
+	if kind == "person": _person(model, color, lod, christmas)
 	else: _rabbit(model, lod)
 	return model
 
@@ -31,7 +32,7 @@ func _round(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshIns
 	return part
 
 
-func _person(model: Node3D, color: Color, lod: int) -> void:
+func _person(model: Node3D, color: Color, lod: int, christmas := false) -> void:
 	var skin := Color("efc695")
 	var shoes := Color("626d70")
 	if lod < 2:
@@ -49,6 +50,7 @@ func _person(model: Node3D, color: Color, lod: int) -> void:
 	_round(model, Vector3(0, 0.43, 0), Vector3(0.235, 0.24, 0.225), skin)
 	if lod < 2:
 		_hair(model, lod)
+		if christmas: _cap(model, lod)
 	if lod == 0:
 		_round(model, Vector3(0.115, 0.425, 0), Vector3(0.035, 0.04, 0.035), skin)
 		for z in [-0.045, 0.045]:
@@ -99,3 +101,25 @@ func _rabbit(model: Node3D, lod: int) -> void:
 		_round(model, Vector3(0.325, 0.355, 0), Vector3(0.025, 0.025, 0.035), Color("c08e8a"))
 		for z in [-0.065, 0.065]:
 			_round(model, Vector3(0.274, 0.39, z), Vector3.ONE * 0.022, Color("39494d"))
+
+
+## The Christmas cap: a dome over the hair (a little wider, stopping above the eyes), red, and a
+## white pom-pom on its top. Its rows and sides follow the hair, so both LODs stay in step.
+func _cap(model: Node3D, lod: int) -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rows := 4 if lod == 0 else 2
+	var radius := Vector3(0.13, 0.135, 0.127)
+	for row in rows:
+		for segment in _segments:
+			for corner in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 0), Vector2i(1, 1), Vector2i(0, 1)]:
+				var angle: float = TAU * (segment + corner.x) / _segments
+				var theta: float = 1.0 * (row + corner.y) / rows
+				var normal := Vector3(cos(angle) * sin(theta), cos(theta), sin(angle) * sin(theta))
+				surface.set_normal((normal / radius).normalized())
+				surface.add_vertex(Vector3(-0.002, 0.43, 0) + normal * radius)
+	var part := MeshInstance3D.new()
+	part.mesh = surface.commit()
+	part.material_override = view.material(Color("c8322b"))
+	model.add_child(part)
+	_round(model, Vector3(0, 0.578, 0), Vector3.ONE * 0.075, Color.WHITE)

@@ -28,12 +28,23 @@ static func populate(world) -> Dictionary:
 			playground_children += 1
 		park.swing_speed = 1.2
 		park.refresh()
+	# Three houses with someone inside, so the smoke of their chimneys and the caps are really measured.
+	var occupied := 0
+	for house in world._features.filter(func(feature): return feature.kind in ["cottage", "townhouse", "farm"]):
+		if occupied >= 3: break
+		var item := Main.Cargo.new()
+		item.character_kind = "person"
+		item.person_color = Main.TRAIN_COLORS[occupied % Main.TRAIN_COLORS.size()]
+		world._cargo_layer.add_child(item)
+		world._cargo.append(item)
+		house.enter(item)
+		occupied += 1
 	world.record_object_history = history
 	world._landscape.invalidate_clearance()
 	world.world_state.notify_edited()
 	world._select_tool(Main.Toolbar.Action.HAND)
 	return {"playgrounds": playgrounds, "bus_terminals": terminals, "playground_children": playground_children,
-		"stations": world._stations.size(), "houses": world._features.filter(func(feature): return feature.kind in ["cottage", "townhouse", "farm"]).size()}
+		"stations": world._stations.size(), "houses": world._features.filter(func(feature): return feature.kind in ["cottage", "townhouse", "farm"]).size(), "occupied_houses": occupied}
 
 
 ## Tries the spots in order and keeps the first one the game accepts; returns 1 or 0.

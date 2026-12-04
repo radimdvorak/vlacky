@@ -101,3 +101,44 @@ static func gift_bow(canvas, rect: Rect2, ribbon := RIBBON) -> void:
 			loop.append(knot + Vector2(side * rect.size.x * 0.22 + cos(angle) * rect.size.x * 0.16, -rect.size.y * 0.14 + sin(angle) * rect.size.y * 0.12))
 		canvas.draw_colored_polygon(loop, ribbon)
 	canvas.draw_circle(knot, band * 0.6, ribbon.darkened(0.2))
+
+
+## Size of the 2D snowman against its full drawing (about 69 px to the top of the hat).
+const SCALE := 0.55
+
+## A snowman standing on `base`, about 38 px tall with the hat. `sway` leans the whole body around its
+## feet (radians) and `hop` lifts the hat; both are live values set by a tap.
+static func snowman(canvas, base: Vector2, sway := 0.0, hop := 0.0) -> void:
+	var snow := Color("f4f8fb")
+	var shade := Color("d3dfe8")
+	var coal := Color("3b4248")
+	var hat := Color("2d3440")
+	# Every measure below is drawn at SCALE: the whole figure, hat included, is about 38 px tall.
+	var k := SCALE
+	var at := func(local: Vector2) -> Vector2: return base + (local * k).rotated(sway)
+	var lift := Vector2(0, -hop * k)
+	_ellipse(canvas, base + Vector2(1, 2) * k, Vector2(16, 4.5) * k, Color(0, 0, 0, 0.14))
+	_ellipse(canvas, at.call(Vector2(0, -12)), Vector2(12.5, 12.5) * k, snow)
+	_ellipse(canvas, at.call(Vector2(-4, -15)), Vector2(4.5, 3.2) * k, Color(1, 1, 1, 0.55))
+	_ellipse(canvas, at.call(Vector2(0, -32)), Vector2(9.5, 9.5) * k, snow)
+	_ellipse(canvas, at.call(Vector2(0, -49)), Vector2(7.8, 7.8) * k, snow)
+	_ellipse(canvas, at.call(Vector2(3, -42)), Vector2(5.2, 4.5) * k, shade)
+	# Scarf with a little bell, buttons and coal eyes.
+	canvas.draw_polyline(PackedVector2Array([at.call(Vector2(-7, -40)), at.call(Vector2(0, -38)), at.call(Vector2(7, -40))]), RIBBON, maxf(2.0, 3.2 * k), true)
+	canvas.draw_line(at.call(Vector2(3, -38)), at.call(Vector2(4.5, -33)), RIBBON, maxf(1.5, 2.4 * k), true)
+	canvas.draw_circle(at.call(Vector2(4.8, -32)), maxf(1.2, 2.2 * k), BULBS[0])
+	for y in [-28.0, -21.0]: canvas.draw_circle(at.call(Vector2(0, y)), maxf(0.9, 1.3 * k), coal)
+	for x in [-3.0, 3.0]: canvas.draw_circle(at.call(Vector2(x, -51)), maxf(0.8, 1.2 * k), coal)
+	# Carrot nose.
+	canvas.draw_colored_polygon(PackedVector2Array([at.call(Vector2(0.5, -50)), at.call(Vector2(9, -48.5)), at.call(Vector2(0.5, -47.2))]), Color("e8833a"))
+	# Top hat: a brim and a tall crown, lifted by `hop`.
+	_ellipse(canvas, at.call(Vector2(0, -57)) + lift, Vector2(10, 2.6) * k, hat)
+	canvas.draw_colored_polygon(PackedVector2Array([at.call(Vector2(-6, -57)) + lift, at.call(Vector2(-5, -69)) + lift, at.call(Vector2(5, -69)) + lift, at.call(Vector2(6, -57)) + lift]), hat)
+	canvas.draw_line(at.call(Vector2(-5.5, -61)) + lift, at.call(Vector2(5.5, -61)) + lift, RIBBON, maxf(1.5, 2.2 * k), true)
+
+
+## The same ellipse helper as the characters use (24 points).
+static func _ellipse(canvas, center: Vector2, radius: Vector2, color: Color) -> void:
+	var points := PackedVector2Array()
+	for i in 24: points.append(center + Vector2.from_angle(i * TAU / 24) * radius)
+	canvas.draw_colored_polygon(points, color)

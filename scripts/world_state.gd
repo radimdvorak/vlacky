@@ -458,6 +458,16 @@ func read_depots() -> Array[FeatureData]:
 	return result
 
 
+## Keys of the occupied houses (someone is home). Read live: a resident walks in and out
+## without a rebuild of the 3D world; the 3D view finds each chimney from its own key.
+func read_chimneys() -> Array:
+	var result: Array = []
+	for feature in features:
+		if is_instance_valid(feature) and feature.is_house() and feature.resident() != null:
+			result.append({"key": feature.get_instance_id()})
+	return result
+
+
 func read_playgrounds() -> Array:
 	var result: Array = []
 	for feature in features:

@@ -42,6 +42,13 @@ static func door(kind: String) -> Rect2:
 	return Rect2(-12, -5, 24, 28) if kind == "farm" else Rect2(-6, 2, 13, 21)
 
 
+## The top of the chimney in the house's frame; its smoke starts there.
+static func chimney_top(kind: String) -> Vector2:
+	var half := 46.0 if kind == "farm" else 29.0
+	var top := -34.0 if kind == "townhouse" else -12.0
+	return Vector2(half * 0.45 + 4.5, top - 37.0)
+
+
 static func footprint(kind: String) -> Rect2:
 	# Ground contact, separate from the roof and the height of the facade.
 	var half := 46.0 if kind == "farm" else 29.0

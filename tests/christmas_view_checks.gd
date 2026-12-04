@@ -8,6 +8,7 @@ const Support := preload("res://tests/test_support.gd")
 const Main := preload("res://scripts/main.gd")
 const WorldView := preload("res://scripts/view3d/world_view.gd")
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
+const CharacterModels := preload("res://scripts/view3d/character_models.gd")
 
 
 static func run(t) -> void:
@@ -79,6 +80,7 @@ static func run(t) -> void:
 	t._check(not _decor(view).is_empty(), "Winter December 3D shows the decorations again")
 	view.queue_free()
 	await t.process_frame
+	await _details_3d(t, world)
 
 	var output := ""
 	for arg in OS.get_cmdline_user_args():
@@ -127,9 +129,45 @@ static func run(t) -> void:
 				mode._update_camera(0)
 			world._toolbar.activate(world.Toolbar.Action.VIEW_MAP)
 			await t._settle()
+	# Close looks at the smoking cottage (with its snowman beside it), 2D and 3D, day and evening.
+	var cottage = _find_cottage(world)
+	if cottage != null:
+		var target: Vector2 = cottage.global_position + Vector2(0, -20)
+		for evening in [false, true]:
+			world._set_evening(evening)
+			world._set_christmas(true)
+			world._toolbar.activate(world.Toolbar.Action.VIEW_MAP)
+			await t._settle()
+			world._set_view_anchor(target, Vector2(640, 360), 2.4)
+			await t.create_timer(4.0).timeout  # The smoke puffs one after another: let a few seconds pass in real time.
+			Support.advance_animations(t, 2.0)
+			await t.process_frame
+			await RenderingServer.frame_post_draw
+			t.root.get_texture().get_image().save_png(output.path_join("xmas-2d-cottage-close-%s.png" % _label(evening)))
+			world._toolbar.activate(world.Toolbar.Action.VIEW_3D)
+			await t._settle()
+			var mode = world.view_mode
+			mode._focus = mode.View.point(target)
+			mode._distance = 3.2
+			mode._yaw = 0.6
+			mode._update_camera(0)
+			await t._settle()
+			_refresh_lod(t, mode.view)
+			await t.create_timer(4.0).timeout  # The smoke puffs one after another: let a few seconds pass in real time.
+			Support.advance_animations(t, 2.0)
+			await RenderingServer.frame_post_draw
+			t.root.get_texture().get_image().save_png(output.path_join("xmas-3d-cottage-close-%s.png" % _label(evening)))
+			world._toolbar.activate(world.Toolbar.Action.VIEW_MAP)
+			await t._settle()
 	world._set_christmas(false)
 	world._set_evening(false)
 	world.set_calendar_month(0)
+
+
+static func _find_cottage(world):
+	for feature in world._features:
+		if feature.kind == "cottage": return feature
+	return null
 
 
 ## The gameplay refreshes the model LOD every frame, throttled and sliced over frames. A
@@ -185,3 +223,95 @@ static func _emission(nodes: Array) -> Array:
 			if material is StandardMaterial3D and material.emission_enabled:
 				values.append(material.emission_energy_multiplier)
 	return values
+
+
+## Snowmen, the cap and the chimney smoke in 3D: the snowmen and the smoke follow the mode in
+## winter December; the cap is part of the person's own merged mesh at LOD 0 and 1 (no new
+## nodes, no new surfaces); the smoke is one shared MultiMesh that leaves when no house smokes.
+static func _details_3d(t, world) -> void:
+	var checks := preload("res://tests/christmas_checks.gd")
+	world.set_calendar_month(12)
+	world._set_season("winter")
+	world._set_christmas(true)
+	var cottage = checks._place_feature(world, Main.Toolbar.Action.COTTAGE, Vector2(700, 640))
+	var playground = checks._place_feature(world, Main.Toolbar.Action.PLAYGROUND, Vector2(1150, 900))
+	t._check(cottage != null and playground != null, "The 3D checks place a cottage and a playground")
+	if cottage == null or playground == null: return
+
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	world.add_child(view)
+	await view.rebuild(world.world_state)
+	view.sync()
+	var snowmen := _snowmen(view)
+	t._check(snowmen.size() == 2, "Winter December 3D puts one snowman beside the cottage and one beside the playground")
+	t._check(snowmen.all(func(node): return node.get_meta("distance_detail", false) and node.visibility_range_end > 0.0), "The 3D snowmen hide with the far details")
+
+	# A tap ray through the snowman's body finds it; a ray beside it finds nothing.
+	var node: Node3D = snowmen[0]
+	var body: Vector3 = node.global_position + Vector3(0, 0.45, 0)
+	t._check(view.snowman_at(body + Vector3(0, 0, 4), Vector3(0, 0, -1)) == node, "A tap ray through the 3D snowman finds it")
+	t._check(view.snowman_at(body + Vector3(0.6, 0, 4), Vector3(0, 0, -1)) == null, "A tap ray beside the 3D snowman finds nothing")
+	view.wobble_snowman(node)
+	Support.advance_animations(t, 0.3)
+	t._check(absf(node.rotation.z) > 0.001, "The 3D snowman leans while it sways")
+	Support.settle_animations(t)
+	t._check(is_zero_approx(node.rotation.z), "The 3D snowman settles upright")
+
+	# The cap: LOD 0 and LOD 1 merge into one mesh with the same node count, and only at Christmas.
+	for lod in [0, 1]:
+		var on := _person_parts(view, lod, true)
+		var off := _person_parts(view, lod, false)
+		t._check(on.nodes == 1 and off.nodes == 1 and on.surfaces == 1 and off.surfaces == 1, "A person at LOD %d stays one merged mesh with the cap (no new node)" % lod)
+		t._check(on.red and on.white and not off.red and not off.white, "The person at LOD %d wears a red cap with a white pom-pom only at Christmas" % lod)
+
+	# The smoke: one shared MultiMesh; it puffs from the occupied cottage and leaves when the house empties.
+	var item = preload("res://scripts/cargo.gd").new()
+	item.character_kind = "person"
+	world._cargo_layer.add_child(item)
+	world._cargo.append(item)
+	cottage.enter(item)
+	for i in 60: view.update_live(0.05, false)
+	var smoke = view.chimney_smoke
+	t._check(smoke.alive() > 0 and smoke.node.visible, "An occupied cottage puffs chimney smoke in 3D")
+	t._check(smoke.node.multimesh.instance_count == smoke.SLOTS and smoke.node.multimesh.mesh == ChristmasModels.puff(), "The 3D smoke is one shared MultiMesh of octahedra")
+	var frozen: int = smoke.alive()
+	view.update_live(5.0, true)
+	t._check(smoke.alive() == frozen, "The smoke stands still while the simulation is paused")
+	cottage.release_resident(false)
+	view.update_live(0.05, false)
+	t._check(smoke.alive() == 0 and not smoke.node.visible, "An emptied cottage stops its smoke at once")
+	cottage.enter(item)
+	for i in 4: view.update_live(0.05, false)
+
+	# Off again: no snowman, no smoke, and the 3D world is the same as before the mode.
+	world._set_christmas(false)
+	await view.rebuild(world.world_state)
+	view.sync()
+	view.update_live(0.05, false)
+	t._check(_snowmen(view).is_empty() and not smoke.node.visible and smoke.alive() == 0, "With the Christmas mode off the 3D world has no snowmen and no smoke")
+	view.queue_free()
+	await t.process_frame
+
+
+static func _snowmen(view) -> Array:
+	var nodes: Array = []
+	for child in view.static_root.get_children():
+		if child.has_meta("snowman"): nodes.append(child)
+	return nodes
+
+
+## Builds one person at a LOD and reports its node count, surface count and whether its
+## vertex colours carry the red cap and the white pom-pom. The model is removed again.
+static func _person_parts(view, lod: int, christmas: bool) -> Dictionary:
+	var model: Node3D = CharacterModels.new().build(view, "person", Color("648fc0"), lod, christmas)
+	view.pack_meshes(model)
+	var part: MeshInstance3D = model.get_child(0)
+	var colours: PackedColorArray = part.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var result := {"nodes": model.get_child_count(), "surfaces": part.mesh.get_surface_count(), "red": false, "white": false}
+	for colour in colours:
+		if colour.is_equal_approx(Color("c8322b")): result.red = true
+		if colour.is_equal_approx(Color.WHITE): result.white = true
+	view.payload_root.remove_child(model)
+	model.queue_free()
+	return result

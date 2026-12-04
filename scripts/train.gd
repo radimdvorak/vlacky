@@ -4,6 +4,8 @@ extends Node2D
 ## Na uzavřeném okruhu jezdí pořád dokola.
 
 signal puff(pos: Vector2)
+## Sent when a standing train starts moving again (not while it drives on).
+signal departed
 
 const CAR_SPACING := 64.0
 const MAX_SPEED := 150.0
@@ -135,10 +137,12 @@ func honk(direction := 0.0) -> void:
 
 
 func set_stopped(value: bool) -> void:
+	var was_standing := stopped
 	_clear_station_wait()
 	stopped = value
 	if stopped:
 		_speed = 0.0
+	if was_standing and not value: departed.emit()
 	if not cars.is_empty():
 		cars[0].stopped = stopped or editing
 		cars[0].queue_redraw()

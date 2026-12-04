@@ -434,7 +434,7 @@ func _draw() -> void:
 		if character_kind == "rabbit" and not _lifted and not "load_item" in get_parent() and not get_parent() is Boat:
 			xf.origin += Vector2(0, -absf(sin(reaction * TAU * 2)) * 18)
 		if xf != Transform2D.IDENTITY: canvas.draw_set_transform(xf.origin, xf.get_rotation())
-		CharacterArt.draw_character(canvas, character_kind, person_color)
+		CharacterArt.draw_character(canvas, character_kind, person_color, _christmas_shown())
 		canvas.finish()
 		if not wish.is_empty() and not _lifted: _draw_wish()
 		return

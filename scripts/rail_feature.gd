@@ -7,6 +7,8 @@ const RoadArt := preload("res://scripts/road_art.gd")
 const DrawBatch := preload("res://scripts/draw_batch.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
+const Christmas := preload("res://scripts/christmas.gd")
+const SnowmanArt := preload("res://scripts/christmas_art.gd")
 var automatic_bridge := false
 var stream_managed := false
 var draw_legacy_water := true
@@ -329,6 +331,48 @@ func rebind(tracks: Array) -> void:
 			break
 
 
+## Live state of the Christmas snowman beside this feature: a tap leans it and lifts its hat.
+## Not saved; it only moves while the tween runs.
+var snow_sway := 0.0:
+	set(value):
+		snow_sway = value
+		queue_redraw()
+var snow_hop := 0.0:
+	set(value):
+		snow_hop = value
+		queue_redraw()
+
+
+## The snowman's feet in this feature's frame, or Vector2.INF when the kind has none.
+func snowman_local() -> Vector2:
+	return Christmas.snowman_spot(kind)
+
+
+## Whether the snowman stands here and shows now (Christmas mode on in winter).
+func has_snowman() -> bool:
+	return world != null and world.christmas_active() and snowman_local() != Vector2.INF
+
+
+## A tap on the snowman's feet, in world coordinates.
+func snowman_hit(point: Vector2) -> bool:
+	return has_snowman() and to_local(point).distance_to(snowman_local()) <= Christmas.SNOWMAN_TAP_RADIUS
+
+
+func draw_snowman(canvas) -> void:
+	if has_snowman(): SnowmanArt.snowman(canvas, snowman_local(), snow_sway, snow_hop)
+
+
+## Leans the snowman once and lifts its hat; the sway fades out by the end.
+func wobble_snowman() -> void:
+	var tween := create_tween()
+	tween.tween_method(_wobble_at, 0.0, 1.0, 1.1)
+
+
+func _wobble_at(t: float) -> void:
+	snow_sway = sin(t * TAU * 2.0) * (1.0 - t) * 0.13
+	snow_hop = 7.0 * sin(clampf(t * 2.0, 0.0, 1.0) * PI) * (1.0 - t)
+
+
 ## An open doorway with the resident's head when someone is home, and a soft ring
 ## around the door while a character is carried that could go in.
 func _draw_door_cues() -> void:
@@ -353,6 +397,7 @@ func _draw() -> void:
 		# Let the actual terrain show through, including painted surface boundaries.
 		var canvas := BatchCanvas.new(self)
 		HouseArt.draw_house(canvas, kind, Color.TRANSPARENT, world._season == "winter", world._evening, HouseArt.variant(position), world.christmas_active())
+		draw_snowman(canvas)
 		canvas.finish()
 		_draw_door_cues()
 		return

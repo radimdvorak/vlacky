@@ -12,6 +12,9 @@ var volume := DEFAULT_VOLUME
 var last_volume := DEFAULT_VOLUME
 var player := AudioStreamPlayer.new()
 var _standby := AudioStreamPlayer.new()
+## Sleigh bells of the Christmas mode: a sound effect, so the music switch does not mute it.
+var chimes := 0  # How many times the bells rang (the checks read it).
+var _bells := AudioStreamPlayer.new()
 var _track_index := 0
 var _season := ""
 var _bag: Array[int] = []
@@ -36,6 +39,8 @@ func _ready() -> void:
 	player.stream = _music(_track_index)
 	add_child(player)
 	add_child(_standby)
+	_bells.volume_db = -14.0
+	add_child(_bells)
 	for voice in [player, _standby]: voice.finished.connect(_finished.bind(voice))
 	_update_volume()
 	_schedule()
@@ -200,3 +205,44 @@ func _sync() -> void:
 			player.stream_paused = true
 			_standby.stream_paused = true
 	changed.emit()
+
+
+## Rings the sleigh bells once. `strength` (0–1) sets how loud they sound; a child's tap
+## or the train's start uses a softer ring than switching the mode on.
+func chime(strength := 1.0) -> void:
+	chimes += 1
+	if _bells.stream == null: _bells.stream = make_bells()  # Synthesised on the first ring only.
+	_bells.volume_db = linear_to_db(clampf(strength, 0.05, 1.0)) - 14.0
+	_bells.play()
+
+
+const CHIME_SECONDS := 0.9
+const CHIME_RATE := 22050
+
+
+## The jingle, synthesised once: a few soft metallic tinkles, each with a quick attack and a
+## fast decay, and a short shake of noise at the start. Nothing is loaded from disk.
+static func make_bells() -> AudioStreamWAV:
+	var count := int(CHIME_SECONDS * CHIME_RATE)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var noise := RandomNumberGenerator.new()
+	noise.seed = 11
+	var tinkles := [[0.0, 2637.0], [0.09, 3136.0], [0.17, 2349.0], [0.26, 3520.0], [0.36, 2794.0]]
+	for i in count:
+		var t := float(i) / CHIME_RATE
+		var sample := 0.0
+		for tinkle in tinkles:
+			var dt: float = t - tinkle[0]
+			if dt < 0.0: continue
+			var tone: float = tinkle[1]
+			var envelope := exp(-dt * 11.0) * minf(1.0, dt * 500.0)
+			sample += envelope * (sin(TAU * tone * dt) * 0.6 + sin(TAU * tone * 2.76 * dt) * 0.22 + sin(TAU * tone * 5.4 * dt) * 0.08)
+		sample += noise.randf_range(-1.0, 1.0) * exp(-t * 16.0) * 0.12
+		data.encode_s16(i * 2, clampi(roundi(sample * 0.2 * 32767.0), -32768, 32767))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = CHIME_RATE
+	stream.stereo = false
+	stream.data = data
+	return stream

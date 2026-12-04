@@ -192,6 +192,7 @@ var _pressed_fuel: FuelStation
 var _wish_clock := 0.0
 var _wish_zoom := 0.0
 var _pressed_house: Node2D  # House with someone indoors: a tap lets them out, a drag moves the house.
+var _pressed_snowman: RailFeature  # Christmas snowman under the finger: a tap leans it and rings the bells.
 var _pressed_garden: Node2D  # Garden with a ripe carrot under the finger: a tap picks it, a drag moves the plot.
 var _network: RefCounted
 var _switches: Array[Node2D]:
@@ -1107,6 +1108,10 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 				_begin_feature(world_pos, feature)
 				return
 	if _tool == Toolbar.Action.HAND:
+		var snowman := _snowman_at(world_pos)
+		if snowman != null:
+			_pressed_snowman = snowman
+			return
 		var feature := _feature_at(world_pos)
 		if feature is FuelStation and feature.pump_at(world_pos) >= 0:
 			_pressed_fuel = feature
@@ -1406,6 +1411,10 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 			_begin_feature(_screen_to_world(_press_origin), house)
 			_update_feature(_screen_to_world(screen_pos))
 			_finish_feature()
+	elif _pressed_snowman != null:
+		var snowman := _pressed_snowman
+		_pressed_snowman = null
+		if screen_pos.distance_to(_press_origin) <= TAP_SLOP and snowman.snowman_hit(_screen_to_world(_press_origin)): _greet_snowman(snowman)
 	elif _pressed_garden != null:
 		var garden := _pressed_garden
 		_pressed_garden = null
@@ -1562,6 +1571,7 @@ func _clear_press() -> void:
 	_pressed_depot = null
 	_pressed_fuel = null
 	_pressed_house = null
+	_pressed_snowman = null
 	_pressed_garden = null
 	_clear_door_hints()
 	_cancel_feature()
@@ -3339,6 +3349,31 @@ func _set_evening(value: bool) -> void:
 ## Vánoční mód: switched by the button in the top left corner, undoable like the season.
 func _toggle_christmas() -> void:
 	_set_christmas(not _christmas)
+	# Switching the mode on rings the bells once (only when it shows now); switching it off is quiet.
+	if _christmas: ring_sleigh_bells(1.0)
+
+
+## The snowman a press lands on (2D tap area), or null. Only while the Christmas mode shows it.
+func _snowman_at(pos: Vector2) -> RailFeature:
+	for feature in _features:
+		if is_instance_valid(feature) and feature.snowman_hit(pos): return feature
+	return null
+
+
+## A tap on a snowman (2D or 3D): it leans and lifts its hat, and the bells ring.
+func _greet_snowman(feature: RailFeature) -> void:
+	feature.wobble_snowman()
+	ring_sleigh_bells(0.8)
+
+
+## Sleigh bells of the Christmas mode. Silent while the simulation is paused or the mode is not shown.
+func ring_sleigh_bells(strength := 1.0) -> void:
+	if simulation_paused or not christmas_active() or _soundscape == null: return
+	_soundscape.chime(strength)
+
+
+func _on_train_departed() -> void:
+	ring_sleigh_bells(0.45)
 
 
 func _set_christmas(value: bool) -> void:
@@ -5098,6 +5133,7 @@ func _place_train(world_pos: Vector2) -> void:
 	_train_layer.add_child(train)
 	_color_i += 1
 	train.puff.connect(_smoke.add_puff)
+	train.departed.connect(_on_train_departed)
 	_trains.append(train)
 	_refresh_station_stops()
 	_toolbar.show_play_notice("")
