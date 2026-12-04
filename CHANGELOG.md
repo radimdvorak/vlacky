@@ -6,6 +6,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 - Postavička, která si hraje a chce domů, ale ještě k němu nevede chodník, zůstane na místě a nevstává pořád dokola; po vystoupení z loďky už nejede hned zpátky na stejné molo.
 - Auto, které po smazání kusu silnice zůstalo mimo vozovku, už neblokuje auta na okolních silnicích.
+- Auta se už nezasekávají čelem proti sobě v místě, kde se okruh nebo silnice napojuje na jinou silnici pod velmi ostrým úhlem.
 
 ## [0.27.3] – 2026-12-04
 

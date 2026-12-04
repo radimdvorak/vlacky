@@ -12,9 +12,12 @@ var buckets: Dictionary = {}
 var _node_cells: Dictionary = {}
 var _previous_paths: Array = []
 var _contacts: Array = []
+## Counts the rebuilds, so data cached per junction can tell that the network changed.
+var serial := 0
 
 
 func rebuild(paths: Array) -> void:
+	serial += 1
 	var unchanged: Array[bool] = []
 	for i in paths.size(): unchanged.append(i < _previous_paths.size() and paths[i] == _previous_paths[i])
 	_previous_paths = paths.duplicate()

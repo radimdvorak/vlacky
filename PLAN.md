@@ -104,7 +104,6 @@ Postupně, každý krok vyzkoušet před dalším:
 - Úprava břehů jezer štětcem a přesouvání vodních toků.
 - **Lodě na jezírku — další etapy.** Parník s pomalými oběžnými koly, bafáním, krátkým zahoukáním a osvětlenou kabinou v noci. Drobnost: změření integrované loďky s cestujícím na Moto G73.
 - Volitelné automatické přidání vlaku a stanice, jemné přichycení zoomu kolem 100 %.
-- **Tečné (0°) napojení okruhu na rovnou silnici.** Jízdní pruhy se mimo křižovatkový trim fyzicky překrývají a protijedoucí auta se zablokují čelem proti sobě. Zatím bez replaye v nočním běhu; ověřit a opravit v `scripts/road_traffic.gd` nebo v geometrii napojení.
 - **Známé omezení přednosti na křižovatkách:** když dvě auta bez vzájemné přednosti dorazí ve stejném kroku simulace, kdo pojede první, může o jeden takt záviset na pořadí zpracování aut (živé členství v příjezdovém pruhu, stav nastavený během kroku, přidělení volné rezervace). Kolizi ani zablokování to nezpůsobí (výhradní rezervace a kontrola volného prostoru). Úplné řešení = dvoufázové vyhodnocení se zdvojeným stavem aut v `road_traffic.gd` (`_advance`, `_junction_state`); dělat jen při viditelném problému.
 
 ## Odložené

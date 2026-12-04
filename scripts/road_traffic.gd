@@ -10,6 +10,15 @@ const GAP := 21.0
 const TURN_GAP := 19.0  # Two nine-unit bodies, plus clearance in tight turns.
 const APPROACH := 26.0
 const JUNCTION_APPROACH := 40.0  # Keep waiting noses outside turning traffic.
+## Two arms of one junction whose directions have a cosine of at least this run
+## alongside each other (a sharp or tangent join). Their lanes then need a longer trim.
+const ACUTE_DOT := 0.4
+## Lanes of such arms closer than this are in each other's way.
+const ACUTE_LANE_CLEARANCE := 28.0
+## Room kept beyond the last such overlap, for the nose of a waiting car.
+const ACUTE_RESERVE := 16.0
+## The longest trim of an acute arm, a little beyond the blend of a road's bend.
+const MAX_ACUTE_TRIM := 128.0
 const YIELD_AFTER := 2.0
 ## Right of way at junctions of three or more roads: a vehicle gives way to one
 ## approaching from its right within this distance of the junction end of its road.
@@ -133,6 +142,9 @@ var _pedestrian_by_road: Dictionary = {}
 ## Per junction node: incoming lane keys (as in the leader index) and outward
 ## directions of its roads. Cleared with every road network change.
 var _arm_cache: Dictionary = {}
+## Junction trims (see _trim) for the network serial in _trim_serial.
+var _trim_cache: Dictionary = {}
+var _trim_serial := -1
 ## Road time driven so far (never saved). A vehicle giving way remembers when it
 ## started, so all drivers compare the same waits within a step.
 var _sim_time := 0.0
@@ -217,7 +229,7 @@ func step(delta: float, max_step := FINE_STEP) -> void:
 				# Its incoming car still owns the junction while near the far end.
 				leaving = origin == node and car.progress >= _trim(car.edge, origin) - 0.01 and (edge.from != edge.to or car.progress < edge.length * 0.5)
 			var inside_loop: bool = car.turn.get("terminal", false) and car.turn.distance > TERMINAL_RELEASE
-			if leaving or inside_loop or (car.turn.is_empty() and car.position.distance_to(world._roads.network.nodes[node].position) > 65):
+			if leaving or inside_loop or (car.turn.is_empty() and car.position.distance_to(world._roads.network.nodes[node].position) > _release_distance(car, node)):
 				_owners.erase(node)
 		_take_snapshot()
 		for car in world._cars:
@@ -358,7 +370,7 @@ func _advance(car: Node2D, delta: float) -> void:
 		# trim, so closed groups beyond all three cannot change this step.
 		var limit := _crossing_limit(car, maxf(maxf(distance, trim), 8.0) + 1.0)
 		if limit >= 0: distance = minf(distance, limit)
-		if car.progress >= edge.length - 65:
+		if car.progress >= edge.length - _approach_reach(trim):
 			if lead.is_empty() and not _owners.has(node) and (limit < 0 or limit > 8) and hold != HOLD_GIVE_WAY:
 				_owners[node] = car
 				car.held_node = node
@@ -670,9 +682,95 @@ func _forget_passers() -> void:
 		if not is_instance_valid(passer) or passer not in world._cars or passer.pass_phase == 0 or passer.edge != edge: _passers.erase(edge)
 
 
+## How far from `node` along edge `edge_id` a vehicle waits before the junction. Normally
+## a fixed distance; an arm that runs alongside another arm of the same junction keeps
+## a longer one (see _junction_trim).
 func _trim(edge_id: int, node: int) -> float:
 	var network = world._roads.network
-	return minf(JUNCTION_APPROACH if network.nodes[node].ports.size() > 2 else APPROACH, network.edges[edge_id].length * 0.3)
+	var edge: Dictionary = network.edges[edge_id]
+	if network.nodes[node].ports.size() <= 2: return minf(APPROACH, edge.length * 0.3)
+	if network.serial != _trim_serial:
+		_trim_serial = network.serial
+		_trim_cache.clear()
+	var key := Vector2i(edge_id, node)
+	if not _trim_cache.has(key): _trim_cache[key] = _junction_trim(edge_id, node)
+	return _trim_cache[key]
+
+
+## The trim of a junction arm: the usual one, unless another arm of the same junction
+## runs alongside it at a sharp or tangent angle. Then the arm keeps its waiting cars
+## beyond the stretch where the two lanes come close, and the far end of the edge keeps
+## a share of its own, so the two trims never meet.
+func _junction_trim(edge_id: int, node: int) -> float:
+	var network = world._roads.network
+	var edge: Dictionary = network.edges[edge_id]
+	var base := minf(JUNCTION_APPROACH, edge.length * 0.3)
+	var ports: Array = network.nodes[node].ports
+	var arms := _arms(node)
+	var needed := base
+	for p in ports.size():
+		if ports[p].edge != edge_id: continue
+		for q in ports.size():
+			if q == p or arms.axes[p].dot(arms.axes[q]) < ACUTE_DOT: continue
+			var overlap := _arm_overlap(ports[p], ports[q])
+			if overlap > 0.0: needed = maxf(needed, overlap + ACUTE_RESERVE)
+	if needed <= JUNCTION_APPROACH: return base
+	var far: int = edge.from if node == edge.to else edge.to
+	var cap: float
+	if network.nodes[far].ports.size() <= 2:
+		cap = minf(MAX_ACUTE_TRIM, edge.length - minf(APPROACH, edge.length * 0.3) - 4.0)
+	else:
+		cap = minf(MAX_ACUTE_TRIM, edge.length * 0.45)
+	return maxf(base, minf(needed, cap))
+
+
+## How far along arm `p` from its junction its lanes come closer than ACUTE_LANE_CLEARANCE
+## to the lanes of arm `q`; 0 when they never do beyond the usual trim.
+func _arm_overlap(p: Dictionary, q: Dictionary) -> float:
+	var network = world._roads.network
+	var p_length: float = network.edges[p.edge].length
+	var q_length: float = network.edges[q.edge].length
+	var q_lanes := PackedVector2Array()
+	var t := 0.0
+	while t <= minf(MAX_ACUTE_TRIM, q_length * 0.5):
+		q_lanes.append(network.sample_lane(q.edge, q.direction, t).position)
+		q_lanes.append(network.sample_lane(q.edge, -q.direction, q_length - t).position)
+		t += 8.0
+	var overlap := 0.0
+	var s := 40.0
+	while s <= minf(MAX_ACUTE_TRIM, p_length):
+		var near := _near_any(network.sample_lane(p.edge, p.direction, s).position, q_lanes)
+		near = near or _near_any(network.sample_lane(p.edge, -p.direction, p_length - s).position, q_lanes)
+		if near: overlap = s
+		s += 8.0
+	return overlap
+
+
+func _near_any(point: Vector2, others: PackedVector2Array) -> bool:
+	for other in others:
+		if point.distance_to(other) < ACUTE_LANE_CLEARANCE: return true
+	return false
+
+
+## The trim at the junction end of incoming lane `key` (edge * 2 + 1 when it arrives at edge.to).
+func _key_trim(key: int) -> float:
+	var network = world._roads.network
+	var edge: Dictionary = network.edges[key >> 1]
+	return _trim(key >> 1, edge.to if key & 1 else edge.from)
+
+
+## How close to its junction a vehicle must be to reserve the junction and keep the reservation.
+func _approach_reach(trim: float) -> float:
+	return maxf(65.0, trim + 25.0)
+
+
+## Beyond this distance from `node` a vehicle on its approach gives the junction up.
+func _release_distance(car: Node2D, node: int) -> float:
+	var network = world._roads.network
+	if car.edge < 0 or car.edge >= network.edges.size(): return 65.0
+	var edge: Dictionary = network.edges[car.edge]
+	if edge.from != node and edge.to != node: return 65.0
+	return _approach_reach(_trim(car.edge, node))
 
 
 func _plan(car: Node2D, node: int, trim: float, exit_index := -1, bend_scale := 1.0) -> Dictionary:
@@ -1007,7 +1105,7 @@ func _free_exit(car: Node2D) -> void:
 	var before_line: bool = car.progress < stop - 0.001
 	var early: bool = car.progress < stop - 0.51
 	if early:
-		if not car.waiting or car.wait_seconds < YIELD_AFTER or car.progress < edge.length - 65 or stop - car.progress > 16.0: return
+		if not car.waiting or car.wait_seconds < YIELD_AFTER or car.progress < edge.length - _approach_reach(trim) or stop - car.progress > 16.0: return
 		var sign = _sign_at(node)
 		var lane_key: int = car.edge * 2 + (1 if car.direction > 0 else 0)
 		if sign != null and sign.stop and not sign.keys.has(lane_key) and not car.stop_done: return
@@ -1090,7 +1188,7 @@ func _lead_incoming(key: int, length: float) -> Node2D:
 		if progress > furthest:
 			leader = other
 			furthest = progress
-	if leader == null or length - furthest > PRIORITY_REACH: return null
+	if leader == null or length - furthest > maxf(PRIORITY_REACH, _key_trim(key) + 50.0): return null
 	if leader.stopped or leader.crossing_retreat or leader.dwell_remaining > 0 or leader.loading_holds > 0: return null
 	if leader.wait_seconds >= PRIORITY_PATIENCE and not leader.junction_held: return null
 	return leader
@@ -1140,8 +1238,8 @@ func _junction_hold(car: Node2D, first_in_lane: bool) -> int:
 func _junction_state(car: Node2D, first_in_lane: bool) -> int:
 	var network = world._roads.network
 	var edge: Dictionary = network.edges[car.edge]
-	if edge.length - car.progress > PRIORITY_REACH: return HOLD_NONE
 	var node: int = edge.to if car.direction > 0 else edge.from
+	if edge.length - car.progress > maxf(PRIORITY_REACH, _trim(car.edge, node) + 50.0): return HOLD_NONE
 	if network.nodes[node].ports.size() < 3: return HOLD_NONE
 	var sign = _sign_at(node)
 	var stopping: bool = sign != null and sign.stop and _stop_pending(car, sign, edge.length - _trim(car.edge, node) - car.progress)
