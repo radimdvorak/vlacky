@@ -780,7 +780,7 @@ func _clear_cars(car: Node2D, point: Vector2, angle: float, spacing: float, prev
 	Stats.car_queries += 1
 	Stats.car_candidates += candidates.size()
 	for other in candidates:
-		if other == car: continue
+		if other == car or _detached(other): continue
 		if ignore_oncoming and _oncoming(car, other): continue
 		var distance_sq := point.distance_squared_to(other.position)
 		var same_lane: bool = car != null and car.turn.is_empty() and car.edge >= 0 and other.edge == car.edge and other.direction == car.direction
@@ -819,7 +819,7 @@ func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float,
 	var check_oncoming: bool = ignore_oncoming and listed and car.turn.is_empty() and car.edge >= 0 and car.lane_mix > 0.9
 	var moved: bool = is_new or point.distance_squared_to(previous) > 0.000001 or absf(angle_difference(angle, previous_angle)) > 0.0001
 	for other in candidates:
-		if other == car: continue
+		if other == car or _detached(other): continue
 		var other_turning: bool = not other.turn.is_empty()
 		if check_oncoming and not other_turning and car.road == other.road and absf(car.offset - other.offset) < ONCOMING_REACH and car.direction != other.direction and other.lane_mix > 0.9: continue
 		var distance_sq := point.distance_squared_to(other.position)
@@ -889,7 +889,9 @@ func _oncoming(car: Node2D, other: Node2D) -> bool:
 func _build_spacing_grid() -> void:
 	_clear_spacing_grid()
 	_using_spacing_grid = true
-	for car in world._cars: _index_spacing_car(car)
+	for car in world._cars:
+		if _detached(car): continue
+		_index_spacing_car(car)
 
 
 func _clear_spacing_grid() -> void:
@@ -897,6 +899,12 @@ func _clear_spacing_grid() -> void:
 	_spacing_grid.clear()
 	_spacing_cells.clear()
 	_turning_cars.clear()
+
+
+## A car that a road erase left off the road (no road, no parking lot) is not an obstacle; the
+## parked and the leaving cars keep their lot and still count.
+static func _detached(other: Node2D) -> bool:
+	return other.road < 0 and other.parked_lot == null
 
 
 func _index_spacing_car(car: Node2D) -> void:
