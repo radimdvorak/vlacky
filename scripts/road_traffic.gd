@@ -708,12 +708,17 @@ func _plan(car: Node2D, node: int, trim: float, exit_index := -1, bend_scale := 
 		if t0 > 0 and t1 > 0:
 			r0 = minf(r0, maxf(1.0, t0 * 0.8))
 			r1 = minf(r1, maxf(1.0, t1 * 0.8))
-		elif v.dot(start.direction) <= 0:
-			r0 = minf(36.0, chord * 1.5) * bend_scale
-			r1 = chord * 0.1 * bend_scale
-		elif v.dot(end.direction) <= 0:
-			r0 = chord * 0.1 * bend_scale
-			r1 = minf(36.0, chord * 1.5) * bend_scale
+		elif t0 <= 0.0 and t1 > 0.0:
+			r0 = minf(r0, clampf(chord * 0.25, 1.5, 8.0) * bend_scale)
+			r1 = minf(r1, maxf(2.0, t1 * 0.65))
+		elif t1 <= 0.0 and t0 > 0.0:
+			r0 = minf(r0, maxf(2.0, t0 * 0.65))
+			r1 = minf(r1, clampf(chord * 0.25, 1.5, 8.0) * bend_scale)
+		else:
+			r0 = minf(r0, clampf(chord * 0.35, 1.5, 14.0) * bend_scale)
+			r1 = r0
+	r0 = maxf(r0, 2.0)
+	r1 = maxf(r1, 2.0)
 	return {"road": target.road, "offset": target.start + outgoing if port.direction > 0 else target.end - outgoing, "direction": port.direction,
 		"points": PackedVector2Array([start.position, start.position + start.direction * r0, end.position - end.direction * r1, end.position]), "angle": end.direction.angle(),
 		"node": node, "exit": port.edge * 2 + (1 if port.direction < 0 else 0)}
@@ -931,9 +936,22 @@ func _remaining_gap(point: Vector2, angle: float, other: Node2D, own_half := 8.0
 	var stride := 2.0 if length - start < 40.0 else 4.0
 	var steps := maxi(1, ceili((length - start) / stride))
 	var gap := INF
+	var previous_s := start
+	var previous_angle := 0.0
 	for i in steps + 1:
-		var at: Transform2D = other.turn_curve.sample_baked_with_rotation(lerpf(start, length, float(i) / steps))
-		gap = minf(gap, _capsule_gap(point, angle, at.origin, at.get_rotation(), own_half, other.body_half_length() - 8))
+		var s := lerpf(start, length, float(i) / steps)
+		var at: Transform2D = other.turn_curve.sample_baked_with_rotation(s)
+		var rotation := at.get_rotation()
+		if i > 0:
+			var turn_step := absf(angle_difference(previous_angle, rotation))
+			if turn_step > 0.25 and s - previous_s > 0.5:
+				var sub := mini(8, maxi(2, ceili(turn_step / 0.25)))
+				for k in range(1, sub):
+					var between: Transform2D = other.turn_curve.sample_baked_with_rotation(lerpf(previous_s, s, float(k) / sub))
+					gap = minf(gap, _capsule_gap(point, angle, between.origin, between.get_rotation(), own_half, other.body_half_length() - 8))
+		gap = minf(gap, _capsule_gap(point, angle, at.origin, rotation, own_half, other.body_half_length() - 8))
+		previous_s = s
+		previous_angle = rotation
 	return gap - 1.0  # Reserve a small allowance between sampled poses.
 
 
@@ -944,13 +962,29 @@ func _maneuver_clear(car: Node2D, plan: Dictionary) -> bool:
 	var steps := maxi(1, ceili(checked / stride))
 	var previous: Vector2 = car.position
 	var previous_angle: float = car.rotation
+	var previous_s := 0.0
+	var sample_angle := car.rotation
 	for i in steps + 1:
-		var at := curve.sample_baked_with_rotation(checked * i / steps)
-		if i == 0 and at.origin.distance_squared_to(previous) < 0.000001 and absf(angle_difference(at.get_rotation(), previous_angle)) < 0.0001: continue
-		if not _clear_cars(car, at.origin, at.get_rotation(), TURN_GAP + 1, car.position, car.rotation, false, false, true, previous, previous_angle): return false
-		if not _crossing_clear(at.origin, at.get_rotation(), car, car.position): return false
-		previous = at.origin
-		previous_angle = at.get_rotation()
+		var s := checked * i / steps
+		var at := curve.sample_baked_with_rotation(s)
+		var rotation := at.get_rotation()
+		if i > 0:
+			var turn_step := absf(angle_difference(sample_angle, rotation))
+			if turn_step > 0.25 and s - previous_s > 0.5:
+				var sub := mini(8, maxi(2, ceili(turn_step / 0.25)))
+				for k in range(1, sub):
+					var between := curve.sample_baked_with_rotation(lerpf(previous_s, s, float(k) / sub))
+					if not _clear_cars(car, between.origin, between.get_rotation(), TURN_GAP + 1, car.position, car.rotation, false, false, true, previous, previous_angle): return false
+					if not _crossing_clear(between.origin, between.get_rotation(), car, car.position): return false
+					previous = between.origin
+					previous_angle = between.get_rotation()
+		if i != 0 or at.origin.distance_squared_to(previous) >= 0.000001 or absf(angle_difference(rotation, previous_angle)) >= 0.0001:
+			if not _clear_cars(car, at.origin, rotation, TURN_GAP + 1, car.position, car.rotation, false, false, true, previous, previous_angle): return false
+			if not _crossing_clear(at.origin, rotation, car, car.position): return false
+			previous = at.origin
+			previous_angle = rotation
+		previous_s = s
+		sample_angle = rotation
 	return true
 
 
@@ -959,16 +993,19 @@ func _free_exit(car: Node2D) -> void:
 	var edge: Dictionary = network.edges[car.edge]
 	var node: int = edge.to if car.direction > 0 else edge.from
 	var trim := minf(_trim(car.edge, node), maxf(0, edge.length - car.progress))
-	# A car held by the junction stops up to half a unit before its line (see
-	# _hold_speed); it still counts as standing there.
+	# A car may stop just before the line and be unable to close even that
+	# small remaining distance; a recovery must start at its actual pose.
 	var stop: float = edge.length - trim
+	var before_line: bool = car.progress < stop - 0.001
 	var early: bool = car.progress < stop - 0.51
 	if early:
-		if not car.waiting or car.wait_seconds < YIELD_AFTER or not _leader(car).is_empty() or car.progress < edge.length - 65 or stop - car.progress > 16.0: return
-		if not _pedestrian_by_road.is_empty() and _pedestrian_limit(car, stop - car.progress + 1.0) >= 0.0: return
+		if not car.waiting or car.wait_seconds < YIELD_AFTER or car.progress < edge.length - 65 or stop - car.progress > 16.0: return
 		var sign = _sign_at(node)
 		var lane_key: int = car.edge * 2 + (1 if car.direction > 0 else 0)
 		if sign != null and sign.stop and not sign.keys.has(lane_key) and not car.stop_done: return
+	if before_line:
+		if not _leader(car).is_empty(): return
+		if not _pedestrian_by_road.is_empty() and _pedestrian_limit(car, stop - car.progress + 1.0) >= 0.0: return
 		trim = edge.length - car.progress
 	var owner = _owners.get(node)
 	var yielding: bool = owner != car
@@ -1000,7 +1037,7 @@ func _free_exit(car: Node2D) -> void:
 			if yielding:
 				_owners[node] = car
 				car.held_node = node
-			if early: plan["start_progress"] = car.progress
+			if before_line: plan["start_progress"] = car.progress
 			car.plan = plan
 			return
 

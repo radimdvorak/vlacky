@@ -6930,6 +6930,88 @@ func _test_maneuver_samples(car: Node2D, plan: Dictionary, stride: float) -> boo
 
 
 func _junction_queue_regressions() -> void:
+	# A tight reversal immediately after the start has safe coarse endpoints,
+	# but its first interval swings the car into a stationary obstacle.
+	await _fresh()
+	_world._traffic.set_process(false)
+	var sharp_car := _junction_car(0, 0, 1)
+	var sharp_obstacle := _junction_car(0, 0, 1)
+	var sharp_plan := {"points": PackedVector2Array([Vector2(908.3034, 289.0615), Vector2(907.7418, 289.9931), Vector2(890.0391, 276.3604), Vector2(906.2302, 278.3828), Vector2(922.4213, 280.4055), Vector2(955, 285), Vector2(985, 289)])}
+	var sharp_curve: Curve2D = sharp_car.curve_from(sharp_plan.points)
+	var sharp_start := sharp_curve.sample_baked_with_rotation(0.0)
+	sharp_car.position = sharp_start.origin
+	sharp_car.rotation = sharp_start.get_rotation()
+	sharp_obstacle.position = Vector2(930, 310)
+	sharp_obstacle.rotation = 0.0
+	_check(_test_maneuver_samples(sharp_car, sharp_plan, 4.0) and not _test_maneuver_samples(sharp_car, sharp_plan, 0.25), "Sharp entry fixture hides a collision between coarse samples")
+	_check(not _world._traffic._maneuver_clear(sharp_car, sharp_plan), "Sharp entry rejects an obstruction between its first two samples")
+
+	# The same hook in the other direction must reserve its sharply turning end.
+	sharp_car.turn = {"distance": 0.0}
+	sharp_car.turn_curve = sharp_car.curve_from(PackedVector2Array([Vector2(906.2302, 278.3828), Vector2(890.0391, 276.3604), Vector2(907.7418, 289.9931), Vector2(908.3034, 289.0615)]))
+	sharp_car.position = sharp_car.turn_curve.sample_baked(0.0)
+	var sharp_length: float = sharp_car.turn_curve.get_baked_length()
+	var sharp_steps := ceili(sharp_length / 2.0)
+	var coarse_gap := INF
+	for i in sharp_steps + 1:
+		var sample: Transform2D = sharp_car.turn_curve.sample_baked_with_rotation(sharp_length * i / sharp_steps)
+		coarse_gap = minf(coarse_gap, _world._traffic._capsule_gap(Vector2(880, 256), 0.0, sample.origin, sample.get_rotation()) - 1.0)
+	_check(coarse_gap >= _world._traffic.TURN_GAP and _world._traffic._remaining_gap(Vector2(880, 256), 0.0, sharp_car) < _world._traffic.TURN_GAP, "Sharp end reserves clearance missed between two-unit samples")
+
+	# The approach bends back before the junction, as in the reported world.
+	# Exercise both update orders with the opposing car close to its stop line.
+	for reverse_order in [false, true]:
+		await _fresh()
+		_world._traffic.set_process(false)
+		_world._roads.replace([
+			PackedVector2Array([Vector2(1013.603, 378.148), Vector2(1017.605, 388.415), Vector2(1022.404, 399.694), Vector2(1027.581, 411.458), Vector2(1032.717, 423.172), Vector2(1037.394, 434.303), Vector2(1041.193, 444.318), Vector2(1043.696, 452.684), Vector2(1044.485, 458.868), Vector2(1043.140, 462.338), Vector2(1039.243, 462.560), Vector2(1032.376, 459.001), Vector2(1022.561, 452.080), Vector2(1016.857, 448.538), Vector2(1012.5, 445.9), Vector2(1002.1, 440.9), Vector2(950, 435)]),
+			PackedVector2Array([Vector2(1016.857, 448.538), Vector2(1016.6, 457.9), Vector2(1016.1, 466.1), Vector2(1015.6, 473.5), Vector2(1015.0, 480.2), Vector2(1014.4, 486.5), Vector2(1013.9, 492.6), Vector2(1013.6, 505.6), Vector2(1015.6, 530.3), Vector2(1030, 650)])])
+		var entering := _junction_car(0, 60.0, 1)
+		var opposing := _junction_car(1, 40.0, -1)
+		_world._traffic.adopt_network()
+		_to_line(entering)
+		_to_line(opposing)
+		while opposing.progress > 0 and _world._traffic._car_gap(entering.position, entering.rotation, opposing, entering) < 21.0:
+			opposing.progress -= 0.1
+			opposing.pose()
+		entering.plan = {}
+		opposing.plan = {}
+		var aimed_entry := _aim(entering, Vector2.DOWN)
+		var aimed_opposing := _aim(opposing, Vector2.RIGHT)
+		var aimed := aimed_entry and aimed_opposing
+		entering.plan = {}
+		opposing.plan = {}
+		if reverse_order: _world._cars.reverse()
+		var traveled := [0.0, 0.0]
+		var turns_checked := [false, false]
+		var curves_clear := true
+		var handles_valid := true
+		var worst_turn := 0.0
+		var minimum: float = _world._traffic._car_gap(entering.position, entering.rotation, opposing, entering)
+		for frame in 1800:
+			var before := [entering.position, opposing.position]
+			_world._traffic.step(1.0 / 60.0)
+			for i in 2:
+				var current = [entering, opposing][i]
+				if turns_checked[i] or current.turn.is_empty(): continue
+				turns_checked[i] = true
+				var points: PackedVector2Array = current.turn.points
+				handles_valid = handles_valid and points[0].distance_to(points[1]) >= 1.999 and points[3].distance_to(points[2]) >= 1.999
+				curves_clear = curves_clear and _test_maneuver_samples(current, current.turn, 0.25)
+				var curve: Curve2D = current.turn_curve
+				var curve_length: float = curve.get_baked_length()
+				var sample_count := maxi(1, ceili(curve_length / 0.5))
+				var prev_angle: float = curve.sample_baked_with_rotation(0.0).get_rotation()
+				for k in range(1, sample_count + 1):
+					var angle: float = curve.sample_baked_with_rotation(curve_length * k / sample_count).get_rotation()
+					worst_turn = maxf(worst_turn, absf(angle_difference(prev_angle, angle)) * sample_count / curve_length)
+					prev_angle = angle
+			traveled[0] += before[0].distance_to(entering.position)
+			traveled[1] += before[1].distance_to(opposing.position)
+			minimum = minf(minimum, _world._traffic._car_gap(entering.position, entering.rotation, opposing, entering))
+			if traveled[0] > 100 and traveled[1] > 100: break
+		_check(aimed and minimum >= _world._traffic.TURN_GAP - 0.01 and traveled[0] > 100 and traveled[1] > 100 and turns_checked[0] and turns_checked[1] and handles_valid and curves_clear, "Bent approach clears safely in both car orders (gap %.2f, distance %s, turn %.3f rad/unit)" % [minimum, str(traveled), worst_turn])
+
 	# A moving follower behind the car cannot prevent its safe departure.
 	await _fresh()
 	_world._traffic.set_process(false)
@@ -7026,6 +7108,64 @@ func _junction_queue_regressions() -> void:
 				break
 	_check(found_narrow, "Short bend fixture contains an obstruction missed by coarse samples")
 	if found_narrow: _check(not _world._traffic._maneuver_clear(turning_car, short_plan), "Turn planner rejects a narrow obstruction between coarse samples")
+
+	# A reservation holder stopped just short of the line must plan from its
+	# actual pose, even inside the normal half-unit stopping tolerance.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace(_sign_layout("T"))
+	var near_line := _junction_car(0, 410.0, 1)
+	_world._traffic.adopt_network()
+	var near_node := _node_ahead(near_line)
+	_to_line(near_line)
+	near_line.progress -= 0.43
+	near_line.pose()
+	near_line.waiting = true
+	near_line.wait_seconds = 1.0
+	near_line.plan = {}
+	_world._traffic._owners[near_node] = near_line
+	_world._traffic._free_exit(near_line)
+	var near_ready: Dictionary = near_line.plan.duplicate(true)
+	_check(near_line.plan.has("start_progress") and absf(near_line.plan.get("start_progress", -100.0) - near_line.progress) < 0.001 and near_line.plan.points[0].distance_to(near_line.position) < 0.01, "A waiting holder 0.43 before the line plans a continuous escape from its current pose")
+	var near_zebra_offset: float = near_line.offset + near_line.direction * (near_line.body_half_length() + 2.3)
+	_world._traffic._pedestrian_by_road[near_line.road] = [{"offset": near_zebra_offset, "half": 0.0, "road": near_line.road, "closed": false}]
+	near_line.plan = {}
+	_world._traffic._free_exit(near_line)
+	_check(near_line.plan.is_empty(), "A pedestrian blocks recovery 0.43 before the line")
+	_world._traffic._pedestrian_by_road.clear()
+	near_line.plan = near_ready
+	var near_start: Vector2 = near_line.position
+	_world._traffic._advance(near_line, 1.0 / 60.0)
+	var near_started: bool = not near_line.turn.is_empty() and near_line.position.distance_to(near_start) < 0.1
+	var near_continuous := true
+	for i in 600:
+		var previous: Vector2 = near_line.position
+		_world._traffic.step(1.0 / 60.0)
+		near_continuous = near_continuous and near_line.position.distance_to(previous) < 3.0
+		if near_line.turn.is_empty(): break
+	_check(near_started and near_continuous and near_line.turn.is_empty() and near_line.position.distance_to(near_start) > 5.0, "A near-line recovery starts after one second and completes continuously")
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace(_sign_layout("T"))
+	near_line = _junction_car(0, 410.0, 1)
+	var near_side := _junction_car(1, 250.0, -1)
+	_world._traffic.adopt_network()
+	near_node = _node_ahead(near_line)
+	_to_line(near_side)
+	near_side.progress -= 0.43
+	near_side.pose()
+	near_side.waiting = true
+	near_side.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	near_side.stop_done = false
+	near_side.plan = {}
+	near_line.waiting = true
+	near_line.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	near_line.plan = {"points": PackedVector2Array([Vector2(50, 50), Vector2(60, 50), Vector2(70, 50), Vector2(80, 50)])}
+	_world._traffic._owners[near_node] = near_line
+	_world._roads.sign_nodes[near_node] = {"keys": {}, "main": [], "stop": true}
+	var near_blocks: bool = _world._traffic._blocks_plan(near_line, near_side)
+	_world._traffic._free_exit(near_side)
+	_check(_node_ahead(near_side) == near_node and not near_blocks and near_side.plan.is_empty() and _world._traffic._owners.get(near_node) == near_line, "A nonblocking side car 0.43 before the line cannot bypass STOP")
 
 	# A waiting leader just before the line may request a continuous recovery.
 	var recovery := await _stalled_reservation()
