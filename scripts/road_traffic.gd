@@ -890,8 +890,7 @@ func _clear_cars(car: Node2D, point: Vector2, angle: float, spacing: float, prev
 			# Permit separating motion, never closing in.
 			if gap < required and _spacing_blocks(car, other, gap, required, previous, previous_angle, is_new, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle): return false
 		if not other.turn.is_empty() and (is_new or point.distance_squared_to(previous) > 0.000001 or absf(angle_difference(angle, previous_angle)) > 0.0001):
-			var reserved := _remaining_gap(point, angle, other, own_half)
-			if reserved < TURN_GAP and (is_new or reserved < _remaining_gap(previous, previous_angle, other, own_half) - 0.0001): return false
+			if _turn_reservation_blocks(car, other, point, angle, previous, previous_angle, own_half, is_new, allow_lane_pass): return false
 	return true
 
 
@@ -928,8 +927,36 @@ func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float,
 			var gap := _car_gap(point, angle, other, car)
 			if gap < required and _spacing_blocks(car, other, gap, required, previous, previous_angle, is_new, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle): return false
 		if other_turning and moved:
-			var reserved := _remaining_gap(point, angle, other, own_half)
-			if reserved < TURN_GAP and (is_new or reserved < _remaining_gap(previous, previous_angle, other, own_half) - 0.0001): return false
+			if _turn_reservation_blocks(car, other, point, angle, previous, previous_angle, own_half, is_new, allow_lane_pass): return false
+	return true
+
+
+func _turn_reservation_blocks(car: Node2D, other: Node2D, point: Vector2, angle: float, previous: Vector2, previous_angle: float, own_half: float, is_new: bool, allow_lane_pass: bool) -> bool:
+	var reserved := _remaining_gap(point, angle, other, own_half)
+	if reserved >= TURN_GAP: return false
+	if is_new: return true
+	if reserved >= _remaining_gap(previous, previous_angle, other, own_half) - 0.0001: return false
+	return not (allow_lane_pass and _clearing_terminal_exit(car, other, point, angle, previous, previous_angle, own_half))
+
+
+## In the terminal's departure lane, a car already beyond the merge can
+## clear it even while its tail still overlaps the reserved sweep. A small
+## change in angle or rounding can decrease the capsule gap inside that
+## sweep even as the whole car advances beyond its end. Live body and
+## crossing clearance still apply.
+func _clearing_terminal_exit(car: Node2D, other: Node2D, point: Vector2, angle: float, previous: Vector2, previous_angle: float, own_half: float) -> bool:
+	var turn: Dictionary = other.turn
+	if not turn.get("terminal", false) or car.pass_phase != 0 or car.lane_mix != 1.0: return false
+	if car.road != turn.road or car.direction != turn.direction or (car.offset - turn.offset) * car.direction <= 0.0: return false
+	var points: PackedVector2Array = turn.points
+	var endpoint := points[-1]
+	var forward := (endpoint - points[-2]).normalized()
+	var rear_before := (previous - endpoint).dot(forward) - own_half * absf(Vector2.from_angle(previous_angle).dot(forward))
+	var rear_after := (point - endpoint).dot(forward) - own_half * absf(Vector2.from_angle(angle).dot(forward))
+	if rear_before < 0.0 or rear_after <= rear_before: return false
+	# All Bézier handles (so the whole curve) must already be behind this car's axis.
+	for i in points.size() - 1:
+		if (points[i] - endpoint).dot(forward) > rear_before: return false
 	return true
 
 
