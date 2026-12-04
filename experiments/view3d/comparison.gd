@@ -269,6 +269,7 @@ func _run_inner() -> Dictionary:
 	var playground_cases := profile_label == "gameplay_playground"
 	var garden_cases := profile_label == "gameplay_garden"
 	var forest_cases := profile_label == "gameplay_forest"
+	var christmas_cases := profile_label == "gameplay_christmas"
 	var plot_cases := playground_cases or garden_cases or forest_cases
 	var far_cases := forest_hlod_cases or forest_hlod_play_cases or forest_hlod_zoom_cases
 	if DisplayServer.get_name() == "headless":
@@ -294,6 +295,7 @@ func _run_inner() -> Dictionary:
 	if gameplay_cases and not stream_boat_cases:
 		gameplay_stats = preload("res://experiments/view3d/gameplay_fixture.gd").populate(pilot.world)
 		if rocks_cases: gameplay_stats.merge(preload("res://experiments/view3d/rock_fixture.gd").populate(pilot.world))
+		if christmas_cases: gameplay_stats.merge(preload("res://experiments/view3d/christmas_fixture.gd").populate(pilot.world))
 		snapshot = Store.capture(pilot.world)
 		# Keep the original train count: the final train exercises the shed spur.
 		var shed_train: Dictionary = snapshot.trains[-1]
@@ -680,6 +682,15 @@ func _run_inner() -> Dictionary:
 		for entry in [["map", 0], ["overview", 1]]:
 			for count in [0, 1, 6]:
 				cases.append(["%s_%d" % [entry[0], count], entry[1], "train", "", {"guard": false, "plot_count": count, "focus": Vector2(3200, 850), "distance": 22.0}])
+	if christmas_cases:
+		# Winter without and with the Christmas mode, by day and by evening. Each view
+		# is measured in every environment with the same camera, vehicles and guard.
+		cases = []
+		for env_case in [["winter_day", false, false], ["winter_evening", false, true], ["christmas_day", true, false], ["christmas_evening", true, true]]:
+			for view_case in [["overview", 1, "train", {"focus": Vector2(1248, 864), "distance": 20.0}], ["cab", 2, "train", {}], ["driver", 2, "car", {}]]:
+				var settings: Dictionary = view_case[3].duplicate()
+				settings.merge({"guard": true, "season": "winter", "evening": env_case[2], "christmas": env_case[1], "month": 12, "seconds": 12.0})
+				cases.append(["%s_%s" % [env_case[0], view_case[0]], view_case[1], view_case[2], "", settings])
 	var boat_art = preload("res://experiments/view3d/boats_models.gd").new() if boat_cases else null
 	for case in cases:
 		var spawn_started := Time.get_ticks_usec()
@@ -767,6 +778,11 @@ func _run_inner() -> Dictionary:
 			world._set_season(environment.get("season", "summer"))
 			world._set_evening(environment.get("evening", false))
 			world._set_weather(environment.get("weather", "clear"))
+			if environment.has("christmas"):
+				# The month decides whether the mode is offered; the flag is the child's choice.
+				world.set_calendar_month(environment.get("month", 0))
+				world._set_christmas(environment.christmas)
+				await experiment.view.rebuild(world.world_state)
 			world._weather_effects._process(1.0)  # Finish the fade before timing.
 		# restore() populates an EMPTY world; guard against accidental accumulation.
 		if world.world_state.tracks.size() != snapshot.tracks.size() or world.world_state.trains.size() != snapshot.trains.size() or world._cars.size() != snapshot.cars.size():
@@ -1176,7 +1192,7 @@ func _run_inner() -> Dictionary:
 		if Probe.enabled:
 			Probe.enabled = false
 			cpu_report = Probe.snapshot()
-		if (case.size() <= 3 or environment_cases or camera_cases or detail_cases or model_cases or close_tune_cases) and not config.get("paused", false) and (car_distance < 1 or train_distance < 1):
+		if (case.size() <= 3 or environment_cases or camera_cases or detail_cases or model_cases or close_tune_cases or christmas_cases) and not config.get("paused", false) and (car_distance < 1 or train_distance < 1):
 			push_error("Benchmark fixture did not exercise moving road and rail traffic: %s cars=%.2f trains=%.2f paused=%s" % [case[0], car_distance, train_distance, world.simulation_paused])
 			await dispose(experiment)
 			return {}
@@ -1361,6 +1377,9 @@ func _run_inner() -> Dictionary:
 		result.weather = world.world_state.weather
 		result.season = world.world_state.season
 		result.evening = world.world_state.evening
+		if christmas_cases:
+			result.christmas = world.world_state.christmas_active()
+			result.calendar_month = world.world_state.calendar_month
 		result.game_ui = game_ui
 		if playground_cases: result.playgrounds = config.plot_count
 		if garden_cases: result.gardens = config.plot_count

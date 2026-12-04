@@ -317,6 +317,13 @@ func _ready() -> void:
 	column.move_child(piers, 2)
 	buttons["gameplay_piers"] = piers
 	piers.pressed.connect(start.bind("gameplay_piers"))
+	var christmas := Button.new()
+	christmas.text = "Vánoční mód: zima bez módu a s módem, den i večer"
+	christmas.custom_minimum_size = Vector2(390, 44)
+	column.add_child(christmas)
+	column.move_child(christmas, 2)
+	buttons["gameplay_christmas"] = christmas
+	christmas.pressed.connect(start.bind("gameplay_christmas"))
 	var lamp_button := Button.new()
 	lamp_button.text = "Lampy: cache a svetelny LOD"
 	lamp_button.custom_minimum_size = Vector2(390, 44)
