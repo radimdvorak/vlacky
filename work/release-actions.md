@@ -58,9 +58,9 @@ Heslo vygeneroval `tools/android-signing.ps1` jako 64 znaků `0–9A–F` a v to
 ## Vydání (i z telefonu)
 
 1. Na `main` musí být `CHANGELOG.md` s částí `## [x.y.z] – datum`, prázdné Nevydáno a pročištěné `README.md` a `PLAN.md` ([AGENTS.md](../AGENTS.md)). Drobnou úpravu lze udělat i v editoru na github.com.
-2. V prohlížeči: repozitář → **Actions** → **Vydání** → **Run workflow** → větev `main`, **action** `build`, verze. **Jen draft** je zapnuté.
+2. V prohlížeči: repozitář → **Actions** → **Vydání** → **Run workflow** → větev `main`, **action** `publish` (sestaví a po jednom schválení rovnou zveřejní) nebo `draft` (jen draft k vyzkoušení na zařízení). Pole **version** lze nechat prázdné (vezme nejnovější verzi z `CHANGELOG.md`).
 3. Po sestavení přijde žádost o schválení: v běhu **Review deployments** → `release` → **Approve and deploy**. Schválit lze i z upozornění v aplikaci GitHub. Před schválením zkontrolujte, že běh je z `main` a z commitu, který čekáte.
-4. S draftem: na [vlacky-releases → Releases](https://github.com/radimdvorak/vlacky-releases/releases) si draft prohlédněte a APK vyzkoušejte. Zveřejněte ho **ne tlačítkem Publish release**, ale znovu přes **Run workflow** → **action** `publish-draft`, stejná verze, a schvalte. Bez draftu se vydání po ověření zveřejní samo.
+4. Při volbě `publish` se vydání po podpisu a zpětném ověření všech 7 souborů samo zveřejní jako *latest*. Při volbě `draft` si ho prohlédněte na [vlacky-releases → Releases](https://github.com/radimdvorak/vlacky-releases/releases), vyzkoušejte APK a zveřejněte ho **ne tlačítkem Publish release**, ale znovu přes **Run workflow** → **action** `publish-draft` (verze opět může zůstat prázdná) a schvalte.
 
 ### Dokončení draftu
 
@@ -95,30 +95,31 @@ gh release edit vNEJVYŠŠÍ --repo radimdvorak/vlacky-releases --latest
 
 Zbývající riziko: GitHub neumí zveřejnit podmíněně. Při porušení pravidla se může mezi poslední kontrolou a zveřejněním změnit draft nebo vyjít jiná verze, a *latest* pak zůstane na starší, dokud ho ručně neopravíte. Totéž platí, když se běh přeruší před kontrolou nebo se starší draft zveřejní tlačítkem na webu. Nainstalované hry se tím nevrátí zpět (nabízejí jen vyšší verzi), ale novější aktualizaci nedostanou a nové stažení bude starší. Po neobvyklém vydání proto *latest* zkontrolujte.
 
-Po selhání v posledním jobu může zůstat draft. Když je nahraný celý, dokončete ho přes `publish-draft`; jinak ho smažte a spusťte `build` znovu (s draftem stejné verze se zastaví). Draft starší než poslední vydání jen smažte. Neschválený starý běh zrušte, jinak další čeká za ním.
+Po selhání v posledním jobu může zůstat draft. Když je nahraný celý, dokončete ho přes `publish-draft`; jinak ho smažte a spusťte `publish` nebo `draft` znovu (s draftem stejné verze se zastaví). Draft starší než poslední vydání jen smažte. Neschválený starý běh zrušte, jinak další čeká za ním.
 
-Doporučené první použití: vydat nejbližší verzi jako draft, stáhnout APK a nainstalovat ho přes stávající hru na jednom zařízení, teprve potom spustit `publish-draft`.
+Pro běžné opravy stačí jednokrokové `publish` (jedno schválení v GitHubu); pro větší verze, které chcete nejdřív zkusit na tabletu, použijte `draft` a po zkoušce `publish-draft`.
 
 ## Vydání přes agenta
 
-Agent dělá všechno kromě dvou rozhodnutí uživatele: **schválení nasazení v GitHubu** a **pokynu ke zveřejnění**. Stačí zadat například: *„Vydej novou verzi přes GitHub Actions jako draft podle `work/release-actions.md`.“* Takové zadání neznamená souhlas se zveřejněním.
+Agent dělá všechno kromě rozhodnutí uživatele: **schválení nasazení v GitHubu** (u jednokrokového `publish` jedno schválení; u `draft` schválení draftu a pak pokyn + schválení `publish-draft`). Zadání *„Vydej novou verzi jako draft“* neznamená souhlas se zveřejněním.
 
 | Krok | Kdo |
 |---|---|
-| 1. Navrhne verzi a novinky z `Nevydáno`, pročistí `README.md` a `PLAN.md` ([AGENTS.md](../AGENTS.md)) | agent, uživatel potvrdí text |
-| 2. Commitne, pushne a spustí draft | agent |
+| 1. Navrhne verzi a novinky z `Nevydáno`, pročistí `README.md` a `PLAN.md` ([AGENTS.md](../AGENTS.md)) | agent, uživatel potvrdí text a režim (`publish` / `draft`) |
+| 2. Commitne, pushne a spustí `publish` nebo `draft` | agent |
 | 3. Zkontroluje commit a schválí běh | **uživatel** (stačí telefon) |
-| 4. Ověří draft (viz níže) | agent |
-| 5. Nainstaluje APK z draftu přes stávající hru | agent přes `adb`, je-li zařízení připojené; jinak uživatel. Svět zkontroluje uživatel |
-| 6. Na výslovný pokyn „zveřejni“ spustí `publish-draft` | agent |
-| 7. Schválí druhý běh | **uživatel** |
-| 8. Ověří `latest` a uklidí `PLAN.md` | agent |
+| 4. U `draft`: ověří draft (viz níže) a případně nainstaluje APK přes `adb` | agent / uživatel |
+| 5. U `draft`: na výslovný pokyn „zveřejni“ spustí `publish-draft`, uživatel schválí | agent + **uživatel** |
+| 6. Ověří `latest` a uklidí `PLAN.md` | agent |
 
 ```powershell
-gh workflow run release.yml --repo radimdvorak/vlacky --ref main -f action=build -f version=x.y.z -f draft_only=true
+# jednokrokové vydání (1 schválení v GitHubu; verzi vezme z CHANGELOG.md)
+gh workflow run release.yml --repo radimdvorak/vlacky --ref main -f action=publish
+# nebo nejdřív jen draft (pro vyzkoušení APK před zveřejněním)
+gh workflow run release.yml --repo radimdvorak/vlacky --ref main -f action=draft -f version=x.y.z
 gh run list --repo radimdvorak/vlacky --workflow release.yml --limit 1
-# po zkoušce a pokynu uživatele
-gh workflow run release.yml --repo radimdvorak/vlacky --ref main -f action=publish-draft -f version=x.y.z
+# po zkoušce draftu a pokynu uživatele
+gh workflow run release.yml --repo radimdvorak/vlacky --ref main -f action=publish-draft
 gh api repos/radimdvorak/vlacky-releases/releases/latest --jq .tag_name
 ```
 
