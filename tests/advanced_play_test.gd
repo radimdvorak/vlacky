@@ -5638,6 +5638,68 @@ func _bus_terminals() -> void:
 	_check(across and not far and not other_road, "Opposite vehicles ignore each other across sections of one road but not far apart or on another road")
 	first.road = pose_before[0]; first.edge = pose_before[1]; first.offset = pose_before[2]; first.direction = pose_before[3]
 	second.road = pose_before[4]; second.edge = pose_before[5]; second.offset = pose_before[6]; second.direction = pose_before[7]
+	await _terminal_exit_queue()
+
+
+func _terminal_exit_queue() -> void:
+	# Reduce the Town and Generated stalls to just one road, its terminal and the
+	# cars at the exit. Preserve the slight lane/loop angle and the map coordinates.
+	var cases := [
+		{"name": "Town", "incoming": -1, "front_progress": 38.49861, "turn_distances": [584.00278, 535.15226],
+			"path": PackedVector2Array([Vector2(-30.4, 676.12), Vector2(-19.438, 669.785), Vector2(-8.358, 663.387),
+			Vector2(2.923, 656.886), Vector2(14.445, 650.284), Vector2(26.202, 643.63), Vector2(38.168, 637.022),
+			Vector2(50.32, 630.605), Vector2(62.656, 624.561), Vector2(90, 613), Vector2(200, 602), Vector2(650, 601)])},
+		{"name": "Generated", "incoming": 1, "front_progress": 34.83056, "turn_distances": [580.32778],
+			"path": PackedVector2Array([Vector2(1938.02, -2574.139), Vector2(1378.02, -2573.803), Vector2(1364.02, -2573.795),
+			Vector2(1350.02, -2573.786), Vector2(1339.31, -2573.78)])},
+	]
+	for fixture in cases:
+		await _fresh()
+		var traffic := _world._traffic
+		traffic.set_process(false)
+		var path: PackedVector2Array = fixture.path
+		_world._roads.replace([path])
+		var terminal := Main.BusTerminal.new()
+		terminal.world = _world
+		_world.add_child(terminal)
+		var incoming: int = fixture.incoming
+		var placed := terminal.place_near(path[0] if incoming < 0 else path[-1])
+		_check(placed, "%s terminal fits the exit queue fixture" % fixture.name)
+		if not placed: continue
+		_world._features.append(terminal)
+		var length: float = _world._roads.network.edges[0].length
+		var merge := 26.0 if incoming < 0 else length - 26.0
+		var front_offset: float = fixture.front_progress if incoming < 0 else length - fixture.front_progress
+		var front := _junction_car(0, front_offset, -incoming)
+		var turning := _junction_car(0, merge, incoming)
+		var cars := [front, turning]
+		if fixture.turn_distances.size() > 1: cars.append(_junction_car(0, merge, incoming, "bus"))
+		traffic.adopt_network()
+		var end_edge: Dictionary = _world._roads.network.edges[turning.edge]
+		var plan: Dictionary = traffic._plan(turning, end_edge.from if incoming < 0 else end_edge.to, 26.0)
+		for i in range(1, cars.size()):
+			var car: Node2D = cars[i]
+			car.turn = plan.duplicate(true)
+			car.turn.distance = fixture.turn_distances[i - 1]
+			car.turn.served = i == 2
+			car.turn_curve = Main.RoadCar.curve_from(plan.points)
+		traffic.adopt_network()
+		var cleared := {}
+		var smallest_gap := INF
+		var largest_step := 0.0
+		for frame in 360:
+			var before := cars.map(func(car): return car.position)
+			traffic.step(1.0 / 60)
+			for i in cars.size():
+				var car: Node2D = cars[i]
+				largest_step = maxf(largest_step, car.position.distance_to(before[i]))
+				if car.turn.is_empty() and car.direction == -incoming and (car.offset - merge) * car.direction > 100.0:
+					if not cleared.has(car): cleared[car] = frame
+				for j in range(i + 1, cars.size()):
+					smallest_gap = minf(smallest_gap, traffic._car_gap(car.position, car.rotation, cars[j], car))
+			if cleared.size() == cars.size(): break
+		_check(cleared.keys() == cars and _world._cars.size() == cars.size() and smallest_gap >= traffic.TURN_GAP - 0.01 and largest_step < 3.0,
+			"%s terminal exit empties in order with full clearance and continuous motion (cleared %d/%d, gap %.2f, step %.2f)" % [fixture.name, cleared.size(), cars.size(), smallest_gap, largest_step])
 
 
 func _gardens() -> void:

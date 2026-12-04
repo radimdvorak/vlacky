@@ -7,6 +7,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 Hra už nezamrzá při gumování silnice v místě, kde se těsně překrývá několik úseků.
 
 - Téměř rovné pokračování silnice zůstává u křižovatky napojené, i když začíná těsně za ní.
+- Auta při výjezdu z autobusové točny plynuleji uvolňují cestu vozidlům za nimi.
 
 ## [0.27.4] – 2026-12-04
 
