@@ -4,9 +4,11 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-Auta plynuleji projíždějí ostrými křižovatkami.
+## [0.27.3] – 2026-12-04
 
-- Auta se méně zasekávají v ostrých odbočkách.
+Auta plynuleji projíždějí ostrými křižovatkami a méně se v nich zasekávají.
+
+- Auta lépe odbočují v ostrých křižovatkách a už nezůstávají stát těsně před stopčárou.
 
 ## [0.27.2] – 2026-12-03
 
