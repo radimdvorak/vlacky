@@ -84,7 +84,7 @@ jobs:
           name: test-logs
           path: ${{ runner.temp }}/vlacky-tests-*/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 7
 
   upload-worker:
     name: Upload worker (Ubuntu)

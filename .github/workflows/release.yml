@@ -185,7 +185,7 @@ jobs:
             ${{ runner.temp }}/vlacky-artifacts/*.msi
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          retention-days: ${{ github.event_name == 'pull_request' && 2 || 14 }}
 
       - name: Nahrát logy
         if: failure()
@@ -199,7 +199,7 @@ jobs:
             ${{ runner.temp }}/vlacky-installer-test-*/*.txt
             ${{ runner.temp }}/vlacky-msi-*/*.log
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 7
 
   # Gradle, Maven dependencies and plugins run here, where there is no key.
   build-android:
@@ -274,7 +274,7 @@ jobs:
           path: ${{ runner.temp }}/vlacky-artifacts/*-unsigned.apk
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          retention-days: ${{ github.event_name == 'pull_request' && 2 || 14 }}
 
       - name: Nahrát logy
         if: failure()
@@ -283,7 +283,7 @@ jobs:
           name: release-android-logs
           path: ${{ runner.temp }}/vlacky-export-*.log
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 7
 
   rehearsal:
     name: Zkouška podpisu a publikace (jednorázové klíče)

@@ -140,7 +140,7 @@ Vznikne složka hry a sousední MSI i ZIP. Sestavení automaticky ověří expor
 
 ### Sestavení na GitHubu
 
-Workflow [Sestavení desktopu](.github/workflows/build.yml) lze spustit ručně v Actions s verzí `x.y.z`. Pull requesty měnící sestavení používají testovací verzi `0.0.2`. V artefaktech běhu jsou po dobu 14 dnů nepodepsané Windows x64 ZIP a MSI a experimentální Linux x86_64 `tar.gz` (Compatibility/OpenGL). Windows obsahuje Sentry s hlášením ve výchozím stavu vypnutým. Linuxový balíček Sentry vynechává, protože sestavovací skript SDK připravuje nativní knihovny jen pro Windows a Android.
+Workflow [Sestavení desktopu](.github/workflows/build.yml) lze spustit ručně v Actions s verzí `x.y.z`. Pull requesty měnící sestavení používají testovací verzi `0.0.2`. V artefaktech běhu jsou po dobu 7 dnů (u pull requestů 2 dny) nepodepsané Windows x64 ZIP a MSI a experimentální Linux x86_64 `tar.gz` (Compatibility/OpenGL). Windows obsahuje Sentry s hlášením ve výchozím stavu vypnutým. Linuxový balíček Sentry vynechává, protože sestavovací skript SDK připravuje nativní knihovny jen pro Windows a Android.
 
 ### Vydání
 

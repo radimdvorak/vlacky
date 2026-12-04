@@ -98,7 +98,7 @@ jobs:
             ${{ runner.temp }}/vlacky-artifacts/*.msi
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          retention-days: ${{ github.event_name == 'pull_request' && 2 || 7 }}
 
       - name: Nahrát logy sestavení
         if: failure()
@@ -109,7 +109,7 @@ jobs:
             ${{ runner.temp }}/vlacky-windows-export-*/*.log
             ${{ runner.temp }}/vlacky-windows-smoke-*/*.log
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 7
 
   linux:
     name: Linux x86_64 (experimentální tar.gz)
@@ -172,7 +172,7 @@ jobs:
           path: ${{ runner.temp }}/vlacky-artifacts/*.tar.gz
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          retention-days: ${{ github.event_name == 'pull_request' && 2 || 7 }}
 
       - name: Nahrát logy sestavení
         if: failure()
@@ -181,4 +181,4 @@ jobs:
           name: vlacky-linux-build-logs
           path: ${{ runner.temp }}/vlacky-linux-*/*.log
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 7
