@@ -509,6 +509,7 @@ func _run() -> void:
 	await _bus_save()
 	await _terminal_save()
 	await _playground_save()
+	await _walk_goal_capture()
 	await _garden_save()
 	await _train_transfer_save()
 	await _canonical_road_save()
@@ -921,6 +922,38 @@ func _playground_save() -> void:
 	_check(_world._cargo.size() == 1 and _world._cargo[0].get_parent() == park and _world._cargo[0].play_progress >= 0.25, "Real restart restores playground passenger and slide progress")
 	park.step(3)
 	_check(_world._cargo[0].play_slot.is_empty(), "Reloaded passenger completes slide without loss")
+
+
+## A figure walking to a playground or to a station is saved with its goal. The station list is typed,
+## so searching it for a playground once logged an engine error; any ERROR line fails this suite.
+func _walk_goal_capture() -> void:
+	await _fresh_world(_directory.path_join("walk_goal.json"))
+	_world.multiple_stations_enabled = true
+	_stroke([Vector2(200, 430), Vector2(1150, 430)])
+	await _click_tool(Action.STATION)
+	_stroke([Vector2(400, 320)])
+	_world._select_tool(Action.PLAYGROUND)
+	_world._begin_feature(Vector2(760, 150))
+	_world._finish_feature()
+	_world._clear_press()
+	var park = _world._features[0]
+	_world._select_tool(Action.PERSON)
+	_world._place_person(Vector2(760, 330))
+	# The station puts its own passengers on the platform; only the figure placed on the ground counts here.
+	var ground := _world._cargo.filter(func(item): return "character_kind" in item and not item.character_kind.is_empty() and item.get_parent() == _world._cargo_layer)
+	_check(ground.size() == 1 and _world._stations.size() == 1, "Town with a station and a playground holds one figure on the ground")
+	var person = ground[0]
+	person.walk_goal = {"node": park, "slot": "door"}
+	var walking := _walking_records(Store.capture(_world))
+	_check(walking.size() == 1 and walking[0].walk_feature == _world._features.find(park) and walking[0].walk_station == -1, "Figure walking to a playground keeps its playground index")
+	person.walk_goal = {"node": _world._all_stations()[0], "slot": "platform"}
+	walking = _walking_records(Store.capture(_world))
+	_check(walking.size() == 1 and walking[0].walk_feature == -1 and walking[0].walk_station == 0, "Figure walking to a station keeps its station index")
+	person.walk_goal = {}
+
+
+func _walking_records(data: Dictionary) -> Array:
+	return data.cargo.filter(func(record): return record.has("walk_feature"))
 
 
 func _close_probe(path: String) -> void:

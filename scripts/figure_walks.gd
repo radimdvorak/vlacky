@@ -529,7 +529,8 @@ func goal_record(item) -> Dictionary:
 	var node = item.walk_goal.get("node")
 	if not is_instance_valid(node): return {}
 	var feature: int = world._features.find(node)
-	var station: int = world._all_stations().find(node)
+	# The station list is typed, so searching it for a house or playground logs an engine error.
+	var station: int = world._all_stations().find(node) if node is Station else -1
 	if feature < 0 and station < 0: return {}
 	return {"walk_feature": feature, "walk_station": station, "walk_slot": item.walk_goal.slot}
 
