@@ -74,7 +74,7 @@ static func _normalize_once(paths: Array, protected_ends: Array[Vector2]) -> Arr
 			for point in points: _append(pinned, point)
 		_append(pinned, original[-1])
 		snapped[road] = pinned
-	clean = _split_overlaps(snapped, index if snapped == indexed else null)
+	clean = _split_overlaps(snapped, protected_ends, index if snapped == indexed else null)
 	if clean != indexed: index.rebuild(clean)
 	var parent: Array[int] = []
 	for id in index.nodes.size(): parent.append(id)
@@ -170,7 +170,7 @@ static func _slice(points: PackedVector2Array, low: float, high: float, start: V
 	return result
 
 
-static func _split_overlaps(paths: Array, existing = null) -> Array:
+static func _split_overlaps(paths: Array, protected_ends: Array[Vector2], existing = null) -> Array:
 	var index: RefCounted = existing if existing != null else Network.new()
 	if existing == null: index.rebuild(paths)
 	var result: Array = []
@@ -178,7 +178,9 @@ static func _split_overlaps(paths: Array, existing = null) -> Array:
 		var path: PackedVector2Array = paths[road]
 		var on_path := {}
 		for point in path: on_path[point] = true
+		var closed := path[0] == path[-1]
 		var anchors := {}
+		var joined_ends := {}
 		var cuts_by_part: Array[Dictionary] = []
 		for i in path.size() - 1:
 			var a: Vector2 = path[i]
@@ -194,7 +196,18 @@ static func _split_overlaps(paths: Array, existing = null) -> Array:
 				var prior: PackedVector2Array = paths[other.road]
 				for point in [other.a, other.b]:
 					var along := axis.dot(point - a)
-					if along <= 0.0 or along >= length_squared: continue
+					if along <= 0.0 or along >= length_squared:
+						if closed or other.road >= road or on_path.has(point): continue
+						if point != prior[0] and point != prior[-1]: continue
+						var end := 0 if along <= 0.0 else path.size() - 1
+						if i != (0 if end == 0 else end - 1): continue
+						var tip: Vector2 = path[end]
+						var link: Vector2 = point - tip
+						if link.length() > HIDDEN_JOIN or absf(direction.dot(link.normalized())) >= 0.866: continue
+						if joined_ends.has(end) and tip.distance_squared_to(joined_ends[end]) <= link.length_squared(): continue
+						if protected_ends.any(func(anchor): return anchor.distance_to(tip) < GRID * 2 or anchor.distance_to(point) < GRID * 2): continue
+						if _side_arm_connects(index, paths, road, tip, point): joined_ends[end] = point
+						continue
 					var distance := Geometry2D.get_closest_point_to_segment(point, a, b).distance_to(point)
 					if distance <= GRID:
 						cuts[point] = along
@@ -211,16 +224,31 @@ static func _split_overlaps(paths: Array, existing = null) -> Array:
 			if on_path.has(point): continue
 			var anchor: Dictionary = anchors[point]
 			cuts_by_part[anchor.part][point] = anchor.along
+			on_path[point] = true
 		var points := PackedVector2Array()
-		for i in cuts_by_part.size():
-			_append(points, path[i])
+		for i in path.size():
+			var joined: Vector2 = joined_ends.get(i, path[i])
+			_append(points, path[i] if on_path.has(joined) else joined)
+			if i == cuts_by_part.size(): break
 			var offsets := cuts_by_part[i]
 			var cuts := offsets.keys()
 			cuts.sort_custom(func(first, second): return offsets[first] < offsets[second])
 			for point in cuts: _append(points, point)
-		_append(points, path[-1])
 		if points.size() >= 2: result.append(points)
 	return result
+
+
+static func _side_arm_connects(index: RefCounted, paths: Array, road: int, tip: Vector2, anchor: Vector2) -> bool:
+	# A snap to the side arm of a junction can leave the earlier, nearly
+	# parallel arm's endpoint just outside this stroke. Use the existing
+	# junction without adding a short segment that retraces the side arm.
+	for id in index.candidates(tip, anchor):
+		var other: Dictionary = index.segments[id]
+		if other.road == road: continue
+		var arm: PackedVector2Array = paths[other.road]
+		if other.a == anchor and other.b == tip and other.part == 0 and arm.size() > 2: return true
+		if other.b == anchor and other.a == tip and other.part == arm.size() - 2 and arm.size() > 2: return true
+	return false
 
 
 static func _same_strip(a: PackedVector2Array, b: PackedVector2Array, allowance := HIDDEN_JOIN) -> bool:
