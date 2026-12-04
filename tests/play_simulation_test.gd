@@ -228,7 +228,7 @@ func _season_check() -> Array:
 
 func _pause_resume() -> Array:
 	var issues: Array = []
-	Support.tap_button(self, _world, Action.PAUSE)
+	await Gesture.button(self, _world, Action.PAUSE)
 	await Gesture.idle(self)
 	Support.settle_animations(self)
 	_checks += 1
@@ -237,7 +237,7 @@ func _pause_resume() -> Array:
 	_simulate(0.5)
 	_checks += 1
 	if not Watch.same(still, _poses()): issues.append(_bad("pause_moved", "Vehicles moved while the world was paused", false))
-	Support.tap_button(self, _world, Action.PAUSE)
+	await Gesture.button(self, _world, Action.PAUSE)
 	await Gesture.idle(self)
 	Support.settle_animations(self)
 	_checks += 1
@@ -251,11 +251,11 @@ func _undo_redo() -> Array:
 	var issues: Array = []
 	var depth: int = _world._history.size()
 	var before := _geometry()
-	Support.tap_button(self, _world, Action.UNDO)
+	await Gesture.button(self, _world, Action.UNDO)
 	await Gesture.idle(self)
 	Support.settle_animations(self)
 	issues.append_array(_structure())
-	Support.tap_button(self, _world, Action.REDO)
+	await Gesture.button(self, _world, Action.REDO)
 	await Gesture.idle(self)
 	Support.settle_animations(self)
 	issues.append_array(_structure())
@@ -405,6 +405,10 @@ func _living_counts() -> Array:
 func _geometry() -> Dictionary:
 	var data: Dictionary = Main.WorldStore.capture(_world)
 	for key in DYNAMIC_KEYS: data.erase(key)
+	# A garden keeps growing between actions, while a history snapshot holds its growth from the action;
+	# tapping a switch is live play. Neither is constructed geometry.
+	for feature in data.features: feature.erase("growth")
+	for junction in data.switches: junction.erase("selected")
 	return data
 
 

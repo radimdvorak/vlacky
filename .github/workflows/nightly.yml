@@ -212,3 +212,114 @@ jobs:
           path: ${{ runner.temp }}/vlacky-tests-*/
           if-no-files-found: ignore
           retention-days: 7
+
+  play:
+    name: Živé hraní (průzkumná simulace, Windows)
+    # Runs in parallel with the building and story jobs; a manual run with custom seeds
+    # reproduces only the building seeds and skips this job.
+    if: github.event_name != 'workflow_dispatch' || inputs.seeds == ''
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+    env:
+      GODOT_VERSION: 4.7.2-stable
+      # From the official SHA512-SUMS.txt of the release; change together with the version.
+      GODOT_SHA512: 83decd58fdf67b9d657958a1ae6bf1929c20785315a81effe245874cdc57acb709bf868e00778a96984338c1b29dafdb453c6847747694621c6ecf5da2259993
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Stáhnout a ověřit Godot
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $directory = Join-Path $env:RUNNER_TEMP 'godot'
+          New-Item -ItemType Directory -Path $directory | Out-Null
+          $name = "Godot_v$($env:GODOT_VERSION)_win64.exe"
+          $archive = Join-Path $directory "$name.zip"
+          curl.exe --fail --silent --show-error --location --retry 3 --output $archive "https://github.com/godotengine/godot/releases/download/$($env:GODOT_VERSION)/$name.zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Stažení Godotu selhalo.' }
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash -ne $env:GODOT_SHA512) { throw 'Godot: nesouhlasí SHA-512.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath "$directory\bin"
+          $console = Join-Path "$directory\bin" ($name -replace '\.exe$', '_console.exe')
+          if (-not (Test-Path -LiteralPath $console)) { throw 'V archivu chybí konzolový Godot.' }
+          "GODOT_CONSOLE=$console" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Import projektu
+        timeout-minutes: 10
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'godot-import'
+          $process = Start-Process -FilePath $env:GODOT_CONSOLE -ArgumentList '--headless', '--path', '.', '--import' -NoNewWindow -Wait -PassThru -RedirectStandardOutput "$log.out" -RedirectStandardError "$log.err"
+          $lines = @(Get-Content -LiteralPath "$log.out", "$log.err" -Encoding UTF8)
+          $lines | Write-Output
+          if ($process.ExitCode -ne 0) { throw "Import skončil kódem $($process.ExitCode)." }
+          $errors = @($lines -replace '\x1b\[[0-9;]*m', '' -match '^\s*(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))')
+          if ($errors.Count -gt 0) {
+              $errors | Write-Output
+              throw "Import hlásí chyby: $($errors.Count)."
+          }
+
+      - name: Self-test simulátoru živého hraní
+        timeout-minutes: 5
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          .\tools\simulate_play.ps1 -SelfTest -TimeoutSeconds 120
+          exit $LASTEXITCODE
+
+      - name: Průzkumné simulace živého hraní
+        timeout-minutes: 20
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+
+          $steps = 30
+          $dayBase = [long]((Get-Date).ToUniversalTime().ToString('yyyyMMdd')) * 10
+          $runs = [Collections.ArrayList]::new()
+          $null = $runs.Add([pscustomobject]@{ Label = 'Stálé seedy'; Seeds = [long[]]@(101, 2026, 731) })
+          $null = $runs.Add([pscustomobject]@{ Label = 'Denní seedy'; Seeds = [long[]]@(($dayBase + 1), ($dayBase + 2), ($dayBase + 3)) })
+
+          $failed = $false
+          $repros = [Collections.Generic.List[string]]::new()
+          $summary = [Collections.Generic.List[string]]::new()
+          $summary.Add('### Noční živé hraní')
+          $summary.Add('')
+          $summary.Add('| Skupina | Seedy | Kroky | Výsledek |')
+          $summary.Add('|---|---|---:|---|')
+
+          foreach ($run in $runs) {
+              $seedList = $run.Seeds -join ','
+              Write-Output "=== $($run.Label): seeds=$seedList steps=$steps ==="
+              .\tools\simulate_play.ps1 -Seeds $run.Seeds -Steps $steps -TimeoutSeconds 480
+              $code = $LASTEXITCODE
+              $status = if ($code -eq 0) { 'PASS' } else { "FAIL (exit $code)" }
+              $summary.Add("| $($run.Label) | ``$seedList`` | $steps | $status |")
+              if ($code -ne 0) {
+                  $failed = $true
+                  $repros.Add("- ``.\tools\simulate_play.ps1 -Seeds $seedList -Steps $steps``")
+              }
+          }
+
+          if ($repros.Count -gt 0) {
+              $summary.Add('')
+              $summary.Add('Reprodukce lokálně:')
+              foreach ($line in $repros) { $summary.Add($line) }
+          }
+
+          if ($env:GITHUB_STEP_SUMMARY) {
+              $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          }
+          if ($failed) { exit 1 }
+
+      - name: Nahrát logy živého hraní
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-play-logs
+          path: ${{ runner.temp }}/vlacky-play-*/
+          if-no-files-found: ignore
+          retention-days: 7

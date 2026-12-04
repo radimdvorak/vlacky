@@ -10,6 +10,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 if (-not $Godot) {
+    # A user variable set after this shell (or Relay) started is not inherited yet.
+    $Godot = [Environment]::GetEnvironmentVariable('GODOT_CONSOLE', 'User')
+}
+if (-not $Godot) {
     $engineCommand = Get-Command godot, godot4 -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($engineCommand) { $Godot = $engineCommand.Source }
 }

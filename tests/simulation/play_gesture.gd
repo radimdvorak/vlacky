@@ -44,13 +44,24 @@ static func idle(tree: SceneTree) -> void:
 static func select(tree: SceneTree, world, action: int, touch := false) -> void:
 	var group: int = Support.group_of_action(world, action)
 	if group != -1 and not world._toolbar.group_menu_open(group):
-		Support.tap_button(tree, world, group, touch)
+		await button(tree, world, group, touch)
+		await idle(tree)
+		Support.settle_animations(tree)
+		await idle(tree)
+	await button(tree, world, action, touch)
+	await idle(tree)
+	Support.settle_animations(tree)
+
+
+## A toolbar tap outside the environment menu. While that menu is open, the first tap elsewhere only
+## closes it (the toolbar answers NONE), so the menu is closed with its own button first, as a child would.
+static func button(tree: SceneTree, world, action: int, touch := false) -> void:
+	if action != Action.ENVIRONMENT and world._toolbar.environment_menu_open():
+		Support.tap_button(tree, world, Action.ENVIRONMENT, touch)
 		await idle(tree)
 		Support.settle_animations(tree)
 		await idle(tree)
 	Support.tap_button(tree, world, action, touch)
-	await idle(tree)
-	Support.settle_animations(tree)
 
 
 ## Season, weather and day-or-evening live in the environment menu, which is not a tool group:

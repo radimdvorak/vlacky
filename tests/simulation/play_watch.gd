@@ -5,6 +5,12 @@ const WALK_LIMIT := 35.0
 const COORDINATE_LIMIT := 1.0e6
 ## Closed barrier threshold: a railway crossing with a lowered arm holds road traffic back.
 const BARRIER_CLOSED := 0.05
+## A figure moving less than this between two watch ticks (about 1.2 px per tick at walking speed) stands still.
+const STILL_PX := 0.25
+## Reach of a train's cars along the rail from a board crossing: the walkways count a crossing busy within this.
+const BOARD_REACH := 72.0
+## A figure this close to a board crossing may be waiting for it.
+const HOLD_RADIUS := 120.0
 
 var _walking := {}  # Figure instance id -> seconds of continuous walking.
 var _reported := {}  # Entity id -> codes already returned, so one fault is one issue.
@@ -97,8 +103,11 @@ func tick(world, delta: float) -> Array:
 		_checks += 1
 		var id: int = item.get_instance_id()
 		if item.is_moving():
-			if not _walking.has(id): _walking[id] = {"time": 0.0, "from": item.position}
-			_walking[id].time += delta
+			if not _walking.has(id): _walking[id] = {"time": 0.0, "from": item.position, "last": item.position}
+			var still: bool = item.position.distance_to(_walking[id].last) < STILL_PX
+			_walking[id].last = item.position
+			# Standing before a board crossing that a parked train occupies is waiting for the train, not a stuck walk.
+			if not (still and _held_by_parked_train(world, item.position)): _walking[id].time += delta
 			if _walking[id].time > WALK_LIMIT and not _reported.get(id, []).has("figure_walk_stuck"):
 				_mark(id, "figure_walk_stuck")
 				var parent: Node = item.get_parent()
@@ -109,6 +118,21 @@ func tick(world, delta: float) -> Array:
 		else:
 			_walking.erase(id)
 	return issues
+
+
+## True when a stopped train has its cars on the board crossing near `point`.
+static func _held_by_parked_train(world, point: Vector2) -> bool:
+	if world._walkways == null: return false
+	for crossing in world._walkways.crossings.rails:
+		if point.distance_to(crossing.point) > HOLD_RADIUS: continue
+		for train in world._trains:
+			if not is_instance_valid(train) or not train.is_stopped(): continue
+			for at in train.car_locations():
+				if at.track != crossing.track: continue
+				var gap: float = absf(at.offset - crossing.track_offset)
+				if crossing.track.closed: gap = minf(gap, crossing.track.length() - gap)
+				if gap < BOARD_REACH: return true
+	return false
 
 
 static func figure(item) -> bool:
