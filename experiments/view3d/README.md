@@ -65,6 +65,7 @@ Na připojeném Androidu:
 .\tools\experiment-3d-android.ps1 -KeepInstalled -Device <serial> -Fixture regular -Profile gameplay_rocks -TimeoutSeconds 600 # stejná krajina se skálami a bez nich
 .\tools\experiment-3d-android.ps1 -KeepInstalled -Device <serial> -Fixture regular -Profile gameplay_playground -TimeoutSeconds 300 # bez hřiště, s jedním a se šesti
 .\tools\experiment-3d-android.ps1 -KeepInstalled -Device <serial> -Fixture regular -Profile gameplay_garden -TimeoutSeconds 300 # bez zahrady, s jednou a se šesti
+.\tools\experiment-3d-android.ps1 -KeepInstalled -Device <serial> -Fixture regular -Profile gameplay_christmas -TimeoutSeconds 900 # zima bez vánočního módu a s ním, den i večer, nadhled, kabina a řidič
 # Opakování bez sestavení/instalace: doplň -Apk <předchozí.apk> -ReuseInstalled
 # Delší ověření (30 s na pohled): -Profile tablet -LongRun
 # Rozpis CPU při pevném kroku: -Profile tablet -FixedStep
