@@ -142,7 +142,7 @@ Instalace: `adb install -r <apk>`. Při chybě hru **neodinstalovávat**, přiš
 - Přihlášené `gh` na PC (i pro AI agenty v něm) má práva vlastníka: umí spustit workflow i schválit nasazení. V prostředí `release` lze vypnout *Allow administrators to bypass configured protection rules*.
 - **Přijaté zbytkové riziko:** podpisový job podepíše to, co sestavily build joby. Otisky v jejich výstupech chrání před záměnou souboru mezi joby, ne před kompromitovaným sestavením samotným, to by dostalo produkční podpis. Schvalovatel proto před schválením kontroluje commit.
 - Akce jsou připnuté na SHA. Godot, šablony, knihovna Godotu, distribuce Gradle, Sentry SDK a Maven závislosti APK se ověřují hashem. Neověřuje se, co je předinstalované na runneru nebo si Android Gradle plugin doinstaluje přes Android SDK (SDK, build-tools, JDK, openssl, gh).
-- Při změně verze Godotu upravte v `release.yml` všechny hashe, v `build.yml` a `tests.yml` jejich vlastní.
+- Při změně verze Godotu upravte v `release.yml` všechny hashe, v `build.yml`, `tests.yml` a `nightly.yml` jejich vlastní.
 - Po změně verze Godotu, Sentry SDK nebo jiné Android závislosti spusťte `tools/gradle-verification.ps1` (několik minut, stahuje vše znovu), zkontrolujte rozdíl v `tools/gradle-verification-metadata.xml` a commitněte ho. Jinak sestavení APK v Actions skončí na `Dependency verification failed`; stejná hláška bez vaší změny znamená, že se stažený soubor liší od dřívějšího, a je potřeba zjistit proč. Místní podepsané i ladicí sestavení tento soubor nepoužívá.
 
 ## Při úniku

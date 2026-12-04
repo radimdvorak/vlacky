@@ -7,7 +7,7 @@ param(
     [switch]$SelfTest,
     [switch]$ProfileRoads,
     [string]$Godot = $env:GODOT_CONSOLE,
-    [ValidateRange(1, 120)][int]$TimeoutSeconds = 120
+    [ValidateRange(1, 600)][int]$TimeoutSeconds = 120
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
