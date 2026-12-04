@@ -106,18 +106,23 @@ static func run(t) -> void:
 			mode._yaw = 0.0
 			mode._update_camera(0)
 			await t._settle()
+			_refresh_lod(t, mode.view)
 			Support.advance_animations(t, 2.0)
 			await RenderingServer.frame_post_draw
 			t.root.get_texture().get_image().save_png(output.path_join("xmas-3d-%s-%s.png" % [_label(christmas), _label(evening)]))
 			t._check(mode.view.model_lod_enabled, "The 3D render uses the model LOD")
 			if christmas:
-				# A closer look at the station garland and the lights of the decorations.
-				mode._distance = 3.2
+				# A close look at the people: the detailed model shows only within about 4 m of them.
+				mode._focus = _people_centre(mode.view)
+				mode._distance = 2.6
 				mode._update_camera(0)
 				await t._settle()
+				_refresh_lod(t, mode.view)
+				t._check(_people_at_detail(mode.view) > 0, "Close 3D people use the detailed LOD0 model")
 				Support.advance_animations(t, 2.0)
 				await RenderingServer.frame_post_draw
 				t.root.get_texture().get_image().save_png(output.path_join("xmas-3d-close-%s-%s.png" % [_label(christmas), _label(evening)]))
+				mode._focus = mode.View.point(Vector2(440, 400))
 				mode._distance = 9.0
 				mode._update_camera(0)
 			world._toolbar.activate(world.Toolbar.Action.VIEW_MAP)
@@ -125,6 +130,38 @@ static func run(t) -> void:
 	world._set_christmas(false)
 	world._set_evening(false)
 	world.set_calendar_month(0)
+
+
+## The gameplay refreshes the model LOD every frame, throttled and sliced over frames. A
+## render moves the camera once, so it runs one forced pass and finishes its slices here;
+## otherwise the people keep the coarse level they had before the camera moved.
+static func _refresh_lod(t, view) -> void:
+	var height: float = t.root.get_visible_rect().size.y
+	view.model_lod.update(height, true)
+	var guard := 0
+	while view.model_lod._cursor != 0 and guard < 500:
+		view.model_lod.update(height)
+		guard += 1
+	view.sync()
+
+
+## Where the people stand, a little above the ground.
+static func _people_centre(view) -> Vector3:
+	var sum := Vector3.ZERO
+	var count := 0
+	for model in view.payloads.values():
+		if model.has_meta("character_kind"):
+			sum += model.global_position
+			count += 1
+	return sum / maxi(count, 1) + Vector3(0, 0.3, 0)
+
+
+## People drawn with their detailed (level 0) model.
+static func _people_at_detail(view) -> int:
+	var count := 0
+	for model in view.payloads.values():
+		if model.has_meta("character_kind") and int(model.get_meta("lod_level", 2)) == 0: count += 1
+	return count
 
 
 static func _label(on: bool) -> String:

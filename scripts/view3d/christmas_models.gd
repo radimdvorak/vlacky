@@ -99,8 +99,8 @@ static func _star(st: SurfaceTool, centre: Vector3, outer: float, inner: float) 
 	for i in 10: _tri(st, centre, points[i], points[(i + 1) % 10])
 
 
-## A decorated spruce on `base` (local origin), `height` metres tall. Its baubles are
-## picked by `seed`, its star and baubles are the lit surface.
+## A decorated spruce on `base` (local origin), `height` metres tall. Its baubles are spread
+## evenly round it and turned a little by `seed`; its star and baubles are the lit surface.
 static func spruce(height: float, seed: int) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	var foliage := SurfaceTool.new()
@@ -123,13 +123,16 @@ static func spruce(height: float, seed: int) -> ArrayMesh:
 		groups.append(group)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	for i in 9:
+	# Twelve baubles, four per tier. Each one takes its own step of the whole turn (the tiers
+	# interleave), so the baubles spread evenly round the tree and some always face the viewer;
+	# `seed` only turns each one a little.
+	for i in 12:
 		var tier: Array = TIERS[i % 3]
 		var fraction := 0.25 + 0.6 * rng.randf()
 		var y: float = lerpf(tier[0], tier[1], fraction) * height
 		# The cone's surface radius at this height; a 1.02 share puts the bauble just outside it.
 		var radius: float = tier[2] * height * (1.0 - fraction) * 1.02
-		var angle := rng.randf() * TAU
+		var angle := TAU * (float(i / 3) + (i % 3) / 3.0) / 4.0 + rng.randf_range(-0.25, 0.25)
 		_octa(groups[i % BAUBLE_COLORS.size()], Vector3(cos(angle) * radius, y, sin(angle) * radius), 0.045 * height)
 	_star(groups[BAUBLE_COLORS.size()], Vector3(0, 0.98 * height, 0), 0.062 * height, 0.026 * height)
 	for colour in groups.size():
