@@ -9,6 +9,7 @@ const Support := preload("res://tests/test_support.gd")
 const Audit := preload("res://tests/simulation/audit.gd")
 const Gesture := preload("res://tests/simulation/play_gesture.gd")
 const Build := preload("res://tests/simulation/play_build.gd")
+const Generated := preload("res://tests/simulation/play_generated.gd")
 const Ops := preload("res://tests/simulation/play_ops.gd")
 const Watch := preload("res://tests/simulation/play_watch.gd")
 const Roads := preload("res://tests/simulation/play_roads_stress.gd")
@@ -117,9 +118,10 @@ func _run_seed(seed_value: int) -> void:
 	_seen.clear()
 	_watch = Watch.new()
 	_longest_wait = 0.0
-	_trace = {"schema": 1, "digest_version": int(_replay.get("digest_version", 1)) if not _replay.is_empty() else 2, "profile": _profile, "seed": _seed, "steps": [], "viewport": [1280, 720]}
+	_trace = {"schema": 1, "digest_version": int(_replay.get("digest_version", 1)) if not _replay.is_empty() else 2, "fixture_version": int(_replay.get("fixture_version", 1)) if not _replay.is_empty() else 2, "profile": _profile, "seed": _seed, "steps": [], "viewport": [1280, 720]}
 	var built: Dictionary
 	if _profile == PROFILE_ROADS: built = await Roads.build(self, _world, _seed)
+	elif _profile == PROFILE_GENERATED and _trace.fixture_version >= 2: built = await Generated.build(self, _world, _seed)
 	else: built = await Build.build(self, _world, _seed)
 	var entry := {"seed": _seed, "build": built}
 	var living: bool
@@ -256,7 +258,22 @@ func _apply(op: Dictionary) -> Array:
 	# Past the cap a vehicle is not added; the step then records no change, which is the expected outcome.
 	if op.op == "add_vehicle" and _road_vehicle_count() >= Roads.VEHICLE_CAP: return []
 	match op.op:
-		"rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "junction_sign", "toggle_switch", "sharp_merge", "hairpin_branch", "add_vehicle", "rail_feature", "rail_vehicle", "wagon", "water_draw", "water_erase", "boat", "pier", "person", "animal", "landscape", "road_place", "forest_road", "erase_character_place":
+		"erase_character_place":
+			if not bool(op.get("eligible", true)): return []
+			if int(op.action) == Action.ERASE:
+				await Gesture.select(self, _world, Action.ERASE, touch)
+				Gesture.frame(_world, op)
+				Gesture.gesture(self, _world, op)
+				return []
+			await Gesture.select(self, _world, Action.HAND, touch)
+			Gesture.frame(_world, op)
+			var start := Vector2(float(op.points[0][0]), float(op.points[0][1]))
+			var target: Vector2 = _world.get_canvas_transform().affine_inverse() * _world._toolbar._remove.get_global_rect().get_center()
+			Gesture.pointer(self, _world, start, true, touch)
+			Gesture.motion(self, _world, start.lerp(target, 0.15), touch)
+			Gesture.motion(self, _world, target, touch)
+			Gesture.pointer(self, _world, target, false, touch)
+		"rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "junction_sign", "toggle_switch", "sharp_merge", "hairpin_branch", "add_vehicle", "rail_feature", "rail_vehicle", "wagon", "water_draw", "water_erase", "boat", "pier", "person", "animal", "landscape", "road_place", "forest_road":
 			await Gesture.select(self, _world, int(op.action), touch)
 			Gesture.frame(_world, op)
 			Gesture.gesture(self, _world, op)
@@ -335,7 +352,7 @@ func _undo_redo() -> Array:
 	issues.append_array(_structure())
 	if depth > 0:
 		_checks += 1
-		if not Watch.same(before, _geometry()): issues.append(_bad("undo_redo_state", "Undo followed by redo changed the constructed geometry", false))
+		if not _same_geometry(before, _geometry()): issues.append(_bad("undo_redo_state", "Undo followed by redo changed the constructed geometry", false))
 	return issues
 
 
@@ -533,6 +550,21 @@ func _geometry() -> Dictionary:
 	return data
 
 
+## A restored transform can express the same orientation one full turn apart.
+## Compare the actual geometry, while keeping replay digests backward compatible.
+func _same_geometry(a: Dictionary, b: Dictionary) -> bool:
+	var left := a.duplicate(true)
+	var right := b.duplicate(true)
+	for key in ["features", "stations"]:
+		var lentries: Array = left.get(key, [])
+		var rentries: Array = right.get(key, [])
+		for i in mini(lentries.size(), rentries.size()):
+			if lentries[i].has("rotation") and rentries[i].has("rotation"):
+				var angle: float = float(lentries[i].rotation)
+				rentries[i].rotation = angle + wrapf(float(rentries[i].rotation) - angle, -PI, PI)
+	return Watch.same(left, right)
+
+
 ## Digest of every moving thing; a replay that diverges shows up on the first differing step.
 func _digest() -> String:
 	var rows: Array = []
@@ -607,6 +639,9 @@ func _write(name: String, data) -> void:
 ## Self-test: the watch must catch planted faults and pass again once they are removed.
 ## Planted faults are expected, so they count as checks here, not as failures of the run.
 func _verify_harness() -> void:
+	_expect(_same_geometry({"features": [{"rotation": 4.0}]}, {"features": [{"rotation": 4.0 - TAU}]}), "Equivalent feature rotations compare equal")
+	_expect(not _same_geometry({"features": [{"rotation": 4.0}]}, {"features": [{"rotation": 3.8}]}), "A different feature rotation is detected")
+	_expect(_same_geometry({"stations": [{"rotation": 6.28}]}, {"stations": [{"rotation": 6.28 - TAU}]}), "Equivalent station rotations compare equal")
 	seed(101)
 	_world = await Support.fresh_world(self, _world, true, true)
 	_watch = Watch.new()
@@ -653,6 +688,40 @@ func _verify_harness() -> void:
 		edges[0].to = old_to
 
 	var cars: Array = _world._cars.filter(func(car): return is_instance_valid(car) and not car.stopped and car.waiting_stop == null and car.road >= 0)
+	if cars.size() >= 2 and not edges.is_empty():
+		var follower = cars[0]
+		var leader = cars[1]
+		var saved := []
+		for car in [follower, leader]: saved.append([car.edge, car.direction, car.progress, car.stopped, car.turn])
+		var edge_length: float = edges[0].length
+		edges[0].length = 50.0
+		follower.edge = 0
+		follower.direction = 1
+		follower.progress = 0.0
+		follower.turn = {}
+		leader.edge = 0
+		leader.direction = 1
+		leader.progress = 35.0
+		leader.stopped = true
+		leader.turn = {}
+		var queue_watch := Watch.new()
+		_expect(queue_watch._queued_behind_stopped(_world, follower), "A close queue unable to pass a stopped car is not a deadlock")
+		leader.turn = {"distance": 1.0}
+		_expect(queue_watch._queued_behind_stopped(_world, follower), "A car stopped during a turn can block a close queue")
+		leader.turn = {}
+		leader.stopped = false
+		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A queue without a stopped leader remains watched")
+		leader.stopped = true
+		leader.progress = 500.0
+		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A distant stopped car does not excuse a stall")
+		edges[0].length = edge_length
+		for i in 2:
+			var car = [follower, leader][i]
+			car.edge = saved[i][0]
+			car.direction = saved[i][1]
+			car.progress = saved[i][2]
+			car.stopped = saved[i][3]
+			car.turn = saved[i][4]
 	if cars.is_empty():
 		_expect(false, "The self-test needs an active road car")
 	else:
