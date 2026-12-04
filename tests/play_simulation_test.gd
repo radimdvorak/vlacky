@@ -1,0 +1,553 @@
+extends SceneTree
+## Exploratory live-play simulation: a compact town with running traffic, then seeded random
+## real inputs (construction, erasing, signs, switches, vehicles, seasons, weather, pause,
+## undo and saving) while the vehicles keep moving. Every operation is written to a progress
+## trace BEFORE it runs, so a crash or timeout keeps its input prefix; a finding keeps a replay
+## file that `--replay=` plays back, and every step compares the world digest with the record.
+const Main := preload("res://scripts/main.gd")
+const Support := preload("res://tests/test_support.gd")
+const Audit := preload("res://tests/simulation/audit.gd")
+const Gesture := preload("res://tests/simulation/play_gesture.gd")
+const Build := preload("res://tests/simulation/play_build.gd")
+const Ops := preload("res://tests/simulation/play_ops.gd")
+const Watch := preload("res://tests/simulation/play_watch.gd")
+const Action := Main.Toolbar.Action
+const STEP := 1.0 / 60.0
+const WARM_UP := 2.5
+## The longest wait for a figure to walk after the warm-up; a figure with a wish sets off after its patience.
+const FIGURE_WARM_UP := 12.0
+## Geometry comparisons skip what moves with traffic and what the camera shows.
+const DYNAMIC_KEYS := ["camera", "trains", "cars", "boats", "cargo", "loose_wagons"]
+
+var _world
+var _seeds: Array = [101, 2026, 731]
+var _steps := 30
+var _output := ""
+var _replay: Dictionary = {}
+var _self_test := false
+var _checks := 0
+var _failures := 0
+var _seen := {}
+var _seed := 0
+var _trace: Dictionary = {}
+var _report := {"schema": 1, "status": "running", "seeds": [], "findings": [], "coverage": {}, "operations": 0, "timing": "gesture wall time with event dispatch; headless, not tablet or GPU timing"}
+var _watch
+var _issues: Array = []
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	AudioServer.set_bus_mute(0, true)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--seeds="): _seeds = Array(arg.trim_prefix("--seeds=").split(",")).map(func(value): return int(value))
+		elif arg.begins_with("--steps="): _steps = clampi(int(arg.trim_prefix("--steps=")), 2, 500)
+		elif arg.begins_with("--output="): _output = arg.trim_prefix("--output=")
+		elif arg.begins_with("--replay="):
+			var parsed = JSON.parse_string(FileAccess.get_file_as_string(arg.trim_prefix("--replay=")))
+			if not parsed is Dictionary or parsed.get("schema") != 1 or not parsed.get("steps") is Array:
+				push_error("Invalid live-play replay")
+				quit(2)
+				return
+			_replay = parsed
+		elif arg == "--self-test": _self_test = true
+		elif arg.begins_with("--revision="): _report["source_revision"] = arg.trim_prefix("--revision=")
+		elif arg == "--dirty": _report["source_dirty"] = true
+	if _output.is_empty():
+		_output = OS.get_environment("TEMP").path_join("vlacky-play-%s-%s" % [OS.get_process_id(), Time.get_ticks_usec()])
+	if DirAccess.make_dir_recursive_absolute(_output) != OK:
+		push_error("Cannot create simulation output: " + _output)
+		quit(2)
+		return
+	if not _replay.is_empty(): _seeds = [int(_replay.get("seed", 0))]
+	_write("engine-pid.json", {"pid": OS.get_process_id()})
+	print("SIMULATION_OUTPUT ", _output)
+	_report["engine"] = Engine.get_version_info().string
+	_report["game_version"] = ProjectSettings.get_setting("application/config/version")
+	if _self_test:
+		await _verify_harness()
+	else:
+		for seed_value in _seeds: await _run_seed(int(seed_value))
+	if is_instance_valid(_world):
+		_world.process_mode = Node.PROCESS_MODE_DISABLED
+		for tween in get_processed_tweens(): tween.kill()
+		await _release(_world)
+	_report["checks"] = _checks
+	_report["failures"] = _failures
+	_report.status = "passed" if _failures == 0 else "findings"
+	_write("report.json", _report)
+	print("Play simulation: %d checks, %d failures" % [_checks, _failures])
+	quit(0 if _failures == 0 else 1)
+
+
+func _run_seed(seed_value: int) -> void:
+	var started := Time.get_ticks_msec()
+	_seed = seed_value
+	seed(seed_value)  # The game's few random draws come from Godot's global generator.
+	_world = await Support.fresh_world(self, _world, true, true)
+	_seen.clear()
+	_watch = Watch.new()
+	_trace = {"schema": 1, "seed": _seed, "steps": [], "viewport": [1280, 720]}
+	var built: Dictionary = await Build.build(self, _world, _seed)
+	var entry := {"seed": _seed, "build": built}
+	var living := await _phase_a(entry)
+	if living:
+		var generator = Ops.new(_seed)
+		var count: int = _replay.steps.size() if not _replay.is_empty() else _steps
+		for step in count:
+			var op: Dictionary
+			if not _replay.is_empty():
+				op = _replay.steps[step].duplicate(true)
+			else:
+				op = generator.next(_world, step)
+				op["digest_before"] = _digest()
+				op = JSON.parse_string(JSON.stringify(op))
+			_trace.steps.append(op)
+			_write("seed-%s-progress.json" % _seed, _trace)
+			if not await _step(op): break
+	entry["steps"] = _trace.steps.size()
+	entry["wall_ms"] = Time.get_ticks_msec() - started
+	_report.seeds.append(entry)
+	_write("report.json", _report)
+
+
+## Phase A: a living town. The warm-up must show a moving train, car, boat and figure.
+func _phase_a(entry: Dictionary) -> bool:
+	var built: Dictionary = entry.build
+	var before := _living_poses()
+	_simulate(WARM_UP)
+	# A figure with a wish waits PATIENCE (3 s) before it sets off, so the warm-up waits longer for one to move.
+	var waited := WARM_UP
+	while int(_moved_kinds(before, _living_poses()).get("figure", 0)) == 0 and waited < FIGURE_WARM_UP:
+		_simulate(0.5)
+		waited += 0.5
+	entry["figure_warm_up"] = snappedf(waited, 0.1)
+	var moved := _moved_kinds(before, _living_poses())
+	var living := {"train": int(moved.get("train", 0)), "road_car": int(moved.get("road_car", 0)), "boat": int(moved.get("boat", 0)), "figure": int(moved.get("figure", 0))}
+	entry["living"] = living
+	entry["layout"] = Build.layout(_world)
+	_check(built.stations == 2, "phase_build_stations", "Two stations stand on the line")
+	_check(built.active_switches >= 1, "phase_build_switch", "A switch branches from the rail")
+	_check(built.trains >= 1, "phase_build_train", "A train runs on the line")
+	_check(built.road_junctions >= 1, "phase_build_junction", "The road has a T or X junction")
+	_check(built.bus_stops >= 2, "phase_build_bus_stops", "Two bus stops stand by the road")
+	_check(built.road_cars >= 3, "phase_build_cars", "Two cars and a bus drive on the road")
+	_check(built.boats >= 1 and built.piers == 2, "phase_build_lake", "The lake has two piers and a boat")
+	_check(built.houses >= 2 and built.playgrounds >= 1 and built.gardens >= 1 and built.lamps >= 1, "phase_build_places", "Two houses, a playground, a garden and a lamp stand")
+	_check(built.walkways >= 2 and built.walkway_road_crossings >= 1, "phase_build_walkways", "Footpaths join the places and cross the road")
+	_check(built.figures >= 3, "phase_build_figures", "Three or more people stand in the town")
+	_check(living.train >= 1, "phase_living_train", "The train moves after the warm-up")
+	_check(living.road_car >= 1, "phase_living_car", "A road car drives after the warm-up")
+	_check(living.boat >= 1 or _world._boats.any(func(boat): return is_instance_valid(boat) and boat.on_water), "phase_living_boat", "The boat sails or floats on the lake")
+	_check(living.figure >= 1, "phase_living_figure", "A figure walks within the warm-up (up to %.0f s)" % FIGURE_WARM_UP)
+	var structural: Array = Audit.inspect(_world, true)
+	structural.append_array(_watch.inspect(_world))
+	_checks += 1 + _watch.take_checks()
+	var fatal := false
+	for issue in structural:
+		fatal = fatal or issue.get("fatal", false)
+		_finding(issue)
+	_trace["start_digest"] = _digest()
+	if not _replay.is_empty(): _check(str(_replay.get("start_digest", "")) == _trace.start_digest, "replay_divergence", "The constructed town differs from the recorded run")
+	return not fatal
+
+
+func _step(op: Dictionary) -> bool:
+	var started := Time.get_ticks_usec()
+	_issues = []
+	if not _replay.is_empty() and str(op.get("digest_before", "")) != _digest():
+		_finding(_bad("replay_divergence", "The world differs from the recorded run before this operation", true))
+		return false
+	var before := _geometry()
+	var issues: Array = await _apply(op)
+	var changed := not Watch.same(before, _geometry())
+	await Gesture.idle(self)
+	Support.settle_animations(self)
+	_simulate(float(op.advance))
+	if op.op == "season_change": issues.append_array(_season_check())
+	issues.append_array(_issues)
+	issues.append_array(_structure())
+	_record(op, changed, (Time.get_ticks_usec() - started) / 1000.0)
+	var fatal := false
+	for issue in issues:
+		fatal = fatal or issue.get("fatal", false)
+		_finding(issue)
+	_write("seed-%s-progress.json" % _seed, _trace)
+	_write("report.json", _report)
+	return not fatal
+
+
+func _apply(op: Dictionary) -> Array:
+	var touch: bool = op.get("input", "mouse") == "touch"
+	match op.op:
+		"rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "junction_sign", "toggle_switch":
+			await Gesture.select(self, _world, int(op.action), touch)
+			Gesture.frame(_world, op)
+			Gesture.gesture(self, _world, op)
+		"toggle_vehicle":
+			await Gesture.select(self, _world, Action.HAND, false)
+			Gesture.frame(_world, op)
+			var point := Vector2(float(op.points[0][0]), float(op.points[0][1]))
+			Gesture.pointer(self, _world, point, true, false)
+			_simulate(float(op.get("hold", 0.0)))
+			Gesture.pointer(self, _world, point, false, false)
+		"season_change", "environment_toggle":
+			await Gesture.environment(self, _world, int(op.action), touch)
+			Support.settle_animations(self)
+			return _choice_check(op)
+		"pause_resume": return await _pause_resume()
+		"undo_redo": return await _undo_redo()
+		"save_reload": return await _save_reload()
+	return []
+
+
+## The toolbar choice must really take effect; a silently ignored tap is a finding.
+func _choice_check(op: Dictionary) -> Array:
+	var holds := false
+	if op.op == "season_change":
+		holds = _world._season == str(op.label).to_lower()
+	else:
+		var expect: Array = op.expect
+		holds = (_world._evening == expect[1]) if expect[0] == "evening" else (_world._weather == expect[1])
+	_checks += 1
+	if holds: return []
+	return [_bad("%s_ignored" % op.op, "The toolbar choice %s did not take effect" % op.label, false)]
+
+
+## After a season change the lake must freeze in winter and thaw afterwards.
+func _season_check() -> Array:
+	var winter: bool = _world._season == "winter"
+	for boat in _world._boats:
+		if not is_instance_valid(boat): continue
+		_checks += 1
+		if boat.frozen != winter: return [_bad("boat_freeze", "A boat does not match the winter freeze of its lake", false)]
+	return []
+
+
+func _pause_resume() -> Array:
+	var issues: Array = []
+	Support.tap_button(self, _world, Action.PAUSE)
+	await Gesture.idle(self)
+	Support.settle_animations(self)
+	_checks += 1
+	if not _world.simulation_paused: issues.append(_bad("pause_ignored", "The pause button did not pause the live world", false))
+	var still := _poses()
+	_simulate(0.5)
+	_checks += 1
+	if not Watch.same(still, _poses()): issues.append(_bad("pause_moved", "Vehicles moved while the world was paused", false))
+	Support.tap_button(self, _world, Action.PAUSE)
+	await Gesture.idle(self)
+	Support.settle_animations(self)
+	_checks += 1
+	if _world.simulation_paused: issues.append(_bad("resume_ignored", "Tapping pause again did not resume the live world", false))
+	return issues
+
+
+## Undo and redo in the middle of traffic: the audit runs after each, and the constructed
+## geometry must come back exactly after the redo.
+func _undo_redo() -> Array:
+	var issues: Array = []
+	var depth: int = _world._history.size()
+	var before := _geometry()
+	Support.tap_button(self, _world, Action.UNDO)
+	await Gesture.idle(self)
+	Support.settle_animations(self)
+	issues.append_array(_structure())
+	Support.tap_button(self, _world, Action.REDO)
+	await Gesture.idle(self)
+	Support.settle_animations(self)
+	issues.append_array(_structure())
+	if depth > 0:
+		_checks += 1
+		if not Watch.same(before, _geometry()): issues.append(_bad("undo_redo_state", "Undo followed by redo changed the constructed geometry", false))
+	return issues
+
+
+## Save and reload in the middle of traffic: the document goes through its file format and
+## validation, a fresh world restores it, and no living object may be lost. Nothing is written to disk.
+func _save_reload() -> Array:
+	var issues: Array = []
+	var before := _living_counts()
+	var document = JSON.parse_string(Main.WorldStore.encode(Main.WorldStore.capture(_world)))
+	_checks += 1
+	if not document is Dictionary or not Main.WorldStore.validate(document):
+		return [_bad("world_document", "The saved document does not pass save-format validation", false)]
+	var previous = _world
+	_world = await Support.fresh_world(self, null, true, true)
+	await _release(previous)
+	Main.WorldStore.restore(_world, document)
+	Support.settle_animations(self)
+	await Gesture.idle(self)
+	_watch = Watch.new()
+	_checks += 1
+	var after := _living_counts()
+	if not Watch.same(before, after): issues.append(_bad("reload_lost_objects", "The restored world has other object counts: %s before, %s after" % [before, after], false))
+	issues.append_array(Audit.inspect(_world, true))
+	issues.append_array(_watch.inspect(_world))
+	_checks += 1 + _watch.take_checks()
+	return issues
+
+
+func _structure() -> Array:
+	var issues: Array = Audit.inspect(_world, _trace.steps.size() % 5 == 0)
+	issues.append_array(_watch.inspect(_world))
+	_checks += 2 + _watch.take_checks()
+	if not Main.WorldStore.validate(Main.WorldStore.capture(_world)):
+		issues.append(_bad("world_document", "The constructed world fails save-format validation", false))
+	return issues
+
+
+## Simulates `seconds` of live play at a fixed step; the engine's own process is paused so the
+## world advances exactly once per step.
+func _simulate(seconds: float) -> void:
+	_pause_engine()
+	for i in int(round(seconds / STEP)):
+		_world._process(STEP)
+		for train in _world._trains:
+			if is_instance_valid(train): train._process(STEP)
+		for boat in _world._boats:
+			if is_instance_valid(boat): boat._process(STEP)
+		for feature in _world._features:
+			if is_instance_valid(feature) and feature.has_method("_process"): feature._process(STEP)
+		_world._traffic.step(STEP, _world._traffic.FINE_STEP)
+		_world._helpers._process(STEP)
+		_world._walks._process(STEP)
+		_world._takers._process(STEP)
+		_world._invitations._process(STEP)
+		Support.advance_animations(self, STEP)
+		_issues.append_array(_watch.tick(_world, STEP))
+	_checks += _watch.take_checks()
+	_resume_engine()
+
+
+func _pause_engine() -> void:
+	_world.set_process(false)
+	_world._traffic.set_process(false)
+	_world._helpers.set_process(false)
+	_world._walks.set_process(false)
+	_world._takers.set_process(false)
+	_world._invitations.set_process(false)
+	for train in _world._trains: if is_instance_valid(train): train.set_process(false)
+	for boat in _world._boats: if is_instance_valid(boat): boat.set_process(false)
+	for feature in _world._features: if is_instance_valid(feature): feature.set_process(false)
+
+
+func _resume_engine() -> void:
+	_world.set_process(true)
+	_world._traffic.set_process(true)
+	_world._helpers.set_process(true)
+	_world._walks.set_process(true)
+	_world._takers.set_process(true)
+	_world._invitations.set_process(true)
+	for train in _world._trains: if is_instance_valid(train): train.set_process(true)
+	for boat in _world._boats: if is_instance_valid(boat): boat.set_process(true)
+	for feature in _world._features: if is_instance_valid(feature): feature.set_process(true)
+
+
+func _release(world) -> void:
+	# The sound of a reaction must be released before the world goes away.
+	for player in world.find_children("*", "AudioStreamPlayer", true, false):
+		player.stop()
+		player.stream = null
+	await create_timer(0.1).timeout
+	world.queue_free()
+	await Gesture.idle(self)
+
+
+func _living_poses() -> Dictionary:
+	var rows := {}
+	for train in _world._trains:
+		if is_instance_valid(train) and not train.cars.is_empty() and is_instance_valid(train.cars[0]):
+			rows[train.cars[0].get_instance_id()] = ["train", train.cars[0].position]
+	for car in _world._cars:
+		if is_instance_valid(car): rows[car.get_instance_id()] = ["road_car", car.position]
+	for boat in _world._boats:
+		if is_instance_valid(boat): rows[boat.get_instance_id()] = ["boat", boat.position]
+	for item in _world._cargo:
+		if Watch.figure(item): rows[item.get_instance_id()] = ["figure", item.position]
+	return rows
+
+
+func _moved_kinds(before: Dictionary, after: Dictionary) -> Dictionary:
+	var counts := {}
+	for id in before:
+		if after.has(id) and before[id][1].distance_to(after[id][1]) > 0.5:
+			counts[before[id][0]] = int(counts.get(before[id][0], 0)) + 1
+	return counts
+
+
+func _poses() -> Array:
+	var rows: Array = []
+	for train in _world._trains:
+		if not is_instance_valid(train): continue
+		for car in train.cars:
+			if is_instance_valid(car): rows.append(_pose(car))
+	for car in _world._cars:
+		if is_instance_valid(car): rows.append(_pose(car))
+	for boat in _world._boats:
+		if is_instance_valid(boat): rows.append(_pose(boat))
+	return rows
+
+
+func _pose(node) -> Array:
+	return [snappedf(node.position.x, 0.001), snappedf(node.position.y, 0.001), snappedf(node.rotation, 0.0001)]
+
+
+func _living_counts() -> Array:
+	var figures := 0
+	for item in _world._cargo:
+		if Watch.figure(item): figures += 1
+	return [_world._trains.size(), _world._cars.size(), _world._boats.size(), figures, _world._features.size(), _world._stations.size()]
+
+
+func _geometry() -> Dictionary:
+	var data: Dictionary = Main.WorldStore.capture(_world)
+	for key in DYNAMIC_KEYS: data.erase(key)
+	return data
+
+
+## Digest of every moving thing; a replay that diverges shows up on the first differing step.
+func _digest() -> String:
+	var rows: Array = []
+	for train in _world._trains:
+		if not is_instance_valid(train): continue
+		for car in train.cars:
+			if is_instance_valid(car): rows.append(_pose(car))
+	for car in _world._cars:
+		if is_instance_valid(car): rows.append(_pose(car) + [car.road, car.stopped, snappedf(car.wait_seconds, 0.001)])
+	for boat in _world._boats:
+		if is_instance_valid(boat): rows.append(_pose(boat) + [boat.frozen, boat.on_water])
+	for item in _world._cargo:
+		if is_instance_valid(item): rows.append(_pose(item))
+	rows.append([_world.simulation_paused, _world._season, _world._evening, _world._weather, _world._history.size(), _world._stations.size(), _world._features.size()])
+	return JSON.stringify(rows).md5_text()
+
+
+func _record(op: Dictionary, changed: bool, elapsed_ms: float) -> void:
+	var category: String = op.op
+	if not _report.coverage.has(category): _report.coverage[category] = {"attempts": 0, "changed": 0, "unchanged": 0, "max_ms": 0.0}
+	var entry: Dictionary = _report.coverage[category]
+	entry.attempts += 1
+	entry["changed" if changed else "unchanged"] += 1
+	entry.max_ms = maxf(entry.max_ms, elapsed_ms)
+	_report.operations += 1
+
+
+func _check(ok: bool, code: String, detail: String) -> void:
+	_checks += 1
+	if not ok: _finding(_bad(code, detail, false))
+
+
+func _finding(issue: Dictionary) -> void:
+	if _seen.has(issue.code): return
+	_seen[issue.code] = true
+	_failures += 1
+	var step: int = _trace.steps.size()
+	var prefix := "seed-%s-step-%s-%s" % [_seed, step, issue.code]
+	_write(prefix + ".replay.json", _trace)
+	_write(prefix + ".state.json", Main.WorldStore.capture(_world))
+	var record := {"seed": _seed, "step": step, "code": issue.code, "detail": issue.detail, "replay": prefix + ".replay.json", "context": _summary()}
+	_report.findings.append(record)
+	print("FINDING ", JSON.stringify(record))
+	_write("report.json", _report)
+
+
+## The state a reader needs to judge a finding: each train's stop, occupancy and position.
+func _summary() -> Dictionary:
+	var trains: Array = []
+	for train in _world._trains:
+		if not is_instance_valid(train) or train.cars.is_empty(): continue
+		var at: Vector2 = train.cars[0].position
+		trains.append({"stopped": train.stopped, "is_stopped": train.is_stopped(), "editing": train.editing, "cars": train.cars.size(), "first_car": [snappedf(at.x, 1.0), snappedf(at.y, 1.0)]})
+	return {"trains": trains, "season": _world._season, "paused": _world.simulation_paused, "history": _world._history.size()}
+
+
+func _bad(code: String, detail: String, fatal: bool) -> Dictionary:
+	return {"code": code, "detail": detail, "fatal": fatal}
+
+
+func _write(name: String, data) -> void:
+	var file := FileAccess.open(_output.path_join(name), FileAccess.WRITE)
+	if file == null:
+		push_error("Cannot write simulation evidence: " + _output.path_join(name))
+		quit(2)
+		return
+	file.store_string(JSON.stringify(data, "\t", true, true))
+	if file.get_error() != OK: push_error("Failed to write simulation evidence: " + name)
+
+
+## Self-test: the watch must catch planted faults and pass again once they are removed.
+## Planted faults are expected, so they count as checks here, not as failures of the run.
+func _verify_harness() -> void:
+	seed(101)
+	_world = await Support.fresh_world(self, _world, true, true)
+	_watch = Watch.new()
+	await Build.build(self, _world, 101)
+	_simulate(1.0)
+	var structure: Array = Audit.inspect(_world, true)
+	_expect(structure.is_empty(), "A built town passes the structural audit", structure)
+	var live: Array = _watch.inspect(_world)
+	live.append_array(Watch.new().tick(_world, 0.0))
+	_expect(live.is_empty(), "A built town passes the live checks", live)
+
+	var boats: Array = _world._boats.filter(func(boat): return is_instance_valid(boat))
+	if boats.is_empty():
+		_expect(false, "The self-test needs a boat")
+	else:
+		var boat = boats[0]
+		var saved_seats: Array = boat.seats.duplicate()
+		var dead := Node2D.new()
+		dead.free()
+		var foreign := Main.Cargo.new()
+		boat.seats = [dead, foreign]
+		var issues := Watch.new().inspect(_world)
+		_expect(_has(issues, "load_reference") and _has(issues, "load_foreign"), "A freed and a foreign passenger in a boat seat are reported")
+		boat.seats = saved_seats
+		foreign.free()
+	var trains: Array = _world._trains.filter(func(train): return is_instance_valid(train) and not train.cars.is_empty())
+	if trains.is_empty():
+		_expect(false, "The self-test needs a train")
+	else:
+		var wagon = trains[0].cars[0]
+		var stranger := Main.Cargo.new()
+		wagon.load_item = stranger
+		_expect(_has(Watch.new().inspect(_world), "load_foreign"), "A foreign passenger in a wagon is reported")
+		wagon.load_item = null
+		stranger.free()
+
+	var edges: Array = _world._roads.network.edges
+	if edges.is_empty():
+		_expect(false, "The self-test needs a road edge")
+	else:
+		var old_to: int = edges[0].to
+		edges[0].to = 999999
+		_expect(_has(Audit.inspect(_world), "road_reference"), "A road edge outside the graph is reported")
+		edges[0].to = old_to
+
+	var cars: Array = _world._cars.filter(func(car): return is_instance_valid(car) and not car.stopped and car.waiting_stop == null and car.road >= 0)
+	if cars.is_empty():
+		_expect(false, "The self-test needs an active road car")
+	else:
+		var car = cars[0]
+		car.wait_seconds = 40.0
+		_expect(_has(Watch.new().tick(_world, 0.0), "road_deadlock"), "A road car waiting 40 s is reported as a deadlock")
+		car.wait_seconds = 0.0
+	var cleared: Array = Watch.new().tick(_world, 0.0)
+	_expect(cleared.is_empty(), "After the planted faults are removed the live checks pass again", cleared)
+	var restored: Array = Audit.inspect(_world, true)
+	restored.append_array(Watch.new().inspect(_world))
+	_expect(restored.is_empty(), "After the planted faults are removed the audit passes again", restored)
+
+
+func _expect(ok: bool, label: String, issues: Array = []) -> void:
+	_checks += 1
+	if not ok:
+		_failures += 1
+		print("SELF-TEST FAILED ", label)
+		for issue in issues: print("  reported: ", issue.code, " - ", issue.detail)
+
+
+func _has(issues: Array, code: String) -> bool:
+	return issues.any(func(issue): return issue.code == code)

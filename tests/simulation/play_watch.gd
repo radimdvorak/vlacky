@@ -1,0 +1,162 @@
+extends RefCounted
+## Live-play invariants. Every function returns issue dictionaries and never edits the world.
+const DEADLOCK_LIMIT := 35.0
+const WALK_LIMIT := 35.0
+const COORDINATE_LIMIT := 1.0e6
+## Closed barrier threshold: a railway crossing with a lowered arm holds road traffic back.
+const BARRIER_CLOSED := 0.05
+
+var _walking := {}  # Figure instance id -> seconds of continuous walking.
+var _reported := {}  # Entity id -> codes already returned, so one fault is one issue.
+var _checks := 0
+
+
+## Number of entity evaluations since the last call, for the run's check count.
+func take_checks() -> int:
+	var taken := _checks
+	_checks = 0
+	return taken
+
+
+## Structural and ownership invariants of the living world: valid references, finite
+## positions, and every passenger owned by exactly one vehicle or seat.
+func inspect(world) -> Array:
+	var issues: Array = []
+	# Membership by instance id: `in` on the typed cargo array rejects objects of other scripts.
+	var cargo := {}
+	for item in world._cargo:
+		if not is_instance_valid(item):
+			issues.append(_bad("entity_reference", "The cargo list holds a freed object", true))
+			continue
+		cargo[item.get_instance_id()] = true
+		_checks += 1
+		if not finite_point(item.position): issues.append(_bad("entity_position", "A figure or crate has a non-finite position", true))
+		if figure(item) and item.get_parent() == null: issues.append(_bad("figure_orphan", "A figure in the cargo list has no parent", false))
+	var owners := {}
+	for train in world._trains:
+		if not is_instance_valid(train):
+			issues.append(_bad("entity_reference", "The train list holds a freed object", true))
+			continue
+		for car in train.cars:
+			if not is_instance_valid(car):
+				issues.append(_bad("entity_reference", "A train car is freed", true))
+				continue
+			_checks += 1
+			if not finite_point(car.position): issues.append(_bad("entity_position", "A train car has a non-finite position", true))
+			issues.append_array(_owned(car.load_item, cargo, owners, "A wagon"))
+	for car in world._cars:
+		if not is_instance_valid(car):
+			issues.append(_bad("entity_reference", "The road car list holds a freed object", true))
+			continue
+		_checks += 1
+		if not finite_point(car.position): issues.append(_bad("entity_position", "A road car has a non-finite position", true))
+		# Road car seats are Seat nodes that hold their passenger in `load_item`.
+		for seat in car.seats:
+			if not is_instance_valid(seat):
+				issues.append(_bad("load_reference", "A road car seat is freed", true))
+				continue
+			issues.append_array(_owned(seat.load_item, cargo, owners, "A road car seat"))
+	for boat in world._boats:
+		if not is_instance_valid(boat):
+			issues.append(_bad("entity_reference", "The boat list holds a freed object", true))
+			continue
+		_checks += 1
+		if not finite_point(boat.position): issues.append(_bad("entity_position", "A boat has a non-finite position", true))
+		for seat in boat.seats: issues.append_array(_owned(seat, cargo, owners, "A boat seat"))
+	for station in world._stations:
+		if not is_instance_valid(station):
+			issues.append(_bad("entity_reference", "The station list holds a freed object", true))
+			continue
+		_checks += 1
+		if not finite_point(station.position): issues.append(_bad("entity_position", "A station has a non-finite position", true))
+	for feature in world._features:
+		if not is_instance_valid(feature):
+			issues.append(_bad("entity_reference", "The feature list holds a freed object", true))
+			continue
+		_checks += 1
+		if not finite_point(feature.position): issues.append(_bad("entity_position", "A building or plant has a non-finite position", true))
+	return issues
+
+
+## Per-frame watches: a road car that waits too long without a railway block, and a
+## figure that keeps walking too long. Each entity reports its fault once.
+func tick(world, delta: float) -> Array:
+	var issues: Array = []
+	var railway_closed := _railway_closed(world)
+	for car in world._cars:
+		if not is_instance_valid(car): continue
+		_checks += 1
+		var id: int = car.get_instance_id()
+		if _reported.get(id, []).has("road_deadlock"): continue
+		var active: bool = not car.stopped and car.waiting_stop == null and car.road >= 0 and not world.simulation_paused
+		if active and car.wait_seconds > DEADLOCK_LIMIT and not railway_closed and not world._traffic._on_crossing(car):
+			_mark(id, "road_deadlock")
+			issues.append(_bad("road_deadlock", "An active road car has waited %.1f s without a railway block" % car.wait_seconds, false))
+	for item in world._cargo:
+		if not is_instance_valid(item) or not figure(item): continue
+		_checks += 1
+		var id: int = item.get_instance_id()
+		if item.is_moving():
+			if not _walking.has(id): _walking[id] = {"time": 0.0, "from": item.position}
+			_walking[id].time += delta
+			if _walking[id].time > WALK_LIMIT and not _reported.get(id, []).has("figure_walk_stuck"):
+				_mark(id, "figure_walk_stuck")
+				var parent: Node = item.get_parent()
+				var where := "parent %s" % (parent.name if parent != null else "none")
+				var moved: float = item.position.distance_to(_walking[id].from)
+				var tween_time: float = item._settle.get_total_elapsed_time() if item._settle != null and item._settle.is_valid() else -1.0
+				issues.append(_bad("figure_walk_stuck", "A figure has kept walking for more than %.0f s: %.1f px from the start of this walk, tween %.1f s, at %s, %s, wish '%s'" % [WALK_LIMIT, moved, tween_time, item.position, where, item.wish], false))
+		else:
+			_walking.erase(id)
+	return issues
+
+
+static func figure(item) -> bool:
+	return is_instance_valid(item) and "character_kind" in item and not item.character_kind.is_empty()
+
+
+static func finite_point(point) -> bool:
+	return point is Vector2 and point.is_finite() and absf(point.x) < COORDINATE_LIMIT and absf(point.y) < COORDINATE_LIMIT
+
+
+## Equality with a tolerance for numbers, used for geometry and pose comparisons.
+static func same(a, b) -> bool:
+	if (a is float or a is int) and (b is float or b is int): return absf(float(a) - float(b)) <= 0.01
+	if a is Array and b is Array:
+		if a.size() != b.size(): return false
+		for i in a.size():
+			if not same(a[i], b[i]): return false
+		return true
+	if a is Dictionary and b is Dictionary:
+		if a.size() != b.size(): return false
+		for key in a:
+			if not b.has(key) or not same(a[key], b[key]): return false
+		return true
+	return a == b
+
+
+func _owned(item, cargo: Dictionary, owners: Dictionary, place: String) -> Array:
+	# A freed object compares equal to null in GDScript, so the empty seat is told apart by type.
+	if typeof(item) == TYPE_NIL: return []
+	_checks += 1
+	if not is_instance_valid(item): return [_bad("load_reference", "%s holds a freed passenger" % place, true)]
+	var id: int = item.get_instance_id()
+	if not cargo.has(id): return [_bad("load_foreign", "%s holds a passenger that is not in the world" % place, false)]
+	if owners.has(id): return [_bad("load_duplicate", "%s holds a passenger that another seat already holds" % place, false)]
+	owners[id] = place
+	return []
+
+
+func _railway_closed(world) -> bool:
+	for feature in world._features:
+		if is_instance_valid(feature) and feature.kind == "crossing" and feature.barrier > BARRIER_CLOSED: return true
+	return false
+
+
+func _mark(id: int, code: String) -> void:
+	if not _reported.has(id): _reported[id] = []
+	_reported[id].append(code)
+
+
+func _bad(code: String, detail: String, fatal: bool) -> Dictionary:
+	return {"code": code, "detail": detail, "fatal": fatal}
