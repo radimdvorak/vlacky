@@ -110,7 +110,8 @@ func _run_seed(seed_value: int) -> void:
 	var started := Time.get_ticks_msec()
 	_seed = seed_value
 	seed(seed_value)  # The game's few random draws come from Godot's global generator.
-	_world = await Support.fresh_world(self, _world, true, true)
+	if is_instance_valid(_world): await _release(_world)
+	_world = await Support.fresh_world(self, null, true, true)
 	if _profile == PROFILE_GENERATED:
 		# The same reset path as the player's Generate button, with deterministic global RNG.
 		seed(seed_value)
@@ -481,13 +482,16 @@ func _resume_engine() -> void:
 
 
 func _release(world) -> void:
-	# The sound of a reaction must be released before the world goes away.
+	# No new sounds may start while the audio thread releases the stopped voices.
+	world.process_mode = Node.PROCESS_MODE_DISABLED
 	for player in world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 		player.stream = null
 	await create_timer(0.1).timeout
 	world.queue_free()
 	await Gesture.idle(self)
+	# The dummy audio driver still releases playback instances asynchronously.
+	await create_timer(0.25).timeout
 
 
 func _living_poses() -> Dictionary:
@@ -714,6 +718,22 @@ func _verify_harness() -> void:
 		leader.stopped = true
 		leader.progress = 500.0
 		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A distant stopped car does not excuse a stall")
+		var points := PackedVector2Array([Vector2.ZERO, Vector2(30, 0), Vector2(60, 0), Vector2(90, 0)])
+		follower.turn = {"terminal": true, "road": 0, "direction": -1, "points": points, "distance": 10.0}
+		leader.turn = follower.turn.duplicate(true)
+		leader.turn.distance = 45.0
+		_expect(queue_watch._queued_behind_stopped(_world, follower), "A stopped car ahead on the same terminal curve blocks its follower")
+		var turn_watch := Watch.new()
+		_expect(turn_watch._stall(follower, follower.get_instance_id(), not queue_watch._queued_behind_stopped(_world, follower), 41.0).is_empty(), "A queue behind a stopped car does not report a stall")
+		leader.stopped = false
+		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A turning queue with no stopped leader remains watched")
+		_expect(_has(turn_watch._stall(follower, follower.get_instance_id(), not queue_watch._queued_behind_stopped(_world, follower), 41.0), "car_stalled"), "A turning car without a stopped leader still reports a stall")
+		leader.stopped = true
+		leader.turn.points = PackedVector2Array([Vector2.ZERO, Vector2(30, 10), Vector2(60, 0), Vector2(90, 0)])
+		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A stopped car on a different curve does not excuse a stall")
+		leader.turn.points = points
+		leader.turn.distance = 500.0
+		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A distant stopped car on a terminal curve does not excuse a stall")
 		edges[0].length = edge_length
 		for i in 2:
 			var car = [follower, leader][i]
