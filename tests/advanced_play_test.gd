@@ -60,7 +60,7 @@ func _run() -> void:
 	var scenarios := [_shared_world_state, _directional_driving, _multiple_stations, _station_departure_modes,
 		_station_sizes, _consists_and_people, _characters_and_menu, _landscape_painting,
 		_landscape_clearance_index, _streams_and_bridges, _manual_road_bridges, _generated_world, _lake_building, _roads_and_junctions, _road_crossings, _road_protection,
-		_personal_cars, _buses_and_stops, _bus_terminals, _gardens, _boats, _playgrounds, _house_doors, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields, _pulled_out_close_ahead, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _walkways, _walkway_anchors, _walkway_geometry, _walkway_graph_regressions, _walkway_limits, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips, _transit_journeys, _walking_figures, _walking_arrival_safety, _walk_saved, _produce_takers, _platform_to_garden, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking, _world_upload, _bus_traffic, _car_traffic, _slow_frame_traffic, _traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _parallel_road_traffic, _car_route_choices, _car_editing, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions, _crossing_cache_regressions, _building_under_vehicles, _hand_mode, _selection_timeout, _hand_carry_camera,
+		_personal_cars, _buses_and_stops, _bus_terminals, _gardens, _boats, _playgrounds, _house_doors, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields, _pulled_out_close_ahead, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _walkways, _walkway_anchors, _walkway_geometry, _walkway_graph_regressions, _walkway_limits, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips, _transit_journeys, _walking_figures, _play_waits_for_footpath_home, _walking_arrival_safety, _walk_saved, _produce_takers, _platform_to_garden, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking, _world_upload, _bus_traffic, _car_traffic, _slow_frame_traffic, _traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _parallel_road_traffic, _car_route_choices, _car_editing, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions, _crossing_cache_regressions, _building_under_vehicles, _hand_mode, _selection_timeout, _hand_carry_camera,
 		_traffic_broadphase, _sound_and_music, _seasonal_music, _music_rotation, _music_widget, _environment_and_appearance, _structures_and_houses,
 		_rotating_houses, _rock_clusters, _tunnel_resize_input, _train_in_hand, _train_transfer_safety, _train_capacity, _switch_motion_refresh, _short_network_approach,
 		_pause_play, _switch_join_undo, _branch_network, _living_world, _traffic_regressions, _world_reset]
@@ -3697,6 +3697,55 @@ func _walking_figures() -> void:
 	_check(walks._ready_to_walk.size() == 7, "A crowd spreads its first route searches across frames")
 	walks._process(1.0 / 60.0)
 	_check(walks._ready_to_walk.size() == 6, "The next waiting figure is checked in the next frame")
+
+
+## A figure that plays and wishes to go home keeps its bench until a footpath leads
+## home: a free place in the same playground is not a way home, so it never gets up
+## only to sit down again.
+func _play_waits_for_footpath_home() -> void:
+	await _fresh()
+	_tool(Action.PLAYGROUND)
+	_stroke([Vector2(900, 400)])
+	_tool(Action.COTTAGE)
+	_stroke([Vector2(300, 400)])
+	var park = _world._features.filter(func(feature): return feature.kind == "playground")[0]
+	var house = _world._features.filter(func(feature): return feature.is_house())[0]
+	var door: Vector2 = house.door_global()
+	var person := Main.Cargo.new()
+	person.character_kind = "person"
+	_world._cargo_layer.add_child(person)
+	person.place(_world._cargo_layer, _world._cargo_layer.to_local(door + Vector2(0, 40)), false)
+	_world._cargo.append(person)
+	_world._refresh_wishes()
+	_check(person.wish == "playground", "A figure at the door wishes for the playground")
+	var walks = _world._walks
+	walks.set_process(false)
+	var bench: Dictionary = _world.play_spots(person).filter(func(entry): return entry.feature == park.get_instance_id() and entry.slot == "bench" and entry.free)[0]
+	_world._walkways.paths.append(PackedVector2Array([door + Vector2(0, 40), Vector2(600, 340), bench.point + Vector2(-40, 0), bench.point]))
+	_world._walkways.refresh()
+	_walk_clock(walks, 5.0)
+	for i in 80:
+		Support.advance_animations(self, 0.5)
+		if not person.play_slot.is_empty(): break
+	_check(person.get_parent() == park and not person.play_slot.is_empty(), "The figure walks to the playground and sits down to play")
+	person.play_time = Main.PLAY_WISH_SECONDS + 5.0
+	_world._refresh_wishes()
+	_check(person.wish == "house", "After playing the figure wishes to go home")
+	# The footpath that led to the bench also leads back to the door. Now only a footpath to
+	# another free place of the same playground exists: it must not take the figure there.
+	var elsewhere: Dictionary = _world.play_spots(person).filter(func(entry): return entry.feature == park.get_instance_id() and entry.slot != "bench" and entry.slot != "door" and entry.free)[0]
+	_world._walkways.paths.clear()
+	_world._walkways.paths.append(PackedVector2Array([person.global_position, elsewhere.point]))
+	_world._walkways.refresh()
+	_check(not walks.start(person), "Without a footpath home the playing figure does not set off for another place in the playground")
+	_check(person.wish == "house" and person.get_parent() == park and not person.play_slot.is_empty() and not person.is_moving(), "It keeps its bench and its wish to go home")
+	_world._walkways.paths.append(PackedVector2Array([person.global_position, Vector2(600, 320), door + Vector2(0, 40), door]))
+	_world._walkways.refresh()
+	_check(walks.start(person) and person.wish == "house", "With a footpath home the playing figure sets off for its house")
+	for i in 120:
+		Support.advance_animations(self, 0.5)
+		if person.inside(): break
+	_check(person.inside() and person.get_parent() == house, "The figure walks home from the playground and goes inside")
 
 
 func _walking_arrival_safety() -> void:

@@ -151,6 +151,10 @@ func start(item) -> bool:
 	# Only ordinary destination wishes may be replaced; an explicitly chosen
 	# numbered ride retains its destination.
 	if original not in WISHES and original not in ["trip", "bus"]: return false
+	# A figure that plays in a playground or a garden (or stands in one) keeps its wish
+	# to go home: a free place in the same yard is not a substitute, it would only get
+	# it up and back again. It waits until a footpath leads home.
+	if not item.play_slot.is_empty() or world._in_yard(item): return false
 	var places: Array[String] = []
 	for kind in ["playground", "garden"]:
 		if world._features.any(func(feature): return feature.kind == kind): places.append(kind)
@@ -189,6 +193,10 @@ func _start_wish(item) -> bool:
 	var plan := plan_transit(item, item.wish)
 	if plan.is_empty(): return false
 	if plan.action == "ride":
+		# A figure that has just arrived never rides straight back: the crossing or the
+		# ride has ended, and only a journey still under way (set by _journey_wish_for,
+		# which clears `arrived` itself) may board again.
+		if item.arrived: return false
 		item.journey_wish = item.wish
 		item.arrived = false
 		item.trip_to = plan.hub

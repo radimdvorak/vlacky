@@ -1499,6 +1499,9 @@ static func _pier_arrival_wish(t) -> void:
 	boat = f.boat
 	walks = world._walks
 	walks.set_process(false)
+	# The home is reached by a footpath from the west pier: a boat back there is a real option.
+	world._walkways.paths.append(PackedVector2Array([west.entry_point(), Vector2(300, 240), f.house.door_global()]))
+	world._walkways.refresh()
 	world._select_tool(Action.PLAYGROUND)
 	world._begin_feature(Vector2(1150, 650))
 	world._finish_feature()
@@ -1515,6 +1518,12 @@ static func _pier_arrival_wish(t) -> void:
 	Support.settle_animations(t)
 	world._refresh_wishes()
 	t._check(person.wish == "playground", "After leaving the boat the figure wishes for the free playground")
+	# No footpath from the far pier yet: the figure waits on the pier. Its fallback home
+	# wish must not send it back on the boat to the pier it has just left.
+	var waits: bool = not walks.start(person)
+	Support.advance_animations(t, 4.0)
+	t._check(waits and person.get_parent() == east and person.arrived and person.trip_to == null and not person.is_moving(), "Without a footpath the arrived figure waits on the far pier, not a boat back")
+	t._check(person.wish == "playground", "The waiting arrived figure keeps its playground wish")
 	world._walkways.paths.append(PackedVector2Array([east.entry_point(), Vector2(1080, 500), Vector2(1150, 760)]))
 	world._walkways.refresh()
 	t._check(walks.start(person), "The figure sets off to the playground from the pier")

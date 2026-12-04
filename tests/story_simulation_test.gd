@@ -706,11 +706,13 @@ func _boat_trip() -> void:
 	_check(person.wish == "playground", "After leaving the boat the figure wishes for the playground")
 	_world._walkways.paths.append(PackedVector2Array([east.entry_point(), Vector2(1040, 360), park.to_global(Vector2(0, park.art_bounds().end.y - 4.0))]))
 	_world._walkways.refresh()
-	await _simulate(40.0)
+	# The figure arrives within seconds and plays for PLAY_WISH_SECONDS before it wishes
+	# to go home (then it walks to the pier and rides the boat to its house's shore), so both checks run in that window.
+	await _simulate(15.0)
 	_check(person.get_parent() == park and not person.play_slot.is_empty(), "The figure walks from the pier to the playground")
 	var home_wish := false
-	for i in 8:
-		await _simulate(10.0)
+	for i in 40:
+		await _simulate(1.0)
 		if person.wish == "house": home_wish = true
 	_check(home_wish, "After playing the figure wishes to go home")
 	_world._walkways.paths.append(PackedVector2Array([person.global_position, Vector2(600, 300), door]))
