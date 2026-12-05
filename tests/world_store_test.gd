@@ -519,6 +519,7 @@ func _run() -> void:
 	await _road_sign_save()
 	await _audio_config_checks()
 	await _audio_recovery_checks()
+	await _building_aids_config_checks()
 	await _import_order_checks()
 	await _finish()
 
@@ -1109,7 +1110,85 @@ func _close_probe(path: String) -> void:
 	root.close_requested.emit()
 
 
-func _fresh_world(path: String, fast_autosave := true, audio := "", import_source := "") -> void:
+func _building_aids_config_checks() -> void:
+	var world_file := _directory.path_join("aids-world.json")
+	var graphics := _directory.path_join("aids-graphics.cfg")
+	await _fresh_world(world_file, true, "", "", graphics)
+	_check(not _world._toolbar.grid_enabled and not _world._toolbar.magnet_enabled, "Missing graphics.cfg defaults both building aids to off")
+
+	_write_text(graphics, "[graphics]\nshadows_3d=false\nperformance_info=true\nchase_camera=true\n[other]\nnote=\"keep\"\n")
+	await _fresh_world(world_file, true, "", "", graphics)
+	_check(not _world._toolbar.grid_enabled and not _world._toolbar.magnet_enabled and not _world.shadows_3d and _world.performance_info and _world.chase_camera, "Missing building_aids section defaults to off while preserving graphics settings")
+
+	# Toggle Grid via real touch on GRID_AID with a house tool, keeping Magnet off.
+	_world._select_tool(Action.COTTAGE)
+	await process_frame
+	var grid_btn: Vector2 = _world._toolbar._buttons[Action.GRID_AID].get_global_rect().get_center()
+	_touch(0, true, grid_btn)
+	_touch(0, false, grid_btn)
+	_check(_world._toolbar.grid_enabled and not _world._toolbar.magnet_enabled and not FileAccess.file_exists(graphics + ".tmp"), "Toggling Grid saves immediately without leaving a temp file")
+	var cfg := ConfigFile.new()
+	_check(cfg.load(graphics) == OK and cfg.get_value("building_aids", "grid", false) == true and cfg.get_value("building_aids", "magnet", true) == false and cfg.get_value("graphics", "shadows_3d", true) == false and cfg.get_value("graphics", "performance_info", false) == true and cfg.get_value("graphics", "chase_camera", false) == true and cfg.get_value("other", "note", "") == "keep", "Saving building aids preserves all other sections and keys")
+
+	# New persistent instance loads independent values (Grid on, Magnet off).
+	await _fresh_world(world_file, true, "", "", graphics)
+	_check(_world._toolbar.grid_enabled and not _world._toolbar.magnet_enabled, "Restarting loads independent Grid=true and Magnet=false")
+
+	# Place a house, drag it in Hand, and toggle Magnet via isolated second touch on MAGNET_AID.
+	_world._roads.replace([PackedVector2Array([Vector2(180, 400), Vector2(900, 400)])])
+	var house := Main.RailFeature.new()
+	house.kind = "cottage"
+	house.position = Vector2(360, 325)
+	house.world = _world
+	_world.add_child(house)
+	_world._features.append(house)
+	_world._select_tool(Action.HAND)
+	await process_frame
+	_touch(0, true, _screen(house.position))
+	_touch_drag(0, _screen(Vector2(450, 350)))
+	var mag_btn: Vector2 = _world._toolbar._buttons[Action.MAGNET_AID].get_global_rect().get_center()
+	_touch(1, true, mag_btn)
+	_touch(1, false, mag_btn)
+	_touch(0, false, _screen(Vector2(450, 350)))
+	_check(_world._toolbar.magnet_enabled and _world._toolbar.grid_enabled and _world._save_world() == OK, "Second-finger Magnet toggle in Hand enables Magnet alongside Grid")
+
+	# Restart loads both enabled aids while WorldStore omits aid toggle state.
+	await _fresh_world(world_file, true, "", "", graphics)
+	var captured := Store.capture(_world)
+	_check(_world._toolbar.grid_enabled and _world._toolbar.magnet_enabled and Store.validate(captured) and not captured.has("grid_enabled") and not captured.has("magnet_enabled") and _world._features.size() == 1, "Restart restores both building aids independently of WorldStore")
+
+	# Invalid value types fall back to false per key without discarding valid sibling key.
+	_write_text(graphics, "[graphics]\nshadows_3d=false\n[building_aids]\ngrid=true\nmagnet=\"yes\"\n")
+	await _fresh_world(world_file, true, "", "", graphics)
+	_check(_world._toolbar.grid_enabled and not _world._toolbar.magnet_enabled and not _world.shadows_3d, "Invalid Magnet value falls back to false while valid Grid and graphics settings stay intact")
+	_write_text(graphics, "[building_aids]\ngrid=1\nmagnet=0\n")
+	await _fresh_world(world_file, true, "", "", graphics)
+	_check(not _world._toolbar.grid_enabled and not _world._toolbar.magnet_enabled, "Non-boolean building aid values fall back to false")
+
+	# Unwritable destination reports notice in the existing style.
+	_world.graphics_settings_path = _directory.path_join("missing/graphics.cfg")
+	_world._toolbar.activate(Action.GRID_AID)
+	_check(_world._toolbar._play_notice.visible, "Unwritable building aids path shows save error notice")
+
+	# With persistence_enabled=false, neither reads nor writes graphics_settings_path.
+	_write_text(graphics, "[building_aids]\ngrid=true\nmagnet=true\n")
+	var isolated = load("res://main.tscn").instantiate()
+	isolated.persistence_enabled = false
+	isolated.graphics_settings_path = graphics
+	root.add_child(isolated)
+	await process_frame
+	await process_frame
+	_check(not isolated._toolbar.grid_enabled and not isolated._toolbar.magnet_enabled, "persistence_enabled=false skips loading building aids from config")
+	isolated._toolbar.activate(Action.GRID_AID)
+	var reloaded := Main.GraphicsSettings.load_building_aids(graphics)
+	_check(reloaded.grid and reloaded.magnet, "persistence_enabled=false skips saving building aids to config")
+	for player in isolated.find_children("*", "AudioStreamPlayer", true, false):
+		player.stop()
+	isolated.queue_free()
+	await process_frame
+
+
+func _fresh_world(path: String, fast_autosave := true, audio := "", import_source := "", graphics := "") -> void:
 	root.size = Vector2i(1280, 720)
 	if is_instance_valid(_world):
 		_world._save_timer.stop()
@@ -1121,8 +1200,9 @@ func _fresh_world(path: String, fast_autosave := true, audio := "", import_sourc
 		await process_frame
 	_world = load("res://main.tscn").instantiate()
 	_world.save_path = path
-	# Music and sound settings live beside the test world, never in the real user:// folder.
+	# Music, sound and graphics/aid settings live beside the test world, never in the real user:// folder.
 	_world.audio_settings_path = audio if not audio.is_empty() else path.get_base_dir().path_join("audio.cfg")
+	_world.graphics_settings_path = graphics if not graphics.is_empty() else path.get_base_dir().path_join("graphics.cfg")
 	# An Android import is started by the real persistence path; tests point it at a world file instead of the adb folder.
 	_world.android_import_source = import_source
 	_world.record_object_history = false
@@ -1264,5 +1344,20 @@ func _mouse(pressed: bool, point: Vector2) -> void:
 
 func _motion(point: Vector2) -> void:
 	var event := InputEventMouseMotion.new()
+	event.position = point
+	root.push_input(event, true)
+
+
+func _touch(index: int, pressed: bool, point: Vector2) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.pressed = pressed
+	event.position = point
+	root.push_input(event, true)
+
+
+func _touch_drag(index: int, point: Vector2) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = index
 	event.position = point
 	root.push_input(event, true)

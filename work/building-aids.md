@@ -1,6 +1,6 @@
 # Stavební pomůcky
 
-Experiment vychází z `main` na `135bcea`. Mřížka pomáhá kreslit pravoúhlé ulice a pravidelně stavět domy. Magnet nabízí umístění s vchodem ke komunikaci. Každá pomůcka začíná vypnutá a má vlastní stav po dobu běhu hry. Položení nebo přesun zapíše obvyklé souřadnice a natočení do společného světa pro mapu a 3D. Starší světy se načítají beze změny formátu.
+Experiment vychází z `main` na `135bcea`. Mřížka pomáhá kreslit pravoúhlé ulice a pravidelně stavět domy. Magnet nabízí umístění s vchodem ke komunikaci. Každá pomůcka začíná při prvním spuštění vypnutá a její stav se ukládá v zařízení do `graphics.cfg` (`[building_aids]`) mezi spuštěními nezávisle na světě. Položení nebo přesun zapíše obvyklé souřadnice a natočení do společného světa pro mapu a 3D. Starší světy se načítají beze změny formátu.
 
 ## Ovládání
 

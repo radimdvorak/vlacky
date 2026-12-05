@@ -4,7 +4,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-- Mřížka pomáhá kreslit pravidelné ulice a srovnat domky. Magnet přitáhne domek vchodem k cestě při stavění i přesunu.
+- Mřížka pomáhá kreslit pravidelné ulice a srovnat domky. Magnet přitáhne domek vchodem k cestě při stavění i přesunu. Hra si obě volby pamatuje po vypnutí.
 - Menu prostředí už pod volbou světla nemá zbytečný prázdný prostor.
 
 ## [0.28.0] – 2026-12-05

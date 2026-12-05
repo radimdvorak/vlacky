@@ -506,7 +506,7 @@ func _ready() -> void:
 	add_child(_clack)
 	_toolbar = Toolbar.new()
 	add_child(_toolbar)
-	_toolbar.aids_changed.connect(queue_redraw)
+	_toolbar.aids_changed.connect(_on_aids_changed)
 	_toolbar._buttons[Toolbar.Action.GRID_AID].visibility_changed.connect(queue_redraw)
 	_toolbar.tool_selected.connect(_select_tool)
 	_toolbar.undo_requested.connect(_undo_last_track)
@@ -531,6 +531,11 @@ func _ready() -> void:
 	_toolbar.set_shadows_3d(shadows_3d)
 	if persistence_enabled: set_performance_info(GraphicsSettings.load_performance_info(graphics_settings_path), false)
 	if persistence_enabled: chase_camera = GraphicsSettings.load_chase(graphics_settings_path)
+	if persistence_enabled:
+		var aids := GraphicsSettings.load_building_aids(graphics_settings_path)
+		_toolbar.grid_enabled = aids.grid
+		_toolbar.magnet_enabled = aids.magnet
+		_toolbar.set_tool(_tool)
 	_toolbar.view_requested.connect(set_view_mode)
 	_toolbar.bind_music(_soundscape)
 	_toolbar._music_controls.enabled_requested.connect(_set_music)
@@ -3653,6 +3658,12 @@ func set_chase_camera(value: bool) -> void:
 	chase_camera = value
 	if persistence_enabled: GraphicsSettings.save_chase(graphics_settings_path, value)
 	if view_mode != null: view_mode.apply_chase()
+
+
+func _on_aids_changed() -> void:
+	queue_redraw()
+	if persistence_enabled and GraphicsSettings.save_building_aids(graphics_settings_path, _toolbar.grid_enabled, _toolbar.magnet_enabled) != OK:
+		_toolbar.show_play_notice("Nastavení pomůcek se nepodařilo uložit. Zkuste to znovu.")
 
 
 func set_view_mode(value: int) -> void:
