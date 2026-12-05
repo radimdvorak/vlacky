@@ -123,6 +123,7 @@ if ($PerformanceProbe) {
     Write-Utf8 (Join-Path $stage 'performance_probe.tscn') $probeScene
     if ($View3DProbe) {
         Copy-Item -LiteralPath (Join-Path $projectRoot 'experiments\view3d\tablet_entry.tscn') -Destination (Join-Path $stage 'performance_probe.tscn')
+        $preset = $preset -replace ', experiments/\*', ''
     }
     $preset = $preset.Replace('package/unique_name="cz.vlacky.hra"', 'package/unique_name="cz.vlacky.hra.benchmark"')
     $preset = $preset.Replace('package/name="Vláčky"', 'package/name="Vláčky – měření"')
