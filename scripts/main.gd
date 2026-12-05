@@ -1850,9 +1850,17 @@ func _grid_append(points: PackedVector2Array, target: Vector2) -> void:
 	if points.size() >= 2:
 		var prior := points[-1] - points[-2]
 		var next := target - points[-1]
-		if absf(prior.cross(next)) < 0.01 and prior.dot(next) > 0:
-			points[-1] = target
-			return
+		if absf(prior.cross(next)) < 0.01:
+			if prior.dot(next) > 0:
+				points[-1] = target
+				return
+			if prior.dot(next) < 0:
+				if next.length_squared() < prior.length_squared():
+					points[-1] = target
+					return
+				points.remove_at(points.size() - 1)
+				_grid_append(points, target)
+				return
 	points.append(target)
 
 
@@ -5653,7 +5661,6 @@ func _draw() -> void:
 		var top_left := _screen_to_world(Vector2.ZERO)
 		var bottom_right := _screen_to_world(bounds)
 		var spacing := grid_step
-		while spacing * _camera.zoom.x < 32.0: spacing *= 2.0
 		var fade := clampf((_camera.zoom.x - MIN_ZOOM) / (1.0 - MIN_ZOOM), 0.0, 1.0)
 		var color := Color(0.25, 0.36, 0.24, lerpf(0.08, 0.22, fade))
 		var x := floorf(top_left.x / spacing) * spacing
