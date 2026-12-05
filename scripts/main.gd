@@ -160,6 +160,8 @@ var _aid_magnet_lock: Dictionary = {}
 var _aid_magnet_snap: Dictionary = {}
 var _aid_raw_end := Vector2.ZERO
 var _aid_raw_start := Vector2.ZERO
+## Footpath from the entrance of the new house, garden or playground being placed; empty when none.
+var _aid_entrance_walkway := PackedVector2Array()
 var _road_points := PackedVector2Array()
 var _roads_before: Array = []
 var _forest_before: Array = []
@@ -1807,6 +1809,7 @@ func _remove_carried() -> void:
 
 
 func _cancel_interaction(close_menus := true) -> void:
+	_set_entrance_walkway()
 	if _pending_feature != null and _pending_feature.kind == "playground": _pending_feature.cancel_play()
 	if _vehicle_controls != null: _vehicle_controls.clear()
 	if _placement_preview != null: _placement_preview.clear(true)
@@ -3845,7 +3848,21 @@ func _hand_tunnel_at(pos: Vector2) -> RailFeature:
 	return tunnel
 
 
+## Shows the entrance footpath of a placement, or removes it. It becomes a real footpath only when the object is placed.
+func _set_entrance_walkway(path := PackedVector2Array()) -> void:
+	if path == _aid_entrance_walkway: return
+	_aid_entrance_walkway = path
+	if _walkways != null: _walkways.set_preview(path)
+
+
+## The entrance footpath for the magnet pose of a new house, garden or playground; none when it is not valid or moved.
+func _entrance_for_snap(marker: Dictionary) -> PackedVector2Array:
+	if not _feature_valid or _feature_original != null: return PackedVector2Array()
+	return BuildingAids.entrance_walkway_path(self, _feature_preview, marker)
+
+
 func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
+	_set_entrance_walkway()
 	var kind: String = existing.kind if existing != null else Toolbar.FEATURE_ACTIONS[_tool]
 	_feature_original = existing
 	_feature_resize_side = 0
@@ -3965,10 +3982,12 @@ func _update_feature(pos: Vector2) -> void:
 		_feature_valid = aid.valid
 		_aid_magnet_lock = aid.lock
 		_aid_magnet_snap = aid.marker
+		_set_entrance_walkway(_entrance_for_snap(aid.marker))
 		_snap_hints.queue_redraw()
 		_feature_preview.modulate = Color(1, 1, 1, 0.6) if _feature_valid else Color(1, 0.5, 0.4, 0.5)
 		_feature_preview.refresh()
 		return
+	_set_entrance_walkway()
 	if _aid_hand_carry:
 		_feature_preview.rotation = _aid_base_rotation
 		if not _aid_magnet_snap.is_empty():
@@ -4101,6 +4120,9 @@ func _finish_feature() -> void:
 
 
 func _finish_feature_placement() -> void:
+	var entrance := _aid_entrance_walkway
+	var was_new := _feature_original == null
+	_set_entrance_walkway()
 	# Dropped beside the track, a moved piece simply stays where it was.
 	if not _feature_valid:
 		if is_instance_valid(_feature_preview) and _feature_preview.kind == "depot" and _feature_preview.on_ramp:
@@ -4149,6 +4171,10 @@ func _finish_feature_placement() -> void:
 	if _feature_original.kind == "depot": _refresh_station_stops()
 	if _feature_original.kind in ["bus_stop", "bus_terminal", "pier"]: _feature_original.rebind(_tracks)
 	_update_socket_hints()
+	# The entrance footpath joins the same history step as the object: one Undo removes both.
+	if was_new and not entrance.is_empty():
+		_walkways.paths.append(entrance)
+		_walkways.refresh()
 	_commit_object_action()
 	_landscape.invalidate_clearance()
 	_return_to_hand()
@@ -4168,6 +4194,7 @@ func _finish_feature_placement() -> void:
 
 
 func _cancel_feature() -> void:
+	_set_entrance_walkway()
 	if _lamp_stroke != null:
 		_lamp_stroke.cancel()
 		_lamp_stroke = null
