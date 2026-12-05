@@ -36,6 +36,174 @@ func _escape_construction() -> void:
 			_check(Main.WorldStore.capture(_world) == before and _world._history.size() == depth and _world._drawing == null and not _world._erasing and _world._active_index == -1, "Escape and subsequent release leave geometry, history and input unchanged: " + mode)
 
 
+func _grid_strokes() -> void:
+	var Action = Main.Toolbar.Action
+	for tool in [Action.ROAD, Action.FOREST_ROAD, Action.WALKWAY]:
+		_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+		_world._select_tool(tool)
+		_world._toolbar.grid_enabled = true
+		_mouse(MOUSE_BUTTON_LEFT, true, Vector2(240, 240))
+		_world._toolbar.activate(Action.GRID_AID)
+		_check(_world._aid_stroke_grid and not _world._toolbar.grid_enabled, "Grid mode stays fixed for the active gesture")
+		_motion(Vector2(720, 240), Vector2(480, 0))
+		_motion(Vector2(720, 480), Vector2(0, 240))
+		_motion(Vector2(240, 480), Vector2(-480, 0))
+		_motion(Vector2(240, 240), Vector2(0, -240))
+		var points: PackedVector2Array = _world._walk_points if tool == Action.WALKWAY else _world._road_points
+		_check(points.size() == 5 and points[0] == points[-1], "Grid input retains all corners and closes a loop")
+		_mouse(MOUSE_BUTTON_LEFT, false, Vector2(240, 240))
+		var paths: Array = _world._walkways.paths if tool == Action.WALKWAY else _world._roads.paths
+		_check(not paths.is_empty(), "Grid loop passes the existing planner")
+		if tool == Action.FOREST_ROAD:
+			_check(not _world._roads.forest.is_empty(), "Grid forest road keeps its surface")
+	# The entire movement can round to one grid node even though the raw end touches a path.
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._walkways.paths = [PackedVector2Array([Vector2(415, 150), Vector2(415, 500)])]
+	_world._walkways.refresh()
+	_world._select_tool(Action.WALKWAY)
+	_world._toolbar.grid_enabled = true
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(360, 300))
+	_motion(Vector2(400, 300), Vector2(40, 0))
+	_check(_world._walk_points.size() == 1 and _world._walk_tied.distance_to(Vector2(415, 300)) < 0.1, "Raw join survives movement within one grid cell")
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(400, 300))
+	_check(_world._walkways.paths.size() == 2 and _world._walkways.paths[-1][-1].distance_to(Vector2(415, 300)) < 0.1, "Short path joins existing path within one cell")
+
+	# The finger starts away from a grid node, and returns to its raw start.
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.ROAD)
+	_world._toolbar.grid_enabled = true
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(265, 240))
+	_motion(Vector2(720, 240), Vector2(455, 0))
+	_motion(Vector2(720, 480), Vector2(0, 240))
+	_motion(Vector2(240, 480), Vector2(-480, 0))
+	_motion(Vector2(265, 240), Vector2(25, -240))
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(265, 240))
+	_check(not _world._roads.paths.is_empty() and _world._roads.paths[0][0].distance_to(_world._roads.paths[0][-1]) < 0.1, "Loop returns to raw start away from grid node")
+
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.WALKWAY)
+	_world._toolbar.grid_enabled = true
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(240, 240))
+	_motion(Vector2(720, 240), Vector2(480, 0))
+	_motion(Vector2(720, 480), Vector2(0, 240))
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(720, 480))
+	var walk: PackedVector2Array = _world._walkways.paths[0] if not _world._walkways.paths.is_empty() else PackedVector2Array()
+	_check(walk.size() > 3 and Array(walk).any(func(p): return p.x > 300 and p.x < 600 and absf(p.y - 240) < 1.0) and Array(walk).any(func(p): return p.y > 300 and p.y < 420 and absf(p.x - 720) < 1.0), "Grid footpath retains straight branches after smoothing")
+
+
+func _grid_road_preview() -> void:
+	var Action = Main.Toolbar.Action
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.WALKWAY)
+	_world._toolbar.grid_enabled = true
+	_world._begin_interaction(0, Vector2(327.5, 412.5))
+	for phase in range(1, 29):
+		_world._update_walkway(Vector2(327.5 + phase * 15.0, 412.5 + 30.0 * sin(phase * 0.17)))
+	_check(_world._walk_points.size() == 2 and _world._walk_points[0].y == 360 and _world._walk_points[-1].y == 360, "Footpath stays on one row around a grid boundary")
+	_world._update_walkway(Vector2(747.5, 490))
+	_check(_world._walk_points.size() == 3 and _world._walk_points[-1].y == 480, "Footpath can still turn to the next row")
+	_world._cancel_interaction()
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.ROAD)
+	_world._toolbar.grid_enabled = true
+	_world._begin_interaction(0, Vector2(327.5, 412.5))
+	for phase in range(1, 29):
+		_world._update_road(Vector2(327.5 + phase * 15.0, 412.5 + 30.0 * sin(phase * 0.17)))
+	_check(_world._road_points.size() == 2 and _world._road_points[0].y == 360 and _world._road_points[-1].y == 360, "Shallow movement around a grid boundary stays on one row")
+	_world._update_road(Vector2(747.5, 490))
+	_check(_world._road_points.size() == 3 and _world._road_points[-1].y == 480, "Intentional perpendicular turn still reaches the next row")
+	_check(_world._roads.preview_valid and not _world._roads.preview.is_empty(), "Turn has a valid preview")
+	var preview: PackedVector2Array = _world._roads.preview[0].duplicate()
+	_world._finish_road_stroke()
+	var max_error := 0.0
+	if _world._roads.paths.is_empty(): max_error = INF
+	else:
+		var committed: PackedVector2Array = _world._roads.paths[0]
+		for point in preview:
+			var nearest := INF
+			for i in committed.size() - 1:
+				nearest = minf(nearest, point.distance_to(Geometry2D.get_closest_point_to_segment(point, committed[i], committed[i + 1])))
+			max_error = maxf(max_error, nearest)
+	_check(max_error < 0.002, "Turn commit retains preview geometry within road coordinate rounding")
+	_world._clear_press()
+
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.ROAD)
+	_world._toolbar.grid_enabled = true
+	_world._begin_interaction(0, Vector2(240, 240))
+	_world._update_road(Vector2(720, 240))
+	_world._update_road(Vector2(720, 240))
+	_check(_world._roads.preview_valid, "Repeated road preview starts valid")
+	var building = Main.RailFeature.new()
+	building.kind = "cottage"
+	building.world = _world
+	building.position = Vector2(480, 240)
+	_world.add_child(building)
+	_world._features.append(building)
+	_world._update_road(Vector2(720, 240))
+	_check(not _world._roads.preview_valid and not _world._roads.blockers.is_empty(), "New obstacle invalidates the unchanged road preview")
+	building.position = Vector2(480, 500)
+	_world._update_road(Vector2(720, 240))
+	_check(_world._roads.preview_valid and _world._roads.blockers.is_empty(), "Moving an obstacle clears the invalid preview")
+	_world._cancel_interaction()
+
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._roads.replace([PackedVector2Array([Vector2(720, 100), Vector2(720, 500)])])
+	_world._select_tool(Action.ROAD)
+	_world._toolbar.grid_enabled = true
+	_world._begin_interaction(0, Vector2(360, 240))
+	_world._update_road(Vector2(700, 260))
+	var first: Array = _world._roads.join_marks.duplicate()
+	_world._update_road(Vector2(700, 280))
+	var second: Array = _world._roads.join_marks.duplicate()
+	_check(not first.is_empty() and not second.is_empty() and not first[0].is_equal_approx(second[0]), "Raw motion along a road updates the exact join inside a grid cell")
+	_world._cancel_interaction()
+
+
+func _aid_panel_overlap() -> void:
+	var Action = Main.Toolbar.Action
+	var release := Vector2(850, 550)
+	# A real touch stroke released under the building aids panel (1280x720) still finishes on the map.
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	var panel: Rect2 = _world._toolbar._aid_panel.get_global_rect()
+	_check(_world._toolbar._aid_panel.is_visible_in_tree() and panel.has_point(release), "Road release point lies under the visible aids panel")
+	var roads_before: int = _world._roads.paths.size()
+	_touch(0, true, Vector2(450, 150))
+	_drag(0, Vector2(850, 300))
+	_drag(0, release)
+	_touch(0, false, release)
+	_check(_world._roads.paths.size() == roads_before + 1 and not _world._road_drawing and _world._active_index == -1, "Touch road stroke released under the aids panel is committed")
+	var last: PackedVector2Array = _world._roads.paths[-1] if _world._roads.paths.size() > roads_before else PackedVector2Array()
+	_check(not last.is_empty() and (last[-1].distance_to(release) < 2.0 or last[0].distance_to(release) < 2.0), "Committed touch road ends at the release point under the panel")
+
+	# The same holds for a mouse stroke released under the panel.
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	roads_before = _world._roads.paths.size()
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(450, 150))
+	_motion(Vector2(850, 300), Vector2(400, 150))
+	_motion(release, Vector2(0, 250))
+	_mouse(MOUSE_BUTTON_LEFT, false, release)
+	_check(_world._roads.paths.size() == roads_before + 1 and not _world._road_drawing, "Mouse road stroke released under the aids panel is committed")
+
+	# A press that starts in the gap between aid buttons stays with the panel and never reaches the map.
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	# Road tools show only Grid, so the empty space left of the button is the panel's gap.
+	var gap := Vector2(panel.position.x + 3.0, panel.get_center().y)
+	_check(panel.has_point(gap) and _world._toolbar.action_at(gap) == Action.BLOCKED, "Empty space inside the aids panel is blocked")
+	roads_before = _world._roads.paths.size()
+	_touch(0, true, gap)
+	_drag(0, Vector2(850, 300))
+	_drag(0, release)
+	_touch(0, false, release)
+	_check(_world._roads.paths.size() == roads_before and not _world._road_drawing and _world._active_index == -1, "Touch pressed in the aids gap draws nothing on the map")
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -178,6 +346,9 @@ func _run() -> void:
 	await preload("res://tests/christmas_checks.gd").run(self, _world, _check)
 
 	# Audio běží ve vlastním vlákně; před rychlým ukončením testu necháme doběhnout stop.
+	await _aid_panel_overlap()
+	await _grid_strokes()
+	await _grid_road_preview()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout

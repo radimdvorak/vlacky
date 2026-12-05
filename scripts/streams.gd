@@ -45,6 +45,8 @@ var preview_valid := true
 ## Bumped whenever the water changes, so boats and previews can drop stale caches
 ## without looking at every lake.
 var revision := 0
+## Bumped whenever `_build_index()` rebuilds the spatial water index, including stream preview, lazy `ensure_index()` and legacy bridge water.
+var index_serial := 0
 var lake_stroke := PackedVector2Array()
 var lake_preview := PackedVector2Array()
 var lake_blocker := PackedVector2Array()
@@ -289,6 +291,7 @@ func pond_banks() -> Array:
 
 
 func _build_index() -> void:
+	index_serial += 1
 	_pond_banks_dirty = true
 	_segments.clear()
 	_buckets.clear()

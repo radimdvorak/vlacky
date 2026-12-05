@@ -37,10 +37,35 @@ static func save_performance_info(path: String, enabled: bool) -> Error:
 	return config.save(path)
 
 
+static func load_building_aids(path: String) -> Dictionary:
+	var config := ConfigFile.new()
+	if config.load(path) != OK: return {"grid": false, "magnet": false}
+	var grid = config.get_value("building_aids", "grid", false)
+	var magnet = config.get_value("building_aids", "magnet", false)
+	return {
+		"grid": grid if grid is bool else false,
+		"magnet": magnet if magnet is bool else false,
+	}
+
+
+static func save_building_aids(path: String, grid: bool, magnet: bool) -> Error:
+	var config := ConfigFile.new()
+	var load_error := config.load(path)
+	# A file that exists but cannot be parsed keeps its content; only a missing file starts empty.
+	if load_error != OK and load_error != ERR_FILE_NOT_FOUND: return load_error
+	config.set_value("building_aids", "grid", grid)
+	config.set_value("building_aids", "magnet", magnet)
+	return _save_config(path, config)
+
+
 static func save_shadows(path: String, enabled: bool) -> Error:
 	var config := ConfigFile.new()
 	config.load(path)
 	config.set_value("graphics", "shadows_3d", enabled)
+	return _save_config(path, config)
+
+
+static func _save_config(path: String, config: ConfigFile) -> Error:
 	var temporary := path + ".tmp"
 	var error := config.save(temporary)
 	if error != OK: return error

@@ -68,7 +68,10 @@ var _components := PackedInt32Array()
 var _segment_points := PackedVector2Array()
 var _segment_paths := PackedInt32Array()
 var _segment_index := PackedInt32Array()
+var _segment_starts := PackedFloat32Array()
+var _segment_spans := PackedFloat32Array()
 var _path_segments: Array = []
+var _path_lengths := PackedFloat32Array()
 var _segment_cells_list: Array = []
 var _segment_lake_spans: Array = []
 var _buckets: Dictionary = {}
@@ -284,6 +287,51 @@ func nearest_point_on_paths(point: Vector2, reach: float) -> Vector2:
 	return result
 
 
+## Segment ids stored in spatial buckets intersecting `[low, high]`.
+func candidates(low: Vector2, high: Vector2) -> PackedInt32Array:
+	_ensure_index()
+	var result := PackedInt32Array()
+	if _buckets.is_empty(): return result
+	var cell_low := Vector2i((low.min(high) / BUCKET).floor())
+	var cell_high := Vector2i((low.max(high) / BUCKET).floor())
+	var seen: Dictionary = {}
+	for y in range(cell_low.y, cell_high.y + 1):
+		for x in range(cell_low.x, cell_high.x + 1):
+			for id in _buckets.get(Vector2i(x, y), PackedInt32Array()):
+				if seen.has(id): continue
+				seen[id] = true
+				result.append(id)
+	return result
+
+
+## Whether `bounds` (in `node` local coordinates) overlaps any footpath ribbon.
+func footprint_blocked(node: Node2D, bounds: Rect2) -> bool:
+	_ensure_index()
+	if _buckets.is_empty(): return false
+	var area := bounds.grow(WIDTH * 0.5 + 2.0)
+	var low := Vector2(INF, INF)
+	var high := Vector2(-INF, -INF)
+	for corner in [area.position, Vector2(area.end.x, area.position.y), area.end, Vector2(area.position.x, area.end.y)]:
+		var world_corner := node.to_global(corner)
+		low = low.min(world_corner)
+		high = high.max(world_corner)
+	var center := area.get_center()
+	var half_x := area.size.x * 0.5
+	var half_y := area.size.y * 0.5
+	var cell_low := Vector2i((low / BUCKET).floor())
+	var cell_high := Vector2i((high / BUCKET).floor())
+	var seen: Dictionary = {}
+	for y in range(cell_low.y, cell_high.y + 1):
+		for x in range(cell_low.x, cell_high.x + 1):
+			for id in _buckets.get(Vector2i(x, y), PackedInt32Array()):
+				if seen.has(id): continue
+				seen[id] = true
+				var a := node.to_local(_segment_points[id * 2]) - center
+				var b := node.to_local(_segment_points[id * 2 + 1]) - center
+				if _segment_rect(a, b, half_x, half_y): return true
+	return false
+
+
 ## Whether the centre of a drawn footpath is within `margin` plus half its width.
 func near_walkway(point: Vector2, margin := 0.0) -> bool:
 	_ensure_index()
@@ -377,7 +425,10 @@ func _build_index() -> void:
 	_segment_points = PackedVector2Array()
 	_segment_paths = PackedInt32Array()
 	_segment_index = PackedInt32Array()
+	_segment_starts = PackedFloat32Array()
+	_segment_spans = PackedFloat32Array()
 	_path_segments = []
+	_path_lengths = PackedFloat32Array()
 	_segment_cells_list = []
 	_segment_lake_spans = []
 	_buckets.clear()
@@ -385,15 +436,20 @@ func _build_index() -> void:
 	for path_index in paths.size():
 		var points: PackedVector2Array = paths[path_index]
 		var ids := PackedInt32Array()
+		var offset := 0.0
 		for i in range(1, points.size()):
 			var a := points[i - 1]
 			var b := points[i]
-			if a.distance_squared_to(b) <= EPSILON * EPSILON: continue
+			var span := a.distance_to(b)
+			if span <= EPSILON: continue
 			var id := _segment_paths.size()
 			_segment_points.append(a)
 			_segment_points.append(b)
 			_segment_paths.append(path_index)
 			_segment_index.append(i - 1)
+			_segment_starts.append(offset)
+			_segment_spans.append(span)
+			offset += span
 			ids.append(id)
 			var cells := _segment_cells(a, b)
 			_segment_cells_list.append(cells)
@@ -401,6 +457,7 @@ func _build_index() -> void:
 			for cell in cells:
 				if not _bucket_add(cell, id): break
 		_path_segments.append(ids)
+		_path_lengths.append(offset)
 	_index_built = true
 
 

@@ -46,7 +46,7 @@ signal pause_requested
 signal christmas_requested
 signal audio_settings_requested
 
-enum Action { NONE = -1, TRACK, TRAIN, STATION, ERASE, UNDO, BLOCKED, HOME, REPAIR, REDO, WAGON, PERSON, SWITCH, CROSSING, TUNNEL, BRIDGE, ANIMAL, EVENING, RESET, CONFIRM_RESET, CANCEL_RESET, PASSENGERS, CAT, DOG, TURTLE, DEER, LANDSCAPE, FOREST, FIELD, MEADOW, ENVIRONMENT, SPRING, SUMMER, AUTUMN, WINTER, DAY, AUTO_APPEARANCE, LIGHT_APPEARANCE, DARK_APPEARANCE, COTTAGE, TOWNHOUSE, FARM, SMALL_STATION, RAIL_TOOLS, STREAM, STREAM_ERASE, ROADS, ROAD, ROAD_ERASE, CAR, MUSIC_ON, MUSIC_OFF, WORLD, GENERATE, UPDATE, HAND, CINEMA, PAUSE, RESUME, BUS, BUS_STOP, WEATHER_CLEAR, RAIN, SNOW, FOG, MUSIC, BATTERY, VIEW, VIEW_MAP, VIEW_LANDSCAPE, VIEW_CAB, DIAGNOSTICS, SHADOWS_3D, PARKING, DEPOT, ROCKS, UPLOAD, VIEW_3D, BUS_TERMINAL, PLAYGROUND, LAMP, GARDEN, FOREST_ROAD, PERFORMANCE_INFO, WALKWAYS, WALKWAY, WALKWAY_ERASE, FUEL, LAKE, BOAT, PIER, POND, SIGNS, SIGN_MAIN, SIGN_STOP, SIGN_ERASE, WATER, PLACES, CHRISTMAS, AUDIO }
+enum Action { NONE = -1, TRACK, TRAIN, STATION, ERASE, UNDO, BLOCKED, HOME, REPAIR, REDO, WAGON, PERSON, SWITCH, CROSSING, TUNNEL, BRIDGE, ANIMAL, EVENING, RESET, CONFIRM_RESET, CANCEL_RESET, PASSENGERS, CAT, DOG, TURTLE, DEER, LANDSCAPE, FOREST, FIELD, MEADOW, ENVIRONMENT, SPRING, SUMMER, AUTUMN, WINTER, DAY, AUTO_APPEARANCE, LIGHT_APPEARANCE, DARK_APPEARANCE, COTTAGE, TOWNHOUSE, FARM, SMALL_STATION, RAIL_TOOLS, STREAM, STREAM_ERASE, ROADS, ROAD, ROAD_ERASE, CAR, MUSIC_ON, MUSIC_OFF, WORLD, GENERATE, UPDATE, HAND, CINEMA, PAUSE, RESUME, BUS, BUS_STOP, WEATHER_CLEAR, RAIN, SNOW, FOG, MUSIC, BATTERY, VIEW, VIEW_MAP, VIEW_LANDSCAPE, VIEW_CAB, DIAGNOSTICS, SHADOWS_3D, PARKING, DEPOT, ROCKS, UPLOAD, VIEW_3D, BUS_TERMINAL, PLAYGROUND, LAMP, GARDEN, FOREST_ROAD, PERFORMANCE_INFO, WALKWAYS, WALKWAY, WALKWAY_ERASE, FUEL, LAKE, BOAT, PIER, POND, SIGNS, SIGN_MAIN, SIGN_STOP, SIGN_ERASE, WATER, PLACES, CHRISTMAS, AUDIO, GRID_AID, MAGNET_AID }
 const CHARACTER_ACTIONS := {Action.PERSON: "person", Action.CAT: "cat", Action.DOG: "dog", Action.TURTLE: "turtle", Action.DEER: "deer", Action.ANIMAL: "rabbit"}
 const LANDSCAPE_ACTIONS := {Action.FOREST: "forest", Action.FIELD: "field", Action.MEADOW: "meadow"}
 const WATER_ACTIONS := {Action.STREAM: "stream", Action.LAKE: "lake", Action.STREAM_ERASE: "stream_erase"}
@@ -85,9 +85,11 @@ const PARENT_ACTIONS := [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action
 const HAND_MENU_ACTIONS := {Action.CINEMA: "cinema"}
 ## Quick buttons in the top row: the 2D map and the last used 3D view.
 const VIEW_QUICK := [Action.VIEW_MAP, Action.VIEW_3D]
+const AID_ACTIONS := [Action.GRID_AID, Action.MAGNET_AID]
 ## Hlavní lišta ve čtyřech blocích: ovládání | doprava a cesty | svět a život | historie.
 const TOOLS := [Action.HAND, Action.RAIL_TOOLS, Action.ROADS, Action.SIGNS, Action.WATER, Action.WALKWAYS, Action.PASSENGERS, Action.PLACES, Action.LANDSCAPE, Action.ENVIRONMENT, Action.UNDO, Action.REDO]
 const ICON_ACTIONS := {
+	Action.GRID_AID: "grid_aid", Action.MAGNET_AID: "magnet_aid",
 	Action.MUSIC: "music",
 	Action.WEATHER_CLEAR: "weather_clear", Action.RAIN: "rain", Action.SNOW: "snow", Action.FOG: "fog",
 	Action.PAUSE: "pause", Action.RESUME: "play",
@@ -132,6 +134,11 @@ static func group_of(action: int) -> int:
 	return Action.NONE
 
 
+var grid_enabled := false
+var magnet_enabled := false
+var hand_magnet_visible := false
+signal aids_changed
+
 var _battery_saver := false
 var _shadows_3d := true
 var _performance_info := false
@@ -143,6 +150,7 @@ var _panel: PanelContainer
 var _buttons: Dictionary = {}
 var _tool := Action.HAND
 var _grid: GridContainer
+var _aid_panel: Panel
 var _surface: StyleBoxFlat
 var _ui_scale := 1.0
 var _home: ToolButton
@@ -269,6 +277,19 @@ func _ready() -> void:
 	root.add_child(_music)
 	_music.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_buttons[Action.MUSIC] = _music
+	_aid_panel = Panel.new()
+	_aid_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_aid_panel.add_theme_stylebox_override("panel", _surface)
+	root.add_child(_aid_panel)
+	for aid in AID_ACTIONS:
+		var button := ToolButton.new()
+		button.action = aid
+		button.icon_only = true
+		button.tooltip_text = "Mřížka" if aid == Action.GRID_AID else "Magnet"
+		button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		button.focus_mode = Control.FOCUS_NONE
+		_aid_panel.add_child(button)
+		_buttons[aid] = button
 	_christmas_button = ToolButton.new()
 	_christmas_button.action = Action.CHRISTMAS
 	_christmas_button.icon_only = true
@@ -317,6 +338,7 @@ func _ready() -> void:
 	root.add_child(_zoom_control)
 	_zoom_control.zoom_requested.connect(func(value: float): zoom_requested.emit(value))
 	_zoom_control.reset_requested.connect(func(): zoom_reset_requested.emit())
+	_zoom_control.visibility_changed.connect(_layout_aids)
 	for group in group_keys(): _group_panels[group] = _build_world_panel(root) if group == Action.WORLD else _build_picker(root, GROUP_ROWS[group])
 	_hand_panel = _build_picker(root, [HAND_MENU_ACTIONS.keys()])
 	_build_environment_menu(root)
@@ -329,6 +351,7 @@ func _ready() -> void:
 	set_can_redo(false)
 	get_viewport().size_changed.connect(_layout)
 	_grid.minimum_size_changed.connect(_layout)
+	_grid.sort_children.connect(_layout_aids)
 	_layout()
 
 
@@ -348,6 +371,50 @@ func _draw_transport_band() -> void:
 	var pad := 5.0 * _ui_scale
 	var band := Rect2(first.position - Vector2(pad, pad), Vector2(last.position.x + last.size.x - first.position.x + pad * 2.0, first.size.y + pad * 2.0))
 	_grid.draw_style_box(_band_style, band)
+
+
+func _layout_aids() -> void:
+	var first := AID_ACTIONS.size()
+	var last := -1
+	for slot in AID_ACTIONS.size():
+		if not _buttons[AID_ACTIONS[slot]].visible: continue
+		first = mini(first, slot)
+		last = slot
+	if last < 0:
+		_aid_panel.hide()
+		return
+
+	var viewport_width := get_viewport().get_visible_rect().size.x
+	var history: Rect2 = _buttons[Action.UNDO].get_global_rect().merge(_buttons[Action.REDO].get_global_rect())
+	var padding := 6.0 * _ui_scale
+	var gap := 4.0 * _ui_scale
+	var bottom := _panel.get_global_rect().position.y - gap
+	var top_limit := _reset.get_global_rect().end.y + gap
+	var slot_count := AID_ACTIONS.size()
+	var button_size := minf(48.0 * _ui_scale, bottom - top_limit - 2.0 * padding)
+	button_size = minf(button_size, (viewport_width - 4.0 * padding - (slot_count - 1) * gap) / slot_count)
+	if button_size <= 0.0:
+		_aid_panel.hide()
+		return
+	var stride := button_size + gap
+	var height := button_size + 2.0 * padding
+	var row_width := slot_count * stride - gap + 2.0 * padding
+	var left := clampf(history.get_center().x - row_width * 0.5, padding, viewport_width - padding - row_width)
+	var plate := Rect2(left + first * stride, bottom - height, (last - first) * stride + height, height)
+	if _tool == Action.HAND:
+		# In short windows the drop target can be at the same height as the panel.
+		var drop_area: Rect2 = _remove.get_global_rect().grow(8.0 * _ui_scale)
+		if plate.intersects(drop_area):
+			plate.position.x = minf(drop_area.end.x + gap, viewport_width - padding - plate.size.x)
+	_aid_panel.position = plate.position
+	_aid_panel.size = plate.size
+	for slot in range(first, last + 1):
+		var button: ToolButton = _buttons[AID_ACTIONS[slot]]
+		button.position = Vector2(padding + (slot - first) * stride, padding)
+		button.size = Vector2.ONE * button_size
+		button.queue_redraw()
+	# The temporary zoom controls take precedence if there is only room for one.
+	_aid_panel.visible = not (_zoom_control.is_visible_in_tree() and plate.intersects(_zoom_control.get_global_rect()))
 
 
 func _layout() -> void:
@@ -374,6 +441,7 @@ func _layout() -> void:
 	for action in _buttons:
 		var button: ToolButton = _buttons[action]
 		button.ui_scale = scale
+		if action in AID_ACTIONS: continue
 		var target := button_size
 		if action in TOOLS: target = main_size
 		if group_of(action) != Action.NONE or HAND_MENU_ACTIONS.has(action): target = Vector2(option_width, 52.0 if compact else button_size.y)
@@ -446,6 +514,7 @@ func _layout() -> void:
 	_panel.offset_top = -height - 20 * _ui_scale
 	_panel.offset_bottom = -20 * _ui_scale
 	_panel.set_deferred("size", Vector2(width, height))
+	_layout_aids()
 	for group in _group_panels:
 		var panel: PanelContainer = _group_panels[group]
 		panel.get_theme_stylebox("panel").set_content_margin_all(picker_margin * scale)
@@ -575,10 +644,20 @@ func safe_view_rect() -> Rect2:
 
 
 func contains(screen_pos: Vector2) -> bool:
+	return _contains(screen_pos, true)
+
+
+## Whether a map gesture must be cancelled at this point. The building aids panel floats over the map,
+## so a stroke begun on the map may pass beneath it; every other toolbar part still cancels.
+func blocks_map_gesture(screen_pos: Vector2) -> bool:
+	return _contains(screen_pos, false)
+
+
+func _contains(screen_pos: Vector2, with_aids: bool) -> bool:
 	if environment_menu_open(): return _environment_panel.get_global_rect().has_point(screen_pos) or _buttons[Action.ENVIRONMENT].get_global_rect().has_point(screen_pos)
 	for panel in _group_panels.values():
 		if panel.is_visible_in_tree() and panel.get_global_rect().has_point(screen_pos): return true
-	return reset_pending or (_panel.visible and _panel.get_global_rect().has_point(screen_pos)) or _reset.get_global_rect().has_point(screen_pos) or _view_map.get_global_rect().has_point(screen_pos) or _view_3d.get_global_rect().has_point(screen_pos) or _home.get_global_rect().has_point(screen_pos) or _pause.get_global_rect().has_point(screen_pos) or _music.get_global_rect().has_point(screen_pos) or _music_controls.contains(screen_pos) or _zoom_control.contains(screen_pos) or (_christmas_button.is_visible_in_tree() and _christmas_button.get_global_rect().has_point(screen_pos)) or (hand_menu_open() and _hand_panel.get_global_rect().has_point(screen_pos))
+	return (with_aids and _aid_panel.is_visible_in_tree() and _aid_panel.get_global_rect().has_point(screen_pos)) or reset_pending or (_panel.visible and _panel.get_global_rect().has_point(screen_pos)) or _reset.get_global_rect().has_point(screen_pos) or _view_map.get_global_rect().has_point(screen_pos) or _view_3d.get_global_rect().has_point(screen_pos) or _home.get_global_rect().has_point(screen_pos) or _pause.get_global_rect().has_point(screen_pos) or _music.get_global_rect().has_point(screen_pos) or _music_controls.contains(screen_pos) or _zoom_control.contains(screen_pos) or (_christmas_button.is_visible_in_tree() and _christmas_button.get_global_rect().has_point(screen_pos)) or (hand_menu_open() and _hand_panel.get_global_rect().has_point(screen_pos))
 
 
 ## Only the world menu holds sections that scroll (its ScrollContainer takes no touch of its own).
@@ -622,6 +701,12 @@ func flash_hand() -> void:
 	_hand_flash.tween_property(_buttons[Action.HAND], "arrival", 0.0, 0.7).set_trans(Tween.TRANS_SINE)
 
 
+func set_hand_magnet_visible(value: bool) -> void:
+	if hand_magnet_visible == value: return
+	hand_magnet_visible = value
+	set_tool(_tool)
+
+
 func set_simulation_paused(value: bool) -> void:
 	_simulation_paused = value
 	_pause.icon_action = Action.RESUME if value else Action.PAUSE
@@ -635,6 +720,8 @@ func set_tool(tool: int) -> void:
 	if tool_group != Action.NONE: _group_last[tool_group] = tool
 	for action in _buttons:
 		_buttons[action].selected = action == _tool or (action == Action.EVENING and _evening)
+		if action == Action.GRID_AID: _buttons[action].selected = grid_enabled
+		if action == Action.MAGNET_AID: _buttons[action].selected = magnet_enabled
 		if action == Action.PAUSE: _buttons[action].selected = _simulation_paused
 		if action == Action.VIEW_MAP: _buttons[action].selected = _view_mode == 0
 		if action == Action.VIEW_3D: _buttons[action].selected = _view_mode > 0
@@ -648,6 +735,10 @@ func set_tool(tool: int) -> void:
 		if action == Action.ENVIRONMENT: _buttons[action].selected = environment_menu_open()
 		if action == Action.CHRISTMAS: _buttons[action].selected = _christmas_active
 		_buttons[action].queue_redraw()
+	var aids_visible := _view_mode == 0 and not picker_open() and not reset_pending
+	_buttons[Action.GRID_AID].visible = aids_visible and (_tool in [Action.ROAD, Action.FOREST_ROAD, Action.WALKWAY] or HOUSE_ACTIONS.has(_tool))
+	_buttons[Action.MAGNET_AID].visible = aids_visible and (HOUSE_ACTIONS.has(_tool) or (_tool == Action.HAND and hand_magnet_visible))
+	_layout_aids()
 	for group in group_keys():
 		# The group button keeps its fixed category icon and lights up while its picker or one of its tools is in use.
 		_buttons[group].selected = group_options(group).has(_tool) or group_menu_open(group)
@@ -1014,6 +1105,12 @@ func set_held(action: int) -> void:
 
 
 func activate(action: int) -> void:
+	if action == Action.GRID_AID or action == Action.MAGNET_AID:
+		if action == Action.GRID_AID: grid_enabled = not grid_enabled
+		else: magnet_enabled = not magnet_enabled
+		set_tool(_tool)
+		aids_changed.emit()
+		return
 	if action == Action.MUSIC:
 		var was_open: bool = _music_controls.opened
 		close_menus()
@@ -1295,7 +1392,7 @@ class ToolButton extends Button:
 		if not icon_only and (action in [Action.ENVIRONMENT, Action.HAND] or GROUP_ROWS.has(action)):
 			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE * ui_scale)
 			Icons.draw_icon(self, "chevron", Rect2(bounds.x - 23, 1, 20, 16), ink)
-		var label: String = {Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.EVENING: "Večer", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.UPDATE: "Aktualizace", Action.AUDIO: "Zvuk",Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka", Action.CHRISTMAS: "Vánoce"}[drawn_action if action == Action.PAUSE else action]
+		var label: String = {Action.GRID_AID: "Grid", Action.MAGNET_AID: "Magnet", Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.EVENING: "Večer", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.UPDATE: "Aktualizace", Action.AUDIO: "Zvuk",Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka", Action.CHRISTMAS: "Vánoce"}[drawn_action if action == Action.PAUSE else action]
 		if action == Action.SHADOWS_3D: label = "3D stíny: ano" if selected else "3D stíny: ne"
 		if action == Action.PERFORMANCE_INFO: label = "FPS: ano" if selected else "FPS: ne"
 		if action == Action.UPLOAD: label = "Posílání: ano" if selected else "Posílání: ne"

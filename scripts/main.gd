@@ -37,6 +37,7 @@ const FuelStation := preload("res://scripts/fuel_station.gd")
 const Depot := preload("res://scripts/depot.gd")
 const RockCluster := preload("res://scripts/rock_cluster.gd")
 const HouseRotation := preload("res://scripts/house_rotation.gd")
+const BuildingAids := preload("res://scripts/building_aids.gd")
 var _house_rotation: Node2D
 var _selection_hint: Node2D
 const Atmosphere := preload("res://scripts/atmosphere.gd")
@@ -141,6 +142,22 @@ var _pier_routes := {}
 var _pier_routes_revision := -1
 var _pier_routes_water_revision := -1
 var _road_drawing := false
+var grid_step := 120.0 # World units; capture tools may compare other spacings.
+var _aid_stroke_grid := false
+var _aid_grid_cursor := Vector2.ZERO
+var _aid_feature_grid := false
+var _aid_feature_magnet := false
+var _aid_hand_carry := false
+var _aid_hand_moved := false
+var _aid_press_world := Vector2.ZERO
+var _aid_second_touch_index := -1
+var _aid_second_touch_origin := Vector2.ZERO
+var _aid_second_touch_valid := false
+var _aid_base_rotation := 0.0
+var _aid_magnet_lock: Dictionary = {}
+var _aid_magnet_snap: Dictionary = {}
+var _aid_raw_end := Vector2.ZERO
+var _aid_raw_start := Vector2.ZERO
 var _road_points := PackedVector2Array()
 var _roads_before: Array = []
 var _forest_before: Array = []
@@ -489,6 +506,8 @@ func _ready() -> void:
 	add_child(_clack)
 	_toolbar = Toolbar.new()
 	add_child(_toolbar)
+	_toolbar.aids_changed.connect(_on_aids_changed)
+	_toolbar._buttons[Toolbar.Action.GRID_AID].visibility_changed.connect(queue_redraw)
 	_toolbar.tool_selected.connect(_select_tool)
 	_toolbar.undo_requested.connect(_undo_last_track)
 	_toolbar.return_requested.connect(_return_to_railway)
@@ -512,6 +531,11 @@ func _ready() -> void:
 	_toolbar.set_shadows_3d(shadows_3d)
 	if persistence_enabled: set_performance_info(GraphicsSettings.load_performance_info(graphics_settings_path), false)
 	if persistence_enabled: chase_camera = GraphicsSettings.load_chase(graphics_settings_path)
+	if persistence_enabled:
+		var aids := GraphicsSettings.load_building_aids(graphics_settings_path)
+		_toolbar.grid_enabled = aids.grid
+		_toolbar.magnet_enabled = aids.magnet
+		_toolbar.set_tool(_tool)
 	_toolbar.view_requested.connect(set_view_mode)
 	_toolbar.bind_music(_soundscape)
 	_toolbar._music_controls.enabled_requested.connect(_set_music)
@@ -848,8 +872,22 @@ func _unhandled_input(event: InputEvent) -> void:
 				queue_redraw()
 
 
+func _is_hand_house_drag() -> bool:
+	return _tool == Toolbar.Action.HAND and _feature_preview != null and _feature_preview.is_house() and _aid_hand_carry and _aid_hand_moved
+
+
+func _can_aid_second_touch(index: int, screen_pos: Vector2) -> bool:
+	return _touches.size() == 1 and not _touch_panning and _active_index != -1 and index != _active_index and not _touches.has(index) and _aid_second_touch_index == -1 and _is_hand_house_drag() and _toolbar.action_at(screen_pos) == Toolbar.Action.MAGNET_AID
+
+
 func _touch(event: InputEventScreenTouch) -> void:
 	if event.pressed:
+		if _can_aid_second_touch(event.index, event.position):
+			_aid_second_touch_index = event.index
+			_aid_second_touch_origin = event.position
+			_aid_second_touch_valid = true
+			_toolbar.set_held(Toolbar.Action.MAGNET_AID)
+			return
 		if _touches.is_empty():
 			# SkuteÄŤnĂ˝ dotyk pĹ™ebĂ­rĂˇ ovlĂˇdĂˇnĂ­ od pĹ™Ă­padnĂ©ho rozpracovanĂ©ho vstupu myĹˇĂ­.
 			var unfinished := _active_index != -1 or _mouse_pan_buttons != 0
@@ -866,6 +904,23 @@ func _touch(event: InputEventScreenTouch) -> void:
 		elif not _touch_panning and _mouse_pan_buttons == 0:
 			_begin_interaction(event.index, event.position)
 	else:
+		if event.index == _aid_second_touch_index:
+			_aid_second_touch_index = -1
+			var valid := not event.canceled and _aid_second_touch_valid and _toolbar.action_at(event.position) == Toolbar.Action.MAGNET_AID and _is_hand_house_drag()
+			_aid_second_touch_valid = false
+			_toolbar.set_held(Toolbar.Action.NONE)
+			if valid:
+				_toolbar.activate(Toolbar.Action.MAGNET_AID)
+				_aid_feature_magnet = _toolbar.magnet_enabled
+				_aid_magnet_lock = {}
+				if not _aid_magnet_snap.is_empty():
+					_aid_magnet_snap = {}
+					_snap_hints.queue_redraw()
+				if _touches.has(_active_index):
+					_update_feature(_screen_to_world(_touches[_active_index]))
+				else:
+					_snap_hints.queue_redraw()
+			return
 		if not _touches.has(event.index):
 			return
 		if not _touch_panning:
@@ -879,6 +934,11 @@ func _touch(event: InputEventScreenTouch) -> void:
 
 
 func _touch_drag(event: InputEventScreenDrag) -> void:
+	if event.index == _aid_second_touch_index:
+		if _aid_second_touch_valid and (event.position.distance_to(_aid_second_touch_origin) > TAP_SLOP or _toolbar.action_at(event.position) != Toolbar.Action.MAGNET_AID):
+			_aid_second_touch_valid = false
+			_toolbar.set_held(Toolbar.Action.NONE)
+		return
 	if not _touches.has(event.index):
 		return
 	_touches[event.index] = event.position
@@ -1022,6 +1082,10 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		return
 	if Toolbar.ROAD_ACTIONS.has(_tool):
 		_road_drawing = true
+		_aid_stroke_grid = _toolbar.grid_enabled and _tool != Toolbar.Action.ROAD_ERASE
+		_aid_raw_end = world_pos
+		_aid_raw_start = world_pos
+		if _aid_stroke_grid: _aid_grid_cursor = _grid_point(world_pos)
 		_roads_before = _roads.paths.duplicate()
 		_forest_before = _roads.forest.duplicate()
 		_signs_before = _roads.signs.duplicate(true)
@@ -1029,16 +1093,22 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		_road_overflow = false
 		_road_start_end = _roads.free_end(world_pos, _road_end_radius()) if _tool != Toolbar.Action.ROAD_ERASE else {}
 		_road_points = PackedVector2Array([_road_start_end.position if not _road_start_end.is_empty() else _roads.snap(world_pos, maxf(34, _screen_radius(24)))])
+		if _aid_stroke_grid and _road_start_end.is_empty() and _road_points[0].is_equal_approx(world_pos) and not _roads.network.near(world_pos, 0.5, -1, _roads.paths.size()) and _roads._crossing_snap(world_pos, 0.5).is_empty():
+			_road_points[0] = _grid_point(world_pos)
 		_roads.targeted_ends = [] if _road_start_end.is_empty() else [_road_start_end]
 		if _tool == Toolbar.Action.ROAD_ERASE: _update_road(world_pos)
 		else: _roads.set_preview([])
 		return
 	if Toolbar.WALK_ACTIONS.has(_tool):
 		_walking_draw = true
+		_aid_stroke_grid = _toolbar.grid_enabled and _tool == Toolbar.Action.WALKWAY
+		if _aid_stroke_grid: _aid_grid_cursor = _grid_point(world_pos)
+		_aid_raw_end = world_pos
+		_aid_raw_start = world_pos
 		_walks_before = _walkways.paths.duplicate()
 		_walk_last = world_pos
 		var info := _walk_snap_info(world_pos)
-		_walk_points = PackedVector2Array([info["point"]])
+		_walk_points = PackedVector2Array([_grid_point(world_pos) if _aid_stroke_grid and not info["snapped"] else info["point"]])
 		_walk_tied = info["point"]
 		_walk_erase_changed = false
 		if _tool == Toolbar.Action.WALKWAY_ERASE: _update_walkway(world_pos)
@@ -1191,7 +1261,8 @@ func _move_interaction(index: int, screen_pos: Vector2) -> void:
 			_ui_action = Toolbar.Action.BLOCKED
 			_toolbar.set_held(Toolbar.Action.NONE)
 		return
-	if _toolbar.contains(screen_pos):
+	# The aids panel floats over the map: a stroke begun there passes beneath it instead of cancelling.
+	if _toolbar.blocks_map_gesture(screen_pos):
 		_cancel_interaction()
 		return
 	if _tool == Toolbar.Action.TRACK and (_pressed_train != null or _pressed_car != null) and screen_pos.distance_to(_press_origin) > TAP_SLOP:
@@ -1268,6 +1339,8 @@ func _move_interaction(index: int, screen_pos: Vector2) -> void:
 			var house := _pressed_house
 			_pressed_house = null
 			_begin_feature(_screen_to_world(_press_origin), house)
+			_aid_hand_moved = true
+			if _aid_hand_carry: _toolbar.set_hand_magnet_visible(true)
 			_update_feature(_screen_to_world(screen_pos))
 	elif _pressed_garden != null:
 		if screen_pos.distance_to(_press_origin) > TAP_SLOP:
@@ -1279,6 +1352,9 @@ func _move_interaction(index: int, screen_pos: Vector2) -> void:
 		if _pending_feature.kind == "playground": _pending_feature.drag_play(_screen_to_world(screen_pos))
 		elif screen_pos.distance_to(_press_origin) > TAP_SLOP: _pending_feature = null
 	elif _feature_preview != null:
+		if _aid_hand_carry and not _aid_hand_moved and screen_pos.distance_to(_press_origin) > TAP_SLOP:
+			_aid_hand_moved = true
+			_toolbar.set_hand_magnet_visible(true)
 		_update_feature(_screen_to_world(screen_pos))
 	elif _wagon_drag != null:
 		_wagon_drag.position = _screen_to_world(screen_pos)
@@ -1376,7 +1452,7 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 				return
 			_toolbar.activate(action)
 			return
-	elif _toolbar.contains(screen_pos):
+	elif _toolbar.blocks_map_gesture(screen_pos):
 		_cancel_interaction()
 		return
 	elif _house_rotation.rotating:
@@ -1448,6 +1524,8 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 			_commit_object_action()
 		else:
 			_begin_feature(_screen_to_world(_press_origin), house)
+			if screen_pos.distance_to(_press_origin) > TAP_SLOP:
+				_aid_hand_moved = true
 			_update_feature(_screen_to_world(screen_pos))
 			_finish_feature()
 	elif _pressed_snowman != null:
@@ -1820,12 +1898,60 @@ func _cancel_interaction(close_menus := true) -> void:
 
 # --- PĹ™enĂˇĹˇenĂ­ nĂˇkladu --------------------------------------------------------
 
+func _grid_point(point: Vector2) -> Vector2:
+	return (point / grid_step).round() * grid_step
+
+
+## Keep direction changes while collapsing long straight runs, including sparse input.
+func _grid_append(points: PackedVector2Array, target: Vector2) -> void:
+	if points.is_empty() or points[-1].is_equal_approx(target): return
+	var from := points[-1]
+	var delta := target - from
+	if not is_zero_approx(delta.x) and not is_zero_approx(delta.y):
+		var elbow := Vector2(target.x, from.y) if absf(delta.x) >= absf(delta.y) else Vector2(from.x, target.y)
+		_grid_append(points, elbow)
+	if points.size() >= 2:
+		var prior := points[-1] - points[-2]
+		var next := target - points[-1]
+		if absf(prior.cross(next)) < 0.01:
+			if prior.dot(next) > 0:
+				points[-1] = target
+				return
+			if prior.dot(next) < 0:
+				if next.length_squared() < prior.length_squared():
+					points[-1] = target
+					return
+				points.remove_at(points.size() - 1)
+				_grid_append(points, target)
+				return
+	points.append(target)
+
+
+## A nearby off-grid connection must not double back through the rounded tip.
+func _grid_connect_end(points: PackedVector2Array, target: Vector2) -> void:
+	while points.size() > 1 and (target - points[-1]).dot(points[-1] - points[-2]) < 0.0:
+		points.remove_at(points.size() - 1)
+	_grid_append(points, target)
+
+
+## Avoid changing rows on small movements around a cell boundary.
+func _aid_grid_target(point: Vector2) -> Vector2:
+	var threshold := grid_step * 0.7 # Half a cell plus 20% hysteresis.
+	if absf(point.x - _aid_grid_cursor.x) > threshold: _aid_grid_cursor.x = roundf(point.x / grid_step) * grid_step
+	if absf(point.y - _aid_grid_cursor.y) > threshold: _aid_grid_cursor.y = roundf(point.y / grid_step) * grid_step
+	return _aid_grid_cursor
+
+
 func _update_road(point: Vector2) -> void:
 	if _tool == Toolbar.Action.ROAD_ERASE:
 		_roads.erase(_road_last, point, maxf(64, _screen_radius(24)))
 		_road_last = point
 		return
-	if _road_points[-1].distance_to(point) >= 8:
+	_aid_raw_end = point
+	if _aid_stroke_grid:
+		_grid_append(_road_points, _aid_grid_target(point))
+		if _road_points.size() >= Roads.MAX_POINTS: _road_overflow = true
+	elif _road_points[-1].distance_to(point) >= 8:
 		if _road_points.size() >= Roads.MAX_POINTS: _road_overflow = true
 		else: _road_points.append(point)
 	var pieces := _road_plan(false)
@@ -1845,14 +1971,17 @@ func _road_plan(_final: bool) -> Array:
 	var points := _road_points.duplicate()
 	var start: Dictionary = _road_start_end
 	var end: Dictionary = {}
-	var closed := points.size() > 3 and Streams.length(points) > 200 and points[-1].distance_to(points[0]) < _screen_radius(18)
+	var raw_end := _aid_raw_end if _aid_stroke_grid else points[-1]
+	var closed := points.size() > 3 and Streams.length(points) > 200 and raw_end.distance_to(_aid_raw_start if _aid_stroke_grid else points[0]) < _screen_radius(18)
 	if closed:
 		start = {}
 		points[-1] = points[0]
-	elif points.size() >= 2:
-		end = _roads.free_end(points[-1], _road_end_radius(), start)
-		if not end.is_empty(): points[-1] = end.position
-		else: points[-1] = _roads.snap(points[-1], radius)
+	elif points.size() >= 2 or _aid_stroke_grid:
+		end = _roads.free_end(raw_end, _road_end_radius(), start)
+		var tied: Vector2 = end.position if not end.is_empty() else _roads.snap(raw_end, radius)
+		if _aid_stroke_grid:
+			if not tied.is_equal_approx(raw_end) or _roads.network.near(tied, 0.5, -1, _roads.paths.size()) or not _roads._crossing_snap(tied, 0.5).is_empty(): _grid_connect_end(points, tied)
+		else: points[-1] = tied
 	var pieces: Array = _roads.plan(_roads.connect_crossings(points, radius), start, end, closed)
 	var targeted: Array = [start] if not start.is_empty() else []
 	var marks: Array = []
@@ -2648,8 +2777,18 @@ func _walk_snap(point: Vector2) -> Vector2:
 ## The drawn points with the last one moved to `end` (the snapped end).
 func _walk_with_end(end: Vector2) -> PackedVector2Array:
 	var points := _walk_points.duplicate()
-	points[points.size() - 1] = end
+	if _aid_stroke_grid:
+		_grid_connect_end(points, end)
+	else: points[points.size() - 1] = end
 	return points
+
+
+func _walk_shaped(end: Vector2) -> PackedVector2Array:
+	var points := _walk_with_end(end)
+	if _aid_stroke_grid and points.size() >= 3:
+		var step := maxf(8.0, Walkways.length(points) / float(Walkways.MAX_POINTS - 2))
+		points = Track._resample(points, step)
+	return Track._smooth(points, 2, false)
 
 
 func _update_walkway(point: Vector2) -> void:
@@ -2657,12 +2796,15 @@ func _update_walkway(point: Vector2) -> void:
 		if _walkways.erase(_walk_last, point, maxf(30, _screen_radius(22)), false): _walk_erase_changed = true
 		_walk_last = point
 		return
-	if _walk_points[-1].distance_to(point) >= 8 and _walk_points.size() < Walkways.MAX_POINTS: _walk_points.append(point)
+	_aid_raw_end = point
+	if _aid_stroke_grid:
+		if _walk_points.size() < Walkways.MAX_POINTS - 2: _grid_append(_walk_points, _aid_grid_target(point))
+	elif _walk_points[-1].distance_to(point) >= 8 and _walk_points.size() < Walkways.MAX_POINTS: _walk_points.append(point)
 	var info := _walk_snap_info(point)
-	var tied: Vector2 = info["point"]
+	var tied: Vector2 = info["point"] if info["snapped"] or not _aid_stroke_grid else _walk_points[-1]
 	_walk_tied = tied
 	_walkways.set_anchors(_walk_anchors(), tied if info["snapped"] else Vector2.INF)
-	var shaped := Track._smooth(_walk_with_end(tied), 2, false)
+	var shaped := _walk_shaped(tied)
 	_walkways.set_preview(shaped, _walkways.can_add(shaped) and not _walkways.crosses_lake(shaped) and not _deck_crosses_pond(shaped, "walk"))
 
 
@@ -2680,7 +2822,7 @@ func _finish_walkway_stroke() -> void:
 	var over_pond := false
 	if _tool == Toolbar.Action.WALKWAY:
 		var end := _walk_tied if _walk_tied.is_finite() else _walk_snap(_walk_points[-1])
-		var shaped := Track._smooth(_walk_with_end(end), 2, false)
+		var shaped := _walk_shaped(end)
 		over_lake = _walkways.crosses_lake(shaped)
 		over_pond = _deck_crosses_pond(shaped, "walk")
 		valid = _walkways.can_add(shaped) and not over_lake and not over_pond
@@ -3521,6 +3663,12 @@ func set_chase_camera(value: bool) -> void:
 	if view_mode != null: view_mode.apply_chase()
 
 
+func _on_aids_changed() -> void:
+	queue_redraw()
+	if persistence_enabled and GraphicsSettings.save_building_aids(graphics_settings_path, _toolbar.grid_enabled, _toolbar.magnet_enabled) != OK:
+		_toolbar.show_play_notice("Nastavení pomůcek se nepodařilo uložit. Zkuste to znovu.")
+
+
 func set_view_mode(value: int) -> void:
 	if view_mode == null:
 		if value == ViewMode.MAP: return
@@ -3723,6 +3871,14 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 	_feature_preview.kind = kind
 	_feature_preview.world = self
 	_feature_preview.preview = true
+	var house_tool: bool = _feature_preview.is_house() and Toolbar.HOUSE_ACTIONS.has(_tool)
+	_aid_press_world = pos
+	_aid_hand_carry = _tool == Toolbar.Action.HAND and _feature_preview.is_house() and _feature_original != null
+	_aid_hand_moved = false
+	_aid_feature_grid = house_tool and _toolbar.grid_enabled
+	_aid_feature_magnet = (house_tool or _aid_hand_carry) and _toolbar.magnet_enabled
+	_aid_magnet_lock = {}
+	_aid_magnet_snap = {}
 	if kind == "bridge": _feature_preview.creates_water = false
 	if _feature_original != null:
 		_feature_original.modulate.a = 0.35
@@ -3732,6 +3888,11 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 		_feature_preview.dock_offset = _feature_original.dock_offset
 		if _feature_original.kind == kind: _feature_preview.creates_water = _feature_original.creates_water
 	elif kind == "bridge": _bridge_anchor = _point_on_track(pos)
+	if house_tool or _aid_hand_carry:
+		_aid_base_rotation = roundf(_feature_preview.rotation / (PI * 0.5)) * (PI * 0.5) if _aid_feature_grid else _feature_preview.rotation
+		_feature_preview.rotation = _aid_base_rotation
+	else:
+		_aid_base_rotation = 0.0
 	# Moving keeps the grabbed spot under the finger instead of jumping to it.
 	_feature_grab = _feature_original.position - pos if _feature_original != null else Vector2.ZERO
 	if kind == "crossing" and _feature_original != null and _feature_original.kind == "bridge":
@@ -3758,7 +3919,40 @@ func _update_feature(pos: Vector2) -> void:
 	if _feature_original == null and _feature_preview.kind == "bridge" and not _bridge_anchor.is_empty() and pos.distance_to(_bridge_anchor.position) > _screen_radius(TAP_SLOP):
 		_stretch_bridge(pos)
 		return
+	if _aid_hand_carry:
+		if not _aid_hand_moved and _active_index == -1 and pos.distance_to(_aid_press_world) > _screen_radius(TAP_SLOP):
+			_aid_hand_moved = true
+			_toolbar.set_hand_magnet_visible(true)
+		if not _aid_hand_moved:
+			_feature_preview.transform = _feature_original.transform
+			_feature_valid = true
+			_aid_magnet_lock = {}
+			if not _aid_magnet_snap.is_empty():
+				_aid_magnet_snap = {}
+			_snap_hints.queue_redraw()
+			_feature_preview.modulate = Color(1, 1, 1, 0.6)
+			_feature_preview.refresh()
+			return
 	pos += _feature_grab
+	if _aid_feature_magnet:
+		var aid := BuildingAids.solve_house_magnet(self, _feature_preview, pos, _aid_feature_grid, grid_step, _aid_base_rotation, _aid_magnet_lock)
+		_feature_preview.position = aid.position
+		_feature_preview.rotation = aid.rotation
+		_feature_valid = aid.valid
+		_aid_magnet_lock = aid.lock
+		_aid_magnet_snap = aid.marker
+		_snap_hints.queue_redraw()
+		_feature_preview.modulate = Color(1, 1, 1, 0.6) if _feature_valid else Color(1, 0.5, 0.4, 0.5)
+		_feature_preview.refresh()
+		return
+	if _aid_hand_carry:
+		_feature_preview.rotation = _aid_base_rotation
+		if not _aid_magnet_snap.is_empty():
+			_aid_magnet_snap = {}
+			_snap_hints.queue_redraw()
+	if _aid_feature_grid:
+		pos = _grid_point(pos)
+		_feature_preview.rotation = _aid_base_rotation
 	_feature_preview.position = pos
 	if _feature_preview.kind in ["bus_stop", "parking", "fuel", "depot", "bus_terminal", "pier"]:
 		_feature_valid = _feature_preview.place_near(pos)
@@ -3768,7 +3962,10 @@ func _update_feature(pos: Vector2) -> void:
 	elif _feature_preview.kind in ["rocks", "playground", "garden"]:
 		_feature_valid = _feature_preview.can_place()
 	elif _feature_preview.can_rotate():
-		_feature_valid = not _streams.footprint_wet(_feature_preview, _feature_preview.placement_footprint()) and not _roads.footprint_blocked(_feature_preview, _feature_preview.placement_footprint())
+		if _aid_feature_grid:
+			_feature_valid = BuildingAids.house_placement_valid(self, _feature_preview, true)
+		else:
+			_feature_valid = not _streams.footprint_wet(_feature_preview, _feature_preview.placement_footprint()) and not _roads.footprint_blocked(_feature_preview, _feature_preview.placement_footprint())
 	if _feature_preview.kind not in ["animal", "bus_stop", "parking", "fuel", "depot", "bus_terminal", "pier"] and not _feature_preview.can_rotate():
 		var snap := _point_on_track(pos)
 		_feature_valid = not snap.is_empty()
@@ -3927,6 +4124,16 @@ func _finish_feature_placement() -> void:
 	_landscape.invalidate_clearance()
 	_return_to_hand()
 	_streams.refresh()
+	_aid_feature_grid = false
+	_aid_feature_magnet = false
+	_aid_hand_carry = false
+	_aid_hand_moved = false
+	_aid_second_touch_valid = false
+	_toolbar.set_hand_magnet_visible(false)
+	_aid_magnet_lock = {}
+	if not _aid_magnet_snap.is_empty():
+		_aid_magnet_snap = {}
+		_snap_hints.queue_redraw()
 	if _feature_original.can_rotate(): _house_rotation.select_house(_feature_original)
 	if _feature_original.kind in ["bus_stop", "bus_terminal"]: _traffic.adopt_network()
 
@@ -3945,6 +4152,17 @@ func _cancel_feature() -> void:
 	_feature_valid = false
 	_feature_resize_side = 0
 	_feature_grab = Vector2.ZERO
+	_aid_feature_grid = false
+	_aid_feature_magnet = false
+	_aid_hand_carry = false
+	_aid_hand_moved = false
+	_aid_second_touch_valid = false
+	if _toolbar != null: _toolbar.set_hand_magnet_visible(false)
+	_aid_base_rotation = 0.0
+	_aid_magnet_lock = {}
+	if not _aid_magnet_snap.is_empty():
+		_aid_magnet_snap = {}
+		_snap_hints.queue_redraw()
 	_bridge_anchor = {}
 	_update_socket_hints()
 
@@ -4531,6 +4749,8 @@ func _notification(what: int) -> void:
 		_toolbar._music_controls.dismiss()
 		if _toolbar != null: _toolbar.cancel_reset()
 		_touches.clear()
+		_aid_second_touch_index = -1
+		_aid_second_touch_valid = false
 		_touch_panning = false
 		_toolbar._zoom_control.set_gesture_active(false)
 		_mouse_pan_buttons = 0
@@ -5077,6 +5297,7 @@ func _select_tool(tool: int) -> void:
 	_hover_endpoint = {}
 	queue_redraw()
 	_toolbar.set_tool(tool)
+	queue_redraw()
 
 
 func _begin_train_drag() -> void:
@@ -5573,6 +5794,21 @@ func _create_junction(point: Dictionary, branch: Track, offset: float, direction
 # --- PozadĂ­: louka s trsy trĂˇvy a kytiÄŤkami ------------------------------------
 
 func _draw() -> void:
+	if _toolbar != null and _toolbar.grid_enabled and _toolbar._buttons[Toolbar.Action.GRID_AID].is_visible_in_tree() and not _cinema:
+		var bounds := get_viewport_rect().size
+		var top_left := _screen_to_world(Vector2.ZERO)
+		var bottom_right := _screen_to_world(bounds)
+		var spacing := grid_step
+		var fade := clampf((_camera.zoom.x - MIN_ZOOM) / (1.0 - MIN_ZOOM), 0.0, 1.0)
+		var color := Color(0.25, 0.36, 0.24, lerpf(0.08, 0.22, fade))
+		var x := floorf(top_left.x / spacing) * spacing
+		while x <= bottom_right.x:
+			draw_line(Vector2(x, top_left.y), Vector2(x, bottom_right.y), color, _screen_radius(1.0))
+			x += spacing
+		var y := floorf(top_left.y / spacing) * spacing
+		while y <= bottom_right.y:
+			draw_line(Vector2(top_left.x, y), Vector2(bottom_right.x, y), color, _screen_radius(1.0))
+			y += spacing
 	if _painting:
 		draw_circle(_paint_last, Landscape.BRUSH_RADIUS, Color(1, 0.96, 0.8, 0.12))
 		draw_arc(_paint_last, Landscape.BRUSH_RADIUS, 0, TAU, 48, Color(0.31, 0.48, 0.29, 0.6), _screen_radius(2), true)
@@ -5586,6 +5822,8 @@ func _drawing_plain_track() -> bool:
 
 
 func _draw_snap_hints() -> void:
+	if not _aid_magnet_snap.is_empty() and _feature_preview != null and not _cinema:
+		BuildingAids.draw_magnet_hint(_snap_hints, _aid_magnet_snap, _screen_radius(1.0))
 	if not _drawing_plain_track(): return
 	var marked: Array = []
 	for snap in [_snap_start, _snap_end, _snap_mid, _repair_start if _branching else {}]:

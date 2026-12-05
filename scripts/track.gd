@@ -23,6 +23,8 @@ var preview_end := Vector2.ZERO
 var has_preview_end := false
 var shaped := PackedVector2Array()  # Náhled vytvarované odbočky během kreslení.
 var sources: Array = []  # Runtime lineage for graph ports across join/erase undo.
+var _baked_bounds := Rect2()
+var _has_baked_bounds := false
 
 
 func add_point(p: Vector2) -> void:
@@ -68,6 +70,13 @@ func use_curve(value: Curve2D, cyclic: bool) -> void:
 	has_preview_end = false
 	shaped = PackedVector2Array()
 	points = curve.get_baked_points()
+	_has_baked_bounds = not points.is_empty()
+	if _has_baked_bounds:
+		var box := Rect2(points[0], Vector2.ZERO)
+		for p in points: box = box.expand(p)
+		_baked_bounds = box
+	else:
+		_baked_bounds = Rect2()
 	queue_redraw()
 
 

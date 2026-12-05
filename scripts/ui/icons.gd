@@ -2,6 +2,8 @@ extends RefCounted
 ## Shared monochrome SVG catalog. Import once, tint when drawing.
 ## Add artwork under assets/icons/custom or its licensed vendor directory.
 const TEXTURES := {
+	"grid_aid": preload("res://assets/icons/custom/grid-aid.svg"),
+	"magnet_aid": preload("res://assets/icons/custom/magnet-aid.svg"),
 	"weather_clear": preload("res://assets/icons/tabler/cloud.svg"),
 	"rain": preload("res://assets/icons/tabler/cloud-rain.svg"),
 	"snow": preload("res://assets/icons/tabler/cloud-snow.svg"),

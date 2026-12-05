@@ -10,6 +10,500 @@ var _checks := 0
 var _failures := 0
 
 
+func _building_aids() -> void:
+	var toolbar = _world._toolbar
+	_check(not toolbar.grid_enabled and not toolbar.magnet_enabled, "Building aids start off independently")
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_check(toolbar._buttons[Action.GRID_AID].is_visible_in_tree() and not toolbar._buttons[Action.MAGNET_AID].is_visible_in_tree(), "Only supported aid appears for roads")
+	var pos: Vector2 = toolbar._buttons[Action.GRID_AID].get_global_rect().get_center()
+	_touch(0, true, pos)
+	_touch(0, false, pos)
+	_check(toolbar.grid_enabled and not toolbar.magnet_enabled and not _world._road_drawing, "Touch toggles grid without drawing")
+	var points := PackedVector2Array([Vector2(120, 120)])
+	_world._grid_append(points, Vector2(480, 360))
+	_check(points.size() == 3 and points[1] == Vector2(480, 120), "Sparse diagonal input creates an orthogonal corner")
+	_world._grid_append(points, Vector2(480, 480))
+	_check(points.size() == 3 and points[-1] == Vector2(480, 480), "Straight continuation stays compact")
+	var retraced := PackedVector2Array([Vector2(120, 120), Vector2(480, 120)])
+	_world._grid_append(retraced, Vector2(360, 120))
+	_check(retraced == PackedVector2Array([Vector2(120, 120), Vector2(360, 120)]), "Reversing along a segment trims the retraced portion")
+	_world._grid_append(retraced, Vector2(120, 120))
+	_check(retraced == PackedVector2Array([Vector2(120, 120)]), "Returning to previous corner removes the segment")
+	_world._grid_append(retraced, Vector2(120, 360))
+	_check(retraced == PackedVector2Array([Vector2(120, 120), Vector2(120, 360)]), "Drawing after a retrace keeps the new direction")
+	var joining := PackedVector2Array([Vector2(120, 120), Vector2(480, 120)])
+	_world._grid_connect_end(joining, Vector2(450, 155))
+	_check(joining[-1] == Vector2(450, 155) and joining.size() == 3 and joining[1] == Vector2(450, 120), "Off-grid connection does not double back from rounded tip")
+	toolbar.activate(Action.ROADS)
+	_check(not toolbar._buttons[Action.GRID_AID].visible, "Picker hides contextual aid")
+	toolbar.close_menus()
+	toolbar.set_view(1)
+	_check(not toolbar._buttons[Action.GRID_AID].visible, "3D view hides contextual aid")
+	toolbar.set_view(0)
+	toolbar.activate(Action.GRID_AID)
+	_world._select_tool(Action.TRACK)
+
+
+func _grid_houses() -> void:
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	for entry in [[Action.COTTAGE, Vector2(321, 267)], [Action.TOWNHOUSE, Vector2(561, 267)], [Action.FARM, Vector2(801, 267)]]:
+		var action: int = entry[0]
+		var raw: Vector2 = entry[1]
+		_world._select_tool(action)
+		_world._toolbar.grid_enabled = true
+		_world._toolbar.set_tool(action)
+		_check(_world._toolbar._buttons[Action.GRID_AID].visible, "Grid button appears for each house tool")
+		_world._begin_feature(raw)
+		var preview = _world._feature_preview
+		var expected: Vector2 = _world._grid_point(raw)
+		_check(preview.is_house() and preview.position == expected and is_zero_approx(preview.rotation) and _world._feature_valid, "House grid preview uses a valid node and base orientation")
+		_world._finish_feature()
+		_check(_world._features.has(preview) and preview.position == expected, "House commit keeps preview transform")
+		_world._clear_press()
+	var house = _world._features[0]
+	house.rotation = 0.9
+	_world._select_tool(Action.COTTAGE)
+	_world._begin_feature(house.position, house)
+	_world._update_feature(Vector2(350, 410))
+	var moved: Transform2D = _world._feature_preview.transform
+	_check(is_equal_approx(moved.get_rotation(), PI * 0.5) and moved.origin == Vector2(360, 360) and _world._feature_valid, "House move rounds to quarter turn and grid")
+	_world._finish_feature()
+	_check(house.transform.is_equal_approx(moved), "Moved house commits the preview transform")
+	_world._clear_press()
+	var handle = _world._house_rotation
+	handle.select_house(house)
+	var grip: Vector2 = house.position + Vector2(0, -100)
+	handle.begin(grip)
+	handle.finish(grip)
+	_check(is_equal_approx(house.rotation, 3.0 * PI / 4.0), "Rotation handle still turns a grid-placed house by 45 degrees")
+	handle.begin(grip)
+	handle.finish(house.position + Vector2(0, -100).rotated(0.3))
+	_check(is_equal_approx(house.rotation, 3.0 * PI / 4.0 + 0.3), "Rotation handle still allows a free angle")
+	_world._select_tool(Action.FARM)
+	_world._begin_feature(Vector2(385, 365))
+	_check(_world._feature_preview.position == house.position and not _world._feature_valid, "Occupied node shows invalid house preview")
+	var count: int = _world._features.size()
+	_world._finish_feature()
+	_check(_world._features.size() == count, "Occupied node cannot be committed")
+	_world._clear_press()
+	_world._toolbar.grid_enabled = false
+	_world._select_tool(Action.FARM)
+	_world._begin_feature(Vector2(385, 365))
+	_check(_world._feature_preview.position == Vector2(385, 365) and _world._feature_valid, "Free placement keeps position and existing overlap behavior")
+	_world._clear_press()
+	_world._toolbar.grid_enabled = true
+	_world._select_tool(Action.HAND)
+	_world._begin_feature(house.position, house)
+	_world._update_feature(Vector2(407, 419))
+	_check(_world._feature_preview.position == Vector2(407, 419) and is_equal_approx(_world._feature_preview.rotation, house.rotation), "Hand move ignores grid")
+	_world._clear_press()
+	_world._select_tool(Action.GARDEN)
+	_world._begin_feature(Vector2(905, 420))
+	_check(not _world._feature_preview.is_house() and _world._feature_preview.position == Vector2(905, 420), "Other rotatable objects do not snap to the house grid")
+	_world._clear_press()
+
+
+func _magnet_houses() -> void:
+	# 1. Toolbar visibility & independence + off-grid rotated footprint overlap in Grid-only.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._select_tool(Action.COTTAGE)
+	await process_frame
+	var toolbar = _world._toolbar
+	_check(toolbar._buttons[Action.GRID_AID].is_visible_in_tree() and toolbar._buttons[Action.MAGNET_AID].is_visible_in_tree(), "Both Grid and Magnet buttons appear for house tools")
+	_check(not toolbar.grid_enabled and not toolbar.magnet_enabled, "Both aids start off")
+	var mag_pos: Vector2 = toolbar._buttons[Action.MAGNET_AID].get_global_rect().get_center()
+	_touch(0, true, mag_pos)
+	_touch(0, false, mag_pos)
+	_check(toolbar.magnet_enabled and not toolbar.grid_enabled and _world._features.is_empty(), "Touch toggles Magnet independently without placing a house")
+	toolbar.activate(Action.PLACES)
+	_check(not toolbar._buttons[Action.MAGNET_AID].visible, "Picker hides Magnet button")
+	toolbar.close_menus()
+	toolbar.set_view(1)
+	_check(not toolbar._buttons[Action.MAGNET_AID].visible, "3D view hides Magnet button")
+	toolbar.set_view(0)
+	toolbar.activate(Action.MAGNET_AID)
+	_check(not toolbar.magnet_enabled, "Magnet toggles off cleanly")
+	_world._select_tool(Action.HAND)
+	_check(not toolbar._buttons[Action.MAGNET_AID].visible, "Hand tool hides Magnet button in stage C")
+
+	# Off-grid rotated house whose physical footprint clips (360, 240) without covering its centre.
+	var offgrid := Main.RailFeature.new()
+	offgrid.kind = "cottage"
+	offgrid.position = Vector2(305, 250)
+	offgrid.rotation = 0.4
+	offgrid.world = _world
+	_world.add_child(offgrid)
+	_world._features.append(offgrid)
+	_world._toolbar.grid_enabled = true
+	_world._toolbar.magnet_enabled = false
+	_world._select_tool(Action.FARM)
+	_world._begin_feature(Vector2(360, 240))
+	_check(_world._feature_preview.position == Vector2(360, 240) and not _world._feature_valid, "Grid-only rejects off-grid rotated footprint overlap even when snapped centre misses existing footprint")
+	_world._clear_press()
+	_world._toolbar.grid_enabled = false
+	_world._select_tool(Action.FARM)
+	_world._begin_feature(Vector2(360, 240))
+	_check(_world._feature_valid, "Both aids disabled keep legacy overlap behavior unchanged")
+	_world._clear_press()
+
+	# 2. All 4 combinations + 3 surface types (asphalt road, real forest road, walkway) + both sides + door facing.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	var asphalt := PackedVector2Array([Vector2(180, 400), Vector2(540, 400), Vector2(900, 400)])
+	var forest := PackedVector2Array([Vector2(200, 160), Vector2(560, 220)])
+	_world._roads.replace([asphalt, forest])
+	_world._roads.add_forest(forest)
+	_world._roads.refresh()
+	_world._walkways.replace([PackedVector2Array([Vector2(200, 560), Vector2(880, 560)])])
+	_check(_world._roads.rough_at(Vector2(380, 190)), "Fixture includes a real forest road in the road graph")
+
+	# (grid=false, magnet=true): asphalt north & south sides, real forest road, walkway.
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = true
+	_world._select_tool(Action.COTTAGE)
+	_world._begin_feature(Vector2(330, 355))
+	var preview = _world._feature_preview
+	var expected_road_margin: float = Main.Roads.Art.WIDTH * 0.5 + Main.Toolbar.HouseArt.footprint("cottage").end.y + Main.BuildingAids.GAP
+	_check(_world._feature_valid and preview.position.is_equal_approx(Vector2(330, 400.0 - expected_road_margin)), "Magnet-only snaps north of asphalt road at exact offset")
+	_check(is_equal_approx(preview.rotation, 0.0) and preview.door_global().y > preview.position.y, "North-side house door (+Y) faces south toward road")
+	_check(not _world._aid_magnet_snap.is_empty() and _world._aid_magnet_snap.anchor.is_equal_approx(Vector2(330, 400)), "Magnet snap records visible road-edge marker")
+	var commit_xform: Transform2D = preview.transform
+	_world._finish_feature()
+	_check(_world._features.size() == 1 and _world._features[0].transform.is_equal_approx(commit_xform) and _world._aid_magnet_snap.is_empty(), "Commit matches preview transform and clears marker")
+	_world._clear_press()
+
+	_world._select_tool(Action.TOWNHOUSE)
+	_world._begin_feature(Vector2(460, 445))
+	_check(_world._feature_valid and _world._feature_preview.position.is_equal_approx(Vector2(460, 400.0 + expected_road_margin)) and is_equal_approx(absf(_world._feature_preview.rotation), PI), "Magnet snaps south side of road with door facing north")
+	_world._finish_feature()
+	_world._clear_press()
+
+	_world._select_tool(Action.FARM)
+	_world._begin_feature(Vector2(380, 140))
+	var forest_dir := (forest[1] - forest[0]).normalized()
+	var forest_normal := Vector2(-forest_dir.y, forest_dir.x)
+	var forest_side := 1.0 if forest_normal.dot(Vector2(380, 140) - forest[0]) >= 0.0 else -1.0
+	var door_dir := Vector2.from_angle(_world._feature_preview.rotation + PI * 0.5)
+	_check(_world._feature_valid and door_dir.dot(-forest_normal * forest_side) > 0.99, "Forest road rotates farm door (+Y) toward road normal")
+	_check(absf(Geometry2D.get_closest_point_to_segment(_world._feature_preview.position, forest[0], forest[1]).distance_to(_world._feature_preview.position) - expected_road_margin) < 0.1, "Forest road uses 52-wide surface offset")
+	_world._finish_feature()
+	_world._clear_press()
+
+	var expected_walk_margin: float = Main.Walkways.WIDTH * 0.5 + Main.Toolbar.HouseArt.footprint("cottage").end.y + Main.BuildingAids.GAP
+	_world._select_tool(Action.COTTAGE)
+	_world._begin_feature(Vector2(420, 595))
+	_check(_world._feature_valid and _world._feature_preview.position.is_equal_approx(Vector2(420, 560.0 + expected_walk_margin)), "Walkway uses narrower 20-wide surface offset")
+	_world._clear_press()
+
+	# (grid=true, magnet=true): regular spacing along axis, then continuous fallback on same side when regular spot is blocked.
+	_world._toolbar.grid_enabled = true
+	_world._toolbar.magnet_enabled = true
+	_world._select_tool(Action.COTTAGE)
+	_world._begin_feature(Vector2(685, 355))
+	# arc_offset on asphalt is 685 - 180 = 505 -> round(505/120)*120 = 480 -> x = 180 + 480 = 660.
+	_check(_world._feature_valid and _world._feature_preview.position.is_equal_approx(Vector2(660, 400.0 - expected_road_margin)), "Grid+Magnet snaps at regular grid_step intervals along road axis")
+	_world._clear_press()
+	var blocker := Main.RailFeature.new()
+	blocker.kind = "cottage"
+	blocker.position = Vector2(640, 400.0 - expected_road_margin)
+	blocker.world = _world
+	_world.add_child(blocker)
+	_world._features.append(blocker)
+	_world._select_tool(Action.COTTAGE)
+	_world._begin_feature(Vector2(715, 355))
+	_check(_world._feature_valid and _world._feature_preview.position.is_equal_approx(Vector2(715, 400.0 - expected_road_margin)), "Grid+Magnet falls back to continuous position on same side when regular point is blocked")
+	_world._clear_press()
+
+	# 3. Segment boundary smooth switch + bend hysteresis + tangential end-overshoot rejection.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	var bent := PackedVector2Array([Vector2(200, 400), Vector2(500, 400), Vector2(500, 700)])
+	_world._roads.replace([bent])
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = true
+	_world._select_tool(Action.COTTAGE)
+	_world._begin_feature(Vector2(470, 340))
+	_check(_world._feature_valid and is_equal_approx(_world._feature_preview.rotation, 0.0), "Before corner, house aligns with first segment")
+	# Right on the 45-degree outer corner bisector (500+30, 400-30), locked segment hysteresis holds seg 0 against 1px wobble.
+	_world._update_feature(Vector2(530, 370))
+	var at_bisector_rot: float = _world._feature_preview.rotation
+	_world._update_feature(Vector2(531, 370))
+	_check(is_equal_approx(_world._feature_preview.rotation, at_bisector_rot), "Bend segment hysteresis prevents 1px corner flicker")
+	# Moving clearly around the corner switches smoothly to second segment on the same side.
+	_world._update_feature(Vector2(560, 440))
+	_check(_world._feature_valid and is_equal_approx(_world._feature_preview.rotation, PI * 0.5) and _world._feature_preview.position.is_equal_approx(Vector2(560, 440)), "Around bend, candidate switches smoothly to second segment on same side")
+	# Pulling past ACQUIRE (96) within RELEASE (128) keeps lock; pulling past RELEASE (128) releases and restores base rotation.
+	_world._update_feature(Vector2(612, 440))
+	_check(not _world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(560, 440)), "Hysteresis holds lock between acquire (96) and release (128)")
+	_world._update_feature(Vector2(638, 440))
+	_check(_world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(638, 440)) and is_zero_approx(_world._feature_preview.rotation), "Pulling past release reach frees house and restores base orientation")
+	# Far past the open start end along the tangent must not snap back onto the road.
+	_world._update_feature(Vector2(130, 340))
+	_check(_world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(130, 340)), "Tangential overshoot past open road end does not snap")
+	_world._clear_press()
+
+	# Side hysteresis & no crossing to opposite bank when finger's side is blocked.
+	_world._begin_feature(Vector2(330, 355))
+	_world._update_feature(Vector2(330, 412))
+	_check(_world._feature_preview.position.y < 400.0, "Small overshoot across centerline keeps locked side")
+	_world._update_feature(Vector2(330, 435))
+	_check(_world._feature_preview.position.y > 400.0, "Deliberate move across road switches to opposite side")
+	_world._clear_press()
+	var north_block := Main.RailFeature.new()
+	north_block.kind = "cottage"
+	north_block.position = Vector2(330, 340)
+	north_block.world = _world
+	_world.add_child(north_block)
+	_world._features.append(north_block)
+	_world._begin_feature(Vector2(330, 385))
+	_check(_world._aid_magnet_snap.is_empty() and _world._feature_preview.position.y < 400.0 and not _world._feature_valid, "Blocked north side does not jump across road to free south side")
+	_world._clear_press()
+
+	# 4. Parallel road + walkway, walkway preference at comparable distance, and obstacle blocks (water, track, station).
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([PackedVector2Array([Vector2(150, 400), Vector2(1100, 400)])])
+	_world._walkways.replace([
+		PackedVector2Array([Vector2(150, 455), Vector2(750, 455)]),
+		PackedVector2Array([Vector2(780, 265), Vector2(1060, 265)]),
+	])
+	_world._streams.replace([PackedVector2Array([Vector2(520, 260), Vector2(520, 520)])])
+	var track := Main.Track.new()
+	track.add_point(Vector2(180, 320))
+	track.add_point(Vector2(420, 320))
+	track.finalize()
+	_world._track_layer.add_child(track)
+	_world._tracks.append(track)
+	var station := Main.Station.new()
+	_world.add_child(station)
+	station.snap_to(track, 120.0, false)
+	_world._stations.append(station)
+	_world._station = station
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = true
+	_world._select_tool(Action.COTTAGE)
+
+	# Between parallel road (400) and walkway (455): neither candidate is accepted (would overlap the parallel route).
+	_world._begin_feature(Vector2(320, 430))
+	_check(_world._aid_magnet_snap.is_empty() and not _world._feature_valid, "Tight gap between parallel road and walkway rejects invalid overlap on parallel surface")
+	_world._clear_press()
+	# South of parallel walkway (455): valid snap to walkway.
+	_world._begin_feature(Vector2(320, 490))
+	_check(_world._feature_valid and not _world._aid_magnet_snap.is_empty() and _world._aid_magnet_snap.kind == "walkway" and _world._feature_preview.position.is_equal_approx(Vector2(320, 499)), "South side of parallel walkway snaps cleanly")
+	_world._clear_press()
+	# Comparable distance near walkway (y=265) and road (y=400): walkway preferred even slightly farther.
+	_world._begin_feature(Vector2(900, 336))
+	_check(_world._feature_valid and not _world._aid_magnet_snap.is_empty() and _world._aid_magnet_snap.kind == "walkway" and _world._feature_preview.position.is_equal_approx(Vector2(900, 309)), "Walkway is preferred over road at comparable distance")
+	_world._clear_press()
+	# Water, track and station obstacles reject overlapping magnet candidates.
+	_world._begin_feature(Vector2(520, 345))
+	_check(not _world._feature_valid, "Stream across road blocks magnet house")
+	_world._clear_press()
+	_world._begin_feature(Vector2(240, 345))
+	_check(not _world._feature_valid, "Track and station block overlapping magnet house")
+	_world._clear_press()
+
+	# 5. Real viewport drag, preview-vs-commit parity, Grid+Magnet fallback to world grid, and Undo/Redo.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([PackedVector2Array([Vector2(240, 240), Vector2(720, 240)])])
+	_world._toolbar.grid_enabled = true
+	_world._toolbar.magnet_enabled = true
+	_world._select_tool(Action.COTTAGE)
+	_mouse(true, _screen(Vector2(355, 290)))
+	_motion(_screen(Vector2(375, 290)))
+	var dragged_preview: Transform2D = _world._feature_preview.transform
+	_check(_world._feature_valid and dragged_preview.origin.is_equal_approx(Vector2(360, 300)), "Real viewport drag previews Grid+Magnet house on south side")
+	_mouse(false, _screen(Vector2(375, 290)))
+	_check(_world._features.size() == 1 and _world._features[0].transform.is_equal_approx(dragged_preview), "Real viewport release commits exact preview transform")
+	var placed_house = _world._features[0]
+	# Move existing house with COTTAGE tool + grab offset via real viewport input and undo/redo.
+	_world._select_tool(Action.COTTAGE)
+	_mouse(true, _screen(placed_house.position + Vector2(5, 5)))
+	_motion(_screen(Vector2(485, 295)))
+	var moved_xform: Transform2D = _world._feature_preview.transform
+	_check(_world._feature_valid and moved_xform.origin.is_equal_approx(Vector2(480, 300)) and placed_house.transform.is_equal_approx(dragged_preview), "Moving house with house tool applies grab offset to preview without mutating original")
+	_mouse(false, _screen(Vector2(485, 295)))
+	_check(placed_house.transform.is_equal_approx(moved_xform), "Committed move adopts exact preview transform")
+	_world._undo_last_track()
+	_check(placed_house.transform.is_equal_approx(dragged_preview), "Undo restores house before magnet move")
+	_world._undo_last_track()
+	_check(_world._features.is_empty(), "Second undo removes magnet-placed house")
+	_world._redo_last_action()
+	_check(_world._features.size() == 1 and _world._features[0].transform.is_equal_approx(dragged_preview), "Redo restores magnet-placed house")
+	# Fallback to world grid when out of magnet reach.
+	_world._select_tool(Action.TOWNHOUSE)
+	_world._begin_feature(Vector2(605, 485))
+	_check(_world._feature_valid and _world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(600, 480)) and is_zero_approx(_world._feature_preview.rotation), "Out of reach with Grid+Magnet falls back to valid world grid")
+	_world._clear_press()
+
+
+func _hand_magnet_houses() -> void:
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	root.size = Vector2i(1280, 720)
+	await process_frame
+	_world._roads.replace([PackedVector2Array([Vector2(180, 400), Vector2(900, 400)])])
+	_world._streams.replace([PackedVector2Array([Vector2(760, 260), Vector2(760, 520)])])
+	var house := Main.RailFeature.new()
+	house.kind = "cottage"
+	house.position = Vector2(330, 325)
+	house.rotation = 0.37
+	house.world = _world
+	_world.add_child(house)
+	_world._features.append(house)
+	var start_xform := house.transform
+	var toolbar = _world._toolbar
+
+	# Choose both Grid and Magnet in Místa -> Chalupa, then switch to Hand.
+	_world._select_tool(Action.COTTAGE)
+	toolbar.activate(Action.GRID_AID)
+	toolbar.activate(Action.MAGNET_AID)
+	_check(toolbar.grid_enabled and toolbar.magnet_enabled, "House tools remember Grid and Magnet choices")
+	_world._select_tool(Action.HAND)
+	await process_frame
+	_check(not toolbar._buttons[Action.GRID_AID].visible and not toolbar._buttons[Action.MAGNET_AID].visible, "Hand hides Grid and hides Magnet until a house drag starts")
+
+	# 1. Press and tap on uninhabited house near road: never moves/rotates or records history.
+	_touch(0, true, _screen(house.position + Vector2(8, 6)))
+	_check(_world._feature_preview != null and _world._feature_preview.transform.is_equal_approx(start_xform), "Press on uninhabited house keeps exact original transform")
+	_check(_world._aid_magnet_snap.is_empty() and not toolbar._buttons[Action.MAGNET_AID].visible, "Press does not snap or reveal Magnet before real drag")
+	_touch(0, false, _screen(house.position + Vector2(10, 8)))
+	_check(house.transform.is_equal_approx(start_xform) and _world._history.is_empty() and house.modulate == Color.WHITE, "Tap on uninhabited house leaves transform, modulate and history unchanged")
+	_world._house_rotation.clear_selection()
+
+	# 2. Pause guard: touch during pause resumes simulation without moving house or toggling Magnet.
+	_world.set_simulation_paused(true)
+	_touch(0, true, _screen(house.position))
+	_touch(0, false, _screen(house.position))
+	_check(not _world.simulation_paused and _world._feature_preview == null and house.transform.is_equal_approx(start_xform), "Tap during pause only resumes game")
+
+	# 3. Inhabited house: tap releases resident, drag past TAP_SLOP moves with grab offset & Magnet (ignoring Grid).
+	var person := Main.Cargo.new()
+	person.character_kind = "person"
+	person.play_slot = "home"
+	person.home = house
+	person.visible = false
+	house.add_child(person)
+	_world._cargo.append(person)
+	_touch(0, true, _screen(house.position))
+	_touch(0, false, _screen(house.position))
+	_check(house.resident() == null and house.transform.is_equal_approx(start_xform), "Tap on inhabited house releases resident without moving house")
+	_world._undo_last_track()
+	_check(house.resident() == person, "Undo restores resident indoors")
+	_world._history.clear()
+	_world._redo_stack.clear()
+
+	# Drag inhabited house from grab offset (10, -8) past TAP_SLOP.
+	var grab := Vector2(10, -8)
+	_touch(0, true, _screen(house.position + grab))
+	_check(_world._pressed_house == house and not toolbar._buttons[Action.MAGNET_AID].visible, "Press on inhabited house waits for drag slop")
+	_touch_drag(0, _screen(Vector2(455, 355))) # raw = (445, 363), off-grid X=445
+	_check(_world._feature_preview != null and toolbar._buttons[Action.MAGNET_AID].is_visible_in_tree() and not toolbar._buttons[Action.GRID_AID].visible, "Real drag reveals Magnet only while Grid stays hidden in Hand")
+	var expected_y: float = 400.0 - (Main.Roads.Art.WIDTH * 0.5 + Main.Toolbar.HouseArt.footprint("cottage").end.y + Main.BuildingAids.GAP)
+	_check(_world._feature_preview.position.is_equal_approx(Vector2(445, expected_y)) and is_zero_approx(_world._feature_preview.rotation), "Hand drag snaps continuously (ignoring Grid) with grab offset and rotates door to road")
+	_check(not _world._aid_magnet_snap.is_empty(), "Hand drag shows magnet edge marker")
+
+	# Out of magnet reach restores original rotation while preserving grab offset.
+	_touch_drag(0, _screen(Vector2(445, 220)))
+	_check(_world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(435, 228)) and is_equal_approx(_world._feature_preview.rotation, 0.37), "Leaving reach restores original house angle and keeps grab offset")
+
+	# Back into reach, compare preview vs committed transform, and Undo/Redo.
+	_touch_drag(0, _screen(Vector2(600, 350)))
+	var preview_xform: Transform2D = _world._feature_preview.transform
+	_check(_world._feature_valid and preview_xform.origin.is_equal_approx(Vector2(590, expected_y)) and is_zero_approx(preview_xform.get_rotation()), "Re-entering reach snaps to continuous position before commit")
+	_touch(0, false, _screen(Vector2(600, 350)))
+	_check(house.transform.is_equal_approx(preview_xform) and house.modulate == Color.WHITE and not toolbar._buttons[Action.MAGNET_AID].visible, "Release commits exact preview transform and hides Magnet")
+	_world._undo_last_track()
+	_check(house.transform.is_equal_approx(start_xform), "Undo restores house before Hand magnet move")
+	_world._redo_last_action()
+	_check(house.transform.is_equal_approx(preview_xform), "Redo restores Hand magnet move")
+
+	# 4. Isolated second touch on Magnet button toggles ON/OFF without canceling hold or zooming/panning; second touch elsewhere cancels.
+	_touch(0, true, _screen(house.position))
+	_touch_drag(0, _screen(Vector2(450, 350)))
+	var mag_btn: Vector2 = _button_center(Action.MAGNET_AID)
+	var cam_pos_before: Vector2 = _world._camera.position
+	var cam_zoom_before: float = _world._camera.zoom.x
+	_check(not _world._aid_magnet_snap.is_empty(), "Magnet marker is visible before the second-touch toggle")
+	# Let redraws queued by the drag finish first, so only the toggle's own redraw is counted.
+	await process_frame
+	var hint_draws := [0]
+	var count_hint := func(): hint_draws[0] += 1
+	_world._snap_hints.draw.connect(count_hint)
+	_touch(1, true, mag_btn)
+	_touch(1, false, mag_btn)
+	await process_frame
+	_world._snap_hints.draw.disconnect(count_hint)
+	_check(hint_draws[0] > 0, "Toggling Magnet off with the marker showing redraws the hint layer")
+	_check(not toolbar.magnet_enabled and _world._feature_preview != null and not _world._touch_panning, "Second touch on Magnet toggles it off without canceling carry or starting pinch")
+	_check(_world._camera.position.is_equal_approx(cam_pos_before) and is_equal_approx(_world._camera.zoom.x, cam_zoom_before), "Second touch on Magnet leaves camera unchanged")
+	_check(_world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(450, 350)) and is_equal_approx(_world._feature_preview.rotation, 0.0), "Toggling Magnet off mid-drag restores base orientation and free position")
+	_touch(1, true, mag_btn)
+	_touch(1, false, mag_btn)
+	_check(toolbar.magnet_enabled and not _world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(450, expected_y)), "Toggling Magnet back on mid-drag immediately re-acquires road")
+	# Second touch elsewhere on meadow cancels carry and starts touch panning.
+	_touch(1, true, _screen(Vector2(200, 200)))
+	_check(_world._feature_preview == null and house.modulate == Color.WHITE and house.transform.is_equal_approx(preview_xform) and not toolbar._buttons[Action.MAGNET_AID].visible, "Second touch outside Magnet cancels carry and restores original appearance")
+	_touch(1, false, _screen(Vector2(200, 200)))
+	_touch(0, false, _screen(Vector2(450, 350)))
+
+	# 5. Escape, view mode switch, invalid release, trash bin, and non-house object (garden).
+	_touch(0, true, _screen(house.position))
+	_touch_drag(0, _screen(Vector2(450, 350)))
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	root.push_input(esc, true)
+	_check(_world._feature_preview == null and house.modulate == Color.WHITE and not toolbar._buttons[Action.MAGNET_AID].visible, "Escape cancels Hand magnet carry and restores original appearance")
+	_touch(0, false, _screen(Vector2(450, 350)))
+
+	_touch(0, true, _screen(house.position))
+	_touch_drag(0, _screen(Vector2(450, 350)))
+	_world.set_view_mode(1)
+	_check(_world._feature_preview == null and house.modulate == Color.WHITE and not toolbar._buttons[Action.MAGNET_AID].visible, "3D view transition cancels Hand magnet carry")
+	while _world.view_mode != null and _world.view_mode.preparing:
+		await process_frame
+	_world.set_view_mode(0)
+	for i in 4:
+		await process_frame
+	_touch(0, false, _screen(Vector2(450, 350)))
+
+	# Invalid release over stream leaves original transform and history unchanged.
+	var depth_before: int = _world._history.size()
+	_touch(0, true, _screen(house.position))
+	_touch_drag(0, _screen(Vector2(760, 350)))
+	_check(_world._feature_preview != null and not _world._feature_valid, "Dragging onto stream shows invalid preview")
+	_touch(0, false, _screen(Vector2(760, 350)))
+	_check(house.transform.is_equal_approx(preview_xform) and house.modulate == Color.WHITE and _world._history.size() == depth_before, "Invalid release leaves house and history unchanged")
+
+	# Non-house rotatable object (garden) in Hand never shows Magnet or magnet-snaps.
+	var garden := Main.Garden.new()
+	garden.position = Vector2(330, 520)
+	garden.world = _world
+	_world.add_child(garden)
+	_world._features.append(garden)
+	_touch(0, true, _screen(garden.position))
+	_touch_drag(0, _screen(Vector2(360, 445)))
+	_check(not toolbar._buttons[Action.MAGNET_AID].visible and _world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(360, 445)), "Non-house feature in Hand keeps Magnet hidden and off")
+	_touch(0, false, _screen(Vector2(360, 445)))
+
+	# WorldStore save/load roundtrip preserves assisted geometry without storing aid toggles.
+	var snapshot := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(snapshot) and not snapshot.has("grid_enabled") and not snapshot.has("magnet_enabled"), "WorldStore snapshot validates without storing aid toggle state")
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	Main.WorldStore.restore(_world, snapshot)
+	_check(_world._features.size() == 2 and _world._features[0].transform.is_equal_approx(preview_xform) and Main.WorldStore.capture(_world).features == snapshot.features, "WorldStore roundtrip preserves Hand magnet-moved house geometry")
+
+	# Trash bin still deletes a house carried in Hand, and Undo restores it.
+	_world._select_tool(Action.HAND)
+	house = _world._features[0]
+	_touch(0, true, _screen(house.position))
+	_touch_drag(0, _screen(Vector2(450, 350)))
+	var trash: Vector2 = _world._toolbar._remove.get_global_rect().get_center()
+	_touch_drag(0, trash)
+	_touch(0, false, trash)
+	_check(_world._features.size() == 1 and not _world._features.has(house), "Trash bin removes carried house in Hand")
+	_world._undo_last_track()
+	_check(_world._features.size() == 2, "Undo restores trashed house")
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -28,8 +522,10 @@ func _run() -> void:
 	_check(_world._toolbar._buttons[Action.UNDO].disabled, "Empty history disables undo")
 	await _click_tool(Action.UNDO)
 	_check(_world._drawing == null and _world._tracks.is_empty(), "Disabled undo creates no world stroke")
+	await _building_aids()
 	await _grouped_toolbar()
 	await _toolbar_layout()
+	await _compact_aid_slots()
 
 	await _click_tool(Action.RAIL_TOOLS)
 	_check(_world._toolbar.group_menu_open(Action.RAIL_TOOLS), "Train button opens dropdown before choosing a tool")
@@ -186,6 +682,10 @@ func _run() -> void:
 	_touch(0, false, _button_center(Action.TRAIN))
 	_check(_world._tool == Action.TRAIN, "Toolbar touch targets follow resize")
 	await preload("res://tests/lamp_checks.gd").building(self, _check)
+	await _grid_houses()
+	await _magnet_houses()
+	await _hand_magnet_houses()
+	_road_preview_bridge_cache()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout
@@ -287,6 +787,46 @@ func _toolbar_layout() -> void:
 			_check(not toolbar.picker_open(), "Tapping the group button closes picker %d at %s" % [group, window])
 
 
+func _compact_aid_slots() -> void:
+	var toolbar = _world._toolbar
+	var old_size := root.size
+	for window in [Vector2i(1280, 720), Vector2i(568, 320), Vector2i(360, 270)]:
+		root.size = window
+		await process_frame
+		await process_frame
+		_world._select_tool(Action.COTTAGE)
+		var grid: Rect2 = toolbar._buttons[Action.GRID_AID].get_global_rect()
+		var magnet: Rect2 = toolbar._buttons[Action.MAGNET_AID].get_global_rect()
+		var menu: Rect2 = toolbar._reset.get_global_rect()
+		var bar: Rect2 = toolbar._panel.get_global_rect()
+		var panel: Rect2 = toolbar._aid_panel.get_global_rect()
+		var history: Rect2 = toolbar._buttons[Action.UNDO].get_global_rect().merge(toolbar._buttons[Action.REDO].get_global_rect())
+		var area := root.get_visible_rect()
+		_check(area.encloses(panel) and panel.encloses(grid) and panel.encloses(magnet) and _no_overlaps([panel, menu, bar]), "Aid panel fits without overlapping the toolbars: %s" % [window])
+		_check(grid.end.x < magnet.position.x and is_equal_approx(grid.position.y, magnet.position.y) and is_equal_approx(panel.get_center().x, history.get_center().x) and panel.end.y < bar.position.y, "Aid row is centered above Undo and Redo")
+		_check(toolbar.action_at(grid.get_center()) == Action.GRID_AID and toolbar.action_at(magnet.get_center()) == Action.MAGNET_AID, "Both aid slots receive their own input")
+		var gap := grid.get_center().lerp(magnet.get_center(), 0.5)
+		_check(toolbar.contains(gap) and toolbar.action_at(gap) == Action.BLOCKED, "A tap between the visible aids stays in the panel")
+		_world._select_tool(Action.ROAD)
+		_check(toolbar._buttons[Action.GRID_AID].get_global_rect() == grid and not toolbar.contains(magnet.get_center()), "Grid slot stays fixed and the hidden Magnet leaves room for the map")
+		if window == Vector2i(568, 320):
+			toolbar._zoom_control.present(0.8)
+			_check(not toolbar._aid_panel.is_visible_in_tree() and toolbar._zoom_control.contains(grid.get_center()), "Zoom briefly takes precedence when it overlaps the aid panel")
+			toolbar._zoom_control.dismiss()
+			_check(toolbar._aid_panel.is_visible_in_tree() and toolbar._buttons[Action.GRID_AID].get_global_rect() == grid, "Aid panel returns to the same slot after zoom")
+		if window == Vector2i(360, 270):
+			_world._select_tool(Action.HAND)
+			toolbar.set_hand_magnet_visible(true)
+			toolbar.update_remove(true, Vector2.ZERO)
+			var carried_panel: Rect2 = toolbar._aid_panel.get_global_rect()
+			_check(area.encloses(carried_panel) and not carried_panel.intersects(toolbar._remove.get_global_rect()) and not toolbar.remove_contains(carried_panel.get_center()), "The Magnet and drop target fit together while carrying a house")
+			toolbar.update_remove(false, Vector2.ZERO)
+			toolbar.set_hand_magnet_visible(false)
+	root.size = old_size
+	await process_frame
+	await process_frame
+	_world._select_tool(Action.TRACK)
+
 func _no_overlaps(rects: Array[Rect2]) -> bool:
 	for i in rects.size():
 		for j in range(i + 1, rects.size()):
@@ -367,6 +907,74 @@ func _placement_previews() -> void:
 		root.push_input(key, true)
 		_touch(0, false, point)
 		_check(_world._placement_preview.plan.is_empty() and Main.WorldStore.capture(_world) == before and _world._history.size() == depth, "Escape cancels placement artwork and release without changing the world")
+
+
+func _assert_preview_bridges_match_fresh(pieces: Array, label: String, valid := true) -> void:
+	_world._roads.set_preview(pieces, valid)
+	var cached: Array = _world._roads.bridges.duplicate(true)
+	_world._roads.refresh(true, false)
+	var fresh: Array = _world._roads.bridges.duplicate(true)
+	_check(cached == fresh, label)
+
+
+func _road_preview_bridge_cache() -> void:
+	_world._select_tool(Action.ROAD)
+	_world._roads.replace([])
+	_world._streams.replace([])
+	_world._streams.lakes = []
+	_world._streams.pools = []
+	var r_wet := PackedVector2Array([Vector2(180, 320), Vector2(540, 320)])
+	var r_dry := PackedVector2Array([Vector2(180, 560), Vector2(540, 560)])
+	var stream_a := PackedVector2Array([Vector2(360, 200), Vector2(360, 440)])
+	var stream_b := PackedVector2Array([Vector2(360, 480), Vector2(360, 680)])
+	var preview_piece := PackedVector2Array([Vector2(700, 220), Vector2(960, 220)])
+	var crossing_preview := PackedVector2Array([Vector2(240, 250), Vector2(480, 250)])
+	_world._streams.replace([stream_a])
+	_world._roads.replace([r_wet, r_dry])
+	var before_water := Main.HistoryState.capture(_world)
+	_world._roads.set_preview([preview_piece])
+	var committed_bridge: Array = _world._roads.bridges.duplicate(true)
+	_check(committed_bridge.size() == 1 and committed_bridge[0].road == 0, "Road preview keeps bridge on crossing road with cache primed")
+	_assert_preview_bridges_match_fresh([PackedVector2Array([Vector2(700, 220), Vector2(980, 220)])], "Repeated road preview matches fresh bridge intervals")
+	# Extending the last preview piece across water adds only the preview bridge; invalid or cleared preview removes only that bridge.
+	_world._roads.set_preview([crossing_preview], true)
+	var preview_bridges: Array = _world._roads.bridges.duplicate(true)
+	_check(preview_bridges.size() == 2 and preview_bridges[0] == committed_bridge[0] and preview_bridges[1].road == 2, "Preview crossing stream adds only the drawn preview bridge")
+	_assert_preview_bridges_match_fresh([crossing_preview], "Crossing preview bridge matches fresh calculation")
+	_world._roads.set_preview([crossing_preview], false)
+	_check(_world._roads.bridges == committed_bridge, "Invalid preview removes only the drawn preview bridge")
+	_assert_preview_bridges_match_fresh([crossing_preview], "Invalid preview matches fresh calculation", false)
+	_world._roads.set_preview([crossing_preview], true)
+	_world._roads.set_preview([])
+	_check(_world._roads.bridges == committed_bridge, "Cancelling road preview removes only the drawn preview bridge")
+	# Water preview updates bridges and invalidates cached entries.
+	_world._streams.set_preview(stream_b)
+	_assert_preview_bridges_match_fresh([preview_piece], "Stream preview invalidates road bridge preview cache")
+	_world._streams.set_preview(PackedVector2Array())
+	_assert_preview_bridges_match_fresh([preview_piece], "Clearing stream preview drops preview bridge from road preview")
+	# Lazy ensure_index() when lakes change directly without calling streams.refresh().
+	_world._roads.set_preview([preview_piece])
+	_world._streams.lakes = [PackedVector2Array([Vector2(310, 520), Vector2(410, 520), Vector2(410, 600), Vector2(310, 600)])]
+	_assert_preview_bridges_match_fresh([preview_piece], "Lazy water index rebuild invalidates bridge cache consistently across all curves")
+	_world._streams.lakes = []
+	_world._streams.refresh()
+	# Swapping road order and modifying interior road geometry must recompute road indices and spans.
+	_world._roads.set_preview([preview_piece])
+	_world._roads.paths = [r_dry, r_wet]
+	_assert_preview_bridges_match_fresh([preview_piece], "Swapped road order updates bridge road indices cleanly")
+	_world._roads.replace([r_dry, r_wet])
+	_assert_preview_bridges_match_fresh([preview_piece], "Replaced road order matches fresh bridge calculation")
+	_world._roads.paths = [PackedVector2Array([Vector2(180, 560), Vector2(360, 320), Vector2(540, 560)]), r_wet]
+	_assert_preview_bridges_match_fresh([preview_piece], "Changed interior road vertex misses bridge cache")
+	# Erasing part of a crossing road and Undo restore exact bridge state.
+	_world._roads.replace([r_wet, r_dry])
+	_world._roads.set_preview([preview_piece])
+	_world._roads.erase(Vector2(360, 320), Vector2(360, 320), 64)
+	_assert_preview_bridges_match_fresh([preview_piece], "Erasing road segment over stream invalidates bridge preview cache")
+	_world._roads.set_preview([preview_piece])
+	Main.HistoryState.apply(_world, before_water)
+	_assert_preview_bridges_match_fresh([preview_piece], "Undo restore keeps road preview bridge cache coherent")
+	_world._roads.set_preview([])
 
 
 func _check(condition: bool, label: String) -> void:

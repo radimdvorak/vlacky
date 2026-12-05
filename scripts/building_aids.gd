@@ -1,0 +1,290 @@
+extends RefCounted
+## Assisted house placement (Grid + Magnet) using spatial bucket queries and exact OBB overlap.
+const RoadArt := preload("res://scripts/road_art.gd")
+const Track := preload("res://scripts/track.gd")
+const Walkways := preload("res://scripts/walkways.gd")
+
+const GAP := 6.0
+const ACQUIRE_REACH := 96.0
+const RELEASE_REACH := 128.0
+const SIDE_HYSTERESIS := 18.0
+const END_OVERSHOOT := 36.0
+const MAX_GRID_SHIFT := 100.0
+const WALKWAY_PREF := 14.0
+const LOCK_BONUS := 20.0
+const TRACK_MARGIN := Track.BED_HALF + 4.0
+const STATION_MARGIN := 6.0
+const MAX_HOUSE_RADIUS := 70.0
+
+
+## Shared validation for Grid/Magnet house placement and movement.
+## Keeps legacy free-mode behavior separate in `main.gd`.
+static func house_placement_valid(world, node: Node2D, check_walkways := true) -> bool:
+	var bounds: Rect2 = node.placement_footprint()
+	if world._streams.footprint_wet(node, bounds): return false
+	if world._roads.footprint_blocked(node, bounds, true): return false
+	if check_walkways and world._walkways.footprint_blocked(node, bounds): return false
+	var node_xform := node.get_global_transform() if node.is_inside_tree() else node.transform
+	var node_obb := _rect_obb(node_xform, bounds)
+	var track_rect := bounds.grow(TRACK_MARGIN)
+	var track_obb := _rect_obb(node_xform, track_rect)
+	var track_low: Vector2 = track_obb.center - track_obb.ext
+	var track_high: Vector2 = track_obb.center + track_obb.ext
+	var track_center := track_rect.get_center()
+	var th_x := track_rect.size.x * 0.5
+	var th_y := track_rect.size.y * 0.5
+	var track_box := Rect2(track_low, track_high - track_low)
+	for track in world._tracks:
+		if track.curve == null: continue
+		var has_xform: bool = track.global_transform != Transform2D.IDENTITY
+		if not has_xform and track._has_baked_bounds and not track._baked_bounds.grow(TRACK_MARGIN).intersects(track_box):
+			continue
+		var pts: PackedVector2Array = track.curve.get_baked_points()
+		if pts.size() < 2: continue
+		for i in pts.size() - 1:
+			var p0: Vector2 = track.to_global(pts[i]) if has_xform else pts[i]
+			var p1: Vector2 = track.to_global(pts[i + 1]) if has_xform else pts[i + 1]
+			if maxf(p0.x, p1.x) < track_low.x or minf(p0.x, p1.x) > track_high.x or maxf(p0.y, p1.y) < track_low.y or minf(p0.y, p1.y) > track_high.y:
+				continue
+			if Walkways._segment_rect(node.to_local(p0) - track_center, node.to_local(p1) - track_center, th_x, th_y):
+				return false
+	for station in world._all_stations():
+		var s_xform: Transform2D = station.get_global_transform() if station.is_inside_tree() else station.transform
+		var s_obb := _rect_obb(s_xform, station.bounds_rect().grow(STATION_MARGIN))
+		if _obbs_overlap(node_obb, s_obb): return false
+	for feature in world._features:
+		if feature == node or feature == world._feature_original or not feature.is_visible_in_tree(): continue
+		if feature.is_house():
+			var f_xform: Transform2D = feature.get_global_transform() if feature.is_inside_tree() else feature.transform
+			var f_obb := _rect_obb(f_xform, feature.placement_footprint())
+			if _obbs_overlap(node_obb, f_obb): return false
+		elif feature.kind in ["parking", "fuel", "depot", "bus_stop"]:
+			var f_xform: Transform2D = feature.get_global_transform() if feature.is_inside_tree() else feature.transform
+			var f_obb := _rect_obb(f_xform, feature.BOUNDS)
+			if _obbs_overlap(node_obb, f_obb): return false
+		elif feature.kind == "tunnel":
+			var reach: float = feature.half_length + MAX_HOUSE_RADIUS + feature.HILL_HALF_WIDTH
+			if node.position.distance_squared_to(feature.position) <= reach * reach:
+				var corners := [bounds.get_center(), bounds.position, Vector2(bounds.end.x, bounds.position.y), bounds.end, Vector2(bounds.position.x, bounds.end.y)]
+				for pt in corners:
+					if feature.covers(node.to_global(pt)): return false
+	return true
+
+
+## Proposes and validates a magnet-snapped house pose from `raw_pos` (pointer + grab).
+## Preserves `preview` on the chosen valid candidate and never mutates `_feature_original`.
+static func solve_house_magnet(world, preview: Node2D, raw_pos: Vector2, use_grid: bool, grid_step: float, base_rotation: float, lock: Dictionary) -> Dictionary:
+	var footprint: Rect2 = preview.placement_footprint()
+	var footprint_front: float = footprint.end.y
+	var has_lock := not lock.is_empty()
+	var search_reach := RELEASE_REACH if has_lock else ACQUIRE_REACH
+	var search_sq := search_reach * search_reach
+	var delta_box := Vector2(search_reach, search_reach)
+	var by_route: Dictionary = {}
+
+	var network = world._roads.network
+	var road_limit: int = world._roads.paths.size()
+	for id in network.candidates(raw_pos - delta_box, raw_pos + delta_box):
+		var seg: Dictionary = network.segments[id]
+		if seg.road >= road_limit: continue
+		_consider_segment(by_route, "road", seg.road, id, seg.a, seg.b, seg.start, seg.span, raw_pos, search_sq, lock)
+
+	var walkways = world._walkways
+	for id in walkways.candidates(raw_pos - delta_box, raw_pos + delta_box):
+		_consider_segment(by_route, "walkway", walkways._segment_paths[id], id, walkways._segment_points[id * 2], walkways._segment_points[id * 2 + 1], walkways._segment_starts[id], walkways._segment_spans[id], raw_pos, search_sq, lock)
+
+	var ranked: Array = []
+	for cand in by_route.values():
+		var total_length: float = walkways._path_lengths[cand.id] if cand.kind == "walkway" else network.road_lengths[cand.id]
+		var arc_offset: float = cand.start + cand.t * cand.span
+		if not _route_closed(world, cand.kind, cand.id):
+			var along_overshoot: float = (raw_pos - cand.closest).dot(cand.tangent)
+			if arc_offset <= 0.01 and along_overshoot < -END_OVERSHOOT: continue
+			if arc_offset >= total_length - 0.01 and along_overshoot > END_OVERSHOOT: continue
+		var signed_dist: float = cand.ortho.dot(raw_pos - cand.closest)
+		var is_locked: bool = has_lock and lock.kind == cand.kind and lock.id == cand.id
+		if is_locked:
+			var lock_anchor: Vector2 = lock.anchor
+			if cand.closest.distance_to(lock_anchor) <= RELEASE_REACH * 1.75 and signed_dist * float(lock.side) >= -SIDE_HYSTERESIS and cand.dist <= RELEASE_REACH:
+				cand.side = float(lock.side)
+				cand.locked = true
+			else:
+				is_locked = false
+		if not is_locked:
+			if cand.dist > ACQUIRE_REACH: continue
+			cand.side = 1.0 if signed_dist >= 0.0 else -1.0
+			cand.locked = false
+		cand.total_length = total_length
+		cand.arc_offset = arc_offset
+		cand.score = cand.dist - (WALKWAY_PREF if cand.kind == "walkway" else 0.0) - (LOCK_BONUS if cand.locked else 0.0)
+		ranked.append(cand)
+
+	ranked.sort_custom(func(a, b): return a.score < b.score)
+
+	for cand in ranked:
+		var surface_half: float = Walkways.WIDTH * 0.5 if cand.kind == "walkway" else RoadArt.WIDTH * 0.5
+		var margin := surface_half + footprint_front + GAP
+		var max_cont_shift := margin + END_OVERSHOOT
+		var arc_offset: float = cand.arc_offset
+		if use_grid:
+			var total_length: float = cand.total_length
+			var snapped_offset := roundf(arc_offset / grid_step) * grid_step
+			if snapped_offset > total_length:
+				snapped_offset = floorf(arc_offset / grid_step) * grid_step
+			if snapped_offset >= 0.0 and snapped_offset <= total_length and absf(snapped_offset - arc_offset) <= grid_step * 0.5 + 1.0:
+				var sampled := _sample_route(world, cand.kind, cand.id, cand.seg_id, snapped_offset)
+				var s_tangent: Vector2 = sampled.tangent
+				var s_outward: Vector2 = Vector2(-s_tangent.y, s_tangent.x) * float(cand.side)
+				var s_pos: Vector2 = sampled.anchor + s_outward * margin
+				if s_pos.distance_to(raw_pos) <= MAX_GRID_SHIFT:
+					var s_rot := wrapf((-s_outward).angle() - PI * 0.5, -PI, PI)
+					preview.position = s_pos
+					preview.rotation = s_rot
+					if house_placement_valid(world, preview, true):
+						return _snapped_result(preview, cand, sampled.seg_id, sampled.anchor, s_tangent, s_outward, surface_half)
+		var outward: Vector2 = cand.ortho * cand.side
+		var pos: Vector2 = cand.closest + outward * margin
+		if pos.distance_to(raw_pos) > max_cont_shift: continue
+		var rot := wrapf((-outward).angle() - PI * 0.5, -PI, PI)
+		preview.position = pos
+		preview.rotation = rot
+		if house_placement_valid(world, preview, true):
+			return _snapped_result(preview, cand, cand.seg_id, cand.closest, cand.tangent, outward, surface_half)
+
+	var fallback_pos: Vector2 = world._grid_point(raw_pos) if use_grid else raw_pos
+	preview.position = fallback_pos
+	preview.rotation = base_rotation
+	var valid := house_placement_valid(world, preview, true)
+	return {"valid": valid, "snapped": false, "position": fallback_pos, "rotation": base_rotation, "lock": {}, "marker": {}}
+
+
+static func _snapped_result(preview: Node2D, cand: Dictionary, seg_id: int, anchor: Vector2, tangent: Vector2, outward: Vector2, surface_half: float) -> Dictionary:
+	var door_pt: Vector2 = preview.door_global() if preview.has_method("door_global") else preview.position
+	return {
+		"valid": true,
+		"snapped": true,
+		"position": preview.position,
+		"rotation": preview.rotation,
+		"lock": {"kind": cand.kind, "id": cand.id, "seg_id": seg_id, "side": cand.side, "anchor": anchor},
+		"marker": {
+			"anchor": anchor,
+			"edge": anchor + outward * surface_half,
+			"door": door_pt,
+			"tangent": tangent,
+			"outward": outward,
+			"kind": cand.kind,
+		},
+	}
+
+
+static func _route_closed(world, kind: String, path_id: int) -> bool:
+	var points: PackedVector2Array = world._walkways.paths[path_id] if kind == "walkway" else world._roads.paths[path_id]
+	return points.size() >= 3 and points[0].is_equal_approx(points[-1])
+
+
+static func _consider_segment(by_route: Dictionary, kind: String, path_id: int, seg_id: int, a: Vector2, b: Vector2, start: float, span: float, raw_pos: Vector2, search_sq: float, lock: Dictionary) -> void:
+	if span < 0.001: return
+	var ab := b - a
+	var span_sq := ab.length_squared()
+	if span_sq < 0.000001: return
+	var t := clampf((raw_pos - a).dot(ab) / span_sq, 0.0, 1.0)
+	var closest := a + ab * t
+	var dist_sq := raw_pos.distance_squared_to(closest)
+	if dist_sq > search_sq: return
+	var dist := sqrt(dist_sq)
+	var tangent := ab / span
+	var ortho := Vector2(-tangent.y, tangent.x)
+	var perp := absf(ortho.dot(raw_pos - closest)) / dist if dist > 0.001 else 1.0
+	var key := path_id * 2 + (1 if kind == "walkway" else 0)
+	var existing = by_route.get(key)
+	if existing != null:
+		var bent: bool = tangent.dot(existing.tangent) < 0.99
+		var is_locked_seg: bool = not lock.is_empty() and lock.kind == kind and lock.id == path_id and lock.get("seg_id", -1) == seg_id
+		var existing_locked: bool = not lock.is_empty() and lock.kind == kind and lock.id == path_id and lock.get("seg_id", -1) == existing.seg_id
+		var eff_dist := dist - (2.0 if bent and is_locked_seg else 0.0)
+		var existing_eff := float(existing.dist) - (2.0 if bent and existing_locked else 0.0)
+		var slack := 0.05 if bent else 0.001
+		if eff_dist > existing_eff + slack: return
+		if absf(eff_dist - existing_eff) <= slack:
+			var eff_perp := perp + (0.08 if bent and is_locked_seg else 0.0)
+			var existing_perp := float(existing.perp) + (0.08 if bent and existing_locked else 0.0)
+			if eff_perp <= existing_perp + 0.01: return
+	by_route[key] = {
+		"kind": kind,
+		"id": path_id,
+		"seg_id": seg_id,
+		"closest": closest,
+		"dist": dist,
+		"perp": perp,
+		"t": t,
+		"start": start,
+		"span": span,
+		"tangent": tangent,
+		"ortho": ortho,
+	}
+
+
+static func _sample_route(world, kind: String, path_id: int, preferred_seg: int, offset: float) -> Dictionary:
+	if kind == "walkway":
+		var w = world._walkways
+		var ids: PackedInt32Array = w._path_segments[path_id]
+		var picked := preferred_seg
+		if picked < 0 or w._segment_paths[picked] != path_id or offset < w._segment_starts[picked] - 0.01 or offset > w._segment_starts[picked] + w._segment_spans[picked] + 0.01:
+			picked = ids[-1]
+			for id in ids:
+				if offset <= w._segment_starts[id] + w._segment_spans[id] + 0.001:
+					picked = id
+					break
+		var a: Vector2 = w._segment_points[picked * 2]
+		var b: Vector2 = w._segment_points[picked * 2 + 1]
+		var span: float = w._segment_spans[picked]
+		var t := clampf((offset - w._segment_starts[picked]) / maxf(span, 0.001), 0.0, 1.0)
+		return {"seg_id": picked, "anchor": a.lerp(b, t), "tangent": (b - a) / maxf(span, 0.001)}
+	var net = world._roads.network
+	var r_ids: PackedInt32Array = net.road_segments[path_id]
+	var seg_id := preferred_seg
+	if seg_id < 0 or net.segments[seg_id].road != path_id or offset < net.segments[seg_id].start - 0.01 or offset > net.segments[seg_id].start + net.segments[seg_id].span + 0.01:
+		seg_id = r_ids[-1]
+		for id in r_ids:
+			var seg: Dictionary = net.segments[id]
+			if offset <= seg.start + seg.span + 0.001:
+				seg_id = id
+				break
+	var s: Dictionary = net.segments[seg_id]
+	var t_r := clampf((offset - s.start) / maxf(s.span, 0.001), 0.0, 1.0)
+	return {"seg_id": seg_id, "anchor": s.a.lerp(s.b, t_r), "tangent": (s.b - s.a) / maxf(s.span, 0.001)}
+
+
+static func _rect_obb(xform: Transform2D, rect: Rect2) -> Dictionary:
+	var scale_x := xform.x.length()
+	var scale_y := xform.y.length()
+	var ax := xform.x / maxf(scale_x, 0.000001)
+	var ay := xform.y / maxf(scale_y, 0.000001)
+	var hx := rect.size.x * 0.5 * scale_x
+	var hy := rect.size.y * 0.5 * scale_y
+	var ext := Vector2(absf(ax.x) * hx + absf(ay.x) * hy, absf(ax.y) * hx + absf(ay.y) * hy)
+	return {"center": xform * rect.get_center(), "ax": ax, "ay": ay, "hx": hx, "hy": hy, "ext": ext}
+
+
+static func _obbs_overlap(a: Dictionary, b: Dictionary) -> bool:
+	var d: Vector2 = b.center - a.center
+	if absf(d.x) >= a.ext.x + b.ext.x or absf(d.y) >= a.ext.y + b.ext.y: return false
+	for u: Vector2 in [a.ax, a.ay, b.ax, b.ay]:
+		var ra: float = absf(u.dot(a.ax)) * float(a.hx) + absf(u.dot(a.ay)) * float(a.hy)
+		var rb: float = absf(u.dot(b.ax)) * float(b.hx) + absf(u.dot(b.ay)) * float(b.hy)
+		if absf(u.dot(d)) >= ra + rb: return false
+	return true
+
+
+## Gentle snap indicator at the road/walkway edge pointing toward the door.
+static func draw_magnet_hint(canvas: CanvasItem, marker: Dictionary, unit: float) -> void:
+	if marker.is_empty(): return
+	var edge: Vector2 = marker.edge
+	var door: Vector2 = marker.door
+	var tangent: Vector2 = marker.tangent
+	var ink := Color("c48a32")
+	var fill := Color(1.0, 0.95, 0.78, 0.85)
+	canvas.draw_line(edge, door, Color(ink, 0.45), 1.8 * unit, true)
+	canvas.draw_line(edge - tangent * 10.0 * unit, edge + tangent * 10.0 * unit, Color(ink, 0.75), 2.5 * unit, true)
+	canvas.draw_circle(edge, 5.5 * unit, fill)
+	canvas.draw_arc(edge, 5.5 * unit, 0.0, TAU, 24, ink, 2.0 * unit, true)
