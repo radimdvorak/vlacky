@@ -4485,8 +4485,7 @@ func _reset_world(generated := false) -> void:
 	_push_history({"kind": "state", "before": before, "after": empty})
 	for player in find_children("*", "AudioStreamPlayer", true, false):
 		if player.get_parent() != _soundscape: player.stop()
-	_smoke._puffs.clear()
-	_smoke.queue_redraw()
+	_smoke.clear()
 	_select_tool(Toolbar.Action.HAND)
 	_request_save()
 

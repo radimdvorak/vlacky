@@ -3,7 +3,10 @@ extends Node2D
 ## Vánoční mód: z komínku obydleného domku stoupá pomalejší a menší obláček ze tří překrývajících
 ## se kroužků, jednou za chvíli; mírně vlní do strany a mizí plynule. Je lehce teplý šedobílý, aby
 ## se oddělil od bílého sněhu. Prázdné domky nekouří.
+## Experimentální varianty A, B, C (`smoke_variants.gd`) kreslí z komínů měkké procedurální obláčky
+## z pevného poolu; `baseline` zůstává původní kreslení.
 
+const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 const LIFE := 1.6
 const WIND := Vector2(-14.0, -22.0)
 const CHIMNEY_LIFE := 3.4
@@ -23,10 +26,26 @@ const HouseArt := preload("res://scripts/house_art.gd")
 var world
 var _puffs: Array = []  # [{ "pos", "age", "size", "life", "wind", "alpha", "colour", "growth", "lobes", "sway", "sway_amp" }]
 var _chimney_timers: Dictionary = {}  # house instance id -> seconds until its next puff
+## Obláčky variant: pevný pool slotů, každý slot se po konci života znovu použije. Parametry se
+## losují jen při vzniku (`SmokeVariants.spawn`).
+var _clouds: Array = []
+var _live_clouds := 0
+var _shown := "baseline"  # varianta, pro kterou jsou obláčky naplněny
+
+
+func _init() -> void:
+	for i in SmokeVariants.POOL: _clouds.append({"live": false})
 
 
 func _ready() -> void:
 	z_index = 10
+
+
+## Removes all steam: train puffs and chimney clouds (reset, or a new world).
+func clear() -> void:
+	_puffs.clear()
+	_clear_clouds()
+	queue_redraw()
 
 
 func add_puff(pos: Vector2) -> void:
@@ -53,8 +72,15 @@ func _lobes(template: Array, tilt: float) -> Array:
 
 func _process(delta: float) -> void:
 	if world != null and world.simulation_paused: return
+	if SmokeVariants.current != _shown:
+		_clear_clouds()
+		_chimney_timers.clear()  # The next variant starts its own irregular timers.
+		_shown = SmokeVariants.current
 	_chimneys(delta)
+	var clouds_before := _live_clouds
+	_advance_clouds(delta)
 	if _puffs.is_empty():
+		if clouds_before > 0 or _live_clouds > 0: queue_redraw()
 		return
 	for puff in _puffs:
 		puff["age"] += delta
@@ -63,24 +89,65 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-## Each occupied house with a chimney puffs on its own timer, about every 1.75 s.
+## Each occupied house with a chimney puffs on its own timer, about every 1.75 s (baseline), or on
+## the variant's own irregular timer. The smoke shows in the Christmas mode, or everywhere when
+## `SmokeVariants.all_seasons` is set for the comparison renders.
 func _chimneys(delta: float) -> void:
-	if world == null or not world.christmas_active():
+	if world == null or not _smoking():
 		_chimney_timers.clear()
 		return
+	var variant := SmokeVariants.is_variant()
 	var seen := {}
 	for feature in world._features:
 		if not is_instance_valid(feature) or not feature.is_house() or feature.resident() == null: continue
 		var id: int = feature.get_instance_id()
 		seen[id] = true
-		var left: float = _chimney_timers.get(id, randf_range(0.0, CHIMNEY_INTERVAL))
+		var interval: float = SmokeVariants.interval() if variant else CHIMNEY_INTERVAL
+		var left: float = _chimney_timers.get(id, randf_range(0.0, interval))
 		left -= delta
 		if left <= 0.0:
-			add_chimney_puff(feature.to_global(HouseArt.chimney_top(feature.kind)))
-			left += CHIMNEY_INTERVAL * randf_range(0.9, 1.1)
+			var at: Vector2 = feature.to_global(HouseArt.chimney_top(feature.kind))
+			if variant:
+				_add_cloud(at)
+				left += SmokeVariants.next_interval()
+			else:
+				add_chimney_puff(at)
+				left += CHIMNEY_INTERVAL * randf_range(0.9, 1.1)
 		_chimney_timers[id] = left
 	for id in _chimney_timers.keys():
 		if not seen.has(id): _chimney_timers.erase(id)
+
+
+func _smoking() -> bool:
+	return world.christmas_active() or SmokeVariants.all_seasons
+
+
+func _add_cloud(at: Vector2) -> void:
+	for cloud in _clouds:
+		if cloud["live"]: continue
+		var spawned := SmokeVariants.spawn()
+		cloud.merge(spawned, true)
+		cloud.merge({"live": true, "age": 0.0, "pos": at}, true)
+		_live_clouds += 1
+		return
+
+
+func _advance_clouds(delta: float) -> void:
+	if _live_clouds == 0: return
+	for cloud in _clouds:
+		if not cloud["live"]: continue
+		cloud["age"] += delta
+		if cloud["age"] >= cloud["life"]:
+			cloud["live"] = false
+			_live_clouds -= 1
+			continue
+		# Drift on the wind to the left and rise; the wind is a share of the full strength.
+		cloud["pos"] += Vector2(-SmokeVariants.WIND_2D * cloud["wind"], -SmokeVariants.RISE_2D * cloud["rise"]) * delta
+
+
+func _clear_clouds() -> void:
+	for cloud in _clouds: cloud["live"] = false
+	_live_clouds = 0
 
 
 func _draw() -> void:
@@ -94,3 +161,29 @@ func _draw() -> void:
 		var centre: Vector2 = puff["pos"] + sway
 		for lobe in puff.get("lobes", [{"offset": Vector2.ZERO, "scale": 1.0}]):
 			draw_circle(centre + lobe["offset"] * grow, grow * lobe["scale"], colour)
+	if _live_clouds > 0: _draw_clouds()
+
+
+## The variant clouds: one textured soft silhouette each, turned, stretched along the wind when the
+## variant asks for it (C), and faded in and out smoothly.
+func _draw_clouds() -> void:
+	var atlas := SmokeVariants.atlas()
+	var along := Vector2(-1.0, 0.0)  # The wind blows to the left; stretch runs along this axis.
+	var stretch := float(SmokeVariants.params().get("stretch", 0.0))
+	for cloud in _clouds:
+		if not cloud["live"]: continue
+		var t: float = cloud["age"] / cloud["life"]
+		var size: float = cloud["birth_2d"] * SmokeVariants.growth_at(cloud["growth"], t)
+		var colour := Color(1.0, 1.0, 1.0, cloud["alpha"] * SmokeVariants.fade_at(t))
+		var sway: float = sin(cloud["age"] * 2.1 + cloud["sway"]) * cloud["sway_amp"] * t
+		var centre: Vector2 = cloud["pos"] + Vector2(sway, 0.0)
+		var turn: float = cloud["angle"] + cloud["spin"] * cloud["age"]
+		# Explicit axes (Transform2D.rotated would turn the origin as well): the turned unit axes,
+		# stretched along the wind by `stretch` (C), and the vertical axis scaled by the cloud's aspect.
+		var x_axis: Vector2 = Vector2.RIGHT.rotated(turn)
+		var y_axis: Vector2 = Vector2.DOWN.rotated(turn) * float(cloud["aspect"])
+		x_axis += along * (along.dot(x_axis) * stretch)
+		y_axis += along * (along.dot(y_axis) * stretch)
+		draw_set_transform_matrix(Transform2D(x_axis, y_axis, centre))
+		draw_texture_rect_region(atlas, Rect2(-size * 0.5, -size * 0.5, size, size), SmokeVariants.cell_rect(cloud["cell"]), colour)
+	draw_set_transform_matrix(Transform2D.IDENTITY)

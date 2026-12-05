@@ -9,6 +9,7 @@ const RoadSurface := preload("res://scripts/view3d/road_surface.gd")
 const ForestRoad := preload("res://scripts/forest_road.gd")
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const ChimneySmoke := preload("res://scripts/view3d/chimney_smoke.gd")
+const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 var chimney_smoke := ChimneySmoke.new()
 var chimney_tops := {}  # House instance id -> 3D point of its chimney top. Set by the scenery; cached chunks keep it, so it is not cleared on rebuild (ids are unique).
 ## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
@@ -385,7 +386,8 @@ func wobble_snowman(node: Node3D) -> void:
 ## chimneys come from the simulation (a resident moves in and out) and are read here.
 func update_live(delta: float, paused: bool) -> void:
 	var chimneys: Array = []
-	if christmas and source != null:
+	# The experiment's `all_seasons` shows the smoke of occupied houses in every season (renders and benchmarks only).
+	if (christmas or SmokeVariants.all_seasons) and source != null:
 		for chimney in source.read_chimneys():
 			if chimney_tops.has(chimney.key): chimneys.append({"key": chimney.key, "at": chimney_tops[chimney.key]})
 	chimney_smoke.update(delta, chimneys, paused, camera.global_position)
