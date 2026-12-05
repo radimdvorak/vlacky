@@ -135,6 +135,7 @@ static func group_of(action: int) -> int:
 
 var grid_enabled := false
 var magnet_enabled := false
+var hand_magnet_visible := false
 signal aids_changed
 
 var _battery_saver := false
@@ -643,6 +644,12 @@ func flash_hand() -> void:
 	_hand_flash.tween_property(_buttons[Action.HAND], "arrival", 0.0, 0.7).set_trans(Tween.TRANS_SINE)
 
 
+func set_hand_magnet_visible(value: bool) -> void:
+	if hand_magnet_visible == value: return
+	hand_magnet_visible = value
+	set_tool(_tool)
+
+
 func set_simulation_paused(value: bool) -> void:
 	_simulation_paused = value
 	_pause.icon_action = Action.RESUME if value else Action.PAUSE
@@ -673,7 +680,7 @@ func set_tool(tool: int) -> void:
 		_buttons[action].queue_redraw()
 	var aids_visible := _view_mode == 0 and not picker_open() and not reset_pending
 	_buttons[Action.GRID_AID].visible = aids_visible and (_tool in [Action.ROAD, Action.FOREST_ROAD, Action.WALKWAY] or HOUSE_ACTIONS.has(_tool))
-	_buttons[Action.MAGNET_AID].visible = aids_visible and HOUSE_ACTIONS.has(_tool)
+	_buttons[Action.MAGNET_AID].visible = aids_visible and (HOUSE_ACTIONS.has(_tool) or (_tool == Action.HAND and hand_magnet_visible))
 	for group in group_keys():
 		# The group button keeps its fixed category icon and lights up while its picker or one of its tools is in use.
 		_buttons[group].selected = group_options(group).has(_tool) or group_menu_open(group)

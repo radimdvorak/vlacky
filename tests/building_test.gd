@@ -335,6 +335,166 @@ func _magnet_houses() -> void:
 	_world._clear_press()
 
 
+func _hand_magnet_houses() -> void:
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	root.size = Vector2i(1280, 720)
+	await process_frame
+	_world._roads.replace([PackedVector2Array([Vector2(180, 400), Vector2(900, 400)])])
+	_world._streams.replace([PackedVector2Array([Vector2(760, 260), Vector2(760, 520)])])
+	var house := Main.RailFeature.new()
+	house.kind = "cottage"
+	house.position = Vector2(330, 325)
+	house.rotation = 0.37
+	house.world = _world
+	_world.add_child(house)
+	_world._features.append(house)
+	var start_xform := house.transform
+	var toolbar = _world._toolbar
+
+	# Choose both Grid and Magnet in Místa -> Chalupa, then switch to Hand.
+	_world._select_tool(Action.COTTAGE)
+	toolbar.activate(Action.GRID_AID)
+	toolbar.activate(Action.MAGNET_AID)
+	_check(toolbar.grid_enabled and toolbar.magnet_enabled, "House tools remember Grid and Magnet choices")
+	_world._select_tool(Action.HAND)
+	await process_frame
+	_check(not toolbar._buttons[Action.GRID_AID].visible and not toolbar._buttons[Action.MAGNET_AID].visible, "Hand hides Grid and hides Magnet until a house drag starts")
+
+	# 1. Press and tap on uninhabited house near road: never moves/rotates or records history.
+	_touch(0, true, _screen(house.position + Vector2(8, 6)))
+	_check(_world._feature_preview != null and _world._feature_preview.transform.is_equal_approx(start_xform), "Press on uninhabited house keeps exact original transform")
+	_check(_world._aid_magnet_snap.is_empty() and not toolbar._buttons[Action.MAGNET_AID].visible, "Press does not snap or reveal Magnet before real drag")
+	_touch(0, false, _screen(house.position + Vector2(10, 8)))
+	_check(house.transform.is_equal_approx(start_xform) and _world._history.is_empty() and house.modulate == Color.WHITE, "Tap on uninhabited house leaves transform, modulate and history unchanged")
+	_world._house_rotation.clear_selection()
+
+	# 2. Pause guard: touch during pause resumes simulation without moving house or toggling Magnet.
+	_world.set_simulation_paused(true)
+	_touch(0, true, _screen(house.position))
+	_touch(0, false, _screen(house.position))
+	_check(not _world.simulation_paused and _world._feature_preview == null and house.transform.is_equal_approx(start_xform), "Tap during pause only resumes game")
+
+	# 3. Inhabited house: tap releases resident, drag past TAP_SLOP moves with grab offset & Magnet (ignoring Grid).
+	var person := Main.Cargo.new()
+	person.character_kind = "person"
+	person.play_slot = "home"
+	person.home = house
+	person.visible = false
+	house.add_child(person)
+	_world._cargo.append(person)
+	_touch(0, true, _screen(house.position))
+	_touch(0, false, _screen(house.position))
+	_check(house.resident() == null and house.transform.is_equal_approx(start_xform), "Tap on inhabited house releases resident without moving house")
+	_world._undo_last_track()
+	_check(house.resident() == person, "Undo restores resident indoors")
+	_world._history.clear()
+	_world._redo_stack.clear()
+
+	# Drag inhabited house from grab offset (10, -8) past TAP_SLOP.
+	var grab := Vector2(10, -8)
+	_touch(0, true, _screen(house.position + grab))
+	_check(_world._pressed_house == house and not toolbar._buttons[Action.MAGNET_AID].visible, "Press on inhabited house waits for drag slop")
+	_touch_drag(0, _screen(Vector2(455, 355))) # raw = (445, 363), off-grid X=445
+	_check(_world._feature_preview != null and toolbar._buttons[Action.MAGNET_AID].is_visible_in_tree() and not toolbar._buttons[Action.GRID_AID].visible, "Real drag reveals Magnet only while Grid stays hidden in Hand")
+	var expected_y: float = 400.0 - (Main.Roads.Art.WIDTH * 0.5 + Main.Toolbar.HouseArt.footprint("cottage").end.y + Main.BuildingAids.GAP)
+	_check(_world._feature_preview.position.is_equal_approx(Vector2(445, expected_y)) and is_zero_approx(_world._feature_preview.rotation), "Hand drag snaps continuously (ignoring Grid) with grab offset and rotates door to road")
+	_check(not _world._aid_magnet_snap.is_empty(), "Hand drag shows magnet edge marker")
+
+	# Out of magnet reach restores original rotation while preserving grab offset.
+	_touch_drag(0, _screen(Vector2(445, 220)))
+	_check(_world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(435, 228)) and is_equal_approx(_world._feature_preview.rotation, 0.37), "Leaving reach restores original house angle and keeps grab offset")
+
+	# Back into reach, compare preview vs committed transform, and Undo/Redo.
+	_touch_drag(0, _screen(Vector2(600, 350)))
+	var preview_xform: Transform2D = _world._feature_preview.transform
+	_check(_world._feature_valid and preview_xform.origin.is_equal_approx(Vector2(590, expected_y)) and is_zero_approx(preview_xform.get_rotation()), "Re-entering reach snaps to continuous position before commit")
+	_touch(0, false, _screen(Vector2(600, 350)))
+	_check(house.transform.is_equal_approx(preview_xform) and house.modulate == Color.WHITE and not toolbar._buttons[Action.MAGNET_AID].visible, "Release commits exact preview transform and hides Magnet")
+	_world._undo_last_track()
+	_check(house.transform.is_equal_approx(start_xform), "Undo restores house before Hand magnet move")
+	_world._redo_last_action()
+	_check(house.transform.is_equal_approx(preview_xform), "Redo restores Hand magnet move")
+
+	# 4. Isolated second touch on Magnet button toggles ON/OFF without canceling hold or zooming/panning; second touch elsewhere cancels.
+	_touch(0, true, _screen(house.position))
+	_touch_drag(0, _screen(Vector2(450, 350)))
+	var mag_btn: Vector2 = _button_center(Action.MAGNET_AID)
+	var cam_pos_before: Vector2 = _world._camera.position
+	var cam_zoom_before: float = _world._camera.zoom.x
+	_touch(1, true, mag_btn)
+	_touch(1, false, mag_btn)
+	_check(not toolbar.magnet_enabled and _world._feature_preview != null and not _world._touch_panning, "Second touch on Magnet toggles it off without canceling carry or starting pinch")
+	_check(_world._camera.position.is_equal_approx(cam_pos_before) and is_equal_approx(_world._camera.zoom.x, cam_zoom_before), "Second touch on Magnet leaves camera unchanged")
+	_check(_world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(450, 350)) and is_equal_approx(_world._feature_preview.rotation, 0.0), "Toggling Magnet off mid-drag restores base orientation and free position")
+	_touch(1, true, mag_btn)
+	_touch(1, false, mag_btn)
+	_check(toolbar.magnet_enabled and not _world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(450, expected_y)), "Toggling Magnet back on mid-drag immediately re-acquires road")
+	# Second touch elsewhere on meadow cancels carry and starts touch panning.
+	_touch(1, true, _screen(Vector2(200, 200)))
+	_check(_world._feature_preview == null and house.modulate == Color.WHITE and house.transform.is_equal_approx(preview_xform) and not toolbar._buttons[Action.MAGNET_AID].visible, "Second touch outside Magnet cancels carry and restores original appearance")
+	_touch(1, false, _screen(Vector2(200, 200)))
+	_touch(0, false, _screen(Vector2(450, 350)))
+
+	# 5. Escape, view mode switch, invalid release, trash bin, and non-house object (garden).
+	_touch(0, true, _screen(house.position))
+	_touch_drag(0, _screen(Vector2(450, 350)))
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	root.push_input(esc, true)
+	_check(_world._feature_preview == null and house.modulate == Color.WHITE and not toolbar._buttons[Action.MAGNET_AID].visible, "Escape cancels Hand magnet carry and restores original appearance")
+	_touch(0, false, _screen(Vector2(450, 350)))
+
+	_touch(0, true, _screen(house.position))
+	_touch_drag(0, _screen(Vector2(450, 350)))
+	_world.set_view_mode(1)
+	_check(_world._feature_preview == null and house.modulate == Color.WHITE and not toolbar._buttons[Action.MAGNET_AID].visible, "3D view transition cancels Hand magnet carry")
+	while _world.view_mode != null and _world.view_mode.preparing:
+		await process_frame
+	_world.set_view_mode(0)
+	for i in 4:
+		await process_frame
+	_touch(0, false, _screen(Vector2(450, 350)))
+
+	# Invalid release over stream leaves original transform and history unchanged.
+	var depth_before: int = _world._history.size()
+	_touch(0, true, _screen(house.position))
+	_touch_drag(0, _screen(Vector2(760, 350)))
+	_check(_world._feature_preview != null and not _world._feature_valid, "Dragging onto stream shows invalid preview")
+	_touch(0, false, _screen(Vector2(760, 350)))
+	_check(house.transform.is_equal_approx(preview_xform) and house.modulate == Color.WHITE and _world._history.size() == depth_before, "Invalid release leaves house and history unchanged")
+
+	# Non-house rotatable object (garden) in Hand never shows Magnet or magnet-snaps.
+	var garden := Main.Garden.new()
+	garden.position = Vector2(330, 520)
+	garden.world = _world
+	_world.add_child(garden)
+	_world._features.append(garden)
+	_touch(0, true, _screen(garden.position))
+	_touch_drag(0, _screen(Vector2(360, 445)))
+	_check(not toolbar._buttons[Action.MAGNET_AID].visible and _world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(360, 445)), "Non-house feature in Hand keeps Magnet hidden and off")
+	_touch(0, false, _screen(Vector2(360, 445)))
+
+	# WorldStore save/load roundtrip preserves assisted geometry without storing aid toggles.
+	var snapshot := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(snapshot) and not snapshot.has("grid_enabled") and not snapshot.has("magnet_enabled"), "WorldStore snapshot validates without storing aid toggle state")
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	Main.WorldStore.restore(_world, snapshot)
+	_check(_world._features.size() == 2 and _world._features[0].transform.is_equal_approx(preview_xform) and Main.WorldStore.capture(_world).features == snapshot.features, "WorldStore roundtrip preserves Hand magnet-moved house geometry")
+
+	# Trash bin still deletes a house carried in Hand, and Undo restores it.
+	_world._select_tool(Action.HAND)
+	house = _world._features[0]
+	_touch(0, true, _screen(house.position))
+	_touch_drag(0, _screen(Vector2(450, 350)))
+	var trash: Vector2 = _world._toolbar._remove.get_global_rect().get_center()
+	_touch_drag(0, trash)
+	_touch(0, false, trash)
+	_check(_world._features.size() == 1 and not _world._features.has(house), "Trash bin removes carried house in Hand")
+	_world._undo_last_track()
+	_check(_world._features.size() == 2, "Undo restores trashed house")
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -514,6 +674,7 @@ func _run() -> void:
 	await preload("res://tests/lamp_checks.gd").building(self, _check)
 	await _grid_houses()
 	await _magnet_houses()
+	await _hand_magnet_houses()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout

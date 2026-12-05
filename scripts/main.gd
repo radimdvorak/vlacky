@@ -146,6 +146,12 @@ var grid_step := 120.0 # World units; capture tools may compare other spacings.
 var _aid_stroke_grid := false
 var _aid_feature_grid := false
 var _aid_feature_magnet := false
+var _aid_hand_carry := false
+var _aid_hand_moved := false
+var _aid_press_world := Vector2.ZERO
+var _aid_second_touch_index := -1
+var _aid_second_touch_origin := Vector2.ZERO
+var _aid_second_touch_valid := false
 var _aid_base_rotation := 0.0
 var _aid_magnet_lock: Dictionary = {}
 var _aid_magnet_snap: Dictionary = {}
@@ -860,8 +866,22 @@ func _unhandled_input(event: InputEvent) -> void:
 				queue_redraw()
 
 
+func _is_hand_house_drag() -> bool:
+	return _tool == Toolbar.Action.HAND and _feature_preview != null and _feature_preview.is_house() and _aid_hand_carry and _aid_hand_moved
+
+
+func _can_aid_second_touch(index: int, screen_pos: Vector2) -> bool:
+	return _touches.size() == 1 and not _touch_panning and _active_index != -1 and index != _active_index and not _touches.has(index) and _aid_second_touch_index == -1 and _is_hand_house_drag() and _toolbar.action_at(screen_pos) == Toolbar.Action.MAGNET_AID
+
+
 func _touch(event: InputEventScreenTouch) -> void:
 	if event.pressed:
+		if _can_aid_second_touch(event.index, event.position):
+			_aid_second_touch_index = event.index
+			_aid_second_touch_origin = event.position
+			_aid_second_touch_valid = true
+			_toolbar.set_held(Toolbar.Action.MAGNET_AID)
+			return
 		if _touches.is_empty():
 			# SkuteÄŤnĂ˝ dotyk pĹ™ebĂ­rĂˇ ovlĂˇdĂˇnĂ­ od pĹ™Ă­padnĂ©ho rozpracovanĂ©ho vstupu myĹˇĂ­.
 			var unfinished := _active_index != -1 or _mouse_pan_buttons != 0
@@ -878,6 +898,21 @@ func _touch(event: InputEventScreenTouch) -> void:
 		elif not _touch_panning and _mouse_pan_buttons == 0:
 			_begin_interaction(event.index, event.position)
 	else:
+		if event.index == _aid_second_touch_index:
+			_aid_second_touch_index = -1
+			var valid := not event.canceled and _aid_second_touch_valid and _toolbar.action_at(event.position) == Toolbar.Action.MAGNET_AID and _is_hand_house_drag()
+			_aid_second_touch_valid = false
+			_toolbar.set_held(Toolbar.Action.NONE)
+			if valid:
+				_toolbar.activate(Toolbar.Action.MAGNET_AID)
+				_aid_feature_magnet = _toolbar.magnet_enabled
+				_aid_magnet_lock = {}
+				_aid_magnet_snap = {}
+				if _touches.has(_active_index):
+					_update_feature(_screen_to_world(_touches[_active_index]))
+				else:
+					_snap_hints.queue_redraw()
+			return
 		if not _touches.has(event.index):
 			return
 		if not _touch_panning:
@@ -891,6 +926,11 @@ func _touch(event: InputEventScreenTouch) -> void:
 
 
 func _touch_drag(event: InputEventScreenDrag) -> void:
+	if event.index == _aid_second_touch_index:
+		if _aid_second_touch_valid and (event.position.distance_to(_aid_second_touch_origin) > TAP_SLOP or _toolbar.action_at(event.position) != Toolbar.Action.MAGNET_AID):
+			_aid_second_touch_valid = false
+			_toolbar.set_held(Toolbar.Action.NONE)
+		return
 	if not _touches.has(event.index):
 		return
 	_touches[event.index] = event.position
@@ -1288,6 +1328,8 @@ func _move_interaction(index: int, screen_pos: Vector2) -> void:
 			var house := _pressed_house
 			_pressed_house = null
 			_begin_feature(_screen_to_world(_press_origin), house)
+			_aid_hand_moved = true
+			if _aid_hand_carry: _toolbar.set_hand_magnet_visible(true)
 			_update_feature(_screen_to_world(screen_pos))
 	elif _pressed_garden != null:
 		if screen_pos.distance_to(_press_origin) > TAP_SLOP:
@@ -1299,6 +1341,9 @@ func _move_interaction(index: int, screen_pos: Vector2) -> void:
 		if _pending_feature.kind == "playground": _pending_feature.drag_play(_screen_to_world(screen_pos))
 		elif screen_pos.distance_to(_press_origin) > TAP_SLOP: _pending_feature = null
 	elif _feature_preview != null:
+		if _aid_hand_carry and not _aid_hand_moved and screen_pos.distance_to(_press_origin) > TAP_SLOP:
+			_aid_hand_moved = true
+			_toolbar.set_hand_magnet_visible(true)
 		_update_feature(_screen_to_world(screen_pos))
 	elif _wagon_drag != null:
 		_wagon_drag.position = _screen_to_world(screen_pos)
@@ -1468,6 +1513,8 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 			_commit_object_action()
 		else:
 			_begin_feature(_screen_to_world(_press_origin), house)
+			if screen_pos.distance_to(_press_origin) > TAP_SLOP:
+				_aid_hand_moved = true
 			_update_feature(_screen_to_world(screen_pos))
 			_finish_feature()
 	elif _pressed_snowman != null:
@@ -3800,8 +3847,11 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 	_feature_preview.world = self
 	_feature_preview.preview = true
 	var house_tool: bool = _feature_preview.is_house() and Toolbar.HOUSE_ACTIONS.has(_tool)
+	_aid_press_world = pos
+	_aid_hand_carry = _tool == Toolbar.Action.HAND and _feature_preview.is_house() and _feature_original != null
+	_aid_hand_moved = false
 	_aid_feature_grid = house_tool and _toolbar.grid_enabled
-	_aid_feature_magnet = house_tool and _toolbar.magnet_enabled
+	_aid_feature_magnet = (house_tool or _aid_hand_carry) and _toolbar.magnet_enabled
 	_aid_magnet_lock = {}
 	_aid_magnet_snap = {}
 	if kind == "bridge": _feature_preview.creates_water = false
@@ -3813,7 +3863,7 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 		_feature_preview.dock_offset = _feature_original.dock_offset
 		if _feature_original.kind == kind: _feature_preview.creates_water = _feature_original.creates_water
 	elif kind == "bridge": _bridge_anchor = _point_on_track(pos)
-	if house_tool:
+	if house_tool or _aid_hand_carry:
 		_aid_base_rotation = roundf(_feature_preview.rotation / (PI * 0.5)) * (PI * 0.5) if _aid_feature_grid else _feature_preview.rotation
 		_feature_preview.rotation = _aid_base_rotation
 	else:
@@ -3844,6 +3894,20 @@ func _update_feature(pos: Vector2) -> void:
 	if _feature_original == null and _feature_preview.kind == "bridge" and not _bridge_anchor.is_empty() and pos.distance_to(_bridge_anchor.position) > _screen_radius(TAP_SLOP):
 		_stretch_bridge(pos)
 		return
+	if _aid_hand_carry:
+		if not _aid_hand_moved and _active_index == -1 and pos.distance_to(_aid_press_world) > _screen_radius(TAP_SLOP):
+			_aid_hand_moved = true
+			_toolbar.set_hand_magnet_visible(true)
+		if not _aid_hand_moved:
+			_feature_preview.transform = _feature_original.transform
+			_feature_valid = true
+			_aid_magnet_lock = {}
+			if not _aid_magnet_snap.is_empty():
+				_aid_magnet_snap = {}
+			_snap_hints.queue_redraw()
+			_feature_preview.modulate = Color(1, 1, 1, 0.6)
+			_feature_preview.refresh()
+			return
 	pos += _feature_grab
 	if _aid_feature_magnet:
 		var aid := BuildingAids.solve_house_magnet(self, _feature_preview, pos, _aid_feature_grid, grid_step, _aid_base_rotation, _aid_magnet_lock)
@@ -3856,6 +3920,11 @@ func _update_feature(pos: Vector2) -> void:
 		_feature_preview.modulate = Color(1, 1, 1, 0.6) if _feature_valid else Color(1, 0.5, 0.4, 0.5)
 		_feature_preview.refresh()
 		return
+	if _aid_hand_carry:
+		_feature_preview.rotation = _aid_base_rotation
+		if not _aid_magnet_snap.is_empty():
+			_aid_magnet_snap = {}
+			_snap_hints.queue_redraw()
 	if _aid_feature_grid:
 		pos = _grid_point(pos)
 		_feature_preview.rotation = _aid_base_rotation
@@ -4032,6 +4101,10 @@ func _finish_feature_placement() -> void:
 	_streams.refresh()
 	_aid_feature_grid = false
 	_aid_feature_magnet = false
+	_aid_hand_carry = false
+	_aid_hand_moved = false
+	_aid_second_touch_valid = false
+	_toolbar.set_hand_magnet_visible(false)
 	_aid_magnet_lock = {}
 	if not _aid_magnet_snap.is_empty():
 		_aid_magnet_snap = {}
@@ -4056,6 +4129,10 @@ func _cancel_feature() -> void:
 	_feature_grab = Vector2.ZERO
 	_aid_feature_grid = false
 	_aid_feature_magnet = false
+	_aid_hand_carry = false
+	_aid_hand_moved = false
+	_aid_second_touch_valid = false
+	if _toolbar != null: _toolbar.set_hand_magnet_visible(false)
 	_aid_base_rotation = 0.0
 	_aid_magnet_lock = {}
 	if not _aid_magnet_snap.is_empty():
@@ -4647,6 +4724,8 @@ func _notification(what: int) -> void:
 		_toolbar._music_controls.dismiss()
 		if _toolbar != null: _toolbar.cancel_reset()
 		_touches.clear()
+		_aid_second_touch_index = -1
+		_aid_second_touch_valid = false
 		_touch_panning = false
 		_toolbar._zoom_control.set_gesture_active(false)
 		_mouse_pan_buttons = 0
