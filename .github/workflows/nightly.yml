@@ -7,14 +7,27 @@ on:
     - cron: '17 3 * * *'
   workflow_dispatch:
     inputs:
+      profile:
+        description: Profil ke spuštění (all = všechny noční joby; konkrétní profil pro cílenou reprodukci)
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - building
+          - story
+          - Town
+          - RoadsStress
+          - Generated
+          - Village
       seeds:
         description: Vlastní seedy oddělené čárkou (prázdné = stálé + denní seedy z data)
         required: false
         type: string
       steps:
-        description: Počet kroků na jeden seed (2–1000, výchozí 60)
+        description: Počet kroků na jeden seed (prázdné = výchozí pro daný profil)
         required: false
-        default: '60'
+        default: ''
         type: string
 
 permissions:
@@ -27,6 +40,7 @@ concurrency:
 jobs:
   building:
     name: Stavění (průzkumná simulace, Windows)
+    if: github.event_name != 'workflow_dispatch' || inputs.profile == 'all' || inputs.profile == 'building' || inputs.profile == ''
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -149,9 +163,9 @@ jobs:
 
   story:
     name: Příběhy a provoz (simulace, Windows)
-    # Runs in parallel with the building simulation; a manual run with custom seeds
-    # reproduces only the building seeds and skips this job.
-    if: github.event_name != 'workflow_dispatch' || inputs.seeds == ''
+    # Runs in parallel with the building and play simulations; a manual run with a specific
+    # profile or custom building seeds runs only the requested target.
+    if: github.event_name != 'workflow_dispatch' || ((inputs.profile == 'all' || inputs.profile == '') && inputs.seeds == '') || inputs.profile == 'story'
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -215,9 +229,9 @@ jobs:
 
   play:
     name: Živé hraní (průzkumná simulace, Windows)
-    # Runs in parallel with the building and story jobs; a manual run with custom seeds
-    # reproduces only the building seeds and skips this job.
-    if: github.event_name != 'workflow_dispatch' || inputs.seeds == ''
+    # Runs in parallel with the building and story jobs; supports targeted manual dispatch
+    # for a single play profile (Town, RoadsStress, Generated, Village) and custom seeds.
+    if: github.event_name != 'workflow_dispatch' || ((inputs.profile == 'all' || inputs.profile == '') && inputs.seeds == '') || inputs.profile == 'Town' || inputs.profile == 'RoadsStress' || inputs.profile == 'Generated' || inputs.profile == 'Village'
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -272,20 +286,43 @@ jobs:
 
       - name: Průzkumné simulace živého hraní
         timeout-minutes: 20
+        env:
+          INPUT_PROFILE: ${{ inputs.profile }}
+          CUSTOM_SEEDS: ${{ inputs.seeds }}
+          INPUT_STEPS: ${{ inputs.steps }}
         run: |
           $ErrorActionPreference = 'Stop'
           $env:TEMP = $env:RUNNER_TEMP
           $env:TMP = $env:RUNNER_TEMP
 
-          $steps = 50
+          $customSteps = 0
+          $stepsText = if ($env:INPUT_STEPS) { $env:INPUT_STEPS.Trim() } else { '' }
+          if ($stepsText) {
+              if ($stepsText -notmatch '^\d+$') { throw "Neplatný počet kroků: '$stepsText'." }
+              $customSteps = [int]$stepsText
+              if ($customSteps -lt 2 -or $customSteps -gt 500) { throw "Počet kroků pro živé hraní musí být 2 až 500, zadáno $customSteps." }
+          }
+
+          $customSeeds = $null
+          $customText = if ($env:CUSTOM_SEEDS) { $env:CUSTOM_SEEDS.Trim() } else { '' }
+          if ($customText) {
+              if ($customText -notmatch '^\d+(\s*,\s*\d+)*$') { throw "Neplatné seedy: '$customText' (očekává se seznam celých čísel oddělených čárkou)." }
+              $customSeeds = [long[]]@($customText -split ',' | ForEach-Object { [long]$_.Trim() })
+          }
+
+          $selectedProfile = if ($env:INPUT_PROFILE) { $env:INPUT_PROFILE.Trim() } else { 'all' }
+          $profiles = if ($selectedProfile -in @('Town', 'RoadsStress', 'Generated', 'Village')) { @($selectedProfile) } else { @('Town', 'RoadsStress', 'Generated', 'Village') }
+
           $dayBase = [long]((Get-Date).ToUniversalTime().ToString('yyyyMMdd')) * 10
           $runs = [Collections.ArrayList]::new()
-          $null = $runs.Add([pscustomobject]@{ Label = 'Stálé seedy'; Profile = 'Town'; Seeds = [long[]]@(101, 2026, 731) })
-          $null = $runs.Add([pscustomobject]@{ Label = 'Denní seedy'; Profile = 'Town'; Seeds = [long[]]@(($dayBase + 1), ($dayBase + 2), ($dayBase + 3)) })
-          $null = $runs.Add([pscustomobject]@{ Label = 'RoadsStress (stálé)'; Profile = 'RoadsStress'; Seeds = [long[]]@(101, 2026, 731) })
-          $null = $runs.Add([pscustomobject]@{ Label = 'RoadsStress (denní)'; Profile = 'RoadsStress'; Seeds = [long[]]@(($dayBase + 1), ($dayBase + 2), ($dayBase + 3)) })
-          $null = $runs.Add([pscustomobject]@{ Label = 'Generated (stálé)'; Profile = 'Generated'; Seeds = [long[]]@(101, 2026, 731) })
-          $null = $runs.Add([pscustomobject]@{ Label = 'Generated (denní)'; Profile = 'Generated'; Seeds = [long[]]@(($dayBase + 1), ($dayBase + 2), ($dayBase + 3)) })
+          foreach ($profile in $profiles) {
+              if ($customSeeds) {
+                  $null = $runs.Add([pscustomobject]@{ Label = "$profile (vlastní)"; Profile = $profile; Seeds = $customSeeds })
+              } else {
+                  $null = $runs.Add([pscustomobject]@{ Label = "$profile (stálé)"; Profile = $profile; Seeds = [long[]]@(101, 2026, 731) })
+                  $null = $runs.Add([pscustomobject]@{ Label = "$profile (denní)"; Profile = $profile; Seeds = [long[]]@(($dayBase + 1), ($dayBase + 2), ($dayBase + 3)) })
+              }
+          }
 
           $failed = $false
           $repros = [Collections.Generic.List[string]]::new()
@@ -296,7 +333,8 @@ jobs:
           $summary.Add('|---|---|---|---:|---|')
 
           foreach ($run in $runs) {
-              $runSteps = if ($run.Profile -eq 'RoadsStress') { 30 } else { $steps }
+              $defaultSteps = switch ($run.Profile) { 'RoadsStress' { 30 } 'Village' { 40 } default { 50 } }
+              $runSteps = if ($customSteps -gt 0) { $customSteps } else { $defaultSteps }
               $seedList = $run.Seeds -join ','
               Write-Output "=== $($run.Label): profile=$($run.Profile) seeds=$seedList steps=$runSteps ==="
               .\tools\simulate_play.ps1 -Profile $run.Profile -Seeds $run.Seeds -Steps $runSteps -TimeoutSeconds 480
