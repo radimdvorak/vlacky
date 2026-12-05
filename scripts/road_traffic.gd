@@ -888,7 +888,7 @@ func _clear_cars(car: Node2D, point: Vector2, angle: float, spacing: float, prev
 			var gap := _car_gap(point, angle, other, car)
 			# Older saves, or a car backing out of a lot, can sit inside the spacing.
 			# Permit separating motion, never closing in.
-			if gap < required and _spacing_blocks(car, other, gap, required, previous, previous_angle, is_new, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle): return false
+			if gap < required and not _leaving_turn_exit(car, other, point, previous) and _spacing_blocks(car, other, gap, required, previous, previous_angle, is_new, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle): return false
 		if not other.turn.is_empty() and (is_new or point.distance_squared_to(previous) > 0.000001 or absf(angle_difference(angle, previous_angle)) > 0.0001):
 			if _turn_reservation_blocks(car, other, point, angle, previous, previous_angle, own_half, is_new, allow_lane_pass): return false
 	return true
@@ -925,7 +925,7 @@ func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float,
 		if distance_sq < near_sq and distance_sq < pow(own_half + other.body_half_length() - 8 + required, 2):
 			Stats.car_exact += 1
 			var gap := _car_gap(point, angle, other, car)
-			if gap < required and _spacing_blocks(car, other, gap, required, previous, previous_angle, is_new, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle): return false
+			if gap < required and not _leaving_turn_exit(car, other, point, previous) and _spacing_blocks(car, other, gap, required, previous, previous_angle, is_new, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle): return false
 		if other_turning and moved:
 			if _turn_reservation_blocks(car, other, point, angle, previous, previous_angle, own_half, is_new, allow_lane_pass): return false
 	return true
@@ -937,6 +937,19 @@ func _turn_reservation_blocks(car: Node2D, other: Node2D, point: Vector2, angle:
 	if is_new: return true
 	if reserved >= _remaining_gap(previous, previous_angle, other, own_half) - 0.0001: return false
 	return not (allow_lane_pass and _clearing_terminal_exit(car, other, point, angle, previous, previous_angle, own_half))
+
+
+## A car that has left a terminal's exit lane and is moving away from the exit end
+## of a turn that is still entering there. Its own motion can only open the gap,
+## so the close-gap refusal against that turning car would only deadlock them.
+func _leaving_turn_exit(car: Node2D, other: Node2D, point: Vector2, previous: Vector2) -> bool:
+	var turn: Dictionary = other.turn
+	if not turn.get("terminal", false) or not car.turn.is_empty() or car.road != turn.road or car.direction != turn.direction: return false
+	if (car.offset - turn.offset) * car.direction < -0.001: return false
+	var points: PackedVector2Array = turn.points
+	var endpoint := points[-1]
+	var forward := (endpoint - points[-2]).normalized()
+	return (point - endpoint).dot(forward) > (previous - endpoint).dot(forward) + 0.0001
 
 
 ## In the terminal's departure lane, a car already beyond the merge can

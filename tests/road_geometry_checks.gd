@@ -45,6 +45,20 @@ static func run(check: Callable) -> void:
 	check.call(mapped.road == 0 and absf(mapped.offset - 300) < 0.01 and mapped.direction == 1, "Vehicle on a merged retrace retains its world location and direction")
 	_clustered_retraces(check)
 	_retrace_beyond_end(check)
+	_folded_spur(check)
+
+
+static func _folded_spur(check: Callable) -> void:
+	# RoadsStress seed 202612051: an 18 px spur from the main road, and a return stroke onto it.
+	var stub := PackedVector2Array([Vector2(600.11, 598.3), Vector2(600.09, 607.91), Vector2(600.05, 616.33), Vector2(600.0, 598.3)])
+	check.call(Geometry.folds_back(stub), "A short road that returns along its own spur to the main road is a fold")
+	var hairpin := PackedVector2Array()
+	for i in 17: hairpin.append(Vector2(600, 500) + Vector2.from_angle(PI * 0.5 + PI * i / 16.0) * 40.0)
+	check.call(not Geometry.folds_back(hairpin), "A hairpin whose arms are 80 px apart is not a fold")
+	var straight := PackedVector2Array([Vector2(200, 598.3), Vector2(600, 598.3), Vector2(900, 598.3)])
+	check.call(not Geometry.folds_back(straight), "A straight road is not a fold")
+	var facing := PackedVector2Array([Vector2(200, 350), Vector2(620, 350), Vector2(640, 350), Vector2(1100, 350)])
+	check.call(not Geometry.folds_back(facing), "Two facing ends joined into one road are not a fold")
 
 
 static func _clustered_retraces(check: Callable) -> void:

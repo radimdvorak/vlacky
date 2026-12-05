@@ -582,8 +582,9 @@ func _end_of(anchor: Dictionary) -> Vector2i:
 	return Vector2i(-1, 0)
 
 
-## Stores a new piece; continued dead ends merge into one road without a node.
-func commit(piece: PackedVector2Array, start: Dictionary, end: Dictionary) -> void:
+## The road a piece becomes once it continues the dead ends its start and end
+## touch, and the stored roads it replaces. Shared by `commit` and `can_plan`.
+func _join(piece: PackedVector2Array, start: Dictionary, end: Dictionary) -> Dictionary:
 	var merged := piece.duplicate()
 	var removed: Array[int] = []
 	var flipped := false
@@ -604,11 +605,19 @@ func commit(piece: PackedVector2Array, start: Dictionary, end: Dictionary) -> vo
 			if to.y == 0: target.reverse()
 			merged.append_array(target.slice(1))
 			removed.append(to.x)
+	if flipped: merged.reverse()
+	removed.sort()
+	return {"points": merged, "removed": removed}
+
+
+## Stores a new piece; continued dead ends merge into one road without a node.
+func commit(piece: PackedVector2Array, start: Dictionary, end: Dictionary) -> void:
+	var joined := _join(piece, start, end)
+	var merged: PackedVector2Array = joined.points
 	if merged.size() > MAX_POINTS:
 		paths.append(piece)
 		return
-	if flipped: merged.reverse()
-	removed.sort()
+	var removed: Array[int] = joined.removed
 	for i in range(removed.size() - 1, -1, -1): paths.remove_at(removed[i])
 	paths.append(merged)
 
@@ -738,6 +747,8 @@ func can_plan(pieces: Array) -> bool:
 		total += points.size()
 		length += Streams.length(points)
 		if total > MAX_TOTAL_POINTS or length > MAX_LENGTH or _crowds_stop(piece.get("start", {})) or _crowds_stop(piece.get("end", {})) or not can_add(points): return false
+		# The road this piece makes with the dead ends it continues must not double back on itself.
+		if Geometry.folds_back(_join(points, piece.get("start", {}), piece.get("end", {})).points): return false
 		# New pieces in this same gesture are obstacles too. Build only their
 		# small spatial index, without deriving the entire traffic graph again.
 		for i in points.size() - 1:
