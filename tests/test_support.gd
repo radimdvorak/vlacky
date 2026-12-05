@@ -17,6 +17,7 @@ static func fresh_world(tree: SceneTree, previous, object_history := false, mult
 	# Saving owns its separate fixture and isolated temporary directory.
 	tree.root.size = Vector2i(1280, 720)
 	if is_instance_valid(previous):
+		if previous.get("_soundscape") != null: previous._soundscape.set_process(false)
 		for player in previous.find_children("*", "AudioStreamPlayer", true, false): player.stop()
 		# Real audio release cannot be replaced by advancing animation tweens.
 		await tree.create_timer(0.05).timeout

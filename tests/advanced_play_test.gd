@@ -9072,6 +9072,7 @@ func _music_loader() -> void:
 	var orphan_done := await _pump_music(sound, func(): return not sound._requests.has(orphan_path), 200)
 	_check(orphan_done and fake.collected.has(orphan_path) and sound.current_track_id() != orphan and sound._last == sound.current_track_id(), "The dropped piece is handed back to the loader and never plays")
 	# A piece queued from the old list does not survive a change of list.
+	Support.advance_animations(self, 3)
 	sound._queued = true
 	sound._queued_id = "blossom-morning"
 	sound.set_playlist("summer")
@@ -10653,6 +10654,7 @@ func _bus_levels() -> Dictionary:
 
 
 func _finish() -> void:
+	if _world._soundscape != null: _world._soundscape.set_process(false)
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false): player.stop()
 	await create_timer(0.1).timeout
 	_world.queue_free()
