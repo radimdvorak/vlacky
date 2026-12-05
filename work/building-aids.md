@@ -46,7 +46,7 @@ Použít stejný výpočet v náhledu Ruky se zachováním místa úchopu a pův
 - Zkontrolovat malá okna, světle i tmavě, víceřádkovou lištu, dotyk během tahu, nabídky, pauzu, kino i návrat z 3D. U asistovaného pokládání a přesunu porovnat náhled s výslednou transformací a ověřit Zpět, Znovu, zrušení a round trip uložení.
 - Rozšíření průzkumné simulace má smysl po stabilizaci ovládání. Použít stejné deterministické scénáře jako pro volnou stavbu a zapínat pomůcky přes stejný vstup jako ve hře.
 - Pro míru pravidelnosti ještě posoudit odstup statku od krajnice, přechody mezi rovnoběžným chodníkem a silnicí a chování při napojení na velmi krátký úsek. Čitelnost tlačítek a přichycení ověřit s dítětem.
-- Na Galaxy Tab A7 a Moto G73 změřit aktivní 2D stavění v hustém světě a srovnat se stejnou scénou s vypnutou pomůckou. Běžné měření 3D samo o sobě neověří odezvu tahu v mapě.
+- Odezvu aktivního 2D stavění na Galaxy Tab A7 popisují výsledky níže. Zbývá zopakovat stejnou scénu na Moto G73 a samostatně změřit chodník a velmi dlouhý tah.
 
 ## Výsledky
 
@@ -89,6 +89,8 @@ Galaxy Tab A7 (SM-T500, Adreno 610, logický výřez 1280 × 768, zoom 0,8) doko
 Náhled domu měl v této scéně podobný náklad ve všech měřených režimech. Pomalý je už volný tah silnice a mřížka mu přidává práci. Měření samostatného chodníku, dlouhého tahu, Moto G73 a pohodlí při hraní s dítětem zůstávají otevřené. Benchmarkový balíček zůstal na Galaxy Tab A7 nainstalovaný.
 
 ### Rozpad silničního náhledu na Galaxy Tab A7
+
+[Scénáře a reprodukce profilu](../tools/road_preview_diagnostics/README.md)
 
 Základ je `400f7cb` s dočasnou instrumentací v izolovaném benchmarku. Stejný dotyk prochází herním vstupem při běžném časování v syntetické scéně s 32 auty a 5 vlaky. Při zoomu 0,8 se opakuje vodorovný tah s mírným zvlněním a zrušením. Měření odděluje samotné pohyby prstu od přiložení, zrušení a snímků bez dotyku. Níže jsou rozsahy průměrů v ms na pohyb prstu ze tří opakování po 112 událostech u existující sítě. Vnořené úseky se započítávají jen jednou.
 

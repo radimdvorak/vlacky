@@ -1,0 +1,2 @@
+# Unified diff context lines add a leading space before GDScript tabs.
+profiler.patch whitespace=-space-before-tab

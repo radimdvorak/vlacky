@@ -104,7 +104,9 @@ Volitelná sváteční vrstva navázaná na roční období a kalendář, bez zm
 ## Stavební pomůcky
 
 - Vyzkoušet [experiment s Mřížkou a Magnetem](work/building-aids.md) s dítětem na malém telefonu a tabletu. Ověřit objevitelnost tlačítek, napojování cest, přichycení v zatáčkách a přesnost při různém zoomu.
-- U silničního náhledu prověřit, kterou část přípravy mostních zábradlí lze sdílet mezi snímky při zachování výřezů u křižovatek. Porovnat kontrolu překážek při neplatném tahu u sítě a při delším tahu v otevřené krajině. Stejnou zátěž jako na A7 změřit na Moto G73.
+- **Příprava 2D kresby silnic:** na A7 kolem 35 ms práce CPU při pohybu u sítě, z toho kolem 17 ms mostní zábradlí. Prověřit opětovné použití vypočtené kresby mezi snímky se zachováním výřezů u křižovatek a v náhledu. [Naměřené fáze](work/building-aids.md#rozpad-silničního-náhledu-na-galaxy-tab-a7) · [Reprodukce tahu u sítě](tools/road_preview_diagnostics/README.md#scénáře).
+- **Kontrola okolních objektů při kreslení nového úseku:** v otevřeném prostoru na A7 kolem 14–16 ms na pohyb prstu. Samostatně prověřit prostorový výběr objektů a špičky při zvýraznění překážky u neplatného návrhu. [Naměřené fáze](work/building-aids.md#rozpad-silničního-náhledu-na-galaxy-tab-a7) · [Reprodukce tahu mimo síť a neplatného návrhu](tools/road_preview_diagnostics/README.md#scénáře).
+- **Další měření 2D stavění:** stejnou zátěž jako na A7 změřit na Moto G73. Samostatně změřit chodník a velmi dlouhý tah. [Měření A7](work/building-aids.md) · [Benchmark](tools/road_preview_diagnostics/README.md).
 - Přichytávání zahrad a hřišť k chodníkům, zahrad k domům a lamp k silnicím nebo chodníkům. Pravidelné rozestupy lamp při tažení.
 - Krátké přístupové chodníčky od vchodů. Jednostranné a oboustranné chodníky podél silnic. U automatického prodlužování či spojování při výstavbě domů vyřešit vlastnictví geometrie, duplicity, křižovatky, ruční úpravy a Zpět/Znovu.
 - Venkovská silnice, vesnická ulice, městská ulice a alej. Pozemky, ploty, předzahrádky, návsi a náměstí.
