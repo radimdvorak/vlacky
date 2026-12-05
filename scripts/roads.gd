@@ -50,6 +50,10 @@ var _preview_bridge_cache: Dictionary = {}
 ## and dropped whenever the committed paths change; `_network_paths` are those paths.
 var _art_cache = null
 var _network_paths: Array = []
+## Point count and length of the committed roads, kept for the limits in can_add and can_plan.
+var _extent_paths: Array = []
+var _extent_points := 0
+var _extent_length := 0.0
 var bridges: Array:
 	get: return model.road_bridges
 	set(value): model.road_bridges = value
@@ -247,7 +251,8 @@ func refresh(rebuild_network := true, refresh_walkways := true, road_preview := 
 	_rebuild_crossings()
 	_update_forest_active()
 	if world._traffic != null: world._traffic.rebuild_crossing_blocks()
-	world._landscape.invalidate_clearance()
+	if road_preview: world._landscape.invalidate_road_preview()
+	else: world._landscape.invalidate_clearance()
 	# Zebra strips and board crossings depend on the road just as the water
 	# depends on its banks; only the derived picture is rebuilt here. A preview
 	# stroke is not worth a full crossing rebuild on every finger move.
@@ -782,11 +787,21 @@ func _crowds_stop(anchor: Dictionary) -> bool:
 	return false
 
 
+## The point count and length of the committed roads, worked out again only when `paths` changed.
+func _committed_extent() -> void:
+	if paths == _extent_paths: return
+	_extent_paths = paths.duplicate()
+	_extent_points = 0
+	_extent_length = 0.0
+	for path in paths:
+		_extent_points += path.size()
+		_extent_length += Streams.length(path)
+
+
 func can_plan(pieces: Array) -> bool:
-	var total := 0
-	for path in paths: total += path.size()
-	var length := 0.0
-	for path in paths: length += Streams.length(path)
+	_committed_extent()
+	var total := _extent_points
+	var length := _extent_length
 	var segments: Array = []
 	var buckets: Dictionary = {}
 	if paths.size() + pieces.size() > MAX_PATHS: return false
@@ -908,6 +923,7 @@ func find_blockers(pieces: Array) -> Dictionary:
 			if _crowds_stop(anchor): spots.append(anchor.position)
 		for i in points.size() - 1:
 			var near_items := _items_near(obstacles, points[i], points[i + 1])
+			if near_items.is_empty(): continue
 			var steps := maxi(1, ceili(points[i].distance_to(points[i + 1]) / 8))
 			for step in steps + 1:
 				var point := points[i].lerp(points[i + 1], float(step) / steps)
@@ -949,11 +965,9 @@ func clear_blockers() -> void:
 
 
 func can_add(points: PackedVector2Array) -> bool:
-	var total := points.size()
-	var length := Streams.length(points)
-	for path in paths:
-		total += path.size()
-		length += Streams.length(path)
+	_committed_extent()
+	var total := points.size() + _extent_points
+	var length := Streams.length(points) + _extent_length
 	if paths.size() >= MAX_PATHS or points.size() > MAX_POINTS or total > MAX_TOTAL_POINTS or length > MAX_LENGTH: return false
 	var joins: Dictionary = {}
 	if points.size() >= 2:
@@ -1004,6 +1018,8 @@ func can_add(points: PackedVector2Array) -> bool:
 			if not self_buckets.has(cell): self_buckets[cell] = []
 			self_buckets[cell].append(i)
 		var near_items := _items_near(obstacles, a, b)
+		# Without an obstacle box on this stretch, none of its points can be blocked.
+		if near_items.is_empty(): continue
 		var steps := maxi(1, ceili(a.distance_to(b) / 8))
 		for step in steps + 1:
 			var point := a.lerp(b, float(step) / steps)

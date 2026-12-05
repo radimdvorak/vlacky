@@ -698,6 +698,9 @@ func _run() -> void:
 	_road_preview_bridge_cache()
 	_road_art_cache_matches_drawing()
 	await _road_obstacles_match_reference()
+	await _road_can_add_matches_reference()
+	_road_network_reuses_curves()
+	await _road_preview_clearance()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout
@@ -1701,6 +1704,194 @@ func _road_obstacles_match_reference() -> void:
 			if not expected.spots.is_empty(): spot_hits += 1
 	_check(mismatches == 0, "Stroke checks with stations, houses, tunnels, lamps, gardens and terminals match the original can_add and find_blockers")
 	_check(blocked > 60 and clear > 60 and zone_hits > 60 and spot_hits > 10, "The random strokes cover blocked and clear strokes, zones and tunnel spots (%d blocked, %d clear, %d zones, %d spots)" % [blocked, clear, zone_hits, spot_hits])
+
+
+## A road stroke being drawn changes the clearance only where it lies: the rail index and the railside
+## stay built, the trees under the stroke go and come back, and a committed road takes the full update.
+func _road_preview_clearance() -> void:
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	var roads = _world._roads
+	var landscape = _world._landscape
+	roads.replace([])
+	_world._streams.replace([])
+	_world._streams.lakes = []
+	_world._streams.pools = []
+	var track := Main.Track.new()
+	track.add_point(Vector2(180, 700))
+	track.add_point(Vector2(1100, 700))
+	track.finalize()
+	_world._track_layer.add_child(track)
+	_world._tracks.append(track)
+	# A manual crossing on the track: the stroke below crosses it, so the crossing's flags change during the preview.
+	var crossing := Main.RailFeature.new()
+	crossing.world = _world
+	crossing.kind = "crossing"
+	crossing.attached_track = track
+	crossing.dock_offset = 420.0
+	crossing.transform = track.global_transform * track.curve.sample_baked_with_rotation(420.0)
+	_world.add_child(crossing)
+	_world._features.append(crossing)
+	landscape.paint_segment(Vector2(60, 400), Vector2(1220, 400), "forest")
+	landscape.paint_segment(Vector2(60, 560), Vector2(1220, 560), "forest")
+	var cells: Array = []
+	for y in range(3, 16):
+		for x in range(0, 26):
+			if landscape.cells.has(Vector2i(x, y)): cells.append(Vector2i(x, y))
+	var decor := func() -> Array:
+		var result: Array = []
+		for cell in cells: result.append(landscape._decorations(cell, landscape.cells[cell]).duplicate(true))
+		return result
+	var fresh := func() -> Array:
+		landscape._decor_cache.clear()
+		return decor.call()
+	var trees := func(items: Array) -> int:
+		var total := 0
+		for cell_items in items: total += cell_items.size()
+		return total
+	landscape.invalidate_clearance()
+	landscape._build_clearance_index()
+	landscape._start_railside()
+	while not landscape._railside_builder.run(2000): pass
+	landscape._finish_railside()
+	var baseline: Array = fresh.call()
+	_check(trees.call(baseline) > 0 and not landscape._index_dirty and not landscape._railside_dirty, "Preview check starts with a built rail index and railside (%d trees)" % trees.call(baseline))
+
+	var stroke := PackedVector2Array([Vector2(600, 300), Vector2(600, 900)])
+	roads.set_preview([stroke])
+	var under_stroke: Array = decor.call()
+	_check(not landscape._index_dirty and not landscape._railside_dirty, "Drawing a road keeps the rail index and the railside")
+	_check(under_stroke == fresh.call(), "Trees under a preview road match a fresh clearance")
+	_check(trees.call(under_stroke) < trees.call(baseline), "The preview road clears the trees beside it (%d -> %d)" % [trees.call(baseline), trees.call(under_stroke)])
+	_check(landscape._clearance_shapes == landscape._capture_clearance_shapes(), "The preview update leaves the same shapes as a full capture")
+
+	roads.set_preview([PackedVector2Array([Vector2(900, 300), Vector2(900, 900)])])
+	_check(not landscape._index_dirty and not landscape._railside_dirty and decor.call() == fresh.call(), "Moving the preview updates its new surroundings only")
+	roads.set_preview([stroke], false)
+	_check(not landscape._index_dirty and decor.call() == baseline, "An invalid preview leaves the world as it was")
+	roads.set_preview([])
+	_check(not landscape._index_dirty and not landscape._railside_dirty and decor.call() == baseline, "Cancelling the preview brings the trees back")
+	_check(landscape._clearance_shapes == landscape._capture_clearance_shapes(), "Cancelling the preview leaves the same shapes as a full capture")
+
+	roads.set_preview([stroke])
+	roads.commit(stroke, {}, {})
+	roads.preview = []
+	roads.refresh()
+	_check(landscape._index_dirty and landscape._railside_dirty, "A committed road takes the full clearance update")
+	_check(decor.call() == fresh.call() and trees.call(decor.call()) < trees.call(baseline), "A committed road keeps the trees cleared")
+
+	# Committed paths changed without a refresh: the quick update must not trust its old shapes.
+	landscape._index_dirty = false
+	landscape._railside_dirty = false
+	roads.paths = [PackedVector2Array([Vector2(100, 200), Vector2(1200, 200)])]
+	landscape.invalidate_road_preview()
+	_check(landscape._index_dirty and landscape._railside_dirty, "Committed paths that changed without a refresh still get the full update")
+
+
+## Unchanged roads keep their Curve2D through a rebuild, and the network matches a fresh build.
+func _road_network_reuses_curves() -> void:
+	var first_road := PackedVector2Array([Vector2(0, 0), Vector2(300, 0), Vector2(300, 200)])
+	var second_road := PackedVector2Array([Vector2(0, 100), Vector2(300, 100)])
+	var third_road := PackedVector2Array([Vector2(100, -200), Vector2(100, 400)])
+	var moved_second := PackedVector2Array([Vector2(0, 100), Vector2(300, 140)])
+	var network := RoadNetwork.new()
+	network.rebuild([first_road, second_road])
+	var kept: Curve2D = network.curves[0]
+	var replaced: Curve2D = network.curves[1]
+	network.rebuild([first_road, moved_second, third_road])
+	_check(is_same(network.curves[0], kept), "An unchanged road keeps the same Curve2D across a rebuild")
+	_check(not is_same(network.curves[1], replaced) and network.curves[1].get_point_position(1) == Vector2(300, 140), "A changed road gets a new Curve2D with its new points")
+	_check(network.curves[2].point_count == 2 and network.curves[2].get_point_position(0) == Vector2(100, -200), "An added road gets its own Curve2D")
+	var fresh := RoadNetwork.new()
+	fresh.rebuild([first_road, moved_second, third_road])
+	var same := _same_geometry(network, fresh) and network.segments == fresh.segments
+	var baked := true
+	for road in fresh.curves.size(): baked = baked and network.curves[road].get_baked_points() == fresh.curves[road].get_baked_points()
+	_check(same and baked, "The reused network is the same as a fresh one (nodes, edges, junctions, baked curves)")
+	network.rebuild([third_road])
+	_check(network.curves.size() == 1 and network.curves[0].get_point_position(0) == Vector2(100, -200) and not is_same(network.curves[0], kept), "A road that moves to a new index gets a new Curve2D")
+
+
+## The same edges (with their end positions and lengths) and junctions, whatever order the nodes were numbered in.
+func _same_geometry(a, b) -> bool:
+	var edges_a: Array = a.edges.map(func(edge): return [edge.road, edge.start, edge.end, edge.length, a.nodes[edge.from].position, a.nodes[edge.to].position])
+	var edges_b: Array = b.edges.map(func(edge): return [edge.road, edge.start, edge.end, edge.length, b.nodes[edge.from].position, b.nodes[edge.to].position])
+	var same_edges: bool = edges_a.size() == edges_b.size() and edges_a.all(func(row): return edges_b.has(row))
+	var same_junctions: bool = a.junctions.size() == b.junctions.size() and a.junctions.all(func(point): return b.junctions.has(point))
+	return same_edges and same_junctions and a.road_lengths == b.road_lengths
+
+
+## can_add and find_blockers keep the cached road totals, the empty-stretch skip and the reference answers
+## on long committed roads, loops, hairpins, zigzags and strokes beside obstacles.
+func _road_can_add_matches_reference() -> void:
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	var roads = _world._roads
+	var long_roads: Array = []
+	for row in 30: long_roads.append(PackedVector2Array([Vector2(60, 200 + row * 150), Vector2(8060, 200 + row * 150)]))
+	roads.replace(long_roads)
+	_world._streams.replace([])
+	await process_frame
+	var cottage := Main.RailFeature.new()
+	cottage.kind = "cottage"
+	_place_obstacle(cottage, Vector2(3150, 6000), 0.3)
+	var lamp := Main.Lamp.new()
+	_place_obstacle(lamp, Vector2(5000, 5800), 0.0)
+	var station := Main.Station.new()
+	_place_obstacle(station, Vector2(7000, 6600), 0.5, true)
+	await process_frame
+	var loop := PackedVector2Array()
+	for k in 25: loop.append(Vector2(4500, 6600) + Vector2.from_angle(TAU * k / 24.0) * 150.0)
+	var strokes: Array = [
+		PackedVector2Array([Vector2(100, 5000), Vector2(9000, 5000)]),
+		PackedVector2Array([Vector2(100, 5000), Vector2(29000, 5000)]),
+		PackedVector2Array([Vector2(100, 5300), Vector2(9800, 5300), Vector2(9800, 5600), Vector2(100, 5600)]),
+		PackedVector2Array([Vector2(3000, 5800), Vector2(3400, 5800), Vector2(3000, 5800)]),
+		PackedVector2Array([Vector2(3000, 6000), Vector2(3300, 6060), Vector2(3000, 6120), Vector2(3300, 6180)]),
+		PackedVector2Array([Vector2(3000, 6000), Vector2(3300, 6000), Vector2(3300, 6330), Vector2(3000, 6330)]),
+		loop,
+		PackedVector2Array([Vector2(100, 200), Vector2(9000, 200)]),
+		PackedVector2Array([Vector2(4000, 180), Vector2(4000, 300)]),
+		PackedVector2Array([Vector2(2900, 5950), Vector2(3200, 6050)]),
+		PackedVector2Array([Vector2(4900, 5750), Vector2(5100, 5850)]),
+	]
+	var compare := func(stroke_points: PackedVector2Array) -> Array:
+		var ours: bool = roads.can_add(stroke_points)
+		var reference: bool = _reference_can_add(roads, stroke_points)
+		var found: Dictionary = roads.find_blockers([{"points": stroke_points}])
+		var expected := _reference_find_blockers(roads, [{"points": stroke_points}])
+		return [ours == reference and found.zones == expected.zones and found.spots == expected.spots, ours]
+	var sums := 0
+	var length := 0.0
+	for path in roads.paths:
+		sums += path.size()
+		length += StreamsScript.length(path)
+	roads.can_add(strokes[0])
+	_check(roads._extent_points == sums and is_equal_approx(roads._extent_length, length), "The cached totals of committed roads match the direct sums (%d points, %.0f px)" % [sums, length])
+	var mismatches := 0
+	var accepted := 0
+	var refused := 0
+	for stroke in strokes:
+		var result: Array = compare.call(stroke)
+		if not result[0]: mismatches += 1
+		if result[1]: accepted += 1
+		else: refused += 1
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261206
+	for _trial in 160:
+		var center := Vector2(rng.randf_range(60, 9000), rng.randf_range(5000, 6700))
+		var points := PackedVector2Array()
+		for _corner in rng.randi_range(2, 6): points.append(center + Vector2(rng.randf_range(-400, 400), rng.randf_range(-400, 400)))
+		var result: Array = compare.call(points)
+		if not result[0]: mismatches += 1
+		if result[1]: accepted += 1
+		else: refused += 1
+	# Paths changed directly, without a refresh: the cached totals follow the paths they describe.
+	roads.paths = long_roads.slice(0, 10)
+	var short_sums := 0
+	for path in roads.paths: short_sums += path.size()
+	var stale: Array = compare.call(strokes[0])
+	_check(stale[0] and roads._extent_points == short_sums, "Changed committed paths refresh the cached totals before a stroke is judged")
+	_check(mismatches == 0, "Strokes on long roads, loops, hairpins, zigzags and beside obstacles match the reference can_add and find_blockers")
+	_check(accepted > 20 and refused > 20, "The strokes are both accepted and refused (%d accepted, %d refused)" % [accepted, refused])
 
 
 func _check(condition: bool, label: String) -> void:

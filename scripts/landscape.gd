@@ -42,6 +42,8 @@ var _rail_buckets: Dictionary = {}
 var _segments := PackedVector2Array()
 var _areas: Array = []
 var _clearance_shapes: Dictionary = {}
+## Set once a full capture exists; the quick road-preview update compares against it.
+var _clearance_captured := false
 ## Pebbles, grass and flowers along the tracks (see Railside), by 256-unit cell.
 var _railside_items: Dictionary = {}
 var _railside_dirty := true
@@ -82,9 +84,63 @@ func invalidate_clearance() -> void:
 	for key in _clearance_shapes:
 		if not shapes.has(key): changed.append(_clearance_shapes[key].bounds.grow(INDEX_MARGIN))
 	_clearance_shapes = shapes
+	_clearance_captured = true
 	if changed.is_empty(): return
 	_index_dirty = true
 	_railside_dirty = true
+	_forget_decor(changed)
+
+
+## A road stroke being drawn changes only the preview itself, and the crossings whose flags
+## the road rebuild sets. Rails, stations and features keep their index and railside, so only
+## the decorations near those shapes are dropped. Anything else that changed (committed roads
+## included) takes the full capture.
+func invalidate_road_preview() -> void:
+	if not _clearance_captured or not _committed_roads_match():
+		invalidate_clearance()
+		return
+	var shapes := _capture_volatile_shapes()
+	var previous: Dictionary = {}
+	for key in _clearance_shapes.keys():
+		if _is_volatile_key(key):
+			previous[key] = _clearance_shapes[key]
+			_clearance_shapes.erase(key)
+	var changed: Array[Rect2] = []
+	for key in previous:
+		if not shapes.has(key) or shapes[key] != previous[key]: changed.append(previous[key].bounds.grow(INDEX_MARGIN))
+	for key in shapes:
+		if not previous.has(key) or shapes[key] != previous[key]: changed.append(shapes[key].bounds.grow(INDEX_MARGIN))
+	_clearance_shapes.merge(shapes)
+	_forget_decor(changed)
+
+
+## The shapes that a road rebuild can change: the preview strokes and the manual crossings.
+func _capture_volatile_shapes() -> Dictionary:
+	var shapes: Dictionary = {}
+	if world._roads.preview_valid:
+		for i in world._roads.preview.size(): _remember_shape(shapes, "road_preview" + str(i), world._roads.preview[i])
+	for feature in world._features:
+		if feature.kind == "crossing" and (not feature.road_connected or feature.preview) and not feature.crossing_suppressed and feature.attached_track != null:
+			_remember_shape(shapes, "crossing" + str(feature.get_instance_id()), feature.crossing_road_points())
+	return shapes
+
+
+static func _is_volatile_key(key: String) -> bool:
+	return key.begins_with("road_preview") or key.begins_with("crossing")
+
+
+## Whether the committed roads are still the ones in the last full capture.
+func _committed_roads_match() -> bool:
+	var roads: Array = world._roads.paths
+	for i in roads.size():
+		var captured = _clearance_shapes.get("road" + str(i))
+		if captured == null or captured.points != roads[i]: return false
+	return not _clearance_shapes.has("road" + str(roads.size()))
+
+
+## Drops the cached decorations that the changed areas touch and redraws the chunks they cross.
+func _forget_decor(changed: Array[Rect2]) -> void:
+	if changed.is_empty(): return
 	# Wholesale world replacement remains cheap; small edits preserve distant cells.
 	if changed.size() > 16: _decor_cache.clear()
 	else:
