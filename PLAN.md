@@ -103,11 +103,11 @@ Volitelná sváteční vrstva navázaná na roční období a kalendář, bez zm
 
 ## Stavební pomůcky
 
-- Vyzkoušet [experiment s Mřížkou a Magnetem](work/building-aids.md) s dítětem na malém telefonu a tabletu. Ověřit objevitelnost tlačítek, napojování cest, přichycení v zatáčkách a přesnost při různém zoomu.
+- Vyzkoušet [experiment s Mřížkou a Magnetem](work/building-aids.md) s dítětem na malém telefonu a tabletu. Ověřit objevitelnost tlačítek, napojování cest, přichycení v zatáčkách a přesnost při různém zoomu. Na A7 rozdělit cenu náhledu silnice při dlouhém tahu v hustém světě a stejnou zátěž změřit na Moto G73.
 - Přichytávání zahrad a hřišť k chodníkům, zahrad k domům a lamp k silnicím nebo chodníkům. Pravidelné rozestupy lamp při tažení.
 - Krátké přístupové chodníčky od vchodů. Jednostranné a oboustranné chodníky podél silnic. U automatického prodlužování či spojování při výstavbě domů vyřešit vlastnictví geometrie, duplicity, křižovatky, ruční úpravy a Zpět/Znovu.
 - Venkovská silnice, vesnická ulice, městská ulice a alej. Pozemky, ploty, předzahrádky, návsi a náměstí.
-- Pozdější využití pěší infrastruktury postavičkami. Zvážit mřížku pro koleje a další objekty.
+- Pozdější využití pěší infrastruktury postavičkami. Zvážit směr 45° pro mřížku cest a podporu mřížky pro koleje a další objekty.
 
 ## Nápady bez pořadí
 
