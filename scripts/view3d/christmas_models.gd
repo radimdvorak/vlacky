@@ -14,6 +14,7 @@ const GOLD := Color("f2c14e")
 ## The snowman is about 18 % smaller than its first model so it stays under the cottage door's height.
 const SNOWMAN_SCALE := 0.82
 const TIERS := [[0.12, 0.42, 0.36], [0.34, 0.66, 0.27], [0.56, 0.92, 0.19]]  # base, apex, radius (fractions of the height)
+const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
 
 static var _materials := {}
 static var _evening := false
@@ -28,6 +29,7 @@ static func solid(color: Color) -> StandardMaterial3D:
 		made.albedo_color = color
 		made.roughness = 0.75
 		made.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if ShadowCompatibility.detect(): ShadowCompatibility.configure_opaque(made)
 		_materials[key] = made
 	return _materials[key]
 
@@ -43,6 +45,7 @@ static func light(color: Color) -> StandardMaterial3D:
 		made.emission_enabled = true
 		made.emission = color
 		made.emission_energy_multiplier = 1.6 if _evening else 0.0
+		if ShadowCompatibility.detect(): ShadowCompatibility.configure_opaque(made)
 		_materials[key] = made
 	return _materials[key]
 
@@ -232,6 +235,7 @@ static func painted() -> StandardMaterial3D:
 		made.vertex_color_use_as_albedo = true
 		made.roughness = 0.85
 		made.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if ShadowCompatibility.detect(): ShadowCompatibility.configure_opaque(made)
 		_materials[key] = made
 	return _materials[key]
 
@@ -292,6 +296,7 @@ static func soft_white() -> StandardMaterial3D:
 		made.emission_enabled = true
 		made.emission = Color("ffffff")
 		made.emission_energy_multiplier = 0.35
+		if ShadowCompatibility.detect(): ShadowCompatibility.configure_opaque(made)
 		_materials[key] = made
 	return _materials[key]
 

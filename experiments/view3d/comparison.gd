@@ -12,6 +12,7 @@ const WorldView := preload("res://scripts/view3d/world_view.gd")
 const Boat := preload("res://scripts/boat.gd")
 const BoatPreview := preload("res://experiments/view3d/boats_preview.gd")
 const StreamBoatFixture := preload("res://experiments/view3d/stream_boat_fixture.gd")
+const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 
 @onready var root: Window = get_tree().root
 var profile := "original"
@@ -270,6 +271,7 @@ func _run_inner() -> Dictionary:
 	var garden_cases := profile_label == "gameplay_garden"
 	var forest_cases := profile_label == "gameplay_forest"
 	var christmas_cases := profile_label == "gameplay_christmas"
+	var smoke_cases := profile_label == "gameplay_smoke"
 	var plot_cases := playground_cases or garden_cases or forest_cases
 	var far_cases := forest_hlod_cases or forest_hlod_play_cases or forest_hlod_zoom_cases
 	if DisplayServer.get_name() == "headless":
@@ -296,6 +298,7 @@ func _run_inner() -> Dictionary:
 		gameplay_stats = preload("res://experiments/view3d/gameplay_fixture.gd").populate(pilot.world)
 		if rocks_cases: gameplay_stats.merge(preload("res://experiments/view3d/rock_fixture.gd").populate(pilot.world))
 		if christmas_cases: gameplay_stats.merge(preload("res://experiments/view3d/christmas_fixture.gd").populate(pilot.world))
+		if smoke_cases: gameplay_stats.merge(_occupy_all_houses(pilot.world))
 		snapshot = Store.capture(pilot.world)
 		# Keep the original train count: the final train exercises the shed spur.
 		var shed_train: Dictionary = snapshot.trains[-1]
@@ -691,6 +694,19 @@ func _run_inner() -> Dictionary:
 				var settings: Dictionary = view_case[3].duplicate()
 				settings.merge({"guard": true, "season": "winter", "evening": env_case[2], "christmas": env_case[1], "month": 12, "seconds": 12.0})
 				cases.append(["%s_%s" % [env_case[0], view_case[0]], view_case[1], view_case[2], "", settings])
+	if smoke_cases:
+		# All occupied houses smoking simultaneously in winter Christmas mode: compare baseline
+		# low-poly MultiMesh against billboard variants A, B and C in overview, close and cab.
+		cases = []
+		for variant in SmokeVariants.NAMES:
+			for view_case in [
+				["overview", 1, "train", {"focus": Vector2(780, 440), "distance": 19.0}],
+				["close", 1, "train", {"focus": Vector2(780, 440), "distance": 7.5}],
+				["cab", 2, "train", {}],
+			]:
+				var settings: Dictionary = view_case[3].duplicate()
+				settings.merge({"guard": true, "season": "winter", "evening": false, "christmas": true, "month": 12, "smoke_variant": variant, "seconds": 10.0})
+				cases.append(["%s_%s" % [variant, view_case[0]], view_case[1], view_case[2], "", settings])
 	var boat_art = preload("res://experiments/view3d/boats_models.gd").new() if boat_cases else null
 	for case in cases:
 		var spawn_started := Time.get_ticks_usec()
@@ -775,6 +791,8 @@ func _run_inner() -> Dictionary:
 			RenderingServer.viewport_set_measure_render_time(experiment.viewport_3d.get_viewport_rid(), true)
 		if case.size() > 4:
 			var environment: Dictionary = case[4]
+			SmokeVariants.set_current(environment.get("smoke_variant", "baseline"))
+			SmokeVariants.all_seasons = environment.get("all_seasons", false)
 			world._set_season(environment.get("season", "summer"))
 			world._set_evening(environment.get("evening", false))
 			world._set_weather(environment.get("weather", "clear"))
@@ -808,6 +826,10 @@ func _run_inner() -> Dictionary:
 			experiment._focus = Experiment.View.point(config.focus)
 			if config.has("distance"): experiment._distance = config.distance
 			if plot_cases and case[1] == 0: world._set_view_anchor(config.focus, Vector2(640, 330), 0.8)
+		if smoke_cases:
+			# Pre-warm all chimneys to steady state without advancing vehicles before measurement.
+			for _step in 50:
+				experiment.view.update_live(0.1, false)
 		if close_tune_cases:
 			await _apply_close_tune(experiment, config.variant)
 		var live_boat: Node2D = null
@@ -1192,7 +1214,7 @@ func _run_inner() -> Dictionary:
 		if Probe.enabled:
 			Probe.enabled = false
 			cpu_report = Probe.snapshot()
-		if (case.size() <= 3 or environment_cases or camera_cases or detail_cases or model_cases or close_tune_cases or christmas_cases) and not config.get("paused", false) and (car_distance < 1 or train_distance < 1):
+		if (case.size() <= 3 or environment_cases or camera_cases or detail_cases or model_cases or close_tune_cases or christmas_cases or smoke_cases) and not config.get("paused", false) and (car_distance < 1 or train_distance < 1):
 			push_error("Benchmark fixture did not exercise moving road and rail traffic: %s cars=%.2f trains=%.2f paused=%s" % [case[0], car_distance, train_distance, world.simulation_paused])
 			await dispose(experiment)
 			return {}
@@ -1380,6 +1402,15 @@ func _run_inner() -> Dictionary:
 		if christmas_cases:
 			result.christmas = world.world_state.christmas_active()
 			result.calendar_month = world.world_state.calendar_month
+		if smoke_cases:
+			result.christmas = world.world_state.christmas_active()
+			result.smoke_variant = SmokeVariants.current
+			result.smoke_alive = experiment.view.chimney_smoke.alive()
+			result.model_lod_enabled = experiment.view.model_lod_enabled
+			if result.smoke_alive <= 0:
+				push_error("Smoke benchmark had no active clouds in %s" % case[0])
+				await dispose(experiment)
+				return {}
 		result.game_ui = game_ui
 		if playground_cases: result.playgrounds = config.plot_count
 		if garden_cases: result.gardens = config.plot_count
@@ -1588,6 +1619,8 @@ func _run_inner() -> Dictionary:
 			print("MODEL_MEM ", case[0])
 			await get_tree().create_timer(3.0).timeout
 		await dispose(experiment)
+	SmokeVariants.set_current("baseline")
+	SmokeVariants.all_seasons = false
 	return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 
 
@@ -2307,3 +2340,19 @@ class BoatChase extends Node:
 		view.camera.near = 0.04
 		view.camera.position = frame * Vector3(-2.8, 1.6, 0.0)
 		view.camera.look_at(frame * Vector3(0.8, 0.15, 0.0), Vector3.UP)
+
+
+static func _occupy_all_houses(world) -> Dictionary:
+	var count := 0
+	for house in world._features.filter(func(feature): return feature.is_house()):
+		if house.resident() != null: continue
+		var item := Experiment.Main.Cargo.new()
+		item.character_kind = "person"
+		item.person_color = Experiment.Main.TRAIN_COLORS[count % Experiment.Main.TRAIN_COLORS.size()]
+		world._cargo_layer.add_child(item)
+		world._cargo.append(item)
+		house.enter(item)
+		count += 1
+	world.world_state.notify_edited()
+	return {"houses": world._features.filter(func(feature): return feature.is_house()).size(),
+		"occupied_houses": world._features.filter(func(feature): return feature.is_house() and feature.resident() != null).size()}

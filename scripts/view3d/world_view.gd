@@ -1766,6 +1766,7 @@ func _sync_environment() -> void:
 	_environment_set = true
 	_environment_evening = source.evening
 	ChristmasModels.set_evening(source.evening)
+	chimney_smoke.set_evening(source.evening)
 	_environment_weather = source.weather
 	_environment_soft = soft_daylight
 	var dusk := source.evening

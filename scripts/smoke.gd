@@ -182,8 +182,9 @@ func _draw_clouds() -> void:
 		# stretched along the wind by `stretch` (C), and the vertical axis scaled by the cloud's aspect.
 		var x_axis: Vector2 = Vector2.RIGHT.rotated(turn)
 		var y_axis: Vector2 = Vector2.DOWN.rotated(turn) * float(cloud["aspect"])
-		x_axis += along * (along.dot(x_axis) * stretch)
-		y_axis += along * (along.dot(y_axis) * stretch)
+		var across := Vector2(-along.y, along.x)
+		x_axis += along * (along.dot(x_axis) * stretch) - across * (across.dot(x_axis) * 0.25 * stretch)
+		y_axis += along * (along.dot(y_axis) * stretch) - across * (across.dot(y_axis) * 0.25 * stretch)
 		draw_set_transform_matrix(Transform2D(x_axis, y_axis, centre))
 		draw_texture_rect_region(atlas, Rect2(-size * 0.5, -size * 0.5, size, size), SmokeVariants.cell_rect(cloud["cell"]), colour)
 	draw_set_transform_matrix(Transform2D.IDENTITY)

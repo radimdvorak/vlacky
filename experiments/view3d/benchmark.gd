@@ -86,6 +86,12 @@ func run() -> void:
 			comparison.model_lod_cases = true
 			comparison.model_lod_focus = true
 			comparison.game_ui = true
+		if arg == "--gameplay-smoke":
+			requested_profiles.append("gameplay_smoke")
+			comparison.profile = ""
+			comparison.profile_label = "gameplay_smoke"
+			comparison.game_ui = true
+			comparison.measure_seconds = 10.0
 		if arg in ["--gameplay-boat-live", "--gameplay-boat-view", "--gameplay-piers", "--gameplay-boat-streams"]:
 			requested_profiles.append(arg.trim_prefix("--"))
 			comparison.profile = ""

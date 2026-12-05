@@ -12,8 +12,8 @@ const Support := preload("res://tests/test_support.gd")
 const Fixtures := preload("res://experiments/view3d/fixtures.gd")
 const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 const CROP := Vector2i(520, 340)
-## Kolik sekund skutečného běhu čekáme, než se obláčky ustálí (život 3–4 s).
-const WARM_UP := 7.0
+## Kolik sekund skutečného běhu čekáme, než se obláčky ustálí (život 3–4,8 s).
+const WARM_UP := 5.2
 
 var destination := ""
 var world
@@ -47,6 +47,7 @@ func run() -> void:
 	world.set_calendar_month(12)
 	var target := _target_2d()
 	print("Target (2D world point): %s" % target)
+	_save_image("atlas", SmokeVariants.atlas().get_image())
 
 	for season in ["winter", "summer"]:
 		SmokeVariants.all_seasons = season == "summer"
@@ -62,17 +63,18 @@ func run() -> void:
 			_capture("2d", season, variant, _cells_2d)
 		world.set_view_mode(1)
 		await ready_3d()
+		world.view_mode.view.model_lod_enabled = true
 		print("3D model LOD: %s" % world.view_mode.view.model_lod_enabled)
 		for variant in SmokeVariants.NAMES:
 			SmokeVariants.set_current(variant)
-			_frame_3d(target)
+			_frame_3d(target, 7.5)
 			await run_for(WARM_UP)
 			await frames(3)
 			_capture("3d", season, variant, _cells_3d)
 		world.set_view_mode(0)
 		await frames(3)
 
-	# Evening preview of B (winter with the Christmas mode): 2D and 3D.
+	# Evening preview of B (winter with the Christmas mode): 2D and 3D side by side.
 	SmokeVariants.all_seasons = false
 	SmokeVariants.set_current("B")
 	world._set_season("winter")
@@ -82,15 +84,34 @@ func run() -> void:
 	await run_for(WARM_UP)
 	_frame_2d(target)
 	await frames(3)
-	_save_image("2d-winter-B-evening", _crop(_shot()))
+	var evening_2d := _crop(_shot())
+	_save_image("2d-winter-B-evening", evening_2d)
 	world.set_view_mode(1)
 	await ready_3d()
-	_frame_3d(target)
+	world.view_mode.view.model_lod_enabled = true
+	_frame_3d(target, 7.5)
 	await run_for(WARM_UP)
 	await frames(3)
-	_save_image("3d-winter-B-evening", _crop(_shot()))
-	world.set_view_mode(0)
+	var evening_3d := _crop(_shot())
+	_save_image("3d-winter-B-evening", evening_3d)
+	_pair_sheet("detail-b-evening", evening_2d, evening_3d)
+
+	# Overview distance comparison in winter day: baseline vs B with LOD enabled.
 	world._set_evening(false)
+	await frames(5)
+	SmokeVariants.set_current("baseline")
+	_frame_3d(target, 19.0)
+	await run_for(WARM_UP)
+	await frames(3)
+	var overview_base := _crop(_shot())
+	SmokeVariants.set_current("B")
+	_frame_3d(target, 19.0)
+	await run_for(WARM_UP)
+	await frames(3)
+	var overview_b := _crop(_shot())
+	_pair_sheet("compare-3d-overview", overview_base, overview_b)
+
+	world.set_view_mode(0)
 	await frames(3)
 
 	_sheet("compare-2d.png", _cells_2d)
@@ -137,20 +158,16 @@ func _target_2d() -> Vector2:
 
 
 func _frame_2d(target: Vector2) -> void:
-	var zoom := 2.2
-	world._camera.zoom = Vector2.ONE * zoom
-	world._camera.force_update_scroll()
-	world._camera.position = target - Vector2(root.size) * 0.5 / zoom
-	world._camera.force_update_scroll()
+	world._set_view_anchor(target + Vector2(10.0, -32.0), world.get_viewport_rect().size * 0.5, 2.0)
 
 
 ## A 3D camera on the same target as the 2D crop: looking down at the same houses from a short distance.
-func _frame_3d(target: Vector2) -> void:
+func _frame_3d(target: Vector2, distance := 7.5) -> void:
 	var mode = world.view_mode
 	mode._yaw = -0.35
 	mode.reset_look()
-	mode._focus = mode.View.point(target, 1.2)
-	mode._distance = 9.0
+	mode._focus = mode.View.point(target + Vector2(-10.0, -16.0), 1.3)
+	mode._distance = distance
 	mode._update_camera(0)
 
 
@@ -197,6 +214,17 @@ func _sheet(name: String, cells: Dictionary) -> void:
 			sheet.blit_rect(rgba, Rect2i(Vector2i.ZERO, CROP), at)
 	_save_image(name.get_basename(), sheet)
 	print("Contact sheet %s: rows winter, summer; columns %s" % [name, ", ".join(SmokeVariants.NAMES)])
+
+
+func _pair_sheet(name: String, left_img: Image, right_img: Image) -> void:
+	var gap := 8
+	var sheet := Image.create_empty(2 * CROP.x + 3 * gap, CROP.y + 2 * gap, false, Image.FORMAT_RGBA8)
+	sheet.fill(Color(0.12, 0.12, 0.12))
+	for i in 2:
+		var src: Image = (left_img if i == 0 else right_img).duplicate() as Image
+		src.convert(Image.FORMAT_RGBA8)
+		sheet.blit_rect(src, Rect2i(Vector2i.ZERO, CROP), Vector2i(gap + i * (CROP.x + gap), gap))
+	_save_image(name, sheet)
 
 
 ## The 3D view is rebuilt when the view mode changes; wait until it is ready (as in tools/readme_shots.gd).

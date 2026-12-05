@@ -38,10 +38,12 @@ var _clouds: Array = []  # POOL dictionaries, reused after each cloud's life end
 var _cloud_timers: Dictionary = {}
 var _cloud_live := 0
 var _shown := "baseline"  # Varianta, pro kterou je pool naplněn.
+var _evening := false
 
-## Billboard shader for the variant clouds. Each instance carries its silhouette (cell), its turn and its
-## alpha in INSTANCE_CUSTOM (only in a plain colour range, so no float is out of range). The quad always
-## faces the camera; `stretch` elongates it along the wind's direction in the billboard plane (variant C).
+## Billboard shader for the variant clouds. Each instance carries its silhouette (cell), its turn, its
+## alpha and its aspect in INSTANCE_CUSTOM (only in a plain colour range, so no float is out of range).
+## The quad always faces the camera; `stretch` elongates it along the wind's direction in the billboard
+## plane (variant C), and `tint` dims the unshaded clouds softly at dusk so they match evening roofs.
 const CLOUD_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never;
@@ -49,12 +51,14 @@ uniform sampler2D atlas : source_color, filter_linear, repeat_disable;
 uniform vec2 grid = vec2(3.0, 2.0);
 uniform vec3 wind = vec3(-0.9701, 0.0, -0.2425);
 uniform float stretch = 0.0;
+uniform vec3 tint = vec3(1.0, 1.0, 1.0);
 varying float v_alpha;
 
 void vertex() {
 	float cell = floor(INSTANCE_CUSTOM.r * 8.0 + 0.5);
 	float angle = INSTANCE_CUSTOM.g * 6.2831853;
 	v_alpha = INSTANCE_CUSTOM.b;
+	float aspect = max(0.2, INSTANCE_CUSTOM.a * 2.0);
 	vec3 centre = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	float radius = length(MODEL_MATRIX[0].xyz);
 	vec3 right = normalize(INV_VIEW_MATRIX[0].xyz);
@@ -63,18 +67,18 @@ void vertex() {
 	float wind_length = length(wind_2d);
 	wind_2d = wind_length > 0.0001 ? wind_2d / wind_length : vec2(1.0, 0.0);
 	vec2 across_2d = vec2(-wind_2d.y, wind_2d.x);
-	vec2 q = VERTEX.xy;
+	vec2 q = vec2(VERTEX.x, VERTEX.y * aspect);
 	q = vec2(cos(angle) * q.x - sin(angle) * q.y, sin(angle) * q.x + cos(angle) * q.y);
 	q = wind_2d * (dot(q, wind_2d) * (1.0 + stretch)) + across_2d * (dot(q, across_2d) * (1.0 - 0.3 * stretch));
 	vec3 world = centre + (right * q.x + up * q.y) * radius;
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);
 	vec2 cell_xy = vec2(mod(cell, grid.x), floor(cell / grid.x));
-	UV = (cell_xy + vec2(UV.x, 1.0 - UV.y)) / grid;
+	UV = (cell_xy + UV) / grid;
 }
 
 void fragment() {
 	vec4 texel = texture(atlas, UV);
-	ALBEDO = texel.rgb;
+	ALBEDO = texel.rgb * tint;
 	ALPHA = texel.a * v_alpha;
 }
 """
@@ -121,6 +125,7 @@ func _build_clouds(parent: Node3D) -> void:
 	_cloud_material.set_shader_parameter("atlas", SmokeVariants.atlas())
 	_cloud_material.set_shader_parameter("wind", SmokeVariants.WIND_DIR_3D)
 	_cloud_material.set_shader_parameter("stretch", 0.0)
+	_cloud_material.set_shader_parameter("tint", _evening_tint(_evening))
 	cloud_node = MultiMeshInstance3D.new()
 	cloud_node.multimesh = _cloud_multimesh
 	cloud_node.material_override = _cloud_material
@@ -262,8 +267,19 @@ func _write_clouds(camera_at: Vector3) -> void:
 		var at: Vector3 = cloud["base"] + SmokeVariants.WIND_DIR_3D * SmokeVariants.WIND_3D * cloud["wind"] * age + Vector3(0.0, SmokeVariants.RISE_3D * cloud["rise"] * age, 0.0)
 		at += Vector3(sin(age * 1.1 + cloud["sway"]) * 0.015, 0.0, cos(age * 0.8 + cloud["sway"]) * 0.012)
 		var turn: float = fposmod(cloud["angle"] + cloud["spin"] * age, TAU) / TAU
+		var aspect: float = clampf(float(cloud["aspect"]) * 0.5, 0.1, 1.0)
 		_cloud_multimesh.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * radius), at))
-		_cloud_multimesh.set_instance_custom_data(i, Color(float(cloud["cell"]) / 8.0, turn, alpha, 1.0))
+		_cloud_multimesh.set_instance_custom_data(i, Color(float(cloud["cell"]) / 8.0, turn, alpha, aspect))
+
+
+func set_evening(evening: bool) -> void:
+	_evening = evening
+	if _cloud_material != null:
+		_cloud_material.set_shader_parameter("tint", _evening_tint(evening))
+
+
+static func _evening_tint(evening: bool) -> Vector3:
+	return Vector3(0.60, 0.63, 0.72) if evening else Vector3.ONE
 
 
 func _clear_clouds() -> void:

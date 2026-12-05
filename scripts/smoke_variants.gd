@@ -14,23 +14,23 @@ const ROWS := 2
 ## Strana jedné buňky atlasu v pixelech.
 const CELL := 96
 ## Plný vítr a stoupání ve 2D (px/s) a 3D (jednotky/s). Parametr `wind` je podíl z plného větru.
-const WIND_2D := 18.0
-const RISE_2D := 8.0
-const WIND_3D := 0.3
-const RISE_3D := 0.17
+const WIND_2D := 20.0
+const RISE_2D := 10.5
+const WIND_3D := 0.36
+const RISE_3D := 0.21
 ## Směr větru: vodorovně doleva (2D); ve 3D doleva a mírně dozadu, normalizováno.
 const WIND_DIR_3D := Vector3(-0.9701, 0.0, -0.2425)
-## Sekundární pohyb: pomalé natáčení obláčku (rad/s, největší odchylka) a kolébání do stran (px / jednotky).
-const SPIN_MAX := 0.25
+## Sekundární pohyb: jemné natáčení obláčku (rad/s) kolem horní polohy, aby horní světlo zůstalo nahoře.
+const SPIN_MAX := 0.16
 
 ## Parametry variant. `wind` je podíl plného větru, `irregular` podíl náhodné odchylky (intervaly vzniku,
 ## velikost, životnost, rychlost stoupání, natočení, otáčení, siluetu), `count` cílový počet současně
 ## viditelných obláčků na komín, `life` životnost v sekundách, `birth_2d` průměr při vzniku v px,
 ## `birth_3d` poloměr při vzniku ve 3D, `growth` konečná velikost vůči vzniku, `stretch` protažení podél větru.
 const PARAMS := {
-	"A": {"wind": 0.12, "irregular": 0.4, "count": 3.0, "life": 3.6, "birth_2d": Vector2(5.0, 6.5), "birth_3d": Vector2(0.05, 0.06), "growth": 1.6, "stretch": 0.0, "alpha": 0.85},
-	"B": {"wind": 0.25, "irregular": 0.65, "count": 4.0, "life": 4.4, "birth_2d": Vector2(7.5, 9.5), "birth_3d": Vector2(0.07, 0.085), "growth": 2.5, "stretch": 0.0, "alpha": 0.85},
-	"C": {"wind": 0.65, "irregular": 0.65, "count": 4.0, "life": 4.4, "birth_2d": Vector2(7.5, 9.5), "birth_3d": Vector2(0.07, 0.085), "growth": 2.5, "stretch": 0.45, "alpha": 0.85},
+	"A": {"wind": 0.12, "irregular": 0.45, "count": 3.0, "life": 3.6, "birth_2d": Vector2(10.0, 13.0), "birth_3d": Vector2(0.15, 0.20), "growth": 1.6, "stretch": 0.0, "alpha": 0.88},
+	"B": {"wind": 0.25, "irregular": 0.65, "count": 4.0, "life": 4.4, "birth_2d": Vector2(13.0, 17.0), "birth_3d": Vector2(0.20, 0.26), "growth": 2.5, "stretch": 0.0, "alpha": 0.88},
+	"C": {"wind": 0.65, "irregular": 0.65, "count": 4.0, "life": 4.4, "birth_2d": Vector2(13.0, 17.0), "birth_3d": Vector2(0.20, 0.26), "growth": 2.5, "stretch": 0.62, "alpha": 0.88},
 }
 
 ## Výběr a přepínač. Neplatný název se bere jako baseline a hlásí se chyba.
@@ -86,7 +86,7 @@ static func spawn() -> Dictionary:
 		"alpha": p.alpha,
 		"aspect": lerpf(1.0, randf_range(0.82, 1.12), irregular),
 		"cell": randi() % SILHOUETTES,
-		"angle": randf() * TAU,
+		"angle": randf_range(-0.42, 0.42) * irregular,
 		"spin": randf_range(-SPIN_MAX, SPIN_MAX) * irregular,
 		"sway": randf() * TAU,
 		"sway_amp": randf_range(1.0, 2.0),
@@ -122,40 +122,61 @@ static func _paint() -> Image:
 	return image
 
 
-## One silhouette: a few overlapping, unevenly sized lobes with a flattened underside. The density
-## is computed once per pixel; the shading uses its neighbours, so the top edge catches the light and
-## the underside stays a little warmer grey. The edge is soft (alpha ramps up over the density).
+## One silhouette: a rich central core plus 4-6 unevenly arranged lobes merged via soft metaball field
+## summation and smoothstep edges, covering ~75-82% of the cell with a clean transparent border so
+## neighbouring atlas cells never bleed. Top-lit warm white fades softly to a warm grey-white underside.
 static func _paint_cell(image: Image, cell: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7001 + cell * 131
-	var lobes: Array[Vector3] = [Vector3(0.5, 0.56, rng.randf_range(0.19, 0.22))]
-	for i in 4 + rng.randi() % 3:
-		lobes.append(Vector3(rng.randf_range(0.3, 0.7), rng.randf_range(0.36, 0.6), rng.randf_range(0.11, 0.18)))
+	var lobes: Array[Vector3] = [
+		Vector3(0.5 + rng.randf_range(-0.04, 0.04), 0.52 + rng.randf_range(-0.03, 0.03), rng.randf_range(0.27, 0.31))
+	]
+	var lobe_count := 4 + (cell % 3)  # 4, 5, 6 lobes across the 6 silhouettes.
+	var base_angle := rng.randf() * TAU
+	for i in lobe_count:
+		var angle := base_angle + (TAU * float(i) / float(lobe_count)) + rng.randf_range(-0.32, 0.32)
+		var dist := rng.randf_range(0.16, 0.25)
+		var radius := rng.randf_range(0.18, 0.26)
+		# Keep lobes slightly fuller on top/sides and slightly lower/wider at the base.
+		var lx := clampf(0.5 + cos(angle) * dist, 0.22, 0.78)
+		var ly := clampf(0.50 + sin(angle) * dist * 0.88, 0.23, 0.73)
+		radius = minf(radius, minf(minf(lx - 0.04, 0.96 - lx), minf(ly - 0.04, 0.96 - ly)))
+		lobes.append(Vector3(lx, ly, radius))
 	var density := PackedFloat32Array()
 	density.resize(CELL * CELL)
 	for y in CELL:
 		var v := (y + 0.5) / CELL
 		for x in CELL:
 			var u := (x + 0.5) / CELL
-			var value := 0.0
+			var field := 0.0
 			for lobe in lobes:
-				value = maxf(value, clampf(1.0 - Vector2(u, v).distance_to(Vector2(lobe.x, lobe.y)) / lobe.z, 0.0, 1.0))
-			if v > 0.66: value *= clampf(1.0 - (v - 0.66) / 0.14, 0.0, 1.0)
-			density[y * CELL + x] = value
-	# Warm grey underside, lighter top edge: readable on white snow, on grass and in the evening.
-	var warm_base := Color(0.62, 0.6, 0.58)
-	var warm_top := Color(0.93, 0.925, 0.91)
+				var d := Vector2(u - lobe.x, v - lobe.y).length() / lobe.z
+				if d < 1.0:
+					var k := 1.0 - d * d
+					field += k * k
+			# Softly flatten the underside and fade cleanly to 0 before the cell border.
+			if v > 0.68:
+				field *= clampf(1.0 - (v - 0.68) / 0.20, 0.0, 1.0)
+			var border := minf(minf(u, 1.0 - u), minf(v, 1.0 - v))
+			field *= smoothstep(0.03, 0.10, border)
+			density[y * CELL + x] = field
+	# Warm grey-white underside, lighter warm white top edge: readable on snow, grass and evening sky.
+	var warm_base := Color(0.66, 0.64, 0.61)
+	var warm_top := Color(0.95, 0.945, 0.925)
 	var left := (cell % COLUMNS) * CELL
 	var top := (cell / COLUMNS) * CELL
 	for y in CELL:
+		var v := (y + 0.5) / CELL
 		for x in CELL:
 			var value: float = density[y * CELL + x]
-			var alpha := smoothstep(0.02, 0.5, value)
+			var alpha := smoothstep(0.03, 0.42, value)
 			if alpha <= 0.0:
 				image.set_pixel(left + x, top + y, Color(1, 1, 1, 0))
 				continue
-			var above: float = density[maxi(y - 2, 0) * CELL + x]
-			var below: float = density[mini(y + 2, CELL - 1) * CELL + x]
-			var light := clampf(0.5 + (below - above) * 1.6, 0.0, 1.0)
+			var above: float = density[maxi(y - 3, 0) * CELL + x]
+			var below: float = density[mini(y + 3, CELL - 1) * CELL + x]
+			var slope_light := (below - above) * 0.65
+			var vertical_light := (0.52 - v) * 0.75
+			var light := clampf(0.56 + slope_light + vertical_light, 0.0, 1.0)
 			var colour := warm_base.lerp(warm_top, light)
 			image.set_pixel(left + x, top + y, Color(colour.r, colour.g, colour.b, alpha))
