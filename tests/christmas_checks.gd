@@ -175,7 +175,13 @@ static func _winter_details(tree: SceneTree, world, check: Callable) -> void:
 	var smoke = world._smoke
 	smoke._process(2.0)
 	check.call(smoke._chimney_timers.has(cottage.get_instance_id()) and not smoke._chimney_timers.has(empty.get_instance_id()), "Only the occupied cottage starts its chimney timer")
-	check.call(smoke._puffs.any(func(puff): return is_equal_approx(puff["life"], smoke.CHIMNEY_LIFE)), "The occupied cottage sends a slow chimney puff")
+	var chimney_at: Vector2 = cottage.to_global(smoke.HouseArt.chimney_top(cottage.kind))
+	var has_puff: bool = (
+		smoke._clouds.any(func(cloud): return cloud["live"] and cloud["pos"].distance_to(chimney_at) < 50.0)
+		if smoke.SmokeVariants.is_variant()
+		else smoke._puffs.any(func(puff): return is_equal_approx(puff["life"], smoke.CHIMNEY_LIFE))
+	)
+	check.call(has_puff, "The occupied cottage sends a slow chimney puff")
 	cottage.release_resident(false)
 	smoke._process(0.1)
 	check.call(not smoke._chimney_timers.has(cottage.get_instance_id()), "A cottage that empties stops its chimney smoke")

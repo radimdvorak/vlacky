@@ -19,6 +19,7 @@ const STATION_WAIT_SECONDS := 10.0
 const ROUTE_REACH := 250.0
 const RailNetwork := preload("res://scripts/rail_network.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
+const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 
 var track  # Track (bez typu, ať se skripty navzájem necyklí)
 var color := Color.RED
@@ -421,8 +422,8 @@ func _run_process(delta: float) -> void:
 			arrive_at_end()
 	_place_cars()
 
-	# pára z komína, víc když jede rychle
-	if _speed > 30.0:
+	# pára z komína, víc když jede rychle (u variant A/B/C ji kreslí sdílený pool ve smoke.gd i 3D)
+	if not SmokeVariants.is_variant() and _speed > 30.0:
 		_puff_timer -= delta * _speed / MAX_SPEED
 		if _puff_timer <= 0.0:
 			_puff_timer = 0.28

@@ -12,6 +12,8 @@ const ChimneySmoke := preload("res://scripts/view3d/chimney_smoke.gd")
 const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 var chimney_smoke := ChimneySmoke.new()
 var chimney_tops := {}  # House instance id -> 3D point of its chimney top. Set by the scenery; cached chunks keep it, so it is not cleared on rebuild (ids are unique).
+var _smoke_chimneys: Array = []
+var _smoke_locomotives: Array = []
 ## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
 var christmas := false
 var infrastructure := Infrastructure.new()
@@ -382,15 +384,22 @@ func wobble_snowman(node: Node3D) -> void:
 	tween.tween_method(func(t: float) -> void: node.rotation.z = sin(t * TAU * 2.0) * (1.0 - t) * 0.1, 0.0, 1.0, 1.1)
 
 
-## The live part of the Christmas smoke: called every frame by the 3D controller. The occupied
-## chimneys come from the simulation (a resident moves in and out) and are read here.
+## The live part of the chimney and locomotive smoke: called every frame by the 3D controller.
+## Occupied house chimneys come from Christmas mode (`all_seasons` for benchmarks);
+## locomotives puff year-round when a styled smoke variant is active.
 func update_live(delta: float, paused: bool) -> void:
-	var chimneys: Array = []
-	# The experiment's `all_seasons` shows the smoke of occupied houses in every season (renders and benchmarks only).
-	if (christmas or SmokeVariants.all_seasons) and source != null:
-		for chimney in source.read_chimneys():
-			if chimney_tops.has(chimney.key): chimneys.append({"key": chimney.key, "at": chimney_tops[chimney.key]})
-	chimney_smoke.update(delta, chimneys, paused, camera.global_position)
+	_smoke_chimneys.clear()
+	_smoke_locomotives.clear()
+	if source != null:
+		# The experiment's `all_seasons` shows the smoke of occupied houses in every season (renders and benchmarks only).
+		if christmas or SmokeVariants.all_seasons:
+			for chimney in source.read_chimneys():
+				if chimney_tops.has(chimney.key): _smoke_chimneys.append({"key": chimney.key, "at": chimney_tops[chimney.key]})
+		if SmokeVariants.is_variant():
+			for loco in source.read_locomotives():
+				if models.has(loco.key):
+					_smoke_locomotives.append({"key": loco.key, "at": models[loco.key].transform * Vector3(0.4, 1.31, 0.0), "speed": loco.speed})
+	chimney_smoke.update(delta, _smoke_chimneys, paused, camera.global_position, _smoke_locomotives)
 
 
 func box(parent: Node3D, size: Vector3, at: Vector3, color: Color) -> MeshInstance3D:

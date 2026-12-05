@@ -827,7 +827,9 @@ func _run_inner() -> Dictionary:
 			if config.has("distance"): experiment._distance = config.distance
 			if plot_cases and case[1] == 0: world._set_view_anchor(config.focus, Vector2(640, 330), 0.8)
 		if smoke_cases:
-			# Pre-warm all chimneys to steady state without advancing vehicles before measurement.
+			# Ensure locomotive models exist before pre-warming chimneys and locomotives to steady state.
+			measure_seconds = 10.0
+			experiment.view.sync()
 			for _step in 50:
 				experiment.view.update_live(0.1, false)
 		if close_tune_cases:
@@ -1162,6 +1164,10 @@ func _run_inner() -> Dictionary:
 					sample.primitives = Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
 					sample.shed_hidden = world._trains[-1].cars.filter(func(car): return not car.visible).size()
 					sample.build_ms = experiment.view.last_build_ms
+				if smoke_cases:
+					var sample: Dictionary = samples[-1]
+					sample.smoke_alive = experiment.view.chimney_smoke.alive()
+					sample.smoke_in_range = experiment.view.chimney_smoke.in_range()
 				if fog_guard_cases or universal_models or gameplay_cases or large_world_cases or close_tune_cases:
 					var sample: Dictionary = samples[-1]
 					sample.seconds = (now - measured_from) / 1000000.0
@@ -1406,6 +1412,12 @@ func _run_inner() -> Dictionary:
 			result.christmas = world.world_state.christmas_active()
 			result.smoke_variant = SmokeVariants.current
 			result.smoke_alive = experiment.view.chimney_smoke.alive()
+			result.smoke_in_range = experiment.view.chimney_smoke.in_range()
+			var in_range_sum := 0.0
+			for sample in samples:
+				in_range_sum += float(sample.get("smoke_in_range", 0))
+			result.smoke_in_range_mean = snappedf(in_range_sum / maxf(1.0, float(samples.size())), 0.1)
+			result.case_seconds = case_seconds
 			result.model_lod_enabled = experiment.view.model_lod_enabled
 			if result.smoke_alive <= 0:
 				push_error("Smoke benchmark had no active clouds in %s" % case[0])
@@ -1619,7 +1631,7 @@ func _run_inner() -> Dictionary:
 			print("MODEL_MEM ", case[0])
 			await get_tree().create_timer(3.0).timeout
 		await dispose(experiment)
-	SmokeVariants.set_current("baseline")
+	SmokeVariants.set_current("B")
 	SmokeVariants.all_seasons = false
 	return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 

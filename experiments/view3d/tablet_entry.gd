@@ -546,6 +546,7 @@ func start(action: String) -> void:
 		comparison.game_ui = true
 		comparison.measure_seconds = 30.0 if action == "gameplay_hitch" else 18.0
 		if action in ["gameplay_playground","gameplay_garden","gameplay_forest","gameplay_boats"]: comparison.measure_seconds = 12.0
+		if action == "gameplay_smoke": comparison.measure_seconds = 10.0
 		if action.begins_with("gameplay_boat") or action == "gameplay_piers":
 			if action == "gameplay_boat_streams":
 				comparison.stream_boat_cases = true

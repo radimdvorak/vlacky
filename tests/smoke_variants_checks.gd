@@ -1,7 +1,7 @@
 extends RefCounted
 ## Kontroly experimentálních variant kouře z komínků (`SmokeVariants`): procedurální atlas,
 ## parametry variant A/B/C, recyklace pevného poolu ve 2D i 3D (včetně `model_lod_enabled = true`),
-## orientace UV a večerní ztlumení ve 3D shaderu.
+## orientace UV, večerní ztlumení, líná alokace, culling bounds a celoroční lokomotivní pára.
 
 const Support := preload("res://tests/test_support.gd")
 const Main := preload("res://scripts/main.gd")
@@ -11,7 +11,7 @@ const ChimneySmoke := preload("res://scripts/view3d/chimney_smoke.gd")
 
 
 static func run(t) -> void:
-	t._check(SmokeVariants.current == "baseline" and not SmokeVariants.all_seasons, "SmokeVariants defaults to baseline with all_seasons off")
+	t._check(SmokeVariants.current == "B" and not SmokeVariants.all_seasons, "SmokeVariants defaults to B with all_seasons off")
 	_check_atlas(t)
 	_check_params(t)
 
@@ -23,7 +23,7 @@ static func run(t) -> void:
 	var cottage = preload("res://tests/christmas_checks.gd")._place_feature(world, Main.Toolbar.Action.COTTAGE, Vector2(640, 420))
 	t._check(cottage != null, "Smoke variant test places a cottage")
 	if cottage == null:
-		SmokeVariants.set_current("baseline")
+		SmokeVariants.set_current("B")
 		return
 	var person := Main.Cargo.new()
 	person.character_kind = "person"
@@ -33,12 +33,10 @@ static func run(t) -> void:
 
 	await _check_2d_pool(t, world)
 	await _check_3d_variants(t, world, cottage, person)
+	await _check_locomotive_smoke(t)
 
-	SmokeVariants.set_current("baseline")
+	SmokeVariants.set_current("B")
 	SmokeVariants.all_seasons = false
-	world._set_evening(false)
-	world._set_christmas(false)
-	world.set_calendar_month(0)
 
 
 static func _check_atlas(t) -> void:
@@ -98,7 +96,11 @@ static func _check_params(t) -> void:
 	var spawned := SmokeVariants.spawn()
 	t._check(spawned.has("cell") and spawned.cell >= 0 and spawned.cell < SmokeVariants.SILHOUETTES, "spawn returns valid silhouette index")
 	t._check(absf(spawned.angle) <= 0.5, "spawn keeps top-lit silhouette orientation upright-ish")
-	SmokeVariants.set_current("baseline")
+	t._check(SmokeVariants.locomotive_interval(0.0) >= 2.5 and SmokeVariants.locomotive_interval(150.0) < 0.5 and SmokeVariants.locomotive_interval(300.0) < SmokeVariants.locomotive_interval(150.0), "Locomotive puff interval shrinks smoothly from standing to 2x speed")
+	var loco_idle := SmokeVariants.spawn_locomotive(0.0)
+	var loco_fast := SmokeVariants.spawn_locomotive(225.0)
+	t._check(loco_idle.birth_2d < loco_fast.birth_2d and loco_idle.alpha < loco_fast.alpha and loco_idle.loco and loco_fast.loco, "Standing locomotive emits smaller gentler puff than moving locomotive")
+	SmokeVariants.set_current("B")
 
 
 static func _check_2d_pool(t, world) -> void:
@@ -112,22 +114,25 @@ static func _check_2d_pool(t, world) -> void:
 	# Force-fill the whole pool, advance past max lifetime, and confirm slots recycle cleanly.
 	smoke._clear_clouds()
 	for _i in SmokeVariants.POOL + 12:
-		smoke._add_cloud(Vector2(640, 420))
+		smoke._add_cloud(Vector2(640, 420), SmokeVariants.spawn())
 	t._check(smoke._live_clouds == SmokeVariants.POOL and smoke._clouds.size() == SmokeVariants.POOL, "2D pool saturates at POOL without growing")
 	for _i in 60:
 		smoke._advance_clouds(0.1)
 	t._check(smoke._live_clouds == 0, "Expired 2D clouds release all pool slots")
-	smoke._add_cloud(Vector2(640, 420))
+	smoke._add_cloud(Vector2(640, 420), SmokeVariants.spawn())
 	t._check(smoke._live_clouds == 1, "Released 2D pool slots are reused for new clouds")
 	SmokeVariants.set_current("C")
-	smoke._process(0.05)
-	t._check(smoke._shown == "C", "2D smoke reacts to runtime variant switch")
+	smoke._process(0.0)
+	t._check(smoke._shown == "C" and smoke._live_clouds == 0, "2D smoke clears live pool immediately on variant switch")
 	smoke.clear()
 
 
 static func _check_3d_variants(t, world, cottage, person) -> void:
 	t._check(not ChimneySmoke.CLOUD_SHADER.contains("1.0 - UV.y") and ChimneySmoke.CLOUD_SHADER.contains("UV = (cell_xy + UV) / grid"), "3D billboard shader keeps top-down UV orientation")
 	t._check(ChimneySmoke.CLOUD_SHADER.contains("uniform vec3 tint"), "3D billboard shader supports evening tint")
+
+	# Lazy billboard creation: starting in baseline never allocates cloud_node until a variant runs.
+	SmokeVariants.set_current("baseline")
 	var view := WorldView.new()
 	view.model_lod_enabled = true
 	world.add_child(view)
@@ -135,18 +140,19 @@ static func _check_3d_variants(t, world, cottage, person) -> void:
 	view.sync()
 	t._check(view.model_lod_enabled, "3D smoke variant check runs with model_lod_enabled = true")
 	var smoke = view.chimney_smoke
-	SmokeVariants.set_current("baseline")
+	t._check(smoke.cloud_node == null, "3D billboard resources are not built while only baseline is active")
 	for _i in 45: view.update_live(0.1, false)
-	t._check(smoke.node.visible and not smoke.cloud_node.visible and smoke.alive() > 0, "3D baseline uses low-poly MultiMesh only")
+	t._check(smoke.node != null and smoke.node.visible and smoke.cloud_node == null and smoke.alive() > 0, "3D baseline uses low-poly MultiMesh only")
 
 	for variant in ["A", "B", "C"]:
 		SmokeVariants.set_current(variant)
-		view.update_live(0.05, false)
-		t._check(smoke.alive() == 0, "3D variant switch to %s clears previous pools before refilling" % variant)
+		view.update_live(0.0, false)
+		t._check(smoke.alive() == 0 and smoke.in_range() == 0, "3D variant switch to %s clears previous pool at delta = 0" % variant)
 		for _i in 60: view.update_live(0.1, false)
-		t._check(not smoke.node.visible and smoke.cloud_node.visible, "3D variant %s shows billboard MultiMesh and hides low-poly mesh" % variant)
+		t._check(not smoke.node.visible and smoke.cloud_node != null and smoke.cloud_node.visible, "3D variant %s shows billboard MultiMesh and hides low-poly mesh" % variant)
 		t._check(smoke.cloud_node.multimesh.instance_count == SmokeVariants.POOL, "3D billboard MultiMesh has fixed POOL instance count")
-		t._check(smoke.alive() >= 2 and smoke.alive() <= 7, "3D variant %s maintains live puffs (%d)" % [variant, smoke.alive()])
+		t._check(smoke.cloud_node.extra_cull_margin >= 2.0 and smoke.cloud_node.custom_aabb.has_volume(), "3D billboard MultiMesh defines culling AABB and margin")
+		t._check(smoke.alive() >= 2 and smoke.alive() <= 7 and smoke.in_range() <= smoke.alive(), "3D variant %s maintains live puffs (%d, in_range=%d)" % [variant, smoke.alive(), smoke.in_range()])
 		t._check(is_equal_approx(float(smoke._cloud_material.get_shader_parameter("stretch")), float(SmokeVariants.params().stretch)), "3D variant %s updates shader stretch uniform" % variant)
 
 	# Pool saturation & recycling in 3D, plus pause and empty-house behaviour.
@@ -179,5 +185,102 @@ static func _check_3d_variants(t, world, cottage, person) -> void:
 	view.update_live(0.05, false)
 	t._check(smoke.alive() == 0 and not smoke.cloud_node.visible, "3D variant smoke stops at once when cottage empties")
 	cottage.enter(person)
+	view.queue_free()
+	await t.process_frame
+
+
+static func _check_locomotive_smoke(t) -> void:
+	# Year-round locomotive steam in summer without Christmas mode: standing vs moving, tunnel & depot.
+	t._world = await Support.fresh_world(t, t._world, false, false)
+	var world = t._world
+	world._set_season("summer")
+	world._set_christmas(false)
+	SmokeVariants.set_current("B")
+	SmokeVariants.all_seasons = false
+
+	var track := Main.Track.new()
+	var curve := Curve2D.new()
+	curve.add_point(Vector2(150, 380))
+	curve.add_point(Vector2(1150, 380))
+	track.use_curve(curve, false)
+	world._track_layer.add_child(track)
+	world._tracks.append(track)
+	world._network.refresh()
+
+	world._select_tool(world.Toolbar.Action.TRAIN)
+	t._tap(Vector2(300, 380))
+	var train = world._trains[0] if not world._trains.is_empty() else null
+	t._check(train != null, "Locomotive smoke test places a train")
+	if train == null: return
+	train.set_process(false)
+
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	world.add_child(view)
+	await view.rebuild(world.world_state)
+	view.sync()
+
+	# 1. Standing locomotive emits gentle sparse puffs year-round in both 2D and 3D.
+	train.set_stopped(true)
+	world._smoke.clear()
+	for _i in 65:
+		world._smoke._process(0.1)
+		view.update_live(0.1, false)
+	var idle_2d: int = world._smoke._live_clouds
+	var idle_3d: int = view.chimney_smoke.alive()
+	t._check(idle_2d >= 1 and idle_2d <= 3, "Standing locomotive puffs gently in 2D summer (%d)" % idle_2d)
+	t._check(idle_3d >= 1 and idle_3d <= 3 and view.chimney_smoke.cloud_node.visible, "Standing locomotive puffs gently in 3D summer (%d)" % idle_3d)
+
+	# 2. Moving locomotive at 1x and 2x produces proportionally denser steam than standing.
+	train.set_stopped(false)
+	train.speed_scale = 2.0
+	train._speed = 300.0
+	world._smoke.clear()
+	view.chimney_smoke._clear_clouds()
+	for _i in 24:
+		world._smoke._process(0.1)
+		view.update_live(0.1, false)
+	var fast_2d: int = world._smoke._live_clouds
+	var fast_3d: int = view.chimney_smoke.alive()
+	t._check(fast_2d > idle_2d and fast_2d >= 4, "Fast 2x locomotive emits denser steam in 2D (%d vs idle %d)" % [fast_2d, idle_2d])
+	t._check(fast_3d > idle_3d and fast_3d >= 4, "Fast 2x locomotive emits denser steam in 3D (%d vs idle %d)" % [fast_3d, idle_3d])
+
+	# 3. 3D cab proximity hides puffs directly in front of the cab eye.
+	var loco_pos: Vector3 = view.models[train.cars[0].get_instance_id()].transform * Vector3(0.4, 1.31, 0.0)
+	var cab_cam: Vector3 = view.models[train.cars[0].get_instance_id()].transform.origin + Vector3(0, 1.25, 0)
+	view.chimney_smoke._clear_clouds()
+	view.chimney_smoke._spawn_cloud(loco_pos, SmokeVariants.spawn_locomotive(150.0))
+	view.chimney_smoke._advance_clouds(0.4)
+	view.chimney_smoke._write_clouds(cab_cam)
+	t._check(view.chimney_smoke.in_range() == 0, "Puffs right over own cab eye are suppressed so sightline stays clear")
+	view.chimney_smoke._write_clouds(cab_cam + Vector3(0, 4.0, 4.0))
+	t._check(view.chimney_smoke.in_range() == 1, "Same puff is visible from outside/overview camera")
+
+	# 4. Depot suppresses locomotive steam in 2D and 3D.
+	var depot = preload("res://tests/christmas_checks.gd")._place_feature(world, Main.Toolbar.Action.DEPOT, Vector2(1140, 380))
+	t._check(depot != null, "Locomotive smoke test places a depot")
+	if depot != null:
+		train.enter_garage(depot)
+		world._smoke.clear()
+		view.chimney_smoke._clear_clouds()
+		for _i in 40:
+			world._smoke._process(0.1)
+			view.update_live(0.1, false)
+		t._check(world._smoke._live_clouds == 0 and view.chimney_smoke.alive() == 0, "Locomotive inside depot emits no steam in 2D or 3D")
+
+	# 5. Tunnel suppresses locomotive steam in 2D and 3D.
+	train.garage = null
+	train.cars[0].visible = true
+	train._head = 400.0
+	train._place_cars()
+	var tunnel = preload("res://tests/christmas_checks.gd")._place_feature(world, Main.Toolbar.Action.TUNNEL, Vector2(550, 380))
+	t._check(tunnel != null and tunnel.covers(train.cars[0].to_global(Vector2(14, 0))), "Locomotive smoke test places a covering tunnel")
+	world._smoke.clear()
+	view.chimney_smoke._clear_clouds()
+	for _i in 40:
+		world._smoke._process(0.1)
+		view.update_live(0.1, false)
+	t._check(world._smoke._live_clouds == 0 and view.chimney_smoke.alive() == 0, "Locomotive inside tunnel emits no steam in 2D or 3D")
+
 	view.queue_free()
 	await t.process_frame

@@ -23,6 +23,7 @@ const SPIN_MAX := 0.5
 var _hidden := Transform3D(Basis().scaled(Vector3.ZERO), Vector3(0, -1000, 0))
 
 var node: MultiMeshInstance3D
+var _parent: Node3D
 var _multimesh: MultiMesh
 var _ages := PackedFloat32Array()  # Seconds alive per slot, -1 for a free slot.
 var _spins := PackedFloat32Array()  # Turn speed per slot (radians per second).
@@ -30,15 +31,21 @@ var _phases := PackedFloat32Array()  # Start angle and sway offset per slot.
 var _bases: Array[Vector3] = []
 var _timers: Dictionary = {}  # Chimney key -> seconds until its next puff.
 var _range := 0.0  # Distance from the camera beyond which a puff is hidden (distance detail).
+var _baseline_dirty := false
 ## Varianty: billboardy v jednom MultiMeshi se sdíleným atlasem; stav je pevný pool slotů.
 var cloud_node: MultiMeshInstance3D
 var _cloud_multimesh: MultiMesh
 var _cloud_material: ShaderMaterial
 var _clouds: Array = []  # POOL dictionaries, reused after each cloud's life ends.
 var _cloud_timers: Dictionary = {}
+var _loco_timers: Dictionary = {}
 var _cloud_live := 0
-var _shown := "baseline"  # Varianta, pro kterou je pool naplněn.
+var _clouds_dirty := false
+var _in_range := 0
+var _shown := SmokeVariants.current  # Varianta, pro kterou je pool naplněn.
 var _evening := false
+var _seen: Dictionary = {}
+var _stale: Array = []
 
 ## Billboard shader for the variant clouds. Each instance carries its silhouette (cell), its turn, its
 ## alpha and its aspect in INSTANCE_CUSTOM (only in a plain colour range, so no float is out of range).
@@ -85,7 +92,12 @@ void fragment() {
 
 
 func build(parent: Node3D, detail_range: float) -> void:
+	_parent = parent
 	_range = detail_range
+
+
+func _ensure_baseline() -> void:
+	if _multimesh != null or _parent == null: return
 	_multimesh = MultiMesh.new()
 	_multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	_multimesh.mesh = ChristmasModels.puff()
@@ -102,12 +114,14 @@ func build(parent: Node3D, detail_range: float) -> void:
 	node = MultiMeshInstance3D.new()
 	node.multimesh = _multimesh
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.extra_cull_margin = 2.0
+	node.custom_aabb = AABB(Vector3(-300, -20, -300), Vector3(600, 120, 600))
 	node.visible = false
-	parent.add_child(node)
-	_build_clouds(parent)
+	_parent.add_child(node)
 
 
-func _build_clouds(parent: Node3D) -> void:
+func _ensure_clouds() -> void:
+	if _cloud_multimesh != null or _parent == null: return
 	var quad := QuadMesh.new()
 	quad.size = Vector2(2.0, 2.0)  # The shader scales it by the instance radius.
 	_cloud_multimesh = MultiMesh.new()
@@ -124,41 +138,61 @@ func _build_clouds(parent: Node3D) -> void:
 	_cloud_material.shader = shader
 	_cloud_material.set_shader_parameter("atlas", SmokeVariants.atlas())
 	_cloud_material.set_shader_parameter("wind", SmokeVariants.WIND_DIR_3D)
-	_cloud_material.set_shader_parameter("stretch", 0.0)
+	_cloud_material.set_shader_parameter("stretch", float(SmokeVariants.params().get("stretch", 0.0)))
 	_cloud_material.set_shader_parameter("tint", _evening_tint(_evening))
 	cloud_node = MultiMeshInstance3D.new()
 	cloud_node.multimesh = _cloud_multimesh
 	cloud_node.material_override = _cloud_material
 	cloud_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Explicit world-covering AABB + margin prevents stretched/turned billboards near screen edges from culling early.
+	cloud_node.extra_cull_margin = 2.0
+	cloud_node.custom_aabb = AABB(Vector3(-300, -20, -300), Vector3(600, 120, 600))
 	cloud_node.visible = false
-	parent.add_child(cloud_node)
+	_parent.add_child(cloud_node)
 	_clouds.clear()
 	for i in SmokeVariants.POOL: _clouds.append({"live": false})
 
 
 ## Advances every puff and starts new ones. `chimneys` lists the occupied houses as
-## {key, at} (3D point of the chimney top); it is empty while the Christmas mode is off.
+## {key, at} (3D point of the chimney top); `locomotives` lists active locomotives as
+## {key, at, speed} (year-round for variants).
 ## Distance detail is per puff: the node sits at the world origin, so a node-wide visibility
 ## range would measure from there, not from the chimneys. `camera_at` is the camera position.
-func update(delta: float, chimneys: Array, paused: bool, camera_at: Vector3) -> void:
+func update(delta: float, chimneys: Array, paused: bool, camera_at: Vector3, locomotives := []) -> void:
 	if SmokeVariants.current != _shown:
 		_shown = SmokeVariants.current
-		_ages.fill(-1.0)
+		if not _ages.is_empty(): _ages.fill(-1.0)
+		_timers.clear()
 		_clear_clouds()
-		_cloud_material.set_shader_parameter("stretch", float(SmokeVariants.params().get("stretch", 0.0)))
+		if _cloud_material != null:
+			_cloud_material.set_shader_parameter("stretch", float(SmokeVariants.params().get("stretch", 0.0)))
 	var variant := SmokeVariants.is_variant()
-	node.visible = not variant and not chimneys.is_empty()
-	cloud_node.visible = variant and not chimneys.is_empty()
+	var active_sources := (not chimneys.is_empty()) or (variant and not locomotives.is_empty())
+	if not active_sources and alive() == 0:
+		if node != null: node.visible = false
+		if cloud_node != null: cloud_node.visible = false
+		_in_range = 0
+		if not variant and not _baseline_dirty: return
+		if variant and not _clouds_dirty: return
+	if variant: _ensure_clouds()
+	else: _ensure_baseline()
+	if node != null: node.visible = not variant and not chimneys.is_empty()
+	if cloud_node != null: cloud_node.visible = variant and active_sources
 	if chimneys.is_empty():
-		_ages.fill(-1.0)  # No smoking house (mode off, or all empty): the puffs leave at once.
-		_clear_clouds()
+		if not _ages.is_empty(): _ages.fill(-1.0)  # No smoking house (mode off, or all empty): house puffs leave at once.
+		_timers.clear()
+		_clear_house_clouds()
+	if variant and locomotives.is_empty():
+		_clear_loco_clouds()
 	if not paused:
 		if variant:
 			_advance_clouds(delta)
-			_start_clouds(delta, chimneys)
+			if delta > 0.0:
+				if not chimneys.is_empty(): _start_clouds(delta, chimneys)
+				if not locomotives.is_empty(): _start_locomotives(delta, locomotives)
 		else:
 			_advance(delta)
-			_start(delta, chimneys)
+			if delta > 0.0 and not chimneys.is_empty(): _start(delta, chimneys)
 	if variant: _write_clouds(camera_at)
 	else: _write(camera_at)
 
@@ -171,25 +205,30 @@ func alive() -> int:
 	return count
 
 
+func in_range() -> int:
+	return _in_range
+
+
 func _advance(delta: float) -> void:
-	for i in SLOTS:
+	for i in _ages.size():
 		if _ages[i] < 0.0: continue
 		_ages[i] += delta
 		if _ages[i] >= LIFE: _ages[i] = -1.0
 
 
 func _start(delta: float, chimneys: Array) -> void:
-	var seen := {}
+	_seen.clear()
 	for chimney in chimneys:
 		var key: int = chimney.key
-		seen[key] = true
-		var left: float = _timers.get(key, randf() * INTERVAL) - delta
+		_seen[key] = true
+		var left: float = (randf() * INTERVAL) if not _timers.has(key) else float(_timers[key])
+		left -= delta
 		if left <= 0.0:
 			_spawn(chimney.at)
 			left += INTERVAL * randf_range(0.9, 1.1)
 		_timers[key] = left
-	for key in _timers.keys():
-		if not seen.has(key): _timers.erase(key)
+	if _seen.size() < _timers.size():
+		_prune_timers(_timers)
 
 
 func _spawn(at: Vector3) -> void:
@@ -203,10 +242,16 @@ func _spawn(at: Vector3) -> void:
 
 
 func _write(camera_at: Vector3) -> void:
+	var has_alive := alive() > 0
+	if not has_alive and not _baseline_dirty:
+		_in_range = 0
+		return
+	var drawn := 0
 	for i in SLOTS:
 		if _ages[i] < 0.0 or _bases[i].distance_to(camera_at) > _range:
 			_multimesh.set_instance_transform(i, _hidden)
 			continue
+		drawn += 1
 		var age: float = _ages[i]
 		var t := age / LIFE
 		# Widens as it rises, then shrinks smoothly to nothing over the last half of its life.
@@ -216,6 +261,8 @@ func _write(camera_at: Vector3) -> void:
 		var at := _bases[i] + RISE * age + Vector3(sin(age * 1.1 + phase) * 0.025, 0.0, cos(age * 0.8 + phase) * 0.02)
 		var turn := Basis(Vector3.UP, phase + _spins[i] * age)
 		_multimesh.set_instance_transform(i, Transform3D(turn.scaled(Vector3.ONE * radius), at))
+	_in_range = drawn
+	_baseline_dirty = has_alive
 
 
 ## Variant clouds: the same timing as the baseline, but each interval and each cloud's parameters are
@@ -231,29 +278,65 @@ func _advance_clouds(delta: float) -> void:
 
 
 func _start_clouds(delta: float, chimneys: Array) -> void:
-	var seen := {}
+	var interval := SmokeVariants.interval()
+	_seen.clear()
 	for chimney in chimneys:
 		var key: int = chimney.key
-		seen[key] = true
-		var left: float = _cloud_timers.get(key, randf() * SmokeVariants.interval()) - delta
+		_seen[key] = true
+		var left: float = (randf() * interval) if not _cloud_timers.has(key) else float(_cloud_timers[key])
+		left -= delta
 		if left <= 0.0:
-			_spawn_cloud(chimney.at)
+			_spawn_cloud(chimney.at, SmokeVariants.spawn())
 			left += SmokeVariants.next_interval()
 		_cloud_timers[key] = left
-	for key in _cloud_timers.keys():
-		if not seen.has(key): _cloud_timers.erase(key)
+	if _seen.size() < _cloud_timers.size():
+		_prune_timers(_cloud_timers)
 
 
-func _spawn_cloud(at: Vector3) -> void:
+func _start_locomotives(delta: float, locomotives: Array) -> void:
+	_seen.clear()
+	for loco in locomotives:
+		var key: int = loco.key
+		var speed: float = loco.speed
+		_seen[key] = true
+		var interval := SmokeVariants.locomotive_interval(speed)
+		var left: float = (randf() * interval) if not _loco_timers.has(key) else minf(float(_loco_timers[key]), interval)
+		left -= delta
+		if left <= 0.0:
+			_spawn_cloud(loco.at, SmokeVariants.spawn_locomotive(speed))
+			left += SmokeVariants.locomotive_next_interval(speed)
+		_loco_timers[key] = left
+	if _seen.size() < _loco_timers.size():
+		_prune_timers(_loco_timers)
+
+
+func _prune_timers(timers: Dictionary) -> void:
+	_stale.clear()
+	for key in timers:
+		if not _seen.has(key): _stale.append(key)
+	for key in _stale:
+		timers.erase(key)
+
+
+func _spawn_cloud(at: Vector3, spawned := SmokeVariants.spawn()) -> void:
+	if spawned.is_empty(): return
 	for cloud in _clouds:
 		if cloud["live"]: continue
-		cloud.merge(SmokeVariants.spawn(), true)
+		cloud.merge(spawned, true)
 		cloud.merge({"live": true, "age": 0.0, "base": at}, true)
 		_cloud_live += 1
 		return
 
 
 func _write_clouds(camera_at: Vector3) -> void:
+	if _cloud_live == 0:
+		_in_range = 0
+		if not _clouds_dirty: return
+		for i in SmokeVariants.POOL:
+			_cloud_multimesh.set_instance_transform(i, _hidden)
+		_clouds_dirty = false
+		return
+	var drawn := 0
 	for i in SmokeVariants.POOL:
 		var cloud: Dictionary = _clouds[i]
 		if not cloud["live"] or cloud["base"].distance_to(camera_at) > _range:
@@ -266,10 +349,19 @@ func _write_clouds(camera_at: Vector3) -> void:
 		# Rises on the breeze (a share of the full wind), with a small sway and a slow turn.
 		var at: Vector3 = cloud["base"] + SmokeVariants.WIND_DIR_3D * SmokeVariants.WIND_3D * cloud["wind"] * age + Vector3(0.0, SmokeVariants.RISE_3D * cloud["rise"] * age, 0.0)
 		at += Vector3(sin(age * 1.1 + cloud["sway"]) * 0.015, 0.0, cos(age * 0.8 + cloud["sway"]) * 0.012)
+		if cloud.get("loco", false):
+			# Keep the train cab forward sightline clear: fade out puffs within ~1.45 m of the camera.
+			alpha *= smoothstep(0.65, 1.45, at.distance_to(camera_at))
+		if alpha <= 0.005:
+			_cloud_multimesh.set_instance_transform(i, _hidden)
+			continue
+		drawn += 1
 		var turn: float = fposmod(cloud["angle"] + cloud["spin"] * age, TAU) / TAU
 		var aspect: float = clampf(float(cloud["aspect"]) * 0.5, 0.1, 1.0)
 		_cloud_multimesh.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * radius), at))
 		_cloud_multimesh.set_instance_custom_data(i, Color(float(cloud["cell"]) / 8.0, turn, alpha, aspect))
+	_in_range = drawn
+	_clouds_dirty = true
 
 
 func set_evening(evening: bool) -> void:
@@ -286,3 +378,22 @@ func _clear_clouds() -> void:
 	for cloud in _clouds: cloud["live"] = false
 	_cloud_live = 0
 	_cloud_timers.clear()
+	_loco_timers.clear()
+
+
+func _clear_house_clouds() -> void:
+	_cloud_timers.clear()
+	if _cloud_live == 0: return
+	for cloud in _clouds:
+		if cloud["live"] and not cloud.get("loco", false):
+			cloud["live"] = false
+			_cloud_live -= 1
+
+
+func _clear_loco_clouds() -> void:
+	_loco_timers.clear()
+	if _cloud_live == 0: return
+	for cloud in _clouds:
+		if cloud["live"] and cloud.get("loco", false):
+			cloud["live"] = false
+			_cloud_live -= 1

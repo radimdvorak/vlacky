@@ -6,8 +6,8 @@ extends RefCounted
 ## `all_seasons` ukazuje kouř z obydlených domků i mimo vánoční režim (jen pro srovnávací rendery a měření).
 
 const NAMES := ["baseline", "A", "B", "C"]
-## Pevný počet míst pro obláčky (2D i 3D). Volné místo se znovu použije po konci života obláčku.
-const POOL := 96
+## Pevný počet míst pro obláčky (2D i 3D: domky + lokomotivy). Volné místo se znovu použije po konci života obláčku.
+const POOL := 144
 const SILHOUETTES := 6
 const COLUMNS := 3
 const ROWS := 2
@@ -22,6 +22,10 @@ const RISE_3D := 0.21
 const WIND_DIR_3D := Vector3(-0.9701, 0.0, -0.2425)
 ## Sekundární pohyb: jemné natáčení obláčku (rad/s) kolem horní polohy, aby horní světlo zůstalo nahoře.
 const SPIN_MAX := 0.16
+## Lokomotiva: jmenovitá rychlost pro plynulé bafání (px/s, shodné s Train.MAX_SPEED) a práh stání.
+const LOCO_SPEED_REF := 150.0
+const LOCO_IDLE_SPEED := 8.0
+const LOCO_IDLE_INTERVAL := 2.7
 
 ## Parametry variant. `wind` je podíl plného větru, `irregular` podíl náhodné odchylky (intervaly vzniku,
 ## velikost, životnost, rychlost stoupání, natočení, otáčení, siluetu), `count` cílový počet současně
@@ -34,7 +38,7 @@ const PARAMS := {
 }
 
 ## Výběr a přepínač. Neplatný název se bere jako baseline a hlásí se chyba.
-static var current := "baseline"
+static var current := "B"
 static var all_seasons := false
 
 static var _atlas: ImageTexture
@@ -90,6 +94,49 @@ static func spawn() -> Dictionary:
 		"spin": randf_range(-SPIN_MAX, SPIN_MAX) * irregular,
 		"sway": randf() * TAU,
 		"sway_amp": randf_range(1.0, 2.0),
+	}
+
+
+## Interval vzniku obláčků u lokomotivy: při stání jemné zřídkavé bafnutí (~2,7 s),
+## při jízdě se frekvence plynule zkracuje se skutečnou rychlostí (včetně 0,5× až 2×).
+static func locomotive_interval(speed: float) -> float:
+	if not is_variant(): return 0.0
+	if speed <= LOCO_IDLE_SPEED: return LOCO_IDLE_INTERVAL
+	var ratio := clampf(speed / LOCO_SPEED_REF, 0.14, 2.2)
+	return clampf(0.36 / ratio, 0.18, LOCO_IDLE_INTERVAL)
+
+
+static func locomotive_next_interval(speed: float) -> float:
+	var p := params()
+	if p.is_empty(): return 0.0
+	return locomotive_interval(speed) * lerpf(1.0, randf_range(0.7, 1.3), p.irregular)
+
+
+## Parametry nového obláčku pro lokomotivu. Stojící lokomotiva bafne zřídka menší a průhlednější
+## obláček, jedoucí vytváří živější sled páry přímo nad komínkem.
+static func spawn_locomotive(speed: float) -> Dictionary:
+	var p := params()
+	if p.is_empty(): return {}
+	var irregular: float = p.irregular
+	var standing := speed <= LOCO_IDLE_SPEED
+	var ratio := clampf(speed / LOCO_SPEED_REF, 0.0, 2.0)
+	var base_life := 2.6 if standing else lerpf(2.5, 2.1, clampf(ratio * 0.5, 0.0, 1.0))
+	var life: float = base_life * lerpf(1.0, randf_range(0.85, 1.15), irregular)
+	return {
+		"life": life,
+		"wind": p.wind * (0.75 if standing else 0.9) * lerpf(1.0, randf_range(0.7, 1.3), irregular),
+		"rise": (0.75 if standing else lerpf(1.05, 1.4, clampf(ratio * 0.5, 0.0, 1.0))) * lerpf(1.0, randf_range(0.7, 1.3), irregular),
+		"birth_2d": randf_range(8.5, 11.0) if standing else randf_range(11.0, 14.5),
+		"birth_3d": randf_range(0.11, 0.15) if standing else randf_range(0.15, 0.20),
+		"growth": 1.75 if standing else lerpf(1.85, 2.35, clampf(ratio, 0.0, 1.0)),
+		"alpha": 0.56 if standing else 0.78,
+		"aspect": lerpf(1.0, randf_range(0.84, 1.1), irregular),
+		"cell": randi() % SILHOUETTES,
+		"angle": randf_range(-0.42, 0.42) * irregular,
+		"spin": randf_range(-SPIN_MAX, SPIN_MAX) * irregular,
+		"sway": randf() * TAU,
+		"sway_amp": randf_range(0.8, 1.6),
+		"loco": true,
 	}
 
 

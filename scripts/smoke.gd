@@ -26,11 +26,14 @@ const HouseArt := preload("res://scripts/house_art.gd")
 var world
 var _puffs: Array = []  # [{ "pos", "age", "size", "life", "wind", "alpha", "colour", "growth", "lobes", "sway", "sway_amp" }]
 var _chimney_timers: Dictionary = {}  # house instance id -> seconds until its next puff
+var _loco_timers: Dictionary = {}  # train instance id -> seconds until its next puff
+var _seen: Dictionary = {}
+var _stale: Array = []
 ## Obláčky variant: pevný pool slotů, každý slot se po konci života znovu použije. Parametry se
-## losují jen při vzniku (`SmokeVariants.spawn`).
+## losují jen při vzniku (`SmokeVariants.spawn` / `spawn_locomotive`).
 var _clouds: Array = []
 var _live_clouds := 0
-var _shown := "baseline"  # varianta, pro kterou jsou obláčky naplněny
+var _shown := SmokeVariants.current  # varianta, pro kterou jsou obláčky naplněny
 
 
 func _init() -> void:
@@ -50,10 +53,15 @@ func clear() -> void:
 
 func add_puff(pos: Vector2) -> void:
 	# Pára vzniklá uvnitř tunelu se nesmí později vynořit z jeho svahu.
-	if world != null:
-		for feature in world._features:
-			if feature.covers(pos): return
+	if _covered(pos): return
 	_puffs.append({"pos": pos, "age": 0.0, "size": randf_range(7.0, 11.0), "life": LIFE, "wind": WIND, "alpha": 0.6, "colour": Color.WHITE, "growth": TRAIN_GROWTH, "lobes": _lobes(TRAIN_LOBES, 0.0), "sway": 0.0, "sway_amp": 0.0})
+
+
+func _covered(pos: Vector2) -> bool:
+	if world == null: return false
+	for feature in world._features:
+		if is_instance_valid(feature) and feature.covers(pos): return true
+	return false
 
 
 ## A slow, small cloud from a chimney (Christmas mode only, see `_chimneys`): three circles turned a
@@ -72,15 +80,19 @@ func _lobes(template: Array, tilt: float) -> Array:
 
 func _process(delta: float) -> void:
 	if world != null and world.simulation_paused: return
+	var variant_switched := false
 	if SmokeVariants.current != _shown:
+		variant_switched = _live_clouds > 0
 		_clear_clouds()
 		_chimney_timers.clear()  # The next variant starts its own irregular timers.
+		_loco_timers.clear()
 		_shown = SmokeVariants.current
 	_chimneys(delta)
+	_locomotives(delta)
 	var clouds_before := _live_clouds
 	_advance_clouds(delta)
 	if _puffs.is_empty():
-		if clouds_before > 0 or _live_clouds > 0: queue_redraw()
+		if variant_switched or clouds_before > 0 or _live_clouds > 0: queue_redraw()
 		return
 	for puff in _puffs:
 		puff["age"] += delta
@@ -97,35 +109,69 @@ func _chimneys(delta: float) -> void:
 		_chimney_timers.clear()
 		return
 	var variant := SmokeVariants.is_variant()
-	var seen := {}
+	_seen.clear()
 	for feature in world._features:
 		if not is_instance_valid(feature) or not feature.is_house() or feature.resident() == null: continue
 		var id: int = feature.get_instance_id()
-		seen[id] = true
+		_seen[id] = true
 		var interval: float = SmokeVariants.interval() if variant else CHIMNEY_INTERVAL
-		var left: float = _chimney_timers.get(id, randf_range(0.0, interval))
+		var left: float = (randf() * interval) if not _chimney_timers.has(id) else float(_chimney_timers[id])
 		left -= delta
 		if left <= 0.0:
 			var at: Vector2 = feature.to_global(HouseArt.chimney_top(feature.kind))
 			if variant:
-				_add_cloud(at)
+				_add_cloud(at, SmokeVariants.spawn())
 				left += SmokeVariants.next_interval()
 			else:
 				add_chimney_puff(at)
 				left += CHIMNEY_INTERVAL * randf_range(0.9, 1.1)
 		_chimney_timers[id] = left
-	for id in _chimney_timers.keys():
-		if not seen.has(id): _chimney_timers.erase(id)
+	if _seen.size() < _chimney_timers.size():
+		_prune_timers(_chimney_timers)
+
+
+## Year-round locomotive steam for variants A/B/C: standing locomotives emit a gentle puff every
+## ~2.7 s; moving locomotives scale puff frequency smoothly with actual speed (0.5x to 2x).
+## No steam spawns while inside a depot or covered by a tunnel.
+func _locomotives(delta: float) -> void:
+	if world == null or not SmokeVariants.is_variant():
+		_loco_timers.clear()
+		return
+	_seen.clear()
+	for train in world._trains:
+		if not is_instance_valid(train) or train.cars.is_empty() or train.garage != null or not train.cars[0].visible:
+			continue
+		var at: Vector2 = train.cars[0].to_global(Vector2(14, 0))
+		if _covered(at): continue
+		var id: int = train.get_instance_id()
+		_seen[id] = true
+		var interval: float = SmokeVariants.locomotive_interval(train._speed)
+		var left: float = (randf() * interval) if not _loco_timers.has(id) else minf(float(_loco_timers[id]), interval)
+		left -= delta
+		if left <= 0.0:
+			_add_cloud(at, SmokeVariants.spawn_locomotive(train._speed))
+			left += SmokeVariants.locomotive_next_interval(train._speed)
+		_loco_timers[id] = left
+	if _seen.size() < _loco_timers.size():
+		_prune_timers(_loco_timers)
+
+
+func _prune_timers(timers: Dictionary) -> void:
+	_stale.clear()
+	for id in timers:
+		if not _seen.has(id): _stale.append(id)
+	for id in _stale:
+		timers.erase(id)
 
 
 func _smoking() -> bool:
 	return world.christmas_active() or SmokeVariants.all_seasons
 
 
-func _add_cloud(at: Vector2) -> void:
+func _add_cloud(at: Vector2, spawned: Dictionary) -> void:
+	if spawned.is_empty(): return
 	for cloud in _clouds:
 		if cloud["live"]: continue
-		var spawned := SmokeVariants.spawn()
 		cloud.merge(spawned, true)
 		cloud.merge({"live": true, "age": 0.0, "pos": at}, true)
 		_live_clouds += 1

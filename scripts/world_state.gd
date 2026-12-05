@@ -468,6 +468,24 @@ func read_chimneys() -> Array:
 	return result
 
 
+## Keys and speed of locomotives currently above ground (not in a depot or under a tunnel).
+func read_locomotives() -> Array:
+	var result: Array = []
+	for train in trains:
+		if not is_instance_valid(train) or train.cars.is_empty() or train.garage != null or not train.cars[0].visible:
+			continue
+		var loco: Node2D = train.cars[0]
+		var pos_2d: Vector2 = loco.to_global(Vector2(14, 0))
+		var covered := false
+		for feature in features:
+			if is_instance_valid(feature) and feature.covers(pos_2d):
+				covered = true
+				break
+		if covered: continue
+		result.append({"key": loco.get_instance_id(), "speed": train._speed})
+	return result
+
+
 func read_playgrounds() -> Array:
 	var result: Array = []
 	for feature in features:

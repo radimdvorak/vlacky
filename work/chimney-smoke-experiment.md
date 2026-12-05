@@ -6,9 +6,9 @@ Vyhodnocení vizuálního a výkonového experimentu procedurálních variant ko
 
 Sdílený výběr `SmokeVariants.current` (`scripts/smoke_variants.gd`) platí současně pro 2D (`scripts/smoke.gd`) i 3D (`scripts/view3d/chimney_smoke.gd`) a přepíná se za běhu bez přestavby světa:
 
-- **`baseline` (výchozí):** původní 2D kroužky (`draw_circle`) a původní 3D low-poly `MultiMesh` ze čtyř překrývajících se kuliček (`ChristmasModels.puff()`, `SLOTS = 48`).
+- **`baseline`:** původní 2D kroužky (`draw_circle`) a původní 3D low-poly `MultiMesh` ze čtyř překrývajících se kuliček (`ChristmasModels.puff()`, `SLOTS = 48`).
 - **`A`:** malé nepravidelné samostatné obláčky (`birth_2d` 10–13 px, `birth_3d` 0,15–0,20 m, růst 1,6×, vítr 12 %, nepravidelnost 45 %, ~3 živé obláčky na komín).
-- **`B` (preferovaná):** měkké stylizované chuchvalce (`birth_2d` 13–17 px → ~32–42 px, `birth_3d` 0,20–0,26 m → ~0,50–0,65 m, růst 2,5×, vítr 25 %, nepravidelnost 65 %, ~4 živé obláčky na komín / typicky 3–6 živých).
+- **`B` (výchozí):** měkké stylizované chuchvalce (`birth_2d` 13–17 px → ~32–42 px, `birth_3d` 0,20–0,26 m → ~0,50–0,65 m, růst 2,5×, vítr 25 %, nepravidelnost 65 %, ~4 živé obláčky na komín / typicky 3–6 živých).
 - **`C`:** varianta B se silnějším větrem (65 %) a výrazným směrovým protažením podél větru (`stretch = 0.62`).
 
 ### Opravené nedostatky z předchozího WIP
@@ -18,7 +18,21 @@ Sdílený výběr `SmokeVariants.current` (`scripts/smoke_variants.gd`) platí s
 3. **3D billboard shader (`ChimneySmoke.CLOUD_SHADER`):** odstraněno převrácení `1.0 - UV.y` (`UV = (cell_xy + UV) / grid`), takže u `QuadMesh` (`UV.y = 0` nahoře) zůstává horní světlo nahoře; přidán `uniform vec3 tint` (`set_evening()` ze `WorldView._sync_environment()`) pro jemné večerní ztlumení a `aspect` přes `INSTANCE_CUSTOM.a`.
 4. **PowerVR BXM-8-256 oprava v `ChristmasModels`:** při prvním měření pohledu z kabiny (`baseline_cab`, kde `sun.shadow_enabled = true`) spadl ovladač PowerVR `GLSLCompileToUniflex` na materiálech `ChristmasModels` (`solid`, `light`, `painted`, `soft_white`), kterým chybělo `ShadowCompatibility.configure_opaque(...)`. Po doplnění prošly všechny případy bez pádu.
 
-## Měření na telefonu Moto G73 5G (`ZY22HCGNVX`)
+## Druhá vlna: výchozí varianta `B`, opravy po review a celoroční lokomotivní pára
+
+1. **Výchozí varianta `B`:** `SmokeVariants.current` přepnuto na `"B"` (sdíleně pro 2D i 3D).
+2. **Zapracované opravy po review (Codex Sol 6.2):**
+   - `tests/smoke_variants_checks.gd`: ověření vyčištění po přepnutí varianty přímo při `delta = 0` (`alive() == 0`), následný vznik obláčků v samostatném kroku.
+   - `scripts/view3d/chimney_smoke.gd`: líné vytváření obou větví (`_ensure_baseline()`, `_ensure_clouds()`), přeskočení zbytečných průchodů prázdným poolem při chybějících zdrojích kouře, recyklované kolekce `_seen` / `_stale`, bez volání `randf()` uvnitř výchozího argumentu `Dictionary.get()`, a nastavené `extra_cull_margin = 2.0` + `custom_aabb` (`600×120×600`) proti ořezání otočených/roztažených billboardů na kraji záběru.
+   - `scripts/smoke.gd`: `queue_redraw()` po vyčištění živého poolu při přepnutí varianty, recyklované `_seen` / `_stale` bez alokace a bez losování v `Dictionary.get()`.
+   - `experiments/view3d/comparison.gd` a `tablet_entry.gd`: scénáře `gameplay_smoke` reportují efektivní `case_seconds = 10.0`, `smoke_in_range` (počet obláčků po vzdálenostním filtru) a `smoke_in_range_mean` a po měření vrací `SmokeVariants.set_current("B")`.
+3. **Celoroční stylizovaná pára z lokomotiv (2D i 3D):**
+   - Sdílený procedurální atlas a stejný pevný pool zvětšený na `POOL = 144` slotů v jediném `MultiMeshInstance3D` (**0 nových draw callů** ve 3D).
+   - Ve 2D (`scripts/smoke.gd`) i 3D (`scripts/view3d/chimney_smoke.gd`, `scripts/world_state.gd`, `scripts/view3d/world_view.gd`) funguje celoročně (nejen v zimě/vánočním módu).
+   - **Stojící lokomotiva** (mimo tunel a depo): jemné, menší a řidší bafnutí každých ~`2,7 s`; **jedoucí lokomotiva**: frekvence bafání plynule škáluje se skutečnou rychlostí vlaku včetně nastavení `0,5×–2×`; **v tunelu a depu** pára nevzniká.
+   - **Pohled z kabiny ve 3D:** obláčky patřící lokomotivě se u kamery plynule utlumí (`smoothstep(0.65, 1.45, distance)`), aby nezakrývaly výhled vpřed.
+
+## Měření na telefonu Moto G73 5G (`ZY22HCGNVX`) — předchozí běh (`5bfc390`, pouze domky bez lokomotivní páry)
 
 Měření 2026-12-05, Moto G73 5G, PowerVR B-Series BXM-8-256, OpenGL ES 3.2 `1.15@6133110` (`gl_compatibility`), Android 14. Profil `gameplay_smoke` na fixture `regular` (12 domků, všech 12 obydlených a kouřících současně, zima, prosinec, vánoční mód zapnutý, `model_lod_enabled = true`, 10 silničních vozidel, 3 vlaky, pojistka rozlišení zapnutá). Každý případ 10 s měřeného intervalu po předehřátí kouře do ustáleného stavu.
 
@@ -56,6 +70,35 @@ Měření 2026-12-05, Moto G73 5G, PowerVR B-Series BXM-8-256, OpenGL ES 3.2 `1.
 
 ## Měření na tabletu Galaxy Tab A7 (`R9TR30LB53J`)
 
+### Kontrolní měření s lokomotivní párou a výchozí variantou `B`
+
+Měření 2026-12-05, Galaxy Tab A7 SM-T500 (`R9TR30LB53J`), Adreno (TM) 610, OpenGL ES (`gl_compatibility`), Android, viewport `1280×768` (nadhled / zblízka) a `1600×960` (kabina), `case_seconds = 10.0`. Profil `gameplay_smoke` na fixture `regular` (12 kouřících domků + 3 vlaky / lokomotivní pára v běžném provozu, zima + prosinec + vánoční mód, `model_lod_enabled = true`).
+
+- APK: `%TEMP%\vlacky-smoke-v2.apk` (`cz.vlacky.hra.benchmark`, `-KeepInstalled`).
+- Výsledky a snímky: `%TEMP%\vlacky-tablet-3d-f246580ad228474286a48f36fca5e0b4\results.json`.
+- Ověření pohybu vozidel: auta ujela `4 789,2–4 811,5` světových jednotek, vlaky `1 549,78` světových jednotek.
+- Cíl tabletu: **P95 ≤ 40,0 ms**. Pojistka rozlišení nezasáhla ani jednou (`guard = [0, 0]` ve všech 12 případech).
+
+| Případ | Průměr (ms) | P95 (ms) | P99 (ms) | Max (ms) | Snímky | Draw calls | Primitiva | Živých obláčků (`in_range` / Ø) | Guard | Viewport 3D |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `baseline_overview` | 26,59 | **31,88** | 39,71 | 73,65 | 377 | 241,8 | 165 736 | 33 (`13` / 13,5) | `[0, 0]` | 1280×768 |
+| `A_overview` | 25,35 | **30,14** | 38,40 | 60,97 | 395 | 241,7 | 153 740 | 37 (`14` / 14,2) | `[0, 0]` | 1280×768 |
+| `B_overview` | 25,80 | **30,65** | 36,02 | 66,63 | 388 | 241,7 | 153 749 | 49 (`20` / 19,2) | `[0, 0]` | 1280×768 |
+| `C_overview` | 25,59 | **30,00** | 36,57 | 57,61 | 391 | 241,7 | 153 745 | 45 (`18` / 20,0) | `[0, 0]` | 1280×768 |
+| `baseline_close` | 25,43 | **30,61** | 35,73 | 70,57 | 394 | 147,5 | 120 123 | 32 (`21` / 21,5) | `[0, 0]` | 1280×768 |
+| `A_close` | 24,89 | **29,15** | 34,09 | 61,59 | 402 | 147,4 | 108 089 | 38 (`27` / 30,3) | `[0, 0]` | 1280×768 |
+| `B_close` | 25,35 | **30,11** | 35,64 | 66,45 | 395 | 147,4 | 108 115 | 49 (`30` / 36,6) | `[0, 0]` | 1280×768 |
+| `C_close` | 24,78 | **29,19** | 33,14 | 60,62 | 404 | 147,4 | 108 132 | 52 (`35` / 37,9) | `[0, 0]` | 1280×768 |
+| `baseline_cab` | 25,98 | **30,93** | 39,93 | 66,33 | 385 | 208,3 | 160 451 | 33 (`14` / 14,4) | `[0, 0]` | 1600×960 |
+| `A_cab` | 25,92 | **30,48** | 37,84 | 63,30 | 386 | 208,7 | 148 457 | 37 (`13` / 18,8) | `[0, 0]` | 1600×960 |
+| `B_cab` | 26,06 | **31,33** | 37,20 | 63,62 | 384 | 208,1 | 148 178 | 51 (`21` / 23,3) | `[0, 0]` | 1600×960 |
+| `C_cab` | 25,79 | **31,13** | 36,23 | 63,60 | 388 | 208,8 | 148 378 | 50 (`22` / 23,3) | `[0, 0]` | 1600×960 |
+
+- **Všech 12 případů s lokomotivní párou na Galaxy Tab A7 bezpečně splňuje limit P95 ≤ 40 ms** (`29,15–31,88 ms`, rezerva `8,1–10,8 ms`), `guard = [0, 0]`, počet draw callů zůstává beze změny (`~241,7` nadhled, `~147,4` zblízka, `~208,1` kabina) při úspoře **~12 000 primitiv** u variant `A`/`B`/`C` oproti `baseline`.
+- **Varianta `B` proti `baseline` s lokomotivní párou na A7:** v nadhledu i zblízka je rychlejší v P95 i průměru (`30,65` vs `31,88 ms` P95 a `25,80` vs `26,59 ms` průměr v nadhledu; `30,11` vs `30,61 ms` P95 zblízka), v kabině vyrovnaná (`31,33` vs `30,93 ms` P95, `26,06` vs `25,98 ms` průměr) a při pohledu z vlastní kabiny necloní výhledu vpřed.
+
+### Předchozí měření na Galaxy Tab A7 (`5bfc390`, pouze domky bez lokomotivní páry)
+
 Měření 2026-12-05, Galaxy Tab A7 SM-T500 (`R9TR30LB53J`), Adreno (TM) 610, OpenGL ES (`gl_compatibility`, `shadow_compatibility: false`), Android, viewport `1280×768` (nadhled / zblízka) a `1600×960` (kabina). Stejné sestavené APK (`%TEMP%\vlacky-smoke-test.apk`, `-KeepInstalled`) a stejný profil `gameplay_smoke` (`regular`, 12 obydlených kouřících domků, zima + prosinec + vánoční mód, `model_lod_enabled = true`).
 
 - Výsledky a snímky: `%TEMP%\vlacky-tablet-3d-3f54dbee08ce44dd8e5071244ede6e0c\results.json`.
@@ -83,12 +126,12 @@ Měření 2026-12-05, Galaxy Tab A7 SM-T500 (`R9TR30LB53J`), Adreno (TM) 610, Op
 ## Technické posouzení kompatibility a dopadu
 
 1. **Draw calls a geometrie:** V každém okamžiku je aktivní buď pouze `node` (`baseline`), nebo pouze `cloud_node` (`A`/`B`/`C`), takže billboard varianta přidává **0 draw callů navíc** (stále 1 `MultiMeshInstance3D` draw call pro celý svět). Počet trojúhelníků klesá ze 4 low-poly koulí (~256 trojúhelníků na obláček) na 2 trojúhelníky na billboard quad, což v 12domkové scéně snižuje celkový počet primitiv o **~12 000** (~7–10 % celé scény).
-2. **Pevný pool (`POOL = 96`):** 2D i 3D pracují s pevně předalokovaným poolem 96 slotů; během života obláčků nevznikají ani se neuvolňují uzly ani GPU buffery. Neobsazené sloty ve 3D mají nulové měřítko (`_hidden`), takže degenerované trojúhelníky nevytvářejí fragmenty. Pro 12 současně kouřících domků ve variantě B je aktivních ~44–54 slotů (~50 % kapacity).
-3. **Overdraw (průhledné fragmenty):** Varianty A/B/C vyměňují nízký vertexový počet za alfa-míchané billboardy (`depth_draw_never`). V nadhledu (`overview`) a kabině (`cab`) pokrývají obláčky jen zlomky procenta obrazovky, takže fragmentová cena je nižší než úspora z geometrie (proto jsou B i C rychlejší než `baseline`). Při těsném přiblížení na Moto G73 (`B_close`, P95 `23,46` vs `21,86 ms` u `baseline`) je patrný mírný nárůst P95 (+1,6 ms), průměr snímku přesto zůstává nižší (`17,63` vs `18,00 ms`); na Galaxy Tab A7 je `B_close` mírně rychlejší i v P95 (`29,21` vs `29,35 ms`).
+2. **Pevný pool (`POOL = 144`):** 2D i 3D pracují s pevně předalokovaným poolem 144 slotů (sdíleným pro domky i lokomotivy); během života obláčků nevznikají ani se neuvolňují uzly ani GPU buffery. Neobsazené sloty ve 3D mají nulové měřítko (`_hidden`), takže degenerované trojúhelníky nevytvářejí fragmenty. Pro 12 současně kouřících domků a 3 vlaky ve variantě B je aktivních typicky ~49–52 slotů (~35 % kapacity).
+3. **Overdraw (průhledné fragmenty):** Varianty A/B/C vyměňují nízký vertexový počet za alfa-míchané billboardy (`depth_draw_never`). V nadhledu (`overview`) a kabině (`cab`) pokrývají obláčky jen zlomky procenta obrazovky, takže fragmentová cena je nižší než úspora z geometrie (proto jsou B i C rychlejší než `baseline`). Při těsném přiblížení na Moto G73 v předchozím běhu (`B_close`, P95 `23,46` vs `21,86 ms` u `baseline`) byl patrný mírný nárůst P95 (+1,6 ms), průměr snímku přesto zůstával nižší (`17,63` vs `18,00 ms`); na Galaxy Tab A7 je `B_close` i s lokomotivní párou rychlejší v P95 i průměru (`30,11` vs `30,61 ms` P95).
 4. **Kompatibilita `gl_compatibility` (OpenGL ES 3.2) a `mobile` (Vulkan):**
-   - `gl_compatibility`: ověřeno na PC (NVIDIA RTX 4060) i reálně na obou Android zařízeních (Moto G73 PowerVR BXM-8-256 i Galaxy Tab A7 Adreno 610) bez chyb shaderu i bez artefaktů.
-   - `mobile` (Vulkan): `CLOUD_SHADER` používá pouze standardní `spatial` + `render_mode unshaded, cull_disabled, depth_draw_never`, `sampler2D : source_color`, `INV_VIEW_MATRIX` a `INSTANCE_CUSTOM` v normalizovaném rozsahu `[0, 1]`; nepoužívá žádné nestandardní GLES rozšíření ani záporné/mimo-rozsahové hodnoty v custom datech. **Fyzické sestavení a běh s `-RenderingMethod mobile` zatím nebyl změřen** (otevřený bod).
+   - `gl_compatibility`: ověřeno na PC (NVIDIA RTX 4060) i reálně na obou Android zařízeních (Moto G73 PowerVR BXM-8-256 pro domky a Galaxy Tab A7 Adreno 610 včetně lokomotivní páry) bez chyb shaderu i bez artefaktů.
+   - `mobile` (Vulkan): `CLOUD_SHADER` používá pouze standardní `spatial` + `render_mode unshaded, cull_disabled, depth_draw_never`, `sampler2D : source_color`, `INV_VIEW_MATRIX` a `INSTANCE_CUSTOM` v normalizovaném rozsahu `[0, 1]`; nepoužívá žádné nestandardní GLES rozšíření ani záporné/mimo-rozsahové hodnoty v custom datech. **Fyzické sestavení a běh s `-RenderingMethod mobile` zatím nebyl změřen** (otevřený bod), stejně jako přeměření Moto G73 s přidanou lokomotivní párou.
 
-## Přepnutí výchozí varianty
+## Stav větve
 
-Výchozí hodnota v repozitáři zůstává `"baseline"`, aby se běžná hra nezměnila před schválením vzhledu uživatelem. Přepnutí na preferovanou variantu `B` lze provést buď za běhu přes `SmokeVariants.set_current("B")`, nebo trvalou změnou řádku `static var current := "baseline"` na `"B"` v `scripts/smoke_variants.gd`.
+Výchozí hodnota v `scripts/smoke_variants.gd` je nastavena na `static var current := "B"`, všechny změny jsou na větvi `exp/chimney-smoke-v2`. Změřena byla nově celá sada testů `Full` (`5185 checks, 0 failed suites`) a Galaxy Tab A7 s lokomotivní párou.

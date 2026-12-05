@@ -25,8 +25,10 @@ func _initialize() -> void: run.call_deferred()
 
 func run() -> void:
 	destination = OS.get_environment("TEMP").path_join("vlacky-smoke-exp")
+	var train_only := false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--output="): destination = arg.trim_prefix("--output=")
+		if arg == "--train-only": train_only = true
 	var user_dir := ProjectSettings.globalize_path("user://").simplify_path().to_lower()
 	if destination.simplify_path().to_lower().begins_with(user_dir):
 		push_error("Refusing to write inside user://")
@@ -47,83 +49,134 @@ func run() -> void:
 	world.set_calendar_month(12)
 	var target := _target_2d()
 	print("Target (2D world point): %s" % target)
-	_save_image("atlas", SmokeVariants.atlas().get_image())
+	if not train_only:
+		_save_image("atlas", SmokeVariants.atlas().get_image())
 
-	for season in ["winter", "summer"]:
-		SmokeVariants.all_seasons = season == "summer"
-		world.set_view_mode(0)
-		world._set_season(season)
-		world._set_christmas(season == "winter")
-		await frames(5)
-		for variant in SmokeVariants.NAMES:
-			SmokeVariants.set_current(variant)
-			await run_for(WARM_UP)
-			_frame_2d(target)
+		for season in ["winter", "summer"]:
+			SmokeVariants.all_seasons = season == "summer"
+			world.set_view_mode(0)
+			world._set_season(season)
+			world._set_christmas(season == "winter")
+			await frames(5)
+			for variant in SmokeVariants.NAMES:
+				SmokeVariants.set_current(variant)
+				await run_for(WARM_UP)
+				_frame_2d(target)
+				await frames(3)
+				_capture("2d", season, variant, _cells_2d)
+			world.set_view_mode(1)
+			await ready_3d()
+			world.view_mode.view.model_lod_enabled = true
+			print("3D model LOD: %s" % world.view_mode.view.model_lod_enabled)
+			for variant in SmokeVariants.NAMES:
+				SmokeVariants.set_current(variant)
+				_frame_3d(target, 7.5)
+				await run_for(WARM_UP)
+				await frames(3)
+				_capture("3d", season, variant, _cells_3d)
+			world.set_view_mode(0)
 			await frames(3)
-			_capture("2d", season, variant, _cells_2d)
+
+		# Evening preview of B (winter with the Christmas mode): 2D and 3D side by side.
+		SmokeVariants.all_seasons = false
+		SmokeVariants.set_current("B")
+		world._set_season("winter")
+		world._set_christmas(true)
+		world._set_evening(true)
+		await frames(5)
+		await run_for(WARM_UP)
+		_frame_2d(target)
+		await frames(3)
+		var evening_2d := _crop(_shot())
+		_save_image("2d-winter-B-evening", evening_2d)
 		world.set_view_mode(1)
 		await ready_3d()
 		world.view_mode.view.model_lod_enabled = true
-		print("3D model LOD: %s" % world.view_mode.view.model_lod_enabled)
-		for variant in SmokeVariants.NAMES:
-			SmokeVariants.set_current(variant)
-			_frame_3d(target, 7.5)
-			await run_for(WARM_UP)
-			await frames(3)
-			_capture("3d", season, variant, _cells_3d)
-		world.set_view_mode(0)
+		_frame_3d(target, 7.5)
+		await run_for(WARM_UP)
 		await frames(3)
+		var evening_3d := _crop(_shot())
+		_save_image("3d-winter-B-evening", evening_3d)
+		_pair_sheet("detail-b-evening", evening_2d, evening_3d)
 
-	# Evening preview of B (winter with the Christmas mode): 2D and 3D side by side.
+		# Overview distance comparison in winter day: baseline vs B with LOD enabled.
+		world._set_evening(false)
+		await frames(5)
+		SmokeVariants.set_current("baseline")
+		_frame_3d(target, 19.0)
+		await run_for(WARM_UP)
+		await frames(3)
+		var overview_base := _crop(_shot())
+		SmokeVariants.set_current("B")
+		_frame_3d(target, 19.0)
+		await run_for(WARM_UP)
+		await frames(3)
+		var overview_b := _crop(_shot())
+		_pair_sheet("compare-3d-overview", overview_base, overview_b)
+
+	# Year-round locomotive steam preview in summer (Christmas off): 2D, 3D exterior and 3D cab.
 	SmokeVariants.all_seasons = false
 	SmokeVariants.set_current("B")
-	world._set_season("winter")
-	world._set_christmas(true)
-	world._set_evening(true)
+	world.set_view_mode(0)
+	world._set_season("summer")
+	world._set_christmas(false)
+	world._set_evening(false)
 	await frames(5)
-	await run_for(WARM_UP)
-	_frame_2d(target)
+	var loco_train = world._trains[0]
+	loco_train.set_stopped(false)
+	loco_train.speed_scale = 1.0
+	await run_for(3.5)
+	for _wait in 60:
+		if loco_train.garage == null and loco_train.cars[0].visible and not _train_covered(loco_train): break
+		await run_for(0.1)
+	var loco_pos: Vector2 = loco_train.cars[0].global_position
+	world._set_view_anchor(loco_pos, world.get_viewport_rect().size * 0.5, 2.0)
 	await frames(3)
-	var evening_2d := _crop(_shot())
-	_save_image("2d-winter-B-evening", evening_2d)
+	_save_image("train-smoke-2d", _shot())
+
 	world.set_view_mode(1)
 	await ready_3d()
 	world.view_mode.view.model_lod_enabled = true
-	_frame_3d(target, 7.5)
-	await run_for(WARM_UP)
+	await run_for(2.5)
+	for _wait in 60:
+		if loco_train.garage == null and loco_train.cars[0].visible and not _train_covered(loco_train): break
+		await run_for(0.1)
+	var loco_pos_3d: Vector2 = loco_train.cars[0].global_position
+	_frame_3d(loco_pos_3d, 5.5)
 	await frames(3)
-	var evening_3d := _crop(_shot())
-	_save_image("3d-winter-B-evening", evening_3d)
-	_pair_sheet("detail-b-evening", evening_2d, evening_3d)
+	_save_image("train-smoke-3d", _shot())
 
-	# Overview distance comparison in winter day: baseline vs B with LOD enabled.
-	world._set_evening(false)
-	await frames(5)
-	SmokeVariants.set_current("baseline")
-	_frame_3d(target, 19.0)
-	await run_for(WARM_UP)
+	world.set_view_mode(2)
+	await ready_3d()
+	world.view_mode.reset_look()
+	await run_for(2.5)
+	for _wait in 60:
+		if loco_train.garage == null and loco_train.cars[0].visible and not _train_covered(loco_train): break
+		await run_for(0.1)
 	await frames(3)
-	var overview_base := _crop(_shot())
-	SmokeVariants.set_current("B")
-	_frame_3d(target, 19.0)
-	await run_for(WARM_UP)
-	await frames(3)
-	var overview_b := _crop(_shot())
-	_pair_sheet("compare-3d-overview", overview_base, overview_b)
+	_save_image("train-smoke-cab", _shot())
 
 	world.set_view_mode(0)
 	await frames(3)
 
-	_sheet("compare-2d.png", _cells_2d)
-	_sheet("compare-3d.png", _cells_3d)
+	if not train_only:
+		_sheet("compare-2d.png", _cells_2d)
+		_sheet("compare-3d.png", _cells_3d)
 	for player in world.find_children("*", "AudioStreamPlayer", true, false): player.stop()
-	SmokeVariants.set_current("baseline")
+	SmokeVariants.set_current("B")
 	SmokeVariants.all_seasons = false
 	await create_timer(0.1).timeout
 	world.queue_free()
 	await process_frame
 	print("Smoke renders written to ", destination)
 	quit()
+
+
+func _train_covered(train) -> bool:
+	var pos: Vector2 = train.cars[0].to_global(Vector2(14, 0))
+	for feature in world._features:
+		if is_instance_valid(feature) and feature.covers(pos): return true
+	return false
 
 
 ## Fills every house with someone inside, so that each house smokes (the view can only show what the game shows).

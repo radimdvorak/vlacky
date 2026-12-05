@@ -273,14 +273,16 @@ static func _details_3d(t, world) -> void:
 	cottage.enter(item)
 	for i in 60: view.update_live(0.05, false)
 	var smoke = view.chimney_smoke
-	t._check(smoke.alive() > 0 and smoke.node.visible, "An occupied cottage puffs chimney smoke in 3D")
-	t._check(smoke.node.multimesh.instance_count == smoke.SLOTS and smoke.node.multimesh.mesh == ChristmasModels.puff(), "The 3D smoke is one shared MultiMesh of octahedra")
+	var active_node = smoke.cloud_node if preload("res://scripts/smoke_variants.gd").is_variant() else smoke.node
+	t._check(smoke.alive() > 0 and active_node != null and active_node.visible, "An occupied cottage puffs chimney smoke in 3D")
+	var expected_count: int = preload("res://scripts/smoke_variants.gd").POOL if preload("res://scripts/smoke_variants.gd").is_variant() else smoke.SLOTS
+	t._check(active_node.multimesh.instance_count == expected_count, "The 3D smoke is one shared MultiMesh")
 	var frozen: int = smoke.alive()
 	view.update_live(5.0, true)
 	t._check(smoke.alive() == frozen, "The smoke stands still while the simulation is paused")
 	cottage.release_resident(false)
 	view.update_live(0.05, false)
-	t._check(smoke.alive() == 0 and not smoke.node.visible, "An emptied cottage stops its smoke at once")
+	t._check(smoke.alive() == 0 and not active_node.visible, "An emptied cottage stops its smoke at once")
 	cottage.enter(item)
 	for i in 4: view.update_live(0.05, false)
 
@@ -289,7 +291,7 @@ static func _details_3d(t, world) -> void:
 	await view.rebuild(world.world_state)
 	view.sync()
 	view.update_live(0.05, false)
-	t._check(_snowmen(view).is_empty() and not smoke.node.visible and smoke.alive() == 0, "With the Christmas mode off the 3D world has no snowmen and no smoke")
+	t._check(_snowmen(view).is_empty() and not active_node.visible and smoke.alive() == 0, "With the Christmas mode off the 3D world has no snowmen and no smoke")
 	view.queue_free()
 	await t.process_frame
 
