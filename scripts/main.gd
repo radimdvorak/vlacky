@@ -3855,9 +3855,11 @@ func _set_entrance_walkway(path := PackedVector2Array()) -> void:
 	if _walkways != null: _walkways.set_preview(path)
 
 
-## The entrance footpath for the magnet pose of a new house, garden or playground; none when it is not valid or moved.
+## The entrance footpath for the magnet pose of a new house, garden or playground, or of one carried by Hand once it has
+## moved; none when it is not valid, or when a Hand carry has not moved yet.
 func _entrance_for_snap(marker: Dictionary) -> PackedVector2Array:
-	if not _feature_valid or _feature_original != null: return PackedVector2Array()
+	if not _feature_valid: return PackedVector2Array()
+	if _feature_original != null and not (_aid_hand_carry and _aid_hand_moved): return PackedVector2Array()
 	return BuildingAids.entrance_walkway_path(self, _feature_preview, marker)
 
 
@@ -4122,6 +4124,9 @@ func _finish_feature() -> void:
 func _finish_feature_placement() -> void:
 	var entrance := _aid_entrance_walkway
 	var was_new := _feature_original == null
+	# Read before the object moves: its old entrance footpaths are found from its old door.
+	var old_xform: Transform2D = Transform2D.IDENTITY if was_new else _feature_original.transform
+	var old_entrances: Dictionary = {} if was_new else BuildingAids.own_entrance_paths(self, _feature_original)
 	_set_entrance_walkway()
 	# Dropped beside the track, a moved piece simply stays where it was.
 	if not _feature_valid:
@@ -4171,10 +4176,23 @@ func _finish_feature_placement() -> void:
 	if _feature_original.kind == "depot": _refresh_station_stops()
 	if _feature_original.kind in ["bus_stop", "bus_terminal", "pier"]: _feature_original.rebind(_tracks)
 	_update_socket_hints()
-	# The entrance footpath joins the same history step as the object: one Undo removes both.
-	if was_new and not entrance.is_empty():
-		_walkways.paths.append(entrance)
-		_walkways.refresh()
+	# The entrance footpath joins the same history step as the object: one Undo removes both, one Redo restores both.
+	if was_new:
+		if not entrance.is_empty():
+			_walkways.paths.append(entrance)
+			_walkways.refresh()
+	elif not old_xform.is_equal_approx(_feature_original.transform):
+		# A moved object sheds the footpath at its old entrance and lays one at its new entrance, in the same step.
+		var walkways_changed := false
+		var indices := old_entrances.keys()
+		indices.sort()
+		for i in range(indices.size() - 1, -1, -1):
+			_walkways.paths.remove_at(indices[i])
+			walkways_changed = true
+		if not entrance.is_empty():
+			_walkways.paths.append(entrance)
+			walkways_changed = true
+		if walkways_changed: _walkways.refresh()
 	_commit_object_action()
 	_landscape.invalidate_clearance()
 	_return_to_hand()

@@ -333,8 +333,8 @@ func footprint_blocked(node: Node2D, bounds: Rect2, skip_paths := {}) -> bool:
 	return false
 
 
-## Whether the centre of a drawn footpath is within `margin` plus half its width.
-func near_walkway(point: Vector2, margin := 0.0) -> bool:
+## Whether the centre of a drawn footpath is within `margin` plus half its width. Paths keyed in `skip_paths` are ignored.
+func near_walkway(point: Vector2, margin := 0.0, skip_paths := {}) -> bool:
 	_ensure_index()
 	var reach := WIDTH * 0.5 + margin
 	var low := Vector2i(((point - Vector2.ONE * reach) / BUCKET).floor())
@@ -345,6 +345,7 @@ func near_walkway(point: Vector2, margin := 0.0) -> bool:
 			for id in _buckets.get(Vector2i(x, y), PackedInt32Array()):
 				if seen.has(id): continue
 				seen[id] = true
+				if skip_paths.has(_segment_paths[id]): continue
 				if Geometry2D.get_closest_point_to_segment(point, _segment_points[id * 2], _segment_points[id * 2 + 1]).distance_squared_to(point) <= reach * reach: return true
 	return false
 

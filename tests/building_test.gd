@@ -694,6 +694,7 @@ func _run() -> void:
 	await _magnet_houses()
 	await _hand_magnet_houses()
 	await _entrance_walkways()
+	await _hand_entrance_walkways()
 	await _plot_lamp_aids()
 	await _plot_review_fixes()
 	_road_preview_bridge_cache()
@@ -787,7 +788,7 @@ func _entrance_walkways() -> void:
 	_world._redo_last_action()
 	_check(_world._features.size() == 2 and _world._walkways.paths.size() == 2, "One Redo restores the side garden and its gate footpath")
 
-	# Moving an object by Hand with Magnet lays no footpath: the moved house keeps none of its own.
+	# Moving an object by Hand with Magnet lays the footpath of its new entrance, and only that one.
 	await _walkway_world()
 	var moved := Main.RailFeature.new()
 	moved.kind = "cottage"
@@ -799,7 +800,7 @@ func _entrance_walkways() -> void:
 	_world._begin_feature(Vector2(605, 361), moved)
 	_world._update_feature(Vector2(305, 361))
 	_world._finish_feature()
-	_check(moved.position.is_equal_approx(Vector2(300, 356)) and _world._walkways.paths.size() == 1, "Moving a house by Hand with Magnet snaps it without a new footpath")
+	_check(moved.position.is_equal_approx(Vector2(300, 356)) and _world._walkways.paths.size() == 2 and _world._walkways.paths[1][0].is_equal_approx(moved.door_global()), "Moving a house by Hand with Magnet snaps it and lays a footpath from its new entrance")
 
 	# A house with its own entrance footpath still moves along the same footpath: its own footpath is no obstacle.
 	await _walkway_world()
@@ -848,6 +849,123 @@ func _entrance_walkways() -> void:
 	_world._cancel_feature()
 	_world._clear_press()
 	_check(_world._features.is_empty() and _world._walkways.paths.size() == 1, "A cancelled placement lays no footpath")
+
+
+## A house carried by Hand takes its entrance footpath along: the old short one goes, the new one comes with the move.
+func _hand_entrance_walkways() -> void:
+	# A magnet house dragged along the footpath: the preview shows the new entrance, one step replaces the old one.
+	await _walkway_world()
+	_drag_place(Action.COTTAGE, Vector2(330, 340))
+	var house: Node2D = _world._features[-1]
+	var old_at := house.position
+	var old_door: Vector2 = house.door_global()
+	var old_stub: PackedVector2Array = _world._walkways.paths[1]
+	# A real touch carry, so that the move is recorded in the history like any Hand move.
+	_world._select_tool(Action.HAND)
+	await process_frame
+	_touch(0, true, _screen(old_at))
+	_touch_drag(0, _screen(old_at + Vector2(155, 0)))
+	var preview_entrance: PackedVector2Array = _world._walkways.preview.duplicate()
+	var carried_at: Vector2 = _world._feature_preview.position
+	_check(preview_entrance.size() == 2 and preview_entrance[0].is_equal_approx(_world._feature_preview.door_global()) and not preview_entrance[0].is_equal_approx(old_door), "Carrying a house by Hand along a footpath previews its new entrance")
+	_touch(0, false, _screen(old_at + Vector2(155, 0)))
+	var new_entrance: PackedVector2Array = _world._walkways.paths[1]
+	_check(house.position.is_equal_approx(carried_at) and _world._walkways.paths.size() == 2 and new_entrance == preview_entrance and _world._walkways.preview.is_empty(), "Releasing the house leaves one entrance footpath, at its new door")
+	_check(not _world._walkways.paths.any(func(points): return points.size() == 2 and points[0].is_equal_approx(old_door)), "The old entrance footpath is gone after the Hand move")
+	_world._undo_last_track()
+	house = _world._features[-1]
+	_check(house.position.is_equal_approx(old_at) and _world._walkways.paths.size() == 2 and _world._walkways.paths[1] == old_stub, "One Undo restores the old place and the old entrance footpath")
+	_world._redo_last_action()
+	house = _world._features[-1]
+	_check(house.position.is_equal_approx(carried_at) and _world._walkways.paths.size() == 2 and _world._walkways.paths[1] == new_entrance, "One Redo restores the new place and the new entrance footpath")
+
+	# A shift of a few units keeps the old entrance within reach of the new door: the move must ignore that footpath.
+	await _walkway_world()
+	_drag_place(Action.COTTAGE, Vector2(330, 340))
+	house = _world._features[-1]
+	var probe := Main.RailFeature.new()
+	probe.kind = "cottage"
+	probe.position = house.position + Vector2(5, 0)
+	probe.world = _world
+	_world.add_child(probe)
+	_world._feature_original = house
+	var near_entrance := Main.BuildingAids.entrance_walkway_path(_world, probe, {"kind": "walkway", "anchor": Vector2(probe.door_global().x, 400.0)})
+	_world._feature_original = null
+	_check(near_entrance.size() == 2 and near_entrance[0].is_equal_approx(probe.door_global()), "A 5-unit move lays its new entrance past its own old footpath")
+	probe.queue_free()
+
+	# A small shift along the footpath overlaps the old place: the new entrance is not blocked by the house's own old one.
+	await _walkway_world()
+	_drag_place(Action.COTTAGE, Vector2(330, 340))
+	house = _world._features[-1]
+	old_at = house.position
+	_world._select_tool(Action.HAND)
+	_world._begin_feature(house.position + Vector2(5, 5), house)
+	# 30 units along the footpath: past the tap slop, and still over the place the house left.
+	_world._update_feature(old_at + Vector2(35, 5))
+	var shift_valid := _world._feature_valid
+	var shift_entrance: PackedVector2Array = _world._walkways.preview.duplicate()
+	_world._finish_feature()
+	_check(shift_valid and shift_entrance.size() == 2 and _world._walkways.paths.size() == 2 and _world._walkways.paths[1] == shift_entrance and _world._walkways.paths[1][0].is_equal_approx(house.door_global()), "A small shift along the footpath lays the new entrance, not blocked by the old one")
+
+	# Moved away onto the meadow, with and without Magnet: the old short footpath goes and no new one appears.
+	for magnet in [true, false]:
+		await _walkway_world()
+		_drag_place(Action.COTTAGE, Vector2(330, 340))
+		house = _world._features[-1]
+		old_door = house.door_global()
+		_world._toolbar.magnet_enabled = magnet
+		_world._select_tool(Action.HAND)
+		_world._begin_feature(house.position + Vector2(5, 5), house)
+		_world._update_feature(Vector2(605, 155))
+		var meadow_valid := _world._feature_valid
+		var meadow_preview: PackedVector2Array = _world._walkways.preview.duplicate()
+		_world._finish_feature()
+		_check(meadow_valid and meadow_preview.is_empty() and house.position.distance_to(Vector2(330, 340)) > 100.0 and _world._walkways.paths.size() == 1, "Moving a house onto the meadow %s leaves no footpath there and removes the old one" % ("with Magnet" if magnet else "without Magnet"))
+
+	# A hand-drawn footpath from the door, longer than an entrance, is never removed by a move.
+	await _walkway_world()
+	_drag_place(Action.COTTAGE, Vector2(330, 340))
+	house = _world._features[-1]
+	var door: Vector2 = house.door_global()
+	var long_path := PackedVector2Array([door, door + Vector2(0, 60)])
+	_world._walkways.paths[1] = long_path
+	_world._walkways.refresh()
+	_check(Main.BuildingAids.own_entrance_paths(_world, house).is_empty(), "A footpath longer than an entrance is not counted as the house's own")
+	_world._select_tool(Action.HAND)
+	_world._begin_feature(house.position + Vector2(5, 5), house)
+	_world._update_feature(house.position + Vector2(155, 5))
+	_world._finish_feature()
+	_check(_world._walkways.paths.has(long_path), "A longer hand-drawn footpath from the door survives a move")
+
+	# A cancelled move, a tap and an invalid drop keep the house and its entrance footpath where they were.
+	await _walkway_world()
+	_drag_place(Action.COTTAGE, Vector2(330, 340))
+	house = _world._features[-1]
+	old_at = house.position
+	old_stub = _world._walkways.paths[1]
+	_world._select_tool(Action.HAND)
+	_world._begin_feature(house.position + Vector2(5, 5), house)
+	_world._update_feature(old_at + Vector2(155, 5))
+	_world._cancel_feature()
+	_world._clear_press()
+	_check(house.position.is_equal_approx(old_at) and _world._walkways.paths.size() == 2 and _world._walkways.paths[1] == old_stub and _world._walkways.preview.is_empty(), "A cancelled Hand move keeps the house and its entrance footpath")
+	_world._select_tool(Action.HAND)
+	_world._begin_feature(house.position + Vector2(5, 5), house)
+	_world._finish_feature()
+	_check(house.position.is_equal_approx(old_at) and _world._walkways.paths.size() == 2 and _world._walkways.paths[1] == old_stub, "A tap on the house without a move keeps its entrance footpath")
+	var blocker := Main.RailFeature.new()
+	blocker.kind = "cottage"
+	blocker.position = old_at + Vector2(155, 0)
+	blocker.world = _world
+	_world.add_child(blocker)
+	_world._features.append(blocker)
+	_world._select_tool(Action.HAND)
+	_world._begin_feature(house.position + Vector2(5, 5), house)
+	_world._update_feature(blocker.position + Vector2(5, 5))
+	var blocked_valid := _world._feature_valid
+	_world._finish_feature()
+	_check(not blocked_valid and house.position.is_equal_approx(old_at) and _world._walkways.paths.size() == 2 and _world._walkways.paths[1] == old_stub, "An invalid Hand drop keeps the house and its entrance footpath")
 
 
 ## Loads a saved world dictionary into a fresh world, as a restart does.
@@ -927,8 +1045,10 @@ func _plot_lamp_aids() -> void:
 	_world._redo_last_action()
 	_check(placed.position.is_equal_approx(carried_at), "Redo restores the garden after the Hand move")
 
-	# The garden's first footpath stayed at its old entrance after the Hand move (a move adds none); the eraser takes it.
-	_check(_world._walkways.erase(Vector2(300, 372), Vector2(300, 392), 3.0) and _world._walkways.paths.size() == 1, "The eraser removes the footpath a moved garden left at its entrance")
+	# The Hand move carries the garden's footpath along: the old one at the old gate is gone, the new one lies at the moved gate.
+	var gate_now := placed.position + Vector2(0, Main.BuildingAids.GARDEN_GATE_Y)
+	_check(_world._walkways.paths.size() == 2 and _world._walkways.paths[1][0].is_equal_approx(gate_now) and not _world._walkways.paths.any(func(points): return points[0].is_equal_approx(placed_at + Vector2(0, Main.BuildingAids.GARDEN_GATE_Y))), "A Hand move replaces the garden's entrance footpath at its new gate")
+	_check(_world._walkways.erase(Vector2(500, 372), Vector2(500, 392), 3.0) and _world._walkways.paths.size() == 1, "The eraser removes the entrance footpath a moved garden laid at its new gate")
 	# Playground: the same footpath rule with its own front depth (125). It stands left of the garden.
 	_world._select_tool(Action.PLAYGROUND)
 	toolbar.grid_enabled = false
