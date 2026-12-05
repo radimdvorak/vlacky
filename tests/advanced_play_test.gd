@@ -8,6 +8,7 @@ const Action := Main.Toolbar.Action
 var _world: Main
 var _checks := 0
 var _failures := 0
+var _saved_buses: Dictionary = {}
 
 
 func _initialize() -> void:
@@ -15,6 +16,8 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	# The audio buses belong to the process, not to a world: they are put back however the run ends.
+	_saved_buses = _bus_levels()
 	await _fresh()
 	_stroke([Vector2(200, 350), Vector2(1100, 350)])
 	var track = _world._tracks[0]
@@ -62,7 +65,7 @@ func _run() -> void:
 		_station_sizes, _consists_and_people, _characters_and_menu, _landscape_painting,
 		_landscape_clearance_index, _streams_and_bridges, _manual_road_bridges, _generated_world, _lake_building, _roads_and_junctions, _road_crossings, _road_protection,
 		_personal_cars, _buses_and_stops, _bus_terminals, _gardens, _boats, _playgrounds, _house_doors, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields, _pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _walkways, _walkway_anchors, _walkway_geometry, _walkway_graph_regressions, _walkway_limits, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips, _transit_journeys, _walking_figures, _play_waits_for_footpath_home, _walking_arrival_safety, _walk_saved, _produce_takers, _platform_to_garden, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking, _tangent_loop_junction_traffic, _world_upload, _bus_traffic, _car_traffic, _slow_frame_traffic, _traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _parallel_road_traffic, _car_route_choices, _car_editing, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions, _crossing_cache_regressions, _building_under_vehicles, _hand_mode, _selection_timeout, _hand_carry_camera,
-		_traffic_broadphase, _sound_and_music, _music_catalog, _seasonal_music, _music_playlists, _music_transitions, _music_widget, _audio_settings_panel, _environment_and_appearance, _structures_and_houses,
+		_traffic_broadphase, _sound_and_music, _music_catalog, _seasonal_music, _music_playlists, _music_transitions, _music_loader, _music_widget, _audio_settings_panel, _audio_panel_narrow, _menu_touch_scroll, _environment_and_appearance, _structures_and_houses,
 		_rotating_houses, _rock_clusters, _tunnel_resize_input, _train_in_hand, _train_transfer_safety, _train_capacity, _switch_motion_refresh, _short_network_approach,
 		_pause_play, _switch_join_undo, _branch_network, _living_world, _traffic_regressions, _world_reset]
 	if "--smoke" in OS.get_cmdline_user_args():
@@ -8762,7 +8765,9 @@ func _seasonal_music() -> void:
 	changing.unlock()
 	Support.settle_animations(self)
 	changing.set_season("autumn")
-	_check(changing.current_track_id() == "golden-leaves" and is_instance_valid(changing._transition), "Autumn changes to its own piece with a crossfade")
+	# The new piece is loaded on a thread first; the spring piece keeps sounding until then.
+	var turned := await _pump_music(changing, func(): return changing.current_track_id() == "golden-leaves")
+	_check(turned and is_instance_valid(changing._transition), "Autumn changes to its own piece with a crossfade")
 	Support.advance_animations(self, 3)
 	var kept: String = changing.current_track_id()
 	changing.set_season("autumn")
@@ -8858,6 +8863,8 @@ func _music_playlists() -> void:
 		if atmosphere.has(id): picked_atmo += 1
 		if id == previous: repeats += 1
 		previous = id
+		# The no-repeat rule compares with the piece that started, so each pick is treated as started here.
+		sound._last = id
 	_check(absi(picked_atmo - 70) <= 4 and repeats == 0, "Advent plays about 70 %% atmosphere and never the same piece twice in a row (%d of 100)" % picked_atmo)
 	var winter_cycle: Array = sound._build_cycle("winter")
 	_check(winter_cycle.size() == 7 and winter_cycle.count("snow-bells") == 2, "The season piece plays twice in every cycle of its list")
@@ -8867,6 +8874,7 @@ func _music_playlists() -> void:
 	for list_id in catalog.playlist_ids():
 		if list_id == "auto": continue
 		sound.set_playlist(list_id)
+		await _pump_music(sound, func(): return catalog.playlist_contains(sound.resolved_playlist_id(), sound.current_track_id()))
 		Support.advance_animations(self, 3)
 		contained = contained and catalog.playlist_contains(sound.resolved_playlist_id(), sound.current_track_id())
 		var last := ""
@@ -8874,6 +8882,7 @@ func _music_playlists() -> void:
 			var id: String = sound._choose_next()
 			back_to_back = back_to_back or id == last
 			last = id
+			sound._last = id
 	_check(not back_to_back and contained, "No list repeats a piece back to back, and a switch always lands on a piece of the chosen list")
 	sound.queue_free()
 	# Without a season piece, a shuffled list plays each of its eight pieces once before any repeat.
@@ -8903,12 +8912,13 @@ func _music_transitions() -> void:
 	outgoing.seek(length - 5.0)
 	await create_timer(0.1).timeout
 	sound._process(0.0)
-	_check(sound._pending != "" and sound._transition == null and sound.player == outgoing, "A piece five seconds from its end is staged in the background before any crossfade")
+	_check(sound._pending != "" and sound._transition == null and sound.player == outgoing and sound._last == first, "A piece five seconds from its end is staged in the background before any crossfade, and the playing piece is still the last one")
 	outgoing.seek(length - 1.8)
 	await create_timer(0.1).timeout
-	sound._process(0.0)
+	# The staged piece starts once the thread has delivered it; until then the outgoing piece keeps playing.
+	await _pump_music(sound, func(): return is_instance_valid(sound._transition))
 	var incoming = sound.player
-	_check(incoming != outgoing and outgoing.playing and incoming.playing and is_instance_valid(sound._transition) and sound.current_track_id() != first, "The crossfade begins 2.4 s before the end and the outgoing piece keeps sounding")
+	_check(incoming != outgoing and outgoing.playing and incoming.playing and is_instance_valid(sound._transition) and sound.current_track_id() != first and sound._last == sound.current_track_id(), "The crossfade begins 2.4 s before the end and the outgoing piece keeps sounding")
 	Support.advance_animations(self, 1.2)
 	var blend: float = sound._mix
 	_check(blend > 0.2 and blend < 0.8 and incoming.volume_db > -50 and outgoing.volume_db > -50, "The crossfade blends two audible recordings instead of cutting or leaving silence")
@@ -8922,6 +8932,8 @@ func _music_transitions() -> void:
 	_check(incoming.stream_paused and outgoing.stream_paused, "Foreground leaves both sides of an interrupted crossfade paused until play")
 	_world.set_simulation_paused(false)
 	_check(not incoming.stream_paused and not outgoing.stream_paused, "Explicit play resumes both sides of the crossfade")
+	await create_timer(0.15).timeout
+	_check(incoming.get_playback_position() > incoming_position + 0.05 and outgoing.get_playback_position() > outgoing_position + 0.05, "Resuming continues both pieces from where they paused instead of starting over")
 	_world.set_simulation_paused(true)
 	blend = sound._mix
 	incoming_position = incoming.get_playback_position()
@@ -8940,18 +8952,20 @@ func _music_transitions() -> void:
 	_check(incoming.playing and outgoing.playing and not incoming.stream_paused and not outgoing.stream_paused, "A world reset keeps both music players during a transition")
 	Support.advance_animations(self, 3)
 	_check(sound.player.playing and not outgoing.playing and outgoing.stream == null and sound._transition == null, "A completed crossfade stops and releases the previous recording")
-	# Rapid skips merge into one short fade and leave exactly one new piece sounding.
+	# Rapid skips merge into one new piece: the taps only ask for it, and it starts once it is loaded.
+	var before_skips: String = sound.current_track_id()
 	sound.next_track()
 	sound.next_track()
 	sound.next_track()
-	Support.advance_animations(self, 0.3)
+	var skipped := await _pump_music(sound, func(): return sound.current_track_id() != before_skips and is_instance_valid(sound._transition))
 	Support.advance_animations(self, 3)
-	_check(sound._transition == null and not sound._queued and sound.player.playing and not sound.player.stream_paused, "Rapid skips merge into a short fade and leave one piece playing")
+	_check(skipped and sound._transition == null and not sound._queued and sound.player.playing and not sound.player.stream_paused and sound.current_track_id() != before_skips, "Rapid skips merge into one new piece that leaves one piece playing")
 	# Skipping while muted picks a new piece but keeps both recordings silent and paused.
 	sound.set_enabled(false)
 	Support.advance_animations(self, 1)
 	var before: String = sound.current_track_id()
 	sound.next_track()
+	await _pump_music(sound, func(): return sound.current_track_id() != before)
 	await create_timer(0.4).timeout
 	_check(sound.current_track_id() != before and not sound.enabled and sound.player.stream_paused and sound._standby.stream_paused and sound._mix == 0, "Skipping muted music selects a new piece and keeps both recordings paused")
 	# Windows keeps the music through Alt+Tab but pauses it while the window is minimised.
@@ -8961,6 +8975,236 @@ func _music_transitions() -> void:
 	_check(not sound.audible() and sound.player.stream_paused, "A minimised Windows window pauses the music")
 	sound.set_window_probe(func(): return false)
 	_check(sound.audible() and not sound.player.stream_paused, "Restoring the window resumes the same music")
+
+
+## Lets a soundscape run the way the game runs it, a frame at a time, until the condition holds: the threaded
+## loader answers in its own time. A soundscape that processes itself is only waited on.
+func _pump_music(sound, done: Callable, frames := 300) -> bool:
+	for frame in frames:
+		if not sound.is_processing(): sound._process(0.0)
+		if done.call(): return true
+		await process_frame
+	return done.call()
+
+
+## Stands in for the threaded loader: a request can be held back for some polls or reported as failed.
+## Every hand-back is recorded, so a test sees whether the request's token was released.
+class FakeLoader extends RefCounted:
+	var requested: Array = []
+	var collected: Array = []
+	var holds: Dictionary = {}
+	var failing: Dictionary = {}
+
+	func request(path: String) -> int:
+		requested.append(path)
+		return ResourceLoader.load_threaded_request(path, "AudioStreamOggVorbis", false, ResourceLoader.CACHE_MODE_REUSE)
+
+	func status(path: String) -> int:
+		if holds.get(path, 0) > 0:
+			holds[path] -= 1
+			return ResourceLoader.THREAD_LOAD_IN_PROGRESS
+		if failing.has(path): return ResourceLoader.THREAD_LOAD_FAILED
+		return ResourceLoader.load_threaded_get_status(path)
+
+	func get_resource(path: String) -> Resource:
+		collected.append(path)
+		var resource := ResourceLoader.load_threaded_get(path)
+		return null if failing.has(path) else resource
+
+
+func _music_loader() -> void:
+	await _fresh()
+	var sound = _world._soundscape
+	sound.set_process(false)  # The test advances time by hand, as in the transitions test.
+	sound.unlock()
+	Support.settle_animations(self)
+	sound.set_clock(func(): return {"year": 2026, "month": 1, "day": 15})
+	sound.set_playlist("all_year")
+	Support.advance_animations(self, 3)
+	var fake := FakeLoader.new()
+	sound.set_loader(fake)
+	# A delayed load: the playing piece keeps sounding until the staged one arrives, then the crossfade starts.
+	var outgoing = sound.player
+	var first: String = sound.current_track_id()
+	var length: float = outgoing.stream.get_length()
+	outgoing.seek(length - 5.0)
+	await create_timer(0.1).timeout
+	sound._process(0.0)
+	var staged: String = sound._pending
+	var staged_path := MusicCatalog.path_of(staged)
+	_check(fake.requested.has(staged_path) and sound._last == first, "The next piece is requested from the loader five seconds before its end, and the playing piece still counts as the last one")
+	fake.holds[staged_path] = 4
+	outgoing.seek(length - 1.8)
+	await create_timer(0.1).timeout
+	sound._process(0.0)
+	_check(sound.current_track_id() == first and outgoing.playing and sound._transition == null, "A piece still loading does not cut the current one: it keeps sounding")
+	var started := await _pump_music(sound, func(): return is_instance_valid(sound._transition))
+	_check(started and sound.current_track_id() == staged and sound._last == staged and fake.collected.count(staged_path) == 1, "The delayed piece starts when it arrives, and its request is handed back exactly once")
+	# A failed load: the piece is marked broken, its token is handed back, and another piece takes its place.
+	Support.advance_animations(self, 3)
+	var failing_outgoing = sound.player
+	var failing_length: float = failing_outgoing.stream.get_length()
+	failing_outgoing.seek(failing_length - 5.0)
+	await create_timer(0.1).timeout
+	sound._process(0.0)
+	var broken: String = sound._pending
+	var broken_path := MusicCatalog.path_of(broken)
+	fake.failing[broken_path] = true
+	failing_outgoing.seek(failing_length - 1.8)
+	await create_timer(0.1).timeout
+	sound._process(0.0)
+	_check(sound._broken.has(broken) and fake.collected.has(broken_path), "A failed load marks its piece broken and hands its token back")
+	var swapped := await _pump_music(sound, func(): return is_instance_valid(sound._transition))
+	_check(swapped and sound.current_track_id() != broken and not sound._broken.has(sound.current_track_id()), "Another piece takes the failed one's place, and the broken piece never plays")
+	# A playlist change while a request is under way: the waiting piece is dropped, but its request stays open
+	# until the loader hands it back, and that piece never plays.
+	Support.advance_animations(self, 3)
+	var holding = sound.player
+	var holding_length: float = holding.stream.get_length()
+	holding.seek(holding_length - 5.0)
+	await create_timer(0.1).timeout
+	sound._process(0.0)
+	var orphan: String = sound._pending
+	var orphan_path := MusicCatalog.path_of(orphan)
+	fake.holds[orphan_path] = 30
+	sound.set_playlist("winter")
+	_check(sound._pending != orphan and sound._requests.has(orphan_path), "A playlist change drops the waiting piece, but its request stays open")
+	var orphan_done := await _pump_music(sound, func(): return not sound._requests.has(orphan_path), 200)
+	_check(orphan_done and fake.collected.has(orphan_path) and sound.current_track_id() != orphan and sound._last == sound.current_track_id(), "The dropped piece is handed back to the loader and never plays")
+	# A piece queued from the old list does not survive a change of list.
+	sound._queued = true
+	sound._queued_id = "blossom-morning"
+	sound.set_playlist("summer")
+	_check(sound._queued_id == "", "A piece queued from the old list is dropped when the list changes")
+	sound._queued = false
+	# Leaving the tree hands back every open request, including one the loader is still working on.
+	var leaving = Main.Soundscape.new()
+	leaving.set_loader(fake)
+	leaving.set_process(false)
+	root.add_child(leaving)
+	leaving.unlock()
+	leaving.next_track()
+	var open: Array = leaving._requests.duplicate()
+	for path in open: fake.holds[path] = 1000
+	root.remove_child(leaving)
+	leaving.free()
+	_check(open.size() == 1 and fake.collected.has(open[0]), "Leaving the tree hands back the request that is still open")
+	# With the engine loader a finished request is handed back and leaves no token behind.
+	var real = Main.Soundscape.new()
+	root.add_child(real)
+	real.set_process(false)
+	real.unlock()
+	real.next_track()
+	var real_path: String = real._requests[0] if not real._requests.is_empty() else ""
+	var finished := await _wait_frames(func(): return not real_path.is_empty() and ResourceLoader.load_threaded_get_status(real_path) == ResourceLoader.THREAD_LOAD_LOADED, 300)
+	real._process(0.0)
+	_check(finished and not real._requests.has(real_path) and ResourceLoader.load_threaded_get_status(real_path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE, "With the engine loader a finished request is handed back, which releases its token")
+	root.remove_child(real)
+	real.free()
+
+
+func _wait_frames(done: Callable, frames: int) -> bool:
+	for frame in frames:
+		if done.call(): return true
+		await process_frame
+	return done.call()
+
+
+func _panel_touch(index: int, pressed: bool, point: Vector2) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.pressed = pressed
+	event.position = point
+	root.push_input(event, true)
+
+
+func _panel_drag(index: int, point: Vector2) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = index
+	event.position = point
+	root.push_input(event, true)
+
+
+## The parental Zvuk panel on a short window: a finger drag scrolls its sections, and Zavřít stays on screen.
+func _audio_panel_narrow() -> void:
+	await _fresh()
+	root.size = Vector2i(320, 360)
+	await process_frame
+	await process_frame
+	var panel = _world._audio_panel
+	_world._open_audio_settings()
+	await process_frame
+	var screen := Rect2(Vector2.ZERO, root.get_visible_rect().size)
+	var body: Rect2 = panel._body_rect
+	var close: Rect2 = panel.target_rect("close")
+	_check(panel.opened and screen.encloses(close) and not body.intersects(close), "On a 320 by 360 window Zavřít stays on screen below the scrolling sections")
+	_check(not body.encloses(panel.target_rect("credits")), "Hudba a licence starts below the visible part until the sections scroll")
+	var start := Vector2(body.get_center().x, body.end.y - 20)
+	_panel_touch(0, true, start)
+	# The window is 320 px wide, so the design is drawn at 4x: the sections need a long finger drag to reach the credits.
+	var steps := 0
+	while steps < 80 and not panel._body_rect.encloses(panel.target_rect("credits")):
+		steps += 1
+		_panel_drag(0, start + Vector2(0, -20.0 * steps))
+	_panel_touch(0, false, start + Vector2(0, -20.0 * steps))
+	_check(panel._scroll > 0 and panel._body_rect.encloses(panel.target_rect("credits")), "A finger drag over the sections scrolls them until Hudba a licence is reachable")
+	var credits: Vector2 = panel.target_rect("credits").get_center()
+	_panel_touch(0, true, credits)
+	_panel_touch(0, false, credits)
+	_check(panel.showing_credits(), "A tap on Hudba a licence still opens the credits after a drag")
+	var area: Rect2 = panel.target_rect("credits_area")
+	var before_credits: float = panel._scroll
+	_panel_touch(0, true, area.get_center() + Vector2(0, 40))
+	for step in 4: _panel_drag(0, area.get_center() + Vector2(0, 40 - 20.0 * (step + 1)))
+	_panel_touch(0, false, area.get_center() + Vector2(0, -40))
+	_check(panel._scroll > before_credits and screen.encloses(panel.target_rect("back")), "The credits scroll with a finger, and Zpět stays on screen")
+	var back: Vector2 = panel.target_rect("back").get_center()
+	_panel_touch(0, true, back)
+	_panel_touch(0, false, back)
+	_check(not panel.showing_credits(), "Zpět returns to the sections")
+	var close_center: Vector2 = panel.target_rect("close").get_center()
+	_panel_touch(0, true, close_center)
+	_panel_touch(0, false, close_center)
+	_check(not panel.opened, "A tap on Zavřít on a short window closes the panel")
+	root.size = Vector2i(1280, 720)
+	await process_frame
+
+
+## The world menu on a short window: a finger drag over its sections scrolls them without a tap, without panning
+## the world, and a tap on a button afterwards still works.
+func _menu_touch_scroll() -> void:
+	await _fresh()
+	root.size = Vector2i(320, 360)
+	await process_frame
+	await process_frame
+	var toolbar = _world._toolbar
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	await process_frame
+	var panel: PanelContainer = toolbar._group_panels[Action.WORLD]
+	var scroll: ScrollContainer = panel.get_child(0)
+	var reach: float = scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page
+	_check(toolbar.group_menu_open(Action.WORLD) and reach > 40, "On a 320 by 360 window the world menu holds more than fits and scrolls")
+	var camera: Vector2 = _world._camera.position
+	var start := Vector2(panel.get_global_rect().get_center().x, panel.get_global_rect().end.y - 30)
+	_panel_touch(0, true, start)
+	for step in 6: _panel_drag(0, start + Vector2(0, -20.0 * (step + 1)))
+	_panel_touch(0, false, start + Vector2(0, -120))
+	_check(scroll.scroll_vertical > 0 and toolbar.group_menu_open(Action.WORLD) and _world._camera.position == camera, "A finger drag over the world menu scrolls its sections, and the world stays where it was")
+	# Dragging to the end and then tapping: the tap still opens the parental Zvuk panel.
+	var to_end := start + Vector2(0, -200)
+	_panel_touch(0, true, start)
+	for step in 12: _panel_drag(0, start + Vector2(0, -20.0 * (step + 1)))
+	_panel_touch(0, false, to_end)
+	_check(absf(scroll.scroll_vertical - reach) < 2.0, "The menu scroll stops at the end of its sections")
+	var audio_center := Support.button_center(_world, Action.AUDIO)
+	_panel_touch(0, true, audio_center)
+	_panel_touch(0, false, audio_center)
+	_check(_world._audio_panel.opened, "After scrolling, a tap on Pro rodiče → Zvuk still opens the panel")
+	_world._audio_panel.close()
+	toolbar.close_menus()
+	root.size = Vector2i(1280, 720)
+	await process_frame
 
 
 func _tap_music_control(next: bool, touch := false) -> void:
@@ -8999,6 +9243,8 @@ func _music_widget() -> void:
 		Support.advance_animations(self, 3)
 		var old_track: String = sound.current_track_id()
 		_tap_music_control(true, true)
+		# The next piece is loaded on a thread, so the title changes a few frames after the tap.
+		await _pump_music(sound, func(): return sound.current_track_id() != old_track)
 		_check(sound.current_track_id() != old_track and _world._history.size() == history, "Next piece updates the title live without adding railway history")
 		_tap_music_control(false, true)
 		_check(not sound.enabled and toolbar._music.icon_action == Action.MUSIC_OFF, "Mute immediately shows crossed-out note")
@@ -10397,11 +10643,21 @@ func _fresh() -> void:
 	_world._soundscape.set_window_probe(func(): return false)
 
 
+## Levels of the audio buses the game and the tests touch; the run puts them back at its end.
+func _bus_levels() -> Dictionary:
+	var levels := {}
+	for bus in [&"Music", &"SFX", &"Ambient"]:
+		var index := AudioServer.get_bus_index(bus)
+		if index >= 0: levels[bus] = AudioServer.get_bus_volume_db(index)
+	return levels
+
+
 func _finish() -> void:
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false): player.stop()
 	await create_timer(0.1).timeout
 	_world.queue_free()
 	await process_frame
+	for bus in _saved_buses: AudioServer.set_bus_volume_db(AudioServer.get_bus_index(bus), _saved_buses[bus])
 	print("Advanced play: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)
 

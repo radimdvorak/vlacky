@@ -5,6 +5,7 @@ const Main := preload("res://scripts/main.gd")
 const TestSupport := preload("res://tests/test_support.gd")
 const Store := Main.WorldStore
 const Action := Main.Toolbar.Action
+const AudioSettings := preload("res://scripts/audio_settings.gd")
 
 var _world: Main
 var _directory: String
@@ -517,6 +518,8 @@ func _run() -> void:
 	await _canonical_road_save()
 	await _road_sign_save()
 	await _audio_config_checks()
+	await _audio_recovery_checks()
+	await _import_order_checks()
 	await _finish()
 
 
@@ -553,6 +556,64 @@ func _audio_config_checks() -> void:
 	await _fresh_world(damaged, true, damaged_audio)
 	_check(_world._soundscape.enabled and is_equal_approx(_world._soundscape.volume, 0.5) and _world._audio.values.music_enabled == true and _world._soundscape.playlist_id == "auto", "A damaged audio.cfg falls back to the defaults and ignores the old world.json fields")
 	_check(FileAccess.get_file_as_string(damaged_audio) == garbage, "A damaged audio.cfg is left as found until the player changes a setting")
+
+
+## The settings file survives an interrupted or failed write: the last valid copy stays on disk or comes back.
+func _audio_recovery_checks() -> void:
+	var base := _directory.path_join("recovery-audio.cfg")
+	var backup := base + ".bak"
+	var temporary := base + ".tmp"
+	for path in [base, backup, temporary]:
+		if FileAccess.file_exists(path): DirAccess.remove_absolute(path)
+	_write_text(base, "[audio]\nmusic_enabled=true\nmusic_volume=0.3\nplaylist_id=\"spring\"\n")
+	var settings := AudioSettings.new()
+	settings.load_file(base)
+	settings.set_value("music_volume", 0.7)
+	_check(settings.flush() == OK and is_equal_approx(_audio_float(base, "music_volume"), 0.7) and not FileAccess.file_exists(temporary), "A saved change replaces the main file once its copy is checked, without a leftover temporary file")
+	_check(is_equal_approx(_audio_float(backup, "music_volume"), 0.3), "The previous valid file is kept as the backup")
+	# An empty main file is what a crash leaves after cutting the old settings short: it is damaged, so the backup is used.
+	_write_text(base, "")
+	var emptied := AudioSettings.new()
+	_check(emptied.load_file(base) and is_equal_approx(float(emptied.values.music_volume), 0.3) and emptied.values.playlist_id == "spring", "A cut-short audio.cfg is recovered from the backup")
+	# A write interrupted after its copy was verified leaves that copy behind; it is used while the main file is missing.
+	DirAccess.remove_absolute(base)
+	_write_text(temporary, "[audio]\nmusic_volume=0.9\n")
+	var interrupted := AudioSettings.new()
+	_check(interrupted.load_file(base) and is_equal_approx(float(interrupted.values.music_volume), 0.9), "A missing main file is recovered from the verified temporary copy")
+	DirAccess.remove_absolute(temporary)
+	# A failed write reports its error and keeps the last valid file in place.
+	_write_text(base, "[audio]\nmusic_volume=0.5\n")
+	DirAccess.make_dir_recursive_absolute(temporary)  # a directory in the way: the copy cannot be written
+	var blocked := AudioSettings.new()
+	blocked.load_file(base)
+	blocked.set_value("music_volume", 0.2)
+	var error := blocked.flush()
+	DirAccess.remove_absolute(temporary)
+	_check(error != OK and blocked.dirty and is_equal_approx(_audio_float(base, "music_volume"), 0.5), "A failed write reports its error and leaves the last valid file in place")
+
+
+## A world imported from elsewhere never supplies this device's audio settings: they are settled before the import runs.
+func _import_order_checks() -> void:
+	var source := _directory.path_join("import-source.json")
+	await _fresh_world(source, true, _directory.path_join("import-source.cfg"))
+	_check(_world._save_world() == OK, "A world saves for the import order checks")
+	var foreign := _directory.path_join("import-foreign.json")
+	DirAccess.copy_absolute(source, foreign)
+	_patch_world(foreign, {"version": 38, "music_enabled": false, "music_volume": 0.9})
+	var device := _directory.path_join("import-device.json")
+	var device_audio := _directory.path_join("import-device.cfg")
+	for path in [device, device_audio, foreign + ".imported"]:
+		if FileAccess.file_exists(path): DirAccess.remove_absolute(path)
+	await _fresh_world(device, true, device_audio, foreign)
+	var values: Dictionary = _world._audio.values
+	_check(FileAccess.file_exists(device) and not FileAccess.file_exists(foreign) and FileAccess.file_exists(foreign + ".imported"), "The pending world is imported into an empty device, and its source is kept as .imported")
+	_check(values.music_enabled == true and is_equal_approx(float(values.music_volume), 0.5) and FileAccess.file_exists(device_audio), "An imported world's music fields never become this device's audio settings")
+	_check(_world._soundscape.enabled and is_equal_approx(_world._soundscape.volume, 0.5), "The player hears the device's own defaults after an import")
+
+
+func _audio_float(path: String, key: String) -> float:
+	var config := ConfigFile.new()
+	return float(config.get_value("audio", key, -1.0)) if config.load(path) == OK else -1.0
 
 
 func _canonical_road_save() -> void:
@@ -1048,7 +1109,7 @@ func _close_probe(path: String) -> void:
 	root.close_requested.emit()
 
 
-func _fresh_world(path: String, fast_autosave := true, audio := "") -> void:
+func _fresh_world(path: String, fast_autosave := true, audio := "", import_source := "") -> void:
 	root.size = Vector2i(1280, 720)
 	if is_instance_valid(_world):
 		_world._save_timer.stop()
@@ -1062,6 +1123,8 @@ func _fresh_world(path: String, fast_autosave := true, audio := "") -> void:
 	_world.save_path = path
 	# Music and sound settings live beside the test world, never in the real user:// folder.
 	_world.audio_settings_path = audio if not audio.is_empty() else path.get_base_dir().path_join("audio.cfg")
+	# An Android import is started by the real persistence path; tests point it at a world file instead of the adb folder.
+	_world.android_import_source = import_source
 	_world.record_object_history = false
 	_world.multiple_stations_enabled = false
 	root.add_child(_world)

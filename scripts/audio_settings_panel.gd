@@ -4,6 +4,11 @@ extends CanvasLayer
 const MusicCatalog := preload("res://scripts/music_catalog.gd")
 const MAIN := 0
 const CREDITS := 1
+## Panel units: the sections start below the title and scroll; the close button keeps a strip at the bottom.
+const BODY_TOP := 66.0
+const BODY_FOOT := 76.0
+const MAIN_HEIGHT := 448.0
+const TAP_DISTANCE := 16.0
 signal enabled_requested(value: bool)
 signal music_volume_requested(value: float)
 signal sfx_volume_requested(value: float)
@@ -20,9 +25,13 @@ var _scale := 1.0
 var _dark := false
 var _surface: Control
 var _panel := Rect2()
+## The scrolling part of the current view (screen rectangle); targets outside it are not hit or drawn.
+var _body_rect := Rect2()
 var _targets: Dictionary = {}
 var _pressed := ""
 var _pointer := -2
+var _press_point := Vector2.ZERO
+var _moved := false
 var _drag_y := 0.0
 var _drag_scroll := 0.0
 var _scroll := 0.0
@@ -105,7 +114,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		get_viewport().set_input_as_handled()
-		if event.pressed and _view == CREDITS:
+		if event.pressed:
 			_scroll_to(_scroll + (-40.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 40.0) * _scale)
 		return
 	if event is InputEventMouseMotion or event is InputEventScreenDrag:
@@ -127,17 +136,23 @@ func _input(event: InputEvent) -> void:
 		_end(event.position, not canceled)
 
 
+## A press on a slider sets it; a press that starts inside the body scrolls it once the finger has moved,
+## and such a gesture never activates the button it began on.
 func _begin(point: Vector2) -> void:
 	_pressed = _hit(point)
+	_press_point = point
+	_drag_y = point.y
+	_drag_scroll = _scroll
+	_moved = false
 	if _pressed.ends_with("_slider"): _slide(_pressed, point)
-	elif _pressed == "credits_area":
-		_drag_y = point.y
-		_drag_scroll = _scroll
 
 
 func _move(point: Vector2) -> void:
-	if _pressed.ends_with("_slider"): _slide(_pressed, point)
-	elif _pressed == "credits_area": _scroll_to(_drag_scroll + _drag_y - point.y)
+	if _pressed.ends_with("_slider"):
+		_slide(_pressed, point)
+		return
+	if point.distance_to(_press_point) > TAP_DISTANCE * _scale: _moved = true
+	if _moved and _body_rect.has_point(_press_point): _scroll_to(_drag_scroll + _drag_y - point.y)
 
 
 func _end(point: Vector2, valid: bool) -> void:
@@ -145,16 +160,22 @@ func _end(point: Vector2, valid: bool) -> void:
 	_pressed = ""
 	if pressed.ends_with("_slider"):
 		gesture_ended.emit()
-	elif pressed.is_empty() or pressed == "credits_area" or not valid:
+	elif pressed.is_empty() or _moved or not valid:
 		return
 	elif _hit(point) == pressed:
 		_activate(pressed)
 
 
+## Targets that scroll with the body are hit only where they are wholly visible in it.
 func _hit(point: Vector2) -> String:
 	for name in _targets:
-		if (_targets[name] as Rect2).has_point(point): return name
+		var rect: Rect2 = _targets[name]
+		if rect.has_point(point) and (_fixed(name) or _body_rect.encloses(rect)): return name
 	return ""
+
+
+func _fixed(name: String) -> bool:
+	return name == "close" or name == "back"
 
 
 func _slide(name: String, point: Vector2) -> void:
@@ -191,6 +212,7 @@ func _activate(name: String) -> void:
 
 func _show_main() -> void:
 	_view = MAIN
+	_scroll = 0.0
 	_relayout()
 
 
@@ -199,9 +221,13 @@ func _music_on() -> bool:
 
 
 func _scroll_to(value: float) -> void:
-	var area: Rect2 = _targets.get("credits_area", Rect2())
-	_scroll = clampf(value, 0.0, maxf(0.0, _credit_height - area.size.y))
-	_surface.queue_redraw()
+	_scroll = clampf(value, 0.0, _scroll_limit())
+	_relayout()
+
+
+func _scroll_limit() -> float:
+	var content := _credit_height if _view == CREDITS else MAIN_HEIGHT * _scale
+	return maxf(0.0, content - _body_rect.size.y)
 
 
 func _relayout() -> void:
@@ -212,21 +238,26 @@ func _relayout() -> void:
 	_panel = Rect2((viewport - Vector2(width, height)) * 0.5, Vector2(width, height))
 	_targets.clear()
 	if _view == CREDITS:
-		_targets["credits_area"] = _at(24, 74, width / s - 48, height / s - 150)
+		_body_rect = _at(24, 74, width / s - 48, height / s - 150)
+		_build_credits(_body_rect.size.x)
+		_scroll = clampf(_scroll, 0.0, _scroll_limit())
+		_targets["credits_area"] = _body_rect
 		_targets["back"] = _at(width / s - 204, height / s - 64, 180, 48)
-		_build_credits(_targets["credits_area"].size.x)
 	else:
-		_targets["music_toggle"] = _at(width / s - 214, 70, 190, 44)
-		_targets["music_slider"] = _at(24, 164, width / s - 48, 46)
-		_targets["sfx_slider"] = _at(24, 252, width / s - 48, 46)
+		_body_rect = _at(24, BODY_TOP, width / s - 48, height / s - BODY_TOP - BODY_FOOT)
+		_scroll = clampf(_scroll, 0.0, _scroll_limit())
+		var bw := width / s - 48
+		_targets["music_toggle"] = _row(bw - 190, 0, 190, 44)
+		_targets["music_slider"] = _row(0, 94, bw, 46)
+		_targets["sfx_slider"] = _row(0, 182, bw, 46)
 		var ids: Array = MusicCatalog.playlist_ids()
 		var columns := 4.0
-		var cell := (width / s - 48 - 10 * (columns - 1)) / columns
+		var cell := (bw - 10 * (columns - 1)) / columns
 		for index in ids.size():
 			var row := index / 4
 			var column := index % 4
-			_targets["playlist_%s" % ids[index]] = _at(24 + column * (cell + 10), 346 + row * 54, cell, 44)
-		_targets["credits"] = _at(24, 462, width / s - 48, 48)
+			_targets["playlist_%s" % ids[index]] = _row(column * (cell + 10), 280 + row * 54, cell, 44)
+		_targets["credits"] = _row(0, 392, bw, 48)
 		_targets["close"] = _at(width / s - 204, height / s - 64, 180, 48)
 	_surface.queue_redraw()
 
@@ -234,6 +265,11 @@ func _relayout() -> void:
 ## Rectangle in panel units (scaled) relative to the panel's top left corner.
 func _at(x: float, y: float, w: float, h: float) -> Rect2:
 	return Rect2(_panel.position + Vector2(x, y) * _scale, Vector2(w, h) * _scale)
+
+
+## Rectangle in units relative to the top left of the scrolling body.
+func _row(x: float, y: float, w: float, h: float) -> Rect2:
+	return Rect2(_body_rect.position + Vector2(x, y) * _scale - Vector2(0, _scroll), Vector2(w, h) * _scale)
 
 
 func _paint() -> void:
@@ -251,25 +287,39 @@ func _paint() -> void:
 		_paint_credits(ink, button)
 		return
 	_text("Zvuk", _at(24, 18, 300, 40), ink, 24, HORIZONTAL_ALIGNMENT_LEFT)
-	_text("Hudba", _at(24, 70, 240, 44), ink, 20, HORIZONTAL_ALIGNMENT_LEFT)
-	var on := _music_on()
-	_button(_targets["music_toggle"], button, ink, "Zapnuto" if on else "Vypnuto", 18)
-	_text("Hlasitost hudby", _at(24, 130, 300, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
-	var right := _panel.size.x / _scale
+	# The sections scroll below the title; a row is drawn only where it is wholly visible.
+	var bw := _body_rect.size.x / _scale
 	var music_level: float = _model.volume if _model != null else 0.0
-	_text("%d %%" % roundi(music_level * 100), _at(right - 144, 130, 120, 30), ink, 18, HORIZONTAL_ALIGNMENT_RIGHT)
-	_rail(_targets["music_slider"], ink, music_level)
-	_text("Herní zvuky", _at(24, 218, 300, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
-	_text("%d %%" % roundi(_sfx * 100), _at(right - 144, 218, 120, 30), ink, 18, HORIZONTAL_ALIGNMENT_RIGHT)
-	_rail(_targets["sfx_slider"], ink, _sfx)
-	_text("Seznam skladeb", _at(24, 316, 400, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
 	var selected: String = _model.playlist_id if _model != null else "auto"
+	_text_in_body("Hudba", _row(0, 0, 240, 44), ink, 20, HORIZONTAL_ALIGNMENT_LEFT)
+	_button_in_body("music_toggle", button, ink, "Zapnuto" if _music_on() else "Vypnuto", 18)
+	_text_in_body("Hlasitost hudby", _row(0, 60, 300, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
+	_text_in_body("%d %%" % roundi(music_level * 100), _row(bw - 120, 60, 120, 30), ink, 18, HORIZONTAL_ALIGNMENT_RIGHT)
+	_rail_in_body("music_slider", ink, music_level)
+	_text_in_body("Herní zvuky", _row(0, 148, 300, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
+	_text_in_body("%d %%" % roundi(_sfx * 100), _row(bw - 120, 148, 120, 30), ink, 18, HORIZONTAL_ALIGNMENT_RIGHT)
+	_rail_in_body("sfx_slider", ink, _sfx)
+	_text_in_body("Seznam skladeb", _row(0, 246, 400, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
 	for id in MusicCatalog.playlist_ids():
-		var rect: Rect2 = _targets["playlist_%s" % id]
 		var chosen: bool = id == selected
-		_button(rect, ink if chosen else button, surface_color if chosen else ink, MusicCatalog.playlist_title(id), 16)
-	_button(_targets["credits"], button, ink, "Hudba a licence", 18)
+		_button_in_body("playlist_%s" % id, ink if chosen else button, surface_color if chosen else ink, MusicCatalog.playlist_title(id), 16)
+	_button_in_body("credits", button, ink, "Hudba a licence", 18)
+	# The close button is in the footer, always on screen.
 	_button(_targets["close"], button, ink, "Zavřít", 18)
+
+
+func _text_in_body(label: String, rect: Rect2, color: Color, pixels: int, alignment: HorizontalAlignment) -> void:
+	if _body_rect.encloses(rect): _text(label, rect, color, pixels, alignment)
+
+
+func _button_in_body(target: String, fill: Color, ink: Color, label: String, pixels: int) -> void:
+	var rect: Rect2 = _targets[target]
+	if _body_rect.encloses(rect): _button(rect, fill, ink, label, pixels)
+
+
+func _rail_in_body(target: String, ink: Color, ratio: float) -> void:
+	var rect: Rect2 = _targets[target]
+	if _body_rect.encloses(rect): _rail(rect, ink, ratio)
 
 
 func _paint_credits(ink: Color, button: Color) -> void:

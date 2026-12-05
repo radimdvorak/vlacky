@@ -4,7 +4,7 @@ extends Node
 const MusicCatalog := preload("res://scripts/music_catalog.gd")
 const DEFAULT_VOLUME := 0.5
 const CROSSFADE_SECONDS := 2.4
-## Další stopa se načítá na pozadí o tolik sekund dříve; když nestihne, načte se synchronně.
+## Další stopa se načítá na pozadí o tolik sekund dříve; dokud není hotová, hraje současná stopa dál.
 const PRELOAD_SECONDS := 6.0
 const SKIP_SECONDS := 0.2
 const CLOCK_SECONDS := 30.0
@@ -23,17 +23,27 @@ var _standby := AudioStreamPlayer.new()
 var _season := ""
 var _clock: Callable
 var _window_probe: Callable
+## Testy mohou vlákna nahradit falešným načítačem (request, status, get_resource pro cestu).
+var _loader = null
 var _active := ""
 var _current := ""
+## Poslední skutečně spuštěná stopa; výběr se od ní odvíjí až při startu, ne při přednačtení.
 var _last := ""
 var _cycle: Array = []
+## Další stopa a její data: `_pending_stream` je null, dokud vlákno nedoběhne.
 var _pending := ""
 var _pending_stream: AudioStream
+## Cesty, o které je požádáno a které ještě nebyly vyzvednuty; `load_threaded_get` uvolní token.
+var _requests: Array = []
+## Přehrávač a stream, na kterém už proběhl start: dál se jen odpauzuje, restart by skočil na začátek.
+var _started: Dictionary = {}
 var _broken: Array = []
 var _unlocked := false
 var _background := false
 var _minimized := false
 var _paused := false
+## Přechod čeká na stopu, která se ještě nenačetla; začne, jakmile bude připravená.
+var _wanted := false
 var _queued := false
 var _queued_id := ""
 var _skipping := false
@@ -62,6 +72,13 @@ func _ready() -> void:
 	_refresh_playlist()
 
 
+func _exit_tree() -> void:
+	# Každý požadavek se vrátí loaderu, aby nezůstal token; načítání, které ještě běží, se dokončí.
+	for path in _requests: _loader_get(path)
+	_requests.clear()
+	_drop_pending()
+
+
 ## Dynamic-date hook for tests; without it the local system date is used.
 func set_clock(clock: Callable) -> void:
 	_clock = clock
@@ -76,6 +93,11 @@ func refresh_clock() -> void:
 func set_window_probe(probe: Callable) -> void:
 	_window_probe = probe
 	_check_window()
+
+
+## Tests replace the threaded loader; `null` restores the engine loader.
+func set_loader(loader) -> void:
+	_loader = loader
 
 
 ## Herní sezóna: sezónní skladba začne hned po změně období (a ve hře se hraje častěji).
@@ -170,9 +192,14 @@ func _process(delta: float) -> void:
 	if _window_left <= 0:
 		_window_left = WINDOW_SECONDS
 		_check_window()
-	if not audible() or player.stream == null: return
-	_poll_pending()
-	if is_instance_valid(_transition): return
+	# Finished requests are handed back even while silent, so no loader token stays behind.
+	_collect_requests()
+	if _wanted: _try_start()
+	if not _can_play() or not enabled or player.stream == null or is_instance_valid(_transition): return
+	if not player.playing:
+		# The piece ended while the next one was still loading; the next one follows as soon as it is ready.
+		if not player.stream_paused: _advance()
+		return
 	var left := player.stream.get_length() - player.get_playback_position() - AudioServer.get_time_since_last_mix()
 	if left <= PRELOAD_SECONDS: _stage_next()
 	if left <= CROSSFADE_SECONDS: _advance()
@@ -198,7 +225,10 @@ func _refresh_playlist() -> void:
 	if target == _active and not _current.is_empty(): return
 	_active = target
 	_cycle.clear()
+	# The wanted piece is dropped, but its request stays in `_requests` until the loader hands it back.
 	_drop_pending()
+	# A queued piece of the old list is no longer wanted; the next one comes from the new list.
+	if not MusicCatalog.playlist_contains(_active, _queued_id): _queued_id = ""
 	if _current.is_empty():
 		_prime()
 	elif not _unlocked:
@@ -232,20 +262,18 @@ func _season_piece(list_id: String) -> String:
 	return ""
 
 
-## Next piece: the shuffled cycle of the list without an immediate repeat of the last one.
+## Next piece: the shuffled cycle of the list without an immediate repeat of the last one played.
 ## A cycle holds every piece once, the season piece twice; advent holds 7 atmosphere and 3 carol picks.
 func _choose_next() -> String:
 	var ids := _playlist_tracks(_active)
 	if ids.is_empty(): return ""
-	if ids.size() == 1:
-		_last = ids[0]
-		return _last
+	if ids.size() == 1: return ids[0]
 	_cycle = _cycle.filter(func(id): return _available(id))
 	for attempt in 2:
 		for index in _cycle.size():
 			if _cycle[index] != _last:
-				_last = _cycle.pop_at(index)
-				return _last
+				var id: String = _cycle.pop_at(index)
+				return id
 		_cycle.append_array(_build_cycle(_active))
 	return ""
 
@@ -302,6 +330,7 @@ func _mark_broken(id: String) -> void:
 	push_warning("Skladbu se nepodařilo načíst: %s" % id)
 
 
+## Synchronous load: only for the opening piece, when nothing is audible yet.
 func _load_stream(id: String) -> AudioStream:
 	var stream := ResourceLoader.load(MusicCatalog.path_of(id), STREAM_TYPE, ResourceLoader.CACHE_MODE_REUSE) as AudioStreamOggVorbis
 	if stream == null:
@@ -311,33 +340,49 @@ func _load_stream(id: String) -> AudioStream:
 	return stream
 
 
+## Asks the loader for the wanted piece on a thread; a request already under way is not repeated.
+## Returns false when the piece cannot be requested: it is then marked broken and dropped.
+func _request_pending() -> bool:
+	if _pending.is_empty() or _pending_stream != null: return true
+	var path := MusicCatalog.path_of(_pending)
+	if _requests.has(path): return true
+	if _loader_request(path) == OK:
+		_requests.append(path)
+		return true
+	_mark_broken(_pending)
+	_drop_pending()
+	return false
+
+
 ## Preload: the next piece is chosen and requested in a thread a few seconds before the crossfade.
 func _stage_next() -> void:
-	if not _pending.is_empty(): return
-	_pending = _choose_next()
-	if _pending.is_empty(): return
-	var path := MusicCatalog.path_of(_pending)
-	if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-		if ResourceLoader.load_threaded_request(path, STREAM_TYPE, false, ResourceLoader.CACHE_MODE_REUSE) != OK:
+	if _pending.is_empty(): _pending = _choose_next()
+	if not _pending.is_empty(): _request_pending()
+
+
+## Hands every finished request back to the loader, which releases its token. A failed wanted piece
+## is marked broken; a request that was superseded (playlist change, drop) just ends here.
+func _collect_requests() -> void:
+	for path in _requests.duplicate():
+		if _loader_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS: continue
+		var stream := _loader_get(path) as AudioStreamOggVorbis
+		_requests.erase(path)
+		if _pending.is_empty() or MusicCatalog.path_of(_pending) != path: continue
+		if stream == null:
 			_mark_broken(_pending)
 			_drop_pending()
+		else:
+			stream.loop = false
+			_pending_stream = stream
 
 
-func _poll_pending() -> void:
-	if _pending.is_empty() or _pending_stream != null: return
-	var path := MusicCatalog.path_of(_pending)
-	var status := ResourceLoader.load_threaded_get_status(path)
-	if status == ResourceLoader.THREAD_LOAD_LOADED:
-		_pending_stream = ResourceLoader.load_threaded_get(path) as AudioStreamOggVorbis
-		if _pending_stream != null: _pending_stream.loop = false
-	elif status == ResourceLoader.THREAD_LOAD_FAILED or status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-		_mark_broken(_pending)
-		_drop_pending()
-
-
-func _drop_pending() -> void:
-	_pending = ""
-	_pending_stream = null
+## Starts the wanted piece as soon as its data is in hand; until then the current piece keeps playing.
+func _try_start() -> void:
+	if not _wanted or _pending.is_empty() or _pending_stream == null: return
+	var id := _pending
+	var stream := _pending_stream
+	_drop_pending()
+	_start(id, stream)
 
 
 func _advance(forced := "") -> void:
@@ -352,13 +397,15 @@ func _advance(forced := "") -> void:
 	for attempt in 4:
 		if _pending.is_empty(): _pending = _choose_next()
 		if _pending.is_empty(): return
-		var id := _pending
-		var stream: AudioStream = _pending_stream if _pending_stream != null else _load_stream(id)
-		if stream != null:
-			_drop_pending()
-			_start(id, stream)
-			return
-		_drop_pending()
+		_wanted = true
+		if _request_pending(): break
+	_try_start()
+
+
+func _drop_pending() -> void:
+	_pending = ""
+	_pending_stream = null
+	_wanted = false
 
 
 func _start(id: String, stream: AudioStream) -> void:
@@ -369,12 +416,22 @@ func _start(id: String, stream: AudioStream) -> void:
 	_current = id
 	_last = id
 	_mix = 0.0
-	player.play()
+	_play_voice(player)
 	_transition = create_tween()
 	_transition.tween_property(self, "_mix", 1.0, CROSSFADE_SECONDS)
 	_transition.tween_callback(_finish_transition)
 	_sync()
 	changed.emit()
+
+
+## Starts a voice once per stream. Later calls only lift a pause, so a resumed piece continues where it stopped.
+func _play_voice(voice: AudioStreamPlayer) -> void:
+	if voice.stream == null: return
+	if _started.get(voice) == voice.stream:
+		voice.stream_paused = false
+		return
+	_started[voice] = voice.stream
+	voice.play()
 
 
 func _skip_transition() -> void:
@@ -388,6 +445,7 @@ func _skip_transition() -> void:
 
 func _finish_transition() -> void:
 	_standby.stop()
+	_started.erase(_standby)
 	_standby.stream = null
 	_transition = null
 	_skipping = false
@@ -434,10 +492,9 @@ func _sync() -> void:
 		changed.emit()
 		return
 	if enabled:
-		if not player.playing and player.stream != null:
-			_level = -60
-			player.play()
-		player.stream_paused = false
+		# A piece that starts or resumes fades back in; a resume continues from the point where it paused.
+		if player.stream != null and (player.stream_paused or not player.playing): _level = -60
+		_play_voice(player)
 		_standby.stream_paused = false
 		if is_instance_valid(_transition): _transition.play()
 		_fade = create_tween()
@@ -456,3 +513,20 @@ func _sync() -> void:
 			player.stream_paused = true
 			_standby.stream_paused = true
 	changed.emit()
+
+
+# Loader seam: the engine's threaded loader unless a test has installed a fake one.
+
+func _loader_request(path: String) -> int:
+	if _loader != null: return _loader.request(path)
+	return ResourceLoader.load_threaded_request(path, STREAM_TYPE, false, ResourceLoader.CACHE_MODE_REUSE)
+
+
+func _loader_status(path: String) -> int:
+	if _loader != null: return _loader.status(path)
+	return ResourceLoader.load_threaded_get_status(path)
+
+
+func _loader_get(path: String) -> Resource:
+	if _loader != null: return _loader.get_resource(path)
+	return ResourceLoader.load_threaded_get(path)

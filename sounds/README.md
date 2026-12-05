@@ -26,32 +26,35 @@ z generátoru: `little-journey`, `sunny-branch`, `platform-waltz`,
 `picnic-express`, `evening-lights`, `snow-bells`, `blossom-morning`,
 `golden-leaves`.
 
-Převzaté skladby (licence CC0 1.0 nebo CC BY 4.0):
+Převzaté skladby (licence CC0 1.0 nebo CC BY 4.0). Původní název, autor, licence
+a přímý zdroj stačí k uvedení autora podle CC BY 4.0; hra stejné údaje ukazuje v
+*Zvuk → Hudba a licence*.
 
-| Id | Autor | Licence |
-| --- | --- | --- |
-| `first-light-particles` | Yoiyami | CC0 1.0 |
-| `snow-theme` | Cleyton Kauffman | CC0 1.0 |
-| `emotional-piano` | Centurion_of_war | CC0 1.0 |
-| `cheerful-christmas-time` | Tarush Singhal (Faccio) | CC0 1.0 |
-| `winter-chimes` | Kevin MacLeod (incompetech.com) | CC BY 4.0 |
-| `evening-fall-harp` | Kevin MacLeod (incompetech.com) | CC BY 4.0 |
-| `jingle-bells-calm` | Kevin MacLeod (incompetech.com) | CC BY 4.0 |
-| `silent-night` | Kevin MacLeod (incompetech.com) | CC BY 4.0 |
-| `midnight-clear` | Kevin MacLeod (incompetech.com) | CC BY 4.0 |
-| `oh-holy-night` | Kevin MacLeod (incompetech.com) | CC BY 4.0 |
-| `wish-merry-christmas` | Kevin MacLeod (incompetech.com) | CC BY 4.0 |
-| `oh-christmas-tree` | Kevin MacLeod (incompetech.com) | CC BY 4.0 |
-| `deck-the-halls` | Dizzy Crow | CC BY 4.0 |
-| `its-snowtime` | Fablefly Music | CC BY 4.0 |
+| Id | Původní název | Autor | Licence | Zdroj |
+| --- | --- | --- | --- | --- |
+| `first-light-particles` | First Light Particles | Yoiyami | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | [OpenGameArt](https://opengameart.org/content/first-light-particles-%E2%80%93-cc0-atmospheric-pianoambient-track) |
+| `snow-theme` | Snow Theme (Through the Snow) | Cleyton Kauffman | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | [OpenGameArt](https://opengameart.org/content/snow-theme) |
+| `emotional-piano` | Emotional Piano | Centurion_of_war | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | [OpenGameArt](https://opengameart.org/content/emotional-piano-0) |
+| `cheerful-christmas-time` | Cheerful Christmas Time | Tarush Singhal (Faccio) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | [OpenGameArt](https://opengameart.org/content/cheerful-christmas-time) |
+| `winter-chimes` | Winter Chimes | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100009) |
+| `evening-fall-harp` | Evening Fall (Harp) | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100236) |
+| `jingle-bells-calm` | Jingle Bells (Calm) | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100188) |
+| `silent-night` | Silent Night | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100075) |
+| `midnight-clear` | It Came Upon a Midnight Clear | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100191) |
+| `oh-holy-night` | Oh Holy Night | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100127) |
+| `wish-merry-christmas` | We Wish You a Merry Christmas | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100369) |
+| `oh-christmas-tree` | Oh, Christmas Tree | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100366) |
+| `deck-the-halls` | Deck the Halls (Christmas Song) | Dizzy Crow | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [OpenGameArt](https://opengameart.org/content/deck-the-halls-christmas-song-203) |
+| `its-snowtime` | IT'S SNOWTIME: A Free Festive Music Loop | Fablefly Music | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [fablefly-music.itch.io](https://fablefly-music.itch.io/its-snowtime) |
 
-Zdroje a odkazy na licence jsou v katalogu. Hra je ukazuje v *Zvuk → Hudba
-a licence*, kde je i požadované uvedení autora a poznámka o úpravě.
+Úpravy (u všech převzatých): převod do Ogg Vorbis a sjednocená hlasitost. U osmi souborů Kevina MacLeoda jsme navíc odstranili
+nepoužitou video stopu (Theora) přebalením bez překódování zvuku. Zdroje a odkazy na licence
+jsou i v katalogu `scripts/music_catalog.gd`.
 
 Převod všech skladeb: Ogg Vorbis (`libvorbis -q:a 3`), hlasitost sjednocená
 na přibližně −16 LUFS, u původních skladeb 22 050 Hz, u nových 44 100 Hz kvůli
 jasným tónům harfy a zvonků. Všechny `sounds/music/*.ogg` dohromady zabírají
-přibližně 22,2 MiB.
+přibližně 22,18 MiB.
 
 ### Seznamy a přehrávání (`scripts/soundscape.gd`)
 

@@ -582,6 +582,19 @@ func contains(screen_pos: Vector2) -> bool:
 	return reset_pending or (_panel.visible and _panel.get_global_rect().has_point(screen_pos)) or _reset.get_global_rect().has_point(screen_pos) or _view_map.get_global_rect().has_point(screen_pos) or _view_3d.get_global_rect().has_point(screen_pos) or _home.get_global_rect().has_point(screen_pos) or _pause.get_global_rect().has_point(screen_pos) or _music.get_global_rect().has_point(screen_pos) or _music_controls.contains(screen_pos) or _zoom_control.contains(screen_pos) or (_christmas_button.is_visible_in_tree() and _christmas_button.get_global_rect().has_point(screen_pos)) or (hand_menu_open() and _hand_panel.get_global_rect().has_point(screen_pos))
 
 
+## Only the world menu holds sections that scroll (its ScrollContainer takes no touch of its own).
+func scrolls_at(screen_pos: Vector2) -> bool:
+	var panel: PanelContainer = _group_panels.get(Action.WORLD)
+	return panel != null and panel.is_visible_in_tree() and panel.get_global_rect().has_point(screen_pos)
+
+
+func scroll_menu_by(delta_y: float) -> void:
+	var panel: PanelContainer = _group_panels.get(Action.WORLD)
+	if panel == null or not panel.is_visible_in_tree(): return
+	var scroll: ScrollContainer = panel.get_child(0)
+	scroll.scroll_vertical = clampi(scroll.scroll_vertical + roundi(delta_y), 0, maxi(0, roundi(scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page)))
+
+
 func action_at(screen_pos: Vector2) -> int:
 	# A taller dropdown owns input before toolbar buttons beneath it.
 	if hand_menu_open() and _hand_panel.get_global_rect().has_point(screen_pos):

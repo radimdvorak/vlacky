@@ -34,7 +34,7 @@ Svět se před odesláním v zařízení **zašifruje**; přečíst ho může je
 
 ## Nastavení zvuku
 
-Zapnutí hudby, hlasitost hudby a herních zvuků a zvolený seznam skladeb se ukládají jen v zařízení, v souboru `audio.cfg`. Nejsou součástí světa a nikam se neodesílají.
+Zapnutí hudby, hlasitost hudby a herních zvuků a zvolený seznam skladeb se ukládají jen v zařízení, v souboru `audio.cfg` (s místní záložní kopií `audio.cfg.bak`). Nejsou součástí světa a nikam se neodesílají.
 
 ## Vypnutí a smazání
 
@@ -56,6 +56,6 @@ The game connects to the internet in only three cases. Two of them are **off by 
 2. **Crash reports (off):** a technical report (error, game version, device model and OS, object counts, recent in-game actions) is sent to [Sentry](https://sentry.io/privacy/), stored in the EU. No saved world, screenshots, logs or personal data; IP addresses are removed.
 3. **World sharing (off):** when a new world is started, the previous world is encrypted on the device and sent to the game's author together with the game version, the time and reason it was saved (new or generated world) and a random device number. These details are not encrypted: the author's server sees them in the request headers, and GitHub receives the device number in the file's folder, the time and reason in the file name and the game version in the commit message; the world itself stays encrypted. It passes through the author's small server on [Cloudflare Workers](https://www.cloudflare.com/privacypolicy/), which sees the device's IP address like any website but does not store or log it (only a one-way hash is used in a short-lived rate-limit counter); the server cannot decrypt the world and stores it in a private GitHub repository. Only the author can decrypt it. It is used solely to improve the game.
 
-Sound settings (music on or off, music and game sound volumes, chosen music list) are stored only on the device, in `audio.cfg`. They are not part of a world and are never sent.
+Sound settings (music on or off, music and game sound volumes, chosen music list) are stored only on the device, in `audio.cfg` (with a local backup copy, `audio.cfg.bak`). They are not part of a world and are never sent.
 
 Both options can be turned off at any time; after that no new upload starts, though one already under way may still finish. Uninstalling the game deletes all local data. Uploaded data cannot be linked to a person; to have it deleted, open an [issue on GitHub](https://github.com/radimdvorak/vlacky/issues) (no personal details) with the approximate date and game version.

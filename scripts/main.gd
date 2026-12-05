@@ -58,6 +58,8 @@ var _crash_reports: Node
 var _soundscape: Node
 ## Předvolby zvuku v user://audio.cfg (oddělené od světa) a rodičovský panel Zvuk.
 var audio_settings_path := "user://audio.cfg"
+## Tests: a world file imported in place of the pending Android one (the real import path runs).
+var android_import_source := ""
 var _audio := AudioSettings.new()
 var _audio_panel: CanvasLayer
 ## Session-only simulation gate. UI, editing, camera and saving keep running.
@@ -324,6 +326,9 @@ var _hold_done := false
 var _tool := Toolbar.Action.HAND
 var _ui_action := Toolbar.Action.NONE
 var _ui_press_msec := 0
+## A drag that began on an open menu with sections scrolls it; the touch is then no tap.
+var _ui_scrolling := false
+var _ui_scroll_last := Vector2.ZERO
 ## Parents' actions (updates, error reports, uploads) need this long a press.
 var parent_gate_msec := 1500
 var _uploader: WorldUploader
@@ -554,8 +559,9 @@ func _ready() -> void:
 func _start_persistence() -> void:
 	if not persistence_enabled:
 		return
-	_import_android_world()
+	# Local preferences come first: a world imported from outside must not become their source.
 	_load_audio_settings()
+	_import_android_world()
 	var saved := WorldStore.load_world(save_path)
 	var repaired_roads := false
 	if saved.status == "loaded":
@@ -588,6 +594,7 @@ func _start_persistence() -> void:
 func _import_android_world(source := "") -> void:
 	# Only the explicit adb migration writes this app-owned external file.
 	if FileAccess.file_exists(save_path): return
+	if source.is_empty(): source = android_import_source
 	if source.is_empty():
 		if not Engine.has_singleton("VlackyUpdates"): return
 		source = Engine.get_singleton("VlackyUpdates").pending_world_path()
@@ -1166,7 +1173,16 @@ func _move_interaction(index: int, screen_pos: Vector2) -> void:
 	if _follow_press: return
 	if _pressed_train != null and screen_pos.distance_to(_press_origin) > TAP_SLOP: _vehicle_controls.end_hold()
 	if _ui_action != Toolbar.Action.NONE:
-		if _toolbar.action_at(screen_pos) != _ui_action or screen_pos.distance_to(_press_origin) > TAP_SLOP:
+		# Touch drags are fed to the open menu's scroll: the touch owner is this handler, not the ScrollContainer.
+		if not _ui_scrolling and screen_pos.distance_to(_press_origin) > TAP_SLOP and _toolbar.scrolls_at(_press_origin):
+			_ui_scrolling = true
+			_ui_scroll_last = _press_origin
+		if _ui_scrolling:
+			_toolbar.scroll_menu_by(_ui_scroll_last.y - screen_pos.y)
+			_ui_scroll_last = screen_pos
+			_ui_action = Toolbar.Action.BLOCKED
+			_toolbar.set_held(Toolbar.Action.NONE)
+		elif _toolbar.action_at(screen_pos) != _ui_action or screen_pos.distance_to(_press_origin) > TAP_SLOP:
 			_ui_action = Toolbar.Action.BLOCKED
 			_toolbar.set_held(Toolbar.Action.NONE)
 		return
@@ -1343,6 +1359,10 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 		_remove_carried()
 		return
 	if _ui_action != Toolbar.Action.NONE:
+		if _ui_scrolling:
+			# A scroll drag ends without a tap.
+			_clear_press()
+			return
 		var action := _ui_action
 		if _toolbar.action_at(screen_pos) == action and screen_pos.distance_to(_press_origin) <= TAP_SLOP:
 			_clear_press()
@@ -1564,6 +1584,7 @@ func _clear_press() -> void:
 	_press_time = 0.0
 	_hold_done = false
 	_ui_action = Toolbar.Action.NONE
+	_ui_scrolling = false
 	_zoom_interacting = false
 	_music_interacting = false
 	_toolbar._music_controls.cancel_interaction()
@@ -3539,7 +3560,7 @@ func _open_audio_settings() -> void:
 ## Jednorázová migrace: bez audio.cfg se hudební pole převezmou z dřívějšího world.json (včetně false a 0).
 func _load_audio_settings() -> void:
 	_audio.path = audio_settings_path
-	if FileAccess.file_exists(audio_settings_path):
+	if _audio.exists():
 		_audio.load_file(audio_settings_path)
 	else:
 		_audio.migrate(WorldStore.legacy_audio(save_path))
