@@ -24,6 +24,8 @@ func rebuild(paths: Array) -> void:
 	for i in paths.size(): unchanged.append(i < _previous_paths.size() and paths[i] == _previous_paths[i])
 	_previous_paths = paths.duplicate()
 	_contacts = _contacts.filter(func(contact): return contact.a < unchanged.size() and contact.b < unchanged.size() and unchanged[contact.a] and unchanged[contact.b])
+	# An unchanged road keeps its curve and the points baked into it; only the others are made again.
+	var previous_curves: Array[Curve2D] = curves.duplicate()
 	curves.clear()
 	nodes.clear()
 	edges.clear()
@@ -36,9 +38,7 @@ func rebuild(paths: Array) -> void:
 	var cuts: Array = []
 	for road in paths.size():
 		var points: PackedVector2Array = paths[road]
-		var curve := Curve2D.new()
-		curve.bake_interval = 4
-		for point in points: curve.add_point(point)
+		var curve: Curve2D = previous_curves[road] if unchanged[road] else _make_curve(points)
 		curves.append(curve)
 		var offset := 0.0
 		var per_road := PackedInt32Array()
@@ -103,6 +103,13 @@ func rebuild(paths: Array) -> void:
 			axes.append(axis)
 		if axes.any(func(a): return axes.any(func(b): return absf(a.dot(b)) < 0.866)):
 			junctions.append(node.position)
+
+
+static func _make_curve(points: PackedVector2Array) -> Curve2D:
+	var curve := Curve2D.new()
+	curve.bake_interval = 4
+	for point in points: curve.add_point(point)
+	return curve
 
 
 static func cells(a: Vector2, b: Vector2) -> Dictionary:
