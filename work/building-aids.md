@@ -128,7 +128,28 @@ A7 měřil prototyp se stejnou podmínkou opětovného použití jako `1993779`.
 
 Po integraci prošel Play s 2 956 kontrolami a Full s 5 447 kontrolami v 11 sadách. Krátká stavební simulace se zapnutým profilem silnic prošla 10 kontrolami (seed 731, pět kroků). Vedoucí zkontroloval diff pracovníka a cesty invalidace pro změnu vody, náhled, mazání a Zpět bez potvrzené regrese. Samostatný pokus o review v Antigravity zastavila kvóta modelu Claude.
 
-### Závěrečné ověření
+### Příprava ke sloučení
+
+Nezávislé review od Codex Sol 6.2 porovnalo `5b16baa` s `main` na `135bcead`. Našlo tři závady opravené v `5fc4635`: tah začatý na mapě pokračuje pod panelem, vypnutí Magnetu druhým dotykem překreslí jeho značku a uložení pomůcek zachová obsah špatně čitelného `graphics.cfg`. Play opět používá oba původní konce tahů. Nové cílené kontroly nejprve reprodukovaly závady a po opravě prošly. Následné nezávislé review potvrdilo opravy všech tří bodů.
+
+Play na `5fc4635` prošel 2 956 kontrolami a Full 5 460 kontrolami v 11 sadách. `origin/main` na `135bcead` je předkem kandidáta.
+
+#### Produkční srovnání na A7
+
+Galaxy Tab A7 změřil `135bcead` a produkční `5fc4635` se stejnou verzí [benchmarkového driveru](../tools/road_preview_diagnostics/README.md#srovnání-herních-revizí). Driver předává stejná dotyková gesta hernímu vstupu. Výpočty hry nejsou instrumentované. Každý režim prošel třemi opakováními, v každém se počítá 112 pohybů prstu. Ověřil se pohyb aut i vlaků. Tabulka uvádí rozsahy P95 v ms pouze pro pohyby prstu.
+
+| Scéna | Revize a režim | P95 snímku | P95 vstupu | Platné / neplatné |
+| --- | --- | ---: | ---: | ---: |
+| U sítě | Původní `main`, volně | 80,4–87,5 | 22,27–22,36 | 108 / 4 |
+| U sítě | Experiment, volně | 66,7–73,0 | 10,64–10,73 | 108 / 4 |
+| U sítě | Experiment, Mřížka | 97,9–99,9 | 38,63–38,96 | 104 / 8 |
+| Mimo síť | Původní `main`, volně | 180,0–181,8 | 64,18–64,69 | 112 / 0 |
+| Mimo síť | Experiment, volně | 169,4–170,5 | 52,78–53,17 | 112 / 0 |
+| Mimo síť | Experiment, Mřížka | 159,1–163,5 | 55,72–55,97 | 112 / 0 |
+
+Volný tah je v obou scénách rychlejší než na původním `main`. Mřížka má u sítě více zamítnutých náhledů a nákladnější špičky při zvýrazňování překážek. Mimo síť ukazuje nižší P95 celého snímku a o něco dražší zpracování vstupu než volný tah v experimentu. P95 snímku při umisťování domu byl na původním `main` 20,7–21,0 ms a v experimentu 20,4–22,8 ms napříč třemi režimy. Srovnání vychází ze syntetické zátěže na jednom tabletu. Další měření a samostatné optimalizace jsou v [plánu](../PLAN.md#stavební-pomůcky).
+
+### Ověření etap A–D
 
 - `tests/run.ps1 -Profile Play` prošel všemi 2 956 kontrolami. Závěrečný `tests/run.ps1 -Profile Full` prošel 5 408 kontrolami v 11 sadách na `5602839`. Automatizované scénáře pokrývají tlačítka a dotyk, geometrii a napojení, kolize, zrušení, přesun, Undo/Redo a kompatibilní uložení.
 - Poslední nezávislé review oprav rozložení a mřížkových tahů nenašlo potvrzenou regresi P1 ani P2. V nejmenších neověřených oknech může tlačítko zmenšit nedostatek místa. Velmi dlouhý rozmáchlý tah stále přepočítává geometrický plán během každého pohybu.

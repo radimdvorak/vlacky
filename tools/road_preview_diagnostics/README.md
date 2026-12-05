@@ -54,3 +54,5 @@ foreach ($run in $runs) {
 ```
 
 Původní `main` provede třikrát volný tah u sítě, volný tah mimo síť a volné umístění domu. Experiment navíc změří silniční tah s Mřížkou v obou scénách a umístění domu s Magnetem i s oběma pomůckami. Porovnej stejné scénáře. U Mřížky sleduj také počet neplatných náhledů, protože zarovnání může změnit, které překážky tah potká.
+
+K výsledkům si ulož plný SHA měřené revize (`git -C $tree rev-parse HEAD`), SHA-256 zdrojového souboru driveru a SHA-256 exportovaného `performance.apk` (`Get-FileHash -Algorithm SHA256`). Při opakování přes `-Apk` používej identitu z původního exportu.
