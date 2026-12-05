@@ -104,7 +104,7 @@ Volitelná sváteční vrstva navázaná na roční období a kalendář, bez zm
 ## Stavební pomůcky
 
 - Vyzkoušet [experiment s Mřížkou a Magnetem](work/building-aids.md) s dítětem na malém telefonu a tabletu. Ověřit objevitelnost tlačítek, napojování cest, přichycení v zatáčkách a přesnost při různém zoomu.
-- **Další měření 2D stavění:** cache 2D kresby silnic a AABB předfiltr objektů v `can_add`/`find_blockers` jsou hotové a ověřené na A7 ([výsledky](work/building-aids.md#cache-2d-kresby-silnic-a-předfiltr-překážek-a7)); zbývající čas kresby nese hlavně opakovaná triangulace v `BatchCanvas`. Stejnou zátěž změřit na Moto G73 a samostatně změřit chodník a velmi dlouhý tah ([Benchmark](tools/road_preview_diagnostics/README.md)).
+- **Další měření 2D stavění:** na A7 jsou cache kresby silnic, AABB předfiltr objektů, chodníky (≈ 20–23 ms) i dlouhý tah lamp (≈ 23–25 ms) ověřené ([výsledky](work/building-aids.md#doplňující-měření-2d-stavění-na-a7-chodník-dlouhý-tah-lampy)). Zbývá změřit stejnou 2D zátěž na Moto G73; případná další optimalizace na A7 má smysl jen u velmi dlouhého tahu silnice (≈ 160–185 ms snímek, přestavba sítě a triangulace v `BatchCanvas`). ([Benchmark](tools/road_preview_diagnostics/README.md)).
 - Ověřit přichytávání zahrad, hřišť a lamp na tabletu s dítětem a vizuálně posoudit značky přichycení a rozestupy lamp podél chodníků i v mřížce.
 - Krátké přístupové chodníčky od vchodů. Jednostranné a oboustranné chodníky podél silnic. U automatického prodlužování či spojování při výstavbě domů vyřešit vlastnictví geometrie, duplicity, křižovatky, ruční úpravy a Zpět/Znovu.
 - Venkovská silnice, vesnická ulice, městská ulice a alej. Pozemky, ploty, předzahrádky, návsi a náměstí.

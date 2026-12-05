@@ -169,3 +169,18 @@ Galaxy Tab A7 (`SM-T500`, `R9TR30LB53J`, `-KeepInstalled`, skutečné časován�
 | Dům (volně / Magnet / oba) | 20,9–22,5 | 19,8–23,0 | 0,4–1,6 | 0,4–1,6 | 60/52, 88/24, 92/20 |
 
 Ekvivalence kresby (volání po volání) i validace (`can_add`, `find_blockers`) byla ověřena v `tests/building_test.gd` (`building` 637 kontrol, `Full` 5 578 kontrol, 0 selhání). Zbývající čas kresby při náhledu připadá hlavně na opakovanou triangulaci křivek v `BatchCanvas` každý snímek.
+
+### Doplňující měření 2D stavění na A7 (chodník, dlouhý tah, lampy)
+
+Na stejné konfiguraci Galaxy Tab A7 (`SM-T500`, `R9TR30LB53J`, `-KeepInstalled`, `realtime`, 32 aut, 5 vlaků, zoom 0,8, 3 opakování po 112 pohybech prstu) nad `20f2820` (`APK SHA-256: 7e321777…`) byly samostatně změřeny chodníky u sítě, dlouhé řady lamp (až 9 lamp v tahu) a velmi dlouhý tah silnice v otevřeném prostoru (~1 275 jednotek přes celou šířku výřezu):
+
+| Scéna a režim | P95 snímku (ms) | P95 vstupu (ms) | Max vstupu (ms) | Platné / neplatné | Max lamp |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chodník u sítě, volně (`walkway_off`) | 20,1–21,8 | 0,56–0,58 | 0,6 | 112 / 0 | — |
+| Chodník u sítě, Mřížka (`walkway_grid`) | 20,1–23,5 | 0,38–0,39 | 0,4 | 84 / 28 | — |
+| Řada lamp u silnice, Mřížka + Magnet (`lamp_row_road`) | 23,1–24,8 | 5,19–5,30 | 6,6 | 112 / 0 | 9 |
+| Řada lamp na mřížce mimo trasu (`lamp_row_grid`) | 22,8–23,7 | 5,08–5,16 | 5,5 | 112 / 0 | 9 |
+| Velmi dlouhý tah silnice, volně (`long_road_off`) | 181,9–185,4 | 74,25–74,72 | 77,7 | 112 / 0 | — |
+| Velmi dlouhý tah silnice, Mřížka (`long_road_grid`) | 159,9–160,5 | 60,46–60,88 | 68,9 | 112 / 0 | — |
+
+Chodníky (≈ 20–23 ms snímek, < 0,6 ms vstup) i dlouhé řady lamp (≈ 23–25 ms snímek, ≈ 5 ms vstup) jsou na A7 zcela plynulé. Jediné zbývající těžké místo při 2D stavění je velmi dlouhý silniční tah (≈ 160–185 ms snímek, 60–75 ms vstup), kde se každý pohyb přestavuje celá síť náhledu a trianguluje kresba v `BatchCanvas`.
