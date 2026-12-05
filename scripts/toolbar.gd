@@ -54,6 +54,8 @@ const WEATHER_ACTIONS := {Action.WEATHER_CLEAR: "clear", Action.RAIN: "rain", Ac
 const SEASON_ACTIONS := {Action.SPRING: "spring", Action.SUMMER: "summer", Action.AUTUMN: "autumn", Action.WINTER: "winter"}
 const APPEARANCE_ACTIONS := {Action.AUTO_APPEARANCE: "auto", Action.LIGHT_APPEARANCE: "light", Action.DARK_APPEARANCE: "dark"}
 const HOUSE_ACTIONS := {Action.COTTAGE: "cottage", Action.TOWNHOUSE: "townhouse", Action.FARM: "farm"}
+## Tools whose placement can use Grid and Magnet besides the houses: gardens, playgrounds and lamps.
+const PLOT_ACTIONS := [Action.GARDEN, Action.PLAYGROUND, Action.LAMP]
 const FEATURE_ACTIONS := {Action.PIER: "pier", Action.LAMP: "lamp", Action.GARDEN: "garden", Action.PLAYGROUND: "playground", Action.BUS_TERMINAL: "bus_terminal", Action.ROCKS: "rocks", Action.BUS_STOP: "bus_stop", Action.PARKING: "parking", Action.FUEL: "fuel", Action.DEPOT: "depot", Action.CROSSING: "crossing", Action.TUNNEL: "tunnel", Action.BRIDGE: "bridge", Action.COTTAGE: "cottage", Action.TOWNHOUSE: "townhouse", Action.FARM: "farm"}
 const ROAD_ACTIONS := {Action.ROAD: "road", Action.FOREST_ROAD: "forest_road", Action.ROAD_ERASE: "road_erase"}
 const WALK_ACTIONS := {Action.WALKWAY: "walkway", Action.WALKWAY_ERASE: "walkway_erase"}
@@ -736,8 +738,8 @@ func set_tool(tool: int) -> void:
 		if action == Action.CHRISTMAS: _buttons[action].selected = _christmas_active
 		_buttons[action].queue_redraw()
 	var aids_visible := _view_mode == 0 and not picker_open() and not reset_pending
-	_buttons[Action.GRID_AID].visible = aids_visible and (_tool in [Action.ROAD, Action.FOREST_ROAD, Action.WALKWAY] or HOUSE_ACTIONS.has(_tool))
-	_buttons[Action.MAGNET_AID].visible = aids_visible and (HOUSE_ACTIONS.has(_tool) or (_tool == Action.HAND and hand_magnet_visible))
+	_buttons[Action.GRID_AID].visible = aids_visible and (_tool in [Action.ROAD, Action.FOREST_ROAD, Action.WALKWAY] or HOUSE_ACTIONS.has(_tool) or PLOT_ACTIONS.has(_tool))
+	_buttons[Action.MAGNET_AID].visible = aids_visible and (HOUSE_ACTIONS.has(_tool) or PLOT_ACTIONS.has(_tool) or (_tool == Action.HAND and hand_magnet_visible))
 	_layout_aids()
 	for group in group_keys():
 		# The group button keeps its fixed category icon and lights up while its picker or one of its tools is in use.

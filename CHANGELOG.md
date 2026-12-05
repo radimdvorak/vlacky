@@ -5,6 +5,9 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 ## [Nevydáno]
 
 - Mřížka pomáhá kreslit pravidelné ulice a srovnat domky. Magnet přitáhne domek vchodem k cestě při stavění i přesunu. Obě pomůcky najdeš nad tlačítky Zpět a Znovu. Hra si jejich nastavení pamatuje mezi spuštěními.
+- Zahrada a hřiště se s Mřížkou nebo Magnetem přichytí k chodníku předním vchodem k němu. Zahrada se přisune k domku zezadu nebo z boku, nikdy ne před dveře.
+- Lampy se přichytí i k chodníkům. Při tažení řady zůstávají na pravidelných rozestupech a s Mřížkou se řada srovná na společnou mřížku.
+- Mřížka a Magnet se nabízejí i u zahrad, hřišť a lamp. Rukou přenesená zahrada, hřiště nebo lampa se přichytí stejně jako domek.
 - Kreslení silnic ve světě s mosty reaguje svižněji při volném tahu i s Mřížkou.
 - Menu prostředí už pod volbou světla nemá zbytečný prázdný prostor.
 
