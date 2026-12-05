@@ -153,3 +153,19 @@ Volný tah je v obou scénách rychlejší než na původním `main`. Mřížka 
 
 - `tests/run.ps1 -Profile Play` prošel všemi 2 956 kontrolami. Závěrečný `tests/run.ps1 -Profile Full` prošel 5 408 kontrolami v 11 sadách na `5602839`. Automatizované scénáře pokrývají tlačítka a dotyk, geometrii a napojení, kolize, zrušení, přesun, Undo/Redo a kompatibilní uložení.
 - Poslední nezávislé review oprav rozložení a mřížkových tahů nenašlo potvrzenou regresi P1 ani P2. V nejmenších neověřených oknech může tlačítko zmenšit nedostatek místa. Velmi dlouhý rozmáchlý tah stále přepočítává geometrický plán během každého pohybu.
+
+### Cache 2D kresby silnic a předfiltr překážek (A7)
+
+Commit `c600641` přidal do `scripts/road_art.gd` a `scripts/roads.gd` cache vypočtené 2D geometrie committed silnic a jejich mostů (obrysy, čárky, prkna, zábradlí a sloupky) a AABB předfiltr stanic a objektů v `can_add` a `find_blockers`.
+
+Galaxy Tab A7 (`SM-T500`, `R9TR30LB53J`, `-KeepInstalled`, skutečné časování `realtime`, 3 opakování po 112 pohybech prstu, ověřený pohyb 32 aut i 5 vlaků) porovnal `088a7e0200877c240d8cd8f5a2446dbebf717434` (`APK SHA-256: 7dd754fc…`) proti `c600641` (`APK SHA-256: e4dadcd1…`) se shodným driverem `tools/building_aids_benchmark.gd` (`SHA-256: 4E2A3B2E…09F72`). Tabulka udává rozsahy P95 v ms pouze pro pohyby prstu:
+
+| Scéna a režim | P95 snímku před | P95 snímku po | P95 vstupu před | P95 vstupu po | Platné / neplatné |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| U sítě, volně (`road_off`) | 73,3–75,2 | 57,8–63,0 | 10,7–12,6 | 10,7–10,8 | 108 / 4 |
+| U sítě, Mřížka (`road_grid`) | 97,3–102,5 | 76,6–80,8 | 38,8–39,0 | 29,2–30,0 | 104 / 8 |
+| Mimo síť, volně (`open_road_off`) | 168,2–170,1 | 133,6–135,2 | 52,7–52,8 | 27,7–27,9 | 112 / 0 |
+| Mimo síť, Mřížka (`open_road_grid`) | 159,0–161,6 | 127,9–128,1 | 55,8–56,1 | 27,0–27,4 | 112 / 0 |
+| Dům (volně / Magnet / oba) | 20,9–22,5 | 19,8–23,0 | 0,4–1,6 | 0,4–1,6 | 60/52, 88/24, 92/20 |
+
+Ekvivalence kresby (volání po volání) i validace (`can_add`, `find_blockers`) byla ověřena v `tests/building_test.gd` (`building` 637 kontrol, `Full` 5 578 kontrol, 0 selhání). Zbývající čas kresby při náhledu připadá hlavně na opakovanou triangulaci křivek v `BatchCanvas` každý snímek.
