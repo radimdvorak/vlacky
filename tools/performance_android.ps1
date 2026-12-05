@@ -4,7 +4,8 @@ param(
     # Reuse an already built probe APK for repeat measurements.
     [string]$Apk,
     [switch]$KeepInstalled,
-    [ValidateRange(30, 300)][int]$TimeoutSeconds = 180
+    [ValidateRange(30, 300)][int]$TimeoutSeconds = 180,
+    [ValidateRange(1, 100)][int]$ExpectedCases = 15
 )
 . "$PSScriptRoot\android-common.ps1"
 $tools = Resolve-AndroidTools $Godot $Jdk $Sdk
@@ -53,7 +54,7 @@ try {
         Start-Sleep -Seconds 2
     } while ($true)
     $results = @($bench | ForEach-Object { ($_ -replace '^.*?BENCH ', '') | ConvertFrom-Json })
-    if ($results.Count -ne 15) { throw "Neúplné měření: $($results.Count)/15 případů. Logy: $directory" }
+    if ($results.Count -ne $ExpectedCases) { throw "Neúplné měření: $($results.Count)/$ExpectedCases případů. Logy: $directory" }
     $results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
     @($log | Where-Object { $_ -match 'PROFILE \{' } | ForEach-Object { ($_ -replace '^.*?PROFILE ', '') | ConvertFrom-Json }) | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'profile.json') -Encoding UTF8
     Write-Output "Výsledky a logy: $directory"
