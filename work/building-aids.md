@@ -183,4 +183,17 @@ Na stejné konfiguraci Galaxy Tab A7 (`SM-T500`, `R9TR30LB53J`, `-KeepInstalled`
 | Velmi dlouhý tah silnice, volně (`long_road_off`) | 181,9–185,4 | 74,25–74,72 | 77,7 | 112 / 0 | — |
 | Velmi dlouhý tah silnice, Mřížka (`long_road_grid`) | 159,9–160,5 | 60,46–60,88 | 68,9 | 112 / 0 | — |
 
-Chodníky (≈ 20–23 ms snímek, < 0,6 ms vstup) i dlouhé řady lamp (≈ 23–25 ms snímek, ≈ 5 ms vstup) jsou na A7 zcela plynulé. Jediné zbývající těžké místo při 2D stavění je velmi dlouhý silniční tah (≈ 160–185 ms snímek, 60–75 ms vstup), kde se každý pohyb přestavuje celá síť náhledu a trianguluje kresba v `BatchCanvas`.
+Chodníky (≈ 20–23 ms snímek, < 0,6 ms vstup) i dlouhé řady lamp (≈ 23–25 ms snímek, ≈ 5 ms vstup) jsou na A7 zcela plynulé.
+
+#### Optimalizace dlouhého silničního tahu (`39322fb`)
+
+Commit `39322fb` oddělil lehkou invalidaci `Landscape.invalidate_road_preview()` (při náhledu silnice nepřestavuje `_rail_buckets` ani B-lite krajnice `_railside_dirty`), znovupoužil `Curve2D` nezměněných silnic v `RoadNetwork.rebuild()`, a přidal přeskok prázdných překážek a cache délky/počtu bodů v `can_add`/`find_blockers`. Stejný 18případový běh na Galaxy Tab A7 (`APK SHA-256: 17fb9fab…`) proti `20f2820` (`7e321777…`):
+
+| Scéna a režim | P95 snímku před | P95 snímku po | P95 vstupu před | P95 vstupu po | Platné / neplatné |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Velmi dlouhý tah silnice, volně (`long_road_off`) | 181,9–185,4 | 126,3–128,3 | 74,25–74,72 | 71,66–71,95 | 112 / 0 |
+| Velmi dlouhý tah silnice, Mřížka (`long_road_grid`) | 159,9–160,5 | 106,8–107,3 | 60,46–60,88 | 57,74–58,16 | 112 / 0 |
+| Chodník u sítě (`walkway_off` / `walkway_grid`) | 20,1–23,5 | 20,5–23,2 | 0,38–0,58 | 0,38–0,57 | 112/0, 84/28 |
+| Řada lamp (`lamp_row_road` / `lamp_row_grid`) | 22,8–24,8 | 23,2–24,9 | 5,08–5,30 | 5,08–5,22 | 112 / 0 |
+
+Zrychlení o **53–56 ms P95 na snímku (−31 až −33 %)** ověřil na `39322fb` i celý profil `Full` (5 603 kontrol, 0 selhání).
