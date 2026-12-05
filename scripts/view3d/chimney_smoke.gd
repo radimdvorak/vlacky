@@ -1,23 +1,29 @@
 extends RefCounted
 ## Pomalý bílý kouř z komínků obydlených domků ve 3D. Celý svět sdílí jeden MultiMeshInstance3D,
-## každý obláček je sdílený oktaedr. Pevných míst je SLOTS; volné místo má nulové měřítko, takže
-## se za běhu nic nepřidává ani nemaže. Stav (stáří, čas do dalšího obláčku) je živý: nepatří do
-## podpisu přestavby 3D a stojí mimo statický strom světa. Kouř se skryje v dálce jako drobnosti.
+## každý obláček je sdílený měkký mráček (několik kuliček v jednom meshi). Pevných míst je SLOTS;
+## volné místo má nulové měřítko, takže se za běhu nic nepřidává ani nemaže. Stav (stáří, čas do
+## dalšího obláčku, natočení) je živý: nepatří do podpisu přestavby 3D a stojí mimo statický strom
+## světa. Kouř se skryje v dálce jako drobnosti.
 
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const SLOTS := 48
-const LIFE := 3.4
-const INTERVAL := 1.75
+const LIFE := 3.2
+## About 2–3 puffs are alive over one chimney at a time (LIFE / INTERVAL).
+const INTERVAL := 1.2
 ## Drift of one puff in 3D units per second (up and a little to the side of the wind).
 const RISE := Vector3(-0.05, 0.22, 0.0)
-## Radius at birth and at the end of its life (3D units).
-const RADIUS := Vector2(0.16, 0.3)
+## Radius of the cloud at birth and at its widest, before it shrinks away at the end of life.
+const RADIUS := Vector2(0.12, 0.22)
+## Slow turn of each puff (radians per second), spread out by a random sign and speed per puff.
+const SPIN_MAX := 0.5
 ## Where a free slot waits: a zero-size puff far below the ground (a value, not a constant).
 var _hidden := Transform3D(Basis().scaled(Vector3.ZERO), Vector3(0, -1000, 0))
 
 var node: MultiMeshInstance3D
 var _multimesh: MultiMesh
 var _ages := PackedFloat32Array()  # Seconds alive per slot, -1 for a free slot.
+var _spins := PackedFloat32Array()  # Turn speed per slot (radians per second).
+var _phases := PackedFloat32Array()  # Start angle and sway offset per slot.
 var _bases: Array[Vector3] = []
 var _timers: Dictionary = {}  # Chimney key -> seconds until its next puff.
 var _range := 0.0  # Distance from the camera beyond which a puff is hidden (distance detail).
@@ -31,6 +37,10 @@ func build(parent: Node3D, detail_range: float) -> void:
 	_multimesh.instance_count = SLOTS
 	_ages.resize(SLOTS)
 	_ages.fill(-1.0)
+	_spins.resize(SLOTS)
+	_spins.fill(0.0)
+	_phases.resize(SLOTS)
+	_phases.fill(0.0)
 	_bases.resize(SLOTS)
 	_bases.fill(Vector3.ZERO)
 	for i in SLOTS: _multimesh.set_instance_transform(i, _hidden)
@@ -87,6 +97,8 @@ func _spawn(at: Vector3) -> void:
 		if _ages[i] >= 0.0: continue
 		_ages[i] = 0.0
 		_bases[i] = at
+		_spins[i] = randf_range(-SPIN_MAX, SPIN_MAX)
+		_phases[i] = randf() * TAU
 		return
 
 
@@ -95,7 +107,12 @@ func _write(camera_at: Vector3) -> void:
 		if _ages[i] < 0.0 or _bases[i].distance_to(camera_at) > _range:
 			_multimesh.set_instance_transform(i, _hidden)
 			continue
-		var t := _ages[i] / LIFE
-		var radius := lerpf(RADIUS.x, RADIUS.y, t) * (1.0 - pow(t, 4.0))
-		var at := _bases[i] + RISE * _ages[i]
-		_multimesh.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * radius), at))
+		var age: float = _ages[i]
+		var t := age / LIFE
+		# Widens as it rises, then shrinks smoothly to nothing over the last half of its life.
+		var radius := lerpf(RADIUS.x, RADIUS.y, t) * (1.0 - smoothstep(0.5, 1.0, t))
+		# Rises on the breeze, swaying a little from side to side, and turns slowly as it goes.
+		var phase := _phases[i]
+		var at := _bases[i] + RISE * age + Vector3(sin(age * 1.1 + phase) * 0.025, 0.0, cos(age * 0.8 + phase) * 0.02)
+		var turn := Basis(Vector3.UP, phase + _spins[i] * age)
+		_multimesh.set_instance_transform(i, Transform3D(turn.scaled(Vector3.ONE * radius), at))

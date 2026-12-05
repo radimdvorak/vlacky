@@ -265,16 +265,35 @@ static func snowman() -> ArrayMesh:
 	return _snowman
 
 
-## A soft white puff for the chimney smoke: one shared low-poly sphere (radius 0.5, scaled per puff).
+## A soft white cloud for the chimney smoke: four overlapping low-poly balls of uneven size in one
+## mesh (about 0.85 across at radius 1, scaled per puff). Its material is light and soft, not shaded hard.
+const PUFF_BLOBS := [[Vector3(0, 0, 0), 0.5], [Vector3(0.34, 0.06, 0.14), 0.36], [Vector3(-0.3, 0.08, -0.12), 0.34], [Vector3(0.06, 0.24, -0.22), 0.3]]
+
 static func puff() -> ArrayMesh:
 	if _puff != null: return _puff
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_ball(st, Vector3.ZERO, 0.5, Color.WHITE)
+	for blob in PUFF_BLOBS: _ball(st, blob[0], blob[1], Color.WHITE)
 	st.generate_normals()
 	_puff = st.commit()
-	_puff.surface_set_material(0, solid(Color("ffffff")))
+	_puff.surface_set_material(0, soft_white())
 	return _puff
+
+
+## Light and matt: rough, with almost no specular and a faint glow so the cloud stays soft in the evening.
+static func soft_white() -> StandardMaterial3D:
+	var key := "soft_white"
+	if not _materials.has(key):
+		var made := StandardMaterial3D.new()
+		made.albedo_color = Color("f4f7fb")
+		made.roughness = 1.0
+		made.metallic_specular = 0.0
+		made.cull_mode = BaseMaterial3D.CULL_DISABLED
+		made.emission_enabled = true
+		made.emission = Color("ffffff")
+		made.emission_energy_multiplier = 0.35
+		_materials[key] = made
+	return _materials[key]
 
 
 ## A sphere of low poly (8 sides, 4 rings) in one colour.
