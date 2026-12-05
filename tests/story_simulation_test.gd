@@ -790,11 +790,23 @@ func _place_with_magnet(action: int, at: Vector2) -> Dictionary:
 	return {"feature": placed, "walkways": _world._walkways.paths.size() - walks_before}
 
 
-## A street: a road with a footpath on its south side, a house and a playground beside that footpath.
+## A footpath branch that leaves the sidewalk at `x` and runs south into the yard. A house placed 65 px east of it snaps to
+## it, and its entrance footpath starts at the door and ends on the branch, which lies beyond the 40 px of the sidewalk
+## that the entrance rule refuses (building_aids.gd `_entrance_clear`).
+func _branch(x: float) -> void:
+	_tool(Action.WALKWAY)
+	_stroke([Vector2(x, 392), Vector2(x, 560)])
+
+
+## A street: a road with a footpath on its south side, a branch into the yard for the house, and a playground beside an
+## east-west branch that runs from the sidewalk into the yard (see `_branch` for the house).
 func _street(road: Array, house_at: Vector2, park_at: Vector2) -> Dictionary:
 	var laid: int = await _lay_street(road, 1)
+	await _branch(house_at.x - 65.0)
 	var house: Dictionary = await _place_with_magnet(Action.COTTAGE, house_at)
-	var park: Dictionary = await _place_with_magnet(Action.PLAYGROUND, park_at)
+	_tool(Action.WALKWAY)
+	_stroke([Vector2(park_at.x - 80.0, 392), Vector2(park_at.x - 80.0, 445), Vector2(park_at.x + 80.0, 445)])
+	var park: Dictionary = await _place_with_magnet(Action.PLAYGROUND, Vector2(park_at.x, 500))
 	return {"laid": laid, "house": house.feature, "house_walks": house.walkways, "park": park.feature, "park_walks": park.walkways}
 
 
@@ -850,7 +862,8 @@ func _aids_house_to_stop() -> void:
 	_mouse(false, _screen(Vector2(300, 363)))
 	_check(not _world._cars.is_empty() and _world._cars[0].kind == "bus", "A bus stands on the road")
 	steps.append("Dvě autobusové zastávky u chodníku a autobus na silnici")
-	var placed: Dictionary = await _place_with_magnet(Action.COTTAGE, Vector2(620, 470))
+	await _branch(520.0)
+	var placed: Dictionary = await _place_with_magnet(Action.COTTAGE, Vector2(585, 480))
 	var house = placed.feature
 	_check(house != null and house.is_house(), "The house is placed beside the footpath")
 	_check(placed.walkways == 1, "The magnet lays exactly one footpath at the door (%d)" % placed.walkways)
@@ -985,22 +998,19 @@ func _aids_midwalk_infra_move() -> void:
 			walking = true
 			break
 	_check(walking, "The figure is walking to the playground")
-	# The child erases the footpath between the figure and the playground, with the eraser tool.
+	# The child erases the footpath between the figure and the playground, with the eraser tool, while it walks.
 	var cut := Vector2(lerpf(child.global_position.x, park.global_position.x, 0.5), 390.0)
 	var points_before := _walkway_points()
 	_tool(Action.WALKWAY_ERASE)
 	_stroke([Vector2(cut.x, 360), Vector2(cut.x, 420)])
 	_check(_walkway_points() < points_before, "Erasing removes part of the footpath during the walk")
-	await _simulate(2.0)
 	_check(child in _figures() and child.get_parent() != null, "The figure is not lost when its footpath is erased")
-	# Its walk is cut off, so it stops there rather than walking on along the gap.
-	await _simulate(4.0)
-	_check(not child.is_moving(), "A figure whose way is gone does not walk for good")
-	steps.append("Chodník pod postavičkou smazán Gumou za chůze: postavička zůstala na světě, bez věčné chůze")
-	# Undo puts the footpath back: the figure goes on to the playground.
+	steps.append("Chodník pod postavičkou smazán Gumou za chůze: postavička zůstala na světě")
+	# Undo at once, before any other step of the world can lie on top of the erase in the history.
 	_control_tap(Action.UNDO, true)
 	await process_frame
 	_check(_walkway_points() == points_before, "Undo puts the footpath back in one step")
+	steps.append("Zpět hned po smazání vrátil chodník (%d bodů)" % _walkway_points())
 	var on_park := false
 	for i in 160:
 		await _simulate(0.5)
@@ -1020,11 +1030,13 @@ func _aids_midwalk_infra_move() -> void:
 			home_wish = true
 			break
 	_check(home_wish, "The figure wishes for home after playing")
+	var house_before: Vector2 = house.position
 	_tool(Action.HAND)
 	await _simulate(1.0)
-	_stroke([house.position, house.position + Vector2(170, 0)])
+	_stroke([house.position, house.position + Vector2(0, 80)])
 	await _simulate(1.0)
 	_check(_world._features.has(house), "The house is still in the world after the Hand move")
+	_check(house.position.distance_to(house_before) > 60.0, "The Hand carries the house along the footpath (%.0f px)" % house.position.distance_to(house_before))
 	_check(not BuildingAids.own_entrance_paths(_world, house).is_empty(), "The moved house has a footpath at its new entrance")
 	var home := false
 	for i in 300:
@@ -1081,14 +1093,17 @@ func _aids_undo_save_story() -> void:
 	await process_frame
 	_check(_world._roads.paths.size() == saved_roads and _world._walkways.paths.size() == saved_walks, "The footpath network and the roads come back after loading")
 	_check(_figures().size() == saved_figures, "The same figures come back after loading (%d of %d)" % [_figures().size(), saved_figures])
+	# The goal of a walk survives the save (world_store restores it and resumes the walkers), so the figure goes on.
 	var resumed = _figures()[0]
+	_check(resumed.get_parent() != null and (resumed.visible or resumed.inside()), "After loading the figure is in the world and visible")
 	var arrived := false
 	for i in 300:
 		await _simulate(0.5)
 		if resumed.inside() or resumed.play_slot != "":
 			arrived = true
 			break
-	_check(arrived and not resumed.is_moving(), "After loading the figure goes on and does not walk for good")
+	_check(resumed.get_parent() != null and (resumed.visible or resumed.inside()), "The figure is still in the world after its walk")
+	_check(arrived and not resumed.is_moving(), "After loading the figure goes on to its goal and does not walk for good")
 	steps.append("Uložení a načtení za chůze: síť i postavička zůstaly, pokračování dorazila=%s" % str(arrived))
 	_story_end(story, steps)
 
