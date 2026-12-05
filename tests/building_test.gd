@@ -708,6 +708,7 @@ func _run() -> void:
 	await _road_preview_clearance()
 	await _sidewalk_aids()
 	await _sidewalk_network()
+	await _sidewalk_streams()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout
@@ -2237,12 +2238,13 @@ func _sidewalk_aids() -> void:
 	_world = await TestSupport.fresh_world(self, _world, true, true)
 	_clear_network()
 	_world._streams.replace([PackedVector2Array([Vector2(500, 150), Vector2(500, 550)])])
+	# Where the road bridges the stream, the footpath is pushed out past the bridge railing and crosses on a footbridge.
 	var wet: Array = RoadSidewalks.plan(_world, [straight], 1)
-	var wet_ok := wet.size() == 2
+	var wet_ok := wet.size() == 1
 	for path in wet:
 		for point in path:
-			if absf(point.x - 500.0) < 30.0: wet_ok = false
-	_check(wet_ok, "A footpath stays off a stream and its banks")
+			if absf(point.x - 500.0) < 52.0 and absf(point.y - 300.0) < 53.0: wet_ok = false
+	_check(wet_ok, "A footpath beside a road bridge over a stream is pushed out past the railing")
 	_world = await TestSupport.fresh_world(self, _world, true, true)
 	_clear_network()
 	var rail := Main.Track.new()
@@ -2471,6 +2473,76 @@ func _sidewalk_network() -> void:
 	_world._roads.replace([main])
 	var limited: Array = RoadSidewalks.plan(_world, [{"points": cross}], 2)
 	_check(limited.size() == 2 and _world._walkways.paths.size() + limited.size() <= Walkways.MAX_PATHS, "A junction lays no more footpaths than the network has room for")
+
+
+## Footpaths beside a road that crosses a stream: pushed out past the road bridge's railing, they cross the stream on
+## footbridges. A lake, a pond, a house or a stream running along them still stops them, and never on the water.
+func _sidewalk_streams() -> void:
+	var road := PackedVector2Array([Vector2(200, 300), Vector2(800, 300)])
+	var stream := PackedVector2Array([Vector2(500, 100), Vector2(500, 600)])
+
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._streams.replace([stream])
+	var walks: Array = RoadSidewalks.plan(_world, [{"points": road}], 2)
+	_world._walkways.replace(walks)
+	_check(walks.size() == 2 and _world._walkways.crossings.bridges.size() == 2, "Both footpaths cross the stream on a footbridge each")
+	var pushed := true
+	for path in walks:
+		for point in path:
+			if absf(point.x - 500.0) < 40.0 and absf(absf(point.y - 300.0) - RoadSidewalks.STREAM_OFFSET) > 0.5: pushed = false
+			if absf(point.x - 500.0) < 52.0 and absf(point.y - 300.0) < 53.0: pushed = false
+	_check(pushed, "Over the stream the footpaths keep 54 from the road, past the road bridge's railing")
+	_check(_routed(Vector2(400, 354), Vector2(600, 354)) and _routed(Vector2(400, 246), Vector2(600, 246)), "Each footpath stays connected across the stream")
+	_check(not _routed(Vector2(500, 354), Vector2(500, 246)), "The footpaths on the two sides of the road stay apart")
+
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._streams.replace([stream])
+	var lake := PackedVector2Array([Vector2(470, 330), Vector2(530, 330), Vector2(530, 380), Vector2(470, 380)])
+	_world._streams.lakes = [lake]
+	var around_lake: Array = RoadSidewalks.plan(_world, [{"points": road}], 2)
+	var in_lake := false
+	for path in around_lake:
+		if not Geometry2D.intersect_polyline_with_polygon(path, lake).is_empty(): in_lake = true
+	_check(not around_lake.is_empty() and not in_lake, "A lake on the stream stops the footpath at its shore")
+
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._streams.replace([stream])
+	_world._streams.pools = [Vector2(500, 354)]
+	var around_pond: Array = RoadSidewalks.plan(_world, [{"points": road}], 2)
+	var in_pond := false
+	for path in around_pond:
+		if _world._deck_crosses_pond(path, "walk"): in_pond = true
+	_check(_world._streams.pond_banks().size() == 1, "The pond is made on the stream for the footpath check")
+	_check(not around_pond.is_empty() and not in_pond, "A pond on the stream stops the footpath at its bank")
+
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = false
+	_world._streams.replace([stream])
+	_drag_place(Action.COTTAGE, Vector2(560, 372))
+	_check(_world._features.size() == 1, "A house is placed beside the stream road")
+	var house = _world._features[-1]
+	var footprint: Rect2 = house.placement_footprint().grow(16.0)
+	var around_house: Array = RoadSidewalks.plan(_world, [{"points": road}], 2)
+	var inside_house := false
+	for path in around_house:
+		for point in path:
+			if footprint.has_point(house.get_global_transform().affine_inverse() * point): inside_house = true
+	_check(not around_house.is_empty() and not inside_house, "A footpath pushed out over the stream keeps clear of a house beside it")
+
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._streams.replace([PackedVector2Array([Vector2(200, 340), Vector2(800, 340)])])
+	var along_stream: Array = RoadSidewalks.plan(_world, [{"points": road}], 1)
+	var in_water := false
+	for path in along_stream:
+		for point in path:
+			if absf(point.y - 340.0) < 20.0: in_water = true
+	_check(not in_water, "A footpath never runs through the water of a stream beside it")
 
 
 func _routed(from: Vector2, to: Vector2) -> bool:

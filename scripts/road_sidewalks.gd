@@ -4,13 +4,26 @@ extends RefCounted
 ## stays off other roads, water, rails, buildings, stations, tunnels and entrances, does not duplicate a footpath
 ## already there or one of the same stroke, and joins footpaths into one network: at a dead end it runs on along its
 ## line to a footpath within reach, at a junction it turns a rounded corner to a footpath on the same side of it.
+## Where the road crosses a stream on its bridge, the footpath is pushed out past the railing and crosses the stream on
+## a footbridge that `walkway_crossings.gd` builds; a part that no footbridge can carry is left out, as before.
 
 const Walkways := preload("res://scripts/walkways.gd")
 const Track := preload("res://scripts/track.gd")
 const BuildingAids := preload("res://scripts/building_aids.gd")
+const WalkwayCrossings := preload("res://scripts/walkway_crossings.gd")
+const RoadArt := preload("res://scripts/road_art.gd")
+const StreamArt := preload("res://scripts/stream_art.gd")
 
 ## Footpath centre from the road axis: half of the shoulder (30) plus half of the footpath (10).
 const OFFSET := 40.0
+## Footpath centre at a road bridge over a stream: the footbridge (half width 13) clears the bridge railing (35) by a margin.
+const STREAM_OFFSET := 54.0
+## Length over which the footpath eases out from OFFSET to STREAM_OFFSET before the bridge and back after it.
+const STREAM_RAMP := 72.0
+## Along the road the road bridge covers the water and its approaches: the same approach that road bridges use.
+const STREAM_APPROACH := 18.0
+## Spacing of the samples that check a footpath for water and for the footbridge deck under it.
+const FOOTBRIDGE_SAMPLE := 4.0
 ## Spacing of the sampled road axis and of the footpath line.
 const STEP := 16.0
 ## Lowest distance of a footpath centre from another road's axis: shoulder 30, footpath half width 10, margin 2.
@@ -58,6 +71,10 @@ const BUCKET := 128.0
 const KEEP := 1
 const DROPPED := 0
 const BLOCKED := 2
+## Outcome of laying one run: laid, refused for another reason, or refused because its water part has no footbridge.
+const LAID := 1
+const REFUSED := 0
+const WATER := 2
 
 
 ## Footpaths to add beside `pieces` (each a Dictionary with `points`). `mode` 1 lays one on the right of the stroke,
@@ -71,9 +88,10 @@ static func plan(world, pieces: Array, mode: int) -> Array:
 		if axis.size() < 2: continue
 		var arc := _arc_lengths(axis)
 		var grid := _axis_grid(axis)
+		var lift := _stream_lift(world, axis, arc)
 		for side in sides:
-			var offset := _offset_line(axis, side)
-			var keep := _keep_flags(context, index, axis, arc, grid, offset)
+			var offset := _offset_line(axis, side, lift)
+			var keep := _keep_flags(context, index, axis, arc, grid, offset, lift)
 			var i := 0
 			while i < keep.size():
 				if keep[i] != KEEP:
@@ -87,8 +105,9 @@ static func plan(world, pieces: Array, mode: int) -> Array:
 	return context.paths
 
 
-## The footpath line at `side` (+1 right of the stroke, -1 left) of the sampled axis, a fixed distance from it.
-static func _offset_line(axis: PackedVector2Array, side: float) -> PackedVector2Array:
+## The footpath line at `side` (+1 right of the stroke, -1 left) of the sampled axis: OFFSET from the axis, pushed out to
+## STREAM_OFFSET where `lift` is 1 (see `_stream_lift`).
+static func _offset_line(axis: PackedVector2Array, side: float, lift: PackedFloat32Array) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	var last := axis.size() - 1
 	for i in axis.size():
@@ -96,8 +115,27 @@ static func _offset_line(axis: PackedVector2Array, side: float) -> PackedVector2
 		if direction.length_squared() < 0.000001: direction = Vector2.RIGHT
 		direction = direction.normalized()
 		# Right of the direction of travel; in Godot's y-down space that is (-y, x).
-		out.append(axis[i] + Vector2(-direction.y, direction.x) * side * OFFSET)
+		out.append(axis[i] + Vector2(-direction.y, direction.x) * side * lerpf(OFFSET, STREAM_OFFSET, lift[i]))
 	return out
+
+
+## How far the footpath is pushed out at each point of the axis, from 0 (the usual OFFSET) to 1 (STREAM_OFFSET): 1 over
+## the road bridge across a stream, which `water_intervals` finds the same way the road bridges are made, and eased in and out
+## over STREAM_RAMP. Only the water of streams is lifted over: lakes keep blocking the footpath where they are.
+static func _stream_lift(world, axis: PackedVector2Array, arc: PackedFloat32Array) -> PackedFloat32Array:
+	var lift := PackedFloat32Array()
+	lift.resize(axis.size())
+	var streams = world._streams
+	if streams == null or axis.size() < 2: return lift
+	streams.ensure_index()
+	if not streams.has_streams(): return lift
+	var curve := Curve2D.new()
+	for point in axis: curve.add_point(point)
+	for interval in streams.water_intervals(curve, Transform2D.IDENTITY, false, RoadArt.WIDTH * 0.5, STREAM_APPROACH):
+		for i in axis.size():
+			var factor := smoothstep(interval.x - STREAM_RAMP, interval.x, arc[i]) * (1.0 - smoothstep(interval.y, interval.y + STREAM_RAMP, arc[i]))
+			lift[i] = maxf(lift[i], factor)
+	return lift
 
 
 static func _arc_lengths(axis: PackedVector2Array) -> PackedFloat32Array:
@@ -120,14 +158,15 @@ static func _axis_grid(axis: PackedVector2Array) -> Dictionary:
 ## KEEP where a footpath point may stay, DROPPED where it folds (a point close to a far away part of its own road,
 ## which happens on the inside of a tight bend, or a point turning back against the road) and BLOCKED where an
 ## obstacle stops it.
-static func _keep_flags(context: Context, index: int, axis: PackedVector2Array, arc: PackedFloat32Array, grid: Dictionary, offset: PackedVector2Array) -> PackedByteArray:
+static func _keep_flags(context: Context, index: int, axis: PackedVector2Array, arc: PackedFloat32Array, grid: Dictionary, offset: PackedVector2Array, lift: PackedFloat32Array) -> PackedByteArray:
 	var keep := PackedByteArray()
 	keep.resize(offset.size())
 	for i in offset.size():
 		var code := KEEP
 		if _folds(offset[i], arc[i], axis, arc, grid) or (i > 0 and (offset[i] - offset[i - 1]).dot(axis[i] - axis[i - 1]) < 0.0):
 			code = DROPPED
-		elif context.blocked(offset[i], index, true):
+		# Where the footpath is pushed out over a stream, the water is no reason to stop it: its footbridge is checked when laid.
+		elif context.blocked(offset[i], index, true, ROAD_REACH, lift[i] > 0.0):
 			code = BLOCKED
 		keep[i] = code
 	return keep
@@ -160,6 +199,11 @@ class Context extends RefCounted:
 	var count := 0
 	var points := 0
 	var length := 0.0
+	## Footbridges already on the map and those this plan adds, against the budget the footbridge builder keeps.
+	var bridge_count := 0
+	var bridge_length := 0.0
+	var bridge_planks := 0
+	var bridge_posts := 0
 
 
 	func _init(world_node, pieces: Array) -> void:
@@ -217,6 +261,11 @@ class Context extends RefCounted:
 			if not near_area.has_point(station.global_position): continue
 			var station_xform: Transform2D = station.get_global_transform() if station.is_inside_tree() else station.transform
 			_add_block(station_xform, station.bounds_rect().grow(BUILDING_MARGIN))
+		for bridge in world._walkways.crossings.get("bridges", []):
+			bridge_count += 1
+			bridge_length += bridge.high - bridge.low
+			bridge_planks += WalkwayCrossings.bridge_planks(bridge)
+			bridge_posts += WalkwayCrossings.bridge_posts(bridge)
 		count = world._walkways.paths.size()
 		for path in world._walkways.paths:
 			points += path.size()
@@ -256,8 +305,8 @@ class Context extends RefCounted:
 
 	## Whether a footpath point may stay: no road but the own stroke's `skip` piece lies within `road_reach`, and no water,
 	## rail, building, station, tunnel or entrance lies near it; with `duplicates` no footpath already there or of this
-	## stroke either.
-	func blocked(point: Vector2, skip: int, duplicates: bool, road_reach := ROAD_REACH) -> bool:
+	## stroke either. A `lifted` point may lie beside a stream, which its footbridge carries (see `take`).
+	func blocked(point: Vector2, skip: int, duplicates: bool, road_reach := ROAD_REACH, lifted := false) -> bool:
 		# The road network also holds the stroke being drawn (its preview pieces come after the committed roads),
 		# so only the committed roads, indices below `paths.size()`, count as other roads.
 		var roads = world._roads
@@ -265,7 +314,9 @@ class Context extends RefCounted:
 		if not roads._crossing_snap(point, road_reach).is_empty(): return true
 		for index in axes.size():
 			if index != skip and boxes[index].has_point(point) and near_polyline(point, axes[index], road_reach): return true
-		if world._streams.near_water(point, WATER_MARGIN): return true
+		# Same as near_water(point, WATER_MARGIN) for a point off the lifted zone: lakes and stream banks both block.
+		if world._streams.near_lake(point, WATER_MARGIN): return true
+		if not lifted and world._streams.near_stream_bank(point, StreamArt.BANK_WIDTH * 0.5 + WATER_MARGIN): return true
 		for track in tracks:
 			if track.box.has_point(point) and near_polyline(point, track.points, TRACK_REACH): return true
 		for entry in buckets.get(Vector2i((point / BUCKET).floor()), []):
@@ -297,13 +348,23 @@ class Context extends RefCounted:
 		return false
 
 
+	## Whether the segment from `a` to `b` crosses a committed road, found through the road network's segment buckets.
+	func _crosses_committed(a: Vector2, b: Vector2) -> bool:
+		var roads = world._roads
+		for id in roads.network.candidates(a, b):
+			var segment: Dictionary = roads.network.segments[id]
+			if segment.road >= roads.paths.size(): continue
+			if Geometry2D.segment_intersects_segment(a, b, segment.a, segment.b) != null: return true
+		return false
+
+
 	## Whether every span of `chain` (after its first point, which is already known to be clear) stays clear: sampled every
 	## CONNECT_STEP, no road axis is crossed, and no other footpath lies near it except at the target's own ribbon.
 	func _clear_chain(chain: PackedVector2Array, skip: int, target: Vector2) -> bool:
 		for i in range(1, chain.size()):
 			var a := chain[i - 1]
 			var b := chain[i]
-			if _crosses_axes(a, b, skip): return false
+			if _crosses_axes(a, b, skip) or _crosses_committed(a, b): return false
 			var steps := maxi(1, ceili(a.distance_to(b) / CONNECT_STEP))
 			for step in range(1, steps + 1):
 				var at := a.lerp(b, float(step) / steps)
@@ -414,21 +475,103 @@ class Context extends RefCounted:
 
 
 	## Keeps one run of footpath points if it is long enough, joins its ends and fits the network limits. When the joins
-	## would exceed a limit, the run is kept on its own.
+	## would exceed a limit, the run is kept on its own. A run whose water part no footbridge carries is laid on the dry
+	## parts only, each stopped at the water.
 	func take(skip: int, run: PackedVector2Array, start_junction: bool, end_junction: bool) -> void:
-		if run.size() < 2 or Walkways.length(run) < Walkways.MIN_LENGTH: return
-		if world._walkways.crosses_lake(run) or world._deck_crosses_pond(run, "walk"): return
+		if _lay(skip, run, start_junction, end_junction) != WATER: return
+		var wet := _wet_points(run)
+		var start := 0
+		for i in range(run.size() + 1):
+			if i < run.size() and wet[i] == 0: continue
+			# A part cut off by water ends at an obstacle, which makes a junction for its join.
+			if i - start >= 2:
+				var from_junction := start_junction if start == 0 else true
+				var to_junction := end_junction if i == run.size() else true
+				_lay(skip, run.slice(start, i), from_junction, to_junction)
+			start = i + 1
+
+
+	## Lays one run as one footpath and says why it could not: REFUSED, or WATER when a stream or pond part has no footbridge.
+	func _lay(skip: int, run: PackedVector2Array, start_junction: bool, end_junction: bool) -> int:
+		if run.size() < 2 or Walkways.length(run) < Walkways.MIN_LENGTH: return REFUSED
+		if world._walkways.crosses_lake(run) or world._deck_crosses_pond(run, "walk"): return WATER
 		var head := _join_end(run, true, start_junction, skip)
 		var tail := _join_end(run, false, end_junction, skip)
-		var path := _assemble(head, run, tail)
-		if not _fits(path):
-			path = run
-			if not _fits(path): return
-		paths.append(path)
-		accepted.add_path(path)
-		count += 1
-		points += path.size()
-		length += Walkways.length(path)
+		var water := false
+		var candidates: Array = [_assemble(head, run, tail)]
+		if not head.is_empty() or not tail.is_empty(): candidates.append(run)
+		for path in candidates:
+			if not _fits(path): continue
+			var bridges: Array = []
+			if _touches_stream(path):
+				var cover = _footbridge_cover(path)
+				if cover == null:
+					water = true
+					continue
+				bridges = cover
+			paths.append(path)
+			accepted.add_path(path)
+			count += 1
+			points += path.size()
+			length += Walkways.length(path)
+			for bridge in bridges:
+				bridge_count += 1
+				bridge_length += bridge.high - bridge.low
+				bridge_planks += WalkwayCrossings.bridge_planks(bridge)
+				bridge_posts += WalkwayCrossings.bridge_posts(bridge)
+			return LAID
+		return WATER if water else REFUSED
+
+
+	## Which points of `run` lie in water or at a lake or pond crossing: a segment that is wet marks both its ends, so the
+	## dry parts are laid without them.
+	func _wet_points(run: PackedVector2Array) -> PackedByteArray:
+		var wet := PackedByteArray()
+		wet.resize(run.size())
+		for i in range(run.size() - 1):
+			var pair := PackedVector2Array([run[i], run[i + 1]])
+			if _touches_stream(pair) or world._walkways.crosses_lake(pair) or world._deck_crosses_pond(pair, "walk"):
+				wet[i] = 1
+				wet[i + 1] = 1
+		return wet
+
+
+	## Whether a footpath passes through the water of a stream, sampled along its length.
+	func _touches_stream(path: PackedVector2Array) -> bool:
+		for i in range(path.size() - 1):
+			var a := path[i]
+			var b := path[i + 1]
+			var steps := maxi(1, ceili(a.distance_to(b) / FOOTBRIDGE_SAMPLE))
+			for step in steps:
+				if world._streams.near_stream(a.lerp(b, float(step) / steps), 0.0): return true
+		return world._streams.near_stream(path[path.size() - 1], 0.0)
+
+
+	## The footbridges that carry the water part of `path`, or null when they do not: every sampled point in the water lies
+	## on a deck, and the footbridge budget (count, length, planks, posts) still has room. The footbridge builder itself
+	## refuses a crossing longer than its limit, so a stretch it cannot bridge is found here and left dry.
+	func _footbridge_cover(path: PackedVector2Array):
+		var bridges: Array = WalkwayCrossings._footbridges(world, [path], Walkways.WIDTH)
+		var extra_length := 0.0
+		var extra_planks := 0
+		var extra_posts := 0
+		for bridge in bridges:
+			extra_length += bridge.high - bridge.low
+			extra_planks += WalkwayCrossings.bridge_planks(bridge)
+			extra_posts += WalkwayCrossings.bridge_posts(bridge)
+		if bridge_count + bridges.size() > WalkwayCrossings.MAX_FOOTBRIDGES: return null
+		if bridge_length + extra_length > WalkwayCrossings.MAX_FOOTBRIDGE_TOTAL_LENGTH: return null
+		if bridge_planks + extra_planks > WalkwayCrossings.MAX_DRAW_PLANKS: return null
+		if bridge_posts + extra_posts > WalkwayCrossings.MAX_DRAW_POSTS: return null
+		for i in range(path.size() - 1):
+			var a := path[i]
+			var b := path[i + 1]
+			var steps := maxi(1, ceili(a.distance_to(b) / FOOTBRIDGE_SAMPLE))
+			for step in steps:
+				var at := a.lerp(b, float(step) / steps)
+				if world._streams.near_stream(at, 0.0) and WalkwayCrossings.footbridge_height(bridges, at) < 0.0: return null
+		if world._streams.near_stream(path[path.size() - 1], 0.0) and WalkwayCrossings.footbridge_height(bridges, path[path.size() - 1]) < 0.0: return null
+		return bridges
 
 
 ## Short segments of footpaths in a grid of cells: "which footpaths lie within reach of a point". Long segments are filed
