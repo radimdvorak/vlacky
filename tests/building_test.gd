@@ -516,6 +516,7 @@ func _run() -> void:
 	await _building_aids()
 	await _grouped_toolbar()
 	await _toolbar_layout()
+	await _compact_aid_slots()
 
 	await _click_tool(Action.RAIL_TOOLS)
 	_check(_world._toolbar.group_menu_open(Action.RAIL_TOOLS), "Train button opens dropdown before choosing a tool")
@@ -775,6 +776,28 @@ func _toolbar_layout() -> void:
 			await process_frame
 			_check(not toolbar.picker_open(), "Tapping the group button closes picker %d at %s" % [group, window])
 
+
+func _compact_aid_slots() -> void:
+	var toolbar = _world._toolbar
+	var old_size := root.size
+	for window in [Vector2i(568, 320), Vector2i(360, 270)]:
+		root.size = window
+		await process_frame
+		await process_frame
+		_world._select_tool(Action.COTTAGE)
+		var grid: Rect2 = toolbar._buttons[Action.GRID_AID].get_global_rect()
+		var magnet: Rect2 = toolbar._buttons[Action.MAGNET_AID].get_global_rect()
+		var menu: Rect2 = toolbar._reset.get_global_rect()
+		var bar: Rect2 = toolbar._panel.get_global_rect()
+		var area := root.get_visible_rect()
+		_check(area.encloses(grid) and area.encloses(magnet) and _no_overlaps([grid, magnet, menu, bar]), "Aids fit a short window without overlapping buttons: %s" % [window])
+		_check(toolbar.action_at(grid.get_center()) == Action.GRID_AID and toolbar.action_at(magnet.get_center()) == Action.MAGNET_AID, "Both aid slots receive their own input in a short window")
+		_world._select_tool(Action.ROAD)
+		_check(toolbar._buttons[Action.GRID_AID].get_global_rect() == grid and not toolbar._buttons[Action.MAGNET_AID].visible, "Grid slot stays fixed when Magnet is hidden")
+	root.size = old_size
+	await process_frame
+	await process_frame
+	_world._select_tool(Action.TRACK)
 
 func _no_overlaps(rects: Array[Rect2]) -> bool:
 	for i in rects.size():

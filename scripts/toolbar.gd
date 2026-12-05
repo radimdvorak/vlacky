@@ -462,12 +462,29 @@ func _layout() -> void:
 	_panel.offset_top = -height - 20 * _ui_scale
 	_panel.offset_bottom = -20 * _ui_scale
 	_panel.set_deferred("size", Vector2(width, height))
+	var aid_size: float = _buttons[Action.MAGNET_AID].custom_minimum_size.x
+	var aid_gap := 6.0 * scale
+	var aid_top := _reset.offset_bottom + aid_gap - viewport_size.y
+	var aid_bottom := _panel.offset_top - 8.0 * scale
+	if aid_bottom - 2.0 * aid_size - aid_gap < aid_top:
+		# Short windows can use the space alongside the wrapped bar without
+		# letting the upper slot fall under the top-right menu button.
+		var beside_width := viewport_width - _panel.offset_right - 14.0 * scale
+		var beside_height := (-20.0 * scale - aid_top - aid_gap) * 0.5
+		var beside_size := minf(aid_size, minf(beside_width, beside_height))
+		var above_size := maxf(1.0, (aid_bottom - aid_top - aid_gap) * 0.5)
+		if beside_size > above_size:
+			aid_size = beside_size
+			aid_bottom = aid_top + 2.0 * aid_size + aid_gap
+		else:
+			aid_size = above_size
 	for aid in [Action.MAGNET_AID, Action.GRID_AID]:
 		var button: ToolButton = _buttons[aid]
-		button.offset_right = -12 * scale
-		button.offset_left = button.offset_right - button.custom_minimum_size.x
-		button.offset_bottom = _panel.offset_top - 8 * scale - (button.custom_minimum_size.y + 6 * scale if aid == Action.GRID_AID else 0.0)
-		button.offset_top = button.offset_bottom - button.custom_minimum_size.y
+		button.custom_minimum_size = Vector2.ONE * aid_size
+		button.offset_right = -12.0 * scale
+		button.offset_left = button.offset_right - aid_size
+		button.offset_bottom = aid_bottom - (aid_size + aid_gap if aid == Action.GRID_AID else 0.0)
+		button.offset_top = button.offset_bottom - aid_size
 	for group in _group_panels:
 		var panel: PanelContainer = _group_panels[group]
 		panel.get_theme_stylebox("panel").set_content_margin_all(picker_margin * scale)
