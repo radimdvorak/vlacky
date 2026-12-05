@@ -5,13 +5,14 @@ var _segments := 12
 var _rings := 6
 
 
-func build(renderer, kind: String, color: Color, lod: int) -> Node3D:
+## `christmas` gives a person a red cap with a white pom-pom (LOD 0 and 1; they merge into the same mesh).
+func build(renderer, kind: String, color: Color, lod: int, christmas := false) -> Node3D:
 	view = renderer
 	_segments = [12, 8, 6][lod]
 	_rings = [6, 4, 2][lod]
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
-	if kind == "person": _person(model, color, lod)
+	if kind == "person": _person(model, color, lod, christmas)
 	else: _rabbit(model, lod)
 	return model
 
@@ -31,7 +32,7 @@ func _round(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshIns
 	return part
 
 
-func _person(model: Node3D, color: Color, lod: int) -> void:
+func _person(model: Node3D, color: Color, lod: int, christmas := false) -> void:
 	var skin := Color("efc695")
 	var shoes := Color("626d70")
 	if lod < 2:
@@ -49,6 +50,7 @@ func _person(model: Node3D, color: Color, lod: int) -> void:
 	_round(model, Vector3(0, 0.43, 0), Vector3(0.235, 0.24, 0.225), skin)
 	if lod < 2:
 		_hair(model, lod)
+		if christmas: _cap(model)
 	if lod == 0:
 		_round(model, Vector3(0.115, 0.425, 0), Vector3(0.035, 0.04, 0.035), skin)
 		for z in [-0.045, 0.045]:
@@ -99,3 +101,54 @@ func _rabbit(model: Node3D, lod: int) -> void:
 		_round(model, Vector3(0.325, 0.355, 0), Vector3(0.025, 0.025, 0.035), Color("c08e8a"))
 		for z in [-0.065, 0.065]:
 			_round(model, Vector3(0.274, 0.39, z), Vector3.ONE * 0.022, Color("39494d"))
+
+
+## The Christmas cap: a white band round the head, a soft red cone above it that leans back, and a
+## white pom-pom on the tip. The same parts at LOD 0 and 1 (the segments follow the LOD), merged later.
+func _cap(model: Node3D) -> void:
+	# A white band round the head, a soft red cone above it that leans back, and a white pom-pom on the tip.
+	var band := SurfaceTool.new()
+	band.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_frustum(band, Vector3(-0.002, 0.49, 0), Vector2(0.127, 0.123), Vector3(-0.002, 0.535, 0), Vector2(0.127, 0.123))
+	_add_part(model, band, Color.WHITE)
+	# Three short segments; each one moves back and narrows, so the cone bends backwards like a soft cap.
+	var rings := [[Vector3(-0.002, 0.53, 0), Vector2(0.122, 0.118)], [Vector3(-0.02, 0.575, 0), Vector2(0.1, 0.097)], [Vector3(-0.045, 0.615, 0), Vector2(0.065, 0.062)], [Vector3(-0.07, 0.645, 0), Vector2(0.025, 0.024)]]
+	var cone := SurfaceTool.new()
+	cone.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in rings.size() - 1: _frustum(cone, rings[i][0], rings[i][1], rings[i + 1][0], rings[i + 1][1])
+	_add_part(model, cone, Color("c8322b"))
+	_round(model, Vector3(-0.07, 0.655, 0), Vector3.ONE * 0.085, Color.WHITE)
+
+
+## A tapered tube of this LOD's segments between two elliptic rings (bottom and top), facing outwards.
+func _frustum(surface: SurfaceTool, bottom: Vector3, bottom_radius: Vector2, top: Vector3, top_radius: Vector2) -> void:
+	var middle := (bottom + top) * 0.5
+	for i in _segments:
+		var a0 := TAU * i / _segments
+		var a1 := TAU * (i + 1) / _segments
+		var b0 := bottom + Vector3(cos(a0) * bottom_radius.x, 0.0, sin(a0) * bottom_radius.y)
+		var b1 := bottom + Vector3(cos(a1) * bottom_radius.x, 0.0, sin(a1) * bottom_radius.y)
+		var t0 := top + Vector3(cos(a0) * top_radius.x, 0.0, sin(a0) * top_radius.y)
+		var t1 := top + Vector3(cos(a1) * top_radius.x, 0.0, sin(a1) * top_radius.y)
+		_outward(surface, b0, t0, t1, middle)
+		_outward(surface, b0, t1, b1, middle)
+
+
+## One triangle, wound so that its front faces away from the middle of the tube.
+func _outward(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, middle: Vector3) -> void:
+	var centre := (a + b + c) / 3.0
+	if (b - a).cross(c - a).dot(centre - middle) < 0.0:
+		var swap := b
+		b = c
+		c = swap
+	surface.add_vertex(a)
+	surface.add_vertex(b)
+	surface.add_vertex(c)
+
+
+func _add_part(model: Node3D, surface: SurfaceTool, color: Color) -> void:
+	surface.generate_normals()
+	var part := MeshInstance3D.new()
+	part.mesh = surface.commit()
+	part.material_override = view.material(color)
+	model.add_child(part)

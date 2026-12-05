@@ -91,3 +91,38 @@ Stejný APK, pouze pro kontrolu, že se původní herní profil nezměnil. Porov
 - Stress běžel s aktivní pojistkou rozlišení; pro srovnání při plném rozlišení by byl potřeba jiný profil nebo menší scéna.
 - Telefon Moto G73 a PC jsou neověřené (limit 33,3 ms).
 - Porovnání s předchozím `gameplay` měřením nebylo provedeno.
+
+## Druhý krok vánočních drobností (větev `feature/vanoce-drobnosti`)
+
+Měření 2026-12-05, Galaxy Tab A7 SM-T500, `R9TR30LB53J`, odemčený, napájený. Měřený stav: pracovní strom větve po všech úpravách druhého kroku (sněhulák, čepičky, dým, zvonění), před commitem. Profil `gameplay_christmas`, fixture `regular` s `occupied_houses = 3` (tři obydlené domky kouří, `fixture_stats` v `results.json`). Benchmark `cz.vlacky.hra.benchmark` zůstal nainstalovaný (`-KeepInstalled`). Stejný APK pro opakování přes `-ReuseInstalled`.
+
+APK: `%TEMP%\vlacky-tablet-3d-56df04322b4c439c826a7431cb9a9504\view3d.apk`. Výsledky: `%TEMP%\vlacky-tablet-3d-412d80cf424a498aaf35405d3bdd85f9\results.json`.
+
+Metoda je stejná jako v části výše: skutečný provoz, realtime, `regular`, 12 případů (zima A / vánoční mód B, den a večer, nadhled, kabina, řidič), 12 s měřeného intervalu po zahřátí. Pojistka rozlišení nezasáhla (`guard = 0/0` ve všech případech). Auta ujela ≈ 5 950–5 990 jednotek, vlaky 1 549,8 jednotek (ověřeno, pohyb je v každém případě).
+
+Poznámka k průběhu: první pokus běžel současně s druhým spuštěním téhož skriptu na stejném tabletu a aplikace byla ukončena (`signal 9` z ActivityManageru, ne pád hry). Měření se proto opakovalo samostatně; tabulka níže je z opakovaného běhu.
+
+| Scéna | Režim | P95 (ms) | Průměr (ms) | P99 (ms) | Max (ms) | Ujetí aut / vlaků | Viewport | Posouzení P95 ≤ 40 |
+|---|---|---|---|---|---|---|---|---|
+| regular | A zima, den, nadhled | 34,84 | 28,97 | 39,51 | 76,20 | 5 986,5 / 1 549,8 | 1280×768 | splněno |
+| regular | A zima, den, kabina | 31,96 | 26,65 | 36,11 | 66,42 | 5 991,1 / 1 549,8 | 1600×960 | splněno |
+| regular | A zima, den, řidič | 31,15 | 26,34 | 38,25 | 62,55 | 5 976,6 / 1 549,8 | 1280×768 | splněno |
+| regular | A zima, večer, nadhled | 33,93 | 28,62 | 40,02 | 61,35 | 5 980,0 / 1 549,8 | 1280×768 | splněno |
+| regular | A zima, večer, kabina | 32,27 | 26,63 | 38,08 | 66,14 | 5 982,7 / 1 549,8 | 1600×960 | splněno |
+| regular | A zima, večer, řidič | 31,45 | 26,33 | 37,80 | 64,50 | 5 980,8 / 1 549,8 | 1280×768 | splněno |
+| regular | B vánoční mód, den, nadhled | 35,47 | 29,41 | 40,84 | 65,49 | 5 967,1 / 1 549,8 | 1280×768 | splněno |
+| regular | B vánoční mód, den, kabina | 33,40 | 28,81 | 66,94 | 223,01 | 5 814,3 / 1 549,8 | 1600×960 | splněno |
+| regular | B vánoční mód, den, řidič | 34,38 | 28,24 | 39,77 | 64,76 | 5 950,6 / 1 549,8 | 1280×768 | splněno |
+| regular | B vánoční mód, večer, nadhled | 36,25 | 29,98 | 41,14 | 65,55 | 5 986,9 / 1 549,8 | 1280×768 | splněno |
+| regular | B vánoční mód, večer, kabina | 34,99 | 29,11 | 40,40 | 70,08 | 5 970,2 / 1 549,8 | 1600×960 | splněno |
+| regular | B vánoční mód, večer, řidič | 35,70 | 28,99 | 40,61 | 67,84 | 5 948,9 / 1 549,8 | 1280×768 | splněno |
+
+Rozdíl B − A (vánoční mód − zima), `regular`:
+
+| Pohled | Den: ΔP95 / Δprůměr | Večer: ΔP95 / Δprůměr |
+|---|---|---|
+| nadhled | +0,63 / +0,45 ms | +2,33 / +1,37 ms |
+| kabina | +1,44 / +2,16 ms | +2,72 / +2,48 ms |
+| řidič | +3,23 / +1,90 ms | +4,26 / +2,66 ms |
+
+Závěr vůči limitu: nejvyšší P95 ve vánočním módu je 36,25 ms (večer, nadhled), rezerva 3,75 ms. Limit P95 ≤ 40 ms je splněn ve všech šesti případech B. Největší přírůstek P95 proti zimě je 4,26 ms (řidič, večer); nejvyšší jednotlivý snímek 223 ms (B, den, kabina) je jediný a P99 toho případu je 66,9 ms, takže jde o ojedinělý výkyv, ne o trvalé zpomalení. Jeden běh na profil, nebylo opakováno měření, takže rozdíly kolem 1 ms nelze od šumu odlišit; přírůstky 3–4 ms v řidičském pohledu jsou z jediného běhu.

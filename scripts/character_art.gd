@@ -4,7 +4,8 @@ extends RefCounted
 const KINDS := ["", "person", "cat", "dog", "turtle", "deer", "rabbit"]
 
 
-static func draw_character(canvas, kind: String, tint: Color) -> void:
+## `christmas` puts a red cap with a white pom-pom on a person (animals stay as they are).
+static func draw_character(canvas, kind: String, tint: Color, christmas := false) -> void:
 	canvas.draw_circle(Vector2(2, 8), 14, Color(0, 0, 0, 0.14))
 	match kind:
 		"rabbit":
@@ -24,6 +25,7 @@ static func draw_character(canvas, kind: String, tint: Color) -> void:
 			canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, Color("80573c"), 5, true)
 			_eyes(canvas, -9, 4)
 			canvas.draw_arc(Vector2(0, -7), 3, 0, PI, 10, Color("a16c54"), 1.2, true)
+			if christmas: _santa_cap(canvas)
 		"cat":
 			var coat := Color("c89462")
 			canvas.draw_arc(Vector2(11, 7), 9, -PI * 0.7, PI * 0.65, 20, coat, 5, true)
@@ -77,6 +79,16 @@ static func draw_character(canvas, kind: String, tint: Color) -> void:
 			canvas.draw_circle(Vector2(9, -10), 1.5, Color("4d423b"))
 			canvas.draw_circle(Vector2(18, -3), 2, Color("604b3e"))
 			for spot in [Vector2(-6, 6), Vector2(0, 4), Vector2(2, 10)]: canvas.draw_circle(spot, 2, Color("f3ddbb"))
+
+
+## A red cap over the head (its dome covers the hair and stops above the eyes), with a
+## white brim and a white pom-pom on top.
+static func _santa_cap(canvas) -> void:
+	var dome := PackedVector2Array()
+	for i in 13: dome.append(Vector2(0, -10) + Vector2.from_angle(PI + i * PI / 12.0) * 11.8)
+	canvas.draw_colored_polygon(dome, Color("c8322b"))
+	_box(canvas, Rect2(-12.6, -14, 25.2, 3.4), Color("f7f3ee"), 2)
+	canvas.draw_circle(Vector2(0, -22.5), 3.4, Color("ffffff"))
 
 
 static func _eyes(canvas, y: float, spacing: float) -> void:

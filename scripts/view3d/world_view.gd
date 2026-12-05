@@ -8,6 +8,12 @@ const BridgeProfile := preload("res://scripts/bridge_profile.gd")
 const RoadSurface := preload("res://scripts/view3d/road_surface.gd")
 const ForestRoad := preload("res://scripts/forest_road.gd")
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
+const ChimneySmoke := preload("res://scripts/view3d/chimney_smoke.gd")
+const SmokeVariants := preload("res://scripts/smoke_variants.gd")
+var chimney_smoke := ChimneySmoke.new()
+var chimney_tops := {}  # House instance id -> 3D point of its chimney top. Set by the scenery; cached chunks keep it, so it is not cleared on rebuild (ids are unique).
+var _smoke_chimneys: Array = []
+var _smoke_locomotives: Array = []
 ## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
 var christmas := false
 var infrastructure := Infrastructure.new()
@@ -297,6 +303,7 @@ func _ready() -> void:
 	camera.fov = 65
 	add_child(camera)
 	camera.make_current()
+	chimney_smoke.build(self, DETAIL_RANGE)
 
 
 ## `tinted` materials multiply their colour with the per-instance colour of a
@@ -343,7 +350,7 @@ func paint_walls(node: MeshInstance3D, foot := 0.2, eaves := 0.1) -> MeshInstanc
 
 ## A Christmas decoration is its own node in the static world: merging would lose its
 ## distance detail, and it is hidden far away with the other small details.
-func add_christmas_decor(mesh: Mesh, at: Transform3D) -> void:
+func add_christmas_decor(mesh: Mesh, at: Transform3D) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	node.transform = at
@@ -352,6 +359,47 @@ func add_christmas_decor(mesh: Mesh, at: Transform3D) -> void:
 	node.set_meta("christmas", true)
 	node.visibility_range_end = detail_range
 	static_root.add_child(node)
+	return node
+
+
+## A Christmas snowman stands on its own node, so a tap can lean it (see `wobble_snowman`).
+func add_snowman(at: Transform3D) -> void:
+	add_christmas_decor(ChristmasModels.snowman(), at).set_meta("snowman", true)
+
+
+## The snowman a ray from the camera passes near its body, or null. Its body is a column
+## about 0.9 units tall above its feet.
+func snowman_at(origin: Vector3, direction: Vector3) -> Node3D:
+	for node in static_root.get_children():
+		if not node.has_meta("snowman") or not node.visible: continue
+		var offset: Vector3 = node.global_position + Vector3(0, 0.45, 0) - origin
+		var along := offset.dot(direction)
+		if along > 0.0 and (offset - direction * along).length() <= 0.3: return node
+	return null
+
+
+## Leans a snowman round its feet once. The tilt is live state, not part of a rebuild.
+func wobble_snowman(node: Node3D) -> void:
+	var tween := node.create_tween()
+	tween.tween_method(func(t: float) -> void: node.rotation.z = sin(t * TAU * 2.0) * (1.0 - t) * 0.1, 0.0, 1.0, 1.1)
+
+
+## The live part of the chimney and locomotive smoke: called every frame by the 3D controller.
+## Occupied house chimneys come from Christmas mode (`all_seasons` for benchmarks);
+## locomotives puff year-round when a styled smoke variant is active.
+func update_live(delta: float, paused: bool) -> void:
+	_smoke_chimneys.clear()
+	_smoke_locomotives.clear()
+	if source != null:
+		# The experiment's `all_seasons` shows the smoke of occupied houses in every season (renders and benchmarks only).
+		if christmas or SmokeVariants.all_seasons:
+			for chimney in source.read_chimneys():
+				if chimney_tops.has(chimney.key): _smoke_chimneys.append({"key": chimney.key, "at": chimney_tops[chimney.key]})
+		if SmokeVariants.is_variant():
+			for loco in source.read_locomotives():
+				if models.has(loco.key):
+					_smoke_locomotives.append({"key": loco.key, "at": models[loco.key].transform * Vector3(0.4, 1.31, 0.0), "speed": loco.speed})
+	chimney_smoke.update(delta, _smoke_chimneys, paused, camera.global_position, _smoke_locomotives)
 
 
 func box(parent: Node3D, size: Vector3, at: Vector3, color: Color) -> MeshInstance3D:
@@ -1727,6 +1775,7 @@ func _sync_environment() -> void:
 	_environment_set = true
 	_environment_evening = source.evening
 	ChristmasModels.set_evening(source.evening)
+	chimney_smoke.set_evening(source.evening)
 	_environment_weather = source.weather
 	_environment_soft = soft_daylight
 	var dusk := source.evening
@@ -1991,6 +2040,7 @@ func _sync_payloads() -> void:
 			# changes; static cargo and figures skip them on every other frame.
 			var style := pose.kind + pose.color.to_html()
 			if pose.kind in ["person", "rabbit"]: style += ":lod" if lod_on else ":legacy"
+			if christmas and pose.kind == "person" and lod_on: style += ":xmas"
 			if not pose.produce.is_empty(): style += ":" + pose.produce
 			if not pose.wish.is_empty(): style += ":wish" + pose.wish
 			if christmas and pose.kind == "crate": style += ":xmas"

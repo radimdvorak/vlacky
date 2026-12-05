@@ -5,6 +5,8 @@ const AudioSettings := preload("res://scripts/audio_settings.gd")
 ## Na uzavřeném okruhu jezdí pořád dokola.
 
 signal puff(pos: Vector2)
+## Sent when a standing train starts moving again (not while it drives on).
+signal departed
 
 const CAR_SPACING := 64.0
 const MAX_SPEED := 150.0
@@ -18,6 +20,7 @@ const STATION_WAIT_SECONDS := 10.0
 const ROUTE_REACH := 250.0
 const RailNetwork := preload("res://scripts/rail_network.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
+const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 
 var track  # Track (bez typu, ať se skripty navzájem necyklí)
 var color := Color.RED
@@ -136,10 +139,12 @@ func honk(direction := 0.0) -> void:
 
 
 func set_stopped(value: bool) -> void:
+	var was_standing := stopped
 	_clear_station_wait()
 	stopped = value
 	if stopped:
 		_speed = 0.0
+	if was_standing and not value: departed.emit()
 	if not cars.is_empty():
 		cars[0].stopped = stopped or editing
 		cars[0].queue_redraw()
@@ -418,8 +423,8 @@ func _run_process(delta: float) -> void:
 			arrive_at_end()
 	_place_cars()
 
-	# pára z komína, víc když jede rychle
-	if _speed > 30.0:
+	# pára z komína, víc když jede rychle (u variant A/B/C ji kreslí sdílený pool ve smoke.gd i 3D)
+	if not SmokeVariants.is_variant() and _speed > 30.0:
 		_puff_timer -= delta * _speed / MAX_SPEED
 		if _puff_timer <= 0.0:
 			_puff_timer = 0.28

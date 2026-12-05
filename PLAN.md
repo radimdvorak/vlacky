@@ -81,12 +81,13 @@ Postupně, každý krok vyzkoušet před dalším:
 
 Volitelná sváteční vrstva navázaná na roční období a kalendář, bez změny herních pravidel a bez zatížení čitelnosti kolejí či výkonu na tabletu (sdílené modely a vrstvy ve 2D i 3D, ověřit v obou pohledech a při Večeru).
 
-1. **Vyzkoušet Advent / Vánoce s dítětem:** připlutí tlačítka hvězdičky a vánoční dekorace na tabletu (výkon na Galaxy Tab A7 je změřený v limitu P95 ≤ 40 ms: [work/christmas-a7-perf.md](work/christmas-a7-perf.md)).
-2. **Další vánoční drobnosti (po vyzkoušení na tabletu):** sněhulák s jemnou reakcí na dotyk, věneček na čele lokomotivy, čepičky u části postaviček, pomalý kouř z komínků obydlených domků, jemné cinknutí / rolničky k *Sněhovým zvonkům*.
+1. **Vyzkoušet Advent / Vánoce s dítětem:** připlutí tlačítka hvězdičky, vánoční dekorace, sněhuláka, čepičky a stylizovaný kouř na tabletu (výkon na Galaxy Tab A7 je změřený v limitu P95 ≤ 40 ms: [work/christmas-a7-perf.md](work/christmas-a7-perf.md), [work/chimney-smoke-experiment.md](work/chimney-smoke-experiment.md)).
+2. **Věneček na čele lokomotivy (po vyzkoušení na tabletu).**
 3. **Další období roku (později):**
    - **Jaro / Velikonoce:** barevná vajíčka u keřů a v zahradě (reakce na dotyk), rozkvetlé stromy, pampelišky, mašlička/košíček u králíčka.
    - **Léto / prázdniny:** slunečníky a deky u břehů jezer a mol, vlaječkové girlandy u stanic/hřiště, jahody/třešně v zahradě, večerní světlušky u lesa a vody.
    - **Podzim / sklizeň a lampiony:** dýně u domků a v zahradě (večer jemně svítící lucernička), papíroví draci, balíky slámy na polích, hromádky listí s reakcí na dotyk.
+
 ## Další připravené práce
 
 - **3D příprava a spolehlivost:** zkrátit pouze prokázané drahé fáze, ověřit dělení práce při přestavbě a první GPU snímek na tabletu. Dohlédnout na stínové masky při změně domků, terénu, sezóny a počasí; projekci masek na zvýšené objekty řešit jen při skutečné vizuální potřebě. [Příprava](work/3d-preparation.md), [stínové masky](work/3d-painted-tablet.md).

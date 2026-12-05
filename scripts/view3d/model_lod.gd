@@ -151,10 +151,12 @@ func clear() -> void:
 
 func mesh(kind: String, color: Color, lod: int) -> Dictionary:
 	if kind == "rabbit": color = Color.WHITE  # One fixed coat, independent of the person's colour.
-	var key := [kind, color, lod]
+	# A person wears the Christmas cap while the view shows Christmas: its own template per look.
+	var cap: bool = kind == "person" and view.christmas
+	var key := [kind, color, lod, cap]
 	if kind in ["person", "rabbit"]:
 		if not templates.has(key):
-			var model: Node3D = CharacterModels.new().build(view, kind, color, lod)
+			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, cap)
 			view.pack_meshes(model)
 			var part: MeshInstance3D = model.get_child(0)
 			templates[key] = {"mesh": part.mesh, "material": part.material_override}

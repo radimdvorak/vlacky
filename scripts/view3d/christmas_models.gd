@@ -11,7 +11,10 @@ const TRUNK_COLOR := Color("7a5a3f")
 const BAUBLE_COLORS := [Color("d9534f"), Color("f2c14e"), Color("5b9bd5"), Color("f6f0e6"), Color("e07a5f")]
 const RIBBON_COLOR := Color("c94a3e")
 const GOLD := Color("f2c14e")
+## The snowman is about 18 % smaller than its first model so it stays under the cottage door's height.
+const SNOWMAN_SCALE := 0.82
 const TIERS := [[0.12, 0.42, 0.36], [0.34, 0.66, 0.27], [0.56, 0.92, 0.19]]  # base, apex, radius (fractions of the height)
+const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
 
 static var _materials := {}
 static var _evening := false
@@ -26,6 +29,7 @@ static func solid(color: Color) -> StandardMaterial3D:
 		made.albedo_color = color
 		made.roughness = 0.75
 		made.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if ShadowCompatibility.detect(): ShadowCompatibility.configure_opaque(made)
 		_materials[key] = made
 	return _materials[key]
 
@@ -41,6 +45,7 @@ static func light(color: Color) -> StandardMaterial3D:
 		made.emission_enabled = true
 		made.emission = color
 		made.emission_energy_multiplier = 1.6 if _evening else 0.0
+		if ShadowCompatibility.detect(): ShadowCompatibility.configure_opaque(made)
 		_materials[key] = made
 	return _materials[key]
 
@@ -220,3 +225,120 @@ static func gift() -> ArrayMesh:
 static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
 	_tri(st, a, b, c)
 	_tri(st, a, c, d)
+
+
+## Vertex-coloured surface: every snowman part keeps its own colour in one mesh.
+static func painted() -> StandardMaterial3D:
+	var key := "painted"
+	if not _materials.has(key):
+		var made := StandardMaterial3D.new()
+		made.vertex_color_use_as_albedo = true
+		made.roughness = 0.85
+		made.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if ShadowCompatibility.detect(): ShadowCompatibility.configure_opaque(made)
+		_materials[key] = made
+	return _materials[key]
+
+
+static var _snowman: ArrayMesh
+static var _puff: ArrayMesh
+
+
+## A snowman on its feet (local origin), about 0.9 m tall: two snow balls and a head, a red scarf
+## with a little gold bell, coal eyes, a carrot nose and a dark top hat. One shared mesh, one draw
+## call; the whole body leans round its feet when it is tapped.
+static func snowman() -> ArrayMesh:
+	if _snowman != null: return _snowman
+	var snow := Color("f4f8fb")
+	# Every position and size below is scaled by SNOWMAN_SCALE about the ground point.
+	var k := SNOWMAN_SCALE
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_ball(st, Vector3(0, 0.2, 0) * k, 0.2 * k, snow)
+	_ball(st, Vector3(0, 0.5, 0) * k, 0.15 * k, snow)
+	_ball(st, Vector3(0, 0.72, 0) * k, 0.11 * k, snow)
+	_prism(st, Vector3(0, 0.6, 0) * k, Vector3(0, 0.64, 0) * k, 0.125 * k, RIBBON_COLOR)
+	_prism(st, Vector3(0.1, 0.56, 0.06) * k, Vector3(0.1, 0.5, 0.1) * k, 0.028 * k, GOLD)
+	for side in [-1.0, 1.0]: _ball(st, Vector3(side * 0.04, 0.745, 0.095) * k, 0.018 * k, Color("3b4248"))
+	_spike(st, Vector3(0, 0.73, 0.105) * k, Vector3(0, 0.725, 0.19) * k, 0.02 * k, Color("e8833a"))
+	_prism(st, Vector3(0, 0.82, 0) * k, Vector3(0, 0.83, 0) * k, 0.15 * k, Color("2d3440"))
+	_prism(st, Vector3(0, 0.83, 0) * k, Vector3(0, 0.95, 0) * k, 0.085 * k, Color("2d3440"))
+	st.generate_normals()
+	_snowman = st.commit()
+	_snowman.surface_set_material(0, painted())
+	return _snowman
+
+
+## A soft white cloud for the chimney smoke: four overlapping low-poly balls of uneven size in one
+## mesh (about 0.85 across at radius 1, scaled per puff). Its material is light and soft, not shaded hard.
+const PUFF_BLOBS := [[Vector3(0, 0, 0), 0.5], [Vector3(0.34, 0.06, 0.14), 0.36], [Vector3(-0.3, 0.08, -0.12), 0.34], [Vector3(0.06, 0.24, -0.22), 0.3]]
+
+static func puff() -> ArrayMesh:
+	if _puff != null: return _puff
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for blob in PUFF_BLOBS: _ball(st, blob[0], blob[1], Color.WHITE)
+	st.generate_normals()
+	_puff = st.commit()
+	_puff.surface_set_material(0, soft_white())
+	return _puff
+
+
+## Light and matt: rough, with almost no specular and a faint glow so the cloud stays soft in the evening.
+static func soft_white() -> StandardMaterial3D:
+	var key := "soft_white"
+	if not _materials.has(key):
+		var made := StandardMaterial3D.new()
+		made.albedo_color = Color("f4f7fb")
+		made.roughness = 1.0
+		made.metallic_specular = 0.0
+		made.cull_mode = BaseMaterial3D.CULL_DISABLED
+		made.emission_enabled = true
+		made.emission = Color("ffffff")
+		made.emission_energy_multiplier = 0.35
+		if ShadowCompatibility.detect(): ShadowCompatibility.configure_opaque(made)
+		_materials[key] = made
+	return _materials[key]
+
+
+## A sphere of low poly (8 sides, 4 rings) in one colour.
+static func _ball(st: SurfaceTool, centre: Vector3, radius: float, color: Color) -> void:
+	for r in 4:
+		var theta0 := PI * r / 4.0
+		var theta1 := PI * (r + 1) / 4.0
+		for i in SIDES:
+			var phi0 := TAU * i / SIDES
+			var phi1 := TAU * (i + 1) / SIDES
+			var a := centre + _on_sphere(radius, theta0, phi0)
+			var b := centre + _on_sphere(radius, theta1, phi0)
+			var c := centre + _on_sphere(radius, theta1, phi1)
+			var d := centre + _on_sphere(radius, theta0, phi1)
+			for v in [a, b, c, a, c, d]:
+				st.set_color(color)
+				st.add_vertex(v)
+
+
+static func _on_sphere(radius: float, theta: float, phi: float) -> Vector3:
+	return Vector3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi)) * radius
+
+
+## A short closed prism (a ring of SIDES sides with a flat top and bottom) in one colour.
+static func _prism(st: SurfaceTool, bottom: Vector3, top: Vector3, radius: float, color: Color) -> void:
+	for i in SIDES:
+		var a0 := bottom + Vector3(cos(TAU * i / SIDES), 0, sin(TAU * i / SIDES)) * radius
+		var a1 := bottom + Vector3(cos(TAU * (i + 1) / SIDES), 0, sin(TAU * (i + 1) / SIDES)) * radius
+		var b0 := a0 + top - bottom
+		var b1 := a1 + top - bottom
+		for v in [a0, a1, b1, a0, b1, b0, bottom, a1, a0, top, b0, b1]:
+			st.set_color(color)
+			st.add_vertex(v)
+
+
+## A small pointed cone (the carrot nose): a base ring of SIDES sides to one tip.
+static func _spike(st: SurfaceTool, base: Vector3, tip: Vector3, radius: float, color: Color) -> void:
+	for i in SIDES:
+		var a := base + Vector3(cos(TAU * i / SIDES), 0, sin(TAU * i / SIDES)) * radius
+		var b := base + Vector3(cos(TAU * (i + 1) / SIDES), 0, sin(TAU * (i + 1) / SIDES)) * radius
+		for v in [a, b, tip]:
+			st.set_color(color)
+			st.add_vertex(v)

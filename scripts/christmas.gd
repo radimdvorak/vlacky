@@ -14,3 +14,15 @@ static func month(override := 0) -> int:
 
 static func is_december(override := 0) -> bool:
 	return month(override) == DECEMBER
+
+
+## Where the snowman stands beside a feature, in the feature's own frame (Vector2.INF: none).
+## Beside a cottage it stands right of the front, clear of the door, the walls and the exit
+## where residents step out; beside a playground it stands past the fence on the right.
+const SNOWMAN_SPOTS := {"cottage": Vector2(66, 36), "playground": Vector2(226, 96)}
+## How close a tap must come to the snowman's feet, in the feature's frame.
+const SNOWMAN_TAP_RADIUS := 26.0
+
+
+static func snowman_spot(kind: String) -> Vector2:
+	return SNOWMAN_SPOTS.get(kind, Vector2.INF)

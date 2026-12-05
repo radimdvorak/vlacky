@@ -333,6 +333,7 @@ func _run() -> void:
 	await preload("res://tests/lamp_checks.gd").view(self, _check)
 	await preload("res://tests/walkway_crossing_view_checks.gd").run(self)
 	await preload("res://tests/christmas_view_checks.gd").run(self)
+	await preload("res://tests/smoke_variants_checks.gd").run(self)
 	await _finish()
 
 
