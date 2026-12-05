@@ -144,6 +144,7 @@ var _pier_routes_water_revision := -1
 var _road_drawing := false
 var grid_step := 120.0 # World units; capture tools may compare other spacings.
 var _aid_stroke_grid := false
+var _aid_grid_cursor := Vector2.ZERO
 var _aid_feature_grid := false
 var _aid_feature_magnet := false
 var _aid_hand_carry := false
@@ -1077,6 +1078,7 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		_aid_stroke_grid = _toolbar.grid_enabled and _tool != Toolbar.Action.ROAD_ERASE
 		_aid_raw_end = world_pos
 		_aid_raw_start = world_pos
+		if _aid_stroke_grid: _aid_grid_cursor = _grid_point(world_pos)
 		_roads_before = _roads.paths.duplicate()
 		_forest_before = _roads.forest.duplicate()
 		_signs_before = _roads.signs.duplicate(true)
@@ -1093,6 +1095,7 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 	if Toolbar.WALK_ACTIONS.has(_tool):
 		_walking_draw = true
 		_aid_stroke_grid = _toolbar.grid_enabled and _tool == Toolbar.Action.WALKWAY
+		if _aid_stroke_grid: _aid_grid_cursor = _grid_point(world_pos)
 		_aid_raw_end = world_pos
 		_aid_raw_start = world_pos
 		_walks_before = _walkways.paths.duplicate()
@@ -1923,6 +1926,14 @@ func _grid_connect_end(points: PackedVector2Array, target: Vector2) -> void:
 	_grid_append(points, target)
 
 
+## Avoid changing rows on small movements around a cell boundary.
+func _aid_grid_target(point: Vector2) -> Vector2:
+	var threshold := grid_step * 0.7 # Half a cell plus 20% hysteresis.
+	if absf(point.x - _aid_grid_cursor.x) > threshold: _aid_grid_cursor.x = roundf(point.x / grid_step) * grid_step
+	if absf(point.y - _aid_grid_cursor.y) > threshold: _aid_grid_cursor.y = roundf(point.y / grid_step) * grid_step
+	return _aid_grid_cursor
+
+
 func _update_road(point: Vector2) -> void:
 	if _tool == Toolbar.Action.ROAD_ERASE:
 		_roads.erase(_road_last, point, maxf(64, _screen_radius(24)))
@@ -1930,7 +1941,7 @@ func _update_road(point: Vector2) -> void:
 		return
 	_aid_raw_end = point
 	if _aid_stroke_grid:
-		_grid_append(_road_points, _grid_point(point))
+		_grid_append(_road_points, _aid_grid_target(point))
 		if _road_points.size() >= Roads.MAX_POINTS: _road_overflow = true
 	elif _road_points[-1].distance_to(point) >= 8:
 		if _road_points.size() >= Roads.MAX_POINTS: _road_overflow = true
@@ -2779,7 +2790,7 @@ func _update_walkway(point: Vector2) -> void:
 		return
 	_aid_raw_end = point
 	if _aid_stroke_grid:
-		if _walk_points.size() < Walkways.MAX_POINTS - 2: _grid_append(_walk_points, _grid_point(point))
+		if _walk_points.size() < Walkways.MAX_POINTS - 2: _grid_append(_walk_points, _aid_grid_target(point))
 	elif _walk_points[-1].distance_to(point) >= 8 and _walk_points.size() < Walkways.MAX_POINTS: _walk_points.append(point)
 	var info := _walk_snap_info(point)
 	var tied: Vector2 = info["point"] if info["snapped"] or not _aid_stroke_grid else _walk_points[-1]

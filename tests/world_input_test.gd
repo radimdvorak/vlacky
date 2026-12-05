@@ -91,6 +91,75 @@ func _grid_strokes() -> void:
 	_check(walk.size() > 3 and Array(walk).any(func(p): return p.x > 300 and p.x < 600 and absf(p.y - 240) < 1.0) and Array(walk).any(func(p): return p.y > 300 and p.y < 420 and absf(p.x - 720) < 1.0), "Grid footpath retains straight branches after smoothing")
 
 
+func _grid_road_preview() -> void:
+	var Action = Main.Toolbar.Action
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.WALKWAY)
+	_world._toolbar.grid_enabled = true
+	_world._begin_interaction(0, Vector2(327.5, 412.5))
+	for phase in range(1, 29):
+		_world._update_walkway(Vector2(327.5 + phase * 15.0, 412.5 + 30.0 * sin(phase * 0.17)))
+	_check(_world._walk_points.size() == 2 and _world._walk_points[0].y == 360 and _world._walk_points[-1].y == 360, "Footpath stays on one row around a grid boundary")
+	_world._update_walkway(Vector2(747.5, 490))
+	_check(_world._walk_points.size() == 3 and _world._walk_points[-1].y == 480, "Footpath can still turn to the next row")
+	_world._cancel_interaction()
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.ROAD)
+	_world._toolbar.grid_enabled = true
+	_world._begin_interaction(0, Vector2(327.5, 412.5))
+	for phase in range(1, 29):
+		_world._update_road(Vector2(327.5 + phase * 15.0, 412.5 + 30.0 * sin(phase * 0.17)))
+	_check(_world._road_points.size() == 2 and _world._road_points[0].y == 360 and _world._road_points[-1].y == 360, "Shallow movement around a grid boundary stays on one row")
+	_world._update_road(Vector2(747.5, 490))
+	_check(_world._road_points.size() == 3 and _world._road_points[-1].y == 480, "Intentional perpendicular turn still reaches the next row")
+	_check(_world._roads.preview_valid and not _world._roads.preview.is_empty(), "Turn has a valid preview")
+	var preview: PackedVector2Array = _world._roads.preview[0].duplicate()
+	_world._finish_road_stroke()
+	var max_error := 0.0
+	if _world._roads.paths.is_empty(): max_error = INF
+	else:
+		var committed: PackedVector2Array = _world._roads.paths[0]
+		for point in preview:
+			var nearest := INF
+			for i in committed.size() - 1:
+				nearest = minf(nearest, point.distance_to(Geometry2D.get_closest_point_to_segment(point, committed[i], committed[i + 1])))
+			max_error = maxf(max_error, nearest)
+	_check(max_error < 0.002, "Turn commit retains preview geometry within road coordinate rounding")
+	_world._clear_press()
+
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.ROAD)
+	_world._toolbar.grid_enabled = true
+	_world._begin_interaction(0, Vector2(240, 240))
+	_world._update_road(Vector2(720, 240))
+	_world._update_road(Vector2(720, 240))
+	_check(_world._roads.preview_valid, "Repeated road preview starts valid")
+	var building = Main.RailFeature.new()
+	building.kind = "cottage"
+	building.world = _world
+	building.position = Vector2(480, 240)
+	_world.add_child(building)
+	_world._features.append(building)
+	_world._update_road(Vector2(720, 240))
+	_check(not _world._roads.preview_valid and not _world._roads.blockers.is_empty(), "New obstacle invalidates the unchanged road preview")
+	building.position = Vector2(480, 500)
+	_world._update_road(Vector2(720, 240))
+	_check(_world._roads.preview_valid and _world._roads.blockers.is_empty(), "Moving an obstacle clears the invalid preview")
+	_world._cancel_interaction()
+
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._roads.replace([PackedVector2Array([Vector2(720, 100), Vector2(720, 500)])])
+	_world._select_tool(Action.ROAD)
+	_world._toolbar.grid_enabled = true
+	_world._begin_interaction(0, Vector2(360, 240))
+	_world._update_road(Vector2(700, 260))
+	var first: Array = _world._roads.join_marks.duplicate()
+	_world._update_road(Vector2(700, 280))
+	var second: Array = _world._roads.join_marks.duplicate()
+	_check(not first.is_empty() and not second.is_empty() and not first[0].is_equal_approx(second[0]), "Raw motion along a road updates the exact join inside a grid cell")
+	_world._cancel_interaction()
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -234,6 +303,7 @@ func _run() -> void:
 
 	# Audio běží ve vlastním vlákně; před rychlým ukončením testu necháme doběhnout stop.
 	await _grid_strokes()
+	await _grid_road_preview()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout
