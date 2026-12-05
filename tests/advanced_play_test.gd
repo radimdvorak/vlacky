@@ -8743,13 +8743,20 @@ func _sound_and_music() -> void:
 	_world._set_music(false)
 	_world._undo_last_track()
 	_check(not sound.enabled, "Scene undo preserves independent music preference")
+	_control_tap(Action.ENVIRONMENT, true)
+	await process_frame
+	var wide_panel: Rect2 = _world._toolbar._environment_panel.get_global_rect()
+	var wide_gap: float = wide_panel.end.y - _world._toolbar._buttons[Action.DAY].get_global_rect().end.y
+	_check(wide_gap >= 0.0 and wide_gap <= 12.0 * _world._toolbar._ui_scale, "Environment menu has no trailing empty row at desktop size")
+	_world._toolbar.close_menus()
 	root.size = Vector2i(320, 360)
 	await process_frame
 	await process_frame
 	_control_tap(Action.ENVIRONMENT, true)
 	await process_frame
 	var panel: Rect2 = _world._toolbar._environment_panel.get_global_rect()
-	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel) and _world._toolbar._environment_rows.size() == 3, "Environment fits narrow viewport with music moved to upper HUD")
+	var compact_gap: float = panel.end.y - _world._toolbar._buttons[Action.DAY].get_global_rect().end.y
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel) and _world._toolbar._environment_rows.size() == 3 and compact_gap >= 0.0 and compact_gap <= 12.0 * _world._toolbar._ui_scale, "Environment fits narrow viewport tightly with music moved to upper HUD")
 	_world._toolbar.close_menus()
 	_control_tap(Action.MUSIC, true)
 	_tap_music_control(false, true)

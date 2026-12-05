@@ -474,15 +474,14 @@ func _layout() -> void:
 	var hand_size := _fit_picker(_hand_panel, [HAND_MENU_ACTIONS.keys()], picker_margin * scale, picker_gap * scale)
 	var hand_anchor: Vector2 = _buttons[Action.HAND].get_global_rect().get_center()
 	_hand_panel.position = Vector2(clampf(hand_anchor.x - hand_size.x * 0.5, 12 * scale, viewport_width - hand_size.x - 12 * scale), _picker_top(hand_size.y, scale))
-	var environment_size := Vector2(232, 286) if compact else Vector2(312, 446)
-	environment_size *= scale
-	_environment_panel.size = environment_size
-	var environment_anchor: Vector2 = _buttons[Action.ENVIRONMENT].get_global_rect().get_center()
-	_environment_panel.position = Vector2(clampf(environment_anchor.x - environment_size.x * 0.5, 8 * scale, viewport_width - environment_size.x - 8 * scale), clampf(viewport_size.y + _panel.offset_top - environment_size.y - 8 * scale, 8 * scale, maxf(8 * scale, viewport_size.y - environment_size.y - 8 * scale)))
 	_environment_panel.get_theme_stylebox("panel").set_content_margin_all(8 * scale)
 	for row in _environment_rows: row.add_theme_constant_override("h_separation", roundi(6 * scale))
 	for label in _environment_labels: label.add_theme_font_size_override("font_size", roundi((12 if compact else 16) * scale))
 	_environment_panel.get_child(0).add_theme_constant_override("separation", roundi((2 if compact else 4) * scale))
+	var environment_size := _environment_panel.get_combined_minimum_size()
+	_environment_panel.size = environment_size
+	var environment_anchor: Vector2 = _buttons[Action.ENVIRONMENT].get_global_rect().get_center()
+	_environment_panel.position = Vector2(clampf(environment_anchor.x - environment_size.x * 0.5, 8 * scale, viewport_width - environment_size.x - 8 * scale), clampf(viewport_size.y + _panel.offset_top - environment_size.y - 8 * scale, 8 * scale, maxf(8 * scale, viewport_size.y - environment_size.y - 8 * scale)))
 	_play_notice.add_theme_font_size_override("font_size", roundi(18 * _ui_scale))
 	_performance_label.add_theme_font_size_override("font_size", roundi(15 * _ui_scale))
 	# A dim plate keeps the numbers readable on grass, snow and sky alike.

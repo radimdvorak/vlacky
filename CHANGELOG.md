@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Menu prostředí už pod volbou světla nemá zbytečný prázdný prostor.
+
 ## [0.28.0] – 2026-12-05
 
 Vánoční mód s ozdobami a sněhulákem, hudba podle ročních období s nastavením zvuku, měkčí kouř i pára a opravy silnic.
