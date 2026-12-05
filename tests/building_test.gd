@@ -690,6 +690,7 @@ func _run() -> void:
 	await _magnet_houses()
 	await _hand_magnet_houses()
 	await _plot_lamp_aids()
+	await _plot_review_fixes()
 	_road_preview_bridge_cache()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
@@ -921,6 +922,146 @@ func _plot_lamp_aids() -> void:
 	_check(free_lamp.place_near(socket_at + Vector2(-4, 2), false, {}, true) and free_lamp.host == yard, "A playground socket keeps priority over the Grid node")
 	free_lamp.place_near(Vector2(505, 505), false, {}, true)
 	_check(free_lamp.host == null and free_lamp.position.is_equal_approx(Vector2(480, 480)) and is_zero_approx(free_lamp.rotation), "A lamp away from routes lands on a world grid node")
+
+
+func _plot_review_fixes() -> void:
+	# Review of e646bf0: plot and bus terminal collisions, a tunnel under a large footprint, a grid step
+	# beside a footpath, the marker at a house edge, and a lamp lock that holds only inside release reach.
+	var gap: float = Main.BuildingAids.GAP
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([])
+	await process_frame
+	var toolbar = _world._toolbar
+	toolbar.magnet_enabled = false
+	toolbar.grid_enabled = true
+
+	# Gardens and playgrounds on grid nodes refuse each other in both directions. Each press starts on clear
+	# ground (a press on a yard would pick that yard up), and the pointer then moves onto the clash.
+	_world._select_tool(Action.GARDEN)
+	_world._begin_feature(Vector2(600, 600))
+	_world._finish_feature()
+	_check(_world._features[-1].kind == "garden" and _world._features[-1].position.is_equal_approx(Vector2(600, 600)), "A garden commits on its grid node")
+	_world._select_tool(Action.GARDEN)
+	_world._begin_feature(Vector2(1400, 600))
+	_world._update_feature(Vector2(720, 600))
+	_check(not _world._feature_valid, "A grid garden overlapping another garden is refused")
+	_world._cancel_feature()
+	_world._select_tool(Action.PLAYGROUND)
+	_world._begin_feature(Vector2(1400, 900))
+	_world._update_feature(Vector2(720, 600))
+	_check(not _world._feature_valid, "A grid playground overlapping a garden is refused")
+	_world._update_feature(Vector2(960, 600))
+	_check(_world._feature_valid, "A grid playground clear of the garden is accepted")
+	_world._finish_feature()
+	_check(_world._features[-1].kind == "playground" and _world._features[-1].position.is_equal_approx(Vector2(960, 600)), "A playground commits clear of the garden")
+	_world._select_tool(Action.GARDEN)
+	_world._begin_feature(Vector2(1400, 900))
+	_world._update_feature(Vector2(1080, 600))
+	_check(not _world._feature_valid, "A grid garden overlapping a playground is refused")
+	_world._cancel_feature()
+
+	# A bus terminal stand blocks a garden and a house that overlap it; clear spots stay valid.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([])
+	await process_frame
+	var terminal := Main.BusTerminal.new()
+	terminal.world = _world
+	terminal.position = Vector2(600, 600)
+	_world.add_child(terminal)
+	_world._features.append(terminal)
+	var yard := Main.Garden.new()
+	yard.world = _world
+	_world.add_child(yard)
+	yard.position = Vector2(700, 600)
+	_check(not Main.BuildingAids.plot_placement_valid(_world, yard), "A garden overlapping a bus terminal stand is refused")
+	yard.position = Vector2(1100, 600)
+	_check(Main.BuildingAids.plot_placement_valid(_world, yard), "A garden clear of the bus terminal stand is accepted")
+	var cottage := Main.RailFeature.new()
+	cottage.kind = "cottage"
+	cottage.world = _world
+	_world.add_child(cottage)
+	cottage.position = Vector2(600, 600)
+	_check(not Main.BuildingAids.house_placement_valid(_world, cottage), "A house overlapping a bus terminal stand is refused")
+	cottage.position = Vector2(1100, 600)
+	_check(Main.BuildingAids.house_placement_valid(_world, cottage), "A house clear of the bus terminal stand is accepted")
+
+	# A tunnel under a garden corner that lies beyond the old house reach from the garden's origin.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([])
+	await process_frame
+	var tunnel := Main.RailFeature.new()
+	tunnel.kind = "tunnel"
+	tunnel.world = _world
+	tunnel.position = Vector2(600, 600)
+	_world.add_child(tunnel)
+	_world._features.append(tunnel)
+	var under := Main.Garden.new()
+	under.world = _world
+	_world.add_child(under)
+	under.position = Vector2(380, 500)
+	var corner: Vector2 = under.placement_footprint().end
+	_check(under.position.distance_to(tunnel.position) > 220.0 and tunnel.covers(under.to_global(corner)), "The tunnel covers a garden corner beyond the old reach from the garden origin")
+	_check(not Main.BuildingAids.plot_placement_valid(_world, under), "A tunnel under a garden corner refuses the garden")
+	tunnel.position = Vector2(1400, 1400)
+	_check(Main.BuildingAids.plot_placement_valid(_world, under), "The same garden is accepted once the tunnel moves away")
+
+	# Grid with Magnet beside a footpath: a finger 20 units off its centre line keeps the grid step along it.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+	await process_frame
+	toolbar = _world._toolbar
+	toolbar.grid_enabled = true
+	toolbar.magnet_enabled = true
+	_world._select_tool(Action.GARDEN)
+	_world._begin_feature(Vector2(330, 380))
+	_check(_world._feature_preview.position.is_equal_approx(Vector2(340, 268)) and _world._aid_magnet_snap.get("kind") == "walkway", "Grid with Magnet keeps its footpath step with the finger 20 units off the footpath")
+	_world._cancel_feature()
+
+	# Garden beside a house: the marker runs a short line from the house wall to the garden's own edge.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([])
+	await process_frame
+	toolbar = _world._toolbar
+	toolbar.grid_enabled = false
+	toolbar.magnet_enabled = true
+	var cottage_at := Main.RailFeature.new()
+	cottage_at.kind = "cottage"
+	cottage_at.position = Vector2(600, 300)
+	cottage_at.world = _world
+	_world.add_child(cottage_at)
+	_world._features.append(cottage_at)
+	var probe := Main.Garden.new()
+	var garden_fp: Rect2 = probe.placement_footprint()
+	probe.free()
+	var house_fp: Rect2 = cottage_at.placement_footprint()
+	var beside := [
+		Vector2(600 + house_fp.get_center().x - garden_fp.get_center().x, 300 + house_fp.position.y - gap - garden_fp.end.y),
+		Vector2(600 + house_fp.position.x - gap - garden_fp.end.x, 300 + house_fp.get_center().y - garden_fp.get_center().y),
+		Vector2(600 + house_fp.end.x + gap - garden_fp.position.x, 300 + house_fp.get_center().y - garden_fp.get_center().y),
+	]
+	for origin: Vector2 in beside:
+		_world._select_tool(Action.GARDEN)
+		_world._begin_feature(origin + Vector2(8, 8))
+		var marker: Dictionary = _world._aid_magnet_snap
+		_check(not marker.is_empty() and marker.door.is_equal_approx(marker.edge + marker.outward * gap) and absf(marker.edge.distance_to(marker.door) - gap) < 0.01, "A garden beside a house marks a gap line from the wall to its own edge")
+		_world._cancel_feature()
+
+	# A lamp lock holds only inside release reach: a free footpath needs acquire reach, a held one keeps its side.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([PackedVector2Array([Vector2(100, 700), Vector2(900, 700)]), PackedVector2Array([Vector2(100, 200), Vector2(900, 200)])])
+	await process_frame
+	_check(Main.Lamp.snap_route(_world, Vector2(500, 305), true, {"kind": "walkway", "id": 0, "side": -1.0}).is_empty(), "A lamp lock on a distant footpath does not take a free footpath 105 units away")
+	_world._walkways.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)]), PackedVector2Array([Vector2(100, 200), Vector2(900, 200)])])
+	var held: Dictionary = Main.Lamp.snap_route(_world, Vector2(500, 290), true, {"kind": "walkway", "id": 0, "side": -1.0})
+	_check(held.get("id") == 0 and held.get("locked") == true, "A locked footpath inside release reach wins over a nearer free footpath")
+	var crossed: Dictionary = Main.Lamp.snap_route(_world, Vector2(500, 290), true, {"kind": "walkway", "id": 0, "side": 1.0})
+	_check(crossed.get("id") == 1 and crossed.get("locked") == false, "A lock is lost once the finger crosses to the other side of its footpath")
 
 
 func _grouped_toolbar() -> void:

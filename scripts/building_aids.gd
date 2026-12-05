@@ -14,7 +14,6 @@ const WALKWAY_PREF := 14.0
 const LOCK_BONUS := 20.0
 const TRACK_MARGIN := Track.BED_HALF + 4.0
 const STATION_MARGIN := 6.0
-const MAX_HOUSE_RADIUS := 70.0
 ## Houses whose centre lies this far from the finger are checked for a garden beside them.
 const HOUSE_SCAN_REACH := 320.0
 
@@ -62,11 +61,11 @@ static func house_placement_valid(world, node: Node2D, check_walkways := true, p
 		if _obbs_overlap(node_obb, s_obb): return false
 	for feature in world._features:
 		if feature == node or feature == world._feature_original or not feature.is_visible_in_tree(): continue
-		if feature.is_house():
+		if feature.is_house() or feature.kind in ["garden", "playground"]:
 			var f_xform: Transform2D = feature.get_global_transform() if feature.is_inside_tree() else feature.transform
 			var f_obb := _rect_obb(f_xform, feature.placement_footprint())
 			if _obbs_overlap(node_obb, f_obb): return false
-		elif feature.kind in ["parking", "fuel", "depot", "bus_stop"]:
+		elif feature.kind in ["parking", "fuel", "depot", "bus_stop", "bus_terminal"]:
 			var f_xform: Transform2D = feature.get_global_transform() if feature.is_inside_tree() else feature.transform
 			var f_obb := _rect_obb(f_xform, feature.BOUNDS)
 			if _obbs_overlap(node_obb, f_obb): return false
@@ -76,8 +75,9 @@ static func house_placement_valid(world, node: Node2D, check_walkways := true, p
 			var l_obb := _rect_obb(l_xform, feature.FOOT)
 			if _obbs_overlap(node_obb, l_obb): return false
 		elif feature.kind == "tunnel":
-			var reach: float = feature.half_length + MAX_HOUSE_RADIUS + feature.HILL_HALF_WIDTH
-			if node.position.distance_squared_to(feature.position) <= reach * reach:
+			# The reach is the footprint's own radius: a garden or playground reaches ~200 units from its origin.
+			var reach: float = feature.half_length + feature.HILL_HALF_WIDTH + node_obb.ext.length()
+			if node_obb.center.distance_squared_to(feature.global_position) <= reach * reach:
 				var corners := [bounds.get_center(), bounds.position, Vector2(bounds.end.x, bounds.position.y), bounds.end, Vector2(bounds.position.x, bounds.end.y)]
 				for pt in corners:
 					if feature.covers(node.to_global(pt)): return false
@@ -223,18 +223,21 @@ static func _plot_candidate(world, preview: Node2D, option: Dictionary, use_grid
 			var s_tangent: Vector2 = sampled.tangent
 			var s_outward: Vector2 = Vector2(-s_tangent.y, s_tangent.x) * float(cand.side)
 			var s_pos: Vector2 = sampled.anchor + s_outward * margin
-			if s_pos.distance_to(raw_pos) <= MAX_GRID_SHIFT:
+			# The grid may move the centre half a step along the footpath. Its reach is the continuous one plus that
+			# half step, so a grid point is accepted wherever the continuous snap would be.
+			var grid_reach := margin + END_OVERSHOOT + grid_step * 0.5 + 1.0
+			if s_pos.distance_to(raw_pos) <= grid_reach:
 				preview.position = s_pos
 				preview.rotation = wrapf((-s_outward).angle() - PI * 0.5, -PI, PI)
 				if plot_placement_valid(world, preview):
-					return _plot_result(preview, {"kind": cand.kind, "id": cand.id, "seg_id": sampled.seg_id, "side": cand.side, "anchor": sampled.anchor}, sampled.anchor, sampled.anchor + s_outward * surface_half, s_tangent, s_outward)
+					return _plot_result(preview, {"kind": cand.kind, "id": cand.id, "seg_id": sampled.seg_id, "side": cand.side, "anchor": sampled.anchor}, sampled.anchor, sampled.anchor + s_outward * surface_half, s_tangent, s_outward, _gate(preview))
 	var outward: Vector2 = cand.ortho * cand.side
 	var pos: Vector2 = cand.closest + outward * margin
 	if pos.distance_to(raw_pos) > margin + END_OVERSHOOT: return {}
 	preview.position = pos
 	preview.rotation = wrapf((-outward).angle() - PI * 0.5, -PI, PI)
 	if not plot_placement_valid(world, preview): return {}
-	return _plot_result(preview, {"kind": cand.kind, "id": cand.id, "seg_id": cand.seg_id, "side": cand.side, "anchor": cand.closest}, cand.closest, cand.closest + outward * surface_half, cand.tangent, outward)
+	return _plot_result(preview, {"kind": cand.kind, "id": cand.id, "seg_id": cand.seg_id, "side": cand.side, "anchor": cand.closest}, cand.closest, cand.closest + outward * surface_half, cand.tangent, outward, _gate(preview))
 
 
 static func _plot_house_candidate(world, preview: Node2D, house: Node2D, edge: int) -> Dictionary:
@@ -242,7 +245,7 @@ static func _plot_house_candidate(world, preview: Node2D, house: Node2D, edge: i
 	preview.position = pose.position
 	preview.rotation = pose.rotation
 	if not plot_placement_valid(world, preview): return {}
-	return _plot_result(preview, {"kind": "house", "id": house.get_instance_id(), "side": edge, "anchor": pose.contact}, pose.contact, pose.contact, pose.tangent, pose.outward)
+	return _plot_result(preview, {"kind": "house", "id": house.get_instance_id(), "side": edge, "anchor": pose.contact}, pose.contact, pose.contact, pose.tangent, pose.outward, pose.contact + pose.outward * GAP)
 
 
 ## Houses within reach of the finger with each free edge (behind, left, right) as an option.
@@ -294,16 +297,21 @@ static func _house_edge_pose(house: Node2D, garden_fp: Rect2, edge: int) -> Dict
 	}
 
 
-## The result of a plot snapped to a route or house; its gate lies on the front (+y) edge.
-static func _plot_result(preview: Node2D, lock: Dictionary, anchor: Vector2, edge: Vector2, tangent: Vector2, outward: Vector2) -> Dictionary:
-	var gate: Vector2 = preview.to_global(Vector2(0, preview.placement_footprint().end.y))
+## The garden's gate: the centre of its front (+y) edge, which faces its footpath.
+static func _gate(preview: Node2D) -> Vector2:
+	return preview.to_global(Vector2(0, preview.placement_footprint().end.y))
+
+
+## The result of a plot snapped to a route or house. `door` is the point the marker's line runs to:
+## the gate for a footpath, and the garden's own edge next to the house wall.
+static func _plot_result(preview: Node2D, lock: Dictionary, anchor: Vector2, edge: Vector2, tangent: Vector2, outward: Vector2, door: Vector2) -> Dictionary:
 	return {
 		"valid": true,
 		"snapped": true,
 		"position": preview.position,
 		"rotation": preview.rotation,
 		"lock": lock,
-		"marker": {"anchor": anchor, "edge": edge, "door": gate, "tangent": tangent, "outward": outward, "kind": lock.kind},
+		"marker": {"anchor": anchor, "edge": edge, "door": door, "tangent": tangent, "outward": outward, "kind": lock.kind},
 	}
 
 

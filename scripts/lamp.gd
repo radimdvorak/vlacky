@@ -29,10 +29,12 @@ func house_hit(point: Vector2) -> bool:
 func rebind(_tracks: Array) -> void: pass
 
 ## The closest road, track or footpath within `reach`. `offset` is measured along the route
-## and `margin` is the lamp's distance from its centre line.
-static func nearest_route(owner, point: Vector2, reach := REACH) -> Dictionary:
+## and `margin` is the lamp's distance from its centre line. With `only` set, just that route
+## (its `kind` and `id`) is considered.
+static func nearest_route(owner, point: Vector2, reach := REACH, only := {}) -> Dictionary:
 	var result := {}
 	for index in owner._roads.network.curves.size():
+		if _other_route(only, "road", index): continue
 		var curve: Curve2D = owner._roads.network.curves[index]
 		if curve.point_count < 2: continue
 		var at: float = curve.get_closest_offset(point)
@@ -41,6 +43,7 @@ static func nearest_route(owner, point: Vector2, reach := REACH) -> Dictionary:
 			reach = distance
 			result = {"kind": "road", "id": index, "curve": curve, "offset": at, "margin": ROAD_MARGIN}
 	for index in owner._tracks.size():
+		if _other_route(only, "track", index): continue
 		var track = owner._tracks[index]
 		var curve: Curve2D = track.curve
 		if track.global_transform != Transform2D.IDENTITY:
@@ -52,22 +55,28 @@ static func nearest_route(owner, point: Vector2, reach := REACH) -> Dictionary:
 		if distance < reach:
 			reach = distance
 			result = {"kind": "track", "id": index, "curve": curve, "offset": at, "margin": TRACK_MARGIN}
-	var footpath := _nearest_walkway(owner, point, reach)
+	var footpath := _nearest_walkway(owner, point, reach, only)
 	if not footpath.is_empty(): result = footpath
 	return result
 
 
-static func _nearest_walkway(owner, point: Vector2, reach: float) -> Dictionary:
+static func _other_route(only: Dictionary, kind: String, id: int) -> bool:
+	return not only.is_empty() and (only.kind != kind or only.id != id)
+
+
+static func _nearest_walkway(owner, point: Vector2, reach: float, only: Dictionary) -> Dictionary:
 	var walkways = owner._walkways
 	var result := {}
 	for id in walkways.candidates(point - Vector2.ONE * reach, point + Vector2.ONE * reach):
+		var path_id: int = walkways._segment_paths[id]
+		if _other_route(only, "walkway", path_id): continue
 		var a: Vector2 = walkways._segment_points[id * 2]
 		var b: Vector2 = walkways._segment_points[id * 2 + 1]
 		var closest := Geometry2D.get_closest_point_to_segment(point, a, b)
 		var distance := closest.distance_to(point)
 		if distance >= reach: continue
 		reach = distance
-		result = {"kind": "walkway", "id": walkways._segment_paths[id], "offset": walkways._segment_starts[id] + a.distance_to(closest), "margin": WALKWAY_MARGIN}
+		result = {"kind": "walkway", "id": path_id, "offset": walkways._segment_starts[id] + a.distance_to(closest), "margin": WALKWAY_MARGIN}
 	return result
 
 
@@ -121,27 +130,34 @@ static func surface_half(kind: String) -> float:
 	return RoadArt.WIDTH * 0.5
 
 
-## The route for a lamp at `point`. With the magnet the reach is wider, and a route kept
-## by `lock` keeps its side while the finger stays near it. Adds the origin, normal, tangent
-## and the chosen `side` to the route.
+## The route for a lamp at `point`. With the magnet a free route needs ACQUIRE_REACH, while the route
+## kept by `lock` holds on to RELEASE_REACH for as long as the finger stays on its side. Adds the origin,
+## normal, tangent, `side` and `locked` to the route.
 static func snap_route(owner, point: Vector2, magnet := false, lock := {}) -> Dictionary:
-	var reach := REACH
-	if magnet: reach = BuildingAids.RELEASE_REACH if not lock.is_empty() else BuildingAids.ACQUIRE_REACH
-	var route := nearest_route(owner, point, reach)
+	var route := {}
+	if magnet and not lock.is_empty():
+		route = nearest_route(owner, point, BuildingAids.RELEASE_REACH, lock)
+		if not route.is_empty() and _side_of(owner, route, point) * float(lock.side) < -BuildingAids.SIDE_HYSTERESIS:
+			route = {}
+	var held := not route.is_empty()
+	if not held:
+		route = nearest_route(owner, point, BuildingAids.ACQUIRE_REACH if magnet else REACH)
 	if route.is_empty(): return route
 	var at := route_at(owner, route, route.offset)
 	var normal := Vector2(-at.x.y, at.x.x)
 	var signed_dist := normal.dot(point - at.origin)
-	var side := -1.0 if signed_dist < -2.0 else 1.0
-	route.locked = false
-	if magnet and not lock.is_empty() and lock.kind == route.kind and lock.id == route.id and signed_dist * float(lock.side) >= -BuildingAids.SIDE_HYSTERESIS:
-		side = float(lock.side)
-		route.locked = true
-	route.side = side
+	route.locked = held
+	route.side = float(lock.side) if held else (-1.0 if signed_dist < -2.0 else 1.0)
 	route.origin = at.origin
 	route.normal = normal
 	route.tangent = at.x
 	return route
+
+
+## Signed distance of `point` from the centre line of `route`; its sign tells the side.
+static func _side_of(owner, route: Dictionary, point: Vector2) -> float:
+	var at := route_at(owner, route, route.offset)
+	return Vector2(-at.x.y, at.x.x).dot(point - at.origin)
 
 ## A free socket of a playground near the point (or an occupied one, `free` false).
 static func socket_near(owner, point: Vector2, ignore: Array) -> Dictionary:
