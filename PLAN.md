@@ -101,6 +101,14 @@ Volitelná sváteční vrstva navázaná na roční období a kalendář, bez zm
 - **Android diagnostika:** ověřit zprávu Sentry, offline frontu, nativní pád a symboly; podle potřeby přidat klasifikaci ukončení kvůli paměti pomocí `ApplicationExitInfo`. Nezaměňovat nepřítomnost crash reportu za důkaz OOM. [Postup](work/crash-reporting.md).
 - **Pozvánky k hraní:** jemné propojené reakce okolí (zahradník mávne projíždějícímu vlaku, králíček reaguje na bedýnku, dítě na skluzavce zamává); případně houpnutí vagonu také ve 3D. Nesmí spouštět další úkoly ani více souběžných rušivých animací. Později střídavá výhybka s předností ručního ťuknutí a pozorovací režim „Nech to běžet“. Ověřit, že automatizace nepřebírá hru dítěti.
 
+## Stavební pomůcky
+
+- Vyzkoušet [experiment s Mřížkou a Magnetem](work/building-aids.md) s dítětem na malém telefonu a tabletu. Ověřit objevitelnost tlačítek, napojování cest, přichycení v zatáčkách a přesnost při různém zoomu.
+- Přichytávání zahrad a hřišť k chodníkům, zahrad k domům a lamp k silnicím nebo chodníkům. Pravidelné rozestupy lamp při tažení.
+- Krátké přístupové chodníčky od vchodů. Jednostranné a oboustranné chodníky podél silnic. U automatického prodlužování či spojování při výstavbě domů vyřešit vlastnictví geometrie, duplicity, křižovatky, ruční úpravy a Zpět/Znovu.
+- Venkovská silnice, vesnická ulice, městská ulice a alej. Pozemky, ploty, předzahrádky, návsi a náměstí.
+- Pozdější využití pěší infrastruktury postavičkami. Zvážit mřížku pro koleje a další objekty.
+
 ## Nápady bez pořadí
 
 - **Cestující v loďce:** váhy a výběr cíle podle délky plavby.
