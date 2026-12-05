@@ -103,7 +103,8 @@ Volitelná sváteční vrstva navázaná na roční období a kalendář, bez zm
 
 ## Stavební pomůcky
 
-- Vyzkoušet [experiment s Mřížkou a Magnetem](work/building-aids.md) s dítětem na malém telefonu a tabletu. Ověřit objevitelnost tlačítek, napojování cest, přichycení v zatáčkách a přesnost při různém zoomu. Na A7 rozdělit cenu náhledu silnice při dlouhém tahu v hustém světě a stejnou zátěž změřit na Moto G73.
+- Vyzkoušet [experiment s Mřížkou a Magnetem](work/building-aids.md) s dítětem na malém telefonu a tabletu. Ověřit objevitelnost tlačítek, napojování cest, přichycení v zatáčkách a přesnost při různém zoomu.
+- U silničního náhledu prověřit, kterou část přípravy mostních zábradlí lze sdílet mezi snímky při zachování výřezů u křižovatek. Porovnat kontrolu překážek při neplatném tahu u sítě a při delším tahu v otevřené krajině. Stejnou zátěž jako na A7 změřit na Moto G73.
 - Přichytávání zahrad a hřišť k chodníkům, zahrad k domům a lamp k silnicím nebo chodníkům. Pravidelné rozestupy lamp při tažení.
 - Krátké přístupové chodníčky od vchodů. Jednostranné a oboustranné chodníky podél silnic. U automatického prodlužování či spojování při výstavbě domů vyřešit vlastnictví geometrie, duplicity, křižovatky, ruční úpravy a Zpět/Znovu.
 - Venkovská silnice, vesnická ulice, městská ulice a alej. Pozemky, ploty, předzahrádky, návsi a náměstí.

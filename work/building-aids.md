@@ -86,7 +86,45 @@ Galaxy Tab A7 (SM-T500, Adreno 610, logický výřez 1280 × 768, zoom 0,8) doko
 | Dům s Magnetem | 32,2–33,4 | 21,5–23,0 | 2,13–2,18 |
 | Dům s oběma | 33,1–34,1 | 20,9–22,5 | 2,14–2,14 |
 
-Náhled domu měl v této scéně podobný náklad ve všech měřených režimech. Pomalý je už volný tah silnice a mřížka mu přidává práci. Další krok je rozdělit cenu plánování, kontrol a vykreslení silničního náhledu na A7. Měření samostatného chodníku, dlouhého tahu, Moto G73 a pohodlí při hraní s dítětem zůstávají otevřené. Benchmarkový balíček zůstal na Galaxy Tab A7 nainstalovaný.
+Náhled domu měl v této scéně podobný náklad ve všech měřených režimech. Pomalý je už volný tah silnice a mřížka mu přidává práci. Měření samostatného chodníku, dlouhého tahu, Moto G73 a pohodlí při hraní s dítětem zůstávají otevřené. Benchmarkový balíček zůstal na Galaxy Tab A7 nainstalovaný.
+
+### Rozpad silničního náhledu na Galaxy Tab A7
+
+Základ je `400f7cb` s dočasnou instrumentací v izolovaném benchmarku. Stejný dotyk prochází herním vstupem při běžném časování v syntetické scéně s 32 auty a 5 vlaky. Při zoomu 0,8 se opakuje vodorovný tah s mírným zvlněním a zrušením. Měření odděluje samotné pohyby prstu od přiložení, zrušení a snímků bez dotyku. Níže jsou rozsahy průměrů v ms na pohyb prstu ze tří opakování po 112 událostech u existující sítě. Vnořené úseky se započítávají jen jednou.
+
+| Fáze | Volný tah | Mřížka |
+| --- | ---: | ---: |
+| Vedení tahu a výpočet geometrie | 0,18–0,19 | 0,17–0,18 |
+| Hledání a výpočet napojení | 1,89–1,92 | 1,70–1,72 |
+| Vyhlazení a spojení křivek | < 0,01 | ≈ 0,02 |
+| Kontroly platnosti včetně zvýraznění překážek | 0,84–0,85 | 2,41–2,42 |
+| Obnova odvozené silniční sítě | 18,93–19,08 | 18,97–19,06 |
+| Z toho průběh mostů nad vodou | 12,05–12,11 | 12,05–12,09 |
+| Příprava 2D kresby silnic na CPU | 34,66–35,03 | 34,72–34,87 |
+| Z toho mostní zábradlí | 16,79–16,87 | 16,81–16,82 |
+
+P95 celého snímku při pohybu je 81,0–92,6 ms ve volném tahu a 110,8–114,9 ms s Mřížkou. P95 synchronního zpracování pohybu je 22,6–24,5 ms a 50,9–51,1 ms. U mřížky dosahuje samotné zvýraznění překážek při neplatném návrhu P95 25,7–25,8 ms. Na místě mimo existující síť stojí kontroly platnosti v jediném kontrolním běhu v průměru 17,7 ms volně a 20,6 ms s Mřížkou, převážně kvůli kontrole objektů podél nového úseku.
+
+Kontrolní běh se skrytou vrstvou silnic ukázal P95 celého snímku 51,1 ms volně a 74,2 ms s Mřížkou. Po vynechání obnovy náhledu klesl P95 vstupu na 3,6 ms a 32,2 ms. Oba zásahy sloužily k ověření příčiny v sondě. Čas přípravy kresby měří práci skriptu na CPU, přesný čas GPU sonda neměří.
+
+#### Opětovné použití vypočtených úseků mostů
+
+Mezi pohyby prstu lze znovu použít úseky mostu, když se shodují body téže silnice a vodní index od předchozího výpočtu zůstal stejný. Změněné a nově kreslené úseky se vyhodnocují běžným způsobem.
+
+| Čas při pohybu u sítě v ms | Volný tah před | Volný tah po | Mřížka před | Mřížka po |
+| --- | ---: | ---: | ---: | ---: |
+| Průměr výpočtu průběhu mostů | 12,05–12,11 | 0,07–0,08 | 12,05–12,09 | 0,07–0,08 |
+| Průměr celé obsluhy vstupu | 21,9–22,1 | 10,4–11,0 | 23,2–23,4 | 11,7–12,0 |
+| P95 celé obsluhy vstupu | 22,6–24,5 | 11,0–12,7 | 50,9–51,1 | 39,4–39,6 |
+| P95 celého snímku | 81,0–92,6 | 67,7–81,1 | 110,8–114,9 | 98,8–101,9 |
+
+Každý rozsah vychází ze tří opakování. Běhy před úpravou a po ní proběhly po celých sadách, pořadí režimů se uvnitř každé sady střídalo. Počet platných a zamítnutých náhledů, maximální počet bodů náhledu a počet kontrol objektů se shodovaly. Po úpravě nadále dominuje příprava 2D kresby silnic. Při mřížce u sítě navíc zůstávají špičky při zvýraznění překážek.
+
+V jednorázovém kontrolním běhu mimo síť klesl průměr obsluhy vstupu z 43,7 na 32,4 ms volně a z 45,0 na 33,4 ms s Mřížkou. P95 celého snímku v tomto běhu klesl ze 198,3 na 190,1 ms a ze 175,1 na 165,3 ms. U domu zůstal P95 vstupu napříč režimy kolem 2,2–2,3 ms. Ve volném provozu bez vstupu byl P95 snímku 33,9 ms před úpravou a 33,4 ms po ní.
+
+A7 měřil prototyp se stejnou podmínkou opětovného použití jako `1993779`. Produkční verze předává příznak náhledu přímo ve volání. Na Windows prošla všech 15 případů sondy s kontrolou shody proti plnému výpočtu. Testy pokrývají změnu vody včetně jejího náhledu, změny pořadí a geometrie silnic, neplatný náhled, zrušení, mazání a obnovení přes Zpět. Dvě gesta v Play končila na panelu pomůcek. Posun jejich puštění na mapu obnovil původní scénáře křižovatek a mostů se stejnými kontrolami.
+
+Po integraci prošel Play s 2 956 kontrolami a Full s 5 447 kontrolami v 11 sadách. Krátká stavební simulace se zapnutým profilem silnic prošla 10 kontrolami (seed 731, pět kroků). Vedoucí zkontroloval diff pracovníka a cesty invalidace pro změnu vody, náhled, mazání a Zpět bez potvrzené regrese. Samostatný pokus o review v Antigravity zastavila kvóta modelu Claude.
 
 ### Závěrečné ověření
 
