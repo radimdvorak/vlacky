@@ -46,7 +46,7 @@ signal pause_requested
 signal christmas_requested
 signal audio_settings_requested
 
-enum Action { NONE = -1, TRACK, TRAIN, STATION, ERASE, UNDO, BLOCKED, HOME, REPAIR, REDO, WAGON, PERSON, SWITCH, CROSSING, TUNNEL, BRIDGE, ANIMAL, EVENING, RESET, CONFIRM_RESET, CANCEL_RESET, PASSENGERS, CAT, DOG, TURTLE, DEER, LANDSCAPE, FOREST, FIELD, MEADOW, ENVIRONMENT, SPRING, SUMMER, AUTUMN, WINTER, DAY, AUTO_APPEARANCE, LIGHT_APPEARANCE, DARK_APPEARANCE, COTTAGE, TOWNHOUSE, FARM, SMALL_STATION, RAIL_TOOLS, STREAM, STREAM_ERASE, ROADS, ROAD, ROAD_ERASE, CAR, MUSIC_ON, MUSIC_OFF, WORLD, GENERATE, UPDATE, HAND, CINEMA, PAUSE, RESUME, BUS, BUS_STOP, WEATHER_CLEAR, RAIN, SNOW, FOG, MUSIC, BATTERY, VIEW, VIEW_MAP, VIEW_LANDSCAPE, VIEW_CAB, DIAGNOSTICS, SHADOWS_3D, PARKING, DEPOT, ROCKS, UPLOAD, VIEW_3D, BUS_TERMINAL, PLAYGROUND, LAMP, GARDEN, FOREST_ROAD, PERFORMANCE_INFO, WALKWAYS, WALKWAY, WALKWAY_ERASE, FUEL, LAKE, BOAT, PIER, POND, SIGNS, SIGN_MAIN, SIGN_STOP, SIGN_ERASE, WATER, PLACES, CHRISTMAS, AUDIO, GRID_AID, MAGNET_AID }
+enum Action { NONE = -1, TRACK, TRAIN, STATION, ERASE, UNDO, BLOCKED, HOME, REPAIR, REDO, WAGON, PERSON, SWITCH, CROSSING, TUNNEL, BRIDGE, ANIMAL, EVENING, RESET, CONFIRM_RESET, CANCEL_RESET, PASSENGERS, CAT, DOG, TURTLE, DEER, LANDSCAPE, FOREST, FIELD, MEADOW, ENVIRONMENT, SPRING, SUMMER, AUTUMN, WINTER, DAY, AUTO_APPEARANCE, LIGHT_APPEARANCE, DARK_APPEARANCE, COTTAGE, TOWNHOUSE, FARM, SMALL_STATION, RAIL_TOOLS, STREAM, STREAM_ERASE, ROADS, ROAD, ROAD_ERASE, CAR, MUSIC_ON, MUSIC_OFF, WORLD, GENERATE, UPDATE, HAND, CINEMA, PAUSE, RESUME, BUS, BUS_STOP, WEATHER_CLEAR, RAIN, SNOW, FOG, MUSIC, BATTERY, VIEW, VIEW_MAP, VIEW_LANDSCAPE, VIEW_CAB, DIAGNOSTICS, SHADOWS_3D, PARKING, DEPOT, ROCKS, UPLOAD, VIEW_3D, BUS_TERMINAL, PLAYGROUND, LAMP, GARDEN, FOREST_ROAD, PERFORMANCE_INFO, WALKWAYS, WALKWAY, WALKWAY_ERASE, FUEL, LAKE, BOAT, PIER, POND, SIGNS, SIGN_MAIN, SIGN_STOP, SIGN_ERASE, WATER, PLACES, CHRISTMAS, AUDIO, GRID_AID, MAGNET_AID, SIDEWALK_AID }
 const CHARACTER_ACTIONS := {Action.PERSON: "person", Action.CAT: "cat", Action.DOG: "dog", Action.TURTLE: "turtle", Action.DEER: "deer", Action.ANIMAL: "rabbit"}
 const LANDSCAPE_ACTIONS := {Action.FOREST: "forest", Action.FIELD: "field", Action.MEADOW: "meadow"}
 const WATER_ACTIONS := {Action.STREAM: "stream", Action.LAKE: "lake", Action.STREAM_ERASE: "stream_erase"}
@@ -87,7 +87,7 @@ const PARENT_ACTIONS := [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action
 const HAND_MENU_ACTIONS := {Action.CINEMA: "cinema"}
 ## Quick buttons in the top row: the 2D map and the last used 3D view.
 const VIEW_QUICK := [Action.VIEW_MAP, Action.VIEW_3D]
-const AID_ACTIONS := [Action.GRID_AID, Action.MAGNET_AID]
+const AID_ACTIONS := [Action.GRID_AID, Action.MAGNET_AID, Action.SIDEWALK_AID]
 ## Hlavní lišta ve čtyřech blocích: ovládání | doprava a cesty | svět a život | historie.
 const TOOLS := [Action.HAND, Action.RAIL_TOOLS, Action.ROADS, Action.SIGNS, Action.WATER, Action.WALKWAYS, Action.PASSENGERS, Action.PLACES, Action.LANDSCAPE, Action.ENVIRONMENT, Action.UNDO, Action.REDO]
 const ICON_ACTIONS := {
@@ -138,6 +138,8 @@ static func group_of(action: int) -> int:
 
 var grid_enabled := false
 var magnet_enabled := false
+## Footpaths beside a new road: 0 none, 1 on the right of the stroke, 2 on both sides.
+var sidewalk_mode := 0
 var hand_magnet_visible := false
 signal aids_changed
 
@@ -287,7 +289,7 @@ func _ready() -> void:
 		var button := ToolButton.new()
 		button.action = aid
 		button.icon_only = true
-		button.tooltip_text = "Mřížka" if aid == Action.GRID_AID else "Magnet"
+		button.tooltip_text = {Action.GRID_AID: "Mřížka", Action.MAGNET_AID: "Magnet", Action.SIDEWALK_AID: "Chodník u silnice"}[aid]
 		button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.focus_mode = Control.FOCUS_NONE
 		_aid_panel.add_child(button)
@@ -377,12 +379,13 @@ func _draw_transport_band() -> void:
 
 func _layout_aids() -> void:
 	var first := AID_ACTIONS.size()
-	var last := -1
+	var shown: Array = []
 	for slot in AID_ACTIONS.size():
-		if not _buttons[AID_ACTIONS[slot]].visible: continue
+		var candidate: ToolButton = _buttons[AID_ACTIONS[slot]]
+		if not candidate.visible: continue
 		first = mini(first, slot)
-		last = slot
-	if last < 0:
+		shown.append(candidate)
+	if shown.is_empty():
 		_aid_panel.hide()
 		return
 
@@ -400,9 +403,10 @@ func _layout_aids() -> void:
 		return
 	var stride := button_size + gap
 	var height := button_size + 2.0 * padding
-	var row_width := slot_count * stride - gap + 2.0 * padding
+	# The centred row is the Grid and Magnet pair. Shown aids take the next free slot, so a hidden one leaves no gap.
+	var row_width := 2.0 * stride - gap + 2.0 * padding
 	var left := clampf(history.get_center().x - row_width * 0.5, padding, viewport_width - padding - row_width)
-	var plate := Rect2(left + first * stride, bottom - height, (last - first) * stride + height, height)
+	var plate := Rect2(left + first * stride, bottom - height, (shown.size() - 1) * stride + height, height)
 	if _tool == Action.HAND:
 		# In short windows the drop target can be at the same height as the panel.
 		var drop_area: Rect2 = _remove.get_global_rect().grow(8.0 * _ui_scale)
@@ -410,9 +414,9 @@ func _layout_aids() -> void:
 			plate.position.x = minf(drop_area.end.x + gap, viewport_width - padding - plate.size.x)
 	_aid_panel.position = plate.position
 	_aid_panel.size = plate.size
-	for slot in range(first, last + 1):
-		var button: ToolButton = _buttons[AID_ACTIONS[slot]]
-		button.position = Vector2(padding + (slot - first) * stride, padding)
+	for index in shown.size():
+		var button: ToolButton = shown[index]
+		button.position = Vector2(padding + index * stride, padding)
 		button.size = Vector2.ONE * button_size
 		button.queue_redraw()
 	# The temporary zoom controls take precedence if there is only room for one.
@@ -724,6 +728,9 @@ func set_tool(tool: int) -> void:
 		_buttons[action].selected = action == _tool or (action == Action.EVENING and _evening)
 		if action == Action.GRID_AID: _buttons[action].selected = grid_enabled
 		if action == Action.MAGNET_AID: _buttons[action].selected = magnet_enabled
+		if action == Action.SIDEWALK_AID:
+			_buttons[action].selected = sidewalk_mode > 0
+			_buttons[action].sidewalk_mode = sidewalk_mode
 		if action == Action.PAUSE: _buttons[action].selected = _simulation_paused
 		if action == Action.VIEW_MAP: _buttons[action].selected = _view_mode == 0
 		if action == Action.VIEW_3D: _buttons[action].selected = _view_mode > 0
@@ -740,6 +747,7 @@ func set_tool(tool: int) -> void:
 	var aids_visible := _view_mode == 0 and not picker_open() and not reset_pending
 	_buttons[Action.GRID_AID].visible = aids_visible and (_tool in [Action.ROAD, Action.FOREST_ROAD, Action.WALKWAY] or HOUSE_ACTIONS.has(_tool) or PLOT_ACTIONS.has(_tool))
 	_buttons[Action.MAGNET_AID].visible = aids_visible and (HOUSE_ACTIONS.has(_tool) or PLOT_ACTIONS.has(_tool) or (_tool == Action.HAND and hand_magnet_visible))
+	_buttons[Action.SIDEWALK_AID].visible = aids_visible and _tool == Action.ROAD
 	_layout_aids()
 	for group in group_keys():
 		# The group button keeps its fixed category icon and lights up while its picker or one of its tools is in use.
@@ -1107,6 +1115,12 @@ func set_held(action: int) -> void:
 
 
 func activate(action: int) -> void:
+	if action == Action.SIDEWALK_AID:
+		# Cycles 0 → 1 → 2 → 0; a change of the aid is saved but is not an undo step.
+		sidewalk_mode = (sidewalk_mode + 1) % 3
+		set_tool(_tool)
+		aids_changed.emit()
+		return
 	if action == Action.GRID_AID or action == Action.MAGNET_AID:
 		if action == Action.GRID_AID: grid_enabled = not grid_enabled
 		else: magnet_enabled = not magnet_enabled
@@ -1227,6 +1241,8 @@ class ToolButton extends Button:
 	var ui_scale := 1.0
 	var dark := false
 	var icon_action := Action.NONE
+	## Footpath state drawn by the sidewalk aid (see Toolbar.sidewalk_mode).
+	var sidewalk_mode := 0
 
 
 	func _ready() -> void:
@@ -1234,6 +1250,31 @@ class ToolButton extends Button:
 		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
 			add_theme_stylebox_override(state, StyleBoxEmpty.new())
 
+
+	## Sidewalk aid in a 32 px unit box centred on the origin: the road is always the two edges and four centre dashes,
+	## footpaths (sand) appear only on the sides the mode asks for: 1 right, 2 both.
+	func _draw_sidewalk_aid(ink: Color) -> void:
+		var half_road := 11.0
+		var edge_x := 8.0
+		var edge_width := 2.8
+		for x in [-edge_x, edge_x]:
+			draw_line(Vector2(x, -half_road), Vector2(x, half_road), ink, edge_width, true)
+			draw_circle(Vector2(x, -half_road), edge_width * 0.5, ink)
+			draw_circle(Vector2(x, half_road), edge_width * 0.5, ink)
+		for y in [-7.2, -2.4, 2.4, 7.2]:
+			draw_line(Vector2(0, y - 1.6), Vector2(0, y + 1.6), ink, 2.0, true)
+		var walk := StyleBoxFlat.new()
+		walk.set_corner_radius_all(2)
+		walk.bg_color = Color("e0cda6")
+		if not dark:
+			# A light bar needs a darker rim to stand out from the cream button.
+			walk.set_border_width_all(1)
+			walk.border_color = Color("a88b58")
+		var sides: Array = []
+		if sidewalk_mode >= 1: sides.append(10.5)
+		if sidewalk_mode >= 2: sides.append(-15.5)
+		for x in sides:
+			draw_style_box(walk, Rect2(x, -half_road, 5.0, half_road * 2.0))
 
 	func _draw() -> void:
 		# Vlastní ikony a velké cíle; popisky pomáhají i při prvním zkoušení na PC.
@@ -1277,6 +1318,9 @@ class ToolButton extends Button:
 			Icons.draw_icon(self, ICON_ACTIONS[drawn_action], icon_rect, ink)
 		else:
 			match drawn_action:
+				Action.SIDEWALK_AID:
+					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 1.25)
+					_draw_sidewalk_aid(ink)
 				Action.BUS:
 					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale)
 					BusArt.draw_bus(self, Color("dfb452"))
@@ -1394,7 +1438,7 @@ class ToolButton extends Button:
 		if not icon_only and (action in [Action.ENVIRONMENT, Action.HAND] or GROUP_ROWS.has(action)):
 			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE * ui_scale)
 			Icons.draw_icon(self, "chevron", Rect2(bounds.x - 23, 1, 20, 16), ink)
-		var label: String = {Action.GRID_AID: "Grid", Action.MAGNET_AID: "Magnet", Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.EVENING: "Večer", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.UPDATE: "Aktualizace", Action.AUDIO: "Zvuk",Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka", Action.CHRISTMAS: "Vánoce"}[drawn_action if action == Action.PAUSE else action]
+		var label: String = {Action.GRID_AID: "Grid", Action.MAGNET_AID: "Magnet", Action.SIDEWALK_AID: "Chodník", Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.EVENING: "Večer", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.UPDATE: "Aktualizace", Action.AUDIO: "Zvuk",Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka", Action.CHRISTMAS: "Vánoce"}[drawn_action if action == Action.PAUSE else action]
 		if action == Action.SHADOWS_3D: label = "3D stíny: ano" if selected else "3D stíny: ne"
 		if action == Action.PERFORMANCE_INFO: label = "FPS: ano" if selected else "FPS: ne"
 		if action == Action.UPLOAD: label = "Posílání: ano" if selected else "Posílání: ne"

@@ -4,17 +4,18 @@ Experiment vychází z `main` na `135bcea`. Mřížka pomáhá kreslit pravoúhl
 
 ## Ovládání
 
-Mřížka a Magnet mají pevné pozice ve vodorovném panelu nad dvojicí Zpět a Znovu. Panel sleduje dvojici i v zalomené liště. Další pomůcka může rozšířit stejný řádek do šířky. Při výběru nástroje se zobrazí jen relevantní tlačítka. Přepnutí pomůcky zachová nástroj a nepatří do historie Zpět a Znovu. Při otevřené podnabídce mají její prvky přednost. V kině a 3D se pomůcky skryjí. Dotyk během pauzy nejprve obnoví hru podle stávajícího ovládání. Teprve další dotyk ovládá pomůcku.
+Mřížka a Magnet mají pevné pozice ve vodorovném panelu nad dvojicí Zpět a Znovu. Panel sleduje dvojici i v zalomené liště. Chodník u silnice je třetí slot za Mřížkou; skrytý Magnet nezanechá mezeru. Při výběru nástroje se zobrazí jen relevantní tlačítka. Přepnutí pomůcky zachová nástroj a nepatří do historie Zpět a Znovu. Při otevřené podnabídce mají její prvky přednost. V kině a 3D se pomůcky skryjí. Dotyk během pauzy nejprve obnoví hru podle stávajícího ovládání. Teprve další dotyk ovládá pomůcku.
 
-| Nástroj | Mřížka | Magnet |
-| --- | --- | --- |
-| Silnice, lesní cesta, chodník | Ano | Později |
-| Chalupa, městský dům, statek | Ano | Ano |
-| Ruka při přesouvání domu, zahrady, hřiště a lampy | Později | Ano |
-| Zahrada, hřiště, lampa | Ano | Ano |
-| Koleje | Zvážit později | — |
-| Stanice, zastávky, parkoviště, depo, čerpací stanice a molo | — | Stávající podmínky umístění |
-| Krajina, voda, vegetace, vozidla, zvířata, postavičky a Ruka bez domu | — | — |
+| Nástroj | Mřížka | Magnet | Chodník u silnice |
+| --- | --- | --- | --- |
+| Silnice | Ano | Později | Ano: vypnuto, vpravo, oboustranně |
+| Lesní cesta, chodník | Ano | Později | — |
+| Chalupa, městský dům, statek | Ano | Ano | — |
+| Ruka při přesouvání domu, zahrady, hřiště a lampy | Později | Ano | — |
+| Zahrada, hřiště, lampa | Ano | Ano | — |
+| Koleje | Zvážit později | — | — |
+| Stanice, zastávky, parkoviště, depo, čerpací stanice a molo | — | Stávající podmínky umístění | — |
+| Krajina, voda, vegetace, vozidla, zvířata, postavičky a Ruka bez domu | — | — | — |
 
 ## Etapy a využití kódu
 

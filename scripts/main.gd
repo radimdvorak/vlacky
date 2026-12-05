@@ -54,6 +54,7 @@ const AudioSettingsPanel := preload("res://scripts/audio_settings_panel.gd")
 const WorldGenerator := preload("res://scripts/world_generator.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
+const RoadSidewalks := preload("res://scripts/road_sidewalks.gd")
 const Updater := preload("res://scripts/updates/updater.gd")
 var _updater: Node
 const CrashReports := preload("res://scripts/diagnostics/crash_reports.gd")
@@ -539,6 +540,7 @@ func _ready() -> void:
 		var aids := GraphicsSettings.load_building_aids(graphics_settings_path)
 		_toolbar.grid_enabled = aids.grid
 		_toolbar.magnet_enabled = aids.magnet
+		_toolbar.sidewalk_mode = aids.sidewalk
 		_toolbar.set_tool(_tool)
 	_toolbar.view_requested.connect(set_view_mode)
 	_toolbar.bind_music(_soundscape)
@@ -1836,6 +1838,7 @@ func _cancel_interaction(close_menus := true) -> void:
 		_roads.targeted_ends = []
 		_roads.join_marks = []
 		_roads.preview = []
+		if _walkways != null: _walkways.set_preview_paths([])
 		# Erasing drops the signs of a junction it cuts; a cancelled stroke keeps them.
 		_roads.signs = _signs_before
 		_roads.replace(_roads_before)
@@ -1967,6 +1970,11 @@ func _update_road(point: Vector2) -> void:
 	var valid := _road_pieces_valid(pieces) and not pieces.any(func(piece): return _deck_crosses_pond(piece.points, "road"))
 	_roads.show_blockers({"zones": [], "spots": []} if valid else _roads.find_blockers(pieces))
 	_roads.set_preview(pieces.map(func(piece): return piece.points), valid)
+	# Footpaths beside the stroke are only previewed here; they are laid down on release, with the road.
+	var sidewalks: Array = []
+	if valid and _tool == Toolbar.Action.ROAD and _toolbar.sidewalk_mode > 0:
+		sidewalks = RoadSidewalks.plan(self, pieces, _toolbar.sidewalk_mode)
+	_walkways.set_preview_paths(sidewalks, true)
 
 
 func _road_end_radius() -> float:
@@ -2018,10 +2026,14 @@ func _finish_road_stroke() -> void:
 	var valid := true
 	var over_pond := false
 	var pieces: Array = []
+	var sidewalks: Array = []
 	if _tool in [Toolbar.Action.ROAD, Toolbar.Action.FOREST_ROAD]:
 		pieces = _road_plan(true)
 		over_pond = pieces.any(func(piece): return _deck_crosses_pond(piece.points, "road"))
 		valid = _road_pieces_valid(pieces) and not over_pond
+		if valid and _tool == Toolbar.Action.ROAD and _toolbar.sidewalk_mode > 0:
+			# Planned against the roads as they were before this stroke, exactly like the preview.
+			sidewalks = RoadSidewalks.plan(self, pieces, _toolbar.sidewalk_mode)
 		if valid:
 			for piece in pieces:
 				_roads.commit(piece.points, piece.start, piece.end)
@@ -2031,7 +2043,12 @@ func _finish_road_stroke() -> void:
 	_roads.targeted_ends = []
 	_roads.join_marks = []
 	_roads.preview = []
+	_walkways.set_preview_paths([])
 	_roads.refresh()
+	# The footpaths join the road in the same history step: one Undo removes both, one Redo restores both.
+	if not sidewalks.is_empty():
+		_walkways.paths.append_array(sidewalks)
+		_walkways.refresh()
 	_traffic.reconcile()
 	_road_points = PackedVector2Array()
 	_roads_before = []
@@ -3674,7 +3691,7 @@ func set_chase_camera(value: bool) -> void:
 
 func _on_aids_changed() -> void:
 	queue_redraw()
-	if persistence_enabled and GraphicsSettings.save_building_aids(graphics_settings_path, _toolbar.grid_enabled, _toolbar.magnet_enabled) != OK:
+	if persistence_enabled and GraphicsSettings.save_building_aids(graphics_settings_path, _toolbar.grid_enabled, _toolbar.magnet_enabled, _toolbar.sidewalk_mode) != OK:
 		_toolbar.show_play_notice("Nastavení pomůcek se nepodařilo uložit. Zkuste to znovu.")
 
 

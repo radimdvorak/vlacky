@@ -37,24 +37,28 @@ static func save_performance_info(path: String, enabled: bool) -> Error:
 	return config.save(path)
 
 
+## `sidewalk` is the footpath aid beside a new road: 0 off, 1 right of the stroke, 2 both sides. Older files lack it and read as 0.
 static func load_building_aids(path: String) -> Dictionary:
 	var config := ConfigFile.new()
-	if config.load(path) != OK: return {"grid": false, "magnet": false}
+	if config.load(path) != OK: return {"grid": false, "magnet": false, "sidewalk": 0}
 	var grid = config.get_value("building_aids", "grid", false)
 	var magnet = config.get_value("building_aids", "magnet", false)
+	var sidewalk = config.get_value("building_aids", "sidewalk", 0)
 	return {
 		"grid": grid if grid is bool else false,
 		"magnet": magnet if magnet is bool else false,
+		"sidewalk": clampi(sidewalk, 0, 2) if sidewalk is int else 0,
 	}
 
 
-static func save_building_aids(path: String, grid: bool, magnet: bool) -> Error:
+static func save_building_aids(path: String, grid: bool, magnet: bool, sidewalk := 0) -> Error:
 	var config := ConfigFile.new()
 	var load_error := config.load(path)
 	# A file that exists but cannot be parsed keeps its content; only a missing file starts empty.
 	if load_error != OK and load_error != ERR_FILE_NOT_FOUND: return load_error
 	config.set_value("building_aids", "grid", grid)
 	config.set_value("building_aids", "magnet", magnet)
+	config.set_value("building_aids", "sidewalk", clampi(sidewalk, 0, 2))
 	return _save_config(path, config)
 
 

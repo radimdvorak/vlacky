@@ -1186,7 +1186,18 @@ func _building_aids_config_checks() -> void:
 
 	# A missing graphics.cfg is created by the first save; the start without it keeps aids off.
 	var missing := _directory.path_join("aids-missing-graphics.cfg")
-	_check(Main.GraphicsSettings.save_building_aids(missing, true, false) == OK and Main.GraphicsSettings.load_building_aids(missing) == {"grid": true, "magnet": false}, "Saving building aids creates a missing graphics.cfg")
+	_check(Main.GraphicsSettings.save_building_aids(missing, true, false) == OK and Main.GraphicsSettings.load_building_aids(missing) == {"grid": true, "magnet": false, "sidewalk": 0}, "Saving building aids creates a missing graphics.cfg")
+	# The sidewalk aid is kept as 0, 1 or 2 beside the others; an older file without it reads as off and keeps its sections.
+	var sidewalk_file := _directory.path_join("aids-sidewalk.cfg")
+	_write_text(sidewalk_file, "[graphics]\nshadows_3d=false\n[building_aids]\ngrid=true\n")
+	_check(Main.GraphicsSettings.load_building_aids(sidewalk_file) == {"grid": true, "magnet": false, "sidewalk": 0}, "An older graphics.cfg without the sidewalk aid reads it as off")
+	_check(Main.GraphicsSettings.save_building_aids(sidewalk_file, true, false, 2) == OK and Main.GraphicsSettings.load_building_aids(sidewalk_file).sidewalk == 2, "The sidewalk aid saves as both sides and reads back")
+	var sidewalk_config := ConfigFile.new()
+	sidewalk_config.load(sidewalk_file)
+	_check(sidewalk_config.get_value("graphics", "shadows_3d", null) == false, "Saving the sidewalk aid keeps the other graphics settings")
+	_check(Main.GraphicsSettings.save_building_aids(sidewalk_file, true, false, 7) == OK and Main.GraphicsSettings.load_building_aids(sidewalk_file).sidewalk == 2, "An out-of-range sidewalk aid is clamped to both sides on save")
+	_write_text(sidewalk_file, "[building_aids]\nsidewalk=\"left\"\n")
+	_check(Main.GraphicsSettings.load_building_aids(sidewalk_file).sidewalk == 0, "A non-integer sidewalk aid falls back to off")
 	var no_file := _directory.path_join("aids-start-without-file.cfg")
 	await _fresh_world(world_file, true, "", "", no_file)
 	_check(not FileAccess.file_exists(no_file) and not _world._toolbar.grid_enabled and not _world._toolbar.magnet_enabled, "Start without graphics.cfg keeps building aids off and writes nothing")

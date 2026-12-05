@@ -106,7 +106,7 @@ Volitelná sváteční vrstva navázaná na roční období a kalendář, bez zm
 - Vyzkoušet [experiment s Mřížkou a Magnetem](work/building-aids.md) s dítětem na malém telefonu a tabletu. Ověřit objevitelnost tlačítek, napojování cest, přichycení v zatáčkách a přesnost při různém zoomu.
 - **Další měření 2D stavění:** na A7 jsou cache kresby silnic, AABB předfiltr objektů, lehká invalidace `Landscape` při silničním náhledu, chodníky (≈ 20–23 ms), dlouhý tah lamp (≈ 23–25 ms) i velmi dlouhý tah silnice (107–128 ms, o 53–56 ms méně) ověřené ([výsledky](work/building-aids.md#doplňující-měření-2d-stavění-na-a7-chodník-dlouhý-tah-lampy)). Zbývá změřit stejnou 2D zátěž na Moto G73 ([Benchmark](tools/road_preview_diagnostics/README.md)).
 - Ověřit přichytávání zahrad, hřišť a lamp na tabletu s dítětem a vizuálně posoudit značky přichycení a rozestupy lamp podél chodníků i v mřížce.
-- Jednostranné a oboustranné chodníky podél silnic. U automatického prodlužování či spojování při výstavbě domů vyřešit vlastnictví geometrie, duplicity, křižovatky, ruční úpravy a Zpět/Znovu.
+- Automatické chodníky při výstavbě domů: u automatického prodlužování či spojování chodníků s domy vyřešit vlastnictví geometrie, duplicity, křižovatky, ruční úpravy a Zpět/Znovu.
 - Venkovská silnice, vesnická ulice, městská ulice a alej. Pozemky, ploty, předzahrádky, návsi a náměstí.
 - Pozdější využití pěší infrastruktury postavičkami. Zvážit směr 45° pro mřížku cest a podporu mřížky pro koleje a další objekty.
 
