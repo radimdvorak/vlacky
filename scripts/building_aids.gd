@@ -264,27 +264,28 @@ static func _house_options(world, preview: Node2D, raw_pos: Vector2, lock: Dicti
 	return options
 
 
-## A garden pose beside `house`: its front faces the house, and its footprint keeps GAP from it.
-## Behind the house (edge 0) is centred on it; the sides (1, 2) are centred on its depth.
+## A garden pose beside `house`, its footprint GAP away from the house. Behind the house (edge 0) it stands
+## clear of the roof and is centred on the house. At the sides (1, 2) it stands clear of the walls, and its front
+## edge is level with the house front, so both share one street line beside a footpath.
 static func _house_edge_pose(house: Node2D, garden_fp: Rect2, edge: int) -> Dictionary:
 	var house_fp: Rect2 = house.placement_footprint()
-	var centre := garden_fp.get_center()
+	var house_art: Rect2 = house.art_bounds()
 	var local_origin := Vector2.ZERO
 	var contact := Vector2.ZERO
 	var outward := Vector2.UP
 	var tangent := Vector2.RIGHT
 	match edge:
 		0:
-			local_origin = Vector2(house_fp.get_center().x - centre.x, house_fp.position.y - GAP - garden_fp.end.y)
-			contact = Vector2(house_fp.get_center().x, house_fp.position.y)
+			local_origin = Vector2(house_fp.get_center().x - garden_fp.get_center().x, house_art.position.y - GAP - garden_fp.end.y)
+			contact = Vector2(house_fp.get_center().x, house_art.position.y)
 		1:
-			local_origin = Vector2(house_fp.position.x - GAP - garden_fp.end.x, house_fp.get_center().y - centre.y)
-			contact = Vector2(house_fp.position.x, house_fp.get_center().y)
+			local_origin = Vector2(house_art.position.x - GAP - garden_fp.end.x, house_fp.end.y - garden_fp.end.y)
+			contact = Vector2(house_art.position.x, house_fp.get_center().y)
 			outward = Vector2.LEFT
 			tangent = Vector2.DOWN
 		_:
-			local_origin = Vector2(house_fp.end.x + GAP - garden_fp.position.x, house_fp.get_center().y - centre.y)
-			contact = Vector2(house_fp.end.x, house_fp.get_center().y)
+			local_origin = Vector2(house_art.end.x + GAP - garden_fp.position.x, house_fp.end.y - garden_fp.end.y)
+			contact = Vector2(house_art.end.x, house_fp.get_center().y)
 			outward = Vector2.RIGHT
 			tangent = Vector2.DOWN
 	var origin_world := house.to_global(Vector2.ZERO)

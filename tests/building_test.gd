@@ -797,9 +797,11 @@ func _plot_lamp_aids() -> void:
 	toolbar = _world._toolbar
 	toolbar.grid_enabled = false
 	toolbar.magnet_enabled = true
-	var back_origin := Vector2(600 + house_fp.get_center().x - garden_fp.get_center().x, 300 + house_fp.position.y - gap - garden_fp.end.y)
-	var left_origin := Vector2(600 + house_fp.position.x - gap - garden_fp.end.x, 300 + house_fp.get_center().y - garden_fp.get_center().y)
-	var right_origin := Vector2(600 + house_fp.end.x + gap - garden_fp.position.x, 300 + house_fp.get_center().y - garden_fp.get_center().y)
+	# Behind clears the roof (art bounds); the sides clear the walls and share the house front line.
+	var house_art: Rect2 = house.art_bounds()
+	var back_origin := Vector2(600 + house_fp.get_center().x - garden_fp.get_center().x, 300 + house_art.position.y - gap - garden_fp.end.y)
+	var left_origin := Vector2(600 + house_art.position.x - gap - garden_fp.end.x, 300 + house_fp.end.y - garden_fp.end.y)
+	var right_origin := Vector2(600 + house_art.end.x + gap - garden_fp.position.x, 300 + house_fp.end.y - garden_fp.end.y)
 	var front_origin := Vector2(600 + house_fp.get_center().x - garden_fp.get_center().x, 300 + house_fp.end.y + gap - garden_fp.position.y)
 	_world._select_tool(Action.GARDEN)
 	_world._begin_feature(back_origin + Vector2(8, 8))
@@ -1039,10 +1041,11 @@ func _plot_review_fixes() -> void:
 	var garden_fp: Rect2 = probe.placement_footprint()
 	probe.free()
 	var house_fp: Rect2 = cottage_at.placement_footprint()
+	var cottage_at_art: Rect2 = cottage_at.art_bounds()
 	var beside := [
-		Vector2(600 + house_fp.get_center().x - garden_fp.get_center().x, 300 + house_fp.position.y - gap - garden_fp.end.y),
-		Vector2(600 + house_fp.position.x - gap - garden_fp.end.x, 300 + house_fp.get_center().y - garden_fp.get_center().y),
-		Vector2(600 + house_fp.end.x + gap - garden_fp.position.x, 300 + house_fp.get_center().y - garden_fp.get_center().y),
+		Vector2(600 + house_fp.get_center().x - garden_fp.get_center().x, 300 + cottage_at_art.position.y - gap - garden_fp.end.y),
+		Vector2(600 + cottage_at_art.position.x - gap - garden_fp.end.x, 300 + house_fp.end.y - garden_fp.end.y),
+		Vector2(600 + cottage_at_art.end.x + gap - garden_fp.position.x, 300 + house_fp.end.y - garden_fp.end.y),
 	]
 	for origin: Vector2 in beside:
 		_world._select_tool(Action.GARDEN)
@@ -1050,6 +1053,47 @@ func _plot_review_fixes() -> void:
 		var marker: Dictionary = _world._aid_magnet_snap
 		_check(not marker.is_empty() and marker.door.is_equal_approx(marker.edge + marker.outward * gap) and absf(marker.edge.distance_to(marker.door) - gap) < 0.01, "A garden beside a house marks a gap line from the wall to its own edge")
 		_world._cancel_feature()
+
+	# A house on a footpath's near side (its front GAP from the path): its garden at the side stays clear of the path.
+	# The front line is shared, so the garden's front stops GAP short of the path; a garden centred on the house
+	# depth would cross the path.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+	await process_frame
+	toolbar = _world._toolbar
+	toolbar.grid_enabled = false
+	toolbar.magnet_enabled = true
+	var roadside := Main.RailFeature.new()
+	roadside.kind = "cottage"
+	roadside.position = Vector2(600, 356)
+	roadside.world = _world
+	_world.add_child(roadside)
+	_world._features.append(roadside)
+	var roadside_fp: Rect2 = roadside.placement_footprint()
+	var roadside_art: Rect2 = roadside.art_bounds()
+	_check(Main.BuildingAids.house_placement_valid(_world, roadside), "A house with its front GAP from a footpath is accepted")
+	var left_side := Vector2(600 + roadside_art.position.x - gap - garden_fp.end.x, 356 + roadside_fp.end.y - garden_fp.end.y)
+	var right_side := Vector2(600 + roadside_art.end.x + gap - garden_fp.position.x, 356 + roadside_fp.end.y - garden_fp.end.y)
+	var path_edge := 400.0 - Main.Walkways.WIDTH * 0.5
+	var centred := Main.Garden.new()
+	centred.world = _world
+	_world.add_child(centred)
+	centred.position = Vector2(left_side.x, 356 + roadside_fp.get_center().y - garden_fp.get_center().y)
+	_check(not Main.BuildingAids.plot_placement_valid(_world, centred), "A garden centred on the house depth would cross the footpath")
+	_world.remove_child(centred)
+	centred.free()
+	_world._select_tool(Action.GARDEN)
+	_world._begin_feature(left_side + Vector2(-8, 8))
+	var side_plot: Node2D = _world._feature_preview
+	_check(side_plot.position.is_equal_approx(left_side) and _world._feature_valid and _world._aid_magnet_snap.get("kind") == "house", "A garden beside a footpath house snaps level with the house front and stays valid")
+	_check(side_plot.to_global(Vector2(0, garden_fp.end.y)).y <= path_edge - gap + 0.01, "The garden beside the footpath house stops GAP short of the path")
+	_world._cancel_feature()
+	_world._select_tool(Action.GARDEN)
+	_world._begin_feature(right_side + Vector2(8, -8))
+	side_plot = _world._feature_preview
+	_check(side_plot.position.is_equal_approx(right_side) and _world._feature_valid and _world._aid_magnet_snap.get("kind") == "house", "The garden on the other side of the footpath house is valid too")
+	_world._cancel_feature()
 
 	# A lamp lock holds only inside release reach: a free footpath needs acquire reach, a held one keeps its side.
 	_world = await TestSupport.fresh_world(self, _world, true, true)
