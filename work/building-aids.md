@@ -198,3 +198,16 @@ Commit `39322fb` oddělil lehkou invalidaci `Landscape.invalidate_road_preview()
 | Řada lamp (`lamp_row_road` / `lamp_row_grid`) | 22,8–24,8 | 23,2–24,9 | 5,08–5,30 | 5,08–5,22 | 112 / 0 |
 
 Zrychlení o **53–56 ms P95 na snímku (−31 až −33 %)** ověřil na `39322fb` i celý profil `Full` (5 603 kontrol, 0 selhání).
+
+#### Měření automatických chodníků podél silnic (`f80766f`)
+
+Na Galaxy Tab A7 (`SM-T500`, `R9TR30LB53J`, `-KeepInstalled`, `realtime`, 32 aut, 5 vlaků, zoom 0,8, 3 opakování po 112 pohybech prstu, `APK SHA-256: 5AC8841E485F0219…`) byl změřen silniční tah se zapnutým oboustranným chodníkem (`sidewalk_mode = 2`) proti vypnutému (`0`):
+
+| Scéna a režim | P95 snímku (ms) | P95 vstupu (ms) | Snímky s náhledem chodníků | Platné / neplatné |
+| --- | ---: | ---: | ---: | ---: |
+| U sítě, Chodník vypnut (`road_sidewalk_off`) | 54,3–61,7 | 8,3–8,5 | 0 / 112 | 108 / 4 |
+| U sítě, Oboustranný (`road_sidewalk_2`) | 55,7–56,6 | 8,4–8,7 | 0 / 112 | 108 / 4 |
+| Mimo síť, Chodník vypnut (`open_sidewalk_off`) | 77,5–85,9 | 25,6–27,4 | 0 / 112 | 112 / 0 |
+| Mimo síť, Oboustranný (`open_sidewalk_2`) | 86,9–88,6 | 32,7–33,0 | 104 / 112 | 112 / 0 |
+
+Plánovač `RoadSidewalks.plan()` s živým náhledem přidává v otevřené krajině +6 až +7 ms na vstupu (+3 až +9 ms na snímku), při vypnutém režimu má nulový dopad. Ověřeno profilem `Full` (5 714 kontrol, 0 selhání) a srovnávacími 2D/3D rendery s herním LOD.
