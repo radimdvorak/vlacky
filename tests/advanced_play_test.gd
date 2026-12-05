@@ -1811,6 +1811,7 @@ func _crossing_cache_regressions() -> void:
 
 func _road_contact_regressions() -> void:
 	preload("res://tests/road_geometry_checks.gd").run(_check)
+	await _spur_return_refused()
 	await _canonical_turn_editing()
 	# Geometry is repaired before routing; the routing graph never bridges gaps.
 	for reverse_end in [false, true]:
@@ -1989,6 +1990,24 @@ func _road_contact_regressions() -> void:
 	var crowded: bool = _world._roads.paths.size() == 1 and _world._roads.has_blockers()
 	_stroke([Vector2(570, 300), Vector2(570, 100)])
 	_check(crowded and _world._roads.paths.size() >= 2 and not _world._roads.has_blockers(), "A side road may leave just beyond a bus stop's manoeuvre, not within it, and the junction lights up when refused")
+
+
+## RoadsStress seed 202612051: a return stroke from the free end of an 18 px spur onto the main road
+## must not fold the spur back onto itself (36 px, ends 0.11 px apart on the main road).
+func _spur_return_refused() -> void:
+	await _fresh()
+	var roads = _world._roads
+	roads.paths = [PackedVector2Array([Vector2(200, 598.3), Vector2(900, 598.3)]), PackedVector2Array([Vector2(600.11, 598.3), Vector2(600.05, 616.33)])]
+	roads._canonical_paths = roads.paths.duplicate()
+	roads.refresh()
+	var start_end: Dictionary = roads.free_end(Vector2(600.05, 616.33), 4.0)
+	_check(not start_end.is_empty(), "Spur's free end is a dead end that a return stroke can continue")
+	var refused := true
+	for bulge in [0.0, 6.0, 12.0]:
+		var raw := PackedVector2Array([Vector2(600.05, 616.33), Vector2(600.05 + bulge, 607.3), Vector2(600.0, 598.3)])
+		for piece in roads.plan(raw, start_end, {}, false):
+			refused = refused and not roads.can_plan([piece])
+	_check(refused and roads.paths.size() == 2, "A return stroke onto the main road never folds the spur into a 36 px stub")
 
 
 func _canonical_turn_editing() -> void:
@@ -5657,6 +5676,9 @@ func _terminal_exit_queue() -> void:
 			"path": PackedVector2Array([Vector2(1938.02, -2574.139), Vector2(1378.02, -2573.803), Vector2(1364.02, -2573.795),
 			Vector2(1350.02, -2573.786), Vector2(1339.31, -2573.78)])},
 	]
+	# Cars and buses just past the exit on the curving Town road, the turning pair still in the terminal.
+	for past in [["bus", 28.0], ["car", 28.0], ["car", 34.0], ["bus", 34.0]]:
+		cases.append({"name": "Town %s %.0f px past the exit" % [past[0], past[1] - 26.0], "incoming": -1, "front_kind": past[0], "front_progress": past[1], "turn_distances": [584.00278, 535.15226], "path": cases[0].path})
 	for fixture in cases:
 		await _fresh()
 		var traffic := _world._traffic
@@ -5674,7 +5696,7 @@ func _terminal_exit_queue() -> void:
 		var length: float = _world._roads.network.edges[0].length
 		var merge := 26.0 if incoming < 0 else length - 26.0
 		var front_offset: float = fixture.front_progress if incoming < 0 else length - fixture.front_progress
-		var front := _junction_car(0, front_offset, -incoming)
+		var front := _junction_car(0, front_offset, -incoming, fixture.get("front_kind", "car"))
 		var turning := _junction_car(0, merge, incoming)
 		var cars := [front, turning]
 		if fixture.turn_distances.size() > 1: cars.append(_junction_car(0, merge, incoming, "bus"))
@@ -5688,9 +5710,17 @@ func _terminal_exit_queue() -> void:
 			car.turn.served = i == 2
 			car.turn_curve = Main.RoadCar.curve_from(plan.points)
 		traffic.adopt_network()
+		# A vehicle being placed beside a car turning in the terminal is refused, not a crash or a bypassed check.
+		var placed_beside: bool = not traffic._clear_cars(null, turning.position, turning.rotation, traffic.TURN_GAP, turning.position, turning.rotation, true, true, true)
+		_check(placed_beside, "%s new vehicle placed on a car turning in the terminal is refused without a null car" % fixture.name)
 		var cleared := {}
 		var smallest_gap := INF
 		var largest_step := 0.0
+		# Cars may start closer than the clearance; they must never close in further.
+		var start_gap := INF
+		for i in cars.size():
+			for j in range(i + 1, cars.size()):
+				start_gap = minf(start_gap, traffic._car_gap(cars[i].position, cars[i].rotation, cars[j], cars[i]))
 		for frame in 360:
 			var before := cars.map(func(car): return car.position)
 			traffic.step(1.0 / 60)
@@ -5702,8 +5732,8 @@ func _terminal_exit_queue() -> void:
 				for j in range(i + 1, cars.size()):
 					smallest_gap = minf(smallest_gap, traffic._car_gap(car.position, car.rotation, cars[j], car))
 			if cleared.size() == cars.size(): break
-		_check(cleared.keys() == cars and _world._cars.size() == cars.size() and smallest_gap >= traffic.TURN_GAP - 0.01 and largest_step < 3.0,
-			"%s terminal exit empties in order with full clearance and continuous motion (cleared %d/%d, gap %.2f, step %.2f)" % [fixture.name, cleared.size(), cars.size(), smallest_gap, largest_step])
+		_check(cleared.keys() == cars and _world._cars.size() == cars.size() and smallest_gap >= minf(traffic.TURN_GAP, start_gap) - 0.01 and largest_step < 3.0,
+			"%s terminal exit empties in order with full clearance and continuous motion (cleared %d/%d, gap %.2f from start %.2f, step %.2f)" % [fixture.name, cleared.size(), cars.size(), smallest_gap, start_gap, largest_step])
 
 
 func _gardens() -> void:

@@ -4,6 +4,25 @@ const Network := preload("res://scripts/road_network.gd")
 const GRID := 0.001
 const END_SNAP := 26.0
 const HIDDEN_JOIN := 13.0
+## A road whose later point returns this close to an earlier stretch, heading back the way it came.
+const FOLD_GAP := 2.0
+## Points behind a point that are compared with it; a fold is local, so this bounds the work.
+const FOLD_WINDOW := 48
+
+
+## Whether the centreline doubles back onto itself: a point comes back within
+## FOLD_GAP of a segment it passed earlier while travelling the opposite way.
+## A hairpin keeps its arms apart by the turn radius, so it is not a fold.
+static func folds_back(points: PackedVector2Array) -> bool:
+	for j in range(2, points.size()):
+		var travel := (points[j] - points[j - 1]).normalized()
+		if travel.is_zero_approx(): continue
+		for i in range(maxi(0, j - FOLD_WINDOW), j - 1):
+			var earlier := (points[i + 1] - points[i]).normalized()
+			if earlier.is_zero_approx() or earlier.dot(travel) > -0.5: continue
+			if Geometry2D.get_closest_point_to_segment(points[j], points[i], points[i + 1]).distance_to(points[j]) <= FOLD_GAP:
+				return true
+	return false
 
 
 static func normalize(paths: Array, protected_ends: Array[Vector2] = []) -> Array:
