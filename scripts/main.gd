@@ -141,6 +141,10 @@ var _pier_routes := {}
 var _pier_routes_revision := -1
 var _pier_routes_water_revision := -1
 var _road_drawing := false
+var grid_step := 120.0 # World units; capture tools may compare other spacings.
+var _aid_stroke_grid := false
+var _aid_raw_end := Vector2.ZERO
+var _aid_raw_start := Vector2.ZERO
 var _road_points := PackedVector2Array()
 var _roads_before: Array = []
 var _forest_before: Array = []
@@ -489,6 +493,8 @@ func _ready() -> void:
 	add_child(_clack)
 	_toolbar = Toolbar.new()
 	add_child(_toolbar)
+	_toolbar.aids_changed.connect(queue_redraw)
+	_toolbar._buttons[Toolbar.Action.GRID_AID].visibility_changed.connect(queue_redraw)
 	_toolbar.tool_selected.connect(_select_tool)
 	_toolbar.undo_requested.connect(_undo_last_track)
 	_toolbar.return_requested.connect(_return_to_railway)
@@ -1022,6 +1028,9 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		return
 	if Toolbar.ROAD_ACTIONS.has(_tool):
 		_road_drawing = true
+		_aid_stroke_grid = _toolbar.grid_enabled and _tool != Toolbar.Action.ROAD_ERASE
+		_aid_raw_end = world_pos
+		_aid_raw_start = world_pos
 		_roads_before = _roads.paths.duplicate()
 		_forest_before = _roads.forest.duplicate()
 		_signs_before = _roads.signs.duplicate(true)
@@ -1029,16 +1038,21 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		_road_overflow = false
 		_road_start_end = _roads.free_end(world_pos, _road_end_radius()) if _tool != Toolbar.Action.ROAD_ERASE else {}
 		_road_points = PackedVector2Array([_road_start_end.position if not _road_start_end.is_empty() else _roads.snap(world_pos, maxf(34, _screen_radius(24)))])
+		if _aid_stroke_grid and _road_start_end.is_empty() and _road_points[0].is_equal_approx(world_pos) and not _roads.network.near(world_pos, 0.5, -1, _roads.paths.size()) and _roads._crossing_snap(world_pos, 0.5).is_empty():
+			_road_points[0] = _grid_point(world_pos)
 		_roads.targeted_ends = [] if _road_start_end.is_empty() else [_road_start_end]
 		if _tool == Toolbar.Action.ROAD_ERASE: _update_road(world_pos)
 		else: _roads.set_preview([])
 		return
 	if Toolbar.WALK_ACTIONS.has(_tool):
 		_walking_draw = true
+		_aid_stroke_grid = _toolbar.grid_enabled and _tool == Toolbar.Action.WALKWAY
+		_aid_raw_end = world_pos
+		_aid_raw_start = world_pos
 		_walks_before = _walkways.paths.duplicate()
 		_walk_last = world_pos
 		var info := _walk_snap_info(world_pos)
-		_walk_points = PackedVector2Array([info["point"]])
+		_walk_points = PackedVector2Array([_grid_point(world_pos) if _aid_stroke_grid and not info["snapped"] else info["point"]])
 		_walk_tied = info["point"]
 		_walk_erase_changed = false
 		if _tool == Toolbar.Action.WALKWAY_ERASE: _update_walkway(world_pos)
@@ -1820,12 +1834,44 @@ func _cancel_interaction(close_menus := true) -> void:
 
 # --- PĹ™enĂˇĹˇenĂ­ nĂˇkladu --------------------------------------------------------
 
+func _grid_point(point: Vector2) -> Vector2:
+	return (point / grid_step).round() * grid_step
+
+
+## Keep direction changes while collapsing long straight runs, including sparse input.
+func _grid_append(points: PackedVector2Array, target: Vector2) -> void:
+	if points.is_empty() or points[-1].is_equal_approx(target): return
+	var from := points[-1]
+	var delta := target - from
+	if not is_zero_approx(delta.x) and not is_zero_approx(delta.y):
+		var elbow := Vector2(target.x, from.y) if absf(delta.x) >= absf(delta.y) else Vector2(from.x, target.y)
+		_grid_append(points, elbow)
+	if points.size() >= 2:
+		var prior := points[-1] - points[-2]
+		var next := target - points[-1]
+		if absf(prior.cross(next)) < 0.01 and prior.dot(next) > 0:
+			points[-1] = target
+			return
+	points.append(target)
+
+
+## A nearby off-grid connection must not double back through the rounded tip.
+func _grid_connect_end(points: PackedVector2Array, target: Vector2) -> void:
+	while points.size() > 1 and (target - points[-1]).dot(points[-1] - points[-2]) < 0.0:
+		points.remove_at(points.size() - 1)
+	_grid_append(points, target)
+
+
 func _update_road(point: Vector2) -> void:
 	if _tool == Toolbar.Action.ROAD_ERASE:
 		_roads.erase(_road_last, point, maxf(64, _screen_radius(24)))
 		_road_last = point
 		return
-	if _road_points[-1].distance_to(point) >= 8:
+	_aid_raw_end = point
+	if _aid_stroke_grid:
+		_grid_append(_road_points, _grid_point(point))
+		if _road_points.size() >= Roads.MAX_POINTS: _road_overflow = true
+	elif _road_points[-1].distance_to(point) >= 8:
 		if _road_points.size() >= Roads.MAX_POINTS: _road_overflow = true
 		else: _road_points.append(point)
 	var pieces := _road_plan(false)
@@ -1845,14 +1891,17 @@ func _road_plan(_final: bool) -> Array:
 	var points := _road_points.duplicate()
 	var start: Dictionary = _road_start_end
 	var end: Dictionary = {}
-	var closed := points.size() > 3 and Streams.length(points) > 200 and points[-1].distance_to(points[0]) < _screen_radius(18)
+	var raw_end := _aid_raw_end if _aid_stroke_grid else points[-1]
+	var closed := points.size() > 3 and Streams.length(points) > 200 and raw_end.distance_to(_aid_raw_start if _aid_stroke_grid else points[0]) < _screen_radius(18)
 	if closed:
 		start = {}
 		points[-1] = points[0]
-	elif points.size() >= 2:
-		end = _roads.free_end(points[-1], _road_end_radius(), start)
-		if not end.is_empty(): points[-1] = end.position
-		else: points[-1] = _roads.snap(points[-1], radius)
+	elif points.size() >= 2 or _aid_stroke_grid:
+		end = _roads.free_end(raw_end, _road_end_radius(), start)
+		var tied: Vector2 = end.position if not end.is_empty() else _roads.snap(raw_end, radius)
+		if _aid_stroke_grid:
+			if not tied.is_equal_approx(raw_end) or _roads.network.near(tied, 0.5, -1, _roads.paths.size()) or not _roads._crossing_snap(tied, 0.5).is_empty(): _grid_connect_end(points, tied)
+		else: points[-1] = tied
 	var pieces: Array = _roads.plan(_roads.connect_crossings(points, radius), start, end, closed)
 	var targeted: Array = [start] if not start.is_empty() else []
 	var marks: Array = []
@@ -2648,8 +2697,18 @@ func _walk_snap(point: Vector2) -> Vector2:
 ## The drawn points with the last one moved to `end` (the snapped end).
 func _walk_with_end(end: Vector2) -> PackedVector2Array:
 	var points := _walk_points.duplicate()
-	points[points.size() - 1] = end
+	if _aid_stroke_grid:
+		_grid_connect_end(points, end)
+	else: points[points.size() - 1] = end
 	return points
+
+
+func _walk_shaped(end: Vector2) -> PackedVector2Array:
+	var points := _walk_with_end(end)
+	if _aid_stroke_grid and points.size() >= 3:
+		var step := maxf(8.0, Walkways.length(points) / float(Walkways.MAX_POINTS - 2))
+		points = Track._resample(points, step)
+	return Track._smooth(points, 2, false)
 
 
 func _update_walkway(point: Vector2) -> void:
@@ -2657,12 +2716,15 @@ func _update_walkway(point: Vector2) -> void:
 		if _walkways.erase(_walk_last, point, maxf(30, _screen_radius(22)), false): _walk_erase_changed = true
 		_walk_last = point
 		return
-	if _walk_points[-1].distance_to(point) >= 8 and _walk_points.size() < Walkways.MAX_POINTS: _walk_points.append(point)
+	_aid_raw_end = point
+	if _aid_stroke_grid:
+		if _walk_points.size() < Walkways.MAX_POINTS - 2: _grid_append(_walk_points, _grid_point(point))
+	elif _walk_points[-1].distance_to(point) >= 8 and _walk_points.size() < Walkways.MAX_POINTS: _walk_points.append(point)
 	var info := _walk_snap_info(point)
-	var tied: Vector2 = info["point"]
+	var tied: Vector2 = info["point"] if info["snapped"] or not _aid_stroke_grid else _walk_points[-1]
 	_walk_tied = tied
 	_walkways.set_anchors(_walk_anchors(), tied if info["snapped"] else Vector2.INF)
-	var shaped := Track._smooth(_walk_with_end(tied), 2, false)
+	var shaped := _walk_shaped(tied)
 	_walkways.set_preview(shaped, _walkways.can_add(shaped) and not _walkways.crosses_lake(shaped) and not _deck_crosses_pond(shaped, "walk"))
 
 
@@ -2680,7 +2742,7 @@ func _finish_walkway_stroke() -> void:
 	var over_pond := false
 	if _tool == Toolbar.Action.WALKWAY:
 		var end := _walk_tied if _walk_tied.is_finite() else _walk_snap(_walk_points[-1])
-		var shaped := Track._smooth(_walk_with_end(end), 2, false)
+		var shaped := _walk_shaped(end)
 		over_lake = _walkways.crosses_lake(shaped)
 		over_pond = _deck_crosses_pond(shaped, "walk")
 		valid = _walkways.can_add(shaped) and not over_lake and not over_pond
@@ -5077,6 +5139,7 @@ func _select_tool(tool: int) -> void:
 	_hover_endpoint = {}
 	queue_redraw()
 	_toolbar.set_tool(tool)
+	queue_redraw()
 
 
 func _begin_train_drag() -> void:
@@ -5573,6 +5636,21 @@ func _create_junction(point: Dictionary, branch: Track, offset: float, direction
 # --- PozadĂ­: louka s trsy trĂˇvy a kytiÄŤkami ------------------------------------
 
 func _draw() -> void:
+	if _toolbar != null and _toolbar.grid_enabled and _toolbar._buttons[Toolbar.Action.GRID_AID].is_visible_in_tree() and not _cinema:
+		var bounds := get_viewport_rect().size
+		var top_left := _screen_to_world(Vector2.ZERO)
+		var bottom_right := _screen_to_world(bounds)
+		var spacing := grid_step
+		while spacing * _camera.zoom.x < 32.0: spacing *= 2.0
+		var color := Color(0.25, 0.36, 0.24, 0.22)
+		var x := floorf(top_left.x / spacing) * spacing
+		while x <= bottom_right.x:
+			draw_line(Vector2(x, top_left.y), Vector2(x, bottom_right.y), color, _screen_radius(1.0))
+			x += spacing
+		var y := floorf(top_left.y / spacing) * spacing
+		while y <= bottom_right.y:
+			draw_line(Vector2(top_left.x, y), Vector2(bottom_right.x, y), color, _screen_radius(1.0))
+			y += spacing
 	if _painting:
 		draw_circle(_paint_last, Landscape.BRUSH_RADIUS, Color(1, 0.96, 0.8, 0.12))
 		draw_arc(_paint_last, Landscape.BRUSH_RADIUS, 0, TAU, 48, Color(0.31, 0.48, 0.29, 0.6), _screen_radius(2), true)

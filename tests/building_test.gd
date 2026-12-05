@@ -10,6 +10,34 @@ var _checks := 0
 var _failures := 0
 
 
+func _building_aids() -> void:
+	var toolbar = _world._toolbar
+	_check(not toolbar.grid_enabled and not toolbar.magnet_enabled, "Building aids start off independently")
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_check(toolbar._buttons[Action.GRID_AID].is_visible_in_tree() and not toolbar._buttons[Action.MAGNET_AID].is_visible_in_tree(), "Only supported aid appears for roads")
+	var pos: Vector2 = toolbar._buttons[Action.GRID_AID].get_global_rect().get_center()
+	_touch(0, true, pos)
+	_touch(0, false, pos)
+	_check(toolbar.grid_enabled and not toolbar.magnet_enabled and not _world._road_drawing, "Touch toggles grid without drawing")
+	var points := PackedVector2Array([Vector2(120, 120)])
+	_world._grid_append(points, Vector2(480, 360))
+	_check(points.size() == 3 and points[1] == Vector2(480, 120), "Sparse diagonal input creates an orthogonal corner")
+	_world._grid_append(points, Vector2(480, 480))
+	_check(points.size() == 3 and points[-1] == Vector2(480, 480), "Straight continuation stays compact")
+	var joining := PackedVector2Array([Vector2(120, 120), Vector2(480, 120)])
+	_world._grid_connect_end(joining, Vector2(450, 155))
+	_check(joining[-1] == Vector2(450, 155) and joining.size() == 3 and joining[1] == Vector2(450, 120), "Off-grid connection does not double back from rounded tip")
+	toolbar.activate(Action.ROADS)
+	_check(not toolbar._buttons[Action.GRID_AID].visible, "Picker hides contextual aid")
+	toolbar.close_menus()
+	toolbar.set_view(1)
+	_check(not toolbar._buttons[Action.GRID_AID].visible, "3D view hides contextual aid")
+	toolbar.set_view(0)
+	toolbar.activate(Action.GRID_AID)
+	_world._select_tool(Action.TRACK)
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -28,6 +56,7 @@ func _run() -> void:
 	_check(_world._toolbar._buttons[Action.UNDO].disabled, "Empty history disables undo")
 	await _click_tool(Action.UNDO)
 	_check(_world._drawing == null and _world._tracks.is_empty(), "Disabled undo creates no world stroke")
+	await _building_aids()
 	await _grouped_toolbar()
 	await _toolbar_layout()
 

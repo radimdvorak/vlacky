@@ -36,6 +36,61 @@ func _escape_construction() -> void:
 			_check(Main.WorldStore.capture(_world) == before and _world._history.size() == depth and _world._drawing == null and not _world._erasing and _world._active_index == -1, "Escape and subsequent release leave geometry, history and input unchanged: " + mode)
 
 
+func _grid_strokes() -> void:
+	var Action = Main.Toolbar.Action
+	for tool in [Action.ROAD, Action.FOREST_ROAD, Action.WALKWAY]:
+		_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+		_world._select_tool(tool)
+		_world._toolbar.grid_enabled = true
+		_mouse(MOUSE_BUTTON_LEFT, true, Vector2(240, 240))
+		_world._toolbar.activate(Action.GRID_AID)
+		_check(_world._aid_stroke_grid and not _world._toolbar.grid_enabled, "Grid mode stays fixed for the active gesture")
+		_motion(Vector2(720, 240), Vector2(480, 0))
+		_motion(Vector2(720, 480), Vector2(0, 240))
+		_motion(Vector2(240, 480), Vector2(-480, 0))
+		_motion(Vector2(240, 240), Vector2(0, -240))
+		var points: PackedVector2Array = _world._walk_points if tool == Action.WALKWAY else _world._road_points
+		_check(points.size() == 5 and points[0] == points[-1], "Grid input retains all corners and closes a loop")
+		_mouse(MOUSE_BUTTON_LEFT, false, Vector2(240, 240))
+		var paths: Array = _world._walkways.paths if tool == Action.WALKWAY else _world._roads.paths
+		_check(not paths.is_empty(), "Grid loop passes the existing planner")
+		if tool == Action.FOREST_ROAD:
+			_check(not _world._roads.forest.is_empty(), "Grid forest road keeps its surface")
+	# The entire movement can round to one grid node even though the raw end touches a path.
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._walkways.paths = [PackedVector2Array([Vector2(415, 150), Vector2(415, 500)])]
+	_world._walkways.refresh()
+	_world._select_tool(Action.WALKWAY)
+	_world._toolbar.grid_enabled = true
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(360, 300))
+	_motion(Vector2(400, 300), Vector2(40, 0))
+	_check(_world._walk_points.size() == 1 and _world._walk_tied.distance_to(Vector2(415, 300)) < 0.1, "Raw join survives movement within one grid cell")
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(400, 300))
+	_check(_world._walkways.paths.size() == 2 and _world._walkways.paths[-1][-1].distance_to(Vector2(415, 300)) < 0.1, "Short path joins existing path within one cell")
+
+	# The finger starts away from a grid node, and returns to its raw start.
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.ROAD)
+	_world._toolbar.grid_enabled = true
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(265, 240))
+	_motion(Vector2(720, 240), Vector2(455, 0))
+	_motion(Vector2(720, 480), Vector2(0, 240))
+	_motion(Vector2(240, 480), Vector2(-480, 0))
+	_motion(Vector2(265, 240), Vector2(25, -240))
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(265, 240))
+	_check(not _world._roads.paths.is_empty() and _world._roads.paths[0][0].distance_to(_world._roads.paths[0][-1]) < 0.1, "Loop returns to raw start away from grid node")
+
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.WALKWAY)
+	_world._toolbar.grid_enabled = true
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(240, 240))
+	_motion(Vector2(720, 240), Vector2(480, 0))
+	_motion(Vector2(720, 480), Vector2(0, 240))
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(720, 480))
+	var walk: PackedVector2Array = _world._walkways.paths[0] if not _world._walkways.paths.is_empty() else PackedVector2Array()
+	_check(walk.size() > 3 and Array(walk).any(func(p): return p.x > 300 and p.x < 600 and absf(p.y - 240) < 1.0) and Array(walk).any(func(p): return p.y > 300 and p.y < 420 and absf(p.x - 720) < 1.0), "Grid footpath retains straight branches after smoothing")
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -48,6 +103,8 @@ func _run() -> void:
 	_world.multiple_stations_enabled = false
 	root.add_child(_world)
 	await process_frame
+	await _grid_strokes()
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
 	_world._select_tool(Main.Toolbar.Action.TRACK)
 	_check(_world._screen_to_world(Vector2(200, 100)).is_equal_approx(Vector2(200, 100)), "Initial world origin")
 	_check(not Input.emulate_touch_from_mouse and not Input.emulate_mouse_from_touch, "No duplicate emulated input")
