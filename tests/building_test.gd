@@ -38,6 +38,65 @@ func _building_aids() -> void:
 	_world._select_tool(Action.TRACK)
 
 
+func _grid_houses() -> void:
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	for entry in [[Action.COTTAGE, Vector2(321, 267)], [Action.TOWNHOUSE, Vector2(561, 267)], [Action.FARM, Vector2(801, 267)]]:
+		var action: int = entry[0]
+		var raw: Vector2 = entry[1]
+		_world._select_tool(action)
+		_world._toolbar.grid_enabled = true
+		_world._toolbar.set_tool(action)
+		_check(_world._toolbar._buttons[Action.GRID_AID].visible, "Grid button appears for each house tool")
+		_world._begin_feature(raw)
+		var preview = _world._feature_preview
+		var expected: Vector2 = _world._grid_point(raw)
+		_check(preview.is_house() and preview.position == expected and is_zero_approx(preview.rotation) and _world._feature_valid, "House grid preview uses a valid node and base orientation")
+		_world._finish_feature()
+		_check(_world._features.has(preview) and preview.position == expected, "House commit keeps preview transform")
+		_world._clear_press()
+	var house = _world._features[0]
+	house.rotation = 0.9
+	_world._select_tool(Action.COTTAGE)
+	_world._begin_feature(house.position, house)
+	_world._update_feature(Vector2(350, 410))
+	var moved: Transform2D = _world._feature_preview.transform
+	_check(is_equal_approx(moved.get_rotation(), PI * 0.5) and moved.origin == Vector2(360, 360) and _world._feature_valid, "House move rounds to quarter turn and grid")
+	_world._finish_feature()
+	_check(house.transform.is_equal_approx(moved), "Moved house commits the preview transform")
+	_world._clear_press()
+	var handle = _world._house_rotation
+	handle.select_house(house)
+	var grip: Vector2 = house.position + Vector2(0, -100)
+	handle.begin(grip)
+	handle.finish(grip)
+	_check(is_equal_approx(house.rotation, 3.0 * PI / 4.0), "Rotation handle still turns a grid-placed house by 45 degrees")
+	handle.begin(grip)
+	handle.finish(house.position + Vector2(0, -100).rotated(0.3))
+	_check(is_equal_approx(house.rotation, 3.0 * PI / 4.0 + 0.3), "Rotation handle still allows a free angle")
+	_world._select_tool(Action.FARM)
+	_world._begin_feature(Vector2(385, 365))
+	_check(_world._feature_preview.position == house.position and not _world._feature_valid, "Occupied node shows invalid house preview")
+	var count: int = _world._features.size()
+	_world._finish_feature()
+	_check(_world._features.size() == count, "Occupied node cannot be committed")
+	_world._clear_press()
+	_world._toolbar.grid_enabled = false
+	_world._select_tool(Action.FARM)
+	_world._begin_feature(Vector2(385, 365))
+	_check(_world._feature_preview.position == Vector2(385, 365) and _world._feature_valid, "Free placement keeps position and existing overlap behavior")
+	_world._clear_press()
+	_world._toolbar.grid_enabled = true
+	_world._select_tool(Action.HAND)
+	_world._begin_feature(house.position, house)
+	_world._update_feature(Vector2(407, 419))
+	_check(_world._feature_preview.position == Vector2(407, 419) and is_equal_approx(_world._feature_preview.rotation, house.rotation), "Hand move ignores grid")
+	_world._clear_press()
+	_world._select_tool(Action.GARDEN)
+	_world._begin_feature(Vector2(905, 420))
+	_check(not _world._feature_preview.is_house() and _world._feature_preview.position == Vector2(905, 420), "Other rotatable objects do not snap to the house grid")
+	_world._clear_press()
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -215,6 +274,7 @@ func _run() -> void:
 	_touch(0, false, _button_center(Action.TRAIN))
 	_check(_world._tool == Action.TRAIN, "Toolbar touch targets follow resize")
 	await preload("res://tests/lamp_checks.gd").building(self, _check)
+	await _grid_houses()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout

@@ -103,8 +103,6 @@ func _run() -> void:
 	_world.multiple_stations_enabled = false
 	root.add_child(_world)
 	await process_frame
-	await _grid_strokes()
-	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
 	_world._select_tool(Main.Toolbar.Action.TRACK)
 	_check(_world._screen_to_world(Vector2(200, 100)).is_equal_approx(Vector2(200, 100)), "Initial world origin")
 	_check(not Input.emulate_touch_from_mouse and not Input.emulate_mouse_from_touch, "No duplicate emulated input")
@@ -235,6 +233,7 @@ func _run() -> void:
 	await preload("res://tests/christmas_checks.gd").run(self, _world, _check)
 
 	# Audio běží ve vlastním vlákně; před rychlým ukončením testu necháme doběhnout stop.
+	await _grid_strokes()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout

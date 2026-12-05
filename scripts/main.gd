@@ -143,6 +143,7 @@ var _pier_routes_water_revision := -1
 var _road_drawing := false
 var grid_step := 120.0 # World units; capture tools may compare other spacings.
 var _aid_stroke_grid := false
+var _aid_feature_grid := false
 var _aid_raw_end := Vector2.ZERO
 var _aid_raw_start := Vector2.ZERO
 var _road_points := PackedVector2Array()
@@ -3785,6 +3786,7 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 	_feature_preview.kind = kind
 	_feature_preview.world = self
 	_feature_preview.preview = true
+	_aid_feature_grid = _feature_preview.is_house() and Toolbar.HOUSE_ACTIONS.has(_tool) and _toolbar.grid_enabled
 	if kind == "bridge": _feature_preview.creates_water = false
 	if _feature_original != null:
 		_feature_original.modulate.a = 0.35
@@ -3794,6 +3796,8 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 		_feature_preview.dock_offset = _feature_original.dock_offset
 		if _feature_original.kind == kind: _feature_preview.creates_water = _feature_original.creates_water
 	elif kind == "bridge": _bridge_anchor = _point_on_track(pos)
+	if _aid_feature_grid and _feature_original != null:
+		_feature_preview.rotation = roundf(_feature_preview.rotation / (PI * 0.5)) * (PI * 0.5)
 	# Moving keeps the grabbed spot under the finger instead of jumping to it.
 	_feature_grab = _feature_original.position - pos if _feature_original != null else Vector2.ZERO
 	if kind == "crossing" and _feature_original != null and _feature_original.kind == "bridge":
@@ -3821,6 +3825,7 @@ func _update_feature(pos: Vector2) -> void:
 		_stretch_bridge(pos)
 		return
 	pos += _feature_grab
+	if _aid_feature_grid: pos = _grid_point(pos)
 	_feature_preview.position = pos
 	if _feature_preview.kind in ["bus_stop", "parking", "fuel", "depot", "bus_terminal", "pier"]:
 		_feature_valid = _feature_preview.place_near(pos)
@@ -3831,6 +3836,12 @@ func _update_feature(pos: Vector2) -> void:
 		_feature_valid = _feature_preview.can_place()
 	elif _feature_preview.can_rotate():
 		_feature_valid = not _streams.footprint_wet(_feature_preview, _feature_preview.placement_footprint()) and not _roads.footprint_blocked(_feature_preview, _feature_preview.placement_footprint())
+		if _aid_feature_grid and _feature_valid:
+			for feature in _features:
+				if feature == _feature_original or not feature.can_rotate(): continue
+				if feature.placement_footprint().has_point(feature.to_local(pos)):
+					_feature_valid = false
+					break
 	if _feature_preview.kind not in ["animal", "bus_stop", "parking", "fuel", "depot", "bus_terminal", "pier"] and not _feature_preview.can_rotate():
 		var snap := _point_on_track(pos)
 		_feature_valid = not snap.is_empty()
@@ -4007,6 +4018,7 @@ func _cancel_feature() -> void:
 	_feature_valid = false
 	_feature_resize_side = 0
 	_feature_grab = Vector2.ZERO
+	_aid_feature_grid = false
 	_bridge_anchor = {}
 	_update_socket_hints()
 
@@ -5642,7 +5654,8 @@ func _draw() -> void:
 		var bottom_right := _screen_to_world(bounds)
 		var spacing := grid_step
 		while spacing * _camera.zoom.x < 32.0: spacing *= 2.0
-		var color := Color(0.25, 0.36, 0.24, 0.22)
+		var fade := clampf((_camera.zoom.x - MIN_ZOOM) / (1.0 - MIN_ZOOM), 0.0, 1.0)
+		var color := Color(0.25, 0.36, 0.24, lerpf(0.08, 0.22, fade))
 		var x := floorf(top_left.x / spacing) * spacing
 		while x <= bottom_right.x:
 			draw_line(Vector2(x, top_left.y), Vector2(x, bottom_right.y), color, _screen_radius(1.0))
