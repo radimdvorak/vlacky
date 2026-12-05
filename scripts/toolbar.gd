@@ -85,6 +85,7 @@ const PARENT_ACTIONS := [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action
 const HAND_MENU_ACTIONS := {Action.CINEMA: "cinema"}
 ## Quick buttons in the top row: the 2D map and the last used 3D view.
 const VIEW_QUICK := [Action.VIEW_MAP, Action.VIEW_3D]
+const AID_ACTIONS := [Action.GRID_AID, Action.MAGNET_AID]
 ## Hlavní lišta ve čtyřech blocích: ovládání | doprava a cesty | svět a život | historie.
 const TOOLS := [Action.HAND, Action.RAIL_TOOLS, Action.ROADS, Action.SIGNS, Action.WATER, Action.WALKWAYS, Action.PASSENGERS, Action.PLACES, Action.LANDSCAPE, Action.ENVIRONMENT, Action.UNDO, Action.REDO]
 const ICON_ACTIONS := {
@@ -149,6 +150,7 @@ var _panel: PanelContainer
 var _buttons: Dictionary = {}
 var _tool := Action.HAND
 var _grid: GridContainer
+var _aid_panel: Panel
 var _surface: StyleBoxFlat
 var _ui_scale := 1.0
 var _home: ToolButton
@@ -275,15 +277,18 @@ func _ready() -> void:
 	root.add_child(_music)
 	_music.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_buttons[Action.MUSIC] = _music
-	for aid in [Action.GRID_AID, Action.MAGNET_AID]:
+	_aid_panel = Panel.new()
+	_aid_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_aid_panel.add_theme_stylebox_override("panel", _surface)
+	root.add_child(_aid_panel)
+	for aid in AID_ACTIONS:
 		var button := ToolButton.new()
 		button.action = aid
 		button.icon_only = true
 		button.tooltip_text = "Mřížka" if aid == Action.GRID_AID else "Magnet"
 		button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.focus_mode = Control.FOCUS_NONE
-		root.add_child(button)
-		button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		_aid_panel.add_child(button)
 		_buttons[aid] = button
 	_christmas_button = ToolButton.new()
 	_christmas_button.action = Action.CHRISTMAS
@@ -333,6 +338,7 @@ func _ready() -> void:
 	root.add_child(_zoom_control)
 	_zoom_control.zoom_requested.connect(func(value: float): zoom_requested.emit(value))
 	_zoom_control.reset_requested.connect(func(): zoom_reset_requested.emit())
+	_zoom_control.visibility_changed.connect(_layout_aids)
 	for group in group_keys(): _group_panels[group] = _build_world_panel(root) if group == Action.WORLD else _build_picker(root, GROUP_ROWS[group])
 	_hand_panel = _build_picker(root, [HAND_MENU_ACTIONS.keys()])
 	_build_environment_menu(root)
@@ -345,6 +351,7 @@ func _ready() -> void:
 	set_can_redo(false)
 	get_viewport().size_changed.connect(_layout)
 	_grid.minimum_size_changed.connect(_layout)
+	_grid.sort_children.connect(_layout_aids)
 	_layout()
 
 
@@ -364,6 +371,50 @@ func _draw_transport_band() -> void:
 	var pad := 5.0 * _ui_scale
 	var band := Rect2(first.position - Vector2(pad, pad), Vector2(last.position.x + last.size.x - first.position.x + pad * 2.0, first.size.y + pad * 2.0))
 	_grid.draw_style_box(_band_style, band)
+
+
+func _layout_aids() -> void:
+	var first := AID_ACTIONS.size()
+	var last := -1
+	for slot in AID_ACTIONS.size():
+		if not _buttons[AID_ACTIONS[slot]].visible: continue
+		first = mini(first, slot)
+		last = slot
+	if last < 0:
+		_aid_panel.hide()
+		return
+
+	var viewport_width := get_viewport().get_visible_rect().size.x
+	var history: Rect2 = _buttons[Action.UNDO].get_global_rect().merge(_buttons[Action.REDO].get_global_rect())
+	var padding := 6.0 * _ui_scale
+	var gap := 4.0 * _ui_scale
+	var bottom := _panel.get_global_rect().position.y - gap
+	var top_limit := _reset.get_global_rect().end.y + gap
+	var slot_count := AID_ACTIONS.size()
+	var button_size := minf(48.0 * _ui_scale, bottom - top_limit - 2.0 * padding)
+	button_size = minf(button_size, (viewport_width - 4.0 * padding - (slot_count - 1) * gap) / slot_count)
+	if button_size <= 0.0:
+		_aid_panel.hide()
+		return
+	var stride := button_size + gap
+	var height := button_size + 2.0 * padding
+	var row_width := slot_count * stride - gap + 2.0 * padding
+	var left := clampf(history.get_center().x - row_width * 0.5, padding, viewport_width - padding - row_width)
+	var plate := Rect2(left + first * stride, bottom - height, (last - first) * stride + height, height)
+	if _tool == Action.HAND:
+		# In short windows the drop target can be at the same height as the panel.
+		var drop_area: Rect2 = _remove.get_global_rect().grow(8.0 * _ui_scale)
+		if plate.intersects(drop_area):
+			plate.position.x = minf(drop_area.end.x + gap, viewport_width - padding - plate.size.x)
+	_aid_panel.position = plate.position
+	_aid_panel.size = plate.size
+	for slot in range(first, last + 1):
+		var button: ToolButton = _buttons[AID_ACTIONS[slot]]
+		button.position = Vector2(padding + (slot - first) * stride, padding)
+		button.size = Vector2.ONE * button_size
+		button.queue_redraw()
+	# The temporary zoom controls take precedence if there is only room for one.
+	_aid_panel.visible = not (_zoom_control.is_visible_in_tree() and plate.intersects(_zoom_control.get_global_rect()))
 
 
 func _layout() -> void:
@@ -390,6 +441,7 @@ func _layout() -> void:
 	for action in _buttons:
 		var button: ToolButton = _buttons[action]
 		button.ui_scale = scale
+		if action in AID_ACTIONS: continue
 		var target := button_size
 		if action in TOOLS: target = main_size
 		if group_of(action) != Action.NONE or HAND_MENU_ACTIONS.has(action): target = Vector2(option_width, 52.0 if compact else button_size.y)
@@ -462,29 +514,7 @@ func _layout() -> void:
 	_panel.offset_top = -height - 20 * _ui_scale
 	_panel.offset_bottom = -20 * _ui_scale
 	_panel.set_deferred("size", Vector2(width, height))
-	var aid_size: float = _buttons[Action.MAGNET_AID].custom_minimum_size.x
-	var aid_gap := 6.0 * scale
-	var aid_top := _reset.offset_bottom + aid_gap - viewport_size.y
-	var aid_bottom := _panel.offset_top - 8.0 * scale
-	if aid_bottom - 2.0 * aid_size - aid_gap < aid_top:
-		# Short windows can use the space alongside the wrapped bar without
-		# letting the upper slot fall under the top-right menu button.
-		var beside_width := viewport_width - _panel.offset_right - 14.0 * scale
-		var beside_height := (-20.0 * scale - aid_top - aid_gap) * 0.5
-		var beside_size := minf(aid_size, minf(beside_width, beside_height))
-		var above_size := maxf(1.0, (aid_bottom - aid_top - aid_gap) * 0.5)
-		if beside_size > above_size:
-			aid_size = beside_size
-			aid_bottom = aid_top + 2.0 * aid_size + aid_gap
-		else:
-			aid_size = above_size
-	for aid in [Action.MAGNET_AID, Action.GRID_AID]:
-		var button: ToolButton = _buttons[aid]
-		button.custom_minimum_size = Vector2.ONE * aid_size
-		button.offset_right = -12.0 * scale
-		button.offset_left = button.offset_right - aid_size
-		button.offset_bottom = aid_bottom - (aid_size + aid_gap if aid == Action.GRID_AID else 0.0)
-		button.offset_top = button.offset_bottom - aid_size
+	_layout_aids()
 	for group in _group_panels:
 		var panel: PanelContainer = _group_panels[group]
 		panel.get_theme_stylebox("panel").set_content_margin_all(picker_margin * scale)
@@ -617,7 +647,7 @@ func contains(screen_pos: Vector2) -> bool:
 	if environment_menu_open(): return _environment_panel.get_global_rect().has_point(screen_pos) or _buttons[Action.ENVIRONMENT].get_global_rect().has_point(screen_pos)
 	for panel in _group_panels.values():
 		if panel.is_visible_in_tree() and panel.get_global_rect().has_point(screen_pos): return true
-	return (_buttons[Action.GRID_AID].is_visible_in_tree() and _buttons[Action.GRID_AID].get_global_rect().has_point(screen_pos)) or (_buttons[Action.MAGNET_AID].is_visible_in_tree() and _buttons[Action.MAGNET_AID].get_global_rect().has_point(screen_pos)) or reset_pending or (_panel.visible and _panel.get_global_rect().has_point(screen_pos)) or _reset.get_global_rect().has_point(screen_pos) or _view_map.get_global_rect().has_point(screen_pos) or _view_3d.get_global_rect().has_point(screen_pos) or _home.get_global_rect().has_point(screen_pos) or _pause.get_global_rect().has_point(screen_pos) or _music.get_global_rect().has_point(screen_pos) or _music_controls.contains(screen_pos) or _zoom_control.contains(screen_pos) or (_christmas_button.is_visible_in_tree() and _christmas_button.get_global_rect().has_point(screen_pos)) or (hand_menu_open() and _hand_panel.get_global_rect().has_point(screen_pos))
+	return (_aid_panel.is_visible_in_tree() and _aid_panel.get_global_rect().has_point(screen_pos)) or reset_pending or (_panel.visible and _panel.get_global_rect().has_point(screen_pos)) or _reset.get_global_rect().has_point(screen_pos) or _view_map.get_global_rect().has_point(screen_pos) or _view_3d.get_global_rect().has_point(screen_pos) or _home.get_global_rect().has_point(screen_pos) or _pause.get_global_rect().has_point(screen_pos) or _music.get_global_rect().has_point(screen_pos) or _music_controls.contains(screen_pos) or _zoom_control.contains(screen_pos) or (_christmas_button.is_visible_in_tree() and _christmas_button.get_global_rect().has_point(screen_pos)) or (hand_menu_open() and _hand_panel.get_global_rect().has_point(screen_pos))
 
 
 ## Only the world menu holds sections that scroll (its ScrollContainer takes no touch of its own).
@@ -698,6 +728,7 @@ func set_tool(tool: int) -> void:
 	var aids_visible := _view_mode == 0 and not picker_open() and not reset_pending
 	_buttons[Action.GRID_AID].visible = aids_visible and (_tool in [Action.ROAD, Action.FOREST_ROAD, Action.WALKWAY] or HOUSE_ACTIONS.has(_tool))
 	_buttons[Action.MAGNET_AID].visible = aids_visible and (HOUSE_ACTIONS.has(_tool) or (_tool == Action.HAND and hand_magnet_visible))
+	_layout_aids()
 	for group in group_keys():
 		# The group button keeps its fixed category icon and lights up while its picker or one of its tools is in use.
 		_buttons[group].selected = group_options(group).has(_tool) or group_menu_open(group)

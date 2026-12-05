@@ -780,7 +780,7 @@ func _toolbar_layout() -> void:
 func _compact_aid_slots() -> void:
 	var toolbar = _world._toolbar
 	var old_size := root.size
-	for window in [Vector2i(568, 320), Vector2i(360, 270)]:
+	for window in [Vector2i(1280, 720), Vector2i(568, 320), Vector2i(360, 270)]:
 		root.size = window
 		await process_frame
 		await process_frame
@@ -789,11 +789,29 @@ func _compact_aid_slots() -> void:
 		var magnet: Rect2 = toolbar._buttons[Action.MAGNET_AID].get_global_rect()
 		var menu: Rect2 = toolbar._reset.get_global_rect()
 		var bar: Rect2 = toolbar._panel.get_global_rect()
+		var panel: Rect2 = toolbar._aid_panel.get_global_rect()
+		var history: Rect2 = toolbar._buttons[Action.UNDO].get_global_rect().merge(toolbar._buttons[Action.REDO].get_global_rect())
 		var area := root.get_visible_rect()
-		_check(area.encloses(grid) and area.encloses(magnet) and _no_overlaps([grid, magnet, menu, bar]), "Aids fit a short window without overlapping buttons: %s" % [window])
-		_check(toolbar.action_at(grid.get_center()) == Action.GRID_AID and toolbar.action_at(magnet.get_center()) == Action.MAGNET_AID, "Both aid slots receive their own input in a short window")
+		_check(area.encloses(panel) and panel.encloses(grid) and panel.encloses(magnet) and _no_overlaps([panel, menu, bar]), "Aid panel fits without overlapping the toolbars: %s" % [window])
+		_check(grid.end.x < magnet.position.x and is_equal_approx(grid.position.y, magnet.position.y) and is_equal_approx(panel.get_center().x, history.get_center().x) and panel.end.y < bar.position.y, "Aid row is centered above Undo and Redo")
+		_check(toolbar.action_at(grid.get_center()) == Action.GRID_AID and toolbar.action_at(magnet.get_center()) == Action.MAGNET_AID, "Both aid slots receive their own input")
+		var gap := grid.get_center().lerp(magnet.get_center(), 0.5)
+		_check(toolbar.contains(gap) and toolbar.action_at(gap) == Action.BLOCKED, "A tap between the visible aids stays in the panel")
 		_world._select_tool(Action.ROAD)
-		_check(toolbar._buttons[Action.GRID_AID].get_global_rect() == grid and not toolbar._buttons[Action.MAGNET_AID].visible, "Grid slot stays fixed when Magnet is hidden")
+		_check(toolbar._buttons[Action.GRID_AID].get_global_rect() == grid and not toolbar.contains(magnet.get_center()), "Grid slot stays fixed and the hidden Magnet leaves room for the map")
+		if window == Vector2i(568, 320):
+			toolbar._zoom_control.present(0.8)
+			_check(not toolbar._aid_panel.is_visible_in_tree() and toolbar._zoom_control.contains(grid.get_center()), "Zoom briefly takes precedence when it overlaps the aid panel")
+			toolbar._zoom_control.dismiss()
+			_check(toolbar._aid_panel.is_visible_in_tree() and toolbar._buttons[Action.GRID_AID].get_global_rect() == grid, "Aid panel returns to the same slot after zoom")
+		if window == Vector2i(360, 270):
+			_world._select_tool(Action.HAND)
+			toolbar.set_hand_magnet_visible(true)
+			toolbar.update_remove(true, Vector2.ZERO)
+			var carried_panel: Rect2 = toolbar._aid_panel.get_global_rect()
+			_check(area.encloses(carried_panel) and not carried_panel.intersects(toolbar._remove.get_global_rect()) and not toolbar.remove_contains(carried_panel.get_center()), "The Magnet and drop target fit together while carrying a house")
+			toolbar.update_remove(false, Vector2.ZERO)
+			toolbar.set_hand_magnet_visible(false)
 	root.size = old_size
 	await process_frame
 	await process_frame
