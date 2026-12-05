@@ -29,7 +29,7 @@ Doporučený postup, kdo se u jaké práce hodí a co si předat. Není to pevn�
 4. **Screenshoty a vizuální kvalita → schválení uživatelem.** Vzhled, čitelnost a „působí to jako hračka“ posuzuje uživatel (případně s ChatGPT u screenshotů). Agent připraví srovnání, ale sám nerozhoduje, že je vzhled v pořádku.
 5. **Benchmarky a ověření → pracovní agent.** Měření na A7/telefonu, testy, porovnání běhů, tabulky a zápis výsledků dělá DeepSeek High, Terra Medium, Hydrogen Medium nebo Haiku Medium/High podle zavedených skriptů; naměřená čísla se neupravují odhadem.
 6. **Eskalace místo opakovaných pokusů naslepo.** Reprodukovatelnou lokální chybu může nejprve řešit vhodný pracovní agent. Když se příčina nedaří najít, oprava zasahuje do společné architektury nebo není možné ověřit správnost, předá se Solu, Neonu nebo Sonnetu Medium/High, případně Opusu; pracovní model nezakládá velký refaktoring „na zkoušku“.
-7. **Agenti neupravují současně stejnou větev.** Jeden agent = jedna větev nebo worktree v danou chvíli. Před předáním musí být pracovní strom čistý nebo změny commitnuté.
+7. **Agenti neupravují současně stejnou větev.** Jeden agent = jedna větev nebo worktree v danou chvíli. Před předáním musí být pracovní strom čistý nebo změny commitnuté, včetně metadat Godotu (`.uid`, `.import`) vygenerovaných přes `--import` u nově přidaných skriptů či assetů.
 8. **Každé předání obsahuje:** větev a commit SHA (u práce bez změn ověřovanou revizi), co se změnilo, jaké testy a měření proběhly (a s jakým výsledkem), a otevřená rizika či neověřené věci. Bez toho se práce nepřebírá.
 9. **Merge a vydání jen podle výslovného pokynu uživatele.** Ani zelené testy ani hotová dokumentace nejsou svolení k mergi do `main`, ke změně verze, k tagu nebo k vydání.
 

@@ -51,6 +51,7 @@ Malá živá železniční krajina inspirovaná Pok Pok. Dítě si samo vymýšl
 - Pro dokončení krátkých animací v testech použij `TestSupport.settle_animations(self)`. Skutečné časovače vstupu, ukládání a nutné uvolnění audia musí zůstat ověřené.
 - Pro částečné posunutí animace použij `TestSupport.advance_animations`; neukládající izolované světy zakládej přes `TestSupport.fresh_world`. Při měření porovnávej stejné profily a počet kontrol, využij temp `results.json`; rychlejší Quick nenahrazuje úplné pokrytí Full.
 - Běžné sady mají `persistence_enabled = false`. Test ukládání používá výhradně vlastní dočasný adresář; skutečný `user://world.json` se testováním nesmí změnit.
+- Po přidání nového `.gd` skriptu nebo importovaného assetu (`.svg`, `.png`, `.ogg` apod.) spusť před commitem `Godot --headless --path . --import`, zkontroluj `git status` a commitni vygenerovaná metadata (`.uid`, `.import`). CI v kroku importu selže, pokud metadata chybí; chybějící soubory hlásí hned i `tests/run.ps1`.
 - `Simulation` je samostatný průzkumný profil stavění, mimo regresní `Full`. Nález je nenulový výsledek s replay souborem; neoznačuj takový běh jako úspěšný. Po opravě patří zkrácená reprodukce do odpovídající regresní sady. Podrobnější běh, přehrání a kontrolu samotného simulátoru nabízí `tools/simulate_building.ps1`; všechny výstupy zůstávají v temp.
 
 ## Měření na tabletu s Family Linkem

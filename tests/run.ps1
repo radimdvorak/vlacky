@@ -66,6 +66,31 @@ if (-not $Godot) {
 }
 $Godot = (Get-Command $Godot -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $projectRoot = Split-Path -Parent $PSScriptRoot
+# Fast check for missing Godot metadata that would fail CI's `--import` cleanliness check.
+$missingMetadata = [Collections.Generic.List[string]]::new()
+$assetExts = @('.svg', '.png', '.ogg', '.wav', '.ttf', '.otf', '.glb', '.gltf')
+$scanDirs = [Collections.Generic.Queue[string]]::new()
+$scanDirs.Enqueue($projectRoot)
+while ($scanDirs.Count -gt 0) {
+    $dir = $scanDirs.Dequeue()
+    if ($dir -ne $projectRoot -and [IO.File]::Exists((Join-Path $dir '.gdignore'))) { continue }
+    foreach ($file in [IO.Directory]::EnumerateFiles($dir)) {
+        $ext = [IO.Path]::GetExtension($file).ToLowerInvariant()
+        $meta = if ($ext -eq '.gd') { $file + '.uid' } elseif ($assetExts -contains $ext) { $file + '.import' } else { $null }
+        if ($meta -and -not [IO.File]::Exists($meta)) {
+            $missingMetadata.Add($meta.Substring($projectRoot.Length + 1).Replace('\', '/'))
+        }
+    }
+    foreach ($sub in [IO.Directory]::EnumerateDirectories($dir)) {
+        if (-not [IO.Path]::GetFileName($sub).StartsWith('.')) { $scanDirs.Enqueue($sub) }
+    }
+}
+if ($missingMetadata.Count -gt 0) {
+    Write-Output ('Missing Godot import metadata ({0}):' -f $missingMetadata.Count)
+    $missingMetadata | Sort-Object | ForEach-Object { Write-Output ('  ' + $_) }
+    Write-Output 'Run Godot headless import and commit the generated files: --headless --path . --import'
+    exit 1
+}
 $logDirectory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-tests-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $logDirectory | Out-Null
 $selected = if ($Suite) { @($Suite | Select-Object -Unique) } else { @($profiles[$Profile]) }
