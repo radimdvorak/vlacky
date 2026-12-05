@@ -13,12 +13,23 @@ const Generated := preload("res://tests/simulation/play_generated.gd")
 const Ops := preload("res://tests/simulation/play_ops.gd")
 const Watch := preload("res://tests/simulation/play_watch.gd")
 const Roads := preload("res://tests/simulation/play_roads_stress.gd")
+const Village := preload("res://tests/simulation/play_village.gd")
 const Action := Main.Toolbar.Action
 ## Profiles: `town` is the living town with a rail line, a lake and people; `roads_stress` is a road-only
-## network with sharp merges, a tight hairpin and dense traffic (see play_roads_stress.gd).
+## network with sharp merges, a tight hairpin and dense traffic (see play_roads_stress.gd); `village` is a
+## village built with the construction aids (grid, magnet, sidewalks), a stream with footbridges, a station
+## and a bus, and its operations change it while it lives (see play_village.gd).
 const PROFILE_TOWN := "town"
 const PROFILE_ROADS := "roads_stress"
 const PROFILE_GENERATED := "generated"
+const PROFILE_VILLAGE := "village"
+## Every new recording fixes the calendar month: the Christmas mode is offered in December and winter only,
+## so a replay must not depend on the day it runs. Recordings without `calendar_month` keep the system clock.
+const CALENDAR_MONTH := 12
+## The schema of the report; the replay file keeps schema 1 and stays readable by older runs.
+const REPORT_SCHEMA := 2
+const CREATED_KEYS := ["sidewalks", "footbridges", "entrance_walkways", "walkway_joins", "lamp_rows", "hand_moves"]
+const STORY_KEYS := ["walks_started", "arrivals_playground", "arrivals_garden", "arrivals_home", "arrivals_stop", "total_arrivals"]
 const ROADS_WARM_UP := 4.0
 const STEP := 1.0 / 60.0
 const WARM_UP := 2.5
@@ -39,7 +50,7 @@ var _seen := {}
 var _seed := 0
 var _profile := PROFILE_TOWN
 var _trace: Dictionary = {}
-var _report := {"schema": 1, "status": "running", "profile": PROFILE_TOWN, "seeds": [], "findings": [], "coverage": {}, "operations": 0, "timing": "gesture wall time with event dispatch; headless, not tablet or GPU timing"}
+var _report := {"schema": REPORT_SCHEMA, "status": "running", "profile": PROFILE_TOWN, "seeds": [], "findings": [], "coverage": {}, "aid_combinations": {}, "created": _zeroes(CREATED_KEYS), "figure_stories": _zeroes(STORY_KEYS), "operations": 0, "timing": "gesture wall time with event dispatch; headless, not tablet or GPU timing"}
 var _watch
 var _longest_wait := 0.0  # Longest road-car wait of the current seed, kept across watch replacements.
 var _issues: Array = []
@@ -74,7 +85,7 @@ func _run() -> void:
 		quit(2)
 		return
 	_profile = replay_profile if not _replay.is_empty() else (requested_profile if not requested_profile.is_empty() else PROFILE_TOWN)
-	if _profile != PROFILE_TOWN and _profile != PROFILE_ROADS and _profile != PROFILE_GENERATED:
+	if _profile not in [PROFILE_TOWN, PROFILE_ROADS, PROFILE_GENERATED, PROFILE_VILLAGE]:
 		push_error("Unknown live-play profile: " + _profile)
 		quit(2)
 		return
@@ -119,25 +130,36 @@ func _run_seed(seed_value: int) -> void:
 	_seen.clear()
 	_watch = Watch.new()
 	_longest_wait = 0.0
-	_trace = {"schema": 1, "digest_version": int(_replay.get("digest_version", 1)) if not _replay.is_empty() else 2, "fixture_version": int(_replay.get("fixture_version", 1)) if not _replay.is_empty() else 2, "profile": _profile, "seed": _seed, "steps": [], "viewport": [1280, 720]}
+	# The calendar and the aids are part of the fixture: a recording names them, a replay restores them.
+	var calendar: int = CALENDAR_MONTH if _replay.is_empty() else int(_replay.get("calendar_month", 0))
+	_world.set_calendar_month(calendar)
+	_apply_initial_aids()
+	var fixture: int = int(_replay.get("fixture_version", 1)) if not _replay.is_empty() else (3 if _profile == PROFILE_VILLAGE else 2)
+	_trace = {"schema": 1, "digest_version": int(_replay.get("digest_version", 1)) if not _replay.is_empty() else 2, "fixture_version": fixture, "profile": _profile, "seed": _seed, "calendar_month": calendar, "initial_aids": _aids_state(), "steps": [], "viewport": [1280, 720]}
 	var built: Dictionary
 	if _profile == PROFILE_ROADS: built = await Roads.build(self, _world, _seed)
+	elif _profile == PROFILE_VILLAGE: built = await Village.build(self, _world, _seed)
 	elif _profile == PROFILE_GENERATED and _trace.fixture_version >= 2: built = await Generated.build(self, _world, _seed)
 	else: built = await Build.build(self, _world, _seed)
 	var entry := {"seed": _seed, "build": built}
 	var living: bool
 	if _profile == PROFILE_ROADS: living = await _phase_a_roads(entry)
+	elif _profile == PROFILE_VILLAGE: living = await _phase_a_village(entry)
 	elif _profile == PROFILE_GENERATED: living = await _phase_a_generated(entry)
 	else: living = await _phase_a(entry)
+	_collect_stories()
 	if living:
-		var generator = Roads.new(_seed) if _profile == PROFILE_ROADS else Ops.new(_seed)
+		var generator = Roads.new(_seed) if _profile == PROFILE_ROADS else (Village.Generator.new(_seed) if _profile == PROFILE_VILLAGE else Ops.new(_seed))
 		var count: int = _replay.steps.size() if not _replay.is_empty() else _steps
 		for step in count:
+			# The generator runs in a replay too and its operation is discarded: a generator's probes of the placement
+			# rules change the game's preview state, so a replay must make the same probes, in the same order.
+			var generated: Dictionary = generator.next(_world, step)
 			var op: Dictionary
 			if not _replay.is_empty():
 				op = _replay.steps[step].duplicate(true)
 			else:
-				op = generator.next(_world, step)
+				op = generated
 				op["digest_before"] = _digest()
 				op = JSON.parse_string(JSON.stringify(op))
 			_trace.steps.append(op)
@@ -208,6 +230,157 @@ func _phase_a_roads(entry: Dictionary) -> bool:
 	return _start_is_sound("The constructed road network differs from the recorded run")
 
 
+## Phase A of Village: the warm-up must show a moving train, car and figure, and the built village must hold the
+## parts that the operations later change (footbridges, a bus stop, a station, houses, a playground and a garden).
+func _phase_a_village(entry: Dictionary) -> bool:
+	var built: Dictionary = entry.build
+	var before := _living_poses()
+	_simulate(WARM_UP)
+	var waited := WARM_UP
+	while int(_moved_kinds(before, _living_poses()).get("figure", 0)) == 0 and waited < FIGURE_WARM_UP:
+		_simulate(0.5)
+		waited += 0.5
+	entry["figure_warm_up"] = snappedf(waited, 0.1)
+	var moved := _moved_kinds(before, _living_poses())
+	var living := {"train": int(moved.get("train", 0)), "road_car": int(moved.get("road_car", 0)), "figure": int(moved.get("figure", 0))}
+	entry["living"] = living
+	entry["layout"] = Village.layout(_world)
+	# The counts and the layout of the built village beside the progress trace, for a reader of a finding.
+	_write("seed-%s-village.json" % _seed, {"build": built, "living": living, "layout": entry.layout})
+	_check(built.stations >= 1 and built.trains >= 1, "phase_village_rail", "A station and a train stand on the line")
+	_check(built.road_cars >= 2 and built.bus_stops >= 1, "phase_village_road", "Cars and a bus stop stand on the village roads")
+	_check(built.footpaths >= 2 and built.footbridges >= 1, "phase_village_footpaths", "Footpaths stand beside the roads and a footbridge crosses the stream")
+	_check(built.houses >= 2 and built.playgrounds >= 1 and built.gardens >= 1, "phase_village_places", "Two houses, a playground and a garden stand")
+	_check(built.lamps >= 3, "phase_village_lamps", "A row of lamps stands along a road")
+	_check(living.train >= 1, "phase_living_train", "The train moves after the warm-up")
+	_check(living.road_car >= 1, "phase_living_car", "A road car drives after the warm-up")
+	_check(living.figure >= 1, "phase_living_figure", "A figure walks within the warm-up (up to %.0f s)" % FIGURE_WARM_UP)
+	return _start_is_sound("The constructed village differs from the recorded run")
+
+
+## The construction aids as the run starts: a replay restores the recorded ones; a new run starts without any.
+func _apply_initial_aids() -> void:
+	var initial: Dictionary = _replay.get("initial_aids", {}) if not _replay.is_empty() else {}
+	var toolbar = _world._toolbar
+	toolbar.grid_enabled = bool(initial.get("grid", false))
+	toolbar.magnet_enabled = bool(initial.get("magnet", false))
+	toolbar.sidewalk_mode = int(initial.get("sidewalk", 0))
+
+
+func _aids_state() -> Dictionary:
+	var toolbar = _world._toolbar
+	return {"grid": bool(toolbar.grid_enabled), "magnet": bool(toolbar.magnet_enabled), "sidewalk": int(toolbar.sidewalk_mode)}
+
+
+## The aid state as the report and the replay name it, e.g. "grid=1,magnet=0,sidewalk=2".
+func _aid_key() -> String:
+	var state := _aids_state()
+	return "grid=%d,magnet=%d,sidewalk=%d" % [int(state.grid), int(state.magnet), int(state.sidewalk)]
+
+
+## Whether the toolbar holds every aid that an operation asks for.
+func _aids_hold(target: Dictionary) -> bool:
+	var state := _aids_state()
+	for key in target:
+		if key == "sidewalk":
+			if int(state.sidewalk) != int(target.sidewalk): return false
+		elif state.has(key) and bool(state[key]) != bool(target[key]):
+			return false
+	return true
+
+
+static func _zeroes(keys: Array) -> Dictionary:
+	var zero := {}
+	for key in keys: zero[key] = 0
+	return zero
+
+
+func _collect_stories() -> void:
+	var taken: Dictionary = _watch.take_stories()
+	for key in taken: _report.figure_stories[key] = int(_report.figure_stories.get(key, 0)) + int(taken[key])
+
+
+## The parts an operation can create, read before it runs and compared after it.
+func _made_snapshot() -> Dictionary:
+	var positions := {}
+	for feature in _world._features:
+		if is_instance_valid(feature): positions[feature.get_instance_id()] = feature.position
+	return {"paths": _world._walkways.paths.size(), "bridges": _world._walkways.crossings.bridges.size(), "lamps": _lamp_count(), "positions": positions, "joins": _walkway_joins()}
+
+
+func _lamp_count() -> int:
+	return _world._features.filter(func(feature): return is_instance_valid(feature) and feature.kind == "lamp").size()
+
+
+## Footpath ends that meet another footpath's end: a corner, a branch or a join of a new footpath to the network.
+func _walkway_joins() -> int:
+	var paths: Array = _world._walkways.paths
+	var joins := 0
+	for i in paths.size():
+		for j in range(i + 1, paths.size()):
+			if paths[i].is_empty() or paths[j].is_empty(): continue
+			for a in [paths[i][0], paths[i][-1]]:
+				for b in [paths[j][0], paths[j][-1]]:
+					if a.distance_to(b) < 2.0: joins += 1
+	return joins
+
+
+func _moved_feature(before: Dictionary) -> bool:
+	for feature in _world._features:
+		if not is_instance_valid(feature) or not before.has(feature.get_instance_id()): continue
+		if feature.position.distance_to(before[feature.get_instance_id()]) > 1.0: return true
+	return false
+
+
+## What one operation created: sidewalks beside a road drawn with the sidewalk aid, footbridges over a stream,
+## entrance footpaths of a place placed with the magnet, joins of footpaths, lamp rows and hand moves.
+func _count_created(op: Dictionary, made: Dictionary) -> void:
+	var created: Dictionary = _report.created
+	var action := int(op.get("action", -1))
+	var toolbar = _world._toolbar
+	var paths: int = maxi(_world._walkways.paths.size() - int(made.paths), 0)
+	if action == Action.ROAD and toolbar.sidewalk_mode > 0: created.sidewalks += paths
+	created.footbridges += maxi(_world._walkways.crossings.bridges.size() - int(made.bridges), 0)
+	if toolbar.magnet_enabled and action in [Action.COTTAGE, Action.TOWNHOUSE, Action.GARDEN, Action.PLAYGROUND, Action.LAMP]: created.entrance_walkways += paths
+	created.walkway_joins += maxi(_walkway_joins() - int(made.joins), 0)
+	if action == Action.LAMP and _lamp_count() - int(made.lamps) >= 2: created.lamp_rows += 1
+	if action == Action.HAND and _moved_feature(made.positions): created.hand_moves += 1
+
+
+## Real construction aids and the Christmas mode. The Christmas button shows in winter in December only, so the
+## season is set to winter with a real environment tap first; the calendar month comes from the fixture.
+func _christmas(touch: bool) -> Array:
+	if _world._season != "winter": await Gesture.environment(self, _world, Action.WINTER, touch)
+	_checks += 1
+	if not _world._toolbar._christmas_button.is_visible_in_tree(): return [_bad("christmas_hidden", "The Christmas button is not offered in winter in December", false)]
+	var before: bool = _world._christmas
+	await Gesture.christmas(self, _world, touch)
+	_checks += 1
+	if _world._christmas == before: return [_bad("christmas_ignored", "The Christmas button did not switch the Christmas mode", false)]
+	return []
+
+
+func _music(op: Dictionary, touch: bool) -> Array:
+	var on: bool = int(op.action) == Action.MUSIC_ON
+	await Gesture.music(self, _world, on, touch)
+	_checks += 1
+	if _world._toolbar._music_enabled != on: return [_bad("music_ignored", "The music choice %s did not take effect" % op.label, false)]
+	return []
+
+
+## The 3D view and back: a tap must switch the view, and the map button must return to the 2D view for the next construction.
+func _view_switch(touch: bool) -> Array:
+	var issues: Array = []
+	await Gesture.view(self, _world, Action.VIEW_3D, touch)
+	for frame in 3: await Gesture.idle(self)
+	_checks += 1
+	if not _world.in_3d(): issues.append(_bad("view_ignored", "The 3D button did not switch to the 3D view", false))
+	await Gesture.view(self, _world, Action.VIEW_MAP, touch)
+	_checks += 1
+	if _world.in_3d(): issues.append(_bad("view_stuck", "The map button did not return to the 2D view", false))
+	return issues
+
+
 ## The structural audit and the live watch of the constructed world; a fatal issue ends the run.
 func _start_is_sound(replay_detail: String) -> bool:
 	var structural: Array = Audit.inspect(_world, true)
@@ -231,18 +404,25 @@ func _step(op: Dictionary) -> bool:
 	var before := _geometry()
 	var living_before := _living_counts()
 	var wagons_before: int = _world._loose_wagons.size()
+	var made := _made_snapshot()
 	var issues: Array = await _apply(op)
+	_count_created(op, made)
 	# Vehicles are not constructed geometry, so an added one counts as a change on its own.
 	var changed: bool = not Watch.same(before, _geometry()) or not Watch.same(living_before, _living_counts()) or wagons_before != _world._loose_wagons.size()
 	await Gesture.idle(self)
 	Support.settle_animations(self)
 	_simulate(float(op.advance))
+	_collect_stories()
 	if op.op == "season_change": issues.append_array(_season_check())
 	issues.append_array(_issues)
 	issues.append_array(_structure())
 	var after_digest := _digest()
 	if not _replay.is_empty() and op.has("digest_after") and str(op.digest_after) != after_digest:
 		issues.append(_bad("replay_divergence", "The world differs from the recorded run after this operation", true))
+	# The construction aids are not in the digest; a recording names them after each operation instead.
+	if not _replay.is_empty() and op.has("aids_after") and str(op.aids_after) != _aid_key():
+		issues.append(_bad("replay_divergence", "The construction aids differ from the recorded run after this operation", true))
+	op["aids_after"] = _aid_key()
 	op["digest_after"] = after_digest
 	_record(op, changed, (Time.get_ticks_usec() - started) / 1000.0)
 	var fatal := false
@@ -274,7 +454,13 @@ func _apply(op: Dictionary) -> Array:
 			Gesture.motion(self, _world, start.lerp(target, 0.15), touch)
 			Gesture.motion(self, _world, target, touch)
 			Gesture.pointer(self, _world, target, false, touch)
-		"rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "junction_sign", "toggle_switch", "sharp_merge", "hairpin_branch", "add_vehicle", "rail_feature", "rail_vehicle", "wagon", "water_draw", "water_erase", "boat", "pier", "person", "animal", "landscape", "road_place", "forest_road":
+		"rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "junction_sign", "toggle_switch", "sharp_merge", "hairpin_branch", "add_vehicle", "rail_feature", "rail_vehicle", "wagon", "water_draw", "water_erase", "boat", "pier", "person", "animal", "landscape", "road_place", "forest_road", "sidewalk_road", "lamp_row", "hand_move", "cancel_stroke", "place_magnet", "walkway_aided", "stream_road":
+			# Construction aids are set by real taps first, when the operation names them; a tap that does not take is a finding.
+			if op.has("aids"):
+				await Gesture.aids(self, _world, int(op.action), op.aids, touch)
+				_checks += 1
+				if not _aids_hold(op.aids): _issues.append(_bad("aid_ignored", "The construction aids did not take the state %s" % str(op.aids), false))
+			if op.has("candidates"): Village.resolve_drop(_world, op)
 			await Gesture.select(self, _world, int(op.action), touch)
 			Gesture.frame(_world, op)
 			Gesture.gesture(self, _world, op)
@@ -289,6 +475,9 @@ func _apply(op: Dictionary) -> Array:
 			await Gesture.environment(self, _world, int(op.action), touch)
 			Support.settle_animations(self)
 			return _choice_check(op)
+		"christmas": return await _christmas(touch)
+		"music": return await _music(op, touch)
+		"view_switch": return await _view_switch(touch)
 		"pause_resume": return await _pause_resume()
 		"undo_redo": return await _undo_redo()
 		"save_reload": return await _save_reload()
@@ -353,7 +542,13 @@ func _undo_redo() -> Array:
 	issues.append_array(_structure())
 	if depth > 0:
 		_checks += 1
-		if not _same_geometry(before, _geometry()): issues.append(_bad("undo_redo_state", "Undo followed by redo changed the constructed geometry", false))
+		var after := _geometry()
+		if not _same_geometry(before, after):
+			# The two states beside the finding show what the redo changed.
+			var prefix := "seed-%s-step-%s-undo_redo" % [_seed, _trace.steps.size()]
+			_write(prefix + ".before.json", before)
+			_write(prefix + ".after.json", after)
+			issues.append(_bad("undo_redo_state", "Undo followed by redo changed the constructed geometry", false))
 	return issues
 
 
@@ -544,12 +739,16 @@ func _living_counts() -> Array:
 	return [_world._trains.size(), _world._cars.size(), _world._boats.size(), figures, _world._features.size(), _world._stations.size()]
 
 
-func _geometry() -> Dictionary:
+## `animated` keeps the swing of a playground: digest version 2 includes it, while the comparisons of an operation
+## (changed, undo and redo) do not, since a swing keeps moving between actions and is not constructed geometry.
+func _geometry(animated := false) -> Dictionary:
 	var data: Dictionary = Main.WorldStore.capture(_world)
 	for key in DYNAMIC_KEYS: data.erase(key)
 	# A garden keeps growing between actions, while a history snapshot holds its growth from the action;
 	# tapping a switch is live play. Neither is constructed geometry.
-	for feature in data.features: feature.erase("growth")
+	for feature in data.features:
+		feature.erase("growth")
+		if not animated: feature.erase("swing")
 	for junction in data.switches: junction.erase("selected")
 	return data
 
@@ -583,17 +782,27 @@ func _digest() -> String:
 	for item in _world._cargo:
 		if is_instance_valid(item): rows.append(_pose(item))
 	rows.append([_world.simulation_paused, _world._season, _world._evening, _world._weather, _world._history.size(), _world._stations.size(), _world._features.size()])
-	if int(_trace.get("digest_version", 1)) >= 2: rows.append(JSON.stringify(_geometry(), "", true).md5_text())
+	if int(_trace.get("digest_version", 1)) >= 2: rows.append(JSON.stringify(_geometry(true), "", true).md5_text())
 	return JSON.stringify(rows).md5_text()
 
 
 func _record(op: Dictionary, changed: bool, elapsed_ms: float) -> void:
 	var category: String = str(op.get("label", op.op)) if op.op in ["rail_feature", "rail_vehicle", "water_draw", "landscape", "road_place", "animal"] else op.op
-	if not _report.coverage.has(category): _report.coverage[category] = {"attempts": 0, "changed": 0, "unchanged": 0, "max_ms": 0.0}
+	if not _report.coverage.has(category): _report.coverage[category] = {"attempts": 0, "changed": 0, "unchanged": 0, "rejected": 0, "cancelled": 0, "max_ms": 0.0}
 	var entry: Dictionary = _report.coverage[category]
 	entry.attempts += 1
 	entry["changed" if changed else "unchanged"] += 1
+	# A drawing the child cancelled is not a refusal. A refusal is a drawn stroke that the game rejected without a
+	# change; settings and views (music, views, pauses, saves) have no stroke and are judged by their own checks,
+	# and a tap that stops a vehicle changes its state, not the constructed geometry, so it is not a refusal either.
+	if str(op.get("cancel", "")) != "": entry["cancelled"] = int(entry.get("cancelled", 0)) + 1
+	elif not changed and op.has("points") and op.op != "toggle_vehicle": entry["rejected"] = int(entry.get("rejected", 0)) + 1
 	entry.max_ms = maxf(entry.max_ms, elapsed_ms)
+	var key := _aid_key()
+	var combo: Dictionary = _report.aid_combinations.get(key, {"attempts": 0, "changed": 0})
+	combo.attempts += 1
+	if changed: combo.changed += 1
+	_report.aid_combinations[key] = combo
 	_report.operations += 1
 
 
@@ -809,6 +1018,114 @@ func _verify_harness() -> void:
 	var restored: Array = Audit.inspect(_world, true)
 	restored.append_array(Watch.new().inspect(_world))
 	_expect(restored.is_empty(), "After the planted faults are removed the audit passes again", restored)
+	await _verify_figures_and_walks()
+	_verify_stopped_car_reach()
+	await _verify_aids_by_taps()
+	await _verify_village()
+
+
+## The figure links and the walk counts: a freed or stray house or destination, and a figure far outside the world, are
+## reported; a walk that begins and ends in a house is one arrival there, and an interrupted walk is not counted.
+func _verify_figures_and_walks() -> void:
+	var people: Array = _world._cargo.filter(func(item): return is_instance_valid(item) and Watch.figure(item))
+	if people.is_empty():
+		_expect(false, "The self-test needs a figure")
+		return
+	var person = people[0]
+	var saved_home = person.home
+	var saved_trip = person.trip_to
+	var saved_position: Vector2 = person.position
+	# A typed link cannot be given a freed object, so the link is set while the object lives and freed afterwards.
+	var dead := Node2D.new()
+	person.home = dead
+	dead.free()
+	_expect(_has(Watch.new().inspect(_world), "figure_home_freed"), "A figure whose house was freed is reported")
+	person.home = saved_home
+	var gone := Node2D.new()
+	person.trip_to = gone
+	gone.free()
+	_expect(_has(Watch.new().inspect(_world), "figure_trip_freed"), "A figure whose destination was freed is reported")
+	person.trip_to = saved_trip
+	var stray := Node2D.new()
+	person.home = stray
+	_expect(_has(Watch.new().inspect(_world), "figure_home_gone"), "A figure whose house is no place of the world is reported")
+	person.home = saved_home
+	stray.free()
+	person.position = Vector2(90000.0, 0.0)
+	_expect(_has(Watch.new().inspect(_world), "figure_outside_world"), "A figure far outside the world is reported")
+	person.position = saved_position
+	var linked: Array = Watch.new().inspect(_world)
+	_expect(linked.is_empty(), "After the planted links are removed the figures pass the watch", linked)
+	var houses: Array = _world._features.filter(func(feature): return is_instance_valid(feature) and feature.is_house())
+	var parent: Node = person.get_parent()
+	var counter := Watch.new()
+	if houses.is_empty():
+		_expect(false, "The self-test needs a house")
+		return
+	person.reparent(houses[0], false)
+	person.walk_goal = {"node": houses[0]}
+	counter._count_walk(person, person.get_instance_id())
+	person.walk_goal = {}
+	counter._count_walk(person, person.get_instance_id())
+	var stories: Dictionary = counter.take_stories()
+	person.reparent(parent, false)
+	_expect(stories.walks_started == 1 and stories.arrivals_home == 1 and stories.total_arrivals == 1, "A walk that starts and ends in a house is one arrival there", [{"code": "stories", "detail": str(stories)}])
+	# The figure starts this walk on the world's own figure layer, outside every place, so the walk ends in no place.
+	person.reparent(_world._cargo_layer, false)
+	person.walk_goal = {"node": houses[0]}
+	counter._count_walk(person, person.get_instance_id())
+	person.walk_goal = {}
+	counter._count_walk(person, person.get_instance_id())
+	stories = counter.take_stories()
+	person.reparent(parent, false)
+	_expect(stories.walks_started == 1 and stories.total_arrivals == 0, "A walk that ends outside every place is not an arrival", [{"code": "stories", "detail": str(stories)}])
+
+
+## A stopped car within STOPPED_CAR_REACH of a road car queues it, so the car's waiting is not a stall; a farther one is not.
+func _verify_stopped_car_reach() -> void:
+	var cars: Array = _world._cars.filter(func(car): return is_instance_valid(car) and car.road >= 0 and not car.stopped)
+	if cars.size() < 2:
+		_expect(false, "The self-test needs two active road cars")
+		return
+	var car = cars[0]
+	var other = cars[1]
+	var saved_position: Vector2 = other.position
+	other.stopped = true
+	other.position = car.position + Vector2(100.0, 0.0)
+	_expect(Watch.new()._stopped_car_near(_world, car), "A road car within 220 px of a stopped car is queued behind it")
+	other.position = car.position + Vector2(400.0, 0.0)
+	_expect(not Watch.new()._stopped_car_near(_world, car), "A road car farther than 220 px from a stopped car is not excused")
+	other.position = saved_position
+	other.stopped = false
+
+
+## The construction aids by real taps. The magnet button shows only for houses and plots, so it is set while a house
+## is picked; the grid and the sidewalk aid are set while the road is picked. Each tap reads back in the aid state.
+func _verify_aids_by_taps() -> void:
+	await Gesture.aids(self, _world, Action.COTTAGE, {"magnet": true})
+	_expect(_aids_state().magnet, "A real tap on the magnet button while a house is picked turns the magnet on", [{"code": _aid_key(), "detail": "expected magnet=1"}])
+	await Gesture.aids(self, _world, Action.ROAD, {"grid": true, "magnet": true, "sidewalk": 2})
+	_expect(_aid_key() == "grid=1,magnet=1,sidewalk=2", "Real taps set the grid and the two-sided sidewalk aid on the road", [{"code": _aid_key(), "detail": "expected grid=1,magnet=1,sidewalk=2"}])
+	await Gesture.aids(self, _world, Action.COTTAGE, {"magnet": false})
+	_expect(_aid_key() == "grid=1,magnet=0,sidewalk=2", "A second real tap on the magnet turns it off again", [{"code": _aid_key(), "detail": "expected grid=1,magnet=0,sidewalk=2"}])
+	await Gesture.aids(self, _world, Action.ROAD, {"grid": false, "sidewalk": 0})
+	_expect(_aid_key() == "grid=0,magnet=0,sidewalk=0", "Real taps clear the grid and the sidewalk aid", [{"code": _aid_key(), "detail": "expected grid=0,magnet=0,sidewalk=0"}])
+
+
+## The Village fixture passes the structural audit and the live checks, and its footbridge and station stand.
+func _verify_village() -> void:
+	seed(101)
+	_world = await Support.fresh_world(self, _world, true, true)
+	_world.set_calendar_month(CALENDAR_MONTH)
+	_watch = Watch.new()
+	var built: Dictionary = await Village.build(self, _world, 101)
+	_simulate(1.0)
+	var structure: Array = Audit.inspect(_world, true)
+	_expect(structure.is_empty(), "A built village passes the structural audit", structure)
+	var live: Array = _watch.inspect(_world)
+	live.append_array(Watch.new().tick(_world, 0.0))
+	_expect(live.is_empty(), "A built village passes the live checks", live)
+	_expect(built.footbridges >= 1 and built.stations >= 1 and built.gardens >= 1, "The village has a footbridge, a station and a garden")
 
 
 func _expect(ok: bool, label: String, issues: Array = []) -> void:

@@ -4,6 +4,10 @@ extends RefCounted
 const Support := preload("res://tests/test_support.gd")
 const Main := preload("res://scripts/main.gd")
 const Action := Main.Toolbar.Action
+## How far the second finger lands from the stroke, in world pixels; a cancelled stroke only needs it to be on screen.
+const SECOND_FINGER_OFFSET := Vector2(60, 0)
+## The longest wait for the 3D view to be built after its button; a view that is still not ready is a finding.
+const VIEW_FRAMES_LIMIT := 1800
 
 
 ## World points as JSON-ready pairs, rounded so that a replay reads the same numbers.
@@ -77,6 +81,87 @@ static func environment(tree: SceneTree, world, action: int, touch := false) -> 
 	Support.settle_animations(tree)
 
 
+## The construction aids (grid, magnet, sidewalk) sit in the aid panel, which shows only for the tools that
+## use them: the tool is picked first. Each aid that differs from `target` gets its real taps; the sidewalk
+## aid cycles 0, 1, 2, 0 with one tap each. Keys that the target does not name stay as they are.
+static func aids(tree: SceneTree, world, tool: int, target: Dictionary, touch := false) -> void:
+	var toolbar = world._toolbar
+	var wanted_grid: bool = bool(target.get("grid", toolbar.grid_enabled))
+	var wanted_magnet: bool = bool(target.get("magnet", toolbar.magnet_enabled))
+	var wanted_sidewalk: int = int(target.get("sidewalk", toolbar.sidewalk_mode))
+	var grid_tap: bool = toolbar.grid_enabled != wanted_grid
+	var magnet_tap: bool = toolbar.magnet_enabled != wanted_magnet
+	var sidewalk_taps: int = (wanted_sidewalk - toolbar.sidewalk_mode + 3) % 3
+	if not (grid_tap or magnet_tap or sidewalk_taps > 0): return
+	await select(tree, world, tool, touch)
+	if grid_tap:
+		await button(tree, world, Action.GRID_AID, touch)
+		await idle(tree)
+		Support.settle_animations(tree)
+	if magnet_tap:
+		await button(tree, world, Action.MAGNET_AID, touch)
+		await idle(tree)
+		Support.settle_animations(tree)
+	for _tap in sidewalk_taps:
+		await button(tree, world, Action.SIDEWALK_AID, touch)
+		await idle(tree)
+		Support.settle_animations(tree)
+
+
+## The Christmas mode button shows only in winter and December. The calendar month is fixed by the
+## fixture (world.set_calendar_month), so a replay does not depend on the day it runs.
+static func christmas(tree: SceneTree, world, touch := false) -> void:
+	await button(tree, world, Action.CHRISTMAS, touch)
+	await idle(tree)
+	Support.settle_animations(tree)
+
+
+## Music on or off through the music panel: the Music button opens it, and its mute button ("Ztišit" or
+## "Zapnout") changes the sound. The mute button is tapped only when the panel does not show the wanted
+## state already, and the panel is closed again with the Music button, as a child would do.
+static func music(tree: SceneTree, world, on: bool, touch := false) -> void:
+	await button(tree, world, Action.MUSIC, touch)
+	await idle(tree)
+	Support.settle_animations(tree)
+	var controls = world._toolbar._music_controls
+	var model = controls.model
+	var sounding: bool = bool(model.enabled) and float(model.volume) > 0.0
+	if sounding != on:
+		var center: Vector2 = controls.get_global_rect().position + controls.button_rect(false).get_center()
+		screen_tap(tree, center, touch)
+		await idle(tree)
+		Support.settle_animations(tree)
+	await button(tree, world, Action.MUSIC, touch)
+	await idle(tree)
+	Support.settle_animations(tree)
+
+
+## A tap on a point of the screen itself (panels are not in the world): press and release.
+static func screen_tap(tree: SceneTree, point: Vector2, touch: bool) -> void:
+	for pressed in [true, false]:
+		var event: InputEvent = InputEventScreenTouch.new() if touch else InputEventMouseButton.new()
+		if touch: event.index = 0
+		else: event.button_index = MOUSE_BUTTON_LEFT
+		event.position = point
+		event.pressed = pressed
+		tree.root.push_input(event, true)
+
+
+## The 3D view and the map: the view buttons are plain taps. Building the 3D view takes frames (the map stays
+## until then, as the notice shows), so the tap waits for the preparation to end, up to a limit of frames.
+static func view(tree: SceneTree, world, action: int, touch := false) -> void:
+	await button(tree, world, action, touch)
+	# The engine time stands still while the view is built: the vehicles would otherwise move with the wall clock.
+	var frames := 0
+	Engine.time_scale = 0.0
+	while world.view_mode != null and world.view_mode.preparing and frames < VIEW_FRAMES_LIMIT:
+		await tree.process_frame
+		frames += 1
+	Engine.time_scale = 1.0
+	await idle(tree)
+	Support.settle_animations(tree)
+
+
 static func tap(tree: SceneTree, world, point: Vector2, touch := false) -> void:
 	pointer(tree, world, point, true, touch)
 	pointer(tree, world, point, false, touch)
@@ -99,13 +184,36 @@ static func motion(tree: SceneTree, world, point: Vector2, touch: bool) -> void:
 
 
 ## A stroke as a finger draws it: press, motion interpolated along the points, release.
+## A cancelled stroke (`cancel` = "escape" or "second_finger") stops halfway: the key or the second
+## finger ends the drawing, and the first finger lifts where it stands, as a child would leave it.
 static func gesture(tree: SceneTree, world, op: Dictionary) -> void:
 	var points: Array[Vector2] = []
 	for point in op.points: points.append(Vector2(float(point[0]), float(point[1])))
 	var touch: bool = op.input == "touch"
+	var cancel := str(op.get("cancel", ""))
+	var last := points.size() - 1
+	if not cancel.is_empty() and points.size() >= 2: last = maxi(1, points.size() / 2)
 	pointer(tree, world, points[0], true, touch)
-	for i in range(1, points.size()):
+	for i in range(1, last + 1):
 		var parts := maxi(1, ceili(points[i - 1].distance_to(points[i]) * float(op.view.zoom) / 24.0))
 		for part in range(1, parts + 1):
 			motion(tree, world, points[i - 1].lerp(points[i], float(part) / float(parts)), touch)
-	pointer(tree, world, points[-1], false, touch)
+	if not cancel.is_empty() and points.size() >= 2: cancel_stroke(tree, world, cancel, points[last])
+	pointer(tree, world, points[last], false, touch)
+
+
+## Ends a drawing in progress the way a child does: the Escape key, or a second finger that lands and lifts.
+static func cancel_stroke(tree: SceneTree, world, cancel: String, at: Vector2) -> void:
+	for pressed in [true, false]:
+		if cancel == "second_finger":
+			var finger := InputEventScreenTouch.new()
+			finger.index = 1
+			finger.position = world.get_canvas_transform() * (at + SECOND_FINGER_OFFSET)
+			finger.pressed = pressed
+			tree.root.push_input(finger, true)
+		else:
+			var key := InputEventKey.new()
+			key.keycode = KEY_ESCAPE
+			key.physical_keycode = KEY_ESCAPE
+			key.pressed = pressed
+			tree.root.push_input(key, true)

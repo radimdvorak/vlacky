@@ -3,7 +3,8 @@ param(
     [long[]]$Seeds = @(101, 2026, 731),
     [ValidateRange(2, 500)][int]$Steps = 30,
     # Town: rail, lake and people. RoadsStress: a road-only network with sharp merges, a hairpin and dense traffic.
-    [ValidateSet('Town', 'RoadsStress', 'Generated')][string]$Profile = 'Town',
+    # Village: construction aids, a stream with footbridges, a station and a bus, changed while it lives.
+    [ValidateSet('Town', 'RoadsStress', 'Generated', 'Village')][string]$Profile = 'Town',
     [string]$Replay,
     [switch]$SelfTest,
     [string]$Godot = $env:GODOT_CONSOLE,
@@ -24,7 +25,7 @@ $Godot = (Get-Command $Godot -CommandType Application -ErrorAction Stop).Source
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-play-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $directory | Out-Null
 $arguments = @('--headless', '--path', ('"{0}"' -f $projectRoot), '--log-file', ('"{0}"' -f (Join-Path $directory 'engine.log')), '--audio-driver', 'Dummy', '--script', 'res://tests/play_simulation_test.gd')
-$profileValue = switch ($Profile) { 'RoadsStress' { 'roads_stress' } 'Generated' { 'generated' } default { 'town' } }
+$profileValue = switch ($Profile) { 'RoadsStress' { 'roads_stress' } 'Generated' { 'generated' } 'Village' { 'village' } default { 'town' } }
 if ($Replay) {
     $replayPath = (Resolve-Path -LiteralPath $Replay -ErrorAction Stop).Path
     # A replay names its own profile, so it plays back without -Profile; an explicit -Profile must match it.

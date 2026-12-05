@@ -6,6 +6,9 @@ const DEADLOCK_LIMIT := 35.0
 const STALL_LIMIT := 40.0
 const STALL_RADIUS := 20.0
 const WALK_LIMIT := 35.0
+## A road car within this reach of a car that a child has stopped is queued behind it, also across a junction,
+## so its waiting is not a stall. Farther away, a silent stall is still reported.
+const STOPPED_CAR_REACH := 220.0
 const COORDINATE_LIMIT := 1.0e6
 ## Closed barrier threshold: a railway crossing with a lowered arm holds road traffic back.
 const BARRIER_CLOSED := 0.05
@@ -15,8 +18,14 @@ const STILL_PX := 0.25
 const BOARD_REACH := 72.0
 ## A figure this close to a board crossing may be waiting for it.
 const HOLD_RADIUS := 120.0
+## A figure farther than this from the origin has left the world (the constructed worlds stay within a few thousand px).
+const OUTSIDE_LIMIT := 50000.0
+const Station := preload("res://scripts/station.gd")
 
 var _walking := {}  # Figure instance id -> seconds of continuous walking.
+## Completed-walk bookkeeping: the figures that had a walk goal on the previous tick, and the counts for the report.
+var _has_goal := {}
+var stories := {"walks_started": 0, "arrivals_playground": 0, "arrivals_garden": 0, "arrivals_home": 0, "arrivals_stop": 0, "total_arrivals": 0}
 var _anchored := {}  # Road car instance id -> {"at": reference position, "time": seconds kept inside STALL_RADIUS}.
 var longest_wait := 0.0  # Longest wait_seconds of an active road car seen by tick(), for the report.
 var _reported := {}  # Entity id -> codes already returned, so one fault is one issue.
@@ -44,6 +53,7 @@ func inspect(world) -> Array:
 		_checks += 1
 		if not finite_point(item.position): issues.append(_bad("entity_position", "A figure or crate has a non-finite position", true))
 		if figure(item) and item.get_parent() == null: issues.append(_bad("figure_orphan", "A figure in the cargo list has no parent", false))
+		if figure(item): issues.append_array(_figure_links(world, item))
 	var owners := {}
 	for train in world._trains:
 		if not is_instance_valid(train):
@@ -103,7 +113,8 @@ func tick(world, delta: float) -> Array:
 		# A car boxed in on an isolated stub cannot physically turn round, so its wait is not a fault.
 		var boxed: bool = active and _boxed_in_isolated_stub(world, car)
 		var parked_queue: bool = active and (car.wait_seconds > 1.0 or float(_anchored.get(id, {}).get("time", 0.0)) > 1.0) and _queued_behind_stopped(world, car)
-		issues.append_array(_stall(car, id, active and not railway_closed and not boxed and not parked_queue, delta))
+		var behind_stopped: bool = active and _stopped_car_near(world, car)
+		issues.append_array(_stall(car, id, active and not railway_closed and not boxed and not parked_queue and not behind_stopped, delta))
 		if active: longest_wait = maxf(longest_wait, car.wait_seconds)
 		if _reported.get(id, []).has("road_deadlock"): continue
 		if active and car.wait_seconds > DEADLOCK_LIMIT and not railway_closed and not boxed and not parked_queue and not world._traffic._on_crossing(car):
@@ -113,6 +124,7 @@ func tick(world, delta: float) -> Array:
 		if not is_instance_valid(item) or not figure(item): continue
 		_checks += 1
 		var id: int = item.get_instance_id()
+		_count_walk(item, id)
 		if item.is_moving():
 			if not _walking.has(id): _walking[id] = {"time": 0.0, "from": item.position, "last": item.position}
 			var still: bool = item.position.distance_to(_walking[id].last) < STILL_PX
@@ -144,6 +156,62 @@ static func _held_by_parked_train(world, point: Vector2) -> bool:
 				if crossing.track.closed: gap = minf(gap, crossing.track.length() - gap)
 				if gap < BOARD_REACH: return true
 	return false
+
+
+## The links of a figure: its house and its destination must be live places of the world (a freed or removed
+## one is a finding, since a removal clears them), and a figure far outside the world is a finding too.
+func _figure_links(world, item) -> Array:
+	var issues: Array = []
+	_checks += 1
+	if absf(item.position.x) > OUTSIDE_LIMIT or absf(item.position.y) > OUTSIDE_LIMIT:
+		issues.append(_bad("figure_outside_world", "A figure stands %.0f px from the origin" % item.position.length(), false))
+	# A freed object compares equal to null, so a freed link is told apart by its type, as in `_owned`.
+	var home = item.home
+	if typeof(home) != TYPE_NIL and not is_instance_valid(home):
+		issues.append(_bad("figure_home_freed", "A figure keeps a home that has been freed", false))
+	elif is_instance_valid(home) and not _listed(world._features, home):
+		issues.append(_bad("figure_home_gone", "A figure's home is no longer a place of the world", false))
+	var trip = item.trip_to
+	if typeof(trip) != TYPE_NIL and not is_instance_valid(trip):
+		issues.append(_bad("figure_trip_freed", "A figure keeps a destination that has been freed", false))
+	elif is_instance_valid(trip) and not (_listed(world._stations, trip) or _listed(world._features, trip)):
+		issues.append(_bad("figure_trip_gone", "A figure's destination is no longer a place of the world", false))
+	return issues
+
+
+## Whether a node is in a list of the world; freed entries are skipped, so the comparison never touches them.
+static func _listed(list: Array, node) -> bool:
+	for entry in list:
+		if is_instance_valid(entry) and entry == node: return true
+	return false
+
+
+## Counts walks as they begin and end. A figure whose walk goal appears has started one; when the goal
+## goes, the walk has ended, and it counts as an arrival only if the figure now stands in a place (a
+## station, a house, a playground, a garden or a bus stop). An interrupted walk leaves the figure outside.
+func _count_walk(item, id: int) -> void:
+	var walking: bool = not item.walk_goal.is_empty()
+	if walking and not _has_goal.has(id):
+		_has_goal[id] = true
+		stories.walks_started += 1
+	elif not walking and _has_goal.has(id):
+		_has_goal.erase(id)
+		var place = item.get_parent()
+		if place is Station: stories.arrivals_stop += 1
+		elif place == null: return
+		elif place.has_method("is_house") and place.is_house(): stories.arrivals_home += 1
+		elif place.get("kind") == "playground": stories.arrivals_playground += 1
+		elif place.get("kind") == "garden": stories.arrivals_garden += 1
+		elif place.get("kind") == "bus_stop": stories.arrivals_stop += 1
+		else: return
+		stories.total_arrivals += 1
+
+
+## The completed-walk counts since the last call. The test adds them up, because a save and reload makes a new watch.
+func take_stories() -> Dictionary:
+	var taken := stories.duplicate()
+	for key in stories: stories[key] = 0
+	return taken
 
 
 static func figure(item) -> bool:
@@ -189,6 +257,14 @@ func _stall(car, id: int, watched: bool, delta: float) -> Array:
 		var where := "road %d, offset %.1f, at (%.1f, %.1f), rotation %.3f, %s, %s" % [car.road, car.offset, car.position.x, car.position.y, car.rotation, "turning" if not car.turn.is_empty() else "driving straight", car.kind]
 		return [_bad("car_stalled", "An active road car has stayed within %.0f px for %.1f s of driving (%s)" % [STALL_RADIUS, anchor.time, where], false)]
 	return []
+
+
+## Whether a road car that a child has stopped stands within STOPPED_CAR_REACH of `car`.
+func _stopped_car_near(world, car) -> bool:
+	for other in world._cars:
+		if not is_instance_valid(other) or other == car or not other.stopped or other.road < 0: continue
+		if other.position.distance_to(car.position) < STOPPED_CAR_REACH: return true
+	return false
 
 
 ## True only for a car on an isolated stub: one road edge whose two ends both have a single port (no junction),

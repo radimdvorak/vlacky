@@ -5,7 +5,7 @@ const Actions := preload("res://tests/simulation/actions.gd")
 const Gesture := preload("res://tests/simulation/play_gesture.gd")
 const Main := preload("res://scripts/main.gd")
 const Action := Main.Toolbar.Action
-const CATEGORIES := ["rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "junction_sign", "toggle_switch", "toggle_vehicle", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "TUNNEL", "BRIDGE", "CROSSING", "DEPOT", "SMALL_STATION", "TRAIN", "wagon", "STREAM", "POND", "water_erase", "person", "animal", "boat", "pier", "erase_character_place", "FOREST", "FIELD", "MEADOW", "ROCKS", "PARKING", "FUEL", "BUS_TERMINAL", "forest_road", "TOWNHOUSE", "FARM"]
+const CATEGORIES := ["rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "junction_sign", "toggle_switch", "toggle_vehicle", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "TUNNEL", "BRIDGE", "CROSSING", "DEPOT", "SMALL_STATION", "TRAIN", "wagon", "STREAM", "POND", "water_erase", "person", "animal", "boat", "pier", "erase_character_place", "FOREST", "FIELD", "MEADOW", "ROCKS", "PARKING", "FUEL", "BUS_TERMINAL", "forest_road", "TOWNHOUSE", "FARM", "sidewalk_road", "lamp_row", "hand_move", "christmas", "music", "view_switch", "cancel_stroke"]
 const RAIL_FEATURES := {"TUNNEL": Action.TUNNEL, "BRIDGE": Action.BRIDGE, "CROSSING": Action.CROSSING, "DEPOT": Action.DEPOT, "SMALL_STATION": Action.SMALL_STATION}
 const TERRAIN := {"FOREST": Action.FOREST, "FIELD": Action.FIELD, "MEADOW": Action.MEADOW}
 const ROAD_PLACES := {"PARKING": Action.PARKING, "FUEL": Action.FUEL, "BUS_TERMINAL": Action.BUS_TERMINAL}
@@ -99,6 +99,34 @@ func _make(category: String, world) -> Dictionary:
 			return removal
 		"rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase":
 			return _construction(category, world)
+		"sidewalk_road":
+			# A road drawn with the sidewalk aid (and sometimes the grid) as a child sets it: one or two footpath sides.
+			var road := _road_stroke(world)
+			road["op"] = category
+			road["aids"] = {"grid": _rng.randf() > 0.5, "sidewalk": _rng.randi_range(1, 2)}
+			return road
+		"lamp_row":
+			var row := _stroke(Action.LAMP, _row_points(world))
+			row["op"] = category
+			row["label"] = "ROW"
+			row["aids"] = {"grid": _rng.randf() > 0.5, "magnet": _rng.randf() > 0.5}
+			return row
+		"hand_move":
+			return _hand_move(world)
+		"christmas":
+			return {"op": category, "label": "CHRISTMAS", "input": _input()}
+		"music":
+			var on := _rng.randf() > 0.5
+			return {"op": category, "action": Action.MUSIC_ON if on else Action.MUSIC_OFF, "label": "ON" if on else "OFF", "input": _input()}
+		"view_switch":
+			return {"op": category, "action": Action.VIEW_3D, "label": "3D", "input": _input()}
+		"cancel_stroke":
+			# Escape or a second finger ends the drawing halfway; the stroke must leave nothing behind.
+			var cancelled := _road_stroke(world) if _rng.randf() > 0.5 else _stroke(Action.WALKWAY, _row_points(world))
+			cancelled["op"] = category
+			cancelled["cancel"] = "escape" if _rng.randf() > 0.5 else "second_finger"
+			if cancelled.cancel == "second_finger": cancelled.input = "touch"
+			return cancelled
 		"walkway_add":
 			var anchor := _anchor(world)
 			var heading := _rng.randf() * TAU
@@ -378,3 +406,36 @@ func _station_point(world) -> Vector2:
 	var track = tracks[_rng.randi_range(0, tracks.size() - 1)]
 	var at: Transform2D = track.curve.sample_baked_with_rotation(track.length() * _rng.randf_range(0.25, 0.75))
 	return at.origin + at.y * (110.0 if _rng.randf() > 0.5 else -110.0)
+
+
+## A road of two or three segments from an anchor, so that it joins or runs beside the network.
+func _road_stroke(world, anchor := Vector2.INF) -> Dictionary:
+	var at := _anchor(world) if anchor == Vector2.INF else anchor
+	var heading := _rng.randf() * TAU
+	var points: Array = [at]
+	for i in _rng.randi_range(1, 2):
+		at += Vector2.from_angle(heading + _rng.randf_range(-0.5, 0.5)) * _rng.randf_range(160.0, 260.0)
+		points.append(at)
+	return _stroke(Action.ROAD, points)
+
+
+## Four lamp posts in a line: the lamp stroke places a row, and a tap would place a single lamp.
+func _row_points(world, anchor := Vector2.INF) -> Array:
+	var start := _anchor(world) if anchor == Vector2.INF else anchor
+	var heading := _rng.randf() * TAU
+	var points: Array = []
+	for i in 4: points.append(start + Vector2.from_angle(heading) * 90.0 * i)
+	return points
+
+
+## Hand drag of an existing house, garden, playground or lamp to a spot 90 to 180 px away.
+func _hand_move(world) -> Dictionary:
+	var movable: Array = world._features.filter(func(feature): return is_instance_valid(feature) and (feature.is_house() or feature.kind in ["lamp", "garden", "playground"]))
+	if movable.is_empty(): return _stroke(Action.HAND, [_free_point(world)])
+	var feature = movable[_rng.randi_range(0, movable.size() - 1)]
+	var from: Vector2 = feature.position
+	var to := from + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(90.0, 180.0)
+	var op := _stroke(Action.HAND, [from, to])
+	op["op"] = "hand_move"
+	op["label"] = feature.kind
+	return op
