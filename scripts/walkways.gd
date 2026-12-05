@@ -41,6 +41,8 @@ var paths: Array:
 		model.walkway_paths = value
 		_index_built = false
 var preview := PackedVector2Array()
+## Several separate preview footpaths (footpaths beside a road being drawn). Set alone, `preview` or this list is used, never both.
+var preview_paths: Array = []
 var preview_valid := true
 ## While a footpath is being drawn: the places where it may begin, end or join (ends of
 ## other footpaths, platforms, doors, gates), and the one under the finger.
@@ -352,6 +354,15 @@ func near_walkway(point: Vector2, margin := 0.0, skip_paths := {}) -> bool:
 
 func set_preview(value: PackedVector2Array, valid := true) -> void:
 	preview = value
+	preview_paths = []
+	preview_valid = valid
+	queue_redraw()
+
+
+## Several preview footpaths at once; they replace a single `preview`.
+func set_preview_paths(value: Array, valid := true) -> void:
+	preview_paths = value
+	preview = PackedVector2Array()
 	preview_valid = valid
 	queue_redraw()
 
@@ -901,10 +912,14 @@ func _draw() -> void:
 	for points in paths:
 		if points.size() < 2: continue
 		Stroke.ribbon(self, points, WIDTH, body)
+	var tint := Color(0.55, 0.45, 0.3, 0.45) if preview_valid else Color(0.85, 0.3, 0.25, 0.5)
 	if preview.size() >= 2:
-		var tint := Color(0.55, 0.45, 0.3, 0.45) if preview_valid else Color(0.85, 0.3, 0.25, 0.5)
 		Stroke.ribbon(self, preview, WIDTH + 4.0, Color(tint.r, tint.g, tint.b, tint.a * 0.55))
 		Stroke.ribbon(self, preview, WIDTH, tint)
+	for points in preview_paths:
+		if points.size() >= 2: Stroke.ribbon(self, points, WIDTH + 4.0, Color(tint.r, tint.g, tint.b, tint.a * 0.55))
+	for points in preview_paths:
+		if points.size() >= 2: Stroke.ribbon(self, points, WIDTH, tint)
 
 
 func _draw_crossings() -> void:
