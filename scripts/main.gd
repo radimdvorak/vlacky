@@ -37,6 +37,7 @@ const FuelStation := preload("res://scripts/fuel_station.gd")
 const Depot := preload("res://scripts/depot.gd")
 const RockCluster := preload("res://scripts/rock_cluster.gd")
 const HouseRotation := preload("res://scripts/house_rotation.gd")
+const BuildingAids := preload("res://scripts/building_aids.gd")
 var _house_rotation: Node2D
 var _selection_hint: Node2D
 const Atmosphere := preload("res://scripts/atmosphere.gd")
@@ -144,6 +145,10 @@ var _road_drawing := false
 var grid_step := 120.0 # World units; capture tools may compare other spacings.
 var _aid_stroke_grid := false
 var _aid_feature_grid := false
+var _aid_feature_magnet := false
+var _aid_base_rotation := 0.0
+var _aid_magnet_lock: Dictionary = {}
+var _aid_magnet_snap: Dictionary = {}
 var _aid_raw_end := Vector2.ZERO
 var _aid_raw_start := Vector2.ZERO
 var _road_points := PackedVector2Array()
@@ -3794,7 +3799,11 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 	_feature_preview.kind = kind
 	_feature_preview.world = self
 	_feature_preview.preview = true
-	_aid_feature_grid = _feature_preview.is_house() and Toolbar.HOUSE_ACTIONS.has(_tool) and _toolbar.grid_enabled
+	var house_tool: bool = _feature_preview.is_house() and Toolbar.HOUSE_ACTIONS.has(_tool)
+	_aid_feature_grid = house_tool and _toolbar.grid_enabled
+	_aid_feature_magnet = house_tool and _toolbar.magnet_enabled
+	_aid_magnet_lock = {}
+	_aid_magnet_snap = {}
 	if kind == "bridge": _feature_preview.creates_water = false
 	if _feature_original != null:
 		_feature_original.modulate.a = 0.35
@@ -3804,8 +3813,11 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 		_feature_preview.dock_offset = _feature_original.dock_offset
 		if _feature_original.kind == kind: _feature_preview.creates_water = _feature_original.creates_water
 	elif kind == "bridge": _bridge_anchor = _point_on_track(pos)
-	if _aid_feature_grid and _feature_original != null:
-		_feature_preview.rotation = roundf(_feature_preview.rotation / (PI * 0.5)) * (PI * 0.5)
+	if house_tool:
+		_aid_base_rotation = roundf(_feature_preview.rotation / (PI * 0.5)) * (PI * 0.5) if _aid_feature_grid else _feature_preview.rotation
+		_feature_preview.rotation = _aid_base_rotation
+	else:
+		_aid_base_rotation = 0.0
 	# Moving keeps the grabbed spot under the finger instead of jumping to it.
 	_feature_grab = _feature_original.position - pos if _feature_original != null else Vector2.ZERO
 	if kind == "crossing" and _feature_original != null and _feature_original.kind == "bridge":
@@ -3833,7 +3845,20 @@ func _update_feature(pos: Vector2) -> void:
 		_stretch_bridge(pos)
 		return
 	pos += _feature_grab
-	if _aid_feature_grid: pos = _grid_point(pos)
+	if _aid_feature_magnet:
+		var aid := BuildingAids.solve_house_magnet(self, _feature_preview, pos, _aid_feature_grid, grid_step, _aid_base_rotation, _aid_magnet_lock)
+		_feature_preview.position = aid.position
+		_feature_preview.rotation = aid.rotation
+		_feature_valid = aid.valid
+		_aid_magnet_lock = aid.lock
+		_aid_magnet_snap = aid.marker
+		_snap_hints.queue_redraw()
+		_feature_preview.modulate = Color(1, 1, 1, 0.6) if _feature_valid else Color(1, 0.5, 0.4, 0.5)
+		_feature_preview.refresh()
+		return
+	if _aid_feature_grid:
+		pos = _grid_point(pos)
+		_feature_preview.rotation = _aid_base_rotation
 	_feature_preview.position = pos
 	if _feature_preview.kind in ["bus_stop", "parking", "fuel", "depot", "bus_terminal", "pier"]:
 		_feature_valid = _feature_preview.place_near(pos)
@@ -3843,13 +3868,10 @@ func _update_feature(pos: Vector2) -> void:
 	elif _feature_preview.kind in ["rocks", "playground", "garden"]:
 		_feature_valid = _feature_preview.can_place()
 	elif _feature_preview.can_rotate():
-		_feature_valid = not _streams.footprint_wet(_feature_preview, _feature_preview.placement_footprint()) and not _roads.footprint_blocked(_feature_preview, _feature_preview.placement_footprint())
-		if _aid_feature_grid and _feature_valid:
-			for feature in _features:
-				if feature == _feature_original or not feature.can_rotate(): continue
-				if feature.placement_footprint().has_point(feature.to_local(pos)):
-					_feature_valid = false
-					break
+		if _aid_feature_grid:
+			_feature_valid = BuildingAids.house_placement_valid(self, _feature_preview, true)
+		else:
+			_feature_valid = not _streams.footprint_wet(_feature_preview, _feature_preview.placement_footprint()) and not _roads.footprint_blocked(_feature_preview, _feature_preview.placement_footprint())
 	if _feature_preview.kind not in ["animal", "bus_stop", "parking", "fuel", "depot", "bus_terminal", "pier"] and not _feature_preview.can_rotate():
 		var snap := _point_on_track(pos)
 		_feature_valid = not snap.is_empty()
@@ -4008,6 +4030,12 @@ func _finish_feature_placement() -> void:
 	_landscape.invalidate_clearance()
 	_return_to_hand()
 	_streams.refresh()
+	_aid_feature_grid = false
+	_aid_feature_magnet = false
+	_aid_magnet_lock = {}
+	if not _aid_magnet_snap.is_empty():
+		_aid_magnet_snap = {}
+		_snap_hints.queue_redraw()
 	if _feature_original.can_rotate(): _house_rotation.select_house(_feature_original)
 	if _feature_original.kind in ["bus_stop", "bus_terminal"]: _traffic.adopt_network()
 
@@ -4027,6 +4055,12 @@ func _cancel_feature() -> void:
 	_feature_resize_side = 0
 	_feature_grab = Vector2.ZERO
 	_aid_feature_grid = false
+	_aid_feature_magnet = false
+	_aid_base_rotation = 0.0
+	_aid_magnet_lock = {}
+	if not _aid_magnet_snap.is_empty():
+		_aid_magnet_snap = {}
+		_snap_hints.queue_redraw()
 	_bridge_anchor = {}
 	_update_socket_hints()
 
@@ -5684,6 +5718,8 @@ func _drawing_plain_track() -> bool:
 
 
 func _draw_snap_hints() -> void:
+	if not _aid_magnet_snap.is_empty() and _feature_preview != null and not _cinema:
+		BuildingAids.draw_magnet_hint(_snap_hints, _aid_magnet_snap, _screen_radius(1.0))
 	if not _drawing_plain_track(): return
 	var marked: Array = []
 	for snap in [_snap_start, _snap_end, _snap_mid, _repair_start if _branching else {}]:

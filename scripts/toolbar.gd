@@ -673,7 +673,7 @@ func set_tool(tool: int) -> void:
 		_buttons[action].queue_redraw()
 	var aids_visible := _view_mode == 0 and not picker_open() and not reset_pending
 	_buttons[Action.GRID_AID].visible = aids_visible and (_tool in [Action.ROAD, Action.FOREST_ROAD, Action.WALKWAY] or HOUSE_ACTIONS.has(_tool))
-	_buttons[Action.MAGNET_AID].visible = false # No supported tools in stage A.
+	_buttons[Action.MAGNET_AID].visible = aids_visible and HOUSE_ACTIONS.has(_tool)
 	for group in group_keys():
 		# The group button keeps its fixed category icon and lights up while its picker or one of its tools is in use.
 		_buttons[group].selected = group_options(group).has(_tool) or group_menu_open(group)

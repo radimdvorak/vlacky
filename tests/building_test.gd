@@ -104,6 +104,237 @@ func _grid_houses() -> void:
 	_world._clear_press()
 
 
+func _magnet_houses() -> void:
+	# 1. Toolbar visibility & independence + off-grid rotated footprint overlap in Grid-only.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._select_tool(Action.COTTAGE)
+	await process_frame
+	var toolbar = _world._toolbar
+	_check(toolbar._buttons[Action.GRID_AID].is_visible_in_tree() and toolbar._buttons[Action.MAGNET_AID].is_visible_in_tree(), "Both Grid and Magnet buttons appear for house tools")
+	_check(not toolbar.grid_enabled and not toolbar.magnet_enabled, "Both aids start off")
+	var mag_pos: Vector2 = toolbar._buttons[Action.MAGNET_AID].get_global_rect().get_center()
+	_touch(0, true, mag_pos)
+	_touch(0, false, mag_pos)
+	_check(toolbar.magnet_enabled and not toolbar.grid_enabled and _world._features.is_empty(), "Touch toggles Magnet independently without placing a house")
+	toolbar.activate(Action.PLACES)
+	_check(not toolbar._buttons[Action.MAGNET_AID].visible, "Picker hides Magnet button")
+	toolbar.close_menus()
+	toolbar.set_view(1)
+	_check(not toolbar._buttons[Action.MAGNET_AID].visible, "3D view hides Magnet button")
+	toolbar.set_view(0)
+	toolbar.activate(Action.MAGNET_AID)
+	_check(not toolbar.magnet_enabled, "Magnet toggles off cleanly")
+	_world._select_tool(Action.HAND)
+	_check(not toolbar._buttons[Action.MAGNET_AID].visible, "Hand tool hides Magnet button in stage C")
+
+	# Off-grid rotated house whose physical footprint clips (360, 240) without covering its centre.
+	var offgrid := Main.RailFeature.new()
+	offgrid.kind = "cottage"
+	offgrid.position = Vector2(305, 250)
+	offgrid.rotation = 0.4
+	offgrid.world = _world
+	_world.add_child(offgrid)
+	_world._features.append(offgrid)
+	_world._toolbar.grid_enabled = true
+	_world._toolbar.magnet_enabled = false
+	_world._select_tool(Action.FARM)
+	_world._begin_feature(Vector2(360, 240))
+	_check(_world._feature_preview.position == Vector2(360, 240) and not _world._feature_valid, "Grid-only rejects off-grid rotated footprint overlap even when snapped centre misses existing footprint")
+	_world._clear_press()
+	_world._toolbar.grid_enabled = false
+	_world._select_tool(Action.FARM)
+	_world._begin_feature(Vector2(360, 240))
+	_check(_world._feature_valid, "Both aids disabled keep legacy overlap behavior unchanged")
+	_world._clear_press()
+
+	# 2. All 4 combinations + 3 surface types (asphalt road, real forest road, walkway) + both sides + door facing.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	var asphalt := PackedVector2Array([Vector2(180, 400), Vector2(540, 400), Vector2(900, 400)])
+	var forest := PackedVector2Array([Vector2(200, 160), Vector2(560, 220)])
+	_world._roads.replace([asphalt, forest])
+	_world._roads.add_forest(forest)
+	_world._roads.refresh()
+	_world._walkways.replace([PackedVector2Array([Vector2(200, 560), Vector2(880, 560)])])
+	_check(_world._roads.rough_at(Vector2(380, 190)), "Fixture includes a real forest road in the road graph")
+
+	# (grid=false, magnet=true): asphalt north & south sides, real forest road, walkway.
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = true
+	_world._select_tool(Action.COTTAGE)
+	_world._begin_feature(Vector2(330, 355))
+	var preview = _world._feature_preview
+	var expected_road_margin: float = Main.Roads.Art.WIDTH * 0.5 + Main.Toolbar.HouseArt.footprint("cottage").end.y + Main.BuildingAids.GAP
+	_check(_world._feature_valid and preview.position.is_equal_approx(Vector2(330, 400.0 - expected_road_margin)), "Magnet-only snaps north of asphalt road at exact offset")
+	_check(is_equal_approx(preview.rotation, 0.0) and preview.door_global().y > preview.position.y, "North-side house door (+Y) faces south toward road")
+	_check(not _world._aid_magnet_snap.is_empty() and _world._aid_magnet_snap.anchor.is_equal_approx(Vector2(330, 400)), "Magnet snap records visible road-edge marker")
+	var commit_xform: Transform2D = preview.transform
+	_world._finish_feature()
+	_check(_world._features.size() == 1 and _world._features[0].transform.is_equal_approx(commit_xform) and _world._aid_magnet_snap.is_empty(), "Commit matches preview transform and clears marker")
+	_world._clear_press()
+
+	_world._select_tool(Action.TOWNHOUSE)
+	_world._begin_feature(Vector2(460, 445))
+	_check(_world._feature_valid and _world._feature_preview.position.is_equal_approx(Vector2(460, 400.0 + expected_road_margin)) and is_equal_approx(absf(_world._feature_preview.rotation), PI), "Magnet snaps south side of road with door facing north")
+	_world._finish_feature()
+	_world._clear_press()
+
+	_world._select_tool(Action.FARM)
+	_world._begin_feature(Vector2(380, 140))
+	var forest_dir := (forest[1] - forest[0]).normalized()
+	var forest_normal := Vector2(-forest_dir.y, forest_dir.x)
+	var forest_side := 1.0 if forest_normal.dot(Vector2(380, 140) - forest[0]) >= 0.0 else -1.0
+	var door_dir := Vector2.from_angle(_world._feature_preview.rotation + PI * 0.5)
+	_check(_world._feature_valid and door_dir.dot(-forest_normal * forest_side) > 0.99, "Forest road rotates farm door (+Y) toward road normal")
+	_check(absf(Geometry2D.get_closest_point_to_segment(_world._feature_preview.position, forest[0], forest[1]).distance_to(_world._feature_preview.position) - expected_road_margin) < 0.1, "Forest road uses 52-wide surface offset")
+	_world._finish_feature()
+	_world._clear_press()
+
+	var expected_walk_margin: float = Main.Walkways.WIDTH * 0.5 + Main.Toolbar.HouseArt.footprint("cottage").end.y + Main.BuildingAids.GAP
+	_world._select_tool(Action.COTTAGE)
+	_world._begin_feature(Vector2(420, 595))
+	_check(_world._feature_valid and _world._feature_preview.position.is_equal_approx(Vector2(420, 560.0 + expected_walk_margin)), "Walkway uses narrower 20-wide surface offset")
+	_world._clear_press()
+
+	# (grid=true, magnet=true): regular spacing along axis, then continuous fallback on same side when regular spot is blocked.
+	_world._toolbar.grid_enabled = true
+	_world._toolbar.magnet_enabled = true
+	_world._select_tool(Action.COTTAGE)
+	_world._begin_feature(Vector2(685, 355))
+	# arc_offset on asphalt is 685 - 180 = 505 -> round(505/120)*120 = 480 -> x = 180 + 480 = 660.
+	_check(_world._feature_valid and _world._feature_preview.position.is_equal_approx(Vector2(660, 400.0 - expected_road_margin)), "Grid+Magnet snaps at regular grid_step intervals along road axis")
+	_world._clear_press()
+	var blocker := Main.RailFeature.new()
+	blocker.kind = "cottage"
+	blocker.position = Vector2(640, 400.0 - expected_road_margin)
+	blocker.world = _world
+	_world.add_child(blocker)
+	_world._features.append(blocker)
+	_world._select_tool(Action.COTTAGE)
+	_world._begin_feature(Vector2(715, 355))
+	_check(_world._feature_valid and _world._feature_preview.position.is_equal_approx(Vector2(715, 400.0 - expected_road_margin)), "Grid+Magnet falls back to continuous position on same side when regular point is blocked")
+	_world._clear_press()
+
+	# 3. Segment boundary smooth switch + bend hysteresis + tangential end-overshoot rejection.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	var bent := PackedVector2Array([Vector2(200, 400), Vector2(500, 400), Vector2(500, 700)])
+	_world._roads.replace([bent])
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = true
+	_world._select_tool(Action.COTTAGE)
+	_world._begin_feature(Vector2(470, 340))
+	_check(_world._feature_valid and is_equal_approx(_world._feature_preview.rotation, 0.0), "Before corner, house aligns with first segment")
+	# Right on the 45-degree outer corner bisector (500+30, 400-30), locked segment hysteresis holds seg 0 against 1px wobble.
+	_world._update_feature(Vector2(530, 370))
+	var at_bisector_rot: float = _world._feature_preview.rotation
+	_world._update_feature(Vector2(531, 370))
+	_check(is_equal_approx(_world._feature_preview.rotation, at_bisector_rot), "Bend segment hysteresis prevents 1px corner flicker")
+	# Moving clearly around the corner switches smoothly to second segment on the same side.
+	_world._update_feature(Vector2(560, 440))
+	_check(_world._feature_valid and is_equal_approx(_world._feature_preview.rotation, PI * 0.5) and _world._feature_preview.position.is_equal_approx(Vector2(560, 440)), "Around bend, candidate switches smoothly to second segment on same side")
+	# Pulling past ACQUIRE (96) within RELEASE (128) keeps lock; pulling past RELEASE (128) releases and restores base rotation.
+	_world._update_feature(Vector2(612, 440))
+	_check(not _world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(560, 440)), "Hysteresis holds lock between acquire (96) and release (128)")
+	_world._update_feature(Vector2(638, 440))
+	_check(_world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(638, 440)) and is_zero_approx(_world._feature_preview.rotation), "Pulling past release reach frees house and restores base orientation")
+	# Far past the open start end along the tangent must not snap back onto the road.
+	_world._update_feature(Vector2(130, 340))
+	_check(_world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(130, 340)), "Tangential overshoot past open road end does not snap")
+	_world._clear_press()
+
+	# Side hysteresis & no crossing to opposite bank when finger's side is blocked.
+	_world._begin_feature(Vector2(330, 355))
+	_world._update_feature(Vector2(330, 412))
+	_check(_world._feature_preview.position.y < 400.0, "Small overshoot across centerline keeps locked side")
+	_world._update_feature(Vector2(330, 435))
+	_check(_world._feature_preview.position.y > 400.0, "Deliberate move across road switches to opposite side")
+	_world._clear_press()
+	var north_block := Main.RailFeature.new()
+	north_block.kind = "cottage"
+	north_block.position = Vector2(330, 340)
+	north_block.world = _world
+	_world.add_child(north_block)
+	_world._features.append(north_block)
+	_world._begin_feature(Vector2(330, 385))
+	_check(_world._aid_magnet_snap.is_empty() and _world._feature_preview.position.y < 400.0 and not _world._feature_valid, "Blocked north side does not jump across road to free south side")
+	_world._clear_press()
+
+	# 4. Parallel road + walkway, walkway preference at comparable distance, and obstacle blocks (water, track, station).
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([PackedVector2Array([Vector2(150, 400), Vector2(1100, 400)])])
+	_world._walkways.replace([
+		PackedVector2Array([Vector2(150, 455), Vector2(750, 455)]),
+		PackedVector2Array([Vector2(780, 265), Vector2(1060, 265)]),
+	])
+	_world._streams.replace([PackedVector2Array([Vector2(520, 260), Vector2(520, 520)])])
+	var track := Main.Track.new()
+	track.add_point(Vector2(180, 320))
+	track.add_point(Vector2(420, 320))
+	track.finalize()
+	_world._track_layer.add_child(track)
+	_world._tracks.append(track)
+	var station := Main.Station.new()
+	_world.add_child(station)
+	station.snap_to(track, 120.0, false)
+	_world._stations.append(station)
+	_world._station = station
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = true
+	_world._select_tool(Action.COTTAGE)
+
+	# Between parallel road (400) and walkway (455): neither candidate is accepted (would overlap the parallel route).
+	_world._begin_feature(Vector2(320, 430))
+	_check(_world._aid_magnet_snap.is_empty() and not _world._feature_valid, "Tight gap between parallel road and walkway rejects invalid overlap on parallel surface")
+	_world._clear_press()
+	# South of parallel walkway (455): valid snap to walkway.
+	_world._begin_feature(Vector2(320, 490))
+	_check(_world._feature_valid and not _world._aid_magnet_snap.is_empty() and _world._aid_magnet_snap.kind == "walkway" and _world._feature_preview.position.is_equal_approx(Vector2(320, 499)), "South side of parallel walkway snaps cleanly")
+	_world._clear_press()
+	# Comparable distance near walkway (y=265) and road (y=400): walkway preferred even slightly farther.
+	_world._begin_feature(Vector2(900, 336))
+	_check(_world._feature_valid and not _world._aid_magnet_snap.is_empty() and _world._aid_magnet_snap.kind == "walkway" and _world._feature_preview.position.is_equal_approx(Vector2(900, 309)), "Walkway is preferred over road at comparable distance")
+	_world._clear_press()
+	# Water, track and station obstacles reject overlapping magnet candidates.
+	_world._begin_feature(Vector2(520, 345))
+	_check(not _world._feature_valid, "Stream across road blocks magnet house")
+	_world._clear_press()
+	_world._begin_feature(Vector2(240, 345))
+	_check(not _world._feature_valid, "Track and station block overlapping magnet house")
+	_world._clear_press()
+
+	# 5. Real viewport drag, preview-vs-commit parity, Grid+Magnet fallback to world grid, and Undo/Redo.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([PackedVector2Array([Vector2(240, 240), Vector2(720, 240)])])
+	_world._toolbar.grid_enabled = true
+	_world._toolbar.magnet_enabled = true
+	_world._select_tool(Action.COTTAGE)
+	_mouse(true, _screen(Vector2(355, 290)))
+	_motion(_screen(Vector2(375, 290)))
+	var dragged_preview: Transform2D = _world._feature_preview.transform
+	_check(_world._feature_valid and dragged_preview.origin.is_equal_approx(Vector2(360, 300)), "Real viewport drag previews Grid+Magnet house on south side")
+	_mouse(false, _screen(Vector2(375, 290)))
+	_check(_world._features.size() == 1 and _world._features[0].transform.is_equal_approx(dragged_preview), "Real viewport release commits exact preview transform")
+	var placed_house = _world._features[0]
+	# Move existing house with COTTAGE tool + grab offset via real viewport input and undo/redo.
+	_world._select_tool(Action.COTTAGE)
+	_mouse(true, _screen(placed_house.position + Vector2(5, 5)))
+	_motion(_screen(Vector2(485, 295)))
+	var moved_xform: Transform2D = _world._feature_preview.transform
+	_check(_world._feature_valid and moved_xform.origin.is_equal_approx(Vector2(480, 300)) and placed_house.transform.is_equal_approx(dragged_preview), "Moving house with house tool applies grab offset to preview without mutating original")
+	_mouse(false, _screen(Vector2(485, 295)))
+	_check(placed_house.transform.is_equal_approx(moved_xform), "Committed move adopts exact preview transform")
+	_world._undo_last_track()
+	_check(placed_house.transform.is_equal_approx(dragged_preview), "Undo restores house before magnet move")
+	_world._undo_last_track()
+	_check(_world._features.is_empty(), "Second undo removes magnet-placed house")
+	_world._redo_last_action()
+	_check(_world._features.size() == 1 and _world._features[0].transform.is_equal_approx(dragged_preview), "Redo restores magnet-placed house")
+	# Fallback to world grid when out of magnet reach.
+	_world._select_tool(Action.TOWNHOUSE)
+	_world._begin_feature(Vector2(605, 485))
+	_check(_world._feature_valid and _world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(600, 480)) and is_zero_approx(_world._feature_preview.rotation), "Out of reach with Grid+Magnet falls back to valid world grid")
+	_world._clear_press()
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -282,6 +513,7 @@ func _run() -> void:
 	_check(_world._tool == Action.TRAIN, "Toolbar touch targets follow resize")
 	await preload("res://tests/lamp_checks.gd").building(self, _check)
 	await _grid_houses()
+	await _magnet_houses()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout

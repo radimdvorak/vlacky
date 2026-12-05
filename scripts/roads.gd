@@ -685,17 +685,32 @@ func near_road(point: Vector2, margin := 0.0) -> bool:
 	return not _crossing_snap(point, reach).is_empty()
 
 
-func footprint_blocked(node: Node2D, bounds: Rect2) -> bool:
+func footprint_blocked(node: Node2D, bounds: Rect2, indexed := false) -> bool:
 	for feature in world._features:
 		if feature.kind in ["bus_terminal", "playground", "garden"] and feature != node and feature != node.get("host") and feature != world._feature_original and feature.overlaps(node, bounds): return true
 	var area := bounds.grow(Art.WIDTH * 0.5 + 2)
 	var corners := PackedVector2Array([area.position, Vector2(area.end.x, area.position.y), area.end, Vector2(area.position.x, area.end.y), area.position])
+	if indexed:
+		var low := Vector2(INF, INF)
+		var high := Vector2(-INF, -INF)
+		for i in 4:
+			var corner := node.to_global(corners[i])
+			low = low.min(corner)
+			high = high.max(corner)
+		for id in network.candidates(low, high):
+			if _segment_blocks_area(node, network.segments[id], area, corners): return true
+		return false
 	for segment in network.segments:
-		var a: Vector2 = node.to_local(segment.a)
-		var b: Vector2 = node.to_local(segment.b)
-		if area.has_point(a) or area.has_point(b): return true
-		for side in 4:
-			if Geometry2D.segment_intersects_segment(a, b, corners[side], corners[side + 1]) != null: return true
+		if _segment_blocks_area(node, segment, area, corners): return true
+	return false
+
+
+static func _segment_blocks_area(node: Node2D, segment: Dictionary, area: Rect2, corners: PackedVector2Array) -> bool:
+	var a: Vector2 = node.to_local(segment.a)
+	var b: Vector2 = node.to_local(segment.b)
+	if area.has_point(a) or area.has_point(b): return true
+	for side in 4:
+		if Geometry2D.segment_intersects_segment(a, b, corners[side], corners[side + 1]) != null: return true
 	return false
 
 

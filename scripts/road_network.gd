@@ -8,6 +8,8 @@ var nodes: Array = []
 var edges: Array = []
 var junctions: Array[Vector2] = []
 var segments: Array = []
+var road_segments: Array = []
+var road_lengths := PackedFloat32Array()
 var buckets: Dictionary = {}
 var _node_cells: Dictionary = {}
 var _previous_paths: Array = []
@@ -27,6 +29,8 @@ func rebuild(paths: Array) -> void:
 	edges.clear()
 	junctions.clear()
 	segments.clear()
+	road_segments.clear()
+	road_lengths = PackedFloat32Array()
 	buckets.clear()
 	_node_cells.clear()
 	var cuts: Array = []
@@ -37,15 +41,19 @@ func rebuild(paths: Array) -> void:
 		for point in points: curve.add_point(point)
 		curves.append(curve)
 		var offset := 0.0
+		var per_road := PackedInt32Array()
 		for i in points.size() - 1:
 			var span := points[i].distance_to(points[i + 1])
 			if span < 0.001: continue
 			var id := segments.size()
 			segments.append({"road": road, "a": points[i], "b": points[i + 1], "start": offset, "span": span, "part": i})
+			per_road.append(id)
 			for cell in cells(points[i], points[i + 1]):
 				if not buckets.has(cell): buckets[cell] = []
 				buckets[cell].append(id)
 			offset += span
+		road_segments.append(per_road)
+		road_lengths.append(offset)
 		cuts.append([Vector2(0, _node_at(points[0])), Vector2(offset, _node_at(points[-1]))])
 	for id in segments.size():
 		var a: Dictionary = segments[id]
