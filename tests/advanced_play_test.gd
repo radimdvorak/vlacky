@@ -1326,7 +1326,8 @@ func _roads_and_junctions() -> void:
 	_check(roads.paths.size() == 1 and roads.network.edges.size() == 1 and roads.network.nodes.size() == 2 and _world._tool == Action.ROAD, "First road has two dead ends and keeps drawing tool selected")
 	_stroke([Vector2(600, 460), Vector2(600, 180)])
 	_check(roads.paths.size() == 2 and roads.network.edges.size() == 3 and roads.network.nodes.any(func(node): return node.ports.size() == 3), "Snapped endpoint creates T junction without cutting stored source road")
-	_stroke([Vector2(850, 150), Vector2(850, 550)])
+	# Release above the building aids panel.
+	_stroke([Vector2(850, 150), Vector2(850, 525)])
 	_check(roads.network.nodes.any(func(node): return node.ports.size() == 4), "Crossed roads create connected four-way junction")
 	var edge: Dictionary = roads.network.edges[0]
 	var forward: Dictionary = roads.network.sample_lane(0, 1, 30)
@@ -1520,7 +1521,8 @@ func _road_crossings() -> void:
 	_tool(Action.TRACK)
 	_stroke([Vector2(200, 510), Vector2(1100, 510)])
 	_tool(Action.ROAD)
-	_stroke([Vector2(850, 150), Vector2(850, 550)])
+	# Keep the release beside the building aids panel and past the railway.
+	_stroke([Vector2(920, 150), Vector2(920, 550)])
 	_check(_world._roads.crossings.size() == 2 and _world._roads.bridges.size() == 2, "Multiple roads cross both water and railway independently")
 	_tool(Action.ERASE)
 	_stroke([Vector2(600, 510)])
