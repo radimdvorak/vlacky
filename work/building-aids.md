@@ -10,8 +10,8 @@ Mřížka a Magnet mají pevné pozice ve vodorovném panelu nad dvojicí Zpět 
 | --- | --- | --- |
 | Silnice, lesní cesta, chodník | Ano | Později |
 | Chalupa, městský dům, statek | Ano | Ano |
-| Ruka při přesouvání domu | Později | Ano |
-| Zahrada, hřiště, lampa | Později | Později |
+| Ruka při přesouvání domu, zahrady, hřiště a lampy | Později | Ano |
+| Zahrada, hřiště, lampa | Ano | Ano |
 | Koleje | Zvážit později | — |
 | Stanice, zastávky, parkoviště, depo, čerpací stanice a molo | — | Stávající podmínky umístění |
 | Krajina, voda, vegetace, vozidla, zvířata, postavičky a Ruka bez domu | — | — |

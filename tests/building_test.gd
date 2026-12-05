@@ -100,7 +100,7 @@ func _grid_houses() -> void:
 	_world._clear_press()
 	_world._select_tool(Action.GARDEN)
 	_world._begin_feature(Vector2(905, 420))
-	_check(not _world._feature_preview.is_house() and _world._feature_preview.position == Vector2(905, 420), "Other rotatable objects do not snap to the house grid")
+	_check(not _world._feature_preview.is_house() and _world._feature_preview.position == _world._grid_point(Vector2(905, 420)), "Garden with Grid snaps its centre to the world grid node")
 	_world._clear_press()
 
 
@@ -473,16 +473,20 @@ func _hand_magnet_houses() -> void:
 	_touch(0, false, _screen(Vector2(760, 350)))
 	_check(house.transform.is_equal_approx(preview_xform) and house.modulate == Color.WHITE and _world._history.size() == depth_before, "Invalid release leaves house and history unchanged")
 
-	# Non-house rotatable object (garden) in Hand never shows Magnet or magnet-snaps.
+	# Garden in Hand reveals Magnet after a real drag; with Magnet off it follows the pointer without a snap.
 	var garden := Main.Garden.new()
 	garden.position = Vector2(330, 520)
 	garden.world = _world
 	_world.add_child(garden)
 	_world._features.append(garden)
+	var magnet_before: bool = toolbar.magnet_enabled
+	toolbar.magnet_enabled = false
 	_touch(0, true, _screen(garden.position))
+	_check(not toolbar._buttons[Action.MAGNET_AID].visible, "Garden press in Hand waits for drag before revealing Magnet")
 	_touch_drag(0, _screen(Vector2(360, 445)))
-	_check(not toolbar._buttons[Action.MAGNET_AID].visible and _world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(360, 445)), "Non-house feature in Hand keeps Magnet hidden and off")
+	_check(toolbar._buttons[Action.MAGNET_AID].is_visible_in_tree() and _world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(360, 445)), "Garden in Hand reveals Magnet after drag and follows the pointer while Magnet is off")
 	_touch(0, false, _screen(Vector2(360, 445)))
+	toolbar.magnet_enabled = magnet_before
 
 	# WorldStore save/load roundtrip preserves assisted geometry without storing aid toggles.
 	var snapshot := Main.WorldStore.capture(_world)
@@ -685,6 +689,7 @@ func _run() -> void:
 	await _grid_houses()
 	await _magnet_houses()
 	await _hand_magnet_houses()
+	await _plot_lamp_aids()
 	_road_preview_bridge_cache()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
@@ -693,6 +698,229 @@ func _run() -> void:
 	await process_frame
 	print("Building: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)
+
+
+func _plot_lamp_aids() -> void:
+	# Gardens, playgrounds and lamps: Grid and Magnet buttons, footpath and house snaps, lamp rows.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+	await process_frame
+	var toolbar = _world._toolbar
+	for action in [Action.GARDEN, Action.PLAYGROUND, Action.LAMP]:
+		_world._select_tool(action)
+		await process_frame
+		_check(toolbar._buttons[Action.GRID_AID].is_visible_in_tree() and toolbar._buttons[Action.MAGNET_AID].is_visible_in_tree(), "Grid and Magnet appear for plot and lamp tool %d" % action)
+	_world._select_tool(Action.HAND)
+	await process_frame
+	_check(not toolbar._buttons[Action.GRID_AID].visible and not toolbar._buttons[Action.MAGNET_AID].visible, "Hand hides both aids until a carried plot or lamp moves")
+
+	# Garden magnet on a footpath: its front (+y) faces the footpath, GAP away, centred on the nearest point.
+	toolbar.grid_enabled = false
+	toolbar.magnet_enabled = true
+	_world._select_tool(Action.GARDEN)
+	_world._begin_feature(Vector2(300, 330))
+	var plot: Node2D = _world._feature_preview
+	var garden_front: float = plot.placement_footprint().end.y
+	var gap: float = Main.BuildingAids.GAP
+	_check(plot.position.is_equal_approx(Vector2(300, 400 - 10 - garden_front - gap)) and is_zero_approx(plot.rotation) and _world._feature_valid and not _world._aid_magnet_snap.is_empty(), "Garden magnet faces its front to the footpath with a gap")
+	_check(_world._aid_magnet_snap.get("kind") == "walkway", "Garden magnet marks the footpath edge")
+
+	# Grid with Magnet keeps the centre on a 120 step along the footpath (240 from its start).
+	toolbar.grid_enabled = true
+	_world._cancel_feature()
+	_world._begin_feature(Vector2(300, 330))
+	plot = _world._feature_preview
+	_check(plot.position.is_equal_approx(Vector2(340, 400 - 10 - garden_front - gap)) and is_zero_approx(plot.rotation), "Grid with Magnet aligns the garden centre to the footpath grid step")
+
+	# Hysteresis: a held snap survives 100 units (beyond acquire, inside release); a fresh press does not.
+	toolbar.grid_enabled = false
+	_world._cancel_feature()
+	_world._begin_feature(Vector2(300, 330))
+	_world._update_feature(Vector2(300, 300))
+	_check(not _world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(300, 400 - 10 - garden_front - gap)), "A held footpath snap survives the release reach")
+	_world._cancel_feature()
+	_world._begin_feature(Vector2(300, 300))
+	_check(_world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(300, 300)), "A fresh press 100 units away does not acquire the footpath")
+
+	# A parallel footpath crossing the footprint refuses the snap.
+	_world._cancel_feature()
+	_world._walkways.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)]), PackedVector2Array([Vector2(100, 200), Vector2(900, 200)])])
+	_world._begin_feature(Vector2(300, 330))
+	_check(not _world._feature_valid and _world._aid_magnet_snap.is_empty(), "Garden snap is refused while a parallel footpath crosses its footprint")
+	_world._cancel_feature()
+	_world._walkways.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+
+	# Commit, then carry the garden in Hand along the footpath: Undo and Redo restore both places.
+	_world._begin_feature(Vector2(300, 330))
+	_world._finish_feature()
+	var placed: Node2D = _world._features[-1]
+	_check(placed.kind == "garden" and placed.position.is_equal_approx(Vector2(300, 400 - 10 - garden_front - gap)), "Magnet-snapped garden commits its snapped position")
+	var placed_at: Vector2 = placed.position
+	_world._select_tool(Action.HAND)
+	await process_frame
+	_touch(0, true, _screen(placed.position))
+	_touch_drag(0, _screen(Vector2(500, 330)))
+	_check(toolbar._buttons[Action.MAGNET_AID].is_visible_in_tree() and _world._feature_preview.position.is_equal_approx(Vector2(500, 400 - 10 - garden_front - gap)), "Hand carries a garden onto the footpath with Magnet revealed")
+	_touch(0, false, _screen(Vector2(500, 330)))
+	var carried_at: Vector2 = placed.position
+	_check(carried_at.is_equal_approx(Vector2(500, 400 - 10 - garden_front - gap)), "Releasing the Hand commits the magnet-snapped garden")
+	_world._undo_last_track()
+	_check(placed.position.is_equal_approx(placed_at), "Undo restores the garden before the Hand move")
+	_world._redo_last_action()
+	_check(placed.position.is_equal_approx(carried_at), "Redo restores the garden after the Hand move")
+
+	# Playground: the same footpath rule with its own front depth (125). It stands left of the garden.
+	_world._select_tool(Action.PLAYGROUND)
+	toolbar.grid_enabled = false
+	_world._begin_feature(Vector2(120, 330))
+	plot = _world._feature_preview
+	var yard_front: float = plot.placement_footprint().end.y
+	_check(plot.kind == "playground" and plot.position.is_equal_approx(Vector2(120, 400 - 10 - yard_front - gap)) and _world._feature_valid, "Playground magnet faces its front to the footpath with a gap")
+	_world._cancel_feature()
+
+	# Garden beside a house: behind and both sides, never in front; the second house blocks the spot.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([])
+	var house := Main.RailFeature.new()
+	house.kind = "cottage"
+	house.position = Vector2(600, 300)
+	house.world = _world
+	_world.add_child(house)
+	_world._features.append(house)
+	var probe = Main.Garden.new()
+	var garden_fp: Rect2 = probe.placement_footprint()
+	probe.free()
+	var house_fp: Rect2 = house.placement_footprint()
+	toolbar = _world._toolbar
+	toolbar.grid_enabled = false
+	toolbar.magnet_enabled = true
+	var back_origin := Vector2(600 + house_fp.get_center().x - garden_fp.get_center().x, 300 + house_fp.position.y - gap - garden_fp.end.y)
+	var left_origin := Vector2(600 + house_fp.position.x - gap - garden_fp.end.x, 300 + house_fp.get_center().y - garden_fp.get_center().y)
+	var right_origin := Vector2(600 + house_fp.end.x + gap - garden_fp.position.x, 300 + house_fp.get_center().y - garden_fp.get_center().y)
+	var front_origin := Vector2(600 + house_fp.get_center().x - garden_fp.get_center().x, 300 + house_fp.end.y + gap - garden_fp.position.y)
+	_world._select_tool(Action.GARDEN)
+	_world._begin_feature(back_origin + Vector2(8, 8))
+	plot = _world._feature_preview
+	_check(plot.position.is_equal_approx(back_origin) and is_equal_approx(plot.rotation, house.rotation) and _world._feature_valid and not _world._aid_magnet_snap.is_empty(), "Garden magnet takes the place behind a house with a gap")
+	_check(_world._aid_magnet_snap.get("kind") == "house", "House garden snap marks the shared edge")
+	_world._cancel_feature()
+	_world._begin_feature(left_origin + Vector2(-8, 8))
+	plot = _world._feature_preview
+	_check(plot.position.is_equal_approx(left_origin) and is_equal_approx(plot.rotation, house.rotation) and _world._feature_valid, "Garden magnet takes the left side of a house")
+	_world._cancel_feature()
+	_world._begin_feature(right_origin + Vector2(8, -8))
+	plot = _world._feature_preview
+	_check(plot.position.is_equal_approx(right_origin) and is_equal_approx(plot.rotation, house.rotation) and _world._feature_valid, "Garden magnet takes the right side of a house")
+	_world._cancel_feature()
+	_world._begin_feature(front_origin)
+	plot = _world._feature_preview
+	_check(_world._aid_magnet_snap.is_empty() and plot.position.is_equal_approx(front_origin), "Garden never snaps in front of a house door")
+	_world._cancel_feature()
+	var blocker := Main.RailFeature.new()
+	blocker.kind = "cottage"
+	blocker.position = back_origin
+	blocker.world = _world
+	_world.add_child(blocker)
+	_world._features.append(blocker)
+	_world._begin_feature(back_origin + Vector2(8, 8))
+	_check(not _world._feature_valid, "A second house on the garden spot keeps the garden invalid")
+	_world._cancel_feature()
+	_world._features.erase(blocker)
+	blocker.queue_free()
+
+	# Lamp by a footpath: a single lamp snaps, a pulled row keeps Lamp.SPACING, and Grid keeps the row on 120 steps.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+	toolbar = _world._toolbar
+	toolbar.grid_enabled = false
+	toolbar.magnet_enabled = false
+	_world._select_tool(Action.LAMP)
+	_world._begin_feature(Vector2(300, 380))
+	var stroke = _world._lamp_stroke
+	_check(stroke != null and stroke.route.kind == "walkway" and _world._feature_preview.position.is_equal_approx(Vector2(300, 380)), "Lamp pressed beside a footpath snaps to its edge")
+	_world._update_feature(Vector2(500, 380))
+	_check(stroke.nodes.size() == 2 and stroke.nodes[1].position.is_equal_approx(Vector2(420, 380)), "A lamp row along a footpath keeps the spacing")
+	_world._finish_feature()
+	_check(_world._features.filter(func(f): return f.kind == "lamp").size() == 2 and _world._lamp_stroke == null, "A lamp row along a footpath commits both lamps")
+
+	# A press on a free spot: the row starts at the grid multiple (480 along the footpath, x = 580) and keeps 120 steps.
+	toolbar.grid_enabled = true
+	_world._select_tool(Action.LAMP)
+	_world._begin_feature(Vector2(630, 380))
+	stroke = _world._lamp_stroke
+	_world._update_feature(Vector2(780, 380))
+	_check(stroke != null and stroke.nodes.size() == 2 and stroke.nodes[0].position.is_equal_approx(Vector2(580, 380)) and stroke.nodes[1].position.is_equal_approx(Vector2(700, 380)), "Grid starts a footpath lamp row on a 120 step")
+	_world._cancel_feature()
+
+	# No footpath near: a grid row runs along the world grid, one lamp per 120 units.
+	_world._walkways.replace([])
+	_world._begin_feature(Vector2(305, 605))
+	stroke = _world._lamp_stroke
+	_world._update_feature(Vector2(600, 620))
+	_check(stroke != null and stroke.row and stroke.nodes.size() == 3 and stroke.nodes[2].position.is_equal_approx(Vector2(600, 600)), "A lamp pulled away from routes runs a grid row")
+	_world._cancel_feature()
+	toolbar.grid_enabled = false
+
+	# A footpath with a corner: the row keeps its offsets along the bend (segment search and closest point).
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([PackedVector2Array([Vector2(100, 400), Vector2(500, 400), Vector2(500, 700)])])
+	toolbar = _world._toolbar
+	toolbar.grid_enabled = false
+	toolbar.magnet_enabled = false
+	_world._select_tool(Action.LAMP)
+	_world._begin_feature(Vector2(300, 380))
+	stroke = _world._lamp_stroke
+	_world._update_feature(Vector2(520, 600))
+	_check(stroke != null and stroke.nodes.size() == 4 and stroke.nodes[2].position.is_equal_approx(Vector2(520, 440)) and stroke.nodes[3].position.is_equal_approx(Vector2(520, 560)), "A lamp row follows a footpath around its corner")
+	_world._cancel_feature()
+
+	# Magnet: a lamp carried in Hand snaps to the footpath, reveals Magnet, and Undo restores it.
+	# A fresh world keeps the lamps of the rows above out of the way.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+	toolbar = _world._toolbar
+	var lamp := Main.Lamp.new()
+	lamp.world = _world
+	_world.add_child(lamp)
+	_check(lamp.place_near(Vector2(300, 350)) and lamp.position.is_equal_approx(Vector2(300, 380)), "Lamp placed by the footpath stands at its edge")
+	_world._features.append(lamp)
+	_world._select_tool(Action.HAND)
+	await process_frame
+	toolbar.magnet_enabled = true
+	_touch(0, true, _screen(lamp.position))
+	_touch_drag(0, _screen(Vector2(700, 320)))
+	_check(toolbar._buttons[Action.MAGNET_AID].is_visible_in_tree() and _world._feature_preview.position.is_equal_approx(Vector2(700, 380)) and not _world._aid_magnet_snap.is_empty(), "Hand carries a lamp onto the footpath with Magnet")
+	_touch(0, false, _screen(Vector2(700, 320)))
+	_check(lamp.position.is_equal_approx(Vector2(700, 380)), "Releasing the Hand commits the magnet-snapped lamp")
+	_world._undo_last_track()
+	_check(lamp.position.is_equal_approx(Vector2(300, 380)), "Undo restores the lamp moved by Hand")
+
+	# Free lamp placement keeps the old reach without Magnet; Magnet widens it; a socket still wins.
+	var yard := Main.Playground.new()
+	yard.position = Vector2(700, 600)
+	yard.world = _world
+	_world.add_child(yard)
+	_world._features.append(yard)
+	var free_lamp := Main.Lamp.new()
+	free_lamp.world = _world
+	_world.add_child(free_lamp)
+	# The footpath runs at y = 400 here; the lamp carried above rests at x = 300, so these spots stay clear.
+	free_lamp.place_near(Vector2(500, 320), false, {})
+	_check(free_lamp.position.is_equal_approx(Vector2(500, 320)) and free_lamp.aid_lock.is_empty(), "Without Magnet a lamp 80 units off a footpath keeps its free spot")
+	_check(free_lamp.place_near(Vector2(500, 350), false, {}) and free_lamp.position.is_equal_approx(Vector2(500, 380)) and free_lamp.aid_lock.is_empty(), "Without Magnet a lamp 50 units off a footpath snaps")
+	free_lamp.place_near(Vector2(500, 300), true, {})
+	_check(free_lamp.position.is_equal_approx(Vector2(500, 300)) and free_lamp.aid_lock.is_empty(), "With Magnet a fresh press 100 units away still stays free")
+	_check(free_lamp.place_near(Vector2(500, 310), true, {}) and free_lamp.position.is_equal_approx(Vector2(500, 380)) and not free_lamp.aid_lock.is_empty(), "With Magnet a lamp 90 units off snaps and keeps a lock")
+	var socket_at: Vector2 = yard.socket_transform(0).origin
+	_check(free_lamp.place_near(socket_at + Vector2(3, 0), true, {}) and free_lamp.host == yard and free_lamp.socket == 0, "A playground socket still takes the lamp with Magnet on")
+	_check(free_lamp.place_near(socket_at + Vector2(-4, 2), false, {}, true) and free_lamp.host == yard, "A playground socket keeps priority over the Grid node")
+	free_lamp.place_near(Vector2(505, 505), false, {}, true)
+	_check(free_lamp.host == null and free_lamp.position.is_equal_approx(Vector2(480, 480)) and is_zero_approx(free_lamp.rotation), "A lamp away from routes lands on a world grid node")
 
 
 func _grouped_toolbar() -> void:

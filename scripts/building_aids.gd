@@ -15,11 +15,19 @@ const LOCK_BONUS := 20.0
 const TRACK_MARGIN := Track.BED_HALF + 4.0
 const STATION_MARGIN := 6.0
 const MAX_HOUSE_RADIUS := 70.0
+## Houses whose centre lies this far from the finger are checked for a garden beside them.
+const HOUSE_SCAN_REACH := 320.0
+
+
+## Gardens and playgrounds in assisted placement: the same exact footprint rules as houses, with
+## the lamps of other playgrounds counted too. A lamp in a socket of the moved yard moves with it.
+static func plot_placement_valid(world, node: Node2D) -> bool:
+	return house_placement_valid(world, node, true, true)
 
 
 ## Shared validation for Grid/Magnet house placement and movement.
 ## Keeps legacy free-mode behavior separate in `main.gd`.
-static func house_placement_valid(world, node: Node2D, check_walkways := true) -> bool:
+static func house_placement_valid(world, node: Node2D, check_walkways := true, plot := false) -> bool:
 	var bounds: Rect2 = node.placement_footprint()
 	if world._streams.footprint_wet(node, bounds): return false
 	if world._roads.footprint_blocked(node, bounds, true): return false
@@ -62,6 +70,11 @@ static func house_placement_valid(world, node: Node2D, check_walkways := true) -
 			var f_xform: Transform2D = feature.get_global_transform() if feature.is_inside_tree() else feature.transform
 			var f_obb := _rect_obb(f_xform, feature.BOUNDS)
 			if _obbs_overlap(node_obb, f_obb): return false
+		elif plot and feature.kind == "lamp":
+			if feature.host != null and feature.host == world._feature_original: continue
+			var l_xform: Transform2D = feature.get_global_transform() if feature.is_inside_tree() else feature.transform
+			var l_obb := _rect_obb(l_xform, feature.FOOT)
+			if _obbs_overlap(node_obb, l_obb): return false
 		elif feature.kind == "tunnel":
 			var reach: float = feature.half_length + MAX_HOUSE_RADIUS + feature.HILL_HALF_WIDTH
 			if node.position.distance_squared_to(feature.position) <= reach * reach:
@@ -93,33 +106,7 @@ static func solve_house_magnet(world, preview: Node2D, raw_pos: Vector2, use_gri
 	for id in walkways.candidates(raw_pos - delta_box, raw_pos + delta_box):
 		_consider_segment(by_route, "walkway", walkways._segment_paths[id], id, walkways._segment_points[id * 2], walkways._segment_points[id * 2 + 1], walkways._segment_starts[id], walkways._segment_spans[id], raw_pos, search_sq, lock)
 
-	var ranked: Array = []
-	for cand in by_route.values():
-		var total_length: float = walkways._path_lengths[cand.id] if cand.kind == "walkway" else network.road_lengths[cand.id]
-		var arc_offset: float = cand.start + cand.t * cand.span
-		if not _route_closed(world, cand.kind, cand.id):
-			var along_overshoot: float = (raw_pos - cand.closest).dot(cand.tangent)
-			if arc_offset <= 0.01 and along_overshoot < -END_OVERSHOOT: continue
-			if arc_offset >= total_length - 0.01 and along_overshoot > END_OVERSHOOT: continue
-		var signed_dist: float = cand.ortho.dot(raw_pos - cand.closest)
-		var is_locked: bool = has_lock and lock.kind == cand.kind and lock.id == cand.id
-		if is_locked:
-			var lock_anchor: Vector2 = lock.anchor
-			if cand.closest.distance_to(lock_anchor) <= RELEASE_REACH * 1.75 and signed_dist * float(lock.side) >= -SIDE_HYSTERESIS and cand.dist <= RELEASE_REACH:
-				cand.side = float(lock.side)
-				cand.locked = true
-			else:
-				is_locked = false
-		if not is_locked:
-			if cand.dist > ACQUIRE_REACH: continue
-			cand.side = 1.0 if signed_dist >= 0.0 else -1.0
-			cand.locked = false
-		cand.total_length = total_length
-		cand.arc_offset = arc_offset
-		cand.score = cand.dist - (WALKWAY_PREF if cand.kind == "walkway" else 0.0) - (LOCK_BONUS if cand.locked else 0.0)
-		ranked.append(cand)
-
-	ranked.sort_custom(func(a, b): return a.score < b.score)
+	var ranked := _rank_routes(world, by_route, raw_pos, lock, WALKWAY_PREF)
 
 	for cand in ranked:
 		var surface_half: float = Walkways.WIDTH * 0.5 if cand.kind == "walkway" else RoadArt.WIDTH * 0.5
@@ -156,6 +143,168 @@ static func solve_house_magnet(world, preview: Node2D, raw_pos: Vector2, use_gri
 	preview.rotation = base_rotation
 	var valid := house_placement_valid(world, preview, true)
 	return {"valid": valid, "snapped": false, "position": fallback_pos, "rotation": base_rotation, "lock": {}, "marker": {}}
+
+
+## Keeps the routes that are in reach (or held by the lock), sorted by their score.
+static func _rank_routes(world, by_route: Dictionary, raw_pos: Vector2, lock: Dictionary, walkway_pref: float) -> Array:
+	var has_lock := not lock.is_empty()
+	var walkways = world._walkways
+	var network = world._roads.network
+	var ranked: Array = []
+	for cand in by_route.values():
+		var total_length: float = walkways._path_lengths[cand.id] if cand.kind == "walkway" else network.road_lengths[cand.id]
+		var arc_offset: float = cand.start + cand.t * cand.span
+		if not _route_closed(world, cand.kind, cand.id):
+			var along_overshoot: float = (raw_pos - cand.closest).dot(cand.tangent)
+			if arc_offset <= 0.01 and along_overshoot < -END_OVERSHOOT: continue
+			if arc_offset >= total_length - 0.01 and along_overshoot > END_OVERSHOOT: continue
+		var signed_dist: float = cand.ortho.dot(raw_pos - cand.closest)
+		var is_locked: bool = has_lock and lock.kind == cand.kind and lock.id == cand.id
+		if is_locked:
+			var lock_anchor: Vector2 = lock.anchor
+			if cand.closest.distance_to(lock_anchor) <= RELEASE_REACH * 1.75 and signed_dist * float(lock.side) >= -SIDE_HYSTERESIS and cand.dist <= RELEASE_REACH:
+				cand.side = float(lock.side)
+				cand.locked = true
+			else:
+				is_locked = false
+		if not is_locked:
+			if cand.dist > ACQUIRE_REACH: continue
+			cand.side = 1.0 if signed_dist >= 0.0 else -1.0
+			cand.locked = false
+		cand.total_length = total_length
+		cand.arc_offset = arc_offset
+		cand.score = cand.dist - (walkway_pref if cand.kind == "walkway" else 0.0) - (LOCK_BONUS if cand.locked else 0.0)
+		ranked.append(cand)
+	ranked.sort_custom(func(a, b): return a.score < b.score)
+	return ranked
+
+
+## Magnet for gardens and playgrounds. Their front (+y) faces the nearest footpath; a garden can
+## also stand behind a house or beside it. Returns the same shape as `solve_house_magnet`.
+static func solve_plot_magnet(world, preview: Node2D, raw_pos: Vector2, use_grid: bool, grid_step: float, base_rotation: float, lock: Dictionary) -> Dictionary:
+	var has_lock := not lock.is_empty()
+	var search_reach := RELEASE_REACH if has_lock else ACQUIRE_REACH
+	var search_sq := search_reach * search_reach
+	var delta_box := Vector2(search_reach, search_reach)
+	var by_route: Dictionary = {}
+	var walkways = world._walkways
+	for id in walkways.candidates(raw_pos - delta_box, raw_pos + delta_box):
+		_consider_segment(by_route, "walkway", walkways._segment_paths[id], id, walkways._segment_points[id * 2], walkways._segment_points[id * 2 + 1], walkways._segment_starts[id], walkways._segment_spans[id], raw_pos, search_sq, lock)
+	var options: Array = []
+	for cand in _rank_routes(world, by_route, raw_pos, lock, 0.0):
+		options.append({"score": cand.score, "route": cand, "house": null})
+	if preview.kind == "garden":
+		options.append_array(_house_options(world, preview, raw_pos, lock))
+	options.sort_custom(func(a, b): return a.score < b.score)
+	for option in options:
+		var result := _plot_candidate(world, preview, option, use_grid, grid_step, raw_pos)
+		if not result.is_empty(): return result
+	var fallback_pos: Vector2 = world._grid_point(raw_pos) if use_grid else raw_pos
+	preview.position = fallback_pos
+	preview.rotation = base_rotation
+	var valid := plot_placement_valid(world, preview)
+	return {"valid": valid, "snapped": false, "position": fallback_pos, "rotation": base_rotation, "lock": {}, "marker": {}}
+
+
+static func _plot_candidate(world, preview: Node2D, option: Dictionary, use_grid: bool, grid_step: float, raw_pos: Vector2) -> Dictionary:
+	if option.house != null: return _plot_house_candidate(world, preview, option.house, option.edge)
+	var cand: Dictionary = option.route
+	var front: float = preview.placement_footprint().end.y
+	var surface_half: float = Walkways.WIDTH * 0.5
+	var margin := surface_half + front + GAP
+	if use_grid:
+		var arc_offset: float = cand.arc_offset
+		var total_length: float = cand.total_length
+		var snapped_offset: float = roundf(arc_offset / grid_step) * grid_step
+		if snapped_offset > total_length:
+			snapped_offset = floorf(arc_offset / grid_step) * grid_step
+		if snapped_offset >= 0.0 and snapped_offset <= total_length and absf(snapped_offset - arc_offset) <= grid_step * 0.5 + 1.0:
+			var sampled := _sample_route(world, cand.kind, cand.id, cand.seg_id, snapped_offset)
+			var s_tangent: Vector2 = sampled.tangent
+			var s_outward: Vector2 = Vector2(-s_tangent.y, s_tangent.x) * float(cand.side)
+			var s_pos: Vector2 = sampled.anchor + s_outward * margin
+			if s_pos.distance_to(raw_pos) <= MAX_GRID_SHIFT:
+				preview.position = s_pos
+				preview.rotation = wrapf((-s_outward).angle() - PI * 0.5, -PI, PI)
+				if plot_placement_valid(world, preview):
+					return _plot_result(preview, {"kind": cand.kind, "id": cand.id, "seg_id": sampled.seg_id, "side": cand.side, "anchor": sampled.anchor}, sampled.anchor, sampled.anchor + s_outward * surface_half, s_tangent, s_outward)
+	var outward: Vector2 = cand.ortho * cand.side
+	var pos: Vector2 = cand.closest + outward * margin
+	if pos.distance_to(raw_pos) > margin + END_OVERSHOOT: return {}
+	preview.position = pos
+	preview.rotation = wrapf((-outward).angle() - PI * 0.5, -PI, PI)
+	if not plot_placement_valid(world, preview): return {}
+	return _plot_result(preview, {"kind": cand.kind, "id": cand.id, "seg_id": cand.seg_id, "side": cand.side, "anchor": cand.closest}, cand.closest, cand.closest + outward * surface_half, cand.tangent, outward)
+
+
+static func _plot_house_candidate(world, preview: Node2D, house: Node2D, edge: int) -> Dictionary:
+	var pose := _house_edge_pose(house, preview.placement_footprint(), edge)
+	preview.position = pose.position
+	preview.rotation = pose.rotation
+	if not plot_placement_valid(world, preview): return {}
+	return _plot_result(preview, {"kind": "house", "id": house.get_instance_id(), "side": edge, "anchor": pose.contact}, pose.contact, pose.contact, pose.tangent, pose.outward)
+
+
+## Houses within reach of the finger with each free edge (behind, left, right) as an option.
+static func _house_options(world, preview: Node2D, raw_pos: Vector2, lock: Dictionary) -> Array:
+	var options: Array = []
+	var footprint: Rect2 = preview.placement_footprint()
+	for feature in world._features:
+		if feature == preview or feature == world._feature_original or not feature.is_house() or not feature.is_visible_in_tree(): continue
+		if feature.position.distance_to(raw_pos) > HOUSE_SCAN_REACH: continue
+		for edge in 3:
+			var pose := _house_edge_pose(feature, footprint, edge)
+			var dist: float = raw_pos.distance_to(pose.position)
+			var locked: bool = lock.get("kind") == "house" and lock.get("id") == feature.get_instance_id() and lock.get("side") == edge
+			if dist > (RELEASE_REACH if locked else ACQUIRE_REACH): continue
+			options.append({"score": dist - (LOCK_BONUS if locked else 0.0), "route": null, "house": feature, "edge": edge})
+	return options
+
+
+## A garden pose beside `house`: its front faces the house, and its footprint keeps GAP from it.
+## Behind the house (edge 0) is centred on it; the sides (1, 2) are centred on its depth.
+static func _house_edge_pose(house: Node2D, garden_fp: Rect2, edge: int) -> Dictionary:
+	var house_fp: Rect2 = house.placement_footprint()
+	var centre := garden_fp.get_center()
+	var local_origin := Vector2.ZERO
+	var contact := Vector2.ZERO
+	var outward := Vector2.UP
+	var tangent := Vector2.RIGHT
+	match edge:
+		0:
+			local_origin = Vector2(house_fp.get_center().x - centre.x, house_fp.position.y - GAP - garden_fp.end.y)
+			contact = Vector2(house_fp.get_center().x, house_fp.position.y)
+		1:
+			local_origin = Vector2(house_fp.position.x - GAP - garden_fp.end.x, house_fp.get_center().y - centre.y)
+			contact = Vector2(house_fp.position.x, house_fp.get_center().y)
+			outward = Vector2.LEFT
+			tangent = Vector2.DOWN
+		_:
+			local_origin = Vector2(house_fp.end.x + GAP - garden_fp.position.x, house_fp.get_center().y - centre.y)
+			contact = Vector2(house_fp.end.x, house_fp.get_center().y)
+			outward = Vector2.RIGHT
+			tangent = Vector2.DOWN
+	var origin_world := house.to_global(Vector2.ZERO)
+	return {
+		"position": house.to_global(local_origin),
+		"rotation": house.rotation,
+		"contact": house.to_global(contact),
+		"outward": (house.to_global(outward) - origin_world).normalized(),
+		"tangent": (house.to_global(tangent) - origin_world).normalized(),
+	}
+
+
+## The result of a plot snapped to a route or house; its gate lies on the front (+y) edge.
+static func _plot_result(preview: Node2D, lock: Dictionary, anchor: Vector2, edge: Vector2, tangent: Vector2, outward: Vector2) -> Dictionary:
+	var gate: Vector2 = preview.to_global(Vector2(0, preview.placement_footprint().end.y))
+	return {
+		"valid": true,
+		"snapped": true,
+		"position": preview.position,
+		"rotation": preview.rotation,
+		"lock": lock,
+		"marker": {"anchor": anchor, "edge": edge, "door": gate, "tangent": tangent, "outward": outward, "kind": lock.kind},
+	}
 
 
 static func _snapped_result(preview: Node2D, cand: Dictionary, seg_id: int, anchor: Vector2, tangent: Vector2, outward: Vector2, surface_half: float) -> Dictionary:

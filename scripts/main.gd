@@ -30,6 +30,8 @@ const BusStop := preload("res://scripts/bus_stop.gd")
 const BusTerminal := preload("res://scripts/bus_terminal.gd")
 const Lamp := preload("res://scripts/lamp.gd")
 const LampStroke := preload("res://scripts/lamp_stroke.gd")
+## Objects that the Hand carries with Grid and Magnet in addition to houses.
+const HAND_AID_KINDS := ["garden", "playground", "lamp"]
 const Garden := preload("res://scripts/garden.gd")
 const Playground := preload("res://scripts/playground.gd")
 const ParkingLot := preload("res://scripts/parking_lot.gd")
@@ -872,12 +874,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				queue_redraw()
 
 
-func _is_hand_house_drag() -> bool:
-	return _tool == Toolbar.Action.HAND and _feature_preview != null and _feature_preview.is_house() and _aid_hand_carry and _aid_hand_moved
+## A carried house, garden, playground or lamp that has really moved shows the Magnet button.
+func _is_hand_magnet_drag() -> bool:
+	return _tool == Toolbar.Action.HAND and _feature_preview != null and _aid_hand_carry and _aid_hand_moved
 
 
 func _can_aid_second_touch(index: int, screen_pos: Vector2) -> bool:
-	return _touches.size() == 1 and not _touch_panning and _active_index != -1 and index != _active_index and not _touches.has(index) and _aid_second_touch_index == -1 and _is_hand_house_drag() and _toolbar.action_at(screen_pos) == Toolbar.Action.MAGNET_AID
+	return _touches.size() == 1 and not _touch_panning and _active_index != -1 and index != _active_index and not _touches.has(index) and _aid_second_touch_index == -1 and _is_hand_magnet_drag() and _toolbar.action_at(screen_pos) == Toolbar.Action.MAGNET_AID
 
 
 func _touch(event: InputEventScreenTouch) -> void:
@@ -906,7 +909,7 @@ func _touch(event: InputEventScreenTouch) -> void:
 	else:
 		if event.index == _aid_second_touch_index:
 			_aid_second_touch_index = -1
-			var valid := not event.canceled and _aid_second_touch_valid and _toolbar.action_at(event.position) == Toolbar.Action.MAGNET_AID and _is_hand_house_drag()
+			var valid := not event.canceled and _aid_second_touch_valid and _toolbar.action_at(event.position) == Toolbar.Action.MAGNET_AID and _is_hand_magnet_drag()
 			_aid_second_touch_valid = false
 			_toolbar.set_held(Toolbar.Action.NONE)
 			if valid:
@@ -1347,6 +1350,8 @@ func _move_interaction(index: int, screen_pos: Vector2) -> void:
 			var garden := _pressed_garden
 			_pressed_garden = null
 			_begin_feature(_screen_to_world(_press_origin), garden)
+			_aid_hand_moved = true
+			if _aid_hand_carry: _toolbar.set_hand_magnet_visible(true)
 			_update_feature(_screen_to_world(screen_pos))
 	elif _pending_feature != null:
 		if _pending_feature.kind == "playground": _pending_feature.drag_play(_screen_to_world(screen_pos))
@@ -1539,6 +1544,7 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 			_harvest_garden(garden,_screen_to_world(_press_origin))
 		else:
 			_begin_feature(_screen_to_world(_press_origin), garden)
+			_aid_hand_moved = true
 			_update_feature(_screen_to_world(screen_pos))
 			_finish_feature()
 	elif _pressed_fuel != null:
@@ -3872,11 +3878,12 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 	_feature_preview.world = self
 	_feature_preview.preview = true
 	var house_tool: bool = _feature_preview.is_house() and Toolbar.HOUSE_ACTIONS.has(_tool)
+	var plot_tool: bool = Toolbar.PLOT_ACTIONS.has(_tool)
 	_aid_press_world = pos
-	_aid_hand_carry = _tool == Toolbar.Action.HAND and _feature_preview.is_house() and _feature_original != null
+	_aid_hand_carry = _tool == Toolbar.Action.HAND and _feature_original != null and (_feature_preview.is_house() or _feature_preview.kind in HAND_AID_KINDS)
 	_aid_hand_moved = false
-	_aid_feature_grid = house_tool and _toolbar.grid_enabled
-	_aid_feature_magnet = (house_tool or _aid_hand_carry) and _toolbar.magnet_enabled
+	_aid_feature_grid = (house_tool or plot_tool) and _toolbar.grid_enabled
+	_aid_feature_magnet = (house_tool or plot_tool or _aid_hand_carry) and _toolbar.magnet_enabled
 	_aid_magnet_lock = {}
 	_aid_magnet_snap = {}
 	if kind == "bridge": _feature_preview.creates_water = false
@@ -3888,7 +3895,7 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 		_feature_preview.dock_offset = _feature_original.dock_offset
 		if _feature_original.kind == kind: _feature_preview.creates_water = _feature_original.creates_water
 	elif kind == "bridge": _bridge_anchor = _point_on_track(pos)
-	if house_tool or _aid_hand_carry:
+	if house_tool or plot_tool or _aid_hand_carry:
 		_aid_base_rotation = roundf(_feature_preview.rotation / (PI * 0.5)) * (PI * 0.5) if _aid_feature_grid else _feature_preview.rotation
 		_feature_preview.rotation = _aid_base_rotation
 	else:
@@ -3902,8 +3909,8 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 	add_child(_feature_preview)
 	# A lamp pressed beside a playground goes to its socket instead of lining a road.
 	if kind == "lamp" and _feature_original == null and Lamp.socket_near(self, pos, [_feature_preview]).is_empty():
-		_lamp_stroke = LampStroke.new(self, pos, _feature_preview)
-		if _lamp_stroke.route.is_empty(): _lamp_stroke = null
+		_lamp_stroke = LampStroke.new(self, pos, _feature_preview, _aid_feature_grid, _aid_feature_magnet)
+		if not _lamp_stroke.active(): _lamp_stroke = null
 	_update_socket_hints()
 	_update_feature(pos)
 
@@ -3911,6 +3918,9 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 func _update_feature(pos: Vector2) -> void:
 	if _lamp_stroke != null:
 		_lamp_stroke.update(pos)
+		if _aid_feature_magnet:
+			_aid_magnet_snap = _lamp_stroke.marker
+			_snap_hints.queue_redraw()
 		return
 	_feature_valid = true
 	if _feature_resize_side != 0:
@@ -3934,8 +3944,22 @@ func _update_feature(pos: Vector2) -> void:
 			_feature_preview.refresh()
 			return
 	pos += _feature_grab
+	if _aid_feature_magnet and _feature_preview.kind == "lamp":
+		# The lamp snaps itself to a road, footpath or track; a socket and a free spot keep their own pose.
+		_feature_preview.rotation = _aid_base_rotation
+		_feature_valid = _feature_preview.place_near(pos, true, _aid_magnet_lock, _aid_feature_grid)
+		_aid_magnet_lock = _feature_preview.aid_lock
+		_aid_magnet_snap = _feature_preview.aid_marker
+		_snap_hints.queue_redraw()
+		_feature_preview.modulate = Color(1, 1, 1, 0.6) if _feature_valid else Color(1, 0.5, 0.4, 0.5)
+		_feature_preview.refresh()
+		return
 	if _aid_feature_magnet:
-		var aid := BuildingAids.solve_house_magnet(self, _feature_preview, pos, _aid_feature_grid, grid_step, _aid_base_rotation, _aid_magnet_lock)
+		var aid: Dictionary
+		if _feature_preview.kind in ["garden", "playground"]:
+			aid = BuildingAids.solve_plot_magnet(self, _feature_preview, pos, _aid_feature_grid, grid_step, _aid_base_rotation, _aid_magnet_lock)
+		else:
+			aid = BuildingAids.solve_house_magnet(self, _feature_preview, pos, _aid_feature_grid, grid_step, _aid_base_rotation, _aid_magnet_lock)
 		_feature_preview.position = aid.position
 		_feature_preview.rotation = aid.rotation
 		_feature_valid = aid.valid
@@ -3950,7 +3974,8 @@ func _update_feature(pos: Vector2) -> void:
 		if not _aid_magnet_snap.is_empty():
 			_aid_magnet_snap = {}
 			_snap_hints.queue_redraw()
-	if _aid_feature_grid:
+	# A lamp snaps to the grid inside place_near, so that a socket or a route keeps its priority.
+	if _aid_feature_grid and _feature_preview.kind != "lamp":
 		pos = _grid_point(pos)
 		_feature_preview.rotation = _aid_base_rotation
 	_feature_preview.position = pos
@@ -3958,9 +3983,10 @@ func _update_feature(pos: Vector2) -> void:
 		_feature_valid = _feature_preview.place_near(pos)
 		if _feature_original != null and _feature_original.kind in ["parking", "fuel"]: _feature_original.pose_cars(_feature_preview.transform)
 	if _feature_preview.kind == "lamp":
-		_feature_valid = _feature_preview.place_near(pos)
+		_feature_valid = _feature_preview.place_near(pos, false, {}, _aid_feature_grid)
 	elif _feature_preview.kind in ["rocks", "playground", "garden"]:
-		_feature_valid = _feature_preview.can_place()
+		# Assisted plots use the exact footprints; free placement keeps its own rules.
+		_feature_valid = BuildingAids.plot_placement_valid(self, _feature_preview) if _aid_feature_grid else _feature_preview.can_place()
 	elif _feature_preview.can_rotate():
 		if _aid_feature_grid:
 			_feature_valid = BuildingAids.house_placement_valid(self, _feature_preview, true)
@@ -4083,6 +4109,9 @@ func _finish_feature_placement() -> void:
 	if _lamp_stroke != null:
 		_lamp_stroke.commit()
 		_lamp_stroke = null
+		if not _aid_magnet_snap.is_empty():
+			_aid_magnet_snap = {}
+			_snap_hints.queue_redraw()
 		_update_socket_hints()
 		return
 	if _feature_original != null and _feature_original.kind != _feature_preview.kind:
