@@ -55,7 +55,7 @@ func _run() -> void:
 		push_error("Magnet unavailable: use --grid-only until C is integrated")
 		quit(2)
 		return
-	frame_2d(world, Vector2(850, 300), 1.08)
+	frame_2d(world, Vector2(850, 225), 1.08)
 	await process_frame
 	var variants := [["off", false, false], ["grid", true, false]] if grid_only else [["off", false, false], ["grid", true, false], ["magnet", false, true], ["both", true, true]]
 	var poses := {}
@@ -63,12 +63,16 @@ func _run() -> void:
 		set_aids(variant[1], variant[2])
 		begin_preview(PREVIEW_RAW)
 		await process_frame
-		if world._feature_preview == null:
-			push_error("House preview did not start")
+		if world._feature_preview == null or not world._feature_valid:
+			push_error("Expected a valid house preview for " + variant[0])
 			quit(1)
 			return
 		print("PREVIEW %s raw=%s pose=%s valid=%s" % [variant[0], PREVIEW_RAW, world._feature_preview.transform, world._feature_valid])
 		poses[variant[0]] = world._feature_preview.transform
+		if not grid_only and variant[2] == world._aid_magnet_snap.is_empty():
+			push_error("Magnet indicator does not match the preview mode")
+			quit(1)
+			return
 		await shot("preview-" + variant[0])
 		world._cancel_interaction()
 	if not grid_only and (poses.off.is_equal_approx(poses.magnet) or poses.grid.is_equal_approx(poses.both) or poses.magnet.is_equal_approx(poses.both)):
@@ -113,6 +117,11 @@ func _run() -> void:
 		quit(1)
 		return
 	await shot("compact-light")
+	root.size = Vector2i(568, 320)
+	await process_frame
+	await process_frame
+	frame_2d(world, Vector2(650, 400), 0.65)
+	await shot("short-light")
 	root.size = Vector2i(1600, 900)
 	await process_frame
 	world.set_view_mode(1)
