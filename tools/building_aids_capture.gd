@@ -137,6 +137,8 @@ func _run() -> void:
 		return
 	frame_3d(world, Vector2(730, 490), 15.0, -0.3)
 	await shot("overview-3d")
+	frame_3d(world, Vector2(925, 345), 9.0, -0.5)
+	await shot("neighborhood-3d")
 	print("Fixture: roads=%d walkways=%d tracks=%d stations=%d houses=%d, LOD=%s" % [world._roads.paths.size(), world._walkways.paths.size(), world._tracks.size(), world._stations.size(), world._features.filter(func(f): return f.is_house()).size(), world.view_mode.view.model_lod_enabled])
 	quit()
 
