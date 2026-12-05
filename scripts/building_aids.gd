@@ -16,6 +16,15 @@ const TRACK_MARGIN := Track.BED_HALF + 4.0
 const STATION_MARGIN := 6.0
 ## Houses whose centre lies this far from the finger are checked for a garden beside them.
 const HOUSE_SCAN_REACH := 320.0
+## A new house, garden or playground on a footpath gets a short footpath from its entrance. Its length is
+## bounded, and its far end lies on the footpath's axis (or in front of a garden's gate beside a house).
+const ENTRANCE_MIN := 6.0
+const ENTRANCE_MAX := 48.0
+## The gate of a garden and the front of a playground, in the object's own frame (see garden_art and playground_art).
+const GARDEN_GATE_Y := 104.0
+const PLAYGROUND_GATE_Y := 115.0
+## From the front edge of a garden to the axis of a footpath in front of it: the surface half and GAP, plus a margin.
+const ENTRANCE_REACH := Walkways.WIDTH * 0.5 + GAP + 8.0
 
 
 ## Gardens and playgrounds in assisted placement: the same exact footprint rules as houses, with
@@ -30,7 +39,8 @@ static func house_placement_valid(world, node: Node2D, check_walkways := true, p
 	var bounds: Rect2 = node.placement_footprint()
 	if world._streams.footprint_wet(node, bounds): return false
 	if world._roads.footprint_blocked(node, bounds, true): return false
-	if check_walkways and world._walkways.footprint_blocked(node, bounds): return false
+	# A move ignores the footpath that its object laid at its own entrance: it starts in the footprint by design.
+	if check_walkways and world._walkways.footprint_blocked(node, bounds, own_entrance_paths(world, world._feature_original)): return false
 	var node_xform := node.get_global_transform() if node.is_inside_tree() else node.transform
 	var node_obb := _rect_obb(node_xform, bounds)
 	var track_rect := bounds.grow(TRACK_MARGIN)
@@ -432,6 +442,95 @@ static func _obbs_overlap(a: Dictionary, b: Dictionary) -> bool:
 		var rb: float = absf(u.dot(b.ax)) * float(b.hx) + absf(u.dot(b.ay)) * float(b.hy)
 		if absf(u.dot(d)) >= ra + rb: return false
 	return true
+
+
+## Where a new object's footpath starts: the door of a house, or the gate of a garden or playground.
+static func entrance_start(feature: Node2D) -> Vector2:
+	if feature.is_house(): return feature.door_global()
+	return feature.to_global(Vector2(0, GARDEN_GATE_Y if feature.kind == "garden" else PLAYGROUND_GATE_Y))
+
+
+## The short footpath from the entrance of a magnet-placed new house, garden or playground, or an empty array when
+## none belongs there. `marker` is the magnet snap of the pose in `preview`. The result is a plain two-point footpath.
+static func entrance_walkway_path(world, preview: Node2D, marker: Dictionary) -> PackedVector2Array:
+	var none := PackedVector2Array()
+	if marker.is_empty() or not (preview.is_house() or preview.kind in ["garden", "playground"]): return none
+	var end := Vector2.INF
+	if marker.get("kind") == "walkway":
+		end = marker.anchor
+	elif marker.get("kind") == "house" and preview.kind == "garden":
+		end = _gate_walkway_point(world, preview)
+	if not end.is_finite(): return none
+	var start := entrance_start(preview)
+	var length := start.distance_to(end)
+	if length < ENTRANCE_MIN or length > ENTRANCE_MAX: return none
+	var path := PackedVector2Array([start, end])
+	var walkways = world._walkways
+	if not walkways.can_add(path) or walkways.crosses_lake(path) or world._deck_crosses_pond(path, "walk"): return none
+	# A footpath already lying at the entrance is kept alone, so that the same entrance never gets a second one.
+	if walkways.near_walkway(start) or walkways.near_walkway(start.lerp(end, 0.35)): return none
+	if not _entrance_clear(world, start, end): return none
+	return path
+
+
+## The point of a footpath in front of a garden's gate beside a house: the garden's front edge is within reach of it,
+## and the footpath lies on the garden's +y side, where the gate opens.
+static func _gate_walkway_point(world, preview: Node2D) -> Vector2:
+	var front: Vector2 = preview.to_global(Vector2(0, preview.placement_footprint().end.y))
+	var point: Vector2 = world._walkways.nearest_point_on_paths(front, ENTRANCE_REACH)
+	if not point.is_finite(): return Vector2.INF
+	var forward: Vector2 = preview.to_global(Vector2(0, 1)) - preview.to_global(Vector2.ZERO)
+	return point if (point - front).dot(forward) > 0.0 else Vector2.INF
+
+
+## Water, roads, rails and other buildings stay clear of a new entrance footpath.
+static func _entrance_clear(world, start: Vector2, end: Vector2) -> bool:
+	var mid := start.lerp(end, 0.5)
+	for point in [start, mid, end]:
+		if world._streams.near_water(point, 6.0) or world._roads.near_road(point, Walkways.WIDTH * 0.5): return false
+	var axis := end - start
+	var turn := -axis.angle()
+	var half_length := axis.length() * 0.5
+	var half_width := Walkways.WIDTH * 0.5
+	var ribbon := _rect_obb(Transform2D(-turn, mid), Rect2(-half_length, -half_width, half_length * 2.0, half_width * 2.0))
+	var rail_x := half_length + TRACK_MARGIN
+	var rail_y := half_width + TRACK_MARGIN
+	var rail_box := Rect2(start, Vector2.ZERO).expand(end).grow(maxf(rail_x, rail_y))
+	for track in world._tracks:
+		if track.curve == null: continue
+		var has_xform: bool = track.global_transform != Transform2D.IDENTITY
+		if not has_xform and track._has_baked_bounds and not track._baked_bounds.grow(TRACK_MARGIN).intersects(rail_box): continue
+		var pts: PackedVector2Array = track.curve.get_baked_points()
+		for i in pts.size() - 1:
+			var p0: Vector2 = (track.to_global(pts[i]) - mid).rotated(turn)
+			var p1: Vector2 = (track.to_global(pts[i + 1]) - mid).rotated(turn)
+			if Walkways._segment_rect(p0, p1, rail_x, rail_y): return false
+	for feature in world._features:
+		if not feature.is_visible_in_tree(): continue
+		var rect := Rect2()
+		if feature.is_house() or feature.kind in ["garden", "playground"]: rect = feature.placement_footprint()
+		elif feature.kind in ["parking", "fuel", "depot", "bus_stop", "bus_terminal"]: rect = feature.BOUNDS
+		else: continue
+		var f_xform: Transform2D = feature.get_global_transform() if feature.is_inside_tree() else feature.transform
+		if _obbs_overlap(ribbon, _rect_obb(f_xform, rect)): return false
+	for station in world._all_stations():
+		var s_xform: Transform2D = station.get_global_transform() if station.is_inside_tree() else station.transform
+		if _obbs_overlap(ribbon, _rect_obb(s_xform, station.bounds_rect().grow(STATION_MARGIN))): return false
+	return true
+
+
+## Two-point footpaths that start at the entrance of `feature` (keyed by their index). They are ordinary footpaths; a move
+## of the object only needs to ignore its own, because it starts inside the footprint and would block the object's move.
+static func own_entrance_paths(world, feature) -> Dictionary:
+	var found := {}
+	if feature == null or not is_instance_valid(feature): return found
+	if not (feature.is_house() or feature.kind in ["garden", "playground"]): return found
+	var start := entrance_start(feature)
+	var paths: Array = world._walkways.paths
+	for index in paths.size():
+		var points: PackedVector2Array = paths[index]
+		if points.size() == 2 and points[0].distance_to(start) < 1.0: found[index] = true
+	return found
 
 
 ## Gentle snap indicator at the road/walkway edge pointing toward the door.

@@ -304,8 +304,8 @@ func candidates(low: Vector2, high: Vector2) -> PackedInt32Array:
 	return result
 
 
-## Whether `bounds` (in `node` local coordinates) overlaps any footpath ribbon.
-func footprint_blocked(node: Node2D, bounds: Rect2) -> bool:
+## Whether `bounds` (in `node` local coordinates) overlaps any footpath ribbon. Paths keyed in `skip_paths` are ignored.
+func footprint_blocked(node: Node2D, bounds: Rect2, skip_paths := {}) -> bool:
 	_ensure_index()
 	if _buckets.is_empty(): return false
 	var area := bounds.grow(WIDTH * 0.5 + 2.0)
@@ -326,6 +326,7 @@ func footprint_blocked(node: Node2D, bounds: Rect2) -> bool:
 			for id in _buckets.get(Vector2i(x, y), PackedInt32Array()):
 				if seen.has(id): continue
 				seen[id] = true
+				if skip_paths.has(_segment_paths[id]): continue
 				var a := node.to_local(_segment_points[id * 2]) - center
 				var b := node.to_local(_segment_points[id * 2 + 1]) - center
 				if _segment_rect(a, b, half_x, half_y): return true

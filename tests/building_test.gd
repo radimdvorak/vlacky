@@ -693,6 +693,7 @@ func _run() -> void:
 	await _grid_houses()
 	await _magnet_houses()
 	await _hand_magnet_houses()
+	await _entrance_walkways()
 	await _plot_lamp_aids()
 	await _plot_review_fixes()
 	_road_preview_bridge_cache()
@@ -708,6 +709,152 @@ func _run() -> void:
 	await process_frame
 	print("Building: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)
+
+
+## Places a new object by a real press, a short drag and a release; returns the footpath preview seen while dragging.
+func _drag_place(tool: int, press: Vector2) -> PackedVector2Array:
+	_world._select_tool(tool)
+	_mouse(true, _screen(press))
+	_motion(_screen(press + Vector2(2, 2)))
+	var during: PackedVector2Array = _world._walkways.preview.duplicate()
+	_mouse(false, _screen(press + Vector2(2, 2)))
+	return during
+
+
+func _walkway_world() -> void:
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+	await process_frame
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = true
+
+
+func _entrance_walkways() -> void:
+	# A new house, garden or playground placed with Magnet on a footpath lays a short footpath from its entrance.
+	await _walkway_world()
+	var during := _drag_place(Action.COTTAGE, Vector2(330, 340))
+	_check(_world._features.size() == 1 and _world._walkways.paths.size() == 2, "Magnet house on a footpath lays its entrance footpath with the house")
+	var house: Node2D = _world._features[-1]
+	_check(during.size() == 2 and during[0].is_equal_approx(house.door_global()) and during[1].is_equal_approx(Vector2(house.position.x, 400.0)), "The entrance preview runs from the door to the footpath while dragging")
+	_check(_world._walkways.paths[1] == during and _world._walkways.preview.is_empty(), "The committed entrance matches the preview and the preview clears")
+	_world._undo_last_track()
+	_check(_world._features.is_empty() and _world._walkways.paths.size() == 1, "One Undo removes the house and its entrance footpath together")
+	_world._redo_last_action()
+	_check(_world._features.size() == 1 and _world._walkways.paths.size() == 2 and _world._walkways.paths[1] == during, "One Redo restores the house and its entrance footpath together")
+	# The house, its entrance and the footpath survive a save and a load.
+	var data := Main.WorldStore.capture(_world)
+	var parsed = JSON.parse_string(Main.WorldStore.encode(data))
+	_check(Main.WorldStore.validate(data) and parsed != null and Main.WorldStore.validate(parsed), "The saved world with an entrance footpath validates")
+	await _walkway_world_from(parsed)
+	_check(_world._features.size() == 1 and _world._walkways.paths.size() == 2 and _world._walkways.paths[1][0].is_equal_approx(during[0]), "Loading keeps the house and its entrance footpath")
+	_check(_world._walkways.erase(Vector2(332, 378), Vector2(332, 395), 3.0) and _world._walkways.paths.size() == 1 and _world._features.size() == 1, "The eraser removes an entrance footpath and leaves the house")
+
+	# A garden on a footpath: the gate opens onto it, and the garden is the same kind of entrance.
+	await _walkway_world()
+	during = _drag_place(Action.GARDEN, Vector2(400, 330))
+	var garden: Node2D = _world._features[-1] if not _world._features.is_empty() else null
+	_check(garden != null and garden.kind == "garden" and _world._walkways.paths.size() == 2 and during.size() == 2 and during[0].is_equal_approx(garden.position + Vector2(0, Main.BuildingAids.GARDEN_GATE_Y)) and during[1].is_equal_approx(Vector2(garden.position.x, 400.0)), "A garden on a footpath lays its gate footpath with the garden")
+	_world._undo_last_track()
+	_check(_world._features.is_empty() and _world._walkways.paths.size() == 1, "One Undo removes the garden and its gate footpath together")
+	_world._redo_last_action()
+	_check(_world._features.size() == 1 and _world._walkways.paths.size() == 2 and _world._walkways.paths[1] == during, "One Redo restores the garden and its gate footpath together")
+
+	# A playground on a footpath opens its front the same way.
+	await _walkway_world()
+	during = _drag_place(Action.PLAYGROUND, Vector2(500, 330))
+	var yard: Node2D = _world._features[-1] if not _world._features.is_empty() else null
+	_check(yard != null and yard.kind == "playground" and _world._walkways.paths.size() == 2 and during.size() == 2 and during[0].is_equal_approx(yard.position + Vector2(0, Main.BuildingAids.PLAYGROUND_GATE_Y)) and during[1].is_equal_approx(Vector2(yard.position.x, 400.0)), "A playground on a footpath lays its front footpath with the playground")
+	_world._undo_last_track()
+	_check(_world._features.is_empty() and _world._walkways.paths.size() == 1, "One Undo removes the playground and its footpath together")
+	_world._redo_last_action()
+	_check(_world._features.size() == 1 and _world._walkways.paths.size() == 2 and _world._walkways.paths[1] == during, "One Redo restores the playground and its footpath together")
+
+	# A garden beside a house that stands on a footpath: the gate runs to the footpath in front of it.
+	await _walkway_world()
+	var roadside := Main.RailFeature.new()
+	roadside.kind = "cottage"
+	roadside.position = Vector2(600, 356)
+	roadside.world = _world
+	_world.add_child(roadside)
+	_world._features.append(roadside)
+	var left_side := Vector2(600 + roadside.art_bounds().position.x - Main.BuildingAids.GAP - Main.Garden.BLOCK.end.x, 356 + roadside.placement_footprint().end.y - Main.Garden.BLOCK.end.y)
+	during = _drag_place(Action.GARDEN, left_side + Vector2(-8, 8))
+	var side_garden: Node2D = _world._features[-1]
+	_check(side_garden.kind == "garden" and side_garden.position.is_equal_approx(left_side) and _world._walkways.paths.size() == 2 and during.size() == 2 and during[0].is_equal_approx(left_side + Vector2(0, Main.BuildingAids.GARDEN_GATE_Y)) and during[1].is_equal_approx(Vector2(left_side.x, 400.0)), "A garden beside a footpath house gets its own gate footpath to the footpath")
+	_world._undo_last_track()
+	_check(_world._features.size() == 1 and _world._walkways.paths.size() == 1, "One Undo removes the side garden and its gate footpath, keeping the house")
+	_world._redo_last_action()
+	_check(_world._features.size() == 2 and _world._walkways.paths.size() == 2, "One Redo restores the side garden and its gate footpath")
+
+	# Moving an object by Hand with Magnet lays no footpath: the moved house keeps none of its own.
+	await _walkway_world()
+	var moved := Main.RailFeature.new()
+	moved.kind = "cottage"
+	moved.position = Vector2(600, 356)
+	moved.world = _world
+	_world.add_child(moved)
+	_world._features.append(moved)
+	_world._select_tool(Action.HAND)
+	_world._begin_feature(Vector2(605, 361), moved)
+	_world._update_feature(Vector2(305, 361))
+	_world._finish_feature()
+	_check(moved.position.is_equal_approx(Vector2(300, 356)) and _world._walkways.paths.size() == 1, "Moving a house by Hand with Magnet snaps it without a new footpath")
+
+	# A house with its own entrance footpath still moves along the same footpath: its own footpath is no obstacle.
+	await _walkway_world()
+	_drag_place(Action.COTTAGE, Vector2(330, 340))
+	var owner: Node2D = _world._features[-1]
+	_world._select_tool(Action.HAND)
+	_world._begin_feature(owner.position + Vector2(5, 5), owner)
+	# 30 units along the footpath: past the tap slop, and still over the footpath the house left at its door.
+	_world._update_feature(owner.position + Vector2(35, 5))
+	var owner_valid := _world._feature_valid
+	_world._finish_feature()
+	_check(owner_valid and owner.position.is_equal_approx(Vector2(362, 356)) and _world._walkways.paths.size() == 2, "A house moves along its own entrance footpath")
+
+	# A house by a road gets no footpath, even with Magnet.
+	await _walkway_world()
+	_world._roads.replace([PackedVector2Array([Vector2(180, 400), Vector2(900, 400)])])
+	_world._walkways.replace([])
+	_world._select_tool(Action.COTTAGE)
+	_world._begin_feature(Vector2(330, 355))
+	_check(_world._feature_valid and not _world._aid_magnet_snap.is_empty() and _world._aid_magnet_snap.get("kind") == "road", "A house snapped to a road is valid")
+	_check(_world._walkways.preview.is_empty(), "A house by a road shows no entrance footpath")
+	_world._finish_feature()
+	_check(_world._features.size() == 1 and _world._walkways.paths.is_empty(), "A house by a road lays no footpath")
+
+	# An entrance that already has a footpath at its door gets no second one.
+	await _walkway_world()
+	_world._select_tool(Action.COTTAGE)
+	_world._begin_feature(Vector2(330, 340))
+	var probe: Node2D = _world._feature_preview
+	var marker: Dictionary = _world._aid_magnet_snap
+	_check(Main.BuildingAids.entrance_walkway_path(_world, probe, marker).size() == 2, "The entrance of a magnet house is computed for an empty door")
+	_world._walkways.paths.append(PackedVector2Array([probe.door_global(), probe.door_global() + Vector2(0, 6)]))
+	_world._walkways.refresh()
+	_check(Main.BuildingAids.entrance_walkway_path(_world, probe, marker).is_empty(), "A footpath already at the door prevents a duplicate entrance")
+	_world._cancel_feature()
+	_world._clear_press()
+
+	# Cancelling the placement clears its footpath preview and lays nothing.
+	await _walkway_world()
+	_world._select_tool(Action.COTTAGE)
+	_mouse(true, _screen(Vector2(330, 340)))
+	_motion(_screen(Vector2(332, 344)))
+	_check(_world._walkways.preview.size() == 2, "The entrance footpath is previewed while the house is dragged")
+	_world._cancel_interaction()
+	_check(_world._walkways.preview.is_empty() and _world._aid_entrance_walkway.is_empty(), "Cancelling a drag clears the footpath preview")
+	_world._cancel_feature()
+	_world._clear_press()
+	_check(_world._features.is_empty() and _world._walkways.paths.size() == 1, "A cancelled placement lays no footpath")
+
+
+## Loads a saved world dictionary into a fresh world, as a restart does.
+func _walkway_world_from(data: Dictionary) -> void:
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	Main.WorldStore.restore(_world, data)
+	await process_frame
 
 
 func _plot_lamp_aids() -> void:
@@ -780,6 +927,8 @@ func _plot_lamp_aids() -> void:
 	_world._redo_last_action()
 	_check(placed.position.is_equal_approx(carried_at), "Redo restores the garden after the Hand move")
 
+	# The garden's first footpath stayed at its old entrance after the Hand move (a move adds none); the eraser takes it.
+	_check(_world._walkways.erase(Vector2(300, 372), Vector2(300, 392), 3.0) and _world._walkways.paths.size() == 1, "The eraser removes the footpath a moved garden left at its entrance")
 	# Playground: the same footpath rule with its own front depth (125). It stands left of the garden.
 	_world._select_tool(Action.PLAYGROUND)
 	toolbar.grid_enabled = false
