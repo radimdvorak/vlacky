@@ -13,6 +13,14 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 7. **Překlady textů hry:** zdrojem zůstává čeština; texty přesunout do překladových tabulek Godotu (`tr()`, CSV/PO), nejdřív angličtina. Rozhodnout, jak s texty kreslenými v `_draw()`, s názvy míst/postaviček a s delšími texty v nabídce pro rodiče; hlídat, aby se delší anglické popisky vešly do tlačítek bez čtení (děti nečtou, ale rodiče ano).
 8. **Sentry na Linuxu:** `tools/sentry-sdk.ps1` připravuje nativní knihovny jen pro Windows a Android, proto linuxový build hlášení chyb vynechává. Doplnit linuxové knihovny se stejným ověřením SHA-256, zapnout DSN v `tools/linux.sh` (výchozí stav ve hře dál vypnutý), ověřit spuštění a testovací hlášení a upravit `PRIVACY.md`, pokud se tím něco mění.
 
+## Známé chyby ze scénářů příběhů
+
+Odhalil je `tests/story_simulation_test.gd` (profil `Story`); scénáře jsou zelené, protože obcházejí chybu, dokud se neopraví.
+
+1. **P1 — přístupový chodníček u silnice:** `scripts/building_aids.gd:492` (`_entrance_clear`) zamítne body vchodu, které leží blíž než `Walkways.WIDTH * 0.5` (10 px) k ose silnice. Chodník u silnice leží přesně 40 px od osy (`road_sidewalks.gd`, `OFFSET`), takže Magnet nikdy nevytvoří přístupový chodníček ke domu ani hřišti napojený na chodník u silnice. Chůze sice projde krátkým přístupem, ale vchod nemá vlastní chodníček. Scénáře dnes používají krátkou odbočku do dvora (`_branch` a `_street` v testu). Po opravě ji odstranit a ověřit, že chodníček vzniká i u chodníku u silnice.
+2. **Chůze přes smazanou mezeru v chodníku:** `scripts/main.gd` `_finish_walkway_stroke` po smazání chodníku jen přepočítá graf, ale nevolá `_walks.reroute_all()` (jezero to dělá v `main.gd` kolem řádku 2947). Postavička s rozběhnutou cestou dál jde přes smazanou mezeru (ověřeno ve scénáři `aids_midwalk_infra_move` na x ≈ 565–625). Scénář proto dělá Zpět hned po smazání.
+3. **Zpět po krocích postaviček:** postavička, která sebere bednu (`scripts/produce_takers.gd:85–91`), zapíše krok do historie Zpět. Pokud hráč udělá tah a postavička ho pak následuje, Zpět vrátí bednu, ne hráčův tah. K rozhodnutí: jestli kroky postaviček do Zpět patří.
+
 ## Výkon a měření
 
 Hotové a zdokumentované v `work/` ([cpu-cost](work/cpu-cost.md), [render-cost](work/render-cost.md), [gpu-cost](work/gpu-cost.md), [fog-cost](work/fog-cost.md), [lod-silhouette](work/lod-silhouette.md), [tree-trunk-study](work/tree-trunk-study.md), [painted-meadow-organic](work/painted-meadow-organic.md), [painted-fields-roadsides](work/painted-fields-roadsides.md)). Otevřené:
