@@ -28,3 +28,29 @@ git -C $probeTree apply $patch
 ```
 
 Spouštěcí skript vypíše adresář výstupů v systémovém temp. V něm jsou `results.json`, `profile.json`, `godot.log` a exportované `performance.apk`. Stejné APK lze znovu změřit s parametrem `-Apk <cesta k performance.apk>`. K rozpisu fází slouží `python tools/road_preview_diagnostics/analyze.py <adresář výstupů>`.
+
+## Srovnání herních revizí
+
+Driver `tools/building_aids_benchmark.gd` posílá stejný dotyk do obou revizí při běžném časování. Nahrazuje vstupní scénu pouze v dočasných exportních checkoutech. Počítá platné a neplatné náhledy, ověřuje, že gesto nezačíná ani nekončí na liště, a kontroluje jízdu aut a vlaků. `drag_input_ms_p95` a `drag_frame_ms_p95` zahrnují jen pohyby prstu.
+
+```powershell
+# Spusť z kořene experimentu a zadej sériové číslo podle adb devices -l.
+$device = '<serial>'
+$driver = (Resolve-Path tools/building_aids_benchmark.gd).Path
+$runner = (Resolve-Path tools/performance_android.ps1).Path
+$experiment = git rev-parse HEAD
+$runs = @(
+    @{ Revision = '135bcead'; Cases = 9 }
+    @{ Revision = $experiment; Cases = 21 }
+)
+foreach ($run in $runs) {
+    $tree = Join-Path ([IO.Path]::GetTempPath()) "vlacky-road-compare-$([guid]::NewGuid().ToString('N'))"
+    git worktree add --detach $tree $run.Revision
+    if ($LASTEXITCODE -ne 0) { throw 'Nelze připravit měřenou revizi.' }
+    Copy-Item -LiteralPath $driver -Destination (Join-Path $tree 'tools/performance_scene.gd') -ErrorAction Stop
+    Copy-Item -LiteralPath $runner -Destination (Join-Path $tree 'tools/performance_android.ps1') -ErrorAction Stop
+    & (Join-Path $tree 'tools/performance_android.ps1') -Device $device -KeepInstalled -TimeoutSeconds 300 -ExpectedCases $run.Cases
+}
+```
+
+Původní `main` provede třikrát volný tah u sítě, volný tah mimo síť a volné umístění domu. Experiment navíc změří silniční tah s Mřížkou v obou scénách a umístění domu s Magnetem i s oběma pomůckami. Porovnej stejné scénáře. U Mřížky sleduj také počet neplatných náhledů, protože zarovnání může změnit, které překážky tah potká.
