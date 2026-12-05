@@ -5710,6 +5710,9 @@ func _terminal_exit_queue() -> void:
 			car.turn.served = i == 2
 			car.turn_curve = Main.RoadCar.curve_from(plan.points)
 		traffic.adopt_network()
+		# A vehicle being placed beside a car turning in the terminal is refused, not a crash or a bypassed check.
+		var placed_beside: bool = not traffic._clear_cars(null, turning.position, turning.rotation, traffic.TURN_GAP, turning.position, turning.rotation, true, true, true)
+		_check(placed_beside, "%s new vehicle placed on a car turning in the terminal is refused without a null car" % fixture.name)
 		var cleared := {}
 		var smallest_gap := INF
 		var largest_step := 0.0
