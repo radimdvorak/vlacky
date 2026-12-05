@@ -12,7 +12,7 @@ const STATION := Vector2(900, 800)
 var output := ""
 var world
 var grid_only := false
-const PREVIEW_RAW := Vector2(555, 285)
+const PREVIEW_RAW := Vector2(942, 53)
 
 
 func _initialize() -> void:
@@ -55,7 +55,7 @@ func _run() -> void:
 		push_error("Magnet unavailable: use --grid-only until C is integrated")
 		quit(2)
 		return
-	frame_2d(world, Vector2(610, 350), 1.15)
+	frame_2d(world, Vector2(850, 300), 1.08)
 	await process_frame
 	var variants := [["off", false, false], ["grid", true, false]] if grid_only else [["off", false, false], ["grid", true, false], ["magnet", false, true], ["both", true, true]]
 	var poses := {}
@@ -71,8 +71,8 @@ func _run() -> void:
 		poses[variant[0]] = world._feature_preview.transform
 		await shot("preview-" + variant[0])
 		world._cancel_interaction()
-	if not grid_only and (poses.off.is_equal_approx(poses.magnet) or poses.grid.is_equal_approx(poses.both)):
-		push_error("Magnet did not change both preview poses; adjust PREVIEW_RAW against C")
+	if not grid_only and (poses.off.is_equal_approx(poses.magnet) or poses.grid.is_equal_approx(poses.both) or poses.magnet.is_equal_approx(poses.both)):
+		push_error("Magnet and combined preview must produce distinct assisted poses")
 		quit(1)
 		return
 	# A grid node touching the road shows the rejected placement in the real UI.
