@@ -36,9 +36,9 @@ func prepare_network() -> void:
 	_record_time("network", started)
 
 
-func refresh(rebuild_network := true, refresh_walkways := true) -> void:
+func refresh(rebuild_network := true, refresh_walkways := true, road_preview := false) -> void:
 	var started := Time.get_ticks_usec()
-	super.refresh(rebuild_network, refresh_walkways)
+	super.refresh(rebuild_network, refresh_walkways, road_preview)
 	_record_time("refresh", started)
 
 

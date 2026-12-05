@@ -44,6 +44,8 @@ var _forest_key: Array = []
 var preview: Array = []
 var preview_valid := true
 var network := Network.new()
+var _drawn_paths: Array = []
+var _preview_bridge_cache: Dictionary = {}
 var bridges: Array:
 	get: return model.road_bridges
 	set(value): model.road_bridges = value
@@ -178,6 +180,7 @@ func prepare_network() -> void:
 	if preview_valid:
 		for piece in preview:
 			if piece.size() >= 2: drawn.append(piece)
+	_drawn_paths = drawn
 	network.rebuild(drawn)
 	# A preview stroke only changes the junctions for a moment: its signs are
 	# matched, but none is dropped until the road is really built or erased.
@@ -229,14 +232,10 @@ func apply_sign(node: int, kind: String) -> bool:
 	return true
 
 
-func refresh(rebuild_network := true, refresh_walkways := true) -> void:
+func refresh(rebuild_network := true, refresh_walkways := true, road_preview := false) -> void:
+	if not road_preview: _preview_bridge_cache.clear()
 	if rebuild_network: prepare_network()
-	bridges.clear()
-	for road in network.curves.size():
-		var curve := network.curves[road]
-		var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
-		for interval in world._streams.water_intervals(curve, Transform2D.IDENTITY, closed, Art.WIDTH * 0.5):
-			bridges.append({"road": road, "interval": interval})
+	_rebuild_bridges(road_preview and rebuild_network)
 	_rebuild_crossings()
 	_update_forest_active()
 	if world._traffic != null: world._traffic.rebuild_crossing_blocks()
@@ -248,10 +247,37 @@ func refresh(rebuild_network := true, refresh_walkways := true) -> void:
 	queue_redraw()
 
 
+func _rebuild_bridges(road_preview: bool) -> void:
+	bridges.clear()
+	var can_cache := road_preview and _drawn_paths.size() == network.curves.size()
+	var prev_roads: Array = _preview_bridge_cache.get("roads", [])
+	var prev_intervals: Array = _preview_bridge_cache.get("intervals", [])
+	# Lazy water index rebuild must run before reading index_serial so all curves sample one state.
+	if can_cache: world._streams.ensure_index()
+	var water_serial: int = world._streams.index_serial if can_cache else -1
+	var cache_hit: bool = can_cache and int(_preview_bridge_cache.get("water", -1)) == water_serial
+	var next_intervals: Array = []
+	for road in network.curves.size():
+		var intervals: Array = []
+		if cache_hit and road < prev_roads.size() and _drawn_paths[road] == prev_roads[road]:
+			intervals = prev_intervals[road]
+		else:
+			var curve := network.curves[road]
+			var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
+			intervals = world._streams.water_intervals(curve, Transform2D.IDENTITY, closed, Art.WIDTH * 0.5)
+		if can_cache: next_intervals.append(intervals)
+		for interval in intervals:
+			bridges.append({"road": road, "interval": interval})
+	if can_cache and world._streams.index_serial == water_serial:
+		_preview_bridge_cache = {"water": water_serial, "roads": _drawn_paths.duplicate(), "intervals": next_intervals}
+	else:
+		_preview_bridge_cache.clear()
+
+
 func set_preview(value: Array, valid := true) -> void:
 	preview = value
 	preview_valid = valid
-	refresh(true, false)
+	refresh(true, false, true)
 
 
 ## Evens out a finger stroke into a calm road: a nearly straight stroke becomes

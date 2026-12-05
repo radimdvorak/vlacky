@@ -676,6 +676,7 @@ func _run() -> void:
 	await _grid_houses()
 	await _magnet_houses()
 	await _hand_magnet_houses()
+	_road_preview_bridge_cache()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout
@@ -897,6 +898,74 @@ func _placement_previews() -> void:
 		root.push_input(key, true)
 		_touch(0, false, point)
 		_check(_world._placement_preview.plan.is_empty() and Main.WorldStore.capture(_world) == before and _world._history.size() == depth, "Escape cancels placement artwork and release without changing the world")
+
+
+func _assert_preview_bridges_match_fresh(pieces: Array, label: String, valid := true) -> void:
+	_world._roads.set_preview(pieces, valid)
+	var cached: Array = _world._roads.bridges.duplicate(true)
+	_world._roads.refresh(true, false)
+	var fresh: Array = _world._roads.bridges.duplicate(true)
+	_check(cached == fresh, label)
+
+
+func _road_preview_bridge_cache() -> void:
+	_world._select_tool(Action.ROAD)
+	_world._roads.replace([])
+	_world._streams.replace([])
+	_world._streams.lakes = []
+	_world._streams.pools = []
+	var r_wet := PackedVector2Array([Vector2(180, 320), Vector2(540, 320)])
+	var r_dry := PackedVector2Array([Vector2(180, 560), Vector2(540, 560)])
+	var stream_a := PackedVector2Array([Vector2(360, 200), Vector2(360, 440)])
+	var stream_b := PackedVector2Array([Vector2(360, 480), Vector2(360, 680)])
+	var preview_piece := PackedVector2Array([Vector2(700, 220), Vector2(960, 220)])
+	var crossing_preview := PackedVector2Array([Vector2(240, 250), Vector2(480, 250)])
+	_world._streams.replace([stream_a])
+	_world._roads.replace([r_wet, r_dry])
+	var before_water := Main.HistoryState.capture(_world)
+	_world._roads.set_preview([preview_piece])
+	var committed_bridge: Array = _world._roads.bridges.duplicate(true)
+	_check(committed_bridge.size() == 1 and committed_bridge[0].road == 0, "Road preview keeps bridge on crossing road with cache primed")
+	_assert_preview_bridges_match_fresh([PackedVector2Array([Vector2(700, 220), Vector2(980, 220)])], "Repeated road preview matches fresh bridge intervals")
+	# Extending the last preview piece across water adds only the preview bridge; invalid or cleared preview removes only that bridge.
+	_world._roads.set_preview([crossing_preview], true)
+	var preview_bridges: Array = _world._roads.bridges.duplicate(true)
+	_check(preview_bridges.size() == 2 and preview_bridges[0] == committed_bridge[0] and preview_bridges[1].road == 2, "Preview crossing stream adds only the drawn preview bridge")
+	_assert_preview_bridges_match_fresh([crossing_preview], "Crossing preview bridge matches fresh calculation")
+	_world._roads.set_preview([crossing_preview], false)
+	_check(_world._roads.bridges == committed_bridge, "Invalid preview removes only the drawn preview bridge")
+	_assert_preview_bridges_match_fresh([crossing_preview], "Invalid preview matches fresh calculation", false)
+	_world._roads.set_preview([crossing_preview], true)
+	_world._roads.set_preview([])
+	_check(_world._roads.bridges == committed_bridge, "Cancelling road preview removes only the drawn preview bridge")
+	# Water preview updates bridges and invalidates cached entries.
+	_world._streams.set_preview(stream_b)
+	_assert_preview_bridges_match_fresh([preview_piece], "Stream preview invalidates road bridge preview cache")
+	_world._streams.set_preview(PackedVector2Array())
+	_assert_preview_bridges_match_fresh([preview_piece], "Clearing stream preview drops preview bridge from road preview")
+	# Lazy ensure_index() when lakes change directly without calling streams.refresh().
+	_world._roads.set_preview([preview_piece])
+	_world._streams.lakes = [PackedVector2Array([Vector2(310, 520), Vector2(410, 520), Vector2(410, 600), Vector2(310, 600)])]
+	_assert_preview_bridges_match_fresh([preview_piece], "Lazy water index rebuild invalidates bridge cache consistently across all curves")
+	_world._streams.lakes = []
+	_world._streams.refresh()
+	# Swapping road order and modifying interior road geometry must recompute road indices and spans.
+	_world._roads.set_preview([preview_piece])
+	_world._roads.paths = [r_dry, r_wet]
+	_assert_preview_bridges_match_fresh([preview_piece], "Swapped road order updates bridge road indices cleanly")
+	_world._roads.replace([r_dry, r_wet])
+	_assert_preview_bridges_match_fresh([preview_piece], "Replaced road order matches fresh bridge calculation")
+	_world._roads.paths = [PackedVector2Array([Vector2(180, 560), Vector2(360, 320), Vector2(540, 560)]), r_wet]
+	_assert_preview_bridges_match_fresh([preview_piece], "Changed interior road vertex misses bridge cache")
+	# Erasing part of a crossing road and Undo restore exact bridge state.
+	_world._roads.replace([r_wet, r_dry])
+	_world._roads.set_preview([preview_piece])
+	_world._roads.erase(Vector2(360, 320), Vector2(360, 320), 64)
+	_assert_preview_bridges_match_fresh([preview_piece], "Erasing road segment over stream invalidates bridge preview cache")
+	_world._roads.set_preview([preview_piece])
+	Main.HistoryState.apply(_world, before_water)
+	_assert_preview_bridges_match_fresh([preview_piece], "Undo restore keeps road preview bridge cache coherent")
+	_world._roads.set_preview([])
 
 
 func _check(condition: bool, label: String) -> void:
