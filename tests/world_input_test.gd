@@ -160,6 +160,50 @@ func _grid_road_preview() -> void:
 	_world._cancel_interaction()
 
 
+func _aid_panel_overlap() -> void:
+	var Action = Main.Toolbar.Action
+	var release := Vector2(850, 550)
+	# A real touch stroke released under the building aids panel (1280x720) still finishes on the map.
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	var panel: Rect2 = _world._toolbar._aid_panel.get_global_rect()
+	_check(_world._toolbar._aid_panel.is_visible_in_tree() and panel.has_point(release), "Road release point lies under the visible aids panel")
+	var roads_before: int = _world._roads.paths.size()
+	_touch(0, true, Vector2(450, 150))
+	_drag(0, Vector2(850, 300))
+	_drag(0, release)
+	_touch(0, false, release)
+	_check(_world._roads.paths.size() == roads_before + 1 and not _world._road_drawing and _world._active_index == -1, "Touch road stroke released under the aids panel is committed")
+	var last: PackedVector2Array = _world._roads.paths[-1] if _world._roads.paths.size() > roads_before else PackedVector2Array()
+	_check(not last.is_empty() and (last[-1].distance_to(release) < 2.0 or last[0].distance_to(release) < 2.0), "Committed touch road ends at the release point under the panel")
+
+	# The same holds for a mouse stroke released under the panel.
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	roads_before = _world._roads.paths.size()
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(450, 150))
+	_motion(Vector2(850, 300), Vector2(400, 150))
+	_motion(release, Vector2(0, 250))
+	_mouse(MOUSE_BUTTON_LEFT, false, release)
+	_check(_world._roads.paths.size() == roads_before + 1 and not _world._road_drawing, "Mouse road stroke released under the aids panel is committed")
+
+	# A press that starts in the gap between aid buttons stays with the panel and never reaches the map.
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	# Road tools show only Grid, so the empty space left of the button is the panel's gap.
+	var gap := Vector2(panel.position.x + 3.0, panel.get_center().y)
+	_check(panel.has_point(gap) and _world._toolbar.action_at(gap) == Action.BLOCKED, "Empty space inside the aids panel is blocked")
+	roads_before = _world._roads.paths.size()
+	_touch(0, true, gap)
+	_drag(0, Vector2(850, 300))
+	_drag(0, release)
+	_touch(0, false, release)
+	_check(_world._roads.paths.size() == roads_before and not _world._road_drawing and _world._active_index == -1, "Touch pressed in the aids gap draws nothing on the map")
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -302,6 +346,7 @@ func _run() -> void:
 	await preload("res://tests/christmas_checks.gd").run(self, _world, _check)
 
 	# Audio běží ve vlastním vlákně; před rychlým ukončením testu necháme doběhnout stop.
+	await _aid_panel_overlap()
 	await _grid_strokes()
 	await _grid_road_preview()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):

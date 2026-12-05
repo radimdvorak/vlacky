@@ -1170,6 +1170,29 @@ func _building_aids_config_checks() -> void:
 	_world._toolbar.activate(Action.GRID_AID)
 	_check(_world._toolbar._play_notice.visible, "Unwritable building aids path shows save error notice")
 
+	# A corrupt graphics.cfg is never replaced: ConfigFile fails on the bad line, so the save must fail and keep the bytes.
+	var corrupt := _directory.path_join("aids-corrupt-graphics.cfg")
+	_write_text(corrupt, "[graphics]\nshadows_3d=false\n[building_aids]\ngrid=true\nbroken=???\n[other]\nnote=\"keep\"\n")
+	var corrupt_bytes := FileAccess.get_file_as_bytes(corrupt)
+	# Expected parse error is printed by Godot; silence only this single call.
+	Engine.print_error_messages = false
+	var parse_error := ConfigFile.new().load(corrupt)
+	Engine.print_error_messages = true
+	_check(parse_error == ERR_PARSE_ERROR, "Corrupt graphics.cfg fails to load with ERR_PARSE_ERROR")
+	Engine.print_error_messages = false
+	var corrupt_save := Main.GraphicsSettings.save_building_aids(corrupt, true, true)
+	Engine.print_error_messages = true
+	_check(corrupt_save != OK and FileAccess.get_file_as_bytes(corrupt) == corrupt_bytes and not FileAccess.file_exists(corrupt + ".tmp"), "Saving building aids over a corrupt graphics.cfg fails and keeps its bytes")
+
+	# A missing graphics.cfg is created by the first save; the start without it keeps aids off.
+	var missing := _directory.path_join("aids-missing-graphics.cfg")
+	_check(Main.GraphicsSettings.save_building_aids(missing, true, false) == OK and Main.GraphicsSettings.load_building_aids(missing) == {"grid": true, "magnet": false}, "Saving building aids creates a missing graphics.cfg")
+	var no_file := _directory.path_join("aids-start-without-file.cfg")
+	await _fresh_world(world_file, true, "", "", no_file)
+	_check(not FileAccess.file_exists(no_file) and not _world._toolbar.grid_enabled and not _world._toolbar.magnet_enabled, "Start without graphics.cfg keeps building aids off and writes nothing")
+	_world._toolbar.activate(Action.GRID_AID)
+	_check(FileAccess.file_exists(no_file) and Main.GraphicsSettings.load_building_aids(no_file).grid, "First aid change after a start without graphics.cfg creates it")
+
 	# With persistence_enabled=false, neither reads nor writes graphics_settings_path.
 	_write_text(graphics, "[building_aids]\ngrid=true\nmagnet=true\n")
 	var isolated = load("res://main.tscn").instantiate()

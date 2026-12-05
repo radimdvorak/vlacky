@@ -644,10 +644,20 @@ func safe_view_rect() -> Rect2:
 
 
 func contains(screen_pos: Vector2) -> bool:
+	return _contains(screen_pos, true)
+
+
+## Whether a map gesture must be cancelled at this point. The building aids panel floats over the map,
+## so a stroke begun on the map may pass beneath it; every other toolbar part still cancels.
+func blocks_map_gesture(screen_pos: Vector2) -> bool:
+	return _contains(screen_pos, false)
+
+
+func _contains(screen_pos: Vector2, with_aids: bool) -> bool:
 	if environment_menu_open(): return _environment_panel.get_global_rect().has_point(screen_pos) or _buttons[Action.ENVIRONMENT].get_global_rect().has_point(screen_pos)
 	for panel in _group_panels.values():
 		if panel.is_visible_in_tree() and panel.get_global_rect().has_point(screen_pos): return true
-	return (_aid_panel.is_visible_in_tree() and _aid_panel.get_global_rect().has_point(screen_pos)) or reset_pending or (_panel.visible and _panel.get_global_rect().has_point(screen_pos)) or _reset.get_global_rect().has_point(screen_pos) or _view_map.get_global_rect().has_point(screen_pos) or _view_3d.get_global_rect().has_point(screen_pos) or _home.get_global_rect().has_point(screen_pos) or _pause.get_global_rect().has_point(screen_pos) or _music.get_global_rect().has_point(screen_pos) or _music_controls.contains(screen_pos) or _zoom_control.contains(screen_pos) or (_christmas_button.is_visible_in_tree() and _christmas_button.get_global_rect().has_point(screen_pos)) or (hand_menu_open() and _hand_panel.get_global_rect().has_point(screen_pos))
+	return (with_aids and _aid_panel.is_visible_in_tree() and _aid_panel.get_global_rect().has_point(screen_pos)) or reset_pending or (_panel.visible and _panel.get_global_rect().has_point(screen_pos)) or _reset.get_global_rect().has_point(screen_pos) or _view_map.get_global_rect().has_point(screen_pos) or _view_3d.get_global_rect().has_point(screen_pos) or _home.get_global_rect().has_point(screen_pos) or _pause.get_global_rect().has_point(screen_pos) or _music.get_global_rect().has_point(screen_pos) or _music_controls.contains(screen_pos) or _zoom_control.contains(screen_pos) or (_christmas_button.is_visible_in_tree() and _christmas_button.get_global_rect().has_point(screen_pos)) or (hand_menu_open() and _hand_panel.get_global_rect().has_point(screen_pos))
 
 
 ## Only the world menu holds sections that scroll (its ScrollContainer takes no touch of its own).

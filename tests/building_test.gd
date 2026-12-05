@@ -421,8 +421,17 @@ func _hand_magnet_houses() -> void:
 	var mag_btn: Vector2 = _button_center(Action.MAGNET_AID)
 	var cam_pos_before: Vector2 = _world._camera.position
 	var cam_zoom_before: float = _world._camera.zoom.x
+	_check(not _world._aid_magnet_snap.is_empty(), "Magnet marker is visible before the second-touch toggle")
+	# Let redraws queued by the drag finish first, so only the toggle's own redraw is counted.
+	await process_frame
+	var hint_draws := [0]
+	var count_hint := func(): hint_draws[0] += 1
+	_world._snap_hints.draw.connect(count_hint)
 	_touch(1, true, mag_btn)
 	_touch(1, false, mag_btn)
+	await process_frame
+	_world._snap_hints.draw.disconnect(count_hint)
+	_check(hint_draws[0] > 0, "Toggling Magnet off with the marker showing redraws the hint layer")
 	_check(not toolbar.magnet_enabled and _world._feature_preview != null and not _world._touch_panning, "Second touch on Magnet toggles it off without canceling carry or starting pinch")
 	_check(_world._camera.position.is_equal_approx(cam_pos_before) and is_equal_approx(_world._camera.zoom.x, cam_zoom_before), "Second touch on Magnet leaves camera unchanged")
 	_check(_world._aid_magnet_snap.is_empty() and _world._feature_preview.position.is_equal_approx(Vector2(450, 350)) and is_equal_approx(_world._feature_preview.rotation, 0.0), "Toggling Magnet off mid-drag restores base orientation and free position")

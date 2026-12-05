@@ -50,7 +50,9 @@ static func load_building_aids(path: String) -> Dictionary:
 
 static func save_building_aids(path: String, grid: bool, magnet: bool) -> Error:
 	var config := ConfigFile.new()
-	config.load(path)
+	var load_error := config.load(path)
+	# A file that exists but cannot be parsed keeps its content; only a missing file starts empty.
+	if load_error != OK and load_error != ERR_FILE_NOT_FOUND: return load_error
 	config.set_value("building_aids", "grid", grid)
 	config.set_value("building_aids", "magnet", magnet)
 	return _save_config(path, config)

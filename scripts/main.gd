@@ -913,7 +913,9 @@ func _touch(event: InputEventScreenTouch) -> void:
 				_toolbar.activate(Toolbar.Action.MAGNET_AID)
 				_aid_feature_magnet = _toolbar.magnet_enabled
 				_aid_magnet_lock = {}
-				_aid_magnet_snap = {}
+				if not _aid_magnet_snap.is_empty():
+					_aid_magnet_snap = {}
+					_snap_hints.queue_redraw()
 				if _touches.has(_active_index):
 					_update_feature(_screen_to_world(_touches[_active_index]))
 				else:
@@ -1259,7 +1261,8 @@ func _move_interaction(index: int, screen_pos: Vector2) -> void:
 			_ui_action = Toolbar.Action.BLOCKED
 			_toolbar.set_held(Toolbar.Action.NONE)
 		return
-	if _toolbar.contains(screen_pos):
+	# The aids panel floats over the map: a stroke begun there passes beneath it instead of cancelling.
+	if _toolbar.blocks_map_gesture(screen_pos):
 		_cancel_interaction()
 		return
 	if _tool == Toolbar.Action.TRACK and (_pressed_train != null or _pressed_car != null) and screen_pos.distance_to(_press_origin) > TAP_SLOP:
@@ -1449,7 +1452,7 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 				return
 			_toolbar.activate(action)
 			return
-	elif _toolbar.contains(screen_pos):
+	elif _toolbar.blocks_map_gesture(screen_pos):
 		_cancel_interaction()
 		return
 	elif _house_rotation.rotating:
