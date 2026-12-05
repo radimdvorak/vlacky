@@ -468,7 +468,9 @@ static func entrance_walkway_path(world, preview: Node2D, marker: Dictionary) ->
 	var walkways = world._walkways
 	if not walkways.can_add(path) or walkways.crosses_lake(path) or world._deck_crosses_pond(path, "walk"): return none
 	# A footpath already lying at the entrance is kept alone, so that the same entrance never gets a second one.
-	if walkways.near_walkway(start) or walkways.near_walkway(start.lerp(end, 0.35)): return none
+	# A move ignores the footpath its object is leaving: it starts at the same door and would block the new entrance.
+	var skip := own_entrance_paths(world, world._feature_original)
+	if walkways.near_walkway(start, 0.0, skip) or walkways.near_walkway(start.lerp(end, 0.35), 0.0, skip): return none
 	if not _entrance_clear(world, start, end): return none
 	return path
 
@@ -506,7 +508,8 @@ static func _entrance_clear(world, start: Vector2, end: Vector2) -> bool:
 			var p1: Vector2 = (track.to_global(pts[i + 1]) - mid).rotated(turn)
 			if Walkways._segment_rect(p0, p1, rail_x, rail_y): return false
 	for feature in world._features:
-		if not feature.is_visible_in_tree(): continue
+		# The object being moved still sits at its old place; its new entrance must not be blocked by it.
+		if feature == world._feature_original or not feature.is_visible_in_tree(): continue
 		var rect := Rect2()
 		if feature.is_house() or feature.kind in ["garden", "playground"]: rect = feature.placement_footprint()
 		elif feature.kind in ["parking", "fuel", "depot", "bus_stop", "bus_terminal"]: rect = feature.BOUNDS
@@ -519,8 +522,9 @@ static func _entrance_clear(world, start: Vector2, end: Vector2) -> bool:
 	return true
 
 
-## Two-point footpaths that start at the entrance of `feature` (keyed by their index). They are ordinary footpaths; a move
-## of the object only needs to ignore its own, because it starts inside the footprint and would block the object's move.
+## Short two-point footpaths that start at the entrance of `feature` (keyed by their index), i.e. the ones laid by
+## `entrance_walkway_path`. A longer footpath drawn by hand from the door is never counted, so it is never removed.
+## A move of the object ignores these, because they start inside the footprint and would block the object's move.
 static func own_entrance_paths(world, feature) -> Dictionary:
 	var found := {}
 	if feature == null or not is_instance_valid(feature): return found
@@ -529,7 +533,7 @@ static func own_entrance_paths(world, feature) -> Dictionary:
 	var paths: Array = world._walkways.paths
 	for index in paths.size():
 		var points: PackedVector2Array = paths[index]
-		if points.size() == 2 and points[0].distance_to(start) < 1.0: found[index] = true
+		if points.size() == 2 and points[0].distance_to(start) < 1.0 and points[0].distance_to(points[1]) <= ENTRANCE_MAX: found[index] = true
 	return found
 
 
