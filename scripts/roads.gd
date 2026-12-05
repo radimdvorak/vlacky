@@ -46,6 +46,10 @@ var preview_valid := true
 var network := Network.new()
 var _drawn_paths: Array = []
 var _preview_bridge_cache: Dictionary = {}
+## Drawing data of the committed roads (see RoadArt.Cache), built on the next drawing
+## and dropped whenever the committed paths change; `_network_paths` are those paths.
+var _art_cache = null
+var _network_paths: Array = []
 var bridges: Array:
 	get: return model.road_bridges
 	set(value): model.road_bridges = value
@@ -182,6 +186,10 @@ func prepare_network() -> void:
 			if piece.size() >= 2: drawn.append(piece)
 	_drawn_paths = drawn
 	network.rebuild(drawn)
+	var committed := paths.duplicate()
+	if committed != _network_paths:
+		_network_paths = committed
+		_art_cache = null
 	# A preview stroke only changes the junctions for a moment: its signs are
 	# matched, but none is dropped until the road is really built or erased.
 	resolve_signs(preview.is_empty() or not preview_valid)
@@ -839,25 +847,77 @@ static func _zone_polygon(node: Node2D, zone: Rect2) -> PackedVector2Array:
 	return result
 
 
+## The stations and features a stroke through `points` could reach, stations first, then features
+## in their usual order. Each keeps the zone it blocks (in its own coordinates) and the world box
+## that covers that zone, so the per-point tests run only where a stroke passes near them.
+func _obstacles(points: PackedVector2Array) -> Array:
+	var found: Array = []
+	if points.is_empty(): return found
+	var reach := Rect2(points[0], Vector2.ZERO)
+	for point in points: reach = reach.expand(point)
+	for station in world._all_stations():
+		var area: Rect2 = station.bounds_rect().grow(Art.SHOULDER * 0.5)
+		var box := _world_box(station, area)
+		if box.intersects(reach, true): found.append({"node": station, "station": true, "zone": area, "tunnel": false, "box": box})
+	for feature in world._features:
+		var zone := blocking_rect(feature)
+		var box := Rect2()
+		var boxed := false
+		if zone.has_area():
+			box = _world_box(feature, zone)
+			boxed = true
+		var tunnel: bool = feature.kind == "tunnel"
+		if tunnel:
+			# The tunnel is near where its spine lies, measured in its own coordinates.
+			var spine: PackedVector2Array = feature.spine()
+			var local := Rect2(spine[0], Vector2.ZERO)
+			for point in spine: local = local.expand(point)
+			var spine_box := _world_box(feature, local.grow(Feature.HILL_HALF_WIDTH + Art.SHOULDER * 0.5 + 1.0))
+			box = box.merge(spine_box) if boxed else spine_box
+			boxed = true
+		if boxed and box.intersects(reach, true): found.append({"node": feature, "station": false, "zone": zone, "tunnel": tunnel, "box": box})
+	return found
+
+
+## The obstacles whose box meets the stretch a-b.
+static func _items_near(obstacles: Array, a: Vector2, b: Vector2) -> Array:
+	var reach := Rect2(a, Vector2.ZERO).expand(b).grow(1.0)
+	var found: Array = []
+	for item in obstacles:
+		if item.box.intersects(reach, true): found.append(item)
+	return found
+
+
+static func _world_box(node: Node2D, local: Rect2) -> Rect2:
+	var corners := _zone_polygon(node, local)
+	var box := Rect2(corners[0], Vector2.ZERO)
+	for corner in corners: box = box.expand(corner)
+	return box
+
+
 ## Everything that keeps the planned pieces from being built, so it can be shown.
 func find_blockers(pieces: Array) -> Dictionary:
 	var zones: Dictionary = {}
 	var spots: Array[Vector2] = []
+	var all_points := PackedVector2Array()
+	for piece in pieces: all_points.append_array(piece.points)
+	var obstacles := _obstacles(all_points)
 	for piece in pieces:
 		var points: PackedVector2Array = piece.points
 		for anchor in [piece.get("start", {}), piece.get("end", {})]:
 			if _crowds_stop(anchor): spots.append(anchor.position)
 		for i in points.size() - 1:
+			var near_items := _items_near(obstacles, points[i], points[i + 1])
 			var steps := maxi(1, ceili(points[i].distance_to(points[i + 1]) / 8))
 			for step in steps + 1:
 				var point := points[i].lerp(points[i + 1], float(step) / steps)
-				for station in world._all_stations():
-					var area: Rect2 = station.bounds_rect().grow(Art.SHOULDER * 0.5)
-					if area.has_point(station.to_local(point)): zones[station] = _zone_polygon(station, area)
-				for feature in world._features:
-					var zone := blocking_rect(feature)
-					if zone.has_area() and _in_blocking_zone(feature, point, zone): zones[feature] = _zone_polygon(feature, zone)
-					elif feature.kind == "tunnel" and feature._spine_distance(feature.to_local(point)) < Feature.HILL_HALF_WIDTH + Art.SHOULDER * 0.5:
+				for item in near_items:
+					# A blocker already recorded keeps the same zone, so it need not be tested again.
+					if zones.has(item.node): continue
+					if item.station:
+						if item.zone.has_point(item.node.to_local(point)): zones[item.node] = _zone_polygon(item.node, item.zone)
+					elif item.zone.has_area() and _in_blocking_zone(item.node, point, item.zone): zones[item.node] = _zone_polygon(item.node, item.zone)
+					elif item.tunnel and item.node._spine_distance(item.node.to_local(point)) < Feature.HILL_HALF_WIDTH + Art.SHOULDER * 0.5:
 						if spots.is_empty() or spots[-1].distance_to(point) > 24: spots.append(point)
 		for spot in rail_conflicts(points):
 			if spots.is_empty() or spots[-1].distance_to(spot) > 24: spots.append(spot)
@@ -914,6 +974,7 @@ func can_add(points: PackedVector2Array) -> bool:
 	for i in points.size() - 1: offsets.append(offsets[-1] + points[i].distance_to(points[i + 1]))
 	var closed := points.size() > 2 and points[0].is_equal_approx(points[-1])
 	if closed and offsets[-1] < PI * Art.SHOULDER: return false
+	var obstacles := _obstacles(points)
 	for i in points.size() - 1:
 		var a := points[i]
 		var b := points[i + 1]
@@ -942,15 +1003,16 @@ func can_add(points: PackedVector2Array) -> bool:
 		for cell in cells:
 			if not self_buckets.has(cell): self_buckets[cell] = []
 			self_buckets[cell].append(i)
+		var near_items := _items_near(obstacles, a, b)
 		var steps := maxi(1, ceili(a.distance_to(b) / 8))
 		for step in steps + 1:
 			var point := a.lerp(b, float(step) / steps)
-			for station in world._all_stations():
-				if station.bounds_rect().grow(Art.SHOULDER * 0.5).has_point(station.to_local(point)): return false
-			for feature in world._features:
-				var zone := blocking_rect(feature)
-				if zone.has_area() and _in_blocking_zone(feature, point, zone): return false
-				if feature.kind == "tunnel" and feature._spine_distance(feature.to_local(point)) < Feature.HILL_HALF_WIDTH + Art.SHOULDER * 0.5: return false
+			for item in near_items:
+				if item.station:
+					if item.zone.has_point(item.node.to_local(point)): return false
+				else:
+					if item.zone.has_area() and _in_blocking_zone(item.node, point, item.zone): return false
+					if item.tunnel and item.node._spine_distance(item.node.to_local(point)) < Feature.HILL_HALF_WIDTH + Art.SHOULDER * 0.5: return false
 	return not conflicts_rail(points)
 
 
@@ -1223,6 +1285,20 @@ func _suppress_manual_crossing(track: Node2D, offset: float) -> void:
 			feature.refresh()
 
 
+## The drawing data of the committed roads for the network as it was last built.
+func road_art_cache():
+	if _art_cache == null: _art_cache = Art.build_cache(network, _network_paths.size(), _committed_junctions())
+	return _art_cache
+
+
+## Junctions of the committed roads alone: a preview stroke may add more to the network.
+func _committed_junctions() -> Array:
+	if network.curves.size() == _network_paths.size(): return network.junctions.duplicate()
+	var committed := Network.new()
+	committed.rebuild(_network_paths)
+	return committed.junctions.duplicate()
+
+
 func _draw() -> void:
 	# Road surfaces, bridges and markings in one draw call.
 	_canvas = BatchCanvas.new(self)
@@ -1232,7 +1308,7 @@ func _draw() -> void:
 
 
 func _draw_into() -> void:
-	Art.draw_roads(_canvas, network, bridges, world._season == "winter")
+	Art.draw_roads(_canvas, network, bridges, world._season == "winter", road_art_cache())
 	if not model.road_forest_active.is_empty(): ForestRoad.draw(_canvas, model.road_forest_active, world._season == "winter")
 	if signs_shown:
 		for at in Signs.junctions(network): SignArt.draw_spot(_canvas, at)

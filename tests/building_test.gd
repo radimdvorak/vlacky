@@ -4,6 +4,10 @@ extends SceneTree
 const Main := preload("res://scripts/main.gd")
 const TestSupport := preload("res://tests/test_support.gd")
 const Action := Main.Toolbar.Action
+const RoadArt := preload("res://scripts/road_art.gd")
+const DrawBatch := preload("res://scripts/draw_batch.gd")
+const StreamsScript := preload("res://scripts/streams.gd")
+const RoadNetwork := preload("res://scripts/road_network.gd")
 
 var _world: Main
 var _checks := 0
@@ -692,6 +696,8 @@ func _run() -> void:
 	await _plot_lamp_aids()
 	await _plot_review_fixes()
 	_road_preview_bridge_cache()
+	_road_art_cache_matches_drawing()
+	await _road_obstacles_match_reference()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout
@@ -1388,6 +1394,313 @@ func _road_preview_bridge_cache() -> void:
 	Main.HistoryState.apply(_world, before_water)
 	_assert_preview_bridges_match_fresh([preview_piece], "Undo restore keeps road preview bridge cache coherent")
 	_world._roads.set_preview([])
+
+
+## Records every call of a drawing, so two drawings can be compared call by call.
+class CallRecorder extends RefCounted:
+	var calls: Array = []
+
+	func draw_polyline(points: PackedVector2Array, color: Color, width := -1.0, antialiased := false) -> void:
+		calls.append(["polyline", points, color, width, antialiased])
+
+	func draw_circle(center: Vector2, radius: float, color: Color, filled := true, width := -1.0, antialiased := false) -> void:
+		calls.append(["circle", center, radius, color, filled, width, antialiased])
+
+	func draw_multiline(points: PackedVector2Array, color: Color, width := -1.0, antialiased := false) -> void:
+		calls.append(["multiline", points, color, width, antialiased])
+
+	func add_triangles(indices: PackedInt32Array, points: PackedVector2Array, colors: PackedColorArray) -> void:
+		calls.append(["triangles", indices, points, colors])
+
+
+## The road drawing as it was before the cached geometry: every road, bridge and marking is worked out from the network.
+func _reference_road_draw(canvas, network, bridges: Array, winter: bool) -> void:
+	var shoulder := Color("d7ded4") if winter else Color("c6bea4")
+	var pavement := Color("aaaeb0") if winter else Color("a8a397")
+	var outlines: Array = network.curves.map(func(curve): return DrawBatch.simplify(curve.get_baked_points()))
+	for points in outlines: RoadArt.Stroke.ribbon(canvas, points, RoadArt.SHOULDER, shoulder)
+	for bridge in bridges:
+		var curve: Curve2D = network.curves[bridge.road]
+		RoadArt.Stroke.ribbon(canvas, RoadArt._piece(curve, bridge.interval), 72, Color("ad8f65"))
+		var length := curve.get_baked_length()
+		var at: float = bridge.interval.x
+		var planks := PackedVector2Array()
+		while at <= bridge.interval.y:
+			var sample := curve.sample_baked_with_rotation(fposmod(at, length) if at > length else at)
+			planks.append_array(PackedVector2Array([sample.origin - sample.y * 34, sample.origin + sample.y * 34]))
+			at += 16
+		if not planks.is_empty(): canvas.draw_multiline(planks, Color("d6bd8d"), 3, true)
+	for points in outlines: RoadArt.Stroke.ribbon(canvas, points, RoadArt.WIDTH, pavement)
+	var junctions: Array = network.junctions
+	var markings := PackedVector2Array()
+	for road in network.curves.size():
+		var curve: Curve2D = network.curves[road]
+		var length: float = curve.get_baked_length()
+		var start := 24.0
+		while start + 20 < length - 12:
+			var a: Vector2 = curve.sample_baked(start)
+			var b: Vector2 = curve.sample_baked(start + 20)
+			var covered := false
+			for id in network.candidates(a, b):
+				var segment: Dictionary = network.segments[id]
+				if segment.road >= road or absf((b - a).normalized().dot((segment.b - segment.a).normalized())) < 0.866: continue
+				if Geometry2D.get_closest_point_to_segment((a + b) * 0.5, segment.a, segment.b).distance_to((a + b) * 0.5) < RoadArt.WIDTH * 0.5:
+					covered = true
+					break
+			if not covered and not junctions.any(func(point): return Geometry2D.get_closest_point_to_segment(point, a, b).distance_to(point) < 42):
+				markings.append(a)
+				markings.append(b)
+			start += 48
+	if not markings.is_empty(): canvas.draw_multiline(markings, Color("eee7d5"), 2, true)
+	for bridge in bridges:
+		var curve: Curve2D = network.curves[bridge.road]
+		var length := curve.get_baked_length()
+		var sides := [PackedVector2Array(), PackedVector2Array()]
+		var steps := maxi(1, ceili((bridge.interval.y - bridge.interval.x) / 8))
+		for i in steps + 1:
+			var at := lerpf(bridge.interval.x, bridge.interval.y, float(i) / steps)
+			var sample := curve.sample_baked_with_rotation(fposmod(at, length) if at > length else at)
+			var taper := smoothstep(0, 18, minf(at - bridge.interval.x, bridge.interval.y - at))
+			for side in 2: sides[side].append(sample.origin + sample.y * (-1 if side == 0 else 1) * lerpf(29, 35, taper))
+		for points in sides:
+			var railing := PackedVector2Array()
+			for i in points.size() - 1:
+				var mid: Vector2 = (points[i] + points[i + 1]) * 0.5
+				if junctions.any(func(point): return point.distance_to(mid) < 42) or network.near(mid, RoadArt.WIDTH * 0.5 + 3, bridge.road): continue
+				railing.append(points[i])
+				railing.append(points[i + 1])
+			if not railing.is_empty(): canvas.draw_multiline(railing, Color("cbb080"), 4, true)
+			var posts := DrawBatch.new()
+			for i in range(2, points.size() - 2, 3):
+				if junctions.any(func(point): return point.distance_to(points[i]) < 42) or network.near(points[i], RoadArt.WIDTH * 0.5 + 3, bridge.road): continue
+				posts.circle(points[i], 3.5, Color("927b5b"))
+				posts.circle(points[i] - Vector2.ONE, 2, Color("ead5a7"))
+			posts.paint(canvas)
+
+
+## Compares the current drawing with the original one, uncached and cached, in summer and winter.
+func _check_road_drawing(label: String) -> void:
+	var roads = _world._roads
+	for winter in [false, true]:
+		var season := "winter" if winter else "summer"
+		var reference := CallRecorder.new()
+		_reference_road_draw(reference, roads.network, roads.bridges, winter)
+		var live := CallRecorder.new()
+		RoadArt.draw_roads(live, roads.network, roads.bridges, winter)
+		var cached := CallRecorder.new()
+		RoadArt.draw_roads(cached, roads.network, roads.bridges, winter, roads.road_art_cache())
+		_check(not reference.calls.is_empty() and live.calls == reference.calls, "%s: uncached drawing matches the original (%s)" % [label, season])
+		_check(cached.calls == reference.calls, "%s: cached drawing matches the original (%s)" % [label, season])
+
+
+func _road_art_cache_matches_drawing() -> void:
+	# Two committed roads cross two streams (bridges); a third road crosses both.
+	_world._select_tool(Action.ROAD)
+	_world._roads.replace([])
+	_world._streams.replace([])
+	_world._streams.lakes = []
+	_world._streams.pools = []
+	_world._streams.replace([PackedVector2Array([Vector2(360, 200), Vector2(360, 440)]), PackedVector2Array([Vector2(360, 480), Vector2(360, 680)])])
+	var wet := PackedVector2Array([Vector2(180, 320), Vector2(540, 320)])
+	var dry := PackedVector2Array([Vector2(180, 560), Vector2(540, 560)])
+	var cross := PackedVector2Array([Vector2(250, 200), Vector2(250, 700)])
+	_world._roads.replace([wet, dry, cross])
+	_check_road_drawing("Committed roads with bridges")
+	var cache = _world._roads.road_art_cache()
+	_world._roads.set_preview([PackedVector2Array([Vector2(700, 220), Vector2(960, 220)])])
+	_check(_world._roads.road_art_cache() == cache, "A preview keeps the committed drawing cache")
+	_check_road_drawing("Preview far from bridges")
+	_world._roads.set_preview([PackedVector2Array([Vector2(420, 480), Vector2(420, 640)])])
+	_check_road_drawing("Preview crossing a committed road beside bridges")
+	_world._roads.set_preview([PackedVector2Array([Vector2(330, 260), Vector2(330, 380)])])
+	_check_road_drawing("Preview crossing a bridge road beside its deck")
+	_world._roads.set_preview([PackedVector2Array([Vector2(340, 300), Vector2(380, 300)])])
+	_check_road_drawing("Preview running beside a bridge railing")
+	_world._roads.set_preview([PackedVector2Array([Vector2(330, 260), Vector2(330, 380)])], false)
+	_check_road_drawing("Invalid preview crossing a bridge road")
+	_world._roads.set_preview([])
+	_check_road_drawing("Cancelled preview")
+	# A cache first built while a preview crosses a road is still the committed one.
+	_world._roads.replace([wet, dry])
+	_world._roads.set_preview([PackedVector2Array([Vector2(330, 260), Vector2(330, 380)])])
+	_check_road_drawing("Cache built during a preview crossing a bridge road")
+	_check(_world._roads.road_art_cache().count == 2, "The cache counts only the committed roads")
+	_world._roads.set_preview([])
+	# Moving a stream changes the bridges of the committed roads, not the roads themselves.
+	_world._streams.replace([PackedVector2Array([Vector2(300, 200), Vector2(300, 440)]), PackedVector2Array([Vector2(360, 480), Vector2(360, 680)])])
+	_check_road_drawing("Moved stream changes the committed bridges")
+	_world._streams.replace([PackedVector2Array([Vector2(360, 200), Vector2(360, 440)]), PackedVector2Array([Vector2(360, 480), Vector2(360, 680)])])
+	# Committed changes and history restore drop the cache and draw the new roads.
+	var before_cross := Main.HistoryState.capture(_world)
+	_world._roads.replace([wet, dry, cross])
+	_check(_world._roads.road_art_cache() != cache, "Committed roads changed: the cache is rebuilt")
+	_check_road_drawing("Committed roads with a bridge after the change")
+	_world._roads.replace([wet])
+	_check_road_drawing("Committed roads reduced to one bridge road")
+	Main.HistoryState.apply(_world, before_cross)
+	_check_road_drawing("Undo restores the drawing of the committed roads")
+	_world._roads.replace([wet, dry, cross])
+	_world._roads.set_preview([PackedVector2Array([Vector2(330, 260), Vector2(330, 380)])])
+	_check_road_drawing("Preview after the committed change still matches")
+	_world._roads.set_preview([])
+
+
+## Original `can_add`: every station and feature is tested at every point of the stroke.
+func _reference_can_add(roads, points: PackedVector2Array) -> bool:
+	var total := points.size()
+	var length := StreamsScript.length(points)
+	for path in roads.paths:
+		total += path.size()
+		length += StreamsScript.length(path)
+	if roads.paths.size() >= Main.Roads.MAX_PATHS or points.size() > Main.Roads.MAX_POINTS or total > Main.Roads.MAX_TOTAL_POINTS or length > Main.Roads.MAX_LENGTH: return false
+	var joins: Dictionary = {}
+	if points.size() >= 2:
+		for side in 2:
+			var point := points[0] if side == 0 else points[-1]
+			for id in roads.network.candidates(point, point):
+				var segment: Dictionary = roads.network.segments[id]
+				if segment.road >= roads.paths.size() or Geometry2D.get_closest_point_to_segment(point, segment.a, segment.b).distance_to(point) > 1: continue
+				if not joins.has(segment.road): joins[segment.road] = [false, false]
+				joins[segment.road][side] = true
+	var leaves_corridor := false
+	for point in points:
+		if not roads.network.near(point, RoadArt.SHOULDER, -1, roads.paths.size()):
+			leaves_corridor = true
+			break
+	var self_buckets: Dictionary = {}
+	var offsets: Array[float] = [0.0]
+	for i in points.size() - 1: offsets.append(offsets[-1] + points[i].distance_to(points[i + 1]))
+	var closed := points.size() > 2 and points[0].is_equal_approx(points[-1])
+	if closed and offsets[-1] < PI * RoadArt.SHOULDER: return false
+	for i in points.size() - 1:
+		var a := points[i]
+		var b := points[i + 1]
+		for id in roads.network.candidates(a, b):
+			var segment: Dictionary = roads.network.segments[id]
+			if segment.road < roads.paths.size() and Main.Roads.overlaps(a, b, segment.a, segment.b, RoadArt.WIDTH): return false
+			if segment.road < roads.paths.size() and Main.Roads.shares_corridor(a, b, segment.a, segment.b, RoadArt.SHOULDER):
+				var along := (offsets[i] + offsets[i + 1]) * 0.5
+				var ends: Array = joins.get(segment.road, [false, false])
+				if not leaves_corridor or not ((ends[0] and along <= Main.Roads.BLEND * 1.5) or (ends[1] and offsets[-1] - along <= Main.Roads.BLEND * 1.5)): return false
+		var own_candidates: Dictionary = {}
+		var cells := RoadNetwork.cells(a, b)
+		for cell in cells:
+			for j in self_buckets.get(cell, []): own_candidates[j] = true
+		for j in own_candidates:
+			if Main.Roads.overlaps(a, b, points[j], points[j + 1], RoadArt.WIDTH): return false
+			var separation: float = offsets[i] - offsets[j + 1]
+			if closed: separation = minf(separation, offsets[-1] - separation)
+			if separation > RoadArt.SHOULDER and Main.Roads.shares_corridor(a, b, points[j], points[j + 1], RoadArt.SHOULDER): return false
+			var crossing = Geometry2D.segment_intersects_segment(a, b, points[j], points[j + 1])
+			if crossing != null:
+				var loop: float = offsets[i] + a.distance_to(crossing) - offsets[j] - points[j].distance_to(crossing)
+				if closed: loop = minf(loop, offsets[-1] - loop)
+				if loop > 1 and loop < PI * RoadArt.SHOULDER: return false
+		for cell in cells:
+			if not self_buckets.has(cell): self_buckets[cell] = []
+			self_buckets[cell].append(i)
+		var steps := maxi(1, ceili(a.distance_to(b) / 8))
+		for step in steps + 1:
+			var point := a.lerp(b, float(step) / steps)
+			for station in roads.world._all_stations():
+				if station.bounds_rect().grow(RoadArt.SHOULDER * 0.5).has_point(station.to_local(point)): return false
+			for feature in roads.world._features:
+				var zone: Rect2 = Main.Roads.blocking_rect(feature)
+				if zone.has_area() and Main.Roads._in_blocking_zone(feature, point, zone): return false
+				if feature.kind == "tunnel" and feature._spine_distance(feature.to_local(point)) < Main.RailFeature.HILL_HALF_WIDTH + RoadArt.SHOULDER * 0.5: return false
+	return not roads.conflicts_rail(points)
+
+
+## Original `find_blockers`: every station and feature is tested at every point of every piece.
+func _reference_find_blockers(roads, pieces: Array) -> Dictionary:
+	var zones: Dictionary = {}
+	var spots: Array[Vector2] = []
+	for piece in pieces:
+		var points: PackedVector2Array = piece.points
+		for anchor in [piece.get("start", {}), piece.get("end", {})]:
+			if roads._crowds_stop(anchor): spots.append(anchor.position)
+		for i in points.size() - 1:
+			var steps := maxi(1, ceili(points[i].distance_to(points[i + 1]) / 8))
+			for step in steps + 1:
+				var point := points[i].lerp(points[i + 1], float(step) / steps)
+				for station in roads.world._all_stations():
+					var area: Rect2 = station.bounds_rect().grow(RoadArt.SHOULDER * 0.5)
+					if area.has_point(station.to_local(point)): zones[station] = Main.Roads._zone_polygon(station, area)
+				for feature in roads.world._features:
+					var zone: Rect2 = Main.Roads.blocking_rect(feature)
+					if zone.has_area() and Main.Roads._in_blocking_zone(feature, point, zone): zones[feature] = Main.Roads._zone_polygon(feature, zone)
+					elif feature.kind == "tunnel" and feature._spine_distance(feature.to_local(point)) < Main.RailFeature.HILL_HALF_WIDTH + RoadArt.SHOULDER * 0.5:
+						if spots.is_empty() or spots[-1].distance_to(point) > 24: spots.append(point)
+			for spot in roads.rail_conflicts(points):
+				if spots.is_empty() or spots[-1].distance_to(spot) > 24: spots.append(spot)
+	return {"zones": zones.values(), "spots": spots}
+
+
+## Places an obstacle in the test world; stations and features are both checked by the road tools.
+func _place_obstacle(node, at: Vector2, turn: float, station := false) -> void:
+	if not station: node.world = _world
+	_world.add_child(node)
+	node.position = at
+	node.rotation = turn
+	if station: _world._stations.append(node)
+	else: _world._features.append(node)
+
+
+func _road_obstacles_match_reference() -> void:
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_world._roads.replace([PackedVector2Array([Vector2(120, 600), Vector2(1200, 600)])])
+	_world._streams.replace([])
+	await process_frame
+	var roads = _world._roads
+	var cottage := Main.RailFeature.new()
+	cottage.kind = "cottage"
+	_place_obstacle(cottage, Vector2(330, 325), 0.37)
+	var tower := Main.RailFeature.new()
+	tower.kind = "cottage"
+	_place_obstacle(tower, Vector2(900, 200), 1.1)
+	var tunnel := Main.RailFeature.new()
+	tunnel.kind = "tunnel"
+	_place_obstacle(tunnel, Vector2(600, 500), 0.5)
+	var lamp := Main.Lamp.new()
+	_place_obstacle(lamp, Vector2(300, 380), 0.0)
+	var yard := Main.Garden.new()
+	_place_obstacle(yard, Vector2(1000, 450), 0.2)
+	var play := Main.Playground.new()
+	_place_obstacle(play, Vector2(700, 150), 0.0)
+	var terminal := Main.BusTerminal.new()
+	_place_obstacle(terminal, Vector2(1100, 250), 0.0)
+	var stop := Main.BusStop.new()
+	_place_obstacle(stop, Vector2(450, 250), 0.3)
+	var station := Main.Station.new()
+	_place_obstacle(station, Vector2(820, 420), 0.5, true)
+	await process_frame
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261205
+	var centers := [Vector2(330, 325), Vector2(900, 200), Vector2(600, 500), Vector2(300, 380), Vector2(1000, 450), Vector2(700, 150), Vector2(1100, 250), Vector2(450, 250), Vector2(820, 420), Vector2(640, 640)]
+	var mismatches := 0
+	var blocked := 0
+	var clear := 0
+	var zone_hits := 0
+	var spot_hits := 0
+	# Wide strokes around the obstacles, tight ones that graze their edges, then strokes in open ground.
+	for spread in [220.0, 45.0, 90.0]:
+		for _trial in 160:
+			var center: Vector2 = centers[rng.randi() % centers.size()] if spread < 90.0 else Vector2(rng.randf_range(40, 1240), rng.randf_range(40, 680))
+			var points := PackedVector2Array()
+			for _corner in rng.randi_range(2, 4):
+				points.append(center + Vector2(rng.randf_range(-spread, spread), rng.randf_range(-spread, spread)))
+			var ours: bool = roads.can_add(points)
+			if ours != _reference_can_add(roads, points): mismatches += 1
+			if ours: clear += 1
+			else: blocked += 1
+			var pieces := [{"points": points}]
+			var found: Dictionary = roads.find_blockers(pieces)
+			var expected := _reference_find_blockers(roads, pieces)
+			if found.zones != expected.zones or found.spots != expected.spots: mismatches += 1
+			if not expected.zones.is_empty(): zone_hits += 1
+			if not expected.spots.is_empty(): spot_hits += 1
+	_check(mismatches == 0, "Stroke checks with stations, houses, tunnels, lamps, gardens and terminals match the original can_add and find_blockers")
+	_check(blocked > 60 and clear > 60 and zone_hits > 60 and spot_hits > 10, "The random strokes cover blocked and clear strokes, zones and tunnel spots (%d blocked, %d clear, %d zones, %d spots)" % [blocked, clear, zone_hits, spot_hits])
 
 
 func _check(condition: bool, label: String) -> void:
