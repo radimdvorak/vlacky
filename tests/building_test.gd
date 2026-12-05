@@ -707,6 +707,7 @@ func _run() -> void:
 	_road_network_reuses_curves()
 	await _road_preview_clearance()
 	await _sidewalk_aids()
+	await _sidewalk_network()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout
@@ -2261,7 +2262,8 @@ func _sidewalk_aids() -> void:
 	_clear_network()
 	_world._walkways.replace([PackedVector2Array([Vector2(815, 200), Vector2(815, 400)])])
 	var joined: Array = RoadSidewalks.plan(_world, [straight], 1)
-	_check(joined.size() == 1 and joined[0][-1].is_equal_approx(Vector2(815, 340)), "A footpath end joins a footpath within reach")
+	# The join runs a few units past the footpath, so the walking graph cuts it there.
+	_check(joined.size() == 1 and joined[0][-1].distance_to(Vector2(815, 340)) <= 4.0, "A footpath end joins a footpath within reach")
 
 	# The network limits: a full footpath count lays no new footpath, but the road itself is still laid.
 	_world = await TestSupport.fresh_world(self, _world, true, true)
@@ -2332,11 +2334,13 @@ func _sidewalk_aids() -> void:
 	_motion(_screen(Vector2(500, 600)))
 	_mouse(false, _screen(Vector2(500, 600)))
 	_check(not _world._walkways.paths.is_empty() and _world._walkways.paths[0] == existing, "An existing footpath stays unchanged when a new road crosses it")
+	# The new footpaths meet the existing one only where they join it: near their ends, never running along it.
 	var kept_off := true
 	for path in _world._walkways.paths.slice(1):
-		for point in path:
-			if absf(point.y - 420.0) < 13.9: kept_off = false
-	_check(kept_off, "New footpaths beside a crossing road keep off the existing footpath")
+		for i in path.size():
+			if absf(path[i].y - 420.0) >= 13.9: continue
+			if path[i].distance_to(path[0]) > 24.0 and path[i].distance_to(path[-1]) > 24.0: kept_off = false
+	_check(kept_off, "New footpaths beside a crossing road meet the existing footpath only at their joins")
 
 	# A house beside the road keeps its entrance clear; a footpath beside it is not taken for the house's entrance footpath.
 	_world = await TestSupport.fresh_world(self, _world, true, true)
@@ -2355,6 +2359,132 @@ func _sidewalk_aids() -> void:
 	_check(clear_of_door, "A footpath beside a house keeps clear of its entrance")
 	_world._walkways.replace(beside + [PackedVector2Array([Vector2(480, 340), Vector2(500, 340)])])
 	_check(BuildingAids.own_entrance_paths(_world, house).is_empty(), "Moving a house by Hand leaves the footpath beside it alone")
+
+
+## Footpaths that join each other in the walking graph: road extensions, T and X corners, an oblique junction,
+## an entrance footpath, a stroke drawn with its footpaths previewed, and the duplicate and limit protections.
+func _sidewalk_network() -> void:
+	# A road continued past its end: the new footpath runs on along its line and joins the footpath of the old road.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	var old_road := PackedVector2Array([Vector2(200, 300), Vector2(480, 300)])
+	var old_walks: Array = RoadSidewalks.plan(_world, [{"points": old_road}], 1)
+	_world._walkways.replace(old_walks)
+	_world._roads.replace([old_road])
+	var extension: Array = RoadSidewalks.plan(_world, [{"points": PackedVector2Array([Vector2(500, 300), Vector2(800, 300)])}], 1)
+	_check(extension.size() == 1 and extension[0][0].is_equal_approx(Vector2(480, 340)), "An extended footpath starts at the end of the footpath of the old road")
+	_world._walkways.replace(old_walks + extension)
+	_check(_routed(Vector2(300, 340), Vector2(700, 340)), "The extended footpath joins the old footpath in the walking graph")
+	_check(_world._walkways.paths.slice(0, old_walks.size()) == old_walks, "The old footpath stays unchanged by the extension")
+
+	# T junction: a branch to the north of the main road meets the main footpath on each of its sides, and no connector crosses the main road.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	var main := PackedVector2Array([Vector2(200, 300), Vector2(800, 300)])
+	var main_walks: Array = RoadSidewalks.plan(_world, [{"points": main}], 2)
+	_world._walkways.replace(main_walks)
+	_world._roads.replace([main])
+	var branch := PackedVector2Array([Vector2(500, 300), Vector2(500, 100)])
+	var branch_walks: Array = RoadSidewalks.plan(_world, [{"points": branch}], 2)
+	_world._roads.replace([main, branch])
+	_world._walkways.replace(main_walks + branch_walks)
+	_check(branch_walks.size() == 2, "A branch lays one footpath on each side of its north part")
+	_check(_routed(Vector2(540, 150), Vector2(700, 260)) and _routed(Vector2(460, 150), Vector2(300, 260)), "Both corners of the T join the main footpath on their own side")
+	_check(not _routed(Vector2(540, 150), Vector2(300, 340)), "A T corner does not reach the main footpath on the far side of the main road")
+	_check(not _crosses_roads(branch_walks, [main, branch]) and _world._walkways.crossings.roads.is_empty(), "A T junction lays no connector across a road and no zebra crossing")
+
+	# X junction: the crossing road joins the four footpaths of the main road, one corner each.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	var cross := PackedVector2Array([Vector2(500, 100), Vector2(500, 500)])
+	_world._walkways.replace(main_walks)
+	_world._roads.replace([main])
+	var cross_walks: Array = RoadSidewalks.plan(_world, [{"points": cross}], 2)
+	_world._roads.replace([main, cross])
+	_world._walkways.replace(main_walks + cross_walks)
+	_check(cross_walks.size() == 4, "An X junction lays four footpaths, one between each road end and the main road")
+	_check(_routed(Vector2(540, 150), Vector2(700, 260)) and _routed(Vector2(460, 150), Vector2(300, 260)) and _routed(Vector2(540, 450), Vector2(700, 340)) and _routed(Vector2(460, 450), Vector2(300, 340)), "Each of the four corners of an X junction joins the main footpath on its side")
+	_check(not _crosses_roads(cross_walks, [main, cross]) and _world._walkways.crossings.roads.is_empty(), "No footpath of an X junction crosses either road")
+
+	# Oblique junction at 45 degrees: the branch's right-hand footpath meets the main north footpath at an angle.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	var diagonal := PackedVector2Array([Vector2(600, 300), Vector2(450, 150)])
+	_world._walkways.replace(main_walks)
+	_world._roads.replace([main])
+	var diagonal_walks: Array = RoadSidewalks.plan(_world, [{"points": diagonal}], 2)
+	_world._roads.replace([main, diagonal])
+	_world._walkways.replace(main_walks + diagonal_walks)
+	_check(diagonal_walks.size() >= 1 and _routed(Vector2(522.2, 165.6), Vector2(700, 260)), "A footpath beside a 45-degree road joins the main footpath")
+	_check(not _crosses_roads(diagonal_walks, [main, diagonal]), "A footpath beside an oblique junction crosses no road")
+
+	# An entrance footpath that ends just short of the new road's footpath is joined by it.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	var entrance := PackedVector2Array([Vector2(640, 420), Vector2(640, 350)])
+	_world._walkways.replace([entrance])
+	var beside_entrance: Array = RoadSidewalks.plan(_world, [{"points": main}], 1)
+	_world._walkways.replace([entrance] + beside_entrance)
+	_check(beside_entrance.size() >= 1 and _routed(Vector2(600, 340), Vector2(680, 340)), "A footpath beside a road joins an entrance footpath")
+	_check(_world._walkways.paths[0] == entrance, "The entrance footpath stays unchanged")
+
+	# A footpath drawn by hand, ending on the line of a new road, is joined by the new footpath beyond its end.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	var hand := PackedVector2Array([Vector2(200, 340), Vector2(470, 340)])
+	_world._walkways.replace([hand])
+	var beside_hand: Array = RoadSidewalks.plan(_world, [{"points": main}], 1)
+	_world._walkways.replace([hand] + beside_hand)
+	_check(beside_hand.size() == 1 and _routed(Vector2(300, 340), Vector2(700, 340)), "A footpath beside a road joins a hand-drawn footpath that ends on its line")
+	_check(_world._walkways.paths[0] == hand, "The hand-drawn footpath stays unchanged")
+
+	# A stroke drawn over an existing T: the preview is exactly what the release lays, and the footpaths already there stay.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	# The walkways keep the array they are given, so the release appends to a copy, not to main_walks.
+	_world._walkways.replace(main_walks.duplicate())
+	_world._roads.replace([main])
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = false
+	_world._toolbar.sidewalk_mode = 2
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_mouse(true, _screen(Vector2(500, 100)))
+	_motion(_screen(Vector2(500, 200)))
+	_motion(_screen(Vector2(500, 300)))
+	var previewed: Array = _world._walkways.preview_paths.duplicate(true)
+	_mouse(false, _screen(Vector2(500, 300)))
+	var committed: Array = _world._walkways.paths.slice(main_walks.size())
+	_check(not previewed.is_empty() and committed == previewed, "The preview of a stroke equals the footpaths that its release lays")
+	_check(_world._walkways.paths.slice(0, main_walks.size()) == main_walks, "Footpaths already there stay unchanged when a stroke is laid beside them")
+
+	# Duplicates: a stroke that is already footpathed lays no second footpath beside it.
+	_check(RoadSidewalks.plan(_world, [{"points": branch}], 2).is_empty(), "A stroke already footpathed lays no duplicate footpath")
+
+	# Limits: with only two footpaths of room left, a junction lays at most two of them.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	var filler: Array = []
+	for i in Walkways.MAX_PATHS - 4:
+		filler.append(PackedVector2Array([Vector2(-900, -900 - 30 * i), Vector2(-880, -900 - 30 * i)]))
+	_world._walkways.replace(main_walks + filler)
+	_world._roads.replace([main])
+	var limited: Array = RoadSidewalks.plan(_world, [{"points": cross}], 2)
+	_check(limited.size() == 2 and _world._walkways.paths.size() + limited.size() <= Walkways.MAX_PATHS, "A junction lays no more footpaths than the network has room for")
+
+
+func _routed(from: Vector2, to: Vector2) -> bool:
+	return not _world._walkways.route(from, to, 12.0, 12.0).is_empty()
+
+
+## Whether a footpath segment crosses a road axis.
+func _crosses_roads(walks: Array, roads: Array) -> bool:
+	for path in walks:
+		for i in path.size() - 1:
+			for road in roads:
+				for j in road.size() - 1:
+					if Geometry2D.segment_intersects_segment(path[i], path[i + 1], road[j], road[j + 1]) != null: return true
+	return false
 
 
 func _clear_network() -> void:
