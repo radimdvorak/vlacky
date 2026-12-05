@@ -78,7 +78,9 @@ func _run() -> void:
 			var initial: Dictionary = {}
 			if _replay.is_empty(): initial = generator.initial_aids()
 			elif _replay.get("initial_aids") is Dictionary: initial = _replay.initial_aids
-			if not initial.is_empty(): await _set_aids(initial, false, [])
+			if not initial.is_empty():
+				_trace["initial_aids"] = initial.duplicate(true)
+				await _set_aids(initial, false, [])
 			_trace["initial_aids"] = _current_aids()
 			var count: int = _replay.steps.size() if not _replay.is_empty() else _steps
 			_total_steps = count
@@ -149,7 +151,7 @@ func _step(op: Dictionary) -> bool:
 		# Replays read JSON numbers as floats, so the target is compared key by key.
 		_checks += 1
 		for key in ["grid", "magnet", "sidewalk"]:
-			if aids[key] != int(op.aids[key]): issues.append({"code": "aid_state", "detail": "Toolbar %s aid differs from the operation's target" % key})
+			if op.aids.has(key) and aids[key] != int(op.aids[key]): issues.append({"code": "aid_state", "detail": "Toolbar %s aid differs from the operation's target" % key})
 	else:
 		if not (op.tool == "hand" and _world._tool == Main.Toolbar.Action.HAND):
 			await Support.select_tool(self, _world, TOOLS[op.tool], touch)

@@ -300,7 +300,11 @@ jobs:
           if ($stepsText) {
               if ($stepsText -notmatch '^\d+$') { throw "Neplatný počet kroků: '$stepsText'." }
               $customSteps = [int]$stepsText
-              if ($customSteps -lt 2 -or $customSteps -gt 500) { throw "Počet kroků pro živé hraní musí být 2 až 500, zadáno $customSteps." }
+              if ($customSteps -lt 2 -or $customSteps -gt 1000) { throw "Počet kroků musí být 2 až 1000, zadáno $customSteps." }
+              if ($customSteps -gt 500) {
+                  Write-Output "::notice::Živé hraní má limit 500 kroků; hodnota $customSteps byla zkrácena na 500."
+                  $customSteps = 500
+              }
           }
 
           $customSeeds = $null
@@ -316,7 +320,7 @@ jobs:
           $dayBase = [long]((Get-Date).ToUniversalTime().ToString('yyyyMMdd')) * 10
           $runs = [Collections.ArrayList]::new()
           foreach ($profile in $profiles) {
-              if ($customSeeds) {
+              if ($null -ne $customSeeds) {
                   $null = $runs.Add([pscustomobject]@{ Label = "$profile (vlastní)"; Profile = $profile; Seeds = $customSeeds })
               } else {
                   $null = $runs.Add([pscustomobject]@{ Label = "$profile (stálé)"; Profile = $profile; Seeds = [long[]]@(101, 2026, 731) })

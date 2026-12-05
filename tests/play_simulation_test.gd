@@ -565,9 +565,15 @@ func _save_reload() -> Array:
 	if not document is Dictionary or not Main.WorldStore.validate(document):
 		return [_bad("world_document", "The saved document does not pass save-format validation", false)]
 	var previous = _world
+	var saved_aids: Dictionary = _aids_state()
 	_world = await Support.fresh_world(self, null, true, true)
 	await _release(previous)
 	Main.WorldStore.restore(_world, document)
+	# Calendar month and toolbar aids are not part of world.json: restore them so replays stay deterministic.
+	_world.set_calendar_month(int(_trace.get("calendar_month", 0)))
+	_world._toolbar.grid_enabled = bool(saved_aids.grid)
+	_world._toolbar.magnet_enabled = bool(saved_aids.magnet)
+	_world._toolbar.sidewalk_mode = int(saved_aids.sidewalk)
 	issues.append_array(_resume_vehicles(moving))
 	Support.settle_animations(self)
 	await Gesture.idle(self)
