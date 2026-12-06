@@ -4,22 +4,15 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-- Sněhulák v nabídce Místa: v zimě ho postavíš kamkoli na louku a ťuknutím se nakloní a zazvoní. Na jaře a na podzimu z něj zbude loužička s kloboukem a mrkví, v létě jen klobouk a mrkev.
-- V zimě přibyl v nabídce Cestující Sněhošlápek, sněhulák s dvěma nožkami, šálou, modrou čepicí s bambulkou a kaštanovýma očima. Chodí, nastupuje do vlaku, autobusu, auta i loďky a odpoví na dotyk. Mimo zimu jeho tlačítko zmizí, položené postavičky zůstanou.
-- Ve 3D můžeš sledovat i postavičky a zvířátka: zblízka za nimi nebo z jejich očí. Vybereš je mezi vozidly, a když na některou ťukneš v krajině, spodní tlačítko ji rovnou otevře. V prvním pohledu se skryje vlastní hlava i bublina, při jízdě vlakem, autobusem, autem nebo loďkou i karoserie či stěžeň před kamerou.
-- Mřížka pomáhá kreslit pravidelné ulice a srovnat domky. Magnet přitáhne domek vchodem k cestě při stavění i přesunu. Obě pomůcky najdeš nad tlačítky Zpět a Znovu. Hra si jejich nastavení pamatuje mezi spuštěními.
-- Zahrada a hřiště se s Mřížkou nebo Magnetem přichytí k chodníku předním vchodem k němu. Zahrada se přisune k domku zezadu nebo z boku, nikdy ne před dveře.
-- Nový domek, zahrada nebo hřiště položená Magnetem u chodníku dostane krátký chodníček od vchodu nebo branky; Zpět ho odstraní spolu s objektem. Přesunutý Rukou s Magnetem si chodníček přenese k novému vchodu a Zpět vrátí i jeho původní místo.
-- Lampy se přichytí i k chodníkům. Při tažení řady zůstávají na pravidelných rozestupech a s Mřížkou se řada srovná na společnou mřížku.
-- U nástroje Silnice přidá tlačítko Chodník u silnice chodník vpravo po směru tahu, dalším ťuknutím po obou stranách, třetím se vypne. Chodníky vzniknou spolu se silnicí a jeden krok Zpět je odstraní najednou. Napojí se na chodníky navazujících silnic a v křižovatkách se stočí na chodník vedle protínající silnice, takže vznikne souvislá pěší síť. U potoka, kde silnice přechází po mostu, se chodník plynule odkloní kolem zábradlí a přejde potok po dřevěné lávce.
-- Tah nástrojem Silnice po už položené silnici s tlačítkem Chodník u silnice doplní chybějící chodník na zvolené straně. Silnice zůstane beze změny a jeden krok Zpět doplněné chodníky odebere. Když tah na existující silnici navazuje novou silnicí, chodníky vzniknou najednou.
-- Mřížka a Magnet se nabízejí i u zahrad, hřišť a lamp. Rukou přenesená zahrada, hřiště nebo lampa se přichytí stejně jako domek.
-- Kreslení silnic ve světě s mosty reaguje svižněji při volném tahu i s Mřížkou.
-- Menu prostředí už pod volbou světla nemá zbytečný prázdný prostor.
-- Domek, zahrada nebo hřiště položené Magnetem přímo u chodníku podél silnice dostanou svůj krátký chodníček od vchodu.
-- Když smažeš chodník pod jdoucí postavičkou, zastaví se u mezery a nepřejde ji.
-- Zpět po přidání domku už postavička nehledá domek, který mezitím zmizel.
-- Autobus a auta se už nezaseknou v zalomené zatáčce u krátké slepé ulice.
+## [0.29.0] – 2026-12-06
+
+Stavební pomůcky (Mřížka, Magnet, chodníky u silnic), zimní sněhulák se Sněhošlápkem, sledování postaviček ve 3D a opravy provozu.
+
+- Stavební pomůcky Mřížka a Magnet (nad tlačítky Zpět a Znovu, hra si nastavení pamatuje): Mřížka pomáhá kreslit pravidelné ulice a srovnat domky, zahrady, hřiště i řady lamp. Magnet přitáhne domek, zahradu či hřiště vchodem k cestě (při stavění i přesunu Rukou), zahradu přisune k domku zezadu nebo z boku a u chodníku přidá krátký přístupový chodníček. Lampy se přichytí i k chodníkům.
+- Chodník u silnice: u nástroje Silnice přidá tlačítko chodník po jedné nebo obou stranách silnice, napojí ho v křižovatkách a přes potok ho převede po dřevěné lávce. Tahem po už položené silnici chodník doplníš; jeden krok Zpět ho celý vrátí.
+- Sněhulák a Sněhošlápek v zimě: v nabídce Místa přibyl sněhulák (na ťuknutí se nakloní a zazvoní; mimo zimu roztaje na loužičku s kloboukem a mrkví). V nabídce Cestující přibyl zimní Sněhošlápek, který chodí, jezdí vozidly i loďkou a reaguje na dotyk.
+- Sledování postaviček a zvířátek ve 3D: vybereš je mezi vozidly nebo ťuknutím v krajině a můžeš se dívat zblízka za nimi i z jejich očí (vlastní hlava, bublina i překážející karoserie či stěžeň se v prvním pohledu skryjí).
+- Svižnější stavění a opravy: kreslení silnic u mostů reaguje rychleji, menu prostředí nemá pod volbou světla prázdné místo, postavička se zastaví před smazaným chodníkem a po Zpět nehledá zmizelý domek, autobus a auta se už nezaseknou v zalomené zatáčce slepé ulice.
 
 ## [0.28.0] – 2026-12-05
 

@@ -112,7 +112,7 @@ Volitelná sváteční vrstva navázaná na roční období a kalendář, bez zm
 
 ## Stavební pomůcky
 
-První etapa (Mřížka 90° pro silnice/cesty/chodníky, Magnet a Mřížka pro domy, zahrady, hřiště a lampy, přenos přístupových chodníčků při přesunu, automatické chodníky podél nových silnic s lávkami přes potoky a profil simulací `Village`) je v `main` ([work/building-aids.md](work/building-aids.md)).
+První etapa (Mřížka 90° pro silnice/cesty/chodníky, Magnet a Mřížka pro domy, zahrady, hřiště a lampy, přenos přístupových chodníčků při přesunu, automatické chodníky podél nových i stávajících silnic s lávkami přes potoky a profil simulací `Village`) je v `main` ([work/building-aids.md](work/building-aids.md)).
 
 - **Building Aids II ([koncepce](work/building-aids-2.md)):** postupně v samostatných větvích v pořadí:
   1. **Etapa F:** Mřížka s úhly 45° (třístavové tlačítko Mřížka 0/90°/45°, 8 směrů s hysterézí, podpora cest a natočení staveb/lamp).
