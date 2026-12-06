@@ -1184,6 +1184,32 @@ func _figure_camera_checks(view: ViewMode) -> void:
 	view.set_mode(ViewMode.CAB, rider_id)
 	var bus_visuals: Array = bus_model.find_children("*", "VisualInstance3D", true, false)
 	_check(bus_visuals.all(func(mesh): return mesh.layers == 2) and view.view.payloads[rider_id].find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2), "First person inside a bus hides the rider and the bus body")
+
+	# A car seat uses the same frame with tighter cabin offsets and a lower seat.
+	world.set_chase_camera(true)
+	world._select_tool(Main.Toolbar.Action.CAR)
+	world._place_car(Vector2(300, 633))
+	var car = world._cars[-1]
+	car.stopped = true
+	var car_seat = car.seats[0]
+	var car_rider := Main.Cargo.new()
+	car_rider.character_kind = "person"
+	world._cargo_layer.add_child(car_rider)
+	car_rider.place(car_seat, Vector2.ZERO, false)
+	car_seat.load_item = car_rider
+	world._cargo.append(car_rider)
+	var car_rider_id := car_rider.get_instance_id()
+	view.view.sync()
+	view.set_mode(ViewMode.CAB, car_rider_id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(car_rider_id))
+	var car_model: Node3D = view.view.models.get(car.get_instance_id())
+	var on_car: Vector3 = car_model.transform.affine_inverse() * view.view.figure_frame(view.view.pose_for(car_rider_id)).origin
+	_check(on_car.y > 0.09 and on_car.y < 0.12 and absf(on_car.z) < 0.2 and absf(on_car.x) > 0.02, "A passenger in a car follows its real seat height and cabin offset")
+	world.set_chase_camera(false)
+	view.set_mode(ViewMode.CAB, car_rider_id)
+	_check(car_model.find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2) and view.view.payloads[car_rider_id].find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2), "First person inside a car hides the rider and the car body")
+
 	world.set_chase_camera(true)
 	view.set_mode(ViewMode.CAB, train_rider_id)
 	view._snap = true
@@ -1204,11 +1230,14 @@ func _figure_camera_checks(view: ViewMode) -> void:
 	# Clean up the fixtures, keeping the earlier walker from the cache checks.
 	if seat.load_item == rider: seat.load_item = null
 	if wagon.load_item == train_rider: wagon.load_item = null
-	for item in [walker, cat, rider, train_rider]:
+	if car_seat.load_item == car_rider: car_seat.load_item = null
+	for item in [walker, cat, rider, train_rider, car_rider]:
 		world._cargo.erase(item)
 		if is_instance_valid(item):
 			if item.get_parent() != null: item.get_parent().remove_child(item)
 			item.queue_free()
+	world._cars.erase(car)
+	car.queue_free()
 	view.set_mode(ViewMode.LANDSCAPE)
 	view.view.sync()
 	# Leave the cab as the rest of the suite expects before it opens the map.
