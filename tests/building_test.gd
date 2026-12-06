@@ -3073,6 +3073,23 @@ func _ride_regressions() -> void:
 	# The plan is what the release would lay; the stroke is cancelled, so no forest road is committed by the check.
 	_world._cancel_interaction()
 
+	# Walking back to the press spot on a slanted road whose start snapped to a nearby free end lays no road and no footpath.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	var slanted_end := PackedVector2Array([Vector2(240, 240), Vector2(600, 600)])
+	_world._roads.replace([slanted_end])
+	_world._toolbar.grid_enabled = true
+	_world._toolbar.magnet_enabled = false
+	_world._toolbar.sidewalk_mode = 2
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_mouse(true, _screen(Vector2(270, 270)))
+	for t in [0.25, 0.5, 0.75, 1.0]: _motion(_screen(Vector2(270, 270).lerp(Vector2(510, 510), t)))
+	for t in [0.75, 0.5, 0.25, 0.0]: _motion(_screen(Vector2(270, 270).lerp(Vector2(510, 510), t)))
+	var back_preview: int = _world._walkways.preview_paths.size()
+	_mouse(false, _screen(Vector2(270, 270)))
+	_check(back_preview == 0 and _world._walkways.paths.is_empty() and _world._roads.paths == [slanted_end], "Walking back to the press spot near a snapped free end lays no road and no footpath")
+
 
 ## Whether a ridden run's offsets are the road arcs of its first and last points.
 func _offsets_match(run: Dictionary) -> bool:

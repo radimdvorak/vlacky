@@ -112,7 +112,7 @@ func _make(category: String, world) -> Dictionary:
 			# A stroke along a road already built, with the sidewalk aid on: the road stays, only its footpaths can be new.
 			# The grid is decided before the candidate, so the candidate is drawn for the same operation it is recorded with.
 			var grid: bool = _rng.randf() > 0.5
-			var points := _ride_points(world, grid)
+			var points := _ride_points(world)
 			# An empty network has no road to ride: the operation is skipped, not replaced by a new road.
 			if points.is_empty(): return {"op": category, "skipped": true, "input": _input()}
 			var ride := _stroke(Action.ROAD, points)
@@ -434,31 +434,17 @@ func _road_stroke(world, anchor := Vector2.INF) -> Dictionary:
 	return _stroke(Action.ROAD, points)
 
 
-## A stroke along a road that already stands, which the sidewalk aid can give footpaths: the first of a few candidates
-## whose footpaths would really be new (the last one when none is). Without a road there is a short free stroke.
 ## A stroke that only rides a road already built and gets a footpath: no new piece, at least one footpath. Empty when no
-## candidate of the network does, so that a network without such a road skips the operation. With the grid on, a candidate
-## must also keep two grid points, as the finger's own path does on the grid.
-func _ride_points(world, use_grid: bool) -> Array:
+## candidate of the network does, so that a network without such a road skips the operation. The game plans a pure ride
+## from the finger's own path with or without the grid, so a short ride within one grid cell stays valid.
+func _ride_points(world) -> Array:
 	var roads: Array = world._roads.paths.filter(func(path): return path.size() >= 2)
 	if roads.is_empty(): return []
 	for _try in RIDE_CANDIDATES:
 		var candidate: Array = _ride_run(roads)
-		if use_grid and _grid_path(world, candidate).size() < 2: continue
 		var stroke: Dictionary = world._roads.plan_stroke(PackedVector2Array(candidate), {}, {}, false)
 		if stroke.pieces.is_empty() and not RoadSidewalks.plan(world, stroke.ridden, 2).is_empty(): return candidate
 	return []
-
-
-## The grid path a finger walking `candidate` lays, as `_update_road` builds it: the start stays on the road (`candidate[0]`), and
-## the grid cell follows the finger with the same hysteresis as `_aid_grid_target`, so a short walk keeps its cell.
-func _grid_path(world, candidate: Array) -> PackedVector2Array:
-	var cursor: Vector2 = world._grid_point(candidate[0])
-	var path := PackedVector2Array([candidate[0]])
-	for point in candidate.slice(1):
-		cursor = world._grid_step_toward(cursor, point)
-		world._grid_append(path, cursor)
-	return path
 
 
 ## About 160 px of one road's vertices from a random one, in one direction or the other. Vertices of a road lie close

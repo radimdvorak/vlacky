@@ -1102,7 +1102,8 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		_road_overflow = false
 		_road_start_end = _roads.free_end(world_pos, _road_end_radius()) if _tool != Toolbar.Action.ROAD_ERASE else {}
 		_road_points = PackedVector2Array([_road_start_end.position if not _road_start_end.is_empty() else _roads.snap(world_pos, maxf(34, _screen_radius(24)))])
-		_aid_raw_points = PackedVector2Array([_road_points[0]])
+		# Kept at the real press point so a walk back to where the finger pressed unwinds to one point even when the start snapped to a free end.
+		_aid_raw_points = PackedVector2Array([world_pos])
 		if _aid_stroke_grid and _road_start_end.is_empty() and _road_points[0].is_equal_approx(world_pos) and not _roads.network.near(world_pos, 0.5, -1, _roads.paths.size()) and _roads._crossing_snap(world_pos, 0.5).is_empty():
 			_road_points[0] = _grid_point(world_pos)
 		_roads.targeted_ends = [] if _road_start_end.is_empty() else [_road_start_end]
@@ -2005,6 +2006,11 @@ func _road_end_radius() -> float:
 ## Same pieces for preview and release, as {"pieces", "ridden"}. Dead ends attract more than road sides;
 ## parts of the stroke on existing roadway are ridden, not built again.
 func _road_plan(_final: bool) -> Dictionary:
+	# A stroke that has not left (or walked back to) its press spot lays nothing, even when the start snapped to a nearby free end.
+	if _aid_stroke_grid and _aid_raw_points.size() <= 1 and _aid_raw_end.distance_to(_aid_raw_start) < 24.0:
+		_roads.targeted_ends = [_road_start_end] if not _road_start_end.is_empty() else []
+		_roads.join_marks = []
+		return {"pieces": [], "ridden": [], "closed": false}
 	var stroke := _plan_road_points(_road_points, _aid_stroke_grid, _aid_raw_end if _aid_stroke_grid else _road_points[-1], _aid_raw_start if _aid_stroke_grid else _road_points[0])
 	if _aid_stroke_grid and _tool == Toolbar.Action.ROAD and _toolbar.sidewalk_mode > 0 and _aid_raw_points.size() >= 2:
 		stroke = _riding_stroke(stroke)
@@ -2049,6 +2055,8 @@ func _plan_road_points(source: PackedVector2Array, on_grid: bool, raw_end: Vecto
 func _riding_stroke(grid: Dictionary) -> Dictionary:
 	var raw_points := _aid_raw_points.duplicate()
 	if not raw_points[-1].is_equal_approx(_aid_raw_end): raw_points.append(_aid_raw_end)
+	var start_anchor: Vector2 = _road_start_end.position if not _road_start_end.is_empty() else _roads.snap(_aid_raw_start, maxf(34, _screen_radius(24)))
+	raw_points[0] = start_anchor
 	# Cheap first: a path with no point near a road cannot ride one, so the grid plan stands.
 	var near_road := false
 	for point in raw_points:
