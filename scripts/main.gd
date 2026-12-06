@@ -2861,6 +2861,8 @@ func _finish_walkway_stroke() -> void:
 	_walkways.set_preview(PackedVector2Array())
 	_walkways.set_anchors(_walkways.anchors, Vector2.INF)
 	if changed: _walkways.refresh()
+	# A figure that walked over an erased stretch must not walk on through the gap: it reroutes, or stops.
+	if changed and _tool == Toolbar.Action.WALKWAY_ERASE and _walks != null: _walks.reroute_all()
 	_walk_points = PackedVector2Array()
 	_walk_tied = Vector2.INF
 	_walk_erase_changed = false

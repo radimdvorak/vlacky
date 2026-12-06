@@ -15,12 +15,10 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 
 ## Známé chyby ze scénářů příběhů
 
-Odhalil je `tests/story_simulation_test.gd` (profil `Story`); scénáře jsou zelené, protože obcházejí chybu, dokud se neopraví.
+Odhalil je `tests/story_simulation_test.gd` (profil `Story`) a noční simulace.
 
-1. **P1 — přístupový chodníček u silnice:** `scripts/building_aids.gd:492` (`_entrance_clear`) kontroluje `near_road(point, Walkways.WIDTH * 0.5)`, jehož dosah je `SHOULDER / 2 + 10 = 40 px` od osy silnice. Automatický chodník u silnice leží přesně 40 px od osy (`scripts/road_sidewalks.gd`, `OFFSET`), takže Magnet odmítne vytvořit přístupový chodníček ke domu, zahradě ani hřišti napojený přímo na chodník u silnice. Chůze sice projde krátkým přístupem, ale vchod nemá vlastní chodníček. Scénáře `Story` i profil `Village` dnes používají krátkou odbočku do dvora; po opravě ji odstranit a ověřit, že chodníček vzniká i přímo u chodníku podél silnice.
-2. **P2 — chůze přes smazanou mezeru v chodníku:** `scripts/main.gd` `_finish_walkway_stroke` po smazání chodníku jen přepočítá graf, ale nevolá `_walks.reroute_all()` (jezero to dělá v `main.gd` kolem řádku 2947). Postavička s rozběhnutou cestou dál jde přes smazanou mezeru (ověřeno ve scénáři `aids_midwalk_infra_move` na x ≈ 565–625). Scénář proto dělá Zpět hned po smazání.
-3. **P3 (návrh) — Zpět po krocích postaviček:** postavička, která sebere bednu (`scripts/produce_takers.gd:85–91`), zapíše krok do historie Zpět. Pokud hráč udělá tah a postavička ho pak následuje, Zpět vrátí bednu, ne hráčův tah. K rozhodnutí: jestli kroky postaviček do Zpět patří.
-4. **Simulace `Village` — replay seedu 2026:** deterministická odchylka `replay_divergence` na kroku 12 (`walkway_add`, dotyk, po `road_branch` na kroku 11), zatímco seedy 101 a 731 i zpětně kompatibilní replay ze `707e150` procházejí bez odchylky. Došetřit příčinu rozdílů u dotykového vstupu v replayi.
+1. **P3 (návrh) — Zpět po krocích postaviček:** postavička, která sebere bednu (`scripts/produce_takers.gd:85–91`), zapíše krok do historie Zpět. Pokud hráč udělá tah a postavička ho pak následuje, Zpět vrátí bednu, ne hráčův tah. K rozhodnutí: jestli kroky postaviček do Zpět patří. Stejný jev brání v `aids_midwalk_infra_move` vrátit smazaný chodník přes Zpět po chůzi, proto tam dítě chodník položí znovu tahem.
+2. **Simulace `Village` — replay seedu 2026:** deterministická odchylka `replay_divergence` na kroku 12 (`walkway_add`, dotyk, po `road_branch` na kroku 11), zatímco seedy 101 a 731 i zpětně kompatibilní replay ze `707e150` procházejí bez odchylky. Došetřit příčinu rozdílů u dotykového vstupu v replayi.
 
 ## Výkon a měření
 

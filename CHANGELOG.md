@@ -12,6 +12,9 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 - Mřížka a Magnet se nabízejí i u zahrad, hřišť a lamp. Rukou přenesená zahrada, hřiště nebo lampa se přichytí stejně jako domek.
 - Kreslení silnic ve světě s mosty reaguje svižněji při volném tahu i s Mřížkou.
 - Menu prostředí už pod volbou světla nemá zbytečný prázdný prostor.
+- Domek, zahrada nebo hřiště položené Magnetem přímo u chodníku podél silnice dostanou svůj krátký chodníček od vchodu.
+- Když smažeš chodník pod jdoucí postavičkou, zastaví se u mezery a nepřejde ji.
+- Zpět po přidání domku už postavička nehledá domek, který mezitím zmizel.
 
 ## [0.28.0] – 2026-12-05
 

@@ -790,23 +790,12 @@ func _place_with_magnet(action: int, at: Vector2) -> Dictionary:
 	return {"feature": placed, "walkways": _world._walkways.paths.size() - walks_before}
 
 
-## A footpath branch that leaves the sidewalk at `x` and runs south into the yard. A house placed 65 px east of it snaps to
-## it, and its entrance footpath starts at the door and ends on the branch, which lies beyond the 40 px of the sidewalk
-## that the entrance rule refuses (building_aids.gd `_entrance_clear`).
-func _branch(x: float) -> void:
-	_tool(Action.WALKWAY)
-	_stroke([Vector2(x, 392), Vector2(x, 560)])
-
-
-## A street: a road with a footpath on its south side, a branch into the yard for the house, and a playground beside an
-## east-west branch that runs from the sidewalk into the yard (see `_branch` for the house).
+## A street: a road with a footpath on its south side, and a house and a playground placed by Magnet right beside that
+## footpath. Each of them lays its own footpath from its entrance to the sidewalk.
 func _street(road: Array, house_at: Vector2, park_at: Vector2) -> Dictionary:
 	var laid: int = await _lay_street(road, 1)
-	await _branch(house_at.x - 65.0)
 	var house: Dictionary = await _place_with_magnet(Action.COTTAGE, house_at)
-	_tool(Action.WALKWAY)
-	_stroke([Vector2(park_at.x - 80.0, 392), Vector2(park_at.x - 80.0, 445), Vector2(park_at.x + 80.0, 445)])
-	var park: Dictionary = await _place_with_magnet(Action.PLAYGROUND, Vector2(park_at.x, 500))
+	var park: Dictionary = await _place_with_magnet(Action.PLAYGROUND, park_at)
 	return {"laid": laid, "house": house.feature, "house_walks": house.walkways, "park": park.feature, "park_walks": park.walkways}
 
 
@@ -862,7 +851,6 @@ func _aids_house_to_stop() -> void:
 	_mouse(false, _screen(Vector2(300, 363)))
 	_check(not _world._cars.is_empty() and _world._cars[0].kind == "bus", "A bus stands on the road")
 	steps.append("Dvě autobusové zastávky u chodníku a autobus na silnici")
-	await _branch(520.0)
 	var placed: Dictionary = await _place_with_magnet(Action.COTTAGE, Vector2(585, 480))
 	var house = placed.feature
 	_check(house != null and house.is_house(), "The house is placed beside the footpath")
@@ -1005,23 +993,32 @@ func _aids_midwalk_infra_move() -> void:
 	_stroke([Vector2(cut.x, 360), Vector2(cut.x, 420)])
 	_check(_walkway_points() < points_before, "Erasing removes part of the footpath during the walk")
 	_check(child in _figures() and child.get_parent() != null, "The figure is not lost when its footpath is erased")
-	steps.append("Chodník pod postavičkou smazán Gumou za chůze: postavička zůstala na světě")
-	# Undo at once, before any other step of the world can lie on top of the erase in the history.
-	_control_tap(Action.UNDO, true)
-	await process_frame
-	_check(_walkway_points() == points_before, "Undo puts the footpath back in one step")
-	steps.append("Zpět hned po smazání vrátil chodník (%d bodů)" % _walkway_points())
+	# The figure may not walk on along the footpath line past the middle of the erased gap. Its reroute leaves the
+	# footpath at the gap's edge and reaches the playground over the yard, which is the approach the game allows there.
+	var crossed_gap := false
+	for i in 16:
+		await _simulate(0.5)
+		var at: Vector2 = child.global_position
+		if at.x > cut.x and absf(at.y - 400.0) <= 8.0: crossed_gap = true
+	_check(not crossed_gap, "A figure whose footpath is erased under it does not walk on along the erased gap")
+	_check(child in _figures() and child.get_parent() != null, "The figure is still in the world after the erase")
+	steps.append("Chodník pod postavičkou smazán Gumou za chůze: postavička mezeru nepřešla=%s" % str(not crossed_gap))
 	var on_park := false
 	for i in 160:
 		await _simulate(0.5)
 		if child.get_parent() == park and not child.play_slot.is_empty():
 			on_park = true
 			break
-	_check(child in _figures(), "After Undo the figure is still in the world")
-	steps.append("Undo obnovil chodník; postavička dál k hřišti: dorazila=%s" % str(on_park))
+	_check(on_park, "The figure goes on around the erased gap to the playground")
+	steps.append("Postavička po smazání dál k hřišti: dorazila=%s" % str(on_park))
 	if not on_park:
 		_story_end(story, steps)
 		return
+	# The child lays the footpath across the gap again with a new stroke (Undo would also undo the figure's own steps).
+	_tool(Action.WALKWAY)
+	_stroke([Vector2(cut.x - 90.0, 400.0), Vector2(cut.x + 90.0, 400.0)])
+	_check(not _world._walkways.route(Vector2(cut.x - 60.0, 400.0), Vector2(cut.x + 60.0, 400.0), 8.0, 8.0).is_empty(), "The footpath joins both sides of the erased gap again")
+	steps.append("Chodník přes místo mezery položen znovu tahem")
 	# Back home: the child carries the house by Hand while the figure walks to it.
 	var home_wish := false
 	for i in 240:
@@ -1033,7 +1030,7 @@ func _aids_midwalk_infra_move() -> void:
 	var house_before: Vector2 = house.position
 	_tool(Action.HAND)
 	await _simulate(1.0)
-	_stroke([house.position, house.position + Vector2(0, 80)])
+	_stroke([house.position, house.position + Vector2(80, 0)])
 	await _simulate(1.0)
 	_check(_world._features.has(house), "The house is still in the world after the Hand move")
 	_check(house.position.distance_to(house_before) > 60.0, "The Hand carries the house along the footpath (%.0f px)" % house.position.distance_to(house_before))

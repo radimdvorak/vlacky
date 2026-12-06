@@ -194,11 +194,13 @@ static func apply(world, state: Dictionary) -> void:
 		item.journey_wish = record.get("journey", "")
 		# After the place is known, so that the time it played survives.
 		item.play_time = maxf(0.0, float(record.get("play_time", 0.0)))
+		# A figure without a house or a goal in the restored state drops the link it has now: the old object may be gone.
 		var home_index := int(record.get("home", -1))
-		if home_index >= 0 and home_index < world._features.size(): item.home = world._features[home_index]
+		item.home = world._features[home_index] if home_index >= 0 and home_index < world._features.size() else null
 		var trip := int(record.get("trip", -1))
-		if trip >= 0 and trip < world._all_stations().size(): item.trip_to = world._all_stations()[trip]
 		var trip_stop := int(record.get("trip_stop", -1))
+		item.trip_to = null
+		if trip >= 0 and trip < world._all_stations().size(): item.trip_to = world._all_stations()[trip]
 		if trip_stop >= 0 and trip_stop < world._features.size(): item.trip_to = world._features[trip_stop]
 		item.show()
 		if item.inside(): item.hide()

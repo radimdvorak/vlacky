@@ -485,10 +485,12 @@ static func _gate_walkway_point(world, preview: Node2D) -> Vector2:
 	return point if (point - front).dot(forward) > 0.0 else Vector2.INF
 
 
-## Water, roads, rails and other buildings stay clear of a new entrance footpath.
+## Water, roads, rails and other buildings stay clear of a new entrance footpath. Its end is already a footpath
+## (a footpath beside a road lies OFFSET 40 px from the road's axis), so there only the road surface itself must stay clear.
 static func _entrance_clear(world, start: Vector2, end: Vector2) -> bool:
 	var mid := start.lerp(end, 0.5)
-	for point in [start, mid, end]:
+	if world._streams.near_water(end, 6.0) or world._roads.near_road(end, 0.0): return false
+	for point in [start, mid]:
 		if world._streams.near_water(point, 6.0) or world._roads.near_road(point, Walkways.WIDTH * 0.5): return false
 	var axis := end - start
 	var turn := -axis.angle()

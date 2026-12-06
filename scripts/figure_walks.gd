@@ -568,9 +568,10 @@ func resume_all() -> void:
 		_set_off(item, spot, route)
 
 
-## A lake or another water edit changed the walk graph under active routes. Every
-## walker gets a fresh route; one that would have to step into water stops where
-## it stands instead of finishing the old route.
+## A lake, another water edit or an erased footpath changed the walk graph under active routes. Every
+## walker gets a fresh route; one that would have to step into water stops where it stands instead of finishing
+## the old route. A walker starts its new route only from a footpath within REACH_START (not from a farther one across
+## the grass), so an erased gap is not stepped over; without such a footpath it stops.
 func reroute_all() -> void:
 	if _walkers.is_empty(): return
 	var active := _walkers.duplicate()
@@ -583,7 +584,7 @@ func reroute_all() -> void:
 		if spot.is_empty() or world._walkways == null:
 			_halt(item)
 			continue
-		var route: PackedVector2Array = world._walkways.route(item.global_position, spot.get("approach", spot.point), REACH_APPROACH, _reach_goal(spot), _approach_clear.bind(item, goal.node))
+		var route: PackedVector2Array = world._walkways.route(item.global_position, spot.get("approach", spot.point), REACH_START, _reach_goal(spot), _approach_clear.bind(item, goal.node))
 		if route.is_empty() or not _approach_clear(route[route.size() - 1], spot.get("approach", spot.point), item, goal.node):
 			_halt(item)
 			continue

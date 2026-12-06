@@ -856,6 +856,28 @@ func _entrance_walkways() -> void:
 	_world._clear_press()
 	_check(_world._features.is_empty() and _world._walkways.paths.size() == 1, "A cancelled placement lays no footpath")
 
+	# A house and a playground placed by Magnet right beside the footpath of a road (40 px from its axis) lay their own
+	# entrance footpaths: the footpath beside the road is not refused as an obstacle of the entrance.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.grid_enabled = true
+	_world._toolbar.magnet_enabled = true
+	_world._toolbar.sidewalk_mode = 1
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_mouse(true, _screen(Vector2(200, 350)))
+	_motion(_screen(Vector2(650, 350)))
+	_motion(_screen(Vector2(1100, 350)))
+	_mouse(false, _screen(Vector2(1100, 350)))
+	var sidewalk_count: int = _world._walkways.paths.size()
+	_check(sidewalk_count == 1, "The road lays its footpath beside it")
+	_drag_place(Action.COTTAGE, Vector2(430, 470))
+	var cottage: Node2D = _world._features[-1] if not _world._features.is_empty() else null
+	_check(cottage != null and cottage.is_house() and _world._walkways.paths.size() == sidewalk_count + 1 and not Main.BuildingAids.own_entrance_paths(_world, cottage).is_empty(), "A house by Magnet beside the road's footpath lays its own entrance footpath")
+	_drag_place(Action.PLAYGROUND, Vector2(860, 470))
+	var roadside_yard: Node2D = _world._features[-1] if _world._features.size() == 2 else null
+	_check(roadside_yard != null and roadside_yard.kind == "playground" and _world._walkways.paths.size() == sidewalk_count + 2 and not Main.BuildingAids.own_entrance_paths(_world, roadside_yard).is_empty(), "A playground by Magnet beside the road's footpath lays its own entrance footpath")
+
 
 ## A house carried by Hand takes its entrance footpath along: the old short one goes, the new one comes with the move.
 func _hand_entrance_walkways() -> void:

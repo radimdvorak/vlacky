@@ -64,7 +64,7 @@ func _run() -> void:
 	var scenarios := [_shared_world_state, _directional_driving, _multiple_stations, _station_departure_modes,
 		_station_sizes, _consists_and_people, _characters_and_menu, _landscape_painting,
 		_landscape_clearance_index, _streams_and_bridges, _manual_road_bridges, _generated_world, _lake_building, _roads_and_junctions, _road_crossings, _road_protection,
-		_personal_cars, _buses_and_stops, _bus_terminals, _gardens, _boats, _playgrounds, _house_doors, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields, _pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _walkways, _walkway_anchors, _walkway_geometry, _walkway_graph_regressions, _walkway_limits, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips, _transit_journeys, _walking_figures, _play_waits_for_footpath_home, _walking_arrival_safety, _walk_saved, _produce_takers, _platform_to_garden, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking, _tangent_loop_junction_traffic, _world_upload, _bus_traffic, _car_traffic, _slow_frame_traffic, _traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _parallel_road_traffic, _car_route_choices, _car_editing, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions, _crossing_cache_regressions, _building_under_vehicles, _hand_mode, _selection_timeout, _hand_carry_camera,
+		_personal_cars, _buses_and_stops, _bus_terminals, _gardens, _boats, _playgrounds, _house_doors, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields, _pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _walkways, _walkway_anchors, _walkway_geometry, _walkway_graph_regressions, _walkway_limits, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips, _transit_journeys, _walking_figures, _play_waits_for_footpath_home, _walking_arrival_safety, _undo_home_link, _walk_saved,_produce_takers, _platform_to_garden, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking, _tangent_loop_junction_traffic, _world_upload, _bus_traffic, _car_traffic, _slow_frame_traffic, _traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _parallel_road_traffic, _car_route_choices, _car_editing, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions, _crossing_cache_regressions, _building_under_vehicles, _hand_mode, _selection_timeout, _hand_carry_camera,
 		_traffic_broadphase, _sound_and_music, _music_catalog, _seasonal_music, _music_playlists, _music_transitions, _music_loader, _music_widget, _audio_settings_panel, _audio_panel_narrow, _menu_touch_scroll, _environment_and_appearance, _structures_and_houses,
 		_rotating_houses, _rock_clusters, _tunnel_resize_input, _train_in_hand, _train_transfer_safety, _train_capacity, _switch_motion_refresh, _short_network_approach,
 		_pause_play, _switch_join_undo, _branch_network, _living_world, _traffic_regressions, _world_reset]
@@ -3919,6 +3919,24 @@ func _walking_arrival_safety() -> void:
 	_check(person.get_parent() == _world._cargo_layer and houses[1].resident() == null and person.global_position.distance_to(houses[0].door_global()) < 50, "A figure blocked at its own door stays there and does not appear in another house")
 
 
+## Undo of a house that a figure has taken for its home: the figure lets go of it, since the restored state had no home.
+func _undo_home_link() -> void:
+	await _fresh()
+	_tool(Action.PERSON)
+	_stroke([Vector2(900, 600)])
+	var person = _world._cargo[-1]
+	_tool(Action.COTTAGE)
+	_stroke([Vector2(320, 300)])
+	var house = _world._features[-1]
+	person.global_position = house.exit_global()
+	_world._refresh_wishes()
+	_check(person.home == house, "A figure at the door of a new house takes it for its home")
+	_control_tap(Action.UNDO, true)
+	await process_frame
+	_check(_world._features.is_empty(), "Undo takes the new house away")
+	_check(person.home == null, "After Undo the figure does not keep the house it took for home")
+
+
 func _walk_saved() -> void:
 	await _fresh()
 	_tool(Action.PLAYGROUND)
@@ -5244,6 +5262,25 @@ func _walkway_lake_guard() -> void:
 	_world._cancel_interaction()
 	_check(_world._streams.lakes.size() == 1, "Cancelling the water eraser restores the erased lake")
 	_check(cancelled_walker.walk_goal.is_empty() and not cancelled_walker.is_moving(), "Cancelling the water eraser reroutes the figure away from the restored water")
+	# Erasing the footpath under a walking figure: the figure stops at the gap and does not walk across the erased place
+	# over the grass (the far footpath lies 136 px away, beyond REACH_START).
+	await _fresh()
+	_tool(Action.PLAYGROUND)
+	_stroke([Vector2(900, 400)])
+	var erased_walker := Main.Cargo.new()
+	erased_walker.character_kind = "person"
+	_world._cargo_layer.add_child(erased_walker)
+	erased_walker.place(_world._cargo_layer, Vector2(480, 400), false)
+	_world._cargo.append(erased_walker)
+	erased_walker.wish = "playground"
+	_world._walkways.replace([PackedVector2Array([Vector2(300, 400), Vector2(900, 400)])])
+	var erase_walks = _world._walks
+	erase_walks.set_process(false)
+	_check(erase_walks.start(erased_walker), "The figure sets off along the footpath before it is erased")
+	_tool(Action.WALKWAY_ERASE)
+	_stroke([Vector2(600, 360), Vector2(600, 440)])
+	_check(_world._walkways.paths.size() == 2, "The eraser cuts the footpath in two")
+	_check(erased_walker.walk_goal.is_empty() and not erased_walker.is_moving(), "Erasing the footpath under a walking figure stops it at the gap")
 
 
 ## P1: an old saved world with a 100-million-unit stroke must find its crossings
