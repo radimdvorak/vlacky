@@ -5,6 +5,10 @@ const Icons := preload("res://scripts/ui/icons.gd")
 const CarArt := preload("res://scripts/road_car_art.gd")
 const BusArt := preload("res://scripts/bus_art.gd")
 const BoatArt := preload("res://scripts/boat_art.gd")
+const CharacterArt := preload("res://scripts/character_art.gd")
+## Vehicles the picker offers; every other non-crate payload is a figure.
+const VEHICLE_KINDS := ["car", "bus", "locomotive", "boat", "wagon"]
+const FIGURE_NAMES := {"person": "Postavička", "cat": "Kočka", "dog": "Pes", "turtle": "Želva", "deer": "Srna", "rabbit": "Králík", "snowman": "Sněhošlápek"}
 signal toggle_requested
 signal selected(vehicle_id: int)
 signal opened_changed(value: bool)
@@ -41,7 +45,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visibility_layer = 2
 	_selector.dropdown = true
-	_selector.tooltip_text = "Vybrat vozidlo"
+	_selector.tooltip_text = "Vybrat, koho sledovat"
 	_selector.pressed.connect(func(): toggle_requested.emit())
 	add_child(_selector)
 	_drive.icon_name = "play"
@@ -58,7 +62,7 @@ func _ready() -> void:
 	var header := HBoxContainer.new()
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(header)
-	_title.text = "Vybrat kabinu"
+	_title.text = "Vybrat, koho sledovat"
 	_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_title.visibility_layer = 2
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -85,9 +89,18 @@ func _ready() -> void:
 
 
 func sync(poses: Array, subject: int, dark_theme: bool) -> void:
-	var choices := poses.filter(func(pose): return pose.kind in ["car", "bus", "locomotive", "boat"])
+	var vehicles := poses.filter(func(pose): return pose.kind in ["car", "bus", "locomotive", "boat"])
 	var rank := {"car": 0, "bus": 1, "locomotive": 2, "boat": 3}
-	choices.sort_custom(func(a, b): return a.id < b.id if a.kind == b.kind else rank[a.kind] < rank[b.kind])
+	vehicles.sort_custom(func(a, b): return a.id < b.id if a.kind == b.kind else rank[a.kind] < rank[b.kind])
+	# Figures follow the vehicles and boats, grouped by kind so the row stays calm.
+	var figures := poses.filter(func(pose): return _is_figure(pose))
+	figures.sort_custom(func(a, b):
+		var a_rank: int = CharacterArt.KINDS.find(a.kind)
+		var b_rank: int = CharacterArt.KINDS.find(b.kind)
+		if a_rank < 0: a_rank = CharacterArt.KINDS.size()
+		if b_rank < 0: b_rank = CharacterArt.KINDS.size()
+		return a.id < b.id if a_rank == b_rank else a_rank < b_rank)
+	var choices: Array = vehicles + figures
 	var members: Array = []
 	for pose in choices: members.append([pose.id, pose.kind, pose.color])
 	if members == _members and subject == _subject and dark == dark_theme: return
@@ -103,11 +116,13 @@ func sync(poses: Array, subject: int, dark_theme: bool) -> void:
 			var button := ToyButton.new()
 			button.vehicle_kind = pose.kind
 			button.vehicle_color = pose.color
-			button.tooltip_text = {"car": "Auto", "bus": "Autobus", "locomotive": "Lokomotiva", "boat": "Plachetnice"}[pose.kind]
+			button.is_figure = _is_figure(pose)
+			button.tooltip_text = FIGURE_NAMES.get(pose.kind, "Postavička") if button.is_figure else {"car": "Auto", "bus": "Autobus", "locomotive": "Lokomotiva", "boat": "Plachetnice"}[pose.kind]
 			button.pressed.connect(_choose.bind(pose.id))
 			_grid.add_child(button)
 			_buttons[pose.id] = button
 	_selector.vehicle_kind = ""
+	_selector.is_figure = false
 	for pose in choices:
 		var button: ToyButton = _buttons[pose.id]
 		button.chosen = pose.id == subject
@@ -116,12 +131,17 @@ func sync(poses: Array, subject: int, dark_theme: bool) -> void:
 		if pose.id == subject:
 			_selector.vehicle_kind = pose.kind
 			_selector.vehicle_color = pose.color
+			_selector.is_figure = _is_figure(pose)
 	_selector.dark = dark
 	_selector.queue_redraw()
 	_plate.bg_color = Color("303d3d") if dark else Color("fff6df")
 	_title.add_theme_color_override("font_color", Color("dce5d2") if dark else Color("4d6343"))
 	if choices.is_empty(): close()
 	layout(_viewport_size, _anchor, _scale)
+
+
+static func _is_figure(pose) -> bool:
+	return not pose.kind.is_empty() and pose.kind != "crate" and not pose.kind in VEHICLE_KINDS
 
 
 func has_choices() -> bool:
@@ -288,6 +308,7 @@ class ToyButton extends Button:
 	var icon_name := ""
 	var vehicle_kind := ""
 	var vehicle_color := Color.WHITE
+	var is_figure := false
 	var chosen := false
 	var dark := false
 	var dropdown := false
@@ -314,6 +335,12 @@ class ToyButton extends Button:
 		draw_set_transform(center, 0, Vector2.ONE * unit)
 		if not icon_name.is_empty():
 			Icons.draw_icon(self, icon_name, Rect2(-18, -18, 36, 36), Color("dce5d2") if dark else Color("4d6343"))
+		elif is_figure:
+			draw_set_transform(center, 0, Vector2.ONE * unit)
+			if CharacterArt.KINDS.has(vehicle_kind):
+				CharacterArt.draw_character(self, vehicle_kind, vehicle_color)
+			else:
+				Icons.draw_icon(self, "view_cab", Rect2(-18, -18, 36, 36), Color("dce5d2") if dark else Color("4d6343"))
 		else:
 			match vehicle_kind:
 				"car":
