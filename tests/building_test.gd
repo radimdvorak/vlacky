@@ -712,6 +712,7 @@ func _run() -> void:
 	await _sidewalk_streams()
 	await _sidewalks_on_existing_roads()
 	await _ride_regressions()
+	await _grid_diagonals()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout
@@ -3144,6 +3145,10 @@ func _ride_regressions() -> void:
 	_check(snowmen.size() == 1, "Snowman places beside the existing road with Magnet")
 	if snowmen.size() == 1:
 		var snowman = snowmen[0]
+		for mode in [0, 1, 2]:
+			snowman.place_near(Vector2(505, 333), false, {}, mode)
+			var expected: Vector2 = _world._grid_point(Vector2(505, 333)) if mode > 0 else Vector2(505, 333)
+			_check(snowman.position.is_equal_approx(expected), "A snowman placed with grid mode %d sits at %s" % [mode, expected])
 		_world._toolbar.magnet_enabled = false
 		_world._toolbar.sidewalk_mode = 1
 		_world._select_tool(Action.ROAD)
@@ -3222,6 +3227,290 @@ func _distance_to_polyline(point: Vector2, points: PackedVector2Array) -> float:
 	for i in points.size() - 1:
 		best = minf(best, Geometry2D.get_closest_point_to_segment(point, points[i], points[i + 1]).distance_to(point))
 	return best
+
+
+## The finger's samples along a polyline of world points, one every `step` px.
+func _trace(points: Array, step := 15.0) -> void:
+	_mouse(true, _screen(points[0]))
+	var last: Vector2 = points[0]
+	for k in range(1, points.size()):
+		var target: Vector2 = points[k]
+		var count := maxi(1, int(last.distance_to(target) / step))
+		for i in range(1, count + 1): _motion(_screen(last.lerp(target, float(i) / count)))
+		last = target
+	_mouse(false, _screen(last))
+
+
+## Whether every segment of `points` runs in one of the eight grid directions.
+func _eight_ways(points: PackedVector2Array) -> bool:
+	for i in points.size() - 1:
+		var d := points[i + 1] - points[i]
+		if not (absf(d.x) < 0.5 or absf(d.y) < 0.5 or absf(absf(d.x) - absf(d.y)) < 0.5): return false
+	return true
+
+
+## Whether a smoothed road or footpath keeps to the grid polyline `ideal`: no point strays from it, and it passes the sides' quarter points.
+func _follows(path: PackedVector2Array, ideal: PackedVector2Array, tolerance: float) -> bool:
+	if path.size() < 2: return false
+	for point in path:
+		if _distance_to_polyline(point, ideal) > tolerance: return false
+	for i in ideal.size() - 1:
+		for t in [0.25, 0.5, 0.75]:
+			if _distance_to_polyline(ideal[i].lerp(ideal[i + 1], t), path) > tolerance: return false
+	return true
+
+
+## Whether every segment of `points` is a diagonal.
+func _has_diagonal(points: PackedVector2Array) -> bool:
+	for i in points.size() - 1:
+		var d := points[i + 1] - points[i]
+		if absf(d.x) > 1.0 and absf(absf(d.x) - absf(d.y)) < 0.5: return true
+	return false
+
+
+func _grid_mode_world(grid_mode: int, magnet := false, sidewalk := 0) -> void:
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.grid_mode = grid_mode
+	_world._toolbar.magnet_enabled = magnet
+	_world._toolbar.sidewalk_mode = sidewalk
+
+
+## How far a vehicle goes in `seconds` of the world's own traffic steps, the farthest it strays from `road` and the longest jump of one step.
+func _drive(vehicle, road: PackedVector2Array, seconds: float) -> Dictionary:
+	_world._traffic.set_process(false)
+	var travelled := 0.0
+	var stray := 0.0
+	var jump := 0.0
+	var last: Vector2 = vehicle.position
+	var visited: Array = []
+	for i in int(seconds * 30.0):
+		_world._traffic.step(1.0 / 30.0, _world._traffic.FINE_STEP)
+		jump = maxf(jump, last.distance_to(vehicle.position))
+		travelled += last.distance_to(vehicle.position)
+		last = vehicle.position
+		stray = maxf(stray, _distance_to_polyline(vehicle.position, road))
+		if i % 15 == 0: visited.append(vehicle.position)
+	_world._traffic.set_process(true)
+	return {"travelled": travelled, "stray": stray, "jump": jump, "visited": visited}
+
+
+## An eight-sided road: cardinal sides of one cell and diagonal sides of one cell in each axis.
+func _octagon(origin: Vector2) -> Array:
+	var step := 120.0
+	var offsets := [Vector2(0, 0), Vector2(1, 0), Vector2(2, 1), Vector2(2, 2), Vector2(1, 3), Vector2(0, 3), Vector2(-1, 2), Vector2(-1, 1), Vector2(0, 0)]
+	return offsets.map(func(offset): return origin + offset * step)
+
+
+func _grid_diagonals() -> void:
+	# The Grid button cycles off, right angles and 45°; each state has its own button picture and tooltip.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	var toolbar = _world._toolbar
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	var button = toolbar._buttons[Action.GRID_AID]
+	var states: Array = [[toolbar.grid_mode, button.selected, button.grid_mode, button.tooltip_text]]
+	var center := _button_center(Action.GRID_AID)
+	for i in 3:
+		_touch(0, true, center)
+		_touch(0, false, center)
+		states.append([toolbar.grid_mode, button.selected, button.grid_mode, button.tooltip_text])
+	_check(states == [[0, false, 0, "Mřížka"], [1, true, 1, "Mřížka (90°)"], [2, true, 2, "Mřížka (45°)"], [0, false, 0, "Mřížka"]], "Three taps cycle the Grid button through right angles, 45° and off: %s" % [states])
+	toolbar.grid_enabled = true
+	_check(toolbar.grid_mode == 1 and toolbar.grid_enabled, "The old on/off Grid flag still means right angles")
+	toolbar.grid_enabled = false
+	_check(toolbar.grid_mode == 0 and not toolbar.grid_enabled, "The old on/off Grid flag switches the aid off")
+	for action in [Action.FOREST_ROAD, Action.WALKWAY]:
+		_world._select_tool(action)
+		await process_frame
+		_check(button.is_visible_in_tree(), "The Grid button stays for tool %d" % action)
+
+	# A closed road of eight sides, drawn with 45° Grid, keeps its diagonals and is driven round by a car and a bus.
+	await _grid_mode_world(2)
+	var octagon := _octagon(Vector2(480, 240))
+	_world._select_tool(Action.ROAD)
+	_trace(octagon)
+	var ring: PackedVector2Array = _world._roads.paths[0] if _world._roads.paths.size() == 1 else PackedVector2Array()
+	_check(_world._roads.paths.size() == 1 and ring.size() >= 8 and ring[0].is_equal_approx(ring[-1]) and _follows(ring, PackedVector2Array(octagon), 25.0), "A 45° Grid octagon is one closed road that follows its cardinal and diagonal sides")
+	_check(not _world._roads.network.curves.is_empty() and _world._roads.preview.is_empty(), "The octagon is built into the road network")
+	for kind in [Action.CAR, Action.BUS]:
+		_world._select_tool(kind)
+		_world._place_car(Vector2(540, 240))
+		var vehicle = _world._cars[-1]
+		var run: Dictionary = _drive(vehicle, ring, 40.0)
+		_check(run.travelled > 300.0 and run.stray < 28.0 and run.jump < 12.0, "A %s drives the 45° octagon: travelled %.0f, strayed %.1f, longest step %.1f" % [vehicle.kind, run.travelled, run.stray, run.jump])
+		var through_diagonal: bool = run.visited.any(func(p): return absf(p.x - 660.0) < 40.0 and absf(p.y - 300.0) < 40.0)
+		_check(through_diagonal, "The %s goes round through a diagonal side" % vehicle.kind)
+		_world._cars.erase(vehicle)
+		vehicle.queue_free()
+
+	# The 2D grid lines thin out to every second one when zoomed out below 60%.
+	_check(Main.BuildingAids.grid_visual_spacing(120.0, 1.0) == 120.0 and Main.BuildingAids.grid_visual_spacing(120.0, 0.6) == 120.0, "The grid keeps its spacing at normal zoom")
+	_check(Main.BuildingAids.grid_visual_spacing(120.0, 0.59) == 240.0 and Main.BuildingAids.grid_visual_spacing(120.0, Main.MIN_ZOOM) == 240.0, "The grid doubles its spacing when zoomed out")
+
+	# Undo and Redo of that road, and a cancelled one.
+	var ring_paths: Array = _world._roads.paths.duplicate(true)
+	_world._undo_last_track()
+	_check(_world._roads.paths.is_empty(), "Undo removes the 45° road")
+	_world._redo_last_action()
+	_check(_world._roads.paths == ring_paths, "Redo brings the 45° road back exactly")
+	var snapshot: Dictionary = Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(snapshot), "A world with a 45° road validates for saving")
+	_world._select_tool(Action.ROAD)
+	_mouse(true, _screen(Vector2(120, 600)))
+	for i in range(1, 12): _motion(_screen(Vector2(120, 600) + Vector2(i * 15.0, -i * 15.0)))
+	var drawn_before_cancel: bool = not _world._roads.preview.is_empty()
+	_world._cancel_interaction()
+	_check(drawn_before_cancel and _world._roads.preview.is_empty() and _world._roads.paths == ring_paths, "A cancelled 45° stroke leaves the roads as they were")
+	await _grid_mode_world(0)
+	Main.WorldStore.restore(_world, snapshot)
+	_check(_world._roads.paths.size() == ring_paths.size() and _world._roads.paths[0].size() == ring_paths[0].size() and _world._roads.paths[0][2].distance_to(ring_paths[0][2]) < 0.01, "The saved 45° road restores with its exact points")
+
+	# Forest road and footpath take the diagonals too.
+	await _grid_mode_world(2)
+	_world._select_tool(Action.FOREST_ROAD)
+	_trace([Vector2(240, 240), Vector2(480, 240), Vector2(720, 480)])
+	var forest: PackedVector2Array = _world._roads.paths[0] if not _world._roads.paths.is_empty() else PackedVector2Array()
+	_check(not _world._roads.forest.is_empty() and _follows(forest, PackedVector2Array([Vector2(240, 240), Vector2(480, 240), Vector2(720, 480)]), 25.0) and forest[-1].distance_to(Vector2(720, 480)) < 1.0, "A 45° Grid forest road keeps its surface and its diagonal")
+	_world._select_tool(Action.WALKWAY)
+	_trace([Vector2(240, 480), Vector2(480, 480), Vector2(720, 240)])
+	var walk: PackedVector2Array = _world._walkways.paths[0] if not _world._walkways.paths.is_empty() else PackedVector2Array()
+	_check(_follows(walk, PackedVector2Array([Vector2(240, 480), Vector2(480, 480), Vector2(720, 240)]), 30.0), "A 45° Grid footpath follows its diagonal side")
+	# A right-angle stroke after it still turns at right angles.
+	await _grid_mode_world(1)
+	_world._select_tool(Action.ROAD)
+	_world._begin_interaction(0, Vector2(240, 240))
+	for i in range(1, 33): _world._update_road(Vector2(240, 240) + Vector2(i, i) * 15.0)
+	var squared: PackedVector2Array = _world._road_points.duplicate()
+	_world._cancel_interaction()
+	_check(squared.size() >= 3 and not _has_diagonal(squared) and _eight_ways(squared), "A right-angle Grid stroke never lays a diagonal side: %s" % [squared])
+
+	# The two Grid modes join: a right-angle road continues into a diagonal one at its free end.
+	await _grid_mode_world(1)
+	_world._select_tool(Action.ROAD)
+	_trace([Vector2(240, 360), Vector2(600, 360)])
+	_world._toolbar.grid_mode = 2
+	_trace([Vector2(600, 360), Vector2(780, 540)])
+	var joined: Array = _world._roads.paths
+	var total: int = _world._roads.network.curves.size()
+	var meets := false
+	for a in joined:
+		for b in joined:
+			if a != b and (a[-1].distance_to(b[0]) < 1.0 or a[0].distance_to(b[0]) < 1.0 or a[-1].distance_to(b[-1]) < 1.0): meets = true
+	_check(joined.size() >= 1 and total >= 1 and (meets or joined.size() == 1), "A 45° stroke joins the free end of a right-angle road")
+	_world._select_tool(Action.CAR)
+	_world._place_car(Vector2(300, 360))
+	var crossing_run: Dictionary = _drive(_world._cars[-1], joined[0], 30.0)
+	_check(crossing_run.travelled > 150.0 and crossing_run.jump < 12.0, "A car passes from the right-angle road onto the diagonal one without a jump: %s" % [crossing_run])
+
+	# Automatic footpaths follow a diagonal road, and a ride along an existing diagonal road lays them without touching the road.
+	await _grid_mode_world(2, false, 2)
+	_world._select_tool(Action.ROAD)
+	_trace([Vector2(240, 240), Vector2(480, 240), Vector2(720, 480)])
+	var street: PackedVector2Array = _world._roads.paths[0] if not _world._roads.paths.is_empty() else PackedVector2Array()
+	_check(_follows(street, PackedVector2Array([Vector2(240, 240), Vector2(480, 240), Vector2(720, 480)]), 25.0) and _world._walkways.paths.size() >= 2, "A 45° street gets footpaths on both sides: %s paths" % _world._walkways.paths.size())
+	var offsets_ok: bool = not _world._walkways.paths.is_empty()
+	var samples := 0
+	for path in _world._walkways.paths:
+		for point in path:
+			var gap := _distance_to_polyline(point, street)
+			# Rounded ends and junction corners may lie nearer or further; the body of the footpath keeps its 40 units.
+			if gap > 36.0 and gap < 44.0: samples += 1
+			elif gap < 20.0: offsets_ok = false
+	_check(offsets_ok and samples >= 6, "Footpaths keep their distance from a 45° street (%d samples)" % samples)
+	var street_paths: Array = _world._roads.paths.duplicate(true)
+	var walks_before: int = _world._walkways.paths.size()
+	_world._undo_last_track()
+	_check(_world._roads.paths.is_empty() and _world._walkways.paths.is_empty(), "Undo removes a 45° street with its footpaths together")
+	_world._redo_last_action()
+	_check(_world._roads.paths == street_paths and _world._walkways.paths.size() == walks_before, "Redo brings both back")
+
+	await _grid_mode_world(2, false, 2)
+	var diagonal := PackedVector2Array([Vector2(240, 120), Vector2(600, 480)])
+	_world._roads.replace([diagonal])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	var diagonal_before: Array = _world._roads.paths.duplicate(true)
+	var serial: int = _world._roads.network.serial
+	_trace([Vector2(300, 180), Vector2(540, 420)])
+	_check(_world._roads.paths == diagonal_before and _world._roads.network.serial == serial and _world._walkways.paths.size() >= 2, "Riding a diagonal road with 45° Grid lays its footpaths and leaves the road alone (%d footpaths)" % _world._walkways.paths.size())
+	# A hybrid stroke: along the diagonal road, then on as a new diagonal one.
+	await _grid_mode_world(2, false, 2)
+	_world._roads.replace([PackedVector2Array([Vector2(240, 120), Vector2(480, 360)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_trace([Vector2(300, 180), Vector2(480, 360), Vector2(600, 480)])
+	var hybrid_roads: int = _world._roads.paths.size()
+	var hybrid_ok: bool = hybrid_roads >= 1 and _world._roads.paths[0][-1].distance_to(Vector2(600, 480)) < 1.0
+	_check(hybrid_ok and _world._walkways.paths.size() >= 2, "A stroke along a diagonal road and on as a new one extends the road and lays footpaths for both (%d roads, %d footpaths)" % [hybrid_roads, _world._walkways.paths.size()])
+	_world._undo_last_track()
+	_check(_world._roads.paths.size() == 1 and _world._walkways.paths.is_empty(), "One Undo takes back the new piece and the footpaths of the hybrid stroke")
+
+	# Houses beside a 45° road with the magnet turn to it by an eighth of a turn; without it a new house stays square.
+	await _grid_mode_world(2, true)
+	_world._roads.replace([PackedVector2Array([Vector2(240, 240), Vector2(840, 840)])])
+	_world._select_tool(Action.COTTAGE)
+	_world._begin_feature(Vector2(600, 480))
+	var house: Node2D = _world._feature_preview
+	var eighth: float = absf(fposmod(house.rotation, PI * 0.5))
+	_check(_world._feature_valid and not _world._aid_magnet_snap.is_empty() and absf(eighth - PI * 0.25) < 0.01, "A house with Magnet turns square to a 45° road (turn %.3f, valid %s)" % [house.rotation, _world._feature_valid])
+	_world._finish_feature()
+	_check(_world._features.size() == 1 and absf(fposmod(_world._features[0].rotation, PI * 0.5) - PI * 0.25) < 0.01, "The placed house keeps its 45° turn")
+	_world._toolbar.magnet_enabled = false
+	_world._select_tool(Action.TOWNHOUSE)
+	_world._begin_feature(Vector2(1000, 400))
+	_check(_world._aid_feature_grid_mode == 2 and is_zero_approx(_world._aid_base_rotation) and _world._feature_preview.position == Vector2(960, 360), "Without Magnet a new house stays square on a grid node")
+	_world._cancel_feature()
+	_world._toolbar.grid_mode = 1
+	_world._select_tool(Action.TOWNHOUSE)
+	_world._begin_feature(Vector2(1000, 400))
+	_check(_world._aid_feature_grid_mode == 1, "A house keeps the right-angle mode it was pressed in")
+	_world._cancel_feature()
+
+	# A garden and a playground at a 45° footpath turn to it too, with the Magnet.
+	await _grid_mode_world(2, true)
+	_world._walkways.replace([PackedVector2Array([Vector2(240, 240), Vector2(840, 840)])])
+	await process_frame
+	for entry in [[Action.PLAYGROUND, Vector2(600, 480)], [Action.GARDEN, Vector2(330, 250)]]:
+		_world._select_tool(entry[0])
+		_world._begin_feature(entry[1])
+		var plot: Node2D = _world._feature_preview
+		_check(_world._feature_valid and not _world._aid_magnet_snap.is_empty() and absf(fposmod(plot.rotation, PI * 0.5) - PI * 0.25) < 0.01, "A %s with Magnet faces a 45° footpath (turn %.3f)" % [plot.kind, plot.rotation])
+		var entrance: PackedVector2Array = _world._aid_entrance_walkway.duplicate()
+		_check(entrance.size() == 2 and absf(fposmod((entrance[1] - entrance[0]).angle(), PI * 0.5) - PI * 0.25) < 0.1, "A %s on a 45° footpath gets its short entrance footpath, square to the route" % plot.kind)
+		_world._finish_feature()
+	_check(_world._features.size() == 2 and _world._walkways.paths.size() == 3, "Both plots were placed with their entrance footpaths (%d footpaths)" % _world._walkways.paths.size())
+
+	# A lamp row over the 45° grid runs along a diagonal, its lamps turned square to it; right-angle rows stay as they were.
+	await _grid_mode_world(2)
+	_world._select_tool(Action.LAMP)
+	_world._begin_feature(Vector2(480, 240))
+	_world._update_feature(Vector2(720, 480))
+	var diagonal_row: Array = _world._lamp_stroke.nodes if _world._lamp_stroke != null else []
+	_check(diagonal_row.size() == 3 and diagonal_row[1].position.is_equal_approx(Vector2(600, 360)) and diagonal_row[2].position.is_equal_approx(Vector2(720, 480)), "A 45° Grid lamp row runs along a diagonal one cell in each axis per lamp")
+	_check(diagonal_row.all(func(lamp): return absf(fposmod(lamp.rotation, PI * 0.5) - PI * 0.25) < 0.01), "Diagonal lamps are turned by eighths of a turn")
+	_world._update_feature(Vector2(840, 240))
+	var straight_row: Array = _world._lamp_stroke.nodes if _world._lamp_stroke != null else []
+	_check(straight_row.size() == 4 and straight_row.all(func(lamp): return is_zero_approx(lamp.rotation) and is_equal_approx(lamp.position.y, 240.0)), "A flat finger path makes a flat row with straight lamps")
+	_world._finish_feature()
+	await _grid_mode_world(1)
+	_world._select_tool(Action.LAMP)
+	_world._begin_feature(Vector2(480, 240))
+	_world._update_feature(Vector2(720, 480))
+	var square_row: Array = _world._lamp_stroke.nodes if _world._lamp_stroke != null else []
+	_check(square_row.size() == 3 and square_row.all(func(lamp): return is_zero_approx(lamp.rotation) and (is_equal_approx(lamp.position.x, 480.0) or is_equal_approx(lamp.position.y, 240.0))), "A right-angle lamp row still runs along one axis")
+	_world._cancel_feature()
+	# Lamps beside a 45° road with the Magnet.
+	await _grid_mode_world(2, true)
+	_world._roads.replace([PackedVector2Array([Vector2(240, 240), Vector2(840, 840)])])
+	_world._select_tool(Action.LAMP)
+	_world._begin_feature(Vector2(480, 520))
+	_world._update_feature(Vector2(600, 640))
+	var road_lamps: Array = _world._lamp_stroke.nodes if _world._lamp_stroke != null else []
+	var beside: bool = not road_lamps.is_empty()
+	for lamp in road_lamps: beside = beside and absf(_distance_to_polyline(lamp.position, PackedVector2Array([Vector2(240, 240), Vector2(840, 840)])) - 40.0) < 1.0
+	_check(beside and _world._feature_valid, "Magnet lamps stand beside a 45° road at the usual distance")
+	_world._cancel_feature()
 
 
 func _check(condition: bool, label: String) -> void:

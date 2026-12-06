@@ -1128,7 +1128,7 @@ func _building_aids_config_checks() -> void:
 	_touch(0, false, grid_btn)
 	_check(_world._toolbar.grid_enabled and not _world._toolbar.magnet_enabled and not FileAccess.file_exists(graphics + ".tmp"), "Toggling Grid saves immediately without leaving a temp file")
 	var cfg := ConfigFile.new()
-	_check(cfg.load(graphics) == OK and cfg.get_value("building_aids", "grid", false) == true and cfg.get_value("building_aids", "magnet", true) == false and cfg.get_value("graphics", "shadows_3d", true) == false and cfg.get_value("graphics", "performance_info", false) == true and cfg.get_value("graphics", "chase_camera", false) == true and cfg.get_value("other", "note", "") == "keep", "Saving building aids preserves all other sections and keys")
+	_check(cfg.load(graphics) == OK and cfg.get_value("building_aids", "grid", false) is int and cfg.get_value("building_aids", "grid", false) == 1 and cfg.get_value("building_aids", "magnet", true) == false and cfg.get_value("graphics", "shadows_3d", true) == false and cfg.get_value("graphics", "performance_info", false) == true and cfg.get_value("graphics", "chase_camera", false) == true and cfg.get_value("other", "note", "") == "keep", "Saving building aids preserves all other sections and keys")
 
 	# New persistent instance loads independent values (Grid on, Magnet off).
 	await _fresh_world(world_file, true, "", "", graphics)
@@ -1161,9 +1161,12 @@ func _building_aids_config_checks() -> void:
 	_write_text(graphics, "[graphics]\nshadows_3d=false\n[building_aids]\ngrid=true\nmagnet=\"yes\"\n")
 	await _fresh_world(world_file, true, "", "", graphics)
 	_check(_world._toolbar.grid_enabled and not _world._toolbar.magnet_enabled and not _world.shadows_3d, "Invalid Magnet value falls back to false while valid Grid and graphics settings stay intact")
-	_write_text(graphics, "[building_aids]\ngrid=1\nmagnet=0\n")
+	_write_text(graphics, "[building_aids]\ngrid=\"yes\"\nmagnet=0\n")
 	await _fresh_world(world_file, true, "", "", graphics)
-	_check(not _world._toolbar.grid_enabled and not _world._toolbar.magnet_enabled, "Non-boolean building aid values fall back to false")
+	_check(not _world._toolbar.grid_enabled and not _world._toolbar.magnet_enabled, "Invalid grid and non-boolean magnet values fall back to off")
+	_write_text(graphics, "[building_aids]\ngrid=2\n")
+	await _fresh_world(world_file, true, "", "", graphics)
+	_check(_world._toolbar.grid_mode == 2 and _world._toolbar.grid_enabled, "Restarting loads the 45° grid mode")
 
 	# Unwritable destination reports notice in the existing style.
 	_world.graphics_settings_path = _directory.path_join("missing/graphics.cfg")
@@ -1186,11 +1189,11 @@ func _building_aids_config_checks() -> void:
 
 	# A missing graphics.cfg is created by the first save; the start without it keeps aids off.
 	var missing := _directory.path_join("aids-missing-graphics.cfg")
-	_check(Main.GraphicsSettings.save_building_aids(missing, true, false) == OK and Main.GraphicsSettings.load_building_aids(missing) == {"grid": true, "magnet": false, "sidewalk": 0}, "Saving building aids creates a missing graphics.cfg")
+	_check(Main.GraphicsSettings.save_building_aids(missing, true, false) == OK and Main.GraphicsSettings.load_building_aids(missing) == {"grid": 1, "magnet": false, "sidewalk": 0}, "Saving building aids creates a missing graphics.cfg")
 	# The sidewalk aid is kept as 0, 1 or 2 beside the others; an older file without it reads as off and keeps its sections.
 	var sidewalk_file := _directory.path_join("aids-sidewalk.cfg")
 	_write_text(sidewalk_file, "[graphics]\nshadows_3d=false\n[building_aids]\ngrid=true\n")
-	_check(Main.GraphicsSettings.load_building_aids(sidewalk_file) == {"grid": true, "magnet": false, "sidewalk": 0}, "An older graphics.cfg without the sidewalk aid reads it as off")
+	_check(Main.GraphicsSettings.load_building_aids(sidewalk_file) == {"grid": 1, "magnet": false, "sidewalk": 0}, "An older graphics.cfg without the sidewalk aid reads it as off")
 	_check(Main.GraphicsSettings.save_building_aids(sidewalk_file, true, false, 2) == OK and Main.GraphicsSettings.load_building_aids(sidewalk_file).sidewalk == 2, "The sidewalk aid saves as both sides and reads back")
 	var sidewalk_config := ConfigFile.new()
 	sidewalk_config.load(sidewalk_file)
@@ -1198,11 +1201,24 @@ func _building_aids_config_checks() -> void:
 	_check(Main.GraphicsSettings.save_building_aids(sidewalk_file, true, false, 7) == OK and Main.GraphicsSettings.load_building_aids(sidewalk_file).sidewalk == 2, "An out-of-range sidewalk aid is clamped to both sides on save")
 	_write_text(sidewalk_file, "[building_aids]\nsidewalk=\"left\"\n")
 	_check(Main.GraphicsSettings.load_building_aids(sidewalk_file).sidewalk == 0, "A non-integer sidewalk aid falls back to off")
+	# The grid aid has three states: an older bool reads as 0 or 1, a number is clamped, anything else is off.
+	var grid_file := _directory.path_join("aids-grid-modes.cfg")
+	_write_text(grid_file, "[graphics]\nshadows_3d=false\n[building_aids]\ngrid=false\nmagnet=true\n")
+	_check(Main.GraphicsSettings.load_building_aids(grid_file) == {"grid": 0, "magnet": true, "sidewalk": 0}, "An older grid=false reads as off")
+	for case in [["true", 1], ["0", 0], ["1", 1], ["2", 2], ["7", 2], ["-3", 0], ["1.5", 0], ["\"2\"", 0], ["[1]", 0]]:
+		_write_text(grid_file, "[building_aids]\ngrid=%s\n" % case[0])
+		_check(Main.GraphicsSettings.load_building_aids(grid_file).grid == case[1], "Grid value %s reads as %d" % [case[0], case[1]])
+	_write_text(grid_file, "[graphics]\nshadows_3d=false\n[other]\nnote=\"keep\"\n")
+	for case in [[2, 2], [1, 1], [0, 0], [true, 1], [false, 0], [9, 2], [-4, 0]]:
+		_check(Main.GraphicsSettings.save_building_aids(grid_file, case[0], false, 1) == OK and Main.GraphicsSettings.load_building_aids(grid_file).grid == case[1], "Saving grid %s reads back as %d" % [case[0], case[1]])
+	var grid_config := ConfigFile.new()
+	grid_config.load(grid_file)
+	_check(grid_config.get_value("building_aids", "grid", null) is int and grid_config.get_value("graphics", "shadows_3d", null) == false and grid_config.get_value("other", "note", "") == "keep", "The grid mode is saved as an integer beside the other sections")
 	var no_file := _directory.path_join("aids-start-without-file.cfg")
 	await _fresh_world(world_file, true, "", "", no_file)
 	_check(not FileAccess.file_exists(no_file) and not _world._toolbar.grid_enabled and not _world._toolbar.magnet_enabled, "Start without graphics.cfg keeps building aids off and writes nothing")
 	_world._toolbar.activate(Action.GRID_AID)
-	_check(FileAccess.file_exists(no_file) and Main.GraphicsSettings.load_building_aids(no_file).grid, "First aid change after a start without graphics.cfg creates it")
+	_check(FileAccess.file_exists(no_file) and Main.GraphicsSettings.load_building_aids(no_file).grid == 1, "First aid change after a start without graphics.cfg creates it")
 
 	# With persistence_enabled=false, neither reads nor writes graphics_settings_path.
 	_write_text(graphics, "[building_aids]\ngrid=true\nmagnet=true\n")

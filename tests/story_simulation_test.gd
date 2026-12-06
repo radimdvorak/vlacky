@@ -75,6 +75,7 @@ func _run() -> void:
 	if only == "" or only == "aids_midwalk_infra_move": await _aids_midwalk_infra_move()
 	if only == "" or only == "aids_undo_save_story": await _aids_undo_save_story()
 	if only == "" or only == "aids_existing_road_sidewalk": await _aids_existing_road_sidewalk()
+	if only == "" or only == "aids_diagonal_street": await _aids_diagonal_street()
 	if only == "" or only == "soak": await _soak()
 	if is_instance_valid(_world):
 		for player in _world.find_children("*", "AudioStreamPlayer", true, false):
@@ -918,11 +919,17 @@ func _aid_tap(action: int) -> void:
 	await process_frame
 
 
-## Taps Grid or Magnet only when it is not already in the wanted state.
-func _aid_set(action: int, wanted: bool) -> void:
+## Taps Grid or Magnet only when it is not already in the wanted state. The Grid has three states (0 off, 1 right angles,
+## 2 with 45° diagonals); `true` means right angles and each tap moves it one on.
+func _aid_set(action: int, wanted) -> void:
 	var toolbar = _world._toolbar
-	var on: bool = toolbar.grid_enabled if action == Action.GRID_AID else toolbar.magnet_enabled
-	if on != wanted: await _aid_tap(action)
+	if action == Action.GRID_AID:
+		var mode: int = (1 if wanted else 0) if wanted is bool else int(wanted)
+		for i in 3:
+			if toolbar.grid_mode == mode: return
+			await _aid_tap(action)
+		return
+	if toolbar.magnet_enabled != wanted: await _aid_tap(action)
 
 
 ## Taps the footpath aid until it shows `mode`: 0 none, 1 on one side of the road, 2 on both sides.
@@ -945,9 +952,9 @@ func _story_end(story: Dictionary, steps: Array) -> void:
 
 
 ## Lays a road with the footpath aid on `mode` sides; returns how many footpaths the aid added.
-func _lay_street(points: Array, mode: int) -> int:
+func _lay_street(points: Array, mode: int, grid := 1) -> int:
 	_tool(Action.ROAD)
-	await _aid_set(Action.GRID_AID, true)
+	await _aid_set(Action.GRID_AID, grid)
 	await _sidewalk_set(mode)
 	var before: int = _world._walkways.paths.size()
 	_stroke(points)
@@ -956,9 +963,9 @@ func _lay_street(points: Array, mode: int) -> int:
 
 ## Places a house or a playground with Grid and Magnet on. Returns the feature (null when none was placed)
 ## and how many footpaths the placement added.
-func _place_with_magnet(action: int, at: Vector2) -> Dictionary:
+func _place_with_magnet(action: int, at: Vector2, grid := 1) -> Dictionary:
 	_tool(action)
-	await _aid_set(Action.GRID_AID, true)
+	await _aid_set(Action.GRID_AID, grid)
 	await _aid_set(Action.MAGNET_AID, true)
 	var features_before: int = _world._features.size()
 	var walks_before: int = _world._walkways.paths.size()
@@ -1060,6 +1067,78 @@ func _aids_house_to_stop() -> void:
 	_check(reached, "The figure walks the footpath network to a bus stop")
 	steps.append("Postavička od domu přes chodník až na zastávku: dorazila=%s, po chodnících=%s" % [str(reached), str(not off_way)])
 	_story_end(story, steps)
+
+
+## The Grid with 45° diagonals: a street with a diagonal stretch and footpaths on both sides, a house set beside its footpath
+## with the Magnet, a bus on the road and a figure that walks from the door along the diagonal footpath to a bus stop.
+func _aids_diagonal_street() -> void:
+	await _fresh()
+	var story := _story_begin("aids_diagonal_street")
+	var steps: Array = []
+	var laid: int = await _lay_street([Vector2(200, 240), Vector2(480, 240), Vector2(720, 480)], 2, 2)
+	_check(_world._toolbar.grid_mode == 2, "The Grid button shows the 45° state")
+	var road: PackedVector2Array = _world._roads.paths[0] if _world._roads.paths.size() == 1 else PackedVector2Array()
+	var follows_diagonal := false
+	for point in road:
+		if point.distance_to(Vector2(600, 360)) < 14.0: follows_diagonal = true
+	_check(follows_diagonal and laid >= 2, "The street runs along its diagonal and gets footpaths on both sides (%d)" % laid)
+	steps.append("Mřížka 45° a Chodník na obou stranách: ulice s úhlopříčkou dostala %d úsek(y) chodníku" % laid)
+	for x in [330.0, 430.0]:
+		_control_tap(Action.ROADS, true)
+		await process_frame
+		_control_tap(Action.BUS_STOP, true)
+		_stroke([Vector2(x, 300)])
+	var stops: Array = _world._features.filter(func(feature): return feature.kind == "bus_stop")
+	_check(stops.size() == 2, "Two bus stops stand by the footpath")
+	_tool(Action.BUS)
+	_mouse(true, _screen(Vector2(260, 253)))
+	_mouse(false, _screen(Vector2(260, 253)))
+	_check(not _world._cars.is_empty() and _world._cars[0].kind == "bus", "A bus stands on the road")
+	var placed: Dictionary = await _place_with_magnet(Action.COTTAGE, Vector2(520, 410), 2)
+	var house = placed.feature
+	_check(house != null and house.is_house() and placed.walkways == 1, "The house is placed beside the diagonal footpath with its entrance footpath (%d)" % placed.walkways)
+	var turned: float = absf(fposmod(house.rotation, PI * 0.5) - PI * 0.25) if house != null else 1.0
+	_check(turned < 0.05, "The house stands square to the diagonal street (turn %.3f)" % [house.rotation if house != null else 0.0])
+	steps.append("Magnet u úhlopříčné ulice: dům natočený o 45° s vlastním přístupovým chodníčkem")
+	var bus = _world._cars[0]
+	var covered := 0.0
+	var last: Vector2 = bus.position
+	var passed_diagonal := false
+	var off_road := 0.0
+	for i in 160:
+		await _simulate(0.5)
+		covered += last.distance_to(bus.position)
+		last = bus.position
+		if bus.position.distance_to(Vector2(600, 360)) < 60.0: passed_diagonal = true
+		off_road = maxf(off_road, _distance_to_path(bus.position, road))
+	_check(covered > 400.0 and off_road < 30.0 and passed_diagonal, "The bus drives along the street and through its diagonal (%.0f px, %.1f px off the road, diagonal %s)" % [covered, off_road, str(passed_diagonal)])
+	steps.append("Autobus ujel %.0f px po ulici, od osy nejvýš %.1f px, úhlopříčkou projel=%s" % [covered, off_road, str(passed_diagonal)])
+	if house != null:
+		var door: Vector2 = house.door_global()
+		var child = _new_figure(door)
+		var reached := false
+		var off_way := false
+		for i in 200:
+			await _simulate(0.5)
+			if child.is_moving():
+				var far := true
+				for stop in stops:
+					if child.global_position.distance_to(stop.global_position) <= 160.0: far = false
+				if far and not _on_way(child.global_position): off_way = true
+			var parent = child.get_parent()
+			if stops.has(parent) or parent is Main.RoadCar.Seat:
+				reached = true
+				break
+		_check(reached and not off_way, "The figure walks the diagonal footpath from its door to a bus stop (%s, %s)" % [str(reached), str(not off_way)])
+		steps.append("Postavička od domu po úhlopříčném chodníku na zastávku: dorazila=%s, po chodnících=%s" % [str(reached), str(not off_way)])
+	_story_end(story, steps)
+
+
+## The distance of a point from a path.
+func _distance_to_path(point: Vector2, path: PackedVector2Array) -> float:
+	var best := INF
+	for i in path.size() - 1: best = minf(best, point.distance_to(Geometry2D.get_closest_point_to_segment(point, path[i], path[i + 1])))
+	return best
 
 
 ## A stream crosses the street. The road and its footpath cross it on bridges, and the footpath gets a footbridge over the

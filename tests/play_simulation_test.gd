@@ -329,14 +329,14 @@ func _probe_gesture(kind: String, action: int, points: Array, aids := {}) -> Dic
 func _apply_initial_aids() -> void:
 	var initial: Dictionary = _replay.get("initial_aids", {}) if not _replay.is_empty() else {}
 	var toolbar = _world._toolbar
-	toolbar.grid_enabled = bool(initial.get("grid", false))
+	toolbar.grid_mode = Gesture.grid_mode(initial.get("grid", 0))
 	toolbar.magnet_enabled = bool(initial.get("magnet", false))
 	toolbar.sidewalk_mode = int(initial.get("sidewalk", 0))
 
 
 func _aids_state() -> Dictionary:
 	var toolbar = _world._toolbar
-	return {"grid": bool(toolbar.grid_enabled), "magnet": bool(toolbar.magnet_enabled), "sidewalk": int(toolbar.sidewalk_mode)}
+	return {"grid": int(toolbar.grid_mode), "magnet": bool(toolbar.magnet_enabled), "sidewalk": int(toolbar.sidewalk_mode)}
 
 
 ## The aid state as the report and the replay name it, e.g. "grid=1,magnet=0,sidewalk=2".
@@ -789,7 +789,7 @@ func _save_reload() -> Array:
 	Main.WorldStore.restore(_world, document)
 	# Calendar month and toolbar aids are not part of world.json: restore them so replays stay deterministic.
 	_world.set_calendar_month(int(_trace.get("calendar_month", 0)))
-	_world._toolbar.grid_enabled = bool(saved_aids.grid)
+	_world._toolbar.grid_mode = Gesture.grid_mode(saved_aids.grid)
 	_world._toolbar.magnet_enabled = bool(saved_aids.magnet)
 	_world._toolbar.sidewalk_mode = int(saved_aids.sidewalk)
 	issues.append_array(_resume_vehicles(moving))
