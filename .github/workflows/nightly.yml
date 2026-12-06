@@ -3,8 +3,8 @@ name: Noční simulace
 # Exploratory simulations separate from tests.yml so new findings do not block unrelated PRs.
 on:
   schedule:
-    # 03:17 UTC (04:17 CET / 05:17 CEST); off the top of the hour to avoid GitHub Actions cron drops.
-    - cron: '17 3 * * *'
+    # 22:37 UTC (23:37 CET / 00:37 CEST); outside the 00:00-04:00 UTC peak to avoid GitHub Actions cron drops.
+    - cron: '37 22 * * *'
   workflow_dispatch:
     inputs:
       profile:
