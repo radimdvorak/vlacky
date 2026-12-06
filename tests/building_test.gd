@@ -2866,6 +2866,14 @@ func _ride_regressions() -> void:
 	var on_east: Array = turn.ridden.filter(func(run): return run.road == 0)
 	var on_branch: Array = turn.ridden.filter(func(run): return run.road == 1)
 	_check(on_east.size() == 1 and on_east[0].junction_end and absf(on_east[0].end_offset - 300.0) < 0.5 and on_branch.size() == 1 and on_branch[0].junction_start and absf(on_branch[0].start_offset) < 0.5, "A ride that turns onto the branch meets the junction at its node on both roads")
+	# A ride that turns back short of the junction on its own road never runs on to the junction node, out and back.
+	var turn_back: Dictionary = _world._roads.plan_stroke(PackedVector2Array([Vector2(300, 300), Vector2(453, 300), Vector2(350, 300)]), {}, {}, false)
+	var reaches_junction := false
+	var flagged := false
+	for run in turn_back.ridden:
+		flagged = flagged or run.junction_start or run.junction_end
+		for point in run.points: reaches_junction = reaches_junction or point.x > 453.5
+	_check(turn_back.ridden.size() == 2 and not reaches_junction and not flagged, "A ride that turns back short of a junction on its own road ends at its turn, not at the junction node")
 
 	# A ride that turns back along its own road is two runs, one per direction; each run's points match its offsets.
 	_world = await TestSupport.fresh_world(self, _world, true, true)
@@ -2912,6 +2920,65 @@ func _ride_regressions() -> void:
 	_mouse(false, _screen(Vector2(540, 540)))
 	_check(_world._roads.paths == diagonal_before, "Releasing a grid stroke along a slanted road leaves the road unchanged")
 
+	# On the grid a finger that walks back along the road it started on gives the road back: nothing is ridden where it no longer goes.
+	var row := PackedVector2Array([Vector2(0, 360), Vector2(1000, 360)])
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.grid_enabled = true
+	_world._toolbar.magnet_enabled = false
+	_world._toolbar.sidewalk_mode = 2
+	_world._roads.replace([row])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_grid_walk([240.0, 480.0, 240.0])
+	var walked_back: Dictionary = _world._road_plan(false)
+	_check(walked_back.pieces.is_empty() and walked_back.ridden.is_empty() and _world._walkways.preview_paths.is_empty(), "A grid stroke that walks back to its start rides nothing and previews no footpath")
+	_world._cancel_interaction()
+
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.grid_enabled = true
+	_world._toolbar.magnet_enabled = false
+	_world._toolbar.sidewalk_mode = 2
+	_world._roads.replace([row])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_grid_walk([240.0, 480.0, 360.0])
+	var part: Dictionary = _world._road_plan(false)
+	var furthest := -INF
+	for run in part.ridden:
+		for point in run.points: furthest = maxf(furthest, point.x)
+	_check(part.pieces.is_empty() and not part.ridden.is_empty() and furthest <= 360.5, "A grid stroke that walks back part way rides only as far as the road now ends")
+	_world._cancel_interaction()
+
+	# On the grid a stroke along a slanted road that then branches into free ground rides the road and lays the branch on the grid,
+	# never a staircase along the road.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.grid_enabled = true
+	_world._toolbar.magnet_enabled = false
+	_world._toolbar.sidewalk_mode = 2
+	var slant := PackedVector2Array([Vector2(240, 240), Vector2(720, 720)])
+	_world._roads.replace([slant])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_mouse(true, _screen(Vector2(300, 300)))
+	for step in range(1, 13): _motion(_screen(Vector2(300, 300).lerp(Vector2(540, 540), step / 12.0)))
+	for step in range(1, 13): _motion(_screen(Vector2(540, 540).lerp(Vector2(400, 600), step / 12.0)))
+	var hybrid: Dictionary = _world._road_plan(false)
+	var along_road := false
+	for piece in hybrid.pieces:
+		for point in piece.points:
+			if _distance_to_polyline(point, slant) < 6.0 and point.distance_to(Vector2(540, 540)) > 6.0: along_road = true
+	_check(not hybrid.ridden.is_empty() and not hybrid.pieces.is_empty() and not along_road, "A grid stroke that rides a slanted road and then branches keeps the road and lays its branch without running along the road")
+	_mouse(false, _screen(Vector2(400, 600)))
+	# The branch joins the road and may split it, so the check is on length: the road's own length plus the previewed branch, nothing laid twice.
+	var committed := 0.0
+	for path in _world._roads.paths: committed += _ride_length(path)
+	var added := 0.0
+	for piece in hybrid.pieces: added += _ride_length(piece.points)
+	_check(_world._roads.paths.size() >= 2 and absf(committed - (_ride_length(slant) + added)) < 2.0, "Releasing a grid stroke that rides a slanted road and branches keeps the road once and adds the branch")
+
 	# A press that only rides a road does not rebuild the network, and a car on that road keeps its speed.
 	_world = await TestSupport.fresh_world(self, _world, true, true)
 	_clear_network()
@@ -2952,6 +3019,16 @@ func _ride_regressions() -> void:
 func _offsets_match(run: Dictionary) -> bool:
 	var loop: float = _world._roads.loop_length(run.road)
 	return _arc_gap(_world._roads._road_arc(run.road, run.points[0]), run.start_offset, loop) < 1.0 and _arc_gap(_world._roads._road_arc(run.road, run.points[-1]), run.end_offset, loop) < 1.0
+
+
+## A finger walk along y = 360 through the x positions in `xs`, in steps of about 20 px; the press is at the first position.
+func _grid_walk(xs: Array) -> void:
+	_mouse(true, _screen(Vector2(xs[0], 360.0)))
+	for i in range(1, xs.size()):
+		var a: float = xs[i - 1]
+		var b: float = xs[i]
+		var steps := maxi(1, int(absf(b - a) / 20.0))
+		for step in range(1, steps + 1): _motion(_screen(Vector2(lerpf(a, b, float(step) / steps), 360.0)))
 
 
 func _arc_gap(a: float, b: float, loop: float) -> float:

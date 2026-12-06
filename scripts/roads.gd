@@ -513,8 +513,9 @@ func _ride_run(road: int, dense: PackedVector2Array, rides: Array, first: int, l
 	var junction_end := false
 	# Where the stroke leaves or joins another road at a junction, the stretch ends on the junction node and its footpath
 	# is joined round the corner to the footpath of that road (`junction_start` / `junction_end`). Not where the finger
-	# starts or stops on the road itself: a stroke that begins or ends short of a junction keeps its own end.
-	if first > 0:
+	# starts or stops on the road itself: a stroke that begins or ends short of a junction keeps its own end. Nor where it
+	# turns back along the same road: the next riding sample is that road again, so the junction is not reached.
+	if first > 0 and not _turns_back_on(road, dense, rides, first, -1):
 		var start_arc := _junction_arc(road, dense, pinned, first - 1, first)
 		if not is_nan(start_arc):
 			var back := _arc_step(start_arc, rides[first].arc, loop) * dir
@@ -522,7 +523,7 @@ func _ride_run(road: int, dense: PackedVector2Array, rides: Array, first: int, l
 				junction_start = true
 				start = _wrap_arc(start_arc, road)
 				length += back
-	if last_index < last:
+	if last_index < last and not _turns_back_on(road, dense, rides, last_index, 1):
 		var end_arc := _junction_arc(road, dense, pinned, last_index, last_index + 1)
 		if not is_nan(end_arc):
 			var ahead := _arc_step(rides[last_index].arc, end_arc, loop) * dir
@@ -544,6 +545,20 @@ func _ride_run(road: int, dense: PackedVector2Array, rides: Array, first: int, l
 	var points := _road_span(road, lower, length)
 	if dir < 0.0: points.reverse()
 	return {"points": points, "road": road, "start_offset": start, "end_offset": finish, "reverse": dir < 0.0, "junction_start": junction_start, "junction_end": junction_end}
+
+
+## Whether the stroke rides `road` again just beyond sample `index` (`step` -1 looks back, +1 ahead): the nearest riding sample
+## on the far side, skipping empty samples. Only a short empty gap (a finger's tip where the heading turns) may lie between; a
+## new piece of at least MIN_LENGTH between them, or a riding sample on another road or none, is not a turn back on `road`.
+func _turns_back_on(road: int, dense: PackedVector2Array, rides: Array, index: int, step: int) -> bool:
+	var span := PackedVector2Array([dense[index]])
+	var k := index + step
+	while k >= 0 and k < dense.size() and rides[k].is_empty():
+		span.append(dense[k])
+		k += step
+	if k < 0 or k >= dense.size() or rides[k].road != road: return false
+	span.append(dense[k])
+	return Streams.length(span) < MIN_LENGTH
 
 
 ## The arc of a junction node of `road` at sample `a` or `b`, or NAN when there is none. A sample pinned where the stroke

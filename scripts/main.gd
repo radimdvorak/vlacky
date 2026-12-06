@@ -1968,7 +1968,10 @@ func _update_road(point: Vector2) -> void:
 	if _aid_stroke_grid:
 		if _aid_raw_points.size() < Roads.MAX_POINTS and (_aid_raw_points.is_empty() or _aid_raw_points[-1].distance_to(point) >= 8.0):
 			_aid_raw_points.append(point)
+		var grid_length := Streams.length(_road_points)
 		_grid_append(_road_points, _aid_grid_target(point))
+		# Walking back shortens the grid path: the finger's own path is cut back to where the road now ends.
+		if Streams.length(_road_points) < grid_length - 0.01: _trim_raw_to(_road_points[-1])
 		if _road_points.size() >= Roads.MAX_POINTS: _road_overflow = true
 	elif _road_points[-1].distance_to(point) >= 8:
 		if _road_points.size() >= Roads.MAX_POINTS: _road_overflow = true
@@ -1991,14 +1994,12 @@ func _road_end_radius() -> float:
 ## Same pieces for preview and release, as {"pieces", "ridden"}. Dead ends attract more than road sides;
 ## parts of the stroke on existing roadway are ridden, not built again.
 func _road_plan(_final: bool) -> Dictionary:
-	var stroke := _plan_road_points(_road_points, _aid_stroke_grid, _aid_raw_end if _aid_stroke_grid else _road_points[-1], _aid_raw_start if _aid_stroke_grid else _road_points[0])
-	# On the grid a finger stroke along a slanted road becomes right-angled steps that no longer ride it. A stroke that only rides
-	# a road is planned from the finger's own path instead, so the road keeps its direction. A stroke that also builds is not changed.
-	if _aid_stroke_grid and _tool == Toolbar.Action.ROAD and _toolbar.sidewalk_mode > 0 and _aid_raw_points.size() >= 2:
-		var raw_points := _aid_raw_points.duplicate()
-		if not raw_points[-1].is_equal_approx(_aid_raw_end): raw_points.append(_aid_raw_end)
-		var raw := _plan_road_points(raw_points, false, raw_points[-1], raw_points[0])
-		if raw.pieces.is_empty() and not raw.ridden.is_empty(): stroke = raw
+	var stroke: Dictionary = {"pieces": [], "ridden": []}
+	# A grid stroke that walked back to its start has no road left: nothing to plan, nothing to ride.
+	if not _aid_stroke_grid or _road_points.size() >= 2:
+		stroke = _plan_road_points(_road_points, _aid_stroke_grid, _aid_raw_end if _aid_stroke_grid else _road_points[-1], _aid_raw_start if _aid_stroke_grid else _road_points[0])
+	if _aid_stroke_grid and _tool == Toolbar.Action.ROAD and _toolbar.sidewalk_mode > 0 and _road_points.size() >= 2 and _aid_raw_points.size() >= 2:
+		stroke = _riding_stroke(stroke)
 	var targeted: Array = [_road_start_end] if not _road_start_end.is_empty() and not stroke.get("closed", false) else []
 	var marks: Array = []
 	for piece in stroke.pieces:
@@ -2031,6 +2032,51 @@ func _plan_road_points(source: PackedVector2Array, on_grid: bool, raw_end: Vecto
 	var stroke: Dictionary = _roads.plan_stroke(_roads.connect_crossings(points, radius), start, end, closed, riding)
 	stroke["closed"] = closed
 	return stroke
+
+
+## On the grid a stroke along a slanted road would become right-angled steps that no longer ride it. The finger's own path is
+## planned instead wherever it rides an existing road, so the road keeps its direction. A stroke that rides and builds (hybrid)
+## keeps its riding from the finger's path, and each new piece is laid along the grid between its own ends. `grid` is the plan
+## from the grid path, which is used wherever the finger's path rides nothing.
+func _riding_stroke(grid: Dictionary) -> Dictionary:
+	var raw_points := _aid_raw_points.duplicate()
+	if not raw_points[-1].is_equal_approx(_aid_raw_end): raw_points.append(_aid_raw_end)
+	# Cheap first: a path with no point near a road cannot ride one, so the grid plan stands.
+	var near_road := false
+	for point in raw_points:
+		if _roads.near_road(point, Roads.CORRIDOR):
+			near_road = true
+			break
+	if not near_road: return grid
+	var raw := _plan_road_points(raw_points, false, raw_points[-1], raw_points[0])
+	if raw.ridden.is_empty(): return grid
+	if raw.pieces.is_empty(): return raw
+	var pieces: Array = []
+	for piece in raw.pieces: pieces.append_array(_grid_piece(piece))
+	return {"pieces": pieces, "ridden": raw.ridden, "closed": raw.get("closed", false)}
+
+
+## A new piece of the finger's path laid along the grid between its own ends: its interior snaps to the grid and its anchors stay.
+## A piece too short once snapped keeps its own path rather than vanish.
+func _grid_piece(piece: Dictionary) -> Array:
+	var points := PackedVector2Array([piece.points[0]])
+	for k in range(1, piece.points.size() - 1): _grid_append(points, _grid_point(piece.points[k]))
+	_grid_connect_end(points, piece.points[-1])
+	var planned: Array = _roads.plan(points, piece.start, piece.end, false)
+	return planned if not planned.is_empty() else [piece]
+
+
+## Cuts the finger's own path back to its point nearest `target`, where the grid road now ends. The newest point is the finger
+## itself and is never the cut, so what remains is always an earlier part of the path the finger walked.
+func _trim_raw_to(target: Vector2) -> void:
+	var best := -1
+	var best_distance := INF
+	for k in range(0, _aid_raw_points.size() - 1):
+		var distance := _aid_raw_points[k].distance_to(target)
+		if distance < best_distance:
+			best_distance = distance
+			best = k
+	if best >= 0: _aid_raw_points.resize(best + 1)
 
 
 ## The footpaths beside a stroke: beside its new pieces and beside the stretches that ride an existing road, planned together

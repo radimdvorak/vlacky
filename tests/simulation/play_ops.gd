@@ -112,7 +112,7 @@ func _make(category: String, world) -> Dictionary:
 			# A stroke along a road already built, with the sidewalk aid on: the road stays, only its footpaths can be new.
 			# The grid is decided before the candidate, so the candidate is drawn for the same operation it is recorded with.
 			var grid: bool = _rng.randf() > 0.5
-			var points := _ride_points(world)
+			var points := _ride_points(world, grid)
 			# An empty network has no road to ride: the operation is skipped, not replaced by a new road.
 			if points.is_empty(): return {"op": category, "skipped": true, "input": _input()}
 			var ride := _stroke(Action.ROAD, points)
@@ -437,15 +437,24 @@ func _road_stroke(world, anchor := Vector2.INF) -> Dictionary:
 ## A stroke along a road that already stands, which the sidewalk aid can give footpaths: the first of a few candidates
 ## whose footpaths would really be new (the last one when none is). Without a road there is a short free stroke.
 ## A stroke that only rides a road already built and gets a footpath: no new piece, at least one footpath. Empty when no
-## candidate of the network does, so that a network without such a road skips the operation.
-func _ride_points(world) -> Array:
+## candidate of the network does, so that a network without such a road skips the operation. With the grid on, a candidate
+## must also keep two grid points, as the finger's own path does on the grid.
+func _ride_points(world, use_grid: bool) -> Array:
 	var roads: Array = world._roads.paths.filter(func(path): return path.size() >= 2)
 	if roads.is_empty(): return []
 	for _try in RIDE_CANDIDATES:
 		var candidate: Array = _ride_run(roads)
+		if use_grid and _grid_path(world, candidate).size() < 2: continue
 		var stroke: Dictionary = world._roads.plan_stroke(PackedVector2Array(candidate), {}, {}, false)
 		if stroke.pieces.is_empty() and not RoadSidewalks.plan(world, stroke.ridden, 2).is_empty(): return candidate
 	return []
+
+
+## The grid path a finger walking `candidate` lays, as `_update_road` builds it: each point snapped and appended.
+func _grid_path(world, candidate: Array) -> PackedVector2Array:
+	var path := PackedVector2Array([world._grid_point(candidate[0])])
+	for point in candidate.slice(1): world._grid_append(path, world._grid_point(point))
+	return path
 
 
 ## About 160 px of one road's vertices from a random one, in one direction or the other. Vertices of a road lie close
