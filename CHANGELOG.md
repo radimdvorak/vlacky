@@ -4,8 +4,12 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-- Přechody pro chodce jedním ťuknutím: s nástrojem Chodník ťukni na silnici mezi chodníky (nebo před dveře domku či bránu zahrady) a po zvednutí prstu vznikne zebra s chodníčkem na druhou stranu. Při přiložení prstu se ukáže náhled; tažením kreslíš chodník jako dřív. Přechod jde smazat Gumou nebo vrátit Zpět.
+## [0.30.0] – 2026-12-06
+
+Mřížka s úhly 45° pro šikmé ulice i stavby a vkládání přechodů jedním ťuknutím.
+
 - Mřížka má třetí stav: ťuknutím se přepíná vypnuto, pravoúhlá mřížka a mřížka s úhly 45°. Silnice, lesní cesty a chodníky tak jdou rovně i šikmo po úhlopříčkách, chodníky u silnic je sledují a domky, zahrady, hřiště a lampy se u šikmé cesty natočí podél ní. Starší nastavení Mřížky zůstane zachované.
+- Přechody pro chodce jedním ťuknutím: s nástrojem Chodník ťukni na silnici mezi chodníky (nebo před dveře domku či bránu zahrady) a po zvednutí prstu vznikne zebra s chodníčkem na druhou stranu. Při přiložení prstu se ukáže náhled; tažením kreslíš chodník jako dřív. Přechod jde smazat Gumou nebo vrátit Zpět.
 
 ## [0.29.0] – 2026-12-06
 
