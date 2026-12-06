@@ -94,7 +94,7 @@ const AID_ACTIONS := [Action.GRID_AID, Action.MAGNET_AID, Action.SIDEWALK_AID]
 ## Hlavní lišta ve čtyřech blocích: ovládání | doprava a cesty | svět a život | historie.
 const TOOLS := [Action.HAND, Action.RAIL_TOOLS, Action.ROADS, Action.SIGNS, Action.WATER, Action.WALKWAYS, Action.PASSENGERS, Action.PLACES, Action.LANDSCAPE, Action.ENVIRONMENT, Action.UNDO, Action.REDO]
 const ICON_ACTIONS := {
-	Action.GRID_AID: "grid_aid", Action.MAGNET_AID: "magnet_aid",
+	Action.MAGNET_AID: "magnet_aid",
 	Action.MUSIC: "music",
 	Action.WEATHER_CLEAR: "weather_clear", Action.RAIN: "rain", Action.SNOW: "snow", Action.FOG: "fog",
 	Action.PAUSE: "pause", Action.RESUME: "play",
@@ -139,7 +139,11 @@ static func group_of(action: int) -> int:
 	return Action.NONE
 
 
-var grid_enabled := false
+## Grid aid: 0 off, 1 right angles, 2 right angles and 45° diagonals.
+var grid_mode := 0
+var grid_enabled: bool:
+	get: return grid_mode > 0
+	set(value): grid_mode = 1 if value else 0
 var magnet_enabled := false
 ## Footpaths beside a new road: 0 none, 1 on the right of the stroke, 2 on both sides.
 var sidewalk_mode := 0
@@ -292,7 +296,7 @@ func _ready() -> void:
 		var button := ToolButton.new()
 		button.action = aid
 		button.icon_only = true
-		button.tooltip_text = {Action.GRID_AID: "Mřížka", Action.MAGNET_AID: "Magnet", Action.SIDEWALK_AID: "Chodník u silnice"}[aid]
+		button.tooltip_text = {Action.GRID_AID: _grid_tooltip(), Action.MAGNET_AID: "Magnet", Action.SIDEWALK_AID: "Chodník u silnice"}[aid]
 		button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.focus_mode = Control.FOCUS_NONE
 		_aid_panel.add_child(button)
@@ -736,7 +740,10 @@ func set_tool(tool: int) -> void:
 	if tool_group != Action.NONE: _group_last[tool_group] = tool
 	for action in _buttons:
 		_buttons[action].selected = action == _tool or (action == Action.EVENING and _evening)
-		if action == Action.GRID_AID: _buttons[action].selected = grid_enabled
+		if action == Action.GRID_AID:
+			_buttons[action].selected = grid_mode > 0
+			_buttons[action].grid_mode = grid_mode
+			_buttons[action].tooltip_text = _grid_tooltip()
 		if action == Action.MAGNET_AID: _buttons[action].selected = magnet_enabled
 		if action == Action.SIDEWALK_AID:
 			_buttons[action].selected = sidewalk_mode > 0
@@ -1138,6 +1145,10 @@ func set_held(action: int) -> void:
 		_buttons[key].queue_redraw()
 
 
+func _grid_tooltip() -> String:
+	return ["Mřížka", "Mřížka (90°)", "Mřížka (45°)"][clampi(grid_mode, 0, 2)]
+
+
 func activate(action: int) -> void:
 	if WINTER_ACTIONS.has(action) and _season != "winter": return
 	if action == Action.SIDEWALK_AID:
@@ -1147,7 +1158,8 @@ func activate(action: int) -> void:
 		aids_changed.emit()
 		return
 	if action == Action.GRID_AID or action == Action.MAGNET_AID:
-		if action == Action.GRID_AID: grid_enabled = not grid_enabled
+		# The grid cycles off → right angles → 45° → off; the magnet only toggles.
+		if action == Action.GRID_AID: grid_mode = (grid_mode + 1) % 3
 		else: magnet_enabled = not magnet_enabled
 		set_tool(_tool)
 		aids_changed.emit()
@@ -1268,6 +1280,8 @@ class ToolButton extends Button:
 	var icon_action := Action.NONE
 	## Footpath state drawn by the sidewalk aid (see Toolbar.sidewalk_mode).
 	var sidewalk_mode := 0
+	## Grid state drawn by the grid aid (see Toolbar.grid_mode): 0 faint grid, 1 right angles, 2 with diagonals.
+	var grid_mode := 0
 
 
 	func _ready() -> void:
@@ -1300,6 +1314,30 @@ class ToolButton extends Button:
 		if sidewalk_mode >= 2: sides.append(-15.5)
 		for x in sides:
 			draw_style_box(walk, Rect2(x, -half_road, 5.0, half_road * 2.0))
+
+	## Grid aid in a 32 px unit box centred on the origin. Off is a faint 3×3 grid; on is bolder, and 45° adds a
+	## diagonal cross in the accent colour that stays readable on the small button in both appearances.
+	func _draw_grid_aid(ink: Color) -> void:
+		var half := 11.0
+		if grid_mode == 0:
+			var faint := Color(ink, 0.55)
+			draw_rect(Rect2(-half, -half, half * 2.0, half * 2.0), faint, false, 1.7, true)
+			for t in [-half / 3.0, half / 3.0]:
+				draw_line(Vector2(-half, t), Vector2(half, t), faint, 1.7, true)
+				draw_line(Vector2(t, -half), Vector2(t, half), faint, 1.7, true)
+			return
+		var width := 2.6
+		draw_rect(Rect2(-half, -half, half * 2.0, half * 2.0), ink, false, width, true)
+		if grid_mode == 1:
+			for t in [-half / 3.0, half / 3.0]:
+				draw_line(Vector2(-half, t), Vector2(half, t), ink, width, true)
+				draw_line(Vector2(t, -half), Vector2(t, half), ink, width, true)
+			return
+		draw_line(Vector2(-half, 0), Vector2(half, 0), Color(ink, 0.55), 1.8, true)
+		draw_line(Vector2(0, -half), Vector2(0, half), Color(ink, 0.55), 1.8, true)
+		var accent := Color("f0c46a") if dark else Color("b4741c")
+		draw_line(Vector2(-half, -half), Vector2(half, half), accent, width, true)
+		draw_line(Vector2(-half, half), Vector2(half, -half), accent, width, true)
 
 	func _draw() -> void:
 		# Vlastní ikony a velké cíle; popisky pomáhají i při prvním zkoušení na PC.
@@ -1343,6 +1381,9 @@ class ToolButton extends Button:
 			Icons.draw_icon(self, ICON_ACTIONS[drawn_action], icon_rect, ink)
 		else:
 			match drawn_action:
+				Action.GRID_AID:
+					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 1.25)
+					_draw_grid_aid(ink)
 				Action.SIDEWALK_AID:
 					draw_set_transform(center * ui_scale * icon_scale, 0, Vector2.ONE * ui_scale * icon_scale * 1.25)
 					_draw_sidewalk_aid(ink)

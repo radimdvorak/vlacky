@@ -5,6 +5,7 @@ const Track := preload("res://scripts/track.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 
 const GAP := 6.0
+const SQRT2 := 1.41421356237
 const ACQUIRE_REACH := 96.0
 const RELEASE_REACH := 128.0
 const SIDE_HYSTERESIS := 18.0
@@ -25,6 +26,138 @@ const GARDEN_GATE_Y := 104.0
 const PLAYGROUND_GATE_Y := 115.0
 ## From the front edge of a garden to the axis of a footpath in front of it: the surface half and GAP, plus a margin.
 const ENTRANCE_REACH := Walkways.WIDTH * 0.5 + GAP + 8.0
+
+## Grid modes of the grid aid: 0 off, 1 right angles, 2 right angles and 45° diagonals.
+const GRID_THRESHOLD := 0.7 # Half a cell plus 20% hysteresis, as a share of the step.
+const GRID_DIAGONAL_MIN := 0.25 # Each component of a diagonal step must already lie this far (share of the step) on its side.
+const GRID_CARDINAL_HALF := 25.0 # Degrees of finger direction captured by a cardinal step...
+const GRID_DIAGONAL_HALF := 20.0 # ...and by a diagonal one, with no previous direction.
+const GRID_HYSTERESIS := 7.0 # Extra degrees for going on in, or straight back from, the last segment's direction.
+const GRID_TRAIL_AGREE := 0.3 # The finger's recent direction rules while it lies within about 72° of the way to the finger.
+const GRID_MAX_STEPS := 32
+const GRID_DIRECTIONS := [
+	Vector2(1, 0), Vector2(0.70710678, 0.70710678), Vector2(0, 1), Vector2(-0.70710678, 0.70710678),
+	Vector2(-1, 0), Vector2(-0.70710678, -0.70710678), Vector2(0, -1), Vector2(0.70710678, -0.70710678),
+]
+
+
+## `angle` rounded to the grid's directions: quarter turns on the right-angle grid, eighth turns with diagonals.
+static func snap_rotation(angle: float, grid_mode) -> float:
+	var mode := int(grid_mode)
+	if mode <= 0: return angle
+	var quantum := PI * 0.5 if mode == 1 else PI * 0.25
+	return roundf(angle / quantum) * quantum
+
+
+## The unit direction the finger has moved in over its last `window_len` of path: from the path's point that far behind `current`
+## to `current`. `count` limits `raw_points` to its first entries. ZERO when the finger has not moved.
+static func grid_trail_direction(raw_points: PackedVector2Array, current: Vector2, window_len: float, count := -1) -> Vector2:
+	var last := raw_points.size() if count < 0 else mini(count, raw_points.size())
+	var anchor := current
+	var behind := current
+	var remaining := window_len
+	for i in range(last - 1, -1, -1):
+		var point := raw_points[i]
+		var distance := anchor.distance_to(point)
+		if distance >= remaining and distance > 0.0:
+			behind = anchor.lerp(point, remaining / distance)
+			remaining = 0.0
+			break
+		remaining -= distance
+		anchor = point
+		behind = point
+	var away := current - behind
+	return away.normalized() if away.length_squared() > 0.0001 else Vector2.ZERO
+
+
+## The direction (of the grid's eight) a step toward `point` takes, or ZERO. The finger's recent direction `trail_dir` decides
+## when it roughly agrees with the way to the point, so that a cursor lagging off the finger's line does not misread it. Cardinals
+## win a little over diagonals, and the direction of the last segment (`prev_dir`) and its reverse win a little over the others.
+static func grid_step_direction(cursor: Vector2, point: Vector2, prev_dir := Vector2.ZERO, trail_dir := Vector2.ZERO) -> Vector2:
+	var away := point - cursor
+	if away.length_squared() < 0.0001: return Vector2.ZERO
+	var intent := away.normalized()
+	if trail_dir != Vector2.ZERO and trail_dir.dot(intent) > GRID_TRAIL_AGREE: intent = trail_dir
+	var angle := intent.angle()
+	var best := -1
+	var best_score := INF
+	for i in 8:
+		var direction: Vector2 = GRID_DIRECTIONS[i]
+		var score := rad_to_deg(absf(angle_difference(angle, i * PI * 0.25))) - (GRID_CARDINAL_HALF if i % 2 == 0 else GRID_DIAGONAL_HALF)
+		if prev_dir != Vector2.ZERO and absf(prev_dir.dot(direction)) > 0.985: score -= GRID_HYSTERESIS
+		if score < best_score:
+			best_score = score
+			best = i
+	return GRID_DIRECTIONS[best]
+
+
+## The node `cursor` moves to for `point`. Right-angle mode moves an axis once the point is past it by more than half a cell plus
+## 20% hysteresis. Diagonal mode moves one step of the eight directions (a cell, or a cell diagonal) once the point is far enough along
+## it, and waits otherwise: a diagonal that has not reached its threshold never turns into a square step. Call it again for a further step.
+static func grid_step_toward(cursor: Vector2, point: Vector2, grid_step: float, grid_mode, prev_dir := Vector2.ZERO, trail_dir := Vector2.ZERO) -> Vector2:
+	var threshold := grid_step * GRID_THRESHOLD
+	if int(grid_mode) != 2:
+		if absf(point.x - cursor.x) > threshold: cursor.x = roundf(point.x / grid_step) * grid_step
+		if absf(point.y - cursor.y) > threshold: cursor.y = roundf(point.y / grid_step) * grid_step
+		return cursor
+	var away := point - cursor
+	if away.length_squared() <= threshold * threshold: return cursor
+	var direction := grid_step_direction(cursor, point, prev_dir, trail_dir)
+	if direction == Vector2.ZERO: return cursor
+	if direction.x == 0.0 or direction.y == 0.0:
+		return cursor + direction * grid_step if away.dot(direction) > threshold else cursor
+	var sign_x := signf(direction.x)
+	var sign_y := signf(direction.y)
+	var minimum := grid_step * GRID_DIAGONAL_MIN
+	if away.dot(direction) > threshold * SQRT2 and away.x * sign_x >= minimum and away.y * sign_y >= minimum:
+		return cursor + Vector2(sign_x, sign_y) * grid_step
+	return cursor
+
+
+## Appends `target` to `points` on the grid. Right-angle mode joins an off-axis target through an elbow; diagonal mode
+## through a cardinal and a 45° segment (an obtuse bend), the one in the direction of the previous segment first. Collinear
+## segments merge, and a target back along the last segment shortens it.
+static func grid_append(points: PackedVector2Array, target: Vector2, grid_mode := 1) -> void:
+	if points.is_empty() or points[-1].is_equal_approx(target): return
+	var from := points[-1]
+	var delta := target - from
+	var across := absf(delta.x)
+	var down := absf(delta.y)
+	if not is_zero_approx(delta.x) and not is_zero_approx(delta.y):
+		if int(grid_mode) == 2:
+			if absf(across - down) >= 0.01:
+				var diagonal := Vector2(signf(delta.x), signf(delta.y)) * minf(across, down)
+				var straight := delta - diagonal
+				var elbow := from + straight
+				if points.size() >= 2:
+					var prior := (points[-1] - points[-2]).normalized()
+					if prior.dot(diagonal.normalized()) > prior.dot(straight.normalized()): elbow = from + diagonal
+				grid_append(points, elbow, grid_mode)
+		else:
+			var elbow := Vector2(target.x, from.y) if across >= down else Vector2(from.x, target.y)
+			grid_append(points, elbow, grid_mode)
+	if points.size() >= 2:
+		var prior := points[-1] - points[-2]
+		var next := target - points[-1]
+		if absf(prior.cross(next)) < 0.01:
+			if prior.dot(next) > 0:
+				points[-1] = target
+				return
+			if prior.dot(next) < 0:
+				if next.length_squared() < prior.length_squared():
+					points[-1] = target
+					return
+				points.remove_at(points.size() - 1)
+				grid_append(points, target, grid_mode)
+				return
+	points.append(target)
+
+
+## A nearby off-grid connection must not double back through the rounded tip.
+static func grid_connect_end(points: PackedVector2Array, target: Vector2, grid_mode := 1) -> void:
+	while points.size() > 1 and (target - points[-1]).dot(points[-1] - points[-2]) < 0.0:
+		points.remove_at(points.size() - 1)
+	grid_append(points, target, grid_mode)
 
 
 ## Gardens and playgrounds in assisted placement: the same exact footprint rules as houses, with

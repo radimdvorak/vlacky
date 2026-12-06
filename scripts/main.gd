@@ -147,9 +147,17 @@ var _pier_routes_revision := -1
 var _pier_routes_water_revision := -1
 var _road_drawing := false
 var grid_step := 120.0 # World units; capture tools may compare other spacings.
-var _aid_stroke_grid := false
+## The grid aid fixed for the active stroke (0 off, 1 right angles, 2 with 45° diagonals); `_aid_stroke_grid` is its on/off view.
+var _aid_stroke_grid_mode := 0
+var _aid_stroke_grid: bool:
+	get: return _aid_stroke_grid_mode > 0
+	set(value): _aid_stroke_grid_mode = 1 if value else 0
 var _aid_grid_cursor := Vector2.ZERO
-var _aid_feature_grid := false
+## The same for a placed object, fixed when it is pressed.
+var _aid_feature_grid_mode := 0
+var _aid_feature_grid: bool:
+	get: return _aid_feature_grid_mode > 0
+	set(value): _aid_feature_grid_mode = 1 if value else 0
 var _aid_feature_magnet := false
 var _aid_hand_carry := false
 var _aid_hand_moved := false
@@ -541,7 +549,7 @@ func _ready() -> void:
 	if persistence_enabled: chase_camera = GraphicsSettings.load_chase(graphics_settings_path)
 	if persistence_enabled:
 		var aids := GraphicsSettings.load_building_aids(graphics_settings_path)
-		_toolbar.grid_enabled = aids.grid
+		_toolbar.grid_mode = aids.grid
 		_toolbar.magnet_enabled = aids.magnet
 		_toolbar.sidewalk_mode = aids.sidewalk
 		_toolbar.set_tool(_tool)
@@ -1092,7 +1100,7 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		return
 	if Toolbar.ROAD_ACTIONS.has(_tool):
 		_road_drawing = true
-		_aid_stroke_grid = _toolbar.grid_enabled and _tool != Toolbar.Action.ROAD_ERASE
+		_aid_stroke_grid_mode = _toolbar.grid_mode if _tool != Toolbar.Action.ROAD_ERASE else 0
 		_aid_raw_end = world_pos
 		_aid_raw_start = world_pos
 		if _aid_stroke_grid: _aid_grid_cursor = _grid_point(world_pos)
@@ -1114,7 +1122,7 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		return
 	if Toolbar.WALK_ACTIONS.has(_tool):
 		_walking_draw = true
-		_aid_stroke_grid = _toolbar.grid_enabled and _tool == Toolbar.Action.WALKWAY
+		_aid_stroke_grid_mode = _toolbar.grid_mode if _tool == Toolbar.Action.WALKWAY else 0
 		if _aid_stroke_grid: _aid_grid_cursor = _grid_point(world_pos)
 		_aid_raw_end = world_pos
 		_aid_raw_start = world_pos
@@ -1123,6 +1131,7 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		var info := _walk_snap_info(world_pos)
 		_walk_points = PackedVector2Array([_grid_point(world_pos) if _aid_stroke_grid and not info["snapped"] else info["point"]])
 		_walk_tied = info["point"]
+		_aid_raw_points = PackedVector2Array([world_pos])
 		_walk_erase_changed = false
 		if _tool == Toolbar.Action.WALKWAY_ERASE: _update_walkway(world_pos)
 		else: _walkways.set_preview(_walk_points)
@@ -1934,49 +1943,39 @@ func _grid_point(point: Vector2) -> Vector2:
 
 ## Keep direction changes while collapsing long straight runs, including sparse input.
 func _grid_append(points: PackedVector2Array, target: Vector2) -> void:
-	if points.is_empty() or points[-1].is_equal_approx(target): return
-	var from := points[-1]
-	var delta := target - from
-	if not is_zero_approx(delta.x) and not is_zero_approx(delta.y):
-		var elbow := Vector2(target.x, from.y) if absf(delta.x) >= absf(delta.y) else Vector2(from.x, target.y)
-		_grid_append(points, elbow)
-	if points.size() >= 2:
-		var prior := points[-1] - points[-2]
-		var next := target - points[-1]
-		if absf(prior.cross(next)) < 0.01:
-			if prior.dot(next) > 0:
-				points[-1] = target
-				return
-			if prior.dot(next) < 0:
-				if next.length_squared() < prior.length_squared():
-					points[-1] = target
-					return
-				points.remove_at(points.size() - 1)
-				_grid_append(points, target)
-				return
-	points.append(target)
+	BuildingAids.grid_append(points, target, _aid_stroke_grid_mode)
 
 
 ## A nearby off-grid connection must not double back through the rounded tip.
 func _grid_connect_end(points: PackedVector2Array, target: Vector2) -> void:
-	while points.size() > 1 and (target - points[-1]).dot(points[-1] - points[-2]) < 0.0:
-		points.remove_at(points.size() - 1)
-	_grid_append(points, target)
+	BuildingAids.grid_connect_end(points, target, _aid_stroke_grid_mode)
 
 
-## Avoid changing rows on small movements around a cell boundary.
-func _aid_grid_target(point: Vector2) -> Vector2:
-	_aid_grid_cursor = _grid_step_toward(_aid_grid_cursor, point)
-	return _aid_grid_cursor
+## Moves the grid cursor toward the finger and appends every node it passes to `points`, so that avoiding changing rows on small
+## movements around a cell boundary holds for every direction. Stops early at `limit` points.
+func _aid_grid_advance(points: PackedVector2Array, point: Vector2, limit: int) -> void:
+	var diagonals := _aid_stroke_grid_mode == 2
+	var trail := BuildingAids.grid_trail_direction(_aid_raw_points, point, grid_step * 0.6) if diagonals else Vector2.ZERO
+	if points.size() >= limit: return
+	for i in BuildingAids.GRID_MAX_STEPS if diagonals else 1:
+		var next := _grid_step_toward(_aid_grid_cursor, point, _grid_last_direction(points), trail)
+		if next.is_equal_approx(_aid_grid_cursor): break
+		_aid_grid_cursor = next
+		_grid_append(points, next)
+		if points.size() >= limit: return
+	# A start that is not on the grid (a joined end) is led to the cursor even when the cursor has not moved.
+	_grid_append(points, _aid_grid_cursor)
 
 
-## The grid cell that `cursor` moves to for `point`: an axis moves only once the point is past it by more than half a cell
-## plus 20% hysteresis.
-func _grid_step_toward(cursor: Vector2, point: Vector2) -> Vector2:
-	var threshold := grid_step * 0.7 # Half a cell plus 20% hysteresis.
-	if absf(point.x - cursor.x) > threshold: cursor.x = roundf(point.x / grid_step) * grid_step
-	if absf(point.y - cursor.y) > threshold: cursor.y = roundf(point.y / grid_step) * grid_step
-	return cursor
+## The unit direction of the last segment of `points`, or ZERO.
+func _grid_last_direction(points: PackedVector2Array) -> Vector2:
+	return (points[-1] - points[-2]).normalized() if points.size() >= 2 else Vector2.ZERO
+
+
+## The grid cell that `cursor` moves to for `point`: see BuildingAids.grid_step_toward. `prev_dir` is the last laid direction and
+## `trail_dir` the finger's own recent one; both only matter with 45° diagonals.
+func _grid_step_toward(cursor: Vector2, point: Vector2, prev_dir := Vector2.ZERO, trail_dir := Vector2.ZERO) -> Vector2:
+	return BuildingAids.grid_step_toward(cursor, point, grid_step, _aid_stroke_grid_mode, prev_dir, trail_dir)
 
 
 func _update_road(point: Vector2) -> void:
@@ -1993,7 +1992,7 @@ func _update_road(point: Vector2) -> void:
 			_road_points = PackedVector2Array([_road_points[0]])
 			_aid_grid_cursor = _grid_point(_road_points[0])
 		var grid_length := Streams.length(_road_points)
-		_grid_append(_road_points, _aid_grid_target(point))
+		_aid_grid_advance(_road_points, point, Roads.MAX_POINTS)
 		# Walking back shortens the grid path: the finger's own path is cut back to where the road now ends.
 		if Streams.length(_road_points) < grid_length - 0.01: _trim_raw_to(_road_points[-1])
 		if _road_points.size() >= Roads.MAX_POINTS: _road_overflow = true
@@ -2091,7 +2090,14 @@ func _grid_piece(piece: Dictionary, is_last: bool) -> Array:
 	var cursor := _grid_point(piece.points[0])
 	var points := PackedVector2Array([piece.points[0] if not piece.start.is_empty() else cursor])
 	for k in range(1, piece.points.size() - 1):
-		cursor = _grid_step_toward(cursor, piece.points[k])
+		# Several steps may be due for one finger point, as in a stroke; each node passed is laid.
+		var trail := BuildingAids.grid_trail_direction(piece.points, piece.points[k], grid_step * 0.6, k) if _aid_stroke_grid_mode == 2 else Vector2.ZERO
+		for step in BuildingAids.GRID_MAX_STEPS if _aid_stroke_grid_mode == 2 else 1:
+			var next := _grid_step_toward(cursor, piece.points[k], _grid_last_direction(points), trail)
+			if next.is_equal_approx(cursor): break
+			cursor = next
+			_grid_append(points, cursor)
+		# An anchor off the grid is led to the cursor even when the cursor has not moved.
 		_grid_append(points, cursor)
 	if not piece.end.is_empty():
 		_grid_connect_end(points, piece.points[-1])
@@ -2965,7 +2971,8 @@ func _update_walkway(point: Vector2) -> void:
 		return
 	_aid_raw_end = point
 	if _aid_stroke_grid:
-		if _walk_points.size() < Walkways.MAX_POINTS - 2: _grid_append(_walk_points, _aid_grid_target(point))
+		_append_raw_point(point)
+		_aid_grid_advance(_walk_points, point, Walkways.MAX_POINTS - 2)
 	elif _walk_points[-1].distance_to(point) >= 8 and _walk_points.size() < Walkways.MAX_POINTS: _walk_points.append(point)
 	var info := _walk_snap_info(point)
 	var tied: Vector2 = info["point"] if info["snapped"] or not _aid_stroke_grid else _walk_points[-1]
@@ -3841,7 +3848,7 @@ func set_chase_camera(value: bool) -> void:
 
 func _on_aids_changed() -> void:
 	queue_redraw()
-	if persistence_enabled and GraphicsSettings.save_building_aids(graphics_settings_path, _toolbar.grid_enabled, _toolbar.magnet_enabled, _toolbar.sidewalk_mode) != OK:
+	if persistence_enabled and GraphicsSettings.save_building_aids(graphics_settings_path, _toolbar.grid_mode, _toolbar.magnet_enabled, _toolbar.sidewalk_mode) != OK:
 		_toolbar.show_play_notice("Nastavení pomůcek se nepodařilo uložit. Zkuste to znovu.")
 
 
@@ -4071,7 +4078,7 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 	_aid_press_world = pos
 	_aid_hand_carry = _tool == Toolbar.Action.HAND and _feature_original != null and (_feature_preview.is_house() or _feature_preview.kind in HAND_AID_KINDS)
 	_aid_hand_moved = false
-	_aid_feature_grid = (house_tool or plot_tool) and _toolbar.grid_enabled
+	_aid_feature_grid_mode = _toolbar.grid_mode if (house_tool or plot_tool) else 0
 	_aid_feature_magnet = (house_tool or plot_tool or _aid_hand_carry) and _toolbar.magnet_enabled
 	_aid_magnet_lock = {}
 	_aid_magnet_snap = {}
@@ -4085,7 +4092,7 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 		if _feature_original.kind == kind: _feature_preview.creates_water = _feature_original.creates_water
 	elif kind == "bridge": _bridge_anchor = _point_on_track(pos)
 	if house_tool or plot_tool or _aid_hand_carry:
-		_aid_base_rotation = roundf(_feature_preview.rotation / (PI * 0.5)) * (PI * 0.5) if _aid_feature_grid else _feature_preview.rotation
+		_aid_base_rotation = BuildingAids.snap_rotation(_feature_preview.rotation, _aid_feature_grid_mode)
 		_feature_preview.rotation = _aid_base_rotation
 	else:
 		_aid_base_rotation = 0.0
@@ -4098,7 +4105,7 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 	add_child(_feature_preview)
 	# A lamp pressed beside a playground goes to its socket instead of lining a road.
 	if kind == "lamp" and _feature_original == null and Lamp.socket_near(self, pos, [_feature_preview]).is_empty():
-		_lamp_stroke = LampStroke.new(self, pos, _feature_preview, _aid_feature_grid, _aid_feature_magnet)
+		_lamp_stroke = LampStroke.new(self, pos, _feature_preview, _aid_feature_grid_mode, _aid_feature_magnet)
 		if not _lamp_stroke.active(): _lamp_stroke = null
 	_update_socket_hints()
 	_update_feature(pos)
@@ -4146,7 +4153,7 @@ func _update_feature(pos: Vector2) -> void:
 	if _aid_feature_magnet and _feature_preview.kind == "lamp":
 		# The lamp snaps itself to a road, footpath or track; a socket and a free spot keep their own pose.
 		_feature_preview.rotation = _aid_base_rotation
-		_feature_valid = _feature_preview.place_near(pos, true, _aid_magnet_lock, _aid_feature_grid)
+		_feature_valid = _feature_preview.place_near(pos, true, _aid_magnet_lock, _aid_feature_grid_mode)
 		_aid_magnet_lock = _feature_preview.aid_lock
 		_aid_magnet_snap = _feature_preview.aid_marker
 		_snap_hints.queue_redraw()
@@ -4184,7 +4191,7 @@ func _update_feature(pos: Vector2) -> void:
 		_feature_valid = _feature_preview.place_near(pos)
 		if _feature_original != null and _feature_original.kind in ["parking", "fuel"]: _feature_original.pose_cars(_feature_preview.transform)
 	if _feature_preview.kind == "lamp":
-		_feature_valid = _feature_preview.place_near(pos, false, {}, _aid_feature_grid)
+		_feature_valid = _feature_preview.place_near(pos, false, {}, _aid_feature_grid_mode)
 	elif _feature_preview.kind in ["rocks", "playground", "garden"]:
 		# Assisted plots use the exact footprints; free placement keeps its own rules.
 		_feature_valid = BuildingAids.plot_placement_valid(self, _feature_preview) if _aid_feature_grid else _feature_preview.can_place()
@@ -4377,7 +4384,7 @@ func _finish_feature_placement() -> void:
 	_landscape.invalidate_clearance()
 	_return_to_hand()
 	_streams.refresh()
-	_aid_feature_grid = false
+	_aid_feature_grid_mode = 0
 	_aid_feature_magnet = false
 	_aid_hand_carry = false
 	_aid_hand_moved = false
@@ -4406,7 +4413,7 @@ func _cancel_feature() -> void:
 	_feature_valid = false
 	_feature_resize_side = 0
 	_feature_grab = Vector2.ZERO
-	_aid_feature_grid = false
+	_aid_feature_grid_mode = 0
 	_aid_feature_magnet = false
 	_aid_hand_carry = false
 	_aid_hand_moved = false
@@ -6048,21 +6055,8 @@ func _create_junction(point: Dictionary, branch: Track, offset: float, direction
 # --- PozadĂ­: louka s trsy trĂˇvy a kytiÄŤkami ------------------------------------
 
 func _draw() -> void:
-	if _toolbar != null and _toolbar.grid_enabled and _toolbar._buttons[Toolbar.Action.GRID_AID].is_visible_in_tree() and not _cinema:
-		var bounds := get_viewport_rect().size
-		var top_left := _screen_to_world(Vector2.ZERO)
-		var bottom_right := _screen_to_world(bounds)
-		var spacing := grid_step
-		var fade := clampf((_camera.zoom.x - MIN_ZOOM) / (1.0 - MIN_ZOOM), 0.0, 1.0)
-		var color := Color(0.25, 0.36, 0.24, lerpf(0.08, 0.22, fade))
-		var x := floorf(top_left.x / spacing) * spacing
-		while x <= bottom_right.x:
-			draw_line(Vector2(x, top_left.y), Vector2(x, bottom_right.y), color, _screen_radius(1.0))
-			x += spacing
-		var y := floorf(top_left.y / spacing) * spacing
-		while y <= bottom_right.y:
-			draw_line(Vector2(top_left.x, y), Vector2(bottom_right.x, y), color, _screen_radius(1.0))
-			y += spacing
+	if _toolbar != null and _toolbar.grid_mode > 0 and _toolbar._buttons[Toolbar.Action.GRID_AID].is_visible_in_tree() and not _cinema:
+		_draw_grid_aid()
 	if _painting:
 		draw_circle(_paint_last, Landscape.BRUSH_RADIUS, Color(1, 0.96, 0.8, 0.12))
 		draw_arc(_paint_last, Landscape.BRUSH_RADIUS, 0, TAU, 48, Color(0.31, 0.48, 0.29, 0.6), _screen_radius(2), true)
@@ -6073,6 +6067,38 @@ func _draw() -> void:
 
 func _drawing_plain_track() -> bool:
 	return _drawing != null and _tool == Toolbar.Action.TRACK
+
+
+## The grid lines over the visible map; zoomed out, only every second one. With 45° diagonals, fainter diagonals through the nodes.
+func _draw_grid_aid() -> void:
+	var top_left := _screen_to_world(Vector2.ZERO)
+	var bottom_right := _screen_to_world(get_viewport_rect().size)
+	var spacing := grid_step
+	if spacing * _camera.zoom.x < 48.0: spacing *= 2.0
+	var fade := clampf((_camera.zoom.x - MIN_ZOOM) / (1.0 - MIN_ZOOM), 0.0, 1.0)
+	var color := Color(0.25, 0.36, 0.24, lerpf(0.08, 0.22, fade))
+	var width := _screen_radius(1.0)
+	var x := floorf(top_left.x / spacing) * spacing
+	while x <= bottom_right.x:
+		draw_line(Vector2(x, top_left.y), Vector2(x, bottom_right.y), color, width)
+		x += spacing
+	var y := floorf(top_left.y / spacing) * spacing
+	while y <= bottom_right.y:
+		draw_line(Vector2(top_left.x, y), Vector2(bottom_right.x, y), color, width)
+		y += spacing
+	if _toolbar.grid_mode != 2: return
+	# The lines x - y = k * spacing and x + y = k * spacing run through the nodes, cut exactly to the visible rectangle.
+	var faint := Color(color, color.a * 0.5)
+	for k in range(ceili((top_left.x - bottom_right.y) / spacing), floori((bottom_right.x - top_left.y) / spacing) + 1):
+		var c := k * spacing # x - y = c
+		var x0 := maxf(top_left.x, top_left.y + c)
+		var x1 := minf(bottom_right.x, bottom_right.y + c)
+		if x0 < x1: draw_line(Vector2(x0, x0 - c), Vector2(x1, x1 - c), faint, width)
+	for k in range(ceili((top_left.x + top_left.y) / spacing), floori((bottom_right.x + bottom_right.y) / spacing) + 1):
+		var c := k * spacing # x + y = c
+		var x0 := maxf(top_left.x, c - bottom_right.y)
+		var x1 := minf(bottom_right.x, c - top_left.y)
+		if x0 < x1: draw_line(Vector2(x0, c - x0), Vector2(x1, c - x1), faint, width)
 
 
 func _draw_snap_hints() -> void:

@@ -3,6 +3,8 @@ extends SceneTree
 ## Needs a renderer, not --headless. Example:
 ## godot --path . --resolution 1600x900 --script res://tools/building_aids_capture.gd -- --out=<temp>/vlacky-building-aids
 ## Add --grid-only on the A/B baseline; the full run requires C's magnet support.
+## Add --grid45 for the three-state Grid: the button icons in light and dark, and one district drawn with 45° Grid shown
+## under the 90° and the 45° underlay in 2D and in the game's 3D view (LOD models on).
 ## Integration: build_fixture(world), frame_2d(world, center, zoom), and
 ## frame_3d(world, center, distance, yaw) are deliberately independent of the shots.
 const Main := preload("res://scripts/main.gd")
@@ -12,6 +14,7 @@ const STATION := Vector2(900, 800)
 var output := ""
 var world
 var grid_only := false
+var grid45 := false
 const PREVIEW_RAW := Vector2(942, 53)
 
 
@@ -23,6 +26,7 @@ func _run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="): output = arg.trim_prefix("--out=")
 		elif arg == "--grid-only": grid_only = true
+		elif arg == "--grid45": grid45 = true
 	var temp := OS.get_environment("TEMP").simplify_path().replace("\\", "/").to_lower()
 	var target := output.simplify_path().replace("\\", "/").to_lower()
 	if output.is_empty() or not target.begins_with(temp + "/vlacky-") or target == temp + "/vlacky-":
@@ -39,6 +43,9 @@ func _run() -> void:
 	world.persistence_enabled = false
 	root.add_child(world)
 	await process_frame
+	if grid45:
+		await run_grid45()
+		return
 	build_fixture(world)
 	await process_frame
 	frame_2d(world, Vector2(970, 300), 0.75)
@@ -147,11 +154,15 @@ func screen(point: Vector2) -> Vector2:
 	return world.get_global_transform_with_canvas() * point
 
 
-func set_aids(grid: bool, magnet: bool) -> void:
+## `grid` is the grid mode (0 off, 1 right angles, 2 with 45° diagonals); a bool means off or right angles.
+func set_aids(grid, magnet: bool) -> void:
 	var bar = world._toolbar
-	if bar.grid_enabled != grid: bar.activate(Main.Toolbar.Action.GRID_AID)
+	var mode: int = (1 if grid else 0) if grid is bool else int(grid)
+	for _tap in 3:
+		if bar.grid_mode == mode: break
+		bar.activate(Main.Toolbar.Action.GRID_AID)
 	if bar.magnet_enabled != magnet: bar.activate(Main.Toolbar.Action.MAGNET_AID)
-	assert(bar.grid_enabled == grid and bar.magnet_enabled == magnet)
+	assert(bar.grid_mode == mode and bar.magnet_enabled == magnet)
 
 
 func begin_preview(raw: Vector2) -> void:
@@ -195,6 +206,133 @@ func build_with_grid() -> bool:
 	print("GRID_FIXTURE committed road and two houses")
 	set_aids(false, false)
 	return true
+
+
+## One stroke of a tool as the finger draws it: the real press, a move every 15 world units and the release.
+func stroke(tool: int, points: Array, grid_mode: int, sidewalk := 0, magnet := false) -> void:
+	var bar = world._toolbar
+	bar.activate(tool)
+	for _tap in 3:
+		if bar.grid_mode == grid_mode: break
+		bar.activate(Main.Toolbar.Action.GRID_AID)
+	for _tap in 3:
+		if bar.sidewalk_mode == sidewalk or not bar._buttons[Main.Toolbar.Action.SIDEWALK_AID].is_visible_in_tree(): break
+		bar.activate(Main.Toolbar.Action.SIDEWALK_AID)
+	if bar.magnet_enabled != magnet and bar._buttons[Main.Toolbar.Action.MAGNET_AID].is_visible_in_tree(): bar.activate(Main.Toolbar.Action.MAGNET_AID)
+	world._begin_interaction(0, screen(points[0]))
+	print("PRESS tool=%d feature=%s valid=%s pos=%s rot=%s snap=%s raw=%s" % [tool, world._feature_preview.kind if world._feature_preview != null else "-", world._feature_valid, world._feature_preview.position if world._feature_preview != null else "-", world._feature_preview.rotation if world._feature_preview != null else "-", world._aid_magnet_snap.get("kind"), points[0]])
+	var last: Vector2 = points[0]
+	for k in range(1, points.size()):
+		var target: Vector2 = points[k]
+		var count := maxi(1, int(last.distance_to(target) / 15.0))
+		for i in range(1, count + 1): world._move_interaction(0, screen(last.lerp(target, float(i) / count)))
+		last = target
+	print("RELEASE road_valid=%s feature_valid=%s points=%s" % [world._roads.preview_valid, world._feature_valid, world._road_points.size()])
+	world._end_interaction(0, screen(last))
+	print("STROKE tool=%d grid=%d roads=%d forest=%d walkways=%d features=%d" % [tool, grid_mode, world._roads.paths.size(), world._roads.forest.size(), world._walkways.paths.size(), world._features.size()])
+
+
+## A district with right-angle and 45° streets, footpaths, houses, a garden, a playground and a lamp row; all of it drawn
+## with the real strokes of the Grid aid.
+func build_district() -> void:
+	var Action = Main.Toolbar.Action
+	frame_2d(world, Vector2(1000, 500), 0.6)
+	# A right-angle main street with footpaths on both sides, then a street that turns onto the diagonal.
+	stroke(Action.ROAD, [Vector2(480, 480), Vector2(960, 480)], 1, 2)
+	stroke(Action.ROAD, [Vector2(960, 480), Vector2(1200, 480), Vector2(1440, 720), Vector2(1680, 720)], 2, 2)
+	stroke(Action.ROAD, [Vector2(1200, 480), Vector2(1440, 240), Vector2(1680, 240)], 2, 1)
+	# A forest track along a diagonal and a footpath across the corner.
+	stroke(Action.FOREST_ROAD, [Vector2(1560, 480), Vector2(1740, 480), Vector2(1920, 660)], 2)
+	stroke(Action.WALKWAY, [Vector2(360, 720), Vector2(960, 720), Vector2(1080, 840)], 2)
+	# Houses beside the diagonal street, a garden and a playground beside the footpath.
+	stroke(Action.COTTAGE, [Vector2(1360, 560)], 2, 0, true)
+	stroke(Action.TOWNHOUSE, [Vector2(1300, 780)], 2, 0, true)
+	stroke(Action.COTTAGE, [Vector2(820, 380)], 1, 0, true)
+	stroke(Action.PLAYGROUND, [Vector2(520, 800)], 2, 0, true)
+	# The garden takes the first of a few spots beside the footpaths that the game accepts.
+	for spot in [Vector2(840, 250), Vector2(960, 380), Vector2(720, 380), Vector2(1180, 330), Vector2(1380, 420)]:
+		var before: int = world._features.size()
+		stroke(Action.GARDEN, [spot], 2, 0, true)
+		if world._features.size() > before: break
+	# A row of lamps along a diagonal of the grid.
+	stroke(Action.LAMP, [Vector2(480, 240), Vector2(840, 600)], 2, 0, false)
+	print("DISTRICT roads=%d walkways=%d houses=%d features=%d" % [world._roads.paths.size(), world._walkways.paths.size(), world._features.filter(func(f): return f.is_house()).size(), world._features.size()])
+	for car_at in [Vector2(560, 492), Vector2(1560, 732)]:
+		world._select_tool(Action.CAR)
+		world._place_car(car_at)
+	world._select_tool(Action.HAND)
+
+
+## The aid panel with the Grid button in each state, in the light and in the dark appearance, one row per appearance.
+func capture_icons() -> void:
+	var Action = Main.Toolbar.Action
+	var bar = world._toolbar
+	var frames: Array = []
+	for appearance in ["light", "dark"]:
+		world._set_appearance(appearance)
+		bar.activate(Action.ROAD)
+		for mode in 3:
+			for _tap in 3:
+				if bar.grid_mode == mode: break
+				bar.activate(Action.GRID_AID)
+			await create_timer(0.4).timeout
+			for i in 3: await process_frame
+			await RenderingServer.frame_post_draw
+			var shot_image: Image = root.get_texture().get_image()
+			# The picture may be larger than the window's UI coordinates (content scale).
+			var ratio: float = float(shot_image.get_width()) / root.get_visible_rect().size.x
+			var rect: Rect2 = bar._buttons[Action.GRID_AID].get_global_rect().grow(8)
+			var image: Image = shot_image.get_region(Rect2i(Rect2(rect.position * ratio, rect.size * ratio)))
+			image.resize(image.get_width() * 3, image.get_height() * 3, Image.INTERPOLATE_NEAREST)
+			frames.append(image)
+	var cell: Vector2i = frames[0].get_size()
+	var sheet := Image.create(cell.x * 3 + 20, cell.y * 2 + 10, false, Image.FORMAT_RGBA8)
+	sheet.fill(Color(0.5, 0.5, 0.5))
+	for i in frames.size(): sheet.blit_rect(frames[i], Rect2i(Vector2i.ZERO, cell), Vector2i((i % 3) * (cell.x + 10), (i / 3) * (cell.y + 10)))
+	if sheet.save_png(output.path_join("grid-icons.png")) != OK:
+		push_error("Icon sheet failed")
+		quit(1)
+	print("Saved ", output.path_join("grid-icons.png"))
+	world._set_appearance("light")
+	for _tap in 3:
+		if bar.grid_mode == 0: break
+		bar.activate(Action.GRID_AID)
+
+
+func run_grid45() -> void:
+	var Action = Main.Toolbar.Action
+	world.set_simulation_paused(true)
+	await process_frame
+	build_district()
+	await process_frame
+	world._toolbar.activate(Action.ROAD)
+	for mode in [1, 2]:
+		set_aids(mode, false)
+		frame_2d(world, Vector2(1060, 560), 0.62)
+		await shot("district-grid%d-2d" % (90 if mode == 1 else 45))
+	set_aids(2, false)
+	world._set_appearance("dark")
+	await shot("district-grid45-2d-dark")
+	world._set_appearance("light")
+	await capture_icons()
+	world.set_simulation_paused(false)
+	world.set_view_mode(1)
+	var ready := false
+	for i in 600:
+		await process_frame
+		if world.view_mode.active() and not world.view_mode.preparing:
+			ready = true
+			break
+	if not ready or not world.view_mode.view.model_lod_enabled:
+		push_error("3D preparation failed or player LOD disabled")
+		quit(1)
+		return
+	frame_3d(world, Vector2(1160, 560), 16.0, -0.35)
+	await shot("district-3d")
+	frame_3d(world, Vector2(1380, 600), 8.0, -0.6)
+	await shot("district-3d-closeup")
+	print("Fixture 45: roads=%d walkways=%d houses=%d, LOD=%s" % [world._roads.paths.size(), world._walkways.paths.size(), world._features.filter(func(f): return f.is_house()).size(), world.view_mode.view.model_lod_enabled])
+	quit()
 
 
 static func build_fixture(w) -> void:

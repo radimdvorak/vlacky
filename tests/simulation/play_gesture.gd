@@ -81,20 +81,27 @@ static func environment(tree: SceneTree, world, action: int, touch := false) -> 
 	Support.settle_animations(tree)
 
 
+## A grid aid value as a mode: 0 off, 1 right angles, 2 with 45° diagonals. Older replays name it as a bool or as 0/1
+## (JSON reads numbers as floats).
+static func grid_mode(value) -> int:
+	if value is bool: return 1 if value else 0
+	return clampi(int(value), 0, 2)
+
+
 ## The construction aids (grid, magnet, sidewalk) sit in the aid panel, which shows only for the tools that
-## use them: the tool is picked first. Each aid that differs from `target` gets its real taps; the sidewalk
-## aid cycles 0, 1, 2, 0 with one tap each. Keys that the target does not name stay as they are.
+## use them: the tool is picked first. Each aid that differs from `target` gets its real taps; the grid and
+## the sidewalk aid cycle 0, 1, 2, 0 with one tap each. Keys that the target does not name stay as they are.
 static func aids(tree: SceneTree, world, tool: int, target: Dictionary, touch := false) -> void:
 	var toolbar = world._toolbar
-	var wanted_grid: bool = bool(target.get("grid", toolbar.grid_enabled))
+	var wanted_grid: int = grid_mode(target.get("grid", toolbar.grid_mode))
 	var wanted_magnet: bool = bool(target.get("magnet", toolbar.magnet_enabled))
 	var wanted_sidewalk: int = int(target.get("sidewalk", toolbar.sidewalk_mode))
-	var grid_tap: bool = toolbar.grid_enabled != wanted_grid
+	var grid_taps: int = (wanted_grid - toolbar.grid_mode + 3) % 3
 	var magnet_tap: bool = toolbar.magnet_enabled != wanted_magnet
 	var sidewalk_taps: int = (wanted_sidewalk - toolbar.sidewalk_mode + 3) % 3
-	if not (grid_tap or magnet_tap or sidewalk_taps > 0): return
+	if not (grid_taps > 0 or magnet_tap or sidewalk_taps > 0): return
 	await select(tree, world, tool, touch)
-	if grid_tap:
+	for _tap in grid_taps:
 		await button(tree, world, Action.GRID_AID, touch)
 		await idle(tree)
 		Support.settle_animations(tree)

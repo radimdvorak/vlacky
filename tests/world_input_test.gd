@@ -44,7 +44,8 @@ func _grid_strokes() -> void:
 		_world._toolbar.grid_enabled = true
 		_mouse(MOUSE_BUTTON_LEFT, true, Vector2(240, 240))
 		_world._toolbar.activate(Action.GRID_AID)
-		_check(_world._aid_stroke_grid and not _world._toolbar.grid_enabled, "Grid mode stays fixed for the active gesture")
+		_world._toolbar.activate(Action.GRID_AID)
+		_check(_world._aid_stroke_grid and _world._aid_stroke_grid_mode == 1 and not _world._toolbar.grid_enabled and _world._toolbar.grid_mode == 0, "Grid mode stays fixed for the active gesture")
 		_motion(Vector2(720, 240), Vector2(480, 0))
 		_motion(Vector2(720, 480), Vector2(0, 240))
 		_motion(Vector2(240, 480), Vector2(-480, 0))
@@ -157,6 +158,120 @@ func _grid_road_preview() -> void:
 	_world._update_road(Vector2(700, 280))
 	var second: Array = _world._roads.join_marks.duplicate()
 	_check(not first.is_empty() and not second.is_empty() and not first[0].is_equal_approx(second[0]), "Raw motion along a road updates the exact join inside a grid cell")
+	_world._cancel_interaction()
+
+
+## The finger's samples from `from` to `to`, one every `step` px, with `wiggle` px of sine across the way.
+func _finger(from: Vector2, to: Vector2, step := 15.0, wiggle := 0.0) -> Array:
+	var samples: Array = []
+	var length := from.distance_to(to)
+	var along := (to - from) / length
+	var across := Vector2(-along.y, along.x)
+	for i in range(1, int(length / step) + 1):
+		samples.append(from + along * i * step + across * wiggle * sin(i * 0.9))
+	samples.append(to)
+	return samples
+
+
+## Draws one stroke with the 45° grid and returns the points the tool laid down while the finger was still down.
+func _diagonal_stroke(tool: int, samples: Array, mode := 2) -> PackedVector2Array:
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(tool)
+	_world._toolbar.grid_mode = mode
+	_world._begin_interaction(0, samples[0])
+	for sample in samples.slice(1):
+		if tool == Main.Toolbar.Action.WALKWAY: _world._update_walkway(sample)
+		else: _world._update_road(sample)
+	var points: PackedVector2Array = _world._walk_points.duplicate() if tool == Main.Toolbar.Action.WALKWAY else _world._road_points.duplicate()
+	_world._cancel_interaction()
+	return points
+
+
+func _all_eight_ways(points: PackedVector2Array) -> bool:
+	for i in points.size() - 1:
+		var d := points[i + 1] - points[i]
+		if not (absf(d.x) < 0.01 or absf(d.y) < 0.01 or absf(absf(d.x) - absf(d.y)) < 0.01): return false
+	return true
+
+
+func _grid_diagonals() -> void:
+	var Action = Main.Toolbar.Action
+	var Aids = Main.BuildingAids
+	# The button cycles off, right angles, 45°, off.
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.ROAD)
+	var modes: Array = [_world._toolbar.grid_mode]
+	for i in 3:
+		_world._toolbar.activate(Action.GRID_AID)
+		modes.append(_world._toolbar.grid_mode)
+	_check(modes == [0, 1, 2, 0], "The Grid button cycles off, right angles, 45° and off")
+	# Pure geometry: eight directions, merging, shortening, rotation.
+	var line := PackedVector2Array([Vector2.ZERO])
+	Aids.grid_append(line, Vector2(120, 0), 2)
+	Aids.grid_append(line, Vector2(240, 0), 2)
+	Aids.grid_append(line, Vector2(360, 120), 2)
+	Aids.grid_append(line, Vector2(480, 240), 2)
+	_check(line == PackedVector2Array([Vector2.ZERO, Vector2(240, 0), Vector2(480, 240)]), "Straight runs of cardinal and diagonal steps merge")
+	Aids.grid_append(line, Vector2(360, 120), 2)
+	_check(line == PackedVector2Array([Vector2.ZERO, Vector2(240, 0), Vector2(360, 120)]), "A return along a diagonal shortens it")
+	var elbow := PackedVector2Array([Vector2.ZERO])
+	Aids.grid_append(elbow, Vector2(240, 120), 2)
+	_check(elbow == PackedVector2Array([Vector2.ZERO, Vector2(120, 0), Vector2(240, 120)]), "An off-axis target bends through a cardinal and a diagonal segment")
+	var follow := PackedVector2Array([Vector2(-120, -120), Vector2.ZERO])
+	Aids.grid_append(follow, Vector2(240, 120), 2)
+	_check(follow == PackedVector2Array([Vector2(-120, -120), Vector2(120, 120), Vector2(240, 120)]), "The bend keeps the previous segment's direction first")
+	var square := PackedVector2Array([Vector2.ZERO])
+	Aids.grid_append(square, Vector2(240, 120), 1)
+	_check(square == PackedVector2Array([Vector2.ZERO, Vector2(240, 0), Vector2(240, 120)]), "Right-angle mode still bends through an elbow")
+	var off := PackedVector2Array([Vector2.ZERO, Vector2(120, 0)])
+	Aids.grid_connect_end(off, Vector2(40, 60), 2)
+	_check(off.size() >= 2 and off[-1] == Vector2(40, 60) and _all_eight_ways(off), "An off-grid connection leaves no double-back and stays eight-directional")
+	_check(is_equal_approx(Aids.snap_rotation(0.3, 0), 0.3) and is_equal_approx(Aids.snap_rotation(0.9, 1), PI * 0.5) and is_equal_approx(Aids.snap_rotation(0.9, 2), PI * 0.25) and is_equal_approx(Aids.snap_rotation(0.9, true), PI * 0.5), "Rotation snaps to quarter or eighth turns")
+	var trail := Aids.grid_trail_direction(PackedVector2Array([Vector2(0, 0), Vector2(30, 0), Vector2(60, 0)]), Vector2(90, 0), 60.0)
+	_check(trail.is_equal_approx(Vector2.RIGHT), "The finger trail points along the recent movement")
+	# 45° strokes of every line tool.
+	for tool in [Action.ROAD, Action.FOREST_ROAD, Action.WALKWAY]:
+		var diagonal: PackedVector2Array = await _diagonal_stroke(tool, [Vector2(240, 240)] + _finger(Vector2(240, 240), Vector2(720, 720)))
+		_check(diagonal == PackedVector2Array([Vector2(240, 240), Vector2(720, 720)]), "A 45° stroke is one straight diagonal segment: tool %d got %s" % [tool, diagonal])
+		var anti: PackedVector2Array = await _diagonal_stroke(tool, [Vector2(720, 240)] + _finger(Vector2(720, 240), Vector2(240, 720)))
+		_check(anti == PackedVector2Array([Vector2(720, 240), Vector2(240, 720)]), "The other diagonal works too: tool %d got %s" % [tool, anti])
+	# A slow, unsteady diagonal never makes a right-angle step.
+	var shaky: PackedVector2Array = await _diagonal_stroke(Action.ROAD, [Vector2(240, 240)] + _finger(Vector2(240, 240), Vector2(840, 840), 9.0, 12.0))
+	_check(shaky.size() == 2 and _all_eight_ways(shaky) and absf(shaky[-1].x - shaky[-1].y) < 0.01, "An unsteady 45° stroke stays one diagonal without a right-angle step: %s" % [shaky])
+	# A wavy horizontal stroke never jumps to a diagonal.
+	var wave: Array = [Vector2(327.5, 412.5)]
+	for phase in range(1, 29): wave.append(Vector2(327.5 + phase * 15.0, 412.5 + 30.0 * sin(phase * 0.17)))
+	for tool in [Action.ROAD, Action.WALKWAY]:
+		var wavy: PackedVector2Array = await _diagonal_stroke(tool, wave)
+		_check(wavy.size() == 2 and wavy[0].y == 360 and wavy[-1].y == 360, "A shallow wave stays on one row with 45° steps: tool %d got %s" % [tool, wavy])
+	# A turn from the diagonal into a horizontal run, and back along the diagonal.
+	var turn: Array = [Vector2(240, 240)] + _finger(Vector2(240, 240), Vector2(600, 600)) + _finger(Vector2(600, 600), Vector2(960, 600))
+	var bent: PackedVector2Array = await _diagonal_stroke(Action.ROAD, turn)
+	_check(bent == PackedVector2Array([Vector2(240, 240), Vector2(600, 600), Vector2(960, 600)]), "A diagonal turns into a horizontal run: %s" % [bent])
+	var back: Array = [Vector2(240, 240)] + _finger(Vector2(240, 240), Vector2(720, 720)) + _finger(Vector2(720, 720), Vector2(360, 360))
+	var returned: PackedVector2Array = await _diagonal_stroke(Action.ROAD, back)
+	_check(returned == PackedVector2Array([Vector2(240, 240), Vector2(360, 360)]), "Walking back along a diagonal shortens it: %s" % [returned])
+	# A stroke that starts off the grid still reads its diagonal from the finger's own movement.
+	var offgrid: PackedVector2Array = await _diagonal_stroke(Action.ROAD, [Vector2(265, 250)] + _finger(Vector2(265, 250), Vector2(745, 730)))
+	_check(offgrid.size() >= 2 and _all_eight_ways(offgrid) and absf(offgrid[-1].x - offgrid[-1].y) < 60.0 and offgrid[-1].distance_to(Vector2(720, 720)) < 1.0, "An off-grid start follows the finger's diagonal: %s" % [offgrid])
+	# The aid is fixed for the stroke: right-angle strokes stay square, and a switch mid-stroke does not matter.
+	var squared: PackedVector2Array = await _diagonal_stroke(Action.ROAD, [Vector2(240, 240)] + _finger(Vector2(240, 240), Vector2(720, 720)), 1)
+	var axis_aligned := squared.size() >= 3
+	for i in squared.size() - 1: axis_aligned = axis_aligned and (absf(squared[i + 1].x - squared[i].x) < 0.01 or absf(squared[i + 1].y - squared[i].y) < 0.01)
+	_check(axis_aligned, "Right-angle strokes keep their elbows: %s" % [squared])
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._select_tool(Action.ROAD)
+	_world._toolbar.grid_mode = 2
+	_world._begin_interaction(0, Vector2(240, 240))
+	_world._toolbar.activate(Action.GRID_AID)
+	_check(_world._aid_stroke_grid_mode == 2 and _world._toolbar.grid_mode == 0, "A 45° stroke keeps its mode when the aid is switched off")
+	for sample in _finger(Vector2(240, 240), Vector2(720, 720)): _world._update_road(sample)
+	_check(_world._road_points == PackedVector2Array([Vector2(240, 240), Vector2(720, 720)]), "The switched-off stroke still lays its diagonal")
+	_world._cancel_interaction()
+	_world._toolbar.grid_mode = 1
+	_world._begin_interaction(0, Vector2(240, 240))
+	_world._toolbar.activate(Action.GRID_AID)
+	_check(_world._aid_stroke_grid_mode == 1 and _world._toolbar.grid_mode == 2, "A right-angle stroke keeps its mode when the aid moves on to 45°")
 	_world._cancel_interaction()
 
 
@@ -349,6 +464,7 @@ func _run() -> void:
 	await _aid_panel_overlap()
 	await _grid_strokes()
 	await _grid_road_preview()
+	await _grid_diagonals()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout

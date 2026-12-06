@@ -377,15 +377,17 @@ func _touches(point: Vector2, paths: Array) -> bool:
 
 func _current_aids() -> Dictionary:
 	var toolbar = _world._toolbar
-	return {"grid": 1 if toolbar.grid_enabled else 0, "magnet": 1 if toolbar.magnet_enabled else 0, "sidewalk": int(toolbar.sidewalk_mode)}
+	return {"grid": int(toolbar.grid_mode), "magnet": 1 if toolbar.magnet_enabled else 0, "sidewalk": int(toolbar.sidewalk_mode)}
 
 
 ## Reaches the target aids with real toolbar taps. Each aid is tapped from a tool whose toolbar shows it.
 func _set_aids(target: Dictionary, touch: bool, changes: Array) -> void:
 	var now := _current_aids()
-	if target.has("grid") and now.grid != int(target.grid):
-		await Support.select_tool(self, _world, Main.Toolbar.Action.ROAD, touch)
-		await _tap_aid(Main.Toolbar.Action.GRID_AID, "grid", touch, changes)
+	if target.has("grid"):
+		# One tap moves 0 → 1 → 2 → 0 (off, right angles, 45°).
+		for i in posmod(int(target.grid) - int(now.grid), 3):
+			await Support.select_tool(self, _world, Main.Toolbar.Action.ROAD, touch)
+			await _tap_aid(Main.Toolbar.Action.GRID_AID, "grid", touch, changes)
 	if target.has("magnet") and now.magnet != int(target.magnet):
 		await Support.select_tool(self, _world, Main.Toolbar.Action.COTTAGE, touch)
 		await _tap_aid(Main.Toolbar.Action.MAGNET_AID, "magnet", touch, changes)
@@ -648,6 +650,12 @@ func _verify_aids() -> void:
 	var changes: Array = []
 	await _set_aids({"grid": 1, "magnet": 0, "sidewalk": 0}, false, changes)
 	_expect(_current_aids() == {"grid": 1, "magnet": 0, "sidewalk": 0}, "the grid tap switches only the grid")
+	var grid_cycle: Array = []
+	for i in 3:
+		await Support.select_tool(self, _world, Main.Toolbar.Action.ROAD)
+		await _tap_aid(Main.Toolbar.Action.GRID_AID, "grid", false, changes)
+		grid_cycle.append(_current_aids().grid)
+	_expect(grid_cycle == [2, 0, 1], "the grid aid cycles 1 → 2 → 0 → 1, got %s" % [grid_cycle])
 	var cycle: Array = []
 	for i in 3:
 		await Support.select_tool(self, _world, Main.Toolbar.Action.ROAD)

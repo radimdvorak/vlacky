@@ -38,10 +38,25 @@ func _aid_visible(toolbar, action_id: int) -> bool:
 	return button != null and button.is_visible_in_tree()
 
 
+## The grid mode a case wants: 0 off, 1 right angles, 2 with 45° diagonals (the "grid45" cases).
+func _wanted_grid(mode: String) -> int:
+	if mode in ["road_grid45", "open_road_grid45"]: return 2
+	return 1 if mode in ["road_grid", "open_road_grid", "house_both"] else 0
+
+
+## The toolbar's grid mode; older checkouts only know the on/off flag.
+func _grid_mode(toolbar) -> int:
+	var value = toolbar.get("grid_mode")
+	if value is int: return value
+	return 1 if _aid_enabled(toolbar, "grid_enabled") else 0
+
+
 func supports_mode(mode: String) -> bool:
 	var grid_id := _action_id("GRID_AID")
 	var magnet_id := _action_id("MAGNET_AID")
-	var need_grid := mode in ["road_grid", "open_road_grid", "house_both"]
+	# The 45° cases need the three-state grid aid, which older revisions do not have.
+	if _wanted_grid(mode) == 2 and world._toolbar.get("grid_mode") == null: return false
+	var need_grid := _wanted_grid(mode) > 0
 	var need_magnet := mode in ["house_magnet", "house_both"]
 	if need_grid and grid_id < 0: return false
 	if need_magnet and magnet_id < 0: return false
@@ -54,10 +69,13 @@ func set_aids(mode: String) -> bool:
 	var grid_id := _action_id("GRID_AID")
 	var magnet_id := _action_id("MAGNET_AID")
 	var road_mode := mode.contains("road")
-	var grid := mode in ["road_grid", "open_road_grid", "house_both"]
+	var wanted_grid := _wanted_grid(mode)
+	var grid := wanted_grid > 0
 	var magnet := mode in ["house_magnet", "house_both"]
 	world._select_tool(Main.Toolbar.Action.ROAD if road_mode else Main.Toolbar.Action.COTTAGE)
-	if grid_id >= 0 and _aid_enabled(toolbar, "grid_enabled") != grid:
+	# One tap moves the grid 0 → 1 → 2 → 0.
+	for _tap in 3:
+		if grid_id < 0 or _grid_mode(toolbar) == wanted_grid: break
 		toolbar.activate(grid_id)
 	if magnet_id >= 0 and _aid_enabled(toolbar, "magnet_enabled") != magnet:
 		toolbar.activate(magnet_id)
@@ -130,7 +148,7 @@ func _run() -> void:
 	for train in world._trains: train.set_stopped(false)
 	for car in world._cars: world.request_road_vehicle_action(car.get_instance_id(), "depart")
 	for _i in 60: await get_tree().process_frame
-	var modes := ["road_off", "road_grid", "open_road_off", "open_road_grid", "house_off", "house_magnet", "house_both"]
+	var modes := ["road_off", "road_grid", "road_grid45", "open_road_off", "open_road_grid", "open_road_grid45", "house_off", "house_magnet", "house_both"]
 	var available: Array[String] = []
 	for mode in modes:
 		if set_aids(mode): available.append(mode)
@@ -190,6 +208,8 @@ func measure(mode: String, repetition: int, probe_cars: Array) -> bool:
 	for i in 240:
 		var phase := i % 60
 		var point := Vector2(390 + phase * 12, 300 + 24 * sin(phase * 0.17))
+		# A 45° grid is drawn along a diagonal: an eighth of a turn in every step of the finger.
+		if mode.ends_with("grid45"): point = Vector2(390 + phase * 10, 190 + phase * 10)
 		if phase <= 29 and world._toolbar.contains(point):
 			push_error("Gesture collides with toolbar/aids panel at %s in mode %s" % [point, mode])
 			return false
@@ -221,7 +241,7 @@ func measure(mode: String, repetition: int, probe_cars: Array) -> bool:
 				if world._feature_valid: valid_samples += 1
 				else: invalid_samples += 1
 		if phase < 29:
-			if mode in ["road_grid", "open_road_grid"] and world._road_drawing and world.get("_aid_stroke_grid") == true:
+			if mode in ["road_grid", "open_road_grid", "road_grid45", "open_road_grid45"] and world._road_drawing and world.get("_aid_stroke_grid") == true:
 				aided_samples += 1
 			if mode in ["house_magnet", "house_both"]:
 				var snap = world.get("_aid_magnet_snap")
@@ -246,7 +266,7 @@ func measure(mode: String, repetition: int, probe_cars: Array) -> bool:
 			if vehicle in probe_cars: probe_distance += step
 			if step > 0.001: moved[id] = true
 			previous[id] = vehicle.global_position
-	if mode in ["road_grid", "open_road_grid", "house_magnet", "house_both"] and aided_samples == 0:
+	if mode in ["road_grid", "open_road_grid", "road_grid45", "open_road_grid45", "house_magnet", "house_both"] and aided_samples == 0:
 		push_error("Aid never affected the drag: " + mode)
 		return false
 	if starts != 4 or JSON.stringify(world._roads.paths) != roads_before or world._features.size() != features_before or probe_distance <= 5.0 or train_distance <= 1.0 or world.simulation_paused or world.persistence_enabled:

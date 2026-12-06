@@ -7,6 +7,8 @@ var route: Dictionary = {}
 var side := 1.0
 var nodes: Array = []
 var grid := false
+## The grid mode the stroke was pressed in: 1 right angles, 2 with 45° diagonals.
+var grid_mode := 0
 var magnet := false
 ## Offset of the first lamp along `route`; snapped to the grid when the grid is on.
 var start := 0.0
@@ -16,9 +18,10 @@ var start_point := Vector2.ZERO
 ## Snap marker of the last lamp while the magnet is on; empty otherwise.
 var marker: Dictionary = {}
 
-func _init(owner, point: Vector2, first: Node2D, grid_on := false, magnet_on := false) -> void:
+func _init(owner, point: Vector2, first: Node2D, grid_on = 0, magnet_on := false) -> void:
 	world = owner
-	grid = grid_on
+	grid_mode = int(grid_on)
+	grid = grid_mode > 0
 	magnet = magnet_on
 	route = Lamp.snap_route(world, point, magnet)
 	if route.is_empty():
@@ -63,19 +66,34 @@ func _update_route(point: Vector2) -> void:
 		if magnet and i == nodes.size() - 1:
 			marker = Lamp.marker_for(route.kind, at.origin, at.x, outward, lamp.position)
 
-## Lamps follow the grid along one axis: the longer direction of the finger wins.
+## Lamps follow the grid along one axis: the longer direction of the finger wins. With 45° diagonals the row may also run along
+## a diagonal, one cell in each axis per lamp, and its lamps then turn square to the row.
 func _update_row(point: Vector2) -> void:
 	var step: float = world.grid_step
 	var delta: Vector2 = world._grid_point(point) - start_point
 	var axis := Vector2.RIGHT if absf(delta.x) >= absf(delta.y) else Vector2.DOWN
 	var along := delta.dot(axis)
-	_fit_count(clampi(roundi(absf(along) / step) + 1, 1, Lamp.MAX_COUNT))
-	world._feature_valid = false
+	var count := roundi(absf(along) / step) + 1
+	var turn := 0.0
 	var direction := axis * step * (1.0 if along >= 0.0 else -1.0)
+	if grid_mode == 2:
+		var across := absf(delta.x)
+		var down := absf(delta.y)
+		# The finger's own direction decides, not the rounded grid node: it must be clearly diagonal to start a diagonal row.
+		var aim: Vector2 = point - start_point
+		var diagonal: bool = absf(aim.x) > 0.0 and absf(aim.y) > 0.0 and minf(absf(aim.x), absf(aim.y)) / maxf(absf(aim.x), absf(aim.y)) > 0.55 and minf(across, down) > 0.0
+		if diagonal:
+			var cells := mini(roundi(across / step), roundi(down / step))
+			var unit := Vector2(signf(delta.x), signf(delta.y))
+			count = cells + 1
+			direction = unit * step
+			turn = unit.rotated(PI * 0.5).angle()
+	_fit_count(clampi(count, 1, Lamp.MAX_COUNT))
+	world._feature_valid = false
 	for i in nodes.size():
 		var lamp: Node2D = nodes[i]
 		lamp.position = start_point + direction * i
-		lamp.rotation = 0.0
+		lamp.rotation = turn
 		_check(i, lamp)
 
 func _step() -> float:

@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Mřížka má třetí stav: ťuknutím se přepíná vypnuto, pravoúhlá mřížka a mřížka s úhly 45°. Silnice, lesní cesty a chodníky tak jdou rovně i šikmo po úhlopříčkách, chodníky u silnic je sledují a domky, zahrady, hřiště a lampy se u šikmé cesty natočí podél ní. Starší nastavení Mřížky zůstane zachované.
+
 ## [0.29.0] – 2026-12-06
 
 Stavební pomůcky (Mřížka, Magnet, chodníky u silnic), zimní sněhulák se Sněhošlápkem, sledování postaviček ve 3D a opravy provozu.

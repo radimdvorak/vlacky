@@ -118,14 +118,14 @@ static func _preview(world, kind: String):
 
 
 ## Whether the game accepts a drop of the preview at `at`: the rules of the drop in main.gd, with the magnet when it is on.
-static func _drop_accepts(world, probe, at: Vector2, magnet: bool, grid: bool) -> bool:
+static func _drop_accepts(world, probe, at: Vector2, magnet: bool, grid: int) -> bool:
 	probe.position = at
 	if probe.kind in ["lamp", "snowman"]: return probe.place_near(at, magnet, {}, grid)
 	if probe.kind in ["garden", "playground"]:
-		if magnet: return Main.BuildingAids.solve_plot_magnet(world, probe, at, grid, world.grid_step, probe.rotation, {}).valid
-		return Main.BuildingAids.plot_placement_valid(world, probe) if grid else probe.can_place()
-	if magnet: return Main.BuildingAids.solve_house_magnet(world, probe, at, grid, world.grid_step, probe.rotation, {}).valid
-	if grid: return Main.BuildingAids.house_placement_valid(world, probe, true)
+		if magnet: return Main.BuildingAids.solve_plot_magnet(world, probe, at, grid > 0, world.grid_step, probe.rotation, {}).valid
+		return Main.BuildingAids.plot_placement_valid(world, probe) if grid > 0 else probe.can_place()
+	if magnet: return Main.BuildingAids.solve_house_magnet(world, probe, at, grid > 0, world.grid_step, probe.rotation, {}).valid
+	if grid > 0: return Main.BuildingAids.house_placement_valid(world, probe, true)
 	return not world._streams.footprint_wet(probe, probe.placement_footprint()) and not world._roads.footprint_blocked(probe, probe.placement_footprint())
 
 
@@ -143,13 +143,13 @@ static func resolve_drop(world, op: Dictionary) -> void:
 	var kind: String = str(op.kind)
 	var origin := Vector2.INF
 	var magnet := true
-	var grid: bool = bool(op.get("grid", false))
+	var grid: int = Gesture.grid_mode(op.get("grid", 0))
 	var feature = null
 	if op.has("origin"):
 		origin = Vector2(float(op.origin[0]), float(op.origin[1]))
 		feature = _feature_at(world, origin, kind)
 		magnet = bool(world._toolbar.magnet_enabled)
-		grid = false
+		grid = 0
 	var probe = _preview(world, kind)
 	if feature != null: probe.rotation = feature.rotation
 	var chosen := Vector2.INF
@@ -251,7 +251,7 @@ class Generator:
 				# A road drawn with the sidewalk aid (and sometimes the grid) as a child sets it: one or two footpath sides.
 				var road: Dictionary = _ops._road_stroke(world, _clear_point(world))
 				road["op"] = category
-				road["aids"] = {"grid": _rng.randf() > 0.5, "sidewalk": _rng.randi_range(1, 2)}
+				road["aids"] = {"grid": _rng.randi_range(0, 2), "sidewalk": _rng.randi_range(1, 2)}
 				return road
 			"sidewalk_ride":
 				# The shared builder of play_ops.gd: the same candidates, aids and skip rule as the Play profile.
@@ -259,7 +259,7 @@ class Generator:
 			"walkway_aided":
 				var path: Dictionary = _ops._stroke(Action.WALKWAY, _ops._row_points(world))
 				path["op"] = category
-				path["aids"] = {"grid": _rng.randf() > 0.5}
+				path["aids"] = {"grid": _rng.randi_range(0, 2)}
 				return path
 			"stream_road":
 				# A street across the stream: its footpaths cross on footbridges when they are drawn with the sidewalk aid.
@@ -270,13 +270,13 @@ class Generator:
 				var half := _rng.randf_range(180.0, 260.0)
 				var crossing: Dictionary = _ops._stroke(Action.ROAD, [at + Vector2(-half, 0.0), at + Vector2(half, 0.0)])
 				crossing["op"] = category
-				crossing["aids"] = {"grid": _rng.randf() > 0.5, "sidewalk": _rng.randi_range(1, 2)}
+				crossing["aids"] = {"grid": _rng.randi_range(0, 2), "sidewalk": _rng.randi_range(1, 2)}
 				return crossing
 			"place_magnet":
 				# A house or a place a short distance from a footpath: the magnet joins it with an entrance footpath.
 				# Its candidate spots are recorded; the game takes the first one the magnet accepts (see resolve_drop).
 				var action: int = MAGNET_PLACES[_rng.randi_range(0, MAGNET_PLACES.size() - 1)]
-				var grid := _rng.randf() > 0.5
+				var grid := _rng.randi_range(0, 2)
 				var candidates: Array = []
 				for _try in CANDIDATES: candidates.append(_footpath_spot(world))
 				var placed: Dictionary = _ops._stroke(action, [candidates[0]])
@@ -291,7 +291,7 @@ class Generator:
 				var row: Dictionary = _ops._stroke(Action.LAMP, _ops._row_points(world, _clear_point(world)))
 				row["op"] = category
 				row["label"] = "ROW"
-				row["aids"] = {"grid": _rng.randf() > 0.5, "magnet": _rng.randf() > 0.5}
+				row["aids"] = {"grid": _rng.randi_range(0, 2), "magnet": _rng.randf() > 0.5}
 				return row
 			"hand_move":
 				return _drag_feature(world)

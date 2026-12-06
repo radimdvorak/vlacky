@@ -140,12 +140,12 @@ func _make(category: String, world) -> Dictionary:
 			# A road drawn with the sidewalk aid (and sometimes the grid) as a child sets it: one or two footpath sides.
 			var road := _road_stroke(world)
 			road["op"] = category
-			road["aids"] = {"grid": _rng.randf() > 0.5, "sidewalk": _rng.randi_range(1, 2)}
+			road["aids"] = {"grid": _rng.randi_range(0, 2), "sidewalk": _rng.randi_range(1, 2)}
 			return road
 		"sidewalk_ride":
 			# A stroke along a road already built, with the sidewalk aid on: the road stays, only its footpaths can be new.
 			# The grid is decided before the candidate, so the candidate is drawn for the same operation it is recorded with.
-			var grid: bool = _rng.randf() > 0.5
+			var grid: int = _rng.randi_range(0, 2)
 			var points := _ride_points(world)
 			# An empty network has no road to ride: the operation is skipped, not replaced by a new road.
 			if points.is_empty(): return {"op": category, "skipped": true, "input": _input()}
@@ -158,7 +158,7 @@ func _make(category: String, world) -> Dictionary:
 			var row := _stroke(Action.LAMP, _row_points(world))
 			row["op"] = category
 			row["label"] = "ROW"
-			row["aids"] = {"grid": _rng.randf() > 0.5, "magnet": _rng.randf() > 0.5}
+			row["aids"] = {"grid": _rng.randi_range(0, 2), "magnet": _rng.randf() > 0.5}
 			return row
 		"hand_move":
 			return _hand_move(world)

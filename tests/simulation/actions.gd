@@ -34,7 +34,7 @@ func _init(seed_value: int) -> void:
 
 ## Aids the seed starts with; the harness reaches them with real taps before the first step.
 func initial_aids() -> Dictionary:
-	return {"grid": rng.randi_range(0, 1), "magnet": rng.randi_range(0, 1), "sidewalk": rng.randi_range(0, 2)}
+	return {"grid": rng.randi_range(0, 2), "magnet": rng.randi_range(0, 1), "sidewalk": rng.randi_range(0, 2)}
 
 
 func next(world, step: int) -> Dictionary:
@@ -50,12 +50,12 @@ func next(world, step: int) -> Dictionary:
 
 ## Current toolbar state as the replay records it.
 static func current_aids(world) -> Dictionary:
-	return {"grid": int(world._toolbar.grid_enabled), "magnet": int(world._toolbar.magnet_enabled), "sidewalk": int(world._toolbar.sidewalk_mode)}
+	return {"grid": int(world._toolbar.grid_mode), "magnet": int(world._toolbar.magnet_enabled), "sidewalk": int(world._toolbar.sidewalk_mode)}
 
 
 func _aid(world, pattern: String) -> Dictionary:
 	var aids := current_aids(world)
-	if pattern == "aid_grid": aids.grid = 1 - aids.grid
+	if pattern == "aid_grid": aids.grid = (aids.grid + 1) % 3
 	elif pattern == "aid_magnet": aids.magnet = 1 - aids.magnet
 	else: aids.sidewalk = (aids.sidewalk + 1) % 3
 	return {"kind": "aid", "pattern": pattern, "aids": aids, "input": "touch" if rng.randf() > 0.5 else "mouse"}
@@ -228,7 +228,7 @@ func _rail_road(world, step: int, pattern: String) -> Dictionary:
 func _finish(world, step: int, pattern: String, result: Dictionary) -> Dictionary:
 	if AID_TOOLS.has(result.tool):
 		var aids := current_aids(world)
-		aids.grid = rng.randi_range(0, 1)
+		aids.grid = rng.randi_range(0, 2)
 		if PLACE_TOOLS.has(result.tool): aids.magnet = 1 if pattern.begins_with("hand_move_magnet") or result.tool == "lamp" or rng.randf() < 0.75 else 0
 		# A ride along an existing road is drawn with the footpath aid on, so it always has footpaths to lay.
 		if result.tool == "road": aids.sidewalk = rng.randi_range(1, 2) if pattern.ends_with("ride") else rng.randi_range(0, 2)

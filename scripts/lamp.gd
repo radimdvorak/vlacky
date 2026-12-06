@@ -182,8 +182,9 @@ var aid_marker: Dictionary = {}
 
 ## Places the lamp in a socket, beside a road, track or footpath, or where it was pointed.
 ## With the magnet the snap keeps the lock side and fills `aid_lock` and `aid_marker`.
-## A free spot goes to the world grid node with the grid on; a socket always wins.
-func place_near(point: Vector2, magnet := false, lock := {}, grid := false) -> bool:
+## A free spot goes to the world grid node with the grid on (`grid` is a bool, or the grid mode 0/1/2: the lamp's turn then
+## snaps to quarter or eighth turns); a socket always wins.
+func place_near(point: Vector2, magnet := false, lock := {}, grid = false) -> bool:
 	position = point
 	host = null
 	socket = -1
@@ -206,9 +207,9 @@ func place_near(point: Vector2, magnet := false, lock := {}, grid := false) -> b
 		if magnet:
 			aid_lock = {"kind": route.kind, "id": route.id, "side": route.side}
 			aid_marker = marker_for(route.kind, route.origin, route.tangent, outward, position)
-	elif grid:
+	elif int(grid) > 0:
 		position = world._grid_point(point)
-		rotation = 0.0
+		rotation = BuildingAids.snap_rotation(rotation, grid)
 	return can_place()
 
 ## The soft snap marker at the edge of a route, pointing towards a lamp standing at `door`.
