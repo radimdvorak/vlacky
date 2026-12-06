@@ -450,10 +450,14 @@ func _ride_points(world, use_grid: bool) -> Array:
 	return []
 
 
-## The grid path a finger walking `candidate` lays, as `_update_road` builds it: each point snapped and appended.
+## The grid path a finger walking `candidate` lays, as `_update_road` builds it: the start stays on the road (`candidate[0]`), and
+## the grid cell follows the finger with the same hysteresis as `_aid_grid_target`, so a short walk keeps its cell.
 func _grid_path(world, candidate: Array) -> PackedVector2Array:
-	var path := PackedVector2Array([world._grid_point(candidate[0])])
-	for point in candidate.slice(1): world._grid_append(path, world._grid_point(point))
+	var cursor: Vector2 = world._grid_point(candidate[0])
+	var path := PackedVector2Array([candidate[0]])
+	for point in candidate.slice(1):
+		cursor = world._grid_step_toward(cursor, point)
+		world._grid_append(path, cursor)
 	return path
 
 

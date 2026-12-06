@@ -1953,10 +1953,17 @@ func _grid_connect_end(points: PackedVector2Array, target: Vector2) -> void:
 
 ## Avoid changing rows on small movements around a cell boundary.
 func _aid_grid_target(point: Vector2) -> Vector2:
-	var threshold := grid_step * 0.7 # Half a cell plus 20% hysteresis.
-	if absf(point.x - _aid_grid_cursor.x) > threshold: _aid_grid_cursor.x = roundf(point.x / grid_step) * grid_step
-	if absf(point.y - _aid_grid_cursor.y) > threshold: _aid_grid_cursor.y = roundf(point.y / grid_step) * grid_step
+	_aid_grid_cursor = _grid_step_toward(_aid_grid_cursor, point)
 	return _aid_grid_cursor
+
+
+## The grid cell that `cursor` moves to for `point`: an axis moves only once the point is past it by more than half a cell
+## plus 20% hysteresis.
+func _grid_step_toward(cursor: Vector2, point: Vector2) -> Vector2:
+	var threshold := grid_step * 0.7 # Half a cell plus 20% hysteresis.
+	if absf(point.x - cursor.x) > threshold: cursor.x = roundf(point.x / grid_step) * grid_step
+	if absf(point.y - cursor.y) > threshold: cursor.y = roundf(point.y / grid_step) * grid_step
+	return cursor
 
 
 func _update_road(point: Vector2) -> void:
@@ -1966,8 +1973,12 @@ func _update_road(point: Vector2) -> void:
 		return
 	_aid_raw_end = point
 	if _aid_stroke_grid:
-		if _aid_raw_points.size() < Roads.MAX_POINTS and (_aid_raw_points.is_empty() or _aid_raw_points[-1].distance_to(point) >= 8.0):
-			_aid_raw_points.append(point)
+		var raw_before := _aid_raw_points.size()
+		_append_raw_point(point)
+		# The finger walked its own path back to the start: the grid road starts over too, so no loop or footpath is left behind.
+		if raw_before >= 2 and _aid_raw_points.size() <= 1:
+			_road_points = PackedVector2Array([_road_points[0]])
+			_aid_grid_cursor = _grid_point(_road_points[0])
 		var grid_length := Streams.length(_road_points)
 		_grid_append(_road_points, _aid_grid_target(point))
 		# Walking back shortens the grid path: the finger's own path is cut back to where the road now ends.
@@ -1994,11 +2005,8 @@ func _road_end_radius() -> float:
 ## Same pieces for preview and release, as {"pieces", "ridden"}. Dead ends attract more than road sides;
 ## parts of the stroke on existing roadway are ridden, not built again.
 func _road_plan(_final: bool) -> Dictionary:
-	var stroke: Dictionary = {"pieces": [], "ridden": []}
-	# A grid stroke that walked back to its start has no road left: nothing to plan, nothing to ride.
-	if not _aid_stroke_grid or _road_points.size() >= 2:
-		stroke = _plan_road_points(_road_points, _aid_stroke_grid, _aid_raw_end if _aid_stroke_grid else _road_points[-1], _aid_raw_start if _aid_stroke_grid else _road_points[0])
-	if _aid_stroke_grid and _tool == Toolbar.Action.ROAD and _toolbar.sidewalk_mode > 0 and _road_points.size() >= 2 and _aid_raw_points.size() >= 2:
+	var stroke := _plan_road_points(_road_points, _aid_stroke_grid, _aid_raw_end if _aid_stroke_grid else _road_points[-1], _aid_raw_start if _aid_stroke_grid else _road_points[0])
+	if _aid_stroke_grid and _tool == Toolbar.Action.ROAD and _toolbar.sidewalk_mode > 0 and _aid_raw_points.size() >= 2:
 		stroke = _riding_stroke(stroke)
 	var targeted: Array = [_road_start_end] if not _road_start_end.is_empty() and not stroke.get("closed", false) else []
 	var marks: Array = []
@@ -2052,18 +2060,49 @@ func _riding_stroke(grid: Dictionary) -> Dictionary:
 	if raw.ridden.is_empty(): return grid
 	if raw.pieces.is_empty(): return raw
 	var pieces: Array = []
-	for piece in raw.pieces: pieces.append_array(_grid_piece(piece))
+	for i in raw.pieces.size(): pieces.append_array(_grid_piece(raw.pieces[i], i == raw.pieces.size() - 1))
 	return {"pieces": pieces, "ridden": raw.ridden, "closed": raw.get("closed", false)}
 
 
-## A new piece of the finger's path laid along the grid between its own ends: its interior snaps to the grid and its anchors stay.
-## A piece too short once snapped keeps its own path rather than vanish.
-func _grid_piece(piece: Dictionary) -> Array:
-	var points := PackedVector2Array([piece.points[0]])
-	for k in range(1, piece.points.size() - 1): _grid_append(points, _grid_point(piece.points[k]))
-	_grid_connect_end(points, piece.points[-1])
+## A new piece of the finger's path laid along the grid. Its anchors stay where they are: a start or end that joins a road is
+## the road's own point. A free end is put on the grid cell the finger is in (`is_last`, the stroke's end) or the one the
+## piece reached, never where the finger was released off the grid.
+func _grid_piece(piece: Dictionary, is_last: bool) -> Array:
+	var cursor := _grid_point(piece.points[0])
+	var points := PackedVector2Array([piece.points[0] if not piece.start.is_empty() else cursor])
+	for k in range(1, piece.points.size() - 1):
+		cursor = _grid_step_toward(cursor, piece.points[k])
+		_grid_append(points, cursor)
+	if not piece.end.is_empty():
+		_grid_connect_end(points, piece.points[-1])
+	else:
+		_grid_append(points, _aid_grid_cursor if is_last else cursor)
 	var planned: Array = _roads.plan(points, piece.start, piece.end, false)
-	return planned if not planned.is_empty() else [piece]
+	if not planned.is_empty(): return planned
+	# A free end too short to reach another grid node leaves no piece; an anchored one keeps its own path.
+	return [] if piece.end.is_empty() else [piece]
+
+
+## Appends the finger's point to its own path. A finger that walks back along that path takes it back: while the point lies
+## within reach of the last segment and behind its end, the end is cut back to where the finger is, and a segment it has walked
+## back over entirely is dropped.
+func _append_raw_point(point: Vector2) -> void:
+	while _aid_raw_points.size() >= 2:
+		var a := _aid_raw_points[-2]
+		var b := _aid_raw_points[-1]
+		var along := b - a
+		var length_squared := along.length_squared()
+		if length_squared < 0.0001:
+			_aid_raw_points.resize(_aid_raw_points.size() - 1)
+			continue
+		var foot := a + along * clampf((point - a).dot(along) / length_squared, 0.0, 1.0)
+		if point.distance_to(foot) > 24.0 or (point - b).dot(along) >= 0.0: break
+		if foot.distance_to(a) > 8.0:
+			_aid_raw_points[-1] = foot
+			return
+		_aid_raw_points.resize(_aid_raw_points.size() - 1)
+	if _aid_raw_points.size() < Roads.MAX_POINTS and (_aid_raw_points.is_empty() or _aid_raw_points[-1].distance_to(point) >= 8.0):
+		_aid_raw_points.append(point)
 
 
 ## Cuts the finger's own path back to its point nearest `target`, where the grid road now ends. The newest point is the finger

@@ -2837,6 +2837,10 @@ func _sidewalks_on_existing_roads() -> void:
 	if loaded.get("status") == "loaded": Main.WorldStore.restore(copy, loaded.data)
 	await process_frame
 	_check(stored == OK and copy._walkways.paths == _world._walkways.paths and copy._walkways.paths.size() == 2, "Footpaths laid beside an existing road survive a save and a reload")
+	# The copy is a second world in the tree: root input reaches it too, so it is released with its audio before the next block.
+	for player in copy.find_children("*", "AudioStreamPlayer", true, false): player.stop()
+	copy.queue_free()
+	await process_frame
 
 
 ## Whether a footpath passes within `reach` of `point`.
@@ -2958,18 +2962,20 @@ func _ride_regressions() -> void:
 	_world._toolbar.grid_enabled = true
 	_world._toolbar.magnet_enabled = false
 	_world._toolbar.sidewalk_mode = 2
-	var slant := PackedVector2Array([Vector2(240, 240), Vector2(720, 720)])
+	# The road runs along y = x - 60, off the grid's own nodes, which all lie on y = x: a branch from a point of the road starts in
+	# a cell that is not on the road.
+	var slant := PackedVector2Array([Vector2(240, 180), Vector2(720, 660)])
 	_world._roads.replace([slant])
 	_world._select_tool(Action.ROAD)
 	await process_frame
-	_mouse(true, _screen(Vector2(300, 300)))
-	for step in range(1, 13): _motion(_screen(Vector2(300, 300).lerp(Vector2(540, 540), step / 12.0)))
-	for step in range(1, 13): _motion(_screen(Vector2(540, 540).lerp(Vector2(400, 600), step / 12.0)))
+	_mouse(true, _screen(Vector2(300, 240)))
+	for step in range(1, 13): _motion(_screen(Vector2(300, 240).lerp(Vector2(540, 480), step / 12.0)))
+	for step in range(1, 13): _motion(_screen(Vector2(540, 480).lerp(Vector2(400, 600), step / 12.0)))
 	var hybrid: Dictionary = _world._road_plan(false)
 	var along_road := false
 	for piece in hybrid.pieces:
 		for point in piece.points:
-			if _distance_to_polyline(point, slant) < 6.0 and point.distance_to(Vector2(540, 540)) > 6.0: along_road = true
+			if _distance_to_polyline(point, slant) < 6.0 and point.distance_to(Vector2(540, 480)) > 6.0: along_road = true
 	_check(not hybrid.ridden.is_empty() and not hybrid.pieces.is_empty() and not along_road, "A grid stroke that rides a slanted road and then branches keeps the road and lays its branch without running along the road")
 	_mouse(false, _screen(Vector2(400, 600)))
 	# The branch joins the road and may split it, so the check is on length: the road's own length plus the previewed branch, nothing laid twice.
@@ -2978,6 +2984,59 @@ func _ride_regressions() -> void:
 	var added := 0.0
 	for piece in hybrid.pieces: added += _ride_length(piece.points)
 	_check(_world._roads.paths.size() >= 2 and absf(committed - (_ride_length(slant) + added)) < 2.0, "Releasing a grid stroke that rides a slanted road and branches keeps the road once and adds the branch")
+
+	# A short grid stroke from one free end to another joins them, with the sidewalk aid off and on: a short walk keeps its grid cell.
+	for mode in [0, 2]:
+		_world = await TestSupport.fresh_world(self, _world, true, true)
+		_clear_network()
+		_world._toolbar.grid_enabled = true
+		_world._toolbar.magnet_enabled = false
+		_world._toolbar.sidewalk_mode = mode
+		_world._roads.replace([PackedVector2Array([Vector2(0, 360), Vector2(240, 360)]), PackedVector2Array([Vector2(310, 360), Vector2(1000, 360)])])
+		_world._select_tool(Action.ROAD)
+		await process_frame
+		_mouse(true, _screen(Vector2(240, 360)))
+		_motion(_screen(Vector2(310, 360)))
+		var spur: Dictionary = _world._road_plan(false)
+		var joined: bool = not spur.pieces.is_empty() and spur.pieces[0].points[0].distance_to(Vector2(240, 360)) < 1.0 and spur.pieces[0].points[-1].distance_to(Vector2(310, 360)) < 1.0
+		_check(joined, "A short grid stroke between two free ends joins them (sidewalk aid %d)" % mode)
+		_world._cancel_interaction()
+
+	# A stroke that rides a road and runs on past its end lays the new part on the grid: released at x = 680 with the grid cell
+	# at x = 600, its free end sits at 600, not where the finger was.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.grid_enabled = true
+	_world._toolbar.magnet_enabled = false
+	_world._toolbar.sidewalk_mode = 2
+	_world._roads.replace([PackedVector2Array([Vector2(0, 360), Vector2(480, 360)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_grid_walk([300.0, 480.0, 680.0])
+	var past: Dictionary = _world._road_plan(false)
+	var past_furthest := -INF
+	for piece in past.pieces:
+		for point in piece.points: past_furthest = maxf(past_furthest, point.x)
+	_check(not past.ridden.is_empty() and not past.pieces.is_empty() and absf(past.pieces[-1].points[-1].x - 600.0) < 0.5 and past_furthest <= 600.5, "A grid stroke that runs on past a road's end ends its new part on the grid cell the finger is in")
+	_world._cancel_interaction()
+
+	# A grid stroke that walks straight back along a slanted road to its start leaves no road, no loop and no footpath.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.grid_enabled = true
+	_world._toolbar.magnet_enabled = false
+	_world._toolbar.sidewalk_mode = 2
+	_world._roads.replace([PackedVector2Array([Vector2(0, 0), Vector2(900, 900)])])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	var before_back: Array = _world._roads.paths.duplicate(true)
+	_mouse(true, _screen(Vector2(240, 240)))
+	for step in range(1, 13): _motion(_screen(Vector2(240, 240).lerp(Vector2(480, 480), step / 12.0)))
+	for step in range(1, 13): _motion(_screen(Vector2(480, 480).lerp(Vector2(240, 240), step / 12.0)))
+	var back: Dictionary = _world._road_plan(false)
+	_check(back.pieces.is_empty() and back.ridden.is_empty() and _world._walkways.preview_paths.is_empty(), "A grid stroke that walks straight back along a slanted road to its start leaves no road, no loop and no footpath")
+	_mouse(false, _screen(Vector2(240, 240)))
+	_check(_world._roads.paths == before_back, "Releasing a grid stroke that walked straight back along a slanted road leaves the roads as they were")
 
 	# A press that only rides a road does not rebuild the network, and a car on that road keeps its speed.
 	_world = await TestSupport.fresh_world(self, _world, true, true)
