@@ -36,6 +36,36 @@ func _escape_construction() -> void:
 			_check(Main.WorldStore.capture(_world) == before and _world._history.size() == depth and _world._drawing == null and not _world._erasing and _world._active_index == -1, "Escape and subsequent release leave geometry, history and input unchanged: " + mode)
 
 
+## The Chodník tool: a touch tap on a street between footpaths lays a crossing; a second finger cancels it.
+func _tap_crossing_input() -> void:
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._roads.replace([])
+	_world._walkways.replace([])
+	_world._roads.replace([PackedVector2Array([Vector2(200, 400), Vector2(1100, 400)])])
+	_world._walkways.replace([PackedVector2Array([Vector2(260, 360), Vector2(1020, 360)]), PackedVector2Array([Vector2(260, 440), Vector2(1020, 440)])])
+	_world._select_tool(Main.Toolbar.Action.WALKWAY)
+	var spot: Vector2 = _world.get_canvas_transform() * Vector2(640, 405)
+	var depth: int = _world._history.size()
+	_touch(0, true, spot)
+	_check(not _world._walkways.preview_crossing.is_empty() and _world._walkways.paths.size() == 2, "A finger on the street shows the zebra preview and builds nothing")
+	_touch(1, true, spot + Vector2(120, 0))
+	await process_frame
+	_check(_world._walk_crossing_plan.is_empty() and _world._walkways.preview_crossing.is_empty() and _world._walkways.paths.size() == 2, "A second finger cancels the crossing preview")
+	_touch(1, false, spot + Vector2(120, 0))
+	_touch(0, false, spot)
+	await process_frame
+	_check(_world._walkways.paths.size() == 2 and _world._history.size() == depth, "Lifting after the cancel adds no crossing")
+	_touch(0, true, spot)
+	_drag(0, spot + Vector2(4, 3))
+	_touch(0, false, spot + Vector2(4, 3))
+	await process_frame
+	_check(_world._walkways.paths.size() == 3 and _world._walkways.crossings.roads.size() == 1 and _world._history.size() == depth + 1, "A touch tap with a small tremor lays one crossing in one undo step")
+	_world._select_tool(Main.Toolbar.Action.WALKWAY)
+	_touch(0, true, spot + Vector2(40, 0))
+	_check(_world._walkways.preview_crossing.is_empty(), "No preview where a zebra already stands close by")
+	_touch(0, false, spot + Vector2(40, 0))
+
+
 func _grid_strokes() -> void:
 	var Action = Main.Toolbar.Action
 	for tool in [Action.ROAD, Action.FOREST_ROAD, Action.WALKWAY]:
@@ -500,6 +530,7 @@ func _run() -> void:
 	await _grid_strokes()
 	await _grid_road_preview()
 	await _grid_diagonals()
+	await _tap_crossing_input()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout

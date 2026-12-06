@@ -11,6 +11,8 @@ const RoadNetwork := preload("res://scripts/road_network.gd")
 const RoadSidewalks := preload("res://scripts/road_sidewalks.gd")
 const BuildingAids := preload("res://scripts/building_aids.gd")
 const Walkways := preload("res://scripts/walkways.gd")
+const WalkCrossings := preload("res://scripts/walkway_crossings.gd")
+const Christmas := preload("res://tests/christmas_checks.gd")
 
 var _world: Main
 var _checks := 0
@@ -713,6 +715,7 @@ func _run() -> void:
 	await _sidewalks_on_existing_roads()
 	await _ride_regressions()
 	await _grid_diagonals()
+	await _tap_crossings()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout
@@ -3511,6 +3514,189 @@ func _grid_diagonals() -> void:
 	for lamp in road_lamps: beside = beside and absf(_distance_to_polyline(lamp.position, PackedVector2Array([Vector2(240, 240), Vector2(840, 840)])) - 40.0) < 1.0
 	_check(beside and _world._feature_valid, "Magnet lamps stand beside a 45° road at the usual distance")
 	_world._cancel_feature()
+
+
+## A street with a footpath on each side: the road along y = 400, footpaths 40 units off.
+func _tap_street(road: PackedVector2Array, sides := [-40.0, 40.0], walk_from := 60.0, walk_to := 820.0) -> void:
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.grid_mode = 0
+	_world._roads.replace([road])
+	var axis := (road[1] - road[0]).normalized()
+	var normal := axis.orthogonal()
+	var walks: Array = []
+	for side in sides:
+		walks.append(PackedVector2Array([road[0] + axis * walk_from + normal * side, road[0] + axis * walk_to + normal * side]))
+	_world._walkways.replace(walks)
+	_world._traffic.adopt_network()
+	_world._select_tool(Action.WALKWAY)
+	await process_frame
+
+
+func _tap_world(point: Vector2, touch := false) -> void:
+	if touch:
+		_touch(0, true, _screen(point))
+		_touch(0, false, _screen(point))
+	else:
+		_mouse(true, _screen(point))
+		_mouse(false, _screen(point))
+	await process_frame
+
+
+## Nothing may come of a tap: no footpath, no history step.
+func _tap_does_nothing(point: Vector2, label: String) -> void:
+	var walks: int = _world._walkways.paths.size()
+	var history: int = _world._history.size()
+	_check(WalkCrossings.plan_auto_crossing(_world, point).is_empty(), label + " (plan)")
+	await _tap_world(point)
+	_check(_world._walkways.paths.size() == walks and _world._history.size() == history and _world._walkways.preview_crossing.is_empty(), label)
+
+
+func _tap_crossings() -> void:
+	var road := PackedVector2Array([Vector2(200, 400), Vector2(1100, 400)])
+	await _tap_street(road)
+	var before_paths: int = _world._walkways.paths.size()
+	var history: int = _world._history.size()
+	var plan := WalkCrossings.plan_auto_crossing(_world, Vector2(640, 410))
+	_check(not plan.is_empty() and plan.path.size() == 2 and absf(plan.path[0].x - 640.0) < 1.0 and absf(plan.path[1].x - 640.0) < 1.0, "A tap between two footpaths plans a straight crossing")
+	if not plan.is_empty():
+		_check(absf(plan.path[0].y - 360.0) <= 3.5 and absf(plan.path[1].y - 440.0) <= 3.5 and plan.crossing.point.distance_to(Vector2(640, 400)) < 1.0, "The plan reaches past both footpath axes and the zebra sits on the road centre")
+	_check(not _routed(Vector2(640, 360), Vector2(640, 440)), "The two footpaths are not joined before the tap")
+	# Mouse press: live preview of the footpath and zebra, nothing added yet.
+	_mouse(true, _screen(Vector2(640, 410)))
+	_check(_world._walkways.paths.size() == before_paths and not _world._walkways.preview_crossing.is_empty() and _world._walkways.preview.size() == 2, "A pressed finger on the street shows the crossing preview")
+	_mouse(false, _screen(Vector2(640, 410)))
+	await process_frame
+	_check(_world._walkways.paths.size() == before_paths + 1 and _world._walkways.crossings.roads.size() == 1 and _world._walkways.preview_crossing.is_empty(), "Lifting the finger adds one footpath and one zebra")
+	_check(_world._history.size() == history + 1, "The crossing is one undo step")
+	_check(_routed(Vector2(640, 360), Vector2(640, 440)) and _routed(Vector2(300, 360), Vector2(900, 440)), "A figure can walk over the new crossing to the other footpath")
+	await _click_tool(Action.UNDO)
+	_check(_world._walkways.paths.size() == before_paths and _world._walkways.crossings.roads.is_empty(), "Undo takes the crossing away again")
+	await _click_tool(Action.REDO)
+	_check(_world._walkways.paths.size() == before_paths + 1 and _world._walkways.crossings.roads.size() == 1, "Redo brings it back")
+	var saved := Main.WorldStore.capture(_world)
+	_check(saved.walkways.size() == before_paths + 1 and not saved.has("walkway_road_crossings"), "The crossing is an ordinary saved footpath")
+	# The eraser removes it like any footpath.
+	_world._select_tool(Action.WALKWAY_ERASE)
+	_world._walkways.erase(Vector2(640, 380), Vector2(640, 420), 20.0)
+	_check(_world._walkways.crossings.roads.is_empty(), "The eraser removes the crossing")
+	_world._select_tool(Action.WALKWAY)
+	# A second tap too close to the first one does nothing; one farther along is fine.
+	await _tap_street(road)
+	await _tap_world(Vector2(640, 400))
+	await _tap_does_nothing(Vector2(680, 400), "A tap next to an existing zebra adds nothing")
+	await _tap_world(Vector2(820, 400), true)
+	_check(_world._walkways.crossings.roads.size() == 2, "A touch tap farther along makes a second crossing")
+	# The pointer slop: dragging away makes an ordinary stroke, returning does not make a crossing.
+	await _tap_street(road)
+	var paths: int = _world._walkways.paths.size()
+	_mouse(true, _screen(Vector2(640, 410)))
+	_motion(_screen(Vector2(700, 410)))
+	_check(_world._walkways.preview_crossing.is_empty() and _world._walk_crossing_plan.is_empty(), "Dragging past the tap slop drops the crossing preview")
+	_motion(_screen(Vector2(640, 410)))
+	_mouse(false, _screen(Vector2(640, 410)))
+	await process_frame
+	_check(_world._walkways.crossings.roads.is_empty() and _world._walk_crossing_plan.is_empty(), "Pulling back to the start after a drag adds no crossing")
+	await _tap_street(road)
+	paths = _world._walkways.paths.size()
+	_mouse(true, _screen(Vector2(640, 400)))
+	_motion(_screen(Vector2(640, 400 + 120)))
+	_mouse(false, _screen(Vector2(640, 400 + 120)))
+	await process_frame
+	_check(_world._walkways.paths.size() == paths + 1 and Walkways.length(_world._walkways.paths[-1]) > 100.0, "A drag from the street is an ordinary footpath stroke")
+	await _tap_street(road)
+	paths = _world._walkways.paths.size()
+	_mouse(true, _screen(Vector2(640, 410)))
+	_check(not _world._walk_crossing_plan.is_empty(), "A press plans the crossing")
+	var key := InputEventKey.new()
+	key.keycode = KEY_ESCAPE
+	key.pressed = true
+	root.push_input(key, true)
+	await process_frame
+	_check(_world._walk_crossing_plan.is_empty() and _world._walkways.preview_crossing.is_empty() and _world._walkways.paths.size() == paths, "Escape clears the crossing preview and changes nothing")
+	_mouse(false, _screen(Vector2(640, 410)))
+	await process_frame
+	_check(_world._walkways.paths.size() == paths, "The release after Escape adds nothing")
+	# Grid modes keep the tap and the stroke apart.
+	for mode in [1, 2]:
+		await _tap_street(road)
+		_world._toolbar.grid_mode = mode
+		await _tap_world(Vector2(640, 410))
+		_check(_world._walkways.crossings.roads.size() == 1, "A tap crosses the street with Grid mode %d" % mode)
+	# An oblique street.
+	var diagonal := PackedVector2Array([Vector2(240, 240), Vector2(840, 840)])
+	await _tap_street(diagonal, [-40.0, 40.0], 120.0, 700.0)
+	var diagonal_plan := WalkCrossings.plan_auto_crossing(_world, Vector2(540, 540))
+	_check(not diagonal_plan.is_empty(), "A 45° street gets a crossing")
+	await _tap_world(Vector2(540, 540))
+	_check(_world._walkways.crossings.roads.size() == 1 and _routed(Vector2(540, 540) + Vector2(1, -1).normalized() * 40.0, Vector2(540, 540) - Vector2(1, -1).normalized() * 40.0), "The 45° crossing joins the footpaths on both sides")
+	# A house door on the far side takes the place of a footpath.
+	await _tap_street(road, [-40.0])
+	var house = Christmas._place_feature(_world, Action.COTTAGE, Vector2(640, 280))
+	_world._select_tool(Action.WALKWAY)
+	_check(house != null, "A cottage stands north of the street")
+	if house != null:
+		var door: Vector2 = house.exit_global()
+		var door_plan := WalkCrossings.plan_auto_crossing(_world, Vector2(door.x, 400))
+		_check(not door_plan.is_empty() and (door_plan.path[0].distance_to(door) < 0.5 or door_plan.path[1].distance_to(door) < 0.5), "A door across the street is a crossing end: %s door %s" % [door_plan, door])
+		await _tap_world(Vector2(door.x, 400))
+		_check(_world._walkways.crossings.roads.size() == 1 and _routed(door, Vector2(door.x, 440)), "A figure walks from the door over the crossing")
+	var garden = Christmas._place_feature(_world, Action.GARDEN, Vector2(900, 270))
+	_world._select_tool(Action.WALKWAY)
+	if garden != null:
+		var gate: Vector2 = garden.to_global(Vector2(0, garden.art_bounds().end.y - 4.0))
+		_check(not WalkCrossings.plan_auto_crossing(_world, Vector2(gate.x, 400)).is_empty() or absf(gate.y - 400.0) > 88.0 or absf(gate.y - 400.0) < 26.0, "A garden gate across the street can be a crossing end")
+	# Cases without a crossing.
+	await _tap_street(road, [-40.0])
+	await _tap_does_nothing(Vector2(640, 400), "A footpath on one side only gives no crossing")
+	await _tap_street(road, [])
+	await _tap_does_nothing(Vector2(640, 400), "A street without footpaths gives no crossing")
+	await _tap_street(road)
+	await _tap_does_nothing(Vector2(640, 600), "A tap on bare meadow gives no crossing")
+	await _tap_does_nothing(Vector2(222, 400), "No crossing at a dead end of the street")
+	await _tap_street(road)
+	_world._roads.replace([road, PackedVector2Array([Vector2(640, 400), Vector2(640, 200)])])
+	await _tap_does_nothing(Vector2(660, 400), "No crossing at a junction")
+	await _tap_street(road)
+	_world._roads.add_forest(PackedVector2Array([Vector2(500, 400), Vector2(800, 400)]))
+	_world._roads.refresh()
+	await _tap_does_nothing(Vector2(640, 400), "No crossing on a forest track")
+	await _tap_street(road)
+	_world._streams.replace([PackedVector2Array([Vector2(640, 260), Vector2(640, 540)])])
+	await _tap_does_nothing(Vector2(640, 400), "No crossing on a bridge over a stream")
+	await _tap_does_nothing(Vector2(700, 400), "No crossing at the ramp of a bridge over a stream")
+	await _tap_street(road)
+	_world._streams.replace([PackedVector2Array([Vector2(700, 200), Vector2(700, 340)])])
+	var wet := WalkCrossings.plan_auto_crossing(_world, Vector2(700, 400))
+	_check(wet.is_empty() or _world._walkways.crossings.bridges.is_empty(), "A tapped crossing never lays a footbridge")
+	await _tap_street(road)
+	var curve := Curve2D.new()
+	for i in 29: curve.add_point(Vector2(640, 280 + i * 5))
+	var track := Main.Track.new()
+	track.use_curve(curve, false)
+	_world._track_layer.add_child(track)
+	_world._tracks.append(track)
+	await _tap_does_nothing(Vector2(650, 400), "No crossing next to rails")
+	var bend := PackedVector2Array([Vector2(200, 400), Vector2(640, 400), Vector2(640, 800)])
+	await _tap_street(bend, [-40.0, 40.0], 100.0, 500.0)
+	_check(not WalkCrossings.plan_auto_crossing(_world, Vector2(450, 400)).is_empty(), "The same street has a crossing on its straight part")
+	await _tap_does_nothing(Vector2(620, 400), "No crossing in a sharp bend")
+	await _tap_street(road)
+	var stop = Christmas._place_feature(_world, Action.BUS_STOP, Vector2(640, 440))
+	_world._select_tool(Action.WALKWAY)
+	if stop != null: await _tap_does_nothing(Vector2(660, 400), "No crossing at a bus stop")
+	await _tap_street(road)
+	var blocker = Christmas._place_feature(_world, Action.COTTAGE, Vector2(640, 350))
+	_world._select_tool(Action.WALKWAY)
+	if blocker != null: await _tap_does_nothing(Vector2(640, 400), "No crossing through a house")
+	await _tap_street(road)
+	_world._roads.replace([road, PackedVector2Array([Vector2(200, 470), Vector2(1100, 470)])])
+	await _tap_does_nothing(Vector2(640, 400), "No crossing over a second street close by")
+	# The tool is the Chodník tool only.
+	await _tap_street(road)
+	_world._select_tool(Action.HAND)
+	await _tap_world(Vector2(640, 400))
+	_check(_world._walkways.crossings.roads.is_empty(), "Other tools do not plan crossings")
 
 
 func _check(condition: bool, label: String) -> void:
