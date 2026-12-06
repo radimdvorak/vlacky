@@ -12,7 +12,11 @@ const APPROACH := 26.0
 const JUNCTION_APPROACH := 40.0  # Keep waiting noses outside turning traffic.
 ## Two arms of one junction whose directions have a cosine of at least this run
 ## alongside each other (a sharp or tangent join). Their lanes then need a longer trim.
+## Two arms of a corner (a two-port node) count at any bend, see _junction_trim.
 const ACUTE_DOT := 0.4
+## Two arms of a two-port node whose directions have a cosine above this bend into a corner
+## (about 135° or less between them); a cosine at or below it runs on nearly straight.
+const STRAIGHT_DOT := -0.7
 ## Lanes of such arms closer than this are in each other's way.
 const ACUTE_LANE_CLEARANCE := 28.0
 ## Room kept beyond the last such overlap, for the nose of a waiting car.
@@ -682,36 +686,48 @@ func _forget_passers() -> void:
 		if not is_instance_valid(passer) or passer not in world._cars or passer.pass_phase == 0 or passer.edge != edge: _passers.erase(edge)
 
 
-## How far from `node` along edge `edge_id` a vehicle waits before the junction. Normally
-## a fixed distance; an arm that runs alongside another arm of the same junction keeps
-## a longer one (see _junction_trim).
+## How far from `node` along edge `edge_id` a vehicle waits before the junction. A dead end
+## and a straight joint of two arms keep the short fixed distance. A junction of three or
+## more arms, and a corner where two arms bend, keep a longer one where their lanes run
+## alongside (see _junction_trim): a bus leaving a short blind arm of a corner otherwise
+## turns through the cars waiting on the long arm.
 func _trim(edge_id: int, node: int) -> float:
 	var network = world._roads.network
 	var edge: Dictionary = network.edges[edge_id]
-	if network.nodes[node].ports.size() <= 2: return minf(APPROACH, edge.length * 0.3)
+	if network.nodes[node].ports.size() < 2: return minf(APPROACH, edge.length * 0.3)
 	if network.serial != _trim_serial:
 		_trim_serial = network.serial
 		_trim_cache.clear()
 	var key := Vector2i(edge_id, node)
-	if not _trim_cache.has(key): _trim_cache[key] = _junction_trim(edge_id, node)
+	if not _trim_cache.has(key):
+		var junction: bool = network.nodes[node].ports.size() > 2 or _arms_bend(node)
+		_trim_cache[key] = _junction_trim(edge_id, node) if junction else minf(APPROACH, edge.length * 0.3)
 	return _trim_cache[key]
 
 
+## Whether the two arms of a two-port node bend into a corner rather than run on straight.
+func _arms_bend(node: int) -> bool:
+	var axes: PackedVector2Array = _arms(node).axes
+	return axes[0].dot(axes[1]) > STRAIGHT_DOT
+
+
 ## The trim of a junction arm: the usual one, unless another arm of the same junction
-## runs alongside it at a sharp or tangent angle. Then the arm keeps its waiting cars
-## beyond the stretch where the two lanes come close, and the far end of the edge keeps
-## a share of its own, so the two trims never meet.
+## runs alongside it. Arms do at a sharp or tangent join, and at a corner of two arms at
+## any bend (an L has no third arm to take the cars beside it). Then the arm keeps its
+## waiting cars beyond the stretch where the two lanes come close, and the far end of the
+## edge keeps a share of its own, so the two trims never meet.
 func _junction_trim(edge_id: int, node: int) -> float:
 	var network = world._roads.network
 	var edge: Dictionary = network.edges[edge_id]
 	var base := minf(JUNCTION_APPROACH, edge.length * 0.3)
 	var ports: Array = network.nodes[node].ports
 	var arms := _arms(node)
+	var least_dot := ACUTE_DOT if ports.size() > 2 else -1.0
 	var needed := base
 	for p in ports.size():
 		if ports[p].edge != edge_id: continue
 		for q in ports.size():
-			if q == p or arms.axes[p].dot(arms.axes[q]) < ACUTE_DOT: continue
+			if q == p or arms.axes[p].dot(arms.axes[q]) < least_dot: continue
 			var overlap := _arm_overlap(ports[p], ports[q])
 			if overlap > 0.0: needed = maxf(needed, overlap + ACUTE_RESERVE)
 	if needed <= JUNCTION_APPROACH: return base

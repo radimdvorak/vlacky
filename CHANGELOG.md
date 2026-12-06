@@ -15,6 +15,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 - Domek, zahrada nebo hřiště položené Magnetem přímo u chodníku podél silnice dostanou svůj krátký chodníček od vchodu.
 - Když smažeš chodník pod jdoucí postavičkou, zastaví se u mezery a nepřejde ji.
 - Zpět po přidání domku už postavička nehledá domek, který mezitím zmizel.
+- Autobus a auta se už nezaseknou v zalomené zatáčce u krátké slepé ulice.
 
 ## [0.28.0] – 2026-12-05
 

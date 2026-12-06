@@ -64,7 +64,7 @@ func _run() -> void:
 	var scenarios := [_shared_world_state, _directional_driving, _multiple_stations, _station_departure_modes,
 		_station_sizes, _consists_and_people, _characters_and_menu, _landscape_painting,
 		_landscape_clearance_index, _streams_and_bridges, _manual_road_bridges, _generated_world, _lake_building, _roads_and_junctions, _road_crossings, _road_protection,
-		_personal_cars, _buses_and_stops, _bus_terminals, _gardens, _boats, _playgrounds, _house_doors, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields, _pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _walkways, _walkway_anchors, _walkway_geometry, _walkway_graph_regressions, _walkway_limits, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips, _transit_journeys, _walking_figures, _play_waits_for_footpath_home, _walking_arrival_safety, _undo_home_link, _walk_saved,_produce_takers, _platform_to_garden, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking, _tangent_loop_junction_traffic, _world_upload, _bus_traffic, _car_traffic, _slow_frame_traffic, _traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _parallel_road_traffic, _car_route_choices, _car_editing, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions, _crossing_cache_regressions, _building_under_vehicles, _hand_mode, _selection_timeout, _hand_carry_camera,
+		_personal_cars, _buses_and_stops, _bus_terminals, _gardens, _boats, _playgrounds, _house_doors, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields, _pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _walkways, _walkway_anchors, _walkway_geometry, _walkway_graph_regressions, _walkway_limits, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips, _transit_journeys, _walking_figures, _play_waits_for_footpath_home, _walking_arrival_safety, _undo_home_link, _walk_saved,_produce_takers, _platform_to_garden, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking, _tangent_loop_junction_traffic, _corner_dead_end_traffic, _world_upload, _bus_traffic, _car_traffic, _slow_frame_traffic, _traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _parallel_road_traffic, _car_route_choices, _car_editing, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions, _crossing_cache_regressions, _building_under_vehicles, _hand_mode, _selection_timeout, _hand_carry_camera,
 		_traffic_broadphase, _sound_and_music, _music_catalog, _seasonal_music, _music_playlists, _music_transitions, _music_loader, _music_widget, _audio_settings_panel, _audio_panel_narrow, _menu_touch_scroll, _environment_and_appearance, _structures_and_houses,
 		_rotating_houses, _rock_clusters, _tunnel_resize_input, _train_in_hand, _train_transfer_safety, _train_capacity, _switch_motion_refresh, _short_network_approach,
 		_pause_play, _switch_join_undo, _branch_network, _living_world, _traffic_regressions, _world_reset]
@@ -88,6 +88,7 @@ func _run() -> void:
 	if "--transit-only" in OS.get_cmdline_user_args(): scenarios = [_transit_journeys]
 	if "--vehicles-only" in OS.get_cmdline_user_args(): scenarios = [_vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking]
 	if "--tangent-only" in OS.get_cmdline_user_args(): scenarios = [_tangent_loop_junction_traffic]
+	if "--corner-only" in OS.get_cmdline_user_args(): scenarios = [_corner_dead_end_traffic]
 	for scenario in scenarios: await scenario.call()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
@@ -3323,6 +3324,44 @@ func _tangent_loop_junction_traffic() -> void:
 	_check(longest_wait < 20.0, "No car waits long at a tangent junction (longest wait %.1f s)" % longest_wait)
 	_check(least_travelled > 250.0, "Every car drives on past the tangent junction (least %.0f px in 60 s)" % least_travelled)
 	_check(cars.all(func(car): return passed[car]), "Every car passes through the tangent junction")
+
+
+## An L-shaped corner: a long street and a short blind arm meet at a right angle, so the
+## corner has only two ports. A bus comes back out of the blind arm to turn onto the street,
+## a car drives in along the street and a car goes down the arm to its dead end and back.
+## The car waiting on the street stopped inside the bus's turn, and the bus waited for it
+## while the car in the arm waited for the bus: all three froze for the whole run.
+func _corner_dead_end_traffic() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(620, 600), Vector2(1100, 600)]), PackedVector2Array([Vector2(620, 600), Vector2(620, 690)])])
+	_world._traffic.adopt_network()
+	var corner := Vector2(620, 600)
+	var cars: Array = [
+		_spawn_road_car("bus", 80.0, -1, 1.0, 1),
+		_spawn_road_car("car", 110.0, -1, 1.0, 0),
+		_spawn_road_car("car", 63.0, 1, 1.0, 1),
+	]
+	var last := {}
+	var travelled := {}
+	for car in cars:
+		last[car] = car.position
+		travelled[car] = 0.0
+	var longest_wait := 0.0
+	var bus_on_street := false
+	for i in 40 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		for car in cars:
+			travelled[car] += car.position.distance_to(last[car])
+			last[car] = car.position
+			longest_wait = maxf(longest_wait, car.wait_seconds)
+		bus_on_street = bus_on_street or cars[0].position.x > corner.x + 60.0
+	var least_travelled := INF
+	for car in cars: least_travelled = minf(least_travelled, travelled[car])
+	# The deadlock held all three still for the whole run; a clear corner lets each car move on.
+	_check(longest_wait < 20.0, "No car waits long at an L-shaped corner with a blind arm (longest wait %.1f s)" % longest_wait)
+	_check(least_travelled > 150.0, "Every car keeps moving at the L-shaped corner (least %.0f px in 40 s)" % least_travelled)
+	_check(bus_on_street, "The bus turns out of the blind arm onto the street past the corner")
 
 
 ## A closed circle of `sides` straight pieces, starting and ending at its bottom point.
