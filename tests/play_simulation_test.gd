@@ -14,6 +14,7 @@ const Ops := preload("res://tests/simulation/play_ops.gd")
 const Watch := preload("res://tests/simulation/play_watch.gd")
 const Roads := preload("res://tests/simulation/play_roads_stress.gd")
 const Village := preload("res://tests/simulation/play_village.gd")
+const WalkCrossings := preload("res://scripts/walkway_crossings.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const Action := Main.Toolbar.Action
 ## Profiles: `town` is the living town with a rail line, a lake and people; `roads_stress` is a road-only
@@ -617,6 +618,17 @@ func _apply(op: Dictionary) -> Array:
 			await Gesture.select(self, _world, int(op.action), touch)
 			Gesture.frame(_world, op)
 			Gesture.gesture(self, _world, op)
+		"tap_crossing":
+			await Gesture.select(self, _world, Action.WALKWAY, touch)
+			Gesture.frame(_world, op)
+			var tapped := Vector2(float(op.points[0][0]), float(op.points[0][1]))
+			var planned: bool = not WalkCrossings.plan_auto_crossing(_world, tapped).is_empty()
+			var paths_before: int = _world._walkways.paths.size()
+			Gesture.gesture(self, _world, op)
+			_checks += 1
+			var added: int = _world._walkways.paths.size() - paths_before
+			if added != (1 if planned else 0): return [_bad("tap_crossing_mismatch", "A tap on a street planned %s but added %d footpaths" % [str(planned), added], false)]
+			return []
 		"toggle_vehicle":
 			await Gesture.select(self, _world, Action.HAND, false)
 			Gesture.frame(_world, op)

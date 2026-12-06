@@ -76,6 +76,7 @@ func _run() -> void:
 	if only == "" or only == "aids_undo_save_story": await _aids_undo_save_story()
 	if only == "" or only == "aids_existing_road_sidewalk": await _aids_existing_road_sidewalk()
 	if only == "" or only == "aids_diagonal_street": await _aids_diagonal_street()
+	if only == "" or only == "aids_tap_crossing": await _aids_tap_crossing()
 	if only == "" or only == "soak": await _soak()
 	if is_instance_valid(_world):
 		for player in _world.find_children("*", "AudioStreamPlayer", true, false):
@@ -1131,6 +1132,68 @@ func _aids_diagonal_street() -> void:
 				break
 		_check(reached and not off_way, "The figure walks the diagonal footpath from its door to a bus stop (%s, %s)" % [str(reached), str(not off_way)])
 		steps.append("Postavička od domu po úhlopříčném chodníku na zastávku: dorazila=%s, po chodnících=%s" % [str(reached), str(not off_way)])
+	_story_end(story, steps)
+
+
+## One tap with the Chodník tool on the street between a house and a playground lays a zebra crossing; the child walks
+## from the door over it to the playground, and a car does not drive over the stripes while the child is on them.
+func _aids_tap_crossing() -> void:
+	await _fresh()
+	var story := _story_begin("aids_tap_crossing")
+	var steps: Array = []
+	var laid: int = await _lay_street([Vector2(200, 350), Vector2(1100, 350)], 2)
+	_check(laid >= 2 and _world._walkways.crossings.roads.is_empty(), "The street has footpaths on both sides and no crossing yet (%d)" % laid)
+	var house_placed: Dictionary = await _place_with_magnet(Action.COTTAGE, Vector2(430, 230))
+	var park_placed: Dictionary = await _place_with_magnet(Action.PLAYGROUND, Vector2(860, 480))
+	var house = house_placed.feature
+	var park = park_placed.feature
+	_check(house != null and park != null, "A house stands north and a playground south of the street")
+	if house == null or park == null:
+		_story_end(story, steps)
+		return
+	steps.append("Ulice s chodníky po obou stranách, domek na severu a hřiště na jihu")
+	var gate: Vector2 = park.to_global(Vector2(0, park.art_bounds().end.y - 4.0))
+	_check(_world._walkways.route(house.exit_global(), gate, 40.0, 40.0).is_empty(), "Without a crossing the footpaths do not lead over the street")
+	var walks_before: int = _world._walkways.paths.size()
+	var history: int = _world._history.size()
+	_tool(Action.WALKWAY)
+	_mouse(true, _screen(Vector2(645, 355)))
+	_check(not _world._walkways.preview_crossing.is_empty(), "A finger on the street shows the zebra preview")
+	_mouse(false, _screen(Vector2(645, 355)))
+	await process_frame
+	_check(_world._walkways.paths.size() == walks_before + 1 and _world._walkways.crossings.roads.size() == 1 and _world._history.size() == history + 1, "One tap lays one crossing as one undo step")
+	steps.append("Ťuknutí nástrojem Chodník na ulici: vznikl přechod se zebrou (chodníků %d → %d)" % [walks_before, _world._walkways.paths.size()])
+	_check(not _world._walkways.route(house.exit_global(), gate, 40.0, 40.0).is_empty(), "The footpaths now lead from the door to the playground over the street")
+	var zebra: Vector2 = _world._walkways.crossings.roads[0].point if not _world._walkways.crossings.roads.is_empty() else Vector2.INF
+	_tool(Action.CAR)
+	_mouse(true, _screen(Vector2(260, 363)))
+	_mouse(false, _screen(Vector2(260, 363)))
+	_check(not _world._cars.is_empty(), "A car stands on the street")
+	var child = _new_figure(house.door_global())
+	var crossed := false
+	var on_playground := false
+	var occupied := false
+	var run_over := false
+	for i in 300:
+		await _simulate(0.5)
+		if child.global_position.distance_to(zebra) < 30.0: crossed = true
+		if not _world._walkways.occupied_road_crossings().is_empty():
+			occupied = true
+			for car in _world._cars:
+				if absf(car.position.x - zebra.x) < 12.0 and absf(car.speed) > 20.0: run_over = true
+		if child.get_parent() == park:
+			on_playground = true
+			break
+	_check(crossed and on_playground, "The child walks from the door over the crossing to the playground (%s, %s)" % [str(crossed), str(on_playground)])
+	_check(not run_over, "No car races over the stripes while the child is on the crossing (occupied %s)" % str(occupied))
+	steps.append("Dítě od domku přes přechod na hřiště: přešlo=%s, dorazilo=%s, auto nepřejelo zebru=%s" % [str(crossed), str(on_playground), str(not run_over)])
+	# Undo steps back over the car and the crossing alike.
+	for i in 6:
+		if _world._history.size() <= history: break
+		_world._toolbar.activate(Action.UNDO)
+		await process_frame
+	_check(_world._walkways.crossings.roads.is_empty() and _world._walkways.paths.size() == walks_before, "Undo takes the tapped crossing away")
+	steps.append("Zpět odebralo přechod")
 	_story_end(story, steps)
 
 
