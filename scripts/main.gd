@@ -1851,6 +1851,7 @@ func _cancel_interaction(close_menus := true) -> void:
 		_roads.targeted_ends = []
 		_roads.join_marks = []
 		_roads.preview = []
+		_roads.clear_blockers()
 		if _walkways != null: _walkways.set_preview_paths([])
 		if road_changed:
 			# Erasing drops the signs of a junction it cuts; a cancelled stroke keeps them.
@@ -1858,7 +1859,6 @@ func _cancel_interaction(close_menus := true) -> void:
 			_roads.replace(_roads_before)
 			_roads.set_forest(_forest_before)
 		else:
-			_roads.clear_blockers()
 			_roads.queue_redraw()
 		_road_points = PackedVector2Array()
 		_aid_raw_points = PackedVector2Array()

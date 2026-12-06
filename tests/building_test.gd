@@ -3129,6 +3129,31 @@ func _ride_regressions() -> void:
 	_mouse(false, _screen(Vector2(270, 270)))
 	_check(back_preview == 0 and _world._walkways.paths.is_empty() and _world._roads.paths == [slanted_end], "Walking back to the press spot near a snapped free end lays no road and no footpath")
 
+	# Road -> snowman placed beside it with Magnet -> riding the road must keep the footpath clear of the snowman.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._set_season("winter")
+	_world._roads.replace([east])
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = true
+	_world._select_tool(Action.SNOWMAN)
+	await process_frame
+	_mouse(true, _screen(Vector2(500, 340)))
+	_mouse(false, _screen(Vector2(500, 340)))
+	var snowmen: Array = _world._features.filter(func(f): return f.kind == "snowman")
+	_check(snowmen.size() == 1, "Snowman places beside the existing road with Magnet")
+	if snowmen.size() == 1:
+		var snowman = snowmen[0]
+		_world._toolbar.magnet_enabled = false
+		_world._toolbar.sidewalk_mode = 1
+		_world._select_tool(Action.ROAD)
+		await process_frame
+		_mouse(true, _screen(Vector2(220, 300)))
+		_motion(_screen(Vector2(500, 300)))
+		_motion(_screen(Vector2(780, 300)))
+		_mouse(false, _screen(Vector2(780, 300)))
+		_check(not _world._walkways.paths.is_empty() and not _world._walkways.footprint_blocked(snowman, snowman.FOOT), "Sidewalks added along an existing road stay clear of a snowman beside it")
+
 
 ## Whether a ridden run's offsets are the road arcs of its first and last points.
 func _offsets_match(run: Dictionary) -> bool:

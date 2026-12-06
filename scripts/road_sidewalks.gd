@@ -274,6 +274,8 @@ class Context extends RefCounted:
 			if feature.is_house() or feature.kind in ENTRANCE_KINDS:
 				rect = feature.placement_footprint()
 				_add_entrance(BuildingAids.entrance_start(feature))
+			elif feature.kind == "snowman":
+				rect = feature.placement_footprint()
 			elif feature.kind in BUILDING_KINDS:
 				rect = feature.BOUNDS
 			else:
