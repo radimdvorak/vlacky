@@ -4,6 +4,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 
 ## Nejbližší kroky
 
+0. **Údržbové okénko (Maintenance I–V):** vstupní audit architektury, testů, výkonu a efektivity AI po `0.30.0` je hotový v [work/maintenance-audit.md](work/maintenance-audit.md); před zahájením navazujících etap II–V čeká na schválení priorit, rozsahu a pořadí.
 1. **Vyzkoušet s dítětem na tabletu:** novou spodní lištu (čtyři bloky, Voda, Místa, Doprava), hřiště, autobusovou točnu, zahradu, čerpací stanici a přepravu postavičky plachetnicí mezi moly, plavbu po potocích s tůňkami a mosty; ověřit objevitelnost dotyků a přirozenost reakcí; prohlédnout nové vzdálené lesy (HLOD) při zoomu a v kabině. Současně delším hraním zkontrolovat plynulost (krok provozu 1/20 s, mlha při 85 % rozlišení, přepínání LOD korun), zahřívání a chování při návratu ze 3D do 2D.
 2. **Malebnost dál:** okraje kolejí jsou hotové (B-lite, hrubší štěrk, plynulé spoje lože i kolejnic; [work/railside-painted-pilot.md](work/railside-painted-pilot.md)); dál břehy vody a tunel (viz [níže](#malebnost--drobnosti-a-nepravidelnosti)). Louka, pole, krajnice silnic a kmeny stromů jsou hotové; rezerva na A7 je malá, proto každý přírůstek nejdřív změřit (`-Profile fieldroad_cost` a spol.).
 3. **Výkon, otevřené body:** viz [Výkon a měření](#výkon-a-měření).
