@@ -3064,6 +3064,38 @@ func _ride_regressions() -> void:
 	_mouse(false, _screen(Vector2(750, 300)))
 	_check(_world._roads.network.serial == serial_before and is_equal_approx(car.speed, 30.0), "Riding a road with a car on it keeps the network unbuilt and the car's speed")
 
+	# Cancelling a pure footpath ride must also keep the road network serial and the moving car's speed untouched.
+	_world._walkways.replace([])
+	car.speed = 30.0
+	var cancel_serial: int = _world._roads.network.serial
+	_mouse(true, _screen(Vector2(250, 300)))
+	_motion(_screen(Vector2(500, 300)))
+	_motion(_screen(Vector2(750, 300)))
+	var cancel_preview: int = _world._walkways.preview_paths.size()
+	_world._cancel_interaction()
+	_check(cancel_preview == 2 and _world._roads.network.serial == cancel_serial and not _world._traffic.dirty and is_equal_approx(car.speed, 30.0) and _world._walkways.preview_paths.is_empty() and _world._walkways.paths.is_empty(), "Cancelling a pure ride keeps the road network serial and car speed untouched")
+
+	# Cancelling a real road preview still removes the preview from the road network, and cancelling road erase restores roads and forest.
+	var branch_roads_before: Array = _world._roads.paths.duplicate(true)
+	_mouse(true, _screen(Vector2(500, 300)))
+	_motion(_screen(Vector2(500, 140)))
+	var had_road_preview: bool = not _world._roads.preview.is_empty()
+	_world._cancel_interaction()
+	_check(had_road_preview and _world._roads.preview.is_empty() and _world._roads.paths == branch_roads_before and _world._roads.network.curves.size() == branch_roads_before.size(), "Cancelling a real road preview clears the preview from the network")
+
+	var forest_seg := PackedVector2Array([Vector2(200, 460), Vector2(600, 460)])
+	_world._roads.replace([east, forest_seg])
+	_world._roads.add_forest(forest_seg)
+	var before_erase_roads: Array = _world._roads.paths.duplicate(true)
+	var before_erase_forest: Array = _world._roads.forest.duplicate(true)
+	_world._select_tool(Action.ROAD_ERASE)
+	await process_frame
+	_mouse(true, _screen(Vector2(400, 460)))
+	_motion(_screen(Vector2(450, 460)))
+	var erased_some: bool = _world._roads.paths != before_erase_roads or _world._roads.forest != before_erase_forest
+	_world._cancel_interaction()
+	_check(erased_some and _world._roads.paths == before_erase_roads and _world._roads.forest == before_erase_forest, "Cancelling road erase still restores roads and forest surface")
+
 	# A forest road is built as it always was: it never rides an existing road, even with the sidewalk aid on.
 	_world = await TestSupport.fresh_world(self, _world, true, true)
 	_clear_network()
