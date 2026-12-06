@@ -650,7 +650,7 @@ func rebuild(state: State, cold := false) -> void:
 				await yield_if_due()
 		await _phase("lod_templates")
 		for pose in source.read_payloads():
-			if pose.kind not in ["person", "rabbit"]: continue
+			if pose.kind not in ["person", "rabbit", "snowman"]: continue
 			for lod in 3:
 				model_lod.mesh(pose.kind, pose.color, lod)
 				await yield_if_due()
@@ -2052,7 +2052,7 @@ func _sync_payloads() -> void:
 			# The style string and its colour text are built only when the look
 			# changes; static cargo and figures skip them on every other frame.
 			var style := pose.kind + pose.color.to_html()
-			if pose.kind in ["person", "rabbit"]: style += ":lod" if lod_on else ":legacy"
+			if pose.kind in ["person", "rabbit", "snowman"]: style += ":lod" if lod_on else ":legacy"
 			if christmas and pose.kind == "person" and lod_on: style += ":xmas"
 			if not pose.produce.is_empty(): style += ":" + pose.produce
 			if not pose.wish.is_empty(): style += ":wish" + pose.wish
@@ -2065,7 +2065,7 @@ func _sync_payloads() -> void:
 				var crate_look := "payload" if pose.produce.is_empty() else "payload_" + pose.produce
 				if not pose.wish.is_empty(): crate_look += "_wish_" + pose.wish
 				if christmas and pose.kind == "crate": crate_look += "_xmas"
-				payloads[pose.id] = model_lod.character(pose.kind, pose.color) if lod_on and pose.kind in ["person", "rabbit"] else _shared_model(payload_root, crate_look, pose.kind, pose.color, func(color: Color):
+				payloads[pose.id] = model_lod.character(pose.kind, pose.color) if lod_on and pose.kind in ["person", "rabbit", "snowman"] else _shared_model(payload_root, crate_look, pose.kind, pose.color, func(color: Color):
 					var node_look := State.PayloadPose.new()
 					node_look.kind = pose.kind
 					node_look.color = color

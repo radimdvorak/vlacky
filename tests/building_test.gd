@@ -1495,14 +1495,19 @@ func _toolbar_layout() -> void:
 			var panel: Rect2 = toolbar._group_panels[group].get_global_rect()
 			var option_rects: Array[Rect2] = []
 			var rows := {}
-			for action in Main.Toolbar.group_options(group).filter(func(option): return toolbar._buttons[option].visible):
+			for action in Main.Toolbar.group_options(group):
+				# Winter-only buttons (snowman, Sněhošlápek) are hidden outside winter: only shown buttons are laid out.
+				if not toolbar._buttons[action].visible: continue
 				var rect: Rect2 = toolbar._buttons[action].get_global_rect()
 				option_rects.append(rect)
 				rows[roundi(rect.position.y)] = true
+			var shown_rows := 0
+			for row in Main.Toolbar.GROUP_ROWS[group]:
+				if row.any(func(action): return toolbar._buttons[action].visible): shown_rows += 1
 			_check(toolbar.group_menu_open(group) and playable.encloses(panel), "Picker %d opens inside the playable area at %s" % [group, window])
 			_check(not panel.intersects(bar) and panel.end.y <= bar.position.y, "Picker %d floats above the bar at %s" % [group, window])
 			_check(_no_overlaps(option_rects) and option_rects.all(func(rect): return panel.encloses(rect)), "Picker %d buttons sit inside it without overlap at %s" % [group, window])
-			_check(rows.size() == Main.Toolbar.GROUP_ROWS[group].size(), "Picker %d shows %d rows at %s" % [group, Main.Toolbar.GROUP_ROWS[group].size(), window])
+			_check(rows.size() == shown_rows, "Picker %d shows %d rows at %s" % [group, shown_rows, window])
 			TestSupport.tap_button(self, _world, group)
 			await process_frame
 			_check(not toolbar.picker_open(), "Tapping the group button closes picker %d at %s" % [group, window])

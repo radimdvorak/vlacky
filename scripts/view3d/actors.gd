@@ -79,6 +79,17 @@ func payload(renderer, pose) -> Node3D:
 			view.box(model, Vector3(0.13, 0.13, 0.075), Vector3(0.025, 0.065, z), Color("6e7770"))
 			if z != 0: sphere(model, Vector3(0.105, 0.46, z), Vector3.ONE * 0.022, Color("49504c"))
 		return model
+	if pose.kind == "snowman":
+		# The fallback look without LOD models: the same feet, proportions, scarf, cap and face as the character models.
+		for z in [-0.075, 0.075]: view.box(model, Vector3(0.13, 0.10, 0.09), Vector3(0.02, 0.05, z), Color("6b4a33"))
+		sphere(model, Vector3(0, 0.215, 0), Vector3.ONE * 0.28, Color("f3f8fb"))
+		sphere(model, Vector3(0, 0.44, 0), Vector3.ONE * 0.22, Color("f3f8fb"))
+		sphere(model, Vector3(0, 0.335, 0), Vector3(0.2, 0.05, 0.2), Color("d8453a"))
+		sphere(model, Vector3(0, 0.515, 0), Vector3(0.235, 0.13, 0.235), Color("3f7fc4"))
+		sphere(model, Vector3(-0.005, 0.6, 0), Vector3.ONE * 0.08, Color("d8453a"))
+		for z in [-0.05, 0.05]: sphere(model, Vector3(0.1, 0.425, z), Vector3.ONE * 0.03, Color("8b4a26"))
+		sphere(model, Vector3(0.15, 0.43, 0), Vector3(0.1, 0.03, 0.03), Color("f08a2c"))
+		return model
 	var coat: Color = {"cat": Color("c89462"), "dog": Color("bd9065"), "rabbit": Color("eee0c5"), "turtle": Color("83a872"), "deer": Color("bc8a5c")}.get(pose.kind, Color("bc8a5c"))
 	sphere(model, Vector3(0, 0.2, 0), Vector3(0.4, 0.28, 0.25), coat)
 	sphere(model, Vector3(0.19, 0.35, 0), Vector3.ONE * 0.24, coat)
