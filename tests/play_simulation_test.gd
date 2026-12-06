@@ -28,7 +28,7 @@ const PROFILE_VILLAGE := "village"
 const CALENDAR_MONTH := 12
 ## The schema of the report; the replay file keeps schema 1 and stays readable by older runs.
 const REPORT_SCHEMA := 2
-const CREATED_KEYS := ["sidewalks", "footbridges", "entrance_walkways", "walkway_joins", "lamp_rows", "hand_moves"]
+const CREATED_KEYS := ["sidewalks", "ride_sidewalks", "footbridges", "entrance_walkways", "walkway_joins", "lamp_rows", "hand_moves"]
 const STORY_KEYS := ["walks_started", "arrivals_playground", "arrivals_garden", "arrivals_home", "arrivals_stop", "total_arrivals"]
 const ROADS_WARM_UP := 4.0
 const STEP := 1.0 / 60.0
@@ -340,6 +340,8 @@ func _count_created(op: Dictionary, made: Dictionary) -> void:
 	var toolbar = _world._toolbar
 	var paths: int = maxi(_world._walkways.paths.size() - int(made.paths), 0)
 	if action == Action.ROAD and toolbar.sidewalk_mode > 0: created.sidewalks += paths
+	# Footpaths that a stroke along an existing road adds: the road itself stays as it was.
+	if str(op.get("op", "")) == "sidewalk_ride" and toolbar.sidewalk_mode > 0: created.ride_sidewalks += paths
 	created.footbridges += maxi(_world._walkways.crossings.bridges.size() - int(made.bridges), 0)
 	if toolbar.magnet_enabled and action in [Action.COTTAGE, Action.TOWNHOUSE, Action.GARDEN, Action.PLAYGROUND, Action.LAMP]: created.entrance_walkways += paths
 	created.walkway_joins += maxi(_walkway_joins() - int(made.joins), 0)
@@ -454,7 +456,7 @@ func _apply(op: Dictionary) -> Array:
 			Gesture.motion(self, _world, start.lerp(target, 0.15), touch)
 			Gesture.motion(self, _world, target, touch)
 			Gesture.pointer(self, _world, target, false, touch)
-		"rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "junction_sign", "toggle_switch", "sharp_merge", "hairpin_branch", "add_vehicle", "rail_feature", "rail_vehicle", "wagon", "water_draw", "water_erase", "boat", "pier", "person", "animal", "landscape", "road_place", "forest_road", "sidewalk_road", "lamp_row", "hand_move", "cancel_stroke", "place_magnet", "walkway_aided", "stream_road":
+		"rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "junction_sign", "toggle_switch", "sharp_merge", "hairpin_branch", "add_vehicle", "rail_feature", "rail_vehicle", "wagon", "water_draw", "water_erase", "boat", "pier", "person", "animal", "landscape", "road_place", "forest_road", "sidewalk_road", "sidewalk_ride", "lamp_row", "hand_move", "cancel_stroke", "place_magnet", "walkway_aided", "stream_road":
 			# Construction aids are set by real taps first, when the operation names them; a tap that does not take is a finding.
 			if op.has("aids"):
 				await Gesture.aids(self, _world, int(op.action), op.aids, touch)

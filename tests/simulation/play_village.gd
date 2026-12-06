@@ -170,7 +170,7 @@ static func resolve_drop(world, op: Dictionary) -> void:
 ## shared categories come from play_ops.gd (strokes, erasing, environment, undo, saves), the rest here.
 class Generator:
 	extends RefCounted
-	const CATEGORIES := ["sidewalk_road", "stream_road", "walkway_aided", "place_magnet", "lamp_row", "hand_move", "walkway_add", "walkway_erase", "road_extend", "road_branch", "road_erase", "rail_extend", "rail_erase", "erase_character_place", "christmas", "music", "view_switch", "cancel_stroke", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "toggle_vehicle", "person", "animal"]
+	const CATEGORIES := ["sidewalk_road", "sidewalk_ride", "stream_road", "walkway_aided", "place_magnet", "lamp_row", "hand_move", "walkway_add", "walkway_erase", "road_extend", "road_branch", "road_erase", "rail_extend", "rail_erase", "erase_character_place", "christmas", "music", "view_switch", "cancel_stroke", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "toggle_vehicle", "person", "animal"]
 	const MAGNET_PLACES := [Action.COTTAGE, Action.TOWNHOUSE, Action.GARDEN, Action.PLAYGROUND]
 	const KIND_OF := {Action.COTTAGE: "cottage", Action.TOWNHOUSE: "townhouse", Action.GARDEN: "garden", Action.PLAYGROUND: "playground"}
 	## Candidate spots recorded with a drop; the game takes the first one it accepts (see resolve_drop).
@@ -252,6 +252,13 @@ class Generator:
 				road["op"] = category
 				road["aids"] = {"grid": _rng.randf() > 0.5, "sidewalk": _rng.randi_range(1, 2)}
 				return road
+			"sidewalk_ride":
+				# A stroke along a road already built, with the sidewalk aid on: the road stays, only its footpaths can be new.
+				var ride: Dictionary = _ops._stroke(Action.ROAD, _ops._ride_points(world))
+				ride["op"] = category
+				# Both sides: a road built with one side only still gets its missing footpath.
+				ride["aids"] = {"grid": _rng.randf() > 0.5, "sidewalk": 2}
+				return ride
 			"walkway_aided":
 				var path: Dictionary = _ops._stroke(Action.WALKWAY, _ops._row_points(world))
 				path["op"] = category
