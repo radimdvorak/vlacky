@@ -66,12 +66,12 @@ func _run() -> void:
 			if world.view_mode.active() and not world.view_mode.preparing:
 				ready = true
 				break
-		var view = world.view_mode.view
-		view.model_lod_enabled = true
 		if not ready:
 			push_error("3D preparation failed")
 			quit(1)
 			return
+		var view = world.view_mode.view
+		view.model_lod_enabled = true
 		print("LOD ", view.model_lod_enabled)
 		frame_3d(Vector2(560, 400), 8.0, -0.3)
 		await shot("7-crossing-90-3d-" + season)

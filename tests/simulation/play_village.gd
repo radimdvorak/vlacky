@@ -10,6 +10,7 @@ const Gesture := preload("res://tests/simulation/play_gesture.gd")
 const Build := preload("res://tests/simulation/play_build.gd")
 const Ops := preload("res://tests/simulation/play_ops.gd")
 const Action := Main.Toolbar.Action
+const WalkCrossings := preload("res://scripts/walkway_crossings.gd")
 const JITTER := 4.0
 
 
@@ -297,7 +298,14 @@ class Generator:
 				return _drag_feature(world)
 			"tap_crossing":
 				# One tap with the footpath tool on a street: a crossing appears when the game finds a good place, else nothing.
-				var tap: Dictionary = _ops._stroke(Action.WALKWAY, [_ops._road_point(world)])
+				# Looks for a street point where a crossing really fits, so the village builds some; else any road point.
+				var spot: Vector2 = _ops._road_point(world)
+				for _try in 40:
+					var candidate: Vector2 = _ops._road_point(world)
+					if not WalkCrossings.plan_auto_crossing(world, candidate).is_empty():
+						spot = candidate
+						break
+				var tap: Dictionary = _ops._stroke(Action.WALKWAY, [spot])
 				tap["op"] = category
 				return tap
 			"rail_erase", "rail_extend", "road_extend", "road_branch", "road_erase":

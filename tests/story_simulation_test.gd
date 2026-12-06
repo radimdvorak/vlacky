@@ -1174,18 +1174,26 @@ func _aids_tap_crossing() -> void:
 	var on_playground := false
 	var occupied := false
 	var run_over := false
+	var braked := false
+	var probe_placed := false
 	for i in 300:
 		await _simulate(0.5)
 		if child.global_position.distance_to(zebra) < 30.0: crossed = true
 		if not _world._walkways.occupied_road_crossings().is_empty():
 			occupied = true
+			# A second car sets off just before the stripes while the child stands on them.
+			if not probe_placed:
+				probe_placed = true
+				_world._place_car(Vector2(zebra.x - 70.0, 363))
 			for car in _world._cars:
 				if absf(car.position.x - zebra.x) < 12.0 and absf(car.speed) > 20.0: run_over = true
+				if car.position.x < zebra.x - 12.0 and car.position.x > zebra.x - 90.0 and absf(car.speed) < 2.0: braked = true
 		if child.get_parent() == park:
 			on_playground = true
 			break
 	_check(crossed and on_playground, "The child walks from the door over the crossing to the playground (%s, %s)" % [str(crossed), str(on_playground)])
-	_check(not run_over, "No car races over the stripes while the child is on the crossing (occupied %s)" % str(occupied))
+	_check(occupied and not run_over, "No car races over the stripes while the child is on the crossing (occupied %s)" % str(occupied))
+	_check(braked, "A car before the stripes stops while the child is on the crossing")
 	steps.append("Dítě od domku přes přechod na hřiště: přešlo=%s, dorazilo=%s, auto nepřejelo zebru=%s" % [str(crossed), str(on_playground), str(not run_over)])
 	# Undo steps back over the car and the crossing alike.
 	for i in 6:
