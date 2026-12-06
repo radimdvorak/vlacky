@@ -709,6 +709,7 @@ func _run() -> void:
 	await _sidewalk_aids()
 	await _sidewalk_network()
 	await _sidewalk_streams()
+	await _sidewalks_on_existing_roads()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout
@@ -2565,6 +2566,284 @@ func _sidewalk_streams() -> void:
 		for point in path:
 			if absf(point.y - 340.0) < 20.0: in_water = true
 	_check(not in_water, "A footpath never runs through the water of a stream beside it")
+
+
+## Footpaths beside an existing road (Stage E): a stroke that rides a road lays the footpaths it lacks, planned together with
+## the stroke's new pieces; the road, its junctions, signs and history stay as they are when nothing new is laid.
+## Each stroke is planned by the road planner itself (`Roads.plan_stroke`), so the preview and the release are the same plan.
+func _sidewalks_on_existing_roads() -> void:
+	var east := PackedVector2Array([Vector2(200, 300), Vector2(800, 300)])
+	var ride_east := PackedVector2Array([Vector2(250, 300), Vector2(750, 300)])
+
+	# One side of an existing road is the right of the stroke: eastbound south, westbound north; both sides lay both.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._roads.replace([east])
+	var ride: Dictionary = _world._roads.plan_stroke(ride_east, {}, {}, false)
+	_check(ride.pieces.is_empty() and ride.ridden.size() == 1, "A stroke along an existing road makes no new piece and rides the road once")
+	var eastbound: Array = RoadSidewalks.plan(_world, ride.ridden, 1)
+	_check(eastbound.size() == 1 and _all_at_y(eastbound[0], 340.0) and eastbound[0][0].is_equal_approx(Vector2(250, 340)) and eastbound[0][-1].is_equal_approx(Vector2(750, 340)), "An eastbound stroke lays the footpath on its right, south of the road, from start to end of the stroke")
+	var back: Dictionary = _world._roads.plan_stroke(PackedVector2Array([Vector2(750, 300), Vector2(250, 300)]), {}, {}, false)
+	var westbound: Array = RoadSidewalks.plan(_world, back.ridden, 1)
+	_check(westbound.size() == 1 and _all_at_y(westbound[0], 260.0) and westbound[0][0].is_equal_approx(Vector2(750, 260)), "A westbound stroke lays the footpath on its right, north of the road")
+	var both: Array = RoadSidewalks.plan(_world, ride.ridden, 2)
+	_check(both.size() == 2 and _all_at_y(both[0], 340.0) and _all_at_y(both[1], 260.0), "The both-sides mode lays a footpath on each side of an existing road")
+
+	# A side that already has a footpath is not laid twice; a partly footpathed side gets only its missing part.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._roads.replace([east])
+	_world._walkways.replace([PackedVector2Array([Vector2(200, 340), Vector2(800, 340)])])
+	var other_side: Array = RoadSidewalks.plan(_world, ride.ridden, 2)
+	_check(other_side.size() == 1 and _all_at_y(other_side[0], 260.0), "Both sides lay only the side that has no footpath yet")
+	_world._walkways.replace([PackedVector2Array([Vector2(200, 340), Vector2(450, 340)])])
+	var missing: Array = RoadSidewalks.plan(_world, ride.ridden, 1)
+	var only_missing: bool = missing.size() == 1 and _all_at_y(missing[0], 340.0) and missing[0][-1].is_equal_approx(Vector2(750, 340))
+	for path in missing:
+		for point in path:
+			if point.x < 446.0: only_missing = false
+	_check(only_missing, "A partly footpathed side lays only the missing part, without a duplicate")
+
+	# A curve keeps its footpaths at a constant distance from the axis along the whole ridden stretch.
+	var curved := PackedVector2Array()
+	for i in 61:
+		var angle := PI + PI * 0.5 * i / 60.0
+		curved.append(Vector2(500, 600) + Vector2(cos(angle), sin(angle)) * 300.0)
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._roads.replace([curved])
+	var around: Dictionary = _world._roads.plan_stroke(curved, {}, {}, false)
+	var bend_walks: Array = RoadSidewalks.plan(_world, around.ridden, 2)
+	var bend_ok: bool = bend_walks.size() == 2 and around.pieces.is_empty()
+	for path in bend_walks:
+		for point in path:
+			if absf(_distance_to_polyline(point, curved) - 40.0) > 1.5: bend_ok = false
+	_check(bend_ok and bend_walks[0].size() > 20, "A ridden curve keeps its footpaths 40 units from the axis all along the stretch")
+
+	# A loop ridden all the way round gets one footpath round it, through its seam.
+	var ring := PackedVector2Array()
+	for i in 49:
+		ring.append(Vector2(500, 500) + Vector2(cos(TAU * i / 48.0), sin(TAU * i / 48.0)) * 150.0)
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._roads.replace([ring])
+	var loop_stroke: Dictionary = _world._roads.plan_stroke(ring, {}, {}, true)
+	var loop_walks: Array = RoadSidewalks.plan(_world, loop_stroke.ridden, 1)
+	var round_length := 0.0
+	for path in loop_walks: round_length += Walkways.length(path)
+	_check(loop_stroke.ridden.size() == 1 and loop_walks.size() == 1 and round_length > 0.9 * TAU * 110.0, "A loop ridden all the way round gets one footpath round it, through its seam")
+
+	# A U-turn with its arms 60 apart: the far arm blocks the footpath between the arms, the outside stays laid.
+	var u := PackedVector2Array([Vector2(200, 300), Vector2(600, 300), Vector2(600, 360), Vector2(200, 360)])
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._roads.replace([u])
+	var u_ride: Dictionary = _world._roads.plan_stroke(PackedVector2Array([Vector2(200, 300), Vector2(600, 300)]), {}, {}, false)
+	var u_walks: Array = RoadSidewalks.plan(_world, u_ride.ridden, 2)
+	var between := false
+	for path in u_walks:
+		for point in path:
+			if absf(point.y - 340.0) < 1.0 and point.x > 240.0 and point.x < 560.0: between = true
+	_check(not between and _covers(u_walks, Vector2(300, 260)), "The far arm of a U-turn keeps a footpath out from between its arms")
+
+	# T junction: the free side of the main road runs on past the branch; the branch side stops short of it.
+	var branch := PackedVector2Array([Vector2(500, 300), Vector2(500, 100)])
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._roads.replace([east, branch])
+	var through: Dictionary = _world._roads.plan_stroke(east, {}, {}, false)
+	var t_walks: Array = RoadSidewalks.plan(_world, through.ridden, 2)
+	_check(_covers(t_walks, Vector2(500, 340)) and _covers(t_walks, Vector2(420, 340)) and _covers(t_walks, Vector2(580, 340)), "The free side of a T junction runs on past the branch without a gap")
+	_check(not _covers(t_walks, Vector2(500, 260)) and _covers(t_walks, Vector2(300, 260)) and _covers(t_walks, Vector2(700, 260)), "The branch side of a T junction stops short of the branch, with footpaths on both ends of the gap")
+
+	# X junction: the crossing road cuts both sides; the stroke still rides the main road straight through the crossing.
+	var cross := PackedVector2Array([Vector2(500, 100), Vector2(500, 500)])
+	_world._roads.replace([east, cross])
+	var straight: Dictionary = _world._roads.plan_stroke(east, {}, {}, false)
+	var x_walks: Array = RoadSidewalks.plan(_world, straight.ridden, 2)
+	_check(straight.pieces.is_empty() and straight.ridden.size() == 1 and straight.ridden[0].points[0].is_equal_approx(Vector2(200, 300)) and straight.ridden[0].points[-1].is_equal_approx(Vector2(800, 300)), "A stroke straight through an X junction rides the main road from end to end")
+	_check(not _covers(x_walks, Vector2(500, 260)) and not _covers(x_walks, Vector2(500, 340)) and not _crosses_roads(x_walks, [east, cross]), "Both sides of an X junction stop at the crossing road, and no footpath crosses a road")
+
+	# Turning from one existing road onto the other at a junction: both stretches end on the node and the corner joins.
+	var short_east := PackedVector2Array([Vector2(200, 300), Vector2(500, 300)])
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._roads.replace([short_east, branch])
+	var turn: Dictionary = _world._roads.plan_stroke(PackedVector2Array([Vector2(250, 300), Vector2(500, 300), Vector2(500, 150)]), {}, {}, false)
+	_check(turn.pieces.is_empty() and turn.ridden.size() == 2 and turn.ridden[0].road != turn.ridden[1].road, "Turning from one existing road onto another rides both and makes no new piece")
+	_check(turn.ridden[0].points[-1].distance_to(Vector2(500, 300)) < 1.0 and turn.ridden[1].points[0].distance_to(Vector2(500, 300)) < 1.0, "Both stretches of a turn end on the junction node")
+	var turn_walks: Array = RoadSidewalks.plan(_world, turn.ridden, 1)
+	_world._walkways.replace(turn_walks)
+	_check(turn_walks.size() == 2 and _routed(Vector2(300, 340), Vector2(540, 200)), "The footpaths of a turn between two existing roads meet at the corner")
+
+	# Hybrid: ride the road to its free end, then a new branch leaves it; the footpaths of both are planned in one plan and join.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._roads.replace([short_east])
+	var hybrid: Dictionary = _world._roads.plan_stroke(PackedVector2Array([Vector2(300, 300), Vector2(500, 300), Vector2(500, 500)]), _world._roads.free_end(Vector2(500, 300), 40.0), {}, false)
+	_check(hybrid.ridden.size() == 1 and hybrid.pieces.size() == 1, "A hybrid stroke rides the road and makes one new branch")
+	var hybrid_walks: Array = RoadSidewalks.plan(_world, hybrid.pieces + hybrid.ridden, 1)
+	_world._walkways.replace(hybrid_walks)
+	_check(hybrid_walks.size() == 2 and _routed(Vector2(400, 340), Vector2(460, 420)), "A hybrid stroke's footpath beside the road joins the footpath beside its new branch")
+
+	# Hybrid extension: the ridden road continues past its free end as new road; the footpath runs on without a gap.
+	# The footpaths of the branch above are not there: the extension is planned on its own, as a fresh stroke.
+	_world._walkways.replace([])
+	var extended: Dictionary = _world._roads.plan_stroke(PackedVector2Array([Vector2(300, 300), Vector2(500, 300), Vector2(800, 300)]), _world._roads.free_end(Vector2(500, 300), 40.0), {}, false)
+	var extension_walks: Array = RoadSidewalks.plan(_world, extended.pieces + extended.ridden, 1)
+	_world._walkways.replace(extension_walks)
+	_check(extended.ridden.size() == 1 and extended.pieces.size() == 1 and _routed(Vector2(300, 340), Vector2(780, 340)), "Extending a ridden road into new road keeps its footpath unbroken")
+
+	# A stroke along a road between two obstacles keeps the footpath off them: a house with its entrance, a rail bed, water.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = false
+	_world._roads.replace([east])
+	_drag_place(Action.COTTAGE, Vector2(560, 372))
+	var house = _world._features[-1]
+	var footprint: Rect2 = house.placement_footprint().grow(16.0)
+	var beside_house: Array = RoadSidewalks.plan(_world, ride.ridden, 1)
+	var inside_house := false
+	var at_door := false
+	var door: Vector2 = BuildingAids.entrance_start(house)
+	for path in beside_house:
+		for point in path:
+			if footprint.has_point(house.get_global_transform().affine_inverse() * point): inside_house = true
+			if point.distance_to(door) < 16.0: at_door = true
+	_check(not beside_house.is_empty() and not inside_house and not at_door, "A footpath beside a house on an existing road keeps clear of the house and its entrance")
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	var rail := Main.Track.new()
+	rail.add_point(Vector2(150, 372))
+	rail.add_point(Vector2(850, 372))
+	rail.finalize()
+	_world._track_layer.add_child(rail)
+	_world._tracks.append(rail)
+	_world._roads.replace([east])
+	_check(RoadSidewalks.plan(_world, ride.ridden, 1).is_empty(), "A footpath beside an existing road keeps off the rail bed")
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._roads.replace([east])
+	_world._streams.lakes = [PackedVector2Array([Vector2(470, 330), Vector2(530, 330), Vector2(530, 380), Vector2(470, 380)])]
+	var around_lake: Array = RoadSidewalks.plan(_world, ride.ridden, 1)
+	var in_lake := false
+	for path in around_lake:
+		if not Geometry2D.intersect_polyline_with_polygon(path, _world._streams.lakes[0]).is_empty(): in_lake = true
+	_check(not around_lake.is_empty() and not in_lake, "A lake beside an existing road stops the footpath at its shore")
+
+	# A road bridge over a stream: the footpath is pushed out past the bridge railing and crosses on footbridges.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._streams.replace([PackedVector2Array([Vector2(500, 150), Vector2(500, 550)])])
+	_world._roads.replace([east])
+	var over_stream: Array = RoadSidewalks.plan(_world, _world._roads.plan_stroke(ride_east, {}, {}, false).ridden, 1)
+	var pushed := over_stream.size() == 1
+	for path in over_stream:
+		for point in path:
+			if absf(point.x - 500.0) < 40.0 and absf(absf(point.y - 300.0) - RoadSidewalks.STREAM_OFFSET) > 0.5: pushed = false
+	_check(pushed, "A footpath beside an existing road bridge over a stream is pushed out to the footbridge")
+
+	# Stroke input: the preview is what the release lays, one Undo removes it, one Redo brings it back, nothing is recorded for a tap.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = false
+	_world._toolbar.sidewalk_mode = 2
+	_world._roads.replace([east])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	var roads_before: Array = _world._roads.paths.duplicate(true)
+	var signs_before: Array = _world._roads.signs.duplicate(true)
+	var history_before: int = _world._history.size()
+	_mouse(true, _screen(Vector2(250, 300)))
+	# The press itself rebuilds the network from an empty preview, as every road stroke does; the ride adds no rebuild after it.
+	var serial_before: int = _world._roads.network.serial
+	_motion(_screen(Vector2(500, 300)))
+	_motion(_screen(Vector2(750, 300)))
+	var previewed: Array = _world._walkways.preview_paths.duplicate(true)
+	_check(previewed.size() == 2 and _world._roads.network.serial == serial_before and _world._roads.paths == roads_before, "Riding a road previews its footpaths without rebuilding the road network")
+	_mouse(false, _screen(Vector2(750, 300)))
+	_check(_world._roads.paths == roads_before and _world._roads.network.serial == serial_before and _world._roads.signs == signs_before, "Releasing a ride leaves the roads, the network and the signs unchanged")
+	_check(_world._walkways.paths == previewed and _world._walkways.preview_paths.is_empty(), "The footpaths laid on release are exactly the preview")
+	_check(_world._history.size() == history_before + 1, "The ride is one undo step")
+	await _click_tool(Action.UNDO)
+	_check(_world._walkways.paths.is_empty() and _world._roads.paths == roads_before, "One Undo takes the ride's footpaths away and leaves the road")
+	await _click_tool(Action.REDO)
+	_check(_world._walkways.paths == previewed, "One Redo brings the ride's footpaths back exactly")
+	await _click_tool(Action.UNDO)
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	var history_size: int = _world._history.size()
+	_mouse(true, _screen(Vector2(400, 300)))
+	_mouse(false, _screen(Vector2(400, 300)))
+	_check(_world._history.size() == history_size and _world._walkways.paths.is_empty(), "A tap on a road lays nothing and records no undo step")
+	_mouse(true, _screen(Vector2(500, 100)))
+	_motion(_screen(Vector2(500, 300)))
+	_motion(_screen(Vector2(500, 500)))
+	_mouse(false, _screen(Vector2(500, 500)))
+	var stubs := false
+	for path in _world._walkways.paths:
+		for point in path:
+			if absf(point.y - 340.0) < 1.0 or absf(point.y - 260.0) < 1.0: stubs = true
+	_check(not stubs, "A road crossing the main road lays no footpath stub along the old road")
+
+	# Limits: when the network has no room for a new piece, a hybrid stroke lays nothing; a ride that adds no piece still lays its footpaths.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = false
+	_world._toolbar.sidewalk_mode = 1
+	var full: Array = [east]
+	for i in Main.Roads.MAX_PATHS - 1: full.append(PackedVector2Array([Vector2(-900, -900 - 30 * i), Vector2(-880, -900 - 30 * i)]))
+	_world._roads.replace(full)
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_mouse(true, _screen(Vector2(250, 300)))
+	_motion(_screen(Vector2(750, 300)))
+	_motion(_screen(Vector2(750, 500)))
+	_check(_world._walkways.preview_paths.is_empty(), "A hybrid stroke that no longer fits the road network previews no footpath")
+	_mouse(false, _screen(Vector2(750, 500)))
+	_check(_world._walkways.paths.is_empty() and _world._roads.paths.size() == Main.Roads.MAX_PATHS, "A hybrid stroke that does not fit lays no road and no footpath")
+	_mouse(true, _screen(Vector2(250, 300)))
+	_motion(_screen(Vector2(750, 300)))
+	_mouse(false, _screen(Vector2(750, 300)))
+	_check(_world._walkways.paths.size() == 1, "A ride along a full network still lays its footpath on the chosen side")
+
+	# A cancelled ride clears its preview and lays nothing.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.sidewalk_mode = 1
+	_world._roads.replace([east])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	_mouse(true, _screen(Vector2(250, 300)))
+	_motion(_screen(Vector2(750, 300)))
+	_check(_world._walkways.preview_paths.size() == 1, "A ride previews one footpath while it is dragged")
+	_world._cancel_interaction()
+	_check(_world._walkways.preview_paths.is_empty() and _world._walkways.paths.is_empty(), "A cancelled ride clears its footpath preview and lays nothing")
+
+	# Save and reload keep the footpaths laid along an existing road.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._roads.replace([east])
+	_world._walkways.replace(RoadSidewalks.plan(_world, ride.ridden, 2))
+	var saved_path := OS.get_temp_dir().path_join("vlacky-building-existing-sidewalks.json")
+	var data: Dictionary = Main.WorldStore.capture(_world)
+	var stored: Error = Main.WorldStore.save_world(saved_path, data)
+	var loaded: Dictionary = Main.WorldStore.load_world(saved_path) if stored == OK else {}
+	var copy = await TestSupport.fresh_world(self, null, true, true)
+	if loaded.get("status") == "loaded": Main.WorldStore.restore(copy, loaded.data)
+	await process_frame
+	_check(stored == OK and copy._walkways.paths == _world._walkways.paths and copy._walkways.paths.size() == 2, "Footpaths laid beside an existing road survive a save and a reload")
+
+
+## Whether a footpath passes within `reach` of `point`.
+func _covers(walks: Array, point: Vector2, reach := 1.5) -> bool:
+	for path in walks:
+		for i in path.size() - 1:
+			if Geometry2D.get_closest_point_to_segment(point, path[i], path[i + 1]).distance_to(point) <= reach: return true
+	return false
 
 
 func _routed(from: Vector2, to: Vector2) -> bool:

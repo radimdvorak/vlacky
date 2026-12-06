@@ -1966,24 +1966,24 @@ func _update_road(point: Vector2) -> void:
 	elif _road_points[-1].distance_to(point) >= 8:
 		if _road_points.size() >= Roads.MAX_POINTS: _road_overflow = true
 		else: _road_points.append(point)
-	var pieces := _road_plan(false)
+	var stroke := _road_plan(false)
+	var pieces: Array = stroke.pieces
 	var valid := _road_pieces_valid(pieces) and not pieces.any(func(piece): return _deck_crosses_pond(piece.points, "road"))
 	_roads.show_blockers({"zones": [], "spots": []} if valid else _roads.find_blockers(pieces))
-	_roads.set_preview(pieces.map(func(piece): return piece.points), valid)
+	# A stroke that only rides existing roadway has no new piece: the road network is left alone and only the footpaths move.
+	if not pieces.is_empty() or not _roads.preview.is_empty():
+		_roads.set_preview(pieces.map(func(piece): return piece.points), valid)
 	# Footpaths beside the stroke are only previewed here; they are laid down on release, with the road.
-	var sidewalks: Array = []
-	if valid and _tool == Toolbar.Action.ROAD and _toolbar.sidewalk_mode > 0:
-		sidewalks = RoadSidewalks.plan(self, pieces, _toolbar.sidewalk_mode)
-	_walkways.set_preview_paths(sidewalks, true)
+	_walkways.set_preview_paths(_road_sidewalks(stroke, valid), true)
 
 
 func _road_end_radius() -> float:
 	return maxf(56, _screen_radius(44))
 
 
-## Same pieces for preview and release. Dead ends attract more than road sides;
+## Same pieces for preview and release, as {"pieces", "ridden"}. Dead ends attract more than road sides;
 ## parts of the stroke on existing roadway are ridden, not built again.
-func _road_plan(_final: bool) -> Array:
+func _road_plan(_final: bool) -> Dictionary:
 	var radius := maxf(34, _screen_radius(24))
 	var points := _road_points.duplicate()
 	var start: Dictionary = _road_start_end
@@ -1999,16 +1999,26 @@ func _road_plan(_final: bool) -> Array:
 		if _aid_stroke_grid:
 			if not tied.is_equal_approx(raw_end) or _roads.network.near(tied, 0.5, -1, _roads.paths.size()) or not _roads._crossing_snap(tied, 0.5).is_empty(): _grid_connect_end(points, tied)
 		else: points[-1] = tied
-	var pieces: Array = _roads.plan(_roads.connect_crossings(points, radius), start, end, closed)
+	# Only a footpath aid makes a stroke ride an existing road; without it the road is split as it always was.
+	var stroke: Dictionary = _roads.plan_stroke(_roads.connect_crossings(points, radius), start, end, closed, _toolbar.sidewalk_mode > 0)
 	var targeted: Array = [start] if not start.is_empty() else []
 	var marks: Array = []
-	for piece in pieces:
+	for piece in stroke.pieces:
 		for anchor in [piece.start, piece.end]:
 			if anchor.get("kind") == "end": targeted.append(anchor)
 			elif anchor.get("kind") == "join": marks.append(anchor.position)
 	_roads.targeted_ends = targeted
 	_roads.join_marks = marks
-	return pieces
+	return stroke
+
+
+## The footpaths beside a stroke: beside its new pieces and beside the stretches that ride an existing road, planned together
+## so that they join at the ends. Empty unless the road is valid and the sidewalk aid is on for the road tool.
+func _road_sidewalks(stroke: Dictionary, valid: bool) -> Array:
+	if not valid or _tool != Toolbar.Action.ROAD or _toolbar.sidewalk_mode <= 0: return []
+	var parts: Array = stroke.pieces + stroke.ridden
+	if parts.is_empty(): return []
+	return RoadSidewalks.plan(self, parts, _toolbar.sidewalk_mode)
 
 
 func _road_pieces_valid(pieces: Array) -> bool:
@@ -2028,33 +2038,37 @@ func _finish_road_stroke() -> void:
 	var pieces: Array = []
 	var sidewalks: Array = []
 	if _tool in [Toolbar.Action.ROAD, Toolbar.Action.FOREST_ROAD]:
-		pieces = _road_plan(true)
+		var stroke := _road_plan(true)
+		pieces = stroke.pieces
 		over_pond = pieces.any(func(piece): return _deck_crosses_pond(piece.points, "road"))
 		valid = _road_pieces_valid(pieces) and not over_pond
-		if valid and _tool == Toolbar.Action.ROAD and _toolbar.sidewalk_mode > 0:
-			# Planned against the roads as they were before this stroke, exactly like the preview.
-			sidewalks = RoadSidewalks.plan(self, pieces, _toolbar.sidewalk_mode)
+		# Planned against the roads as they were before this stroke, exactly like the preview.
+		sidewalks = _road_sidewalks(stroke, valid)
 		if valid:
 			for piece in pieces:
 				_roads.commit(piece.points, piece.start, piece.end)
 				if _tool == Toolbar.Action.FOREST_ROAD: _roads.add_forest(piece.points)
+	# A stroke that only rides existing roadway adds no piece: the road network, its junctions, signs and cars stay as they are.
+	# Erasing always changes the roads in place, so it always rebuilds them.
+	var road_changed: bool = _tool not in [Toolbar.Action.ROAD, Toolbar.Action.FOREST_ROAD] or not pieces.is_empty() or not _roads.preview.is_empty()
 	_road_drawing = false
 	_road_start_end = {}
 	_roads.targeted_ends = []
 	_roads.join_marks = []
 	_roads.preview = []
 	_walkways.set_preview_paths([])
-	_roads.refresh()
+	if road_changed: _roads.refresh()
 	# The footpaths join the road in the same history step: one Undo removes both, one Redo restores both.
 	if not sidewalks.is_empty():
 		_walkways.paths.append_array(sidewalks)
 		_walkways.refresh()
-	_traffic.reconcile()
+	if road_changed: _traffic.reconcile()
 	_road_points = PackedVector2Array()
 	_roads_before = []
 	if valid:
 		_roads.clear_blockers()
-		_commit_object_action()
+		# Nothing new laid (a stroke that rides a road with footpaths already there) is no step to undo.
+		if road_changed or not sidewalks.is_empty(): _commit_object_action()
 	elif over_pond:
 		_toolbar.show_play_notice(ROAD_POND_NOTICE)
 	else:
