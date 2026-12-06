@@ -110,12 +110,16 @@ Volitelná sváteční vrstva navázaná na roční období a kalendář, bez zm
 
 ## Stavební pomůcky
 
-- Vyzkoušet [experiment s Mřížkou a Magnetem](work/building-aids.md) s dítětem na malém telefonu a tabletu. Ověřit objevitelnost tlačítek, napojování cest, přichycení v zatáčkách a přesnost při různém zoomu.
-- **Další měření 2D stavění:** na A7 jsou cache kresby silnic, AABB předfiltr objektů, lehká invalidace `Landscape` při silničním náhledu, chodníky (≈ 20–23 ms), dlouhý tah lamp (≈ 23–25 ms) i velmi dlouhý tah silnice (107–128 ms, o 53–56 ms méně) ověřené ([výsledky](work/building-aids.md#doplňující-měření-2d-stavění-na-a7-chodník-dlouhý-tah-lampy)). Zbývá změřit stejnou 2D zátěž na Moto G73 ([Benchmark](tools/road_preview_diagnostics/README.md)).
-- Ověřit přichytávání zahrad, hřišť a lamp na tabletu s dítětem a vizuálně posoudit značky přichycení a rozestupy lamp podél chodníků i v mřížce.
-- Automatické chodníky při výstavbě domů: u automatického prodlužování či spojování chodníků s domy vyřešit vlastnictví geometrie, duplicity, křižovatky, ruční úpravy a Zpět/Znovu.
-- Venkovská silnice, vesnická ulice, městská ulice a alej. Pozemky, ploty, předzahrádky, návsi a náměstí.
-- Pozdější využití pěší infrastruktury postavičkami. Zvážit směr 45° pro mřížku cest a podporu mřížky pro koleje a další objekty.
+První etapa (Mřížka 90° pro silnice/cesty/chodníky, Magnet a Mřížka pro domy, zahrady, hřiště a lampy, přenos přístupových chodníčků při přesunu, automatické chodníky podél nových silnic s lávkami přes potoky a profil simulací `Village`) je v `main` ([work/building-aids.md](work/building-aids.md)).
+
+- **Building Aids II ([koncepce](work/building-aids-2.md)):** postupně v samostatných větvích v pořadí:
+  1. **Etapa E:** Dodatečné chodníky u existujících silnic (tah nástrojem Silnice se zapnutým tlačítkem Chodník u silnice po existující vozovce, včetně hybridního tahu).
+  2. **Etapa F:** Mřížka s úhly 45° (třístavové tlačítko Mřížka 0/90°/45°, 8 směrů s hysterézí, podpora cest a natočení staveb/lamp).
+  3. **Etapa G:** Automatické přechody pro chodce (přes stávající `walkway_crossings.gd`, po schválení varianty ovládání).
+  4. **Etapa H:** Mřížka pro koleje (rovné úseky, souběžné tratě a plynulé oblouky s respektem k poloměrům a napojení).
+- **Ověření na zařízeních:** vyzkoušet Mřížku, Magnet, automatické chodníky, přichytávání zahrad/hřišť a řady lamp s dítětem na malém telefonu a tabletu (objevitelnost tlačítek, napojování v zatáčkách, čitelnost značek).
+- **Další měření 2D stavění:** na A7 jsou cache kresby silnic, předfiltr překážek, lehká invalidace `Landscape`, chodníky, řady lamp, dlouhý tah silnice i automatické chodníky změřené ([výsledky](work/building-aids.md#doplňující-měření-2d-stavění-na-a7-chodník-dlouhý-tah-lampy)). Zbývá změřit stejnou 2D zátěž na Moto G73 ([Benchmark](tools/road_preview_diagnostics/README.md)) a dopad nových pomůcek z Building Aids II.
+- **Později:** venkovská silnice, vesnická/městská ulice a alej; pozemky, ploty, předzahrádky, návsi a náměstí.
 
 ## Nápady bez pořadí
 
