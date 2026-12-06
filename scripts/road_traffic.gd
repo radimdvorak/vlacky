@@ -732,8 +732,10 @@ func _junction_trim(edge_id: int, node: int) -> float:
 			if overlap > 0.0: needed = maxf(needed, overlap + ACUTE_RESERVE)
 	if needed <= JUNCTION_APPROACH: return base
 	var far: int = edge.from if node == edge.to else edge.to
+	var far_ports: int = network.nodes[far].ports.size()
+	var far_bent: bool = far_ports > 2 or (far_ports == 2 and _arms_bend(far))
 	var cap: float
-	if network.nodes[far].ports.size() <= 2:
+	if not far_bent:
 		cap = minf(MAX_ACUTE_TRIM, edge.length - minf(APPROACH, edge.length * 0.3) - 4.0)
 	else:
 		cap = minf(MAX_ACUTE_TRIM, edge.length * 0.45)
