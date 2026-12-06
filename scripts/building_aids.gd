@@ -1,4 +1,4 @@
-﻿extends RefCounted
+extends RefCounted
 ## Assisted house placement (Grid + Magnet) using spatial bucket queries and exact OBB overlap.
 const RoadArt := preload("res://scripts/road_art.gd")
 const Track := preload("res://scripts/track.gd")
@@ -27,13 +27,13 @@ const PLAYGROUND_GATE_Y := 115.0
 ## From the front edge of a garden to the axis of a footpath in front of it: the surface half and GAP, plus a margin.
 const ENTRANCE_REACH := Walkways.WIDTH * 0.5 + GAP + 8.0
 
-## Grid modes of the grid aid: 0 off, 1 right angles, 2 right angles and 45Â° diagonals.
+## Grid modes of the grid aid: 0 off, 1 right angles, 2 right angles and 45° diagonals.
 const GRID_THRESHOLD := 0.7 # Half a cell plus 20% hysteresis, as a share of the step.
 const GRID_DIAGONAL_MIN := 0.25 # Each component of a diagonal step must already lie this far (share of the step) on its side.
 const GRID_CARDINAL_HALF := 25.0 # Degrees of finger direction captured by a cardinal step...
 const GRID_DIAGONAL_HALF := 20.0 # ...and by a diagonal one, with no previous direction.
 const GRID_HYSTERESIS := 7.0 # Extra degrees for going on in, or straight back from, the last segment's direction.
-const GRID_TRAIL_AGREE := 0.8 # The finger's recent direction rules while it lies within about 37Â° of the way to the finger...
+const GRID_TRAIL_AGREE := 0.8 # The finger's recent direction rules while it lies within about 37° of the way to the finger...
 const GRID_TRAIL_REACH := 1.5 # ...and the finger is no further than this many steps from the cursor.
 const GRID_FALLBACK_REACH := 1.35 # A step the finger's direction does not allow is taken by the way to the finger beyond this many steps.
 const GRID_MAX_STEPS := 32
@@ -131,7 +131,7 @@ static func _diagonal_mode_step(cursor: Vector2, away: Vector2, grid_step: float
 
 
 ## Appends `target` to `points` on the grid. Right-angle mode joins an off-axis target through an elbow; diagonal mode
-## through a cardinal and a 45Â° segment (an obtuse bend), the one in the direction of the previous segment first. Collinear
+## through a cardinal and a 45° segment (an obtuse bend), the one in the direction of the previous segment first. Collinear
 ## segments merge, and a target back along the last segment shortens it.
 static func grid_append(points: PackedVector2Array, target: Vector2, grid_mode := 1) -> void:
 	if points.is_empty() or points[-1].is_equal_approx(target): return
