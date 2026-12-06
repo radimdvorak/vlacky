@@ -834,7 +834,7 @@ func can_plan(pieces: Array) -> bool:
 
 ## The zone around a building or object that a road may not enter, in its own coordinates; no area when it has none.
 static func blocking_rect(feature: Node2D) -> Rect2:
-	if feature.kind == "lamp": return feature.FOOT.grow(Art.WIDTH * 0.5 + 2)
+	if feature.kind == "lamp" or feature.kind == "snowman": return feature.FOOT.grow(Art.WIDTH * 0.5 + 2)
 	if feature.kind == "bus_stop":
 		# The road the stop stands beside is not in its way: only the platform and its sides are.
 		var margin := Art.WIDTH * 0.5 + 2
@@ -1054,7 +1054,7 @@ func rail_conflicts(points: PackedVector2Array, first_only := false) -> Array[Ve
 
 func rail_overlaps(points: PackedVector2Array) -> bool:
 	for feature in world._features:
-		if feature.kind not in ["bus_terminal", "playground", "lamp", "garden"]: continue
+		if feature.kind not in ["bus_terminal", "playground", "lamp", "garden", "snowman"]: continue
 		for i in points.size() - 1:
 			if feature.blocks_segment(points[i], points[i + 1], 20): return true
 	for i in points.size() - 1:

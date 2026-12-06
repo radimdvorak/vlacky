@@ -225,7 +225,7 @@ func _lake_obstacle(polygon: PackedVector2Array) -> PackedVector2Array:
 		if not Geometry2D.intersect_polygons(polygon, footprint).is_empty(): return footprint
 	for feature in world._features:
 		var footprint := PackedVector2Array()
-		if feature.is_house() or feature.kind == "lamp":
+		if feature.is_house() or feature.kind == "lamp" or feature.kind == "snowman":
 			footprint = _lake_rect(feature, feature.placement_footprint())
 		elif feature.kind in ["bus_stop", "parking", "fuel", "depot", "bus_terminal", "playground", "garden"]:
 			footprint = _lake_rect(feature, feature.BLOCK)

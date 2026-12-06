@@ -4,6 +4,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Sněhulák v nabídce Místa: v zimě ho postavíš kamkoli na louku a ťuknutím se nakloní a zazvoní. Na jaře a na podzimu z něj zbude loužička s kloboukem a mrkví, v létě jen klobouk a mrkev.
 - Mřížka pomáhá kreslit pravidelné ulice a srovnat domky. Magnet přitáhne domek vchodem k cestě při stavění i přesunu. Obě pomůcky najdeš nad tlačítky Zpět a Znovu. Hra si jejich nastavení pamatuje mezi spuštěními.
 - Zahrada a hřiště se s Mřížkou nebo Magnetem přichytí k chodníku předním vchodem k němu. Zahrada se přisune k domku zezadu nebo z boku, nikdy ne před dveře.
 - Nový domek, zahrada nebo hřiště položená Magnetem u chodníku dostane krátký chodníček od vchodu nebo branky; Zpět ho odstraní spolu s objektem. Přesunutý Rukou s Magnetem si chodníček přenese k novému vchodu a Zpět vrátí i jeho původní místo.

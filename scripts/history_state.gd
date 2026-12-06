@@ -43,7 +43,7 @@ static func capture(world) -> Dictionary:
 		switches.append({"node": junction, "ports": junction.ports.duplicate(true), "selected": junction.selected})
 	var features: Array = []
 	for feature in world._features:
-		features.append({"node": feature, "transform": feature.transform, "track": feature.attached_track, "offset": feature.dock_offset, "length": feature.half_length, "creates_water": feature.creates_water, "host": feature.host, "socket": feature.socket, "open": feature.get("door_open") if feature.kind == "depot" else null, "swing": Vector2(feature.swing_angle, feature.swing_speed) if feature.kind == "playground" else Vector2.ZERO, "carousel": Vector2(feature.carousel_angle, feature.carousel_speed) if feature.kind == "playground" else Vector2.ZERO, "variant": feature.variant if feature.kind == "rocks" else null, "flag": feature.flag, "growth": feature.growth.duplicate() if feature.kind == "garden" else []})
+		features.append({"node": feature, "transform": feature.transform, "track": feature.attached_track, "offset": feature.dock_offset, "length": feature.half_length, "creates_water": feature.creates_water, "host": feature.host, "socket": feature.socket, "open": feature.get("door_open") if feature.kind == "depot" else null, "swing": Vector2(feature.swing_angle, feature.swing_speed) if feature.kind == "playground" else Vector2.ZERO, "carousel": Vector2(feature.carousel_angle, feature.carousel_speed) if feature.kind == "playground" else Vector2.ZERO, "variant": feature.variant if feature.kind in ["rocks", "snowman"] else null, "flag": feature.flag, "growth": feature.growth.duplicate() if feature.kind == "garden" else []})
 	var cars: Array = []
 	for car in world._cars:
 		cars.append({"node": car, "motion": car.capture_motion(), "dwell": car.dwell_remaining,
@@ -159,7 +159,7 @@ static func apply(world, state: Dictionary) -> void:
 		record.node.creates_water = record.get("creates_water", true)
 		record.node.host = record.get("host")
 		record.node.socket = record.get("socket", -1)
-		if record.node.kind == "rocks": record.node.variant = record.variant
+		if record.node.kind in ["rocks", "snowman"]: record.node.variant = record.variant
 		record.node.flag = record.get("flag", -1)
 		if record.node.kind == "playground":
 			record.node.swing_angle = record.swing.x

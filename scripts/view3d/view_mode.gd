@@ -835,11 +835,11 @@ func _pick_cab(position: Vector2) -> void:
 		# No vehicle: a picked figure goes to the place tapped; otherwise a figure
 		# is picked and hops, a swing swings.
 		if figure_move.send_to(at): return
-		# A snowman leans and rings its bells (Christmas only; its node exists only then).
+		# A standing snowman leans and rings its bells (the Christmas one, or one the child built in winter).
 		var snowman: Node3D = view.snowman_at(view.camera.project_ray_origin(at), view.camera.project_ray_normal(at))
 		if snowman != null:
 			view.wobble_snowman(snowman)
-			world.ring_sleigh_bells(0.8)
+			world.ring_snowman_bells(0.8)
 			return
 		var play := VehiclePick.pick_play(view, at)
 		if play.is_empty(): figure_move.clear()

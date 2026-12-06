@@ -30,8 +30,9 @@ const BusStop := preload("res://scripts/bus_stop.gd")
 const BusTerminal := preload("res://scripts/bus_terminal.gd")
 const Lamp := preload("res://scripts/lamp.gd")
 const LampStroke := preload("res://scripts/lamp_stroke.gd")
+const Snowman := preload("res://scripts/snowman.gd")
 ## Objects that the Hand carries with Grid and Magnet in addition to houses.
-const HAND_AID_KINDS := ["garden", "playground", "lamp"]
+const HAND_AID_KINDS := ["garden", "playground", "lamp", "snowman"]
 const Garden := preload("res://scripts/garden.gd")
 const Playground := preload("res://scripts/playground.gd")
 const ParkingLot := preload("res://scripts/parking_lot.gd")
@@ -1580,7 +1581,13 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 		else: _pending_feature.react_to_horn(_pending_feature.position)
 	elif _feature_preview != null:
 		_update_feature(_screen_to_world(screen_pos))
-		_finish_feature()
+		var tapped = _feature_original
+		if tapped != null and tapped.kind == "snowman" and _aid_hand_carry and not _aid_hand_moved and screen_pos.distance_to(_press_origin) <= TAP_SLOP:
+			# A plain tap on a standing snowman leans it instead of carrying it.
+			_cancel_feature()
+			if tapped.has_snowman(): _greet_snowman(tapped)
+		else:
+			_finish_feature()
 	elif _wagon_drag != null:
 		_finish_wagon_drag(_screen_to_world(screen_pos))
 	elif _placing_person:
@@ -3565,15 +3572,22 @@ func _toggle_christmas() -> void:
 
 ## The snowman a press lands on (2D tap area), or null. Only while the Christmas mode shows it.
 func _snowman_at(pos: Vector2) -> RailFeature:
+	# A snowman the child built is carried like other places; only the Christmas snowman is greeted from here.
 	for feature in _features:
-		if is_instance_valid(feature) and feature.snowman_hit(pos): return feature
+		if is_instance_valid(feature) and feature.kind != "snowman" and feature.snowman_hit(pos): return feature
 	return null
 
 
 ## A tap on a snowman (2D or 3D): it leans and lifts its hat, and the bells ring.
 func _greet_snowman(feature: RailFeature) -> void:
 	feature.wobble_snowman()
-	ring_sleigh_bells(0.8)
+	ring_snowman_bells(0.8)
+
+
+## A snowman's bells: the soft chime of a tap on any standing snowman, with or without the Christmas mode.
+func ring_snowman_bells(strength := 1.0) -> void:
+	if simulation_paused or _soundscape == null: return
+	_soundscape.chime(strength)
 
 
 ## Sleigh bells of the Christmas mode. Silent while the simulation is paused or the mode is not shown.
@@ -3812,6 +3826,8 @@ func _apply_appearance() -> void:
 
 
 func _apply_environment() -> void:
+	# Snowmen are built in winter only: leaving winter drops the snowman tool back to Hand.
+	if _tool == Toolbar.Action.SNOWMAN and _season != "winter": _select_tool(Toolbar.Action.HAND)
 	if _soundscape != null: _soundscape.set_season(_season)
 	_landscape.queue_redraw()
 	_streams.queue_redraw()
@@ -3910,8 +3926,9 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 			if feature.kind == kind and (feature.house_hit(pos) if feature.can_rotate() else (feature.BOUNDS.has_point(feature.to_local(pos)) if kind in ["parking", "fuel", "depot", "bus_terminal", "pier"] else feature.position.distance_to(pos) < _screen_radius(40))):
 				_feature_original = feature
 				break
-	_feature_preview = Pier.new() if kind == "pier" else Garden.new() if kind == "garden" else Lamp.new() if kind == "lamp" else Playground.new() if kind == "playground" else RockCluster.new() if kind == "rocks" else (BusTerminal.new() if kind == "bus_terminal" else (BusStop.new() if kind == "bus_stop" else (FuelStation.new() if kind == "fuel" else (ParkingLot.new() if kind == "parking" else (Depot.new() if kind == "depot" else RailFeature.new())))))
+	_feature_preview = Pier.new() if kind == "pier" else Garden.new() if kind == "garden" else Lamp.new() if kind == "lamp" else Snowman.new() if kind == "snowman" else Playground.new() if kind == "playground" else RockCluster.new() if kind == "rocks" else (BusTerminal.new() if kind == "bus_terminal" else (BusStop.new() if kind == "bus_stop" else (FuelStation.new() if kind == "fuel" else (ParkingLot.new() if kind == "parking" else (Depot.new() if kind == "depot" else RailFeature.new())))))
 	if kind == "rocks": _feature_preview.variant = _feature_original.variant if _feature_original != null else _features.filter(func(feature): return feature.kind == "rocks").size() % 3
+	if kind == "snowman" and _feature_original != null: _feature_preview.variant = _feature_original.variant
 	_feature_preview.kind = kind
 	_feature_preview.world = self
 	_feature_preview.preview = true
@@ -3982,6 +3999,16 @@ func _update_feature(pos: Vector2) -> void:
 			_feature_preview.refresh()
 			return
 	pos += _feature_grab
+	if _feature_preview.kind == "snowman":
+		# A snowman lies beside a road, track or footpath only with the magnet, one tap at a time (no row); the grid snaps it.
+		_feature_preview.rotation = _aid_base_rotation
+		_feature_valid = _feature_preview.place_near(pos, _aid_feature_magnet, _aid_magnet_lock, _aid_feature_grid)
+		_aid_magnet_lock = _feature_preview.aid_lock
+		_aid_magnet_snap = _feature_preview.aid_marker
+		_snap_hints.queue_redraw()
+		_feature_preview.modulate = Color(1, 1, 1, 0.6) if _feature_valid else Color(1, 0.5, 0.4, 0.5)
+		_feature_preview.refresh()
+		return
 	if _aid_feature_magnet and _feature_preview.kind == "lamp":
 		# The lamp snaps itself to a road, footpath or track; a socket and a free spot keep their own pose.
 		_feature_preview.rotation = _aid_base_rotation

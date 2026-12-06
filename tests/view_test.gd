@@ -40,6 +40,12 @@ func _run() -> void:
 		await preload("res://tests/christmas_view_checks.gd").run(self)
 		await _finish()
 		return
+	if "--snowman-only" in OS.get_cmdline_user_args():
+		await preload("res://tests/snowman_checks.gd").view(self, _check)
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--snowman-renders="): await preload("res://tests/snowman_checks.gd").renders(self, arg.trim_prefix("--snowman-renders="))
+		await _finish()
+		return
 	if "--walkway-crossings-only" in OS.get_cmdline_user_args():
 		var output := ""
 		for arg in OS.get_cmdline_user_args():
@@ -331,6 +337,7 @@ func _run() -> void:
 	await preload("res://tests/boat_view_checks.gd").run(self)
 
 	await preload("res://tests/lamp_checks.gd").view(self, _check)
+	await preload("res://tests/snowman_checks.gd").view(self, _check)
 	await preload("res://tests/walkway_crossing_view_checks.gd").run(self)
 	await preload("res://tests/christmas_view_checks.gd").run(self)
 	await preload("res://tests/smoke_variants_checks.gd").run(self)

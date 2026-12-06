@@ -351,12 +351,18 @@ func paint_walls(node: MeshInstance3D, foot := 0.2, eaves := 0.1) -> MeshInstanc
 ## A Christmas decoration is its own node in the static world: merging would lose its
 ## distance detail, and it is hidden far away with the other small details.
 func add_christmas_decor(mesh: Mesh, at: Transform3D) -> MeshInstance3D:
+	var node := _add_detail_node(mesh, at)
+	node.set_meta("christmas", true)
+	return node
+
+
+## A small shared model that is not merged into the static chunks and hides beyond `detail_range`.
+func _add_detail_node(mesh: Mesh, at: Transform3D) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	node.transform = at
 	node.set_meta("unmerged", true)
 	node.set_meta("distance_detail", true)
-	node.set_meta("christmas", true)
 	node.visibility_range_end = detail_range
 	static_root.add_child(node)
 	return node
@@ -365,6 +371,13 @@ func add_christmas_decor(mesh: Mesh, at: Transform3D) -> MeshInstance3D:
 ## A Christmas snowman stands on its own node, so a tap can lean it (see `wobble_snowman`).
 func add_snowman(at: Transform3D) -> void:
 	add_christmas_decor(ChristmasModels.snowman(), at).set_meta("snowman", true)
+
+
+## A snowman the child built, in the season's shape (standing, melted or only the hat and carrot). Only the
+## standing one leans when tapped; it does not depend on the Christmas mode.
+func add_built_snowman(mesh: Mesh, at: Transform3D, standing: bool) -> void:
+	var node := _add_detail_node(mesh, at)
+	if standing: node.set_meta("snowman", true)
 
 
 ## The snowman a ray from the camera passes near its body, or null. Its body is a column
