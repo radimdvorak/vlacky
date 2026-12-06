@@ -14,6 +14,7 @@ const Ops := preload("res://tests/simulation/play_ops.gd")
 const Watch := preload("res://tests/simulation/play_watch.gd")
 const Roads := preload("res://tests/simulation/play_roads_stress.gd")
 const Village := preload("res://tests/simulation/play_village.gd")
+const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const Action := Main.Toolbar.Action
 ## Profiles: `town` is the living town with a rail line, a lake and people; `roads_stress` is a road-only
 ## network with sharp merges, a tight hairpin and dense traffic (see play_roads_stress.gd); `village` is a
@@ -151,20 +152,35 @@ func _run_seed(seed_value: int) -> void:
 	if living:
 		var generator = Roads.new(_seed) if _profile == PROFILE_ROADS else (Village.Generator.new(_seed) if _profile == PROFILE_VILLAGE else Ops.new(_seed))
 		var count: int = _replay.steps.size() if not _replay.is_empty() else _steps
+		var generator_step := 0
+		var stopped := false
 		for step in count:
-			# The generator runs in a replay too and its operation is discarded: a generator's probes of the placement
-			# rules change the game's preview state, so a replay must make the same probes, in the same order.
-			var generated: Dictionary = generator.next(_world, step)
+			var generated: Dictionary = {}
 			var op: Dictionary
 			if not _replay.is_empty():
 				op = _replay.steps[step].duplicate(true)
+				# The generator runs in a replay too and its operation is discarded: a generator's probes of the
+				# placement rules change the game's preview state, so a replay must make the same probes, in the
+				# same order. A winter probe was appended outside the generator, so it makes no such probes.
+				if not bool(op.get("probe", false)):
+					generated = generator.next(_world, generator_step)
+					generator_step += 1
 			else:
+				generated = generator.next(_world, generator_step)
+				generator_step += 1
 				op = generated
 				op["digest_before"] = _digest()
 				op = JSON.parse_string(JSON.stringify(op))
 			_trace.steps.append(op)
 			_write("seed-%s-progress.json" % _seed, _trace)
-			if not await _step(op): break
+			if not await _step(op):
+				stopped = true
+				break
+		# A new town or village recording ends with a real winter visit, so the snowman, Sněhošlápek,
+		# their seasons and the 3D figure camera are exercised without changing the random run before
+		# them. A replay holds the recorded probe steps in its own list.
+		if not stopped and _replay.is_empty() and _profile in [PROFILE_TOWN, PROFILE_VILLAGE]:
+			if not await _winter_probe(): return
 	entry["steps"] = _trace.steps.size()
 	entry["longest_wait_s"] = snappedf(maxf(_longest_wait, _watch.longest_wait), 0.1)
 	entry["wall_ms"] = Time.get_ticks_msec() - started
@@ -256,6 +272,57 @@ func _phase_a_village(entry: Dictionary) -> bool:
 	_check(living.road_car >= 1, "phase_living_car", "A road car drives after the warm-up")
 	_check(living.figure >= 1, "phase_living_figure", "A figure walks within the warm-up (up to %.0f s)" % FIGURE_WARM_UP)
 	return _start_is_sound("The constructed village differs from the recorded run")
+
+
+## A real winter visit: the snowman is built through the places menu, a Sněhošlápek through the passenger
+## picker, the snowman is tapped and undone, and a thaw and a summer must hide the winter buttons while both
+## stay in the world. The steps are recorded like any other operation, so a replay checks them too.
+func _winter_probe() -> bool:
+	for op in _winter_probe_ops():
+		op["probe"] = true
+		op["digest_before"] = _digest()
+		_trace.steps.append(op)
+		_write("seed-%s-progress.json" % _seed, _trace)
+		if not await _step(op): return false
+	_check(_world._season == "winter", "winter_probe_season", "The winter probe did not leave the world in winter")
+	_check(_world._features.any(func(feature): return is_instance_valid(feature) and feature.kind == "snowman" and feature.has_snowman()), "winter_probe_snowman", "The winter probe built no standing snowman")
+	_check(_world._cargo.any(func(item): return is_instance_valid(item) and item.get("character_kind") == "snowman"), "winter_probe_person", "The winter probe added no Sněhošlápek")
+	_check(_world._toolbar._buttons[Action.SNOWMAN].visible and _world._toolbar._buttons[Action.SNOWMAN_CHARACTER].visible, "winter_probe_buttons", "The winter buttons are not offered in winter")
+	return true
+
+
+## The probe's operations, with a spot the game accepts for the snowman and a free point beside it for the passenger.
+func _winter_probe_ops() -> Array:
+	var snowman_spot: Vector2 = Ops.new(_seed + 977)._snowman_point(_world)
+	var ops: Array = [
+		{"op": "season_change", "action": Action.WINTER, "label": "WINTER", "input": "touch", "advance": 0.0},
+		_probe_gesture("snowman", Action.SNOWMAN, [snowman_spot], {"grid": false, "magnet": false}),
+		{"op": "undo_redo", "input": "touch", "advance": 0.0},
+		_probe_gesture("person", Action.SNOWMAN_CHARACTER, [_probe_person_spot(snowman_spot)]),
+		_probe_gesture("snowman_tap", Action.HAND, [snowman_spot + Vector2(0, -12)]),
+		{"op": "season_change", "action": Action.SPRING, "label": "SPRING", "input": "touch", "advance": 0.0},
+		{"op": "season_change", "action": Action.SUMMER, "label": "SUMMER", "input": "touch", "advance": 0.0},
+		{"op": "season_change", "action": Action.WINTER, "label": "WINTER", "input": "touch", "advance": 0.0},
+	]
+	return ops
+
+
+## A point near the snowman where the game really places a passenger: not on a track, a full vehicle
+## or an existing passenger that the tap would pick up instead.
+func _probe_person_spot(snowman_spot: Vector2) -> Vector2:
+	for offset in [Vector2(70, 0), Vector2(-70, 0), Vector2(0, 70), Vector2(0, -70), Vector2(100, 0), Vector2(-100, 0), Vector2(0, 100), Vector2(0, -100), Vector2(70, 70), Vector2(-70, 70), Vector2(70, -70), Vector2(-70, -70)]:
+		var spot: Vector2 = snowman_spot + offset
+		if _world._cargo_at(spot) != null or _world._train_at(spot, 30) != null or _world._road_car_at(spot) != null: continue
+		if _world._person_placement(spot).valid: return spot
+	return snowman_spot + Vector2(70, 0)
+
+
+func _probe_gesture(kind: String, action: int, points: Array, aids := {}) -> Dictionary:
+	var encoded := Gesture.encode(points)
+	var op := {"op": kind, "action": action, "points": encoded, "input": "touch", "zoom": 1.0, "cancel": "", "advance": 0.0, "view": Gesture.view_for(encoded, 1.0)}
+	if not aids.is_empty(): op["aids"] = aids
+	if kind in ["snowman_tap"]: op["eligible"] = true
+	return op
 
 
 ## The construction aids as the run starts: a replay restores the recorded ones; a new run starts without any.
@@ -368,16 +435,62 @@ func _music(op: Dictionary, touch: bool) -> Array:
 	return []
 
 
-## The 3D view and back: a tap must switch the view, and the map button must return to the 2D view for the next construction.
-func _view_switch(touch: bool) -> Array:
+## The 3D view and back: a tap must switch the view, and the map button must return to the 2D view for the next
+## construction. Now and then the step follows an outdoor figure picked in the cab picker, from behind and from
+## its own eyes; the camera must stay finite and the figure must be hidden in the first person.
+func _view_switch(op: Dictionary, touch: bool) -> Array:
 	var issues: Array = []
 	await Gesture.view(self, _world, Action.VIEW_3D, touch)
 	for frame in 3: await Gesture.idle(self)
 	_checks += 1
 	if not _world.in_3d(): issues.append(_bad("view_ignored", "The 3D button did not switch to the 3D view", false))
+	if bool(op.get("follow", false)) and _world.in_3d() and _world.view_mode != null:
+		issues.append_array(_follow_figure(_world.view_mode))
 	await Gesture.view(self, _world, Action.VIEW_MAP, touch)
 	_checks += 1
 	if _world.in_3d(): issues.append(_bad("view_stuck", "The map button did not return to the 2D view", false))
+	return issues
+
+
+## Third and first person of one outdoor figure from the picker. A town without an outdoor figure has
+## nothing to follow, which is not a finding.
+func _follow_figure(view) -> Array:
+	var issues: Array = []
+	view._refresh_cab_picker()
+	var figures: Array = []
+	for id in view._cab_picker._buttons:
+		if view._cab_picker._buttons[id].is_figure: figures.append(id)
+	if figures.is_empty(): return issues
+	var id: int = figures[(_seed + _trace.steps.size()) % figures.size()]
+	_checks += 1
+	if not view._cab_picker._buttons.has(id): issues.append(_bad("figure_picker_missing", "The cab picker no longer lists the chosen figure", false))
+	_world.set_chase_camera(true)
+	view.set_mode(ViewMode.CAB, id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(id))
+	_checks += 1
+	if not _finite_transform(view.view.camera.transform): issues.append(_bad("figure_camera_nan", "The third-person figure camera is not finite", false))
+	var pose = view.view.pose_for(id)
+	if pose != null:
+		var frame: Transform3D = view.view.figure_frame(pose)
+		_checks += 1
+		if view.view.camera.position.distance_to(frame.origin) <= 1.0 or view.view.camera.position.y <= frame.origin.y:
+			issues.append(_bad("figure_camera_place", "The third-person camera does not stand behind and above the figure", false))
+	_world.set_chase_camera(false)
+	view.set_mode(ViewMode.CAB, id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(id))
+	_checks += 1
+	if not _finite_transform(view.view.camera.transform): issues.append(_bad("figure_camera_nan", "The first-person figure camera is not finite", false))
+	view.view.sync()
+	if view.view.payloads.has(id):
+		var visuals: Array = view.view.payloads[id].find_children("*", "VisualInstance3D", true, false)
+		_checks += 1
+		if visuals.is_empty() or not visuals.all(func(mesh): return mesh.layers == 2):
+			issues.append(_bad("figure_first_person_visible", "The followed figure is still drawn in the first person", false))
+	_checks += 1
+	if not _world._cargo.any(func(item): return is_instance_valid(item) and item.get_instance_id() == id):
+		issues.append(_bad("figure_lost", "The followed figure left the world during the 3D view", false))
 	return issues
 
 
@@ -402,6 +515,7 @@ func _step(op: Dictionary) -> bool:
 		_finding(_bad("replay_divergence", "The world differs from the recorded run before this operation", true))
 		return false
 	var before := _geometry()
+	var winter_before := _winter_ids() if op.op == "season_change" else {}
 	var living_before := _living_counts()
 	var wagons_before: int = _world._loose_wagons.size()
 	var made := _made_snapshot()
@@ -413,7 +527,7 @@ func _step(op: Dictionary) -> bool:
 	Support.settle_animations(self)
 	_simulate(float(op.advance))
 	_collect_stories()
-	if op.op == "season_change": issues.append_array(_season_check())
+	if op.op == "season_change": issues.append_array(_season_check(winter_before))
 	issues.append_array(_issues)
 	issues.append_array(_structure())
 	var after_digest := _digest()
@@ -454,7 +568,41 @@ func _apply(op: Dictionary) -> Array:
 			Gesture.motion(self, _world, start.lerp(target, 0.15), touch)
 			Gesture.motion(self, _world, target, touch)
 			Gesture.pointer(self, _world, target, false, touch)
-		"rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "junction_sign", "toggle_switch", "sharp_merge", "hairpin_branch", "add_vehicle", "rail_feature", "rail_vehicle", "wagon", "water_draw", "water_erase", "boat", "pier", "person", "animal", "landscape", "road_place", "forest_road", "sidewalk_road", "lamp_row", "hand_move", "cancel_stroke", "place_magnet", "walkway_aided", "stream_road":
+		"snowman_tap":
+			if not bool(op.get("eligible", false)): return []
+			await _select_hand(touch)
+			Gesture.frame(_world, op)
+			var tap_point := Vector2(float(op.points[0][0]), float(op.points[0][1]))
+			var tapped = _world._feature_at(tap_point)
+			# A train, a passenger or a rotation handle in the way takes the tap instead; that is not a snowman finding.
+			if tapped == null or tapped.kind != "snowman" or not Ops.snowman_tap_clear(_world, tap_point, tapped): return []
+			var chimes: int = _world._soundscape.chimes
+			Gesture.gesture(self, _world, op)
+			_checks += 1
+			if _world._soundscape.chimes != chimes + 1:
+				return [_bad("snowman_tap_ignored", "A tap on the standing snowman rang no chime", false)]
+			Support.advance_animations(self, 0.3)
+			_checks += 1
+			if not _world._features.any(func(feature): return is_instance_valid(feature) and feature.kind == "snowman" and absf(feature.snow_sway) > 0.001):
+				return [_bad("snowman_tap_still", "The tapped snowman did not lean", false)]
+			return []
+		"snowman_trash":
+			if not bool(op.get("eligible", false)): return []
+			await _select_hand(touch)
+			Gesture.frame(_world, op)
+			var start := Vector2(float(op.points[0][0]), float(op.points[0][1]))
+			var trashed = _world._feature_at(start)
+			if trashed == null or trashed.kind != "snowman" or not Ops.snowman_tap_clear(_world, start, trashed): return []
+			var target: Vector2 = _world.get_canvas_transform().affine_inverse() * _world._toolbar._remove.get_global_rect().get_center()
+			Gesture.pointer(self, _world, start, true, touch)
+			Gesture.motion(self, _world, start.lerp(target, 0.25), touch)
+			Gesture.motion(self, _world, target, touch)
+			Gesture.pointer(self, _world, target, false, touch)
+			_checks += 1
+			if _world._features.any(func(feature): return is_instance_valid(feature) and feature.kind == "snowman" and feature.position.distance_to(start) < 2.0):
+				return [_bad("snowman_trash_stuck", "The snowman did not leave the world when carried into the trash", false)]
+			return []
+		"rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "snowman", "junction_sign", "toggle_switch", "sharp_merge", "hairpin_branch", "add_vehicle", "rail_feature", "rail_vehicle", "wagon", "water_draw", "water_erase", "boat", "pier", "person", "animal", "landscape", "road_place", "forest_road", "sidewalk_road", "lamp_row", "hand_move", "cancel_stroke", "place_magnet", "walkway_aided", "stream_road":
 			# Construction aids are set by real taps first, when the operation names them; a tap that does not take is a finding.
 			if op.has("aids"):
 				await Gesture.aids(self, _world, int(op.action), op.aids, touch)
@@ -477,11 +625,34 @@ func _apply(op: Dictionary) -> Array:
 			return _choice_check(op)
 		"christmas": return await _christmas(touch)
 		"music": return await _music(op, touch)
-		"view_switch": return await _view_switch(touch)
+		"view_switch": return await _view_switch(op, touch)
 		"pause_resume": return await _pause_resume()
 		"undo_redo": return await _undo_redo()
 		"save_reload": return await _save_reload()
 	return []
+
+
+## Hand is often the current tool already; tapping it again would only open its extras and the next
+## tap on the map would close the panel instead. An open menu is closed with its own button, and the
+## selected hand is left alone.
+func _select_hand(touch: bool) -> void:
+	if _world._tool != Action.HAND:
+		await Gesture.select(self, _world, Action.HAND, touch)
+		return
+	if _world._toolbar.environment_menu_open():
+		await Gesture.button(self, _world, Action.ENVIRONMENT, touch)
+	elif _world._toolbar.hand_menu_open():
+		await Gesture.button(self, _world, Action.HAND, touch)
+	elif _world._toolbar.picker_open():
+		var closed := false
+		for group in Main.Toolbar.group_keys():
+			if not _world._toolbar.group_menu_open(group): continue
+			await Gesture.button(self, _world, group, touch)
+			closed = true
+			break
+		if not closed: _world._toolbar.close_menus()
+	await Gesture.idle(self)
+	Support.settle_animations(self)
 
 
 ## The toolbar choice must really take effect; a silently ignored tap is a finding.
@@ -497,14 +668,56 @@ func _choice_check(op: Dictionary) -> Array:
 	return [_bad("%s_ignored" % op.op, "The toolbar choice %s did not take effect" % op.label, false)]
 
 
-## After a season change the lake must freeze in winter and thaw afterwards.
-func _season_check() -> Array:
+## After a season change the lake must freeze in winter and thaw afterwards, the winter buttons must show
+## only in winter, a hidden winter tool must fall back to Hand, and the snowmen and Sněhošlápci that stood
+## before the change must stay in the world and keep their season.
+func _season_check(winter_before: Dictionary = {}) -> Array:
+	var issues: Array = []
 	var winter: bool = _world._season == "winter"
 	for boat in _world._boats:
 		if not is_instance_valid(boat): continue
 		_checks += 1
-		if boat.frozen != winter: return [_bad("boat_freeze", "A boat does not match the winter freeze of its lake", false)]
-	return []
+		if boat.frozen != winter: issues.append(_bad("boat_freeze", "A boat does not match the winter freeze of its lake", false))
+	_checks += 1
+	if bool(_world._toolbar._buttons[Action.SNOWMAN].visible) != winter:
+		issues.append(_bad("snowman_button_season", "The snowman button does not match the %s season" % _world._season, false))
+	_checks += 1
+	if bool(_world._toolbar._buttons[Action.SNOWMAN_CHARACTER].visible) != winter:
+		issues.append(_bad("snowman_person_button_season", "Sněhošlápek's button does not match the %s season" % _world._season, false))
+	if not winter:
+		_checks += 1
+		if _world._tool in [Action.SNOWMAN, Action.SNOWMAN_CHARACTER]:
+			issues.append(_bad("winter_tool_hidden", "A hidden winter tool stayed selected outside winter", false))
+	for id in winter_before.get("snowmen", []):
+		_checks += 1
+		var snowman_found := false
+		for feature in _world._features:
+			if is_instance_valid(feature) and feature.get_instance_id() == id:
+				snowman_found = feature.kind == "snowman" and feature.has_snowman() == winter
+				break
+		if not snowman_found:
+			issues.append(_bad("snowman_season_lost", "A built snowman disappeared or kept its snow outside winter", false))
+	for id in winter_before.get("characters", []):
+		_checks += 1
+		var person_found := false
+		for item in _world._cargo:
+			if is_instance_valid(item) and item.get_instance_id() == id:
+				person_found = item.get("character_kind") == "snowman"
+				break
+		if not person_found:
+			issues.append(_bad("snowman_person_season_lost", "A placed Sněhošlápek disappeared in the season change", false))
+	return issues
+
+
+## Built snowmen and Sněhošlápek passengers by instance id, for a season change comparison.
+func _winter_ids() -> Dictionary:
+	var snowmen: Array = []
+	for feature in _world._features:
+		if is_instance_valid(feature) and feature.kind == "snowman": snowmen.append(feature.get_instance_id())
+	var characters: Array = []
+	for item in _world._cargo:
+		if is_instance_valid(item) and item.get("character_kind") == "snowman": characters.append(item.get_instance_id())
+	return {"snowmen": snowmen, "characters": characters}
 
 
 func _pause_resume() -> Array:
@@ -802,7 +1015,7 @@ func _record(op: Dictionary, changed: bool, elapsed_ms: float) -> void:
 	# change; settings and views (music, views, pauses, saves) have no stroke and are judged by their own checks,
 	# and a tap that stops a vehicle changes its state, not the constructed geometry, so it is not a refusal either.
 	if str(op.get("cancel", "")) != "": entry["cancelled"] = int(entry.get("cancelled", 0)) + 1
-	elif not changed and op.has("points") and op.op != "toggle_vehicle": entry["rejected"] = int(entry.get("rejected", 0)) + 1
+	elif not changed and op.has("points") and op.op not in ["toggle_vehicle", "snowman_tap"]: entry["rejected"] = int(entry.get("rejected", 0)) + 1
 	entry.max_ms = maxf(entry.max_ms, elapsed_ms)
 	var key := _aid_key()
 	var combo: Dictionary = _report.aid_combinations.get(key, {"attempts": 0, "changed": 0})
@@ -1144,3 +1357,8 @@ func _expect(ok: bool, label: String, issues: Array = []) -> void:
 
 func _has(issues: Array, code: String) -> bool:
 	return issues.any(func(issue): return issue.code == code)
+
+
+func _finite_transform(transform: Transform3D) -> bool:
+	var basis := transform.basis
+	return is_finite(transform.origin.x) and is_finite(transform.origin.y) and is_finite(transform.origin.z) and is_finite(basis.x.x) and is_finite(basis.x.y) and is_finite(basis.x.z) and is_finite(basis.y.x) and is_finite(basis.y.y) and is_finite(basis.y.z) and is_finite(basis.z.x) and is_finite(basis.z.y) and is_finite(basis.z.z)

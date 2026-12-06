@@ -3,6 +3,7 @@ extends RefCounted
 const Network := preload("res://scripts/road_network.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 const Crossings := preload("res://scripts/walkway_crossings.gd")
+const Snowman := preload("res://scripts/snowman.gd")
 
 
 static func inspect(world, compare_fresh := false) -> Array:
@@ -64,6 +65,27 @@ static func inspect(world, compare_fresh := false) -> Array:
 	if walkway.any(func(issue): return issue.get("fatal", false)): return walkway
 	issues.append_array(walkway)
 	issues.append_array(_leftover_issues(world))
+	issues.append_array(_snowman_issues(world))
+	return issues
+
+
+## Built snowmen and Sněhošlápek passengers keep their shape and season wherever the world is.
+## A snowman stands only in winter; spring and autumn leave its puddle and summer only the hat and carrot.
+static func _snowman_issues(world) -> Array:
+	var issues: Array = []
+	var winter: bool = world._season == "winter"
+	for feature in world._features:
+		if not is_instance_valid(feature) or feature.kind != "snowman": continue
+		if not feature.position.is_finite() or not is_finite(feature.rotation):
+			return [{"code": "snowman_geometry", "detail": "Snowman has a non-finite position or turn", "fatal": true}]
+		if int(feature.variant) < 0 or int(feature.variant) >= Snowman.VARIANTS:
+			issues.append({"code": "snowman_variant", "detail": "Snowman has an unknown look %s" % feature.variant})
+		if feature.has_snowman() != winter:
+			issues.append({"code": "snowman_season", "detail": "Snowman %s in %s" % ["stands" if feature.has_snowman() else "is melted", world._season]})
+	for item in world._cargo:
+		if not is_instance_valid(item) or item.get("character_kind") != "snowman": continue
+		if not item.position.is_finite():
+			return [{"code": "snowman_person_geometry", "detail": "Sněhošlápek has a non-finite position", "fatal": true}]
 	return issues
 
 
