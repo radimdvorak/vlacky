@@ -12,6 +12,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 - Nový domek, zahrada nebo hřiště položená Magnetem u chodníku dostane krátký chodníček od vchodu nebo branky; Zpět ho odstraní spolu s objektem. Přesunutý Rukou s Magnetem si chodníček přenese k novému vchodu a Zpět vrátí i jeho původní místo.
 - Lampy se přichytí i k chodníkům. Při tažení řady zůstávají na pravidelných rozestupech a s Mřížkou se řada srovná na společnou mřížku.
 - U nástroje Silnice přidá tlačítko Chodník u silnice chodník vpravo po směru tahu, dalším ťuknutím po obou stranách, třetím se vypne. Chodníky vzniknou spolu se silnicí a jeden krok Zpět je odstraní najednou. Napojí se na chodníky navazujících silnic a v křižovatkách se stočí na chodník vedle protínající silnice, takže vznikne souvislá pěší síť. U potoka, kde silnice přechází po mostu, se chodník plynule odkloní kolem zábradlí a přejde potok po dřevěné lávce.
+- Tah nástrojem Silnice po už položené silnici s tlačítkem Chodník u silnice doplní chybějící chodník na zvolené straně. Silnice zůstane beze změny a jeden krok Zpět doplněné chodníky odebere. Když tah na existující silnici navazuje novou silnicí, chodníky vzniknou najednou.
 - Mřížka a Magnet se nabízejí i u zahrad, hřišť a lamp. Rukou přenesená zahrada, hřiště nebo lampa se přichytí stejně jako domek.
 - Kreslení silnic ve světě s mosty reaguje svižněji při volném tahu i s Mřížkou.
 - Menu prostředí už pod volbou světla nemá zbytečný prázdný prostor.

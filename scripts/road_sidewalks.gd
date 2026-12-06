@@ -13,6 +13,7 @@ const BuildingAids := preload("res://scripts/building_aids.gd")
 const WalkwayCrossings := preload("res://scripts/walkway_crossings.gd")
 const RoadArt := preload("res://scripts/road_art.gd")
 const StreamArt := preload("res://scripts/stream_art.gd")
+const RoadNetwork := preload("res://scripts/road_network.gd")
 
 ## Footpath centre from the road axis: half of the shoulder (30) plus half of the footpath (10).
 const OFFSET := 40.0
@@ -60,6 +61,8 @@ const TIP_REACH := 4.0
 const TARGET_CLEAR := 16.0
 ## A point this close to a footpath vertex is that vertex.
 const VERTEX_REACH := 0.5
+## Tolerance for a road end that lies on the axis of the stroke it meets (the chord of a resampled axis, rounding).
+const TOUCH_REACH := 2.0
 const MAX_TARGETS := 4
 const BUILDING_KINDS := ["parking", "fuel", "depot", "bus_stop", "bus_terminal"]
 const ENTRANCE_KINDS := ["garden", "playground"]
@@ -89,9 +92,11 @@ static func plan(world, pieces: Array, mode: int) -> Array:
 		var arc := _arc_lengths(axis)
 		var grid := _axis_grid(axis)
 		var lift := _stream_lift(world, axis, arc)
+		# A ridden stretch that runs round the whole of a loop meets its own start: that seam is no fold.
+		var seam: float = context.ride_loop[index] if context.ride_loop[index] > 0.0 and arc[-1] >= context.ride_loop[index] - 2.0 * STEP else 0.0
 		for side in sides:
 			var offset := _offset_line(axis, side, lift)
-			var keep := _keep_flags(context, index, axis, arc, grid, offset, lift)
+			var keep := _keep_flags(context, index, axis, arc, grid, offset, lift, seam)
 			var i := 0
 			while i < keep.size():
 				if keep[i] != KEEP:
@@ -101,7 +106,9 @@ static func plan(world, pieces: Array, mode: int) -> Array:
 				while i < keep.size() and keep[i] == KEEP: i += 1
 				# A run stopped by an obstacle is a junction, where a corner may turn to a footpath beside the obstacle's road.
 				# A run that ends at the axis, or where the footpath folds, is a dead end.
-				context.take(index, offset.slice(first, i), first > 0 and keep[first - 1] == BLOCKED, i < keep.size() and keep[i] == BLOCKED)
+				var from_junction: bool = (first > 0 and keep[first - 1] == BLOCKED) or (first == 0 and context.junction_start[index])
+				var to_junction: bool = (i < keep.size() and keep[i] == BLOCKED) or (i == keep.size() and context.junction_end[index])
+				context.take(index, offset.slice(first, i), from_junction, to_junction)
 	return context.paths
 
 
@@ -158,26 +165,27 @@ static func _axis_grid(axis: PackedVector2Array) -> Dictionary:
 ## KEEP where a footpath point may stay, DROPPED where it folds (a point close to a far away part of its own road,
 ## which happens on the inside of a tight bend, or a point turning back against the road) and BLOCKED where an
 ## obstacle stops it.
-static func _keep_flags(context: Context, index: int, axis: PackedVector2Array, arc: PackedFloat32Array, grid: Dictionary, offset: PackedVector2Array, lift: PackedFloat32Array) -> PackedByteArray:
+static func _keep_flags(context: Context, index: int, axis: PackedVector2Array, arc: PackedFloat32Array, grid: Dictionary, offset: PackedVector2Array, lift: PackedFloat32Array, seam: float) -> PackedByteArray:
 	var keep := PackedByteArray()
 	keep.resize(offset.size())
 	for i in offset.size():
 		var code := KEEP
-		if _folds(offset[i], arc[i], axis, arc, grid) or (i > 0 and (offset[i] - offset[i - 1]).dot(axis[i] - axis[i - 1]) < 0.0):
+		if _folds(offset[i], arc[i], axis, arc, grid, seam) or (i > 0 and (offset[i] - offset[i - 1]).dot(axis[i] - axis[i - 1]) < 0.0):
 			code = DROPPED
 		# Where the footpath is pushed out over a stream, the water is no reason to stop it: its footbridge is checked when laid.
-		elif context.blocked(offset[i], index, true, ROAD_REACH, lift[i] > 0.0):
+		# A ridden stretch passes its own road's arc on, so the road it rides does not stop its footpath beside it.
+		elif context.blocked(offset[i], index, true, ROAD_REACH, lift[i] > 0.0, context.road_arc(index, arc[i])):
 			code = BLOCKED
 		keep[i] = code
 	return keep
 
 
-static func _folds(point: Vector2, own_arc: float, axis: PackedVector2Array, arc: PackedFloat32Array, grid: Dictionary) -> bool:
+static func _folds(point: Vector2, own_arc: float, axis: PackedVector2Array, arc: PackedFloat32Array, grid: Dictionary, seam := 0.0) -> bool:
 	var center := Vector2i((point / ROAD_REACH).floor())
 	for dy in [-1, 0, 1]:
 		for dx in [-1, 0, 1]:
 			for j in grid.get(center + Vector2i(dx, dy), []):
-				if absf(arc[j] - own_arc) <= NEIGHBOUR_ARC: continue
+				if Context.gap(arc[j], own_arc, seam) <= NEIGHBOUR_ARC: continue
 				if axis[j].distance_to(point) < ROAD_REACH: return true
 	return false
 
@@ -188,6 +196,15 @@ class Context extends RefCounted:
 	var world
 	var paths: Array = []
 	var axes: Array = []
+	## Per piece: the committed road it rides (-1 for a new piece), the road arc of its first point, its direction along the
+	## road (+1 or -1) and the length of the loop it runs on (0 for an open road). See `road_arc`.
+	var roads_of: Array = []
+	var ride_start: Array = []
+	var ride_dir: Array = []
+	var ride_loop: Array = []
+	## Whether the piece's start or end lies on a junction where the stroke leaves or joins another road.
+	var junction_start: Array = []
+	var junction_end: Array = []
 	var boxes: Array = []
 	var tracks: Array = []
 	## Buildings, stations and entrances in square buckets, so a point asks only the few entries next to it.
@@ -213,6 +230,13 @@ class Context extends RefCounted:
 		for piece in pieces:
 			var axis: PackedVector2Array = Track._resample(piece.points, STEP)
 			axes.append(axis)
+			var road := int(piece.get("road", -1))
+			roads_of.append(road)
+			ride_start.append(float(piece.get("start_offset", 0.0)))
+			ride_dir.append(-1.0 if piece.get("reverse", false) else 1.0)
+			ride_loop.append(world._roads.loop_length(road) if road >= 0 else 0.0)
+			junction_start.append(bool(piece.get("junction_start", false)))
+			junction_end.append(bool(piece.get("junction_end", false)))
 			var box := Rect2()
 			for i in axis.size():
 				if first:
@@ -250,6 +274,8 @@ class Context extends RefCounted:
 			if feature.is_house() or feature.kind in ENTRANCE_KINDS:
 				rect = feature.placement_footprint()
 				_add_entrance(BuildingAids.entrance_start(feature))
+			elif feature.kind == "snowman":
+				rect = feature.placement_footprint()
 			elif feature.kind in BUILDING_KINDS:
 				rect = feature.BOUNDS
 			else:
@@ -306,14 +332,17 @@ class Context extends RefCounted:
 	## Whether a footpath point may stay: no road but the own stroke's `skip` piece lies within `road_reach`, and no water,
 	## rail, building, station, tunnel or entrance lies near it; with `duplicates` no footpath already there or of this
 	## stroke either. A `lifted` point may lie beside a stream, which its footbridge carries (see `take`).
-	func blocked(point: Vector2, skip: int, duplicates: bool, road_reach := ROAD_REACH, lifted := false) -> bool:
-		# The road network also holds the stroke being drawn (its preview pieces come after the committed roads),
-		# so only the committed roads, indices below `paths.size()`, count as other roads.
+	func blocked(point: Vector2, skip: int, duplicates: bool, road_reach := ROAD_REACH, lifted := false, own_arc := NAN) -> bool:
+		# The committed roads, indices below `paths.size()`, are the other roads; the preview pieces of this stroke come after them.
+		# A ridden stretch is a committed road itself, so its own road is judged along it (`_near_committed`).
 		var roads = world._roads
-		if roads.network.near(point, road_reach, -1, roads.paths.size()): return true
+		var own: int = roads_of[skip] if skip >= 0 else -1
+		# `_along_axis` already gives the road arc, so it is not converted again.
+		if own >= 0 and is_nan(own_arc): own_arc = _along_axis(point, skip)
+		if _near_committed(point, road_reach, skip, own, own_arc): return true
 		if not roads._crossing_snap(point, road_reach).is_empty(): return true
 		for index in axes.size():
-			if index != skip and boxes[index].has_point(point) and near_polyline(point, axes[index], road_reach): return true
+			if index != skip and roads_of[index] < 0 and boxes[index].has_point(point) and _near_axis(point, axes[index], road_reach, skip): return true
 		# Same as near_water(point, WATER_MARGIN) for a point off the lifted zone: lakes and stream banks both block.
 		if world._streams.near_lake(point, WATER_MARGIN): return true
 		if not lifted and world._streams.near_stream_bank(point, StreamArt.BANK_WIDTH * 0.5 + WATER_MARGIN): return true
@@ -330,6 +359,87 @@ class Context extends RefCounted:
 			if world._walkways.near_walkway(point, DUPLICATE_MARGIN): return true
 			if accepted.near(point, Walkways.WIDTH * 0.5 + DUPLICATE_MARGIN): return true
 		return false
+
+
+	## Whether a committed road segment within `reach` of `point` blocks it. The own road of a ridden stretch (`own` >= 0) blocks
+	## only beyond NEIGHBOUR_ARC along the road from `own_arc`, so the stretch keeps its footpath beside the stretch it rides;
+	## the rest of that road, and every other road, still blocks, unless `_leaves_free` lets it pass.
+	func _near_committed(point: Vector2, reach: float, skip: int, own: int, own_arc: float) -> bool:
+		var roads = world._roads
+		var count: int = roads.paths.size()
+		var own_axis: PackedVector2Array = axes[skip] if skip >= 0 else PackedVector2Array()
+		for id in roads.network.buckets.get(Vector2i((point / RoadNetwork.CELL).floor()), []):
+			var segment: Dictionary = roads.network.segments[id]
+			if segment.road >= count: continue
+			var closest := Geometry2D.get_closest_point_to_segment(point, segment.a, segment.b)
+			if closest.distance_to(point) > reach: continue
+			if own >= 0 and segment.road == own:
+				var along: float = segment.start + segment.a.distance_to(closest)
+				if gap(along, own_arc, roads.loop_length(own)) > NEIGHBOUR_ARC: return true
+				continue
+			if _leaves_free(point, closest, segment.a, segment.b, own_axis): continue
+			return true
+		return false
+
+
+	## Whether a segment of another footpath's road axis `points` blocks `point` (as `near_polyline`), bar the ends `_leaves_free` lets pass.
+	func _near_axis(point: Vector2, points: PackedVector2Array, reach: float, skip: int) -> bool:
+		var own_axis: PackedVector2Array = axes[skip] if skip >= 0 else PackedVector2Array()
+		for i in points.size() - 1:
+			var closest := Geometry2D.get_closest_point_to_segment(point, points[i], points[i + 1])
+			if closest.distance_to(point) > reach: continue
+			if _leaves_free(point, closest, points[i], points[i + 1], own_axis): continue
+			return true
+		return false
+
+
+	## Whether the road segment a-b, which reaches `closest` on the own axis and runs away from `point` from there, leaves the
+	## footpath at `point` free: a road that only ends on the far side of the own axis, as at a T junction, is no obstacle to the
+	## free side. A road crossing the axis, or reaching the footpath's own side of it, still blocks, so the branch's corner joins.
+	static func _leaves_free(point: Vector2, closest: Vector2, a: Vector2, b: Vector2, own_axis: PackedVector2Array) -> bool:
+		if own_axis.size() < 2 or point.distance_to(closest) < OFFSET - TOUCH_REACH: return false
+		var far := Vector2.ZERO
+		if closest.distance_to(a) <= VERTEX_REACH: far = b
+		elif closest.distance_to(b) <= VERTEX_REACH: far = a
+		else: return false
+		if _polyline_distance(closest, own_axis) > TOUCH_REACH: return false
+		return (far - closest).normalized().dot((point - closest).normalized()) <= 0.1
+
+
+	static func _polyline_distance(point: Vector2, points: PackedVector2Array) -> float:
+		var best := INF
+		for i in points.size() - 1:
+			best = minf(best, Geometry2D.get_closest_point_to_segment(point, points[i], points[i + 1]).distance_to(point))
+		return best
+
+
+	## The distance between two arc lengths along a road, the shorter way round when the road is a loop of length `loop`.
+	static func gap(a: float, b: float, loop: float) -> float:
+		var distance := absf(a - b)
+		return minf(distance, loop - distance) if loop > 0.0 else distance
+
+
+	## The arc length along the committed road of the point at arc `along` of the axis of piece `index`, or NAN for a new piece.
+	func road_arc(index: int, along: float) -> float:
+		if roads_of[index] < 0: return NAN
+		var loop: float = ride_loop[index]
+		var at: float = ride_start[index] + ride_dir[index] * along
+		return fposmod(at, loop) if loop > 0.0 else at
+
+
+	## The road arc of the axis point of piece `skip` nearest to `point`: where a join span leaves a ridden stretch, no sample arc is known.
+	func _along_axis(point: Vector2, skip: int) -> float:
+		var axis: PackedVector2Array = axes[skip]
+		var best := INF
+		var along := 0.0
+		var walked := 0.0
+		for i in axis.size() - 1:
+			var closest := Geometry2D.get_closest_point_to_segment(point, axis[i], axis[i + 1])
+			if closest.distance_to(point) < best:
+				best = closest.distance_to(point)
+				along = walked + axis[i].distance_to(closest)
+			walked += axis[i].distance_to(axis[i + 1])
+		return road_arc(skip, along)
 
 
 	## Whether a footpath lies within the duplicate margin of `point`, the walkways and this plan's footpaths alike.
@@ -420,10 +530,14 @@ class Context extends RefCounted:
 		if distance < VERTEX_REACH and not vertex: return tails
 		var toward := away / distance if distance >= VERTEX_REACH else outward
 		if outward.dot(toward) < forward: return tails
+		var u := (b - a).normalized()
 		if vertex:
 			tails.append({"points": PackedVector2Array([target]), "target": target})
+			# A straight span blocked by a road still turns the corner: out along `outward`, then into the footpath's end.
+			var end_corner := _corner(from, outward, target, u)
+			if end_corner.is_finite() and from.distance_to(end_corner) >= VERTEX_REACH and end_corner.distance_to(target) >= VERTEX_REACH and from.distance_to(end_corner) <= JOIN_REACH * 1.5:
+				tails.append({"points": PackedVector2Array([end_corner, target]), "target": target})
 			return tails
-		var u := (b - a).normalized()
 		var corner := _corner(from, outward, target, u)
 		if corner.is_finite() and from.distance_to(corner) <= JOIN_REACH * 1.5:
 			# The tangent intersection lies on the other footpath: the join meets it there, straight on, at its angle.

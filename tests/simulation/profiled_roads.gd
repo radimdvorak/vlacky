@@ -9,9 +9,9 @@ func _record_time(key: String, started: int) -> void:
 	profile[key].calls += 1
 
 
-func plan(raw: PackedVector2Array, start_end: Dictionary, end_end: Dictionary, closed: bool) -> Array:
+func plan_stroke(raw: PackedVector2Array, start_end: Dictionary, end_end: Dictionary, closed: bool, riding_allowed := true) -> Dictionary:
 	var started := Time.get_ticks_usec()
-	var result := super.plan(raw, start_end, end_end, closed)
+	var result := super.plan_stroke(raw, start_end, end_end, closed, riding_allowed)
 	_record_time("plan", started)
 	return result
 

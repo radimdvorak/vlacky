@@ -4,8 +4,11 @@ extends RefCounted
 const Actions := preload("res://tests/simulation/actions.gd")
 const Gesture := preload("res://tests/simulation/play_gesture.gd")
 const Main := preload("res://scripts/main.gd")
+const RoadSidewalks := preload("res://scripts/road_sidewalks.gd")
 const Action := Main.Toolbar.Action
-const CATEGORIES := ["rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "snowman", "snowman_tap", "snowman_trash", "junction_sign", "toggle_switch", "toggle_vehicle", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "TUNNEL", "BRIDGE", "CROSSING", "DEPOT", "SMALL_STATION", "TRAIN", "wagon", "STREAM", "POND", "water_erase", "person", "animal", "boat", "pier", "erase_character_place", "FOREST", "FIELD", "MEADOW", "ROCKS", "PARKING", "FUEL", "BUS_TERMINAL", "forest_road", "TOWNHOUSE", "FARM", "sidewalk_road", "lamp_row", "hand_move", "christmas", "music", "view_switch", "cancel_stroke"]
+## Candidate strokes tried for a ride along a road: the first that would really add a footpath is taken.
+const RIDE_CANDIDATES := 12
+const CATEGORIES := ["rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "snowman", "snowman_tap", "snowman_trash", "junction_sign", "toggle_switch", "toggle_vehicle", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "TUNNEL", "BRIDGE", "CROSSING", "DEPOT", "SMALL_STATION", "TRAIN", "wagon", "STREAM", "POND", "water_erase", "person", "animal", "boat", "pier", "erase_character_place", "FOREST", "FIELD", "MEADOW", "ROCKS", "PARKING", "FUEL", "BUS_TERMINAL", "forest_road", "TOWNHOUSE", "FARM", "sidewalk_road", "sidewalk_ride", "lamp_row", "hand_move", "christmas", "music", "view_switch", "cancel_stroke"]
 const RAIL_FEATURES := {"TUNNEL": Action.TUNNEL, "BRIDGE": Action.BRIDGE, "CROSSING": Action.CROSSING, "DEPOT": Action.DEPOT, "SMALL_STATION": Action.SMALL_STATION}
 const TERRAIN := {"FOREST": Action.FOREST, "FIELD": Action.FIELD, "MEADOW": Action.MEADOW}
 const ROAD_PLACES := {"PARKING": Action.PARKING, "FUEL": Action.FUEL, "BUS_TERMINAL": Action.BUS_TERMINAL}
@@ -139,6 +142,18 @@ func _make(category: String, world) -> Dictionary:
 			road["op"] = category
 			road["aids"] = {"grid": _rng.randf() > 0.5, "sidewalk": _rng.randi_range(1, 2)}
 			return road
+		"sidewalk_ride":
+			# A stroke along a road already built, with the sidewalk aid on: the road stays, only its footpaths can be new.
+			# The grid is decided before the candidate, so the candidate is drawn for the same operation it is recorded with.
+			var grid: bool = _rng.randf() > 0.5
+			var points := _ride_points(world)
+			# An empty network has no road to ride: the operation is skipped, not replaced by a new road.
+			if points.is_empty(): return {"op": category, "skipped": true, "input": _input()}
+			var ride := _stroke(Action.ROAD, points)
+			ride["op"] = category
+			# Both sides: a road built with one side only still gets its missing footpath.
+			ride["aids"] = {"grid": grid, "sidewalk": 2}
+			return ride
 		"lamp_row":
 			var row := _stroke(Action.LAMP, _row_points(world))
 			row["op"] = category
@@ -457,6 +472,35 @@ func _road_stroke(world, anchor := Vector2.INF) -> Dictionary:
 		at += Vector2.from_angle(heading + _rng.randf_range(-0.5, 0.5)) * _rng.randf_range(160.0, 260.0)
 		points.append(at)
 	return _stroke(Action.ROAD, points)
+
+
+## A stroke that only rides a road already built and gets a footpath: no new piece, at least one footpath. Empty when no
+## candidate of the network does, so that a network without such a road skips the operation. The game plans a pure ride
+## from the finger's own path with or without the grid, so a short ride within one grid cell stays valid.
+func _ride_points(world) -> Array:
+	var roads: Array = world._roads.paths.filter(func(path): return path.size() >= 2)
+	if roads.is_empty(): return []
+	for _try in RIDE_CANDIDATES:
+		var candidate: Array = _ride_run(roads)
+		var stroke: Dictionary = world._roads.plan_stroke(PackedVector2Array(candidate), {}, {}, false)
+		if stroke.pieces.is_empty() and not RoadSidewalks.plan(world, stroke.ridden, 2).is_empty(): return candidate
+	return []
+
+
+## About 160 px of one road's vertices from a random one, in one direction or the other. Vertices of a road lie close
+## together, so the length, not the count, decides.
+func _ride_run(roads: Array) -> Array:
+	var road: PackedVector2Array = roads[_rng.randi_range(0, roads.size() - 1)]
+	var first := _rng.randi_range(0, road.size() - 2)
+	var points: Array = [road[first]]
+	var length := 0.0
+	var i := first
+	while i + 1 < road.size() and length < 160.0:
+		length += road[i].distance_to(road[i + 1])
+		i += 1
+		points.append(road[i])
+	if _rng.randf() > 0.5: points.reverse()
+	return points
 
 
 ## Four lamp posts in a line: the lamp stroke places a row, and a tap would place a single lamp.

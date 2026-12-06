@@ -20,6 +20,7 @@ Odhalil je `tests/story_simulation_test.gd` (profil `Story`) a noční simulace.
 1. **P3 (návrh) — Zpět po krocích postaviček:** postavička, která sebere bednu (`scripts/produce_takers.gd:85–91`), zapíše krok do historie Zpět. Pokud hráč udělá tah a postavička ho pak následuje, Zpět vrátí bednu, ne hráčův tah. K rozhodnutí: jestli kroky postaviček do Zpět patří. Stejný jev brání v `aids_midwalk_infra_move` vrátit smazaný chodník přes Zpět po chůzi, proto tam dítě chodník položí znovu tahem.
 2. **Simulace `Village` — replay seedu 2026:** deterministická odchylka `replay_divergence` na kroku 12 (`walkway_add`, dotyk, po `road_branch` na kroku 11), zatímco seedy 101 a 731 i zpětně kompatibilní replay ze `707e150` procházejí bez odchylky. Došetřit příčinu rozdílů u dotykového vstupu v replayi.
 3. **Simulace `Village` — `car_stalled` na seedu 101 (krok 20):** autobus zůstane stát 40 s na konci silnice smazané za provozu (`road 0`, offset 13, pozice ≈ `(493; 449,7)`). Reprodukovatelné v `Village` seedu 101 (30 kroků); došetřit reakci autobusu na zkrácení/smazání silnice pod koly.
+4. **Simulace `Play`/`Village` — časování `view_switch` v replayi (`tests/simulation/play_gesture.gd:157`):** čekání na dokončení asynchronní přípravy 3D pohledu (`while world.view_mode.preparing`) spotřebuje podle zatížení CPU proměnný počet snímků (10–11), což u navazujících operací citlivých na počet snímků či globální RNG (např. `season_change`) může ojediněle způsobit `replay_divergence`. Existující vlastnost testovacího harnessu, nezávislá na stavebních pomůckách; řešit samostatně deterministickým řízením 3D přípravy v harnessu.
 
 ## Výkon a měření
 
@@ -111,12 +112,15 @@ Volitelná sváteční vrstva navázaná na roční období a kalendář, bez zm
 
 ## Stavební pomůcky
 
-- Vyzkoušet [experiment s Mřížkou a Magnetem](work/building-aids.md) s dítětem na malém telefonu a tabletu. Ověřit objevitelnost tlačítek, napojování cest, přichycení v zatáčkách a přesnost při různém zoomu.
-- **Další měření 2D stavění:** na A7 jsou cache kresby silnic, AABB předfiltr objektů, lehká invalidace `Landscape` při silničním náhledu, chodníky (≈ 20–23 ms), dlouhý tah lamp (≈ 23–25 ms) i velmi dlouhý tah silnice (107–128 ms, o 53–56 ms méně) ověřené ([výsledky](work/building-aids.md#doplňující-měření-2d-stavění-na-a7-chodník-dlouhý-tah-lampy)). Zbývá změřit stejnou 2D zátěž na Moto G73 ([Benchmark](tools/road_preview_diagnostics/README.md)).
-- Ověřit přichytávání zahrad, hřišť a lamp na tabletu s dítětem a vizuálně posoudit značky přichycení a rozestupy lamp podél chodníků i v mřížce.
-- Automatické chodníky při výstavbě domů: u automatického prodlužování či spojování chodníků s domy vyřešit vlastnictví geometrie, duplicity, křižovatky, ruční úpravy a Zpět/Znovu.
-- Venkovská silnice, vesnická ulice, městská ulice a alej. Pozemky, ploty, předzahrádky, návsi a náměstí.
-- Pozdější využití pěší infrastruktury postavičkami. Zvážit směr 45° pro mřížku cest a podporu mřížky pro koleje a další objekty.
+První etapa (Mřížka 90° pro silnice/cesty/chodníky, Magnet a Mřížka pro domy, zahrady, hřiště a lampy, přenos přístupových chodníčků při přesunu, automatické chodníky podél nových silnic s lávkami přes potoky a profil simulací `Village`) je v `main` ([work/building-aids.md](work/building-aids.md)).
+
+- **Building Aids II ([koncepce](work/building-aids-2.md)):** postupně v samostatných větvích v pořadí:
+  1. **Etapa F:** Mřížka s úhly 45° (třístavové tlačítko Mřížka 0/90°/45°, 8 směrů s hysterézí, podpora cest a natočení staveb/lamp).
+  2. **Etapa G:** Automatické přechody pro chodce (přes stávající `walkway_crossings.gd`, po schválení varianty ovládání).
+  3. **Etapa H:** Mřížka pro koleje (rovné úseky, souběžné tratě a plynulé oblouky s respektem k poloměrům a napojení).
+- **Ověření na zařízeních:** vyzkoušet Mřížku, Magnet, automatické chodníky, přichytávání zahrad/hřišť a řady lamp s dítětem na malém telefonu a tabletu (objevitelnost tlačítek, napojování v zatáčkách, čitelnost značek).
+- **Další měření 2D stavění:** na A7 jsou cache kresby silnic, předfiltr překážek, lehká invalidace `Landscape`, chodníky, řady lamp, dlouhý tah silnice i automatické chodníky změřené ([výsledky](work/building-aids.md#doplňující-měření-2d-stavění-na-a7-chodník-dlouhý-tah-lampy)). Zbývá změřit stejnou 2D zátěž na Moto G73 ([Benchmark](tools/road_preview_diagnostics/README.md)) a dopad nových pomůcek z Building Aids II.
+- **Později:** venkovská silnice, vesnická/městská ulice a alej; pozemky, ploty, předzahrádky, návsi a náměstí.
 
 ## Nápady bez pořadí
 

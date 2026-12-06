@@ -74,6 +74,7 @@ func _run() -> void:
 	if only == "" or only == "aids_child_playground_return": await _aids_child_playground_return()
 	if only == "" or only == "aids_midwalk_infra_move": await _aids_midwalk_infra_move()
 	if only == "" or only == "aids_undo_save_story": await _aids_undo_save_story()
+	if only == "" or only == "aids_existing_road_sidewalk": await _aids_existing_road_sidewalk()
 	if only == "" or only == "soak": await _soak()
 	if is_instance_valid(_world):
 		for player in _world.find_children("*", "AudioStreamPlayer", true, false):
@@ -1098,6 +1099,48 @@ func _aids_stream_footbridge() -> void:
 	_check(reached, "The figure crosses the footbridge and starts playing in the playground")
 	steps.append("Postavička z domu přes lávku až na hřiště: přešla=%s, mimo lávku ve vodě=%s" % [str(crossed), str(wet_walk)])
 	_story_end(story, steps)
+
+
+## A road is built with no footpath; later the child rides it with the footpath aid on both sides. Only the footpaths are added,
+## the road stays, and a house and a playground beside them are reached on foot, the figure walking along the new footpaths.
+func _aids_existing_road_sidewalk() -> void:
+	await _fresh()
+	var story := _story_begin("aids_existing_road_sidewalk")
+	var steps: Array = []
+	var road := [Vector2(300, 350), Vector2(1250, 350)]
+	_tool(Action.ROAD)
+	await _sidewalk_set(0)
+	_stroke(road)
+	_check(_world._roads.paths.size() == 1 and _world._walkways.paths.is_empty(), "The road is built with no footpath beside it")
+	steps.append("Silnice bez chodníku")
+	var roads_before: Array = _world._roads.paths.duplicate(true)
+	await _sidewalk_set(2)
+	_tool(Action.ROAD)
+	var laid: int = await _ride_laid(road)
+	_check(laid == 2, "Riding the existing road with the footpath aid on both sides lays two footpaths (%d)" % laid)
+	_check(_world._roads.paths == roads_before, "The road itself is unchanged by the footpaths laid along it")
+	steps.append("Projetí existující silnice s chodníky na obou stranách: %d chodníky, silnice beze změny" % laid)
+	var house: Dictionary = await _place_with_magnet(Action.COTTAGE, Vector2(430, 470))
+	var park: Dictionary = await _place_with_magnet(Action.PLAYGROUND, Vector2(1030, 470))
+	_check(house.feature != null and park.feature != null, "A house and a playground stand beside the new footpaths")
+	var child = _new_figure(house.feature.door_global())
+	_check(child.wish == "playground", "The figure at the door wishes for the playground (%s)" % child.wish)
+	var reached := false
+	for i in 240:
+		await _simulate(0.5)
+		if child.get_parent() == park.feature and not child.play_slot.is_empty():
+			reached = true
+			break
+	_check(reached, "The figure walks out along the footpaths laid beside the existing road and starts playing")
+	steps.append("Postavička z domu po dodatečných chodnících na hřiště: dosáhla=%s" % str(reached))
+	_story_end(story, steps)
+
+
+## Rides `points` as a stroke with the current footpath aid and returns how many footpaths the ride laid.
+func _ride_laid(points: Array) -> int:
+	var before: int = _world._walkways.paths.size()
+	_stroke(points)
+	return _world._walkways.paths.size() - before
 
 
 ## The child builds a street with a house and a playground: the figure walks out along the footpaths, plays, wishes for home

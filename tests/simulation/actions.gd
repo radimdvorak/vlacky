@@ -3,7 +3,7 @@ extends RefCounted
 ## Every gesture carries the aid combination it is drawn with; the harness reaches it through the real toolbar buttons,
 ## so a replay of the same operations sets the same toolbar state.
 const ORDER := [
-	"rail_extend", "road_extend", "rail_branch", "road_t", "rail_join", "road_x", "rail_loop", "road_loop", "road_retrace", "rail_cross", "history", "road_cancel", "rail_cancel", "rail_erase", "road_erase", "rail_connect_ends", "road_connect_ends", "road_parallel", "rail_repair",
+	"rail_extend", "road_extend", "rail_branch", "road_t", "rail_join", "road_x", "rail_loop", "road_loop", "road_retrace", "rail_cross", "history", "road_cancel", "rail_cancel", "rail_erase", "road_erase", "rail_connect_ends", "road_connect_ends", "road_parallel", "road_ride", "rail_repair",
 	"aid_grid", "aid_sidewalk", "aid_sidewalk", "aid_sidewalk", "aid_magnet",
 	"road_bend", "road_t", "history", "forest_road", "walk_free", "walk_join", "history", "walk_erase", "stream_cross",
 	"house_cottage", "history", "house_townhouse", "house_farm", "garden", "playground", "lamp_row",
@@ -198,6 +198,13 @@ func _rail_road(world, step: int, pattern: String) -> Dictionary:
 	elif pattern.ends_with("retrace"):
 		points = []
 		for i in 9: points.append(curve.sample_baked(length * lerpf(0.2, 0.8, i / 8.0)))
+	elif pattern.ends_with("ride"):
+		# Along an existing road, either way: the stroke rides it, so only the footpaths of its aid can be new.
+		points = []
+		var ride_from := rng.randf_range(0.1, 0.4)
+		var ride_to := rng.randf_range(0.6, 0.9)
+		for i in 9: points.append(curve.sample_baked(length * lerpf(ride_from, ride_to, i / 8.0)))
+		if rng.randf() > 0.5: points.reverse()
 	elif pattern.ends_with("parallel"):
 		points = []
 		var gap: float = [20, 50, 80, 120][rng.randi_range(0, 3)]
@@ -223,7 +230,8 @@ func _finish(world, step: int, pattern: String, result: Dictionary) -> Dictionar
 		var aids := current_aids(world)
 		aids.grid = rng.randi_range(0, 1)
 		if PLACE_TOOLS.has(result.tool): aids.magnet = 1 if pattern.begins_with("hand_move_magnet") or result.tool == "lamp" or rng.randf() < 0.75 else 0
-		if result.tool == "road": aids.sidewalk = rng.randi_range(0, 2)
+		# A ride along an existing road is drawn with the footpath aid on, so it always has footpaths to lay.
+		if result.tool == "road": aids.sidewalk = rng.randi_range(1, 2) if pattern.ends_with("ride") else rng.randi_range(0, 2)
 		result["aids"] = aids
 	# A cancelled gesture is cut by Escape early in the run, later by any of the three real cancels.
 	if pattern.ends_with("cancel"):

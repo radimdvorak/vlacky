@@ -162,6 +162,8 @@ var _aid_magnet_lock: Dictionary = {}
 var _aid_magnet_snap: Dictionary = {}
 var _aid_raw_end := Vector2.ZERO
 var _aid_raw_start := Vector2.ZERO
+## The finger's own path of a road stroke on the grid, sampled every 8 px; a stroke that only rides a road is planned from it.
+var _aid_raw_points := PackedVector2Array()
 ## Footpath from the entrance of the new house, garden or playground being placed; empty when none.
 var _aid_entrance_walkway := PackedVector2Array()
 var _road_points := PackedVector2Array()
@@ -1101,11 +1103,14 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		_road_overflow = false
 		_road_start_end = _roads.free_end(world_pos, _road_end_radius()) if _tool != Toolbar.Action.ROAD_ERASE else {}
 		_road_points = PackedVector2Array([_road_start_end.position if not _road_start_end.is_empty() else _roads.snap(world_pos, maxf(34, _screen_radius(24)))])
+		# Kept at the real press point so a walk back to where the finger pressed unwinds to one point even when the start snapped to a free end.
+		_aid_raw_points = PackedVector2Array([world_pos])
 		if _aid_stroke_grid and _road_start_end.is_empty() and _road_points[0].is_equal_approx(world_pos) and not _roads.network.near(world_pos, 0.5, -1, _roads.paths.size()) and _roads._crossing_snap(world_pos, 0.5).is_empty():
 			_road_points[0] = _grid_point(world_pos)
 		_roads.targeted_ends = [] if _road_start_end.is_empty() else [_road_start_end]
 		if _tool == Toolbar.Action.ROAD_ERASE: _update_road(world_pos)
-		else: _roads.set_preview([])
+		# An empty preview is nothing to clear; a reset would rebuild the network and stop the cars on it.
+		elif not _roads.preview.is_empty(): _roads.set_preview([])
 		return
 	if Toolbar.WALK_ACTIONS.has(_tool):
 		_walking_draw = true
@@ -1842,15 +1847,21 @@ func _cancel_interaction(close_menus := true) -> void:
 	if _road_drawing:
 		_road_drawing = false
 		_road_start_end = {}
+		var road_changed: bool = not _roads.preview.is_empty() or _roads.paths != _roads_before or _roads.forest != _forest_before or _roads.signs != _signs_before
 		_roads.targeted_ends = []
 		_roads.join_marks = []
 		_roads.preview = []
+		_roads.clear_blockers()
 		if _walkways != null: _walkways.set_preview_paths([])
-		# Erasing drops the signs of a junction it cuts; a cancelled stroke keeps them.
-		_roads.signs = _signs_before
-		_roads.replace(_roads_before)
-		_roads.set_forest(_forest_before)
+		if road_changed:
+			# Erasing drops the signs of a junction it cuts; a cancelled stroke keeps them.
+			_roads.signs = _signs_before
+			_roads.replace(_roads_before)
+			_roads.set_forest(_forest_before)
+		else:
+			_roads.queue_redraw()
 		_road_points = PackedVector2Array()
+		_aid_raw_points = PackedVector2Array()
 		_roads_before = []
 	if _walking_draw:
 		_walking_draw = false
@@ -1955,10 +1966,17 @@ func _grid_connect_end(points: PackedVector2Array, target: Vector2) -> void:
 
 ## Avoid changing rows on small movements around a cell boundary.
 func _aid_grid_target(point: Vector2) -> Vector2:
-	var threshold := grid_step * 0.7 # Half a cell plus 20% hysteresis.
-	if absf(point.x - _aid_grid_cursor.x) > threshold: _aid_grid_cursor.x = roundf(point.x / grid_step) * grid_step
-	if absf(point.y - _aid_grid_cursor.y) > threshold: _aid_grid_cursor.y = roundf(point.y / grid_step) * grid_step
+	_aid_grid_cursor = _grid_step_toward(_aid_grid_cursor, point)
 	return _aid_grid_cursor
+
+
+## The grid cell that `cursor` moves to for `point`: an axis moves only once the point is past it by more than half a cell
+## plus 20% hysteresis.
+func _grid_step_toward(cursor: Vector2, point: Vector2) -> Vector2:
+	var threshold := grid_step * 0.7 # Half a cell plus 20% hysteresis.
+	if absf(point.x - cursor.x) > threshold: cursor.x = roundf(point.x / grid_step) * grid_step
+	if absf(point.y - cursor.y) > threshold: cursor.y = roundf(point.y / grid_step) * grid_step
+	return cursor
 
 
 func _update_road(point: Vector2) -> void:
@@ -1968,54 +1986,165 @@ func _update_road(point: Vector2) -> void:
 		return
 	_aid_raw_end = point
 	if _aid_stroke_grid:
+		var raw_before := _aid_raw_points.size()
+		_append_raw_point(point)
+		# The finger walked its own path back to the start: the grid road starts over too, so no loop or footpath is left behind.
+		if raw_before >= 2 and _aid_raw_points.size() <= 1:
+			_road_points = PackedVector2Array([_road_points[0]])
+			_aid_grid_cursor = _grid_point(_road_points[0])
+		var grid_length := Streams.length(_road_points)
 		_grid_append(_road_points, _aid_grid_target(point))
+		# Walking back shortens the grid path: the finger's own path is cut back to where the road now ends.
+		if Streams.length(_road_points) < grid_length - 0.01: _trim_raw_to(_road_points[-1])
 		if _road_points.size() >= Roads.MAX_POINTS: _road_overflow = true
 	elif _road_points[-1].distance_to(point) >= 8:
 		if _road_points.size() >= Roads.MAX_POINTS: _road_overflow = true
 		else: _road_points.append(point)
-	var pieces := _road_plan(false)
+	var stroke := _road_plan(false)
+	var pieces: Array = stroke.pieces
 	var valid := _road_pieces_valid(pieces) and not pieces.any(func(piece): return _deck_crosses_pond(piece.points, "road"))
 	_roads.show_blockers({"zones": [], "spots": []} if valid else _roads.find_blockers(pieces))
-	_roads.set_preview(pieces.map(func(piece): return piece.points), valid)
+	# A stroke that only rides existing roadway has no new piece: the road network is left alone and only the footpaths move.
+	if not pieces.is_empty() or not _roads.preview.is_empty():
+		_roads.set_preview(pieces.map(func(piece): return piece.points), valid)
 	# Footpaths beside the stroke are only previewed here; they are laid down on release, with the road.
-	var sidewalks: Array = []
-	if valid and _tool == Toolbar.Action.ROAD and _toolbar.sidewalk_mode > 0:
-		sidewalks = RoadSidewalks.plan(self, pieces, _toolbar.sidewalk_mode)
-	_walkways.set_preview_paths(sidewalks, true)
+	_walkways.set_preview_paths(_road_sidewalks(stroke, valid), true)
 
 
 func _road_end_radius() -> float:
 	return maxf(56, _screen_radius(44))
 
 
-## Same pieces for preview and release. Dead ends attract more than road sides;
+## Same pieces for preview and release, as {"pieces", "ridden"}. Dead ends attract more than road sides;
 ## parts of the stroke on existing roadway are ridden, not built again.
-func _road_plan(_final: bool) -> Array:
-	var radius := maxf(34, _screen_radius(24))
-	var points := _road_points.duplicate()
-	var start: Dictionary = _road_start_end
-	var end: Dictionary = {}
-	var raw_end := _aid_raw_end if _aid_stroke_grid else points[-1]
-	var closed := points.size() > 3 and Streams.length(points) > 200 and raw_end.distance_to(_aid_raw_start if _aid_stroke_grid else points[0]) < _screen_radius(18)
-	if closed:
-		start = {}
-		points[-1] = points[0]
-	elif points.size() >= 2 or _aid_stroke_grid:
-		end = _roads.free_end(raw_end, _road_end_radius(), start)
-		var tied: Vector2 = end.position if not end.is_empty() else _roads.snap(raw_end, radius)
-		if _aid_stroke_grid:
-			if not tied.is_equal_approx(raw_end) or _roads.network.near(tied, 0.5, -1, _roads.paths.size()) or not _roads._crossing_snap(tied, 0.5).is_empty(): _grid_connect_end(points, tied)
-		else: points[-1] = tied
-	var pieces: Array = _roads.plan(_roads.connect_crossings(points, radius), start, end, closed)
-	var targeted: Array = [start] if not start.is_empty() else []
+func _road_plan(_final: bool) -> Dictionary:
+	# A stroke that has not left (or walked back to) its press spot lays nothing, even when the start snapped to a nearby free end.
+	if _aid_stroke_grid and _aid_raw_points.size() <= 1 and _aid_raw_end.distance_to(_aid_raw_start) < 24.0:
+		_roads.targeted_ends = [_road_start_end] if not _road_start_end.is_empty() else []
+		_roads.join_marks = []
+		return {"pieces": [], "ridden": [], "closed": false}
+	var stroke := _plan_road_points(_road_points, _aid_stroke_grid, _aid_raw_end if _aid_stroke_grid else _road_points[-1], _aid_raw_start if _aid_stroke_grid else _road_points[0])
+	if _aid_stroke_grid and _tool == Toolbar.Action.ROAD and _toolbar.sidewalk_mode > 0 and _aid_raw_points.size() >= 2:
+		stroke = _riding_stroke(stroke)
+	var targeted: Array = [_road_start_end] if not _road_start_end.is_empty() and not stroke.get("closed", false) else []
 	var marks: Array = []
-	for piece in pieces:
+	for piece in stroke.pieces:
 		for anchor in [piece.start, piece.end]:
 			if anchor.get("kind") == "end": targeted.append(anchor)
 			elif anchor.get("kind") == "join": marks.append(anchor.position)
 	_roads.targeted_ends = targeted
 	_roads.join_marks = marks
-	return pieces
+	return stroke
+
+
+## Plans one stroke from `source` points, as `_road_plan` does for the grid path or for the finger's own path.
+func _plan_road_points(source: PackedVector2Array, on_grid: bool, raw_end: Vector2, raw_start: Vector2) -> Dictionary:
+	var radius := maxf(34, _screen_radius(24))
+	var points := source.duplicate()
+	var start: Dictionary = _road_start_end
+	var end: Dictionary = {}
+	var closed := points.size() > 3 and Streams.length(points) > 200 and raw_end.distance_to(raw_start) < _screen_radius(18)
+	if closed:
+		start = {}
+		points[-1] = points[0]
+	elif points.size() >= 2 or on_grid:
+		end = _roads.free_end(raw_end, _road_end_radius(), start)
+		var tied: Vector2 = end.position if not end.is_empty() else _roads.snap(raw_end, radius)
+		if on_grid:
+			if not tied.is_equal_approx(raw_end) or _roads.network.near(tied, 0.5, -1, _roads.paths.size()) or not _roads._crossing_snap(tied, 0.5).is_empty(): _grid_connect_end(points, tied)
+		else: points[-1] = tied
+	# Only a footpath aid makes a stroke ride an existing road; without it the road is split as it always was.
+	var riding := _tool == Toolbar.Action.ROAD and _toolbar.sidewalk_mode > 0
+	var stroke: Dictionary = _roads.plan_stroke(_roads.connect_crossings(points, radius), start, end, closed, riding)
+	stroke["closed"] = closed
+	return stroke
+
+
+## On the grid a stroke along a slanted road would become right-angled steps that no longer ride it. The finger's own path is
+## planned instead wherever it rides an existing road, so the road keeps its direction. A stroke that rides and builds (hybrid)
+## keeps its riding from the finger's path, and each new piece is laid along the grid between its own ends. `grid` is the plan
+## from the grid path, which is used wherever the finger's path rides nothing.
+func _riding_stroke(grid: Dictionary) -> Dictionary:
+	var raw_points := _aid_raw_points.duplicate()
+	if not raw_points[-1].is_equal_approx(_aid_raw_end): raw_points.append(_aid_raw_end)
+	var start_anchor: Vector2 = _road_start_end.position if not _road_start_end.is_empty() else _roads.snap(_aid_raw_start, maxf(34, _screen_radius(24)))
+	raw_points[0] = start_anchor
+	# Cheap first: a path with no point near a road cannot ride one, so the grid plan stands.
+	var near_road := false
+	for point in raw_points:
+		if _roads.near_road(point, Roads.CORRIDOR):
+			near_road = true
+			break
+	if not near_road: return grid
+	var raw := _plan_road_points(raw_points, false, raw_points[-1], raw_points[0])
+	if raw.ridden.is_empty(): return grid
+	if raw.pieces.is_empty(): return raw
+	var pieces: Array = []
+	for i in raw.pieces.size(): pieces.append_array(_grid_piece(raw.pieces[i], i == raw.pieces.size() - 1))
+	return {"pieces": pieces, "ridden": raw.ridden, "closed": raw.get("closed", false)}
+
+
+## A new piece of the finger's path laid along the grid. Its anchors stay where they are: a start or end that joins a road is
+## the road's own point. A free end is put on the grid cell the finger is in (`is_last`, the stroke's end) or the one the
+## piece reached, never where the finger was released off the grid.
+func _grid_piece(piece: Dictionary, is_last: bool) -> Array:
+	var cursor := _grid_point(piece.points[0])
+	var points := PackedVector2Array([piece.points[0] if not piece.start.is_empty() else cursor])
+	for k in range(1, piece.points.size() - 1):
+		cursor = _grid_step_toward(cursor, piece.points[k])
+		_grid_append(points, cursor)
+	if not piece.end.is_empty():
+		_grid_connect_end(points, piece.points[-1])
+	else:
+		_grid_append(points, _aid_grid_cursor if is_last else cursor)
+	var planned: Array = _roads.plan(points, piece.start, piece.end, false)
+	if not planned.is_empty(): return planned
+	# A free end too short to reach another grid node leaves no piece; an anchored one keeps its own path.
+	return [] if piece.end.is_empty() else [piece]
+
+
+## Appends the finger's point to its own path. A finger that walks back along that path takes it back: while the point lies
+## within reach of the last segment and behind its end, the end is cut back to where the finger is, and a segment it has walked
+## back over entirely is dropped.
+func _append_raw_point(point: Vector2) -> void:
+	while _aid_raw_points.size() >= 2:
+		var a := _aid_raw_points[-2]
+		var b := _aid_raw_points[-1]
+		var along := b - a
+		var length_squared := along.length_squared()
+		if length_squared < 0.0001:
+			_aid_raw_points.resize(_aid_raw_points.size() - 1)
+			continue
+		var foot := a + along * clampf((point - a).dot(along) / length_squared, 0.0, 1.0)
+		if point.distance_to(foot) > 24.0 or (point - b).dot(along) >= 0.0: break
+		if foot.distance_to(a) > 8.0:
+			_aid_raw_points[-1] = foot
+			return
+		_aid_raw_points.resize(_aid_raw_points.size() - 1)
+	if _aid_raw_points.size() < Roads.MAX_POINTS and (_aid_raw_points.is_empty() or _aid_raw_points[-1].distance_to(point) >= 8.0):
+		_aid_raw_points.append(point)
+
+
+## Cuts the finger's own path back to its point nearest `target`, where the grid road now ends. The newest point is the finger
+## itself and is never the cut, so what remains is always an earlier part of the path the finger walked.
+func _trim_raw_to(target: Vector2) -> void:
+	var best := -1
+	var best_distance := INF
+	for k in range(0, _aid_raw_points.size() - 1):
+		var distance := _aid_raw_points[k].distance_to(target)
+		if distance < best_distance:
+			best_distance = distance
+			best = k
+	if best >= 0: _aid_raw_points.resize(best + 1)
+
+
+## The footpaths beside a stroke: beside its new pieces and beside the stretches that ride an existing road, planned together
+## so that they join at the ends. Empty unless the road is valid and the sidewalk aid is on for the road tool.
+func _road_sidewalks(stroke: Dictionary, valid: bool) -> Array:
+	if not valid or _tool != Toolbar.Action.ROAD or _toolbar.sidewalk_mode <= 0: return []
+	var parts: Array = stroke.pieces + stroke.ridden
+	if parts.is_empty(): return []
+	return RoadSidewalks.plan(self, parts, _toolbar.sidewalk_mode)
 
 
 func _road_pieces_valid(pieces: Array) -> bool:
@@ -2035,33 +2164,38 @@ func _finish_road_stroke() -> void:
 	var pieces: Array = []
 	var sidewalks: Array = []
 	if _tool in [Toolbar.Action.ROAD, Toolbar.Action.FOREST_ROAD]:
-		pieces = _road_plan(true)
+		var stroke := _road_plan(true)
+		pieces = stroke.pieces
 		over_pond = pieces.any(func(piece): return _deck_crosses_pond(piece.points, "road"))
 		valid = _road_pieces_valid(pieces) and not over_pond
-		if valid and _tool == Toolbar.Action.ROAD and _toolbar.sidewalk_mode > 0:
-			# Planned against the roads as they were before this stroke, exactly like the preview.
-			sidewalks = RoadSidewalks.plan(self, pieces, _toolbar.sidewalk_mode)
+		# Planned against the roads as they were before this stroke, exactly like the preview.
+		sidewalks = _road_sidewalks(stroke, valid)
 		if valid:
 			for piece in pieces:
 				_roads.commit(piece.points, piece.start, piece.end)
 				if _tool == Toolbar.Action.FOREST_ROAD: _roads.add_forest(piece.points)
+	# A stroke that only rides existing roadway adds no piece: the road network, its junctions, signs and cars stay as they are.
+	# Erasing always changes the roads in place, so it always rebuilds them.
+	var road_changed: bool = _tool not in [Toolbar.Action.ROAD, Toolbar.Action.FOREST_ROAD] or not pieces.is_empty() or not _roads.preview.is_empty()
 	_road_drawing = false
 	_road_start_end = {}
 	_roads.targeted_ends = []
 	_roads.join_marks = []
 	_roads.preview = []
 	_walkways.set_preview_paths([])
-	_roads.refresh()
+	if road_changed: _roads.refresh()
 	# The footpaths join the road in the same history step: one Undo removes both, one Redo restores both.
 	if not sidewalks.is_empty():
 		_walkways.paths.append_array(sidewalks)
 		_walkways.refresh()
-	_traffic.reconcile()
+	if road_changed: _traffic.reconcile()
 	_road_points = PackedVector2Array()
+	_aid_raw_points = PackedVector2Array()
 	_roads_before = []
 	if valid:
 		_roads.clear_blockers()
-		_commit_object_action()
+		# Nothing new laid (a stroke that rides a road with footpaths already there) is no step to undo.
+		if road_changed or not sidewalks.is_empty(): _commit_object_action()
 	elif over_pond:
 		_toolbar.show_play_notice(ROAD_POND_NOTICE)
 	else:

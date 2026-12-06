@@ -19,6 +19,8 @@ const MAX_LENGTH := 262144.0
 const MIN_LENGTH := 40.0
 const BLEND := 80.0
 const CORRIDOR := 60.0
+## Shortest stretch of an existing road that a stroke rides and reports for footpaths; shorter ones are a tap or a crossing.
+const RIDE_MIN := 8.0
 const JOIN := 64.0
 ## Nearest a new junction may lie to a bus terminal's mouth.
 const TERMINAL_CLEAR := 85.0
@@ -373,14 +375,23 @@ func free_end(point: Vector2, radius: float, exclude: Dictionary = {}) -> Dictio
 
 ## Splits a stroke into new pieces where it leaves existing roadway. A stroke
 ## along a road only rides it; crossing it keeps an X; touching it joins there.
+## Only the new pieces; `plan_stroke` also reports the stretches that ride a road.
+## `riding_allowed` is off without a footpath aid: the split then stays exactly as it was, and no stretch is ridden.
 func plan(raw: PackedVector2Array, start_end: Dictionary, end_end: Dictionary, closed: bool) -> Array:
-	if raw.size() < 2: return []
+	return plan_stroke(raw, start_end, end_end, closed, false).pieces
+
+
+## The same split as `plan`, from one walk: `pieces` are the new road pieces and `ridden` the stretches of committed roads that
+## the stroke follows (see `_ridden_runs`), so their footpaths can be planned together.
+func plan_stroke(raw: PackedVector2Array, start_end: Dictionary, end_end: Dictionary, closed: bool, riding_allowed := true) -> Dictionary:
+	if raw.size() < 2: return {"pieces": [], "ridden": []}
 	var source := raw.duplicate()
 	if closed: source[-1] = source[0]
 	var dense := Track._resample(source, 8)
 	var last := dense.size() - 1
 	var pinned := _pin_junctions(dense)
 	var hits: Array = []
+	var rides: Array = []
 	var cut: Array[bool] = []
 	for index in dense.size():
 		var hit := _road_hit(dense[index])
@@ -388,7 +399,9 @@ func plan(raw: PackedVector2Array, start_end: Dictionary, end_end: Dictionary, c
 		var heading := (dense[mini(last, index + 1)] - dense[maxi(0, index - 1)]).normalized()
 		# Proximity alone is not riding: a transverse stroke must reach the
 		# other side even when neighbouring dead ends fill the entire corridor.
-		var riding: bool = not hit.is_empty() and hit.distance <= CORRIDOR and absf(heading.dot(hit.tangent)) >= 0.866
+		var ride: Dictionary = _ride_hit(dense[index], heading) if riding_allowed else {}
+		rides.append(ride)
+		var riding: bool = not ride.is_empty() if riding_allowed else (not hit.is_empty() and hit.distance <= CORRIDOR and absf(heading.dot(hit.tangent)) >= 0.866)
 		cut.append(riding or pinned.has(index) or (index in [0, last] and not hit.is_empty() and hit.distance <= CORRIDOR))
 	var result: Array = []
 	var consumed: Array = []
@@ -437,7 +450,190 @@ func plan(raw: PackedVector2Array, start_end: Dictionary, end_end: Dictionary, c
 		var outward_end: float = (source[-2] - source[-1]).normalized().dot(end_end.direction)
 		if start_end.position.distance_to(end_end.position) >= 1 and outward_start >= -0.25 and outward_end >= -0.25:
 			result.append({"points": blend_ends(shape(source), start_end, end_end), "start": start_end.duplicate(), "end": end_end.duplicate()})
+	return {"pieces": result, "ridden": _ridden_runs(dense, rides, pinned)}
+
+
+## The committed road under `point` that a stroke with heading `heading` rides: the nearest segment within CORRIDOR whose
+## direction agrees with the heading (|cos| >= 0.866). Empty when there is none. `dir` is +1 along the road, -1 against it;
+## `arc` is the arc length along the road at the point.
+func _ride_hit(point: Vector2, heading: Vector2) -> Dictionary:
+	var best := CORRIDOR
+	var result: Dictionary = {}
+	for id in network.candidates(point - Vector2.ONE * best, point + Vector2.ONE * best):
+		var segment: Dictionary = network.segments[id]
+		if segment.road >= paths.size(): continue
+		var tangent: Vector2 = (segment.b - segment.a).normalized()
+		var agree := heading.dot(tangent)
+		if absf(agree) < 0.866: continue
+		var at := Geometry2D.get_closest_point_to_segment(point, segment.a, segment.b)
+		# Past the end of the road the stroke runs on as new road: it does not ride the old one.
+		if at.is_equal_approx(segment.b) and (point - at).dot(tangent) > 1.0: continue
+		if at.is_equal_approx(segment.a) and (point - at).dot(-tangent) > 1.0: continue
+		var distance := at.distance_to(point)
+		if distance <= best:
+			best = distance
+			result = {"position": at, "distance": distance, "road": segment.road, "tangent": tangent, "dir": signf(agree), "arc": segment.start + segment.a.distance_to(at)}
 	return result
+
+
+## The stretches of the stroke that ride one committed road each: {"points", "road", "start_offset", "end_offset", "reverse"}.
+## `points` are cut from the road's own centreline in the direction of the stroke, between the offsets (arc lengths along
+## the road, wrapping on a closed loop). Where the stroke leaves a road at a junction, the stretch is taken on to the junction node.
+func _ridden_runs(dense: PackedVector2Array, rides: Array, pinned: Dictionary) -> Array:
+	var runs: Array = []
+	var last := dense.size() - 1
+	var first := 0
+	while first <= last:
+		if rides[first].is_empty():
+			first += 1
+			continue
+		var road: int = rides[first].road
+		var dir: float = rides[first].dir
+		var loop := loop_length(road)
+		var end := first
+		# One run keeps one road and one direction along it; a projection that leaps across the road starts a new run.
+		while end < last and not rides[end + 1].is_empty() and rides[end + 1].road == road and rides[end + 1].dir == dir and absf(_arc_step(rides[end].arc, rides[end + 1].arc, loop)) <= CORRIDOR * 1.5: end += 1
+		var run := _ride_run(road, dense, rides, first, end, pinned)
+		if not run.is_empty(): runs.append(run)
+		first = end + 1
+	return runs
+
+
+## One stretch from sample `first` to `last_index`, all riding `road` in one direction; empty when it is shorter than RIDE_MIN.
+## The stretch is one interval of the road's arc, read off once: its points and both offsets come from the same interval.
+func _ride_run(road: int, dense: PackedVector2Array, rides: Array, first: int, last_index: int, pinned: Dictionary) -> Dictionary:
+	var loop := loop_length(road)
+	var dir: float = rides[first].dir
+	var last := dense.size() - 1
+	var length := 0.0
+	for k in range(first, last_index):
+		length += _arc_step(rides[k].arc, rides[k + 1].arc, loop) * dir
+	var start := _wrap_arc(rides[first].arc, road)
+	var junction_start := false
+	var junction_end := false
+	# Where the stroke leaves or joins another road at a junction, the stretch ends on the junction node and its footpath
+	# is joined round the corner to the footpath of that road (`junction_start` / `junction_end`). Not where the finger
+	# starts or stops on the road itself: a stroke that begins or ends short of a junction keeps its own end. Nor where it
+	# turns back along the same road: the next riding sample is that road again, so the junction is not reached.
+	if first > 0 and not _turns_back_on(road, dense, rides, first, -1):
+		var start_arc := _junction_arc(road, dense, pinned, first - 1, first)
+		if not is_nan(start_arc):
+			var back := _arc_step(start_arc, rides[first].arc, loop) * dir
+			if back >= 0.0 and back <= JOIN:
+				junction_start = true
+				start = _wrap_arc(start_arc, road)
+				length += back
+	if last_index < last and not _turns_back_on(road, dense, rides, last_index, 1):
+		var end_arc := _junction_arc(road, dense, pinned, last_index, last_index + 1)
+		if not is_nan(end_arc):
+			var ahead := _arc_step(rides[last_index].arc, end_arc, loop) * dir
+			if ahead >= 0.0 and ahead <= JOIN:
+				junction_end = true
+				length += ahead
+	var finish: float
+	if loop > 0.0:
+		length = minf(length, loop)  # A loop is ridden at most once round.
+		finish = _wrap_arc(start + dir * length, road)
+	else:
+		var road_length: float = network.road_lengths[road]
+		finish = clampf(start + dir * length, 0.0, road_length)
+		# Signed along the stroke: a stretch that walks back against its direction is short or empty, never turned round.
+		length = (finish - start) * dir
+	if length < RIDE_MIN: return {}
+	# The span runs in the road's own direction from its lower end; a stretch against the road is turned round afterwards.
+	var lower := start if dir > 0.0 else finish
+	var points := _road_span(road, lower, length)
+	if dir < 0.0: points.reverse()
+	return {"points": points, "road": road, "start_offset": start, "end_offset": finish, "reverse": dir < 0.0, "junction_start": junction_start, "junction_end": junction_end}
+
+
+## Whether the stroke rides `road` again just beyond sample `index` (`step` -1 looks back, +1 ahead): the nearest riding sample
+## on the far side, skipping empty samples. Only a short empty gap (a finger's tip where the heading turns) may lie between; a
+## new piece of at least MIN_LENGTH between them, or a riding sample on another road or none, is not a turn back on `road`.
+func _turns_back_on(road: int, dense: PackedVector2Array, rides: Array, index: int, step: int) -> bool:
+	var span := PackedVector2Array([dense[index]])
+	var k := index + step
+	while k >= 0 and k < dense.size() and rides[k].is_empty():
+		span.append(dense[k])
+		k += step
+	if k < 0 or k >= dense.size() or rides[k].road != road: return false
+	span.append(dense[k])
+	return Streams.length(span) < MIN_LENGTH
+
+
+## The arc of a junction node of `road` at sample `a` or `b`, or NAN when there is none. A sample pinned where the stroke
+## crosses another road gives that node; otherwise a sample within JOIN of a junction node of `road` does, so a stroke that
+## turns from one road onto another meets them at their node although neither line is crossed. Indices off the stroke are skipped.
+func _junction_arc(road: int, dense: PackedVector2Array, pinned: Dictionary, a: int, b: int) -> float:
+	for k in [a, b]:
+		if k >= 0 and k < dense.size() and pinned.has(k): return _road_arc(road, pinned[k])
+	for k in [a, b]:
+		if k < 0 or k >= dense.size(): continue
+		var node := _node_near(dense[k], JOIN, road)
+		if not node.is_empty(): return _road_arc(road, node.position)
+	return NAN
+
+
+## The arc length along committed road `road` of the centreline point nearest to `point`, or NAN when it lies off the road.
+func _road_arc(road: int, point: Vector2) -> float:
+	var best := 2.0
+	var result := NAN
+	for id in network.road_segments[road]:
+		var segment: Dictionary = network.segments[id]
+		var at := Geometry2D.get_closest_point_to_segment(point, segment.a, segment.b)
+		var distance := at.distance_to(point)
+		if distance <= best:
+			best = distance
+			result = segment.start + segment.a.distance_to(at)
+	return result
+
+
+## The length of committed road `road` when it is a closed loop, 0 for an open road or a new piece.
+func loop_length(road: int) -> float:
+	if road < 0 or road >= paths.size() or road >= network.road_lengths.size(): return 0.0
+	var points: PackedVector2Array = paths[road]
+	if points.size() < 4 or not points[0].is_equal_approx(points[-1]): return 0.0
+	return network.road_lengths[road]
+
+
+## Arc length wrapped onto the road: round a loop, or clamped to an open road's ends.
+func _wrap_arc(at: float, road: int) -> float:
+	var loop := loop_length(road)
+	if loop > 0.0: return fposmod(at, loop)
+	return clampf(at, 0.0, network.road_lengths[road])
+
+
+## The signed step from arc `from` to arc `to`; on a loop of length `loop`, the shorter way round.
+static func _arc_step(from: float, to: float, loop: float) -> float:
+	var step := to - from
+	if loop > 0.0: step = fposmod(step + loop * 0.5, loop) - loop * 0.5
+	return step
+
+
+## The centreline of committed road `road` from arc `from` for `length` in the road's own direction, through the seam of a loop.
+func _road_span(road: int, from: float, length: float) -> PackedVector2Array:
+	var loop := loop_length(road)
+	var unrolled: PackedVector2Array = paths[road].duplicate()
+	if loop > 0.0: unrolled.append_array(paths[road].slice(1))
+	var arcs := PackedFloat32Array()
+	arcs.resize(unrolled.size())
+	for i in range(1, unrolled.size()): arcs[i] = arcs[i - 1] + unrolled[i - 1].distance_to(unrolled[i])
+	var start := fposmod(from, loop) if loop > 0.0 else clampf(from, 0.0, arcs[-1])
+	var finish := start + length
+	var out := PackedVector2Array([_point_at(unrolled, arcs, start)])
+	for i in unrolled.size():
+		if arcs[i] > start and arcs[i] < finish: out.append(unrolled[i])
+	out.append(_point_at(unrolled, arcs, finish))
+	return out
+
+
+static func _point_at(points: PackedVector2Array, arcs: PackedFloat32Array, at: float) -> Vector2:
+	for i in range(1, points.size()):
+		if arcs[i] >= at:
+			var span := arcs[i] - arcs[i - 1]
+			var t := 0.0 if span <= 0.0 else (at - arcs[i - 1]) / span
+			return points[i - 1].lerp(points[i], clampf(t, 0.0, 1.0))
+	return points[-1]
 
 
 func _pin_junctions(points: PackedVector2Array) -> Dictionary:
