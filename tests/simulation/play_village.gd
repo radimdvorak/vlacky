@@ -253,12 +253,8 @@ class Generator:
 				road["aids"] = {"grid": _rng.randf() > 0.5, "sidewalk": _rng.randi_range(1, 2)}
 				return road
 			"sidewalk_ride":
-				# A stroke along a road already built, with the sidewalk aid on: the road stays, only its footpaths can be new.
-				var ride: Dictionary = _ops._stroke(Action.ROAD, _ops._ride_points(world))
-				ride["op"] = category
-				# Both sides: a road built with one side only still gets its missing footpath.
-				ride["aids"] = {"grid": _rng.randf() > 0.5, "sidewalk": 2}
-				return ride
+				# The shared builder of play_ops.gd: the same candidates, aids and skip rule as the Play profile.
+				return _ops._make(category, world)
 			"walkway_aided":
 				var path: Dictionary = _ops._stroke(Action.WALKWAY, _ops._row_points(world))
 				path["op"] = category

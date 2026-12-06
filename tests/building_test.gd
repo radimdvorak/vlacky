@@ -710,6 +710,7 @@ func _run() -> void:
 	await _sidewalk_network()
 	await _sidewalk_streams()
 	await _sidewalks_on_existing_roads()
+	await _ride_regressions()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout
@@ -2839,6 +2840,131 @@ func _sidewalks_on_existing_roads() -> void:
 
 
 ## Whether a footpath passes within `reach` of `point`.
+## Regressions of the footpath aid along existing roads: slanted roads on the grid, the press that clears the preview,
+## the forest road, loops and turns at junctions, and a footpath join beside a ridden stretch.
+func _ride_regressions() -> void:
+	var east := PackedVector2Array([Vector2(200, 300), Vector2(800, 300)])
+
+	# A footpath beside a ridden stretch that starts past the road's start is judged along its own road, not converted twice.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._roads.replace([east])
+	var late: Dictionary = _world._roads.plan_stroke(PackedVector2Array([Vector2(450, 300), Vector2(750, 300)]), {}, {}, false)
+	var late_walks: Array = RoadSidewalks.plan(_world, late.ridden, 1)
+	_check(late.pieces.is_empty() and late_walks.size() == 1 and _all_at_y(late_walks[0], 340.0) and late_walks[0][0].is_equal_approx(Vector2(450, 340)) and late_walks[0][-1].is_equal_approx(Vector2(750, 340)), "A ride that starts past the road's start lays its whole footpath beside the ridden stretch")
+	var late_context := RoadSidewalks.Context.new(_world, late.ridden)
+	_check(not late_context.blocked(Vector2(600, 340), 0, false), "A point beside a ride that starts past the road's start is not blocked by its own road")
+
+	# A ride that stops short of a junction keeps its end; one that turns onto the branch meets the junction at its node on both roads.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	var branch := PackedVector2Array([Vector2(500, 300), Vector2(500, 100)])
+	_world._roads.replace([east, branch])
+	var short: Dictionary = _world._roads.plan_stroke(PackedVector2Array([Vector2(250, 300), Vector2(450, 300)]), {}, {}, false)
+	_check(short.ridden.size() == 1 and not short.ridden[0].junction_end and short.ridden[0].points[-1].is_equal_approx(Vector2(450, 300)), "A ride that stops short of a junction ends where the finger stopped")
+	var turn: Dictionary = _world._roads.plan_stroke(PackedVector2Array([Vector2(250, 300), Vector2(500, 300), Vector2(500, 200)]), {}, {}, false)
+	var on_east: Array = turn.ridden.filter(func(run): return run.road == 0)
+	var on_branch: Array = turn.ridden.filter(func(run): return run.road == 1)
+	_check(on_east.size() == 1 and on_east[0].junction_end and absf(on_east[0].end_offset - 300.0) < 0.5 and on_branch.size() == 1 and on_branch[0].junction_start and absf(on_branch[0].start_offset) < 0.5, "A ride that turns onto the branch meets the junction at its node on both roads")
+
+	# A ride that turns back along its own road is two runs, one per direction; each run's points match its offsets.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._roads.replace([east])
+	var back_forth: Dictionary = _world._roads.plan_stroke(PackedVector2Array([Vector2(250, 300), Vector2(700, 300), Vector2(400, 300)]), {}, {}, false)
+	var directions := {}
+	var matched := true
+	for run in back_forth.ridden:
+		directions[run.reverse] = true
+		matched = matched and _offsets_match(run)
+	_check(back_forth.ridden.size() == 2 and directions.size() == 2 and matched, "A ride that turns back along its road splits into one run per direction, each with offsets that match its points")
+
+	# A loop is ridden at most once round, however far the finger goes round it.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	var ring := PackedVector2Array()
+	for i in 49: ring.append(Vector2(500, 500) + Vector2(200, 0).rotated(TAU * i / 48.0))
+	_world._roads.replace([ring])
+	var lap := PackedVector2Array()
+	for i in 73: lap.append(Vector2(500, 500) + Vector2(200, 0).rotated(3.0 * PI * i / 72.0))
+	var around: Dictionary = _world._roads.plan_stroke(lap, {}, {}, false)
+	var once: bool = not around.ridden.is_empty()
+	for run in around.ridden:
+		if _ride_length(run.points) > TAU * 200.0 + 1.0 or not _offsets_match(run): once = false
+	_check(once, "A loop is ridden at most once round, however far the finger goes round it")
+
+	# On the grid a stroke along a slanted road rides it: the road keeps its direction and only its footpath is previewed.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.grid_enabled = true
+	_world._toolbar.magnet_enabled = false
+	_world._toolbar.sidewalk_mode = 2
+	var diagonal := PackedVector2Array([Vector2(240, 240), Vector2(720, 720)])
+	_world._roads.replace([diagonal])
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	var diagonal_before: Array = _world._roads.paths.duplicate(true)
+	_mouse(true, _screen(Vector2(300, 300)))
+	for step in range(1, 13): _motion(_screen(Vector2(300, 300).lerp(Vector2(540, 540), step / 12.0)))
+	var slanted: Dictionary = _world._road_plan(false)
+	_check(slanted.pieces.is_empty() and not slanted.ridden.is_empty(), "A grid stroke along a slanted road rides it and makes no new piece")
+	_check(_world._walkways.preview_paths.size() >= 1, "A grid stroke along a slanted road previews its footpath beside it")
+	_mouse(false, _screen(Vector2(540, 540)))
+	_check(_world._roads.paths == diagonal_before, "Releasing a grid stroke along a slanted road leaves the road unchanged")
+
+	# A press that only rides a road does not rebuild the network, and a car on that road keeps its speed.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = false
+	_world._toolbar.sidewalk_mode = 2
+	_world._roads.replace([east])
+	_world._place_car(Vector2(400, 300))
+	_world._select_tool(Action.ROAD)
+	await process_frame
+	var car = _world._cars[0]
+	car.speed = 30.0
+	var serial_before: int = _world._roads.network.serial
+	_mouse(true, _screen(Vector2(250, 300)))
+	_motion(_screen(Vector2(500, 300)))
+	_motion(_screen(Vector2(750, 300)))
+	_mouse(false, _screen(Vector2(750, 300)))
+	_check(_world._roads.network.serial == serial_before and is_equal_approx(car.speed, 30.0), "Riding a road with a car on it keeps the network unbuilt and the car's speed")
+
+	# A forest road is built as it always was: it never rides an existing road, even with the sidewalk aid on.
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	_world._toolbar.grid_enabled = false
+	_world._toolbar.magnet_enabled = false
+	_world._toolbar.sidewalk_mode = 2
+	_world._roads.replace([east])
+	_world._select_tool(Action.FOREST_ROAD)
+	await process_frame
+	_mouse(true, _screen(Vector2(250, 300)))
+	_motion(_screen(Vector2(500, 300)))
+	_motion(_screen(Vector2(750, 300)))
+	_check(_world._road_plan(false).ridden.is_empty(), "A forest road never rides an existing road, even with the sidewalk aid on")
+	# The plan is what the release would lay; the stroke is cancelled, so no forest road is committed by the check.
+	_world._cancel_interaction()
+
+
+## Whether a ridden run's offsets are the road arcs of its first and last points.
+func _offsets_match(run: Dictionary) -> bool:
+	var loop: float = _world._roads.loop_length(run.road)
+	return _arc_gap(_world._roads._road_arc(run.road, run.points[0]), run.start_offset, loop) < 1.0 and _arc_gap(_world._roads._road_arc(run.road, run.points[-1]), run.end_offset, loop) < 1.0
+
+
+func _arc_gap(a: float, b: float, loop: float) -> float:
+	var distance := absf(a - b)
+	return minf(distance, loop - distance) if loop > 0.0 else distance
+
+
+func _ride_length(points: PackedVector2Array) -> float:
+	var total := 0.0
+	for i in range(1, points.size()): total += points[i - 1].distance_to(points[i])
+	return total
+
+
 func _covers(walks: Array, point: Vector2, reach := 1.5) -> bool:
 	for path in walks:
 		for i in path.size() - 1:

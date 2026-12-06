@@ -305,7 +305,7 @@ func _made_snapshot() -> Dictionary:
 	var positions := {}
 	for feature in _world._features:
 		if is_instance_valid(feature): positions[feature.get_instance_id()] = feature.position
-	return {"paths": _world._walkways.paths.size(), "bridges": _world._walkways.crossings.bridges.size(), "lamps": _lamp_count(), "positions": positions, "joins": _walkway_joins()}
+	return {"paths": _world._walkways.paths.size(), "bridges": _world._walkways.crossings.bridges.size(), "lamps": _lamp_count(), "positions": positions, "joins": _walkway_joins(), "roads": _world._roads.paths.duplicate()}
 
 
 func _lamp_count() -> int:
@@ -341,7 +341,8 @@ func _count_created(op: Dictionary, made: Dictionary) -> void:
 	var paths: int = maxi(_world._walkways.paths.size() - int(made.paths), 0)
 	if action == Action.ROAD and toolbar.sidewalk_mode > 0: created.sidewalks += paths
 	# Footpaths that a stroke along an existing road adds: the road itself stays as it was.
-	if str(op.get("op", "")) == "sidewalk_ride" and toolbar.sidewalk_mode > 0: created.ride_sidewalks += paths
+	# Only a ride that left the roads as they were counts: a footpath that came with a new road is a road's footpath.
+	if str(op.get("op", "")) == "sidewalk_ride" and toolbar.sidewalk_mode > 0 and _world._roads.paths == made.roads: created.ride_sidewalks += paths
 	created.footbridges += maxi(_world._walkways.crossings.bridges.size() - int(made.bridges), 0)
 	if toolbar.magnet_enabled and action in [Action.COTTAGE, Action.TOWNHOUSE, Action.GARDEN, Action.PLAYGROUND, Action.LAMP]: created.entrance_walkways += paths
 	created.walkway_joins += maxi(_walkway_joins() - int(made.joins), 0)
@@ -440,6 +441,8 @@ func _apply(op: Dictionary) -> Array:
 	var touch: bool = op.get("input", "mouse") == "touch"
 	# Past the cap a vehicle is not added; the step then records no change, which is the expected outcome.
 	if op.op == "add_vehicle" and _road_vehicle_count() >= Roads.VEHICLE_CAP: return []
+	# A ride with no road to ride is skipped: it records no change and no gesture.
+	if bool(op.get("skipped", false)): return []
 	match op.op:
 		"erase_character_place":
 			if not bool(op.get("eligible", true)): return []

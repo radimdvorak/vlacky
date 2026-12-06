@@ -488,47 +488,62 @@ func _ridden_runs(dense: PackedVector2Array, rides: Array, pinned: Dictionary) -
 			first += 1
 			continue
 		var road: int = rides[first].road
+		var dir: float = rides[first].dir
+		var loop := loop_length(road)
 		var end := first
-		while end < last and not rides[end + 1].is_empty() and rides[end + 1].road == road: end += 1
+		# One run keeps one road and one direction along it; a projection that leaps across the road starts a new run.
+		while end < last and not rides[end + 1].is_empty() and rides[end + 1].road == road and rides[end + 1].dir == dir and absf(_arc_step(rides[end].arc, rides[end + 1].arc, loop)) <= CORRIDOR * 1.5: end += 1
 		var run := _ride_run(road, dense, rides, first, end, pinned)
 		if not run.is_empty(): runs.append(run)
 		first = end + 1
 	return runs
 
 
-## One stretch from sample `first` to `last_index`, all riding `road`; empty when it is shorter than RIDE_MIN.
+## One stretch from sample `first` to `last_index`, all riding `road` in one direction; empty when it is shorter than RIDE_MIN.
+## The stretch is one interval of the road's arc, read off once: its points and both offsets come from the same interval.
 func _ride_run(road: int, dense: PackedVector2Array, rides: Array, first: int, last_index: int, pinned: Dictionary) -> Dictionary:
 	var loop := loop_length(road)
 	var dir: float = rides[first].dir
-	var walked := 0.0
+	var last := dense.size() - 1
+	var length := 0.0
 	for k in range(first, last_index):
-		walked += _arc_step(rides[k].arc, rides[k + 1].arc, loop)
-	var head := 0.0
-	var tail := 0.0
-	# Where the stroke leaves or joins another road at a junction, the stretch ends on the junction node and its footpath
-	# is joined round the corner to the footpath of that road (`junction_start` / `junction_end`).
+		length += _arc_step(rides[k].arc, rides[k + 1].arc, loop) * dir
+	var start := _wrap_arc(rides[first].arc, road)
 	var junction_start := false
 	var junction_end := false
-	var start_arc := _junction_arc(road, dense, pinned, first - 1, first)
-	if not is_nan(start_arc):
-		var back := _arc_step(start_arc, rides[first].arc, loop) * dir
-		if back >= 0.0 and back <= JOIN:
-			junction_start = true
-			head = back
-	var end_arc := _junction_arc(road, dense, pinned, last_index, last_index + 1)
-	if not is_nan(end_arc):
-		var ahead := _arc_step(rides[last_index].arc, end_arc, loop) * dir
-		if ahead >= 0.0 and ahead <= JOIN:
-			junction_end = true
-			tail = ahead
-	var length := absf(walked) + head + tail
+	# Where the stroke leaves or joins another road at a junction, the stretch ends on the junction node and its footpath
+	# is joined round the corner to the footpath of that road (`junction_start` / `junction_end`). Not where the finger
+	# starts or stops on the road itself: a stroke that begins or ends short of a junction keeps its own end.
+	if first > 0:
+		var start_arc := _junction_arc(road, dense, pinned, first - 1, first)
+		if not is_nan(start_arc):
+			var back := _arc_step(start_arc, rides[first].arc, loop) * dir
+			if back >= 0.0 and back <= JOIN:
+				junction_start = true
+				start = _wrap_arc(start_arc, road)
+				length += back
+	if last_index < last:
+		var end_arc := _junction_arc(road, dense, pinned, last_index, last_index + 1)
+		if not is_nan(end_arc):
+			var ahead := _arc_step(rides[last_index].arc, end_arc, loop) * dir
+			if ahead >= 0.0 and ahead <= JOIN:
+				junction_end = true
+				length += ahead
+	var finish: float
+	if loop > 0.0:
+		length = minf(length, loop)  # A loop is ridden at most once round.
+		finish = _wrap_arc(start + dir * length, road)
+	else:
+		var road_length: float = network.road_lengths[road]
+		finish = clampf(start + dir * length, 0.0, road_length)
+		# Signed along the stroke: a stretch that walks back against its direction is short or empty, never turned round.
+		length = (finish - start) * dir
 	if length < RIDE_MIN: return {}
-	var start := _wrap_arc(rides[first].arc - head * dir, road)
-	var end := _wrap_arc(rides[last_index].arc + tail * dir, road)
-	var forward := start if dir > 0.0 else _wrap_arc(start - length, road)
-	var points := _road_span(road, forward, length)
+	# The span runs in the road's own direction from its lower end; a stretch against the road is turned round afterwards.
+	var lower := start if dir > 0.0 else finish
+	var points := _road_span(road, lower, length)
 	if dir < 0.0: points.reverse()
-	return {"points": points, "road": road, "start_offset": start, "end_offset": end, "reverse": dir < 0.0, "junction_start": junction_start, "junction_end": junction_end}
+	return {"points": points, "road": road, "start_offset": start, "end_offset": finish, "reverse": dir < 0.0, "junction_start": junction_start, "junction_end": junction_end}
 
 
 ## The arc of a junction node of `road` at sample `a` or `b`, or NAN when there is none. A sample pinned where the stroke

@@ -110,10 +110,15 @@ func _make(category: String, world) -> Dictionary:
 			return road
 		"sidewalk_ride":
 			# A stroke along a road already built, with the sidewalk aid on: the road stays, only its footpaths can be new.
-			var ride := _stroke(Action.ROAD, _ride_points(world))
+			# The grid is decided before the candidate, so the candidate is drawn for the same operation it is recorded with.
+			var grid: bool = _rng.randf() > 0.5
+			var points := _ride_points(world)
+			# An empty network has no road to ride: the operation is skipped, not replaced by a new road.
+			if points.is_empty(): return {"op": category, "skipped": true, "input": _input()}
+			var ride := _stroke(Action.ROAD, points)
 			ride["op"] = category
 			# Both sides: a road built with one side only still gets its missing footpath.
-			ride["aids"] = {"grid": _rng.randf() > 0.5, "sidewalk": 2}
+			ride["aids"] = {"grid": grid, "sidewalk": 2}
 			return ride
 		"lamp_row":
 			var row := _stroke(Action.LAMP, _row_points(world))
@@ -431,17 +436,16 @@ func _road_stroke(world, anchor := Vector2.INF) -> Dictionary:
 
 ## A stroke along a road that already stands, which the sidewalk aid can give footpaths: the first of a few candidates
 ## whose footpaths would really be new (the last one when none is). Without a road there is a short free stroke.
+## A stroke that only rides a road already built and gets a footpath: no new piece, at least one footpath. Empty when no
+## candidate of the network does, so that a network without such a road skips the operation.
 func _ride_points(world) -> Array:
 	var roads: Array = world._roads.paths.filter(func(path): return path.size() >= 2)
-	if roads.is_empty():
-		var at := _anchor(world)
-		return [at, at + Vector2.from_angle(_rng.randf() * TAU) * 220.0]
-	var candidate: Array = []
+	if roads.is_empty(): return []
 	for _try in RIDE_CANDIDATES:
-		candidate = _ride_run(roads)
+		var candidate: Array = _ride_run(roads)
 		var stroke: Dictionary = world._roads.plan_stroke(PackedVector2Array(candidate), {}, {}, false)
-		if not RoadSidewalks.plan(world, stroke.pieces + stroke.ridden, 2).is_empty(): return candidate
-	return candidate
+		if stroke.pieces.is_empty() and not RoadSidewalks.plan(world, stroke.ridden, 2).is_empty(): return candidate
+	return []
 
 
 ## About 160 px of one road's vertices from a random one, in one direction or the other. Vertices of a road lie close

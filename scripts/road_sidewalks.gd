@@ -335,7 +335,8 @@ class Context extends RefCounted:
 		# A ridden stretch is a committed road itself, so its own road is judged along it (`_near_committed`).
 		var roads = world._roads
 		var own: int = roads_of[skip] if skip >= 0 else -1
-		if own >= 0 and is_nan(own_arc): own_arc = road_arc(skip, _along_axis(point, skip))
+		# `_along_axis` already gives the road arc, so it is not converted again.
+		if own >= 0 and is_nan(own_arc): own_arc = _along_axis(point, skip)
 		if _near_committed(point, road_reach, skip, own, own_arc): return true
 		if not roads._crossing_snap(point, road_reach).is_empty(): return true
 		for index in axes.size():
