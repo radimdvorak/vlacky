@@ -693,6 +693,7 @@ func _run() -> void:
 	_touch(0, false, _button_center(Action.TRAIN))
 	_check(_world._tool == Action.TRAIN, "Toolbar touch targets follow resize")
 	await preload("res://tests/lamp_checks.gd").building(self, _check)
+	await preload("res://tests/snowman_checks.gd").building(self, _check)
 	await _grid_houses()
 	await _magnet_houses()
 	await _hand_magnet_houses()
@@ -1426,7 +1427,8 @@ func _grouped_toolbar() -> void:
 		for group in [Action.RAIL_TOOLS, Action.WATER, Action.PLACES, Action.SIGNS, Action.LANDSCAPE]:
 			var options: Array = Main.Toolbar.group_options(group)
 			_check(options.all(func(option): return option not in Main.Toolbar.TOOLS), "Grouped tools have no duplicate buttons in main toolbar")
-			for option in options:
+			# The winter-only snowman is hidden outside winter, so only the shown options are tapped.
+			for option in options.filter(func(action): return toolbar._buttons[action].visible):
 				var previous: int = _world._tool
 				await TestSupport.select_tool(self, _world, group, touch)
 				var panel: Rect2 = toolbar._group_panels[group].get_global_rect()
@@ -1496,13 +1498,18 @@ func _toolbar_layout() -> void:
 			var option_rects: Array[Rect2] = []
 			var rows := {}
 			for action in Main.Toolbar.group_options(group):
+				# Winter-only buttons (snowman, Sněhošlápek) are hidden outside winter: only shown buttons are laid out.
+				if not toolbar._buttons[action].visible: continue
 				var rect: Rect2 = toolbar._buttons[action].get_global_rect()
 				option_rects.append(rect)
 				rows[roundi(rect.position.y)] = true
+			var shown_rows := 0
+			for row in Main.Toolbar.GROUP_ROWS[group]:
+				if row.any(func(action): return toolbar._buttons[action].visible): shown_rows += 1
 			_check(toolbar.group_menu_open(group) and playable.encloses(panel), "Picker %d opens inside the playable area at %s" % [group, window])
 			_check(not panel.intersects(bar) and panel.end.y <= bar.position.y, "Picker %d floats above the bar at %s" % [group, window])
 			_check(_no_overlaps(option_rects) and option_rects.all(func(rect): return panel.encloses(rect)), "Picker %d buttons sit inside it without overlap at %s" % [group, window])
-			_check(rows.size() == Main.Toolbar.GROUP_ROWS[group].size(), "Picker %d shows %d rows at %s" % [group, Main.Toolbar.GROUP_ROWS[group].size(), window])
+			_check(rows.size() == shown_rows, "Picker %d shows %d rows at %s" % [group, shown_rows, window])
 			TestSupport.tap_button(self, _world, group)
 			await process_frame
 			_check(not toolbar.picker_open(), "Tapping the group button closes picker %d at %s" % [group, window])

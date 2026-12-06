@@ -7,6 +7,7 @@ const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
 const BuildingAids := preload("res://scripts/building_aids.gd")
 const Crossings := preload("res://scripts/walkway_crossings.gd")
+const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const Action := Main.Toolbar.Action
 const STEP := 1.0 / 60.0
 ## A figure that walks longer than this without arriving is stuck.
@@ -65,6 +66,7 @@ func _run() -> void:
 	if only == "" or only == "erased_goal": await _erased_goal()
 	if only == "" or only == "crowd": await _crowd()
 	if only == "" or only == "winter_pause": await _winter_pause()
+	if only == "" or only == "winter_snowman": await _winter_snowman_story()
 	if only == "" or only == "tap_midwalk": await _tap_midwalk()
 	if only == "" or only == "boat_trip": await _boat_trip()
 	if only == "" or only == "aids_house_to_stop": await _aids_house_to_stop()
@@ -643,6 +645,180 @@ func _winter_pause() -> void:
 	_world.set_simulation_paused(false)
 	await _simulate(60.0)
 	_check(person.wish == "house" or person.inside(), "After the pause the figure wishes to go home in winter too")
+
+
+## Winter adds a built snowman and a Sněhošlápek: he rides the train while the 3D camera follows him
+## from behind and from his eyes, and then spring and summer hide the winter buttons without losing either.
+func _winter_snowman_story() -> void:
+	await _fresh()
+	var story := _story_begin("winter_snowman")
+	var steps: Array = []
+	# Two platforms and a train, so that the Sněhošlápek has somewhere to ride.
+	_stroke([Vector2(200, 430), Vector2(1150, 430)])
+	_tool(Action.STATION)
+	_stroke([Vector2(400, 320)])
+	_tool(Action.STATION)
+	_stroke([Vector2(850, 320)])
+	var first = _world._stations[0]
+	var second = _world._stations[1]
+	_tool(Action.TRAIN)
+	_stroke([Vector2(300, 430)])
+	var train = _world._trains[0]
+	_check(train._stations.size() == 2, "The train serves both stations")
+	await _season(Action.WINTER)
+	var toolbar = _world._toolbar
+	_check(toolbar._buttons[Action.SNOWMAN].visible and Action.SNOWMAN in Main.Toolbar.group_options(Action.PLACES), "In winter the places menu offers the snowman")
+	_check(toolbar._buttons[Action.SNOWMAN_CHARACTER].visible and Action.SNOWMAN_CHARACTER in Main.Toolbar.group_options(Action.PASSENGERS), "In winter the passenger picker offers Sněhošlápek")
+	# A snowman on clear ground, built with the real places tool.
+	var spot: Vector2 = _snowman_spot()
+	_tool(Action.SNOWMAN)
+	_stroke([spot])
+	var snowmen: Array = _world._features.filter(func(feature): return is_instance_valid(feature) and feature.kind == "snowman")
+	_check(snowmen.size() == 1 and snowmen[0].has_snowman(), "A tap in winter builds one standing snowman")
+	if snowmen.is_empty():
+		_story_end(story, steps)
+		return
+	var snowman = snowmen[0]
+	steps.append("Sněhulák postaven v zimě a stojí")
+	# The Sněhošlápek joins the first platform through the passenger picker.
+	_tool(Action.SNOWMAN_CHARACTER)
+	_stroke([first.to_global(_free_platform_spot(first))])
+	var snowmen_people: Array = _figures().filter(func(item): return item.character_kind == "snowman")
+	_check(snowmen_people.size() == 1 and snowmen_people[0].get_parent() == first, "Sněhošlápek is placed on the platform")
+	if snowmen_people.is_empty():
+		_story_end(story, steps)
+		return
+	var snowman_person = snowmen_people[0]
+	_check(snowman_person.trip_to == second, "Sněhošlápek wants the other platform")
+	# A tap leans him and rings the soft chime, without carrying him.
+	var before_tap: Vector2 = snowman.position
+	var chimes: int = _world._soundscape.chimes
+	_mouse(true, _screen(snowman.position + Vector2(0, -12)))
+	_mouse(false, _screen(snowman.position + Vector2(0, -12)))
+	_check(_world._soundscape.chimes == chimes + 1 and snowman.position.is_equal_approx(before_tap), "A tap on the snowman rings and does not carry it")
+	Support.advance_animations(self, 0.3)
+	_check(absf(snowman.snow_sway) > 0.001, "The snowman leans after the tap")
+	Support.settle_animations(self)
+	_check(is_zero_approx(snowman.snow_sway), "The snowman settles upright again")
+	steps.append("Klepnutí na sněhuláka: zacinkal a naklonil se, neodneslo ho")
+	# The train takes him; watch him board, then follow him in 3D.
+	train.honk()
+	var boarded := false
+	for i in 240:
+		await _simulate(0.5)
+		if snowman_person.get_parent() in train.cars:
+			boarded = true
+			break
+	_check(boarded or snowman_person.get_parent() == second, "Sněhošlápek boards the train")
+	var view_ok: bool = await _follow_snowman(snowman_person)
+	_check(view_ok, "The 3D camera follows Sněhošlápek from behind and from his eyes")
+	steps.append("Sněhošlápek nastoupil; 3D kamera ho sledovala ve 3. i 1. osobě")
+	# The snowman tool is selected before the thaw, so leaving winter must drop it back to Hand.
+	_tool(Action.SNOWMAN)
+	_check(_world._tool == Action.SNOWMAN, "The snowman tool can be chosen again in winter")
+	await _season(Action.SPRING)
+	_check(_world._tool == Action.HAND, "Leaving winter drops the snowman tool back to Hand")
+	_check(not toolbar._buttons[Action.SNOWMAN].visible and not toolbar._buttons[Action.SNOWMAN_CHARACTER].visible, "Spring hides the winter buttons")
+	_check(_world._features.has(snowman) and snowman.is_visible_in_tree() and not snowman.has_snowman(), "The built snowman melts in spring but stays in the world")
+	_check(_world._cargo.has(snowman_person) and is_instance_valid(snowman_person), "Sněhošlápek stays in the world in spring")
+	steps.append("Jaro: zimní tlačítka zmizela, sněhulák roztál a Sněhošlápek zůstal")
+	# Sněhošlápek as the picked passenger, then summer: the choice is forgotten and both stay.
+	await _season(Action.WINTER)
+	_tool(Action.SNOWMAN_CHARACTER)
+	_check(_world._tool == Action.SNOWMAN_CHARACTER, "Sněhošlápek can be chosen again in winter")
+	await _season(Action.SUMMER)
+	_check(_world._tool == Action.HAND and toolbar._group_last[Action.PASSENGERS] == Action.PERSON, "Leaving winter drops Sněhošlápek's tool and choice")
+	_check(not toolbar._buttons[Action.SNOWMAN].visible and not toolbar._buttons[Action.SNOWMAN_CHARACTER].visible, "Summer hides the winter buttons")
+	_check(_world._features.has(snowman) and snowman.is_visible_in_tree() and not snowman.has_snowman(), "Only the hat and carrot remain in summer")
+	_check(_world._cargo.has(snowman_person) and is_instance_valid(snowman_person) and (snowman_person.visible or snowman_person.inside()), "Sněhošlápek stays in the world in summer")
+	steps.append("Léto: zimní volby zapomenuty, sněhulák i Sněhošlápek zůstali")
+	_story_end(story, steps)
+
+
+## Switches the season through the toolbar's own action; the environment menu is exercised by the play simulation.
+func _season(action: int) -> void:
+	_world._toolbar.activate(action)
+	await process_frame
+	await process_frame
+
+
+## A point the game accepts for a snowman: a grid of clear ground, asked of the real placement rules.
+func _snowman_spot() -> Vector2:
+	var probe = Main.Snowman.new()
+	probe.world = _world
+	for y in range(160, 840, 40):
+		for x in range(160, 1120, 40):
+			probe.position = Vector2(x, y)
+			if probe.can_place():
+				var at: Vector2 = probe.position
+				probe.free()
+				return at
+	probe.free()
+	return Vector2(640, 700)
+
+
+## A free marked place on the platform for the Sněhošlápek.
+func _free_platform_spot(station) -> Vector2:
+	var taken: Array = []
+	for child in station.get_children():
+		if "character_kind" in child and child.visible: taken.append(child.position)
+	for spot in station.helper_spots():
+		if taken.all(func(point): return point.distance_to(spot) >= 18.0): return spot
+	return station.helper_spots()[0]
+
+
+## Enters 3D, follows the figure from behind and from his eyes, and returns to the map. Every camera
+## must stay finite; the first person must hide the figure. Returns whether the whole visit was sound.
+func _follow_snowman(person) -> bool:
+	_world._toolbar.activate(Action.VIEW_3D)
+	var frames := 0
+	while _world.view_mode != null and _world.view_mode.preparing and frames < 1800:
+		await process_frame
+		frames += 1
+	for i in 4: await process_frame
+	_check(_world.in_3d(), "The 3D button opens the 3D view")
+	var view = _world.view_mode
+	var id: int = person.get_instance_id()
+	view.view.sync()
+	view._refresh_cab_picker()
+	_check(view._cab_picker._buttons.has(id) and view._cab_picker._buttons[id].is_figure, "The picker offers the Sněhošlápek")
+	_world.set_chase_camera(true)
+	view.set_mode(ViewMode.CAB, id)
+	view._snap = true
+	view.view.sync()
+	view._update_camera(0, view.view.pose_for(id))
+	var pose = view.view.pose_for(id)
+	var sound := _finite_transform(view.view.camera.transform) and pose != null
+	_check(sound, "The third-person camera on Sněhošlápek is finite")
+	if pose != null:
+		var frame: Transform3D = view.view.figure_frame(pose)
+		var behind: bool = view.view.camera.position.distance_to(frame.origin) > 1.0 and view.view.camera.position.y > frame.origin.y
+		_check(behind, "The third-person camera stands behind and above Sněhošlápek")
+		sound = sound and behind
+	_world.set_chase_camera(false)
+	view.set_mode(ViewMode.CAB, id)
+	view._snap = true
+	view.view.sync()
+	view._update_camera(0, view.view.pose_for(id))
+	var finite_eye := _finite_transform(view.view.camera.transform)
+	_check(finite_eye, "The first-person camera on Sněhošlápek is finite")
+	sound = sound and finite_eye
+	view.view.sync()
+	var hidden := false
+	if view.view.payloads.has(id):
+		var visuals: Array = view.view.payloads[id].find_children("*", "VisualInstance3D", true, false)
+		hidden = not visuals.is_empty() and visuals.all(func(mesh): return mesh.layers == 2)
+	_check(hidden, "The first person hides Sněhošlápek")
+	sound = sound and hidden
+	_world._toolbar.activate(Action.VIEW_MAP)
+	for i in 4: await process_frame
+	_check(not _world.in_3d(), "The map button returns to the 2D view")
+	return sound and not _world.in_3d()
+
+
+func _finite_transform(transform: Transform3D) -> bool:
+	var basis := transform.basis
+	return is_finite(transform.origin.x) and is_finite(transform.origin.y) and is_finite(transform.origin.z) and is_finite(basis.x.x) and is_finite(basis.x.y) and is_finite(basis.x.z) and is_finite(basis.y.x) and is_finite(basis.y.y) and is_finite(basis.y.z) and is_finite(basis.z.x) and is_finite(basis.z.y) and is_finite(basis.z.z)
 
 
 ## The child taps the figure in 3D while it is walking: the tap wins, nobody is stuck.

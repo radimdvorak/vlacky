@@ -13,6 +13,7 @@ func build(renderer, kind: String, color: Color, lod: int, christmas := false) -
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
 	if kind == "person": _person(model, color, lod, christmas)
+	elif kind == "snowman": _snowman(model, lod)
 	else: _rabbit(model, lod)
 	return model
 
@@ -76,6 +77,33 @@ func _hair(model: Node3D, lod: int) -> void:
 	part.mesh = surface.commit()
 	part.material_override = view.material(Color("715443"))
 	model.add_child(part)
+
+
+## Sněhošlápek: two short legs on the ground (the same feet as a person), a round snow body and head
+## facing +X, chestnut eyes, a carrot nose, a red scarf, red mittens and a blue knitted cap with a white band
+## and a red pom-pom. Stays about as tall as a person (cap included), so he sits in the same seats.
+func _snowman(model: Node3D, lod: int) -> void:
+	var snow := Color("f3f8fb")
+	var boots := Color("6b4a33")
+	var red := Color("d8453a")
+	for z in [-0.075, 0.075]:
+		if lod < 2: _round(model, Vector3(0.02, 0.05, z), Vector3(0.13, 0.10, 0.09), boots)
+		else: view.box(model, Vector3(0.13, 0.10, 0.09), Vector3(0.02, 0.05, z), boots)
+	_round(model, Vector3(0, 0.215, 0), Vector3(0.28, 0.28, 0.28), snow)
+	_round(model, Vector3(0, 0.44, 0), Vector3(0.22, 0.22, 0.22), snow)
+	# The scarf: a collar round the neck and a tail hanging down the front.
+	_round(model, Vector3(0, 0.335, 0), Vector3(0.20, 0.05, 0.20), red)
+	_round(model, Vector3(0.13, 0.27, 0.03), Vector3(0.05, 0.12, 0.05), red)
+	if lod < 2:
+		for z in [-0.165, 0.165]: _round(model, Vector3(0.0, 0.27, z), Vector3.ONE * 0.085, red)
+	# The cap: a knitted dome, a white band round the forehead and a pom-pom on top.
+	_round(model, Vector3(0, 0.515, 0), Vector3(0.235, 0.13, 0.235), Color("3f7fc4"))
+	_round(model, Vector3(0, 0.475, 0), Vector3(0.245, 0.04, 0.245), Color("f4f1ea"))
+	_round(model, Vector3(-0.005, 0.60, 0), Vector3.ONE * 0.08, red)
+	if lod == 0:
+		for z in [-0.05, 0.05]: _round(model, Vector3(0.1, 0.425, z), Vector3.ONE * 0.03, Color("8b4a26"))
+		for z in [-0.03, 0.0, 0.03]: _round(model, Vector3(0.11, 0.395, z), Vector3.ONE * 0.012, Color("6b3b2a"))
+	if lod < 2: _round(model, Vector3(0.15, 0.43, 0), Vector3(0.10, 0.03, 0.03), Color("f08a2c"))
 
 
 func _rabbit(model: Node3D, lod: int) -> void:

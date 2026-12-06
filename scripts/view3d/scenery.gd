@@ -9,6 +9,7 @@ const PlaygroundModel := preload("res://scripts/view3d/playground.gd")
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const Christmas := preload("res://scripts/christmas.gd")
 const GardenModel := preload("res://scripts/view3d/garden.gd")
+const SnowmanModels := preload("res://scripts/view3d/snowman_models.gd")
 const Railside := preload("res://scripts/railside.gd")
 const RailsideBuilder := preload("res://scripts/railside_builder.gd")
 ## Procedural scenery from detached WorldState data; no simulation access.
@@ -202,7 +203,7 @@ func build(renderer, data) -> void:
 			_areas.append({"transform": feature.transform.affine_inverse(), "rect": TerminalArt.BOUNDS})
 		elif feature.kind == "playground":
 			_areas.append({"transform": feature.transform.affine_inverse(), "rect": PlaygroundModel.Art.FOOTPRINT})
-		elif feature.kind == "lamp":
+		elif feature.kind == "lamp" or feature.kind == "snowman":
 			_areas.append({"transform": feature.transform.affine_inverse(), "rect": Rect2(-12, -12, 24, 24)})
 		elif feature.kind == "garden":
 			_areas.append({"transform": feature.transform.affine_inverse(), "rect": GardenModel.Art.FOOTPRINT})
@@ -231,6 +232,7 @@ func build(renderer, data) -> void:
 		elif feature.kind == "bus_terminal": _bus_terminal(feature)
 		elif feature.kind == "playground": _playground(feature)
 		elif feature.kind == "garden": _garden(feature)
+		elif feature.kind == "snowman": _snowman(feature)
 		elif feature.kind == "depot": _depot(feature)
 		elif feature.kind == "parking": _parking(feature)
 		elif feature.kind == "fuel": _fuel(feature)
@@ -1729,6 +1731,15 @@ func _rocks(feature) -> void:
 		var size: Vector3 = Vector3(stone.radius.x, stone.height, stone.radius.y) * view.SCALE
 		var basis := Basis(Vector3.UP, -feature.transform.get_rotation()).scaled_local(size)
 		_add("rock", chunk, Transform3D(basis, view.point(position, 0.01)), Color.WHITE)
+
+
+## A snowman the child built: it stands in winter, melts into a puddle in spring and autumn, and leaves only
+## its hat and carrot in summer. It is one shared mesh per season, placed on the ground where it was built.
+func _snowman(feature) -> void:
+	var season: String = geometry.season
+	var standing := season == "winter"
+	var mesh: Mesh = SnowmanModels.standing() if standing else (SnowmanModels.remains() if season == "summer" else SnowmanModels.melt())
+	view.add_built_snowman(mesh, Transform3D(Basis.IDENTITY, view.point(feature.transform * Vector2.ZERO)), standing)
 
 
 func _garden(feature) -> void:

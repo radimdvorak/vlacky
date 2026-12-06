@@ -798,6 +798,30 @@ func _characters_and_menu() -> void:
 	_check(not picker.intersects(toolbar._panel.get_global_rect()) and not picker.intersects(toolbar._home.get_global_rect()), "Narrow passenger picker covers neither main toolbar nor home button")
 	_control_tap(Action.ANIMAL, true)
 	_check(_world._tool == Action.ANIMAL and not toolbar.group_menu_open(Action.PASSENGERS), "Narrow touch picker can select rabbit")
+	# Sněhošlápek is a winter passenger: his button shows only in winter, and a placed one stays when the season changes.
+	var season_before: String = _world._season
+	_world._set_season("winter")
+	_check(toolbar._buttons[Action.SNOWMAN_CHARACTER].visible and Action.SNOWMAN_CHARACTER in Main.Toolbar.group_options(Action.PASSENGERS), "Sněhošlápek is offered in the passenger picker in winter")
+	_world._select_tool(Action.SNOWMAN_CHARACTER)
+	_check(toolbar._group_last[Action.PASSENGERS] == Action.SNOWMAN_CHARACTER, "Winter remembers Sněhošlápek as the passenger choice")
+	var before_snowman := Main.HistoryState.capture(_world)
+	var snowman := Main.Cargo.new()
+	snowman.character_kind = "snowman"
+	_world._cargo_layer.add_child(snowman)
+	snowman.position = Vector2(300, 300)
+	_world._cargo.append(snowman)
+	var with_snowman := Main.HistoryState.capture(_world)
+	Main.HistoryState.apply(_world, before_snowman)
+	_check(not _world._cargo.any(func(item): return item.character_kind == "snowman"), "Undo removes a placed Sněhošlápek")
+	Main.HistoryState.apply(_world, with_snowman)
+	_check(_world._cargo.any(func(item): return item.character_kind == "snowman"), "Redo brings a placed Sněhošlápek back")
+	_world._set_season("summer")
+	_check(not toolbar._buttons[Action.SNOWMAN_CHARACTER].visible, "Leaving winter hides Sněhošlápek's button")
+	_check(_world._tool == Action.HAND, "Leaving winter returns the tool from Sněhošlápek to the hand (world tool %d)" % _world._tool)
+	_check(toolbar._group_last[Action.PASSENGERS] == Action.PERSON, "Leaving winter forgets Sněhošlápek as the passenger choice")
+	_check(_world._cargo.any(func(item): return item.character_kind == "snowman" and item.get_parent() == _world._cargo_layer), "A placed Sněhošlápek stays on the map when the season changes")
+	Main.HistoryState.apply(_world, before_snowman)
+	_world._set_season(season_before)
 
 
 func _landscape_painting() -> void:

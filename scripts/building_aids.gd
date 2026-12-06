@@ -79,7 +79,7 @@ static func house_placement_valid(world, node: Node2D, check_walkways := true, p
 			var f_xform: Transform2D = feature.get_global_transform() if feature.is_inside_tree() else feature.transform
 			var f_obb := _rect_obb(f_xform, feature.BOUNDS)
 			if _obbs_overlap(node_obb, f_obb): return false
-		elif plot and feature.kind == "lamp":
+		elif plot and feature.kind in ["lamp", "snowman"]:
 			if feature.host != null and feature.host == world._feature_original: continue
 			var l_xform: Transform2D = feature.get_global_transform() if feature.is_inside_tree() else feature.transform
 			var l_obb := _rect_obb(l_xform, feature.FOOT)

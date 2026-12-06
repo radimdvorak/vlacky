@@ -164,6 +164,7 @@ var _live_vehicle_ids: Dictionary = {}
 var _live_payload_ids: Dictionary = {}
 ## Poses read by the last sync; cab camera and picking reuse them.
 var _live_poses: Dictionary = {}
+var _live_payload_poses: Dictionary = {}
 ## Payload appearance and layout keys; static cargo keeps its node and transform.
 var _payload_looks: Dictionary = {}
 var _payload_keys: Dictionary = {}
@@ -351,12 +352,18 @@ func paint_walls(node: MeshInstance3D, foot := 0.2, eaves := 0.1) -> MeshInstanc
 ## A Christmas decoration is its own node in the static world: merging would lose its
 ## distance detail, and it is hidden far away with the other small details.
 func add_christmas_decor(mesh: Mesh, at: Transform3D) -> MeshInstance3D:
+	var node := _add_detail_node(mesh, at)
+	node.set_meta("christmas", true)
+	return node
+
+
+## A small shared model that is not merged into the static chunks and hides beyond `detail_range`.
+func _add_detail_node(mesh: Mesh, at: Transform3D) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	node.transform = at
 	node.set_meta("unmerged", true)
 	node.set_meta("distance_detail", true)
-	node.set_meta("christmas", true)
 	node.visibility_range_end = detail_range
 	static_root.add_child(node)
 	return node
@@ -365,6 +372,13 @@ func add_christmas_decor(mesh: Mesh, at: Transform3D) -> MeshInstance3D:
 ## A Christmas snowman stands on its own node, so a tap can lean it (see `wobble_snowman`).
 func add_snowman(at: Transform3D) -> void:
 	add_christmas_decor(ChristmasModels.snowman(), at).set_meta("snowman", true)
+
+
+## A snowman the child built, in the season's shape (standing, melted or only the hat and carrot). Only the
+## standing one leans when tapped; it does not depend on the Christmas mode.
+func add_built_snowman(mesh: Mesh, at: Transform3D, standing: bool) -> void:
+	var node := _add_detail_node(mesh, at)
+	if standing: node.set_meta("snowman", true)
 
 
 ## The snowman a ray from the camera passes near its body, or null. Its body is a column
@@ -637,7 +651,7 @@ func rebuild(state: State, cold := false) -> void:
 				await yield_if_due()
 		await _phase("lod_templates")
 		for pose in source.read_payloads():
-			if pose.kind not in ["person", "rabbit"]: continue
+			if pose.kind not in ["person", "rabbit", "snowman"]: continue
 			for lod in 3:
 				model_lod.mesh(pose.kind, pose.color, lod)
 				await yield_if_due()
@@ -1566,7 +1580,7 @@ func _sync_boats() -> void:
 		if model == null:
 			model = _boat_model()
 			_boats[pose.id] = model
-			_apply_boat_subject(pose.id, model)
+			_apply_boat_subject(pose.id, model, pose.id == _cab_subject or pose.id == _cab_owner())
 		model.transform = boat_frame(pose.transform)
 		model.visible = not pose.held
 		var pivot: Node3D = model.get_meta("pivot")
@@ -1637,9 +1651,10 @@ static func signature(geometry: State.Geometry, crossings: Array) -> Array:
 	return out
 
 
-## The pose a vehicle had in the last sync, without reading every vehicle again.
+## The pose a vehicle or figure had in the last sync, without reading the state again.
 func pose_for(id: int):
-	return _live_poses.get(id)
+	var pose = _live_poses.get(id)
+	return pose if pose != null else _live_payload_poses.get(id)
 
 
 func sync() -> void:
@@ -2031,15 +2046,17 @@ class WishDots extends Node2D:
 func _sync_payloads() -> void:
 	var live: Dictionary = _live_payload_ids
 	live.clear()
+	_live_payload_poses.clear()
 	for pose in source.read_payloads():
 		live[pose.id] = true
+		_live_payload_poses[pose.id] = pose
 		var look: PayloadLook = _payload_looks.get(pose.id)
 		var lod_on := model_lod_enabled
 		if look == null or look.kind != pose.kind or look.color != pose.color or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas:
 			# The style string and its colour text are built only when the look
 			# changes; static cargo and figures skip them on every other frame.
 			var style := pose.kind + pose.color.to_html()
-			if pose.kind in ["person", "rabbit"]: style += ":lod" if lod_on else ":legacy"
+			if pose.kind in ["person", "rabbit", "snowman"]: style += ":lod" if lod_on else ":legacy"
 			if christmas and pose.kind == "person" and lod_on: style += ":xmas"
 			if not pose.produce.is_empty(): style += ":" + pose.produce
 			if not pose.wish.is_empty(): style += ":wish" + pose.wish
@@ -2052,7 +2069,7 @@ func _sync_payloads() -> void:
 				var crate_look := "payload" if pose.produce.is_empty() else "payload_" + pose.produce
 				if not pose.wish.is_empty(): crate_look += "_wish_" + pose.wish
 				if christmas and pose.kind == "crate": crate_look += "_xmas"
-				payloads[pose.id] = model_lod.character(pose.kind, pose.color) if lod_on and pose.kind in ["person", "rabbit"] else _shared_model(payload_root, crate_look, pose.kind, pose.color, func(color: Color):
+				payloads[pose.id] = model_lod.character(pose.kind, pose.color) if lod_on and pose.kind in ["person", "rabbit", "snowman"] else _shared_model(payload_root, crate_look, pose.kind, pose.color, func(color: Color):
 					var node_look := State.PayloadPose.new()
 					node_look.kind = pose.kind
 					node_look.color = color
@@ -2155,22 +2172,38 @@ func set_cab_subject(subject: int) -> void:
 
 
 func _apply_subject() -> void:
+	# A followed figure in the first person also hides the vehicle or boat it rides in,
+	# so the camera never looks into the inside of the body or the mast.
+	var figure_owner: int = _cab_owner()
 	for id in models:
-		for mesh in models[id].get_children():
-			if mesh is VisualInstance3D: mesh.layers = 2 if id == _cab_subject else 1
+		var hidden: bool = id == _cab_subject or (figure_owner != 0 and id == figure_owner)
+		_set_layers(models[id], 2 if hidden else 1)
 		# Brake lights and blinkers sit one level deeper (see Actors.road_lamps).
-		if models[id].has_meta("lamps"): actors.lamp_layers(models[id], 2 if id == _cab_subject else 1)
+		if models[id].has_meta("lamps"): actors.lamp_layers(models[id], 2 if hidden else 1)
 	for id in payloads:
-		for mesh in payloads[id].get_children():
-			if mesh is VisualInstance3D: mesh.layers = 2 if _cab_subject != 0 and _payload_owners[id] == _cab_subject else 1
-	for id in _boats: _apply_boat_subject(id, _boats[id])
+		var hidden: bool = _cab_subject != 0 and (id == _cab_subject or _payload_owners[id] == _cab_subject)
+		_set_layers(payloads[id], 2 if hidden else 1)
+	for id in _boats: _apply_boat_subject(id, _boats[id], id == _cab_subject or (figure_owner != 0 and id == figure_owner))
 	camera.cull_mask = 1 | (16 if is_instance_valid(lamp_lighting) else 0)
+
+
+## The vehicle or boat a followed figure rides in, or 0 when the subject is not a figure.
+func _cab_owner() -> int:
+	return _payload_owners.get(_cab_subject, 0) if _cab_subject != 0 else 0
+
+
+## Every visual part of a model, including thought bubbles and nested meshes.
+func _set_layers(model: Node3D, layer: int) -> void:
+	for mesh in model.find_children("*", "VisualInstance3D", true, false):
+		mesh.layers = layer
+	for child in model.get_children():
+		if child is VisualInstance3D: child.layers = layer
 
 
 ## In the view from a boat its hull stays in sight ahead like a bonnet, but the mast,
 ## sail and pennant would stand right in the middle of the picture: they are hidden.
-func _apply_boat_subject(id: int, model: Node3D) -> void:
-	var layer := 2 if id == _cab_subject else 1
+func _apply_boat_subject(id: int, model: Node3D, hidden: bool) -> void:
+	var layer := 2 if hidden else 1
 	for part in ["rig", "service"]:
 		var mesh: VisualInstance3D = model.get_meta(part)
 		mesh.layers = layer
@@ -2180,7 +2213,32 @@ func pose_frame(pose) -> Transform3D:
 	# A boat's root carries only its place and heading; the rocking pivot stays out of
 	# it, so a camera behind the boat does not sway with the hull.
 	if pose.kind == "boat": return boat_frame(pose.transform)
+	if pose is State.PayloadPose: return figure_frame(pose)
 	return infrastructure.pose_frame(pose)
+
+
+## Where a figure really is, from its 2D pose: on the ground, or on the seat of its
+## vehicle or boat. The tap hop only animates the model, never the camera.
+func figure_frame(pose) -> Transform3D:
+	var facing: float = pose.transform.get_rotation()
+	if not is_nan(pose.heading): facing = pose.heading
+	if pose.owner_id != 0:
+		var boat_owner: Node3D = _boats.get(pose.owner_id)
+		if boat_owner != null:
+			var pivot: Node3D = boat_owner.get_meta("pivot")
+			# A seated passenger faces the bow whatever its 2D turn is.
+			return Transform3D(pivot.global_transform.basis, pivot.global_transform * BoatModels.PASSENGER_SEATS[clampi(pose.seat, 0, 1)])
+		var owner: Node3D = models.get(pose.owner_id)
+		if owner != null:
+			var angle := atan2(owner.basis.x.z, owner.basis.x.x)
+			var flat := Transform2D(angle, Vector2(owner.position.x, owner.position.z) / SCALE)
+			var local: Vector2 = flat.affine_inverse() * pose.transform.origin
+			var in_cabin: bool = owner.get_meta("kind") == "car"
+			var origin: Vector3 = owner.transform * Vector3(local.x * SCALE * (0.7 if in_cabin else 1.0), _seat_height(owner.get_meta("kind")), local.y * SCALE)
+			return Transform3D(owner.basis * Basis(Vector3.UP, -angle_difference(angle, facing)), origin)
+	# Standing or walking on the ground (also a support such as a station platform).
+	var y: float = (0.14 if pose.support_kind == "station" else 0.04) + pose.height
+	return Transform3D(Basis(Vector3.UP, -facing), point(pose.transform.origin, y))
 
 
 ## Where a boat's root node stands, from its 2D pose (the same transform _sync_boats sets).

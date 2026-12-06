@@ -106,6 +106,7 @@ static func _preview(world, kind: String):
 	var probe
 	match kind:
 		"lamp": probe = Main.Lamp.new()
+		"snowman": probe = Main.Snowman.new()
 		"garden": probe = Main.Garden.new()
 		"playground": probe = Main.Playground.new()
 		_: probe = Main.RailFeature.new()
@@ -119,7 +120,7 @@ static func _preview(world, kind: String):
 ## Whether the game accepts a drop of the preview at `at`: the rules of the drop in main.gd, with the magnet when it is on.
 static func _drop_accepts(world, probe, at: Vector2, magnet: bool, grid: bool) -> bool:
 	probe.position = at
-	if probe.kind == "lamp": return probe.place_near(at, magnet, {}, grid)
+	if probe.kind in ["lamp", "snowman"]: return probe.place_near(at, magnet, {}, grid)
 	if probe.kind in ["garden", "playground"]:
 		if magnet: return Main.BuildingAids.solve_plot_magnet(world, probe, at, grid, world.grid_step, probe.rotation, {}).valid
 		return Main.BuildingAids.plot_placement_valid(world, probe) if grid else probe.can_place()
@@ -170,7 +171,7 @@ static func resolve_drop(world, op: Dictionary) -> void:
 ## shared categories come from play_ops.gd (strokes, erasing, environment, undo, saves), the rest here.
 class Generator:
 	extends RefCounted
-	const CATEGORIES := ["sidewalk_road", "sidewalk_ride", "stream_road", "walkway_aided", "place_magnet", "lamp_row", "hand_move", "walkway_add", "walkway_erase", "road_extend", "road_branch", "road_erase", "rail_extend", "rail_erase", "erase_character_place", "christmas", "music", "view_switch", "cancel_stroke", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "toggle_vehicle", "person", "animal"]
+	const CATEGORIES := ["sidewalk_road", "sidewalk_ride", "stream_road", "walkway_aided", "place_magnet", "lamp_row", "hand_move", "walkway_add", "walkway_erase", "road_extend", "road_branch", "road_erase", "rail_extend", "rail_erase", "erase_character_place", "snowman", "snowman_tap", "snowman_trash", "christmas", "music", "view_switch", "cancel_stroke", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "toggle_vehicle", "person", "animal"]
 	const MAGNET_PLACES := [Action.COTTAGE, Action.TOWNHOUSE, Action.GARDEN, Action.PLAYGROUND]
 	const KIND_OF := {Action.COTTAGE: "cottage", Action.TOWNHOUSE: "townhouse", Action.GARDEN: "garden", Action.PLAYGROUND: "playground"}
 	## Candidate spots recorded with a drop; the game takes the first one it accepts (see resolve_drop).
@@ -229,7 +230,7 @@ class Generator:
 	## A hand drag of a house, garden, playground or lamp. Its candidate spots are recorded with it; the game
 	## decides the drop when the operation runs (see resolve_drop).
 	func _drag_feature(world) -> Dictionary:
-		var movable: Array = world._features.filter(func(feature): return is_instance_valid(feature) and (feature.is_house() or feature.kind in ["lamp", "garden", "playground"]))
+		var movable: Array = world._features.filter(func(feature): return is_instance_valid(feature) and (feature.is_house() or feature.kind in ["lamp", "garden", "playground", "snowman"]))
 		if movable.is_empty(): return _ops._stroke(Action.HAND, [_ops._free_point(world)])
 		var feature = movable[_rng.randi_range(0, movable.size() - 1)]
 		var from: Vector2 = feature.position
@@ -296,6 +297,6 @@ class Generator:
 				return _drag_feature(world)
 			"rail_erase", "rail_extend", "road_extend", "road_branch", "road_erase":
 				return _ops._make(category, world)
-			"christmas", "music", "view_switch", "cancel_stroke", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "toggle_vehicle", "person", "animal", "erase_character_place", "walkway_add", "walkway_erase":
+			"christmas", "music", "view_switch", "cancel_stroke", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "toggle_vehicle", "person", "animal", "erase_character_place", "snowman", "snowman_tap", "snowman_trash", "walkway_add", "walkway_erase":
 				return _ops._make(category, world)
 		return {"input": "mouse"}

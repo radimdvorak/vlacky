@@ -111,7 +111,7 @@ func cancel() -> void:
 
 
 func _blocked() -> bool:
-	if house.kind in ["rocks", "playground", "lamp", "garden"]: return not house.can_place()
+	if house.kind in ["rocks", "playground", "lamp", "garden", "snowman"]: return not house.can_place()
 	return world._streams.footprint_wet(house, house.placement_footprint()) or world._roads.footprint_blocked(house, house.placement_footprint())
 
 

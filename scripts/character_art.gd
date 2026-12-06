@@ -1,7 +1,7 @@
 extends RefCounted
 ## Shared portraits for passengers in the world and in the character picker.
 
-const KINDS := ["", "person", "cat", "dog", "turtle", "deer", "rabbit"]
+const KINDS := ["", "person", "cat", "dog", "turtle", "deer", "rabbit", "snowman"]
 
 
 ## `christmas` puts a red cap with a white pom-pom on a person (animals stay as they are).
@@ -79,6 +79,25 @@ static func draw_character(canvas, kind: String, tint: Color, christmas := false
 			canvas.draw_circle(Vector2(9, -10), 1.5, Color("4d423b"))
 			canvas.draw_circle(Vector2(18, -3), 2, Color("604b3e"))
 			for spot in [Vector2(-6, 6), Vector2(0, 4), Vector2(2, 10)]: canvas.draw_circle(spot, 2, Color("f3ddbb"))
+		"snowman":
+			# Snowman Sněhošlápek: two short legs (so he can walk), a snow body and head, chestnut eyes,
+			# a carrot nose, a red scarf, a blue knitted cap with a red pom-pom and red mittens.
+			var snow := Color("f3f8fb")
+			for x in [-5.5, 5.5]: _box(canvas, Rect2(x - 3.6, 13, 7.2, 8.5), Color("6b4a33"), 3)
+			_ellipse(canvas, Vector2(0, 4), Vector2(12, 12), snow)
+			_ellipse(canvas, Vector2(0, 12), Vector2(10, 3.2), Color("d7e4ee"))
+			_ellipse(canvas, Vector2(0, -11), Vector2(10.2, 10.2), snow)
+			for x in [-13.5, 13.5]: canvas.draw_circle(Vector2(x, 2.5), 3.4, Color("d8453a"))
+			_ellipse(canvas, Vector2(0, -17), Vector2(10.6, 6.6), Color("3f7fc4"))
+			_box(canvas, Rect2(-10.3, -12.6, 20.6, 2.6), Color("f4f1ea"), 1)
+			canvas.draw_circle(Vector2(0, -25.4), 3.4, Color("d8453a"))
+			for side in [-1, 1]:
+				canvas.draw_circle(Vector2(4.2 * side, -9), 1.7, Color("8b4a26"))
+				canvas.draw_circle(Vector2(4.2 * side + 0.6, -9.6), 0.55, Color("fff6e6"))
+			canvas.draw_colored_polygon(PackedVector2Array([Vector2(0.6, -7.0), Vector2(0.6, -4.6), Vector2(9, -5.9)]), Color("f08a2c"))
+			canvas.draw_arc(Vector2(-1.6, -5.5), 2.3, 0.25, PI - 0.25, 8, Color("6b3b2a"), 1.1, true)
+			_box(canvas, Rect2(-9.8, -1.8, 19.6, 4.2), Color("d8453a"), 2)
+			_box(canvas, Rect2(4, 1, 4, 10), Color("d8453a"), 2)
 
 
 ## A red cap over the head (its dome covers the hair and stops above the eyes), with a

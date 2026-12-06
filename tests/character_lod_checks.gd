@@ -21,7 +21,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	world._begin_station_placement(Vector2(440, 400))
 	world._finish_station_placement()
 	var people: Array = []
-	for kind in ["person", "rabbit"]:
+	for kind in ["person", "rabbit", "snowman"]:
 		var item := Main.Cargo.new()
 		item.character_kind = kind
 		item.person_color = Color("cf825b")
@@ -46,11 +46,13 @@ static func run(tree: SceneTree, check: Callable) -> void:
 			var mesh: Mesh = model.get_child(0).mesh
 			sizes.append(_triangles(mesh))
 			check.call(model.get_child_count() == 1 and mesh.get_aabb().position.y >= -0.001, "%s LOD %d uses one merged mesh with feet on the same ground" % [item.character_kind, lod])
+			if item.character_kind == "snowman" and lod == 0: check.call(mesh.get_aabb().size.y >= 0.58 and mesh.get_aabb().size.y <= 0.65, "Snowman stands as tall as a person, cap included")
 		check.call(sizes[0] > sizes[1] and sizes[1] > sizes[2], item.character_kind + " has successively cheaper geometry")
 	check.call(JSON.stringify(Main.WorldStore.capture(world)) == saved, "Camera LOD never changes the saved passengers or railway")
 	var orange := view.model_lod.mesh("person", Color("cf825b"), 0)
 	check.call(orange.mesh == view.model_lod.mesh("person", Color("cf825b"), 0).mesh and orange.mesh != view.model_lod.mesh("person", Color("648fc0"), 0).mesh, "People share meshes by colour and preserve distinct clothes")
 	check.call(view.model_lod.mesh("rabbit", Color.RED, 0).mesh == view.model_lod.mesh("rabbit", Color.BLUE, 0).mesh, "Rabbits share their fixed coat across passenger colours")
+	check.call(view.model_lod.mesh("snowman", Color.RED, 0).mesh == view.model_lod.mesh("snowman", Color.BLUE, 0).mesh, "Snowmen share one fixed palette across passenger colours")
 	var person = people[0]
 	var model: Node3D = view.payloads[person.get_instance_id()]
 	person.place(world._station, Vector2(88, -52), false)

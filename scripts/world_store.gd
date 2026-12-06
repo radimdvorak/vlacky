@@ -19,6 +19,7 @@ const RoadCar := preload("res://scripts/road_car.gd")
 const BusStop := preload("res://scripts/bus_stop.gd")
 const BusTerminal := preload("res://scripts/bus_terminal.gd")
 const Lamp := preload("res://scripts/lamp.gd")
+const Snowman := preload("res://scripts/snowman.gd")
 const Garden := preload("res://scripts/garden.gd")
 const Playground := preload("res://scripts/playground.gd")
 const ParkingLot := preload("res://scripts/parking_lot.gd")
@@ -27,7 +28,7 @@ const Depot := preload("res://scripts/depot.gd")
 const RockCluster := preload("res://scripts/rock_cluster.gd")
 const Boat := preload("res://scripts/boat.gd")
 const Soundscape := preload("res://scripts/soundscape.gd")
-const VERSION := 39
+const VERSION := 40
 ## Passing pools (tůňky) a stream may hold; each is a centre point on the stream.
 const MAX_POOLS := 16
 const MAX_FILE_BYTES := 64 * 1024 * 1024
@@ -132,6 +133,7 @@ static func capture(world, include_landscape := true) -> Dictionary:
 		if feature.kind == "bridge": record["creates_water"] = feature.creates_water
 		if feature.kind == "depot": record["open"] = feature.door_open
 		if feature.kind == "rocks": record["variant"] = feature.variant
+		if feature.kind == "snowman": record["variant"] = feature.variant
 		if feature.kind in ["bus_stop", "bus_terminal", "pier"]: record["flag"] = feature.flag
 		if feature.kind == "playground": record["swing"] = [feature.swing_angle, feature.swing_speed]
 		if feature.kind == "playground": record["carousel"] = feature.carousel_angle
@@ -288,7 +290,7 @@ static func restore(world, data: Dictionary) -> void:
 		wagon.loose_offset = record.offset
 		world._loose_wagons.append(wagon)
 	for record in data.features:
-		var feature := Pier.new() if record.kind == "pier" else Garden.new() if record.kind == "garden" else Lamp.new() if record.kind == "lamp" else Playground.new() if record.kind == "playground" else RockCluster.new() if record.kind == "rocks" else (BusTerminal.new() if record.kind == "bus_terminal" else (BusStop.new() if record.kind == "bus_stop" else (FuelStation.new() if record.kind == "fuel" else (ParkingLot.new() if record.kind == "parking" else (Depot.new() if record.kind == "depot" else RailFeature.new())))))
+		var feature := Pier.new() if record.kind == "pier" else Garden.new() if record.kind == "garden" else Lamp.new() if record.kind == "lamp" else Snowman.new() if record.kind == "snowman" else Playground.new() if record.kind == "playground" else RockCluster.new() if record.kind == "rocks" else (BusTerminal.new() if record.kind == "bus_terminal" else (BusStop.new() if record.kind == "bus_stop" else (FuelStation.new() if record.kind == "fuel" else (ParkingLot.new() if record.kind == "parking" else (Depot.new() if record.kind == "depot" else RailFeature.new())))))
 		feature.kind = record.kind
 		feature.world = world
 		feature.position = _point(record.position)
@@ -299,6 +301,7 @@ static func restore(world, data: Dictionary) -> void:
 		feature.creates_water = record.get("creates_water", true)
 		if feature is Depot: feature.door_open = record.get("open", false)
 		if feature is RockCluster: feature.variant = int(record.variant)
+		if feature is Snowman: feature.variant = int(record.get("variant", 0))
 		if feature.kind in ["bus_stop", "bus_terminal", "pier"]: feature.flag = int(record.get("flag", -1))
 		if feature is Playground:
 			feature.swing_angle = record.swing[0]
@@ -655,6 +658,8 @@ static func _upgrade(data: Dictionary) -> Dictionary:
 		data["christmas"] = false
 	if data.get("version") == 38:
 		data.version = 39  # Music settings moved to audio.cfg; old music fields are ignored.
+	if data.get("version") == 39:
+		data.version = 40  # Snowmen are a new toy the child builds; the winter look is shown from the season.
 	return data
 
 
@@ -811,8 +816,9 @@ static func validate(data: Dictionary) -> bool:
 	var occupied: Dictionary = {}
 	for feature in data.features:
 		if not feature is Dictionary: return false
-		if feature.get("kind") not in ["animal", "crossing", "bridge", "tunnel", "bus_stop", "parking", "fuel", "depot", "rocks", "bus_terminal", "playground", "lamp", "garden", "pier"] and feature.get("kind") not in RailFeature.HouseArt.KINDS: return false
+		if feature.get("kind") not in ["animal", "crossing", "bridge", "tunnel", "bus_stop", "parking", "fuel", "depot", "rocks", "bus_terminal", "playground", "lamp", "garden", "pier", "snowman"] and feature.get("kind") not in RailFeature.HouseArt.KINDS: return false
 		if feature.kind == "rocks" and not _index(feature.get("variant"), 0, RockCluster.Art.GROUPS.size() - 1): return false
+		if feature.kind == "snowman" and not _index(feature.get("variant"), 0, Snowman.VARIANTS - 1): return false
 		if feature.has("flag") and not _number(feature.flag): return false
 		if feature.kind == "playground":
 			if not _vector(feature.get("swing")) or absf(feature.swing[0]) > 0.65 or absf(feature.swing[1]) > 4: return false

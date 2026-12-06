@@ -274,12 +274,12 @@ func _run() -> void:
 	legacy_people = Store._upgrade(legacy_people)
 	_check(Store.validate(legacy_people) and legacy_people.cargo[-1].character == "person" and legacy_people.cargo[-1].color == [0.2, 0.7, 0.3, 1.0] and legacy_people.cargo[0].character == "", "Version-seven saves migrate people and crates without changing clothing color")
 	var animals := expected.duplicate(true)
-	for kind in ["person", "cat", "dog", "turtle", "deer", "rabbit"]:
+	for kind in ["person", "cat", "dog", "turtle", "deer", "rabbit", "snowman"]:
 		animals.cargo.append({"parent": "ground", "position": [700, 140], "person": kind == "person", "character": kind, "color": [0.2, 0.7, 0.3, 1.0]})
 	var animal_path := _directory.path_join("characters.json")
 	_check(Store.save_world(animal_path, animals) == OK, "Animal passenger snapshot writes to isolated save directory")
 	var animal_reload := Store.load_world(animal_path)
-	_check(animal_reload.status == "loaded" and animal_reload.data.cargo.slice(-6).map(func(record): return record.character) == ["person", "cat", "dog", "turtle", "deer", "rabbit"], "Actual JSON round trip preserves all passenger species")
+	_check(animal_reload.status == "loaded" and animal_reload.data.cargo.slice(-7).map(func(record): return record.character) == ["person", "cat", "dog", "turtle", "deer", "rabbit", "snowman"], "Actual JSON round trip preserves all passenger species, Sněhošlápek included")
 	var old_rabbit := expected.duplicate(true)
 	old_rabbit.version = 8
 	old_rabbit.features.append({"kind": "animal", "position": [345, 230], "rotation": 0.0, "track": -1, "offset": 0.0, "length": 80.0})

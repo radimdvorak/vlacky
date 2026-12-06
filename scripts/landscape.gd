@@ -240,7 +240,7 @@ func _build_clearance_index() -> void:
 	for station in world._all_stations():
 		_areas.append({"inverse": station.global_transform.affine_inverse(), "bounds": station.bounds_rect()})
 	for feature in world._features:
-		if feature.kind == "lamp": _areas.append({"inverse": feature.global_transform.affine_inverse(), "bounds": feature.FOOT.grow(6)})
+		if feature.kind == "lamp" or feature.kind == "snowman": _areas.append({"inverse": feature.global_transform.affine_inverse(), "bounds": feature.FOOT.grow(6)})
 		if feature.kind in ["bus_stop", "parking", "fuel", "depot", "bus_terminal", "playground", "garden"]: _areas.append({"inverse": feature.global_transform.affine_inverse(), "bounds": feature.BOUNDS})
 		if feature.kind == "rocks": _areas.append({"inverse": feature.global_transform.affine_inverse(), "bounds": feature.placement_footprint()})
 		if feature.is_house(): _areas.append({"inverse": feature.global_transform.affine_inverse(), "bounds": feature.HouseArt.bounds(feature.kind)})

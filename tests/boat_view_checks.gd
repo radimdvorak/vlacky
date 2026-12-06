@@ -587,6 +587,12 @@ static func _stern_checks(t) -> void:
 	var rig_node: MeshInstance3D = model.get_meta("rig")
 	var pennant: MeshInstance3D = model.get_meta("service")
 	t._check((rig_node.layers & view.camera.cull_mask) == 0 and (pennant.layers & view.camera.cull_mask) == 0, "From inside the mast, sail and pennant do not stand in the middle of the view")
+	# Following a riding passenger keeps the hull as a bonnet, hides the passenger
+	# and keeps the mast and pennant out of the eye.
+	mode.set_mode(ViewMode.CAB, seat_passenger.get_instance_id())
+	var passenger_hidden: bool = view.payloads[seat_passenger.get_instance_id()].find_children("*", "VisualInstance3D", true, false).all(func(mesh): return (mesh.layers & view.camera.cull_mask) == 0)
+	t._check(mode._subject_is_figure() and passenger_hidden and (rig_node.layers & view.camera.cull_mask) == 0 and (pennant.layers & view.camera.cull_mask) == 0 and (hull.layers & view.camera.cull_mask) != 0, "A boat passenger's first person hides the passenger and rig but keeps the hull")
+	mode.set_mode(ViewMode.CAB, id)
 	boat.unseat(seat_passenger)
 	world._cargo.erase(seat_passenger)
 	seat_passenger.queue_free()

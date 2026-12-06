@@ -20,6 +20,13 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	var figure_output := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--figure-renders="): figure_output = arg.trim_prefix("--figure-renders=")
+	if not figure_output.is_empty():
+		await _figure_render_only(figure_output)
+		await _finish()
+		return
 	if "--garden-only" in OS.get_cmdline_user_args():
 		await preload("res://tests/garden_view_checks.gd").run(self)
 		await _finish()
@@ -38,6 +45,12 @@ func _run() -> void:
 		return
 	if "--christmas-only" in OS.get_cmdline_user_args():
 		await preload("res://tests/christmas_view_checks.gd").run(self)
+		await _finish()
+		return
+	if "--snowman-only" in OS.get_cmdline_user_args():
+		await preload("res://tests/snowman_checks.gd").view(self, _check)
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--snowman-renders="): await preload("res://tests/snowman_checks.gd").renders(self, arg.trim_prefix("--snowman-renders="))
 		await _finish()
 		return
 	if "--walkway-crossings-only" in OS.get_cmdline_user_args():
@@ -279,6 +292,7 @@ func _run() -> void:
 	await _lamp_lod_checks()
 	await _cab_picker_checks(view)
 	await _chase_and_turn_checks(view)
+	_figure_camera_checks(view)
 	_world._return_to_railway()
 	_check(not _world.in_3d(), "The target in a cab still returns to the map")
 	view.set_mode(ViewMode.CAB, locomotive)
@@ -331,6 +345,7 @@ func _run() -> void:
 	await preload("res://tests/boat_view_checks.gd").run(self)
 
 	await preload("res://tests/lamp_checks.gd").view(self, _check)
+	await preload("res://tests/snowman_checks.gd").view(self, _check)
 	await preload("res://tests/walkway_crossing_view_checks.gd").run(self)
 	await preload("res://tests/christmas_view_checks.gd").run(self)
 	await preload("res://tests/smoke_variants_checks.gd").run(self)
@@ -902,6 +917,340 @@ func _chase_bridge_checks(view: ViewMode) -> void:
 	view.reset_look()
 
 
+## Render-only path for the figure camera: three real pictures into a temp folder.
+func _figure_render_only(output: String) -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	var Action = Main.Toolbar.Action
+	_world._roads.replace([PackedVector2Array([Vector2(70, 620), Vector2(1210, 620)])])
+	_world._select_tool(Action.CAR)
+	_world._place_car(Vector2(430, 633))
+	_world._select_tool(Action.BUS)
+	_world._place_car(Vector2(900, 607))
+	_world._select_tool(Action.TRACK)
+	var loop := PackedVector2Array()
+	for i in 33: loop.append(Vector2(640, 360) + Vector2.from_angle(TAU * i / 32) * Vector2(360, 190))
+	_stroke(loop)
+	_world._select_tool(Action.TRAIN)
+	_tap(Vector2(1000, 360))
+	var walker := Main.Cargo.new()
+	walker.character_kind = "person"
+	walker.person_color = Color("648fc0")
+	_world._cargo_layer.add_child(walker)
+	_world._cargo.append(walker)
+	walker.position = Vector2(700, 680)
+	walker.set_wish("house")
+	var cat := Main.Cargo.new()
+	cat.character_kind = "cat"
+	_world._cargo_layer.add_child(cat)
+	_world._cargo.append(cat)
+	cat.position = Vector2(620, 680)
+	var bus = _world._cars.filter(func(car): return car.kind == "bus")[0]
+	bus.stopped = true
+	var rider := Main.Cargo.new()
+	rider.character_kind = "person"
+	rider.person_color = Color("c06464")
+	_world._cargo_layer.add_child(rider)
+	rider.place(bus.seats[0], Vector2.ZERO, false)
+	bus.seats[0].load_item = rider
+	_world._cargo.append(rider)
+	_world._toolbar.activate(Action.VIEW_3D)
+	await _settle()
+	var view: ViewMode = _world.view_mode
+	view.view.model_lod_enabled = true
+	view.view.sync()
+	_check(view.view.model_lod_enabled, "The figure camera render uses the real LOD models")
+	DirAccess.make_dir_recursive_absolute(output)
+	_world.set_chase_camera(true)
+	view.set_mode(ViewMode.CAB, walker.get_instance_id())
+	view._snap = true
+	view._update_camera(0)
+	for i in 6: await process_frame
+	await RenderingServer.frame_post_draw
+	_check(root.get_texture().get_image().save_png(output.path_join("figure-camera-third.png")) == OK, "Saved the third-person figure render")
+	_world.set_chase_camera(false)
+	view.set_mode(ViewMode.CAB, walker.get_instance_id())
+	view._snap = true
+	view._update_camera(0)
+	for i in 6: await process_frame
+	await RenderingServer.frame_post_draw
+	_check(root.get_texture().get_image().save_png(output.path_join("figure-camera-first.png")) == OK, "Saved the first-person figure render")
+	view.set_mode(ViewMode.LANDSCAPE)
+	view._refresh_cab_picker()
+	view._cab_picker.open()
+	for i in 3: await process_frame
+	await RenderingServer.frame_post_draw
+	_check(root.get_texture().get_image().save_png(output.path_join("figure-camera-picker.png")) == OK, "Saved the vehicle and figure picker render")
+	_world.set_chase_camera(true)
+	print("Figure camera renders: ", output)
+
+
+func _figure_camera_checks(view: ViewMode) -> void:
+	var world = _world
+	world.set_simulation_paused(false)
+	view.set_mode(ViewMode.LANDSCAPE)
+	world.set_chase_camera(false)
+
+	# Three figures: a standing person, a cat and a passenger riding the bus.
+	var walker := Main.Cargo.new()
+	walker.character_kind = "person"
+	walker.person_color = Color("648fc0")
+	world._cargo_layer.add_child(walker)
+	world._cargo.append(walker)
+	walker.position = Vector2(760, 700)
+	walker.set_wish("house")
+	var cat := Main.Cargo.new()
+	cat.character_kind = "cat"
+	world._cargo_layer.add_child(cat)
+	world._cargo.append(cat)
+	cat.position = Vector2(700, 700)
+	var bus = world._cars.filter(func(car): return car.kind == "bus")[0]
+	bus.stopped = true
+	var seat = bus.seats.filter(func(candidate): return candidate.load_item == null)[0]
+	var rider := Main.Cargo.new()
+	rider.character_kind = "person"
+	rider.person_color = Color("c06464")
+	world._cargo_layer.add_child(rider)
+	rider.place(seat, Vector2.ZERO, false)
+	seat.load_item = rider
+	world._cargo.append(rider)
+	var wagon = null
+	for car in world._trains[0].cars:
+		if car.load_item == null: wagon = car
+	_check(wagon != null, "The fixture has an empty wagon for a riding figure")
+	if wagon == null:
+		wagon = world._trains[0].cars[-1]
+	var train_rider := Main.Cargo.new()
+	train_rider.character_kind = "rabbit"
+	world._cargo_layer.add_child(train_rider)
+	train_rider.place(wagon, Vector2.ZERO, false)
+	wagon.load_item = train_rider
+	world._cargo.append(train_rider)
+	view.view.sync()
+	view._refresh_cab_picker()
+	var walker_id := walker.get_instance_id()
+	var cat_id := cat.get_instance_id()
+	var rider_id := rider.get_instance_id()
+	var train_rider_id := train_rider.get_instance_id()
+
+	# The picker lists figures after vehicles and boats, with a portrait and the current preview.
+	var order: Array = view._cab_picker._buttons.keys()
+	var last_vehicle := -1
+	var first_figure := order.size()
+	for i in order.size():
+		var kind: String = view._cab_picker._buttons[order[i]].vehicle_kind
+		if kind in ViewMode.VEHICLE_KINDS: last_vehicle = i
+		elif first_figure == order.size(): first_figure = i
+	var picker_ok: bool = view._cab_picker._buttons.has(walker_id) and view._cab_picker._buttons.has(cat_id) and view._cab_picker._buttons.has(rider_id)
+	picker_ok = picker_ok and view._cab_picker._buttons[walker_id].is_figure and view._cab_picker._buttons[walker_id].tooltip_text == "Postavička"
+	picker_ok = picker_ok and view._cab_picker._buttons[cat_id].is_figure and view._cab_picker._buttons[cat_id].tooltip_text == "Kočka"
+	picker_ok = picker_ok and view._cab_picker._buttons[rider_id].is_figure
+	_check(picker_ok and first_figure > last_vehicle and view._cab_picker._buttons[walker_id].vehicle_color == walker.person_color, "Picker offers standing and riding figures after the vehicles, with portraits and names")
+	view._select_cab(walker_id)
+	_check(view.mode == ViewMode.CAB and view.subject_id == walker_id and view._cab_picker._selector.vehicle_kind == "person" and view._cab_picker._selector.is_figure, "The chosen figure is previewed as its portrait")
+	view.set_mode(ViewMode.LANDSCAPE)
+	view.figure_move.select(walker_id)
+	view._cab_button.pressed.emit()
+	_check(view.mode == ViewMode.CAB and view.subject_id == walker_id and view.figure_move.selected == 0, "The bottom button follows the figure picked in the landscape")
+	view.set_mode(ViewMode.LANDSCAPE)
+
+	# A tap on the figure still picks it for moving; the same selection opens its camera.
+	view._focus = ViewMode.View.point(walker.position)
+	view._distance = 8.0
+	view._yaw = 0.0
+	view._snap = true
+	view._update_camera(0)
+	view.view.sync()
+	var model: Node3D = view.view.payloads.get(walker_id)
+	var at: Vector2 = view.view.camera.unproject_position(model.global_position + Vector3(0, 0.3, 0))
+	view._pick_cab(view.container.position + at * view.container.scale)
+	_check(view.mode == ViewMode.LANDSCAPE and view.figure_move.selected == walker_id, "A tap in the landscape still picks the figure for moving")
+	view._cab_button.pressed.emit()
+	_check(view.mode == ViewMode.CAB and view.subject_id == walker_id, "The picked figure can then be followed from the bottom button")
+
+	# Third person: close and low behind the figure, looking at it, with smooth look-around.
+	world.set_chase_camera(true)
+	view.set_mode(ViewMode.CAB, walker_id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(walker_id))
+	var pose = view.view.pose_for(walker_id)
+	var frame: Transform3D = view.view.figure_frame(pose)
+	var camera_position: Vector3 = view.view.camera.position
+	var behind: Vector3 = camera_position - frame.origin
+	_check(_finite_transform(view.view.camera.transform) and behind.y > 0.5 and behind.y < 1.0 and Vector3(behind.x, 0, behind.z).length() > 1.2 and Vector3(behind.x, 0, behind.z).length() < 1.7 and behind.dot(frame.basis.x) < -1.0, "Third person stands close, low and behind the figure")
+	_check(view.view.camera.is_position_in_frustum(frame.origin + Vector3.UP * ViewMode.FIGURE_CHASE_AIM_HEIGHT), "The figure stays in the third-person picture")
+	var look_yaw: float = view._look_yaw
+	view._turn(Vector2(60, 0))
+	_check(view._look_yaw != look_yaw and view.view.camera.position != camera_position, "Dragging behind a figure looks around it")
+	view.reset_look()
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(walker_id))
+	_check(is_zero_approx(view._look_yaw) and is_zero_approx(view._look_pitch), "The look reset returns behind the figure")
+	view._refresh_cab_picker()
+	_check(view._chase_button.visible and view._look_reset.visible and not view._turn_button.visible and not view._slower_button.visible and not view._faster_button.visible and not view._auto_button.visible and not view._cab_picker.has_drive(), "A figure keeps the camera and look-reset buttons and hides the driving controls")
+	_check(view._chase_button.tooltip_text == "Pohled postavičky", "The camera button leads from behind the figure to its eyes")
+
+	# First person: eyes at the kind's height, own visuals and thought bubble hidden.
+	world.set_chase_camera(false)
+	view.set_mode(ViewMode.CAB, walker_id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(walker_id))
+	pose = view.view.pose_for(walker_id)
+	frame = view.view.figure_frame(pose)
+	var eye: Vector3 = frame.origin + Vector3.UP * ViewMode.FIGURE_EYE_HEIGHT["person"]
+	_check(_finite_transform(view.view.camera.transform) and view.view.camera.position.distance_to(eye) < 0.001, "First person sits at a person's eye height")
+	_check((-view.view.camera.basis.z).dot(frame.basis.x) > 0.99, "First person looks where the figure faces")
+	var visuals: Array = view.view.payloads[walker_id].find_children("*", "VisualInstance3D", true, false)
+	_check(not visuals.is_empty() and visuals.all(func(mesh): return mesh.layers == 2), "First person hides every part of the figure")
+	var bubble: Sprite3D = null
+	for mesh in visuals:
+		if mesh.get_meta("wish_bubble", false): bubble = mesh
+	_check(bubble != null and bubble.layers == 2 and view.view.payloads[cat_id].find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 1), "The thought bubble hides with the figure; other figures stay drawn")
+	world.set_chase_camera(true)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(walker_id))
+	_check(view.view.payloads[walker_id].find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 1) and bubble.layers == 1, "Third person shows the figure and its bubble again")
+
+	# Kind-specific eyes and a standing figure with NAN heading never leak NAN.
+	world.set_chase_camera(false)
+	view.set_mode(ViewMode.CAB, cat_id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(cat_id))
+	var cat_frame: Transform3D = view.view.figure_frame(view.view.pose_for(cat_id))
+	_check(view.view.camera.position.distance_to(cat_frame.origin + Vector3.UP * 0.30) < 0.001, "A cat's eye sits lower than a person's")
+	view.set_mode(ViewMode.CAB, walker_id)
+	pose = view.view.pose_for(walker_id)
+	var nan_heading: bool = is_nan(pose.heading)
+	view._snap = true
+	view._update_camera(0, pose)
+	_check(nan_heading and _finite_transform(view.view.camera.transform) and _finite_transform(view.view.figure_frame(pose)), "A standing figure without a walk heading keeps a finite camera")
+
+	# The step hop animates only the model, never the camera.
+	var still_frame: Transform3D = view.view.figure_frame(pose)
+	view._snap = true
+	view._update_camera(0, pose)
+	var still_camera: Transform3D = view.view.camera.transform
+	pose.hop = 0.16
+	view._snap = true
+	view._update_camera(0, pose)
+	_check(view.view.figure_frame(pose).is_equal_approx(still_frame) and view.view.camera.transform.is_equal_approx(still_camera), "The tap hop never moves the first-person camera")
+	world.set_chase_camera(true)
+	view._snap = true
+	view._update_camera(0, pose)
+	var chase_camera: Transform3D = view.view.camera.transform
+	pose.hop = 0.0
+	view._snap = true
+	view._update_camera(0, pose)
+	_check(view.view.camera.transform.is_equal_approx(chase_camera), "The tap hop never shakes the third-person camera")
+
+	# Walking keeps a finite heading and a steady camera; a turn swings smoothly.
+	walker.walk_to(walker.position + Vector2(80, 0), 10.0)
+	walker._walk_progress = 0.25
+	walker._last_bob = Main.Cargo.WALK_BOB
+	walker._walk_heading = 0.0
+	view.view.sync()
+	pose = view.view.pose_for(walker_id)
+	view._snap = true
+	view._update_camera(0, pose)
+	_check(pose.moving and not is_nan(pose.heading) and pose.hop > 0.0 and _finite_transform(view.view.camera.transform), "A walking figure reports its heading and a finite camera")
+	var walking_frame: Transform3D = view.view.figure_frame(pose)
+	_check(walking_frame.origin.y == still_frame.origin.y, "The walking step does not lift the camera frame")
+	view.chase_turn_rate = 3.0
+	view._snap = true
+	view._update_camera(1.0 / 60.0)
+	var before: Vector3 = -view.view.camera.basis.z
+	walker._walk_heading = PI * 0.8
+	view.view.sync()
+	view._update_camera(1.0 / 60.0)
+	var first: Vector3 = -view.view.camera.basis.z
+	for i in 120: view._update_camera(1.0 / 60.0)
+	var settled: Vector3 = -view.view.camera.basis.z
+	var turned: Vector3 = view.view.figure_frame(view.view.pose_for(walker_id)).basis.x
+	_check(first.dot(before) > 0.9 and settled.dot(before) < 0.0 and settled.dot(turned) > 0.9, "The figure's chase camera swings round gradually, then settles behind it")
+	walker.place(world._cargo_layer, walker.position, false)
+
+	# Riding: the frame sits on the real seat and follows the vehicle.
+	world.set_chase_camera(true)
+	view.set_mode(ViewMode.CAB, rider_id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(rider_id))
+	var bus_frame: Transform3D = view.view.figure_frame(view.view.pose_for(rider_id))
+	var bus_model: Node3D = view.view.models.get(bus.get_instance_id())
+	var on_bus: Vector3 = bus_model.transform.affine_inverse() * bus_frame.origin
+	_check(on_bus.y > 0.3 and on_bus.y < 0.5 and absf(on_bus.z) < 0.2, "A riding figure's camera frame sits on its bus seat")
+	var bus_camera: Vector3 = view.view.camera.position
+	var bus_origin: Vector3 = bus_frame.origin
+	var bus_position: Vector2 = bus.position
+	bus.position += Vector2(10, 0)
+	view.view.sync()
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(rider_id))
+	_check(view.view.figure_frame(view.view.pose_for(rider_id)).origin.distance_to(bus_origin + Vector3(10 * ViewMode.View.SCALE, 0, 0)) < 0.01 and view.view.camera.position.distance_to(bus_camera + Vector3(10 * ViewMode.View.SCALE, 0, 0)) < 0.01, "The camera follows a figure riding a moving bus")
+	bus.position = bus_position
+	view.view.sync()
+	world.set_chase_camera(false)
+	view.set_mode(ViewMode.CAB, rider_id)
+	var bus_visuals: Array = bus_model.find_children("*", "VisualInstance3D", true, false)
+	_check(bus_visuals.all(func(mesh): return mesh.layers == 2) and view.view.payloads[rider_id].find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2), "First person inside a bus hides the rider and the bus body")
+
+	# A car seat uses the same frame with tighter cabin offsets and a lower seat.
+	world.set_chase_camera(true)
+	world._select_tool(Main.Toolbar.Action.CAR)
+	world._place_car(Vector2(300, 633))
+	var car = world._cars[-1]
+	car.stopped = true
+	var car_seat = car.seats[0]
+	var car_rider := Main.Cargo.new()
+	car_rider.character_kind = "person"
+	world._cargo_layer.add_child(car_rider)
+	car_rider.place(car_seat, Vector2.ZERO, false)
+	car_seat.load_item = car_rider
+	world._cargo.append(car_rider)
+	var car_rider_id := car_rider.get_instance_id()
+	view.view.sync()
+	view.set_mode(ViewMode.CAB, car_rider_id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(car_rider_id))
+	var car_model: Node3D = view.view.models.get(car.get_instance_id())
+	var on_car: Vector3 = car_model.transform.affine_inverse() * view.view.figure_frame(view.view.pose_for(car_rider_id)).origin
+	_check(on_car.y > 0.09 and on_car.y < 0.12 and absf(on_car.z) < 0.2 and absf(on_car.x) > 0.02, "A passenger in a car follows its real seat height and cabin offset")
+	world.set_chase_camera(false)
+	view.set_mode(ViewMode.CAB, car_rider_id)
+	_check(car_model.find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2) and view.view.payloads[car_rider_id].find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2), "First person inside a car hides the rider and the car body")
+
+	world.set_chase_camera(true)
+	view.set_mode(ViewMode.CAB, train_rider_id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(train_rider_id))
+	var wagon_model: Node3D = view.view.models.get(wagon.get_instance_id())
+	var on_wagon: Vector3 = wagon_model.transform.affine_inverse() * view.view.figure_frame(view.view.pose_for(train_rider_id)).origin
+	_check(on_wagon.y > 0.55 and on_wagon.y < 0.7, "A passenger in a wagon follows its real seat height")
+
+	# The figure goes home: its pose and picker choice disappear, the view returns to the landscape.
+	view.set_mode(ViewMode.CAB, walker_id)
+	walker.play_slot = Main.Cargo.HOME
+	view.view.sync()
+	view._refresh_cab_picker()
+	_check(view.view.pose_for(walker_id) == null and not view._cab_picker._buttons.has(walker_id), "A figure inside its home leaves the pose list and the picker")
+	view._update_camera(0)
+	_check(view.mode == ViewMode.LANDSCAPE and _finite_transform(view.view.camera.transform), "A followed figure entering its home returns the camera smoothly to the landscape")
+
+	# Clean up the fixtures, keeping the earlier walker from the cache checks.
+	if seat.load_item == rider: seat.load_item = null
+	if wagon.load_item == train_rider: wagon.load_item = null
+	if car_seat.load_item == car_rider: car_seat.load_item = null
+	for item in [walker, cat, rider, train_rider, car_rider]:
+		world._cargo.erase(item)
+		if is_instance_valid(item):
+			if item.get_parent() != null: item.get_parent().remove_child(item)
+			item.queue_free()
+	world._cars.erase(car)
+	car.queue_free()
+	view.set_mode(ViewMode.LANDSCAPE)
+	view.view.sync()
+	# Leave the cab as the rest of the suite expects before it opens the map.
+	view.set_mode(ViewMode.CAB, world._trains[0].cars[0].get_instance_id())
+
+
 func _cab_picker_checks(view: ViewMode) -> void:
 	var picker = view._cab_picker
 	var head: int = _world._trains[0].cars[0].get_instance_id()
@@ -914,7 +1263,12 @@ func _cab_picker_checks(view: ViewMode) -> void:
 	await process_frame
 	await process_frame
 	_check(picker.opened and view.subject_id == head and not _world.simulation_paused, "A touch opens vehicle pictures directly in the cab without pausing traffic")
-	_check(picker._buttons.size() == 3 and picker._buttons[car_id].vehicle_color == car.color and picker._buttons[bus_id].vehicle_kind == "bus" and picker._buttons[head].chosen, "Picker shows real colours, vehicle types and the current cab, excluding wagons")
+	var figures: Array = _world.world_state.read_payloads().filter(func(pose): return pose.kind != "crate" and not pose.kind in ["car", "bus", "locomotive", "wagon", "boat"])
+	var figure_ok := false
+	if not figures.is_empty():
+		var figure = figures[0]
+		figure_ok = picker._buttons.has(figure.id) and picker._buttons[figure.id].vehicle_kind == figure.kind and picker._buttons[figure.id].is_figure and picker._buttons[figure.id].tooltip_text == "Postavička"
+	_check(figure_ok and picker._buttons.size() == 3 + figures.size() and picker._buttons[car_id].vehicle_color == car.color and picker._buttons[bus_id].vehicle_kind == "bus" and picker._buttons[head].chosen, "Picker shows real colours, vehicle types, the current cab and figures, excluding wagons")
 	var buttons: Array = picker._buttons.values().map(func(button): return button.get_instance_id())
 	_world._traffic.step(0.25)
 	view._process(0.3)
@@ -1194,6 +1548,11 @@ func _check(condition: bool, label: String) -> void:
 	if not condition:
 		_failures += 1
 		push_error(label)
+
+
+func _finite_transform(transform: Transform3D) -> bool:
+	var basis := transform.basis
+	return is_finite(transform.origin.x) and is_finite(transform.origin.y) and is_finite(transform.origin.z) and is_finite(basis.x.x) and is_finite(basis.x.y) and is_finite(basis.x.z) and is_finite(basis.y.x) and is_finite(basis.y.y) and is_finite(basis.y.z) and is_finite(basis.z.x) and is_finite(basis.z.y) and is_finite(basis.z.z)
 
 
 func _mouse(button: MouseButton, pressed: bool, pos := Vector2.ZERO) -> void:

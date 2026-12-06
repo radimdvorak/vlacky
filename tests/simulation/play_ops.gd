@@ -8,14 +8,14 @@ const RoadSidewalks := preload("res://scripts/road_sidewalks.gd")
 const Action := Main.Toolbar.Action
 ## Candidate strokes tried for a ride along a road: the first that would really add a footpath is taken.
 const RIDE_CANDIDATES := 12
-const CATEGORIES := ["rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "junction_sign", "toggle_switch", "toggle_vehicle", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "TUNNEL", "BRIDGE", "CROSSING", "DEPOT", "SMALL_STATION", "TRAIN", "wagon", "STREAM", "POND", "water_erase", "person", "animal", "boat", "pier", "erase_character_place", "FOREST", "FIELD", "MEADOW", "ROCKS", "PARKING", "FUEL", "BUS_TERMINAL", "forest_road", "TOWNHOUSE", "FARM", "sidewalk_road", "sidewalk_ride", "lamp_row", "hand_move", "christmas", "music", "view_switch", "cancel_stroke"]
+const CATEGORIES := ["rail_extend", "road_extend", "road_branch", "rail_erase", "road_erase", "walkway_add", "walkway_erase", "place_feature", "snowman", "snowman_tap", "snowman_trash", "junction_sign", "toggle_switch", "toggle_vehicle", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "TUNNEL", "BRIDGE", "CROSSING", "DEPOT", "SMALL_STATION", "TRAIN", "wagon", "STREAM", "POND", "water_erase", "person", "animal", "boat", "pier", "erase_character_place", "FOREST", "FIELD", "MEADOW", "ROCKS", "PARKING", "FUEL", "BUS_TERMINAL", "forest_road", "TOWNHOUSE", "FARM", "sidewalk_road", "sidewalk_ride", "lamp_row", "hand_move", "christmas", "music", "view_switch", "cancel_stroke"]
 const RAIL_FEATURES := {"TUNNEL": Action.TUNNEL, "BRIDGE": Action.BRIDGE, "CROSSING": Action.CROSSING, "DEPOT": Action.DEPOT, "SMALL_STATION": Action.SMALL_STATION}
 const TERRAIN := {"FOREST": Action.FOREST, "FIELD": Action.FIELD, "MEADOW": Action.MEADOW}
 const ROAD_PLACES := {"PARKING": Action.PARKING, "FUEL": Action.FUEL, "BUS_TERMINAL": Action.BUS_TERMINAL}
 ## Construction categories reuse the building generator's proven patterns.
 const CONSTRUCTION := {"rail_extend": "rail_extend", "road_extend": "road_extend", "road_branch": "road_t", "rail_erase": "rail_erase", "road_erase": "road_erase"}
 const TOOLS := {"rail": Action.TRACK, "road": Action.ROAD, "rail_erase": Action.ERASE, "road_erase": Action.ROAD_ERASE}
-const PLACES := {"COTTAGE": Action.COTTAGE, "PLAYGROUND": Action.PLAYGROUND, "GARDEN": Action.GARDEN, "LAMP": Action.LAMP, "STATION": Action.STATION}
+const PLACES := {"COTTAGE": Action.COTTAGE, "PLAYGROUND": Action.PLAYGROUND, "GARDEN": Action.GARDEN, "LAMP": Action.LAMP, "STATION": Action.STATION, "SNOWMAN": Action.SNOWMAN}
 const SIGNS := {"SIGN_MAIN": Action.SIGN_MAIN, "SIGN_STOP": Action.SIGN_STOP, "SIGN_ERASE": Action.SIGN_ERASE}
 const SEASONS := {"SPRING": Action.SPRING, "SUMMER": Action.SUMMER, "AUTUMN": Action.AUTUMN, "WINTER": Action.WINTER}
 const ENVIRONMENT := {
@@ -84,7 +84,41 @@ func _make(category: String, world) -> Dictionary:
 			return _stroke(Action.STREAM_ERASE, [point - Vector2(40, 40), point + Vector2(40, 40)])
 		"boat": return _stroke(Action.BOAT, [_boat_point(world)])
 		"pier": return _stroke(Action.PIER, [_pier_point(world)])
-		"person": return _stroke(Action.PERSON, [_free_point(world)])
+		"person":
+			# Sněhošlápek is a winter passenger: outside winter only the usual people are offered.
+			var people := {"PERSON": Action.PERSON}
+			if world._season == "winter": people["SNOWMAN_CHARACTER"] = Action.SNOWMAN_CHARACTER
+			var person_label: String = people.keys()[_rng.randi_range(0, people.size() - 1)]
+			return _named("person", person_label, people[person_label], [_free_point(world)])
+		"snowman":
+			# A snowman is offered in the places menu in winter only. Outside winter this step first
+			# brings winter with a real tap, so the next visit can build through the menu.
+			if world._season != "winter":
+				return {"op": "season_change", "action": Action.WINTER, "label": "WINTER", "input": _input()}
+			var snowman_place := _stroke(Action.SNOWMAN, [_snowman_point(world)])
+			snowman_place["label"] = "SNOWMAN"
+			return snowman_place
+		"snowman_tap":
+			# A tap on a standing snowman leans it and rings its soft chime; it must not carry it.
+			var snowmen := _standing_snowmen(world)
+			if snowmen.is_empty(): return {"input": _input()}
+			var tapped = snowmen[_rng.randi_range(0, snowmen.size() - 1)]
+			var tap_point := _clear_snowman_point(world, tapped)
+			if tap_point == Vector2.INF: return {"input": _input()}
+			var tap := _stroke(Action.HAND, [tap_point])
+			tap["label"] = "SNOWMAN"
+			tap["eligible"] = true
+			return tap
+		"snowman_trash":
+			# The Hand carries a snowman into the trash, like a lamp; one undo step brings it back.
+			var snowmen := _standing_snowmen(world)
+			if snowmen.is_empty(): return {"input": _input()}
+			var trashed = snowmen[_rng.randi_range(0, snowmen.size() - 1)]
+			if not snowman_tap_clear(world, trashed.position, trashed): return {"input": _input()}
+			var drag := _stroke(Action.HAND, [trashed.position, trashed.position])
+			drag["label"] = "SNOWMAN"
+			drag["eligible"] = true
+			return drag
 		"animal":
 			var animals := {"CAT": Action.CAT, "DOG": Action.DOG, "TURTLE": Action.TURTLE, "DEER": Action.DEER, "ANIMAL": Action.ANIMAL}
 			var label: String = animals.keys()[_rng.randi_range(0, animals.size() - 1)]
@@ -134,7 +168,9 @@ func _make(category: String, world) -> Dictionary:
 			var on := _rng.randf() > 0.5
 			return {"op": category, "action": Action.MUSIC_ON if on else Action.MUSIC_OFF, "label": "ON" if on else "OFF", "input": _input()}
 		"view_switch":
-			return {"op": category, "action": Action.VIEW_3D, "label": "3D", "input": _input()}
+			# Now and then the 3D step follows an outdoor figure from behind and from its eyes.
+			var follow := _rng.randf() > 0.35
+			return {"op": category, "action": Action.VIEW_3D, "label": "3D", "input": _input(), "follow": follow}
 		"cancel_stroke":
 			# Escape or a second finger ends the drawing halfway; the stroke must leave nothing behind.
 			var cancelled := _road_stroke(world) if _rng.randf() > 0.5 else _stroke(Action.WALKWAY, _row_points(world))
@@ -154,9 +190,13 @@ func _make(category: String, world) -> Dictionary:
 		"walkway_erase":
 			return _walkway_erase(world)
 		"place_feature":
-			var place_label: String = PLACES.keys()[_rng.randi_range(0, PLACES.size() - 1)]
+			# The snowman is a winter-only place: outside winter it is not in the menu to pick.
+			var labels: Array = PLACES.keys()
+			if world._season != "winter": labels.erase("SNOWMAN")
+			var place_label: String = labels[_rng.randi_range(0, labels.size() - 1)]
 			var spot := _free_point(world)
 			if place_label == "STATION": spot = _station_point(world)
+			elif place_label == "SNOWMAN": spot = _snowman_point(world)
 			var placed := _stroke(PLACES[place_label], [spot])
 			placed["label"] = place_label
 			return placed
@@ -472,9 +512,9 @@ func _row_points(world, anchor := Vector2.INF) -> Array:
 	return points
 
 
-## Hand drag of an existing house, garden, playground or lamp to a spot 90 to 180 px away.
+## Hand drag of an existing house, garden, playground, lamp or snowman to a spot 90 to 180 px away.
 func _hand_move(world) -> Dictionary:
-	var movable: Array = world._features.filter(func(feature): return is_instance_valid(feature) and (feature.is_house() or feature.kind in ["lamp", "garden", "playground"]))
+	var movable: Array = world._features.filter(func(feature): return is_instance_valid(feature) and (feature.is_house() or feature.kind in ["lamp", "garden", "playground", "snowman"]))
 	if movable.is_empty(): return _stroke(Action.HAND, [_free_point(world)])
 	var feature = movable[_rng.randi_range(0, movable.size() - 1)]
 	var from: Vector2 = feature.position
@@ -483,3 +523,54 @@ func _hand_move(world) -> Dictionary:
 	op["op"] = "hand_move"
 	op["label"] = feature.kind
 	return op
+
+
+## Standing snowmen of a winter world, the only ones a tap or the trash can reach.
+func _standing_snowmen(world) -> Array:
+	if world._season != "winter": return []
+	return world._features.filter(func(feature): return is_instance_valid(feature) and feature.kind == "snowman" and feature.has_snowman())
+
+
+## A point of a snowman the game's own pick order leaves to the feature: the body first, then
+## a little higher and lower, because a passing train or a standing passenger can take the tap.
+func _clear_snowman_point(world, snowman) -> Vector2:
+	for offset in [Vector2(0, -12), Vector2(0, 6), Vector2(0, 18), Vector2(-10, 0), Vector2(10, 0), Vector2(0, 30)]:
+		var point: Vector2 = snowman.position + offset
+		if snowman_tap_clear(world, point, snowman): return point
+	return Vector2.INF
+
+
+## Whether a tap at `point` reaches `snowman` instead of a train, a car, a passenger, a station, a
+## switch or a rotation handle, which the game checks before a feature on the map.
+static func snowman_tap_clear(world, point: Vector2, snowman) -> bool:
+	if world._toolbar != null and world._toolbar.picker_open(): return false
+	if world._house_rotation.hit_test(point): return false
+	for junction in world._switches:
+		if junction.area_hit(point, world._screen_radius(26.0), true) and world._train_at(point) == null: return false
+	if world._train_at(point) != null or world._road_car_at(point) != null: return false
+	if world._cargo_at(point) != null: return false
+	for station in world._all_stations():
+		if station.hit_test(point): return false
+	return world._feature_at(point) == snowman
+
+
+## A spot the game accepts for a snowman, asked of the same placement rules as a real tap.
+## The open-ground ring is a fallback for worlds where random points keep landing near a rail.
+func _snowman_point(world) -> Vector2:
+	var probe = Main.Snowman.new()
+	probe.world = world
+	for _try in 80:
+		var candidate := _free_point(world)
+		probe.position = candidate
+		if probe.can_place() and world._cargo_at(candidate) == null:
+			probe.free()
+			return candidate
+	for radius in [250.0, 400.0, 600.0, 800.0]:
+		for step in 12:
+			var candidate: Vector2 = world._camera.position + Vector2.from_angle(TAU * step / 12.0) * radius
+			probe.position = candidate
+			if probe.can_place() and world._cargo_at(candidate) == null:
+				probe.free()
+				return candidate
+	probe.free()
+	return _free_point(world)

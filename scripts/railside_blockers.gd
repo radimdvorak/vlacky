@@ -51,7 +51,7 @@ func _init(geometry) -> void:
 			"fuel": _area(feature.transform, Rect2(-96, -24, 232, 78))
 			"bus_terminal": _area(feature.transform, preload("res://scripts/bus_terminal_art.gd").BOUNDS)
 			"playground": _area(feature.transform, preload("res://scripts/view3d/playground.gd").Art.FOOTPRINT)
-			"lamp": _area(feature.transform, Rect2(-12, -12, 24, 24))
+			"lamp", "snowman": _area(feature.transform, Rect2(-12, -12, 24, 24))
 			"garden": _area(feature.transform, preload("res://scripts/view3d/garden.gd").Art.FOOTPRINT)
 			"rocks": _area(feature.transform, preload("res://scripts/rock_art.gd").FOOTPRINT)
 			"crossing":

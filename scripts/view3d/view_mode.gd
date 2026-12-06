@@ -100,6 +100,15 @@ var _bird_button: Button
 var _cab_button: Button
 const CHASE_DISTANCE := {"car": 2.1, "bus": 3.2, "locomotive": 4.4, "boat": 2.3}
 const CHASE_HEIGHT := {"car": 0.5, "bus": 0.9, "locomotive": 1.1, "boat": 0.85}
+## A figure is smaller than a vehicle: the camera stands closer and lower behind it.
+const FIGURE_CHASE_DISTANCE := 1.4
+const FIGURE_CHASE_HEIGHT := 0.65
+const FIGURE_CHASE_AIM_HEIGHT := 0.32
+## Eye height above a figure's feet, by kind.
+const FIGURE_EYE_HEIGHT := {"person": 0.46, "rabbit": 0.38, "deer": 0.38, "cat": 0.30, "dog": 0.30, "turtle": 0.20}
+const FIGURE_EYE_DEFAULT := 0.44
+## Kinds that are vehicles or boats, not figures. A future figure kind needs no change.
+const VEHICLE_KINDS := ["car", "bus", "locomotive", "wagon", "boat"]
 ## The view aims this far below the boat's pivot, so the hull clears the vehicle row.
 ## The camera stands straight behind the stern, as behind every vehicle; the sail then
 ## lies in the line of sight and is seen edge-on.
@@ -199,7 +208,7 @@ func _ready() -> void:
 	_faster_button = _toy_button("faster", "Rychleji", _change_speed.bind(1))
 	_auto_button = _toy_button("auto_drive", "Jede sám", _toggle_auto)
 	_bird_button = _toy_button("view_landscape", "Ptačí pohled", func(): set_mode(LANDSCAPE))
-	_cab_button = _toy_button("view_cab", "Pohled z kabiny", func(): if _cab_picker.has_choices(): set_mode(CAB))
+	_cab_button = _toy_button("view_cab", "Sledovat zblízka", _open_cab)
 	_cab_picker = CabPicker.new()
 	_cab_picker.toggle_requested.connect(_toggle_cab_picker)
 	_cab_picker.selected.connect(_select_cab)
@@ -369,10 +378,22 @@ func _choose_subject() -> bool:
 	return subject_id != 0
 
 
+## The bottom button follows the figure picked in the landscape first; otherwise
+## it opens the last vehicle as before.
+func _open_cab() -> void:
+	var picked: int = figure_move.selected if figure_move != null else 0
+	if picked != 0 and _figure_pose(picked) != null:
+		set_mode(CAB, picked)
+	elif _cab_picker.has_choices():
+		set_mode(CAB)
+
+
 func current_vehicle():
 	for pose in world.world_state.read_vehicles():
 		if pose.id == subject_id: return pose
-	return _boat_pose(subject_id)
+	var boat = _boat_pose(subject_id)
+	if boat != null: return boat
+	return _figure_pose(subject_id)
 
 
 ## A sailing boat that can be followed: a boat carried in a hand is not.
@@ -382,9 +403,29 @@ func _boat_pose(id: int):
 	return null
 
 
+## A figure still outside, standing, walking or riding in a vehicle or boat.
+func _figure_pose(id: int):
+	for pose in world.world_state.read_payloads():
+		if pose.id == id and _is_figure_pose(pose): return pose
+	return null
+
+
+static func _is_figure_pose(pose) -> bool:
+	return pose != null and _is_figure_kind(pose.kind)
+
+
+static func _is_figure_kind(kind: String) -> bool:
+	return not kind.is_empty() and kind != "crate" and not kind in VEHICLE_KINDS
+
+
 ## Whether the followed subject is a boat, which has no speed, turn or auto controls.
 func _subject_is_boat() -> bool:
 	return mode == CAB and _subject_kind == "boat"
+
+
+## Whether the followed subject is a figure: driving controls do not apply to it.
+func _subject_is_figure() -> bool:
+	return mode == CAB and _is_figure_kind(_subject_kind)
 
 
 ## The cab from inside the vehicle; for a boat the view from its stern bench.
@@ -392,13 +433,16 @@ func _cab_from_inside() -> bool:
 	return mode == CAB and not world.chase_camera
 
 
-## Everything the picker lists: road and rail vehicles, then the boats that are not carried.
+## Everything the picker lists: road and rail vehicles, then the boats that are not carried,
+## then the figures outside (standing, walking or riding).
 func _picker_poses() -> Array:
-	# An untyped copy: the vehicle list is typed and cannot take a boat.
+	# An untyped copy: the vehicle list is typed and cannot take a boat or a figure.
 	var poses: Array = []
 	poses.append_array(world.world_state.read_vehicles())
 	for boat in world.world_state.read_boats():
 		if not boat.held: poses.append(boat)
+	for pose in world.world_state.read_payloads():
+		if _is_figure_pose(pose): poses.append(pose)
 	return poses
 
 
@@ -421,6 +465,7 @@ func _refresh_cab_picker() -> void:
 	# The button shows where it leads: the wheel from behind, the car from inside.
 	_chase_button.icon_name = "view_cab" if world.chase_camera else "view_chase"
 	if _subject_is_boat(): _chase_button.tooltip_text = "Pohled z loďky" if world.chase_camera else "Pohled zpoza loďky"
+	elif _subject_is_figure(): _chase_button.tooltip_text = "Pohled postavičky" if world.chase_camera else "Pohled za postavičkou"
 	else: _chase_button.tooltip_text = "Pohled z kabiny" if world.chase_camera else "Pohled zpoza vozidla"
 	_cab_picker.visible = active() and _cab_picker.has_choices()
 	_sync_drive_button()
@@ -466,19 +511,19 @@ func apply_chase() -> void:
 
 
 func _toggle_auto() -> void:
-	if mode != CAB or preparing: return
+	if mode != CAB or preparing or _subject_is_figure(): return
 	world.request_train_auto(subject_id)
 	_refresh_cab_picker()
 
 
 func _change_speed(direction: int) -> void:
-	if mode != CAB or preparing: return
+	if mode != CAB or preparing or _subject_is_figure(): return
 	world.request_vehicle_speed(subject_id, direction)
 	_refresh_cab_picker()
 
 
 func _turn_vehicle() -> void:
-	if mode != CAB or preparing: return
+	if mode != CAB or preparing or _subject_is_figure(): return
 	world.request_vehicle_turn(subject_id)
 	_refresh_cab_picker()
 
@@ -491,13 +536,16 @@ func _select_cab(vehicle_id: int) -> void:
 	if _boat_pose(vehicle_id) != null:
 		set_mode(CAB, vehicle_id)
 		return
-	# A vehicle may disappear while its old button is still under the finger.
+	if _figure_pose(vehicle_id) != null:
+		set_mode(CAB, vehicle_id)
+		return
+	# A vehicle or figure may disappear while its old button is still under the finger.
 	_refresh_cab_picker()
 
 
 func _sync_drive_button() -> bool:
 	var action := ""
-	if subject_id != 0 and active() and not preparing:
+	if subject_id != 0 and active() and not preparing and not _subject_is_figure():
 		action = world.vehicle_drive_action(subject_id)
 	return _cab_picker.sync_drive(subject_id, action, world._appearance.dark)
 
@@ -547,23 +595,28 @@ func _update_camera(delta: float, vehicle = null) -> void:
 	if mode == CAB:
 		if vehicle == null: vehicle = current_vehicle()
 		if vehicle == null:
-			# The followed vehicle left the world: fall back to the overview.
+			# The followed vehicle or figure left the world: fall back to the overview.
 			set_mode(LANDSCAPE)
 			return
 		var frame: Transform3D = view.pose_frame(vehicle)
+		var figure := _is_figure_pose(vehicle)
 		var pitch := asin(clampf(frame.basis.x.y, -1, 1))
+		# A figure's frame is already its facing; a vehicle keeps its 2D rotation and
+		# may look ahead along its road or rail.
+		var target_angle: float = atan2(frame.basis.x.z, frame.basis.x.x) if figure else vehicle.transform.get_rotation()
 		if _snap:
-			_cab_angle = vehicle.transform.get_rotation()
+			_cab_angle = target_angle
 			_cab_pitch = pitch
 			_cab_angle_velocity = 0.0
 			_cab_pitch_velocity = 0.0
 		else:
-			var target: float = vehicle.transform.get_rotation()
+			var target: float = target_angle
 			var response: float = cab_turn_response
-			var ahead: float = world.world_state.read_heading_ahead(vehicle.id, cab_look_ahead)
-			if not is_nan(ahead):
-				target = ahead
-				response = cab_look_ahead_response
+			if not figure:
+				var ahead: float = world.world_state.read_heading_ahead(vehicle.id, cab_look_ahead)
+				if not is_nan(ahead):
+					target = ahead
+					response = cab_look_ahead_response
 			var heading := _spring(_cab_angle, target, _cab_angle_velocity, delta, true, response)
 			_cab_angle = heading.x
 			_cab_angle_velocity = heading.y
@@ -573,49 +626,61 @@ func _update_camera(delta: float, vehicle = null) -> void:
 		var yaw := _cab_angle + _look_yaw
 		var elevation := clampf(_cab_pitch + _look_pitch, deg_to_rad(-80), deg_to_rad(80))
 		var forward := Vector3(cos(yaw) * cos(elevation), sin(elevation), sin(yaw) * cos(elevation))
-		var eye := 1.25 if vehicle.kind == "locomotive" else (1.1 if vehicle.kind == "bus" else (0.34 if view.model_lod_enabled else 0.72))
 		if world.chase_camera:
-			# Anchor the entire orbit in the model's frame. Adding the rail pitch
-			# to a world-space lift moves the camera the wrong way on bridge ramps.
-			var kind: String = vehicle.kind
-			var back := CHASE_DISTANCE.get(kind, 2.5) as float
-			var height := CHASE_HEIGHT.get(kind, 0.6) as float
-			# Bring the camera down and into the same clear strip as the boat
-			# before either end of the chase view can reach a bridge.
-			var under := 0.0
-			if kind == "boat":
-				var reach := back / View.SCALE
-				under = 1.0 - smoothstep(reach, reach + 35.0, vehicle.deck_distance)
-				back = lerpf(back, 1.55, under)
-			# Follow the vehicle's orientation smoothly: rail joints and tight bends
-			# would otherwise jerk the view, and the camera should swing like a
-			# camera on an arm rather than stick rigidly to the vehicle.
+			# Follow the orientation smoothly: rail joints, bends and sudden turns of a
+			# walking figure would otherwise jerk the view. The camera swings like an arm.
 			var target := frame.basis.get_rotation_quaternion()
 			if _snap or chase_turn_rate <= 0.0: _chase_rotation = target
 			else: _chase_rotation = _chase_rotation.slerp(target, 1.0 - exp(-delta * chase_turn_rate))
 			var chase_basis := Basis(_chase_rotation)
-			var pivot: Vector3 = frame.origin + chase_basis * Vector3(0, height * 0.45, 0)
-			# Under a bridge the look-around eases back to straight behind the stern.
-			var orbit := lerp_angle(_look_yaw, 0.0, under)
-			var orbit_forward: Vector3 = chase_basis * Vector3(cos(orbit), 0, sin(orbit))
-			var lift := deg_to_rad(18) + _look_pitch
-			# A boat's camera never sinks below the lake: at a low lift it would sit under the surface.
-			if kind == "boat": lift = maxf(lift, deg_to_rad(5))
-			# Clear following wagon roofs even where the ramp bends below the nose.
-			var desired_position: Vector3 = pivot - orbit_forward * back * cos(lift) + chase_basis.y * (back * sin(lift) + height)
-			# Leave room for the route ahead instead of centring the locomotive.
-			var aim: Vector3 = pivot + orbit_forward * back * 0.5 - chase_basis.y * CHASE_AIM_DROP.get(kind, 0.0)
-			desired_position.y = lerpf(desired_position.y, 0.19, under)
-			aim.y = lerpf(aim.y, 0.15, under)
-			_place_camera(desired_position, aim, chase_basis.y, CAB_NEAR, 250.0)
+			if figure:
+				# Close and low behind the figure, still above its head. Looking around
+				# orbits it and is reset by the same forward button as in a vehicle.
+				var orbit_forward: Vector3 = chase_basis * Vector3(cos(_look_yaw), 0, sin(_look_yaw))
+				var lift := clampf(deg_to_rad(10) + _look_pitch, deg_to_rad(-30), deg_to_rad(70))
+				var back: float = FIGURE_CHASE_DISTANCE
+				var desired_position: Vector3 = frame.origin - orbit_forward * back * cos(lift) + Vector3.UP * (FIGURE_CHASE_HEIGHT + back * sin(lift) * 0.45)
+				var aim: Vector3 = frame.origin + Vector3.UP * FIGURE_CHASE_AIM_HEIGHT + orbit_forward * 0.55
+				_place_camera(desired_position, aim, Vector3.UP, CAB_NEAR, 250.0)
+			else:
+				var kind: String = vehicle.kind
+				var back := CHASE_DISTANCE.get(kind, 2.5) as float
+				var height := CHASE_HEIGHT.get(kind, 0.6) as float
+				# Bring the camera down and into the same clear strip as the boat
+				# before either end of the chase view can reach a bridge.
+				var under := 0.0
+				if kind == "boat":
+					var reach := back / View.SCALE
+					under = 1.0 - smoothstep(reach, reach + 35.0, vehicle.deck_distance)
+					back = lerpf(back, 1.55, under)
+				var pivot: Vector3 = frame.origin + chase_basis * Vector3(0, height * 0.45, 0)
+				# Under a bridge the look-around eases back to straight behind the stern.
+				var orbit := lerp_angle(_look_yaw, 0.0, under)
+				var orbit_forward: Vector3 = chase_basis * Vector3(cos(orbit), 0, sin(orbit))
+				var lift := deg_to_rad(18) + _look_pitch
+				# A boat's camera never sinks below the lake: at a low lift it would sit under the surface.
+				if kind == "boat": lift = maxf(lift, deg_to_rad(5))
+				# Clear following wagon roofs even where the ramp bends below the nose.
+				var desired_position: Vector3 = pivot - orbit_forward * back * cos(lift) + chase_basis.y * (back * sin(lift) + height)
+				# Leave room for the route ahead instead of centring the locomotive.
+				var aim: Vector3 = pivot + orbit_forward * back * 0.5 - chase_basis.y * CHASE_AIM_DROP.get(kind, 0.0)
+				desired_position.y = lerpf(desired_position.y, 0.19, under)
+				aim.y = lerpf(aim.y, 0.15, under)
+				_place_camera(desired_position, aim, chase_basis.y, CAB_NEAR, 250.0)
 		else:
-			var desired_position: Vector3 = frame.origin + Vector3.UP * eye
-			if vehicle.kind == "boat":
-				# The eye sits on the stern bench and sinks before any part of the hull
-				# can reach a deck, so it never meets a bridge (and never the water).
-				var under := 1.0 - smoothstep(0.0, 35.0, vehicle.deck_distance)
-				desired_position = frame * Vector3(BOAT_EYE.x, lerpf(BOAT_EYE.y, BOAT_EYE_UNDER, under), BOAT_EYE.z)
-			_place_camera(desired_position, desired_position + forward, Vector3.UP, CAB_NEAR, 250.0)
+			if figure:
+				var eye: float = FIGURE_EYE_HEIGHT.get(vehicle.kind, FIGURE_EYE_DEFAULT)
+				var desired_position: Vector3 = frame.origin + Vector3.UP * eye
+				_place_camera(desired_position, desired_position + forward, Vector3.UP, CAB_NEAR, 250.0)
+			else:
+				var eye := 1.25 if vehicle.kind == "locomotive" else (1.1 if vehicle.kind == "bus" else (0.34 if view.model_lod_enabled else 0.72))
+				var desired_position: Vector3 = frame.origin + Vector3.UP * eye
+				if vehicle.kind == "boat":
+					# The eye sits on the stern bench and sinks before any part of the hull
+					# can reach a deck, so it never meets a bridge (and never the water).
+					var under := 1.0 - smoothstep(0.0, 35.0, vehicle.deck_distance)
+					desired_position = frame * Vector3(BOAT_EYE.x, lerpf(BOAT_EYE.y, BOAT_EYE_UNDER, under), BOAT_EYE.z)
+				_place_camera(desired_position, desired_position + forward, Vector3.UP, CAB_NEAR, 250.0)
 		view.set_detail_zoom(0.0)
 	else:
 		var axes := Vector2.ZERO
@@ -835,11 +900,11 @@ func _pick_cab(position: Vector2) -> void:
 		# No vehicle: a picked figure goes to the place tapped; otherwise a figure
 		# is picked and hops, a swing swings.
 		if figure_move.send_to(at): return
-		# A snowman leans and rings its bells (Christmas only; its node exists only then).
+		# A standing snowman leans and rings its bells (the Christmas one, or one the child built in winter).
 		var snowman: Node3D = view.snowman_at(view.camera.project_ray_origin(at), view.camera.project_ray_normal(at))
 		if snowman != null:
 			view.wobble_snowman(snowman)
-			world.ring_sleigh_bells(0.8)
+			world.ring_snowman_bells(0.8)
 			return
 		var play := VehiclePick.pick_play(view, at)
 		if play.is_empty(): figure_move.clear()
@@ -994,8 +1059,8 @@ func _resize() -> void:
 	container.scale = Vector2(size.x / viewport.size.x, size.y / viewport.size.y)
 	var scale := maxf(1.0, size.x / maxf(1, get_window().size.x))
 	var together: bool = _cab_picker.visible and mode == CAB
-	# A boat has no speed, turn or auto choices: the camera choice and the look reset stay beside it.
-	var controls := together and not _subject_is_boat()
+	# A boat or a figure has no speed, turn or auto choices: the camera choice and the look reset stay beside it.
+	var controls := together and not _subject_is_boat() and not _subject_is_figure()
 	var drive_width := 76.0 if _cab_picker.has_drive() else 0.0
 	# Vehicle row: picture, drive, turn, camera, look reset (64 px targets, 12 px apart).
 	# A wider gap separates "which vehicle" (picture, drive) from "what to do with it".

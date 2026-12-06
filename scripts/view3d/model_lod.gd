@@ -150,11 +150,11 @@ func clear() -> void:
 	mark_dirty()
 
 func mesh(kind: String, color: Color, lod: int) -> Dictionary:
-	if kind == "rabbit": color = Color.WHITE  # One fixed coat, independent of the person's colour.
+	if kind in ["rabbit", "snowman"]: color = Color.WHITE  # One fixed coat (or palette), independent of the person's colour.
 	# A person wears the Christmas cap while the view shows Christmas: its own template per look.
 	var cap: bool = kind == "person" and view.christmas
 	var key := [kind, color, lod, cap]
-	if kind in ["person", "rabbit"]:
+	if kind in ["person", "rabbit", "snowman"]:
 		if not templates.has(key):
 			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, cap)
 			view.pack_meshes(model)
@@ -624,7 +624,7 @@ func _head(logical_height: float, pixel_scale := -1.0) -> void:
 	for model in view.payloads.values():
 		if not model.has_meta("character_kind"): continue
 		var kind: String = model.get_meta("character_kind")
-		var height := 0.56 if kind == "person" else 0.68
+		var height := 0.56 if kind == "person" else (0.64 if kind == "snowman" else 0.68)
 		var extent: float = height * absf(model.global_basis.get_scale().y)
 		var previous: int = model.get_meta("lod_level")
 		var lod := level(view.camera, logical_height, model.global_transform * Vector3(0, height * 0.5, 0), extent, previous, CHARACTER_NEAR, CHARACTER_MEDIUM, pixel_scale)
