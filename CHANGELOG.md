@@ -4,6 +4,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Ve 3D můžeš sledovat i postavičky a zvířátka: zblízka za nimi nebo z jejich očí. Vybereš je mezi vozidly, a když na některou ťukneš v krajině, spodní tlačítko ji rovnou otevře. V prvním pohledu se skryje vlastní hlava i bublina, při jízdě vlakem, autobusem, autem nebo loďkou i karoserie či stěžeň před kamerou.
 - Mřížka pomáhá kreslit pravidelné ulice a srovnat domky. Magnet přitáhne domek vchodem k cestě při stavění i přesunu. Obě pomůcky najdeš nad tlačítky Zpět a Znovu. Hra si jejich nastavení pamatuje mezi spuštěními.
 - Zahrada a hřiště se s Mřížkou nebo Magnetem přichytí k chodníku předním vchodem k němu. Zahrada se přisune k domku zezadu nebo z boku, nikdy ne před dveře.
 - Nový domek, zahrada nebo hřiště položená Magnetem u chodníku dostane krátký chodníček od vchodu nebo branky; Zpět ho odstraní spolu s objektem. Přesunutý Rukou s Magnetem si chodníček přenese k novému vchodu a Zpět vrátí i jeho původní místo.
