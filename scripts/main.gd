@@ -188,6 +188,9 @@ var _walk_last := Vector2.ZERO
 var _walk_tied := Vector2.INF
 var _walk_erase_changed := false
 var _walk_anchor_clock := 0.0
+## A tap on a road in the Chodník tool plans a crossing; dragging past this slop (world units) turns the gesture into an ordinary stroke.
+var _walk_crossing_plan: Dictionary = {}
+var _walk_tap_max_dist := 0.0
 var _walks_before: Array = []
 var _streaming := false
 var _stream_points := PackedVector2Array()
@@ -1133,8 +1136,13 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		_walk_tied = info["point"]
 		_aid_raw_points = PackedVector2Array([world_pos])
 		_walk_erase_changed = false
+		_walk_crossing_plan = {}
+		_walk_tap_max_dist = 0.0
 		if _tool == Toolbar.Action.WALKWAY_ERASE: _update_walkway(world_pos)
-		else: _walkways.set_preview(_walk_points)
+		else:
+			if _tool == Toolbar.Action.WALKWAY: _walk_crossing_plan = WalkCrossings.plan_auto_crossing(self, world_pos)
+			if _walk_crossing_plan.is_empty(): _walkways.set_preview(_walk_points)
+			else: _walkways.set_preview_crossing(_walk_crossing_plan.path, _walk_crossing_plan.crossing)
 		return
 	if Toolbar.WATER_ACTIONS.has(_tool):
 		_streaming = true
@@ -1875,6 +1883,7 @@ func _cancel_interaction(close_menus := true) -> void:
 	if _walking_draw:
 		_walking_draw = false
 		_walkways.set_preview(PackedVector2Array())
+		_walk_crossing_plan = {}
 		if _walk_erase_changed: _walkways.replace(_walks_before)
 		_walk_points = PackedVector2Array()
 		_walk_tied = Vector2.INF
@@ -2976,6 +2985,12 @@ func _update_walkway(point: Vector2) -> void:
 		_walk_last = point
 		return
 	_aid_raw_end = point
+	if not _walk_crossing_plan.is_empty():
+		# Short of the slop this is still a tap; a stroke is always at least MIN_LENGTH long, so it never passes as one.
+		_walk_tap_max_dist = maxf(_walk_tap_max_dist, point.distance_to(_aid_raw_start))
+		if _walk_tap_max_dist <= minf(_screen_radius(TAP_SLOP), Walkways.MIN_LENGTH - 2.0): return
+		_walk_crossing_plan = {}
+		_walkways.set_preview(PackedVector2Array())
 	if _aid_stroke_grid:
 		_append_raw_point(point)
 		_aid_grid_advance(_walk_points, point, Walkways.MAX_POINTS - 2)
@@ -2989,13 +3004,33 @@ func _update_walkway(point: Vector2) -> void:
 
 
 func _finish_walkway() -> void:
-	if _tool == Toolbar.Action.WALKWAY:
+	# A tapped crossing adds no deck over water, so it skips the deck check.
+	if _tool == Toolbar.Action.WALKWAY and _walk_crossing_plan.is_empty():
 		_finish_deck_edit(_finish_walkway_stroke)
 	else:
 		_finish_walkway_stroke()
 
 
+func _finish_tapped_crossing() -> void:
+	var path: PackedVector2Array = _walk_crossing_plan.path
+	_walk_crossing_plan = {}
+	_walking_draw = false
+	_walkways.set_preview(PackedVector2Array())
+	_walkways.set_anchors(_walkways.anchors, Vector2.INF)
+	_walk_points = PackedVector2Array()
+	_walk_tied = Vector2.INF
+	_walks_before = []
+	if not _walkways.can_add(path): return
+	_walkways.paths.append(path)
+	_walkways.refresh()
+	_pop.play()
+	_commit_object_action()
+
+
 func _finish_walkway_stroke() -> void:
+	if not _walk_crossing_plan.is_empty():
+		_finish_tapped_crossing()
+		return
 	var valid := true
 	var changed := false
 	var over_lake := false

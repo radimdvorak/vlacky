@@ -10,6 +10,7 @@ const Gesture := preload("res://tests/simulation/play_gesture.gd")
 const Build := preload("res://tests/simulation/play_build.gd")
 const Ops := preload("res://tests/simulation/play_ops.gd")
 const Action := Main.Toolbar.Action
+const WalkCrossings := preload("res://scripts/walkway_crossings.gd")
 const JITTER := 4.0
 
 
@@ -171,7 +172,7 @@ static func resolve_drop(world, op: Dictionary) -> void:
 ## shared categories come from play_ops.gd (strokes, erasing, environment, undo, saves), the rest here.
 class Generator:
 	extends RefCounted
-	const CATEGORIES := ["sidewalk_road", "sidewalk_ride", "stream_road", "walkway_aided", "place_magnet", "lamp_row", "hand_move", "walkway_add", "walkway_erase", "road_extend", "road_branch", "road_erase", "rail_extend", "rail_erase", "erase_character_place", "snowman", "snowman_tap", "snowman_trash", "christmas", "music", "view_switch", "cancel_stroke", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "toggle_vehicle", "person", "animal"]
+	const CATEGORIES := ["sidewalk_road", "sidewalk_ride", "stream_road", "walkway_aided", "place_magnet", "lamp_row", "hand_move", "tap_crossing", "walkway_add", "walkway_erase", "road_extend", "road_branch", "road_erase", "rail_extend", "rail_erase", "erase_character_place", "snowman", "snowman_tap", "snowman_trash", "christmas", "music", "view_switch", "cancel_stroke", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "toggle_vehicle", "person", "animal"]
 	const MAGNET_PLACES := [Action.COTTAGE, Action.TOWNHOUSE, Action.GARDEN, Action.PLAYGROUND]
 	const KIND_OF := {Action.COTTAGE: "cottage", Action.TOWNHOUSE: "townhouse", Action.GARDEN: "garden", Action.PLAYGROUND: "playground"}
 	## Candidate spots recorded with a drop; the game takes the first one it accepts (see resolve_drop).
@@ -295,6 +296,18 @@ class Generator:
 				return row
 			"hand_move":
 				return _drag_feature(world)
+			"tap_crossing":
+				# One tap with the footpath tool on a street: a crossing appears when the game finds a good place, else nothing.
+				# Looks for a street point where a crossing really fits, so the village builds some; else any road point.
+				var spot: Vector2 = _ops._road_point(world)
+				for _try in 40:
+					var candidate: Vector2 = _ops._road_point(world)
+					if not WalkCrossings.plan_auto_crossing(world, candidate).is_empty():
+						spot = candidate
+						break
+				var tap: Dictionary = _ops._stroke(Action.WALKWAY, [spot])
+				tap["op"] = category
+				return tap
 			"rail_erase", "rail_extend", "road_extend", "road_branch", "road_erase":
 				return _ops._make(category, world)
 			"christmas", "music", "view_switch", "cancel_stroke", "season_change", "environment_toggle", "pause_resume", "undo_redo", "save_reload", "toggle_vehicle", "person", "animal", "erase_character_place", "snowman", "snowman_tap", "snowman_trash", "walkway_add", "walkway_erase":

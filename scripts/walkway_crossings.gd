@@ -928,3 +928,295 @@ static func rail_deck_height(crossings: Array, point: Vector2) -> float:
 		if absf(a) <= crossing.deck_half and absf(t - a * crossing.shift) <= crossing.half + 1.0:
 			return RAIL_PLANK_HEIGHT
 	return -1.0
+
+
+## --- A tapped crossing (Chodník tool) ---------------------------------------
+## The child taps the road between two footpaths: this plans one short plain
+## footpath straight across it. The zebra, the walking graph and the braking
+## cars are derived from it like from any other footpath; nothing is saved.
+const AUTO_TAP_REACH := 34.0
+const AUTO_SIDE_NEAR := 26.0
+const AUTO_SIDE_FAR := 88.0
+const AUTO_CORRIDOR := 24.0
+## Overshoot beyond the axis of the target footpath, so the graph builds a T.
+const AUTO_OVERSHOOT := 3.0
+const AUTO_MAX_LENGTH := 190.0
+const AUTO_END_CLEAR := 24.0
+const AUTO_GAP := 64.0
+const AUTO_TURN_STEP := 28.0
+const AUTO_MIN_STRAIGHT := 0.85
+const AUTO_MIN_SQUARE := 0.85
+const AUTO_STOP_CLEAR := 52.0
+const AUTO_ROAD_CLEAR := 36.0
+const AUTO_SAME_ROAD_SKIP := 60.0
+const AUTO_SAMPLE := 6.0
+const AUTO_WALK_WIDTH := 20.0
+const AUTO_MIN_LENGTH := 24.0
+
+
+## `{}` when there is no good place, else `{"path": [a, b], "crossing": zebra}`.
+static func plan_auto_crossing(world, at: Vector2, tap_reach := AUTO_TAP_REACH) -> Dictionary:
+	if world == null or world._roads == null or world._walkways == null or world._streams == null: return {}
+	var walks = world._walkways
+	var tapped := _tapped_road(world._roads, at, tap_reach)
+	if tapped.is_empty(): return {}
+	var center: Vector2 = tapped.center
+	var axis: Vector2 = tapped.axis
+	var normal := axis.orthogonal()
+	var anchors: Array = world._walk_anchors()
+	var positive := _side_target(walks, center, axis, normal, anchors)
+	var negative := _side_target(walks, center, axis, -normal, anchors)
+	if positive.is_empty() or negative.is_empty(): return {}
+	var from: Vector2 = positive.point
+	var to: Vector2 = negative.point
+	if from.distance_to(to) < 0.01: return {}
+	var walk_dir := (to - from).normalized()
+	# Square enough to a footpath that is crossed; the T join needs a real crossing.
+	for end in [positive, negative]:
+		if end.has("dir") and absf(walk_dir.dot((end.dir as Vector2).orthogonal())) < MIN_SINE: return {}
+	if not positive.anchored: from -= walk_dir * AUTO_OVERSHOOT
+	if not negative.anchored: to += walk_dir * AUTO_OVERSHOOT
+	var path := PackedVector2Array([from, to])
+	var line_length := from.distance_to(to)
+	if line_length < AUTO_MIN_LENGTH or line_length > AUTO_MAX_LENGTH: return {}
+	var network = world._roads.network
+	var hit_info := _road_hit_on(network, int(tapped.road), from, to, center)
+	if hit_info.is_empty(): return {}
+	var hit: Vector2 = hit_info.point
+	var offset: float = hit_info.offset
+	var road: int = tapped.road
+	if absf(walk_dir.dot((hit_info.axis as Vector2).orthogonal())) < AUTO_MIN_SQUARE: return {}
+	var curve: Curve2D = network.curves[road]
+	var length := curve.get_baked_length()
+	if length < 1.0: return {}
+	var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
+	if not closed and (offset < AUTO_END_CLEAR or offset > length - AUTO_END_CLEAR): return {}
+	if _road_tangent(curve, length, closed, offset - AUTO_TURN_STEP).dot(_road_tangent(curve, length, closed, offset + AUTO_TURN_STEP)) < AUTO_MIN_STRAIGHT: return {}
+	if walks.crossings.roads.size() >= MAX_ROAD_CROSSINGS or not walks.can_add(path): return {}
+	for other in walks.crossings.roads:
+		if other.point.distance_to(hit) < AUTO_GAP: return {}
+	if walks.near_walkway(hit, 6.0): return {}
+	var road_ramps := _road_bridge_profiles(world, walks.paths)
+	if not _zebra_ok(world, road, offset, hit, walks.crossings.roads, road_ramps): return {}
+	if _other_road_near(network, world._roads.paths.size(), road, offset, length, closed, from, to): return {}
+	var anchored_ends: Array = []
+	# Only a door, gate, platform or pier may touch its own building; a free end of a footpath may not.
+	if positive.get("building", false): anchored_ends.append(positive.point)
+	if negative.get("building", false): anchored_ends.append(negative.point)
+	if not _free_of_buildings(world, from, to, anchored_ends): return {}
+	if _wet_or_railed(world, path): return {}
+	# The zebra the world will derive for this footpath (same formula as _road_crossings); the water and rail
+	# checks above already keep the line from becoming a footbridge or a board crossing.
+	var sine := absf(walk_dir.dot((hit_info.axis as Vector2).orthogonal()))
+	var shift: float = walk_dir.dot(hit_info.axis) / walk_dir.dot((hit_info.axis as Vector2).orthogonal())
+	var half: float = walks.WIDTH * 0.5 / maxf(sine, MIN_SINE)
+	var best := {"point": hit, "road": road, "offset": offset, "length": length, "closed": closed,
+		"axis": hit_info.axis, "direction": walk_dir, "half": half, "shift": shift,
+		"stop_half": half + absf(shift) * (ZEBRA_SPAN * 0.5), "angle": sine}
+	return {"path": path, "crossing": best}
+
+
+static func _tapped_road(roads, at: Vector2, reach: float) -> Dictionary:
+	var network = roads.network
+	var best := {}
+	var best_gap := reach
+	var ids: Dictionary = network.candidates(at - Vector2.ONE * reach, at + Vector2.ONE * reach)
+	for id in ids:
+		var segment: Dictionary = network.segments[id]
+		if int(segment.road) >= roads.paths.size(): continue
+		var closest := Geometry2D.get_closest_point_to_segment(at, segment.a, segment.b)
+		var gap := closest.distance_to(at)
+		if gap > best_gap: continue
+		best_gap = gap
+		best = {"road": int(segment.road), "center": closest, "axis": (segment.b - segment.a).normalized(),
+			"offset": float(segment.start) + (segment.a as Vector2).distance_to(closest)}
+	return best
+
+
+## The footpath or the anchor the crossing walks to on one side of the road:
+## `{point, anchored, dir?}`, or `{}` when nothing is there.
+static func _side_target(walks, center: Vector2, axis: Vector2, direction: Vector2, anchors: Array) -> Dictionary:
+	var anchor := _nearest_anchor(walks, center, axis, direction, anchors)
+	var near_point := center + direction * AUTO_SIDE_NEAR
+	var far_point := center + direction * AUTO_SIDE_FAR
+	var margin := Vector2.ONE * 2.0
+	var best := {}
+	var best_t := INF
+	for id in walks.candidates(near_point.min(far_point) - margin, near_point.max(far_point) + margin):
+		var a: Vector2 = walks._segment_points[id * 2]
+		var b: Vector2 = walks._segment_points[id * 2 + 1]
+		var hit = Geometry2D.segment_intersects_segment(near_point, far_point, a, b)
+		if hit == null: continue
+		var t := center.distance_to(hit)
+		if t < best_t:
+			best_t = t
+			best = {"point": hit, "anchored": false, "dir": (b - a).normalized()}
+	# A door or gate nearer than the footpath behind it is the better end.
+	if not anchor.is_empty() and (best.is_empty() or float(anchor.across) < best_t):
+		return {"point": anchor.point, "anchored": true, "building": anchor.building}
+	if not best.is_empty(): return best
+	# No footpath on the straight ray: the nearest one in a narrow corridor.
+	var low := center - Vector2.ONE * (AUTO_SIDE_FAR + AUTO_CORRIDOR)
+	var high := center + Vector2.ONE * (AUTO_SIDE_FAR + AUTO_CORRIDOR)
+	var best_gap := INF
+	for id in walks.candidates(low, high):
+		var a: Vector2 = walks._segment_points[id * 2]
+		var b: Vector2 = walks._segment_points[id * 2 + 1]
+		var clipped := _clip_corridor(a - center, b - center, axis, direction)
+		if clipped.is_empty(): continue
+		var p: Vector2 = Geometry2D.get_closest_point_to_segment(Vector2.ZERO, clipped[0], clipped[1])
+		if p.length() < best_gap:
+			best_gap = p.length()
+			best = {"point": center + p, "anchored": false, "dir": (b - a).normalized()}
+	if not anchor.is_empty() and Vector2(anchor.point - center).length() <= best_gap:
+		best = {"point": anchor.point, "anchored": true, "building": anchor.building}
+	return best
+
+
+## The nearest anchor in the corridor on one side: `{point, across, building}`; `building` is false for a free
+## end of a footpath.
+static func _nearest_anchor(walks, center: Vector2, axis: Vector2, direction: Vector2, anchors: Array) -> Dictionary:
+	var best := {}
+	var best_gap := INF
+	for anchor in anchors:
+		var local: Vector2 = anchor - center
+		var across := local.dot(direction)
+		if absf(local.dot(axis)) > AUTO_CORRIDOR or across < AUTO_SIDE_NEAR or across > AUTO_SIDE_FAR: continue
+		if local.length() >= best_gap: continue
+		best_gap = local.length()
+		best = {"point": anchor, "across": across, "building": not _is_path_end(walks, anchor)}
+	return best
+
+
+static func _is_path_end(walks, point: Vector2) -> bool:
+	for path in walks.paths:
+		if path.size() >= 2 and (path[0].is_equal_approx(point) or path[path.size() - 1].is_equal_approx(point)): return true
+	return false
+
+
+## The part of the segment `a`-`b` (relative to the tap) inside the corridor
+## `|along| <= AUTO_CORRIDOR`, `across` in the side band; `[]` when it misses.
+static func _clip_corridor(a: Vector2, b: Vector2, axis: Vector2, direction: Vector2) -> Array:
+	var p := Vector2(a.dot(axis), a.dot(direction))
+	var q := Vector2(b.dot(axis), b.dot(direction))
+	var t0 := 0.0
+	var t1 := 1.0
+	var delta := q - p
+	var limits := [[-1.0, 0.0, AUTO_CORRIDOR], [1.0, 0.0, AUTO_CORRIDOR], [0.0, -1.0, -AUTO_SIDE_NEAR], [0.0, 1.0, AUTO_SIDE_FAR]]
+	for limit in limits:
+		var slope: float = limit[0] * delta.x + limit[1] * delta.y
+		var room: float = limit[2] - (limit[0] * p.x + limit[1] * p.y)
+		if absf(slope) < 0.000001:
+			if room < 0.0: return []
+			continue
+		var t: float = room / slope
+		if slope < 0.0: t0 = maxf(t0, t)
+		else: t1 = minf(t1, t)
+		if t0 > t1: return []
+	var start := p + delta * t0
+	var end := p + delta * t1
+	return [axis * start.x + direction * start.y, axis * end.x + direction * end.y]
+
+
+## Where the crossing line meets this road: the point, its offset along the road
+## and the road direction there; the intersection nearest to `center`.
+static func _road_hit_on(network, road: int, from: Vector2, to: Vector2, center: Vector2) -> Dictionary:
+	var best := {}
+	var best_gap := INF
+	for id in network.candidates(from, to):
+		var segment: Dictionary = network.segments[id]
+		if int(segment.road) != road: continue
+		var hit = Geometry2D.segment_intersects_segment(from, to, segment.a, segment.b)
+		if hit == null: continue
+		var gap: float = (hit as Vector2).distance_to(center)
+		if gap >= best_gap: continue
+		best_gap = gap
+		best = {"point": hit, "offset": float(segment.start) + (segment.a as Vector2).distance_to(hit),
+			"axis": (segment.b - segment.a).normalized()}
+	return best
+
+
+static func _road_tangent(curve: Curve2D, length: float, closed: bool, offset: float) -> Vector2:
+	var low := offset - 4.0
+	var high := offset + 4.0
+	if length < 1.0: return Vector2.RIGHT
+	if closed:
+		low = fposmod(low, length)
+		high = fposmod(high, length)
+	else:
+		low = clampf(low, 0.0, length)
+		high = clampf(high, 0.0, length)
+	return (curve.sample_baked(high) - curve.sample_baked(low)).normalized()
+
+
+## Another road, or a far arm of the same road, within reach of the line.
+static func _other_road_near(network, roads_count: int, road: int, offset: float, length: float, closed: bool, from: Vector2, to: Vector2) -> bool:
+	var margin := Vector2.ONE * AUTO_ROAD_CLEAR
+	for id in network.candidates(from.min(to) - margin, from.max(to) + margin):
+		var segment: Dictionary = network.segments[id]
+		if int(segment.road) >= roads_count: continue
+		if int(segment.road) == road:
+			var first: float = segment.start
+			var last: float = first + segment.span
+			var near_hit := false
+			for shift in ([-length, 0.0, length] if closed else [0.0]):
+				if first - offset + shift <= AUTO_SAME_ROAD_SKIP and last - offset + shift >= -AUTO_SAME_ROAD_SKIP: near_hit = true
+			if near_hit: continue
+		if _segment_gap(from, to, segment.a, segment.b) < AUTO_ROAD_CLEAR: return true
+	return false
+
+
+static func _segment_gap(a: Vector2, b: Vector2, c: Vector2, d: Vector2) -> float:
+	if Geometry2D.segment_intersects_segment(a, b, c, d) != null: return 0.0
+	return minf(minf(Geometry2D.get_closest_point_to_segment(c, a, b).distance_to(c), Geometry2D.get_closest_point_to_segment(d, a, b).distance_to(d)),
+		minf(Geometry2D.get_closest_point_to_segment(a, c, d).distance_to(a), Geometry2D.get_closest_point_to_segment(b, c, d).distance_to(b)))
+
+
+## No stop, terminal, yard, tunnel, house, garden, playground or station in the way.
+## The ends that stand at a door or a platform may touch their own building.
+static func _free_of_buildings(world, from: Vector2, to: Vector2, anchored_ends: Array) -> bool:
+	var samples: Array[Vector2] = []
+	var count := maxi(2, ceili(from.distance_to(to) / AUTO_SAMPLE))
+	for i in count + 1: samples.append(from.lerp(to, float(i) / count))
+	for feature in world._features:
+		if not is_instance_valid(feature) or feature.preview: continue
+		var kind: String = feature.kind
+		if kind == "bus_stop" and _segment_gap(from, to, feature.position, feature.position) < AUTO_STOP_CLEAR: return false
+		var rect := Rect2()
+		if kind == "tunnel":
+			for point in samples:
+				if feature.covers(point): return false
+			continue
+		elif feature.is_house() or kind in ["garden", "playground"]: rect = feature.placement_footprint()
+		elif kind in ["bus_stop", "bus_terminal", "parking", "fuel", "depot"]: rect = feature.BOUNDS
+		else: continue
+		if _hits_box(feature, rect.grow(4.0), samples, anchored_ends, 14.0): return false
+	for station in world._all_stations():
+		if _hits_box(station, station.bounds_rect().grow(4.0), samples, anchored_ends, 44.0): return false
+	return true
+
+
+static func _hits_box(node: Node2D, rect: Rect2, samples: Array, anchored_ends: Array, skip: float) -> bool:
+	for point in samples:
+		var skipped := false
+		for end in anchored_ends:
+			if (end as Vector2).distance_to(point) < skip: skipped = true
+		if skipped: continue
+		if rect.has_point(node.to_local(point)): return true
+	return false
+
+
+## No lake, pond, stream bank or rail bed along the line: a tap never makes a
+## footbridge or a level crossing.
+static func _wet_or_railed(world, path: PackedVector2Array) -> bool:
+	var walks = world._walkways
+	if walks.crosses_lake(path) or world._deck_crosses_pond(path, "walk"): return true
+	var a := path[0]
+	var b := path[1]
+	var count := maxi(2, ceili(a.distance_to(b) / AUTO_SAMPLE))
+	for i in count + 1:
+		var point := a.lerp(b, float(i) / count)
+		if world._streams.near_water(point, AUTO_WALK_WIDTH * 0.5): return true
+		for track in world._tracks:
+			if _track_distance(track, point) < Track.BED_HALF + AUTO_WALK_WIDTH * 0.5 + 4.0: return true
+	return false

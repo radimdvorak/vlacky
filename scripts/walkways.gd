@@ -44,6 +44,8 @@ var preview := PackedVector2Array()
 ## Several separate preview footpaths (footpaths beside a road being drawn). Set alone, `preview` or this list is used, never both.
 var preview_paths: Array = []
 var preview_valid := true
+## The zebra shown with the footpath of a tapped crossing while the finger is down.
+var preview_crossing: Dictionary = {}
 ## While a footpath is being drawn: the places where it may begin, end or join (ends of
 ## other footpaths, platforms, doors, gates), and the one under the finger.
 var anchors: Array = []
@@ -356,7 +358,24 @@ func set_preview(value: PackedVector2Array, valid := true) -> void:
 	preview = value
 	preview_paths = []
 	preview_valid = valid
+	_clear_preview_crossing()
 	queue_redraw()
+
+
+## A tapped crossing: the short footpath and the zebra it will get.
+func set_preview_crossing(path: PackedVector2Array, crossing: Dictionary) -> void:
+	preview = path
+	preview_paths = []
+	preview_valid = true
+	preview_crossing = crossing
+	if _crossing_overlay != null: _crossing_overlay.queue_redraw()
+	queue_redraw()
+
+
+func _clear_preview_crossing() -> void:
+	if preview_crossing.is_empty(): return
+	preview_crossing = {}
+	if _crossing_overlay != null: _crossing_overlay.queue_redraw()
 
 
 ## Several preview footpaths at once; they replace a single `preview`.
@@ -364,6 +383,7 @@ func set_preview_paths(value: Array, valid := true) -> void:
 	preview_paths = value
 	preview = PackedVector2Array()
 	preview_valid = valid
+	_clear_preview_crossing()
 	queue_redraw()
 
 
@@ -929,11 +949,12 @@ func _draw_crossings() -> void:
 	for bridge in crossings.bridges: _draw_footbridge(bridge, winter)
 	for crossing in crossings.rails: _draw_rail_deck(crossing, winter)
 	for crossing in crossings.roads: _draw_zebra(crossing, winter)
+	if not preview_crossing.is_empty(): _draw_zebra(preview_crossing, winter, true)
 
 
 ## White bars along the driving direction, repeated across the roadway within the
 ## footpath. A matching asphalt patch hides the centre line in the gaps.
-func _draw_zebra(crossing: Dictionary, winter: bool) -> void:
+func _draw_zebra(crossing: Dictionary, winter: bool, preview_only := false) -> void:
 	var axis: Vector2 = crossing.axis
 	var normal := axis.orthogonal()
 	var shift: float = crossing.get("shift", 0.0)
@@ -945,11 +966,20 @@ func _draw_zebra(crossing: Dictionary, winter: bool) -> void:
 	var half_across := Crossings.ZEBRA_HALF_ACROSS
 	var asphalt := Color("aaaeb0") if winter else Color("a8a397")
 	var ink := Color("e9eff0") if winter else Color("f7f4e7")
-	_crossing_overlay.draw_colored_polygon(PackedVector2Array([
+	var patch := PackedVector2Array([
 		crossing.point + axis * (half_across * shift + half_along) + normal * half_across,
 		crossing.point + axis * (half_across * shift - half_along) + normal * half_across,
 		crossing.point + axis * (-half_across * shift - half_along) - normal * half_across,
-		crossing.point + axis * (-half_across * shift + half_along) - normal * half_across]), asphalt)
+		crossing.point + axis * (-half_across * shift + half_along) - normal * half_across])
+	if preview_only:
+		# A live preview: lighter bars with a warm outline, readable on any season.
+		asphalt.a = 0.8
+		ink = Color("fff3c9") if not winter else Color("fff7dc")
+		ink.a = 0.9
+	_crossing_overlay.draw_colored_polygon(patch, asphalt)
+	if preview_only:
+		patch.append(patch[0])
+		_crossing_overlay.draw_polyline(patch, Color(0.78, 0.55, 0.22, 0.85), 2.0, true)
 	for i in count:
 		var across: float = i * (stripe + gap) - span * 0.5
 		var center: Vector2 = crossing.point + normal * across + axis * (across * shift)
