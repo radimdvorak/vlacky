@@ -241,7 +241,7 @@ func measure(mode: String, repetition: int, probe_cars: Array) -> bool:
 				if world._feature_valid: valid_samples += 1
 				else: invalid_samples += 1
 		if phase < 29:
-			if mode in ["road_grid", "open_road_grid", "road_grid45", "open_road_grid45"] and world._road_drawing and world.get("_aid_stroke_grid") == true:
+			if mode in ["road_grid", "open_road_grid", "road_grid45", "open_road_grid45"] and world._road_drawing and world.get("_aid_stroke_grid") == true and (not mode.ends_with("grid45") or world.get("_aid_stroke_grid_mode") == 2):
 				aided_samples += 1
 			if mode in ["house_magnet", "house_both"]:
 				var snap = world.get("_aid_magnet_snap")

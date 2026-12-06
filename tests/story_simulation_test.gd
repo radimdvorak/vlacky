@@ -1111,7 +1111,7 @@ func _aids_diagonal_street() -> void:
 		last = bus.position
 		if bus.position.distance_to(Vector2(600, 360)) < 60.0: passed_diagonal = true
 		off_road = maxf(off_road, _distance_to_path(bus.position, road))
-	_check(covered > 400.0 and off_road < 30.0, "The bus drives along the street (%.0f px, %.1f px off the road)" % [covered, off_road])
+	_check(covered > 400.0 and off_road < 30.0 and passed_diagonal, "The bus drives along the street and through its diagonal (%.0f px, %.1f px off the road, diagonal %s)" % [covered, off_road, str(passed_diagonal)])
 	steps.append("Autobus ujel %.0f px po ulici, od osy nejvýš %.1f px, úhlopříčkou projel=%s" % [covered, off_road, str(passed_diagonal)])
 	if house != null:
 		var door: Vector2 = house.door_global()

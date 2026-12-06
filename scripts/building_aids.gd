@@ -1,4 +1,4 @@
-extends RefCounted
+﻿extends RefCounted
 ## Assisted house placement (Grid + Magnet) using spatial bucket queries and exact OBB overlap.
 const RoadArt := preload("res://scripts/road_art.gd")
 const Track := preload("res://scripts/track.gd")
@@ -27,18 +27,25 @@ const PLAYGROUND_GATE_Y := 115.0
 ## From the front edge of a garden to the axis of a footpath in front of it: the surface half and GAP, plus a margin.
 const ENTRANCE_REACH := Walkways.WIDTH * 0.5 + GAP + 8.0
 
-## Grid modes of the grid aid: 0 off, 1 right angles, 2 right angles and 45° diagonals.
+## Grid modes of the grid aid: 0 off, 1 right angles, 2 right angles and 45Â° diagonals.
 const GRID_THRESHOLD := 0.7 # Half a cell plus 20% hysteresis, as a share of the step.
 const GRID_DIAGONAL_MIN := 0.25 # Each component of a diagonal step must already lie this far (share of the step) on its side.
 const GRID_CARDINAL_HALF := 25.0 # Degrees of finger direction captured by a cardinal step...
 const GRID_DIAGONAL_HALF := 20.0 # ...and by a diagonal one, with no previous direction.
 const GRID_HYSTERESIS := 7.0 # Extra degrees for going on in, or straight back from, the last segment's direction.
-const GRID_TRAIL_AGREE := 0.3 # The finger's recent direction rules while it lies within about 72° of the way to the finger.
+const GRID_TRAIL_AGREE := 0.8 # The finger's recent direction rules while it lies within about 37Â° of the way to the finger...
+const GRID_TRAIL_REACH := 1.5 # ...and the finger is no further than this many steps from the cursor.
+const GRID_FALLBACK_REACH := 1.35 # A step the finger's direction does not allow is taken by the way to the finger beyond this many steps.
 const GRID_MAX_STEPS := 32
 const GRID_DIRECTIONS := [
 	Vector2(1, 0), Vector2(0.70710678, 0.70710678), Vector2(0, 1), Vector2(-0.70710678, 0.70710678),
 	Vector2(-1, 0), Vector2(-0.70710678, -0.70710678), Vector2(0, -1), Vector2(0.70710678, -0.70710678),
 ]
+
+
+## The spacing the 2D grid lines are drawn at: zoomed out below 60%, only every second line, so they do not crowd.
+static func grid_visual_spacing(grid_step: float, zoom: float) -> float:
+	return grid_step * 2.0 if grid_step * zoom < 72.0 else grid_step
 
 
 ## `angle` rounded to the grid's directions: quarter turns on the right-angle grid, eighth turns with diagonals.
@@ -73,11 +80,11 @@ static func grid_trail_direction(raw_points: PackedVector2Array, current: Vector
 ## The direction (of the grid's eight) a step toward `point` takes, or ZERO. The finger's recent direction `trail_dir` decides
 ## when it roughly agrees with the way to the point, so that a cursor lagging off the finger's line does not misread it. Cardinals
 ## win a little over diagonals, and the direction of the last segment (`prev_dir`) and its reverse win a little over the others.
-static func grid_step_direction(cursor: Vector2, point: Vector2, prev_dir := Vector2.ZERO, trail_dir := Vector2.ZERO) -> Vector2:
+static func grid_step_direction(cursor: Vector2, point: Vector2, prev_dir := Vector2.ZERO, trail_dir := Vector2.ZERO, grid_step := 120.0) -> Vector2:
 	var away := point - cursor
 	if away.length_squared() < 0.0001: return Vector2.ZERO
 	var intent := away.normalized()
-	if trail_dir != Vector2.ZERO and trail_dir.dot(intent) > GRID_TRAIL_AGREE: intent = trail_dir
+	if trail_dir != Vector2.ZERO and trail_dir.dot(intent) > GRID_TRAIL_AGREE and away.length() <= grid_step * GRID_TRAIL_REACH: intent = trail_dir
 	var angle := intent.angle()
 	var best := -1
 	var best_score := INF
@@ -102,8 +109,17 @@ static func grid_step_toward(cursor: Vector2, point: Vector2, grid_step: float, 
 		return cursor
 	var away := point - cursor
 	if away.length_squared() <= threshold * threshold: return cursor
-	var direction := grid_step_direction(cursor, point, prev_dir, trail_dir)
+	var next := _diagonal_mode_step(cursor, away, grid_step, grid_step_direction(cursor, point, prev_dir, trail_dir, grid_step))
+	# A finger far from the cursor whose own direction allows no step is led by the way to it, so the cursor never falls behind.
+	if next == cursor and trail_dir != Vector2.ZERO and away.length() > grid_step * GRID_FALLBACK_REACH:
+		next = _diagonal_mode_step(cursor, away, grid_step, grid_step_direction(cursor, point, prev_dir, Vector2.ZERO, grid_step))
+	return next
+
+
+## One step of `direction` from `cursor` when `away` (the way to the finger) has gone far enough along it, else `cursor`.
+static func _diagonal_mode_step(cursor: Vector2, away: Vector2, grid_step: float, direction: Vector2) -> Vector2:
 	if direction == Vector2.ZERO: return cursor
+	var threshold := grid_step * GRID_THRESHOLD
 	if direction.x == 0.0 or direction.y == 0.0:
 		return cursor + direction * grid_step if away.dot(direction) > threshold else cursor
 	var sign_x := signf(direction.x)
@@ -115,7 +131,7 @@ static func grid_step_toward(cursor: Vector2, point: Vector2, grid_step: float, 
 
 
 ## Appends `target` to `points` on the grid. Right-angle mode joins an off-axis target through an elbow; diagonal mode
-## through a cardinal and a 45° segment (an obtuse bend), the one in the direction of the previous segment first. Collinear
+## through a cardinal and a 45Â° segment (an obtuse bend), the one in the direction of the previous segment first. Collinear
 ## segments merge, and a target back along the last segment shortens it.
 static func grid_append(points: PackedVector2Array, target: Vector2, grid_mode := 1) -> void:
 	if points.is_empty() or points[-1].is_equal_approx(target): return
@@ -139,7 +155,7 @@ static func grid_append(points: PackedVector2Array, target: Vector2, grid_mode :
 	if points.size() >= 2:
 		var prior := points[-1] - points[-2]
 		var next := target - points[-1]
-		if absf(prior.cross(next)) < 0.01:
+		if prior.length_squared() > 0.0 and next.length_squared() > 0.0 and absf(prior.normalized().cross(next.normalized())) < 0.001:
 			if prior.dot(next) > 0:
 				points[-1] = target
 				return

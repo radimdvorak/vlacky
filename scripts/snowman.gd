@@ -63,7 +63,7 @@ func blocks_segment(a: Vector2, b: Vector2, margin: float) -> bool:
 
 ## Puts the snowman where it was pointed. With the magnet it lies beside the nearest road, track or
 ## footpath (like a lamp, but one tap at a time); with the grid it snaps to the grid. Returns whether it fits.
-func place_near(point: Vector2, magnet := false, lock := {}, grid := false) -> bool:
+func place_near(point: Vector2, magnet := false, lock := {}, grid = false) -> bool:
 	position = point
 	aid_lock = {}
 	aid_marker = {}
@@ -74,7 +74,7 @@ func place_near(point: Vector2, magnet := false, lock := {}, grid := false) -> b
 		rotation = (-outward).angle()
 		aid_lock = {"kind": route.kind, "id": route.id, "side": route.side}
 		aid_marker = LampRoutes.marker_for(route.kind, route.origin, route.tangent, outward, position)
-	elif grid:
+	elif int(grid) > 0:
 		position = world._grid_point(point)
 	return can_place()
 

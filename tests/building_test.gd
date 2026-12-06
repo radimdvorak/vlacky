@@ -3145,6 +3145,10 @@ func _ride_regressions() -> void:
 	_check(snowmen.size() == 1, "Snowman places beside the existing road with Magnet")
 	if snowmen.size() == 1:
 		var snowman = snowmen[0]
+		for mode in [0, 1, 2]:
+			snowman.place_near(Vector2(505, 333), false, {}, mode)
+			var expected: Vector2 = _world._grid_point(Vector2(505, 333)) if mode > 0 else Vector2(505, 333)
+			_check(snowman.position.is_equal_approx(expected), "A snowman placed with grid mode %d sits at %s" % [mode, expected])
 		_world._toolbar.magnet_enabled = false
 		_world._toolbar.sidewalk_mode = 1
 		_world._select_tool(Action.ROAD)
@@ -3336,9 +3340,13 @@ func _grid_diagonals() -> void:
 		var run: Dictionary = _drive(vehicle, ring, 40.0)
 		_check(run.travelled > 300.0 and run.stray < 28.0 and run.jump < 12.0, "A %s drives the 45° octagon: travelled %.0f, strayed %.1f, longest step %.1f" % [vehicle.kind, run.travelled, run.stray, run.jump])
 		var through_diagonal: bool = run.visited.any(func(p): return absf(p.x - 660.0) < 40.0 and absf(p.y - 300.0) < 40.0)
-		_check(through_diagonal or run.travelled < 600.0, "The %s goes round through a diagonal side" % vehicle.kind)
+		_check(through_diagonal, "The %s goes round through a diagonal side" % vehicle.kind)
 		_world._cars.erase(vehicle)
 		vehicle.queue_free()
+
+	# The 2D grid lines thin out to every second one when zoomed out below 60%.
+	_check(Main.BuildingAids.grid_visual_spacing(120.0, 1.0) == 120.0 and Main.BuildingAids.grid_visual_spacing(120.0, 0.6) == 120.0, "The grid keeps its spacing at normal zoom")
+	_check(Main.BuildingAids.grid_visual_spacing(120.0, 0.59) == 240.0 and Main.BuildingAids.grid_visual_spacing(120.0, Main.MIN_ZOOM) == 240.0, "The grid doubles its spacing when zoomed out")
 
 	# Undo and Redo of that road, and a cancelled one.
 	var ring_paths: Array = _world._roads.paths.duplicate(true)

@@ -220,16 +220,13 @@ func stroke(tool: int, points: Array, grid_mode: int, sidewalk := 0, magnet := f
 		bar.activate(Main.Toolbar.Action.SIDEWALK_AID)
 	if bar.magnet_enabled != magnet and bar._buttons[Main.Toolbar.Action.MAGNET_AID].is_visible_in_tree(): bar.activate(Main.Toolbar.Action.MAGNET_AID)
 	world._begin_interaction(0, screen(points[0]))
-	print("PRESS tool=%d feature=%s valid=%s pos=%s rot=%s snap=%s raw=%s" % [tool, world._feature_preview.kind if world._feature_preview != null else "-", world._feature_valid, world._feature_preview.position if world._feature_preview != null else "-", world._feature_preview.rotation if world._feature_preview != null else "-", world._aid_magnet_snap.get("kind"), points[0]])
 	var last: Vector2 = points[0]
 	for k in range(1, points.size()):
 		var target: Vector2 = points[k]
 		var count := maxi(1, int(last.distance_to(target) / 15.0))
 		for i in range(1, count + 1): world._move_interaction(0, screen(last.lerp(target, float(i) / count)))
 		last = target
-	print("RELEASE road_valid=%s feature_valid=%s points=%s" % [world._roads.preview_valid, world._feature_valid, world._road_points.size()])
 	world._end_interaction(0, screen(last))
-	print("STROKE tool=%d grid=%d roads=%d forest=%d walkways=%d features=%d" % [tool, grid_mode, world._roads.paths.size(), world._roads.forest.size(), world._walkways.paths.size(), world._features.size()])
 
 
 ## A district with right-angle and 45° streets, footpaths, houses, a garden, a playground and a lamp row; all of it drawn
@@ -301,6 +298,7 @@ func capture_icons() -> void:
 
 func run_grid45() -> void:
 	var Action = Main.Toolbar.Action
+	world._set_appearance("light")
 	world.set_simulation_paused(true)
 	await process_frame
 	build_district()

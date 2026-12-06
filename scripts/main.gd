@@ -1963,8 +1963,14 @@ func _aid_grid_advance(points: PackedVector2Array, point: Vector2, limit: int) -
 		_aid_grid_cursor = next
 		_grid_append(points, next)
 		if points.size() >= limit: return
-	# A start that is not on the grid (a joined end) is led to the cursor even when the cursor has not moved.
-	_grid_append(points, _aid_grid_cursor)
+	# A start that is not on the grid (a joined end) is led to the cursor, but not before the cursor has moved: a first small
+	# movement must not lay a stub back to the start's own node.
+	if not _grid_stub_back(points, _aid_grid_cursor): _grid_append(points, _aid_grid_cursor)
+
+
+## Whether leading a lone off-grid start to `cursor` would only lay a stub back to the node the start belongs to.
+func _grid_stub_back(points: PackedVector2Array, cursor: Vector2) -> bool:
+	return points.size() == 1 and not points[0].is_equal_approx(cursor) and cursor.is_equal_approx(_grid_point(points[0]))
 
 
 ## The unit direction of the last segment of `points`, or ZERO.
@@ -2097,8 +2103,8 @@ func _grid_piece(piece: Dictionary, is_last: bool) -> Array:
 			if next.is_equal_approx(cursor): break
 			cursor = next
 			_grid_append(points, cursor)
-		# An anchor off the grid is led to the cursor even when the cursor has not moved.
-		_grid_append(points, cursor)
+		# An anchor off the grid is led to the cursor once the cursor has moved.
+		if not _grid_stub_back(points, cursor): _grid_append(points, cursor)
 	if not piece.end.is_empty():
 		_grid_connect_end(points, piece.points[-1])
 	else:
@@ -6073,8 +6079,7 @@ func _drawing_plain_track() -> bool:
 func _draw_grid_aid() -> void:
 	var top_left := _screen_to_world(Vector2.ZERO)
 	var bottom_right := _screen_to_world(get_viewport_rect().size)
-	var spacing := grid_step
-	if spacing * _camera.zoom.x < 48.0: spacing *= 2.0
+	var spacing := BuildingAids.grid_visual_spacing(grid_step, _camera.zoom.x)
 	var fade := clampf((_camera.zoom.x - MIN_ZOOM) / (1.0 - MIN_ZOOM), 0.0, 1.0)
 	var color := Color(0.25, 0.36, 0.24, lerpf(0.08, 0.22, fade))
 	var width := _screen_radius(1.0)

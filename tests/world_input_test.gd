@@ -187,6 +187,11 @@ func _diagonal_stroke(tool: int, samples: Array, mode := 2) -> PackedVector2Arra
 	return points
 
 
+## Whether the path's end lies within a cell and a half of `goal`.
+func _grid_trail_ends_at(points: PackedVector2Array, goal: Vector2) -> bool:
+	return points[-1].distance_to(goal) <= 120.0 * 1.5
+
+
 func _all_eight_ways(points: PackedVector2Array) -> bool:
 	for i in points.size() - 1:
 		var d := points[i + 1] - points[i]
@@ -254,6 +259,36 @@ func _grid_diagonals() -> void:
 	# A stroke that starts off the grid still reads its diagonal from the finger's own movement.
 	var offgrid: PackedVector2Array = await _diagonal_stroke(Action.ROAD, [Vector2(265, 250)] + _finger(Vector2(265, 250), Vector2(745, 730)))
 	_check(offgrid.size() >= 2 and _all_eight_ways(offgrid) and absf(offgrid[-1].x - offgrid[-1].y) < 60.0 and offgrid[-1].distance_to(Vector2(720, 720)) < 1.0, "An off-grid start follows the finger's diagonal: %s" % [offgrid])
+	# A stroke whose start is an off-grid anchor (a joined road end) lays no stub back to the start's own node.
+	for goal in [Vector2(740, 250), Vector2(740, 730), Vector2(260, 730)]:
+		_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+		_world._select_tool(Action.ROAD)
+		_world._toolbar.grid_mode = 2
+		_world._begin_interaction(0, Vector2(240, 240))
+		_world._road_points = PackedVector2Array([Vector2(260, 250)])
+		_world._aid_raw_points = PackedVector2Array([Vector2(260, 250)])
+		_world._update_road(Vector2(266, 254))
+		_check(_world._road_points == PackedVector2Array([Vector2(260, 250)]), "A small first movement from an off-grid anchor lays nothing yet: %s" % [_world._road_points])
+		for sample in _finger(Vector2(260, 250), goal): _world._update_road(sample)
+		var anchored: PackedVector2Array = _world._road_points.duplicate()
+		var hooked := false
+		for i in anchored.size() - 2:
+			if (anchored[i + 1] - anchored[i]).normalized().dot((anchored[i + 2] - anchored[i + 1]).normalized()) < 0.0: hooked = true
+		_check(anchored.size() >= 2 and not hooked and anchored[0] == Vector2(260, 250) and _grid_trail_ends_at(anchored, goal), "An off-grid anchor goes on to %s without a stub back: %s" % [goal, anchored])
+		_world._cancel_interaction()
+	# Long smooth strokes at awkward angles: the cursor neither falls behind nor lags the finger on either axis.
+	for degrees in [20.0, 25.0, 65.0, 68.0, 33.0, 80.0, 10.0]:
+		var way := Vector2.from_angle(deg_to_rad(degrees))
+		var from := Vector2(120, 120)
+		var far := from + way * 900.0
+		var long_path: PackedVector2Array = await _diagonal_stroke(Action.ROAD, [from] + _finger(from, far, 9.0))
+		var gap := long_path[-1].distance_to(far) if long_path.size() >= 2 else INF
+		var worst := 0.0
+		for sample in _finger(from, far, 30.0):
+			var near := INF
+			for i in long_path.size() - 1: near = minf(near, sample.distance_to(Geometry2D.get_closest_point_to_segment(sample, long_path[i], long_path[i + 1])))
+			worst = maxf(worst, near)
+		_check(gap <= 120.0 * 1.2 and worst <= 120.0 * 1.2 and _all_eight_ways(long_path), "A long stroke at %.0f° keeps up with the finger: end %.0f px away, worst %.0f px off the path" % [degrees, gap, worst])
 	# The aid is fixed for the stroke: right-angle strokes stay square, and a switch mid-stroke does not matter.
 	var squared: PackedVector2Array = await _diagonal_stroke(Action.ROAD, [Vector2(240, 240)] + _finger(Vector2(240, 240), Vector2(720, 720)), 1)
 	var axis_aligned := squared.size() >= 3
