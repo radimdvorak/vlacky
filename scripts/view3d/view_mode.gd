@@ -41,12 +41,8 @@ var _android_still_factor := 1.0
 var _camera_pose := Transform3D.IDENTITY
 var _camera_pose_set := false
 ## Edge smoothing (Viewport.MSAA_*); -1 chooses automatically: 2x on desktop,
-## on Android per measured GPU (ANDROID_GPU_MSAA), otherwise none.
+## none on Android.
 var render_msaa := -1
-## Android GPU name part -> Viewport.MSAA_* (see android_factor for the keys).
-## Not for PowerVR BXM-8-256: with MSAA the whole screen stays one flat colour
-## (the 3D picture is never drawn), although frame times look excellent.
-const ANDROID_GPU_MSAA := {}
 ## Android draws at the logical size (factor 1) unless the GPU has been measured:
 ## key = normalized adapter name part, value = factor. Moto G73 (PowerVR
 ## BXM-8-256) holds P95 under 28 ms at 1.25 in the regular scene; its native
@@ -1033,11 +1029,9 @@ func current_msaa() -> int:
 	return Viewport.MSAA_2X
 
 
-## MSAA mode for an Android GPU name; none for GPUs that were not measured.
-static func android_msaa(adapter: String) -> int:
-	var gpu := adapter.to_upper().replace("-", "").replace(" ", "")
-	for part in ANDROID_GPU_MSAA:
-		if gpu.contains(part): return ANDROID_GPU_MSAA[part]
+## Android keeps MSAA off: it blanks the 3D picture on PowerVR BXM-8-256 and no
+## measured Android GPU gains from it (see `render_msaa`).
+static func android_msaa(_adapter: String) -> int:
 	return Viewport.MSAA_DISABLED
 
 

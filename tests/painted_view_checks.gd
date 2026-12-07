@@ -83,12 +83,11 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	await view.rebuild(world.world_state)
 	check.call(not view.ground_shadows.nodes.is_empty() and not view.model_lod.groves.is_empty(), "Painted scenery builds ground masks and spatial LOD groves")
 	check.call(view.ground_shadows.batch_hits == 0 and view.ground_shadows.batch_misses > 0, "The first build projects every scenery batch once")
-	var landscape_cost := preload("res://experiments/view3d/landscape_cost.gd")
-	var tree_layer := landscape_cost.cone_mesh(view.scenery)
+	var tree_layer := _lean_cone_mesh(view.scenery)
 	var original_cone: Mesh = view.scenery._mesh("cone")
 	check.call(tree_layer.get_aabb().is_equal_approx(original_cone.get_aabb()) and tree_layer.surface_get_array_index_len(0) < original_cone.surface_get_array_index_len(0), "Lean conifers preserve the outline bounds while removing triangles")
 	var crop: Mesh = view.scenery._mesh("slab")
-	var top := landscape_cost.crop_top(crop)
+	var top := _crop_top(crop)
 	check.call(top.surface_get_array_index_len(0) == 6 and top.surface_get_material(0) == crop.surface_get_material(0), "Distant crops use the original top face and material")
 	# Coarser crowns are widened towards level 0 on a copy: the baked resource stays as
 	# it is, the widths grow monotonically towards level 0 and the batch box holds them.
@@ -923,6 +922,41 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	world.queue_free()
 	await tree.process_frame
 	await tree.create_timer(0.1).timeout
+
+
+## The lean diagnostic variants of `experiments/view3d/landscape_cost.gd` that this test
+## pins: the eight-sided cone and the top-only crop mesh. Kept here so the tests do not
+## depend on `experiments/`; the experiment keeps its own copy.
+static func _lean_cone_mesh(scenery) -> ArrayMesh:
+	# Retain the eight-sided outline, side normals and painted height gradient.
+	# A cone's straight sides don't need the original extra horizontal ring.
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.0
+	cone.bottom_radius = 0.5
+	cone.height = 1.0
+	cone.radial_segments = 8
+	cone.rings = 0
+	var mesh: ArrayMesh = scenery._two_tone(cone, 0.84, 1.0)
+	mesh.surface_set_material(0, scenery._mesh("cone").surface_get_material(0))
+	return mesh
+
+
+static func _crop_top(box: Mesh) -> ArrayMesh:
+	# Keep the original top plane, position, normal, material and instance tint.
+	# The sides of these thin crop segments are only meaningful from close up.
+	var arrays := box.surface_get_arrays(0)
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var top := PackedInt32Array()
+	for index in indices:
+		if normals[index].y > 0.99: top.append(index)
+	arrays[Mesh.ARRAY_INDEX] = top
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, box.surface_get_material(0))
+	return mesh
+
+
 ## The generator behind the painted railside: nothing at style 0, never inside the bed, the
 ## same result every time and for a track moved elsewhere, nothing where the view says no, no
 ## flowers under snow and leaves instead of flowers in autumn, B richer than A.

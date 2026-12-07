@@ -22,6 +22,8 @@ static var hlod_hysteresis := 0.9
 ## 0: one merged rounded canopy per grove that hides all of its trees (the rejected v1).
 ## 1: the outer trees of the grove stay, and only the inner ones are replaced by small
 ## low-poly trees (broadleaf and conifer) merged into one mesh (the approved v2).
+## The game always runs 1. Only the view test and `tools/forest_hlod_probe.gd`
+## (`--variants=clump`) still set 0, so v1 stays for those reproducible checks.
 static var hlod_style := 1
 const MEDIUM := 60.0
 const HLOD := preload("res://scripts/view3d/forest_hlod.gd")
@@ -95,7 +97,6 @@ var drawn_trees := 0
 var drawn_hlod := 0
 var _acc_trees := [0, 0, 0]
 var _hlod_winter_material: StandardMaterial3D
-var character_levels := [0, 0, 0]
 var _glass: Dictionary = {}
 
 func configure(renderer) -> void:
@@ -620,7 +621,6 @@ func _remember_pass(camera: Camera3D, logical_height: float) -> void:
 	_pass_groves = groves.size()
 
 func _head(logical_height: float, pixel_scale := -1.0) -> void:
-	character_levels = [0, 0, 0]
 	for model in view.payloads.values():
 		if not model.has_meta("character_kind"): continue
 		var kind: String = model.get_meta("character_kind")
@@ -628,7 +628,6 @@ func _head(logical_height: float, pixel_scale := -1.0) -> void:
 		var extent: float = height * absf(model.global_basis.get_scale().y)
 		var previous: int = model.get_meta("lod_level")
 		var lod := level(view.camera, logical_height, model.global_transform * Vector3(0, height * 0.5, 0), extent, previous, CHARACTER_NEAR, CHARACTER_MEDIUM, pixel_scale)
-		character_levels[lod] += 1
 		if lod == previous: continue
 		changes += 1
 		model.set_meta("lod_level", lod)
