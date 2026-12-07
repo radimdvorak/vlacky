@@ -620,8 +620,8 @@ func _start_persistence() -> void:
 			_last_saved_json = WorldStore.encode(restored)
 	elif saved.status != "missing":
 		_save_blocked = true
-		_toolbar.set_save_notice("UloĹľenĂ© kolejiĹˇtÄ› se nepodaĹ™ilo naÄŤĂ­st.\nPĹŻvodnĂ­ svÄ›t zĹŻstĂˇvĂˇ zachovanĂ˝, novĂ© zmÄ›ny se zatĂ­m neuklĂˇdajĂ­.")
-		push_warning("UloĹľenĂ© kolejiĹˇtÄ› nelze naÄŤĂ­st (%s). Soubory zĹŻstĂˇvajĂ­ zachovanĂ©: %s" % [saved.status, save_path])
+		_toolbar.set_save_notice("Uložené kolejiště se nepodařilo načíst.\nPůvodní svět zůstává zachovaný, nové změny se zatím neukládají.")
+		push_warning("Uložené kolejiště nelze načíst (%s). Soubory zůstávají zachované: %s" % [saved.status, save_path])
 	_save_timer = Timer.new()
 	_save_timer.one_shot = true
 	_save_timer.wait_time = _autosave_delay
@@ -764,9 +764,9 @@ func _save_completed(result: Dictionary) -> void:
 		_last_saved_json = result.encoded
 		_toolbar.set_save_notice("")
 	else:
-		_toolbar.set_save_notice("KolejiĹˇtÄ› se teÄŹ nepodaĹ™ilo uloĹľit.\nNovĂ© zmÄ›ny zatĂ­m nejsou uloĹľenĂ©.")
+		_toolbar.set_save_notice("Kolejiště se teď nepodařilo uložit.\nNové změny zatím nejsou uložené.")
 		if error != _last_save_error:
-			push_warning("KolejiĹˇtÄ› se nepodaĹ™ilo uloĹľit: %s (%s)" % [save_path, error_string(error)])
+			push_warning("Kolejiště se nepodařilo uložit: %s (%s)" % [save_path, error_string(error)])
 	_last_save_error = error
 
 
