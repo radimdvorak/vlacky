@@ -196,3 +196,34 @@ Prověřeno bez čtení přihlašovacích údajů a nesouvisejících projektů 
    - Otestovat a aplikovat uložení `_opts: RenderOptions` v `scripts/view3d/scenery.gd` (a `model_lod.gd`) s fázovým ABBA ověřením na velkém světě (`scenery_terrain`).
 2. **Hraní s dítětem a mobilní měření před příštím vydáním:** dokončit otevřenou matici na Galaxy Tab A7 a Moto G73 (zvlášť `cab` na Moto G73 a nové prvky z `PLAN.md` bod 1).
 3. **Návrat k herní funkcionalitě dle `PLAN.md`:** pokračovat v malých hratelných krocích s jasným přínosem pro dítě — nejblíže jsou **břehy vody** (malebnost), **Etapa H** (mřížka pro koleje), nebo **nákladní auto s bednami**.
+
+---
+
+## 10. Dodatek: Závěrečné opravy regresí (`maintenance/final-regression-fixes`)
+
+Na větvi `maintenance/final-regression-fixes` (nad `db73f87`) byly cíleně vyřešeny obě regrese zachycené v Maintenance V i předexistující exit warning v `world_input_test.gd` (bez změny historických měření výše):
+
+### 10.1 Přehled commitů a výsledků
+1. **Windows `--import` shutdown hang (`0b52785` + review fix `60d2e9b` — `tests/godot-import.ps1`, `tests/run.ps1`, `tests/test-godot-import.ps1`, `docs/dev/testing.md`):**
+   - Intermitentní shutdown hang Godotu 4.7.2 po dokončení `[ DONE ] reimport` a `[ DONE ] loading_editor_layout` (reprodukováno v 1 ze 6 čerstvých worktrees, bez dětského procesu) je ošetřen jednorázovou recovery cestou bez opakování importu.
+   - Při timeoutu 90 s zastaví výhradně vlastní procesový strom runneru (`taskkill /T /F /PID` chráněný proti stderr pod `$ErrorActionPreference = 'Stop'` + záložní `Stop-Process` s ověřením času vzniku procesu proti znovupoužití PID; nikdy nevybírá podle jména `Godot*`).
+   - Přijetí vyžaduje současně: dokončenou fázi `loading_editor_layout` bez otevřených fází, 0 chyb v logu, `Get-MissingImportCache == 0`, stabilní fingerprint cache a zastavený strom.
+   - **Ověření:** `tests/test-godot-import.ps1` **18/18 assertions PASS** (všech 6+2 případů: normální import, reálný shutdown hang s dětským procesem, neúplné fáze `truncated`, předem ukončené PID `2c`, neúplná cache, chyba v logu, teplá cache, chybějící `.uid`/`.import`) + **6 reálných čerstvých worktrees** (vč. simulovaného 90s shutdown hangu i finálního čerstvého worktree na `60d2e9b`: auto-import + `building` **970/0 za 20,84 s**).
+2. **Regrese studené přestavby velké 3D krajiny (`00abb1e` + `282edc4` — `scripts/view3d/scenery.gd`, `tests/view_test.gd`):**
+   - Hypotéza `view.get("options")` se potvrdila: typovaná instanční cache `_opts: RenderOptions` obnovovaná v `Scenery.build()` a přímé čtení `_opts` v horkých smyčkách zcela odstranily regresi při zachování instanční izolace (`tests/view_test.gd` `_render_options_checks` nově ověřuje výměnu `view.options` i izolaci druhého pohledu). `model_lod.gd` byl záměrně ponechán beze změny (není v cestě `scenery_terrain` a testy spoléhají na živé čtení bez přestavby).
+   - **Vyvážená 6běhová fázová ABBA sonda** (`A1→B1→Base1→B2→A2→Base2`, tiché PC, `large-generated-world.json`, 10 studených přestaveb na revizi, `model_lod_enabled = true`):
+
+| Revize | `COLD` průměr (ms) | `scenery_terrain` (ms) | `scenery_meadow` (ms) | `scenery` (ms) | Delta vs `4bca66f` |
+|---|---:|---:|---:|---:|---:|
+| `4bca66f` (`0.30.0`, baseline) | **543,9** | **341,2** | 86,8 | 84,7 | výchozí |
+| `db73f87` (před opravou `_opts`) | 573,7 | 375,1 | 85,8 | 81,9 | +29,8 ms (+5,5 %) |
+| **`282edc4` (přímé `_opts`)** | **539,4** | **340,6** | 86,3 | 82,3 | **−4,5 ms (−0,8 %; −34,3 ms vs `db73f87`)** |
+
+   - Reprezentativní uncapped PC kontrola na `282edc4`: `regular` avg P95 **7,42 ms** (CPU 4,14 ms, medián `geometry_build_ms` **298,6 ms**); `stress` `baseline_overview` P95 **14,11 ms** (medián `geometry_build_ms` 348,4 ms; v pozdějším úseku `baseline_close` nastal tepelný/systémový výkyv 19,89 ms po 5 min souvislé uncapped zátěže).
+3. **Předexistující exit warning v `world_input_test.gd` (`df7e031` — `tests/christmas_checks.gd`):**
+   - Nepřipojený `Train.new()` mimo strom uvolňuje explicitně `_wait_indicator` a `_horn` před `train.free()`. `world_input_test.gd --verbose`: **257/0, 0 ObjectDB úniků, 0 RID úniků**.
+
+### 10.2 Závěrečné ověření a nezávislé review
+- **Nezávislé review (Claude Sonnet 5.5 Medium, `7cf3cea4`):** **0× P1, 1× P2** (`taskkill` stderr pod `$ErrorActionPreference = 'Stop'` v `tests/godot-import.ps1:221`), několik P3 (ochrana PID podle `CreationDate`/`StartTime`, úklid tagu v testu). Vše zapracováno v `60d2e9b` + ověřeno novým testem `PASS 2c`.
+- **Plné testy a čistota (`60d2e9b`):** `Full` **6 212 kontrol, 0 selhání (80,18 s)**; `view` **1 142/0**; `experiment-3d -Test` **153/0**; grafické 3D rendery `--forest-only --forest-renders` **79/0** (51 PNG snímků s `model_lod_enabled = true`); preload cykly **0** napříč 203 `.gd` soubory; čerstvý worktree auto-import + `building` **970/0 (20,84 s)**.
+- **Otevřené neověřené oblasti (nezměněno):** mobilní měření na Galaxy Tab A7 (P95 ≤ 40 ms) a párové A/B na Moto G73 proti `4bca66f` zůstávají otevřenou podmínkou před příštím vydáním; samotný interní bug Godotu 4.7.2 při ukončování `--import` je spolehlivě ošetřen recovery cestou; úklid starých lokálních větví/worktrees, P3 kroky postaviček v Zpět/Znovu a `vitest` 5.x zůstávají odložené.
