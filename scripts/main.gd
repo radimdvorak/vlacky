@@ -25,6 +25,7 @@ const Junction := preload("res://scripts/rail_junction.gd")
 const BRANCH_BLEND := 110.0  # length over which a branch eases off the rail
 const RailCrossings := preload("res://scripts/rail_crossings.gd")
 const RailFeature := preload("res://scripts/rail_feature.gd")
+const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const Pier := preload("res://scripts/pier.gd")
 const BusStop := preload("res://scripts/bus_stop.gd")
 const BusTerminal := preload("res://scripts/bus_terminal.gd")
@@ -3432,7 +3433,7 @@ func riding_stations() -> Array:
 
 func riding_bus_stops() -> Array:
 	if not _cars.any(func(car): return is_instance_valid(car) and car.kind == "bus"): return []
-	var stops := _features.filter(func(f): return is_instance_valid(f) and f.kind in ["bus_stop", "bus_terminal"] and f.flag >= 0)
+	var stops := _features.filter(func(f): return is_instance_valid(f) and f.kind in FeatureKinds.BUS_STOPS and f.flag >= 0)
 	return stops.filter(func(stop): return _helpers._free_spot(stop) != null and stops.any(func(other): return other != stop and _traffic.stops_connected(stop, other)))
 
 
@@ -3471,7 +3472,7 @@ func _next_place_wish(item: Cargo, places: Array[String]) -> String:
 ## The pennant colour of every station that has none yet: the first unused one.
 func _assign_flags() -> void:
 	_assign_flags_to(_all_stations())
-	_assign_flags_to(_features.filter(func(feature): return feature.kind in ["bus_stop", "bus_terminal"]))
+	_assign_flags_to(_features.filter(func(feature): return feature.kind in FeatureKinds.BUS_STOPS))
 
 
 func _assign_flags_to(places: Array) -> void:
@@ -3485,7 +3486,7 @@ func _assign_flags_to(places: Array) -> void:
 
 
 func _is_bus_stop(node) -> bool:
-	return node is RailFeature and node.kind in ["bus_stop", "bus_terminal"]
+	return node is RailFeature and node.kind in FeatureKinds.BUS_STOPS
 
 
 ## Resolves the next wish for a figure standing on a transit hub while it is
@@ -3540,7 +3541,7 @@ func _trip_wish(item: Cargo, places: Array[String], piers: Array) -> String:
 	var options: Array = []
 	if bus:
 		for stop in _features:
-			if stop != here and stop.kind in ["bus_stop", "bus_terminal"] and stop.flag >= 0 and _traffic.stops_connected(here, stop): options.append(stop)
+			if stop != here and stop.kind in FeatureKinds.BUS_STOPS and stop.flag >= 0 and _traffic.stops_connected(here, stop): options.append(stop)
 	else:
 		for station in _all_stations():
 			if station == here or station.flag < 0: continue
@@ -3699,7 +3700,7 @@ func _drop_cargo() -> void:
 				parent = station
 				break
 		for feature in _features:
-			if feature.kind in ["bus_stop", "bus_terminal"] and feature.platform_hit_test(_dragged_cargo.global_position): parent = feature
+			if feature.kind in FeatureKinds.BUS_STOPS and feature.platform_hit_test(_dragged_cargo.global_position): parent = feature
 			if feature.kind == "pier" and not _dragged_cargo.character_kind.is_empty() and feature.platform_hit_test(_dragged_cargo.global_position):
 				parent = feature
 				# Putting a figure on a pier by hand is a new journey, even if it
@@ -4406,7 +4407,7 @@ func _finish_feature_placement() -> void:
 		_feature_preview = null
 		_feature_original.preview = false
 		_features.append(_feature_original)
-		if _feature_original.kind in ["bus_stop", "bus_terminal"]:
+		if _feature_original.kind in FeatureKinds.BUS_STOPS:
 			for point in _feature_original.SEATS:
 				var person := Cargo.new()
 				person.character_kind = "person"
@@ -4463,7 +4464,7 @@ func _finish_feature_placement() -> void:
 		_aid_magnet_snap = {}
 		_snap_hints.queue_redraw()
 	if _feature_original.can_rotate(): _house_rotation.select_house(_feature_original)
-	if _feature_original.kind in ["bus_stop", "bus_terminal"]: _traffic.adopt_network()
+	if _feature_original.kind in FeatureKinds.BUS_STOPS: _traffic.adopt_network()
 
 
 func _cancel_feature() -> void:
