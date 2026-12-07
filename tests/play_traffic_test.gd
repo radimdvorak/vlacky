@@ -558,6 +558,23 @@ func _corner_dead_end_traffic() -> void:
 	_check(longest_wait < 20.0, "No car waits long at an L-shaped corner with a blind arm (longest wait %.1f s)" % longest_wait)
 	_check(least_travelled > 150.0, "Every car keeps moving at the L-shaped corner (least %.0f px in 40 s)" % least_travelled)
 	_check(bus_on_street, "The bus turns out of the blind arm onto the street past the corner")
+	# A short edge between two sharply bent corners: each end takes a long corner trim,
+	# capped so the two never meet (the cap counted only the far dead end before a26032a).
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 300), Vector2(700, 300)]), PackedVector2Array([Vector2(700, 300), Vector2(560, 340)]), PackedVector2Array([Vector2(560, 340), Vector2(1060, 340)])])
+	_world._traffic.adopt_network()
+	var network = _world._roads.network
+	var middle := -1
+	for e in network.edges.size():
+		if network.nodes[network.edges[e].from].ports.size() == 2 and network.nodes[network.edges[e].to].ports.size() == 2: middle = e
+	if middle < 0:
+		_check(false, "A short edge joins two bent corners")
+		return
+	var edge: Dictionary = network.edges[middle]
+	var near_trim: float = _world._traffic._trim(middle, edge.from)
+	var far_trim: float = _world._traffic._trim(middle, edge.to)
+	_check(near_trim > Main.RoadTraffic.JUNCTION_APPROACH and far_trim > Main.RoadTraffic.JUNCTION_APPROACH and near_trim + far_trim < edge.length, "Trims at both bent corners of a short edge stay long and never meet (%.1f + %.1f of %.1f px)" % [near_trim, far_trim, edge.length])
 
 
 ## Village seed 101 (`car_stalled`): a bus turned into a dead-end stub shorter than
