@@ -152,9 +152,13 @@ Všechny přesunuté soubory měly 0 aktivních volajících v produkčním kód
 
 ## 8. Stav měření na zařízeních a matice IV-F
 
-### 8.1 Pokus o živé měření na Moto G73 (`100.80.203.28:45911`)
-- Připojení se zpočátku podařilo (`moto g73 5G`, balíček `cz.vlacky.hra.benchmark` přítomný), benchmark APK pro `7fa4150` bylo sestaveno a nainstalováno s **`-KeepInstalled`** (`Success`, kopie APK v `%TEMP%\vlacky-tablet-3d-d107daad11664a5ebb6663a29b54822e\view3d.apk`).
-- Ihned po instalaci začal telefon spojení odmítat (`10061` — pravděpodobně uspání obrazovky nebo změna portu bezdrátového ladění). V souladu s pravidly jsme nespamovali opakované pokusy ani neodinstalovávali `cz.vlacky.hra.benchmark`. Samotný sběr živých dat na Moto G73 i Galaxy Tab A7 zůstává pro Maintenance V (či nejbližší okno s odemčeným zařízením).
+### 8.1 Živé měření na Moto G73 (`100.80.203.28:34393`, `1e895dc`)
+- Po obnovení portu bezdrátového ladění (`34393`) proběhly všechny 3 herní běhy nad jedním sdíleným APK z `7fa4150` (`-KeepInstalled`, `-ReuseInstalled`, `cz.vlacky.hra.benchmark` ponechán nainstalovaný, ověřená ujetá vzdálenost `train_distance_world` 1 550–2 816 m a `car_distance_world` 5 977–31 939 m). Data uložena v [work/benchmarks/3d-gameplay-moto-g73-2026-12-07.json](benchmarks/3d-gameplay-moto-g73-2026-12-07.json).
+- **Výsledky (limit Moto G73: P95 ≤ 33,3 ms):**
+  - `regular/gameplay`: **6 / 7 režimů pod 33,3 ms** (`map` 22,3, `parking` 21,2, `depot` 22,0, `near` 21,0, `driver` 30,0, `driver_fog` 33,0 ms); **`cab` 33,9 ms** (+0,6 ms nad limitem).
+  - `stress/gameplay`: **5 / 7 režimů pod 33,3 ms** (`map` 27,7, `parking` 31,4, `depot` 30,9, `near` 31,8, `driver_fog` 32,3 ms); **`cab` 35,8 ms** (+2,5 ms) a **`driver` 33,5 ms** (+0,2 ms).
+  - `regular/gameplay_forest`: **6 / 6 režimů pod 33,3 ms** (21,3–22,7 ms P95).
+  - Mezery běhu: `video_memory_bytes` skript nevrací; baterie/teplota nezaznamenány; Galaxy Tab A7 ani A/B porovnání proti `4bca66f` zatím neproběhly.
 
 ### 8.2 Připravená měřicí matice pro Galaxy Tab A7 a Moto G73
 Pravidla: vždy **`-KeepInstalled`** a **`-Device <id>`**, ponechat oznámení Family Linku zapnutá, plynulost posuzovat dle **P95 celého snímku při reálném provozu** (vozidla explicitně rozjetá, ověřená ujetá vzdálenost; ne pevný krok 1/60 s).
@@ -170,23 +174,31 @@ Pravidla: vždy **`-KeepInstalled`** a **`-Device <id>`**, ponechat oznámení F
 
 ---
 
-## 9. Nezávislé review (Codex Sol 6.2 Medium)
+## 9. Nezávislé review a před-merge opravy
 
-Review kompletního diffu `7fa4150..ebe265d` nahlásilo **0× P1, 4× P2, 1× P3**; všech 5 nálezů bylo ověřeno a zapracováno v commitu `7e4f123`:
+### 9.1 Kolo 1 — Codex Sol 6.2 Medium (`7fa4150..ebe265d`)
+Review kompletního diffu nahlásilo **0× P1, 4× P2, 1× P3**; všech 5 nálezů bylo ověřeno a zapracováno v commitu `7e4f123`:
 1. **P2 — CI cache bezpečnost (`tests.yml`, `nightly.yml`):** vyžadovat `steps.godot-cache.outputs.cache-hit == 'true'` i obě binárky (`_win64_console.exe` + `_win64.exe`), jinak čistě smazat `bin` a ověřit SHA-512.
 2. **P2 — `save_reload` teardown (`tests/play_simulation_test.gd`):** zastavit zpracování starého světa už před teardown čekáním na audio + přidat kontrolu do self-testu.
 3. **P2 — Zpětná kompatibilita replayů (`play_simulation_test.gd`, `docs/dev/testing.md`):** verzování nových deterministických replayů jako `format: 2` při zachování přehrávání `format: 1`.
 4. **P2 — USB reconnect (`tools/android-common.ps1`, `tools/experiment-3d-android.ps1`):** opraveno neplatné `adb reconnect <serial>` → `adb -s <serial> reconnect`, přidány 4 jednotkové kontroly v `tools/test-android-tools.ps1`.
 5. **P3 — Obnova stavu harnessu (`tests/simulation/play_gesture.gd`):** obnovovat jen uzly, které před `view_switch` skutečně běžely (`is_processing()`), a původní `Engine.time_scale`.
 
+### 9.2 Kolo 2 — Před-merge opravy (`4781d51`, `af15a01`, `408ce89`) a review Claude Sonnet 5.5 Medium
+Po kontrole nočních simulací a otevřených testovacích bodů byly delegovány a zapracovány 3 samostatné commity (OpenCode `deepseek-v4.1-flash`, `max`):
+1. **`4781d51` (`tests/building_simulation_test.gd`):** sémantické porovnání úhlů modulo `TAU` (`angle_difference`) výhradně pro `ANGLE_KEYS := {"rotation", "carousel"}` + 10 nových samo-kontrol (`±π`, `±TAU`, záporné případy pro `offset`/`length`). Opravilo selhání noční simulace `seed 202612071`, krok 53 (`181/0`), replay `road-middle-join.json` (`9/0`) i stálé seedy `731,2026,42` (`526/0`).
+2. **`af15a01` (`tests/forest_view_checks.gd`, `scripts/wish_art.gd`):** `--forest-only` nebyl volán z plného `view_test.gd` a zastarale hledal `MeshInstance3D` místo `Sprite3D` ze sdíleného atlasu `WishArt`; nově ověřuje slot atlasu a `WishArt.pennant_flag(...)` (`--forest-only` **64/0**, `-Suite view` **1 141/0**).
+3. **`408ce89` (`scripts/rail_feature.gd`, `tests/play_simulation_test.gd`):** skutečný únik `AudioStreamPlayer` + `AudioStreamPlayerInternal` u sond uvolněných před vložením do stromu (`Main.Snowman.new()` v `play_ops._snowman_point`). Přesun tvorby `_sound` do `RailFeature._ready()` odstranil celý únik: `Village` `--seeds=101,2026 --steps=30 --verbose` **234 327/0, 0 ObjectDB úniků**, `simulate_play -SelfTest` **2 747/0, 0 úniků**, `Play` **3 015/0, 0 úniků**, `Full` **6 211/0**.
+- **Nezávislé review `04a0ca4..408ce89` (Claude Sonnet 5.5 Medium):** **0× P1, 0× P2**, 3× P3 (neúplný výčet menších úhlových klíčů v `ANGLE_KEYS` mimo `rotation`/`carousel`, vazba `--forest-only` na interní atlas místo GPU pixelů a `wish_spec()` klíč; bezpečnost `RailFeature._ready()` ověřena napříč všemi 11 podtřídami).
+
 ---
 
 ## 10. Otevřené a neověřené body (bez zamlčování)
 
-1. **Živé měření na fyzických zařízeních (Tab A7, Moto G73):** zůstává neověřené na aktuální revizi (`cz.vlacky.hra.benchmark` pro `7fa4150` je na Moto G73 nainstalovaný, telefon pak odmítl spojení `10061`).
-2. **Skutečný teplý cache-hit v GitHub Actions:** ověří se až po pushnutí/spuštění workflow na GH Actions runneru.
-3. **`play_simulation_test.gd` při ukončení (`Village`):** prošel 234 327/0 kontrol, ale při odchodu vypsal `WARNING: 6 ObjectDB instances were leaked at exit` (mimo `play_suite_base.gd`; vhodný drobný follow-up v příští vlně, pokud se objeví v `nightly`).
-4. **Samostatný příznak `--forest-only` v `tests/view_test.gd`:** při izolovaném spuštění `--forest-only` selhala kontrola v `tests/forest_view_checks.gd:224` (existující pořadová závislost příznaku; plný `tests/view_test.gd` v `Full` prochází 1 141/1 141).
+1. **Fyzická zařízení (Galaxy Tab A7 + A/B proti `4bca66f`):** Moto G73 má změřené 3 běhy na `7fa4150` (viz sekce 8.1; `cab` 33,9 / 35,8 ms a `stress/driver` 33,5 ms mírně nad 33,3 ms); Galaxy Tab A7 a párové srovnání proti `4bca66f` zůstávají pro Maintenance V.
+2. **Skutečný cold/warm cache-hit v GitHub Actions:** ověřuje se při sloučení do `main` a následném běhu CI.
+3. **Předexistující exit warning v `world_input`:** při běhu `Full` vypisuje `world_input` 3 `ObjectDB` instance (`Node2D` + `AudioStreamPlayer` + `AudioStreamPlayerInternal`) a 1 `CanvasItem` RID — ověřeno jako předexistující už před těmito opravami (`04a0ca4`).
+4. **Duplicitní teardown bloky v testech:** protože únik `Village` byl v `RailFeature._ready()`, sjednocení teardownu mezi `play_suite_base`, `play_simulation_test`, `view_test` a `building_simulation_test` zůstává volitelným drobným úklidem.
 5. **Otevřené herní rozhodnutí z `PLAN.md` (P3):** zda kroky postaviček (`scripts/produce_takers.gd:85–91`) patří do historie Zpět/Znovu — záměrně neměněno bez rozhodnutí o pravidlech hry.
 6. **`vitest` 5.x v `server/upload-worker`:** major upgrade záměrně odložen (0 otevřených zranitelností).
 
