@@ -136,6 +136,43 @@ Postavy se podle dřívějšího rozhodnutí vzhledem s ročním obdobím neměn
 - `tests/run.ps1 -Profile Full`: **6331 kontrol, 0 selhaných sad, 147 s** (druhý běh). První běh měl stejných 6331 kontrol bez selhané kontroly, ale sadu `track_connections` označil za selhanou kvůli hlášce Godotu při ukončení („2 resources still in use at exit“); tato sada s postavami nesouvisí a samostatně prošla dvakrát, druhý `Full` byl čistý. V `Full` trvá `view` asi 32 s.
 - Doba sady `view` na stejném PC, jeden běh: `1d22f8d` 29,5 s (1142 kontrol), `ad9aee3` 26,5 s (1249 kontrol), druhé kolo 24,7 s (1261 kontrol). Variantní kontroly dobu měřitelně nezvyšují, rozdíly jsou v šumu mezi běhy. Limit sady `view` v `tests/run.ps1` je proti `main` zvýšen z 60 s na 90 s (asi trojnásobek naměřené doby); v rámci větve to znamená návrat ze 150 s z prvního kola na 90 s. `docs/dev/testing.md` je sesynchronizovaný.
 
+## Galaxy Tab A7
+
+Měřeno 2026-12-08 na `R9TR30LB53J` (SM-T500), APK z commitu `9a664de` (SHA-256 `1f9bd3ec…855d6`), přepínač `tools/experiment-3d-android.ps1 -CharacterStyle` (0 = O, 3 = C). Surová data: `work/benchmarks/character-art-ii-tab-a7-2026-12-08.json`.
+
+**Metoda:** profil `gameplay` (skutečný provoz, ne pevný krok), 7 pohledů, 18 s na pohled, realtime, vsync 1. Světy `stress` (pořadí O, C, C, O) a `regular` (O, C). Každý běh s `-KeepInstalled`, APK se opakoval přes `-ReuseInstalled`. Ověřeno: vozidla jela (ujetá vzdálenost aut ~31 800–31 900 jednotek na `stress`, ~9 200 na `regular`; vlaky ~2 800 resp. ~1 590), běhy C mají `character_style` 3 a 15 šablon osob stylu 3, běhy O styl 0 a 15 šablon stylu 0.
+
+**Tabulka** (ms, celý snímek; P95 = průměr dvou běhů u `stress`; u `regular` jeden běh na styl, rozptyl neznámý):
+
+| Svět | Pohled | P95 O | P95 C | Rozsah P95 O (2 běhy) | Rozsah P95 C (2 běhy) | Průměr O / C | Maximum O / C |
+|---|---|---:|---:|---|---|---|---|
+| stress | map | 34,9 | 35,2 | 34,8–35,0 | 35,2–35,3 | 27,9 / 27,9 | 46,4 / 48,9 |
+| stress | parking | 45,0 | 43,3 | 43,9–46,1 | 42,9–43,7 | 35,1 / 34,7 | 81,2 / 73,0 |
+| stress | depot | 43,3 | 44,5 | 42,9–43,6 | 44,1–45,0 | 35,4 / 35,5 | 71,4 / 63,3 |
+| stress | near | 44,2 | 45,2 | 43,8–44,5 | 45,0–45,4 | 36,1 / 36,2 | 71,9 / 72,1 |
+| stress | cab | 48,2 | 48,3 | 47,0–49,3 | 46,0–50,5 | 37,0 / 37,0 | 94,7 / 96,1 |
+| stress | driver | 49,1 | 50,1 | 46,3–51,9 | 47,2–53,0 | 37,3 / 37,4 | 75,1 / 73,8 |
+| stress | driver_fog | 46,2 | 43,9 | 44,6–47,9 | 43,6–44,2 | 36,8 / 36,5 | 75,3 / 75,5 |
+| regular | map | 22,0 | 21,9 | (1 běh) | (1 běh) | 18,2 / 18,2 | 32,2 / 32,1 |
+| regular | parking | 25,6 | 25,7 | (1 běh) | (1 běh) | 22,1 / 22,2 | 55,9 / 55,3 |
+| regular | depot | 28,1 | 28,2 | (1 běh) | (1 běh) | 24,0 / 24,1 | 53,1 / 67,6 |
+| regular | near | 34,8 | 35,1 | (1 běh) | (1 běh) | 28,3 / 28,6 | 65,6 / 65,6 |
+| regular | cab | 31,8 | 32,0 | (1 běh) | (1 běh) | 25,1 / 25,0 | 63,7 / 66,4 |
+| regular | driver | 26,8 | 27,4 | (1 běh) | (1 běh) | 22,1 / 22,4 | 59,5 / 58,4 |
+| regular | driver_fog | 33,6 | 33,9 | (1 běh) | (1 běh) | 24,8 / 24,9 | 58,5 / 83,9 |
+
+**Draw calls a primitiva** (průměr na snímek, stejné pro O i C v každém pohledu): `stress` map 523 draw calls / 104 187 vs 104 149 primitiv; near 303 / 166 521 vs 166 666. `regular` near 260 / 158 977 vs 159 122. Draw calls se liší nejvýš o necelé 1,5 na pohled. Primitiva jsou u map a near shodná (rozdíl do 0,1 %), u pohledů s postavami v kabině a u řidiče je C o 0,3–1 % více, což odpovídá geometrii postav (2 204 proti 1 944 trojúhelníkům v LOD 0). Benchmark hlásí primitiva, ne trojúhelníky zvlášť.
+
+**Pojistka rozlišení:** ve `stress` byla aktivní (úrovně 1–2 v oknech) u všech pohledů kromě mapy, u O i C stejně. Ve `regular` nezasáhla. Počet jednotlivých zásahů nebyl spočítán.
+
+**Verdikt vůči limitu A7 (P95 celého snímku ≤ 40 ms):**
+- `regular`: limit splněn ve všech pohledech, u O i C (nejhorší P95 35,1 ms C u `near`).
+- `stress`: limit **nesplněn** u všech pohledů kromě mapy, u O i C (P95 43–50 ms).
+- O proti C: rozdíly P95 v `stress` jsou do 2,3 ms (nejvíc u `parking` a `driver_fog`, kde je O vyšší) a jsou uvnitř nebo blízko rozptylu mezi opakovanými běhy stejného stylu (např. `driver` C 47,2–53,0, `parking` O 43,9–46,1). Na tabletu tedy není spolehlivě měřitelný rozdíl, který by přičítal postavám C. Ve `regular` jsou rozdíly do 0,6 ms, ale z jednoho běhu na styl, takže nejsou potvrzené.
+- Průměry a maxima jsou v obou stylech srovnatelné. Dlouhé snímky (max 50–96 ms) se objevují i u O, nejsou specifické pro C.
+
+**Otevřené body:** Moto G73 neměřen. `regular` jen jednou na styl; pro opakování a rozptyl je potřeba další běh. Nárůst C oproti O by chtěl čistší A/B v `stress` s větším počtem běhů, pokud uživatel bude chtít přesnější číslo. Limit 40 ms ve `stress` není splněn ani u původního O, takže otázka vzhledu C na tabletu se tím neměnila.
+
 ## Pozorování a otevřené body
 
 - A je záměrně blízko O; liší se obličejem, ušima, vlasy, límečkem, páskem a kalhotami. B je menší figurka s velkou hlavou, tunikou a nožkami, C je B s malbou.
@@ -143,5 +180,5 @@ Postavy se podle dřívějšího rozhodnutí vzhledem s ročním obdobím neměn
 - Ve vagonu sedí hlava B/C o kousek níž (oči 0,437 m proti 0,455 m u O), z hlavy je nad bočnicí vidět o něco méně.
 - Kapsička B je tmavší ovál a z dálky může působit jako skvrna; u C má krémovou klopu.
 - Vzhled není schválený; rozhoduje uživatel.
-- Tablet ani telefon nebyly měřeny. Výkon se opírá o rozpočty trojúhelníků a shodné draw calls na PC, ne o měření na zařízení.
+- Galaxy Tab A7 je změřený (oddíl níže, rychlé orientační A/B). Moto G73 se neměřil. Výkon na telefonu se opírá o rozpočty trojúhelníků a shodné draw calls na PC.
 - Rozpočet 500 pro LOD 1 platí pro nové varianty; O LOD 1 s čepicí má původních 520 trojúhelníků a záměrně se nemění.
