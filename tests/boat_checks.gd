@@ -11,8 +11,9 @@ const Scenery := preload("res://scripts/view3d/scenery.gd")
 const HistoryState := preload("res://scripts/history_state.gd")
 const WorldStore := Main.WorldStore
 const Support := preload("res://tests/test_support.gd")
+const BoatTestSupport := preload("res://tests/boat_test_support.gd")
 const Action := Main.Toolbar.Action
-const WATER := Vector2(640, 380)
+const WATER := BoatTestSupport.WATER
 
 
 static func run(t) -> void:
@@ -1633,17 +1634,11 @@ static func _pier_figure_move(t) -> void:
 
 
 static func _lake(t, centre := WATER, radii := Vector2(205, 140), steps := 40) -> void:
-	var shore: Array[Vector2] = []
-	for i in steps:
-		shore.append(centre + Vector2.from_angle(TAU * i / steps) * radii)
-	t._tool(Action.LAKE)
-	t._stroke(shore)
+	BoatTestSupport.lake(t, centre, radii, steps)
 
 
 static func _boat_on(t, point: Vector2) -> Boat:
-	t._tool(Action.BOAT)
-	t._stroke([point])
-	return t._world._boats[-1] if not t._world._boats.is_empty() else null
+	return BoatTestSupport.boat_on(t, point)
 
 
 static func _placing(t) -> void:

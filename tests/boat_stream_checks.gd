@@ -8,7 +8,7 @@ const Main := preload("res://scripts/main.gd")
 const Boat := preload("res://scripts/boat.gd")
 const Art := preload("res://scripts/boat_art.gd")
 const PondArt := preload("res://scripts/pond_art.gd")
-const BoatChecks := preload("res://tests/boat_checks.gd")
+const BoatSupport := preload("res://tests/boat_test_support.gd")
 const StreamNetwork := preload("res://scripts/stream_network.gd")
 const BoatModels := preload("res://scripts/view3d/boat_models.gd")
 const BridgeProfile := preload("res://scripts/bridge_profile.gd")
@@ -70,7 +70,7 @@ static func _draw(t, lines: Array) -> void:
 
 ## A boat set on the water at `point` with its bow turned to `heading`.
 static func _place(t, point: Vector2, heading: float) -> Boat:
-	var boat: Boat = BoatChecks._boat_on(t, point)
+	var boat: Boat = BoatSupport.boat_on(t, point)
 	boat.set_process(false)
 	boat.rotation = heading
 	# A real frame refreshes the new boat's water; a test frame does the same once.
@@ -178,7 +178,7 @@ static func _on_stream(boat: Boat) -> bool:
 
 static func _mouth(t) -> void:
 	await t._fresh()
-	await BoatChecks._lake(t)
+	await BoatSupport.lake(t)
 	_draw(t, [[Vector2(640, 40), Vector2(640, 120), Vector2(640, 200), Vector2(640, 300)]])
 	var net: StreamNetwork = t._world.stream_network()
 	t._check(_count_kind(net, "mouth") == 1 and net.lake_navs.has(0), "A stream that ends in a lake has one mouth on the lake's safe water")
@@ -212,7 +212,7 @@ static func _mouth(t) -> void:
 
 static func _stale_mouth(t) -> void:
 	await t._fresh()
-	await BoatChecks._lake(t)
+	await BoatSupport.lake(t)
 	_draw(t, [[Vector2(640, 40), Vector2(640, 120), Vector2(640, 200), Vector2(640, 300)]])
 	var net: StreamNetwork = t._world.stream_network()
 	var mouth := Vector2.INF
@@ -503,9 +503,9 @@ static func _dragged_convoy(t, count: int) -> void:
 
 static func _lake_to_stream(t) -> void:
 	await t._fresh()
-	await BoatChecks._lake(t)
+	await BoatSupport.lake(t)
 	_draw(t, [[Vector2(640, 40), Vector2(640, 120), Vector2(640, 200), Vector2(640, 300)]])
-	var boat := _place(t, BoatChecks.WATER, -PI * 0.5)
+	var boat := _place(t, BoatSupport.WATER, -PI * 0.5)
 	boat.toggle_mode()
 	boat._process(0.0)
 	t._check(boat.lake_index() >= 0, "A boat placed on the lake sails the lake")
@@ -661,7 +661,7 @@ static func _pool_spacing(t) -> void:
 		"The passing lane and shoulders cannot share a junction's clearance zone")
 	t._check(t._world._pond_placement(Vector2(380, 325)).valid, "A pond beyond the shared junction clearance fits")
 	await t._fresh()
-	await BoatChecks._lake(t, Vector2(880, 418), Vector2(150, 108))
+	await BoatSupport.lake(t, Vector2(880, 418), Vector2(150, 108))
 	_draw(t, [[Vector2(90, 418), Vector2(820, 418)]])
 	t._check(t._world._pond_placement(Vector2(560, 418)).reason == "lake",
 		"The passing lane and shoulders cannot share a lake mouth's clearance zone")
@@ -709,8 +709,8 @@ static func _edited_lane(t, occupied: bool) -> void:
 
 static func _water_cycle(t, channels: int) -> StreamNetwork:
 	await t._fresh()
-	await BoatChecks._lake(t, Vector2(230, 360), Vector2(173, 162))
-	await BoatChecks._lake(t, Vector2(1020, 360), Vector2(173, 162))
+	await BoatSupport.lake(t, Vector2(230, 360), Vector2(173, 162))
+	await BoatSupport.lake(t, Vector2(1020, 360), Vector2(173, 162))
 	var paths: Array = [
 		PackedVector2Array([Vector2(290, 290), Vector2(490, 175), Vector2(760, 175), Vector2(955, 290)]),
 		PackedVector2Array([Vector2(290, 430), Vector2(490, 545), Vector2(760, 545), Vector2(955, 430)])

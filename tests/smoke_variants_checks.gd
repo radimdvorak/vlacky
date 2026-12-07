@@ -11,6 +11,7 @@ const ChimneySmoke := preload("res://scripts/view3d/chimney_smoke.gd")
 
 
 static func run(t) -> void:
+	seed(42)
 	t._check(SmokeVariants.current == "B" and not SmokeVariants.all_seasons, "SmokeVariants defaults to B with all_seasons off")
 	_check_atlas(t)
 	_check_params(t)
