@@ -6,8 +6,8 @@ extends Node2D
 
 const Art := preload("res://scripts/boat_art.gd")
 const LakeNavigation := preload("res://scripts/lake_navigation.gd")
-const BoatModels := preload("res://scripts/view3d/boat_models.gd")
-const View := preload("res://scripts/view3d/world_view.gd")
+const BoatWake := preload("res://scripts/boat_wake.gd")
+const WorldScale := preload("res://scripts/world_scale.gd")
 const Pier := preload("res://scripts/pier.gd")
 
 const MODE_WAIT := "wait"
@@ -30,7 +30,7 @@ const WAKE_BENDS := [2.2, 3.6, 6.0, 12.0]
 const WAKE_MIN_SPEED := 6.0
 ## Seconds to wait after no safe target was found before trying again.
 const RETRY_DELAY := 2.0
-const MAP_SCALE := 1.0 / View.SCALE
+const MAP_SCALE := WorldScale.MAP_SCALE
 const DOCK_SPEED := 12.0
 const DOCK_ALIGNMENT := 0.001
 ## The two places on the stern bench, in map units, side by side across the beam.
@@ -1808,7 +1808,7 @@ func _leave_stream_for_lake() -> void:
 
 
 func _stream_wake_fits(phase: int) -> bool:
-	if _wake_model == null: _wake_model = BoatModels.new()
+	if _wake_model == null: _wake_model = BoatWake.new()
 	var reach := 0.0
 	for point in _wake_model.wake_hull(phase, 0.0): reach = maxf(reach, absf(point.y) * MAP_SCALE)
 	return reach <= STREAM_WAKE_HALF
@@ -1835,7 +1835,7 @@ func _wake_on_water(phase := -1) -> bool:
 	if on_stream: return _stream_wake_fits(phase if phase >= 0 else wake_phase)
 	if deep.is_empty(): return false
 	if phase < 0: phase = wake_phase
-	if _wake_model == null: _wake_model = BoatModels.new()
+	if _wake_model == null: _wake_model = BoatWake.new()
 	var hull: PackedVector2Array = _wake_model.wake_hull(phase, wake_bend)
 	if hull.size() < 3: return false
 	var turn := Transform2D(rotation, position)

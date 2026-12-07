@@ -44,9 +44,10 @@ var model_lod := ModelLOD.new()
 var model_lod_enabled := false
 var _models_lod := false
 const State := preload("res://scripts/world_state.gd")
+const WorldScale := preload("res://scripts/world_scale.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 const Streams := preload("res://scripts/streams.gd")
-const SCALE := 0.02
+const SCALE := WorldScale.SCALE
 ## The highest bob of a sailing boat above the water layer.
 const BOAT_BOB := 0.005
 ## The largest roll of a sailing boat in radians.

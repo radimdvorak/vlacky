@@ -1,6 +1,7 @@
 extends RefCounted
 ## Procedural gallery models. Local +X is the bow or the seaward end of a pier.
 const Flags := preload("res://scripts/station_flags.gd")
+const BoatWake := preload("res://scripts/boat_wake.gd")
 ## Two seats on the stern bench, side by side across the beam. The bench top is at
 ## y 0.18; the figure's feet sink into the bench, so its body rests on the seat and
 ## it faces the bow (+X). Index 0 is the port side, as in Boat.SEAT_LOCALS.
@@ -28,14 +29,12 @@ const SNOW := Color("ebf1ed")
 const WAKE_WATER := Color("5f9fb2")
 const WAKE_FOAM := Color("c7e3e0")
 var _models: Dictionary = {}
-## Conservative 2D hull of every cached wake variant, in world units.
-var _wake_hulls: Dictionary = {}
+var _wake := BoatWake.new()
 var _surface: SurfaceTool
 var _material := StandardMaterial3D.new()
 var _boards_material: StandardMaterial3D
 var _wake_material := StandardMaterial3D.new()
 var _paint_boards := false
-var _wake_radius := 0.0
 
 
 func _init() -> void:
@@ -143,43 +142,16 @@ func service_flag(flag: int) -> ArrayMesh:
 func wake(phase: int, turn_radius := 0.0) -> ArrayMesh:
 	var key := ["wake", phase, turn_radius]
 	if _models.has(key): return _models[key]
-	_wake_radius = turn_radius
 	_begin()
 	# Endpoints and sides blend into the water in vertex colour, with an opaque core.
-	_ripple([Vector2(-0.72, 0.14), Vector2(-0.89, 0.21), Vector2(-1.16, 0.32),
-		Vector2(-1.47, 0.38), Vector2(-1.72, 0.47), Vector2(-1.92, 0.49)],
-		[0.012, 0.047, 0.068, 0.060, 0.042, 0.015], [0.0, 0.54, 0.42, 0.28, 0.12, 0.0])
-	_ripple([Vector2(-0.77, -0.15), Vector2(-0.95, -0.20), Vector2(-1.17, -0.25),
-		Vector2(-1.38, -0.36), Vector2(-1.61, -0.43), Vector2(-1.81, -0.47)],
-		[0.012, 0.052, 0.058, 0.072, 0.038, 0.012], [0.0, 0.49, 0.38, 0.30, 0.11, 0.0])
-	var drift := float(phase) * 0.08
-	_ripple([Vector2(-1.15 - drift, 0.08), Vector2(-1.38 - drift, 0.13),
-		Vector2(-1.54 - drift, 0.16), Vector2(-1.73 - drift, 0.15)],
-		[0.012, 0.047, 0.037, 0.009], [0.0, 0.29, 0.14, 0.0])
-	_ripple([Vector2(-1.29 - drift, -0.070), Vector2(-1.55 - drift, -0.10),
-		Vector2(-1.70 - drift, -0.13), Vector2(-1.93 - drift, -0.19)],
-		[0.012, 0.039, 0.031, 0.010], [0.0, 0.24, 0.13, 0.0])
-	var mesh := _finish(key, _wake_material)
-	_wake_hulls[key] = _mesh_hull(mesh)
-	return mesh
+	for strip in BoatWake.strips(phase, turn_radius):
+		_ripple_strip(strip)
+	return _finish(key, _wake_material)
 
 
-## The 2D hull of the real drawn wake variant. The boat transforms and tests
-## this envelope, so no mesh is rebuilt while sailing.
+## The 2D hull of the real drawn wake variant, delegated to BoatWake.
 func wake_hull(phase: int, turn_radius := 0.0) -> PackedVector2Array:
-	var key := ["wake", phase, turn_radius]
-	if not _wake_hulls.has(key): wake(phase, turn_radius)
-	return _wake_hulls.get(key, PackedVector2Array())
-
-
-static func _mesh_hull(mesh: ArrayMesh) -> PackedVector2Array:
-	if mesh == null or mesh.get_surface_count() == 0: return PackedVector2Array()
-	var arrays: Array = mesh.surface_get_arrays(0)
-	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var points := PackedVector2Array()
-	for vertex in vertices: points.append(Vector2(vertex.x, vertex.z))
-	if points.size() < 3: return PackedVector2Array()
-	return Geometry2D.convex_hull(points)
+	return _wake.wake_hull(phase, turn_radius)
 
 
 func instance(mesh: ArrayMesh) -> MeshInstance3D:
@@ -270,24 +242,21 @@ func _mast(base: Vector3, height: float, radius: float, sides: int) -> void:
 		_triangle(top, top + a * radius, top + b * radius, Vector3.UP, EDGE)
 
 
-func _ripple(path: Array[Vector2], widths: Array[float], strengths: Array[float]) -> void:
-	for i in path.size() - 1:
-		var a := _wake_point(path[i])
-		var b := _wake_point(path[i + 1])
+func _ripple_strip(strip: Dictionary) -> void:
+	var center: PackedVector2Array = strip.center
+	var left: PackedVector2Array = strip.left
+	var right: PackedVector2Array = strip.right
+	var strengths: PackedFloat32Array = strip.strengths
+	for i in center.size() - 1:
+		var a := Vector3(center[i].x, 0.0, center[i].y)
+		var b := Vector3(center[i + 1].x, 0.0, center[i + 1].y)
 		var ca := WAKE_WATER.lerp(WAKE_FOAM, strengths[i])
 		var cb := WAKE_WATER.lerp(WAKE_FOAM, strengths[i + 1])
-		for side in [-1.0, 1.0]:
-			var edge_a := _wake_point(path[i] + Vector2(0.0, widths[i] * side))
-			var edge_b := _wake_point(path[i + 1] + Vector2(0.0, widths[i + 1] * side))
+		for edge in [left, right]:
+			var edge_a := Vector3(edge[i].x, 0.0, edge[i].y)
+			var edge_b := Vector3(edge[i + 1].x, 0.0, edge[i + 1].y)
 			_triangle(a, b, edge_b, Vector3.UP, ca, cb, WAKE_WATER)
 			_triangle(a, edge_b, edge_a, Vector3.UP, ca, WAKE_WATER, WAKE_WATER)
-
-
-func _wake_point(point: Vector2) -> Vector3:
-	if is_zero_approx(_wake_radius): return Vector3(point.x, 0.0, point.y)
-	var angle := point.x / _wake_radius
-	var radius := _wake_radius + point.y
-	return Vector3(sin(angle) * radius, 0.0, cos(angle) * radius - _wake_radius)
 
 
 func _box(center: Vector3, size: Vector3, paint: Color) -> void:
