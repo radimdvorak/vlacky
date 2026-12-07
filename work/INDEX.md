@@ -1,0 +1,46 @@
+# Rejstřík složky `work/`
+
+Složka obsahuje pracovní studie, benchmarky a návrhy. Nečti ji celou. Nejdřív najdi skupinu níže a otevři jen relevantní soubor. Historické studie jsou uzavřené podklady pro rozhodnutí, ne aktuální pravidla.
+
+## 1. Aktivní reference
+
+Soubory, které se čtou při práci a udržují se.
+
+- `ai-workflow.md`: role agentů, delegování, Relay a kvóty
+- `maintenance-audit.md`: audit architektury a efektivity AI (Maintenance I)
+- `maintenance-benchmarks.md`: zmrazené úlohy T1–T4 a protokol měření (Maintenance II)
+- `world-state.md`: čtecí API a vlastnictví stavu světa
+- `release-actions.md`: vydávání z GitHub Actions
+- `crash-reporting.md`: hlášení chyb přes Sentry
+- `building-aids.md`, `building-aids-2.md`: stavební pomůcky a jejich druhá etapa
+
+## 2. Výkon, benchmarky a měřicí reporty
+
+Naměřená čísla a profily. Čísla se neupravují odhadem; nová měření patří do `benchmarks/`.
+
+- `benchmarks/`: JSON výsledky měření (Tab A7, Moto G73, PC); `latest/` je poslední běh, `optimization-baseline/` výchozí stav
+- `simulations/`: výsledky simulací (`latest.json`, `road-profile-comparison.json`)
+- Náklady a výkon: `performance-report.md`, `cpu-cost.md`, `gpu-cost.md`, `render-cost.md`, `fog-cost.md`, `weather-performance.md`, `simulation-performance.md`, `christmas-a7-perf.md`, `android-frame-hitches.md`, `powervr-shadows.md`, `lamps-pc.md`, `forest-road.md`
+- 3D měření: `3d-camera-performance.md`, `3d-fog-guard.md`, `3d-pc-experiment.md`, `3d-tablet-experiment.md`, `3d-renderer-comparison.md`, `3d-phone-large-world.md`, `large-3d-world.md`
+- Srovnávací JSON: `3d-pc-comparison.json`, `3d-tablet-comparison.json`, `3d-tablet-after-drawing.json`, `3d-tablet-after-merging.json`, `3d-tablet-after-simulation.json`, `3d-tablet-after-traffic.json`
+- Reporty testů a simulací: `test-suite-report.md`, `building-simulation-report.md`, `story-simulation-report.md`
+
+## 3. Návrhy herních funkcí
+
+Koncepty a rozhodnutí o funkcích hry.
+
+- Lodičky a plachetnice: `boats-concept.md`, `boats-free-sailing.md`, `boats-model-proposal.md`, `boats-passengers-mvp.md`, `boats-piers.md`, `boat-streams.md`
+- Prvky krajiny a hry: `garden.md`, `playground.md`, `rocks.md`, `road-geometry.md`
+- Tablet a ovládání: `3d-gameplay-tablet.md` (parkoviště, depo, cestující), `3d-cab-selection.md` (přepínání kabin)
+
+## 4. Historické vizuální a 3D studie, HTML koncepty
+
+Studie vzhledu, LOD a 3D pohledů. Jejich závěry se projevují v kódu jen částečně; ověřuj proti `ARCHITECTURE.md` a aktuálnímu kódu.
+
+- LOD a modely: `3d-model-lod-proposal.md`, `3d-model-lod-tablet.md`, `3d-model-lod-phone.md`, `3d-models-all-platforms.md`, `3d-model-textures-phone.md`, `3d-character-lod.md`, `3d-character-phone.md`, `3d-detail-plan.md`, `lod-silhouette.md`, `forest-hlod.md`
+- Vzhled a prostředí: `3d-visual-quality.md`, `3d-view-design.md`, `3d-preparation.md`, `3d-painted-tablet.md`, `3d-groves-light.md`, `3d-snow.md`, `3d-weather-phone.md`, `3d-surface-flicker.md`, `3d-road-surface.md`, `3d-tunnel-surface.md`, `hybrid-grove-shadows.md`, `lamps-hybrid.md`, `chimney-smoke-experiment.md`
+- Malba a okolí: `painted-fields-roadsides.md`, `painted-meadow.md`, `painted-meadow-organic.md`, `railside-painted-pilot.md`, `tree-trunk-study.md`
+- HTML koncepty: `bus-turnaround-concepts.html`, `landscape-concept.html`, `landscape-menu-proposal.html`, `landscape-proposal.html`, `seasons-proposal.html`, `3d-vehicle-controls.html`
+- Obrázky a snímky (složky se stejným názvem jako studie): `forest-hlod/`, `large-3d-world/`, `lod-silhouette/`, `painted-fields-roadsides/`, `painted-meadow-organic/`, `railside-painted-pilot/`, `tree-trunk-study/`, `release-0.20.0-tablet-check.jpg`
+
+`.gdignore` v této složce brání Godotu v importu obsahu `work/`.

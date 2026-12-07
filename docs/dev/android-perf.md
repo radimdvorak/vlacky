@@ -1,0 +1,46 @@
+# Měření výkonu na tabletu a telefonu
+
+Pravidla pro agenty (`-KeepInstalled`, `-Device`, P95 limity) jsou v [AGENTS.md](../../AGENTS.md#měření-na-tabletu-a-telefonu-family-link). Tady je postup.
+
+## Zařízení a limity
+
+| Zařízení | Role | Limit P95 celého snímku | Plynulost |
+|---|---|---|---|
+| Galaxy Tab A7 | Hlavní cíl (tablet, Family Link) | ≤ 40 ms | ≥ 25 FPS |
+| Moto G73 5G | Telefon, PowerVR BXM-8-256, měřený přes Tailscale | ≤ 33,3 ms | ≥ 30 FPS |
+| PC | Protějšek přes `tools/experiment-3d.ps1` | ≤ 33,3 ms | ≥ 30 FPS |
+
+## Skripty
+
+| Skript | Účel | Parametry |
+|---|---|---|
+| `tools/performance_android.ps1` | Měření Androidu přes probe APK | `-Device`, `-KeepInstalled`; `-Apk <apk>` přeskočí sestavení; `-TimeoutSeconds` (30–300, výchozí 180); `-ExpectedCases` (1–100, výchozí 15) |
+| `tools/experiment-3d-android.ps1` | 3D experiment na Androidu, sdílí balíček benchmarku | `-Device`, `-KeepInstalled` (povinné, jinak skript skončí chybou); `-Fixture demo \| regular \| stress`; `-Profile` (výchozí `tablet`); `-Apk <předchozí.apk> -ReuseInstalled` opakuje běh bez sestavení a instalace, `-Apk` je pak povinný |
+| `tools/experiment-3d.ps1` | 3D experiment na PC | `-Fixture`, `-Benchmark`, `-CpuCost`, `-FixedStep` (jen diagnostika), `-TimeoutSeconds` (30–900, výchozí 180) |
+
+`-ReuseInstalled` existuje jen u 3D experimentu; `performance_android.ps1` opakuje běh přes `-Apk`.
+
+## Family Link a balíček
+
+- Benchmark `cz.vlacky.hra.benchmark` nech nainstalovaný a aktualizuj přes stávající instalaci. Opakované nové instalace mohou vyvolávat oznámení Family Linku.
+- Neodinstalovávej ho bez výslovného pokynu uživatele.
+- Oznámení Family Linku ponech zapnutá. Že potlačení při aktualizaci nevyvolá oznámení, je ověřené až po potvrzení na tabletu.
+
+## Moto G73 přes Tailscale
+
+- Připoj přes `adb connect <ip>:<port>`. Port bezdrátového ladění se mění po každém zapnutí a po restartu; před měřením ho ověř přes `adb devices`.
+- Telefon musí být odemčený, probuzený a nejlépe na nabíječce. Jinak se uspí a měření selže s „launcher did not start“.
+- Při více připojených zařízeních vždy předej `-Device <sériové číslo nebo adresa:port>`, ať se měření nikdy nespustí na jiném zařízení.
+
+## Časování měření
+
+- **Skutečný provoz** používá běžné zpracování hry; podle něj se počítá P95 celého snímku.
+- **Pevný krok 1/60 s** na vykreslený snímek je jen diagnostika. Jeho FPS neuváděj jako plynulost běžného hraní.
+- Po načtení snímku explicitně rozjeď testovaná vozidla a ověř skutečně ujetou vzdálenost. Stojící auto nic neměří.
+- Průměr a ojedinělé dlouhé snímky uváděj zvlášť. P95 není záruka každého snímku.
+
+## Kdo měří a kam se zapisuje
+
+- Měření a zápis výsledků dělá pracovní agent (DeepSeek High, Terra Medium, Hydrogen Medium, Haiku Medium/High; viz [work/ai-workflow.md](../../work/ai-workflow.md)).
+- Naměřená čísla se neupravují odhadem. Výsledky patří do `work/benchmarks/` (existující soubory ukazují formát) a odkaz na ně do [work/INDEX.md](../../work/INDEX.md).
+- Neověřené zařízení nebo svět v předání výslovně uveď jako mezeru.

@@ -1,0 +1,60 @@
+# Testování
+
+Podrobnosti k testům. Pravidla pro výběr profilu, kdy spouštět `Full` a kdy neopakovat běh jsou v [AGENTS.md](../../AGENTS.md#ověřování).
+
+## Spouštění
+
+`tests/run.ps1` spouští sady jako headless Godot (`--script res://tests/<sada>_test.gd`), paralelně přes `-Jobs` (výchozí 3, rozsah 1–4). Logy a `results.json` jdou do `%TEMP%\vlacky-tests-<guid>\`.
+
+| Parametr | Význam |
+|---|---|
+| `-Profile <název>` | Profil; výchozí `Quick`. `-List` vypíše profily a jejich sady |
+| `-Suite <sada>[,…]` | Vlastní výběr sad místo profilu |
+| `-Godot <cesta>` | Engine (jinak `GODOT_CONSOLE` nebo PATH) |
+| `-TimeoutSeconds <s>` | Přepíše limity všech sad; `0` = výchozí limity sad |
+
+Před během runner kontroluje `.uid` u `.gd` a `.import` u assetů a chybějící metadata zastaví běh s výpisem.
+
+## Profily
+
+| Profil | Sady |
+|---|---|
+| `Quick` | `world_store`, `advanced_play` (jen smoke scénáře), `continuous_erasing`, `building`, `world_input` |
+| `Full` | `zoom`, `advanced_play`, `world_store`, `track_connections`, `continuous_erasing`, `erasing`, `building`, `station_placement`, `loading`, `world_input`, `view` |
+| `Navigation` | `world_input`, `zoom` |
+| `Railway` | `track_connections`, `erasing`, `continuous_erasing` |
+| `Cargo` | `loading`, `station_placement` |
+| `Saving` | `world_store` |
+| `UI` | `world_input`, `building`, `view` |
+| `Play` | `advanced_play` (všechny integrační scénáře) |
+| `Simulation` | `building_simulation` (průzkum, mimo `Full`) |
+| `Story` | `story_simulation` (průzkum, mimo `Full`) |
+
+Výchozí časový limit je 30 s. Vyšší mají `advanced_play` (180 s), `advanced_play:smoke` (30 s), `world_store` (60 s), `view` (60 s), `building_simulation` a `story_simulation` (180 s). Limity jsou zhruba trojnásobek měřené doby; po výrazném růstu sady je uprav v `$suiteTimeouts`.
+
+## Pomocníci (`tests/test_support.gd`)
+
+- `TestSupport.settle_animations(tree)`: dokončí krátké animace.
+- `TestSupport.advance_animations(tree, seconds)`: částečný posun animace.
+- `TestSupport.fresh_world(tree, previous, object_history := false, multiple_stations := false)`: izolovaný svět pro testy bez ukládání.
+- Ovládání pro testy: `select_station`, `select_tool`, `tap_button`, `button_center`, `group_of_action`.
+- Skutečné časovače vstupu, ukládání a nutné uvolnění audia musí zůstat ověřené; `settle_animations` je nenahrazuje.
+- Testy ukládání používají vlastní dočasný adresář. Běžné sady mají `persistence_enabled = false`.
+
+## Simulace (průzkum)
+
+- `tools/simulate_building.ps1`: stavění. Parametry `-Seeds` (výchozí 731, 2026, 42), `-Steps` (60), `-Replay <soubor>`, `-Render`, `-SelfTest`, `-ProfileRoads`, `-TimeoutSeconds` (120).
+- `tools/simulate_play.ps1`: hra. Parametry `-Profile Town | RoadsStress | Generated | Village`, `-Seeds` (101, 2026, 731), `-Steps` (30), `-Replay`, `-SelfTest`.
+- Výstupy a replay soubory zůstávají v temp. Nenulový výsledek je nález: běh neoznačuj jako úspěšný. Po opravě přidej zkrácenou reprodukci do odpovídající regresní sady.
+
+## 3D LOD a vzhled
+
+- Render určený k posouzení vzhledu musí mít `view.model_lod_enabled = true`. Hra to zapíná v `view_mode.gd` mimo měřicí profily; bez toho se auta a vagony kreslí záložními kvádry.
+- Kontroly s LOD modely: `view_test.gd`, `character_lod_checks.gd`, `lamp_checks.gd`, `painted_view_checks.gd`, `christmas_view_checks.gd`, `smoke_variants_checks.gd`, `snowman_checks.gd`. Vzhled vozidel má mít i variantu s LOD modely.
+- Pomocné `*_checks.gd` volají jednotlivé sady, např. `building_test.gd` volá `lamp_checks` a `snowman_checks`; `advanced_play_test.gd` volá `garden_checks`, `boat_checks`, `playground_checks`, `house_door_checks` a `road_geometry_checks`.
+
+## Výsledky a porovnání
+
+- `results.json` v `%TEMP%\vlacky-tests-<guid>\` obsahuje `Profile`, `Jobs`, `Seconds`, `Checks`, `FailedSuites` a pole `Suites` s výsledky sad.
+- Porovnávej jen stejné profily, stejný počet kontrol a stejný počet workerů. Rychlejší `Quick` nenahrazuje `Full`.
+- Naměřená čísla zapisuj do `work/`, neodhaduj je.

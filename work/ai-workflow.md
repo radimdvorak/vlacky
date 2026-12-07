@@ -1,63 +1,106 @@
 # Práce AI agentů na Vláčcích
 
-Doporučený postup, kdo se u jaké práce hodí a co si předat. Není to pevná závislost na konkrétních modelech ani na všech předplatných současně: když se některý model nedá použít, vybírá se podle typu úlohy (návrh → silnější, rutina → levnější) a dostupných předplatných. Claude Pro je volitelné a lze ho podle potřeby aktivovat nebo zrušit.
+Doporučený postup, ne pevná vazba na modely. Model vybírej podle úlohy (návrh → silnější, rutina → levnější) a dostupných předplatných. Claude Pro je volitelné.
 
-## Rozdělení rolí
+## 1. Role modelů
 
 | Model | Vhodný na |
 |---|---|
-| **DeepSeek V4.1 Flash 1017 Max (OpenCode Go)** | Pracovní agent: běžné a středně složité funkce, cílené opravy a menší refaktoringy podle jasných zadání. |
-| **DeepSeek V4.1 Flash 1017 High** | Jednodušší změny, testy, benchmarky, analýza naměřených výsledků a dokumentace; také cílená oprava s dobře popsanou příčinou. |
-| **Codex Sol 6.2 Medium (ChatGPT Plus)** | Vedoucí agent pro složitější práci v Relay; nezávislé code review, technické analýzy přímo nad repozitářem, diagnostika a složitější návrhy či implementace. |
-| **Codex Sol 6.2 High** | Eskalace nejasných chyb, zásahů do společné architektury, náročné geometrie a výkonu; hloubkové review podle rizika. |
-| **Gemini 4 Neon Medium (Antigravity / Google AI Pro)** | Druhý vedoucí agent v Relay, technické analýzy, návrhy a review; High pro obtížnější problémy. |
-| **ChatGPT** | Návrhové konzultace, formulace diagnostických zadání, posuzování screenshotů a vyhodnocování výsledků s uživatelem. |
-| **Codex Terra 6.1 Medium / High (ChatGPT Plus)** | Pracovní agent: Medium pro průzkum, testy, dokumentaci a běžné implementace; High pro složitější změny. Sdílí kapacitu Codexu se Solem. |
-| **Gemini 4 Hydrogen Medium / High (Antigravity / Google AI Pro)** | Pracovní agent: Medium pro průzkum, testy a běžné implementace; High pro složitější změny. Sdílí kapacitu Gemini s Neonem. |
-| **Claude Sonnet 5.5 Medium / High (Claude Code / Claude Pro, nebo Antigravity / Google AI Pro)** | Třetí vedoucí agent a nezávislé review: Medium pro plánování, koordinaci a review, High pro obtížnější analýzy. V Antigravity má samostatnou kvótu oddělenou od Gemini. |
-| **Claude Opus 5.5 High (Claude Code / Claude Pro, nebo Antigravity / Google AI Pro)** | Expertní eskalace, komplikovaná architektura, obtížný debugging a kritické review; nikoli výchozí vedoucí kvůli spotřebě kvóty. V Antigravity sdílí samostatnou kvótu třetích stran se Sonnetem 5.5. |
-| **Claude Haiku 5.5 Medium / High / Xhigh (Claude Code / Claude Pro, volitelně)** | Pracovní agent: Medium pro průzkum a dokumentaci, High pro běžné implementace, opravy a testy, Xhigh (případně Max) pro složitější vymezené úlohy. Sdílí kapacitu Claude se Sonnetem a Opusem. |
+| DeepSeek V4.1 Flash 1017 Max (OpenCode Go) | Pracovní: běžné až středně složité funkce, cílené opravy, menší refaktoringy |
+| DeepSeek V4.1 Flash 1017 High | Pracovní: jednodušší změny, testy, benchmarky, analýza výsledků, dokumentace |
+| Codex Sol 6.2 Medium (ChatGPT Plus) | Vedoucí v Relay; nezávislé review; technické analýzy; diagnostika; složitější návrhy |
+| Codex Sol 6.2 High | Eskalace nejasných chyb, společná architektura, náročná geometrie a výkon |
+| Gemini 4 Neon Medium (Antigravity / Google AI Pro) | Druhý vedoucí; analýzy, návrhy, review; High pro obtížnější problémy |
+| ChatGPT | Návrhové konzultace, diagnostická zadání, screenshoty, vyhodnocení s uživatelem |
+| Codex Terra 6.1 Medium / High (ChatGPT Plus) | Pracovní: průzkum, testy, dokumentace, běžné implementace; High složitější. Sdílí kapacitu Codexu se Solem |
+| Gemini 4 Hydrogen Medium / High (Antigravity / Google AI Pro) | Pracovní: průzkum, testy, běžné implementace; High složitější. Sdílí kapacitu Gemini s Neonem |
+| Claude Sonnet 5.5 Medium / High (Claude Code / Claude Pro, nebo Antigravity) | Třetí vedoucí a review: Medium plánování, koordinace, review; High obtížnější analýzy. V Antigravity samostatná kvóta |
+| Claude Opus 5.5 High (Claude Code / Claude Pro, nebo Antigravity) | Expertní eskalace, složitá architektura, obtížný debugging, kritické review. Ne výchozí vedoucí kvůli kvótě |
+| Claude Haiku 5.5 Medium / High / Xhigh (Claude Code / Claude Pro, volitelně) | Pracovní: Medium průzkum a dokumentace; High běžné implementace, opravy, testy; Xhigh (případně Max) složitější vymezené úlohy. Sdílí kapacitu Claude se Sonnetem a Opusem |
 
-## Pravidla spolupráce
+## 2. Pravidla spolupráce
 
-1. **Implementace → vhodný pracovní agent.** DeepSeek, Terra, Hydrogen a při aktivním Claude Pro také Haiku jsou rovnocenné rodiny pracovních agentů, nikoli pevné pořadí záloh. Vedoucí vybírá podle náročnosti, vhodnosti modelu, dosavadních výsledků a dostupné kapacity předplatného; konkrétní model nemusí určovat uživatel. U většího nebo nejasného zadání může ChatGPT pomoci s hypotézami a zadáním. Není nutné přepínat na silnější model, pokud je řešení správné a ověřené.
-   - **Výjimka: vedoucí implementuje sám.** Vedoucí smí změnu udělat sám, jen pokud platí všechny podmínky zároveň: příčina je známá a ověřená (ne hypotéza), potřebný kontext už má načtený, změna je lokální (jedno místo nebo úzce související místa), regresní riziko je nízké, ověření je jednoduché (cílený test nebo odpovídající profil) a režie delegování (zadání, nové načtení kontextu, převzetí) by byla nepřiměřená vůči samotné změně. Rozhoduje posouzení těchto podmínek, ne počet řádků. Pokud kterákoli chybí, deleguje.
-   - **Vždy delegovat:** změny sdílených pravidel simulace (doprava, vlaky, postavičky, kolize, rezervace), architektury, ukládání a formátu světa a složitějších algoritmů nebo geometrie. Vedoucí je navrhne a vymezí, implementuje pracovní agent.
-   - Když vedoucí využije výjimku, uvede v závěru krátce, proč byly podmínky splněné, a o review rozhodne podle bodu 3.
-2. **Náročný návrh a diagnostika → Sol, Neon nebo Sonnet.** Pro nové společné chování, algoritmy, geometrii, architekturu výkonu nebo nejasnou příčinu použij Medium; High při vysoké složitosti nebo pokud Medium nestačí; pro mimořádně obtížné úlohy lze využít také Opus, je-li dostupný. Vhodný pracovní agent může následně provést jasně vymezenou implementaci.
-3. **Nezávislé review → Sol, Neon nebo Sonnet Medium, podle rizika.** U významnější nebo rizikovější změny (i té, kterou implementoval vedoucí sám) zkontroluje agent, který změnu neimplementoval, diff proti cílové větvi a podle potřeby i související soubory, regresní rizika a testy. Potvrzené nálezy opraví zpravidla původní pracovní agent; pro rizikové změny nebo sporné závěry lze použít High, Opus nebo další nezávislý model. Drobné rutinní úpravy nepotřebují automaticky druhého agenta.
-4. **Screenshoty a vizuální kvalita → schválení uživatelem.** Vzhled, čitelnost a „působí to jako hračka“ posuzuje uživatel (případně s ChatGPT u screenshotů). Agent připraví srovnání, ale sám nerozhoduje, že je vzhled v pořádku.
-5. **Benchmarky a ověření → pracovní agent.** Měření na A7/telefonu, testy, porovnání běhů, tabulky a zápis výsledků dělá DeepSeek High, Terra Medium, Hydrogen Medium nebo Haiku Medium/High podle zavedených skriptů; naměřená čísla se neupravují odhadem.
-6. **Eskalace místo opakovaných pokusů naslepo.** Reprodukovatelnou lokální chybu může nejprve řešit vhodný pracovní agent. Když se příčina nedaří najít, oprava zasahuje do společné architektury nebo není možné ověřit správnost, předá se Solu, Neonu nebo Sonnetu Medium/High, případně Opusu; pracovní model nezakládá velký refaktoring „na zkoušku“.
-7. **Agenti neupravují současně stejnou větev.** Jeden agent = jedna větev nebo worktree v danou chvíli. Před předáním musí být pracovní strom čistý nebo změny commitnuté, včetně metadat Godotu (`.uid`, `.import`) vygenerovaných přes `--import` u nově přidaných skriptů či assetů.
-8. **Každé předání obsahuje:** větev a commit SHA (u práce bez změn ověřovanou revizi), co se změnilo, jaké testy a měření proběhly (a s jakým výsledkem), a otevřená rizika či neověřené věci. Bez toho se práce nepřebírá.
-9. **Merge a vydání jen podle výslovného pokynu uživatele.** Ani zelené testy ani hotová dokumentace nejsou svolení k mergi do `main`, ke změně verze, k tagu nebo k vydání.
+1. **Implementace → pracovní agent.** DeepSeek, Terra, Hydrogen a (s Claude Pro) Haiku jsou rovnocenné rodiny, ne pořadí záloh. Vedoucí vybírá podle náročnosti, vhodnosti, dosavadních výsledků a kapacity. Silnější model není nutný, je-li řešení správné a ověřené.
+   - **Výjimka: vedoucí implementuje sám**, jen pokud platí **všechny** podmínky: příčina známá a ověřená (ne hypotéza); potřebný kontext už načtený; změna lokální; regresní riziko nízké; ověření jednoduché (cílený test nebo profil); režie delegování by byla nepřiměřená. Rozhoduje posouzení, ne počet řádků. Chybí-li kterákoli, deleguje. V závěru krátce zdůvodní, proč byly podmínky splněné, a o review rozhodne podle bodu 3.
+   - **Vždy delegovat:** změny sdílené simulace (doprava, vlaky, postavičky, kolize, rezervace), architektury, ukládání a formátu světa, složitých algoritmů a geometrie. Vedoucí navrhne a vymezí, implementuje pracovník.
+2. **Náročný návrh a diagnostika → Sol, Neon nebo Sonnet.** Medium; High při vysoké složitosti nebo nestačí-li Medium; Opus pro mimořádně obtížné úlohy, je-li dostupný.
+3. **Nezávislé review → Sol, Neon nebo Sonnet Medium podle rizika.** Reviewuje agent, který změnu neimplementoval (i u změny vedoucího): diff proti cílové větvi, související soubory, regresní rizika, testy. Potvrzené nálezy obvykle opraví původní pracovník. U rizikových změn nebo sporných závěrů High, Opus nebo jiný nezávislý model. Drobné rutinní úpravy review nepotřebují.
+4. **Screenshoty a vizuální kvalita → uživatel.** Vzhled, čitelnost a dojem „působí to jako hračka“ posuzuje uživatel (případně s ChatGPT). Agent připraví srovnání, ale sám nerozhoduje, že vzhled je v pořádku.
+5. **Benchmarky a ověření → pracovní agent:** DeepSeek High, Terra Medium, Hydrogen Medium nebo Haiku Medium/High podle zavedených skriptů. Naměřená čísla se neupravují odhadem.
+6. **Eskalace místo pokusů naslepo.** Reprodukovatelnou lokální chybu řeší vhodný pracovník. Nedaří-li se příčinu najít, oprava zasahuje do společné architektury nebo nejde ověřit, předej Solu, Neonu nebo Sonnetu Medium/High, případně Opusu. Pracovní model nezakládá velký refaktoring „na zkoušku“.
+7. **Jedna větev = jeden agent**, bez paralelních zápisů. Před předáním je strom čistý nebo commitnutý, včetně Godot metadat (`.uid`, `.import`) z `--import`.
+8. **Předání obsahuje:** větev a commit SHA (u práce bez změn ověřovanou revizi), změny, testy a měření s výsledky, otevřená rizika a neověřené věci. Bez toho se práce nepřebírá.
+9. **Merge a vydání jen na výslovný pokyn uživatele.** Zelené testy ani hotová dokumentace nejsou souhlas.
 
-## Hierarchické řízení agentů v Relay
+## 3. Hierarchické řízení v Relay
 
-U větších nebo nejasných úloh může uživatel zvolit vedoucího agenta (Sol 6.2 Medium, Gemini 4 Neon Medium nebo při aktivním Claude Pro také Claude Sonnet 5.5 Medium). Ten drží souvislosti, plánuje, zadává dílčí práci, posuzuje výsledky a komunikuje s uživatelem. High použije při obtížné diagnostice, architektuře nebo rizikovém rozhodnutí; Opus High je volitelná expertní eskalace, ne výchozí volba. Pracovní model vybírá vedoucí samostatně, pokud uživatel neurčí konkrétního agenta. Výslovnou volbu uživatele respektuj; při nedostupnosti ji nezaměňuj bez jeho souhlasu. Malé, jasné úkoly může uživatel zadat přímo libovolnému pracovnímu agentovi; hierarchie není povinná.
+### 3.1 Vedoucí, výběr a delegování
 
-- **Delegování:** využij samostatná vlákna Relay (`start_threads`, pokud je dostupné). Vedoucí v nástroji explicitně určí poskytovatele, model a reasoning podle aktuálního katalogu (`list_agents`), aniž by se uživatele rutinně ptal na výběr. Používej DeepSeek v OpenCode Go, Terru v Codexu s ChatGPT Plus, Hydrogen v Antigravity s Google AI Pro nebo Haiku v Claude Code s aktivním Claude Pro, nikoli placené API ekvivalenty. Sonnet a Opus v roli vedoucího či reviewera se řídí stejnou podmínkou pro Claude Code; v rámci předplatného Google AI Pro lze přes Relay vlákna (`agent: "antigravity"`) bez dodatečných kreditů spouštět také `claude-sonnet-5-5` a `claude-opus-5-5`. Nezaměňuj tato vlákna za nativní subagenty konkrétního poskytovatele, kteří nemusí umět přepnout na jiného poskytovatele. Schvalovací mechanismy Relay respektuj.
-- **Volba náročnosti:** pro rutinu, průzkum, testy a benchmarky preferuj DeepSeek High, Terra Medium, Hydrogen Medium nebo Haiku Medium/High; pro běžné až složitější implementace DeepSeek Max, Terra Medium/High, Hydrogen Medium/High nebo Haiku High/Xhigh (případně Max). Používej pouze úrovně reasoning, které daný agent skutečně nabízí. Nezvyšuj reasoning bez důvodu; zohledni rychlost, správnost a spotřebu na dokončený úkol, ne pouze obecné benchmarky.
-- **Dostupnost předplatných:** na začátku většího úkolu nebo při změně dostupnosti ověř přes `list_agents`, které agenty a modely Relay nabízí, a přes `usage_limits`, jaké limity a stav účtu hlásí. Instalace agenta, přihlášení, přítomnost modelu v katalogu ani samotná neznámá kvóta nejsou důkazem aktivního předplatného nebo bezpečného způsobu účtování. Využívej jen účty známé jako hrazené předplatným, bez automatického čerpání placených kreditů; pokud stav předplatného nebo účtování nelze ověřit, dej přednost jinému vhodnému agentovi s ověřeným účtováním. Je-li třeba potvrzení uživatele, vyžádej si ho jednou při změně stavu, ne před každým úkolem. Výslovně neaktivní předplatné nebo nepřihlášeného agenta vynechej; po opětovné aktivaci ho lze znovu zařadit. Claude není povinnou součástí workflow.
-- **Volba podle kvóty:** před větší delegací zkontroluj dostupné údaje přes `usage_limits`, pokud je nástroj dostupný. Neporovnávej jen hrubé procento týdenního limitu: pro každý účet urči nejtěsnější (omezující) dlouhé okno (`weekly` / `monthly`, u OpenCode Go zejména měsíční) a jeho **rezervu tempa** `(zbývající % / max(zbývající dny, 1)) / (100 % / délka okna)` (kde `> 1×` znamená přebytek vhodný k dočerpání před resetem, `< 1×` napjaté okno k šetření; minimum 1 den brání zkreslení v posledních hodinách před obnovou). Krátké `session` okno a absolutní zbytek dlouhého okna hlídej jako pojistku, aby účet na plánovaný úkol stačil bez zaseknutí. Při srovnatelné vhodnosti preferuj pracovníka s vyšší rezervou tempa a z jiného předplatného, než používá vedoucí; Sol a Terra sdílejí kapacitu Codexu, Neon a Hydrogen kapacitu Gemini v Antigravity, modely třetích stran v Antigravity (skupina Claude a GPT) mají vlastní samostatnou kvótu a Sonnet, Opus a Haiku v Claude Code sdílejí kapacitu Claude Pro. Zohledni i případné samostatné limity modelů, pokud je poskytovatel hlásí. Nesleduj limity opakovaně bez důvodu.
-- **Střídání agentů:** přiřazení rolí v tabulce není striktní. Claude, Codex i další agenty (včetně Sonnetu a Solu pro implementaci) lze podle limitů střídat, pokud to podle výhledu spotřeby do obnovení oken dává smysl. Opus zůstává eskalací a nezávislé review vede pokud možno jiná rodina modelů než implementaci.
-- **Modely třetích stran v Antigravity (Claude, příp. budoucí GPT):** aktuálně jde v katalogu Relay o `claude-sonnet-5-5` a `claude-opus-5-5` (GPT modely v katalogu Antigravity nejsou; pokud přibudou, platí pro ně stejné pravidlo). Jsou součástí předplatného Google AI Pro bez dodatečných kreditů a mají **vlastní kvótu (5h + týdenní) oddělenou od Gemini i od přímého Claude Pro**. Tuto kapacitu nenechávej ležet ladem, ale používej ji cíleně a šetrně — primárně na **nezávislé review** (`readOnly: true`, zaměřené na diff a související soubory) nebo úzkou eskalaci, ne na rutinní implementaci ani plošný průzkum. Výchozí volbou v této skupině je `claude-sonnet-5-5` (`medium`), `claude-opus-5-5` jen při vysokém riziku. Při aktivním Claude Pro lze obě kvóty Claude střídat (přímý `claude` má výhodu viditelné kvóty v `usage_limits`, Antigravity Claude přidává samostatný týdenní pool). K zjišťování kvóty Antigravity nepoužívej neoficiální skripty ani interní nezdokumentovaná rozhraní. Údaje z oficiálního rozhraní může dodat uživatel. U snímku zohledni čas pořízení, zda údaj značí vyčerpanou nebo zbývající kvótu a kdy se okno obnoví.
-- **Neznámá nebo vyčerpaná kvóta:** pokud Relay limit nezobrazuje (např. Antigravity), označ ho za neznámý, nikoli za nulový nebo plný. Vhodný model lze zkusit, je-li způsob účtování známý jako běžné předplatné bez dodatečného čerpání; při hrozícím vyčerpání preferuj ověřenou dostupnou kapacitu. Vyčerpané krátké okno odstaví danou skupinu do obnovy i při volné týdenní kapacitě. Při chybě limitu či nedostupnosti ukonči pokus a předej zbývající úkol spolu s ověřenými nálezy a otevřenými body vhodnému agentovi s dostupnou kapacitou. Neopakuj slepě požadavky. Extra Usage, placené kredity, změna účtu či přechod na placené API vyžadují výslovný souhlas uživatele; nepovoluj je automaticky. Pokud není dostupný vhodný model v předplatném, informuj uživatele.
-- **Náhradní reviewer při vyčerpání Claude v Antigravity.** Zvaž Gemini Neon Medium a samostatný Claude Code se Sonnetem Medium. Vyber agenta, který změnu neimplementoval a má podle krátkého limitu, rezervy do týdenní obnovy a rozsahu review dost kapacity. Při srovnatelné kapacitě preferuj jinou rodinu modelů, než použil implementátor. Codex Sol použij podle jeho rezervy. Při napjatém týdenním limitu ho šetři na koordinaci a složitější rozhodnutí, pokud má jiný vhodný reviewer kapacitu.
-- **Podklady pro statické review.** Předej rozsah, SHA cílové revize, odkaz na kontrolovaný commit nebo přesný diff necommitnutých změn, relevantní soubory a očekávaný výstup. Pokud režim jen pro čtení odmítne přístup ke Gitu, vedoucí předá diff a potřebné soubory odpovídající těmto revizím dostupným kanálem. Přístupová omezení Relay dál platí. Pokud podklady nestačí, reviewer uvede, které části zůstaly neověřené.
-- **Zadání pomocníkovi:** předej cíl, výchozí větev/revizi, relevantní soubory nebo hypotézy, omezení, očekávané ověření a požadovaný stručný výstup. Nepředávej celou historii konverzace, pokud není nezbytná. Pomocník se řídí `AGENTS.md`.
-- **Izolace:** pro zápis požaduj vlastní worktree explicitně (`worktree: true`), bez tichého návratu do hlavního checkoutu. Urči výchozí revizi a ověř ji. Paralelní zápisy do stejné větve nejsou dovolené; průzkum a review prováděj pokud možno jen pro čtení. Před převzetím změn zkontroluj čistý pracovní strom a commit. Pravidla schvalování merge a vydání platí i při delegování.
-- **Přiměřený počet agentů:** zpravidla stačí jeden pomocník, výjimečně dva pro skutečně nezávislé dílčí úkoly. Nespouštěj další agenty jen kvůli rutině ani nedeleguj rekurzivně bez důvodu. Testy a měření neopakuj bez změny nebo konkrétní pochybnosti.
-- **Převzetí a review:** vedoucí vyčká na výsledek (`wait_for_threads`) a převezme stručný report podle `AGENTS.md`; podrobnosti si vyžádá cíleně (`read_thread`). U významnějších změn ověří diff proti výchozí revizi, související závislosti a regresní rizika, aniž by bez důvodu opakoval celý průzkum či implementaci. Pokud vedoucí sám implementoval rizikovější změnu, pro nezávislé review zvol jiného agenta; u kosmetické nebo zjevně izolované drobnosti review vynech. Potvrzené nálezy zpravidla opraví původní pracovní agent, případně jiný vhodný pracovník podle kapacity.
-- **Advisor:** použij jen při obtížném rozhodnutí nebo slepé uličce. Relay advisor může dostat značnou část konverzace a v běžném režimu nemá přímý přístup ke kódu. Pokud potřebuješ ověřit konkrétní soubory nebo diff, je vhodnější cílené vlákno jen pro čtení.
-- **Spotřeba:** delegování má šetřit zejména kontext a limit vedoucího agenta, ne nutně součet tokenů. Neskenuj opakovaně celý repozitář, nepřenášej dlouhé logy a nepouštěj více reviewerů automaticky. Sleduj spotřebu jednotlivých předplatných a dokončené ověřené úkoly; u OpenCode Go zejména změnu allowance, ne jen počet tokenů.
+- **Vedoucí:** Sol 6.2 Medium, Neon Medium, nebo (s Claude Pro) Sonnet 5.5 Medium. High při obtížné diagnostice, architektuře nebo rizikovém rozhodnutí. Opus High je expertní eskalace, ne výchozí volba.
+- **Výběr pracovníka:** vedoucí vybírá sám, pokud uživatel nerozhodne. Výslovnou volbu respektuj; při nedostupnosti ji nezaměňuj bez souhlasu. Malý jasný úkol může uživatel zadat přímo pracovníkovi; hierarchie není povinná.
+- **Delegování:** samostatná vlákna Relay (`start_threads`). Poskytovatele, model a reasoning vedoucí určí podle katalogu (`list_agents`), bez rutinního dotazu na uživatele. Používej předplatná: DeepSeek v OpenCode Go, Terru v Codexu s ChatGPT Plus, Hydrogen v Antigravity s Google AI Pro, Haiku v Claude Code s Claude Pro. Ne placené API ekvivalenty.
+- **Claude v Antigravity:** v předplatném Google AI Pro lze přes `agent: "antigravity"` bez dodatečných kreditů spouštět `claude-sonnet-5-5` a `claude-opus-5-5`. Podmínka pro Claude Code platí i pro Sonnet a Opus jako vedoucí nebo reviewery.
+- Vlákna Relay nejsou nativní subagenti poskytovatele, kteří nemusí přepnout na jiného poskytovatele. Schvalovací mechanismy Relay respektuj.
 
-Typický průběh: vedoucí navrhne a vymezí úkol → vybere DeepSeek, Terru, Hydrogen nebo dostupný Haiku → pracovní agent implementuje v izolovaném worktree a ověří změnu → vedoucí posoudí výsledek a případné review → pracovní agent opraví potvrzené nálezy → uživatel schválí případný merge. U vizuálních změn zůstává posouzení vzhledu na uživateli.
+### 3.2 Náročnost
 
-## Jak to vypadá v praxi
+- Rutina, průzkum, testy, benchmarky: DeepSeek High, Terra Medium, Hydrogen Medium, Haiku Medium/High.
+- Běžné až složitější implementace: DeepSeek Max, Terra Medium/High, Hydrogen Medium/High, Haiku High/Xhigh (případně Max).
+- Používej jen úrovně reasoning, které agent nabízí. Nezvyšuj reasoning bez důvodu; sleduj rychlost, správnost a spotřebu na dokončený úkol.
 
-- Uživatel řekne cíl a omezení; agent nejdřív zjistí stav (`git status`, větev, poslední commity) a teprve pak sahá na kód.
-- Větší změna má nejdřív krátký plán (co, proč, jak se to ověří) a schválení, pokud jde o vzhled nebo herní pravidla.
-- Měření a testy se dělají na izolovaných světech a s `-KeepInstalled`, viz [AGENTS.md](../AGENTS.md); výsledky patří do `work/`, novinky do `CHANGELOG.md`, otevřené body do `PLAN.md`.
-- Při předání se uvede i to, co se **neověřilo** (například telefon nebo konkrétní svět), aby se to nepletlo s hotovým.
+### 3.3 Dostupnost předplatných
+
+- Na začátku většího úkolu nebo při změně ověř `list_agents` (agenti a modely) a `usage_limits` (limity, stav účtu).
+- Instalace, přihlášení, přítomnost modelu ani neznámá kvóta **nejsou** důkaz aktivního předplatného nebo bezpečného účtování.
+- Využívej jen účty hrazené předplatným, bez automatického čerpání kreditů. Nelze-li stav nebo účtování ověřit, dej přednost agentovi s ověřeným účtováním.
+- Potvrzení uživatele vyžádej jednou při změně stavu, ne před každým úkolem. Neaktivní předplatné nebo nepřihlášeného agenta vynech; po aktivaci ho lze znovu zařadit. Claude není povinnou součástí workflow.
+
+### 3.4 Volba podle kvóty
+
+- Pro každý účet urči omezující dlouhé okno (`weekly` / `monthly`; u OpenCode Go zejména měsíční) a jeho **rezervu tempa**:
+
+  `rezerva = (zbývající % / max(zbývající dny, 1)) / (100 % / délka okna)`
+
+  `> 1×` znamená přebytek k dočerpání před resetem, `< 1×` napjaté okno k šetření. Minimum 1 den brání zkreslení v posledních hodinách před obnovou.
+- Krátké `session` okno a absolutní zbytek dlouhého okna hlídej jako pojistku, aby účet na úkol stačil.
+- Při srovnatelné vhodnosti preferuj pracovníka s vyšší rezervou tempa z **jiného** předplatného, než používá vedoucí.
+- Sdílená kapacita: Sol a Terra (Codex); Neon a Hydrogen (Gemini); modely třetích stran v Antigravity mají vlastní kvótu; Sonnet, Opus a Haiku sdílejí Claude Pro. Zohledni samostatné limity modelů, pokud je poskytovatel hlásí. Limity nesleduj opakovaně bez důvodu.
+- Role nejsou striktní: Claude, Codex i další lze podle výhledu spotřeby střídat. Opus zůstává eskalací. Review veď pokud možno jinou rodinou modelů než implementaci.
+
+### 3.5 Modely třetích stran v Antigravity
+
+- Aktuálně `claude-sonnet-5-5` a `claude-opus-5-5`. GPT modely v katalogu nejsou; pokud přibudou, platí totéž.
+- Součást předplatného Google AI Pro bez dodatečných kreditů, s **vlastní kvótou (5h + týdenní)** oddělenou od Gemini i od přímého Claude Pro.
+- Používej cíleně, primárně na **nezávislé review** (`readOnly: true`, diff a související soubory) nebo úzkou eskalaci, ne na rutinní implementaci. Výchozí `claude-sonnet-5-5` (`medium`); `claude-opus-5-5` jen při vysokém riziku.
+- Kvótu Antigravity nezjišťuj neoficiálními skripty; údaj může dodat uživatel. U snímku zohledni čas pořízení, zda značí vyčerpanou nebo zbývající kvótu a kdy se okno obnoví.
+
+### 3.6 Neznámá a vyčerpaná kvóta, fallback
+
+| Situace | Postup |
+|---|---|
+| Relay limit nezobrazuje (Antigravity) | Označ jako **neznámý**, ne nulový ani plný. Zkus model, je-li účtování známé jako běžné předplatné; při hrozícím vyčerpání preferuj ověřenou kapacitu |
+| Vyčerpané krátké okno | Odstaví skupinu do obnovy, i když je týdenní kapacita volná |
+| Chyba limitu nebo nedostupnost | Ukonči pokus a zbytek úkolu předej agentovi s kapacitou spolu s ověřenými nálezy a otevřenými body. Neopakuj slepě |
+| Extra Usage, placené kredity, změna účtu, placené API | Jen s výslovným souhlasem uživatele; nikdy automaticky |
+| Vhodný model není v předplatném | Informuj uživatele |
+| Náhradní reviewer (vyčerpaný Claude v Antigravity) | Gemini Neon Medium nebo Claude Code se Sonnetem Medium. Vyber agenta, který změnu neimplementoval a má kapacitu do obnovy i pro rozsah review. Při srovnatelné kapacitě jiná rodina než implementátor. Sol použij podle rezervy; při napjatém týdnu ho šetři na koordinaci |
+
+### 3.7 Zadání, podklady, izolace a spotřeba
+
+- **Zadání:** cíl, výchozí větev nebo revize, soubory a hypotézy, omezení, očekávané ověření, stručný výstup. Nepředávej celou historii; pomocník se řídí `AGENTS.md`.
+- **Podklady pro statické review:** rozsah, SHA cílové revize, commit nebo diff necommitnutých změn, soubory, očekávaný výstup. Odmítne-li režim jen pro čtení Git, vedoucí předá diff a soubory dostupným kanálem (přístupová omezení Relay platí); chybějící části reviewer uvede jako neověřené.
+- **Izolace:** zápis jen ve vlastním worktree (`worktree: true`), bez tichého návratu do hlavního checkoutu; výchozí revizi ověř. Paralelní zápisy do stejné větve nejsou dovolené. Před převzetím zkontroluj čistý strom a commit.
+- **Počet agentů:** zpravidla jeden pomocník, výjimečně dva pro skutečně nezávislé úkoly. Nespouštěj agenty kvůli rutině a nedeleguj rekurzivně.
+- **Advisor:** jen při obtížném rozhodnutí nebo slepé uličce; běžně nemá přístup ke kódu. Ověření souborů nebo diffu řeš cíleným vláknem jen pro čtení.
+- **Spotřeba:** šetři hlavně kontext a limit vedoucího. Neskenuj opakovaně repozitář, nepřenášej dlouhé logy, nepouštěj více reviewerů automaticky.
+
+### 3.8 Převzetí a review
+
+- Vedoucí vyčká na výsledek (`wait_for_threads`), převezme stručný report a podrobnosti si vyžádá cíleně (`read_thread`).
+- U významnějších změn ověří diff proti výchozí revizi, závislosti a regresní rizika, bez opakování průzkumu či implementace.
+- Rizikovější změnu, kterou implementoval vedoucí, reviewuje jiný agent. U kosmetické nebo zjevně izolované drobnosti review vynech.
+- Potvrzené nálezy opraví původní pracovník, případně jiný podle kapacity.
+
+## 4. Průběh v praxi
+
+Cíl a omezení → zjištění stavu (`git status`, větev) → vymezení úkolu vedoucím → implementace v izolovaném worktree a ověření → review podle bodu 3 → opravy → merge jen se souhlasem uživatele. Výsledky měření patří do `work/`, novinky do `CHANGELOG.md`, otevřené body do `PLAN.md`. V předání uveď i neověřené věci (například telefon nebo konkrétní svět).

@@ -1,0 +1,45 @@
+# Nové objekty, CHANGELOG, vydání a úklid
+
+Pravidla pro agenty jsou v [AGENTS.md](../../AGENTS.md). Tady je checklist a postup.
+
+## A. Nový vizuální objekt (stavba, rostlina, vozidlo)
+
+V odpovědi u každé položky uveď stav; chybějící prvek označ jako mezeru.
+
+1. **Druh a katalog.** Přidej druh do sdílené konstanty, ne jako nový řetězec v dalších souborech. Dnes se druh staveb opakuje v ~11 souborech a ikony jsou klíčované řetězci (audit A7).
+2. **2D kresba.** Stavba má `scripts/<název>_art.gd` (vzor `house_art.gd`, `playground_art.gd`, `garden_art.gd`). Barvy řídí `world._season` a vánoční stav (`christmas_active()`). Zima má sněhovou variantu: barvy, čepici, bílý plot.
+3. **Rostliny.** Jarní a podzimní barvy musí být shodné ve 2D i 3D. Ve 2D je bereš z paletové tabulky podle `world._season`, ve 3D z `_foliage()` v `scripts/view3d/scenery.gd`. Stavby bez rostlin mají zatím jen zimní variantu (domky, zastávka, depo).
+4. **3D model a LOD.** Stromy a keře používají sdílené skupiny `model_lod.add_grove` se třemi úrovněmi (`scripts/view3d/model_lod.gd`). Auta a vagony používají sdílené modely s LOD. Drobnosti (čáry, květiny, tráva) mají `distance_detail`, aby se od dané vzdálenosti skryly. Stavby jsou jedna sloučená síť bez vlastního LOD. Rostliny a vozidla nedělej jako ruční kvádry nebo válce.
+5. **Dynamický stav.** Hodnoty měnící se za běhu (vrata, závory) nepatří do podpisu přestavby 3D. Přenášej je živou hodnotou, jako `barrier`.
+6. **Render.** Vyrenderuj všechna čtyři období ve 2D i 3D skutečným renderem. Vhodný je capture skript v `tools/*_capture.gd`, který umí roční období (např. `tools/trunk_capture.gd`). Ověř, že 3D render nastavuje `view.model_lod_enabled = true`, jinak neodpovídá hře. Výstupy ulož do `%TEMP%\vlacky-*` a výsledek ukaž. Vzhled posoudí uživatel.
+
+## B. CHANGELOG a vydání
+
+- Hráčem viditelné změny zapisuj do `CHANGELOG.md` do části `## [Nevydáno]`: krátce, česky, z pohledu hráče. Interní nástroje a testy tam nepatří.
+- Každá verze začíná shrnutím do **140 znaků** (hra ho ukáže v nabídce aktualizace). Celá část verze má nejvýše **2000 znaků** (poznámky vydání na GitHubu).
+- Postup vydání verze `x.y.z`:
+  1. Přesuň obsah `Nevydáno` pod `## [x.y.z] – RRRR-MM-DD` a část `Nevydáno` ponech prázdnou. Bez toho skript `tools/release.ps1` publikování odmítne (`Assert-ReleaseChangelog`).
+  2. Pročisti `README.md`: ověř, že stručně odpovídá vydané hře; slouč rozrostlé části a odstraň zastaralé informace.
+  3. Pročisti `PLAN.md`: odstraň hotové a neplatné body, ponech jen připravované věci.
+  4. Commitni úklid dokumentace a teprve pak spusť `tools/release.ps1 -Version x.y.z -Publish`. Publikuje se jen čistý commit (skript kontroluje `git status`).
+- Společné vydání obsahuje Android APK s podepsaným manifestem, Windows x64 MSI a ZIP a kontrolní součty. Starší `tools/release-android.ps1` slouží jen pro vydání pouze Androidu.
+- Vydání a publikaci spouštěj jen na výslovný pokyn uživatele.
+
+## C. Úklid dočasných souborů a worktree
+
+### Temp (`%TEMP%\vlacky-*`)
+
+- Logy, screenshoty, exporty, APK a klony patří do `vlacky-*`. Každý běh `tests/run.ps1` má vlastní složku `vlacky-tests-<guid>`.
+- Před úklidem a po něm zapiš volné místo na disku, aby byl přínos vidět.
+- Maž jen výstupy vlastní práce. Nesahej na položky mladší **30 minut** a na nic, co používá jiné běžící vlákno nebo agent: jeho worktree, APK pro `-ReuseInstalled`, rozběhnuté měření.
+- **Vždy ponech** sdílené cache `vlacky-godot-<verze>`, `vlacky-android-setup`, `vlacky-sentry-sdk` a poslední znovupoužitelné APK z `main` (`vlacky-tablet-3d-*`).
+- `vlacky-releases` a `vlacky-svety` (odeslané světy) maž jen na výslovný pokyn.
+- Skutečný uložený svět (`user://`) a hlavní checkout se nemažou nikdy.
+- Dočasné klony obsahují `.git` objekty jen pro čtení. Maž je přes `Remove-Item -Recurse -Force`. Pokud to selže, použij Python s obsluhou chyby, která zruší atribut jen pro čtení, a zkus to znovu.
+
+### Worktree
+
+- Worktree neodstraňuj smazáním adresáře. Použij `git worktree remove <cesta>` a potom `git worktree prune`.
+- Odstraň jen worktree, který je čistý (`git status`), jehož větev je sloučená do `main` (`git branch --merged main`), nebo který uživatel výslovně chce odstranit. V žádném případě ne ten, v němž pracuje vlákno.
+- Worktree Relay v `%APPDATA%\Relay Experimental\worktrees\vlacky\` patří jejich vláknům.
+- Sloučenou větev maž `git branch -d`. Nesloučenou (`-D`) jen na výslovný pokyn uživatele.

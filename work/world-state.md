@@ -1,38 +1,52 @@
 # Společný stav světa
 
-`Main.world_state` je jedna instance `WorldState` pro jedno otevřené kolejiště. Nevzniká globální singleton ani jiný model pro 2D, 3D nebo benchmark. `scripts/world_store.gd` nadále převádí dokončený svět do stejného JSON formátu, verze 22; datové snímky pohledů se neukládají.
+Platí pro `scripts/world_state.gd` a formát uložení `scripts/world_store.gd` (**`VERSION := 40`**). Celková mapa: [ARCHITECTURE.md](../ARCHITECTURE.md). Známé odchylky a plán oprav: [maintenance-audit.md](maintenance-audit.md) (sekce 3–4).
 
-## Vlastnictví a čtení
+## Trvalý kontrakt
 
-- `WorldState` vlastní kolekce tratí, vlaků, stanic, předmětů, staveb, výhybek a silničních vozidel. Obsah silnic, potoků, jezer a krajiny i společné prostředí a pauza mají rovněž jediného vlastníka.
-- Staré vlastnosti `Main._tracks`, `_trains` a další jsou kompatibilní přístupy do těchto kolekcí. Silnice, voda a krajina mají injektovaný stejný model. Jejich vykreslovací cache a prostorové indexy zůstávají odvozené.
-- Současná simulace vlaků a dopravy nadále používá existující uzly. Toto oddělení vlastnictví a rozhraní nepřepisuje jejich fyziku ani všechno kreslení. Převod jednotlivých simulačních entit na čisté datové objekty lze dělat postupně, bez změn veřejného rozhraní pro pohledy.
+- `Main.world_state` je jedna instance `WorldState` pro jedno otevřené kolejiště. Není to globální singleton ani zvláštní model pro 2D, 3D nebo benchmark.
+- **Vlastnictví:** `WorldState` vlastní kolekce (tratě, vlaky, stanice, předměty, stavby, výhybky, silniční vozidla, lodě, volné vagony), obsah silnic, potoků, jezer a krajiny, společné prostředí a pauzu. Vykreslovací cache a prostorové indexy v uzlech jsou odvozené a nejsou zdrojem pravdy.
+- **Čtení:** pohledy čtou jen přes DTO. Záznamy jsou typované `RefCounted` objekty bez odkazů na uzly scény. Vrácené křivky i kolekce jsou kopie; změna dat pohledu nesmí změnit hru.
+- **Ovládání:** pohledy mění hru jen příkazy koordinátoru, nikdy zápisem do záznamů (viz níže).
+- **Oznámení:** `notify_edited()` zvýší `revision` a vyšle `edited(revision)` po dokončené editaci, načtení nebo Zpět/Znovu. Pohled může více oznámení sloučit. Běžná jízda oznámení nevyvolává.
+- **ID:** záznamy mají ID stabilní během života entity, včetně Zpět/Znovu. Po načtení vzniknou nová ID; JSON vazby mezi objekty se nemění. Zobrazení musí odložit stará ID při výměně scény nebo načtení.
+- **Kamera a ovládací prvky** patří konkrétnímu pohledu. Jejich vypnutí nesmí skrýt simulační entity ani zastavit společnou simulaci.
+- **Jedna instance** `WorldState` zůstává při resetu i načtení do prázdného světa, aby se nerozpojila napojení na signály.
 
-Nový pohled používá následující čtení:
+## Čtecí API (`scripts/world_state.gd`)
 
-| API | Výsledek |
-| --- | --- |
-| `read_geometry()` | Oddělené kopie křivek a transformací tratí, silnice, voda, krajina, stanice a stavby. Připravovat při vstupu nebo po editaci. |
-| `read_trains()` / `read_train(id)` | Popis souprav, stav jízdy, směr a skutečné polohy každého vozu včetně lokomotivy. |
-| `read_vehicles()` | Polohy, natočení, barvy a druhy vozů vlaků, volných vagonů, aut a autobusů. |
-| `read_payloads()` | Polohy a druhy nákladu i cestujících, včetně ID přepravujícího vozu nebo autobusu. |
-| `read_crossings()` | Okamžitý stav závor manuálních i odvozených přejezdů. |
-| `read_heading_ahead(id, seconds)` | Natočení, které bude mít silniční vozidlo za danou dobu jízdy (v zatáčce podle její křivky, před křižovatkou podle plánované zatáčky); `NAN` u kolejových vozidel a neznámých ID. Používá ho kabina pro plynulé natáčení; simulaci nemění. |
-| `read_switches()` | Poloha, vybraná větev a směr výhybek. |
-| `edited(revision)` | Oznámení dokončené editace, načtení či Zpět/Znovu. Pohled může více oznámení sloučit do jedné obnovy. |
+| Metoda | Výsledek |
+|---|---|
+| `read_geometry()` | Kopie křivek a transformací tratí, silnic, vody, krajiny, staveb, stanic a výhybek. Volat při vstupu nebo po editaci |
+| `read_trains()`, `read_train(id)` | Soupravy, stav jízdy, směr a polohy každého vozu včetně lokomotivy |
+| `read_vehicles()` | Polohy, natočení, barvy a druhy vozů vlaků, volných vagonů, aut a autobusů; u silničních vozidel i index a vzdálenost na silnici, u vlaků ID trati a vzdálenost po ní |
+| `read_payloads()` | Polohy a druhy nákladu i cestujících, včetně ID vozu nebo autobusu, který přepravuje |
+| `read_boats()` | Polohy a stav lodí |
+| `read_crossings()` | Okamžitý stav závor manuálních i odvozených přejezdů |
+| `read_heading_ahead(id, seconds)` | Natočení silničního vozidla za danou dobu jízdy; `NAN` pro kolejová vozidla a neznámá ID. Simulaci nemění |
+| `read_switches()` | Poloha, vybraná větev a směr výhybek |
+| `scan_live_features()` | `FeatureScan` se závorami, depy, hřišti a zahradami v jednom průchodu |
+| `read_depots()`, `read_chimneys()`, `read_locomotives()`, `read_playgrounds()`, `read_gardens()` | Vybrané předměty pro 3D pohled: depa, obsazené domy (klíče), lokomotivy se směrem a rychlostí, houpačky a kolotoče, růst zahrad |
 
-Záznamy jsou typované `RefCounted` objekty bez odkazů na uzly scény. Vrácené křivky i kolekce jsou oddělené kopie; změna dat pohledu nesmí změnit hru. Polohy vozidel se čtou přímo ze simulace, bez skládání nebo parsování JSON každý snímek. Běžná jízda nevyvolává oznámení editace.
-
-ID záznamů jsou stabilní během života entity, včetně Zpět/Znovu, a slouží pro přiřazení grafických objektů a příkazů. Po načtení vzniknou nová ID; původní JSON vazby mezi objekty se nemění. Zobrazení musí odložit stará ID při výměně scény či načtení světa.
+Varianty `read_trains_run()`, `read_vehicles_run()`, `read_payloads_run()` a `read_switches_run()` vracejí stejná data bez obalu měřicí sondy `Probe`; `read_*()` je obaluje.
 
 ## Ovládání
 
-Pohled mění hru přes příkazy koordinátoru, nikoli zápisem do záznamů:
+Pohled mění hru přes příkazy v `Main` (`scripts/main.gd`, fasáda `request_*`):
 
-- `Main.request_train_action(train_id, "honk")` zahouká a případně vypraví vlak; `"reverse"` požádá o opačný směr.
-- `Main.request_switch_toggle(switch_id)` přepne dostupnou výhybku s kontrolou jejího zámku a s podporou Zpět/Znovu.
-- Neplatné ID, neznámá akce nebo nedokončené jiné gesto vrací `false`. Pauza používá existující `set_simulation_paused()`.
+- `request_train_action(id, action)`: zahoukání (`"honk"`) nebo otočení směru (`"reverse"`).
+- `request_switch_toggle(id)`: přepne dostupnou výhybku s kontrolou zámku a podporou Zpět/Znovu.
+- `request_road_vehicle_action(id, action)`: zahoukání, vypravení a ruční zastavení auta nebo autobusu.
+- Neplatné ID, neznámá akce nebo nedokončené jiné gesto vrací `false`. Pauzu řeší `set_simulation_paused()`.
 
-Kamera a ovládací prvky patří konkrétnímu pohledu. Jejich vypnutí nesmí skrýt simulační entity ani zastavit společnou simulaci. Jedna instance `WorldState` zůstává stejná i při resetu a načtení do prázdného světa, aby se neztratila napojení na signály. `WorldStore.restore()` se stále volá jen nad prázdnou scénou; nejde o přidávání obsahu do již běžícího světa.
+Uložení: `WorldStore.restore(world, data)` načítá svět přes `Main` (`main.gd:613`). Do JSON se nepíšou DTO ani odvozené cache (mosty, přejezdy, `rail_bridges`).
 
-Vozidlové záznamy obsahují také ID trati a vzdálenost po ní, případně index silnice a její vzdálenost. Každý vagon zachovává svou skutečnou vazbu i přes výhybku. Geometrie poskytuje odvozené mosty a přejezdy ze stejných cache, které používá běžná hra; do JSON se nadále neukládají. `request_road_vehicle_action(id, action)` podporuje zahoukání, vypravení a přepnutí ručního zastavení auta či autobusu.
+## Stav implementace a známé odchylky
+
+Tato část se mění podle auditu; trvalý kontrakt výše se nemění bez aktualizace [ARCHITECTURE.md](../ARCHITECTURE.md).
+
+- Dřívější text tohoto souboru uváděl formát JSON verze 22. Aktuální je **40**.
+- `world_state.gd` (hlavička „No renderer or JSON IO“) nepřímo preloaduje renderer: `world_state.gd` → `boat.gd` → `view3d/world_view.gd` kvůli konstantě `View.SCALE` (audit A1, cyklus).
+- `WorldState` zatím nezajišťuje všechna čtení: 46 souborů stále čte `world._*` přímo z `Main` (audit A2).
+- `roads`, `streams`, `walkways` a `landscape` vytvářejí výchozí `WorldState.new()`, který `Main` přepíše při `_ready()` (`scripts/main.gd:433–448`). Shodu hlídá jen konvence, ne kód (audit A9).
+- `tools/upload_probe.gd` sahá na skutečné cesty `user://` (audit A12); nespouštěj ji proti hře s uloženým světem.
