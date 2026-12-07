@@ -23,7 +23,7 @@ Soubory, které se čtou při práci a udržují se.
 
 Naměřená čísla a profily. Čísla se neupravují odhadem; nová měření patří do `benchmarks/`.
 
-- `benchmarks/`: JSON výsledky měření (Tab A7, Moto G73, PC); `latest/` je poslední běh, `optimization-baseline/` výchozí stav
+- `benchmarks/`: JSON výsledky měření (Tab A7, Moto G73, PC); `latest/` je poslední běh, `optimization-baseline/` výchozí stav; závěrečné údržbové běhy: `3d-gameplay-tab-a7-2026-12-07.json` (A/B `4bca66f` vs `4f20c08`), `3d-gameplay-moto-g73-2026-12-07.json` (`7fa4150`)
 - `simulations/`: výsledky simulací (`latest.json`, `road-profile-comparison.json`)
 - Náklady a výkon: `performance-report.md`, `cpu-cost.md`, `gpu-cost.md`, `render-cost.md`, `fog-cost.md`, `weather-performance.md`, `simulation-performance.md`, `christmas-a7-perf.md`, `android-frame-hitches.md`, `powervr-shadows.md`, `lamps-pc.md`, `forest-road.md`
 - 3D měření: `3d-camera-performance.md`, `3d-fog-guard.md`, `3d-pc-experiment.md`, `3d-tablet-experiment.md`, `3d-renderer-comparison.md`, `3d-phone-large-world.md`, `large-3d-world.md`
