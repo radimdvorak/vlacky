@@ -115,7 +115,7 @@ func place_near(point: Vector2) -> bool:
 	for node in network.nodes:
 		if node.position.distance_to(at.position) < 130: return false
 	# A turning car must never use the forecourt to go around a crossing gate.
-	for crossing in world._roads.crossings:
+	for crossing in world._roads.rail_crossings:
 		for port in crossing.roads:
 			if port.road != at.road: continue
 			var along: float = (port.offset - at.offset) * at.direction

@@ -287,7 +287,7 @@ class Context extends RefCounted:
 			if not near_area.has_point(station.global_position): continue
 			var station_xform: Transform2D = station.get_global_transform() if station.is_inside_tree() else station.transform
 			_add_block(station_xform, station.bounds_rect().grow(BUILDING_MARGIN))
-		for bridge in world._walkways.crossings.get("bridges", []):
+		for bridge in world._walkways.pedestrian_crossings.get("bridges", []):
 			bridge_count += 1
 			bridge_length += bridge.high - bridge.low
 			bridge_planks += WalkwayCrossings.bridge_planks(bridge)

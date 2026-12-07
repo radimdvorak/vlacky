@@ -181,7 +181,7 @@ const _NO_WINNERS := {"give_up": null, "left": null}
 
 func _process(delta: float) -> void:
 	if world.simulation_paused: return
-	if world._active_index != -1 or world._touch_panning or world._mouse_pan_buttons != 0 or world._toolbar.reset_pending: return
+	if world.is_pointer_busy(): return
 	if dirty: reconcile()
 	Probe.begin("traffic.process")
 	run_frame(delta)
@@ -257,7 +257,7 @@ func step(delta: float, max_step := FINE_STEP) -> void:
 ## stays empty and no road segment is examined.
 func _prepare_pedestrian_blocks() -> void:
 	_pedestrian_by_road.clear()
-	if world._walkways == null or world._walkways.crossings.roads.is_empty():
+	if world._walkways == null or world._walkways.pedestrian_crossings.roads.is_empty():
 		_pedestrian_blocks = _EMPTY
 		return
 	_pedestrian_blocks = world._walkways.occupied_road_crossings()
@@ -1766,7 +1766,7 @@ func _crossing_clear(point: Vector2, angle: float, car: Node2D, previous: Vector
 func _crossing_obstacle(point: Vector2, angle: float, car: Node2D, previous: Vector2) -> Node2D:
 	# Only a real, connected crossing can obstruct a car. Trains on adjacent
 	# rails and cars detached by road editing do not participate in traffic.
-	var visit: Array = world._roads.crossings
+	var visit: Array = world._roads.rail_crossings
 	if _index_ok():
 		if car == null: return null
 		var turn_road: int = car.turn.get("road", -1) if not car.turn.is_empty() else -1
@@ -1863,7 +1863,7 @@ func nearest(point: Vector2, radius: float, car: Node2D = null) -> Dictionary:
 func place(point: Vector2, radius: float, car: Node2D = null) -> Dictionary:
 	var result := nearest(point, radius)
 	if result.is_empty() or not clear_pose(car, result.position, result.rotation): return {}
-	for crossing in world._roads.crossings:
+	for crossing in world._roads.rail_crossings:
 		for port in crossing.roads:
 			if port.road == result.road and absf(port.offset - result.offset) < _crossing_reach(crossing, port): return {}
 	for node in world._roads.network.nodes:
@@ -2042,11 +2042,11 @@ func _on_crossing(car: Node2D) -> bool:
 			if car.position.distance_squared_to(crossing.position) > crossing.get("radius_sq", INF): continue
 			if _occupies(car, crossing): return true
 		return false
-	Stats.crossing_visits += _blocks.size() + world._roads.crossings.size()
+	Stats.crossing_visits += _blocks.size() + world._roads.rail_crossings.size()
 	for block in _blocks:
 		if block.has("bounds") and not block.bounds.has_point(car.position): continue
 		if _in_block(car, block): return true
-	for crossing in world._roads.crossings:
+	for crossing in world._roads.rail_crossings:
 		if car.position.distance_squared_to(crossing.position) > crossing.get("radius_sq", INF): continue
 		if _occupies(car, crossing): return true
 	return false
@@ -2113,7 +2113,7 @@ func rebuild_crossing_blocks() -> void:
 		var intervals: Array = []
 		var length := curve.get_baked_length()
 		var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
-		for crossing in world._roads.crossings:
+		for crossing in world._roads.rail_crossings:
 			for port in crossing.roads:
 				if port.road != road: continue
 				var reach := _crossing_reach(crossing, port)
@@ -2138,7 +2138,7 @@ func rebuild_crossing_blocks() -> void:
 		_blocks.append_array(merged)
 	# No port of a crossing can match a point beyond this radius (see
 	# _uses_crossing), so callers skip far crossings without a call.
-	for crossing in world._roads.crossings:
+	for crossing in world._roads.rail_crossings:
 		var radius := 0.0
 		for port in crossing.roads:
 			if not port.has("reach"):
@@ -2160,7 +2160,7 @@ func _build_crossing_index() -> void:
 		block.order = i
 		if not _blocks_by_road.has(block.road): _blocks_by_road[block.road] = []
 		_blocks_by_road[block.road].append(block)
-	var crossings: Array = world._roads.crossings
+	var crossings: Array = world._roads.rail_crossings
 	for i in crossings.size():
 		var crossing: Dictionary = crossings[i]
 		crossing.order = i
@@ -2177,7 +2177,7 @@ func _build_crossing_index() -> void:
 
 ## The index describes the lists as they are now (and was not switched off).
 func _index_ok() -> bool:
-	return idx_crossings and _index_serial == _blocks_serial and _index_blocks == _blocks.size() and _index_crossings == world._roads.crossings.size()
+	return idx_crossings and _index_serial == _blocks_serial and _index_blocks == _blocks.size() and _index_crossings == world._roads.rail_crossings.size()
 
 
 func _blocks_for(a: int, b: int, c: int) -> Array:
@@ -2277,7 +2277,7 @@ func _turn_blocked(car: Node2D, plan: Dictionary = {}) -> bool:
 	if _on_crossing(car): return false
 	if plan.is_empty(): plan = car.plan
 	var near_blocks: Array = _blocks
-	var near_crossings: Array = world._roads.crossings
+	var near_crossings: Array = world._roads.rail_crossings
 	if _index_ok():
 		near_blocks = _blocks_for(car.road, plan.road, -1)
 		near_crossings = _crossings_for(car.road, plan.road, car.turn.get("road", -1))
@@ -2311,7 +2311,7 @@ func _turn_blocked(car: Node2D, plan: Dictionary = {}) -> bool:
 
 
 func train_crossing_limit(train: Node2D) -> float:
-	if world._cars.is_empty() or world._roads.crossings.is_empty(): return -1
+	if world._cars.is_empty() or world._roads.rail_crossings.is_empty(): return -1
 	var nearest := INF
 	# Normally cars yield. Only a car already admitted to a crossing group
 	# can hold an incoming train briefly, until the road corridor is clear.
@@ -2338,11 +2338,11 @@ func _crossing_presence() -> Dictionary:
 	if _index_ok(): return _crossing_presence_indexed()
 	# Crossing groups holding a car and cars standing on level crossings with
 	# their rail offset. Identical for every train until a car moves or turns.
-	var key: Array = [Engine.get_process_frames(), _blocks_serial, world._roads.crossings.size()]
+	var key: Array = [Engine.get_process_frames(), _blocks_serial, world._roads.rail_crossings.size()]
 	for car in world._cars: key.append([car, car.position, car.rotation, car.road, car.turn.get("road", -1)])
 	if key == _presence_key: return _presence
 	_presence_key = key
-	Stats.crossing_visits += (_blocks.size() + world._roads.crossings.size()) * world._cars.size()
+	Stats.crossing_visits += (_blocks.size() + world._roads.rail_crossings.size()) * world._cars.size()
 	var held: Array[bool] = []
 	for block in _blocks:
 		var holding := false
@@ -2352,7 +2352,7 @@ func _crossing_presence() -> Dictionary:
 				break
 		held.append(holding)
 	var occupants: Array = []
-	for crossing in world._roads.crossings:
+	for crossing in world._roads.rail_crossings:
 		for car in world._cars:
 			if car.position.distance_squared_to(crossing.position) > crossing.get("radius_sq", INF): continue
 			if not _occupies(car, crossing): continue
@@ -2395,10 +2395,10 @@ func _store_presence_signature(cars: Array) -> void:
 func _crossing_presence_indexed() -> Dictionary:
 	var frame := Engine.get_process_frames()
 	var cars: Array = world._cars
-	if _presence_frame == frame and _presence_serial == _blocks_serial and _presence_crossings == world._roads.crossings.size() and _presence_cars == cars.size() and _presence_signature_same(cars): return _presence
+	if _presence_frame == frame and _presence_serial == _blocks_serial and _presence_crossings == world._roads.rail_crossings.size() and _presence_cars == cars.size() and _presence_signature_same(cars): return _presence
 	_presence_frame = frame
 	_presence_serial = _blocks_serial
-	_presence_crossings = world._roads.crossings.size()
+	_presence_crossings = world._roads.rail_crossings.size()
 	_presence_cars = cars.size()
 	_store_presence_signature(cars)
 	var held: Array[bool] = []

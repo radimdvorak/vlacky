@@ -64,6 +64,11 @@ var bridges: Array[Node2D]:
 	set(value): model.rail_bridges = value
 
 
+func _ready() -> void:
+	# In the world the state is shared; a detached node in a unit test keeps its own.
+	if world != null: assert(model == world.world_state)
+
+
 ## Bridges saved before separate waterways drew a private river patch that only
 ## came near the real streams. Turn that patch into an ordinary stream whose ends
 ## share the exact point of the stream they meet, so water has one geometry.

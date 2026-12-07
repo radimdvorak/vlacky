@@ -54,8 +54,14 @@ var hover := Vector2.INF
 var _overlay: Node2D
 ## Zebra stripes, board decks and footbridges, drawn above roads and below cars.
 var _crossing_overlay: Node2D
-## Derived from the same footpaths; roads, rails and water only supply obstacles.
-var crossings := {"roads": [], "rails": [], "bridges": []}
+## Where footpaths cross roads (zebras), rails (board decks) and water or roads
+## from above (footbridges). Derived from the same footpaths; roads, rails and
+## water only supply obstacles. Not the road level crossings (`Roads.rail_crossings`).
+var pedestrian_crossings := {"roads": [], "rails": [], "bridges": []}
+## Old name of `pedestrian_crossings`, kept for tests and tools; the same dictionary, not a copy.
+var crossings: Dictionary:
+	get: return pedestrian_crossings
+	set(value): pedestrian_crossings = value
 ## Cell hash of zebra points for the traffic and counters for focused tests.
 var _zebra_buckets: Dictionary = {}
 var crossing_rebuilds := 0
@@ -84,6 +90,8 @@ var _index_built := false
 
 
 func _ready() -> void:
+	# In the world the state is shared; a detached node in a unit test keeps its own.
+	if world != null: assert(model == world.world_state)
 	_overlay = Node2D.new()
 	_overlay.z_index = 60
 	_overlay.draw.connect(_draw_anchors)
@@ -113,19 +121,19 @@ func refresh() -> void:
 ## Roads, rails and water changed under the paths: only the derived crossings
 ## and their picture need rebuilding.
 func refresh_crossings() -> void:
-	crossings = Crossings.build(world, paths, WIDTH)
+	pedestrian_crossings = Crossings.build(world, paths, WIDTH)
 	crossing_rebuilds += 1
 	_zebra_buckets.clear()
-	for index in crossings.roads.size():
-		var crossing: Dictionary = crossings.roads[index]
+	for index in pedestrian_crossings.roads.size():
+		var crossing: Dictionary = pedestrian_crossings.roads[index]
 		crossing["index"] = index
 		var cell := Vector2i((crossing.point / CROSSING_BUCKET).floor())
 		if not _zebra_buckets.has(cell): _zebra_buckets[cell] = []
 		_zebra_buckets[cell].append(index)
 	if model != null:
-		model.walkway_road_crossings = crossings.roads
-		model.walkway_rail_crossings = crossings.rails
-		model.walkway_footbridges = crossings.bridges
+		model.walkway_road_crossings = pedestrian_crossings.roads
+		model.walkway_rail_crossings = pedestrian_crossings.rails
+		model.walkway_footbridges = pedestrian_crossings.bridges
 	if _crossing_overlay != null: _crossing_overlay.queue_redraw()
 
 
@@ -152,7 +160,7 @@ func crosses_lake(points: PackedVector2Array) -> bool:
 ## Zebra crossings with a figure on or right before them. Empty unless a figure
 ## is walking, so the traffic pays nothing while everybody stands.
 func occupied_road_crossings() -> Array:
-	if crossings.roads.is_empty() or world == null or world._walks == null: return []
+	if pedestrian_crossings.roads.is_empty() or world == null or world._walks == null: return []
 	var source: Array = world._walks.moving_figures()
 	if source.is_empty(): return []
 	var walkers: Array = []
@@ -169,7 +177,7 @@ func occupied_road_crossings() -> Array:
 			for dx in range(-1, 2):
 				for index in _zebra_buckets.get(Vector2i(cell.x + dx, cell.y + dy), []):
 					if seen.has(index): continue
-					var crossing: Dictionary = crossings.roads[index]
+					var crossing: Dictionary = pedestrian_crossings.roads[index]
 					var local := _deck_local(at, crossing)
 					if absf(local.x) > crossing.half + 12.0 or absf(local.y) > across_reach: continue
 					seen[index] = true
@@ -181,8 +189,8 @@ func occupied_road_crossings() -> Array:
 ## step is checked against the oriented board footprint. A figure already on the
 ## boards always finishes its crossing.
 func rail_wait(from: Vector2, to: Vector2) -> bool:
-	if crossings.rails.is_empty() or world == null: return false
-	for crossing in crossings.rails:
+	if pedestrian_crossings.rails.is_empty() or world == null: return false
+	for crossing in pedestrian_crossings.rails:
 		var from_local := _deck_local(from, crossing)
 		if _inside_deck(from_local, crossing, 0.0): continue
 		var to_local := _deck_local(to, crossing)
@@ -237,9 +245,9 @@ func _rail_busy(crossing: Dictionary) -> bool:
 
 ## The 3D height of a person on a derived deck, or -1 on the plain ground.
 func crossing_height_at(at: Vector2) -> float:
-	var bridge := Crossings.footbridge_height(crossings.bridges, at)
+	var bridge := Crossings.footbridge_height(pedestrian_crossings.bridges, at)
 	if bridge >= 0.0: return bridge
-	for crossing in crossings.rails:
+	for crossing in pedestrian_crossings.rails:
 		var local: Vector2 = at - crossing.point
 		var t: float = local.dot(crossing.axis)
 		var a: float = local.dot(crossing.axis.orthogonal())
@@ -956,9 +964,9 @@ func _draw_crossings() -> void:
 	var winter: bool = world != null and world._season == "winter"
 	# The footbridge first, then the board deck, then the zebra; they do not share
 	# a place, but the water layer must stay under every deck.
-	for bridge in crossings.bridges: _draw_footbridge(bridge, winter)
-	for crossing in crossings.rails: _draw_rail_deck(crossing, winter)
-	for crossing in crossings.roads: _draw_zebra(crossing, winter)
+	for bridge in pedestrian_crossings.bridges: _draw_footbridge(bridge, winter)
+	for crossing in pedestrian_crossings.rails: _draw_rail_deck(crossing, winter)
+	for crossing in pedestrian_crossings.roads: _draw_zebra(crossing, winter)
 	if not preview_crossing.is_empty(): _draw_zebra(preview_crossing, winter, true)
 
 

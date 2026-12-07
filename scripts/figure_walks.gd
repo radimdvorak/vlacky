@@ -74,7 +74,7 @@ func moving_figures() -> Array:
 
 
 func _busy() -> bool:
-	return world._drawing != null or world._erasing or world._streaming or world._walking_draw or world._road_drawing or world._dragged_cargo != null or world._active_index != -1 or world._wagon_drag != null or world._station_preview != null or world._feature_preview != null
+	return world.is_editing()
 
 
 func _is_trip(item) -> bool:

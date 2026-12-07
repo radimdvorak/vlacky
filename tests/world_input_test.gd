@@ -46,11 +46,14 @@ func _tap_crossing_input() -> void:
 	_world._select_tool(Main.Toolbar.Action.WALKWAY)
 	var spot: Vector2 = _world.get_canvas_transform() * Vector2(640, 405)
 	var depth: int = _world._history.size()
+	_check(not _world.is_editing() and not _world.is_pointer_busy(), "No finger down: no edit and the road traffic may drive")
 	_touch(0, true, spot)
 	_check(not _world._walkways.preview_crossing.is_empty() and _world._walkways.paths.size() == 2, "A finger on the street shows the zebra preview and builds nothing")
+	_check(_world.is_editing() and _world.is_pointer_busy(), "A finger on the street is an edit and holds the road traffic")
 	_touch(1, true, spot + Vector2(120, 0))
 	await process_frame
 	_check(_world._walk_crossing_plan.is_empty() and _world._walkways.preview_crossing.is_empty() and _world._walkways.paths.size() == 2, "A second finger cancels the crossing preview")
+	_check(_world.is_pointer_busy() and not _world.is_editing(), "Two fingers pan: the traffic waits, but saving and figures are not held as for an edit")
 	_touch(1, false, spot + Vector2(120, 0))
 	_touch(0, false, spot)
 	await process_frame
@@ -60,10 +63,35 @@ func _tap_crossing_input() -> void:
 	_touch(0, false, spot + Vector2(4, 3))
 	await process_frame
 	_check(_world._walkways.paths.size() == 3 and _world._walkways.crossings.roads.size() == 1 and _world._history.size() == depth + 1, "A touch tap with a small tremor lays one crossing in one undo step")
+	_crossings_aliases()
 	_world._select_tool(Main.Toolbar.Action.WALKWAY)
 	_touch(0, true, spot + Vector2(40, 0))
 	_check(_world._walkways.preview_crossing.is_empty(), "No preview where a zebra already stands close by")
 	_touch(0, false, spot + Vector2(40, 0))
+
+
+## The old names `crossings` on roads and footpaths are the same containers as the new
+## ones, for reading, in-place changes and assignment alike.
+func _crossings_aliases() -> void:
+	var walks = _world._walkways
+	var zebras: Dictionary = walks.pedestrian_crossings
+	_check(is_same(walks.crossings, zebras) and is_same(walks.crossings.roads, zebras.roads) and zebras.roads.size() == 1, "Walkways.crossings is the very dictionary of pedestrian_crossings")
+	var replacement := {"roads": [], "rails": [], "bridges": []}
+	walks.crossings = replacement
+	_check(is_same(walks.pedestrian_crossings, replacement), "Assigning Walkways.crossings replaces pedestrian_crossings")
+	walks.crossings = zebras
+	var roads = _world._roads
+	var gates: Array = roads.rail_crossings
+	_check(is_same(roads.crossings, gates), "Roads.crossings is the very array of rail_crossings")
+	var count := gates.size()
+	roads.crossings.append({})
+	_check(gates.size() == count + 1 and roads.rail_crossings.size() == count + 1, "Appending through Roads.crossings changes rail_crossings in place")
+	roads.crossings.pop_back()
+	var other: Array = []
+	roads.crossings = other
+	_check(is_same(roads.rail_crossings, other), "Assigning Roads.crossings replaces rail_crossings")
+	roads.crossings = gates
+	_check(is_same(roads.rail_crossings, gates) and gates.size() == count and is_same(walks.pedestrian_crossings, zebras), "The test leaves both containers as it found them")
 
 
 func _grid_strokes() -> void:

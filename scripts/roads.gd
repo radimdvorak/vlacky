@@ -59,7 +59,14 @@ var _extent_length := 0.0
 var bridges: Array:
 	get: return model.road_bridges
 	set(value): model.road_bridges = value
-var crossings: Array = []
+## Where a road crosses a track (derived, never saved): {"roads": [{"road", "offset"}],
+## "track", "track_offset", "position", "feature"}. The `feature` is the level
+## crossing node: a hand-placed one or one kept in `world_state.road_crossings`.
+var rail_crossings: Array = []
+## Old name of `rail_crossings`, kept for tests and tools; the same array, not a copy.
+var crossings: Array:
+	get: return rail_crossings
+	set(value): rail_crossings = value
 var stream_ramp_conflicts: Array[Vector2] = []
 var _crossing_nodes: Array[Node2D]:
 	get: return model.road_crossings
@@ -89,6 +96,11 @@ var signs: Array:
 var sign_nodes: Dictionary = {}
 ## Junctions that can take a sign are lit while the sign tool is chosen.
 var signs_shown := false
+
+
+func _ready() -> void:
+	# In the world the state is shared; a detached node in a unit test keeps its own.
+	if world != null: assert(model == world.world_state)
 
 
 ## Forest strokes as a lookup; rebuilt after every change of `forest`.
@@ -1320,7 +1332,7 @@ func _rebuild_crossings() -> void:
 			feature.road_origin = Vector2.ZERO
 			feature.preview = false
 			feature.refresh()
-	crossings.clear()
+	rail_crossings.clear()
 	stream_ramp_conflicts.clear()
 	var used := 0
 	# Water changes whether an intersection is a crossing or a bridge, but
@@ -1438,7 +1450,7 @@ func _road_span_over_stream(curve: Curve2D, interval: Vector2) -> bool:
 
 
 func _register_crossing(track: Node2D, rail_at: float, road: int, road_at: float, at: Vector2, tangent: Vector2, used: int, manual: Node2D = null) -> int:
-	var same := crossings.filter(func(crossing): return crossing.track == track and crossing.position.distance_to(at) < 4)
+	var same := rail_crossings.filter(func(crossing): return crossing.track == track and crossing.position.distance_to(at) < 4)
 	if not same.is_empty():
 		if not same[0].roads.any(func(port): return port.road == road and absf(port.offset - road_at) < 4):
 			same[0].roads.append({"road": road, "offset": road_at})
@@ -1486,7 +1498,7 @@ func _register_crossing(track: Node2D, rail_at: float, road: int, road_at: float
 	crossing.road_directions.assign([crossing.road_direction])
 	crossing.preview = not preview.is_empty() or not world._streams.preview.is_empty()
 	crossing.refresh()
-	crossings.append({"roads": [{"road": road, "offset": road_at}], "track": track, "track_offset": rail_at, "position": at, "feature": crossing})
+	rail_crossings.append({"roads": [{"road": road, "offset": road_at}], "track": track, "track_offset": rail_at, "position": at, "feature": crossing})
 	return used
 
 

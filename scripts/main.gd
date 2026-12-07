@@ -416,6 +416,8 @@ var _bell := AudioSettings.sfx_player()
 var _clack := AudioSettings.sfx_player()
 
 
+# --- Start, ukládání a snímek -------------------------------------------------
+
 func _ready() -> void:
 	var vehicle_atlas := preload("res://scripts/vehicle_atlas.gd").new()
 	set_meta("vehicle_atlas", vehicle_atlas)
@@ -448,6 +450,7 @@ func _ready() -> void:
 	_roads.model = world_state
 	_roads.z_index = -1
 	add_child(_roads)
+	assert(_landscape.model == world_state and _streams.model == world_state and _walkways.model == world_state and _roads.model == world_state)
 	_traffic = RoadTraffic.new()
 	_traffic.world = self
 	add_child(_traffic)
@@ -690,9 +693,23 @@ func _save_status() -> Error:
 		return ERR_UNAVAILABLE
 	if _save_blocked:
 		return ERR_FILE_CORRUPT
-	if _active_index != -1 or _drawing != null or _erasing or _streaming or _walking_draw or _road_drawing or _dragged_cargo != null or _station_preview != null or _wagon_drag != null or _feature_preview != null:
+	if is_editing():
 		return ERR_BUSY
 	return OK
+
+
+## The child is in the middle of an edit: a finger or the mouse holds a stroke,
+## a drag or a preview that is not committed yet. Saving waits, and figures and
+## harvest takers do not start anything that would rewrite the undo history.
+func is_editing() -> bool:
+	return _active_index != -1 or _drawing != null or _erasing or _streaming or _walking_draw or _road_drawing or _dragged_cargo != null or _station_preview != null or _wagon_drag != null or _feature_preview != null
+
+
+## A narrower check for the road traffic: a train is being dragged, the view is
+## being panned, or the reset question is open. Cars hold still meanwhile.
+## Not the same as `is_editing()`: cars keep driving while a stroke is drawn.
+func is_pointer_busy() -> bool:
+	return _active_index != -1 or _touch_panning or _mouse_pan_buttons != 0 or _toolbar.reset_pending
 
 
 func _autosave_world() -> void:
@@ -1944,7 +1961,7 @@ func _cancel_interaction(close_menus := true) -> void:
 	_clear_press()
 
 
-# --- PĹ™enĂˇĹˇenĂ­ nĂˇkladu --------------------------------------------------------
+# --- Mřížka, silnice, značky a auta -------------------------------------------
 
 func _grid_point(point: Vector2) -> Vector2:
 	return (point / grid_step).round() * grid_step
@@ -2312,8 +2329,8 @@ func _restore_car_parking(car: Node2D) -> void:
 	car.refresh_visual()
 
 
-## The places a footpath can begin, end or join: the ends of the footpaths, the platform of every
-## station, stop and terminal, the door of every house and the gate of every garden and playground.
+# --- Lodě, voda, mola a rybníčky ----------------------------------------------
+
 ## The boat under a fingertip, or null. The mode mark above it counts too.
 func _boat_at(point: Vector2) -> Node2D:
 	var nearest: Node2D
@@ -2926,6 +2943,10 @@ func _remove_boat(boat: Node2D) -> void:
 	_commit_object_action()
 
 
+# --- Chodníky a kreslení vody -------------------------------------------------
+
+## The places a footpath can begin, end or join: the ends of the footpaths, the platform of every
+## station, stop and terminal, the door of every house and the gate of every garden and playground.
 func _walk_anchors() -> Array:
 	var points: Array = []
 	for path in _walkways.paths:
@@ -3144,6 +3165,8 @@ func _finish_stream() -> void:
 	if notice.is_empty(): _commit_object_action()
 	else: _toolbar.show_play_notice(notice)
 
+
+# --- Přenášení nákladu a přání postaviček -------------------------------------
 
 func _cargo_at(world_pos: Vector2) -> Cargo:
 	var nearest: Cargo = null
@@ -3697,6 +3720,8 @@ func _drop_cargo() -> void:
 	_commit_object_action()
 
 
+# --- Zastávky, houkání, svátky, počasí a nastavení ----------------------------
+
 func _refresh_station_stops() -> void:
 	_landscape.invalidate_clearance()
 	_network.refresh()
@@ -4030,6 +4055,8 @@ func _apply_environment() -> void:
 	_weather_effects.set_weather(_weather)
 	_apply_appearance()
 
+
+# --- Stavby na trati, vagony a postavičky -------------------------------------
 
 func _structure_end_at(pos: Vector2, kind: String, only: RailFeature = null) -> Dictionary:
 	var result: Dictionary = {}
@@ -4626,6 +4653,8 @@ func _all_stations() -> Array:
 	return _stations.duplicate() if not _stations.is_empty() else ([_station] if _station != null else [])
 
 
+# --- Historie Zpět a Znovu ----------------------------------------------------
+
 func _push_history(frame: Dictionary) -> void:
 	_history.append(frame)
 	_redo_stack.clear()
@@ -4670,7 +4699,7 @@ func _redo_last_action() -> void:
 	_request_save()
 
 
-# --- RuÄŤnĂ­ stanice a nĂˇhled pĹ™ichycenĂ­ -----------------------------------------
+# --- Ruční stanice a náhled přichycení ----------------------------------------
 
 func _begin_station_placement(world_pos: Vector2, existing: Station = null) -> void:
 	_station_preview = Station.new()
@@ -4855,6 +4884,8 @@ func _unload_train(train: Train) -> void:
 			item.place(_cargo_layer, _cargo_layer.to_local(item.global_position), false)
 
 
+# --- Kamera, přiblížení a sledování -------------------------------------------
+
 func _screen_to_world(screen_pos: Vector2) -> Vector2:
 	return get_canvas_transform().affine_inverse() * screen_pos
 
@@ -5034,6 +5065,8 @@ func _scene_bounds(include_nature := true) -> Rect2:
 	return bounds
 
 
+# --- Běh na pozadí a nový svět ------------------------------------------------
+
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 		_in_background = false
@@ -5111,7 +5144,7 @@ func _train_at(pos: Vector2, radius := TAP_RADIUS) -> Train:
 	return null
 
 
-# --- KreslenĂ­ trati ------------------------------------------------------------
+# --- Mazání a kreslení trati --------------------------------------------------
 
 func _begin_erasing(pos: Vector2) -> void:
 	_erasing = true
@@ -5586,6 +5619,8 @@ func _undo_connection(frame: Dictionary) -> void:
 	_refresh_station_stops()
 
 
+# --- Výběr nástroje a umístění vlaků ------------------------------------------
+
 func _return_to_hand() -> void:
 	_tool = Toolbar.Action.HAND
 	_toolbar.set_tool(_tool)
@@ -5781,6 +5816,8 @@ func _train_space_available(train: Train, occupied: Array[Dictionary]) -> bool:
 					if distance < Train.CAR_SPACING: return false
 	return true
 
+
+# --- Vracení, opravy a odbočky trati ------------------------------------------
 
 func _undo_last_track() -> void:
 	if _drawing != null or _erasing or _dragged_train != null or _painting or _streaming or _walking_draw or _road_drawing or _dragged_car != null or _pressed_car != null or _placing_car or _house_rotation.rotating:
@@ -6093,7 +6130,7 @@ func _create_junction(point: Dictionary, branch: Track, offset: float, direction
 	_switches.append(junction)
 
 
-# --- PozadĂ­: louka s trsy trĂˇvy a kytiÄŤkami ------------------------------------
+# --- Kresba pomůcek: mřížka a přichycení --------------------------------------
 
 func _draw() -> void:
 	if _toolbar != null and _toolbar.grid_mode > 0 and _toolbar._buttons[Toolbar.Action.GRID_AID].is_visible_in_tree() and not _cinema:
@@ -6170,6 +6207,8 @@ func _draw_snap_hints() -> void:
 		_snap_hints.draw_line(center - rail * step, center + rail * step, Color("c48a32"), _screen_radius(3.0), true)
 		_snap_hints.draw_line(center, center + (_drawing.points[maxi(0, _drawing.points.size() - 4)] - center).normalized() * step, Color("c48a32"), _screen_radius(3.0), true)
 
+
+# --- Příkazy pro jiná zobrazení -----------------------------------------------
 
 ## Commands for alternate presentations; simulation remains the only writer.
 func vehicle_drive_action(vehicle_id: int) -> String:

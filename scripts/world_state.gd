@@ -24,6 +24,11 @@ var boats: Array[Node2D] = []
 var loose_wagons: Array[Node2D] = []
 var rail_bridges: Array[Node2D] = []  # Derived, never serialized.
 var road_bridges: Array = []
+## Level crossing nodes (rail `Feature`, kind "crossing") that the roads add
+## where a road meets a track without a hand-placed crossing. Derived, never
+## serialized. The road side of each crossing is in `Roads.rail_crossings`; the
+## footpath zebras and board decks are `walkway_road_crossings` and
+## `walkway_rail_crossings` below.
 var road_crossings: Array[Node2D] = []
 var road_paths: Array = []
 var road_forest: Array = []  # Rough forest strokes laid over roads, as drawn (saved).
@@ -198,6 +203,8 @@ class Geometry extends RefCounted:
 ## Live scenery grouped in one pass over `features`; the 3D sync reads the
 ## crossings, depots, playgrounds and gardens together, not four times.
 class FeatureScan extends RefCounted:
+	## Rail level crossings, hand-placed ones and those in `road_crossings`;
+	## not the footpath crossings.
 	var crossings: Array[FeatureData] = []
 	var depots: Array[FeatureData] = []
 	var playgrounds: Array = []

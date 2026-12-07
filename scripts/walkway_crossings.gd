@@ -265,7 +265,7 @@ static func _zebra_ok(world, road: int, offset: float, at: Vector2, found: Array
 	# A level crossing with gates is a road crossing already; a zebra there would
 	# paint over the gates and the rails. The 3D road stays raised for the
 	# angle-corrected footprint plus its own ramp.
-	for crossing in roads.crossings:
+	for crossing in roads.rail_crossings:
 		for port in crossing.get("roads", []):
 			if int(port.road) != road: continue
 			var level_half := _level_half(world, road, float(port.offset), crossing)
@@ -340,7 +340,7 @@ static func bridge_limits(world, paths: Array) -> Array:
 
 static func _bridge_limits(world, surfaces: Dictionary, walkways: Array) -> Array:
 	var crossings: Array = []
-	for crossing in world._roads.crossings:
+	for crossing in world._roads.rail_crossings:
 		if crossing.track == null or not is_instance_valid(crossing.track): continue
 		crossings.append({"track_id": crossing.track.get_instance_id(), "offset": crossing.track_offset})
 	var road_profiles := _road_bridge_profiles(world, walkways)
@@ -537,7 +537,7 @@ static func _road_bridge_profiles(world, paths: Array) -> Dictionary:
 
 static func _road_levels(world, road: int) -> Array:
 	var levels: Array = []
-	for crossing in world._roads.crossings:
+	for crossing in world._roads.rail_crossings:
 		for port in crossing.get("roads", []):
 			if int(port.road) != road: continue
 			levels.append({"offset": float(port.offset), "half": _level_half(world, road, float(port.offset), crossing)})
@@ -734,7 +734,7 @@ static func _rail_crossing_ok(world, track, offset: float, at: Vector2, roads: A
 		if gap <= limit.half + limit.ramp: return false
 	for feature in world._features + world._streams.bridges:
 		if feature.kind == "tunnel" and feature.covers(at): return false
-	for crossing in world._roads.crossings:
+	for crossing in world._roads.rail_crossings:
 		if crossing.track != track: continue
 		var gap := absf(crossing.track_offset - offset)
 		if track.closed: gap = minf(gap, track.length() - gap)
@@ -1002,12 +1002,12 @@ static func plan_auto_crossing(world, at: Vector2, tap_reach := AUTO_TAP_REACH) 
 	var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
 	if not closed and (offset < AUTO_END_CLEAR or offset > length - AUTO_END_CLEAR): return {}
 	if _road_tangent(curve, length, closed, offset - AUTO_TURN_STEP).dot(_road_tangent(curve, length, closed, offset + AUTO_TURN_STEP)) < AUTO_MIN_STRAIGHT: return {}
-	if walks.crossings.roads.size() >= MAX_ROAD_CROSSINGS or not walks.can_add(path): return {}
-	for other in walks.crossings.roads:
+	if walks.pedestrian_crossings.roads.size() >= MAX_ROAD_CROSSINGS or not walks.can_add(path): return {}
+	for other in walks.pedestrian_crossings.roads:
 		if other.point.distance_to(hit) < AUTO_GAP: return {}
 	if walks.near_walkway(hit, 6.0): return {}
 	var road_ramps := _road_bridge_profiles(world, walks.paths)
-	if not _zebra_ok(world, road, offset, hit, walks.crossings.roads, road_ramps): return {}
+	if not _zebra_ok(world, road, offset, hit, walks.pedestrian_crossings.roads, road_ramps): return {}
 	if _other_road_near(network, world._roads.paths.size(), road, offset, length, closed, from, to): return {}
 	var anchored_ends: Array = []
 	# Only a door, gate, platform or pier may touch its own building; a free end of a footpath may not.

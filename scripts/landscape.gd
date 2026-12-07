@@ -54,6 +54,8 @@ const RAILSIDE_USEC := 2000
 
 
 func _ready() -> void:
+	# In the world the state is shared; a detached node in a unit test keeps its own.
+	if world != null: assert(model == world.world_state)
 	var atlas_material := CanvasItemMaterial.new()
 	atlas_material.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
 	material = atlas_material
