@@ -23,7 +23,7 @@ static func draw_bubble(canvas: CanvasItem, wish_spec: String, fade := 1.0, with
 	var parts := clean.split(">", false, 1)
 	var main_wish: String = parts[0]
 	var goal: String = parts[1] if parts.size() > 1 else ""
-	var flag := _flag_index(main_wish)
+	var flag := pennant_flag(main_wish)
 	var paired := not goal.is_empty()
 	var center: Vector2
 	var radii: Vector2
@@ -85,7 +85,8 @@ static func draw_dots(canvas: CanvasItem, side: float, fade := 1.0) -> void:
 	_thought_dot(canvas, Vector2(side * 16.0, -4.5), 1.9, fade)
 
 
-static func _flag_index(kind: String) -> int:
+## Index of the station flag a wish bubble carries, or -1 when it has none.
+static func pennant_flag(kind: String) -> int:
 	for prefix in ["bus", "trip", "boat"]:
 		if kind.begins_with(prefix):
 			var rest := kind.trim_prefix(prefix)

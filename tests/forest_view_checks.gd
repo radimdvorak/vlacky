@@ -1,7 +1,7 @@
 extends RefCounted
 const Support := preload("res://tests/test_support.gd")
 const Main := preload("res://scripts/main.gd")
-const StationFlags := preload("res://scripts/station_flags.gd")
+const WishArt := preload("res://scripts/wish_art.gd")
 const View3D := preload("res://scripts/view3d/world_view.gd")
 
 ## A forest track in 2D and 3D: dirt on the map, bumps under a moving car in 3D.
@@ -209,18 +209,22 @@ static func run_trip(t, world) -> void:
 	mode._yaw = 0.4
 	mode._update_camera(0)
 	await t.process_frame
-	# The balloon carries the pennant colour of the station it wishes for.
+	# The trip balloon is a Sprite3D baked from the shared wish atlas (WishArt), not a
+	# mesh with its own material. It must use the atlas slot allocated for this
+	# person's wish, which WishArt draws with the goal station's pennant colour.
 	var view = mode.view
 	view.sync()
-	var balloon: MeshInstance3D = null
-	var pennant := false
-	var wish_color: Color = StationFlags.color(second.flag)
+	var balloon: Sprite3D = null
 	for child in view.payloads[person.get_instance_id()].get_children():
-		if child is MeshInstance3D and child.position.y > 0.5: balloon = child
-		if not child is Node3D: continue
-		for mesh in child.find_children("*", "MeshInstance3D", true, false):
-			var material = (mesh as MeshInstance3D).material_override
-			if material is StandardMaterial3D and (material as StandardMaterial3D).albedo_color.is_equal_approx(wish_color): pennant = true
+		if child is Sprite3D and child.get_meta("wish_bubble", false) and not child.get_meta("wish_dots", false) and child.position.y > 0.5:
+			balloon = child
+	var slot: int = view._wish_slots.get(person.wish, -1)
+	var pennant := false
+	if balloon != null and slot >= 0:
+		var col := slot % View3D.WISH_ATLAS_COLS
+		var row := slot / View3D.WISH_ATLAS_COLS
+		var tile := Rect2(col * View3D.WISH_ATLAS_W, row * View3D.WISH_ATLAS_H, View3D.WISH_ATLAS_W, View3D.WISH_ATLAS_H)
+		pennant = balloon.region_rect == tile and WishArt.pennant_flag(person.wish) == second.flag
 	t._check(balloon != null and pennant, "The 3D trip balloon shows the pennant colour of the goal station")
 	if output.is_empty(): return
 	await RenderingServer.frame_post_draw
