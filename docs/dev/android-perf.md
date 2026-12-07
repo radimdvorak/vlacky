@@ -15,7 +15,7 @@ Pravidla pro agenty (`-KeepInstalled`, `-Device`, P95 limity) jsou v [AGENTS.md]
 | Skript | Účel | Parametry |
 |---|---|---|
 | `tools/performance_android.ps1` | Měření Androidu přes probe APK | `-Device`, `-KeepInstalled`; `-Apk <apk>` přeskočí sestavení; `-TimeoutSeconds` (30–300, výchozí 180); `-ExpectedCases` (1–100, výchozí 15) |
-| `tools/experiment-3d-android.ps1` | 3D experiment na Androidu, sdílí balíček benchmarku | `-Device`, `-KeepInstalled` (povinné, jinak skript skončí chybou); `-Fixture demo \| regular \| stress`; `-Profile` (výchozí `tablet`); `-Apk <předchozí.apk> -ReuseInstalled` opakuje běh bez sestavení a instalace, `-Apk` je pak povinný |
+| `tools/experiment-3d-android.ps1` | 3D experiment na Androidu, sdílí balíček benchmarku | `-Device`, `-KeepInstalled` (povinné, jinak skript skončí chybou); `-Fixture demo \| regular \| stress`; `-Profile` (výchozí `tablet`); `-CharacterStyle 0..3` (výchozí 0 = postava O, 3 = C; zapíše se do požadavku a výsledku jako `character_style`, počet modelů šablony do `style_templates`); `-Apk <předchozí.apk> -ReuseInstalled` opakuje běh bez sestavení a instalace, `-Apk` je pak povinný |
 | `tools/experiment-3d.ps1` | 3D experiment na PC | `-Fixture`, `-Benchmark`, `-CpuCost`, `-FixedStep` (jen diagnostika), `-TimeoutSeconds` (30–900, výchozí 180) |
 
 `-ReuseInstalled` existuje jen u 3D experimentu; `performance_android.ps1` opakuje běh přes `-Apk`.
