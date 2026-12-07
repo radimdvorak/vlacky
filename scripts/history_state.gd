@@ -1,8 +1,7 @@
 extends RefCounted
 ## In-memory undo snapshots keep object identity and original Curve2D resources.
-const RailFeature := preload("res://scripts/rail_feature.gd")
-const Station := preload("res://scripts/station.gd")
 const Boat := preload("res://scripts/boat.gd")
+const EntityState := preload("res://scripts/entity_state.gd")
 
 
 static func capture(world) -> Dictionary:
@@ -16,8 +15,9 @@ static func capture(world) -> Dictionary:
 			"processing": train.is_processing(), "choices": train._route_choices.duplicate(true)})
 	var stations: Array = []
 	for station in world._all_stations():
-		stations.append({"node": station, "transform": station.transform, "track": station.attached_track, "offset": station.dock_offset,
-			"automatic_departure": station.automatic_departure, "helpers": station.helpers, "flag": station.flag, "small": station.small})
+		var record := {"node": station, "transform": station.transform, "track": station.attached_track, "offset": station.dock_offset}
+		record.merge(EntityState.capture_station(station))
+		stations.append(record)
 	var cargo: Array = []
 	for item in world._cargo:
 		# A figure that only lies on a boat is no passenger: it is kept on the ground.
@@ -27,14 +27,11 @@ static func capture(world) -> Dictionary:
 		if parent is Boat and seat < 0:
 			parent = world._cargo_layer
 			position = world._cargo_layer.to_local(item.global_position)
-		cargo.append({"node": item, "parent": parent, "position": position, "person_color": item.person_color,
-			"character": item.character_kind, "play_slot": item.play_slot, "play_progress": item.play_progress, "produce": item.produce,
-			"play_time": item.play_time, "home": world._features.find(item.home) if item.home != null else -1,
-			"trip": world._all_stations().find(item.trip_to) if is_instance_valid(item.trip_to) and item.trip_to is Station else -1,
-			"trip_stop": world._features.find(item.trip_to) if is_instance_valid(item.trip_to) and item.trip_to is RailFeature else -1,
-			"journey": item.journey_wish,
-			"walk": world._walks.goal_record(item), "arrived": item.arrived,
-			"seat": seat})
+		var record := {"node": item, "parent": parent, "position": position, "person_color": item.person_color,
+			"play_slot": item.play_slot, "play_progress": item.play_progress,
+			"walk": world._walks.goal_record(item), "seat": seat}
+		record.merge(EntityState.capture_cargo(item, world._features, world._all_stations()))
+		cargo.append(record)
 	var loose: Array = []
 	for wagon in world._loose_wagons:
 		loose.append({"node": wagon, "track": wagon.loose_track, "offset": wagon.loose_offset, "transform": wagon.transform})
@@ -43,7 +40,9 @@ static func capture(world) -> Dictionary:
 		switches.append({"node": junction, "ports": junction.ports.duplicate(true), "selected": junction.selected})
 	var features: Array = []
 	for feature in world._features:
-		features.append({"node": feature, "transform": feature.transform, "track": feature.attached_track, "offset": feature.dock_offset, "length": feature.half_length, "creates_water": feature.creates_water, "host": feature.host, "socket": feature.socket, "open": feature.get("door_open") if feature.kind == "depot" else null, "swing": Vector2(feature.swing_angle, feature.swing_speed) if feature.kind == "playground" else Vector2.ZERO, "carousel": Vector2(feature.carousel_angle, feature.carousel_speed) if feature.kind == "playground" else Vector2.ZERO, "variant": feature.variant if feature.kind in ["rocks", "snowman"] else null, "flag": feature.flag, "growth": feature.growth.duplicate() if feature.kind == "garden" else []})
+		var record := {"node": feature, "transform": feature.transform, "track": feature.attached_track, "offset": feature.dock_offset, "length": feature.half_length, "host": feature.host, "socket": feature.socket}
+		record.merge(EntityState.capture_feature(feature, true))
+		features.append(record)
 	var cars: Array = []
 	for car in world._cars:
 		cars.append({"node": car, "motion": car.capture_motion(), "dwell": car.dwell_remaining,
@@ -52,7 +51,9 @@ static func capture(world) -> Dictionary:
 	var boats: Array = []
 	for boat in world._boats:
 		boats.append({"node": boat, "state": boat.capture_state(), "processing": boat.is_processing()})
-	return {"tracks": paths, "trains": trains, "stations": stations, "cargo": cargo, "loose": loose, "switches": switches, "features": features, "evening": world._evening, "season": world._season, "christmas": world._christmas, "weather": world._weather, "color": world._color_i, "landscape": world._landscape.cells.duplicate(), "streams": world._streams.paths.duplicate(), "lakes": world._streams.lakes.duplicate(), "pools": world._streams.pools.duplicate(), "generated_ground": world._landscape.generated, "roads": world._roads.paths.duplicate(), "forest_roads": world._roads.forest.duplicate(), "road_signs": world._roads.signs.duplicate(true), "walkways": world._walkways.paths.duplicate(), "cars": cars, "boats": boats}
+	var state := {"tracks": paths, "trains": trains, "stations": stations, "cargo": cargo, "loose": loose, "switches": switches, "features": features, "color": world._color_i, "landscape": world._landscape.cells.duplicate(), "streams": world._streams.paths.duplicate(), "lakes": world._streams.lakes.duplicate(), "pools": world._streams.pools.duplicate(), "generated_ground": world._landscape.generated, "roads": world._roads.paths.duplicate(), "forest_roads": world._roads.forest.duplicate(), "road_signs": world._roads.signs.duplicate(true), "walkways": world._walkways.paths.duplicate(), "cars": cars, "boats": boats}
+	state.merge(EntityState.capture_environment(world))
+	return state
 
 
 static func apply(world, state: Dictionary) -> void:
@@ -134,10 +135,7 @@ static func apply(world, state: Dictionary) -> void:
 		record.node.transform = record.transform
 		record.node.attached_track = record.track
 		record.node.dock_offset = record.offset
-		record.node.automatic_departure = record.automatic_departure
-		record.node.helpers = record.get("helpers", false)
-		record.node.flag = record.get("flag", -1)
-		record.node.small = record.small
+		EntityState.apply_station(record.node, record)
 		record.node.show()
 		world._station = record.node
 		world._stations.append(record.node)
@@ -156,52 +154,21 @@ static func apply(world, state: Dictionary) -> void:
 		record.node.attached_track = record.track
 		record.node.dock_offset = record.offset
 		record.node.half_length = record.length
-		record.node.creates_water = record.get("creates_water", true)
 		record.node.host = record.get("host")
 		record.node.socket = record.get("socket", -1)
-		if record.node.kind in ["rocks", "snowman"]: record.node.variant = record.variant
-		record.node.flag = record.get("flag", -1)
-		if record.node.kind == "playground":
-			record.node.swing_angle = record.swing.x
-			record.node.swing_speed = record.swing.y
-			record.node.swing_held = false
-			record.node.carousel_angle = fposmod(record.carousel.x, TAU)
-			record.node.carousel_speed = record.carousel.y
-			record.node.carousel_held = false
-		if record.node.kind == "garden":
-			record.node.set_growth(record.get("growth", []))
-		if record.get("open") != null:
-			record.node.door_open = record.open
-			record.node.barrier = 1.0 if record.open else 0.0
-			record.node.refresh()
+		EntityState.apply_feature(record.node, record, true)
 		record.node.show()
 		world._features.append(record.node)
-	world._evening = state.evening
-	world._season = state.get("season", "summer")
-	world._christmas = state.get("christmas", false)
-	world._weather = state.get("weather", "clear")
-	world._apply_environment()
+	EntityState.apply_environment(world, state)
 	world._cargo.clear()
 	for record in state.cargo:
 		var item = record.node
 		item.place(record.parent, record.position, false)
 		item.person_color = record.person_color
-		item.character_kind = record.character
 		item.play_slot = record.get("play_slot", "")
 		item.play_progress = record.get("play_progress", 0.0)
-		item.produce = record.get("produce", "")
-		item.arrived = record.get("arrived", false) == true
-		item.journey_wish = record.get("journey", "")
 		# After the place is known, so that the time it played survives.
-		item.play_time = maxf(0.0, float(record.get("play_time", 0.0)))
-		# A figure without a house or a goal in the restored state drops the link it has now: the old object may be gone.
-		var home_index := int(record.get("home", -1))
-		item.home = world._features[home_index] if home_index >= 0 and home_index < world._features.size() else null
-		var trip := int(record.get("trip", -1))
-		var trip_stop := int(record.get("trip_stop", -1))
-		item.trip_to = null
-		if trip >= 0 and trip < world._all_stations().size(): item.trip_to = world._all_stations()[trip]
-		if trip_stop >= 0 and trip_stop < world._features.size(): item.trip_to = world._features[trip_stop]
+		EntityState.apply_cargo(item, record, world._features, world._all_stations())
 		item.show()
 		if item.inside(): item.hide()
 		var seat: int = int(record.get("seat", -1))

@@ -29,6 +29,7 @@ const Depot := preload("res://scripts/depot.gd")
 const RockCluster := preload("res://scripts/rock_cluster.gd")
 const Boat := preload("res://scripts/boat.gd")
 const Soundscape := preload("res://scripts/soundscape.gd")
+const EntityState := preload("res://scripts/entity_state.gd")
 const VERSION := 40
 ## Passing pools (tůňky) a stream may hold; each is a centre point on the stream.
 const MAX_POOLS := 16
@@ -61,19 +62,16 @@ static func capture(world, include_landscape := true) -> Dictionary:
 	var stations: Array = []
 	var station_nodes: Array = world._all_stations()
 	for station in station_nodes:
-		stations.append({"position": _v(station.position), "rotation": station.rotation,
-			"track": world._tracks.find(station.attached_track), "offset": station.dock_offset,
-			"automatic_departure": station.automatic_departure, "helpers": station.helpers, "flag": station.flag, "small": station.small})
+		var station_record := {"position": _v(station.position), "rotation": station.rotation,
+			"track": world._tracks.find(station.attached_track), "offset": station.dock_offset}
+		station_record.merge(EntityState.capture_station(station))
+		stations.append(station_record)
 	var cargo: Array = []
 	for item in world._cargo:
 		var tint: Color = item.person_color
 		var record := {"parent": "ground", "position": _v(item.saved_position()), "person": item.is_person,
-			"color": [tint.r, tint.g, tint.b, tint.a], "character": item.character_kind, "produce": item.produce,
-			"play_time": item.play_time, "home": world._features.find(item.home) if item.home != null else -1,
-			"trip": station_nodes.find(item.trip_to) if is_instance_valid(item.trip_to) and item.trip_to is Station else -1,
-			"trip_stop": world._features.find(item.trip_to) if is_instance_valid(item.trip_to) and item.trip_to is RailFeature else -1,
-			"journey": item.journey_wish,
-			"arrived": item.arrived}
+			"color": [tint.r, tint.g, tint.b, tint.a]}
+		record.merge(EntityState.capture_cargo(item, world._features, station_nodes))
 		if item.get_parent() is RoadCar.Seat:
 			var bus = item.get_parent().get_parent()
 			record.parent = "bus"
@@ -131,14 +129,7 @@ static func capture(world, include_landscape := true) -> Dictionary:
 	for feature in world._features:
 		var record := {"kind": feature.kind, "position": _v(feature.position), "rotation": feature.rotation,
 			"track": world._tracks.find(feature.attached_track), "offset": feature.dock_offset, "length": feature.half_length}
-		if feature.kind == "bridge": record["creates_water"] = feature.creates_water
-		if feature.kind == "depot": record["open"] = feature.door_open
-		if feature.kind == "rocks": record["variant"] = feature.variant
-		if feature.kind == "snowman": record["variant"] = feature.variant
-		if feature.kind in ["bus_stop", "bus_terminal", "pier"]: record["flag"] = feature.flag
-		if feature.kind == "playground": record["swing"] = [feature.swing_angle, feature.swing_speed]
-		if feature.kind == "playground": record["carousel"] = feature.carousel_angle
-		if feature.kind == "garden": record["growth"] = feature.growth.duplicate()
+		record.merge(EntityState.capture_feature(feature))
 		if feature.kind == "lamp" and feature.host != null:
 			record["host"] = world._features.find(feature.host)
 			record["socket"] = feature.socket
@@ -190,8 +181,10 @@ static func capture(world, include_landscape := true) -> Dictionary:
 	var boats: Array = []
 	for boat in world._boats:
 		boats.append(boat.capture_state())
-	return {"version": VERSION, "tracks": tracks, "trains": trains, "stations": stations, "cargo": cargo, "switches": switches, "landscape": landscape,
-		"streams": streams, "lakes": lakes, "pools": pools, "generated_ground": world._landscape.generated, "roads": roads, "forest_roads": forest, "road_signs": signs, "walkways": walkways, "cars": cars, "boats": boats, "features": features, "evening": world._evening, "season": world._season, "christmas": world._christmas, "weather": world._weather, "appearance": world._appearance.mode, "battery_saver": world.battery_saver, "loose_wagons": loose, "camera": {"position": _v(world._camera.position), "zoom": world._camera.zoom.x}, "color_index": world._color_i}
+	var snapshot := {"version": VERSION, "tracks": tracks, "trains": trains, "stations": stations, "cargo": cargo, "switches": switches, "landscape": landscape,
+		"streams": streams, "lakes": lakes, "pools": pools, "generated_ground": world._landscape.generated, "roads": roads, "forest_roads": forest, "road_signs": signs, "walkways": walkways, "cars": cars, "boats": boats, "features": features, "appearance": world._appearance.mode, "battery_saver": world.battery_saver, "loose_wagons": loose, "camera": {"position": _v(world._camera.position), "zoom": world._camera.zoom.x}, "color_index": world._color_i}
+	snapshot.merge(EntityState.capture_environment(world))
+	return snapshot
 
 
 static func restore(world, data: Dictionary) -> void:
@@ -274,10 +267,7 @@ static func restore(world, data: Dictionary) -> void:
 		station.rotation = record.rotation
 		station.attached_track = world._tracks[int(record.track)] if record.track >= 0 else null
 		station.dock_offset = record.offset
-		station.automatic_departure = record.automatic_departure
-		station.helpers = record.get("helpers", false) == true
-		station.flag = int(record.get("flag", -1))
-		station.small = record.small
+		EntityState.apply_station(station, record)
 		station.z_index = 1
 		world._station = station
 		world._stations.append(station)
@@ -299,17 +289,7 @@ static func restore(world, data: Dictionary) -> void:
 		feature.attached_track = world._tracks[int(record.track)] if record.track >= 0 else null
 		feature.dock_offset = record.offset
 		feature.half_length = clampf(record.get("length", feature.half_length), RailFeature.TUNNEL_MIN_HALF * 0.5, RailFeature.TUNNEL_MAX_HALF)
-		feature.creates_water = record.get("creates_water", true)
-		if feature is Depot: feature.door_open = record.get("open", false)
-		if feature is RockCluster: feature.variant = int(record.variant)
-		if feature is Snowman: feature.variant = int(record.get("variant", 0))
-		if feature.kind in ["bus_stop", "bus_terminal", "pier"]: feature.flag = int(record.get("flag", -1))
-		if feature is Playground:
-			feature.swing_angle = record.swing[0]
-			feature.swing_speed = record.swing[1]
-			feature.carousel_angle = fposmod(float(record.get("carousel", 0.0)), TAU)
-		if feature is Garden:
-			feature.set_growth(record.get("growth", [0.0, 0.0]))
+		EntityState.apply_feature(feature, record)
 		world.add_child(feature)
 		world._features.append(feature)
 	# Lamps in playground sockets refer to their yard by position in the list.
@@ -318,12 +298,8 @@ static func restore(world, data: Dictionary) -> void:
 		if record.has("host"):
 			world._features[i].host = world._features[int(record.host)]
 			world._features[i].socket = int(record.socket)
-	world._evening = data.evening
-	world._season = data.season
-	world._christmas = data.christmas
-	world._weather = data.weather
 	world._appearance.set_mode(data.appearance)
-	world._apply_environment()
+	EntityState.apply_environment(world, data)
 	world._color_i = int(data.color_index)
 	world._camera.position = _point(data.camera.position)
 	world._camera.zoom = Vector2.ONE * clampf(data.camera.zoom, 0.4, 2.5)
@@ -384,17 +360,12 @@ static func restore(world, data: Dictionary) -> void:
 			parent = world._features[int(record.feature)]
 		var item := Cargo.new()
 		item.is_person = record.person
-		item.character_kind = record.character
-		item.produce = record.get("produce", "")
 		item.person_color = Color(record.color[0], record.color[1], record.color[2], record.color[3])
 		parent.add_child(item)
 		# A boat passenger sits at its seat, whatever position an older save remembers.
 		var local := _point(record.position)
 		if parent is Boat: local = Boat.SEAT_LOCALS[_boat_seat(record)]
 		item.place(parent, local, false)
-		item.arrived = record.get("arrived", false) == true
-		var journey = record.get("journey", "")
-		item.journey_wish = journey if journey is String else ""
 		if record.parent in ["playground", "garden"]:
 			item.play_slot = record.slot
 			item.play_progress = record.progress
@@ -402,13 +373,7 @@ static func restore(world, data: Dictionary) -> void:
 			item.play_slot = Cargo.HOME
 			item.hide()
 		# After the place is known, so that the time it played survives.
-		item.play_time = maxf(0.0, float(record.get("play_time", 0.0)))
-		var home_index := int(record.get("home", -1))
-		if home_index >= 0 and home_index < world._features.size(): item.home = world._features[home_index]
-		var trip := int(record.get("trip", -1))
-		if trip >= 0 and trip < world._all_stations().size(): item.trip_to = world._all_stations()[trip]
-		var trip_stop := int(record.get("trip_stop", -1))
-		if trip_stop >= 0 and trip_stop < world._features.size(): item.trip_to = world._features[trip_stop]
+		EntityState.apply_cargo(item, record, world._features, world._all_stations())
 		if parent is Boat:
 			parent.seat_item(item, _boat_seat(record))
 		elif record.parent in ["wagon", "loose", "bus"]:
@@ -686,15 +651,13 @@ static func validate(data: Dictionary) -> bool:
 		if not _vector(centre): return false
 	if data.tracks.size() > 8192 or data.trains.size() > 8192 or data.cargo.size() > 65536:
 		return false
-	if not data.get("evening") is bool: return false
+	if not EntityState.validate_environment(data): return false
 	# Music fields come only from worlds saved before version 39; new worlds do not carry them.
 	if data.has("music_enabled") and not data.music_enabled is bool: return false
 	if data.has("battery_saver") and not data.battery_saver is bool: return false
 	if data.has("music_volume") and (not _number(data.music_volume) or data.music_volume < 0 or data.music_volume > 1): return false
 	if not data.get("generated_ground") is bool or not _valid_lakes(data.lakes): return false
-	if data.get("season") not in Appearance.SEASONS or data.get("appearance") not in Appearance.MODES: return false
-	if not data.get("christmas") is bool: return false
-	if data.get("weather") not in ["clear", "rain", "snow", "fog"]: return false
+	if data.get("appearance") not in Appearance.MODES: return false
 	if data.landscape.size() > Landscape.MAX_CELLS: return false
 	if not _valid_roads(data.roads): return false
 	if data.has("forest_roads") and not (data.forest_roads is Array and _valid_roads(data.forest_roads)): return false
@@ -806,10 +769,8 @@ static func validate(data: Dictionary) -> bool:
 	for station in data.stations:
 		if not station is Dictionary or not _vector(station.get("position")) or not _number(station.get("rotation")):
 			return false
-		if not station.get("automatic_departure") is bool or not station.get("small") is bool:
+		if not EntityState.validate_station(station):
 			return false
-		if station.has("helpers") and not station.helpers is bool: return false
-		if station.has("flag") and not (station.flag is int or station.flag is float): return false
 		if not _index(station.get("track"), -1, lengths.size() - 1) or not _number(station.get("offset")) or station.offset < 0.0:
 			return false
 		if station.track >= 0 and station.offset > lengths[int(station.track)] + 0.01:
@@ -818,27 +779,16 @@ static func validate(data: Dictionary) -> bool:
 	for feature in data.features:
 		if not feature is Dictionary: return false
 		if feature.get("kind") not in ["animal", "crossing", "bridge", "tunnel", "bus_stop", "parking", "fuel", "depot", "rocks", "bus_terminal", "playground", "lamp", "garden", "pier", "snowman"] and feature.get("kind") not in RailFeature.HouseArt.KINDS: return false
-		if feature.kind == "rocks" and not _index(feature.get("variant"), 0, RockCluster.Art.GROUPS.size() - 1): return false
-		if feature.kind == "snowman" and not _index(feature.get("variant"), 0, Snowman.VARIANTS - 1): return false
-		if feature.has("flag") and not _number(feature.flag): return false
-		if feature.kind == "playground":
-			if not _vector(feature.get("swing")) or absf(feature.swing[0]) > 0.65 or absf(feature.swing[1]) > 4: return false
-			if feature.has("carousel") and (not _number(feature.carousel) or absf(feature.carousel) > TAU): return false
-		if feature.kind == "garden" and feature.has("growth"):
-			if not feature.growth is Array or feature.growth.size() not in [2, 4]: return false
-			for value in feature.growth:
-				if not _number(value) or value < 0.0 or value > 1.0: return false
+		if not EntityState.validate_feature(feature): return false
 		if not _vector(feature.get("position")) or not _number(feature.get("rotation")) or not _number(feature.get("offset")): return false
 		if feature.kind == "pier" and (feature.get("track") != -1 or feature.offset not in [-1.0, 1.0] or not _index(feature.get("flag"), 0, Pier.Flags.COLORS.size() - 1)): return false
 		if feature.has("length") and not _number(feature.length): return false
-		if feature.has("creates_water") and not feature.creates_water is bool: return false
 		if feature.has("host"):
 			if feature.kind != "lamp" or not _index(feature.get("host"), 0, data.features.size() - 1) or not _index(feature.get("socket"), 0, Playground.Art.LAMP_SOCKETS.size() - 1): return false
 			if data.features[int(feature.host)].get("kind") != "playground": return false
 			var socket_key := "lamp:%d:%d" % [int(feature.host), int(feature.socket)]
 			if occupied.has(socket_key): return false
 			occupied[socket_key] = true
-		if feature.has("open") and not feature.open is bool: return false
 		if not _index(feature.get("track"), -1, lengths.size() - 1): return false
 	for record in data.loose_wagons:
 		if not record is Dictionary or not _index(record.get("track"), -1, lengths.size() - 1): return false
@@ -847,23 +797,11 @@ static func validate(data: Dictionary) -> bool:
 		for component in record.color:
 			if not _number(component) or component < 0 or component > 1: return false
 	for record in data.cargo:
-		if not record is Dictionary or not _vector(record.get("position")) or not record.get("person") is bool:
+		if not record is Dictionary or not _vector(record.get("position")):
 			return false
-		if record.get("character") not in Cargo.CHARACTER_KINDS or record.person != (record.character == "person"):
+		if not EntityState.validate_cargo(record, data.features):
 			return false
-		if record.get("produce", "") not in ["", "carrot", "apple"]: return false
-		if record.has("play_time") and (not _number(record.play_time) or record.play_time < 0.0): return false
-		if record.has("trip") and not _number(record.trip): return false
-		if record.has("trip_stop") and not _number(record.trip_stop): return false
-		if record.has("journey") and (not record.journey is String or record.journey not in ["", "playground", "garden", "house", "boat"]): return false
-		if record.has("arrived") and not record.arrived is bool: return false
 		if record.has("walk_slot") and (not record.walk_slot is String or not _number(record.get("walk_feature")) or not _number(record.get("walk_station"))): return false
-		if record.has("home"):
-			if not _index(record.home, -1, data.features.size() - 1): return false
-			var home_index := int(record.home)
-			if home_index >= 0:
-				if not data.features[home_index] is Dictionary: return false
-				if data.features[home_index].get("kind") not in RailFeature.HouseArt.KINDS: return false
 		if not record.get("color") is Array or record.color.size() != 4:
 			return false
 		for component in record.color:
