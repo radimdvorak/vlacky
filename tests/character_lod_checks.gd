@@ -143,6 +143,13 @@ static func _art_variant_checks(view, people: Array, check: Callable) -> void:
 			check.call(absf(tiers[0][1].size.z - ref_box.size.z) <= 0.05 and absf(tiers[0][1].size.x - ref_box.size.x) <= 0.05, "Person style %d keeps about the original width and depth" % style)
 			for lod in [1, 2]:
 				check.call(absf(tiers[lod][1].size.y - tiers[0][1].size.y) <= 0.03, "Person style %d LOD %d keeps the silhouette height" % [style, lod])
+			var near_box: AABB = tiers[0][1]
+			var middle_box: AABB = tiers[1][1]
+			var far_box: AABB = tiers[2][1]
+			check.call(absf(middle_box.size.x - near_box.size.x) <= 0.03 and absf(middle_box.size.z - near_box.size.z) <= 0.03, "Person style %d LOD 1 keeps the LOD 0 outline" % style)
+			check.call(far_box.size.z >= near_box.size.z * 0.65 and absf(far_box.size.x - near_box.size.x) <= 0.05, "Person style %d LOD 2 keeps about the LOD 0 width" % style)
+			check.call(_has_head(view.model_lod.mesh("person", shirt, 2).mesh), "Person style %d LOD 2 keeps a round head with hair, not one column" % style)
+			check.call(_sole_within_shoes(view.model_lod.mesh("person", shirt, 0).mesh), "Person style %d LOD 0 has rounded shoes without a plate under them" % style)
 		check.call(view.model_lod.mesh("person", shirt, 0).mesh == view.model_lod.mesh("person", shirt, 0).mesh, "Person style %d shares one template per colour" % style)
 		check.call(view.model_lod.mesh("person", shirt, 0).mesh != view.model_lod.mesh("person", Color("648fc0"), 0).mesh, "Person style %d builds a different template for another clothes colour" % style)
 		if style > 0: check.call(tiers[0][0] != _triangles(original_mesh), "Person style %d keeps its own geometry next to O" % style)
@@ -186,6 +193,37 @@ static func _art_variant_checks(view, people: Array, check: Callable) -> void:
 	var final_model: Node3D = view.payloads[people[0].get_instance_id()]
 	final_model.set_meta("lod_level", -1)
 	view.model_lod.update(720, true)
+
+
+## A head at the top of a coarse person: skin and hair vertices above the shoulders that
+## span most of the head's width, rather than a single box column.
+static func _has_head(mesh: Mesh) -> bool:
+	var arrays := mesh.surface_get_arrays(0)
+	var skin := Color("efc695")
+	var low := INF
+	var high := -INF
+	var hair := false
+	var head_rings := {}
+	for i in arrays[Mesh.ARRAY_VERTEX].size():
+		var point: Vector3 = arrays[Mesh.ARRAY_VERTEX][i]
+		if point.y < 0.36: continue
+		var colour: Color = arrays[Mesh.ARRAY_COLOR][i]
+		if colour.is_equal_approx(skin):
+			low = minf(low, point.z)
+			high = maxf(high, point.z)
+			head_rings[snappedf(point.y, 0.001)] = true
+		elif point.y > 0.48 and colour.r < 0.6 and colour.b < 0.4: hair = true
+	return high - low >= 0.18 and head_rings.size() >= 2 and hair
+
+
+## The lowest vertices (the soles) lie inside the outline of the shoes a little higher up.
+static func _sole_within_shoes(mesh: Mesh) -> bool:
+	var sole := 0.0
+	var shoe := 0.0
+	for point in mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		if point.y < 0.002: sole = maxf(sole, Vector2(point.x - 0.02, point.z).length())
+		elif point.y > 0.02 and point.y < 0.05: shoe = maxf(shoe, Vector2(point.x - 0.02, point.z).length())
+	return sole > 0.0 and sole <= shoe
 
 
 static func _triangles(mesh: Mesh) -> int:

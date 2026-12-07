@@ -35,7 +35,7 @@ Před během runner v pevném pořadí:
 | `Simulation` | `building_simulation` (průzkum, mimo `Full`) |
 | `Story` | `story_simulation` (průzkum, mimo `Full`) |
 
-Výchozí časový limit je 30 s. Vyšší mají `play_traffic` (120 s), `play_roads` (120 s), `advanced_play` (90 s), `play_world` (90 s), `advanced_play:smoke` (30 s), `world_store` (60 s), `view` (150 s), `building_simulation` a `story_simulation` (180 s). Limity jsou zhruba trojnásobek měřené doby; po výrazném růstu sady je uprav v `$suiteTimeouts`. Při selhání runner vypíše souhrn zachycených chyb s `at:` umístěním (do 40 unikátních), posledních 25 řádků a cestu k logu.
+Výchozí časový limit je 30 s. Vyšší mají `play_traffic` (120 s), `play_roads` (120 s), `advanced_play` (90 s), `play_world` (90 s), `advanced_play:smoke` (30 s), `world_store` (60 s), `view` (90 s), `building_simulation` a `story_simulation` (180 s). Limity jsou zhruba trojnásobek měřené doby; po výrazném růstu sady je uprav v `$suiteTimeouts`. Při selhání runner vypíše souhrn zachycených chyb s `at:` umístěním (do 40 unikátních), posledních 25 řádků a cestu k logu.
 
 ## Pomocníci (`tests/test_support.gd`)
 

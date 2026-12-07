@@ -21,6 +21,11 @@ var _people: Dictionary = {}
 var _group_ids: Array = []
 var _wagon_ids: Array = []
 var _walk_ids: Array = []
+var _bus_ids: Array = []
+var _car_ids: Array = []
+var _boat_ids: Array = []
+var _bus_id := 0
+var _car_id := 0
 var _detail_id := 0
 var _observer_id := 0
 var _stage: Node3D
@@ -90,7 +95,8 @@ func _capture() -> void:
 	_print_summary()
 
 
-## A straight line, a station with a platform, a train and a footpath around it.
+## A straight line, a station with a platform, a train and a footpath around it; a road with a
+## bus and a car and a pond with a rowing boat, each with two seated passengers.
 func _build_world() -> void:
 	var track := Main.Track.new()
 	var curve := Curve2D.new()
@@ -125,8 +131,54 @@ func _build_world() -> void:
 	# The observer for the figure-eye shot stands where the footpath meets the platform.
 	var observer := _add_ground_person(Vector2(600, 470), 9, [])
 	_observer_id = observer.get_instance_id()
+	_seat_vehicles()
+	_seat_boat()
 	_world._toolbar.close_menus()
 	_world.visible = false
+
+
+## A bus and a car on a short road below the footpath, both full.
+func _seat_vehicles() -> void:
+	_world._roads.replace([PackedVector2Array([Vector2(100, 600), Vector2(760, 600)])])
+	for row in [[Main.Toolbar.Action.BUS, 260.0, _bus_ids], [Main.Toolbar.Action.CAR, 560.0, _car_ids]]:
+		var before: int = _world._cars.size()
+		_world._select_tool(row[0])
+		_world._place_car(Vector2(row[1], 613))
+		if _world._cars.size() == before:
+			push_error("Capture: the vehicle was not placed")
+			continue
+		var car = _world._cars[-1]
+		car.stopped = true
+		car.set_process(false)
+		if row[0] == Main.Toolbar.Action.BUS: _bus_id = car.get_instance_id()
+		else: _car_id = car.get_instance_id()
+		for i in car.seats.size():
+			var item := _add_person(car.seats[i], Vector2.ZERO, i + 3 + row[2].size(), row[2])
+			car.seats[i].load_item = item
+
+
+## A rowing boat on a pond north of the line, both seats taken.
+func _seat_boat() -> void:
+	var shore := PackedVector2Array()
+	for i in 40: shore.append(Vector2(760, 200) + Vector2.from_angle(TAU * i / 40.0) * Vector2(190, 110))
+	_world._streams.lakes.append(shore)
+	_world._streams.refresh()
+	_world._select_tool(Main.Toolbar.Action.HAND)
+	_world._place_boat(Vector2(760, 200))
+	if _world._boats.is_empty():
+		push_error("Capture: the boat was not placed")
+		return
+	var boat = _world._boats[-1]
+	boat.set_process(false)
+	for seat in Main.Boat.SEAT_LOCALS.size():
+		var item := Main.Cargo.new()
+		item.character_kind = "person"
+		item.person_color = _world.TRAIN_COLORS[(seat + 4) % _world.TRAIN_COLORS.size()]
+		boat.add_child(item)
+		item.place(boat, Main.Boat.SEAT_LOCALS[seat], false)
+		boat.seat_item(item, seat)
+		_world._cargo.append(item)
+		_boat_ids.append(item.get_instance_id())
 
 
 func _add_person(parent: Node2D, at: Vector2, colour_index: int, ids: Array) -> Node2D:
@@ -203,7 +255,26 @@ func _capture_style(style: int) -> void:
 		_view.set_cab_subject(_observer_id)
 		var eye: Vector3 = observer.global_position + Vector3(0, 0.46, 0)
 		await _shoot(tag, "figure-eye", eye, group, 0.46)
+		# The eye is inside the figure's own head; the view hides that figure (layer 2), so
+		# neither the head nor the hair can show in its first-person camera.
+		var own: MeshInstance3D = observer.get_child(0)
+		print("FIGURE_EYE style=%d eye_height=0.46 own_layers=%d camera_mask=%d hidden=%s" % [style, own.layers, _view.camera.cull_mask, (own.layers & _view.camera.cull_mask) == 0])
 		_view.set_cab_subject(0)
+	# Seated passengers: a bus and a car seen from the kerb, and a rowing boat from the shore.
+	for row in [["bus", _bus_id, _bus_ids, Vector3(0.75, 0.95, 1.45)], ["car", _car_id, _car_ids, Vector3(0.55, 0.6, 0.95)]]:
+		if _view.models.has(row[1]):
+			var body: Vector3 = (_view.models[row[1]] as Node3D).global_position
+			await _shoot(tag, row[0], body + row[3], _centre(row[2], 0.25))
+	if not _boat_ids.is_empty():
+		# The view reads only boats visible in the 2D tree; the capture hides the 2D world
+		# elsewhere, so it is shown for this one shot (the saved image is the 3D viewport).
+		_world.visible = true
+		_view.sync()
+		var seats := _centre(_boat_ids, 0.0)
+		await _shoot(tag, "boat", seats + Vector3(0.9, 0.75, 1.1), seats + Vector3(0, 0.18, 0))
+		print("BOAT style=%d boats_in_view=%d" % [style, _view._boats.size()])
+		_world.visible = false
+		_view.sync()
 	# The three LODs side by side on the same board and scale.
 	await _stage_lods(style)
 	# The Christmas cap on the same close-up.
@@ -289,7 +360,7 @@ func _save(tag: String, name: String) -> void:
 
 
 func _print_summary() -> void:
-	print("CAPTURE done: styles=O,A,B,C shots=detail-front,detail-three-quarter,detail-back,platform-group,wagon,walkway,figure-eye,lod-compare,christmas-cap,measure")
+	print("CAPTURE done: styles=O,A,B,C shots=detail-front,detail-three-quarter,detail-back,platform-group,wagon,walkway,figure-eye,bus,car,boat,lod-compare,christmas-cap,measure")
 	for style in [0, 1, 2, 3]:
 		_view.options.character_style = style
 		for lod in 3:
