@@ -10,7 +10,7 @@ func _run() -> void:
 	var scenarios := [
 		_landscape_painting, _landscape_clearance_index, _streams_and_bridges, _manual_road_bridges, _generated_world, _lake_building,
 		_roads_and_junctions, _road_crossings, _road_protection, _gardens, _playgrounds, _house_doors, _walkways, _walkway_anchors, _walkway_geometry,
-		_walkway_graph_regressions, _walkway_limits, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings,
+		_walkway_graph_regressions, _walkway_limits, _walkway_cell_walks, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings,
 		_walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips,
 		_transit_journeys, _walking_figures, _play_waits_for_footpath_home, _walking_arrival_safety, _undo_home_link, _walk_saved, _produce_takers,
 		_platform_to_garden, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions,
@@ -2432,6 +2432,41 @@ func _walkway_limits() -> void:
 	started = Time.get_ticks_msec()
 	walks.replace(dense)
 	_check(Time.get_ticks_msec() - started < 3000 and walks._nodes.size() <= Walkways.MAX_GRAPH_NODES, "A dense pile of overlapping strokes hits the intersection budget quickly")
+
+
+## Exact cell walks of the footpath (Walkways) and crossing (CrossingRules) DDA: order,
+## corner side cells, end cell, negative coordinates, no repeats, and the walk caps.
+func _walkway_cell_walks() -> void:
+	var walks := Walkways.new()
+	_check(walks._segment_cells(Vector2(0, 0), Vector2(128, 128)) == [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 2)], "A footpath on an exact 45 degree corner walks both side cells before the diagonal")
+	_check(walks._segment_cells(Vector2(64, 64), Vector2(64, 64)) == [Vector2i(1, 1)], "A zero-length footpath stays in its one cell")
+	_check(walks._segment_cells(Vector2(0, 0), Vector2(64, 0)) == [Vector2i(0, 0), Vector2i(1, 0)], "A footpath ending exactly on a cell edge reaches the cell it touches")
+	_check(walks._segment_cells(Vector2(-200, -30), Vector2(-10, -400)) == [Vector2i(-4, -1), Vector2i(-3, -1), Vector2i(-3, -2), Vector2i(-3, -3), Vector2i(-2, -3), Vector2i(-2, -4), Vector2i(-2, -5), Vector2i(-1, -5), Vector2i(-1, -6), Vector2i(-1, -7)], "A footpath in negative coordinates walks the same cells in order")
+	_check(CrossingRules._dda_cells(Vector2(0, 0), Vector2(128, 128), 128.0) == [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)], "A crossing walk on an exact 45 degree corner keeps its corner order and end cell")
+	_check(CrossingRules._dda_cells(Vector2(-200, -30), Vector2(-10, -400), 128.0) == [Vector2i(-2, -1), Vector2i(-2, -2), Vector2i(-1, -2), Vector2i(-1, -3), Vector2i(-1, -4)], "A crossing walk in negative coordinates keeps its order")
+	_check(CrossingRules._dda_cells(Vector2(0, 0), Vector2(64, 0), 128.0) == [Vector2i(0, 0)], "A crossing walk ending inside its first cell is that one cell")
+	var diagonal := Vector2(60000.0 / sqrt(2.0), 60000.0 / sqrt(2.0))
+	_check(not _has_repeated_cell(walks._segment_cells(Vector2.ZERO, diagonal)) and not _has_repeated_cell(CrossingRules._dda_cells(Vector2.ZERO, diagonal, 128.0)), "A long diagonal walk lists each cell once")
+	var extreme := Vector2(400000.0 / sqrt(2.0), 400000.0 / sqrt(2.0))
+	var started := Time.get_ticks_usec()
+	var capped: Array = walks._segment_cells(Vector2.ZERO, extreme)
+	var capped_ms := (Time.get_ticks_usec() - started) / 1000.0
+	_check(capped.back() == Vector2i((extreme / Walkways.BUCKET).floor()) and capped.size() <= 3 * Walkways.MAX_SEGMENT_CELLS + 2, "An extreme footpath walk stops at its cell budget and still ends in its end cell")
+	_check(capped_ms < 60.0, "An extreme 45 degree footpath walk takes milliseconds, not a quadratic scan of its cells")
+	started = Time.get_ticks_usec()
+	var capped_crossing: Array = CrossingRules._dda_cells(Vector2.ZERO, extreme, 128.0)
+	var crossing_ms := (Time.get_ticks_usec() - started) / 1000.0
+	_check(capped_crossing.back() == Vector2i((extreme / 128.0).floor()) and capped_crossing.size() <= 3 * CrossingRules.MAX_QUERY_CELLS + 2, "An extreme crossing walk stops at its query budget and still ends in its end cell")
+	_check(crossing_ms < 60.0, "An extreme 45 degree crossing walk takes milliseconds, not a quadratic scan of its cells")
+	walks.free()
+
+
+func _has_repeated_cell(cells: Array) -> bool:
+	var seen: Dictionary = {}
+	for cell in cells:
+		if seen.has(cell): return true
+		seen[cell] = true
+	return false
 
 
 func _walkway_erase_laziness() -> void:

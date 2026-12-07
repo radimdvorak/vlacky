@@ -104,10 +104,13 @@ static func _query_bucket(index: Dictionary, cell: float, a: Vector2, b: Vector2
 
 static func _dda_cells(a: Vector2, b: Vector2, cell: float) -> Array:
 	var cells: Array = []
+	## Every cell in `cells`, for O(1) corner checks (same order, same duplicates).
+	var seen: Dictionary = {}
 	var delta := b - a
 	var at := Vector2i((a / cell).floor())
 	var end := Vector2i((b / cell).floor())
 	cells.append(at)
+	seen[at] = true
 	if delta.length_squared() <= 0.00000001:
 		if end != at: cells.append(end)
 		return cells
@@ -129,20 +132,27 @@ static func _dda_cells(a: Vector2, b: Vector2, cell: float) -> Array:
 			at.x += step.x
 			t_max_x += t_delta_x
 			cells.append(at)
+			seen[at] = true
 		elif t_max_y < t_max_x - 0.000001:
 			at.y += step.y
 			t_max_y += t_delta_y
 			cells.append(at)
+			seen[at] = true
 		else:
 			var side_x := Vector2i(at.x + step.x, at.y)
 			var side_y := Vector2i(at.x, at.y + step.y)
-			if not cells.has(side_x): cells.append(side_x)
-			if not cells.has(side_y): cells.append(side_y)
+			if not seen.has(side_x):
+				cells.append(side_x)
+				seen[side_x] = true
+			if not seen.has(side_y):
+				cells.append(side_y)
+				seen[side_y] = true
 			at.x += step.x
 			at.y += step.y
 			t_max_x += t_delta_x
 			t_max_y += t_delta_y
 			cells.append(at)
+			seen[at] = true
 		guard += 1
 	if cells.is_empty() or cells[-1] != end: cells.append(end)
 	return cells

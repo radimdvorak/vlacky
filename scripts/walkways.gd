@@ -541,10 +541,13 @@ func _segment_dry(id: int, from_t: float, to_t: float) -> bool:
 
 func _segment_cells(a: Vector2, b: Vector2) -> Array:
 	var cells: Array = []
+	## Every cell in `cells`, for O(1) corner checks (same order, same duplicates).
+	var seen: Dictionary = {}
 	var delta := b - a
 	var cell := Vector2i((a / BUCKET).floor())
 	var end := Vector2i((b / BUCKET).floor())
 	cells.append(cell)
+	seen[cell] = true
 	if delta.length_squared() <= EPSILON * EPSILON:
 		if end != cell: cells.append(end)
 		return cells
@@ -568,21 +571,28 @@ func _segment_cells(a: Vector2, b: Vector2) -> Array:
 			cell.x += step.x
 			t_max_x += t_delta_x
 			cells.append(cell)
+			seen[cell] = true
 		elif t_max_y < t_max_x - EPSILON:
 			cell.y += step.y
 			t_max_y += t_delta_y
 			cells.append(cell)
+			seen[cell] = true
 		else:
 			# A corner touches both neighbouring cells before leaving diagonally.
 			var side_x := Vector2i(cell.x + step.x, cell.y)
 			var side_y := Vector2i(cell.x, cell.y + step.y)
-			if not cells.has(side_x): cells.append(side_x)
-			if not cells.has(side_y): cells.append(side_y)
+			if not seen.has(side_x):
+				cells.append(side_x)
+				seen[side_x] = true
+			if not seen.has(side_y):
+				cells.append(side_y)
+				seen[side_y] = true
 			cell.x += step.x
 			cell.y += step.y
 			t_max_x += t_delta_x
 			t_max_y += t_delta_y
 			cells.append(cell)
+			seen[cell] = true
 		guard += 1
 	if cells.is_empty() or cells[-1] != end: cells.append(end)
 	return cells
