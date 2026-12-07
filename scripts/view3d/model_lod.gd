@@ -22,8 +22,9 @@ static var hlod_hysteresis := 0.9
 ## 0: one merged rounded canopy per grove that hides all of its trees (the rejected v1).
 ## 1: the outer trees of the grove stay, and only the inner ones are replaced by small
 ## low-poly trees (broadleaf and conifer) merged into one mesh (the approved v2).
-## The game always runs 1. Only the view test and `tools/forest_hlod_probe.gd`
-## (`--variants=clump`) still set 0, so v1 stays for those reproducible checks.
+## The game always runs 1. Only `tests/painted_view_checks.gd`, `tools/forest_hlod_probe.gd`
+## (`--variants=clump`), and `experiments/view3d/comparison.gd` (`hlod*` variants) still
+## set 0, so v1 stays for those reproducible checks.
 static var hlod_style := 1
 const MEDIUM := 60.0
 const HLOD := preload("res://scripts/view3d/forest_hlod.gd")

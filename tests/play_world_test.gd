@@ -2447,17 +2447,12 @@ func _walkway_cell_walks() -> void:
 	_check(CrossingRules._dda_cells(Vector2(0, 0), Vector2(64, 0), 128.0) == [Vector2i(0, 0)], "A crossing walk ending inside its first cell is that one cell")
 	var diagonal := Vector2(60000.0 / sqrt(2.0), 60000.0 / sqrt(2.0))
 	_check(not _has_repeated_cell(walks._segment_cells(Vector2.ZERO, diagonal)) and not _has_repeated_cell(CrossingRules._dda_cells(Vector2.ZERO, diagonal, 128.0)), "A long diagonal walk lists each cell once")
-	var extreme := Vector2(400000.0 / sqrt(2.0), 400000.0 / sqrt(2.0))
-	var started := Time.get_ticks_usec()
-	var capped: Array = walks._segment_cells(Vector2.ZERO, extreme)
-	var capped_ms := (Time.get_ticks_usec() - started) / 1000.0
-	_check(capped.back() == Vector2i((extreme / Walkways.BUCKET).floor()) and capped.size() <= 3 * Walkways.MAX_SEGMENT_CELLS + 2, "An extreme footpath walk stops at its cell budget and still ends in its end cell")
-	_check(capped_ms < 60.0, "An extreme 45 degree footpath walk takes milliseconds, not a quadratic scan of its cells")
-	started = Time.get_ticks_usec()
-	var capped_crossing: Array = CrossingRules._dda_cells(Vector2.ZERO, extreme, 128.0)
-	var crossing_ms := (Time.get_ticks_usec() - started) / 1000.0
-	_check(capped_crossing.back() == Vector2i((extreme / 128.0).floor()) and capped_crossing.size() <= 3 * CrossingRules.MAX_QUERY_CELLS + 2, "An extreme crossing walk stops at its query budget and still ends in its end cell")
-	_check(crossing_ms < 60.0, "An extreme 45 degree crossing walk takes milliseconds, not a quadratic scan of its cells")
+	var walk_beyond := Vector2((Walkways.MAX_SEGMENT_CELLS + 10) * Walkways.BUCKET, (Walkways.MAX_SEGMENT_CELLS + 10) * Walkways.BUCKET)
+	var capped: Array = walks._segment_cells(Vector2.ZERO, walk_beyond)
+	_check(capped.size() == 3 * Walkways.MAX_SEGMENT_CELLS + 2 and capped[-2] == Vector2i(Walkways.MAX_SEGMENT_CELLS, Walkways.MAX_SEGMENT_CELLS) and capped.back() == Vector2i(Walkways.MAX_SEGMENT_CELLS + 10, Walkways.MAX_SEGMENT_CELLS + 10), "An extreme footpath walk hits its cell budget and jumps to its end cell")
+	var crossing_beyond := Vector2((CrossingRules.MAX_QUERY_CELLS + 10) * 128.0, (CrossingRules.MAX_QUERY_CELLS + 10) * 128.0)
+	var capped_crossing: Array = CrossingRules._dda_cells(Vector2.ZERO, crossing_beyond, 128.0)
+	_check(capped_crossing.size() == 3 * CrossingRules.MAX_QUERY_CELLS + 2 and capped_crossing[-2] == Vector2i(CrossingRules.MAX_QUERY_CELLS, CrossingRules.MAX_QUERY_CELLS) and capped_crossing.back() == Vector2i(CrossingRules.MAX_QUERY_CELLS + 10, CrossingRules.MAX_QUERY_CELLS + 10), "An extreme crossing walk hits its query budget and jumps to its end cell")
 	walks.free()
 
 

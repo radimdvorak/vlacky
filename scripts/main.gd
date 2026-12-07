@@ -705,9 +705,9 @@ func is_editing() -> bool:
 	return _active_index != -1 or _drawing != null or _erasing or _streaming or _walking_draw or _road_drawing or _dragged_cargo != null or _station_preview != null or _wagon_drag != null or _feature_preview != null
 
 
-## A narrower check for the road traffic: a train is being dragged, the view is
-## being panned, or the reset question is open. Cars hold still meanwhile.
-## Not the same as `is_editing()`: cars keep driving while a stroke is drawn.
+## A narrower check for road traffic: a pointer/touch press is active (`_active_index`),
+## the view is being panned (`_touch_panning` / `_mouse_pan_buttons`), or the reset
+## confirmation is open (`_toolbar.reset_pending`). Kept separate from `is_editing()`.
 func is_pointer_busy() -> bool:
 	return _active_index != -1 or _touch_panning or _mouse_pan_buttons != 0 or _toolbar.reset_pending
 

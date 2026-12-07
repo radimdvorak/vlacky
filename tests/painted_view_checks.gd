@@ -83,6 +83,8 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	await view.rebuild(world.world_state)
 	check.call(not view.ground_shadows.nodes.is_empty() and not view.model_lod.groves.is_empty(), "Painted scenery builds ground masks and spatial LOD groves")
 	check.call(view.ground_shadows.batch_hits == 0 and view.ground_shadows.batch_misses > 0, "The first build projects every scenery batch once")
+	# Local mesh helpers keep tests independent of `experiments/view3d/landscape_cost.gd`
+	# while verifying `scenery._two_tone` and the base `"cone"`/`"slab"` mesh contracts.
 	var tree_layer := _lean_cone_mesh(view.scenery)
 	var original_cone: Mesh = view.scenery._mesh("cone")
 	check.call(tree_layer.get_aabb().is_equal_approx(original_cone.get_aabb()) and tree_layer.surface_get_array_index_len(0) < original_cone.surface_get_array_index_len(0), "Lean conifers preserve the outline bounds while removing triangles")
