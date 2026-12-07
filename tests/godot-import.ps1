@@ -183,49 +183,86 @@ function Get-GodotImportDecision {
     }
 }
 
-function Get-GodotProcessTreeIds([int]$RootId) {
-    $ids = [Collections.Generic.List[int]]::new()
-    $ids.Add($RootId)
+function Get-GodotProcessTreeEntries([int]$RootId) {
+    $entries = @{}
     $all = $null
     try {
-        $all = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId -ErrorAction Stop)
+        $all = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, CreationDate -ErrorAction Stop)
     } catch {
         try {
-            $all = @(Get-WmiObject -Class Win32_Process -Property ProcessId, ParentProcessId -ErrorAction Stop)
+            $all = @(Get-WmiObject -Class Win32_Process -Property ProcessId, ParentProcessId, CreationDate -ErrorAction Stop)
         } catch {
-            return $ids.ToArray()
+            $rootProc = Get-Process -Id $RootId -ErrorAction SilentlyContinue
+            $rootStart = if ($rootProc) { try { $rootProc.StartTime } catch { $null } } else { $null }
+            return @([pscustomobject]@{ Id = $RootId; StartTime = $rootStart })
         }
+    }
+    $byId = @{}
+    foreach ($proc in $all) {
+        $pidVal = [int]$proc.ProcessId
+        $created = $null
+        if ($null -ne $proc.CreationDate) {
+            if ($proc.CreationDate -is [DateTime]) { $created = $proc.CreationDate }
+            else { try { $created = [Management.ManagementDateTimeConverter]::ToDateTime([string]$proc.CreationDate) } catch { $created = $null } }
+        }
+        $byId[$pidVal] = [pscustomobject]@{ Id = $pidVal; ParentId = [int]$proc.ParentProcessId; StartTime = $created }
+    }
+    if ($byId.ContainsKey($RootId)) {
+        $entries[$RootId] = $byId[$RootId]
+    } else {
+        return @([pscustomobject]@{ Id = $RootId; StartTime = $null })
     }
     $added = $true
     while ($added) {
         $added = $false
-        foreach ($proc in $all) {
-            $child = [int]$proc.ProcessId
-            $parent = [int]$proc.ParentProcessId
-            if ($ids.Contains($parent) -and -not $ids.Contains($child)) {
-                $ids.Add($child)
+        foreach ($proc in $byId.Values) {
+            if ($entries.ContainsKey($proc.ParentId) -and -not $entries.ContainsKey($proc.Id)) {
+                $parentStart = $entries[$proc.ParentId].StartTime
+                # Ignore PID reuse where a process started before its recorded parent.
+                if ($null -ne $parentStart -and $null -ne $proc.StartTime -and $proc.StartTime -lt $parentStart) { continue }
+                $entries[$proc.Id] = $proc
                 $added = $true
             }
         }
     }
-    return $ids.ToArray()
+    return @($entries.Values)
+}
+
+function Test-SameProcessInstance($Process, $ExpectedStartTime) {
+    if ($null -eq $Process) { return $false }
+    if ($null -eq $ExpectedStartTime) { return $true }
+    try {
+        $actual = $Process.StartTime
+        return [Math]::Abs(($actual - $ExpectedStartTime).TotalSeconds) -le 2.0
+    } catch {
+        return $false
+    }
 }
 
 # Stops only the process tree that this runner created. taskkill /T covers children that PowerShell
-# did not see; the recorded PIDs are the fallback and the verification. No Godot process is ever
-# selected by name.
+# did not see; the recorded PIDs (verified by creation time) are the fallback and verification.
+# No Godot process is ever selected by name.
 function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000) {
-    $ids = @(Get-GodotProcessTreeIds $RootId)
+    $entries = @(Get-GodotProcessTreeEntries $RootId)
     $taskkill = Join-Path $env:SystemRoot 'System32\taskkill.exe'
     if ([IO.File]::Exists($taskkill)) {
-        & $taskkill /T /F /PID $RootId 2>$null | Out-Null
+        # taskkill writes to stderr when a process exits right before termination; under
+        # ErrorActionPreference = 'Stop' in Windows PowerShell 5.1 that would abort recovery.
+        $previousPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            & $taskkill /T /F /PID $RootId 2>&1 | Out-Null
+        } catch {
+        } finally {
+            $ErrorActionPreference = $previousPreference
+        }
     }
     $deadline = [DateTime]::UtcNow.AddMilliseconds($TimeoutMilliseconds)
     while ($true) {
         $alive = [Collections.Generic.List[object]]::new()
-        foreach ($id in $ids) {
-            $process = Get-Process -Id $id -ErrorAction SilentlyContinue
-            if ($process) { $alive.Add($process) }
+        foreach ($entry in $entries) {
+            $process = Get-Process -Id $entry.Id -ErrorAction SilentlyContinue
+            if (Test-SameProcessInstance $process $entry.StartTime) { $alive.Add($process) }
         }
         if ($alive.Count -eq 0) { return $true }
         if ([DateTime]::UtcNow -ge $deadline) { return $false }

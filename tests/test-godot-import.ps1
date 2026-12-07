@@ -54,7 +54,7 @@ Write-FakeLog '[  83% ] loading_editor_layout | Editor layout ready.'
 Write-FakeLog '[ DONE ] loading_editor_layout'
 if ($Mode -eq 'error') { Write-FakeLog 'ERROR: fake import failure' }
 if ($Mode -eq 'hang') {
-    $child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 300') -PassThru -WindowStyle Hidden
+    $child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile', '-Command', ("# $Root; Start-Sleep -Seconds 300")) -PassThru -WindowStyle Hidden
     [IO.File]::WriteAllText((Join-Path $Root 'child.pid'), [string]$child.Id)
     [Console]::Out.Flush()
     Start-Sleep -Seconds 300
@@ -114,6 +114,15 @@ try {
     Assert-Import (-not $truncatedResult.Accepted -and $truncatedResult.Reason -eq 'incomplete-output') ('Unfinished editor-layout phase must be rejected, got: ' + $truncatedResult.Reason)
     Assert-Import (@($truncated.Dests | Where-Object { -not [IO.File]::Exists($_) }).Count -eq 0) 'The truncated-output case must still have all dest_files entries, proving files alone are not enough.'
     Write-Output 'PASS 2b: unfinished import phase rejected with a complete cache'
+
+    # 2c. Root process already exited before Stop-GodotProcessTree runs under ErrorActionPreference = Stop.
+    $exited = Start-Process -FilePath $powershell -ArgumentList @('-NoProfile', '-Command', 'exit 0') -PassThru -WindowStyle Hidden
+    $null = $exited.WaitForExit(5000)
+    $exitedId = $exited.Id
+    $exited.Dispose()
+    $stoppedExited = Stop-GodotProcessTree -RootId $exitedId
+    Assert-Import $stoppedExited 'Stop-GodotProcessTree must tolerate an already-exited PID without throwing under ErrorActionPreference = Stop.'
+    Write-Output 'PASS 2c: already-exited PID does not abort process-tree stop'
 
     # 3. Incomplete cache: all phases and exit code look fine, one dest_files entry is missing.
     $incomplete = New-ImportFixture 'incomplete'
