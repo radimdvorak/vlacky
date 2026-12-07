@@ -6,7 +6,7 @@ Platí pro `scripts/world_state.gd` a formát uložení `scripts/world_store.gd`
 
 - `Main.world_state` je jedna instance `WorldState` pro jedno otevřené kolejiště. Není to globální singleton ani zvláštní model pro 2D, 3D nebo benchmark.
 - **Vlastnictví:** `WorldState` vlastní kolekce (tratě, vlaky, stanice, předměty, stavby, výhybky, silniční vozidla, lodě, volné vagony), obsah silnic, potoků, jezer a krajiny, společné prostředí a pauzu. Vykreslovací cache a prostorové indexy v uzlech jsou odvozené a nejsou zdrojem pravdy.
-- **Čtení:** pohledy čtou jen přes DTO. Záznamy jsou typované `RefCounted` objekty bez odkazů na uzly scény. Vrácené křivky i kolekce jsou kopie; změna dat pohledu nesmí změnit hru.
+- **Čtení:** 3D `WorldView` čte geometrii a entity přes DTO (`RefCounted` bez odkazů na uzly scény; vrácené křivky a kolekce jsou kopie, jejich změna nesmí změnit hru) a stav prostředí přímo z `WorldState`; UI/kamerový ovladač `view_mode.gd` navíc čte části `Main`.
 - **Ovládání:** pohledy mění hru jen příkazy koordinátoru, nikdy zápisem do záznamů (viz níže).
 - **Oznámení:** `notify_edited()` zvýší `revision` a vyšle `edited(revision)` po dokončené editaci, načtení nebo Zpět/Znovu. Pohled může více oznámení sloučit. Běžná jízda oznámení nevyvolává.
 - **ID:** záznamy mají ID stabilní během života entity, včetně Zpět/Znovu. Po načtení vzniknou nová ID; JSON vazby mezi objekty se nemění. Zobrazení musí odložit stará ID při výměně scény nebo načtení.
@@ -49,4 +49,4 @@ Tato část se mění podle auditu; trvalý kontrakt výše se nemění bez aktu
 - `world_state.gd` (hlavička „No renderer or JSON IO“) nepřímo preloaduje renderer: `world_state.gd` → `boat.gd` → `view3d/world_view.gd` kvůli konstantě `View.SCALE` (audit A1, cyklus).
 - `WorldState` zatím nezajišťuje všechna čtení: 46 souborů stále čte `world._*` přímo z `Main` (audit A2).
 - `roads`, `streams`, `walkways` a `landscape` vytvářejí výchozí `WorldState.new()`, který `Main` přepíše při `_ready()` (`scripts/main.gd:433–448`). Shodu hlídá jen konvence, ne kód (audit A9).
-- `tools/upload_probe.gd` sahá na skutečné cesty `user://` (audit A12); nespouštěj ji proti hře s uloženým světem.
+- `tools/upload_probe.gd` je od Maintenance II-A (A12) plně izolován mimo `user://` a `res://` (vlastní dočasná složka pro `upload.cfg`, `upload_queue` i `legacy_upload.json`).

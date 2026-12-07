@@ -13,24 +13,27 @@ Podrobnosti k testům. Pravidla pro výběr profilu, kdy spouštět `Full` a kdy
 | `-Godot <cesta>` | Engine (jinak `GODOT_CONSOLE` nebo PATH) |
 | `-TimeoutSeconds <s>` | Přepíše limity všech sad; `0` = výchozí limity sad |
 
-Před během runner kontroluje `.uid` u `.gd` a `.import` u assetů a chybějící metadata zastaví běh s výpisem.
+Před během runner v pevném pořadí:
+1. zkontroluje chybějící `.uid` u `.gd` a `.import` u assetů (zastaví běh dřív, než by import mohl zamaskovat necommitnutá metadata),
+2. zkontroluje UTF-8 bez BOM u `.gd`, `.md` a `.json` (`.ps1` jsou vyjmuty kvůli PowerShellu 5.1 a české diakritice),
+3. ověří úplnost importní cache `.godot/imported/` proti `dest_files` ve všech `.import` souborech a při neúplné cache jednou spustí `--headless --path . --import` (timeout 90 s).
 
 ## Profily
 
 | Profil | Sady |
 |---|---|
 | `Quick` | `world_store`, `advanced_play` (jen smoke scénáře), `continuous_erasing`, `building`, `world_input` |
-| `Full` | `zoom`, `advanced_play`, `world_store`, `track_connections`, `continuous_erasing`, `erasing`, `building`, `station_placement`, `loading`, `world_input`, `view` |
+| `Full` | `play_traffic`, `play_roads`, `advanced_play`, `play_world`, `view`, `world_store`, `zoom`, `track_connections`, `continuous_erasing`, `erasing`, `building`, `station_placement`, `loading`, `world_input` |
 | `Navigation` | `world_input`, `zoom` |
 | `Railway` | `track_connections`, `erasing`, `continuous_erasing` |
 | `Cargo` | `loading`, `station_placement` |
 | `Saving` | `world_store` |
 | `UI` | `world_input`, `building`, `view` |
-| `Play` | `advanced_play` (všechny integrační scénáře) |
+| `Play` | `play_traffic`, `play_roads`, `advanced_play`, `play_world` (všechny integrační scénáře rozdělené do 4 sad nad `tests/play_suite_base.gd`) |
 | `Simulation` | `building_simulation` (průzkum, mimo `Full`) |
 | `Story` | `story_simulation` (průzkum, mimo `Full`) |
 
-Výchozí časový limit je 30 s. Vyšší mají `advanced_play` (180 s), `advanced_play:smoke` (30 s), `world_store` (60 s), `view` (60 s), `building_simulation` a `story_simulation` (180 s). Limity jsou zhruba trojnásobek měřené doby; po výrazném růstu sady je uprav v `$suiteTimeouts`.
+Výchozí časový limit je 30 s. Vyšší mají `play_traffic` (120 s), `play_roads` (120 s), `advanced_play` (90 s), `play_world` (90 s), `advanced_play:smoke` (30 s), `world_store` (60 s), `view` (60 s), `building_simulation` a `story_simulation` (180 s). Limity jsou zhruba trojnásobek měřené doby; po výrazném růstu sady je uprav v `$suiteTimeouts`. Při selhání runner vypíše souhrn zachycených chyb s `at:` umístěním (do 40 unikátních), posledních 25 řádků a cestu k logu.
 
 ## Pomocníci (`tests/test_support.gd`)
 
@@ -51,7 +54,7 @@ Výchozí časový limit je 30 s. Vyšší mají `advanced_play` (180 s), `advan
 
 - Render určený k posouzení vzhledu musí mít `view.model_lod_enabled = true`. Hra to zapíná v `view_mode.gd` mimo měřicí profily; bez toho se auta a vagony kreslí záložními kvádry.
 - Kontroly s LOD modely: `view_test.gd`, `character_lod_checks.gd`, `lamp_checks.gd`, `painted_view_checks.gd`, `christmas_view_checks.gd`, `smoke_variants_checks.gd`, `snowman_checks.gd`. Vzhled vozidel má mít i variantu s LOD modely.
-- Pomocné `*_checks.gd` volají jednotlivé sady, např. `building_test.gd` volá `lamp_checks` a `snowman_checks`; `advanced_play_test.gd` volá `garden_checks`, `boat_checks`, `playground_checks`, `house_door_checks` a `road_geometry_checks`.
+- Pomocné `*_checks.gd` volají jednotlivé sady, např. `building_test.gd` volá `lamp_checks` a `snowman_checks`; rodina `play_*` (`advanced_play`, `play_world`, `play_roads`, `play_traffic`) volá `garden_checks`, `boat_checks`, `playground_checks`, `house_door_checks` a `road_geometry_checks`.
 
 ## Výsledky a porovnání
 

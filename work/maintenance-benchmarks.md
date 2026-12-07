@@ -1,6 +1,6 @@
 # Maintenance – Zmrazené referenční úlohy T1–T4 a protokol měření
 
-**Referenční revize „před“:** `4bca66f8c7980eb3352a5833294e97515e835dec` (`main` @ vydání `0.30.0`, zachovaná beze změny)  
+**Referenční revize „před“:** `4bca66f8c7980eb3352a5833294e97515e835dec` (`main` @ vydání `0.30.0`, zachovaná beze změny)
 **Datum zmrazení:** 2026-12-07 (před změnami instrukcí Maintenance II-B a testů Maintenance II-C)
 
 Tento dokument definuje neměnná zadání, vstupy a akceptační kritéria pro objektivní srovnání efektivity AI před údržbou a po ní. Všechny měřicí běhy se provádějí v **izolovaných dočasných worktree**, jejichž změny se **neslučují** do `main` ani do údržbových větví.
@@ -64,3 +64,7 @@ Pro každý běh zaznamenat:
 2. **Primární spotřeba (kde klient poskytuje):** vstupní, výstupní a cachované tokeny zvlášť pro vedoucího a pracovníky; pokud provider nebo Relay MCP metriku neposkytuje, uvést výslovně **nedostupné** (nikdy neodhadovat ani nezaměňovat velikost souborů v bajtech za skutečné tokeny).
 3. **Vedlejší metriky:** doba běhu (wall-clock, odděleně čas testů a čas agenta), delta `usage_limits` (granularita 1 %), počet zpráv/tahů a dotčených souborů.
 4. **Omezení:** stav serverového prompt cache se může mezi běhy lišit; `usage_limits` má krok 1 % a chybí pro Antigravity; jednotlivý běh má stochastickou variabilitu, proto se u A/B hodnotí i kvalita, opakovatelnost a konzistence napříč úlohami.
+
+### Upřesnění zjištěná při baseline běhu (pro budoucí opakování v Maintenance V)
+- **T1:** poloměr lesního pásma v `forest_terrain.gd` je 26 jednotek, takže pro rozlišující regresní test musí lesní úsek končit zhruba na `length - 30` až `length - 32` (ne `length - 10`, kde by šev ležel přímo v lese).
+- **T2:** reálné schéma `WorldStore` (v40) pro lampu používá `{"kind": "lamp", "position": [400.0, 300.0], "rotation": 0.0, "track": -1, "offset": 0.0}` (nikoli ploché `"x"`/`"y"`). Všechny 4 běhy T1/T2 toto shodně vyřešily a při budoucím opakování použít toto přesné schéma.

@@ -31,7 +31,7 @@ Klidná dětská hra inspirovaná Pok Pok: volné stavění a objevování. Žá
 
 - **Vždy deleguj** změny sdílené simulace (doprava, vlaky, postavičky, kolize, rezervace), architektury, ukládání a formátu světa a složitých algoritmů nebo geometrie. Vedoucí implementuje sám jen za podmínek výjimky v `work/ai-workflow.md`.
 - Zápis jen ve vlastním worktree (`worktree: true`), nikdy tichou změnou hlavního checkoutu. Jedna větev nebo worktree má v daný okamžik jednoho pisatele.
-- **Výslovný souhlas uživatele** je nutný pro placené kredity nebo Extra Usage, změnu účtu či placené API, merge do `main`, tag a vydání. Zelené testy ani hotová dokumentace souhlas nejsou.
+- **Výslovný souhlas uživatele** je nutný pro placené kredity nebo Extra Usage, změnu účtu či placené API, merge do `main`, změnu verze, tag a vydání. Zelené testy ani hotová dokumentace souhlas nejsou. Větší změna vzhledu nebo herních pravidel má nejdřív krátký plán (co, proč, jak se ověří) a schválení.
 
 ## Dokumentace
 

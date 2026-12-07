@@ -103,4 +103,4 @@ Doporučený postup, ne pevná vazba na modely. Model vybírej podle úlohy (ná
 
 ## 4. Průběh v praxi
 
-Cíl a omezení → zjištění stavu (`git status`, větev) → vymezení úkolu vedoucím → implementace v izolovaném worktree a ověření → review podle bodu 3 → opravy → merge jen se souhlasem uživatele. Výsledky měření patří do `work/`, novinky do `CHANGELOG.md`, otevřené body do `PLAN.md`. V předání uveď i neověřené věci (například telefon nebo konkrétní svět).
+Cíl a omezení → zjištění stavu (`git status`, větev) → vymezení úkolu vedoucím (větší změna má nejdřív krátký plán — co, proč, jak se ověří — a schválení, pokud jde o vzhled nebo herní pravidla) → implementace v izolovaném worktree a ověření → review podle bodu 3 → opravy → merge, změna verze, tag či vydání jen se souhlasem uživatele. Výsledky měření patří do `work/`, novinky do `CHANGELOG.md`, otevřené body do `PLAN.md`. V předání uveď i neověřené věci (například telefon nebo konkrétní svět).

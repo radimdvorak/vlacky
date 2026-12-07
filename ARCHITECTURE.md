@@ -20,7 +20,7 @@ Mapa pro orientaci lidí i agentů. Udržuje se ručně: commit, který mění h
 | Simulace: vlaky, auta, lodě, postavičky | `train.gd`, `road_traffic.gd`, `road_car.gd`, `boat.gd`, `cargo.gd`, `figure_walks.gd`, `produce_takers.gd` | **Sdílená pravidla: vždy delegovat.** `road_traffic.gd` (2 442 řádků) je nejrizikovější. `boat.gd` preloaduje `view3d/world_view.gd` kvůli `View.SCALE` (cyklus, audit A1) | `Cargo`, `Play`, `Full`, `Simulation`, `Story` |
 | Navigace, rezervace, kolize, indexy | `road_network.gd`, `road_traffic.gd`, `walkways.gd`, `lake_navigation.gd`, `stream_network.gd`, `road_sidewalks.gd` | Každý subsystém má vlastní index (`BUCKET` 64, `CELL` 128, `SegmentIndex` 64) | `Play`, `Simulation`, `Story`, `Full` |
 | Ukládání, migrace, Zpět/Znovu | `world_store.gd`, `world_save_job.gd`, `history_state.gd` | `VERSION := 40`. Nové pole se ručně zapisuje na 5–7 místech (capture, restore, validate, migrate, undo) | `Saving`, `Story`, `Full` |
-| 2D a 3D vykreslování, LOD, roční období | 2D: `landscape.gd`, `*_art.gd`, `batch_canvas.gd`. 3D: `scripts/view3d/` (`world_view.gd`, `scenery.gd`, `infrastructure.gd`, `view_mode.gd`, `model_lod.gd`, `forest_hlod.gd`, `ground_shadows.gd`) | 3D čte svět jen přes DTO (`world_view.gd` nemá přímé `world._*`). Podpis přestavby bez živého stavu. Renders s `model_lod_enabled = true` | `UI`, `Full` (sada `view`), `view_test.gd`, `character_lod_checks.gd` |
+| 2D a 3D vykreslování, LOD, roční období | 2D: `landscape.gd`, `*_art.gd`, `batch_canvas.gd`. 3D: `scripts/view3d/` (`world_view.gd`, `scenery.gd`, `infrastructure.gd`, `view_mode.gd`, `model_lod.gd`, `forest_hlod.gd`, `ground_shadows.gd`) | `WorldView` čte geometrii a entity přes `WorldState` DTO a přímo stav prostředí; `view_mode.gd` navíc čte části `Main` (kamera, UI, ovládání). Podpis přestavby bez živého stavu. Renders s `model_lod_enabled = true` | `UI`, `Full` (sada `view`), `view_test.gd`, `character_lod_checks.gd` |
 | UI a nástroje | `toolbar.gd`, `ui/icons.gd`, `vehicle_controls.gd`, `selection_hint.gd`, `cab_picker.gd` | Velké dotykové nástroje nezávislé na kameře. Druhy staveb jsou řetězce v ~11 souborech (audit A7) | `UI`, `Full` |
 | Diagnostika, aktualizace, platformy | `scripts/updates/*`, `scripts/diagnostics/crash_reports.gd`, `addons/` (Sentry), `server/upload-worker/` | Ověřování podpisů a SHA-256, souhlas rodičů. Testy v `world_input_test.gd` (`crash_report_checks`, `update_checks`) | `UI`, `Quick`, `Full` |
 
@@ -43,7 +43,7 @@ Mapa pro orientaci lidí i agentů. Udržuje se ručně: commit, který mění h
 
 ## Invarianty
 
-- `WorldView` čte svět jen přes DTO z `WorldState`; živý stav (vrata, závory) je mimo podpis přestavby 3D.
+- `WorldView` čte geometrii a entity přes DTO z `WorldState` (prostředí přímo z `WorldState`, UI/kameru řeší `view_mode.gd` nad `Main`); živý stav (vrata, závory) je mimo podpis přestavby 3D.
 - DTO a záznamy jsou `RefCounted` bez odkazů na uzly; vracená data jsou kopie a jejich změna nesmí změnit hru.
 - Pohledy mění hru jen přes příkazy `Main.request_*`; neplatný příkaz vrací `false`.
 - ID záznamů jsou stabilní během života entity, včetně Zpět/Znovu.
@@ -61,6 +61,6 @@ Mapa pro orientaci lidí i agentů. Udržuje se ručně: commit, který mění h
 | Nový 3D detail | `view3d/scenery.gd` nebo `model_lod.gd`; drobnost s `distance_detail`; hodnota měnící se za běhu jako živá hodnota |
 | Nový příkaz z pohledu | `Main.request_*` (`main.gd` 6193–6466), který volá `WorldState` |
 
-## Známá rizika
+## Bezpečnostní izolace nástrojů
 
-- `tools/upload_probe.gd` připojuje `WorldUploader`, který používá skutečné cesty `user://upload.cfg`, `user://upload.json` a `user://upload_queue` (`scripts/world_uploader.gd`). Dokud audit A12 neizoluje cesty do temp, nespouštěj sondu proti hře s uloženým světem.
+- `tools/upload_probe.gd` před `add_child(uploader)` izoluje `config_path`, `queue_directory` i `legacy_credentials_path` do vlastní dočasné složky mimo `user://` a `res://` (bez průchodu přes symlinky/junctions) a po doběhnutí i v `_exit_tree()` ji uklidí (oprava A12, pokryta regresním testem `_upload_probe` + `_upload_probe_profile`).
