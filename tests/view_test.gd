@@ -81,6 +81,7 @@ func _run() -> void:
 	var toolbar = _world._toolbar
 	_check(toolbar._view_map.is_visible_in_tree() and toolbar._view_3d.is_visible_in_tree() and not toolbar._view_3d.selected and toolbar._view_map.selected and _world.view_mode == null, "2D and 3D buttons are ready; no 3D view exists before first use")
 	_graphics_settings_checks()
+	_shared_constant_checks()
 	preload("res://tests/road_surface_checks.gd").run(_check)
 	preload("res://tests/ballast_bed_checks.gd").run(self, _check)
 	preload("res://tests/rail_strip_checks.gd").run(_check)
@@ -1523,6 +1524,49 @@ func _graphics_settings_checks() -> void:
 	_check(settings.save_shadows(directory.path_join("missing/graphics.cfg"), false) != OK, "Settings report an unwritable destination")
 	DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(directory)
+
+
+## DeviceProfile keeps the decisions of the former per-file GPU rules; shared kind
+## lists, icon keys and cloudy weather stay in sync with their users.
+func _shared_constant_checks() -> void:
+	var profile := preload("res://scripts/device_profile.gd")
+	var details := WorldView.SurfaceDetails
+	var shadows := preload("res://scripts/view3d/shadow_compatibility.gd")
+	var adapters := ["PowerVR B-Series BXM-8-256", "PowerVR BXM-8-256", "IMG bxm 8 256", "Adreno (TM) 610", "Adreno 610", "adreno (tm) 610",
+		"Adreno (TM) 620", "PowerVR Rogue GE8320", "Mali-G57", "", "NVIDIA GeForce RTX 3060", "AMD Radeon(TM) Graphics", "Intel(R) UHD Graphics 620"]
+	var same := true
+	for adapter in adapters:
+		var compact: String = adapter.to_upper().replace("-", "").replace(" ", "")
+		var plain: String = adapter.to_upper().replace("(TM)", "").replace("-", "").replace(" ", "")
+		var factor := 1.25 if compact.contains("BXM8256") else 1.0
+		var still := 1.25 if compact.contains("ADRENO(TM)610") else (1.5 if compact.contains("BXM8256") else 1.0)
+		same = same and profile.normalize_gpu(adapter) == plain and ViewMode.android_factor(adapter) == factor and ViewMode.android_still_factor(adapter) == still
+		for platform in ["Android", "Windows"]:
+			same = same and details.weak(platform, adapter) == (platform == "Android" and not compact.contains("BXM8256"))
+			same = same and details.painted_ground(platform, adapter) == (platform == "Android" and (plain == "ADRENO610" or plain.contains("BXM8256")))
+			for renderer in ["gl_compatibility", "mobile"]:
+				same = same and shadows.required(platform, renderer, adapter) == (platform == "Android" and renderer == "gl_compatibility" and compact.contains("BXM8256"))
+	_check(same, "DeviceProfile keeps every former GPU decision for known, unknown and empty adapter names")
+	_check(ViewMode.android_still_factor("Adreno (TM) 610") == 1.25 and ViewMode.android_still_factor("Adreno 610") == 1.0 and details.painted_ground("Android", "Adreno 610")
+		and ViewMode.ANDROID_GPU_FACTORS == {"BXM8256": 1.25} and ViewMode.ANDROID_STILL_FACTORS == {"ADRENO(TM)610": 1.25, "BXM8256": 1.5},
+		"The Adreno (TM) spelling keeps its still factor and the view keeps its public factor tables")
+	var kinds := preload("res://scripts/feature_kinds.gd")
+	_check(kinds.ROAD_BUILDINGS == ["parking", "fuel", "depot", "bus_stop", "bus_terminal"] and kinds.BUS_STOPS == ["bus_stop", "bus_terminal"]
+		and kinds.LANDSCAPE_BUILDINGS == kinds.ROAD_BUILDINGS + ["playground", "garden"] and preload("res://scripts/road_sidewalks.gd").BUILDING_KINDS == kinds.ROAD_BUILDINGS,
+		"Shared feature kind groups keep their members")
+	var icons := preload("res://scripts/ui/icons.gd")
+	var named := {}
+	var icon_script: Script = load("res://scripts/ui/icons.gd")
+	var constants: Dictionary = icon_script.get_script_constant_map()
+	for key in constants:
+		if constants[key] is String: named[constants[key]] = key
+	var icons_match: bool = named.size() == icons.TEXTURES.size()
+	for key in icons.TEXTURES: icons_match = icons_match and named.get(key, "") == key.to_upper()
+	for key in Main.Toolbar.ICON_ACTIONS.values(): icons_match = icons_match and icons.TEXTURES.has(key)
+	_check(icons_match, "Every icon constant names a texture, every texture has its constant and toolbar icons exist")
+	var weather := preload("res://scripts/weather.gd")
+	_check(weather.CLOUDY_KINDS == ["rain", "snow", "fog"] and not weather.is_cloudy("clear") and weather.is_cloudy("rain") and weather.is_cloudy("snow") and weather.is_cloudy("fog") and not weather.is_cloudy(""),
+		"Rain, snow and fog count as cloudy weather, clear sky does not")
 
 
 func _settle() -> void:

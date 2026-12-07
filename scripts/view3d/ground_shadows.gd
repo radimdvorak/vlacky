@@ -4,6 +4,7 @@ const REGION := 8.0
 const PIXELS := 128
 const SIDE := PIXELS + 2  # Matching one-texel gutters keep region edges continuous.
 const SHADER := preload("res://scripts/view3d/ground_shadows.gdshader")
+const Weather := preload("res://scripts/weather.gd")
 const KINDS := ["crown", "cone", "trunk", "shrub", "ball"]
 var cache := {}
 var hits := 0
@@ -471,7 +472,7 @@ func refresh(view) -> void:
 func _style(view, node) -> void:
 	if not is_instance_valid(node): return
 	var dusk: bool = view.source != null and view.source.evening
-	var cloudy: bool = view.source != null and view.source.weather in ["rain", "snow", "fog"]
+	var cloudy: bool = view.source != null and Weather.is_cloudy(view.source.weather)
 	node.visible = view.shadows_enabled and node.get_meta("shadow_dusk") == dusk and (not view.hybrid_shadows or view.landscape_shadows_active)
 	if view.hybrid_shadows:
 		var reach: float = view.sun.directional_shadow_max_distance

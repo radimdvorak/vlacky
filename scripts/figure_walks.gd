@@ -18,6 +18,7 @@ const REACH_GROUNDS := 150.0
 const REACH_APPROACH := 240.0
 const WALK_SPEED := 70.0
 const Boat := preload("res://scripts/boat.gd")
+const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const WISHES := ["playground", "garden", "house", "boat"]
 const Station := preload("res://scripts/station.gd")
 var world
@@ -312,7 +313,7 @@ func _transit_hubs(piers = null) -> Array:
 		if not is_instance_valid(station) or station.flag < 0: continue
 		if world._trains.any(func(train): return station in train._stations and train._stations.size() >= 2):
 			hubs.append(station)
-	var bus_stops: Array = world._features.filter(func(f): return is_instance_valid(f) and f.kind in ["bus_stop", "bus_terminal"] and f.flag >= 0)
+	var bus_stops: Array = world._features.filter(func(f): return is_instance_valid(f) and f.kind in FeatureKinds.BUS_STOPS and f.flag >= 0)
 	for stop in bus_stops:
 		if bus_stops.any(func(other): return other != stop and world._traffic.stops_connected(stop, other)):
 			hubs.append(stop)

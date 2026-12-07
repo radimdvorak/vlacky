@@ -48,7 +48,7 @@ func _ready() -> void:
 	_selector.tooltip_text = "Vybrat, koho sledovat"
 	_selector.pressed.connect(func(): toggle_requested.emit())
 	add_child(_selector)
-	_drive.icon_name = "play"
+	_drive.icon_name = Icons.PLAY
 	_drive.focus_mode = Control.FOCUS_NONE
 	add_child(_drive)
 	_drive.hide()
@@ -154,7 +154,7 @@ func sync_drive(vehicle_id: int, action: String, dark_theme: bool) -> bool:
 	if _drive_id != vehicle_id or _drive_action != action or _drive.dark != dark_theme:
 		_drive_id = vehicle_id
 		_drive_action = action
-		_drive.icon_name = "play" if action == "depart" else "stop"
+		_drive.icon_name = Icons.PLAY if action == "depart" else Icons.STOP
 		_drive.tooltip_text = "Rozjet vybrané vozidlo" if action == "depart" else "Zastavit vybrané vozidlo"
 		_drive.dark = dark_theme
 		_drive.queue_redraw()
@@ -340,19 +340,19 @@ class ToyButton extends Button:
 			if CharacterArt.KINDS.has(vehicle_kind):
 				CharacterArt.draw_character(self, vehicle_kind, vehicle_color)
 			else:
-				Icons.draw_icon(self, "view_cab", Rect2(-18, -18, 36, 36), Color("dce5d2") if dark else Color("4d6343"))
+				Icons.draw_icon(self, Icons.VIEW_CAB, Rect2(-18, -18, 36, 36), Color("dce5d2") if dark else Color("4d6343"))
 		else:
 			match vehicle_kind:
 				"car":
 					draw_set_transform(center, 0, Vector2.ONE * unit * 1.5)
 					CarArt.draw_car(self, vehicle_color)
 				"bus": BusArt.draw_bus(self, vehicle_color)
-				"locomotive": Icons.draw_icon(self, "train", Rect2(-29, -20, 58, 40), vehicle_color)
+				"locomotive": Icons.draw_icon(self, Icons.TRAIN, Rect2(-29, -20, 58, 40), vehicle_color)
 				"boat":
 					# The hull is about BoatArt.LENGTH map units long; the thumbnail keeps it inside the plate.
 					draw_set_transform(center, 0, Vector2.ONE * unit * 0.8)
 					BoatArt.draw_hull(self)
-				_: Icons.draw_icon(self, "view_cab", Rect2(-18, -18, 36, 36), Color("dce5d2") if dark else Color("4d6343"))
+				_: Icons.draw_icon(self, Icons.VIEW_CAB, Rect2(-18, -18, 36, 36), Color("dce5d2") if dark else Color("4d6343"))
 		if dropdown:
 			draw_set_transform(Vector2(size.x * 0.84, size.y * 0.5), 0 if expanded else PI, Vector2.ONE * unit)
-			Icons.draw_icon(self, "chevron", Rect2(-7, -7, 14, 14), Color("dce5d2") if dark else Color("4d6343"))
+			Icons.draw_icon(self, Icons.CHEVRON, Rect2(-7, -7, 14, 14), Color("dce5d2") if dark else Color("4d6343"))

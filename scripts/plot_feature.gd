@@ -1,6 +1,7 @@
 extends "res://scripts/rail_feature.gd"
 ## Shared footprint validation for freely placed plots.
 const Station := preload("res://scripts/station.gd")
+const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 
 func can_place() -> bool:
 	if world._streams.footprint_wet(self, placement_footprint()) or world._roads.footprint_blocked(self, placement_footprint()): return false
@@ -12,7 +13,7 @@ func can_place() -> bool:
 		if node == world._feature_original or node == self or ("kind" in node and node.kind == "rocks"): continue
 		# Lamps standing in this yard's sockets move with it and never block its move.
 		if "host" in node and node.host != null and node.host == world._feature_original: continue
-		var bounds: Rect2 = node.bounds_rect() if node is Station else (node.art_bounds() if node.can_rotate() else (node.BOUNDS if node.kind in ["parking", "fuel", "depot", "bus_stop", "bus_terminal"] else Rect2(-45, -45, 90, 90)))
+		var bounds: Rect2 = node.bounds_rect() if node is Station else (node.art_bounds() if node.can_rotate() else (node.BOUNDS if node.kind in FeatureKinds.ROAD_BUILDINGS else Rect2(-45, -45, 90, 90)))
 		if overlaps(node, bounds.grow(10)): return false
 	return true
 

@@ -3,6 +3,7 @@ extends Node
 ## of the landscape and the cab of a chosen vehicle. Built on first use; the
 ## 2D world keeps running and owns every edit, the top toolbar stays usable.
 const View := preload("res://scripts/view3d/world_view.gd")
+const Icons := preload("res://scripts/ui/icons.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
 const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
 const CabPicker := preload("res://scripts/view3d/cab_picker.gd")
@@ -24,6 +25,7 @@ var render_profile := ""
 ## displays); the window's pixel ratio is native sharpness at a higher cost.
 var render_factor := 0.0
 const FrameGuard := preload("res://scripts/view3d/frame_guard.gd")
+const DeviceProfile := preload("res://scripts/device_profile.gd")
 ## Lowers the picture's resolution while real frame times stay over budget.
 var frame_guard := FrameGuard.new()
 var frame_guard_enabled := true
@@ -43,15 +45,9 @@ var _camera_pose_set := false
 ## Edge smoothing (Viewport.MSAA_*); -1 chooses automatically: 2x on desktop,
 ## none on Android.
 var render_msaa := -1
-## Android draws at the logical size (factor 1) unless the GPU has been measured:
-## key = normalized adapter name part, value = factor. Moto G73 (PowerVR
-## BXM-8-256) holds P95 under 28 ms at 1.25 in the regular scene; its native
-## 1.5 reached 35 ms.
-const ANDROID_GPU_FACTORS := {"BXM8256": 1.25}
-## Android GPUs that draw sharper only while the camera is still, and stay at
-## their base factor while it moves: sharpness costs 3-10 ms there (Galaxy Tab A7,
-## Adreno 610: P95 47 ms in the zoom case at 1.25, which needs 40 ms or less).
-const ANDROID_STILL_FACTORS := {"ADRENO(TM)610": 1.25, "BXM8256": 1.5}
+## Measured Android render factors; the rules live in DeviceProfile.
+const ANDROID_GPU_FACTORS := DeviceProfile.ANDROID_GPU_FACTORS
+const ANDROID_STILL_FACTORS := DeviceProfile.ANDROID_GPU_STILL_FACTORS
 ## How long after the last gesture the picture is still drawn at the moving factor.
 const MOTION_HOLD_MSEC := 500
 ## The close landscape view shows the meadow details and stays at the base factor:
@@ -191,20 +187,20 @@ func _ready() -> void:
 	figure_move = FigureMove.new(self)
 	view.add_child(figure_move)
 	_look_reset = CabPicker.ToyButton.new()
-	_look_reset.icon_name = "view_forward"
+	_look_reset.icon_name = Icons.VIEW_FORWARD
 	_look_reset.tooltip_text = "Vrátit pohled dopředu"
 	_look_reset.focus_mode = Control.FOCUS_NONE
 	_look_reset.custom_minimum_size = Vector2(48, 48)
 	_look_reset.pressed.connect(reset_look)
 	_controls.add_child(_look_reset)
 	_look_reset.mouse_filter = Control.MOUSE_FILTER_STOP
-	_chase_button = _toy_button("view_chase", "Pohled zpoza vozidla", toggle_chase)
-	_turn_button = _toy_button("turn_around", "Otočit vozidlo", _turn_vehicle)
-	_slower_button = _toy_button("slower", "Pomaleji", _change_speed.bind(-1))
-	_faster_button = _toy_button("faster", "Rychleji", _change_speed.bind(1))
-	_auto_button = _toy_button("auto_drive", "Jede sám", _toggle_auto)
-	_bird_button = _toy_button("view_landscape", "Ptačí pohled", func(): set_mode(LANDSCAPE))
-	_cab_button = _toy_button("view_cab", "Sledovat zblízka", _open_cab)
+	_chase_button = _toy_button(Icons.VIEW_CHASE, "Pohled zpoza vozidla", toggle_chase)
+	_turn_button = _toy_button(Icons.TURN_AROUND, "Otočit vozidlo", _turn_vehicle)
+	_slower_button = _toy_button(Icons.SLOWER, "Pomaleji", _change_speed.bind(-1))
+	_faster_button = _toy_button(Icons.FASTER, "Rychleji", _change_speed.bind(1))
+	_auto_button = _toy_button(Icons.AUTO_DRIVE, "Jede sám", _toggle_auto)
+	_bird_button = _toy_button(Icons.VIEW_LANDSCAPE, "Ptačí pohled", func(): set_mode(LANDSCAPE))
+	_cab_button = _toy_button(Icons.VIEW_CAB, "Sledovat zblízka", _open_cab)
 	_cab_picker = CabPicker.new()
 	_cab_picker.toggle_requested.connect(_toggle_cab_picker)
 	_cab_picker.selected.connect(_select_cab)
@@ -459,7 +455,7 @@ func _refresh_cab_picker() -> void:
 	_slower_button.modulate.a = 0.45 if level == 0 else 1.0
 	_faster_button.modulate.a = 0.45 if level == Train.SPEED_STEPS.size() - 1 else 1.0
 	# The button shows where it leads: the wheel from behind, the car from inside.
-	_chase_button.icon_name = "view_cab" if world.chase_camera else "view_chase"
+	_chase_button.icon_name = Icons.VIEW_CAB if world.chase_camera else Icons.VIEW_CHASE
 	if _subject_is_boat(): _chase_button.tooltip_text = "Pohled z loďky" if world.chase_camera else "Pohled zpoza loďky"
 	elif _subject_is_figure(): _chase_button.tooltip_text = "Pohled postavičky" if world.chase_camera else "Pohled za postavičkou"
 	else: _chase_button.tooltip_text = "Pohled z kabiny" if world.chase_camera else "Pohled zpoza vozidla"
@@ -995,10 +991,7 @@ func _still_sharpening_allowed() -> bool:
 
 ## Factor for an Android GPU while the camera stands still (see ANDROID_STILL_FACTORS).
 static func android_still_factor(adapter: String) -> float:
-	var gpu := adapter.to_upper().replace("-", "").replace(" ", "")
-	for part in ANDROID_STILL_FACTORS:
-		if gpu.contains(part): return ANDROID_STILL_FACTORS[part]
-	return 1.0
+	return DeviceProfile.android_still_factor(adapter)
 
 
 ## The player is dragging, zooming, looking around or pressing keys.
@@ -1037,10 +1030,7 @@ static func android_msaa(_adapter: String) -> int:
 
 ## Render factor for an Android GPU name; 1 for GPUs that were not measured.
 static func android_factor(adapter: String) -> float:
-	var gpu := adapter.to_upper().replace("-", "").replace(" ", "")
-	for part in ANDROID_GPU_FACTORS:
-		if gpu.contains(part): return ANDROID_GPU_FACTORS[part]
-	return 1.0
+	return DeviceProfile.android_factor(adapter)
 
 
 func _resize() -> void:

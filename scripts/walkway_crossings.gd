@@ -3,6 +3,7 @@ extends RefCounted
 ## here is saved: every crossing and plank deck is found again from the footpaths,
 ## roads, rails and water, and the 3D view and the traffic only read the result.
 const Network := preload("res://scripts/road_network.gd")
+const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const Track := preload("res://scripts/track.gd")
 const BridgeProfile := preload("res://scripts/bridge_profile.gd")
 ## A crossing must be reasonably square: the sine of the angle between the two
@@ -1198,7 +1199,7 @@ static func _free_of_buildings(world, from: Vector2, to: Vector2, anchored_ends:
 				if feature.covers(point): return false
 			continue
 		elif feature.is_house() or kind in ["garden", "playground"]: rect = feature.placement_footprint()
-		elif kind in ["bus_stop", "bus_terminal", "parking", "fuel", "depot"]: rect = feature.BOUNDS
+		elif kind in FeatureKinds.ROAD_BUILDINGS: rect = feature.BOUNDS
 		else: continue
 		if _hits_box(feature, rect.grow(4.0), samples, anchored_ends, 14.0): return false
 	for station in world._all_stations():

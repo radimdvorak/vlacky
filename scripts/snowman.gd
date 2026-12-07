@@ -2,6 +2,7 @@ extends "res://scripts/rail_feature.gd"
 ## A snowman the child builds on the meadow, like a lamp. It stands in winter, melts into a puddle with
 ## its fallen hat and carrot in spring and autumn, and in summer only the hat and carrot stay on the grass.
 const LampRoutes := preload("res://scripts/lamp.gd")
+const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 ## The footprint for placement and the drawn art, in the feature's own frame (the feet at the origin).
 const FOOT := Rect2(-8, -8, 16, 16)
 const BOUNDS := Rect2(-12, -40, 24, 48)
@@ -92,7 +93,7 @@ func can_place() -> bool:
 		if other == self or other == world._feature_original or not other.is_visible_in_tree(): continue
 		if other.kind == "lamp" or other.kind == "snowman":
 			if other.position.distance_to(position) < SPACING: return false
-		elif other.kind in ["parking", "fuel", "depot", "bus_stop", "bus_terminal"]:
+		elif other.kind in FeatureKinds.ROAD_BUILDINGS:
 			if other.BLOCK.grow(10).has_point(other.to_local(position)): return false
 		elif other.kind == "tunnel" and other._spine_distance(other.to_local(position)) < 85: return false
 		elif other.kind == "bridge" and other.bridge_covers(position): return false

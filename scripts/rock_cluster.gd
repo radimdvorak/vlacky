@@ -1,6 +1,7 @@
 extends "res://scripts/rail_feature.gd"
 ## Pure decoration: building through it hides affected boulders, never traffic.
 const Art := preload("res://scripts/rock_art.gd")
+const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 var variant := 0
 
 func _init() -> void: kind = "rocks"
@@ -36,7 +37,7 @@ func _clear(point: Vector2, radius: float) -> bool:
 	for feature in world._features:
 		if feature == self or feature == world._feature_original or feature.kind in ["rocks", "animal", "bridge", "crossing"]: continue
 		if feature.is_house() and feature.placement_footprint().grow(radius).has_point(feature.to_local(point)): return false
-		if feature.kind in ["bus_stop", "parking", "fuel", "depot", "bus_terminal", "playground", "garden"] and feature.BOUNDS.grow(radius).has_point(feature.to_local(point)): return false
+		if feature.kind in FeatureKinds.LANDSCAPE_BUILDINGS and feature.BOUNDS.grow(radius).has_point(feature.to_local(point)): return false
 		if feature.kind == "tunnel" and feature.covers(point): return false
 	return true
 

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Assisted house placement (Grid + Magnet) using spatial bucket queries and exact OBB overlap.
 const RoadArt := preload("res://scripts/road_art.gd")
+const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const Track := preload("res://scripts/track.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 
@@ -224,7 +225,7 @@ static func house_placement_valid(world, node: Node2D, check_walkways := true, p
 			var f_xform: Transform2D = feature.get_global_transform() if feature.is_inside_tree() else feature.transform
 			var f_obb := _rect_obb(f_xform, feature.placement_footprint())
 			if _obbs_overlap(node_obb, f_obb): return false
-		elif feature.kind in ["parking", "fuel", "depot", "bus_stop", "bus_terminal"]:
+		elif feature.kind in FeatureKinds.ROAD_BUILDINGS:
 			var f_xform: Transform2D = feature.get_global_transform() if feature.is_inside_tree() else feature.transform
 			var f_obb := _rect_obb(f_xform, feature.BOUNDS)
 			if _obbs_overlap(node_obb, f_obb): return false
@@ -663,7 +664,7 @@ static func _entrance_clear(world, start: Vector2, end: Vector2) -> bool:
 		if feature == world._feature_original or not feature.is_visible_in_tree(): continue
 		var rect := Rect2()
 		if feature.is_house() or feature.kind in ["garden", "playground"]: rect = feature.placement_footprint()
-		elif feature.kind in ["parking", "fuel", "depot", "bus_stop", "bus_terminal"]: rect = feature.BOUNDS
+		elif feature.kind in FeatureKinds.ROAD_BUILDINGS: rect = feature.BOUNDS
 		else: continue
 		var f_xform: Transform2D = feature.get_global_transform() if feature.is_inside_tree() else feature.transform
 		if _obbs_overlap(ribbon, _rect_obb(f_xform, rect)): return false

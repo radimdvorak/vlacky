@@ -8,6 +8,7 @@ const GRAVEL := preload("res://assets/textures/ballast.svg")
 const GRAVEL_COARSE := preload("res://assets/textures/ballast-coarse.svg")
 static var gravel_style := 1
 const TILES := {"roof": Vector2.ZERO, "wood": Vector2(1, 0), "plain": Vector2.ONE}
+const DeviceProfile := preload("res://scripts/device_profile.gd")
 
 ## Distance details and surface textures cost nothing measurable on the
 ## Galaxy Tab A7 (Adreno 610) and trim the draw count, so every device uses them.
@@ -18,15 +19,13 @@ static func supported(_platform: String, _adapter: String) -> bool:
 ## Galaxy Tab A7 (Adreno 610) reached P95 42-57 ms with full vegetation and a
 ## shadow pass over the whole landscape.
 static func weak(platform: String, adapter: String) -> bool:
-	var gpu := adapter.to_upper().replace("-", "").replace(" ", "")
-	return platform == "Android" and not gpu.contains("BXM8256")
+	return DeviceProfile.weak_android_gpu(platform, adapter)
 
 ## Ground-shadow masks instead of the sun shadow in the overview, on the measured
 ## devices only: Galaxy Tab A7 (Adreno 610) and Moto G73 (PowerVR BXM-8-256, close
 ## view 42.5 -> 33.3 ms mean at twice the pixels, see work/3d-phone-large-world.md).
 static func painted_ground(platform: String, adapter: String) -> bool:
-	var gpu := adapter.to_upper().replace("(TM)", "").replace("-", "").replace(" ", "")
-	return platform == "Android" and (gpu == "ADRENO610" or gpu.contains("BXM8256"))
+	return DeviceProfile.painted_ground(platform, adapter)
 
 static func uv(style: String, at: Vector2) -> Vector2:
 	# Inset each quadrant to keep neighbouring atlas tiles out of the filter.

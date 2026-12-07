@@ -2,6 +2,7 @@ extends RefCounted
 ## Datový snímek dokončeného světa a zápis přes dočasný soubor s platnou zálohou.
 
 const Track := preload("res://scripts/track.gd")
+const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const Train := preload("res://scripts/train.gd")
 const Station := preload("res://scripts/station.gd")
 const Cargo := preload("res://scripts/cargo.gd")
@@ -905,7 +906,7 @@ static func validate(data: Dictionary) -> bool:
 				occupied[seat] = true
 			"bus_stop":
 				if not _index(record.get("feature"), 0, data.features.size() - 1): return false
-				if data.features[int(record.feature)].kind not in ["bus_stop", "bus_terminal"]: return false
+				if data.features[int(record.feature)].kind not in FeatureKinds.BUS_STOPS: return false
 			"ground":
 				pass
 			"station":

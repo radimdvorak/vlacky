@@ -5,6 +5,7 @@ extends Node
 ## platform board the empty wagons. Everyone walks, the train waits for them, and
 ## whatever the child does by hand (stopping the train, carrying someone) wins.
 const Station := preload("res://scripts/station.gd")
+const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const STEP_GAP := 0.55
 const WALK_SPEED := 60.0
 var world
@@ -105,7 +106,7 @@ func _wagon_with_passenger(train: Node2D, visit: Dictionary):
 ## A figure on the platform that wishes to ride to a station this train serves.
 func _trip_ready(item, train: Node2D, station: Node2D) -> bool:
 	if not _is_character(item) or not is_instance_valid(item.trip_to) or item.trip_to == station: return false
-	if _is_bus(train): return item.trip_to.kind in ["bus_stop", "bus_terminal"] and world._traffic.stops_connected(station, item.trip_to)
+	if _is_bus(train): return item.trip_to.kind in FeatureKinds.BUS_STOPS and world._traffic.stops_connected(station, item.trip_to)
 	return item.trip_to in train._stations
 
 

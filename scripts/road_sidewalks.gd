@@ -8,6 +8,7 @@ extends RefCounted
 ## a footbridge that `walkway_crossings.gd` builds; a part that no footbridge can carry is left out, as before.
 
 const Walkways := preload("res://scripts/walkways.gd")
+const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const Track := preload("res://scripts/track.gd")
 const BuildingAids := preload("res://scripts/building_aids.gd")
 const WalkwayCrossings := preload("res://scripts/walkway_crossings.gd")
@@ -64,7 +65,7 @@ const VERTEX_REACH := 0.5
 ## Tolerance for a road end that lies on the axis of the stroke it meets (the chord of a resampled axis, rounding).
 const TOUCH_REACH := 2.0
 const MAX_TARGETS := 4
-const BUILDING_KINDS := ["parking", "fuel", "depot", "bus_stop", "bus_terminal"]
+const BUILDING_KINDS := FeatureKinds.ROAD_BUILDINGS
 const ENTRANCE_KINDS := ["garden", "playground"]
 ## Largest distance of a feature's footprint from its origin, roughly.
 const FEATURE_REACH := 260.0

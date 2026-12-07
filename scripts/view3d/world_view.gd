@@ -47,6 +47,7 @@ const State := preload("res://scripts/world_state.gd")
 const WorldScale := preload("res://scripts/world_scale.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 const Streams := preload("res://scripts/streams.gd")
+const Weather := preload("res://scripts/weather.gd")
 const SCALE := WorldScale.SCALE
 ## The highest bob of a sailing boat above the water layer.
 const BOAT_BOB := 0.005
@@ -1795,7 +1796,7 @@ func _sync_environment() -> void:
 	_environment_weather = source.weather
 	_environment_soft = soft_daylight
 	var dusk := source.evening
-	var cloudy := source.weather in ["rain", "snow", "fog"]
+	var cloudy := Weather.is_cloudy(source.weather)
 	var sky_top: Color
 	var horizon: Color
 	# Compatibility amplifies ambient ~1.7x and the sun ~2.3x (measured), so a

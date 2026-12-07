@@ -150,7 +150,7 @@ func _draw() -> void:
 		var button: StyleBoxFlat = plate.duplicate()
 		button.bg_color = Color("46594d") if dark else Color("d5e3b6")
 		draw_style_box(button, rect)
-		var icon := "play" if next else ("music_off" if model.enabled and model.volume > 0 else "music")
+		var icon := Icons.PLAY if next else (Icons.MUSIC_OFF if model.enabled and model.volume > 0 else Icons.MUSIC)
 		Icons.draw_icon(self, icon, Rect2(rect.position + Vector2(8, 11) * ui_scale, Vector2.ONE * 22 * ui_scale), ink)
 		_text("Další" if next else ("Ztišit" if model.enabled and model.volume > 0 else "Zapnout"), Rect2(rect.position + Vector2(30, 0) * ui_scale, rect.size - Vector2(34, 0) * ui_scale), ink, 16)
 

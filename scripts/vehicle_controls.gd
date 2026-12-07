@@ -135,14 +135,14 @@ func _draw() -> void:
 		draw_arc(at, 34 * scale, -PI * 0.5, -PI * 0.5 + maxf(0.01, progress * TAU), 40, ink, 4 * scale, true)
 	var rect := button_rect()
 	if not rect.has_area(): return
-	_plate(rect, "follow", ink, dark, scale, 3 if world._follow == target else 1)
+	_plate(rect, Icons.FOLLOW, ink, dark, scale, 3 if world._follow == target else 1)
 	var level: int = world.vehicle_speed_level(speed_vehicle_id())
 	for direction in [-1, 1]:
 		var side := speed_rect(direction)
 		if not side.has_area(): continue
 		# A button at the end of its range fades, the middle pace shows no mark.
 		var at_end: bool = level >= 0 and ((direction < 0 and level == 0) or (direction > 0 and level == Train.SPEED_STEPS.size() - 1))
-		_plate(side, "slower" if direction < 0 else "faster", Color(ink, 0.45 if at_end else 1.0), dark, scale, 1)
+		_plate(side, Icons.SLOWER if direction < 0 else Icons.FASTER, Color(ink, 0.45 if at_end else 1.0), dark, scale, 1)
 		if level >= 0 and level != 2 and (level < 2) == (direction < 0):
 			draw_circle(side.position + Vector2(side.size.x - 7 * scale, 7 * scale), 4 * scale, ink)
 
@@ -150,7 +150,7 @@ func _draw() -> void:
 	var auto := auto_rect()
 	if auto.has_area():
 		# Thick border while the train drives by itself.
-		_plate(auto, "auto_drive", ink, dark, scale, 3 if world.vehicle_auto_state(speed_vehicle_id()) == 1 else 1)
+		_plate(auto, Icons.AUTO_DRIVE, ink, dark, scale, 3 if world.vehicle_auto_state(speed_vehicle_id()) == 1 else 1)
 
 
 func _plate(rect: Rect2, icon: String, ink: Color, dark: bool, scale: float, border: int) -> void:

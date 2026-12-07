@@ -2,6 +2,8 @@ extends CanvasLayer
 ## Bounded weather decoration; 3D snow uses world positions, other effects a screen layer.
 const SpatialSnow := preload("res://scripts/view3d/snow.gd")
 const KINDS := ["clear", "rain", "snow", "fog"]
+## Weather that hides the sun: no hard shadows, a grey sky.
+const CLOUDY_KINDS := ["rain", "snow", "fog"]
 const RAIN_COUNT := 160
 const SNOW_COUNT := 64
 const FADE_SECONDS := 0.8
@@ -16,6 +18,10 @@ var _seeds := PackedVector3Array()
 var _size := Vector2.ZERO
 var spatial_view := false
 var _spatial_snow: MultiMeshInstance3D
+
+
+static func is_cloudy(weather_kind: String) -> bool:
+	return weather_kind in CLOUDY_KINDS
 
 
 func set_spatial_view(value: bool, above_layer := 16) -> void:

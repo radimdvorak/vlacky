@@ -1,11 +1,11 @@
 extends RefCounted
 ## Avoids the PowerVR BXM opaque depth shader compiler crash (VLACKY-5).
 const OPAQUE_MARKER := &"vlacky_opaque_shadow_material"
+const DeviceProfile := preload("res://scripts/device_profile.gd")
 
 
 static func required(platform: String, renderer: String, adapter: String) -> bool:
-	var gpu := adapter.to_upper().replace("-", "").replace(" ", "")
-	return platform == "Android" and renderer == "gl_compatibility" and gpu.contains("BXM8256")
+	return DeviceProfile.shadow_workaround_required(platform, renderer, adapter)
 
 
 static func detect() -> bool:

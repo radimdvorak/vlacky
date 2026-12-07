@@ -138,4 +138,4 @@ func _draw() -> void:
 	draw_line(house.position, center, Color(ink, 0.5), 1.5 * unit, true)
 	draw_circle(center, 24 * unit, Color("354737") if world._appearance.dark else Color("fff6df"))
 	draw_arc(center, 24 * unit, 0, TAU, 48, ink, 1.5 * unit, true)
-	Icons.draw_icon(self, "reset", Rect2(center - Vector2.ONE * 13 * unit, Vector2.ONE * 26 * unit), ink)
+	Icons.draw_icon(self, Icons.RESET, Rect2(center - Vector2.ONE * 13 * unit, Vector2.ONE * 26 * unit), ink)

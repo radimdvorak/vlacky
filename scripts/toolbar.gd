@@ -94,20 +94,20 @@ const AID_ACTIONS := [Action.GRID_AID, Action.MAGNET_AID, Action.SIDEWALK_AID]
 ## Hlavní lišta ve čtyřech blocích: ovládání | doprava a cesty | svět a život | historie.
 const TOOLS := [Action.HAND, Action.RAIL_TOOLS, Action.ROADS, Action.SIGNS, Action.WATER, Action.WALKWAYS, Action.PASSENGERS, Action.PLACES, Action.LANDSCAPE, Action.ENVIRONMENT, Action.UNDO, Action.REDO]
 const ICON_ACTIONS := {
-	Action.MAGNET_AID: "magnet_aid",
-	Action.MUSIC: "music",
-	Action.WEATHER_CLEAR: "weather_clear", Action.RAIN: "rain", Action.SNOW: "snow", Action.FOG: "fog",
-	Action.PAUSE: "pause", Action.RESUME: "play",
-	Action.TRAIN: "train", Action.WAGON: "wagon", Action.MUSIC_ON: "music", Action.MUSIC_OFF: "music_off",
-	Action.ROAD: "road", Action.FOREST_ROAD: "forest_road", Action.HAND: "hand", Action.CINEMA: "cinema",
- Action.TRACK: "track",
- Action.CROSSING: "crossing", Action.TUNNEL: "tunnel", Action.BRIDGE: "bridge", Action.SWITCH: "switch",
- Action.REPAIR: "repair", Action.UNDO: "undo", Action.REDO: "redo",
- Action.HOME: "home", Action.RESET: "reset", Action.WORLD: "menu", Action.UPDATE: "download", Action.AUDIO: "music",Action.BATTERY: "battery", Action.DIAGNOSTICS: "tablet", Action.UPLOAD: "upload", Action.SHADOWS_3D: "view_landscape", Action.PERFORMANCE_INFO: "tablet", Action.VIEW_MAP: "view_map", Action.VIEW_3D: "view_landscape", Action.VIEW_LANDSCAPE: "view_landscape", Action.VIEW_CAB: "view_cab", Action.CONFIRM_RESET: "reset", Action.CANCEL_RESET: "close",
- Action.ENVIRONMENT: "sun", Action.SUMMER: "sun", Action.DAY: "sun", Action.LIGHT_APPEARANCE: "sun",
- Action.EVENING: "moon", Action.DARK_APPEARANCE: "moon", Action.AUTO_APPEARANCE: "auto",
-	Action.BOAT: "boat",
-	Action.PIER: "pier"
+	Action.MAGNET_AID: Icons.MAGNET_AID,
+	Action.MUSIC: Icons.MUSIC,
+	Action.WEATHER_CLEAR: Icons.WEATHER_CLEAR, Action.RAIN: Icons.RAIN, Action.SNOW: Icons.SNOW, Action.FOG: Icons.FOG,
+	Action.PAUSE: Icons.PAUSE, Action.RESUME: Icons.PLAY,
+	Action.TRAIN: Icons.TRAIN, Action.WAGON: Icons.WAGON, Action.MUSIC_ON: Icons.MUSIC, Action.MUSIC_OFF: Icons.MUSIC_OFF,
+	Action.ROAD: Icons.ROAD, Action.FOREST_ROAD: Icons.FOREST_ROAD, Action.HAND: Icons.HAND, Action.CINEMA: Icons.CINEMA,
+ Action.TRACK: Icons.TRACK,
+ Action.CROSSING: Icons.CROSSING, Action.TUNNEL: Icons.TUNNEL, Action.BRIDGE: Icons.BRIDGE, Action.SWITCH: Icons.SWITCH,
+ Action.REPAIR: Icons.REPAIR, Action.UNDO: Icons.UNDO, Action.REDO: Icons.REDO,
+ Action.HOME: Icons.HOME, Action.RESET: Icons.RESET, Action.WORLD: Icons.MENU, Action.UPDATE: Icons.DOWNLOAD, Action.AUDIO: Icons.MUSIC,Action.BATTERY: Icons.BATTERY, Action.DIAGNOSTICS: Icons.TABLET, Action.UPLOAD: Icons.UPLOAD, Action.SHADOWS_3D: Icons.VIEW_LANDSCAPE, Action.PERFORMANCE_INFO: Icons.TABLET, Action.VIEW_MAP: Icons.VIEW_MAP, Action.VIEW_3D: Icons.VIEW_LANDSCAPE, Action.VIEW_LANDSCAPE: Icons.VIEW_LANDSCAPE, Action.VIEW_CAB: Icons.VIEW_CAB, Action.CONFIRM_RESET: Icons.RESET, Action.CANCEL_RESET: Icons.CLOSE,
+ Action.ENVIRONMENT: Icons.SUN, Action.SUMMER: Icons.SUN, Action.DAY: Icons.SUN, Action.LIGHT_APPEARANCE: Icons.SUN,
+ Action.EVENING: Icons.MOON, Action.DARK_APPEARANCE: Icons.MOON, Action.AUTO_APPEARANCE: Icons.AUTO,
+	Action.BOAT: Icons.BOAT,
+	Action.PIER: Icons.PIER
 }
 var _evening := false
 var _season := "summer"
@@ -1372,7 +1372,7 @@ class ToolButton extends Button:
 			var icon_rect := Rect2(center - Vector2.ONE * 23, Vector2.ONE * 46)
 			if APPEARANCE_ACTIONS.has(drawn_action):
 				# A screen identifies UI appearance; bare sun/moon mean scene light.
-				Icons.draw_icon(self, "tablet", icon_rect, ink)
+				Icons.draw_icon(self, Icons.TABLET, icon_rect, ink)
 				icon_rect = Rect2(center - Vector2(10, 13), Vector2.ONE * 20)
 			if drawn_action in [Action.TRAIN, Action.WAGON]:
 				var image_size: Vector2 = Icons.TEXTURES[ICON_ACTIONS[drawn_action]].get_size()
@@ -1427,24 +1427,24 @@ class ToolButton extends Button:
 					SignArt.draw_sign(self, center + Vector2(9, 25), "yield", false, 0.92)
 				Action.SIGN_MAIN, Action.SIGN_STOP, Action.SIGN_ERASE:
 					SignArt.draw_sign(self, center + Vector2(-5 if drawn_action == Action.SIGN_ERASE else 0, 25), "stop" if drawn_action == Action.SIGN_STOP else "main", false, 1.5)
-					if drawn_action == Action.SIGN_ERASE: Icons.draw_icon(self, "erase", Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
+					if drawn_action == Action.SIGN_ERASE: Icons.draw_icon(self, Icons.ERASE, Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
 				Action.ERASE:
 					# The rail eraser: a track with a small eraser at the lower right, as the road and footpath erasers.
-					Icons.draw_icon(self, "track", Rect2(center - Vector2.ONE * 23, Vector2.ONE * 46), ink)
-					Icons.draw_icon(self, "erase", Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
+					Icons.draw_icon(self, Icons.TRACK, Rect2(center - Vector2.ONE * 23, Vector2.ONE * 46), ink)
+					Icons.draw_icon(self, Icons.ERASE, Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
 				Action.ROAD_ERASE:
-					Icons.draw_icon(self, "road", Rect2(center - Vector2.ONE * 23, Vector2.ONE * 46), ink)
-					Icons.draw_icon(self, "erase", Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
+					Icons.draw_icon(self, Icons.ROAD, Rect2(center - Vector2.ONE * 23, Vector2.ONE * 46), ink)
+					Icons.draw_icon(self, Icons.ERASE, Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
 				Action.WALKWAY, Action.WALKWAY_ERASE:
 					var path := PackedVector2Array([center + Vector2(-17, 17), center + Vector2(-5, 4), center + Vector2(6, -3), center + Vector2(17, -17)])
 					draw_polyline(path, Color("bfae8c"), 15, true)
 					draw_polyline(path, Color("e2d4b3"), 11, true)
-					if drawn_action == Action.WALKWAY_ERASE: Icons.draw_icon(self, "erase", Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
+					if drawn_action == Action.WALKWAY_ERASE: Icons.draw_icon(self, Icons.ERASE, Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
 				Action.STREAM, Action.STREAM_ERASE:
 					var points := PackedVector2Array([center + Vector2(6, -20), center + Vector2(-5, -7), center + Vector2(3, 6), center + Vector2(-6, 19)])
 					draw_polyline(points, Color("b5bd96"), 17, true)
 					draw_polyline(points, Color("8fbcc5"), 12, true)
-					if drawn_action == Action.STREAM_ERASE: Icons.draw_icon(self, "erase", Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
+					if drawn_action == Action.STREAM_ERASE: Icons.draw_icon(self, Icons.ERASE, Rect2(center + Vector2(0, -3), Vector2(26, 26)), ink)
 				Action.POND:
 					var pond_bank := PackedVector2Array()
 					var pond_water := PackedVector2Array()
@@ -1507,7 +1507,7 @@ class ToolButton extends Button:
 					CharacterArt.draw_character(self, kind, Color("648fc0"))
 		if not icon_only and (action in [Action.ENVIRONMENT, Action.HAND] or GROUP_ROWS.has(action)):
 			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE * ui_scale)
-			Icons.draw_icon(self, "chevron", Rect2(bounds.x - 23, 1, 20, 16), ink)
+			Icons.draw_icon(self, Icons.CHEVRON, Rect2(bounds.x - 23, 1, 20, 16), ink)
 		var label: String = {Action.GRID_AID: "Grid", Action.MAGNET_AID: "Magnet", Action.SIDEWALK_AID: "Chodník", Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.SNOWMAN_CHARACTER: "Sněhošlápek", Action.EVENING: "Večer", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.UPDATE: "Aktualizace", Action.AUDIO: "Zvuk",Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.SNOWMAN: "Sněhulák", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka", Action.CHRISTMAS: "Vánoce"}[drawn_action if action == Action.PAUSE else action]
 		if action == Action.SHADOWS_3D: label = "3D stíny: ano" if selected else "3D stíny: ne"
 		if action == Action.PERFORMANCE_INFO: label = "FPS: ano" if selected else "FPS: ne"

@@ -44,10 +44,10 @@ func _draw() -> void:
 	var side := radius * 1.25
 	var icon_rect := Rect2(at - Vector2.ONE * side * 0.5, Vector2.ONE * side)
 	if _grow < 0.001:
-		Icons.draw_icon(self, "trash", icon_rect, Color(ink, appear))
+		Icons.draw_icon(self, Icons.TRASH, icon_rect, Color(ink, appear))
 	else:
-		Icons.draw_icon(self, "trash_body", icon_rect, Color(ink, appear))
+		Icons.draw_icon(self, Icons.TRASH_BODY, icon_rect, Color(ink, appear))
 		# Lift the original Tabler lid around its left edge as the target turns red.
 		var hinge := at + Vector2(-8, -5) * side / 24.0
 		draw_set_transform(hinge, -0.42 * _grow)
-		Icons.draw_icon(self, "trash_lid", Rect2(icon_rect.position - hinge, icon_rect.size), Color(ink, appear))
+		Icons.draw_icon(self, Icons.TRASH_LID, Rect2(icon_rect.position - hinge, icon_rect.size), Color(ink, appear))

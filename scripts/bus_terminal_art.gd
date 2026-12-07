@@ -3,11 +3,12 @@ extends RefCounted
 const Car := preload("res://scripts/road_car.gd")
 const StopArt := preload("res://scripts/bus_art.gd")
 const ChristmasArt := preload("res://scripts/christmas_art.gd")
+const PlaygroundArt := preload("res://scripts/playground_art.gd")
 const CENTER := Vector2(126, 0)
 const ISLAND := 58.0
 const STOP := Transform2D(PI * 0.5, Vector2(246, 0))
 const BOUNDS := Rect2(-40, -114, 321, 228)
-const FOLIAGE := {"spring": Color("80ae65"), "summer": Color("57835c"), "autumn": Color("c58d4d"), "winter": Color("aabcb0")}
+const FOLIAGE := PlaygroundArt.FOLIAGE
 
 
 static func outer() -> PackedVector2Array:

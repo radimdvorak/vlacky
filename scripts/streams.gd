@@ -1,6 +1,7 @@
 extends Node2D
 ## Persistent waterways; their rail bridges and spatial index are derived.
 const Art := preload("res://scripts/stream_art.gd")
+const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const Track := preload("res://scripts/track.gd")
 const StreamNetwork := preload("res://scripts/stream_network.gd")
 const PondArt := preload("res://scripts/pond_art.gd")
@@ -232,7 +233,7 @@ func _lake_obstacle(polygon: PackedVector2Array) -> PackedVector2Array:
 		var footprint := PackedVector2Array()
 		if feature.is_house() or feature.kind == "lamp" or feature.kind == "snowman":
 			footprint = _lake_rect(feature, feature.placement_footprint())
-		elif feature.kind in ["bus_stop", "parking", "fuel", "depot", "bus_terminal", "playground", "garden"]:
+		elif feature.kind in FeatureKinds.LANDSCAPE_BUILDINGS:
 			footprint = _lake_rect(feature, feature.BLOCK)
 		elif feature.kind == "tunnel":
 			var spine: PackedVector2Array = feature.spine()
@@ -436,7 +437,7 @@ func can_add(points: PackedVector2Array) -> bool:
 			for station in world._all_stations():
 				if station.bounds_rect().grow(Art.BANK_WIDTH * 0.5).has_point(station.to_local(point)): return false
 			for feature in world._features:
-				if feature.kind in ["bus_stop", "parking", "fuel", "depot", "bus_terminal", "playground", "garden"] and feature.BLOCK.grow(Art.BANK_WIDTH * 0.5).has_point(feature.to_local(point)): return false
+				if feature.kind in FeatureKinds.LANDSCAPE_BUILDINGS and feature.BLOCK.grow(Art.BANK_WIDTH * 0.5).has_point(feature.to_local(point)): return false
 				if feature.is_house() and feature.HouseArt.footprint(feature.kind).grow(Art.BANK_WIDTH * 0.5).has_point(feature.to_local(point)): return false
 				if feature.kind == "tunnel" and feature._spine_distance(feature.to_local(point)) < Feature.HILL_HALF_WIDTH + Art.BANK_WIDTH * 0.5: return false
 	return true

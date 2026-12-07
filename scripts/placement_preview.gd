@@ -84,7 +84,7 @@ func _draw() -> void:
 	if plan.valid:
 		draw_polyline(PackedVector2Array([badge + Vector2(-8, 0) * unit, badge + Vector2(-2, 6) * unit, badge + Vector2(9, -7) * unit]), Color(ink, alpha), 3 * unit, true)
 	else:
-		var icon := "track" if kind == "train" else ("road" if kind in ["car", "bus"] else ("boat" if kind == "boat" else ("pond" if kind == "pond" else "wagon")))
+		var icon := Icons.TRACK if kind == "train" else (Icons.ROAD if kind in ["car", "bus"] else (Icons.BOAT if kind == "boat" else (Icons.POND if kind == "pond" else Icons.WAGON)))
 		Icons.draw_icon(self, icon, Rect2(badge - Vector2.ONE * 13 * unit, Vector2.ONE * 26 * unit), Color(ink, alpha))
 		if plan.reason in ["occupied", "full", "short"]:
 			draw_line(badge + Vector2(-13, 13) * unit, badge + Vector2(13, -13) * unit, Color(ink, alpha), 3 * unit, true)

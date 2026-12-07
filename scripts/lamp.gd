@@ -1,5 +1,6 @@
 extends "res://scripts/rail_feature.gd"
 const BuildingAids := preload("res://scripts/building_aids.gd")
+const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 const MAX_COUNT := 256
 const SPACING := 120.0
@@ -232,7 +233,7 @@ func can_place() -> bool:
 			if other.position.distance_to(position) < 30: return false
 		elif other.can_rotate():
 			if other != host and other.placement_footprint().grow(8).has_point(other.to_local(position)): return false
-		elif other.kind in ["parking", "fuel", "depot", "bus_stop", "bus_terminal"]:
+		elif other.kind in FeatureKinds.ROAD_BUILDINGS:
 			if other.BLOCK.grow(10).has_point(other.to_local(position)): return false
 		elif other.kind == "tunnel" and other._spine_distance(other.to_local(position)) < 85: return false
 		elif other.kind == "bridge" and other.bridge_covers(position): return false

@@ -1,6 +1,7 @@
 extends Node2D
 ## Sparse terrain, shared seasonal atlas, and cached decoration clearings.
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
+const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const Art := preload("res://scripts/landscape_art.gd")
 const Railside := preload("res://scripts/railside.gd")
 const RailsideBuilder := preload("res://scripts/railside_builder.gd")
@@ -171,7 +172,7 @@ func _capture_clearance_shapes() -> Dictionary:
 	if world._streams.preview_valid: _remember_shape(shapes, "water_preview", world._streams.preview)
 	for station in world._all_stations(): _remember_area(shapes, "station" + str(station.get_instance_id()), station, station.bounds_rect())
 	for feature in world._features:
-		if feature.kind in ["bus_stop", "parking", "fuel", "depot", "bus_terminal", "playground", "garden"]: _remember_area(shapes, "bus_stop" + str(feature.get_instance_id()), feature, feature.BOUNDS)
+		if feature.kind in FeatureKinds.LANDSCAPE_BUILDINGS: _remember_area(shapes, "bus_stop" + str(feature.get_instance_id()), feature, feature.BOUNDS)
 		if feature.kind == "rocks": _remember_area(shapes, "rocks" + str(feature.get_instance_id()), feature, feature.placement_footprint())
 		if feature.is_house(): _remember_area(shapes, "house" + str(feature.get_instance_id()), feature, feature.HouseArt.bounds(feature.kind))
 		elif feature.kind == "bridge" and feature.draw_legacy_water: _remember_shape(shapes, "bridge" + str(feature.get_instance_id()), feature.bridge_water_points(), feature.global_transform)
@@ -243,7 +244,7 @@ func _build_clearance_index() -> void:
 		_areas.append({"inverse": station.global_transform.affine_inverse(), "bounds": station.bounds_rect()})
 	for feature in world._features:
 		if feature.kind == "lamp" or feature.kind == "snowman": _areas.append({"inverse": feature.global_transform.affine_inverse(), "bounds": feature.FOOT.grow(6)})
-		if feature.kind in ["bus_stop", "parking", "fuel", "depot", "bus_terminal", "playground", "garden"]: _areas.append({"inverse": feature.global_transform.affine_inverse(), "bounds": feature.BOUNDS})
+		if feature.kind in FeatureKinds.LANDSCAPE_BUILDINGS: _areas.append({"inverse": feature.global_transform.affine_inverse(), "bounds": feature.BOUNDS})
 		if feature.kind == "rocks": _areas.append({"inverse": feature.global_transform.affine_inverse(), "bounds": feature.placement_footprint()})
 		if feature.is_house(): _areas.append({"inverse": feature.global_transform.affine_inverse(), "bounds": feature.HouseArt.bounds(feature.kind)})
 
