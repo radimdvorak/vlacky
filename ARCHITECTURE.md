@@ -5,7 +5,8 @@ Mapa pro orientaci lidí i agentů. Udržuje se ručně: commit, který mění h
 ## Vlastnictví dat
 
 - **`WorldState`** (`scripts/world_state.gd`) vlastní herní data jednoho kolejiště: tratě, vlaky, stanice, předměty, stavby, výhybky, silniční vozidla, lodě, obsah silnic, potoků, jezer, krajiny a společné prostředí a pauzu. Pohledy je čtou přes DTO (`read_*`, `scan_*`).
-- **Uzly `roads`, `streams`, `walkways`, `landscape`** nevlastní obsah. Drží vykreslovací cache a prostorové indexy, které se přestavují po editaci. Derivované věci (`rail_bridges`, `road_forest_active`) se neukládají. Jejich výchozí `WorldState.new()` přepisuje `Main` (`scripts/main.gd:433–448`).
+- **Uzly `roads`, `streams`, `walkways`, `landscape`** nevlastní obsah. Drží vykreslovací cache a prostorové indexy, které se přestavují po editaci. Derivované věci (`rail_bridges`, `road_forest_active`) se neukládají. Jejich výchozí `WorldState.new()` přepisuje `Main` (`scripts/main.gd:433–452`), což hlídá `assert(model == world_state)` v `Main._ready()` i v `_ready()` všech čtyř vrstev.
+- **Tři různé významy `crossings`:** železniční přejezdy jsou `WorldState.road_crossings` (uzly `Feature`), křížení silnice s kolejí `Roads.rail_crossings` a pěší přechody/lávky `Walkways.pedestrian_crossings` (u `Roads` a `Walkways` zůstávají zpětně kompatibilní vlastnosti `crossings` odkazující na tytéž kontejnery).
 - **`Main`** (`scripts/main.gd`) je composition root a koordinátor editací: vytváří uzly, propojuje signály, řídí vstup a ukládání.
 - **`WorldStore`** (`scripts/world_store.gd`, `VERSION := 40`) převádí svět do JSON a zpět: zápis přes dočasný soubor se zálohou `.bak`, validace a migrace.
 - **`HistoryState`** (`scripts/history_state.gd`) pro Zpět/Znovu drží identitu uzlů a živý stav, ne JSON.
@@ -14,32 +15,32 @@ Mapa pro orientaci lidí i agentů. Udržuje se ručně: commit, který mění h
 
 | Subsystém | Vstupní soubory | Kontrakty a hranice | Testovací profily |
 |---|---|---|---|
-| Stav světa a koordinace | `main.gd`, `world_state.gd` | `WorldState` vlastní data; `Main` koordinuje editace. Dluh: 1 114 přímých přístupů `world._*` ve 46 souborech (audit A2) | `Full`, `Play` |
+| Stav světa a koordinace | `main.gd`, `world_state.gd`, `feature_kinds.gd` | `WorldState` vlastní data; `Main` koordinuje editace a poskytuje `is_editing()` a `is_pointer_busy()`. Dluh: 1 090 přímých přístupů `world._*` ve 46 souborech (dříve 1 114, audit A2) | `Full`, `Play` |
 | Vstup, stavění, náhledy, pomůcky | `main.gd` (vstup, stavění), `building_aids.gd`, `road_sidewalks.gd` | Gesta a náhledy žijí v `Main`; pomůcky a chodníky čtou `world._*` | `UI`, `Quick`, `Full` |
-| Geometrie: koleje, silnice, chodníky, mosty, přejezdy | `track_connections.gd`, `track_erasing.gd`, `track_repair.gd`, `rail_junction.gd`, `rail_network.gd`, `roads.gd`, `road_network.gd`, `road_geometry.gd`, `walkways.gd`, `walkway_crossings.gd`, `bridge_profile.gd` | Čistá geometrie a grafy. Mřížkové průchody mají různé kontrakty rohů: neslučovat naslepo | `Railway`, `Quick`, `Full` |
-| Simulace: vlaky, auta, lodě, postavičky | `train.gd`, `road_traffic.gd`, `road_car.gd`, `boat.gd`, `cargo.gd`, `figure_walks.gd`, `produce_takers.gd` | **Sdílená pravidla: vždy delegovat.** `road_traffic.gd` (2 442 řádků) je nejrizikovější. Sdílené měřítko a geometrie brázdy žijí v `world_scale.gd` a `boat_wake.gd` bez závislosti na `view3d/` | `Cargo`, `Play`, `Full`, `Simulation`, `Story` |
+| Geometrie: koleje, silnice, chodníky, mosty, přejezdy | `track_connections.gd`, `track_erasing.gd`, `track_repair.gd`, `rail_junction.gd`, `rail_network.gd`, `roads.gd`, `road_network.gd`, `road_geometry.gd`, `walkways.gd`, `walkway_crossings.gd`, `bridge_profile.gd` | Čistá geometrie a grafy (`Roads.rail_crossings`, `Walkways.pedestrian_crossings`). Mřížkové průchody mají různé kontrakty rohů: neslučovat naslepo; `_segment_cells` a `_dda_cells` používají O(1) slovník `seen` | `Railway`, `Quick`, `Full` |
+| Simulace: vlaky, auta, lodě, postavičky | `train.gd`, `road_traffic.gd`, `road_car.gd`, `boat.gd`, `cargo.gd`, `figure_walks.gd`, `produce_takers.gd` | **Sdílená pravidla: vždy delegovat.** `road_traffic.gd` (2 442 řádků) je nejrizikovější. Sdílené měřítko (`world_scale.gd`) a geometrie brázdy (`boat_wake.gd`) jsou bez závislosti na `view3d/` (0 preload cyklů v `scripts/`) | `Cargo`, `Play`, `Full`, `Simulation`, `Story` |
 | Navigace, rezervace, kolize, indexy | `road_network.gd`, `road_traffic.gd`, `walkways.gd`, `lake_navigation.gd`, `stream_network.gd`, `road_sidewalks.gd` | Každý subsystém má vlastní index (`BUCKET` 64, `CELL` 128, `SegmentIndex` 64) | `Play`, `Simulation`, `Story`, `Full` |
 | Ukládání, migrace, Zpět/Znovu | `world_store.gd`, `world_save_job.gd`, `history_state.gd` | `VERSION := 40`. Nové pole se ručně zapisuje na 5–7 místech (capture, restore, validate, migrate, undo) | `Saving`, `Story`, `Full` |
-| 2D a 3D vykreslování, LOD, roční období | 2D: `landscape.gd`, `*_art.gd`, `batch_canvas.gd`. 3D: `scripts/view3d/` (`world_view.gd`, `scenery.gd`, `infrastructure.gd`, `view_mode.gd`, `model_lod.gd`, `forest_hlod.gd`, `ground_shadows.gd`) | `WorldView` čte geometrii a entity přes `WorldState` DTO a přímo stav prostředí; `view_mode.gd` navíc čte části `Main` (kamera, UI, ovládání). Podpis přestavby bez živého stavu. Renders s `model_lod_enabled = true` | `UI`, `Full` (sada `view`), `view_test.gd`, `character_lod_checks.gd` |
-| UI a nástroje | `toolbar.gd`, `ui/icons.gd`, `vehicle_controls.gd`, `selection_hint.gd`, `cab_picker.gd` | Velké dotykové nástroje nezávislé na kameře. Druhy staveb jsou řetězce v ~11 souborech (audit A7) | `UI`, `Full` |
+| 2D a 3D vykreslování, LOD, roční období | 2D: `landscape.gd`, `*_art.gd`, `batch_canvas.gd`. 3D: `scripts/view3d/` (`world_view.gd`, `scenery.gd`, `infrastructure.gd`, `view_mode.gd`, `model_lod.gd`, `forest_hlod.gd`, `ground_shadows.gd`), sdíleně `device_profile.gd`, `weather.gd` | `WorldView` čte geometrii a entity přes `WorldState` DTO a přímo stav prostředí (`Weather.is_cloudy()`); GPU profily sdílí `device_profile.gd`; `view_mode.gd` čte části `Main`. Podpis přestavby bez živého stavu. Renders s `model_lod_enabled = true` | `UI`, `Full` (sada `view`), `view_test.gd`, `character_lod_checks.gd` |
+| UI a nástroje | `toolbar.gd`, `ui/icons.gd`, `vehicle_controls.gd`, `selection_hint.gd`, `cab_picker.gd` | Velké dotykové nástroje nezávislé na kameře. Shodné skupiny staveb sdílí `feature_kinds.gd`, klíče ikon jsou konstanty v `ui/icons.gd` | `UI`, `Full` |
 | Diagnostika, aktualizace, platformy | `scripts/updates/*`, `scripts/diagnostics/crash_reports.gd`, `addons/` (Sentry), `server/upload-worker/` | Ověřování podpisů a SHA-256, souhlas rodičů. Testy v `world_input_test.gd` (`crash_report_checks`, `update_checks`) | `UI`, `Quick`, `Full` |
 
-## Mapa `scripts/main.gd` (6 466 řádků)
+## Mapa `scripts/main.gd` (6 505 řádků)
 
 | Řádky | Odpovědnost |
 |---|---|
 | 1–418 | Stav, konstanty, kompatibilní gettery do `world_state` (zachovat, dokud moduly čtou `world._*`) |
-| 419–603 | `_ready()`: composition root, injekce `model`, signály |
-| 604–839 | Ukládání, autosave, `_process()` |
-| 840–1946 | Vstup a gesta (`_begin_interaction`, `_move_interaction`, `_end_interaction`) |
-| 1947–3147 | Stavění silnic, aut, vody, mol, lodí, chodníků |
-| 3148–3700 | Náklad, přání, nakládání |
-| 3701–4033 | Prostředí, počasí, sezóna, audio, vzhled |
-| 4034–4672 | Stavby, mosty, tunely, vagony, postavy, historie |
-| 4673–5106 | Stanice, kamera, kino, hranice, reset |
-| 5107–6095 | Kreslení a editace tratí (deleguje na `track_*.gd`, `rail_*.gd`) |
-| 6096–6192 | `_draw()`: jen overlay (mřížka, snap) |
-| 6193–6466 | Veřejná fasáda `request_*` pro 3D a hru (např. `request_train_action`, `request_switch_toggle`, `request_road_vehicle_action`) |
+| 419–606 | `_ready()`: composition root, injekce `model` + `assert`, signály |
+| 607–856 | Ukládání, `is_editing()`, `is_pointer_busy()`, autosave, `_process()` |
+| 857–1963 | Vstup a gesta (`_begin_interaction`, `_move_interaction`, `_end_interaction`) |
+| 1964–3168 | Mřížka, silnice, auta, voda, lodě, mola, chodníky |
+| 3169–3722 | Přenášení nákladu a přání postaviček |
+| 3723–4058 | Zastávky, houkání, svátky, počasí, sezóna, audio, nastavení |
+| 4059–4701 | Stavby na trati, vagony, postavičky, historie Zpět/Znovu |
+| 4702–5146 | Ruční stanice, kamera, kino, běh na pozadí, nový svět |
+| 5147–6132 | Mazání, kreslení a opravy tratí (deleguje na `track_*.gd`, `rail_*.gd`) |
+| 6133–6210 | `_draw()`: jen overlay (mřížka, přichycení) |
+| 6211–6505 | Veřejná fasáda `request_*` pro 3D a hru (`request_vehicle_drive`, `request_boat_drive`, `request_play_tap`, `request_figure_move`, `request_vehicle_speed`) |
 
 ## Invarianty
 
@@ -59,7 +60,7 @@ Mapa pro orientaci lidí i agentů. Udržuje se ručně: commit, který mění h
 | Nové ukládané pole | `world_store.gd` (capture, restore, validate, migrate), `history_state.gd` (undo capture a apply), `VERSION` a paritní test: starý save, reload, Zpět/Znovu |
 | Pravidlo dopravy nebo chodníků | `road_traffic.gd`, `walkways.gd`, `road_sidewalks.gd`. Sdílené pravidlo: delegovat; profily `Full` a `Play` |
 | Nový 3D detail | `view3d/scenery.gd` nebo `model_lod.gd`; drobnost s `distance_detail`; hodnota měnící se za běhu jako živá hodnota |
-| Nový příkaz z pohledu | `Main.request_*` (`main.gd` 6193–6466), který volá `WorldState` |
+| Nový příkaz z pohledu | `Main.request_*` (`main.gd` 6211–6505), který volá `WorldState` |
 
 ## Bezpečnostní izolace nástrojů
 

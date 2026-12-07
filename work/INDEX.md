@@ -9,6 +9,8 @@ Soubory, které se čtou při práci a udržují se.
 - `ai-workflow.md`: role agentů, delegování, Relay a kvóty
 - `maintenance-audit.md`: audit architektury a efektivity AI (Maintenance I)
 - `maintenance-benchmarks.md`: zmrazené úlohy T1–T4 a protokol měření (Maintenance II)
+- `maintenance-ii.md`: výsledky Maintenance II (izolace sondy, AI kontext, rozdělení testů)
+- `maintenance-iii-a.md`: výsledky Maintenance III-A (preload cykly, mrtvý 3D kód, rozhraní Main/WorldState, DDA O(1), sjednocené konstanty)
 - `world-state.md`: čtecí API a vlastnictví stavu světa
 - `release-actions.md`: vydávání z GitHub Actions
 - `crash-reporting.md`: hlášení chyb přes Sentry
