@@ -33,20 +33,43 @@ jobs:
 
       # The tests need neither the Sentry SDK nor the Android plugin binary;
       # both are used only by exports and are not downloaded here.
-      - name: Stáhnout a ověřit Godot
+
+      # Only the extracted binaries are cached. The key binds the entry to the runner
+      # platform and the archive checksum, so a new version never reuses an old entry.
+      # No restore-keys: a near-match could hand the job different Godot binaries.
+      - name: Obnovit Godot z cache
+        id: godot-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/godot/bin
+          # Bump the layout suffix to invalidate every entry (also after a damaged cache).
+          key: godot-bin-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.GODOT_VERSION }}-${{ env.GODOT_SHA512 }}
+
+      - name: Připravit Godot
         shell: powershell
+        timeout-minutes: 5
+        env:
+          GODOT_CACHE_HIT: ${{ steps.godot-cache.outputs.cache-hit }}
         run: |
           $ErrorActionPreference = 'Stop'
           $directory = Join-Path $env:RUNNER_TEMP 'godot'
-          New-Item -ItemType Directory -Path $directory | Out-Null
+          New-Item -ItemType Directory -Path $directory -Force | Out-Null
           $name = "Godot_v$($env:GODOT_VERSION)_win64.exe"
-          $archive = Join-Path $directory "$name.zip"
-          curl.exe --fail --silent --show-error --location --retry 3 --output $archive "https://github.com/godotengine/godot/releases/download/$($env:GODOT_VERSION)/$name.zip"
-          if ($LASTEXITCODE -ne 0) { throw 'Stažení Godotu selhalo.' }
-          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash -ne $env:GODOT_SHA512) { throw 'Godot: nesouhlasí SHA-512.' }
-          Expand-Archive -LiteralPath $archive -DestinationPath "$directory\bin"
-          $console = Join-Path "$directory\bin" ($name -replace '\.exe$', '_console.exe')
-          if (-not (Test-Path -LiteralPath $console)) { throw 'V archivu chybí konzolový Godot.' }
+          $console = Join-Path $directory "bin\$($name -replace '\.exe$', '_console.exe')"
+          # A cache hit is reused only when the expected binary is really there;
+          # anything else falls back to the download and checksum verification below.
+          if ($env:GODOT_CACHE_HIT -eq 'true' -and -not (Test-Path -LiteralPath $console)) {
+              Write-Output '::warning::Cache Godotu neobsahuje očekávanou binárku; stahuji znovu.'
+          }
+          if (-not (Test-Path -LiteralPath $console)) {
+              $archive = Join-Path $directory "$name.zip"
+              curl.exe --fail --silent --show-error --location --retry 3 --output $archive "https://github.com/godotengine/godot/releases/download/$($env:GODOT_VERSION)/$name.zip"
+              if ($LASTEXITCODE -ne 0) { throw 'Stažení Godotu selhalo.' }
+              if ((Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash -ne $env:GODOT_SHA512) { throw 'Godot: nesouhlasí SHA-512.' }
+              Expand-Archive -LiteralPath $archive -DestinationPath "$directory\bin" -Force
+              Remove-Item -LiteralPath $archive
+              if (-not (Test-Path -LiteralPath $console)) { throw 'V archivu chybí konzolový Godot.' }
+          }
           "GODOT_CONSOLE=$console" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Import projektu
