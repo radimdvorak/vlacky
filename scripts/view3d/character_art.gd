@@ -36,6 +36,9 @@ const HEAD_A := Vector3(0.0, 0.43, 0.0)
 const HEAD_A_RADIUS := Vector3(0.1175, 0.12, 0.1125)
 const HEAD_B := Vector3(0.0, 0.44, 0.0)
 const HEAD_B_RADIUS := Vector3(0.11, 0.11, 0.118)
+## C lifts the same head a little on a short neck, so a passenger's eyes clear a wagon side
+## about as far as O's (eyes at 0.451 m instead of B's 0.437 m; O has 0.455 m).
+const HEAD_C := Vector3(0.0, 0.454, 0.0)
 
 var view
 var _owner
@@ -51,7 +54,7 @@ func build(owner, model: Node3D, style: int, color: Color, lod: int, christmas: 
 		else: _person_a(model, color, christmas)
 	else:
 		var painted := style == 3
-		if lod == 2: _person_low(model, color, color.darkened(0.34), BOOT, HAIR_WARM, HEAD_B, HEAD_B_RADIUS, painted, christmas)
+		if lod == 2: _person_low(model, color, color.darkened(0.34), BOOT, HAIR_WARM, HEAD_C if painted else HEAD_B, HEAD_B_RADIUS, painted, christmas)
 		else: _person_b(model, color, christmas, painted)
 
 
@@ -124,6 +127,8 @@ func _person_b(model: Node3D, color: Color, christmas: bool, painted: bool) -> v
 	var big: int = 16 if near else 8
 	var limb: int = 10 if near else 5
 	var small: int = 6 if near else 4
+	var head: Vector3 = HEAD_C if painted else HEAD_B
+	var lift: float = head.y - HEAD_B.y
 	# Painted shading: a soft gradient from darker feet and waist to lighter shoulders.
 	var by_height := func(low: float, high: float, dark: float, bright: float) -> Callable:
 		return func(p: Vector3, base: Color) -> Color: return _shade(base, lerpf(dark, bright, clampf((p.y - low) / (high - low), 0.0, 1.0)))
@@ -142,6 +147,9 @@ func _person_b(model: Node3D, color: Color, christmas: bool, painted: bool) -> v
 	if painted and near: bands = [[-1.0, trousers], [0.15, TRIM], [0.165, color], [0.199, BELT], [0.212, color]]
 	_lathe(model, _banded(_coarse(tunic), bands), big, Transform3D.IDENTITY, _tunic_paint(color) if painted else Callable())
 	_lathe(model, _plain(_coarse([[0.316, 0.058, 0.07], [0.323, 0.068, 0.08], [0.333, 0.065, 0.077], [0.341, 0.05, 0.06]]), light), big)
+	if painted:
+		# A short neck in the chin's shadow fills the gap the lifted head leaves above the collar.
+		_lathe(model, _plain([[0.334, 0.036, 0.039], [head.y - HEAD_B_RADIUS.y + 0.012, 0.036, 0.039]], _shade(SKIN, 0.9)), limb)
 	for z in [-0.085, 0.085]:
 		var swing := 0.2 if z > 0.0 else 0.06
 		var arm := Transform3D(Basis.from_euler(Vector3(-signf(z) * 0.42, 0.0, swing)), Vector3(0.0, 0.3, z))
@@ -152,20 +160,20 @@ func _person_b(model: Node3D, color: Color, christmas: bool, painted: bool) -> v
 	# Head, ears and hair.
 	var head_paint := func(p: Vector3, base: Color) -> Color:
 		return _shade(base, 0.965 + 0.06 * (p.y + 0.5) - 0.06 * smoothstep(-0.28, -0.48, p.y))
-	_lathe(model, _plain(_ellipsoid(10 if near else 5, 0.0, 0.5, 0.5, 0.5), SKIN), big, _scaled(HEAD_B, HEAD_B_RADIUS * 2.0), head_paint if painted else Callable())
+	_lathe(model, _plain(_ellipsoid(10 if near else 5, 0.0, 0.5, 0.5, 0.5), SKIN), big, _scaled(head, HEAD_B_RADIUS * 2.0), head_paint if painted else Callable())
 	for z in [-0.117, 0.117]:
-		_ball(model, Vector3(-0.004, 0.435, z), Vector3(0.032, 0.048, 0.028), SKIN_SHADE, small, 4 if near else 2)
+		_ball(model, Vector3(-0.004, 0.435 + lift, z), Vector3(0.032, 0.048, 0.028), SKIN_SHADE, small, 4 if near else 2)
 	var hair_colour := func(v: float, _a: float) -> Color: return HAIR_WARM.darkened(0.14) if v > 1.0 else HAIR_WARM
 	if painted: hair_colour = _two_tone_hair
-	_hair_shell(model, HEAD_B + Vector3(-0.002, 0.0, 0.0), HEAD_B_RADIUS, 20 if near else 8, 6 if near else 2, _hairline_b, hair_colour)
+	_hair_shell(model, head + Vector3(-0.002, 0.0, 0.0), HEAD_B_RADIUS, 20 if near else 8, 6 if near else 2, _hairline_b, hair_colour)
 	if not christmas:
 		# A tuft on the crown, leaning back; the Christmas cap would hide it.
 		var tuft := [[0.0, 0.022, 0.018], [0.024, 0.014, 0.012], [0.046, 0.0, 0.0]]
-		_lathe(model, _plain(tuft, HAIR_WARM.lightened(0.1) if painted else HAIR_WARM), 6 if near else 4, Transform3D(Basis.from_euler(Vector3(0.25, 0.0, 0.95)), Vector3(-0.03, 0.54, 0.012)))
-		if near: _lathe(model, _plain(tuft, HAIR_WARM), 6, Transform3D(Basis.from_euler(Vector3(-0.35, 0.0, 1.15)).scaled_local(Vector3.ONE * 0.8), Vector3(-0.05, 0.535, -0.018)))
-	_face_b(model, painted)
+		_lathe(model, _plain(tuft, HAIR_WARM.lightened(0.1) if painted else HAIR_WARM), 6 if near else 4, Transform3D(Basis.from_euler(Vector3(0.25, 0.0, 0.95)), Vector3(-0.03, 0.54 + lift, 0.012)))
+		if near: _lathe(model, _plain(tuft, HAIR_WARM), 6, Transform3D(Basis.from_euler(Vector3(-0.35, 0.0, 1.15)).scaled_local(Vector3.ONE * 0.8), Vector3(-0.05, 0.535 + lift, -0.018)))
+	_face_b(model, painted, head)
 	if near: _clothes_b(model, color, light, painted)
-	if christmas: _christmas_cap(model, Vector3(-0.002, 0.488, 0.0), Vector2(0.119, 0.127))
+	if christmas: _christmas_cap(model, Vector3(-0.002, 0.488 + lift, 0.0), Vector2(0.119, 0.127))
 
 
 ## B: the fringe sweeps down towards one side with a few longer locks; the hair covers the
@@ -189,17 +197,18 @@ func _two_tone_hair(v: float, a: float) -> Color:
 
 ## B has bead eyes with a highlight, brows, a round nose and a smile. C paints flat oval eyes
 ## with a light highlight, pink cheeks and a thinner smile on the same face.
-func _face_b(model: Node3D, painted: bool) -> void:
+func _face_b(model: Node3D, painted: bool, head: Vector3) -> void:
 	var near := _lod == 0
+	var lift: float = head.y - HEAD_B.y
 	for z in [-0.04, 0.04]:
-		var eye: Array = _surface(HEAD_B, HEAD_B_RADIUS, 0.437, z, 0.0)
+		var eye: Array = _surface(head, HEAD_B_RADIUS, 0.437 + lift, z, 0.0)
 		if not near:
 			_ball(model, eye[0], Vector3(0.012, 0.026, 0.02), EYE_PAINT if painted else EYE, 4, 2)
 			continue
 		if painted:
 			_disc(model, eye[0] + eye[1] * 0.0022, eye[1], Vector3(0.036, 0.004, 0.026), EYE_PAINT, 12)
 			_disc(model, eye[0] + eye[1] * 0.0042 + Vector3(0.0, 0.008, 0.005), eye[1], Vector3(0.011, 0.003, 0.011), Color.WHITE, 8)
-			var cheek: Array = _surface(HEAD_B, HEAD_B_RADIUS, 0.41, signf(z) * 0.066, 0.0)
+			var cheek: Array = _surface(head, HEAD_B_RADIUS, 0.41 + lift, signf(z) * 0.066, 0.0)
 			_disc(model, cheek[0] + cheek[1] * 0.0012, cheek[1], Vector3(0.036, 0.003, 0.046), CHEEK, 12,
 				func(p: Vector3, _base: Color) -> Color: return CHEEK.lerp(SKIN, smoothstep(0.08, 0.5, Vector2(p.x, p.z).length())))
 		else:
@@ -208,13 +217,13 @@ func _face_b(model: Node3D, painted: bool) -> void:
 		var brow: Array = []
 		for t in [0.0, 0.5, 1.0]:
 			var bz: float = signf(z) * lerpf(0.024, 0.056, t)
-			brow.append(_surface(HEAD_B, HEAD_B_RADIUS, 0.469 + 0.005 * sin(PI * t) - 0.003 * t, bz, 0.0025)[0])
+			brow.append(_surface(head, HEAD_B_RADIUS, 0.469 + lift + 0.005 * sin(PI * t) - 0.003 * t, bz, 0.0025)[0])
 		_tube(model, brow, 0.0032 if painted else 0.0038, 4, HAIR_WARM.darkened(0.2))
 	if not near: return
-	var nose: Array = _surface(HEAD_B, HEAD_B_RADIUS, 0.418, 0.0, -0.006)
+	var nose: Array = _surface(head, HEAD_B_RADIUS, 0.418 + lift, 0.0, -0.006)
 	var nose_paint := func(p: Vector3, base: Color) -> Color: return base.lerp(CHEEK, 0.35 * smoothstep(0.1, 0.5, p.x))
 	_ball(model, nose[0], Vector3.ONE * 0.026, SKIN_SHADE, 8, 4, Basis.IDENTITY, nose_paint if painted else Callable())
-	_smile(model, HEAD_B, HEAD_B_RADIUS, 0.398, 0.03, 0.013, 0.0038 if painted else 0.0048, MOUTH)
+	_smile(model, head, HEAD_B_RADIUS, 0.398 + lift, 0.03, 0.013, 0.0038 if painted else 0.0048, MOUTH)
 
 
 ## B and C clothes details at LOD 0: rounded collar points, a chest pocket, buttons and a
@@ -226,8 +235,16 @@ func _clothes_b(model: Node3D, color: Color, light: Color, painted: bool) -> voi
 		var petal: Array = _surface(Vector3(0.0, 0.26, 0.0), Vector3(0.079, 0.075, 0.092), 0.313, z, 0.004)
 		_ball(model, petal[0], Vector3(0.008, 0.036, 0.042), light, 8, 4, _facing(petal[1] + Vector3(0.0, 0.5, 0.0), signf(z) * 0.35))
 	var pocket: Array = _surface(front, torso, 0.257, -0.046, 0.002)
-	_ball(model, pocket[0], Vector3(0.006, 0.038, 0.034), color.darkened(0.16), 8, 4, _facing(pocket[1]),
-		func(p: Vector3, base: Color) -> Color: return TRIM if painted and p.y > 0.3 else base)
+	if painted:
+		# C: only a shade darker than the clothes with a soft lighter rim and flap, so it never
+		# reads as a dark blot from afar, on light and dark clothes alike.
+		var rim := color.lightened(0.3)
+		_ball(model, pocket[0], Vector3(0.006, 0.038, 0.034), _shade(color, 0.94), 8, 4, _facing(pocket[1]),
+			func(p: Vector3, base: Color) -> Color:
+				if p.y > 0.3: return base.lerp(rim, 0.6)
+				return base.lerp(rim, 0.45 * smoothstep(0.3, 0.5, Vector2(p.y, p.z).length())))
+	else:
+		_ball(model, pocket[0], Vector3(0.006, 0.038, 0.034), color.darkened(0.16), 8, 4, _facing(pocket[1]))
 	var buckle: Array = _surface(Vector3(0.0, 0.205, 0.0), Vector3(0.094, 0.2, 0.108), 0.205, 0.0, 0.001)
 	_ball(model, buckle[0], Vector3(0.01, 0.019, 0.026), GOLD if painted else BUCKLE, 6, 3, _facing(buckle[1]))
 	if painted:

@@ -194,6 +194,17 @@ func character(kind: String, color: Color) -> Node3D:
 	return model
 
 
+## A person without camera LOD (`model_lod_enabled = false`): the shared LOD 0 template
+## (one mesh and one material per clothes colour) that never switches level.
+func still_person(color: Color) -> Node3D:
+	var model := Node3D.new()
+	view.payload_root.add_child(model)
+	var part := MeshInstance3D.new()
+	model.add_child(part)
+	_set_mesh(part, "person", color, 0)
+	return model
+
+
 func vehicle(kind: String, color: Color) -> Node3D:
 	for lod in 3: mesh(kind, color, lod)
 	var model := Node3D.new()

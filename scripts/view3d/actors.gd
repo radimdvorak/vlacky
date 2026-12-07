@@ -50,6 +50,8 @@ func road_vehicle(renderer, pose, lod := 0) -> Node3D:
 
 func payload(renderer, pose) -> Node3D:
 	view = renderer
+	# A person has one look with or without camera LOD: the shared nearest-level model.
+	if pose.kind == "person": return view.model_lod.still_person(pose.color)
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
 	if pose.kind == "crate":
@@ -71,13 +73,6 @@ func payload(renderer, pose) -> Node3D:
 			# The harvest peeks out of the crate, so it is readable in the 3D view.
 			view.box(model, Vector3(0.1, 0.1, 0.1), Vector3(0, 0.45, 0), Color("d4762e"))
 			view.box(model, Vector3(0.16, 0.04, 0.16), Vector3(0, 0.5, 0), Color("6f9a52"))
-		return model
-	if pose.kind == "person":
-		view.box(model, Vector3(0.2, 0.26, 0.24), Vector3(0, 0.22, 0), pose.color)
-		sphere(model, Vector3(0, 0.44, 0), Vector3.ONE * 0.23, Color("efc695"))
-		for z in [-0.065, 0.065]:
-			view.box(model, Vector3(0.13, 0.13, 0.075), Vector3(0.025, 0.065, z), Color("6e7770"))
-			if z != 0: sphere(model, Vector3(0.105, 0.46, z), Vector3.ONE * 0.022, Color("49504c"))
 		return model
 	if pose.kind == "snowman":
 		# The fallback look without LOD models: the same feet, proportions, scarf, cap and face as the character models.

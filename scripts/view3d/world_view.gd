@@ -2070,8 +2070,8 @@ func _sync_payloads() -> void:
 			# changes; static cargo and figures skip them on every other frame.
 			var style := pose.kind + pose.color.to_html()
 			if pose.kind in ["person", "rabbit", "snowman"]: style += ":lod" if lod_on else ":legacy"
-			if pose.kind == "person" and lod_on: style += ":art%d" % character_style
-			if christmas and pose.kind == "person" and lod_on: style += ":xmas"
+			if pose.kind == "person": style += ":art%d" % character_style
+			if christmas and pose.kind == "person": style += ":xmas"
 			if not pose.produce.is_empty(): style += ":" + pose.produce
 			if not pose.wish.is_empty(): style += ":wish" + pose.wish
 			if christmas and pose.kind == "crate": style += ":xmas"
@@ -2083,14 +2083,18 @@ func _sync_payloads() -> void:
 				var crate_look := "payload" if pose.produce.is_empty() else "payload_" + pose.produce
 				if not pose.wish.is_empty(): crate_look += "_wish_" + pose.wish
 				if christmas and pose.kind == "crate": crate_look += "_xmas"
-				payloads[pose.id] = model_lod.character(pose.kind, pose.color) if lod_on and pose.kind in ["person", "rabbit", "snowman"] else _shared_model(payload_root, crate_look, pose.kind, pose.color, func(color: Color):
-					var node_look := State.PayloadPose.new()
-					node_look.kind = pose.kind
-					node_look.color = color
-					node_look.produce = pose.produce
-					node_look.wish = pose.wish
-					node_look.christmas = christmas and pose.kind == "crate"
-					return actors.payload(self, node_look))
+				if pose.kind == "person" and not lod_on:
+					# Without camera LOD a person keeps the same look: the shared LOD 0 template.
+					payloads[pose.id] = model_lod.still_person(pose.color)
+				else:
+					payloads[pose.id] = model_lod.character(pose.kind, pose.color) if lod_on and pose.kind in ["person", "rabbit", "snowman"] else _shared_model(payload_root, crate_look, pose.kind, pose.color, func(color: Color):
+						var node_look := State.PayloadPose.new()
+						node_look.kind = pose.kind
+						node_look.color = color
+						node_look.produce = pose.produce
+						node_look.wish = pose.wish
+						node_look.christmas = christmas and pose.kind == "crate"
+						return actors.payload(self, node_look))
 				if not pose.wish.is_empty(): _add_wish_bubble(payloads[pose.id], pose.wish)
 				_payload_styles[pose.id] = style
 				_payload_owners[pose.id] = pose.owner_id

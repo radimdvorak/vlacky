@@ -4,6 +4,8 @@ extends SceneTree
 ##   godot --path . --script res://tools/character_art_capture.gd -- --out=C:/temp/character-art
 ## A fast geometry audit without rendering:
 ##   godot --path . --headless --script res://tools/character_art_capture.gd -- --measure
+## `--styles=3` limits the run to some styles, `--tag=before` prefixes the file names, so the
+## same shots can be repeated before and after a change of the person model.
 ## The same summer light, camera framing and clothes colours are used for every style.
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
@@ -14,6 +16,8 @@ const SHIRT := Color("cf825b")
 const CAPTURE_STYLE_NAMES := ["O", "A", "B", "C"]
 
 var _out := ""
+var _styles: Array = [0, 1, 2, 3]
+var _tag := ""
 var _viewport: SubViewport
 var _view
 var _world
@@ -39,6 +43,10 @@ func _initialize() -> void:
 func _run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="): _out = arg.trim_prefix("--out=")
+		if arg.begins_with("--tag="): _tag = arg.trim_prefix("--tag=") + "-"
+		if arg.begins_with("--styles="):
+			_styles = []
+			for part in arg.trim_prefix("--styles=").split(","): _styles.append(int(part))
 	if "--measure" in OS.get_cmdline_user_args():
 		await _measure()
 		quit()
@@ -90,8 +98,12 @@ func _capture() -> void:
 	_build_world()
 	await _make_view()
 	await process_frame
-	for style in [0, 1, 2, 3]:
+	for style in _styles:
 		await _capture_style(style)
+	for style in _styles:
+		await _capture_without_lod(style)
+	for style in _styles:
+		await _capture_seasons(style)
 	_print_summary()
 
 
@@ -243,9 +255,13 @@ func _capture_style(style: int) -> void:
 	# Platform group, from a little above the track so the waiting people read clearly.
 	var group := _centre(_group_ids, 0.3)
 	await _shoot(tag, "platform-group", group + Vector3(1.7, 1.1, 2.6), group + Vector3(0, 0.02, 0))
+	# The same group from about 3.5 m, the far end of LOD 0, where small details turn to dots.
+	await _shoot(tag, "group-far", group + Vector3(3.3, 0.9, 0.6), group + Vector3(0, 0.05, 0))
 	# Passengers in the wagons: look into the middle car from its open side.
 	var wagon := _centre(_wagon_ids, 0.0)
 	await _shoot(tag, "wagon", wagon + Vector3(0.8, 0.62, 1.25), wagon + Vector3(0, 0.15, 0))
+	await _shoot(tag, "wagon-side", wagon + Vector3(0.0, 0.42, 1.6), wagon + Vector3(0, 0.3, 0))
+	_print_wagon(style)
 	# People walking on the footpath.
 	var walk := _centre(_walk_ids, 0.3)
 	await _shoot(tag, "walkway", walk + Vector3(1.3, 0.7, 2.0), walk)
@@ -265,6 +281,14 @@ func _capture_style(style: int) -> void:
 		if _view.models.has(row[1]):
 			var body: Vector3 = (_view.models[row[1]] as Node3D).global_position
 			await _shoot(tag, row[0], body + row[3], _centre(row[2], 0.25))
+			# Roof underside: the bus roof box (0.95 - 0.05) and the car roof box of the detail
+			# model (0.78 - 0.0375, part scale 0.4 on a 0.02 lift).
+			var roof: float = body.y + (0.9 if row[0] == "bus" else 0.02 + 0.4 * 0.7425)
+			for id in row[2]:
+				var seated: Node3D = _view.payloads.get(id)
+				if seated == null: continue
+				var top: float = (seated.global_transform * (seated.get_child(0) as MeshInstance3D).mesh.get_aabb()).end.y
+				print("ROOF style=%d vehicle=%s head_top=%.3f roof_underside=%.3f clearance=%.3f" % [style, row[0], top, roof, roof - top])
 	if not _boat_ids.is_empty():
 		# The view reads only boats visible in the 2D tree; the capture hides the 2D world
 		# elsewhere, so it is shown for this one shot (the saved image is the 3D viewport).
@@ -294,6 +318,79 @@ func _capture_style(style: int) -> void:
 	var primitives := Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
 	print("SCENE style=%d draw_calls=%d primitives=%d" % [style, int(draws), int(primitives)])
 	await _save(tag, "measure")
+
+
+## How much of a passenger shows above the side wall of its wagon: the wall top (from the
+## far wagon level, which has no posts), the head top and the eye height, all in metres
+## above the wagon floor (the passenger's feet).
+func _print_wagon(style: int) -> void:
+	var eye := 0.455 if style < 2 else _eye_height()
+	for id in _wagon_ids:
+		var person: Node3D = _view.payloads.get(id)
+		if person == null: continue
+		var owner_id: int = _view._payload_owners.get(id, 0)
+		var wagon: Node3D = _view.models.get(owner_id)
+		if wagon == null: continue
+		var part: MeshInstance3D = wagon.get_child(0)
+		var wall: float = (wagon.global_transform * part.transform * _view.model_lod.mesh("wagon", wagon.get_meta("lod_color"), 2).mesh.get_aabb()).end.y
+		var feet: float = person.global_position.y
+		var top: float = feet + (person.get_child(0) as MeshInstance3D).mesh.get_aabb().end.y
+		print("WAGON style=%d wall_above_feet=%.3f head_top=%.3f eye=%.3f head_above_wall=%.3f eye_above_wall=%.3f" % [style, wall - feet, top - feet, eye, top - wall, feet + eye - wall])
+		return
+
+
+## The painted eye centre of the current person model, from its LOD 0 template (style C):
+## the darkest vertices of the face.
+func _eye_height() -> float:
+	var arrays: Array = _view.model_lod.mesh("person", SHIRT, 0).mesh.surface_get_arrays(0)
+	var total := 0.0
+	var count := 0
+	for i in arrays[Mesh.ARRAY_VERTEX].size():
+		var point: Vector3 = arrays[Mesh.ARRAY_VERTEX][i]
+		if point.y > 0.38 and point.x > 0.05 and (arrays[Mesh.ARRAY_COLOR][i] as Color).is_equal_approx(Color("3a2c27")) or (arrays[Mesh.ARRAY_COLOR][i] as Color).is_equal_approx(Color("39494d")):
+			total += point.y
+			count += 1
+	return total / maxi(1, count)
+
+
+## The view without camera LOD (`model_lod_enabled = false`): the close-up and the group.
+func _capture_without_lod(style: int) -> void:
+	var tag: String = CAPTURE_STYLE_NAMES[style]
+	_view.options.character_style = style
+	_view.model_lod_enabled = false
+	await _view.rebuild(_world.world_state)
+	_view.christmas = false
+	_view.sync()
+	await _frame()
+	var subject: Node3D = _view.payloads.get(_detail_id)
+	if subject != null:
+		var base: Vector3 = subject.global_position
+		await _shoot(tag, "nolod-front", base + Vector3(0.66, 0.38, 0.66), base + Vector3(0, 0.29, 0))
+	var group := _centre(_group_ids, 0.3)
+	await _shoot(tag, "nolod-group", group + Vector3(1.7, 1.1, 2.6), group + Vector3(0, 0.02, 0))
+	var person: Node3D = _view.payloads.get(_detail_id)
+	if person != null:
+		var parts := person.find_children("*", "MeshInstance3D", true, false)
+		print("NOLOD style=%d meshes=%d" % [style, parts.size()])
+	_view.model_lod_enabled = true
+	await _view.rebuild(_world.world_state)
+	_view.sync()
+
+
+## One three-quarter frame of the close-up figure and its neighbours in every season.
+func _capture_seasons(style: int) -> void:
+	var tag: String = CAPTURE_STYLE_NAMES[style]
+	_view.options.character_style = style
+	for season in ["winter", "spring", "summer", "autumn"]:
+		_world._set_season(season)
+		await _view.rebuild(_world.world_state)
+		_view.christmas = false
+		_view.sync()
+		var walk := _centre(_walk_ids, 0.3)
+		await _shoot(tag, "season-" + season, walk + Vector3(1.3, 0.7, 2.0), walk)
+	_world._set_season("summer")
+	await _view.rebuild(_world.world_state)
+	_view.sync()
 
 
 func _stage_lods(style: int) -> void:
@@ -356,12 +453,12 @@ func _frame() -> void:
 
 func _save(tag: String, name: String) -> void:
 	await _frame()
-	_viewport.get_texture().get_image().save_png(_out.path_join("%s-%s.png" % [name, tag]))
+	_viewport.get_texture().get_image().save_png(_out.path_join("%s%s-%s.png" % [_tag, name, tag]))
 
 
 func _print_summary() -> void:
 	print("CAPTURE done: styles=O,A,B,C shots=detail-front,detail-three-quarter,detail-back,platform-group,wagon,walkway,figure-eye,bus,car,boat,lod-compare,christmas-cap,measure")
-	for style in [0, 1, 2, 3]:
+	for style in _styles:
 		_view.options.character_style = style
 		for lod in 3:
 			for cap in [false, true]:
