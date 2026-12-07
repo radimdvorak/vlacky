@@ -1,6 +1,7 @@
 extends Node
 const Experiment := preload("res://experiments/view3d/experiment.gd")
 const Comparison := preload("res://experiments/view3d/comparison.gd")
+const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 var panel := PanelContainer.new()
 var status := Label.new()
 var buttons: Dictionary = {}
@@ -436,10 +437,11 @@ func start(action: String) -> void:
 			busy = false
 			panel.show()
 			return
-		preload("res://scripts/view3d/scenery.gd").far_thin = 0.7 if action == "play_world_thin" else 0.0
 		var viewing := Experiment.new()
 		viewing.diagnostic_experiment = true
 		viewing.render_profile = ""
+		viewing.render_options = RenderOptions.gameplay()
+		viewing.render_options.far_thin = 0.7 if action == "play_world_thin" else 0.0
 		viewing.initial_snapshot = loaded.data
 		get_tree().root.add_child(viewing)
 		print("VIEW3D_PLAY world ", action)

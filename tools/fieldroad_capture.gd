@@ -77,8 +77,8 @@ func _run() -> void:
 	var views := [["field_near", field, 6.0, 0.5], ["field_mid", field, 12.0, 0.5], ["road_forest", forest_road, 9.0, 0.7], ["junction", junction, 9.0, 0.4], ["crossing", crossing, 9.0, 0.4], ["overview", field, 26.0, 0.35]]
 	var configs := [["orig", 0, 0], ["A", 1, 1], ["B", 2, 2]]
 	for config in configs:
-		Scenery.field_style = config[1]
-		View.road_style = config[2]
+		view.options.field_style = config[1]
+		view.options.road_style = config[2]
 		for key in ["fieldtile"]: view.scenery._meshes.erase(key)
 		view.rebuild(world.world_state)
 		await create_timer(1.5).timeout

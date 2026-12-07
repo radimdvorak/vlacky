@@ -57,7 +57,7 @@ func _run() -> void:
 	for i in experiment._catalog.size():
 		if experiment._catalog[i].kind == "car" and car_index < 0: car_index = i
 	for style in [0, 1, 2, 3]:
-		Scenery.meadow_style = style
+		view.options.meadow_style = style
 		for key in ["wash1", "wash2", "wash3"]: view.scenery._meshes.erase(key)
 		view.rebuild(world.world_state)
 		await create_timer(1.5).timeout

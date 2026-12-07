@@ -3,7 +3,9 @@ extends Node
 const Main := preload("res://scripts/main.gd")
 const Fixtures := preload("res://experiments/view3d/fixtures.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
+const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 var render_profile := "tablet" if OS.get_name() == "Android" else "original"
+var render_options: RefCounted = null
 var manual_simulation := false
 var fixture_name := ""
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
@@ -56,7 +58,10 @@ func _ready() -> void:
 	state = world.world_state
 	controller = ViewMode.new(world)
 	controller.overlay_layer = 90
-	controller.render_profile = render_profile
+	if render_options != null:
+		controller.render_options = render_options.copy()
+	else:
+		controller.render_profile = render_profile
 	controller.synchronous_preparation = true
 	controller.allow_paused_navigation = true
 	controller.show_game_toolbar = false

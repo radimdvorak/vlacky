@@ -13,6 +13,7 @@ const Boat := preload("res://scripts/boat.gd")
 const BoatPreview := preload("res://experiments/view3d/boats_preview.gd")
 const StreamBoatFixture := preload("res://experiments/view3d/stream_boat_fixture.gd")
 const SmokeVariants := preload("res://scripts/smoke_variants.gd")
+const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 
 @onready var root: Window = get_tree().root
 var profile := "original"
@@ -180,12 +181,14 @@ func _ready() -> void:
 	RenderingServer.frame_pre_draw.connect(func(): _pre_draw_usec = Time.get_ticks_usec())
 
 func spawn(snapshot: Dictionary, keep_fixed := false):
-	Scenery.grove_chunk_cells = 16  # A case may change it afterwards; every world starts with the usual batches.
-	ModelLOD.hlod_style = 1
-	ModelLOD.hlod_distance = hlod_distance if hlod_groves else 0.0  # The far-forest cases set their own value after spawning.
-	if landscape_cost_cases or plain_groves: Scenery.far_thin = 0.0  # Thinning only where a case asks for it.
+	var opts := RenderOptions.from_profile(profile)
+	opts.grove_chunk_cells = 16  # A case may change it afterwards; every world starts with the usual batches.
+	opts.hlod_style = 1
+	opts.hlod_distance = hlod_distance if hlod_groves else 0.0  # The far-forest cases set their own value after spawning.
+	if landscape_cost_cases or plain_groves: opts.far_thin = 0.0  # Thinning only where a case asks for it.
 	var experiment := Experiment.new()
 	experiment.render_profile = profile
+	experiment.render_options = opts
 	experiment.manual_simulation = true
 	experiment.fixture_name = fixture
 	experiment.initial_snapshot = snapshot
@@ -247,18 +250,11 @@ func dispose(experiment) -> void:
 	await get_tree().process_frame
 	await get_tree().create_timer(0.1).timeout
 
-## Runs one comparison and always restores the static LOD knobs shared by the
-## whole process, also when a profile returns early (spawn failure, log limit or
-## a measured traffic check). close_tune and scene_breakdown must never leak
-## their setup into another profile in the same process.
+## Runs one comparison; per-view `RenderOptions` isolates LOD and scenery knobs per experiment.
 func run() -> Dictionary:
 	Probe.enabled = false
-	var statics := _close_tune_statics() if close_tune_cases or scene_breakdown_cases else {}
 	var report = await _run_inner()
 	Probe.enabled = false
-	if not statics.is_empty():
-		_restore_close_tune(statics)
-		_check_close_tune_statics(statics)
 	return report if report is Dictionary else {}
 
 
@@ -952,14 +948,14 @@ func _run_inner() -> Dictionary:
 				experiment.view.model_lod.update(height, false)
 		if far_cases:
 			var variant: String = config.variant
-			Scenery.far_thin = 0.7 if variant in ["thin70", "hlod_thin", "trees"] else 0.0
+			experiment.view.options.far_thin = 0.7 if variant in ["thin70", "hlod_thin", "trees"] else 0.0
 			var canopy := variant.begins_with("hlod") or variant == "trees"
-			ModelLOD.hlod_distance = hlod_distance if canopy else 0.0
-			ModelLOD.hlod_style = 1 if variant == "trees" else 0
+			experiment.view.options.hlod_distance = hlod_distance if canopy else 0.0
+			experiment.view.options.hlod_style = 1 if variant == "trees" else 0
 			# A different key every time, so each variant's rebuild is a full (cold) one and the
 			# preparation costs are comparable; 0.0001 steps change no tree.
 			rebuild_count += 1
-			Scenery.hlod_drop = 0.7 + 0.0001 * rebuild_count
+			experiment.view.options.hlod_drop = 0.7 + 0.0001 * rebuild_count
 			var rebuild_started := Time.get_ticks_usec()
 			await experiment.view.rebuild(world.world_state)
 			rebuild_ms = (Time.get_ticks_usec() - rebuild_started) / 1000.0
@@ -970,14 +966,14 @@ func _run_inner() -> Dictionary:
 			while experiment.view.model_lod._cursor != 0:
 				experiment.view.model_lod.update(height, false)
 		if landscape_cost_cases and config.variant.begins_with("thin_"):
-			Scenery.far_thin = float(config.variant.trim_prefix("thin_")) / 100.0
+			experiment.view.options.far_thin = float(config.variant.trim_prefix("thin_")) / 100.0
 			await experiment.view.rebuild(world.world_state)
 			experiment.controller._update_camera(0.0)
 			experiment.view.model_lod.update(root.get_visible_rect().size.y, true)
 		elif landscape_cost_cases and (config.variant in ["freeze_lod", "chunks_32", "chunks_64", "unlit_far", "vertex_far", "lambert_far", "noshadow_far"] or config.variant.begins_with("density_")):
 			# Cost of the periodic level-of-detail update, and of larger grove batches.
 			if config.variant.begins_with("chunks_"):
-				Scenery.grove_chunk_cells = int(config.variant.trim_prefix("chunks_"))
+				experiment.view.options.grove_chunk_cells = int(config.variant.trim_prefix("chunks_"))
 				await experiment.view.rebuild(world.world_state)
 			experiment.controller._update_camera(0.0)
 			experiment.view.model_lod.update(root.get_visible_rect().size.y, true)
@@ -1006,21 +1002,21 @@ func _run_inner() -> Dictionary:
 			experiment.controller._refresh_factor()
 			if trunk_cost_cases:
 				var style_number := int(config.variant.get_slice("_", 1))
-				var previous_shore_style := Scenery.lake_style
+				var previous_shore_style: int = experiment.view.options.lake_style
 				match scenery_cost_kind:
-					"trunk": Scenery.trunk_style = style_number
-					"meadow": Scenery.meadow_style = style_number
-					"shore": Scenery.lake_style = style_number
+					"trunk": experiment.view.options.trunk_style = style_number
+					"meadow": experiment.view.options.meadow_style = style_number
+					"shore": experiment.view.options.lake_style = style_number
 					"fieldroad":
-						Scenery.field_style = style_number
-						WorldView.road_style = style_number
+						experiment.view.options.field_style = style_number
+						experiment.view.options.road_style = style_number
 				if scenery_cost_kind != "shore":
 					for key in ["trunk", "trunk1", "trunk2", "wash1", "wash2", "wash3", "fieldtile"]: experiment.view.scenery._meshes.erase(key)
 				await experiment.view.rebuild(world.world_state)
-				Scenery.lake_style = previous_shore_style
+				experiment.view.options.lake_style = previous_shore_style
 				hidden_nodes = 1
 			elif lod_cost_cases:
-				ModelLOD.silhouette = {"lod_orig": 0.0, "lod_half": 0.5, "lod_full": 1.0}[config.variant]
+				experiment.view.options.silhouette = {"lod_orig": 0.0, "lod_half": 0.5, "lod_full": 1.0}[config.variant]
 				experiment.view.model_lod.templates.clear()
 				await experiment.view.rebuild(world.world_state)
 				hidden_nodes = 1
@@ -1272,8 +1268,8 @@ func _run_inner() -> Dictionary:
 			result.hlod_parts_ms = experiment.view.scenery.hlod_far_parts_ms
 			result.rebuild_ms = rebuild_ms
 			result.hlod_switches = experiment.view.model_lod.hlod_switches
-			result.hlod_distance = ModelLOD.hlod_distance
-			result.far_thin = Scenery.far_thin
+			result.hlod_distance = experiment.view.options.hlod_distance
+			result.far_thin = experiment.view.options.far_thin
 			# Density and frame times around the switches: the zoom runs cross the limit.
 			result.lod_changes = experiment.view.model_lod.changes - lod_changes_case
 			var switch_ms: Array = []
@@ -1311,8 +1307,8 @@ func _run_inner() -> Dictionary:
 			result.windows = _guard_windows(samples, case[0], case_seconds)
 		if close_tune_cases:
 			result.variant = config.variant
-			result.hlod_distance = ModelLOD.hlod_distance
-			result.far_thin_distance = ModelLOD.far_thin_distance
+			result.hlod_distance = experiment.view.options.hlod_distance
+			result.far_thin_distance = experiment.view.options.far_thin_distance
 			result.detail_range = experiment.view.detail_range
 			result.adaptive_detail_range = experiment.view.adaptive_detail_range
 			result.guard = [experiment.controller.frame_guard.level, experiment.controller.frame_guard.changes]
@@ -1726,7 +1722,7 @@ func _apply_gpu_variant(experiment, variant: String) -> int:
 		"fog_nodetail":
 			return _hide_render_cost_group(experiment, "no_grass")
 		"disc_vertex", "disc_unshaded", "box_vertex":
-			var mesh: Mesh = view.scenery._mesh(Scenery._meadow_kind() if variant.begins_with("disc") else "box")
+			var mesh: Mesh = view.scenery._mesh(Scenery._meadow_kind(view.options.meadow_style) if variant.begins_with("disc") else "box")
 			var material: StandardMaterial3D = (mesh.surface_get_material(0) if mesh is ArrayMesh else mesh.material).duplicate()
 			if variant == "disc_unshaded": material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			else:
@@ -1773,7 +1769,7 @@ func _hide_render_cost_group(experiment, variant: String) -> int:
 	var view = experiment.view
 	var kinds: Array = []
 	match variant:
-		"no_wash": kinds = [Scenery._meadow_kind()]  # The meadow's own mesh; the contact discs under trees keep theirs.
+		"no_wash": kinds = [Scenery._meadow_kind(view.options.meadow_style)]  # The meadow's own mesh; the contact discs under trees keep theirs.
 		"no_grass": kinds = ["tuft", "bloom"]
 		"no_trees": kinds = ["crown", "trunk", "cone", "ball", "shrub", "blob"]
 		"no_crown": kinds = ["crown"]
@@ -1867,16 +1863,16 @@ func _run_forest_hlod_prepare() -> Dictionary:
 		var variants := prepare_variants.duplicate()
 		if round == 1: variants.reverse()
 		for variant in variants:
-			Scenery.far_thin = 0.7
-			ModelLOD.hlod_style = 1
+			view.options.far_thin = 0.7
+			view.options.hlod_style = 1
 			if painted_pair:
-				ModelLOD.hlod_distance = 55.0
-				ModelLOD.far_thin_distance = 36.0
+				view.options.hlod_distance = 55.0
+				view.options.far_thin_distance = 36.0
 				view.painted_shadows = variant == "painted"
 				view.shadows_in_landscape = landscape_shadows if variant != "painted" else false
 				view.fake_shadows = fake_shadows or variant == "painted"
 			else:
-				ModelLOD.hlod_distance = hlod_distance if variant == "trees" else 0.0
+				view.options.hlod_distance = hlod_distance if variant == "trees" else 0.0
 			await get_tree().process_frame
 			# Cold: no region cache, so every chunk (and every shadow mask) is built again.
 			view.scenery._chunk_cache.clear()
@@ -2051,42 +2047,6 @@ func _picture_colors(viewport: Viewport) -> int:
 	return seen.size()
 
 
-## Values that close_tune changes; the profile restores them before it returns.
-func _close_tune_statics() -> Dictionary:
-	return {
-		"hlod_distance": ModelLOD.hlod_distance,
-		"far_thin_distance": ModelLOD.far_thin_distance,
-		"hlod_style": ModelLOD.hlod_style,
-		"silhouette": ModelLOD.silhouette,
-		"far_thin": Scenery.far_thin,
-		"grove_chunk_cells": Scenery.grove_chunk_cells,
-		"hlod_drop": Scenery.hlod_drop,
-	}
-
-
-func _restore_close_tune(values: Dictionary) -> void:
-	if values.is_empty(): return
-	ModelLOD.hlod_distance = values.hlod_distance
-	ModelLOD.far_thin_distance = values.far_thin_distance
-	ModelLOD.hlod_style = values.hlod_style
-	ModelLOD.silhouette = values.silhouette
-	Scenery.far_thin = values.far_thin
-	Scenery.grove_chunk_cells = values.grove_chunk_cells
-	Scenery.hlod_drop = values.hlod_drop
-
-
-func _check_close_tune_statics(values: Dictionary) -> void:
-	if values.is_empty(): return
-	if not is_equal_approx(ModelLOD.hlod_distance, values.hlod_distance) \
-			or not is_equal_approx(ModelLOD.far_thin_distance, values.far_thin_distance) \
-			or ModelLOD.hlod_style != values.hlod_style \
-			or not is_equal_approx(ModelLOD.silhouette, values.silhouette) \
-			or not is_equal_approx(Scenery.far_thin, values.far_thin) \
-			or Scenery.grove_chunk_cells != values.grove_chunk_cells \
-			or not is_equal_approx(Scenery.hlod_drop, values.hlod_drop):
-		push_error("close_tune did not restore the static LOD values")
-
-
 ## One close_tune variant: pull the far-canopy switch and the thinning limit
 ## closer. Returns to the built-in defaults in `base`.
 func _apply_close_tune(experiment, variant: String) -> void:
@@ -2101,10 +2061,10 @@ func _apply_close_tune(experiment, variant: String) -> void:
 			thin_distance = 24.0
 		"thin28":
 			thin_distance = 28.0
-	ModelLOD.hlod_distance = switch_distance
-	ModelLOD.far_thin_distance = thin_distance
-	ModelLOD.hlod_style = 1
-	Scenery.far_thin = 0.7
+	experiment.view.options.hlod_distance = switch_distance
+	experiment.view.options.far_thin_distance = thin_distance
+	experiment.view.options.hlod_style = 1
+	experiment.view.options.far_thin = 0.7
 	if variant in ["landscape_lite", "lite_hlod42"]:
 		experiment.view.shadows_in_landscape = false
 		experiment.view.fake_shadows = true
@@ -2346,7 +2306,7 @@ class BoatChase extends Node:
 	func _process(_delta: float) -> void:
 		if view == null or boat == null or not is_instance_valid(boat): return
 		var frame := Transform3D(Basis(Vector3.UP, -boat.rotation),
-			WorldView.point(boat.position, Scenery.water_layer_heights[2]))
+			WorldView.point(boat.position, view.options.water_layer_heights[2]))
 		# Directly behind and above the hull, looking a little ahead of it, so
 		# the whole boat and the wake behind it stay in the picture.
 		view.camera.near = 0.04

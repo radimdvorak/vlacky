@@ -52,7 +52,7 @@ func _run() -> void:
 	var wide := maxf(plate.size.x, plate.size.y) * Experiment.View.SCALE * 0.48
 	var height := root.get_visible_rect().size.y
 	for thin in [0.0, 0.7]:
-		Scenery.far_thin = thin
+		view.options.far_thin = thin
 		view.rebuild(world.world_state)
 		await create_timer(2.0).timeout
 		experiment.set_mode(1)

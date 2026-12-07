@@ -9,6 +9,7 @@ const State := preload("res://scripts/world_state.gd")
 const Scenery := preload("res://scripts/view3d/scenery.gd")
 const RailsideBlockers := preload("res://scripts/railside_blockers.gd")
 const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
+const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 
 var _world: Main
 var _failures := 0
@@ -350,6 +351,7 @@ func _run() -> void:
 	await preload("res://tests/walkway_crossing_view_checks.gd").run(self)
 	await preload("res://tests/christmas_view_checks.gd").run(self)
 	await preload("res://tests/smoke_variants_checks.gd").run(self)
+	await _render_options_checks()
 	await _finish()
 
 
@@ -375,6 +377,7 @@ func _crossing_gate_checks() -> void:
 	track.finalize()
 	_world._track_layer.add_child(track)
 	_world._tracks.append(track)
+	_world._network.refresh()
 	var roads: Array[PackedVector2Array] = []
 	for i in 2:
 		var at := center + rail * (i * 400 - 200)
@@ -1567,6 +1570,147 @@ func _shared_constant_checks() -> void:
 	var weather := preload("res://scripts/weather.gd")
 	_check(weather.CLOUDY_KINDS == ["rain", "snow", "fog"] and not weather.is_cloudy("clear") and weather.is_cloudy("rain") and weather.is_cloudy("snow") and weather.is_cloudy("fog") and not weather.is_cloudy(""),
 		"Rain, snow and fog count as cloudy weather, clear sky does not")
+
+
+func _render_options_checks() -> void:
+	# Profile parity: real gameplay vs. legacy diagnostic "tablet" and other diagnostic profiles.
+	var gp := RenderOptions.gameplay()
+	var empty_gp := RenderOptions.from_profile("")
+	var named_gp := RenderOptions.from_profile(RenderOptions.PROFILE_GAMEPLAY)
+	_check(gp.is_gameplay() and empty_gp.is_gameplay() and named_gp.is_gameplay()
+		and gp.profile == RenderOptions.PROFILE_GAMEPLAY
+		and gp.uses_model_lod() and empty_gp.uses_model_lod() and named_gp.uses_model_lod()
+		and gp.allows_shadows() and is_zero_approx(gp.scale_cap()) and gp.msaa_override() == -1
+		and gp.uses_compact_shadows("Android") and not gp.uses_compact_shadows("Windows")
+		and gp.uses_painted_ground("Android", "Adreno (TM) 610")
+		and gp.uses_painted_ground("Android", "PowerVR B-Series BXM-8-256")
+		and not gp.uses_painted_ground("Windows", "Adreno (TM) 610"),
+		"RenderOptions.gameplay() and from_profile('')/('gameplay') enable real gameplay LOD, Android compact shadows and measured painted ground masks")
+
+	var tablet := RenderOptions.diagnostic(RenderOptions.PROFILE_LEGACY_TABLET)
+	var tablet_from := RenderOptions.from_profile("tablet")
+	_check(not tablet.is_gameplay() and not tablet_from.is_gameplay()
+		and tablet.profile == RenderOptions.PROFILE_LEGACY_TABLET
+		and not tablet.uses_model_lod() and not tablet_from.uses_model_lod()
+		and not tablet.uses_painted_ground("Android", "Adreno (TM) 610")
+		and tablet.uses_compact_shadows("Windows") and tablet.uses_compact_shadows("Android")
+		and tablet.allows_shadows() and is_zero_approx(tablet.scale_cap()) and tablet.msaa_override() == -1,
+		"Historical diagnostic 'tablet' profile preserves no-LOD, no-painted-ground and forced compact shadows distinct from gameplay")
+
+	var orig := RenderOptions.diagnostic("original")
+	_check(not orig.is_gameplay() and not orig.uses_model_lod()
+		and not orig.uses_painted_ground("Android", "Adreno (TM) 610")
+		and not orig.uses_compact_shadows("Android")
+		and orig.allows_shadows() and is_zero_approx(orig.scale_cap()) and orig.msaa_override() == Viewport.MSAA_2X,
+		"Diagnostic 'original' profile keeps 2x MSAA, shadows and no ModelLOD")
+
+	var no_msaa := RenderOptions.diagnostic("no_msaa")
+	var no_shadows := RenderOptions.diagnostic("no_shadows")
+	var balanced := RenderOptions.diagnostic("balanced")
+	_check(not no_msaa.is_gameplay() and no_msaa.allows_shadows() and is_zero_approx(no_msaa.scale_cap()) and no_msaa.msaa_override() == Viewport.MSAA_DISABLED
+		and not no_shadows.is_gameplay() and not no_shadows.allows_shadows() and is_zero_approx(no_shadows.scale_cap()) and no_shadows.msaa_override() == Viewport.MSAA_DISABLED
+		and not balanced.is_gameplay() and not balanced.allows_shadows() and is_equal_approx(balanced.scale_cap(), 0.5) and balanced.msaa_override() == Viewport.MSAA_DISABLED,
+		"Diagnostic profiles no_msaa, no_shadows and balanced preserve their shadow, MSAA and scale-cap policies")
+
+	# Two WorldView instances (created before and after mutating view_a) stay isolated.
+	_world = await TestSupport.fresh_world(self, _world, false, true)
+	var track := Main.Track.new()
+	track.add_point(Vector2(200, 360))
+	track.add_point(Vector2(900, 360))
+	track.finalize()
+	_world._track_layer.add_child(track)
+	_world._tracks.append(track)
+	_world._network.refresh()
+	_world._roads.replace([PackedVector2Array([Vector2(200, 520), Vector2(900, 520)])])
+	for x in range(10, 14):
+		for y in range(4, 8):
+			_world.world_state.landscape_cells[Vector2i(x, y)] = "forest"
+	_world.set_calendar_month(12)
+	_world._set_season("winter")
+	_world._set_christmas(true)
+	_world._select_tool(Main.Toolbar.Action.STATION)
+	_world._begin_station_placement(Vector2(500, 360))
+	_world._finish_station_placement()
+
+	var view_b_before := WorldView.new()
+	var view_a := WorldView.new()
+	view_a.options.hlod_style = 0
+	view_a.options.far_thin = 0.0
+	view_a.options.road_style = 2
+	view_a.options.gravel_style = 0
+	view_a.options.meadow_style = 0
+	view_a.options.silhouette = 0.0
+	view_a.options.water_layer_heights[2] = 0.05
+	var view_b_after := WorldView.new()
+
+	for candidate in [view_b_before, view_b_after]:
+		_check(candidate.options.hlod_style == RenderOptions.DEFAULT_HLOD_STYLE
+			and is_equal_approx(candidate.options.far_thin, RenderOptions.DEFAULT_FAR_THIN)
+			and candidate.options.road_style == RenderOptions.DEFAULT_ROAD_STYLE
+			and candidate.options.gravel_style == RenderOptions.DEFAULT_GRAVEL_STYLE
+			and candidate.options.meadow_style == RenderOptions.DEFAULT_MEADOW_STYLE
+			and is_equal_approx(candidate.options.silhouette, RenderOptions.DEFAULT_SILHOUETTE)
+			and candidate.options.water_layer_heights == RenderOptions.DEFAULT_WATER_LAYER_HEIGHTS,
+			"Mutating view_a.options leaves WorldView instances created before and after untouched")
+
+	view_a.model_lod_enabled = true
+	view_b_after.model_lod_enabled = true
+	_world.add_child(view_a)
+	_world.add_child(view_b_after)
+	_world._set_evening(false)
+	await view_b_after.rebuild(_world.world_state)
+	view_b_after.sync()
+	_world._set_evening(true)
+	await view_a.rebuild(_world.world_state)
+	view_a.sync()
+
+	var width_a: float = view_a.model_lod.mesh("tree", Color.WHITE, 2).mesh.get_aabb().size.x
+	var width_b: float = view_b_after.model_lod.mesh("tree", Color.WHITE, 2).mesh.get_aabb().size.x
+	_check(view_a._ballast_style == 0 and view_b_after._ballast_style == 1
+		and view_a.scenery._meshes.has("flatdisc") and not view_a.scenery._meshes.has("wash2")
+		and view_b_after.scenery._meshes.has("wash2")
+		and width_b > width_a + 0.1,
+		"Two WorldView instances build isolated ballast materials, meadow meshes and LOD tree silhouettes")
+	_check(not view_a.needs_build(_world.world_state) and not view_b_after.needs_build(_world.world_state),
+		"Both isolated views match their built signatures")
+	view_a.options.road_style = 0
+	_check(view_a.needs_build(_world.world_state) and not view_b_after.needs_build(_world.world_state),
+		"Changing view_a.options invalidates only view_a's rebuild signature")
+
+	var christmas_checks := preload("res://tests/christmas_view_checks.gd")
+	var emit_a: Array = christmas_checks._emission(christmas_checks._decor(view_a))
+	var emit_b: Array = christmas_checks._emission(christmas_checks._decor(view_b_after))
+	_check(not emit_a.is_empty() and emit_a.any(func(v): return v > 0.0)
+		and not emit_b.is_empty() and emit_b.all(func(v): return is_zero_approx(v)),
+		"Evening Christmas lights stay isolated per WorldView without static _evening leakage")
+
+	# ViewMode isolation: gameplay vs. diagnostic "tablet" controller instances.
+	var mode_a := ViewMode.new(_world)
+	mode_a.render_profile = "tablet"
+	var mode_b := ViewMode.new(_world)
+	mode_b.render_profile = ""
+	_world.add_child(mode_a)
+	_world.add_child(mode_b)
+	_check(mode_a.render_profile == "tablet" and mode_b.render_profile == ""
+		and not mode_a.view.model_lod_enabled and mode_b.view.model_lod_enabled
+		and mode_a.view.compact_shadows
+		and mode_a.view.options != mode_b.view.options,
+		"Two ViewMode controllers maintain isolated RenderOptions and profile policies")
+	mode_a.view.options.hlod_style = 0
+	mode_a.view.options.water_layer_heights[2] = 0.09
+	_check(mode_b.view.options.hlod_style == 1 and is_equal_approx(mode_b.view.options.water_layer_heights[2], 0.019),
+		"Mutating one ViewMode's view.options does not affect another ViewMode")
+
+	_world._set_evening(false)
+	_world._set_christmas(false)
+	_world.set_calendar_month(0)
+	_world.add_child(view_b_before)
+	mode_a.queue_free()
+	mode_b.queue_free()
+	view_a.queue_free()
+	view_b_after.queue_free()
+	view_b_before.queue_free()
+	await process_frame
 
 
 func _settle() -> void:

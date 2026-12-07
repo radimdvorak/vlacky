@@ -6,9 +6,9 @@ const GRAVEL := preload("res://assets/textures/ballast.svg")
 ## tiled over about 0.55 world units instead of 0.33. 1 is the default since the coarse texture
 ## approval; 0 keeps the fine texture of before for comparison.
 const GRAVEL_COARSE := preload("res://assets/textures/ballast-coarse.svg")
-static var gravel_style := 1
 const TILES := {"roof": Vector2.ZERO, "wood": Vector2(1, 0), "plain": Vector2.ONE}
 const DeviceProfile := preload("res://scripts/device_profile.gd")
+const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 
 ## Distance details and surface textures cost nothing measurable on the
 ## Galaxy Tab A7 (Adreno 610) and trim the draw count, so every device uses them.
@@ -31,7 +31,7 @@ static func uv(style: String, at: Vector2) -> Vector2:
 	# Inset each quadrant to keep neighbouring atlas tiles out of the filter.
 	return Vector2(TILES[style]) * 0.5 + Vector2.ONE * 0.03125 + at.clamp(Vector2.ZERO, Vector2.ONE) * 0.4375
 
-static func apply(node: MeshInstance3D, material: StandardMaterial3D, style := "plain") -> void:
+static func apply(node: MeshInstance3D, material: StandardMaterial3D, style := "plain", gravel_style: int = RenderOptions.DEFAULT_GRAVEL_STYLE) -> void:
 	var arrays: Array = node.mesh.surface_get_arrays(0)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var coordinates := PackedVector2Array()

@@ -1,37 +1,14 @@
 extends RefCounted
 ## Shared meshes, stable gameplay anchors and three spatial foliage batches.
 const NEAR := 160.0
-## How far the crowns of the two coarser tree levels are widened towards the outline of
-## level 0 (their baked crowns are 11 % and 29 % narrower, so a tree grew visibly when
-## the level changed): 0 = as baked, 1 = as wide as level 0 in both horizontal
-## directions, measured from the models themselves. Height and trunk are untouched.
-## Half-way by default: a full fit makes the forests of the usual overview (all coarse
-## crowns) look noticeably fuller and cost more in the cab (work/lod-silhouette.md).
-static var silhouette := 0.5
-## Distance (map units seen from above) beyond which a grove batch leaves out the trees that
-## Scenery.far_thin marked: each batch gets its own limit within +-15 % (from where it stands) so
-## the change does not happen everywhere at once, and 8 % of hysteresis.
-static var far_thin_distance := 36.0
-## Distance beyond which a grove draws its small-tree canopy instead of its inner trees;
-## 0 turns the far canopy off and keeps every tree (the usual far thinning still applies),
-## which is also the switch for diagnostics and for going back. The same per-grove jitter
-## and hysteresis as the thinning keep the switch from happening everywhere at once.
-## Measured on the A7 and approved: work/forest-hlod.md.
-static var hlod_distance := 55.0
-static var hlod_hysteresis := 0.9
-## 0: one merged rounded canopy per grove that hides all of its trees (the rejected v1).
-## 1: the outer trees of the grove stay, and only the inner ones are replaced by small
-## low-poly trees (broadleaf and conifer) merged into one mesh (the approved v2).
-## The game always runs 1. Only `tests/painted_view_checks.gd`, `tools/forest_hlod_probe.gd`
-## (`--variants=clump`), and `experiments/view3d/comparison.gd` (`hlod*` variants) still
-## set 0, so v1 stays for those reproducible checks.
-static var hlod_style := 1
 const MEDIUM := 60.0
 const HLOD := preload("res://scripts/view3d/forest_hlod.gd")
 const CharacterModels := preload("res://scripts/view3d/character_models.gd")
+const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const CHARACTER_NEAR := 70.0
 const CHARACTER_MEDIUM := 25.0
 var view
+var _fallback_options: RenderOptions = RenderOptions.gameplay()
 var bases := {}
 var atlas_material: StandardMaterial3D
 var templates := {}
@@ -100,6 +77,11 @@ var _acc_trees := [0, 0, 0]
 var _hlod_winter_material: StandardMaterial3D
 var _glass: Dictionary = {}
 
+func _options() -> RenderOptions:
+	var opts = view.get("options") if view != null else null
+	return opts if opts != null else _fallback_options
+
+
 func configure(renderer) -> void:
 	view = renderer
 	_cursor = 0
@@ -155,7 +137,9 @@ func mesh(kind: String, color: Color, lod: int) -> Dictionary:
 	if kind in ["rabbit", "snowman"]: color = Color.WHITE  # One fixed coat (or palette), independent of the person's colour.
 	# A person wears the Christmas cap while the view shows Christmas: its own template per look.
 	var cap: bool = kind == "person" and view.christmas
-	var key := [kind, color, lod, cap]
+	var opts: RenderOptions = _options()
+	var silhouette_key: float = opts.silhouette if kind == "tree" and lod > 0 else 0.0
+	var key := [kind, color, lod, cap, silhouette_key]
 	if kind in ["person", "rabbit", "snowman"]:
 		if not templates.has(key):
 			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, cap)
@@ -182,8 +166,8 @@ func mesh(kind: String, color: Color, lod: int) -> Dictionary:
 			atlas_material = source.surface_get_material(0).duplicate()
 			if view.shadow_compatibility: view.ShadowCompatibility.configure_opaque(atlas_material)
 		var result: ArrayMesh = source
-		if kind == "tree" and lod > 0 and silhouette > 0.0:
-			result = _widened(source, load("res://assets/models/painted/tree-lod0.res"))
+		if kind == "tree" and lod > 0 and opts.silhouette > 0.0:
+			result = _widened(source, load("res://assets/models/painted/tree-lod0.res"), opts.silhouette)
 		if kind != "tree":
 			var arrays: Array = source.surface_get_arrays(0)
 			var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR].duplicate()
@@ -314,7 +298,8 @@ func _refresh_grove(grove: Dictionary) -> void:
 ## parts that live in separate batches of the same chunk. `nodes` are those separate
 ## batches; they are hidden while the canopy is drawn.
 func attach_hlod(chunk: Vector2i, parts: Array, nodes: Array) -> void:
-	if hlod_distance <= 0.0: return
+	var opts: RenderOptions = _options()
+	if opts.hlod_distance <= 0.0: return
 	var attach_started := Time.get_ticks_usec()
 	for grove in groves:
 		if not grove.trees or grove.chunk != chunk: continue
@@ -322,7 +307,7 @@ func attach_hlod(chunk: Vector2i, parts: Array, nodes: Array) -> void:
 		var season: String = view.scenery.geometry.season
 		var winter: bool = season == "winter"
 		var mesh: ArrayMesh
-		if hlod_style == 1:
+		if opts.hlod_style == 1:
 			# Only the inner trees that stay (the far thinning's rolls) are redrawn; the
 			# outer trees keep their own models.
 			for entry in grove.entries:
@@ -339,17 +324,17 @@ func attach_hlod(chunk: Vector2i, parts: Array, nodes: Array) -> void:
 					"radius": maxf(scale.x, scale.z) * 0.89, "color": entry.color})
 			trees.append_array(parts)
 		var cached: Dictionary = hlod_cache.get(chunk, {})
-		if _hlod_cached(cached, season, trees):
+		if _hlod_cached(cached, season, trees, opts):
 			mesh = cached.mesh
 			hlod_cache_hits += 1
 		else:
 			var build_started := Time.get_ticks_usec()
-			mesh = HLOD.build_trees(trees, winter) if hlod_style == 1 else HLOD.build(trees, posmod(hash(chunk), 3), winter)
+			mesh = HLOD.build_trees(trees, winter) if opts.hlod_style == 1 else HLOD.build(trees, posmod(hash(chunk), 3), winter)
 			hlod_build_ms += (Time.get_ticks_usec() - build_started) / 1000.0
 			hlod_cache_misses += 1
 			if mesh != null:
-				hlod_cache[chunk] = {"season": season, "style": hlod_style, "distance": hlod_distance > 0.0,
-					"far_thin": view.scenery.far_thin, "trees": trees, "mesh": mesh}
+				hlod_cache[chunk] = {"season": season, "style": opts.hlod_style, "distance": opts.hlod_distance > 0.0,
+					"far_thin": opts.far_thin, "trees": trees, "mesh": mesh}
 		if mesh == null:
 			hlod_attach_ms += (Time.get_ticks_usec() - attach_started) / 1000.0
 			return
@@ -371,9 +356,9 @@ func attach_hlod(chunk: Vector2i, parts: Array, nodes: Array) -> void:
 
 ## A cached mesh is valid only for the same canopy inputs; the tree list is compared
 ## exactly, so a hash collision or a changed crown can never reuse a wrong mesh.
-func _hlod_cached(entry: Dictionary, season: String, trees: Array) -> bool:
-	return not entry.is_empty() and entry.season == season and entry.style == hlod_style \
-		and entry.distance == (hlod_distance > 0.0) and entry.far_thin == view.scenery.far_thin \
+func _hlod_cached(entry: Dictionary, season: String, trees: Array, opts) -> bool:
+	return not entry.is_empty() and entry.season == season and entry.style == opts.hlod_style \
+		and entry.distance == (opts.hlod_distance > 0.0) and entry.far_thin == opts.far_thin \
 		and entry.trees == trees
 
 
@@ -407,11 +392,11 @@ func _hlod_material(winter: bool) -> StandardMaterial3D:
 ## A copy of a coarser crown with its horizontal size moved towards the reference
 ## level's (the baked resource stays as it is). Scaled about the trunk axis, the
 ## normals follow the geometry, height and everything else are kept.
-func _widened(source: ArrayMesh, reference: ArrayMesh) -> ArrayMesh:
+func _widened(source: ArrayMesh, reference: ArrayMesh, silhouette_blend: float) -> ArrayMesh:
 	var box := source.get_aabb()
 	var wanted := reference.get_aabb()
-	var sx := lerpf(1.0, wanted.size.x / box.size.x, silhouette)
-	var sz := lerpf(1.0, wanted.size.z / box.size.z, silhouette)
+	var sx := lerpf(1.0, wanted.size.x / box.size.x, silhouette_blend)
+	var sz := lerpf(1.0, wanted.size.z / box.size.z, silhouette_blend)
 	var arrays: Array = source.surface_get_arrays(0)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	for i in vertices.size(): vertices[i] = Vector3(vertices[i].x * sx, vertices[i].y, vertices[i].z * sz)
@@ -433,7 +418,7 @@ func add_thin_batch(node: MultiMeshInstance3D, kept: int, total: int, chunk: Vec
 
 
 func _chunk_center(chunk: Vector2i) -> Vector2:
-	var width: float = view.scenery.get_script().grove_chunk_cells * view.scenery.CELL * view.SCALE
+	var width: float = _options().grove_chunk_cells * view.scenery.CELL * view.SCALE
 	return (Vector2(chunk) + Vector2(0.5, 0.5)) * width
 
 
@@ -442,7 +427,7 @@ func _thinned(center: Vector2, previous: bool) -> bool:
 	var camera: Vector3 = view.camera.global_position
 	var distance := Vector2(camera.x - center.x, camera.z - center.y).length()
 	var jitter := float(posmod(hash(Vector2i(roundi(center.x * 10.0), roundi(center.y * 10.0))), 2001)) / 1000.0 - 1.0
-	var limit := far_thin_distance * (1.0 + 0.15 * jitter)
+	var limit := _options().far_thin_distance * (1.0 + 0.15 * jitter)
 	return distance > (limit * 0.92 if previous else limit)
 
 
@@ -451,8 +436,9 @@ func _hlod_far(center: Vector2, previous: bool) -> bool:
 	var camera: Vector3 = view.camera.global_position
 	var distance := Vector2(camera.x - center.x, camera.z - center.y).length()
 	var jitter := float(posmod(hash(Vector2i(roundi(center.x * 10.0), roundi(center.y * 10.0))), 2001)) / 1000.0 - 1.0
-	var limit := hlod_distance * (1.0 + 0.12 * jitter)
-	return distance > (limit * hlod_hysteresis if previous else limit)
+	var opts: RenderOptions = _options()
+	var limit := opts.hlod_distance * (1.0 + 0.12 * jitter)
+	return distance > (limit * opts.hlod_hysteresis if previous else limit)
 
 
 func _glass_mesh() -> ArrayMesh:
@@ -582,9 +568,10 @@ func _pass_matches(camera: Camera3D, logical_height: float) -> bool:
 	if absf(camera.fov - _pass_fov) > 1e-4: return false
 	if camera.global_position.distance_squared_to(_pass_camera) > 1e-8: return false
 	if not _basis_near(camera.global_basis, _pass_basis): return false
-	if absf(hlod_distance - _pass_hlod_distance) > 1e-4: return false
-	if absf(far_thin_distance - _pass_far_thin) > 1e-4: return false
-	if hlod_style != _pass_hlod_style: return false
+	var opts: RenderOptions = _options()
+	if absf(opts.hlod_distance - _pass_hlod_distance) > 1e-4: return false
+	if absf(opts.far_thin_distance - _pass_far_thin) > 1e-4: return false
+	if opts.hlod_style != _pass_hlod_style: return false
 	return groves.size() == _pass_groves
 
 static func _basis_near(a: Basis, b: Basis) -> bool:
@@ -595,30 +582,33 @@ func _start_matches(camera: Camera3D, logical_height: float) -> bool:
 	if absf(camera.fov - _start_fov) > 1e-4: return false
 	if camera.global_position.distance_squared_to(_start_camera) > 1e-8: return false
 	if not _basis_near(camera.global_basis, _start_basis): return false
-	if absf(hlod_distance - _start_hlod_distance) > 1e-4: return false
-	if absf(far_thin_distance - _start_far_thin) > 1e-4: return false
-	if hlod_style != _start_hlod_style: return false
+	var opts: RenderOptions = _options()
+	if absf(opts.hlod_distance - _start_hlod_distance) > 1e-4: return false
+	if absf(opts.far_thin_distance - _start_far_thin) > 1e-4: return false
+	if opts.hlod_style != _start_hlod_style: return false
 	return groves.size() == _start_groves
 
 func _remember_start(camera: Camera3D, logical_height: float) -> void:
+	var opts: RenderOptions = _options()
 	_start_camera = camera.global_position
 	_start_basis = camera.global_basis
 	_start_fov = camera.fov
 	_start_height = logical_height
-	_start_hlod_distance = hlod_distance
-	_start_far_thin = far_thin_distance
-	_start_hlod_style = hlod_style
+	_start_hlod_distance = opts.hlod_distance
+	_start_far_thin = opts.far_thin_distance
+	_start_hlod_style = opts.hlod_style
 	_start_groves = groves.size()
 
 func _remember_pass(camera: Camera3D, logical_height: float) -> void:
+	var opts: RenderOptions = _options()
 	_pass_valid = true
 	_pass_camera = camera.global_position
 	_pass_basis = camera.global_basis
 	_pass_fov = camera.fov
 	_pass_height = logical_height
-	_pass_hlod_distance = hlod_distance
-	_pass_far_thin = far_thin_distance
-	_pass_hlod_style = hlod_style
+	_pass_hlod_distance = opts.hlod_distance
+	_pass_far_thin = opts.far_thin_distance
+	_pass_hlod_style = opts.hlod_style
 	_pass_groves = groves.size()
 
 func _head(logical_height: float, pixel_scale := -1.0) -> void:

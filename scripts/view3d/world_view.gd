@@ -34,10 +34,9 @@ var ground_shadows_deferred := false
 var hybrid_shadows := false
 var landscape_shadow_range := 0.0
 var landscape_shadows_active := false
-## Road edges: 0 = the asphalt meets the meadow, 1 = a narrow dusty shoulder under the asphalt,
-## 2 = the same with a slowly changing width. The shoulder tapers away where the road rises
-## onto a bridge. See work/painted-fields-roadsides.md.
-static var road_style := 1
+const RenderOptions := preload("res://scripts/view3d/render_options.gd")
+## Per-view rendering configuration (LOD, foliage, road/gravel/water styles).
+var options: RenderOptions = RenderOptions.gameplay()
 const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
 const BoatModels := preload("res://scripts/view3d/boat_models.gd")
 var model_lod := ModelLOD.new()
@@ -330,8 +329,8 @@ func material(color: Color, closed := false, tinted := false) -> StandardMateria
 
 func detail_material(gravel := false) -> StandardMaterial3D:
 	if gravel:
-		if _ballast_material == null or _ballast_style != SurfaceDetails.gravel_style:
-			_ballast_style = SurfaceDetails.gravel_style
+		if _ballast_material == null or _ballast_style != options.gravel_style:
+			_ballast_style = options.gravel_style
 			_ballast_material = detail_material().duplicate()
 			_ballast_material.albedo_texture = SurfaceDetails.GRAVEL if _ballast_style == 0 else SurfaceDetails.GRAVEL_COARSE
 			# Its texture coordinates run far outside 0..1: the texture must tile (also on the copy the lamp light makes).
@@ -475,7 +474,7 @@ func rebuild(state: State, cold := false) -> void:
 	var geometry := source.read_geometry()
 	var crossings := source.read_crossings()
 	christmas = geometry.christmas
-	_built_signature = signature(geometry, crossings)
+	_built_signature = signature(geometry, crossings, options)
 	forest_index = ForestRoad.Index.new(geometry.road_forest)
 	await _phase("read")
 	# A cold build (explicitly or by an external region-cache clear) must recompute
@@ -553,7 +552,7 @@ func rebuild(state: State, cold := false) -> void:
 			var bed := MeshInstance3D.new()
 			bed.mesh = beds.commit()
 			bed.material_override = material(Color("c5bba0"))
-			SurfaceDetails.apply(bed, detail_material(true), "gravel")
+			SurfaceDetails.apply(bed, detail_material(true), "gravel", options.gravel_style)
 			bed.set_meta("unmerged", true)
 			bed.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			static_root.add_child(bed)
@@ -582,9 +581,9 @@ func rebuild(state: State, cold := false) -> void:
 				points.append(curve.sample_baked(at))
 				heights.append(infrastructure.road_height(id, at))
 			_road_strip(roads, points, 28 * SCALE, ROAD_ASPHALT_HEIGHT, heights)
-			if road_style > 0: _shoulder_strip(shoulders, points, heights, id)
+			if options.road_style > 0: _shoulder_strip(shoulders, points, heights, id)
 		_surface(roads, Color("858c88"))
-		if road_style > 0:
+		if options.road_style > 0:
 			var winter := geometry.season == "winter"
 			_surface(shoulders, _ground_color.lerp(Color("c9d0cf") if winter else Color("bfae82"), 0.5).darkened(0.03))
 		_forest_roads(geometry)
@@ -609,10 +608,10 @@ func rebuild(state: State, cold := false) -> void:
 		pack_meshes(building)
 		if christmas:
 			# A warm string along the front of the roof and a decorated spruce beside the building.
-			add_christmas_decor(ChristmasModels.garland(Vector3(-width * 0.5 + 0.1, 1.45, -1.4), Vector3(width * 0.5 - 0.1, 1.45, -1.4), 0.05, int(width * 6.0)), building.transform)
+			add_christmas_decor(ChristmasModels.garland(Vector3(-width * 0.5 + 0.1, 1.45, -1.4), Vector3(width * 0.5 - 0.1, 1.45, -1.4), 0.05, int(width * 6.0), null, geometry.evening), building.transform)
 			var spruce_at := Vector3(-width * 0.5 - 0.7, 0, -1.9) if not station.small else Vector3(width * 0.5 + 0.6, 0, -1.6)
 			var spruce_height := 1.16 if not station.small else 0.9
-			add_christmas_decor(ChristmasModels.spruce(spruce_height, 21 + station.flag), building.transform * Transform3D(Basis.IDENTITY, spruce_at))
+			add_christmas_decor(ChristmasModels.spruce(spruce_height, 21 + station.flag, geometry.evening), building.transform * Transform3D(Basis.IDENTITY, spruce_at))
 	await _phase("roads_stations")
 	await scenery.build(self, geometry)
 	_scenery_cache_warm = not scenery._chunk_cache.is_empty()
@@ -940,7 +939,7 @@ func _walkway_polygons(geometry: State.Geometry) -> Array:
 ## left out: the path below it is visible under the raised deck.
 func _walkway_covers(geometry: State.Geometry) -> Array:
 	var covers: Array = []
-	var cover_width := WALKWAY_ROAD_COVER if road_style > 0 else 28.0
+	var cover_width := WALKWAY_ROAD_COVER if options.road_style > 0 else 28.0
 	for id in infrastructure.road_curves.size():
 		var curve: Curve2D = infrastructure.road_curves[id]
 		var length := curve.get_baked_length()
@@ -1271,7 +1270,7 @@ func _shoulder_strip(surface: SurfaceTool, path: PackedVector2Array, heights: Pa
 		var h := heights[i]
 		var taper := 1.0 - clampf(h / 0.04, 0.0, 1.0)
 		var width := (28.0 + 9.0 * taper) * SCALE
-		if road_style == 2 and h < 0.04:
+		if options.road_style == 2 and h < 0.04:
 			var at := 10.0 * i
 			width += (sin(at * 0.045 + id * 1.7) * 3.0 + sin(at * 0.11 + id * 0.9) * 1.8) * SCALE * taper
 		points.append(point(path[i], ROAD_SHOULDER_HEIGHT + h))
@@ -1628,7 +1627,7 @@ func _on_edited(_revision: int) -> void:
 ## `verify` compares content even without a notification (entering 3D).
 func ensure_built(state: State, verify := false) -> void:
 	if state == source and not _geometry_dirty and not verify and not _built_signature.is_empty(): return
-	if state == source and not _built_signature.is_empty() and signature(state.read_geometry(), state.read_crossings()) == _built_signature:
+	if state == source and not _built_signature.is_empty() and signature(state.read_geometry(), state.read_crossings(), options) == _built_signature:
 		_geometry_dirty = false
 		return
 	await rebuild(state)
@@ -1637,12 +1636,12 @@ func ensure_built(state: State, verify := false) -> void:
 ## Whether ensure_built(state, true) would rebuild the static world.
 func needs_build(state: State) -> bool:
 	if state != source or _built_signature.is_empty(): return true
-	return signature(state.read_geometry(), state.read_crossings()) != _built_signature
+	return signature(state.read_geometry(), state.read_crossings(), options) != _built_signature
 
 
 ## Everything a rebuild reads, without live values (barriers, switch blades,
 ## vehicles) that sync() animates separately.
-static func signature(geometry: State.Geometry, crossings: Array) -> Array:
+static func signature(geometry: State.Geometry, crossings: Array, render_options = null) -> Array:
 	var out: Array = [geometry.roads, geometry.road_forest, geometry.streams, geometry.walkways, geometry.lakes, geometry.pools, geometry.landscape, geometry.generated_ground, geometry.season, geometry.christmas, geometry.road_bridges, geometry.road_sign_marks]
 	for track in geometry.tracks: out.append([track.id, track.transform, track.closed, track.curve.get_baked_points()])
 	for feature in geometry.stations + geometry.features + crossings:
@@ -1650,6 +1649,15 @@ static func signature(geometry: State.Geometry, crossings: Array) -> Array:
 		if feature.kind == "rocks": out.append([feature.variant, feature.stones])
 		if feature.kind == "pier": out.append(feature.flag)
 	for junction in geometry.switches: out.append([junction.id, junction.position, junction.direction, junction.active])
+	if render_options != null:
+		out.append([
+			render_options.road_style, render_options.gravel_style, render_options.lake_style,
+			render_options.water_layer_heights.duplicate(), render_options.trunk_style,
+			render_options.meadow_style, render_options.field_style, render_options.grove_chunk_cells,
+			render_options.far_thin, render_options.inner_neighbors, render_options.hlod_drop,
+			render_options.hlod_neighbors, render_options.hlod_distance > 0.0,
+			render_options.hlod_style, render_options.silhouette,
+		])
 	return out
 
 
@@ -1791,7 +1799,7 @@ func _sync_environment() -> void:
 	if _environment_set and _environment_evening == source.evening and _environment_weather == source.weather and _environment_soft == soft_daylight: return
 	_environment_set = true
 	_environment_evening = source.evening
-	ChristmasModels.set_evening(source.evening)
+	_sync_christmas_lights(source.evening)
 	chimney_smoke.set_evening(source.evening)
 	_environment_weather = source.weather
 	_environment_soft = soft_daylight
@@ -2245,7 +2253,16 @@ func figure_frame(pose) -> Transform3D:
 
 ## Where a boat's root node stands, from its 2D pose (the same transform _sync_boats sets).
 func boat_frame(transform: Transform2D) -> Transform3D:
-	return Transform3D(Basis(Vector3.UP, -transform.get_rotation()), point(transform.origin, Scenery.water_layer_heights[2]))
+	return Transform3D(Basis(Vector3.UP, -transform.get_rotation()), point(transform.origin, options.water_layer_heights[2]))
+
+
+func _sync_christmas_lights(evening: bool) -> void:
+	for child in static_root.get_children():
+		if not child.has_meta("christmas") or not (child is MeshInstance3D) or child.mesh == null: continue
+		for surface in child.mesh.get_surface_count():
+			var mat := child.mesh.surface_get_material(surface) as StandardMaterial3D
+			if mat != null and mat.emission_enabled and not mat.emission_on_uv2:
+				child.mesh.surface_set_material(surface, ChristmasModels.light(mat.albedo_color, evening))
 
 
 func _road_markings(geometry: State.Geometry) -> void:
@@ -2288,7 +2305,7 @@ func pack_meshes(parent: Node3D, textured := false) -> void:
 	var atlas: StandardMaterial3D = detail_material() if textured else null
 	for child in parent.get_children():
 		if textured and child is MeshInstance3D:
-			SurfaceDetails.apply(child, atlas, child.get_meta("detail_style", "plain"))
+			SurfaceDetails.apply(child, atlas, child.get_meta("detail_style", "plain"), options.gravel_style)
 		if child is MeshInstance3D and child.mesh != null and merged.add(child, child.transform, self, atlas):
 			parent.remove_child(child)
 			child.queue_free()

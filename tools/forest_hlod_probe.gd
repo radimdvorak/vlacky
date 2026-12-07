@@ -140,9 +140,9 @@ func _run() -> void:
 		["trees", 0.7, _distance, 1]]
 	for variant in variants:
 		if not _variants.is_empty() and not variant[0] in _variants: continue
-		Scenery.far_thin = variant[1]
-		ModelLOD.hlod_distance = variant[2]
-		ModelLOD.hlod_style = variant[3]
+		view.options.far_thin = variant[1]
+		view.options.hlod_distance = variant[2]
+		view.options.hlod_style = variant[3]
 		for season in _seasons:
 			world._set_season(season)
 			# The season signal may start an incremental build; let it finish before
@@ -183,10 +183,10 @@ func _run() -> void:
 	# canopy 4. With 6 the canopy keeps the tree rows that the thinning already keeps,
 	# at the price of a smaller saving.
 	for needed in _neighbors:
-		Scenery.hlod_neighbors = needed
-		Scenery.far_thin = 0.7
-		ModelLOD.hlod_distance = _distance
-		ModelLOD.hlod_style = 1
+		view.options.hlod_neighbors = needed
+		view.options.far_thin = 0.7
+		view.options.hlod_distance = _distance
+		view.options.hlod_style = 1
 		await process_frame
 		await process_frame
 		while view.build_running: await process_frame

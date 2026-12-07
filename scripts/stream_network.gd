@@ -30,7 +30,7 @@ const DECK_BEAM := BridgeProfile.DECK_BEAM
 ## lower (0.19). A deck must clear the bow with DECK_CLEARANCE to be passed under.
 const BOAT_TOP := 0.26
 ## The hull floats on the water layer (0.019) and bobs up to 0.005 while sailing
-## (`Scenery.water_layer_heights[2]`, `WorldView.BOAT_BOB`).
+## (`RenderOptions.DEFAULT_WATER_LAYER_HEIGHTS[2]`, `WorldView.BOAT_BOB`).
 const BOAT_LIFT := 0.024
 const BOAT_REACH := BOAT_TOP + BOAT_LIFT
 ## Clearance a boat keeps under a deck it passes.

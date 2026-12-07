@@ -17,7 +17,6 @@ const TIERS := [[0.12, 0.42, 0.36], [0.34, 0.66, 0.27], [0.56, 0.92, 0.19]]  # b
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
 
 static var _materials := {}
-static var _evening := false
 static var _gift: ArrayMesh
 
 
@@ -34,9 +33,9 @@ static func solid(color: Color) -> StandardMaterial3D:
 	return _materials[key]
 
 
-## Warm light: bright in the evening, plain by day (one shared material per colour).
-static func light(color: Color) -> StandardMaterial3D:
-	var key := "light:" + color.to_html()
+## Warm light: bright in the evening, plain by day (one shared material per colour and time of day).
+static func light(color: Color, evening := false) -> StandardMaterial3D:
+	var key := "light:%s:%s" % [color.to_html(), "evening" if evening else "day"]
 	if not _materials.has(key):
 		var made := StandardMaterial3D.new()
 		made.albedo_color = color
@@ -44,18 +43,10 @@ static func light(color: Color) -> StandardMaterial3D:
 		made.cull_mode = BaseMaterial3D.CULL_DISABLED
 		made.emission_enabled = true
 		made.emission = color
-		made.emission_energy_multiplier = 1.6 if _evening else 0.0
+		made.emission_energy_multiplier = 1.6 if evening else 0.0
 		if ShadowCompatibility.detect(): ShadowCompatibility.configure_opaque(made)
 		_materials[key] = made
 	return _materials[key]
-
-
-## Switches every warm light at once; the lights of all decorations share the materials.
-static func set_evening(evening: bool) -> void:
-	if evening == _evening: return
-	_evening = evening
-	for key in _materials:
-		if key.begins_with("light:"): _materials[key].emission_energy_multiplier = 1.6 if evening else 0.0
 
 
 static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
@@ -106,7 +97,7 @@ static func _star(st: SurfaceTool, centre: Vector3, outer: float, inner: float) 
 
 ## A decorated spruce on `base` (local origin), `height` metres tall. Its baubles are spread
 ## evenly round it and turned a little by `seed`; its star and baubles are the lit surface.
-static func spruce(height: float, seed: int) -> ArrayMesh:
+static func spruce(height: float, seed: int, evening := false) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	var foliage := SurfaceTool.new()
 	foliage.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -144,13 +135,13 @@ static func spruce(height: float, seed: int) -> ArrayMesh:
 		var group: SurfaceTool = groups[colour]
 		group.generate_normals()
 		group.commit(mesh)
-		mesh.surface_set_material(mesh.get_surface_count() - 1, light(BAUBLE_COLORS[colour] if colour < BAUBLE_COLORS.size() else GOLD))
+		mesh.surface_set_material(mesh.get_surface_count() - 1, light(BAUBLE_COLORS[colour] if colour < BAUBLE_COLORS.size() else GOLD, evening))
 	return mesh
 
 
 ## A warm string from `a` to `b`, sagging by `sag`, with `bulbs` little lamps. Its cord is
 ## surface 0 and the bulbs follow in colour groups, so it joins an existing mesh when given.
-static func garland(a: Vector3, b: Vector3, sag: float, bulbs: int, into: ArrayMesh = null) -> ArrayMesh:
+static func garland(a: Vector3, b: Vector3, sag: float, bulbs: int, into: ArrayMesh = null, evening := false) -> ArrayMesh:
 	var mesh := into if into != null else ArrayMesh.new()
 	var path: Array[Vector3] = []
 	for i in 17:
@@ -175,7 +166,7 @@ static func garland(a: Vector3, b: Vector3, sag: float, bulbs: int, into: ArrayM
 			_octa(lamps, at + Vector3(0, -0.012, 0), 0.02)
 		lamps.generate_normals()
 		lamps.commit(mesh)
-		mesh.surface_set_material(mesh.get_surface_count() - 1, light(BULB_COLORS[colour_index]))
+		mesh.surface_set_material(mesh.get_surface_count() - 1, light(BULB_COLORS[colour_index], evening))
 	return mesh
 
 

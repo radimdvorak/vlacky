@@ -496,13 +496,13 @@ func meadow_diagnostic_checks(experiment) -> void:
 	var view = experiment.view
 	var comparison := Comparison.new()
 	var scenery_script = view.scenery.get_script()
-	var previous: int = scenery_script.meadow_style
+	var previous: int = view.options.meadow_style
 	for style in [2, 0]:
-		scenery_script.meadow_style = style
+		view.options.meadow_style = style
 		view.scenery._meshes.erase("wash%d" % style)
 		view.rebuild(experiment.world.world_state)
 		await create_timer(0.5).timeout
-		var meadow_mesh: Mesh = view.scenery._mesh(scenery_script._meadow_kind())
+		var meadow_mesh: Mesh = view.scenery._mesh(scenery_script._meadow_kind(style))
 		var round_mesh: Mesh = view.scenery._mesh("flatdisc")
 		var meadow_nodes: Array = []
 		var round_nodes: Array = []
@@ -519,7 +519,7 @@ func meadow_diagnostic_checks(experiment) -> void:
 		var meadow_material: StandardMaterial3D = meadow_mesh.surface_get_material(0)
 		var round_material: StandardMaterial3D = round_mesh.surface_get_material(0)
 		check(meadow_material.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and (style == 0 or round_material.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED), "Meadow style %d: the disc material variant changes the meadow mesh and, with an outline of its own, only that" % style)
-	scenery_script.meadow_style = previous
+	view.options.meadow_style = previous
 	for key in ["wash1", "wash2", "wash3", "flatdisc"]: view.scenery._meshes.erase(key)
 	view.rebuild(experiment.world.world_state)
 	await create_timer(0.3).timeout

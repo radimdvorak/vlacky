@@ -121,11 +121,11 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 		check.call(wound_right and unit_normals, "Trunk style %d has unit normals and the winding of a front face seen from outside" % style)
 		check.call(is_equal_approx(box.position.y, -0.5) and is_equal_approx(box.end.y, 0.5) and box.size.x < 1.4 and box.size.z < 1.4 and box.size.x > 0.9, "Trunk style %d keeps the height and base width of the box it replaces" % style)
 	var counts_painted := [view.scenery.tree_count, view.scenery.conifer_count, view.scenery.bush_count]
-	View.Scenery.trunk_style = 0
+	view.options.trunk_style = 0
 	view.rebuild(world.world_state)
 	await tree.create_timer(0.3).timeout
 	var counts_box := [view.scenery.tree_count, view.scenery.conifer_count, view.scenery.bush_count]
-	View.Scenery.trunk_style = 2
+	view.options.trunk_style = 2
 	view.rebuild(world.world_state)
 	await tree.create_timer(0.3).timeout
 	check.call(counts_painted == counts_box, "The trunk style changes neither the number nor the placement of trees (%s vs. %s)" % [counts_painted, counts_box])
@@ -143,15 +143,15 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 		for corner in rim: reach = maxf(reach, Vector2(corner.x, corner.z).length())
 		check.call(facing_up and reach <= 0.5001 and reach > 0.49 and rim.size() >= 17, "Meadow outline %d faces up and stays inside the old disc (%d corners, reach %.3f)" % [outline_style, rim.size(), reach])
 	var meadow_before: int = view.scenery.meadow_count
-	var previous_meadow: int = View.Scenery.meadow_style
-	View.Scenery.meadow_style = 0
+	var previous_meadow: int = view.options.meadow_style
+	view.options.meadow_style = 0
 	view.rebuild(world.world_state)
 	await tree.create_timer(0.3).timeout
 	var meadow_round: int = view.scenery.meadow_count
-	View.Scenery.meadow_style = previous_meadow
+	view.options.meadow_style = previous_meadow
 	view.rebuild(world.world_state)
 	await tree.create_timer(0.3).timeout
-	check.call(meadow_before == meadow_round and View.Scenery._meadow_kind() == "wash", "The meadow outline changes neither the decoration nor the number of patches")
+	check.call(meadow_before == meadow_round and View.Scenery._meadow_kind(view.options.meadow_style) == "wash", "The meadow outline changes neither the decoration nor the number of patches")
 	# The painted field tile: a slab of the box's size whose faces turn the way the engine's front
 	# faces do, with six furrow stripes on top; and the field and road styles leave the trees alone.
 	var tile_mesh: ArrayMesh = View.Scenery._field_tile_mesh()
@@ -166,15 +166,15 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	var tile_box := tile_mesh.get_aabb()
 	check.call(tile_front and tile_box.size.is_equal_approx(Vector3.ONE) and tile_box.get_center().is_zero_approx(), "The painted field tile is a unit slab with outward faces (%s)" % [tile_box])
 	var trees_painted := [view.scenery.tree_count, view.scenery.conifer_count, view.scenery.bush_count]
-	var previous_field: int = View.Scenery.field_style
-	var previous_road: int = View.road_style
-	View.Scenery.field_style = 0
-	View.road_style = 0
+	var previous_field: int = view.options.field_style
+	var previous_road: int = view.options.road_style
+	view.options.field_style = 0
+	view.options.road_style = 0
 	view.rebuild(world.world_state)
 	await tree.create_timer(0.3).timeout
 	var trees_plain := [view.scenery.tree_count, view.scenery.conifer_count, view.scenery.bush_count]
-	View.Scenery.field_style = previous_field
-	View.road_style = previous_road
+	view.options.field_style = previous_field
+	view.options.road_style = previous_road
 	view.rebuild(world.world_state)
 	await tree.create_timer(0.3).timeout
 	check.call(trees_painted == trees_plain, "The field and road styles change neither the number nor the placement of trees (%s vs. %s)" % [trees_painted, trees_plain])
@@ -182,13 +182,13 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	# the number of drawn trunks is the same close up, and smaller far away only with thinning on.
 	for x in range(60, 70):
 		for y in range(40, 50): world.world_state.landscape_cells[Vector2i(x, y)] = "forest"
-	var previous_thin: float = View.Scenery.far_thin
+	var previous_thin: float = view.options.far_thin
 	# The subject is the far thinning alone; the small-tree canopy hides inner trees too.
-	var previous_canopy: float = ModelLOD.hlod_distance
-	ModelLOD.hlod_distance = 0.0
+	var previous_canopy: float = view.options.hlod_distance
+	view.options.hlod_distance = 0.0
 	var drawn_trunks := {}
 	for thin in [0.0, 0.7]:
-		View.Scenery.far_thin = thin
+		view.options.far_thin = thin
 		view.rebuild(world.world_state)
 		await tree.create_timer(0.5).timeout
 		for place in ["near", "far"]:
@@ -200,8 +200,8 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 				if node.get_meta("scenery_kind", "") != "trunk": continue
 				trunks += node.multimesh.visible_instance_count if node.multimesh.visible_instance_count >= 0 else node.multimesh.instance_count
 			drawn_trunks[[thin, place]] = trunks
-	View.Scenery.far_thin = previous_thin
-	ModelLOD.hlod_distance = previous_canopy
+	view.options.far_thin = previous_thin
+	view.options.hlod_distance = previous_canopy
 	for x in range(60, 70):
 		for y in range(40, 50): world.world_state.landscape_cells.erase(Vector2i(x, y))
 	view.rebuild(world.world_state)
@@ -226,12 +226,12 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	check.call(colored and population == expected, "LOD preserves tree count, per-instance seasonal colors and shadow policy")
 	# A camera jump (a view switch) starts a new LOD pass at once, but the pass still runs
 	# in slices; an interrupted pass must not lose groves or mix the published counters.
-	var previous_thin_setting: float = View.Scenery.far_thin
+	var previous_thin_setting: float = view.options.far_thin
 	var previous_slice: int = view.model_lod.slice_us
 	# The sliced pass must keep every tree it draws; the canopy removes inner trees, so it
 	# stays off here and gets its own checks below.
-	ModelLOD.hlod_distance = 0.0
-	View.Scenery.far_thin = 0.0
+	view.options.hlod_distance = 0.0
+	view.options.far_thin = 0.0
 	view.rebuild(world.world_state)
 	await tree.create_timer(0.3).timeout
 	var tree_lod = view.model_lod
@@ -309,18 +309,18 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	check.call(tree_lod.grove_updates > updates_before, "A forced update starts a new grove pass")
 	while tree_lod._cursor != 0: tree_lod.update(720)
 	check.call(tree_lod._pass_matches(view.camera, 720), "The completed pass remembers its camera and switches")
-	var saved_style: int = ModelLOD.hlod_style
-	var saved_far_thin: float = ModelLOD.far_thin_distance
-	var saved_hlod: float = ModelLOD.hlod_distance
-	ModelLOD.hlod_style = 0
+	var saved_style: int = view.options.hlod_style
+	var saved_far_thin: float = view.options.far_thin_distance
+	var saved_hlod: float = view.options.hlod_distance
+	view.options.hlod_style = 0
 	check.call(not tree_lod._pass_matches(view.camera, 720), "Changing hlod_style invalidates the completed pass")
-	ModelLOD.hlod_style = saved_style
-	ModelLOD.far_thin_distance += 1.0
+	view.options.hlod_style = saved_style
+	view.options.far_thin_distance += 1.0
 	check.call(not tree_lod._pass_matches(view.camera, 720), "Changing far_thin_distance invalidates the completed pass")
-	ModelLOD.far_thin_distance = saved_far_thin
-	ModelLOD.hlod_distance += 1.0
+	view.options.far_thin_distance = saved_far_thin
+	view.options.hlod_distance += 1.0
 	check.call(not tree_lod._pass_matches(view.camera, 720), "Changing hlod_distance invalidates the completed pass")
-	ModelLOD.hlod_distance = saved_hlod
+	view.options.hlod_distance = saved_hlod
 	check.call(tree_lod._pass_matches(view.camera, 720), "Unchanged switches keep the completed pass valid")
 	# The far-grove shortcut must produce exactly the same levels, counters and batches
 	# as the full per-tree calculation on the same camera and switches.
@@ -434,8 +434,8 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 		var reference: Array = target.entries.map(func(entry): return entry.lod)
 		while tree_lod._cursor != 0: tree_lod.update(720)
 		check.call(not mixed_valid and delayed and not immediate_repair and corrective_started and repaired_valid and stale != corrected and corrected == reference, "A camera moved between slices starts one delayed corrective pass, remembers it, and the first grove matches a clean pass")
-	View.Scenery.far_thin = previous_thin_setting
-	ModelLOD.hlod_distance = previous_canopy
+	view.options.far_thin = previous_thin_setting
+	view.options.hlod_distance = previous_canopy
 	tree_lod.slice_us = previous_slice
 	# Far canopy geometry: every triangle winds the way the engine treats as the front seen
 	# from outside, and every normal points away from the crown's own centre, wherever the
@@ -474,11 +474,11 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	# canopy nodes must survive the static mesh merge because they are toggled per grove.
 	# The first (rejected) style hides every tree of the grove, so pin it here and restore
 	# the approved small-tree style afterwards.
-	var previous_hlod: float = ModelLOD.hlod_distance
-	var previous_style: int = ModelLOD.hlod_style
-	ModelLOD.hlod_style = 0
-	ModelLOD.hlod_distance = 55.0
-	View.Scenery.far_thin = 0.0
+	var previous_hlod: float = view.options.hlod_distance
+	var previous_style: int = view.options.hlod_style
+	view.options.hlod_style = 0
+	view.options.hlod_distance = 55.0
+	view.options.far_thin = 0.0
 	view.rebuild(world.world_state)
 	await tree.create_timer(0.3).timeout
 	view.camera.position = Vector3(150.0, 30.0, 43.7)
@@ -514,8 +514,8 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	check.call(not close.hlod_on and not close.hlod.visible and close_drawn == close.entries.size() and tree_lod.hlod_switches > 0, "Coming close brings the grove's own trees back and hides its canopy (on %s, visible %s, drawn %d of %d, switches %d)" % [close.hlod_on, close.hlod.visible, close_drawn, close.entries.size(), tree_lod.hlod_switches])
 	# Small-tree variant: the outer trees of a far grove keep their own models, only the inner
 	# ones leave and the merged small trees take their place; close up everything is back.
-	ModelLOD.hlod_style = 1
-	View.Scenery.far_thin = 0.7
+	view.options.hlod_style = 1
+	view.options.far_thin = 0.7
 	view.rebuild(world.world_state)
 	await tree.create_timer(0.3).timeout
 	check.call(tree_lod.hlod_cache_hits == 0 and tree_lod.hlod_cache_misses > 0, "A canopy style change rebuilds every far canopy mesh")
@@ -556,8 +556,8 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	for node in near_grove.far_nodes:
 		if is_instance_valid(node) and node is MultiMeshInstance3D: cone_nodes_full = cone_nodes_full and node.multimesh.visible_instance_count in [-1, node.multimesh.instance_count]
 	check.call(not near_grove.hlod_on and not near_grove.hlod.visible and near_shown == near_grove.entries.size() and cone_nodes_full, "Small-tree canopy: close up, every tree of the grove is back")
-	ModelLOD.hlod_style = previous_style
-	ModelLOD.hlod_distance = previous_hlod
+	view.options.hlod_style = previous_style
+	view.options.hlod_distance = previous_hlod
 	# A landscape edit that changes no railside input must reuse both derived caches.
 	var edited_cell := Vector2i(30, 20)
 	var edited_kind: String = world.world_state.landscape_cells.get(edited_cell, "forest")
@@ -813,11 +813,11 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	await view.rebuild(world.world_state)
 	check.call(view.ground_shadows.cache.size() < tiles and view.ground_shadows.shapes.size() < shapes and view.ground_shadows.hits > 0, "Removing isolated trees removes their shadow tiles and reuses the others")
 	check.call(view.ground_shadows.batch_hits > 0 and view.ground_shadows.hits > 0, "A one-cell forest edit reuses the unchanged chunks and tiles")
-	var trunk_style: int = View.Scenery.trunk_style
-	View.Scenery.trunk_style = 0 if trunk_style != 0 else 1
+	var trunk_style: int = view.options.trunk_style
+	view.options.trunk_style = 0 if trunk_style != 0 else 1
 	await view.rebuild(world.world_state)
 	check.call(view.ground_shadows.batch_misses > 0 and view.ground_shadows.batch_hits > 0, "A trunk mesh change reprojects only the trunk batches")
-	View.Scenery.trunk_style = trunk_style
+	view.options.trunk_style = trunk_style
 	await view.rebuild(world.world_state)
 	var edges: float = View.GroundShadows.REGION
 	var polygon := PackedVector2Array([Vector2(edges - 1.0, 1), Vector2(edges + 1.0, 1), Vector2(edges + 1.0, 3), Vector2(edges - 1.0, 3), Vector2(edges - 1.0, 1)])
@@ -902,8 +902,8 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	# plane a 24-bit buffer resolves only ~27 mm there and the lake flickers while zooming.
 	var near_landscape: float = controller.view.camera.near
 	var layer_gap := INF
-	for i in range(1, View.Scenery.water_layer_heights.size()):
-		layer_gap = minf(layer_gap, View.Scenery.water_layer_heights[i] - View.Scenery.water_layer_heights[i - 1])
+	for i in range(1, controller.view.options.water_layer_heights.size()):
+		layer_gap = minf(layer_gap, controller.view.options.water_layer_heights[i] - controller.view.options.water_layer_heights[i - 1])
 	var depth_step := 150.0 * 150.0 / (near_landscape * 16777216.0)
 	check.call(near_landscape >= 0.25 and layer_gap >= 0.008 and depth_step < layer_gap * 0.5, "Overview depth precision keeps the 1 cm water layers apart at the farthest zoom (%.2f near, %.0f mm layers, %.1f mm depth step at 150)" % [near_landscape, layer_gap * 1000.0, depth_step * 1000.0])
 	controller.set_shadows_enabled(true)

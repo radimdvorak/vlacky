@@ -1778,7 +1778,7 @@ static func _waits(t) -> void:
 
 static func _nav_for(lake: PackedVector2Array) -> LakeNavigation:
 	var nav := LakeNavigation.new()
-	var profile: Dictionary = Scenery.lake_profile(lake, Scenery.lake_style)
+	var profile: Dictionary = Scenery.lake_profile(lake)
 	nav.build(lake, BoatArt.HULL_RADIUS, profile.water)
 	return nav
 
@@ -2161,7 +2161,7 @@ static func _concave(t) -> void:
 	t._stroke(shore)
 	t._check(t._world._streams.lakes.size() == 1, "A bay behind a headland is a valid lake")
 	var lake: PackedVector2Array = t._world._streams.lakes[0]
-	var profile: Dictionary = preload("res://scripts/view3d/scenery.gd").lake_profile(lake, preload("res://scripts/view3d/scenery.gd").lake_style)
+	var profile: Dictionary = preload("res://scripts/view3d/scenery.gd").lake_profile(lake)
 	var probe := LakeNavigation.new()
 	probe.build(profile.water, BoatArt.HULL_RADIUS)
 	var boat: Boat = _boat_on(t, Vector2(560, 470))

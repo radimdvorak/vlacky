@@ -2369,7 +2369,7 @@ func _lake_water(index: int) -> Dictionary:
 	_check_boat_water_cache()
 	if not _boat_waters.has(index):
 		var lake: PackedVector2Array = _streams.lakes[index]
-		var profile: Dictionary = Scenery.lake_profile(lake, Scenery.lake_style)
+		var profile: Dictionary = Scenery.lake_profile(lake)
 		var nav := LakeNavigation.new()
 		nav.build(lake, BoatArt.HULL_RADIUS, profile.water)
 		_boat_waters[index] = {"nav": nav, "deep": profile.deep, "outline": profile.water, "index": index}

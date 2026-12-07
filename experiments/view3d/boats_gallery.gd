@@ -217,7 +217,7 @@ func _landscape() -> void:
 	_check(not Geometry2D.is_point_in_polygon(SHORE - Vector2(53, 0), water), "Pier entrance must reach land.")
 	_check(_art.boat(0, 0).get_aabb().position.y < 0.0, "Hull must extend below the waterline.")
 	_check(water.size() >= 3 and Scenery.lake_area(water) > 0.0, "Invalid lake outline.")
-	var visible_water: PackedVector2Array = Scenery.lake_profile(water, Scenery.lake_style).water
+	var visible_water: PackedVector2Array = Scenery.lake_profile(water, _view.options.lake_style).water
 	var footprint := _art.boat(0, 0).get_aabb()
 	for x in [footprint.position.x, footprint.end.x]:
 		for z in [footprint.position.z, footprint.end.z]:
@@ -351,7 +351,7 @@ func _turning(water: PackedVector2Array, pond: Vector3, underway: Vector3) -> vo
 
 
 func _water_line() -> float:
-	return Scenery.water_layer_heights[2]
+	return _view.options.water_layer_heights[2]
 
 
 func _game_camera(focus: Vector3, distance: float, yaw: float) -> void:

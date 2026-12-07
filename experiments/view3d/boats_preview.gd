@@ -39,7 +39,7 @@ static func benchmark_lake() -> PackedVector2Array:
 func setup(view: View, art: Art, lake: PackedVector2Array, dock: Vector2) -> void:
 	_view = view
 	_art = art
-	var profile := Scenery.lake_profile(lake, Scenery.lake_style)
+	var profile := Scenery.lake_profile(lake, _view.options.lake_style)
 	for point in profile.deep[0]: _deep.append(point * View.SCALE)
 	var dock_at := View.point(dock)
 	_pier = Rect2(Vector2(dock_at.x - 1.15, dock_at.z - 0.53), Vector2(2.4, 1.06))
@@ -62,7 +62,7 @@ func setup(view: View, art: Art, lake: PackedVector2Array, dock: Vector2) -> voi
 
 func play(world, variant: String) -> void:
 	_world = world
-	_center = View.point(BENCH_CENTER, Scenery.water_layer_heights[2])
+	_center = View.point(BENCH_CENTER, _view.options.water_layer_heights[2])
 	_use_wake = variant != "no_wake"
 	_camera_mode = "chase" if variant == "low" else ""
 	process_priority = 110

@@ -1,0 +1,169 @@
+extends RefCounted
+## Typed per-view 3D rendering configuration (`RenderOptions`).
+## Replaces global mutable `static var` switches across `view3d/` so multiple
+## `WorldView` / `ViewMode` instances remain isolated and explicitly separate the
+## real gameplay renderer from historical diagnostic profiles.
+
+const DeviceProfile := preload("res://scripts/device_profile.gd")
+
+## Real in-game renderer profile: enables ModelLOD, painted ground shadows on
+## measured Android GPUs (Galaxy Tab A7 / Moto G73) and compact shadows on Android.
+const PROFILE_GAMEPLAY := "gameplay"
+## Historical diagnostic profile from experiments BEFORE ModelLOD and painted
+## ground-shadow masks existed: keeps `model_lod_enabled = false` and no painted
+## ground-shadow masks while turning `compact_shadows = true`. Kept strictly for
+## reproducible historical benchmarks; NOT the real tablet gameplay renderer!
+const PROFILE_LEGACY_TABLET := "tablet"
+const PROFILE_ORIGINAL := "original"
+const PROFILE_NO_MSAA := "no_msaa"
+const PROFILE_NO_SHADOWS := "no_shadows"
+const PROFILE_BALANCED := "balanced"
+const DIAGNOSTIC_PROFILES := [
+	PROFILE_LEGACY_TABLET,
+	PROFILE_ORIGINAL,
+	PROFILE_NO_MSAA,
+	PROFILE_NO_SHADOWS,
+	PROFILE_BALANCED,
+]
+
+## Default values shared with pure static geometry helpers (e.g. `Scenery.lake_profile`).
+const DEFAULT_SILHOUETTE := 0.5
+const DEFAULT_FAR_THIN_DISTANCE := 36.0
+const DEFAULT_HLOD_DISTANCE := 55.0
+const DEFAULT_HLOD_HYSTERESIS := 0.9
+const DEFAULT_HLOD_STYLE := 1
+const DEFAULT_TRUNK_STYLE := 2
+const DEFAULT_GROVE_CHUNK_CELLS := 16
+const DEFAULT_FAR_THIN := 0.7
+const DEFAULT_INNER_NEIGHBORS := 6
+const DEFAULT_HLOD_DROP := 0.7
+const DEFAULT_HLOD_NEIGHBORS := 4
+const DEFAULT_WATER_LAYER_HEIGHTS := [-0.001, 0.009, 0.019]
+const DEFAULT_MEADOW_STYLE := 2
+const DEFAULT_FIELD_STYLE := 2
+const DEFAULT_LAKE_STYLE := 1
+const DEFAULT_GRAVEL_STYLE := 1
+const DEFAULT_ROAD_STYLE := 1
+
+var profile: String = PROFILE_GAMEPLAY
+var model_lod_enabled: bool = true
+var painted_ground_auto: bool = true
+var compact_shadows_on_android: bool = true
+var force_compact_shadows: bool = false
+var shadows_allowed: bool = true
+var balanced_scale_cap: float = 0.0
+var msaa_mode_override: int = -1
+
+## ModelLOD instance parameters (previously global mutable static vars).
+var silhouette: float = DEFAULT_SILHOUETTE
+var far_thin_distance: float = DEFAULT_FAR_THIN_DISTANCE
+var hlod_distance: float = DEFAULT_HLOD_DISTANCE
+var hlod_hysteresis: float = DEFAULT_HLOD_HYSTERESIS
+var hlod_style: int = DEFAULT_HLOD_STYLE
+
+## Scenery instance parameters (previously global mutable static vars).
+var trunk_style: int = DEFAULT_TRUNK_STYLE
+var grove_chunk_cells: int = DEFAULT_GROVE_CHUNK_CELLS
+var far_thin: float = DEFAULT_FAR_THIN
+var inner_neighbors: int = DEFAULT_INNER_NEIGHBORS
+var hlod_drop: float = DEFAULT_HLOD_DROP
+var hlod_neighbors: int = DEFAULT_HLOD_NEIGHBORS
+var water_layer_heights: Array = DEFAULT_WATER_LAYER_HEIGHTS.duplicate()
+var meadow_style: int = DEFAULT_MEADOW_STYLE
+var field_style: int = DEFAULT_FIELD_STYLE
+var lake_style: int = DEFAULT_LAKE_STYLE
+
+## SurfaceDetails & WorldView instance parameters (previously global mutable static vars).
+var gravel_style: int = DEFAULT_GRAVEL_STYLE
+var road_style: int = DEFAULT_ROAD_STYLE
+
+
+## Returns the real in-game renderer configuration.
+static func gameplay() -> RefCounted:
+	return new()
+
+
+## Returns a historical/diagnostic profile configuration (never enables gameplay LOD
+## or automatic painted ground shadows; preserves exact legacy benchmark semantics).
+static func diagnostic(name: String) -> RefCounted:
+	var opts := new()
+	opts.profile = name
+	opts.model_lod_enabled = false
+	opts.painted_ground_auto = false
+	opts.compact_shadows_on_android = false
+	opts.force_compact_shadows = name == PROFILE_LEGACY_TABLET
+	opts.shadows_allowed = name not in [PROFILE_NO_SHADOWS, PROFILE_BALANCED]
+	opts.balanced_scale_cap = 0.5 if name == PROFILE_BALANCED else 0.0
+	if name == PROFILE_ORIGINAL:
+		opts.msaa_mode_override = Viewport.MSAA_2X
+	elif name in [PROFILE_NO_MSAA, PROFILE_BALANCED, PROFILE_NO_SHADOWS]:
+		opts.msaa_mode_override = Viewport.MSAA_DISABLED
+	else:
+		opts.msaa_mode_override = -1
+	return opts
+
+
+## Maps legacy string profiles (`""` / `"gameplay"` -> gameplay, others -> diagnostic).
+static func from_profile(name: String) -> RefCounted:
+	if name.is_empty() or name == PROFILE_GAMEPLAY:
+		return gameplay()
+	return diagnostic(name)
+
+
+func is_gameplay() -> bool:
+	return profile == PROFILE_GAMEPLAY
+
+
+func uses_model_lod() -> bool:
+	return model_lod_enabled
+
+
+func uses_painted_ground(platform: String, adapter: String) -> bool:
+	return painted_ground_auto and DeviceProfile.painted_ground(platform, adapter)
+
+
+func uses_compact_shadows(platform: String) -> bool:
+	return force_compact_shadows or (compact_shadows_on_android and platform == "Android")
+
+
+func allows_shadows() -> bool:
+	return shadows_allowed
+
+
+func scale_cap() -> float:
+	return balanced_scale_cap
+
+
+func msaa_override() -> int:
+	return msaa_mode_override
+
+
+## Deep copy so two views never share mutable state (including `water_layer_heights`).
+func copy() -> RefCounted:
+	var cloned := new()
+	cloned.profile = profile
+	cloned.model_lod_enabled = model_lod_enabled
+	cloned.painted_ground_auto = painted_ground_auto
+	cloned.compact_shadows_on_android = compact_shadows_on_android
+	cloned.force_compact_shadows = force_compact_shadows
+	cloned.shadows_allowed = shadows_allowed
+	cloned.balanced_scale_cap = balanced_scale_cap
+	cloned.msaa_mode_override = msaa_mode_override
+	cloned.silhouette = silhouette
+	cloned.far_thin_distance = far_thin_distance
+	cloned.hlod_distance = hlod_distance
+	cloned.hlod_hysteresis = hlod_hysteresis
+	cloned.hlod_style = hlod_style
+	cloned.trunk_style = trunk_style
+	cloned.grove_chunk_cells = grove_chunk_cells
+	cloned.far_thin = far_thin
+	cloned.inner_neighbors = inner_neighbors
+	cloned.hlod_drop = hlod_drop
+	cloned.hlod_neighbors = hlod_neighbors
+	cloned.water_layer_heights = water_layer_heights.duplicate()
+	cloned.meadow_style = meadow_style
+	cloned.field_style = field_style
+	cloned.lake_style = lake_style
+	cloned.gravel_style = gravel_style
+	cloned.road_style = road_style
+	return cloned

@@ -17,9 +17,15 @@ const OVERLAY_BIT := 1 << 1
 const ALL_LAYERS := 0xFFFFF
 signal changed(mode: int, subject: int)
 
+const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 # The experiment supplies its header and synchronous benchmark preparation;
 # camera, gestures, rendering and geometry still use this single controller.
-var render_profile := ""
+var render_options: RenderOptions = RenderOptions.gameplay()
+var render_profile: String:
+	get: return "" if render_options.is_gameplay() else render_options.profile
+	set(value):
+		render_options = RenderOptions.from_profile(value)
+		if view != null: view.options = render_options.copy()
 ## Pixels of the 3D picture per logical (canvas) pixel; 0 chooses automatically.
 ## 1 draws at the logical size, which the window then stretches (soft on dense
 ## displays); the window's pixel ratio is native sharpness at a higher cost.
@@ -178,11 +184,12 @@ func _ready() -> void:
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	container.add_child(viewport)
 	view = View.new()
-	view.model_lod_enabled = render_profile.is_empty()
-	if render_profile.is_empty() and View.SurfaceDetails.painted_ground(OS.get_name(), RenderingServer.get_video_adapter_name()): view.use_painted_shadows()
+	view.options = render_options.copy()
+	view.model_lod_enabled = view.options.uses_model_lod()
+	if view.options.uses_painted_ground(OS.get_name(), RenderingServer.get_video_adapter_name()): view.use_painted_shadows()
 	set_shadows_enabled(world.shadows_3d)
 	# Tablets use the cheaper orthogonal shadow measured in the experiment.
-	view.compact_shadows = render_profile == "tablet" or (render_profile.is_empty() and OS.get_name() == "Android")
+	view.compact_shadows = view.options.uses_compact_shadows(OS.get_name())
 	viewport.add_child(view)
 	figure_move = FigureMove.new(self)
 	view.add_child(figure_move)
@@ -264,7 +271,7 @@ func active() -> bool:
 
 
 func set_shadows_enabled(enabled: bool) -> void:
-	view.shadows_enabled = enabled and render_profile not in ["no_shadows", "balanced"]
+	view.shadows_enabled = enabled and render_options.allows_shadows()
 	apply_shadows()
 
 
@@ -948,7 +955,8 @@ func pixel_ratio() -> float:
 ## Pixels of the 3D picture per logical pixel: an explicit render_factor,
 ## half for the diagnostic "balanced" profile, otherwise automatic.
 func current_render_factor() -> float:
-	if render_profile == "balanced": return 0.5
+	var cap: float = render_options.scale_cap()
+	if cap > 0.0: return cap
 	if render_factor > 0.0: return render_factor
 	var scale := frame_guard.scale() if frame_guard_enabled else 1.0
 	return maxf(0.5, _automatic_factor() * scale)
@@ -1016,8 +1024,8 @@ func _refresh_factor() -> void:
 ## "balanced" and "no_shadows" do not); everything else follows the automatic rule.
 func current_msaa() -> int:
 	if render_msaa >= 0: return render_msaa
-	if render_profile == "original": return Viewport.MSAA_2X
-	if render_profile in ["no_msaa", "balanced", "no_shadows"]: return Viewport.MSAA_DISABLED
+	var msaa: int = render_options.msaa_override()
+	if msaa >= 0: return msaa
 	if OS.get_name() == "Android": return android_msaa(RenderingServer.get_video_adapter_name())
 	return Viewport.MSAA_2X
 

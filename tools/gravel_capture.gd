@@ -152,7 +152,7 @@ func _run() -> void:
 	for name in special:
 		views.append([name, special[name][0], distances.get(name, 2.4), special[name][1]])
 	for style in styles:
-		SurfaceDetails.gravel_style = style
+		view.options.gravel_style = style
 		for season in seasons:
 			world._set_season(season)
 			await process_frame

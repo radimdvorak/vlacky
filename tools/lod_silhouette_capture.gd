@@ -61,7 +61,7 @@ func _run() -> void:
 	for i in experiment._catalog.size():
 		if experiment._catalog[i].kind == "car" and car_index < 0: car_index = i
 	for blend in [0.0, 0.5, 1.0]:
-		ModelLOD.silhouette = blend
+		view.options.silhouette = blend
 		view.model_lod.templates.clear()
 		view.rebuild(world.world_state)
 		await create_timer(1.5).timeout

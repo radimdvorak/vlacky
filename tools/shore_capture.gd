@@ -54,7 +54,7 @@ func _run() -> void:
 		world._set_view_anchor(Vector2(1240, 680), Vector2(640, 300), 0.52)
 		await _shot(season + "_map")
 		for style in [0, 1, 2]:
-			Scenery.lake_style = style
+			view.options.lake_style = style
 			experiment.set_mode(1)
 			await view.rebuild(world.world_state)
 			for framing in [["pond", pond, 5.0], ["lake", lake, 8.5], ["overview", Vector2(1170, 683), 19.0]]:

@@ -11,7 +11,7 @@ extends SceneTree
 ##   speckle - share of pixels that differ from both horizontal neighbours in one frame;
 ##             a flat surface has almost none, z-fighting and aliased furrows have many.
 const Experiment := preload("res://experiments/view3d/experiment.gd")
-const Scenery := preload("res://scripts/view3d/scenery.gd")
+const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 
 var _out := ""
 var _poses: PackedStringArray = ["lake", "field"]
@@ -112,23 +112,23 @@ func _apply(experiment, variant: String) -> bool:
 			_hide_kind(view, "fieldtile")
 		"near10_flat":
 			_forced_near = 1.0
-			Scenery.field_style = 0
+			view.options.field_style = 0
 			return true
 		"fix":
 			_forced_near = 1.0
-			Scenery.water_layer_heights = [-0.001, 0.015, 0.035]
+			view.options.water_layer_heights = [-0.001, 0.015, 0.035]
 			return true
 		"old":
 			_forced_near = 0.05
-			Scenery.water_layer_heights = [-0.001, 0.0005, 0.002]
+			view.options.water_layer_heights = [-0.001, 0.0005, 0.002]
 			return true
 		"gap10":
 			_forced_near = 0.05
-			Scenery.water_layer_heights = [-0.001, 0.009, 0.019]
+			view.options.water_layer_heights = [-0.001, 0.009, 0.019]
 			return true
 		"near05_old_gap":
 			_forced_near = 0.5
-			Scenery.water_layer_heights = [-0.001, 0.0005, 0.002]
+			view.options.water_layer_heights = [-0.001, 0.0005, 0.002]
 			return true
 		"no_gloss":
 			for node in _water_nodes(view):
@@ -141,13 +141,13 @@ func _apply(experiment, variant: String) -> bool:
 		"no_slab": _hide_kind(view, "slab")
 		"no_fieldtile": _hide_kind(view, "fieldtile")
 		"water20":
-			Scenery.water_layer_heights = [-0.001, 0.015, 0.035]
+			view.options.water_layer_heights = [-0.001, 0.015, 0.035]
 			return true
 		"water40":
-			Scenery.water_layer_heights = [-0.001, 0.03, 0.07]
+			view.options.water_layer_heights = [-0.001, 0.03, 0.07]
 			return true
 		"flat_field":
-			Scenery.field_style = 0
+			view.options.field_style = 0
 			return true
 	return false
 
@@ -166,8 +166,8 @@ func _hide_kind(view, kind: String) -> void:
 func _restore(view, variant: String) -> void:
 	_forced_near = -1.0
 	view.camera.near = 0.5
-	Scenery.water_layer_heights = [-0.001, 0.009, 0.019]
-	Scenery.field_style = 2
+	view.options.water_layer_heights = RenderOptions.DEFAULT_WATER_LAYER_HEIGHTS.duplicate()
+	view.options.field_style = RenderOptions.DEFAULT_FIELD_STYLE
 	for node in view.static_root.find_children("*", "MeshInstance3D", true, false):
 		var material: Material = node.material_override
 		if material is StandardMaterial3D and is_equal_approx(material.metallic_specular, 0.0) and is_equal_approx(material.roughness, 1.0):

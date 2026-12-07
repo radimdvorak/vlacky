@@ -82,13 +82,11 @@ static func _uv_checks(check: Callable) -> void:
 	View.bed_strip(surface, path, 19.0 * View.SCALE, 0.02)
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface.commit_to_arrays())
-	var fallback := SurfaceDetails.gravel_style
 	for style in [0, 1]:
-		SurfaceDetails.gravel_style = style
 		var textured := MeshInstance3D.new()
 		textured.mesh = mesh.duplicate()
 		textured.material_override = StandardMaterial3D.new()
-		SurfaceDetails.apply(textured, StandardMaterial3D.new(), "gravel")
+		SurfaceDetails.apply(textured, StandardMaterial3D.new(), "gravel", style)
 		var arrays: Array = textured.mesh.surface_get_arrays(0)
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
@@ -97,7 +95,6 @@ static func _uv_checks(check: Callable) -> void:
 		for i in vertices.size(): continuous = continuous and uvs[i].is_equal_approx(Vector2(vertices[i].x, vertices[i].z) * factor)
 		check.call(continuous, "Gravel UVs stay continuous in style %d and tile by world position" % style)
 		textured.free()
-	SurfaceDetails.gravel_style = fallback
 
 
 static func _lamp_repeat_checks(tree: SceneTree, check: Callable) -> void:

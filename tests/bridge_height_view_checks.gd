@@ -12,6 +12,7 @@ const View3D := preload("res://scripts/view3d/world_view.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const StreamNetwork := preload("res://scripts/stream_network.gd")
 const BoatModels := preload("res://scripts/view3d/boat_models.gd")
+const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const Action := Main.Toolbar.Action
 
 
@@ -220,7 +221,7 @@ static func _stream_rail_ramps(t) -> void:
 	for surface in hull.get_surface_count():
 		for vertex in hull.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
 			hull_top = maxf(hull_top, maxf((roll * vertex).y, (roll.inverse() * vertex).y))
-	var bow: float = hull_top + float(View3D.Scenery.water_layer_heights[2]) + View3D.BOAT_BOB
+	var bow: float = hull_top + float(RenderOptions.DEFAULT_WATER_LAYER_HEIGHTS[2]) + View3D.BOAT_BOB
 	var underside: float = BridgeProfile.STREAM_RAIL_MINIMUM - BridgeProfile.DECK_BEAM.rail
 	t._check(underside - bow >= StreamNetwork.DECK_CLEARANCE - 0.0001 and StreamNetwork.BOAT_REACH >= bow - 0.003,
 		"The lowest stream rail beam stays 0.02 above the rocking bow on the water (gap %.3f, bow %.3f)" % [underside - bow, bow])

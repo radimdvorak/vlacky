@@ -51,7 +51,7 @@ func _run() -> void:
 	for i in experiment._catalog.size():
 		if experiment._catalog[i].kind == "car" and car_index < 0: car_index = i
 	# Where to look: trunks standing 1 to 2.5 units from a track or a road, found once.
-	Scenery.trunk_style = 1
+	view.options.trunk_style = 1
 	view.scenery._meshes.erase("trunk1")
 	view.rebuild(world.world_state)
 	await create_timer(1.5).timeout
@@ -99,7 +99,7 @@ func _run() -> void:
 	free.far = 250.0
 	view.add_child(free)
 	for style in [0, 1, 2]:
-		Scenery.trunk_style = style
+		view.options.trunk_style = style
 		view.scenery._meshes.erase("trunk")
 		view.scenery._meshes.erase("trunk1")
 		view.scenery._meshes.erase("trunk2")
