@@ -76,10 +76,13 @@ func _run() -> void:
 		license_file.store_string(name + "\n" + Engine.get_license_info()[name] + "\n\n")
 	license_file.close()
 	print("WINDOWS_SMOKE_OK ", version.version)
-	for player in world.find_children("*", "AudioStreamPlayer", true, false): player.stop()
-	await get_tree().create_timer(0.1).timeout
+	if world._soundscape != null: world._soundscape.set_process(false)
+	for player in world.find_children("*", "AudioStreamPlayer", true, false):
+		player.stop()
+		player.stream = null
 	world.queue_free()
 	for i in 2: await get_tree().process_frame
+	await get_tree().create_timer(0.15).timeout
 	get_tree().quit.call_deferred()
 '@
 $replacements = @{

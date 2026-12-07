@@ -147,10 +147,13 @@ func _bus_levels() -> Dictionary:
 
 func _finish() -> void:
 	if _world._soundscape != null: _world._soundscape.set_process(false)
-	for player in _world.find_children("*", "AudioStreamPlayer", true, false): player.stop()
-	await create_timer(0.1).timeout
+	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
+		player.stop()
+		player.stream = null
 	_world.queue_free()
-	await process_frame
+	for i in 2: await process_frame
+	# Let Godot's audio mixer thread release stopped Ogg/WAV playbacks before exit.
+	await create_timer(0.15).timeout
 	for bus in _saved_buses: AudioServer.set_bus_volume_db(AudioServer.get_bus_index(bus), _saved_buses[bus])
 	print("%s: %d checks, %d failures" % [_suite_label, _checks, _failures])
 	quit(0 if _failures == 0 else 1)
