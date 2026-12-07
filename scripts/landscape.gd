@@ -249,16 +249,22 @@ func _build_clearance_index() -> void:
 		if feature.is_house(): _areas.append({"inverse": feature.global_transform.affine_inverse(), "bounds": feature.HouseArt.bounds(feature.kind)})
 
 
+func near_rail(point: Vector2, clearance: float) -> bool:
+	if _index_dirty: _build_clearance_index()
+	var segments: PackedInt32Array = _rail_buckets.get(Vector2i((point / BUCKET).floor()), PackedInt32Array())
+	if clearance > INDEX_MARGIN: segments = PackedInt32Array(range(0, _segments.size(), 2))
+	var clearance_sq := clearance * clearance
+	for id in segments:
+		if Geometry2D.get_closest_point_to_segment(point, _segments[id], _segments[id + 1]).distance_squared_to(point) < clearance_sq: return true
+	return false
+
+
 func decoration_clear(point: Vector2, radius: float) -> bool:
 	if _index_dirty: _build_clearance_index()
 	if world._streams.near_water(point, radius + 8): return false
 	if world._roads.near_road(point, radius + 8): return false
 	if world._walkways != null and world._walkways.near_walkway(point, radius + 8): return false
-	var reach: float = world.Track.BED_HALF + radius + 8
-	var segments: PackedInt32Array = _rail_buckets.get(Vector2i((point / BUCKET).floor()), PackedInt32Array())
-	if reach > INDEX_MARGIN: segments = PackedInt32Array(range(0, _segments.size(), 2))
-	for id in segments:
-		if Geometry2D.get_closest_point_to_segment(point, _segments[id], _segments[id + 1]).distance_squared_to(point) < reach * reach: return false
+	if near_rail(point, world.Track.BED_HALF + radius + 8): return false
 	for area in _areas:
 		if area.bounds.grow(radius + 8).has_point(area.inverse * point): return false
 	return true

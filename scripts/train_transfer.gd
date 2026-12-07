@@ -60,7 +60,7 @@ static func plan(world, source, point: Vector2, before: Dictionary, poses: Array
 		var reason := ""
 		for i in probe.cars.size():
 			for j in range(i + 1, probe.cars.size()):
-				if world._traffic._capsule_gap(probe.cars[i].global_position, probe.cars[i].global_rotation, probe.cars[j].global_position, probe.cars[j].global_rotation, 10, 10) < 34: reason = "short"
+				if world._traffic.capsule_gap(probe.cars[i].global_position, probe.cars[i].global_rotation, probe.cars[j].global_position, probe.cars[j].global_rotation, 10, 10) < 34: reason = "short"
 		for track in footprint:
 			if occupied.filter(func(area): return area.has(track)).size() >= world.MAX_TRAINS_PER_TRACK: reason = "limit_track"
 		if reason.is_empty() and not world._train_space_available(probe, occupied): reason = "occupied"
@@ -68,11 +68,11 @@ static func plan(world, source, point: Vector2, before: Dictionary, poses: Array
 		for car in probe.cars:
 			for other in others:
 				for vehicle in other.cars:
-					if world._traffic._capsule_gap(car.global_position, car.global_rotation, vehicle.global_position, vehicle.global_rotation, 10, 10) < 34:
+					if world._traffic.capsule_gap(car.global_position, car.global_rotation, vehicle.global_position, vehicle.global_rotation, 10, 10) < 34:
 						if reason.is_empty(): reason = "occupied"
 						if vehicle.global_position not in result.blockers: result.blockers.append(vehicle.global_position)
 			for wagon in world._loose_wagons:
-				if world._traffic._capsule_gap(car.global_position, car.global_rotation, wagon.global_position, wagon.global_rotation, 10, 10) < 34:
+				if world._traffic.capsule_gap(car.global_position, car.global_rotation, wagon.global_position, wagon.global_rotation, 10, 10) < 34:
 					if reason.is_empty(): reason = "occupied"
 					if wagon.global_position not in result.blockers: result.blockers.append(wagon.global_position)
 		if not reason.is_empty():

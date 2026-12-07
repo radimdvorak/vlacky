@@ -66,10 +66,10 @@ var subject_provider: Callable
 var show_game_toolbar := true
 var last_sync_ms := 0.0
 
-var world
+var world: Node2D
 var mode := MAP
-var view: Node3D
-var figure_move: Node3D
+var view: View
+var figure_move: FigureMove
 var viewport: SubViewport
 var container: SubViewportContainer
 var subject_id := 0  # Pose id of the vehicle whose cab is shown.
@@ -119,7 +119,7 @@ const BOAT_EYE_UNDER := 0.2
 ## still clips nothing; the cab keeps 0.05 for the vehicle body right in front of the eye.
 const LANDSCAPE_NEAR := 0.5
 const CAB_NEAR := 0.05
-var _cab_picker: Control
+var _cab_picker: CabPicker
 var _picker_clock := 0.0
 var _view_before: Dictionary = {}
 var _focus := Vector3.ZERO
@@ -155,7 +155,7 @@ var _tap_possible := false
 var _tap_snapshot: Dictionary = {}
 
 
-func _init(owner_world) -> void:
+func _init(owner_world: Node2D) -> void:
 	world = owner_world
 
 
@@ -745,7 +745,7 @@ func focus_railway() -> void:
 	_update_camera(0)
 	var size := get_viewport().get_visible_rect().size
 	var scale := maxf(1.0, size.x / maxf(1, get_window().size.x))
-	var top: float = world._toolbar._home.get_global_rect().end.y + 16 * scale if show_game_toolbar else 16 * scale
+	var top: float = world._toolbar.home_rect().end.y + 16 * scale if show_game_toolbar else 16 * scale
 	var bottom: float = _cab_picker._selector.get_global_rect().position.y - 16 * scale if _cab_picker.visible else size.y - 16 * scale
 	# Use a centred rectangle wholly inside the free screen; even a rotated long
 	# railway stays clear of the top controls and the bottom vehicle selector.

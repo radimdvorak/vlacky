@@ -4,7 +4,7 @@ extends Node
 const ReportPanel := preload("res://scripts/updates/update_panel.gd")
 const CONFIG := "res://diagnostics/sentry.json"
 const MAX_ACTIONS := 24
-var world
+var world: Node2D
 var sdk: Object
 var consent_path := "user://crash-report-consent.json"
 var enabled := false

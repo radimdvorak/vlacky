@@ -32,9 +32,9 @@ func place_near(point: Vector2) -> bool:
 		# Even a two-port seam has a short curved vehicle manoeuvre. Keep the
 		# platform beyond it, so a valid stop is never skipped during the turn.
 		if node.position.distance_to(at.position) < (40 if node.ports.size() == 2 else 85): return false
-	for block in world._traffic._blocks:
+	for block in world._traffic.blocks():
 		if block.road == road:
-			var offset: float = world._traffic._block_offset(dock_offset, block)
+			var offset: float = world._traffic.block_offset(dock_offset, block)
 			if offset > block.start - 24 and offset < block.end + 24: return false
 	if world._streams.footprint_wet(self, BOUNDS): return false
 	for feature in world._features:

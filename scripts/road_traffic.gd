@@ -215,13 +215,13 @@ func step(delta: float, max_step := FINE_STEP) -> void:
 			if not is_instance_valid(car) or car not in world._cars or car.road < 0:
 				_owners.erase(node)
 				continue
-			if car.turn.is_empty() and car.edge >= 0 and not _on_crossing(car) and not _leader(car).is_empty():
+			if car.turn.is_empty() and car.edge >= 0 and not on_crossing(car) and not _leader(car).is_empty():
 				_owners.erase(node)
 				car.held_node = -1
 				continue
 			# Stopped by the child before its turn: it does not keep the junction,
 			# unless it stands on a level crossing and has to clear it first.
-			if car.stopped and car.turn.is_empty() and not _on_crossing(car):
+			if car.stopped and car.turn.is_empty() and not on_crossing(car):
 				_owners.erase(node)
 				car.held_node = -1
 				continue
@@ -287,7 +287,7 @@ func _advance(car: Node2D, delta: float) -> void:
 	car.step_serial = _substep_serial
 	var network = world._roads.network
 	if car.edge < 0 or car.edge >= network.edges.size(): return
-	var clearing := _on_crossing(car)
+	var clearing := on_crossing(car)
 	if car.crossing_retreat:
 		if not clearing: car.crossing_retreat = false
 		elif _reverse_from_crossing(car, delta):
@@ -362,7 +362,7 @@ func _advance(car: Node2D, delta: float) -> void:
 			car.offset = car.turn.offset
 			car.direction = car.turn.direction
 			car.turn = {}
-			_bind(car)
+			bind_car(car)
 			car.plan = {}
 			car.pose()
 	else:
@@ -844,7 +844,7 @@ func clear_pose(car: Node2D, point: Vector2, angle: float, previous := Vector2(I
 	if not previous.is_finite(): previous = car.position if car != null else point
 	if not is_finite(previous_angle): previous_angle = car.rotation if car != null else angle
 	var gap := TURN_GAP if car != null and not car.turn.is_empty() else GAP
-	return _clear_cars(car, point, angle, gap, previous, previous_angle, true, allow_lane_pass, allow_close_escape) and _crossing_clear(point, angle, car, previous)
+	return clear_cars(car, point, angle, gap, previous, previous_angle, true, allow_lane_pass, allow_close_escape) and _crossing_clear(point, angle, car, previous)
 
 
 func terminal_for(road: int, direction: int):
@@ -868,11 +868,19 @@ func _next_bus_stop(car: Node2D) -> Dictionary:
 	return result
 
 
+func blocks() -> Array:
+	return _blocks
+
+
+func sim_time() -> float:
+	return _sim_time
+
+
 func _car_gap(point: Vector2, angle: float, other: Node2D, car: Node2D = null) -> float:
-	return _capsule_gap(point, angle, other.position, other.rotation, car.body_half_length() - 8 if car != null else 8, other.body_half_length() - 8)
+	return capsule_gap(point, angle, other.position, other.rotation, car.body_half_length() - 8 if car != null else 8, other.body_half_length() - 8)
 
 
-func _capsule_gap(point: Vector2, angle: float, other_point: Vector2, other_angle: float, own_half := 8.0, other_half := 8.0) -> float:
+func capsule_gap(point: Vector2, angle: float, other_point: Vector2, other_angle: float, own_half := 8.0, other_half := 8.0) -> float:
 	var axis := Vector2.from_angle(angle) * own_half
 	var a := point - axis
 	var b := point + axis
@@ -884,7 +892,12 @@ func _capsule_gap(point: Vector2, angle: float, other_point: Vector2, other_angl
 	return minf(gap, minf(Geometry2D.get_closest_point_to_segment(c, a, b).distance_to(c), Geometry2D.get_closest_point_to_segment(d, a, b).distance_to(d)))
 
 
-func _clear_cars(car: Node2D, point: Vector2, angle: float, spacing: float, previous: Vector2, previous_angle: float, ignore_oncoming := true, allow_lane_pass := false, allow_close_escape := false, close_previous := Vector2(INF, INF), close_previous_angle := INF) -> bool:
+## Compatibility alias for tests/tools.
+func _capsule_gap(point: Vector2, angle: float, other_point: Vector2, other_angle: float, own_half := 8.0, other_half := 8.0) -> float:
+	return capsule_gap(point, angle, other_point, other_angle, own_half, other_half)
+
+
+func clear_cars(car: Node2D, point: Vector2, angle: float, spacing: float, previous: Vector2, previous_angle: float, ignore_oncoming := true, allow_lane_pass := false, allow_close_escape := false, close_previous := Vector2(INF, INF), close_previous_angle := INF) -> bool:
 	var is_new: bool = car == null or car not in world._cars
 	# Each capsule axis reaches eight units from its centre. Far bodies
 	# cannot violate spacing; turning-path reservations still need checking.
@@ -910,6 +923,11 @@ func _clear_cars(car: Node2D, point: Vector2, angle: float, spacing: float, prev
 		if not other.turn.is_empty() and (is_new or point.distance_squared_to(previous) > 0.000001 or absf(angle_difference(angle, previous_angle)) > 0.0001):
 			if _turn_reservation_blocks(car, other, point, angle, previous, previous_angle, own_half, is_new, allow_lane_pass): return false
 	return true
+
+
+## Compatibility alias for tests/tools.
+func _clear_cars(car: Node2D, point: Vector2, angle: float, spacing: float, previous: Vector2, previous_angle: float, ignore_oncoming := true, allow_lane_pass := false, allow_close_escape := false, close_previous := Vector2(INF, INF), close_previous_angle := INF) -> bool:
+	return clear_cars(car, point, angle, spacing, previous, previous_angle, ignore_oncoming, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle)
 
 
 ## The same test as the loop in _clear_cars, over the cells around the point and
@@ -1113,8 +1131,8 @@ func _remaining_gap(point: Vector2, angle: float, other: Node2D, own_half := 8.0
 				var sub := mini(8, maxi(2, ceili(turn_step / 0.25)))
 				for k in range(1, sub):
 					var between: Transform2D = other.turn_curve.sample_baked_with_rotation(lerpf(previous_s, s, float(k) / sub))
-					gap = minf(gap, _capsule_gap(point, angle, between.origin, between.get_rotation(), own_half, other.body_half_length() - 8))
-		gap = minf(gap, _capsule_gap(point, angle, at.origin, rotation, own_half, other.body_half_length() - 8))
+					gap = minf(gap, capsule_gap(point, angle, between.origin, between.get_rotation(), own_half, other.body_half_length() - 8))
+		gap = minf(gap, capsule_gap(point, angle, at.origin, rotation, own_half, other.body_half_length() - 8))
 		previous_s = s
 		previous_angle = rotation
 	return gap - 1.0  # Reserve a small allowance between sampled poses.
@@ -1139,12 +1157,12 @@ func _maneuver_clear(car: Node2D, plan: Dictionary) -> bool:
 				var sub := mini(8, maxi(2, ceili(turn_step / 0.25)))
 				for k in range(1, sub):
 					var between := curve.sample_baked_with_rotation(lerpf(previous_s, s, float(k) / sub))
-					if not _clear_cars(car, between.origin, between.get_rotation(), TURN_GAP + 1, car.position, car.rotation, false, false, true, previous, previous_angle): return false
+					if not clear_cars(car, between.origin, between.get_rotation(), TURN_GAP + 1, car.position, car.rotation, false, false, true, previous, previous_angle): return false
 					if not _crossing_clear(between.origin, between.get_rotation(), car, car.position): return false
 					previous = between.origin
 					previous_angle = between.get_rotation()
 		if i != 0 or at.origin.distance_squared_to(previous) >= 0.000001 or absf(angle_difference(rotation, previous_angle)) >= 0.0001:
-			if not _clear_cars(car, at.origin, rotation, TURN_GAP + 1, car.position, car.rotation, false, false, true, previous, previous_angle): return false
+			if not clear_cars(car, at.origin, rotation, TURN_GAP + 1, car.position, car.rotation, false, false, true, previous, previous_angle): return false
 			if not _crossing_clear(at.origin, rotation, car, car.position): return false
 			previous = at.origin
 			previous_angle = rotation
@@ -1686,7 +1704,7 @@ func _blocks_plan(owner: Node2D, car: Node2D) -> bool:
 	var steps := maxi(1, ceili(length / 4.0))
 	for i in steps + 1:
 		var at := curve.sample_baked_with_rotation(length * i / steps)
-		if _capsule_gap(at.origin, at.get_rotation(), car.position, car.rotation, owner.body_half_length() - 8, car.body_half_length() - 8) < TURN_GAP + 1: return true
+		if capsule_gap(at.origin, at.get_rotation(), car.position, car.rotation, owner.body_half_length() - 8, car.body_half_length() - 8) < TURN_GAP + 1: return true
 	return false
 
 
@@ -1809,7 +1827,7 @@ func _reverse_from_crossing(car: Node2D, delta: float) -> bool:
 		# Editing may have rebuilt the lane underneath a saved turn.
 		if not car.turn.is_empty() and point.distance_to(car.position) > distance + 1.0: return false
 	var angle := next.get_rotation()
-	if not _clear_cars(car, next.origin, angle, GAP, car.position, car.rotation, false): return false
+	if not clear_cars(car, next.origin, angle, GAP, car.position, car.rotation, false): return false
 	for train in world._trains:
 		if not _crossing_body_clear(next.origin, angle, train, car): return false
 	if on_turn:
@@ -1865,13 +1883,13 @@ func place(point: Vector2, radius: float, car: Node2D = null) -> Dictionary:
 	if result.is_empty() or not clear_pose(car, result.position, result.rotation): return {}
 	for crossing in world._roads.rail_crossings:
 		for port in crossing.roads:
-			if port.road == result.road and absf(port.offset - result.offset) < _crossing_reach(crossing, port): return {}
+			if port.road == result.road and absf(port.offset - result.offset) < crossing_reach(crossing, port): return {}
 	for node in world._roads.network.nodes:
 		if node.ports.size() > 2 and node.position.distance_to(result.position) < 48: return {}
 	return result
 
 
-func _bind(car: Node2D) -> void:
+func bind_car(car: Node2D) -> void:
 	_end_pass(car)
 	_forget_right_of_way(car)
 	var at: Dictionary = world._roads.network.locate(car.road, car.offset, car.direction)
@@ -1884,17 +1902,22 @@ func _bind(car: Node2D) -> void:
 	car.plan = {}
 
 
+## Compatibility alias for tests/tools.
+func _bind(car: Node2D) -> void:
+	bind_car(car)
+
+
 ## Swings the car into the opposite lane of its road, facing the other way.
 ## Refused inside a junction turn, off the road or when the other lane is occupied.
 func turn_around(car: Node2D) -> bool:
-	if car.road < 0 or not car.turn.is_empty() or _on_crossing(car): return false
+	if car.road < 0 or not car.turn.is_empty() or on_crossing(car): return false
 	var before := {"direction": car.direction, "position": car.position, "rotation": car.rotation, "edge": car.edge, "progress": car.progress}
 	car.direction = -car.direction
-	_bind(car)
+	bind_car(car)
 	car.pose()
 	if car.edge < 0 or not clear_pose(car, car.position, car.rotation, before.position, before.rotation):
 		car.direction = before.direction
-		_bind(car)
+		bind_car(car)
 		car.pose()
 		return false
 	car.speed = 0.0
@@ -1958,7 +1981,7 @@ func adopt_network() -> void:
 		_forget_right_of_way(car)
 		car.waiting = false
 		car.crossing_retreat = false
-		_bind(car)
+		bind_car(car)
 		car.pose()
 		car.refresh_visual()
 		if not car.turn.is_empty():
@@ -2019,7 +2042,7 @@ func remap_geometry(previous: Array) -> void:
 	_arm_cache.clear()
 
 
-func _crossing_reach(crossing: Dictionary, port: Dictionary) -> float:
+func crossing_reach(crossing: Dictionary, port: Dictionary) -> float:
 	var at: Transform2D = world._roads.network.curves[port.road].sample_baked_with_rotation(port.offset)
 	var rail: Transform2D = crossing.track.global_transform * crossing.track.curve.sample_baked_with_rotation(crossing.track_offset)
 	var axis := at.x.rotated(-rail.get_rotation()).normalized()
@@ -2029,7 +2052,7 @@ func _crossing_reach(crossing: Dictionary, port: Dictionary) -> float:
 	return CrossingGeometry.approach(axis) + lane_reach + _body_half + 8
 
 
-func _on_crossing(car: Node2D) -> bool:
+func on_crossing(car: Node2D) -> bool:
 	if _index_ok():
 		var turn_road: int = car.turn.get("road", -1) if not car.turn.is_empty() else -1
 		var near_blocks: Array = _blocks_by_road.get(car.road, _EMPTY) if turn_road < 0 or turn_road == car.road else _blocks_for(car.road, turn_road, -1)
@@ -2050,6 +2073,11 @@ func _on_crossing(car: Node2D) -> bool:
 		if car.position.distance_squared_to(crossing.position) > crossing.get("radius_sq", INF): continue
 		if _occupies(car, crossing): return true
 	return false
+
+
+## Compatibility alias for tests/tools.
+func _on_crossing(car: Node2D) -> bool:
+	return on_crossing(car)
 
 
 func _occupies(car: Node2D, crossing: Dictionary) -> bool:
@@ -2075,7 +2103,7 @@ func _uses_crossing(car: Node2D, crossing: Dictionary, point: Vector2, target_ro
 	# A pending turn may enter from another road; a folded/parallel leg may not.
 	for port in crossing.roads:
 		if port.road != car.road and port.road != car.turn.get("road", -1) and port.road != target_road: continue
-		var reach: float = port.reach if port.has("reach") else _crossing_reach(crossing, port)
+		var reach: float = port.reach if port.has("reach") else crossing_reach(crossing, port)
 		# A match lies within 40 of the road, at most `reach` along it from the
 		# port; a chord never exceeds its arc, so farther points cannot match.
 		if port.has("at") and point.distance_squared_to(port.at) > pow(reach + 41, 2): continue
@@ -2094,7 +2122,7 @@ func _crossing_limit(car: Node2D, horizon := INF) -> float:
 	Stats.crossing_visits += visit.size()
 	for block in visit:
 		if block.road != car.road or _in_block(car, block): continue
-		var offset := _block_offset(car.offset, block)
+		var offset := block_offset(car.offset, block)
 		var entry: float = block.start if car.direction > 0 else block.end
 		var ahead: float = (entry - offset) * car.direction
 		if block.closed: ahead = fposmod(ahead, block.length)
@@ -2116,7 +2144,7 @@ func rebuild_crossing_blocks() -> void:
 		for crossing in world._roads.rail_crossings:
 			for port in crossing.roads:
 				if port.road != road: continue
-				var reach := _crossing_reach(crossing, port)
+				var reach := crossing_reach(crossing, port)
 				# Static per layout; lets traffic skip far points cheaply.
 				port.reach = reach
 				port.at = curve.sample_baked(port.offset)
@@ -2225,7 +2253,7 @@ func _block_bounds(curve: Curve2D, block: Dictionary) -> Rect2:
 	return bounds.grow(48)
 
 
-func _block_offset(offset: float, block: Dictionary) -> float:
+func block_offset(offset: float, block: Dictionary) -> float:
 	if not block.closed: return offset
 	# Unwrap around the middle of this block, including a road-loop seam.
 	return (block.start + block.end) * 0.5 + wrapf(offset - (block.start + block.end) * 0.5, -block.length * 0.5, block.length * 0.5)
@@ -2236,7 +2264,7 @@ func _in_block(car: Node2D, block: Dictionary) -> bool:
 	if block.has("bounds") and not block.bounds.has_point(car.position): return false
 	Stats.crossing_exact += 1
 	var curve: Curve2D = world._roads.network.curves[block.road]
-	var offset := _block_offset(_closest(curve, car.position), block)
+	var offset := block_offset(_closest(curve, car.position), block)
 	if curve.sample_baked(fposmod(offset, block.length) if block.closed else offset).distance_to(car.position) > 40: return false
 	return offset > block.start + 8 and offset < block.end - 8
 
@@ -2274,7 +2302,7 @@ func _closed_now(crossing: Dictionary) -> bool:
 
 
 func _turn_blocked(car: Node2D, plan: Dictionary = {}) -> bool:
-	if _on_crossing(car): return false
+	if on_crossing(car): return false
 	if plan.is_empty(): plan = car.plan
 	var near_blocks: Array = _blocks
 	var near_crossings: Array = world._roads.rail_crossings
@@ -2295,7 +2323,7 @@ func _turn_blocked(car: Node2D, plan: Dictionary = {}) -> bool:
 			var over := false
 			for i in 9:
 				var point := curve.sample_baked(curve.get_baked_length() * i / 8.0)
-				var offset := _block_offset(_closest(road, point), block)
+				var offset := block_offset(_closest(road, point), block)
 				if offset > block.start and offset < block.end and road.sample_baked(fposmod(offset, block.length) if block.closed else offset).distance_to(point) < 40:
 					over = true
 					break

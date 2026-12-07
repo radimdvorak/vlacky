@@ -8,7 +8,7 @@ const MAX_APK := 512 * 1024 * 1024
 const INTERVAL := 6 * 60 * 60
 const FOCUS_INTERVAL := 60
 signal available_changed(available: bool)
-var world
+var world  # Node2D in play; tests/update_checks.gd assigns a Dictionary mock.
 var native
 var panel: CanvasLayer
 var fetcher: Callable  # Tests substitute the transport; normal play uses HTTPRequest.

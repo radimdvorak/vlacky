@@ -344,7 +344,7 @@ static func _nearly_straight(points: PackedVector2Array) -> bool:
 func snap(point: Vector2, radius: float) -> Vector2:
 	var at := network.snap(point, radius, paths.size())
 	if network.near(at, 0.5, -1, paths.size()): return at
-	var crossing := _crossing_snap(point, radius)
+	var crossing := crossing_snap(point, radius)
 	return crossing.get("position", point)
 
 
@@ -869,7 +869,7 @@ func commit(piece: PackedVector2Array, start: Dictionary, end: Dictionary) -> vo
 	paths.append(merged)
 
 
-func _crossing_snap(point: Vector2, radius: float) -> Dictionary:
+func crossing_snap(point: Vector2, radius: float) -> Dictionary:
 	var best := radius
 	var result: Dictionary = {}
 	for feature in world._features:
@@ -885,8 +885,8 @@ func _crossing_snap(point: Vector2, radius: float) -> Dictionary:
 func connect_crossings(points: PackedVector2Array, radius: float) -> PackedVector2Array:
 	if points.size() < 2: return points
 	var result := points.duplicate()
-	var start := _crossing_snap(result[0], radius)
-	var end := _crossing_snap(result[-1], radius)
+	var start := crossing_snap(result[0], radius)
+	var end := crossing_snap(result[-1], radius)
 	var start_exit_side := 0.0
 	if not start.is_empty():
 		var feature = start.feature
@@ -929,7 +929,7 @@ func connect_crossings(points: PackedVector2Array, radius: float) -> PackedVecto
 func near_road(point: Vector2, margin := 0.0) -> bool:
 	var reach := Art.SHOULDER * 0.5 + margin
 	if network.near(point, reach): return true
-	return not _crossing_snap(point, reach).is_empty()
+	return not crossing_snap(point, reach).is_empty()
 
 
 func footprint_blocked(node: Node2D, bounds: Rect2, indexed := false) -> bool:
@@ -1270,6 +1270,26 @@ func rail_overlaps(points: PackedVector2Array) -> bool:
 			var road: Dictionary = network.segments[id]
 			if overlaps(points[i], points[i + 1], road.a, road.b, Track.BED_HALF + Art.SHOULDER * 0.5): return true
 	return false
+
+
+func configure_bridge_rails(surfaces: Dictionary) -> void:
+	_ensure_rails()
+	BridgeProfile.use_rails(surfaces, _rail_segments, _rail_buckets)
+
+
+func rail_segments() -> Array:
+	_ensure_rails()
+	return _rail_segments
+
+
+func rail_buckets() -> Dictionary:
+	_ensure_rails()
+	return _rail_buckets
+
+
+func rail_segment_ids_at(point: Vector2) -> Array:
+	_ensure_rails()
+	return _rail_buckets.get(Vector2i((point / Network.CELL).floor()), [])
 
 
 func _ensure_rails() -> void:

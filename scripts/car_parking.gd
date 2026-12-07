@@ -141,7 +141,7 @@ func _join(car, at: Dictionary) -> void:
 	car.road = at.road
 	car.offset = at.offset
 	car.direction = at.direction
-	world._traffic._bind(car)
+	world._traffic.bind_car(car)
 	car.pose()
 	car.stopped = false
 	car.speed = 20.0
@@ -186,7 +186,7 @@ func _lane_free(road: int, direction: int, offset: float, behind: float, ahead: 
 
 
 func _entry_clear(car, entry: Dictionary) -> bool:
-	return world._traffic._clear_cars(car, entry.position, entry.rotation, world._traffic.TURN_GAP, entry.position, entry.rotation, false)
+	return world._traffic.clear_cars(car, entry.position, entry.rotation, world._traffic.TURN_GAP, entry.position, entry.rotation, false)
 
 
 func _stay_of(lot) -> float:
@@ -209,7 +209,7 @@ func _turn_in() -> void:
 			if car.stopped or car.speed < 5.0 or not car.turn.is_empty() or car.edge < 0 or car.pass_phase != 0 or car in _stays or _on_hand(car) or car.parked_lot != null: continue
 			var ahead: float = (entry.offset - car.offset) * car.direction
 			if ahead < near or ahead > far: continue
-			if world._traffic._on_crossing(car) or randf() > chance: continue
+			if world._traffic.on_crossing(car) or randf() > chance: continue
 			if not _lane_free(car.road, car.direction, car.offset, ROOM_BEHIND, 0.0, car): continue
 			_start_in(car, lot, slot)
 			break

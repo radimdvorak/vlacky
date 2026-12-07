@@ -6,7 +6,7 @@ const BusArt := preload("res://scripts/bus_art.gd")
 const CharacterArt := preload("res://scripts/character_art.gd")
 const BoatArt := preload("res://scripts/boat_art.gd")
 const Icons := preload("res://scripts/ui/icons.gd")
-var world
+var world: Node2D
 var plan: Dictionary = {}
 var kind := ""
 var tint := Color.WHITE

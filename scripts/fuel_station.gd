@@ -119,7 +119,7 @@ func place_near(point: Vector2) -> bool:
 		for port in crossing.roads:
 			if port.road != at.road: continue
 			var along: float = (port.offset - at.offset) * at.direction
-			var reach: float = world._traffic._crossing_reach(crossing, port)
+			var reach: float = world._traffic.crossing_reach(crossing, port)
 			if along >= -world._parking.FUEL_FAR - reach and along <= EXIT_DISTANCE + reach: return false
 	var rail_clearance := BOUNDS.grow(Track.BED_HALF + 4.0)
 	for track in world._tracks:

@@ -1967,7 +1967,7 @@ func _walking_trips() -> void:
 	walks.set_process(false)
 	_check(person.trip_to == second and not walks.start(person), "Without a footpath nobody walks to the other station")
 	var from: Vector2 = person.global_position
-	var spot: Vector2 = second.to_global(_world._helpers._free_spot(second))
+	var spot: Vector2 = second.to_global(_world._helpers.free_spot(second))
 	_world._walkways.paths.append(PackedVector2Array([from + Vector2(0, 20), Vector2(from.x + 150, from.y + 40), Vector2(spot.x - 150, spot.y + 40), spot + Vector2(0, 20)]))
 	_world._walkways.refresh()
 	_check(walks.start(person), "With a footpath between the two platforms the figure sets off on foot")
@@ -1989,7 +1989,7 @@ func _walking_trips() -> void:
 
 
 func _loose_to_hub(hub, wish: String) -> void:
-	var place: Vector2 = hub.to_global(_world._helpers._free_spot(hub))
+	var place: Vector2 = hub.to_global(_world._helpers.free_spot(hub))
 	var loose := Main.Cargo.new()
 	loose.character_kind = "person"
 	_world._cargo_layer.add_child(loose)

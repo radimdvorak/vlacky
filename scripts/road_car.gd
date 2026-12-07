@@ -105,7 +105,7 @@ func body_half_length() -> float:
 
 
 func can_board() -> bool:
-	return (turn.is_empty() or turn.get("terminal", false)) and (world.simulation_paused or stopped or dwell_remaining > 0 or speed < 0.01) and not world._traffic._on_crossing(self)
+	return (turn.is_empty() or turn.get("terminal", false)) and (world.simulation_paused or stopped or dwell_remaining > 0 or speed < 0.01) and not world._traffic.on_crossing(self)
 
 
 func empty_seat_at(point: Vector2, radius: float) -> Node2D:
@@ -252,7 +252,7 @@ func braking() -> bool:
 ## only while the car is held at a junction and will turn there.
 func blinker_lit() -> int:
 	if not junction_held or signal_side == 0 or parked_lot != null or stopped: return 0
-	return signal_side if fposmod(world._traffic._sim_time, BLINK_PERIOD) < BLINK_PERIOD * BLINK_ON else 0
+	return signal_side if fposmod(world._traffic.sim_time(), BLINK_PERIOD) < BLINK_PERIOD * BLINK_ON else 0
 
 
 func refresh_visual() -> void:

@@ -103,7 +103,7 @@ static func route_at(owner, route: Dictionary, offset: float) -> Transform2D:
 
 
 static func route_length(owner, route: Dictionary) -> float:
-	if route.kind == "walkway": return owner._walkways._path_lengths[route.id]
+	if route.kind == "walkway": return owner._walkways.path_length(route.id)
 	return route.curve.get_baked_length()
 
 

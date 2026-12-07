@@ -2,7 +2,7 @@ extends CanvasLayer
 const CAR_REAR_LIGHTS: Array[Vector2] = [Vector2(-15, -5), Vector2(-15, 3)]
 const BUS_REAR_LIGHTS: Array[Vector2] = [Vector2(-28.5, -8), Vector2(-28.5, 8)]
 
-var world
+var world: Node2D
 var _paint: Node2D
 
 
@@ -25,7 +25,7 @@ func _process(_delta: float) -> void:
 
 
 class EveningPaint extends Node2D:
-	var world
+	var world: Node2D
 
 
 	func _draw() -> void:

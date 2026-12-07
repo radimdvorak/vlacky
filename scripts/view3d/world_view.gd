@@ -144,7 +144,7 @@ var static_root := Node3D.new()
 var vehicle_root := Node3D.new()
 ## Boats live outside the static build: a sailing toy must never rebuild the world.
 var boat_root := Node3D.new()
-var _boat_art
+var _boat_art: BoatModels
 var _boat_meshes: Dictionary = {}
 var _boat_rigs: Dictionary = {}
 var _boat_wakes: Dictionary = {}
@@ -208,7 +208,7 @@ class PayloadKey extends RefCounted:
 	var seat := -1
 ## Rough forest strokes of the built world; vehicles on them bounce.
 var forest_index := ForestRoad.Index.new()
-var lamp_lighting
+var lamp_lighting: Node3D
 var geometry_builds := 0
 var last_build_ms := 0.0
 ## Milliseconds per preparation phase of the last rebuild, for benchmarks.

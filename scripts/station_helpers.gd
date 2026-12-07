@@ -123,7 +123,7 @@ func _has_trip_business(train: Node2D, station: Node2D) -> bool:
 ## Lets the passenger of `wagon` step out onto a free place of the platform.
 func _alight(visit: Dictionary, wagon: Node2D) -> bool:
 	var station: Node2D = visit.station
-	var spot = _free_spot(station)
+	var spot = free_spot(station)
 	if spot == null: return false
 	var item = wagon.load_item
 	wagon.load_item = null
@@ -139,7 +139,7 @@ func _alight(visit: Dictionary, wagon: Node2D) -> bool:
 
 
 ## A free place on the platform, or null when it is full.
-func _free_spot(station: Node2D):
+func free_spot(station: Node2D):
 	var taken: Array[Vector2] = []
 	for child in station.get_children():
 		if "character_kind" in child and child.visible: taken.append(child.saved_position())

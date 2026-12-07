@@ -653,6 +653,52 @@ func remove_contains(screen_pos: Vector2) -> bool:
 	return _remove.contains_point(screen_pos)
 
 
+func ui_scale() -> float:
+	return _ui_scale
+
+
+func panel_rect() -> Rect2:
+	return _panel.get_global_rect()
+
+
+func home_rect() -> Rect2:
+	return _home.get_global_rect()
+
+
+func action_rect(action: int) -> Rect2:
+	return _buttons[action].get_global_rect() if _buttons.has(action) else Rect2()
+
+
+func is_action_visible(action: int) -> bool:
+	return _buttons.has(action) and _buttons[action].is_visible_in_tree()
+
+
+func connect_action_visibility(action: int, callback: Callable) -> void:
+	if _buttons.has(action): _buttons[action].visibility_changed.connect(callback)
+
+
+func top_button_rects() -> Array[Rect2]:
+	return [_pause.get_global_rect(), _home.get_global_rect(), _reset.get_global_rect()]
+
+
+func avoid_rects() -> Array[Rect2]:
+	var rects: Array[Rect2] = [_panel.get_global_rect(), _home.get_global_rect(), _reset.get_global_rect(), _pause.get_global_rect(), _music.get_global_rect()]
+	if _zoom_control.visible: rects.append(_zoom_control.get_global_rect())
+	return rects
+
+
+func remove_hot() -> bool:
+	return _remove != null and _remove.hot
+
+
+func zoom_control() -> Control:
+	return _zoom_control
+
+
+func music_controls() -> Control:
+	return _music_controls
+
+
 ## Part of the screen no toolbar button covers: below the top-right buttons and
 ## above the bottom panel, so a fitted scene is never hidden behind controls.
 func safe_view_rect() -> Rect2:

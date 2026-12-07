@@ -2,7 +2,7 @@ extends RefCounted
 ## A row of lamps dragged along a road, track or footpath. With the grid on, the row starts on
 ## a grid multiple along its route. Pressed away from every route, a grid row runs over the world grid.
 const Lamp := preload("res://scripts/lamp.gd")
-var world
+var world: Node2D
 var route: Dictionary = {}
 var side := 1.0
 var nodes: Array = []
@@ -18,7 +18,7 @@ var start_point := Vector2.ZERO
 ## Snap marker of the last lamp while the magnet is on; empty otherwise.
 var marker: Dictionary = {}
 
-func _init(owner, point: Vector2, first: Node2D, grid_on = 0, magnet_on := false) -> void:
+func _init(owner: Node2D, point: Vector2, first: Node2D, grid_on = 0, magnet_on := false) -> void:
 	world = owner
 	grid_mode = int(grid_on)
 	grid = grid_mode > 0

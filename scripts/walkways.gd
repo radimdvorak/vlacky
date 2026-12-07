@@ -458,6 +458,11 @@ func _same_polyline(a: PackedVector2Array, b: PackedVector2Array) -> bool:
 	return true
 
 
+func path_length(id: int) -> float:
+	_ensure_index()
+	return _path_lengths[id] if id >= 0 and id < _path_lengths.size() else 0.0
+
+
 func _ensure_index() -> void:
 	if not _index_built: _build_index()
 

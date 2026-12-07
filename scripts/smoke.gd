@@ -23,7 +23,7 @@ const TRAIN_LOBES := [[Vector2.ZERO, 1.0]]
 const TRAIN_GROWTH := 1.8
 const HouseArt := preload("res://scripts/house_art.gd")
 
-var world
+var world: Node2D
 var _puffs: Array = []  # [{ "pos", "age", "size", "life", "wind", "alpha", "colour", "growth", "lobes", "sway", "sway_amp" }]
 var _chimney_timers: Dictionary = {}  # house instance id -> seconds until its next puff
 var _loco_timers: Dictionary = {}  # train instance id -> seconds until its next puff

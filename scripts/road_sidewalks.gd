@@ -341,7 +341,7 @@ class Context extends RefCounted:
 		# `_along_axis` already gives the road arc, so it is not converted again.
 		if own >= 0 and is_nan(own_arc): own_arc = _along_axis(point, skip)
 		if _near_committed(point, road_reach, skip, own, own_arc): return true
-		if not roads._crossing_snap(point, road_reach).is_empty(): return true
+		if not roads.crossing_snap(point, road_reach).is_empty(): return true
 		for index in axes.size():
 			if index != skip and roads_of[index] < 0 and boxes[index].has_point(point) and _near_axis(point, axes[index], road_reach, skip): return true
 		# Same as near_water(point, WATER_MARGIN) for a point off the lifted zone: lakes and stream banks both block.

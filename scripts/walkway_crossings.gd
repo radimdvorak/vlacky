@@ -286,8 +286,8 @@ static func _rail_crossings(world, paths: Array, width: float, roads: Array) -> 
 	# A board deck is kept off the real ramp of a bridge on this track. A low
 	# bridge over a stream ends its ramp much sooner than the old fixed 260.
 	var ramp_limits := bridge_limits(world, paths)
-	var segments: Array = world._roads._rail_segments
-	var buckets: Dictionary = world._roads._rail_buckets
+	var segments: Array = world._roads.rail_segments()
+	var buckets: Dictionary = world._roads.rail_buckets()
 	var bounds_list := _track_bounds_list(segments)
 	if bounds_list.is_empty(): return result
 	for path_index in paths.size():
@@ -329,13 +329,12 @@ static func _rail_crossings(world, paths: Array, width: float, roads: Array) -> 
 ## How far each real bridge ramp reaches along its own rail. The 3D view uses
 ## the same profile, so a board crossing stays off the slope even on a low deck.
 static func bridge_limits(world, paths: Array) -> Array:
-	world._roads._ensure_rails()
 	var surfaces := BridgeProfile.surfaces()
 	for path in paths: BridgeProfile.add_path(surfaces, "walkways", path)
 	for path in world._roads.paths: BridgeProfile.add_path(surfaces, "roads", path)
 	for lake in world._streams.lakes: BridgeProfile.add_path(surfaces, "lakes", lake)
 	for path in world._streams.paths: BridgeProfile.add_path(surfaces, "streams", path)
-	BridgeProfile.use_rails(surfaces, world._roads._rail_segments, world._roads._rail_buckets)
+	world._roads.configure_bridge_rails(surfaces)
 	return _bridge_limits(world, surfaces, paths)
 
 
@@ -642,15 +641,15 @@ static func _rail_supports(world, profiles: Array) -> Dictionary:
 	for profile in profiles:
 		if not spans_by_track.has(profile.track): spans_by_track[profile.track] = []
 		spans_by_track[profile.track].append(profile)
-	world._roads._ensure_rails()
+	var segments: Array = world._roads.rail_segments()
 	var links: Array = []
 	var seen: Dictionary = {}
 	for track in world._tracks:
 		if track.closed: continue
 		for end in [0.0, track.length()]:
 			var at: Vector2 = track.to_global(track.curve.sample_baked(end))
-			for id in world._roads._rail_buckets.get(Vector2i((at / Network.CELL).floor()), []):
-				var segment: Dictionary = world._roads._rail_segments[id]
+			for id in world._roads.rail_segment_ids_at(at):
+				var segment: Dictionary = segments[id]
 				if segment.track == track: continue
 				if Geometry2D.get_closest_point_to_segment(at, segment.a, segment.b).distance_to(at) > 2.0: continue
 				var other = segment.track

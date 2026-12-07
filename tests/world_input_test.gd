@@ -94,6 +94,33 @@ func _crossings_aliases() -> void:
 	_check(is_same(roads.rail_crossings, gates) and gates.size() == count and is_same(walks.pedestrian_crossings, zebras), "The test leaves both containers as it found them")
 
 
+func _public_contracts_checks() -> void:
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(200, 350))
+	_motion(Vector2(1100, 350), Vector2(900, 0))
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(1100, 350))
+	var track: Main.Track = _world._tracks[0]
+	var rail_point: Vector2 = track.to_global(track.curve.sample_baked(track.length() * 0.5))
+	_check(_world._landscape.near_rail(rail_point, Main.Track.BED_HALF), "Landscape.near_rail detects a point on the railway bed")
+	_check(not _world._landscape.near_rail(rail_point + Vector2(0, 500), Main.Track.BED_HALF), "Landscape.near_rail stays false far away from rails")
+	var rail_segments: Array = _world._roads.rail_segments()
+	var rail_buckets: Dictionary = _world._roads.rail_buckets()
+	var rail_ids: Array = _world._roads.rail_segment_ids_at(rail_point)
+	_check(not rail_segments.is_empty() and not rail_buckets.is_empty() and not rail_ids.is_empty() and rail_ids[0] >= 0 and rail_ids[0] < rail_segments.size(), "Roads exposes indexed rail segments and cell lookups")
+	_check(_world._roads.crossing_snap(rail_point + Vector2(0, 500), 10.0).is_empty(), "Roads.crossing_snap is public and returns empty away from crossings")
+	_world._walkways.replace([PackedVector2Array([Vector2(100, 100), Vector2(300, 100)])])
+	_check(is_equal_approx(_world._walkways.path_length(0), 200.0) and is_equal_approx(_world._walkways.path_length(99), 0.0), "Walkways.path_length returns path length and 0 for out-of-range ids")
+	var tb: Main.Toolbar = _world._toolbar
+	_check(tb.ui_scale() > 0.0 and tb.panel_rect().has_area() and tb.home_rect().has_area() and tb.avoid_rects().size() >= 5 and tb.top_button_rects().size() == 3, "Toolbar exposes public layout queries")
+	_check(tb.zoom_control() != null and tb.music_controls() != null and not tb.remove_hot(), "Toolbar exposes control handles and remove state")
+	var station := Main.Station.new()
+	_world.add_child(station)
+	_check(_world._helpers.free_spot(station) != null, "StationHelpers.free_spot is public and finds a platform spot")
+	station.queue_free()
+	await process_frame
+	_check(_world._traffic.blocks().is_empty() and is_equal_approx(_world._traffic.capsule_gap(Vector2.ZERO, 0.0, Vector2(100, 0), 0.0, 8.0, 8.0), 84.0), "RoadTraffic exposes public blocks and capsule_gap queries")
+
+
 func _grid_strokes() -> void:
 	var Action = Main.Toolbar.Action
 	for tool in [Action.ROAD, Action.FOREST_ROAD, Action.WALKWAY]:
@@ -559,6 +586,7 @@ func _run() -> void:
 	await _grid_road_preview()
 	await _grid_diagonals()
 	await _tap_crossing_input()
+	await _public_contracts_checks()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout

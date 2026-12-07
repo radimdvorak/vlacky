@@ -99,7 +99,7 @@ func _goals(item) -> Array:
 		var spots: Array = []
 		for hub in hubs:
 			if hub == item.get_parent(): continue
-			var place = world._helpers._free_spot(hub)
+			var place = world._helpers.free_spot(hub)
 			if place != null: spots.append({"feature": hub.get_instance_id(), "slot": "platform", "point": hub.to_global(place), "dest": hub, "local": place, "free": true, "boarding": true})
 		spots.sort_custom(func(a, b): return a.point.distance_to(item.global_position) < b.point.distance_to(item.global_position))
 		return spots
@@ -107,7 +107,7 @@ func _goals(item) -> Array:
 		# A trip to another station or stop: on foot to a free place of its platform.
 		var dest = item.trip_to
 		if not is_instance_valid(dest): return []
-		var place = world._helpers._free_spot(dest)
+		var place = world._helpers.free_spot(dest)
 		if place != null: return [{"feature": dest.get_instance_id(), "slot": "platform", "point": dest.to_global(place), "dest": dest, "local": place, "free": true}]
 		return []
 	return _goals_for_wish(item, item.wish)
@@ -356,7 +356,7 @@ func _hub_walk_spot(item, hub: Node2D, next_hub) -> Dictionary:
 		var waiting: Vector2 = hub.free_waiting_spot(item)
 		if waiting == Vector2.INF: return {}
 		return {"feature": hub.get_instance_id(), "slot": "pier_entry", "point": waiting, "approach": hub.entry_point(), "free": true, "transfer": true, "next_hop": next_hub}
-	var place = world._helpers._free_spot(hub)
+	var place = world._helpers.free_spot(hub)
 	if place == null: return {}
 	return {"feature": hub.get_instance_id(), "slot": "platform", "point": hub.to_global(place), "dest": hub, "local": place, "free": true, "transfer": true, "next_hop": next_hub}
 
@@ -394,15 +394,12 @@ func _approach_clear(from: Vector2, to: Vector2, item, destination = null) -> bo
 	var short_pier_link := over_pier and distance <= _reach_start(item)
 	var steps := ceili(distance / 8.0)
 	var landscape = world._landscape
-	if landscape._index_dirty: landscape._build_clearance_index()
 	for i in range(1, steps + 1):
 		var point := from.lerp(to, float(i) / steps)
 		if world._streams.near_water(point): return false
 		if short_pier_link: continue
 		if world._roads.near_road(point): return false
-		var cell := Vector2i((point / landscape.BUCKET).floor())
-		for id in landscape._rail_buckets.get(cell, PackedInt32Array()):
-			if Geometry2D.get_closest_point_to_segment(point, landscape._segments[id], landscape._segments[id + 1]).distance_to(point) < world.Track.BED_HALF: return false
+		if landscape.near_rail(point, world.Track.BED_HALF): return false
 		for feature in world._features:
 			if feature == parent: continue
 			var bounds := Rect2()
@@ -500,7 +497,7 @@ func _arrive(item, spot: Dictionary) -> void:
 	if spot.slot == "platform":
 		var dest = spot.dest
 		if not is_instance_valid(dest): return
-		var free = world._helpers._free_spot(dest)
+		var free = world._helpers.free_spot(dest)
 		if free == null: return
 		item.place(dest, free, false)
 		if spot.get("transfer", false) or not item.journey_wish.is_empty():
@@ -605,7 +602,7 @@ func _halt(item) -> void:
 func _spot_of(item, goal: Dictionary) -> Dictionary:
 	var node = goal.node
 	if goal.slot in ["platform", "boarding"]:
-		var place = world._helpers._free_spot(node)
+		var place = world._helpers.free_spot(node)
 		if place == null: return {}
 		return {"feature": node.get_instance_id(), "slot": "platform", "point": node.to_global(place), "dest": node, "local": place, "free": true, "boarding": goal.slot == "boarding"}
 	for spot in world.play_spots(item):

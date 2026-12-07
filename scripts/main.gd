@@ -530,7 +530,7 @@ func _ready() -> void:
 	_toolbar = Toolbar.new()
 	add_child(_toolbar)
 	_toolbar.aids_changed.connect(_on_aids_changed)
-	_toolbar._buttons[Toolbar.Action.GRID_AID].visibility_changed.connect(queue_redraw)
+	_toolbar.connect_action_visibility(Toolbar.Action.GRID_AID, queue_redraw)
 	_toolbar.tool_selected.connect(_select_tool)
 	_toolbar.undo_requested.connect(_undo_last_track)
 	_toolbar.return_requested.connect(_return_to_railway)
@@ -562,9 +562,9 @@ func _ready() -> void:
 		_toolbar.set_tool(_tool)
 	_toolbar.view_requested.connect(set_view_mode)
 	_toolbar.bind_music(_soundscape)
-	_toolbar._music_controls.enabled_requested.connect(_set_music)
-	_toolbar._music_controls.volume_requested.connect(_set_music_volume)
-	_toolbar._music_controls.next_requested.connect(_soundscape.next_track)
+	_toolbar.music_controls().enabled_requested.connect(_set_music)
+	_toolbar.music_controls().volume_requested.connect(_set_music_volume)
+	_toolbar.music_controls().next_requested.connect(_soundscape.next_track)
 	_toolbar.audio_settings_requested.connect(_open_audio_settings)
 	_audio_panel = AudioSettingsPanel.new()
 	add_child(_audio_panel)
@@ -859,7 +859,7 @@ func _process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
-		_toolbar._music_controls.hover_at(event.position, _active_index == -1 and _touches.is_empty() and not _cinema)
+		_toolbar.music_controls().hover_at(event.position, _active_index == -1 and _touches.is_empty() and not _cinema)
 	var pointer_press: bool = event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT)
 	if pointer_press and (simulation_paused or not _resume_pointers.is_empty()):
 		var pointer: int = event.index if event is InputEventScreenTouch else MOUSE_POINTER
@@ -934,11 +934,11 @@ func _touch(event: InputEventScreenTouch) -> void:
 			if unfinished: _cancel_interaction(false)
 		_touches[event.index] = event.position
 		if _touches.size() >= 2:
-			_toolbar._music_controls.dismiss()
+			_toolbar.music_controls().dismiss()
 			_touch_panning = true
 			_follow = null
 			_cancel_interaction()
-			_toolbar._zoom_control.set_gesture_active(true)
+			_toolbar.zoom_control().set_gesture_active(true)
 			_rebase_touch_view()
 		elif not _touch_panning and _mouse_pan_buttons == 0:
 			_begin_interaction(event.index, event.position)
@@ -965,7 +965,7 @@ func _touch(event: InputEventScreenTouch) -> void:
 		if not _touch_panning:
 			_end_interaction(event.index, event.position, event.canceled)
 		_touches.erase(event.index)
-		if _touches.size() < 2: _toolbar._zoom_control.set_gesture_active(false)
+		if _touches.size() < 2: _toolbar.zoom_control().set_gesture_active(false)
 		if _touches.size() >= 2:
 			_rebase_touch_view()
 		if _touches.is_empty():
@@ -991,7 +991,7 @@ func _touch_drag(event: InputEventScreenDrag) -> void:
 			var previous_zoom := _camera.zoom.x
 			_set_view_anchor(_gesture_anchor, _touch_center(), zoom)
 			if not is_equal_approx(previous_zoom, _camera.zoom.x) or not is_equal_approx(zoom, _gesture_zoom):
-				_toolbar._zoom_control.present(_camera.zoom.x)
+				_toolbar.zoom_control().present(_camera.zoom.x)
 			if _gesture_span < MIN_PINCH_SPAN and span >= MIN_PINCH_SPAN:
 				_rebase_touch_view()
 	else:
@@ -1071,10 +1071,10 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		_toolbar.close_menus()
 		_ui_action = Toolbar.Action.BLOCKED
 		return
-	if _toolbar._music_controls.begin_interaction(screen_pos):
+	if _toolbar.music_controls().begin_interaction(screen_pos):
 		_music_interacting = true
 		return
-	if not _toolbar.reset_pending and _toolbar._zoom_control.begin_interaction(screen_pos):
+	if not _toolbar.reset_pending and _toolbar.zoom_control().begin_interaction(screen_pos):
 		_zoom_interacting = true
 		return
 	if _toolbar.contains(screen_pos):
@@ -1091,7 +1091,7 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 	# its preview and move the ground beneath every subsequent drag event.
 	_follow = null
 	_vehicle_controls.clear()
-	_toolbar._zoom_control.dismiss()
+	_toolbar.zoom_control().dismiss()
 	var world_pos := _screen_to_world(screen_pos)
 	_action_before = HistoryState.capture(self) if record_object_history else {}
 	# A boat on the water comes first: its tap switches the mode and its drag carries it.
@@ -1134,7 +1134,7 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		_road_points = PackedVector2Array([_road_start_end.position if not _road_start_end.is_empty() else _roads.snap(world_pos, maxf(34, _screen_radius(24)))])
 		# Kept at the real press point so a walk back to where the finger pressed unwinds to one point even when the start snapped to a free end.
 		_aid_raw_points = PackedVector2Array([world_pos])
-		if _aid_stroke_grid and _road_start_end.is_empty() and _road_points[0].is_equal_approx(world_pos) and not _roads.network.near(world_pos, 0.5, -1, _roads.paths.size()) and _roads._crossing_snap(world_pos, 0.5).is_empty():
+		if _aid_stroke_grid and _road_start_end.is_empty() and _road_points[0].is_equal_approx(world_pos) and not _roads.network.near(world_pos, 0.5, -1, _roads.paths.size()) and _roads.crossing_snap(world_pos, 0.5).is_empty():
 			_road_points[0] = _grid_point(world_pos)
 		_roads.targeted_ends = [] if _road_start_end.is_empty() else [_road_start_end]
 		if _tool == Toolbar.Action.ROAD_ERASE: _update_road(world_pos)
@@ -1288,10 +1288,10 @@ func _move_interaction(index: int, screen_pos: Vector2) -> void:
 	if index != _active_index:
 		return
 	if _music_interacting:
-		_toolbar._music_controls.move_interaction(screen_pos)
+		_toolbar.music_controls().move_interaction(screen_pos)
 		return
 	if _zoom_interacting:
-		_toolbar._zoom_control.move_interaction(screen_pos)
+		_toolbar.zoom_control().move_interaction(screen_pos)
 		return
 	if _follow_press: return
 	if _pressed_train != null and screen_pos.distance_to(_press_origin) > TAP_SLOP: _vehicle_controls.end_hold()
@@ -1469,11 +1469,11 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 		_cancel_interaction()
 		return
 	if _zoom_interacting:
-		_toolbar._zoom_control.end_interaction(screen_pos)
+		_toolbar.zoom_control().end_interaction(screen_pos)
 		_clear_press()
 		return
 	if _music_interacting:
-		_toolbar._music_controls.end_interaction(screen_pos)
+		_toolbar.music_controls().end_interaction(screen_pos)
 		_flush_audio()
 		_clear_press()
 		return
@@ -1731,7 +1731,7 @@ func _clear_press() -> void:
 	_ui_scrolling = false
 	_zoom_interacting = false
 	_music_interacting = false
-	_toolbar._music_controls.cancel_interaction()
+	_toolbar.music_controls().cancel_interaction()
 	_hand_panning = false
 	_placing_train = false
 	_placing_person = false
@@ -1752,7 +1752,7 @@ func _clear_press() -> void:
 	_cancel_feature()
 	_action_before = {}
 	if _toolbar != null:
-		_toolbar._zoom_control.cancel_interaction()
+		_toolbar.zoom_control().cancel_interaction()
 		_toolbar.set_held(Toolbar.Action.NONE)
 		_toolbar.update_remove(false, Vector2.ZERO)
 	if _traffic != null and _traffic.dirty: _traffic.reconcile()
@@ -2083,7 +2083,7 @@ func _plan_road_points(source: PackedVector2Array, on_grid: bool, raw_end: Vecto
 		end = _roads.free_end(raw_end, _road_end_radius(), start)
 		var tied: Vector2 = end.position if not end.is_empty() else _roads.snap(raw_end, radius)
 		if on_grid:
-			if not tied.is_equal_approx(raw_end) or _roads.network.near(tied, 0.5, -1, _roads.paths.size()) or not _roads._crossing_snap(tied, 0.5).is_empty(): _grid_connect_end(points, tied)
+			if not tied.is_equal_approx(raw_end) or _roads.network.near(tied, 0.5, -1, _roads.paths.size()) or not _roads.crossing_snap(tied, 0.5).is_empty(): _grid_connect_end(points, tied)
 		else: points[-1] = tied
 	# Only a footpath aid makes a stroke ride an existing road; without it the road is split as it always was.
 	var riding := _tool == Toolbar.Action.ROAD and _toolbar.sidewalk_mode > 0
@@ -3428,13 +3428,13 @@ func sailing_piers() -> Array:
 
 ## Hubs with a free platform and an available service.
 func riding_stations() -> Array:
-	return _all_stations().filter(func(station): return is_instance_valid(station) and station.flag >= 0 and _helpers._free_spot(station) != null and _trains.any(func(train): return station in train._stations and train._stations.size() >= 2))
+	return _all_stations().filter(func(station): return is_instance_valid(station) and station.flag >= 0 and _helpers.free_spot(station) != null and _trains.any(func(train): return station in train._stations and train._stations.size() >= 2))
 
 
 func riding_bus_stops() -> Array:
 	if not _cars.any(func(car): return is_instance_valid(car) and car.kind == "bus"): return []
 	var stops := _features.filter(func(f): return is_instance_valid(f) and f.kind in FeatureKinds.BUS_STOPS and f.flag >= 0)
-	return stops.filter(func(stop): return _helpers._free_spot(stop) != null and stops.any(func(other): return other != stop and _traffic.stops_connected(stop, other)))
+	return stops.filter(func(stop): return _helpers.free_spot(stop) != null and stops.any(func(other): return other != stop and _traffic.stops_connected(stop, other)))
 
 
 func _secondary_places(places: Array[String]) -> Array[String]:
@@ -3987,7 +3987,7 @@ func _set_audio_playlist(id: String) -> void:
 
 
 func _open_audio_settings() -> void:
-	_audio_panel.open(_soundscape, float(_audio.values.sfx_volume), _toolbar._ui_scale)
+	_audio_panel.open(_soundscape, float(_audio.values.sfx_volume), _toolbar.ui_scale())
 
 
 ## Jednorázová migrace: bez audio.cfg se hudební pole převezmou z dřívějšího world.json (včetně false a 0).
@@ -4902,7 +4902,7 @@ func _pan_world(screen_delta: Vector2) -> void:
 
 func _zoom_at(screen_pos: Vector2, zoom: float) -> void:
 	_set_view_anchor(_screen_to_world(screen_pos), screen_pos, zoom)
-	if not _toolbar.reset_pending: _toolbar._zoom_control.present(_camera.zoom.x)
+	if not _toolbar.reset_pending: _toolbar.zoom_control().present(_camera.zoom.x)
 
 
 func _zoom_from_control(zoom: float) -> void:
@@ -4968,7 +4968,7 @@ func _choose_cinema_target() -> void:
 func _start_cinema() -> void:
 	_cancel_interaction()
 	_toolbar.close_menus()
-	_toolbar._zoom_control.dismiss()
+	_toolbar.zoom_control().dismiss()
 	_cinema = true
 	_toolbar.visible = false
 	_choose_cinema_target()
@@ -5001,7 +5001,7 @@ func _return_to_railway() -> void:
 		_camera.position = -view.get_center() if _landscape.generated else Vector2.ZERO
 	_camera.force_update_scroll()
 	_hover_endpoint = {}
-	if not is_equal_approx(previous_zoom, _camera.zoom.x): _toolbar._zoom_control.present(_camera.zoom.x)
+	if not is_equal_approx(previous_zoom, _camera.zoom.x): _toolbar.zoom_control().present(_camera.zoom.x)
 	queue_redraw()
 	_request_save(false)
 
@@ -5082,13 +5082,13 @@ func _notification(what: int) -> void:
 		if _soundscape != null: _soundscape.set_background(suspend)
 		_cancel_interaction()
 		_resume_pointers.clear()
-		_toolbar._music_controls.dismiss()
+		_toolbar.music_controls().dismiss()
 		if _toolbar != null: _toolbar.cancel_reset()
 		_touches.clear()
 		_aid_second_touch_index = -1
 		_aid_second_touch_valid = false
 		_touch_panning = false
-		_toolbar._zoom_control.set_gesture_active(false)
+		_toolbar.zoom_control().set_gesture_active(false)
 		_mouse_pan_buttons = 0
 		_save_world()
 		_flush_audio()
@@ -6134,7 +6134,7 @@ func _create_junction(point: Dictionary, branch: Track, offset: float, direction
 # --- Kresba pomůcek: mřížka a přichycení --------------------------------------
 
 func _draw() -> void:
-	if _toolbar != null and _toolbar.grid_mode > 0 and _toolbar._buttons[Toolbar.Action.GRID_AID].is_visible_in_tree() and not _cinema:
+	if _toolbar != null and _toolbar.grid_mode > 0 and _toolbar.is_action_visible(Toolbar.Action.GRID_AID) and not _cinema:
 		_draw_grid_aid()
 	if _painting:
 		draw_circle(_paint_last, Landscape.BRUSH_RADIUS, Color(1, 0.96, 0.8, 0.12))

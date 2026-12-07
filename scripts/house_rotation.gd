@@ -3,7 +3,7 @@ extends Node2D
 const HouseArt := preload("res://scripts/house_art.gd")
 const Icons := preload("res://scripts/ui/icons.gd")
 const SELECTION_SECONDS := 5.0
-var world
+var world: Node2D
 var house: Node2D
 var rotating := false
 var _before := 0.0
@@ -44,7 +44,7 @@ func corners() -> PackedVector2Array:
 
 func _unit() -> float:
 	# Canvas Items can shrink the world independently of touch-sized controls.
-	return world._screen_radius(world._toolbar._ui_scale)
+	return world._screen_radius(world._toolbar.ui_scale())
 
 
 func handle_position() -> Vector2:
@@ -54,11 +54,11 @@ func handle_position() -> Vector2:
 	var view: Transform2D = world.get_canvas_transform()
 	var point: Vector2 = view * Vector2(house.position.x, top - 28 * _unit())
 	var size: Vector2 = get_viewport_rect().size
-	var margin: float = 26 * world._toolbar._ui_scale
+	var margin: float = 26 * world._toolbar.ui_scale()
 	point.x = clampf(point.x, margin, size.x - margin)
-	point.y = clampf(point.y, margin, world._toolbar._panel.get_global_rect().position.y - margin)
-	for button in [world._toolbar._pause, world._toolbar._home, world._toolbar._reset]:
-		if button.get_global_rect().grow(margin).has_point(point): point.y = button.get_global_rect().end.y + margin
+	point.y = clampf(point.y, margin, world._toolbar.panel_rect().position.y - margin)
+	for rect in world._toolbar.top_button_rects():
+		if rect.grow(margin).has_point(point): point.y = rect.end.y + margin
 	return view.affine_inverse() * point
 
 

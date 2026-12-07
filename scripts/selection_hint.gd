@@ -1,6 +1,6 @@
 extends Node2D
 ## Non-interactive brackets above the world; idle scenes do no extra work.
-var world
+var world: Node2D
 var entries: Array = []
 var valid := true
 var _signature: Array = []
@@ -11,12 +11,12 @@ func _ready() -> void: set_process(false)
 
 func refresh() -> void:
 	entries = _targets()
-	valid = not world._toolbar._remove.hot
+	valid = not world._toolbar.remove_hot()
 	if world._dragged_train != null: valid = valid and world._train_drag_valid
 	if world._dragged_car != null: valid = valid and not world._car_drag_pose.is_empty()
 	if world._feature_preview != null: valid = valid and world._feature_valid
 	if world._station_preview != null: valid = valid and world._station_preview_valid
-	var signature: Array = [valid, world.get_canvas_transform(), world._evening, world._toolbar._ui_scale, get_viewport_rect().size]
+	var signature: Array = [valid, world.get_canvas_transform(), world._evening, world._toolbar.ui_scale(), get_viewport_rect().size]
 	for entry in entries: signature.append([entry.node, entry.node.global_transform, entry.bounds])
 	if signature != _signature:
 		_signature = signature
@@ -56,7 +56,7 @@ func _targets() -> Array:
 
 
 func _draw() -> void:
-	var scale: float = world._toolbar._ui_scale
+	var scale: float = world._toolbar.ui_scale()
 	var dim: bool = world._evening
 	var ink := Color("c5e6a8") if dim else Color("538565")
 	if not valid: ink = Color("f4b28d") if dim else Color("bb7256")

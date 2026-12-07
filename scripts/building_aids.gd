@@ -312,7 +312,7 @@ static func _rank_routes(world, by_route: Dictionary, raw_pos: Vector2, lock: Di
 	var network = world._roads.network
 	var ranked: Array = []
 	for cand in by_route.values():
-		var total_length: float = walkways._path_lengths[cand.id] if cand.kind == "walkway" else network.road_lengths[cand.id]
+		var total_length: float = walkways.path_length(cand.id) if cand.kind == "walkway" else network.road_lengths[cand.id]
 		var arc_offset: float = cand.start + cand.t * cand.span
 		if not _route_closed(world, cand.kind, cand.id):
 			var along_overshoot: float = (raw_pos - cand.closest).dot(cand.tangent)

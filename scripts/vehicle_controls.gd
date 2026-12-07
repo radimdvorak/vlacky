@@ -3,7 +3,7 @@ extends Node2D
 const Icons := preload("res://scripts/ui/icons.gd")
 const Train := preload("res://scripts/train.gd")
 const SELECTION_SECONDS := 5.0
-var world
+var world: Node2D
 var target: Node2D
 var held: Node2D
 var progress := 0.0
@@ -54,16 +54,14 @@ func available() -> bool:
 
 func button_rect() -> Rect2:
 	if not available(): return Rect2()
-	var scale: float = world._toolbar._ui_scale
+	var scale: float = world._toolbar.ui_scale()
 	var side := 48 * scale
-	var hand: Rect2 = world._toolbar._buttons[world.Toolbar.Action.HAND].get_global_rect()
-	var point := Vector2(hand.get_center().x, world._toolbar._panel.get_global_rect().position.y - 8 * scale - side * 0.5)
+	var hand: Rect2 = world._toolbar.action_rect(world.Toolbar.Action.HAND)
+	var point := Vector2(hand.get_center().x, world._toolbar.panel_rect().position.y - 8 * scale - side * 0.5)
 	var bounds := Rect2(Vector2.ONE * 8 * scale, get_viewport_rect().size - Vector2.ONE * 16 * scale)
 	point = point.clamp(bounds.position + Vector2.ONE * side * 0.5, bounds.end - Vector2.ONE * side * 0.5)
 	var rect := Rect2(point - Vector2.ONE * side * 0.5, Vector2.ONE * side)
-	var controls := [world._toolbar._panel, world._toolbar._home, world._toolbar._reset, world._toolbar._pause, world._toolbar._music]
-	if world._toolbar._zoom_control.visible: controls.append(world._toolbar._zoom_control)
-	return Rect2() if controls.any(func(control): return rect.intersects(control.get_global_rect().grow(4 * scale))) else rect
+	return rect if _rect_clear(rect, scale) else Rect2()
 
 
 ## Slower (-1) and faster (+1) buttons: the eye, then slower, then faster, to its right.
@@ -80,13 +78,15 @@ func auto_rect() -> Rect2:
 func _slot_rect(slot: int) -> Rect2:
 	var rect := button_rect()
 	if not rect.has_area(): return Rect2()
-	var scale: float = world._toolbar._ui_scale
+	var scale: float = world._toolbar.ui_scale()
 	rect.position.x += slot * (rect.size.x + 8 * scale)
 	var bounds := Rect2(Vector2.ONE * 8 * scale, get_viewport_rect().size - Vector2.ONE * 16 * scale)
 	if not bounds.encloses(rect): return Rect2()
-	var controls := [world._toolbar._panel, world._toolbar._home, world._toolbar._reset, world._toolbar._pause, world._toolbar._music]
-	if world._toolbar._zoom_control.visible: controls.append(world._toolbar._zoom_control)
-	return Rect2() if controls.any(func(control): return rect.intersects(control.get_global_rect().grow(4 * scale))) else rect
+	return rect if _rect_clear(rect, scale) else Rect2()
+
+
+func _rect_clear(rect: Rect2, scale: float) -> bool:
+	return not world._toolbar.avoid_rects().any(func(area: Rect2) -> bool: return rect.intersects(area.grow(4 * scale)))
 
 
 ## "follow", "slower", "faster" or "" for what lies under the point.
@@ -126,7 +126,7 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	var scale: float = world._toolbar._ui_scale
+	var scale: float = world._toolbar.ui_scale()
 	var dark: bool = world._appearance.dark
 	var ink := Color("c5e6a8") if dark else Color("538565")
 	if is_instance_valid(held) and progress > 0.05:

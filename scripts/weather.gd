@@ -7,7 +7,7 @@ const CLOUDY_KINDS := ["rain", "snow", "fog"]
 const RAIN_COUNT := 160
 const SNOW_COUNT := 64
 const FADE_SECONDS := 0.8
-var world
+var world: Node2D
 var kind := "clear"
 var clock := 0.0
 var weights := Vector3.ZERO
