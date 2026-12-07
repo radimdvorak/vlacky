@@ -16,7 +16,9 @@ Podrobnosti k testům. Pravidla pro výběr profilu, kdy spouštět `Full` a kdy
 Před během runner v pevném pořadí:
 1. zkontroluje chybějící `.uid` u `.gd` a `.import` u assetů (zastaví běh dřív, než by import mohl zamaskovat necommitnutá metadata),
 2. zkontroluje UTF-8 bez BOM u `.gd`, `.md` a `.json` (`.ps1` jsou vyjmuty kvůli PowerShellu 5.1 a české diakritice),
-3. ověří úplnost importní cache `.godot/imported/` proti `dest_files` ve všech `.import` souborech a při neúplné cache jednou spustí `--headless --path . --import` (timeout 90 s).
+3. ověří úplnost importní cache `.godot/imported/` proti `dest_files` ve všech `.import` souborech a při neúplné cache jednou spustí `--headless --path . --import --quit` (timeout 90 s). Import přijme jen po potvrzeném dokončení fází, bez chyb, s úplnou a stabilní cache. Pokud Godot po dokončení importu neukončí, runner zastaví pouze svůj procesový strom a dokončený import přijme; nejednoznačný výsledek selže bez opakování.
+
+`tests/test-godot-import.ps1` deterministicky ověřuje rozhodovací logiku a stromové ukončení: čerstvý import, dokončený import s visícím potomkem, neúplnou cache, chyby v logu, zahřátou cache a chybějící `.uid` / `.import` metadata.
 
 ## Profily
 

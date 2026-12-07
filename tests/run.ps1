@@ -14,6 +14,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\godot-import.ps1"
 $profiles = [ordered]@{
     # Longest suites start first, so the three workers finish close together. The play suites
     # are one play_* family split by theme; Quick keeps only advanced_play's smoke route.
@@ -53,34 +54,6 @@ function Get-SuiteTimeout([string]$name, [bool]$smoke) {
 }
 # Windows PowerShell 5.1 reads a BOM-less .ps1 with Czech text as ANSI, so tools/*.ps1 keep their
 # UTF-8 BOM on purpose. Only Godot text sources (.gd, .md, .json) are required to be BOM-free.
-function Test-Utf8Bom([string]$path) {
-    $stream = [IO.File]::OpenRead($path)
-    try {
-        return ($stream.Length -ge 3) -and ($stream.ReadByte() -eq 0xEF) -and ($stream.ReadByte() -eq 0xBB) -and ($stream.ReadByte() -eq 0xBF)
-    } finally {
-        $stream.Dispose()
-    }
-}
-# Godot console output: colour codes are stripped before any pattern runs, and error lines may be indented.
-function Remove-AnsiCodes([string]$text) {
-    return [regex]::Replace($text, '\x1b\[[0-9;]*m', '')
-}
-$engineErrorPattern = '(?m)^[ \t]*(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.)).*$'
-# Returns the import-cache entries that are missing. dest_files may span several lines; an .import
-# without a readable dest_files is reported too (not skipped), so it cannot hide an incomplete cache.
-function Get-MissingImportCache([string[]]$importPaths, [string]$root) {
-    $missing = [Collections.Generic.List[string]]::new()
-    foreach ($importPath in $importPaths) {
-        $relativeImport = $importPath.Substring($root.Length + 1).Replace('\', '/')
-        $destList = [regex]::Match([IO.File]::ReadAllText($importPath), '(?ms)^dest_files=\[(.*?)\]')
-        if (-not $destList.Success) { $missing.Add($relativeImport + ' (no readable dest_files)'); continue }
-        foreach ($dest in [regex]::Matches($destList.Groups[1].Value, '"res://([^"]+)"')) {
-            $relative = $dest.Groups[1].Value
-            if (-not [IO.File]::Exists([IO.Path]::Combine($root, $relative.Replace('/', '\')))) { $missing.Add($relative) }
-        }
-    }
-    return $missing.ToArray()
-}
 function Write-FailureSummary([string]$name, [string]$text) {
     # Every captured error line (up to 40 unique), with its "at:" location when Godot prints one.
     # Deduplicated by the error line together with its location, so one message from two places stays twice.
@@ -128,78 +101,83 @@ $Godot = (Get-Command $Godot -CommandType Application -ErrorAction Stop | Select
 $projectRoot = Split-Path -Parent $PSScriptRoot
 # One walk over the project, before any engine work. Order matters: the .uid / .import check comes
 # first, so the import below can never hide metadata that was not committed.
-$missingMetadata = [Collections.Generic.List[string]]::new()
-$bomFiles = [Collections.Generic.List[string]]::new()
-$importFiles = [Collections.Generic.List[string]]::new()
-$assetExts = @('.svg', '.png', '.ogg', '.wav', '.ttf', '.otf', '.glb', '.gltf')
-$bomExts = @('.gd', '.md', '.json')
-$scanDirs = [Collections.Generic.Queue[string]]::new()
-$scanDirs.Enqueue($projectRoot)
-while ($scanDirs.Count -gt 0) {
-    $dir = $scanDirs.Dequeue()
-    if ($dir -ne $projectRoot -and [IO.File]::Exists((Join-Path $dir '.gdignore'))) { continue }
-    foreach ($file in [IO.Directory]::EnumerateFiles($dir)) {
-        $ext = [IO.Path]::GetExtension($file).ToLowerInvariant()
-        $meta = if ($ext -eq '.gd') { $file + '.uid' } elseif ($assetExts -contains $ext) { $file + '.import' } else { $null }
-        if ($meta -and -not [IO.File]::Exists($meta)) {
-            $missingMetadata.Add($meta.Substring($projectRoot.Length + 1).Replace('\', '/'))
-        }
-        if ($bomExts -contains $ext -and (Test-Utf8Bom $file)) {
-            $bomFiles.Add($file.Substring($projectRoot.Length + 1).Replace('\', '/'))
-        }
-        if ($ext -eq '.import') { $importFiles.Add($file) }
-    }
-    foreach ($sub in [IO.Directory]::EnumerateDirectories($dir)) {
-        if (-not [IO.Path]::GetFileName($sub).StartsWith('.')) { $scanDirs.Enqueue($sub) }
-    }
-}
+$scan = Get-GodotProjectScan $projectRoot
+$missingMetadata = @($scan.MissingMetadata)
+$bomFiles = @($scan.BomFiles)
+$importFiles = @($scan.ImportFiles)
 if ($missingMetadata.Count -gt 0) {
     Write-Output ('Missing Godot import metadata ({0}):' -f $missingMetadata.Count)
-    $missingMetadata | Sort-Object | ForEach-Object { Write-Output ('  ' + $_) }
+    $missingMetadata | ForEach-Object { Write-Output ('  ' + $_) }
     Write-Output 'Run Godot headless import and commit the generated files: --headless --path . --import'
     exit 1
 }
 if ($bomFiles.Count -gt 0) {
     Write-Output ('UTF-8 BOM found in Godot text sources ({0}); save them as UTF-8 without BOM:' -f $bomFiles.Count)
-    $bomFiles | Sort-Object | ForEach-Object { Write-Output ('  ' + $_) }
+    $bomFiles | ForEach-Object { Write-Output ('  ' + $_) }
     exit 1
 }
 $logDirectory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-tests-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $logDirectory | Out-Null
 # A fresh worktree has no .godot/imported, and an old cache can miss files that a new .import
-# points to. Run the import once when any dest_files entry is missing; a failed import stops here.
-$missingCache = @(Get-MissingImportCache $importFiles $projectRoot)
-if (-not [IO.Directory]::Exists((Join-Path $projectRoot '.godot\imported')) -or $missingCache.Count -gt 0) {
-    Write-Output ('Godot import cache is incomplete ({0} missing); running --import once.' -f $missingCache.Count)
-    $importOut = Join-Path $logDirectory 'import.out'
-    $importErr = Join-Path $logDirectory 'import.err'
-    $importProcess = Start-Process -FilePath $Godot -ArgumentList @('--headless', '--path', ('"{0}"' -f $projectRoot), '--import') -WorkingDirectory $projectRoot -NoNewWindow -PassThru -RedirectStandardOutput $importOut -RedirectStandardError $importErr
-    $null = $importProcess.Handle
-    if (-not $importProcess.WaitForExit(90000)) {
-        Stop-Process -InputObject $importProcess -Force -ErrorAction SilentlyContinue
-        $importProcess.Dispose()
-        Write-Output 'Godot --import did not finish within 90 seconds and was stopped.'
-        Write-Output ('Logs: ' + $logDirectory)
-        exit 1
-    }
-    $importExitCode = $importProcess.ExitCode
-    $importProcess.Dispose()
-    $importText = Remove-AnsiCodes (([IO.File]::ReadAllText($importOut)) + "`n" + ([IO.File]::ReadAllText($importErr)))
-    $importErrors = [regex]::Matches($importText, $engineErrorPattern)
-    if ($importExitCode -ne 0 -or $importErrors.Count -gt 0) {
-        Write-Output ('Godot --import failed (exit code {0}, {1} error lines):' -f $importExitCode, $importErrors.Count)
-        $importErrors | Select-Object -First 40 | ForEach-Object { Write-Output ('  ' + $_.Value.TrimEnd()) }
-        Write-Output 'Last 25 lines of the import output:'
-        ($importText -split "`r?`n" | Select-Object -Last 25) | ForEach-Object { Write-Output ('  ' + $_) }
-        Write-Output ('Logs: ' + $logDirectory)
-        exit 1
-    }
+# points to. Run the import once when any dest_files entry is missing. A completed import that only
+# hangs in Godot's shutdown path is accepted after its own process tree is stopped; anything
+# ambiguous stops here instead of retrying.
+$importTimeoutSeconds = 90
+if (Test-GodotImportRequired $projectRoot $importFiles) {
     $missingCache = @(Get-MissingImportCache $importFiles $projectRoot)
-    if ($missingCache.Count -gt 0) {
-        Write-Output ('Godot --import finished, but {0} import cache files are still missing, for example:' -f $missingCache.Count)
-        $missingCache | Select-Object -First 10 | ForEach-Object { Write-Output ('  ' + $_) }
+    Write-Output ('Godot import cache is incomplete ({0} missing); running --import once.' -f $missingCache.Count)
+    $importResult = Invoke-GodotImportCache -Godot $Godot -ProjectRoot $projectRoot -ImportPaths $importFiles -LogDirectory $logDirectory -TimeoutSeconds $importTimeoutSeconds
+    if (-not $importResult.Accepted) {
+        switch ($importResult.Reason) {
+            'import-errors' {
+                if ($importResult.TimedOut) {
+                    Write-Output ('Godot --import did not exit within {0} seconds; its own process tree was stopped.' -f $importTimeoutSeconds)
+                }
+                $exitLabel = if ($null -eq $importResult.ExitCode) { 'none' } else { [string]$importResult.ExitCode }
+                Write-Output ('Godot --import failed ({0} error lines, exit code {1}).' -f $importResult.ErrorLines.Count, $exitLabel)
+                $importResult.ErrorLines | Select-Object -First 40 | ForEach-Object { Write-Output ('  ' + $_) }
+            }
+            'missing-cache' {
+                if ($importResult.TimedOut) {
+                    Write-Output ('Godot --import did not finish within {0} seconds; its own process tree was stopped.' -f $importTimeoutSeconds)
+                    Write-Output ('The import is incomplete: {0} cache files are still missing, for example:' -f $importResult.MissingCache.Count)
+                } else {
+                    Write-Output ('Godot --import finished, but {0} import cache files are still missing, for example:' -f $importResult.MissingCache.Count)
+                }
+                $importResult.MissingCache | Select-Object -First 10 | ForEach-Object { Write-Output ('  ' + $_) }
+            }
+            'process-tree-alive' {
+                Write-Output 'Godot --import did not exit and its own process tree could not be stopped; refusing to use a cache that may still be changing.'
+            }
+            'unstable-cache' {
+                Write-Output 'Godot --import cache changed after the import process ended; refusing to use an unstable cache.'
+            }
+            'incomplete-output' {
+                if ($importResult.TimedOut) {
+                    Write-Output ('Godot --import did not finish within {0} seconds; its own process tree was stopped.' -f $importTimeoutSeconds)
+                }
+                Write-Output 'Godot --import did not confirm completion of the import and editor-layout phases.'
+                if (@($importResult.Phase.Unfinished).Count -gt 0) {
+                    Write-Output ('  unfinished phases: ' + ($importResult.Phase.Unfinished -join ', '))
+                }
+                if (-not $importResult.Phase.LayoutDone) {
+                    Write-Output '  loading_editor_layout was not completed.'
+                }
+            }
+            'exit-code' {
+                Write-Output ('Godot --import exited with code {0} after a complete-looking import; refusing to treat a crash or failed shutdown as success.' -f $importResult.ExitCode)
+            }
+            default {
+                Write-Output ('Godot --import was rejected ({0}).' -f $importResult.Reason)
+            }
+        }
+        Write-Output 'Last 25 lines of the import output:'
+        ($importResult.Output -split "`r?`n" | Select-Object -Last 25) | ForEach-Object { Write-Output ('  ' + $_) }
         Write-Output ('Logs: ' + $logDirectory)
         exit 1
+    }
+    if ($importResult.TimedOut) {
+        Write-Output ('Godot --import completed the cache but did not exit within {0} seconds; its own process tree was stopped and the completed import was accepted.' -f $importTimeoutSeconds)
     }
 }
 $selected = if ($Suite) { @($Suite | Select-Object -Unique) } else { @($profiles[$Profile]) }
@@ -235,7 +213,7 @@ try {
             $text = if ($timedOut) { '' } else { ([IO.File]::ReadAllText($task.Out)) + "`n" + ([IO.File]::ReadAllText($task.Err)) }
             $summary = [regex]::Match($text, '(?m)^.+: (\d+) checks, (\d+) failures\s*$')
             # The Windows sandbox may lack the root certificate store; all other errors fail.
-            $scriptError = (Remove-AnsiCodes $text) -match $engineErrorPattern
+            $scriptError = @(Get-GodotEngineErrorLines $text).Count -gt 0
             $passed = -not $timedOut -and $task.Process.ExitCode -eq 0 -and $summary.Success -and [int]$summary.Groups[2].Value -eq 0 -and -not $scriptError
             $checks = if ($summary.Success) { [int]$summary.Groups[1].Value } else { 0 }
             $elapsed = $task.Watch.Elapsed.TotalSeconds
