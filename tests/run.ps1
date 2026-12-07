@@ -59,12 +59,19 @@ function Test-Utf8Bom([string]$path) {
         $stream.Dispose()
     }
 }
-# Returns the dest_files entries of the given .import files that do not exist yet.
+# Godot console output: colour codes are stripped before any pattern runs, and error lines may be indented.
+function Remove-AnsiCodes([string]$text) {
+    return [regex]::Replace($text, '\x1b\[[0-9;]*m', '')
+}
+$engineErrorPattern = '(?m)^[ \t]*(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.)).*$'
+# Returns the import-cache entries that are missing. dest_files may span several lines; an .import
+# without a readable dest_files is reported too (not skipped), so it cannot hide an incomplete cache.
 function Get-MissingImportCache([string[]]$importPaths, [string]$root) {
     $missing = [Collections.Generic.List[string]]::new()
     foreach ($importPath in $importPaths) {
-        $destList = [regex]::Match([IO.File]::ReadAllText($importPath), '(?m)^dest_files=\[(.*?)\]')
-        if (-not $destList.Success) { continue }
+        $relativeImport = $importPath.Substring($root.Length + 1).Replace('\', '/')
+        $destList = [regex]::Match([IO.File]::ReadAllText($importPath), '(?ms)^dest_files=\[(.*?)\]')
+        if (-not $destList.Success) { $missing.Add($relativeImport + ' (no readable dest_files)'); continue }
         foreach ($dest in [regex]::Matches($destList.Groups[1].Value, '"res://([^"]+)"')) {
             $relative = $dest.Groups[1].Value
             if (-not [IO.File]::Exists([IO.Path]::Combine($root, $relative.Replace('/', '\')))) { $missing.Add($relative) }
@@ -74,16 +81,21 @@ function Get-MissingImportCache([string[]]$importPaths, [string]$root) {
 }
 function Write-FailureSummary([string]$name, [string]$text) {
     # Every captured error line (up to 40 unique), with its "at:" location when Godot prints one.
-    $lines = $text -split "`r?`n"
+    # Deduplicated by the error line together with its location, so one message from two places stays twice.
+    $lines = (Remove-AnsiCodes $text) -split "`r?`n"
     $shown = [Collections.Generic.List[string]]::new()
     $seen = @{}
     for ($i = 0; $i -lt $lines.Count -and $seen.Count -lt 40; $i++) {
         $line = $lines[$i]
-        if ($line -notmatch '^(SCRIPT ERROR:|ERROR:)' -and $line -notmatch '\bFAIL\b') { continue }
-        if ($seen.ContainsKey($line)) { continue }
-        $seen[$line] = $true
+        if ($line -notmatch '^[ \t]*(SCRIPT ERROR:|ERROR:)' -and $line -notmatch '\bFAIL\b') { continue }
+        if ($line -match 'Failed to read the root certificate store\.') { continue }
+        $location = ''
+        if ($i + 1 -lt $lines.Count -and $lines[$i + 1] -match '^\s+at:') { $location = $lines[$i + 1].TrimEnd() }
+        $key = $line.TrimEnd() + "`n" + $location
+        if ($seen.ContainsKey($key)) { continue }
+        $seen[$key] = $true
         $shown.Add($line.TrimEnd())
-        if ($i + 1 -lt $lines.Count -and $lines[$i + 1] -match '^\s+at:') { $shown.Add($lines[$i + 1].TrimEnd()) }
+        if ($location -ne '') { $shown.Add($location) }
     }
     Write-Output ('--- {0}: error lines ({1} unique, at most 40 shown) ---' -f $name, $seen.Count)
     if ($shown.Count -eq 0) { Write-Output '  (no ERROR or FAIL lines captured; see the log tail below)' }
@@ -163,14 +175,17 @@ if (-not [IO.Directory]::Exists((Join-Path $projectRoot '.godot\imported')) -or 
     $null = $importProcess.Handle
     if (-not $importProcess.WaitForExit(90000)) {
         Stop-Process -InputObject $importProcess -Force -ErrorAction SilentlyContinue
+        $importProcess.Dispose()
         Write-Output 'Godot --import did not finish within 90 seconds and was stopped.'
         Write-Output ('Logs: ' + $logDirectory)
         exit 1
     }
-    $importText = ([IO.File]::ReadAllText($importOut)) + "`n" + ([IO.File]::ReadAllText($importErr))
-    $importErrors = [regex]::Matches($importText, '(?m)^(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.)).*$')
-    if ($importProcess.ExitCode -ne 0 -or $importErrors.Count -gt 0) {
-        Write-Output ('Godot --import failed (exit code {0}, {1} error lines):' -f $importProcess.ExitCode, $importErrors.Count)
+    $importExitCode = $importProcess.ExitCode
+    $importProcess.Dispose()
+    $importText = Remove-AnsiCodes (([IO.File]::ReadAllText($importOut)) + "`n" + ([IO.File]::ReadAllText($importErr)))
+    $importErrors = [regex]::Matches($importText, $engineErrorPattern)
+    if ($importExitCode -ne 0 -or $importErrors.Count -gt 0) {
+        Write-Output ('Godot --import failed (exit code {0}, {1} error lines):' -f $importExitCode, $importErrors.Count)
         $importErrors | Select-Object -First 40 | ForEach-Object { Write-Output ('  ' + $_.Value.TrimEnd()) }
         Write-Output 'Last 25 lines of the import output:'
         ($importText -split "`r?`n" | Select-Object -Last 25) | ForEach-Object { Write-Output ('  ' + $_) }
@@ -218,7 +233,7 @@ try {
             $text = if ($timedOut) { '' } else { ([IO.File]::ReadAllText($task.Out)) + "`n" + ([IO.File]::ReadAllText($task.Err)) }
             $summary = [regex]::Match($text, '(?m)^.+: (\d+) checks, (\d+) failures\s*$')
             # The Windows sandbox may lack the root certificate store; all other errors fail.
-            $scriptError = $text -match '(?m)^(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))'
+            $scriptError = (Remove-AnsiCodes $text) -match $engineErrorPattern
             $passed = -not $timedOut -and $task.Process.ExitCode -eq 0 -and $summary.Success -and [int]$summary.Groups[2].Value -eq 0 -and -not $scriptError
             $checks = if ($summary.Success) { [int]$summary.Groups[1].Value } else { 0 }
             $elapsed = $task.Watch.Elapsed.TotalSeconds

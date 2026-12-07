@@ -103,7 +103,8 @@ static func make_probe_folder() -> String:
 
 
 ## True only for a normalized absolute folder with no "." or ".." segments, outside the game's
-## user:// and res:// folders, whose own name starts with FOLDER_PREFIX.
+## user:// and res:// folders, with no symlink or junction anywhere on its path, and whose own name
+## starts with FOLDER_PREFIX.
 static func is_probe_folder(folder: String) -> bool:
 	var path := normalize_folder(folder)
 	# is_absolute_path() also accepts user:// and res://, so the virtual roots are refused explicitly.
@@ -114,7 +115,24 @@ static func is_probe_folder(folder: String) -> bool:
 	for godot_root in ["user://", "res://"]:
 		var root := normalize_folder(ProjectSettings.globalize_path(godot_root)).to_lower()
 		if not root.is_empty() and (lowered == root or lowered.begins_with(root + "/")): return false
-	return path.get_file().begins_with(FOLDER_PREFIX)
+	return path.get_file().begins_with(FOLDER_PREFIX) and not has_link_in_path(path)
+
+
+## True when a symlink or junction is any segment of the path: a parent folder that is a link would
+## send the probe into someone else's folder, and a folder that is itself a link is not the probe's own.
+## A segment whose parent cannot be opened does not exist, so it cannot be a link.
+static func has_link_in_path(folder: String) -> bool:
+	var segments := normalize_folder(folder).split("/", false)
+	var current := "/"
+	for index in segments.size():
+		var segment: String = segments[index]
+		if index == 0 and segment.ends_with(":"):
+			current = segment + "/"  # a Windows drive root is never a link
+			continue
+		var parent := DirAccess.open(current)
+		if parent != null and parent.is_link(segment): return true
+		current = current.path_join(segment)
+	return false
 
 
 ## An uploader whose config, queue and legacy token all live in folder. Returns null for any other folder.
@@ -133,7 +151,7 @@ static func build_isolated_uploader(folder: String) -> WorldUploader:
 ## Removes a probe folder with everything in it. Any other folder, or a folder that is itself a link, is left untouched.
 static func remove_probe_folder(folder: String) -> bool:
 	var path := normalize_folder(folder)
-	if not is_probe_folder(path): return false
+	if not is_probe_folder(path) or has_link_in_path(path): return false
 	var parent := DirAccess.open(path.get_base_dir())
 	if parent == null or parent.is_link(path.get_file()): return false
 	_remove_tree(path)

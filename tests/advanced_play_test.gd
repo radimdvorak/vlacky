@@ -1203,6 +1203,26 @@ func _upload_probe() -> void:
 	else:
 		UploadProbe.remove_probe_folder(folder)
 	_remove_test_folder(outside)
+	# A link is refused wherever it sits on the path: as the probe folder itself, or as a parent of it.
+	if OS.get_name() == "Windows":
+		var target := DirAccess.create_temp("vlacky-upload-test-link-target", true).get_current_dir()
+		_write_text(target.path_join("keep.txt"), "KEEP")
+		_write_text(target.path_join("vlacky-upload-probe-inside/keep.txt"), "KEEP")
+		var suffix := "%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+		var final_link := folder.get_base_dir().path_join("vlacky-upload-probe-link-final-" + suffix)
+		var parent_link := folder.get_base_dir().path_join("vlacky-upload-probe-link-parent-" + suffix)
+		var final_output: Array = []
+		var parent_output: Array = []
+		var made_final := OS.execute("cmd", PackedStringArray(["/c", "mklink", "/J", final_link.replace("/", "\\"), target.replace("/", "\\")]), final_output, true) == 0
+		var made_parent := OS.execute("cmd", PackedStringArray(["/c", "mklink", "/J", parent_link.replace("/", "\\"), target.replace("/", "\\")]), parent_output, true) == 0
+		var through_parent := parent_link.path_join("vlacky-upload-probe-inside")
+		_check(made_final and made_parent and DirAccess.dir_exists_absolute(final_link) and DirAccess.dir_exists_absolute(through_parent), "The test junctions exist before the link checks run")
+		_check(not UploadProbe.is_probe_folder(final_link) and UploadProbe.build_isolated_uploader(final_link) == null and not UploadProbe.remove_probe_folder(final_link) and DirAccess.dir_exists_absolute(final_link) and FileAccess.get_file_as_string(target.path_join("keep.txt")) == "KEEP", "A junction as the probe folder itself is refused, and removal leaves it and its target alone")
+		_check(not UploadProbe.is_probe_folder(through_parent) and UploadProbe.build_isolated_uploader(through_parent) == null and not UploadProbe.remove_probe_folder(through_parent) and FileAccess.get_file_as_string(target.path_join("vlacky-upload-probe-inside/keep.txt")) == "KEEP", "A folder reached through a junction in its parent path is refused and its target survives")
+		# Remove only the links; the target folder is then removed by its own path.
+		DirAccess.remove_absolute(final_link)
+		DirAccess.remove_absolute(parent_link)
+		_remove_test_folder(target)
 	# Mock runs: every probe run stays in its own folder; the mock always sees the folder of the newest probe.
 	var probes: Array = []
 	var sent: Array = []
@@ -1264,10 +1284,6 @@ func _upload_probe() -> void:
 
 ## The probe run in its own Godot process, whose user:// is a throwaway folder holding fake game upload files.
 ## The child is a copy of the probe with the bundled settings; the real user:// profile is never opened.
-
-
-## The probe run in its own Godot process, whose user:// is a throwaway folder holding fake game upload files.
-## The child is a copy of the probe with the bundled settings; the real user:// profile is never opened.
 func _upload_probe_profile() -> void:
 	await _fresh()
 	var profile_name := "vlacky-upload-test-profile-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
@@ -1288,18 +1304,21 @@ func _upload_probe_profile() -> void:
 	var output: Array = []
 	var exit_code := OS.execute(OS.get_executable_path(), PackedStringArray(["--headless", "--path", project, "--log-file", project.path_join("child.log"), "--script", "res://tests/upload_probe_child.gd"]), output, true)
 	var text := ""
-	for line in output: text += str(line)
-	var match := RegEx.create_from_string("PROFILE_CHILD user_dir=(\\S+) ok=(true|false) sent=(\\d+) game_files=(\\d+) game_bodies_sent=(\\d+)").search(text)
-	_check(exit_code == 0 and match != null, "The probe child process runs to the end")
-	if match != null:
-		_check(UploadProbe.normalize_folder(match.get_string(1)).to_lower() == UploadProbe.normalize_folder(profile).to_lower(), "The child really runs with the throwaway profile")
-		_check(match.get_string(2) == "true" and match.get_string(3) == "1" and match.get_string(5) == "0", "The probe sends only its own world; no fake game queue file is sent")
+	for line in output: text += str(line) + "\n"
+	# The child prints one JSON line; paths with spaces survive it, unlike a text pattern.
+	var report = null
+	for line in text.split("\n"):
+		var clean := line.strip_edges()
+		if clean.begins_with("UPLOAD_PROBE_CHILD_JSON "): report = JSON.parse_string(clean.trim_prefix("UPLOAD_PROBE_CHILD_JSON "))
+	var fields: Dictionary = report if report is Dictionary else {}
+	_check(exit_code == 0 and not fields.is_empty() and fields.get("ok") == true, "The probe child process runs to the end and reports success as JSON")
+	_check(not fields.is_empty() and UploadProbe.normalize_folder(str(fields.get("user_dir", ""))).to_lower() == UploadProbe.normalize_folder(profile).to_lower(), "The child really runs with the throwaway profile")
+	_check(int(fields.get("game_files", -1)) == 1, "The fake game queue holds exactly one file inside the child's profile")
+	_check(int(fields.get("sent", -1)) == 1, "The probe sends exactly one request: its own test world")
+	_check(int(fields.get("game_sent", -1)) == 0, "No fake game queue file is sent")
 	_check(_folder_digests(profile) == before, "The fake game profile keeps every file unchanged")
 	_remove_test_folder(profile)
 	_remove_test_folder(project)
-
-
-## Hashes of every file under path (or of path itself when it is a file); empty when nothing is there.
 
 
 ## Hashes of every file under path (or of path itself when it is a file); empty when nothing is there.
@@ -1733,6 +1752,9 @@ func _music_loader() -> void:
 	_check(swapped and sound.current_track_id() != broken and not sound._broken.has(sound.current_track_id()), "Another piece takes the failed one's place, and the broken piece never plays")
 	# A playlist change while a request is under way: the waiting piece is dropped, but its request stays open
 	# until the loader hands it back, and that piece never plays.
+	# The waiting piece comes from the summer list, which shares no track with winter: the switch to winter
+	# can never pick it again, whatever the shuffle of the cycle does.
+	sound.set_playlist("summer")
 	Support.advance_animations(self, 3)
 	var holding = sound.player
 	var holding_length: float = holding.stream.get_length()

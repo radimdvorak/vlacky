@@ -30,5 +30,6 @@ func _run() -> void:
 	for body in bodies:
 		if game_bodies.has(body): sent_game_bodies += 1
 	var ok: bool = results == [true]
-	print("PROFILE_CHILD user_dir=%s ok=%s sent=%d game_files=%d game_bodies_sent=%d" % [OS.get_user_data_dir(), str(ok).to_lower(), bodies.size(), game_bodies.size(), sent_game_bodies])
+	# One structured line: paths may contain spaces, so the parent reads this as JSON, never as text fields.
+	print("UPLOAD_PROBE_CHILD_JSON " + JSON.stringify({"ok": ok, "user_dir": OS.get_user_data_dir(), "game_files": game_bodies.size(), "sent": bodies.size(), "game_sent": sent_game_bodies}))
 	quit(0 if ok else 1)
