@@ -44,11 +44,14 @@ var barrier := 0.0
 var _clock := 0.0
 var _sound_clock := 0.0
 var _canvas  # BatchCanvas while _draw() records crossing, bridge and tunnel art.
-var _sound := AudioSettings.sfx_player()
+var _sound: AudioStreamPlayer
 var _floor: Node2D
 
 
 func _ready() -> void:
+	# Placement probes are freed before they enter the tree; only a feature that really
+	# lives in the world needs a player, so it is created here and owned as a child.
+	_sound = AudioSettings.sfx_player()
 	_sound.stream = preload("res://sounds/horn.wav") if kind == "tunnel" else preload("res://sounds/pop.wav")
 	_sound.volume_db = -19
 	_sound.pitch_scale = 0.75 if kind == "tunnel" else (1.7 if kind == "animal" else 0.8)

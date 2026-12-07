@@ -1133,6 +1133,11 @@ func _verify_harness() -> void:
 	_expect(_same_geometry({"features": [{"rotation": 4.0}]}, {"features": [{"rotation": 4.0 - TAU}]}), "Equivalent feature rotations compare equal")
 	_expect(not _same_geometry({"features": [{"rotation": 4.0}]}, {"features": [{"rotation": 3.8}]}), "A different feature rotation is detected")
 	_expect(_same_geometry({"stations": [{"rotation": 6.28}]}, {"stations": [{"rotation": 6.28 - TAU}]}), "Equivalent station rotations compare equal")
+	# A placement probe is freed before it enters the tree. It must not allocate a sound
+	# player that free() cannot release (the leak seen at exit).
+	var probe := Main.Snowman.new()
+	_expect(probe._sound == null, "A rail feature prototype allocates no sound player before entering the tree")
+	probe.free()
 	seed(101)
 	_world = await Support.fresh_world(self, _world, true, true)
 	_watch = Watch.new()
