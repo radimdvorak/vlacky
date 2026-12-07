@@ -42,10 +42,10 @@ Koncepty a rozhodnutí o funkcích hry.
 
 Studie vzhledu, LOD a 3D pohledů. Jejich závěry se projevují v kódu jen částečně; ověřuj proti `ARCHITECTURE.md` a aktuálnímu kódu.
 
-- LOD a modely: `3d-model-lod-proposal.md`, `3d-model-lod-tablet.md`, `3d-model-lod-phone.md`, `3d-models-all-platforms.md`, `3d-model-textures-phone.md`, `3d-character-lod.md`, `3d-character-phone.md`, `3d-detail-plan.md`, `lod-silhouette.md`, `forest-hlod.md`
+- LOD a modely: `3d-model-lod-proposal.md`, `3d-model-lod-tablet.md`, `3d-model-lod-phone.md`, `3d-models-all-platforms.md`, `3d-model-textures-phone.md`, `3d-character-lod.md`, `3d-character-phone.md`, `character-art-ii.md`, `3d-detail-plan.md`, `lod-silhouette.md`, `forest-hlod.md`
 - Vzhled a prostředí: `3d-visual-quality.md`, `3d-view-design.md`, `3d-preparation.md`, `3d-painted-tablet.md`, `3d-groves-light.md`, `3d-snow.md`, `3d-weather-phone.md`, `3d-surface-flicker.md`, `3d-road-surface.md`, `3d-tunnel-surface.md`, `hybrid-grove-shadows.md`, `lamps-hybrid.md`, `chimney-smoke-experiment.md`
 - Malba a okolí: `painted-fields-roadsides.md`, `painted-meadow.md`, `painted-meadow-organic.md`, `railside-painted-pilot.md`, `tree-trunk-study.md`
 - HTML koncepty: `bus-turnaround-concepts.html`, `landscape-concept.html`, `landscape-menu-proposal.html`, `landscape-proposal.html`, `seasons-proposal.html`, `3d-vehicle-controls.html`
-- Obrázky a snímky (složky se stejným názvem jako studie): `forest-hlod/`, `large-3d-world/`, `lod-silhouette/`, `painted-fields-roadsides/`, `painted-meadow-organic/`, `railside-painted-pilot/`, `tree-trunk-study/`, `release-0.20.0-tablet-check.jpg`
+- Obrázky a snímky (složky se stejným názvem jako studie): `forest-hlod/`, `large-3d-world/`, `lod-silhouette/`, `painted-fields-roadsides/`, `painted-meadow-organic/`, `railside-painted-pilot/`, `tree-trunk-study/`, `character-art-ii/`, `release-0.20.0-tablet-check.jpg`
 
 `.gdignore` v této složce brání Godotu v importu obsahu `work/`.

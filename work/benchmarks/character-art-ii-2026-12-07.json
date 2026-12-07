@@ -1,0 +1,72 @@
+{
+  "study": "character-art-ii",
+  "date": "2026-12-07",
+  "base_revision": "1d22f8d",
+  "branch": "experiment/character-art-ii",
+  "engine": "Godot 4.7.2 stable",
+  "renderer": "Compatibility (OpenGL), PC NVIDIA GeForce RTX 4060 Laptop, 960x720, MSAA 2x",
+  "budgets": {
+    "lod0": 2500,
+    "lod1": 500,
+    "lod2": 100
+  },
+  "triangles": {
+    "O": {
+      "lod0": {"plain": 1944, "cap": 2208},
+      "lod1": {"plain": 376, "cap": 520},
+      "lod2": {"plain": 60, "cap": 60}
+    },
+    "A": {
+      "lod0": {"plain": 1592, "cap": 1736},
+      "lod1": {"plain": 368, "cap": 480},
+      "lod2": {"plain": 60, "cap": 96}
+    },
+    "B": {
+      "lod0": {"plain": 1784, "cap": 1928},
+      "lod1": {"plain": 368, "cap": 480},
+      "lod2": {"plain": 60, "cap": 96}
+    },
+    "C": {
+      "lod0": {"plain": 1808, "cap": 1952},
+      "lod1": {"plain": 368, "cap": 480},
+      "lod2": {"plain": 60, "cap": 96}
+    }
+  },
+  "aabb_size": {
+    "O": {
+      "lod0": [0.2479, 0.5540, 0.3482],
+      "lod1": [0.2276, 0.5540, 0.3400],
+      "lod2": [0.2000, 0.5500, 0.2400]
+    },
+    "A": {
+      "lod0": [0.2451, 0.5680, 0.3600],
+      "lod1": [0.2436, 0.5680, 0.3560],
+      "lod2": [0.2290, 0.5680, 0.2350]
+    },
+    "B": {
+      "lod0": [0.2488, 0.5780, 0.3660],
+      "lod1": [0.2474, 0.5780, 0.3600],
+      "lod2": [0.2340, 0.5805, 0.2350]
+    },
+    "C": {
+      "lod0": [0.2488, 0.5780, 0.3660],
+      "lod1": [0.2474, 0.5780, 0.3600],
+      "lod2": [0.2340, 0.5805, 0.2350]
+    }
+  },
+  "scene": {
+    "content": "station platform with six passengers, train wagons with three passengers, three people on the footpath and one observer; simulation paused, model LOD on",
+    "draw_calls": {"O": 178, "A": 178, "B": 178, "C": 178},
+    "primitives_in_frame": {"O": 61681, "A": 57377, "B": 59681, "C": 59969},
+    "monitor": [
+      "Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME",
+      "Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME"
+    ]
+  },
+  "notes": [
+    "A/B/C meet every triangle budget. O is the unchanged reference; its LOD1 with the Christmas cap is 520, a pre-existing value above the 500 budget for the new variants.",
+    "Every style keeps one merged surface and one shared vertex material. Draw calls are identical; primitive totals differ only by the character geometry in the same static scene.",
+    "A/B/C LOD2 include a cheap box cap in Christmas mode (96 triangles); O LOD2 keeps its original no-cap 60-triangle silhouette.",
+    "No tablet or phone measurement was made in this study."
+  ]
+}
