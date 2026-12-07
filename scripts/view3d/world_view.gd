@@ -1656,7 +1656,7 @@ static func signature(geometry: State.Geometry, crossings: Array, render_options
 			render_options.meadow_style, render_options.field_style, render_options.grove_chunk_cells,
 			render_options.far_thin, render_options.inner_neighbors, render_options.hlod_drop,
 			render_options.hlod_neighbors, render_options.hlod_distance > 0.0,
-			render_options.hlod_style, render_options.silhouette,
+			render_options.silhouette,
 		])
 	return out
 

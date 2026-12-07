@@ -183,7 +183,6 @@ func _ready() -> void:
 func spawn(snapshot: Dictionary, keep_fixed := false):
 	var opts := RenderOptions.from_profile(profile)
 	opts.grove_chunk_cells = 16  # A case may change it afterwards; every world starts with the usual batches.
-	opts.hlod_style = 1
 	opts.hlod_distance = hlod_distance if hlod_groves else 0.0  # The far-forest cases set their own value after spawning.
 	if landscape_cost_cases or plain_groves: opts.far_thin = 0.0  # Thinning only where a case asks for it.
 	var experiment := Experiment.new()
@@ -950,8 +949,9 @@ func _run_inner() -> Dictionary:
 			var variant: String = config.variant
 			experiment.view.options.far_thin = 0.7 if variant in ["thin70", "hlod_thin", "trees"] else 0.0
 			var canopy := variant.begins_with("hlod") or variant == "trees"
+			if variant.begins_with("hlod"):
+				push_warning("HLOD v1 (%s) is archived at commit 559a07f; using HLOD v2" % variant)
 			experiment.view.options.hlod_distance = hlod_distance if canopy else 0.0
-			experiment.view.options.hlod_style = 1 if variant == "trees" else 0
 			# A different key every time, so each variant's rebuild is a full (cold) one and the
 			# preparation costs are comparable; 0.0001 steps change no tree.
 			rebuild_count += 1
@@ -1864,7 +1864,6 @@ func _run_forest_hlod_prepare() -> Dictionary:
 		if round == 1: variants.reverse()
 		for variant in variants:
 			view.options.far_thin = 0.7
-			view.options.hlod_style = 1
 			if painted_pair:
 				view.options.hlod_distance = 55.0
 				view.options.far_thin_distance = 36.0
@@ -2063,7 +2062,6 @@ func _apply_close_tune(experiment, variant: String) -> void:
 			thin_distance = 28.0
 	experiment.view.options.hlod_distance = switch_distance
 	experiment.view.options.far_thin_distance = thin_distance
-	experiment.view.options.hlod_style = 1
 	experiment.view.options.far_thin = 0.7
 	if variant in ["landscape_lite", "lite_hlod42"]:
 		experiment.view.shadows_in_landscape = false

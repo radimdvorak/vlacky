@@ -1634,7 +1634,7 @@ func _render_options_checks() -> void:
 
 	var view_b_before := WorldView.new()
 	var view_a := WorldView.new()
-	view_a.options.hlod_style = 0
+	view_a.options.trunk_style = 0
 	view_a.options.far_thin = 0.0
 	view_a.options.road_style = 2
 	view_a.options.gravel_style = 0
@@ -1644,7 +1644,7 @@ func _render_options_checks() -> void:
 	var view_b_after := WorldView.new()
 
 	for candidate in [view_b_before, view_b_after]:
-		_check(candidate.options.hlod_style == RenderOptions.DEFAULT_HLOD_STYLE
+		_check(candidate.options.trunk_style == RenderOptions.DEFAULT_TRUNK_STYLE
 			and is_equal_approx(candidate.options.far_thin, RenderOptions.DEFAULT_FAR_THIN)
 			and candidate.options.road_style == RenderOptions.DEFAULT_ROAD_STYLE
 			and candidate.options.gravel_style == RenderOptions.DEFAULT_GRAVEL_STYLE
@@ -1696,9 +1696,9 @@ func _render_options_checks() -> void:
 		and mode_a.view.compact_shadows
 		and mode_a.view.options != mode_b.view.options,
 		"Two ViewMode controllers maintain isolated RenderOptions and profile policies")
-	mode_a.view.options.hlod_style = 0
+	mode_a.view.options.trunk_style = 0
 	mode_a.view.options.water_layer_heights[2] = 0.09
-	_check(mode_b.view.options.hlod_style == 1 and is_equal_approx(mode_b.view.options.water_layer_heights[2], 0.019),
+	_check(mode_b.view.options.trunk_style == RenderOptions.DEFAULT_TRUNK_STYLE and is_equal_approx(mode_b.view.options.water_layer_heights[2], 0.019),
 		"Mutating one ViewMode's view.options does not affect another ViewMode")
 
 	_world._set_evening(false)

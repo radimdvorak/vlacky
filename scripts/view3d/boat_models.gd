@@ -29,7 +29,6 @@ const SNOW := Color("ebf1ed")
 const WAKE_WATER := Color("5f9fb2")
 const WAKE_FOAM := Color("c7e3e0")
 var _models: Dictionary = {}
-var _wake := BoatWake.new()
 var _surface: SurfaceTool
 var _material := StandardMaterial3D.new()
 var _boards_material: StandardMaterial3D
@@ -147,11 +146,6 @@ func wake(phase: int, turn_radius := 0.0) -> ArrayMesh:
 	for strip in BoatWake.strips(phase, turn_radius):
 		_ripple_strip(strip)
 	return _finish(key, _wake_material)
-
-
-## The 2D hull of the real drawn wake variant, delegated to BoatWake.
-func wake_hull(phase: int, turn_radius := 0.0) -> PackedVector2Array:
-	return _wake.wake_hull(phase, turn_radius)
 
 
 func instance(mesh: ArrayMesh) -> MeshInstance3D:

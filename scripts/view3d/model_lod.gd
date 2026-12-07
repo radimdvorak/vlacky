@@ -33,7 +33,6 @@ var _pass_height := -1.0
 var _pass_hlod_distance := 0.0
 var _pass_hlod_hysteresis := 0.0
 var _pass_far_thin := 0.0
-var _pass_hlod_style := -1
 var _pass_groves := -1
 ## State at the start of the pass currently being sliced. A pass may only be
 ## remembered when the camera and switches were the same on every slice.
@@ -44,7 +43,6 @@ var _start_height := -1.0
 var _start_hlod_distance := 0.0
 var _start_hlod_hysteresis := 0.0
 var _start_far_thin := 0.0
-var _start_hlod_style := -1
 var _start_groves := -1
 var _pass_dirty := false
 ## Groves changed in place since the last update (a growing bed). They are rewritten
@@ -275,7 +273,7 @@ func add_grove(source: Dictionary, bush_meshes: Array = [], bush_material: Mater
 		"thinned": false, "chunk": source.get("chunk", Vector2i.ZERO), "trees": not bushes and not source.has("bounds"),
 		"bounds": bounds, "lod_bounds": AABB(), "max_height": 0.0, "writes": 0,
 		"counts": [0, 0, 0], "tree_counts": [0, 0, 0], "dirty": false,
-		"hlod": null, "hlod_on": false, "hlod_inner_only": false, "far_nodes": []}
+		"hlod": null, "hlod_on": false, "far_nodes": []}
 	_refresh_grove(grove)
 	groves.append(grove)
 	mark_dirty()
@@ -309,33 +307,25 @@ func attach_hlod(chunk: Vector2i, parts: Array, nodes: Array) -> void:
 		var season: String = view.scenery.geometry.season
 		var winter: bool = season == "winter"
 		var mesh: ArrayMesh
-		if opts.hlod_style == 1:
-			# Only the inner trees that stay (the far thinning's rolls) are redrawn; the
-			# outer trees keep their own models.
-			for entry in grove.entries:
-				if not entry.rep: continue
-				var scale: Vector3 = entry.pose.basis.get_scale()
-				trees.append({"pos": Vector2(entry.pose.origin.x, entry.pose.origin.z), "top": entry.height, "crown": minf(entry.crown, entry.height),
-					"radius": maxf(scale.x, scale.z) * 0.89, "color": entry.color, "conifer": false})
-			trees.append_array(_conifers(parts))
-			grove.hlod_inner_only = true
-		else:
-			for entry in grove.entries:
-				var scale: Vector3 = entry.pose.basis.get_scale()
-				trees.append({"pos": Vector2(entry.pose.origin.x, entry.pose.origin.z), "top": entry.height,
-					"radius": maxf(scale.x, scale.z) * 0.89, "color": entry.color})
-			trees.append_array(parts)
+		# Only the inner trees that stay (the far thinning's rolls) are redrawn; the
+		# outer trees keep their own models.
+		for entry in grove.entries:
+			if not entry.rep: continue
+			var scale: Vector3 = entry.pose.basis.get_scale()
+			trees.append({"pos": Vector2(entry.pose.origin.x, entry.pose.origin.z), "top": entry.height, "crown": minf(entry.crown, entry.height),
+				"radius": maxf(scale.x, scale.z) * 0.89, "color": entry.color, "conifer": false})
+		trees.append_array(_conifers(parts))
 		var cached: Dictionary = hlod_cache.get(chunk, {})
 		if _hlod_cached(cached, season, trees, opts):
 			mesh = cached.mesh
 			hlod_cache_hits += 1
 		else:
 			var build_started := Time.get_ticks_usec()
-			mesh = HLOD.build_trees(trees, winter) if opts.hlod_style == 1 else HLOD.build(trees, posmod(hash(chunk), 3), winter)
+			mesh = HLOD.build_trees(trees, winter)
 			hlod_build_ms += (Time.get_ticks_usec() - build_started) / 1000.0
 			hlod_cache_misses += 1
 			if mesh != null:
-				hlod_cache[chunk] = {"season": season, "style": opts.hlod_style, "distance": opts.hlod_distance > 0.0,
+				hlod_cache[chunk] = {"season": season, "distance": opts.hlod_distance > 0.0,
 					"far_thin": opts.far_thin, "trees": trees, "mesh": mesh}
 		if mesh == null:
 			hlod_attach_ms += (Time.get_ticks_usec() - attach_started) / 1000.0
@@ -359,7 +349,7 @@ func attach_hlod(chunk: Vector2i, parts: Array, nodes: Array) -> void:
 ## A cached mesh is valid only for the same canopy inputs; the tree list is compared
 ## exactly, so a hash collision or a changed crown can never reuse a wrong mesh.
 func _hlod_cached(entry: Dictionary, season: String, trees: Array, opts) -> bool:
-	return not entry.is_empty() and entry.season == season and entry.style == opts.hlod_style \
+	return not entry.is_empty() and entry.season == season \
 		and entry.distance == (opts.hlod_distance > 0.0) and entry.far_thin == opts.far_thin \
 		and entry.trees == trees
 
@@ -574,7 +564,6 @@ func _pass_matches(camera: Camera3D, logical_height: float) -> bool:
 	if absf(opts.hlod_distance - _pass_hlod_distance) > 1e-4: return false
 	if absf(opts.hlod_hysteresis - _pass_hlod_hysteresis) > 1e-4: return false
 	if absf(opts.far_thin_distance - _pass_far_thin) > 1e-4: return false
-	if opts.hlod_style != _pass_hlod_style: return false
 	return groves.size() == _pass_groves
 
 static func _basis_near(a: Basis, b: Basis) -> bool:
@@ -589,7 +578,6 @@ func _start_matches(camera: Camera3D, logical_height: float) -> bool:
 	if absf(opts.hlod_distance - _start_hlod_distance) > 1e-4: return false
 	if absf(opts.hlod_hysteresis - _start_hlod_hysteresis) > 1e-4: return false
 	if absf(opts.far_thin_distance - _start_far_thin) > 1e-4: return false
-	if opts.hlod_style != _start_hlod_style: return false
 	return groves.size() == _start_groves
 
 func _remember_start(camera: Camera3D, logical_height: float) -> void:
@@ -601,7 +589,6 @@ func _remember_start(camera: Camera3D, logical_height: float) -> void:
 	_start_hlod_distance = opts.hlod_distance
 	_start_hlod_hysteresis = opts.hlod_hysteresis
 	_start_far_thin = opts.far_thin_distance
-	_start_hlod_style = opts.hlod_style
 	_start_groves = groves.size()
 
 func _remember_pass(camera: Camera3D, logical_height: float) -> void:
@@ -614,7 +601,6 @@ func _remember_pass(camera: Camera3D, logical_height: float) -> void:
 	_pass_hlod_distance = opts.hlod_distance
 	_pass_hlod_hysteresis = opts.hlod_hysteresis
 	_pass_far_thin = opts.far_thin_distance
-	_pass_hlod_style = opts.hlod_style
 	_pass_groves = groves.size()
 
 func _head(logical_height: float, pixel_scale := -1.0) -> void:
@@ -671,7 +657,6 @@ func _update_grove(grove: Dictionary, logical_height: float, force: bool, pixel_
 			grove.thinned = thinned
 			changed = true
 	var hlod_on: bool = grove.hlod_on
-	var inner_only: bool = grove.hlod_inner_only
 	if grove.hlod != null and grove.center != Vector2.ZERO:
 		hlod_on = _hlod_far(grove.center, hlod_on)
 		if hlod_on != grove.hlod_on:
@@ -683,7 +668,7 @@ func _update_grove(grove: Dictionary, logical_height: float, force: bool, pixel_
 	var shortcut: bool = far_grove_shortcut and _grove_far(grove, pixel_scale)
 	var shortcut_used := false
 	for entry in grove.entries:
-		if (thinned and entry.thin) or (inner_only and hlod_on and entry.inner):
+		if (thinned and entry.thin) or (hlod_on and entry.inner):
 			entry.lod = -1
 			continue
 		var lod: int
@@ -712,13 +697,10 @@ func _update_grove(grove: Dictionary, logical_height: float, force: bool, pixel_
 			batch.multimesh.set_instance_transform(i, groups[lod][i].pose)
 			batch.multimesh.set_instance_color(i, groups[lod][i].color)
 		batch.multimesh.visible_instance_count = groups[lod].size()
-		batch.visible = (inner_only or not hlod_on) and not groups[lod].is_empty()
+		batch.visible = not groups[lod].is_empty()
 	if grove.hlod != null: grove.hlod.visible = hlod_on
 	for node in grove.far_nodes:
 		if not is_instance_valid(node): continue
-		if not inner_only:
-			node.visible = not hlod_on
-			continue
 		# Cones, snow caps and trunks: the inner ones are sorted last, so showing only the
 		# outer trees is one number.
 		var entry: Dictionary = node.get_meta("thin_entry", {})

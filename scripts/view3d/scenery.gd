@@ -1139,7 +1139,7 @@ func _far_parts(batch: Dictionary, kind: String) -> Array:
 ## True while the far canopy draws small trees and leaves the outer trees of a grove alone.
 func _hlod_trees() -> bool:
 	var opts: RenderOptions = _options()
-	return view.model_lod_enabled and opts.hlod_distance > 0.0 and opts.hlod_style == 1
+	return view.model_lod_enabled and opts.hlod_distance > 0.0
 
 ## Mesh shape of a kind; small meadow kinds reuse the shapes of the bigger ones.
 var _bush_lods: Array = []

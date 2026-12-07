@@ -309,13 +309,9 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	check.call(tree_lod.grove_updates > updates_before, "A forced update starts a new grove pass")
 	while tree_lod._cursor != 0: tree_lod.update(720)
 	check.call(tree_lod._pass_matches(view.camera, 720), "The completed pass remembers its camera and switches")
-	var saved_style: int = view.options.hlod_style
 	var saved_far_thin: float = view.options.far_thin_distance
 	var saved_hlod: float = view.options.hlod_distance
 	var saved_hysteresis: float = view.options.hlod_hysteresis
-	view.options.hlod_style = 0
-	check.call(not tree_lod._pass_matches(view.camera, 720), "Changing hlod_style invalidates the completed pass")
-	view.options.hlod_style = saved_style
 	view.options.far_thin_distance += 1.0
 	check.call(not tree_lod._pass_matches(view.camera, 720), "Changing far_thin_distance invalidates the completed pass")
 	view.options.far_thin_distance = saved_far_thin
@@ -442,14 +438,13 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	view.options.hlod_distance = previous_canopy
 	tree_lod.slice_us = previous_slice
 	# Far canopy geometry: every triangle winds the way the engine treats as the front seen
-	# from outside, and every normal points away from the crown's own centre, wherever the
-	# crown stands (the first version used world coordinates and lit crowns from inside out).
+	# from outside, and every normal points away from the tree's own centre, wherever the
+	# tree stands.
 	var hlod_script := preload("res://scripts/view3d/forest_hlod.gd")
 	var far_at := Vector2(180.0, -95.0)
-	var clump_mesh: ArrayMesh = hlod_script.build([{"pos": far_at, "top": 1.2, "radius": 0.5, "color": Color("57835c")}], 0, false)
 	var broad_mesh: ArrayMesh = hlod_script.build_trees([{"pos": far_at, "top": 1.2, "crown": 0.8, "radius": 0.4, "color": Color("57835c"), "conifer": false}], false)
 	var conifer_mesh: ArrayMesh = hlod_script.build_trees([{"pos": far_at, "top": 1.4, "crown": 1.4, "radius": 0.35, "color": Color("3f6d5a"), "conifer": true}], false)
-	for entry in [["clump", clump_mesh, Vector3(far_at.x, 0.6, far_at.y)], ["broadleaf", broad_mesh, Vector3(far_at.x, 0.8, far_at.y)], ["conifer", conifer_mesh, Vector3(far_at.x, 0.7, far_at.y)]]:
+	for entry in [["broadleaf", broad_mesh, Vector3(far_at.x, 0.8, far_at.y)], ["conifer", conifer_mesh, Vector3(far_at.x, 0.7, far_at.y)]]:
 		var arrays: Array = entry[1].surface_get_arrays(0)
 		var corners: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var face_normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
@@ -474,17 +469,19 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	var mixed_top := 0.0
 	for corner in mixed.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]: mixed_top = maxf(mixed_top, corner.y)
 	check.call(mixed.get_faces().size() / 3 < 70 and is_equal_approx(mixed_top, 1.4), "A broadleaf and a conifer are small low-poly trees (%d triangles, conifer tip at 1.4)" % (mixed.get_faces().size() / 3))
-	# Far HLOD: a distant grove is one merged canopy; close up every tree returns. The
-	# canopy nodes must survive the static mesh merge because they are toggled per grove.
-	# The first (rejected) style hides every tree of the grove, so pin it here and restore
-	# the approved small-tree style afterwards.
+	# Far HLOD (small-tree canopy): the outer trees of a far grove keep their own models,
+	# only the inner ones leave and the merged small trees take their place; close up
+	# everything is back. Canopy nodes must survive the static mesh merge because they are
+	# toggled per grove.
 	var previous_hlod: float = view.options.hlod_distance
-	var previous_style: int = view.options.hlod_style
-	view.options.hlod_style = 0
 	view.options.hlod_distance = 55.0
 	view.options.far_thin = 0.0
 	view.rebuild(world.world_state)
 	await tree.create_timer(0.3).timeout
+	view.options.far_thin = 0.7
+	view.rebuild(world.world_state)
+	await tree.create_timer(0.3).timeout
+	check.call(tree_lod.hlod_cache_hits == 0 and tree_lod.hlod_cache_misses > 0, "Changing far thinning rebuilds every far canopy mesh")
 	view.camera.position = Vector3(150.0, 30.0, 43.7)
 	view.camera.look_at(Vector3(62.9, 1.0, 43.7))
 	tree_lod.next_update = 0
@@ -492,48 +489,16 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	while tree_lod._cursor != 0: tree_lod.update(720)
 	var canopies := 0
 	var canopy_triangles := 0
-	var drawn_crowns := 0
 	for node in view.static_root.find_children("*", "MeshInstance3D", true, false):
 		if not node.get_meta("forest_hlod", false): continue
 		canopies += 1
 		if node.visible: canopy_triangles += node.mesh.get_faces().size() / 3
-	for grove in tree_lod.groves:
-		if not grove.hlod_on: continue
-		for batch in grove.batches:
-			if batch.visible: drawn_crowns += 1
-	check.call(canopies > 0 and canopy_triangles > 0 and drawn_crowns == 0, "A far grove draws its merged canopy and no individual crowns (%d canopies, %d triangles)" % [canopies, canopy_triangles])
-	var close: Dictionary = {}
-	for grove in tree_lod.groves:
-		if grove.hlod != null:
-			close = grove
-			break
-	view.camera.position = Vector3(close.center.x, 4.0, close.center.y)
-	view.camera.look_at(Vector3(close.center.x, 1.0, close.center.y))
-	tree_lod.next_update = 0
-	tree_lod.update(720, true)
-	while tree_lod._cursor != 0: tree_lod.update(720)
-	var close_drawn := 0
-	for batch in close.batches:
-		close_drawn += batch.multimesh.visible_instance_count
-	check.call(not close.hlod_on and not close.hlod.visible and close_drawn == close.entries.size() and tree_lod.hlod_switches > 0, "Coming close brings the grove's own trees back and hides its canopy (on %s, visible %s, drawn %d of %d, switches %d)" % [close.hlod_on, close.hlod.visible, close_drawn, close.entries.size(), tree_lod.hlod_switches])
-	# Small-tree variant: the outer trees of a far grove keep their own models, only the inner
-	# ones leave and the merged small trees take their place; close up everything is back.
-	view.options.hlod_style = 1
-	view.options.far_thin = 0.7
-	view.rebuild(world.world_state)
-	await tree.create_timer(0.3).timeout
-	check.call(tree_lod.hlod_cache_hits == 0 and tree_lod.hlod_cache_misses > 0, "A canopy style change rebuilds every far canopy mesh")
-	view.camera.position = Vector3(150.0, 30.0, 43.7)
-	view.camera.look_at(Vector3(62.9, 1.0, 43.7))
-	tree_lod.next_update = 0
-	tree_lod.update(720, true)
-	while tree_lod._cursor != 0: tree_lod.update(720)
 	var small_on := 0
 	var outer_shown := true
 	var inner_hidden := true
 	var any_inner := 0
 	for grove in tree_lod.groves:
-		if not grove.hlod_on or not grove.hlod_inner_only: continue
+		if not grove.hlod_on: continue
 		small_on += 1
 		var shown := 0
 		var outer := 0
@@ -543,10 +508,10 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 			else: outer += 1
 			inner_hidden = inner_hidden and (not entry.inner or entry.lod == -1)
 		outer_shown = outer_shown and shown == outer
-	check.call(small_on > 0 and any_inner > 0 and outer_shown and inner_hidden, "Small-tree canopy: %d far groves show only their outer trees (%d inner trees left out)" % [small_on, any_inner])
+	check.call(canopies > 0 and canopy_triangles > 0 and small_on > 0 and any_inner > 0 and outer_shown and inner_hidden, "Small-tree canopy: %d far groves show only their outer trees (%d inner trees left out, %d canopies, %d triangles)" % [small_on, any_inner, canopies, canopy_triangles])
 	var near_grove: Dictionary = {}
 	for grove in tree_lod.groves:
-		if grove.hlod != null and grove.hlod_inner_only:
+		if grove.hlod != null:
 			near_grove = grove
 			break
 	view.camera.position = Vector3(near_grove.center.x, 4.0, near_grove.center.y)
@@ -559,9 +524,9 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	var cone_nodes_full := true
 	for node in near_grove.far_nodes:
 		if is_instance_valid(node) and node is MultiMeshInstance3D: cone_nodes_full = cone_nodes_full and node.multimesh.visible_instance_count in [-1, node.multimesh.instance_count]
-	check.call(not near_grove.hlod_on and not near_grove.hlod.visible and near_shown == near_grove.entries.size() and cone_nodes_full, "Small-tree canopy: close up, every tree of the grove is back")
-	view.options.hlod_style = previous_style
+	check.call(not near_grove.hlod_on and not near_grove.hlod.visible and near_shown == near_grove.entries.size() and cone_nodes_full and tree_lod.hlod_switches > 0, "Small-tree canopy: close up, every tree of the grove is back (switches %d)" % tree_lod.hlod_switches)
 	view.options.hlod_distance = previous_hlod
+	view.options.far_thin = previous_thin_setting
 	# A landscape edit that changes no railside input must reuse both derived caches.
 	var edited_cell := Vector2i(30, 20)
 	var edited_kind: String = world.world_state.landscape_cells.get(edited_cell, "forest")

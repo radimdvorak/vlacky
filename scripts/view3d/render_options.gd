@@ -31,7 +31,6 @@ const DEFAULT_SILHOUETTE := 0.5
 const DEFAULT_FAR_THIN_DISTANCE := 36.0
 const DEFAULT_HLOD_DISTANCE := 55.0
 const DEFAULT_HLOD_HYSTERESIS := 0.9
-const DEFAULT_HLOD_STYLE := 1
 const DEFAULT_TRUNK_STYLE := 2
 const DEFAULT_GROVE_CHUNK_CELLS := 16
 const DEFAULT_FAR_THIN := 0.7
@@ -59,7 +58,6 @@ var silhouette: float = DEFAULT_SILHOUETTE
 var far_thin_distance: float = DEFAULT_FAR_THIN_DISTANCE
 var hlod_distance: float = DEFAULT_HLOD_DISTANCE
 var hlod_hysteresis: float = DEFAULT_HLOD_HYSTERESIS
-var hlod_style: int = DEFAULT_HLOD_STYLE
 
 ## Scenery instance parameters (previously global mutable static vars).
 var trunk_style: int = DEFAULT_TRUNK_STYLE
@@ -153,7 +151,6 @@ func copy() -> RefCounted:
 	cloned.far_thin_distance = far_thin_distance
 	cloned.hlod_distance = hlod_distance
 	cloned.hlod_hysteresis = hlod_hysteresis
-	cloned.hlod_style = hlod_style
 	cloned.trunk_style = trunk_style
 	cloned.grove_chunk_cells = grove_chunk_cells
 	cloned.far_thin = far_thin
