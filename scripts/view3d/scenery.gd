@@ -25,6 +25,10 @@ const MEADOW_CELL := 256.0
 ## Share of meadow cells that carry a large painted wash of colour.
 const WASH_CHANCE := 0.45
 var _fallback_options: RenderOptions = RenderOptions.gameplay()
+## Typed copy of `view.options`, refreshed at every entry point outside the hot
+## cell/tree loops. Reading it there avoids a dynamic `view.get("options")` per
+## tree and field cell (the cold-build regression from III-B).
+var _opts: RenderOptions = _fallback_options
 var _thin_now := false
 var _inner_now := false
 var _rep_now := false
@@ -85,6 +89,7 @@ var _garden_carrots: Dictionary = {}
 var _garden_roots: Dictionary = {}
 
 func extend_bounds(area: Rect2, data) -> Rect2:
+	_refresh_options()
 	for cell in data.landscape:
 		area = area.expand(Vector2(cell) * CELL)
 		area = area.expand((Vector2(cell) + Vector2.ONE) * CELL)
@@ -98,13 +103,21 @@ func extend_bounds(area: Rect2, data) -> Rect2:
 		if feature.kind == "garden": area = area.merge(feature.transform * GardenModel.Art.FOOTPRINT)
 	return area
 
-func _options() -> RenderOptions:
+## Reads the live options only at an entry point; the hot loops use `_options()`.
+## In-place edits stay visible through the shared object; a replaced `view.options`
+## is picked up by the next rebuild (its signature changes, so that build is required).
+func _refresh_options() -> void:
 	var opts = view.get("options") if view != null else null
-	return opts if opts != null else _fallback_options
+	_opts = opts if opts != null else _fallback_options
+
+
+func _options() -> RenderOptions:
+	return _opts
 
 
 func build(renderer, data) -> void:
 	view = renderer
+	_refresh_options()
 	geometry = data
 	tree_count = 0
 	cache_hits = 0

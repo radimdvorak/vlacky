@@ -1677,6 +1677,16 @@ func _render_options_checks() -> void:
 	_check(view_a.needs_build(_world.world_state) and not view_b_after.needs_build(_world.world_state),
 		"Changing view_a.options invalidates only view_a's rebuild signature")
 
+	# A replaced options object is picked up at the next build; Scenery's typed
+	# `_opts` cache must never keep the previous view.options.
+	view_a.options = RenderOptions.gameplay()
+	view_a.options.meadow_style = 1
+	await view_a.rebuild(_world.world_state)
+	view_a.sync()
+	_check(view_a.scenery._meshes.has("wash1") and not view_a.scenery._meshes.has("wash2")
+		and view_b_after.scenery._meshes.has("wash2") and not view_b_after.scenery._meshes.has("wash1"),
+		"A replaced view.options is refreshed by the next build and stays isolated")
+
 	var christmas_checks := preload("res://tests/christmas_view_checks.gd")
 	var emit_a: Array = christmas_checks._emission(christmas_checks._decor(view_a))
 	var emit_b: Array = christmas_checks._emission(christmas_checks._decor(view_b_after))
