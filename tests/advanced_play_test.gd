@@ -1754,7 +1754,10 @@ func _music_loader() -> void:
 	# until the loader hands it back, and that piece never plays.
 	# The waiting piece comes from the summer list, which shares no track with winter: the switch to winter
 	# can never pick it again, whatever the shuffle of the cycle does.
+	Support.advance_animations(self, 3)
 	sound.set_playlist("summer")
+	if not sound._requests.is_empty():
+		await _pump_music(sound, func(): return sound._requests.is_empty())
 	Support.advance_animations(self, 3)
 	var holding = sound.player
 	var holding_length: float = holding.stream.get_length()
@@ -1775,6 +1778,7 @@ func _music_loader() -> void:
 	sound.set_playlist("summer")
 	_check(sound._queued_id == "", "A piece queued from the old list is dropped when the list changes")
 	sound._queued = false
+	await _pump_music(sound, func(): return sound._requests.is_empty())
 	# Leaving the tree hands back every open request, including one the loader is still working on.
 	var leaving = Main.Soundscape.new()
 	leaving.set_loader(fake)
@@ -1801,10 +1805,14 @@ func _music_loader() -> void:
 	real.free()
 
 
-func _wait_frames(done: Callable, frames: int) -> bool:
-	for frame in frames:
+func _wait_frames(done: Callable, frames: int, max_msec := 5000) -> bool:
+	var deadline := Time.get_ticks_msec() + max_msec
+	var count := 0
+	while count < frames or Time.get_ticks_msec() < deadline:
 		if done.call(): return true
 		await process_frame
+		OS.delay_msec(5)
+		count += 1
 	return done.call()
 
 
