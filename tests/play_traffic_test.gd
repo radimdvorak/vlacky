@@ -1,0 +1,2441 @@
+extends "res://tests/play_suite_base.gd"
+## Doprava: auta, autobusy, parkování, lodě, zastávky a nádraží a vozidla v provozu podél tratí a silnic.
+
+func _run() -> void:
+	_saved_buses = _bus_levels()
+	_suite_label = "Play traffic"
+	await _fresh()
+	var scenarios := [
+		_personal_cars, _buses_and_stops, _bus_terminals, _boats, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads,
+		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
+		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
+		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _bus_traffic, _car_traffic, _slow_frame_traffic,
+		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _parallel_road_traffic,
+		_car_route_choices, _car_editing, _traffic_broadphase
+	]
+	if "--presence-only" in OS.get_cmdline_user_args(): scenarios = [_presence_cache_external_changes]
+	if "--lane-only" in OS.get_cmdline_user_args(): scenarios = [_lane_frame_equivalence]
+	if "--leader-only" in OS.get_cmdline_user_args(): scenarios = [_leader_reach_boundary]
+	if "--terminal-only" in OS.get_cmdline_user_args(): scenarios = [_bus_terminals]
+	if "--boats-only" in OS.get_cmdline_user_args(): scenarios = [_boats]
+	if "--vehicles-only" in OS.get_cmdline_user_args(): scenarios = [_vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking]
+	if "--corner-only" in OS.get_cmdline_user_args(): scenarios = [_corner_dead_end_traffic]
+	await _run_scenarios(scenarios)
+	await _finish()
+
+func _personal_cars() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(200, 430), Vector2(1100, 430)])
+	_control_tap(Action.ROADS, true)
+	await process_frame
+	_control_tap(Action.CAR, true)
+	_stroke([Vector2(500, 443)])
+	_check(_world._cars.size() == 1 and _world._tool == Action.HAND, "Native road menu places personal car and returns to hand mode")
+	var car = _world._cars[0]
+	_check(car.direction == 1 and car.position.distance_to(Vector2(500, 443)) < 0.1, "Car snaps to right-hand lane on tapped side of road")
+	_advance_cars(1)
+	_check(car.position.x > 520 and not car.stopped, "New car accelerates and drives without another tap")
+	_tap_world(car.position, true)
+	var parked: Vector2 = car.position
+	_advance_cars(1)
+	_check(car.stopped and car.position == parked, "Touch tap parks car without movement")
+	_tap_world(car.position)
+	var turning := false
+	var safe := true
+	var largest_step := 0.0
+	for i in 600:
+		var previous: Vector2 = car.position
+		safe = _advance_cars(1.0 / 60) and safe
+		largest_step = maxf(largest_step, previous.distance_to(car.position))
+		turning = turning or not car.turn.is_empty()
+	_check(turning and car.direction == -1 and car.position.y < 430 and not car.stopped, "Dead end turns car smoothly onto opposite lane and keeps it driving")
+	_check(safe and largest_step < 2, "Turning does not teleport car across road or other vehicles")
+	_tool(Action.CAR)
+	_stroke([Vector2(400, 443)])
+	_check(_world._cars.size() == 2 and _world._cars[1].color != car.color, "Additional personal cars use different train-palette colors")
+	_world._undo_last_track()
+	_check(_world._cars.size() == 1, "Undo removes placed car")
+	_world._redo_last_action()
+	_check(_world._cars.size() == 2, "Redo restores car with its lane and color")
+	_tool(Action.CAR)
+	_stroke([Vector2(400, 470)])
+	_check(_world._cars.size() == 2 and _world._tool == Action.CAR, "Occupied lane refuses another car with a placement notice")
+	root.size = Vector2i(320, 360)
+	await process_frame
+	await process_frame
+	_control_tap(Action.ROADS, true)
+	await process_frame
+	var panel: Rect2 = _world._toolbar._group_panels[Action.ROADS].get_global_rect()
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel), "Three road options including car fit narrow screen")
+	_control_tap(Action.CAR, true)
+	_check(_world._tool == Action.CAR and not _world._toolbar.picker_open(), "Narrow native touch picker selects car")
+
+
+func _parking_lots() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(200, 350), Vector2(1100, 350)])
+	_control_tap(Action.ROADS, true)
+	await process_frame
+	_control_tap(Action.PARKING, true)
+	_stroke([Vector2(600, 430)])
+	if _world._features.is_empty():
+		_check(false, "Road menu places a parking lot")
+		return
+	var lot = _world._features[0]
+	_check(lot.kind == "parking" and _world._cargo.is_empty() and not lot.occupied(), "Road menu places an empty parking lot beside the road")
+	var road_gap: float = absf(lot.to_local(Vector2(600, 350)).y - Main.ParkingLot.SIDE)
+	_check(road_gap < 2 and absf(lot.to_local(Vector2(600, 350)).x) < 20, "Parking lot snaps beside the lane and faces the road")
+	_world._place_car(Vector2(400, 363))
+	_world._place_car(Vector2(800, 363))
+	var first = _world._cars[0]
+	var second = _world._cars[1]
+	_tool(Action.HAND)
+	_world._toolbar.close_menus()
+	var stall: Vector2 = lot.to_global(Main.ParkingLot.stall_center(1))
+	_stroke([first.position, stall])
+	_check(first.parked_lot == lot and first.parked_slot == 1 and first.road < 0 and first.position.distance_to(stall) < 1, "Dropped car stands on the stall")
+	_check(absf(angle_difference(first.rotation, lot.rotation - PI * 0.5)) < 0.01, "Parked car faces the hedge")
+	_world._undo_last_track()
+	_check(_world._cars[0].parked_lot == null and _world._cars[0].road >= 0, "Undo takes the car off the stall")
+	_world._redo_last_action()
+	lot = _world._features[0]
+	first = _world._cars[0]
+	_check(first.parked_lot == lot and first.parked_slot == 1, "Redo parks the car again")
+	second = _world._cars[1]
+	_stroke([second.position, stall])
+	_check(second.parked_lot == null and second.road >= 0, "Occupied stall refuses another car")
+	var data := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(data) and data.cars[0].has("parked") and not data.cars[1].has("parked"), "Parked car is saved with its stall")
+	var broken := data.duplicate(true)
+	broken.cars[1]["parked"] = {"lot": 0, "slot": 1}
+	broken.cars[1].road = -1
+	broken.cars[1].stopped = true
+	_check(not Main.WorldStore.validate(broken), "Two cars cannot share a saved stall")
+	_world._reset_world()
+	Main.WorldStore.restore(_world, data)
+	lot = _world._features[0]
+	first = _world._cars[0]
+	_check(first.parked_lot == lot and first.parked_slot == 1 and first.stopped, "Loading restores the parked car")
+	_stroke([first.position, Vector2(500, 363)])
+	_check(first.parked_lot == null and first.road >= 0, "Parked car can be carried back onto the road")
+	_stroke([first.position, lot.to_global(Main.ParkingLot.stall_center(2))])
+	_tool(Action.PARKING)
+	_stroke([lot.position, lot.position + Vector2(200, 0)])
+	var moved = _world._features[0]
+	first = _world._cars[0]
+	_check(moved.position.x > 700 and first.parked_lot == moved and first.position.distance_to(moved.to_global(Main.ParkingLot.stall_center(2))) < 1, "Moving the lot moves its parked car")
+	_world._begin_feature(moved.position, moved)
+	_world._remove_carried()
+	_check(moved in _world._features and first.parked_lot == moved, "Occupied lot returns when thrown away")
+	_world._cancel_interaction()
+	_world._cars.erase(first)
+	first.hide()
+	_world._begin_feature(moved.position, moved)
+	_world._remove_carried()
+	_check(not (moved in _world._features), "Empty lot can be removed")
+
+
+func _engine_depot() -> void:
+	await _fresh()
+	_stroke([Vector2(200, 300), Vector2(900, 300)])
+	_tool(Action.DEPOT)
+	_stroke([Vector2(880, 330)])
+	if _world._features.is_empty() or _world._features[0].kind != "depot":
+		_check(false, "Structures menu places an engine shed")
+		return
+	var depot = _world._features[0]
+	_check(depot.track == _world._tracks[0] and depot.end_at_max and depot.position.distance_to(Vector2(900, 300)) < 2 and absf(depot.rotation) < 0.05 and not depot.door_open, "Shed snaps to the track end with a closed door")
+	_tool(Action.TRAIN)
+	_stroke([Vector2(400, 300)])
+	var train = _world._trains[0]
+	train.set_process(false)
+	train.set_stopped(false)
+	_check(train.cars.size() == 4, "Whole train with wagons is used for the shed")
+	for i in 4000:
+		train._process(1.0 / 60)
+		if train.is_stopped(): break
+	_check(train.is_stopped() and train.garage == null and absf(train.front_offset() - (depot.door_offset - Main.Depot.FRONT_STOP)) < 0.5, "Closed door stops the whole train before the shed")
+	_tool(Action.HAND)
+	_world._toolbar.close_menus()
+	_stroke([depot.to_global(Vector2(-30, 0))])
+	_check(depot.door_open, "Tapping the shed opens its door")
+	for i in 20: depot._process(0.1)
+	_check(depot.barrier > 0.99 and not train.is_stopped(), "Open door sets the waiting train off")
+	var sizes: Array = []
+	for i in 4000:
+		train._process(1.0 / 60)
+		if train.garage != null and sizes.is_empty(): sizes.append(train.cars.filter(func(car): return car.visible).size())
+		if train.is_stopped(): break
+	_check(train.is_stopped() and train.garage == depot and depot.occupied() and train.cars.all(func(car): return not car.visible), "Whole train drives in and is hidden inside")
+	_check(not sizes.is_empty() and sizes[0] >= 1, "Train disappears gradually through the door")
+	_check(_world._trains[0].hit_test(depot.global_position, 80.0) == false and train.hit_test(Vector2(-9999, 0), 5.0) == false, "Hidden train cannot be picked")
+	var data := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(data) and data.trains[0].garage == 0 and data.features[0].open == true, "Train inside the shed and open door are saved")
+	_world._begin_feature(depot.position, depot)
+	_world._remove_carried()
+	_check(depot in _world._features, "Shed with a train inside cannot be removed")
+	_world._cancel_interaction()
+	_world._reset_world()
+	Main.WorldStore.restore(_world, data)
+	depot = _world._features[0]
+	train = _world._trains[0]
+	train.set_process(false)
+	_check(train.garage == depot and train.cars.all(func(car): return not car.visible) and train.is_stopped(), "Loading restores the hidden train inside")
+	_tool(Action.HAND)
+	_world._toolbar.close_menus()
+	_stroke([depot.to_global(Vector2(-30, 0))])
+	_check(not train.is_stopped() and train.garage == depot, "Tapping the shed sends the train out")
+	for i in 4000:
+		train._process(1.0 / 60)
+		if train.garage == null: break
+	_check(train.garage == null and train.cars.all(func(car): return car.visible) and depot.depth_of(train.rear_offset()) < 0.0, "Whole train drives out and shows again")
+	for i in 300: train._process(1.0 / 60)
+	_stroke([depot.to_global(Vector2(-30, 0))])
+	for i in 20: depot._process(0.1)
+	_check(not depot.door_open and depot.barrier < 0.01, "Tapping an empty shed closes its door")
+	_world._undo_last_track()
+	_check(depot.door_open, "Undo restores the open door")
+	_world._redo_last_action()
+	_check(not depot.door_open, "Redo closes the door again")
+	_tool(Action.TRACK)
+	_stroke([Vector2(200, 500), Vector2(300, 500)])
+	_tool(Action.DEPOT)
+	_stroke([Vector2(290, 510)])
+	_check(_world._features.size() == 1, "A short track cannot hold a shed")
+
+
+func _car_passengers() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(200, 350), Vector2(1100, 350)])
+	_world._place_car(Vector2(500, 363))
+	var car = _world._cars[0]
+	_check(car.kind == "car" and car.seats.size() == 2, "A car has two passenger seats")
+	car.stopped = true
+	_tool(Action.PERSON)
+	_world._place_person(car.seats[0].global_position)
+	_world._place_person(car.seats[1].global_position)
+	_check(car.seats.all(func(seat): return seat.load_item != null) and _world._cargo.size() == 2, "Passengers sit in a standing car")
+	_check(not _world._person_placement(car.position).valid, "Full car refuses another passenger")
+	_check(absf(car.seats[0].rotation + car.rotation) < 0.001, "Passengers stay upright")
+	var data := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(data) and data.version == Main.WorldStore.VERSION and data.cargo.filter(func(item): return item.parent == "bus").size() == 2, "Car passengers are saved with their seats")
+	_world._reset_world()
+	Main.WorldStore.restore(_world, data)
+	car = _world._cars[0]
+	_check(car.seats.all(func(seat): return seat.load_item != null and seat.load_item.get_parent() == seat), "Loading seats the passengers again")
+	_tool(Action.HAND)
+	_world._toolbar.close_menus()
+	var rider = car.seats[0].load_item
+	_stroke([rider.global_position, Vector2(520, 470)])
+	Support.settle_animations(self)
+	_check(car.seats[0].load_item == null and rider.get_parent() != car.seats[0], "Passenger can be carried out of a car")
+	_world._undo_last_track()
+	car = _world._cars[0]
+	_check(car.seats[0].load_item != null, "Undo seats the passenger again")
+	car.stopped = false
+	car.speed = 40.0
+	_check(not car.can_board(), "A moving car is not boarded")
+
+
+func _vehicle_turning() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(200, 350), Vector2(1100, 350)])
+	_world._place_car(Vector2(500, 363))
+	var car = _world._cars[0]
+	var before: Vector2 = car.position
+	var heading: int = car.direction
+	_check(_world.request_vehicle_turn(car.get_instance_id()) and car.direction == -heading and car.position.y < 350 and absf(angle_difference(car.rotation, PI)) < 0.05 + (0.0 if heading > 0 else PI), "A car swings into the opposite lane and faces the other way")
+	_world._undo_last_track()
+	car = _world._cars[0]
+	_check(car.direction == heading and car.position.distance_to(before) < 0.1, "Undo turns the car back")
+	var blocker := Main.RoadCar.new()
+	blocker.world = _world
+	blocker.road = car.road
+	blocker.offset = car.offset
+	blocker.direction = -car.direction
+	_world.add_child(blocker)
+	_world._cars.append(blocker)
+	_world._traffic.adopt_network()
+	_check(not _world.request_vehicle_turn(car.get_instance_id()) and car.direction == heading, "A car cannot turn into an occupied lane")
+	_world._cars.erase(blocker)
+	blocker.queue_free()
+	_world._traffic.adopt_network()
+	await _speed_levels()
+
+
+func _forest_roads() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(200, 350), Vector2(600, 350)])
+	_tool(Action.FOREST_ROAD)
+	_stroke([Vector2(600, 350), Vector2(1000, 350)])
+	_check(_world._roads.paths.size() == 1 and _world._roads.forest.size() == 1, "A forest track continues the road and is kept as its own stroke")
+	_check(_world._roads.rough_at(Vector2(800, 350)) and not _world._roads.rough_at(Vector2(400, 350)) and not _world._roads.rough_at(Vector2(800, 450)), "Only the forest part of the road is rough")
+	var data := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(data) and data.forest_roads.size() == 1, "Forest tracks are saved and validate")
+	_world._place_car(Vector2(800, 363))
+	var rough_car = _world._cars[0]
+	_world._place_car(Vector2(300, 363))
+	var smooth_car = _world._cars[1]
+	for car in [rough_car, smooth_car]:
+		car.stopped = false
+		car.speed = 70.0
+	_world._traffic.adopt_network()
+	for i in 20: _world._traffic.step(0.05)
+	_check(rough_car.speed < Main.RoadCar.MAX_SPEED * 0.55 and smooth_car.speed > Main.RoadCar.MAX_SPEED * 0.8, "A car slows down on the forest track and not on the road")
+	_tool(Action.ROAD_ERASE)
+	_stroke([Vector2(800, 330), Vector2(800, 380)])
+	_check(_world._roads.forest.size() == 2 and not _world._roads.rough_at(Vector2(800, 350)), "Erasing cuts the forest track together with the road")
+	_world._undo_last_track()
+	_check(_world._roads.forest.size() == 1 and _world._roads.rough_at(Vector2(800, 350)), "Undo brings the forest track back")
+	_world._undo_last_track()
+	_check(_world._roads.forest.is_empty() and not _world._roads.rough_at(Vector2(800, 350)), "Undoing the stroke removes the forest track")
+
+
+func _forest_junctions_and_bridges() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(200, 350), Vector2(1000, 350)])
+	_tool(Action.FOREST_ROAD)
+	_stroke([Vector2(600, 150), Vector2(600, 550)])
+	var forest: Array = _world._roads.forest
+	_check(forest.size() == 1, "A forest track can cross an asphalt road")
+	_check(_world._roads.rough_at(Vector2(600, 250)) and _world._roads.rough_at(Vector2(600, 460)), "Both arms of the forest track are rough")
+	_check(not _world._roads.rough_at(Vector2(600, 350)), "The asphalt junction itself stays plain road")
+	_check(_world._roads.model.road_forest_active.size() == 2, "The drawn track is cut in two at the junction")
+	var data := Main.WorldStore.capture(_world)
+	_check(data.forest_roads.size() == 1, "The saved stroke is the whole one, not the cut pieces")
+	# A stream across a forest road: the planks of the bridge are no forest.
+	_tool(Action.FOREST_ROAD)
+	_stroke([Vector2(700, 600), Vector2(1100, 600)])
+	_tool(Action.STREAM)
+	_stroke([Vector2(900, 480), Vector2(900, 720)])
+	_check(_world._roads.bridges.size() >= 1, "A stream under the forest road makes a bridge")
+	_check(not _world._roads.rough_at(Vector2(900, 600)) and _world._roads.rough_at(Vector2(760, 600)), "The bridge deck is not rough but the road before it is")
+
+
+func _auto_trains() -> void:
+	await _fresh()
+	_stroke([Vector2(200, 430), Vector2(1150, 430)])
+	_tool(Action.TRAIN)
+	_stroke([Vector2(400, 430)])
+	var train = _world._trains[0]
+	train.set_process(false)
+	var id: int = train.cars[0].get_instance_id()
+	_check(_world.vehicle_auto_state(id) == 0 and train.stopped, "A new train waits and does not drive by itself")
+	_check(_world.request_train_auto(id) and train.auto_drive and not train.stopped and _world.vehicle_auto_state(id) == 1, "Switching driving by itself on sends the train off")
+	_advance_to_stop(train)
+	_check(train.stopped and train._end_waiting and is_equal_approx(train._departure_remaining, 10.0), "At the end of the track it rests ten seconds")
+	train._process(9.0)
+	_check(train.stopped, "It is still resting before the ten seconds pass")
+	_world.set_simulation_paused(true)
+	train._process(5.0)
+	_check(train.stopped and is_equal_approx(train._departure_remaining, 1.0), "A paused game does not count the rest down")
+	_world.set_simulation_paused(false)
+	train._process(1.2)
+	_check(not train.stopped and train.auto_drive, "After ten seconds it turns back by itself")
+	_advance_to_stop(train)
+	_check(train.stopped and train._end_waiting, "It rests again at the other end")
+	_world.request_train_auto(id)
+	train._process(30.0)
+	_check(not train.auto_drive and train.stopped and not train._end_waiting and train._departure_remaining < 0.0, "Switching off ends the automatic rest and the train stays")
+	_world.request_train_auto(id)
+	_check(not train.stopped, "Switching on again sends it off again")
+	train.set_stopped(true)
+	train._process(60.0)
+	_check(train.stopped and train.auto_drive, "A stop by hand stays stopped for good, even though the switch is on")
+	train.honk()
+	_check(not train.stopped, "A tap sends it off again")
+	var data := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(data) and data.trains[0].auto_drive == true, "The switch is saved with the train")
+	var broken: Dictionary = data.duplicate(true)
+	broken.trains[0].auto_drive = "yes"
+	_check(not Main.WorldStore.validate(broken), "A save with a broken switch is refused")
+	var old: Dictionary = data.duplicate(true)
+	old.trains[0].erase("auto_drive")
+	_check(Main.WorldStore.validate(old), "A save without the switch still loads")
+	# A station that waits for the child does not hold an automatic train for good.
+	await _fresh()
+	_stroke([Vector2(200, 430), Vector2(1150, 430)])
+	_tool(Action.STATION)
+	_stroke([Vector2(550, 320)])
+	var station = _world._station
+	_tool(Action.TRAIN)
+	_stroke([Vector2(400, 430)])
+	train = _world._trains[0]
+	train.set_process(false)
+	_world.request_train_auto(train.cars[0].get_instance_id())
+	_advance_to_stop(train)
+	_check(not station.automatic_departure and train._waiting_station == station and is_equal_approx(train._departure_remaining, 10.0), "An automatic train waits ten seconds even at a manual station")
+	train._process(10.2)
+	_check(not train.stopped, "and then drives on")
+
+
+## Runs the traffic for `seconds`; returns the smallest gap between two bodies seen.
+func _run_traffic(seconds: float, first = null, second = null) -> float:
+	var smallest := INF
+	for i in roundi(seconds * 60.0):
+		_world._traffic.step(1.0 / 60.0)
+		if first != null: smallest = minf(smallest, _world._traffic._car_gap(first.position, first.rotation, second, first))
+	return smallest
+
+
+func _following_bends_and_passing() -> void:
+	# Behind a slower bus a car takes its pace and keeps its distance.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(100, 360), Vector2(1200, 360)])
+	var bus := _spawn_road_car("bus", 400.0, 1)
+	var car := _spawn_road_car("car", 300.0, 1)
+	# A parked oncoming car far ahead keeps the oncoming lane closed: no overtaking here.
+	var oncoming := _spawn_road_car("car", 700.0, -1)
+	oncoming.stopped = true
+	var smallest := _run_traffic(8.0, car, bus)
+	_check(absf(car.speed - bus.speed) < 4.0 and car.speed < Main.RoadCar.MAX_SPEED * 0.9, "A car behind a bus slows to the speed of the bus")
+	_check(smallest >= 18.0 and car.pass_phase == 0, "It follows at a safe distance and does not overtake into a closed lane")
+	# The same road, nothing in the oncoming lane: the car overtakes the slow bus.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(100, 360), Vector2(1200, 360)])
+	bus = _spawn_road_car("bus", 400.0, 1, 0.5)
+	car = _spawn_road_car("car", 200.0, 1)
+	var seen_out := false
+	var reserved := false
+	var lowest_mix := 1.0
+	var gap := INF
+	for i in 60 * 22:
+		_world._traffic.step(1.0 / 60.0)
+		gap = minf(gap, _world._traffic._car_gap(car.position, car.rotation, bus, car))
+		if car.pass_phase > 0:
+			seen_out = true
+			reserved = reserved or _world._traffic._passers.get(car.edge) == car
+		lowest_mix = minf(lowest_mix, car.lane_mix)
+		if seen_out and car.pass_phase == 0: break
+	_check(seen_out and lowest_mix < -0.95, "A car pulls out into the oncoming lane behind a slow bus on a straight road")
+	_check(reserved, "While it is out, the oncoming lane is reserved on that stretch of road")
+	_check(car.pass_phase == 0 and is_equal_approx(car.lane_mix, 1.0) and car.progress > bus.progress and _world._traffic._passers.is_empty(), "It ends up in front of the bus, back in its own lane, with the reservation released")
+	_check(gap >= 10.0, "The bodies never touch while overtaking")
+	# An oncoming car in the way: no overtaking, the car stays behind the bus.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(100, 360), Vector2(1200, 360)])
+	bus = _spawn_road_car("bus", 400.0, 1, 0.5)
+	car = _spawn_road_car("car", 200.0, 1)
+	oncoming = _spawn_road_car("car", 800.0, -1)
+	var started := false
+	for i in 60 * 3:
+		_world._traffic.step(1.0 / 60.0)
+		started = started or car.pass_phase > 0
+	_check(not started and car.progress < bus.progress, "No overtaking while a car comes the other way")
+	# Too little straight road left: the car waits behind the bus.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(100, 360), Vector2(560, 360)])
+	bus = _spawn_road_car("bus", 250.0, 1, 0.5)
+	car = _spawn_road_car("car", 130.0, 1)
+	started = false
+	for i in 60 * 4:
+		_world._traffic.step(1.0 / 60.0)
+		started = started or car.pass_phase > 0
+	_check(not started, "No overtaking on a road too short for it")
+	# A tight bend takes the speed down, a straight road does not.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(100, 200), Vector2(1100, 200)])
+	var straight := _spawn_road_car("car", 150.0, 1)
+	var fastest := 0.0
+	for i in 60 * 6:
+		_world._traffic.step(1.0 / 60.0)
+		fastest = maxf(fastest, straight.speed)
+	_check(fastest > Main.RoadCar.MAX_SPEED * 0.95, "On a straight road a car reaches its full speed")
+	var traffic = _world._traffic
+	_check(traffic._corner_speed(0.01, 50.0) == INF and traffic._corner_speed(0.5, 50.0) > traffic._corner_speed(1.2, 50.0) and traffic._corner_speed(2.0, 20.0) >= Main.RoadTraffic.MIN_CORNER_SPEED, "A sharper bend gives a lower comfortable speed, never below the minimum")
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(100, 300), Vector2(500, 300), Vector2(560, 330), Vector2(560, 390), Vector2(500, 420), Vector2(100, 420)])
+	var bendy := _spawn_road_car("car", 150.0, 1)
+	var slowest := INF
+	var reached := false
+	for i in 60 * 14:
+		_world._traffic.step(1.0 / 60.0)
+		if bendy.speed > 70.0: reached = true
+		if reached and i > 200: slowest = minf(slowest, bendy.speed)
+		if bendy.road < 0: break
+	_check(reached and slowest < Main.RoadCar.MAX_SPEED * 0.75, "A car slows down in a sharp bend")
+
+
+func _traffic_with_overtaking() -> void:
+	# A busy loop with a crossing road, slow buses and fast cars: nothing overlaps and
+	# nothing gets stuck, whatever the overtaking decides.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(150, 150), Vector2(1100, 150), Vector2(1100, 600), Vector2(150, 600), Vector2(150, 150)])
+	_stroke([Vector2(620, 100), Vector2(620, 650)])
+	var cars: Array = []
+	var length: float = _world._roads.network.curves[0].get_baked_length()
+	for i in 12:
+		var kind := "bus" if i % 5 == 2 else "car"
+		var car := _spawn_road_car(kind, fposmod(120.0 + i * (length / 12.0), length), 1 if i % 3 != 1 else -1, 0.5 if kind == "bus" else 1.0)
+		car.choice = 1000 + i * 37
+		cars.append(car)
+	var smallest := INF
+	var passes := 0
+	var was_passing: Dictionary = {}
+	for i in 60 * 70:
+		_world._traffic.step(1.0 / 60.0)
+		if i % 6 != 0: continue
+		for a in cars.size():
+			if cars[a].pass_phase > 0 and not was_passing.get(a, false): passes += 1
+			was_passing[a] = cars[a].pass_phase > 0
+			for b in range(a + 1, cars.size()):
+				var one: Node2D = cars[a]
+				var two: Node2D = cars[b]
+				if one.road < 0 or two.road < 0 or not one.turn.is_empty() or not two.turn.is_empty(): continue
+				if one.edge == two.edge and one.direction != two.direction and one.lane_mix > 0.9 and two.lane_mix > 0.9: continue
+				smallest = minf(smallest, _world._traffic._car_gap(one.position, one.rotation, two, one))
+	var moving := 0
+	for car in cars: if car.speed > 5.0: moving += 1
+	_check(smallest > 0.5, "No two bodies overlap in busy traffic with overtaking (smallest gap %.1f)" % smallest)
+	_check(moving >= 4, "Traffic keeps moving (%d of 12 vehicles moving, %d overtakes)" % [moving, passes])
+	_check(cars.all(func(car): return car.lane_mix == 1.0 or car.pass_phase > 0), "Every vehicle is in its own lane or visibly overtaking")
+
+
+## A loop touching a straight road at a 0° tangent (the layout of seed 202612043): its
+## first and last lanes run alongside the road's lanes, so cars driving towards each
+## other there used to stop nose to nose. The trim of such an arm must grow beyond 40 px.
+
+
+## An L-shaped corner: a long street and a short blind arm meet at a right angle, so the
+## corner has only two ports. A bus comes back out of the blind arm to turn onto the street,
+## a car drives in along the street and a car goes down the arm to its dead end and back.
+## The car waiting on the street stopped inside the bus's turn, and the bus waited for it
+## while the car in the arm waited for the bus: all three froze for the whole run.
+func _corner_dead_end_traffic() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(620, 600), Vector2(1100, 600)]), PackedVector2Array([Vector2(620, 600), Vector2(620, 690)])])
+	_world._traffic.adopt_network()
+	var corner := Vector2(620, 600)
+	var cars: Array = [
+		_spawn_road_car("bus", 80.0, -1, 1.0, 1),
+		_spawn_road_car("car", 110.0, -1, 1.0, 0),
+		_spawn_road_car("car", 63.0, 1, 1.0, 1),
+	]
+	var last := {}
+	var travelled := {}
+	for car in cars:
+		last[car] = car.position
+		travelled[car] = 0.0
+	var longest_wait := 0.0
+	var bus_on_street := false
+	for i in 40 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		for car in cars:
+			travelled[car] += car.position.distance_to(last[car])
+			last[car] = car.position
+			longest_wait = maxf(longest_wait, car.wait_seconds)
+		bus_on_street = bus_on_street or cars[0].position.x > corner.x + 60.0
+	var least_travelled := INF
+	for car in cars: least_travelled = minf(least_travelled, travelled[car])
+	# The deadlock held all three still for the whole run; a clear corner lets each car move on.
+	_check(longest_wait < 20.0, "No car waits long at an L-shaped corner with a blind arm (longest wait %.1f s)" % longest_wait)
+	_check(least_travelled > 150.0, "Every car keeps moving at the L-shaped corner (least %.0f px in 40 s)" % least_travelled)
+	_check(bus_on_street, "The bus turns out of the blind arm onto the street past the corner")
+
+
+## A closed circle of `sides` straight pieces, starting and ending at its bottom point.
+
+
+func _station_helpers() -> void:
+	await _fresh()
+	_stroke([Vector2(200, 430), Vector2(1150, 430)])
+	_tool(Action.STATION)
+	_stroke([Vector2(550, 320)])
+	var station = _world._station
+	_tool(Action.TRAIN)
+	_stroke([Vector2(400, 430)])
+	var train = _world._trains[0]
+	train.set_process(false)
+	var roof: Vector2 = station.to_global(Main.Station.BUILDING_CENTER)
+	var badge: Vector2 = station.to_global(station.helper_badge())
+	_check(not station.helper_hit(badge), "The helper badge is not there while the station is manual")
+	_tap_world(roof)
+	_check(station.automatic_departure and not station.helpers and station.helper_hit(badge), "With the automatic departure on the helper badge appears")
+	_tap_world(badge)
+	_check(station.helpers and station.automatic_departure, "Tapping the badge switches the helpers on")
+	_tap_world(badge)
+	_check(not station.helpers and station.automatic_departure, "Tapping it again switches them off")
+	_tap_world(badge)
+	var data := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(data) and data.stations[0].helpers == true, "The helpers are saved with the station")
+	var broken: Dictionary = data.duplicate(true)
+	broken.stations[0].helpers = "yes"
+	_check(not Main.WorldStore.validate(broken), "A save with a broken helpers value is refused")
+	var old: Dictionary = data.duplicate(true)
+	old.stations[0].erase("helpers")
+	_check(Main.WorldStore.validate(old), "A save without the helpers value still loads")
+	# The train comes in: the two people standing on the platform board two wagons.
+	var people := station.get_children().filter(func(child): return "character_kind" in child and not child.character_kind.is_empty())
+	_check(people.size() == 2 and train.cars.size() >= 3, "A new station has two people on the platform and the train has wagons")
+	train.honk()
+	_advance_to_stop(train)
+	_check(train._waiting_station == station and _world._helpers._visits.size() == 1, "A train arriving at a station with helpers starts a visit")
+	_run_helpers()
+	var aboard := 0
+	for i in range(1, train.cars.size()):
+		if train.cars[i].load_item != null and train.cars[i].load_item.get_parent() == train.cars[i]: aboard += 1
+	_check(aboard == 2 and station.get_children().filter(func(child): return "character_kind" in child and not child.character_kind.is_empty()).is_empty(), "The people on the platform board the empty wagons")
+	_check(train._loading_holds == 0 and train.stopped, "The train is released again and still waits for its departure")
+	# At the next stop they get off first and stay off for this visit.
+	_world._helpers.arrive(train, station)
+	_run_helpers()
+	aboard = 0
+	for i in range(1, train.cars.size()):
+		if train.cars[i].load_item != null: aboard += 1
+	var standing := station.get_children().filter(func(child): return "character_kind" in child and not child.character_kind.is_empty() and child.visible)
+	_check(aboard == 0 and standing.size() == 2, "Passengers get off onto the platform and do not board the same train again")
+	_check(train._loading_holds == 0, "The train is not held when everyone is off")
+	# An animal on the platform boards too.
+	var rabbit := Main.Cargo.new()
+	rabbit.character_kind = "rabbit"
+	station.add_child(rabbit)
+	rabbit.place(station, Vector2(20, -52), false)
+	_world._cargo.append(rabbit)
+	_world._helpers.arrive(train, station)
+	_run_helpers()
+	_check(rabbit.get_parent() != station and rabbit.get_parent() in train.cars, "An animal on the platform boards a wagon as well")
+	# A stop by hand ends the visit; helpers off means no visit at all.
+	_world._helpers.arrive(train, station)
+	train.set_stopped(true)
+	_world._helpers._process(0.5)
+	_check(_world._helpers._visits.is_empty(), "Stopping the train by hand cancels the helpers' visit")
+	station.helpers = false
+	_world._helpers.arrive(train, station)
+	_check(_world._helpers._visits.is_empty(), "A station with the helpers off starts no visit")
+	_check(train._loading_holds == 0, "The train is never left on hold")
+
+
+func _waiting_wave() -> void:
+	await _fresh()
+	_stroke([Vector2(200, 430), Vector2(1150, 430)])
+	_tool(Action.STATION)
+	_stroke([Vector2(700, 320)])
+	var station = _world._station
+	_tool(Action.TRAIN)
+	_stroke([Vector2(250, 430)])
+	var train = _world._trains[0]
+	train.set_process(false)
+	var people := station.get_children().filter(func(child): return "character_kind" in child and not child.character_kind.is_empty())
+	_check(not people.is_empty(), "A new station has someone waiting on the platform")
+	var figure = people[0]
+	var invitations = _world._invitations
+	_world.set_simulation_paused(false)
+	train.set_stopped(false)
+	train.cars[0].global_position = figure.global_position + Vector2(-200, 0)
+	invitations._quiet = 0.0
+	_check(invitations._waiting_figure() in people, "A figure on the platform is found when a train comes by")
+	invitations._quiet = 100.0
+	invitations._process(1.0)
+	var waving := people.filter(func(person): return person.wave_left > 0.0)
+	if not waving.is_empty(): figure = waving[0]
+	_check(figure.wave_left > 0.0 and invitations._quiet == 0.0, "A person waves at the approaching train")
+	_check(figure.hop_height() >= 0.0 and figure.react_transform() != Transform2D.IDENTITY, "The wave moves the figure in 2D and 3D")
+	invitations._process(1.0)
+	_check(invitations._quiet < 3.0, "Right after a wave the world stays quiet for a longer while")
+	for i in 6: figure._process(0.5)
+	_check(figure.wave_left == 0.0 and figure.hop_height() == 0.0, "The wave ends by itself")
+	# A rabbit on the ground and an empty wagon standing by answer as well.
+	var rabbit := Main.Cargo.new()
+	rabbit.character_kind = "rabbit"
+	_world._cargo_layer.add_child(rabbit)
+	rabbit.global_position = figure.global_position + Vector2(0, -120)
+	_world._cargo.append(rabbit)
+	_world.set_simulation_paused(true)
+	invitations._quiet = 100.0
+	invitations._process(1.0)
+	_check(figure.wave_left == 0.0 and rabbit.wave_left == 0.0, "Nobody waves while the game is paused")
+	_world.set_simulation_paused(false)
+	invitations._quiet = 100.0
+	var wavers := {}
+	for i in 30:
+		var thing = invitations._waiting_figure()
+		if thing != null: wavers[thing] = true
+	_check(wavers.has(rabbit), "A rabbit standing in the open can lift its head for a train")
+	var other = _world._trains[0]
+	var wagon = other.cars[1]
+	_check(wagon.load_item == null and not wagon.wave() == false, "An empty wagon starts to sway")
+	for i in 10: wagon._process(0.5)
+	_check(wagon.sway_left == 0.0, "The sway of the wagon ends by itself")
+	_world.set_simulation_paused(false)
+	train.set_stopped(true)
+	invitations._process(1.0)
+	_check(figure.wave_left == 0.0, "Nobody waves at a stopped train")
+
+
+func _station_trips() -> void:
+	await _fresh()
+	_stroke([Vector2(200, 430), Vector2(1150, 430)])
+	_tool(Action.STATION)
+	_stroke([Vector2(400, 320)])
+	_tool(Action.STATION)
+	_stroke([Vector2(850, 320)])
+	var first = _world._stations[0]
+	var second = _world._stations[1]
+	_tool(Action.TRAIN)
+	_stroke([Vector2(300, 430)])
+	var train = _world._trains[0]
+	train.set_process(false)
+	_world._refresh_wishes()
+	_check(first.flag >= 0 and second.flag >= 0 and first.flag != second.flag, "Every station gets its own pennant colour")
+	var data := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(data) and data.stations[0].flag == first.flag, "The pennant colour is saved with the station")
+	var old: Dictionary = data.duplicate(true)
+	old.stations[0].erase("flag")
+	_check(Main.WorldStore.validate(old), "A save without a pennant colour still loads")
+	var people := first.get_children().filter(func(child): return "character_kind" in child and not child.character_kind.is_empty())
+	var traveller = people[0]
+	_check(traveller.wish == "trip%d" % second.flag and traveller.trip_to == second, "A figure on a platform wishes to ride to the other station")
+	_check(people.all(func(person): return person.wish == "trip%d" % second.flag), "Everyone on the platform has that wish")
+	# The train stops at the first station: the figures board without any helpers.
+	_check(not first.helpers, "The helpers are off")
+	train.honk()
+	_advance_to_stop(train)
+	_check(train._waiting_station == first and _world._helpers._visits.size() == 1, "A train stopping where somebody wishes to ride starts a visit even without helpers")
+	_run_helpers()
+	var aboard: Array = []
+	for i in range(1, train.cars.size()):
+		if train.cars[i].load_item != null: aboard.append(train.cars[i].load_item)
+	_check(aboard.size() == 2 and aboard.all(func(item): return item.trip_to == second), "The wishing figures board and remember their goal")
+	_check(train._loading_holds == 0, "The train is not left on hold")
+	var boarded := Main.WorldStore.capture(_world)
+	_check(boarded.cargo.filter(func(record): return record.get("trip", -1) == 1).size() == 2, "The goals of the passengers are saved")
+	# At the goal they get off; at a station that is not the goal they stay aboard.
+	train._waiting_station = first
+	_world._helpers.arrive(train, first)
+	_check(_world._helpers._visits.is_empty() or aboard.all(func(item): return item.get_parent() in train.cars), "Passengers stay aboard at a station that is not their goal")
+	_world._helpers._visits.clear()
+	train.set_stopped(true)
+	train._waiting_station = second
+	_world._helpers.arrive(train, second)
+	_run_helpers()
+	_check(aboard.all(func(item): return item.get_parent() == second and item.trip_to == null), "At the goal the passengers get off onto the platform")
+	_check(train._loading_holds == 0, "The train is released at the goal")
+	_check(aboard.all(func(item): return item.arrived), "Whoever got off at the goal has arrived")
+	_world._refresh_wishes()
+	# With nowhere to play it rests; it does not wish to ride straight back.
+	_check(aboard.all(func(item): return item.wish == ""), "A figure that arrived with nowhere to play rests instead of riding back")
+	# With a playground in the world the arrived figures wish to play there.
+	_tool(Action.PLAYGROUND)
+	_stroke([Vector2(600, 600)])
+	_world._refresh_wishes()
+	_check(aboard.all(func(item): return item.wish == "playground"), "A figure that has arrived wishes for the playground, to be carried there")
+	# A full playground is not wished for after arrival either.
+	var arrival_park = _world._features.filter(func(feature): return feature.kind == "playground")[0]
+	var fillers: Array = []
+	for slot in arrival_park.Art.SLOTS:
+		var filler := Main.Cargo.new()
+		filler.character_kind = "person"
+		filler.person_color = Main.TRAIN_COLORS[_world._cargo.size() % Main.TRAIN_COLORS.size()]
+		_world._cargo_layer.add_child(filler)
+		_world._cargo.append(filler)
+		arrival_park.attach(filler, slot)
+		fillers.append(filler)
+	_world._refresh_wishes()
+	_check(aboard.all(func(item): return item.wish == ""), "A full playground is not wished for after arrival")
+	var bench_filler = fillers.filter(func(filler): return filler.play_slot == "bench")[0]
+	bench_filler.place(_world._cargo_layer, Vector2(200, 700), false)
+	_world._refresh_wishes()
+	_check(aboard.all(func(item): return item.wish == "playground"), "A freed place brings the arrived figure's wish back")
+	for filler in fillers:
+		filler.visible = false
+		_world._cargo.erase(filler)
+		filler.queue_free()
+	var saved := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(saved), "A world with trip goals is still valid")
+	var again: Dictionary = saved.duplicate(true)
+	again.cargo[0].trip = "x"
+	_check(not Main.WorldStore.validate(again), "A broken trip goal is refused")
+
+	# A full platform still lets the passenger off: it stands where there is room.
+	await _fresh()
+	_stroke([Vector2(200, 430), Vector2(1150, 430)])
+	_tool(Action.STATION)
+	_stroke([Vector2(450, 320)])
+	_tool(Action.STATION)
+	_stroke([Vector2(880, 320)])
+	var home_station = _world._stations[0]
+	_tool(Action.TRAIN)
+	_stroke([Vector2(300, 430)])
+	var arriving = _world._trains[0]
+	var rider := Main.Cargo.new()
+	rider.character_kind = "person"
+	arriving.cars[1].add_child(rider)
+	arriving.cars[1].load_item = rider
+	rider.place(arriving.cars[1], Vector2.ZERO, false)
+	rider.trip_to = home_station
+	_world._cargo.append(rider)
+	# Every place on the platform is taken.
+	for i in 4:
+		var person := Main.Cargo.new()
+		person.character_kind = "person"
+		home_station.add_child(person)
+		person.place(home_station, home_station.helper_spots()[i + 2], false)
+		_world._cargo.append(person)
+	arriving.honk()
+	_advance_to_stop(arriving)
+	_run_helpers()
+	_check(rider.get_parent() == home_station and rider.arrived, "A passenger gets off even when the platform is full")
+
+
+func _bus_trips() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(200, 350), Vector2(1100, 350)])
+	_control_tap(Action.ROADS, true)
+	await process_frame
+	_control_tap(Action.BUS_STOP, true)
+	_stroke([Vector2(450, 410)])
+	_control_tap(Action.ROADS, true)
+	await process_frame
+	_control_tap(Action.BUS_STOP, true)
+	_stroke([Vector2(850, 410)])
+	var stops: Array = _world._features.filter(func(feature): return feature.kind == "bus_stop")
+	if stops.size() != 2:
+		_check(false, "Two bus stops stand by the road")
+		return
+	_tool(Action.BUS)
+	_mouse(true, _screen(Vector2(300, 363)))
+	_mouse(false, _screen(Vector2(300, 363)))
+	var bus = _world._cars[0]
+	_world._refresh_wishes()
+	_check(stops[0].flag >= 0 and stops[1].flag >= 0 and stops[0].flag != stops[1].flag, "Bus stops get their own pennant colours")
+	var waiting: Array = stops[0].get_children().filter(func(child): return "character_kind" in child and not child.character_kind.is_empty())
+	_check(waiting.size() == 2 and waiting.all(func(person): return person.wish == "bus%d" % stops[1].flag and person.trip_to == stops[1]), "People at a bus stop wish to ride to the other stop")
+	var data := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(data) and data.features.filter(func(record): return record.get("flag", -1) >= 0).size() == 2, "The stop pennants are saved")
+	var history := Main.HistoryState.capture(_world)
+	_check(history.cargo.any(func(record): return record.node in waiting and record.trip == -1 and record.trip_stop >= 0), "Undo captures a passenger's bus destination without looking it up as a railway station")
+	for i in 1200:
+		_world._traffic.step(1.0 / 60)
+		if bus.waiting_stop == stops[0]: break
+	_check(bus.waiting_stop == stops[0] and _world._helpers._visits.size() == 1, "A bus stopping where somebody wishes to ride starts a visit")
+	_run_helpers()
+	_check(bus.seats.all(func(seat): return seat.load_item != null and seat.load_item.trip_to == stops[1]), "The waiting people board the bus and remember their goal")
+	_check(bus.loading_holds == 0, "The bus is not left on hold")
+	for i in 3000:
+		_world._traffic.step(1.0 / 60)
+		_world._helpers._process(1.0 / 60)
+		if bus.waiting_stop == stops[1]: break
+	_check(bus.waiting_stop == stops[1], "The bus drives on to the second stop")
+	_run_helpers()
+	var got_off: bool = waiting.all(func(person): return person.get_parent() == stops[1] and person.arrived and person.trip_to == null)
+	_check(got_off, "At the goal the passengers get off onto the platform")
+	_check(bus.loading_holds == 0, "The bus is released at the goal")
+
+
+func _terminal_trips() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(120, 360), Vector2(700, 360)])
+	_control_tap(Action.ROADS, true)
+	await process_frame
+	_control_tap(Action.BUS_STOP, true)
+	_stroke([Vector2(330, 410)])
+	_tool(Action.BUS_TERMINAL)
+	_stroke([Vector2(700, 360)])
+	var stop = _world._features.filter(func(feature): return feature.kind == "bus_stop")[0]
+	var terminal = _world._features.filter(func(feature): return feature.kind == "bus_terminal")[0]
+	_tool(Action.BUS)
+	_stroke([Vector2(170, 373)])
+	var bus = _world._cars[0]
+	_world._refresh_wishes()
+	_check(stop.flag >= 0 and terminal.flag >= 0 and stop.flag != terminal.flag, "The terminal has its own pennant colour too")
+	var waiting: Array = stop.get_children().filter(func(child): return "character_kind" in child and not child.character_kind.is_empty())
+	_check(waiting.size() == 2 and waiting.all(func(person): return person.trip_to == terminal and person.wish == "bus%d" % terminal.flag), "People at the stop wish to ride to the terminal")
+	var data := Main.WorldStore.capture(_world)
+	_check(data.features.filter(func(record): return record.get("flag", -1) >= 0).size() == 2, "Both pennant colours are saved")
+	for i in 3000:
+		_world._traffic.step(1.0 / 60)
+		if bus.waiting_stop == stop: break
+	_run_helpers()
+	_check(bus.seats.all(func(seat): return seat.load_item != null and seat.load_item.trip_to == terminal), "The waiting people board the bus")
+	for i in 4000:
+		_world._traffic.step(1.0 / 60)
+		_world._helpers._process(1.0 / 60)
+		if bus.waiting_stop == terminal: break
+	_check(bus.waiting_stop == terminal and _world._helpers._visits.size() == 1, "A bus at the terminal starts a visit")
+	var terminal_people: Array = terminal.get_children().filter(func(child): return "character_kind" in child and not child.character_kind.is_empty() and child not in waiting)
+	_run_helpers()
+	_check(waiting.all(func(person): return person.get_parent() == terminal and person.arrived), "At the terminal the passengers get off")
+	_check(bus.loading_holds == 0, "The bus is released at the terminal")
+	_check(terminal_people.all(func(person): return is_instance_valid(person)), "The people of the terminal stay valid")
+
+
+func _auto_parking() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._parking.set_process(false)
+	seed(7)
+	_tool(Action.ROAD)
+	_stroke([Vector2(150, 250), Vector2(1100, 250), Vector2(1100, 600), Vector2(150, 600), Vector2(150, 250)])
+	_control_tap(Action.ROADS, true)
+	await process_frame
+	_control_tap(Action.PARKING, true)
+	_stroke([Vector2(600, 340)])
+	var lots: Array = _world._features.filter(func(feature): return feature.kind == "parking")
+	if lots.size() != 1:
+		_check(false, "A parking lot stands beside the road")
+		return
+	var lot = lots[0]
+	_tool(Action.CAR)
+	_stroke([Vector2(300, 263)])
+	var car = _world._cars[0]
+	var parked_at := -1.0
+	var left_at := -1.0
+	var saw_drive := false
+	var smallest := INF
+	for i in 60 * 400:
+		_world._traffic.step(1.0 / 60.0)
+		_world._parking._process(1.0 / 60.0)
+		if car.parked_lot != null and parked_at < 0.0 and not _world._parking._stays.is_empty(): parked_at = i / 60.0
+		if car.parked_lot != null and car.road < 0 and not _world._parking._drives.is_empty(): saw_drive = true
+		if parked_at >= 0.0 and car.parked_lot == null and car.road >= 0:
+			left_at = i / 60.0
+			break
+	_check(parked_at >= 0.0 and saw_drive, "A passing car turns into the parking lot by itself (after %.0f s)" % parked_at)
+	_check(left_at > parked_at + 9.0, "It stays a while and then pulls out (left after %.0f s)" % left_at)
+	_check(car.road >= 0 and car.parked_lot == null and not car.auto_parked and not car.stopped, "Back on the road it drives on")
+	_check(not lot.occupied(), "A car that parked itself does not keep the lot from being moved")
+	# A car that parked by itself is saved as parked and leaves again after loading.
+	for i in 60 * 400:
+		_world._traffic.step(1.0 / 60.0)
+		_world._parking._process(1.0 / 60.0)
+		if car.parked_lot != null and car.road < 0 and _world._parking._drives.is_empty(): break
+	var data := Main.WorldStore.capture(_world)
+	var records: Array = data.cars.filter(func(record): return record.has("parked"))
+	_check(not records.is_empty() and records[0].parked.auto == true and Main.WorldStore.validate(data), "A car parked by itself is saved as such")
+	Main.WorldStore.restore(_world, data)
+	var again = _world._cars[0]
+	_check(again.auto_parked and again.parked_lot != null and _world._parking._stays.has(again), "After loading it sits on its stall and will leave again")
+	# A hand wins: carrying it away cancels the plan.
+	_world._parking._stays[again] = 0.0
+	_world._dragged_car = again
+	_world._parking._tidy()
+	_world._dragged_car = null
+	_check(not _world._parking._stays.has(again), "A car taken by hand drops out of the parking plans")
+
+
+
+## A car backing out of a lot that sees a vehicle coming returns to its stall and
+## tries again later instead of ending up right in front of it.
+
+
+## A car backing out of a lot that sees a vehicle coming returns to its stall and
+## tries again later instead of ending up right in front of it.
+func _parking_backout_yields() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._parking.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(150, 250), Vector2(1100, 250)])
+	_control_tap(Action.ROADS, true)
+	await process_frame
+	_control_tap(Action.PARKING, true)
+	_stroke([Vector2(600, 340)])
+	var lots: Array = _world._features.filter(func(feature): return feature.kind == "parking")
+	if lots.size() != 1:
+		_check(false, "A parking lot stands beside the road for backing out")
+		return
+	var lot = lots[0]
+	var entry: Dictionary = _world._parking.entry_of(lot)
+	var car := _spawn_road_car("car", entry.offset - entry.direction * 150.0, entry.direction)
+	car.direction = entry.direction
+	_world._parking._start_in(car, lot, 0)
+	for i in 60 * 10:
+		if _world._parking._drives.is_empty(): break
+		_world._parking._move(1.0 / 60.0)
+	_world._parking._stays[car] = 0.0
+	_world._parking._leave(0.1)
+	_check(_world._parking._drives.size() == 1 and not _world._parking._drives[0].forward, "A parked car starts backing out onto a free lane")
+	_world._parking._move(0.2)
+	var coming := _spawn_road_car("bus", entry.offset + entry.direction * 42.0, entry.direction)
+	coming.stopped = true
+	for i in 300: _world._parking._move(1.0 / 60.0)
+	_check(car.parked_lot == lot and car.road < 0 and _world._parking._drives.is_empty() and _world._parking._stays.get(car, INF) <= _world._parking.RETRY_MAX,
+		"A bus 42 units ahead during backing out sends the car back onto its stall")
+	coming.stopped = false
+	var left := false
+	for i in 60 * 20:
+		_world._traffic.step(1.0 / 60.0)
+		_world._parking._process(1.0 / 60.0)
+		if car.parked_lot == null and car.road >= 0:
+			left = true
+			break
+	_check(left and _world._traffic._car_gap(car.position, car.rotation, coming, car) >= _world._traffic.TURN_GAP, "Once the lane is free the car pulls out with room to spare")
+
+
+## A car that ended up closer than physical clearance in front of a waiting bus
+## (an old save) drives away; the bus does not close in until the gap is restored.
+
+
+## A car that ended up closer than physical clearance in front of a waiting bus
+## (an old save) drives away; the bus does not close in until the gap is restored.
+func _pulled_out_close_ahead() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._parking.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(150, 250), Vector2(1100, 250)])
+	var bus := _spawn_road_car("bus", 260.0, 1)
+	var car := _spawn_road_car("car", 260.0 + 21.0 + 8.0 + 12.0, 1)
+	bus.stopped = false
+	bus.speed = 30.0
+	var car_offset: float = car.offset
+	var bus_offset: float = bus.offset
+	var start_gap: float = _world._traffic._car_gap(car.position, car.rotation, bus, car)
+	var close: Vector2 = bus.position + Vector2.from_angle(bus.rotation) * 0.5
+	_check(not _world._traffic.clear_pose(bus, close, bus.rotation, bus.position, bus.rotation, false, true), "A bus cannot close an already unsafe gap")
+	var saved: Vector2 = car.position
+	car.position = bus.position
+	var drop: Dictionary = _world._traffic.place(saved, 8.0, car)
+	_check(drop.is_empty(), "A dragged car cannot be dropped too close to a bus even if its preview overlaps")
+	car.position = saved
+	var start: Vector2 = car.position
+	var bus_start: Vector2 = bus.position
+	var smallest := start_gap
+	for i in 120:
+		_world._traffic.step(1.0 / 60.0)
+		smallest = minf(smallest, _world._traffic._car_gap(car.position, car.rotation, bus, car))
+	_check(start_gap < _world._traffic.TURN_GAP and car.position.distance_to(start) > 40.0, "A car pressed against the bus behind it drives away (gap was %.1f)" % start_gap)
+	_check(smallest >= start_gap - 0.001, "The bus behind never closes in on the car while it pulls away")
+	_check(bus.position.distance_to(bus_start) > 1.0, "The bus follows once the gap opens")
+	car.position = start
+	bus.position = bus_start
+	for i in 10: _spawn_road_car("car", 500.0 + i * 35.0, 1)
+	car.position = start
+	bus.position = bus_start
+	_world._traffic._build_spacing_grid()
+	_check(_world._traffic._using_spacing_grid, "Spacing grid is active with twelve vehicles")
+	var ahead: Vector2 = car.position + Vector2.from_angle(car.rotation)
+	var towards: Vector2 = bus.position + Vector2.from_angle(bus.rotation)
+	_check(_world._traffic.clear_pose(car, ahead, car.rotation, car.position, car.rotation, false, true), "Grid allows an unsafe gap to grow during driving")
+	_check(not _world._traffic.clear_pose(bus, towards, bus.rotation, bus.position, bus.rotation, false, true), "Grid rejects a shrinking unsafe gap")
+	var saved_position: Vector2 = car.position
+	car.position = bus.position
+	_check(_world._traffic.place(saved_position, 8.0, car).is_empty(), "Grid rejects a dragged car dropped too close")
+	car.position = saved_position
+	_world._traffic._clear_spacing_grid()
+	car.offset = car_offset
+	bus.offset = bus_offset
+	_world._traffic._bind(car)
+	_world._traffic._bind(bus)
+	car.pose()
+	bus.pose()
+	car.speed = 0.0
+	bus.speed = 30.0
+	var grid_start: Vector2 = car.position
+	var grid_gap: float = _world._traffic._car_gap(car.position, car.rotation, bus, car)
+	var grid_smallest := grid_gap
+	for i in 120:
+		_world._traffic.step(1.0 / 60.0)
+		grid_smallest = minf(grid_smallest, _world._traffic._car_gap(car.position, car.rotation, bus, car))
+	_check(car.position.distance_to(grid_start) > 40.0 and grid_smallest >= grid_gap - 0.001, "With twelve vehicles the car escapes and the bus does not close the unsafe gap")
+
+
+## A road car that a road erase left off the road (road < 0, no parking lot) is no obstacle for the cars
+## still driving: they drive past it in the list and in the grid mode. A car parked in or leaving a lot
+## (parked_lot set) still holds back the traffic behind it.
+
+
+## A road car that a road erase left off the road (road < 0, no parking lot) is no obstacle for the cars
+## still driving: they drive past it in the list and in the grid mode. A car parked in or leaving a lot
+## (parked_lot set) still holds back the traffic behind it.
+func _detached_cars_are_not_obstacles() -> void:
+	await _fresh()
+	for grid in [false, true]:
+		for parked in [false, true]:
+			var mode := "grid" if grid else "list"
+			await _fresh()
+			_world._traffic.set_process(false)
+			_world._parking.set_process(false)
+			_tool(Action.ROAD)
+			_stroke([Vector2(150, 250), Vector2(1100, 250)])
+			var driver := _spawn_road_car("car", 300.0, 1)
+			var left := _spawn_road_car("car", 420.0, 1)
+			driver.speed = 30.0
+			var lot := Node2D.new()
+			left.road = -1
+			left.edge = -1
+			left.turn = {}
+			left.stopped = true
+			left.speed = 0.0
+			if parked: left.parked_lot = lot
+			if grid: _world._traffic._build_spacing_grid()
+			else: _world._traffic._clear_spacing_grid()
+			var furthest: float = driver.offset
+			for i in 360:
+				_world._traffic.step(1.0 / 60.0)
+				furthest = maxf(furthest, driver.offset)
+			if parked:
+				_check(furthest < 420.0 - 2.0, "%s: a car parked or leaving a lot still holds back the traffic behind it (furthest %.1f)" % [mode, furthest])
+			else:
+				_check(furthest > 420.0 + 40.0 and driver.wait_seconds < 1.0, "%s: a car drives past a road car that a road erase left off the road (furthest %.1f)" % [mode, furthest])
+			left.parked_lot = null
+			lot.free()
+
+
+func _turn_separating_then_closing() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(150, 250), Vector2(1100, 250)])
+	var car := _spawn_road_car("car", 300.0, 1)
+	var other := _spawn_road_car("bus", 500.0, 1)
+	other.stopped = true
+	var origin: Vector2 = car.position
+	var plan := {"points": PackedVector2Array([origin + Vector2(5, 0), origin + Vector2(40, 0), origin + Vector2(70, 10), origin + Vector2(0, 10)])}
+	var curve = car.curve_from(plan.points)
+	var length: float = curve.get_baked_length()
+	var steps := ceili(length / 4.0)
+	var found := false
+	for x in range(-40, 81, 4):
+		if found: break
+		for y in range(-40, 101, 4):
+			other.position = origin + Vector2(x, y)
+			other.rotation = 0.0
+			var initial: float = _world._traffic._car_gap(origin, car.rotation, other, car)
+			if initial >= _world._traffic.TURN_GAP: continue
+			var before := initial
+			var all_above := true
+			var closes := false
+			for i in steps + 1:
+				var pose: Transform2D = curve.sample_baked_with_rotation(length * i / steps)
+				var gap: float = _world._traffic._car_gap(pose.origin, pose.get_rotation(), other, car)
+				if gap <= initial + 0.0001: all_above = false
+				if gap < _world._traffic.TURN_GAP and gap <= before + 0.0001: closes = true
+				before = gap
+			if all_above and closes:
+				found = true
+				break
+	_check(found, "Turn fixture grows then shrinks an unsafe gap while staying above the initial gap")
+	if found: _check(not _world._traffic._maneuver_clear(car, plan), "Turn planning rejects a closing step that driving would refuse")
+
+
+func _turn_safe_clearance() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(150, 250), Vector2(1100, 250)])
+	var car := _spawn_road_car("car", 300.0, 1)
+	var other := _spawn_road_car("bus", 500.0, 1)
+	other.stopped = true
+	var origin: Vector2 = car.position
+	var plan := {"points": PackedVector2Array([origin + Vector2(5, 0), origin + Vector2(40, 0), origin + Vector2(70, 10), origin + Vector2(0, 10)])}
+	var curve = car.curve_from(plan.points)
+	var length: float = curve.get_baked_length()
+	var steps := ceili(length / 4.0)
+	other.position = origin + Vector2(-48, 4)
+	other.rotation = 0.0
+	var initial: float = _world._traffic._car_gap(origin, car.rotation, other, car)
+	var before := initial
+	var safe := true
+	var closes := false
+	var driving_clear := true
+	var previous: Vector2 = car.position
+	var previous_angle: float = car.rotation
+	car.turn = {"distance": 0.0}
+	for i in steps + 1:
+		var pose: Transform2D = curve.sample_baked_with_rotation(length * i / steps)
+		var gap: float = _world._traffic._car_gap(pose.origin, pose.get_rotation(), other, car)
+		if not _world._traffic.clear_pose(car, pose.origin, pose.get_rotation(), previous, previous_angle, false, true): driving_clear = false
+		previous = pose.origin
+		previous_angle = pose.get_rotation()
+		if gap < _world._traffic.TURN_GAP or (gap < _world._traffic.TURN_GAP + 1 and gap < initial - 0.0001): safe = false
+		if gap >= _world._traffic.TURN_GAP and gap < _world._traffic.TURN_GAP + 1 and gap < before - 0.0001: closes = true
+		before = gap
+	car.turn = {}
+	_check(initial >= 19.0 and initial < 20.0 and safe and closes and driving_clear, "Turn stays driveable while its gap decreases in the 19 to 20 band")
+	_check(_world._traffic._maneuver_clear(car, plan), "Turn planning accepts a safe decrease above physical clearance")
+
+
+func _fuel_station() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._parking.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(150, 250), Vector2(1100, 250)])
+	_control_tap(Action.ROADS, true)
+	await process_frame
+	_control_tap(Action.FUEL, true)
+	_stroke([Vector2(600, 600)])
+	_check(_world._features.filter(func(feature): return feature.kind == "fuel").is_empty(), "A filling station far from any road is not placed")
+	_stroke([Vector2(600, 285)])
+	var stations: Array = _world._features.filter(func(feature): return feature.kind == "fuel")
+	if stations.size() != 1:
+		_check(false, "A filling station stands beside the road")
+		return
+	var station = stations[0]
+	var entry: Dictionary = _world._parking.entry_of(station)
+	_check(not entry.is_empty() and station.global_position.distance_to(entry.position) > 30.0 and station.global_position.distance_to(entry.position) < 40.0, "It stands beside the nearest lane")
+	_check(absf(angle_difference(station.rotation, entry.rotation)) < 0.05, "Its bays face the way that lane drives")
+	var road_edge: float = Main.Roads.Art.SHOULDER * 0.5 - station.RoadNetwork.LANE_OFFSET - station.SIDE
+	var heading: float = station.rotation
+	for turn in [0.0, PI * 0.25, PI * 0.5, PI]:
+		station.rotation = heading + turn
+		var projected_edge: float = station.map_canopy().position.y + minf(0.0, station._up(station.CANOPY_HEIGHT + station.CANOPY_THICKNESS).y)
+		_check(projected_edge > road_edge, "The map canopy clears the road shoulder at heading %.2f" % station.rotation)
+	station.rotation = heading
+	for slot in station.STALL_COUNT:
+		_tap_world(station.to_global(station.pump_base(slot) + station._up(station.PUMP_HEIGHT * 0.5)), true)
+		_check(station._reacting_pump == slot, "Tapping pump %d starts its own hose animation (active: %d)" % [slot, station._reacting_pump])
+	Support.settle_animations(self)
+	_check(station._reacting_pump == -1, "The pump and attendant return to rest")
+	# The far bay is used first, the near one only behind a car in the far bay.
+	var park = _world._parking
+	_check(park._free_stall(station) == 0, "A car first drives to the far bay")
+	_tool(Action.CAR)
+	_stroke([Vector2(300, 263)])
+	_tool(Action.CAR)
+	_stroke([Vector2(420, 263)])
+	var first = _world._cars[0]
+	var second = _world._cars[1]
+	_world._parking._start_in(first, station, 0)
+	_check(park._free_stall(station) == 1, "The next car goes to the near bay")
+	_world._parking._start_in(second, station, 1)
+	_check(park._free_stall(station) == -1, "With both bays taken nobody drives in")
+	for i in 60 * 20: park._move(1.0 / 60.0)
+	_check(first.global_position.distance_to(station.stall_pose(0).position) < 1.0 and second.global_position.distance_to(station.stall_pose(1).position) < 1.0, "Both cars stand in their bays")
+	_check(park._stays.has(first) and park._stays.has(second) and park._stays[first] >= park.FUEL_STAY_MIN - 0.01 and park._stays[first] <= park.FUEL_STAY_MAX + 0.01, "A stop at a pump is short")
+	var exposed_pump: Vector2 = station.to_global(station.pump_base(0) + station._up(2.0))
+	_tap_world(exposed_pump, true)
+	_check(station._reacting_pump == 0, "Touching the visible part of a pump beside a car animates the hose")
+	Support.settle_animations(self)
+	_tap_world(first.global_position, true)
+	_check(station._reacting_pump == -1 and park._stays.has(first), "Touching the car keeps its own tap and planned departure")
+	_check(not _world._toolbar._play_notice.visible, "A car that will leave itself gives no instruction to carry it back")
+	_check(not station.occupied(), "Cars that stopped by themselves do not keep the station from being moved")
+	# The car in the near bay waits for the one in front of it.
+	park._stays[second] = 0.0
+	park._leave(0.5)
+	_check(park._stays.has(second) and park._drives.is_empty(), "The near car waits while the far bay is taken")
+	# The far car drives on along the lane, ahead of the station.
+	park._stays[first] = 0.0
+	park._leave(0.5)
+	_check(park._drives.size() == 1 and park._drives[0].get("leave", false), "The far car pulls out")
+	for i in 60 * 12: park._move(1.0 / 60.0)
+	_check(first.parked_lot == null and first.road >= 0 and first.direction == entry.direction and (first.offset - entry.offset) * entry.direction > 20.0, "It drives on ahead of the station the same way")
+	# Saved and loaded: the station and the car in it.
+	var data := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(data) and data.features.any(func(record): return record.kind == "fuel"), "A world with a filling station is saved and valid")
+	await _fresh()
+	Main.WorldStore.restore(_world, data)
+	var loaded: Array = _world._features.filter(func(feature): return feature.kind == "fuel")
+	_check(loaded.size() == 1 and loaded[0].has_method("stall_pose"), "The station comes back after loading")
+	var stalled: Array = _world._cars.filter(func(car): return car.parked_lot != null)
+	_check(stalled.size() == 1 and stalled[0].auto_parked and _world._parking._stays.has(stalled[0]), "A car at a pump is back in its bay and will drive on")
+	# Carried by hand: a car can be put to a pump and stays there.
+	var spare = _world._cars.filter(func(car): return car.parked_lot == null)
+	if not spare.is_empty():
+		var pose: Dictionary = _world._stall_for(loaded[0].stall_pose(0).position, spare[0])
+		_check(not pose.is_empty() and pose.lot == loaded[0], "A carried car is offered the bay of the station")
+	# The old preview and the tool menu know the new kind.
+	_check(Main.Toolbar.FEATURE_ACTIONS.get(Action.FUEL) == "fuel" and (Main.Toolbar.group_of(Action.FUEL) == Action.ROADS), "The road menu offers the filling station")
+	await _fresh()
+	_tool(Action.TRACK)
+	_stroke([Vector2(530, 150), Vector2(530, 530)])
+	_stroke([Vector2(720, 327), Vector2(1080, 327)])
+	_tool(Action.ROAD)
+	_stroke([Vector2(150, 250), Vector2(1130, 250)])
+	_check(_world._roads.crossings.size() == 1, "The road crosses the first track")
+	for at in [Vector2(415, 285), Vector2(655, 218), Vector2(875, 288)]:
+		_tool(Action.FUEL)
+		_stroke([at])
+	_check(_world._features.all(func(feature): return feature.kind != "fuel"), "A crossing in the driveway and a parallel track under the station block placement")
+	_tool(Action.FUEL)
+	_stroke([Vector2(875, 218)])
+	_check(_world._features.any(func(feature): return feature.kind == "fuel"), "The opposite roadside is available once the station clears the crossing")
+
+
+func _speed_levels() -> void:
+	_world._traffic.set_process(false)
+	var car = _world._cars[0]
+	var id: int = car.get_instance_id()
+	_check(_world.vehicle_speed_level(id) == 2 and car.speed_scale == 1.0, "A vehicle starts at the normal pace")
+	_check(_world.request_vehicle_speed(id, 1) and _world.vehicle_speed_level(id) == 3 and is_equal_approx(car.speed_scale, 1.5), "A vehicle can be made faster one step")
+	_check(_world.request_vehicle_speed(id, 1) and not _world.request_vehicle_speed(id, 1) and _world.vehicle_speed_level(id) == 4, "The fastest pace is the end of the range")
+	car.stopped = false
+	car.speed = 0.0
+	for i in 120: _world._traffic.step(0.05)
+	var fast: float = car.speed
+	_check(fast > Main.RoadCar.MAX_SPEED * 1.5, "The faster car really exceeds the original top speed")
+	for i in 4: _world.request_vehicle_speed(id, -1)
+	_check(_world.vehicle_speed_level(id) == 0, "Four steps down reach the slowest pace")
+	for i in 120: _world._traffic.step(0.05)
+	_check(car.speed < Main.RoadCar.MAX_SPEED * 0.6, "The slowed car settles below the original top speed")
+	var data := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(data) and is_equal_approx(float(data.cars[0].speed_scale), 0.5), "The chosen pace is saved with the car")
+	_world.request_vehicle_speed(id, 1)
+	Main.WorldStore.restore(_world, data)
+	_check(is_equal_approx(_world._cars[-1].speed_scale, 0.5) and is_equal_approx(_world._cars[0].speed_scale, 0.75), "The saved pace returns after loading")
+
+
+func _bus_terminals() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(120, 360), Vector2(700, 360)])
+	_tool(Action.BUS_TERMINAL)
+	_stroke([Vector2(400, 360)])
+	_check(_world._features.is_empty(), "Terminal refuses middle of road")
+	_stroke([Vector2(700, 360)])
+	_check(_world._features.size() == 1, "Road tool places terminal at free end")
+	if _world._features.size() != 1: return
+	var terminal = _world._features[0]
+	_check(terminal.kind == "bus_terminal" and terminal.road == 0 and terminal.direction == 1 and _world._cargo.size() == 2, "Terminal binds to road and supplies two passengers")
+	var roads: Array = _world._roads.paths.duplicate()
+	_tool(Action.ROAD)
+	_stroke([Vector2(700, 360), Vector2(1080, 360)])
+	_check(_world._roads.paths == roads, "Road cannot extend through terminal")
+	_tool(Action.ROAD)
+	_stroke([Vector2(560, 120), Vector2(640, 250), Vector2(695, 358)])
+	var joined := false
+	for path in _world._roads.paths:
+		if path.size() > 2 and absf(path[-1].y - 360) < 2.0 and path[-1].x < 700 - 80 and path[-1].x > 500: joined = true
+	_check(joined and _world._roads.paths.size() == roads.size() + 1 and terminal.road == 0, "Road drawn to the terminal joins the approach before it and leaves the terminal free")
+	_world._roads.replace(roads)
+	_world._roads.erase(Vector2(100, 360), Vector2(560, 360), 64)
+	_tool(Action.ROAD)
+	_stroke([Vector2(450, 150), Vector2(560, 300), Vector2(626, 360)])
+	var reconnected := false
+	for path in _world._roads.paths:
+		if path.size() > 2 and (path[-1].distance_to(Vector2(700, 360)) < 2.0 or path[0].distance_to(Vector2(700, 360)) < 2.0) and Main.Streams.length(path) > 300.0: reconnected = true
+	_check(reconnected, "Road joins the short stub left of a terminal without turning it red")
+	_world._roads.replace(roads)
+	_tool(Action.TRACK)
+	_stroke([Vector2(820, 160), Vector2(820, 560)])
+	_check(_world._tracks.is_empty(), "Railway cannot cut through terminal loop")
+	_tool(Action.BUS)
+	_stroke([Vector2(350, 373)])
+	_check(_world._cars.size() == 1, "Bus is placed for terminal journey")
+	if _world._cars.size() != 1: return
+	var bus = _world._cars[0]
+	for i in 1500:
+		_world._traffic.step(1.0 / 60)
+		if bus.dwell_remaining > 0: break
+	_check(bus.dwell_remaining > 0 and bus.waiting_stop == terminal and bus.turn.get("terminal", false) and bus.position.distance_to(terminal.to_global(Vector2(210, 0))) < 1, "Bus follows loop and stops at outer shelter")
+	_check(bus.can_board() and terminal.occupied(), "Loop berth accepts boarding and keeps terminal occupied")
+	var clear_portraits := true
+	var portrait := Rect2(-14, -23, 30, 45)  # Person art, hair and shadow, always upright.
+	for angle in range(0, 360, 15):
+		var frame := Transform2D(deg_to_rad(angle), Vector2.ZERO)
+		var body := PackedVector2Array()
+		for point in [Vector2(-30, -16), Vector2(32, -16), Vector2(32, 16), Vector2(-30, 16)]:
+			body.append(frame * (Vector2(210, 0) + point.rotated(-PI * 0.5)))
+		var portraits: Array[Rect2] = []
+		for spot in terminal.SEATS:
+			var bounds := Rect2(frame * spot + portrait.position, portrait.size)
+			var outline := PackedVector2Array([bounds.position, Vector2(bounds.end.x, bounds.position.y), bounds.end, Vector2(bounds.position.x, bounds.end.y)])
+			clear_portraits = clear_portraits and Geometry2D.intersect_polygons(body, outline).is_empty() and terminal.platform_hit_test(terminal.to_global(spot))
+			portraits.append(bounds)
+		clear_portraits = clear_portraits and not portraits[0].intersects(portraits[1])
+	_check(clear_portraits, "Waiting portraits clear bus and each other on platform at every terminal heading")
+	_world._cargo[0].position = terminal.LEGACY_SEATS[0]
+	_world._cargo[1].position = terminal.LEGACY_SEATS[1]
+	terminal.rebind([])
+	_check(_world._cargo[0].position == terminal.SEATS[0] and _world._cargo[1].position == terminal.SEATS[1], "Legacy waiting positions move away from bus")
+	var hand_position: Vector2 = terminal.SEATS[1] + Vector2(3, 4)
+	_world._cargo[1].position = hand_position
+	terminal.rebind([])
+	_check(_world._cargo[1].position == hand_position, "Rebinding preserves hand-placed passengers")
+	var before: Transform2D = terminal.transform
+	_tool(Action.HAND)
+	_stroke([terminal.to_global(Vector2(126, 0)), Vector2(120, 360)])
+	_check(terminal.transform == before, "Occupied terminal cannot move away from bus")
+	_stroke([terminal.to_global(Vector2(126, 0)), _world._screen_to_world(_world._toolbar._remove.get_global_rect().get_center())])
+	_check(terminal in _world._features and _world._active_index == -1, "Occupied terminal refuses trash drop and releases pointer")
+	_world._roads.erase(Vector2(600, 360), Vector2(600, 360), 64)
+	_check(_world._roads.paths == roads, "Occupied loop protects its return road")
+	var person = _world._cargo[0]
+	_stroke([person.global_position, bus.seats[0].global_position])
+	Support.settle_animations(self)
+	_check(bus.seats[0].load_item == person, "Passenger boards at loop berth")
+	var saved := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(saved), "Save validates a loaded bus midway through multi-segment loop")
+	var invalid: Dictionary = saved.duplicate(true)
+	invalid.cars[0].turn.stop_at = -10
+	_check(not Main.WorldStore.validate(invalid), "Invalid terminal stop offset is rejected")
+	await _fresh()
+	Main.WorldStore.restore(_world, saved)
+	_world._traffic.set_process(false)
+	bus = _world._cars[0]
+	terminal = _world._features[0]
+	_check(bus.stopped and terminal.occupied() and bus.seats[0].load_item != null and bus.position.distance_to(terminal.to_global(Vector2(210, 0))) < 1, "Reload preserves loop pose and passengers parked")
+	bus.stopped = false
+	var released := false
+	for i in 900:
+		_world._traffic.step(1.0 / 60)
+		if bus.turn.is_empty() and bus.direction == -1 and bus.position.x < 610:
+			released = true
+			break
+	_check(released and bus.road == 0 and absf(bus.position.y - 347) < 1, "Bus returns to correct opposite lane without teleporting")
+	bus.stopped = true
+	_tool(Action.BUS_TERMINAL)
+	_stroke([terminal.to_global(Vector2(126, 0)), Vector2(120, 360)])
+	_check(terminal.position.distance_to(Vector2(120, 360)) < 1 and terminal.direction == -1, "Empty terminal moves to opposite road end and rotates with it")
+	_world._undo_last_track()
+	_check(terminal.position.distance_to(Vector2(700, 360)) < 1 and terminal.road == 0, "Undo restores terminal road binding")
+	_world._redo_last_action()
+	_check(terminal.direction == -1, "Redo restores reversed terminal")
+	_world._roads.erase(Vector2(120, 360), Vector2(120, 360), 70)
+	if _world._traffic.dirty: _world._traffic.reconcile()
+	_check(terminal.road == -1 and _world._cars.size() == 1 and bus.seats[0].load_item != null, "Removed idle approach leaves detached terminal and keeps passengers")
+	var old := Main.WorldStore.capture(_world)
+	old.version = 26
+	old.features = []
+	old.cargo = old.cargo.filter(func(item): return item.parent != "bus_stop")
+	_check(Main.WorldStore.validate(Main.WorldStore._upgrade(old)), "Previous save version still migrates")
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(120, 360), Vector2(700, 360)])])
+	_world._traffic.reconcile()
+	terminal = Main.BusTerminal.new()
+	terminal.world = _world
+	_world.add_child(terminal)
+	terminal.place_near(Vector2(700, 360))
+	_world._features.append(terminal)
+	_world._traffic.adopt_network()
+	_tool(Action.BUS)
+	_world._place_car(Vector2(580, 373))
+	_world._place_car(Vector2(390, 373))
+	var returned := {}
+	var smooth := true
+	var separated := true
+	for i in 3600:
+		var positions: Array = _world._cars.map(func(car): return car.position)
+		_world._traffic.step(1.0 / 60)
+		for j in _world._cars.size():
+			var car = _world._cars[j]
+			smooth = smooth and car.position.distance_to(positions[j]) < 3
+			if car.direction == -1 and car.turn.is_empty() and car.position.x < 610: returned[car] = true
+		if _world._cars.size() == 2: separated = separated and _world._traffic._car_gap(_world._cars[0].position, _world._cars[0].rotation, _world._cars[1], _world._cars[0]) >= 17.9
+		if returned.size() == 2: break
+	_check(returned.size() == 2 and smooth and separated, "Two buses queue, stop and return smoothly without overlap or deadlock")
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(120, 360), Vector2(700, 360)])])
+	_world._traffic.reconcile()
+	terminal = Main.BusTerminal.new()
+	terminal.world = _world
+	_world.add_child(terminal)
+	terminal.place_near(Vector2(700, 360))
+	_world._features.append(terminal)
+	_world._traffic.adopt_network()
+	_tool(Action.BUS)
+	_world._place_car(Vector2(560, 373))
+	_tool(Action.CAR)
+	_world._place_car(Vector2(380, 373))
+	var waiting_bus = _world._cars[0]
+	var following_car = _world._cars[1]
+	var entered_behind := false
+	var car_left := false
+	var apart := true
+	for i in 3600:
+		_world._traffic.step(1.0 / 60)
+		if waiting_bus.dwell_remaining > 0 and following_car.turn.get("terminal", false): entered_behind = true
+		apart = apart and _world._traffic._car_gap(waiting_bus.position, waiting_bus.rotation, following_car, waiting_bus) >= 17.9
+		if following_car.direction == -1 and following_car.turn.is_empty() and following_car.position.x < 610:
+			car_left = true
+			break
+	_check(entered_behind and car_left and apart, "Car drives into the terminal loop and waits behind the loading bus instead of outside")
+	await _fresh()
+	_world._traffic.set_process(false)
+	var hairpin := PackedVector2Array([Vector2(100, 300), Vector2(400, 300)])
+	for i in range(1, 24):
+		var turn_angle := -PI * 0.5 + PI * i / 24.0
+		hairpin.append(Vector2(400, 340) + Vector2(cos(turn_angle), sin(turn_angle)) * 40.0)
+	hairpin.append_array([Vector2(400, 380), Vector2(100, 380)])
+	_world._roads.replace([hairpin])
+	_world._traffic.reconcile()
+	_tool(Action.BUS)
+	_world._place_car(Vector2(330, 313))
+	_tool(Action.CAR)
+	_world._place_car(Vector2(330, 367))
+	for vehicle in _world._cars: vehicle.stopped = false
+	var longest_wait := 0.0
+	for i in 1800:
+		_world._traffic.step(1.0 / 60)
+		for vehicle in _world._cars: longest_wait = maxf(longest_wait, vehicle.wait_seconds)
+	_check(longest_wait < 3.0, "Oncoming bus and car pass in a tight bend without stopping each other")
+	# A junction in the bend splits it into several sections; the rule follows the road, not the section.
+	var first = _world._cars[0]
+	var second = _world._cars[1]
+	var pose_before := [first.road, first.edge, first.offset, first.direction, second.road, second.edge, second.offset, second.direction]
+	first.road = 0
+	second.road = 0
+	first.edge = 0
+	second.edge = 1
+	first.offset = 200.0
+	second.offset = 260.0
+	first.direction = 1
+	second.direction = -1
+	var across: bool = _world._traffic._oncoming(first, second)
+	second.offset = 600.0
+	var far: bool = _world._traffic._oncoming(first, second)
+	second.offset = 260.0
+	second.road = 1
+	var other_road: bool = _world._traffic._oncoming(first, second)
+	_check(across and not far and not other_road, "Opposite vehicles ignore each other across sections of one road but not far apart or on another road")
+	first.road = pose_before[0]; first.edge = pose_before[1]; first.offset = pose_before[2]; first.direction = pose_before[3]
+	second.road = pose_before[4]; second.edge = pose_before[5]; second.offset = pose_before[6]; second.direction = pose_before[7]
+	await _terminal_exit_queue()
+
+
+func _terminal_exit_queue() -> void:
+	# Reduce the Town and Generated stalls to just one road, its terminal and the
+	# cars at the exit. Preserve the slight lane/loop angle and the map coordinates.
+	var cases := [
+		{"name": "Town", "incoming": -1, "front_progress": 38.49861, "turn_distances": [584.00278, 535.15226],
+			"path": PackedVector2Array([Vector2(-30.4, 676.12), Vector2(-19.438, 669.785), Vector2(-8.358, 663.387),
+			Vector2(2.923, 656.886), Vector2(14.445, 650.284), Vector2(26.202, 643.63), Vector2(38.168, 637.022),
+			Vector2(50.32, 630.605), Vector2(62.656, 624.561), Vector2(90, 613), Vector2(200, 602), Vector2(650, 601)])},
+		{"name": "Generated", "incoming": 1, "front_progress": 34.83056, "turn_distances": [580.32778],
+			"path": PackedVector2Array([Vector2(1938.02, -2574.139), Vector2(1378.02, -2573.803), Vector2(1364.02, -2573.795),
+			Vector2(1350.02, -2573.786), Vector2(1339.31, -2573.78)])},
+	]
+	# Cars and buses just past the exit on the curving Town road, the turning pair still in the terminal.
+	for past in [["bus", 28.0], ["car", 28.0], ["car", 34.0], ["bus", 34.0]]:
+		cases.append({"name": "Town %s %.0f px past the exit" % [past[0], past[1] - 26.0], "incoming": -1, "front_kind": past[0], "front_progress": past[1], "turn_distances": [584.00278, 535.15226], "path": cases[0].path})
+	for fixture in cases:
+		await _fresh()
+		var traffic := _world._traffic
+		traffic.set_process(false)
+		var path: PackedVector2Array = fixture.path
+		_world._roads.replace([path])
+		var terminal := Main.BusTerminal.new()
+		terminal.world = _world
+		_world.add_child(terminal)
+		var incoming: int = fixture.incoming
+		var placed := terminal.place_near(path[0] if incoming < 0 else path[-1])
+		_check(placed, "%s terminal fits the exit queue fixture" % fixture.name)
+		if not placed: continue
+		_world._features.append(terminal)
+		var length: float = _world._roads.network.edges[0].length
+		var merge := 26.0 if incoming < 0 else length - 26.0
+		var front_offset: float = fixture.front_progress if incoming < 0 else length - fixture.front_progress
+		var front := _junction_car(0, front_offset, -incoming, fixture.get("front_kind", "car"))
+		var turning := _junction_car(0, merge, incoming)
+		var cars := [front, turning]
+		if fixture.turn_distances.size() > 1: cars.append(_junction_car(0, merge, incoming, "bus"))
+		traffic.adopt_network()
+		var end_edge: Dictionary = _world._roads.network.edges[turning.edge]
+		var plan: Dictionary = traffic._plan(turning, end_edge.from if incoming < 0 else end_edge.to, 26.0)
+		for i in range(1, cars.size()):
+			var car: Node2D = cars[i]
+			car.turn = plan.duplicate(true)
+			car.turn.distance = fixture.turn_distances[i - 1]
+			car.turn.served = i == 2
+			car.turn_curve = Main.RoadCar.curve_from(plan.points)
+		traffic.adopt_network()
+		# A vehicle being placed beside a car turning in the terminal is refused, not a crash or a bypassed check.
+		var placed_beside: bool = not traffic._clear_cars(null, turning.position, turning.rotation, traffic.TURN_GAP, turning.position, turning.rotation, true, true, true)
+		_check(placed_beside, "%s new vehicle placed on a car turning in the terminal is refused without a null car" % fixture.name)
+		var cleared := {}
+		var smallest_gap := INF
+		var largest_step := 0.0
+		# Cars may start closer than the clearance; they must never close in further.
+		var start_gap := INF
+		for i in cars.size():
+			for j in range(i + 1, cars.size()):
+				start_gap = minf(start_gap, traffic._car_gap(cars[i].position, cars[i].rotation, cars[j], cars[i]))
+		for frame in 360:
+			var before := cars.map(func(car): return car.position)
+			traffic.step(1.0 / 60)
+			for i in cars.size():
+				var car: Node2D = cars[i]
+				largest_step = maxf(largest_step, car.position.distance_to(before[i]))
+				if car.turn.is_empty() and car.direction == -incoming and (car.offset - merge) * car.direction > 100.0:
+					if not cleared.has(car): cleared[car] = frame
+				for j in range(i + 1, cars.size()):
+					smallest_gap = minf(smallest_gap, traffic._car_gap(car.position, car.rotation, cars[j], car))
+			if cleared.size() == cars.size(): break
+		_check(cleared.keys() == cars and _world._cars.size() == cars.size() and smallest_gap >= minf(traffic.TURN_GAP, start_gap) - 0.01 and largest_step < 3.0,
+			"%s terminal exit empties in order with full clearance and continuous motion (cleared %d/%d, gap %.2f from start %.2f, step %.2f)" % [fixture.name, cleared.size(), cars.size(), smallest_gap, start_gap, largest_step])
+
+
+func _boats() -> void:
+	await _fresh()
+	await preload("res://tests/boat_checks.gd").run(self)
+
+
+func _buses_and_stops() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(200, 350), Vector2(1100, 350)])
+	_control_tap(Action.ROADS, true)
+	await process_frame
+	_control_tap(Action.BUS_STOP, true)
+	_stroke([Vector2(600, 410)])
+	if _world._features.is_empty():
+		_check(false, "Road menu places a roadside bus stop")
+		return
+	var stop = _world._features[0]
+	_check(stop.kind == "bus_stop" and stop.road == 0 and stop.direction == 1 and _world._cargo.size() == 2, "Road menu places bound bus stop with two waiting people")
+	_tool(Action.BUS)
+	_mouse(true, _screen(Vector2(300, 363)))
+	_check(_world._placement_preview.kind == "bus" and _world._placement_preview.plan.valid, "Held bus tool previews whole bus on the lane")
+	_mouse(false, _screen(Vector2(300, 363)))
+	if _world._cars.is_empty():
+		_check(false, "Bus can be placed on road")
+		return
+	var bus = _world._cars[0]
+	_check(bus.kind == "bus" and bus.seats.size() == 2 and _world._tool == Action.HAND, "Bus has two passenger places and returns to hand mode")
+	for i in 400:
+		_world._traffic.step(1.0 / 60)
+		if bus.dwell_remaining > 0: break
+	_check(bus.dwell_remaining > 9.9 and absf(bus.offset - stop.dock_offset) < 0.1 and bus.can_board(), "Bus brakes at a stop on its side and starts ten-second wait")
+	var parked: Vector2 = bus.position
+	_world._traffic.step(0.25)
+	_check(bus.position == parked and bus.dwell_remaining < 10, "Stop timer runs without moving bus")
+	_world.simulation_paused = true
+	var timer: float = bus.dwell_remaining
+	_world._traffic.step(0.25)
+	_check(bus.dwell_remaining == timer, "Game pause freezes bus stop timer")
+	_world.simulation_paused = false
+	var person = _world._cargo[0]
+	_stroke([person.global_position, bus.seats[0].global_position])
+	Support.settle_animations(self)
+	_check(bus.seats[0].load_item == person and person.get_parent() == bus.seats[0], "Waiting passenger can be carried into bus")
+	_world._undo_last_track()
+	_check(person.get_parent() == stop and bus.seats[0].load_item == null and bus.dwell_remaining == timer, "Undo boarding restores waiting passenger and remaining bus wait")
+	_world._redo_last_action()
+	_check(bus.seats[0].load_item == person, "Redo boarding restores same passenger and bus seat")
+	bus.stopped = true
+	person = _world._cargo[1]
+	_stroke([person.global_position, bus.seats[1].global_position])
+	Support.settle_animations(self)
+	_check(bus.seats.all(func(seat): return seat.load_item != null), "Second passenger fills bus")
+	_check(not _world._person_placement(bus.position).valid, "Full bus refuses another passenger instead of leaving one on its roof")
+	_mouse(true, _screen(person.global_position))
+	_check(bus.loading_holds == 1, "Picking up bus passenger holds vehicle for loading")
+	_motion_world(Vector2(850, 500))
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_mouse(false, _screen(Vector2(850, 500)))
+	Support.settle_animations(self)
+	_check(bus.loading_holds == 0 and bus.seats[1].load_item == person, "Cancelled passenger drag restores seat and releases loading hold")
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_world.set_simulation_paused(false)
+	_mouse(true, _screen(person.global_position))
+	_motion_world(stop.to_global(Main.BusStop.SEATS[0]))
+	_mouse(false, _screen(stop.to_global(Main.BusStop.SEATS[0])))
+	Support.settle_animations(self)
+	_check(person.get_parent() == stop and bus.seats[1].load_item == null and bus.loading_holds == 0, "Passenger can be returned to bus stop platform")
+	_tool(Action.TRACK)
+	_stroke([Vector2(200, 150), Vector2(1000, 150)])
+	_tool(Action.TRAIN)
+	_stroke([Vector2(450, 150)])
+	var train = _world._trains[0]
+	train.set_process(false)
+	Support.settle_animations(self)
+	var traveller = bus.seats[0].load_item
+	_stroke([traveller.global_position, train.cars[1].global_position])
+	Support.settle_animations(self)
+	_check(train.cars[1].load_item == traveller and bus.seats[0].load_item == null and bus.loading_holds == 0, "Passenger transfers freely from bus to a train wagon")
+	_world._undo_last_track()
+	_check(bus.seats[0].load_item == traveller and train.cars[1].load_item == null, "Undo transfer restores bus seat and clears train wagon")
+	bus.stopped = false
+	bus.dwell_remaining = 0.15
+	bus.waiting_stop = stop
+	bus.last_stop = stop
+	_advance_cars(1)
+	_check(bus.position.x > parked.x + 10 and bus.dwell_remaining == 0, "Bus automatically leaves after stop timer expires")
+	var opposite_passed := false
+	var safe := true
+	for i in 1600:
+		safe = _advance_cars(1.0 / 60) and safe
+		if bus.direction == -1 and bus.position.x < 570:
+			opposite_passed = bus.dwell_remaining == 0
+			break
+	_check(safe and opposite_passed, "Bus makes smooth dead-end turn and ignores stop on opposite side")
+	_tool(Action.BUS_STOP)
+	_stroke([Vector2(790, 290)])
+	_check(_world._features.size() == 2 and _world._features[1].direction == -1, "Opposite roadside creates a stop for the other direction")
+	_tool(Action.BUS_STOP)
+	_stroke([Vector2(215, 410)])
+	_check(_world._features.size() == 2, "Bus stop cannot obstruct a dead-end turn")
+	_tool(Action.HAND)
+	_stroke([stop.position + Vector2(0, -16), Vector2(690, 397)])
+	_check(absf(stop.dock_offset - 490) < 2 and stop.road == 0, "Hand moves bus stop along road without losing its binding")
+	_world._undo_last_track()
+	_check(absf(stop.dock_offset - 400) < 0.1, "Undo restores moved bus stop and road anchor")
+	var remaining = bus.seats[0].load_item
+	bus.stopped = true
+	_world._toolbar.close_menus()
+	var bin: Vector2 = _world._screen_to_world(_world._toolbar._remove.get_global_rect().get_center())
+	_mouse(true, _screen(bus.to_global(Vector2(22, 0))))
+	_motion_world(bus.position + Vector2(0, -80))
+	_motion_world(bin)
+	_mouse(false, _screen(bin))
+	_check(_world._cars.is_empty() and remaining not in _world._cargo, "Bus windshield stays grabbable when occupied and trash removes carried passengers")
+	_world._undo_last_track()
+	_check(bus in _world._cars and remaining in _world._cargo and bus.seats[0].load_item == remaining, "Undo bus removal restores passengers and seat ownership")
+	_tool(Action.ROAD_ERASE)
+	_stroke([stop.position - Vector2(0, 47)])
+	_check(stop.road == -1, "Erasing road unbinds its bus stop")
+	_world._undo_last_track()
+	_check(stop.road == 0, "Undo road erasure rebinds bus stop")
+	_tool(Action.HAND)
+	_world._toolbar.close_menus()
+	_mouse(true, _screen(stop.to_global(Vector2(-25, -15))))
+	_motion_world(stop.position + Vector2(0, -80))
+	_motion_world(bin)
+	_mouse(false, _screen(bin))
+	_check(stop not in _world._features and person not in _world._cargo, "Trash removes bus stop and its waiting passengers")
+	_world._undo_last_track()
+	_check(stop in _world._features and person in _world._cargo and person.get_parent() == stop, "Undo stop removal restores its waiting passengers")
+	_check(Main.WorldStore.validate(Main.WorldStore.capture(_world)), "Bus world stays valid through moves, boarding, trash and road edits")
+	root.size = Vector2i(320, 360)
+	await process_frame
+	await process_frame
+	_control_tap(Action.ROADS, true)
+	await process_frame
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(_world._toolbar._group_panels[Action.ROADS].get_global_rect()), "Five road choices including buses and stops fit narrow viewport")
+
+
+func _bus_traffic() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(180, 350), Vector2(1120, 350)])
+	_stroke([Vector2(650, 130), Vector2(650, 560)])
+	_tool(Action.BUS_STOP)
+	_stroke([Vector2(400, 410)])
+	for spawn in [[Action.BUS, Vector2(300, 363)], [Action.CAR, Vector2(900, 337)], [Action.BUS, Vector2(637, 220)], [Action.CAR, Vector2(500, 363)]]:
+		_tool(spawn[0])
+		_stroke([spawn[1]])
+	_check(_world._cars.size() == 4, "Buses and cars can share both lanes and intersecting roads")
+	var moved := {}
+	var travelled := {}
+	for i in _world._cars.size():
+		var car = _world._cars[i]
+		car.choice = i
+		moved[car] = car.position
+		travelled[car] = 0.0
+	var safe := true
+	var crossed := false
+	for i in 2400:
+		safe = _advance_cars(1.0 / 60) and safe
+		for car in _world._cars:
+			travelled[car] += car.position.distance_to(moved[car])
+			moved[car] = car.position
+		crossed = crossed or _world._cars.any(func(car): return car.kind == "bus" and not car.turn.is_empty() and car.turn.road != car.road)
+	_check(safe and crossed and travelled.values().all(func(distance): return distance > 80), "Mixed bus traffic keeps body clearance through stops, junctions and dead-end turns")
+	var bus = _world._cars[0]
+	bus.stopped = true
+	bus.turn = {}
+	bus.road = 0
+	bus.offset = 150
+	bus.direction = 1
+	_world._traffic.adopt_network()
+	_tool(Action.BUS)
+	_check(not _world._car_placement(bus.position + Vector2(-45, 0)).valid, "Bus placement checks its full length behind another bus")
+	_tool(Action.BUS_STOP)
+	_stroke([Vector2(650, 410)])
+	_check(_world._features.size() == 1, "Bus stop cannot obstruct a road intersection")
+	var stop = _world._features[0]
+	bus.offset = stop.dock_offset
+	bus.direction = stop.direction
+	bus.stopped = false
+	bus.dwell_remaining = 0
+	bus.last_stop = null
+	_world._traffic.adopt_network()
+	_world._traffic.step(1.0 / 60)
+	_tool(Action.HAND)
+	_world._toolbar.close_menus()
+	_tap_world(bus.to_global(Vector2(23, 0)))
+	_check(bus.dwell_remaining == 0 and not bus.stopped, "Tap on bus windshield departs early from stop")
+	bus.dwell_remaining = 8
+	bus.waiting_stop = stop
+	_world._tool = Action.BUS_STOP
+	_world._begin_feature(stop.position, stop)
+	_world._update_feature(Vector2(500, 397))
+	_world._finish_feature()
+	_world._cancel_feature()
+	_world._traffic.step(1.0 / 60)
+	_check(bus.dwell_remaining == 0, "Moving bus stop releases bus waiting at its old position")
+	_check(not _world._streams.can_add(PackedVector2Array([stop.position - Vector2(100, 0), stop.position + Vector2(100, 0)])), "Stream drawing protects bus stop platform")
+	await _fresh()
+	_world._traffic.set_process(false)
+	_stroke([Vector2(200, 350), Vector2(1100, 350)])
+	_tool(Action.ROAD)
+	_stroke([Vector2(650, 130), Vector2(650, 560)])
+	_tool(Action.BUS)
+	_stroke([Vector2(637, 180)])
+	bus = _world._cars[0]
+	_tool(Action.TRAIN)
+	_stroke([Vector2(500, 350)])
+	var train = _world._trains[0]
+	train.set_process(false)
+	train.honk()
+	var gate = _world._roads.crossings[0].feature
+	gate._process(1)
+	_advance_cars(3)
+	_check(bus.position.y < 275 and bus.waiting and not bus.can_board(), "Long bus waits fully outside a closed railway crossing")
+	var through := false
+	for i in 600:
+		train._process(1.0 / 60)
+		gate._process(1.0 / 60)
+		_world._traffic.step(1.0 / 60)
+		through = through or bus.position.y > 430
+	_check(through, "Bus resumes through crossing after whole train clears")
+	_tool(Action.BUS_STOP)
+	_stroke([Vector2(700, 350)])
+	_check(_world._features.is_empty(), "Bus stop cannot be placed in railway crossing approach")
+	await _fresh()
+	_world._traffic.set_process(false)
+	var ring := PackedVector2Array()
+	for i in 32: ring.append(Vector2(650, 350) + Vector2.from_angle(TAU * i / 32) * 170)
+	ring.append(ring[0])
+	_world._roads.replace([ring])
+	var at: Dictionary = _world._roads.network.sample_lane(0, 1, 230)
+	_world._tool = Action.BUS_STOP
+	_world._begin_feature(at.position + Vector2(-at.direction.y, at.direction.x) * 34)
+	_world._finish_feature()
+	_world._cancel_feature()
+	stop = _world._features[0]
+	at = _world._roads.network.sample_lane(0, stop.direction, 100)
+	_world._tool = Action.BUS
+	_world._place_car(at.position)
+	bus = _world._cars[0]
+	var arrivals := 0
+	var was_waiting := false
+	for i in 2400:
+		_world._traffic.step(1.0 / 60)
+		var waiting: bool = bus.dwell_remaining > 0
+		if waiting and not was_waiting: arrivals += 1
+		was_waiting = waiting
+	_check(arrivals >= 2 and bus.road == 0, "Closed-road bus returns to same stop on later laps without sticking or skipping it")
+
+
+## Slow frames (25 FPS) advance the traffic in one longer step. Cars must still
+## keep their spacing, keep moving and not flicker in heading.
+
+
+## Slow frames (25 FPS) advance the traffic in one longer step. Cars must still
+## keep their spacing, keep moving and not flicker in heading.
+func _slow_frame_traffic() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(180, 350), Vector2(1100, 350)])
+	_stroke([Vector2(650, 130), Vector2(650, 550)])
+	for point in [Vector2(350, 363), Vector2(637, 220), Vector2(950, 337), Vector2(800, 337), Vector2(660, 480)]:
+		_tool(Action.CAR)
+		_stroke([point])
+	var cars: Array = _world._cars
+	for lengths in [[0.04], [0.05], [0.028, 0.052, 0.04, 0.036]]:
+		var traveled := 0.0
+		var min_gap := INF
+		var largest_turn := 0.0
+		var before: Array = cars.map(func(car): return car.position)
+		var angles: Array = cars.map(func(car): return car.rotation)
+		for i in 500:
+			_world._traffic.run_frame(lengths[i % lengths.size()])
+			for k in cars.size():
+				traveled += cars[k].position.distance_to(before[k])
+				before[k] = cars[k].position
+				largest_turn = maxf(largest_turn, absf(angle_difference(angles[k], cars[k].rotation)))
+				angles[k] = cars[k].rotation
+				for j in range(k + 1, cars.size()): min_gap = minf(min_gap, _world._traffic._car_gap(cars[k].position, cars[k].rotation, cars[j], cars[k]))
+		_check(traveled > 300.0 * cars.size() * 0.2, "Slow frames keep cars driving (%s: %.0f units)" % [lengths, traveled])
+		_check(min_gap > 1.0, "Slow frames never overlap two cars (%s: closest %.1f)" % [lengths, min_gap])
+		_check(largest_turn < 0.5, "Slow frames turn a car smoothly, not in jumps (%s: %.2f rad per frame)" % [lengths, largest_turn])
+
+
+## The search structures of the road traffic (crossings by road, car in front by
+## edge, spacing candidates, one grid per step) must change nothing but speed:
+## two identical worlds, one with them and one without, driven by the same
+## frames, end in exactly the same state.
+
+
+## The search structures of the road traffic (crossings by road, car in front by
+## edge, spacing candidates, one grid per step) must change nothing but speed:
+## two identical worlds, one with them and one without, driven by the same
+## frames, end in exactly the same state.
+func _traffic_index_equivalence() -> void:
+	await _fresh()
+	var results: Array = []
+	for indexed in [false, true]:
+		await _fresh()
+		_world._traffic.set_process(false)
+		_world._traffic.idx_crossings = indexed
+		_world._traffic.idx_leader = indexed
+		_world._traffic.idx_candidates = indexed
+		_world._traffic.idx_grid_once = indexed
+		for y in [300, 520]: _stroke([Vector2(150, y), Vector2(1150, y)])
+		_world._roads.replace([PackedVector2Array([Vector2(300, 100), Vector2(300, 620)]), PackedVector2Array([Vector2(650, 100), Vector2(650, 620)]), PackedVector2Array([Vector2(1000, 100), Vector2(1000, 620)]), PackedVector2Array([Vector2(150, 420), Vector2(1150, 420)])])
+		seed(77)
+		for i in 14:
+			var car = Main.RoadCar.new()
+			car.kind = "bus" if i == 5 else "car"
+			car.world = _world
+			car.road = i % 3
+			car.offset = 40.0 + float(i / 3) * 90.0
+			car.direction = 1 if (i / 3) % 2 == 0 else -1
+			car.choice = 100 + i * 7919
+			_world.add_child(car)
+			_world._cars.append(car)
+		_world._traffic.adopt_network()
+		for car in _world._cars: _world.request_road_vehicle_action(car.get_instance_id(), "depart")
+		var train = Main.Train.new()
+		train.network = _world._network
+		train.setup(_world._tracks[0], Color.RED, 0)
+		_world._train_layer.add_child(train)
+		_world._trains.append(train)
+		train.park_at(300)
+		train.set_stopped(false)
+		train.set_process(false)
+		for gate in _world._roads.crossings.map(func(c): return c.feature): gate.set_process(false)
+		var lengths := [0.0167, 0.04, 0.025, 0.05, 0.033, 0.06, 0.04]
+		for i in 700:
+			var delta: float = lengths[i % lengths.size()]
+			train._process(delta)
+			for gate in _world._roads.crossings.map(func(c): return c.feature): gate._process(delta)
+			_world._traffic.run_frame(delta)
+		var state: Array = _world._cars.map(func(car): return [car.position, car.rotation, car.speed, car.road, car.offset, car.direction, car.turn.get("distance", -1.0), car.wait_seconds, car.choice])
+		state.append(train.get("_head"))
+		state.append(_world._roads.crossings.map(func(c): return c.feature.barrier))
+		results.append(state)
+	_check(results[0].size() >= 12 + 2, "Index equivalence world holds enough cars for the spacing grid, a train and its crossings (%d entries)" % results[0].size())
+	_check(results[0] == results[1], "Crossing, leader and candidate indexes leave the traffic state exactly as the full scans do")
+
+
+## The leader search treats a vehicle at exactly LEAD_REACH as out of reach in
+## both the full scan and the by-edge index; only a strictly shorter gap counts.
+
+
+## The leader search treats a vehicle at exactly LEAD_REACH as out of reach in
+## both the full scan and the by-edge index; only a strictly shorter gap counts.
+func _leader_reach_boundary() -> void:
+	await _fresh()
+	var traffic = _world._traffic
+	traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 350), Vector2(1150, 350)])])
+	var car = Main.RoadCar.new()
+	var other = Main.RoadCar.new()
+	for node in [car, other]:
+		node.world = _world
+		node.road = 0
+		node.direction = 1
+		_world.add_child(node)
+		_world._cars.append(node)
+	car.offset = 300.0
+	other.offset = 440.0
+	traffic._bind(car)
+	traffic._bind(other)
+	other.edge = car.edge
+	var probe := func(distance: float) -> Array:
+		other.progress = car.progress + distance
+		traffic.idx_leader = false
+		traffic._clear_lead_index()
+		var scanned: Dictionary = traffic._leader(car)
+		var scanned_found := not scanned.is_empty()
+		traffic.idx_leader = true
+		traffic._build_lead_index()
+		var indexed: Dictionary = traffic._leader(car)
+		var indexed_found := not indexed.is_empty()
+		traffic._clear_lead_index()
+		return [scanned_found, indexed_found]
+	var exact: Array = probe.call(traffic.LEAD_REACH)
+	var below: Array = probe.call(traffic.LEAD_REACH - 0.5)
+	var above: Array = probe.call(traffic.LEAD_REACH + 0.5)
+	_check(exact == [false, false], "A leader at exactly LEAD_REACH is ignored by the scan and the index")
+	_check(below == [true, true], "A leader just inside LEAD_REACH is found by the scan and the index")
+	_check(above == [false, false], "A leader just beyond LEAD_REACH is ignored by the scan and the index")
+
+
+## A car moved, parked, added or removed from outside the traffic step, in the same
+## frame as an earlier crossing query, must be seen by the next one: the indexed
+## answer equals the full scan in every case.
+
+
+## A car moved, parked, added or removed from outside the traffic step, in the same
+## frame as an earlier crossing query, must be seen by the next one: the indexed
+## answer equals the full scan in every case.
+func _presence_cache_external_changes() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_stroke([Vector2(200, 350), Vector2(1100, 350)])
+	_tool(Action.ROAD)
+	_stroke([Vector2(650, 130), Vector2(650, 550)])
+	_tool(Action.CAR)
+	_stroke([Vector2(637, 190)])
+	_tool(Action.CAR)
+	_stroke([Vector2(660, 520)])
+	_tool(Action.TRAIN)
+	_stroke([Vector2(420, 350)])
+	var train = _world._trains[0]
+	train.set_process(false)
+	var traffic = _world._traffic
+	var cars: Array = _world._cars
+	_check(cars.size() == 2 and not _world._roads.crossings.is_empty(), "Presence cache world holds two cars and a crossing")
+	var gate = _world._roads.crossings[0].feature
+	var crossing_position: Vector2 = _world._roads.crossings[0].position
+	var seen := {"mismatches": 0, "held": false}
+	var probe := func(label: String) -> void:
+		traffic.idx_crossings = true
+		var fast: float = traffic.train_crossing_limit(train)
+		traffic.idx_crossings = false
+		var scan: float = traffic.train_crossing_limit(train)
+		traffic.idx_crossings = true
+		if not is_equal_approx(fast, scan):
+			seen.mismatches += 1
+			push_error("Presence cache differs after %s: indexed %s, scan %s" % [label, fast, scan])
+		seen.held = seen.held or scan >= 0.0
+	probe.call("start")
+	var saved: Vector2 = cars[0].position
+	cars[0].position = crossing_position
+	probe.call("moving a car onto the crossing")
+	var held_on: bool = seen.held
+	cars[0].position = Vector2(637, 190)
+	probe.call("moving it away")
+	cars[0].position = crossing_position
+	probe.call("moving it back")
+	var other = cars[1]
+	cars.erase(other)
+	probe.call("removing the second car")
+	cars.append(other)
+	probe.call("adding it again")
+	other.position = crossing_position + Vector2(6, 0)
+	other.road = cars[0].road
+	probe.call("a different car on the crossing with the same car count")
+	var kept = cars[0]
+	cars[0] = other
+	cars[1] = kept
+	probe.call("swapping the cars in the list")
+	var save := Main.WorldStore.capture(_world)
+	Main.WorldStore.restore(_world, save)
+	train = _world._trains[0]
+	probe.call("restoring a saved world")
+	_check(seen.mismatches == 0, "Crossing presence answers match the full scan after external changes (%d differences)" % seen.mismatches)
+	_check(held_on, "Presence test places a car on the crossing so the train is held back (not a vacuous comparison)")
+
+
+## RoadNetwork.lane_frame is the allocation-free twin of sample_lane: the same
+## position and heading, bit for bit, on every edge in both directions, at both
+## ends, beyond them (clamped), on a closed road, in sharp bends and at joints.
+
+
+## RoadNetwork.lane_frame is the allocation-free twin of sample_lane: the same
+## position and heading, bit for bit, on every edge in both directions, at both
+## ends, beyond them (clamped), on a closed road, in sharp bends and at joints.
+func _lane_frame_equivalence() -> void:
+	await _fresh()
+	_world._roads.replace([
+		PackedVector2Array([Vector2(150, 200), Vector2(1100, 200)]),
+		PackedVector2Array([Vector2(600, 100), Vector2(600, 600)]),
+		PackedVector2Array([Vector2(200, 400), Vector2(400, 400), Vector2(450, 470), Vector2(380, 520), Vector2(300, 460), Vector2(200, 400)]),
+		PackedVector2Array([Vector2(700, 300), Vector2(800, 320), Vector2(805, 330), Vector2(900, 500), Vector2(1100, 520)])])
+	var network = _world._roads.network
+	var compared := 0
+	var identical := true
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for edge in network.edges.size():
+		var length: float = network.edges[edge].length
+		var distances: Array = [-5.0, 0.0, 0.001, length * 0.5, length - 0.001, length, length + 7.0]
+		for i in 20: distances.append(rng.randf_range(0.0, length))
+		for direction in [1, -1]:
+			for distance in distances:
+				var old: Dictionary = network.sample_lane(edge, direction, distance)
+				var frame: Transform2D = network.lane_frame(edge, direction, distance)
+				compared += 1
+				if frame.origin != old.position or frame.x != old.direction: identical = false
+	_check(compared > 200 and network.edges.size() >= 6, "Lane frame comparison covers many edges, both directions and the closed road (%d samples on %d edges)" % [compared, network.edges.size()])
+	_check(identical, "lane_frame gives exactly the position and heading of sample_lane")
+
+
+func _car_traffic() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(200, 430), Vector2(1100, 430)])
+	for point in [Vector2(360, 443), Vector2(520, 443), Vector2(800, 417), Vector2(960, 417)]:
+		_tool(Action.CAR)
+		_stroke([point])
+	_check(_world._cars.size() == 4, "Both road directions accept multiple personal cars")
+	_check(_advance_cars(18), "Opposing cars pass and queue safely through repeated dead-end turns")
+	var leader = _world._cars[0]
+	leader.stopped = true
+	_check(_advance_cars(5), "Following cars stop behind parked traffic instead of overlapping")
+	var queued_positions: Array = _world._cars.map(func(car): return car.position)
+	var queued_save := Main.WorldStore.capture(_world)
+	await _fresh()
+	Main.WorldStore.restore(_world, queued_save)
+	var stable_queue := true
+	for i in queued_positions.size(): stable_queue = stable_queue and _world._cars[i].position.distance_to(queued_positions[i]) < 0.01
+	_check(stable_queue, "Reload preserves exact queued car positions after collision rollback instead of advancing saved lane offsets")
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(180, 350), Vector2(1100, 350)])
+	_stroke([Vector2(650, 130), Vector2(650, 550)])
+	for point in [Vector2(350, 363), Vector2(637, 220), Vector2(950, 337)]:
+		_tool(Action.CAR)
+		_stroke([point])
+	for i in _world._cars.size(): _world._cars[i].choice = i
+	var changed_road := false
+	var safe := true
+	for i in 720:
+		safe = _advance_cars(1.0 / 60) and safe
+		changed_road = changed_road or _world._cars.any(func(car): return not car.turn.is_empty() and car.turn.road != car.road)
+	_check(changed_road and safe, "Cars choose connected junction exits and turn without crossing each other")
+	_check(_world._cars.all(func(car): return car.road >= 0), "Junctions keep all cars attached to road network")
+	await _fresh()
+	_world._traffic.set_process(false)
+	_stroke([Vector2(200, 350), Vector2(1100, 350)])
+	_tool(Action.ROAD)
+	_stroke([Vector2(650, 130), Vector2(650, 550)])
+	_tool(Action.CAR)
+	_stroke([Vector2(637, 190)])
+	var car = _world._cars[0]
+	_tool(Action.TRAIN)
+	_stroke([Vector2(500, 350)])
+	var train = _world._trains[0]
+	train.set_process(false)
+	train.honk()
+	var gate = _world._roads.crossings[0].feature
+	gate._process(1)
+	_advance_cars(3)
+	_check(car.position.y <= 283.1 and car.waiting and gate.approaching, "Car stops before approaching train and lowered barrier")
+	var crossed := false
+	for i in 600:
+		train._process(1.0 / 60)
+		gate._process(1.0 / 60)
+		_world._traffic.step(1.0 / 60)
+		crossed = crossed or car.position.y > 400
+	_check(crossed, "Car resumes after whole train clears and barrier opens")
+	train.park_at(590 - train.track.points[0].x)
+	car.road = 0
+	car.offset = 220
+	car.direction = 1
+	car.turn = {}
+	car.stopped = true
+	_world._traffic.adopt_network()
+	train.honk()
+	var waited := false
+	for i in 240:
+		train._process(1.0 / 60)
+		gate._process(1.0 / 60)
+		_world._traffic.step(1.0 / 60)
+		waited = waited or train._speed < 0.01 and not train.stopped
+	_check(waited and car.stopped and car.position.distance_to(_world._roads.crossings[0].position) >= 42 and train.cars[0].position.x > 700, "Car stopped on crossing clears railway before parking and train waits safely")
+	train.park_at(590 - train.track.points[0].x)
+	car.road = 0
+	car.offset = 220
+	car.direction = 1
+	car.turn = {}
+	car.stopped = true
+	_world._traffic.adopt_network()
+	_tool(Action.ROAD_ERASE)
+	_stroke([car.position])
+	train.honk()
+	var head: float = train._head
+	train._process(0.25)
+	_check(car.road == -1 and train._head > head, "Erasing the road and its crossing releases train even with a detached car left on railway")
+	_tool(Action.CAR)
+	_stroke([car.position, Vector2(637, 500)])
+	train._process(1)
+	_check(car.road >= 0 and train._head > head, "Detached car can return to remaining road while train continues")
+	await _fresh()
+	_world._traffic.set_process(false)
+	_stroke([Vector2(200, 350), Vector2(1100, 350)])
+	_tool(Action.ROAD)
+	_stroke([Vector2(300, 200), Vector2(1000, 480)])
+	_world._place_car(Vector2(500, 292))
+	car = _world._cars[0]
+	car.offset = _world._roads.network.curves[0].get_closest_offset(Vector2(675, 350) + Vector2(700, 280).normalized() * 80)
+	car.stopped = true
+	_world._traffic.adopt_network()
+	var occupied: bool = _world._traffic._on_crossing(car)
+	var before: Vector2 = car.position
+	_world._traffic.step(0.25)
+	_check(occupied and before.distance_to(Vector2(675, 350)) > 42 and car.position.distance_to(before) > 0.1, "Shallow crossing protects car body along actual rails beyond a circular intersection marker")
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	var loop: Array = []
+	for i in 25: loop.append(Vector2(600, 340) + Vector2.from_angle(TAU * i / 24.0) * 160)
+	_stroke(loop)
+	_world._place_car(Vector2(760, 353))
+	var loop_car = _world._cars[0]
+	_check(_advance_cars(16) and loop_car.direction != 0 and not loop_car.stopped and loop_car.road == 0, "Closed road loops continue across seam in same traffic direction")
+
+
+func _parallel_road_traffic() -> void:
+	for folded in [true, false]:
+		await _fresh()
+		_world._traffic.set_process(false)
+		_stroke([Vector2(200, 350), Vector2(1100, 350)])
+		if folded:
+			_world._roads.replace([PackedVector2Array([Vector2(600, 100), Vector2(600, 389), Vector2(1100, 389)])])
+		else:
+			_world._roads.replace([PackedVector2Array([Vector2(600, 100), Vector2(600, 600)]), PackedVector2Array([Vector2(600, 389), Vector2(1100, 389)])])
+		_world._place_car(Vector2(680, 376))
+		var car = _world._cars[0]
+		var train = Main.Train.new()
+		train.network = _world._network
+		train.setup(_world._tracks[0], Color.RED, 3)
+		_world._train_layer.add_child(train)
+		_world._trains.append(train)
+		train.set_process(false)
+		var crossing: Dictionary = _world._roads.crossings[0]
+		crossing.feature.set_process(false)
+		if folded:
+			car.road = 0
+			car.offset = 304  # Parallel lane just beyond the bend, still near crossing's stop line.
+			car.direction = -1
+			_world._traffic.adopt_network()
+			train.restore_parked(355, 1, 1, 64)
+			train.set_stopped(false)
+			_check(not _world._traffic._occupies(car, crossing) and _world._traffic.train_crossing_limit(train) < 0, "Parallel car near same road's crossing approach is clear when real body fits beside railway")
+		for direction in [1, -1]:
+			car.road = 0 if folded else 1
+			car.offset = 369 if folded else 80
+			car.direction = -1
+			car.stopped = true
+			car.turn = {}
+			_world._traffic.adopt_network()
+			train.restore_parked(420 if direction > 0 else 540, direction, direction, 64)
+			train.set_stopped(false)
+			crossing.feature._process(1)
+			_check(not _world._traffic._on_crossing(car) and _world._traffic.train_crossing_limit(train) < 0, "Nearby parallel lane outside crossing does not reserve or obstruct railway, including folded road and either train direction")
+			var parked: Vector2 = car.position
+			var passed := false
+			var safe := true
+			for frame in 300:
+				train._process(1.0 / 60)
+				crossing.feature._process(1.0 / 60)
+				_world._traffic.step(1.0 / 60)
+				safe = safe and _world._traffic.clear_pose(car, car.position, car.rotation)
+				var beyond: bool = train.cars[0].position.x > 850 if direction > 0 else train.cars[0].position.x < 500
+				passed = passed or beyond
+			_check(passed and safe and car.stopped and car.position == parked, "Train passes parked car on parallel road without collision, forced car departure or mutual waiting")
+	# A source road can turn into the actual crossing: retain that protection.
+	var car = _world._cars[0]
+	var train = _world._trains[0]
+	var crossing: Dictionary = _world._roads.crossings[0]
+	car.road = 1
+	car.offset = 26
+	car.direction = -1
+	car.choice = 2
+	car.stopped = false
+	_world._traffic.adopt_network()
+	var node: int = _world._roads.network.edges[car.edge].from
+	car.plan = _world._traffic._plan(car, node, 26)
+	car.turn = car.plan.duplicate(true)
+	car.turn.erase("angle")
+	car.turn_curve = Main.RoadCar.curve_from(car.turn.points)
+	car.turn.distance = car.turn_curve.get_baked_length() - 0.01
+	car.pose()
+	train.restore_parked(car.position.x - 200 - 60, 1, 1, 64)
+	train.set_stopped(false)
+	_check(car.turn.road == 0 and _world._traffic._occupies(car, crossing) and _world._traffic.train_crossing_limit(train) == 0, "Car actually turning from another road onto crossing still stops approaching train")
+	car.turn = {}
+	car.road = -1
+	car.stopped = true
+	car.position = Vector2(680, 385)
+	car.rotation = 0
+	train.restore_parked(420, 1, 1, 64)
+	train.set_stopped(false)
+	var beside: float = _world._traffic.train_crossing_limit(train)
+	car.position.y = 350
+	_check(beside < 0 and _world._traffic.train_crossing_limit(train) < 0, "Detached car never reserves a crossing or stops a train, even when placed directly on rails")
+	_check(_world._traffic.clear_pose(car, train.cars[0].global_position, 0), "Detached car has no general body collision against a nearby train")
+	# Legacy worlds can have a road so close that vehicle drawings overlap.
+	# Without a real crossing, neither driver should wait for the other.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_stroke([Vector2(200, 350), Vector2(1100, 350)])
+	_world._roads.replace([PackedVector2Array([Vector2(200, 330), Vector2(1100, 330)])])
+	_world._place_car(Vector2(500, 343))
+	car = _world._cars[0]
+	_tool(Action.TRAIN)
+	_stroke([Vector2(500, 350)])
+	train = _world._trains[0]
+	train.set_process(false)
+	train.honk()
+	_check(_world._roads.crossings.is_empty() and _world._traffic.clear_pose(car, car.position, car.rotation) and _world._traffic.train_crossing_limit(train) < 0, "Overlapping vehicle drawings on a parallel road do not create an implicit crossing")
+	var head: float = train._head
+	var start: Vector2 = car.position
+	train._process(0.25)
+	_world._traffic.step(0.25)
+	_check(train._head > head and car.position.distance_to(start) > 0.1, "Train and moving car continue independently on close parallel routes")
+
+
+func _car_route_choices() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 400), Vector2(1100, 400)]), PackedVector2Array([Vector2(650, 150), Vector2(650, 650)])])
+	_world._place_car(Vector2(550, 413))
+	var approaching = _world._cars[0]
+	approaching.choice = 0  # Repeatable random sequence; production cars get independent seeds.
+	var directions := [0, 0, 0]  # Left, straight, right from the same approach.
+	var valid := true
+	for visit in 48:
+		approaching.road = 0
+		approaching.offset = 350
+		approaching.direction = 1
+		approaching.turn = {}
+		approaching.speed = 0
+		_world._traffic.adopt_network()
+		for frame in 180:
+			_world._traffic.step(1.0 / 60)
+			if not approaching.turn.is_empty(): break
+		if approaching.turn.is_empty():
+			valid = false
+			continue
+		var angle: float = approaching.plan.angle
+		valid = valid and absf(angle) < PI - 0.1
+		directions[1 if absf(angle) < 0.1 else (0 if angle < 0 else 2)] += 1
+	_check(valid and directions.min() >= 8 and directions.max() <= 30, "Repeated arrivals from same approach randomly use left, straight and right without strong direction bias")
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 400), Vector2(1100, 400)]), PackedVector2Array([Vector2(650, 400), Vector2(650, 150)])])
+	_world._place_car(Vector2(663, 250))
+	var car = _world._cars[0]
+	car.choice = 0
+	var left := false
+	var right := false
+	var branch := false
+	var safe := true
+	for i in 7200:
+		safe = _advance_cars(1.0 / 60) and safe
+		left = left or car.position.x < 400
+		right = right or car.position.x > 900
+		branch = branch or (i > 1200 and car.road == 1)
+	_check(left and right and branch and safe, "Repeated dead-end returns explore both junction exits instead of cycling between same two roads")
+	var node: int = _world._roads.network.edges[car.edge].to if car.direction > 0 else _world._roads.network.edges[car.edge].from
+	var choice: int = car.choice
+	var plan: Dictionary = _world._traffic._plan(car, node, 26)
+	_check(car.choice == choice and plan == _world._traffic._plan(car, node, 26), "Planning remains deterministic and does not consume saved route-choice state")
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 400), Vector2(1100, 400)]),
+		PackedVector2Array([Vector2(640, 400), Vector2(640, 150)]), PackedVector2Array([Vector2(720, 400), Vector2(720, 600)])])
+	for point in [Vector2(570, 413), Vector2(790, 387)]: _world._place_car(point)
+	var east = _world._cars[0]
+	var west = _world._cars[1]
+	east.choice = 2
+	west.choice = 2
+	var east_passed := false
+	var west_passed := false
+	safe = true
+	for i in 720:
+		safe = _advance_cars(1.0 / 60) and safe
+		east_passed = east_passed or east.position.x > 800 or east.road == 2
+		west_passed = west_passed or west.position.x < 550 or west.road == 1
+	_check(east_passed and west_passed and safe, "Opposing cars clear two close junctions without retaining each other's previous reservation")
+
+
+func _car_editing() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(200, 430), Vector2(1100, 430)])
+	_tool(Action.CAR)
+	_stroke([Vector2(500, 443)])
+	var car = _world._cars[0]
+	var before: Dictionary = car.capture_motion()
+	_mouse(true, _screen(car.position))
+	_motion_world(Vector2(750, 300))
+	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_mouse(false, _screen(Vector2(750, 300)))
+	_check(car.capture_motion() == before and _world._dragged_car == null, "Cancelled car drag restores exact lane, motion intent and position")
+	_stroke([car.position, Vector2(750, 443)])
+	_check(car.road == 0 and car.stopped and car.position.distance_to(Vector2(750, 443)) < 0.1, "Dragging car repositions it on free lane and parks it")
+	_world._undo_last_track()
+	_check(car.position == before.position and not car.stopped, "Undo car drag restores original pose and driving intent")
+	_world._redo_last_action()
+	var pose: Vector2 = car.position
+	_tool(Action.ROAD)
+	_mouse(true, _screen(Vector2(300, 200)))
+	_motion_world(Vector2(1000, 200))
+	_world._traffic._process(0.2)
+	_check(car.position == pose, "Drawing preview pauses cars before replacing derived graph")
+	_mouse(false, _screen(Vector2(1000, 200)))
+	_check(car.road == 0 and car.position == pose, "Unrelated new road preserves car lane and position")
+	_tool(Action.ROAD_ERASE)
+	_stroke([car.position])
+	_check(car.road == -1 and car.stopped and car.position == pose, "Erasing road below car parks it in place without teleporting or deleting it")
+	_tool(Action.TRACK)
+	_tap_world(car.position)
+	_check(car.stopped and Main.WorldStore.validate(Main.WorldStore.capture(_world)), "Tapping detached car keeps valid parked save and explains how to return it to road")
+	_world._undo_last_track()
+	_check(car.road == 0 and car.position == pose, "Undo road eraser restores car binding with road")
+	_tool(Action.HAND)
+	var bin: Vector2 = _world._screen_to_world(_world._toolbar._remove.get_global_rect().get_center())
+	_stroke([car.position, car.position + Vector2(0, -80), bin])
+	_check(_world._cars.is_empty(), "Car can be carried to shared trash target")
+	_world._undo_last_track()
+	_check(_world._cars.size() == 1 and car.position == pose, "Undo restores removed car")
+	_world._reset_world()
+	_check(_world._cars.is_empty(), "Reset clears personal cars")
+	_world._undo_last_track()
+	_check(_world._cars.size() == 1 and car.road == 0, "Undo reset restores car and road graph")
+
+
+func _traffic_broadphase() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	var other := Main.RoadCar.new()
+	other.world = _world
+	other.road = 0  # On the road: a car with no road and no lot is detached and not an obstacle.
+	other.position = Vector2(900, 500)
+	_world.add_child(other)
+	_world._cars.append(other)
+	_world._traffic._build_spacing_grid()
+	var equivalent := true
+	for angle in [0.0, PI / 6, PI / 2, PI]:
+		other.rotation = angle
+		for radius in [18.0, 20.99, 21.01, 35.0, 36.99, 37.01, 90.0]:
+			for i in 24:
+				var point: Vector2 = other.position + Vector2.from_angle(TAU * i / 24.0) * radius
+				var heading: float = TAU * i / 17.0
+				var exact: bool = _world._traffic._car_gap(point, heading, other) >= _world._traffic.GAP
+				equivalent = equivalent and _world._traffic._clear_cars(null, point, heading, _world._traffic.GAP, point, heading) == exact
+	_check(equivalent, "Broad-phase car clearance matches exact capsule distances at spacing boundaries and angles")
+	other.turn = {"distance": 0.0}
+	other.turn_curve = Main.RoadCar.curve_from(PackedVector2Array([Vector2(900, 500), Vector2(750, 500), Vector2(650, 500), Vector2(500, 500)]))
+	_world._traffic._index_spacing_car(other)
+	_check(not _world._traffic._clear_cars(null, Vector2(600, 500), 0, 21, Vector2(600, 500), 0), "A distant turning car still reserves the path it will drive through")
+	other.turn = {}
+	other.kind = "bus"
+	other.position = Vector2(-96.1, -0.1)
+	_world._traffic._index_spacing_car(other)
+	var bus_clearance := true
+	for x in [-160.0, -120.0, -96.0, -72.0, -48.0, -0.01, 0.01]:
+		var point := Vector2(x, -0.1)
+		bus_clearance = bus_clearance and _world._traffic._clear_cars(null, point, 0, 21, point, 0) == (_world._traffic._car_gap(point, 0, other) >= 21)
+	_check(bus_clearance and other not in _world._traffic._spacing_grid.get(Vector2i(9, 5), []), "Grid updates moved buses across negative cells and removes their old position")
+	_world._traffic._clear_spacing_grid()
+	_check(not _world._traffic._using_spacing_grid, "Placement and hand movement outside a simulation step use live poses")

@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Quick', 'Full', 'Navigation', 'Railway', 'Cargo', 'Saving', 'UI', 'Play', 'Simulation', 'Story')]
     [string]$Profile = 'Quick',
-    [ValidateSet('world_input', 'building', 'loading', 'station_placement', 'track_connections', 'erasing', 'zoom', 'continuous_erasing', 'world_store', 'advanced_play', 'building_simulation', 'story_simulation', 'view')]
+    [ValidateSet('world_input', 'building', 'loading', 'station_placement', 'track_connections', 'erasing', 'zoom', 'continuous_erasing', 'world_store', 'advanced_play', 'play_world', 'play_roads', 'play_traffic', 'building_simulation', 'story_simulation', 'view')]
     [string[]]$Suite,
     [string]$Godot = $env:GODOT_CONSOLE,
     [ValidateRange(1, 4)]
@@ -15,24 +15,28 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $profiles = [ordered]@{
-    # Start the long suites together so their real timers overlap other work.
+    # Longest suites start first, so the three workers finish close together. The play suites
+    # are one play_* family split by theme; Quick keeps only advanced_play's smoke route.
     Quick = @('world_store', 'advanced_play', 'continuous_erasing', 'building', 'world_input')
-    Full = @('zoom', 'advanced_play', 'world_store', 'track_connections', 'continuous_erasing', 'erasing', 'building', 'station_placement', 'loading', 'world_input', 'view')
+    Full = @('play_traffic', 'play_roads', 'advanced_play', 'play_world', 'view', 'world_store', 'zoom', 'track_connections', 'continuous_erasing', 'erasing', 'building', 'station_placement', 'loading', 'world_input')
     Navigation = @('world_input', 'zoom')
     Railway = @('track_connections', 'erasing', 'continuous_erasing')
     Cargo = @('loading', 'station_placement')
     Saving = @('world_store')
     UI = @('world_input', 'building', 'view')
-    Play = @('advanced_play')
+    Play = @('play_traffic', 'play_roads', 'advanced_play', 'play_world')
     # Exploratory runs may reveal new findings; they are intentionally separate from Full.
     Simulation = @('building_simulation')
     Story = @('story_simulation')
 }
-# Default limits about three times the measured duration (2026-11-28, 3 workers), so
+# Default limits about three times the measured duration (one worker, warm cache), so
 # parallel load does not cause false timeouts. Update them when a suite grows a lot.
 $defaultTimeout = 30
 $suiteTimeouts = @{
-    advanced_play = 180       # full run ~62 s
+    play_traffic = 120        # ~35 s
+    play_roads = 120          # ~33 s
+    advanced_play = 90        # ~23 s
+    play_world = 90           # ~22 s
     'advanced_play:smoke' = 30
     world_store = 60          # ~14-16 s
     view = 60                 # ~16 s
@@ -44,6 +48,48 @@ function Get-SuiteTimeout([string]$name, [bool]$smoke) {
     $key = if ($smoke) { "${name}:smoke" } else { $name }
     if ($suiteTimeouts.ContainsKey($key)) { return $suiteTimeouts[$key] }
     return $defaultTimeout
+}
+# Windows PowerShell 5.1 reads a BOM-less .ps1 with Czech text as ANSI, so tools/*.ps1 keep their
+# UTF-8 BOM on purpose. Only Godot text sources (.gd, .md, .json) are required to be BOM-free.
+function Test-Utf8Bom([string]$path) {
+    $stream = [IO.File]::OpenRead($path)
+    try {
+        return ($stream.Length -ge 3) -and ($stream.ReadByte() -eq 0xEF) -and ($stream.ReadByte() -eq 0xBB) -and ($stream.ReadByte() -eq 0xBF)
+    } finally {
+        $stream.Dispose()
+    }
+}
+# Returns the dest_files entries of the given .import files that do not exist yet.
+function Get-MissingImportCache([string[]]$importPaths, [string]$root) {
+    $missing = [Collections.Generic.List[string]]::new()
+    foreach ($importPath in $importPaths) {
+        $destList = [regex]::Match([IO.File]::ReadAllText($importPath), '(?m)^dest_files=\[(.*?)\]')
+        if (-not $destList.Success) { continue }
+        foreach ($dest in [regex]::Matches($destList.Groups[1].Value, '"res://([^"]+)"')) {
+            $relative = $dest.Groups[1].Value
+            if (-not [IO.File]::Exists([IO.Path]::Combine($root, $relative.Replace('/', '\')))) { $missing.Add($relative) }
+        }
+    }
+    return $missing.ToArray()
+}
+function Write-FailureSummary([string]$name, [string]$text) {
+    # Every captured error line (up to 40 unique), with its "at:" location when Godot prints one.
+    $lines = $text -split "`r?`n"
+    $shown = [Collections.Generic.List[string]]::new()
+    $seen = @{}
+    for ($i = 0; $i -lt $lines.Count -and $seen.Count -lt 40; $i++) {
+        $line = $lines[$i]
+        if ($line -notmatch '^(SCRIPT ERROR:|ERROR:)' -and $line -notmatch '\bFAIL\b') { continue }
+        if ($seen.ContainsKey($line)) { continue }
+        $seen[$line] = $true
+        $shown.Add($line.TrimEnd())
+        if ($i + 1 -lt $lines.Count -and $lines[$i + 1] -match '^\s+at:') { $shown.Add($lines[$i + 1].TrimEnd()) }
+    }
+    Write-Output ('--- {0}: error lines ({1} unique, at most 40 shown) ---' -f $name, $seen.Count)
+    if ($shown.Count -eq 0) { Write-Output '  (no ERROR or FAIL lines captured; see the log tail below)' }
+    $shown | ForEach-Object { Write-Output ('  ' + $_) }
+    Write-Output ('--- {0}: last 25 lines ---' -f $name)
+    $lines | Select-Object -Last 25 | ForEach-Object { Write-Output ('  ' + $_) }
 }
 if ($List) {
     foreach ($entry in $profiles.GetEnumerator()) {
@@ -66,9 +112,13 @@ if (-not $Godot) {
 }
 $Godot = (Get-Command $Godot -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $projectRoot = Split-Path -Parent $PSScriptRoot
-# Fast check for missing Godot metadata that would fail CI's `--import` cleanliness check.
+# One walk over the project, before any engine work. Order matters: the .uid / .import check comes
+# first, so the import below can never hide metadata that was not committed.
 $missingMetadata = [Collections.Generic.List[string]]::new()
+$bomFiles = [Collections.Generic.List[string]]::new()
+$importFiles = [Collections.Generic.List[string]]::new()
 $assetExts = @('.svg', '.png', '.ogg', '.wav', '.ttf', '.otf', '.glb', '.gltf')
+$bomExts = @('.gd', '.md', '.json')
 $scanDirs = [Collections.Generic.Queue[string]]::new()
 $scanDirs.Enqueue($projectRoot)
 while ($scanDirs.Count -gt 0) {
@@ -80,6 +130,10 @@ while ($scanDirs.Count -gt 0) {
         if ($meta -and -not [IO.File]::Exists($meta)) {
             $missingMetadata.Add($meta.Substring($projectRoot.Length + 1).Replace('\', '/'))
         }
+        if ($bomExts -contains $ext -and (Test-Utf8Bom $file)) {
+            $bomFiles.Add($file.Substring($projectRoot.Length + 1).Replace('\', '/'))
+        }
+        if ($ext -eq '.import') { $importFiles.Add($file) }
     }
     foreach ($sub in [IO.Directory]::EnumerateDirectories($dir)) {
         if (-not [IO.Path]::GetFileName($sub).StartsWith('.')) { $scanDirs.Enqueue($sub) }
@@ -91,8 +145,46 @@ if ($missingMetadata.Count -gt 0) {
     Write-Output 'Run Godot headless import and commit the generated files: --headless --path . --import'
     exit 1
 }
+if ($bomFiles.Count -gt 0) {
+    Write-Output ('UTF-8 BOM found in Godot text sources ({0}); save them as UTF-8 without BOM:' -f $bomFiles.Count)
+    $bomFiles | Sort-Object | ForEach-Object { Write-Output ('  ' + $_) }
+    exit 1
+}
 $logDirectory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-tests-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $logDirectory | Out-Null
+# A fresh worktree has no .godot/imported, and an old cache can miss files that a new .import
+# points to. Run the import once when any dest_files entry is missing; a failed import stops here.
+$missingCache = @(Get-MissingImportCache $importFiles $projectRoot)
+if (-not [IO.Directory]::Exists((Join-Path $projectRoot '.godot\imported')) -or $missingCache.Count -gt 0) {
+    Write-Output ('Godot import cache is incomplete ({0} missing); running --import once.' -f $missingCache.Count)
+    $importOut = Join-Path $logDirectory 'import.out'
+    $importErr = Join-Path $logDirectory 'import.err'
+    $importProcess = Start-Process -FilePath $Godot -ArgumentList @('--headless', '--path', ('"{0}"' -f $projectRoot), '--import') -WorkingDirectory $projectRoot -NoNewWindow -PassThru -RedirectStandardOutput $importOut -RedirectStandardError $importErr
+    $null = $importProcess.Handle
+    if (-not $importProcess.WaitForExit(90000)) {
+        Stop-Process -InputObject $importProcess -Force -ErrorAction SilentlyContinue
+        Write-Output 'Godot --import did not finish within 90 seconds and was stopped.'
+        Write-Output ('Logs: ' + $logDirectory)
+        exit 1
+    }
+    $importText = ([IO.File]::ReadAllText($importOut)) + "`n" + ([IO.File]::ReadAllText($importErr))
+    $importErrors = [regex]::Matches($importText, '(?m)^(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.)).*$')
+    if ($importProcess.ExitCode -ne 0 -or $importErrors.Count -gt 0) {
+        Write-Output ('Godot --import failed (exit code {0}, {1} error lines):' -f $importProcess.ExitCode, $importErrors.Count)
+        $importErrors | Select-Object -First 40 | ForEach-Object { Write-Output ('  ' + $_.Value.TrimEnd()) }
+        Write-Output 'Last 25 lines of the import output:'
+        ($importText -split "`r?`n" | Select-Object -Last 25) | ForEach-Object { Write-Output ('  ' + $_) }
+        Write-Output ('Logs: ' + $logDirectory)
+        exit 1
+    }
+    $missingCache = @(Get-MissingImportCache $importFiles $projectRoot)
+    if ($missingCache.Count -gt 0) {
+        Write-Output ('Godot --import finished, but {0} import cache files are still missing, for example:' -f $missingCache.Count)
+        $missingCache | Select-Object -First 10 | ForEach-Object { Write-Output ('  ' + $_) }
+        Write-Output ('Logs: ' + $logDirectory)
+        exit 1
+    }
+}
 $selected = if ($Suite) { @($Suite | Select-Object -Unique) } else { @($profiles[$Profile]) }
 $pending = [Collections.Generic.Queue[string]]::new()
 foreach ($name in $selected) { $pending.Enqueue($name) }
@@ -113,7 +205,7 @@ try {
             $process = Start-Process -FilePath $Godot -ArgumentList $arguments -WorkingDirectory $projectRoot -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
             # Keep the handle: Windows PowerShell otherwise loses ExitCode on a fast exit.
             $null = $process.Handle
-            $null = $running.Add([pscustomobject]@{ Name = $name; Smoke = $smoke; Timeout = (Get-SuiteTimeout $name $smoke); Process = $process; Watch = [Diagnostics.Stopwatch]::StartNew(); Out = $stdout; Err = $stderr })
+            $null = $running.Add([pscustomobject]@{ Name = $name; Smoke = $smoke; Timeout = (Get-SuiteTimeout $name $smoke); Process = $process; Watch = [Diagnostics.Stopwatch]::StartNew(); Out = $stdout; Err = $stderr; Log = $engineLog })
         }
         foreach ($task in $running.ToArray()) {
             $task.Process.Refresh()
@@ -135,8 +227,8 @@ try {
             Write-Output ('[{0}] {1,-22} {2,3} checks {3,5:N2}s' -f $(if ($passed) { 'PASS' } else { 'FAIL' }), $label, $checks, $elapsed)
             if (-not $passed) {
                 if ($timedOut) { Write-Output ('Timed out after {0} seconds. If the suite only grew slower, raise its limit in $suiteTimeouts or pass -TimeoutSeconds.' -f $task.Timeout) }
-                Write-Output ('Exit code: {0}; script errors: {1}' -f $task.Process.ExitCode, $scriptError)
-                Write-Output (($text -split "`n" | Select-Object -Last 60) -join "`n")
+                Write-Output ('Exit code: {0}; script errors: {1}; log: {2}' -f $task.Process.ExitCode, $scriptError, $task.Log)
+                if (-not $timedOut) { Write-FailureSummary $label $text }
             }
             $running.Remove($task)
             $task.Process.Dispose()
