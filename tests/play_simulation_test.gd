@@ -124,7 +124,7 @@ func _run_seed(seed_value: int) -> void:
 	_seed = seed_value
 	seed(seed_value)  # The game's few random draws come from Godot's global generator.
 	if is_instance_valid(_world): await _release(_world)
-	_world = await Support.fresh_world(self, null, true, true)
+	_world = await _fresh_world()
 	if _profile == PROFILE_GENERATED:
 		# The same reset path as the player's Generate button, with deterministic global RNG.
 		seed(seed_value)
@@ -796,7 +796,7 @@ func _save_reload() -> Array:
 		return [_bad("world_document", "The saved document does not pass save-format validation", false)]
 	var previous = _world
 	var saved_aids: Dictionary = _aids_state()
-	_world = await Support.fresh_world(self, null, true, true)
+	_world = await _fresh_world()
 	await _release(previous)
 	Main.WorldStore.restore(_world, document)
 	# Calendar month and toolbar aids are not part of world.json: restore them so replays stay deterministic.
@@ -889,27 +889,21 @@ func _simulate(seconds: float) -> void:
 
 
 func _pause_engine() -> void:
-	_world.set_process(false)
-	_world._traffic.set_process(false)
-	_world._helpers.set_process(false)
-	_world._walks.set_process(false)
-	_world._takers.set_process(false)
-	_world._invitations.set_process(false)
-	for train in _world._trains: if is_instance_valid(train): train.set_process(false)
-	for boat in _world._boats: if is_instance_valid(boat): boat.set_process(false)
-	for feature in _world._features: if is_instance_valid(feature): feature.set_process(false)
+	Gesture.hold_simulation(_world, true)
 
 
 func _resume_engine() -> void:
-	_world.set_process(true)
-	_world._traffic.set_process(true)
-	_world._helpers.set_process(true)
-	_world._walks.set_process(true)
-	_world._takers.set_process(true)
-	_world._invitations.set_process(true)
-	for train in _world._trains: if is_instance_valid(train): train.set_process(true)
-	for boat in _world._boats: if is_instance_valid(boat): boat.set_process(true)
-	for feature in _world._features: if is_instance_valid(feature): feature.set_process(true)
+	Gesture.hold_simulation(_world, false)
+
+
+## A new empty world for a seed or a reload. Its layout frames run with the engine time standing still: the empty
+## world's clocks (wishes, parking, traffic, invitations) keep running in them and would otherwise start the run
+## with as much wall time as the frames took, which a replay on a busier or calmer CPU does not repeat.
+func _fresh_world():
+	Engine.time_scale = 0.0
+	var world = await Support.fresh_world(self, null, true, true)
+	Engine.time_scale = 1.0
+	return world
 
 
 func _release(world) -> void:
@@ -918,11 +912,12 @@ func _release(world) -> void:
 	for player in world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 		player.stream = null
-	await create_timer(0.1).timeout
+	# The waits take wall time while the next world already lives; its clocks must not run with them.
+	await Gesture.frozen_wait(self, 0.1)
 	world.queue_free()
 	await Gesture.idle(self)
 	# The dummy audio driver still releases playback instances asynchronously.
-	await create_timer(0.25).timeout
+	await Gesture.frozen_wait(self, 0.25)
 
 
 func _living_poses() -> Dictionary:
@@ -1257,6 +1252,8 @@ func _verify_harness() -> void:
 	await _verify_figures_and_walks()
 	_verify_stopped_car_reach()
 	await _verify_aids_by_taps()
+	await _verify_view_wait()
+	await _verify_reload_clocks()
 	await _verify_village()
 
 
@@ -1346,6 +1343,39 @@ func _verify_aids_by_taps() -> void:
 	_expect(_aid_key() == "grid=1,magnet=0,sidewalk=2", "A second real tap on the magnet turns it off again", [{"code": _aid_key(), "detail": "expected grid=1,magnet=0,sidewalk=2"}])
 	await Gesture.aids(self, _world, Action.ROAD, {"grid": false, "sidewalk": 0})
 	_expect(_aid_key() == "grid=0,magnet=0,sidewalk=0", "Real taps clear the grid and the sidewalk aid", [{"code": _aid_key(), "detail": "expected grid=0,magnet=0,sidewalk=0"}])
+
+
+## The 3D view is built in time slices, so its preparation takes as many frames as the CPU needs (8 to 11 were
+## seen for one village). The 2D world must not feel them: figures that are ready to set off, one per engine frame,
+## are still waiting when the preparation ends, and only the settling frame after it sends one off.
+func _verify_view_wait() -> void:
+	var walks = _world._walks
+	var ready: Array = []
+	for item in _world._cargo:
+		if not is_instance_valid(item) or not Watch.figure(item): continue
+		if walks._can_start(item): ready.append(item)
+	if ready.size() < 3:
+		_expect(false, "The view self-test needs three figures that can set off (%d)" % ready.size())
+		return
+	for item in ready:
+		walks._waiting[item.get_instance_id()] = 99.0
+		walks._retry.erase(item.get_instance_id())
+	walks._ready_to_walk = ready.duplicate()
+	var frames: int = await Gesture.view(self, _world, Action.VIEW_3D)
+	var gone: int = ready.filter(func(item): return item not in walks._ready_to_walk).size()
+	_expect(_world.in_3d() and frames >= 2 and gone == 1, "The 3D preparation (%d frames) sent off %d of the waiting figures, not only the one of its settling frame" % [frames, gone])
+	await Gesture.view(self, _world, Action.VIEW_MAP)
+	_expect(not _world.in_3d(), "The map button returns from the 3D view in the self-test")
+	walks._ready_to_walk.clear()
+
+
+## A save and reload replaces the world while the dummy audio driver releases the old one. Those waits take wall time;
+## the restored world must start its clocks (not part of world.json) from zero, not from that time.
+func _verify_reload_clocks() -> void:
+	var issues: Array = await _save_reload()
+	_expect(issues.is_empty(), "A save and reload in the self-test keeps the world", issues)
+	var clocks := {"wishes": _world._wish_clock, "parking": _world._parking._clock, "traffic": _world._traffic._sim_time, "takers": _world._takers._clock, "invitations": _world._invitations._clock}
+	_expect(clocks.values().all(func(value): return is_zero_approx(value)), "The restored world's clocks ran with the wall time of the reload: %s" % str(clocks))
 
 
 ## The Village fixture passes the structural audit and the live checks, and its footbridge and station stand.

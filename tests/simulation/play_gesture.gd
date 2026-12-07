@@ -154,19 +154,49 @@ static func screen_tap(tree: SceneTree, point: Vector2, touch: bool) -> void:
 		tree.root.push_input(event, true)
 
 
+## Stops or restarts the engine's own calls of the 2D simulation, which the harness then steps itself
+## (`_simulate`) or holds still while it waits for something else.
+static func hold_simulation(world, held: bool) -> void:
+	var processing := not held
+	world.set_process(processing)
+	world._traffic.set_process(processing)
+	world._helpers.set_process(processing)
+	world._walks.set_process(processing)
+	world._takers.set_process(processing)
+	world._invitations.set_process(processing)
+	for train in world._trains: if is_instance_valid(train): train.set_process(processing)
+	for boat in world._boats: if is_instance_valid(boat): boat.set_process(processing)
+	for feature in world._features: if is_instance_valid(feature): feature.set_process(processing)
+
+
+## A wait of real seconds (the dummy audio driver releasing a world) in which the engine time stands still:
+## the frames it takes follow the wall clock, and the clocks of a live world (wishes, parking, traffic)
+## would otherwise carry that time into the run.
+static func frozen_wait(tree: SceneTree, seconds: float) -> void:
+	Engine.time_scale = 0.0
+	await tree.create_timer(seconds, true, false, true).timeout
+	Engine.time_scale = 1.0
+
+
 ## The 3D view and the map: the view buttons are plain taps. Building the 3D view takes frames (the map stays
 ## until then, as the notice shows), so the tap waits for the preparation to end, up to a limit of frames.
-static func view(tree: SceneTree, world, action: int, touch := false) -> void:
+## The preparation runs as in the game, in time slices (`world_view.slice_usec`), so the number of frames
+## follows the CPU load. The 2D world must not feel them: the engine time stands still and its simulation
+## is held, as during `_simulate`, so per-frame work such as one waiting figure setting off per frame does
+## not depend on that number. Returns the frames the preparation took.
+static func view(tree: SceneTree, world, action: int, touch := false) -> int:
 	await button(tree, world, action, touch)
-	# The engine time stands still while the view is built: the vehicles would otherwise move with the wall clock.
 	var frames := 0
 	Engine.time_scale = 0.0
+	hold_simulation(world, true)
 	while world.view_mode != null and world.view_mode.preparing and frames < VIEW_FRAMES_LIMIT:
 		await tree.process_frame
 		frames += 1
+	hold_simulation(world, false)
 	Engine.time_scale = 1.0
 	await idle(tree)
 	Support.settle_animations(tree)
+	return frames
 
 
 static func tap(tree: SceneTree, world, point: Vector2, touch := false) -> void:
