@@ -1,6 +1,6 @@
 # Architektura Vláčků
 
-Mapa pro orientaci lidí i agentů. Udržuje se ručně: commit, který mění hranice subsystémů, přidává významný modul nebo zvyšuje `world_store.VERSION`, aktualizuje tento soubor ve stejném commitu. Nevyžaduje generátor ani CI kontrolu. Stav čtení a známé odchylky: [work/world-state.md](work/world-state.md). Audit: [work/maintenance-audit.md](work/maintenance-audit.md) (sekce 3–4).
+Mapa pro orientaci lidí i agentů. Udržuje se ručně: commit, který mění hranice subsystémů, přidává významný modul nebo zvyšuje `world_store.VERSION`, aktualizuje tento soubor ve stejném commitu. Nevyžaduje generátor ani CI kontrolu. Stav čtení a známé odchylky: [work/world-state.md](work/world-state.md). Audit a závěrečné vyhodnocení údržby: [work/maintenance-audit.md](work/maintenance-audit.md), [work/maintenance-v.md](work/maintenance-v.md).
 
 ## Vlastnictví dat
 
@@ -15,7 +15,7 @@ Mapa pro orientaci lidí i agentů. Udržuje se ručně: commit, který mění h
 
 | Subsystém | Vstupní soubory | Kontrakty a hranice | Testovací profily |
 |---|---|---|---|
-| Stav světa a koordinace | `main.gd`, `world_state.gd`, `feature_kinds.gd` | `WorldState` vlastní data; `Main` koordinuje editace a poskytuje `is_editing()` a `is_pointer_busy()`. Dluh: 1 052 přímých přístupů `world._*` ve 47 souborech (dříve 1 114; privátní přesahy mezi subsystémy klesly 90 → 6) | `Full`, `Play` |
+| Stav světa a koordinace | `main.gd`, `world_state.gd`, `feature_kinds.gd` | `WorldState` vlastní data; `Main` koordinuje editace a poskytuje `is_editing()` a `is_pointer_busy()`. Dluh: 1 054 přímých přístupů `world._*` ve 47 souborech (dříve 1 114; privátní přesahy mezi subsystémy klesly 90 → 6) | `Full`, `Play` |
 | Vstup, stavění, náhledy, pomůcky | `main.gd` (vstup, stavění), `building_aids.gd`, `road_sidewalks.gd` | Gesta a náhledy žijí v `Main`; `Toolbar` vystavuje veřejné layout dotazy (`ui_scale()`, `panel_node()`, `zoom_control()`, `music_controls()`, horní ovládací prvky); UI/overlay skripty typují `world: Node2D` | `UI`, `Quick`, `Full` |
 | Geometrie: koleje, silnice, chodníky, mosty, přejezdy | `track_connections.gd`, `track_erasing.gd`, `track_repair.gd`, `rail_junction.gd`, `rail_network.gd`, `roads.gd`, `road_network.gd`, `road_geometry.gd`, `walkways.gd`, `walkway_crossings.gd`, `bridge_profile.gd` | Čistá geometrie a grafy (`Roads.rail_crossings`, `Walkways.pedestrian_crossings`). Veřejné dotazy indexů: `Roads.rail_index()` / `configure_bridge_rails()` / `crossing_snap()`, `Landscape.near_rail()`, `Walkways.path_length()`. Mřížkové průchody mají různé kontrakty rohů: neslučovat naslepo | `Railway`, `Quick`, `Full` |
 | Simulace: vlaky, auta, lodě, postavičky | `train.gd`, `road_traffic.gd`, `road_car.gd`, `boat.gd`, `cargo.gd`, `figure_walks.gd`, `produce_takers.gd` | **Sdílená pravidla: vždy delegovat.** `road_traffic.gd` (2 487 řádků; cílené refaktoringy jen při konkrétních změnách či prokázaném problému, ne plošné dělení) je nejrizikovější; mezi-modulové dotazy dopravy (`capsule_gap`, `blocks`, `bind_car`, `on_crossing` aj.) a `StationHelpers.free_spot()` jsou veřejné. Sdílené měřítko (`world_scale.gd`) a geometrie brázdy (`boat_wake.gd`) bez závislosti na `view3d/` (0 preload cyklů v `scripts/` i `tests/`, v testech rozpojeno přes `tests/boat_test_support.gd`) | `Cargo`, `Play`, `Full`, `Simulation`, `Story` |
