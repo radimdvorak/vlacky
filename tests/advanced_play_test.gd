@@ -1,5 +1,6 @@
 extends SceneTree
 const Main := preload("res://scripts/main.gd")
+const UploadProbe := preload("res://tools/upload_probe.gd")
 const Support := preload("res://tests/test_support.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 const MusicCatalog := preload("res://scripts/music_catalog.gd")
@@ -64,7 +65,7 @@ func _run() -> void:
 	var scenarios := [_shared_world_state, _directional_driving, _multiple_stations, _station_departure_modes,
 		_station_sizes, _consists_and_people, _characters_and_menu, _landscape_painting,
 		_landscape_clearance_index, _streams_and_bridges, _manual_road_bridges, _generated_world, _lake_building, _roads_and_junctions, _road_crossings, _road_protection,
-		_personal_cars, _buses_and_stops, _bus_terminals, _gardens, _boats, _playgrounds, _house_doors, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields, _pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _walkways, _walkway_anchors, _walkway_geometry, _walkway_graph_regressions, _walkway_limits, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips, _transit_journeys, _walking_figures, _play_waits_for_footpath_home, _walking_arrival_safety, _undo_home_link, _walk_saved,_produce_takers, _platform_to_garden, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking, _tangent_loop_junction_traffic, _corner_dead_end_traffic, _world_upload, _bus_traffic, _car_traffic, _slow_frame_traffic, _traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _parallel_road_traffic, _car_route_choices, _car_editing, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions, _crossing_cache_regressions, _building_under_vehicles, _hand_mode, _selection_timeout, _hand_carry_camera,
+		_personal_cars, _buses_and_stops, _bus_terminals, _gardens, _boats, _playgrounds, _house_doors, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields, _pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _walkways, _walkway_anchors, _walkway_geometry, _walkway_graph_regressions, _walkway_limits, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips, _transit_journeys, _walking_figures, _play_waits_for_footpath_home, _walking_arrival_safety, _undo_home_link, _walk_saved,_produce_takers, _platform_to_garden, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking, _tangent_loop_junction_traffic, _corner_dead_end_traffic, _world_upload, _upload_probe, _upload_probe_profile, _bus_traffic, _car_traffic, _slow_frame_traffic, _traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _parallel_road_traffic, _car_route_choices, _car_editing, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions, _crossing_cache_regressions, _building_under_vehicles, _hand_mode, _selection_timeout, _hand_carry_camera,
 		_traffic_broadphase, _sound_and_music, _music_catalog, _seasonal_music, _music_playlists, _music_transitions, _music_loader, _music_widget, _audio_settings_panel, _audio_panel_narrow, _menu_touch_scroll, _environment_and_appearance, _structures_and_houses,
 		_rotating_houses, _rock_clusters, _tunnel_resize_input, _train_in_hand, _train_transfer_safety, _train_capacity, _switch_motion_refresh, _short_network_approach,
 		_pause_play, _switch_join_undo, _branch_network, _living_world, _traffic_regressions, _world_reset]
@@ -80,7 +81,7 @@ func _run() -> void:
 	if "--limits-only" in OS.get_cmdline_user_args(): scenarios = [_walkway_limits, _walkway_crossing_budgets]
 	if "--streams-only" in OS.get_cmdline_user_args(): scenarios = [_streams_and_bridges]
 	if "--terminal-only" in OS.get_cmdline_user_args(): scenarios = [_bus_terminals]
-	if "--upload-only" in OS.get_cmdline_user_args(): scenarios = [_world_upload]
+	if "--upload-only" in OS.get_cmdline_user_args(): scenarios = [_world_upload, _upload_probe, _upload_probe_profile]
 	if "--playground-only" in OS.get_cmdline_user_args(): scenarios = [_playgrounds]
 	if "--house-doors-only" in OS.get_cmdline_user_args(): scenarios = [_house_doors]
 	if "--garden-only" in OS.get_cmdline_user_args(): scenarios = [_gardens]
@@ -3002,6 +3003,157 @@ func _world_upload() -> void:
 	_world.parent_gate_msec = 0
 	_control_tap(Action.UPLOAD, true)
 	_check(requested[0] == 1, "A held parent button acts")
+
+
+## The probe tool (tools/upload_probe.gd) keeps its uploader in its own folders. These checks use a mock
+## transport and folders the probe makes itself; the real game's user:// profile is never read or written here.
+func _upload_probe() -> void:
+	var folder := UploadProbe.make_probe_folder()
+	_check(UploadProbe.is_probe_folder(folder) and DirAccess.dir_exists_absolute(folder), "The probe gets its own folder outside user://")
+	var isolated := UploadProbe.build_isolated_uploader(folder)
+	_check(isolated != null and not isolated.is_inside_tree() and isolated.config_path == folder.path_join("upload.cfg") and isolated.queue_directory == folder.path_join("upload_queue")
+		and isolated.legacy_credentials_path == folder.path_join("legacy_upload.json") and not isolated.use_environment, "Before entering the tree the uploader points only at the probe folder")
+	var game_defaults := [Main.WorldUploader.CONFIG_FILE, Main.WorldUploader.QUEUE_DIRECTORY, Main.WorldUploader.LEGACY_CREDENTIALS]
+	_check(isolated != null and [isolated.config_path, isolated.queue_directory, isolated.legacy_credentials_path].all(func(path: String) -> bool: return not path.begins_with("user://") and not game_defaults.has(path)), "No uploader path is a user:// default of the game")
+	if isolated != null: isolated.free()
+	var base := UploadProbe.normalize_folder(folder)
+	var game_root := UploadProbe.normalize_folder(ProjectSettings.globalize_path("user://"))
+	var code_root := UploadProbe.normalize_folder(ProjectSettings.globalize_path("res://"))
+	_check(UploadProbe.is_probe_folder(base + "/") and UploadProbe.is_probe_folder(base.replace("/", "\\")), "A trailing separator or backslashes name the same probe folder")
+	_check(not UploadProbe.is_probe_folder("vlacky-upload-probe-rel") and not UploadProbe.is_probe_folder("user://vlacky-upload-probe-x") and not UploadProbe.is_probe_folder("res://vlacky-upload-probe-x") and not UploadProbe.is_probe_folder(""), "Relative and Godot virtual paths are refused")
+	_check(not UploadProbe.is_probe_folder(base + "/../vlacky-upload-probe-x") and not UploadProbe.is_probe_folder(base + "/./vlacky-upload-probe-x") and not UploadProbe.is_probe_folder(base + "/x/../../vlacky-upload-probe-x"), "Paths with . or .. segments are refused")
+	_check(not UploadProbe.is_probe_folder(game_root.path_join("vlacky-upload-probe-x")) and not UploadProbe.is_probe_folder(game_root.to_upper().path_join("vlacky-upload-probe-x")) and not UploadProbe.is_probe_folder(code_root.path_join("vlacky-upload-probe-x")), "Folders inside the game's user:// or res:// are refused, whatever the case")
+	_check(UploadProbe.is_probe_folder(game_root + "2/vlacky-upload-probe-x"), "A sibling folder with a similar name is not refused")
+	# A junction inside a probe folder is removed as a link: its target and the files in it survive.
+	var outside := DirAccess.create_temp("vlacky-upload-test-outside", true).get_current_dir()
+	_write_text(outside.path_join("keep.txt"), "KEEP")
+	if OS.get_name() == "Windows":
+		var link := folder.path_join("linked")
+		var output: Array = []
+		var linked := OS.execute("cmd", PackedStringArray(["/c", "mklink", "/J", link.replace("/", "\\"), outside.replace("/", "\\")]), output, true) == 0 and DirAccess.dir_exists_absolute(link)
+		_check(linked and UploadProbe.remove_probe_folder(folder) and not DirAccess.dir_exists_absolute(folder) and FileAccess.get_file_as_string(outside.path_join("keep.txt")) == "KEEP", "Removal deletes a junction as a link and leaves its target untouched")
+	else:
+		UploadProbe.remove_probe_folder(folder)
+	_remove_test_folder(outside)
+	# Mock runs: every probe run stays in its own folder; the mock always sees the folder of the newest probe.
+	var probes: Array = []
+	var sent: Array = []
+	var queued_at_send: Array = []
+	var queued_text: Array = []
+	var mock := func(url: String, headers: PackedStringArray, body: String, gate: Callable) -> Dictionary:
+		if gate.call(func() -> Error: return OK) == ERR_UNAVAILABLE: return {"status": Main.WorldUploader.STATUS_CANCELLED}
+		var queue: String = probes.back().run_folder.path_join("upload_queue")
+		sent.append([url, headers, body])
+		queued_at_send.append(DirAccess.get_files_at(queue).size())
+		var name := ""
+		for header in headers:
+			if header.begins_with("X-Vlacky-Name: "): name = header.trim_prefix("X-Vlacky-Name: ")
+		queued_text.append(FileAccess.get_file_as_string(queue.path_join(name)))
+		return {"status": 201, "retry_after": 0}
+	var probe := UploadProbe.new()
+	probes.append(probe)
+	probe.transport = mock
+	var results: Array = []
+	probe.finished.connect(func(ok: bool) -> void: results.append(ok))
+	root.add_child(probe)
+	var frames := 0
+	while results.is_empty() and frames < 1200:
+		await process_frame
+		frames += 1
+	var run_folder: String = probe.run_folder
+	probe.queue_free()
+	await process_frame
+	var headers := PackedStringArray(sent[0][1]) if sent.size() == 1 else PackedStringArray()
+	_check(results == [true] and sent.size() == 1 and headers.has("X-Vlacky-Device: 00000000000000fe") and queued_at_send == [1],
+		"The probe sends its test world once, from its own folder, under its fixed device id")
+	_check(sent.size() == 1 and sent[0][2] == queued_text[0] and not str(sent[0][2]).is_empty(), "The body sent is the very file the probe queued in its own folder")
+	_check(UploadProbe.is_probe_folder(run_folder) and not DirAccess.dir_exists_absolute(run_folder), "The probe removes its own folder after the run")
+	# Without an address the probe reports a failure and sends nothing.
+	var sends_before := sent.size()
+	var unavailable := UploadProbe.new()
+	probes.append(unavailable)
+	unavailable.transport = mock
+	unavailable.settings_path = folder.path_join("missing-settings.json")
+	var unavailable_results: Array = []
+	unavailable.finished.connect(func(ok: bool) -> void: unavailable_results.append(ok))
+	root.add_child(unavailable)
+	var unavailable_folder: String = unavailable.run_folder
+	root.remove_child(unavailable)
+	unavailable.free()
+	_check(unavailable_results == [false] and sent.size() == sends_before and not DirAccess.dir_exists_absolute(unavailable_folder), "A probe without a server address reports failure, sends nothing and cleans up")
+	# Freeing the probe before its run ends stops the uploader and removes its folder.
+	var early := UploadProbe.new()
+	probes.append(early)
+	early.transport = mock
+	root.add_child(early)
+	var early_folder: String = early.run_folder
+	var early_existed := DirAccess.dir_exists_absolute(early_folder)
+	root.remove_child(early)
+	early.free()
+	_check(early_existed and not DirAccess.dir_exists_absolute(early_folder) and UploadProbe.is_probe_folder(early_folder), "Freeing the probe mid-run removes its own folder")
+	UploadProbe.remove_probe_folder(folder)
+
+
+## The probe run in its own Godot process, whose user:// is a throwaway folder holding fake game upload files.
+## The child is a copy of the probe with the bundled settings; the real user:// profile is never opened.
+func _upload_probe_profile() -> void:
+	var profile_name := "vlacky-upload-test-profile-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	var profile := OS.get_data_dir().path_join(profile_name)
+	var project := DirAccess.create_temp("vlacky-upload-test-project", true).get_current_dir()
+	_write_text(project.path_join("project.godot"), "config_version=5\n\n[application]\n\nconfig/name=\"VlackyUploadProbeTest\"\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name=\"%s\"\n" % profile_name)
+	for path in ["res://tools/upload_probe.gd", "res://scripts/world_uploader.gd", "res://scripts/world_crypto.gd", "res://diagnostics/upload.json", "res://diagnostics/worlds-public.pem", "res://tests/upload_probe_child.gd"]:
+		_write_text(project.path_join(path.trim_prefix("res://")), FileAccess.get_file_as_string(path))
+	var rsa := Crypto.new().generate_rsa(2048)
+	var key := CryptoKey.new()
+	key.load_from_string(rsa.save_to_string(true), true)
+	var sealed: Dictionary = load("res://scripts/world_crypto.gd").seal(JSON.stringify({"app_version": "fake", "world": {"tracks": [{"note": "FAKE-GAME-WORLD"}]}}), key)
+	_write_text(profile.path_join("upload.cfg"), "[upload]\n\nenabled=true\ndevice=\"00000000000000aa\"\nlast_hash=\"fake\"\n")
+	_write_text(profile.path_join("upload.json"), JSON.stringify({"token": "FAKE-GAME-TOKEN"}))
+	_write_text(profile.path_join("world.json"), JSON.stringify({"tracks": [{"note": "FAKE-GAME-SAVE"}]}))
+	_write_text(profile.path_join("upload_queue/0000000001-reset-aaaaaa.json"), JSON.stringify(sealed))
+	var before := _folder_digests(profile)
+	var output: Array = []
+	var exit_code := OS.execute(OS.get_executable_path(), PackedStringArray(["--headless", "--path", project, "--log-file", project.path_join("child.log"), "--script", "res://tests/upload_probe_child.gd"]), output, true)
+	var text := ""
+	for line in output: text += str(line)
+	var match := RegEx.create_from_string("PROFILE_CHILD user_dir=(\\S+) ok=(true|false) sent=(\\d+) game_files=(\\d+) game_bodies_sent=(\\d+)").search(text)
+	_check(exit_code == 0 and match != null, "The probe child process runs to the end")
+	if match != null:
+		_check(UploadProbe.normalize_folder(match.get_string(1)).to_lower() == UploadProbe.normalize_folder(profile).to_lower(), "The child really runs with the throwaway profile")
+		_check(match.get_string(2) == "true" and match.get_string(3) == "1" and match.get_string(5) == "0", "The probe sends only its own world; no fake game queue file is sent")
+	_check(_folder_digests(profile) == before, "The fake game profile keeps every file unchanged")
+	_remove_test_folder(profile)
+	_remove_test_folder(project)
+
+
+## Hashes of every file under path (or of path itself when it is a file); empty when nothing is there.
+func _folder_digests(path: String) -> Dictionary:
+	var digests := {}
+	if FileAccess.file_exists(path):
+		digests[path] = FileAccess.get_sha256(path)
+		return digests
+	var dir := DirAccess.open(path)
+	if dir == null: return digests
+	for sub in dir.get_directories(): digests.merge(_folder_digests(path.path_join(sub)))
+	for file in dir.get_files(): digests[path.path_join(file)] = FileAccess.get_sha256(path.path_join(file))
+	return digests
+
+
+func _write_text(path: String, text: String) -> void:
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+
+
+func _remove_test_folder(path: String) -> void:
+	var dir := DirAccess.open(path)
+	if dir == null: return
+	for sub in dir.get_directories():
+		if dir.is_link(sub): DirAccess.remove_absolute(path.path_join(sub))
+		else: _remove_test_folder(path.path_join(sub))
+	for file in dir.get_files(): DirAccess.remove_absolute(path.path_join(file))
+	DirAccess.remove_absolute(path)
 
 
 func _vehicle_turning() -> void:
