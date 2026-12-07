@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Autobus už nezajede do krátké slepé odbočky, ve které by se neotočil, a nezasekne se tam se zádí v křižovatce spolu s čekajícím autem.
+
 ## [0.30.0] – 2026-12-06
 
 Mřížka s úhly 45° pro šikmé ulice i stavby a vkládání přechodů jedním ťuknutím.

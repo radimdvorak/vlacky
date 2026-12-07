@@ -791,6 +791,30 @@ func _release_distance(car: Node2D, node: int) -> float:
 	return _approach_reach(_trim(car.edge, node))
 
 
+## The exits a vehicle may draw at `node`: every port but the way back, without
+## a dead-end stub too short to hold its body clear of the junction at the place
+## where it turns round. A bus parked there with its tail in the junction swings
+## that tail into the car waiting at the next arm while the car waits for the
+## tail to clear: neither can move. Stubs ending in a bus terminal stay open, and
+## when every exit is such a stub the vehicle keeps them all.
+func _exit_ports(car: Node2D, node: int) -> Array:
+	var network = world._roads.network
+	var ports: Array = network.nodes[node].ports.filter(func(port): return port.edge != car.edge or port.direction != -car.direction)
+	var roomy: Array = ports.filter(func(port): return _stub_holds(car, port, node))
+	return roomy if not roomy.is_empty() else ports
+
+
+## Whether entering through `port` of `node` leads anywhere but a dead end where
+## the vehicle's tail would still reach past the junction trim while it turns round.
+func _stub_holds(car: Node2D, port: Dictionary, node: int) -> bool:
+	var network = world._roads.network
+	var edge: Dictionary = network.edges[port.edge]
+	var far: int = edge.to if port.direction > 0 else edge.from
+	if far == node or network.nodes[far].ports.size() != 1: return true
+	if edge.length - _trim(port.edge, far) - car.body_half_length() >= _trim(port.edge, node): return true
+	return terminal_for(edge.road, port.direction) != null
+
+
 func _plan(car: Node2D, node: int, trim: float, exit_index := -1, bend_scale := 1.0) -> Dictionary:
 	var network = world._roads.network
 	var terminal = terminal_for(car.road, car.direction)
@@ -800,7 +824,7 @@ func _plan(car: Node2D, node: int, trim: float, exit_index := -1, bend_scale := 
 		var result: Dictionary = terminal.manoeuvre(approach.position, depart.position)
 		result.merge({"road": car.road, "offset": car.offset + (network.edges[car.edge].length - trim - car.progress) * car.direction, "direction": -car.direction, "angle": depart.direction.angle()})
 		return result
-	var ports: Array = network.nodes[node].ports.filter(func(port): return port.edge != car.edge or port.direction != -car.direction)
+	var ports: Array = _exit_ports(car, node)
 	if ports.is_empty(): ports = [{"edge": car.edge, "direction": -car.direction}]
 	# One equally likely draw per junction, stable while waiting. The saved
 	# seed keeps undo/reload reproducible; each new car starts independently.
@@ -1204,7 +1228,7 @@ func _free_exit(car: Node2D) -> void:
 		var sign = _sign_at(node)
 		if sign != null and not sign.keys.has(car.edge * 2 + (1 if car.direction > 0 else 0)) and not _blocks_plan(owner, car):
 			if (sign.stop and not car.stop_done) or _right_of_way(car, node) == 1: return
-	var ports: Array = network.nodes[node].ports.filter(func(port): return port.edge != car.edge or port.direction != -car.direction)
+	var ports: Array = _exit_ports(car, node)
 	for i in ports.size():
 		for bend_scale in [1.0, 0.5]:
 			# A driver already deep inside a restored junction may need a tighter
@@ -1605,17 +1629,10 @@ func _exit_arm(car: Node2D, node: int) -> int:
 		for i in ports.size():
 			if ports[i].edge * 2 + (1 if ports[i].direction < 0 else 0) == car.plan.exit: return i
 		return -1
-	var count := 0
-	for port in ports:
-		if port.edge != car.edge or port.direction != -car.direction: count += 1
-	if count == 0: return -1
+	var exits := _exit_ports(car, node)
+	if exits.is_empty(): return -1
 	_exit_draw.seed = car.choice
-	var pick := _exit_draw.randi_range(0, count - 1)
-	for i in ports.size():
-		if ports[i].edge == car.edge and ports[i].direction == -car.direction: continue
-		if pick == 0: return i
-		pick -= 1
-	return -1
+	return ports.find(exits[_exit_draw.randi_range(0, exits.size() - 1)])
 
 
 ## The same answer at a junction with signs. On the main road nobody gives way,

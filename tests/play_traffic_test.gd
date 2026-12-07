@@ -9,7 +9,7 @@ func _run() -> void:
 		_personal_cars, _buses_and_stops, _bus_terminals, _boats, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads,
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
 		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
-		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _bus_traffic, _car_traffic, _slow_frame_traffic,
+		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _bus_traffic, _car_traffic, _slow_frame_traffic,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase
 	]
@@ -558,6 +558,49 @@ func _corner_dead_end_traffic() -> void:
 	_check(longest_wait < 20.0, "No car waits long at an L-shaped corner with a blind arm (longest wait %.1f s)" % longest_wait)
 	_check(least_travelled > 150.0, "Every car keeps moving at the L-shaped corner (least %.0f px in 40 s)" % least_travelled)
 	_check(bus_on_street, "The bus turns out of the blind arm onto the street past the corner")
+
+
+## Village seed 101 (`car_stalled`): a bus turned into a dead-end stub shorter than
+## itself and kept its tail in the junction. Turning round, it swung that tail at the
+## car waiting on the next arm, and the car waited for the tail to clear. A bus now
+## leaves such a stub out of its exits; a car, short enough to turn round clear of
+## the junction, still drives into it.
+func _short_stub_bus_deadlock() -> void:
+	var network
+	var stub := -1
+	var junction := -1
+	var bus_entered := false
+	var car_entered := false
+	for choice in range(1, 7):
+		await _fresh()
+		_world._traffic.set_process(false)
+		_world._roads.replace([PackedVector2Array([Vector2(120, 480), Vector2(1080, 480)]), PackedVector2Array([Vector2(480, 437), Vector2(480, 600)])])
+		_world._traffic.adopt_network()
+		network = _world._roads.network
+		stub = -1
+		for e in network.edges.size():
+			var edge: Dictionary = network.edges[e]
+			for end in [edge.from, edge.to]:
+				if network.nodes[end].ports.size() == 1 and network.nodes[end].position.y < 440: stub = e
+		for n in network.nodes.size():
+			if network.nodes[n].ports.size() == 4: junction = n
+		if stub < 0 or junction < 0 or network.edges[stub].length > 50.0:
+			_check(false, "Crossing with a short dead-end stub is built (stub %d, junction %d)" % [stub, junction])
+			return
+		var bus := _junction_car(0, 250.0, 1, "bus", choice)
+		var car := _junction_car(0, 600.0, -1, "car", choice)
+		bus.stopped = false
+		car.stopped = false
+		_world._traffic.adopt_network()
+		var longest_wait := 0.0
+		for i in 40 * 60:
+			_world._traffic.step(1.0 / 60.0)
+			for vehicle in [bus, car]: longest_wait = maxf(longest_wait, vehicle.wait_seconds)
+			bus_entered = bus_entered or bus.edge == stub
+			car_entered = car_entered or car.edge == stub
+		_check(longest_wait < 20.0, "Bus and car never stand locked at a junction with a stub shorter than the bus (choice %d, longest wait %.1f s)" % [choice, longest_wait])
+	_check(not bus_entered, "A bus never turns into a dead-end stub too short to turn round in clear of the junction")
+	_check(car_entered, "A car still turns into the short stub and back out of it")
 
 
 ## A closed circle of `sides` straight pieces, starting and ending at its bottom point.
