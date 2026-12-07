@@ -40,6 +40,8 @@ $suiteTimeouts = @{
     'advanced_play:smoke' = 30
     world_store = 60          # ~14-16 s
     view = 60                 # ~16 s
+    building = 90             # ~25 s
+    world_input = 60          # ~20 s
     building_simulation = 180
     story_simulation = 180
 }
