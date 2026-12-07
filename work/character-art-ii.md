@@ -33,7 +33,7 @@ Beze změny: proporce, oblečení, účes, oči i vánoční čepice. Styl 0 je 
 
 ### C – B jako malovaná dřevěná hračka
 
-- Stejná geometrie jako B, rozdíl je v malbě do vertex barev, na první pohled rozeznatelný zepředu.
+- Sdílí s B tělo, ruce, nohy, hlavu a vlasy; liší se malbou do vertex barev a drobnými plochými detaily místo vystouplých (oči, odlesky, líčka, léga, knoflíky). V LOD 0 má o 12 trojúhelníků víc než B, v LOD 1 a 2 stejně. Zepředu je na první pohled rozeznatelná.
 - Jemné lokální stínování: tmavší spodek tuniky a podpaží, světlejší ramena, přechody na rukávech, nohavicích a botičkách, světlejší temeno a tmavší brada.
 - Malované detaily: plochá oválná očka se světlým odleskem, růžová líčka s měkkým přechodem do pleti, dvoubarevné vlasy (tmavší spodek, světlejší temeno a lesklý pruh vpředu), krémový lem tuniky, manžety a límec, krémová léga vpředu, zlaté malované knoflíky a spona, krémová klopa kapsičky.
 - Bez šumu, bez lesku plastu, bez fotorealismu. Stále jeden materiál a jedna sloučená plocha.
@@ -47,11 +47,13 @@ Beze změny: proporce, oblečení, účes, oči i vánoční čepice. Styl 0 je 
 - LOD 1 používá tytéž profily: `_coarse` ponechá jen označené prstence, méně segmentů, bez drobností (knoflíky, úsměv, obočí, kapsička). LOD 2 (`_person_low`) má blok bot jako O, rotační tělo s kalhotami a košilí a kulatou hlavu s vlasy; vánoční čepice je levný šikmý kužel s bambulí.
 - Vánoční čepice LOD 0 a 1 je sdílená `_cap` z O s parametry hlavy; u LOD 1 nových stylů se staví se šesti segmenty (`_christmas_cap`), O se nemění.
 - Beze změny proti prvnímu kolu: `RenderOptions.character_style`, klíč šablony `ModelLOD.mesh()`, podpis přestavby, `PayloadLook`, dispatch v `character_models.gd`. Beze změny: 2D kresba, gameplay, ukládání, `world_store.VERSION`, králík a sněhulák.
+- `character_style` je součástí podpisu statické přestavby (`WorldView.signature()`), takže změna stylu za běhu znamená plnou přestavbu 3D pohledu. Pro experiment je to záměr: styl se mění jen při porovnávání, ne při hraní.
+- Styl platí jen s `model_lod_enabled = true`. Ve starší cestě bez LOD (`model_lod_enabled = false`) se styl ignoruje: postavy staví `actors.payload` stejně jako před experimentem (starší postava z kvádrů a koule, ne O z `character_models.gd`), takže se A–C nikdy nezobrazí.
 - Chodidla na `y = 0`, pohled +X, výška 0,559 m (A) a 0,566 m (B, C) proti 0,554 m u O, šířka 0,351 m (A) a 0,334 m (B, C) proti 0,348 m.
 
 ## Trojúhelníky sloučeného meshe
 
-Počty z `tools/character_art_capture.gd --measure` (jeden mesh, jedna plocha, sdílený vertex materiál). Rozpočet A/B/C: LOD 0 ≤ 2500, LOD 1 ≤ 500, LOD 2 ≤ 100, včetně čepice.
+Počty z `tools/character_art_capture.gd --measure` (jeden mesh, jedna plocha, sdílený vertex materiál). Rozpočet platí pro nové varianty A/B/C: LOD 0 ≤ 2500, LOD 1 ≤ 500, LOD 2 ≤ 100, včetně čepice. O LOD 1 s čepicí má původních 520 trojúhelníků a záměrně se nemění.
 
 | Styl | LOD 0 bez / s čepicí | LOD 1 bez / s čepicí | LOD 2 bez / s čepicí |
 |---|---:|---:|---:|
@@ -128,11 +130,11 @@ Postavy se podle dřívějšího rozhodnutí vzhledem s ročním obdobím neměn
 
 ## Testy
 
-- `tests/character_lod_checks.gd`: kontroly upravené pro novou geometrii. Přibylo: LOD 1 drží obrys LOD 0 (±0,03 m), LOD 2 má aspoň 65 % šířky LOD 0, LOD 2 má kulatou hlavu s vlasy (ne jediný sloup), pod botami LOD 0 není deska (nejnižší vrcholy leží uvnitř obrysu bot). Dál platí rozpočty, jedna plocha a jeden materiál, chodidla na zemi, výška a šířka proti O, přesná barva oblečení, sdílení šablon, čepice ve všech LOD a beze změny O.
-- `tests/run.ps1 -Suite view`: **1261 kontrol, 0 selhání, 24,7 s**.
+- `tests/character_lod_checks.gd`: kontroly upravené pro novou geometrii. Přibylo: LOD 1 drží obrys LOD 0 (±0,03 m), LOD 2 má aspoň 65 % šířky LOD 0, LOD 2 má kulatou hlavu s vlasy (ne jediný sloup), pod botami LOD 0 není deska (nejnižší vrcholy leží uvnitř obrysu bot). Dál platí rozpočty, jedna plocha a jeden materiál, chodidla na zemi, výška a šířka proti O, přesná barva oblečení, sdílení šablon a čepice ve všech LOD. Po review přibyl pevný „golden“ test O: trojúhelníky, AABB a součet pozic vrcholů pro LOD 0–2 bez čepice i s ní, změřené na `1d22f8d` (větev dává stejné hodnoty). Dále test skutečného přepnutí stylu v payloadu: po `sync()` dostane člověk mesh nového stylu, králík a sněhulák si ponechají model i mesh.
+- `tests/run.ps1 -Suite view`: **1261 kontrol, 0 selhání, 24,7 s**; po doplnění golden testu O a testu přepnutí stylu **1269 kontrol, 0 selhání, 23,0 s**.
 - `tests/run.ps1 -Suite station_placement`: **43 kontrol, 0 selhání**.
 - `tests/run.ps1 -Profile Full`: **6331 kontrol, 0 selhaných sad, 147 s** (druhý běh). První běh měl stejných 6331 kontrol bez selhané kontroly, ale sadu `track_connections` označil za selhanou kvůli hlášce Godotu při ukončení („2 resources still in use at exit“); tato sada s postavami nesouvisí a samostatně prošla dvakrát, druhý `Full` byl čistý. V `Full` trvá `view` asi 32 s.
-- Doba sady `view` na stejném PC, jeden běh: `1d22f8d` 29,5 s (1142 kontrol), `ad9aee3` 26,5 s (1249 kontrol), druhé kolo 24,7 s (1261 kontrol). Variantní kontroly dobu měřitelně nezvyšují, rozdíly jsou v šumu mezi běhy. Limit sady `view` v `tests/run.ps1` je proto vrácen ze 150 s na 90 s (asi trojnásobek), `docs/dev/testing.md` je sesynchronizovaný.
+- Doba sady `view` na stejném PC, jeden běh: `1d22f8d` 29,5 s (1142 kontrol), `ad9aee3` 26,5 s (1249 kontrol), druhé kolo 24,7 s (1261 kontrol). Variantní kontroly dobu měřitelně nezvyšují, rozdíly jsou v šumu mezi běhy. Limit sady `view` v `tests/run.ps1` je proti `main` zvýšen z 60 s na 90 s (asi trojnásobek naměřené doby); v rámci větve to znamená návrat ze 150 s z prvního kola na 90 s. `docs/dev/testing.md` je sesynchronizovaný.
 
 ## Pozorování a otevřené body
 
@@ -142,4 +144,4 @@ Postavy se podle dřívějšího rozhodnutí vzhledem s ročním obdobím neměn
 - Kapsička B je tmavší ovál a z dálky může působit jako skvrna; u C má krémovou klopu.
 - Vzhled není schválený; rozhoduje uživatel.
 - Tablet ani telefon nebyly měřeny. Výkon se opírá o rozpočty trojúhelníků a shodné draw calls na PC, ne o měření na zařízení.
-- O LOD 1 s čepicí (520 trojúhelníků) překračuje rozpočet 500; je to původní referenční model a záměrně se neměnil.
+- Rozpočet 500 pro LOD 1 platí pro nové varianty; O LOD 1 s čepicí má původních 520 trojúhelníků a záměrně se nemění.

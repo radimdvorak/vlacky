@@ -52,6 +52,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		check.call(sizes[0] > sizes[1] and sizes[1] > sizes[2], item.character_kind + " has successively cheaper geometry")
 	check.call(JSON.stringify(Main.WorldStore.capture(world)) == saved, "Camera LOD never changes the saved passengers or railway")
 	_art_variant_checks(view, people, check)
+	_payload_style_switch(view, people, check)
 	var orange := view.model_lod.mesh("person", Color("cf825b"), 0)
 	check.call(orange.mesh == view.model_lod.mesh("person", Color("cf825b"), 0).mesh and orange.mesh != view.model_lod.mesh("person", Color("648fc0"), 0).mesh, "People share meshes by colour and preserve distinct clothes")
 	check.call(view.model_lod.mesh("rabbit", Color.RED, 0).mesh == view.model_lod.mesh("rabbit", Color.BLUE, 0).mesh, "Rabbits share their fixed coat across passenger colours")
@@ -153,6 +154,28 @@ static func _art_variant_checks(view, people: Array, check: Callable) -> void:
 		check.call(view.model_lod.mesh("person", shirt, 0).mesh == view.model_lod.mesh("person", shirt, 0).mesh, "Person style %d shares one template per colour" % style)
 		check.call(view.model_lod.mesh("person", shirt, 0).mesh != view.model_lod.mesh("person", Color("648fc0"), 0).mesh, "Person style %d builds a different template for another clothes colour" % style)
 		if style > 0: check.call(tiers[0][0] != _triangles(original_mesh), "Person style %d keeps its own geometry next to O" % style)
+	# Golden values of O measured on 1d22f8d, before the art variants existed (shirt cf825b):
+	# [triangles, AABB position, AABB size, sum of all vertex positions] per cap and LOD.
+	var golden := {
+		false: [[1944, Vector3(-0.1159, 0.0, -0.1741), Vector3(0.2479, 0.5540, 0.3482), Vector3(37.7626, 463.2631, 2.0986)],
+			[376, Vector3(-0.1159, 0.0, -0.1700), Vector3(0.2276, 0.5540, 0.3400), Vector3(1.6323, 105.4239, 0.9618)],
+			[60, Vector3(-0.1, 0.0, -0.12), Vector3(0.2, 0.55, 0.24), Vector3(0.36, 19.24, 0.1949)]],
+		true: [[2208, Vector3(-0.1290, 0.0, -0.1741), Vector3(0.2611, 0.6975, 0.3482), Vector3(23.0667, 696.2607, 2.2848)],
+			[520, Vector3(-0.1290, 0.0, -0.1700), Vector3(0.2540, 0.6975, 0.3400), Vector3(-7.0917, 250.7141, 1.0926)],
+			[60, Vector3(-0.1, 0.0, -0.12), Vector3(0.2, 0.55, 0.24), Vector3(0.36, 19.24, 0.1949)]],
+	}
+	view.options.character_style = 0
+	for cap in [false, true]:
+		view.christmas = cap
+		for lod in 3:
+			var expected: Array = golden[cap][lod]
+			var mesh: Mesh = view.model_lod.mesh("person", shirt, lod).mesh
+			var box: AABB = mesh.get_aabb()
+			var total := Vector3.ZERO
+			for point in mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]: total += point
+			check.call(_triangles(mesh) == expected[0] and box.position.distance_to(expected[1]) < 0.0002 and box.size.distance_to(expected[2]) < 0.0002 and total.distance_to(expected[3]) < 0.002,
+				"Default person O LOD %d%s matches the golden mesh of 1d22f8d" % [lod, " with the Christmas cap" if cap else ""])
+	view.christmas = false
 	# Style 0 must be the original build, not a recoloured neighbour.
 	var baseline: Node3D = CharacterModels.new().build(view, "person", shirt, 0, false)
 	view.pack_meshes(baseline)
@@ -192,6 +215,37 @@ static func _art_variant_checks(view, people: Array, check: Callable) -> void:
 	view.options.character_style = 0
 	var final_model: Node3D = view.payloads[people[0].get_instance_id()]
 	final_model.set_meta("lod_level", -1)
+	view.model_lod.update(720, true)
+
+
+## A real style switch in the game's payload sync: the person gets a new model with the new
+## style's mesh, while the rabbit and the snowman keep their models and meshes.
+static func _payload_style_switch(view, people: Array, check: Callable) -> void:
+	var person_id: int = people[0].get_instance_id()
+	var focus: Vector3 = view.payloads[person_id].position
+	view.camera.position = focus + Vector3(0, 0.3, 2.0)
+	view.camera.look_at(focus + Vector3(0, 0.3, 0))
+	view.options.character_style = 0
+	view.sync()
+	view.model_lod.update(720, true)
+	var before := {}
+	for item in people:
+		var node: Node3D = view.payloads[item.get_instance_id()]
+		before[item.get_instance_id()] = [node, node.get_child(0).mesh]
+	view.options.character_style = 2
+	view.sync()
+	view.model_lod.update(720, true)
+	var person: Node3D = view.payloads[person_id]
+	var mesh: Mesh = person.get_child(0).mesh
+	var expected: Mesh = view.model_lod.mesh("person", people[0].person_color, person.get_meta("lod_level")).mesh
+	check.call(mesh != before[person_id][1] and mesh == expected, "A character style switch gives the person payload the new style's mesh")
+	var kept := true
+	for item in people.slice(1):
+		var node: Node3D = view.payloads[item.get_instance_id()]
+		kept = kept and node == before[item.get_instance_id()][0] and node.get_child(0).mesh == before[item.get_instance_id()][1]
+	check.call(kept, "A character style switch leaves the rabbit and the snowman untouched")
+	view.options.character_style = 0
+	view.sync()
 	view.model_lod.update(720, true)
 
 
