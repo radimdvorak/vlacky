@@ -514,6 +514,7 @@ func _run() -> void:
 	await _christmas_save()
 	await _walk_goal_capture()
 	await _garden_save()
+	await _save_history_parity()
 	await _train_transfer_save()
 	await _canonical_road_save()
 	await _road_sign_save()
@@ -1002,6 +1003,328 @@ func _garden_save() -> void:
 	_check(Store.validate(legacy) and legacy.features.size() == 1 and legacy.features[0].kind == "lamp","Version 29 lamp worlds migrate without losing lamps or adding gardens")
 
 
+## Parita ukládání a historie: reprezentativní entity, prostředí a vazby projdou
+## stejným významem přes JSON, Zpět/Znovu i běžící simulaci.
+func _save_history_parity() -> void:
+	var path := _directory.path_join("parity.json")
+	await _fresh_world(path, false)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	_world._traffic.set_process(false)
+	_line(Vector2(200, 400), Vector2(1100, 400))
+	await _place_train(Vector2(600, 400))
+	await TestSupport.select_station(self, _world)
+	_stroke([Vector2(400, 320)])
+	TestSupport.settle_animations(self)
+	if not _check(_world._tracks.size() == 1 and _world._all_stations().size() == 1 and _world._trains.size() == 1,
+		"Parity fixture holds a track, a station and a train"):
+		await _finish()
+		return
+	var track = _world._tracks[0]
+	var station = _world._all_stations()[0]
+	var train = _world._trains[0]
+	var playground = _parity_feature(Main.Playground.new(), Vector2(760, 200))
+	playground.swing_angle = 0.3
+	playground.swing_speed = 1.1
+	playground.carousel_angle = 1.0
+	playground.carousel_speed = 0.4
+	var garden = _parity_feature(Main.Garden.new(), Vector2(950, 230))
+	garden.set_growth([0.2, 0.4, 0.6, 0.8])
+	var lamp = _parity_feature(Main.Lamp.new(), Vector2(760, 260))
+	lamp.host = playground
+	lamp.socket = 1
+	var cottage = Main.RailFeature.new()
+	cottage.kind = "cottage"
+	_parity_feature(cottage, Vector2(300, 560))
+	var bridge = Main.RailFeature.new()
+	bridge.kind = "bridge"
+	bridge.attached_track = track
+	bridge.dock_offset = 400.0
+	bridge.half_length = 120.0
+	bridge.creates_water = false
+	_parity_feature(bridge, Vector2(600, 400))
+	var depot = _parity_feature(Main.Depot.new(), Vector2(500, 560))
+	depot.door_open = true
+	var rocks = _parity_feature(Main.RockCluster.new(), Vector2(650, 560))
+	rocks.variant = 2
+	_parity_feature(Main.Snowman.new(), Vector2(720, 560))
+	var stop = _parity_feature(Main.BusStop.new(), Vector2(350, 470))
+	stop.flag = 3
+	var pier = _parity_feature(Main.Pier.new(), Vector2(1000, 470))
+	pier.flag = 1
+	pier.dock_offset = 1.0
+	var person := Main.Cargo.new()
+	person.character_kind = "person"
+	person.person_color = Color("648fc0")
+	_world._cargo_layer.add_child(person)
+	person.place(train.cars[1], Vector2.ZERO, false)
+	train.cars[1].load_item = person
+	person.produce = "carrot"
+	person.journey_wish = "garden"
+	person.arrived = true
+	person.play_time = 12.5
+	person.home = cottage
+	person.trip_to = station
+	_world._cargo.append(person)
+	_world._set_evening(true)
+	_world._set_season("winter")
+	_world._set_christmas(true)
+	_world._set_weather("snow")
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	var fixture := Store.capture(_world)
+	if not _check(Store.validate(fixture), "Parity fixture with every representative entity validates"):
+		await _finish()
+		return
+	_check(_world._save_world() == OK, "Parity fixture saves to its isolated JSON file")
+
+	# 1. Starší svět bez novějších volitelných polí dostane původní výchozí hodnoty.
+	var older := fixture.duplicate(true)
+	for record in older.stations:
+		record.erase("helpers")
+		record.erase("flag")
+	for record in older.features:
+		match record.kind:
+			"bridge": record.erase("creates_water")
+			"depot": record.erase("open")
+			"garden": record.erase("growth")
+			"playground": record.erase("carousel")
+			"bus_stop": record.erase("flag")
+	for record in older.cargo:
+		record.erase("journey")
+		record.erase("arrived")
+		record.erase("play_time")
+		record.erase("produce")
+	var older_path := _directory.path_join("parity-older.json")
+	_check(Store.validate(older), "Older world without the newer optional entity fields stays valid")
+	_check(Store.save_world(older_path, older) == OK, "Older world without optional fields is written")
+	await _fresh_world(older_path, false, "", "", "", true)
+	var old_features := _parity_features()
+	var old_station = _world._all_stations()[0]
+	var old_person = _world._cargo[-1]
+	var old_cottage = old_features.cottage
+	var old_station_node = old_station
+	_check(not old_station.helpers and old_station.flag == 0, "Older station defaults to no helpers and the world gives it its first pennant")
+	_check(not old_features.depot.door_open and not old_features.bridge.creates_water and _world._streams.paths.size() == 1,
+		"Older depot door defaults shut and an older bridge keeps its legacy water as a shared stream")
+	_check(old_features.garden.growth == [0.0, 0.0, 1.0, 1.0], "Older garden defaults to empty beds and ripe trees")
+	_check(old_features.playground.carousel_angle == 0.0 and is_equal_approx(old_features.playground.swing_angle, 0.3),
+		"Older playground keeps its swing and starts the carousel at rest")
+	_check(old_features.bus_stop.flag == 0 and old_features.pier.flag == 1, "Older stop receives the first pennant while the pier keeps its saved one")
+	_check(old_person.produce == "" and old_person.journey_wish == "" and not old_person.arrived and old_person.play_time == 0.0,
+		"Older cargo defaults to an ordinary crate that has not played or arrived")
+	_check(is_same(old_person.home, old_cottage) and is_same(old_person.trip_to, old_station_node) and old_station_node.helpers == false,
+		"Older cargo keeps its house and station links")
+
+	# 2. Změna vlastností, uložení a znovunačtení zachová význam všech polí.
+	await _fresh_world(path, false, "", "", "", true)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	_world._traffic.set_process(false)
+	var live_features := _parity_features()
+	var live_station = _world._all_stations()[0]
+	var live_person = _world._cargo[-1]
+	live_station.automatic_departure = true
+	live_station.helpers = true
+	live_station.flag = 4
+	live_station.small = true
+	live_features.bridge.creates_water = false
+	live_features.depot.door_open = false
+	live_features.rocks.variant = 1
+	live_features.bus_stop.flag = 2
+	live_features.pier.flag = 3
+	live_features.playground.swing_angle = -0.4
+	live_features.playground.swing_speed = 2.2
+	live_features.playground.carousel_angle = 2.5
+	live_features.playground.carousel_speed = 0.9
+	live_features.garden.set_growth([0.1, 0.3, 0.5, 0.7])
+	live_features.lamp.socket = 2
+	live_features.playground.sync_lamps(true)
+	live_person.produce = "apple"
+	live_person.play_time = 42.5
+	live_person.journey_wish = "house"
+	live_person.arrived = false
+	live_person.home = live_features.cottage
+	live_person.trip_to = live_station
+	_world._set_evening(true)
+	_world._set_season("winter")
+	_world._set_christmas(true)
+	_world._set_weather("snow")
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	var changed := Store.capture(_world)
+	_check(Store.validate(changed), "Changed representative fields validate")
+	_check(_world._save_world() == OK, "Changed representative fields save")
+	await _fresh_world(path, false, "", "", "", true)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	var reloaded := Store.capture(_world)
+	_check(_same(reloaded.stations, changed.stations), "Restart preserves station mode, helpers, pennant and size")
+	_check(_same(reloaded.features, changed.features), "Restart preserves bridge, depot, rocks, playground, garden, lamp, stop and pier fields")
+	_check(_same(reloaded.cargo, changed.cargo), "Restart preserves character, produce, play time, wish, arrival, home and trip")
+	_check(reloaded.evening == true and reloaded.season == "winter" and reloaded.christmas == true and reloaded.weather == "snow",
+		"Restart preserves evening, season, Christmas mode and weather")
+	var saved_features := _parity_features()
+	var saved_station = _world._all_stations()[0]
+	var saved_person = _world._cargo[-1]
+	_check(saved_features.garden.growth == [0.1, 0.3, 0.5, 0.7] and is_equal_approx(saved_features.playground.swing_angle, -0.4)
+		and is_equal_approx(saved_features.playground.carousel_angle, 2.5) and saved_features.lamp.socket == 2,
+		"Reloaded live nodes carry the changed garden, playground and lamp values")
+	_check(is_same(saved_features.lamp.host, saved_features.playground) and is_same(saved_features.bridge.attached_track, _world._tracks[0])
+		and is_same(saved_station.attached_track, _world._tracks[0]), "Reloaded socket lamp and buildings bind to the restored world")
+	_check(is_same(saved_person.home, saved_features.cottage) and is_same(saved_person.trip_to, saved_station)
+		and saved_person.play_time == 42.5 and saved_person.produce == "apple", "Reloaded cargo binds to the same restored house and station")
+
+	# 3. Zpět a Znovu dají stejné hodnoty jako uložení; identita uzlů a vazeb zůstane.
+	var before := Main.HistoryState.capture(_world)
+	var before_json := Store.capture(_world)
+	var undo_station = _world._all_stations()[0]
+	var undo_features := _parity_features()
+	var undo_person = _world._cargo[-1]
+	undo_person.play_time = 7.25
+	undo_person.produce = ""
+	undo_person.journey_wish = "garden"
+	undo_person.arrived = true
+	undo_features.depot.door_open = true
+	undo_features.garden.set_growth([1.0, 1.0, 0.0, 0.0])
+	undo_features.playground.carousel_angle = 0.0
+	undo_features.playground.carousel_speed = 0.0
+	undo_station.helpers = false
+	undo_station.flag = -1
+	var after := Main.HistoryState.capture(_world)
+	var after_json := Store.capture(_world)
+	Main.HistoryState.apply(_world, before)
+	var undone := Store.capture(_world)
+	_check(_same(undone.features, before_json.features) and _same(undone.stations, before_json.stations) and _same(undone.cargo, before_json.cargo),
+		"Undo restores exactly the values that saving restores")
+	var undone_features := _parity_features()
+	var undone_person = _world._cargo[-1]
+	var undone_station = _world._all_stations()[0]
+	_check(is_same(undone_features.depot, undo_features.depot) and is_same(undone_features.playground, undo_features.playground)
+		and is_same(undone_person, undo_person) and is_same(undone_station, undo_station), "Undo keeps the original node identities")
+	_check(undone_person.play_time == 42.5 and undone_person.produce == "apple" and not undone_person.arrived
+		and is_same(undone_person.home, undone_features.cottage) and is_same(undone_person.trip_to, undone_station),
+		"Undo keeps cargo time, cargo links and the socket lamp host")
+	_check(is_same(undone_features.lamp.host, undone_features.playground) and is_same(undone_features.bridge.attached_track, _world._tracks[0])
+		and is_same(undone_station.attached_track, _world._tracks[0]), "Undo keeps building, lamp and station bindings")
+	Main.HistoryState.apply(_world, after)
+	var redone := Store.capture(_world)
+	_check(_same(redone.features, after_json.features) and _same(redone.stations, after_json.stations) and _same(redone.cargo, after_json.cargo),
+		"Redo restores exactly the values of the changed world")
+	Main.HistoryState.apply(_world, before)
+	_check(_world._save_world() == OK, "Undone world still saves")
+	await _fresh_world(path, false, "", "", "", true)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	var undone_reload := Store.capture(_world)
+	_check(_same(undone_reload.features, before_json.features) and _same(undone_reload.stations, before_json.stations)
+		and _same(undone_reload.cargo, before_json.cargo), "Saving after undo matches the undo snapshot after restart")
+
+	# 4. Běžící simulace: uložení ani Zpět nesmí rozbít vazby; časové hodnoty se neporovnávají bitově.
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	_world.set_simulation_paused(false)
+	var running_features := _parity_features()
+	var running_person = _world._cargo[-1]
+	var running_station = _world._all_stations()[0]
+	# The moving train is the live part here; let the playground come to rest so
+	# the saved pose is a stable value and not a random point of its swing.
+	running_features.playground.swing_angle = 0.0
+	running_features.playground.swing_speed = 0.0
+	running_features.playground.carousel_angle = 0.0
+	running_features.playground.carousel_speed = 0.0
+	running_features.playground.refresh()
+	var running_train = _world._trains[0]
+	running_train.set_process(false)
+	running_train.set_stopped(false)
+	for i in 12:
+		running_train._process(1.0 / 30.0)
+	var live_before := Main.HistoryState.capture(_world)
+	var live_before_json := Store.capture(_world)
+	for i in 12:
+		running_train._process(1.0 / 30.0)
+	var moved_head: float = running_train._head
+	_check(absf(moved_head - float(live_before_json.trains[0].head)) > 0.01, "A running train really advances between snapshots")
+	Main.HistoryState.apply(_world, live_before)
+	var applied_head: float = _world._trains[0]._head
+	_check(is_finite(applied_head) and is_same(_world._trains[0], running_train), "Undo keeps the running train node and a finite pose")
+	_check(is_same(running_features.lamp.host, running_features.playground) and is_same(running_person.home, running_features.cottage)
+		and is_same(running_person.trip_to, running_station) and is_same(running_station.attached_track, _world._tracks[0]),
+		"Undo during simulation keeps every cargo and building link")
+	var expected_head: float = _world._trains[0]._head
+	var expected_swing: float = running_features.playground.swing_angle
+	_check(_world._save_world() == OK, "Running world saves without breaking links")
+	await _fresh_world(path, false, "", "", "", true)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	var restarted_features := _parity_features()
+	var restarted_person = _world._cargo[-1]
+	var restarted_station = _world._all_stations()[0]
+	_check(absf(_world._trains[0]._head - expected_head) < 0.001, "Restart keeps the train where the running world was saved")
+	_check(is_same(restarted_person.home, restarted_features.cottage) and is_same(restarted_person.trip_to, restarted_station)
+		and is_same(restarted_features.lamp.host, restarted_features.playground) and is_same(restarted_station.attached_track, _world._tracks[0]),
+		"Restart after live simulation rebinds cargo, lamp and station to the new nodes")
+	_check(is_equal_approx(restarted_features.playground.swing_angle, expected_swing) and _world._cargo[-1].play_time == 42.5,
+		"Restart keeps live playground and character values without a false time match")
+
+	# 5. Neplatné druhové hodnoty se odmítnou ještě před zápisem.
+	var valid := Store.capture(_world)
+	var at: Dictionary = {}
+	for i in valid.features.size():
+		at[valid.features[i].kind] = i
+	for change in [
+		[["variant"], 99, "rocks"], [["variant"], 1, "snowman"],
+		[["growth"], [0.0, 0.5, 0.5], "garden"], [["growth"], [0.0, 1.5, 0.0, 0.0], "garden"],
+		[["growth"], "ripe", "garden"], [["swing"], [2.0, 0.0], "playground"],
+		[["swing"], ["swing", 0.0], "playground"], [["carousel"], TAU + 1.0, "playground"],
+		[["carousel"], "spin", "playground"], [["creates_water"], "no", "bridge"],
+		[["open"], "yes", "depot"], [["flag"], "red", "bus_stop"]]:
+		var broken := valid.duplicate(true)
+		broken.features[at[change[2]]][change[0][0]] = change[1]
+		_check(not Store.validate(broken), "Malformed feature field is rejected: %s/%s" % [change[2], change[0][0]])
+	var missing_swing := valid.duplicate(true)
+	missing_swing.features[at.playground].erase("swing")
+	_check(not Store.validate(missing_swing), "A playground without its swing state is rejected")
+	for change in [["play_time", -1.0], ["produce", "stone"], ["journey", "moon"], ["journey", 5], ["arrived", "yes"]]:
+		var broken := valid.duplicate(true)
+		broken.cargo[-1][change[0]] = change[1]
+		_check(not Store.validate(broken), "Malformed cargo value is rejected: " + change[0])
+	for change in [["automatic_departure", "yes"], ["small", 1], ["helpers", "yes"], ["flag", "red"]]:
+		var broken := valid.duplicate(true)
+		broken.stations[0][change[0]] = change[1]
+		_check(not Store.validate(broken), "Malformed station value is rejected: " + change[0])
+	for change in [["evening", "yes"], ["season", "monsoon"], ["christmas", 1], ["weather", "hail"]]:
+		var broken := valid.duplicate(true)
+		broken[change[0]] = change[1]
+		_check(not Store.validate(broken), "Malformed environment value is rejected: " + change[0])
+	var old_environment := valid.duplicate(true)
+	old_environment.version = 10
+	old_environment.erase("season")
+	old_environment.erase("christmas")
+	old_environment.erase("weather")
+	old_environment = Store._upgrade(old_environment)
+	_check(Store.validate(old_environment) and old_environment.season == "summer" and old_environment.christmas == false
+		and old_environment.weather == "clear", "Version-ten environment migrates to the shared defaults")
+
+
+## Přidá do světa entitu postavenou přímo, bez průchodu nástrojem.
+func _parity_feature(feature, at: Vector2):
+	feature.world = _world
+	feature.position = at
+	_world.add_child(feature)
+	feature.set_process(false)
+	_world._features.append(feature)
+	return feature
+
+
+func _parity_features() -> Dictionary:
+	var result := {}
+	for feature in _world._features:
+		result[feature.kind] = feature
+	return result
+
+
+
 func _playground_save() -> void:
 	var path := _directory.path_join("playground.json")
 	await _fresh_world(path)
@@ -1238,7 +1561,7 @@ func _building_aids_config_checks() -> void:
 	await process_frame
 
 
-func _fresh_world(path: String, fast_autosave := true, audio := "", import_source := "", graphics := "") -> void:
+func _fresh_world(path: String, fast_autosave := true, audio := "", import_source := "", graphics := "", paused := false) -> void:
 	root.size = Vector2i(1280, 720)
 	if is_instance_valid(_world):
 		_world._save_timer.stop()
@@ -1257,6 +1580,8 @@ func _fresh_world(path: String, fast_autosave := true, audio := "", import_sourc
 	_world.android_import_source = import_source
 	_world.record_object_history = false
 	_world.multiple_stations_enabled = false
+	# A paused parity reload keeps playtime, swings and gardens as saved, not a random frame.
+	_world.simulation_paused = paused
 	root.add_child(_world)
 	await process_frame
 	await process_frame
