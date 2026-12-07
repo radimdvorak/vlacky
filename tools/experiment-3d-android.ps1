@@ -57,31 +57,11 @@ $package = 'cz.vlacky.hra.benchmark'
 $badging = & (Join-Path $tools.BuildTools 'aapt.exe') dump badging $Apk
 if ($LASTEXITCODE -or -not ($badging -match "^package: name='$([regex]::Escape($package))' ")) { throw 'Only the isolated benchmark APK is accepted.' }
 function Adb([string[]]$Arguments, [switch]$Optional) {
-    $previous = $ErrorActionPreference
-    $output = @()
-    $code = 0
-    try {
-        # ADB writes daemon startup messages (e.g. "* daemon not running; starting now")
-        # to stderr; evaluate $LASTEXITCODE instead of letting PowerShell abort on stderr,
-        # including during reconnect/connect retries.
-        $ErrorActionPreference = 'Continue'
-        for ($attempt = 1; $attempt -le 3; $attempt++) {
-            $output = @(& $tools.Adb @target @Arguments 2>&1)
-            $code = $LASTEXITCODE
-            # A wireless device or the adb daemon may drop between two polls. Reconnect and
-            # repeat the read; measurements keep running on the tablet while this happens.
-            if ($code -ne 0 -and $attempt -lt 3 -and (($output -join ' ') -match 'daemon not running|failed to start daemon|device offline|device .* not found|connection reset')) {
-                Start-Sleep -Milliseconds 700
-                $device = $target[1]
-                if ($device -match ':\d+$') { & $tools.Adb connect $device *> $null }
-                else { & $tools.Adb reconnect $device *> $null }
-                continue
-            }
-            break
-        }
-    } finally { $ErrorActionPreference = $previous }
-    if ($code -ne 0 -and -not $Optional) { throw "ADB failed ($code): $($Arguments -join ' ') / $($output -join ' ')" }
-    return @($output | ForEach-Object { "$_" } | Where-Object { $_ -notmatch '^\* daemon (not running|started successfully)' })
+    # A wireless device or the adb daemon may drop between two polls; Invoke-AdbRetry reconnects
+    # and repeats the read while the measurement keeps running on the tablet.
+    $result = Invoke-AdbRetry $tools.Adb $target $Arguments
+    if ($result.Code -ne 0 -and -not $Optional) { throw (Format-AdbFailure $Arguments $result) }
+    return @($result.Output | Where-Object { $_ -notmatch '^\* daemon (not running|started successfully)' })
 }
 function Get-ProfileTimeout([string]$Name) {
     # A profile's own cases and durations decide how long it may take; the

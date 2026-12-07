@@ -48,6 +48,7 @@ Výchozí časový limit je 30 s. Vyšší mají `play_traffic` (120 s), `play_r
 
 - `tools/simulate_building.ps1`: stavění. Parametry `-Seeds` (výchozí 731, 2026, 42), `-Steps` (60), `-Replay <soubor>`, `-Render`, `-SelfTest`, `-ProfileRoads`, `-TimeoutSeconds` (120).
 - `tools/simulate_play.ps1`: hra. Parametry `-Profile Town | RoadsStress | Generated | Village`, `-Seeds` (101, 2026, 731), `-Steps` (30), `-Replay`, `-SelfTest`.
+- Replay hry nese `format` (chování harnessu při nahrávání). Nové záznamy mají `format: 2`: čekání při `view_switch`, `save_reload` a startu seedu běží se zmrazeným časem a drženou simulací. Záznam bez `format` se přehraje jako `format: 1` s původním čekáním; neznámý formát se odmítne. Změnu chování harnessu, která mění replay, označ novým formátem.
 - Výstupy a replay soubory zůstávají v temp. Nenulový výsledek je nález: běh neoznačuj jako úspěšný. Po opravě přidej zkrácenou reprodukci do odpovídající regresní sady.
 
 ## 3D LOD a vzhled

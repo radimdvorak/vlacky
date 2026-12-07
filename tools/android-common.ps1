@@ -205,3 +205,40 @@ function Get-AdbTarget([string]$Adb, [string]$Device) {
     if ($rows.Count -ne 1) { throw 'Musí být připojen právě jeden autorizovaný tablet; případně předejte -Device. Povolte ladění USB na tabletu.' }
     return @('-s', ($rows[0] -split '\s+')[0])
 }
+
+# One ADB command for the chosen device (`-s <serial>` from Get-AdbTarget). A wireless device or
+# the adb daemon may drop between two polls; the command is then reconnected and repeated. A
+# wireless `host:port` is connected again by address, a USB serial through `adb -s <serial> reconnect`.
+# Code is the command's own exit code (never the reconnect's); Reconnect describes the last reconnect.
+function Invoke-AdbRetry([string]$Adb, [string[]]$Target, [string[]]$Arguments, [int]$Attempts = 3, [int]$DelayMilliseconds = 700) {
+    $previous = $ErrorActionPreference
+    $output = @()
+    $code = 0
+    $reconnect = ''
+    $attempt = 1
+    try {
+        # ADB writes daemon startup messages (e.g. "* daemon not running; starting now")
+        # to stderr; evaluate $LASTEXITCODE instead of letting PowerShell abort on stderr,
+        # including during reconnect/connect retries.
+        $ErrorActionPreference = 'Continue'
+        for (; $attempt -le $Attempts; $attempt++) {
+            $output = @(& $Adb @Target @Arguments 2>&1 | ForEach-Object { "$_" })
+            $code = $LASTEXITCODE
+            if ($code -eq 0 -or $attempt -ge $Attempts -or -not (($output -join ' ') -match 'daemon not running|failed to start daemon|device offline|device .* not found|connection reset')) { break }
+            Start-Sleep -Milliseconds $DelayMilliseconds
+            $device = if ($Target.Count -ge 2) { $Target[1] } else { '' }
+            $command = if ($device -match ':\d+$') { @('connect', $device) } elseif ($device) { @('-s', $device, 'reconnect') } else { @('reconnect') }
+            $answer = @(& $Adb @command 2>&1 | ForEach-Object { "$_" })
+            $reconnect = "adb $($command -join ' ') (exit $LASTEXITCODE): $(($answer | Where-Object { $_ }) -join ' ')"
+        }
+    } finally { $ErrorActionPreference = $previous }
+    return [pscustomobject]@{ Code = $code; Output = $output; Attempts = [Math]::Min($attempt, $Attempts); Reconnect = $reconnect }
+}
+
+# The error of a failed ADB command: its exit code, arguments and output, and when reconnects
+# were tried, the last one, so an exhausted retry says why the device did not come back.
+function Format-AdbFailure([string[]]$Arguments, $Result) {
+    $message = "ADB failed ($($Result.Code)) after $($Result.Attempts) attempt(s): $($Arguments -join ' ') / $($Result.Output -join ' ')"
+    if ($Result.Reconnect) { $message += " / last reconnect: $($Result.Reconnect)" }
+    return $message
+}

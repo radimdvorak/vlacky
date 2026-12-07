@@ -30,6 +30,12 @@ const PROFILE_VILLAGE := "village"
 const CALENDAR_MONTH := 12
 ## The schema of the report; the replay file keeps schema 1 and stays readable by older runs.
 const REPORT_SCHEMA := 2
+## The harness behaviour a replay was recorded with; a recording without `format` is format 1. Format 2 keeps
+## the wall clock out of the run: the 2D simulation is held while the 3D view is prepared (`view_switch`), the
+## waits of a world swap (`save_reload`, a seed start) run with the engine time frozen and the old world held,
+## and a hold restarts only the nodes it stopped. A format 1 replay plays back with the earlier behaviour, so an
+## older recording does not diverge only because the harness changed.
+const REPLAY_FORMAT := 2
 const CREATED_KEYS := ["sidewalks", "ride_sidewalks", "footbridges", "entrance_walkways", "walkway_joins", "lamp_rows", "hand_moves"]
 const STORY_KEYS := ["walks_started", "arrivals_playground", "arrivals_garden", "arrivals_home", "arrivals_stop", "total_arrivals"]
 const ROADS_WARM_UP := 4.0
@@ -46,6 +52,8 @@ var _steps := 30
 var _output := ""
 var _replay: Dictionary = {}
 var _self_test := false
+var _format := REPLAY_FORMAT
+var _held: Array = []  # The simulation nodes that _pause_engine stopped, for _resume_engine.
 var _checks := 0
 var _failures := 0
 var _seen := {}
@@ -72,11 +80,13 @@ func _run() -> void:
 		elif arg.begins_with("--profile="): requested_profile = arg.trim_prefix("--profile=")
 		elif arg.begins_with("--replay="):
 			var parsed = JSON.parse_string(FileAccess.get_file_as_string(arg.trim_prefix("--replay=")))
-			if not parsed is Dictionary or parsed.get("schema") != 1 or not parsed.get("steps") is Array:
+			var replay_format: int = _replay_format(parsed)
+			if replay_format < 1:
 				push_error("Invalid live-play replay")
 				quit(2)
 				return
 			_replay = parsed
+			_format = replay_format
 		elif arg == "--self-test": _self_test = true
 		elif arg.begins_with("--revision="): _report["source_revision"] = arg.trim_prefix("--revision=")
 		elif arg == "--dirty": _report["source_dirty"] = true
@@ -137,7 +147,7 @@ func _run_seed(seed_value: int) -> void:
 	_world.set_calendar_month(calendar)
 	_apply_initial_aids()
 	var fixture: int = int(_replay.get("fixture_version", 1)) if not _replay.is_empty() else (3 if _profile == PROFILE_VILLAGE else 2)
-	_trace = {"schema": 1, "digest_version": int(_replay.get("digest_version", 1)) if not _replay.is_empty() else 2, "fixture_version": fixture, "profile": _profile, "seed": _seed, "calendar_month": calendar, "initial_aids": _aids_state(), "steps": [], "viewport": [1280, 720]}
+	_trace = {"schema": 1, "format": _format, "digest_version": int(_replay.get("digest_version", 1)) if not _replay.is_empty() else 2, "fixture_version": fixture, "profile": _profile, "seed": _seed, "calendar_month": calendar, "initial_aids": _aids_state(), "steps": [], "viewport": [1280, 720]}
 	var built: Dictionary
 	if _profile == PROFILE_ROADS: built = await Roads.build(self, _world, _seed)
 	elif _profile == PROFILE_VILLAGE: built = await Village.build(self, _world, _seed)
@@ -444,13 +454,13 @@ func _music(op: Dictionary, touch: bool) -> Array:
 ## its own eyes; the camera must stay finite and the figure must be hidden in the first person.
 func _view_switch(op: Dictionary, touch: bool) -> Array:
 	var issues: Array = []
-	await Gesture.view(self, _world, Action.VIEW_3D, touch)
+	await _view(Action.VIEW_3D, touch)
 	for frame in 3: await Gesture.idle(self)
 	_checks += 1
 	if not _world.in_3d(): issues.append(_bad("view_ignored", "The 3D button did not switch to the 3D view", false))
 	if bool(op.get("follow", false)) and _world.in_3d() and _world.view_mode != null:
 		issues.append_array(_follow_figure(_world.view_mode))
-	await Gesture.view(self, _world, Action.VIEW_MAP, touch)
+	await _view(Action.VIEW_MAP, touch)
 	_checks += 1
 	if _world.in_3d(): issues.append(_bad("view_stuck", "The map button did not return to the 2D view", false))
 	return issues
@@ -796,6 +806,9 @@ func _save_reload() -> Array:
 		return [_bad("world_document", "The saved document does not pass save-format validation", false)]
 	var previous = _world
 	var saved_aids: Dictionary = _aids_state()
+	# The old world is stopped before the new one takes its layout frames: with the time frozen it would
+	# still run _process(0) in them, and a waiting figure setting off draws from the global generator.
+	if not _legacy(): Gesture.hold_simulation(previous)
 	_world = await _fresh_world()
 	await _release(previous)
 	Main.WorldStore.restore(_world, document)
@@ -889,35 +902,69 @@ func _simulate(seconds: float) -> void:
 
 
 func _pause_engine() -> void:
-	Gesture.hold_simulation(_world, true)
+	_held = Gesture.hold_simulation(_world)
 
 
+## Format 1 restarted every simulation node, also one that was idle on its own.
 func _resume_engine() -> void:
-	Gesture.hold_simulation(_world, false)
+	if _legacy():
+		for node in Gesture.simulation_nodes(_world): node.set_process(true)
+	else:
+		Gesture.release_simulation(_held)
+	_held = []
+
+
+## True for a format 1 replay, which keeps the harness behaviour it was recorded with.
+func _legacy() -> bool:
+	return _format < 2
+
+
+## The 3D view or the map through its button; format 2 holds the 2D simulation while the view is prepared.
+func _view(action: int, touch := false) -> int:
+	return await Gesture.view(self, _world, action, touch, not _legacy())
+
+
+## The behaviour format of a parsed replay, or -1 for a file that is not a live-play replay or names a
+## format this harness does not know. JSON reads numbers as floats.
+static func _replay_format(parsed) -> int:
+	if not parsed is Dictionary or parsed.get("schema") != 1 or not parsed.get("steps") is Array: return -1
+	var value = parsed.get("format", 1)
+	if not (value is int or value is float) or float(value) != floorf(float(value)): return -1
+	var format := int(value)
+	return format if format >= 1 and format <= REPLAY_FORMAT else -1
 
 
 ## A new empty world for a seed or a reload. Its layout frames run with the engine time standing still: the empty
 ## world's clocks (wishes, parking, traffic, invitations) keep running in them and would otherwise start the run
 ## with as much wall time as the frames took, which a replay on a busier or calmer CPU does not repeat.
 func _fresh_world():
-	Engine.time_scale = 0.0
+	if _legacy(): return await Support.fresh_world(self, null, true, true)
+	var time := Gesture.freeze_time()
 	var world = await Support.fresh_world(self, null, true, true)
-	Engine.time_scale = 1.0
+	Gesture.restore_time(time)
 	return world
 
 
 func _release(world) -> void:
-	# No new sounds may start while the audio thread releases the stopped voices.
+	# The old world stops before any wait: no new sounds may start while the audio thread releases the
+	# stopped voices, and its simulation may not move on while the next world already lives.
+	if not _legacy(): Gesture.hold_simulation(world)
 	world.process_mode = Node.PROCESS_MODE_DISABLED
 	for player in world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 		player.stream = null
 	# The waits take wall time while the next world already lives; its clocks must not run with them.
-	await Gesture.frozen_wait(self, 0.1)
+	await _audio_wait(0.1)
 	world.queue_free()
 	await Gesture.idle(self)
 	# The dummy audio driver still releases playback instances asynchronously.
-	await Gesture.frozen_wait(self, 0.25)
+	await _audio_wait(0.25)
+
+
+## A real-time wait for the dummy audio driver; format 1 let the engine time run in it.
+func _audio_wait(seconds: float) -> void:
+	if _legacy(): await create_timer(seconds).timeout
+	else: await Gesture.frozen_wait(self, seconds)
 
 
 func _living_poses() -> Dictionary:
@@ -1252,8 +1299,20 @@ func _verify_harness() -> void:
 	await _verify_figures_and_walks()
 	_verify_stopped_car_reach()
 	await _verify_aids_by_taps()
+	_verify_replay_formats()
 	await _verify_view_wait()
 	await _verify_reload_clocks()
+	# A format 1 replay keeps the behaviour it was recorded with. A restored world has no figure ready to set
+	# off yet, so these checks start from a new town.
+	_format = 1
+	seed(101)
+	_world = await Support.fresh_world(self, _world, true, true)
+	_watch = Watch.new()
+	await Build.build(self, _world, 101)
+	_simulate(1.0)
+	await _verify_view_wait()
+	await _verify_reload_clocks()
+	_format = REPLAY_FORMAT
 	await _verify_village()
 
 
@@ -1345,35 +1404,71 @@ func _verify_aids_by_taps() -> void:
 	_expect(_aid_key() == "grid=0,magnet=0,sidewalk=0", "Real taps clear the grid and the sidewalk aid", [{"code": _aid_key(), "detail": "expected grid=0,magnet=0,sidewalk=0"}])
 
 
-## The 3D view is built in time slices, so its preparation takes as many frames as the CPU needs (8 to 11 were
-## seen for one village). The 2D world must not feel them: figures that are ready to set off, one per engine frame,
-## are still waiting when the preparation ends, and only the settling frame after it sends one off.
-func _verify_view_wait() -> void:
+## A replay names the harness behaviour it was recorded with; a file without it is format 1, and a format this
+## harness does not know is refused rather than played back with another behaviour.
+func _verify_replay_formats() -> void:
+	_expect(_replay_format(JSON.parse_string('{"schema": 1, "steps": []}')) == 1, "A replay without a format reads as format 1")
+	_expect(_replay_format(JSON.parse_string('{"schema": 1, "format": 1, "steps": []}')) == 1, "A format 1 replay reads as format 1")
+	_expect(_replay_format(JSON.parse_string('{"schema": 1, "format": 2, "steps": []}')) == 2, "A format 2 replay reads as format 2")
+	var refused: Array = ['{"schema": 1, "format": 3, "steps": []}', '{"schema": 1, "format": 1.5, "steps": []}', '{"schema": 1, "format": "2", "steps": []}', '{"schema": 2, "steps": []}', '{"schema": 1}']
+	_expect(refused.all(func(text): return _replay_format(JSON.parse_string(text)) == -1), "Unknown replay formats and schemas are refused")
+
+
+## `count` figures that can set off now, made ready at once: their patience is spent and they queue to walk. The
+## walks send off one queued figure per engine frame. Returns them, or nothing when the world has too few.
+func _ready_figures(count: int) -> Array:
 	var walks = _world._walks
 	var ready: Array = []
 	for item in _world._cargo:
-		if not is_instance_valid(item) or not Watch.figure(item): continue
-		if walks._can_start(item): ready.append(item)
-	if ready.size() < 3:
-		_expect(false, "The view self-test needs three figures that can set off (%d)" % ready.size())
-		return
+		if is_instance_valid(item) and Watch.figure(item) and walks._can_start(item): ready.append(item)
+	if ready.size() < count:
+		_expect(false, "The format %d self-test needs %d figures that can set off (%d)" % [_format, count, ready.size()])
+		return []
+	ready = ready.slice(0, count)
 	for item in ready:
 		walks._waiting[item.get_instance_id()] = 99.0
 		walks._retry.erase(item.get_instance_id())
 	walks._ready_to_walk = ready.duplicate()
-	var frames: int = await Gesture.view(self, _world, Action.VIEW_3D)
+	return ready
+
+
+## The 3D view is built in time slices, so its preparation takes as many frames as the CPU needs (8 to 11 were
+## seen for one village). In format 2 the 2D world must not feel them: figures that are ready to set off, one per
+## engine frame, are still waiting when the preparation ends, and only the settling frame after it sends one off.
+## Format 1 keeps its recorded behaviour: the world runs in those frames and sends off one figure in each.
+func _verify_view_wait() -> void:
+	var walks = _world._walks
+	var ready: Array = _ready_figures(3 if not _legacy() else 2)
+	if ready.is_empty(): return
+	var frames: int = await _view(Action.VIEW_3D)
 	var gone: int = ready.filter(func(item): return item not in walks._ready_to_walk).size()
-	_expect(_world.in_3d() and frames >= 2 and gone == 1, "The 3D preparation (%d frames) sent off %d of the waiting figures, not only the one of its settling frame" % [frames, gone])
-	await Gesture.view(self, _world, Action.VIEW_MAP)
-	_expect(not _world.in_3d(), "The map button returns from the 3D view in the self-test")
+	if _legacy():
+		_expect(_world.in_3d() and frames >= 2 and gone >= 2, "Format 1: the 3D preparation (%d frames) runs the 2D world as recorded, yet sent off only %d of the waiting figures" % [frames, gone])
+	else:
+		_expect(_world.in_3d() and frames >= 2 and gone == 1, "The 3D preparation (%d frames) sent off %d of the waiting figures, not only the one of its settling frame" % [frames, gone])
+	await _view(Action.VIEW_MAP)
+	_expect(not _world.in_3d(), "The map button returns from the 3D view in the format %d self-test" % _format)
 	walks._ready_to_walk.clear()
 
 
-## A save and reload replaces the world while the dummy audio driver releases the old one. Those waits take wall time;
-## the restored world must start its clocks (not part of world.json) from zero, not from that time.
+## A save and reload replaces the world while the dummy audio driver releases the old one. Those waits take wall time.
+## In format 2 the old world stands still from the capture until it is freed (its queued figures are all still
+## waiting), and the restored world starts its clocks (not part of world.json) from zero, not from that time.
+## Format 1 keeps its recorded behaviour: the old world runs during the new world's layout frames.
 func _verify_reload_clocks() -> void:
+	var old = _world
+	var walks = old._walks
+	var ready: Array = _ready_figures(2 if not _legacy() else 1)
+	var queued: int = walks._ready_to_walk.size()
+	var left := {"count": -1}
+	old.tree_exiting.connect(func(): left.count = walks._ready_to_walk.size(), CONNECT_ONE_SHOT)
 	var issues: Array = await _save_reload()
-	_expect(issues.is_empty(), "A save and reload in the self-test keeps the world", issues)
+	_expect(issues.is_empty(), "A save and reload in the format %d self-test keeps the world" % _format, issues)
+	if ready.is_empty(): return
+	if _legacy():
+		_expect(left.count >= 0 and left.count < queued, "Format 1: the old world runs while the new one is laid out, as recorded, yet kept %d of %d queued figures" % [left.count, queued])
+		return
+	_expect(left.count == queued, "The old world moved on while it was released: %d of %d queued figures were left" % [left.count, queued])
 	var clocks := {"wishes": _world._wish_clock, "parking": _world._parking._clock, "traffic": _world._traffic._sim_time, "takers": _world._takers._clock, "invitations": _world._invitations._clock}
 	_expect(clocks.values().all(func(value): return is_zero_approx(value)), "The restored world's clocks ran with the wall time of the reload: %s" % str(clocks))
 

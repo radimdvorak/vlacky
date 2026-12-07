@@ -35,12 +35,24 @@ static func frame(world, op: Dictionary) -> void:
 	world.queue_redraw()
 
 
+## Stops the engine time and returns the time scale it had, for `restore_time`: every frozen wait goes
+## back to the scale it found, not to a fixed 1.0 that would end an enclosing freeze.
+static func freeze_time() -> float:
+	var previous := Engine.time_scale
+	Engine.time_scale = 0.0
+	return previous
+
+
+static func restore_time(previous: float) -> void:
+	Engine.time_scale = previous
+
+
 ## One engine frame in which the world's tweens do not move with the wall clock: they advance
 ## only through their custom steps, so a replay reaches the same positions.
 static func idle(tree: SceneTree) -> void:
-	Engine.time_scale = 0.0
+	var time := freeze_time()
 	await tree.process_frame
-	Engine.time_scale = 1.0
+	restore_time(time)
 
 
 ## Picks a tool through the real toolbar. A group menu opens first and its rows settle before
@@ -154,28 +166,38 @@ static func screen_tap(tree: SceneTree, point: Vector2, touch: bool) -> void:
 		tree.root.push_input(event, true)
 
 
-## Stops or restarts the engine's own calls of the 2D simulation, which the harness then steps itself
-## (`_simulate`) or holds still while it waits for something else.
-static func hold_simulation(world, held: bool) -> void:
-	var processing := not held
-	world.set_process(processing)
-	world._traffic.set_process(processing)
-	world._helpers.set_process(processing)
-	world._walks.set_process(processing)
-	world._takers.set_process(processing)
-	world._invitations.set_process(processing)
-	for train in world._trains: if is_instance_valid(train): train.set_process(processing)
-	for boat in world._boats: if is_instance_valid(boat): boat.set_process(processing)
-	for feature in world._features: if is_instance_valid(feature): feature.set_process(processing)
+## The nodes of the 2D simulation that the engine calls each frame.
+static func simulation_nodes(world) -> Array:
+	var nodes: Array = [world, world._traffic, world._helpers, world._walks, world._takers, world._invitations]
+	for group in [world._trains, world._boats, world._features]:
+		for node in group: if is_instance_valid(node): nodes.append(node)
+	return nodes
+
+
+## Stops the engine's own calls of the 2D simulation, which the harness then steps itself (`_simulate`)
+## or holds still while it waits for something else. Returns the nodes that were processing and are now
+## stopped; `release_simulation` restarts only those, so a node that was idle on its own (a lamp, a pier,
+## a train held by a drag) stays idle.
+static func hold_simulation(world) -> Array:
+	var held: Array = []
+	for node in simulation_nodes(world):
+		if node.is_processing():
+			node.set_process(false)
+			held.append(node)
+	return held
+
+
+static func release_simulation(held: Array) -> void:
+	for node in held: if is_instance_valid(node): node.set_process(true)
 
 
 ## A wait of real seconds (the dummy audio driver releasing a world) in which the engine time stands still:
 ## the frames it takes follow the wall clock, and the clocks of a live world (wishes, parking, traffic)
 ## would otherwise carry that time into the run.
 static func frozen_wait(tree: SceneTree, seconds: float) -> void:
-	Engine.time_scale = 0.0
+	var time := freeze_time()
 	await tree.create_timer(seconds, true, false, true).timeout
-	Engine.time_scale = 1.0
+	restore_time(time)
 
 
 ## The 3D view and the map: the view buttons are plain taps. Building the 3D view takes frames (the map stays
@@ -183,17 +205,19 @@ static func frozen_wait(tree: SceneTree, seconds: float) -> void:
 ## The preparation runs as in the game, in time slices (`world_view.slice_usec`), so the number of frames
 ## follows the CPU load. The 2D world must not feel them: the engine time stands still and its simulation
 ## is held, as during `_simulate`, so per-frame work such as one waiting figure setting off per frame does
-## not depend on that number. Returns the frames the preparation took.
-static func view(tree: SceneTree, world, action: int, touch := false) -> int:
+## not depend on that number. Returns the frames the preparation took. `hold` false is the behaviour of
+## format 1 replays, recorded before the hold existed: only the time stands still.
+static func view(tree: SceneTree, world, action: int, touch := false, hold := true) -> int:
 	await button(tree, world, action, touch)
 	var frames := 0
-	Engine.time_scale = 0.0
-	hold_simulation(world, true)
+	var time := freeze_time()
+	var held: Array = hold_simulation(world) if hold else []
 	while world.view_mode != null and world.view_mode.preparing and frames < VIEW_FRAMES_LIMIT:
 		await tree.process_frame
 		frames += 1
-	hold_simulation(world, false)
-	Engine.time_scale = 1.0
+	# One way out, whether the preparation ended or reached the frame limit.
+	release_simulation(held)
+	restore_time(time)
 	await idle(tree)
 	Support.settle_animations(tree)
 	return frames

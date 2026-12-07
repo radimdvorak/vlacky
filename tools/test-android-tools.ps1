@@ -57,6 +57,27 @@ try {
     Assert-Tool ($selected.Count -eq 2 -and $selected[0] -eq '-s' -and $selected[1] -eq 'TEST_SERIAL') 'Normal ADB daemon startup on stderr must not block device detection.'
 } finally { if (Test-Path -LiteralPath $adbStub) { Remove-Item -LiteralPath $adbStub } }
 
+# A device that stays offline: every read fails with exit 7, a USB reconnect answers, a wireless
+# connect fails. The stub logs each call so the reconnect command itself is checked.
+$adbStub = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-adb-' + [guid]::NewGuid().ToString('N') + '.cmd')
+$adbLog = "$adbStub.log"
+try {
+    [IO.File]::WriteAllText($adbStub, "@echo off`r`n>>`"$adbLog`" echo %*`r`nif `"%1`"==`"connect`" goto connect`r`nif `"%3`"==`"reconnect`" goto reconnect`r`necho error: device offline 1>&2`r`nexit /b 7`r`n:connect`r`necho failed to connect: connect diagnostic`r`nexit /b 1`r`n:reconnect`r`necho reconnect diagnostic`r`nexit /b 0`r`n", [Text.Encoding]::ASCII)
+    $usb = Invoke-AdbRetry $adbStub @('-s', 'TEST_SERIAL') @('shell', 'pidof', 'cz.vlacky.hra.benchmark') -DelayMilliseconds 0
+    $calls = @(Get-Content -LiteralPath $adbLog | ForEach-Object { $_.Trim() })
+    Assert-Tool ($usb.Code -eq 7 -and $usb.Attempts -eq 3 -and $calls.Count -eq 5 -and @($calls | Where-Object { $_ -eq '-s TEST_SERIAL reconnect' }).Count -eq 2 -and -not ($calls -match '^reconnect ')) 'A USB device must be reconnected with adb -s <serial> reconnect, keeping the read''s own exit code.'
+    $message = Format-AdbFailure @('shell', 'pidof', 'cz.vlacky.hra.benchmark') $usb
+    Assert-Tool ($message -match '^ADB failed \(7\) after 3 attempt' -and $message -match 'device offline' -and $message -match 'last reconnect: adb -s TEST_SERIAL reconnect \(exit 0\): reconnect diagnostic') 'An exhausted retry must report the exit code and the last reconnect attempt.'
+    Remove-Item -LiteralPath $adbLog
+    $wireless = Invoke-AdbRetry $adbStub @('-s', '10.0.0.5:5555') @('shell', 'pidof', 'cz.vlacky.hra.benchmark') -DelayMilliseconds 0
+    $calls = @(Get-Content -LiteralPath $adbLog | ForEach-Object { $_.Trim() })
+    Assert-Tool ($wireless.Code -eq 7 -and @($calls | Where-Object { $_ -eq 'connect 10.0.0.5:5555' }).Count -eq 2 -and -not ($calls -match 'reconnect') -and $wireless.Reconnect -match 'connect 10\.0\.0\.5:5555 \(exit 1\): failed to connect: connect diagnostic') 'A wireless device must be connected again by its address, with the failed connect in the diagnostics.'
+    [IO.File]::WriteAllText($adbStub, "@echo off`r`n>>`"$adbLog`" echo %*`r`necho error: closed 1>&2`r`nexit /b 5`r`n", [Text.Encoding]::ASCII)
+    Remove-Item -LiteralPath $adbLog
+    $plain = Invoke-AdbRetry $adbStub @('-s', 'TEST_SERIAL') @('shell', 'true') -DelayMilliseconds 0
+    Assert-Tool ($plain.Code -eq 5 -and $plain.Attempts -eq 1 -and -not $plain.Reconnect -and @(Get-Content -LiteralPath $adbLog).Count -eq 1 -and (Format-AdbFailure @('shell', 'true') $plain) -notmatch 'last reconnect') 'An ADB error without a lost device must fail at once without a reconnect.'
+} finally { foreach ($file in @($adbStub, $adbLog)) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file } } }
+
 $timed = @(Invoke-TimedStep 'timing result' { [pscustomobject]@{ Value = 42 } } 6>&1)
 $values = @($timed | Where-Object { $_ -isnot [Management.Automation.InformationRecord] })
 $messages = ($timed | Where-Object { $_ -is [Management.Automation.InformationRecord] } | ForEach-Object { $_.MessageData.ToString() }) -join "`n"

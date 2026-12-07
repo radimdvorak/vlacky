@@ -73,22 +73,27 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $directory = Join-Path $env:RUNNER_TEMP 'godot'
-          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          $bin = Join-Path $directory 'bin'
           $name = "Godot_v$($env:GODOT_VERSION)_win64.exe"
-          $console = Join-Path $directory "bin\$($name -replace '\.exe$', '_console.exe')"
-          # A cache hit is reused only when the expected binary is really there;
-          # anything else falls back to the download and checksum verification below.
-          if ($env:GODOT_CACHE_HIT -eq 'true' -and -not (Test-Path -LiteralPath $console)) {
-              Write-Output '::warning::Cache Godotu neobsahuje očekávanou binárku; stahuji znovu.'
-          }
-          if (-not (Test-Path -LiteralPath $console)) {
+          $editor = Join-Path $bin $name
+          $console = Join-Path $bin ($name -replace '\.exe$', '_console.exe')
+          # The cache is reused only on an exact key match with both binaries in place. Anything
+          # else (a miss or an incomplete entry) starts from an empty directory: download,
+          # SHA-512 against the pinned checksum, extract and check both binaries again.
+          $complete = (Test-Path -LiteralPath $console -PathType Leaf) -and (Test-Path -LiteralPath $editor -PathType Leaf)
+          if ($env:GODOT_CACHE_HIT -ne 'true' -or -not $complete) {
+              if ($env:GODOT_CACHE_HIT -eq 'true') { Write-Output '::warning::Cache Godotu je neúplná; stahuji znovu.' }
+              if (Test-Path -LiteralPath $bin) { Remove-Item -LiteralPath $bin -Recurse -Force }
+              New-Item -ItemType Directory -Path $bin -Force | Out-Null
               $archive = Join-Path $directory "$name.zip"
               curl.exe --fail --silent --show-error --location --retry 3 --output $archive "https://github.com/godotengine/godot/releases/download/$($env:GODOT_VERSION)/$name.zip"
               if ($LASTEXITCODE -ne 0) { throw 'Stažení Godotu selhalo.' }
               if ((Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash -ne $env:GODOT_SHA512) { throw 'Godot: nesouhlasí SHA-512.' }
-              Expand-Archive -LiteralPath $archive -DestinationPath "$directory\bin" -Force
+              Expand-Archive -LiteralPath $archive -DestinationPath $bin -Force
               Remove-Item -LiteralPath $archive
-              if (-not (Test-Path -LiteralPath $console)) { throw 'V archivu chybí konzolový Godot.' }
+              foreach ($binary in @($console, $editor)) {
+                  if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) { throw "V archivu chybí $(Split-Path -Leaf $binary)." }
+              }
           }
           "GODOT_CONSOLE=$console" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
@@ -219,22 +224,27 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $directory = Join-Path $env:RUNNER_TEMP 'godot'
-          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          $bin = Join-Path $directory 'bin'
           $name = "Godot_v$($env:GODOT_VERSION)_win64.exe"
-          $console = Join-Path $directory "bin\$($name -replace '\.exe$', '_console.exe')"
-          # A cache hit is reused only when the expected binary is really there;
-          # anything else falls back to the download and checksum verification below.
-          if ($env:GODOT_CACHE_HIT -eq 'true' -and -not (Test-Path -LiteralPath $console)) {
-              Write-Output '::warning::Cache Godotu neobsahuje očekávanou binárku; stahuji znovu.'
-          }
-          if (-not (Test-Path -LiteralPath $console)) {
+          $editor = Join-Path $bin $name
+          $console = Join-Path $bin ($name -replace '\.exe$', '_console.exe')
+          # The cache is reused only on an exact key match with both binaries in place. Anything
+          # else (a miss or an incomplete entry) starts from an empty directory: download,
+          # SHA-512 against the pinned checksum, extract and check both binaries again.
+          $complete = (Test-Path -LiteralPath $console -PathType Leaf) -and (Test-Path -LiteralPath $editor -PathType Leaf)
+          if ($env:GODOT_CACHE_HIT -ne 'true' -or -not $complete) {
+              if ($env:GODOT_CACHE_HIT -eq 'true') { Write-Output '::warning::Cache Godotu je neúplná; stahuji znovu.' }
+              if (Test-Path -LiteralPath $bin) { Remove-Item -LiteralPath $bin -Recurse -Force }
+              New-Item -ItemType Directory -Path $bin -Force | Out-Null
               $archive = Join-Path $directory "$name.zip"
               curl.exe --fail --silent --show-error --location --retry 3 --output $archive "https://github.com/godotengine/godot/releases/download/$($env:GODOT_VERSION)/$name.zip"
               if ($LASTEXITCODE -ne 0) { throw 'Stažení Godotu selhalo.' }
               if ((Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash -ne $env:GODOT_SHA512) { throw 'Godot: nesouhlasí SHA-512.' }
-              Expand-Archive -LiteralPath $archive -DestinationPath "$directory\bin" -Force
+              Expand-Archive -LiteralPath $archive -DestinationPath $bin -Force
               Remove-Item -LiteralPath $archive
-              if (-not (Test-Path -LiteralPath $console)) { throw 'V archivu chybí konzolový Godot.' }
+              foreach ($binary in @($console, $editor)) {
+                  if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) { throw "V archivu chybí $(Split-Path -Leaf $binary)." }
+              }
           }
           "GODOT_CONSOLE=$console" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
@@ -306,22 +316,27 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $directory = Join-Path $env:RUNNER_TEMP 'godot'
-          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          $bin = Join-Path $directory 'bin'
           $name = "Godot_v$($env:GODOT_VERSION)_win64.exe"
-          $console = Join-Path $directory "bin\$($name -replace '\.exe$', '_console.exe')"
-          # A cache hit is reused only when the expected binary is really there;
-          # anything else falls back to the download and checksum verification below.
-          if ($env:GODOT_CACHE_HIT -eq 'true' -and -not (Test-Path -LiteralPath $console)) {
-              Write-Output '::warning::Cache Godotu neobsahuje očekávanou binárku; stahuji znovu.'
-          }
-          if (-not (Test-Path -LiteralPath $console)) {
+          $editor = Join-Path $bin $name
+          $console = Join-Path $bin ($name -replace '\.exe$', '_console.exe')
+          # The cache is reused only on an exact key match with both binaries in place. Anything
+          # else (a miss or an incomplete entry) starts from an empty directory: download,
+          # SHA-512 against the pinned checksum, extract and check both binaries again.
+          $complete = (Test-Path -LiteralPath $console -PathType Leaf) -and (Test-Path -LiteralPath $editor -PathType Leaf)
+          if ($env:GODOT_CACHE_HIT -ne 'true' -or -not $complete) {
+              if ($env:GODOT_CACHE_HIT -eq 'true') { Write-Output '::warning::Cache Godotu je neúplná; stahuji znovu.' }
+              if (Test-Path -LiteralPath $bin) { Remove-Item -LiteralPath $bin -Recurse -Force }
+              New-Item -ItemType Directory -Path $bin -Force | Out-Null
               $archive = Join-Path $directory "$name.zip"
               curl.exe --fail --silent --show-error --location --retry 3 --output $archive "https://github.com/godotengine/godot/releases/download/$($env:GODOT_VERSION)/$name.zip"
               if ($LASTEXITCODE -ne 0) { throw 'Stažení Godotu selhalo.' }
               if ((Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash -ne $env:GODOT_SHA512) { throw 'Godot: nesouhlasí SHA-512.' }
-              Expand-Archive -LiteralPath $archive -DestinationPath "$directory\bin" -Force
+              Expand-Archive -LiteralPath $archive -DestinationPath $bin -Force
               Remove-Item -LiteralPath $archive
-              if (-not (Test-Path -LiteralPath $console)) { throw 'V archivu chybí konzolový Godot.' }
+              foreach ($binary in @($console, $editor)) {
+                  if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) { throw "V archivu chybí $(Split-Path -Leaf $binary)." }
+              }
           }
           "GODOT_CONSOLE=$console" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
