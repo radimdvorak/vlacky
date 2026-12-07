@@ -162,6 +162,9 @@ static func _winter_details(tree: SceneTree, world, check: Callable) -> void:
 	train.set_stopped(false)
 	train.set_stopped(false)
 	check.call(departures[0] == 1, "A standing train that starts to move sends the departure exactly once")
+	# The train never enters the tree, so _ready does not adopt its parts; free them too.
+	train._wait_indicator.free()
+	train._horn.free()
 	train.free()
 
 	# Occupied cottages puff slow white smoke on their own timer; an empty one stays cold.
