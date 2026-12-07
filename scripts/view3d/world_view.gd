@@ -188,6 +188,8 @@ class PayloadLook extends RefCounted:
 	var wish := ""
 	var lod := false
 	var christmas := false
+	## Person model style (0 = original, 1-3 = art variants); 0 for other kinds.
+	var style := 0
 
 
 ## Everything a payload transform and its wish bubble depend on. Owner and boat
@@ -1656,7 +1658,7 @@ static func signature(geometry: State.Geometry, crossings: Array, render_options
 			render_options.meadow_style, render_options.field_style, render_options.grove_chunk_cells,
 			render_options.far_thin, render_options.inner_neighbors, render_options.hlod_drop,
 			render_options.hlod_neighbors, render_options.hlod_distance > 0.0,
-			render_options.silhouette,
+			render_options.silhouette, render_options.character_style,
 		])
 	return out
 
@@ -2062,11 +2064,13 @@ func _sync_payloads() -> void:
 		_live_payload_poses[pose.id] = pose
 		var look: PayloadLook = _payload_looks.get(pose.id)
 		var lod_on := model_lod_enabled
-		if look == null or look.kind != pose.kind or look.color != pose.color or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas:
+		var character_style: int = options.character_style if pose.kind == "person" else 0
+		if look == null or look.kind != pose.kind or look.color != pose.color or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas or look.style != character_style:
 			# The style string and its colour text are built only when the look
 			# changes; static cargo and figures skip them on every other frame.
 			var style := pose.kind + pose.color.to_html()
 			if pose.kind in ["person", "rabbit", "snowman"]: style += ":lod" if lod_on else ":legacy"
+			if pose.kind == "person" and lod_on: style += ":art%d" % character_style
 			if christmas and pose.kind == "person" and lod_on: style += ":xmas"
 			if not pose.produce.is_empty(): style += ":" + pose.produce
 			if not pose.wish.is_empty(): style += ":wish" + pose.wish
@@ -2101,6 +2105,7 @@ func _sync_payloads() -> void:
 			look.wish = pose.wish
 			look.lod = lod_on
 			look.christmas = christmas
+			look.style = character_style
 		if _payload_owners[pose.id] != pose.owner_id:
 			_payload_owners[pose.id] = pose.owner_id
 			_payload_keys.erase(pose.id)

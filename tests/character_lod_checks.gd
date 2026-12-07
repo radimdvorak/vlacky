@@ -2,6 +2,8 @@ extends RefCounted
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
+const RenderOptions := preload("res://scripts/view3d/render_options.gd")
+const CharacterModels := preload("res://scripts/view3d/character_models.gd")
 
 
 static func run(tree: SceneTree, check: Callable) -> void:
@@ -49,6 +51,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 			if item.character_kind == "snowman" and lod == 0: check.call(mesh.get_aabb().size.y >= 0.58 and mesh.get_aabb().size.y <= 0.65, "Snowman stands as tall as a person, cap included")
 		check.call(sizes[0] > sizes[1] and sizes[1] > sizes[2], item.character_kind + " has successively cheaper geometry")
 	check.call(JSON.stringify(Main.WorldStore.capture(world)) == saved, "Camera LOD never changes the saved passengers or railway")
+	_art_variant_checks(view, people, check)
 	var orange := view.model_lod.mesh("person", Color("cf825b"), 0)
 	check.call(orange.mesh == view.model_lod.mesh("person", Color("cf825b"), 0).mesh and orange.mesh != view.model_lod.mesh("person", Color("648fc0"), 0).mesh, "People share meshes by colour and preserve distinct clothes")
 	check.call(view.model_lod.mesh("rabbit", Color.RED, 0).mesh == view.model_lod.mesh("rabbit", Color.BLUE, 0).mesh, "Rabbits share their fixed coat across passenger colours")
@@ -97,6 +100,92 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	world.queue_free()
 	await tree.process_frame
 	await tree.create_timer(0.1).timeout
+
+
+## A/B/C person art: triangle budgets, one merged surface and material, feet/anchors, size
+## against O, LOD silhouette stability, clothes colour in vertex colours, template sharing,
+## the Christmas cap and the untouched default O.
+static func _art_variant_checks(view, people: Array, check: Callable) -> void:
+	var budgets := [2500, 500, 100]
+	var shirt := Color("cf825b")
+	var reference: Array = []
+	var original_mesh: Mesh = view.model_lod.mesh("person", shirt, 0).mesh
+	check.call(RenderOptions.gameplay().character_style == RenderOptions.DEFAULT_CHARACTER_STYLE and RenderOptions.DEFAULT_CHARACTER_STYLE == 0, "The original person style O stays the game default")
+	var signature_options := RenderOptions.gameplay()
+	var signature_geometry = view.source.read_geometry()
+	var signature_crossings: Array = view.source.read_crossings()
+	var signature_before: Array = View.signature(signature_geometry, signature_crossings, signature_options)
+	signature_options.character_style = 3
+	check.call(View.signature(signature_geometry, signature_crossings, signature_options) != signature_before, "A person style change asks the view for a rebuild")
+	for style in [0, 1, 2, 3]:
+		view.options.character_style = style
+		view.christmas = false
+		var tiers: Array = []
+		for lod in 3:
+			var template: Dictionary = view.model_lod.mesh("person", shirt, lod)
+			var mesh: Mesh = template.mesh
+			var box: AABB = mesh.get_aabb()
+			var colours: PackedColorArray = mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+			tiers.append([_triangles(mesh), box, colours])
+			if style > 0:
+				check.call(_triangles(mesh) <= budgets[lod], "Person style %d LOD %d stays within %d triangles (%d)" % [style, lod, budgets[lod], _triangles(mesh)])
+			check.call(mesh.get_surface_count() == 1 and template.material == view.vertex_material(), "Person style %d LOD %d is one surface with the shared vertex material" % [style, lod])
+			check.call(box.position.y >= -0.001 and box.position.y <= 0.001, "Person style %d LOD %d keeps its feet on y = 0" % [style, lod])
+			var found := false
+			for colour in colours:
+				if colour.is_equal_approx(shirt): found = true; break
+			check.call(found, "Person style %d LOD %d keeps the clothes colour in the vertex colours" % [style, lod])
+		if style == 0:
+			reference = tiers
+		else:
+			var ref_box: AABB = reference[0][1]
+			check.call(absf(tiers[0][1].size.y - ref_box.size.y) <= 0.03, "Person style %d keeps about the original height" % style)
+			check.call(absf(tiers[0][1].size.z - ref_box.size.z) <= 0.05 and absf(tiers[0][1].size.x - ref_box.size.x) <= 0.05, "Person style %d keeps about the original width and depth" % style)
+			for lod in [1, 2]:
+				check.call(absf(tiers[lod][1].size.y - tiers[0][1].size.y) <= 0.03, "Person style %d LOD %d keeps the silhouette height" % [style, lod])
+		check.call(view.model_lod.mesh("person", shirt, 0).mesh == view.model_lod.mesh("person", shirt, 0).mesh, "Person style %d shares one template per colour" % style)
+		check.call(view.model_lod.mesh("person", shirt, 0).mesh != view.model_lod.mesh("person", Color("648fc0"), 0).mesh, "Person style %d builds a different template for another clothes colour" % style)
+		if style > 0: check.call(tiers[0][0] != _triangles(original_mesh), "Person style %d keeps its own geometry next to O" % style)
+	# Style 0 must be the original build, not a recoloured neighbour.
+	var baseline: Node3D = CharacterModels.new().build(view, "person", shirt, 0, false)
+	view.pack_meshes(baseline)
+	var base_part: MeshInstance3D = baseline.get_child(0)
+	check.call(baseline.get_child_count() == 1 and _triangles(base_part.mesh) == reference[0][0] and base_part.mesh.get_aabb().is_equal_approx(reference[0][1]), "The default style 0 still builds the original person unchanged")
+	view.payload_root.remove_child(baseline)
+	baseline.queue_free()
+	# Every new style keeps the cap at every level and stays within its own budget.
+	view.christmas = true
+	for style in [1, 2, 3]:
+		view.options.character_style = style
+		for lod in 3:
+			var template: Dictionary = view.model_lod.mesh("person", shirt, lod)
+			var mesh: Mesh = template.mesh
+			var colours: PackedColorArray = mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+			var red := false
+			var white := false
+			for colour in colours:
+				if colour.is_equal_approx(Color("c8322b")): red = true
+				if colour.is_equal_approx(Color.WHITE): white = true
+			check.call(_triangles(mesh) <= budgets[lod], "Person style %d Christmas LOD %d stays within %d triangles (%d)" % [style, lod, budgets[lod], _triangles(mesh)])
+			check.call(mesh.get_aabb().size.y > 0.68 and red and white, "Person style %d LOD %d wears the Christmas cap in its merged vertex colours" % [style, lod])
+	view.christmas = false
+	# The real payload keeps its anchor and exact transform when a new style switches LOD.
+	for style in [1, 2, 3]:
+		view.options.character_style = style
+		var model: Node3D = view.payloads[people[0].get_instance_id()]
+		var original: Transform3D = model.transform
+		for lod in 3:
+			model.set_meta("lod_level", -1)
+			view.camera.position = model.position + Vector3(0, 0.3, [2.0, 7.0, 30.0][lod])
+			view.camera.look_at(model.position + Vector3(0, 0.3, 0))
+			view.model_lod.update(720, true)
+			var mesh: Mesh = model.get_child(0).mesh
+			check.call(model.get_meta("lod_level") == lod and model.transform == original, "Person style %d LOD %d keeps the passenger's exact anchor" % [style, lod])
+			check.call(model.get_child_count() == 1 and mesh.get_aabb().position.y >= -0.001, "Person style %d LOD %d uses one grounded merged mesh" % [style, lod])
+	view.options.character_style = 0
+	var final_model: Node3D = view.payloads[people[0].get_instance_id()]
+	final_model.set_meta("lod_level", -1)
+	view.model_lod.update(720, true)
 
 
 static func _triangles(mesh: Mesh) -> int:

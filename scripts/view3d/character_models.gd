@@ -1,30 +1,36 @@
 extends RefCounted
 ## Small toy passengers. All LODs share the same feet, facing (+X) and dimensions.
+const CharacterArt := preload("res://scripts/view3d/character_art.gd")
 var view
 var _segments := 12
 var _rings := 6
 
 
-## `christmas` gives a person a red cap with a white pom-pom (LOD 0 and 1; they merge into the same mesh).
-func build(renderer, kind: String, color: Color, lod: int, christmas := false) -> Node3D:
+## `christmas` gives a person a red cap with a white pom-pom. O builds it at LOD 0 and 1;
+## A-C also keep a cheap box cap at LOD 2. All parts merge into the same mesh.
+## `style` selects a person variant: 0 = original, 1 = A, 2 = B, 3 = C (rabbit/snowman ignore it).
+func build(renderer, kind: String, color: Color, lod: int, christmas := false, style := 0) -> Node3D:
 	view = renderer
 	_segments = [12, 8, 6][lod]
 	_rings = [6, 4, 2][lod]
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
-	if kind == "person": _person(model, color, lod, christmas)
+	if kind == "person":
+		var art: int = clampi(style, 0, 3)
+		if art > 0: CharacterArt.new().build(self, model, art, color, lod, christmas)
+		else: _person(model, color, lod, christmas)
 	elif kind == "snowman": _snowman(model, lod)
 	else: _rabbit(model, lod)
 	return model
 
 
-func _round(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
+func _round(parent: Node3D, at: Vector3, size: Vector3, color: Color, segments := -1, rings := -1) -> MeshInstance3D:
 	var part := MeshInstance3D.new()
 	var mesh := SphereMesh.new()
 	mesh.radius = 0.5
 	mesh.height = 1.0
-	mesh.radial_segments = _segments
-	mesh.rings = _rings
+	mesh.radial_segments = segments if segments > 0 else _segments
+	mesh.rings = rings if rings > 0 else _rings
 	part.mesh = mesh
 	part.position = at
 	part.scale = size
@@ -133,19 +139,22 @@ func _rabbit(model: Node3D, lod: int) -> void:
 
 ## The Christmas cap: a white band round the head, a soft red cone above it that leans back, and a
 ## white pom-pom on the tip. The same parts at LOD 0 and 1 (the segments follow the LOD), merged later.
-func _cap(model: Node3D) -> void:
-	# A white band round the head, a soft red cone above it that leans back, and a white pom-pom on the tip.
-	var band := SurfaceTool.new()
-	band.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_frustum(band, Vector3(-0.002, 0.49, 0), Vector2(0.127, 0.123), Vector3(-0.002, 0.535, 0), Vector2(0.127, 0.123))
-	_add_part(model, band, Color.WHITE)
+## The band centre and radii come from the head, so variants with a different head keep the cap on.
+func _cap(model: Node3D, band := Vector3(-0.002, 0.49, 0), band_radius := Vector2(0.127, 0.123), pom_segments := -1, pom_rings := -1) -> void:
+	# Scale the cone with the head; the default values reproduce the original cap exactly.
+	var sx := band_radius.x / 0.127
+	var sz := band_radius.y / 0.123
+	var ring := SurfaceTool.new()
+	ring.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_frustum(ring, band, band_radius, band + Vector3(0, 0.045, 0), band_radius)
+	_add_part(model, ring, Color.WHITE)
 	# Three short segments; each one moves back and narrows, so the cone bends backwards like a soft cap.
-	var rings := [[Vector3(-0.002, 0.53, 0), Vector2(0.122, 0.118)], [Vector3(-0.02, 0.575, 0), Vector2(0.1, 0.097)], [Vector3(-0.045, 0.615, 0), Vector2(0.065, 0.062)], [Vector3(-0.07, 0.645, 0), Vector2(0.025, 0.024)]]
+	var rings := [[band + Vector3(0, 0.04, 0), Vector2(0.122 * sx, 0.118 * sz)], [band + Vector3(-0.018, 0.085, 0), Vector2(0.1 * sx, 0.097 * sz)], [band + Vector3(-0.043, 0.125, 0), Vector2(0.065 * sx, 0.062 * sz)], [band + Vector3(-0.068, 0.155, 0), Vector2(0.025 * sx, 0.024 * sz)]]
 	var cone := SurfaceTool.new()
 	cone.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in rings.size() - 1: _frustum(cone, rings[i][0], rings[i][1], rings[i + 1][0], rings[i + 1][1])
 	_add_part(model, cone, Color("c8322b"))
-	_round(model, Vector3(-0.07, 0.655, 0), Vector3.ONE * 0.085, Color.WHITE)
+	_round(model, band + Vector3(-0.068, 0.165, 0), Vector3(0.085 * sx, 0.085, 0.085 * sz), Color.WHITE, pom_segments, pom_rings)
 
 
 ## A tapered tube of this LOD's segments between two elliptic rings (bottom and top), facing outwards.
