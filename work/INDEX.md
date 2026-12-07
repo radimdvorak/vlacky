@@ -11,6 +11,7 @@ Soubory, které se čtou při práci a udržují se.
 - `maintenance-benchmarks.md`: zmrazené úlohy T1–T4 a protokol měření (Maintenance II)
 - `maintenance-ii.md`: výsledky Maintenance II (izolace sondy, AI kontext, rozdělení testů)
 - `maintenance-iii-a.md`: výsledky Maintenance III-A (preload cykly, mrtvý 3D kód, rozhraní Main/WorldState, DDA O(1), sjednocené konstanty)
+- `maintenance-iii-b.md`: výsledky Maintenance III-B (zúžení privátních kontraktů, parita ukládání/historie `entity_state.gd`, instanční `RenderOptions`, A/B měření PC výkonu a release export)
 - `world-state.md`: čtecí API a vlastnictví stavu světa
 - `release-actions.md`: vydávání z GitHub Actions
 - `crash-reporting.md`: hlášení chyb přes Sentry
