@@ -20,7 +20,12 @@ signal changed(mode: int, subject: int)
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 # The experiment supplies its header and synchronous benchmark preparation;
 # camera, gestures, rendering and geometry still use this single controller.
+## Výchozí konfigurace 3D vykreslování pro `WorldView`, použitá při inicializaci
+## v `_ready()` (nastav před `add_child()`). Pozdější úprava neaplikuje znovu
+## přepínače pohledu (`model_lod_enabled`, malované stíny, kompaktní stíny, MSAA).
 var render_options: RenderOptions = RenderOptions.gameplay()
+## Pojmenovaný profil nad `render_options` (`""` / `"gameplay"` nebo diagnostický
+## profil). Nastav před `add_child()`, než `_ready()` inicializuje `WorldView`.
 var render_profile: String:
 	get: return "" if render_options.is_gameplay() else render_options.profile
 	set(value):

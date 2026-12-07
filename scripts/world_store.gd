@@ -344,6 +344,7 @@ static func restore(world, data: Dictionary) -> void:
 		boat.restore_state(record)
 		world._boats.append(boat)
 	world._settle_boats()
+	var station_nodes: Array = world._all_stations()
 	for record in data.cargo:
 		var parent: Node2D = world._cargo_layer
 		if record.parent == "station":
@@ -360,6 +361,7 @@ static func restore(world, data: Dictionary) -> void:
 			parent = world._features[int(record.feature)]
 		var item := Cargo.new()
 		item.is_person = record.person
+		item.character_kind = record.character
 		item.person_color = Color(record.color[0], record.color[1], record.color[2], record.color[3])
 		parent.add_child(item)
 		# A boat passenger sits at its seat, whatever position an older save remembers.
@@ -373,7 +375,7 @@ static func restore(world, data: Dictionary) -> void:
 			item.play_slot = Cargo.HOME
 			item.hide()
 		# After the place is known, so that the time it played survives.
-		EntityState.apply_cargo(item, record, world._features, world._all_stations())
+		EntityState.apply_cargo(item, record, world._features, station_nodes)
 		if parent is Boat:
 			parent.seat_item(item, _boat_seat(record))
 		elif record.parent in ["wagon", "loose", "bus"]:

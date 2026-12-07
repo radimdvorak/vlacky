@@ -14,7 +14,8 @@ static func capture(world) -> Dictionary:
 			"head": train._head, "facing": train.facing, "direction": train._dir, "spacing": train._car_spacing,
 			"processing": train.is_processing(), "choices": train._route_choices.duplicate(true)})
 	var stations: Array = []
-	for station in world._all_stations():
+	var station_nodes: Array = world._all_stations()
+	for station in station_nodes:
 		var record := {"node": station, "transform": station.transform, "track": station.attached_track, "offset": station.dock_offset}
 		record.merge(EntityState.capture_station(station))
 		stations.append(record)
@@ -30,7 +31,7 @@ static func capture(world) -> Dictionary:
 		var record := {"node": item, "parent": parent, "position": position, "person_color": item.person_color,
 			"play_slot": item.play_slot, "play_progress": item.play_progress,
 			"walk": world._walks.goal_record(item), "seat": seat}
-		record.merge(EntityState.capture_cargo(item, world._features, world._all_stations()))
+		record.merge(EntityState.capture_cargo(item, world._features, station_nodes))
 		cargo.append(record)
 	var loose: Array = []
 	for wagon in world._loose_wagons:
@@ -161,6 +162,7 @@ static func apply(world, state: Dictionary) -> void:
 		world._features.append(record.node)
 	EntityState.apply_environment(world, state)
 	world._cargo.clear()
+	var station_nodes: Array = world._all_stations()
 	for record in state.cargo:
 		var item = record.node
 		item.place(record.parent, record.position, false)
@@ -168,7 +170,7 @@ static func apply(world, state: Dictionary) -> void:
 		item.play_slot = record.get("play_slot", "")
 		item.play_progress = record.get("play_progress", 0.0)
 		# After the place is known, so that the time it played survives.
-		EntityState.apply_cargo(item, record, world._features, world._all_stations())
+		EntityState.apply_cargo(item, record, world._features, station_nodes)
 		item.show()
 		if item.inside(): item.hide()
 		var seat: int = int(record.get("seat", -1))

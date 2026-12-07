@@ -641,14 +641,15 @@ static func _rail_supports(world, profiles: Array) -> Dictionary:
 	for profile in profiles:
 		if not spans_by_track.has(profile.track): spans_by_track[profile.track] = []
 		spans_by_track[profile.track].append(profile)
-	var segments: Array = world._roads.rail_segments()
+	var rails: Dictionary = world._roads.rail_index()
+	var segments: Array = rails.segments
 	var links: Array = []
 	var seen: Dictionary = {}
 	for track in world._tracks:
 		if track.closed: continue
 		for end in [0.0, track.length()]:
 			var at: Vector2 = track.to_global(track.curve.sample_baked(end))
-			for id in world._roads.rail_segment_ids_at(at):
+			for id in world._roads.rail_ids_at_index(rails, at):
 				var segment: Dictionary = segments[id]
 				if segment.track == track: continue
 				if Geometry2D.get_closest_point_to_segment(at, segment.a, segment.b).distance_to(at) > 2.0: continue

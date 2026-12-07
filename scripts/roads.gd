@@ -1287,9 +1287,18 @@ func rail_buckets() -> Dictionary:
 	return _rail_buckets
 
 
-func rail_segment_ids_at(point: Vector2) -> Array:
+func rail_index() -> Dictionary:
 	_ensure_rails()
-	return _rail_buckets.get(Vector2i((point / Network.CELL).floor()), [])
+	return {"segments": _rail_segments, "buckets": _rail_buckets}
+
+
+static func rail_ids_at_index(index: Dictionary, point: Vector2) -> Array:
+	var buckets = index.get("buckets")
+	return buckets.get(Vector2i((point / Network.CELL).floor()), []) if buckets is Dictionary else []
+
+
+func rail_segment_ids_at(point: Vector2) -> Array:
+	return rail_ids_at_index(rail_index(), point)
 
 
 func _ensure_rails() -> void:

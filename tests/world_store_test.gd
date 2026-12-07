@@ -1001,6 +1001,26 @@ func _garden_save() -> void:
 	legacy.features = legacy.features.filter(func(f): return f.kind == "lamp")
 	legacy = Store._upgrade(legacy)
 	_check(Store.validate(legacy) and legacy.features.size() == 1 and legacy.features[0].kind == "lamp","Version 29 lamp worlds migrate without losing lamps or adding gardens")
+	var pier := Main.Pier.new()
+	pier.world = _world
+	pier.position = Vector2(400, 300)
+	pier.rotation = 0.6
+	pier.dock_offset = 1.0
+	pier.flag = 0
+	_world.add_child(pier)
+	_world._features.append(pier)
+	var rabbit := Main.Cargo.new()
+	rabbit.character_kind = "rabbit"
+	pier.add_child(rabbit)
+	rabbit.place(pier, Vector2(-10, 0), false)
+	_world._cargo.append(rabbit)
+	_check(_world._save_world() == OK, "Rotated pier with rabbit saves to isolated JSON")
+	await _fresh_world(path)
+	var restored_pier = _world._features.filter(func(f): return f is Main.Pier)[0]
+	var restored_rabbit = _world._cargo[0]
+	_check(restored_rabbit.character_kind == "rabbit" and restored_rabbit.get_parent() == restored_pier
+		and not is_zero_approx(restored_rabbit.rotation) and is_equal_approx(restored_rabbit.rotation, restored_rabbit._rest_rotation(restored_pier)),
+		"Restart keeps animal rest rotation on rotated pier")
 
 
 ## Parita ukládání a historie: reprezentativní entity, prostředí a vazby projdou
@@ -1176,11 +1196,13 @@ func _save_history_parity() -> void:
 		and saved_person.play_time == 42.5 and saved_person.produce == "apple", "Reloaded cargo binds to the same restored house and station")
 
 	# 3. Zpět a Znovu dají stejné hodnoty jako uložení; identita uzlů a vazeb zůstane.
-	var before := Main.HistoryState.capture(_world)
-	var before_json := Store.capture(_world)
 	var undo_station = _world._all_stations()[0]
 	var undo_features := _parity_features()
 	var undo_person = _world._cargo[-1]
+	undo_features.playground.set_process(false)
+	undo_features.playground.carousel_speed = 0.9
+	var before := Main.HistoryState.capture(_world)
+	var before_json := Store.capture(_world)
 	undo_person.play_time = 7.25
 	undo_person.produce = ""
 	undo_person.journey_wish = "garden"
@@ -1189,6 +1211,8 @@ func _save_history_parity() -> void:
 	undo_features.garden.set_growth([1.0, 1.0, 0.0, 0.0])
 	undo_features.playground.carousel_angle = 0.0
 	undo_features.playground.carousel_speed = 0.0
+	undo_features.playground.swing_held = true
+	undo_features.playground.carousel_held = true
 	undo_station.helpers = false
 	undo_station.flag = -1
 	var after := Main.HistoryState.capture(_world)
@@ -1202,15 +1226,30 @@ func _save_history_parity() -> void:
 	var undone_station = _world._all_stations()[0]
 	_check(is_same(undone_features.depot, undo_features.depot) and is_same(undone_features.playground, undo_features.playground)
 		and is_same(undone_person, undo_person) and is_same(undone_station, undo_station), "Undo keeps the original node identities")
+	_check(is_equal_approx(undone_features.depot.barrier, 0.0) and is_equal_approx(undone_features.playground.carousel_speed, 0.9)
+		and not undone_features.playground.swing_held and not undone_features.playground.carousel_held,
+		"Undo updates depot barrier, carousel speed and clears playground drag state")
 	_check(undone_person.play_time == 42.5 and undone_person.produce == "apple" and not undone_person.arrived
 		and is_same(undone_person.home, undone_features.cottage) and is_same(undone_person.trip_to, undone_station),
 		"Undo keeps cargo time, cargo links and the socket lamp host")
 	_check(is_same(undone_features.lamp.host, undone_features.playground) and is_same(undone_features.bridge.attached_track, _world._tracks[0])
 		and is_same(undone_station.attached_track, _world._tracks[0]), "Undo keeps building, lamp and station bindings")
+	undone_features.playground.swing_held = true
+	undone_features.playground.carousel_held = true
 	Main.HistoryState.apply(_world, after)
 	var redone := Store.capture(_world)
 	_check(_same(redone.features, after_json.features) and _same(redone.stations, after_json.stations) and _same(redone.cargo, after_json.cargo),
 		"Redo restores exactly the values of the changed world")
+	_check(is_equal_approx(undo_features.depot.barrier, 1.0) and is_equal_approx(undo_features.playground.carousel_speed, 0.0)
+		and not undo_features.playground.swing_held and not undo_features.playground.carousel_held,
+		"Redo updates depot barrier, carousel speed and clears playground drag state")
+	var without_refs := before.duplicate(true)
+	without_refs.stations = []
+	without_refs.features = []
+	without_refs.trains[0].choices = {}
+	Main.HistoryState.apply(_world, without_refs)
+	_check(undone_person.home == null and undone_person.trip_to == null,
+		"History apply clears stale home and trip_to links when house or station is absent")
 	Main.HistoryState.apply(_world, before)
 	_check(_world._save_world() == OK, "Undone world still saves")
 	await _fresh_world(path, false, "", "", "", true)
@@ -1275,17 +1314,21 @@ func _save_history_parity() -> void:
 	for change in [
 		[["variant"], 99, "rocks"], [["variant"], 1, "snowman"],
 		[["growth"], [0.0, 0.5, 0.5], "garden"], [["growth"], [0.0, 1.5, 0.0, 0.0], "garden"],
-		[["growth"], "ripe", "garden"], [["swing"], [2.0, 0.0], "playground"],
-		[["swing"], ["swing", 0.0], "playground"], [["carousel"], TAU + 1.0, "playground"],
+		[["growth"], [0.0, NAN, 0.0, 0.0], "garden"], [["growth"], "ripe", "garden"],
+		[["swing"], [2.0, 0.0], "playground"], [["swing"], [0.0, 4.1], "playground"],
+		[["swing"], [0.0, -4.1], "playground"], [["swing"], [NAN, 0.0], "playground"],
+		[["swing"], [0.0, INF], "playground"], [["swing"], ["swing", 0.0], "playground"],
+		[["carousel"], TAU + 1.0, "playground"], [["carousel"], NAN, "playground"],
 		[["carousel"], "spin", "playground"], [["creates_water"], "no", "bridge"],
-		[["open"], "yes", "depot"], [["flag"], "red", "bus_stop"]]:
+		[["open"], "yes", "depot"], [["flag"], "red", "bus_stop"],
+		[["flag"], INF, "bus_stop"], [["flag"], -1, "pier"], [["flag"], 99, "pier"]]:
 		var broken := valid.duplicate(true)
 		broken.features[at[change[2]]][change[0][0]] = change[1]
 		_check(not Store.validate(broken), "Malformed feature field is rejected: %s/%s" % [change[2], change[0][0]])
 	var missing_swing := valid.duplicate(true)
 	missing_swing.features[at.playground].erase("swing")
 	_check(not Store.validate(missing_swing), "A playground without its swing state is rejected")
-	for change in [["play_time", -1.0], ["produce", "stone"], ["journey", "moon"], ["journey", 5], ["arrived", "yes"]]:
+	for change in [["play_time", -1.0], ["play_time", NAN], ["play_time", INF], ["produce", "stone"], ["journey", "moon"], ["journey", 5], ["arrived", "yes"]]:
 		var broken := valid.duplicate(true)
 		broken.cargo[-1][change[0]] = change[1]
 		_check(not Store.validate(broken), "Malformed cargo value is rejected: " + change[0])

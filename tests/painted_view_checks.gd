@@ -312,6 +312,7 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	var saved_style: int = view.options.hlod_style
 	var saved_far_thin: float = view.options.far_thin_distance
 	var saved_hlod: float = view.options.hlod_distance
+	var saved_hysteresis: float = view.options.hlod_hysteresis
 	view.options.hlod_style = 0
 	check.call(not tree_lod._pass_matches(view.camera, 720), "Changing hlod_style invalidates the completed pass")
 	view.options.hlod_style = saved_style
@@ -321,6 +322,9 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	view.options.hlod_distance += 1.0
 	check.call(not tree_lod._pass_matches(view.camera, 720), "Changing hlod_distance invalidates the completed pass")
 	view.options.hlod_distance = saved_hlod
+	view.options.hlod_hysteresis = 0.5 if not is_equal_approx(saved_hysteresis, 0.5) else 0.7
+	check.call(not tree_lod._pass_matches(view.camera, 720), "Changing hlod_hysteresis invalidates the completed pass")
+	view.options.hlod_hysteresis = saved_hysteresis
 	check.call(tree_lod._pass_matches(view.camera, 720), "Unchanged switches keep the completed pass valid")
 	# The far-grove shortcut must produce exactly the same levels, counters and batches
 	# as the full per-tree calculation on the same camera and switches.

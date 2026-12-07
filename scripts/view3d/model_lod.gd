@@ -31,6 +31,7 @@ var _pass_basis := Basis()
 var _pass_fov := -1.0
 var _pass_height := -1.0
 var _pass_hlod_distance := 0.0
+var _pass_hlod_hysteresis := 0.0
 var _pass_far_thin := 0.0
 var _pass_hlod_style := -1
 var _pass_groves := -1
@@ -41,6 +42,7 @@ var _start_basis := Basis()
 var _start_fov := -1.0
 var _start_height := -1.0
 var _start_hlod_distance := 0.0
+var _start_hlod_hysteresis := 0.0
 var _start_far_thin := 0.0
 var _start_hlod_style := -1
 var _start_groves := -1
@@ -570,6 +572,7 @@ func _pass_matches(camera: Camera3D, logical_height: float) -> bool:
 	if not _basis_near(camera.global_basis, _pass_basis): return false
 	var opts: RenderOptions = _options()
 	if absf(opts.hlod_distance - _pass_hlod_distance) > 1e-4: return false
+	if absf(opts.hlod_hysteresis - _pass_hlod_hysteresis) > 1e-4: return false
 	if absf(opts.far_thin_distance - _pass_far_thin) > 1e-4: return false
 	if opts.hlod_style != _pass_hlod_style: return false
 	return groves.size() == _pass_groves
@@ -584,6 +587,7 @@ func _start_matches(camera: Camera3D, logical_height: float) -> bool:
 	if not _basis_near(camera.global_basis, _start_basis): return false
 	var opts: RenderOptions = _options()
 	if absf(opts.hlod_distance - _start_hlod_distance) > 1e-4: return false
+	if absf(opts.hlod_hysteresis - _start_hlod_hysteresis) > 1e-4: return false
 	if absf(opts.far_thin_distance - _start_far_thin) > 1e-4: return false
 	if opts.hlod_style != _start_hlod_style: return false
 	return groves.size() == _start_groves
@@ -595,6 +599,7 @@ func _remember_start(camera: Camera3D, logical_height: float) -> void:
 	_start_fov = camera.fov
 	_start_height = logical_height
 	_start_hlod_distance = opts.hlod_distance
+	_start_hlod_hysteresis = opts.hlod_hysteresis
 	_start_far_thin = opts.far_thin_distance
 	_start_hlod_style = opts.hlod_style
 	_start_groves = groves.size()
@@ -607,6 +612,7 @@ func _remember_pass(camera: Camera3D, logical_height: float) -> void:
 	_pass_fov = camera.fov
 	_pass_height = logical_height
 	_pass_hlod_distance = opts.hlod_distance
+	_pass_hlod_hysteresis = opts.hlod_hysteresis
 	_pass_far_thin = opts.far_thin_distance
 	_pass_hlod_style = opts.hlod_style
 	_pass_groves = groves.size()
