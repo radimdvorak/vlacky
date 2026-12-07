@@ -131,12 +131,8 @@ Postavy se podle dřívějšího rozhodnutí vzhledem s ročním obdobím neměn
 - `tests/character_lod_checks.gd`: kontroly upravené pro novou geometrii. Přibylo: LOD 1 drží obrys LOD 0 (±0,03 m), LOD 2 má aspoň 65 % šířky LOD 0, LOD 2 má kulatou hlavu s vlasy (ne jediný sloup), pod botami LOD 0 není deska (nejnižší vrcholy leží uvnitř obrysu bot). Dál platí rozpočty, jedna plocha a jeden materiál, chodidla na zemi, výška a šířka proti O, přesná barva oblečení, sdílení šablon, čepice ve všech LOD a beze změny O.
 - `tests/run.ps1 -Suite view`: **1261 kontrol, 0 selhání, 24,7 s**.
 - `tests/run.ps1 -Suite station_placement`: **43 kontrol, 0 selhání**.
-- `tests/run.ps1 -Profile Full`: výsledek v sekci níže.
+- `tests/run.ps1 -Profile Full`: **6331 kontrol, 0 selhaných sad, 147 s** (druhý běh). První běh měl stejných 6331 kontrol bez selhané kontroly, ale sadu `track_connections` označil za selhanou kvůli hlášce Godotu při ukončení („2 resources still in use at exit“); tato sada s postavami nesouvisí a samostatně prošla dvakrát, druhý `Full` byl čistý. V `Full` trvá `view` asi 32 s.
 - Doba sady `view` na stejném PC, jeden běh: `1d22f8d` 29,5 s (1142 kontrol), `ad9aee3` 26,5 s (1249 kontrol), druhé kolo 24,7 s (1261 kontrol). Variantní kontroly dobu měřitelně nezvyšují, rozdíly jsou v šumu mezi běhy. Limit sady `view` v `tests/run.ps1` je proto vrácen ze 150 s na 90 s (asi trojnásobek), `docs/dev/testing.md` je sesynchronizovaný.
-
-### Full
-
-Doplněno po běhu, viz poslední commit větve.
 
 ## Pozorování a otevřené body
 
