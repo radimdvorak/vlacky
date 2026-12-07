@@ -315,8 +315,15 @@ func _snapshot() -> Dictionary:
 	}
 
 
-func _same(a, b) -> bool:
-	if (a is float or a is int) and (b is float or b is int): return absf(float(a) - float(b)) <= 0.01
+## Scalar fields that WorldStore.capture() writes in radians. Only those compare modulo TAU;
+## a full turn in a position, offset or length is a real difference.
+const ANGLE_KEYS := {"rotation": true, "carousel": true}
+
+
+func _same(a, b, key := "") -> bool:
+	if (a is float or a is int) and (b is float or b is int):
+		if ANGLE_KEYS.has(key): return absf(angle_difference(float(a), float(b))) <= 0.01
+		return absf(float(a) - float(b)) <= 0.01
 	if a is Array and b is Array:
 		if a.size() != b.size(): return false
 		for i in a.size():
@@ -324,8 +331,8 @@ func _same(a, b) -> bool:
 		return true
 	if a is Dictionary and b is Dictionary:
 		if a.size() != b.size(): return false
-		for key in a:
-			if not b.has(key) or not _same(a[key], b[key]): return false
+		for field in a:
+			if not b.has(field) or not _same(a[field], b[field], field): return false
 		return true
 	return a == b
 
@@ -630,6 +637,17 @@ func _verify_harness() -> void:
 	if not _same({"point": [12.0]}, {"point": [12.005]}): _failures += 1
 	if _same({"point": [12.0]}, {"point": [12.5]}): _failures += 1
 	_checks += 1
+	# A rotation is an angle: the same orientation may be stored on either side of the ±π seam.
+	_expect(_same({"rotation": PI}, {"rotation": -PI}), "a stored +π rotation equals -π")
+	_expect(_same({"rotation": -PI + 1e-6}, {"rotation": PI - 1e-6}), "rotations just beside the ±π seam are equal")
+	_expect(_same({"rotation": -PI + 1e-6}, {"rotation": PI + 1e-6}), "rotations just past the ±π seam are equal")
+	_expect(_same({"rotation": 0.2}, {"rotation": 0.2 + TAU}), "a rotation and the same turn one full circle later are equal")
+	_expect(_same({"rotation": 0.2}, {"rotation": 0.2 - TAU}), "a rotation and the same turn one full circle earlier are equal")
+	_expect(_same({"carousel": PI}, {"carousel": -PI}), "the carousel angle also compares modulo a full turn")
+	_expect(not _same({"rotation": 0.0}, {"rotation": 0.05}), "rotations 0.05 rad apart differ")
+	_expect(not _same({"rotation": 0.0}, {"rotation": PI}), "opposite rotations differ")
+	_expect(not _same({"offset": 1.0}, {"offset": 1.0 + TAU}), "a full turn in an offset is a real difference")
+	_expect(not _same({"length": 1.0}, {"length": 1.0 + TAU}), "a full turn in a length is a real difference")
 	if _world._roads.network.edges.is_empty():
 		_failures += 1
 		return
