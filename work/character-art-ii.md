@@ -2,76 +2,84 @@
 
 Datum: 2026-12-07
 Větev: `experiment/character-art-ii`, výchozí revize `1d22f8d`
-Stav: experiment; výchozí styl zůstává **O**, takže se hra bez přepnutí nemění. Vzhled není schválený, rozhoduje uživatel.
+Stav: experiment, druhé kolo variant. Výchozí styl zůstává **O**, takže se hra bez přepnutí nemění. Vzhled není schválený, rozhoduje uživatel.
 
 ## Cíl
 
-Vylepšit 3D model člověka (`kind == "person"`) pro pohled z perspektivy postavičky (`FIGURE_EYE_HEIGHT.person = 0.46`) a připravit tři varianty vedle stávajícího modelu. Styl je malebný pohádkový, žádný fotorealismus, žádné externí modely ani textury.
+Vylepšit 3D model člověka (`kind == "person"`) pro pohled z perspektivy postavičky (`FIGURE_EYE_HEIGHT.person = 0.46`) a připravit tři zřetelně odlišné směry vedle stávajícího modelu. Styl: malebný pohádkový svět, oživlé modelové kolejiště s ručně malovanými hračkami, žádný fotorealismus, žádné externí modely ani textury.
+
+Druhé kolo opravuje nálezy z prvního: varianty A–C byly téměř stejné hranaté figurky s kvádrovým trupem, pod botami měly plochou desku, LOD 1 byl z kvádrů a LOD 2 jediný sloup bez hlavy.
 
 ## Varianty
 
 ### O – původní model (referenční, výchozí)
 
-Beze změny. Zůstávají proporce, oblečení, účes, oči i vánoční čepice. Styl 0 je výchozí hodnota `RenderOptions.character_style`.
+Beze změny: proporce, oblečení, účes, oči i vánoční čepice. Styl 0 je výchozí hodnota `RenderOptions.character_style`.
 
-### A – jemná evoluce
+### A – jemná evoluce O
 
-- Přibližně původní proporce (výška 0,568 m proti 0,554 m u O).
-- Přátelský obličej: oči s odleskem, nos, drobný třítečkový úsměv, uši, lepší účes s ofinou a kratšími sideburny.
-- Oblečení: límec s tmavší linkou a klopami, pásek, světlé manžety, oddělené kalhoty od trupu, knoflíky.
-- LOD 1 je levný kvádrový obrys se stejnou výškou, barvami a čepicí.
+- Tvary přímo z O: oblé vejčité tělo, oblé boty, krátké oblé ruce, stejná velikost a poloha hlavy. Žádné kvádry v LOD 0.
+- Přátelský obličej: oči s drobným odleskem, nos z O, malý úsměv (oblouk), ouška.
+- Vlasy kryjí temeno, spánky nad ušima i zátylek; ofina z krátkých pramenů padá víc na jednu stranu (pěšinka).
+- Oblečení: světlý límeček s cípky, dva knoflíky, tmavší kalhoty oddělené od košile páskem, krátké nohavice nad botami, světlé manžety.
 
 ### B – pohádková figurka
 
-- Plnější silueta: samostatné nohy, vyšší boty s podrážkou, samostatné paže, ramenní klouby, ruce, kuželovitý trup.
-- Účes s přirozenější linií, mírnou asymetrií a pramenem vpředu.
-- Detaily oblečení: límec, kapsička s klopou, knoflíky, pásek s přezkou.
-- LOD 1 drží obrys a hlavní barvy pomocí kvádrů a nízké hlavy; LOD 2 je pětikvádrí silueta.
+- Větší hlava (asi 40 % výšky), menší zaoblený trup ve tvaru tuniky, který se zužuje k ramenům, s lehce rozšířeným lemem.
+- Samostatné krátké nohy, kulaté botičky (tmavší podrážka je jen barva, ne deska), oblé ručky mírně od těla; jedna paže je o kousek víc vpředu, takže figurka nepůsobí strnule.
+- Obličej: korálkové oči s odleskem, obočí, kulatý nos, úsměv, ouška.
+- Účes s viditelnou asymetrií: ofina sčesaná na jednu stranu, delší prameny a dva chomáčky na temeni (pod vánoční čepicí se chomáčky nestaví).
+- Oblečení: kulatý límeček se dvěma cípky, kapsička, tři knoflíky, pásek se sponou.
 
-### C – malovaná hračka
+### C – B jako malovaná dřevěná hračka
 
-- Vychází z B; geometrie je stejná, přibývají malované detaily do vertex barev.
-- Jemné lokální stínování: tmavší spodek trupu a podpaží, světlejší ramena, přechod na rukávech a nohách, tmavší kořeny vlasů a světlejší konečky.
-- Tváře: růžové líčka míchaná do vertex barev, jemný ruměnec; oči a úsměv zůstávají geometrické.
-- Oblečení: linka límce, kapsa, knoflíky a přezka barvou; výraznější tváře, vlasy a oblečení.
+- Stejná geometrie jako B, rozdíl je v malbě do vertex barev, na první pohled rozeznatelný zepředu.
+- Jemné lokální stínování: tmavší spodek tuniky a podpaží, světlejší ramena, přechody na rukávech, nohavicích a botičkách, světlejší temeno a tmavší brada.
+- Malované detaily: plochá oválná očka se světlým odleskem, růžová líčka s měkkým přechodem do pleti, dvoubarevné vlasy (tmavší spodek, světlejší temeno a lesklý pruh vpředu), krémový lem tuniky, manžety a límec, krémová léga vpředu, zlaté malované knoflíky a spona, krémová klopa kapsičky.
 - Bez šumu, bez lesku plastu, bez fotorealismu. Stále jeden materiál a jedna sloučená plocha.
 
 ## Technické řešení
 
-- `scripts/view3d/render_options.gd`: `DEFAULT_CHARACTER_STYLE := 0`, `character_style: int`, kopie v `copy()`. Týká se jen člověka; králík a sněhulák styl ignorují.
-- `scripts/view3d/model_lod.gd`: klíč šablony `[kind, color, lod, cap, silhouette_key, style]`, předání stylu do `CharacterModels.build`. `WorldView.signature()` obsahuje `character_style`, takže změna stylu vyvolá přestavbu.
-- `scripts/view3d/world_view.gd`: `PayloadLook.style` a řetězec vzhledu obsahují styl; při změně se postava znovu vytvoří i bez změny pozice.
-- `scripts/view3d/character_models.gd`: `build(..., christmas := false, style := 0)`; styl 0 volá beze změny původní `_person`. Vánoční čepice `_cap` má parametrizovaný střed, poloměr a levnější bambuli pro LOD 1; výchozí hodnoty přesně reprodukují O.
-- `scripts/view3d/character_art.gd`: nové varianty A/B/C. Geometrie je procedurální (`SphereMesh`, `CylinderMesh`, `BoxMesh`, `SurfaceTool`), díly se slévají do jednoho meshe. C používá `view.vertex_material()` a `ARRAY_COLOR`; `_Merge` vertex barvy zachová. Žádný nový materiál, textura, průhlednost ani draw call.
-- Chodidla zůstávají na `y = 0`, pohled +X, výška 0,568–0,580 m, oči 0,468–0,478 m. Celková šířka A 0,360 m, B/C 0,366 m proti O 0,348 m. Kotvy a transformace se mezi LOD nemění.
-- Kamera z pohledu postavičky stojí ve `FIGURE_EYE_HEIGHT.person = 0.46`, tedy v úrovni očí nových modelů. Vlastní sledovaná postava se v prvním pohledu skrývá přes `set_cab_subject` (stejně jako dosud), takže hlava ani vlasy necloní výhled; ověřeno renderem `figure-eye.jpg`, kde je pozorovatel skrytý a skupina viditelná.
-- Beze změny: 2D kresba, gameplay, ukládání, `world_store.VERSION`, králík a sněhulák.
+- `scripts/view3d/character_art.gd` (přepsáno): díly jsou malé procedurální meshe s vlastními vertex barvami a sdíleným `view.vertex_material()`; `pack_meshes` / `_Merge` barvy zachová, takže postava zůstává jeden mesh, jeden materiál a jeden draw call.
+  - `_lathe` staví rotační plochy z profilu prstenců `[y, rx, rz, barva]` s analytickými normálami. Dva shodné sousední prstence dávají ostrý barevný předěl bez trojúhelníků navíc (pásek, lem, manžety, podrážka); `_banded` takový předěl vloží do profilu bez změny tvaru.
+  - `_hair_shell` je skořepina vlasů s proměnnou linií vlasů (ofina, pěšinka, zátylek) a zastrčeným okrajem; `_tube` kreslí úsměv a obočí; `_disc` ploché malované tečky (oči, odlesky, líčka, knoflíky C) s osou po normále, aby měly kulatý obrys.
+  - Styl C předává funkci `paint(bod, barva)`, která barvy přebarví; na hrudi zůstává přesná barva oblečení.
+- LOD 1 používá tytéž profily: `_coarse` ponechá jen označené prstence, méně segmentů, bez drobností (knoflíky, úsměv, obočí, kapsička). LOD 2 (`_person_low`) má blok bot jako O, rotační tělo s kalhotami a košilí a kulatou hlavu s vlasy; vánoční čepice je levný šikmý kužel s bambulí.
+- Vánoční čepice LOD 0 a 1 je sdílená `_cap` z O s parametry hlavy; u LOD 1 nových stylů se staví se šesti segmenty (`_christmas_cap`), O se nemění.
+- Beze změny proti prvnímu kolu: `RenderOptions.character_style`, klíč šablony `ModelLOD.mesh()`, podpis přestavby, `PayloadLook`, dispatch v `character_models.gd`. Beze změny: 2D kresba, gameplay, ukládání, `world_store.VERSION`, králík a sněhulák.
+- Chodidla na `y = 0`, pohled +X, výška 0,559 m (A) a 0,566 m (B, C) proti 0,554 m u O, šířka 0,351 m (A) a 0,334 m (B, C) proti 0,348 m.
 
 ## Trojúhelníky sloučeného meshe
 
-Počty z `tools/character_art_capture.gd --measure` (jeden mesh, jedna plocha, jeden materiál). Rozpočet A/B/C: LOD 0 ≤ 2500, LOD 1 ≤ 500, LOD 2 ≤ 100, včetně čepice.
+Počty z `tools/character_art_capture.gd --measure` (jeden mesh, jedna plocha, sdílený vertex materiál). Rozpočet A/B/C: LOD 0 ≤ 2500, LOD 1 ≤ 500, LOD 2 ≤ 100, včetně čepice.
 
 | Styl | LOD 0 bez / s čepicí | LOD 1 bez / s čepicí | LOD 2 bez / s čepicí |
 |---|---:|---:|---:|
 | O (referenční, neměněn) | 1944 / 2208 | 376 / 520 | 60 / 60 (bez čepice) |
-| A | 1592 / 1736 | 368 / 480 | 60 / 96 |
-| B | 1784 / 1928 | 368 / 480 | 60 / 96 |
-| C | 1808 / 1952 | 368 / 480 | 60 / 96 |
+| A | 1956 / 2100 | 352 / 424 | 72 / 95 |
+| B | 2192 / 2300 | 400 / 460 | 72 / 95 |
+| C | 2204 / 2312 | 400 / 460 | 72 / 95 |
 
-O LOD 1 s čepicí má 520 trojúhelníků; to je původní referenční hodnota a nad rozpočtem nových variant. O se záměrně nemění.
+Rozměry sloučeného meshe (x / výška / z, m):
+
+| Styl | LOD 0 | LOD 1 | LOD 2 |
+|---|---|---|---|
+| O | 0,248 / 0,554 / 0,348 | 0,228 / 0,554 / 0,340 | 0,200 / 0,550 / 0,240 |
+| A | 0,249 / 0,559 / 0,351 | 0,225 / 0,559 / 0,351 | 0,228 / 0,550 / 0,234 |
+| B, C | 0,230 / 0,566 / 0,334 | 0,214 / 0,566 / 0,332 | 0,213 / 0,550 / 0,234 |
 
 ## Draw calls a primitiva
 
-Stejná scéna: nástupiště se šesti cestujícími, tři cestující ve vagonech, tři lidé na chodníku a jeden pozorovatel; simulace zastavená, `model_lod_enabled = true`, 960×720, MSAA 2×, Compatibility/OpenGL na PC (RTX 4060 Laptop). Měřeno z `Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME` a `Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME`.
+Stejná scéna pro všechny styly: nástupiště se šesti cestujícími, tři vagony s cestujícími, tři lidé na chodníku, pozorovatel, silnice s autobusem a autem (po dvou cestujících); simulace zastavená, `model_lod_enabled = true`, 960×720, MSAA 2×, Compatibility/OpenGL na PC (RTX 4060 Laptop). Měřeno z `Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME` a `Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME`.
 
 | Styl | Draw calls | Primitiva ve snímku |
 |---|---:|---:|
-| O | 178 | 61 681 |
-| A | 178 | 57 377 |
-| B | 178 | 59 681 |
-| C | 178 | 59 969 |
+| O | 181 | 63 921 |
+| A | 181 | 63 825 |
+| B | 181 | 67 137 |
+| C | 181 | 67 281 |
 
-Draw calls jsou shodné; rozdíl primitiv odpovídá geometrii postav ve stejné statické scéně. Manifest: `work/benchmarks/character-art-ii-2026-12-07.json`.
+Draw calls jsou shodné; rozdíl primitiv odpovídá geometrii postav. Scéna má proti prvnímu kolu navíc silnici a vozidla, proto 181 místo 178 a čísla nejsou s prvním kolem přímo srovnatelná. Manifest: `work/benchmarks/character-art-ii-2026-12-07.json`.
 
 ## Vizuální ověření
 
@@ -83,8 +91,10 @@ godot --path . --script res://tools/character_art_capture.gd -- --out=%TEMP%\vla
 
 Rychlá geometrická revize bez renderu: `godot --headless --path . --script res://tools/character_art_capture.gd -- --measure`.
 
-Snímky pro O/A/B/C se stejným světlem, kamerou, letním prostředím a barvou oblečení `cf825b`; skupiny používají barvy z `world.TRAIN_COLORS`. Surová PNG a logy jsou jen v `%TEMP%\vlacky-character-art-ii\`; v repozitáři jsou zmenšené JPG montáže:
+Snímky O/A/B/C mají stejné světlo, kameru, letní prostředí a barvy; detailní postava a skupiny používají barvy z `world.TRAIN_COLORS`, LOD tabulka barvu `cf825b`. Surová PNG a logy jsou jen v `%TEMP%\vlacky-character-art-ii\`; v repozitáři jsou zmenšené JPG montáže:
 
+- `work/character-art-ii/contact-sheet.jpg` – kontaktní tabule všech variant a záběrů
+- `work/character-art-ii/detail-face.jpg` – výřez obličeje a oblečení ze záběru zepředu
 - `work/character-art-ii/detail-front.jpg` – detail zepředu
 - `work/character-art-ii/detail-three-quarter.jpg` – pohled ze tří čtvrtin
 - `work/character-art-ii/detail-back.jpg` – pohled zezadu
@@ -92,33 +102,48 @@ Snímky pro O/A/B/C se stejným světlem, kamerou, letním prostředím a barvou
 - `work/character-art-ii/wagon.jpg` – postavičky ve vagonu
 - `work/character-art-ii/walkway.jpg` – postavičky na chodníku
 - `work/character-art-ii/figure-eye.jpg` – pohled z očí jiné postavy ve výšce 0,46
+- `work/character-art-ii/bus.jpg` – cestující v autobusu
+- `work/character-art-ii/car.jpg` – cestující v autě
+- `work/character-art-ii/boat.jpg` – cestující na loďce (zadní lavice)
 - `work/character-art-ii/lod-compare.jpg` – LOD 0, 1, 2 vedle sebe (zleva doprava)
 - `work/character-art-ii/christmas-cap.jpg` – vánoční čepice
-- `work/character-art-ii/contact-sheet.jpg` – kontaktní tabule všech variant a záběrů
+
+### Usazení a pohled postavičky
+
+- Autobus, auto, vagon i loďka: v záběrech nic neprotíná karoserii, hlavy jsou pod střechou autobusu i auta, postavy na loďce stojí na zadní lavici. Ověřeno renderem, ne geometrickým testem.
+- Kamera pohledu postavičky stojí ve výšce 0,46, tedy uvnitř vlastní hlavy (hlava A sahá do 0,55 m, B/C do 0,55 m). Pohled vlastní postavu skrývá vrstvou 2 (`set_cab_subject`), kamera kreslí jen vrstvu 1; snímací nástroj to vypisuje (`FIGURE_EYE … own_layers=2 camera_mask=1 hidden=true` pro všechny styly). Hlava ani vlasy proto v pohledu vidět nejsou; render `figure-eye.jpg` to potvrzuje.
+- Ve snímacím nástroji se 2D svět skrývá a `WorldState.read_boats()` čte jen lodě viditelné ve stromu, proto se svět na záběr loďky dočasně zviditelní. Ve hře je svět viditelný, takže to není chyba hry.
 
 ## LOD a stabilita
 
 - Prahy `CHARACTER_NEAR = 70 px` a `CHARACTER_MEDIUM = 25 px` a jejich hystereze jsou beze změny.
-- Výška sloučeného meshe se mezi LOD 0 a 1 nemění; LOD 2 se liší nejvýš o 0,0025 m (B/C 0,5805 proti 0,5780). Šířka LOD 2 je užší, stejně jako u O, protože obrys tvoří pět kvádrů.
-- LOD 1 a 2 drží hlavní barvy: kůži, vlasy, tričko, kalhoty, boty a u vánočního režimu čepici. C si do LOD 1 a 2 nese malované stínování (u LOD 2 už jen na kalhotách; tričko zůstává přesná barva).
-- Vánoční čepice sedí na nové hlavě i vlasech; u A/B/C je i na LOD 2 jako levný kvádrový klobouk (celý mesh 96 trojúhelníků), takže při přepnutí nezmizí silueta.
+- LOD 1 má stejné oblé tvary jako LOD 0 s méně segmenty a prstenci; výška se nemění, šířka se liší nejvýš o 0,024 m.
+- LOD 2 drží hlavu, tělo a boty jako O LOD 2: výška 0,550 m (proti 0,559–0,566 m u LOD 0), šířka 0,234 m (O LOD 2 má 0,240 m). Kulatá hlava se zploštělými póly nemá špičku.
+- C nese stínování i do LOD 1; LOD 2 má jen tmavší spodek kalhot, košile zůstává přesná barva.
+- Vánoční čepice sedí na hlavě a vlasech u všech stylů a ve všech LOD (u LOD 2 levný šikmý kužel s bambulí, 23 trojúhelníků).
 
 ## Roční období
 
-Postavy se podle dřívějšího rozhodnutí vzhledem s ročním obdobím nemění. 2D kresba zůstává beze změny. Snímky jsou v letním prostředí; vánoční čepice je samostatný režim a v zimě se nemění geometrie postavy, jen přibude čepice. Zimní varianta postav se v této studii nerenderovala.
+Postavy se podle dřívějšího rozhodnutí vzhledem s ročním obdobím nemění, ve 2D ani ve 3D; 2D kresba zůstává beze změny. Snímky jsou v letním prostředí; vánoční čepice je samostatný režim a v zimě přidá jen čepici. Zima, jaro a podzim se v této studii nerenderovaly, protože se geometrie ani barvy postav nemění.
 
 ## Testy
 
-- `tests/run.ps1 -Suite view`: **1249 kontrol, 0 selhání** (~47 s). Nové kontroly pro styl 1–3: rozpočty, jedna plocha a jeden materiál, chodidla na zemi, výška/šířka proti O, stabilita výšky mezi LOD, přesná barva oblečení ve vertex barvách, sdílení šablon podle barvy, čepice ve všech LOD, výchozí styl 0 a beze změny O.
+- `tests/character_lod_checks.gd`: kontroly upravené pro novou geometrii. Přibylo: LOD 1 drží obrys LOD 0 (±0,03 m), LOD 2 má aspoň 65 % šířky LOD 0, LOD 2 má kulatou hlavu s vlasy (ne jediný sloup), pod botami LOD 0 není deska (nejnižší vrcholy leží uvnitř obrysu bot). Dál platí rozpočty, jedna plocha a jeden materiál, chodidla na zemi, výška a šířka proti O, přesná barva oblečení, sdílení šablon, čepice ve všech LOD a beze změny O.
+- `tests/run.ps1 -Suite view`: **1261 kontrol, 0 selhání, 24,7 s**.
 - `tests/run.ps1 -Suite station_placement`: **43 kontrol, 0 selhání**.
-- `tests/run.ps1 -Profile Full -TimeoutSeconds 300`: **6319 kontrol, 0 selhání** (244 s). Výchozí limit 120 s u `play_traffic` a `play_roads` je na tomto stroji pod naměřenou dobou (135–146 s), proto byl pro finální běh použit `-TimeoutSeconds 300`; výchozí revize `1d22f8d` tamtéž naměřila `play_traffic` 145 s, takže jde o prostředí, ne regresi. Výchozí limity těchto dvou sad jsem neměnil.
-- Časový limit sady `view` zvýšen z 60 na 150 s, protože variantní kontroly stavějí 24 meshů; `docs/dev/testing.md` upraven.
+- `tests/run.ps1 -Profile Full`: výsledek v sekci níže.
+- Doba sady `view` na stejném PC, jeden běh: `1d22f8d` 29,5 s (1142 kontrol), `ad9aee3` 26,5 s (1249 kontrol), druhé kolo 24,7 s (1261 kontrol). Variantní kontroly dobu měřitelně nezvyšují, rozdíly jsou v šumu mezi běhy. Limit sady `view` v `tests/run.ps1` je proto vrácen ze 150 s na 90 s (asi trojnásobek), `docs/dev/testing.md` je sesynchronizovaný.
+
+### Full
+
+Doplněno po běhu, viz poslední commit větve.
 
 ## Pozorování a otevřené body
 
-- A je záměrně blízko O; liší se hlavně obličejem, ušima, límcem, páskem a manžetami. B a C mají výraznější, hračkovou siluetu; C je díky líčkům a malovanému stínování nejteplejší.
-- Límec je poměrně široký a z některých úhlů působí jako lodní límec; paže splývají s trupem, zvlášť u A. LOD 1 a 2 jsou záměrně kvádrovité.
+- A je záměrně blízko O; liší se obličejem, ušima, vlasy, límečkem, páskem a kalhotami. B je menší figurka s velkou hlavou, tunikou a nožkami, C je B s malbou.
+- Na loďce stojí dva cestující těsně vedle sebe; jejich ruce se mohou dotýkat. Stejné to je u O (sedadla jsou 0,27 m od sebe, postava je široká asi 0,35 m).
+- Ve vagonu sedí hlava B/C o kousek níž (oči 0,437 m proti 0,455 m u O), z hlavy je nad bočnicí vidět o něco méně.
+- Kapsička B je tmavší ovál a z dálky může působit jako skvrna; u C má krémovou klopu.
 - Vzhled není schválený; rozhoduje uživatel.
-- Tablet ani telefon nebyly měřeny. Výkon se opírá o rozpočty trojúhelníků a shodné draw calls, ne o reálné měření na zařízení.
-- Autobus, loď a lavička nebyly v této studii vyrenderovány; rozměry jsou blízko O a stávající testy sedadel zůstávají zelené, ale konkrétní vizuální usazení v těchto prostředcích je neověřené.
+- Tablet ani telefon nebyly měřeny. Výkon se opírá o rozpočty trojúhelníků a shodné draw calls na PC, ne o měření na zařízení.
 - O LOD 1 s čepicí (520 trojúhelníků) překračuje rozpočet 500; je to původní referenční model a záměrně se neměnil.
