@@ -1807,6 +1807,9 @@ func _look_save_checks() -> void:
 		"Redo restores exactly the looks and counter captured before a change")
 
 	# The reference switch maps drawing to look 0 in both views and saves nothing.
+	# The previous switch state is restored afterwards, whatever it was.
+	var before_reference := PersonLookAssign.reference_only
+	PersonLookAssign.reference_only = false
 	var stored_looks: Array = _world._cargo.filter(func(item): return item.is_person).map(func(item): return item.look)
 	var pose_looks: Array = _world.world_state.read_payloads().filter(func(pose): return pose.kind == "person").map(func(pose): return pose.look)
 	var reference_person = _world._cargo.filter(func(item): return item.is_person)[0]
@@ -1821,6 +1824,7 @@ func _look_save_checks() -> void:
 	_check(PersonLookAssign.display_look(stored_looks[0]) == PersonLooks.normalize(stored_looks[0])
 		and _world.world_state.read_payloads().filter(func(pose): return pose.kind == "person").map(func(pose): return pose.look) == pose_looks,
 		"Switching the reference mode off restores the real looks")
+	PersonLookAssign.reference_only = before_reference
 
 	# Import travels through the same capture/restore path in both formats.
 	var import_new := Store.capture(_world)
