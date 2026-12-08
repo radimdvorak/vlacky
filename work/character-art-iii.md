@@ -298,6 +298,165 @@ První snímek s davem (během zahřívání) je v D delší: 1,79 → 2,00 s (r
 
 - **CPU se neliší:** `_sync_payloads` (`view.payloads`) i `model_lod.update` jsou C/D prakticky shodné; `shapes_built` a `variants_built` během ustáleného intervalu jsou **0/0** v C i D. Periodická stavba variant tedy chvost nevysvětluje; stavba proběhne jen při spawnu (C 3 tvary/15 variant, D 51/144–162, `shape_ms` 6 vs 105 ms, `variant_ms` 2 vs 21 ms) a v měřeném okně už ne.
 - **GPU na PC není úzké hrdlo:** viewport GPU čas je 1,6–1,9 ms a C/D se neliší. Draw calls i primitiva jsou shodné (crowd 422/422, 429 068/427 980).
-- **Co se v D mění:** počet **unikátních meshů/vertex bufferů** roste 5→48 (near) a 10→62 (crowd), ale celkový objem vertex dat je téměř stejný (+1,9–11,5 %). Formát je **0x80000100F**, nekomprimovaný, 44 B/vrchol: pozice 12 + normála 12 + **tangenta 16** + barva 4. Tangenta se generuje i bez textur a je 36 % vertex dat.
+- **Co se v D mění:** počet **unikátních meshů/vertex bufferů** roste 5→48 (near) a 10→62 (crowd), ale celkový objem vertex dat je téměř stejný (+1,9–11,5 %). Formát je **0x80000100F**, nekomprimovaný. *Oprava (Performance Recovery):* údaj 44 B/vrchol byl odhad z příznaků formátu; skutečné buffery z `RenderingServer.mesh_get_surface` mají 24 B/vrchol (pozice 12 + oktaedrická normála 4 + tangenta 4 ve vertex bufferu, barva RGBA8 4 v attribute bufferu) a 16bit indexy. Tangentu engine doplní i bez textur; je to 17 % vertex dat, ne 36 %.
 - **Komprese atributů:** `Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES` se na PC chová podle očekávání (formát 0x82000100F), ale mění normály až o 0,0507, pozice o 1,04e-5 a barvy přesně. Golden look 0 i test shody variant proto padají; P95 se na PC nezvýšilo ani nesnížilo (D near 12,24→12,57 ms, crowd 13,54→13,03 ms, šum). Komprese se **nezapnila** – nebyl prokázaný přínos a rozbila by bitovou shodu look 0.
-- **Závěr:** potvrzená je pouze změna počtu vertex bufferů, ne jejich objemu; CPU ani stavba variant v ustáleném běhu se neliší. Nejpravděpodobnější příčina A7 chvostu je GPU/ovladač (Adreno 610, tile-based, více přepnutí bufferů a čtení tangent), ale PC ji nedokáže reprodukovat. Malá bezpečná oprava bez nového shaderu není: nejbližší kandidát je odstranění nepoužité tangenty (44→28 B/vrchol, −36 %), což vyžaduje zásah do tvorby meshe nebo engine cesty, a komprese mění normály. Doporučení: zopakovat C/D na A7 na finální revizi a případně samostatně experimentovat s kompresí/odstraněním tangent, ne ji zapínat naslepo.
+- **Závěr:** potvrzená je pouze změna počtu vertex bufferů, ne jejich objemu; CPU ani stavba variant v ustáleném běhu se neliší. Nejpravděpodobnější příčina A7 chvostu je GPU/ovladač (Adreno 610, tile-based, více přepnutí bufferů a čtení tangent), ale PC ji nedokáže reprodukovat. Malá bezpečná oprava bez nového shaderu není: nejbližší kandidát je odstranění nepoužité tangenty (podle opraveného formátu 24→20 B/vrchol, −17 %; viz varianta F níže), což vyžaduje zásah do tvorby meshe nebo engine cesty, a komprese mění normály. Doporučení: zopakovat C/D na A7 na finální revizi a případně samostatně experimentovat s kompresí/odstraněním tangent, ne ji zapínat naslepo.
+
+## Performance Recovery (2026-12-08)
+
+Větev `exp/cha3-perf` (z `experiment/character-art-iii` `1322a92`). Cíl: najít, proč má D (18 vzhledů) na Galaxy Tab A7 horší P95 než C, a připravit měřitelné varianty. **Mobilní regrese není vyřešená**; na PC se nedá reprodukovat a všechny závěry níže jsou hypotézy, dokud je neověří mobilní měření.
+
+### Skutečný formát bufferů
+
+Změřeno přes `RenderingServer.mesh_get_surface` (Godot 4.7.2, Compatibility), ne z příznaků formátu:
+
+| Část | Velikost | Poznámka |
+|---|---|---|
+| `vertex_data` | 20 B/vrchol | pozice 3× float (12 B) a za nimi samostatný proud oktaedrické normály + tangenty (4 + 4 B) |
+| `attribute_data` | 4 B/vrchol | barva RGBA8 |
+| `index_data` | 2 B/index | 16bit indexy (méně než 65 536 vrcholů) |
+| tangenta | 4 B/vrchol (17 %) | engine ji doplní ke každé síti s normálami, i když ji materiál nepoužívá |
+
+Look 0 LOD 0 má 1 374 vrcholů a 6 672 indexů = 27,5 kB vertex + 5,5 kB barvy + 13,3 kB indexů. LOD 2 má 70 vrcholů (≈ 2,1 kB celkem). Každá barevná varianta je samostatný `ArrayMesh`, tedy vlastní vertex, attribute i index buffer, i když pozice, normály a indexy jsou stejné jako u ostatních barev téhož tvaru. Census v `comparison.gd` (`_person_mesh_stats`, `surface_buffers`) teď čte skutečné délky a dřívější odhad 44 B/vrchol a 4 B/index nahrazuje.
+
+Stress, dav z očí, D na PC: 86 lidí, 13 v LOD 0 a 73 v LOD 2; **62 unikátních meshů (186 bufferů), z toho 49 jsou malé LOD 2 meshe**; unikátní data 713 kB proti 242 kB v C (10 meshů). V D je skoro každá kreslená instance unikátní (instance 769 kB vs unikátní 713 kB).
+
+### Hypotézy
+
+| # | Hypotéza | Pro | Proti | Ověření |
+|---|---|---|---|---|
+| 1 | Kvantizace vsync zesiluje malý rozdíl | A7 okna 5 s: pomalé snímky D ~47–53 ms (3 intervaly) proti C ~31–33 ms (2 intervaly); průměr regular dav jen +1,1 ms | — | Vysvětluje velikost skoku P95, ne jeho příčinu |
+| 2 | Extra práce GPU/ovladače při mnoha unikátních bufferech | Rozdíl D−C je na A7 celý v `main_update` (regular dav +1,0 ms, stress dav +4,1 ms), který na Androidu obsahuje `eglSwapBuffers` a čekání na GPU; `render_phase` (odeslání GL příkazů na CPU) je shodná (4,44/4,48 ms) | Na PC se neprojeví | **E** (stejná data jako C, jen víc bufferů) |
+| 3 | Šířka pásma a lokalita vertex dat (tile-based Adreno čte vrcholy pro binning i pro každý tile) | Unikátní data v davu 242 → 713 kB | Celkový objem kreslených vrcholů je stejný | **E**, **F** (−17 % vertex dat), **G** |
+| 4 | Obsah geometrie D (překryvy vlasů, sukní, bez cullingu) | Draw calls a primitiva shodné | Overdraw se na PC neprojevil (GPU C/D v šumu) | Pokud je E rychlé jako C a G/F nepomohou (viz níže: objem geometrie vyloučen) |
+| 5 | CPU: přepnutí LOD, alokace, řazení render listu | — | Hystereze a frekvence `_head` nezávisí na looku (počet přepnutí C = D); v ustáleném běhu 0 staveb tvarů i variant; PC `_sync_payloads` a `model_lod.update` C = D; A7 `render_phase` shodná | Vyvráceno pro ustálený běh; alokace dvou řetězců na `mesh()` odstraněna |
+| 6 | Přepínání VAO při řazení (víc unikátních meshů = víc `glBindVertexArray`) | Compatibility řadí podle shaderu, materiálu a geometrie, takže D přepíná ~62× místo ~10× na průchod | Cena by byla na CPU v `render_phase`, ta je na A7 shodná | Součást E |
+| 7 | Upload a stall při výměně meshe | — | Všechny tři LOD se staví při vzniku postavy, v měřeném okně se nic nenahrává | Vyvráceno |
+
+**Stav po měření na Moto G73:** hypotézy 2, 3 a 6 (počet bufferů, objem vertex dat, přepínání VAO) jsou na G73 vyvrácené variantou E a tangenta (F) nehraje roli. Hypotéza 4 se zúžila na obsah LOD 0 bez rozdílu v objemu geometrie (viz Závěry). Na A7 zatím nic z toho ověřené není.
+
+### Varianty (jen zobrazení, jen benchmark)
+
+Přepínač `PersonLookAssign.character_variant` (výchozí **D** = produkce). Hra ho nečte: nastavují ho jen `--character-variant=X` v benchmarku a 3D experimentu (`tools/experiment-3d.ps1 -CharacterVariant X`), Android request JSON `character_variant` a capture nástroj. `--character-reference` / `-ReferencePeople` / `reference` zůstávají aliasem C. Uložené look ID ani ukládání se nemění (test), změna varianty zahodí jen šablony postav.
+
+| Varianta | Co dělá | Unikátní meshe (stress dav, PC) |
+|---|---|---|
+| **C** | všichni look 0 | 10 |
+| **D** | 18 vzhledů (produkce) | 62 |
+| **E<n>** / **EP** | C, ale každá šablona barva × LOD rozdělená do n samostatných `ArrayMesh` se stejnými daty (round-robin po postavách); EP = vlastní sada pro každou postavu | podle n |
+| **F** | D bez tangenty: surface se přestaví bez bitu `ARRAY_FORMAT_TANGENT`, vertex buffer 20 → 16 B/vrchol | jako D |
+| **G** | D, LOD 1/2 sdílené v šesti skupinách siluet (obyčejné {0,3,5,9,13}, čepice {1,7,8,11,15}, culíky {2,10}, delší vlasy {4,16}, drdol {6,14}, klobouk {12,17}); LOD 0 beze změny | ≤ 6 × barvy v LOD 2 |
+| **GA** | D, LOD 1/2 všech looků = look 0 (horní mez sdílení) | jako C v LOD 2 |
+
+**F – bezpečnost.** Pozice, normály, barvy a indexy jsou po dekódování bitově shodné (test), materiál tangentu nepoužívá (bez normal mapy). Render koule bez překryvů je bitově shodný; u postavy se liší 4–9 pixelů z ~10 000 na hranách koplanárních překryvů (oči, linie vlasů), při unshaded materiálu 0. Jde o jiné řešení z-fightingu, ne o změnu osvětlení. F je tedy **vizuálně shodné, ne bitově**; do produkce jen se souhlasem uživatele.
+
+**G – vzhled.** V LOD 1/2 přebírá look barvu vlasů a pleti zástupce skupiny, takže při přechodu LOD 0 → 1 se barva vlasů nebo pleti může viditelně „přepnout“. Jde o změnu vzhledu, posoudí ji uživatel. GA slouží jen jako horní mez přínosu.
+
+**H (barva mimo vertex data) – neimplementováno, zdůvodnění.** Instance uniformy v Compatibility fungují (ověřeno renderem), takže H je proveditelné: jedna síť na tvar (look × LOD × čepice) a hlavní barva jako `instance uniform`. Ale (1) H vyžaduje vlastní shader místo sdíleného `StandardMaterial3D` (riziko odlišného osvětlení) a recept `mul/add` ve vertex datech (+8–12 B/vrchol, tedy víc dat, opak F); (2) 79 % unikátních meshů v D jsou LOD 2, které levněji pokrývají G/GA; (3) má smysl jen tehdy, když E na mobilu prokáže, že stojí počet bufferů, a G bude vizuálně odmítnuto. Pak je H další krok.
+
+Snímky variant (LOD 0/1/2 a dav, C, D, F, G, GA): [perf/variants-lod.jpg](character-art-iii/perf/variants-lod.jpg), [perf/variants-crowd.jpg](character-art-iii/perf/variants-crowd.jpg).
+
+### Výsledky PC
+
+RTX 4060 Laptop, Compatibility/OpenGL, `tools/character-variants-pc.ps1 -Uncapped` (vsync vypnutý, displej má 120 Hz), `gameplay -PeopleOnly`, 8 s na pohled, `model_lod_enabled = true`, střídané pořadí, 3 opakování na svět. Medián přes opakování. Data: [character-art-iii-perf-pc-2026-12-08.json](benchmarks/character-art-iii-perf-pc-2026-12-08.json).
+
+| Stress | Ø C / D | P95 C / D | P99 C / D | GPU Ø C / D | Draw C / D | Unik. meshe C / D | Unik. data C / D |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| mapa | 9,6 / 9,6 | 12,1 / 12,0 | 14,1 / 14,8 | — | 600 / 600 | 5 / 48 | 10 / 112 kB |
+| blízký nadhled | 13,2 / 13,2 | 16,2 / 15,1 | 20,1 / 19,6 | 1,7 / 1,2 | 682 / 682 | 5 / 48 | 10 / 112 kB |
+| kabina | 13,7 / 12,8 | 18,8 / 14,2 | 22,6 / 16,9 | 1,3 / 1,3 | 239 / 238 | 5 / 48 | 10 / 112 kB |
+| řidič | 13,8 / 16,7 | 18,2 / 20,6 | 22,1 / 24,1 | 1,6 / 1,3 | 412 / 417 | 10 / 54 | 129 / 271 kB |
+| dav z očí | 16,6 / 16,2 | 20,3 / 22,4 | 25,8 / 29,3 | 1,7 / 1,9 | 423 / 423 | 10 / 62 | 236 / 696 kB |
+
+- **Šum PC je větší než rozdíl variant.** Rozsah P95 jedné varianty přes tři opakování je 3–12 ms (teplotní drift notebooku, občasné snímky kolem 500 ms v render fázi u všech variant). V P95 ani průměru se varianty na PC neliší. Nejlepší a nejhorší varianta se mezi pohledy mění náhodně.
+- **Signál v P99 (regular, dav):** C 12,3, E6/E16/EP 12,8–13,0, ale D 17,6, F 18,2, G 18,1 a GA 17,9 ms (3 běhy, medián). P95 je přitom shodné (8,6–9,2 ms). Skupiny odpovídají telefonu (viz níže).
+- **Cache a příprava:** cache postav C 0,61 MB, D 6,8–7,4 MB, E16 6,4–7,0 MB, EP 7,5–9,6 MB, G 6,0–6,5 MB, GA 5,5–6,0 MB. Stavba tvarů při spawnu C 6–7 ms, D 106–132 ms (F, G a GA podobně, sdílení LOD 1/2 šetří jen ≈ 15 %), barevné varianty C 2 ms, D 19–27 ms. Přepínání LOD (`lod_changes`) je u všech variant stejné (kabina 184–185, dav 15), v ustáleném běhu se nestaví nic.
+- **Video paměť** 116–127 MB, rozdíl variant ≤ 7 MB (v šumu).
+
+### Moto G73
+
+Datum 2026-12-08, `moto g73 5G`, **PowerVR B-Series BXM-8-256**, OpenGL ES 3.2, Compatibility, viewport 1600×720, vsync zapnutý. Jedno APK `cz.vlacky.hra.benchmark` z commitu `da0a86a` (sha256 `90A92E9F…6FFEA4`), varianta volená parametrem požadavku, nainstalované jednou a ponechané. Skutečný provoz, 18 s na pohled, vozidla rozjetá a ujetá vzdálenost ověřená. Limit **P95 ≤ 33,3 ms**. Bezdrátové spojení přes Tailscale padalo, běhy proto proběhly na třech portech (44139, 38223, 42591) a ve více dávkách. Data: [character-art-iii-perf-moto-g73-2026-12-08.json](benchmarks/character-art-iii-perf-moto-g73-2026-12-08.json).
+
+**Rychlá sada: dav z očí, dva průchody (dopředu a pozpátku)** (P95 jednotlivých běhů, ms; tučně nad limitem):
+
+| Varianta | regular P95 | regular P99 | stress P95 | stress Ø | stress P99 |
+|---|---:|---:|---:|---:|---:|
+| C | 24,6 / 24,1 | 36,2 | **32,8** / **35,3** | 25,7 | 41,7 |
+| E6 | 23,7 / 23,7 | 36,5 | 33,0 / **36,8** | 25,6 | 42,2 |
+| EP | 23,8 / 23,9 | 35,5 | **34,4** / 33,3 | 25,4 | 42,4 |
+| D | 25,7 / 24,8 | 44,7 | **39,6** / **45,6** | 26,8 | 49,6 |
+| F | 23,5 / 25,6 | 44,6 | **39,5** / **39,7** | 25,6 | 46,9 |
+| G | 14,6* / 25,8 / 24,8 | 45,0 | **40,5** / **39,8** | 25,8 | 47,3 |
+| GA | 26,3 / 25,3 | 45,8 | **40,3** / **40,0** | 25,8 | 47,3 |
+
+\* První běh G regular (14,6 ms) je odchylka: postavičky se kreslily (42 osob, 15 vzhledů, LOD 13/0/29 jako v ostatních bězích), dvě opakování dala 25,8 a 24,8 ms.
+
+**Kompletní sada: stress, všechny pohledy s lidmi, C, D, D, C** (průměr dvou běhů; P95 jednotlivých běhů v JSONu):
+
+| Pohled | P95 C | P95 D | Δ P95 | Ø C / D | P99 C / D | Draw C / D | Unik. meshe C / D |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| mapa | 30,9 | 31,6 | +0,7 | 23,7 / 23,5 | 38,8 / 38,1 | 524 / 524 | 5 / 48 |
+| blízký nadhled | **37,1** | **40,1** | +3,0 | 27,4 / 28,2 | 43,9 / 46,8 | 306 / 306 | 5 / 48 |
+| kabina | **47,3** | **53,6** | +6,3 | 29,9 / 33,0 | 60,8 / 70,4 | 260 / 259 | 5 / 48 |
+| řidič | **39,2** | **46,2** | +7,0 | 29,0 / 31,4 | 50,9 / 57,5 | 260 / 258 | 11 / 54 |
+| dav z očí | **41,1** | **51,8** | **+10,7** | 28,0 / 30,7 | 47,1 / 60,0 | 220 / 221 | 10 / 62 |
+
+Nejhorší snímek: kabina D 132,3 ms (C 92,2 ms). Ujetá vzdálenost je v C i D shodná (auta ≈ 31,9 tis., vlaky ≈ 2,8 tis. jednotek za 18 s).
+
+**Regular, C, D, D, C** (doplněk, průměr dvou běhů):
+
+| Pohled | P95 C | P95 D | Δ P95 | P99 C / D |
+|---|---:|---:|---:|---:|
+| mapa | 22,2 | 22,2 | 0,0 | 27,4 / 29,0 |
+| blízký nadhled | 24,7 | 24,2 | −0,5 | 31,7 / 30,7 |
+| kabina | **47,5** | **47,2** | −0,3 | 58,5 / 55,9 |
+| řidič | **37,6** | **36,6** | −1,0 | 45,3 / 43,5 |
+| dav z očí | 25,9 | 29,5 | +3,6 | 35,8 / 45,1 |
+
+V regular se D projeví jen v davu (P95 +3,6 ms, P99 +9,3 ms) a zůstává pod limitem. Kabina a řidič jsou nad limitem už v C a mezi C a D se neliší. Celkem 29 běhů rychlé sady a 8 běhů kompletní sady, žádný běh se nezahodil (výpadky spojení zachytilo opakování nebo nové spuštění dávky).
+
+### Závěry Performance Recovery
+
+1. **Počet bufferů ani unikátních meshů regresi nezpůsobuje.** E6 a EP (data C rozdělená do 129–258 bufferů, víc než D) jsou na G73 stejně rychlé jako C. Hypotézy 2, 3 (v části o objemu dat) a 6 jsou pro G73 vyvrácené.
+2. **Tangenta (F) ani sdílení LOD 1/2 (G, GA) nepomáhají.** GA má LOD 1/2 shodné s C a od C se liší jen obsahem LOD 0 (13 z 42, resp. 86 osob). Přesto je stejně pomalé jako D. Regresi na G73 tedy způsobuje **obsah geometrie LOD 0** rozmanitých vzhledů.
+3. **Objem geometrie to není.** LOD 0 má napříč 18 vzhledy 1 203–1 444 vrcholů a 1 965–2 290 trojúhelníků. Look 0 (C) má 1 374 a 2 224, je tedy uprostřed rozsahu. Celková primitiva v davu jsou v C a D shodná (G73 stress 165,6 tis. a 165,3 tis.). Varianta „D s geometrií C“ by byla totožná s C a „C s počtem trojúhelníků D“ nemá smysl, protože se počty neliší. Zbývající kandidáti jsou **plocha a překryvy na obrazovce** (klobouky, culíky, sukně, delší vlasy, tedy víc fragmentů a překreslování) a **pořadí a lokalita indexů** (cache vrcholů po transformaci na tile-based GPU). Ani jedno se zatím neměřilo.
+4. **Velikost skoku zesiluje vsync.** Průměr se v D zvětší jen o 1–3 ms, ale P95 o 3–11 ms: pomalé snímky přeskočí do dalšího intervalu.
+5. **Žádná z variant C–G není použitelná oprava.** E není oprava, protože mění vzhled na look 0. Nejlepší optimalizovaná varianta X neexistuje, proto kompletní sada běžela s X = D jako ověření regrese. C ve stress sama limit G73 nesplňuje (dav 41,1 ms, kabina 47,3 ms), stress je tedy nad limitem i bez rozmanitých vzhledů.
+6. **PC regresi v P95 nereprodukuje**, ale P99 v davu (regular) dělí varianty do stejných skupin jako telefon. Pro rychlé ladění kandidátů z bodu 3 se tedy dá použít PC P99 s ≥ 3 opakováními, výsledek je ale nutné potvrdit na telefonu.
+7. **Galaxy Tab A7 (Adreno 610) zůstává neměřený.** G73 má jiné GPU (PowerVR). Závěry 1–3 platí jen pro G73, na A7 je potřeba zopakovat aspoň rychlou sadu (C, D, E6, GA). **Mobilní regrese není vyřešená.**
+
+**Doporučený další krok** (samostatný úkol, nic z toho není implementované): diagnostická varianta, která v LOD 0 nakreslí siluetu look 0 v barvách daného looku, oddělí tvar od barev. Druhá varianta s indexy přeuspořádanými pro cache vrcholů (beze změny vzhledu) ověří pořadí indexů. Plochu na obrazovce lze odhadnout přes počet pixelů postav v davu C a D. Pokud se potvrdí překreslování, kandidáty jsou zjednodušení vnitřních překryvů v LOD 0 (skryté části pod kloboukem a vlasy) a dřívější přechod do LOD 1 pro rozmanité vzhledy.
+
+### Mobilní měření: postup a příkazy
+
+Jedno APK `cz.vlacky.hra.benchmark` obsahuje všechny varianty; varianta se volí parametrem požadavku `character_variant`, takže se mezi experimenty nesestavuje ani neinstaluje. Pravidla: vždy `-KeepInstalled` a `-Device <id>`, benchmark nikdy neodinstalovávat, `cz.vlacky.hra`, `cz.vlacky.hra.shadowprobe` ani uživatelské světy se nemění. Logy do `%TEMP%\vlacky-cha3-perf\<zařízení>\`. Měří se skutečný provoz (ne pevný krok), vozidla se rozjedou a skript ověří ujetou vzdálenost. Limity P95: **Moto G73 ≤ 33,3 ms**, **Galaxy Tab A7 ≤ 40 ms**.
+
+```powershell
+# 1) APK jednou na PC (bez zařízení)
+.\tools\android.ps1 -Release -View3DProbe -Output "$env:TEMP\vlacky-cha3-perf\cha3-perf-benchmark.apk"
+
+# 2) Rychlá diagnostická sada: dav z očí, regular + stress, varianty dopředu a pozpátku.
+#    První běh nainstaluje/aktualizuje APK (adb install -r, data zůstanou), další ho jen použijí.
+.\tools\character-variants-android.ps1 -Device <id> -Apk "$env:TEMP\vlacky-cha3-perf\cha3-perf-benchmark.apk" `
+    -KeepInstalled -Set Quick -Variants C,D,E6,EP,F,G,GA -Repeats 2 -LogRoot "$env:TEMP\vlacky-cha3-perf\<zařízení>"
+#    Při pokračování po výpadku přidej -ReuseInstalled (nic se neinstaluje).
+
+# 3) Kompletní ověřovací sada: všechny pohledy s lidmi, stress, C,X,X,C (X = nejlepší varianta)
+.\tools\character-variants-android.ps1 -Device <id> -Apk "$env:TEMP\vlacky-cha3-perf\cha3-perf-benchmark.apk" `
+    -KeepInstalled -ReuseInstalled -Set Full -Variants C,X,X,C -Fixtures stress -LogRoot "$env:TEMP\vlacky-cha3-perf\<zařízení>"
+
+# Jednotlivý běh bez wrapperu
+.\tools\experiment-3d-android.ps1 -Device <id> -KeepInstalled -Apk <apk> -ReuseInstalled -Fixture stress `
+    -Profile gameplay -PeopleOnly -PeopleViews crowd -CharacterVariant G
+```
+
+- **Moto G73** (Tailscale): `-Device 100.80.203.28:<port>`, port ověř přes `adb devices`. Používej jen SDK adb (`%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`): na PC je i jiná verze adb v `C:\Android\platform-tools`, a když se střídají, každá ukončí server té druhé a bezdrátové spojení spadne. Spojení s G73 ale padalo zhruba jednou za minutu i při použití jen SDK adb (port zůstal platný, `adb connect` ho hned obnovil). Při měření proto vedle wrapperu běžela smyčka, která každých 15 s zkontroluje `adb devices` a případně znovu zavolá `adb connect`. Wrapper navíc běh, který kvůli výpadku nezačal, až třikrát zopakuje.
+- **Galaxy Tab A7** (USB): `-Device R9TR30LB53J`; stejné příkazy, logy do `%TEMP%\vlacky-cha3-perf\a7\`. Zbývá doměřit, nejmenší užitečná sada (≈ 20 min) ověří, jestli A7 sdílí závěr z G73:
+
+```powershell
+.\tools\character-variants-android.ps1 -Device R9TR30LB53J -Apk "$env:TEMP\vlacky-cha3-perf\cha3-perf-da0a86a-benchmark.apk" `
+    -KeepInstalled -Set Quick -Variants C,D,E6,GA -Repeats 2 -LogRoot "$env:TEMP\vlacky-cha3-perf\a7"
+.\tools\character-variants-android.ps1 -Device R9TR30LB53J -Apk "$env:TEMP\vlacky-cha3-perf\cha3-perf-da0a86a-benchmark.apk" `
+    -KeepInstalled -ReuseInstalled -Set Full -Variants C,D,D,C -Fixtures stress -LogRoot "$env:TEMP\vlacky-cha3-perf\a7"
+```
+- Každý běh vypíše `BENCH_3D_MESH` (P50, přepnutí LOD, unikátní meshe/buffery/bajty postav, cache) a wrapper ověří, že aplikace opravdu kreslila požadovanou variantu.
