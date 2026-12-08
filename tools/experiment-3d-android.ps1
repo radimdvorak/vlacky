@@ -19,7 +19,7 @@ param(
     [switch]$PeopleOnly,
     # Character Art III performance diagnostic (display only, same APK): C, D
     # (production), E<n> / EP, F, G, GA. The request JSON carries it.
-    [ValidatePattern('^(C|D|D0|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])|L([0-9]|1[0-7]))$')][string]$CharacterVariant = '',
+    [ValidatePattern('^$|^(C|D|D0|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])|L([0-9]|1[0-7]))$')][string]$CharacterVariant = '',
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
     # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, O1+O2.
@@ -35,6 +35,8 @@ param(
 # app sees exactly the fixture and profile keys it recognises.
 $Fixture = $Fixture.ToLowerInvariant()
 $Profile = @($Profile | ForEach-Object { $_.ToLowerInvariant() })
+# The pattern ignores case; the request and the variant check use upper case.
+if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
 if (-not $KeepInstalled) { throw '3D tablet measurements require -KeepInstalled (Family Link policy).' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -ne 'C') { throw '-ReferencePeople is an alias of variant C; do not combine it with another -CharacterVariant.' }
 if ($PeopleViews.Count -and -not $PeopleOnly) { throw '-PeopleViews selects views of -PeopleOnly; add -PeopleOnly.' }

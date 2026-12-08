@@ -32,13 +32,24 @@ if (-not $Variants.Count) { $Variants = if ($Set -eq 'Quick') { @('C','D','E6','
 foreach ($variant in $Variants) {
     if ($variant -notmatch '^(?i)(C|D|D0|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])|L([0-9]|1[0-7]))(@(0\.[0-9]+|1(\.0+)?))?(\+(0|O1|O2|O1\+O2))?$') { throw "Unknown character variant: $variant" }
 }
-$root = if ($LogRoot) { $LogRoot } else { Join-Path ([IO.Path]::GetTempPath()) 'vlacky-cha3-perf' }
+$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+$root = [IO.Path]::GetFullPath($(if ($LogRoot) { $LogRoot } else { Join-Path $tempRoot 'vlacky-cha3-perf' }))
+# Logs, screenshots and summaries belong only under %TEMP%\vlacky-*, never in the repository.
+if (-not $root.StartsWith((Join-Path $tempRoot 'vlacky-'), [StringComparison]::OrdinalIgnoreCase)) { throw "-LogRoot must be under $(Join-Path $tempRoot 'vlacky-*'): $root" }
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 $output = Join-Path $root ('mobile-' + $Set.ToLowerInvariant() + '-' + ($Device -replace '[^A-Za-z0-9]', '_') + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json')
 $installed = [bool]$ReuseInstalled
 # The SDK adb only: a second adb version on PATH restarts the server and drops wireless devices.
 $sdkHome = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, "$env:LOCALAPPDATA\Android\Sdk") | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'platform-tools\adb.exe')) } | Select-Object -First 1
-$adb = if ($sdkHome) { Join-Path $sdkHome 'platform-tools\adb.exe' } else { 'adb' }
+# No fallback to adb on PATH: it would drop the wireless connection, so stop instead.
+if (-not $sdkHome) { throw 'Android SDK adb not found (ANDROID_HOME, ANDROID_SDK_ROOT or %LOCALAPPDATA%\Android\Sdk).' }
+$adb = Join-Path $sdkHome 'platform-tools\adb.exe'
+# The package's update time tells whether a failed first run had already installed the APK.
+function Get-InstallStamp {
+    $line = & $adb -s $Device shell dumpsys package cz.vlacky.hra.benchmark 2>$null | Select-String 'lastUpdateTime=' | Select-Object -First 1
+    if ($line) { $line.Line.Trim() } else { '' }
+}
+$stampBefore = if ($installed) { '' } else { Get-InstallStamp }
 $runs = @()
 for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
     # Quick alternates forward and reversed order; Full keeps the given C,X,X,C pattern.
@@ -67,16 +78,20 @@ for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
                     Start-Sleep -Seconds 5
                     & $adb connect $Device 2>&1 | Out-Null
                     Start-Sleep -Seconds 2
+                    # Installed before the drop: the retry must not install again.
+                    if (-not $installed -and (Get-InstallStamp) -ne $stampBefore) { $installed = $true; $arguments.ReuseInstalled = $true }
                 }
             }
             $installed = $true
-            $match = [regex]::Match($text, 'Results: (\S+)')
+            # Paths may contain spaces: take the rest of the line.
+            $match = [regex]::Match($text, 'Results: (.+)')
             if (-not $match.Success) {
                 throw "Run without results ($variant $fixture): $text"
             }
+            $resultFolder = $match.Groups[1].Value.Trim()
             # Keep each run's logs together with the summary.
-            $runFolder = Join-Path $root ('{0}-{1}-{2}-{3}' -f ($runs.Count + 1).ToString('00'), $fixture, ($variant.ToUpperInvariant() -replace '@', 's' -replace '\+', 'p'), (Split-Path -Leaf $match.Groups[1].Value))
-            Move-Item -LiteralPath $match.Groups[1].Value -Destination $runFolder
+            $runFolder = Join-Path $root ('{0}-{1}-{2}-{3}' -f ($runs.Count + 1).ToString('00'), $fixture, ($variant.ToUpperInvariant() -replace '@', 's' -replace '\+', 'p'), (Split-Path -Leaf $resultFolder))
+            Move-Item -LiteralPath $resultFolder -Destination $runFolder
             $results = Get-Content -LiteralPath (Join-Path $runFolder 'results.json') -Raw -Encoding UTF8 | ConvertFrom-Json
             $views = @()
             foreach ($profile in @($results)) {
