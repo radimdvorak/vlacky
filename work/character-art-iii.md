@@ -87,7 +87,7 @@ Pomocný modul `scripts/person_look_assign.gd` drží přiřazení, migraci i re
 - **Kopie a serializace:** hra dnes uzly nákladu nekopíruje; `world._cargo.duplicate()` je jen iterace. Ukládání, Zpět/Znovu, import světa z Androidu i šifrované odesílání světa používají stejný `WorldStore.capture`, takže `look` a `look_counter` nesou všechny cesty. Případné budoucí klonování musí přenést i `look`.
 - **Referenční přepínač:** statická volba `PersonLookAssign.reference_only` (neukládá se) mapuje při zobrazení všechny osoby na look 0 ve 2D i 3D, včetně cestujících ve vozidlech, na loďkách a `still_person`; uložená data zůstávají beze změny. Zapíná se argumentem příkazové řádky `--character-reference` (např. z `tools/experiment-3d.ps1 -ReferencePeople`), na Androidu políčkem `reference` v request JSON (`tools/experiment-3d-android.ps1 -ReferencePeople`), takže stejné APK střídá C/D/D/C bez přeinstalace. Příklad: `.\tools\experiment-3d-android.ps1 -Device <id> -KeepInstalled -Fixture regular -Profile gameplay -ReferencePeople` a stejný příkaz bez přepínače pro D. `tools/performance_android.ps1` měří 2D syntetickou scénu bez 3D lidí, proto se ho přepínač netýká.
 - **Měření migrace** (`tools/look_migration_probe.gd`, světy `regular`/`stress` a umělé řady): očekávaná shoda dvou nezávislých vzhledů podle vah je 49/729 ≈ **6,72 %**. Na nástupišti 256 postav stejné barvy vyšlo 17/255 sousedních shod = **6,67 %**, všech 18 looků zastoupeno. Ve „vagonu“ 64 zcela shodných záznamů (stejná barva, pozice i rodič) dalo s indexem 4/63 = **6,35 %**, bez indexu 63/63 = **100 %**; index v seedu je proto potřeba. Reálné fixtury `regular`/`stress` mají po 12 osobách a 7 vzhledech; s doplněnou herní scénou (`gameplay`) má `regular` 28 osob a 13 vzhledů, `stress` 72 osob a všech 18 vzhledů (nejčastější 11×, nejvzácnější 1×), ve skupinách shodného rodiče 0 ze 4 sousedních shod. Pevné migrační vektory vzorku (barva 0,2/0,7/0,3, pozice 100/200, nástupiště 0): index 0→1, 1→4, 7→17, 42→0.
-- **Testy:** `Saving` 459/459 (ukládání, migrace stejného souboru, nezávislost pořadí, neplatné hodnoty, počítadlo, historie, reset, referenční režim), `Cargo` 96/96 (nové postavy dostanou seed 0, 1, 2…, barva a nástup/výstup vzhled nemění) a `view` 1979/1979 (uložený look se dostane do modelu, reference režim včetně lodi, cache a přesnost dobarvení).
+- **Testy:** `Saving` 459/459 (ukládání, migrace stejného souboru, nezávislost pořadí, neplatné hodnoty, počítadlo, historie, reset, referenční režim), `Cargo` 96/96 (nové postavy dostanou seed 0, 1, 2…, barva a nástup/výstup vzhled nemění) a `view` 1980/1980 (uložený look se dostane do modelu, reference režim včetně lodi, cache a přesnost dobarvení).
 
 ## Trojúhelníky a výšky
 
@@ -210,8 +210,8 @@ Postavy se podle rozhodnutí z CA II vzhledem s ročním obdobím nemění; sní
 
 ## Testy
 
-- `tests/run.ps1 -Profile Full`: **7128 kontrol, 0 selhaných sad, 90,1 s**.
-- `tests/run.ps1 -Suite view`: **1979 kontrol, 0 selhání, ~22 s**.
+- `tests/run.ps1 -Profile Full`: **7129 kontrol, 0 selhaných sad, 85,0 s**.
+- `tests/run.ps1 -Suite view`: **1980 kontrol, 0 selhání, ~21 s**.
 - `tests/run.ps1 -Suite Saving`: **459 kontrol, 0 selhání, 20,3 s**.
 - `tests/run.ps1 -Suite Cargo`: **97 kontrol, 0 selhání, ~7 s**.
 - `tests/run.ps1 -Suite station_placement`: **47 kontrol, 0 selhání, 3,5 s**.

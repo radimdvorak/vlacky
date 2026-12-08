@@ -511,8 +511,14 @@ static func _reference_checks(view, world, people: Array, check: Callable) -> vo
 	view.sync()
 	var model: Node3D = view.payloads[people[0].get_instance_id()]
 	check.call(model.has_meta("character_look") and model.get_meta("character_look") == 4, "The stored look 4 reaches the 3D passenger before the reference switch")
+	# A style swap (here the reference switch) keeps the visible LOD instead of
+	# dropping to LOD 2 until the next 250 ms scan.
+	view.model_lod.set_character_lod(model, 0)
 	PersonLookAssign.reference_only = true
 	view.sync()
+	var switched: Node3D = view.payloads[people[0].get_instance_id()]
+	check.call(switched.get_meta("lod_level") == 0 and switched.get_meta("character_look") == 0,
+		"A style swap keeps the previous LOD level")
 	var unique := {}
 	var all_zero := true
 	var persons := 0
@@ -524,7 +530,7 @@ static func _reference_checks(view, world, people: Array, check: Callable) -> vo
 		unique[shown] = true
 		if shown != 0: all_zero = false
 	check.call(persons > 0 and all_zero and unique.size() == 1, "Reference mode shows every person as look 0 (%d people, %d unique looks)" % [persons, unique.size()])
-	PersonLookAssign.reference_only = before
+	PersonLookAssign.reference_only = false
 	view.sync()
 	check.call(view.payloads[people[0].get_instance_id()].get_meta("character_look") == 4, "Leaving reference mode restores the stored look 4")
 	# Figure-eye view with look 4 keeps its hidden own head through Christmas and the
