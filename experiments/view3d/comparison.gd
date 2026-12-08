@@ -28,6 +28,9 @@ var warmup_seconds := 2.0
 var people_only := false
 ## CPU/GPU split, probe timings and vertex-data census for the people-only A/B.
 var people_diagnostic := false
+## Optional subset of the people-only views (request `people_views`, PC
+## `--people-views=`), e.g. only "crowd" for the quick mobile variant set.
+var people_views: PackedStringArray = []
 var measure_seconds := 8.0
 var _pre_draw_usec := 0
 ## Longest frame of the last spawn, when the 3D world and its people are built;
@@ -648,6 +651,7 @@ func _run_inner() -> Dictionary:
 			# extra people and the two boat passengers are identical in C and D.
 			# Only the people-only set adds it; the plain gameplay profile keeps its views.
 			cases.append(["crowd", 1, "train", "", {"guard": true, "crowd": 12, "eye": true, "eye_height": 0.5, "distance": 3.2}])
+			if not people_views.is_empty(): cases = cases.filter(func(entry): return entry[0] in people_views)
 	if hitch_cases:
 		cases = []
 		for variant in ["baseline_1", "opaque_glass", "frozen_lod", "baseline_2"]:
@@ -867,7 +871,7 @@ func _run_inner() -> Dictionary:
 				experiment.controller._yaw = -station.rotation - PI * 0.5 if station != null else 0.0
 		if gameplay_cases:
 			# Verify the A/B: in C every figure must draw look 0, in D the real catalogue.
-			print("BENCH_3D_PEOPLE ", JSON.stringify({"mode": case[0], "reference": PersonLookAssign.reference_only}.merged(_look_census(world))))
+			print("BENCH_3D_PEOPLE ", JSON.stringify({"mode": case[0], "reference": PersonLookAssign.reference_only, "variant": PersonLookAssign.variant()}.merged(_look_census(world))))
 		if smoke_cases:
 			# Ensure locomotive models exist before pre-warming chimneys and locomotives to steady state.
 			measure_seconds = 10.0
@@ -1115,6 +1119,7 @@ func _run_inner() -> Dictionary:
 		var warmup_max_ms := 0.0
 		var diag_shapes_start := 0
 		var diag_variants_start := 0
+		var lod_changes_start := 0
 		var live_unpaused := false
 		var stream_boat_distances: Array[float] = []
 		if stream_boat_cases:
@@ -1258,6 +1263,7 @@ func _run_inner() -> Dictionary:
 						pass
 					else:
 						measured_from = now
+						lod_changes_start = experiment.view.model_lod.changes
 						if not live_boat_cases and not stream_boat_cases: world.set_simulation_paused(config.get("paused", false))
 						if config.get("probe", false) or recorder != null or people_diagnostic:
 							Probe.reset()
@@ -1297,6 +1303,18 @@ func _run_inner() -> Dictionary:
 		var result := {"picture_colors": picture_colors, "clock": clock, "measured_seconds": total / 1000.0, "warmup_max_ms": warmup_max_ms, "fixture": fixture, "spawn_ms": spawn_ms, "enter_ms": enter_ms, "video_memory_bytes": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED), "car_distance_world": car_distance, "train_distance_world": train_distance, "mode": case[0], "profile": profile_label if profile_label != "" else profile, "viewport_3d": [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y], "msaa": experiment.viewport_3d.msaa_3d, "shadows": experiment.view.sun.shadow_enabled, "shadow_mode": experiment.view.sun.directional_shadow_mode, "shadow_distance": experiment.view.sun.directional_shadow_max_distance, "cars": world._cars.size(), "geometry_build_ms": experiment.view.last_build_ms, "tracks": world.world_state.tracks.size(), "trains": world.world_state.trains.size(), "frames": times.size(), "mean_ms": total / times.size(), "p95_ms": times[ceili(times.size() * 0.95) - 1], "p99_ms": times[ceili(times.size() * 0.99) - 1], "max_ms": times[-1], "draw_calls_mean": draws / times.size(), "primitives_mean": primitives / times.size(), "lod_levels": experiment.view.model_lod.levels, "samples": samples}
 		if people_diagnostic:
 			result["diagnostic"] = _people_diagnostic(experiment, samples, diag_shapes_start, diag_variants_start)
+		if people_only:
+			# Compact people buffer census and LOD stability for every variant, on PC
+			# and Android alike (one short log line; the samples stay on PC only).
+			var census := _person_mesh_stats(experiment.view)
+			var model_lod = experiment.view.model_lod
+			var line := {"mode": case[0], "variant": PersonLookAssign.variant(), "p50_ms": times[times.size() / 2],
+				"lod_changes": model_lod.changes - lod_changes_start, "people": census.people, "people_by_lod": census.people_by_lod,
+				"unique_meshes": census.unique_meshes, "unique_by_lod": census.unique_by_lod, "unique_buffers": census.unique_buffers,
+				"unique_bytes": census.unique_total_bytes, "instance_bytes": census.instance_total_bytes,
+				"shapes": model_lod.person_shape_count(), "variants": model_lod.person_variant_count(), "cache_bytes": model_lod.person_cache_bytes()}
+			result["people_mesh"] = line
+			print("BENCH_3D_MESH ", JSON.stringify(line))
 		if gameplay_cases:
 			# One short line per case: the cold 3D preparation, the worst frame while
 			# the people were built, and the memory the case left behind.
@@ -1625,6 +1643,7 @@ func _run_inner() -> Dictionary:
 		# The worst interval travels on its own line, so the summary fits in one
 		# log entry on every device.
 		if people_diagnostic: summary.erase("diagnostic")
+		summary.erase("people_mesh")
 		print("BENCH_3D_WORST ", JSON.stringify({"mode": case[0], "profile": summary.profile, "frame": samples.reduce(func(a, b): return a if a.frame_ms > b.frame_ms else b)}))
 		summary.erase("worst_frame")
 		if JSON.stringify(summary).to_utf8_buffer().size() > 950:
@@ -1697,7 +1716,7 @@ func _run_inner() -> Dictionary:
 		await dispose(experiment)
 	SmokeVariants.set_current("B")
 	SmokeVariants.all_seasons = false
-	return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+	return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "character_variant": PersonLookAssign.variant(), "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 
 
 ## The probe report in several short log lines (Android cuts a line at 1024

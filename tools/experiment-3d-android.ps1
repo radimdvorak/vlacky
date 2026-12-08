@@ -17,6 +17,11 @@ param(
     # A/B people: measure only the views where people are visible plus the crowd
     # view (parking, depot and fog hide them); the request carries it.
     [switch]$PeopleOnly,
+    # Character Art III performance diagnostic (display only, same APK): C, D
+    # (production), E<n> / EP, F, G, GA. The request JSON carries it.
+    [ValidatePattern('^(C|D|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6]))$')][string]$CharacterVariant = '',
+    # People-only subset of views (quick set: crowd).
+    [ValidateSet('map','near','cab','driver','crowd')][string[]]$PeopleViews = @(),
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300
@@ -27,6 +32,8 @@ param(
 $Fixture = $Fixture.ToLowerInvariant()
 $Profile = @($Profile | ForEach-Object { $_.ToLowerInvariant() })
 if (-not $KeepInstalled) { throw '3D tablet measurements require -KeepInstalled (Family Link policy).' }
+if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -ne 'C') { throw '-ReferencePeople is an alias of variant C; do not combine it with another -CharacterVariant.' }
+if ($PeopleViews.Count -and -not $PeopleOnly) { throw '-PeopleViews selects views of -PeopleOnly; add -PeopleOnly.' }
 if ($ReuseInstalled -and -not $Apk) { throw '-ReuseInstalled requires the exact previously installed -Apk.' }
 if ($LongRun -and $FixedStep) { throw "Choose real-time long run or fixed-step diagnostics." }
 if (($FixedStep -or $LongRun) -and @($Profile | Where-Object { $_ -ne 'tablet' }).Count -gt 0) { throw '-FixedStep and -LongRun apply only to -Profile tablet.' }
@@ -150,7 +157,10 @@ function Read-Log {
 }
 function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$RequestId, [bool]$Reference, [bool]$PeopleOnly) {
     $local = Join-Path $directory ('request-' + [guid]::NewGuid().ToString('N') + '.json')
-    [IO.File]::WriteAllText($local, (@{ id = $RequestId; fixture = $Fixture; action = $Action; reference = $Reference; people_only = $PeopleOnly } | ConvertTo-Json -Compress))
+    $request = @{ id = $RequestId; fixture = $Fixture; action = $Action; reference = $Reference; people_only = $PeopleOnly }
+    if ($CharacterVariant) { $request.character_variant = $CharacterVariant }
+    if ($PeopleViews.Count) { $request.people_views = @($PeopleViews) }
+    [IO.File]::WriteAllText($local, ($request | ConvertTo-Json -Compress))
     $external = $requestPath.Substring(0, $requestPath.LastIndexOf('/'))
     Adb @('shell','mkdir','-p',$external) | Out-Null
     # Write under a temporary name, verify the transfer, then rename atomically so
@@ -263,7 +273,11 @@ try {
         # cold 3D preparation with the worst frame while people were built.
         $people = @($lines | Where-Object { $_ -match 'BENCH_3D_PEOPLE \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_PEOPLE ', '') | ConvertFrom-Json })
         $prep = @($lines | Where-Object { $_ -match 'BENCH_3D_PREP \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_PREP ', '') | ConvertFrom-Json })
-        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep }
+        # Character Art III performance: person buffers, P50 and LOD switches per view.
+        $mesh = @($lines | Where-Object { $_ -match 'BENCH_3D_MESH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_MESH ', '') | ConvertFrom-Json })
+        $expectedVariant = if ($CharacterVariant) { $CharacterVariant } elseif ($ReferencePeople) { 'C' } else { 'D' }
+        if ($PeopleOnly -and (-not $mesh.Count -or @($mesh | Where-Object { $_.variant -ne $expectedVariant }).Count)) { throw "The benchmark did not run character variant $expectedVariant`: $directory" }
+        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; mesh=$mesh; character_variant=$expectedVariant }
     }
     if ($Play) {
         # Play mode runs under the same cleanup: a failed request must still leave

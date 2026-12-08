@@ -9,20 +9,89 @@ extends RefCounted
 ## function of the saved record and its index in the saved cargo array.
 ## `reference_only` is presentation-only for A/B captures: every person is shown
 ## as look 0 in 2D and 3D while the stored look stays untouched.
+##
+## `character_variant` is the Character Art III performance diagnostic (display
+## only, never saved). The game never reads it from the command line: only the
+## benchmark and the 3D experiment call `apply_cli`, the Android benchmark reads
+## its request JSON. Production is always D.
+##   C   every person drawn as look 0 (alias: `reference_only`, `--character-reference`)
+##   D   the 18 look catalogue (production)
+##   E<n> C, but each colour x LOD template split into n separate ArrayMeshes with
+##       the same data; EP gives every person its own buffers
+##   F   D with the engine-added tangent removed from the vertex buffer
+##   G   D with LOD 1/2 shared by silhouette groups (LOD 0 unchanged)
+##   GA  D with LOD 1/2 of every look replaced by look 0 (upper bound of sharing)
 
 const Looks := preload("res://scripts/person_looks.gd")
 
-## Set from `--character-reference` or by a capture tool; never saved.
+## Set by `apply_cli` (`--character-reference`) or by a capture tool; never saved.
 static var reference_only := false
-
-
-static func _static_init() -> void:
-	reference_only = "--character-reference" in OS.get_cmdline_user_args()
+## Diagnostic display variant; "D" is production.
+static var character_variant := "D"
+## E: separate buffers per template (0 = shared as in C, -1 = one set per person).
+static var variant_buckets := 0
+## Increases on every variant change so caches can drop meshes of another variant.
+static var variant_serial := 0
 
 
 ## The look used for drawing: the real saved index, or 0 in reference mode.
 static func display_look(index: int) -> int:
 	return 0 if reference_only else Looks.normalize(index)
+
+
+## The effective variant: `reference_only` is an alias for C.
+static func variant() -> String:
+	return "C" if reference_only and character_variant == "D" else character_variant
+
+
+## The variant family letter: C, D, E, F or G.
+static func variant_family() -> String:
+	var name := variant()
+	return name.substr(0, 1)
+
+
+## Parses a variant name; returns an empty name when it is not known.
+static func parse_variant(text: String) -> Dictionary:
+	var name := text.strip_edges().to_upper()
+	if name in ["C", "D", "F", "G", "GA"]: return {"name": name, "buckets": 0}
+	if name == "EP": return {"name": name, "buckets": -1}
+	if name.begins_with("E") and name.length() > 1 and name.substr(1).is_valid_int():
+		var count := name.substr(1).to_int()
+		if count >= 1 and count <= 256: return {"name": "E%d" % count, "buckets": count}
+	return {"name": "", "buckets": 0}
+
+
+## Applies a diagnostic variant; C and E draw look 0 like the reference.
+static func set_variant(text: String) -> bool:
+	var parsed := parse_variant(text)
+	if parsed.name == "": return false
+	var reference: bool = parsed.name == "C" or parsed.name.begins_with("E")
+	# Applying the same variant twice (benchmark and experiment) keeps the caches.
+	if parsed.name == character_variant and int(parsed.buckets) == variant_buckets and reference == reference_only: return true
+	character_variant = parsed.name
+	variant_buckets = int(parsed.buckets)
+	reference_only = reference
+	variant_serial += 1
+	return true
+
+
+## Back to production D (tests and tools restore it after a capture).
+static func reset_variant() -> void:
+	if character_variant == "D" and variant_buckets == 0 and not reference_only: return
+	character_variant = "D"
+	variant_buckets = 0
+	reference_only = false
+	variant_serial += 1
+
+
+## Benchmark and 3D experiment arguments only; the game itself never calls this.
+## Returns false when `--character-variant=` names an unknown variant.
+static func apply_cli(arguments: PackedStringArray) -> bool:
+	if "--character-reference" in arguments: set_variant("C")
+	for argument in arguments:
+		if argument.begins_with("--character-variant="):
+			if not set_variant(argument.trim_prefix("--character-variant=")): return false
+	return true
 
 
 ## The next catalogue look for a newly created figure; advances the world counter.

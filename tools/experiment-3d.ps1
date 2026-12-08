@@ -17,7 +17,12 @@ param(
     # A/B capture: draw every person as look 0 while the saved world keeps its looks.
     [switch]$ReferencePeople,
     # A/B people: only the views where people are visible plus the crowd view.
-    [switch]$PeopleOnly
+    [switch]$PeopleOnly,
+    # Character Art III performance diagnostic, display only: C, D (production),
+    # E<n> / EP (C with n or per-person separate buffers), F (no tangent), G, GA.
+    [ValidatePattern('^(C|D|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6]))$')][string]$CharacterVariant = '',
+    # People-only subset of views, e.g. crowd (map, near, cab, driver, crowd).
+    [ValidateSet('map','near','cab','driver','crowd')][string[]]$PeopleViews = @()
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -41,7 +46,9 @@ if ($Test -and $WorldFile) { throw 'Regresní test používá vlastní demo; -Wo
 # These run before the project import so an invalid invocation fails fast instead
 # of spending a minute importing a scene that would ignore the flags anyway.
 if ($CpuCost -and -not $Benchmark) { throw '-CpuCost je součástí benchmarku; přidejte -Benchmark (jinak ho scéna ignoruje).' }
+if ($PeopleViews.Count -and -not $PeopleOnly) { throw '-PeopleViews vybírá pohledy z -PeopleOnly; přidejte -PeopleOnly.' }
 if ($PeopleOnly -and -not $Benchmark) { throw '-PeopleOnly je součástí benchmarku; přidejte -Benchmark.' }
+if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -ne 'C') { throw '-ReferencePeople je alias varianty C; nekombinujte ho s jinou -CharacterVariant.' }
 if ($CpuCost -and $FixedStep) { throw '-CpuCost měří skutečný čas a nelze ho kombinovat s -FixedStep.' }
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-3d-pc-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $directory | Out-Null
@@ -74,6 +81,8 @@ if ($CpuCost) { $userArguments += "--cpu-cost" }
 if ($FixedFactor -gt 0) { $userArguments += ('"--fixed-factor={0}"' -f $FixedFactor) }
 if ($Uncapped) { $userArguments += "--uncapped" }
 if ($ReferencePeople) { $userArguments += "--character-reference" }
+if ($CharacterVariant) { $userArguments += ('"--character-variant={0}"' -f $CharacterVariant) }
+if ($PeopleViews.Count) { $userArguments += ('"--people-views={0}"' -f ($PeopleViews -join ',')) }
 if ($PeopleOnly) { $userArguments += "--people-only" }
 if ($Benchmark) { $userArguments += ('"--report={0}"' -f (Join-Path $directory 'pc-frame-comparison.json')) }
 if ($Capture) { $userArguments += ('"--capture={0}"' -f $directory) }

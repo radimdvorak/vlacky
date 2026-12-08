@@ -11,6 +11,7 @@ var busy := false
 ## A reduced gameplay view set for the Character Art III A/B: only views where
 ## people are visible plus the full-platform crowd view. Comes from the request JSON.
 var request_people_only := false
+var request_people_views: PackedStringArray = []
 const REQUEST_PATH := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-request.json"
 
 func _ready() -> void:
@@ -414,8 +415,19 @@ func _maybe_run_request() -> void:
 	var requested_fixture: String = str(parsed.get("fixture", ""))
 	var action: String = str(parsed.get("action", ""))
 	# A/B of the character catalogue in the same APK: C draws every person as look 0.
-	PersonLookAssign.reference_only = bool(parsed.get("reference", false))
+	# `reference` stays an alias for C; `character_variant` selects any diagnostic
+	# variant (C, D, E<n>, EP, F, G, GA) in the same APK. Default is production D.
+	PersonLookAssign.reset_variant()
+	if bool(parsed.get("reference", false)): PersonLookAssign.set_variant("C")
+	var requested_variant: String = str(parsed.get("character_variant", ""))
+	if requested_variant != "" and not PersonLookAssign.set_variant(requested_variant):
+		print("VIEW3D_FAILED ", fixture, " (neznámá varianta postaviček: ", requested_variant, ")")
+		return
 	request_people_only = bool(parsed.get("people_only", false))
+	request_people_views = PackedStringArray()
+	var views = parsed.get("people_views", [])
+	if views is Array:
+		for view_name in views: request_people_views.append(str(view_name))
 	if not requested_fixture in ["demo", "regular", "stress"]:
 		print("VIEW3D_FAILED ", fixture, " (neznámá fixture: ", requested_fixture, ")")
 		return
@@ -554,6 +566,7 @@ func start(action: String) -> void:
 		comparison.profile_label = action
 		comparison.game_ui = true
 		comparison.people_only = request_people_only
+		comparison.people_views = request_people_views
 		comparison.measure_seconds = 30.0 if action == "gameplay_hitch" else 18.0
 		if action in ["gameplay_playground","gameplay_garden","gameplay_forest","gameplay_boats"]: comparison.measure_seconds = 12.0
 		if action == "gameplay_smoke": comparison.measure_seconds = 10.0

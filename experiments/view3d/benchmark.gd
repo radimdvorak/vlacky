@@ -1,6 +1,7 @@
 extends SceneTree
 const Comparison := preload("res://experiments/view3d/comparison.gd")
 const Store := preload("res://scripts/world_store.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 
 func _initialize() -> void: run.call_deferred()
 
@@ -9,6 +10,12 @@ func run() -> void:
 	var requested_profiles: Array[String] = []
 	var fixed_step := false
 	var arguments := OS.get_cmdline_user_args()
+	# Character Art III diagnostic variant (display only; C, D, E<n>, EP, F, G, GA).
+	if not PersonLookAssign.apply_cli(arguments):
+		push_error("Unknown --character-variant; use C, D, E<n>, EP, F, G or GA")
+		comparison.free()
+		quit(1)
+		return
 	for argument_index in arguments.size():
 		var arg: String = arguments[argument_index]
 		if arg == "--fixed-step": fixed_step = true
@@ -113,6 +120,7 @@ func run() -> void:
 				comparison.live_boat_cases = true
 				comparison.live_boat_views = arg != "--gameplay-boat-live"
 				comparison.measure_seconds = 4.0 if arg == "--gameplay-boat-view" else 12.0
+		if arg.begins_with("--people-views="): comparison.people_views = PackedStringArray(arg.trim_prefix("--people-views=").split(",", false))
 		if arg.begins_with("--seconds="): comparison.measure_seconds = float(arg.trim_prefix("--seconds="))
 		if arg.begins_with("--fixed-factor="): comparison.fixed_render_factor = float(arg.trim_prefix("--fixed-factor="))
 		if arg == "--uncapped": comparison.uncapped_frames = true
