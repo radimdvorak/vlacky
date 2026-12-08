@@ -210,8 +210,8 @@ Postavy se podle rozhodnutí z CA II vzhledem s ročním obdobím nemění; sní
 
 ## Testy
 
-- `tests/run.ps1 -Profile Full`: **7129 kontrol, 0 selhaných sad, 85,0 s**.
-- `tests/run.ps1 -Suite view`: **1980 kontrol, 0 selhání, ~21 s**.
+- `tests/run.ps1 -Profile Full`: **7169 kontrol, 0 selhaných sad, 143,6 s**.
+- `tests/run.ps1 -Suite view`: **2020 kontrol, 0 selhání, ~21 s**.
 - `tests/run.ps1 -Suite Saving`: **459 kontrol, 0 selhání, 20,3 s**.
 - `tests/run.ps1 -Suite Cargo`: **97 kontrol, 0 selhání, ~7 s**.
 - `tests/run.ps1 -Suite station_placement`: **47 kontrol, 0 selhání, 3,5 s**.
@@ -335,9 +335,11 @@ Stress, dav z očí, D na PC: 86 lidí, 13 v LOD 0 a 73 v LOD 2; **62 unikátní
 
 **Stav po měření na Moto G73:** hypotézy 2, 3, 4 a 6 jsou na G73 vyvrácené (E, F, L<k>, `render_scale`) a hypotéza 5 platí v jiné podobě, než se testovala: příčinou je CPU, konkrétně 2D kresba postaviček během 3D zobrazení (viz Rozlišovací testy). Na A7 zatím nic z toho ověřené není.
 
-### Varianty (jen zobrazení, jen benchmark)
+### Varianty (historický záznam, odstraněno)
 
-Přepínač `PersonLookAssign.character_variant` (výchozí **D** = produkce). Hra ho nečte: nastavují ho jen `--character-variant=X` v benchmarku a 3D experimentu (`tools/experiment-3d.ps1 -CharacterVariant X`), Android request JSON `character_variant` a capture nástroj. `--character-reference` / `-ReferencePeople` / `reference` zůstávají aliasem C. Uložené look ID ani ukládání se nemění (test), změna varianty zahodí jen šablony postav.
+Původní diagnostické varianty E<n>, EP, F, G, GA, L<k> a D0 byly negativní nebo jednorázové experimenty. V revizi `9204c1b` byly odstraněny z produkční cesty (`scripts/`, testů i nástrojů); v kódu zůstává jen **C** (reference, všem look 0, alias `reference` / `-ReferencePeople` / `--character-reference`) a produkční **D** (18 vzhledů), plus přepínače oprav O1/O2. Produkční kód už neobsahuje jejich větve (bucket klíče, `without_tangent`, sdílení LOD 1/2). Odstraněné varianty lze reprodukovat z revize `f460d25` a z diagnostického APK `%TEMP%\vlacky-cha3-perf\cha3-perf-2fe5fde-benchmark.apk` (sha256 `F8F341FA…CFB3E8E`, APK se nemazalo).
+
+Tabulka níže je původní popis z doby experimentů; C a D platí dál, ostatní řádky jsou jen historie.
 
 | Varianta | Co dělá | Unikátní meshe (stress dav, PC) |
 |---|---|---|
@@ -350,11 +352,11 @@ Přepínač `PersonLookAssign.character_variant` (výchozí **D** = produkce). H
 | **L<k>** | D, ale všichni v LOD 0 jako look k (0–17), LOD 1/2 vlastní | jako D |
 | **D0** | D ve 3D, 2D portrét postavičky jako look 0 | jako D |
 
-**F – bezpečnost.** Pozice, normály, barvy a indexy jsou po dekódování bitově shodné (test), materiál tangentu nepoužívá (bez normal mapy). Render koule bez překryvů je bitově shodný; u postavy se liší 4–9 pixelů z ~10 000 na hranách koplanárních překryvů (oči, linie vlasů), při unshaded materiálu 0. Jde o jiné řešení z-fightingu, ne o změnu osvětlení. F je tedy **vizuálně shodné, ne bitově**; do produkce jen se souhlasem uživatele.
+**F – bezpečnost (historické).** Pozice, normály, barvy a indexy jsou po dekódování bitově shodné (test), materiál tangentu nepoužívá (bez normal mapy). Render koule bez překryvů je bitově shodný; u postavy se liší 4–9 pixelů z ~10 000 na hranách koplanárních překryvů (oči, linie vlasů), při unshaded materiálu 0. Jde o jiné řešení z-fightingu, ne o změnu osvětlení. F je tedy **vizuálně shodné, ne bitově**; do produkce se nedostalo.
 
-**G – vzhled.** V LOD 1/2 přebírá look barvu vlasů a pleti zástupce skupiny, takže při přechodu LOD 0 → 1 se barva vlasů nebo pleti může viditelně „přepnout“. Jde o změnu vzhledu, posoudí ji uživatel. GA slouží jen jako horní mez přínosu.
+**G – vzhled (historické).** V LOD 1/2 přebírá look barvu vlasů a pleti zástupce skupiny, takže při přechodu LOD 0 → 1 se barva vlasů nebo pleti může viditelně „přepnout“. Šlo o změnu vzhledu, kterou uživatel neschválil; varianta se odstranila.
 
-**H (barva mimo vertex data) – neimplementováno, zdůvodnění.** Instance uniformy v Compatibility fungují (ověřeno renderem), takže H je proveditelné: jedna síť na tvar (look × LOD × čepice) a hlavní barva jako `instance uniform`. Ale (1) H vyžaduje vlastní shader místo sdíleného `StandardMaterial3D` (riziko odlišného osvětlení) a recept `mul/add` ve vertex datech (+8–12 B/vrchol, tedy víc dat, opak F); (2) 79 % unikátních meshů v D jsou LOD 2, které levněji pokrývají G/GA; (3) má smysl jen tehdy, když E na mobilu prokáže, že stojí počet bufferů, a G bude vizuálně odmítnuto. Pak je H další krok.
+**H (barva mimo vertex data) – neimplementováno, zdůvodnění.** Instance uniformy v Compatibility fungují (ověřeno renderem), takže H je proveditelné: jedna síť na tvar (look × LOD × čepice) a hlavní barva jako `instance uniform`. Ale (1) H vyžaduje vlastní shader místo sdíleného `StandardMaterial3D` (riziko odlišného osvětlení) a recept `mul/add` ve vertex datech (+8–12 B/vrchol, tedy víc dat, opak F); (2) 79 % unikátních meshů v D jsou LOD 2, které levněji pokrývají G/GA; (3) má smysl jen tehdy, když E na mobilu prokáže, že stojí počet bufferů, a G bude vizuálně odmítnuto. Pak je H další krok. Měření na G73 ukázala, že 3D geometrie není příčinou regrese, takže H zůstává mimo rozsah.
 
 Snímky variant (LOD 0/1/2 a dav, C, D, F, G, GA): [perf/variants-lod.jpg](character-art-iii/perf/variants-lod.jpg), [perf/variants-crowd.jpg](character-art-iii/perf/variants-crowd.jpg).
 
@@ -529,6 +531,8 @@ Jedno APK `cz.vlacky.hra.benchmark` obsahuje všechny varianty; varianta se vol�
 
 **Ověření oprav O1 a O2** (APK `2fe5fde`, sestavené, `%TEMP%\vlacky-cha3-perf\cha3-perf-2fe5fde-benchmark.apk`). Přípona `+0`, `+O1`, `+O2` nebo `+O1+O2` za variantou volí opravy, bez přípony běží produkce (obě opravy zapnuté). Starší APK `perf_fixes` neznají a přípona u nich skončí chybou kontroly. Pohled `crowd` je dav z očí ve 3D, `crowd_2d` je tentýž dav na 2D mapě. Pořadí podle zadání: nejdřív každá oprava zvlášť, potom kombinace.
 
+> Historické příkazy níže patří k revizi `f460d25` a APK `2fe5fde`; obsahují i odstraněné varianty (D0). Dnešní nástroje přijímají jen C/D a opravy O1/O2. Aktuální příkazy pro Galaxy Tab A7 jsou v [Závěrečném ověření](#závěrečné-ověření-2026-12-08).
+
 ```powershell
 $apk = "$env:TEMP\vlacky-cha3-perf\cha3-perf-2fe5fde-benchmark.apk"
 $dev = '100.80.203.28:<port>'   # Moto G73; Galaxy Tab A7: 'R9TR30LB53J'
@@ -554,3 +558,90 @@ $log = "$env:TEMP\vlacky-cha3-perf\g73-fix"   # A7: ...\a7-fix
 Očekávání podle PC sondy: ve 3D D+O1 ≈ C (D0 na G73 bylo 40,6 ms proti C 41,1 a D 49,5), ve 2D D+O2 ≤ C. Úspěch se posoudí podle P95 celého snímku a `main_update`, ne podle sondy.
 
 - Každý běh vypíše `BENCH_3D_MESH` (P50, přepnutí LOD, unikátní meshe/buffery/bajty postav, cache) a wrapper ověří, že aplikace opravdu kreslila požadovanou variantu.
+
+## Závěrečné ověření (2026-12-08)
+
+### Odstranění diagnostických variant
+
+Větev `exp/cha3-final` z `experiment/character-art-iii` `f460d25`; rozhodnutí vedoucího. Varianty **E<n>, EP, F, G, GA, L<k> a D0** byly negativní nebo jednorázové experimenty, takže se z produkční cesty odstranily:
+
+- `scripts/person_look_assign.gd`: zůstává jen `reference_only` (C) a produkční D; `character_variant`, `variant_buckets`, `variant_family`, `portrait_look` a parsování E/F/G/L/D0 zmizely. `set_variant` přijímá jen `C`, `D` a alias `reference`; `variant_serial` se zvyšuje jen při přepnutí C/D.
+- `scripts/view3d/model_lod.gd`: pryč jsou větve pro F (`without_tangent`), G/GA (`SILHOUETTE_GROUP`, `_shape_look`), E (`_next_bucket`, bucket klíč) a `character_bucket`. `_sync_variant` zůstává jen kvůli zahození šablon a připravenosti při přepnutí C↔D.
+- `scripts/cargo.gd` kreslí 2D portrét přes `display_look`, ne `portrait_look` (D0).
+- Testy a nástroje: `tests/character_lod_checks.gd` už neobsahuje testy odstraněných variant; `tests/view_test.gd` naopak rozšiřuje O1. `tools/character-variants-*.ps1`, `tools/experiment-3d*.ps1` a benchmark/experiment přijímají jen C/D (plus O1/O2), výchozí sady jsou C a D. Produkční kód neobsahuje žádnou větev odstraněné varianty; sken v testu to hlídá.
+- Reprodukce: odstraněné varianty jsou v revizi **`f460d25`** a v diagnostickém APK **`%TEMP%\vlacky-cha3-perf\cha3-perf-2fe5fde-benchmark.apk`** (sha256 `F8F341FA…CFB3E8E`). APK se nemazalo. S tehdejšími nástroji z `f460d25` jde kterákoli varianta znovu spustit; dnešní nástroje ji už odmítnou.
+
+### Testy a render
+
+- `tests/run.ps1 -Profile Full`: **7169 kontrol, 0 selhaných sad, 143,6 s** (3 workeři; proti dřívějším 7129 kontrolám navíc nové O1/O2 kontroly). `-Suite view`: **2020 kontrol, 0 selhání, 21,9 s**.
+- Golden test look 0 v `tests/character_lod_checks.gd` (`_person_checks`) prošel beze změny čísel: look 0 je stále bitově shodný s původním C a D beze změny (odstranění větví se v produkci neprojevilo). Testy dále ověřují, že C používá stejný look 0 mesh jako D a že po C→D jedna cache připraví skutečný look 5, ne referenční tvar.
+- Nové O1 kontroly v `tests/view_test.gd` (`_culled_figure_checks`): pět cyklů 2D→3D→2D se změnou vzhledu, barvy i Vánoc během 3D; Vánoce zapnuté i vypnuté během 3D a na mapě; Zpět i Znovu během 3D a po návratu do 2D; nová postavička během 3D. Po každém návratu se ověří aktuální `_drawn_look`, `_drawn_color` a `_drawn_christmas`; během 3D zůstává stará kresba a postava je ve skupině `cargo_culled_figures`.
+- O2 kontroly v `tests/character_lod_checks.gd` (`_2d_cache_checks`): druhá barva téhož vzhledu má vlastní záznam, shoduje se s nekachetovanou kresbou a první barva si po ní drží svou; šum pod 8 bitů sdílí záznam; při dosažení limitu 128 se cache celá invaliduje a zůstane jen nový záznam; po vyčištění se všech 17 vzhledů × 2 barvy znovu nahraje a stále odpovídá přímé kresbě.
+- Vizuální kontrola na PC: skutečný render `%TEMP%\vlacky-cha3-final\o1-2d-return.png` (1280×720, Compatibility/OpenGL, RTX 4060 Laptop). Postavička se během 3D změnila na look 9 a barvu `3f6f8a`, zapnuly se Vánoce; po návratu do 2D je na mapě modrá postavička s červenou vánoční čepicí. Render je jen v temp, v repozitáři není.
+
+### Benchmark APK
+
+| | |
+|---|---|
+| Revize | `9204c1b` (`perf(character-art): remove diagnostic variants and test O1/O2`) |
+| Cesta | `%TEMP%\vlacky-cha3-final\cha3-final-9204c1b-benchmark.apk` |
+| Balíček | `cz.vlacky.hra.benchmark` (aapt: `versionCode 22001`, `versionName 0.22.1`) |
+| Velikost | 104 238 335 B (99,4 MiB) |
+| SHA-256 | `862440F03E7687C7CB62A9A7A419AF11C4C0B351BA5BEB43E02CE5A83175B5C2` |
+| Podpis | APK Signature Scheme v2, 1 podepisující |
+
+### Moto G73 – kontrolní ověření produkce
+
+`moto g73 5G`, PowerVR B-Series BXM-8-256, OpenGL ES 3.2 Compatibility, viewport 1600×720, vsync zapnutý; USB sériové číslo `ZY22HCGNVX`, jen SDK adb. Skutečný provoz, 18 s na pohled, vozidla rozjetá a ujetá vzdálenost ověřená. Sada: `regular` i `stress`, pohledy `crowd` (dav z očí ve 3D) a `crowd_2d` (týž dav na 2D mapě), pořadí **C, D, D, C**, produkce s O1+O2. Limit **P95 ≤ 33,3 ms**. APK se jednou nainstaloval, další běhy ho jen použily; benchmark zůstal nainstalovaný. Teplota a baterie se tentokrát nezapisovaly. Data: [character-art-iii-final-g73-2026-12-08.json](benchmarks/character-art-iii-final-g73-2026-12-08.json).
+
+| Svět | Pohled | Var. | P95 běhy | Ø P95 | Ø | P99 | Max | Nejhorší 5 s | `main_update` |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| stress | 3D dav z očí | C | 29,03 / 28,33 | 28,68 | 24,37 | 39,56 | 60,45 | 30,65 | 20,17 |
+| stress | 3D dav z očí | D | 28,54 / 28,81 | 28,67 | 24,67 | 37,00 | 64,07 | 30,37 | 20,34 |
+| stress | 2D mapa, týž dav | C | 28,88 / 28,32 | 28,60 | 19,24 | 36,62 | 54,91 | 32,58 | 15,25 |
+| stress | 2D mapa, týž dav | D | 26,08 / 25,72 | 25,90 | 19,17 | 30,75 | 59,69 | 27,45 | 15,17 |
+| regular | 3D dav z očí | C | 20,43 / 20,37 | 20,40 | 16,85 | 26,75 | 74,19 | 23,85 | 10,47 |
+| regular | 3D dav z očí | D | 20,16 / 20,25 | 20,21 | 16,80 | 23,74 | 60,86 | 21,99 | 10,48 |
+| regular | 2D mapa, týž dav | C | 25,84 / 26,53 | 26,18 | 17,61 | 44,98 | 55,90 | **36,76** | 10,91 |
+| regular | 2D mapa, týž dav | D | 24,15 / 22,19 | 23,17 | 17,07 | 35,59 | 54,31 | 28,65 | 9,81 |
+
+- **Všechna P95 jsou pod limitem 33,3 ms.** V produkci se C a D neliší: stress 3D −0,01 ms, stress 2D −2,70 ms, regular 3D −0,19 ms, regular 2D −3,01 ms (D je v 2D díky O2 rychlejší). `main_update` je shodný nebo nižší u D; draw calls jsou 219–220 (stress) a 198–208 (regular), people 86/42, unikátní looky C 1, D 17/15.
+- **Výjimky zvlášť:** P99 a jednotlivé snímky nad limitem zůstávají (stress 3D C 39,6 / D 37,0 ms; stress 2D C 36,6 / D 30,8; regular 2D C 45,0 / D 35,6; regular 3D 26,8 / 23,7). Maxima jsou 48,7–74,2 ms ve všech variantách. Nejhorší 5s okno překročilo limit jen regular C na 2D mapě (36,8 ms); regular D 28,6, stress C 32,6, stress D 27,4. Jsou to krátké špičky, ne posun celé distribuce.
+- **Srovnání s APK `2fe5fde`** (stejný telefon, jiná relace; hodnoty z [character-art-iii-perf-moto-g73-2026-12-08.json](benchmarks/character-art-iii-perf-moto-g73-2026-12-08.json)):
+
+| Pohled (stress) | 2fe5fde C | nový C | 2fe5fde D | nový D |
+|---|---:|---:|---:|---:|
+| 3D dav z očí, P95 | 28,95 | 28,68 | 29,35 | 28,67 |
+| 2D mapa, P95 | 28,3 (C+0) | 28,60 | 25,75 (D+O1+O2) | 25,90 |
+| 3D dav, `main_update` | 20,29 | 20,17 | 20,46 | 20,34 |
+| 2D mapa, `main_update` | 15,42 (C+0) | 15,25 | 14,86 (D+O1+O2) | 15,17 |
+
+  U 2D mapy neměl starý JSON produkční C/D (jen C+0 a D+O1+O2); pro look 0 je ale O2 bez vlivu a O1 se na 2D mapě neuplatní, takže hodnoty jsou srovnatelné. Absolutní čísla mezi relacemi kolísají; rozhodující je, že produkce zůstala pod limitem a C ≈ D.
+
+První pokus wrapperu `character-variants-android.ps1` selhal až po změření prvního běhu na `Move-Item` (cesta z logu obsahovala ANSI kódy). Data z něj se nepoužila; wrapper se opravil (odstranění ANSI a vytvoření cílové složky) a celá sada se změřila znovu. To je změna nástroje, ne herního kódu.
+
+### Galaxy Tab A7 – připravené příkazy
+
+Tablet `R9TR30LB53J` (Samsung SM-T500, Adreno 610, OpenGL ES 3.2 Compatibility) nebyl při tomto ověření připojený. Limit **P95 ≤ 40 ms**. APK je stejný jako výše; první běh ho nainstaluje, další použijí `-ReuseInstalled`. Vždy `-KeepInstalled`, `-Device R9TR30LB53J`, jen SDK adb. Logy a summary do `%TEMP%\vlacky-cha3-final\a7`.
+
+```powershell
+$apk = "$env:TEMP\vlacky-cha3-final\cha3-final-9204c1b-benchmark.apk"
+$dev = 'R9TR30LB53J'
+$log = "$env:TEMP\vlacky-cha3-final\a7"
+
+# (a) Rychlá diagnostická sada: regular i stress, 3D dav z očí i 2D mapa,
+#     C+0, D+0, D+O1, D+O2 a produkce D (bez přípony = O1+O2), střídané pořadí.
+.\tools\character-variants-android.ps1 -Device $dev -Apk $apk -KeepInstalled `
+    -Set Quick -QuickViews crowd,crowd_2d -Fixtures regular,stress `
+    -Variants C+0,D+0,D+O1,D+O2,D -Repeats 2 -LogRoot $log
+
+# (b) Kompletní srovnání produkce C, D, D, C, všechny pohledy s lidmi, regular i stress.
+.\tools\character-variants-android.ps1 -Device $dev -Apk $apk -KeepInstalled -ReuseInstalled `
+    -Set Full -Fixtures regular,stress -Variants C,D,D,C -Repeats 1 -LogRoot $log
+
+# (b) doplněk 2D mapy (Full ji neobsahuje): tentýž dav na mapě, produkce C, D, D, C.
+.\tools\character-variants-android.ps1 -Device $dev -Apk $apk -KeepInstalled -ReuseInstalled `
+    -Set Quick -QuickViews crowd_2d -Fixtures regular,stress -Variants C,D,D,C -Repeats 1 -LogRoot $log
+```
+
+Wrapper vypíše `Summary:` s cestou k `mobile-*.json`; v něm jsou pro každý běh a pohled `p50_ms`, `p95_ms`, `p99_ms`, `mean_ms`, `main_update_ms`, `render_phase_ms`, draw calls, unikátní meshe a ujeté vzdálenosti. Srovnávej **P95, průměr a `main_update`** s [character-art-iii-a7-2026-12-08.json](benchmarks/character-art-iii-a7-2026-12-08.json) (revize `7c3c25b`, APK sha256 `8D7D6CCF…D21DD36`): v regular davu z očí bylo C 31,5 / D 47,3 ms, ve stress davu C 54,6 / D 73,0 ms. Na novém APK s O1/O2 se očekává D blízko C a pod 40 ms; dosavadní G73 výsledky to podporují, ale A7 to musí potvrdit. Pokud bude A7 připojen během práce, měření se spustí těmito příkazy a výsledky se doplní do tohoto dokumentu a JSONu.

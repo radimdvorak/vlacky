@@ -11,7 +11,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 5. **Skript na ověření draftu:** kontroly z [work/release-actions.md](work/release-actions.md#ověření-draftu) (soubory, podpis, součty, commit, certifikát a verze APK) spojit do jednoho příkazu pro vydávání přes agenta.
 6. **Překlady textů hry:** zdrojem zůstává čeština; texty přesunout do překladových tabulek Godotu (`tr()`, CSV/PO), nejdřív angličtina. Rozhodnout, jak s texty kreslenými v `_draw()`, s názvy míst/postaviček a s delšími texty v nabídce pro rodiče; hlídat, aby se delší anglické popisky vešly do tlačítek bez čtení (děti nečtou, ale rodiče ano).
 7. **Sentry na Linuxu:** `tools/sentry-sdk.ps1` připravuje nativní knihovny jen pro Windows a Android, proto linuxový build hlášení chyb vynechává. Doplnit linuxové knihovny se stejným ověřením SHA-256, zapnout DSN v `tools/linux.sh` (výchozí stav ve hře dál vypnutý), ověřit spuštění a testovací hlášení a upravit `PRIVACY.md`, pokud se tím něco mění.
-8. **Character Art III:** 18 vzhledů postaviček je hotových včetně ukládání a modelové cache; A/B na Galaxy Tab A7 je změřené na `7c3c25b` a po review opravách je potřeba zopakovat na finální revizi (C/D/D/C, `stress` a dav z očí), potom nezávislé review a merge. [work/character-art-iii.md](work/character-art-iii.md) Performance Recovery (`exp/cha3-perf`): na Moto G73 zhoršuje D P95 ve `stress` o 3–11 ms a příčinou je 2D kresba vzhledů postaviček, která běží i během 3D zobrazení (varianta D0 je rychlá jako C); 3D geometrie příčinou není. Opravy jsou implementované: O1 nepřekresluje 2D postavičky ve 3D, O2 přehrává uložené trojúhelníky vzhledů (pixelově shodné). Na PC sonda klesla ve 3D na 0 a ve 2D z 0,59 na 0,066 ms na volání. Na Moto G73 ověřeno (APK `2fe5fde`, stress): dav ve 3D D 40,7 → 29,0 ms s O1, mapa D 33,6 → 26,0 ms s O2, v produkci C = D ve všech pohledech (±0,6 ms). Otevřené: Galaxy Tab A7 (stejné příkazy v dokumentu) a kabina ve stress nad limitem v C i D (36 ms, nesouvisí se vzhledy).
+8. **Character Art III:** 18 vzhledů postaviček je hotových včetně ukládání a modelové cache. Finální větev `exp/cha3-final` (`9204c1b`) odstranila diagnostické varianty E<n>, EP, F, G, GA, L<k> a D0 z produkční cesty; zůstává jen C (reference) a produkční D s opravami O1/O2. Full testy: 7169 kontrol, 0 selhání. Na Moto G73 s APK `9204c1b` (sha256 `862440F0…75B5C2`) je produkce pod limitem 33,3 ms a C ≈ D: stress 3D dav 28,68 / 28,67 ms, stress 2D mapa 28,60 / 25,90 ms, regular 3D 20,40 / 20,21 ms, regular 2D 26,18 / 23,17 ms. Zbývá **A/B na Galaxy Tab A7** s novým APK (přesné příkazy v [work/character-art-iii.md](work/character-art-iii.md#závěrečné-ověření-2026-12-08)), nezávislé review a merge. Otevřené zůstává, že kabina ve `stress` je nad limitem v C i D (36 ms) a nesouvisí s rozmanitými vzhledy.
 
 ## Známé chyby ze scénářů příběhů
 
@@ -49,6 +49,12 @@ $device = "SERIOVE_CISLO_Z_ADB_DEVICES"
 ```
 
 Benchmark nesmí instalovat/přepsat běžnou hru, její uživatelské kolejiště ani vypínat oznámení Family Linku. Neoznačovat profil s pevným krokem simulace za reálné FPS. Profily `tablet` (`gpu_cost`, `render_cost`) vypínají LOD modelů, herní vykreslování mají `gameplay` a profily `*_cost` kromě těchto dvou. Pro čistě dokumentační úpravu nejsou potřeba herní testy.
+
+### Maintenance V – 2D/3D Rendering Separation (plán)
+
+Samostatná budoucí etapa, **není součástí Character Art III**. Cíl: audit zbytečné práce neaktivního vykreslovacího režimu. Při 3D zobrazení dál běží 2D simulace a část 2D kresby, i když ji okno ořezává; O1 řešil jen postavičky. Výchozí měření z Performance Recovery (stress dav, 3D, 8 s, census `BENCH_2D_DRAWS`, ještě před O1): `rail_feature.gd` 1 300–2 200 překreslení, `smoke.gd` 460–730, Node2D bez skriptu 400–630, `road_car.gd` 130–150. Cena těchto uzlů se neměřila. Opačný směr: při 2D zobrazení ověřit práci 3D světa (scenery, LOD, stíny, aktualizace modelů), která není vidět.
+
+Postup: nejdřív census a CPU sonda po uzlech v obou režimech na Moto G73 a Galaxy Tab A7, potom stejný princip jako O1 (přeskočit kresbu při ořezu a jednou překreslit při návratu) jen pro prokázané drahé uzly. Bez změny vzhledu a chování, s testy a měřením před/po. Teprve výsledky rozhodnou, které uzly se vyplatí oddělit; žádná plošná optimalizace naslepo.
 
 ## Malebnost — drobnosti a nepravidelnosti
 

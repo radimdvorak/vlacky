@@ -89,8 +89,13 @@ for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
                 throw "Run without results ($variant $fixture): $text"
             }
             $resultFolder = $match.Groups[1].Value.Trim()
+            # The engine/PS wrapper may add ANSI colour codes; a raw path with an ESC
+            # byte cannot be moved. Strip them before touching the filesystem.
+            $resultFolder = ([regex]::Replace($resultFolder, '\x1B\[[0-9;?]*[ -/]*[@-~]', '')).Trim()
+            if (-not (Test-Path -LiteralPath $resultFolder)) { throw "Run reported a missing result folder ($variant $fixture): $resultFolder" }
             # Keep each run's logs together with the summary.
             $runFolder = Join-Path $root ('{0}-{1}-{2}-{3}' -f ($runs.Count + 1).ToString('00'), $fixture, ($variant.ToUpperInvariant() -replace '@', 's' -replace '\+', 'p'), (Split-Path -Leaf $resultFolder))
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $runFolder) | Out-Null
             Move-Item -LiteralPath $resultFolder -Destination $runFolder
             $results = Get-Content -LiteralPath (Join-Path $runFolder 'results.json') -Raw -Encoding UTF8 | ConvertFrom-Json
             $views = @()
