@@ -5,6 +5,7 @@ const AudioSettings := preload("res://scripts/audio_settings.gd")
 const PICK_RADIUS := 28.0
 const CharacterArt := preload("res://scripts/character_art.gd")
 const Looks := preload("res://scripts/view3d/person_looks.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const HouseArt := preload("res://scripts/house_art.gd")
 const StationFlags := preload("res://scripts/station_flags.gd")
@@ -31,8 +32,9 @@ var is_person: bool:
 	get: return character_kind == "person"
 	set(value): character_kind = "person" if value else ""
 var person_color := Color("648fc0")
-## Character Art III prototype: the catalogue look index. Presentation only, not saved;
-## the capture tool sets it directly and every world figure keeps the default 0.
+## Character Art III: catalogue look index, saved with people (see PersonLookAssign).
+## The setter normalises any unknown value to 0; the A/B reference switch only
+## changes drawing below, never this stored value.
 var look := 0:
 	set(value):
 		look = Looks.normalize(value)
@@ -111,6 +113,11 @@ var wish_side := "":
 func _ready() -> void:
 	set_process(character_kind == "rabbit")
 	rotation = _rest_rotation(get_parent())
+
+
+## The look used for 2D drawing and 3D payloads; the A/B reference mode maps it to 0.
+func display_look() -> int:
+	return PersonLookAssign.display_look(look)
 
 
 ## Remaining seconds of the little jump a tap in the 3D view starts.
@@ -442,7 +449,7 @@ func _draw() -> void:
 		if character_kind == "rabbit" and not _lifted and not "load_item" in get_parent() and not get_parent() is Boat:
 			xf.origin += Vector2(0, -absf(sin(reaction * TAU * 2)) * 18)
 		if xf != Transform2D.IDENTITY: canvas.draw_set_transform(xf.origin, xf.get_rotation())
-		CharacterArt.draw_character(canvas, character_kind, person_color, _christmas_shown(), look)
+		CharacterArt.draw_character(canvas, character_kind, person_color, _christmas_shown(), display_look())
 		canvas.finish()
 		if not wish.is_empty() and not _lifted: _draw_wish()
 		return

@@ -86,6 +86,24 @@ func _run() -> void:
 	_check(second.get_parent() == _world._station, "Locomotive is not a cargo slot")
 	TestSupport.settle_animations(self)
 
+	# A passenger keeps the same face through boarding, a colour change and leaving;
+	# transport never consumes another look seed or resets the saved index.
+	var passenger = _world._cargo.filter(func(item): return item.is_person)[0]
+	var passenger_look: int = passenger.look
+	var passenger_spot: Vector2 = passenger.position
+	var passenger_counter: int = _world.look_counter
+	passenger.person_color = Color("d45a3c")
+	_check(passenger.look == passenger_look and _world.look_counter == passenger_counter,
+		"Changing a passenger's clothing colour keeps the look and the counter")
+	_drag_mouse(passenger.global_position, train.cars[2].global_position)
+	TestSupport.settle_animations(self)
+	_check(passenger.get_parent() == train.cars[2] and passenger.look == passenger_look and _world.look_counter == passenger_counter,
+		"Boarding a wagon keeps the passenger's look")
+	_drag_mouse(passenger.global_position, _world._station.to_global(passenger_spot))
+	TestSupport.settle_animations(self)
+	_check(passenger.get_parent() == _world._station and passenger.look == passenger_look and _world.look_counter == passenger_counter,
+		"Leaving the wagon onto the platform keeps the passenger's look")
+
 	# Odvoz a opětovné zastavení: náklad následuje skutečný transform vagonu.
 	var loco_screen := _screen(train.cars[0].global_position)
 	var puffs_before: int = _world._smoke._puffs.size()

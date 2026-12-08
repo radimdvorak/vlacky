@@ -105,7 +105,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		"The real _head switch reuses look 4 at LOD 2")
 	var cargo_index: int = world._cargo.find(people[0])
 	var saved_records: Array = Main.WorldStore.capture(world).cargo
-	check.call(people[0].look == 4 and cargo_index >= 0 and saved_records[cargo_index].get("look", 0) == 0, "The prototype look stays out of the specific save record")
+	check.call(people[0].look == 4 and cargo_index >= 0 and int(saved_records[cargo_index].get("look", -1)) == 4, "The person's look is stored in its specific save record")
 	# Switching Christmas through _sync_payloads rebuilds the same look with the red cap.
 	view.christmas = true
 	view.sync()

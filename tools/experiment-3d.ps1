@@ -13,7 +13,9 @@ param(
     [switch]$Wait,
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$FixedFactor = 0,
-    [switch]$Uncapped
+    [switch]$Uncapped,
+    # A/B capture: draw every person as look 0 while the saved world keeps its looks.
+    [switch]$ReferencePeople
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -68,6 +70,7 @@ if ($FixedStep) { $userArguments += "--fixed-step" }
 if ($CpuCost) { $userArguments += "--cpu-cost" }
 if ($FixedFactor -gt 0) { $userArguments += ('"--fixed-factor={0}"' -f $FixedFactor) }
 if ($Uncapped) { $userArguments += "--uncapped" }
+if ($ReferencePeople) { $userArguments += "--character-reference" }
 if ($Benchmark) { $userArguments += ('"--report={0}"' -f (Join-Path $directory 'pc-frame-comparison.json')) }
 if ($Capture) { $userArguments += ('"--capture={0}"' -f $directory) }
 if ($userArguments.Count) { $arguments += @('--') + $userArguments }
