@@ -20,13 +20,21 @@ const BOARD_REACH := 72.0
 const HOLD_RADIUS := 120.0
 ## A figure farther than this from the origin has left the world (the constructed worlds stay within a few thousand px).
 const OUTSIDE_LIMIT := 50000.0
+## A car whose next manoeuvre passes closer than the turn clearance plus this slack to a stopped car waits for it.
+const PATH_SLACK := 2.0
+## Sampling step along a turn path when looking for a stopped car on it.
+const PATH_STRIDE := 4.0
 const Station := preload("res://scripts/station.gd")
+const RoadCar := preload("res://scripts/road_car.gd")
 
 var _walking := {}  # Figure instance id -> seconds of continuous walking.
 ## Completed-walk bookkeeping: the figures that had a walk goal on the previous tick, and the counts for the report.
 var _has_goal := {}
 var stories := {"walks_started": 0, "arrivals_playground": 0, "arrivals_garden": 0, "arrivals_home": 0, "arrivals_stop": 0, "total_arrivals": 0}
 var _anchored := {}  # Road car instance id -> {"at": reference position, "time": seconds kept inside STALL_RADIUS}.
+## Road car instance id -> its wait_seconds when a car stopped by the child last held it. That part of the wait is
+## play, and it stays excused after the child lets the car go, while the held car is still pulling away.
+var _held_wait := {}
 var longest_wait := 0.0  # Longest wait_seconds of an active road car seen by tick(), for the report.
 var _reported := {}  # Entity id -> codes already returned, so one fault is one issue.
 var _checks := 0
@@ -116,10 +124,13 @@ func tick(world, delta: float) -> Array:
 		var behind_stopped: bool = active and _stopped_car_near(world, car)
 		issues.append_array(_stall(car, id, active and not railway_closed and not boxed and not parked_queue and not behind_stopped, delta))
 		if active: longest_wait = maxf(longest_wait, car.wait_seconds)
+		if parked_queue: _held_wait[id] = car.wait_seconds
+		elif car.wait_seconds < float(_held_wait.get(id, 0.0)): _held_wait.erase(id)
 		if _reported.get(id, []).has("road_deadlock"): continue
-		if active and car.wait_seconds > DEADLOCK_LIMIT and not railway_closed and not boxed and not parked_queue and not world._traffic._on_crossing(car):
+		var unexcused: float = car.wait_seconds - float(_held_wait.get(id, 0.0))
+		if active and unexcused > DEADLOCK_LIMIT and not railway_closed and not boxed and not parked_queue and not world._traffic._on_crossing(car):
 			_mark(id, "road_deadlock")
-			issues.append(_bad("road_deadlock", "An active road car has waited %.1f s without a railway block" % car.wait_seconds, false))
+			issues.append(_bad("road_deadlock", "An active road car has waited %.1f s without a railway block" % unexcused, false))
 	for item in world._cargo:
 		if not is_instance_valid(item) or not figure(item): continue
 		_checks += 1
@@ -288,12 +299,15 @@ func _boxed_in_isolated_stub(world, car) -> bool:
 
 ## A child can stop a car. A closely spaced queue behind it is expected only if
 ## none of its members can currently pass; an unblocked stall remains a finding.
+## The queue also ends at a car whose next turn sweeps over the stopped car, such as
+## a car turning round at a dead end beside a car stopped in the other lane.
 func _queued_behind_stopped(world, car) -> bool:
 	var current = car
 	var visited := {}
 	for i in world._cars.size():
 		if current.edge < 0 or visited.has(current): return false
 		visited[current] = true
+		if _turn_held_by_stopped(world, current): return true
 		var next = null
 		var distance := INF
 		for other in world._cars:
@@ -319,6 +333,30 @@ func _queued_behind_stopped(world, car) -> bool:
 		if current.turn.is_empty() and world._traffic._can_pass(current, {"car": next, "distance": distance}): return false
 		if next.stopped: return true
 		current = next
+	return false
+
+
+## True when the turn a car waits to start, or the rest of the turn it is in, passes within the
+## turn clearance of a car that a child has stopped: the car cannot move on until that car drives off.
+## Any other blocker on the path is still judged by the watches.
+func _turn_held_by_stopped(world, car) -> bool:
+	var points = car.turn.get("points") if not car.turn.is_empty() else car.plan.get("points")
+	if not points is PackedVector2Array or points.size() < 2: return false
+	var stopped: Array = []
+	for other in world._cars:
+		if is_instance_valid(other) and other != car and other.stopped and other.road >= 0: stopped.append(other)
+	if stopped.is_empty(): return false
+	var traffic = world._traffic
+	var curve: Curve2D = RoadCar.curve_from(points)
+	var length: float = curve.get_baked_length()
+	var s: float = clampf(float(car.turn.get("distance", 0.0)), 0.0, length)
+	var own_half: float = car.body_half_length() - 8.0
+	while true:
+		var at: Transform2D = curve.sample_baked_with_rotation(s)
+		for other in stopped:
+			if traffic.capsule_gap(at.origin, at.get_rotation(), other.position, other.rotation, own_half, other.body_half_length() - 8.0) < traffic.TURN_GAP + PATH_SLACK: return true
+		if s >= length: return false
+		s = minf(length, s + PATH_STRIDE)
 	return false
 
 
