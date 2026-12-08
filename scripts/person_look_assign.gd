@@ -10,7 +10,7 @@ extends RefCounted
 ## `reference_only` is presentation-only for A/B captures: every person is shown
 ## as look 0 in 2D and 3D while the stored look stays untouched.
 
-const Looks := preload("res://scripts/view3d/person_looks.gd")
+const Looks := preload("res://scripts/person_looks.gd")
 
 ## Set from `--character-reference` or by a capture tool; never saved.
 static var reference_only := false

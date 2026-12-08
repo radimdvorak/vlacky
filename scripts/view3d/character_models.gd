@@ -21,13 +21,24 @@ func build(renderer, kind: String, color: Color, lod: int, christmas := false, l
 	return model
 
 
-func _round(parent: Node3D, at: Vector3, size: Vector3, color: Color, segments := -1, rings := -1) -> MeshInstance3D:
-	var part := MeshInstance3D.new()
+## The shared person shape for one look x LOD x cap, without any clothes colour.
+func person_shape(renderer, lod: int, christmas: bool, look: int):
+	view = renderer
+	_segments = [12, 8, 6][lod]
+	_rings = [6, 4, 2][lod]
+	return PersonModel.new().build_shape(self, lod, christmas, look)
+
+
+func _round(parent, at: Vector3, size: Vector3, color: Color, segments := -1, rings := -1) -> MeshInstance3D:
 	var mesh := SphereMesh.new()
 	mesh.radius = 0.5
 	mesh.height = 1.0
 	mesh.radial_segments = segments if segments > 0 else _segments
 	mesh.rings = rings if rings > 0 else _rings
+	if parent.has_method("append_mesh"):
+		parent.append_mesh(mesh, color, Transform3D(Basis.from_scale(size), at))
+		return null
+	var part := MeshInstance3D.new()
 	part.mesh = mesh
 	part.position = at
 	part.scale = size
@@ -39,7 +50,7 @@ func _round(parent: Node3D, at: Vector3, size: Vector3, color: Color, segments :
 ## Sněhošlápek: two short legs on the ground (the same feet as a person), a round snow body and head
 ## facing +X, chestnut eyes, a carrot nose, a red scarf, red mittens and a blue knitted cap with a white band
 ## and a red pom-pom. Stays about as tall as a person (cap included), so he sits in the same seats.
-func _snowman(model: Node3D, lod: int) -> void:
+func _snowman(model, lod: int) -> void:
 	var snow := Color("f3f8fb")
 	var boots := Color("6b4a33")
 	var red := Color("d8453a")
@@ -63,7 +74,7 @@ func _snowman(model: Node3D, lod: int) -> void:
 	if lod < 2: _round(model, Vector3(0.15, 0.43, 0), Vector3(0.10, 0.03, 0.03), Color("f08a2c"))
 
 
-func _rabbit(model: Node3D, lod: int) -> void:
+func _rabbit(model, lod: int) -> void:
 	var coat := Color("eee0c5")
 	_round(model, Vector3(0, 0.1725 if lod == 2 else 0.20, 0), Vector3(0.40, 0.345 if lod == 2 else 0.29, 0.25), coat.darkened(0.04))
 	_round(model, Vector3(0.17, 0.36, 0), Vector3(0.24, 0.25, 0.23), coat)
@@ -91,7 +102,7 @@ func _rabbit(model: Node3D, lod: int) -> void:
 ## The Christmas cap: a white band round the head, a soft red cone above it that leans back, and a
 ## white pom-pom on the tip. The same parts at LOD 0 and 1 (the segments follow the LOD), merged later.
 ## The band centre and radii come from the head; `pom_segments` and `pom_rings` keep the pom-pom cheap.
-func _cap(model: Node3D, band: Vector3, band_radius: Vector2, pom_segments := -1, pom_rings := -1) -> void:
+func _cap(model, band: Vector3, band_radius: Vector2, pom_segments := -1, pom_rings := -1) -> void:
 	# The cone scales with the head from the proportions of a 0.127 x 0.123 band.
 	var sx := band_radius.x / 0.127
 	var sz := band_radius.y / 0.123
@@ -134,9 +145,13 @@ func _outward(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, middle: 
 	surface.add_vertex(c)
 
 
-func _add_part(model: Node3D, surface: SurfaceTool, color: Color) -> void:
+func _add_part(model, surface: SurfaceTool, color: Color) -> void:
 	surface.generate_normals()
+	var mesh := surface.commit()
+	if model.has_method("append_mesh"):
+		model.append_mesh(mesh, color, Transform3D.IDENTITY)
+		return
 	var part := MeshInstance3D.new()
-	part.mesh = surface.commit()
+	part.mesh = mesh
 	part.material_override = view.material(color)
 	model.add_child(part)

@@ -5139,6 +5139,7 @@ func _reset_world(generated := false) -> void:
 		empty.merge(WorldGenerator.generate(seed_value), true)
 		empty.view = {"position": -_toolbar.safe_view_rect().get_center(), "zoom": Vector2.ONE}
 	HistoryState.apply(self, empty)
+	world_state.generation += 1
 	_push_history({"kind": "state", "before": before, "after": empty})
 	for player in find_children("*", "AudioStreamPlayer", true, false):
 		if player.get_parent() != _soundscape: player.stop()

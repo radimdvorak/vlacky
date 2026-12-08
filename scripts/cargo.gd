@@ -4,7 +4,7 @@ const AudioSettings := preload("res://scripts/audio_settings.gd")
 
 const PICK_RADIUS := 28.0
 const CharacterArt := preload("res://scripts/character_art.gd")
-const Looks := preload("res://scripts/view3d/person_looks.gd")
+const Looks := preload("res://scripts/person_looks.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const HouseArt := preload("res://scripts/house_art.gd")

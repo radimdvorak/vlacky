@@ -14,7 +14,7 @@ extends RefCounted
 ## the same rounded shapes with fewer segments; LOD 2 keeps shoes, body and a round head
 ## with hair.
 
-const Looks := preload("res://scripts/view3d/person_looks.gd")
+const Looks := preload("res://scripts/person_looks.gd")
 const SKIN := Color("efc695")
 const SKIN_SHADE := Color("e4b583")
 const HAIR := Color("7a4f33")
@@ -26,6 +26,133 @@ const BELT := Color("5b3f2c")
 const TRIM := Color("f4e8cc")
 const GOLD := Color("dcae45")
 const CAP_RED := Color("c8322b")
+
+
+## A vertex-colour recipe relative to the clothes (main) colour:
+## result = main * mul + add, per channel. Every paint operation in this file is
+## affine in the main colour, so one recipe describes a whole colour variant.
+## `role` is an explicit tag for the few paints that used to compare base colours
+## (`base == color`, `base == trousers`); identity/role stays stable for any colour.
+class Paint extends RefCounted:
+	var mul := Color(0, 0, 0, 0)
+	var add := Color(0, 0, 0, 0)
+	var role := ""
+
+	func _init(m := Color(0, 0, 0, 0), a := Color(0, 0, 0, 0), r := "") -> void:
+		mul = m
+		add = a
+		role = r
+
+	## The main clothes colour itself: the only role that keeps the exact chest patch.
+	static func main() -> Paint:
+		return Paint.new(Color(1, 1, 1, 1), Color(0, 0, 0, 0), "main")
+
+	func darkened(amount: float) -> Paint:
+		var keep := 1.0 - amount
+		return Paint.new(Color(mul.r * keep, mul.g * keep, mul.b * keep, mul.a),
+			Color(add.r * keep, add.g * keep, add.b * keep, add.a))
+
+	func lightened(amount: float) -> Paint:
+		var keep := 1.0 - amount
+		return Paint.new(Color(mul.r * keep, mul.g * keep, mul.b * keep, mul.a),
+			Color(add.r * keep + amount, add.g * keep + amount, add.b * keep + amount, add.a))
+
+	## A blend with a fixed colour or with another recipe; the role is not inherited.
+	func blended(other, weight: float) -> Paint:
+		var other_mul: Color = other.mul if other is Paint else Color(0, 0, 0, 0)
+		var other_add: Color = other.add if other is Paint else other
+		return Paint.new(mul.lerp(other_mul, weight), add.lerp(other_add, weight))
+
+	## The same name as Color.lerp, so the existing paint expressions stay unchanged.
+	func lerp(other, weight: float) -> Paint:
+		return blended(other, weight)
+
+	func evaluate(main: Color) -> Color:
+		return Color(main.r * mul.r + add.r, main.g * mul.g + add.g, main.b * mul.b + add.b, main.a * mul.a + add.a)
+
+
+## Collects the merged geometry once per look x LOD x cap, with a per-vertex recipe
+## instead of a concrete colour. `variant(main)` then only evaluates the recipes and
+## creates its own ArrayMesh; positions, normals and indices are shared and copied.
+class ShapeSink extends RefCounted:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	## Eight floats per vertex: mul RGB/A and add RGB/A.
+	var recipe := PackedFloat32Array()
+
+	func append(source_vertices: PackedVector3Array, source_normals: PackedVector3Array, colours: Array, source_indices: PackedInt32Array, xform: Transform3D) -> void:
+		var base := vertices.size()
+		var normal_basis := xform.basis.inverse().transposed()
+		for point in source_vertices: vertices.append(xform * point)
+		for normal in source_normals: normals.append((normal_basis * normal).normalized())
+		for colour in colours:
+			if colour is Paint:
+				recipe.append(colour.mul.r)
+				recipe.append(colour.mul.g)
+				recipe.append(colour.mul.b)
+				recipe.append(colour.mul.a)
+				recipe.append(colour.add.r)
+				recipe.append(colour.add.g)
+				recipe.append(colour.add.b)
+				recipe.append(colour.add.a)
+			else:
+				recipe.append(0.0)
+				recipe.append(0.0)
+				recipe.append(0.0)
+				recipe.append(0.0)
+				recipe.append(colour.r)
+				recipe.append(colour.g)
+				recipe.append(colour.b)
+				recipe.append(colour.a)
+		for index in source_indices: indices.append(base + index)
+
+	## Parts with their own material (the Christmas cap) carry one fixed colour.
+	func append_mesh(mesh: Mesh, colour: Color, xform: Transform3D) -> void:
+		for surface in mesh.get_surface_count():
+			var arrays: Array = mesh.surface_get_arrays(surface)
+			var source_vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var source_normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+			if source_normals == null or source_normals.size() != source_vertices.size():
+				source_normals = PackedVector3Array()
+				source_normals.resize(source_vertices.size())
+				source_normals.fill(Vector3.UP)
+			var source_indices = arrays[Mesh.ARRAY_INDEX]
+			if source_indices == null or source_indices.is_empty():
+				source_indices = PackedInt32Array()
+				source_indices.resize(source_vertices.size())
+				for i in source_vertices.size(): source_indices[i] = i
+			var colours: Array = []
+			colours.resize(source_vertices.size())
+			colours.fill(colour)
+			append(source_vertices, source_normals, colours, source_indices, xform)
+
+	func triangles() -> int:
+		return indices.size() / 3
+
+	func bytes() -> int:
+		return vertices.size() * 12 + normals.size() * 12 + indices.size() * 4 + recipe.size() * 4
+
+	## One recoloured ArrayMesh; every variant owns its colour array.
+	func variant(colour: Color) -> ArrayMesh:
+		var colours := PackedColorArray()
+		colours.resize(vertices.size())
+		for i in vertices.size():
+			var at := i * 8
+			colours[i] = Color(
+				colour.r * recipe[at] + recipe[at + 4],
+				colour.g * recipe[at + 1] + recipe[at + 5],
+				colour.b * recipe[at + 2] + recipe[at + 6],
+				colour.a * recipe[at + 3] + recipe[at + 7])
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_COLOR] = colours
+		arrays[Mesh.ARRAY_INDEX] = indices
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		return mesh
 
 ## The head sits on a short neck, so a passenger's eyes (0.451 m) clear a wagon side.
 const HEAD := Vector3(0.0, 0.454, 0.0)
@@ -48,7 +175,7 @@ var _hair := HAIR
 var _accent := Color.WHITE
 
 
-func build(owner, model: Node3D, color: Color, lod: int, christmas: bool, look := 0) -> void:
+func build(owner, model, color: Color, lod: int, christmas: bool, look := 0) -> void:
 	_owner = owner
 	view = owner.view
 	_lod = lod
@@ -68,16 +195,42 @@ func build(owner, model: Node3D, color: Color, lod: int, christmas: bool, look :
 	else: _near_look(model, color, christmas)
 
 
+## Builds the shared shape for one look x LOD x cap and records the colour recipe
+## per vertex. The concrete model (`build`) stays available as the reference path.
+func build_shape(owner, lod: int, christmas: bool, look: int) -> ShapeSink:
+	_owner = owner
+	view = owner.view
+	_lod = lod
+	_look = look
+	if look != 0:
+		_profile = Looks.look(look)
+		_skin = Looks.skin(_profile.skin)
+		_skin_shade = _skin.darkened(0.07)
+		_hair = Looks.hair(_profile.hair_color)
+		_accent = Looks.accent(_profile.accent)
+	var sink := ShapeSink.new()
+	var main := Paint.main()
+	if look == 0:
+		if lod == 2: _far(sink, main, christmas)
+		else: _near(sink, main, christmas)
+	elif lod == 2:
+		_far_look(sink, main, christmas)
+	else:
+		_near_look(sink, main, christmas)
+	return sink
+
+
 ## LOD 0 and 1. Painted shading: darker feet, waist and underarms, lighter shoulders; a
 ## clean patch of the exact clothes colour stays on the chest.
-func _near(model: Node3D, color: Color, christmas: bool) -> void:
+func _near(model, color, christmas: bool) -> void:
 	var near := _lod == 0
-	var trousers := color.darkened(0.34)
+	var trousers = color.darkened(0.34)
+	if trousers is Paint: trousers.role = "trousers"
 	var big: int = 16 if near else 8
 	var limb: int = 10 if near else 5
 	var small: int = 6 if near else 4
 	var by_height := func(low: float, high: float, dark: float, bright: float) -> Callable:
-		return func(p: Vector3, base: Color) -> Color: return _shade(base, lerpf(dark, bright, clampf((p.y - low) / (high - low), 0.0, 1.0)))
+		return func(p: Vector3, base): return _shade(base, lerpf(dark, bright, clampf((p.y - low) / (high - low), 0.0, 1.0)))
 	for z in [-0.054, 0.054]:
 		var shoe := [[0.0, 0.0, 0.0, true], [0.0, 0.047, 0.029, true], [0.011, 0.06, 0.037], [0.03, 0.064, 0.04, true], [0.05, 0.055, 0.035], [0.064, 0.034, 0.024], [0.07, 0.0, 0.0, true]]
 		_lathe(model, _banded(_coarse(shoe), [[-1.0, BOOT.darkened(0.38)], [0.011, BOOT]] if near else [[-1.0, BOOT]]), 8 if near else 5, _at(Vector3(0.02, 0.0, z)),
@@ -149,16 +302,17 @@ const MOUTHS := [Color("a9524a"), Color("a9524a"), Color("8a372f"), Color("5a201
 ## LOD 0 and 1 of a catalogue look. The body proportions are shared; the clothes style
 ## changes the torso silhouette and trims, and hair, skin and accessories come from the
 ## look's fixed tuple. The exact clothes colour always keeps a clean patch on the chest.
-func _near_look(model: Node3D, color: Color, christmas: bool) -> void:
+func _near_look(model, color, christmas: bool) -> void:
 	var near := _lod == 0
 	var clothes: int = _profile.clothes
-	var trousers := color.darkened(0.34)
+	var trousers = color.darkened(0.34)
+	if trousers is Paint: trousers.role = "trousers"
 	var big: int = 16 if near else 8
 	var limb: int = 10 if near else 5
 	var small: int = 6 if near else 4
 	var by_height := func(low: float, high: float, dark: float, bright: float) -> Callable:
-		return func(p: Vector3, base: Color) -> Color: return _shade(base, lerpf(dark, bright, clampf((p.y - low) / (high - low), 0.0, 1.0)))
-	var leg_colour := trousers
+		return func(p: Vector3, base): return _shade(base, lerpf(dark, bright, clampf((p.y - low) / (high - low), 0.0, 1.0)))
+	var leg_colour = trousers
 	if clothes == 2: leg_colour = color.darkened(0.12)
 	elif clothes == 3: leg_colour = _skin
 	for z in [-0.054, 0.054]:
@@ -190,7 +344,7 @@ func _near_look(model: Node3D, color: Color, christmas: bool) -> void:
 
 ## The torso of a catalogue look: its own silhouette per clothes style (jacket, sweater,
 ## overalls, dress, waistcoat, uniform) with collars, bib and straps that stay at LOD 1.
-func _torso_look(model: Node3D, color: Color, trousers: Color, near: bool, big: int) -> void:
+func _torso_look(model, color, trousers, near: bool, big: int) -> void:
 	var clothes: int = _profile.clothes
 	var profile: Array = TUNIC
 	var bands: Array
@@ -198,8 +352,8 @@ func _torso_look(model: Node3D, color: Color, trousers: Color, near: bool, big: 
 		1:
 			# Sweater: a ribbed hem and two cream stripes tinted by the clothes colour.
 			profile = SWEATER
-			var rib := color.darkened(0.16)
-			var stripe := color.lerp(TRIM, 0.72)
+			var rib = color.darkened(0.16)
+			var stripe = color.lerp(TRIM, 0.72)
 			bands = [[-1.0, trousers], [0.142, rib], [0.17, color], [0.2, stripe], [0.212, color], [0.3, stripe], [0.312, color]] if near else [[-1.0, trousers], [0.142, rib], [0.17, color], [0.3, stripe], [0.32, color]]
 		2:
 			# Overalls over a striped T-shirt; band edges sit on existing rings where they can.
@@ -245,8 +399,8 @@ func _torso_look(model: Node3D, color: Color, trousers: Color, near: bool, big: 
 ## Sleeves of the catalogue clothes: ribbed sweater cuffs, short T-shirt sleeves under the
 ## overalls, short dress sleeves with a cream edge, the cream shirt under a waistcoat and
 ## gold piping on the uniform.
-func _sleeves_look(model: Node3D, color: Color, near: bool, limb: int) -> void:
-	var sleeve_colour := color
+func _sleeves_look(model, color, near: bool, limb: int) -> void:
+	var sleeve_colour = color
 	var cuff: Array
 	match _profile.clothes:
 		1: cuff = [[-1.0, _skin], [-0.126, color.darkened(0.16)], [-0.094, color]] if near else [[-1.0, _skin], [-0.11, color]]
@@ -267,7 +421,7 @@ func _sleeves_look(model: Node3D, color: Color, near: bool, limb: int) -> void:
 
 ## LOD 0 details of the clothes: C jacket trims, overall pocket and buttons, waistcoat
 ## V-neck, tie and buttons, uniform buttons and epaulettes.
-func _garment_details(model: Node3D, color: Color) -> void:
+func _garment_details(model, color) -> void:
 	match _profile.clothes:
 		0: _clothes(model, color)
 		2: _overall_details(model, color)
@@ -276,7 +430,7 @@ func _garment_details(model: Node3D, color: Color) -> void:
 
 
 ## A strap of the overalls from the bib corner over the shoulder, crossing on the back.
-func _strap(model: Node3D, side: float, colour: Color, near: bool) -> void:
+func _strap(model, side: float, colour, near: bool) -> void:
 	var lift := 0.0035 if side > 0.0 else 0.0045
 	var path: Array = [_torso_point(0.298, side * 0.043, 1.0, lift), _torso_point(0.318, side * 0.047, 1.0, lift)]
 	path.append([Vector3(0.0, 0.3405, side * 0.049), Vector3(0.0, 1.0, side * 0.35)])
@@ -288,7 +442,7 @@ func _strap(model: Node3D, side: float, colour: Color, near: bool) -> void:
 
 
 ## A small bib pocket and two golden buttons on the overalls.
-func _overall_details(model: Node3D, color: Color) -> void:
+func _overall_details(model, color) -> void:
 	var pocket: Array = _torso_point(0.258, 0.0, 1.0, 0.007)
 	_ball(model, pocket[0], Vector3(0.006, 0.042, 0.04), color.darkened(0.12), 4, 2, _facing(pocket[1], PI * 0.25))
 	var flap: Array = _torso_point(0.279, 0.0, 1.0, 0.0075)
@@ -300,7 +454,7 @@ func _overall_details(model: Node3D, color: Color) -> void:
 
 ## The waistcoat: a cream V-neck with a tie in the accent, three golden buttons and two
 ## welt pockets.
-func _vest_details(model: Node3D) -> void:
+func _vest_details(model) -> void:
 	var lift := 0.0018
 	var v: Array = [_torso_point(0.257, 0.0, 1.0, lift), _torso_point(0.296, -0.019, 1.0, lift), _torso_point(0.296, 0.019, 1.0, lift),
 		_torso_point(0.328, -0.04, 1.0, lift), _torso_point(0.328, 0.04, 1.0, lift), _torso_point(0.337, 0.0, 1.0, lift)]
@@ -320,7 +474,7 @@ func _vest_details(model: Node3D) -> void:
 
 
 ## The railway uniform: two rows of golden buttons, a golden buckle and dark epaulettes.
-func _uniform_details(model: Node3D) -> void:
+func _uniform_details(model) -> void:
 	for z in [-0.03, 0.03]:
 		for y in [0.292, 0.264, 0.236]:
 			var button: Array = _torso_point(y, z, 1.0, 0.0012)
@@ -376,7 +530,7 @@ func _two_tone_look(v: float, a: float) -> Color:
 ## Hair parts beyond the shell: tufts, shoulder-length hair, pigtails and a bun. They stay
 ## clear of the Christmas cap's band, so the cap fits every hairstyle; the bun moves to the
 ## nape under the cap.
-func _hair_extras(model: Node3D, near: bool, christmas: bool) -> void:
+func _hair_extras(model, near: bool, christmas: bool) -> void:
 	var style: int = _profile.hair
 	var covered := christmas or Looks.has(_look, "cap") or Looks.has(_look, "hat") or Looks.has(_look, "railway_cap")
 	var hair_paint := func(p: Vector3, base: Color) -> Color:
@@ -423,7 +577,7 @@ func _hair_extras(model: Node3D, near: bool, christmas: bool) -> void:
 ## Friendly variations of the face: raised brows, a moustache or a short beard, always with
 ## the C expression. The mouth deepens on darker skin so the smile keeps its contrast. LOD 1
 ## keeps only the eyes, as the production model does.
-func _face_look(model: Node3D) -> void:
+func _face_look(model) -> void:
 	var near := _lod == 0
 	var cheek_colour := CHEEK.lerp(_skin, 0.25 * clampi(_profile.skin - 1, 0, 2))
 	for z in [-0.04, 0.04]:
@@ -466,7 +620,7 @@ func _face_look(model: Node3D) -> void:
 
 ## Crown headwear from the look's accent. The Christmas cap is built separately and
 ## replaces it, so no cap, hat or railway cap is ever stacked under the red cap.
-func _headwear_look(model: Node3D, near: bool) -> void:
+func _headwear_look(model, near: bool) -> void:
 	var cap: bool = Looks.has(_look, "cap")
 	var hat: bool = Looks.has(_look, "hat")
 	var railway: bool = Looks.has(_look, "railway_cap")
@@ -500,7 +654,7 @@ func _headwear_look(model: Node3D, near: bool) -> void:
 
 ## Glasses, a scarf and a backpack. Glasses and the backpack's straps stay near-only;
 ## the backpack keeps its shape at every LOD.
-func _dressed_accessories(model: Node3D, near: bool, christmas: bool) -> void:
+func _dressed_accessories(model, near: bool, christmas: bool) -> void:
 	if near and Looks.has(_look, "scarf"):
 		# The scarf is a small accessory: LOD 1 and 2 may drop it, like glasses and stripes.
 		_lathe(model, _plain([[0.335, 0.065, 0.073], [0.338, 0.077, 0.085], [0.355, 0.077, 0.085], [0.358, 0.065, 0.073]], _accent), 10)
@@ -526,22 +680,25 @@ func _dressed_accessories(model: Node3D, near: bool, christmas: bool) -> void:
 
 ## LOD 2: one cheap body, a round head with the hair colour and only the strongest
 ## silhouette marks of the look (flared skirt, bib, pigtails, bun, long hair, headwear).
-func _far_look(model: Node3D, color: Color, christmas: bool) -> void:
+func _far_look(model, color, christmas: bool) -> void:
 	var clothes: int = _profile.clothes
-	var trousers := color.darkened(0.34)
-	view.box(model, Vector3(0.14, 0.08, 0.2), Vector3(0.02, 0.04, 0.0), BOOT)
+	var trousers = color.darkened(0.34)
+	_box(model, Vector3(0.14, 0.08, 0.2), Vector3(0.02, 0.04, 0.0), BOOT)
 	var top := HEAD.y - HEAD_RADIUS.y * 0.55
 	var waist := 0.205
 	var body: Array
 	match clothes:
 		2:
-			var overall := color.darkened(0.12)
+			var overall = color.darkened(0.12)
 			body = [[0.07, 0.0, 0.0, overall], [0.11, 0.092, 0.118, overall], [waist, 0.1, 0.135, overall], [waist, 0.1, 0.135, TRIM], [top, 0.085, 0.135, TRIM], [top + 0.03, 0.0, 0.0, TRIM]]
 		3:
 			body = [[0.07, 0.0, 0.0, _skin], [0.112, 0.128, 0.143, color], [waist, 0.084, 0.097, color], [top, 0.085, 0.13, color], [top + 0.03, 0.0, 0.0, color]]
 		_:
 			body = [[0.07, 0.0, 0.0, trousers], [0.11, 0.092, 0.118, trousers], [waist, 0.1, 0.135, trousers], [waist, 0.1, 0.135, color], [top, 0.085, 0.135, color], [top + 0.03, 0.0, 0.0, color]]
-	var paint := func(p: Vector3, base: Color) -> Color: return _shade(base, 0.88) if base == trousers and p.y < 0.15 else base
+	if trousers is Paint: trousers.role = "trousers"
+	var paint := func(p: Vector3, base):
+		if base is Paint: return _shade(base, 0.88) if base.role == "trousers" and p.y < 0.15 else base
+		return _shade(base, 0.88) if not (trousers is Paint) and base == trousers and p.y < 0.15 else base
 	_lathe(model, body, 6, Transform3D.IDENTITY, paint)
 	if clothes == 2:
 		_lathe(model, [[waist, 0.102, 0.137, color], [top - 0.01, 0.087, 0.137, color]], 2, Transform3D.IDENTITY, Callable(), -0.45, 0.9)
@@ -601,10 +758,10 @@ func _torso_radius(y: float, axis: int) -> float:
 
 ## A flat strip lying on a surface (straps, ties, pocket welts): `path` lists [point,
 ## normal] pairs; the strip is `half_width` to either side and faces along the normals.
-func _ribbon(parent: Node3D, path: Array, half_width: float, colour: Color) -> void:
+func _ribbon(parent, path: Array, half_width: float, colour) -> void:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
+	var colors := []
 	var indices := PackedInt32Array()
 	var count := path.size()
 	for i in count:
@@ -624,10 +781,10 @@ func _ribbon(parent: Node3D, path: Array, half_width: float, colour: Color) -> v
 
 
 ## A small flat patch from [point, normal] pairs and index triples (the waistcoat V-neck).
-func _patch(parent: Node3D, points: Array, triangles: Array, colour: Color) -> void:
+func _patch(parent, points: Array, triangles: Array, colour) -> void:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
+	var colors := []
 	var indices := PackedInt32Array()
 	for row in points:
 		vertices.append(row[0])
@@ -667,7 +824,7 @@ func _two_tone_hair(v: float, a: float) -> Color:
 
 ## Flat oval painted eyes with a light highlight, pink cheeks, brows, a round nose and a thin
 ## smile. LOD 1 keeps only small eyes.
-func _face(model: Node3D) -> void:
+func _face(model) -> void:
 	var near := _lod == 0
 	for z in [-0.04, 0.04]:
 		var eye: Array = _surface(HEAD, HEAD_RADIUS, HEAD.y + EYE_Y, z, 0.0)
@@ -693,7 +850,7 @@ func _face(model: Node3D) -> void:
 
 ## LOD 0 clothes details: rounded cream collar points, a soft chest pocket, a cream placket,
 ## golden painted buttons and a golden belt buckle.
-func _clothes(model: Node3D, color: Color) -> void:
+func _clothes(model, color) -> void:
 	var front := Vector3(0.0, 0.25, 0.0)
 	var torso := Vector3(0.087, 0.12, 0.1)
 	for z in [-0.026, 0.026]:
@@ -702,9 +859,11 @@ func _clothes(model: Node3D, color: Color) -> void:
 	# The pocket is only a shade darker than the clothes with a soft lighter rim and flap, so
 	# it never reads as a dark blot from afar, on light and dark clothes alike.
 	var pocket: Array = _surface(front, torso, 0.257, -0.046, 0.002)
-	var rim := color.lightened(0.3)
+	var rim = color.lightened(0.3)
 	_ball(model, pocket[0], Vector3(0.006, 0.038, 0.034), _shade(color, 0.94), 8, 4, _facing(pocket[1]),
-		func(p: Vector3, base: Color) -> Color:
+		func(p: Vector3, base):
+			if base is Paint:
+				return base.blended(rim, 0.6 if p.y > 0.3 else 0.45 * smoothstep(0.3, 0.5, Vector2(p.y, p.z).length()))
 			if p.y > 0.3: return base.lerp(rim, 0.6)
 			return base.lerp(rim, 0.45 * smoothstep(0.3, 0.5, Vector2(p.y, p.z).length())))
 	var buckle: Array = _surface(Vector3(0.0, 0.205, 0.0), Vector3(0.094, 0.2, 0.108), 0.205, 0.0, 0.001)
@@ -725,27 +884,37 @@ func _tunic_rx(y: float) -> float:
 
 ## Darker at the waist and under the arms, lighter over the shoulders; a clean patch of the
 ## exact clothes colour stays on the chest.
-func _tunic_paint(color: Color) -> Callable:
-	return func(p: Vector3, base: Color) -> Color:
-		if base == color and p.x > 0.0 and absf(p.z) < 0.03 and p.y > 0.23 and p.y < 0.29: return base
+func _tunic_paint(color) -> Callable:
+	return func(p: Vector3, base):
+		var exact := false
+		if base is Paint:
+			exact = base.role == "main"
+		elif color is Color:
+			exact = base == color
+		if exact and p.x > 0.0 and absf(p.z) < 0.03 and p.y > 0.23 and p.y < 0.29: return base
 		var factor := lerpf(0.86, 1.07, clampf((p.y - 0.15) / 0.19, 0.0, 1.0))
 		var side := absf(p.z) / maxf(0.0001, Vector2(p.x, p.z).length())
 		factor -= 0.09 * smoothstep(0.6, 0.95, side) * smoothstep(0.17, 0.22, p.y) * (1.0 - smoothstep(0.26, 0.31, p.y))
-		if base == TRIM or base == BELT: factor = lerpf(1.0, factor, 0.5)
+		if not (base is Paint) and (base == TRIM or base == BELT): factor = lerpf(1.0, factor, 0.5)
 		return _shade(base, factor)
 
 
 ## Sleeves lighter at the shoulder and darker towards the cuff; warm hands.
-func _arm_paint(color: Color) -> Callable:
-	return func(p: Vector3, base: Color) -> Color:
-		if base == color: return _shade(base, lerpf(0.86, 1.06, clampf((p.y + 0.1) / 0.13, 0.0, 1.0)))
-		if base == SKIN: return _shade(base, lerpf(0.95, 1.0, clampf((p.y + 0.16) / 0.05, 0.0, 1.0)))
+func _arm_paint(color) -> Callable:
+	return func(p: Vector3, base):
+		var main := false
+		if base is Paint:
+			main = base.role == "main"
+		elif color is Color:
+			main = base == color
+		if main: return _shade(base, lerpf(0.86, 1.06, clampf((p.y + 0.1) / 0.13, 0.0, 1.0)))
+		if not (base is Paint) and base == SKIN: return _shade(base, lerpf(0.95, 1.0, clampf((p.y + 0.16) / 0.05, 0.0, 1.0)))
 		return base
 
 
 ## The shared Christmas cap (`character_models.gd`), fitted to the head. Look 0 keeps the
 ## exact C cap with six segments at LOD 1.
-func _christmas_cap(model: Node3D, band: Vector3, radius: Vector2) -> void:
+func _christmas_cap(model, band: Vector3, radius: Vector2) -> void:
 	var segments: int = _owner._segments
 	# Catalogue looks use four segments at LOD 1, so the cap still fits a bun or pigtails
 	# inside the 500-triangle budget.
@@ -757,12 +926,15 @@ func _christmas_cap(model: Node3D, band: Vector3, radius: Vector2) -> void:
 ## LOD 2, the cheapest level: a shoe block, a body of revolution (trousers and shirt) and a
 ## round head with hair, at the same height and about the same width as LOD 0, so the
 ## silhouette does not jump. Christmas adds a small leaning cap with a pom-pom.
-func _far(model: Node3D, color: Color, christmas: bool) -> void:
-	var trousers := color.darkened(0.34)
-	view.box(model, Vector3(0.14, 0.08, 0.2), Vector3(0.02, 0.04, 0.0), BOOT)
+func _far(model, color, christmas: bool) -> void:
+	var trousers = color.darkened(0.34)
+	_box(model, Vector3(0.14, 0.08, 0.2), Vector3(0.02, 0.04, 0.0), BOOT)
 	var top := HEAD.y - HEAD_RADIUS.y * 0.55
 	var waist := 0.205
-	var paint := func(p: Vector3, base: Color) -> Color: return _shade(base, 0.88) if base == trousers and p.y < 0.15 else base
+	if trousers is Paint: trousers.role = "trousers"
+	var paint := func(p: Vector3, base):
+		if base is Paint: return _shade(base, 0.88) if base.role == "trousers" and p.y < 0.15 else base
+		return _shade(base, 0.88) if not (trousers is Paint) and base == trousers and p.y < 0.15 else base
 	_lathe(model, [[0.07, 0.0, 0.0, trousers], [0.11, 0.092, 0.118, trousers], [waist, 0.1, 0.135, trousers], [waist, 0.1, 0.135, color], [top, 0.085, 0.135, color], [top + 0.03, 0.0, 0.0, color]],
 		6, Transform3D.IDENTITY, paint)
 	# Flattened poles keep the low head round instead of a pointed hexagonal cone.
@@ -785,10 +957,10 @@ func _far(model: Node3D, color: Color, christmas: bool) -> void:
 ## bottom up; a ring with rx = rz = 0 is a pole. Two equal neighbouring rings add no triangles
 ## but split the colours with a crisp edge. `paint(point, colour) -> Color` repaints every
 ## vertex (the paint). `arc` < TAU builds an open strip from `start` (the painted placket).
-func _lathe(parent: Node3D, rings: Array, segments: int, xform := Transform3D.IDENTITY, paint := Callable(), start := 0.0, arc := TAU) -> void:
+func _lathe(parent, rings: Array, segments: int, xform := Transform3D.IDENTITY, paint := Callable(), start := 0.0, arc := TAU) -> void:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
+	var colors := []
 	var indices := PackedInt32Array()
 	var closed := arc >= TAU - 0.0001
 	var columns := segments if closed else segments + 1
@@ -839,10 +1011,10 @@ func _lathe(parent: Node3D, rings: Array, segments: int, xform := Transform3D.ID
 ## the hair ends; the crown is fuller and a last row tucks the edge onto the scalp, so the
 ## hair has a soft visible thickness. `colour(v, angle)` paints it (v = 0 crown, 1 hairline,
 ## above 1 the tucked edge).
-func _hair_shell(parent: Node3D, center: Vector3, radius: Vector3, segments: int, rows: int, hairline: Callable, colour: Callable) -> void:
+func _hair_shell(parent, center: Vector3, radius: Vector3, segments: int, rows: int, hairline: Callable, colour: Callable) -> void:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
+	var colors := []
 	var indices := PackedInt32Array()
 	for s in segments:
 		var a := TAU * s / segments
@@ -864,10 +1036,10 @@ func _hair_shell(parent: Node3D, center: Vector3, radius: Vector3, segments: int
 
 
 ## A thin rounded stroke along `points` (brows), closed by a pole at each end.
-func _tube(parent: Node3D, points: Array, radius: float, sides: int, color: Color) -> void:
+func _tube(parent, points: Array, radius: float, sides: int, color) -> void:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
+	var colors := []
 	var indices := PackedInt32Array()
 	var count := points.size()
 	var start_tangent: Vector3 = (points[1] - points[0]).normalized()
@@ -898,7 +1070,7 @@ func _tube(parent: Node3D, points: Array, radius: float, sides: int, color: Colo
 
 
 ## A small smile curving up at the corners, lying on the head surface.
-func _smile(parent: Node3D, head: Vector3, radius: Vector3, y: float, half_width: float, rise: float, thickness: float, color: Color) -> void:
+func _smile(parent, head: Vector3, radius: Vector3, y: float, half_width: float, rise: float, thickness: float, color) -> void:
 	var points: Array = []
 	for i in 6:
 		var t := lerpf(-1.0, 1.0, i / 5.0)
@@ -907,13 +1079,13 @@ func _smile(parent: Node3D, head: Vector3, radius: Vector3, y: float, half_width
 
 
 ## A small ellipsoid of `size` (full extents along the basis axes), from `_lathe`.
-func _ball(parent: Node3D, at: Vector3, size: Vector3, color: Color, segments: int, rings: int, basis := Basis.IDENTITY, paint := Callable()) -> void:
+func _ball(parent, at: Vector3, size: Vector3, color, segments: int, rings: int, basis := Basis.IDENTITY, paint := Callable()) -> void:
 	_lathe(parent, _plain(_ellipsoid(rings, 0.0, 0.5, 0.5, 0.5), color), segments, Transform3D(Basis(basis.x * size.x, basis.y * size.y, basis.z * size.z), at), paint)
 
 
 ## A flat painted dot lying on a surface: a lens whose axis follows `normal`, so its outline
 ## is a smooth polygon of `segments`. `size` is (height, thickness, width).
-func _disc(parent: Node3D, at: Vector3, normal: Vector3, size: Vector3, color: Color, segments: int, paint := Callable()) -> void:
+func _disc(parent, at: Vector3, normal: Vector3, size: Vector3, color, segments: int, paint := Callable()) -> void:
 	var y := normal.normalized()
 	var x := Vector3.UP - y * Vector3.UP.dot(y)
 	x = x.normalized() if x.length_squared() > 0.000001 else Vector3.RIGHT
@@ -921,13 +1093,29 @@ func _disc(parent: Node3D, at: Vector3, normal: Vector3, size: Vector3, color: C
 	_lathe(parent, _plain(_ellipsoid(2, 0.0, 0.5, 0.5, 0.5), color), segments, Transform3D(Basis(x * size.x, y * size.y, z * size.z), at), paint)
 
 
-func _commit(parent: Node3D, vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, indices: PackedInt32Array, xform: Transform3D) -> void:
+## A fixed-colour box: a MeshInstance in the concrete model, a recipe part in a shape.
+func _box(parent, size: Vector3, at: Vector3, color: Color) -> void:
+	if parent is ShapeSink:
+		var mesh := BoxMesh.new()
+		mesh.size = size
+		parent.append_mesh(mesh, color, Transform3D(Basis.IDENTITY, at))
+	else:
+		view.box(parent, size, at, color)
+
+
+func _commit(parent, vertices: PackedVector3Array, normals: PackedVector3Array, colors: Array, indices: PackedInt32Array, xform: Transform3D) -> void:
 	if indices.is_empty(): return
+	if parent is ShapeSink:
+		parent.append(vertices, normals, colors, indices, xform)
+		return
+	var packed := PackedColorArray()
+	packed.resize(colors.size())
+	for i in colors.size(): packed[i] = colors[i]
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_COLOR] = packed
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -974,7 +1162,7 @@ func _coarse(profile: Array) -> Array:
 	return kept
 
 
-func _plain(profile: Array, color: Color) -> Array:
+func _plain(profile: Array, color) -> Array:
 	return _banded(profile, [[-1.0, color]])
 
 
@@ -1002,7 +1190,7 @@ func _banded(profile: Array, bands: Array) -> Array:
 				out.append([ring[0], ring[1], ring[2], bands[b][1]])
 				split = true
 		if not split:
-			var colour: Color = bands[0][1]
+			var colour = bands[0][1]
 			for band in bands:
 				if ring[0] >= band[0]: colour = band[1]
 			out.append([ring[0], ring[1], ring[2], colour])
@@ -1051,6 +1239,6 @@ func _scaled(xform, size: Vector3) -> Transform3D:
 	return Transform3D((xform as Transform3D).basis * Basis.from_scale(size), (xform as Transform3D).origin)
 
 
-func _shade(color: Color, factor: float) -> Color:
+func _shade(color, factor: float):
 	if is_equal_approx(factor, 1.0): return color
 	return color.lightened(factor - 1.0) if factor > 1.0 else color.darkened(1.0 - factor)

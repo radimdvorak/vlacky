@@ -5,6 +5,7 @@ const Support := preload("res://tests/test_support.gd")
 const Scenery := preload("res://scripts/view3d/scenery.gd")
 const Boat := preload("res://scripts/boat.gd")
 const Cargo := preload("res://scripts/cargo.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 
 
@@ -180,10 +181,20 @@ static func _seated_bow(t, world, view, boat: Boat) -> void:
 	var passenger := Cargo.new()
 	passenger.character_kind = "person"
 	passenger.person_color = Color("648fc0")
+	passenger.look = 6
 	boat.add_child(passenger)
 	passenger.place(boat, Boat.SEAT_LOCALS[0], false)
 	boat.seat_item(passenger, 0)
 	world._cargo.append(passenger)
+	view.sync()
+	var stored_look: int = view.payloads[passenger.get_instance_id()].get_meta("character_look")
+	var before_reference := PersonLookAssign.reference_only
+	PersonLookAssign.reference_only = true
+	view.sync()
+	var shown_look: int = view.payloads[passenger.get_instance_id()].get_meta("character_look")
+	PersonLookAssign.reference_only = before_reference
+	view.sync()
+	t._check(stored_look == 6 and shown_look == 0, "The reference switch also maps a boat passenger to look 0 (stored %d, shown %d)" % [stored_look, shown_look])
 	var before: float = boat.rotation
 	for heading in [PI, PI * 0.5]:
 		boat.rotation = heading

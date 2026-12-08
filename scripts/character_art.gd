@@ -1,7 +1,7 @@
 extends RefCounted
 ## Shared portraits for passengers in the world and in the character picker.
 
-const Looks := preload("res://scripts/view3d/person_looks.gd")
+const Looks := preload("res://scripts/person_looks.gd")
 const KINDS := ["", "person", "cat", "dog", "turtle", "deer", "rabbit", "snowman"]
 
 

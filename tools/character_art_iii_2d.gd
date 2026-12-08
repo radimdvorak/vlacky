@@ -3,7 +3,7 @@ extends Node2D
 ## contact sheet, then one look per skin tone enlarged (smile contrast) and a row of
 ## Christmas caps on the hairstyles. Used by tools/character_art_iii_capture.gd.
 const CharacterArt := preload("res://scripts/character_art.gd")
-const Looks := preload("res://scripts/view3d/person_looks.gd")
+const Looks := preload("res://scripts/person_looks.gd")
 const TINT := Color("cf825b")
 const SIZE := Vector2(960, 1000)
 ## One look for every skin tone: kluk (C skin), děvče, mladý muž, mladík.

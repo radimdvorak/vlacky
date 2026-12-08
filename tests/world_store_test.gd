@@ -7,7 +7,7 @@ const Store := Main.WorldStore
 const Action := Main.Toolbar.Action
 const AudioSettings := preload("res://scripts/audio_settings.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
-const PersonLooks := preload("res://scripts/view3d/person_looks.gd")
+const PersonLooks := preload("res://scripts/person_looks.gd")
 
 var _world: Main
 var _directory: String

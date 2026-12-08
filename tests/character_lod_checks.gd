@@ -2,9 +2,12 @@ extends RefCounted
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
-const Looks := preload("res://scripts/view3d/person_looks.gd")
+const Looks := preload("res://scripts/person_looks.gd")
 const CharacterArt := preload("res://scripts/character_art.gd")
 const PersonModel := preload("res://scripts/view3d/person_model.gd")
+const CharacterModels := preload("res://scripts/view3d/character_models.gd")
+const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 
 
 ## A tiny canvas double for the 2D portrait: counts calls and keeps a colour/method
@@ -163,6 +166,8 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		camera.position = Vector3(0, 0, 720.0 / (2 * row[0] * tan(deg_to_rad(camera.fov) * 0.5)))
 		camera.look_at(Vector3.ZERO)
 		check.call(view.model_lod.level(camera, 720, Vector3.ZERO, 1.0, row[1], 70.0, 25.0) == row[1], "Character LOD stays stable near its threshold (%.0f px)" % row[0])
+	await _reference_checks(view, world, people, check)
+	await _cache_checks(view, world, check)
 	await _still_person_checks(view, world, people, check)
 	for player in world.find_children("*", "AudioStreamPlayer", true, false): player.stop()
 	await tree.create_timer(0.05).timeout
@@ -321,7 +326,140 @@ static func _look_checks(view, check: Callable) -> void:
 		check.call(Looks.look_for_seed_v1(seed) == fixed[seed], "look_for_seed_v1(%d) returns the frozen look %d" % [seed, fixed[seed]])
 
 
+## The shape cache: one shape per look x LOD x cap, cheap variants per colour, an
+## LRU bound for arbitrary colours, release on a new world, and parity of every
+## recoloured mesh with the original full build.
+static func _cache_checks(view, world, check: Callable) -> void:
+	var builder := CharacterModels.new()
+	var colours: Array = Main.TRAIN_COLORS.duplicate()
+	colours.append(Color("17a3c9"))
+	var look0_worst := 0.0
+	for look in Looks.count():
+		var worst := 0.0
+		var geometry_ok := true
+		var first_problem := ""
+		for colour in colours:
+			for lod in 3:
+				for cap in [false, true]:
+					view.christmas = cap
+					var fast: Mesh = view.model_lod.mesh("person", colour, lod, look).mesh
+					var model: Node3D = builder.build(view, "person", colour, lod, cap, look)
+					view.pack_meshes(model)
+					var reference: Mesh = (model.get_child(0) as MeshInstance3D).mesh
+					var a: Array = fast.surface_get_arrays(0)
+					var b: Array = reference.surface_get_arrays(0)
+					var normal_difference := _points_difference(a[Mesh.ARRAY_NORMAL], b[Mesh.ARRAY_NORMAL])
+					if not _same_points(a[Mesh.ARRAY_VERTEX], b[Mesh.ARRAY_VERTEX]) or normal_difference > 1.0 / 255.0 + 0.000001 or a[Mesh.ARRAY_INDEX] != b[Mesh.ARRAY_INDEX]:
+						geometry_ok = false
+						if first_problem == "":
+							var which := ""
+							if not _same_points(a[Mesh.ARRAY_VERTEX], b[Mesh.ARRAY_VERTEX]): which += "vertices "
+							if normal_difference > 1.0 / 255.0 + 0.000001: which += "normals "
+							if a[Mesh.ARRAY_INDEX] != b[Mesh.ARRAY_INDEX]: which += "indices "
+							first_problem = "%s differ for colour %s LOD %d cap %s" % [which, colour.to_html(), lod, str(cap)]
+					var ca: PackedColorArray = a[Mesh.ARRAY_COLOR]
+					var cb: PackedColorArray = b[Mesh.ARRAY_COLOR]
+					for i in ca.size():
+						var difference: float = maxf(maxf(absf(ca[i].r - cb[i].r), absf(ca[i].g - cb[i].g)), maxf(absf(ca[i].b - cb[i].b), absf(ca[i].a - cb[i].a)))
+						if difference > worst:
+							worst = difference
+							if first_problem == "": first_problem = "colour %s LOD %d cap %s vertex %d" % [colour.to_html(), lod, str(cap), i]
+					view.payload_root.remove_child(model)
+					model.queue_free()
+		if look == 0: look0_worst = worst
+		check.call(geometry_ok and worst <= 1.0 / 255.0 + 0.000001, "Look %d recolour matches the full build (max %.6f)%s" % [look, worst, "" if first_problem == "" else ", " + first_problem])
+	check.call(look0_worst == 0.0, "Look 0 stays bit-identical in every palette and test colour (max %.6f)" % look0_worst)
+	view.christmas = false
+
+	# One shape per look x LOD x cap; each new colour is only a variant.
+	var local := ModelLOD.new()
+	local.configure(view)
+	local.person_variant_limit = 100
+	for colour in [shirt_for_tests(), Color("648fc0")]:
+		for lod in 3: local.mesh("person", colour, lod, 2)
+	check.call(local.person_shape_count() == 3 and local.person_variant_count() == 6 and _person_templates(local) == 6, "Two colours of one look share three shapes and keep six variants")
+	view.christmas = true
+	for colour in [shirt_for_tests(), Color("648fc0")]:
+		for lod in 3: local.mesh("person", colour, lod, 2)
+	check.call(local.person_shape_count() == 6 and local.person_variant_count() == 12 and _person_templates(local) == 12, "The Christmas cap adds three shapes and six variants, not new shapes per colour")
+	view.christmas = false
+
+	# A different colour never mutates another variant's shared geometry.
+	var first: Mesh = local.mesh("person", shirt_for_tests(), 0, 2).mesh
+	var first_colours: PackedColorArray = first.surface_get_arrays(0)[Mesh.ARRAY_COLOR].duplicate()
+	var second: Mesh = local.mesh("person", Color("8e5ea2"), 0, 2).mesh
+	var first_after: PackedColorArray = first.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	check.call(first != second and first_after == first_colours, "Building another colour variant leaves the first mesh's colour array unchanged")
+
+	# The LRU bound caps arbitrary colours from old or imported worlds.
+	var bounded := ModelLOD.new()
+	bounded.configure(view)
+	bounded.person_variant_limit = 4
+	for i in 6:
+		bounded.mesh("person", Color(0.1 + i * 0.05, 0.2, 0.3), 0, 3)
+	check.call(bounded.person_variant_count() == 4 and bounded.cache_evictions == 2 and bounded.person_shape_count() == 1, "The person variant cache keeps its LRU bound (4 variants, 2 evictions, one shape)")
+	var old_mesh: Mesh = bounded.mesh("person", Color("17a3c9"), 0, 3).mesh
+	check.call(old_mesh != null, "An evicted colour can still be built again")
+	bounded.release_world_cache()
+	check.call(bounded.person_shape_count() == 0 and bounded.person_variant_count() == 0 and _person_templates(bounded) == 0, "Release drops person shapes, variants and templates")
+
+	# A reset/generate increments the shared generation and releases the view cache.
+	var releases: int = view.model_lod.world_cache_releases
+	world.world_state.generation += 1
+	await view.rebuild(world.world_state)
+	check.call(view.model_lod.world_cache_releases == releases + 1, "A new world generation releases the person model cache")
+	view.sync()
+
+
+static func shirt_for_tests() -> Color:
+	return Color("cf825b")
+
+
+static func _same_points(a: PackedVector3Array, b: PackedVector3Array) -> bool:
+	if a.size() != b.size(): return false
+	for i in a.size():
+		if a[i] != b[i]: return false
+	return true
+
+
+static func _points_difference(a: PackedVector3Array, b: PackedVector3Array) -> float:
+	if a.size() != b.size(): return INF
+	var worst := 0.0
+	for i in a.size():
+		worst = maxf(worst, maxf(absf(a[i].x - b[i].x), maxf(absf(a[i].y - b[i].y), absf(a[i].z - b[i].z))))
+	return worst
+
+
+## The reference switch is presentation-only and reaches every person, including
+## passengers in a vehicle: all drawn looks become 0 and the stored look survives.
+static func _reference_checks(view, world, people: Array, check: Callable) -> void:
+	var before := PersonLookAssign.reference_only
+	people[0].look = 4
+	view.sync()
+	var model: Node3D = view.payloads[people[0].get_instance_id()]
+	check.call(model.has_meta("character_look") and model.get_meta("character_look") == 4, "The stored look 4 reaches the 3D passenger before the reference switch")
+	PersonLookAssign.reference_only = true
+	view.sync()
+	var unique := {}
+	var all_zero := true
+	var persons := 0
+	for id in view.payloads:
+		var payload: Node3D = view.payloads[id]
+		if not payload.has_meta("character_kind") or payload.get_meta("character_kind") != "person": continue
+		persons += 1
+		var shown: int = payload.get_meta("character_look")
+		unique[shown] = true
+		if shown != 0: all_zero = false
+	check.call(persons > 0 and all_zero and unique.size() == 1, "Reference mode shows every person as look 0 (%d people, %d unique looks)" % [persons, unique.size()])
+	PersonLookAssign.reference_only = before
+	view.sync()
+	check.call(view.payloads[people[0].get_instance_id()].get_meta("character_look") == 4, "Leaving reference mode restores the stored look 4")
+	people[0].look = 0
+	view.sync()
+
+
 ## Hair and clothes styles keep their shape at every LOD: the bun sticks out behind the
+
 ## head, pigtails widen the head, long hair reaches the shoulders and a dress hem is wider
 ## than look 0's trousers. Overalls keep their straps and the railway uniform its buttons.
 static func _style_checks(view, shirt: Color, check: Callable) -> void:
@@ -445,6 +583,12 @@ static func _still_person_checks(view, world, people: Array, check: Callable) ->
 	check.call(not rabbit.has_meta("character_kind") and rabbit.get_child(0).mesh != view.model_lod.mesh("rabbit", Color.WHITE, 0).mesh, "Without camera LOD the rabbit keeps its own look")
 	view.christmas = true
 	view.sync()
+	# The cap shape is prepared in small slices (with camera LOD); without camera LOD
+	# the LOD 0 template is built on demand.
+	for i in 20:
+		if not view.model_lod_enabled or view.model_lod.person_shapes_ready(4, true): break
+		await view.get_tree().process_frame
+		view.sync()
 	person = view.payloads[people[0].get_instance_id()]
 	check.call(person.get_child(0).mesh == view.model_lod.mesh("person", people[0].person_color, 0, 4).mesh and person.get_child(0).mesh.get_aabb().size.y > 0.68,
 		"Without camera LOD look 4 wears the Christmas cap of its LOD 0 template")

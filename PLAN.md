@@ -11,7 +11,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 5. **Skript na ověření draftu:** kontroly z [work/release-actions.md](work/release-actions.md#ověření-draftu) (soubory, podpis, součty, commit, certifikát a verze APK) spojit do jednoho příkazu pro vydávání přes agenta.
 6. **Překlady textů hry:** zdrojem zůstává čeština; texty přesunout do překladových tabulek Godotu (`tr()`, CSV/PO), nejdřív angličtina. Rozhodnout, jak s texty kreslenými v `_draw()`, s názvy míst/postaviček a s delšími texty v nabídce pro rodiče; hlídat, aby se delší anglické popisky vešly do tlačítek bez čtení (děti nečtou, ale rodiče ano).
 7. **Sentry na Linuxu:** `tools/sentry-sdk.ps1` připravuje nativní knihovny jen pro Windows a Android, proto linuxový build hlášení chyb vynechává. Doplnit linuxové knihovny se stejným ověřením SHA-256, zapnout DSN v `tools/linux.sh` (výchozí stav ve hře dál vypnutý), ověřit spuštění a testovací hlášení a upravit `PRIVACY.md`, pokud se tím něco mění.
-8. **Character Art III:** vizuální prototyp 18 vzhledů postaviček čeká na výtvarné posouzení; zbývá produkční ukládání vzhledu, testy uložení/načtení a starých světů a A/B na Galaxy Tab A7. [work/character-art-iii.md](work/character-art-iii.md)
+8. **Character Art III:** 18 vzhledů postaviček je hotových včetně ukládání a modelové cache; zbývá A/B na Galaxy Tab A7, nezávislé review a merge. [work/character-art-iii.md](work/character-art-iii.md)
 
 ## Známé chyby ze scénářů příběhů
 

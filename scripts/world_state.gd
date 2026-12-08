@@ -11,6 +11,9 @@ const Christmas := preload("res://scripts/christmas.gd")
 
 signal edited(revision: int)
 var revision := 0
+## Incremented when the whole world is replaced (reset/generate). Views use it to
+## drop per-world model caches; never saved.
+var generation := 0
 # Existing simulation entities still use Node2D internally. Only simulation and
 # persistence adapters access these collections; views use detached data below.
 var tracks: Array[Track] = []

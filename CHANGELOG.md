@@ -4,7 +4,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-- Postavičky si pamatují svůj vzhled: po uložení a načtení, při jízdě vlakem i autobusem a po Zpět/Znovu mají stejnou tvář. Starší světy dostanou rozmanité vzhledy podle svého uloženého obsahu.
+- Postavičky mají různé obličeje, účesy a oblečení a svůj vzhled si pamatují po uložení, jízdě i Zpět/Znovu.
 
 ## [0.31.0] – 2026-12-08
 

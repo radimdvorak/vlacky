@@ -1,18 +1,18 @@
-# Character Art III – vizuální prototyp rozmanitosti postaviček
+# Character Art III – rozmanité vzhledy postaviček
 
 Datum: 2026-12-08
-Větev: `experiment/character-art-iii`, výchozí revize `57a4ff5`
-Stav: **vizuální prototyp a technické podklady; čeká na výtvarné posouzení uživatele.** Produkční ukládání vzhledu, testy uložení/načtení a měření na tabletu nejsou součástí tohoto milníku.
+Větev: `exp/cha3-cache` (sloučené `experiment/character-art-iii`, `exp/cha3-art` a `exp/cha3-save`)
+Stav: **implementováno včetně produkční cache, ukládání a A/B přepínače; čeká A/B na Galaxy Tab A7, nezávislé review a merge.**
 
 ## Cíl
 
 Skupiny lidí mají působit pestře a přirozeně, ne jako stejné figurky lišící se jen barvou, a přitom zůstat výtvarně jednotné ve stylu C z Character Art II. Model člověka se proto staví z předem sladěného katalogu **18 vzhledů**; každý vzhled je pevná n-tice účesu, barvy vlasů, pleti, oblečení, obličejového detailu a doplňků. Vzhled 0 je současná C a zůstává beze změny.
 
-Rozsah: 3D model, dočasné napojení `look` do pohledu, 2D náhled, deterministická funkce `look_for_seed_v1`, porovnání A/B, renderované montáže, PC čísla, testy a tato studie. Mimo rozsah: nové role a chování, animace, zvířátka, sezónní oblečení, změny výšek a proporcí, změna formátu uložení, tablet.
+Rozsah: 3D model, načítání a ukládání `look`, 2D náhled, deterministická funkce `look_for_seed_v1`, porovnání A/B, renderované montáže, PC čísla, testy a tato studie. Mimo rozsah: nové role a chování, animace, zvířátka, sezónní oblečení, změny výšek a proporcí.
 
 ## Katalog vzhledů
 
-Katalog je v `scripts/view3d/person_looks.gd`. Pořadí je **append-only**: uložený index se nesmí přečíslovat, nové vzhledy se přidávají jen na konec.
+Katalog je v `scripts/person_looks.gd`. Pořadí je **append-only**: uložený index se nesmí přečíslovat, nové vzhledy se přidávají jen na konec.
 
 | # | Vzhled / archetyp | Účes | Vlasy | Pleť | Oblečení | Obličej | Doplňky |
 |---:|---|---|---|---|---|---|---|
@@ -48,21 +48,22 @@ Pleti: `efc695` (C), `f3d4ae`, `d29b6d`, `9f6a47`. Vlasy: `7a4f33`, `3e2a1d`, `c
 
 ## Technické řešení
 
-- **Look 0 = původní C.** `person_model.gd` se pro `look == 0` vrací původní cestou `_near` / `_far`; golden test modelu C prošel beze změny čísel (2 224 / 410 / 72 trojúhelníků, s čepicí 2 332 / 470 / 95).
+- **Look 0 = původní C.** `person_model.gd` má pro `look == 0` stále původní cestu `_near` / `_far`; produkční cache ji staví stejným kódem přes recept a testy potvrzují bitovou shodu barev i geometrie pro všech 5 paletových barev, jednu barvu mimo paletu, všechny LOD a oba stavy čepice. Golden test modelu C zůstal beze změny čísel (2 224 / 410 / 72 trojúhelníků, s čepicí 2 332 / 470 / 95).
 - **Look > 0** staví ze sdílených dílů: účesy (`_hair_shell` s jinou linií vlasů, culíky, drdol, delší prameny), dvoubarevná malba vlasů, pleti, pět střihů oblečení (kabátek, svetřík, laclové kalhoty, šaty, vesta), obličeje (zvednuté obočí, knírek, krátké vousy), brýle a pokrývky. Stále jeden sloučený mesh, jedna plocha, jeden sdílený vertex materiál, žádný nový shader ani kreslicí průchod.
 - **Výška a rozměry:** chodidla na `y = 0`, pohled +X, výška těla a hlavy shodná s C. Bez čepice je nejvyšší vzhled 0,5799 m; hranice auta 0,585 m je dodržená (5,1 mm). Drdol je vzadu/na zátylku, culíky níž, kloboučky a čepice ploché.
 - **LOD:** LOD 0 a 1 drží oblé tvary, LOD 2 levné tělo, kulatou hlavu s vlasy a nejvýraznější siluetu (sukně, culíky, drdol, delší vlasy, pokrývka). Drobnosti (brýle, knírek, pruhy, kapsička, batůžek) v dálce mizí. Prahy `CHARACTER_NEAR = 70 px`, `CHARACTER_MEDIUM = 25 px` a hystereze jsou beze změny.
 - **Vánoční čepice** nahrazuje kšiltovku, klobouček i železničářskou čepici; s žádnou z nich se nekombinuje. Sedí na drdolu i culících ve všech LOD. Pro katalogové looky má LOD 1 čtyřsegmentovou variantu a LOD 2 bez bambule, aby se vešla do rozpočtu; look 0 používá původní čepici.
-- **Cache:** `ModelLOD.mesh()` / `character()` / `still_person()` mají klíč rozšířený o `look` jen u člověka. Šablony se stavějí líně pro skutečně použité kombinace (look × barva × LOD × vánoce), sdílejí se mezi postavami a `character()` představí všechny tři LOD najednou, takže přepnutí LOD jen vymění mesh. Králík a sněhulák jsou beze změny.
+- **Cache tvaru a barev:** `ModelLOD` staví **jeden tvar** (vrcholy, normály, indexy, trojúhelníky) pro každou kombinaci look × LOD × vánoční čepice, celkem nejvýš 108 tvarů. Ke každému vrcholu si stavba uloží barevný recept `barva = hlavní * mul + add` po kanálech; pevné barvy mají `mul = 0`. Barevná varianta je proto jen nové pole barev a vlastní `ArrayMesh`, ne nová geometrie. `mul/add` vznikají přímo při stavbě, ne dvěma zkušebními barvami; výjimky `base == color` v `_tunic_paint` / `_arm_paint` a `base == trousers` v LOD 2 jsou nahrazené explicitní rolí (`main`, `trousers`) na receptu.
+- **Paměť a životnost:** varianty se stavějí líně jen pro skutečně použité look × barvu; strop je `person_variant_limit = 540` (18 looků × 5 barev × 3 LOD × 2 stavy čepice) s LRU uvolněním. Barva z uloženého nebo importovaného světa může být libovolná, proto strop platí i mimo paletu. Uvolněný mesh může dál používat živá `MeshInstance`; z cache zmizí jen odkaz. `WorldState.generation` se zvýší při resetu/novém světě a `WorldView.rebuild()` při změně generace zavolá `ModelLOD.release_world_cache()` (tvarů i variant). Příprava 3D předává `pose.look` do prebuildu, takže studená stavba nekončí synchronním dobarvováním; přepnutí Vánoc staví chybějící tvary po malých dávkách (`prepare_person_shapes`, 2,5 ms na snímek) a postava drží předchozí mesh, dokud nejsou hotové všechny tři LOD jejího looku.
 - **Normalizace:** `PersonLooks.normalize()` převádí záporný nebo mimořádný index na 0. Používá se v `Cargo.look`, v klíči `ModelLOD.mesh()` a ve 2D, takže neplatný index nevytvoří druhou šablonu a 2D/3D se nerozejdou.
-- **Dočasné napojení:** `cargo.look` (výchozí 0) → `PayloadPose.look` → `PayloadLook.look` a styl → model. `look` se **neukládá**, `world_store.VERSION` ani formát světa se nemění; hra se chová jako dřív (všichni look 0). Snímací nástroj nastavuje `look` přímo.
+- **Ukládání a přeprava:** `cargo.look` (výchozí 0) → `PayloadPose.look` → `PayloadLook.look` a styl → model. `look` i `look_counter` se ukládají do světa a do historie Zpět/Znovu; podrobnosti jsou v sekci [Determinismus a ukládání](#determinismus-a-ukladani-implementovano).
 - **2D:** `CharacterArt.draw_character(..., look := 0)` kreslí odpovídající pleť, siluetu vlasů, šaty/lacláče/vestu, pokrývku a brýle. Look 0 je původní kresba beze změny.
 
-Soubory: `scripts/view3d/person_looks.gd` (nový katalog), `scripts/view3d/person_model.gd`, `scripts/view3d/character_models.gd`, `scripts/view3d/model_lod.gd`, `scripts/view3d/world_view.gd`, `scripts/world_state.gd`, `scripts/cargo.gd`, `scripts/character_art.gd`, `scripts/view3d/actors.gd`, `tests/character_lod_checks.gd`, `tools/character_art_iii_capture.gd`, `tools/character_art_iii_2d.gd`. Katalog bude v produkci sdílený 2D, 3D i ukládáním, takže pak patří mimo `scripts/view3d/`; v prototypu zůstává kvůli minimálnímu zásahu.
+Soubory: `scripts/person_looks.gd` (katalog, přesunutý z `scripts/view3d/`), `scripts/person_look_assign.gd`, `scripts/view3d/person_model.gd`, `scripts/view3d/character_models.gd`, `scripts/view3d/model_lod.gd`, `scripts/view3d/world_view.gd`, `scripts/world_state.gd`, `scripts/cargo.gd`, `scripts/character_art.gd`, `scripts/view3d/actors.gd`, `tests/character_lod_checks.gd`, `tests/boat_view_checks.gd`, `tools/character_art_iii_capture.gd`, `tools/character_art_iii_2d.gd`.
 
 ## Porovnání A a B
 
-**A – omezený katalog hotových vzhledů (zvolený směr).** 18 předem sladěných sad; díly se sdílejí, ale kombinace jsou pevné. Cache je shora omezená: 18 looků × 5 barev × 3 LOD × 2 stavy čepice = **540 šablon**. Při průměru ≈ 39,7 kB geometrie na šablonu (7,47 MB / 188 šablon v měřicí scéně) je strop ≈ **21,5 MB** geometrie. Stavba jednoho looku ve všech LOD trvá 5,4–6,6 ms (průměr 5,9 ms, se zapnutou čepicí); 90 kombinací look × barva by bylo ≈ 0,53 s.
+**A – omezený katalog hotových vzhledů (zvolený směr).** 18 předem sladěných sad; díly se sdílejí, ale kombinace jsou pevné. Cache je shora omezená: **108 tvarů** (18 looků × 3 LOD × 2 stavy čepice) a **540 barevných variant** (18 × 5 barev × 3 LOD × 2 stavy), s LRU stropem 540 i pro barvy mimo paletu. Naměřeno na PC: 54 tvarů + 270 variant jednoho stavu čepice = **11,52 MB** (z toho ≈ 2,3 MB tvarů a ≈ 9,2 MB variant); oba stavy čepice jsou přibližně dvojnásobek. Stavba tvaru všech tří LOD jednoho looku trvá 5,1–6,7 ms (průměr 5,9 ms), jedna barevná varianta tří LOD ≈ 0,35 ms. Celý katalog 18 × 5 barev × 3 LOD se studenou cache postaví za **136,5 ms**, podruhé za 0,7 ms; plná stavba stejné množství dřív trvala ≈ 500 ms.
 
 **B – volné kombinování vlastností.** 6 účesů × 5 barev vlasů × 4 pleti × 5 oblečení × 4 obličeje × 7 doplňků = **16 800 vzhledů**; s 5 barvami oblečení, 3 LOD a 2 stavy čepice je to 504 000 šablon, tedy při stejném průměru ≈ **20 GB** geometrie. I s omezením na skutečně použité postavy roste cache lineárně s populací: 400 unikátních lidí ≈ 2 400 šablon ≈ 95 MB, 2 000 lidí ≈ 12 000 šablon ≈ 476 MB. Stavba 400 unikátních looků by byla ≈ 2,3 s, 2 000 ≈ 11,6 s jen za šablony. Přibývá riziko divných kombinací (vousy + culíky + klobouček) a horší výtvarná jednota.
 
@@ -84,13 +85,13 @@ Pomocný modul `scripts/person_look_assign.gd` drží přiřazení, migraci i re
 - **Přeprava:** `look` je na uzlu `Cargo`, takže nástup a výstup (nástupiště, vagon, auto, autobus, loďka, lavička, hřiště, dům) ani změna barvy oblečení vzhled nemění. Žádná zvláštní větev není potřeba.
 - **2D/3D:** obě cesty čtou stejný index; 2D kreslí `CharacterArt.draw_character(..., look)`, 3D posílá `PayloadPose.look`. Neplatný index i referenční režim projdou stejnou normalizací, takže se pohledy nerozejdou.
 - **Kopie a serializace:** hra dnes uzly nákladu nekopíruje; `world._cargo.duplicate()` je jen iterace. Ukládání, Zpět/Znovu, import světa z Androidu i šifrované odesílání světa používají stejný `WorldStore.capture`, takže `look` a `look_counter` nesou všechny cesty. Případné budoucí klonování musí přenést i `look`.
-- **Referenční přepínač:** statická volba `PersonLookAssign.reference_only` (neukládá se) mapuje při zobrazení všechny osoby na look 0 ve 2D i 3D, včetně cestujících ve vozidlech, na loďkách a `still_person`; uložená data zůstávají beze změny. Zapíná se argumentem příkazové řádky `--character-reference` (např. z `tools/experiment-3d.ps1 -ReferencePeople`); na Androidu lze stejnou statickou volbu nastavit v benchmarkovém vstupu, žádost o variantu se do JSON requestu zatím nepřenáší.
+- **Referenční přepínač:** statická volba `PersonLookAssign.reference_only` (neukládá se) mapuje při zobrazení všechny osoby na look 0 ve 2D i 3D, včetně cestujících ve vozidlech, na loďkách a `still_person`; uložená data zůstávají beze změny. Zapíná se argumentem příkazové řádky `--character-reference` (např. z `tools/experiment-3d.ps1 -ReferencePeople`), na Androidu políčkem `reference` v request JSON (`tools/experiment-3d-android.ps1 -ReferencePeople`), takže stejné APK střídá C/D/D/C bez přeinstalace. Příklad: `.\tools\experiment-3d-android.ps1 -Device <id> -KeepInstalled -Fixture regular -Profile gameplay -ReferencePeople` a stejný příkaz bez přepínače pro D. `tools/performance_android.ps1` měří 2D syntetickou scénu bez 3D lidí, proto se ho přepínač netýká.
 - **Měření migrace** (`tools/look_migration_probe.gd`, světy `regular`/`stress` a umělé řady): očekávaná shoda dvou nezávislých vzhledů podle vah je 49/729 ≈ **6,72 %**. Na nástupišti 256 postav stejné barvy vyšlo 17/255 sousedních shod = **6,67 %**, všech 18 looků zastoupeno. Ve „vagonu“ 64 zcela shodných záznamů (stejná barva, pozice i rodič) dalo s indexem 4/63 = **6,35 %**, bez indexu 63/63 = **100 %**; index v seedu je proto potřeba. Reálné fixtury `regular`/`stress` mají po 12 osobách a 7 vzhledech; s doplněnou herní scénou (`gameplay`) má `regular` 28 osob a 13 vzhledů, `stress` 72 osob a všech 18 vzhledů (nejčastější 11×, nejvzácnější 1×), ve skupinách shodného rodiče 0 ze 4 sousedních shod. Pevné migrační vektory vzorku (barva 0,2/0,7/0,3, pozice 100/200, nástupiště 0): index 0→1, 1→4, 7→17, 42→0.
-- **Testy:** `Saving` 433/433 (ukládání, migrace stejného souboru, nezávislost pořadí, neplatné hodnoty, počítadlo, historie, reset, referenční režim), `Cargo` 96/96 (nové postavy dostanou seed 0, 1, 2…, barva a nástup/výstup vzhled nemění) a `view` 1895/1895 (uložený look se dostane do modelu; stará kontrola „look se neukládá“ změněna na kontrolu uložené hodnoty 4).
+- **Testy:** `Saving` 433/433 (ukládání, migrace stejného souboru, nezávislost pořadí, neplatné hodnoty, počítadlo, historie, reset, referenční režim), `Cargo` 96/96 (nové postavy dostanou seed 0, 1, 2…, barva a nástup/výstup vzhled nemění) a `view` 1962/1962 (uložený look se dostane do modelu, reference režim včetně lodi, cache a přesnost dobarvení).
 
 ## Trojúhelníky a výšky
 
-Sloučený mesh, jedna plocha, sdílený vertex materiál; rozpočty LOD 0 ≤ 2 500, LOD 1 ≤ 500, LOD 2 ≤ 100, vše včetně doplňků a vánoční čepice. Hodnoty po doladění v2 z `tools/character_art_iii_capture.gd --measure`. Původní hodnoty prototypu jsou v `work/benchmarks/character-art-iii-2026-12-08.json`.
+Sloučený mesh, jedna plocha, sdílený vertex materiál; rozpočty LOD 0 ≤ 2 500, LOD 1 ≤ 500, LOD 2 ≤ 100, vše včetně doplňků a vánoční čepice. Hodnoty po doladění v2 z `tools/character_art_iii_capture.gd --measure`; plná tabulka všech tvarů je v manifestu `work/benchmarks/character-art-iii-v2-2026-12-08.json` (`shapes`), původní prototyp v `work/benchmarks/character-art-iii-2026-12-08.json`.
 
 | # | Vzhled | L0 | L0+čepice | L1 | L1+čepice | L2 | L2+čepice | Max. výška bez čepice |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
@@ -126,36 +127,44 @@ Nejnižší vůli má vždy look 0, takže záporná hodnota v autě s čepicí 
 
 ## Draw calls, cache, paměť a příprava (PC)
 
-Stejná scéna: nástupiště s 26 postavami (20 na nástupišti, 6 na chodníku), tři vagony, autobus, auto a loďka; simulace zastavená, `model_lod_enabled = true`, 960×720, MSAA 2×, Compatibility/OpenGL na RTX 4060 Laptop. Měřeno v `tools/character_art_iii_capture.gd`; manifest `work/benchmarks/character-art-iii-2026-12-08.json`.
+Stejná scéna: nástupiště s 26 postavami (20 na nástupišti, 6 na chodníku), tři vagony, autobus, auto a loďka; simulace zastavená, `model_lod_enabled = true`, 960×720, MSAA 2×, Compatibility/OpenGL na RTX 4060 Laptop. Měřeno v `tools/character_art_iii_capture.gd`; manifest `work/benchmarks/character-art-iii-v2-2026-12-08.json`, starší prototyp `work/benchmarks/character-art-iii-2026-12-08.json`.
 
-| Scéna | Draw calls | Primitiva | Unikátní meshe | Materiály | Šablony osob | Geometrie šablon |
-|---|---:|---:|---:|---:|---:|---:|
-| rozmanité looky | 291 | 144 458 | 35 | 1 | 188 | 7 468 520 B |
-| stejná scéna, samé C | 291 | 138 385 | 14 | 1 | 188 (cache po rozmanité) | 7 468 520 B |
+**C / P / O.** C je referenční vzhled (všichni look 0 přes `PersonLookAssign.reference_only`), P je první prototyp `5265d61` (čísla z předchozího manifestu), O je tato větev. C a O byly měřeny stejnou scénou a kamerou; P má vlastní starší běh, proto se počty draw calls a primitiv neporovnávají 1:1.
 
-Draw calls jsou shodné, protože každá postava zůstává jeden mesh instance s jedním materiálem. Rozdíl primitiv +6 073 (+4,4 %) odpovídá bohatší geometrii katalogu. Cold all-C varianta má nejvýš 5 barev × 3 LOD = 15 šablon, tedy přibližně 0,6 MB geometrie.
+| Varianta | Draw calls | Primitiva | Unikátní meshe | Materiály | Tvary | Varianty | Cache osob | Příprava cold (medián) | Příprava warm (medián) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| C – reference, všichni look 0 | 439 | 165 190 | 14 | 1 | 3 | 15 | 0,64 MB | **60,5 ms** | 18,3 ms |
+| P – prototyp `5265d61` | 291 | 144 458 | 35 | 1 | – | 188 | 7,47 MB | **227,3 ms** (1 běh) | – |
+| O – optimalizovaná cache | 421 | 179 899 | 44 | 1 | 54 | 117 | 6,29 MB | **174,6 ms** | 18,0 ms |
 
-**Růst cache** (simulace, seedované looky, barvy `TRAIN_COLORS`, se zapnutou čepicí):
+Draw calls se v této scéně liší (439 vs 421) i mezi dvěma běhy stejné varianty, protože monitor započítává celý snímek včetně stínů a efektů; každá postava ale zůstává jeden mesh s jedním materiálem. V obou případech měla scéna 47 lidí: C jediný unikátní look, O všech 18. Oproti P klesla studená příprava rozmanité scény na PC z 227,3 na 174,6 ms (≈ −23 %); varianta C klesla ze 104,0 na 60,5 ms. Nejde o potvrzený rozdíl pro tablet.
 
-| Postav | Šablony osob | Geometrie |
-|---:|---:|---:|
-| 10 | 30 | 1,18 MB |
-| 50 | 126 | 5,00 MB |
-| 200 | 252 | 10,02 MB |
-| 400 | 264 | 10,50 MB |
+**Růst cache** (simulace, seedované looky, barvy `TRAIN_COLORS`, bez čepice; O):
 
-Cache saturuje u 18 × 5 × 3 = 270 kombinací; při 400 postavách už další postavy nové šablony nepřidávají. Tabulka platí pro **jeden stav čepice** (měřeno se zapnutou čepicí); se dvěma stavy je strop 540. Cache `ModelLOD.templates` se mezi světy nečistí, takže strop je pevný i po přepnutí světa ve stejné instanci pohledu.
+| Postav | Tvary | Varianty | Geometrie variant | Celá cache osob | Čas stavby |
+|---:|---:|---:|---:|---:|---:|
+| 10 | 27 | 30 | 1,02 MB | 2,19 MB | 55,8 ms |
+| 50 | 54 | 126 | 4,29 MB | 6,63 MB | 125,3 ms |
+| 100 | 54 | 189 | 6,43 MB | 8,77 MB | 130,6 ms |
+| 200 | 54 | 252 | 8,56 MB | 10,90 MB | 137,8 ms |
+| 400 | 54 | 264 | 8,97 MB | 11,31 MB | 139,7 ms |
 
-**Časy:** stavba šablon všech tří LOD jednoho looku 5,4–6,6 ms (průměr 5,9 ms, 18 looků, se čepicí). První příprava 3D světa na dvou studených pohledech: **103,97 ms** se samými C a **227,31 ms** s rozmanitou skupinou (rozdíl ≈ 123 ms; jeden běh, bez opakování, na PC). Nejde o potvrzený rozdíl pro tablet, jen o orientační cenu stavby šablon.
+Tvary saturují na 54 pro jeden stav čepice (18 looků × 3 LOD), varianty na 270. Se dvěma stavy čepice je strop 108 tvarů a 540 variant; LRU drží varianty i pro barvy mimo paletu. Starý P měl při 10/50/200/400 postavách 30/126/252/264 šablon a 1,18/5,00/10,02/10,50 MB.
 
-**Barevná varianta:** plná stavba 18 looků × 3 LOD = **99,67 ms** (5,54 ms na look); kopie hotových polí vertex barev s náhradou přesné barvy oblečení = **3,47 ms** (0,19 ms na look), tedy ≈ 29× levnější. Kopie mění jen přesnou základní barvu; odvozené odstíny (kalhoty, lemy, stínování) by v produkci potřebovaly masku nebo mapu odstínů, takže číslo je dolní odhad.
+**Časy a dávkování:**
+- Celý katalog 18 looků × 5 barev × 3 LOD se studenou cache: **136,5 ms**, podruhé **0,7 ms**. Dřívější plná stavba jednoho looku ve všech LOD stála 5,5 ms; stejný objem pěti barev by byl ≈ 500 ms.
+- Stavba tvaru všech tří LOD jednoho looku: **5,1–6,7 ms** (průměr 5,9 ms). Jedna barevná varianta všech tří LOD: **0,31–0,45 ms** (průměr 0,35 ms), tedy ≈ 0,12 ms na jednu variantu.
+- Nejdelší jednotlivý snímek postupné studené přípravy: **28,6 ms** pro C a **27,8 ms** pro O v posledním běhu (mezi běhy kolísá). Delší než 14ms rozpočet je jiná fáze stavby světa, ne jednotlivý tvar; tvary se předávají po jednom.
+- Přepnutí Vánoc: C 2 snímky, nejdelší 10,9 ms, celkem 17,1 ms; O 18 snímků, nejdelší **9,0 ms**, celkem 144,4 ms. Chybějící čepicové tvary se stavějí po 2,5 ms na snímek a postava drží předchozí mesh, dokud nejsou hotové všechny tři LOD.
+- Opakované načtení šesti různých populací: cache osob 6,29–6,31 MB, procesní statická paměť po prvním cyklu stabilní ≈ 91,9 MB. `WorldState.generation` při resetu/novém světě uvolní tvary i varianty; živé meshe drží vlastní odkaz.
 
 ## Rizika produkční fáze
 
-- **Hromadná stavba šablon je drahá.** Jedna kombinace look × barva × LOD × čepice stojí 5,4–6,6 ms na PC; přepnutí Vánoc nebo studená příprava staví všechny právě použité kombinace v jednom snímku. První příprava roste na PC ze 104 na 227 ms, na Galaxy Tab A7 lze čekat několikanásobek. Pro 400 unikátních lidí by jen šablony byly řádově sekundy.
-- **Navržené opatření:** geometrii stavět jednou na look × LOD × čepici a barevné varianty vytvářet kopií pole vertex barev s náhradou barvy oblečení, bez nové stavby tvarů. Naměřená kopie je ≈ 29× levnější než plná stavba, ale musí řešit i odvozené odstíny (masku oblečení). Alternativa je rozložit stavbu do několika snímků nebo předehřátí během přípravy světa.
-- **Cache roste do pevného stropu** 18 × 5 × 3 × 2 = 540 šablon (≈ 21,5 MB geometrie) a mezi světy se nečistí. To je záměrně bezpečné, ale znamená trvalou paměťovou rezervu; tabulka růstu výše platí pro jeden stav čepice.
-- **Umístění katalogu:** `person_looks.gd` bude sdílený 2D, 3D i ukládáním, takže v produkci patří mimo `scripts/view3d/` (např. `scripts/person_looks.gd`). V prototypu zůstává na místě, aby se neměnily cesty ani `.uid`.
+- **Tablet není změřený.** PC čísla ukazují ~23% zlepšení studené přípravy rozmanité scény a ~3,7× rychlejší celý katalog 18 looků × 5 barev × 3 LOD, ale Galaxy Tab A7 a Moto G73 mohou mít jiný poměr. Přepnutí Vánoc je na PC 18 snímků; na A7 lze čekat víc snímků, ne jeden dlouhý blok.
+- **Paměť:** jeden stav čepice ≈ 11,5 MB při plné paletě, oba stavy ≈ 23 MB; strop variant 540 drží i libovolné barvy z importu. Uvolněná varianta se při dalším výskytu postavy staví znovu (~0,12 ms), takže LRU může při extrémně pestrém světě způsobit opakovanou práci.
+- **Stavba tvaru je stále drahá:** 5,1–6,7 ms na look ve všech LOD. Studená příprava rozmanité scény 174,6 ms na PC; hlavní zisk je v opakovaných barvách, ne v jednom unikátním looku.
+- **Střídání Vánoc:** postavy se mění postupně během ~18 snímků, ne skokem. Pokud bude působit rušivě, další krok je předstihnout přípravu při vstupu do 3D nebo ukázat průběh přípravy.
+- **Look 0** je bitově shodný s původní C pro všech 5 paletových barev, jednu barvu mimo paletu, všechny LOD i oba stavy čepice; golden test se nemění. Katalog je přesunutý do `scripts/person_looks.gd`.
 
 ## Snímky
 
@@ -201,18 +210,18 @@ Postavy se podle rozhodnutí z CA II vzhledem s ročním obdobím nemění; sní
 
 ## Testy
 
-- `tests/run.ps1 -Suite view`: **1895 kontrol, 0 selhání, 18,1 s**.
-- `tests/run.ps1 -Suite station_placement`: **43 kontrol, 0 selhání, 3,1 s**.
-- `tests/run.ps1 -Profile Full`: **6914 kontrol, 0 selhaných sad, 83,2 s** na předchozím stavu `961e3fa`; po reviewních úpravách se znovu pouští jen `view` a `station_placement`, protože se nezměnilo nic mimo postavičky.
-- Golden look 0: stávající test C prošel beze změny čísel. Nové kontroly: rozpočty všech 18 looků ve všech LOD s/bez čepice; jedna plocha a vertex materiál; chodidla na zemi; výška ≤ 0,585 m bez čepice; přesná barva oblečení na hrudi (aspoň 1 přesný vertex v předním pruhu u LOD 1, aspoň 2 u LOD 0/2; test nekontroluje každý trojúhelník plochy); stabilita výšky a obrysu napříč LOD; sdílení šablon pro stejný look+barvu a odlišnost jiného looku; konkrétní volání přidá právě jednu šablonu, opakování a neplatný index ne; skutečné přepnutí LOD přes `_head` s `character_look`; přepnutí Vánoc přes `_sync_payloads`; `still_person` s lookem > 0; `look_for_seed_v1` se zmrazenými vektory a rozložením; normalizace záporného/mimořádného indexu; 2D kresba všech looků a odlišnost od looku 0; čepice nahrazuje pokrývku; runtime `look` se dostane do modelu a zůstane mimo save data.
+- `tests/run.ps1 -Profile Full`: **7078 kontrol, 0 selhaných sad, 86,9 s**.
+- `tests/run.ps1 -Suite view`: **1962 kontrol, 0 selhání, ~20 s**.
+- `tests/run.ps1 -Suite Saving`: **433 kontrol, 0 selhání, 18,1 s**.
+- `tests/run.ps1 -Suite Cargo`: **96 kontrol, 0 selhání, 3,3 s**.
+- `tests/run.ps1 -Suite station_placement`: **46 kontrol, 0 selhání, 3,3 s**.
+- Golden look 0: stávající test C prošel beze změny čísel. Nové kontroly: rozpočty všech 18 looků ve všech LOD s/bez čepice; jedna plocha a vertex materiál; chodidla na zemi; výška ≤ 0,585 m bez čepice; přesná barva oblečení na hrudi; stabilita výšky a obrysu napříč LOD; shoda dobarveného meshe s plnou stavbou pro 18 looků × 6 barev (5 paletových + jedna mimo paletu) × 3 LOD × 2 stavy čepice – pozice a indexy přesně, barvy ≤ 1/255, look 0 přesně 0; sdílení tvarů mezi barvami a odlišnost variant; nezávislost variant (postavení další barvy nezmění první mesh); počet tvarů vs variant; LRU strop a uvolnění při změně generace světa; přepnutí Vánoc se dočká všech tří cap tvarů; reference režim mapuje i pasažéra v autě a na loďce na look 0; `still_person` s lookem > 0; `look_for_seed_v1` se zmrazenými vektory; normalizace; 2D kresba všech looků.
 
 ## Otevřené body a co čeká na schválení
 
-1. **Výtvarné posouzení uživatele:** 18 vzhledů, jejich poměr, paleta, četnost doplňků a čitelnost ve skupině. Rozhoduje uživatel, ne agent.
-2. **Produkční ukládání vzhledu:** implementovat `look` do `world_store` a `history_state` včetně `look_counter` ve snapshotu Zpět/Znovu, testy uložení/načtení, migrace starých světů a chování při kopírování (dnes žádné není). `world_store.VERSION` podle návrhu není nutné zvyšovat.
-3. **Staré světy:** zvolit, zda chybějící `look` odvodit z obsahu (návrh výše), nebo staré světy nechat jako samé C. Odvození mění vzhled existujících světů, proto je to rozhodnutí uživatele.
-4. **A/B na Galaxy Tab A7:** tento milník tablet neměří; po schválení vzhledu změřit `gameplay` `regular`/`stress` proti `main` a ověřit cenu 18 looků a cache. Moto G73 zůstává otevřené jako u CA II.
-5. **Vánoční čepice v autě:** známé omezení C (clearance −0,041 m) zůstává; nižší varianta pro auto není implementovaná. Non-Christmas vzhledy jsou pod stropem.
-6. **Lavička a hřiště:** renderovány nejsou (volitelné); kotvy se nemění.
-7. **LOD 2 obličej:** nemá oči ani ústa (zděděné z C), takže zblízka vypadá jako hladká hlava; ve vzdálenosti je to záměr. Pokud bude vadit, je to samostatné rozhodnutí o rozpočtu LOD 2.
-8. **2D náhled:** je záměrně jednoduchý; detaily jako knírek a brýle jsou jen náznak. Případný plný redesign 2D není součástí.
+1. **A/B na Galaxy Tab A7:** změřit `gameplay` `regular`/`stress` proti `main` (C/D/D/C ve stejném APK přes `-ReferencePeople` a request JSON) a ověřit cenu 18 looků a cache. Moto G73 zůstává otevřené jako u CA II.
+2. **Nezávislé review a merge:** review diffu proti cílové větvi, potom merge do `main` až na výslovný pokyn uživatele.
+3. **Vánoční čepice v autě:** známé omezení C (clearance −0,041 m) zůstává; nižší varianta pro auto není implementovaná. Non-Christmas vzhledy jsou pod stropem.
+4. **Lavička a hřiště:** renderovány nejsou (volitelné); kotvy se nemění.
+5. **LOD 2 obličej:** nemá oči ani ústa (zděděné z C), takže zblízka vypadá jako hladká hlava; ve vzdálenosti je to záměr. Pokud bude vadit, je to samostatné rozhodnutí o rozpočtu LOD 2.
+6. **2D náhled:** je záměrně jednoduchý; detaily jako knírek a brýle jsou jen náznak. Případný plný redesign 2D není součástí.

@@ -2,6 +2,7 @@ extends Node
 const Experiment := preload("res://experiments/view3d/experiment.gd")
 const Comparison := preload("res://experiments/view3d/comparison.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 var panel := PanelContainer.new()
 var status := Label.new()
 var buttons: Dictionary = {}
@@ -409,6 +410,8 @@ func _maybe_run_request() -> void:
 	var requested_id: String = str(parsed.get("id", ""))
 	var requested_fixture: String = str(parsed.get("fixture", ""))
 	var action: String = str(parsed.get("action", ""))
+	# A/B of the character catalogue in the same APK: C draws every person as look 0.
+	PersonLookAssign.reference_only = bool(parsed.get("reference", false))
 	if not requested_fixture in ["demo", "regular", "stress"]:
 		print("VIEW3D_FAILED ", fixture, " (neznámá fixture: ", requested_fixture, ")")
 		return

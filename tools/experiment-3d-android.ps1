@@ -12,6 +12,8 @@ param(
     [switch]$ReuseInstalled,
     [switch]$LongRun,
     [switch]$FixedStep,
+    # A/B people: draw every figure as look 0 in the same APK; the request carries it.
+    [switch]$ReferencePeople,
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300
@@ -143,9 +145,9 @@ function Read-Log {
     }
     return $lines
 }
-function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$RequestId) {
+function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$RequestId, [bool]$Reference) {
     $local = Join-Path $directory ('request-' + [guid]::NewGuid().ToString('N') + '.json')
-    [IO.File]::WriteAllText($local, (@{ id = $RequestId; fixture = $Fixture; action = $Action } | ConvertTo-Json -Compress))
+    [IO.File]::WriteAllText($local, (@{ id = $RequestId; fixture = $Fixture; action = $Action; reference = $Reference } | ConvertTo-Json -Compress))
     $external = $requestPath.Substring(0, $requestPath.LastIndexOf('/'))
     Adb @('shell','mkdir','-p',$external) | Out-Null
     # Write under a temporary name, verify the transfer, then rename atomically so
@@ -175,7 +177,7 @@ try {
         $key = if ($FixedStep) { "${setting}_fixed" } elseif ($LongRun) { "${setting}_long" } else { $setting }
         $requestId = [guid]::NewGuid().ToString('N')
         Stop-Probe
-        Write-BenchmarkRequest $Fixture $key $requestId
+        Write-BenchmarkRequest $Fixture $key $requestId ([bool]$ReferencePeople)
         $null = Start-Probe -RequestId $requestId
         if ($setting -in @('gameplay_boats','gameplay_boat_live','gameplay_boat_view','gameplay_boat_streams','gameplay_piers')) { Start-Sleep -Milliseconds 500 }
         # An explicit timeout wins; otherwise the profile's own default keeps a
@@ -261,7 +263,7 @@ try {
         # no stale file behind.
         $requestId = [guid]::NewGuid().ToString('N')
         Stop-Probe
-        Write-BenchmarkRequest $Fixture 'play' $requestId
+        Write-BenchmarkRequest $Fixture 'play' $requestId ([bool]$ReferencePeople)
         $null = Start-Probe -Play
     }
 } finally {

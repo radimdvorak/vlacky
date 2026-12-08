@@ -13,7 +13,7 @@ const Fixtures := preload("res://experiments/view3d/fixtures.gd")
 const Gameplay := preload("res://experiments/view3d/gameplay_fixture.gd")
 const Store := preload("res://scripts/world_store.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
-const Looks := preload("res://scripts/view3d/person_looks.gd")
+const Looks := preload("res://scripts/person_looks.gd")
 
 var _report := {}
 

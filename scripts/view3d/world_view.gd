@@ -244,6 +244,8 @@ const _PHASE_PROGRESS := {
 var _phase_started := 0
 # Static content of the last build; equal content needs no new geometry.
 var _built_signature: Array = []
+## WorldState generation the model cache was built for; a reset/generate drops it.
+var _built_generation := -1
 ## Whether the last build left any scenery region cached. A later empty cache
 ## means a deliberate cold start, not a world that simply has no cached regions.
 var _scenery_cache_warm := false
@@ -451,10 +453,13 @@ func rebuild(state: State, cold := false) -> void:
 	if build_running: return
 	build_running = true
 	var started := Time.get_ticks_usec()
+	var world_changed: bool = source != state or state.generation != _built_generation
 	if source != state:
 		if source != null and source.edited.is_connected(_on_edited): source.edited.disconnect(_on_edited)
 		source = state
 		source.edited.connect(_on_edited)
+	_built_generation = state.generation
+	if world_changed: model_lod.release_world_cache()
 	_geometry_dirty = false
 	model_lod.configure(self)
 	model_lod.clear()
@@ -655,7 +660,7 @@ func rebuild(state: State, cold := false) -> void:
 		for pose in source.read_payloads():
 			if pose.kind not in ["person", "rabbit", "snowman"]: continue
 			for lod in 3:
-				model_lod.mesh(pose.kind, pose.color, lod)
+				model_lod.mesh(pose.kind, pose.color, lod, pose.look if pose.kind == "person" else 0)
 				await yield_if_due()
 		await _phase("character_templates")
 	build_running = false
@@ -2058,12 +2063,19 @@ func _sync_payloads() -> void:
 	var live: Dictionary = _live_payload_ids
 	live.clear()
 	_live_payload_poses.clear()
-	for pose in source.read_payloads():
+	var poses: Array[State.PayloadPose] = source.read_payloads()
+	# Missing Christmas/plain shapes are built in small slices; a person keeps the
+	# previous mesh until all three LODs of its look are ready.
+	if model_lod_enabled: model_lod.prepare_person_shapes(poses, christmas)
+	for pose in poses:
 		live[pose.id] = true
 		_live_payload_poses[pose.id] = pose
 		var look: PayloadLook = _payload_looks.get(pose.id)
 		var lod_on := model_lod_enabled
-		if look == null or look.kind != pose.kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas:
+		var shape_ready := true
+		if lod_on and pose.kind == "person" and payloads.has(pose.id) and look != null and look.christmas != christmas:
+			shape_ready = model_lod.person_shapes_ready(pose.look, christmas)
+		if shape_ready and (look == null or look.kind != pose.kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas):
 			# The style string and its colour text are built only when the look
 			# changes; static cargo and figures skip them on every other frame.
 			var style := pose.kind + pose.color.to_html()

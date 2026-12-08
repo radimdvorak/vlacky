@@ -13,7 +13,8 @@ const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
 const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
 const CharacterModels := preload("res://scripts/view3d/character_models.gd")
-const Looks := preload("res://scripts/view3d/person_looks.gd")
+const Looks := preload("res://scripts/person_looks.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const VIEW_SIZE := Vector2i(960, 720)
 const SHIRT := Color("cf825b")
 const CAP_RED := Color("c8322b")
@@ -103,7 +104,10 @@ func _measure() -> void:
 					aabb.position.x, aabb.position.y, aabb.position.z, aabb.size.x, aabb.size.y, aabb.size.z])
 		shapes[look] = look_row
 	# The first build of every look, all three levels together, on a cold cache.
+	view.christmas = false
 	var timings := []
+	var shape_timings := []
+	var variant_timings := []
 	for look in Looks.count():
 		var local = ModelLOD.new()
 		local.configure(view)
@@ -111,7 +115,9 @@ func _measure() -> void:
 		for lod in 3: local.mesh("person", SHIRT, lod, look)
 		var ms := (Time.get_ticks_usec() - started) / 1000.0
 		timings.append(ms)
-		print("BUILD look=%d name=%s ms=%.3f" % [look, Looks.look(look).name, ms])
+		shape_timings.append(local.shape_ms)
+		variant_timings.append(local.variant_ms)
+		print("BUILD look=%d name=%s ms=%.3f shape_ms=%.3f variant_ms=%.3f" % [look, Looks.look(look).name, ms, local.shape_ms, local.variant_ms])
 	var distribution := {}
 	for i in 5000:
 		var look := Looks.look_for_seed_v1(i)
@@ -120,16 +126,36 @@ func _measure() -> void:
 	print("CACHE look=0 person_templates=", _person_templates(view.model_lod))
 	# Cache growth for 10, 50, 200 and 400 passengers, seeded look and cycling colour.
 	var growth := {}
-	for count in [10, 50, 200, 400]:
+	for count in [10, 50, 100, 200, 400]:
 		var local = ModelLOD.new()
 		local.configure(view)
 		local.templates.clear()
+		var started := Time.get_ticks_usec()
 		for i in count:
 			var look := Looks.look_for_seed_v1(9000 + i)
 			var colour: Color = Main.TRAIN_COLORS[i % Main.TRAIN_COLORS.size()]
 			for lod in 3: local.mesh("person", colour, lod, look)
-		growth[count] = {"templates": _person_templates(local), "mesh_bytes": _template_bytes(local)}
-		print("GROWTH passengers=%d templates=%d bytes=%d" % [count, growth[count].templates, growth[count].mesh_bytes])
+		var ms := (Time.get_ticks_usec() - started) / 1000.0
+		growth[count] = {"templates": _person_templates(local), "shapes": local.person_shape_count(),
+			"variants": local.person_variant_count(), "mesh_bytes": _template_bytes(local),
+			"cache_bytes": local.person_cache_bytes(), "ms": ms}
+		print("GROWTH passengers=%d templates=%d shapes=%d variants=%d bytes=%d cache_bytes=%d ms=%.2f" % [count, growth[count].templates, growth[count].shapes, growth[count].variants, growth[count].mesh_bytes, growth[count].cache_bytes, ms])
+	# The whole catalogue in every palette, cold; the same loop again is the warm hit path.
+	var cold = ModelLOD.new()
+	cold.configure(view)
+	var cold_started := Time.get_ticks_usec()
+	for look in Looks.count():
+		for lod in 3:
+			for colour in Main.TRAIN_COLORS: cold.mesh("person", colour, lod, look)
+	var cold_ms := (Time.get_ticks_usec() - cold_started) / 1000.0
+	var warm_started := Time.get_ticks_usec()
+	for look in Looks.count():
+		for lod in 3:
+			for colour in Main.TRAIN_COLORS: cold.mesh("person", colour, lod, look)
+	var warm_ms := (Time.get_ticks_usec() - warm_started) / 1000.0
+	_metrics["cold_warm_catalogue"] = {"cold_ms": cold_ms, "warm_ms": warm_ms, "shapes": cold.person_shape_count(),
+		"variants": cold.person_variant_count(), "cache_bytes": cold.person_cache_bytes()}
+	print("CATALOGUE cold_ms=%.2f warm_ms=%.2f shapes=%d variants=%d cache_bytes=%d" % [cold_ms, warm_ms, cold.person_shape_count(), cold.person_variant_count(), cold.person_cache_bytes()])
 	# Copying a built mesh and swapping the exact clothes colour is much cheaper than
 	# building the same shapes again. Only the exact base colour is swapped here; a real
 	# production recolour would also need the derived shades (trousers, trims) mapped.
@@ -162,10 +188,12 @@ func _measure() -> void:
 	_metrics["color_variant"] = {"looks": Looks.count(), "full_build_ms": full_ms, "copy_ms": copy_ms,
 		"full_total_ms": full_total, "copy_total_ms": copy_total,
 		"full_average_ms": full_total / Looks.count(), "copy_average_ms": copy_total / Looks.count(),
-		"note": "Copy replaces only the exact clothes base colour; derived shades would need a production paint mask."}
+		"note": "Production variants use the stored recipe (`shape_ms` / `variant_ms`); this old copy benchmark swaps only the exact base colour."}
 	print("COLOR_VARIANT full_total_ms=%.2f copy_total_ms=%.2f full_avg_ms=%.2f copy_avg_ms=%.2f" % [full_total, copy_total, full_total / Looks.count(), copy_total / Looks.count()])
 	_metrics["shapes"] = shapes
 	_metrics["build_ms"] = timings
+	_metrics["shape_ms"] = shape_timings
+	_metrics["variant_ms"] = variant_timings
 	_metrics["distribution_5000"] = distribution
 	_metrics["cache_growth"] = growth
 	_write_manifest()
@@ -626,16 +654,18 @@ func _capture_2d() -> void:
 	await process_frame
 
 
-## Draw calls, primitives, unique meshes and materials in the same wide frame for the
-## diverse crowd and for all-C. Also the first preparation of two fresh 3D worlds.
+## Draw calls, primitives, unique meshes and materials for the reference (C) and the
+## catalogue (O), cold/warm preparation medians, the longest incremental slice and the
+## Christmas switch. Also the cache shape/variant/byte counts.
 func _measure_scene() -> void:
 	_world.visible = true
 	_view.christmas = false
 	var both := (_centre(_group_ids, 0.3) + _centre(_wagon_ids, 0.55)) * 0.5
 	await _place_camera(both + Vector3(2.4, 1.35, 3.4), both + Vector3(0, 0.25, 0), 50.0)
 	var scenes := {}
-	for diverse in [true, false]:
-		_set_looks(_group_ids + _wagon_ids, diverse)
+	for variant in ["C", "O"]:
+		PersonLookAssign.reference_only = variant == "C"
+		_set_looks(_group_ids + _wagon_ids, true)
 		_view.sync()
 		await _settle()
 		await _frame()
@@ -643,39 +673,167 @@ func _measure_scene() -> void:
 		var primitives := Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
 		var meshes := {}
 		var materials := {}
+		var person_looks := {}
+		var people := 0
 		for model in _view.payloads.values():
+			if model.has_meta("character_kind") and model.get_meta("character_kind") == "person":
+				people += 1
+				person_looks[model.get_meta("character_look", -1)] = true
 			if model.get_child_count() == 0: continue
 			var part: MeshInstance3D = model.get_child(0)
 			if part.mesh != null: meshes[part.mesh] = true
 			if part.material_override != null: materials[part.material_override] = true
-		scenes["diverse" if diverse else "uniform"] = {"draw_calls": int(draws), "primitives": int(primitives),
+		scenes[variant] = {"draw_calls": int(draws), "primitives": int(primitives),
+			"people": people, "unique_person_looks": person_looks.size(),
 			"unique_meshes": meshes.size(), "unique_materials": materials.size(),
-			"person_templates": _person_templates(_view.model_lod), "mesh_bytes": _template_bytes(_view.model_lod)}
-		await _save("measure-" + ("diverse" if diverse else "uniform"))
+			"person_templates": _person_templates(_view.model_lod),
+			"shapes": _view.model_lod.person_shape_count(),
+			"variants": _view.model_lod.person_variant_count(),
+			"mesh_bytes": _template_bytes(_view.model_lod),
+			"cache_bytes": _view.model_lod.person_cache_bytes()}
+		await _save("measure-" + variant)
+		print("SCENE %s people=%d unique_person_looks=%d draw_calls=%d" % [variant, people, person_looks.size(), int(draws)])
 	_metrics["scene"] = scenes
-	# Cold preparation: a fresh view with all-C people, then with the diverse crowd.
-	_set_looks(_group_ids, false)
-	var started := Time.get_ticks_usec()
-	var uniform_view = View.new()
-	uniform_view.model_lod_enabled = true
-	root.add_child(uniform_view)
-	await uniform_view.rebuild(_world.world_state)
-	var uniform_ms := (Time.get_ticks_usec() - started) / 1000.0
-	uniform_view.queue_free()
-	await process_frame
+	PersonLookAssign.reference_only = false
+
+	# Five cold runs on fresh views and five warm rebuilds on each same view.
+	var preparations := {}
+	for variant in ["C", "O"]:
+		PersonLookAssign.reference_only = variant == "C"
+		_set_looks(_group_ids + _wagon_ids, true)
+		var cold: Array = []
+		var warm: Array = []
+		var cache := {}
+		for run in 5:
+			var fresh = View.new()
+			fresh.model_lod_enabled = true
+			root.add_child(fresh)
+			var started := Time.get_ticks_usec()
+			await fresh.rebuild(_world.world_state)
+			cold.append((Time.get_ticks_usec() - started) / 1000.0)
+			if run == 0:
+				cache = {"shapes": fresh.model_lod.person_shape_count(), "variants": fresh.model_lod.person_variant_count(),
+					"person_templates": _person_templates(fresh.model_lod),
+					"mesh_bytes": _template_bytes(fresh.model_lod), "cache_bytes": fresh.model_lod.person_cache_bytes()}
+			started = Time.get_ticks_usec()
+			await fresh.rebuild(_world.world_state)
+			warm.append((Time.get_ticks_usec() - started) / 1000.0)
+			fresh.queue_free()
+			await process_frame
+		preparations[variant] = {"cold_ms": cold, "cold_median_ms": _median(cold),
+			"warm_ms": warm, "warm_median_ms": _median(warm), "cache": cache}
+		if scenes.has(variant):
+			for key in cache: scenes[variant][key] = cache[key]
+		print("PREPARE %s cold_median_ms=%.2f warm_median_ms=%.2f" % [variant, preparations[variant].cold_median_ms, preparations[variant].warm_median_ms])
+	PersonLookAssign.reference_only = false
+
+	# The longest single slice of an incremental cold build (the picture is not blocked).
+	var slices := {}
+	for variant in ["C", "O"]:
+		PersonLookAssign.reference_only = variant == "C"
+		_set_looks(_group_ids + _wagon_ids, true)
+		var fresh = View.new()
+		fresh.model_lod_enabled = true
+		fresh.incremental_build = true
+		root.add_child(fresh)
+		await fresh.rebuild(_world.world_state)
+		slices[variant] = {"longest_slice_ms": fresh.longest_slice_ms}
+		fresh.queue_free()
+		await process_frame
+		print("PREPARE_SLICE %s longest_ms=%.2f" % [variant, slices[variant].longest_slice_ms])
+	PersonLookAssign.reference_only = false
+	_metrics["prepare_ms"] = preparations
+	_metrics["prepare_slice_ms"] = slices
+
+	# Switching Christmas builds the missing cap shapes in small sync slices; measure
+	# the worst single frame and the number of frames until every figure has its cap.
+	var switches := {}
+	for variant in ["C", "O"]:
+		PersonLookAssign.reference_only = variant == "C"
+		_set_looks(_group_ids + _wagon_ids, true)
+		_view.christmas = false
+		_view.sync()
+		await _settle()
+		var poses: Array = _view.source.read_payloads()
+		var on_frames := 0
+		var on_max := 0.0
+		var on_total := 0.0
+		_view.christmas = true
+		while on_frames < 600:
+			var started := Time.get_ticks_usec()
+			_view.sync()
+			var ms := (Time.get_ticks_usec() - started) / 1000.0
+			on_max = maxf(on_max, ms)
+			on_total += ms
+			on_frames += 1
+			if _view.model_lod.pending_person_shapes(poses, true) == 0: break
+			await process_frame
+		var off_frames := 0
+		var off_max := 0.0
+		var off_total := 0.0
+		_view.christmas = false
+		while off_frames < 600:
+			var started := Time.get_ticks_usec()
+			_view.sync()
+			var ms := (Time.get_ticks_usec() - started) / 1000.0
+			off_max = maxf(off_max, ms)
+			off_total += ms
+			off_frames += 1
+			if _view.model_lod.pending_person_shapes(poses, false) == 0: break
+			await process_frame
+		switches[variant] = {"on_frames": on_frames, "on_max_frame_ms": on_max, "on_total_ms": on_total,
+			"off_frames": off_frames, "off_max_frame_ms": off_max, "off_total_ms": off_total,
+			"shapes": _view.model_lod.person_shape_count(), "variants": _view.model_lod.person_variant_count()}
+		print("SWITCH %s on_frames=%d on_max_ms=%.2f on_total_ms=%.2f off_frames=%d off_max_ms=%.2f" % [variant, on_frames, on_max, on_total, off_frames, off_max])
+	PersonLookAssign.reference_only = false
+	_view.christmas = false
+	_view.sync()
+	_metrics["christmas_switch"] = switches
+
+	# Repeated world loads: every cycle uses a different look/colour population and a
+	# fresh view, then frees it. The cache must not grow with the cycle count.
+	var cycles := []
+	for cycle in 6:
+		for i in _group_ids.size():
+			var item = _cargo_by_id(_group_ids[i])
+			if item != null:
+				item.look = (i + cycle) % Looks.count()
+				item.person_color = Main.TRAIN_COLORS[(i + cycle) % Main.TRAIN_COLORS.size()]
+		var fresh = View.new()
+		fresh.model_lod_enabled = true
+		root.add_child(fresh)
+		await fresh.rebuild(_world.world_state)
+		cycles.append({"cycle": cycle, "shapes": fresh.model_lod.person_shape_count(),
+			"variants": fresh.model_lod.person_variant_count(),
+			"cache_bytes": fresh.model_lod.person_cache_bytes(),
+			"static_memory": OS.get_static_memory_usage()})
+		fresh.queue_free()
+		await process_frame
+		await create_timer(0.1).timeout
+	_metrics["world_cycles"] = cycles
 	_set_looks(_group_ids, true)
-	started = Time.get_ticks_usec()
-	var diverse_view = View.new()
-	diverse_view.model_lod_enabled = true
-	root.add_child(diverse_view)
-	await diverse_view.rebuild(_world.world_state)
-	var diverse_ms := (Time.get_ticks_usec() - started) / 1000.0
-	diverse_view.queue_free()
-	await process_frame
-	_metrics["prepare_ms"] = {"uniform": uniform_ms, "diverse": diverse_ms}
+	_view.sync()
 	_metrics["looks"] = Looks.count()
 	_metrics["train_colors"] = Main.TRAIN_COLORS.size()
-	print("PREPARE uniform_ms=%.2f diverse_ms=%.2f" % [uniform_ms, diverse_ms])
+	# Prototype P (5265d61) measured by the previous study; kept for the C/P/O table.
+	_metrics["P_source"] = {
+		"revision": "5265d61",
+		"source": "work/benchmarks/character-art-iii-2026-12-08.json",
+		"scene": {"draw_calls": 291, "primitives_diverse": 144458, "primitives_uniform": 138385,
+			"unique_meshes_diverse": 35, "unique_meshes_uniform": 14, "materials": 1,
+			"person_templates": 188, "mesh_bytes": 7468520},
+		"prepare_ms": {"diverse": 227.307, "uniform": 103.974},
+		"build_ms": {"per_look_avg": 5.9, "all_18": 99.667},
+		"color_variant": {"full_total_ms": 99.667, "copy_total_ms": 3.465},
+		"cache_growth": {"10": [30, 1178344], "50": [126, 4996328], "200": [252, 10023376], "400": [264, 10497352]},
+		"note": "One run per preparation; warm runs and Christmas slicing were not measured."
+	}
+
+
+func _median(values: Array) -> float:
+	var sorted := values.duplicate()
+	sorted.sort()
+	return float(sorted[sorted.size() / 2]) if sorted.size() % 2 == 1 else (float(sorted[sorted.size() / 2 - 1]) + float(sorted[sorted.size() / 2])) * 0.5
 
 
 func _wants(stage: String) -> bool:

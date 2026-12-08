@@ -3,7 +3,7 @@ extends SceneTree
 
 const Main := preload("res://scripts/main.gd")
 const TestSupport := preload("res://tests/test_support.gd")
-const PersonLooks := preload("res://scripts/view3d/person_looks.gd")
+const PersonLooks := preload("res://scripts/person_looks.gd")
 const Action := Main.Toolbar.Action
 
 var _world: Main

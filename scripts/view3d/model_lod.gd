@@ -4,7 +4,7 @@ const NEAR := 160.0
 const MEDIUM := 60.0
 const HLOD := preload("res://scripts/view3d/forest_hlod.gd")
 const CharacterModels := preload("res://scripts/view3d/character_models.gd")
-const PersonLooks := preload("res://scripts/view3d/person_looks.gd")
+const PersonLooks := preload("res://scripts/person_looks.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const CHARACTER_NEAR := 70.0
 const CHARACTER_MEDIUM := 25.0
@@ -13,6 +13,20 @@ var _fallback_options: RenderOptions = RenderOptions.gameplay()
 var bases := {}
 var atlas_material: StandardMaterial3D
 var templates := {}
+## Person shapes: geometry + colour recipe once per look x LOD x Christmas cap.
+var shapes := {}
+## Colour variants are lazy and bounded; an arbitrary clothes colour from an old or
+## imported world must not grow the cache without a limit.
+const PERSON_VARIANT_LIMIT := 540
+var person_variant_limit := PERSON_VARIANT_LIMIT
+var _variant_uses := {}
+var _variant_clock := 0
+var cache_evictions := 0
+var world_cache_releases := 0
+var shapes_built := 0
+var variants_built := 0
+var shape_ms := 0.0
+var variant_ms := 0.0
 var groves: Array = []
 var next_update := 0
 ## Aktualizace hájů po částech: každý snímek nejvýš slice_us mikrosekund, aby se
@@ -145,6 +159,24 @@ func mesh(kind: String, color: Color, lod: int, look := 0) -> Dictionary:
 	# Only people carry a look; the rabbit and the snowman keep exactly one look.
 	if kind == "person": key.append(person_look)
 	if kind in ["person", "rabbit", "snowman"]:
+		if kind == "person":
+			if not templates.has(key):
+				var shape_key := [person_look, lod, cap]
+				var shape = shapes.get(shape_key)
+				if shape == null:
+					var shape_started := Time.get_ticks_usec()
+					shape = CharacterModels.new().person_shape(view, lod, cap, person_look)
+					shape_ms += (Time.get_ticks_usec() - shape_started) / 1000.0
+					shapes[shape_key] = shape
+					shapes_built += 1
+				var variant_started := Time.get_ticks_usec()
+				templates[key] = {"mesh": shape.variant(color), "material": view.vertex_material()}
+				variant_ms += (Time.get_ticks_usec() - variant_started) / 1000.0
+				variants_built += 1
+				_touch_variant(key)
+			else:
+				_touch_variant(key)
+			return templates[key]
 		if not templates.has(key):
 			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, cap, person_look)
 			view.pack_meshes(model)
@@ -183,6 +215,111 @@ func mesh(kind: String, color: Color, lod: int, look := 0) -> Dictionary:
 			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		templates[key] = {"mesh": result, "material": atlas_material}
 	return templates[key]
+
+## Remembers a variant use for the LRU bound. Removing an evicted mesh is safe:
+## a live MeshInstance keeps its own reference, only the cache entry is dropped.
+func _touch_variant(key: Array) -> void:
+	_variant_clock += 1
+	_variant_uses[key] = _variant_clock
+	while _variant_uses.size() > person_variant_limit:
+		var oldest_key: Array = []
+		var oldest := 0x7fffffff
+		for candidate in _variant_uses:
+			if int(_variant_uses[candidate]) < oldest:
+				oldest = int(_variant_uses[candidate])
+				oldest_key = candidate
+		if oldest_key.is_empty(): break
+		templates.erase(oldest_key)
+		_variant_uses.erase(oldest_key)
+		cache_evictions += 1
+
+
+## Drops the person shapes and colour variants, for a genuinely different world.
+## Shapes are cheap to rebuild and never outnumber 18 looks x 3 LODs x 2 caps.
+func release_world_cache() -> void:
+	world_cache_releases += 1
+	shapes.clear()
+	shapes_built = 0
+	variants_built = 0
+	shape_ms = 0.0
+	variant_ms = 0.0
+	_variant_uses.clear()
+	for key in templates.keys():
+		if key is Array and key.size() > 0 and key[0] == "person": templates.erase(key)
+
+
+func person_shape_count() -> int:
+	return shapes.size()
+
+
+## Builds the missing cap/plain shapes for the people in `poses`, at most `budget_us`
+## of work per call. The view keeps the previous meshes until all three LODs of a
+## look are ready, so Christmas switching is spread over frames instead of one freeze.
+func prepare_person_shapes(poses: Array, christmas: bool, budget_us := 2500) -> void:
+	var started := Time.get_ticks_usec()
+	var pending := {}
+	for pose in poses:
+		if pose.kind != "person": continue
+		var look: int = PersonLooks.normalize(pose.look)
+		if pending.has(look) or person_shapes_ready(look, christmas): continue
+		pending[look] = true
+	for look in pending:
+		for lod in 3:
+			var key := [look, lod, christmas]
+			if shapes.has(key): continue
+			var shape_started := Time.get_ticks_usec()
+			shapes[key] = CharacterModels.new().person_shape(view, lod, christmas, look)
+			shape_ms += (Time.get_ticks_usec() - shape_started) / 1000.0
+			shapes_built += 1
+			if Time.get_ticks_usec() - started >= budget_us: return
+
+
+func person_shapes_ready(look: int, christmas: bool) -> bool:
+	var normalized: int = PersonLooks.normalize(look)
+	for lod in 3:
+		if not shapes.has([normalized, lod, christmas]): return false
+	return true
+
+
+## How many looks still need a shape for this cap state; the benchmark waits for zero.
+func pending_person_shapes(poses: Array, christmas: bool) -> int:
+	var pending := {}
+	for pose in poses:
+		if pose.kind != "person": continue
+		var look: int = PersonLooks.normalize(pose.look)
+		if not person_shapes_ready(look, christmas): pending[look] = true
+	return pending.size()
+
+
+func person_variant_count() -> int:
+	return _variant_uses.size()
+
+
+## Bytes held by the person templates and their shapes; diagnostics and benchmarks.
+func person_cache_bytes() -> int:
+	var seen := {}
+	var total := 0
+	for key in _variant_uses:
+		var template = templates.get(key)
+		if template == null: continue
+		var mesh: Mesh = template.mesh
+		if seen.has(mesh): continue
+		seen[mesh] = true
+		total += mesh_bytes(mesh)
+	for shape in shapes.values(): total += shape.bytes()
+	return total
+
+
+static func mesh_bytes(mesh: Mesh) -> int:
+	var total := 0
+	for surface in mesh.get_surface_count():
+		var arrays: Array = mesh.surface_get_arrays(surface)
+		total += arrays[Mesh.ARRAY_VERTEX].size() * 12
+		if arrays[Mesh.ARRAY_NORMAL] != null: total += arrays[Mesh.ARRAY_NORMAL].size() * 12
+		if arrays[Mesh.ARRAY_COLOR] != null: total += arrays[Mesh.ARRAY_COLOR].size() * 16
+		if arrays[Mesh.ARRAY_INDEX] != null: total += arrays[Mesh.ARRAY_INDEX].size() * 4
+	return total
+
 
 func character(kind: String, color: Color, look := 0) -> Node3D:
 	# Every level of the combination is built up front, so switching LOD only swaps meshes.
