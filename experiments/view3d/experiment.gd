@@ -50,7 +50,15 @@ func _ready() -> void:
 	if OS.get_name() != "Android": get_window().size = Vector2i(1280, 720)
 	process_priority = 100
 	# Manual 3D experiment: -ReferencePeople / -CharacterVariant (display only).
-	if not PersonLookAssign.apply_cli(OS.get_cmdline_user_args()): push_error("Unknown --character-variant")
+	if not PersonLookAssign.apply_cli(OS.get_cmdline_user_args()):
+		push_error("Unknown --character-variant")
+		# Stop without a world: no frame may run the experiment half set up.
+		set_process(false)
+		set_physics_process(false)
+		set_process_input(false)
+		set_process_unhandled_input(false)
+		get_tree().quit(1)
+		return
 	world = load("res://main.tscn").instantiate()
 	world.persistence_enabled = false
 	world.diagnostic_experiment = diagnostic_experiment

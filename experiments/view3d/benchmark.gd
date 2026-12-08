@@ -123,6 +123,7 @@ func run() -> void:
 				comparison.measure_seconds = 4.0 if arg == "--gameplay-boat-view" else 12.0
 		if arg.begins_with("--perf-fixes=") and not PerfFixes.apply(arg.trim_prefix("--perf-fixes=")):
 			push_error("Unknown --perf-fixes: " + arg)
+			comparison.free()
 			quit(1)
 			return
 		if arg.begins_with("--render-scale="): comparison.render_scale = clampf(float(arg.trim_prefix("--render-scale=")), 0.25, 1.0)

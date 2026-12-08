@@ -527,6 +527,13 @@ static func _variant_checks(view, world, check: Callable) -> void:
 		and PersonLookAssign.reference_only, "--character-reference stays an alias of variant C")
 	PersonLookAssign.reset_variant()
 	check.call(not PersonLookAssign.apply_cli(PackedStringArray(["--character-variant=Q"])), "An unknown CLI variant fails the run")
+	var serial := PersonLookAssign.variant_serial
+	check.call(not PersonLookAssign.apply_cli(PackedStringArray(["--character-reference", "--character-variant=G", "--character-variant=Q"]))
+		and PersonLookAssign.variant() == "D" and PersonLookAssign.variant_serial == serial, "A bad CLI variant is rejected before any argument is applied")
+	var PerfFixes = load("res://experiments/view3d/perf_fixes.gd")
+	check.call(PerfFixes.apply("0") and PerfFixes.label() == "0" and PerfFixes.apply("") and PerfFixes.label() == "O1+O2"
+		and not PerfFixes.apply("O3") and PerfFixes.apply("o2") and PerfFixes.label() == "O2", "Empty perf fixes mean production, 0 none, unknown names fail")
+	PerfFixes.reset()
 	# The game never reads the switch: only the benchmark and the experiment call apply_cli.
 	var callers: Array = []
 	var scanned := 0

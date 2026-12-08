@@ -99,10 +99,15 @@ static func reset_variant() -> void:
 ## Benchmark and 3D experiment arguments only; the game itself never calls this.
 ## Returns false when `--character-variant=` names an unknown variant.
 static func apply_cli(arguments: PackedStringArray) -> bool:
-	if "--character-reference" in arguments: set_variant("C")
+	# Validate every argument first: a bad value leaves the current variant untouched.
+	var requested: Array = []
 	for argument in arguments:
 		if argument.begins_with("--character-variant="):
-			if not set_variant(argument.trim_prefix("--character-variant=")): return false
+			var value := argument.trim_prefix("--character-variant=")
+			if parse_variant(value).name == "": return false
+			requested.append(value)
+	if "--character-reference" in arguments: set_variant("C")
+	for value in requested: set_variant(value)
 	return true
 
 
