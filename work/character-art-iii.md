@@ -233,7 +233,7 @@ Nezávislé review Gemini Neon High nad `7c3c25b` potvrdilo několik okrajových
 
 ## Otevřené body a co čeká na schválení
 
-1. **A/B na Galaxy Tab A7:** zopakovat na finální revizi `9204c1b` s APK z [Závěrečného ověření](#závěrečné-ověření-2026-12-08) (C/D/D/C, `regular` i `stress`, `crowd` a `crowd_2d`, limit P95 ≤ 40 ms); ověřit cenu 18 looků, oprav O1/O2 a cache. Moto G73 je ověřené (tamtéž), A7 zůstává otevřené.
+1. **A/B na Galaxy Tab A7:** zopakovat na finální revizi `8ba046c` s APK z [Závěrečného ověření](#závěrečné-ověření-2026-12-08) (C/D/D/C, `regular` i `stress`, `crowd` a `crowd_2d`, limit P95 ≤ 40 ms); ověřit cenu 18 looků, oprav O1/O2 a cache. Moto G73 je ověřené (tamtéž), A7 zůstává otevřené.
 2. **Nezávislé review a merge:** review diffu proti cílové větvi, potom merge do `main` až na výslovný pokyn uživatele.
 3. **Vánoční čepice v autě:** známé omezení C (clearance −0,041 m) zůstává; nižší varianta pro auto není implementovaná. Non-Christmas vzhledy jsou pod stropem.
 4. **Lavička a hřiště:** renderovány nejsou (volitelné); kotvy se nemění.
@@ -583,12 +583,14 @@ Větev `exp/cha3-final` z `experiment/character-art-iii` `f460d25`; rozhodnutí 
 
 | | |
 |---|---|
-| Revize | `9204c1b` (`perf(character-art): remove diagnostic variants and test O1/O2`) |
-| Cesta | `%TEMP%\vlacky-cha3-final\cha3-final-9204c1b-benchmark.apk` |
+| Revize | `8ba046c` (finální revize po nezávislém review; produkční kód bez změny) |
+| Cesta | `%TEMP%\vlacky-cha3-final\cha3-final-8ba046c-benchmark.apk` |
 | Balíček | `cz.vlacky.hra.benchmark` (aapt: `versionCode 22001`, `versionName 0.22.1`) |
-| Velikost | 104 238 335 B (99,4 MiB) |
-| SHA-256 | `862440F03E7687C7CB62A9A7A419AF11C4C0B351BA5BEB43E02CE5A83175B5C2` |
+| Velikost | 104 238 259 B (99,4 MiB) |
+| SHA-256 | `A68825F481559009A5C38DD40169ADB94059EDC01946CF6FBAEC7F9F8B9310F4` |
 | Podpis | APK Signature Scheme v2, 1 podepisující |
+
+Starší APK `%TEMP%\vlacky-cha3-final\cha3-final-9204c1b-benchmark.apk` (sha256 `862440F03E7687C7CB62A9A7A419AF11C4C0B351BA5BEB43E02CE5A83175B5C2`) se nemazal: odpovídá měření na Moto G73. Nový APK z `8ba046c` se na G73 neinstaloval ani neměřil, protože produkční kód se nezměnil.
 
 ### Moto G73 – kontrolní ověření produkce
 
@@ -625,7 +627,7 @@ První pokus wrapperu `character-variants-android.ps1` selhal až po změření 
 Tablet `R9TR30LB53J` (Samsung SM-T500, Adreno 610, OpenGL ES 3.2 Compatibility) nebyl při tomto ověření připojený. Limit **P95 ≤ 40 ms**. APK je stejný jako výše; první běh ho nainstaluje, další použijí `-ReuseInstalled`. Vždy `-KeepInstalled`, `-Device R9TR30LB53J`, jen SDK adb. Logy a summary do `%TEMP%\vlacky-cha3-final\a7`.
 
 ```powershell
-$apk = "$env:TEMP\vlacky-cha3-final\cha3-final-9204c1b-benchmark.apk"
+$apk = "$env:TEMP\vlacky-cha3-final\cha3-final-8ba046c-benchmark.apk"
 $dev = 'R9TR30LB53J'
 $log = "$env:TEMP\vlacky-cha3-final\a7"
 
