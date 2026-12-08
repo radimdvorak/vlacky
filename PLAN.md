@@ -25,8 +25,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 
 Odhalil je `tests/story_simulation_test.gd` (profil `Story`) a noční simulace.
 
-1. **Zablokování aut u krátkého slepého ramene (noční „Živé hraní“ 12-05 a 12-06):** skutečné zablokování, ne chyba detektoru; uložené stavy se na `f943dfc` nerozjedou ani za 90 s. Town seed 731 (revize `14e4b02`, krok 25): roh L se slepým ramenem 89 px. Auto se v rameni neotočí kvůli autobusu v protisměru, autobus nevyjede kvůli autu na hlavní silnici a to nevjede do ramene; všem vrací `_maneuver_clear` false (`scripts/road_traffic.gd:1165`). Je to příbuzné opravě `f48788b`, ta ale pokrývá jen rameno do 50 px a autobus. RoadsStress seed 202612051 (`590b698`, krok 29) má jiný tvar s autem a autobusem u křižovatky a není rozebraný. Simulace na aktuálním main se po změnách světa neopakují; reprodukce je načtení `.state.json` z artefaktů nočních runů 47624749941 a 47498658994. Řešení patří do sdílené simulace dopravy (delegovat).
-2. **P3 (návrh) — Zpět po krocích postaviček:** postavička, která sebere bednu (`scripts/produce_takers.gd:85–91`), zapíše krok do historie Zpět. Pokud hráč udělá tah a postavička ho pak následuje, Zpět vrátí bednu, ne hráčův tah. K rozhodnutí: jestli kroky postaviček do Zpět patří. Stejný jev brání v `aids_midwalk_infra_move` vrátit smazaný chodník přes Zpět po chůzi, proto tam dítě chodník položí znovu tahem.
+1. **P3 (návrh) — Zpět po krocích postaviček:** postavička, která sebere bednu (`scripts/produce_takers.gd:85–91`), zapíše krok do historie Zpět. Pokud hráč udělá tah a postavička ho pak následuje, Zpět vrátí bednu, ne hráčův tah. K rozhodnutí: jestli kroky postaviček do Zpět patří. Stejný jev brání v `aids_midwalk_infra_move` vrátit smazaný chodník přes Zpět po chůzi, proto tam dítě chodník položí znovu tahem.
 
 ## Výkon a měření
 
