@@ -15,6 +15,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 ## Nápady s prioritou (po postavičkách)
 
 - **Vchod na hřiště a do zahrady:** opravit to, že postavičky chodí na hřiště nebo na zahradu přes plot — měly by vždy chodit vchodem.
+- **Kolotoč na hřišti:** opravit to, že se kolotoč neotáčí, když na něj postavička přijde.
 - **Automatické střídání ročních období.**
 - **Noc (ve 3D s noční oblohou):** včetně možného rozšíření o souhvězdí podle roční doby a polohy zařízení (ČR apod.).
 - **Cyklus dne:** přidat po dokončení noci.
