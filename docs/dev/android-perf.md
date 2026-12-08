@@ -29,6 +29,7 @@ Pravidla pro agenty (`-KeepInstalled`, `-Device`, P95 limity) jsou v [AGENTS.md]
 ## Moto G73 přes Tailscale
 
 - Připoj přes `adb connect <ip>:<port>`. Port bezdrátového ladění se mění po každém zapnutí a po restartu; před měřením ho ověř přes `adb devices`.
+- Připojuj se jen přes SDK `adb.exe` (`%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`), které používají skripty. Jiná verze adb, například z PATH, při spuštění ukončí jejich server a shodí všechna bezdrátová spojení.
 - Telefon musí být odemčený, probuzený a nejlépe na nabíječce. Jinak se uspí a měření selže s „launcher did not start“.
 - Při více připojených zařízeních vždy předej `-Device <sériové číslo nebo adresa:port>`, ať se měření nikdy nespustí na jiném zařízení.
 
