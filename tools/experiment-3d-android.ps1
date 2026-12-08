@@ -14,6 +14,9 @@ param(
     [switch]$FixedStep,
     # A/B people: draw every figure as look 0 in the same APK; the request carries it.
     [switch]$ReferencePeople,
+    # A/B people: measure only the views where people are visible plus the crowd
+    # view (parking, depot and fog hide them); the request carries it.
+    [switch]$PeopleOnly,
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300
@@ -145,9 +148,9 @@ function Read-Log {
     }
     return $lines
 }
-function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$RequestId, [bool]$Reference) {
+function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$RequestId, [bool]$Reference, [bool]$PeopleOnly) {
     $local = Join-Path $directory ('request-' + [guid]::NewGuid().ToString('N') + '.json')
-    [IO.File]::WriteAllText($local, (@{ id = $RequestId; fixture = $Fixture; action = $Action; reference = $Reference } | ConvertTo-Json -Compress))
+    [IO.File]::WriteAllText($local, (@{ id = $RequestId; fixture = $Fixture; action = $Action; reference = $Reference; people_only = $PeopleOnly } | ConvertTo-Json -Compress))
     $external = $requestPath.Substring(0, $requestPath.LastIndexOf('/'))
     Adb @('shell','mkdir','-p',$external) | Out-Null
     # Write under a temporary name, verify the transfer, then rename atomically so
@@ -177,7 +180,7 @@ try {
         $key = if ($FixedStep) { "${setting}_fixed" } elseif ($LongRun) { "${setting}_long" } else { $setting }
         $requestId = [guid]::NewGuid().ToString('N')
         Stop-Probe
-        Write-BenchmarkRequest $Fixture $key $requestId ([bool]$ReferencePeople)
+        Write-BenchmarkRequest $Fixture $key $requestId ([bool]$ReferencePeople) ([bool]$PeopleOnly)
         $null = Start-Probe -RequestId $requestId
         if ($setting -in @('gameplay_boats','gameplay_boat_live','gameplay_boat_view','gameplay_boat_streams','gameplay_piers')) { Start-Sleep -Milliseconds 500 }
         # An explicit timeout wins; otherwise the profile's own default keeps a
@@ -210,7 +213,7 @@ try {
                     Adb @('shell','screencap','-p',$remote) | Out-Null
                     Adb @('pull',$remote,(Join-Path $directory "$name.png")) | Out-Null
                     Adb @('shell','rm',$remote) | Out-Null
-                    if ($setting -in @('gameplay_boats','gameplay_boat_live','gameplay_boat_view','gameplay_boat_streams','gameplay_piers')) {
+                    if ($setting -like 'gameplay*') {
                         Adb @('shell','dumpsys','meminfo',$package) -Optional | Set-Content (Join-Path $directory "$name-meminfo.txt") -Encoding UTF8
                     }
                 }
@@ -256,14 +259,18 @@ try {
         $windows = @($lines | Where-Object { $_ -match 'BENCH_3D_WINDOW \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WINDOW ', '') | ConvertFrom-Json })
         $hitches = @($lines | Where-Object { $_ -match 'BENCH_HITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_HITCH ', '') | ConvertFrom-Json })
         $cpu = @($lines | Where-Object { $_ -match 'BENCH_3D_CPU \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_CPU ', '') | ConvertFrom-Json })
-        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu }
+        # Character Art III A/B: people census (look 0 in C, catalogue in D) and the
+        # cold 3D preparation with the worst frame while people were built.
+        $people = @($lines | Where-Object { $_ -match 'BENCH_3D_PEOPLE \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_PEOPLE ', '') | ConvertFrom-Json })
+        $prep = @($lines | Where-Object { $_ -match 'BENCH_3D_PREP \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_PREP ', '') | ConvertFrom-Json })
+        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep }
     }
     if ($Play) {
         # Play mode runs under the same cleanup: a failed request must still leave
         # no stale file behind.
         $requestId = [guid]::NewGuid().ToString('N')
         Stop-Probe
-        Write-BenchmarkRequest $Fixture 'play' $requestId ([bool]$ReferencePeople)
+        Write-BenchmarkRequest $Fixture 'play' $requestId ([bool]$ReferencePeople) ([bool]$PeopleOnly)
         $null = Start-Probe -Play
     }
 } finally {

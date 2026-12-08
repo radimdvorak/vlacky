@@ -239,3 +239,51 @@ Nezávislé review Gemini Neon High nad `7c3c25b` potvrdilo několik okrajových
 4. **Lavička a hřiště:** renderovány nejsou (volitelné); kotvy se nemění.
 5. **LOD 2 obličej:** nemá oči ani ústa (zděděné z C), takže zblízka vypadá jako hladká hlava; ve vzdálenosti je to záměr. Pokud bude vadit, je to samostatné rozhodnutí o rozpočtu LOD 2.
 6. **2D náhled:** je záměrně jednoduchý; detaily jako knírek a brýle jsou jen náznak. Případný plný redesign 2D není součástí.
+
+## Galaxy Tab A7
+
+Datum: 2026-12-08. Zařízení `R9TR30LB53J` (Samsung SM-T500, Adreno 610, OpenGL ES 3.2 Compatibility). APK `cz.vlacky.hra.benchmark` sha256 `8D7D6CCF565134E65D08FF5575F001B3B4C12AFDF762C569690923723D21DD36`, větev `exp/cha3-a7`, měřicí commit `3db2ac3`. Stejné APK pro C i D: C = `-ReferencePeople` (všem lidem se kreslí look 0), D = katalog 18 vzhledů. Světy `regular` a `stress`, pořadí C, D, D, C; Vánoce jen `stress` C, D. Baterie 100 → 96 %, teplota 22,0 → 28,5 °C (na začátku a na konci session). Každý pohled 18 s skutečného provozu (Vánoce 12 s); P95 je z celých snímků.
+
+**Metoda a ověření.** `tools/experiment-3d-android.ps1 -Fixture … -Profile gameplay -PeopleOnly -KeepInstalled -Device R9TR30LB53J -Apk …`; nový `-PeopleOnly` omezí sadu na mapu, blízký nadhled, kabinu, řidiče a nový dav z výšky očí (parking, depo a mlhu vynechá). Pohled z očí je případ `crowd`: kamera má výšku 0,5 jednotky (dítě) a `landscape_lift` 0,05 místo 0,85, dívá se podél nástupiště, ne přes koleje. Dav tvoří 12 postav na nástupišti a 2 cestující na loďce, v C i D stejné. `BENCH_3D_PEOPLE` vypisuje unikátní kreslené looky: C má ve všech případech jediný look 0, D regular 13 (dav 15), D stress 17 (dav 17), Vánoce D 17. Počty osob: regular 28 (18 ve vozidlech, 10 na zemi), dav 42 (2 na loďce); stress 72 (62 ve vozidlech), dav 86; Vánoce 77. V D stress chybí look 5, proto 17 z 18. Vozidla jsou rozjetá a ujetá vzdálenost se ověřuje (auta ≈ 9,2 tis., vlaky ≈ 1,59 tis. jednotek za 18 s; jinak běh skončí chybou). Paměť: PSS z `dumpsys meminfo` (kB / 1024), video z `RENDER_VIDEO_MEM_USED`; `OS.get_static_memory_usage()` vrací 0, statická paměť tedy není dostupná. Data: [character-art-iii-a7-2026-12-08.json](benchmarks/character-art-iii-a7-2026-12-08.json).
+
+**P95, průměr, draw calls a PSS** (průměr dvou běhů; P95 je průměr dvou P95, plné hodnoty a maxima jsou v JSONu; tučně = nad limitem 40 ms):
+
+| Svět | Pohled | P95 C | P95 D | Δ P95 | Ø C | Ø D | Draw C | Draw D | PSS C | PSS D |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| regular | mapa | 22,8 | 23,5 | +0,7 | 18,3 | 18,4 | 496 | 497 | 310 | 316 |
+| regular | blízký nadhled | 36,3 | 36,9 | +0,6 | 28,8 | 28,3 | 260 | 260 | 359 | 364 |
+| regular | kabina | 31,5 | 32,4 | +0,9 | 25,2 | 25,3 | 199 | 199 | 366 | 372 |
+| regular | řidič | 27,1 | 28,2 | +1,1 | 22,3 | 22,4 | 192 | 191 | 367 | 373 |
+| regular | dav z očí | 31,5 | **47,3** | **+15,9** | 21,8 | 23,0 | 183 | 183 | 370 | 378 |
+| stress | mapa | 34,9 | 38,1 | +3,2 | 28,0 | 28,5 | 524 | 523 | 318 | 322 |
+| stress | blízký nadhled | **46,7** | **55,4** | +8,8 | 36,6 | 38,4 | 303 | 303 | 365 | 368 |
+| stress | kabina | **49,7** | **57,4** | +7,7 | 37,6 | 39,3 | 237 | 236 | 373 | 376 |
+| stress | řidič | **49,3** | **57,9** | +8,6 | 37,8 | 40,2 | 242 | 240 | 373 | 376 |
+| stress | dav z očí | **54,6** | **73,0** | **+18,4** | 39,2 | 43,4 | 201 | 201 | 375 | 379 |
+
+Video paměť: 114–116 MB (mapa), 126–137 MB (3D pohledy); rozdíl C/D ≤ 3,4 MB. Grafická složka PSS je u davu ≈ 100 MiB (EGL + GL mtrack). Běžný provoz se do limitu vejde jen v regular kromě davu v D; stress je nad limitem už v C (kromě mapy) a D ho zhoršuje o 3–18 ms. Nejhorší snímky: regular near C 72,6 ms, stress kabina C 88,3 ms, stress dav D 96,9 ms. V regular davu jsou draw calls i průměr téměř shodné (183 vs 183, 21,8 vs 23,0 ms), ale D má těžký konec (P95 47,3 ms); příčina není izolovaná, kandidátem je stavba a výměna variant look × barva × LOD (105 vs 15) při pohybu vozidel.
+
+**Vánoce (stress, 12 případů).** Přehled po prostředích, průměr tří pohledů:
+
+| Prostředí | P95 C | P95 D | Ø C | Ø D | Draw C | Draw D | PSS C | PSS D |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| zima, den | 86,7 | 87,7 | 62,0 | 63,4 | 279 | 279 | 366 | 375 |
+| zima, večer | 87,4 | 87,8 | 62,4 | 64,9 | 295 | 297 | 377 | 387 |
+| Vánoce, den | 89,0 | 90,3 | 65,4 | 66,1 | 340 | 342 | 385 | 402 |
+| Vánoce, večer | 92,0 | 92,9 | 66,9 | 68,3 | 374 | 375 | 393 | 409 |
+
+Vánoční scéna je náročná sama o sobě (i C 85–93 ms P95, tedy 2× nad limitem); rozmanité vzhledy přidají 0,4–1,3 ms P95 a 9–17 MB PSS. Nejhorší snímek 118,0 ms (D, vánoční večer, řidič).
+
+**První příprava 3D a studená cache postav.** Benchmark staví svět synchronně, proto je nejdelší snímek celý build (2,0–2,8 s); hra sama přípravu skládá po dávkách, takže to není snímek běžného hraní. Postavám patří rozdíl spawnu C→D a `shape_ms` / `variant_ms`:
+
+| Případ | Spawn C / D | Build C / D | Nejdelší snímek C / D | Tvary C / D | Varianty C / D | Stavba tvarů C / D | Varianty ms C / D |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| regular mapa | 2,24 / 2,55 s | 1,69 / 2,01 s | 2,02 / 2,34 s | 3 / 39 | 15 / 72 | 24 / 313 ms | 11 / 52 ms |
+| regular dav | 2,23 / 2,57 s | 1,73 / 2,07 s | 2,04 / 2,37 s | 3 / 45 | 15 / 105 | 23 / 363 ms | 11 / 90 ms |
+| stress mapa | 2,50 / 2,97 s | 1,83 / 2,31 s | 2,22 / 2,69 s | 3 / 51 | 15 / 144 | 23 / 405 ms | 10 / 104 ms |
+| stress dav | 2,49 / 2,97 s | 1,87 / 2,35 s | 2,24 / 2,72 s | 3 / 51 | 15 / 162 | 23 / 407 ms | 11 / 126 ms |
+| Vánoce, den, přehled | 2,55 / 3,04 s | 1,76 / 2,36 s | 2,28 / 2,78 s | 6 / 102 | 30 / 300 | 50 / 874 ms | 25 / 262 ms |
+
+První snímek s davem (během zahřívání) je v D delší: 1,79 → 2,00 s (regular) a 1,98 → 2,21 s (stress). Dav se přidává po spawnu a před zahříváním, takže jde o jeho první vykreslení včetně variant. Vánoce staví v D všech 102 tvarů (18 looků × 3 LOD × 2 stavy čepice) a 874 ms jen za tvary; C 50 ms.
+
+**Odchylky a meze.** Drift mezi prvním a posledním během stejné varianty je ≤ 1,9 ms P95; teplota stoupla z 22,0 na 28,5 °C. Parking, depo a mlha se neměřily (bez lidí, `-PeopleOnly`), takže tabulka není 1:1 s dřívějším `gameplay` během z 2026-12-07, kde regular vycházel obdobně (mapa 22,2; near 34,6; kabina 31,3; řidič 27,0). Vánoce jsou jen na `stress`, na `regular` neověřené. Moto G73 zůstává otevřený.
