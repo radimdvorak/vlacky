@@ -633,8 +633,9 @@ func _short_stub_bus_deadlock() -> void:
 
 
 ## Town seed 202612083 (`road_deadlock`): a child stopped a car just past a dead end, and the next car
-## could not turn round past it there. That wait is play, not a deadlock: the watch excuses it while
-## the stopped car stays and after the child lets it go, and the waiting car then turns round.
+## could not turn round past it there. That wait is play, not a deadlock: the watch excuses the time
+## the stopped car holds it, also while it pulls away after the child lets it go, and the waiting car
+## then turns round. Waiting for anything else, before or after, is still judged.
 func _stopped_car_at_dead_end() -> void:
 	await _fresh()
 	_world._traffic.set_process(false)
@@ -642,9 +643,12 @@ func _stopped_car_at_dead_end() -> void:
 	_world._traffic.adopt_network()
 	var waiting := _junction_car(0, 160.0, -1)
 	var stopped := _junction_car(0, 35.6, 1)
+	# Stopped far from the dead end: off the waiting car's turn round.
+	var aside := _junction_car(0, 700.0, 1)
 	_world._traffic.adopt_network()
 	waiting.stopped = false
 	stopped.stopped = true
+	aside.stopped = true
 	var watch := Watch.new()
 	var codes := {}
 	for i in 40 * 60:
@@ -652,11 +656,23 @@ func _stopped_car_at_dead_end() -> void:
 		for issue in watch.tick(_world, 1.0 / 60.0): codes[issue.code] = true
 	_check(waiting.direction == -1 and waiting.wait_seconds > Watch.DEADLOCK_LIMIT, "A car cannot turn round at a dead end past a car the child stopped there (waited %.1f s)" % waiting.wait_seconds)
 	_check(codes.is_empty(), "Waiting to turn round past a stopped car is not a deadlock or a stall (%s)" % [codes.keys()])
+	_check(watch._held_by_stopped(_world, waiting), "The stopped car in the turn round holds the waiting car")
+	# The same car in the way, not stopped by the child: only the stopped car beside the path is left.
 	stopped.stopped = false
+	_check(not watch._held_by_stopped(_world, waiting), "A stopped car off the turn path does not excuse the wait")
 	_check(_has_code(Watch.new().tick(_world, 0.0), "road_deadlock"), "The same long wait with no stopped car in the way is still a deadlock")
+	# 34 s of unexcused waiting, then the child holds it for 1 s: the earlier wait still counts.
+	var mixed := Watch.new()
+	var full_wait: float = waiting.wait_seconds
+	waiting.wait_seconds = 34.0
+	_check(mixed.tick(_world, 1.0).is_empty(), "34 s of waiting is not yet a deadlock")
 	stopped.stopped = true
-	watch.tick(_world, 1.0 / 60.0)
+	waiting.wait_seconds = 35.0
+	_check(mixed.tick(_world, 1.0).is_empty(), "A second held by a stopped car is excused")
 	stopped.stopped = false
+	waiting.wait_seconds = 36.5
+	_check(_has_code(mixed.tick(_world, 1.5), "road_deadlock"), "A short hold by a stopped car does not hide the wait before it")
+	waiting.wait_seconds = full_wait
 	var start: Vector2 = waiting.position
 	var travelled := 0.0
 	for i in 10 * 60:
@@ -666,6 +682,9 @@ func _stopped_car_at_dead_end() -> void:
 		for issue in watch.tick(_world, 1.0 / 60.0): codes[issue.code] = true
 	_check(codes.is_empty(), "Pulling away after the child lets the stopped car go is not a deadlock (%s)" % [codes.keys()])
 	_check(waiting.direction == 1 and travelled > 100.0 and waiting.position.distance_to(start) > 50.0, "Released, the waiting car turns round and drives on (%.0f px)" % travelled)
+	# The same watch still reports a real block after the release.
+	waiting.wait_seconds = Watch.DEADLOCK_LIMIT + 1.0
+	_check(_has_code(watch.tick(_world, 1.0 / 60.0), "road_deadlock"), "After the release the same watch reports a wait over the limit")
 
 
 func _has_code(issues: Array, code: String) -> bool:
