@@ -21,8 +21,6 @@ var fixture := "demo"
 var frames := 180
 var warmup := 60
 var clock := "realtime"
-## Person model style for the spawned views (0 = O, 3 = C); set from the launch request.
-var character_style := 0
 var warmup_seconds := 2.0
 var measure_seconds := 8.0
 var _pre_draw_usec := 0
@@ -184,7 +182,6 @@ func _ready() -> void:
 
 func spawn(snapshot: Dictionary, keep_fixed := false):
 	var opts := RenderOptions.from_profile(profile)
-	opts.character_style = character_style
 	opts.grove_chunk_cells = 16  # A case may change it afterwards; every world starts with the usual batches.
 	opts.hlod_distance = hlod_distance if hlod_groves else 0.0  # The far-forest cases set their own value after spawning.
 	if landscape_cost_cases or plain_groves: opts.far_thin = 0.0  # Thinning only where a case asks for it.
@@ -1239,9 +1236,6 @@ func _run_inner() -> Dictionary:
 		var picture_colors := _picture_colors(experiment.get_viewport())
 		var result := {"picture_colors": picture_colors, "clock": clock, "measured_seconds": total / 1000.0, "warmup_max_ms": warmup_max_ms, "fixture": fixture, "spawn_ms": spawn_ms, "enter_ms": enter_ms, "video_memory_bytes": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED), "car_distance_world": car_distance, "train_distance_world": train_distance, "mode": case[0], "profile": profile_label if profile_label != "" else profile, "viewport_3d": [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y], "msaa": experiment.viewport_3d.msaa_3d, "shadows": experiment.view.sun.shadow_enabled, "shadow_mode": experiment.view.sun.directional_shadow_mode, "shadow_distance": experiment.view.sun.directional_shadow_max_distance, "cars": world._cars.size(), "geometry_build_ms": experiment.view.last_build_ms, "tracks": world.world_state.tracks.size(), "trains": world.world_state.trains.size(), "frames": times.size(), "mean_ms": total / times.size(), "p95_ms": times[ceili(times.size() * 0.95) - 1], "p99_ms": times[ceili(times.size() * 0.99) - 1], "max_ms": times[-1], "draw_calls_mean": draws / times.size(), "primitives_mean": primitives / times.size(), "lod_levels": experiment.view.model_lod.levels, "samples": samples}
 		if not cpu_report.is_empty(): result["cpu"] = cpu_report
-		# Proof for the run: the style the view really holds, and how many person models of that style were built.
-		result["character_style"] = experiment.view.options.character_style
-		result["style_templates"] = _person_templates(experiment.view.model_lod, experiment.view.options.character_style)
 		if painted_cases:
 			result.mask_tiles = experiment.view.ground_shadows.nodes.size() if experiment.view.painted_shadows else 0
 			result.lod_levels = experiment.view.model_lod.levels if experiment.view.model_lod_enabled else []
@@ -1635,7 +1629,7 @@ func _run_inner() -> Dictionary:
 		await dispose(experiment)
 	SmokeVariants.set_current("B")
 	SmokeVariants.all_seasons = false
-	return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "character_style": character_style, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+	return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 
 
 ## The probe report in several short log lines (Android cuts a line at 1024
@@ -1928,14 +1922,6 @@ func _mask_fill(view) -> Dictionary:
 		frames += 1
 	return {"masks_ms": snappedf((Time.get_ticks_usec() - started) / 1000.0, 0.1), "masks_frames": frames, "masks_worst_frame_ms": snappedf(worst, 0.1),
 		"masks_work_ms": snappedf(view.ground_shadows.work_ms, 0.1) if frames > 0 else 0.0, "masks_upload_ms": snappedf(view.ground_shadows.upload_ms, 0.1) if frames > 0 else 0.0}
-
-
-## Number of person model templates built for one character style (0 when none).
-func _person_templates(model_lod, style: int) -> int:
-	var count := 0
-	for key in model_lod.templates.keys():
-		if key[0] == "person" and key[5] == style: count += 1
-	return count
 
 
 ## One build entry with the shared phases and the far-canopy CPU split.

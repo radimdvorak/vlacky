@@ -139,11 +139,10 @@ func mesh(kind: String, color: Color, lod: int) -> Dictionary:
 	var cap: bool = kind == "person" and view.christmas
 	var opts: RenderOptions = _options()
 	var silhouette_key: float = opts.silhouette if kind == "tree" and lod > 0 else 0.0
-	var style: int = opts.character_style if kind == "person" else 0
-	var key := [kind, color, lod, cap, silhouette_key, style]
+	var key := [kind, color, lod, cap, silhouette_key]
 	if kind in ["person", "rabbit", "snowman"]:
 		if not templates.has(key):
-			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, cap, style)
+			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, cap)
 			view.pack_meshes(model)
 			var part: MeshInstance3D = model.get_child(0)
 			templates[key] = {"mesh": part.mesh, "material": part.material_override}

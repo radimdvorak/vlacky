@@ -14,8 +14,6 @@ param(
     [switch]$FixedStep,
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
-    # Person model style for the gameplay profiles: 0 = O (default), 3 = C.
-    [ValidateRange(0,3)][int]$CharacterStyle = 0,
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300
 )
 . "$PSScriptRoot\android-common.ps1"
@@ -46,7 +44,6 @@ $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-tablet-3d-' + [guid]:
 New-Item -ItemType Directory $directory | Out-Null
 Write-Output "3D tablet: $directory"
 if ($RenderingMethod) { Write-Output "Renderer: $RenderingMethod" }
-Write-Output "Character style: $CharacterStyle"
 if ($PictureFactor -gt 0) { Write-Output "Fixed picture factor: $PictureFactor" }
 if (-not $Apk) {
     $Apk = Join-Path $directory 'view3d.apk'
@@ -148,7 +145,7 @@ function Read-Log {
 }
 function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$RequestId) {
     $local = Join-Path $directory ('request-' + [guid]::NewGuid().ToString('N') + '.json')
-    [IO.File]::WriteAllText($local, (@{ id = $RequestId; fixture = $Fixture; action = $Action; character_style = $CharacterStyle } | ConvertTo-Json -Compress))
+    [IO.File]::WriteAllText($local, (@{ id = $RequestId; fixture = $Fixture; action = $Action } | ConvertTo-Json -Compress))
     $external = $requestPath.Substring(0, $requestPath.LastIndexOf('/'))
     Adb @('shell','mkdir','-p',$external) | Out-Null
     # Write under a temporary name, verify the transfer, then rename atomically so

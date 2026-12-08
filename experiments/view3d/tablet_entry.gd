@@ -7,8 +7,6 @@ var status := Label.new()
 var buttons: Dictionary = {}
 var fixture := "demo"
 var busy := false
-## Person model style for the launch request (0 = O, the default; 3 = C). Manual menu buttons keep 0.
-var character_style := 0
 const REQUEST_PATH := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-request.json"
 
 func _ready() -> void:
@@ -411,12 +409,6 @@ func _maybe_run_request() -> void:
 	var requested_id: String = str(parsed.get("id", ""))
 	var requested_fixture: String = str(parsed.get("fixture", ""))
 	var action: String = str(parsed.get("action", ""))
-	# A request without the field keeps the default style 0 (O), so older requests behave as before.
-	var requested_style := int(parsed.get("character_style", 0))
-	if requested_style < 0 or requested_style > 3:
-		print("VIEW3D_FAILED ", fixture, " (neznámý styl postavy: ", requested_style, ")")
-		return
-	character_style = requested_style
 	if not requested_fixture in ["demo", "regular", "stress"]:
 		print("VIEW3D_FAILED ", fixture, " (neznámá fixture: ", requested_fixture, ")")
 		return
@@ -424,7 +416,7 @@ func _maybe_run_request() -> void:
 	if action == "":
 		print("VIEW3D_FAILED ", fixture, " (prázdná akce v požadavku)")
 		return
-	print("VIEW3D_REQUEST ", JSON.stringify({"id": requested_id, "action": action, "fixture": requested_fixture, "character_style": requested_style}))
+	print("VIEW3D_REQUEST ", JSON.stringify({"id": requested_id, "action": action, "fixture": requested_fixture}))
 	start(action)
 
 func start(action: String) -> void:
@@ -488,7 +480,6 @@ func start(action: String) -> void:
 		announce()
 		return
 	var comparison = preload("res://experiments/lamps/study.gd").new() if action == "lamps" else Comparison.new()
-	comparison.character_style = character_style
 	if action == "lamps":
 		comparison.destination = "user://lamps"
 		comparison.hybrid_cases = true

@@ -43,9 +43,6 @@ const DEFAULT_FIELD_STYLE := 2
 const DEFAULT_LAKE_STYLE := 1
 const DEFAULT_GRAVEL_STYLE := 1
 const DEFAULT_ROAD_STYLE := 1
-## Person model variants: 0 = original toy, 1 = gentle evolution, 2 = fairy-tale figure,
-## 3 = hand-painted toy. Only `person` figures use it; the default keeps the game unchanged.
-const DEFAULT_CHARACTER_STYLE := 0
 
 var profile: String = PROFILE_GAMEPLAY
 var model_lod_enabled: bool = true
@@ -73,8 +70,6 @@ var water_layer_heights: Array = DEFAULT_WATER_LAYER_HEIGHTS.duplicate()
 var meadow_style: int = DEFAULT_MEADOW_STYLE
 var field_style: int = DEFAULT_FIELD_STYLE
 var lake_style: int = DEFAULT_LAKE_STYLE
-## Person model style: 0 = original, 1 = A, 2 = B, 3 = C (see `character_art.gd`).
-var character_style: int = DEFAULT_CHARACTER_STYLE
 
 ## SurfaceDetails & WorldView instance parameters (previously global mutable static vars).
 var gravel_style: int = DEFAULT_GRAVEL_STYLE
@@ -166,7 +161,6 @@ func copy() -> RefCounted:
 	cloned.meadow_style = meadow_style
 	cloned.field_style = field_style
 	cloned.lake_style = lake_style
-	cloned.character_style = character_style
 	cloned.gravel_style = gravel_style
 	cloned.road_style = road_style
 	return cloned
