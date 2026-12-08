@@ -260,12 +260,18 @@ static func _eyes(canvas, y: float, spacing: float) -> void:
 
 
 static var _box_styles := {}
+static var _box_style_count := 0
+## Saved worlds may carry any clothes colour, so the shared styles are bounded;
+## past the limit the cache starts again (a rebuilt style draws the same pixels).
+const BOX_STYLE_LIMIT := 256
 
 
 static func _box(canvas, rect: Rect2, color: Color, radius: int) -> void:
 	# StyleBoxFlat construction used to allocate 7-11 times per walking figure per
-	# frame. Zero-radius rectangles draw directly; rounded boxes share one style per
-	# radius and colour. Reusing a StyleBox draws exactly the same pixels.
+	# frame. Zero-radius rectangles draw directly: an anti-aliased StyleBoxFlat
+	# without corners or border gives the same pixels as draw_rect (checked by a 2D
+	# render, scaled and rotated, 0 differing pixels). Rounded boxes share one style
+	# per radius and colour; reusing a StyleBox draws exactly the same pixels.
 	if radius <= 0:
 		canvas.draw_rect(rect, color)
 		return
@@ -273,6 +279,12 @@ static func _box(canvas, rect: Rect2, color: Color, radius: int) -> void:
 	if by_colour.is_empty(): _box_styles[radius] = by_colour
 	var style: StyleBoxFlat = by_colour.get(color)
 	if style == null:
+		if _box_style_count >= BOX_STYLE_LIMIT:
+			_box_styles.clear()
+			_box_style_count = 0
+			by_colour = {}
+			_box_styles[radius] = by_colour
+		_box_style_count += 1
 		style = StyleBoxFlat.new()
 		style.bg_color = color
 		style.set_corner_radius_all(radius)

@@ -651,6 +651,14 @@ static func _2d_checks(check: Callable) -> void:
 	var high := CanvasCounter.new()
 	CharacterArt.draw_character(high, "person", tint, false, Looks.count() + 20)
 	check.call(high.signature == zero.signature and high.calls == zero.calls, "The 2D out-of-range look falls back to look 0")
+	# Imported worlds may use any clothes colour: the shared rounded styles stay bounded.
+	var styled := CanvasCounter.new()
+	for i in CharacterArt.BOX_STYLE_LIMIT + 40:
+		CharacterArt.draw_character(styled, "person", Color8(i % 256, (i * 7) % 256, (i * 13) % 256), false, 0)
+	var stored := 0
+	for by_colour in CharacterArt._box_styles.values(): stored += by_colour.size()
+	check.call(stored <= CharacterArt.BOX_STYLE_LIMIT and CharacterArt._box_style_count == stored,
+		"The 2D box-style cache stays within its limit (%d)" % stored)
 
 
 static func _has_colour(colours: PackedColorArray, wanted: Color) -> bool:
