@@ -428,6 +428,8 @@ func _maybe_run_request() -> void:
 	var requested_variant: String = str(parsed.get("character_variant", ""))
 	if requested_variant != "" and not PersonLookAssign.set_variant(requested_variant):
 		print("VIEW3D_FAILED ", fixture, " (neznámá varianta postaviček: ", requested_variant, ")")
+		# The reference switch above may already have applied C; a failed request must not keep it.
+		PersonLookAssign.reset_variant()
 		return
 	request_people_only = bool(parsed.get("people_only", false))
 	request_people_views = PackedStringArray()
