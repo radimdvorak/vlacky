@@ -300,11 +300,11 @@ První snímek s davem (během zahřívání) je v D delší: 1,79 → 2,00 s (r
 - **GPU na PC není úzké hrdlo:** viewport GPU čas je 1,6–1,9 ms a C/D se neliší. Draw calls i primitiva jsou shodné (crowd 422/422, 429 068/427 980).
 - **Co se v D mění:** počet **unikátních meshů/vertex bufferů** roste 5→48 (near) a 10→62 (crowd), ale celkový objem vertex dat je téměř stejný (+1,9–11,5 %). Formát je **0x80000100F**, nekomprimovaný. *Oprava (Performance Recovery):* údaj 44 B/vrchol byl odhad z příznaků formátu; skutečné buffery z `RenderingServer.mesh_get_surface` mají 24 B/vrchol (pozice 12 + oktaedrická normála 4 + tangenta 4 ve vertex bufferu, barva RGBA8 4 v attribute bufferu) a 16bit indexy. Tangentu engine doplní i bez textur; je to 17 % vertex dat, ne 36 %.
 - **Komprese atributů:** `Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES` se na PC chová podle očekávání (formát 0x82000100F), ale mění normály až o 0,0507, pozice o 1,04e-5 a barvy přesně. Golden look 0 i test shody variant proto padají; P95 se na PC nezvýšilo ani nesnížilo (D near 12,24→12,57 ms, crowd 13,54→13,03 ms, šum). Komprese se **nezapnila** – nebyl prokázaný přínos a rozbila by bitovou shodu look 0.
-- **Závěr:** potvrzená je pouze změna počtu vertex bufferů, ne jejich objemu; CPU ani stavba variant v ustáleném běhu se neliší. Nejpravděpodobnější příčina A7 chvostu je GPU/ovladač (Adreno 610, tile-based, více přepnutí bufferů a čtení tangent), ale PC ji nedokáže reprodukovat. Malá bezpečná oprava bez nového shaderu není: nejbližší kandidát je odstranění nepoužité tangenty (podle opraveného formátu 24→20 B/vrchol, −17 %; viz varianta F níže), což vyžaduje zásah do tvorby meshe nebo engine cesty, a komprese mění normály. Doporučení: zopakovat C/D na A7 na finální revizi a případně samostatně experimentovat s kompresí/odstraněním tangent, ne ji zapínat naslepo.
+- **Závěr (překonaný, viz Performance Recovery):** hypotéza GPU/ovladače se nepotvrdila; na Moto G73 je příčinou CPU hlavního vlákna, totiž 2D kresba vzhledů postaviček během 3D zobrazení, kterou PC sonda nezachytila, protože neměřila `cargo._draw`. Původní text: potvrzená je pouze změna počtu vertex bufferů, ne jejich objemu; CPU ani stavba variant v ustáleném běhu se neliší. Nejpravděpodobnější příčina A7 chvostu je GPU/ovladač (Adreno 610, tile-based, více přepnutí bufferů a čtení tangent), ale PC ji nedokáže reprodukovat. Malá bezpečná oprava bez nového shaderu není: nejbližší kandidát je odstranění nepoužité tangenty (podle opraveného formátu 24→20 B/vrchol, −17 %; viz varianta F níže), což vyžaduje zásah do tvorby meshe nebo engine cesty, a komprese mění normály. Doporučení: zopakovat C/D na A7 na finální revizi a případně samostatně experimentovat s kompresí/odstraněním tangent, ne ji zapínat naslepo.
 
 ## Performance Recovery (2026-12-08)
 
-Větev `exp/cha3-perf` (z `experiment/character-art-iii` `1322a92`). Cíl: najít, proč má D (18 vzhledů) na Galaxy Tab A7 horší P95 než C, a připravit měřitelné varianty. **Mobilní regrese není vyřešená**; na PC se nedá reprodukovat a všechny závěry níže jsou hypotézy, dokud je neověří mobilní měření.
+Větev `exp/cha3-perf` (z `experiment/character-art-iii` `1322a92`). Cíl: najít, proč má D (18 vzhledů) na Galaxy Tab A7 horší P95 než C, a připravit měřitelné varianty. Příčina je na Moto G73 nalezená (2D kresba postaviček během 3D, viz Rozlišovací testy) a opravy O1 a O2 jsou implementované (viz Opravy O1 a O2); hypotézy v tabulce níže jsou stav před měřením na G73.
 
 ### Skutečný formát bufferů
 
@@ -430,7 +430,7 @@ Tři série, každá se střídaným pořadím a vlastními kontrolami C a D. Va
 - **Plnění to není.** Polovina rozlišení nezmění ani C, ani D (ověřeno na snímcích, počet ostrých hran klesne na polovinu). První pokus nastavoval měřítko na kořenové okno, a ne na 3D SubViewport, takže se neuplatnil. Ty běhy jsou neplatné a v JSONu nejsou.
 - **Tvar LOD 0 to není.** L0 má LOD 0 bitově shodné s C, a přesto je pomalé jako D. Všech devět L<k> (šaty, delší vlasy, culíky, drdol, klobouček, kšiltovka, uniforma i look 0) je v rozmezí 48–51 ms, takže žádný prvek vzhledu ve 3D nestojí měřitelný čas.
 - **Cache vrcholů to není** (PC, `person_vertex_cache` v JSONu). ACMR32 je u LOD 0 všech vzhledů 0,61–0,65 (look 0 má 0,625), ATVR asi 1,01 a svařit lze vždy jen 19 vrcholů. Přeuspořádání indexů nebo svaření vrcholů (H) nemá z čeho ubrat, a proto se neimplementovalo. Plocha povrchu se liší (look 0 0,63 m², look 12 1,00 m²), ale při polovičním rozlišení na tom nezáleží.
-- **Příčinou je 2D kresba postaviček během 3D zobrazení.** D0 se od D liší jen 2D portrétem a je rychlé jako C. `cargo._draw` (`scripts/cargo.gd:446`) kreslí přes `CharacterArt.draw_character` i ve 3D režimu, kde 2D svět není vidět: postavička se překreslí při každém kroku chůze (`BOB_REDRAW_STEP`), mávnutí nebo reakci. Sonda CPU `cargo.draw_character` na PC (stress dav, 8 s, `portrait_2d_probe` v JSONu) ukazuje cenu jednoho volání: look 0 (C, E6, D0) 0,22–0,26 ms, vzhled z katalogu (D, L0) 0,55–0,57 ms, při zhruba 75 překresleních za sekundu. Na telefonu je to práce hlavního vlákna, která se promítne do `main_update` (A7 dřív: rozdíl celý v `main_update`, `render_phase` shodná).
+- **Příčinou je 2D kresba postaviček během 3D zobrazení.** D0 se od D liší jen 2D portrétem a je rychlé jako C. `cargo._draw` (před opravou O1) kreslí přes `CharacterArt.draw_character` i ve 3D režimu, kde 2D svět není vidět: postavička se překreslí při každém kroku chůze (`BOB_REDRAW_STEP`), mávnutí nebo reakci. Sonda CPU `cargo.draw_character` na PC (stress dav, 8 s, `portrait_2d_probe` v JSONu) ukazuje cenu jednoho volání: look 0 (C, E6, D0) 0,22–0,26 ms, vzhled z katalogu (D, L0) 0,55–0,57 ms, při zhruba 75 překresleních za sekundu. Na telefonu je to práce hlavního vlákna, která se promítne do `main_update` (A7 dřív: rozdíl celý v `main_update`, `render_phase` shodná).
 
 ### Závěry Performance Recovery
 
@@ -439,9 +439,31 @@ Tři série, každá se střídaným pořadím a vlastními kontrolami C a D. Va
 3. **Velikost skoku zesiluje vsync.** Průměr se v D zvětší jen o 1–3 ms, ale P95 o 3–11 ms: pomalé snímky přeskočí do dalšího intervalu.
 4. **C ve stress sama limit G73 nesplňuje** (dav 41,1 ms, kabina 47,3 ms), stress je tedy nad limitem i bez rozmanitých vzhledů.
 5. **PC regresi v P95 nereprodukuje.** Sonda `cargo.draw_character` ale ukazuje stejnou příčinu a je to rychlá kontrola pro opravu.
-6. **Galaxy Tab A7 (Adreno 610) zůstává neměřený.** Shoda s dřívějším A7 nálezem (rozdíl jen v `main_update`) mluví pro stejnou příčinu, ale potvrdit je potřeba aspoň C, D, D0. **Mobilní regrese zatím není vyřešená, oprava není implementovaná.**
+6. **Hypotéza GPU/ovladače se nepotvrdila, příčinou je CPU hlavního vlákna.** Galaxy Tab A7 (Adreno 610) zůstává neměřený: dřívější A7 rozdíl D−C byl také celý v `main_update` (`render_phase` shodná), což s příčinou na G73 souhlasí, ale bez měření C, D, D0 a opravy na A7 to není potvrzené.
 
-**Navržená oprava** (změna produkčního kódu, čeká na schválení): během 3D zobrazení 2D postavičky nepřekreslovat (například 2D svět skrýt, nebo `cargo._draw` přeskočit a dokreslit při návratu do 2D), případně zlevnit `_person_look` (cache kresby podle looku a barvy). Ověření: PC sonda `cargo.draw_character` ve 3D má klesnout k nule, potom G73 stress dav C, D, D-oprava a A7 C, D, D-oprava. Skrytí 2D světa ovlivní kontroly `is_visible_in_tree()` (např. `wave()`), takže před opravou je potřeba ověřit, že simulace na viditelnosti 2D nezávisí.
+### Opravy O1 a O2
+
+Obě opravy jsou ve větvi `exp/cha3-perf` jako samostatné commity a dají se v benchmarku vypnout každá zvlášť (`--perf-fixes=0|O1|O2|O1+O2`, `tools/experiment-3d.ps1 -PerfFixes`, Android `perf_fixes` v request JSON, ve wrapperu přípona varianty `D+O1`). Výchozí hodnota je produkce, tedy obě zapnuté. Řádek `BENCH_3D_MESH` vypisuje skutečně použitou kombinaci a Android skript ji kontroluje.
+
+- **Proč se `cargo._draw` volá ve 3D:** 3D zobrazení 2D svět neskrývá, jen nastaví oknu `canvas_cull_mask` (`scripts/view3d/view_mode.gd:334`), takže 2D svět dál simuluje a `queue_redraw` při kroku chůze (`BOB_REDRAW_STEP`), mávnutí, reakci a změně vzhledu nebo barvy dál spouští `_draw`. Výsledek se ale nevykreslí. Skrytí 2D světa by změnilo `is_visible_in_tree()` (např. `wave()`), a proto se nepoužilo.
+- **O1** (`c64cbe1`): `cargo._draw` (`scripts/cargo.gd:458`) postavičku nekreslí, když okno její vrstvu ořezává, a zařadí ji do skupiny `cargo_culled_figures`. Při návratu do 2D zavolá `view_mode.set_mode` (`scripts/view3d/view_mode.gd:336`) jedno `redraw_after_cull` a postavička se vykreslí v aktuálním stavu. Výběr, zásah dotykem, logika nákladu, náhled umístění ani výběr postavy v kabině se nemění: náhled a kabina kreslí na vlastní `Control`, ne přes `Cargo`. Test `tests/view_test.gd:374` (`_culled_figure_checks`) ověří, že ve 3D proběhne 0 volání `cargo.draw_character` a zůstane starý vzhled, a že po návratu do mapy se look i barva změněné během 3D vykreslí.
+- **O2** (`2fe5fde`): vzhled z katalogu se ve světě (`BatchCanvas`) rozloží na trojúhelníky jednou pro každou trojici [look, Vánoce, barva], včetně stínu, bez transformace. Další kresby jen připojí uložené pole pod transformací postavičky (`BatchCanvas.append_recorded`, `scripts/batch_canvas.gd:51`; `scripts/character_art.gd:20`). Vrcholy jsou bitově stejné jako při přímé kresbě, protože `_add` počítá `_xf * bod` stejně. Look 0, zvířata, náhled umístění, kabina a nástrojová lišta jdou původní cestou. Cache má limit 128 položek (`LOOK_CACHE_LIMIT`), po jeho dosažení se vyprázdní, podobně jako `BOX_STYLE_LIMIT`. Položka zabírá 14–52 kB (průměr 34 kB), plná cache tedy asi 4,3 MB. Běžný svět s 5 barvami oblečení a 17 vzhledy potřebuje 85 položek.
+- **Pixelová shoda O2:** 2D render všech 18 vzhledů × 3 barvy × s vánoční čepicí i bez ní, s natočenými postavičkami, na vlastním i sdíleném `BatchCanvas`, v měřítku 1 a 2. Bez cache proti přehrání z cache: **0 rozdílných pixelů, největší rozdíl kanálu 0/255**. Test `tests/character_lod_checks.gd:789` (`_2d_cache_checks`) navíc porovná pole vrcholů, barev a indexů bez cache a z cache pro všech 17 vzhledů, Vánoce i předchozí tvar na plátně (68/68 shodných) a ověří limit cache.
+
+**PC, stress dav, 8 s, sonda `cargo.draw_character`** (data `perf_fixes` v [character-art-iii-perf-pc-2026-12-08.json](benchmarks/character-art-iii-perf-pc-2026-12-08.json)):
+
+| Pohled | C (0) | D (0) | D+O1 | D+O2 | D+O1+O2 |
+|---|---|---|---|---|---|
+| 3D dav z očí, ms na volání | 0,22–0,27 | 0,54–0,69 | 0 volání | 0,067–0,074 | 0 volání |
+| 3D dav z očí, ms na snímek | 0,20–0,29 | 0,52–0,81 | **0** | 0,065–0,078 | **0** |
+| 2D mapa, stejný dav, ms na volání | 0,24 | 0,59–0,61 | — | **0,064–0,068** | 0,076–0,079 |
+| 2D mapa, ms na snímek | 0,20–0,22 | 0,53–0,54 | — | **0,055–0,057** | 0,054–0,058 |
+
+Postavičky se na mapě překreslují asi 95–108× za sekundu. O2 zlevní jedno volání z 0,59 na 0,066 ms, tedy 9× oproti D a 3,6× oproti look 0. P95 celého snímku PC nerozliší: ve 2D je 8,9–10,7 ms pro všechny varianty a ve 3D sleduje zátěž počítače. V opakované 3D sérii byla první půlka (zátěž CPU 1–6 %) 11,8–13,5 ms pro C, D, D+O1, D+O2 i D+O1+O2, druhá půlka 14,4–19,1 ms pro všechny (u tří z pěti běhů byla zátěž před startem 24–25 %). Na PC tedy rozhoduje sonda, plynulost musí ověřit telefon.
+
+**Další 2D uzly kreslené ve 3D (zjištění, neopraveno):** census signálu `draw` (`BENCH_2D_DRAWS`, stress dav ve 3D, 8 s, všechny varianty, s O1 i bez něj) ukazuje: `rail_feature.gd` ≈ 1 300–2 200, `smoke.gd` ≈ 460–730, `Node2D` bez skriptu ≈ 400–630, `road_car.gd` ≈ 130–150, vestavěné skripty 15. Signál `draw` se u postaviček s O1 vyšle dál, ale `_draw` hned skončí. Cena ostatních uzlů se neměřila. Nejvíc jich má `rail_feature.gd`, a pokud se na telefonu ukáže `main_update` ve 3D jako problém, je kandidátem na stejnou opravu jako O1.
+
+**Mobilní ověření zatím chybí.** Moto G73 byl během implementace nedostupný (Tailscale ping odpovídal, port bezdrátového ladění 42591 odmítal spojení). APK `2fe5fde` je připravené, příkazy jsou níže. **Regrese na telefonu tedy zatím není potvrzená jako vyřešená.**
 
 ### Mobilní měření: postup a příkazy
 
@@ -467,12 +489,28 @@ Jedno APK `cz.vlacky.hra.benchmark` obsahuje všechny varianty; varianta se vol�
 ```
 
 - **Moto G73** (Tailscale): `-Device 100.80.203.28:<port>`, port ověř přes `adb devices`. Používej jen SDK adb (`%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`): na PC je i jiná verze adb v `C:\Android\platform-tools`, a když se střídají, každá ukončí server té druhé a bezdrátové spojení spadne. Spojení s G73 ale padalo zhruba jednou za minutu i při použití jen SDK adb (port zůstal platný, `adb connect` ho hned obnovil). Při měření proto vedle wrapperu běžela smyčka, která každých 15 s zkontroluje `adb devices` a případně znovu zavolá `adb connect`. Wrapper navíc běh, který kvůli výpadku nezačal, až třikrát zopakuje.
-- **Galaxy Tab A7** (USB): `-Device R9TR30LB53J`; stejné příkazy, logy do `%TEMP%\vlacky-cha3-perf\a7\`. Zbývá doměřit, nejmenší užitečná sada (≈ 20 min) ověří, jestli A7 sdílí závěr z G73 (D0 = D bez 2D kresby vzhledů). APK `24c3afd` obsahuje všechny varianty včetně L<k>, D0 a `render_scale` (`-Variants D@0.5`):
+- **Galaxy Tab A7** (USB): `-Device R9TR30LB53J`; stejné příkazy, logy do `%TEMP%\vlacky-cha3-perf\a7\`.
+
+**Ověření oprav O1 a O2** (APK `2fe5fde`, sestavené, `%TEMP%\vlacky-cha3-perf\cha3-perf-2fe5fde-benchmark.apk`). Přípona `+0`, `+O1`, `+O2` nebo `+O1+O2` za variantou volí opravy, bez přípony běží produkce (obě opravy zapnuté). Starší APK `perf_fixes` neznají a přípona u nich skončí chybou kontroly. Pohled `crowd` je dav z očí ve 3D, `crowd_2d` je tentýž dav na 2D mapě. Pořadí podle zadání: nejdřív každá oprava zvlášť, potom kombinace.
 
 ```powershell
-.\tools\character-variants-android.ps1 -Device R9TR30LB53J -Apk "$env:TEMP\vlacky-cha3-perf\cha3-perf-24c3afd-benchmark.apk" `
-    -KeepInstalled -Set Quick -Variants C,D,D0 -Repeats 3 -LogRoot "$env:TEMP\vlacky-cha3-perf\a7"
-.\tools\character-variants-android.ps1 -Device R9TR30LB53J -Apk "$env:TEMP\vlacky-cha3-perf\cha3-perf-24c3afd-benchmark.apk" `
-    -KeepInstalled -ReuseInstalled -Set Full -Variants C,D,D,C -Fixtures stress -LogRoot "$env:TEMP\vlacky-cha3-perf\a7"
+$apk = "$env:TEMP\vlacky-cha3-perf\cha3-perf-2fe5fde-benchmark.apk"
+$dev = '100.80.203.28:<port>'   # Moto G73; Galaxy Tab A7: 'R9TR30LB53J'
+$log = "$env:TEMP\vlacky-cha3-perf\g73-fix"   # A7: ...\a7-fix
+# 1) 3D, stress dav: C, D, D+O1 (střídavě dopředu a pozpátku). První běh APK nainstaluje přes install -r.
+.\tools\character-variants-android.ps1 -Device $dev -Apk $apk -KeepInstalled -Set Quick -QuickViews crowd `
+    -Fixtures stress -Variants C+0,D+0,D+O1 -Repeats 3 -LogRoot $log
+# 2) 2D mapa, stress dav: C, D, D+O2
+.\tools\character-variants-android.ps1 -Device $dev -Apk $apk -KeepInstalled -ReuseInstalled -Set Quick -QuickViews crowd_2d `
+    -Fixtures stress -Variants C+0,D+0,D+O2 -Repeats 3 -LogRoot $log
+# 3) Kombinace ve 3D i 2D proti C bez oprav
+.\tools\character-variants-android.ps1 -Device $dev -Apk $apk -KeepInstalled -ReuseInstalled -Set Quick -QuickViews crowd,crowd_2d `
+    -Fixtures stress -Variants C+0,D+O1+O2 -Repeats 2 -LogRoot $log
+# A7 navíc, po krocích 1–3 s $dev = 'R9TR30LB53J' (APK už je nainstalované): D0 jako kontrola diagnózy
+.\tools\character-variants-android.ps1 -Device R9TR30LB53J -Apk $apk -KeepInstalled -ReuseInstalled -Set Quick -QuickViews crowd `
+    -Fixtures stress -Variants D0+0 -Repeats 2 -LogRoot "$env:TEMP\vlacky-cha3-perf\a7-fix"
 ```
+
+Očekávání podle PC sondy: ve 3D D+O1 ≈ C (D0 na G73 bylo 40,6 ms proti C 41,1 a D 49,5), ve 2D D+O2 ≤ C. Úspěch se posoudí podle P95 celého snímku a `main_update`, ne podle sondy.
+
 - Každý běh vypíše `BENCH_3D_MESH` (P50, přepnutí LOD, unikátní meshe/buffery/bajty postav, cache) a wrapper ověří, že aplikace opravdu kreslila požadovanou variantu.
