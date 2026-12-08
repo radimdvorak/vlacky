@@ -5,6 +5,8 @@ param(
     [string[]]$Variants = @('C','D','E6','E16','EP','F','G','GA'),
     [ValidateSet('regular','stress')][string[]]$Fixtures = @('regular','stress'),
     [ValidateRange(1,10)][int]$Repeats = 3,
+    # Continue an interrupted series: the alternating order follows the repeat number.
+    [ValidateRange(1,10)][int]$FirstRepeat = 1,
     [ValidateSet('map','near','cab','driver','crowd')][string[]]$PeopleViews = @(),
     # Without vsync the frame time is the real cost instead of the display's refresh.
     [switch]$Uncapped,
@@ -25,7 +27,7 @@ function Get-Stats($values) {
     $sum = 0.0; foreach ($v in $sorted) { $sum += $v }
     return [ordered]@{ mean = [math]::Round($sum / $sorted.Count, 3); p50 = $sorted[[int][math]::Floor($sorted.Count / 2)]; p95 = $sorted[[math]::Ceiling($sorted.Count * 0.95) - 1]; p99 = $sorted[[math]::Ceiling($sorted.Count * 0.99) - 1]; max = $sorted[-1] }
 }
-for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
+for ($repeat = $FirstRepeat - 1; $repeat -lt $Repeats; $repeat++) {
     # Alternate the order so drift (heat, caches) does not favour one variant.
     $order = @($Variants)
     if ($repeat % 3 -eq 1) { [array]::Reverse($order) }

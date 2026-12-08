@@ -14,7 +14,9 @@ param(
     [string[]]$Variants = @(),
     [ValidateSet('regular','stress')][string[]]$Fixtures = @('regular','stress'),
     [ValidateRange(1,5)][int]$Repeats = 1,
-    [string]$Godot = $env:GODOT_CONSOLE
+    [string]$Godot = $env:GODOT_CONSOLE,
+    # Where the run folders and the summary go, e.g. %TEMP%\vlacky-cha3-perf\g73.
+    [string]$LogRoot
 )
 # Character Art III performance recovery on a phone or tablet. Every variant is a
 # request parameter of the same APK (character_variant), so the APK is installed or
@@ -27,7 +29,7 @@ if (-not $Variants.Count) { $Variants = if ($Set -eq 'Quick') { @('C','D','E6','
 foreach ($variant in $Variants) {
     if ($variant -notmatch '^(?i)(C|D|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6]))$') { throw "Unknown character variant: $variant" }
 }
-$root = Join-Path ([IO.Path]::GetTempPath()) 'vlacky-cha3-perf'
+$root = if ($LogRoot) { $LogRoot } else { Join-Path ([IO.Path]::GetTempPath()) 'vlacky-cha3-perf' }
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 $output = Join-Path $root ('mobile-' + $Set.ToLowerInvariant() + '-' + ($Device -replace '[^A-Za-z0-9]', '_') + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json')
 $installed = [bool]$ReuseInstalled
@@ -46,8 +48,13 @@ for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
             $text = (& "$PSScriptRoot\experiment-3d-android.ps1" @arguments 2>&1 | Out-String)
             $installed = $true
             $match = [regex]::Match($text, 'Results: (\S+)')
-            if (-not $match.Success) { throw "Run without results ($variant $fixture): $text" }
-            $results = Get-Content -LiteralPath (Join-Path $match.Groups[1].Value 'results.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+            if (-not $match.Success) {
+                throw "Run without results ($variant $fixture): $text"
+            }
+            # Keep each run's logs together with the summary.
+            $runFolder = Join-Path $root ('{0}-{1}-{2}-{3}' -f ($runs.Count + 1).ToString('00'), $fixture, $variant.ToUpperInvariant(), (Split-Path -Leaf $match.Groups[1].Value))
+            Move-Item -LiteralPath $match.Groups[1].Value -Destination $runFolder
+            $results = Get-Content -LiteralPath (Join-Path $runFolder 'results.json') -Raw -Encoding UTF8 | ConvertFrom-Json
             $views = @()
             foreach ($profile in @($results)) {
                 foreach ($result in @($profile.results)) {
@@ -58,7 +65,7 @@ for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
                         car_distance = $result.car_distance_world; train_distance = $result.train_distance_world }
                 }
             }
-            $runs += [ordered]@{ repeat = $repeat + 1; fixture = $fixture; variant = $variant.ToUpperInvariant(); log = $match.Groups[1].Value; views = $views }
+            $runs += [ordered]@{ repeat = $repeat + 1; fixture = $fixture; variant = $variant.ToUpperInvariant(); log = $runFolder; views = $views }
             Write-Output ("{0} {1}: {2}" -f $variant, $fixture, (($views | ForEach-Object { '{0} P95 {1:N1} ms' -f $_.mode, $_.p95_ms }) -join ', '))
             [ordered]@{ device = $Device; set = $Set; apk = $Apk; apk_sha256 = (Get-FileHash -LiteralPath $Apk).Hash; runs = $runs } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $output -Encoding UTF8
         }
