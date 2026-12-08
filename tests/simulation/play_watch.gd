@@ -35,6 +35,8 @@ const HELD_AFTER := 1.0
 const OWNER_FOLLOW := 48.0
 ## A car this far out in the oncoming lane neither follows nor leads a queue (`_leader`).
 const PASS_LANE := -0.6
+## A car within this much of its following distance behind a standing car cannot move up to it.
+const FOLLOW_SLACK := 1.0
 
 var _walking := {}  # Figure instance id -> seconds of continuous walking.
 ## Completed-walk bookkeeping: the figures that had a walk goal on the previous tick, and the counts for the report.
@@ -337,7 +339,7 @@ func _held_set(world) -> Dictionary:
 		if not is_instance_valid(car) or car.road < 0: continue
 		if car.stopped: held[car] = true
 		# A bus that has finished its dwell at a stop drives on like any car and can join a queue.
-		elif car.wait_seconds > HELD_AFTER and car.edge >= 0 and car.edge < edge_count and (car.waiting_stop == null or (car.dwell_remaining <= 0.0 and car.loading_holds == 0)): candidates.append(car)
+		elif car.wait_seconds > HELD_AFTER and car.edge >= 0 and car.edge < edge_count and car.loading_holds == 0 and (car.waiting_stop == null or car.dwell_remaining <= 0.0): candidates.append(car)
 	if held.is_empty() or candidates.is_empty(): return held
 	var counters: Dictionary = Stats.snapshot()
 	for _pass in candidates.size():
@@ -346,7 +348,7 @@ func _held_set(world) -> Dictionary:
 			if not held.has(car) and _held_by(world, car, held): joined.append(car)
 		if joined.is_empty(): break
 		for car in joined: held[car] = true
-	_restore_stats(counters)
+	Stats.restore(counters)
 	return held
 
 
@@ -356,11 +358,10 @@ func _queued_behind_stopped(world, car) -> bool:
 
 
 ## Whether the held cars, and nothing else, keep `car` waiting. A car in a turn is held when its next
-## small step is refused now and allowed with the held cars lifted. A car in its lane is held when it
-## stands before a railway block that only the held cars keep closed, when it queues close behind a
-## held car and its next step is allowed with the held cars lifted (`_queued_on`), or when it stands at
-## the start of its turn and the held cars keep it there (`_freed_by`). A walker on a zebra ahead
-## holds it on its own.
+## small step is refused now and allowed with the held cars lifted. A car at the start of its turn
+## can only start the turn, so `_freed_by` judges it. Before that line a car is held when it stands
+## before a railway block or queues close behind a held car (`_queued_on`), and with the held cars
+## lifted it could move on in its lane (`_lane_step_free`). A walker on a zebra ahead holds it on its own.
 func _held_by(world, car, held: Dictionary) -> bool:
 	var traffic = world._traffic
 	if not car.turn.is_empty():
@@ -372,71 +373,99 @@ func _held_by(world, car, held: Dictionary) -> bool:
 	if not traffic._pedestrian_by_road.is_empty():
 		var walker: float = traffic._pedestrian_limit(car, 180.0)
 		if walker >= 0.0 and walker <= 0.5: return false
-	# Stopped before a railway block with no train: held when the held cars alone take its far side.
+	if car.progress >= _turn_start(world, car) - STOP_TOLERANCE: return _freed_by(world, car, held)
 	var railway: float = traffic._crossing_limit(car, 1.0)
-	if railway >= 0.0 and railway <= STEP_PROBE:
-		return _clear_with_lifted(car, held, func() -> bool:
-			var limit: float = traffic._crossing_limit(car, 1.0)
-			return limit < 0.0 or limit > STEP_PROBE)
-	if _queued_on(world, car, held):
-		var ahead: Vector2 = car.position + Vector2.from_angle(car.rotation) * STEP_PROBE
-		var step := func() -> bool: return traffic.clear_pose(car, ahead, car.rotation, car.position, car.rotation, true, true)
-		if _clear_with_lifted(car, held, step): return true
-	return _freed_by(world, car, held)
+	if (railway >= 0.0 and railway <= STEP_PROBE) or _queued_on(world, car, held):
+		return _clear_with_lifted(car, held, func() -> bool: return _lane_step_free(world, car))
+	return false
 
 
-## A close queue behind a held car, as the traffic follows: the nearest car ahead in the same lane,
-## or the turning car that owns the node ahead while it is early in its turn and in front of `car`.
-## That car is held, stands within the following distance, and `car` cannot pass it. A car out in
-## the oncoming lane is no part of a queue.
+## Where the traffic stops `car` in its lane to start the turn at the node ahead.
+func _turn_start(world, car) -> float:
+	if car.plan.has("start_progress"): return car.plan.start_progress
+	var edge: Dictionary = world._roads.network.edges[car.edge]
+	var node: int = edge.to if car.direction > 0 else edge.from
+	return edge.length - minf(world._traffic._trim(car.edge, node), maxf(0.0, edge.length - car.progress))
+
+
+## The traffic's following distance of `car` behind `other`.
+static func _follow_gap(traffic, car, other) -> float:
+	return traffic.GAP + car.body_half_length() - 8.0 + other.body_half_length() - 8.0 + traffic.FOLLOW_MARGIN
+
+
+## Whether `car` could move on in its lane now, as the traffic moves it: no closed railway block just
+## ahead, no standing car right in front (the leader, or the turning car that owns the node ahead), and
+## its next small step clear of every car.
+func _lane_step_free(world, car) -> bool:
+	var traffic = world._traffic
+	var limit: float = traffic._crossing_limit(car, 1.0)
+	if limit >= 0.0 and limit <= STEP_PROBE: return false
+	var lead: Dictionary = traffic._leader(car)
+	if not lead.is_empty():
+		if lead.distance <= _follow_gap(traffic, car, lead.car) + FOLLOW_SLACK: return false
+	else:
+		var edge: Dictionary = world._roads.network.edges[car.edge]
+		var owner = traffic._owners.get(edge.to if car.direction > 0 else edge.from)
+		if owner != null and is_instance_valid(owner) and owner != car and owner.road >= 0 and not owner.turn.is_empty() and owner.edge == car.edge and owner.direction == car.direction and float(owner.turn.get("distance", INF)) < OWNER_FOLLOW and car.position.distance_to(owner.position) <= _follow_gap(traffic, car, owner) + FOLLOW_SLACK: return false
+	var ahead: Vector2 = car.position + Vector2.from_angle(car.rotation) * STEP_PROBE
+	return traffic.clear_pose(car, ahead, car.rotation, car.position, car.rotation, true, true)
+
+
+## A close queue behind a held car, as the traffic follows: the nearest car ahead in the same lane
+## within the leader reach, or else the turning car that owns the node ahead while it is early in its
+## turn and in front of `car`. That car is held, stands within the following distance, and `car`
+## cannot pass it. A car out in the oncoming lane is no part of a queue.
 func _queued_on(world, car, held: Dictionary) -> bool:
 	var traffic = world._traffic
 	var edge: Dictionary = world._roads.network.edges[car.edge]
 	var owner = traffic._owners.get(edge.to if car.direction > 0 else edge.from)
 	var heading := Vector2.from_angle(car.rotation)
 	var next = null
-	var distance := INF
+	var distance: float = traffic.LEAD_REACH
+	var turning = null
+	var turning_distance := INF
 	for other in world._cars:
 		if not is_instance_valid(other) or other == car or other.road < 0 or other.edge != car.edge or other.direction != car.direction or other.lane_mix <= PASS_LANE: continue
 		if not other.turn.is_empty():
 			if other != owner or float(other.turn.get("distance", INF)) >= OWNER_FOLLOW or (other.position - car.position).dot(heading) <= 0.0: continue
-			var reach: float = car.position.distance_to(other.position)
-			if reach < distance:
-				next = other
-				distance = reach
+			turning = other
+			turning_distance = car.position.distance_to(other.position)
 			continue
 		var gap: float = other.progress - car.progress
 		if gap > 0 and gap < distance:
 			next = other
 			distance = gap
+	# Like the traffic, follow the turning owner only when no car in the lane leads.
+	if next == null:
+		next = turning
+		distance = turning_distance
 	if next == null or not held.has(next): return false
-	var near: float = traffic.GAP + car.body_half_length() - 8.0 + next.body_half_length() - 8.0 + traffic.FOLLOW_MARGIN + 8.0
-	if distance > near: return false
+	if distance > _follow_gap(traffic, car, next) + 8.0: return false
 	# Only a car overtakes; a bus always stays behind.
 	return car.kind != "car" or not traffic._can_pass(car, {"car": next, "distance": distance})
 
 
 ## Whether the held cars keep `car` at the start of its turn, judged by the traffic's own gate: the car
-## has no leader and stands where the traffic would start it, and either a held car that `_free_exit`
-## cannot take the node from (stopped or turning) owns the node, or the gate (crossing, `_turn_blocked`,
-## `_entry_reserved`, `_maneuver_clear`) refuses the plan now and lets it through with the held cars lifted.
+## stands where the traffic would start it, has no leader, and the node ahead is its own or a held
+## car's. The gate (crossing, `_turn_blocked`, `_entry_reserved`, `_maneuver_clear`) then refuses the
+## plan now and lets it through with the held cars lifted. If the gate lets it through now, only a held
+## owner in its turn keeps the car there: `_free_exit` takes the node from any other waiting owner, and
+## the traffic releases the node of a car the child stops before its turn.
 func _freed_by(world, car, held: Dictionary) -> bool:
 	var traffic = world._traffic
-	if car.plan.is_empty() or not traffic._leader(car).is_empty(): return false
+	if car.plan.is_empty(): return false
 	var edge: Dictionary = world._roads.network.edges[car.edge]
 	var node: int = edge.to if car.direction > 0 else edge.from
 	var owner = traffic._owners.get(node)
-	var owner_held: bool = owner != car and owner != null and is_instance_valid(owner) and held.has(owner) and (owner.stopped or not owner.turn.is_empty())
+	var owner_held: bool = owner != car and owner != null and is_instance_valid(owner) and held.has(owner)
 	if owner != car and not owner_held: return false
 	var trim: float = minf(traffic._trim(car.edge, node), maxf(0.0, edge.length - car.progress))
-	var stop: float = edge.length - trim
-	if car.plan.has("start_progress"): stop = car.plan.start_progress
-	if car.progress < stop - STOP_TOLERANCE: return false
+	if car.progress < _turn_start(world, car) - STOP_TOLERANCE or not traffic._leader(car).is_empty(): return false
 	var gate := func() -> bool:
 		var limit: float = traffic._crossing_limit(car, maxf(trim, 8.0) + 1.0)
 		if limit >= 0.0 and limit <= trim: return false
 		return not traffic._turn_blocked(car) and not traffic._entry_reserved(car.plan) and traffic._maneuver_clear(car, car.plan)
-	if gate.call(): return owner_held
+	if gate.call(): return owner_held and not owner.turn.is_empty()
 	return _clear_with_lifted(car, held, gate)
 
 
@@ -482,23 +511,6 @@ func _forget_gone_cars(world) -> void:
 	for book in [_held_wait, _anchored]:
 		for id in book.keys():
 			if not live.has(id): book.erase(id)
-
-
-## Puts the traffic's call counters back to `counters`, so the watch's queries do not count as traffic work.
-static func _restore_stats(counters: Dictionary) -> void:
-	Stats.closest_offset = counters.closest_offset
-	Stats.rail_walks = counters.rail_walks
-	Stats.rail_lookahead = counters.rail_lookahead
-	Stats.junction_scans = counters.junction_scans
-	Stats.advance_calls = counters.advance_calls
-	Stats.car_queries = counters.car_queries
-	Stats.car_candidates = counters.car_candidates
-	Stats.car_exact = counters.car_exact
-	Stats.turn_queries = counters.turn_queries
-	Stats.turn_exact = counters.turn_exact
-	Stats.leader_visits = counters.leader_visits
-	Stats.crossing_visits = counters.crossing_visits
-	Stats.crossing_exact = counters.crossing_exact
 
 
 func _owned(item, cargo: Dictionary, owners: Dictionary, place: String) -> Array:

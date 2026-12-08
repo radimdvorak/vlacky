@@ -11,7 +11,7 @@ func _run() -> void:
 		_personal_cars, _buses_and_stops, _bus_terminals, _boats, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads,
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
 		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
-		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
+		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase
 	]
@@ -841,8 +841,9 @@ func _stopped_car_queue() -> void:
 	# The road is rebuilt under the queue: the held cars are worked out again on the new network.
 	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(900, 480)])])
 	_world._traffic.adopt_network()
+	var rebuilt := _watched_traffic(watch, 3.0)
 	held = watch._held_set(_world)
-	_check(held.has(cars[0]) and held.size() <= 4, "The held cars are worked out again after the road changes")
+	_check(held.has(cars[1]) and rebuilt.is_empty(), "After the road changes the queue behind the stopped car is held again (%s)" % [rebuilt.keys()])
 	# A stopped car in the other lane, away from a car that waits for something else, excuses nothing.
 	var apart: Array = await _dead_end_cars([[500.0, 1, true], [300.0, -1, false]])
 	apart[1].wait_seconds = Watch.DEADLOCK_LIMIT + 5.0
@@ -889,10 +890,70 @@ func _stopped_car_at_crossing() -> void:
 	var codes := _watched_traffic(watch, 40.0)
 	_check(waiting.wait_seconds > Watch.DEADLOCK_LIMIT and waiting.position.y < 380.0, "A car waits before a railway whose far side a stopped car takes (waited %.1f s at y %.0f)" % [waiting.wait_seconds, waiting.position.y])
 	_check(watch._held_set(_world).has(waiting) and codes.is_empty(), "Waiting before the railway for a stopped car is not a deadlock (%s)" % [codes.keys()])
+	# A train on its way closes the crossing too: lifting the stopped car does not open it.
+	var gate = _world._roads.crossings[0].feature
+	gate.approaching = true
+	_check(not watch._held_set(_world).has(waiting), "A crossing closed for a train holds the car on its own")
+	gate.approaching = false
+	# A car of its own stands right in front of the waiting car inside the block: lifting the stopped
+	# car opens the crossing, but the waiting car still cannot move.
+	var wait: float = waiting.wait_seconds
+	var inside := _junction_car(0, waiting.offset + _world._traffic.GAP + 2.0 * (waiting.body_half_length() - 8.0) + _world._traffic.FOLLOW_MARGIN, 1)
+	_world._traffic.bind_car(inside)
+	inside.pose()
+	inside.speed_scale = 0.0
+	waiting.wait_seconds = wait
+	_check(_world._traffic._crossing_limit(waiting, 1.0) == 0.0 and not watch._held_set(_world).has(waiting), "A car of its own right in front of a car waiting at a railway is a block of its own")
+	_world._cars.erase(inside)
+	inside.queue_free()
 	blocker.stopped = false
 	blocker.speed_scale = 0.0
 	var judge := Watch.new()
 	_check(not judge._held_set(_world).has(waiting) and _has_code(judge.tick(_world, 1.0 / 60.0), "road_deadlock"), "Waiting before the railway for a car standing there of its own is a deadlock")
+
+
+## A stopped car in its turn that owns the node at a dead end keeps the car waiting at the line there;
+## a held car waiting in its lane does so only while the held cars also block the turn, since otherwise
+## `_free_exit` takes the node over. A car at the line can only start its turn: queued behind a stopped
+## car early in the turn round, it is not excused while a car of its own stands in its turn round.
+func _stopped_car_owns_node() -> void:
+	var cars: Array = await _dead_end_cars([[160.0, -1, false], [600.0, 1, true]])
+	var waiting = cars[0]
+	var owner = cars[1]
+	var traffic = _world._traffic
+	var edge: Dictionary = _world._roads.network.edges[waiting.edge]
+	var node: int = edge.to if waiting.direction > 0 else edge.from
+	# The owner was stopped in a turn of its own, far from the dead end.
+	var heading := Vector2.from_angle(owner.rotation)
+	var points := PackedVector2Array([owner.position, owner.position + heading * 30.0, owner.position + heading * 60.0, owner.position + heading * 90.0])
+	owner.turn = {"road": 0, "offset": owner.offset + 90.0, "direction": 1, "points": points, "distance": 5.0}
+	owner.turn_curve = Main.RoadCar.curve_from(points)
+	traffic._owners[node] = owner
+	for i in 8 * 60: traffic.step(1.0 / 60.0)
+	_check(traffic._owners.get(node) == owner and waiting.turn.is_empty() and not waiting.plan.is_empty() and waiting.wait_seconds > Watch.HELD_AFTER and traffic._maneuver_clear(waiting, waiting.plan), "A car waits with a clear turn round at a dead end whose node a stopped turning car owns (%.1f s)" % waiting.wait_seconds)
+	var watch := Watch.new()
+	_check(watch._held_set(_world).has(waiting), "A stopped car in its turn that owns the node holds the car waiting for it")
+	var owner_turn: Dictionary = owner.turn
+	owner.turn = {}
+	_check(not watch._freed_by(_world, waiting, {owner: true}), "A held car in its lane that owns the node does not hold a car whose turn is clear")
+	owner.turn = owner_turn
+	# A stopped car early in the same turn round owns the node, right in front of the waiting car.
+	var turning := _junction_car(0, waiting.offset, -1)
+	traffic.bind_car(turning)
+	turning.turn = waiting.plan.duplicate(true)
+	for key in ["angle", "node", "exit", "start_progress"]: turning.turn.erase(key)
+	turning.turn["distance"] = 20.0
+	turning.turn_curve = Main.RoadCar.curve_from(turning.turn.points)
+	turning.pose()
+	turning.stopped = true
+	traffic._owners[node] = turning
+	var held: Dictionary = watch._held_set(_world)
+	_check(watch._queued_on(_world, waiting, held) and held.has(waiting), "A car at the line queued behind a stopped car in its turn round is held")
+	var other := _junction_car(0, waiting.offset + 4.0, 1)
+	traffic.bind_car(other)
+	other.pose()
+	other.speed_scale = 0.0
+	_check(not watch._held_set(_world).has(waiting), "A car of its own in the turn round of a car at the line is a block of its own, also behind a stopped car")
 
 
 ## Town seed 202612083 follow-up: a wait the child's stop causes only through other waiting cars is
@@ -912,16 +973,20 @@ func _stopped_car_chain() -> void:
 	_check(codes.is_empty(), "Waiting through a chain of queues at a stopped car is not a deadlock or a stall (%s)" % [codes.keys()])
 	# The same traffic judged again gives the same answer and leaves every car and junction as it was.
 	var before := _traffic_state()
+	var counters: Dictionary = Watch.Stats.snapshot()
 	var again: Dictionary = watch._held_set(_world)
+	_check(Watch.Stats.snapshot() == counters, "Judging the chain leaves the traffic's call counters as they were")
+	_world._traffic.clear_pose(blocked, blocked.position, blocked.rotation)
+	_check(Watch.Stats.snapshot() != counters, "A traffic query outside the watch is counted")
 	_check(again.keys() == held.keys() and _traffic_state() == before, "Judging the chain again changes nothing and gives the same cars")
-	# A held car that owns the dead end's node keeps `blocked` waiting only when `_free_exit` cannot take
-	# the node from it: a stopped or turning car can keep it, a held car waiting in its lane cannot.
+	# A held car that owns the dead end's node keeps `blocked` waiting, whatever it does, while the held
+	# cars block its turn round too (see `_stopped_car_owns_node` for a clear turn round).
 	var edge: Dictionary = _world._roads.network.edges[blocked.edge]
 	var node: int = edge.to if blocked.direction > 0 else edge.from
 	var owners: Dictionary = _world._traffic._owners.duplicate()
 	_check(blocked.turn.is_empty() and not blocked.plan.is_empty(), "The car at the dead end waits to start its turn round")
 	_world._traffic._owners[node] = cars[1]
-	_check(not watch._freed_by(_world, blocked, held), "A held car that the traffic could take the node from does not hold the car at the node")
+	_check(watch._freed_by(_world, blocked, held), "A held car waiting in its lane that owns the node holds the car at the node while the held cars block its turn too")
 	_world._traffic._owners[node] = stopped
 	_check(watch._freed_by(_world, blocked, held), "A stopped car that owns the node holds the car waiting for it")
 	_world._traffic._owners = owners

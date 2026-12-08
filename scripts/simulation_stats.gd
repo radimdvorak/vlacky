@@ -36,3 +36,20 @@ static func reset() -> void:
 
 static func snapshot() -> Dictionary:
 	return {"closest_offset": closest_offset, "rail_walks": rail_walks, "rail_lookahead": rail_lookahead, "junction_scans": junction_scans, "advance_calls": advance_calls, "car_queries": car_queries, "car_candidates": car_candidates, "car_exact": car_exact, "turn_queries": turn_queries, "turn_exact": turn_exact, "leader_visits": leader_visits, "crossing_visits": crossing_visits, "crossing_exact": crossing_exact}
+
+
+## Puts every counter back to a `snapshot()`, so a query outside the traffic does not count as its work.
+static func restore(counters: Dictionary) -> void:
+	closest_offset = counters.closest_offset
+	rail_walks = counters.rail_walks
+	rail_lookahead = counters.rail_lookahead
+	junction_scans = counters.junction_scans
+	advance_calls = counters.advance_calls
+	car_queries = counters.car_queries
+	car_candidates = counters.car_candidates
+	car_exact = counters.car_exact
+	turn_queries = counters.turn_queries
+	turn_exact = counters.turn_exact
+	leader_visits = counters.leader_visits
+	crossing_visits = counters.crossing_visits
+	crossing_exact = counters.crossing_exact
