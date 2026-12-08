@@ -396,8 +396,67 @@ func _culled_figure_checks(toolbar) -> void:
 	calls = Probe.snapshot().probes.get("cargo.draw_character", {}).get("calls", 0)
 	Probe.enabled = false
 	_check(calls >= 1 and figure._drawn_look == 6 and figure._drawn_color == Color("3f6f8a") and not figure.is_in_group(Main.Cargo.CULLED_FIGURES), "Back in 2D the figure draws its current look and colour at once")
-	_world._cargo.erase(figure)
-	figure.queue_free()
+	# Christmas, undo and a new figure while in 3D: each must reach the figure (it is
+	# skipped and remembered) and the map must show the current state afterwards.
+	var season: String = _world._season
+	var month: int = _world.world_state.calendar_month
+	var recording: bool = _world.record_object_history
+	_world.record_object_history = true
+	_world._set_season("winter")
+	_world.set_calendar_month(12)
+	_world._set_christmas(false)
+	for i in 2: await process_frame
+	_check(not figure._drawn_christmas, "The figure is drawn without the Christmas cap before 3D")
+	await _enter_prepared_3d(toolbar)
+	figure.remove_from_group(Main.Cargo.CULLED_FIGURES)
+	_world._set_christmas(true)
+	for i in 2: await process_frame
+	var reached := figure.is_in_group(Main.Cargo.CULLED_FIGURES)
+	await _leave_to_map(toolbar)
+	_check(_world.christmas_active() and reached and figure._drawn_christmas, "Christmas switched on in 3D reaches the figure and the map shows its cap (reached %s, active %s, drawn %s, 3d %s, preparing %s)" % [reached, _world.christmas_active(), figure._drawn_christmas, _world.in_3d(), _world.view_mode.preparing])
+	await _enter_prepared_3d(toolbar)
+	figure.remove_from_group(Main.Cargo.CULLED_FIGURES)
+	_world._undo_last_track()
+	for i in 2: await process_frame
+	reached = figure.is_in_group(Main.Cargo.CULLED_FIGURES)
+	var late := Main.Cargo.new()
+	late.character_kind = "person"
+	late.person_color = Color("7aa35c")
+	late.look = 9
+	_world._cargo_layer.add_child(late)
+	late.position = Vector2(-20, 25)
+	_world._cargo.append(late)
+	for i in 2: await process_frame
+	var late_skipped: bool = late._drawn_look == -1 and late.is_in_group(Main.Cargo.CULLED_FIGURES)
+	await _leave_to_map(toolbar)
+	_check(not _world.christmas_active() and reached and not figure._drawn_christmas, "Undo in 3D reaches the figure and the map shows it without the cap (reached %s, active %s, drawn %s, valid %s)" % [reached, _world.christmas_active(), figure._drawn_christmas, is_instance_valid(figure)])
+	_check(late_skipped and late._drawn_look == 9 and late._drawn_color == Color("7aa35c"), "A figure added in 3D is drawn on the map once it returns (skipped %s, look %d, colour %s)" % [late_skipped, late._drawn_look, late._drawn_color])
+	_world.record_object_history = recording
+	_world._set_christmas(false)
+	_world.set_calendar_month(month)
+	_world._set_season(season)
+	for node in [figure, late]:
+		_world._cargo.erase(node)
+		node.queue_free()
+	await process_frame
+
+
+## Switches to 3D and waits until a rebuild (e.g. after a season change) has finished,
+## so a later map request is not left pending behind the preparation.
+func _enter_prepared_3d(toolbar) -> void:
+	toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	for i in 600:
+		if _world.in_3d() and not _world.view_mode.preparing: break
+		await process_frame
+	await _settle()
+
+
+## Back to the map; a request made during a 3D preparation waits for it to finish.
+func _leave_to_map(toolbar) -> void:
+	toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
+	for i in 600:
+		await process_frame
+		if not _world.in_3d(): break
 	await process_frame
 
 

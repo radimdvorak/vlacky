@@ -154,6 +154,7 @@ var _last_bob := 0.0
 ## Look and colour of the last drawn figure (tests check that 3D never left it stale).
 var _drawn_look := -1
 var _drawn_color := Color(0, 0, 0, 0)
+var _drawn_christmas := false
 var _last_drawn_bob := 0.0
 var _walk_stop_bob := 0.0
 var _walk_stop_tween: Tween
@@ -470,11 +471,13 @@ func _draw() -> void:
 		if character_kind == "rabbit" and not _lifted and not "load_item" in get_parent() and not get_parent() is Boat:
 			xf.origin += Vector2(0, -absf(sin(reaction * TAU * 2)) * 18)
 		if xf != Transform2D.IDENTITY: canvas.draw_set_transform(xf.origin, xf.get_rotation())
-		CharacterArt.draw_character(canvas, character_kind, person_color, _christmas_shown(), PersonLookAssign.portrait_look(look))
+		var christmas := _christmas_shown()
+		CharacterArt.draw_character(canvas, character_kind, person_color, christmas, PersonLookAssign.portrait_look(look))
 		canvas.finish()
 		Probe.end()
 		_drawn_look = look
 		_drawn_color = person_color
+		_drawn_christmas = christmas
 		if not wish.is_empty() and not _lifted: _draw_wish()
 		return
 	var shadow := Vector2(3, 7) if _lifted else Vector2(2, 3)
