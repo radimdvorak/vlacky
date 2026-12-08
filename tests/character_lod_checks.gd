@@ -172,6 +172,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		check.call(view.model_lod.level(camera, 720, Vector3.ZERO, 1.0, row[1], 70.0, 25.0) == row[1], "Character LOD stays stable near its threshold (%.0f px)" % row[0])
 	await _reference_checks(view, world, people, check)
 	await _cache_checks(view, world, check)
+	_variant_checks(view, world, check)
 	await _still_person_checks(view, world, people, check)
 	# Reset drops the old payload nodes and cache; Undo rebuilds them from the restored
 	# world without keeping a stale ArrayMesh from before the reset.
@@ -513,6 +514,83 @@ static func _cache_checks(view, world, check: Callable) -> void:
 	view.payload_root.remove_child(capped)
 	capped.queue_free()
 	view.christmas = false
+
+
+## Character Art III performance variants: display only, never saved, production D.
+static func _variant_checks(view, world, check: Callable) -> void:
+	var saved_before := JSON.stringify(Main.WorldStore.capture(world))
+	check.call(PersonLookAssign.variant() == "D" and PersonLookAssign.character_variant == "D", "Production draws variant D")
+	check.call(not PersonLookAssign.set_variant("X") and not PersonLookAssign.set_variant("E0") and not PersonLookAssign.set_variant("E999")
+		and PersonLookAssign.variant() == "D", "Unknown variants are rejected and keep D")
+	check.call(PersonLookAssign.apply_cli(PackedStringArray(["--character-reference"])) and PersonLookAssign.variant() == "C"
+		and PersonLookAssign.reference_only, "--character-reference stays an alias of variant C")
+	PersonLookAssign.reset_variant()
+	check.call(not PersonLookAssign.apply_cli(PackedStringArray(["--character-variant=Q"])), "An unknown CLI variant fails the run")
+	# The game never reads the switch: only the benchmark and the experiment call apply_cli.
+	var callers: Array = []
+	for directory in ["res://scripts", "res://scripts/view3d"]:
+		for file in DirAccess.get_files_at(directory):
+			if not file.ends_with(".gd") or file == "person_look_assign.gd": continue
+			var text := FileAccess.get_file_as_string(directory.path_join(file))
+			if "apply_cli(" in text or "set_variant(" in text or "character_variant =" in text or "reference_only =" in text: callers.append(file)
+	check.call(callers.is_empty(), "No game script can switch the character variant %s" % str(callers))
+	var colour := shirt_for_tests()
+	var lod := ModelLOD.new()
+	lod.configure(view)
+	var d_meshes: Array = []
+	for level in 3: d_meshes.append(lod.mesh("person", colour, level, 5).mesh)
+	# E: the reference look in several separate buffers with the same data.
+	check.call(PersonLookAssign.set_variant("E4") and PersonLookAssign.display_look(5) == 0, "E draws the reference look like C")
+	var c_mesh: Mesh = lod.mesh("person", colour, 0, 0).mesh
+	var e_meshes: Array = []
+	for bucket in 4: e_meshes.append(lod.mesh("person", colour, 0, 0, -1, bucket).mesh)
+	var e_same := true
+	for mesh in e_meshes.slice(1):
+		if mesh == c_mesh or mesh.get_rid() == c_mesh.get_rid() or mesh.surface_get_arrays(0) != c_mesh.surface_get_arrays(0): e_same = false
+	check.call(e_same and e_meshes[0] == c_mesh, "E copies are separate meshes with data identical to C")
+	var buckets: Array = []
+	for i in 6: buckets.append(lod._next_bucket())
+	check.call(buckets == [0, 1, 2, 3, 0, 1], "E4 cycles four buffer copies over new people (%s)" % str(buckets))
+	PersonLookAssign.set_variant("EP")
+	var bounded := ModelLOD.new()
+	bounded.configure(view)
+	bounded.person_variant_limit = 8
+	var built: Array = []
+	for i in 12: built.append(bounded.character("person", colour, 0))
+	check.call(bounded.person_variant_count() <= 8 and bounded._bucket_counter == 12 and built[11].get_meta("character_bucket") == 11,
+		"Per-person buffers keep the variant cache bound (%d)" % bounded.person_variant_count())
+	for node in built:
+		node.get_parent().remove_child(node)
+		node.queue_free()
+	# F: the same arrays without the engine-added tangent.
+	PersonLookAssign.set_variant("F")
+	var f_ok := true
+	for level in 3:
+		var f_mesh: Mesh = lod.mesh("person", colour, level, 5).mesh
+		var d_mesh: Mesh = d_meshes[level]
+		var a: Array = f_mesh.surface_get_arrays(0)
+		var b: Array = d_mesh.surface_get_arrays(0)
+		var f_surface: Dictionary = RenderingServer.mesh_get_surface(f_mesh.get_rid(), 0)
+		var d_surface: Dictionary = RenderingServer.mesh_get_surface(d_mesh.get_rid(), 0)
+		if a[Mesh.ARRAY_VERTEX] != b[Mesh.ARRAY_VERTEX] or a[Mesh.ARRAY_NORMAL] != b[Mesh.ARRAY_NORMAL] or a[Mesh.ARRAY_COLOR] != b[Mesh.ARRAY_COLOR] or a[Mesh.ARRAY_INDEX] != b[Mesh.ARRAY_INDEX]: f_ok = false
+		if int(f_surface.format) & Mesh.ARRAY_FORMAT_TANGENT != 0 or int(f_surface.format) != int(d_surface.format) & ~Mesh.ARRAY_FORMAT_TANGENT: f_ok = false
+		if f_surface.vertex_data.size() != d_surface.vertex_data.size() - 4 * int(d_surface.vertex_count): f_ok = false
+		if f_surface.attribute_data != d_surface.attribute_data or f_surface.index_data != d_surface.index_data: f_ok = false
+	check.call(f_ok, "F keeps positions, normals, colours and indices of D and drops only the tangent")
+	# G: LOD 0 unchanged, distant LODs shared inside a silhouette group.
+	PersonLookAssign.set_variant("G")
+	check.call(lod.mesh("person", colour, 0, 5).mesh.surface_get_arrays(0) == d_meshes[0].surface_get_arrays(0), "G keeps LOD 0 of every look identical to D")
+	check.call(lod.mesh("person", colour, 2, 5).mesh == lod.mesh("person", colour, 2, 3).mesh
+		and lod.mesh("person", colour, 1, 5).mesh == lod.mesh("person", colour, 1, 0).mesh
+		and lod.mesh("person", colour, 2, 6).mesh != lod.mesh("person", colour, 2, 0).mesh, "G shares LOD 1/2 inside a silhouette group and keeps groups apart")
+	check.call(ModelLOD.SILHOUETTE_GROUP.size() == Looks.count(), "Every catalogue look has a silhouette group")
+	PersonLookAssign.set_variant("GA")
+	check.call(lod.mesh("person", colour, 2, 9).mesh == lod.mesh("person", colour, 2, 0).mesh and lod.mesh("person", colour, 0, 9).mesh != lod.mesh("person", colour, 0, 0).mesh,
+		"GA uses look 0 only for the distant LODs")
+	PersonLookAssign.reset_variant()
+	check.call(lod.mesh("person", colour, 2, 5).mesh.surface_get_arrays(0) == d_meshes[2].surface_get_arrays(0) and lod.mesh("person", colour, 2, 5).mesh != lod.mesh("person", colour, 2, 3).mesh,
+		"Back to D, the distant LODs are per look again")
+	check.call(JSON.stringify(Main.WorldStore.capture(world)) == saved_before and PersonLookAssign.variant() == "D", "No variant changes the saved world or the stored looks")
 
 
 static func shirt_for_tests() -> Color:

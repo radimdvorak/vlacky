@@ -5,6 +5,7 @@ const MEDIUM := 60.0
 const HLOD := preload("res://scripts/view3d/forest_hlod.gd")
 const CharacterModels := preload("res://scripts/view3d/character_models.gd")
 const PersonLooks := preload("res://scripts/person_looks.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const CHARACTER_NEAR := 70.0
 const CHARACTER_MEDIUM := 25.0
@@ -28,6 +29,13 @@ var _variant_clock := 0
 var cache_evictions := 0
 var world_cache_releases := 0
 var shapes_built := 0
+## Character Art III performance diagnostic (`PersonLookAssign.character_variant`):
+## the variant the cached person templates were built for, and the E bucket counter.
+var _built_variant_serial := 0
+var _bucket_counter := 0
+## G: the distant LODs of a look share the shape of its silhouette group's look.
+## Groups: plain hair and trousers, caps, pigtails, longer hair, bun, hats.
+const SILHOUETTE_GROUP := [0, 1, 2, 0, 4, 0, 6, 1, 1, 0, 2, 1, 12, 0, 6, 1, 4, 12]
 var variants_built := 0
 var shape_ms := 0.0
 var variant_ms := 0.0
@@ -152,21 +160,29 @@ func clear() -> void:
 	_dirty_groves.clear()
 	mark_dirty()
 
-func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1) -> Dictionary:
+func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1, bucket := 0) -> Dictionary:
 	if kind in ["rabbit", "snowman"]: color = Color.WHITE  # One fixed coat (or palette), independent of the person's colour.
 	# A person wears the Christmas cap while the view shows Christmas: its own template per look.
 	# `_head` passes the cap state stored on the node so a model never changes its
 	# appearance while the sliced Christmas preparation is still running.
 	var cap: bool = kind == "person" and (view.christmas if christmas < 0 else christmas != 0)
 	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
+	var own_look := person_look
 	var opts: RenderOptions = _options()
 	var silhouette_key: float = opts.silhouette if kind == "tree" and lod > 0 else 0.0
 	# Saved JSON numbers are floats: quantise a person's colour key so tiny noise
 	# cannot create a duplicate variant; the rendered variant keeps the given colour.
 	var key_color := _person_key_colour(color) if kind == "person" else color
 	var key := [kind, key_color, lod, cap, silhouette_key]
+	if kind == "person":
+		# A diagnostic variant change drops the templates of the previous variant.
+		_sync_variant()
+		own_look = person_look
+		person_look = _shape_look(person_look, lod)
 	# Only people carry a look; the rabbit and the snowman keep exactly one look.
 	if kind == "person": key.append(person_look)
+	# E only: a separate copy of the same template (bucket 0 is the shared one).
+	if kind == "person" and bucket != 0: key.append(bucket)
 	if kind in ["person", "rabbit", "snowman"]:
 		if kind == "person":
 			if not templates.has(key):
@@ -179,8 +195,11 @@ func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1) -> D
 					shapes[shape_key] = shape
 					shapes_built += 1
 				_mark_shape(person_look, lod, cap)
+				if own_look != person_look: _mark_shape(own_look, lod, cap)
 				var variant_started := Time.get_ticks_usec()
-				var entry := {"mesh": shape.variant(color), "material": view.vertex_material()}
+				var built: ArrayMesh = shape.variant(color)
+				if PersonLookAssign.variant() == "F": built = without_tangent(built)
+				var entry := {"mesh": built, "material": view.vertex_material()}
 				templates[key] = entry
 				variant_ms += (Time.get_ticks_usec() - variant_started) / 1000.0
 				variants_built += 1
@@ -228,6 +247,60 @@ func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1) -> D
 		templates[key] = {"mesh": result, "material": atlas_material}
 	return templates[key]
 
+## The look whose shape a person uses at `lod`. Production (and C/E/F) keep the
+## look; G shares LOD 1/2 inside a silhouette group, GA uses look 0 for them.
+static func _shape_look(look: int, lod: int) -> int:
+	if lod == 0: return look
+	var name := PersonLookAssign.variant()
+	if name == "G": return SILHOUETTE_GROUP[look] if look < SILHOUETTE_GROUP.size() else look
+	if name == "GA": return 0
+	return look
+
+
+## A diagnostic variant change drops the person templates built for the previous one.
+func _sync_variant() -> void:
+	if PersonLookAssign.variant_serial != _built_variant_serial: _drop_person_templates()
+
+
+## E: which copy of a template a new person uses; 0 is the shared template.
+func _next_bucket() -> int:
+	_sync_variant()
+	var buckets := PersonLookAssign.variant_buckets
+	if not PersonLookAssign.variant().begins_with("E") or buckets == 0: return 0
+	var bucket := _bucket_counter if buckets < 0 else _bucket_counter % buckets
+	_bucket_counter += 1
+	return bucket
+
+
+## F: the same surface without the tangent Godot adds to every mesh with normals.
+## Positions, octahedral normals, colours and indices stay byte for byte; the
+## vertex buffer is position (12 B) then normal (4 B) instead of normal + tangent.
+static func without_tangent(mesh: ArrayMesh) -> ArrayMesh:
+	var stored: Array = mesh.get("_surfaces")
+	if stored.size() != 1: return mesh
+	var surface: Dictionary = stored[0]
+	var format: int = surface.format
+	if format & Mesh.ARRAY_FORMAT_TANGENT == 0 or format & Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES != 0: return mesh
+	var count: int = surface.vertex_count
+	if RenderingServer.mesh_surface_get_format_normal_tangent_stride(format, count) != 8: return mesh
+	var source: PackedByteArray = surface.vertex_data
+	var positions := count * 12
+	var data := source.slice(0, positions)
+	data.resize(count * 16)
+	for i in count:
+		var from := positions + i * 8
+		var to := positions + i * 4
+		data[to] = source[from]
+		data[to + 1] = source[from + 1]
+		data[to + 2] = source[from + 2]
+		data[to + 3] = source[from + 3]
+	surface.vertex_data = data
+	surface.format = format & ~Mesh.ARRAY_FORMAT_TANGENT
+	var result := ArrayMesh.new()
+	result.set("_surfaces", [surface])
+	return result
+
+
 ## The 8-bit quantised colour used in a person key: the same value as
 ## `Color.html(color.to_html())`, without allocating two strings on every
 ## `mesh()` call (each LOD switch in `_head` calls it).
@@ -269,6 +342,13 @@ func release_world_cache() -> void:
 	variants_built = 0
 	shape_ms = 0.0
 	variant_ms = 0.0
+	_drop_person_templates()
+
+
+## Drops the person colour variants (not the shapes); also on a diagnostic variant change.
+func _drop_person_templates() -> void:
+	_built_variant_serial = PersonLookAssign.variant_serial
+	_bucket_counter = 0
 	_variant_clock = 0
 	_variant_uses.clear()
 	for key in templates.keys():
@@ -306,15 +386,18 @@ func prepare_person_shapes(poses: Array, christmas: bool, budget_us := 2500) -> 
 		for lod in 3:
 			var ready: PackedByteArray = _ready_masks[1 if christmas else 0]
 			if look < ready.size() and ready[look] & (1 << lod) != 0: continue
-			var key := [look, lod, christmas]
+			# G shares distant LODs: build the shape the look really uses at this LOD.
+			var shape_look := _shape_look(look, lod)
+			var key := [shape_look, lod, christmas]
 			var shape = shapes.get(key)
 			if shape == null:
 				var shape_started := Time.get_ticks_usec()
-				shape = CharacterModels.new().person_shape(view, lod, christmas, look)
+				shape = CharacterModels.new().person_shape(view, lod, christmas, shape_look)
 				shape_ms += (Time.get_ticks_usec() - shape_started) / 1000.0
 				shapes[key] = shape
 				shapes_built += 1
-			_mark_shape(look, lod, christmas)
+			_mark_shape(shape_look, lod, christmas)
+			if shape_look != look: _mark_shape(look, lod, christmas)
 			if Time.get_ticks_usec() - started >= budget_us: return
 
 
@@ -366,7 +449,8 @@ func character(kind: String, color: Color, look := 0) -> Node3D:
 	# Every level of the combination is built up front, so switching LOD only swaps meshes.
 	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
 	var cap: bool = kind == "person" and view.christmas
-	for lod in 3: mesh(kind, color, lod, person_look, 1 if cap else 0)
+	var bucket := _next_bucket() if kind == "person" else 0
+	for lod in 3: mesh(kind, color, lod, person_look, 1 if cap else 0, bucket)
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
 	var part := MeshInstance3D.new()
@@ -375,8 +459,9 @@ func character(kind: String, color: Color, look := 0) -> Node3D:
 	model.set_meta("character_color", color)
 	model.set_meta("character_look", person_look)
 	model.set_meta("character_christmas", cap)
+	model.set_meta("character_bucket", bucket)
 	model.set_meta("lod_level", 2)
-	_set_mesh(part, kind, color, 2, person_look, 1 if cap else 0)
+	_set_mesh(part, kind, color, 2, person_look, 1 if cap else 0, bucket)
 	return model
 
 
@@ -386,7 +471,7 @@ func set_character_lod(model: Node3D, lod: int) -> void:
 	var level := clampi(lod, 0, 2)
 	model.set_meta("lod_level", level)
 	_set_mesh(model.get_child(0), model.get_meta("character_kind"), model.get_meta("character_color"), level,
-		model.get_meta("character_look", 0), 1 if model.get_meta("character_christmas", view.christmas) else 0)
+		model.get_meta("character_look", 0), 1 if model.get_meta("character_christmas", view.christmas) else 0, model.get_meta("character_bucket", 0))
 
 
 ## A person without camera LOD (`model_lod_enabled = false`): the shared LOD 0 template
@@ -654,8 +739,8 @@ func _glass_material() -> StandardMaterial3D:
 		_glass["material"] = material
 	return _glass.material
 
-func _set_mesh(part: MeshInstance3D, kind: String, color: Color, lod: int, look := 0, christmas := -1) -> void:
-	var template := mesh(kind, color, lod, look, christmas)
+func _set_mesh(part: MeshInstance3D, kind: String, color: Color, lod: int, look := 0, christmas := -1, bucket := 0) -> void:
+	var template := mesh(kind, color, lod, look, christmas, bucket)
 	part.mesh = template.mesh
 	part.material_override = template.material
 
@@ -823,7 +908,7 @@ func _head(logical_height: float, pixel_scale := -1.0) -> void:
 		if lod == previous: continue
 		changes += 1
 		model.set_meta("lod_level", lod)
-		_set_mesh(model.get_child(0), kind, model.get_meta("character_color"), lod, model.get_meta("character_look", 0), 1 if model.get_meta("character_christmas", view.christmas) else 0)
+		_set_mesh(model.get_child(0), kind, model.get_meta("character_color"), lod, model.get_meta("character_look", 0), 1 if model.get_meta("character_christmas", view.christmas) else 0, model.get_meta("character_bucket", 0))
 	for model in view.models.values():
 		if not model.has_meta("lod_color"): continue
 		var kind: String = model.get_meta("kind")
