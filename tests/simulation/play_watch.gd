@@ -1,6 +1,6 @@
 extends RefCounted
 ## Live-play invariants. Every function returns issue dictionaries and never edits the world; only
-## `_held_by_stopped` lifts the stopped cars off the road for one traffic query and puts them straight back.
+## `_clear_with_lifted` lifts some cars off the road for one traffic query and puts them straight back.
 const DEADLOCK_LIMIT := 35.0
 ## A vehicle that stays inside a STALL_RADIUS circle for STALL_LIMIT seconds of active driving is stuck,
 ## even when it keeps resetting its own wait (for example by oscillating in a hairpin).
@@ -23,10 +23,18 @@ const HOLD_RADIUS := 120.0
 const OUTSIDE_LIMIT := 50000.0
 ## A car stands at the start of its planned turn when it is this close to the place where the traffic starts it.
 const STOP_TOLERANCE := 0.01
-## The step a car standing in a turn tries on its next frame: one frame of acceleration from rest at 60 fps.
 const Station := preload("res://scripts/station.gd")
 const RoadCar := preload("res://scripts/road_car.gd")
-const TURN_PROBE := RoadCar.ACCEL / 3600.0
+const Stats := preload("res://scripts/simulation_stats.gd")
+## The step a waiting car tries on its next frame: one frame of acceleration from rest at 60 fps.
+const STEP_PROBE := RoadCar.ACCEL / 3600.0
+## Only a car that has waited longer than this can join the held set, so the short waits of ordinary
+## traffic cost the watch nothing; the first second of a held wait is judged as unexcused.
+const HELD_AFTER := 1.0
+## The traffic follows a turning car that owns the node ahead only this early in its turn (`_advance`).
+const OWNER_FOLLOW := 48.0
+## A car this far out in the oncoming lane neither follows nor leads a queue (`_leader`).
+const PASS_LANE := -0.6
 
 var _walking := {}  # Figure instance id -> seconds of continuous walking.
 ## Completed-walk bookkeeping: the figures that had a walk goal on the previous tick, and the counts for the report.
@@ -37,6 +45,8 @@ var _anchored := {}  # Road car instance id -> {"at": reference position, "time"
 ## wait_seconds at the previous tick). Only that held time is play; it stays excused after the child lets
 ## the car go, while the held car is still pulling away, and the rest of the wait is still judged.
 var _held_wait := {}
+## [car, road, parked_lot] of each car a traffic query has lifted off the road; empty between queries.
+var _lifted: Array = []
 var longest_wait := 0.0  # Longest wait_seconds of an active road car seen by tick(), for the report.
 var _reported := {}  # Entity id -> codes already returned, so one fault is one issue.
 var _checks := 0
@@ -52,7 +62,7 @@ func take_checks() -> int:
 ## Structural and ownership invariants of the living world: valid references, finite
 ## positions, and every passenger owned by exactly one vehicle or seat.
 func inspect(world) -> Array:
-	var issues: Array = []
+	var issues: Array = _restore_left_lifted()
 	# Membership by instance id: `in` on the typed cargo array rejects objects of other scripts.
 	var cargo := {}
 	for item in world._cargo:
@@ -113,9 +123,10 @@ func inspect(world) -> Array:
 ## Per-frame watches: a road car that waits too long without a railway block, and a
 ## figure that keeps walking too long. Each entity reports its fault once.
 func tick(world, delta: float) -> Array:
-	var issues: Array = []
+	var issues: Array = _restore_left_lifted()
 	var railway_closed := _railway_closed(world)
 	if _held_wait.size() > world._cars.size() or _anchored.size() > world._cars.size(): _forget_gone_cars(world)
+	var held_by_child: Dictionary = _held_set(world) if not world.simulation_paused else {}
 	for car in world._cars:
 		if not is_instance_valid(car): continue
 		_checks += 1
@@ -123,9 +134,9 @@ func tick(world, delta: float) -> Array:
 		var active: bool = not car.stopped and car.waiting_stop == null and car.road >= 0 and not world.simulation_paused
 		# A car boxed in on an isolated stub cannot physically turn round, so its wait is not a fault.
 		var boxed: bool = active and _boxed_in_isolated_stub(world, car)
-		var parked_queue: bool = active and (car.wait_seconds > 1.0 or float(_anchored.get(id, {}).get("time", 0.0)) > 1.0) and _queued_behind_stopped(world, car)
+		var parked_queue: bool = active and held_by_child.has(car)
 		var behind_stopped: bool = active and _stopped_car_near(world, car)
-		issues.append_array(_stall(car, id, active and not railway_closed and not boxed and not parked_queue and not behind_stopped, delta))
+		issues.append_array(_stall(car, id, active and not railway_closed and not boxed, delta, parked_queue or behind_stopped))
 		if active: longest_wait = maxf(longest_wait, car.wait_seconds)
 		var held: Vector2 = _held_wait.get(id, Vector2.ZERO)
 		if car.wait_seconds <= 0.0 or car.wait_seconds < held.y: held = Vector2.ZERO
@@ -258,8 +269,10 @@ static func same(a, b) -> bool:
 
 
 ## Silent stall: an active car that stays inside STALL_RADIUS of its reference position for STALL_LIMIT
-## seconds. Leaving the circle moves the reference; any pause in active driving forgets it.
-func _stall(car, id: int, watched: bool, delta: float) -> Array:
+## seconds. Leaving the circle moves the reference; any pause in active driving forgets it. While a car
+## the child stopped holds it (`excused`), the time stands still but the reference stays, so a car that
+## touches the held set for a moment does not start its count again.
+func _stall(car, id: int, watched: bool, delta: float, excused := false) -> Array:
 	# The detail names the car's place, so a finding can be read without opening the state file.
 	if not watched:
 		_anchored.erase(id)
@@ -270,6 +283,7 @@ func _stall(car, id: int, watched: bool, delta: float) -> Array:
 		anchor.at = car.position
 		anchor.time = 0.0
 		return []
+	if excused: return []
 	anchor.time += delta
 	if anchor.time > STALL_LIMIT and not _reported.get(id, []).has("car_stalled"):
 		_mark(id, "car_stalled")
@@ -305,94 +319,159 @@ func _boxed_in_isolated_stub(world, car) -> bool:
 	return count >= 2 and needed > edge.length
 
 
-## A child can stop a car. A closely spaced queue behind it is expected only if
-## none of its members can currently pass; an unblocked stall remains a finding.
-## The queue also ends at a car that a stopped car holds in its turn (`_held_by_stopped`), such as
-## a car turning round at a dead end beside a car stopped in the other lane.
+## The cars whose waiting the child causes by stopping cars, with the stopped cars themselves. It starts
+## from the cars the child has stopped and adds, round by round, every waiting car that the cars found
+## so far hold and nothing else does, judged by the traffic's own tests with those cars lifted off the
+## road (`_held_by`). A car in a cycle of waits that no stopped car feeds, a car that anything else
+## holds as well and a stopped car beside the way excuse nothing. Each round judges every car against
+## the set of the round before, so the order of `world._cars` does not matter; cars only join, so the
+## rounds end after at most one per candidate. The traffic's call counters are put back afterwards.
+##
+## A known limit: a car at a junction whose planned turn the held cars block may still find another
+## free exit through `_free_exit` after a few seconds; until it does, its wait counts as held.
+func _held_set(world) -> Dictionary:
+	var held := {}
+	var candidates: Array = []
+	var edge_count: int = world._roads.network.edges.size()
+	for car in world._cars:
+		if not is_instance_valid(car) or car.road < 0: continue
+		if car.stopped: held[car] = true
+		# A bus that has finished its dwell at a stop drives on like any car and can join a queue.
+		elif car.wait_seconds > HELD_AFTER and car.edge >= 0 and car.edge < edge_count and (car.waiting_stop == null or (car.dwell_remaining <= 0.0 and car.loading_holds == 0)): candidates.append(car)
+	if held.is_empty() or candidates.is_empty(): return held
+	var counters: Dictionary = Stats.snapshot()
+	for _pass in candidates.size():
+		var joined: Array = []
+		for car in candidates:
+			if not held.has(car) and _held_by(world, car, held): joined.append(car)
+		if joined.is_empty(): break
+		for car in joined: held[car] = true
+	_restore_stats(counters)
+	return held
+
+
+## Whether a child's stop holds `car`, directly or through other waiting cars (see `_held_set`).
 func _queued_behind_stopped(world, car) -> bool:
-	var current = car
-	var visited := {}
-	for i in world._cars.size():
-		if current.edge < 0 or visited.has(current): return false
-		visited[current] = true
-		if _held_by_stopped(world, current): return true
-		var next = null
-		var distance := INF
-		for other in world._cars:
-			if not is_instance_valid(other) or other == current or other.road < 0 or other.edge != current.edge or other.direction != current.direction: continue
-			if not current.turn.is_empty():
-				# Only the same terminal curve establishes an ordering inside a turn.
-				if not current.turn.get("terminal", false) or not other.turn.get("terminal", false): continue
-				if current.turn.get("points") != other.turn.get("points") or current.turn.get("road") != other.turn.get("road") or current.turn.get("direction") != other.turn.get("direction"): continue
-				var turn_gap: float = other.turn.distance - current.turn.distance
-				if turn_gap > 0 and turn_gap < distance:
-					next = other
-					distance = turn_gap
-				continue
-			# A child may stop a vehicle halfway through its turn at a dead end, or hold one in its turn.
-			# Its progress stays where the turn began, so only its order comes from it; the gap is its place.
-			if not other.turn.is_empty():
-				if not other.stopped and not _held_by_stopped(world, other): continue
-				if other.progress < current.progress: continue
-				var reach: float = current.position.distance_to(other.position)
-				if reach < distance:
-					next = other
-					distance = reach
-				continue
-			var gap: float = other.progress - current.progress
-			if gap > 0 and gap < distance:
-				next = other
-				distance = gap
-		if next == null: return false
-		var near: float = world._traffic.GAP + current.body_half_length() - 8.0 + next.body_half_length() - 8.0 + world._traffic.FOLLOW_MARGIN + 8.0
-		if distance > near: return false
-		if current.turn.is_empty() and world._traffic._can_pass(current, {"car": next, "distance": distance}): return false
-		if next.stopped: return true
-		current = next
-	return false
+	return not car.stopped and _held_set(world).has(car)
 
 
-## True when a car that a child has stopped is what holds `car` now, judged by the traffic's own tests.
-## Before a turn the car stands where the traffic would start it, owns the node, has no leader, and
-## only `_maneuver_clear` refuses the plan; inside a turn, `clear_pose` refuses its next small step.
-## The same test must pass with the stopped cars lifted off the road (`_detached`), so a stopped car
-## beside the path, or any other blocker on it, excuses nothing.
-func _held_by_stopped(world, car) -> bool:
-	if not is_instance_valid(car) or car.stopped or car.road < 0 or car.edge < 0 or car.edge >= world._roads.network.edges.size(): return false
-	var stopped: Array = []
-	for other in world._cars:
-		if is_instance_valid(other) and other != car and other.stopped and other.road >= 0: stopped.append(other)
-	if stopped.is_empty(): return false
+## Whether the held cars, and nothing else, keep `car` waiting. A car in a turn is held when its next
+## small step is refused now and allowed with the held cars lifted. A car in its lane is held when it
+## stands before a railway block that only the held cars keep closed, when it queues close behind a
+## held car and its next step is allowed with the held cars lifted (`_queued_on`), or when it stands at
+## the start of its turn and the held cars keep it there (`_freed_by`). A walker on a zebra ahead
+## holds it on its own.
+func _held_by(world, car, held: Dictionary) -> bool:
 	var traffic = world._traffic
-	var test: Callable
 	if not car.turn.is_empty():
 		if car.turn_curve == null: return false
-		var at: Transform2D = car.turn_curve.sample_baked_with_rotation(minf(car.turn_curve.get_baked_length(), float(car.turn.get("distance", 0.0)) + TURN_PROBE))
-		test = func() -> bool: return traffic.clear_pose(car, at.origin, at.get_rotation(), car.position, car.rotation, false, true)
-	else:
-		if car.plan.is_empty() or not traffic._leader(car).is_empty(): return false
-		var edge: Dictionary = world._roads.network.edges[car.edge]
-		var node: int = edge.to if car.direction > 0 else edge.from
-		if traffic._owners.get(node) != car or traffic._turn_blocked(car) or traffic._entry_reserved(car.plan): return false
-		var stop: float = edge.length - minf(traffic._trim(car.edge, node), maxf(0.0, edge.length - car.progress))
-		if car.plan.has("start_progress"): stop = car.plan.start_progress
-		if car.progress < stop - STOP_TOLERANCE: return false
-		test = func() -> bool: return traffic._maneuver_clear(car, car.plan)
-	if test.call(): return false
-	# The stopped cars are lifted off the road (`_detached`) for this one query only. It is safe: everything from
-	# here to the restore below runs synchronously, with no await and no return in between, so no frame and no
-	# other code sees the change. GDScript has no finally; a script error inside the query would abort the
-	# whole simulation run anyway, and that run is reported as failed.
-	var saved: Array = []
-	for other in stopped:
-		saved.append([other.road, other.parked_lot])
-		other.road = -1
-		other.parked_lot = null
-	var clear: bool = test.call()
-	for i in stopped.size():
-		stopped[i].road = saved[i][0]
-		stopped[i].parked_lot = saved[i][1]
-	return clear
+		var at: Transform2D = car.turn_curve.sample_baked_with_rotation(minf(car.turn_curve.get_baked_length(), float(car.turn.get("distance", 0.0)) + STEP_PROBE))
+		var turn_step := func() -> bool: return traffic.clear_pose(car, at.origin, at.get_rotation(), car.position, car.rotation, false, true)
+		return not turn_step.call() and _clear_with_lifted(car, held, turn_step)
+	if car.lane_mix <= PASS_LANE: return false
+	if not traffic._pedestrian_by_road.is_empty():
+		var walker: float = traffic._pedestrian_limit(car, 180.0)
+		if walker >= 0.0 and walker <= 0.5: return false
+	# Stopped before a railway block with no train: held when the held cars alone take its far side.
+	var railway: float = traffic._crossing_limit(car, 1.0)
+	if railway >= 0.0 and railway <= STEP_PROBE:
+		return _clear_with_lifted(car, held, func() -> bool:
+			var limit: float = traffic._crossing_limit(car, 1.0)
+			return limit < 0.0 or limit > STEP_PROBE)
+	if _queued_on(world, car, held):
+		var ahead: Vector2 = car.position + Vector2.from_angle(car.rotation) * STEP_PROBE
+		var step := func() -> bool: return traffic.clear_pose(car, ahead, car.rotation, car.position, car.rotation, true, true)
+		if _clear_with_lifted(car, held, step): return true
+	return _freed_by(world, car, held)
+
+
+## A close queue behind a held car, as the traffic follows: the nearest car ahead in the same lane,
+## or the turning car that owns the node ahead while it is early in its turn and in front of `car`.
+## That car is held, stands within the following distance, and `car` cannot pass it. A car out in
+## the oncoming lane is no part of a queue.
+func _queued_on(world, car, held: Dictionary) -> bool:
+	var traffic = world._traffic
+	var edge: Dictionary = world._roads.network.edges[car.edge]
+	var owner = traffic._owners.get(edge.to if car.direction > 0 else edge.from)
+	var heading := Vector2.from_angle(car.rotation)
+	var next = null
+	var distance := INF
+	for other in world._cars:
+		if not is_instance_valid(other) or other == car or other.road < 0 or other.edge != car.edge or other.direction != car.direction or other.lane_mix <= PASS_LANE: continue
+		if not other.turn.is_empty():
+			if other != owner or float(other.turn.get("distance", INF)) >= OWNER_FOLLOW or (other.position - car.position).dot(heading) <= 0.0: continue
+			var reach: float = car.position.distance_to(other.position)
+			if reach < distance:
+				next = other
+				distance = reach
+			continue
+		var gap: float = other.progress - car.progress
+		if gap > 0 and gap < distance:
+			next = other
+			distance = gap
+	if next == null or not held.has(next): return false
+	var near: float = traffic.GAP + car.body_half_length() - 8.0 + next.body_half_length() - 8.0 + traffic.FOLLOW_MARGIN + 8.0
+	if distance > near: return false
+	# Only a car overtakes; a bus always stays behind.
+	return car.kind != "car" or not traffic._can_pass(car, {"car": next, "distance": distance})
+
+
+## Whether the held cars keep `car` at the start of its turn, judged by the traffic's own gate: the car
+## has no leader and stands where the traffic would start it, and either a held car that `_free_exit`
+## cannot take the node from (stopped or turning) owns the node, or the gate (crossing, `_turn_blocked`,
+## `_entry_reserved`, `_maneuver_clear`) refuses the plan now and lets it through with the held cars lifted.
+func _freed_by(world, car, held: Dictionary) -> bool:
+	var traffic = world._traffic
+	if car.plan.is_empty() or not traffic._leader(car).is_empty(): return false
+	var edge: Dictionary = world._roads.network.edges[car.edge]
+	var node: int = edge.to if car.direction > 0 else edge.from
+	var owner = traffic._owners.get(node)
+	var owner_held: bool = owner != car and owner != null and is_instance_valid(owner) and held.has(owner) and (owner.stopped or not owner.turn.is_empty())
+	if owner != car and not owner_held: return false
+	var trim: float = minf(traffic._trim(car.edge, node), maxf(0.0, edge.length - car.progress))
+	var stop: float = edge.length - trim
+	if car.plan.has("start_progress"): stop = car.plan.start_progress
+	if car.progress < stop - STOP_TOLERANCE: return false
+	var gate := func() -> bool:
+		var limit: float = traffic._crossing_limit(car, maxf(trim, 8.0) + 1.0)
+		if limit >= 0.0 and limit <= trim: return false
+		return not traffic._turn_blocked(car) and not traffic._entry_reserved(car.plan) and traffic._maneuver_clear(car, car.plan)
+	if gate.call(): return owner_held
+	return _clear_with_lifted(car, held, gate)
+
+
+## Runs `test` with all held cars lifted off the road (`_detached`, which the traffic skips) and puts
+## them back. The held set is small, and a held turning car reserves its whole curve, so no car is
+## left out by distance. Everything between the lift and the restore runs synchronously, with no await
+## and no return in between. The result is read untyped, so a query that fails with a script error
+## (it returns null) still reaches the restore; a query aborted some other way leaves `_lifted`
+## filled, and the next `tick` or `inspect` restores the cars and reports it.
+func _clear_with_lifted(car, held: Dictionary, test: Callable) -> bool:
+	for other in held:
+		if other != car and is_instance_valid(other) and other.road >= 0: _lifted.append([other, other.road, other.parked_lot])
+	if _lifted.is_empty(): return false
+	for entry in _lifted:
+		entry[0].road = -1
+		entry[0].parked_lot = null
+	var result = test.call()
+	_restore_lifted()
+	return result == true
+
+
+## Puts every lifted car back on its road.
+func _restore_lifted() -> void:
+	for entry in _lifted:
+		if is_instance_valid(entry[0]):
+			entry[0].road = entry[1]
+			entry[0].parked_lot = entry[2]
+	_lifted.clear()
+
+
+## A query that never reached its restore left cars lifted: put them back and report it.
+func _restore_left_lifted() -> Array:
+	if _lifted.is_empty(): return []
+	_restore_lifted()
+	return [_bad("watch_lifted", "A traffic query of the watch left road cars lifted off the road", true)]
 
 
 ## Drops the bookkeeping of road cars that have left the world.
@@ -403,6 +482,23 @@ func _forget_gone_cars(world) -> void:
 	for book in [_held_wait, _anchored]:
 		for id in book.keys():
 			if not live.has(id): book.erase(id)
+
+
+## Puts the traffic's call counters back to `counters`, so the watch's queries do not count as traffic work.
+static func _restore_stats(counters: Dictionary) -> void:
+	Stats.closest_offset = counters.closest_offset
+	Stats.rail_walks = counters.rail_walks
+	Stats.rail_lookahead = counters.rail_lookahead
+	Stats.junction_scans = counters.junction_scans
+	Stats.advance_calls = counters.advance_calls
+	Stats.car_queries = counters.car_queries
+	Stats.car_candidates = counters.car_candidates
+	Stats.car_exact = counters.car_exact
+	Stats.turn_queries = counters.turn_queries
+	Stats.turn_exact = counters.turn_exact
+	Stats.leader_visits = counters.leader_visits
+	Stats.crossing_visits = counters.crossing_visits
+	Stats.crossing_exact = counters.crossing_exact
 
 
 func _owned(item, cargo: Dictionary, owners: Dictionary, place: String) -> Array:

@@ -11,7 +11,7 @@ func _run() -> void:
 		_personal_cars, _buses_and_stops, _bus_terminals, _boats, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads,
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
 		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
-		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _stopped_car_at_dead_end, _stopped_car_in_turn, _bus_traffic, _car_traffic, _slow_frame_traffic,
+		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase
 	]
@@ -656,17 +656,17 @@ func _stopped_car_at_dead_end() -> void:
 		for issue in watch.tick(_world, 1.0 / 60.0): codes[issue.code] = true
 	_check(waiting.direction == -1 and waiting.wait_seconds > Watch.DEADLOCK_LIMIT, "A car cannot turn round at a dead end past a car the child stopped there (waited %.1f s)" % waiting.wait_seconds)
 	_check(codes.is_empty(), "Waiting to turn round past a stopped car is not a deadlock or a stall (%s)" % [codes.keys()])
-	_check(watch._held_by_stopped(_world, waiting), "The stopped car in the turn round holds the waiting car")
+	_check(watch._held_set(_world).has(waiting), "The stopped car in the turn round holds the waiting car")
 	# The same car in the way, not stopped by the child: only the stopped car beside the path is left.
 	stopped.stopped = false
-	_check(not watch._held_by_stopped(_world, waiting), "A stopped car off the turn path does not excuse the wait")
+	_check(not watch._held_set(_world).has(waiting), "A stopped car off the turn path does not excuse the wait")
 	# A stopped car and a driving one both in the way: the driving one would still hold it.
 	stopped.stopped = true
 	aside.progress = 60.0
 	aside.offset = 60.0
 	aside.pose()
 	aside.stopped = false
-	_check(not watch._held_by_stopped(_world, waiting), "A stopped car in the way excuses nothing while a driving car blocks the turn too")
+	_check(not watch._held_set(_world).has(waiting), "A stopped car in the way excuses nothing while a driving car blocks the turn too")
 	aside.progress = 700.0
 	aside.offset = 700.0
 	aside.pose()
@@ -737,9 +737,269 @@ func _stopped_car_in_turn() -> void:
 			_world._traffic.step(1.0 / 60.0)
 			for issue in watch.tick(_world, 1.0 / 60.0): codes[issue.code] = true
 		_check(not turning.turn.is_empty() and queued.wait_seconds > Watch.DEADLOCK_LIMIT, "A queue waits behind a car %s (waited %.1f s)" % [label, queued.wait_seconds])
-		if held_in_turn: _check(watch._held_by_stopped(_world, turning), "A stopped car in the way holds the car in its turn")
+		if held_in_turn: _check(watch._held_set(_world).has(turning), "A stopped car in the way holds the car in its turn")
 		_check(watch._queued_behind_stopped(_world, queued), "The queue behind a car %s is held by the child" % label)
 		_check(codes.is_empty(), "A queue behind a car %s is not a deadlock or a stall (%s)" % [label, codes.keys()])
+
+
+## A straight road whose west end (offset 0) is a dead end, with cars given as [offset, direction, stopped, kind].
+func _dead_end_cars(specs: Array) -> Array:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)])])
+	_world._traffic.adopt_network()
+	var cars: Array = []
+	for spec in specs: cars.append(_junction_car(0, spec[0], spec[1], spec[3] if spec.size() > 3 else "car"))
+	_world._traffic.adopt_network()
+	for i in cars.size(): cars[i].stopped = specs[i][2]
+	return cars
+
+
+## Runs the traffic and the watch for `seconds`; returns the codes the watch reported.
+func _watched_traffic(watch, seconds: float) -> Dictionary:
+	var codes := {}
+	for i in roundi(seconds * 60):
+		_world._traffic.step(1.0 / 60.0)
+		for issue in watch.tick(_world, 1.0 / 60.0): codes[issue.code] = true
+	return codes
+
+
+## The chain of the child's stop: `held` turns round and queues behind a car the child stopped
+## 70 px from the dead end, and `blocked` then waits at the dead end because `held` stands in its
+## turn round. `extra` more cars queue behind `blocked`. Returns [stopped, held, blocked, extra...].
+func _turn_chain(extra := 0) -> Array:
+	var specs: Array = [[160.0, -1, false], [300.0, -1, false]]
+	for i in extra: specs.append([440.0 + 140.0 * i, -1, false])
+	var cars: Array = await _dead_end_cars(specs)
+	for i in 20 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		if not cars[0].turn.is_empty() and cars[0].turn.distance > 10.0: break
+	var stopped := _junction_car(0, 70.0, 1)
+	_world._traffic.adopt_network()
+	stopped.stopped = true
+	return [stopped] + cars
+
+
+## A queue behind a car the child stopped near a dead end, where nobody can pass: one car, then four.
+## Each waiting car is held through the cars ahead of it. A stopped car beside the way excuses nothing,
+## and when a car leaves the middle of the queue, or the road is rebuilt, the cars behind it are judged
+## again on their own.
+func _stopped_car_queue() -> void:
+	var single: Array = await _dead_end_cars([[100.0, -1, true], [250.0, -1, false]])
+	var watch := Watch.new()
+	var codes := _watched_traffic(watch, 40.0)
+	_check(single[1].wait_seconds > Watch.DEADLOCK_LIMIT and watch._held_set(_world).has(single[1]), "One car waits held behind a car the child stopped (%.1f s)" % single[1].wait_seconds)
+	_check(codes.is_empty(), "One car waiting behind a stopped car is not a deadlock or a stall (%s)" % [codes.keys()])
+	# Out in the oncoming lane a car follows nobody, so it queues behind nothing.
+	single[1].lane_mix = -1.0
+	_check(not watch._held_set(_world).has(single[1]), "A car out in the oncoming lane is not part of the queue")
+	single[1].lane_mix = 1.0
+	# The child lets the car go, but it stays put of its own (it cannot drive): the wait behind it is
+	# judged again from then on and is a finding once it is over the limit on its own.
+	single[0].stopped = false
+	single[0].speed_scale = 0.0
+	var after := _watched_traffic(watch, Watch.DEADLOCK_LIMIT - 2.0)
+	_check(after.is_empty(), "A car the child let go that stays put is not a finding before the limit (%s)" % [after.keys()])
+	after = _watched_traffic(watch, 4.0)
+	_check(after.has("road_deadlock"), "The wait behind a car that stays put after the child let it go is a deadlock (%s)" % [after.keys()])
+	# A bus never overtakes: it queues behind a stopped car, and a car queues behind the bus.
+	var bus_queue: Array = await _dead_end_cars([[100.0, -1, true], [250.0, -1, false, "bus"], [400.0, -1, false]])
+	watch = Watch.new()
+	codes = _watched_traffic(watch, 40.0)
+	var bus_held: Dictionary = watch._held_set(_world)
+	_check(bus_held.has(bus_queue[1]) and bus_held.has(bus_queue[2]) and codes.is_empty(), "A bus and the car behind it queue held behind a stopped car (%s)" % [codes.keys()])
+	# A bus that has finished its stop drives on like any car and holds the queue behind it; while it
+	# still dwells there the queue waits for the bus, not for the child.
+	var stop_mark := Node2D.new()
+	bus_queue[1].waiting_stop = stop_mark
+	bus_queue[1].dwell_remaining = 0.0
+	bus_held = watch._held_set(_world)
+	_check(bus_held.has(bus_queue[1]) and bus_held.has(bus_queue[2]), "A bus that has finished its stop is held, with the queue behind it")
+	bus_queue[1].dwell_remaining = 2.0
+	bus_held = watch._held_set(_world)
+	_check(not bus_held.has(bus_queue[1]) and not bus_held.has(bus_queue[2]), "A bus still dwelling at its stop is not held by the child, nor the queue behind it")
+	bus_queue[1].waiting_stop = null
+	bus_queue[1].dwell_remaining = 0.0
+	stop_mark.free()
+	var cars: Array = await _dead_end_cars([[100.0, -1, true], [250.0, -1, false], [400.0, -1, false], [550.0, -1, false], [700.0, -1, false]])
+	watch = Watch.new()
+	codes = _watched_traffic(watch, 40.0)
+	var held: Dictionary = watch._held_set(_world)
+	var all_held := true
+	for i in range(1, cars.size()): all_held = all_held and held.has(cars[i]) and cars[i].wait_seconds > Watch.DEADLOCK_LIMIT - 5.0
+	_check(all_held, "Four cars queue held behind a stopped car")
+	_check(codes.is_empty(), "A queue of four behind a stopped car is not a deadlock or a stall (%s)" % [codes.keys()])
+	# A car leaves the middle of the queue: the car before the gap is still held, the two behind it are not.
+	var gone = cars[2]
+	_world._cars.erase(gone)
+	gone.queue_free()
+	held = watch._held_set(_world)
+	_check(held.has(cars[1]) and not held.has(cars[3]) and not held.has(cars[4]), "After a car leaves the middle of a queue only the cars still behind the stopped car are held")
+	var behind_gap: Vector2 = cars[3].position
+	var gap_codes := _watched_traffic(watch, 5.0)
+	_check(gap_codes.is_empty() and cars[3].position.distance_to(behind_gap) > 20.0, "The cars behind the gap close it up and nothing is reported (%s, %.0f px)" % [gap_codes.keys(), cars[3].position.distance_to(behind_gap)])
+	# The road is rebuilt under the queue: the held cars are worked out again on the new network.
+	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(900, 480)])])
+	_world._traffic.adopt_network()
+	held = watch._held_set(_world)
+	_check(held.has(cars[0]) and held.size() <= 4, "The held cars are worked out again after the road changes")
+	# A stopped car in the other lane, away from a car that waits for something else, excuses nothing.
+	var apart: Array = await _dead_end_cars([[500.0, 1, true], [300.0, -1, false]])
+	apart[1].wait_seconds = Watch.DEADLOCK_LIMIT + 5.0
+	var judge := Watch.new()
+	_check(not judge._held_set(_world).has(apart[1]) and _has_code(judge.tick(_world, 1.0 / 60.0), "road_deadlock"), "A stopped car outside the queue does not excuse a long wait")
+
+
+## A car the child stopped on a long open road: the car behind overtakes it and nothing is reported.
+func _stopped_car_overtaken() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 480), Vector2(1500, 480)])])
+	_world._traffic.adopt_network()
+	var stopped := _junction_car(0, 900.0, -1)
+	var passer := _junction_car(0, 1200.0, -1)
+	_world._traffic.adopt_network()
+	stopped.stopped = true
+	passer.stopped = false
+	var watch := Watch.new()
+	var codes := _watched_traffic(watch, 8.0)
+	_check(passer.direction == -1 and passer.offset < stopped.offset - 40.0 and codes.is_empty(), "A car overtakes a car the child stopped on an open road (%.0f px past, %s)" % [stopped.offset - passer.offset, codes.keys()])
+	# A query lifts every held car, also one farther than any spacing reach, and puts it back.
+	var road: int = stopped.road
+	_check(stopped.position.distance_to(passer.position) > 300.0 and watch._clear_with_lifted(passer, {stopped: true}, func() -> bool: return stopped.road < 0) and stopped.road == road, "A held car more than 300 px away is lifted for the query too and put back")
+
+
+## A car the child stopped just past a railway holds the car behind it before the rails, with no train:
+## the traffic keeps the crossing closed while its far side is taken. A car that stands there of its own
+## does not excuse the wait.
+func _stopped_car_at_crossing() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_stroke([Vector2(200, 400), Vector2(1100, 400)])
+	_world._roads.replace([PackedVector2Array([Vector2(600, 100), Vector2(600, 900)])])
+	_world._traffic.adopt_network()
+	for crossing in _world._roads.crossings: crossing.feature.set_process(false)
+	var block: Dictionary = _world._traffic._blocks[0]
+	var blocker := _junction_car(0, block.end, 1)
+	var waiting := _junction_car(0, 150.0, 1)
+	_world._traffic.adopt_network()
+	blocker.stopped = true
+	waiting.stopped = false
+	var watch := Watch.new()
+	var codes := _watched_traffic(watch, 40.0)
+	_check(waiting.wait_seconds > Watch.DEADLOCK_LIMIT and waiting.position.y < 380.0, "A car waits before a railway whose far side a stopped car takes (waited %.1f s at y %.0f)" % [waiting.wait_seconds, waiting.position.y])
+	_check(watch._held_set(_world).has(waiting) and codes.is_empty(), "Waiting before the railway for a stopped car is not a deadlock (%s)" % [codes.keys()])
+	blocker.stopped = false
+	blocker.speed_scale = 0.0
+	var judge := Watch.new()
+	_check(not judge._held_set(_world).has(waiting) and _has_code(judge.tick(_world, 1.0 / 60.0), "road_deadlock"), "Waiting before the railway for a car standing there of its own is a deadlock")
+
+
+## Town seed 202612083 follow-up: a wait the child's stop causes only through other waiting cars is
+## play too. `held` turns round and queues behind a car stopped 70 px from the dead end; `blocked`
+## cannot turn round past it, and two more cars queue behind `blocked`: a chain of queue and turn waits.
+## Nothing is reported, the evaluation leaves the traffic as it was, a driving car in the way still
+## counts, and once the child lets the stopped car go the traffic flows and a later wait is judged again.
+func _stopped_car_chain() -> void:
+	var cars: Array = await _turn_chain(2)
+	var stopped = cars[0]
+	var blocked = cars[2]
+	var watch := Watch.new()
+	var codes := _watched_traffic(watch, 40.0)
+	var held: Dictionary = watch._held_set(_world)
+	_check(cars[1].turn.is_empty() and cars[1].direction == 1 and blocked.wait_seconds > Watch.DEADLOCK_LIMIT, "A car waits at the dead end behind a car queued at a stopped car (waited %.1f s)" % blocked.wait_seconds)
+	_check(held.has(cars[1]) and held.has(blocked) and held.has(cars[3]) and held.has(cars[4]), "Every car of the queue and turn chain is held by the stopped car")
+	_check(codes.is_empty(), "Waiting through a chain of queues at a stopped car is not a deadlock or a stall (%s)" % [codes.keys()])
+	# The same traffic judged again gives the same answer and leaves every car and junction as it was.
+	var before := _traffic_state()
+	var again: Dictionary = watch._held_set(_world)
+	_check(again.keys() == held.keys() and _traffic_state() == before, "Judging the chain again changes nothing and gives the same cars")
+	# A held car that owns the dead end's node keeps `blocked` waiting only when `_free_exit` cannot take
+	# the node from it: a stopped or turning car can keep it, a held car waiting in its lane cannot.
+	var edge: Dictionary = _world._roads.network.edges[blocked.edge]
+	var node: int = edge.to if blocked.direction > 0 else edge.from
+	var owners: Dictionary = _world._traffic._owners.duplicate()
+	_check(blocked.turn.is_empty() and not blocked.plan.is_empty(), "The car at the dead end waits to start its turn round")
+	_world._traffic._owners[node] = cars[1]
+	_check(not watch._freed_by(_world, blocked, held), "A held car that the traffic could take the node from does not hold the car at the node")
+	_world._traffic._owners[node] = stopped
+	_check(watch._freed_by(_world, blocked, held), "A stopped car that owns the node holds the car waiting for it")
+	_world._traffic._owners = owners
+	# A query that gives no answer (as a script error does) still puts every car back.
+	var answer = watch._clear_with_lifted(blocked, held, func(): return null)
+	_check(answer == false and watch._lifted.is_empty() and _traffic_state() == before, "A query without an answer leaves every car on its road")
+	# A query cut short would leave a car lifted: the next tick puts it back and reports it.
+	var guard := Watch.new()
+	guard._lifted.append([blocked, blocked.road, blocked.parked_lot])
+	blocked.road = -1
+	_check(_has_code(guard.tick(_world, 0.0), "watch_lifted") and blocked.road == before[blocked][0], "A car left lifted by a query is put back and reported")
+	# A driving car that nothing holds stands in front of `blocked`: then its wait is not excused.
+	var mover = cars[4]
+	var kept: Array = [mover.edge, mover.direction, mover.progress, mover.offset, mover.plan, mover.turn, mover.wait_seconds]
+	mover.progress = blocked.progress + 12.0
+	mover.offset = blocked.offset - 12.0
+	mover.plan = {}
+	mover.wait_seconds = 0.0
+	mover.pose()
+	_check(not watch._held_set(_world).has(blocked), "A driving car in the way of a chained car is still a block of its own")
+	mover.edge = kept[0]
+	mover.direction = kept[1]
+	mover.progress = kept[2]
+	mover.offset = kept[3]
+	mover.plan = kept[4]
+	mover.turn = kept[5]
+	mover.wait_seconds = kept[6]
+	mover.pose()
+	_check(_traffic_state() == before, "The test puts the driving car back")
+	# The child lets the stopped car go: the whole chain drives on, and a later long wait is a finding.
+	stopped.stopped = false
+	var start: Array = cars.map(func(car): return car.position)
+	codes = _watched_traffic(watch, 20.0)
+	var all_moved := true
+	for i in range(1, cars.size()): all_moved = all_moved and cars[i].position.distance_to(start[i]) > 50.0
+	_check(all_moved and codes.is_empty(), "Released, the whole chain drives on and nothing is reported (%s)" % [codes.keys()])
+	blocked.wait_seconds = Watch.DEADLOCK_LIMIT + 1.0
+	_check(_has_code(watch.tick(_world, 1.0 / 60.0), "road_deadlock"), "After the release the same watch reports a long wait again")
+
+
+## The state of every road car and junction owner, to tell that a watch query changed nothing.
+func _traffic_state() -> Dictionary:
+	var state := {}
+	for car in _world._cars:
+		state[car] = [car.road, car.parked_lot, car.position, car.rotation, car.wait_seconds, car.progress, car.turn.get("distance", -1.0), car.stopped, car.edge]
+	state["owners"] = _world._traffic._owners.duplicate()
+	return state
+
+
+## A real deadlock: at an L corner with an 89 px blind arm, a bus leaving the arm, a car waiting on
+## the street and a car turning round in the arm hold each other for good (the Town seed 731 jam of
+## the old corner trim, placed where those cars stood). No stop of the child feeds it, so it is
+## reported, also with a car the child stopped close by.
+func _real_deadlock_near_stop() -> void:
+	for stopped_near in ["", "near", "behind"]:
+		await _fresh()
+		_world._traffic.set_process(false)
+		_world._roads.replace([PackedVector2Array([Vector2(621, 600), Vector2(1100, 600)]), PackedVector2Array([Vector2(621, 600), Vector2(621, 689)])])
+		_world._traffic.adopt_network()
+		var jam: Array = [_junction_car(1, 28.1, -1, "bus"), _junction_car(0, 26.0, -1), _junction_car(1, 63.0, 1)]
+		# "behind": the stopped car stands right behind a car of the jam, with a car queued behind it.
+		var near = null
+		var queued = null
+		if stopped_near == "near": near = _junction_car(0, 150.0, 1)
+		elif stopped_near == "behind":
+			near = _junction_car(0, 70.0, -1)
+			queued = _junction_car(0, 200.0, -1)
+		_world._traffic.adopt_network()
+		for car in jam: car.stopped = false
+		if near != null: near.stopped = true
+		if queued != null: queued.stopped = false
+		var watch := Watch.new()
+		var codes := _watched_traffic(watch, 40.0)
+		var held: Dictionary = watch._held_set(_world)
+		var label: String = {"": "with no stopped car", "near": "with a stopped car close by", "behind": "with a stopped car and its queue right behind it"}[stopped_near]
+		_check(jam.all(func(car): return car.wait_seconds > Watch.DEADLOCK_LIMIT and not held.has(car)), "The corner jam %s holds its three vehicles and none is excused" % label)
+		_check(codes.has("road_deadlock"), "The corner jam %s is reported as a deadlock (%s)" % [label, codes.keys()])
+		if queued != null: _check(held.has(queued), "The car queued behind the stopped car next to the jam is held by the child")
 
 
 func _has_code(issues: Array, code: String) -> bool:
