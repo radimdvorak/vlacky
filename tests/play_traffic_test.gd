@@ -1,5 +1,6 @@
 extends "res://tests/play_suite_base.gd"
 const PersonLooks := preload("res://scripts/person_looks.gd")
+const Watch := preload("res://tests/simulation/play_watch.gd")
 ## Doprava: auta, autobusy, parkování, lodě, zastávky a nádraží a vozidla v provozu podél tratí a silnic.
 
 func _run() -> void:
@@ -10,7 +11,7 @@ func _run() -> void:
 		_personal_cars, _buses_and_stops, _bus_terminals, _boats, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads,
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
 		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
-		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _bus_traffic, _car_traffic, _slow_frame_traffic,
+		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _stopped_car_at_dead_end, _stopped_car_in_turn, _bus_traffic, _car_traffic, _slow_frame_traffic,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase
 	]
@@ -629,6 +630,120 @@ func _short_stub_bus_deadlock() -> void:
 		_check(longest_wait < 20.0, "Bus and car never stand locked at a junction with a stub shorter than the bus (choice %d, longest wait %.1f s)" % [choice, longest_wait])
 	_check(not bus_entered, "A bus never turns into a dead-end stub too short to turn round in clear of the junction")
 	_check(car_entered, "A car still turns into the short stub and back out of it")
+
+
+## Town seed 202612083 (`road_deadlock`): a child stopped a car just past a dead end, and the next car
+## could not turn round past it there. That wait is play, not a deadlock: the watch excuses the time
+## the stopped car holds it, also while it pulls away after the child lets it go, and the waiting car
+## then turns round. Waiting for anything else, before or after, is still judged.
+func _stopped_car_at_dead_end() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)])])
+	_world._traffic.adopt_network()
+	var waiting := _junction_car(0, 160.0, -1)
+	var stopped := _junction_car(0, 35.6, 1)
+	# Stopped far from the dead end: off the waiting car's turn round.
+	var aside := _junction_car(0, 700.0, 1)
+	_world._traffic.adopt_network()
+	waiting.stopped = false
+	stopped.stopped = true
+	aside.stopped = true
+	var watch := Watch.new()
+	var codes := {}
+	for i in 40 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		for issue in watch.tick(_world, 1.0 / 60.0): codes[issue.code] = true
+	_check(waiting.direction == -1 and waiting.wait_seconds > Watch.DEADLOCK_LIMIT, "A car cannot turn round at a dead end past a car the child stopped there (waited %.1f s)" % waiting.wait_seconds)
+	_check(codes.is_empty(), "Waiting to turn round past a stopped car is not a deadlock or a stall (%s)" % [codes.keys()])
+	_check(watch._held_by_stopped(_world, waiting), "The stopped car in the turn round holds the waiting car")
+	# The same car in the way, not stopped by the child: only the stopped car beside the path is left.
+	stopped.stopped = false
+	_check(not watch._held_by_stopped(_world, waiting), "A stopped car off the turn path does not excuse the wait")
+	# A stopped car and a driving one both in the way: the driving one would still hold it.
+	stopped.stopped = true
+	aside.progress = 60.0
+	aside.offset = 60.0
+	aside.pose()
+	aside.stopped = false
+	_check(not watch._held_by_stopped(_world, waiting), "A stopped car in the way excuses nothing while a driving car blocks the turn too")
+	aside.progress = 700.0
+	aside.offset = 700.0
+	aside.pose()
+	aside.stopped = true
+	stopped.stopped = false
+	_check(_has_code(Watch.new().tick(_world, 0.0), "road_deadlock"), "The same long wait with no stopped car in the way is still a deadlock")
+	# 34 s of unexcused waiting, then the child holds it for 1 s: the earlier wait still counts.
+	var mixed := Watch.new()
+	var full_wait: float = waiting.wait_seconds
+	waiting.wait_seconds = 34.0
+	_check(mixed.tick(_world, 1.0).is_empty(), "34 s of waiting is not yet a deadlock")
+	stopped.stopped = true
+	waiting.wait_seconds = 35.0
+	_check(mixed.tick(_world, 1.0).is_empty(), "A second held by a stopped car is excused")
+	stopped.stopped = false
+	waiting.wait_seconds = 36.5
+	_check(_has_code(mixed.tick(_world, 1.5), "road_deadlock"), "A short hold by a stopped car does not hide the wait before it")
+	waiting.wait_seconds = full_wait
+	var start: Vector2 = waiting.position
+	var travelled := 0.0
+	for i in 10 * 60:
+		var last: Vector2 = waiting.position
+		_world._traffic.step(1.0 / 60.0)
+		travelled += waiting.position.distance_to(last)
+		for issue in watch.tick(_world, 1.0 / 60.0): codes[issue.code] = true
+	_check(codes.is_empty(), "Pulling away after the child lets the stopped car go is not a deadlock (%s)" % [codes.keys()])
+	_check(waiting.direction == 1 and travelled > 100.0 and waiting.position.distance_to(start) > 50.0, "Released, the waiting car turns round and drives on (%.0f px)" % travelled)
+	# The same watch still reports a real block after the release.
+	waiting.wait_seconds = Watch.DEADLOCK_LIMIT + 1.0
+	_check(_has_code(watch.tick(_world, 1.0 / 60.0), "road_deadlock"), "After the release the same watch reports a wait over the limit")
+	# The bookkeeping of a car that left the world is dropped, that of a car still in it is kept.
+	var gone_id := aside.get_instance_id()
+	var kept_id := waiting.get_instance_id()
+	watch._held_wait[gone_id] = Vector2.ONE
+	watch._anchored[gone_id] = {"at": Vector2.ZERO, "time": 1.0}
+	watch._held_wait[kept_id] = Vector2.ONE
+	_world._cars.erase(aside)
+	aside.queue_free()
+	watch._forget_gone_cars(_world)
+	_check(not watch._held_wait.has(gone_id) and not watch._anchored.has(gone_id) and watch._held_wait.has(kept_id), "The watch forgets the cars that left the world and keeps the others")
+
+
+## A car that a child stops inside its turn round holds the queue behind it, and so does a car
+## held in its turn by a car the child stopped in its way: neither queue is a deadlock.
+func _stopped_car_in_turn() -> void:
+	for held_in_turn in [false, true]:
+		await _fresh()
+		_world._traffic.set_process(false)
+		_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)])])
+		_world._traffic.adopt_network()
+		var turning := _junction_car(0, 160.0, -1)
+		var queued := _junction_car(0, 300.0, -1)
+		_world._traffic.adopt_network()
+		turning.stopped = false
+		queued.stopped = false
+		for i in 20 * 60:
+			_world._traffic.step(1.0 / 60.0)
+			if not turning.turn.is_empty() and turning.turn.distance > 10.0: break
+		var label := "held in its turn by a stopped car" if held_in_turn else "stopped in its turn"
+		if not held_in_turn: turning.stopped = true
+		else:
+			var stopped := _junction_car(0, 40.0, 1)
+			_world._traffic.adopt_network()
+			stopped.stopped = true
+		var watch := Watch.new()
+		var codes := {}
+		for i in 40 * 60:
+			_world._traffic.step(1.0 / 60.0)
+			for issue in watch.tick(_world, 1.0 / 60.0): codes[issue.code] = true
+		_check(not turning.turn.is_empty() and queued.wait_seconds > Watch.DEADLOCK_LIMIT, "A queue waits behind a car %s (waited %.1f s)" % [label, queued.wait_seconds])
+		if held_in_turn: _check(watch._held_by_stopped(_world, turning), "A stopped car in the way holds the car in its turn")
+		_check(watch._queued_behind_stopped(_world, queued), "The queue behind a car %s is held by the child" % label)
+		_check(codes.is_empty(), "A queue behind a car %s is not a deadlock or a stall (%s)" % [label, codes.keys()])
+
+
+func _has_code(issues: Array, code: String) -> bool:
+	return issues.any(func(issue): return issue.code == code)
 
 
 ## A closed circle of `sides` straight pieces, starting and ending at its bottom point.

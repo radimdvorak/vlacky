@@ -34,8 +34,8 @@ $profiles = [ordered]@{
 # parallel load does not cause false timeouts. Update them when a suite grows a lot.
 $defaultTimeout = 30
 $suiteTimeouts = @{
-    play_traffic = 120        # ~35 s
-    play_roads = 120          # ~33 s
+    play_traffic = 300        # ~46 s alone; up to ~150 s in Full with 3 workers on a loaded PC
+    play_roads = 300          # up to ~133 s in Full with 3 workers on a loaded PC
     advanced_play = 90        # ~23 s
     play_world = 90           # ~22 s
     'advanced_play:smoke' = 30
