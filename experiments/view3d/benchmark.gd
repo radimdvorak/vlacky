@@ -92,6 +92,15 @@ func run() -> void:
 			comparison.profile_label = "gameplay_smoke"
 			comparison.game_ui = true
 			comparison.measure_seconds = 10.0
+		if arg == "--people-only":
+			# Character Art III PC A/B: the gameplay views with people plus the
+			# full-platform crowd; CPU/GPU and vertex-data diagnostics are included.
+			requested_profiles.append("people_only")
+			comparison.profile = ""
+			comparison.profile_label = "gameplay"
+			comparison.game_ui = true
+			comparison.people_only = true
+			comparison.people_diagnostic = true
 		if arg in ["--gameplay-boat-live", "--gameplay-boat-view", "--gameplay-piers", "--gameplay-boat-streams"]:
 			requested_profiles.append(arg.trim_prefix("--"))
 			comparison.profile = ""

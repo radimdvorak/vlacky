@@ -26,6 +26,8 @@ var warmup_seconds := 2.0
 ## A reduced gameplay view set for the Character Art III A/B (request key
 ## `people_only`): only views where people are visible, plus the crowd view.
 var people_only := false
+## CPU/GPU split, probe timings and vertex-data census for the people-only A/B.
+var people_diagnostic := false
 var measure_seconds := 8.0
 var _pre_draw_usec := 0
 ## Longest frame of the last spawn, when the 3D world and its people are built;
@@ -804,6 +806,10 @@ func _run_inner() -> Dictionary:
 				experiment.view.matte_lighting = config.get("matte_lighting", true)
 				experiment.view.rebuild(world.world_state)
 			RenderingServer.viewport_set_measure_render_time(experiment.viewport_3d.get_viewport_rid(), true)
+		if people_diagnostic:
+			RenderingServer.viewport_set_measure_render_time(experiment.viewport_3d.get_viewport_rid(), true)
+			Probe.enabled = true
+			Probe.reset()
 		if case.size() > 4:
 			var environment: Dictionary = case[4]
 			SmokeVariants.set_current(environment.get("smoke_variant", "baseline"))
@@ -1106,6 +1112,8 @@ func _run_inner() -> Dictionary:
 		var started := previous
 		var measured_from := 0
 		var warmup_max_ms := 0.0
+		var diag_shapes_start := 0
+		var diag_variants_start := 0
 		var live_unpaused := false
 		var stream_boat_distances: Array[float] = []
 		if stream_boat_cases:
@@ -1229,6 +1237,14 @@ func _run_inner() -> Dictionary:
 					sample.viewport_cpu_ms = RenderingServer.viewport_get_measured_render_time_cpu(experiment.viewport_3d.get_viewport_rid())
 					sample.viewport_gpu_ms = RenderingServer.viewport_get_measured_render_time_gpu(experiment.viewport_3d.get_viewport_rid())
 					sample.frame_setup_ms = RenderingServer.get_frame_setup_time_cpu()
+				if people_diagnostic:
+					var sample: Dictionary = samples[-1]
+					sample.viewport_cpu_ms = RenderingServer.viewport_get_measured_render_time_cpu(experiment.viewport_3d.get_viewport_rid())
+					sample.viewport_gpu_ms = RenderingServer.viewport_get_measured_render_time_gpu(experiment.viewport_3d.get_viewport_rid())
+					sample.frame_setup_ms = RenderingServer.get_frame_setup_time_cpu()
+					sample.process_ms = Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+					sample.draw_calls = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+					sample.primitives = int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 			else:
 				warmup_max_ms = maxf(warmup_max_ms, (now - previous) / 1000.0)
 				if clock == "realtime" and elapsed >= warmup_seconds:
@@ -1242,9 +1258,12 @@ func _run_inner() -> Dictionary:
 					else:
 						measured_from = now
 						if not live_boat_cases and not stream_boat_cases: world.set_simulation_paused(config.get("paused", false))
-						if config.get("probe", false) or recorder != null:
+						if config.get("probe", false) or recorder != null or people_diagnostic:
 							Probe.reset()
 							Probe.enabled = true
+						if people_diagnostic:
+							diag_shapes_start = experiment.view.model_lod.shapes_built
+							diag_variants_start = experiment.view.model_lod.variants_built
 						if recorder != null:
 							recorder.start(experiment.view.model_lod.changes, experiment.view.geometry_builds)
 			previous = now
@@ -1275,6 +1294,8 @@ func _run_inner() -> Dictionary:
 		for ms in times: total += ms
 		var picture_colors := _picture_colors(experiment.get_viewport())
 		var result := {"picture_colors": picture_colors, "clock": clock, "measured_seconds": total / 1000.0, "warmup_max_ms": warmup_max_ms, "fixture": fixture, "spawn_ms": spawn_ms, "enter_ms": enter_ms, "video_memory_bytes": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED), "car_distance_world": car_distance, "train_distance_world": train_distance, "mode": case[0], "profile": profile_label if profile_label != "" else profile, "viewport_3d": [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y], "msaa": experiment.viewport_3d.msaa_3d, "shadows": experiment.view.sun.shadow_enabled, "shadow_mode": experiment.view.sun.directional_shadow_mode, "shadow_distance": experiment.view.sun.directional_shadow_max_distance, "cars": world._cars.size(), "geometry_build_ms": experiment.view.last_build_ms, "tracks": world.world_state.tracks.size(), "trains": world.world_state.trains.size(), "frames": times.size(), "mean_ms": total / times.size(), "p95_ms": times[ceili(times.size() * 0.95) - 1], "p99_ms": times[ceili(times.size() * 0.99) - 1], "max_ms": times[-1], "draw_calls_mean": draws / times.size(), "primitives_mean": primitives / times.size(), "lod_levels": experiment.view.model_lod.levels, "samples": samples}
+		if people_diagnostic:
+			result["diagnostic"] = _people_diagnostic(experiment, samples, diag_shapes_start, diag_variants_start)
 		if gameplay_cases:
 			# One short line per case: the cold 3D preparation, the worst frame while
 			# the people were built, and the memory the case left behind.
@@ -1602,6 +1623,7 @@ func _run_inner() -> Dictionary:
 			for field in ["spawn_ms", "enter_ms", "warmup_max_ms", "geometry_build_ms", "mean_main_update_ms", "mean_render_phase_ms", "mean_sync_camera_ms", "max_sync_camera_ms", "season", "weather", "evening", "shadow_mode", "shadow_distance"]: summary.erase(field)
 		# The worst interval travels on its own line, so the summary fits in one
 		# log entry on every device.
+		if people_diagnostic: summary.erase("diagnostic")
 		print("BENCH_3D_WORST ", JSON.stringify({"mode": case[0], "profile": summary.profile, "frame": samples.reduce(func(a, b): return a if a.frame_ms > b.frame_ms else b)}))
 		summary.erase("worst_frame")
 		if JSON.stringify(summary).to_utf8_buffer().size() > 950:
@@ -2406,6 +2428,106 @@ static func _place_boat_passengers(world) -> Dictionary:
 
 ## Unique drawn looks of every person the 3D view reads, split by support, so the
 ## A/B reference (all look 0) and the catalogue can be checked from the log.
+## CPU/GPU split, probe timings and the vertex-data census of the people actually
+## drawn in a people-only case. C and D share the same scene; only the drawn looks differ.
+static func _people_diagnostic(experiment, samples: Array, shape_start: int, variant_start: int) -> Dictionary:
+	var lod = experiment.view.model_lod
+	return {
+		"shape_builds": lod.shapes_built - shape_start,
+		"variant_builds": lod.variants_built - variant_start,
+		"probe": Probe.snapshot(),
+		"frame_ms": _sample_stats(samples, "frame_ms"),
+		"process_ms": _sample_stats(samples, "process_ms"),
+		"viewport_cpu_ms": _sample_stats(samples, "viewport_cpu_ms"),
+		"viewport_gpu_ms": _sample_stats(samples, "viewport_gpu_ms"),
+		"frame_setup_ms": _sample_stats(samples, "frame_setup_ms"),
+		"main_update_ms": _sample_stats(samples, "main_update_ms"),
+		"render_phase_ms": _sample_stats(samples, "render_phase_ms"),
+		"draw_wait_ms": _sample_stats(samples, "draw_wait_ms"),
+		"mesh": _person_mesh_stats(experiment.view),
+	}
+
+
+static func _sample_stats(samples: Array, field: String) -> Dictionary:
+	var values: Array[float] = []
+	for sample in samples:
+		var value = sample.get(field, -1.0)
+		if (value is int or value is float) and is_finite(float(value)) and float(value) >= 0.0:
+			values.append(float(value))
+	if values.is_empty(): return {}
+	values.sort()
+	var total := 0.0
+	for value in values: total += value
+	return {"samples": values.size(), "mean_ms": total / values.size(),
+		"p95_ms": values[ceili(values.size() * 0.95) - 1],
+		"p99_ms": values[ceili(values.size() * 0.99) - 1],
+		"max_ms": values[-1]}
+
+
+## GPU vertex layout of the person meshes in the current view. Godot stores vertex
+## positions and normals as 3 floats and colours as RGBA8; the census sums every
+## drawn instance, not only unique meshes.
+static func _person_mesh_stats(view) -> Dictionary:
+	var seen := {}
+	var formats := {}
+	var people := 0
+	var vertices := 0
+	var indices := 0
+	var vertex_bytes := 0
+	var index_bytes := 0
+	for model in view.payloads.values():
+		if not model.has_meta("character_kind") or model.get_meta("character_kind") != "person": continue
+		if model.get_child_count() == 0: continue
+		var mesh: Mesh = model.get_child(0).mesh
+		if mesh == null or mesh.get_surface_count() == 0: continue
+		people += 1
+		var fmt: int = mesh.surface_get_format(0)
+		var arrays: Array = mesh.surface_get_arrays(0)
+		var count: int = arrays[Mesh.ARRAY_VERTEX].size()
+		var index_count: int = 0 if arrays[Mesh.ARRAY_INDEX] == null else arrays[Mesh.ARRAY_INDEX].size()
+		var stride := _vertex_stride(fmt)
+		vertices += count
+		indices += index_count
+		vertex_bytes += count * stride
+		index_bytes += index_count * 4
+		if not seen.has(mesh):
+			seen[mesh] = true
+			var key := "0x%X" % fmt
+			if not formats.has(key):
+				formats[key] = {"meshes": 0, "vertex_stride": stride, "vertices": 0,
+					"compressed": (fmt & Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES) != 0}
+			var entry: Dictionary = formats[key]
+			entry.meshes = int(entry.meshes) + 1
+			entry.vertices = int(entry.vertices) + count
+			formats[key] = entry
+	return {"people": people, "unique_meshes": seen.size(), "vertices": vertices, "indices": indices,
+		"vertex_stride": _first_person_stride(view),
+		"vertex_bytes": vertex_bytes, "index_bytes": index_bytes,
+		"total_bytes": vertex_bytes + index_bytes, "formats": formats}
+
+
+static func _first_person_stride(view) -> int:
+	for model in view.payloads.values():
+		if not model.has_meta("character_kind") or model.get_meta("character_kind") != "person": continue
+		if model.get_child_count() == 0: continue
+		var mesh: Mesh = model.get_child(0).mesh
+		if mesh != null and mesh.get_surface_count() > 0: return _vertex_stride(mesh.surface_get_format(0))
+	return 0
+
+
+static func _vertex_stride(fmt: int) -> int:
+	var stride := 0
+	if fmt & Mesh.ARRAY_FORMAT_VERTEX: stride += 12
+	if fmt & Mesh.ARRAY_FORMAT_NORMAL: stride += 12
+	if fmt & Mesh.ARRAY_FORMAT_TANGENT: stride += 16
+	if fmt & Mesh.ARRAY_FORMAT_COLOR: stride += 4
+	if fmt & Mesh.ARRAY_FORMAT_TEX_UV: stride += 8
+	if fmt & Mesh.ARRAY_FORMAT_TEX_UV2: stride += 8
+	if fmt & Mesh.ARRAY_FORMAT_BONES: stride += 8
+	if fmt & Mesh.ARRAY_FORMAT_WEIGHTS: stride += 16
+	return stride
+
+
 static func _look_census(world) -> Dictionary:
 	var histogram := {}
 	var people := 0

@@ -15,7 +15,9 @@ param(
     [ValidateRange(0,4)][double]$FixedFactor = 0,
     [switch]$Uncapped,
     # A/B capture: draw every person as look 0 while the saved world keeps its looks.
-    [switch]$ReferencePeople
+    [switch]$ReferencePeople,
+    # A/B people: only the views where people are visible plus the crowd view.
+    [switch]$PeopleOnly
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -39,6 +41,7 @@ if ($Test -and $WorldFile) { throw 'Regresní test používá vlastní demo; -Wo
 # These run before the project import so an invalid invocation fails fast instead
 # of spending a minute importing a scene that would ignore the flags anyway.
 if ($CpuCost -and -not $Benchmark) { throw '-CpuCost je součástí benchmarku; přidejte -Benchmark (jinak ho scéna ignoruje).' }
+if ($PeopleOnly -and -not $Benchmark) { throw '-PeopleOnly je součástí benchmarku; přidejte -Benchmark.' }
 if ($CpuCost -and $FixedStep) { throw '-CpuCost měří skutečný čas a nelze ho kombinovat s -FixedStep.' }
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-3d-pc-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $directory | Out-Null
@@ -71,6 +74,7 @@ if ($CpuCost) { $userArguments += "--cpu-cost" }
 if ($FixedFactor -gt 0) { $userArguments += ('"--fixed-factor={0}"' -f $FixedFactor) }
 if ($Uncapped) { $userArguments += "--uncapped" }
 if ($ReferencePeople) { $userArguments += "--character-reference" }
+if ($PeopleOnly) { $userArguments += "--people-only" }
 if ($Benchmark) { $userArguments += ('"--report={0}"' -f (Join-Path $directory 'pc-frame-comparison.json')) }
 if ($Capture) { $userArguments += ('"--capture={0}"' -f $directory) }
 if ($userArguments.Count) { $arguments += @('--') + $userArguments }

@@ -2,7 +2,7 @@
 
 Datum: 2026-12-08
 Větev: `exp/cha3-cache` (sloučené `experiment/character-art-iii`, `exp/cha3-art` a `exp/cha3-save`)
-Stav: **implementováno včetně produkční cache, ukládání a A/B přepínače; čeká A/B na Galaxy Tab A7, nezávislé review a merge.**
+Stav: **implementováno včetně produkční cache, ukládání a A/B přepínače; A/B na Galaxy Tab A7 je změřené na `7c3c25b`, čeká zopakování na finální revizi, nezávislé review a merge.**
 
 ## Cíl
 
@@ -287,3 +287,16 @@ Vánoční scéna je náročná sama o sobě (i C 85–93 ms P95, tedy 2× nad l
 První snímek s davem (během zahřívání) je v D delší: 1,79 → 2,00 s (regular) a 1,98 → 2,21 s (stress). Dav se přidává po spawnu a před zahříváním, takže jde o jeho první vykreslení včetně variant. Vánoce staví v D všech 102 tvarů (18 looků × 3 LOD × 2 stavy čepice) a 874 ms jen za tvary; C 50 ms.
 
 **Odchylky a meze.** Drift mezi prvním a posledním během stejné varianty je ≤ 1,9 ms P95; teplota stoupla z 22,0 na 28,5 °C. Parking, depo a mlha se neměřily (bez lidí, `-PeopleOnly`), takže tabulka není 1:1 s dřívějším `gameplay` během z 2026-12-07, kde regular vycházel obdobně (mapa 22,2; near 34,6; kabina 31,3; řidič 27,0). Vánoce jsou jen na `stress`, na `regular` neověřené. Moto G73 zůstává otevřený.
+
+**Diagnóza chvostu na PC (2026-12-08, `stress`, C vs D, `-PeopleOnly`).** Měření běželo na RTX 4060 Laptop, Compatibility/OpenGL, stejná davová scéna; C = `-ReferencePeople`, D = katalog. Cílem bylo oddělit CPU a GPU a ověřit, zda D neperiodicky něco nestaví.
+
+| Pohled | Ø frame C/D | P95 C/D | GPU Ø C/D | GPU P95 C/D | `view.payloads` C/D | `model_lod.update` C/D | Unik. meshe C/D | Vertex data C/D |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| near | 10,56 / 10,67 ms | 11,86 / 12,24 ms | 1,76 / 1,62 ms | 2,04 / 1,96 ms | 1,15 / 1,16 ms | 0,015 / 0,015 ms | 5 / 48 | 222 / 247 kB |
+| crowd | 11,23 / 12,62 ms | 11,52 / 13,54 ms | 1,72 / 1,85 ms | 1,95 / 2,22 ms | 1,28 / 1,31 ms | 0,015 / 0,016 ms | 10 / 62 | 1 011 / 1 030 kB |
+
+- **CPU se neliší:** `_sync_payloads` (`view.payloads`) i `model_lod.update` jsou C/D prakticky shodné; `shapes_built` a `variants_built` během ustáleného intervalu jsou **0/0** v C i D. Periodická stavba variant tedy chvost nevysvětluje; stavba proběhne jen při spawnu (C 3 tvary/15 variant, D 51/144–162, `shape_ms` 6 vs 105 ms, `variant_ms` 2 vs 21 ms) a v měřeném okně už ne.
+- **GPU na PC není úzké hrdlo:** viewport GPU čas je 1,6–1,9 ms a C/D se neliší. Draw calls i primitiva jsou shodné (crowd 422/422, 429 068/427 980).
+- **Co se v D mění:** počet **unikátních meshů/vertex bufferů** roste 5→48 (near) a 10→62 (crowd), ale celkový objem vertex dat je téměř stejný (+1,9–11,5 %). Formát je **0x80000100F**, nekomprimovaný, 44 B/vrchol: pozice 12 + normála 12 + **tangenta 16** + barva 4. Tangenta se generuje i bez textur a je 36 % vertex dat.
+- **Komprese atributů:** `Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES` se na PC chová podle očekávání (formát 0x82000100F), ale mění normály až o 0,0507, pozice o 1,04e-5 a barvy přesně. Golden look 0 i test shody variant proto padají; P95 se na PC nezvýšilo ani nesnížilo (D near 12,24→12,57 ms, crowd 13,54→13,03 ms, šum). Komprese se **nezapnila** – nebyl prokázaný přínos a rozbila by bitovou shodu look 0.
+- **Závěr:** potvrzená je pouze změna počtu vertex bufferů, ne jejich objemu; CPU ani stavba variant v ustáleném běhu se neliší. Nejpravděpodobnější příčina A7 chvostu je GPU/ovladač (Adreno 610, tile-based, více přepnutí bufferů a čtení tangent), ale PC ji nedokáže reprodukovat. Malá bezpečná oprava bez nového shaderu není: nejbližší kandidát je odstranění nepoužité tangenty (44→28 B/vrchol, −36 %), což vyžaduje zásah do tvorby meshe nebo engine cesty, a komprese mění normály. Doporučení: zopakovat C/D na A7 na finální revizi a případně samostatně experimentovat s kompresí/odstraněním tangent, ne ji zapínat naslepo.
