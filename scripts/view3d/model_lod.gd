@@ -163,7 +163,7 @@ func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1) -> D
 	var silhouette_key: float = opts.silhouette if kind == "tree" and lod > 0 else 0.0
 	# Saved JSON numbers are floats: quantise a person's colour key so tiny noise
 	# cannot create a duplicate variant; the rendered variant keeps the given colour.
-	var key_color := Color.html(color.to_html()) if kind == "person" else color
+	var key_color := _person_key_colour(color) if kind == "person" else color
 	var key := [kind, key_color, lod, cap, silhouette_key]
 	# Only people carry a look; the rabbit and the snowman keep exactly one look.
 	if kind == "person": key.append(person_look)
@@ -227,6 +227,13 @@ func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1) -> D
 			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		templates[key] = {"mesh": result, "material": atlas_material}
 	return templates[key]
+
+## The 8-bit quantised colour used in a person key: the same value as
+## `Color.html(color.to_html())`, without allocating two strings on every
+## `mesh()` call (each LOD switch in `_head` calls it).
+static func _person_key_colour(color: Color) -> Color:
+	return Color8(clampi(color.r8, 0, 255), clampi(color.g8, 0, 255), clampi(color.b8, 0, 255), clampi(color.a8, 0, 255))
+
 
 ## Remembers a variant use for the LRU bound. Removing an evicted mesh is safe:
 ## a live MeshInstance keeps its own reference, only the cache entry is dropped.
@@ -359,7 +366,7 @@ func character(kind: String, color: Color, look := 0) -> Node3D:
 	# Every level of the combination is built up front, so switching LOD only swaps meshes.
 	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
 	var cap: bool = kind == "person" and view.christmas
-	for lod in 3: mesh(kind, color, lod, person_look, cap)
+	for lod in 3: mesh(kind, color, lod, person_look, 1 if cap else 0)
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
 	var part := MeshInstance3D.new()
@@ -369,7 +376,7 @@ func character(kind: String, color: Color, look := 0) -> Node3D:
 	model.set_meta("character_look", person_look)
 	model.set_meta("character_christmas", cap)
 	model.set_meta("lod_level", 2)
-	_set_mesh(part, kind, color, 2, person_look, cap)
+	_set_mesh(part, kind, color, 2, person_look, 1 if cap else 0)
 	return model
 
 
@@ -379,7 +386,7 @@ func set_character_lod(model: Node3D, lod: int) -> void:
 	var level := clampi(lod, 0, 2)
 	model.set_meta("lod_level", level)
 	_set_mesh(model.get_child(0), model.get_meta("character_kind"), model.get_meta("character_color"), level,
-		model.get_meta("character_look", 0), model.get_meta("character_christmas", view.christmas))
+		model.get_meta("character_look", 0), 1 if model.get_meta("character_christmas", view.christmas) else 0)
 
 
 ## A person without camera LOD (`model_lod_enabled = false`): the shared LOD 0 template
@@ -816,7 +823,7 @@ func _head(logical_height: float, pixel_scale := -1.0) -> void:
 		if lod == previous: continue
 		changes += 1
 		model.set_meta("lod_level", lod)
-		_set_mesh(model.get_child(0), kind, model.get_meta("character_color"), lod, model.get_meta("character_look", 0), model.get_meta("character_christmas", view.christmas))
+		_set_mesh(model.get_child(0), kind, model.get_meta("character_color"), lod, model.get_meta("character_look", 0), 1 if model.get_meta("character_christmas", view.christmas) else 0)
 	for model in view.models.values():
 		if not model.has_meta("lod_color"): continue
 		var kind: String = model.get_meta("kind")

@@ -412,6 +412,12 @@ static func _cache_checks(view, world, check: Callable) -> void:
 	var first_after: PackedColorArray = first.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
 	check.call(first != second and first_after == first_colours, "Building another colour variant leaves the first mesh's colour array unchanged")
 
+	# The person key colour is quantised without strings but to the same value.
+	var key_same := true
+	for colour in [Color(0.1, 0.2, 0.3), Color("cf825b"), Color(0.499, 0.501, 0.0039, 0.5), Color(1.2, -0.1, 0.5), Color(0.0, 1.0, 0.25, 0.0)]:
+		if ModelLOD._person_key_colour(colour) != Color.html(colour.to_html()): key_same = false
+	check.call(key_same, "The quantised person key colour equals the former html round trip")
+
 	# The LRU bound caps arbitrary colours from old or imported worlds.
 	var bounded := ModelLOD.new()
 	bounded.configure(view)
