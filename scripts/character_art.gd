@@ -20,7 +20,9 @@ static func draw_character(canvas, kind: String, tint: Color, christmas := false
 	if kind == "person" and look > 0 and cached_looks and canvas is BatchCanvas:
 		# A catalogue look costs 3-4x look 0 to tessellate; a walking figure redraws it
 		# on every bob step, so replay its recorded triangles under the figure's transform.
-		var key := [look, christmas, tint]
+		# Saved JSON colours are floats: the 8-bit key (like ModelLOD) keeps rounding noise
+		# from filling the cache; the entry draws the colour it was first recorded with.
+		var key := [look, christmas, Color8(clampi(tint.r8, 0, 255), clampi(tint.g8, 0, 255), clampi(tint.b8, 0, 255), clampi(tint.a8, 0, 255))]
 		var triangles = _look_triangles.get(key)
 		if triangles == null:
 			if _look_triangles.size() >= LOOK_CACHE_LIMIT: _look_triangles.clear()

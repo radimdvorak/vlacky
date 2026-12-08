@@ -834,10 +834,38 @@ static func _2d_cache_checks(check: Callable) -> void:
 				if arrays[0][0] == arrays[1][0] and arrays[0][1] == arrays[1][1] and arrays[0][2] == arrays[1][2]: same += 1
 	CharacterArt.cached_looks = true
 	check.call(same == cases, "The cached 2D catalogue looks add the same triangles as drawing them (%d/%d)" % [same, cases])
+	# A second clothes colour of the same look is its own entry: equal to its own drawing,
+	# different from the first colour.
+	var other := Color("648fc0")
+	var first_cached := _look_arrays(tint, 7, true, xf)
+	var other_cached := _look_arrays(other, 7, true, xf)
+	var other_drawn := _look_arrays(other, 7, false, xf)
+	check.call(other_cached == other_drawn and other_cached[1] != first_cached[1] and other_cached[0] == first_cached[0],
+		"A second colour of one look is cached separately and matches its own drawing")
+	# Rounding noise below 8 bits shares the entry instead of filling the cache.
+	var entries := CharacterArt._look_triangles.size()
+	_look_arrays(Color(other.r + 0.0004, other.g, other.b), 7, true, xf)
+	check.call(CharacterArt._look_triangles.size() == entries, "A colour differing only below 8 bits reuses the cached look")
 	for i in CharacterArt.LOOK_CACHE_LIMIT + 20:
 		CharacterArt.draw_character(BatchCanvas.new(null), "person", Color8(i % 256, (i * 7) % 256, (i * 13) % 256), false, 1 + i % (Looks.count() - 1))
 	check.call(CharacterArt._look_triangles.size() <= CharacterArt.LOOK_CACHE_LIMIT,
 		"The 2D look cache stays within its limit (%d)" % CharacterArt._look_triangles.size())
+	# After the cache started again, a look is recorded anew and still matches its drawing.
+	var refilled := 0
+	for look in range(1, Looks.count()):
+		for colour in [tint, other]:
+			if _look_arrays(colour, look, true, xf) == _look_arrays(colour, look, false, xf): refilled += 1
+	check.call(refilled == (Looks.count() - 1) * 2, "Past the limit the cached looks still match their drawing (%d/%d)" % [refilled, (Looks.count() - 1) * 2])
+
+
+## The triangles a world figure adds for one look, from the cache or drawn directly.
+static func _look_arrays(tint: Color, look: int, cached: bool, xf: Transform2D) -> Array:
+	CharacterArt.cached_looks = cached
+	var canvas := BatchCanvas.new(null)
+	canvas.draw_set_transform(xf.origin, xf.get_rotation())
+	CharacterArt.draw_character(canvas, "person", tint, false, look)
+	CharacterArt.cached_looks = true
+	return canvas.recorded()
 
 
 static func _has_colour(colours: PackedColorArray, wanted: Color) -> bool:
