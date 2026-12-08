@@ -1188,7 +1188,7 @@ func _verify_harness() -> void:
 		var follower = cars[0]
 		var leader = cars[1]
 		var saved := []
-		for car in [follower, leader]: saved.append([car.edge, car.direction, car.progress, car.stopped, car.turn])
+		for car in [follower, leader]: saved.append([car.edge, car.direction, car.progress, car.stopped, car.turn, car.position])
 		var edge_length: float = edges[0].length
 		edges[0].length = 50.0
 		follower.edge = 0
@@ -1202,8 +1202,14 @@ func _verify_harness() -> void:
 		leader.turn = {}
 		var queue_watch := Watch.new()
 		_expect(queue_watch._queued_behind_stopped(_world, follower), "A close queue unable to pass a stopped car is not a deadlock")
+		# A turning car keeps the progress where its turn began, so the queue measures it by its place.
+		var leader_place: Vector2 = leader.position
 		leader.turn = {"distance": 1.0}
+		leader.position = follower.position + Vector2.from_angle(follower.rotation) * 35.0
 		_expect(queue_watch._queued_behind_stopped(_world, follower), "A car stopped during a turn can block a close queue")
+		leader.position = follower.position + Vector2.from_angle(follower.rotation) * 500.0
+		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A car stopped far into its turn does not hold a queue")
+		leader.position = leader_place
 		leader.turn = {}
 		leader.stopped = false
 		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A queue without a stopped leader remains watched")
@@ -1234,6 +1240,7 @@ func _verify_harness() -> void:
 			car.progress = saved[i][2]
 			car.stopped = saved[i][3]
 			car.turn = saved[i][4]
+			car.position = saved[i][5]
 	if cars.is_empty():
 		_expect(false, "The self-test needs an active road car")
 	else:

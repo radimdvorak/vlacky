@@ -129,7 +129,8 @@ func tick(world, delta: float) -> Array:
 		if active: longest_wait = maxf(longest_wait, car.wait_seconds)
 		var held: Vector2 = _held_wait.get(id, Vector2.ZERO)
 		if car.wait_seconds <= 0.0 or car.wait_seconds < held.y: held = Vector2.ZERO
-		if parked_queue: held.x = minf(car.wait_seconds, held.x + delta)
+		# The traffic may skip a frame (catch-up limit, a busy pointer): only the wait it really added counts.
+		if parked_queue: held.x = minf(car.wait_seconds, held.x + minf(delta, maxf(0.0, car.wait_seconds - held.y)))
 		held.y = car.wait_seconds
 		if held == Vector2.ZERO: _held_wait.erase(id)
 		else: _held_wait[id] = held
@@ -329,7 +330,15 @@ func _queued_behind_stopped(world, car) -> bool:
 					distance = turn_gap
 				continue
 			# A child may stop a vehicle halfway through its turn at a dead end, or hold one in its turn.
-			if not other.turn.is_empty() and not other.stopped and not _held_by_stopped(world, other): continue
+			# Its progress stays where the turn began, so only its order comes from it; the gap is its place.
+			if not other.turn.is_empty():
+				if not other.stopped and not _held_by_stopped(world, other): continue
+				if other.progress < current.progress: continue
+				var reach: float = current.position.distance_to(other.position)
+				if reach < distance:
+					next = other
+					distance = reach
+				continue
 			var gap: float = other.progress - current.progress
 			if gap > 0 and gap < distance:
 				next = other
@@ -349,7 +358,7 @@ func _queued_behind_stopped(world, car) -> bool:
 ## The same test must pass with the stopped cars lifted off the road (`_detached`), so a stopped car
 ## beside the path, or any other blocker on it, excuses nothing.
 func _held_by_stopped(world, car) -> bool:
-	if not is_instance_valid(car) or car.stopped or car.road < 0 or car.edge < 0: return false
+	if not is_instance_valid(car) or car.stopped or car.road < 0 or car.edge < 0 or car.edge >= world._roads.network.edges.size(): return false
 	var stopped: Array = []
 	for other in world._cars:
 		if is_instance_valid(other) and other != car and other.stopped and other.road >= 0: stopped.append(other)
@@ -370,6 +379,10 @@ func _held_by_stopped(world, car) -> bool:
 		if car.progress < stop - STOP_TOLERANCE: return false
 		test = func() -> bool: return traffic._maneuver_clear(car, car.plan)
 	if test.call(): return false
+	# The stopped cars are lifted off the road (`_detached`) for this one query only. It is safe: everything from
+	# here to the restore below runs synchronously, with no await and no return in between, so no frame and no
+	# other code sees the change. GDScript has no finally; a script error inside the query would abort the
+	# whole simulation run anyway, and that run is reported as failed.
 	var saved: Array = []
 	for other in stopped:
 		saved.append([other.road, other.parked_lot])
