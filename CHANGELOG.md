@@ -4,6 +4,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Postavičky ve 3D mají nový vzhled ručně malované dřevěné hračky: větší hlavu s malovanýma očima a růžovými tvářemi, tuniku s krémovými lemy a zlatými knoflíky a oblé botičky. Ve vagonech, autech, autobusech i na loďce sedí stejně jako dřív a vánoční čepici nosí dál.
 - Autobus už nezajede do krátké slepé odbočky, ve které by se neotočil, a nezasekne se tam se zádí v křižovatce spolu s čekajícím autem.
 
 ## [0.30.0] – 2026-12-06
