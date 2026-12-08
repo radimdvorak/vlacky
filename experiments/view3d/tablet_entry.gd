@@ -428,6 +428,7 @@ func _maybe_run_request() -> void:
 	var views = parsed.get("people_views", [])
 	if views is Array:
 		for view_name in views: request_people_views.append(str(view_name))
+	elif views is String and views != "": request_people_views.append(views)
 	if not requested_fixture in ["demo", "regular", "stress"]:
 		print("VIEW3D_FAILED ", fixture, " (neznámá fixture: ", requested_fixture, ")")
 		return

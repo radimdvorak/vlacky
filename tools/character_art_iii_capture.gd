@@ -5,7 +5,8 @@ extends SceneTree
 ##   godot --headless --path . --script res://tools/character_art_iii_capture.gd -- --measure
 ## Captures need a real renderer and a window:
 ##   godot --path . --script res://tools/character_art_iii_capture.gd -- --out=%TEMP%\vlacky-character-art-iii\raw --manifest=work/benchmarks/character-art-iii-2026-12-08.json
-## `--looks=0,2,8` limits the run; `--tag=before` prefixes every file; `--only=catalogue,lods`
+## `--looks=0,2,8` limits the run; `--tag=before` prefixes every file; `--character-variant=G`
+## draws a performance variant (display only); `--only=catalogue,lods`
 ## runs only the named stages (catalogue, lods, details, groups, play, vehicles, christmas,
 ## winter, nolod, 2d, measure).
 const Main := preload("res://scripts/main.gd")
@@ -61,6 +62,11 @@ func _run() -> void:
 			for part in arg.trim_prefix("--looks=").split(","): _looks.append(int(part))
 	if _looks.is_empty():
 		for i in Looks.count(): _looks.append(i)
+	# Character Art III performance variants (display only): `--character-variant=G`.
+	if not PersonLookAssign.apply_cli(OS.get_cmdline_user_args()):
+		push_error("Unknown --character-variant")
+		quit(1)
+		return
 	if "--measure" in OS.get_cmdline_user_args():
 		await _measure()
 		quit()

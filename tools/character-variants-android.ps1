@@ -1,0 +1,68 @@
+[CmdletBinding()]
+param(
+    # Always the exact device (Moto G73 over Tailscale is host:port, Galaxy Tab A7 a USB serial).
+    [Parameter(Mandatory)][string]$Device,
+    # One prebuilt benchmark APK (cz.vlacky.hra.benchmark) for every variant.
+    [Parameter(Mandatory)][string]$Apk,
+    # Required by the Family Link policy: the benchmark is never uninstalled.
+    [switch]$KeepInstalled,
+    # The APK is already installed (an earlier session): do not update it at all.
+    [switch]$ReuseInstalled,
+    # Quick: crowd view only, regular and stress, each variant once per repeat in an
+    # alternating order. Full: every people view; pass the variants as e.g. C,G,G,C.
+    [ValidateSet('Quick','Full')][string]$Set = 'Quick',
+    [string[]]$Variants = @(),
+    [ValidateSet('regular','stress')][string[]]$Fixtures = @('regular','stress'),
+    [ValidateRange(1,5)][int]$Repeats = 1,
+    [string]$Godot = $env:GODOT_CONSOLE
+)
+# Character Art III performance recovery on a phone or tablet. Every variant is a
+# request parameter of the same APK (character_variant), so the APK is installed or
+# updated at most once and every later run reuses it. The normal game
+# (cz.vlacky.hra) and its worlds are never touched; the benchmark stays installed.
+$ErrorActionPreference = 'Stop'
+if (-not $KeepInstalled) { throw 'Mobile measurements require -KeepInstalled (Family Link policy).' }
+$Apk = (Resolve-Path -LiteralPath $Apk -ErrorAction Stop).Path
+if (-not $Variants.Count) { $Variants = if ($Set -eq 'Quick') { @('C','D','E6','EP','F','G','GA') } else { @('C','G','G','C') } }
+foreach ($variant in $Variants) {
+    if ($variant -notmatch '^(?i)(C|D|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6]))$') { throw "Unknown character variant: $variant" }
+}
+$root = Join-Path ([IO.Path]::GetTempPath()) 'vlacky-cha3-perf'
+New-Item -ItemType Directory -Force -Path $root | Out-Null
+$output = Join-Path $root ('mobile-' + $Set.ToLowerInvariant() + '-' + ($Device -replace '[^A-Za-z0-9]', '_') + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json')
+$installed = [bool]$ReuseInstalled
+$runs = @()
+for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
+    # Quick alternates forward and reversed order; Full keeps the given C,X,X,C pattern.
+    $order = @($Variants)
+    if ($Set -eq 'Quick' -and $repeat % 2 -eq 1) { [array]::Reverse($order) }
+    foreach ($fixture in $Fixtures) {
+        foreach ($variant in $order) {
+            $arguments = @{ Device = $Device; Apk = $Apk; KeepInstalled = $true; Fixture = $fixture; Profile = @('gameplay'); PeopleOnly = $true; CharacterVariant = $variant }
+            if ($Godot) { $arguments.Godot = $Godot }
+            if ($Set -eq 'Quick') { $arguments.PeopleViews = @('crowd') }
+            # Only the first run may update the installed benchmark (adb install -r keeps its data).
+            if ($installed) { $arguments.ReuseInstalled = $true }
+            $text = (& "$PSScriptRoot\experiment-3d-android.ps1" @arguments 2>&1 | Out-String)
+            $installed = $true
+            $match = [regex]::Match($text, 'Results: (\S+)')
+            if (-not $match.Success) { throw "Run without results ($variant $fixture): $text" }
+            $results = Get-Content -LiteralPath (Join-Path $match.Groups[1].Value 'results.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+            $views = @()
+            foreach ($profile in @($results)) {
+                foreach ($result in @($profile.results)) {
+                    $mesh = @($profile.mesh | Where-Object { $_.mode -eq $result.mode })[0]
+                    $views += [ordered]@{ mode = $result.mode; frames = $result.frames; mean_ms = $result.mean_ms; p50_ms = $mesh.p50_ms; p95_ms = $result.p95_ms; p99_ms = $result.p99_ms; max_ms = $result.max_ms
+                        main_update_ms = $result.mean_main_update_ms; render_phase_ms = $result.mean_render_phase_ms; draw_calls = $result.draw_calls_mean; primitives = $result.primitives_mean
+                        unique_meshes = $mesh.unique_meshes; unique_buffers = $mesh.unique_buffers; unique_bytes = $mesh.unique_bytes; lod_changes = $mesh.lod_changes; cache_bytes = $mesh.cache_bytes
+                        car_distance = $result.car_distance_world; train_distance = $result.train_distance_world }
+                }
+            }
+            $runs += [ordered]@{ repeat = $repeat + 1; fixture = $fixture; variant = $variant.ToUpperInvariant(); log = $match.Groups[1].Value; views = $views }
+            Write-Output ("{0} {1}: {2}" -f $variant, $fixture, (($views | ForEach-Object { '{0} P95 {1:N1} ms' -f $_.mode, $_.p95_ms }) -join ', '))
+            [ordered]@{ device = $Device; set = $Set; apk = $Apk; apk_sha256 = (Get-FileHash -LiteralPath $Apk).Hash; runs = $runs } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $output -Encoding UTF8
+        }
+    }
+}
+Write-Output "Summary: $output"
+Write-Output 'The benchmark remains installed; the normal game is untouched.'
