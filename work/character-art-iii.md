@@ -247,7 +247,7 @@ Datum: 2026-12-08. Zařízení `R9TR30LB53J` (Samsung SM-T500, Adreno 610, OpenG
 | stress | řidič | **49,3** | **57,9** | +8,6 | 37,8 | 40,2 | 242 | 240 | 373 | 376 |
 | stress | dav z očí | **54,6** | **73,0** | **+18,4** | 39,2 | 43,4 | 201 | 201 | 375 | 379 |
 
-Video paměť: 114–116 MB (mapa), 126–137 MB (3D pohledy); rozdíl C/D ≤ 3,2 MB. Grafická složka PSS je u davu ≈ 100 MiB (EGL + GL mtrack). Běžný provoz se do limitu vejde jen v regular kromě davu v D; stress je nad limitem už v C (kromě mapy) a D ho zhoršuje o 3–18 ms. Nejhorší snímky: regular near C 72,6 ms, stress kabina C 88,3 ms, stress dav D 96,9 ms.
+Video paměť: 114–116 MB (mapa), 126–137 MB (3D pohledy); rozdíl C/D ≤ 3,4 MB. Grafická složka PSS je u davu ≈ 100 MiB (EGL + GL mtrack). Běžný provoz se do limitu vejde jen v regular kromě davu v D; stress je nad limitem už v C (kromě mapy) a D ho zhoršuje o 3–18 ms. Nejhorší snímky: regular near C 72,6 ms, stress kabina C 88,3 ms, stress dav D 96,9 ms. V regular davu jsou draw calls i průměr téměř shodné (183 vs 183, 21,8 vs 23,0 ms), ale D má těžký konec (P95 47,3 ms); příčina není izolovaná, kandidátem je stavba a výměna variant look × barva × LOD (105 vs 15) při pohybu vozidel.
 
 **Vánoce (stress, 12 případů).** Přehled po prostředích, průměr tří pohledů:
 
@@ -258,7 +258,7 @@ Video paměť: 114–116 MB (mapa), 126–137 MB (3D pohledy); rozdíl C/D ≤ 3
 | Vánoce, den | 89,0 | 90,3 | 65,4 | 66,1 | 340 | 342 | 385 | 402 |
 | Vánoce, večer | 92,0 | 92,9 | 66,9 | 68,3 | 374 | 375 | 393 | 409 |
 
-Vánoční scéna je náročná sama o sobě (i C 85–93 ms P95, tedy 2× nad limitem); rozmanité vzhledy přidají 0,1–1,4 ms P95 a 9–18 MB PSS. Nejhorší snímek 118,0 ms (D, vánoční večer, řidič).
+Vánoční scéna je náročná sama o sobě (i C 85–93 ms P95, tedy 2× nad limitem); rozmanité vzhledy přidají 0,4–1,3 ms P95 a 9–17 MB PSS. Nejhorší snímek 118,0 ms (D, vánoční večer, řidič).
 
 **První příprava 3D a studená cache postav.** Benchmark staví svět synchronně, proto je nejdelší snímek celý build (2,0–2,8 s); hra sama přípravu skládá po dávkách, takže to není snímek běžného hraní. Postavám patří rozdíl spawnu C→D a `shape_ms` / `variant_ms`:
 
