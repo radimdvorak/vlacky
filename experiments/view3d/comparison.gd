@@ -2427,8 +2427,6 @@ static func _place_boat_passengers(world) -> Dictionary:
 	return {"boats": world._boats.size()}
 
 
-## Unique drawn looks of every person the 3D view reads, split by support, so the
-## A/B reference (all look 0) and the catalogue can be checked from the log.
 ## CPU/GPU split, probe timings and the vertex-data census of the people actually
 ## drawn in a people-only case. C and D share the same scene; only the drawn looks differ.
 static func _people_diagnostic(experiment, samples: Array, shape_start: int, variant_start: int) -> Dictionary:
@@ -2465,70 +2463,77 @@ static func _sample_stats(samples: Array, field: String) -> Dictionary:
 		"max_ms": values[-1]}
 
 
-## GPU vertex layout of the person meshes in the current view. Godot stores vertex
-## positions and normals as 3 floats and colours as RGBA8; the census sums every
-## drawn instance, not only unique meshes.
+## GPU buffers of the person meshes in the current view, read back from the
+## RenderingServer surface (`mesh_get_surface`), not estimated from the format:
+## Godot 4.7 stores positions as 3 floats, normal + tangent octahedral (4 + 4 B),
+## colours as RGBA8 in a separate attribute buffer and 16-bit indices below
+## 65 536 vertices. `instance_*` sums every drawn person; `unique_*` counts each
+## mesh once (its own vertex, attribute and index buffer).
 static func _person_mesh_stats(view) -> Dictionary:
 	var seen := {}
 	var formats := {}
 	var people := 0
 	var vertices := 0
 	var indices := 0
-	var vertex_bytes := 0
-	var index_bytes := 0
+	var instance_bytes := 0
+	var unique := {"vertex_bytes": 0, "attribute_bytes": 0, "index_bytes": 0, "vertices": 0}
+	var unique_by_lod := [0, 0, 0]
+	var people_by_lod := [0, 0, 0]
 	for model in view.payloads.values():
 		if not model.has_meta("character_kind") or model.get_meta("character_kind") != "person": continue
 		if model.get_child_count() == 0: continue
 		var mesh: Mesh = model.get_child(0).mesh
 		if mesh == null or mesh.get_surface_count() == 0: continue
 		people += 1
-		var fmt: int = mesh.surface_get_format(0)
-		var arrays: Array = mesh.surface_get_arrays(0)
-		var count: int = arrays[Mesh.ARRAY_VERTEX].size()
-		var index_count: int = 0 if arrays[Mesh.ARRAY_INDEX] == null else arrays[Mesh.ARRAY_INDEX].size()
-		var stride := _vertex_stride(fmt)
-		vertices += count
-		indices += index_count
-		vertex_bytes += count * stride
-		index_bytes += index_count * 4
-		if not seen.has(mesh):
-			seen[mesh] = true
-			var key := "0x%X" % fmt
+		var lod := clampi(int(model.get_meta("lod_level", 0)), 0, 2)
+		people_by_lod[lod] += 1
+		var info: Dictionary = seen.get(mesh, {})
+		if info.is_empty():
+			info = surface_buffers(mesh)
+			seen[mesh] = info
+			unique_by_lod[lod] += 1
+			unique.vertex_bytes += int(info.vertex_bytes)
+			unique.attribute_bytes += int(info.attribute_bytes)
+			unique.index_bytes += int(info.index_bytes)
+			unique.vertices += int(info.vertex_count)
+			var key: String = info.format
 			if not formats.has(key):
-				formats[key] = {"meshes": 0, "vertex_stride": stride, "vertices": 0,
-					"compressed": (fmt & Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES) != 0}
-			var entry: Dictionary = formats[key]
-			entry.meshes = int(entry.meshes) + 1
-			entry.vertices = int(entry.vertices) + count
-			formats[key] = entry
-	return {"people": people, "unique_meshes": seen.size(), "vertices": vertices, "indices": indices,
-		"vertex_stride": _first_person_stride(view),
-		"vertex_bytes": vertex_bytes, "index_bytes": index_bytes,
-		"total_bytes": vertex_bytes + index_bytes, "formats": formats}
+				formats[key] = {"meshes": 0, "vertex_stride": info.vertex_stride, "normal_tangent_stride": info.normal_tangent_stride,
+					"attribute_stride": info.attribute_stride, "index_bytes_per_index": info.index_size,
+					"tangent": info.tangent, "compressed": info.compressed}
+			formats[key].meshes = int(formats[key].meshes) + 1
+		vertices += int(info.vertex_count)
+		indices += int(info.index_count)
+		instance_bytes += int(info.total_bytes)
+	return {"people": people, "people_by_lod": people_by_lod, "unique_meshes": seen.size(), "unique_by_lod": unique_by_lod,
+		"unique_buffers": seen.size() * 3, "unique_vertex_bytes": unique.vertex_bytes, "unique_attribute_bytes": unique.attribute_bytes,
+		"unique_index_bytes": unique.index_bytes, "unique_total_bytes": unique.vertex_bytes + unique.attribute_bytes + unique.index_bytes,
+		"unique_vertices": unique.vertices, "instance_vertices": vertices, "instance_indices": indices,
+		"instance_total_bytes": instance_bytes, "formats": formats}
 
 
-static func _first_person_stride(view) -> int:
-	for model in view.payloads.values():
-		if not model.has_meta("character_kind") or model.get_meta("character_kind") != "person": continue
-		if model.get_child_count() == 0: continue
-		var mesh: Mesh = model.get_child(0).mesh
-		if mesh != null and mesh.get_surface_count() > 0: return _vertex_stride(mesh.surface_get_format(0))
-	return 0
+## The real buffer sizes of a mesh's first surface, as the renderer holds them.
+static func surface_buffers(mesh: Mesh) -> Dictionary:
+	var surface: Dictionary = RenderingServer.mesh_get_surface(mesh.get_rid(), 0)
+	var fmt: int = surface.get("format", 0)
+	var count: int = surface.get("vertex_count", 0)
+	var index_count: int = surface.get("index_count", 0)
+	var vertex_bytes: int = (surface.get("vertex_data", PackedByteArray()) as PackedByteArray).size()
+	var attribute_bytes: int = (surface.get("attribute_data", PackedByteArray()) as PackedByteArray).size()
+	var index_bytes: int = (surface.get("index_data", PackedByteArray()) as PackedByteArray).size()
+	return {"format": "0x%X" % fmt, "vertex_count": count, "index_count": index_count,
+		"vertex_bytes": vertex_bytes, "attribute_bytes": attribute_bytes, "index_bytes": index_bytes,
+		"total_bytes": vertex_bytes + attribute_bytes + index_bytes,
+		"vertex_stride": RenderingServer.mesh_surface_get_format_vertex_stride(fmt, count),
+		"normal_tangent_stride": RenderingServer.mesh_surface_get_format_normal_tangent_stride(fmt, count),
+		"attribute_stride": RenderingServer.mesh_surface_get_format_attribute_stride(fmt, count),
+		"index_size": 0 if index_count == 0 else index_bytes / index_count,
+		"tangent": (fmt & Mesh.ARRAY_FORMAT_TANGENT) != 0,
+		"compressed": (fmt & Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES) != 0}
 
 
-static func _vertex_stride(fmt: int) -> int:
-	var stride := 0
-	if fmt & Mesh.ARRAY_FORMAT_VERTEX: stride += 12
-	if fmt & Mesh.ARRAY_FORMAT_NORMAL: stride += 12
-	if fmt & Mesh.ARRAY_FORMAT_TANGENT: stride += 16
-	if fmt & Mesh.ARRAY_FORMAT_COLOR: stride += 4
-	if fmt & Mesh.ARRAY_FORMAT_TEX_UV: stride += 8
-	if fmt & Mesh.ARRAY_FORMAT_TEX_UV2: stride += 8
-	if fmt & Mesh.ARRAY_FORMAT_BONES: stride += 8
-	if fmt & Mesh.ARRAY_FORMAT_WEIGHTS: stride += 16
-	return stride
-
-
+## Unique drawn looks of every person the 3D view reads, split by support, so the
+## A/B reference (all look 0) and the catalogue can be checked from the log.
 static func _look_census(world) -> Dictionary:
 	var histogram := {}
 	var people := 0
