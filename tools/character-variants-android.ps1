@@ -33,6 +33,9 @@ $root = if ($LogRoot) { $LogRoot } else { Join-Path ([IO.Path]::GetTempPath()) '
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 $output = Join-Path $root ('mobile-' + $Set.ToLowerInvariant() + '-' + ($Device -replace '[^A-Za-z0-9]', '_') + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json')
 $installed = [bool]$ReuseInstalled
+# The SDK adb only: a second adb version on PATH restarts the server and drops wireless devices.
+$sdkHome = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, "$env:LOCALAPPDATA\Android\Sdk") | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'platform-tools\adb.exe')) } | Select-Object -First 1
+$adb = if ($sdkHome) { Join-Path $sdkHome 'platform-tools\adb.exe' } else { 'adb' }
 $runs = @()
 for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
     # Quick alternates forward and reversed order; Full keeps the given C,X,X,C pattern.
@@ -45,7 +48,19 @@ for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
             if ($Set -eq 'Quick') { $arguments.PeopleViews = @('crowd') }
             # Only the first run may update the installed benchmark (adb install -r keeps its data).
             if ($installed) { $arguments.ReuseInstalled = $true }
-            $text = (& "$PSScriptRoot\experiment-3d-android.ps1" @arguments 2>&1 | Out-String)
+            # A wireless device (host:port) can drop between runs; the run's start-up check then
+            # fails before anything is measured, so reconnect by address and start the run again.
+            $text = $null
+            for ($attempt = 1; $null -eq $text; $attempt++) {
+                try { $text = (& "$PSScriptRoot\experiment-3d-android.ps1" @arguments 2>&1 | Out-String) }
+                catch {
+                    if ($Device -notmatch ':\d+$' -or $attempt -ge 4) { throw }
+                    Write-Warning "Run $variant $fixture failed to start ($($_.Exception.Message)); reconnecting $Device"
+                    Start-Sleep -Seconds 5
+                    & $adb connect $Device 2>&1 | Out-Null
+                    Start-Sleep -Seconds 2
+                }
+            }
             $installed = $true
             $match = [regex]::Match($text, 'Results: (\S+)')
             if (-not $match.Success) {
