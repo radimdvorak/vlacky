@@ -341,8 +341,8 @@ var _erase_run: Array = []
 var _color_i: int:
 	get: return world_state.color_index
 	set(value): world_state.color_index = value
-## Next seed for a new person look. Saved with the world and restored with undo,
-## so new figures never repeat a look already handed out. Animals do not use it.
+## Next seed for a new person look. Saved with the world and restored with undo;
+## undo can therefore reuse the look of a figure that was undone. Animals do not use it.
 var look_counter: int:
 	get: return world_state.look_counter
 	set(value): world_state.look_counter = value

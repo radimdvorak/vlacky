@@ -259,11 +259,25 @@ static func _eyes(canvas, y: float, spacing: float) -> void:
 	for side in [-1, 1]: canvas.draw_circle(Vector2(spacing * side, y), 1.4, Color("4d423b"))
 
 
+static var _box_styles := {}
+
+
 static func _box(canvas, rect: Rect2, color: Color, radius: int) -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.set_corner_radius_all(radius)
-	style.anti_aliasing = true
+	# StyleBoxFlat construction used to allocate 7-11 times per walking figure per
+	# frame. Zero-radius rectangles draw directly; rounded boxes share one style per
+	# radius and colour. Reusing a StyleBox draws exactly the same pixels.
+	if radius <= 0:
+		canvas.draw_rect(rect, color)
+		return
+	var by_colour: Dictionary = _box_styles.get(radius, {})
+	if by_colour.is_empty(): _box_styles[radius] = by_colour
+	var style: StyleBoxFlat = by_colour.get(color)
+	if style == null:
+		style = StyleBoxFlat.new()
+		style.bg_color = color
+		style.set_corner_radius_all(radius)
+		style.anti_aliasing = true
+		by_colour[color] = style
 	canvas.draw_style_box(style, rect)
 
 

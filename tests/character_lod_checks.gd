@@ -40,6 +40,10 @@ class CanvasCounter extends RefCounted:
 		calls += 1
 		signature += "s" + style.bg_color.to_html()
 
+	func draw_rect(_rect, colour, _filled := true, _width := -1.0, _antialiased := false) -> void:
+		calls += 1
+		signature += "r" + colour.to_html()
+
 
 static func run(tree: SceneTree, check: Callable) -> void:
 	var world = await Support.fresh_world(tree, null)
@@ -169,6 +173,23 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	await _reference_checks(view, world, people, check)
 	await _cache_checks(view, world, check)
 	await _still_person_checks(view, world, people, check)
+	# Reset drops the old payload nodes and cache; Undo rebuilds them from the restored
+	# world without keeping a stale ArrayMesh from before the reset.
+	var old_person_model = view.payloads.get(people[0].get_instance_id())
+	var releases: int = view.model_lod.world_cache_releases
+	world._reset_world()
+	await view.ensure_built(world.world_state, true)
+	view.sync()
+	await view.get_tree().process_frame
+	check.call(view.model_lod.world_cache_releases == releases + 1,
+		"Reset releases the 3D person cache")
+	check.call(old_person_model == null or not is_instance_valid(old_person_model),
+		"Reset frees the old payload nodes instead of keeping their meshes (valid %s)" % str(is_instance_valid(old_person_model)))
+	world._undo_last_track()
+	await view.ensure_built(world.world_state, true)
+	view.sync()
+	check.call(not world._cargo.is_empty() and view.model_lod.person_shape_count() > 0,
+		"Undo after reset rebuilds the people without a stale cache")
 	for player in world.find_children("*", "AudioStreamPlayer", true, false): player.stop()
 	await tree.create_timer(0.05).timeout
 	world.queue_free()
@@ -395,20 +416,72 @@ static func _cache_checks(view, world, check: Callable) -> void:
 	var bounded := ModelLOD.new()
 	bounded.configure(view)
 	bounded.person_variant_limit = 4
-	for i in 6:
+	var oldest_colour := Color(0.1, 0.2, 0.3)
+	var oldest_mesh: Mesh = bounded.mesh("person", oldest_colour, 0, 3).mesh
+	for i in range(1, 6):
 		bounded.mesh("person", Color(0.1 + i * 0.05, 0.2, 0.3), 0, 3)
-	check.call(bounded.person_variant_count() == 4 and bounded.cache_evictions == 2 and bounded.person_shape_count() == 1, "The person variant cache keeps its LRU bound (4 variants, 2 evictions, one shape)")
-	var old_mesh: Mesh = bounded.mesh("person", Color("17a3c9"), 0, 3).mesh
-	check.call(old_mesh != null, "An evicted colour can still be built again")
+	check.call(bounded.person_variant_count() == 4 and bounded.cache_evictions == 2 and bounded.person_shape_count() == 1, "The person variant cache keeps its LRU bound (variants %d, evictions %d, shapes %d, limit %d)" % [bounded.person_variant_count(), bounded.cache_evictions, bounded.person_shape_count(), bounded.person_variant_limit])
+	var oldest_key := ["person", Color.html(oldest_colour.to_html()), 0, false, 0.0, 3]
+	var newest_key := ["person", Color.html(Color(0.1 + 5 * 0.05, 0.2, 0.3).to_html()), 0, false, 0.0, 3]
+	check.call(not bounded.templates.has(oldest_key) and bounded.templates.has(newest_key),
+		"The LRU order keeps the newest colour and drops the oldest")
+	check.call(oldest_mesh != null and oldest_mesh.get_surface_count() == 1,
+		"A live mesh reference stays valid after its cache entry is evicted")
+	var rebuilt: Mesh = bounded.mesh("person", oldest_colour, 0, 3).mesh
+	check.call(rebuilt != null and rebuilt != oldest_mesh, "An evicted colour is built again as a new variant")
 	bounded.release_world_cache()
 	check.call(bounded.person_shape_count() == 0 and bounded.person_variant_count() == 0 and _person_templates(bounded) == 0, "Release drops person shapes, variants and templates")
+	var none := ModelLOD.new()
+	none.configure(view)
+	none.person_variant_limit = 0
+	var transient: Dictionary = none.mesh("person", shirt_for_tests(), 0, 4)
+	check.call(transient.mesh != null and none.person_variant_count() == 0, "A zero variant limit still returns a usable mesh without caching it")
 
 	# A reset/generate increments the shared generation and releases the view cache.
 	var releases: int = view.model_lod.world_cache_releases
+	check.call(not view.needs_build(world.world_state), "A built world with the same generation needs no rebuild")
 	world.world_state.generation += 1
+	check.call(view.needs_build(world.world_state), "A new world generation requires a rebuild even with identical static content")
 	await view.rebuild(world.world_state)
 	check.call(view.model_lod.world_cache_releases == releases + 1, "A new world generation releases the person model cache")
 	view.sync()
+
+	# A fresh cache builds Christmas shapes in small slices; the node remembers the
+	# cap state so a later LOD switch cannot pull a missing cap shape synchronously.
+	var cold := ModelLOD.new()
+	cold.configure(view)
+	view.christmas = true
+	var poses: Array = view.source.read_payloads()
+	var pending_before := cold.pending_person_shapes(poses, true)
+	var shapes_before := cold.person_shape_count()
+	cold.prepare_person_shapes(poses, true, 1)
+	var pending_after := cold.pending_person_shapes(poses, true)
+	check.call(cold.person_shape_count() > shapes_before or pending_before == 0, "A sliced Christmas pass makes progress without building everything at once (shapes %d -> %d, pending %d -> %d, people %d)" % [shapes_before, cold.person_shape_count(), pending_before, pending_after, poses.filter(func(pose): return pose.kind == "person").size()])
+	for i in 200:
+		if cold.pending_person_shapes(poses, true) == 0: break
+		cold.prepare_person_shapes(poses, true, 100000)
+	check.call(cold.pending_person_shapes(poses, true) == 0, "The sliced Christmas pass eventually prepares every used look")
+	var capped: Node3D = cold.character("person", shirt_for_tests(), 4)
+	check.call(capped.get_meta("character_christmas") == true and _has_colour(capped.get_child(0).mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR], Color("c8322b")),
+		"A newly built character records its Christmas cap state")
+	view.christmas = false
+	cold.set_character_lod(capped, 0)
+	check.call(capped.get_child(0).mesh.get_aabb().size.y > 0.68,
+		"A known LOD switch uses the node's stored cap state, not the current view flag")
+	# The real _head path must pass the stored cap state too, not the live view flag.
+	view.payloads[987654321] = capped
+	capped.global_position = view.camera.global_position + view.camera.global_basis * Vector3(0, 0, -2)
+	capped.set_meta("lod_level", 2)
+	cold._head(720.0)
+	check.call(capped.get_meta("lod_level") == 0 and capped.get_child(0).mesh.get_aabb().size.y > 0.68,
+		"_head switches LOD with the node's cap state while the view flag is off")
+	view.payloads.erase(987654321)
+	cold.release_world_cache()
+	check.call(cold.person_shape_count() == 0 and cold.pending_person_shapes(poses, true) > 0,
+		"A world change resets shape readiness together with the cache")
+	view.payload_root.remove_child(capped)
+	capped.queue_free()
+	view.christmas = false
 
 
 static func shirt_for_tests() -> Color:
@@ -454,6 +527,32 @@ static func _reference_checks(view, world, people: Array, check: Callable) -> vo
 	PersonLookAssign.reference_only = before
 	view.sync()
 	check.call(view.payloads[people[0].get_instance_id()].get_meta("character_look") == 4, "Leaving reference mode restores the stored look 4")
+	# Figure-eye view with look 4 keeps its hidden own head through Christmas and the
+	# reference switch; the layers must not reset when the character mesh is replaced.
+	var subject_id: int = people[0].get_instance_id()
+	view.set_cab_subject(subject_id)
+	PersonLookAssign.reference_only = false
+	view.christmas = true
+	for i in 40:
+		view.sync()
+		if view.model_lod.person_shapes_ready(4, true) and view.model_lod.person_shapes_ready(0, true): break
+		await view.get_tree().process_frame
+	var own: Node3D = view.payloads[subject_id]
+	check.call(own.get_meta("character_look") == 4 and own.get_child(0).layers == 2,
+		"A look 4 figure-eye hides its own head through the Christmas switch")
+	PersonLookAssign.reference_only = true
+	view.sync()
+	for i in 40:
+		if view.model_lod.person_shapes_ready(0, true): break
+		await view.get_tree().process_frame
+		view.sync()
+	own = view.payloads[subject_id]
+	check.call(own.get_meta("character_look") == 0 and own.get_child(0).layers == 2,
+		"The same figure-eye keeps layers 2 in reference mode")
+	PersonLookAssign.reference_only = before
+	view.christmas = false
+	view.set_cab_subject(0)
+	view.sync()
 	people[0].look = 0
 	view.sync()
 

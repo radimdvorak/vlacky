@@ -451,7 +451,7 @@ func _picker_poses() -> Array:
 
 
 func _refresh_cab_picker() -> void:
-	_cab_picker.sync(_picker_poses(), subject_id, world._appearance.dark)
+	_cab_picker.sync(_picker_poses(), subject_id, world._appearance.dark, world.christmas_active())
 	_look_reset.dark = world._appearance.dark
 	_look_reset.queue_redraw()
 	_bird_button.chosen = mode == LANDSCAPE

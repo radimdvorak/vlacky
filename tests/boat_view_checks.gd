@@ -186,6 +186,7 @@ static func _seated_bow(t, world, view, boat: Boat) -> void:
 	passenger.place(boat, Boat.SEAT_LOCALS[0], false)
 	boat.seat_item(passenger, 0)
 	world._cargo.append(passenger)
+	var counter_before: int = world.look_counter
 	view.sync()
 	var stored_look: int = view.payloads[passenger.get_instance_id()].get_meta("character_look")
 	var before_reference := PersonLookAssign.reference_only
@@ -208,6 +209,8 @@ static func _seated_bow(t, world, view, boat: Boat) -> void:
 	world._cargo.erase(passenger)
 	passenger.queue_free()
 	view.sync()
+	t._check(passenger.look == 6 and world.look_counter == counter_before,
+		"Leaving a boat keeps the passenger's look and the world counter")
 
 
 static func _pier_renders(t, output: String) -> void:

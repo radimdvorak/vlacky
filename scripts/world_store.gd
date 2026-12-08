@@ -190,6 +190,9 @@ static func capture(world, include_landscape := true) -> Dictionary:
 
 static func restore(world, data: Dictionary) -> void:
 	# Volá se jen nad kompletně ověřenými daty a novým prázdným světem.
+	# A full restore replaces the world: views drop per-world model caches even when
+	# the new static content happens to be identical (empty reset).
+	world.world_state.generation += 1
 	data = data.duplicate(true)
 	# Optional: older saves keep the uncapped default.
 	world.battery_saver = data.get("battery_saver", false)

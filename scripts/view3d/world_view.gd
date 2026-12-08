@@ -459,7 +459,17 @@ func rebuild(state: State, cold := false) -> void:
 		source = state
 		source.edited.connect(_on_edited)
 	_built_generation = state.generation
-	if world_changed: model_lod.release_world_cache()
+	if world_changed:
+		model_lod.release_world_cache()
+		for model in payloads.values():
+			if is_instance_valid(model): model.queue_free()
+		payloads.clear()
+		_payload_looks.clear()
+		_payload_styles.clear()
+		_payload_owners.clear()
+		_payload_keys.clear()
+		_live_payload_ids.clear()
+		_live_payload_poses.clear()
 	_geometry_dirty = false
 	model_lod.configure(self)
 	model_lod.clear()
@@ -1632,8 +1642,8 @@ func _on_edited(_revision: int) -> void:
 ## notifications also follow horns, history and loads that change nothing here.
 ## `verify` compares content even without a notification (entering 3D).
 func ensure_built(state: State, verify := false) -> void:
-	if state == source and not _geometry_dirty and not verify and not _built_signature.is_empty(): return
-	if state == source and not _built_signature.is_empty() and signature(state.read_geometry(), state.read_crossings(), options) == _built_signature:
+	if state == source and state.generation == _built_generation and not _geometry_dirty and not verify and not _built_signature.is_empty(): return
+	if state == source and state.generation == _built_generation and not _built_signature.is_empty() and signature(state.read_geometry(), state.read_crossings(), options) == _built_signature:
 		_geometry_dirty = false
 		return
 	await rebuild(state)
@@ -1641,7 +1651,7 @@ func ensure_built(state: State, verify := false) -> void:
 
 ## Whether ensure_built(state, true) would rebuild the static world.
 func needs_build(state: State) -> bool:
-	if state != source or _built_signature.is_empty(): return true
+	if state != source or state.generation != _built_generation or _built_signature.is_empty(): return true
 	return signature(state.read_geometry(), state.read_crossings(), options) != _built_signature
 
 
@@ -2085,6 +2095,9 @@ func _sync_payloads() -> void:
 			if not pose.produce.is_empty(): style += ":" + pose.produce
 			if not pose.wish.is_empty(): style += ":wish" + pose.wish
 			if christmas and pose.kind == "crate": style += ":xmas"
+			var previous_level := -1
+			if lod_on and pose.kind in ["person", "rabbit", "snowman"] and payloads.has(pose.id):
+				previous_level = int(payloads[pose.id].get_meta("lod_level", -1))
 			if payloads.has(pose.id) and _payload_styles[pose.id] != style:
 				payloads[pose.id].queue_free()
 				payloads.erase(pose.id)
@@ -2106,6 +2119,9 @@ func _sync_payloads() -> void:
 						node_look.wish = pose.wish
 						node_look.christmas = christmas and pose.kind == "crate"
 						return actors.payload(self, node_look))
+					if previous_level >= 0 and lod_on and pose.kind in ["person", "rabbit", "snowman"]:
+						# A style swap must not drop a visible figure to LOD 2 for 250 ms.
+						model_lod.set_character_lod(payloads[pose.id], previous_level)
 				if not pose.wish.is_empty(): _add_wish_bubble(payloads[pose.id], pose.wish)
 				_payload_styles[pose.id] = style
 				_payload_owners[pose.id] = pose.owner_id

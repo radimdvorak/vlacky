@@ -1684,6 +1684,35 @@ func _look_save_checks() -> void:
 	_check(_world.look_counter == invalid.cargo.size(),
 		"A missing or damaged counter restarts at the number of saved cargo records")
 
+	# JSON numbers are floats: range and integrality are checked before int().
+	for nasty in [null, {}, [], 1e20, 1e300, "5", 2.5, true, -1e300]:
+		_check(PersonLookAssign.saved_look(nasty) == 0,
+			"Saved look %s safely becomes look 0" % str(nasty))
+		_check(PersonLookAssign.restored_counter({"look_counter": nasty, "cargo": [1, 2, 3]}) == 3,
+			"Saved look counter %s falls back to the cargo count" % str(nasty))
+	_check(PersonLookAssign.saved_look(3) == 3 and PersonLookAssign.restored_counter({"look_counter": 4, "cargo": []}) == 4,
+		"Valid look and counter values still survive the float-safe checks")
+	var malformed := {"character": "person", "person": true, "color": [null, "bad", INF, {}],
+		"position": ["x", {}], "parent": "ground"}
+	var malformed_look := PersonLookAssign.migrate_look_v1(malformed, 0)
+	_check(malformed_look >= 0 and malformed_look < PersonLooks.count(),
+		"Malformed colour and position values still migrate to a valid look")
+
+	# A huge JSON number must not overflow differently on PC and Android.
+	var huge := Store.capture(_world)
+	var huge_people: Array = huge.cargo.filter(func(record): return record.person == true)
+	if not huge_people.is_empty(): huge_people[0].look = 1e20
+	huge.look_counter = 1e300
+	var huge_path := _directory.path_join("looks-huge.json")
+	_check(Store.validate(huge) and Store.save_world(huge_path, huge) == OK,
+		"A world with huge float look values still validates and writes")
+	await _fresh_world(huge_path, false)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	_check(_world._cargo.filter(func(item): return item.is_person).all(func(item): return item.look == 0)
+		and _world.look_counter == huge.cargo.size(),
+		"Huge float look values load as look 0 and a safe cargo-count counter")
+
 	# An old save without look migrates from the record content and its saved order.
 	await _fresh_world(path, false)
 	_world._save_timer.stop()
@@ -1792,6 +1821,42 @@ func _look_save_checks() -> void:
 	_check(PersonLookAssign.display_look(stored_looks[0]) == PersonLooks.normalize(stored_looks[0])
 		and _world.world_state.read_payloads().filter(func(pose): return pose.kind == "person").map(func(pose): return pose.look) == pose_looks,
 		"Switching the reference mode off restores the real looks")
+
+	# Import travels through the same capture/restore path in both formats.
+	var import_new := Store.capture(_world)
+	var import_new_source := _directory.path_join("looks-import-new.json")
+	var import_new_target := _directory.path_join("looks-import-new-target.json")
+	DirAccess.remove_absolute(import_new_target)
+	_check(Store.save_world(import_new_source, import_new) == OK,
+		"A new-format world with looks is ready for import")
+	await _fresh_world(import_new_target, false, "", import_new_source)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	var imported_people: Array = _world._cargo.filter(func(item): return item.is_person)
+	var stored_new: Array = import_new.cargo.filter(func(record): return record.person == true).map(func(record): return int(record.get("look", 0)))
+	_check(imported_people.size() == stored_new.size() and imported_people.map(func(item): return item.look) == stored_new
+		and _world.look_counter == int(import_new.look_counter),
+		"An imported new-format world keeps every look and the counter")
+	var import_old := import_new.duplicate(true)
+	for record in import_old.cargo: record.erase("look")
+	import_old.erase("look_counter")
+	var old_expected := {}
+	for i in import_old.cargo.size():
+		if import_old.cargo[i].person == true:
+			old_expected[i] = PersonLookAssign.migrate_look_v1(import_old.cargo[i], i)
+	var import_old_source := _directory.path_join("looks-import-old.json")
+	var import_old_target := _directory.path_join("looks-import-old-target.json")
+	DirAccess.remove_absolute(import_old_target)
+	_check(Store.save_world(import_old_source, import_old) == OK,
+		"An old-format world without looks is ready for import")
+	await _fresh_world(import_old_target, false, "", import_old_source)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	var migrated_import := true
+	for i in import_old.cargo.size():
+		if import_old.cargo[i].person == true and _world._cargo[i].look != old_expected[i]: migrated_import = false
+	_check(migrated_import and _world.look_counter == import_old.cargo.size(),
+		"An imported old-format world migrates looks and starts above the cargo count")
 
 	# A confirmed new world starts a fresh seed run; Undo returns the old counter.
 	var counter_before_reset: int = _world.look_counter

@@ -144,6 +144,8 @@ static func apply_cargo(item, record: Dictionary, features: Array, stations: Arr
 	# A missing key in an older world is migrated from the saved record itself.
 	if item.is_person:
 		item.look = PersonLookAssign.restored_look(record, cargo_index)
+	else:
+		item.look = 0
 	item.produce = record.get("produce", "")
 	item.arrived = record.get("arrived", false) == true
 	var journey = record.get("journey", "")

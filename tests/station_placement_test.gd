@@ -184,6 +184,24 @@ func _run() -> void:
 	_check(extra_person.look == PersonLooks.look_for_seed_v1(2) and _world.look_counter == 3,
 		"Colour and position changes keep the look and do not consume a new seed")
 
+	# A bus stop creates its waiting people through the same deterministic counter.
+	var people_before := _world._cargo.filter(func(item): return item.is_person).size()
+	var counter_before: int = _world.look_counter
+	_world._roads.replace([_world._roads.shape(PackedVector2Array([Vector2(800, 650), Vector2(1200, 650)]))])
+	_world._roads.refresh()
+	_world._select_tool(Action.BUS_STOP)
+	_world._begin_feature(Vector2(1010, 650))
+	_world._finish_feature()
+	TestSupport.settle_animations(self)
+	_world._cancel_feature()
+	var waiting := _world._cargo.filter(func(item): return item.is_person)
+	var added: int = waiting.size() - people_before
+	var bus_looks_ok := added > 0
+	for i in added:
+		if waiting[people_before + i].look != PersonLooks.look_for_seed_v1(counter_before + i): bus_looks_ok = false
+	_check(bus_looks_ok and _world.look_counter == counter_before + added,
+		"A bus stop assigns deterministic looks to its waiting people (%d people)" % added)
+
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	await create_timer(0.1).timeout

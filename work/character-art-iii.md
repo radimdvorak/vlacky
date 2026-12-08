@@ -87,7 +87,7 @@ Pomocný modul `scripts/person_look_assign.gd` drží přiřazení, migraci i re
 - **Kopie a serializace:** hra dnes uzly nákladu nekopíruje; `world._cargo.duplicate()` je jen iterace. Ukládání, Zpět/Znovu, import světa z Androidu i šifrované odesílání světa používají stejný `WorldStore.capture`, takže `look` a `look_counter` nesou všechny cesty. Případné budoucí klonování musí přenést i `look`.
 - **Referenční přepínač:** statická volba `PersonLookAssign.reference_only` (neukládá se) mapuje při zobrazení všechny osoby na look 0 ve 2D i 3D, včetně cestujících ve vozidlech, na loďkách a `still_person`; uložená data zůstávají beze změny. Zapíná se argumentem příkazové řádky `--character-reference` (např. z `tools/experiment-3d.ps1 -ReferencePeople`), na Androidu políčkem `reference` v request JSON (`tools/experiment-3d-android.ps1 -ReferencePeople`), takže stejné APK střídá C/D/D/C bez přeinstalace. Příklad: `.\tools\experiment-3d-android.ps1 -Device <id> -KeepInstalled -Fixture regular -Profile gameplay -ReferencePeople` a stejný příkaz bez přepínače pro D. `tools/performance_android.ps1` měří 2D syntetickou scénu bez 3D lidí, proto se ho přepínač netýká.
 - **Měření migrace** (`tools/look_migration_probe.gd`, světy `regular`/`stress` a umělé řady): očekávaná shoda dvou nezávislých vzhledů podle vah je 49/729 ≈ **6,72 %**. Na nástupišti 256 postav stejné barvy vyšlo 17/255 sousedních shod = **6,67 %**, všech 18 looků zastoupeno. Ve „vagonu“ 64 zcela shodných záznamů (stejná barva, pozice i rodič) dalo s indexem 4/63 = **6,35 %**, bez indexu 63/63 = **100 %**; index v seedu je proto potřeba. Reálné fixtury `regular`/`stress` mají po 12 osobách a 7 vzhledech; s doplněnou herní scénou (`gameplay`) má `regular` 28 osob a 13 vzhledů, `stress` 72 osob a všech 18 vzhledů (nejčastější 11×, nejvzácnější 1×), ve skupinách shodného rodiče 0 ze 4 sousedních shod. Pevné migrační vektory vzorku (barva 0,2/0,7/0,3, pozice 100/200, nástupiště 0): index 0→1, 1→4, 7→17, 42→0.
-- **Testy:** `Saving` 433/433 (ukládání, migrace stejného souboru, nezávislost pořadí, neplatné hodnoty, počítadlo, historie, reset, referenční režim), `Cargo` 96/96 (nové postavy dostanou seed 0, 1, 2…, barva a nástup/výstup vzhled nemění) a `view` 1962/1962 (uložený look se dostane do modelu, reference režim včetně lodi, cache a přesnost dobarvení).
+- **Testy:** `Saving` 459/459 (ukládání, migrace stejného souboru, nezávislost pořadí, neplatné hodnoty, počítadlo, historie, reset, referenční režim), `Cargo` 96/96 (nové postavy dostanou seed 0, 1, 2…, barva a nástup/výstup vzhled nemění) a `view` 1979/1979 (uložený look se dostane do modelu, reference režim včetně lodi, cache a přesnost dobarvení).
 
 ## Trojúhelníky a výšky
 
@@ -210,12 +210,26 @@ Postavy se podle rozhodnutí z CA II vzhledem s ročním obdobím nemění; sní
 
 ## Testy
 
-- `tests/run.ps1 -Profile Full`: **7078 kontrol, 0 selhaných sad, 86,9 s**.
-- `tests/run.ps1 -Suite view`: **1962 kontrol, 0 selhání, ~20 s**.
-- `tests/run.ps1 -Suite Saving`: **433 kontrol, 0 selhání, 18,1 s**.
-- `tests/run.ps1 -Suite Cargo`: **96 kontrol, 0 selhání, 3,3 s**.
-- `tests/run.ps1 -Suite station_placement`: **46 kontrol, 0 selhání, 3,3 s**.
-- Golden look 0: stávající test C prošel beze změny čísel. Nové kontroly: rozpočty všech 18 looků ve všech LOD s/bez čepice; jedna plocha a vertex materiál; chodidla na zemi; výška ≤ 0,585 m bez čepice; přesná barva oblečení na hrudi; stabilita výšky a obrysu napříč LOD; shoda dobarveného meshe s plnou stavbou pro 18 looků × 6 barev (5 paletových + jedna mimo paletu) × 3 LOD × 2 stavy čepice – pozice a indexy přesně, barvy ≤ 1/255, look 0 přesně 0; sdílení tvarů mezi barvami a odlišnost variant; nezávislost variant (postavení další barvy nezmění první mesh); počet tvarů vs variant; LRU strop a uvolnění při změně generace světa; přepnutí Vánoc se dočká všech tří cap tvarů; reference režim mapuje i pasažéra v autě a na loďce na look 0; `still_person` s lookem > 0; `look_for_seed_v1` se zmrazenými vektory; normalizace; 2D kresba všech looků.
+- `tests/run.ps1 -Profile Full`: **7128 kontrol, 0 selhaných sad, 90,1 s**.
+- `tests/run.ps1 -Suite view`: **1979 kontrol, 0 selhání, ~22 s**.
+- `tests/run.ps1 -Suite Saving`: **459 kontrol, 0 selhání, 20,3 s**.
+- `tests/run.ps1 -Suite Cargo`: **97 kontrol, 0 selhání, ~7 s**.
+- `tests/run.ps1 -Suite station_placement`: **47 kontrol, 0 selhání, 3,5 s**.
+- `tests/run.ps1 -Suite play_traffic`: **1050 kontrol, 0 selhání, 41,8 s**.
+- Golden look 0: stávající test C prošel beze změny čísel. Nové kontroly: rozpočty všech 18 looků ve všech LOD s/bez čepice; jedna plocha a vertex materiál; chodidla na zemi; výška ≤ 0,585 m bez čepice; přesná barva oblečení na hrudi; stabilita výšky a obrysu napříč LOD; shoda dobarveného meshe s plnou stavbou pro 18 looků × 6 barev (5 paletových + jedna mimo paletu) × 3 LOD × 2 stavy čepice – pozice a indexy přesně, barvy ≤ 1/255, look 0 přesně 0; sdílení tvarů mezi barvami a odlišnost variant; nezávislost variant (postavení další barvy nezmění první mesh); počet tvarů vs variant; LRU strop, pořadí, evikce a živý mesh; uvolnění při změně generace světa; přepnutí Vánoc se dočká všech tří cap tvarů; `character_christmas` a `_head`; reference režim mapuje i pasažéra v autě a na loďce na look 0; still_person; `look_for_seed_v1`; normalizace; 2D kresba.
+
+## Review a opravy (2026-12-08)
+
+Nezávislé review Gemini Neon High nad `7c3c25b` potvrdilo několik okrajových cest. Opravené nálezy:
+
+- **Čísla z JSON:** `saved_look`, `restored_counter` i `_whole_number` kontrolují meze a celočíselnost ve `float` **před** `int()`; `1e20`, `1e300`, `null`, `{}`, `[]`, `"5"`, `2.5` a `true` vrací look 0 nebo bezpečný počet cargo. `migrate_look_v1` používá stejně bezpečné škálování barev a pozic, takže nečíselná nebo nekonečná hodnota nespadne.
+- **Vánoce v `_head`:** postava má na uzlu `character_christmas`; `_head` ho předává do `mesh()`, takže LOD přepnutí nikdy nepostaví jiný čepicový stav, než jaký je na obrazovce. Při výměně stylu v `_sync_payloads` se zachová `lod_level` starého uzlu, takže postava nepropadne na LOD 2 na 250 ms.
+- **Reset a generace:** `ensure_built` i `needs_build` porovnávají `WorldState.generation`; `rebuild` při změně generace uvolní cache a vyčistí `payloads`, `_payload_looks`, `_payload_styles`, `_payload_owners` a `_payload_keys`. `WorldStore.restore` generaci zvyšuje – je to bezpečné, protože restore je vždy náhrada celého světa, ne běžná editace; testy tím pokrývají import i reset.
+- **Výběr postav:** `CabPicker.ToyButton` kreslí skutečný `look` (přes `display_look`) a vánoční stav; náhled pokládání ukazuje `look_for_seed_v1(world.look_counter)` bez posunu počítadla.
+- **Alokace:** připravenost tvarů drží bitová maska (`look * 3 + lod`) v `_ready_masks`, takže zahřátý `prepare_person_shapes` nealokuje tři pole na osobu a snímek. LRU při limitu ≤ 0 vrací mesh bez uložení, pořadí má korektní inicializaci a `release_world_cache` nuluje hodiny. Klíč varianty se kvantizuje přes `to_html()`, takže šum z JSON nezakládá duplicitní varianty.
+- **Drobnosti:** ne-osoba při `apply_cargo` dostane `look = 0`; komentář u `look_counter` už neříká, že Zpět nemůže vrátit vzhled odvolané postavy; 2D `_box` sdílí `StyleBoxFlat` přes cache a pro radius 0 kreslí `draw_rect` (look 0 se nemění, protože jeho rámečky mají radius > 0).
+
+**Dopad na výkon:** za tepla už `prepare_person_shapes` nealokuje `3 × počet osob` polí klíčů na snímek (při 47 lidech dřív 141 polí na `sync`), pouze čte bitovou masku. 2D portrét už nealokuje 7–11 `StyleBoxFlat` na každé kreslení chodící postavy; první kreslení je naplní do statické cache. Draw calls, shadery ani počet meshů na postavu se nemění.
 
 ## Otevřené body a co čeká na schválení
 

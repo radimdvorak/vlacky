@@ -39,10 +39,18 @@ static func assign_new(world, item) -> void:
 
 
 ## A saved value is trusted only as a whole integer inside the catalogue; any other
-## value becomes look 0, so a damaged save never rejects the whole world.
+## value becomes look 0, so a damaged save never rejects the whole world. The range
+## is checked in float before the int conversion: JSON numbers are floats and a huge
+## 1e20 would otherwise overflow differently on x86 and ARM.
 static func saved_look(value) -> int:
-	if (value is int or value is float) and is_finite(float(value)) and float(value) == floorf(float(value)):
-		return Looks.normalize(int(value))
+	match typeof(value):
+		TYPE_INT:
+			var whole: int = value
+			return whole if whole >= 0 and whole < Looks.count() else 0
+		TYPE_FLOAT:
+			var number: float = value
+			if is_finite(number) and number == floorf(number) and number >= 0.0 and number < float(Looks.count()):
+				return int(number)
 	return 0
 
 
@@ -57,9 +65,19 @@ static func restored_look(record: Dictionary, cargo_index: int) -> int:
 ## number of cargo records, so new figures do not repeat the first seed run.
 static func restored_counter(data: Dictionary) -> int:
 	var value = data.get("look_counter")
-	if (value is int or value is float) and is_finite(float(value)) and float(value) == floorf(float(value)) and value >= 0:
-		return clampi(int(value), 0, 0x7fffffff)
-	return data.get("cargo", []).size()
+	var number: float
+	match typeof(value):
+		TYPE_INT: number = float(value)
+		TYPE_FLOAT: number = value
+		_: return _cargo_count(data)
+	if not is_finite(number) or number != floorf(number) or number < 0.0 or number > 2147483647.0:
+		return _cargo_count(data)
+	return int(number)
+
+
+static func _cargo_count(data: Dictionary) -> int:
+	var cargo = data.get("cargo")
+	return cargo.size() if cargo is Array else 0
 
 
 ## Version 1 of the old-world migration. The seed is built from the saved record
@@ -76,13 +94,13 @@ static func migrate_look_v1(record: Dictionary, cargo_index: int) -> int:
 	var tint = record.get("color")
 	if tint is Array and tint.size() == 4:
 		for component in tint:
-			seed_value = _mix(seed_value, roundi(float(component) * 255.0))
+			seed_value = _mix(seed_value, _scaled_number(component, 255.0))
 	else:
 		seed_value = _mix(seed_value, -1)
 	var position = record.get("position")
 	if position is Array and position.size() == 2:
-		seed_value = _mix(seed_value, roundi(float(position[0]) * 16.0))
-		seed_value = _mix(seed_value, roundi(float(position[1]) * 16.0))
+		seed_value = _mix(seed_value, _scaled_number(position[0], 16.0))
+		seed_value = _mix(seed_value, _scaled_number(position[1], 16.0))
 	else:
 		seed_value = _mix(seed_value, -1)
 		seed_value = _mix(seed_value, -1)
@@ -109,7 +127,23 @@ static func _mix(seed_value: int, value: int) -> int:
 	return h
 
 
+## A saved numeric component scaled to an integer seed part. Non-numeric, non-finite
+## and absurd values fall back to -1 instead of overflowing `int()`.
+static func _scaled_number(value, scale: float) -> int:
+	match typeof(value):
+		TYPE_INT, TYPE_FLOAT:
+			var number := float(value) * scale
+			if is_finite(number):
+				return clampi(roundi(clampf(number, -2000000000.0, 2000000000.0)), -0x7fffffff, 0x7fffffff)
+	return -1
+
+
 static func _whole_number(value, fallback: int) -> int:
-	if value is int: return value
-	if value is float and is_finite(value): return int(value)
+	match typeof(value):
+		TYPE_INT:
+			return clampi(value, -0x7fffffff, 0x7fffffff)
+		TYPE_FLOAT:
+			var number: float = value
+			if is_finite(number) and number >= -2147483647.0 and number <= 2147483647.0:
+				return int(number)
 	return fallback
