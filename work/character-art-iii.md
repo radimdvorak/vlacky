@@ -239,6 +239,7 @@ Nezávislé review Gemini Neon High nad `7c3c25b` potvrdilo několik okrajových
 4. **Lavička a hřiště:** renderovány nejsou (volitelné); kotvy se nemění.
 5. **LOD 2 obličej:** nemá oči ani ústa (zděděné z C), takže zblízka vypadá jako hladká hlava; ve vzdálenosti je to záměr. Pokud bude vadit, je to samostatné rozhodnutí o rozpočtu LOD 2.
 6. **2D náhled:** je záměrně jednoduchý; detaily jako knírek a brýle jsou jen náznak. Případný plný redesign 2D není součástí.
+7. **Synchronní stavba mimo rozpočet (pre-existing, neopraveno):** `ModelLOD.character()` (`scripts/view3d/model_lod.gd`, smyčka `for lod in 3: mesh(...)`) staví pro novou postavu chybějící tvar a barevné varianty všech tří LOD synchronně, mimo 2,5ms dávkování `prepare_person_shapes`. Volá se z `_sync_payloads` (`scripts/view3d/world_view.gd`, větev `model_lod.character(...)` při vzniku payloadu). Nový look nebo nová barva za běhu tak může stát jeden delší snímek (tvar všech LOD 5,1–6,7 ms na PC). Zjištěno review revize `1322a92`; oprava je samostatný úkol.
 
 ## Galaxy Tab A7
 
