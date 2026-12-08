@@ -208,6 +208,10 @@ func spawn(snapshot: Dictionary, keep_fixed := false):
 	experiment.initial_snapshot = snapshot
 	experiment.probe_crop_batches = landscape_cost_cases
 	root.add_child(experiment)
+	# The 3D world renders into its own SubViewport; the diagnostic scale applies there.
+	if experiment.viewport_3d:
+		experiment.viewport_3d.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		experiment.viewport_3d.scaling_3d_scale = render_scale
 	_spawn_worst_ms = 0.0
 	var spawn_tick := Time.get_ticks_usec()
 	for i in 90:
@@ -278,8 +282,6 @@ func run() -> Dictionary:
 
 
 func _run_inner() -> Dictionary:
-	root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-	root.scaling_3d_scale = render_scale
 	var gameplay_cases := profile_label.begins_with("gameplay")
 	var boat_cases := profile_label == "gameplay_boats"
 	var hitch_cases := profile_label == "gameplay_hitch"
@@ -1313,7 +1315,7 @@ func _run_inner() -> Dictionary:
 			# and Android alike (one short log line; the samples stay on PC only).
 			var census := _person_mesh_stats(experiment.view)
 			var model_lod = experiment.view.model_lod
-			var line := {"mode": case[0], "variant": PersonLookAssign.variant(), "render_scale": root.scaling_3d_scale, "p50_ms": times[times.size() / 2],
+			var line := {"mode": case[0], "variant": PersonLookAssign.variant(), "render_scale": experiment.viewport_3d.scaling_3d_scale if experiment.viewport_3d else 1.0, "render_size": [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y] if experiment.viewport_3d else [0, 0], "p50_ms": times[times.size() / 2],
 				"lod_changes": model_lod.changes - lod_changes_start, "people": census.people, "people_by_lod": census.people_by_lod,
 				"unique_meshes": census.unique_meshes, "unique_by_lod": census.unique_by_lod, "unique_buffers": census.unique_buffers,
 				"unique_bytes": census.unique_total_bytes, "instance_bytes": census.instance_total_bytes,
