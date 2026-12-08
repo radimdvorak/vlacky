@@ -1,0 +1,87 @@
+{
+  "study": "character-art-ii",
+  "round": 2,
+  "date": "2026-12-07",
+  "base_revision": "1d22f8d",
+  "branch": "experiment/character-art-ii",
+  "engine": "Godot 4.7.2 stable",
+  "renderer": "Compatibility (OpenGL), PC NVIDIA GeForce RTX 4060 Laptop, 960x720, MSAA 2x",
+  "source": "tools/character_art_capture.gd (--measure for the templates, window run for the scene)",
+  "budgets": {
+    "lod0": 2500,
+    "lod1": 500,
+    "lod2": 100
+  },
+  "triangles": {
+    "O": {
+      "lod0": {"plain": 1944, "cap": 2208},
+      "lod1": {"plain": 376, "cap": 520},
+      "lod2": {"plain": 60, "cap": 60}
+    },
+    "A": {
+      "lod0": {"plain": 1956, "cap": 2100},
+      "lod1": {"plain": 352, "cap": 424},
+      "lod2": {"plain": 72, "cap": 95}
+    },
+    "B": {
+      "lod0": {"plain": 2192, "cap": 2300},
+      "lod1": {"plain": 400, "cap": 460},
+      "lod2": {"plain": 72, "cap": 95}
+    },
+    "C": {
+      "lod0": {"plain": 2204, "cap": 2312},
+      "lod1": {"plain": 400, "cap": 460},
+      "lod2": {"plain": 72, "cap": 95}
+    }
+  },
+  "aabb_size": {
+    "O": {
+      "lod0": [0.2479, 0.5540, 0.3482],
+      "lod1": [0.2276, 0.5540, 0.3400],
+      "lod2": [0.2000, 0.5500, 0.2400]
+    },
+    "A": {
+      "lod0": [0.2489, 0.5590, 0.3512],
+      "lod1": [0.2249, 0.5590, 0.3511],
+      "lod2": [0.2280, 0.5500, 0.2338]
+    },
+    "B": {
+      "lod0": [0.2303, 0.5659, 0.3344],
+      "lod1": [0.2141, 0.5659, 0.3324],
+      "lod2": [0.2134, 0.5500, 0.2338]
+    },
+    "C": {
+      "lod0": [0.2303, 0.5659, 0.3344],
+      "lod1": [0.2141, 0.5659, 0.3324],
+      "lod2": [0.2134, 0.5500, 0.2338]
+    }
+  },
+  "scene": {
+    "content": "station platform with six passengers, three wagons with passengers, three people on the footpath, one observer, a road with a bus and a car (two passengers each); the pond and the boat are hidden in this frame; simulation paused, model LOD on",
+    "draw_calls": {"O": 181, "A": 181, "B": 181, "C": 181},
+    "primitives_in_frame": {"O": 63921, "A": 63825, "B": 67137, "C": 67281},
+    "monitor": [
+      "Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME",
+      "Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME"
+    ]
+  },
+  "figure_eye": {
+    "eye_height": 0.46,
+    "own_model_layers": 2,
+    "camera_cull_mask": 1,
+    "own_model_hidden": true
+  },
+  "view_suite_seconds": {
+    "1d22f8d": {"checks": 1142, "seconds": 29.50},
+    "ad9aee3": {"checks": 1249, "seconds": 26.49},
+    "round_2": {"checks": 1261, "seconds": 24.68}
+  },
+  "notes": [
+    "Round 2 replaces the round 1 geometry of A, B and C; all three meet every triangle budget with the Christmas cap.",
+    "Every style keeps one merged surface and the shared vertex material. Draw calls are identical across styles; primitive totals differ only by the character geometry.",
+    "The scene now also holds a road with a bus and a car, so its draw calls (181) are not comparable with round 1 (178).",
+    "O is the unchanged reference; its LOD 1 with the Christmas cap (520) is a pre-existing value above the 500 budget for the new variants.",
+    "View suite durations are single runs on the same PC; the differences are within run-to-run noise.",
+    "No tablet or phone measurement was made in this study."
+  ]
+}

@@ -1,82 +1,38 @@
 extends RefCounted
 ## Small toy passengers. All LODs share the same feet, facing (+X) and dimensions.
+const PersonModel := preload("res://scripts/view3d/person_model.gd")
 var view
 var _segments := 12
 var _rings := 6
 
 
-## `christmas` gives a person a red cap with a white pom-pom (LOD 0 and 1; they merge into the same mesh).
+## `christmas` gives a person a red cap with a white pom-pom at every LOD (`person_model.gd`).
+## All parts merge into the same mesh.
 func build(renderer, kind: String, color: Color, lod: int, christmas := false) -> Node3D:
 	view = renderer
 	_segments = [12, 8, 6][lod]
 	_rings = [6, 4, 2][lod]
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
-	if kind == "person": _person(model, color, lod, christmas)
+	if kind == "person": PersonModel.new().build(self, model, color, lod, christmas)
 	elif kind == "snowman": _snowman(model, lod)
 	else: _rabbit(model, lod)
 	return model
 
 
-func _round(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
+func _round(parent: Node3D, at: Vector3, size: Vector3, color: Color, segments := -1, rings := -1) -> MeshInstance3D:
 	var part := MeshInstance3D.new()
 	var mesh := SphereMesh.new()
 	mesh.radius = 0.5
 	mesh.height = 1.0
-	mesh.radial_segments = _segments
-	mesh.rings = _rings
+	mesh.radial_segments = segments if segments > 0 else _segments
+	mesh.rings = rings if rings > 0 else _rings
 	part.mesh = mesh
 	part.position = at
 	part.scale = size
 	part.material_override = view.material(color, true)
 	parent.add_child(part)
 	return part
-
-
-func _person(model: Node3D, color: Color, lod: int, christmas := false) -> void:
-	var skin := Color("efc695")
-	var shoes := Color("626d70")
-	if lod < 2:
-		for z in [-0.065, 0.065]:
-			_round(model, Vector3(0.02, 0.055, z), Vector3(0.14, 0.11, 0.08), shoes)
-		_round(model, Vector3(0, 0.25, 0), Vector3(0.215, 0.28, 0.24), color)
-		for z in [-0.14, 0.14]:
-			if lod == 0:
-				_round(model, Vector3(0, 0.26, z), Vector3(0.065, 0.20, 0.07), color)
-				_round(model, Vector3(0.005, 0.17, z), Vector3(0.06, 0.06, 0.06), skin)
-			else: view.box(model, Vector3(0.06, 0.20, 0.06), Vector3(0, 0.25, z), color)
-	else:
-		view.box(model, Vector3(0.15, 0.10, 0.19), Vector3(0.015, 0.05, 0), shoes)
-		view.box(model, Vector3(0.20, 0.27, 0.24), Vector3(0, 0.25, 0), color)
-	_round(model, Vector3(0, 0.43, 0), Vector3(0.235, 0.24, 0.225), skin)
-	if lod < 2:
-		_hair(model, lod)
-		if christmas: _cap(model)
-	if lod == 0:
-		_round(model, Vector3(0.115, 0.425, 0), Vector3(0.035, 0.04, 0.035), skin)
-		for z in [-0.045, 0.045]:
-			_round(model, Vector3(0.107, 0.455, z), Vector3.ONE * 0.019, Color("39494d"))
-
-
-func _hair(model: Node3D, lod: int) -> void:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rows := 4 if lod == 0 else 2
-	var radius := Vector3(0.120, 0.124, 0.116)
-	for row in rows:
-		for segment in _segments:
-			for corner in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 0), Vector2i(1, 1), Vector2i(0, 1)]:
-				var angle: float = TAU * (segment + corner.x) / _segments
-				# Higher at the forehead, lower at the back: a fitted hairline.
-				var end := lerpf(1.25, 0.9, (cos(angle) + 1.0) * 0.5)
-				var theta: float = end * (row + corner.y) / rows
-				var normal := Vector3(cos(angle) * sin(theta), cos(theta), sin(angle) * sin(theta))
-				surface.set_normal((normal / radius).normalized())
-				surface.add_vertex(Vector3(-0.002, 0.43, 0) + normal * radius)
-	var part := MeshInstance3D.new()
-	part.mesh = surface.commit()
-	part.material_override = view.material(Color("715443"))
-	model.add_child(part)
 
 
 ## Sněhošlápek: two short legs on the ground (the same feet as a person), a round snow body and head
@@ -133,19 +89,22 @@ func _rabbit(model: Node3D, lod: int) -> void:
 
 ## The Christmas cap: a white band round the head, a soft red cone above it that leans back, and a
 ## white pom-pom on the tip. The same parts at LOD 0 and 1 (the segments follow the LOD), merged later.
-func _cap(model: Node3D) -> void:
-	# A white band round the head, a soft red cone above it that leans back, and a white pom-pom on the tip.
-	var band := SurfaceTool.new()
-	band.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_frustum(band, Vector3(-0.002, 0.49, 0), Vector2(0.127, 0.123), Vector3(-0.002, 0.535, 0), Vector2(0.127, 0.123))
-	_add_part(model, band, Color.WHITE)
+## The band centre and radii come from the head; `pom_segments` and `pom_rings` keep the pom-pom cheap.
+func _cap(model: Node3D, band: Vector3, band_radius: Vector2, pom_segments := -1, pom_rings := -1) -> void:
+	# The cone scales with the head from the proportions of a 0.127 x 0.123 band.
+	var sx := band_radius.x / 0.127
+	var sz := band_radius.y / 0.123
+	var ring := SurfaceTool.new()
+	ring.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_frustum(ring, band, band_radius, band + Vector3(0, 0.045, 0), band_radius)
+	_add_part(model, ring, Color.WHITE)
 	# Three short segments; each one moves back and narrows, so the cone bends backwards like a soft cap.
-	var rings := [[Vector3(-0.002, 0.53, 0), Vector2(0.122, 0.118)], [Vector3(-0.02, 0.575, 0), Vector2(0.1, 0.097)], [Vector3(-0.045, 0.615, 0), Vector2(0.065, 0.062)], [Vector3(-0.07, 0.645, 0), Vector2(0.025, 0.024)]]
+	var rings := [[band + Vector3(0, 0.04, 0), Vector2(0.122 * sx, 0.118 * sz)], [band + Vector3(-0.018, 0.085, 0), Vector2(0.1 * sx, 0.097 * sz)], [band + Vector3(-0.043, 0.125, 0), Vector2(0.065 * sx, 0.062 * sz)], [band + Vector3(-0.068, 0.155, 0), Vector2(0.025 * sx, 0.024 * sz)]]
 	var cone := SurfaceTool.new()
 	cone.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in rings.size() - 1: _frustum(cone, rings[i][0], rings[i][1], rings[i + 1][0], rings[i + 1][1])
 	_add_part(model, cone, Color("c8322b"))
-	_round(model, Vector3(-0.07, 0.655, 0), Vector3.ONE * 0.085, Color.WHITE)
+	_round(model, band + Vector3(-0.068, 0.165, 0), Vector3(0.085 * sx, 0.085, 0.085 * sz), Color.WHITE, pom_segments, pom_rings)
 
 
 ## A tapered tube of this LOD's segments between two elliptic rings (bottom and top), facing outwards.

@@ -193,6 +193,17 @@ func character(kind: String, color: Color) -> Node3D:
 	return model
 
 
+## A person without camera LOD (`model_lod_enabled = false`): the shared LOD 0 template
+## (one mesh and one material per clothes colour) that never switches level.
+func still_person(color: Color) -> Node3D:
+	var model := Node3D.new()
+	view.payload_root.add_child(model)
+	var part := MeshInstance3D.new()
+	model.add_child(part)
+	_set_mesh(part, "person", color, 0)
+	return model
+
+
 func vehicle(kind: String, color: Color) -> Node3D:
 	for lod in 3: mesh(kind, color, lod)
 	var model := Node3D.new()
@@ -607,6 +618,8 @@ func _head(logical_height: float, pixel_scale := -1.0) -> void:
 	for model in view.payloads.values():
 		if not model.has_meta("character_kind"): continue
 		var kind: String = model.get_meta("character_kind")
+		# A person is really ~0.58 m tall; 0.56 is a deliberately conservative nominal height
+		# (the one the devices were measured with), so the level switches a little earlier.
 		var height := 0.56 if kind == "person" else (0.64 if kind == "snowman" else 0.68)
 		var extent: float = height * absf(model.global_basis.get_scale().y)
 		var previous: int = model.get_meta("lod_level")

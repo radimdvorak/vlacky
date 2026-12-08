@@ -117,7 +117,11 @@ func _run() -> void:
 				for item in actors:
 					var model: Node3D = view.payloads[item.get_instance_id()]
 					var part: MeshInstance3D = model.get_child(0)
-					if lod < 0:
+					if lod < 0 and item.character_kind == "person":
+						# The original person O exists only in history (experiment/character-art-ii, 1b6056f);
+						# its "legacy" frame shows the LOD 0 model as a reference.
+						view.model_lod._set_mesh(part, "person", item.person_color, 0)
+					elif lod < 0:
 						var style: String = item.character_kind + item.person_color.to_html()
 						if not legacy.has(style):
 							var pose := Main.WorldState.PayloadPose.new()
@@ -147,7 +151,7 @@ func _run() -> void:
 		root.get_texture().get_image().save_png(destination.path_join(season + "-map.png"))
 		container.show()
 	var report := FileAccess.open(destination.path_join("characters.json"), FileAccess.WRITE)
-	report.store_string(JSON.stringify({"records": records, "method": "One frozen world; same cameras for old model and three fixed LODs; original game passengers and cargo owners; no textures or extra passes"}, "\t"))
+	report.store_string(JSON.stringify({"records": records, "method": "One frozen world; same cameras for old model and three fixed LODs; original game passengers and cargo owners; no textures or extra passes", "legacy_person": "LOD 0 reference; the original person O exists only in history (1b6056f)"}, "\t"))
 	report.close()
 	print("Character captures passed: ", records.size(), " images plus four seasonal maps")
 	view.queue_free()

@@ -1,0 +1,3053 @@
+[
+ {
+  "run": "run1_stress_C_gameplay",
+  "fixture": "stress",
+  "profile": "gameplay",
+  "character_style": 3,
+  "device": "Samsung Galaxy Tab A7 (SM-T500)",
+  "device_serial": "R9TR30LB53J",
+  "source_commit": "0ef71a636711d8c26960c328bc055798dd7de0d8",
+  "apk_sha256": "1f38fdd58fc9dfb3f9074c452b4cd910d45cfba60b04bb8992419d524a81bbaf",
+  "keep_installed": true,
+  "apk_reused": false,
+  "conditions": {
+   "measure_seconds_per_case": 18,
+   "clock": "realtime",
+   "vsync": 1,
+   "warmup": 60,
+   "battery": "level 91 %, 28.0 C, AC powered (read by adb dumpsys battery between the C and O runs)",
+   "note": "Check after refining person C (pocket, head lifted 14 mm, neck, no-LOD path). C ran first right after a fresh install; O reused the same APK (-ReuseInstalled). Compare with the O/C/C/O spread in character-art-ii-tab-a7-2026-12-08.json."
+  },
+  "windows": [
+   {
+    "frames": 165,
+    "from": 0,
+    "level": 0,
+    "max_ms": 59.357,
+    "mean_ms": 30.18,
+    "mode": "map",
+    "p95_ms": 39.532,
+    "to": 5,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 158,
+    "from": 5,
+    "level": 0,
+    "max_ms": 51.15,
+    "mean_ms": 31.74,
+    "mode": "map",
+    "p95_ms": 40.341,
+    "to": 10,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 194,
+    "from": 10,
+    "level": 0,
+    "max_ms": 37.938,
+    "mean_ms": 25.7,
+    "mode": "map",
+    "p95_ms": 33.94,
+    "to": 15,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 118,
+    "from": 15,
+    "level": 0,
+    "max_ms": 47.313,
+    "mean_ms": 25.68,
+    "mode": "map",
+    "p95_ms": 34.076,
+    "to": 20,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 122,
+    "from": 0,
+    "level": 1,
+    "max_ms": 89.963,
+    "mean_ms": 40.67,
+    "mode": "parking",
+    "p95_ms": 51.153,
+    "to": 5,
+    "viewport_3d": [
+     1088,
+     653
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 134,
+    "from": 5,
+    "level": 2,
+    "max_ms": 48.227,
+    "mean_ms": 37.48,
+    "mode": "parking",
+    "p95_ms": 43.958,
+    "to": 10,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 161,
+    "from": 10,
+    "level": 2,
+    "max_ms": 39.568,
+    "mean_ms": 31.06,
+    "mode": "parking",
+    "p95_ms": 34.805,
+    "to": 15,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 98,
+    "from": 15,
+    "level": 2,
+    "max_ms": 46.366,
+    "mean_ms": 31.06,
+    "mode": "parking",
+    "p95_ms": 35.508,
+    "to": 20,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 123,
+    "from": 0,
+    "level": 1,
+    "max_ms": 60.527,
+    "mean_ms": 40.52,
+    "mode": "depot",
+    "p95_ms": 50.05,
+    "to": 5,
+    "viewport_3d": [
+     1088,
+     653
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 132,
+    "from": 5,
+    "level": 2,
+    "max_ms": 47.041,
+    "mean_ms": 37.89,
+    "mode": "depot",
+    "p95_ms": 43.846,
+    "to": 10,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 159,
+    "from": 10,
+    "level": 2,
+    "max_ms": 40.967,
+    "mean_ms": 31.46,
+    "mode": "depot",
+    "p95_ms": 34.829,
+    "to": 15,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 95,
+    "from": 15,
+    "level": 2,
+    "max_ms": 68.241,
+    "mean_ms": 32.01,
+    "mode": "depot",
+    "p95_ms": 37.432,
+    "to": 20,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 120,
+    "from": 0,
+    "level": 1,
+    "max_ms": 70.788,
+    "mean_ms": 41.57,
+    "mode": "near",
+    "p95_ms": 52.663,
+    "to": 5,
+    "viewport_3d": [
+     1088,
+     653
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 129,
+    "from": 5,
+    "level": 2,
+    "max_ms": 48.312,
+    "mean_ms": 38.72,
+    "mode": "near",
+    "p95_ms": 43.996,
+    "to": 10,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 155,
+    "from": 10,
+    "level": 2,
+    "max_ms": 40.739,
+    "mean_ms": 32.22,
+    "mode": "near",
+    "p95_ms": 36.04,
+    "to": 15,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 94,
+    "from": 15,
+    "level": 2,
+    "max_ms": 48.631,
+    "mean_ms": 32.35,
+    "mode": "near",
+    "p95_ms": 35.806,
+    "to": 20,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 117,
+    "from": 0,
+    "level": 1,
+    "max_ms": 90.986,
+    "mean_ms": 42.46,
+    "mode": "cab",
+    "p95_ms": 54.604,
+    "to": 5,
+    "viewport_3d": [
+     1360,
+     816
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 131,
+    "from": 5,
+    "level": 2,
+    "max_ms": 48.163,
+    "mean_ms": 38.36,
+    "mode": "cab",
+    "p95_ms": 44.479,
+    "to": 10,
+    "viewport_3d": [
+     1120,
+     672
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 152,
+    "from": 10,
+    "level": 2,
+    "max_ms": 39.958,
+    "mean_ms": 32.87,
+    "mode": "cab",
+    "p95_ms": 36.57,
+    "to": 15,
+    "viewport_3d": [
+     1120,
+     672
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 92,
+    "from": 15,
+    "level": 2,
+    "max_ms": 49.699,
+    "mean_ms": 32.76,
+    "mode": "cab",
+    "p95_ms": 37.612,
+    "to": 20,
+    "viewport_3d": [
+     1120,
+     672
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 105,
+    "from": 0,
+    "level": 0,
+    "max_ms": 74.324,
+    "mean_ms": 47.36,
+    "mode": "driver",
+    "p95_ms": 59.612,
+    "to": 5,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 130,
+    "from": 5,
+    "level": 1,
+    "max_ms": 49.507,
+    "mean_ms": 38.61,
+    "mode": "driver",
+    "p95_ms": 45.185,
+    "to": 10,
+    "viewport_3d": [
+     1088,
+     653
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 152,
+    "from": 10,
+    "level": 2,
+    "max_ms": 43.201,
+    "mean_ms": 32.82,
+    "mode": "driver",
+    "p95_ms": 37.636,
+    "to": 15,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 95,
+    "from": 15,
+    "level": 2,
+    "max_ms": 48.286,
+    "mean_ms": 32.1,
+    "mode": "driver",
+    "p95_ms": 37.408,
+    "to": 20,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 114,
+    "from": 0,
+    "level": 1,
+    "max_ms": 75.516,
+    "mean_ms": 43.78,
+    "mode": "driver_fog",
+    "p95_ms": 54.24,
+    "to": 5,
+    "viewport_3d": [
+     925,
+     555
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 125,
+    "from": 5,
+    "level": 2,
+    "max_ms": 49.43,
+    "mean_ms": 39.86,
+    "mode": "driver_fog",
+    "p95_ms": 45.996,
+    "to": 10,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 151,
+    "from": 10,
+    "level": 2,
+    "max_ms": 45.87,
+    "mean_ms": 33.11,
+    "mode": "driver_fog",
+    "p95_ms": 37.194,
+    "to": 15,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 145,
+    "from": 15,
+    "level": 2,
+    "max_ms": 53.205,
+    "mean_ms": 34.49,
+    "mode": "driver_fog",
+    "p95_ms": 41.326,
+    "to": 20,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 139,
+    "from": 20,
+    "level": 2,
+    "max_ms": 46.12,
+    "mean_ms": 36.07,
+    "mode": "driver_fog",
+    "p95_ms": 39.886,
+    "to": 25,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 132,
+    "from": 25,
+    "level": 2,
+    "max_ms": 44.055,
+    "mean_ms": 37.83,
+    "mode": "driver_fog",
+    "p95_ms": 41.338,
+    "to": 30,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 142,
+    "from": 30,
+    "level": 2,
+    "max_ms": 43.012,
+    "mean_ms": 35.27,
+    "mode": "driver_fog",
+    "p95_ms": 41.265,
+    "to": 35,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 150,
+    "from": 35,
+    "level": 2,
+    "max_ms": 41.503,
+    "mean_ms": 33.23,
+    "mode": "driver_fog",
+    "p95_ms": 37.691,
+    "to": 40,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 140,
+    "from": 40,
+    "level": 2,
+    "max_ms": 44.427,
+    "mean_ms": 35.76,
+    "mode": "driver_fog",
+    "p95_ms": 41.794,
+    "to": 45,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   }
+  ],
+  "cpu": [],
+  "hitches": [],
+  "results": [
+   {
+    "car_distance_world": 31898.3508608043,
+    "cars": 32,
+    "character_style": 3,
+    "clock": "realtime",
+    "draw_calls_mean": 521.667716535433,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 635,
+    "game_ui": true,
+    "guard": [
+     0,
+     0
+    ],
+    "lod_levels": [
+     0,
+     0,
+     395
+    ],
+    "max_ms": 59.357,
+    "mean_main_update_ms": 19.4543480314961,
+    "mean_ms": 28.3627291338583,
+    "mean_render_phase_ms": 7.19603779527558,
+    "measured_seconds": 18.010333,
+    "mode": "map",
+    "p95_ms": 37.557,
+    "p99_ms": 44.249,
+    "picture_colors": 76,
+    "primitives_mean": 103994.28503937,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": true,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2809.95464129932,
+    "trains": 5,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "warmup_max_ms": 1412.429,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 13.737,
+     "draw_wait_ms": 45.511,
+     "features_ms": 0.001,
+     "frame": 156,
+     "frame_ms": 59.357,
+     "guard_level": 0,
+     "main_update_ms": 35.726,
+     "render_phase_ms": 9.894,
+     "seconds": 3.675106,
+     "simulation_ms": 0.109,
+     "sync_camera_ms": 0.0,
+     "traffic_ms": 0.001,
+     "train_ms": 0.106,
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 31875.9523135107,
+    "cars": 32,
+    "character_style": 3,
+    "clock": "realtime",
+    "draw_calls_mean": 107.481553398058,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 515,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     23,
+     76,
+     419
+    ],
+    "max_ms": 89.963,
+    "mean_main_update_ms": 29.237586407767,
+    "mean_ms": 35.0079883495146,
+    "mean_render_phase_ms": 4.01601359223301,
+    "measured_seconds": 18.029114,
+    "mode": "parking",
+    "p95_ms": 43.778,
+    "p99_ms": 52.507,
+    "picture_colors": 124,
+    "primitives_mean": 120758.924271845,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": false,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2810.7946620211,
+    "trains": 5,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "warmup_max_ms": 1873.362,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 1.635,
+     "draw_wait_ms": 88.236,
+     "features_ms": 0.002,
+     "frame": 31,
+     "frame_ms": 89.963,
+     "guard_level": 0,
+     "main_update_ms": 39.554,
+     "render_phase_ms": 48.774,
+     "seconds": 1.012098,
+     "simulation_ms": 0.092,
+     "sync_camera_ms": 11.952,
+     "traffic_ms": 0.0,
+     "train_ms": 0.089,
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 31925.7861599326,
+    "cars": 32,
+    "character_style": 3,
+    "clock": "realtime",
+    "draw_calls_mean": 158.913555992141,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 509,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     4,
+     47,
+     474
+    ],
+    "max_ms": 68.241,
+    "mean_main_update_ms": 29.2874774066798,
+    "mean_ms": 35.4209115913556,
+    "mean_render_phase_ms": 4.42375245579568,
+    "measured_seconds": 18.029244,
+    "mode": "depot",
+    "p95_ms": 43.846,
+    "p99_ms": 52.233,
+    "picture_colors": 149,
+    "primitives_mean": 120964.860510806,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": false,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2814.65623003989,
+    "trains": 5,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "warmup_max_ms": 1773.537,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 2.079,
+     "draw_wait_ms": 66.043,
+     "features_ms": 0.002,
+     "frame": 471,
+     "frame_ms": 68.241,
+     "guard_level": 2,
+     "main_update_ms": 30.17,
+     "render_phase_ms": 35.992,
+     "seconds": 16.455094,
+     "simulation_ms": 0.119,
+     "sync_camera_ms": 10.248,
+     "traffic_ms": 0.001,
+     "train_ms": 0.115,
+     "viewport_3d": [
+      896,
+      538
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 31859.0209799223,
+    "cars": 32,
+    "character_style": 3,
+    "clock": "realtime",
+    "draw_calls_mean": 303.064257028112,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 498,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     0,
+     0,
+     519
+    ],
+    "max_ms": 70.788,
+    "mean_main_update_ms": 29.4234638554217,
+    "mean_ms": 36.1797550200803,
+    "mean_render_phase_ms": 5.07853413654618,
+    "measured_seconds": 18.017518,
+    "mode": "near",
+    "p95_ms": 44.425,
+    "p99_ms": 54.881,
+    "picture_colors": 154,
+    "primitives_mean": 166667.987951807,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": false,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2814.10830058157,
+    "trains": 5,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "warmup_max_ms": 1755.833,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 1.738,
+     "draw_wait_ms": 68.958,
+     "features_ms": 0.001,
+     "frame": 33,
+     "frame_ms": 70.788,
+     "guard_level": 0,
+     "main_update_ms": 38.858,
+     "render_phase_ms": 30.192,
+     "seconds": 0.957124,
+     "simulation_ms": 0.092,
+     "sync_camera_ms": 12.228,
+     "traffic_ms": 0.001,
+     "train_ms": 0.089,
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 31689.4639922474,
+    "cars": 32,
+    "character_style": 3,
+    "clock": "realtime",
+    "draw_calls_mean": 236.111788617886,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 492,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     0,
+     13,
+     505
+    ],
+    "max_ms": 90.986,
+    "mean_main_update_ms": 29.5599552845528,
+    "mean_ms": 36.591831300813,
+    "mean_render_phase_ms": 5.34463617886179,
+    "measured_seconds": 18.003181,
+    "mode": "cab",
+    "p95_ms": 46.213,
+    "p99_ms": 55.138,
+    "picture_colors": 103,
+    "primitives_mean": 154340.347560976,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": true,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2804.66189759225,
+    "trains": 5,
+    "viewport_3d": [
+     1120,
+     672
+    ],
+    "warmup_max_ms": 1663.136,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 1.706,
+     "draw_wait_ms": 89.185,
+     "features_ms": 0.002,
+     "frame": 89,
+     "frame_ms": 90.986,
+     "guard_level": 0,
+     "main_update_ms": 45.85,
+     "render_phase_ms": 43.43,
+     "seconds": 3.196469,
+     "simulation_ms": 0.095,
+     "sync_camera_ms": 11.672,
+     "traffic_ms": 0.001,
+     "train_ms": 0.092,
+     "viewport_3d": [
+      1600,
+      960
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 31468.9680790789,
+    "cars": 32,
+    "character_style": 3,
+    "clock": "realtime",
+    "draw_calls_mean": 240.761410788382,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 482,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     1,
+     41,
+     477
+    ],
+    "max_ms": 74.324,
+    "mean_main_update_ms": 30.3151576763485,
+    "mean_ms": 37.4078734439834,
+    "mean_render_phase_ms": 5.33665975103734,
+    "measured_seconds": 18.030595,
+    "mode": "driver",
+    "p95_ms": 52.021,
+    "p99_ms": 61.629,
+    "picture_colors": 104,
+    "primitives_mean": 156508.195020747,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": true,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2819.29999789968,
+    "trains": 5,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "warmup_max_ms": 1760.698,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 1.741,
+     "draw_wait_ms": 72.484,
+     "features_ms": 0.001,
+     "frame": 32,
+     "frame_ms": 74.324,
+     "guard_level": 0,
+     "main_update_ms": 39.678,
+     "render_phase_ms": 32.905,
+     "seconds": 0.975603,
+     "simulation_ms": 0.099,
+     "sync_camera_ms": 12.308,
+     "traffic_ms": 0.001,
+     "train_ms": 0.096,
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 75228.2397571988,
+    "cars": 32,
+    "character_style": 3,
+    "clock": "realtime",
+    "draw_calls_mean": 217.792574656981,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 1239,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     14,
+     23,
+     487
+    ],
+    "max_ms": 75.516,
+    "mean_main_update_ms": 29.8657917675545,
+    "mean_ms": 36.3352832929782,
+    "mean_render_phase_ms": 4.83679338175948,
+    "measured_seconds": 45.019416,
+    "mode": "driver_fog",
+    "p95_ms": 44.018,
+    "p99_ms": 50.454,
+    "picture_colors": 104,
+    "primitives_mean": 157242.711057304,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": true,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 11861.513856724,
+    "trains": 5,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "warmup_max_ms": 1775.367,
+    "weather": "fog",
+    "worst_frame": {
+     "before_step_ms": 1.706,
+     "draw_wait_ms": 73.711,
+     "features_ms": 0.002,
+     "frame": 31,
+     "frame_ms": 75.516,
+     "guard_level": 0,
+     "main_update_ms": 40.874,
+     "render_phase_ms": 32.936,
+     "seconds": 0.96596,
+     "simulation_ms": 0.099,
+     "sync_camera_ms": 13.353,
+     "traffic_ms": 0.001,
+     "train_ms": 0.095,
+     "viewport_3d": [
+      1088,
+      653
+     ],
+     "weather": "fog"
+    }
+   }
+  ],
+  "metadata": {
+   "cases": 7,
+   "character_style": 3,
+   "clock": "realtime",
+   "device": "Adreno (TM) 610",
+   "driver": "",
+   "fixture": "stress",
+   "fixture_stats": {
+    "gameplay": {
+     "car_passengers": 60,
+     "depots": 1,
+     "parked_cars": 2,
+     "parking_lots": 2
+    },
+    "houses": 12,
+    "landscape_cells": 744,
+    "roads": 4,
+    "shadow_compatibility": false,
+    "snapshot_sha256": "1313e748825fee72451719e535def42400c5ce5a59e9af88bd88deb3ed39e395",
+    "static_nodes": 338,
+    "trees": 699,
+    "world_size": [
+     2496,
+     1728
+    ]
+   },
+   "fps_cap": 0,
+   "measure_seconds": 18.0,
+   "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+   "method_revision": "shared-view-controller-v5",
+   "model": "SM-T500",
+   "os": "Android",
+   "profile": "gameplay",
+   "renderer": "gl_compatibility/OpenGL ES",
+   "viewport": [
+    1280.0,
+    768.0
+   ],
+   "vsync": 1,
+   "warmup": 60
+  }
+ },
+ {
+  "run": "run2_stress_O_gameplay",
+  "fixture": "stress",
+  "profile": "gameplay",
+  "character_style": 0,
+  "device": "Samsung Galaxy Tab A7 (SM-T500)",
+  "device_serial": "R9TR30LB53J",
+  "source_commit": "0ef71a636711d8c26960c328bc055798dd7de0d8",
+  "apk_sha256": "1f38fdd58fc9dfb3f9074c452b4cd910d45cfba60b04bb8992419d524a81bbaf",
+  "keep_installed": true,
+  "apk_reused": true,
+  "conditions": {
+   "measure_seconds_per_case": 18,
+   "clock": "realtime",
+   "vsync": 1,
+   "warmup": 60,
+   "battery": "level 91 %, 28.0 C, AC powered (read by adb dumpsys battery between the C and O runs)",
+   "note": "Check after refining person C (pocket, head lifted 14 mm, neck, no-LOD path). C ran first right after a fresh install; O reused the same APK (-ReuseInstalled). Compare with the O/C/C/O spread in character-art-ii-tab-a7-2026-12-08.json."
+  },
+  "windows": [
+   {
+    "frames": 168,
+    "from": 0,
+    "level": 0,
+    "max_ms": 44.355,
+    "mean_ms": 29.63,
+    "mode": "map",
+    "p95_ms": 34.224,
+    "to": 5,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 167,
+    "from": 5,
+    "level": 0,
+    "max_ms": 37.636,
+    "mean_ms": 30.04,
+    "mode": "map",
+    "p95_ms": 35.295,
+    "to": 10,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 194,
+    "from": 10,
+    "level": 0,
+    "max_ms": 38.069,
+    "mean_ms": 25.66,
+    "mode": "map",
+    "p95_ms": 34.565,
+    "to": 15,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 118,
+    "from": 15,
+    "level": 0,
+    "max_ms": 38.185,
+    "mean_ms": 25.65,
+    "mode": "map",
+    "p95_ms": 32.395,
+    "to": 20,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 124,
+    "from": 0,
+    "level": 1,
+    "max_ms": 72.274,
+    "mean_ms": 40.19,
+    "mode": "parking",
+    "p95_ms": 49.829,
+    "to": 5,
+    "viewport_3d": [
+     1088,
+     653
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 134,
+    "from": 5,
+    "level": 2,
+    "max_ms": 46.899,
+    "mean_ms": 37.36,
+    "mode": "parking",
+    "p95_ms": 43.114,
+    "to": 10,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 161,
+    "from": 10,
+    "level": 2,
+    "max_ms": 43.534,
+    "mean_ms": 31.05,
+    "mode": "parking",
+    "p95_ms": 34.582,
+    "to": 15,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 98,
+    "from": 15,
+    "level": 2,
+    "max_ms": 47.022,
+    "mean_ms": 31.05,
+    "mode": "parking",
+    "p95_ms": 35.755,
+    "to": 20,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 123,
+    "from": 0,
+    "level": 1,
+    "max_ms": 59.279,
+    "mean_ms": 40.39,
+    "mode": "depot",
+    "p95_ms": 49.378,
+    "to": 5,
+    "viewport_3d": [
+     1088,
+     653
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 137,
+    "from": 5,
+    "level": 2,
+    "max_ms": 48.118,
+    "mean_ms": 36.72,
+    "mode": "depot",
+    "p95_ms": 42.669,
+    "to": 10,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 158,
+    "from": 10,
+    "level": 2,
+    "max_ms": 40.909,
+    "mean_ms": 31.56,
+    "mode": "depot",
+    "p95_ms": 36.613,
+    "to": 15,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 95,
+    "from": 15,
+    "level": 2,
+    "max_ms": 58.659,
+    "mean_ms": 31.76,
+    "mode": "depot",
+    "p95_ms": 36.273,
+    "to": 20,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 121,
+    "from": 0,
+    "level": 1,
+    "max_ms": 70.967,
+    "mean_ms": 41.31,
+    "mode": "near",
+    "p95_ms": 50.582,
+    "to": 5,
+    "viewport_3d": [
+     1088,
+     653
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 128,
+    "from": 5,
+    "level": 2,
+    "max_ms": 48.134,
+    "mean_ms": 38.86,
+    "mode": "near",
+    "p95_ms": 43.657,
+    "to": 10,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 154,
+    "from": 10,
+    "level": 2,
+    "max_ms": 39.551,
+    "mean_ms": 32.51,
+    "mode": "near",
+    "p95_ms": 36.363,
+    "to": 15,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 94,
+    "from": 15,
+    "level": 2,
+    "max_ms": 48.29,
+    "mean_ms": 32.17,
+    "mode": "near",
+    "p95_ms": 35.501,
+    "to": 20,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 118,
+    "from": 0,
+    "level": 1,
+    "max_ms": 92.237,
+    "mean_ms": 42.18,
+    "mode": "cab",
+    "p95_ms": 55.204,
+    "to": 5,
+    "viewport_3d": [
+     1360,
+     816
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 127,
+    "from": 5,
+    "level": 2,
+    "max_ms": 48.146,
+    "mean_ms": 39.38,
+    "mode": "cab",
+    "p95_ms": 44.992,
+    "to": 10,
+    "viewport_3d": [
+     1120,
+     672
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 152,
+    "from": 10,
+    "level": 2,
+    "max_ms": 41.18,
+    "mean_ms": 32.86,
+    "mode": "cab",
+    "p95_ms": 36.394,
+    "to": 15,
+    "viewport_3d": [
+     1120,
+     672
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 92,
+    "from": 15,
+    "level": 2,
+    "max_ms": 49.764,
+    "mean_ms": 32.92,
+    "mode": "cab",
+    "p95_ms": 37.675,
+    "to": 20,
+    "viewport_3d": [
+     1120,
+     672
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 105,
+    "from": 0,
+    "level": 0,
+    "max_ms": 75.021,
+    "mean_ms": 47.5,
+    "mode": "driver",
+    "p95_ms": 61.872,
+    "to": 5,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 129,
+    "from": 5,
+    "level": 1,
+    "max_ms": 51.802,
+    "mean_ms": 38.78,
+    "mode": "driver",
+    "p95_ms": 45.006,
+    "to": 10,
+    "viewport_3d": [
+     1088,
+     653
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 152,
+    "from": 10,
+    "level": 2,
+    "max_ms": 44.196,
+    "mean_ms": 32.96,
+    "mode": "driver",
+    "p95_ms": 37.586,
+    "to": 15,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 92,
+    "from": 15,
+    "level": 2,
+    "max_ms": 48.085,
+    "mean_ms": 32.8,
+    "mode": "driver",
+    "p95_ms": 39.261,
+    "to": 20,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 114,
+    "from": 0,
+    "level": 1,
+    "max_ms": 73.913,
+    "mean_ms": 43.81,
+    "mode": "driver_fog",
+    "p95_ms": 57.984,
+    "to": 5,
+    "viewport_3d": [
+     925,
+     555
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 122,
+    "from": 5,
+    "level": 1,
+    "max_ms": 59.989,
+    "mean_ms": 40.87,
+    "mode": "driver_fog",
+    "p95_ms": 54.612,
+    "to": 10,
+    "viewport_3d": [
+     925,
+     555
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 151,
+    "from": 10,
+    "level": 2,
+    "max_ms": 42.391,
+    "mean_ms": 33.19,
+    "mode": "driver_fog",
+    "p95_ms": 38.905,
+    "to": 15,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 146,
+    "from": 15,
+    "level": 2,
+    "max_ms": 52.31,
+    "mean_ms": 34.3,
+    "mode": "driver_fog",
+    "p95_ms": 40.689,
+    "to": 20,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 136,
+    "from": 20,
+    "level": 2,
+    "max_ms": 43.59,
+    "mean_ms": 36.51,
+    "mode": "driver_fog",
+    "p95_ms": 40.895,
+    "to": 25,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 130,
+    "from": 25,
+    "level": 2,
+    "max_ms": 44.888,
+    "mean_ms": 38.65,
+    "mode": "driver_fog",
+    "p95_ms": 43.267,
+    "to": 30,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 139,
+    "from": 30,
+    "level": 2,
+    "max_ms": 47.027,
+    "mean_ms": 35.93,
+    "mode": "driver_fog",
+    "p95_ms": 42.004,
+    "to": 35,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 148,
+    "from": 35,
+    "level": 2,
+    "max_ms": 42.746,
+    "mean_ms": 33.7,
+    "mode": "driver_fog",
+    "p95_ms": 38.785,
+    "to": 40,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 140,
+    "from": 40,
+    "level": 2,
+    "max_ms": 46.091,
+    "mean_ms": 35.76,
+    "mode": "driver_fog",
+    "p95_ms": 42.56,
+    "to": 45,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   }
+  ],
+  "cpu": [],
+  "hitches": [],
+  "results": [
+   {
+    "car_distance_world": 31830.973788236,
+    "cars": 32,
+    "character_style": 0,
+    "clock": "realtime",
+    "draw_calls_mean": 523.061823802164,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 647,
+    "game_ui": true,
+    "guard": [
+     0,
+     0
+    ],
+    "lod_levels": [
+     0,
+     0,
+     395
+    ],
+    "max_ms": 44.355,
+    "mean_main_update_ms": 19.111800618238,
+    "mean_ms": 27.8213585780525,
+    "mean_render_phase_ms": 7.0592256568779,
+    "measured_seconds": 18.000419,
+    "mode": "map",
+    "p95_ms": 34.529,
+    "p99_ms": 39.113,
+    "picture_colors": 76,
+    "primitives_mean": 104142.873261206,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": true,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2808.40528623573,
+    "trains": 5,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "warmup_max_ms": 1361.346,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 1.35,
+     "draw_wait_ms": 42.907,
+     "features_ms": 0.002,
+     "frame": 137,
+     "frame_ms": 44.355,
+     "guard_level": 0,
+     "main_update_ms": 32.719,
+     "render_phase_ms": 10.286,
+     "seconds": 2.93479,
+     "simulation_ms": 0.098,
+     "sync_camera_ms": 0.0,
+     "traffic_ms": 0.001,
+     "train_ms": 0.095,
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 31877.1485198196,
+    "cars": 32,
+    "character_style": 0,
+    "clock": "realtime",
+    "draw_calls_mean": 107.500967117988,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 517,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     23,
+     76,
+     419
+    ],
+    "max_ms": 72.274,
+    "mean_main_update_ms": 29.2313597678917,
+    "mean_ms": 34.8783558994197,
+    "mean_render_phase_ms": 4.0005415860735,
+    "measured_seconds": 18.03211,
+    "mode": "parking",
+    "p95_ms": 43.046,
+    "p99_ms": 49.836,
+    "picture_colors": 123,
+    "primitives_mean": 120733.558994197,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": false,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2815.31869252631,
+    "trains": 5,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "warmup_max_ms": 1781.566,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 1.633,
+     "draw_wait_ms": 70.547,
+     "features_ms": 0.002,
+     "frame": 30,
+     "frame_ms": 72.274,
+     "guard_level": 0,
+     "main_update_ms": 39.123,
+     "render_phase_ms": 31.518,
+     "seconds": 0.991689,
+     "simulation_ms": 0.094,
+     "sync_camera_ms": 12.057,
+     "traffic_ms": 0.001,
+     "train_ms": 0.091,
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 31802.3683838453,
+    "cars": 32,
+    "character_style": 0,
+    "clock": "realtime",
+    "draw_calls_mean": 158.933723196881,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 513,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     4,
+     47,
+     474
+    ],
+    "max_ms": 59.279,
+    "mean_main_update_ms": 29.071820662768,
+    "mean_ms": 35.0912982456141,
+    "mean_render_phase_ms": 4.38133528265107,
+    "measured_seconds": 18.001836,
+    "mode": "depot",
+    "p95_ms": 42.723,
+    "p99_ms": 51.596,
+    "picture_colors": 149,
+    "primitives_mean": 120895.953216374,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": false,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2806.05090639368,
+    "trains": 5,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "warmup_max_ms": 1688.141,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 1.369,
+     "draw_wait_ms": 57.803,
+     "features_ms": 0.001,
+     "frame": 115,
+     "frame_ms": 59.279,
+     "guard_level": 0,
+     "main_update_ms": 31.54,
+     "render_phase_ms": 26.37,
+     "seconds": 4.185934,
+     "simulation_ms": 0.107,
+     "sync_camera_ms": 11.058,
+     "traffic_ms": 0.001,
+     "train_ms": 0.104,
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 31757.8577976152,
+    "cars": 32,
+    "character_style": 0,
+    "clock": "realtime",
+    "draw_calls_mean": 302.877263581489,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 497,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     0,
+     0,
+     519
+    ],
+    "max_ms": 70.967,
+    "mean_main_update_ms": 29.4949114688129,
+    "mean_ms": 36.2248591549295,
+    "mean_render_phase_ms": 5.08624547283702,
+    "measured_seconds": 18.003755,
+    "mode": "near",
+    "p95_ms": 43.961,
+    "p99_ms": 51.865,
+    "picture_colors": 153,
+    "primitives_mean": 166524.070422535,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": false,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2809.51439093053,
+    "trains": 5,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "warmup_max_ms": 1675.138,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 2.071,
+     "draw_wait_ms": 68.803,
+     "features_ms": 0.002,
+     "frame": 37,
+     "frame_ms": 70.967,
+     "guard_level": 0,
+     "main_update_ms": 39.062,
+     "render_phase_ms": 29.834,
+     "seconds": 0.975161,
+     "simulation_ms": 0.093,
+     "sync_camera_ms": 12.134,
+     "traffic_ms": 0.001,
+     "train_ms": 0.09,
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 31801.2106300145,
+    "cars": 32,
+    "character_style": 0,
+    "clock": "realtime",
+    "draw_calls_mean": 235.950920245399,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 489,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     0,
+     13,
+     505
+    ],
+    "max_ms": 92.237,
+    "mean_main_update_ms": 29.8039611451943,
+    "mean_ms": 36.8127505112474,
+    "mean_render_phase_ms": 5.32162985685071,
+    "measured_seconds": 18.001435,
+    "mode": "cab",
+    "p95_ms": 46.741,
+    "p99_ms": 55.999,
+    "picture_colors": 103,
+    "primitives_mean": 154052.701431493,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": true,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2806.12268717587,
+    "trains": 5,
+    "viewport_3d": [
+     1120,
+     672
+    ],
+    "warmup_max_ms": 1612.847,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 1.613,
+     "draw_wait_ms": 90.526,
+     "features_ms": 0.002,
+     "frame": 93,
+     "frame_ms": 92.237,
+     "guard_level": 0,
+     "main_update_ms": 46.219,
+     "render_phase_ms": 44.405,
+     "seconds": 3.201193,
+     "simulation_ms": 0.098,
+     "sync_camera_ms": 11.762,
+     "traffic_ms": 0.001,
+     "train_ms": 0.095,
+     "viewport_3d": [
+      1600,
+      960
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 31909.2748289853,
+    "cars": 32,
+    "character_style": 0,
+    "clock": "realtime",
+    "draw_calls_mean": 241.251046025105,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 478,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     1,
+     40,
+     478
+    ],
+    "max_ms": 75.021,
+    "mean_main_update_ms": 30.6311025104602,
+    "mean_ms": 37.6926882845188,
+    "mean_render_phase_ms": 5.31219456066946,
+    "measured_seconds": 18.017105,
+    "mode": "driver",
+    "p95_ms": 52.574,
+    "p99_ms": 63.648,
+    "picture_colors": 102,
+    "primitives_mean": 155571.412133891,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": true,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2813.9756366536,
+    "trains": 5,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "warmup_max_ms": 1730.756,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 1.702,
+     "draw_wait_ms": 73.229,
+     "features_ms": 0.001,
+     "frame": 33,
+     "frame_ms": 75.021,
+     "guard_level": 0,
+     "main_update_ms": 39.497,
+     "render_phase_ms": 33.822,
+     "seconds": 0.964956,
+     "simulation_ms": 0.09,
+     "sync_camera_ms": 12.399,
+     "traffic_ms": 0.001,
+     "train_ms": 0.088,
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 75868.5562809454,
+    "cars": 32,
+    "character_style": 0,
+    "clock": "realtime",
+    "draw_calls_mean": 218.090464547677,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 1227,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     15,
+     23,
+     486
+    ],
+    "max_ms": 73.913,
+    "mean_main_update_ms": 30.21956397718,
+    "mean_ms": 36.6889225753871,
+    "mean_render_phase_ms": 4.8429608801956,
+    "measured_seconds": 45.0173079999999,
+    "mode": "driver_fog",
+    "p95_ms": 44.869,
+    "p99_ms": 54.612,
+    "picture_colors": 116,
+    "primitives_mean": 156039.685411573,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": true,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 11834.3664543396,
+    "trains": 5,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "warmup_max_ms": 1725.396,
+    "weather": "fog",
+    "worst_frame": {
+     "before_step_ms": 1.637,
+     "draw_wait_ms": 72.182,
+     "features_ms": 0.002,
+     "frame": 32,
+     "frame_ms": 73.913,
+     "guard_level": 0,
+     "main_update_ms": 39.251,
+     "render_phase_ms": 33.025,
+     "seconds": 0.970115,
+     "simulation_ms": 0.094,
+     "sync_camera_ms": 12.455,
+     "traffic_ms": 0.001,
+     "train_ms": 0.091,
+     "viewport_3d": [
+      1088,
+      653
+     ],
+     "weather": "fog"
+    }
+   }
+  ],
+  "metadata": {
+   "cases": 7,
+   "character_style": 0,
+   "clock": "realtime",
+   "device": "Adreno (TM) 610",
+   "driver": "",
+   "fixture": "stress",
+   "fixture_stats": {
+    "gameplay": {
+     "car_passengers": 60,
+     "depots": 1,
+     "parked_cars": 2,
+     "parking_lots": 2
+    },
+    "houses": 12,
+    "landscape_cells": 744,
+    "roads": 4,
+    "shadow_compatibility": false,
+    "snapshot_sha256": "1313e748825fee72451719e535def42400c5ce5a59e9af88bd88deb3ed39e395",
+    "static_nodes": 338,
+    "trees": 699,
+    "world_size": [
+     2496,
+     1728
+    ]
+   },
+   "fps_cap": 0,
+   "measure_seconds": 18.0,
+   "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+   "method_revision": "shared-view-controller-v5",
+   "model": "SM-T500",
+   "os": "Android",
+   "profile": "gameplay",
+   "renderer": "gl_compatibility/OpenGL ES",
+   "viewport": [
+    1280.0,
+    768.0
+   ],
+   "vsync": 1,
+   "warmup": 60
+  }
+ },
+ {
+  "run": "run3_stress_C_gameplay",
+  "fixture": "stress",
+  "profile": "gameplay",
+  "character_style": 3,
+  "device": "Samsung Galaxy Tab A7 (SM-T500)",
+  "device_serial": "R9TR30LB53J",
+  "source_commit": "0ef71a636711d8c26960c328bc055798dd7de0d8",
+  "apk_sha256": "1f38fdd58fc9dfb3f9074c452b4cd910d45cfba60b04bb8992419d524a81bbaf",
+  "keep_installed": true,
+  "apk_reused": true,
+  "conditions": {
+   "measure_seconds_per_case": 18,
+   "clock": "realtime",
+   "vsync": 1,
+   "warmup": 60,
+   "battery": "level 92 %, 26.0 C, AC powered (read by adb dumpsys battery before the run)",
+   "note": "Repeat of C on the same installed APK (-ReuseInstalled), script run from a temporary worktree of 1b6056f because HEAD no longer has -CharacterStyle; checks the map outlier of run1, which followed a fresh install."
+  },
+  "windows": [
+   {
+    "frames": 168,
+    "from": 0,
+    "level": 0,
+    "max_ms": 46.366,
+    "mean_ms": 29.65,
+    "mode": "map",
+    "p95_ms": 34.522,
+    "to": 5,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 166,
+    "from": 5,
+    "level": 0,
+    "max_ms": 38.472,
+    "mean_ms": 30.19,
+    "mode": "map",
+    "p95_ms": 35.553,
+    "to": 10,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 194,
+    "from": 10,
+    "level": 0,
+    "max_ms": 38.967,
+    "mean_ms": 25.73,
+    "mode": "map",
+    "p95_ms": 34.426,
+    "to": 15,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 118,
+    "from": 15,
+    "level": 0,
+    "max_ms": 38.687,
+    "mean_ms": 25.69,
+    "mode": "map",
+    "p95_ms": 33.141,
+    "to": 20,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 124,
+    "from": 0,
+    "level": 1,
+    "max_ms": 72.92,
+    "mean_ms": 40.22,
+    "mode": "parking",
+    "p95_ms": 50.688,
+    "to": 5,
+    "viewport_3d": [
+     1088,
+     653
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 138,
+    "from": 5,
+    "level": 2,
+    "max_ms": 45.846,
+    "mean_ms": 36.29,
+    "mode": "parking",
+    "p95_ms": 42.966,
+    "to": 10,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 162,
+    "from": 10,
+    "level": 2,
+    "max_ms": 39.629,
+    "mean_ms": 30.8,
+    "mode": "parking",
+    "p95_ms": 34.485,
+    "to": 15,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 98,
+    "from": 15,
+    "level": 2,
+    "max_ms": 46.933,
+    "mean_ms": 30.78,
+    "mode": "parking",
+    "p95_ms": 35.018,
+    "to": 20,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 123,
+    "from": 0,
+    "level": 1,
+    "max_ms": 59.71,
+    "mean_ms": 40.57,
+    "mode": "depot",
+    "p95_ms": 51.021,
+    "to": 5,
+    "viewport_3d": [
+     1088,
+     653
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 132,
+    "from": 5,
+    "level": 2,
+    "max_ms": 48.461,
+    "mean_ms": 37.9,
+    "mode": "depot",
+    "p95_ms": 44.116,
+    "to": 10,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 158,
+    "from": 10,
+    "level": 2,
+    "max_ms": 40.366,
+    "mean_ms": 31.59,
+    "mode": "depot",
+    "p95_ms": 36.523,
+    "to": 15,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 95,
+    "from": 15,
+    "level": 2,
+    "max_ms": 57.149,
+    "mean_ms": 32.01,
+    "mode": "depot",
+    "p95_ms": 38.202,
+    "to": 20,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 120,
+    "from": 0,
+    "level": 1,
+    "max_ms": 71.409,
+    "mean_ms": 41.44,
+    "mode": "near",
+    "p95_ms": 51.476,
+    "to": 5,
+    "viewport_3d": [
+     1088,
+     653
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 129,
+    "from": 5,
+    "level": 2,
+    "max_ms": 48.394,
+    "mean_ms": 38.82,
+    "mode": "near",
+    "p95_ms": 45.042,
+    "to": 10,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 155,
+    "from": 10,
+    "level": 2,
+    "max_ms": 41.724,
+    "mean_ms": 32.26,
+    "mode": "near",
+    "p95_ms": 36.495,
+    "to": 15,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 95,
+    "from": 15,
+    "level": 2,
+    "max_ms": 48.492,
+    "mean_ms": 32.09,
+    "mode": "near",
+    "p95_ms": 36.768,
+    "to": 20,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 117,
+    "from": 0,
+    "level": 1,
+    "max_ms": 87.397,
+    "mean_ms": 42.67,
+    "mode": "cab",
+    "p95_ms": 57.515,
+    "to": 5,
+    "viewport_3d": [
+     1360,
+     816
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 127,
+    "from": 5,
+    "level": 2,
+    "max_ms": 50.905,
+    "mean_ms": 39.36,
+    "mode": "cab",
+    "p95_ms": 45.192,
+    "to": 10,
+    "viewport_3d": [
+     1120,
+     672
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 153,
+    "from": 10,
+    "level": 2,
+    "max_ms": 41.737,
+    "mean_ms": 32.73,
+    "mode": "cab",
+    "p95_ms": 36.526,
+    "to": 15,
+    "viewport_3d": [
+     1120,
+     672
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 92,
+    "from": 15,
+    "level": 2,
+    "max_ms": 49.672,
+    "mean_ms": 32.89,
+    "mode": "cab",
+    "p95_ms": 37.881,
+    "to": 20,
+    "viewport_3d": [
+     1120,
+     672
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 107,
+    "from": 0,
+    "level": 0,
+    "max_ms": 74.584,
+    "mean_ms": 46.55,
+    "mode": "driver",
+    "p95_ms": 57.535,
+    "to": 5,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 129,
+    "from": 5,
+    "level": 1,
+    "max_ms": 48.533,
+    "mean_ms": 38.73,
+    "mode": "driver",
+    "p95_ms": 46.321,
+    "to": 10,
+    "viewport_3d": [
+     1088,
+     653
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 153,
+    "from": 10,
+    "level": 2,
+    "max_ms": 47.59,
+    "mean_ms": 32.77,
+    "mode": "driver",
+    "p95_ms": 36.77,
+    "to": 15,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 94,
+    "from": 15,
+    "level": 2,
+    "max_ms": 47.524,
+    "mean_ms": 32.17,
+    "mode": "driver",
+    "p95_ms": 37.63,
+    "to": 20,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "weather": "clear"
+   },
+   {
+    "frames": 115,
+    "from": 0,
+    "level": 1,
+    "max_ms": 73.494,
+    "mean_ms": 43.4,
+    "mode": "driver_fog",
+    "p95_ms": 55.265,
+    "to": 5,
+    "viewport_3d": [
+     925,
+     555
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 124,
+    "from": 5,
+    "level": 2,
+    "max_ms": 54.882,
+    "mean_ms": 40.21,
+    "mode": "driver_fog",
+    "p95_ms": 47.862,
+    "to": 10,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 151,
+    "from": 10,
+    "level": 2,
+    "max_ms": 43.872,
+    "mean_ms": 33.11,
+    "mode": "driver_fog",
+    "p95_ms": 37.1,
+    "to": 15,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 144,
+    "from": 15,
+    "level": 2,
+    "max_ms": 48.287,
+    "mean_ms": 34.72,
+    "mode": "driver_fog",
+    "p95_ms": 41.323,
+    "to": 20,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 136,
+    "from": 20,
+    "level": 2,
+    "max_ms": 44.965,
+    "mean_ms": 36.75,
+    "mode": "driver_fog",
+    "p95_ms": 41.192,
+    "to": 25,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 131,
+    "from": 25,
+    "level": 2,
+    "max_ms": 46.954,
+    "mean_ms": 38.26,
+    "mode": "driver_fog",
+    "p95_ms": 42.444,
+    "to": 30,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 140,
+    "from": 30,
+    "level": 2,
+    "max_ms": 45.472,
+    "mean_ms": 35.62,
+    "mode": "driver_fog",
+    "p95_ms": 40.661,
+    "to": 35,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 152,
+    "from": 35,
+    "level": 2,
+    "max_ms": 41.965,
+    "mean_ms": 32.97,
+    "mode": "driver_fog",
+    "p95_ms": 37.389,
+    "to": 40,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   },
+   {
+    "frames": 142,
+    "from": 40,
+    "level": 2,
+    "max_ms": 45.47,
+    "mean_ms": 35.23,
+    "mode": "driver_fog",
+    "p95_ms": 40.818,
+    "to": 45,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "weather": "fog"
+   }
+  ],
+  "cpu": [],
+  "hitches": [],
+  "results": [
+   {
+    "car_distance_world": 31887.3986526392,
+    "cars": 32,
+    "character_style": 3,
+    "clock": "realtime",
+    "draw_calls_mean": 525.447368421053,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 646,
+    "game_ui": true,
+    "guard": [
+     0,
+     0
+    ],
+    "lod_levels": [
+     0,
+     0,
+     395
+    ],
+    "max_ms": 46.366,
+    "mean_main_update_ms": 19.0518498452012,
+    "mean_ms": 27.8886965944272,
+    "mean_render_phase_ms": 7.08059287925697,
+    "measured_seconds": 18.016098,
+    "mode": "map",
+    "p95_ms": 34.687,
+    "p99_ms": 38.819,
+    "picture_colors": 76,
+    "primitives_mean": 104396.123839009,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": true,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2805.81449516304,
+    "trains": 5,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "warmup_max_ms": 1390.35,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 1.329,
+     "draw_wait_ms": 44.94,
+     "features_ms": 0.002,
+     "frame": 123,
+     "frame_ms": 46.366,
+     "guard_level": 0,
+     "main_update_ms": 34.843,
+     "render_phase_ms": 10.194,
+     "seconds": 2.436462,
+     "simulation_ms": 0.097,
+     "sync_camera_ms": 0.0,
+     "traffic_ms": 0.001,
+     "train_ms": 0.094,
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 31840.8997017592,
+    "cars": 32,
+    "character_style": 3,
+    "clock": "realtime",
+    "draw_calls_mean": 107.553639846743,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 522,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     23,
+     76,
+     419
+    ],
+    "max_ms": 72.92,
+    "mean_main_update_ms": 28.8550421455939,
+    "mean_ms": 34.483745210728,
+    "mean_render_phase_ms": 3.99000191570881,
+    "measured_seconds": 18.000515,
+    "mode": "parking",
+    "p95_ms": 42.979,
+    "p99_ms": 50.8,
+    "picture_colors": 123,
+    "primitives_mean": 120758.528735632,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": false,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2817.59063953161,
+    "trains": 5,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "warmup_max_ms": 1826.362,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 1.761,
+     "draw_wait_ms": 71.064,
+     "features_ms": 0.002,
+     "frame": 28,
+     "frame_ms": 72.92,
+     "guard_level": 0,
+     "main_update_ms": 39.179,
+     "render_phase_ms": 31.98,
+     "seconds": 0.96477,
+     "simulation_ms": 0.095,
+     "sync_camera_ms": 12.166,
+     "traffic_ms": 0.001,
+     "train_ms": 0.091,
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 31925.6312240921,
+    "cars": 32,
+    "character_style": 3,
+    "clock": "realtime",
+    "draw_calls_mean": 158.933070866142,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 508,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     4,
+     47,
+     474
+    ],
+    "max_ms": 59.71,
+    "mean_main_update_ms": 29.320375984252,
+    "mean_ms": 35.4822952755906,
+    "mean_render_phase_ms": 4.43129133858268,
+    "measured_seconds": 18.025006,
+    "mode": "depot",
+    "p95_ms": 44.116,
+    "p99_ms": 54.146,
+    "picture_colors": 148,
+    "primitives_mean": 120965.68503937,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": false,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2819.72672796855,
+    "trains": 5,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "warmup_max_ms": 1754.263,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 1.484,
+     "draw_wait_ms": 58.122,
+     "features_ms": 0.002,
+     "frame": 113,
+     "frame_ms": 59.71,
+     "guard_level": 0,
+     "main_update_ms": 31.517,
+     "render_phase_ms": 26.709,
+     "seconds": 4.180864,
+     "simulation_ms": 0.104,
+     "sync_camera_ms": 10.976,
+     "traffic_ms": 0.001,
+     "train_ms": 0.101,
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 31837.2815012648,
+    "cars": 32,
+    "character_style": 3,
+    "clock": "realtime",
+    "draw_calls_mean": 302.977955911824,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 499,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     0,
+     0,
+     519
+    ],
+    "max_ms": 71.409,
+    "mean_main_update_ms": 29.3939118236473,
+    "mean_ms": 36.1310340681363,
+    "mean_render_phase_ms": 5.07810821643286,
+    "measured_seconds": 18.029386,
+    "mode": "near",
+    "p95_ms": 45.65,
+    "p99_ms": 53.489,
+    "picture_colors": 153,
+    "primitives_mean": 166669.208416834,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": false,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2807.87474591285,
+    "trains": 5,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "warmup_max_ms": 1715.677,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 2.32,
+     "draw_wait_ms": 68.989,
+     "features_ms": 0.002,
+     "frame": 36,
+     "frame_ms": 71.409,
+     "guard_level": 0,
+     "main_update_ms": 38.531,
+     "render_phase_ms": 30.558,
+     "seconds": 0.972856,
+     "simulation_ms": 0.1,
+     "sync_camera_ms": 12.234,
+     "traffic_ms": 0.001,
+     "train_ms": 0.097,
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 31819.9997243807,
+    "cars": 32,
+    "character_style": 3,
+    "clock": "realtime",
+    "draw_calls_mean": 236.470347648262,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 489,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     0,
+     13,
+     505
+    ],
+    "max_ms": 87.397,
+    "mean_main_update_ms": 29.7780654396728,
+    "mean_ms": 36.8607627811861,
+    "mean_render_phase_ms": 5.40485276073619,
+    "measured_seconds": 18.024913,
+    "mode": "cab",
+    "p95_ms": 46.235,
+    "p99_ms": 59.478,
+    "picture_colors": 107,
+    "primitives_mean": 154294.482617587,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": true,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2813.26402369887,
+    "trains": 5,
+    "viewport_3d": [
+     1120,
+     672
+    ],
+    "warmup_max_ms": 1729.459,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 2.416,
+     "draw_wait_ms": 84.88,
+     "features_ms": 0.001,
+     "frame": 85,
+     "frame_ms": 87.397,
+     "guard_level": 0,
+     "main_update_ms": 41.492,
+     "render_phase_ms": 43.489,
+     "seconds": 3.195094,
+     "simulation_ms": 0.101,
+     "sync_camera_ms": 11.626,
+     "traffic_ms": 0.001,
+     "train_ms": 0.098,
+     "viewport_3d": [
+      1600,
+      960
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 31405.3057620283,
+    "cars": 32,
+    "character_style": 3,
+    "clock": "realtime",
+    "draw_calls_mean": 241.848861283644,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 483,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     1,
+     43,
+     475
+    ],
+    "max_ms": 74.584,
+    "mean_main_update_ms": 30.1830434782609,
+    "mean_ms": 37.29683436853,
+    "mean_render_phase_ms": 5.36041200828157,
+    "measured_seconds": 18.014371,
+    "mode": "driver",
+    "p95_ms": 51.819,
+    "p99_ms": 59.484,
+    "picture_colors": 102,
+    "primitives_mean": 157001.693581781,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": true,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 2808.43889401853,
+    "trains": 5,
+    "viewport_3d": [
+     896,
+     538
+    ],
+    "warmup_max_ms": 1816.197,
+    "weather": "clear",
+    "worst_frame": {
+     "before_step_ms": 2.467,
+     "draw_wait_ms": 72.015,
+     "features_ms": 0.001,
+     "frame": 30,
+     "frame_ms": 74.584,
+     "guard_level": 0,
+     "main_update_ms": 39.518,
+     "render_phase_ms": 32.599,
+     "seconds": 0.990227,
+     "simulation_ms": 0.102,
+     "sync_camera_ms": 12.356,
+     "traffic_ms": 0.001,
+     "train_ms": 0.099,
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "weather": "clear"
+    }
+   },
+   {
+    "car_distance_world": 74455.0331411585,
+    "cars": 32,
+    "character_style": 3,
+    "clock": "realtime",
+    "draw_calls_mean": 218.266181229773,
+    "evening": false,
+    "fixture": "stress",
+    "frames": 1236,
+    "game_ui": true,
+    "guard": [
+     2,
+     2
+    ],
+    "lod_levels": [
+     15,
+     23,
+     486
+    ],
+    "max_ms": 73.494,
+    "mean_main_update_ms": 29.8970978964401,
+    "mean_ms": 36.425615695793,
+    "mean_render_phase_ms": 4.86325889967636,
+    "measured_seconds": 45.0220610000001,
+    "mode": "driver_fog",
+    "p95_ms": 43.884,
+    "p99_ms": 48.287,
+    "picture_colors": 98,
+    "primitives_mean": 157190.71763754,
+    "profile": "gameplay",
+    "season": "summer",
+    "shadows": true,
+    "shed_departures": 1,
+    "shed_hidden_frames": 1,
+    "style_templates": 15,
+    "tracks": 9,
+    "train_distance_world": 11873.2484524548,
+    "trains": 5,
+    "viewport_3d": [
+     762,
+     457
+    ],
+    "warmup_max_ms": 1772.812,
+    "weather": "fog",
+    "worst_frame": {
+     "before_step_ms": 1.601,
+     "draw_wait_ms": 71.799,
+     "features_ms": 0.002,
+     "frame": 31,
+     "frame_ms": 73.494,
+     "guard_level": 0,
+     "main_update_ms": 39.21,
+     "render_phase_ms": 32.683,
+     "seconds": 0.947805,
+     "simulation_ms": 0.094,
+     "sync_camera_ms": 12.648,
+     "traffic_ms": 0.001,
+     "train_ms": 0.091,
+     "viewport_3d": [
+      1088,
+      653
+     ],
+     "weather": "fog"
+    }
+   }
+  ],
+  "metadata": {
+   "cases": 7,
+   "character_style": 3,
+   "clock": "realtime",
+   "device": "Adreno (TM) 610",
+   "driver": "",
+   "fixture": "stress",
+   "fixture_stats": {
+    "gameplay": {
+     "car_passengers": 60,
+     "depots": 1,
+     "parked_cars": 2,
+     "parking_lots": 2
+    },
+    "houses": 12,
+    "landscape_cells": 744,
+    "roads": 4,
+    "shadow_compatibility": false,
+    "snapshot_sha256": "1313e748825fee72451719e535def42400c5ce5a59e9af88bd88deb3ed39e395",
+    "static_nodes": 338,
+    "trees": 699,
+    "world_size": [
+     2496,
+     1728
+    ]
+   },
+   "fps_cap": 0,
+   "measure_seconds": 18.0,
+   "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+   "method_revision": "shared-view-controller-v5",
+   "model": "SM-T500",
+   "os": "Android",
+   "profile": "gameplay",
+   "renderer": "gl_compatibility/OpenGL ES",
+   "viewport": [
+    1280.0,
+    768.0
+   ],
+   "vsync": 1,
+   "warmup": 60
+  }
+ }
+]

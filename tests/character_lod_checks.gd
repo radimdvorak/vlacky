@@ -49,6 +49,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 			if item.character_kind == "snowman" and lod == 0: check.call(mesh.get_aabb().size.y >= 0.58 and mesh.get_aabb().size.y <= 0.65, "Snowman stands as tall as a person, cap included")
 		check.call(sizes[0] > sizes[1] and sizes[1] > sizes[2], item.character_kind + " has successively cheaper geometry")
 	check.call(JSON.stringify(Main.WorldStore.capture(world)) == saved, "Camera LOD never changes the saved passengers or railway")
+	_person_checks(view, check)
 	var orange := view.model_lod.mesh("person", Color("cf825b"), 0)
 	check.call(orange.mesh == view.model_lod.mesh("person", Color("cf825b"), 0).mesh and orange.mesh != view.model_lod.mesh("person", Color("648fc0"), 0).mesh, "People share meshes by colour and preserve distinct clothes")
 	check.call(view.model_lod.mesh("rabbit", Color.RED, 0).mesh == view.model_lod.mesh("rabbit", Color.BLUE, 0).mesh, "Rabbits share their fixed coat across passenger colours")
@@ -92,11 +93,131 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		camera.position = Vector3(0, 0, 720.0 / (2 * row[0] * tan(deg_to_rad(camera.fov) * 0.5)))
 		camera.look_at(Vector3.ZERO)
 		check.call(view.model_lod.level(camera, 720, Vector3.ZERO, 1.0, row[1], 70.0, 25.0) == row[1], "Character LOD stays stable near its threshold (%.0f px)" % row[0])
+	await _still_person_checks(view, world, people, check)
 	for player in world.find_children("*", "AudioStreamPlayer", true, false): player.stop()
 	await tree.create_timer(0.05).timeout
 	world.queue_free()
 	await tree.process_frame
 	await tree.create_timer(0.1).timeout
+
+
+## The person model: triangle budgets, one merged surface and material, feet, height,
+## LOD silhouette stability, clothes colour in vertex colours, template sharing, the
+## Christmas cap at every level and golden values that pin the exact mesh.
+static func _person_checks(view, check: Callable) -> void:
+	var budgets := [2500, 500, 100]
+	var shirt := Color("cf825b")
+	for cap in [false, true]:
+		view.christmas = cap
+		var label := " with the Christmas cap" if cap else ""
+		var tiers: Array = []
+		for lod in 3:
+			var template: Dictionary = view.model_lod.mesh("person", shirt, lod)
+			var mesh: Mesh = template.mesh
+			var box: AABB = mesh.get_aabb()
+			var colours: PackedColorArray = mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+			tiers.append(box)
+			check.call(_triangles(mesh) <= budgets[lod], "Person LOD %d%s stays within %d triangles (%d)" % [lod, label, budgets[lod], _triangles(mesh)])
+			check.call(mesh.get_surface_count() == 1 and template.material == view.vertex_material(), "Person LOD %d%s is one surface with the shared vertex material" % [lod, label])
+			check.call(box.position.y >= -0.001 and box.position.y <= 0.001, "Person LOD %d%s keeps its feet on y = 0" % [lod, label])
+			var found := false
+			var red := false
+			var white := false
+			for colour in colours:
+				if colour.is_equal_approx(shirt): found = true
+				if colour.is_equal_approx(Color("c8322b")): red = true
+				if colour.is_equal_approx(Color.WHITE): white = true
+			check.call(found, "Person LOD %d%s keeps the clothes colour in the vertex colours" % [lod, label])
+			if cap: check.call(box.size.y > 0.68 and red and white, "Person LOD %d wears the Christmas cap in its merged vertex colours" % lod)
+		if cap: continue
+		check.call(tiers[0].size.y >= 0.55 and tiers[0].size.y <= 0.585, "The person stays about 0.55-0.58 m tall (%.3f)" % tiers[0].size.y)
+		for lod in [1, 2]:
+			check.call(absf(tiers[lod].size.y - tiers[0].size.y) <= 0.03, "Person LOD %d keeps the silhouette height" % lod)
+		check.call(absf(tiers[1].size.x - tiers[0].size.x) <= 0.03 and absf(tiers[1].size.z - tiers[0].size.z) <= 0.03, "Person LOD 1 keeps the LOD 0 outline")
+		check.call(tiers[2].size.z >= tiers[0].size.z * 0.65 and absf(tiers[2].size.x - tiers[0].size.x) <= 0.05, "Person LOD 2 keeps about the LOD 0 width")
+		check.call(_has_head(view.model_lod.mesh("person", shirt, 2).mesh), "Person LOD 2 keeps a round head with hair, not one column")
+		check.call(_sole_within_shoes(view.model_lod.mesh("person", shirt, 0).mesh), "Person LOD 0 has rounded shoes without a plate under them")
+	view.christmas = false
+	check.call(view.model_lod.mesh("person", shirt, 0).mesh != view.model_lod.mesh("person", Color("648fc0"), 0).mesh, "Another clothes colour builds its own person template")
+	# Golden values of the person (shirt cf825b), measured on the C model that replaced the
+	# original O: [triangles, AABB position, AABB size, sum of all vertex positions].
+	# After an intended change of the model, print the new values (triangles, AABB and the sum
+	# of `ARRAY_VERTEX` of `view.model_lod.mesh("person", Color("cf825b"), lod)` with and
+	# without `view.christmas`), check the change with a render and replace all six rows here.
+	var golden := {
+		false: [[2224, Vector3(-0.1154, 0.0, -0.1674), Vector3(0.2303, 0.5799, 0.3344), Vector3(27.6207, 425.2443, -1.1964)],
+			[410, Vector3(-0.1046, 0.0, -0.1670), Vector3(0.2141, 0.5799, 0.3324), Vector3(1.6504, 84.6736, 0.1257)],
+			[72, Vector3(-0.1067, 0.0, -0.1169), Vector3(0.2134, 0.5640, 0.2338), Vector3(0.48, 16.2609, 0.0)]],
+		true: [[2332, Vector3(-0.1210, 0.0, -0.1674), Vector3(0.2380, 0.7095, 0.3344), Vector3(19.0880, 602.4214, -1.0185)],
+			[470, Vector3(-0.1210, 0.0, -0.1670), Vector3(0.2380, 0.7095, 0.3324), Vector3(-3.0721, 177.1154, 0.0733)],
+			[95, Vector3(-0.1223, 0.0, -0.1169), Vector3(0.2290, 0.7111, 0.2338), Vector3(-0.2865, 28.8636, 0.0)]],
+	}
+	for cap in [false, true]:
+		view.christmas = cap
+		for lod in 3:
+			var expected: Array = golden[cap][lod]
+			var mesh: Mesh = view.model_lod.mesh("person", shirt, lod).mesh
+			var box: AABB = mesh.get_aabb()
+			var total := Vector3.ZERO
+			for point in mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]: total += point
+			check.call(_triangles(mesh) == expected[0] and box.position.distance_to(expected[1]) < 0.0002 and box.size.distance_to(expected[2]) < 0.0002 and total.distance_to(expected[3]) < 0.002,
+				"Person LOD %d%s matches its golden mesh" % [lod, " with the Christmas cap" if cap else ""])
+	view.christmas = false
+
+
+## Without camera LOD a person is the same model: the shared LOD 0 template of its colour,
+## one mesh and one material, also with the Christmas cap; the rabbit keeps its own look.
+static func _still_person_checks(view, world, people: Array, check: Callable) -> void:
+	view.model_lod_enabled = false
+	await view.rebuild(world.world_state)
+	view.sync()
+	var person: Node3D = view.payloads[people[0].get_instance_id()]
+	var parts := person.find_children("*", "MeshInstance3D", true, false)
+	var template: Dictionary = view.model_lod.mesh("person", people[0].person_color, 0)
+	check.call(parts.size() == 1 and parts[0].mesh == template.mesh and parts[0].material_override == template.material and not person.has_meta("character_kind"),
+		"Without camera LOD a person uses the shared LOD 0 person template")
+	var rabbit: Node3D = view.payloads[people[1].get_instance_id()]
+	check.call(not rabbit.has_meta("character_kind") and rabbit.get_child(0).mesh != view.model_lod.mesh("rabbit", Color.WHITE, 0).mesh, "Without camera LOD the rabbit keeps its own look")
+	view.christmas = true
+	view.sync()
+	person = view.payloads[people[0].get_instance_id()]
+	check.call(person.get_child(0).mesh == view.model_lod.mesh("person", people[0].person_color, 0).mesh and person.get_child(0).mesh.get_aabb().size.y > 0.68,
+		"Without camera LOD a person wears the Christmas cap of its LOD 0 template")
+	view.christmas = false
+	view.model_lod_enabled = true
+	await view.rebuild(world.world_state)
+	view.sync()
+
+
+## A head at the top of a coarse person: skin and hair vertices above the shoulders that
+## span most of the head's width, rather than a single box column.
+static func _has_head(mesh: Mesh) -> bool:
+	var arrays := mesh.surface_get_arrays(0)
+	var skin := Color("efc695")
+	var low := INF
+	var high := -INF
+	var hair := false
+	var head_rings := {}
+	for i in arrays[Mesh.ARRAY_VERTEX].size():
+		var point: Vector3 = arrays[Mesh.ARRAY_VERTEX][i]
+		if point.y < 0.36: continue
+		var colour: Color = arrays[Mesh.ARRAY_COLOR][i]
+		if colour.is_equal_approx(skin):
+			low = minf(low, point.z)
+			high = maxf(high, point.z)
+			head_rings[snappedf(point.y, 0.001)] = true
+		elif point.y > 0.48 and colour.r < 0.6 and colour.b < 0.4: hair = true
+	return high - low >= 0.18 and head_rings.size() >= 2 and hair
+
+
+## The lowest vertices (the soles) lie inside the outline of the shoes a little higher up.
+static func _sole_within_shoes(mesh: Mesh) -> bool:
+	var sole := 0.0
+	var shoe := 0.0
+	for point in mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		if point.y < 0.002: sole = maxf(sole, Vector2(point.x - 0.02, point.z).length())
+		elif point.y > 0.02 and point.y < 0.05: shoe = maxf(shoe, Vector2(point.x - 0.02, point.z).length())
+	return sole > 0.0 and sole <= shoe
 
 
 static func _triangles(mesh: Mesh) -> int:

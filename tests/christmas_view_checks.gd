@@ -263,7 +263,8 @@ static func _details_3d(t, world) -> void:
 		var on := _person_parts(view, lod, true)
 		var off := _person_parts(view, lod, false)
 		t._check(on.nodes == 1 and off.nodes == 1 and on.surfaces == 1 and off.surfaces == 1, "A person at LOD %d stays one merged mesh with the cap (no new node)" % lod)
-		t._check(on.red and on.white and not off.red and not off.white, "The person at LOD %d wears a red cap with a white pom-pom only at Christmas" % lod)
+		# The painted eyes have white highlights too, so the cap shows as more white, not as the first white.
+		t._check(on.red and on.white > off.white and not off.red, "The person at LOD %d wears a red cap with a white pom-pom only at Christmas" % lod)
 
 	# The smoke: one shared MultiMesh; it puffs from the occupied cottage and leaves when the house empties.
 	var item = preload("res://scripts/cargo.gd").new()
@@ -310,10 +311,10 @@ static func _person_parts(view, lod: int, christmas: bool) -> Dictionary:
 	view.pack_meshes(model)
 	var part: MeshInstance3D = model.get_child(0)
 	var colours: PackedColorArray = part.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
-	var result := {"nodes": model.get_child_count(), "surfaces": part.mesh.get_surface_count(), "red": false, "white": false}
+	var result := {"nodes": model.get_child_count(), "surfaces": part.mesh.get_surface_count(), "red": false, "white": 0}
 	for colour in colours:
 		if colour.is_equal_approx(Color("c8322b")): result.red = true
-		if colour.is_equal_approx(Color.WHITE): result.white = true
+		if colour.is_equal_approx(Color.WHITE): result.white += 1
 	view.payload_root.remove_child(model)
 	model.queue_free()
 	return result

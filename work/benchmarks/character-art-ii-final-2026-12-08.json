@@ -1,0 +1,125 @@
+{
+ "study": "character-art-ii",
+ "round": "final (refined C)",
+ "date": "2026-12-08",
+ "revision_before": "069f50c",
+ "revision_after": "63c4880",
+ "production_revision": "032b017",
+ "branch": "experiment/character-art-ii",
+ "engine": "Godot 4.7.2 stable",
+ "renderer": "Compatibility (OpenGL), PC NVIDIA GeForce RTX 4060 Laptop, 960x720, MSAA 2x",
+ "source": "tools/character_art_capture.gd from 63c4880 (runs from 1b6056f), --styles=3 --tag=before|after; window run; TEMPLATE, SCENE, WAGON and ROOF lines of its log. The same scene as character-art-ii-2026-12-07.json, which holds the state before this refinement.",
+ "budgets": {
+  "lod0": 2500,
+  "lod1": 500,
+  "lod2": 100
+ },
+ "triangles": {
+  "C_before": {
+   "lod0": {
+    "plain": 2204,
+    "cap": 2312
+   },
+   "lod1": {
+    "plain": 400,
+    "cap": 460
+   },
+   "lod2": {
+    "plain": 72,
+    "cap": 95
+   }
+  },
+  "C_after": {
+   "lod0": {
+    "plain": 2224,
+    "cap": 2332
+   },
+   "lod1": {
+    "plain": 410,
+    "cap": 470
+   },
+   "lod2": {
+    "plain": 72,
+    "cap": 95
+   }
+  }
+ },
+ "aabb_size": {
+  "C_before": {
+   "lod0": [
+    0.2303,
+    0.5659,
+    0.3344
+   ],
+   "lod1": [
+    0.2141,
+    0.5659,
+    0.3324
+   ],
+   "lod2": [
+    0.2134,
+    0.55,
+    0.2338
+   ]
+  },
+  "C_after": {
+   "lod0": [
+    0.2303,
+    0.5799,
+    0.3344
+   ],
+   "lod1": [
+    0.2141,
+    0.5799,
+    0.3324
+   ],
+   "lod2": [
+    0.2134,
+    0.564,
+    0.2338
+   ]
+  }
+ },
+ "scene": {
+  "C_before": {
+   "draw_calls": 181,
+   "primitives": 67281
+  },
+  "C_after": {
+   "draw_calls": 181,
+   "primitives": 67621
+  },
+  "O_reference": {
+   "draw_calls": 181,
+   "primitives": 63921
+  }
+ },
+ "wagon": {
+  "wall_above_feet": 0.352,
+  "O": {
+   "eye": 0.455,
+   "head_above_wall": 0.202,
+   "eye_above_wall": 0.103
+  },
+  "C_before": {
+   "eye": 0.437,
+   "head_above_wall": 0.214,
+   "eye_above_wall": 0.085
+  },
+  "C_after": {
+   "eye": 0.451,
+   "head_above_wall": 0.228,
+   "eye_above_wall": 0.099
+  }
+ },
+ "roof_clearance": {
+  "bus": {
+   "O": 0.16,
+   "C_after": 0.143
+  },
+  "car": {
+   "O": 0.014,
+   "C_after": 0.005
+  }
+ }
+}
