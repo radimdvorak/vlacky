@@ -41,13 +41,14 @@ const SKIN := [
 	Color("9f6a47"),
 ]
 
-## Hair: brown, dark brown, light, red, grey. The two-tone paint is derived from each base.
+## Hair: brown, dark brown, light, red, silver grey. The two-tone paint is derived from each
+## base; the grey is light enough to read as grey on every skin tone.
 const HAIR := [
 	Color("7a4f33"),
 	Color("3e2a1d"),
 	Color("c69254"),
 	Color("a4542f"),
-	Color("9b958d"),
+	Color("b9b4ab"),
 ]
 
 ## Muted accent palette for hats, scarves and backpacks; works next to all TRAIN_COLORS.
@@ -63,20 +64,20 @@ const ACCENT := [
 	Color("b9754f"),  # terracotta
 ]
 
-## hair: 0 short, 1 parted, 2 messy, 3 long, 4 pigtails, 5 bun
-## clothes: 0 C jacket, 1 sweater, 2 overalls, 3 dress, 4 vest
+## hair: 0 short, 1 parted, 2 messy, 3 shoulder-length, 4 pigtails, 5 bun, 6 balding crown
+## clothes: 0 C jacket, 1 sweater, 2 overalls, 3 dress, 4 waistcoat, 5 railway uniform
 ## face: 0 C, 1 raised brows, 2 moustache, 3 short beard
-## accessories: any of glasses, cap, hat, backpack, scarf, railway_cap
+## accessories: any of glasses, cap, hat, backpack, scarf, railway_cap, apron
 const LOOKS := [
 	{"name": "C", "archetype": "malovaná hračka", "hair": 0, "hair_color": 0, "skin": 0, "clothes": 0, "face": 0, "accessories": [], "accent": 0},
 	{"name": "kluk", "archetype": "chlapec", "hair": 1, "hair_color": 2, "skin": 0, "clothes": 1, "face": 1, "accessories": ["cap"], "accent": 0},
 	{"name": "děvče", "archetype": "děvče", "hair": 4, "hair_color": 0, "skin": 1, "clothes": 3, "face": 0, "accessories": [], "accent": 2},
-	{"name": "mladý muž", "archetype": "mladý muž", "hair": 1, "hair_color": 1, "skin": 2, "clothes": 4, "face": 1, "accessories": [], "accent": 5},
+	{"name": "mladý muž", "archetype": "mladý muž", "hair": 1, "hair_color": 1, "skin": 2, "clothes": 4, "face": 1, "accessories": [], "accent": 1},
 	{"name": "mladá žena", "archetype": "mladá žena", "hair": 3, "hair_color": 1, "skin": 0, "clothes": 3, "face": 0, "accessories": ["scarf"], "accent": 4},
-	{"name": "dědeček", "archetype": "dědeček", "hair": 0, "hair_color": 4, "skin": 0, "clothes": 4, "face": 2, "accessories": ["glasses"], "accent": 5},
-	{"name": "babička", "archetype": "babička", "hair": 5, "hair_color": 4, "skin": 1, "clothes": 3, "face": 0, "accessories": ["glasses", "scarf"], "accent": 4},
+	{"name": "dědeček", "archetype": "dědeček", "hair": 6, "hair_color": 4, "skin": 0, "clothes": 4, "face": 2, "accessories": ["glasses"], "accent": 0},
+	{"name": "babička", "archetype": "babička", "hair": 5, "hair_color": 4, "skin": 1, "clothes": 3, "face": 0, "accessories": ["glasses", "scarf", "apron"], "accent": 4},
 	{"name": "turista", "archetype": "turista", "hair": 2, "hair_color": 2, "skin": 2, "clothes": 1, "face": 1, "accessories": ["cap", "backpack"], "accent": 3},
-	{"name": "železničář", "archetype": "železničář", "hair": 1, "hair_color": 1, "skin": 2, "clothes": 4, "face": 2, "accessories": ["railway_cap"], "accent": 7},
+	{"name": "železničář", "archetype": "železničář", "hair": 1, "hair_color": 1, "skin": 2, "clothes": 5, "face": 2, "accessories": ["railway_cap"], "accent": 7},
 	{"name": "kluk s batohem", "archetype": "školák", "hair": 0, "hair_color": 2, "skin": 1, "clothes": 2, "face": 0, "accessories": ["backpack"], "accent": 8},
 	{"name": "holčička", "archetype": "školačka", "hair": 4, "hair_color": 3, "skin": 0, "clothes": 1, "face": 0, "accessories": ["glasses"], "accent": 4},
 	{"name": "mladík", "archetype": "mladík", "hair": 2, "hair_color": 1, "skin": 3, "clothes": 2, "face": 1, "accessories": ["cap"], "accent": 1},

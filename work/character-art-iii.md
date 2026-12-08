@@ -21,10 +21,10 @@ Katalog je v `scripts/view3d/person_looks.gd`. Pořadí je **append-only**: ulo�
 | 2 | děvče | culíky | hnědá | velmi světlá | šaty | C | – |
 | 3 | mladý muž | pěšinka | tmavě hnědá | střední | vesta | zvednuté obočí | – |
 | 4 | mladá žena | delší vlasy | tmavě hnědá | světlá C | šaty | C | šátek |
-| 5 | dědeček | krátký C | šedivá | světlá C | vesta | knírek | brýle |
-| 6 | babička | drdol | šedivá | velmi světlá | šaty | C | brýle, šátek |
+| 5 | dědeček | pleš s věncem | stříbrná | světlá C | vesta | knírek | brýle |
+| 6 | babička | drdol | stříbrná | velmi světlá | šaty | C | brýle, šátek, zástěra |
 | 7 | turista | rozcuchaný | světlá | střední | svetřík | zvednuté obočí | kšiltovka, batůžek |
-| 8 | železničář | pěšinka | tmavě hnědá | střední | vesta | knírek | železničářská čepice |
+| 8 | železničář | pěšinka | tmavě hnědá | střední | uniforma | knírek | železničářská čepice |
 | 9 | kluk s batohem | krátký C | světlá | velmi světlá | laclové kalhoty | C | batůžek |
 | 10 | holčička | culíky | zrzavá | světlá C | svetřík | C | brýle |
 | 11 | mladík | rozcuchaný | tmavě hnědá | tmavší | laclové kalhoty | zvednuté obočí | kšiltovka |
@@ -33,9 +33,18 @@ Katalog je v `scripts/view3d/person_looks.gd`. Pořadí je **append-only**: ulo�
 | 14 | teta | drdol | hnědá | světlá C | svetřík | C | šátek |
 | 15 | školák | pěšinka | hnědá | tmavší | kabátek C | C | kšiltovka |
 | 16 | dívka | delší vlasy | hnědá | střední | laclové kalhoty | C | – |
-| 17 | pán | krátký C | šedivá | tmavší | vesta | krátké vousy | klobouček |
+| 17 | pán | krátký C | stříbrná | tmavší | vesta | plnovous | klobouček |
 
-Pleti: `efc695` (C), `f3d4ae`, `d29b6d`, `9f6a47`. Vlasy: `7a4f33`, `3e2a1d`, `c69254`, `a4542f`, `9b958d`. Doplňkové barvy jsou z malé tlumené palety (`c9584a`, `3f6f8a`, `d8a441`, `4f7f64`, `7a5c8f`, `efe3c8`, `5b4636`, `2f4f6f`, `b9754f`) a ladí vedle všech pěti `TRAIN_COLORS`. Hlavní plocha oblečení na hrudi zůstává přesně `person_color`; u laclových kalhot je to náprsník, u šatů živůtek, u vesty základ pod vestou.
+Pleti: `efc695` (C), `f3d4ae`, `d29b6d`, `9f6a47`. Vlasy: `7a4f33`, `3e2a1d`, `c69254`, `a4542f`, `b9b4ab` (stříbrná, v2 světlejší). Doplňkové barvy jsou z malé tlumené palety (`c9584a`, `3f6f8a`, `d8a441`, `4f7f64`, `7a5c8f`, `efe3c8`, `5b4636`, `2f4f6f`, `b9754f`) a ladí vedle všech pěti `TRAIN_COLORS`. Hlavní plocha oblečení na hrudi zůstává přesně `person_color`; u laclových kalhot je to náprsník, u šatů živůtek, u vesty základ pod vestou.
+
+**Výtvarné doladění v2** (větev `exp/cha3-art`; indexy, jména, váhy ani seed mapa se nemění; look 0 je bitově původní C):
+
+- **Střihy se liší tvarem, ne jen barvou.** Šaty mají áčkovou sukni s rozšířeným lemem (0,138 m do strany), pas se šerpou v doplňkové barvě, krátké rukávy a kulatý límeček; babička navíc zástěru. Svetr je plnější, má žebrovaný lem, manžety, pruhy a rolák. Laclové kalhoty mají náprsník, šle křížené na zádech, kosočtverečnou kapsu, zlaté knoflíky, krémové tričko s krátkým rukávem a ohrnuté nohavice. Vesta má výstřih do V, košili, kravatu, tři knoflíky a kapsičky. Kabátek C zůstává.
+- **Železničář** má vlastní uniformu (střih 5): dvouřadé zlaté knoflíky, opasek s přezkou, stojáček, nárameníky a lemování rukávů; čepice s plochým vrškem, tmavou páskou, šňůrou, kšiltem a odznakem.
+- **Účesy:** drdol je skutečný 3D drdol s gumičkou (s vánoční čepicí se posune do týla), delší vlasy padají až k ramenům, culíky odstávají do stran s gumičkami. Copánky nebyly prototypované: culíky drží výraznou siluetu zepředu i zezadu a přežijí LOD 1/2, kdežto copy by splývaly s tělem.
+- **Starší postavy:** stříbrné vlasy, dědeček pleš s věncem, pán plnovous, výraznější obočí, brýle s tmavšími obroučkami.
+- **Obličej:** barva úsměvu podle pleti (tmavší pleť má tmavší rty), tvářičky se k tmavé pleti přimíchají méně; ve 2D odlesk v očích a obočí.
+- **2D** kreslí tytéž střihy a účesy zjednodušeně ve stejných barvách.
 
 ## Technické řešení
 
@@ -78,32 +87,39 @@ Soubory: `scripts/view3d/person_looks.gd` (nový katalog), `scripts/view3d/perso
 
 ## Trojúhelníky a výšky
 
-Sloučený mesh, jedna plocha, sdílený vertex materiál; rozpočty LOD 0 ≤ 2 500, LOD 1 ≤ 500, LOD 2 ≤ 100. Hodnoty z `tools/character_art_iii_capture.gd --measure` (`work/benchmarks/character-art-iii-2026-12-08.json`).
+Sloučený mesh, jedna plocha, sdílený vertex materiál; rozpočty LOD 0 ≤ 2 500, LOD 1 ≤ 500, LOD 2 ≤ 100, vše včetně doplňků a vánoční čepice. Hodnoty po doladění v2 z `tools/character_art_iii_capture.gd --measure`. Původní hodnoty prototypu jsou v `work/benchmarks/character-art-iii-2026-12-08.json`.
 
 | # | Vzhled | L0 | L0+čepice | L1 | L1+čepice | L2 | L2+čepice | Max. výška bez čepice |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
 | 0 | C | 2 224 | 2 332 | 410 | 470 | 72 | 95 | 0,5799 |
-| 1 | kluk | 2 097 | 2 160 | 443 | 450 | 92 | 87 | 0,5750 |
-| 2 | děvče | 2 256 | 2 400 | 434 | 490 | 84 | 99 | 0,5723 |
-| 3 | mladý muž | 2 031 | 2 160 | 399 | 446 | 80 | 95 | 0,5723 |
-| 4 | mladá žena | 2 316 | 2 460 | 430 | 486 | 80 | 95 | 0,5723 |
-| 5 | dědeček | 2 140 | 2 248 | 402 | 446 | 80 | 95 | 0,5799 |
-| 6 | babička | 2 340 | 2 484 | 430 | 486 | 80 | 95 | 0,5723 |
-| 7 | turista | 2 170 | 2 212 | 468 | 460 | 92 | 87 | 0,5750 |
-| 8 | železničář | 2 165 | 2 208 | 451 | 446 | 100 | 95 | 0,5750 |
-| 9 | kluk s batohem | 2 192 | 2 300 | 432 | 476 | 76 | 91 | 0,5799 |
-| 10 | holčička | 2 128 | 2 272 | 406 | 462 | 84 | 99 | 0,5723 |
-| 11 | mladík | 2 206 | 2 248 | 474 | 466 | 96 | 91 | 0,5750 |
-| 12 | slečna | 2 298 | 2 376 | 458 | 486 | 100 | 95 | 0,5760 |
-| 13 | strejda | 2 272 | 2 380 | 390 | 434 | 72 | 87 | 0,5799 |
-| 14 | teta | 2 132 | 2 276 | 402 | 458 | 80 | 95 | 0,5723 |
-| 15 | školák | 2 269 | 2 332 | 427 | 434 | 92 | 87 | 0,5750 |
-| 16 | dívka | 2 152 | 2 296 | 418 | 474 | 84 | 99 | 0,5723 |
-| 17 | pán | 2 206 | 2 248 | 430 | 446 | 100 | 95 | 0,5799 |
+| 1 | kluk | 2 122 | 2 200 | 434 | 450 | 92 | 87 | 0,5750 |
+| 2 | děvče | 2 200 | 2 344 | 426 | 482 | 84 | 99 | 0,5723 |
+| 3 | mladý muž | 1 965 | 2 094 | 399 | 446 | 72 | 87 | 0,5723 |
+| 4 | mladá žena | 2 180 | 2 324 | 414 | 470 | 80 | 95 | 0,5723 |
+| 5 | dědeček | 2 062 | 2 206 | 390 | 446 | 72 | 87 | 0,5723 |
+| 6 | babička | 2 290 | 2 434 | 437 | 493 | 80 | 95 | 0,5723 |
+| 7 | turista | 2 170 | 2 248 | 444 | 460 | 92 | 87 | 0,5750 |
+| 8 | železničář | 2 218 | 2 244 | 414 | 430 | 92 | 87 | 0,5780 |
+| 9 | kluk s batohem | 2 202 | 2 310 | 436 | 480 | 76 | 91 | 0,5799 |
+| 10 | holčička | 2 280 | 2 424 | 414 | 470 | 84 | 99 | 0,5723 |
+| 11 | mladík | 2 184 | 2 262 | 454 | 470 | 96 | 91 | 0,5750 |
+| 12 | slečna | 2 182 | 2 240 | 442 | 470 | 100 | 95 | 0,5760 |
+| 13 | strejda | 2 280 | 2 388 | 390 | 434 | 72 | 87 | 0,5799 |
+| 14 | teta | 2 250 | 2 394 | 419 | 475 | 80 | 95 | 0,5723 |
+| 15 | školák | 2 246 | 2 324 | 418 | 434 | 92 | 87 | 0,5750 |
+| 16 | dívka | 2 190 | 2 334 | 422 | 478 | 84 | 99 | 0,5723 |
+| 17 | pán | 2 160 | 2 218 | 418 | 446 | 92 | 87 | 0,5760 |
 
-Maxima: LOD 0 s čepicí 2 484 (babička), LOD 1 s čepicí 486, LOD 2 bez čepice 100 a s čepicí 99. Vše je v rozpočtu. LOD 2 má někdy s čepicí méně trojúhelníků než bez ní, protože čepice nahradí pokrývku a ztratí bambuli.
+Maxima: LOD 0 2 290 a s čepicí 2 434 (babička); LOD 1 454 (mladík) a s čepicí 493 (babička); LOD 2 100 (slečna) a s čepicí 99. Vše je v rozpočtu. LOD 2 má někdy s čepicí méně trojúhelníků než bez ní, protože čepice nahradí pokrývku a ztratí bambuli. Úspora pro šaty, culíky a delší vlasy: hrany barevných pásů leží na existujících prstencích profilu, LOD 1 má jednodušší culíky a drdol a pod delšími vlasy nejsou uši.
 
-**Výška a vozidla:** bez čepice je maximum 0,5799 m, tedy 5,1 mm pod stropem auta (0,585 m). V autobusu je nad hlavou 0,148 m. V autě naměřeno 0,005–0,008 m; v zimě s vánoční čepicí je clearance **−0,041 m** (čepice prochází střechou). To je zděděné omezení C z CA II, ne novinka katalogu; nižší varianta čepice pro auto není v prototypu implementovaná. Vánoční čepice na katalogových lookech dosahuje 0,7095 m v LOD 0/1 a 0,6711 m v LOD 2 (bez bambule); look 0 má v LOD 2 původních 0,7111 m.
+**Výška a vozidla:** bez čepice je maximum 0,5799 m (looky 0, 9 a 13); železničářská čepice 0,5780 m. Test teď hlídá hranici 0,580 m. S vánoční čepicí 0,7095 m na katalogových lookech a 0,7111 m na looku 0. Vůle nad nejvyšší hlavou, počítaná přes všechny looky, LOD a stavy čepice s měřítkem sedící postavy:
+
+| Vozidlo | Bez čepice | S vánoční čepicí |
+|---|---:|---:|
+| autobus (měřítko 0,65) | 0,143 m | 0,058 m |
+| auto (měřítko 0,357) | 0,005 m | **−0,042 m** |
+
+Nejnižší vůli má vždy look 0, takže záporná hodnota v autě s čepicí je zděděné omezení C, ne novinka katalogu. Vagon a loďka střechu nemají.
 
 ## Draw calls, cache, paměť a příprava (PC)
 
@@ -140,25 +156,36 @@ Cache saturuje u 18 × 5 × 3 = 270 kombinací; při 400 postavách už další 
 
 ## Snímky
 
-Surová PNG jsou jen v `%TEMP%\vlacky-character-art-iii\raw-final4\`; v repozitáři jsou zmenšené JPG v `work/character-art-iii/`. Všechny 3D záběry používají stejné světlo, letní prostředí (kromě zimní kontroly), `view.model_lod_enabled = true` a stejnou kameru pro srovnávané dvojice.
+**v2 (výtvarné doladění):** surová PNG jsou jen v `%TEMP%\vlacky-character-art-iii-v2\` (`final\` po, `before\` stav 5265d61); v repozitáři jsou zmenšené JPG v `work/character-art-iii/v2/`. Všechny 3D záběry mají `view.model_lod_enabled = true` (kromě záběrů bez LOD) a srovnávané dvojice stejnou kameru.
 
-- [contact-sheet-front.jpg](character-art-iii/contact-sheet-front.jpg) – všech 18 vzhledů zepředu, LOD 0, popisky indexů
-- [contact-sheet-back.jpg](character-art-iii/contact-sheet-back.jpg) – tytéž zezadu
-- [contact-sheet-three-quarter.jpg](character-art-iii/contact-sheet-three-quarter.jpg) – tytéž ze tří čtvrtin
-- [details.jpg](character-art-iii/details.jpg) – účesy (culíky, delší vlasy, drdol), batůžek, čepice, vesta, brýle a knírek
-- [lod-compare.jpg](character-art-iii/lod-compare.jpg) – LOD 0 / 1 / 2 vedle sebe pro looky 2, 6, 8, 12 a 17
-- [platform-diverse.jpg](character-art-iii/platform-diverse.jpg) – nástupiště s 20 různorodými postavami a 6 na chodníku
-- [platform-uniform.jpg](character-art-iii/platform-uniform.jpg) – stejná scéna, stejné barvy a pozice, všechny look 0
-- [platform-compare.jpg](character-art-iii/platform-compare.jpg) – obě varianty vedle sebe
-- [walkway.jpg](character-art-iii/walkway.jpg) – skupina na chodníku
-- [figure-eye.jpg](character-art-iii/figure-eye.jpg) – pohled z očí jiné postavičky ve výšce 0,46 m
-- [vehicles.jpg](character-art-iii/vehicles.jpg) – autobus, auto, vagon a loďka
-- [wagon.jpg](character-art-iii/wagon.jpg), [bus.jpg](character-art-iii/bus.jpg), [car.jpg](character-art-iii/car.jpg), [boat.jpg](character-art-iii/boat.jpg) – jednotlivé vozy
-- [2d-looks.jpg](character-art-iii/2d-looks.jpg) – 2D náhled všech 18 vzhledů se stejnými indexy
-- [christmas.jpg](character-art-iii/christmas.jpg) – vánoční čepice na culících, drdolu, železničářské čepici a klobouku, včetně auta
-- [winter.jpg](character-art-iii/winter.jpg) – kontrolní záběr skupiny v zimě
-- [nolod.jpg](character-art-iii/nolod.jpg) – režim `model_lod_enabled = false`
-- [measure.jpg](character-art-iii/measure.jpg) – široký měřicí záběr rozmanité vs. samé C
+- [catalogue-front.jpg](character-art-iii/v2/catalogue-front.jpg) – všech 18 vzhledů zepředu, LOD 0
+- [catalogue-back.jpg](character-art-iii/v2/catalogue-back.jpg) – tytéž zezadu
+- [catalogue-three-quarter.jpg](character-art-iii/v2/catalogue-three-quarter.jpg) – tytéž ze tří čtvrtin
+- [details-hair.jpg](character-art-iii/v2/details-hair.jpg) – účesy zepředu a zezadu: culíky, delší vlasy, drdol, pleš, stříbrné vlasy, plnovous
+- [details-clothes.jpg](character-art-iii/v2/details-clothes.jpg) – oblečení: svetr, šaty, šaty se zástěrou, vesta, laclové kalhoty, uniforma železničáře, kabátek C
+- [before-after-1.jpg](character-art-iii/v2/before-after-1.jpg) – před (5265d61) a po, stejné looky a kamera, část 1
+- [before-after-2.jpg](character-art-iii/v2/before-after-2.jpg) – část 2
+- [lod-compare-1.jpg](character-art-iii/v2/lod-compare-1.jpg) – LOD 0 / 1 / 2 pro looky 0–8
+- [lod-compare-2.jpg](character-art-iii/v2/lod-compare-2.jpg) – LOD 0 / 1 / 2 pro looky 9–17
+- [2d-looks.jpg](character-art-iii/v2/2d-looks.jpg) – 2D katalog, pleti a kontrast úsměvu, vánoční čepice ve 2D
+- [platform-diverse.jpg](character-art-iii/v2/platform-diverse.jpg) – nástupiště s různorodými postavami
+- [figure-eye.jpg](character-art-iii/v2/figure-eye.jpg) – pohled z výšky očí mezi postavami
+- [walkway.jpg](character-art-iii/v2/walkway.jpg) – skupina na chodníku
+- [play.jpg](character-art-iii/v2/play.jpg) – hřiště a lavička v zahradě
+- [vehicles.jpg](character-art-iii/v2/vehicles.jpg) – vagon, autobus, auto, loďka a auto s vánočními čepicemi, s vůlí nad hlavou
+- [christmas-details.jpg](character-art-iii/v2/christmas-details.jpg) – vánoční čepice na culících, delších vlasech, drdolu, železničáři a klobouku
+- [christmas-grid.jpg](character-art-iii/v2/christmas-grid.jpg) – vánoční čepice na všech 18 lookech v LOD 0, 1, 2 a bez LOD
+- [nolod.jpg](character-art-iii/v2/nolod.jpg) – režim `model_lod_enabled = false`
+- [winter.jpg](character-art-iii/v2/winter.jpg) – zimní kontrolní záběr
+
+**Původní prototyp:** surová PNG byla v `%TEMP%\vlacky-character-art-iii\raw-final4\`; v repozitáři jsou zmenšené JPG v `work/character-art-iii/`.
+
+- [contact-sheet-front.jpg](character-art-iii/contact-sheet-front.jpg), [contact-sheet-back.jpg](character-art-iii/contact-sheet-back.jpg), [contact-sheet-three-quarter.jpg](character-art-iii/contact-sheet-three-quarter.jpg) – katalog zepředu, zezadu a ze tří čtvrtin
+- [details.jpg](character-art-iii/details.jpg), [lod-compare.jpg](character-art-iii/lod-compare.jpg) – detaily a LOD
+- [platform-diverse.jpg](character-art-iii/platform-diverse.jpg), [platform-uniform.jpg](character-art-iii/platform-uniform.jpg), [platform-compare.jpg](character-art-iii/platform-compare.jpg), [measure.jpg](character-art-iii/measure.jpg) – rozmanitá scéna vs. samé C
+- [walkway.jpg](character-art-iii/walkway.jpg), [figure-eye.jpg](character-art-iii/figure-eye.jpg) – chodník a pohled z očí postavičky
+- [vehicles.jpg](character-art-iii/vehicles.jpg), [wagon.jpg](character-art-iii/wagon.jpg), [bus.jpg](character-art-iii/bus.jpg), [car.jpg](character-art-iii/car.jpg), [boat.jpg](character-art-iii/boat.jpg) – vozidla
+- [2d-looks.jpg](character-art-iii/2d-looks.jpg), [christmas.jpg](character-art-iii/christmas.jpg), [winter.jpg](character-art-iii/winter.jpg), [nolod.jpg](character-art-iii/nolod.jpg) – 2D, Vánoce, zima a režim bez LOD
 
 ## Roční období a LOD
 

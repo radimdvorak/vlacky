@@ -5,7 +5,9 @@ extends SceneTree
 ##   godot --headless --path . --script res://tools/character_art_iii_capture.gd -- --measure
 ## Captures need a real renderer and a window:
 ##   godot --path . --script res://tools/character_art_iii_capture.gd -- --out=%TEMP%\vlacky-character-art-iii\raw --manifest=work/benchmarks/character-art-iii-2026-12-08.json
-## `--looks=0,2,8` limits the run; `--tag=before` prefixes every file.
+## `--looks=0,2,8` limits the run; `--tag=before` prefixes every file; `--only=catalogue,lods`
+## runs only the named stages (catalogue, lods, details, groups, play, vehicles, christmas,
+## winter, nolod, 2d, measure).
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
@@ -20,6 +22,7 @@ var _out := ""
 var _manifest := ""
 var _tag := ""
 var _looks: Array = []
+var _only: Array = []
 var _viewport: SubViewport
 var _view
 var _world
@@ -31,6 +34,10 @@ var _walk_ids: Array = []
 var _bus_ids: Array = []
 var _car_ids: Array = []
 var _boat_ids: Array = []
+var _play_ids: Array = []
+var _garden_ids: Array = []
+var _playground: Node2D
+var _garden: Node2D
 var _bus_id := 0
 var _car_id := 0
 var _observer_id := 0
@@ -47,6 +54,7 @@ func _run() -> void:
 		if arg.begins_with("--out="): _out = arg.trim_prefix("--out=")
 		if arg.begins_with("--manifest="): _manifest = arg.trim_prefix("--manifest=")
 		if arg.begins_with("--tag="): _tag = arg.trim_prefix("--tag=") + "-"
+		if arg.begins_with("--only="): _only = Array(arg.trim_prefix("--only=").split(","))
 		if arg.begins_with("--looks="):
 			_looks = []
 			for part in arg.trim_prefix("--looks=").split(","): _looks.append(int(part))
@@ -176,16 +184,17 @@ func _capture() -> void:
 	_world._set_season("summer")
 	_build_world()
 	await _make_view()
-	await _capture_catalogue()
-	await _capture_lods()
-	await _capture_details()
-	await _capture_groups()
-	await _capture_vehicles()
-	await _capture_christmas()
-	await _capture_winter()
-	await _capture_without_lod()
-	await _capture_2d()
-	await _measure_scene()
+	if _wants("catalogue"): await _capture_catalogue()
+	if _wants("lods"): await _capture_lods()
+	if _wants("details"): await _capture_details()
+	if _wants("groups"): await _capture_groups()
+	if _wants("play"): await _capture_play()
+	if _wants("vehicles"): await _capture_vehicles()
+	if _wants("christmas"): await _capture_christmas()
+	if _wants("winter"): await _capture_winter()
+	if _wants("nolod"): await _capture_without_lod()
+	if _wants("2d"): await _capture_2d()
+	if _wants("measure"): await _measure_scene()
 	_metrics["captures"] = _capture_names
 	_write_manifest()
 	print("CAPTURE done: ", _capture_names.size(), " raw images in ", _out)
@@ -233,6 +242,7 @@ func _build_world() -> void:
 	_observer_id = observer.get_instance_id()
 	_seat_vehicles()
 	_seat_boat()
+	_place_play()
 	_world._toolbar.close_menus()
 	_world.visible = false
 
@@ -278,6 +288,37 @@ func _seat_boat() -> void:
 		boat.seat_item(item, seat)
 		_world._cargo.append(item)
 		_boat_ids.append(item.get_instance_id())
+
+
+## A playground and a garden with figures on every slot: the bench, the slide, the swing,
+## the carousel and the garden beds, so the catalogue looks are seen at play too.
+func _place_play() -> void:
+	for row in [[Main.Toolbar.Action.PLAYGROUND, Vector2(250, 215)], [Main.Toolbar.Action.GARDEN, Vector2(1010, 640)]]:
+		var before: int = _world._features.size()
+		_world._select_tool(row[0])
+		_world._begin_feature(row[1])
+		_world._finish_feature()
+		_world._cancel_feature()
+		# A new feature grows in from zero scale; finish that animation before the 3D build.
+		Support.settle_animations(self)
+		if _world._features.size() == before:
+			push_error("Capture: the play feature was not placed")
+			continue
+		var feature = _world._features[-1]
+		if feature.kind == "playground": _playground = feature
+		else: _garden = feature
+	var looks := [2, 10, 9, 16, 1, 6]
+	if _playground != null:
+		var slots: Array = Main.Playground.Art.SLOTS.keys()
+		for i in slots.size():
+			var item := _add_person(_world._cargo_layer, Vector2.ZERO, i + 1, _play_ids, looks[i % looks.size()])
+			_playground.attach(item, slots[i])
+	if _garden != null:
+		var garden_looks := [5, 14, 12]
+		var garden_slots := ["bench", "bed_a", "bed_b"]
+		for i in garden_slots.size():
+			var item := _add_person(_world._cargo_layer, Vector2.ZERO, i + 2, _garden_ids, garden_looks[i])
+			_garden.attach(item, garden_slots[i])
 
 
 func _add_person(parent: Node2D, at: Vector2, colour_index: int, ids: Array, look: int) -> Node2D:
@@ -342,9 +383,9 @@ func _capture_catalogue() -> void:
 	_stage_clear()
 
 
-## LOD 0, 1 and 2 side by side for the most distinct looks.
+## LOD 0, 1 and 2 side by side for every look.
 func _capture_lods() -> void:
-	for look in [2, 6, 8, 12, 17]:
+	for look in _looks:
 		for child in _stage.get_children():
 			if child.has_meta("lod_model"): child.queue_free()
 		await process_frame
@@ -356,17 +397,22 @@ func _capture_lods() -> void:
 			node.position = Vector3(0, 0.1, 0.48 - lod * 0.48)
 			node.set_meta("lod_model", true)
 			_stage.add_child(node)
-		await _shoot_stage("lod-%02d" % look, Vector3(1.55, 0.52, 0.0), Vector3(0, 0.36, 0.0), 40.0)
+		await _shoot_stage("lod-%02d" % look, Vector3(1.55, 0.55, 0.0), Vector3(0, 0.36, 0.0), 40.0)
 		for child in _stage.get_children():
 			if child.has_meta("lod_model"): child.queue_free()
 		await process_frame
 
 
-## Close-ups of the accessories, hair and clothes that differ most.
+## Close-ups: hairstyles from the front three-quarter and from behind, clothes from the
+## front three-quarter, the elderly faces from the front.
 func _capture_details() -> void:
-	for look in [2, 3, 5, 6, 7, 8]:
+	for look in [2, 4, 5, 6, 10, 12, 14, 16, 17]:
 		_stage_one(look, false)
-		await _shoot_stage("detail-%02d" % look, Vector3(0.78, 0.42, 0.2), Vector3(0, 0.40, 0.0), 50.0)
+		await _shoot_stage("hair-%02d-front" % look, Vector3(0.62, 0.58, 0.4), Vector3(0, 0.46, 0.0), 38.0)
+		await _shoot_stage("hair-%02d-back" % look, Vector3(-0.64, 0.6, -0.36), Vector3(0, 0.45, 0.0), 38.0)
+	for look in [1, 2, 3, 6, 8, 9, 13, 14, 17]:
+		_stage_one(look, false)
+		await _shoot_stage("clothes-%02d" % look, Vector3(0.78, 0.46, 0.55), Vector3(0, 0.31, 0.0), 40.0)
 	_stage_clear()
 
 
@@ -413,12 +459,41 @@ func _capture_groups() -> void:
 	await _shoot("platform-uniform", group + Vector3(2.2, 1.45, 3.8), group + Vector3(0, 0.02, 0), 58.0)
 
 
+## The playground (slide, swing, carousel, bench) and the garden bench and beds.
+func _capture_play() -> void:
+	_world.visible = true
+	_view.christmas = false
+	# The 3D scan skips features hidden in the 2D tree, so rebuild with the world visible.
+	await _view.rebuild(_world.world_state)
+	_view.sync()
+	await _settle()
+	if _playground != null and not _play_ids.is_empty():
+		var at := _centre(_play_ids, 0.25)
+		await _shoot("playground", at + Vector3(1.9, 1.5, 2.6), at, 50.0)
+		await _shoot("playground-close", at + Vector3(1.0, 0.7, 1.35), at, 50.0)
+	if _garden != null and not _garden_ids.is_empty():
+		var bench: Vector3 = (_view.payloads[_garden_ids[0]] as Node3D).global_position
+		await _shoot("garden-bench", bench + Vector3(0.95, 0.55, 0.75), bench + Vector3(0, 0.3, 0), 45.0)
+		var beds := _centre(_garden_ids, 0.25)
+		await _shoot("garden", beds + Vector3(1.6, 1.3, 2.2), beds, 50.0)
+	for id in _play_ids + _garden_ids:
+		var model: Node3D = _view.payloads.get(id)
+		var item = _cargo_by_id(id)
+		if model != null and item != null:
+			print("PLAY look=%d slot=%s feet_y=%.3f visible=%s" % [item.look, item.play_slot, model.global_position.y, model.visible])
+	_world.visible = false
+
+
 func _capture_vehicles() -> void:
 	_world.visible = true
 	_view.christmas = false
-	_set_looks(_wagon_ids + _bus_ids + _car_ids + _boat_ids, true)
+	_assign(_wagon_ids, [4, 6, 12])
+	_assign(_bus_ids, [8, 2, 17, 10, 6, 13, 12, 16])
+	_assign(_car_ids, [8, 13])
+	_assign(_boat_ids, [6, 16])
 	_view.sync()
 	await _settle()
+	_clearance_table()
 	var wagon := _centre(_wagon_ids, 0.0)
 	await _shoot("wagon", wagon + Vector3(0.8, 0.62, 1.35), wagon + Vector3(0, 0.15, 0), 50.0)
 	await _shoot("wagon-side", wagon + Vector3(0.0, 0.45, 1.8), wagon + Vector3(0, 0.3, 0), 50.0)
@@ -452,10 +527,34 @@ func _capture_christmas() -> void:
 	_view.christmas = true
 	_view.sync()
 	await _settle()
-	for look in [2, 6, 8, 12]:
+	for look in [2, 4, 6, 8, 12, 17]:
 		_stage_one(look, true)
-		await _shoot_stage("christmas-%02d" % look, Vector3(0.95, 0.46, 0.0), Vector3(0, 0.42, 0.0), 50.0)
+		await _shoot_stage("christmas-%02d" % look, Vector3(0.62, 0.5, 0.42), Vector3(0, 0.42, 0.0), 45.0)
 	_stage_clear()
+	# Every look with the cap, one image per LOD, in a 6 x 3 grid on a wider board.
+	var wide := MeshInstance3D.new()
+	var wide_box := BoxMesh.new()
+	wide_box.size = Vector3(1.8, 0.2, 2.3)
+	wide.mesh = wide_box
+	wide.material_override = _view.material(Color("d9c9a8"))
+	wide.set_meta("lod_model", true)
+	_stage.add_child(wide)
+	for lod in 3:
+		for child in _stage.get_children():
+			if child.has_meta("lod_model") and child != wide: child.queue_free()
+		await process_frame
+		for look in Looks.count():
+			var template: Dictionary = _view.model_lod.mesh("person", SHIRT, lod, look)
+			var node := MeshInstance3D.new()
+			node.mesh = template.mesh
+			node.material_override = template.material
+			node.position = Vector3(0.5 - (look / 6) * 0.5, 0.1, -0.9 + (look % 6) * 0.36)
+			node.set_meta("lod_model", true)
+			_stage.add_child(node)
+		await _shoot_stage("christmas-grid-lod%d" % lod, Vector3(2.9, 1.9, 0.0), Vector3(-0.05, 0.25, 0.0), 44.0)
+	for child in _stage.get_children():
+		if child.has_meta("lod_model"): child.queue_free()
+	await process_frame
 	_world.visible = true
 	# A look with a bun in the car: the cap is taller than the car roof, a known CA II limit.
 	if _view.models.has(_car_id):
@@ -492,11 +591,20 @@ func _capture_winter() -> void:
 func _capture_without_lod() -> void:
 	_view.model_lod_enabled = false
 	_view.christmas = false
+	_world.visible = true
+	_set_looks(_group_ids, true)
 	await _view.rebuild(_world.world_state)
 	_view.sync()
 	await _frame()
 	var walk := _centre(_walk_ids, 0.3)
 	await _shoot("nolod-walkway", walk + Vector3(1.4, 0.75, 2.1), walk, 50.0)
+	var group := _centre(_group_ids, 0.3)
+	await _shoot("nolod-platform", group + Vector3(2.2, 1.45, 3.8), group + Vector3(0, 0.02, 0), 58.0)
+	_view.christmas = true
+	_view.sync()
+	await _frame()
+	await _shoot("nolod-christmas", group + Vector3(2.2, 1.45, 3.8), group + Vector3(0, 0.02, 0), 58.0)
+	_view.christmas = false
 	_view.model_lod_enabled = true
 	await _view.rebuild(_world.world_state)
 	_view.sync()
@@ -505,7 +613,7 @@ func _capture_without_lod() -> void:
 
 func _capture_2d() -> void:
 	var viewport := SubViewport.new()
-	viewport.size = Vector2i(960, 540)
+	viewport.size = Vector2i(960, 1000)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(viewport)
 	var grid: Node2D = load("res://tools/character_art_iii_2d.gd").new()
@@ -568,6 +676,41 @@ func _measure_scene() -> void:
 	_metrics["looks"] = Looks.count()
 	_metrics["train_colors"] = Main.TRAIN_COLORS.size()
 	print("PREPARE uniform_ms=%.2f diverse_ms=%.2f" % [uniform_ms, diverse_ms])
+
+
+func _wants(stage: String) -> bool:
+	return _only.is_empty() or _only.has(stage)
+
+
+func _assign(ids: Array, looks: Array) -> void:
+	for i in ids.size():
+		var item = _cargo_by_id(ids[i])
+		if item != null: item.look = looks[i % looks.size()]
+
+
+## Head room above every look in the car and the bus: the roof underside minus the top of
+## the seated figure, at every LOD, with and without the Christmas cap. Prints the lowest
+## value per vehicle and the look that sets it.
+func _clearance_table() -> void:
+	for row in [["bus", _bus_id, _bus_ids, 0.9], ["car", _car_id, _car_ids, 0.02 + 0.4 * 0.7425]]:
+		if not _view.models.has(row[1]) or row[2].is_empty(): continue
+		var body: Vector3 = (_view.models[row[1]] as Node3D).global_position
+		var seated: Node3D = _view.payloads.get(row[2][0])
+		if seated == null: continue
+		var roof: float = body.y + row[3]
+		for cap in [false, true]:
+			var lowest := INF
+			var lowest_look := -1
+			for look in Looks.count():
+				_view.christmas = cap
+				for lod in 3:
+					var top: float = (seated.global_transform * _view.model_lod.mesh("person", SHIRT, lod, look).mesh.get_aabb()).end.y
+					if roof - top < lowest:
+						lowest = roof - top
+						lowest_look = look
+			print("CLEARANCE vehicle=%s cap=%d lowest=%.4f look=%d scale=%.3f roof_underside=%.3f" % [row[0], int(cap), lowest, lowest_look, seated.global_transform.basis.get_scale().y, roof])
+			_metrics["clearance_%s_%s" % [row[0], "cap" if cap else "plain"]] = {"clearance": lowest, "look": lowest_look}
+	_view.christmas = false
 
 
 func _set_looks(ids: Array, diverse: bool) -> void:

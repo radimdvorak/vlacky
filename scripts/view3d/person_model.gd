@@ -121,94 +121,222 @@ func _near(model: Node3D, color: Color, christmas: bool) -> void:
 
 # --- Catalogue looks (look > 0) ----------------------------------------------------------
 
-## LOD 0 and 1 of a catalogue look. The body is shared; clothes style, hair, skin and
-## accessories come from the look's fixed tuple. The exact clothes colour always keeps a
-## clean patch on the chest (a bib for the overalls, the bodice for the dress).
+## Torso profiles [y, rx, rz, kept at LOD 1] of the catalogue clothes. The jacket is the C
+## tunic; the sweater is a little fuller with a ribbed hem; the dress has a fitted bodice, a
+## marked waist and a flared skirt; the uniform jacket reaches lower over the trousers.
+const TUNIC := [[0.122, 0.0, 0.0, true], [0.126, 0.05, 0.058], [0.138, 0.078, 0.09], [0.15, 0.088, 0.101, true], [0.153, 0.098, 0.112, true], [0.165, 0.099, 0.113],
+	[0.199, 0.094, 0.108, true], [0.212, 0.092, 0.106, true], [0.24, 0.087, 0.1], [0.275, 0.079, 0.092, true], [0.3, 0.071, 0.084], [0.32, 0.061, 0.073, true],
+	[0.335, 0.046, 0.056], [0.345, 0.0, 0.0, true]]
+const SWEATER := [[0.122, 0.0, 0.0, true], [0.126, 0.052, 0.06], [0.135, 0.084, 0.096], [0.142, 0.097, 0.11, true], [0.156, 0.1, 0.114], [0.17, 0.098, 0.112, true],
+	[0.2, 0.096, 0.11], [0.24, 0.089, 0.102, true], [0.275, 0.081, 0.094, true], [0.3, 0.073, 0.086], [0.32, 0.063, 0.075, true], [0.335, 0.048, 0.058],
+	[0.345, 0.0, 0.0, true]]
+const DRESS := [[0.112, 0.0, 0.0, true], [0.112, 0.124, 0.138, true], [0.121, 0.131, 0.146], [0.134, 0.128, 0.143], [0.165, 0.112, 0.126, true],
+	[0.195, 0.092, 0.105], [0.212, 0.083, 0.096, true], [0.226, 0.085, 0.098, true], [0.25, 0.085, 0.098], [0.275, 0.079, 0.092, true], [0.3, 0.071, 0.084],
+	[0.32, 0.061, 0.073, true], [0.335, 0.046, 0.056], [0.345, 0.0, 0.0, true]]
+const UNIFORM := [[0.118, 0.0, 0.0, true], [0.121, 0.052, 0.06], [0.13, 0.083, 0.095], [0.138, 0.096, 0.109, true], [0.15, 0.1, 0.114, true], [0.165, 0.099, 0.113],
+	[0.199, 0.094, 0.108, true], [0.212, 0.092, 0.106, true], [0.24, 0.087, 0.1], [0.275, 0.079, 0.092, true], [0.3, 0.071, 0.084], [0.32, 0.061, 0.073, true],
+	[0.335, 0.046, 0.056], [0.345, 0.0, 0.0, true]]
+## The sleeve profile shared by every look (shoulder at 0.032, hand at -0.16).
+const SLEEVE := [[-0.16, 0.0, 0.0, true], [-0.152, 0.02, 0.02], [-0.138, 0.03, 0.03, true], [-0.122, 0.026, 0.026], [-0.11, 0.032, 0.033, true],
+	[-0.097, 0.033, 0.034], [-0.045, 0.032, 0.033], [-0.005, 0.034, 0.035, true], [0.02, 0.027, 0.028], [0.032, 0.0, 0.0, true]]
+## The cream shirt under a waistcoat.
+const SHIRT := Color("f2ebdc")
+## Mouth paint per catalogue skin tone: the C mouth on light skin, deeper on darker skin, so
+## the smile keeps its contrast on every tone.
+const MOUTHS := [Color("a9524a"), Color("a9524a"), Color("8a372f"), Color("5a201c")]
+
+
+## LOD 0 and 1 of a catalogue look. The body proportions are shared; the clothes style
+## changes the torso silhouette and trims, and hair, skin and accessories come from the
+## look's fixed tuple. The exact clothes colour always keeps a clean patch on the chest.
 func _near_look(model: Node3D, color: Color, christmas: bool) -> void:
 	var near := _lod == 0
 	var clothes: int = _profile.clothes
-	var dress: bool = clothes == 3
 	var trousers := color.darkened(0.34)
 	var big: int = 16 if near else 8
 	var limb: int = 10 if near else 5
 	var small: int = 6 if near else 4
-	var leg_colour := _skin if dress else trousers
 	var by_height := func(low: float, high: float, dark: float, bright: float) -> Callable:
 		return func(p: Vector3, base: Color) -> Color: return _shade(base, lerpf(dark, bright, clampf((p.y - low) / (high - low), 0.0, 1.0)))
+	var leg_colour := trousers
+	if clothes == 2: leg_colour = color.darkened(0.12)
+	elif clothes == 3: leg_colour = _skin
 	for z in [-0.054, 0.054]:
 		var shoe := [[0.0, 0.0, 0.0, true], [0.0, 0.047, 0.029, true], [0.011, 0.06, 0.037], [0.03, 0.064, 0.04, true], [0.05, 0.055, 0.035], [0.064, 0.034, 0.024], [0.07, 0.0, 0.0, true]]
 		_lathe(model, _banded(_coarse(shoe), [[-1.0, BOOT.darkened(0.38)], [0.011, BOOT]] if near else [[-1.0, BOOT]]), 8 if near else 5, _at(Vector3(0.02, 0.0, z)),
 			by_height.call(0.0, 0.07, 0.9, 1.14))
-		_lathe(model, _plain(_coarse([[0.05, 0.034, 0.034], [0.1, 0.036, 0.036], [0.14, 0.04, 0.04]]), leg_colour), limb, _at(Vector3(0.0, 0.0, z)),
+		# Overalls have rolled-up hems in a lighter shade of the same fabric.
+		var leg_bands := [[-1.0, leg_colour.lerp(TRIM, 0.4)], [0.072, leg_colour]] if clothes == 2 and near else [[-1.0, leg_colour]]
+		_lathe(model, _banded(_coarse([[0.05, 0.034, 0.034], [0.1, 0.036, 0.036], [0.14, 0.04, 0.04]]), leg_bands), limb, _at(Vector3(0.0, 0.0, z)),
 			by_height.call(0.05, 0.14, 0.86, 1.0))
-	var tunic := [[0.122, 0.0, 0.0, true], [0.126, 0.05, 0.058], [0.138, 0.078, 0.09], [0.15, 0.088, 0.101, true], [0.153, 0.098, 0.112, true], [0.165, 0.099, 0.113],
-		[0.199, 0.094, 0.108, true], [0.212, 0.092, 0.106, true], [0.24, 0.087, 0.1], [0.275, 0.079, 0.092, true], [0.3, 0.071, 0.084], [0.32, 0.061, 0.073, true],
-		[0.335, 0.046, 0.056], [0.345, 0.0, 0.0, true]]
-	var bands: Array
-	match clothes:
-		1: bands = [[-1.0, trousers], [0.15, color.darkened(0.2)], [0.165, color], [0.174, color.lightened(0.2)], [0.188, color]] if near else [[-1.0, trousers], [0.15, color], [0.165, color]]
-		2: bands = [[-1.0, trousers], [0.205, TRIM]]
-		3: bands = [[-1.0, color.darkened(0.18)], [0.20, color]]
-		4: bands = [[-1.0, trousers], [0.15, color]]
-		_: bands = [[-1.0, trousers], [0.15, TRIM], [0.165, color], [0.199, BELT], [0.212, color]] if near else [[-1.0, trousers], [0.15, color], [0.199, BELT], [0.212, color]]
-	_lathe(model, _banded(_coarse(tunic), bands), big, Transform3D.IDENTITY, _tunic_paint(color))
-	if dress:
-		var skirt := [[0.125, 0.108, 0.122, true], [0.145, 0.1, 0.114, true], [0.18, 0.09, 0.103], [0.21, 0.082, 0.094, true]] if near else [[0.125, 0.108, 0.122], [0.21, 0.082, 0.094]]
-		var skirt_bands := [[-1.0, color.darkened(0.18)], [0.142, TRIM], [0.147, color.darkened(0.18)]] if near else [[-1.0, color.darkened(0.18)]]
-		_lathe(model, _banded(_coarse(skirt), skirt_bands), big if near else 4, Transform3D.IDENTITY, _tunic_paint(color))
-	if clothes == 4:
-		# A darker waistcoat over the shirt; the open front keeps the exact clothes colour.
-		var panel := [[0.165, 0.101, 0.115], [0.20, 0.096, 0.11], [0.24, 0.089, 0.103], [0.275, 0.081, 0.095], [0.30, 0.073, 0.087], [0.318, 0.063, 0.077]]
-		var vest := color.darkened(0.3)
-		for side in [1.0, -1.0]:
-			_lathe(model, _plain(_coarse(panel), vest), 6 if near else 4, Transform3D.IDENTITY, Callable(), side * 0.28 if side > 0.0 else -1.13, 0.85)
-	if clothes == 2:
-		# Bib and straps: the bib is the exact clothes colour, the shirt underneath is cream.
-		var bib := [[0.205, 0.096, 0.11], [0.24, 0.091, 0.105, true], [0.30, 0.081, 0.094]]
-		_lathe(model, _plain(_coarse(bib), color), 6 if near else 4, Transform3D.IDENTITY, _tunic_paint(color), -0.48, 0.96)
-		for z in [-0.045, 0.045]:
-			_ball(model, Vector3(0.047, 0.315, z), Vector3(0.012, 0.075, 0.022), color.darkened(0.18), small, 2 if near else 1)
-	if not (clothes == 4):
-		_lathe(model, _plain(_coarse([[0.316, 0.058, 0.07], [0.323, 0.068, 0.08], [0.333, 0.065, 0.077], [0.341, 0.05, 0.06]]), TRIM if clothes != 1 else color.darkened(0.2)), big)
-	else:
-		_lathe(model, _plain(_coarse([[0.323, 0.068, 0.08], [0.333, 0.065, 0.077], [0.341, 0.05, 0.06]]), TRIM), 10 if near else 6)
+	_torso_look(model, color, trousers, near, big)
 	_lathe(model, _plain([[0.334, 0.036, 0.039], [HEAD.y - HEAD_RADIUS.y + 0.012, 0.036, 0.039]], _shade(_skin, 0.9)), limb)
-	var sleeve_colour := color
-	var cuff: Array
-	match clothes:
-		1: cuff = [[-1.0, _skin], [-0.122, color.darkened(0.2)], [-0.097, color]] if near else [[-1.0, _skin], [-0.11, color]]
-		2: cuff = [[-1.0, _skin], [-0.122, color], [-0.097, TRIM]] if near else [[-1.0, _skin], [-0.11, TRIM]]
-		3: cuff = [[-1.0, _skin], [-0.08, color]]
-		4:
-			sleeve_colour = color.lightened(0.35)
-			cuff = [[-1.0, _skin], [-0.122, TRIM], [-0.097, sleeve_colour]] if near else [[-1.0, _skin], [-0.11, sleeve_colour]]
-		_: cuff = [[-1.0, _skin], [-0.122, TRIM], [-0.097, color]] if near else [[-1.0, _skin], [-0.11, color]]
-	for z in [-0.085, 0.085]:
-		var swing := 0.2 if z > 0.0 else 0.06
-		var arm := Transform3D(Basis.from_euler(Vector3(-signf(z) * 0.42, 0.0, swing)), Vector3(0.0, 0.3, z))
-		var sleeve := [[-0.16, 0.0, 0.0, true], [-0.152, 0.02, 0.02], [-0.138, 0.03, 0.03, true], [-0.122, 0.026, 0.026], [-0.11, 0.032, 0.033, true],
-			[-0.097, 0.033, 0.034], [-0.045, 0.032, 0.033], [-0.005, 0.034, 0.035, true], [0.02, 0.027, 0.028], [0.032, 0.0, 0.0, true]]
-		_lathe(model, _banded(_coarse(sleeve), cuff), limb, arm, _arm_paint(sleeve_colour))
+	_sleeves_look(model, color, near, limb)
 	var head_paint := func(p: Vector3, base: Color) -> Color:
 		return _shade(base, 0.965 + 0.06 * (p.y + 0.5) - 0.06 * smoothstep(-0.28, -0.48, p.y))
 	_lathe(model, _plain(_ellipsoid(10 if near else 5, 0.0, 0.5, 0.5, 0.5), _skin), big, _scaled(HEAD, HEAD_RADIUS * 2.0), head_paint)
-	for z in [-0.117, 0.117]:
-		_ball(model, Vector3(-0.004, HEAD.y - 0.005, z), Vector3(0.032, 0.048, 0.028), _skin_shade, small, 4 if near else 2)
+	# Shoulder-length hair covers the ears.
+	if _profile.hair != 3:
+		for z in [-0.117, 0.117]:
+			_ball(model, Vector3(-0.004, HEAD.y - 0.005, z), Vector3(0.032, 0.048, 0.028), _skin_shade, small, 4 if near else 2)
 	_hair_shell(model, HEAD + Vector3(-0.002, 0.0, 0.0), HEAD_RADIUS, 20 if near else 8, 6 if near else 2, _hairline_look, _two_tone_look)
 	_hair_extras(model, near, christmas)
 	_face_look(model)
-	if near and clothes == 0: _clothes(model, color)
-	if near and clothes == 2: _overall_details(model, color)
+	if near: _garment_details(model, color)
 	if not christmas: _headwear_look(model, near)
 	_dressed_accessories(model, near, christmas)
 	if christmas: _christmas_cap(model, Vector3(-0.002, HEAD.y + 0.048, 0.0), Vector2(0.119, 0.127))
 
 
+## The torso of a catalogue look: its own silhouette per clothes style (jacket, sweater,
+## overalls, dress, waistcoat, uniform) with collars, bib and straps that stay at LOD 1.
+func _torso_look(model: Node3D, color: Color, trousers: Color, near: bool, big: int) -> void:
+	var clothes: int = _profile.clothes
+	var profile: Array = TUNIC
+	var bands: Array
+	match clothes:
+		1:
+			# Sweater: a ribbed hem and two cream stripes tinted by the clothes colour.
+			profile = SWEATER
+			var rib := color.darkened(0.16)
+			var stripe := color.lerp(TRIM, 0.72)
+			bands = [[-1.0, trousers], [0.142, rib], [0.17, color], [0.2, stripe], [0.212, color], [0.3, stripe], [0.312, color]] if near else [[-1.0, trousers], [0.142, rib], [0.17, color], [0.3, stripe], [0.32, color]]
+		2:
+			# Overalls over a striped T-shirt; band edges sit on existing rings where they can.
+			bands = [[-1.0, color.darkened(0.12)], [0.212, TRIM], [0.24, _accent], [0.252, TRIM], [0.275, _accent], [0.287, TRIM], [0.3, _accent], [0.31, TRIM]] if near else [[-1.0, color.darkened(0.12)], [0.212, TRIM]]
+		3:
+			# Dress: a cream hem trim, the flared skirt and a sash at the waist, all on rings.
+			profile = DRESS
+			bands = [[-1.0, TRIM], [0.121, color], [0.212, _accent], [0.226, color]] if near else [[-1.0, color], [0.212, _accent], [0.226, color]]
+		4:
+			# Waistcoat in the clothes colour with a darker hem; the shirt shows at the neck.
+			bands = [[-1.0, trousers], [0.15, color.darkened(0.22)], [0.165, color]]
+		5:
+			# Railway uniform: a longer jacket with a dark hem edge and a belt.
+			profile = UNIFORM
+			bands = [[-1.0, trousers], [0.138, color.darkened(0.22)], [0.15, color], [0.199, BELT], [0.212, color]] if near else [[-1.0, trousers], [0.138, color], [0.199, BELT], [0.212, color]]
+		_:
+			bands = [[-1.0, trousers], [0.15, TRIM], [0.165, color], [0.199, BELT], [0.212, color]] if near else [[-1.0, trousers], [0.15, color], [0.199, BELT], [0.212, color]]
+	_lathe(model, _banded(_coarse(profile), bands), big, Transform3D.IDENTITY, _tunic_paint(color))
+	match clothes:
+		1:
+			# A rolled crew neck in the rib colour.
+			_lathe(model, _plain(_coarse([[0.318, 0.062, 0.074, true], [0.326, 0.07, 0.082], [0.336, 0.066, 0.078, true], [0.344, 0.046, 0.055, true]]), color.darkened(0.16)), big)
+		2:
+			# The bib is the exact clothes colour; straps cross on the back.
+			var bib := [[0.2, 0.097, 0.111], [0.24, 0.092, 0.106, true], [0.275, 0.084, 0.098], [0.304, 0.076, 0.089]]
+			_lathe(model, _plain(_coarse(bib), color), 6 if near else 4, Transform3D.IDENTITY, _tunic_paint(color), -0.5, 1.0)
+			for side in [-1.0, 1.0]: _strap(model, side, color.darkened(0.24), near)
+		3:
+			# A round cream collar; babička also wears an apron over the skirt.
+			_lathe(model, _plain(_coarse([[0.317, 0.06, 0.072], [0.325, 0.074, 0.086, true], [0.334, 0.069, 0.081], [0.342, 0.05, 0.06, true]]), TRIM), big if near else 6)
+			if Looks.has(_look, "apron"):
+				var apron := [[0.128, 0.134, 0.149], [0.165, 0.115, 0.129], [0.21, 0.086, 0.099]]
+				_lathe(model, _plain(_coarse(apron), Color("efe6d4")), 6 if near else 3, Transform3D.IDENTITY, _tunic_paint(color), -0.48, 0.96)
+		4:
+			_lathe(model, _plain(_coarse([[0.323, 0.068, 0.08], [0.333, 0.065, 0.077], [0.341, 0.05, 0.06]]), SHIRT), 10 if near else 6)
+		5:
+			# A stand-up collar in the dark uniform accent.
+			_lathe(model, _plain(_coarse([[0.322, 0.06, 0.071, true], [0.33, 0.056, 0.066], [0.354, 0.045, 0.053, true]]), _accent), 10 if near else 6)
+		_:
+			_lathe(model, _plain(_coarse([[0.316, 0.058, 0.07], [0.323, 0.068, 0.08], [0.333, 0.065, 0.077], [0.341, 0.05, 0.06]]), TRIM), big)
+
+
+## Sleeves of the catalogue clothes: ribbed sweater cuffs, short T-shirt sleeves under the
+## overalls, short dress sleeves with a cream edge, the cream shirt under a waistcoat and
+## gold piping on the uniform.
+func _sleeves_look(model: Node3D, color: Color, near: bool, limb: int) -> void:
+	var sleeve_colour := color
+	var cuff: Array
+	match _profile.clothes:
+		1: cuff = [[-1.0, _skin], [-0.126, color.darkened(0.16)], [-0.094, color]] if near else [[-1.0, _skin], [-0.11, color]]
+		2:
+			sleeve_colour = TRIM
+			cuff = [[-1.0, _skin], [-0.052, TRIM]]
+		3: cuff = [[-1.0, _skin], [-0.072, TRIM], [-0.062, color]] if near else [[-1.0, _skin], [-0.07, color]]
+		4:
+			sleeve_colour = SHIRT
+			cuff = [[-1.0, _skin], [-0.122, SHIRT.darkened(0.07)], [-0.097, SHIRT]] if near else [[-1.0, _skin], [-0.11, SHIRT]]
+		5: cuff = [[-1.0, _skin], [-0.122, GOLD], [-0.113, color]] if near else [[-1.0, _skin], [-0.11, color]]
+		_: cuff = [[-1.0, _skin], [-0.122, TRIM], [-0.097, color]] if near else [[-1.0, _skin], [-0.11, color]]
+	for z in [-0.085, 0.085]:
+		var swing := 0.2 if z > 0.0 else 0.06
+		var arm := Transform3D(Basis.from_euler(Vector3(-signf(z) * 0.42, 0.0, swing)), Vector3(0.0, 0.3, z))
+		_lathe(model, _banded(_coarse(SLEEVE), cuff), limb, arm, _arm_paint(sleeve_colour))
+
+
+## LOD 0 details of the clothes: C jacket trims, overall pocket and buttons, waistcoat
+## V-neck, tie and buttons, uniform buttons and epaulettes.
+func _garment_details(model: Node3D, color: Color) -> void:
+	match _profile.clothes:
+		0: _clothes(model, color)
+		2: _overall_details(model, color)
+		4: _vest_details(model)
+		5: _uniform_details(model)
+
+
+## A strap of the overalls from the bib corner over the shoulder, crossing on the back.
+func _strap(model: Node3D, side: float, colour: Color, near: bool) -> void:
+	var lift := 0.0035 if side > 0.0 else 0.0045
+	var path: Array = [_torso_point(0.298, side * 0.043, 1.0, lift), _torso_point(0.318, side * 0.047, 1.0, lift)]
+	path.append([Vector3(0.0, 0.3405, side * 0.049), Vector3(0.0, 1.0, side * 0.35)])
+	if near:
+		for row in [[0.318, 0.047], [0.29, 0.038], [0.25, 0.012], [0.212, -0.016]]: path.append(_torso_point(row[0], side * row[1], -1.0, lift))
+	else:
+		for row in [[0.31, 0.046], [0.212, -0.016]]: path.append(_torso_point(row[0], side * row[1], -1.0, lift))
+	_ribbon(model, path, 0.0085, colour)
+
+
+## A small bib pocket and two golden buttons on the overalls.
+func _overall_details(model: Node3D, color: Color) -> void:
+	var pocket: Array = _torso_point(0.258, 0.0, 1.0, 0.007)
+	_ball(model, pocket[0], Vector3(0.006, 0.042, 0.04), color.darkened(0.12), 4, 2, _facing(pocket[1], PI * 0.25))
+	var flap: Array = _torso_point(0.279, 0.0, 1.0, 0.0075)
+	_ribbon(model, [[flap[0] + Vector3(0, 0, -0.016), flap[1]], [flap[0] + Vector3(0, 0, 0.016), flap[1]]], 0.003, color.lightened(0.25))
+	for z in [-0.043, 0.043]:
+		var button: Array = _torso_point(0.298, z, 1.0, 0.0075)
+		_disc(model, button[0], button[1], Vector3(0.013, 0.003, 0.013), GOLD, 6)
+
+
+## The waistcoat: a cream V-neck with a tie in the accent, three golden buttons and two
+## welt pockets.
+func _vest_details(model: Node3D) -> void:
+	var lift := 0.0018
+	var v: Array = [_torso_point(0.257, 0.0, 1.0, lift), _torso_point(0.296, -0.019, 1.0, lift), _torso_point(0.296, 0.019, 1.0, lift),
+		_torso_point(0.328, -0.04, 1.0, lift), _torso_point(0.328, 0.04, 1.0, lift), _torso_point(0.337, 0.0, 1.0, lift)]
+	_patch(model, v, [[0, 2, 1], [1, 2, 5], [1, 5, 3], [2, 4, 5]], SHIRT)
+	var tie: Array = []
+	for y in [0.334, 0.31, 0.285, 0.264]: tie.append(_torso_point(y, 0.0, 1.0, 0.0034))
+	_ribbon(model, tie, 0.0068, _accent)
+	var knot: Array = _torso_point(0.333, 0.0, 1.0, 0.004)
+	_ball(model, knot[0], Vector3(0.012, 0.014, 0.018), _accent.darkened(0.15), 6, 2, _facing(knot[1]))
+	for y in [0.243, 0.222, 0.201]:
+		var button: Array = _torso_point(y, 0.0, 1.0, 0.0012)
+		_disc(model, button[0], button[1], Vector3(0.011, 0.003, 0.011), GOLD, 6)
+	for side in [-1.0, 1.0]:
+		var a: Array = _torso_point(0.212, side * 0.032, 1.0, 0.0012)
+		var b: Array = _torso_point(0.214, side * 0.066, 1.0, 0.0012)
+		_ribbon(model, [a, b], 0.0026, BELT)
+
+
+## The railway uniform: two rows of golden buttons, a golden buckle and dark epaulettes.
+func _uniform_details(model: Node3D) -> void:
+	for z in [-0.03, 0.03]:
+		for y in [0.292, 0.264, 0.236]:
+			var button: Array = _torso_point(y, z, 1.0, 0.0012)
+			_disc(model, button[0], button[1], Vector3(0.012, 0.003, 0.012), GOLD, 6)
+	var buckle: Array = _torso_point(0.2055, 0.0, 1.0, 0.002)
+	_ball(model, buckle[0], Vector3(0.01, 0.019, 0.026), GOLD, 6, 2, _facing(buckle[1]))
+	for z in [-0.064, 0.064]:
+		_ball(model, Vector3(-0.004, 0.3335, z), Vector3(0.05, 0.01, 0.028), _accent, 6, 2, Basis.from_euler(Vector3(signf(z) * 0.55, 0.0, 0.0)))
+
+
 ## The catalogue's hairline; style 0 is the current C fringe, the others change the
-## silhouette (parting, tufts, long hair, pigtails, bun) rather than the skull.
+## silhouette (parting, tufts, long hair, pigtails, bun, a balding crown) rather than the
+## skull.
 func _hairline_look(a: float, segment: int) -> float:
 	var style: int = _profile.hair
-	if style == 0: return _hairline(a, segment)
+	if style == 0 or style == 6: return _hairline(a, segment)
 	var angle := absf(wrapf(a, -PI, PI))
 	var end := _curve([[0.0, 0.98], [30.0, 1.08], [60.0, 1.45], [90.0, 1.62], [120.0, 1.95], [150.0, 2.15], [180.0, 2.2]], rad_to_deg(angle))
 	var front := smoothstep(0.3, 1.0, cos(a))
@@ -221,7 +349,7 @@ func _hairline_look(a: float, segment: int) -> float:
 			# Slightly messy: jagged tufts along the fringe.
 			end += (0.2 if segment % 2 == 0 else 0.1) * front
 		3:
-			# Longer hair over the nape and the sides, still clear of the shoulders.
+			# Longer hair over the nape and the sides; the shoulder-length fall is a separate part.
 			end += 0.35 * smoothstep(-0.4, 1.0, cos(a)) + 0.18 * smoothstep(0.0, 0.8, absf(sin(a)))
 		4:
 			end += 0.18 * front + 0.1 * smoothstep(0.0, 0.7, absf(sin(a)))
@@ -230,53 +358,74 @@ func _hairline_look(a: float, segment: int) -> float:
 	return end
 
 
-## Two-tone paint of the catalogue hair: darker roots, a lighter crown, a painted sheen.
+## Two-tone paint of the catalogue hair: darker roots, a lighter crown, a painted sheen. The
+## balding style paints the crown as shiny skin and keeps grey hair around the sides.
 func _two_tone_look(v: float, a: float) -> Color:
 	var dark := _hair.darkened(0.24)
 	if v > 1.0: return dark.darkened(0.1)
+	if _profile.hair == 6:
+		var bald := lerpf(1.15, 0.72, 0.5 - 0.5 * cos(a)) / _hairline(a, 1)
+		if v < bald - 0.12: return _skin.lightened(0.07)
+		if v < bald + 0.05: return _skin.lerp(_hair, 0.35)
 	var colour := _hair.lightened(0.16).lerp(dark, smoothstep(0.3, 1.0, v))
 	var sheen := smoothstep(0.12, 0.3, v) * (1.0 - smoothstep(0.36, 0.52, v)) * smoothstep(-0.1, 0.7, cos(a))
 	var shine := _hair.lightened(0.42).lerp(Color("d9b07a"), 0.2)
 	return colour.lerp(shine, sheen * 0.8)
 
 
-## Pigtails, a low bun and long side locks stay below the Christmas cap, so the cap can
-## replace only the crown headwear and still fit every hairstyle.
+## Hair parts beyond the shell: tufts, shoulder-length hair, pigtails and a bun. They stay
+## clear of the Christmas cap's band, so the cap fits every hairstyle; the bun moves to the
+## nape under the cap.
 func _hair_extras(model: Node3D, near: bool, christmas: bool) -> void:
 	var style: int = _profile.hair
+	var covered := christmas or Looks.has(_look, "cap") or Looks.has(_look, "hat") or Looks.has(_look, "railway_cap")
 	var hair_paint := func(p: Vector3, base: Color) -> Color:
-		return _shade(base, lerpf(0.88, 1.08, clampf((p.y - 0.34) / 0.2, 0.0, 1.0)))
+		return _shade(base, lerpf(0.86, 1.08, clampf((p.y - 0.34) / 0.2, 0.0, 1.0)))
 	match style:
 		0:
-			if not christmas:
+			if not covered:
 				var tuft := [[0.0, 0.022, 0.018], [0.024, 0.014, 0.012], [0.046, 0.0, 0.0]]
 				_lathe(model, _plain(tuft, _hair.lightened(0.1)), 6 if near else 4, Transform3D(Basis.from_euler(Vector3(0.25, 0.0, 0.95)), Vector3(-0.03, HEAD.y + 0.1, 0.012)), hair_paint)
 				if near: _lathe(model, _plain(tuft, _hair), 6, Transform3D(Basis.from_euler(Vector3(-0.35, 0.0, 1.15)).scaled_local(Vector3.ONE * 0.8), Vector3(-0.05, HEAD.y + 0.095, -0.018)), hair_paint)
 		1:
-			if not christmas:
+			if not covered:
 				var lock := [[0.0, 0.012, 0.01], [0.025, 0.009, 0.008], [0.052, 0.0, 0.0]]
 				_lathe(model, _plain(lock, _hair.lightened(0.08)), 5 if near else 3, Transform3D(Basis.from_euler(Vector3(0.2, 0.0, 1.1)), Vector3(0.045, HEAD.y + 0.075, -0.055)), hair_paint)
 		2:
-			if not christmas:
+			if not covered:
 				for z in [-0.035, 0.045]:
 					var tuft := [[0.0, 0.018, 0.015], [0.022, 0.012, 0.01], [0.04, 0.0, 0.0]]
 					_lathe(model, _plain(tuft, _hair.lightened(0.1 if z < 0.0 else 0.02)), 6 if near else 4, Transform3D(Basis.from_euler(Vector3(-0.3 * signf(z), 0.0, 0.8 + z)), Vector3(-0.02, HEAD.y + 0.088, z)), hair_paint)
 		3:
-			for z in [-1.0, 1.0]:
-				var lock := [[0.0, 0.0, 0.0], [0.018, 0.016, 0.013], [0.075, 0.017, 0.014], [0.1, 0.0, 0.0]] if near else [[0.0, 0.0, 0.0], [0.06, 0.018, 0.015], [0.1, 0.0, 0.0]]
-				_lathe(model, _plain(lock, _hair.darkened(0.08)), 6 if near else 2, Transform3D(Basis.from_euler(Vector3(-z * 0.22, 0.0, 0.0)), Vector3(-0.004, 0.345, z * 0.112)), hair_paint)
+			# Hair falls straight from the widest part of the head onto the shoulders: beside
+			# the neck from the front, over the upper back from behind.
+			var fall := [[0.302, 0.0, 0.0, true], [0.305, 0.042, 0.072], [0.33, 0.058, 0.106], [0.362, 0.065, 0.123, true], [0.41, 0.074, 0.127], [0.452, 0.077, 0.121, true], [0.492, 0.062, 0.094], [0.522, 0.0, 0.0, true]]
+			# Painted like the lower shell, so the two parts meet without a colour step.
+			var fall_paint := func(p: Vector3, base: Color) -> Color: return _shade(base, lerpf(0.84, 1.0, clampf((p.y - 0.32) / 0.13, 0.0, 1.0)))
+			_lathe(model, _plain(_coarse(fall), _two_tone_look(0.72, PI)), 12 if near else 6, _at(Vector3(-0.046, 0.0, 0.0)), fall_paint)
 		4:
+			# Pigtails tied above the ears with an accent band, springing out and down.
 			for z in [-1.0, 1.0]:
-				var tail := [[0.0, 0.0, 0.0], [0.012, 0.013, 0.013], [0.055, 0.025, 0.022], [0.09, 0.02, 0.018], [0.112, 0.0, 0.0]] if near else [[0.0, 0.0, 0.0], [0.055, 0.024, 0.021], [0.112, 0.0, 0.0]]
-				_lathe(model, _plain(tail, _hair.darkened(0.05)), 6 if near else 3, Transform3D(Basis.from_euler(Vector3(-z * 0.38, 0.0, 0.0)), Vector3(-0.01, 0.345, z * 0.125)), hair_paint)
+				var root := Vector3(-0.03, HEAD.y + 0.026, z * 0.108)
+				var basis := _axis_basis(Vector3(0.0, -0.74, z * 0.67))
+				var tail := [[0.0, 0.0, 0.0], [0.008, 0.019, 0.017], [0.036, 0.031, 0.027], [0.072, 0.029, 0.025], [0.1, 0.017, 0.015], [0.118, 0.0, 0.0]] if near else [[0.0, 0.0, 0.0], [0.05, 0.031, 0.027], [0.118, 0.0, 0.0]]
+				_lathe(model, _plain(tail, _hair.darkened(0.04)), 8 if near else 5, Transform3D(basis, root + basis.y * 0.006), hair_paint)
+				if near: _lathe(model, _plain([[0.0, 0.017, 0.016], [0.006, 0.021, 0.019], [0.014, 0.017, 0.016]], _accent), 6, Transform3D(basis, root))
 		5:
-			_ball(model, Vector3(-0.09, HEAD.y + 0.025, 0.0), Vector3(0.075, 0.08, 0.075), _hair.darkened(0.06), 8 if near else 4, 3 if near else 2, Basis.IDENTITY, hair_paint)
+			# A round bun on the back of the head with a hair tie; under the Christmas cap it
+			# sits lower on the nape and peeks out below the brim.
+			var axis := Vector3(-0.9, 0.44, 0.0).normalized() if not christmas else Vector3(-1.0, -0.05, 0.0).normalized()
+			var base := HEAD + Vector3(-0.096, 0.051, 0.0) if not christmas else HEAD + Vector3(-0.112, 0.0, 0.0)
+			var bun := [[-0.012, 0.03, 0.03], [0.0, 0.036, 0.036], [0.012, 0.046, 0.044], [0.032, 0.049, 0.047], [0.05, 0.038, 0.036], [0.062, 0.0, 0.0]] if near else [[-0.012, 0.03, 0.03], [0.008, 0.044, 0.042], [0.036, 0.046, 0.044], [0.062, 0.0, 0.0]]
+			_lathe(model, _banded(bun, [[-1.0, _accent], [0.004, _hair.darkened(0.04)]] if near else [[-1.0, _hair.darkened(0.04)]]), 10 if near else 5, Transform3D(_axis_basis(axis), base), hair_paint)
 
 
 ## Friendly variations of the face: raised brows, a moustache or a short beard, always with
-## the C expression. LOD 1 keeps only the eyes, as the production model does.
+## the C expression. The mouth deepens on darker skin so the smile keeps its contrast. LOD 1
+## keeps only the eyes, as the production model does.
 func _face_look(model: Node3D) -> void:
 	var near := _lod == 0
+	var cheek_colour := CHEEK.lerp(_skin, 0.25 * clampi(_profile.skin - 1, 0, 2))
 	for z in [-0.04, 0.04]:
 		var eye: Array = _surface(HEAD, HEAD_RADIUS, HEAD.y + EYE_Y, z, 0.0)
 		if not near:
@@ -285,30 +434,34 @@ func _face_look(model: Node3D) -> void:
 		_disc(model, eye[0] + eye[1] * 0.0022, eye[1], Vector3(0.036, 0.004, 0.026), EYE, 12)
 		_disc(model, eye[0] + eye[1] * 0.0042 + Vector3(0.0, 0.008, 0.005), eye[1], Vector3(0.011, 0.003, 0.011), Color.WHITE, 8)
 		var cheek: Array = _surface(HEAD, HEAD_RADIUS, HEAD.y + CHEEK_Y, signf(z) * 0.066, 0.0)
-		_disc(model, cheek[0] + cheek[1] * 0.0012, cheek[1], Vector3(0.036, 0.003, 0.046), CHEEK, 12,
-			func(p: Vector3, _base: Color) -> Color: return CHEEK.lerp(_skin, smoothstep(0.08, 0.5, Vector2(p.x, p.z).length())))
+		_disc(model, cheek[0] + cheek[1] * 0.0012, cheek[1], Vector3(0.036, 0.003, 0.046), cheek_colour, 10,
+			func(p: Vector3, _base: Color) -> Color: return cheek_colour.lerp(_skin, smoothstep(0.08, 0.5, Vector2(p.x, p.z).length())))
 		var brow: Array = []
 		var lift := 0.005 if _profile.face == 0 or (_profile.face == 1 and z > 0.0) else 0.009
 		for t in [0.0, 0.5, 1.0]:
 			var bz: float = signf(z) * lerpf(0.024, 0.056, t)
 			brow.append(_surface(HEAD, HEAD_RADIUS, HEAD.y + BROW_Y + lift * sin(PI * t) - 0.003 * t, bz, 0.0025)[0])
-		_tube(model, brow, 0.0032, 4, _hair.darkened(0.2))
+		_tube(model, brow, 0.0036 if _profile.hair_color == 4 else 0.0032, 4, _hair.darkened(0.2))
 	if not near: return
 	var nose: Array = _surface(HEAD, HEAD_RADIUS, HEAD.y + NOSE_Y, 0.0, -0.006)
-	var nose_paint := func(p: Vector3, base: Color) -> Color: return base.lerp(CHEEK, 0.35 * smoothstep(0.1, 0.5, p.x))
+	var nose_paint := func(p: Vector3, base: Color) -> Color: return base.lerp(cheek_colour, 0.35 * smoothstep(0.1, 0.5, p.x))
 	_ball(model, nose[0], Vector3.ONE * 0.026, _skin_shade, 8, 4, Basis.IDENTITY, nose_paint)
-	var rise := 0.016 if _profile.face == 1 else 0.013
-	_smile(model, HEAD, HEAD_RADIUS, HEAD.y + SMILE_Y, 0.03 + (0.003 if _profile.face == 1 else 0.0), rise, 0.0038, MOUTH)
+	var rise := 0.016 if _profile.face == 1 else 0.014
+	_smile(model, HEAD, HEAD_RADIUS, HEAD.y + SMILE_Y, 0.031 + (0.003 if _profile.face == 1 else 0.0), rise, 0.0044, MOUTHS[clampi(_profile.skin, 0, MOUTHS.size() - 1)])
 	if _profile.face == 2 or _profile.face == 3:
+		# A full moustache curling up at the ends, in the hair colour.
+		var tint := _hair.darkened(0.08) if _profile.hair_color == 4 else _hair.darkened(0.16)
 		for z in [-1.0, 1.0]:
 			var points: Array = []
-			for t in [0.0, 0.5, 1.0]:
-				var mz: float = z * lerpf(0.006, 0.032, t)
-				points.append(_surface(HEAD, HEAD_RADIUS, HEAD.y - 0.029 - 0.002 * t, mz, 0.003)[0])
-			_tube(model, points, 0.0035, 4, _hair.darkened(0.16))
+			for t in [0.0, 0.35, 0.7, 1.0]:
+				var mz: float = z * lerpf(0.004, 0.04, t)
+				points.append(_surface(HEAD, HEAD_RADIUS, HEAD.y - 0.03 - 0.004 * sin(PI * t) + 0.006 * t * t, mz, 0.004)[0])
+			_tube(model, points, 0.0058, 4, tint)
 	if _profile.face == 3:
-		var beard := [[HEAD.y - 0.102, 0.041, 0.044], [HEAD.y - 0.08, 0.075, 0.081], [HEAD.y - 0.05, 0.094, 0.101]]
-		_lathe(model, _plain(beard, _hair.darkened(0.12)), 10, Transform3D.IDENTITY, Callable(), -1.0, 2.0)
+		# A short rounded beard on the chin and the jaw, below the smile.
+		var chin: Array = _surface(HEAD, HEAD_RADIUS, HEAD.y - 0.078, 0.0, -0.012)
+		var beard_paint := func(p: Vector3, base: Color) -> Color: return _shade(base, lerpf(0.9, 1.08, clampf(p.y + 0.5, 0.0, 1.0)))
+		_ball(model, chin[0], Vector3(0.062, 0.062, 0.15), _hair.lightened(0.08), 10, 4, Basis.from_euler(Vector3(0.0, 0.0, -0.55)), beard_paint)
 
 
 ## Crown headwear from the look's accent. The Christmas cap is built separately and
@@ -317,25 +470,36 @@ func _headwear_look(model: Node3D, near: bool) -> void:
 	var cap: bool = Looks.has(_look, "cap")
 	var hat: bool = Looks.has(_look, "hat")
 	var railway: bool = Looks.has(_look, "railway_cap")
-	if not cap and not hat and not railway: return
 	var segments: int = 10 if near else 6
-	if cap or railway:
+	if cap:
 		var crown := [[HEAD.y + 0.085, 0.098, 0.104], [HEAD.y + 0.098, 0.095, 0.101], [HEAD.y + 0.112, 0.074, 0.079], [HEAD.y + 0.12, 0.0, 0.0]]
 		_lathe(model, _plain(crown, _accent), segments)
-		if railway:
-			_lathe(model, _plain([[HEAD.y + 0.083, 0.1, 0.106], [HEAD.y + 0.092, 0.1, 0.106]], GOLD), segments)
-		var brim := Transform3D(Basis.from_scale(Vector3(0.085, 0.008, 0.11)), Vector3(0.088, HEAD.y + 0.081, 0.0))
+		var brim := Transform3D(Basis.from_scale(Vector3(0.095, 0.008, 0.11)), Vector3(0.094, HEAD.y + 0.081, 0.0))
 		_lathe(model, _plain(_ellipsoid(2, 0.0, 0.5, 0.5, 0.5), _accent.darkened(0.22)), 8 if near else 5, brim)
-	else:
+	elif railway:
+		# A conductor's cap: a dark band, a flat top wider than the band, a black visor and a
+		# golden badge. The top stays at 0.578 m, under the car roof.
+		var crown := [[HEAD.y + 0.072, 0.101, 0.107], [HEAD.y + 0.093, 0.103, 0.109], [HEAD.y + 0.113, 0.113, 0.119], [HEAD.y + 0.121, 0.11, 0.116], [HEAD.y + 0.124, 0.0, 0.0]]
+		if near:
+			_lathe(model, _banded(crown, [[-1.0, _accent.darkened(0.45)], [HEAD.y + 0.093, _accent]]), segments)
+			_lathe(model, _plain([[HEAD.y + 0.091, 0.1036, 0.1096], [HEAD.y + 0.0955, 0.1038, 0.1098]], GOLD), segments)
+		else:
+			_lathe(model, _banded([crown[0], crown[2], crown[4]], [[-1.0, _accent.darkened(0.45)], [HEAD.y + 0.093, _accent]]), segments)
+		var visor := Transform3D(Basis.from_euler(Vector3(0.0, 0.0, -0.22)) * Basis.from_scale(Vector3(0.1, 0.009, 0.15)), Vector3(0.086, HEAD.y + 0.071, 0.0))
+		_lathe(model, _plain(_ellipsoid(2, 0.0, 0.5, 0.5, 0.5), Color("2a2624")), 8 if near else 5, visor)
+		if near:
+			var badge: Array = _surface(Vector3(0.0, HEAD.y + 0.104, 0.0), Vector3(0.108, 0.04, 0.114), HEAD.y + 0.104, 0.0, 0.001)
+			_disc(model, badge[0], badge[1], Vector3(0.016, 0.004, 0.02), GOLD, 6)
+	elif hat:
 		# The brim sits at the hairline and the crown covers the top of the hair, so the hat
 		# reads as a hat from below instead of a floating ring; the top stays under 0.585 m.
 		_ball(model, Vector3(0.0, HEAD.y + 0.079, 0.0), Vector3(0.284, 0.008, 0.304), _accent.darkened(0.1), 8 if near else 5, 2)
 		var crown := [[HEAD.y + 0.078, 0.096, 0.102], [HEAD.y + 0.092, 0.094, 0.1], [HEAD.y + 0.112, 0.075, 0.08], [HEAD.y + 0.122, 0.0, 0.0]] if near else [[HEAD.y + 0.078, 0.096, 0.102], [HEAD.y + 0.112, 0.075, 0.08], [HEAD.y + 0.122, 0.0, 0.0]]
-		_lathe(model, _plain(crown, _accent), segments)
+		_lathe(model, _banded(crown, [[-1.0, _accent.darkened(0.4)], [HEAD.y + 0.09, _accent]]) if near else _plain(crown, _accent), segments)
 
 
 ## Glasses, a scarf and a backpack. Glasses and the backpack's straps stay near-only;
-## the scarf keeps its band at every LOD.
+## the backpack keeps its shape at every LOD.
 func _dressed_accessories(model: Node3D, near: bool, christmas: bool) -> void:
 	if near and Looks.has(_look, "scarf"):
 		# The scarf is a small accessory: LOD 1 and 2 may drop it, like glasses and stripes.
@@ -344,77 +508,133 @@ func _dressed_accessories(model: Node3D, near: bool, christmas: bool) -> void:
 	if Looks.has(_look, "backpack"):
 		_ball(model, Vector3(-0.125, 0.265, 0.0), Vector3(0.075, 0.14, 0.12), _accent.darkened(0.12), 8 if near else 5, 3 if near else 2)
 		if near:
-			for z in [-0.065, 0.065]:
-				_ball(model, Vector3(0.045, 0.3, z), Vector3(0.012, 0.13, 0.018), _accent.darkened(0.3), 5, 2)
+			for side in [-1.0, 1.0]:
+				var path: Array = [_torso_point(0.215, side * 0.062, 1.0, 0.004), _torso_point(0.27, side * 0.058, 1.0, 0.004), _torso_point(0.318, side * 0.055, 1.0, 0.004)]
+				path.append([Vector3(0.0, 0.338, side * 0.055), Vector3(0.0, 1.0, side * 0.4)])
+				path.append(_torso_point(0.318, side * 0.055, -1.0, 0.004))
+				_ribbon(model, path, 0.008, _accent.darkened(0.3))
 	if not near: return
 	if Looks.has(_look, "glasses"):
-		var rim := Color("4a4038")
-		for z in [-0.04, 0.04]:
+		var rim := Color("3b322c")
+		for z in [-0.041, 0.041]:
 			var eye: Array = _surface(HEAD, HEAD_RADIUS, HEAD.y + EYE_Y, z, 0.0)
 			var axis := (eye[1] as Vector3).normalized()
 			var basis := _axis_basis(axis)
-			_lathe(model, _plain([[0.0, 0.022, 0.022], [0.004, 0.022, 0.022]], rim), 8, Transform3D(basis, eye[0] + axis * 0.004))
-		_lathe(model, _plain([[-0.016, 0.003, 0.003], [0.016, 0.003, 0.003]], rim), 4, Transform3D(Basis.from_euler(Vector3(PI * 0.5, 0.0, 0.0)), Vector3(0.107, HEAD.y + EYE_Y, 0.0)))
-
-
-## A small bib pocket and two golden buttons on the overalls.
-func _overall_details(model: Node3D, color: Color) -> void:
-	var pocket: Array = _surface(Vector3(0.0, 0.25, 0.0), Vector3(0.086, 0.12, 0.1), 0.262, 0.0, 0.004)
-	_ball(model, pocket[0], Vector3(0.006, 0.03, 0.036), color.darkened(0.12), 8, 4, _facing(pocket[1]))
-	for z in [-0.04, 0.04]:
-		var button: Array = _surface(Vector3(0.0, 0.26, 0.0), Vector3(0.09, 0.13, 0.104), 0.297, z, 0.001)
-		_disc(model, button[0] + (button[1] as Vector3) * 0.002, button[1], Vector3(0.012, 0.003, 0.012), GOLD, 6)
+			_lathe(model, _plain([[0.0, 0.0235, 0.0235], [0.0055, 0.0235, 0.0235]], rim), 10, Transform3D(basis, eye[0] + axis * 0.004))
+		_lathe(model, _plain([[-0.016, 0.0035, 0.0035], [0.016, 0.0035, 0.0035]], rim), 4, Transform3D(Basis.from_euler(Vector3(PI * 0.5, 0.0, 0.0)), Vector3(0.108, HEAD.y + EYE_Y + 0.002, 0.0)))
 
 
 ## LOD 2: one cheap body, a round head with the hair colour and only the strongest
-## silhouette marks of the look (skirt, pigtails, bun, long hair, headwear).
+## silhouette marks of the look (flared skirt, bib, pigtails, bun, long hair, headwear).
 func _far_look(model: Node3D, color: Color, christmas: bool) -> void:
 	var clothes: int = _profile.clothes
 	var trousers := color.darkened(0.34)
 	view.box(model, Vector3(0.14, 0.08, 0.2), Vector3(0.02, 0.04, 0.0), BOOT)
 	var top := HEAD.y - HEAD_RADIUS.y * 0.55
 	var waist := 0.205
-	var lower := color.darkened(0.18) if clothes == 3 else trousers
-	var body := [[0.07, 0.0, 0.0, lower], [0.11, 0.092 if clothes != 3 else 0.108, 0.118 if clothes != 3 else 0.122, lower], [waist, 0.1 if clothes != 3 else 0.082, 0.135 if clothes != 3 else 0.094, lower], [waist, 0.1 if clothes != 3 else 0.082, 0.135 if clothes != 3 else 0.094, color], [top, 0.085, 0.135, color], [top + 0.03, 0.0, 0.0, color]]
-	if clothes == 2:
-		body[0][3] = trousers
-		body[1][3] = trousers
-		body[2][3] = trousers
-		body[3][3] = TRIM
-		body[4][3] = TRIM
-		body[5][3] = TRIM
+	var body: Array
+	match clothes:
+		2:
+			var overall := color.darkened(0.12)
+			body = [[0.07, 0.0, 0.0, overall], [0.11, 0.092, 0.118, overall], [waist, 0.1, 0.135, overall], [waist, 0.1, 0.135, TRIM], [top, 0.085, 0.135, TRIM], [top + 0.03, 0.0, 0.0, TRIM]]
+		3:
+			body = [[0.07, 0.0, 0.0, _skin], [0.112, 0.128, 0.143, color], [waist, 0.084, 0.097, color], [top, 0.085, 0.13, color], [top + 0.03, 0.0, 0.0, color]]
+		_:
+			body = [[0.07, 0.0, 0.0, trousers], [0.11, 0.092, 0.118, trousers], [waist, 0.1, 0.135, trousers], [waist, 0.1, 0.135, color], [top, 0.085, 0.135, color], [top + 0.03, 0.0, 0.0, color]]
 	var paint := func(p: Vector3, base: Color) -> Color: return _shade(base, 0.88) if base == trousers and p.y < 0.15 else base
 	_lathe(model, body, 6, Transform3D.IDENTITY, paint)
 	if clothes == 2:
 		_lathe(model, [[waist, 0.102, 0.137, color], [top - 0.01, 0.087, 0.137, color]], 2, Transform3D.IDENTITY, Callable(), -0.45, 0.9)
-	if clothes == 4:
-		_lathe(model, [[0.17, 0.101, 0.136, color.darkened(0.3)], [0.29, 0.086, 0.136, color.darkened(0.3)]], 4, Transform3D.IDENTITY, Callable(), 1.4, 3.4)
 	var rx := HEAD_RADIUS.x
 	var rz := HEAD_RADIUS.z
 	var ry := HEAD_RADIUS.y
+	var crown := _skin.lightened(0.07) if _profile.hair == 6 else _hair
 	_lathe(model, [[HEAD.y - ry * 0.92, 0.0, 0.0, _skin], [HEAD.y - ry * 0.4, rx * 0.95, rz * 0.95, _skin], [HEAD.y + ry * 0.38, rx * 0.97, rz * 0.97, _skin],
-		[HEAD.y + ry * 0.38, rx * 0.97, rz * 0.97, _hair], [HEAD.y + ry * 1.0, 0.0, 0.0, _hair]], 6)
+		[HEAD.y + ry * 0.38, rx * 0.97, rz * 0.97, _hair], [HEAD.y + ry * 1.0, 0.0, 0.0, crown]], 6)
 	match _profile.hair:
 		3:
-			_ball(model, Vector3(-0.075, HEAD.y + 0.005, 0.0), Vector3(0.08, 0.16, 0.14), _hair.darkened(0.06), 4, 2)
+			_ball(model, Vector3(-0.07, 0.41, 0.0), Vector3(0.12, 0.16, 0.25), _hair.darkened(0.1), 4, 2)
 		4:
 			for z in [-1.0, 1.0]:
-				_ball(model, Vector3(-0.005, 0.405, z * 0.13), Vector3(0.045, 0.1, 0.045), _hair.darkened(0.05), 3, 2)
+				var basis := _axis_basis(Vector3(0.0, -0.74, z * 0.67))
+				_ball(model, Vector3(-0.03, HEAD.y + 0.026, z * 0.108) + basis.y * 0.065, Vector3(0.05, 0.12, 0.05), _hair.darkened(0.04), 3, 2, basis)
 		5:
-			_ball(model, Vector3(-0.09, HEAD.y + 0.02, 0.0), Vector3(0.075, 0.08, 0.075), _hair.darkened(0.06), 4, 2)
+			var at := HEAD + (Vector3(-0.124, 0.064, 0.0) if not christmas else Vector3(-0.142, 0.0, 0.0))
+			_ball(model, at, Vector3(0.094, 0.09, 0.09), _hair.darkened(0.04), 4, 2)
 	if christmas:
 		var band := HEAD + Vector3(-0.004, ry * 0.5, 0.0)
 		var r: float = maxf(rx, rz) * 1.02
 		var cap := Transform3D(Basis.from_euler(Vector3(0.0, 0.0, 0.45)), band)
 		_lathe(model, [[0.0, r, r, Color.WHITE], [0.03, r, r, Color.WHITE], [0.03, r, r, CAP_RED], [0.18, 0.0, 0.0, CAP_RED]], 5, cap)
 		# A catalogue look drops the pom-pom at LOD 2, keeping the red cap and its white band.
-	elif Looks.has(_look, "cap") or Looks.has(_look, "railway_cap") or Looks.has(_look, "hat"):
-		if Looks.has(_look, "hat"):
-			_ball(model, Vector3(0.0, HEAD.y + 0.079, 0.0), Vector3(0.28, 0.008, 0.3), _accent.darkened(0.1), 4, 2)
-			_lathe(model, _plain([[HEAD.y + 0.078, 0.096, 0.102], [HEAD.y + 0.112, 0.075, 0.08], [HEAD.y + 0.122, 0.0, 0.0]], _accent), 4)
-		else:
-			_lathe(model, _plain([[HEAD.y + 0.085, 0.1, 0.106], [HEAD.y + 0.115, 0.074, 0.079], [HEAD.y + 0.121, 0.0, 0.0]], _accent), 4)
-			_lathe(model, _plain([[HEAD.y + 0.081, 0.125, 0.135], [HEAD.y + 0.086, 0.125, 0.135]], _accent.darkened(0.22)), 4)
+	elif Looks.has(_look, "hat"):
+		_ball(model, Vector3(0.0, HEAD.y + 0.079, 0.0), Vector3(0.28, 0.008, 0.3), _accent.darkened(0.1), 4, 2)
+		_lathe(model, _plain([[HEAD.y + 0.078, 0.096, 0.102], [HEAD.y + 0.112, 0.075, 0.08], [HEAD.y + 0.122, 0.0, 0.0]], _accent), 4)
+	elif Looks.has(_look, "railway_cap"):
+		_lathe(model, _plain([[HEAD.y + 0.072, 0.101, 0.107], [HEAD.y + 0.113, 0.113, 0.119], [HEAD.y + 0.124, 0.0, 0.0]], _accent), 4)
+		_ball(model, Vector3(0.086, HEAD.y + 0.071, 0.0), Vector3(0.1, 0.009, 0.15), Color("2a2624"), 4, 2)
+	elif Looks.has(_look, "cap"):
+		_lathe(model, _plain([[HEAD.y + 0.085, 0.1, 0.106], [HEAD.y + 0.115, 0.074, 0.079], [HEAD.y + 0.121, 0.0, 0.0]], _accent), 4)
+		_lathe(model, _plain([[HEAD.y + 0.081, 0.125, 0.135], [HEAD.y + 0.086, 0.125, 0.135]], _accent.darkened(0.22)), 4)
+
+
+## A point on the catalogue torso (the C tunic) at height `y` and side `z`, on the front
+## (`side` 1) or the back (-1), lifted along its normal; returns [point, normal].
+func _torso_point(y: float, z: float, side: float, lift: float) -> Array:
+	var rx := _torso_radius(y, 1)
+	var rz := _torso_radius(y, 2)
+	var u := clampf(z / rz, -1.0, 1.0)
+	var x := side * rx * sqrt(maxf(0.0, 1.0 - u * u))
+	var h := 0.002
+	var drx := (_torso_radius(y + h, 1) - _torso_radius(y - h, 1)) / (2.0 * h)
+	var drz := (_torso_radius(y + h, 2) - _torso_radius(y - h, 2)) / (2.0 * h)
+	var normal := Vector3(x / (rx * rx), -(x * x * drx) / (rx * rx * rx) - (z * z * drz) / (rz * rz * rz), z / (rz * rz)).normalized()
+	return [Vector3(x, y, z) + normal * lift, normal]
+
+
+func _torso_radius(y: float, axis: int) -> float:
+	var table: Array = []
+	for ring in TUNIC:
+		if ring[0] >= 0.15: table.append([ring[0], ring[axis]])
+	return maxf(0.001, _curve(table, y))
+
+
+## A flat strip lying on a surface (straps, ties, pocket welts): `path` lists [point,
+## normal] pairs; the strip is `half_width` to either side and faces along the normals.
+func _ribbon(parent: Node3D, path: Array, half_width: float, colour: Color) -> void:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var count := path.size()
+	for i in count:
+		var point: Vector3 = path[i][0]
+		var normal: Vector3 = (path[i][1] as Vector3).normalized()
+		var tangent: Vector3 = (path[mini(i + 1, count - 1)][0] - path[maxi(i - 1, 0)][0]).normalized()
+		var side := normal.cross(tangent).normalized() * half_width
+		for offset in [-side, side]:
+			vertices.append(point + offset)
+			normals.append(normal)
+			colors.append(colour)
+	for i in count - 1:
+		var a := i * 2
+		_triangle(indices, vertices, normals, a, a + 1, a + 3)
+		_triangle(indices, vertices, normals, a, a + 3, a + 2)
+	_commit(parent, vertices, normals, colors, indices, Transform3D.IDENTITY)
+
+
+## A small flat patch from [point, normal] pairs and index triples (the waistcoat V-neck).
+func _patch(parent: Node3D, points: Array, triangles: Array, colour: Color) -> void:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	for row in points:
+		vertices.append(row[0])
+		normals.append((row[1] as Vector3).normalized())
+		colors.append(colour)
+	for t in triangles: _triangle(indices, vertices, normals, t[0], t[1], t[2])
+	_commit(parent, vertices, normals, colors, indices, Transform3D.IDENTITY)
 
 
 ## A basis whose local Y follows `normal` (used for the round glasses rims).
