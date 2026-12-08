@@ -4,6 +4,7 @@ const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
 const Looks := preload("res://scripts/view3d/person_looks.gd")
 const CharacterArt := preload("res://scripts/character_art.gd")
+const PersonModel := preload("res://scripts/view3d/person_model.gd")
 
 
 ## A tiny canvas double for the 2D portrait: counts calls and keeps a colour/method
@@ -258,7 +259,7 @@ static func _look_checks(view, check: Callable) -> void:
 				var minimum_chest := 1 if lod == 1 else 2
 				check.call(chest >= minimum_chest, "Look %d LOD %d%s keeps the exact clothes colour on the chest (%d vertices)" % [look, lod, label, chest])
 				if not cap:
-					check.call(box.size.y <= 0.585, "Look %d LOD %d stays below the car roof (%.3f m)" % [look, lod, box.size.y])
+					check.call(box.size.y <= 0.580, "Look %d LOD %d stays within 0.580 m below the car roof (%.3f m)" % [look, lod, box.size.y])
 				else:
 					check.call(box.size.y <= 0.72 and _has_colour(arrays[Mesh.ARRAY_COLOR], Color("c8322b")), "Look %d LOD %d wears the red Christmas cap" % [look, lod])
 		view.christmas = false
@@ -267,15 +268,17 @@ static func _look_checks(view, check: Callable) -> void:
 		for lod in [1, 2]:
 			check.call(absf(boxes[lod].size.y - boxes[0].size.y) <= 0.03, "Look %d LOD %d keeps the LOD 0 height" % [look, lod])
 			check.call(absf(boxes[lod].size.x - boxes[0].size.x) <= reach and boxes[lod].size.z >= boxes[0].size.z * 0.65, "Look %d LOD %d keeps the LOD 0 outline" % [look, lod])
-	# The red cap replaces a cap, hat or railway cap (the accent colour disappears).
+	# The red cap replaces a cap, hat or railway cap (the accent colour leaves the head; the
+	# same accent may stay on a collar, sash or tie lower down).
 	for look in [1, 8, 12, 15, 17]:
 		var accent: Color = Looks.accent(Looks.look(look).accent)
 		var plain: Mesh = view.model_lod.mesh("person", shirt, 0, look).mesh
-		check.call(_has_colour(plain.surface_get_arrays(0)[Mesh.ARRAY_COLOR], accent), "Look %d paints its headwear before Christmas" % look)
+		check.call(_has_colour_above(plain, accent, 0.47), "Look %d paints its headwear before Christmas" % look)
 		view.christmas = true
 		var capped: Mesh = view.model_lod.mesh("person", shirt, 0, look).mesh
-		check.call(not _has_colour(capped.surface_get_arrays(0)[Mesh.ARRAY_COLOR], accent), "The Christmas cap replaces look %d's headwear" % look)
+		check.call(not _has_colour_above(capped, accent, 0.47), "The Christmas cap replaces look %d's headwear" % look)
 		view.christmas = false
+	_style_checks(view, shirt, check)
 	# The same look and colour share one mesh; another look does not reuse it.
 	check.call(view.model_lod.mesh("person", shirt, 0, 2).mesh == view.model_lod.mesh("person", shirt, 0, 2).mesh and view.model_lod.mesh("person", shirt, 0, 2).mesh != view.model_lod.mesh("person", shirt, 0, 3).mesh, "People share a look's mesh and different looks keep different meshes")
 	# A concrete call adds exactly one template; repeating it or using an invalid look adds none.
@@ -316,6 +319,63 @@ static func _look_checks(view, check: Callable) -> void:
 	var fixed := {0: 13, 1: 0, 2: 13, 3: 13, 4: 10, 5: 0, 42: 12, 77: 16, 123456789: 4, -1: 7, -77: 15}
 	for seed in fixed:
 		check.call(Looks.look_for_seed_v1(seed) == fixed[seed], "look_for_seed_v1(%d) returns the frozen look %d" % [seed, fixed[seed]])
+
+
+## Hair and clothes styles keep their shape at every LOD: the bun sticks out behind the
+## head, pigtails widen the head, long hair reaches the shoulders and a dress hem is wider
+## than look 0's trousers. Overalls keep their straps and the railway uniform its buttons.
+static func _style_checks(view, shirt: Color, check: Callable) -> void:
+	for lod in 3:
+		var base: Mesh = view.model_lod.mesh("person", shirt, lod, 0).mesh
+		var back := _extent(base, 0, -1.0, 0.47, 0.6)
+		var side := _extent(base, 2, 1.0, 0.38, 0.52)
+		var nape := _extent(base, 0, -1.0, 0.31, 0.37)
+		var hem := _extent(base, 2, 1.0, 0.09, 0.14)
+		for look in Looks.count():
+			var profile: Dictionary = Looks.look(look)
+			var mesh: Mesh = view.model_lod.mesh("person", shirt, lod, look).mesh
+			if profile.hair == 5:
+				var bun := _extent(mesh, 0, -1.0, 0.47, 0.6)
+				check.call(bun >= back + 0.02, "Look %d LOD %d keeps the bun behind the head (%.3f vs %.3f)" % [look, lod, bun, back])
+			if profile.hair == 4:
+				var left := _extent(mesh, 2, 1.0, 0.38, 0.52)
+				var right := _extent(mesh, 2, -1.0, 0.38, 0.52)
+				check.call(minf(left, right) >= side + 0.03, "Look %d LOD %d keeps both pigtails (%.3f / %.3f vs %.3f)" % [look, lod, left, right, side])
+			if profile.hair == 3:
+				var fall := _extent(mesh, 0, -1.0, 0.31, 0.37)
+				check.call(fall >= nape + 0.015, "Look %d LOD %d keeps long hair down to the shoulders (%.3f vs %.3f)" % [look, lod, fall, nape])
+			if profile.clothes == 3:
+				var skirt := _extent(mesh, 2, 1.0, 0.09, 0.14)
+				check.call(skirt >= hem + 0.02, "Look %d LOD %d keeps the wide dress hem (%.3f vs %.3f)" % [look, lod, skirt, hem])
+			if lod == 0 and profile.clothes == 2:
+				var strap := shirt.darkened(0.24)
+				var found := false
+				for colour in mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]:
+					# Vertex colours are stored with 8 bits per channel.
+					if absf(colour.r - strap.r) < 0.004 and absf(colour.g - strap.g) < 0.004 and absf(colour.b - strap.b) < 0.004: found = true
+				check.call(found, "Look %d keeps the overall straps" % look)
+			if lod == 0 and profile.clothes == 5:
+				var arrays: Array = mesh.surface_get_arrays(0)
+				var buttons := 0
+				for i in arrays[Mesh.ARRAY_VERTEX].size():
+					var point: Vector3 = arrays[Mesh.ARRAY_VERTEX][i]
+					if point.x > 0.05 and point.y > 0.15 and point.y < 0.3 and (arrays[Mesh.ARRAY_COLOR][i] as Color).is_equal_approx(PersonModel.GOLD): buttons += 1
+				check.call(buttons >= 6, "Look %d keeps the uniform's gold buttons (%d vertices)" % [look, buttons])
+
+
+## The farthest vertex along `axis` (times `direction`) between two heights.
+static func _extent(mesh: Mesh, axis: int, direction: float, low: float, high: float) -> float:
+	var best := -INF
+	for point in mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		if point.y >= low and point.y <= high: best = maxf(best, point[axis] * direction)
+	return best
+
+
+static func _has_colour_above(mesh: Mesh, wanted: Color, height: float) -> bool:
+	var arrays: Array = mesh.surface_get_arrays(0)
+	for i in arrays[Mesh.ARRAY_VERTEX].size():
+		if arrays[Mesh.ARRAY_VERTEX][i].y > height and (arrays[Mesh.ARRAY_COLOR][i] as Color).is_equal_approx(wanted): return true
+	return false
 
 
 ## Counts exact clothes-colour vertices in the front chest band. LOD 1 has a single coarse

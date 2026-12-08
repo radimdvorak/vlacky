@@ -107,72 +107,141 @@ static func draw_character(canvas, kind: String, tint: Color, christmas := false
 
 
 ## A compact 2D companion of a catalogue look: the same skin, hair silhouette, clothes
-## style, face detail and headwear. It is a hint for the world portrait, not a new design.
+## style, face detail and headwear as the 3D model, as a hint for the world portrait rather
+## than a new design. The clothes colour stays on the chest; the smile deepens on darker
+## skin so the friendly face reads on every tone.
 static func _person_look(canvas, tint: Color, christmas: bool, look: int) -> void:
 	var profile := Looks.look(look)
 	var skin := Looks.skin(profile.skin)
 	var hair := Looks.hair(profile.hair_color)
 	var accent := Looks.accent(profile.accent)
 	var clothes: int = profile.clothes
+	var cream := Color("f4e8cc")
+	var gold := Color("dcae45")
 	if Looks.has(look, "backpack"):
-		_box(canvas, Rect2(-14, -1, 5, 13), accent.darkened(0.2), 2)
-	if clothes == 3:
-		# Dress: a flared skirt, bare legs and a fitted bodice.
-		canvas.draw_colored_polygon(PackedVector2Array([Vector2(-12, 19), Vector2(12, 19), Vector2(8, 4), Vector2(-8, 4)]), tint.darkened(0.16))
-		canvas.draw_line(Vector2(-11, 18), Vector2(11, 18), Color("f4e8cc"), 1.6, true)
-		for x in [-4, 4]: _box(canvas, Rect2(x - 2, 15, 4, 6), skin, 2)
-		_box(canvas, Rect2(-9, -2, 18, 13), tint, 7)
-	else:
-		_box(canvas, Rect2(-12, -1, 24, 21), tint, 9)
-		if clothes == 1:
-			_box(canvas, Rect2(-11, 12, 22, 3), tint.lightened(0.2), 1)
-		elif clothes == 2:
-			for x in [-5, 5]: canvas.draw_line(Vector2(x, -3), Vector2(x, 8), tint.darkened(0.2), 2, true)
-			_box(canvas, Rect2(-6, 2, 12, 9), tint, 2)
-		elif clothes == 4:
-			for x in [-11, 8]: _box(canvas, Rect2(x, 0, 4, 18), tint.darkened(0.28), 2)
+		_box(canvas, Rect2(-15, -1, 6, 14), accent.darkened(0.2), 2)
+	if int(profile.hair) == 3:
+		# Shoulder-length hair behind the head and the neck.
+		_box(canvas, Rect2(-12.5, -14, 25, 17), hair.darkened(0.12), 6)
+	match clothes:
+		1:
+			# Sweater: ribbed hem, two cream stripes and a rolled neck.
+			_box(canvas, Rect2(-12.5, -1, 25, 21), tint, 9)
+			_box(canvas, Rect2(-12, 15.5, 24, 4.5), tint.darkened(0.16), 3)
+			var stripe := tint.lerp(cream, 0.72)
+			_box(canvas, Rect2(-12, 3, 24, 2.2), stripe, 1)
+			_box(canvas, Rect2(-12, 11, 24, 2.2), stripe, 1)
+		2:
+			# Overalls over a striped T-shirt: bib, straps, pocket and rolled hems.
+			_box(canvas, Rect2(-12, -1, 24, 21), cream, 9)
+			for y in [2.5, 6.5]: _box(canvas, Rect2(-11.5, y, 23, 1.8), accent, 0)
+			_box(canvas, Rect2(-11, 9, 22, 11), tint.darkened(0.12), 5)
+			_box(canvas, Rect2(-6.5, 1, 13, 10), tint, 2)
+			for x in [-5.0, 5.0]: canvas.draw_line(Vector2(x, 1.5), Vector2(x * 1.5, -1.5), tint.darkened(0.24), 2.2, true)
+			_box(canvas, Rect2(-3, 4, 6, 4.5), tint.darkened(0.12), 1)
+			for x in [-4.6, 4.6]: canvas.draw_circle(Vector2(x, 2), 1.1, gold)
+			_box(canvas, Rect2(-11, 17, 22, 3), tint.darkened(0.12).lerp(cream, 0.4), 2)
+		3:
+			# Dress: a fitted bodice, a sash at the waist and a flared skirt over bare legs.
+			for x in [-4, 4]: _box(canvas, Rect2(x - 2, 15, 4, 6), skin, 2)
+			canvas.draw_colored_polygon(PackedVector2Array([Vector2(-7.5, 8), Vector2(7.5, 8), Vector2(14.5, 18.5), Vector2(-14.5, 18.5)]), tint)
+			_box(canvas, Rect2(-14.5, 17, 29, 2.4), cream, 1)
+			_box(canvas, Rect2(-9, -2, 18, 12), tint, 6)
+			_box(canvas, Rect2(-8.5, 7, 17, 2.6), accent, 1)
+			if Looks.has(look, "apron"):
+				canvas.draw_colored_polygon(PackedVector2Array([Vector2(-5, 10), Vector2(5, 10), Vector2(7.5, 17), Vector2(-7.5, 17)]), Color("efe6d4"))
+			canvas.draw_circle(Vector2(-4, -1.5), 3, cream)
+			canvas.draw_circle(Vector2(4, -1.5), 3, cream)
+		4:
+			# Waistcoat over a cream shirt: V-neck, tie and buttons.
+			_box(canvas, Rect2(-13, -1, 26, 15), Color("f2ebdc"), 8)
+			_box(canvas, Rect2(-10, -1, 20, 21), tint, 8)
+			canvas.draw_colored_polygon(PackedVector2Array([Vector2(-4.5, -1), Vector2(4.5, -1), Vector2(0, 6)]), Color("f2ebdc"))
+			canvas.draw_colored_polygon(PackedVector2Array([Vector2(-1.2, -0.5), Vector2(1.2, -0.5), Vector2(1.6, 5.5), Vector2(0, 7), Vector2(-1.6, 5.5)]), accent)
+			for y in [9.0, 12.0, 15.0]: canvas.draw_circle(Vector2(0, y), 0.9, gold)
+		5:
+			# Railway uniform: two rows of golden buttons, a belt and a dark collar.
+			_box(canvas, Rect2(-12, -1, 24, 21), tint, 9)
+			_box(canvas, Rect2(-12, 12, 24, 2.4), Color("5b3f2c"), 0)
+			for x in [-3.0, 3.0]:
+				for y in [3.0, 6.5, 10.0]: canvas.draw_circle(Vector2(x, y), 1.0, gold)
+			_box(canvas, Rect2(-7, -2.5, 14, 3.5), accent, 2)
+			for x in [-11.0, 7.0]: _box(canvas, Rect2(x, -1, 4, 2.4), accent, 1)
+		_:
+			# C jacket: placket, buttons and belt.
+			_box(canvas, Rect2(-12, -1, 24, 21), tint, 9)
+			_box(canvas, Rect2(-1, 0, 2, 12), cream, 0)
+			_box(canvas, Rect2(-12, 12, 24, 2.2), Color("5b3f2c"), 0)
+			for y in [3.0, 7.0]: canvas.draw_circle(Vector2(0, y), 0.9, gold)
 	canvas.draw_circle(Vector2(0, -9), 11, skin)
-	canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
 	match int(profile.hair):
 		1:
+			canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
 			canvas.draw_line(Vector2(-5, -18), Vector2(3, -16), hair, 4, true)
 		2:
+			canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
 			for x in [-7, 0, 7]: canvas.draw_colored_polygon(PackedVector2Array([Vector2(x - 3, -18), Vector2(x, -24), Vector2(x + 3, -18)]), hair)
 		3:
-			for x in [-10, 10]: _box(canvas, Rect2(x - 2, -12, 4, 14), hair, 2)
+			canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
+			for x in [-10.5, 10.5]: _box(canvas, Rect2(x - 2.5, -12, 5, 13), hair, 2)
 		4:
-			for x in [-12, 12]:
-				canvas.draw_circle(Vector2(x, -1), 4, hair)
-				canvas.draw_circle(Vector2(x, -5), 2, accent.darkened(0.1))
+			canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
+			for side in [-1.0, 1.0]:
+				_ellipse(canvas, Vector2(14 * side, -6), Vector2(4, 6.5), hair)
+				canvas.draw_circle(Vector2(10.5 * side, -11), 2.1, accent)
 		5:
-			canvas.draw_circle(Vector2(-8, -18), 4.5, hair)
+			# The bun sits on the crown; under the Christmas cap it drops to the nape.
+			if not christmas:
+				canvas.draw_circle(Vector2(-4, -20.5), 5.5, hair.darkened(0.04))
+				canvas.draw_arc(Vector2(-4, -20.5), 5.5, 0.3, 1.2, 6, accent, 1.6, true)
+			else:
+				canvas.draw_circle(Vector2(-10.5, -5), 4.5, hair.darkened(0.04))
+			canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
+		6:
+			# A balding crown with grey hair over the ears.
+			for side in [-1.0, 1.0]: canvas.draw_arc(Vector2(0, -10), 10, PI + (0.0 if side < 0.0 else 2.2), PI + (0.95 if side < 0.0 else PI), 8, hair, 5, true)
+			canvas.draw_arc(Vector2(-3, -15), 4, PI * 1.1, PI * 1.6, 6, skin.lightened(0.25), 1.4, true)
+		_:
+			canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
 	if Looks.has(look, "scarf"):
 		_box(canvas, Rect2(-8, -2, 16, 4), accent, 2)
 		_box(canvas, Rect2(4, 0, 4, 8), accent, 1)
 	_eyes(canvas, -9, 4)
-	if profile.face >= 1:
+	for side in [-1, 1]: canvas.draw_circle(Vector2(4 * side + 0.5, -9.6), 0.5, Color("fff8ec"))
+	var brow := hair.darkened(0.2)
+	if profile.face >= 1 or int(profile.hair_color) == 4:
 		for side in [-1, 1]:
-			canvas.draw_line(Vector2(4.2 * side, -14.5), Vector2(5.6 * side, -15.2 if profile.face == 1 and side > 0 else -14.6), hair.darkened(0.2), 1.1, true)
-	if profile.face == 1: canvas.draw_arc(Vector2(0, -7), 4, 0.15, PI - 0.15, 10, Color("a16c54"), 1.2, true)
-	else: canvas.draw_arc(Vector2(0, -7), 3, 0, PI, 10, Color("a16c54"), 1.2, true)
-	if profile.face == 2 or profile.face == 3:
-		canvas.draw_line(Vector2(-3, -5.5), Vector2(3, -5.5), hair.darkened(0.15), 1.4, true)
+			canvas.draw_line(Vector2(2.6 * side, -13.4), Vector2(6 * side, -14.6 if profile.face == 1 and side > 0 else -13.8), brow, 1.3, true)
+	var mouth: Color = [Color("a16c54"), Color("a16c54"), Color("7d3a2c"), Color("4f1f19")][clampi(int(profile.skin), 0, 3)]
+	if profile.face == 1: canvas.draw_arc(Vector2(0, -7), 4, 0.15, PI - 0.15, 10, mouth, 1.5, true)
+	else: canvas.draw_arc(Vector2(0, -7), 3.2, 0.05, PI - 0.05, 10, mouth, 1.5, true)
 	if profile.face == 3:
-		canvas.draw_arc(Vector2(0, -7), 7, 0.2, PI - 0.2, 10, hair.darkened(0.12), 3, true)
+		_ellipse(canvas, Vector2(0, -1.5), Vector2(7, 3.6), hair.lightened(0.08))
+		canvas.draw_arc(Vector2(0, -5.5), 2.4, 0.2, PI - 0.2, 8, mouth, 1.3, true)
+	if profile.face == 2 or profile.face == 3:
+		var tache := hair.darkened(0.08) if int(profile.hair_color) == 4 else hair.darkened(0.16)
+		for side in [-1.0, 1.0]: canvas.draw_line(Vector2(0.4 * side, -5.6), Vector2(4.2 * side, -5.0), tache, 2.2, true)
 	if Looks.has(look, "glasses"):
-		for x in [-4, 4]: canvas.draw_arc(Vector2(x, -9), 3.4, 0, TAU, 12, Color("4a4038"), 1.1, true)
-		canvas.draw_line(Vector2(-1, -9), Vector2(1, -9), Color("4a4038"), 1, true)
+		for x in [-4, 4]: canvas.draw_arc(Vector2(x, -9), 3.4, 0, TAU, 12, Color("3b322c"), 1.2, true)
+		canvas.draw_line(Vector2(-1, -9), Vector2(1, -9), Color("3b322c"), 1, true)
 	if christmas:
 		_santa_cap(canvas)
 	elif Looks.has(look, "hat"):
-		_box(canvas, Rect2(-15, -19, 30, 2.4), accent, 1)
+		_box(canvas, Rect2(-15, -19, 30, 2.4), accent.darkened(0.1), 1)
 		_box(canvas, Rect2(-7, -26, 14, 8), accent, 3)
-	elif Looks.has(look, "cap") or Looks.has(look, "railway_cap"):
+		_box(canvas, Rect2(-7, -21, 14, 2.2), accent.darkened(0.4), 0)
+	elif Looks.has(look, "railway_cap"):
+		# A conductor's cap: a flat top wider than the band, a black visor and a gold badge.
+		_box(canvas, Rect2(-10, -21, 20, 4.5), accent.darkened(0.45), 1)
+		_box(canvas, Rect2(-12, -26, 24, 5.5), accent, 2)
+		_box(canvas, Rect2(-10, -21.3, 20, 1.1), Color("dcae45"), 0)
+		_box(canvas, Rect2(-8, -17.2, 16, 2.6), Color("2a2624"), 1)
+		canvas.draw_circle(Vector2(0, -23.4), 1.6, Color("dcae45"))
+	elif Looks.has(look, "cap"):
 		var dome := PackedVector2Array()
 		for i in 11: dome.append(Vector2(0, -17) + Vector2.from_angle(PI + i * PI / 10.0) * 10.5)
 		canvas.draw_colored_polygon(dome, accent)
 		_box(canvas, Rect2(-11, -18, 22, 3), accent.darkened(0.1), 1)
-		if Looks.has(look, "railway_cap"): _box(canvas, Rect2(-10.5, -18, 21, 1.6), Color("dcae45"), 0)
 		_box(canvas, Rect2(6, -17.5, 10, 2.4), accent.darkened(0.3), 1)
 
 
