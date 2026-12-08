@@ -233,7 +233,7 @@ Nezávislé review Gemini Neon High nad `7c3c25b` potvrdilo několik okrajových
 
 ## Otevřené body a co čeká na schválení
 
-1. **A/B na Galaxy Tab A7:** změřit `gameplay` `regular`/`stress` proti `main` (C/D/D/C ve stejném APK přes `-ReferencePeople` a request JSON) a ověřit cenu 18 looků a cache. Moto G73 zůstává otevřené jako u CA II.
+1. **A/B na Galaxy Tab A7:** zopakovat na finální revizi `9204c1b` s APK z [Závěrečného ověření](#závěrečné-ověření-2026-12-08) (C/D/D/C, `regular` i `stress`, `crowd` a `crowd_2d`, limit P95 ≤ 40 ms); ověřit cenu 18 looků, oprav O1/O2 a cache. Moto G73 je ověřené (tamtéž), A7 zůstává otevřené.
 2. **Nezávislé review a merge:** review diffu proti cílové větvi, potom merge do `main` až na výslovný pokyn uživatele.
 3. **Vánoční čepice v autě:** známé omezení C (clearance −0,041 m) zůstává; nižší varianta pro auto není implementovaná. Non-Christmas vzhledy jsou pod stropem.
 4. **Lavička a hřiště:** renderovány nejsou (volitelné); kotvy se nemění.
