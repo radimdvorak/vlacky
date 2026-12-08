@@ -12,6 +12,20 @@ param(
     [switch]$ReuseInstalled,
     [switch]$LongRun,
     [switch]$FixedStep,
+    # A/B people: draw every figure as look 0 in the same APK; the request carries it.
+    [switch]$ReferencePeople,
+    # A/B people: measure only the views where people are visible plus the crowd
+    # view (parking, depot and fog hide them); the request carries it.
+    [switch]$PeopleOnly,
+    # A/B display mode, display only: C (reference, every person look 0) or D (production).
+    # The removed diagnostic variants are reproducible from revision f460d25. The request JSON carries it.
+    [ValidatePattern('^(?i)(C|D|REFERENCE)?$')][string]$CharacterVariant = '',
+    # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
+    [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
+    # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, O1+O2.
+    [ValidatePattern('^$|^(?i)(0|O1|O2|O1\+O2)$')][string]$PerfFixes = '',
+    # People-only subset of views (quick set: crowd).
+    [ValidateSet('map','near','cab','driver','crowd','crowd_2d')][string[]]$PeopleViews = @(),
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300
@@ -21,7 +35,11 @@ param(
 # app sees exactly the fixture and profile keys it recognises.
 $Fixture = $Fixture.ToLowerInvariant()
 $Profile = @($Profile | ForEach-Object { $_.ToLowerInvariant() })
+# The pattern ignores case; the request and the variant check use upper case.
+if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
 if (-not $KeepInstalled) { throw '3D tablet measurements require -KeepInstalled (Family Link policy).' }
+if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople is an alias of variant C; do not combine it with variant D.' }
+if ($PeopleViews.Count -and -not $PeopleOnly) { throw '-PeopleViews selects views of -PeopleOnly; add -PeopleOnly.' }
 if ($ReuseInstalled -and -not $Apk) { throw '-ReuseInstalled requires the exact previously installed -Apk.' }
 if ($LongRun -and $FixedStep) { throw "Choose real-time long run or fixed-step diagnostics." }
 if (($FixedStep -or $LongRun) -and @($Profile | Where-Object { $_ -ne 'tablet' }).Count -gt 0) { throw '-FixedStep and -LongRun apply only to -Profile tablet.' }
@@ -143,9 +161,14 @@ function Read-Log {
     }
     return $lines
 }
-function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$RequestId) {
+function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$RequestId, [bool]$Reference, [bool]$PeopleOnly) {
     $local = Join-Path $directory ('request-' + [guid]::NewGuid().ToString('N') + '.json')
-    [IO.File]::WriteAllText($local, (@{ id = $RequestId; fixture = $Fixture; action = $Action } | ConvertTo-Json -Compress))
+    $request = @{ id = $RequestId; fixture = $Fixture; action = $Action; reference = $Reference; people_only = $PeopleOnly }
+    if ($CharacterVariant) { $request.character_variant = $CharacterVariant }
+    if ($PeopleViews.Count) { $request.people_views = @($PeopleViews) }
+    if ($RenderScale -lt 1.0) { $request.render_scale = $RenderScale }
+    if ($PerfFixes) { $request.perf_fixes = $PerfFixes }
+    [IO.File]::WriteAllText($local, ($request | ConvertTo-Json -Compress))
     $external = $requestPath.Substring(0, $requestPath.LastIndexOf('/'))
     Adb @('shell','mkdir','-p',$external) | Out-Null
     # Write under a temporary name, verify the transfer, then rename atomically so
@@ -175,7 +198,7 @@ try {
         $key = if ($FixedStep) { "${setting}_fixed" } elseif ($LongRun) { "${setting}_long" } else { $setting }
         $requestId = [guid]::NewGuid().ToString('N')
         Stop-Probe
-        Write-BenchmarkRequest $Fixture $key $requestId
+        Write-BenchmarkRequest $Fixture $key $requestId ([bool]$ReferencePeople) ([bool]$PeopleOnly)
         $null = Start-Probe -RequestId $requestId
         if ($setting -in @('gameplay_boats','gameplay_boat_live','gameplay_boat_view','gameplay_boat_streams','gameplay_piers')) { Start-Sleep -Milliseconds 500 }
         # An explicit timeout wins; otherwise the profile's own default keeps a
@@ -208,7 +231,7 @@ try {
                     Adb @('shell','screencap','-p',$remote) | Out-Null
                     Adb @('pull',$remote,(Join-Path $directory "$name.png")) | Out-Null
                     Adb @('shell','rm',$remote) | Out-Null
-                    if ($setting -in @('gameplay_boats','gameplay_boat_live','gameplay_boat_view','gameplay_boat_streams','gameplay_piers')) {
+                    if ($setting -like 'gameplay*') {
                         Adb @('shell','dumpsys','meminfo',$package) -Optional | Set-Content (Join-Path $directory "$name-meminfo.txt") -Encoding UTF8
                     }
                 }
@@ -254,14 +277,26 @@ try {
         $windows = @($lines | Where-Object { $_ -match 'BENCH_3D_WINDOW \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WINDOW ', '') | ConvertFrom-Json })
         $hitches = @($lines | Where-Object { $_ -match 'BENCH_HITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_HITCH ', '') | ConvertFrom-Json })
         $cpu = @($lines | Where-Object { $_ -match 'BENCH_3D_CPU \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_CPU ', '') | ConvertFrom-Json })
-        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu }
+        # Character Art III A/B: people census (look 0 in C, catalogue in D) and the
+        # cold 3D preparation with the worst frame while people were built.
+        $people = @($lines | Where-Object { $_ -match 'BENCH_3D_PEOPLE \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_PEOPLE ', '') | ConvertFrom-Json })
+        $prep = @($lines | Where-Object { $_ -match 'BENCH_3D_PREP \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_PREP ', '') | ConvertFrom-Json })
+        # Character Art III performance: person buffers, P50 and LOD switches per view.
+        $mesh = @($lines | Where-Object { $_ -match 'BENCH_3D_MESH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_MESH ', '') | ConvertFrom-Json })
+        $expectedVariant = if ($CharacterVariant) { if ($CharacterVariant -eq 'REFERENCE') { 'C' } else { $CharacterVariant } } elseif ($ReferencePeople) { 'C' } else { 'D' }
+        if ($PeopleOnly -and (-not $mesh.Count -or @($mesh | Where-Object { $_.variant -ne $expectedVariant }).Count)) { throw "The benchmark did not run character variant $expectedVariant`: $directory" }
+        if ($PeopleOnly -and @($mesh | Where-Object { [Math]::Abs([double]$_.render_scale - $RenderScale) -gt 0.001 }).Count) { throw "The benchmark did not render at scale $RenderScale`: $directory" }
+        $expectedFixes = if ($PerfFixes) { $PerfFixes.ToUpperInvariant() } else { 'O1+O2' }
+        # An APK older than the switch reports no perf_fixes; that only matters when -PerfFixes asks for a combination.
+        if ($PeopleOnly -and @($mesh | Where-Object { ($PerfFixes -or $null -ne $_.perf_fixes) -and $_.perf_fixes -ne $expectedFixes }).Count) { throw "The benchmark did not run performance fixes $expectedFixes`: $directory" }
+        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; mesh=$mesh; character_variant=$expectedVariant }
     }
     if ($Play) {
         # Play mode runs under the same cleanup: a failed request must still leave
         # no stale file behind.
         $requestId = [guid]::NewGuid().ToString('N')
         Stop-Probe
-        Write-BenchmarkRequest $Fixture 'play' $requestId
+        Write-BenchmarkRequest $Fixture 'play' $requestId ([bool]$ReferencePeople) ([bool]$PeopleOnly)
         $null = Start-Probe -Play
     }
 } finally {

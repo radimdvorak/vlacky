@@ -184,6 +184,7 @@ class PoseKey extends RefCounted:
 class PayloadLook extends RefCounted:
 	var kind := ""
 	var color := Color.WHITE
+	var look := 0
 	var produce := ""
 	var wish := ""
 	var lod := false
@@ -243,6 +244,8 @@ const _PHASE_PROGRESS := {
 var _phase_started := 0
 # Static content of the last build; equal content needs no new geometry.
 var _built_signature: Array = []
+## WorldState generation the model cache was built for; a reset/generate drops it.
+var _built_generation := -1
 ## Whether the last build left any scenery region cached. A later empty cache
 ## means a deliberate cold start, not a world that simply has no cached regions.
 var _scenery_cache_warm := false
@@ -450,10 +453,23 @@ func rebuild(state: State, cold := false) -> void:
 	if build_running: return
 	build_running = true
 	var started := Time.get_ticks_usec()
+	var world_changed: bool = source != state or state.generation != _built_generation
 	if source != state:
 		if source != null and source.edited.is_connected(_on_edited): source.edited.disconnect(_on_edited)
 		source = state
 		source.edited.connect(_on_edited)
+	_built_generation = state.generation
+	if world_changed:
+		model_lod.release_world_cache()
+		for model in payloads.values():
+			if is_instance_valid(model): model.queue_free()
+		payloads.clear()
+		_payload_looks.clear()
+		_payload_styles.clear()
+		_payload_owners.clear()
+		_payload_keys.clear()
+		_live_payload_ids.clear()
+		_live_payload_poses.clear()
 	_geometry_dirty = false
 	model_lod.configure(self)
 	model_lod.clear()
@@ -654,7 +670,7 @@ func rebuild(state: State, cold := false) -> void:
 		for pose in source.read_payloads():
 			if pose.kind not in ["person", "rabbit", "snowman"]: continue
 			for lod in 3:
-				model_lod.mesh(pose.kind, pose.color, lod)
+				model_lod.mesh(pose.kind, pose.color, lod, pose.look if pose.kind == "person" else 0)
 				await yield_if_due()
 		await _phase("character_templates")
 	build_running = false
@@ -1626,8 +1642,8 @@ func _on_edited(_revision: int) -> void:
 ## notifications also follow horns, history and loads that change nothing here.
 ## `verify` compares content even without a notification (entering 3D).
 func ensure_built(state: State, verify := false) -> void:
-	if state == source and not _geometry_dirty and not verify and not _built_signature.is_empty(): return
-	if state == source and not _built_signature.is_empty() and signature(state.read_geometry(), state.read_crossings(), options) == _built_signature:
+	if state == source and state.generation == _built_generation and not _geometry_dirty and not verify and not _built_signature.is_empty(): return
+	if state == source and state.generation == _built_generation and not _built_signature.is_empty() and signature(state.read_geometry(), state.read_crossings(), options) == _built_signature:
 		_geometry_dirty = false
 		return
 	await rebuild(state)
@@ -1635,7 +1651,7 @@ func ensure_built(state: State, verify := false) -> void:
 
 ## Whether ensure_built(state, true) would rebuild the static world.
 func needs_build(state: State) -> bool:
-	if state != source or _built_signature.is_empty(): return true
+	if state != source or state.generation != _built_generation or _built_signature.is_empty(): return true
 	return signature(state.read_geometry(), state.read_crossings(), options) != _built_signature
 
 
@@ -2057,20 +2073,31 @@ func _sync_payloads() -> void:
 	var live: Dictionary = _live_payload_ids
 	live.clear()
 	_live_payload_poses.clear()
-	for pose in source.read_payloads():
+	var poses: Array[State.PayloadPose] = source.read_payloads()
+	# Missing Christmas/plain shapes are built in small slices; a person keeps the
+	# previous mesh until all three LODs of its look are ready.
+	if model_lod_enabled: model_lod.prepare_person_shapes(poses, christmas)
+	for pose in poses:
 		live[pose.id] = true
 		_live_payload_poses[pose.id] = pose
 		var look: PayloadLook = _payload_looks.get(pose.id)
 		var lod_on := model_lod_enabled
-		if look == null or look.kind != pose.kind or look.color != pose.color or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas:
+		var shape_ready := true
+		if lod_on and pose.kind == "person" and payloads.has(pose.id) and look != null and look.christmas != christmas:
+			shape_ready = model_lod.person_shapes_ready(pose.look, christmas)
+		if shape_ready and (look == null or look.kind != pose.kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas):
 			# The style string and its colour text are built only when the look
 			# changes; static cargo and figures skip them on every other frame.
 			var style := pose.kind + pose.color.to_html()
+			if pose.kind == "person" and pose.look != 0: style += ":look%d" % pose.look
 			if pose.kind in ["person", "rabbit", "snowman"]: style += ":lod" if lod_on else ":legacy"
 			if christmas and pose.kind == "person": style += ":xmas"
 			if not pose.produce.is_empty(): style += ":" + pose.produce
 			if not pose.wish.is_empty(): style += ":wish" + pose.wish
 			if christmas and pose.kind == "crate": style += ":xmas"
+			var previous_level := -1
+			if lod_on and pose.kind in ["person", "rabbit", "snowman"] and payloads.has(pose.id):
+				previous_level = int(payloads[pose.id].get_meta("lod_level", -1))
 			if payloads.has(pose.id) and _payload_styles[pose.id] != style:
 				payloads[pose.id].queue_free()
 				payloads.erase(pose.id)
@@ -2081,16 +2108,20 @@ func _sync_payloads() -> void:
 				if christmas and pose.kind == "crate": crate_look += "_xmas"
 				if pose.kind == "person" and not lod_on:
 					# Without camera LOD a person keeps the same look: the shared LOD 0 template.
-					payloads[pose.id] = model_lod.still_person(pose.color)
+					payloads[pose.id] = model_lod.still_person(pose.color, pose.look)
 				else:
-					payloads[pose.id] = model_lod.character(pose.kind, pose.color) if lod_on and pose.kind in ["person", "rabbit", "snowman"] else _shared_model(payload_root, crate_look, pose.kind, pose.color, func(color: Color):
+					payloads[pose.id] = model_lod.character(pose.kind, pose.color, pose.look) if lod_on and pose.kind in ["person", "rabbit", "snowman"] else _shared_model(payload_root, crate_look, pose.kind, pose.color, func(color: Color):
 						var node_look := State.PayloadPose.new()
 						node_look.kind = pose.kind
 						node_look.color = color
+						node_look.look = pose.look
 						node_look.produce = pose.produce
 						node_look.wish = pose.wish
 						node_look.christmas = christmas and pose.kind == "crate"
 						return actors.payload(self, node_look))
+					if previous_level >= 0 and lod_on and pose.kind in ["person", "rabbit", "snowman"]:
+						# A style swap must not drop a visible figure to LOD 2 for 250 ms.
+						model_lod.set_character_lod(payloads[pose.id], previous_level)
 				if not pose.wish.is_empty(): _add_wish_bubble(payloads[pose.id], pose.wish)
 				_payload_styles[pose.id] = style
 				_payload_owners[pose.id] = pose.owner_id
@@ -2101,6 +2132,7 @@ func _sync_payloads() -> void:
 				_payload_looks[pose.id] = look
 			look.kind = pose.kind
 			look.color = pose.color
+			look.look = pose.look
 			look.produce = pose.produce
 			look.wish = pose.wish
 			look.lod = lod_on

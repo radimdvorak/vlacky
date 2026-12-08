@@ -3,6 +3,7 @@ extends SceneTree
 
 const Main := preload("res://scripts/main.gd")
 const TestSupport := preload("res://tests/test_support.gd")
+const PersonLooks := preload("res://scripts/person_looks.gd")
 const Action := Main.Toolbar.Action
 
 var _world: Main
@@ -62,6 +63,12 @@ func _run() -> void:
 	_touch(0, false, _screen(Vector2(650, 230)))
 	var station = _world._station
 	_check(station != null and _world._cargo.size() == 5, "Manual release creates station with three crates and two passengers")
+	var station_people = _world._cargo.filter(func(item): return item.is_person)
+	_check(station_people.size() == 2
+		and station_people[0].look == PersonLooks.look_for_seed_v1(0)
+		and station_people[1].look == PersonLooks.look_for_seed_v1(1)
+		and _world.look_counter == 2,
+		"Station passengers take the first two deterministic looks; crates consume no seed")
 	if station == null:
 		quit(1)
 		return
@@ -164,6 +171,36 @@ func _run() -> void:
 	_drag_mouse(station.to_global(Main.Station.BUILDING_CENTER), Vector2(650, 230))
 	_check(station.attached_track == _world._tracks[0], "Existing station can reattach to newly built rails")
 	_check(_world._cargo.size() == 5, "Repeated placement never duplicates crates")
+
+	# A person placed by the real tool continues the same world counter; a crate
+	# or a moved figure never consumes another seed.
+	_world._select_tool(Action.PERSON)
+	_world._place_person(Vector2(1050, 500))
+	var extra_person = _world._cargo[-1]
+	_check(extra_person.is_person and extra_person.look == PersonLooks.look_for_seed_v1(2) and _world.look_counter == 3,
+		"A newly placed person continues the deterministic look sequence")
+	extra_person.person_color = Color("d45a3c")
+	extra_person.place(_world._cargo_layer, Vector2(1100, 520), false)
+	_check(extra_person.look == PersonLooks.look_for_seed_v1(2) and _world.look_counter == 3,
+		"Colour and position changes keep the look and do not consume a new seed")
+
+	# A bus stop creates its waiting people through the same deterministic counter.
+	var people_before := _world._cargo.filter(func(item): return item.is_person).size()
+	var counter_before: int = _world.look_counter
+	_world._roads.replace([_world._roads.shape(PackedVector2Array([Vector2(800, 650), Vector2(1200, 650)]))])
+	_world._roads.refresh()
+	_world._select_tool(Action.BUS_STOP)
+	_world._begin_feature(Vector2(1010, 650))
+	_world._finish_feature()
+	TestSupport.settle_animations(self)
+	_world._cancel_feature()
+	var waiting := _world._cargo.filter(func(item): return item.is_person)
+	var added: int = waiting.size() - people_before
+	var bus_looks_ok := added > 0
+	for i in added:
+		if waiting[people_before + i].look != PersonLooks.look_for_seed_v1(counter_before + i): bus_looks_ok = false
+	_check(bus_looks_ok and _world.look_counter == counter_before + added,
+		"A bus stop assigns deterministic looks to its waiting people (%d people)" % added)
 
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()

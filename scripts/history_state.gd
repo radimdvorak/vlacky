@@ -52,7 +52,7 @@ static func capture(world) -> Dictionary:
 	var boats: Array = []
 	for boat in world._boats:
 		boats.append({"node": boat, "state": boat.capture_state(), "processing": boat.is_processing()})
-	var state := {"tracks": paths, "trains": trains, "stations": stations, "cargo": cargo, "loose": loose, "switches": switches, "features": features, "color": world._color_i, "landscape": world._landscape.cells.duplicate(), "streams": world._streams.paths.duplicate(), "lakes": world._streams.lakes.duplicate(), "pools": world._streams.pools.duplicate(), "generated_ground": world._landscape.generated, "roads": world._roads.paths.duplicate(), "forest_roads": world._roads.forest.duplicate(), "road_signs": world._roads.signs.duplicate(true), "walkways": world._walkways.paths.duplicate(), "cars": cars, "boats": boats}
+	var state := {"tracks": paths, "trains": trains, "stations": stations, "cargo": cargo, "loose": loose, "switches": switches, "features": features, "color": world._color_i, "look_counter": world.look_counter, "landscape": world._landscape.cells.duplicate(), "streams": world._streams.paths.duplicate(), "lakes": world._streams.lakes.duplicate(), "pools": world._streams.pools.duplicate(), "generated_ground": world._landscape.generated, "roads": world._roads.paths.duplicate(), "forest_roads": world._roads.forest.duplicate(), "road_signs": world._roads.signs.duplicate(true), "walkways": world._walkways.paths.duplicate(), "cars": cars, "boats": boats}
 	state.merge(EntityState.capture_environment(world))
 	return state
 
@@ -163,14 +163,15 @@ static func apply(world, state: Dictionary) -> void:
 	EntityState.apply_environment(world, state)
 	world._cargo.clear()
 	var station_nodes: Array = world._all_stations()
-	for record in state.cargo:
+	for i in state.cargo.size():
+		var record: Dictionary = state.cargo[i]
 		var item = record.node
 		item.place(record.parent, record.position, false)
 		item.person_color = record.person_color
 		item.play_slot = record.get("play_slot", "")
 		item.play_progress = record.get("play_progress", 0.0)
 		# After the place is known, so that the time it played survives.
-		EntityState.apply_cargo(item, record, world._features, station_nodes)
+		EntityState.apply_cargo(item, record, world._features, station_nodes, i)
 		item.show()
 		if item.inside(): item.hide()
 		var seat: int = int(record.get("seat", -1))
@@ -181,6 +182,7 @@ static func apply(world, state: Dictionary) -> void:
 		world._walks.restore_goal(item, record.get("walk", {}))
 		world._cargo.append(item)
 	world._color_i = state.color
+	world.look_counter = maxi(0, int(state.get("look_counter", 0)))
 	# Reset alone records the view, so undo can return to the old railway.
 	if state.has("view"):
 		world._camera.position = state.view.position

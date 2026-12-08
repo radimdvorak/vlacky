@@ -9,6 +9,7 @@ var render_options: RefCounted = null
 var manual_simulation := false
 var fixture_name := ""
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const OVERLAY_BIT := ViewMode.OVERLAY_BIT
 var controller: ViewMode
 var world
@@ -48,6 +49,16 @@ func _ready() -> void:
 	get_window().title = "Vláčky · 3D experiment"
 	if OS.get_name() != "Android": get_window().size = Vector2i(1280, 720)
 	process_priority = 100
+	# Manual 3D experiment: -ReferencePeople / -CharacterVariant C or D (display only).
+	if not PersonLookAssign.apply_cli(OS.get_cmdline_user_args()):
+		push_error("Unknown --character-variant; use C or D")
+		# Stop without a world: no frame may run the experiment half set up.
+		set_process(false)
+		set_physics_process(false)
+		set_process_input(false)
+		set_process_unhandled_input(false)
+		get_tree().quit(1)
+		return
 	world = load("res://main.tscn").instantiate()
 	world.persistence_enabled = false
 	world.diagnostic_experiment = diagnostic_experiment

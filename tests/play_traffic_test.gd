@@ -1,4 +1,5 @@
 extends "res://tests/play_suite_base.gd"
+const PersonLooks := preload("res://scripts/person_looks.gd")
 ## Doprava: auta, autobusy, parkování, lodě, zastávky a nádraží a vozidla v provozu podél tratí a silnic.
 
 func _run() -> void:
@@ -221,6 +222,11 @@ func _car_passengers() -> void:
 	_world._place_person(car.seats[0].global_position)
 	_world._place_person(car.seats[1].global_position)
 	_check(car.seats.all(func(seat): return seat.load_item != null) and _world._cargo.size() == 2, "Passengers sit in a standing car")
+	var car_people: Array = _world._cargo.filter(func(item): return item.is_person)
+	var car_looks: Array = car_people.map(func(item): return item.look)
+	var car_counter: int = _world.look_counter
+	_check(car_looks == [PersonLooks.look_for_seed_v1(0), PersonLooks.look_for_seed_v1(1)] and car_counter == 2,
+		"Car passengers take the first two deterministic looks")
 	_check(not _world._person_placement(car.position).valid, "Full car refuses another passenger")
 	_check(absf(car.seats[0].rotation + car.rotation) < 0.001, "Passengers stay upright")
 	var data := Main.WorldStore.capture(_world)
@@ -229,6 +235,9 @@ func _car_passengers() -> void:
 	Main.WorldStore.restore(_world, data)
 	car = _world._cars[0]
 	_check(car.seats.all(func(seat): return seat.load_item != null and seat.load_item.get_parent() == seat), "Loading seats the passengers again")
+	var restored_car_people: Array = _world._cargo.filter(func(item): return item.is_person)
+	_check(restored_car_people.map(func(item): return item.look) == car_looks and _world.look_counter == car_counter,
+		"Loading a car of passengers keeps every look and the counter")
 	_tool(Action.HAND)
 	_world._toolbar.close_menus()
 	var rider = car.seats[0].load_item
@@ -238,6 +247,8 @@ func _car_passengers() -> void:
 	_world._undo_last_track()
 	car = _world._cars[0]
 	_check(car.seats[0].load_item != null, "Undo seats the passenger again")
+	_check(rider.look == car_looks[0] and _world.look_counter == car_counter,
+		"Leaving and undoing a car keeps the passenger's look and the counter")
 	car.stopped = false
 	car.speed = 40.0
 	_check(not car.can_board(), "A moving car is not boarded")
@@ -1660,6 +1671,10 @@ func _buses_and_stops() -> void:
 		return
 	var stop = _world._features[0]
 	_check(stop.kind == "bus_stop" and stop.road == 0 and stop.direction == 1 and _world._cargo.size() == 2, "Road menu places bound bus stop with two waiting people")
+	var stop_people: Array = _world._cargo.filter(func(item): return item.is_person)
+	_check(stop_people.size() == 2 and stop_people[0].look == PersonLooks.look_for_seed_v1(0)
+		and stop_people[1].look == PersonLooks.look_for_seed_v1(1) and _world.look_counter == 2,
+		"Bus stop waiting people take the first two deterministic looks")
 	_tool(Action.BUS)
 	_mouse(true, _screen(Vector2(300, 363)))
 	_check(_world._placement_preview.kind == "bus" and _world._placement_preview.plan.valid, "Held bus tool previews whole bus on the lane")
@@ -1682,11 +1697,17 @@ func _buses_and_stops() -> void:
 	_check(bus.dwell_remaining == timer, "Game pause freezes bus stop timer")
 	_world.simulation_paused = false
 	var person = _world._cargo[0]
+	var waiting_look: int = person.look
+	var waiting_counter: int = _world.look_counter
 	_stroke([person.global_position, bus.seats[0].global_position])
 	Support.settle_animations(self)
 	_check(bus.seats[0].load_item == person and person.get_parent() == bus.seats[0], "Waiting passenger can be carried into bus")
+	_check(person.look == waiting_look and _world.look_counter == waiting_counter,
+		"Boarding a bus keeps the passenger's look and the world counter")
 	_world._undo_last_track()
 	_check(person.get_parent() == stop and bus.seats[0].load_item == null and bus.dwell_remaining == timer, "Undo boarding restores waiting passenger and remaining bus wait")
+	_check(person.look == waiting_look and _world.look_counter == waiting_counter,
+		"Leaving a bus keeps the passenger's look and the world counter")
 	_world._redo_last_action()
 	_check(bus.seats[0].load_item == person, "Redo boarding restores same passenger and bus seat")
 	bus.stopped = true

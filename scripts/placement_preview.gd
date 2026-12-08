@@ -4,6 +4,8 @@ const TrainArt := preload("res://scripts/train_art.gd")
 const CarArt := preload("res://scripts/road_car_art.gd")
 const BusArt := preload("res://scripts/bus_art.gd")
 const CharacterArt := preload("res://scripts/character_art.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
+const PersonLooks := preload("res://scripts/person_looks.gd")
 const BoatArt := preload("res://scripts/boat_art.gd")
 const Icons := preload("res://scripts/ui/icons.gd")
 var world: Node2D
@@ -55,6 +57,9 @@ func _draw() -> void:
 	var unit: float = world._screen_radius(1)
 	var alpha := minf(1, _rejection / 0.2) if _rejection > 0 else 1.0
 	var dark: bool = world._evening
+	var pending_look := 0
+	if character == "person" and world != null:
+		pending_look = PersonLookAssign.display_look(PersonLooks.look_for_seed_v1(world.look_counter))
 	var ink := (Color("c5e6a8") if dark else Color("538565")) if plan.valid else (Color("f4b28d") if dark else Color("c66c48"))
 	for blocker in plan.get("blockers", []):
 		draw_arc(blocker, 35 * unit, 0, TAU, 32, Color(ink, alpha * 0.8), 3 * unit, true)
@@ -74,7 +79,7 @@ func _draw() -> void:
 				draw_set_transform(Vector2.ZERO)
 				draw_colored_polygon(plan.pond_bank, Color(color, alpha * 0.55))
 				draw_colored_polygon(plan.pond_water, Color(color, alpha * 0.8))
-		else: CharacterArt.draw_character(self, character, color, world != null and world.christmas_active())
+		else: CharacterArt.draw_character(self, character, color, world != null and world.christmas_active(), pending_look)
 		draw_set_transform(Vector2.ZERO)
 		var centre: Vector2 = pose.position
 		if plan.get("markers", true): draw_arc(centre, (32 if kind == "train" else 24) * unit, 0, TAU, 32, Color(ink, alpha * 0.6), 2 * unit, true)

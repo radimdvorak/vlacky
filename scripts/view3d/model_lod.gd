@@ -4,6 +4,8 @@ const NEAR := 160.0
 const MEDIUM := 60.0
 const HLOD := preload("res://scripts/view3d/forest_hlod.gd")
 const CharacterModels := preload("res://scripts/view3d/character_models.gd")
+const PersonLooks := preload("res://scripts/person_looks.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const CHARACTER_NEAR := 70.0
 const CHARACTER_MEDIUM := 25.0
@@ -12,6 +14,26 @@ var _fallback_options: RenderOptions = RenderOptions.gameplay()
 var bases := {}
 var atlas_material: StandardMaterial3D
 var templates := {}
+## Person shapes: geometry + colour recipe once per look x LOD x Christmas cap.
+var shapes := {}
+## Per-cap readiness: one byte per look, bit `lod` set once that shape exists. A byte
+## per look (not one shared int) keeps working when the append-only catalogue grows
+## past 21 looks. Kept beside `shapes` so the per-frame preparation never allocates.
+var _ready_masks := [PackedByteArray(), PackedByteArray()]
+## Colour variants are lazy and bounded; an arbitrary clothes colour from an old or
+## imported world must not grow the cache without a limit.
+const PERSON_VARIANT_LIMIT := 540
+var person_variant_limit := PERSON_VARIANT_LIMIT
+var _variant_uses := {}
+var _variant_clock := 0
+var cache_evictions := 0
+var world_cache_releases := 0
+var shapes_built := 0
+## The C/D display mode the cached person templates were built for.
+var _built_variant_serial := 0
+var variants_built := 0
+var shape_ms := 0.0
+var variant_ms := 0.0
 var groves: Array = []
 var next_update := 0
 ## Aktualizace hájů po částech: každý snímek nejvýš slice_us mikrosekund, aby se
@@ -133,16 +155,49 @@ func clear() -> void:
 	_dirty_groves.clear()
 	mark_dirty()
 
-func mesh(kind: String, color: Color, lod: int) -> Dictionary:
+func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1) -> Dictionary:
 	if kind in ["rabbit", "snowman"]: color = Color.WHITE  # One fixed coat (or palette), independent of the person's colour.
 	# A person wears the Christmas cap while the view shows Christmas: its own template per look.
-	var cap: bool = kind == "person" and view.christmas
+	# `_head` passes the cap state stored on the node so a model never changes its
+	# appearance while the sliced Christmas preparation is still running.
+	var cap: bool = kind == "person" and (view.christmas if christmas < 0 else christmas != 0)
+	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
 	var opts: RenderOptions = _options()
 	var silhouette_key: float = opts.silhouette if kind == "tree" and lod > 0 else 0.0
-	var key := [kind, color, lod, cap, silhouette_key]
+	# Saved JSON numbers are floats: quantise a person's colour key so tiny noise
+	# cannot create a duplicate variant; the rendered variant keeps the given colour.
+	var key_color := _person_key_colour(color) if kind == "person" else color
+	var key := [kind, key_color, lod, cap, silhouette_key]
+	if kind == "person":
+		# A C/D display mode change drops the templates of the previous mode.
+		_sync_variant()
+	# Only people carry a look; the rabbit and the snowman keep exactly one look.
+	if kind == "person": key.append(person_look)
 	if kind in ["person", "rabbit", "snowman"]:
+		if kind == "person":
+			if not templates.has(key):
+				var shape_key := [person_look, lod, cap]
+				var shape = shapes.get(shape_key)
+				if shape == null:
+					var shape_started := Time.get_ticks_usec()
+					shape = CharacterModels.new().person_shape(view, lod, cap, person_look)
+					shape_ms += (Time.get_ticks_usec() - shape_started) / 1000.0
+					shapes[shape_key] = shape
+					shapes_built += 1
+				_mark_shape(person_look, lod, cap)
+				var variant_started := Time.get_ticks_usec()
+				var built: ArrayMesh = shape.variant(color)
+				var entry := {"mesh": built, "material": view.vertex_material()}
+				templates[key] = entry
+				variant_ms += (Time.get_ticks_usec() - variant_started) / 1000.0
+				variants_built += 1
+				_touch_variant(key)
+				return entry
+			var cached: Dictionary = templates[key]
+			_touch_variant(key)
+			return cached
 		if not templates.has(key):
-			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, cap)
+			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, cap, person_look)
 			view.pack_meshes(model)
 			var part: MeshInstance3D = model.get_child(0)
 			templates[key] = {"mesh": part.mesh, "material": part.material_override}
@@ -180,27 +235,192 @@ func mesh(kind: String, color: Color, lod: int) -> Dictionary:
 		templates[key] = {"mesh": result, "material": atlas_material}
 	return templates[key]
 
-func character(kind: String, color: Color) -> Node3D:
-	for lod in 3: mesh(kind, color, lod)
+## A C/D display mode change drops the person templates built for the previous one.
+func _sync_variant() -> void:
+	if PersonLookAssign.variant_serial != _built_variant_serial: _drop_person_templates()
+
+
+## The 8-bit quantised colour used in a person key: the same value as
+## `Color.html(color.to_html())`, without allocating two strings on every
+## `mesh()` call (each LOD switch in `_head` calls it).
+static func _person_key_colour(color: Color) -> Color:
+	return Color8(clampi(color.r8, 0, 255), clampi(color.g8, 0, 255), clampi(color.b8, 0, 255), clampi(color.a8, 0, 255))
+
+
+## Remembers a variant use for the LRU bound. Removing an evicted mesh is safe:
+## a live MeshInstance keeps its own reference, only the cache entry is dropped.
+func _touch_variant(key: Array) -> void:
+	if person_variant_limit <= 0:
+		# No retained cache: the caller already holds the freshly built entry.
+		templates.erase(key)
+		_variant_uses.erase(key)
+		return
+	_variant_clock += 1
+	_variant_uses[key] = _variant_clock
+	while _variant_uses.size() > person_variant_limit:
+		var oldest_key: Array = []
+		var oldest := -1
+		for candidate in _variant_uses:
+			var used := int(_variant_uses[candidate])
+			if oldest < 0 or used < oldest:
+				oldest = used
+				oldest_key = candidate
+		if oldest_key.is_empty(): break
+		templates.erase(oldest_key)
+		_variant_uses.erase(oldest_key)
+		cache_evictions += 1
+
+
+## Drops the person shapes and colour variants, for a genuinely different world.
+## Shapes are cheap to rebuild and never outnumber 18 looks x 3 LODs x 2 caps.
+func release_world_cache() -> void:
+	world_cache_releases += 1
+	shapes.clear()
+	_ready_masks = [PackedByteArray(), PackedByteArray()]
+	shapes_built = 0
+	variants_built = 0
+	shape_ms = 0.0
+	variant_ms = 0.0
+	_drop_person_templates()
+
+
+## Drops the person colour variants (not the shapes); also on a C/D display change.
+## Readiness goes too: its bits describe shapes of the previous mode, and the next
+## preparation pass must mark the shapes the new mode needs. Existing shapes stay, so
+## the next preparation pass only marks them again.
+func _drop_person_templates() -> void:
+	_built_variant_serial = PersonLookAssign.variant_serial
+	_ready_masks = [PackedByteArray(), PackedByteArray()]
+	_variant_clock = 0
+	_variant_uses.clear()
+	for key in templates.keys():
+		if key is Array and key.size() > 0 and key[0] == "person": templates.erase(key)
+
+
+func _mark_shape(look: int, lod: int, christmas: bool) -> void:
+	var index := 1 if christmas else 0
+	var ready: PackedByteArray = _ready_masks[index]
+	if ready.size() <= look: ready.resize(maxi(look + 1, PersonLooks.count()))
+	ready[look] = ready[look] | (1 << lod)
+	# A packed array is a value: store the updated bytes back (rare, only per new shape).
+	_ready_masks[index] = ready
+
+
+func _shape_ready(look: int, christmas: bool) -> bool:
+	var ready: PackedByteArray = _ready_masks[1 if christmas else 0]
+	return look >= 0 and look < ready.size() and ready[look] == 7
+
+
+func person_shape_count() -> int:
+	return shapes.size()
+
+
+## Builds the missing cap/plain shapes for the people in `poses`, at most `budget_us`
+## of work per call. The view keeps the previous meshes until all three LODs of a
+## look are ready, so Christmas switching is spread over frames instead of one freeze.
+## The readiness bitmask keeps the warmed path allocation-free.
+func prepare_person_shapes(poses: Array, christmas: bool, budget_us := 2500) -> void:
+	_sync_variant()
+	var started := Time.get_ticks_usec()
+	for pose in poses:
+		if pose.kind != "person": continue
+		var look: int = PersonLooks.normalize(pose.look)
+		if _shape_ready(look, christmas): continue
+		for lod in 3:
+			var ready: PackedByteArray = _ready_masks[1 if christmas else 0]
+			if look < ready.size() and ready[look] & (1 << lod) != 0: continue
+			var key := [look, lod, christmas]
+			var shape = shapes.get(key)
+			if shape == null:
+				var shape_started := Time.get_ticks_usec()
+				shape = CharacterModels.new().person_shape(view, lod, christmas, look)
+				shape_ms += (Time.get_ticks_usec() - shape_started) / 1000.0
+				shapes[key] = shape
+				shapes_built += 1
+			_mark_shape(look, lod, christmas)
+			if Time.get_ticks_usec() - started >= budget_us: return
+
+
+func person_shapes_ready(look: int, christmas: bool) -> bool:
+	_sync_variant()
+	return _shape_ready(PersonLooks.normalize(look), christmas)
+
+
+## How many looks still need a shape for this cap state; the benchmark waits for zero.
+func pending_person_shapes(poses: Array, christmas: bool) -> int:
+	var pending := {}
+	for pose in poses:
+		if pose.kind != "person": continue
+		var look: int = PersonLooks.normalize(pose.look)
+		if not person_shapes_ready(look, christmas): pending[look] = true
+	return pending.size()
+
+
+func person_variant_count() -> int:
+	return _variant_uses.size()
+
+
+## Bytes held by the person templates and their shapes; diagnostics and benchmarks.
+func person_cache_bytes() -> int:
+	var seen := {}
+	var total := 0
+	for key in _variant_uses:
+		var template = templates.get(key)
+		if template == null: continue
+		var mesh: Mesh = template.mesh
+		if seen.has(mesh): continue
+		seen[mesh] = true
+		total += mesh_bytes(mesh)
+	for shape in shapes.values(): total += shape.bytes()
+	return total
+
+
+static func mesh_bytes(mesh: Mesh) -> int:
+	var total := 0
+	for surface in mesh.get_surface_count():
+		var arrays: Array = mesh.surface_get_arrays(surface)
+		total += arrays[Mesh.ARRAY_VERTEX].size() * 12
+		if arrays[Mesh.ARRAY_NORMAL] != null: total += arrays[Mesh.ARRAY_NORMAL].size() * 12
+		if arrays[Mesh.ARRAY_COLOR] != null: total += arrays[Mesh.ARRAY_COLOR].size() * 16
+		if arrays[Mesh.ARRAY_INDEX] != null: total += arrays[Mesh.ARRAY_INDEX].size() * 4
+	return total
+
+
+func character(kind: String, color: Color, look := 0) -> Node3D:
+	# Every level of the combination is built up front, so switching LOD only swaps meshes.
+	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
+	var cap: bool = kind == "person" and view.christmas
+	for lod in 3: mesh(kind, color, lod, person_look, 1 if cap else 0)
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
 	var part := MeshInstance3D.new()
 	model.add_child(part)
 	model.set_meta("character_kind", kind)
 	model.set_meta("character_color", color)
+	model.set_meta("character_look", person_look)
+	model.set_meta("character_christmas", cap)
 	model.set_meta("lod_level", 2)
-	_set_mesh(part, kind, color, 2)
+	_set_mesh(part, kind, color, 2, person_look, 1 if cap else 0)
 	return model
 
 
+## Applies a known LOD to an already built character without resetting its metadata.
+func set_character_lod(model: Node3D, lod: int) -> void:
+	if not model.has_meta("character_kind"): return
+	var level := clampi(lod, 0, 2)
+	model.set_meta("lod_level", level)
+	_set_mesh(model.get_child(0), model.get_meta("character_kind"), model.get_meta("character_color"), level,
+		model.get_meta("character_look", 0), 1 if model.get_meta("character_christmas", view.christmas) else 0)
+
+
 ## A person without camera LOD (`model_lod_enabled = false`): the shared LOD 0 template
-## (one mesh and one material per clothes colour) that never switches level.
-func still_person(color: Color) -> Node3D:
+## (one mesh and one material per clothes colour and look) that never switches level.
+func still_person(color: Color, look := 0) -> Node3D:
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
 	var part := MeshInstance3D.new()
 	model.add_child(part)
-	_set_mesh(part, "person", color, 0)
+	_set_mesh(part, "person", color, 0, PersonLooks.normalize(look))
 	return model
 
 
@@ -458,8 +678,8 @@ func _glass_material() -> StandardMaterial3D:
 		_glass["material"] = material
 	return _glass.material
 
-func _set_mesh(part: MeshInstance3D, kind: String, color: Color, lod: int) -> void:
-	var template := mesh(kind, color, lod)
+func _set_mesh(part: MeshInstance3D, kind: String, color: Color, lod: int, look := 0, christmas := -1) -> void:
+	var template := mesh(kind, color, lod, look, christmas)
 	part.mesh = template.mesh
 	part.material_override = template.material
 
@@ -627,7 +847,7 @@ func _head(logical_height: float, pixel_scale := -1.0) -> void:
 		if lod == previous: continue
 		changes += 1
 		model.set_meta("lod_level", lod)
-		_set_mesh(model.get_child(0), kind, model.get_meta("character_color"), lod)
+		_set_mesh(model.get_child(0), kind, model.get_meta("character_color"), lod, model.get_meta("character_look", 0), 1 if model.get_meta("character_christmas", view.christmas) else 0)
 	for model in view.models.values():
 		if not model.has_meta("lod_color"): continue
 		var kind: String = model.get_meta("kind")

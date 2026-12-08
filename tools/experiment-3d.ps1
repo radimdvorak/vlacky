@@ -13,9 +13,24 @@ param(
     [switch]$Wait,
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$FixedFactor = 0,
-    [switch]$Uncapped
+    [switch]$Uncapped,
+    # A/B capture: draw every person as look 0 while the saved world keeps its looks.
+    [switch]$ReferencePeople,
+    # A/B people: only the views where people are visible plus the crowd view.
+    [switch]$PeopleOnly,
+    # A/B display mode, display only: C (reference, every person look 0) or D (production).
+    # The removed diagnostic variants are reproducible from revision f460d25.
+    [ValidatePattern('^(?i)(C|D|REFERENCE)?$')][string]$CharacterVariant = '',
+    # People-only subset of views, e.g. crowd (map, near, cab, driver, crowd).
+    [ValidateSet('map','near','cab','driver','crowd','crowd_2d')][string[]]$PeopleViews = @(),
+    # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
+    [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
+    # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, O1+O2.
+    [ValidatePattern('^$|^(?i)(0|O1|O2|O1\+O2)$')][string]$PerfFixes = ''
 )
 $ErrorActionPreference = 'Stop'
+# The pattern ignores case; the request and the variant check use upper case.
+if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
 $projectRoot = Split-Path -Parent $PSScriptRoot
 if (-not $Godot) {
     $configPath = Join-Path $env:LOCALAPPDATA 'Vlacky\android-tools.json'
@@ -37,6 +52,9 @@ if ($Test -and $WorldFile) { throw 'Regresní test používá vlastní demo; -Wo
 # These run before the project import so an invalid invocation fails fast instead
 # of spending a minute importing a scene that would ignore the flags anyway.
 if ($CpuCost -and -not $Benchmark) { throw '-CpuCost je součástí benchmarku; přidejte -Benchmark (jinak ho scéna ignoruje).' }
+if ($PeopleViews.Count -and -not $PeopleOnly) { throw '-PeopleViews vybírá pohledy z -PeopleOnly; přidejte -PeopleOnly.' }
+if ($PeopleOnly -and -not $Benchmark) { throw '-PeopleOnly je součástí benchmarku; přidejte -Benchmark.' }
+if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople je alias varianty C; nekombinujte ho s variantou D.' }
 if ($CpuCost -and $FixedStep) { throw '-CpuCost měří skutečný čas a nelze ho kombinovat s -FixedStep.' }
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-3d-pc-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $directory | Out-Null
@@ -68,6 +86,12 @@ if ($FixedStep) { $userArguments += "--fixed-step" }
 if ($CpuCost) { $userArguments += "--cpu-cost" }
 if ($FixedFactor -gt 0) { $userArguments += ('"--fixed-factor={0}"' -f $FixedFactor) }
 if ($Uncapped) { $userArguments += "--uncapped" }
+if ($ReferencePeople) { $userArguments += "--character-reference" }
+if ($CharacterVariant) { $userArguments += ('"--character-variant={0}"' -f $CharacterVariant) }
+if ($PeopleViews.Count) { $userArguments += ('"--people-views={0}"' -f ($PeopleViews -join ',')) }
+if ($PerfFixes) { $userArguments += ('"--perf-fixes={0}"' -f $PerfFixes) }
+if ($RenderScale -lt 1.0) { $userArguments += ('"--render-scale={0}"' -f $RenderScale.ToString([Globalization.CultureInfo]::InvariantCulture)) }
+if ($PeopleOnly) { $userArguments += "--people-only" }
 if ($Benchmark) { $userArguments += ('"--report={0}"' -f (Join-Path $directory 'pc-frame-comparison.json')) }
 if ($Capture) { $userArguments += ('"--capture={0}"' -f $directory) }
 if ($userArguments.Count) { $arguments += @('--') + $userArguments }

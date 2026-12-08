@@ -6,6 +6,8 @@ const TestSupport := preload("res://tests/test_support.gd")
 const Store := Main.WorldStore
 const Action := Main.Toolbar.Action
 const AudioSettings := preload("res://scripts/audio_settings.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
+const PersonLooks := preload("res://scripts/person_looks.gd")
 
 var _world: Main
 var _directory: String
@@ -522,6 +524,7 @@ func _run() -> void:
 	await _audio_recovery_checks()
 	await _building_aids_config_checks()
 	await _import_order_checks()
+	await _look_save_checks()
 	await _finish()
 
 
@@ -1602,6 +1605,273 @@ func _building_aids_config_checks() -> void:
 		player.stop()
 	isolated.queue_free()
 	await process_frame
+
+
+## Character Art III: look is saved only with people, new looks come from the world
+## counter, old records migrate from their saved content, and the A/B reference
+## switch changes drawing only. The whole section uses its own temporary files.
+func _look_save_checks() -> void:
+	var path := _directory.path_join("looks.json")
+	await _fresh_world(path, false)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	_check(_world.look_counter == 0, "A new world starts its look counter at zero")
+	for i in 4:
+		_world._select_tool(Action.PERSON)
+		_world._place_person(Vector2(300 + i * 100, 500))
+	_world._save_timer.stop()
+	var people: Array = _world._cargo.filter(func(item): return item.is_person)
+	if not _check(people.size() == 4 and _world.look_counter == 4, "Four real placements take four look seeds"):
+		await _finish()
+		return
+	var expected_looks: Array = []
+	for i in 4: expected_looks.append(PersonLooks.look_for_seed_v1(i))
+	_check(people.map(func(item): return item.look) == expected_looks,
+		"New people draw the frozen seed sequence, independent of colour and cargo order")
+	var kept_look: int = people[0].look
+	var saved_color: Color = people[0].person_color
+	people[0].person_color = Color("d45a3c")
+	_check(people[0].look == kept_look, "Changing the clothing colour never changes the look")
+	people[0].place(_world._cargo_layer, Vector2(900, 560), false)
+	_check(people[0].look == kept_look, "Moving a person across the ground never changes the look")
+	people[0].person_color = saved_color
+	var crate := Main.Cargo.new()
+	_world._cargo_layer.add_child(crate)
+	crate.position = Vector2(950, 560)
+	_world._cargo.append(crate)
+	_check(_world.look_counter == 4, "A crate does not consume a look seed")
+
+	var snapshot := Store.capture(_world)
+	var person_records: Array = snapshot.cargo.filter(func(record): return record.person == true)
+	var crate_records: Array = snapshot.cargo.filter(func(record): return record.person != true)
+	_check(person_records.size() == 4 and person_records.all(func(record): return record.has("look") and record.look is int),
+		"The world snapshot stores an integer look for every person")
+	_check(crate_records.all(func(record): return not record.has("look")),
+		"Only people carry the look key in a saved world")
+	_check(snapshot.has("look_counter") and snapshot.look_counter == 4 and snapshot.version == Store.VERSION,
+		"The snapshot stores the counter and keeps world format version 40")
+	_check(Store.validate(snapshot) and Store.save_world(path, snapshot) == OK,
+		"A world with saved looks and the counter validates and writes")
+	await _fresh_world(path, false)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	people = _world._cargo.filter(func(item): return item.is_person)
+	_check(people.size() == 4 and people.map(func(item): return item.look) == expected_looks,
+		"Actual restart preserves every saved look")
+	_check(_world.look_counter == 4, "Actual restart preserves the saved look counter")
+	_world._select_tool(Action.PERSON)
+	_world._place_person(Vector2(300, 620))
+	_world._save_timer.stop()
+	var next_person = _world._cargo[-1]
+	_check(next_person.look == PersonLooks.look_for_seed_v1(4) and _world.look_counter == 5,
+		"A new person after loading continues the saved seed sequence")
+
+	# A damaged value never rejects the world: it becomes look 0.
+	var invalid := Store.capture(_world)
+	var invalid_people: Array = invalid.cargo.filter(func(record): return record.person == true)
+	for i in invalid_people.size():
+		invalid_people[i].look = [-5, 999, "3", 1.5, true][i % 5]
+	invalid.look_counter = -9
+	_check(Store.validate(invalid), "Unknown look values and a damaged counter keep the world valid")
+	var invalid_path := _directory.path_join("looks-invalid.json")
+	_check(Store.save_world(invalid_path, invalid) == OK, "A world with damaged look values still writes")
+	await _fresh_world(invalid_path, false)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	var damaged_people: Array = _world._cargo.filter(func(item): return item.is_person)
+	_check(damaged_people.size() == invalid_people.size() and damaged_people.all(func(item): return item.look == 0),
+		"Every unknown, negative or non-integer look safely becomes look 0")
+	_check(_world.look_counter == invalid.cargo.size(),
+		"A missing or damaged counter restarts at the number of saved cargo records")
+
+	# JSON numbers are floats: range and integrality are checked before int().
+	for nasty in [null, {}, [], 1e20, 1e300, "5", 2.5, true, -1e300]:
+		_check(PersonLookAssign.saved_look(nasty) == 0,
+			"Saved look %s safely becomes look 0" % str(nasty))
+		_check(PersonLookAssign.restored_counter({"look_counter": nasty, "cargo": [1, 2, 3]}) == 3,
+			"Saved look counter %s falls back to the cargo count" % str(nasty))
+	_check(PersonLookAssign.saved_look(3) == 3 and PersonLookAssign.restored_counter({"look_counter": 4, "cargo": []}) == 4,
+		"Valid look and counter values still survive the float-safe checks")
+	var malformed := {"character": "person", "person": true, "color": [null, "bad", INF, {}],
+		"position": ["x", {}], "parent": "ground"}
+	var malformed_look := PersonLookAssign.migrate_look_v1(malformed, 0)
+	_check(malformed_look >= 0 and malformed_look < PersonLooks.count(),
+		"Malformed colour and position values still migrate to a valid look")
+
+	# A huge JSON number must not overflow differently on PC and Android.
+	var huge := Store.capture(_world)
+	var huge_people: Array = huge.cargo.filter(func(record): return record.person == true)
+	if not huge_people.is_empty(): huge_people[0].look = 1e20
+	huge.look_counter = 1e300
+	var huge_path := _directory.path_join("looks-huge.json")
+	_check(Store.validate(huge) and Store.save_world(huge_path, huge) == OK,
+		"A world with huge float look values still validates and writes")
+	await _fresh_world(huge_path, false)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	_check(_world._cargo.filter(func(item): return item.is_person).all(func(item): return item.look == 0)
+		and _world.look_counter == huge.cargo.size(),
+		"Huge float look values load as look 0 and a safe cargo-count counter")
+
+	# An old save without look migrates from the record content and its saved order.
+	await _fresh_world(path, false)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	var legacy := Store.capture(_world)
+	for record in legacy.cargo: record.erase("look")
+	legacy.erase("look_counter")
+	var legacy_expected := {}
+	for i in legacy.cargo.size():
+		if legacy.cargo[i].person == true:
+			legacy_expected[i] = PersonLookAssign.migrate_look_v1(legacy.cargo[i], i)
+	var reverse_expected := {}
+	for i in range(legacy.cargo.size() - 1, -1, -1):
+		if legacy.cargo[i].person == true:
+			reverse_expected[i] = PersonLookAssign.migrate_look_v1(legacy.cargo[i], i)
+	_check(legacy_expected == reverse_expected,
+		"Migration gives the same look whichever order the records are visited in")
+	_check(Store.validate(legacy) and Store.save_world(path, legacy) == OK,
+		"An older world without looks or a counter still validates and writes")
+	await _fresh_world(path, false)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	for i in legacy.cargo.size():
+		if legacy.cargo[i].person == true:
+			_check(_world._cargo[i].look == legacy_expected[i],
+				"An older record migrates from its own saved content")
+	_check(_world.look_counter == legacy.cargo.size(),
+		"An older world without a counter starts new people above its cargo count")
+	var migrated_snapshot := Store.capture(_world)
+	_check(migrated_snapshot.cargo.filter(func(record): return record.person == true).all(func(record): return record.has("look")),
+		"The first save after migration writes every migrated look")
+	_check(Store.validate(migrated_snapshot) and Store.save_world(path, migrated_snapshot) == OK,
+		"The migrated world writes again without changing its format")
+	await _fresh_world(path, false)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	var remigrated := true
+	for i in legacy.cargo.size():
+		if legacy.cargo[i].person == true and _world._cargo[i].look != legacy_expected[i]: remigrated = false
+	_check(remigrated, "A saved migrated look survives the next restart unchanged")
+
+	# Otherwise identical records are kept apart by the cargo index, which is a
+	# fixed property of the file. Without it, a whole wagon would share one look.
+	var identical := {"character": "person", "person": true, "color": [0.2, 0.7, 0.3, 1.0],
+		"position": [100.0, 200.0], "parent": "wagon", "train": 0, "wagon": 1}
+	var forward: Array = []
+	var backward := {}
+	for i in 32:
+		forward.append(PersonLookAssign.migrate_look_v1(identical, i))
+	for i in range(31, -1, -1):
+		backward[i] = PersonLookAssign.migrate_look_v1(identical, i)
+	var same_in_reverse := true
+	for i in 32:
+		if forward[i] != backward[i]: same_in_reverse = false
+	_check(same_in_reverse, "Identical old records keep their look regardless of the visiting order")
+	var distinct := {}
+	var adjacent_same := 0
+	for i in 32:
+		distinct[forward[i]] = true
+		if i > 0 and forward[i] == forward[i - 1]: adjacent_same += 1
+	_check(distinct.size() >= 10 and adjacent_same <= 8,
+		"Identical old records spread over the catalogue instead of sharing one look")
+	var sample := {"character": "person", "person": true, "color": [0.2, 0.7, 0.3, 1.0],
+		"position": [100.0, 200.0], "parent": "station", "station": 0}
+	_check(PersonLookAssign.migrate_look_v1(sample, 0) == 1
+		and PersonLookAssign.migrate_look_v1(sample, 1) == 4
+		and PersonLookAssign.migrate_look_v1(sample, 7) == 17
+		and PersonLookAssign.migrate_look_v1(sample, 42) == 0,
+		"The frozen migration vectors keep their exact looks")
+
+	# Undo and redo keep both the person's look and the world counter.
+	var before := Main.HistoryState.capture(_world)
+	_check(before.has("look_counter") and before.cargo.filter(func(record): return record.get("character") == "person").all(func(record): return record.has("look")),
+		"The in-memory undo snapshot carries looks and the counter")
+	var live_person = _world._cargo.filter(func(item): return item.is_person)[0]
+	var before_look: int = live_person.look
+	var before_counter: int = _world.look_counter
+	live_person.look = PersonLooks.normalize(before_look + 1)
+	_world.look_counter = before_counter + 7
+	Main.HistoryState.apply(_world, before)
+	_check(live_person.look == before_look and _world.look_counter == before_counter,
+		"Undo restores the look on the same node and the world counter")
+	var changed_look := PersonLooks.normalize(before_look + 2)
+	live_person.look = changed_look
+	_world.look_counter = before_counter + 9
+	var after := Main.HistoryState.capture(_world)
+	Main.HistoryState.apply(_world, before)
+	_check(live_person.look == before_look and _world.look_counter == before_counter,
+		"Applying the old snapshot again returns to the original look and counter")
+	Main.HistoryState.apply(_world, after)
+	_check(live_person.look == changed_look and _world.look_counter == before_counter + 9,
+		"Redo restores exactly the looks and counter captured before a change")
+
+	# The reference switch maps drawing to look 0 in both views and saves nothing.
+	# The previous switch state is restored afterwards, whatever it was.
+	var before_reference := PersonLookAssign.reference_only
+	PersonLookAssign.reference_only = false
+	var stored_looks: Array = _world._cargo.filter(func(item): return item.is_person).map(func(item): return item.look)
+	var pose_looks: Array = _world.world_state.read_payloads().filter(func(pose): return pose.kind == "person").map(func(pose): return pose.look)
+	var reference_person = _world._cargo.filter(func(item): return item.is_person)[0]
+	PersonLookAssign.reference_only = true
+	_check(PersonLookAssign.display_look(7) == 0 and PersonLookAssign.display_look(-3) == 0 and reference_person.display_look() == 0,
+		"The reference switch maps every catalogue look to look 0 for 2D and 3D drawing")
+	_check(_world.world_state.read_payloads().filter(func(pose): return pose.kind == "person").all(func(pose): return pose.look == 0),
+		"The reference switch reaches 3D payloads, including people away from the ground")
+	_check(_world._cargo.filter(func(item): return item.is_person).map(func(item): return item.look) == stored_looks,
+		"The reference switch never changes the stored looks")
+	PersonLookAssign.reference_only = false
+	_check(PersonLookAssign.display_look(stored_looks[0]) == PersonLooks.normalize(stored_looks[0])
+		and _world.world_state.read_payloads().filter(func(pose): return pose.kind == "person").map(func(pose): return pose.look) == pose_looks,
+		"Switching the reference mode off restores the real looks")
+	PersonLookAssign.reference_only = before_reference
+
+	# Import travels through the same capture/restore path in both formats.
+	var import_new := Store.capture(_world)
+	var import_new_source := _directory.path_join("looks-import-new.json")
+	var import_new_target := _directory.path_join("looks-import-new-target.json")
+	DirAccess.remove_absolute(import_new_target)
+	_check(Store.save_world(import_new_source, import_new) == OK,
+		"A new-format world with looks is ready for import")
+	await _fresh_world(import_new_target, false, "", import_new_source)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	var imported_people: Array = _world._cargo.filter(func(item): return item.is_person)
+	var stored_new: Array = import_new.cargo.filter(func(record): return record.person == true).map(func(record): return int(record.get("look", 0)))
+	_check(imported_people.size() == stored_new.size() and imported_people.map(func(item): return item.look) == stored_new
+		and _world.look_counter == int(import_new.look_counter),
+		"An imported new-format world keeps every look and the counter")
+	var import_old := import_new.duplicate(true)
+	for record in import_old.cargo: record.erase("look")
+	import_old.erase("look_counter")
+	var old_expected := {}
+	for i in import_old.cargo.size():
+		if import_old.cargo[i].person == true:
+			old_expected[i] = PersonLookAssign.migrate_look_v1(import_old.cargo[i], i)
+	var import_old_source := _directory.path_join("looks-import-old.json")
+	var import_old_target := _directory.path_join("looks-import-old-target.json")
+	DirAccess.remove_absolute(import_old_target)
+	_check(Store.save_world(import_old_source, import_old) == OK,
+		"An old-format world without looks is ready for import")
+	await _fresh_world(import_old_target, false, "", import_old_source)
+	_world._save_timer.stop()
+	_world._checkpoint_timer.stop()
+	var migrated_import := true
+	for i in import_old.cargo.size():
+		if import_old.cargo[i].person == true and _world._cargo[i].look != old_expected[i]: migrated_import = false
+	_check(migrated_import and _world.look_counter == import_old.cargo.size(),
+		"An imported old-format world migrates looks and starts above the cargo count")
+
+	# A confirmed new world starts a fresh seed run; Undo returns the old counter.
+	var counter_before_reset: int = _world.look_counter
+	_world._reset_world()
+	_world._save_timer.stop()
+	_check(_world.look_counter == 0 and _world._cargo.is_empty(),
+		"A new world starts the look counter at zero")
+	_world._undo_last_track()
+	_world._save_timer.stop()
+	_check(_world.look_counter == counter_before_reset and not _world._cargo.is_empty(),
+		"Undo after a reset restores the look counter and the people")
 
 
 func _fresh_world(path: String, fast_autosave := true, audio := "", import_source := "", graphics := "", paused := false) -> void:

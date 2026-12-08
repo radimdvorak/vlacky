@@ -4,7 +4,15 @@ const AudioSettings := preload("res://scripts/audio_settings.gd")
 
 const PICK_RADIUS := 28.0
 const CharacterArt := preload("res://scripts/character_art.gd")
+const Looks := preload("res://scripts/person_looks.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
+## Figures whose 2D drawing was skipped while the window culled the 2D world (3D view);
+## the view calls `redraw_after_cull` on them when the map is shown again.
+const CULLED_FIGURES := "cargo_culled_figures"
+## Benchmark A/B only (`perf_fixes` without O1): draw figures even while culled.
+static var skip_culled_figures := true
 const HouseArt := preload("res://scripts/house_art.gd")
 const StationFlags := preload("res://scripts/station_flags.gd")
 const WishArt := preload("res://scripts/wish_art.gd")
@@ -30,6 +38,13 @@ var is_person: bool:
 	get: return character_kind == "person"
 	set(value): character_kind = "person" if value else ""
 var person_color := Color("648fc0")
+## Character Art III: catalogue look index, saved with people (see PersonLookAssign).
+## The setter normalises any unknown value to 0; the A/B reference switch only
+## changes drawing below, never this stored value.
+var look := 0:
+	set(value):
+		look = Looks.normalize(value)
+		queue_redraw()
 var play_slot := "":
 	set(value):
 		if play_slot == value: return
@@ -106,6 +121,11 @@ func _ready() -> void:
 	rotation = _rest_rotation(get_parent())
 
 
+## The look used for 2D drawing and 3D payloads; the A/B reference mode maps it to 0.
+func display_look() -> int:
+	return PersonLookAssign.display_look(look)
+
+
 ## Remaining seconds of the little jump a tap in the 3D view starts.
 const HOP_TIME := 0.7
 const HOP_HEIGHT := 0.16
@@ -131,6 +151,10 @@ var _walk_phase_start := 0.0
 var _walk_phase_step := 0.0
 var _walk_generation := 0
 var _last_bob := 0.0
+## Look and colour of the last drawn figure (tests check that 3D never left it stale).
+var _drawn_look := -1
+var _drawn_color := Color(0, 0, 0, 0)
+var _drawn_christmas := false
 var _last_drawn_bob := 0.0
 var _walk_stop_bob := 0.0
 var _walk_stop_tween: Tween
@@ -170,6 +194,12 @@ func hop() -> bool:
 	set_process(true)
 	if character_kind == "rabbit": react_to_horn(global_position)
 	return true
+
+
+## One up-to-date redraw of a figure whose drawing was skipped in 3D.
+func redraw_after_cull() -> void:
+	remove_from_group(CULLED_FIGURES)
+	queue_redraw()
 
 
 ## The figure waves at a train coming by (quietly, a little bounce and sway).
@@ -428,6 +458,12 @@ func saved_position() -> Vector2:
 
 func _draw() -> void:
 	if not character_kind.is_empty():
+		# In 3D the 2D world keeps simulating (walking, waving, reacting all queue a
+		# redraw) but the window culls its drawing: skip the figure until it is shown.
+		if skip_culled_figures and get_viewport().canvas_cull_mask & visibility_layer == 0:
+			add_to_group(CULLED_FIGURES)
+			return
+		Probe.begin("cargo.draw_character")
 		var canvas := BatchCanvas.new(self)
 		var xf := react_transform()
 		var bob := _walk_bob()
@@ -435,8 +471,13 @@ func _draw() -> void:
 		if character_kind == "rabbit" and not _lifted and not "load_item" in get_parent() and not get_parent() is Boat:
 			xf.origin += Vector2(0, -absf(sin(reaction * TAU * 2)) * 18)
 		if xf != Transform2D.IDENTITY: canvas.draw_set_transform(xf.origin, xf.get_rotation())
-		CharacterArt.draw_character(canvas, character_kind, person_color, _christmas_shown())
+		var christmas := _christmas_shown()
+		CharacterArt.draw_character(canvas, character_kind, person_color, christmas, PersonLookAssign.display_look(look))
 		canvas.finish()
+		Probe.end()
+		_drawn_look = look
+		_drawn_color = person_color
+		_drawn_christmas = christmas
 		if not wish.is_empty() and not _lifted: _draw_wish()
 		return
 	var shadow := Vector2(3, 7) if _lifted else Vector2(2, 3)

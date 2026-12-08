@@ -5,6 +5,7 @@ extends RefCounted
 
 const Appearance := preload("res://scripts/appearance.gd")
 const Cargo := preload("res://scripts/cargo.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const RailFeature := preload("res://scripts/rail_feature.gd")
 const RockCluster := preload("res://scripts/rock_cluster.gd")
 const Snowman := preload("res://scripts/snowman.gd")
@@ -124,17 +125,27 @@ static func validate_feature(record: Dictionary) -> bool:
 
 
 static func capture_cargo(item, features: Array, stations: Array) -> Dictionary:
-	return {"character": item.character_kind, "produce": item.produce, "play_time": item.play_time,
+	var record := {"character": item.character_kind, "produce": item.produce, "play_time": item.play_time,
 		"home": features.find(item.home) if item.home != null else -1,
 		"trip": stations.find(item.trip_to) if is_instance_valid(item.trip_to) and item.trip_to is Station else -1,
 		"trip_stop": features.find(item.trip_to) if is_instance_valid(item.trip_to) and item.trip_to is RailFeature else -1,
 		"journey": item.journey_wish, "arrived": item.arrived}
+	# Only people carry a look; older games ignore the optional key and newer ones
+	# keep it when a record is restored again.
+	if item.is_person: record["look"] = item.look
+	return record
 
 
 ## Volá se po `item.place(...)` a po obnovení místa hraní, aby `play_time`
 ## nepřepsal setter `play_slot`. Neplatné odkazy na dům a cíl vrací na null.
-static func apply_cargo(item, record: Dictionary, features: Array, stations: Array) -> void:
+static func apply_cargo(item, record: Dictionary, features: Array, stations: Array, cargo_index := 0) -> void:
 	item.character_kind = record.get("character", "")
+	# The look belongs to the person, not to the seat, clothing colour or route.
+	# A missing key in an older world is migrated from the saved record itself.
+	if item.is_person:
+		item.look = PersonLookAssign.restored_look(record, cargo_index)
+	else:
+		item.look = 0
 	item.produce = record.get("produce", "")
 	item.arrived = record.get("arrived", false) == true
 	var journey = record.get("journey", "")
@@ -153,6 +164,8 @@ static func apply_cargo(item, record: Dictionary, features: Array, stations: Arr
 static func validate_cargo(record: Dictionary, features: Array) -> bool:
 	if record.get("character") not in Cargo.CHARACTER_KINDS: return false
 	if not record.get("person") is bool or record.person != (record.character == "person"): return false
+	# `look` is deliberately not validated: an unknown or damaged index is
+	# normalised to 0 on restore so the world itself is never rejected.
 	if record.get("produce", "") not in ["", "carrot", "apple"]: return false
 	if record.has("play_time") and (not _number(record.play_time) or record.play_time < 0.0): return false
 	if record.has("trip") and not _number(record.trip): return false

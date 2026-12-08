@@ -11,6 +11,9 @@ const Christmas := preload("res://scripts/christmas.gd")
 
 signal edited(revision: int)
 var revision := 0
+## Incremented when the whole world is replaced (reset/generate). Views use it to
+## drop per-world model caches; never saved.
+var generation := 0
 # Existing simulation entities still use Node2D internally. Only simulation and
 # persistence adapters access these collections; views use detached data below.
 var tracks: Array[Track] = []
@@ -58,6 +61,8 @@ var christmas := false
 ## Month used instead of the system clock by tests and render scripts (0 = system clock, not saved).
 var calendar_month := 0
 var color_index := 0
+## The next seed handed to a newly created person; saved and undone with the world.
+var look_counter := 0
 
 
 ## The button that switches the Christmas mode is offered only in winter, in December.
@@ -120,6 +125,7 @@ class PayloadPose extends RefCounted:
 	var kind := "crate"
 	var transform := Transform2D.IDENTITY
 	var color := Color.WHITE
+	var look := 0  # Catalogue look; the A/B reference switch maps it to 0 for drawing.
 	var christmas := false  # A crate wrapped as a gift (the Christmas mode).
 	var height := 0.0
 	var hop := 0.0  # Extra lift of a figure jumping after a 3D tap.
@@ -528,6 +534,7 @@ func read_payloads_run() -> Array[PayloadPose]:
 		pose.kind = item.character_kind if not item.character_kind.is_empty() else "crate"
 		pose.transform = item.global_transform
 		pose.color = item.person_color
+		pose.look = item.display_look()
 		pose.hop = item.hop_height()
 		pose.produce = item.produce
 		pose.wish = item.wish_spec()

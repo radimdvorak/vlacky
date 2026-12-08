@@ -137,6 +137,9 @@ var _focus := Vector3.ZERO
 var _distance := 26.0
 var _distance_limit := 150.0
 var _yaw := 0.0
+## Height of the overview camera per unit of distance above its focus. The game
+## keeps 0.85; a benchmark may lower it to an eye-level view among people.
+var landscape_lift := 0.85
 var _cab_angle := 0.0
 var _cab_pitch := 0.0
 var _cab_angle_velocity := 0.0
@@ -329,6 +332,8 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 	if not show_game_toolbar: world._toolbar.visible = not shown
 	# The 2D world keeps simulating; only its drawing is culled in 3D.
 	get_viewport().canvas_cull_mask = OVERLAY_BIT if shown else ALL_LAYERS
+	# Figures skip their 2D drawing while culled; draw their current state once now.
+	if not shown: get_tree().call_group("cargo_culled_figures", "redraw_after_cull")  # Cargo.CULLED_FIGURES
 	world._toolbar.set_view(mode)
 	if not shown and not _view_before.is_empty():
 		world._camera.position = _view_before.position
@@ -451,7 +456,7 @@ func _picker_poses() -> Array:
 
 
 func _refresh_cab_picker() -> void:
-	_cab_picker.sync(_picker_poses(), subject_id, world._appearance.dark)
+	_cab_picker.sync(_picker_poses(), subject_id, world._appearance.dark, world.christmas_active())
 	_look_reset.dark = world._appearance.dark
 	_look_reset.queue_redraw()
 	_bird_button.chosen = mode == LANDSCAPE
@@ -693,7 +698,7 @@ func _update_camera(delta: float, vehicle = null) -> void:
 		if Input.is_physical_key_pressed(KEY_A): axes.x -= 1
 		if Input.is_physical_key_pressed(KEY_D): axes.x += 1
 		_focus += (Vector3(cos(_yaw), 0, -sin(_yaw)) * axes.x + Vector3(sin(_yaw), 0, cos(_yaw)) * axes.y) * delta * _distance * 0.5
-		var desired_position: Vector3 = _focus + Vector3(sin(_yaw), 0.85, cos(_yaw)) * _distance
+		var desired_position: Vector3 = _focus + Vector3(sin(_yaw), landscape_lift, cos(_yaw)) * _distance
 		_place_camera(desired_position, _focus, Vector3.UP, LANDSCAPE_NEAR, maxf(250.0, _distance * 3.0))
 		view.set_detail_zoom(_distance)
 	if view.model_lod_enabled and not view.build_running:

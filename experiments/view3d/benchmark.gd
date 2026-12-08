@@ -1,6 +1,8 @@
 extends SceneTree
 const Comparison := preload("res://experiments/view3d/comparison.gd")
 const Store := preload("res://scripts/world_store.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
+const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
 
 func _initialize() -> void: run.call_deferred()
 
@@ -9,6 +11,12 @@ func run() -> void:
 	var requested_profiles: Array[String] = []
 	var fixed_step := false
 	var arguments := OS.get_cmdline_user_args()
+	# Character Art III A/B display mode (display only; C reference, D production).
+	if not PersonLookAssign.apply_cli(arguments):
+		push_error("Unknown --character-variant; use C or D")
+		comparison.free()
+		quit(1)
+		return
 	for argument_index in arguments.size():
 		var arg: String = arguments[argument_index]
 		if arg == "--fixed-step": fixed_step = true
@@ -92,6 +100,15 @@ func run() -> void:
 			comparison.profile_label = "gameplay_smoke"
 			comparison.game_ui = true
 			comparison.measure_seconds = 10.0
+		if arg == "--people-only":
+			# Character Art III PC A/B: the gameplay views with people plus the
+			# full-platform crowd; CPU/GPU and vertex-data diagnostics are included.
+			requested_profiles.append("people_only")
+			comparison.profile = ""
+			comparison.profile_label = "gameplay"
+			comparison.game_ui = true
+			comparison.people_only = true
+			comparison.people_diagnostic = true
 		if arg in ["--gameplay-boat-live", "--gameplay-boat-view", "--gameplay-piers", "--gameplay-boat-streams"]:
 			requested_profiles.append(arg.trim_prefix("--"))
 			comparison.profile = ""
@@ -104,6 +121,13 @@ func run() -> void:
 				comparison.live_boat_cases = true
 				comparison.live_boat_views = arg != "--gameplay-boat-live"
 				comparison.measure_seconds = 4.0 if arg == "--gameplay-boat-view" else 12.0
+		if arg.begins_with("--perf-fixes=") and not PerfFixes.apply(arg.trim_prefix("--perf-fixes=")):
+			push_error("Unknown --perf-fixes: " + arg)
+			comparison.free()
+			quit(1)
+			return
+		if arg.begins_with("--render-scale="): comparison.render_scale = clampf(float(arg.trim_prefix("--render-scale=")), 0.25, 1.0)
+		if arg.begins_with("--people-views="): comparison.people_views = PackedStringArray(arg.trim_prefix("--people-views=").split(",", false))
 		if arg.begins_with("--seconds="): comparison.measure_seconds = float(arg.trim_prefix("--seconds="))
 		if arg.begins_with("--fixed-factor="): comparison.fixed_render_factor = float(arg.trim_prefix("--fixed-factor="))
 		if arg == "--uncapped": comparison.uncapped_frames = true

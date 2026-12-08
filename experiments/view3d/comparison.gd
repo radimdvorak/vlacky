@@ -4,6 +4,7 @@ const Experiment := preload("res://experiments/view3d/experiment.gd")
 const Store := preload("res://scripts/world_store.gd")
 const ModelCost := preload("res://experiments/view3d/model_cost.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
+const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
 const HitchRecorder := preload("res://experiments/view3d/hitch_recorder.gd")
 const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
 const Scenery := preload("res://scripts/view3d/scenery.gd")
@@ -14,6 +15,7 @@ const BoatPreview := preload("res://experiments/view3d/boats_preview.gd")
 const StreamBoatFixture := preload("res://experiments/view3d/stream_boat_fixture.gd")
 const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 
 @onready var root: Window = get_tree().root
 var profile := "original"
@@ -22,8 +24,26 @@ var frames := 180
 var warmup := 60
 var clock := "realtime"
 var warmup_seconds := 2.0
+## A reduced gameplay view set for the Character Art III A/B (request key
+## `people_only`): only views where people are visible, plus the crowd view.
+var people_only := false
+## CPU/GPU split, probe timings and vertex-data census for the people-only A/B.
+var people_diagnostic := false
+## Optional subset of the people-only views (request `people_views`, PC
+## `--people-views=`), e.g. only "crowd" for the quick mobile variant set.
+var people_views: PackedStringArray = []
+## Diagnostic 3D render scale (request `render_scale`, PC `--render-scale=`); 1 = full
+## resolution. Separates fill and overdraw cost from per-vertex cost.
+var render_scale := 1.0
+## People diagnostic: 2D draws per script during the measured window (`draw` signals
+## of the world's Node2D items), to see what still redraws while 3D is shown.
+var _draw_census: Dictionary = {}
+var _draw_census_hooks: Array = []
 var measure_seconds := 8.0
 var _pre_draw_usec := 0
+## Longest frame of the last spawn, when the 3D world and its people are built;
+## the case report pairs it with the preparation time so a cold-cache hitch is not hidden.
+var _spawn_worst_ms := 0.0
 ## Subtractive frame profile: each extra case stops processing of every node
 ## using one script, so the drop in update time is that script's cost.
 var breakdown := false
@@ -193,8 +213,17 @@ func spawn(snapshot: Dictionary, keep_fixed := false):
 	experiment.initial_snapshot = snapshot
 	experiment.probe_crop_batches = landscape_cost_cases
 	root.add_child(experiment)
+	# The 3D world renders into its own SubViewport; the diagnostic scale applies there.
+	if experiment.viewport_3d:
+		experiment.viewport_3d.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		experiment.viewport_3d.scaling_3d_scale = render_scale
+	_spawn_worst_ms = 0.0
+	var spawn_tick := Time.get_ticks_usec()
 	for i in 90:
 		await get_tree().process_frame
+		var spawn_now := Time.get_ticks_usec()
+		_spawn_worst_ms = maxf(_spawn_worst_ms, (spawn_now - spawn_tick) / 1000.0)
+		spawn_tick = spawn_now
 		if experiment.ready_for_play: break
 	if not experiment.ready_for_play:
 		await dispose(experiment)
@@ -625,6 +654,18 @@ func _run_inner() -> Dictionary:
 			["driver", 2, "car", "", {"guard": true}],
 			["driver_fog", 2, "car", "", {"guard": true, "weather": "fog", "seconds": measure_seconds * 2.5}]
 		]
+		if people_only:
+			# A/B of the character catalogue: the views where people are visible;
+			# parking, depot and fog hide them and only extend the run.
+			cases = [cases[0], cases[3], cases[4], cases[5]]
+			# Character Art III A/B: a full station platform seen from a child's eye
+			# height, so the 18 look catalogue is judged among many figures. The
+			# extra people and the two boat passengers are identical in C and D.
+			# Only the people-only set adds it; the plain gameplay profile keeps its views.
+			cases.append(["crowd", 1, "train", "", {"guard": true, "crowd": 12, "eye": true, "eye_height": 0.5, "distance": 3.2}])
+			# The same platform crowd on the 2D map, close up (only when asked for).
+			if "crowd_2d" in people_views: cases.append(["crowd_2d", 0, "train", "", {"guard": true, "crowd": 12, "zoom": 1.6}])
+			if not people_views.is_empty(): cases = cases.filter(func(entry): return entry[0] in people_views)
 	if hitch_cases:
 		cases = []
 		for variant in ["baseline_1", "opaque_glass", "frozen_lod", "baseline_2"]:
@@ -784,6 +825,10 @@ func _run_inner() -> Dictionary:
 				experiment.view.matte_lighting = config.get("matte_lighting", true)
 				experiment.view.rebuild(world.world_state)
 			RenderingServer.viewport_set_measure_render_time(experiment.viewport_3d.get_viewport_rid(), true)
+		if people_diagnostic:
+			RenderingServer.viewport_set_measure_render_time(experiment.viewport_3d.get_viewport_rid(), true)
+			Probe.enabled = true
+			Probe.reset()
 		if case.size() > 4:
 			var environment: Dictionary = case[4]
 			SmokeVariants.set_current(environment.get("smoke_variant", "baseline"))
@@ -821,6 +866,29 @@ func _run_inner() -> Dictionary:
 			experiment._focus = Experiment.View.point(config.focus)
 			if config.has("distance"): experiment._distance = config.distance
 			if plot_cases and case[1] == 0: world._set_view_anchor(config.focus, Vector2(640, 330), 0.8)
+		if config.has("crowd"):
+			# A full platform and two boat passengers, the same in C and D, so the
+			# camera judges the real look catalogue among many figures. The boat
+			# keeps the boat-passenger part of the census in a regular gameplay world.
+			var station = world._stations[0] if not world._stations.is_empty() else null
+			_place_boat_passengers(world)
+			if station != null:
+				var platform: Vector2 = _fill_platform(world, station, int(config.crowd))
+				if case[1] == 0:
+					var safe: Rect2 = world._toolbar.safe_view_rect()
+					world._set_view_anchor(platform, safe.position + safe.size * 0.5, float(config.get("zoom", 1.6)))
+				experiment._focus = Experiment.View.point(platform, float(config.get("eye_height", 0.55)))
+				experiment._distance = float(config.get("distance", 2.8))
+			if config.get("eye", false):
+				# A true eye-level view: the overview camera normally sits 0.85 of its
+				# distance above the focus; a child's eyes need almost none of that.
+				# The camera looks along the platform, not across the track, so the
+				# waiting train does not hide the crowd.
+				experiment.controller.landscape_lift = 0.05
+				experiment.controller._yaw = -station.rotation - PI * 0.5 if station != null else 0.0
+		if gameplay_cases:
+			# Verify the A/B: in C every figure must draw look 0, in D the real catalogue.
+			print("BENCH_3D_PEOPLE ", JSON.stringify({"mode": case[0], "reference": PersonLookAssign.reference_only, "variant": PersonLookAssign.variant()}.merged(_look_census(world))))
 		if smoke_cases:
 			# Ensure locomotive models exist before pre-warming chimneys and locomotives to steady state.
 			measure_seconds = 10.0
@@ -1066,6 +1134,9 @@ func _run_inner() -> Dictionary:
 		var started := previous
 		var measured_from := 0
 		var warmup_max_ms := 0.0
+		var diag_shapes_start := 0
+		var diag_variants_start := 0
+		var lod_changes_start := 0
 		var live_unpaused := false
 		var stream_boat_distances: Array[float] = []
 		if stream_boat_cases:
@@ -1189,6 +1260,14 @@ func _run_inner() -> Dictionary:
 					sample.viewport_cpu_ms = RenderingServer.viewport_get_measured_render_time_cpu(experiment.viewport_3d.get_viewport_rid())
 					sample.viewport_gpu_ms = RenderingServer.viewport_get_measured_render_time_gpu(experiment.viewport_3d.get_viewport_rid())
 					sample.frame_setup_ms = RenderingServer.get_frame_setup_time_cpu()
+				if people_diagnostic:
+					var sample: Dictionary = samples[-1]
+					sample.viewport_cpu_ms = RenderingServer.viewport_get_measured_render_time_cpu(experiment.viewport_3d.get_viewport_rid())
+					sample.viewport_gpu_ms = RenderingServer.viewport_get_measured_render_time_gpu(experiment.viewport_3d.get_viewport_rid())
+					sample.frame_setup_ms = RenderingServer.get_frame_setup_time_cpu()
+					sample.process_ms = Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+					sample.draw_calls = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+					sample.primitives = int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 			else:
 				warmup_max_ms = maxf(warmup_max_ms, (now - previous) / 1000.0)
 				if clock == "realtime" and elapsed >= warmup_seconds:
@@ -1201,10 +1280,15 @@ func _run_inner() -> Dictionary:
 						pass
 					else:
 						measured_from = now
+						lod_changes_start = experiment.view.model_lod.changes
 						if not live_boat_cases and not stream_boat_cases: world.set_simulation_paused(config.get("paused", false))
-						if config.get("probe", false) or recorder != null:
+						if config.get("probe", false) or recorder != null or people_diagnostic:
 							Probe.reset()
 							Probe.enabled = true
+						if people_diagnostic:
+							_start_draw_census(world)
+							diag_shapes_start = experiment.view.model_lod.shapes_built
+							diag_variants_start = experiment.view.model_lod.variants_built
 						if recorder != null:
 							recorder.start(experiment.view.model_lod.changes, experiment.view.geometry_builds)
 			previous = now
@@ -1212,6 +1296,7 @@ func _run_inner() -> Dictionary:
 			i += 1
 		# Close the measured window before any failure return: the next profile
 		# in the same process must not inherit an enabled probe or its counters.
+		if not _draw_census_hooks.is_empty(): _finish_draw_census(case[0])
 		var cpu_report := {}
 		if Probe.enabled:
 			Probe.enabled = false
@@ -1235,6 +1320,25 @@ func _run_inner() -> Dictionary:
 		for ms in times: total += ms
 		var picture_colors := _picture_colors(experiment.get_viewport())
 		var result := {"picture_colors": picture_colors, "clock": clock, "measured_seconds": total / 1000.0, "warmup_max_ms": warmup_max_ms, "fixture": fixture, "spawn_ms": spawn_ms, "enter_ms": enter_ms, "video_memory_bytes": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED), "car_distance_world": car_distance, "train_distance_world": train_distance, "mode": case[0], "profile": profile_label if profile_label != "" else profile, "viewport_3d": [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y], "msaa": experiment.viewport_3d.msaa_3d, "shadows": experiment.view.sun.shadow_enabled, "shadow_mode": experiment.view.sun.directional_shadow_mode, "shadow_distance": experiment.view.sun.directional_shadow_max_distance, "cars": world._cars.size(), "geometry_build_ms": experiment.view.last_build_ms, "tracks": world.world_state.tracks.size(), "trains": world.world_state.trains.size(), "frames": times.size(), "mean_ms": total / times.size(), "p95_ms": times[ceili(times.size() * 0.95) - 1], "p99_ms": times[ceili(times.size() * 0.99) - 1], "max_ms": times[-1], "draw_calls_mean": draws / times.size(), "primitives_mean": primitives / times.size(), "lod_levels": experiment.view.model_lod.levels, "samples": samples}
+		if people_diagnostic:
+			result["diagnostic"] = _people_diagnostic(experiment, samples, diag_shapes_start, diag_variants_start)
+		if people_only:
+			# Compact people buffer census and LOD stability for every variant, on PC
+			# and Android alike (one short log line; the samples stay on PC only).
+			var census := _person_mesh_stats(experiment.view)
+			var model_lod = experiment.view.model_lod
+			var line := {"mode": case[0], "variant": PersonLookAssign.variant(), "render_scale": experiment.viewport_3d.scaling_3d_scale if experiment.viewport_3d else 1.0, "perf_fixes": PerfFixes.label(), "render_size": [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y] if experiment.viewport_3d else [0, 0], "p50_ms": times[times.size() / 2],
+				"lod_changes": model_lod.changes - lod_changes_start, "people": census.people, "people_by_lod": census.people_by_lod,
+				"unique_meshes": census.unique_meshes, "unique_by_lod": census.unique_by_lod, "unique_buffers": census.unique_buffers,
+				"unique_bytes": census.unique_total_bytes, "instance_bytes": census.instance_total_bytes,
+				"shapes": model_lod.person_shape_count(), "variants": model_lod.person_variant_count(), "cache_bytes": model_lod.person_cache_bytes()}
+			result["people_mesh"] = line
+			print("BENCH_3D_MESH ", JSON.stringify(line))
+		if gameplay_cases:
+			# One short line per case: the cold 3D preparation, the worst frame while
+			# the people were built, and the memory the case left behind.
+			var lod = experiment.view.model_lod
+			print("BENCH_3D_PREP ", JSON.stringify({"mode": case[0], "spawn_ms": snappedf(spawn_ms, 0.1), "spawn_worst_ms": snappedf(_spawn_worst_ms, 0.1), "build_ms": snappedf(experiment.view.last_build_ms, 0.1), "warmup_max_ms": snappedf(warmup_max_ms, 0.1), "shapes": lod.shapes_built, "variants": lod.variants_built, "shape_ms": snappedf(lod.shape_ms, 0.1), "variant_ms": snappedf(lod.variant_ms, 0.1), "static_mem": OS.get_static_memory_usage(), "video_mem": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)}))
 		if not cpu_report.is_empty(): result["cpu"] = cpu_report
 		if painted_cases:
 			result.mask_tiles = experiment.view.ground_shadows.nodes.size() if experiment.view.painted_shadows else 0
@@ -1557,6 +1661,8 @@ func _run_inner() -> Dictionary:
 			for field in ["spawn_ms", "enter_ms", "warmup_max_ms", "geometry_build_ms", "mean_main_update_ms", "mean_render_phase_ms", "mean_sync_camera_ms", "max_sync_camera_ms", "season", "weather", "evening", "shadow_mode", "shadow_distance"]: summary.erase(field)
 		# The worst interval travels on its own line, so the summary fits in one
 		# log entry on every device.
+		if people_diagnostic: summary.erase("diagnostic")
+		summary.erase("people_mesh")
 		print("BENCH_3D_WORST ", JSON.stringify({"mode": case[0], "profile": summary.profile, "frame": samples.reduce(func(a, b): return a if a.frame_ms > b.frame_ms else b)}))
 		summary.erase("worst_frame")
 		if JSON.stringify(summary).to_utf8_buffer().size() > 950:
@@ -1629,12 +1735,29 @@ func _run_inner() -> Dictionary:
 		await dispose(experiment)
 	SmokeVariants.set_current("B")
 	SmokeVariants.all_seasons = false
-	return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+	return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "character_variant": PersonLookAssign.variant(), "render_scale": render_scale, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 
 
 ## The probe report in several short log lines (Android cuts a line at 1024
 ## bytes): one header, then groups of probes as [inclusive ms, exclusive ms,
 ## calls, longest call ms], all summed over the measured frames.
+func _start_draw_census(world: Node) -> void:
+	_draw_census = {}
+	for item in world.find_children("*", "Node2D", true, false):
+		var script: Script = item.get_script()
+		var key: String = script.resource_path.get_file() if script != null else item.get_class()
+		var hook := func(): _draw_census[key] = _draw_census.get(key, 0) + 1
+		item.draw.connect(hook)
+		_draw_census_hooks.append([item, hook])
+
+
+func _finish_draw_census(mode_name: String) -> void:
+	for entry in _draw_census_hooks:
+		if is_instance_valid(entry[0]) and entry[0].draw.is_connected(entry[1]): entry[0].draw.disconnect(entry[1])
+	_draw_census_hooks.clear()
+	print("BENCH_2D_DRAWS ", JSON.stringify({"mode": mode_name, "variant": PersonLookAssign.variant(), "draws": _draw_census}))
+
+
 func _print_cpu_report(mode_name: String, report: Dictionary, update_total_ms: float, frames: int) -> void:
 	print("BENCH_3D_CPU ", JSON.stringify({"mode": mode_name, "kind": "head", "frames": frames, "main_update_ms": snappedf(update_total_ms, 0.01), "mean_main_update_ms": snappedf(update_total_ms / maxf(1.0, frames), 0.01), "counters": report.counters}))
 	var group: Dictionary = {}
@@ -2310,6 +2433,180 @@ class BoatChase extends Node:
 		view.camera.near = 0.04
 		view.camera.position = frame * Vector3(-2.8, 1.6, 0.0)
 		view.camera.look_at(frame * Vector3(0.8, 0.15, 0.0), Vector3.UP)
+
+
+## A crowd on the first station platform: extra figures (the same in C and D) so
+## the look catalogue shows among people. Returns the platform centre in world units.
+static func _fill_platform(world, station, count: int) -> Vector2:
+	var colours: Array = Experiment.Main.TRAIN_COLORS
+	for i in count:
+		var item := Experiment.Main.Cargo.new()
+		item.character_kind = "person"
+		item.person_color = colours[i % colours.size()]
+		PersonLookAssign.assign_new(world, item)
+		station.add_child(item)
+		var row := i % 2
+		item.place(station, Vector2(-55 + (i / 2) * 22, -56 + row * 20), false)
+		world._cargo.append(item)
+	return station.to_global(Vector2(0, -46))
+
+
+## Two passengers on a real boat in the first lake, so the A/B census also covers
+## boat passengers. The boat is a toy standing on the water; no saving is involved.
+static func _place_boat_passengers(world) -> Dictionary:
+	if not world._boats.is_empty() or world.world_state.lakes.is_empty():
+		return {}
+	var lake: PackedVector2Array = world.world_state.lakes[0]
+	var centre := Vector2.ZERO
+	for point in lake: centre += point
+	centre /= maxf(1.0, lake.size())
+	var plan: Dictionary = world._boat_placement(centre)
+	if not plan.valid: return {}
+	var boat := Boat.new()
+	boat.world = world
+	boat.position = plan.position
+	boat.rotation = plan.rotation
+	world.add_child(boat)
+	world._boats.append(boat)
+	var colours: Array = Experiment.Main.TRAIN_COLORS
+	for seat in 2:
+		var item := Experiment.Main.Cargo.new()
+		item.character_kind = "person"
+		item.person_color = colours[seat % colours.size()]
+		PersonLookAssign.assign_new(world, item)
+		boat.add_child(item)
+		item.place(boat, Boat.SEAT_LOCALS[seat], false)
+		boat.seat_item(item, seat)
+		world._cargo.append(item)
+	world._settle_boats()
+	return {"boats": world._boats.size()}
+
+
+## CPU/GPU split, probe timings and the vertex-data census of the people actually
+## drawn in a people-only case. C and D share the same scene; only the drawn looks differ.
+static func _people_diagnostic(experiment, samples: Array, shape_start: int, variant_start: int) -> Dictionary:
+	var lod = experiment.view.model_lod
+	return {
+		"shape_builds": lod.shapes_built - shape_start,
+		"variant_builds": lod.variants_built - variant_start,
+		"probe": Probe.snapshot(),
+		"frame_ms": _sample_stats(samples, "frame_ms"),
+		"process_ms": _sample_stats(samples, "process_ms"),
+		"viewport_cpu_ms": _sample_stats(samples, "viewport_cpu_ms"),
+		"viewport_gpu_ms": _sample_stats(samples, "viewport_gpu_ms"),
+		"frame_setup_ms": _sample_stats(samples, "frame_setup_ms"),
+		"main_update_ms": _sample_stats(samples, "main_update_ms"),
+		"render_phase_ms": _sample_stats(samples, "render_phase_ms"),
+		"draw_wait_ms": _sample_stats(samples, "draw_wait_ms"),
+		"mesh": _person_mesh_stats(experiment.view),
+	}
+
+
+static func _sample_stats(samples: Array, field: String) -> Dictionary:
+	var values: Array[float] = []
+	for sample in samples:
+		var value = sample.get(field, -1.0)
+		if (value is int or value is float) and is_finite(float(value)) and float(value) >= 0.0:
+			values.append(float(value))
+	if values.is_empty(): return {}
+	values.sort()
+	var total := 0.0
+	for value in values: total += value
+	return {"samples": values.size(), "mean_ms": total / values.size(),
+		"p95_ms": values[ceili(values.size() * 0.95) - 1],
+		"p99_ms": values[ceili(values.size() * 0.99) - 1],
+		"max_ms": values[-1]}
+
+
+## GPU buffers of the person meshes in the current view, read back from the
+## RenderingServer surface (`mesh_get_surface`), not estimated from the format:
+## Godot 4.7 stores positions as 3 floats, normal + tangent octahedral (4 + 4 B),
+## colours as RGBA8 in a separate attribute buffer and 16-bit indices below
+## 65 536 vertices. `instance_*` sums every drawn person; `unique_*` counts each
+## mesh once (its own vertex, attribute and index buffer).
+static func _person_mesh_stats(view) -> Dictionary:
+	var seen := {}
+	var formats := {}
+	var people := 0
+	var vertices := 0
+	var indices := 0
+	var instance_bytes := 0
+	var unique := {"vertex_bytes": 0, "attribute_bytes": 0, "index_bytes": 0, "vertices": 0}
+	var unique_by_lod := [0, 0, 0]
+	var people_by_lod := [0, 0, 0]
+	for model in view.payloads.values():
+		if not model.has_meta("character_kind") or model.get_meta("character_kind") != "person": continue
+		if model.get_child_count() == 0: continue
+		var mesh: Mesh = model.get_child(0).mesh
+		if mesh == null or mesh.get_surface_count() == 0: continue
+		people += 1
+		var lod := clampi(int(model.get_meta("lod_level", 0)), 0, 2)
+		people_by_lod[lod] += 1
+		var info: Dictionary = seen.get(mesh, {})
+		if info.is_empty():
+			info = surface_buffers(mesh)
+			seen[mesh] = info
+			unique_by_lod[lod] += 1
+			unique.vertex_bytes += int(info.vertex_bytes)
+			unique.attribute_bytes += int(info.attribute_bytes)
+			unique.index_bytes += int(info.index_bytes)
+			unique.vertices += int(info.vertex_count)
+			var key: String = info.format
+			if not formats.has(key):
+				formats[key] = {"meshes": 0, "vertex_stride": info.vertex_stride, "normal_tangent_stride": info.normal_tangent_stride,
+					"attribute_stride": info.attribute_stride, "index_bytes_per_index": info.index_size,
+					"tangent": info.tangent, "compressed": info.compressed}
+			formats[key].meshes = int(formats[key].meshes) + 1
+		vertices += int(info.vertex_count)
+		indices += int(info.index_count)
+		instance_bytes += int(info.total_bytes)
+	return {"people": people, "people_by_lod": people_by_lod, "unique_meshes": seen.size(), "unique_by_lod": unique_by_lod,
+		"unique_buffers": seen.size() * 3, "unique_vertex_bytes": unique.vertex_bytes, "unique_attribute_bytes": unique.attribute_bytes,
+		"unique_index_bytes": unique.index_bytes, "unique_total_bytes": unique.vertex_bytes + unique.attribute_bytes + unique.index_bytes,
+		"unique_vertices": unique.vertices, "instance_vertices": vertices, "instance_indices": indices,
+		"instance_total_bytes": instance_bytes, "formats": formats}
+
+
+## The real buffer sizes of a mesh's first surface, as the renderer holds them.
+static func surface_buffers(mesh: Mesh) -> Dictionary:
+	var surface: Dictionary = RenderingServer.mesh_get_surface(mesh.get_rid(), 0)
+	var fmt: int = surface.get("format", 0)
+	var count: int = surface.get("vertex_count", 0)
+	var index_count: int = surface.get("index_count", 0)
+	var vertex_bytes: int = (surface.get("vertex_data", PackedByteArray()) as PackedByteArray).size()
+	var attribute_bytes: int = (surface.get("attribute_data", PackedByteArray()) as PackedByteArray).size()
+	var index_bytes: int = (surface.get("index_data", PackedByteArray()) as PackedByteArray).size()
+	return {"format": "0x%X" % fmt, "vertex_count": count, "index_count": index_count,
+		"vertex_bytes": vertex_bytes, "attribute_bytes": attribute_bytes, "index_bytes": index_bytes,
+		"total_bytes": vertex_bytes + attribute_bytes + index_bytes,
+		"vertex_stride": RenderingServer.mesh_surface_get_format_vertex_stride(fmt, count),
+		"normal_tangent_stride": RenderingServer.mesh_surface_get_format_normal_tangent_stride(fmt, count),
+		"attribute_stride": RenderingServer.mesh_surface_get_format_attribute_stride(fmt, count),
+		"index_size": 0 if index_count == 0 else index_bytes / index_count,
+		"tangent": (fmt & Mesh.ARRAY_FORMAT_TANGENT) != 0,
+		"compressed": (fmt & Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES) != 0}
+
+
+## Unique drawn looks of every person the 3D view reads, split by support, so the
+## A/B reference (all look 0) and the catalogue can be checked from the log.
+static func _look_census(world) -> Dictionary:
+	var histogram := {}
+	var people := 0
+	var boats := 0
+	var vehicles := 0
+	var ground := 0
+	for pose in world.world_state.read_payloads():
+		if pose.kind != "person": continue
+		people += 1
+		var look: int = pose.look
+		histogram[look] = histogram.get(look, 0) + 1
+		if pose.support_kind == "boat": boats += 1
+		elif pose.owner_id != 0: vehicles += 1
+		else: ground += 1
+	var looks: Array = histogram.keys()
+	looks.sort()
+	return {"people": people, "unique": looks.size(), "looks": looks, "histogram": histogram,
+		"boat": boats, "vehicle": vehicles, "ground": ground}
 
 
 static func _occupy_all_houses(world) -> Dictionary:

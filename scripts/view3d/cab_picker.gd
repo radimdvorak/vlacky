@@ -6,6 +6,7 @@ const CarArt := preload("res://scripts/road_car_art.gd")
 const BusArt := preload("res://scripts/bus_art.gd")
 const BoatArt := preload("res://scripts/boat_art.gd")
 const CharacterArt := preload("res://scripts/character_art.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 ## Vehicles the picker offers; every other non-crate payload is a figure.
 const VEHICLE_KINDS := ["car", "bus", "locomotive", "boat", "wagon"]
 const FIGURE_NAMES := {"person": "Postavička", "cat": "Kočka", "dog": "Pes", "turtle": "Želva", "deer": "Srna", "rabbit": "Králík", "snowman": "Sněhošlápek"}
@@ -88,7 +89,7 @@ func _ready() -> void:
 	hide()
 
 
-func sync(poses: Array, subject: int, dark_theme: bool) -> void:
+func sync(poses: Array, subject: int, dark_theme: bool, christmas := false) -> void:
 	var vehicles := poses.filter(func(pose): return pose.kind in ["car", "bus", "locomotive", "boat"])
 	var rank := {"car": 0, "bus": 1, "locomotive": 2, "boat": 3}
 	vehicles.sort_custom(func(a, b): return a.id < b.id if a.kind == b.kind else rank[a.kind] < rank[b.kind])
@@ -102,7 +103,7 @@ func sync(poses: Array, subject: int, dark_theme: bool) -> void:
 		return a.id < b.id if a_rank == b_rank else a_rank < b_rank)
 	var choices: Array = vehicles + figures
 	var members: Array = []
-	for pose in choices: members.append([pose.id, pose.kind, pose.color])
+	for pose in choices: members.append([pose.id, pose.kind, pose.color, int(pose.get("look")) if _is_figure(pose) else 0, christmas])
 	if members == _members and subject == _subject and dark == dark_theme: return
 	_subject = subject
 	dark = dark_theme
@@ -116,6 +117,8 @@ func sync(poses: Array, subject: int, dark_theme: bool) -> void:
 			var button := ToyButton.new()
 			button.vehicle_kind = pose.kind
 			button.vehicle_color = pose.color
+			button.figure_look = PersonLookAssign.display_look(int(pose.get("look")) if _is_figure(pose) else 0)
+			button.figure_christmas = christmas
 			button.is_figure = _is_figure(pose)
 			button.tooltip_text = FIGURE_NAMES.get(pose.kind, "Postavička") if button.is_figure else {"car": "Auto", "bus": "Autobus", "locomotive": "Lokomotiva", "boat": "Plachetnice"}[pose.kind]
 			button.pressed.connect(_choose.bind(pose.id))
@@ -123,14 +126,20 @@ func sync(poses: Array, subject: int, dark_theme: bool) -> void:
 			_buttons[pose.id] = button
 	_selector.vehicle_kind = ""
 	_selector.is_figure = false
+	_selector.figure_look = 0
+	_selector.figure_christmas = christmas
 	for pose in choices:
 		var button: ToyButton = _buttons[pose.id]
 		button.chosen = pose.id == subject
 		button.dark = dark
+		button.figure_look = PersonLookAssign.display_look(int(pose.get("look")) if _is_figure(pose) else 0)
+		button.figure_christmas = christmas
 		button.queue_redraw()
 		if pose.id == subject:
 			_selector.vehicle_kind = pose.kind
 			_selector.vehicle_color = pose.color
+			_selector.figure_look = button.figure_look
+			_selector.figure_christmas = christmas
 			_selector.is_figure = _is_figure(pose)
 	_selector.dark = dark
 	_selector.queue_redraw()
@@ -308,6 +317,8 @@ class ToyButton extends Button:
 	var icon_name := ""
 	var vehicle_kind := ""
 	var vehicle_color := Color.WHITE
+	var figure_look := 0
+	var figure_christmas := false
 	var is_figure := false
 	var chosen := false
 	var dark := false
@@ -338,7 +349,7 @@ class ToyButton extends Button:
 		elif is_figure:
 			draw_set_transform(center, 0, Vector2.ONE * unit)
 			if CharacterArt.KINDS.has(vehicle_kind):
-				CharacterArt.draw_character(self, vehicle_kind, vehicle_color)
+				CharacterArt.draw_character(self, vehicle_kind, vehicle_color, figure_christmas, figure_look)
 			else:
 				Icons.draw_icon(self, Icons.VIEW_CAB, Rect2(-18, -18, 36, 36), Color("dce5d2") if dark else Color("4d6343"))
 		else:

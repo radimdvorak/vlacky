@@ -41,6 +41,25 @@ func add_triangles(indices: PackedInt32Array, points: PackedVector2Array, colors
 	for index in indices: _indices.append(base + index)
 
 
+## The triangles recorded so far (points in recording coordinates), for `append_recorded`.
+func recorded() -> Array:
+	return [_points, _colors, _indices]
+
+
+## Appends triangles another BatchCanvas recorded without a transform, under this canvas's
+## transform: the same vertices, colours and indices the original calls would have added.
+func append_recorded(recorded: Array) -> void:
+	var points: PackedVector2Array = recorded[0]
+	var indices: PackedInt32Array = recorded[2]
+	var base := _points.size()
+	_points.append_array(points if _xf == Transform2D.IDENTITY else _xf * points)
+	_colors.append_array(recorded[1])
+	if base == 0:
+		_indices.append_array(indices)
+		return
+	for index in indices: _indices.append(base + index)
+
+
 func get_canvas_item() -> RID:
 	return target.get_canvas_item()
 

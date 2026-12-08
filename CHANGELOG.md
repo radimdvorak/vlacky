@@ -4,6 +4,9 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Postavičky mají různé obličeje, účesy a oblečení a svůj vzhled si pamatují po uložení, jízdě i Zpět/Znovu.
+- S mnoha postavičkami je hra plynulejší ve 3D i na mapě.
+
 ## [0.31.0] – 2026-12-08
 
 Postavičky ve 3D vypadají jako ručně malované dřevěné hračky a autobus už neuvázne v krátké slepé odbočce.

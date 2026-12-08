@@ -10,6 +10,7 @@ const Scenery := preload("res://scripts/view3d/scenery.gd")
 const RailsideBlockers := preload("res://scripts/railside_blockers.gd")
 const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 
 var _world: Main
 var _failures := 0
@@ -339,6 +340,7 @@ func _run() -> void:
 	_check(_world._camera.position == Vector2(-60, 25) and _world._camera.zoom == Vector2.ONE * 1.2, "Map view returns to the same 2D camera")
 	var after := Main.WorldStore.capture(_world)
 	_check(after.tracks == before.tracks and after.roads == before.roads, "Switching views never edits the railway")
+	await _culled_figure_checks(toolbar)
 	await _crossing_gate_checks()
 	await preload("res://tests/character_lod_checks.gd").run(self, _check)
 	await preload("res://tests/bus_terminal_view_checks.gd").run(self)
@@ -365,6 +367,133 @@ func _finish() -> void:
 	await create_timer(0.1).timeout
 	print("Views: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)
+
+
+## The 2D world keeps simulating in 3D but is culled: figures skip their costly
+## 2D drawing there and draw their current look and colour once the map returns.
+func _culled_figure_checks(toolbar) -> void:
+	var figure := Main.Cargo.new()
+	figure.character_kind = "person"
+	figure.person_color = Color("cf825b")
+	figure.look = 2
+	_world._cargo_layer.add_child(figure)
+	figure.position = Vector2(-60, 25)
+	_world._cargo.append(figure)
+	for i in 2: await process_frame
+	_check(figure._drawn_look == 2 and figure._drawn_color == Color("cf825b"), "A figure is drawn in the 2D map")
+	toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	Probe.reset()
+	Probe.enabled = true
+	figure.look = 6
+	figure.person_color = Color("3f6f8a")
+	figure.wave()
+	for i in 4: await process_frame
+	var calls: int = Probe.snapshot().probes.get("cargo.draw_character", {}).get("calls", 0)
+	_check(_world.in_3d() and calls == 0 and figure._drawn_look == 2 and figure.is_in_group(Main.Cargo.CULLED_FIGURES), "In 3D no 2D figure is drawn, even after a look change or a wave")
+	toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
+	await process_frame
+	calls = Probe.snapshot().probes.get("cargo.draw_character", {}).get("calls", 0)
+	Probe.enabled = false
+	_check(calls >= 1 and figure._drawn_look == 6 and figure._drawn_color == Color("3f6f8a") and not figure.is_in_group(Main.Cargo.CULLED_FIGURES), "Back in 2D the figure draws its current look and colour at once")
+	# Christmas, undo and a new figure while in 3D: each must reach the figure (it is
+	# skipped and remembered) and the map must show the current state afterwards.
+	var season: String = _world._season
+	var month: int = _world.world_state.calendar_month
+	var recording: bool = _world.record_object_history
+	_world.record_object_history = true
+	_world._set_season("winter")
+	_world.set_calendar_month(12)
+	_world._set_christmas(false)
+	for i in 2: await process_frame
+	_check(not figure._drawn_christmas, "The figure is drawn without the Christmas cap before 3D")
+	await _enter_prepared_3d(toolbar)
+	figure.remove_from_group(Main.Cargo.CULLED_FIGURES)
+	_world._set_christmas(true)
+	for i in 2: await process_frame
+	var reached := figure.is_in_group(Main.Cargo.CULLED_FIGURES)
+	await _leave_to_map(toolbar)
+	_check(_world.christmas_active() and reached and figure._drawn_christmas, "Christmas switched on in 3D reaches the figure and the map shows its cap (reached %s, active %s, drawn %s, 3d %s, preparing %s)" % [reached, _world.christmas_active(), figure._drawn_christmas, _world.in_3d(), _world.view_mode.preparing])
+	await _enter_prepared_3d(toolbar)
+	figure.remove_from_group(Main.Cargo.CULLED_FIGURES)
+	_world._undo_last_track()
+	for i in 2: await process_frame
+	reached = figure.is_in_group(Main.Cargo.CULLED_FIGURES)
+	var late := Main.Cargo.new()
+	late.character_kind = "person"
+	late.person_color = Color("7aa35c")
+	late.look = 9
+	_world._cargo_layer.add_child(late)
+	late.position = Vector2(-20, 25)
+	_world._cargo.append(late)
+	for i in 2: await process_frame
+	var late_skipped: bool = late._drawn_look == -1 and late.is_in_group(Main.Cargo.CULLED_FIGURES)
+	await _leave_to_map(toolbar)
+	_check(not _world.christmas_active() and reached and not figure._drawn_christmas, "Undo in 3D reaches the figure and the map shows it without the cap (reached %s, active %s, drawn %s, valid %s)" % [reached, _world.christmas_active(), figure._drawn_christmas, is_instance_valid(figure)])
+	_check(late_skipped and late._drawn_look == 9 and late._drawn_color == Color("7aa35c"), "A figure added in 3D is drawn on the map once it returns (skipped %s, look %d, colour %s)" % [late_skipped, late._drawn_look, late._drawn_color])
+	# Redo the undo while in 3D: the restored state must reach the map once it returns.
+	await _enter_prepared_3d(toolbar)
+	figure.remove_from_group(Main.Cargo.CULLED_FIGURES)
+	_world._redo_last_action()
+	for i in 2: await process_frame
+	var redone := figure.is_in_group(Main.Cargo.CULLED_FIGURES)
+	await _leave_to_map(toolbar)
+	await process_frame
+	_check(redone and _world.christmas_active() and figure._drawn_christmas, "Redo in 3D reaches the figure and the map shows its cap again (reached %s, active %s, drawn %s)" % [redone, _world.christmas_active(), figure._drawn_christmas])
+	# Undo and redo on the map are drawn immediately, without a 3D round trip.
+	_world._undo_last_track()
+	for i in 2: await process_frame
+	var undone_map := not figure._drawn_christmas
+	_world._redo_last_action()
+	for i in 2: await process_frame
+	_check(undone_map and figure._drawn_christmas, "Undo and redo on the map redraw the figure at once (undone %s, redone %s)" % [undone_map, figure._drawn_christmas])
+	# Five 2D/3D cycles: every look, colour and cap changed during 3D is drawn once
+	# the map returns, and the culled figure keeps its previous drawing meanwhile.
+	_world._set_christmas(false)
+	for i in 2: await process_frame
+	_check(not figure._drawn_christmas, "Christmas switched off on the map removes the cap at once")
+	var colours := [Color("3f6f8a"), Color("a45c3c"), Color("6b8e4e"), Color("8e5ea2"), Color("2f7f8f")]
+	var wanted_looks := [1, 4, 7, 10, 13]
+	for cycle in 5:
+		await _enter_prepared_3d(toolbar)
+		figure.remove_from_group(Main.Cargo.CULLED_FIGURES)
+		figure.look = wanted_looks[cycle]
+		figure.person_color = colours[cycle]
+		if cycle % 2 == 1: _world._set_christmas(not _world.christmas_active())
+		figure.queue_redraw()
+		for i in 2: await process_frame
+		var skipped: bool = figure.is_in_group(Main.Cargo.CULLED_FIGURES) and figure._drawn_look != wanted_looks[cycle]
+		await _leave_to_map(toolbar)
+		await process_frame
+		_check(skipped and figure._drawn_look == wanted_looks[cycle] and figure._drawn_color == colours[cycle] and figure._drawn_christmas == _world.christmas_active(),
+			"2D/3D cycle %d draws the look, colour and cap changed during 3D (skipped %s, look %d/%d, colour %s, cap %s/%s)" % [cycle + 1, skipped, figure._drawn_look, wanted_looks[cycle], figure._drawn_color, figure._drawn_christmas, _world.christmas_active()])
+	_world.record_object_history = recording
+	_world._set_christmas(false)
+	_world.set_calendar_month(month)
+	_world._set_season(season)
+	for node in [figure, late]:
+		_world._cargo.erase(node)
+		node.queue_free()
+	await process_frame
+
+
+## Switches to 3D and waits until a rebuild (e.g. after a season change) has finished,
+## so a later map request is not left pending behind the preparation.
+func _enter_prepared_3d(toolbar) -> void:
+	toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	for i in 600:
+		if _world.in_3d() and not _world.view_mode.preparing: break
+		await process_frame
+	await _settle()
+
+
+## Back to the map; a request made during a 3D preparation waits for it to finish.
+func _leave_to_map(toolbar) -> void:
+	toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
+	for i in 600:
+		await process_frame
+		if not _world.in_3d(): break
+	await process_frame
 
 
 func _crossing_gate_checks() -> void:

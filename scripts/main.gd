@@ -19,6 +19,7 @@ const ErasePreview := preload("res://scripts/erase_preview.gd")
 const WorldStore := preload("res://scripts/world_store.gd")
 const SaveJob := preload("res://scripts/world_save_job.gd")
 const HistoryState := preload("res://scripts/history_state.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const Repair := preload("res://scripts/track_repair.gd")
 const RailNetwork := preload("res://scripts/rail_network.gd")
 const Junction := preload("res://scripts/rail_junction.gd")
@@ -340,6 +341,11 @@ var _erase_run: Array = []
 var _color_i: int:
 	get: return world_state.color_index
 	set(value): world_state.color_index = value
+## Next seed for a new person look. Saved with the world and restored with undo;
+## undo can therefore reuse the look of a figure that was undone. Animals do not use it.
+var look_counter: int:
+	get: return world_state.look_counter
+	set(value): world_state.look_counter = value
 var _touches: Dictionary = {}    # index prstu -> pozice v obrazovce
 var _touch_panning := false     # trvĂˇ aĹľ do zvednutĂ­ vĹˇech prstĹŻ
 var _gesture_anchor := Vector2.ZERO
@@ -4412,6 +4418,7 @@ func _finish_feature_placement() -> void:
 				var person := Cargo.new()
 				person.character_kind = "person"
 				person.person_color = TRAIN_COLORS[_cargo.size() % TRAIN_COLORS.size()]
+				PersonLookAssign.assign_new(self, person)
 				_feature_original.add_child(person)
 				person.position = point
 				person.z_index = 1
@@ -4640,6 +4647,7 @@ func _place_person(pos: Vector2) -> void:
 	var person := Cargo.new()
 	person.character_kind = Toolbar.CHARACTER_ACTIONS.get(_tool, "person")
 	person.person_color = TRAIN_COLORS[_cargo.filter(func(item): return item.is_person).size() % TRAIN_COLORS.size()]
+	PersonLookAssign.assign_new(self, person)
 	parent.add_child(person)
 	person.position = Vector2.ZERO if "load_item" in parent else parent.to_local(pos)
 	person.z_index = 1
@@ -4849,6 +4857,7 @@ func _finish_station_placement() -> void:
 			var person := Cargo.new()
 			person.character_kind = "person"
 			person.person_color = TRAIN_COLORS[_cargo.filter(func(item): return item.is_person).size() % TRAIN_COLORS.size()]
+			PersonLookAssign.assign_new(self, person)
 			_station.add_child(person)
 			person.place(_station, spot, false)
 			_cargo.append(person)
@@ -5130,6 +5139,7 @@ func _reset_world(generated := false) -> void:
 		empty.merge(WorldGenerator.generate(seed_value), true)
 		empty.view = {"position": -_toolbar.safe_view_rect().get_center(), "zoom": Vector2.ONE}
 	HistoryState.apply(self, empty)
+	world_state.generation += 1
 	_push_history({"kind": "state", "before": before, "after": empty})
 	for player in find_children("*", "AudioStreamPlayer", true, false):
 		if player.get_parent() != _soundscape: player.stop()

@@ -51,7 +51,7 @@ func road_vehicle(renderer, pose, lod := 0) -> Node3D:
 func payload(renderer, pose) -> Node3D:
 	view = renderer
 	# A person has one look with or without camera LOD: the shared nearest-level model.
-	if pose.kind == "person": return view.model_lod.still_person(pose.color)
+	if pose.kind == "person": return view.model_lod.still_person(pose.color, pose.look)
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
 	if pose.kind == "crate":
