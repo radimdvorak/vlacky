@@ -8,6 +8,9 @@ var status := Label.new()
 var buttons: Dictionary = {}
 var fixture := "demo"
 var busy := false
+## A reduced gameplay view set for the Character Art III A/B: only views where
+## people are visible plus the full-platform crowd view. Comes from the request JSON.
+var request_people_only := false
 const REQUEST_PATH := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-request.json"
 
 func _ready() -> void:
@@ -412,6 +415,7 @@ func _maybe_run_request() -> void:
 	var action: String = str(parsed.get("action", ""))
 	# A/B of the character catalogue in the same APK: C draws every person as look 0.
 	PersonLookAssign.reference_only = bool(parsed.get("reference", false))
+	request_people_only = bool(parsed.get("people_only", false))
 	if not requested_fixture in ["demo", "regular", "stress"]:
 		print("VIEW3D_FAILED ", fixture, " (neznámá fixture: ", requested_fixture, ")")
 		return
@@ -549,6 +553,7 @@ func start(action: String) -> void:
 		comparison.profile = ""  # The actual shared game rendering, including LOD.
 		comparison.profile_label = action
 		comparison.game_ui = true
+		comparison.people_only = request_people_only
 		comparison.measure_seconds = 30.0 if action == "gameplay_hitch" else 18.0
 		if action in ["gameplay_playground","gameplay_garden","gameplay_forest","gameplay_boats"]: comparison.measure_seconds = 12.0
 		if action == "gameplay_smoke": comparison.measure_seconds = 10.0

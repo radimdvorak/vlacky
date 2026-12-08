@@ -14,6 +14,7 @@ const BoatPreview := preload("res://experiments/view3d/boats_preview.gd")
 const StreamBoatFixture := preload("res://experiments/view3d/stream_boat_fixture.gd")
 const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 
 @onready var root: Window = get_tree().root
 var profile := "original"
@@ -22,8 +23,14 @@ var frames := 180
 var warmup := 60
 var clock := "realtime"
 var warmup_seconds := 2.0
+## A reduced gameplay view set for the Character Art III A/B (request key
+## `people_only`): only views where people are visible, plus the crowd view.
+var people_only := false
 var measure_seconds := 8.0
 var _pre_draw_usec := 0
+## Longest frame of the last spawn, when the 3D world and its people are built;
+## the case report pairs it with the preparation time so a cold-cache hitch is not hidden.
+var _spawn_worst_ms := 0.0
 ## Subtractive frame profile: each extra case stops processing of every node
 ## using one script, so the drop in update time is that script's cost.
 var breakdown := false
@@ -193,8 +200,13 @@ func spawn(snapshot: Dictionary, keep_fixed := false):
 	experiment.initial_snapshot = snapshot
 	experiment.probe_crop_batches = landscape_cost_cases
 	root.add_child(experiment)
+	_spawn_worst_ms = 0.0
+	var spawn_tick := Time.get_ticks_usec()
 	for i in 90:
 		await get_tree().process_frame
+		var spawn_now := Time.get_ticks_usec()
+		_spawn_worst_ms = maxf(_spawn_worst_ms, (spawn_now - spawn_tick) / 1000.0)
+		spawn_tick = spawn_now
 		if experiment.ready_for_play: break
 	if not experiment.ready_for_play:
 		await dispose(experiment)
@@ -625,6 +637,14 @@ func _run_inner() -> Dictionary:
 			["driver", 2, "car", "", {"guard": true}],
 			["driver_fog", 2, "car", "", {"guard": true, "weather": "fog", "seconds": measure_seconds * 2.5}]
 		]
+		if people_only:
+			# A/B of the character catalogue: the views where people are visible;
+			# parking, depot and fog hide them and only extend the run.
+			cases = [cases[0], cases[3], cases[4], cases[5]]
+		# Character Art III A/B: a full station platform seen from a child's eye
+		# height, so the 18 look catalogue is judged among many figures. The
+		# extra people and the two boat passengers are identical in C and D.
+		cases.append(["crowd", 1, "train", "", {"guard": true, "crowd": 12, "eye": true, "eye_height": 0.5, "distance": 3.2}])
 	if hitch_cases:
 		cases = []
 		for variant in ["baseline_1", "opaque_glass", "frozen_lod", "baseline_2"]:
@@ -821,6 +841,26 @@ func _run_inner() -> Dictionary:
 			experiment._focus = Experiment.View.point(config.focus)
 			if config.has("distance"): experiment._distance = config.distance
 			if plot_cases and case[1] == 0: world._set_view_anchor(config.focus, Vector2(640, 330), 0.8)
+		if config.has("crowd"):
+			# A full platform and two boat passengers, the same in C and D, so the
+			# camera judges the real look catalogue among many figures. The boat
+			# keeps the boat-passenger part of the census in a regular gameplay world.
+			var station = world._stations[0] if not world._stations.is_empty() else null
+			_place_boat_passengers(world)
+			if station != null:
+				var platform: Vector2 = _fill_platform(world, station, int(config.crowd))
+				experiment._focus = Experiment.View.point(platform, float(config.get("eye_height", 0.55)))
+				experiment._distance = float(config.get("distance", 2.8))
+			if config.get("eye", false):
+				# A true eye-level view: the overview camera normally sits 0.85 of its
+				# distance above the focus; a child's eyes need almost none of that.
+				# The camera looks along the platform, not across the track, so the
+				# waiting train does not hide the crowd.
+				experiment.controller.landscape_lift = 0.05
+				experiment.controller._yaw = -station.rotation - PI * 0.5 if station != null else 0.0
+		if gameplay_cases:
+			# Verify the A/B: in C every figure must draw look 0, in D the real catalogue.
+			print("BENCH_3D_PEOPLE ", JSON.stringify({"mode": case[0], "reference": PersonLookAssign.reference_only}.merged(_look_census(world))))
 		if smoke_cases:
 			# Ensure locomotive models exist before pre-warming chimneys and locomotives to steady state.
 			measure_seconds = 10.0
@@ -1235,6 +1275,11 @@ func _run_inner() -> Dictionary:
 		for ms in times: total += ms
 		var picture_colors := _picture_colors(experiment.get_viewport())
 		var result := {"picture_colors": picture_colors, "clock": clock, "measured_seconds": total / 1000.0, "warmup_max_ms": warmup_max_ms, "fixture": fixture, "spawn_ms": spawn_ms, "enter_ms": enter_ms, "video_memory_bytes": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED), "car_distance_world": car_distance, "train_distance_world": train_distance, "mode": case[0], "profile": profile_label if profile_label != "" else profile, "viewport_3d": [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y], "msaa": experiment.viewport_3d.msaa_3d, "shadows": experiment.view.sun.shadow_enabled, "shadow_mode": experiment.view.sun.directional_shadow_mode, "shadow_distance": experiment.view.sun.directional_shadow_max_distance, "cars": world._cars.size(), "geometry_build_ms": experiment.view.last_build_ms, "tracks": world.world_state.tracks.size(), "trains": world.world_state.trains.size(), "frames": times.size(), "mean_ms": total / times.size(), "p95_ms": times[ceili(times.size() * 0.95) - 1], "p99_ms": times[ceili(times.size() * 0.99) - 1], "max_ms": times[-1], "draw_calls_mean": draws / times.size(), "primitives_mean": primitives / times.size(), "lod_levels": experiment.view.model_lod.levels, "samples": samples}
+		if gameplay_cases:
+			# One short line per case: the cold 3D preparation, the worst frame while
+			# the people were built, and the memory the case left behind.
+			var lod = experiment.view.model_lod
+			print("BENCH_3D_PREP ", JSON.stringify({"mode": case[0], "spawn_ms": snappedf(spawn_ms, 0.1), "spawn_worst_ms": snappedf(_spawn_worst_ms, 0.1), "build_ms": snappedf(experiment.view.last_build_ms, 0.1), "warmup_max_ms": snappedf(warmup_max_ms, 0.1), "shapes": lod.shapes_built, "variants": lod.variants_built, "shape_ms": snappedf(lod.shape_ms, 0.1), "variant_ms": snappedf(lod.variant_ms, 0.1), "static_mem": OS.get_static_memory_usage(), "video_mem": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)}))
 		if not cpu_report.is_empty(): result["cpu"] = cpu_report
 		if painted_cases:
 			result.mask_tiles = experiment.view.ground_shadows.nodes.size() if experiment.view.painted_shadows else 0
@@ -2310,6 +2355,75 @@ class BoatChase extends Node:
 		view.camera.near = 0.04
 		view.camera.position = frame * Vector3(-2.8, 1.6, 0.0)
 		view.camera.look_at(frame * Vector3(0.8, 0.15, 0.0), Vector3.UP)
+
+
+## A crowd on the first station platform: extra figures (the same in C and D) so
+## the look catalogue shows among people. Returns the platform centre in world units.
+static func _fill_platform(world, station, count: int) -> Vector2:
+	var colours: Array = Experiment.Main.TRAIN_COLORS
+	for i in count:
+		var item := Experiment.Main.Cargo.new()
+		item.character_kind = "person"
+		item.person_color = colours[i % colours.size()]
+		PersonLookAssign.assign_new(world, item)
+		station.add_child(item)
+		var row := i % 2
+		item.place(station, Vector2(-55 + (i / 2) * 22, -56 + row * 20), false)
+		world._cargo.append(item)
+	return station.to_global(Vector2(0, -46))
+
+
+## Two passengers on a real boat in the first lake, so the A/B census also covers
+## boat passengers. The boat is a toy standing on the water; no saving is involved.
+static func _place_boat_passengers(world) -> Dictionary:
+	if not world._boats.is_empty() or world.world_state.lakes.is_empty():
+		return {}
+	var lake: PackedVector2Array = world.world_state.lakes[0]
+	var centre := Vector2.ZERO
+	for point in lake: centre += point
+	centre /= maxf(1.0, lake.size())
+	var plan: Dictionary = world._boat_placement(centre)
+	if not plan.valid: return {}
+	var boat := Boat.new()
+	boat.world = world
+	boat.position = plan.position
+	boat.rotation = plan.rotation
+	world.add_child(boat)
+	world._boats.append(boat)
+	var colours: Array = Experiment.Main.TRAIN_COLORS
+	for seat in 2:
+		var item := Experiment.Main.Cargo.new()
+		item.character_kind = "person"
+		item.person_color = colours[seat % colours.size()]
+		PersonLookAssign.assign_new(world, item)
+		boat.add_child(item)
+		item.place(boat, Boat.SEAT_LOCALS[seat], false)
+		boat.seat_item(item, seat)
+		world._cargo.append(item)
+	world._settle_boats()
+	return {"boats": world._boats.size()}
+
+
+## Unique drawn looks of every person the 3D view reads, split by support, so the
+## A/B reference (all look 0) and the catalogue can be checked from the log.
+static func _look_census(world) -> Dictionary:
+	var histogram := {}
+	var people := 0
+	var boats := 0
+	var vehicles := 0
+	var ground := 0
+	for pose in world.world_state.read_payloads():
+		if pose.kind != "person": continue
+		people += 1
+		var look: int = pose.look
+		histogram[look] = histogram.get(look, 0) + 1
+		if pose.support_kind == "boat": boats += 1
+		elif pose.owner_id != 0: vehicles += 1
+		else: ground += 1
+	var looks: Array = histogram.keys()
+	looks.sort()
+	return {"people": people, "unique": looks.size(), "looks": looks, "histogram": histogram,
+		"boat": boats, "vehicle": vehicles, "ground": ground}
 
 
 static func _occupy_all_houses(world) -> Dictionary:
