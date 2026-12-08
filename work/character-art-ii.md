@@ -224,7 +224,7 @@ Trojúhelníky sloučeného meshe (jeden mesh, jedna plocha, sdílený vertex ma
 | 1 | 410 | 470 | 0,214 / 0,580 / 0,332 |
 | 2 | 72 | 95 | 0,213 / 0,564 / 0,234 |
 
-Proti C z `069f50c` přibylo 20 trojúhelníků v LOD 0 a 10 v LOD 1 (krk). Kreslicí volání se nemění: snímací scéna má před i po 181 draw calls, primitiv 67 621 proti 67 281.
+Proti C z `069f50c` přibylo 20 trojúhelníků v LOD 0 a 10 v LOD 1 (krk). Kreslicí volání se nemění: snímací scéna má před i po 181 draw calls, primitiv 67 621 proti 67 281 (O 63 921). Čísla jsou z logu snímacího nástroje (`--styles=3 --tag=before|after`, stejná scéna a PC jako v prvních kolech) v manifestu `work/benchmarks/character-art-ii-final-2026-12-08.json`; `character-art-ii-2026-12-07.json` obsahuje stav před doladěním.
 
 ### Snímky před a po
 

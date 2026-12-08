@@ -141,6 +141,9 @@ static func _person_checks(view, check: Callable) -> void:
 	check.call(view.model_lod.mesh("person", shirt, 0).mesh != view.model_lod.mesh("person", Color("648fc0"), 0).mesh, "Another clothes colour builds its own person template")
 	# Golden values of the person (shirt cf825b), measured on the C model that replaced the
 	# original O: [triangles, AABB position, AABB size, sum of all vertex positions].
+	# After an intended change of the model, print the new values (triangles, AABB and the sum
+	# of `ARRAY_VERTEX` of `view.model_lod.mesh("person", Color("cf825b"), lod)` with and
+	# without `view.christmas`), check the change with a render and replace all six rows here.
 	var golden := {
 		false: [[2224, Vector3(-0.1154, 0.0, -0.1674), Vector3(0.2303, 0.5799, 0.3344), Vector3(27.6207, 425.2443, -1.1964)],
 			[410, Vector3(-0.1046, 0.0, -0.1670), Vector3(0.2141, 0.5799, 0.3324), Vector3(1.6504, 84.6736, 0.1257)],

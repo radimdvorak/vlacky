@@ -618,6 +618,8 @@ func _head(logical_height: float, pixel_scale := -1.0) -> void:
 	for model in view.payloads.values():
 		if not model.has_meta("character_kind"): continue
 		var kind: String = model.get_meta("character_kind")
+		# A person is really ~0.58 m tall; 0.56 is a deliberately conservative nominal height
+		# (the one the devices were measured with), so the level switches a little earlier.
 		var height := 0.56 if kind == "person" else (0.64 if kind == "snowman" else 0.68)
 		var extent: float = height * absf(model.global_basis.get_scale().y)
 		var previous: int = model.get_meta("lod_level")

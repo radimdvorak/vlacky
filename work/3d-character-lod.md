@@ -41,4 +41,6 @@ Ostatní zvířata mají stále původní jediný model. Jejich LOD, reálné p�
 
 ## Převzetí do main
 
+> Pozdější stav (2026-12-08): model člověka nahradila malovaná hračka z [character-art-ii.md](character-art-ii.md). Původní člověk popsaný v této studii je jen v historii (`1b6056f` na větvi `experiment/character-art-ii`); `character_capture.gd` u člověka místo něj ukazuje LOD 0 jako referenci.
+
 Začleněno nad verzí 0.10.0 včetně nové výšky postav na hřišti; usazení na nástupišti její hodnotu zachovává. Úplná sada při začlenění: 2 399 kontrol bez chyby, včetně hřiště a FPS pojistky. Skutečný renderer znovu vytvořil 32 srovnávacích snímků a čtyři sezonní mapy; snímky jsou pouze v temp. Osoby a králíci mají tři úrovně LOD a po celý rok stejné barvy; ostatní zvířata vlastní LOD zatím nemají. [Výsledky telefonu a zbývající ověření A7](3d-character-phone.md).
