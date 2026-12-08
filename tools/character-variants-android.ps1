@@ -9,7 +9,7 @@ param(
     # The APK is already installed (an earlier session): do not update it at all.
     [switch]$ReuseInstalled,
     # Quick: crowd view only, regular and stress, each variant once per repeat in an
-    # alternating order. Full: every people view; pass the variants as e.g. C,G,G,C.
+    # alternating order. Full: every people view; pass the variants as e.g. C,D,D,C.
     [ValidateSet('Quick','Full')][string]$Set = 'Quick',
     # A variant may carry a diagnostic render scale, e.g. D@0.5 (fill versus vertex cost).
     [string[]]$Variants = @(),
@@ -28,9 +28,9 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $KeepInstalled) { throw 'Mobile measurements require -KeepInstalled (Family Link policy).' }
 $Apk = (Resolve-Path -LiteralPath $Apk -ErrorAction Stop).Path
-if (-not $Variants.Count) { $Variants = if ($Set -eq 'Quick') { @('C','D','E6','EP','F','G','GA') } else { @('C','G','G','C') } }
+if (-not $Variants.Count) { $Variants = if ($Set -eq 'Quick') { @('C','D') } else { @('C','D','D','C') } }
 foreach ($variant in $Variants) {
-    if ($variant -notmatch '^(?i)(C|D|D0|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])|L([0-9]|1[0-7]))(@(0\.[0-9]+|1(\.0+)?))?(\+(0|O1|O2|O1\+O2))?$') { throw "Unknown character variant: $variant" }
+    if ($variant -notmatch '^(?i)(C|D|REFERENCE)(@(0\.[0-9]+|1(\.0+)?))?(\+(0|O1|O2|O1\+O2))?$') { throw "Unknown character variant: $variant" }
 }
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $root = [IO.Path]::GetFullPath($(if ($LogRoot) { $LogRoot } else { Join-Path $tempRoot 'vlacky-cha3-perf' }))

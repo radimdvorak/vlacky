@@ -517,19 +517,30 @@ static func _cache_checks(view, world, check: Callable) -> void:
 	view.christmas = false
 
 
-## Character Art III performance variants: display only, never saved, production D.
+## Character Art III A/B display switch: presentation only, never saved. Only the C
+## reference and production D remain; the removed diagnostics are rejected.
 static func _variant_checks(view, world, check: Callable) -> void:
 	var saved_before := JSON.stringify(Main.WorldStore.capture(world))
-	check.call(PersonLookAssign.variant() == "D" and PersonLookAssign.character_variant == "D", "Production draws variant D")
-	check.call(not PersonLookAssign.set_variant("X") and not PersonLookAssign.set_variant("E0") and not PersonLookAssign.set_variant("E999")
-		and PersonLookAssign.variant() == "D", "Unknown variants are rejected and keep D")
+	check.call(PersonLookAssign.variant() == "D" and not PersonLookAssign.reference_only, "Production draws variant D")
+	check.call(not PersonLookAssign.set_variant("X") and not PersonLookAssign.set_variant("E4") and not PersonLookAssign.set_variant("EP")
+		and not PersonLookAssign.set_variant("F") and not PersonLookAssign.set_variant("G") and not PersonLookAssign.set_variant("GA")
+		and not PersonLookAssign.set_variant("L12") and not PersonLookAssign.set_variant("D0") and PersonLookAssign.variant() == "D",
+		"Removed diagnostic variants are rejected and keep production D")
+	check.call(PersonLookAssign.set_variant("C") and PersonLookAssign.display_look(7) == 0 and PersonLookAssign.variant() == "C",
+		"C shows every person as look 0")
+	check.call(PersonLookAssign.set_variant("reference") and PersonLookAssign.variant() == "C", "The reference alias selects C")
+	PersonLookAssign.reset_variant()
+	check.call(PersonLookAssign.variant() == "D" and PersonLookAssign.display_look(7) == 7, "Reset returns to production D and the saved look")
 	check.call(PersonLookAssign.apply_cli(PackedStringArray(["--character-reference"])) and PersonLookAssign.variant() == "C"
 		and PersonLookAssign.reference_only, "--character-reference stays an alias of variant C")
 	PersonLookAssign.reset_variant()
 	check.call(not PersonLookAssign.apply_cli(PackedStringArray(["--character-variant=Q"])), "An unknown CLI variant fails the run")
 	var serial := PersonLookAssign.variant_serial
 	check.call(not PersonLookAssign.apply_cli(PackedStringArray(["--character-reference", "--character-variant=G", "--character-variant=Q"]))
-		and PersonLookAssign.variant() == "D" and PersonLookAssign.variant_serial == serial, "A bad CLI variant is rejected before any argument is applied")
+		and PersonLookAssign.variant() == "D" and PersonLookAssign.variant_serial == serial, "A removed CLI variant is rejected before any argument is applied")
+	check.call(PersonLookAssign.apply_cli(PackedStringArray(["--character-variant=C"])) and PersonLookAssign.variant() == "C"
+		and PersonLookAssign.display_look(5) == 0, "The CLI accepts the C reference")
+	PersonLookAssign.reset_variant()
 	var PerfFixes = load("res://experiments/view3d/perf_fixes.gd")
 	check.call(PerfFixes.apply("0") and PerfFixes.label() == "0" and PerfFixes.apply("") and PerfFixes.label() == "O1+O2"
 		and not PerfFixes.apply("O3") and PerfFixes.apply("o2") and PerfFixes.label() == "O2", "Empty perf fixes mean production, 0 none, unknown names fail")
@@ -545,92 +556,29 @@ static func _variant_checks(view, world, check: Callable) -> void:
 			if not file.ends_with(".gd") or file == "person_look_assign.gd": continue
 			scanned += 1
 			var text := FileAccess.get_file_as_string(directory.path_join(file))
-			if "apply_cli(" in text or "set_variant(" in text or "character_variant =" in text or "reference_only =" in text: callers.append(directory.path_join(file))
+			if "apply_cli(" in text or "set_variant(" in text or "reference_only =" in text: callers.append(directory.path_join(file))
 	check.call(callers.is_empty() and scanned > 50, "No game script in scripts/ or its subfolders can switch the character variant (%d scanned) %s" % [scanned, str(callers)])
+	# A C -> D switch on one cache must drop the look 0 templates and prepare the real look.
 	var colour := shirt_for_tests()
-	var lod := ModelLOD.new()
-	lod.configure(view)
-	var d_meshes: Array = []
-	for level in 3: d_meshes.append(lod.mesh("person", colour, level, 5).mesh)
-	# E: the reference look in several separate buffers with the same data.
-	check.call(PersonLookAssign.set_variant("E4") and PersonLookAssign.display_look(5) == 0, "E draws the reference look like C")
-	var c_mesh: Mesh = lod.mesh("person", colour, 0, 0).mesh
-	var e_meshes: Array = []
-	for bucket in 4: e_meshes.append(lod.mesh("person", colour, 0, 0, -1, bucket).mesh)
-	var e_same := true
-	for mesh in e_meshes.slice(1):
-		if mesh == c_mesh or mesh.get_rid() == c_mesh.get_rid() or mesh.surface_get_arrays(0) != c_mesh.surface_get_arrays(0): e_same = false
-	check.call(e_same and e_meshes[0] == c_mesh, "E copies are separate meshes with data identical to C")
-	var buckets: Array = []
-	for i in 6: buckets.append(lod._next_bucket())
-	check.call(buckets == [0, 1, 2, 3, 0, 1], "E4 cycles four buffer copies over new people (%s)" % str(buckets))
-	PersonLookAssign.set_variant("EP")
-	var bounded := ModelLOD.new()
-	bounded.configure(view)
-	bounded.person_variant_limit = 8
-	var built: Array = []
-	for i in 12: built.append(bounded.character("person", colour, 0))
-	check.call(bounded.person_variant_count() <= 8 and bounded._bucket_counter == 12 and built[11].get_meta("character_bucket") == 11,
-		"Per-person buffers keep the variant cache bound (%d)" % bounded.person_variant_count())
-	for node in built:
-		node.get_parent().remove_child(node)
-		node.queue_free()
-	# F: the same arrays without the engine-added tangent.
-	PersonLookAssign.set_variant("F")
-	var f_ok := true
-	for level in 3:
-		var f_mesh: Mesh = lod.mesh("person", colour, level, 5).mesh
-		var d_mesh: Mesh = d_meshes[level]
-		var a: Array = f_mesh.surface_get_arrays(0)
-		var b: Array = d_mesh.surface_get_arrays(0)
-		var f_surface: Dictionary = RenderingServer.mesh_get_surface(f_mesh.get_rid(), 0)
-		var d_surface: Dictionary = RenderingServer.mesh_get_surface(d_mesh.get_rid(), 0)
-		if a[Mesh.ARRAY_VERTEX] != b[Mesh.ARRAY_VERTEX] or a[Mesh.ARRAY_NORMAL] != b[Mesh.ARRAY_NORMAL] or a[Mesh.ARRAY_COLOR] != b[Mesh.ARRAY_COLOR] or a[Mesh.ARRAY_INDEX] != b[Mesh.ARRAY_INDEX]: f_ok = false
-		if int(f_surface.format) & Mesh.ARRAY_FORMAT_TANGENT != 0 or int(f_surface.format) != int(d_surface.format) & ~Mesh.ARRAY_FORMAT_TANGENT: f_ok = false
-		if f_surface.vertex_data.size() != d_surface.vertex_data.size() - 4 * int(d_surface.vertex_count): f_ok = false
-		if f_surface.attribute_data != d_surface.attribute_data or f_surface.index_data != d_surface.index_data: f_ok = false
-	check.call(f_ok, "F keeps positions, normals, colours and indices of D and drops only the tangent")
-	# G: LOD 0 unchanged, distant LODs shared inside a silhouette group.
-	PersonLookAssign.set_variant("G")
-	check.call(lod.mesh("person", colour, 0, 5).mesh.surface_get_arrays(0) == d_meshes[0].surface_get_arrays(0), "G keeps LOD 0 of every look identical to D")
-	check.call(lod.mesh("person", colour, 2, 5).mesh == lod.mesh("person", colour, 2, 3).mesh
-		and lod.mesh("person", colour, 1, 5).mesh == lod.mesh("person", colour, 1, 0).mesh
-		and lod.mesh("person", colour, 2, 6).mesh != lod.mesh("person", colour, 2, 0).mesh, "G shares LOD 1/2 inside a silhouette group and keeps groups apart")
-	check.call(ModelLOD.SILHOUETTE_GROUP.size() == Looks.count(), "Every catalogue look has a silhouette group")
-	PersonLookAssign.set_variant("GA")
-	check.call(lod.mesh("person", colour, 2, 9).mesh == lod.mesh("person", colour, 2, 0).mesh and lod.mesh("person", colour, 0, 9).mesh != lod.mesh("person", colour, 0, 0).mesh,
-		"GA uses look 0 only for the distant LODs")
-	# L<k>: every person in LOD 0 takes the shape of look k, distant LODs stay per look.
-	check.call(PersonLookAssign.parse_variant("l17").name == "L17" and PersonLookAssign.parse_variant("L18").name == "" and PersonLookAssign.parse_variant("L").name == "",
-		"L<k> accepts only catalogue looks")
-	PersonLookAssign.set_variant("L12")
-	check.call(lod.mesh("person", colour, 0, 3).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] == lod.mesh("person", colour, 0, 12).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-		and lod.mesh("person", colour, 2, 5).mesh.surface_get_arrays(0) == d_meshes[2].surface_get_arrays(0)
-		and lod.mesh("person", colour, 1, 3).mesh != lod.mesh("person", colour, 1, 12).mesh
-		and not PersonLookAssign.reference_only, "L12 draws look 12 in LOD 0 for everyone and keeps LOD 1/2 per look")
-	PersonLookAssign.set_variant("D0")
-	check.call(PersonLookAssign.portrait_look(7) == 0 and PersonLookAssign.display_look(7) == 7 and not PersonLookAssign.reference_only,
-		"D0 draws look 0 only in the 2D portrait and keeps the 3D look")
-	PersonLookAssign.reset_variant()
-	check.call(lod.mesh("person", colour, 2, 5).mesh.surface_get_arrays(0) == d_meshes[2].surface_get_arrays(0) and lod.mesh("person", colour, 2, 5).mesh != lod.mesh("person", colour, 2, 3).mesh,
-		"Back to D, the distant LODs are per look again")
-	# G marks look 5 ready with the borrowed shape of look 0 at LOD 1/2; on the same
-	# instance D must not trust that readiness and must prepare look 5's own shapes.
 	var switching := ModelLOD.new()
 	switching.configure(view)
-	var walker := [{"kind": "person", "look": 5}]
-	PersonLookAssign.set_variant("G")
+	PersonLookAssign.set_variant("C")
+	var reference_pose := [{"kind": "person", "look": PersonLookAssign.display_look(5)}]
 	for i in 20:
-		if switching.pending_person_shapes(walker, false) == 0: break
-		switching.prepare_person_shapes(walker, false, 100000)
-	var g_ready := switching.person_shapes_ready(5, false) and not switching.shapes.has([5, 1, false]) and switching.shapes.has([0, 1, false])
+		if switching.pending_person_shapes(reference_pose, false) == 0: break
+		switching.prepare_person_shapes(reference_pose, false, 100000)
+	var c_zero: Mesh = switching.mesh("person", colour, 0, 0).mesh
+	check.call(switching.person_shapes_ready(0, false) and c_zero.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] == view.model_lod.mesh("person", colour, 0, 0).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX],
+		"C draws the same look 0 mesh as production D")
 	PersonLookAssign.reset_variant()
-	var d_stale := switching.person_shapes_ready(5, false)
+	var catalogue_pose := [{"kind": "person", "look": 5}]
 	for i in 20:
-		if switching.pending_person_shapes(walker, false) == 0: break
-		switching.prepare_person_shapes(walker, false, 100000)
-	check.call(g_ready and not d_stale and switching.person_shapes_ready(5, false) and switching.shapes.has([5, 1, false]) and switching.shapes.has([5, 2, false]),
-		"After G -> D on one cache, look 5 waits for and gets its own LOD 1/2 shapes (G ready %s, stale after switch %s)" % [g_ready, d_stale])
+		if switching.pending_person_shapes(catalogue_pose, false) == 0: break
+		switching.prepare_person_shapes(catalogue_pose, false, 100000)
+	var d_five: Mesh = switching.mesh("person", colour, 0, 5).mesh
+	check.call(switching.person_shapes_ready(5, false) and not switching.person_shapes_ready(0, false) and d_five != c_zero
+		and d_five.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] != c_zero.surface_get_arrays(0)[Mesh.ARRAY_VERTEX],
+		"After C -> D one cache prepares the real look 5 instead of the reference shape")
 	check.call(JSON.stringify(Main.WorldStore.capture(world)) == saved_before and PersonLookAssign.variant() == "D", "No variant changes the saved world or the stored looks")
 
 
@@ -849,14 +797,22 @@ static func _2d_cache_checks(check: Callable) -> void:
 	var other_drawn := _look_arrays(other, 7, false, xf)
 	check.call(other_cached == other_drawn and other_cached[1] != first_cached[1] and other_cached[0] == first_cached[0],
 		"A second colour of one look is cached separately and matches its own drawing")
+	var first_again := _look_arrays(tint, 7, true, xf)
+	check.call(first_again == first_cached and first_again != other_cached, "After another colour is cached, the first colour keeps its own drawing")
 	# Rounding noise below 8 bits shares the entry instead of filling the cache.
 	var entries := CharacterArt._look_triangles.size()
 	_look_arrays(Color(other.r + 0.0004, other.g, other.b), 7, true, xf)
 	check.call(CharacterArt._look_triangles.size() == entries, "A colour differing only below 8 bits reuses the cached look")
-	for i in CharacterArt.LOOK_CACHE_LIMIT + 20:
-		CharacterArt.draw_character(BatchCanvas.new(null), "person", Color8(i % 256, (i * 7) % 256, (i * 13) % 256), false, 1 + i % (Looks.count() - 1))
-	check.call(CharacterArt._look_triangles.size() <= CharacterArt.LOOK_CACHE_LIMIT,
-		"The 2D look cache stays within its limit (%d)" % CharacterArt._look_triangles.size())
+	# The cache is bounded: the entry past the limit clears it and only the new
+	# drawing remains, so no stale colour or look can be replayed.
+	var counter := 0x400000
+	while CharacterArt._look_triangles.size() < CharacterArt.LOOK_CACHE_LIMIT:
+		CharacterArt.draw_character(BatchCanvas.new(null), "person", Color8(counter & 255, (counter >> 8) & 255, (counter >> 16) & 255), false, 1)
+		counter += 1
+	var at_limit := CharacterArt._look_triangles.size()
+	CharacterArt.draw_character(BatchCanvas.new(null), "person", Color8(counter & 255, (counter >> 8) & 255, (counter >> 16) & 255), false, 1)
+	check.call(at_limit == CharacterArt.LOOK_CACHE_LIMIT and CharacterArt._look_triangles.size() == 1,
+		"The 2D look cache is invalidated as a whole at its limit and keeps only the new entry (%d -> %d)" % [at_limit, CharacterArt._look_triangles.size()])
 	# After the cache started again, a look is recorded anew and still matches its drawing.
 	var refilled := 0
 	for look in range(1, Looks.count()):

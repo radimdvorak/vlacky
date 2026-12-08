@@ -431,6 +431,42 @@ func _culled_figure_checks(toolbar) -> void:
 	await _leave_to_map(toolbar)
 	_check(not _world.christmas_active() and reached and not figure._drawn_christmas, "Undo in 3D reaches the figure and the map shows it without the cap (reached %s, active %s, drawn %s, valid %s)" % [reached, _world.christmas_active(), figure._drawn_christmas, is_instance_valid(figure)])
 	_check(late_skipped and late._drawn_look == 9 and late._drawn_color == Color("7aa35c"), "A figure added in 3D is drawn on the map once it returns (skipped %s, look %d, colour %s)" % [late_skipped, late._drawn_look, late._drawn_color])
+	# Redo the undo while in 3D: the restored state must reach the map once it returns.
+	await _enter_prepared_3d(toolbar)
+	figure.remove_from_group(Main.Cargo.CULLED_FIGURES)
+	_world._redo_last_action()
+	for i in 2: await process_frame
+	var redone := figure.is_in_group(Main.Cargo.CULLED_FIGURES)
+	await _leave_to_map(toolbar)
+	await process_frame
+	_check(redone and _world.christmas_active() and figure._drawn_christmas, "Redo in 3D reaches the figure and the map shows its cap again (reached %s, active %s, drawn %s)" % [redone, _world.christmas_active(), figure._drawn_christmas])
+	# Undo and redo on the map are drawn immediately, without a 3D round trip.
+	_world._undo_last_track()
+	for i in 2: await process_frame
+	var undone_map := not figure._drawn_christmas
+	_world._redo_last_action()
+	for i in 2: await process_frame
+	_check(undone_map and figure._drawn_christmas, "Undo and redo on the map redraw the figure at once (undone %s, redone %s)" % [undone_map, figure._drawn_christmas])
+	# Five 2D/3D cycles: every look, colour and cap changed during 3D is drawn once
+	# the map returns, and the culled figure keeps its previous drawing meanwhile.
+	_world._set_christmas(false)
+	for i in 2: await process_frame
+	_check(not figure._drawn_christmas, "Christmas switched off on the map removes the cap at once")
+	var colours := [Color("3f6f8a"), Color("a45c3c"), Color("6b8e4e"), Color("8e5ea2"), Color("2f7f8f")]
+	var wanted_looks := [1, 4, 7, 10, 13]
+	for cycle in 5:
+		await _enter_prepared_3d(toolbar)
+		figure.remove_from_group(Main.Cargo.CULLED_FIGURES)
+		figure.look = wanted_looks[cycle]
+		figure.person_color = colours[cycle]
+		if cycle % 2 == 1: _world._set_christmas(not _world.christmas_active())
+		figure.queue_redraw()
+		for i in 2: await process_frame
+		var skipped: bool = figure.is_in_group(Main.Cargo.CULLED_FIGURES) and figure._drawn_look != wanted_looks[cycle]
+		await _leave_to_map(toolbar)
+		await process_frame
+		_check(skipped and figure._drawn_look == wanted_looks[cycle] and figure._drawn_color == colours[cycle] and figure._drawn_christmas == _world.christmas_active(),
+			"2D/3D cycle %d draws the look, colour and cap changed during 3D (skipped %s, look %d/%d, colour %s, cap %s/%s)" % [cycle + 1, skipped, figure._drawn_look, wanted_looks[cycle], figure._drawn_color, figure._drawn_christmas, _world.christmas_active()])
 	_world.record_object_history = recording
 	_world._set_christmas(false)
 	_world.set_calendar_month(month)

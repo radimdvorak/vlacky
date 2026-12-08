@@ -472,7 +472,7 @@ func _draw() -> void:
 			xf.origin += Vector2(0, -absf(sin(reaction * TAU * 2)) * 18)
 		if xf != Transform2D.IDENTITY: canvas.draw_set_transform(xf.origin, xf.get_rotation())
 		var christmas := _christmas_shown()
-		CharacterArt.draw_character(canvas, character_kind, person_color, christmas, PersonLookAssign.portrait_look(look))
+		CharacterArt.draw_character(canvas, character_kind, person_color, christmas, PersonLookAssign.display_look(look))
 		canvas.finish()
 		Probe.end()
 		_drawn_look = look

@@ -8,33 +8,18 @@ extends RefCounted
 ## Old records without `look` get a stable index from `migrate_look_v1`, a pure
 ## function of the saved record and its index in the saved cargo array.
 ## `reference_only` is presentation-only for A/B captures: every person is shown
-## as look 0 in 2D and 3D while the stored look stays untouched.
-##
-## `character_variant` is the Character Art III performance diagnostic (display
-## only, never saved). The game never reads it from the command line: only the
-## benchmark and the 3D experiment call `apply_cli`, the Android benchmark reads
-## its request JSON. Production is always D.
-##   C   every person drawn as look 0 (alias: `reference_only`, `--character-reference`)
-##   D   the 18 look catalogue (production)
-##   E<n> C, but each colour x LOD template split into n separate ArrayMeshes with
-##       the same data; EP gives every person its own buffers
-##   F   D with the engine-added tangent removed from the vertex buffer
-##   G   D with LOD 1/2 shared by silhouette groups (LOD 0 unchanged)
-##   GA  D with LOD 1/2 of every look replaced by look 0 (upper bound of sharing)
-##   L<k> D, but every person in LOD 0 uses the shape of look k (0..17); LOD 1/2
-##       keep their own look. Measures the cost of one look's LOD 0 geometry.
-##   D0  D in 3D, but the 2D portrait of every person is look 0 (the 2D figures are
-##       still redrawn while the 3D view is shown).
+## as look 0 in 2D and 3D while the stored look stays untouched. It is the only
+## remaining Character Art III display switch; production draws the catalogue (D).
+## The benchmark and the 3D experiment select C with `--character-reference` or
+## `--character-variant=C`, the Android benchmark reads its request JSON; the game
+## itself never reads the command line. The removed diagnostic variants (E<n>, EP,
+## F, G, GA, L<k>, D0) are reproducible from revision f460d25.
 
 const Looks := preload("res://scripts/person_looks.gd")
 
 ## Set by `apply_cli` (`--character-reference`) or by a capture tool; never saved.
 static var reference_only := false
-## Diagnostic display variant; "D" is production.
-static var character_variant := "D"
-## E: separate buffers per template (0 = shared as in C, -1 = one set per person).
-static var variant_buckets := 0
-## Increases on every variant change so caches can drop meshes of another variant.
+## Increases when the C/D display mode changes so caches can drop person meshes.
 static var variant_serial := 0
 
 
@@ -43,45 +28,20 @@ static func display_look(index: int) -> int:
 	return 0 if reference_only else Looks.normalize(index)
 
 
-## The look of a 2D portrait: like `display_look`, but D0 draws look 0 in 2D only.
-static func portrait_look(index: int) -> int:
-	return 0 if character_variant == "D0" else display_look(index)
-
-
-## The effective variant: `reference_only` is an alias for C.
+## The effective presentation mode: C (reference, every person look 0) or D (catalogue).
 static func variant() -> String:
-	return "C" if reference_only and character_variant == "D" else character_variant
+	return "C" if reference_only else "D"
 
 
-## The variant family letter: C, D, E, F or G.
-static func variant_family() -> String:
-	var name := variant()
-	return name.substr(0, 1)
-
-
-## Parses a variant name; returns an empty name when it is not known.
-static func parse_variant(text: String) -> Dictionary:
-	var name := text.strip_edges().to_upper()
-	if name in ["C", "D", "D0", "F", "G", "GA"]: return {"name": name, "buckets": 0}
-	if name == "EP": return {"name": name, "buckets": -1}
-	if name.begins_with("L") and name.length() > 1 and name.substr(1).is_valid_int():
-		var look := name.substr(1).to_int()
-		if look >= 0 and look < Looks.count(): return {"name": "L%d" % look, "buckets": 0}
-	if name.begins_with("E") and name.length() > 1 and name.substr(1).is_valid_int():
-		var count := name.substr(1).to_int()
-		if count >= 1 and count <= 256: return {"name": "E%d" % count, "buckets": count}
-	return {"name": "", "buckets": 0}
-
-
-## Applies a diagnostic variant; C and E draw look 0 like the reference.
+## Applies a presentation mode; only C and D remain, "reference" is an alias for C.
+## Returns false for a removed or unknown name and keeps the current mode.
 static func set_variant(text: String) -> bool:
-	var parsed := parse_variant(text)
-	if parsed.name == "": return false
-	var reference: bool = parsed.name == "C" or parsed.name.begins_with("E")
-	# Applying the same variant twice (benchmark and experiment) keeps the caches.
-	if parsed.name == character_variant and int(parsed.buckets) == variant_buckets and reference == reference_only: return true
-	character_variant = parsed.name
-	variant_buckets = int(parsed.buckets)
+	var name := text.strip_edges().to_upper()
+	if name == "REFERENCE": name = "C"
+	if name not in ["C", "D"]: return false
+	var reference := name == "C"
+	# Applying the same mode twice (benchmark and experiment) keeps the caches.
+	if reference == reference_only: return true
 	reference_only = reference
 	variant_serial += 1
 	return true
@@ -89,26 +49,29 @@ static func set_variant(text: String) -> bool:
 
 ## Back to production D (tests and tools restore it after a capture).
 static func reset_variant() -> void:
-	if character_variant == "D" and variant_buckets == 0 and not reference_only: return
-	character_variant = "D"
-	variant_buckets = 0
+	if not reference_only: return
 	reference_only = false
 	variant_serial += 1
 
 
 ## Benchmark and 3D experiment arguments only; the game itself never calls this.
-## Returns false when `--character-variant=` names an unknown variant.
+## Returns false when `--character-variant=` names a removed or unknown variant.
 static func apply_cli(arguments: PackedStringArray) -> bool:
-	# Validate every argument first: a bad value leaves the current variant untouched.
+	# Validate every argument first: a bad value leaves the current mode untouched.
 	var requested: Array = []
 	for argument in arguments:
 		if argument.begins_with("--character-variant="):
 			var value := argument.trim_prefix("--character-variant=")
-			if parse_variant(value).name == "": return false
+			if not _known_variant(value): return false
 			requested.append(value)
 	if "--character-reference" in arguments: set_variant("C")
 	for value in requested: set_variant(value)
 	return true
+
+
+static func _known_variant(text: String) -> bool:
+	var name := text.strip_edges().to_upper()
+	return name in ["C", "D", "REFERENCE"]
 
 
 ## The next catalogue look for a newly created figure; advances the world counter.

@@ -18,9 +18,9 @@ param(
     [switch]$ReferencePeople,
     # A/B people: only the views where people are visible plus the crowd view.
     [switch]$PeopleOnly,
-    # Character Art III performance diagnostic, display only: C, D (production),
-    # E<n> / EP (C with n or per-person separate buffers), F (no tangent), G, GA.
-    [ValidatePattern('^$|^(C|D|D0|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])|L([0-9]|1[0-7]))$')][string]$CharacterVariant = '',
+    # A/B display mode, display only: C (reference, every person look 0) or D (production).
+    # The removed diagnostic variants are reproducible from revision f460d25.
+    [ValidatePattern('^(?i)(C|D|REFERENCE)?$')][string]$CharacterVariant = '',
     # People-only subset of views, e.g. crowd (map, near, cab, driver, crowd).
     [ValidateSet('map','near','cab','driver','crowd','crowd_2d')][string[]]$PeopleViews = @(),
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
@@ -54,7 +54,7 @@ if ($Test -and $WorldFile) { throw 'Regresní test používá vlastní demo; -Wo
 if ($CpuCost -and -not $Benchmark) { throw '-CpuCost je součástí benchmarku; přidejte -Benchmark (jinak ho scéna ignoruje).' }
 if ($PeopleViews.Count -and -not $PeopleOnly) { throw '-PeopleViews vybírá pohledy z -PeopleOnly; přidejte -PeopleOnly.' }
 if ($PeopleOnly -and -not $Benchmark) { throw '-PeopleOnly je součástí benchmarku; přidejte -Benchmark.' }
-if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -ne 'C') { throw '-ReferencePeople je alias varianty C; nekombinujte ho s jinou -CharacterVariant.' }
+if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople je alias varianty C; nekombinujte ho s variantou D.' }
 if ($CpuCost -and $FixedStep) { throw '-CpuCost měří skutečný čas a nelze ho kombinovat s -FixedStep.' }
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-3d-pc-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $directory | Out-Null

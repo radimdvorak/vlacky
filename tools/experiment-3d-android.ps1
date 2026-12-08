@@ -17,9 +17,9 @@ param(
     # A/B people: measure only the views where people are visible plus the crowd
     # view (parking, depot and fog hide them); the request carries it.
     [switch]$PeopleOnly,
-    # Character Art III performance diagnostic (display only, same APK): C, D
-    # (production), E<n> / EP, F, G, GA. The request JSON carries it.
-    [ValidatePattern('^$|^(C|D|D0|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])|L([0-9]|1[0-7]))$')][string]$CharacterVariant = '',
+    # A/B display mode, display only: C (reference, every person look 0) or D (production).
+    # The removed diagnostic variants are reproducible from revision f460d25. The request JSON carries it.
+    [ValidatePattern('^(?i)(C|D|REFERENCE)?$')][string]$CharacterVariant = '',
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
     # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, O1+O2.
@@ -38,7 +38,7 @@ $Profile = @($Profile | ForEach-Object { $_.ToLowerInvariant() })
 # The pattern ignores case; the request and the variant check use upper case.
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
 if (-not $KeepInstalled) { throw '3D tablet measurements require -KeepInstalled (Family Link policy).' }
-if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -ne 'C') { throw '-ReferencePeople is an alias of variant C; do not combine it with another -CharacterVariant.' }
+if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople is an alias of variant C; do not combine it with variant D.' }
 if ($PeopleViews.Count -and -not $PeopleOnly) { throw '-PeopleViews selects views of -PeopleOnly; add -PeopleOnly.' }
 if ($ReuseInstalled -and -not $Apk) { throw '-ReuseInstalled requires the exact previously installed -Apk.' }
 if ($LongRun -and $FixedStep) { throw "Choose real-time long run or fixed-step diagnostics." }
@@ -283,7 +283,7 @@ try {
         $prep = @($lines | Where-Object { $_ -match 'BENCH_3D_PREP \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_PREP ', '') | ConvertFrom-Json })
         # Character Art III performance: person buffers, P50 and LOD switches per view.
         $mesh = @($lines | Where-Object { $_ -match 'BENCH_3D_MESH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_MESH ', '') | ConvertFrom-Json })
-        $expectedVariant = if ($CharacterVariant) { $CharacterVariant } elseif ($ReferencePeople) { 'C' } else { 'D' }
+        $expectedVariant = if ($CharacterVariant) { if ($CharacterVariant -eq 'REFERENCE') { 'C' } else { $CharacterVariant } } elseif ($ReferencePeople) { 'C' } else { 'D' }
         if ($PeopleOnly -and (-not $mesh.Count -or @($mesh | Where-Object { $_.variant -ne $expectedVariant }).Count)) { throw "The benchmark did not run character variant $expectedVariant`: $directory" }
         if ($PeopleOnly -and @($mesh | Where-Object { [Math]::Abs([double]$_.render_scale - $RenderScale) -gt 0.001 }).Count) { throw "The benchmark did not render at scale $RenderScale`: $directory" }
         $expectedFixes = if ($PerfFixes) { $PerfFixes.ToUpperInvariant() } else { 'O1+O2' }

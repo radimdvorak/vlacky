@@ -11,9 +11,9 @@ func run() -> void:
 	var requested_profiles: Array[String] = []
 	var fixed_step := false
 	var arguments := OS.get_cmdline_user_args()
-	# Character Art III diagnostic variant (display only; C, D, E<n>, EP, F, G, GA).
+	# Character Art III A/B display mode (display only; C reference, D production).
 	if not PersonLookAssign.apply_cli(arguments):
-		push_error("Unknown --character-variant; use C, D, E<n>, EP, F, G or GA")
+		push_error("Unknown --character-variant; use C or D")
 		comparison.free()
 		quit(1)
 		return

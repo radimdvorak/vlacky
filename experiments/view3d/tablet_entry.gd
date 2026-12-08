@@ -417,8 +417,8 @@ func _maybe_run_request() -> void:
 	var requested_fixture: String = str(parsed.get("fixture", ""))
 	var action: String = str(parsed.get("action", ""))
 	# A/B of the character catalogue in the same APK: C draws every person as look 0.
-	# `reference` stays an alias for C; `character_variant` selects any diagnostic
-	# variant (C, D, E<n>, EP, F, G, GA) in the same APK. Default is production D.
+	# `reference` stays an alias for C; `character_variant` accepts C or D only
+	# (the removed diagnostics are reproducible from f460d25). Default is production D.
 	PersonLookAssign.reset_variant()
 	PerfFixes.reset()
 	if parsed.has("perf_fixes") and not PerfFixes.apply(str(parsed.perf_fixes)):

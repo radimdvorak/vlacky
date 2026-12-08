@@ -1,8 +1,9 @@
 ﻿[CmdletBinding()]
 param(
     [string]$Godot = $env:GODOT_CONSOLE,
-    # Character Art III performance variants (display only): C, D, E<n>, EP, F, G, GA.
-    [string[]]$Variants = @('C','D','E6','E16','EP','F','G','GA'),
+    # Character Art III A/B display modes (display only): C (reference) and D (production).
+    # The removed diagnostic variants are reproducible from revision f460d25.
+    [string[]]$Variants = @('C','D'),
     [ValidateSet('regular','stress')][string[]]$Fixtures = @('regular','stress'),
     [ValidateRange(1,10)][int]$Repeats = 3,
     # Continue an interrupted series: the alternating order follows the repeat number.
