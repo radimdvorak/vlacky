@@ -10,6 +10,7 @@ const Scenery := preload("res://scripts/view3d/scenery.gd")
 const RailsideBlockers := preload("res://scripts/railside_blockers.gd")
 const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 
 var _world: Main
 var _failures := 0
@@ -339,6 +340,7 @@ func _run() -> void:
 	_check(_world._camera.position == Vector2(-60, 25) and _world._camera.zoom == Vector2.ONE * 1.2, "Map view returns to the same 2D camera")
 	var after := Main.WorldStore.capture(_world)
 	_check(after.tracks == before.tracks and after.roads == before.roads, "Switching views never edits the railway")
+	await _culled_figure_checks(toolbar)
 	await _crossing_gate_checks()
 	await preload("res://tests/character_lod_checks.gd").run(self, _check)
 	await preload("res://tests/bus_terminal_view_checks.gd").run(self)
@@ -365,6 +367,38 @@ func _finish() -> void:
 	await create_timer(0.1).timeout
 	print("Views: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)
+
+
+## The 2D world keeps simulating in 3D but is culled: figures skip their costly
+## 2D drawing there and draw their current look and colour once the map returns.
+func _culled_figure_checks(toolbar) -> void:
+	var figure := Main.Cargo.new()
+	figure.character_kind = "person"
+	figure.person_color = Color("cf825b")
+	figure.look = 2
+	_world._cargo_layer.add_child(figure)
+	figure.position = Vector2(-60, 25)
+	_world._cargo.append(figure)
+	for i in 2: await process_frame
+	_check(figure._drawn_look == 2 and figure._drawn_color == Color("cf825b"), "A figure is drawn in the 2D map")
+	toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	Probe.reset()
+	Probe.enabled = true
+	figure.look = 6
+	figure.person_color = Color("3f6f8a")
+	figure.wave()
+	for i in 4: await process_frame
+	var calls: int = Probe.snapshot().probes.get("cargo.draw_character", {}).get("calls", 0)
+	_check(_world.in_3d() and calls == 0 and figure._drawn_look == 2 and figure.is_in_group(Main.Cargo.CULLED_FIGURES), "In 3D no 2D figure is drawn, even after a look change or a wave")
+	toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
+	await process_frame
+	calls = Probe.snapshot().probes.get("cargo.draw_character", {}).get("calls", 0)
+	Probe.enabled = false
+	_check(calls >= 1 and figure._drawn_look == 6 and figure._drawn_color == Color("3f6f8a") and not figure.is_in_group(Main.Cargo.CULLED_FIGURES), "Back in 2D the figure draws its current look and colour at once")
+	_world._cargo.erase(figure)
+	figure.queue_free()
+	await process_frame
 
 
 func _crossing_gate_checks() -> void:

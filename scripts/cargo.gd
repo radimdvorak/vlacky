@@ -8,6 +8,11 @@ const Looks := preload("res://scripts/person_looks.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
+## Figures whose 2D drawing was skipped while the window culled the 2D world (3D view);
+## the view calls `redraw_after_cull` on them when the map is shown again.
+const CULLED_FIGURES := "cargo_culled_figures"
+## Benchmark A/B only (`perf_fixes` without O1): draw figures even while culled.
+static var skip_culled_figures := true
 const HouseArt := preload("res://scripts/house_art.gd")
 const StationFlags := preload("res://scripts/station_flags.gd")
 const WishArt := preload("res://scripts/wish_art.gd")
@@ -146,6 +151,9 @@ var _walk_phase_start := 0.0
 var _walk_phase_step := 0.0
 var _walk_generation := 0
 var _last_bob := 0.0
+## Look and colour of the last drawn figure (tests check that 3D never left it stale).
+var _drawn_look := -1
+var _drawn_color := Color(0, 0, 0, 0)
 var _last_drawn_bob := 0.0
 var _walk_stop_bob := 0.0
 var _walk_stop_tween: Tween
@@ -185,6 +193,12 @@ func hop() -> bool:
 	set_process(true)
 	if character_kind == "rabbit": react_to_horn(global_position)
 	return true
+
+
+## One up-to-date redraw of a figure whose drawing was skipped in 3D.
+func redraw_after_cull() -> void:
+	remove_from_group(CULLED_FIGURES)
+	queue_redraw()
 
 
 ## The figure waves at a train coming by (quietly, a little bounce and sway).
@@ -443,6 +457,11 @@ func saved_position() -> Vector2:
 
 func _draw() -> void:
 	if not character_kind.is_empty():
+		# In 3D the 2D world keeps simulating (walking, waving, reacting all queue a
+		# redraw) but the window culls its drawing: skip the figure until it is shown.
+		if skip_culled_figures and get_viewport().canvas_cull_mask & visibility_layer == 0:
+			add_to_group(CULLED_FIGURES)
+			return
 		Probe.begin("cargo.draw_character")
 		var canvas := BatchCanvas.new(self)
 		var xf := react_transform()
@@ -454,6 +473,8 @@ func _draw() -> void:
 		CharacterArt.draw_character(canvas, character_kind, person_color, _christmas_shown(), PersonLookAssign.portrait_look(look))
 		canvas.finish()
 		Probe.end()
+		_drawn_look = look
+		_drawn_color = person_color
 		if not wish.is_empty() and not _lifted: _draw_wish()
 		return
 	var shadow := Vector2(3, 7) if _lifted else Vector2(2, 3)
