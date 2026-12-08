@@ -31,6 +31,9 @@ var people_diagnostic := false
 ## Optional subset of the people-only views (request `people_views`, PC
 ## `--people-views=`), e.g. only "crowd" for the quick mobile variant set.
 var people_views: PackedStringArray = []
+## Diagnostic 3D render scale (request `render_scale`, PC `--render-scale=`); 1 = full
+## resolution. Separates fill and overdraw cost from per-vertex cost.
+var render_scale := 1.0
 var measure_seconds := 8.0
 var _pre_draw_usec := 0
 ## Longest frame of the last spawn, when the 3D world and its people are built;
@@ -275,6 +278,8 @@ func run() -> Dictionary:
 
 
 func _run_inner() -> Dictionary:
+	root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	root.scaling_3d_scale = render_scale
 	var gameplay_cases := profile_label.begins_with("gameplay")
 	var boat_cases := profile_label == "gameplay_boats"
 	var hitch_cases := profile_label == "gameplay_hitch"
@@ -1308,7 +1313,7 @@ func _run_inner() -> Dictionary:
 			# and Android alike (one short log line; the samples stay on PC only).
 			var census := _person_mesh_stats(experiment.view)
 			var model_lod = experiment.view.model_lod
-			var line := {"mode": case[0], "variant": PersonLookAssign.variant(), "p50_ms": times[times.size() / 2],
+			var line := {"mode": case[0], "variant": PersonLookAssign.variant(), "render_scale": root.scaling_3d_scale, "p50_ms": times[times.size() / 2],
 				"lod_changes": model_lod.changes - lod_changes_start, "people": census.people, "people_by_lod": census.people_by_lod,
 				"unique_meshes": census.unique_meshes, "unique_by_lod": census.unique_by_lod, "unique_buffers": census.unique_buffers,
 				"unique_bytes": census.unique_total_bytes, "instance_bytes": census.instance_total_bytes,
@@ -1716,7 +1721,7 @@ func _run_inner() -> Dictionary:
 		await dispose(experiment)
 	SmokeVariants.set_current("B")
 	SmokeVariants.all_seasons = false
-	return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "character_variant": PersonLookAssign.variant(), "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+	return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "character_variant": PersonLookAssign.variant(), "render_scale": render_scale, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 
 
 ## The probe report in several short log lines (Android cuts a line at 1024

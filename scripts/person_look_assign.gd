@@ -21,6 +21,8 @@ extends RefCounted
 ##   F   D with the engine-added tangent removed from the vertex buffer
 ##   G   D with LOD 1/2 shared by silhouette groups (LOD 0 unchanged)
 ##   GA  D with LOD 1/2 of every look replaced by look 0 (upper bound of sharing)
+##   L<k> D, but every person in LOD 0 uses the shape of look k (0..17); LOD 1/2
+##       keep their own look. Measures the cost of one look's LOD 0 geometry.
 
 const Looks := preload("res://scripts/person_looks.gd")
 
@@ -55,6 +57,9 @@ static func parse_variant(text: String) -> Dictionary:
 	var name := text.strip_edges().to_upper()
 	if name in ["C", "D", "F", "G", "GA"]: return {"name": name, "buckets": 0}
 	if name == "EP": return {"name": name, "buckets": -1}
+	if name.begins_with("L") and name.length() > 1 and name.substr(1).is_valid_int():
+		var look := name.substr(1).to_int()
+		if look >= 0 and look < Looks.count(): return {"name": "L%d" % look, "buckets": 0}
 	if name.begins_with("E") and name.length() > 1 and name.substr(1).is_valid_int():
 		var count := name.substr(1).to_int()
 		if count >= 1 and count <= 256: return {"name": "E%d" % count, "buckets": count}

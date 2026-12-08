@@ -250,8 +250,9 @@ func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1, buck
 ## The look whose shape a person uses at `lod`. Production (and C/E/F) keep the
 ## look; G shares LOD 1/2 inside a silhouette group, GA uses look 0 for them.
 static func _shape_look(look: int, lod: int) -> int:
-	if lod == 0: return look
 	var name := PersonLookAssign.variant()
+	if lod == 0:
+		return name.substr(1).to_int() if name.begins_with("L") else look
 	if name == "G": return SILHOUETTE_GROUP[look] if look < SILHOUETTE_GROUP.size() else look
 	if name == "GA": return 0
 	return look

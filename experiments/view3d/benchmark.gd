@@ -120,6 +120,7 @@ func run() -> void:
 				comparison.live_boat_cases = true
 				comparison.live_boat_views = arg != "--gameplay-boat-live"
 				comparison.measure_seconds = 4.0 if arg == "--gameplay-boat-view" else 12.0
+		if arg.begins_with("--render-scale="): comparison.render_scale = clampf(float(arg.trim_prefix("--render-scale=")), 0.25, 1.0)
 		if arg.begins_with("--people-views="): comparison.people_views = PackedStringArray(arg.trim_prefix("--people-views=").split(",", false))
 		if arg.begins_with("--seconds="): comparison.measure_seconds = float(arg.trim_prefix("--seconds="))
 		if arg.begins_with("--fixed-factor="): comparison.fixed_render_factor = float(arg.trim_prefix("--fixed-factor="))

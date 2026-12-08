@@ -11,6 +11,7 @@ param(
     # Quick: crowd view only, regular and stress, each variant once per repeat in an
     # alternating order. Full: every people view; pass the variants as e.g. C,G,G,C.
     [ValidateSet('Quick','Full')][string]$Set = 'Quick',
+    # A variant may carry a diagnostic render scale, e.g. D@0.5 (fill versus vertex cost).
     [string[]]$Variants = @(),
     [ValidateSet('regular','stress')][string[]]$Fixtures = @('regular','stress'),
     [ValidateRange(1,5)][int]$Repeats = 1,
@@ -27,7 +28,7 @@ if (-not $KeepInstalled) { throw 'Mobile measurements require -KeepInstalled (Fa
 $Apk = (Resolve-Path -LiteralPath $Apk -ErrorAction Stop).Path
 if (-not $Variants.Count) { $Variants = if ($Set -eq 'Quick') { @('C','D','E6','EP','F','G','GA') } else { @('C','G','G','C') } }
 foreach ($variant in $Variants) {
-    if ($variant -notmatch '^(?i)(C|D|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6]))$') { throw "Unknown character variant: $variant" }
+    if ($variant -notmatch '^(?i)(C|D|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])|L([0-9]|1[0-7]))(@(0\.[0-9]+|1(\.0+)?))?$') { throw "Unknown character variant: $variant" }
 }
 $root = if ($LogRoot) { $LogRoot } else { Join-Path ([IO.Path]::GetTempPath()) 'vlacky-cha3-perf' }
 New-Item -ItemType Directory -Force -Path $root | Out-Null
@@ -43,7 +44,9 @@ for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
     if ($Set -eq 'Quick' -and $repeat % 2 -eq 1) { [array]::Reverse($order) }
     foreach ($fixture in $Fixtures) {
         foreach ($variant in $order) {
-            $arguments = @{ Device = $Device; Apk = $Apk; KeepInstalled = $true; Fixture = $fixture; Profile = @('gameplay'); PeopleOnly = $true; CharacterVariant = $variant }
+            $name, $scaleText = $variant -split '@', 2
+            $arguments = @{ Device = $Device; Apk = $Apk; KeepInstalled = $true; Fixture = $fixture; Profile = @('gameplay'); PeopleOnly = $true; CharacterVariant = $name.ToUpperInvariant() }
+            if ($scaleText) { $arguments.RenderScale = [double]::Parse($scaleText, [Globalization.CultureInfo]::InvariantCulture) }
             if ($Godot) { $arguments.Godot = $Godot }
             if ($Set -eq 'Quick') { $arguments.PeopleViews = @('crowd') }
             # Only the first run may update the installed benchmark (adb install -r keeps its data).
@@ -67,7 +70,7 @@ for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
                 throw "Run without results ($variant $fixture): $text"
             }
             # Keep each run's logs together with the summary.
-            $runFolder = Join-Path $root ('{0}-{1}-{2}-{3}' -f ($runs.Count + 1).ToString('00'), $fixture, $variant.ToUpperInvariant(), (Split-Path -Leaf $match.Groups[1].Value))
+            $runFolder = Join-Path $root ('{0}-{1}-{2}-{3}' -f ($runs.Count + 1).ToString('00'), $fixture, ($variant.ToUpperInvariant() -replace '@', 's'), (Split-Path -Leaf $match.Groups[1].Value))
             Move-Item -LiteralPath $match.Groups[1].Value -Destination $runFolder
             $results = Get-Content -LiteralPath (Join-Path $runFolder 'results.json') -Raw -Encoding UTF8 | ConvertFrom-Json
             $views = @()

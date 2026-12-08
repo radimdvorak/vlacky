@@ -587,6 +587,14 @@ static func _variant_checks(view, world, check: Callable) -> void:
 	PersonLookAssign.set_variant("GA")
 	check.call(lod.mesh("person", colour, 2, 9).mesh == lod.mesh("person", colour, 2, 0).mesh and lod.mesh("person", colour, 0, 9).mesh != lod.mesh("person", colour, 0, 0).mesh,
 		"GA uses look 0 only for the distant LODs")
+	# L<k>: every person in LOD 0 takes the shape of look k, distant LODs stay per look.
+	check.call(PersonLookAssign.parse_variant("l17").name == "L17" and PersonLookAssign.parse_variant("L18").name == "" and PersonLookAssign.parse_variant("L").name == "",
+		"L<k> accepts only catalogue looks")
+	PersonLookAssign.set_variant("L12")
+	check.call(lod.mesh("person", colour, 0, 3).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] == lod.mesh("person", colour, 0, 12).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		and lod.mesh("person", colour, 2, 5).mesh.surface_get_arrays(0) == d_meshes[2].surface_get_arrays(0)
+		and lod.mesh("person", colour, 1, 3).mesh != lod.mesh("person", colour, 1, 12).mesh
+		and not PersonLookAssign.reference_only, "L12 draws look 12 in LOD 0 for everyone and keeps LOD 1/2 per look")
 	PersonLookAssign.reset_variant()
 	check.call(lod.mesh("person", colour, 2, 5).mesh.surface_get_arrays(0) == d_meshes[2].surface_get_arrays(0) and lod.mesh("person", colour, 2, 5).mesh != lod.mesh("person", colour, 2, 3).mesh,
 		"Back to D, the distant LODs are per look again")

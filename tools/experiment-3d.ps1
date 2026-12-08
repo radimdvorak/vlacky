@@ -20,9 +20,11 @@ param(
     [switch]$PeopleOnly,
     # Character Art III performance diagnostic, display only: C, D (production),
     # E<n> / EP (C with n or per-person separate buffers), F (no tangent), G, GA.
-    [ValidatePattern('^(C|D|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6]))$')][string]$CharacterVariant = '',
+    [ValidatePattern('^(C|D|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])|L([0-9]|1[0-7]))$')][string]$CharacterVariant = '',
     # People-only subset of views, e.g. crowd (map, near, cab, driver, crowd).
-    [ValidateSet('map','near','cab','driver','crowd')][string[]]$PeopleViews = @()
+    [ValidateSet('map','near','cab','driver','crowd')][string[]]$PeopleViews = @(),
+    # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
+    [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -83,6 +85,7 @@ if ($Uncapped) { $userArguments += "--uncapped" }
 if ($ReferencePeople) { $userArguments += "--character-reference" }
 if ($CharacterVariant) { $userArguments += ('"--character-variant={0}"' -f $CharacterVariant) }
 if ($PeopleViews.Count) { $userArguments += ('"--people-views={0}"' -f ($PeopleViews -join ',')) }
+if ($RenderScale -lt 1.0) { $userArguments += ('"--render-scale={0}"' -f $RenderScale.ToString([Globalization.CultureInfo]::InvariantCulture)) }
 if ($PeopleOnly) { $userArguments += "--people-only" }
 if ($Benchmark) { $userArguments += ('"--report={0}"' -f (Join-Path $directory 'pc-frame-comparison.json')) }
 if ($Capture) { $userArguments += ('"--capture={0}"' -f $directory) }
