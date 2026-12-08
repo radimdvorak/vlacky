@@ -162,7 +162,7 @@ Postavy se podle rozhodnutí z CA II vzhledem s ročním obdobím nemění; sní
 
 - `tests/run.ps1 -Suite view`: **1844 kontrol, 0 selhání, 18,4 s**.
 - `tests/run.ps1 -Suite station_placement`: **43 kontrol, 0 selhání, 3,2 s**.
-- `tests/run.ps1 -Profile Full`: **6914 kontrol, 0 selhaných sad, 84,5 s** (`view` v něm 19,4 s).
+- `tests/run.ps1 -Profile Full`: **6914 kontrol, 0 selhaných sad, 83,2 s** (`view` v něm 19,4 s).
 - Golden look 0: stávající test C prošel beze změny čísel. Nové kontroly: rozpočty všech 18 looků ve všech LOD s/bez čepice; jedna plocha a vertex materiál; chodidla na zemi; výška ≤ 0,585 m bez čepice; přesná barva oblečení na hrudi; stabilita výšky a obrysu napříč LOD; sdílení šablon pro stejný look+barvu a odlišnost jiného looku; omezený počet šablon; přepnutí LOD bez stavby nových meshů; `look_for_seed` deterministický a rozložený přes katalog; čepice nahrazuje pokrývku; runtime `look` se dostane do modelu a zůstane mimo save data.
 
 ## Otevřené body a co čeká na schválení
