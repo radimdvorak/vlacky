@@ -506,6 +506,10 @@ $log = "$env:TEMP\vlacky-cha3-perf\g73-fix"   # A7: ...\a7-fix
 # 3) Kombinace ve 3D i 2D proti C bez oprav
 .\tools\character-variants-android.ps1 -Device $dev -Apk $apk -KeepInstalled -ReuseInstalled -Set Quick -QuickViews crowd,crowd_2d `
     -Fixtures stress -Variants C+0,D+O1+O2 -Repeats 2 -LogRoot $log
+# 4) Kompletní sada: všechny 3D pohledy s lidmi (mapa, blízký nadhled, kabina, řidič, dav), stress,
+#    pořadí C,X,X,C; C bez oprav proti produkci. 2D mapu pokrývá krok 2 (crowd_2d není součástí Full).
+.\tools\character-variants-android.ps1 -Device $dev -Apk $apk -KeepInstalled -ReuseInstalled -Set Full `
+    -Fixtures stress -Variants C+0,D+O1+O2,D+O1+O2,C+0 -LogRoot $log
 # A7 navíc, po krocích 1–3 s $dev = 'R9TR30LB53J' (APK už je nainstalované): D0 jako kontrola diagnózy
 .\tools\character-variants-android.ps1 -Device R9TR30LB53J -Apk $apk -KeepInstalled -ReuseInstalled -Set Quick -QuickViews crowd `
     -Fixtures stress -Variants D0+0 -Repeats 2 -LogRoot "$env:TEMP\vlacky-cha3-perf\a7-fix"
