@@ -47,8 +47,14 @@ for ($repeat = $FirstRepeat - 1; $repeat -lt $Repeats; $repeat++) {
             $match = [regex]::Match($text, 'Logy a případné snímky: (.+)')
             if (-not $match.Success) { throw "Run without a log folder ($variant $fixture)" }
             $directory = $match.Groups[1].Value.Trim()
+            # The engine/PS wrapper may add ANSI colour codes; a raw path with an ESC
+            # byte cannot be opened. Strip them like character-variants-android.ps1.
+            $directory = ([regex]::Replace($directory, '\x1B\[[0-9;?]*[ -/]*[@-~]', '')).Trim()
+            if (-not (Test-Path -LiteralPath $directory)) { throw "Run reported a missing log folder ($variant $fixture): $directory" }
             $report = Get-Content -LiteralPath (Join-Path $directory 'pc-frame-comparison.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-            if ($report.character_variant -ne $variant.ToUpperInvariant()) { throw "Variant mismatch: $($report.character_variant) vs $variant" }
+            # `reference` is an alias for C; the report always names the effective C/D mode.
+            $expectedVariant = if ($variant -eq 'REFERENCE') { 'C' } else { $variant.ToUpperInvariant() }
+            if ($report.character_variant -ne $expectedVariant) { throw "Variant mismatch: $($report.character_variant) vs $variant" }
             $prep = @{}
             foreach ($line in (Get-Content -LiteralPath (Join-Path $directory 'run.out') -Encoding UTF8 | Where-Object { $_ -match '^BENCH_3D_PREP \{' })) {
                 $entry = ($line -replace '^BENCH_3D_PREP ', '') | ConvertFrom-Json
