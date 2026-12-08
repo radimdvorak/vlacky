@@ -190,6 +190,22 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	view.sync()
 	check.call(not world._cargo.is_empty() and view.model_lod.person_shape_count() > 0,
 		"Undo after reset rebuilds the people without a stale cache")
+	# Loading a world through WorldStore.restore is a new generation too: the
+	# view drops the previous character nodes and rebuilds them for the new world.
+	var restored_from := Main.WorldStore.capture(world)
+	var before_restore: Array = view.payloads.values().filter(func(node): return node.has_meta("character_kind"))
+	var generation_before: int = world.world_state.generation
+	Main.WorldStore.restore(world, restored_from)
+	check.call(world.world_state.generation == generation_before + 1,
+		"WorldStore.restore increments the world generation (%d -> %d)" % [generation_before, world.world_state.generation])
+	await view.ensure_built(world.world_state, true)
+	view.sync()
+	await view.get_tree().process_frame
+	var stale := before_restore.filter(func(node): return is_instance_valid(node))
+	var current: Array = view.payloads.values()
+	check.call(not before_restore.is_empty() and stale.is_empty() and before_restore.all(func(node): return not current.has(node))
+		and current.any(func(node): return is_instance_valid(node) and node.has_meta("character_kind")),
+		"After a restored generation the old character nodes are gone and new ones are built (old %d, stale %d)" % [before_restore.size(), stale.size()])
 	for player in world.find_children("*", "AudioStreamPlayer", true, false): player.stop()
 	await tree.create_timer(0.05).timeout
 	world.queue_free()
