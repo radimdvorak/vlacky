@@ -643,10 +643,11 @@ func _run_inner() -> Dictionary:
 			# A/B of the character catalogue: the views where people are visible;
 			# parking, depot and fog hide them and only extend the run.
 			cases = [cases[0], cases[3], cases[4], cases[5]]
-		# Character Art III A/B: a full station platform seen from a child's eye
-		# height, so the 18 look catalogue is judged among many figures. The
-		# extra people and the two boat passengers are identical in C and D.
-		cases.append(["crowd", 1, "train", "", {"guard": true, "crowd": 12, "eye": true, "eye_height": 0.5, "distance": 3.2}])
+			# Character Art III A/B: a full station platform seen from a child's eye
+			# height, so the 18 look catalogue is judged among many figures. The
+			# extra people and the two boat passengers are identical in C and D.
+			# Only the people-only set adds it; the plain gameplay profile keeps its views.
+			cases.append(["crowd", 1, "train", "", {"guard": true, "crowd": 12, "eye": true, "eye_height": 0.5, "distance": 3.2}])
 	if hitch_cases:
 		cases = []
 		for variant in ["baseline_1", "opaque_glass", "frozen_lod", "baseline_2"]:
