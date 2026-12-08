@@ -529,12 +529,17 @@ static func _variant_checks(view, world, check: Callable) -> void:
 	check.call(not PersonLookAssign.apply_cli(PackedStringArray(["--character-variant=Q"])), "An unknown CLI variant fails the run")
 	# The game never reads the switch: only the benchmark and the experiment call apply_cli.
 	var callers: Array = []
-	for directory in ["res://scripts", "res://scripts/view3d"]:
+	var scanned := 0
+	var directories := ["res://scripts"]
+	while not directories.is_empty():
+		var directory: String = directories.pop_back()
+		for sub in DirAccess.get_directories_at(directory): directories.append(directory.path_join(sub))
 		for file in DirAccess.get_files_at(directory):
 			if not file.ends_with(".gd") or file == "person_look_assign.gd": continue
+			scanned += 1
 			var text := FileAccess.get_file_as_string(directory.path_join(file))
-			if "apply_cli(" in text or "set_variant(" in text or "character_variant =" in text or "reference_only =" in text: callers.append(file)
-	check.call(callers.is_empty(), "No game script can switch the character variant %s" % str(callers))
+			if "apply_cli(" in text or "set_variant(" in text or "character_variant =" in text or "reference_only =" in text: callers.append(directory.path_join(file))
+	check.call(callers.is_empty() and scanned > 50, "No game script in scripts/ or its subfolders can switch the character variant (%d scanned) %s" % [scanned, str(callers)])
 	var colour := shirt_for_tests()
 	var lod := ModelLOD.new()
 	lod.configure(view)
@@ -602,6 +607,23 @@ static func _variant_checks(view, world, check: Callable) -> void:
 	PersonLookAssign.reset_variant()
 	check.call(lod.mesh("person", colour, 2, 5).mesh.surface_get_arrays(0) == d_meshes[2].surface_get_arrays(0) and lod.mesh("person", colour, 2, 5).mesh != lod.mesh("person", colour, 2, 3).mesh,
 		"Back to D, the distant LODs are per look again")
+	# G marks look 5 ready with the borrowed shape of look 0 at LOD 1/2; on the same
+	# instance D must not trust that readiness and must prepare look 5's own shapes.
+	var switching := ModelLOD.new()
+	switching.configure(view)
+	var walker := [{"kind": "person", "look": 5}]
+	PersonLookAssign.set_variant("G")
+	for i in 20:
+		if switching.pending_person_shapes(walker, false) == 0: break
+		switching.prepare_person_shapes(walker, false, 100000)
+	var g_ready := switching.person_shapes_ready(5, false) and not switching.shapes.has([5, 1, false]) and switching.shapes.has([0, 1, false])
+	PersonLookAssign.reset_variant()
+	var d_stale := switching.person_shapes_ready(5, false)
+	for i in 20:
+		if switching.pending_person_shapes(walker, false) == 0: break
+		switching.prepare_person_shapes(walker, false, 100000)
+	check.call(g_ready and not d_stale and switching.person_shapes_ready(5, false) and switching.shapes.has([5, 1, false]) and switching.shapes.has([5, 2, false]),
+		"After G -> D on one cache, look 5 waits for and gets its own LOD 1/2 shapes (G ready %s, stale after switch %s)" % [g_ready, d_stale])
 	check.call(JSON.stringify(Main.WorldStore.capture(world)) == saved_before and PersonLookAssign.variant() == "D", "No variant changes the saved world or the stored looks")
 
 

@@ -347,8 +347,12 @@ func release_world_cache() -> void:
 
 
 ## Drops the person colour variants (not the shapes); also on a diagnostic variant change.
+## Readiness goes too: G, GA and L<k> mark a look ready when only the shape of the look it
+## borrows exists, which is not the shape the next variant needs. Existing shapes stay, so
+## the next preparation pass only marks them again.
 func _drop_person_templates() -> void:
 	_built_variant_serial = PersonLookAssign.variant_serial
+	_ready_masks = [PackedByteArray(), PackedByteArray()]
 	_bucket_counter = 0
 	_variant_clock = 0
 	_variant_uses.clear()
@@ -379,6 +383,7 @@ func person_shape_count() -> int:
 ## look are ready, so Christmas switching is spread over frames instead of one freeze.
 ## The readiness bitmask keeps the warmed path allocation-free.
 func prepare_person_shapes(poses: Array, christmas: bool, budget_us := 2500) -> void:
+	_sync_variant()
 	var started := Time.get_ticks_usec()
 	for pose in poses:
 		if pose.kind != "person": continue
@@ -403,6 +408,7 @@ func prepare_person_shapes(poses: Array, christmas: bool, budget_us := 2500) -> 
 
 
 func person_shapes_ready(look: int, christmas: bool) -> bool:
+	_sync_variant()
 	return _shape_ready(PersonLooks.normalize(look), christmas)
 
 
