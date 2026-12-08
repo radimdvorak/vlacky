@@ -1,5 +1,6 @@
 extends RefCounted
-## Live-play invariants. Every function returns issue dictionaries and never edits the world.
+## Live-play invariants. Every function returns issue dictionaries and never edits the world; only
+## `_held_by_stopped` lifts the stopped cars off the road for one traffic query and puts them straight back.
 const DEADLOCK_LIMIT := 35.0
 ## A vehicle that stays inside a STALL_RADIUS circle for STALL_LIMIT seconds of active driving is stuck,
 ## even when it keeps resetting its own wait (for example by oscillating in a hairpin).
@@ -20,12 +21,12 @@ const BOARD_REACH := 72.0
 const HOLD_RADIUS := 120.0
 ## A figure farther than this from the origin has left the world (the constructed worlds stay within a few thousand px).
 const OUTSIDE_LIMIT := 50000.0
-## A car whose next manoeuvre passes closer than the turn clearance plus this slack to a stopped car waits for it.
-const PATH_SLACK := 2.0
-## Sampling step along a turn path when looking for a stopped car on it.
-const PATH_STRIDE := 4.0
+## A car stands at the start of its planned turn when it is this close to the place where the traffic starts it.
+const STOP_TOLERANCE := 0.01
+## The step a car standing in a turn tries on its next frame: one frame of acceleration from rest at 60 fps.
 const Station := preload("res://scripts/station.gd")
 const RoadCar := preload("res://scripts/road_car.gd")
+const TURN_PROBE := RoadCar.ACCEL / 3600.0
 
 var _walking := {}  # Figure instance id -> seconds of continuous walking.
 ## Completed-walk bookkeeping: the figures that had a walk goal on the previous tick, and the counts for the report.
@@ -305,7 +306,7 @@ func _boxed_in_isolated_stub(world, car) -> bool:
 
 ## A child can stop a car. A closely spaced queue behind it is expected only if
 ## none of its members can currently pass; an unblocked stall remains a finding.
-## The queue also ends at a car whose next turn sweeps over the stopped car, such as
+## The queue also ends at a car that a stopped car holds in its turn (`_held_by_stopped`), such as
 ## a car turning round at a dead end beside a car stopped in the other lane.
 func _queued_behind_stopped(world, car) -> bool:
 	var current = car
@@ -313,7 +314,7 @@ func _queued_behind_stopped(world, car) -> bool:
 	for i in world._cars.size():
 		if current.edge < 0 or visited.has(current): return false
 		visited[current] = true
-		if _turn_held_by_stopped(world, current): return true
+		if _held_by_stopped(world, current): return true
 		var next = null
 		var distance := INF
 		for other in world._cars:
@@ -327,8 +328,8 @@ func _queued_behind_stopped(world, car) -> bool:
 					next = other
 					distance = turn_gap
 				continue
-			# A child may stop a vehicle halfway through its turn at a dead end.
-			if not other.turn.is_empty() and not other.stopped: continue
+			# A child may stop a vehicle halfway through its turn at a dead end, or hold one in its turn.
+			if not other.turn.is_empty() and not other.stopped and not _held_by_stopped(world, other): continue
 			var gap: float = other.progress - current.progress
 			if gap > 0 and gap < distance:
 				next = other
@@ -342,28 +343,43 @@ func _queued_behind_stopped(world, car) -> bool:
 	return false
 
 
-## True when the turn a car waits to start, or the rest of the turn it is in, passes within the
-## turn clearance of a car that a child has stopped: the car cannot move on until that car drives off.
-## Any other blocker on the path is still judged by the watches.
-func _turn_held_by_stopped(world, car) -> bool:
-	var points = car.turn.get("points") if not car.turn.is_empty() else car.plan.get("points")
-	if not points is PackedVector2Array or points.size() < 2: return false
+## True when a car that a child has stopped is what holds `car` now, judged by the traffic's own tests.
+## Before a turn the car stands where the traffic would start it, owns the node, has no leader, and
+## only `_maneuver_clear` refuses the plan; inside a turn, `clear_pose` refuses its next small step.
+## The same test must pass with the stopped cars lifted off the road (`_detached`), so a stopped car
+## beside the path, or any other blocker on it, excuses nothing.
+func _held_by_stopped(world, car) -> bool:
+	if not is_instance_valid(car) or car.stopped or car.road < 0 or car.edge < 0: return false
 	var stopped: Array = []
 	for other in world._cars:
 		if is_instance_valid(other) and other != car and other.stopped and other.road >= 0: stopped.append(other)
 	if stopped.is_empty(): return false
 	var traffic = world._traffic
-	var curve: Curve2D = RoadCar.curve_from(points)
-	var length: float = curve.get_baked_length()
-	var s: float = clampf(float(car.turn.get("distance", 0.0)), 0.0, length)
-	var own_half: float = car.body_half_length() - 8.0
-	while true:
-		var at: Transform2D = curve.sample_baked_with_rotation(s)
-		for other in stopped:
-			if traffic.capsule_gap(at.origin, at.get_rotation(), other.position, other.rotation, own_half, other.body_half_length() - 8.0) < traffic.TURN_GAP + PATH_SLACK: return true
-		if s >= length: return false
-		s = minf(length, s + PATH_STRIDE)
-	return false
+	var test: Callable
+	if not car.turn.is_empty():
+		if car.turn_curve == null: return false
+		var at: Transform2D = car.turn_curve.sample_baked_with_rotation(minf(car.turn_curve.get_baked_length(), float(car.turn.get("distance", 0.0)) + TURN_PROBE))
+		test = func() -> bool: return traffic.clear_pose(car, at.origin, at.get_rotation(), car.position, car.rotation, false, true)
+	else:
+		if car.plan.is_empty() or not traffic._leader(car).is_empty(): return false
+		var edge: Dictionary = world._roads.network.edges[car.edge]
+		var node: int = edge.to if car.direction > 0 else edge.from
+		if traffic._owners.get(node) != car or traffic._turn_blocked(car) or traffic._entry_reserved(car.plan): return false
+		var stop: float = edge.length - minf(traffic._trim(car.edge, node), maxf(0.0, edge.length - car.progress))
+		if car.plan.has("start_progress"): stop = car.plan.start_progress
+		if car.progress < stop - STOP_TOLERANCE: return false
+		test = func() -> bool: return traffic._maneuver_clear(car, car.plan)
+	if test.call(): return false
+	var saved: Array = []
+	for other in stopped:
+		saved.append([other.road, other.parked_lot])
+		other.road = -1
+		other.parked_lot = null
+	var clear: bool = test.call()
+	for i in stopped.size():
+		stopped[i].road = saved[i][0]
+		stopped[i].parked_lot = saved[i][1]
+	return clear
 
 
 ## Drops the bookkeeping of road cars that have left the world.
