@@ -239,6 +239,7 @@ Stejná kamera, světlo a barvy; „před“ = C na `069f50c`, „po“ = C po d
 - `character-art-ii/final-nolod.jpg` – režim bez LOD (před kvádry, po C)
 - `character-art-ii/final-seasons.jpg` – C v zimě, na jaře, v létě a na podzim
 - `character-art-ii/final-christmas-cap.jpg` – vánoční čepice
+- `character-art-ii/final-car-cap.jpg` – vánoční čepice v autě, O (`1b6056f`) a C
 
 ### Roční období a LOD
 
@@ -257,23 +258,24 @@ Postavy podle dřívějšího rozhodnutí vzhled s obdobím nemění; sněhovou 
 
 ### Kontrolní měření na Galaxy Tab A7
 
-`R9TR30LB53J`, APK z `0ef71a6` (SHA-256 `1f38fdd5…81bbaf`), `tools/experiment-3d-android.ps1 -Profile gameplay -Fixture stress`, jeden běh C (`-CharacterStyle 3`, hned po instalaci) a jeden O (`-CharacterStyle 0`, `-Apk … -ReuseInstalled`), vždy s `-KeepInstalled`. Baterie 91 %, 28 °C, nabíječka (dřívější běhy 24 °C). Ověřeno: oba běhy hlásí svůj styl a 15 šablon osob, vozidla jela (auta ~31 500–31 900 jednotek, vlaky ~2 800; `driver_fog` 75 000 / 11 800). Data: `work/benchmarks/character-art-ii-tab-a7-final-2026-12-08.json`, dřívější rozptyl O/C/C/O: `character-art-ii-tab-a7-2026-12-08.json`.
+`R9TR30LB53J`, APK z `0ef71a6` (SHA-256 `1f38fdd5…81bbaf`), `tools/experiment-3d-android.ps1 -Profile gameplay -Fixture stress`, běh C (`-CharacterStyle 3`, hned po instalaci), běh O (`-CharacterStyle 0`, `-Apk … -ReuseInstalled`) a opakování C nad stejnou instalací (skript spuštěný z dočasného worktree `1b6056f`, protože HEAD už `-CharacterStyle` nemá; baterie 92 %, 26 °C), vždy s `-KeepInstalled`. Baterie 91 %, 28 °C, nabíječka (dřívější běhy 24 °C). Ověřeno: oba běhy hlásí svůj styl a 15 šablon osob, vozidla jela (auta ~31 500–31 900 jednotek, vlaky ~2 800; `driver_fog` 75 000 / 11 800). Data: `work/benchmarks/character-art-ii-tab-a7-final-2026-12-08.json`, dřívější rozptyl O/C/C/O: `character-art-ii-tab-a7-2026-12-08.json`.
 
-| Pohled | P95 O | P95 C | C − O | Dřív O (2 běhy) | Dřív C (2 běhy) | Průměr O / C |
-|---|---:|---:|---:|---|---|---|
-| map | 34,5 | 37,6 | +3,0 | 34,8–35,0 | 35,2–35,3 | 27,8 / 28,4 |
-| parking | 43,0 | 43,8 | +0,7 | 43,9–46,1 | 42,9–43,7 | 34,9 / 35,0 |
-| depot | 42,7 | 43,8 | +1,1 | 42,9–43,6 | 44,1–45,0 | 35,1 / 35,4 |
-| near | 44,0 | 44,4 | +0,5 | 43,8–44,5 | 45,0–45,4 | 36,2 / 36,2 |
-| cab | 46,7 | 46,2 | −0,5 | 47,0–49,3 | 46,0–50,5 | 36,8 / 36,6 |
-| driver | 52,6 | 52,0 | −0,6 | 46,3–51,9 | 47,2–53,0 | 37,7 / 37,4 |
-| driver_fog | 44,9 | 44,0 | −0,9 | 44,6–47,9 | 43,6–44,2 | 36,7 / 36,3 |
+| Pohled | P95 O | P95 C | C − O | P95 C opakování | Dřív O (2 běhy) | Dřív C (2 běhy) | Průměr O / C / C opak. |
+|---|---:|---:|---:|---:|---|---|---|
+| map | 34,5 | 37,6 | +3,0 | 34,7 | 34,8–35,0 | 35,2–35,3 | 27,8 / 28,4 / 27,9 |
+| parking | 43,0 | 43,8 | +0,7 | 43,0 | 43,9–46,1 | 42,9–43,7 | 34,9 / 35,0 / 34,5 |
+| depot | 42,7 | 43,8 | +1,1 | 44,1 | 42,9–43,6 | 44,1–45,0 | 35,1 / 35,4 / 35,5 |
+| near | 44,0 | 44,4 | +0,5 | 45,6 | 43,8–44,5 | 45,0–45,4 | 36,2 / 36,2 / 36,1 |
+| cab | 46,7 | 46,2 | −0,5 | 46,2 | 47,0–49,3 | 46,0–50,5 | 36,8 / 36,6 / 36,9 |
+| driver | 52,6 | 52,0 | −0,6 | 51,8 | 46,3–51,9 | 47,2–53,0 | 37,7 / 37,4 / 37,3 |
+| driver_fog | 44,9 | 44,0 | −0,9 | 43,9 | 44,6–47,9 | 43,6–44,2 | 36,7 / 36,3 / 36,4 |
 
-Draw calls a primitiva jsou pro O a C shodné do 1 % (např. `near` 303 / 166 524 proti 166 668). Šest pohledů je v rozptylu dřívějších běhů nebo těsně u něj. Mapa C má o 3,0 ms vyšší P95 mimo dřívější rozptyl, ale jen v prvních dvou pětisekundových oknech prvního pohledu po čerstvé instalaci (39,5 a 40,3 ms, potom 33,9 a 34,1 ms jako O). Všechny postavy jsou v mapě na LOD 2 (395 z 395), kde se C proti dřívějšku změnila jen polohou hlavy, a primitiva jsou shodná. Odchylku proto nepřičítám postavám; opakováním potvrzená není.
+Draw calls a primitiva jsou pro O a C shodné do 1 % (např. `near` 303 / 166 524 proti 166 668). Šest pohledů je v rozptylu dřívějších běhů nebo těsně u něj. Mapa C má o 3,0 ms vyšší P95 mimo dřívější rozptyl, ale jen v prvních dvou pětisekundových oknech prvního pohledu po čerstvé instalaci (39,5 a 40,3 ms, potom 33,9 a 34,1 ms jako O). Všechny postavy jsou v mapě na LOD 2 (395 z 395), kde se C proti dřívějšku změnila jen polohou hlavy, a primitiva jsou shodná. Opakování C nad stejnou instalací má v mapě P95 34,7 ms (okna 33,1–35,6 ms, O 34,5 ms), takže **šlo o efekt prvního běhu po instalaci, ne o postavy**. Ostatní pohledy opakování jsou v rozptylu dřívějších běhů C.
 
 ### Závěr
 
 - **C na Galaxy Tab A7 nevykazuje měřitelnou výkonnostní regresi** proti původní postavě O, ani před doladěním (O/C/C/O, `regular` O/C), ani po něm (kontrolní běh výše).
 - **Moto G73 nebylo dostupné**, měření nových postaviček na telefonu je odložené (`PLAN.md`, oddíl Výkon a měření).
 - **Překračování P95 40 ms ve scénářích `stress` je samostatný výkonnostní problém, který existoval už před variantou C** (O i C 43–53 ms mimo mapu; viz `PLAN.md` a `work/benchmarks/3d-gameplay-tab-a7-2026-12-07.json`).
-- Otevřené: lavička na zahradě a hřiště bez renderu; vánoční čepice v autě podle výpočtu sahá nad střechu kabiny u O i C stejně (C o ~4 mm víc), renderem neověřeno; na loďce se ruce dvou cestujících mohou dotýkat jako u O.
+- Drobnost: vánoční čepice v autě viditelně protíná střechu, bílá bambule vykukuje nad střechou kabiny (`character-art-ii/final-car-cap.jpg`, render zblízka a z boku). Platí to stejně už pro původní O (render na `1b6056f`), proto se neopravuje.
+- Otevřené: lavička na zahradě a hřiště bez renderu; na loďce se ruce dvou cestujících mohou dotýkat jako u O.
