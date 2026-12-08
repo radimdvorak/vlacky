@@ -2,6 +2,7 @@ extends SceneTree
 const Comparison := preload("res://experiments/view3d/comparison.gd")
 const Store := preload("res://scripts/world_store.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
+const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
 
 func _initialize() -> void: run.call_deferred()
 
@@ -120,6 +121,10 @@ func run() -> void:
 				comparison.live_boat_cases = true
 				comparison.live_boat_views = arg != "--gameplay-boat-live"
 				comparison.measure_seconds = 4.0 if arg == "--gameplay-boat-view" else 12.0
+		if arg.begins_with("--perf-fixes=") and not PerfFixes.apply(arg.trim_prefix("--perf-fixes=")):
+			push_error("Unknown --perf-fixes: " + arg)
+			quit(1)
+			return
 		if arg.begins_with("--render-scale="): comparison.render_scale = clampf(float(arg.trim_prefix("--render-scale=")), 0.25, 1.0)
 		if arg.begins_with("--people-views="): comparison.people_views = PackedStringArray(arg.trim_prefix("--people-views=").split(",", false))
 		if arg.begins_with("--seconds="): comparison.measure_seconds = float(arg.trim_prefix("--seconds="))

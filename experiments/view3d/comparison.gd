@@ -4,6 +4,7 @@ const Experiment := preload("res://experiments/view3d/experiment.gd")
 const Store := preload("res://scripts/world_store.gd")
 const ModelCost := preload("res://experiments/view3d/model_cost.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
+const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
 const HitchRecorder := preload("res://experiments/view3d/hitch_recorder.gd")
 const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
 const Scenery := preload("res://scripts/view3d/scenery.gd")
@@ -34,6 +35,10 @@ var people_views: PackedStringArray = []
 ## Diagnostic 3D render scale (request `render_scale`, PC `--render-scale=`); 1 = full
 ## resolution. Separates fill and overdraw cost from per-vertex cost.
 var render_scale := 1.0
+## People diagnostic: 2D draws per script during the measured window (`draw` signals
+## of the world's Node2D items), to see what still redraws while 3D is shown.
+var _draw_census: Dictionary = {}
+var _draw_census_hooks: Array = []
 var measure_seconds := 8.0
 var _pre_draw_usec := 0
 ## Longest frame of the last spawn, when the 3D world and its people are built;
@@ -658,6 +663,8 @@ func _run_inner() -> Dictionary:
 			# extra people and the two boat passengers are identical in C and D.
 			# Only the people-only set adds it; the plain gameplay profile keeps its views.
 			cases.append(["crowd", 1, "train", "", {"guard": true, "crowd": 12, "eye": true, "eye_height": 0.5, "distance": 3.2}])
+			# The same platform crowd on the 2D map, close up (only when asked for).
+			if "crowd_2d" in people_views: cases.append(["crowd_2d", 0, "train", "", {"guard": true, "crowd": 12, "zoom": 1.6}])
 			if not people_views.is_empty(): cases = cases.filter(func(entry): return entry[0] in people_views)
 	if hitch_cases:
 		cases = []
@@ -867,6 +874,9 @@ func _run_inner() -> Dictionary:
 			_place_boat_passengers(world)
 			if station != null:
 				var platform: Vector2 = _fill_platform(world, station, int(config.crowd))
+				if case[1] == 0:
+					var safe: Rect2 = world._toolbar.safe_view_rect()
+					world._set_view_anchor(platform, safe.position + safe.size * 0.5, float(config.get("zoom", 1.6)))
 				experiment._focus = Experiment.View.point(platform, float(config.get("eye_height", 0.55)))
 				experiment._distance = float(config.get("distance", 2.8))
 			if config.get("eye", false):
@@ -1276,6 +1286,7 @@ func _run_inner() -> Dictionary:
 							Probe.reset()
 							Probe.enabled = true
 						if people_diagnostic:
+							_start_draw_census(world)
 							diag_shapes_start = experiment.view.model_lod.shapes_built
 							diag_variants_start = experiment.view.model_lod.variants_built
 						if recorder != null:
@@ -1285,6 +1296,7 @@ func _run_inner() -> Dictionary:
 			i += 1
 		# Close the measured window before any failure return: the next profile
 		# in the same process must not inherit an enabled probe or its counters.
+		if not _draw_census_hooks.is_empty(): _finish_draw_census(case[0])
 		var cpu_report := {}
 		if Probe.enabled:
 			Probe.enabled = false
@@ -1315,7 +1327,7 @@ func _run_inner() -> Dictionary:
 			# and Android alike (one short log line; the samples stay on PC only).
 			var census := _person_mesh_stats(experiment.view)
 			var model_lod = experiment.view.model_lod
-			var line := {"mode": case[0], "variant": PersonLookAssign.variant(), "render_scale": experiment.viewport_3d.scaling_3d_scale if experiment.viewport_3d else 1.0, "render_size": [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y] if experiment.viewport_3d else [0, 0], "p50_ms": times[times.size() / 2],
+			var line := {"mode": case[0], "variant": PersonLookAssign.variant(), "render_scale": experiment.viewport_3d.scaling_3d_scale if experiment.viewport_3d else 1.0, "perf_fixes": PerfFixes.label(), "render_size": [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y] if experiment.viewport_3d else [0, 0], "p50_ms": times[times.size() / 2],
 				"lod_changes": model_lod.changes - lod_changes_start, "people": census.people, "people_by_lod": census.people_by_lod,
 				"unique_meshes": census.unique_meshes, "unique_by_lod": census.unique_by_lod, "unique_buffers": census.unique_buffers,
 				"unique_bytes": census.unique_total_bytes, "instance_bytes": census.instance_total_bytes,
@@ -1729,6 +1741,23 @@ func _run_inner() -> Dictionary:
 ## The probe report in several short log lines (Android cuts a line at 1024
 ## bytes): one header, then groups of probes as [inclusive ms, exclusive ms,
 ## calls, longest call ms], all summed over the measured frames.
+func _start_draw_census(world: Node) -> void:
+	_draw_census = {}
+	for item in world.find_children("*", "Node2D", true, false):
+		var script: Script = item.get_script()
+		var key: String = script.resource_path.get_file() if script != null else item.get_class()
+		var hook := func(): _draw_census[key] = _draw_census.get(key, 0) + 1
+		item.draw.connect(hook)
+		_draw_census_hooks.append([item, hook])
+
+
+func _finish_draw_census(mode_name: String) -> void:
+	for entry in _draw_census_hooks:
+		if is_instance_valid(entry[0]) and entry[0].draw.is_connected(entry[1]): entry[0].draw.disconnect(entry[1])
+	_draw_census_hooks.clear()
+	print("BENCH_2D_DRAWS ", JSON.stringify({"mode": mode_name, "variant": PersonLookAssign.variant(), "draws": _draw_census}))
+
+
 func _print_cpu_report(mode_name: String, report: Dictionary, update_total_ms: float, frames: int) -> void:
 	print("BENCH_3D_CPU ", JSON.stringify({"mode": mode_name, "kind": "head", "frames": frames, "main_update_ms": snappedf(update_total_ms, 0.01), "mean_main_update_ms": snappedf(update_total_ms / maxf(1.0, frames), 0.01), "counters": report.counters}))
 	var group: Dictionary = {}

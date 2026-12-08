@@ -14,6 +14,8 @@ param(
     # A variant may carry a diagnostic render scale, e.g. D@0.5 (fill versus vertex cost).
     [string[]]$Variants = @(),
     [ValidateSet('regular','stress')][string[]]$Fixtures = @('regular','stress'),
+    # Views of the quick set (crowd_2d = the same platform crowd on the 2D map).
+    [ValidateSet('map','near','cab','driver','crowd','crowd_2d')][string[]]$QuickViews = @('crowd'),
     [ValidateRange(1,5)][int]$Repeats = 1,
     [string]$Godot = $env:GODOT_CONSOLE,
     # Where the run folders and the summary go, e.g. %TEMP%\vlacky-cha3-perf\g73.
@@ -28,7 +30,7 @@ if (-not $KeepInstalled) { throw 'Mobile measurements require -KeepInstalled (Fa
 $Apk = (Resolve-Path -LiteralPath $Apk -ErrorAction Stop).Path
 if (-not $Variants.Count) { $Variants = if ($Set -eq 'Quick') { @('C','D','E6','EP','F','G','GA') } else { @('C','G','G','C') } }
 foreach ($variant in $Variants) {
-    if ($variant -notmatch '^(?i)(C|D|D0|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])|L([0-9]|1[0-7]))(@(0\.[0-9]+|1(\.0+)?))?$') { throw "Unknown character variant: $variant" }
+    if ($variant -notmatch '^(?i)(C|D|D0|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])|L([0-9]|1[0-7]))(@(0\.[0-9]+|1(\.0+)?))?(\+(0|O1|O2|O1\+O2))?$') { throw "Unknown character variant: $variant" }
 }
 $root = if ($LogRoot) { $LogRoot } else { Join-Path ([IO.Path]::GetTempPath()) 'vlacky-cha3-perf' }
 New-Item -ItemType Directory -Force -Path $root | Out-Null
@@ -44,11 +46,14 @@ for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
     if ($Set -eq 'Quick' -and $repeat % 2 -eq 1) { [array]::Reverse($order) }
     foreach ($fixture in $Fixtures) {
         foreach ($variant in $order) {
-            $name, $scaleText = $variant -split '@', 2
+            # A token is variant[@scale][+fixes], e.g. D@0.5 or D+0, D+O1, D+O1+O2.
+            $spec, $fixText = $variant -split '\+', 2
+            $name, $scaleText = $spec -split '@', 2
             $arguments = @{ Device = $Device; Apk = $Apk; KeepInstalled = $true; Fixture = $fixture; Profile = @('gameplay'); PeopleOnly = $true; CharacterVariant = $name.ToUpperInvariant() }
             if ($scaleText) { $arguments.RenderScale = [double]::Parse($scaleText, [Globalization.CultureInfo]::InvariantCulture) }
+            if ($fixText) { $arguments.PerfFixes = $fixText.ToUpperInvariant() }
             if ($Godot) { $arguments.Godot = $Godot }
-            if ($Set -eq 'Quick') { $arguments.PeopleViews = @('crowd') }
+            if ($Set -eq 'Quick') { $arguments.PeopleViews = @($QuickViews) }
             # Only the first run may update the installed benchmark (adb install -r keeps its data).
             if ($installed) { $arguments.ReuseInstalled = $true }
             # A wireless device (host:port) can drop between runs; the run's start-up check then
@@ -70,7 +75,7 @@ for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
                 throw "Run without results ($variant $fixture): $text"
             }
             # Keep each run's logs together with the summary.
-            $runFolder = Join-Path $root ('{0}-{1}-{2}-{3}' -f ($runs.Count + 1).ToString('00'), $fixture, ($variant.ToUpperInvariant() -replace '@', 's'), (Split-Path -Leaf $match.Groups[1].Value))
+            $runFolder = Join-Path $root ('{0}-{1}-{2}-{3}' -f ($runs.Count + 1).ToString('00'), $fixture, ($variant.ToUpperInvariant() -replace '@', 's' -replace '\+', 'p'), (Split-Path -Leaf $match.Groups[1].Value))
             Move-Item -LiteralPath $match.Groups[1].Value -Destination $runFolder
             $results = Get-Content -LiteralPath (Join-Path $runFolder 'results.json') -Raw -Encoding UTF8 | ConvertFrom-Json
             $views = @()

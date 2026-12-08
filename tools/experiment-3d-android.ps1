@@ -22,8 +22,10 @@ param(
     [ValidatePattern('^(C|D|D0|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])|L([0-9]|1[0-7]))$')][string]$CharacterVariant = '',
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
+    # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, O1+O2.
+    [ValidatePattern('^$|^(?i)(0|O1|O2|O1\+O2)$')][string]$PerfFixes = '',
     # People-only subset of views (quick set: crowd).
-    [ValidateSet('map','near','cab','driver','crowd')][string[]]$PeopleViews = @(),
+    [ValidateSet('map','near','cab','driver','crowd','crowd_2d')][string[]]$PeopleViews = @(),
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300
@@ -163,6 +165,7 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     if ($CharacterVariant) { $request.character_variant = $CharacterVariant }
     if ($PeopleViews.Count) { $request.people_views = @($PeopleViews) }
     if ($RenderScale -lt 1.0) { $request.render_scale = $RenderScale }
+    if ($PerfFixes) { $request.perf_fixes = $PerfFixes }
     [IO.File]::WriteAllText($local, ($request | ConvertTo-Json -Compress))
     $external = $requestPath.Substring(0, $requestPath.LastIndexOf('/'))
     Adb @('shell','mkdir','-p',$external) | Out-Null
@@ -281,6 +284,8 @@ try {
         $expectedVariant = if ($CharacterVariant) { $CharacterVariant } elseif ($ReferencePeople) { 'C' } else { 'D' }
         if ($PeopleOnly -and (-not $mesh.Count -or @($mesh | Where-Object { $_.variant -ne $expectedVariant }).Count)) { throw "The benchmark did not run character variant $expectedVariant`: $directory" }
         if ($PeopleOnly -and @($mesh | Where-Object { [Math]::Abs([double]$_.render_scale - $RenderScale) -gt 0.001 }).Count) { throw "The benchmark did not render at scale $RenderScale`: $directory" }
+        $expectedFixes = if ($PerfFixes) { $PerfFixes.ToUpperInvariant() } else { 'O1+O2' }
+        if ($PeopleOnly -and @($mesh | Where-Object { $_.perf_fixes -ne $expectedFixes }).Count) { throw "The benchmark did not run performance fixes $expectedFixes`: $directory" }
         $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; mesh=$mesh; character_variant=$expectedVariant }
     }
     if ($Play) {

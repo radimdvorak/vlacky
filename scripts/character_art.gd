@@ -3,6 +3,8 @@ extends RefCounted
 
 const Looks := preload("res://scripts/person_looks.gd")
 const KINDS := ["", "person", "cat", "dog", "turtle", "deer", "rabbit", "snowman"]
+## Benchmark A/B only (`perf_fixes` without O2): draw catalogue looks without the cache.
+static var cached_looks := true
 
 
 ## `christmas` puts a red cap with a white pom-pom on a person (animals stay as they are).

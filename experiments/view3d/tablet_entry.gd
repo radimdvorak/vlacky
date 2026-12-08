@@ -3,6 +3,7 @@ const Experiment := preload("res://experiments/view3d/experiment.gd")
 const Comparison := preload("res://experiments/view3d/comparison.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
+const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
 var panel := PanelContainer.new()
 var status := Label.new()
 var buttons: Dictionary = {}
@@ -419,6 +420,10 @@ func _maybe_run_request() -> void:
 	# `reference` stays an alias for C; `character_variant` selects any diagnostic
 	# variant (C, D, E<n>, EP, F, G, GA) in the same APK. Default is production D.
 	PersonLookAssign.reset_variant()
+	PerfFixes.reset()
+	if parsed.has("perf_fixes") and not PerfFixes.apply(str(parsed.perf_fixes)):
+		print("VIEW3D_FAILED ", fixture, " (neznámé opravy: ", parsed.perf_fixes, ")")
+		return
 	if bool(parsed.get("reference", false)): PersonLookAssign.set_variant("C")
 	var requested_variant: String = str(parsed.get("character_variant", ""))
 	if requested_variant != "" and not PersonLookAssign.set_variant(requested_variant):
