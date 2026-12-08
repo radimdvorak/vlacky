@@ -32,8 +32,9 @@ var _walking := {}  # Figure instance id -> seconds of continuous walking.
 var _has_goal := {}
 var stories := {"walks_started": 0, "arrivals_playground": 0, "arrivals_garden": 0, "arrivals_home": 0, "arrivals_stop": 0, "total_arrivals": 0}
 var _anchored := {}  # Road car instance id -> {"at": reference position, "time": seconds kept inside STALL_RADIUS}.
-## Road car instance id -> its wait_seconds when a car stopped by the child last held it. That part of the wait is
-## play, and it stays excused after the child lets the car go, while the held car is still pulling away.
+## Road car instance id -> Vector2(seconds of its current wait spent held by a car the child stopped, its
+## wait_seconds at the previous tick). Only that held time is play; it stays excused after the child lets
+## the car go, while the held car is still pulling away, and the rest of the wait is still judged.
 var _held_wait := {}
 var longest_wait := 0.0  # Longest wait_seconds of an active road car seen by tick(), for the report.
 var _reported := {}  # Entity id -> codes already returned, so one fault is one issue.
@@ -113,6 +114,7 @@ func inspect(world) -> Array:
 func tick(world, delta: float) -> Array:
 	var issues: Array = []
 	var railway_closed := _railway_closed(world)
+	if _held_wait.size() > world._cars.size() or _anchored.size() > world._cars.size(): _forget_gone_cars(world)
 	for car in world._cars:
 		if not is_instance_valid(car): continue
 		_checks += 1
@@ -124,10 +126,14 @@ func tick(world, delta: float) -> Array:
 		var behind_stopped: bool = active and _stopped_car_near(world, car)
 		issues.append_array(_stall(car, id, active and not railway_closed and not boxed and not parked_queue and not behind_stopped, delta))
 		if active: longest_wait = maxf(longest_wait, car.wait_seconds)
-		if parked_queue: _held_wait[id] = car.wait_seconds
-		elif car.wait_seconds < float(_held_wait.get(id, 0.0)): _held_wait.erase(id)
+		var held: Vector2 = _held_wait.get(id, Vector2.ZERO)
+		if car.wait_seconds <= 0.0 or car.wait_seconds < held.y: held = Vector2.ZERO
+		if parked_queue: held.x = minf(car.wait_seconds, held.x + delta)
+		held.y = car.wait_seconds
+		if held == Vector2.ZERO: _held_wait.erase(id)
+		else: _held_wait[id] = held
 		if _reported.get(id, []).has("road_deadlock"): continue
-		var unexcused: float = car.wait_seconds - float(_held_wait.get(id, 0.0))
+		var unexcused: float = car.wait_seconds - held.x
 		if active and unexcused > DEADLOCK_LIMIT and not railway_closed and not boxed and not parked_queue and not world._traffic._on_crossing(car):
 			_mark(id, "road_deadlock")
 			issues.append(_bad("road_deadlock", "An active road car has waited %.1f s without a railway block" % unexcused, false))
@@ -358,6 +364,16 @@ func _turn_held_by_stopped(world, car) -> bool:
 		if s >= length: return false
 		s = minf(length, s + PATH_STRIDE)
 	return false
+
+
+## Drops the bookkeeping of road cars that have left the world.
+func _forget_gone_cars(world) -> void:
+	var live := {}
+	for car in world._cars:
+		if is_instance_valid(car): live[car.get_instance_id()] = true
+	for book in [_held_wait, _anchored]:
+		for id in book.keys():
+			if not live.has(id): book.erase(id)
 
 
 func _owned(item, cargo: Dictionary, owners: Dictionary, place: String) -> Array:
