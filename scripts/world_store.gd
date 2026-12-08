@@ -30,6 +30,7 @@ const RockCluster := preload("res://scripts/rock_cluster.gd")
 const Boat := preload("res://scripts/boat.gd")
 const Soundscape := preload("res://scripts/soundscape.gd")
 const EntityState := preload("res://scripts/entity_state.gd")
+const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const VERSION := 40
 ## Passing pools (tůňky) a stream may hold; each is a centre point on the stream.
 const MAX_POOLS := 16
@@ -182,7 +183,7 @@ static func capture(world, include_landscape := true) -> Dictionary:
 	for boat in world._boats:
 		boats.append(boat.capture_state())
 	var snapshot := {"version": VERSION, "tracks": tracks, "trains": trains, "stations": stations, "cargo": cargo, "switches": switches, "landscape": landscape,
-		"streams": streams, "lakes": lakes, "pools": pools, "generated_ground": world._landscape.generated, "roads": roads, "forest_roads": forest, "road_signs": signs, "walkways": walkways, "cars": cars, "boats": boats, "features": features, "appearance": world._appearance.mode, "battery_saver": world.battery_saver, "loose_wagons": loose, "camera": {"position": _v(world._camera.position), "zoom": world._camera.zoom.x}, "color_index": world._color_i}
+		"streams": streams, "lakes": lakes, "pools": pools, "generated_ground": world._landscape.generated, "roads": roads, "forest_roads": forest, "road_signs": signs, "walkways": walkways, "cars": cars, "boats": boats, "features": features, "appearance": world._appearance.mode, "battery_saver": world.battery_saver, "loose_wagons": loose, "camera": {"position": _v(world._camera.position), "zoom": world._camera.zoom.x}, "color_index": world._color_i, "look_counter": world.look_counter}
 	snapshot.merge(EntityState.capture_environment(world))
 	return snapshot
 
@@ -194,6 +195,9 @@ static func restore(world, data: Dictionary) -> void:
 	world.battery_saver = data.get("battery_saver", false)
 	Engine.max_fps = 30 if world.battery_saver else 0
 	world._toolbar.set_battery_saver(world.battery_saver)
+	# Missing in older worlds: start above the saved cargo so new figures do not
+	# repeat the first seed run. A valid counter is kept exactly.
+	world.look_counter = PersonLookAssign.restored_counter(data)
 	world._landscape.generated = data.generated_ground
 	for lake in data.lakes: world._streams.lakes.append(_car_points(lake))
 	for cell in data.landscape: world._landscape.cells[Vector2i(int(cell[0]), int(cell[1]))] = cell[2]
@@ -345,7 +349,8 @@ static func restore(world, data: Dictionary) -> void:
 		world._boats.append(boat)
 	world._settle_boats()
 	var station_nodes: Array = world._all_stations()
-	for record in data.cargo:
+	for i in data.cargo.size():
+		var record: Dictionary = data.cargo[i]
 		var parent: Node2D = world._cargo_layer
 		if record.parent == "station":
 			parent = world._stations[int(record.station)]
@@ -375,7 +380,7 @@ static func restore(world, data: Dictionary) -> void:
 			item.play_slot = Cargo.HOME
 			item.hide()
 		# After the place is known, so that the time it played survives.
-		EntityState.apply_cargo(item, record, world._features, station_nodes)
+		EntityState.apply_cargo(item, record, world._features, station_nodes, i)
 		if parent is Boat:
 			parent.seat_item(item, _boat_seat(record))
 		elif record.parent in ["wagon", "loose", "bus"]:

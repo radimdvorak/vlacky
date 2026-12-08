@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Postavičky si pamatují svůj vzhled: po uložení a načtení, při jízdě vlakem i autobusem a po Zpět/Znovu mají stejnou tvář. Starší světy dostanou rozmanité vzhledy podle svého uloženého obsahu.
+
 ## [0.31.0] – 2026-12-08
 
 Postavičky ve 3D vypadají jako ručně malované dřevěné hračky a autobus už neuvázne v krátké slepé odbočce.
