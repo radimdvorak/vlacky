@@ -15,9 +15,10 @@ var atlas_material: StandardMaterial3D
 var templates := {}
 ## Person shapes: geometry + colour recipe once per look x LOD x Christmas cap.
 var shapes := {}
-## Per-cap readiness bitmask: bit (look * 3 + lod) is set once the shape exists.
-## Kept beside `shapes` so the per-frame preparation never allocates Array keys.
-var _ready_masks := [0, 0]
+## Per-cap readiness: one byte per look, bit `lod` set once that shape exists. A byte
+## per look (not one shared int) keeps working when the append-only catalogue grows
+## past 21 looks. Kept beside `shapes` so the per-frame preparation never allocates.
+var _ready_masks := [PackedByteArray(), PackedByteArray()]
 ## Colour variants are lazy and bounded; an arbitrary clothes colour from an old or
 ## imported world must not grow the cache without a limit.
 const PERSON_VARIANT_LIMIT := 540
@@ -256,7 +257,7 @@ func _touch_variant(key: Array) -> void:
 func release_world_cache() -> void:
 	world_cache_releases += 1
 	shapes.clear()
-	_ready_masks = [0, 0]
+	_ready_masks = [PackedByteArray(), PackedByteArray()]
 	shapes_built = 0
 	variants_built = 0
 	shape_ms = 0.0
@@ -269,12 +270,16 @@ func release_world_cache() -> void:
 
 func _mark_shape(look: int, lod: int, christmas: bool) -> void:
 	var index := 1 if christmas else 0
-	_ready_masks[index] = int(_ready_masks[index]) | (1 << (look * 3 + lod))
+	var ready: PackedByteArray = _ready_masks[index]
+	if ready.size() <= look: ready.resize(maxi(look + 1, PersonLooks.count()))
+	ready[look] = ready[look] | (1 << lod)
+	# A packed array is a value: store the updated bytes back (rare, only per new shape).
+	_ready_masks[index] = ready
 
 
 func _shape_ready(look: int, christmas: bool) -> bool:
-	var mask: int = _ready_masks[1 if christmas else 0]
-	return ((mask >> (look * 3)) & 7) == 7
+	var ready: PackedByteArray = _ready_masks[1 if christmas else 0]
+	return look >= 0 and look < ready.size() and ready[look] == 7
 
 
 func person_shape_count() -> int:
@@ -287,15 +292,13 @@ func person_shape_count() -> int:
 ## The readiness bitmask keeps the warmed path allocation-free.
 func prepare_person_shapes(poses: Array, christmas: bool, budget_us := 2500) -> void:
 	var started := Time.get_ticks_usec()
-	var index := 1 if christmas else 0
-	var mask: int = _ready_masks[index]
 	for pose in poses:
 		if pose.kind != "person": continue
 		var look: int = PersonLooks.normalize(pose.look)
-		if ((mask >> (look * 3)) & 7) == 7: continue
+		if _shape_ready(look, christmas): continue
 		for lod in 3:
-			var bit := 1 << (look * 3 + lod)
-			if mask & bit != 0: continue
+			var ready: PackedByteArray = _ready_masks[1 if christmas else 0]
+			if look < ready.size() and ready[look] & (1 << lod) != 0: continue
 			var key := [look, lod, christmas]
 			var shape = shapes.get(key)
 			if shape == null:
@@ -304,8 +307,7 @@ func prepare_person_shapes(poses: Array, christmas: bool, budget_us := 2500) -> 
 				shape_ms += (Time.get_ticks_usec() - shape_started) / 1000.0
 				shapes[key] = shape
 				shapes_built += 1
-			mask |= bit
-			_ready_masks[index] = mask
+			_mark_shape(look, lod, christmas)
 			if Time.get_ticks_usec() - started >= budget_us: return
 
 

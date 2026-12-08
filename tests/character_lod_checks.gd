@@ -479,6 +479,15 @@ static func _cache_checks(view, world, check: Callable) -> void:
 	cold.release_world_cache()
 	check.call(cold.person_shape_count() == 0 and cold.pending_person_shapes(poses, true) > 0,
 		"A world change resets shape readiness together with the cache")
+	# The append-only catalogue may grow past 21 looks: readiness is one byte per
+	# look, so a high index neither overflows nor marks a neighbour ready.
+	var wide := ModelLOD.new()
+	wide.configure(view)
+	for lod in 3: wide._mark_shape(40, lod, false)
+	wide._mark_shape(41, 0, false)
+	check.call(wide._shape_ready(40, false) and not wide._shape_ready(41, false) and not wide._shape_ready(39, false)
+		and not wide._shape_ready(40, true) and not wide._shape_ready(0, false),
+		"Shape readiness stays per look and per cap beyond 21 looks")
 	view.payload_root.remove_child(capped)
 	capped.queue_free()
 	view.christmas = false
