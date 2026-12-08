@@ -26,7 +26,6 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 Odhalil je `tests/story_simulation_test.gd` (profil `Story`) a noční simulace.
 
 1. **P3 (návrh) — Zpět po krocích postaviček:** postavička, která sebere bednu (`scripts/produce_takers.gd:85–91`), zapíše krok do historie Zpět. Pokud hráč udělá tah a postavička ho pak následuje, Zpět vrátí bednu, ne hráčův tah. K rozhodnutí: jestli kroky postaviček do Zpět patří. Stejný jev brání v `aids_midwalk_infra_move` vrátit smazaný chodník přes Zpět po chůzi, proto tam dítě chodník položí znovu tahem.
-2. **Detektor nočního živého hraní — fronta přes dvě auta:** `tests/simulation/play_watch.gd` omlouvá čekání auta, které drží auto zastavené dítětem, i frontu přímo za ním, ale ne auto čekající na otočku kvůli autu, které samo stojí ve frontě za zastaveným (dítě zastaví S 70 px od slepého konce, H se otočí za S, Q u konce čeká na H). Q pak po 35 s nahlásí falešný `road_deadlock`. Jde jen o detektor, provoz je v pořádku. Oprava (odpojit pro test i auta ve frontě za zastaveným) potřebuje vlastní review.
 
 ## Výkon a měření
 
