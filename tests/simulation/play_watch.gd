@@ -21,8 +21,9 @@ const BOARD_REACH := 72.0
 const HOLD_RADIUS := 120.0
 ## A figure farther than this from the origin has left the world (the constructed worlds stay within a few thousand px).
 const OUTSIDE_LIMIT := 50000.0
-## A car stands at the start of its planned turn when it is this close to the place where the traffic starts it.
-const STOP_TOLERANCE := 0.01
+## A car stands at the start of its planned turn when it is this close to the place where the traffic starts it:
+## a car the junction holds stops within 0.5 px of it (`_hold_speed`), as `_free_exit` allows for.
+const STOP_TOLERANCE := 0.51
 const Station := preload("res://scripts/station.gd")
 const RoadCar := preload("res://scripts/road_car.gd")
 const Stats := preload("res://scripts/simulation_stats.gd")
@@ -329,8 +330,11 @@ func _boxed_in_isolated_stub(world, car) -> bool:
 ## the set of the round before, so the order of `world._cars` does not matter; cars only join, so the
 ## rounds end after at most one per candidate. The traffic's call counters are put back afterwards.
 ##
-## A known limit: a car at a junction whose planned turn the held cars block may still find another
-## free exit through `_free_exit` after a few seconds; until it does, its wait counts as held.
+## Known limits: a car at a junction whose planned turn the held cars block may still find another
+## free exit through `_free_exit` after a few seconds; until it does, its wait counts as held. And a
+## car at its line that nobody's node it may take because a railway block starts within 8 px beyond
+## the line, closed only by held cars on its far side, is not held (`_freed_by` needs an owner): its
+## long wait is reported though the child causes it.
 func _held_set(world) -> Dictionary:
 	var held := {}
 	var candidates: Array = []

@@ -954,6 +954,28 @@ func _stopped_car_owns_node() -> void:
 	other.pose()
 	other.speed_scale = 0.0
 	_check(not watch._held_set(_world).has(waiting), "A car of its own in the turn round of a car at the line is a block of its own, also behind a stopped car")
+	# At a T junction the junction holds a car up to 0.5 px before its line while another car owns it.
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 400), Vector2(1100, 400)]), PackedVector2Array([Vector2(650, 400), Vector2(650, 150)])])
+	traffic.adopt_network()
+	var side := _junction_car(1, 200.0, -1)
+	var main := _junction_car(0, 100.0, 1)
+	traffic.adopt_network()
+	side.stopped = false
+	main.stopped = true
+	heading = Vector2.from_angle(main.rotation)
+	points = PackedVector2Array([main.position, main.position + heading * 30.0, main.position + heading * 60.0, main.position + heading * 90.0])
+	main.turn = {"road": 0, "offset": main.offset + 90.0, "direction": 1, "points": points, "distance": 5.0}
+	main.turn_curve = Main.RoadCar.curve_from(points)
+	edge = _world._roads.network.edges[side.edge]
+	node = edge.to if side.direction > 0 else edge.from
+	traffic._owners[node] = main
+	for i in 8 * 60: traffic.step(1.0 / 60.0)
+	var short: float = watch._turn_start(_world, side) - side.progress
+	_check(traffic._owners.get(node) == main and side.turn.is_empty() and side.wait_seconds > Watch.HELD_AFTER and short > 0.01, "A side road car waits short of its line at a T junction a stopped turning car owns (%.2f px short)" % short)
+	_check(watch._held_set(_world).has(side), "The car the junction holds short of its line is held by the stopped car that owns it")
 
 
 ## Town seed 202612083 follow-up: a wait the child's stop causes only through other waiting cars is
