@@ -4,6 +4,7 @@ const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
 const Looks := preload("res://scripts/person_looks.gd")
 const CharacterArt := preload("res://scripts/character_art.gd")
+const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const PersonModel := preload("res://scripts/view3d/person_model.gd")
 const CharacterModels := preload("res://scripts/view3d/character_models.gd")
 const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
@@ -779,6 +780,42 @@ static func _2d_checks(check: Callable) -> void:
 	for by_colour in CharacterArt._box_styles.values(): stored += by_colour.size()
 	check.call(stored <= CharacterArt.BOX_STYLE_LIMIT and CharacterArt._box_style_count == stored,
 		"The 2D box-style cache stays within its limit (%d)" % stored)
+	_2d_cache_checks(check)
+
+
+## A world figure replays the recorded triangles of its catalogue look: under a moved and
+## turned figure, after earlier shapes and with the Christmas cap it must add exactly the
+## vertices, colours and indices the drawing calls add, and the cache stays bounded.
+static func _2d_cache_checks(check: Callable) -> void:
+	var tint := Color("cf825b")
+	var xf := Transform2D(0.31, Vector2(37.5, -12.25))
+	var same := 0
+	var cases := 0
+	for christmas in [false, true]:
+		for look in range(1, Looks.count()):
+			for prefix in [false, true]:
+				var arrays := []
+				for cached in [false, true]:
+					CharacterArt.cached_looks = cached
+					var canvas := BatchCanvas.new(null)
+					if prefix: canvas.draw_circle(Vector2(5, 5), 3, Color.RED, true, -1.0, true)
+					canvas.draw_set_transform(xf.origin, xf.get_rotation())
+					CharacterArt.draw_character(canvas, "person", tint, christmas, look)
+					# Twice: the second draw of the cached path replays the stored triangles.
+					if cached:
+						canvas = BatchCanvas.new(null)
+						if prefix: canvas.draw_circle(Vector2(5, 5), 3, Color.RED, true, -1.0, true)
+						canvas.draw_set_transform(xf.origin, xf.get_rotation())
+						CharacterArt.draw_character(canvas, "person", tint, christmas, look)
+					arrays.append(canvas.recorded())
+				cases += 1
+				if arrays[0][0] == arrays[1][0] and arrays[0][1] == arrays[1][1] and arrays[0][2] == arrays[1][2]: same += 1
+	CharacterArt.cached_looks = true
+	check.call(same == cases, "The cached 2D catalogue looks add the same triangles as drawing them (%d/%d)" % [same, cases])
+	for i in CharacterArt.LOOK_CACHE_LIMIT + 20:
+		CharacterArt.draw_character(BatchCanvas.new(null), "person", Color8(i % 256, (i * 7) % 256, (i * 13) % 256), false, 1 + i % (Looks.count() - 1))
+	check.call(CharacterArt._look_triangles.size() <= CharacterArt.LOOK_CACHE_LIMIT,
+		"The 2D look cache stays within its limit (%d)" % CharacterArt._look_triangles.size())
 
 
 static func _has_colour(colours: PackedColorArray, wanted: Color) -> bool:

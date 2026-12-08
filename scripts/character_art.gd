@@ -2,15 +2,35 @@ extends RefCounted
 ## Shared portraits for passengers in the world and in the character picker.
 
 const Looks := preload("res://scripts/person_looks.gd")
+const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const KINDS := ["", "person", "cat", "dog", "turtle", "deer", "rabbit", "snowman"]
 ## Benchmark A/B only (`perf_fixes` without O2): draw catalogue looks without the cache.
 static var cached_looks := true
+## Triangles of a catalogue portrait (shadow included) per [look, christmas, tint], recorded
+## once without a transform. Saved worlds may carry any clothes colour, so the cache is
+## bounded; past the limit it starts again (a re-recorded look has the same triangles).
+static var _look_triangles := {}
+const LOOK_CACHE_LIMIT := 128
 
 
 ## `christmas` puts a red cap with a white pom-pom on a person (animals stay as they are).
 ## `look` is the Character Art III catalogue index; look 0 is the original C portrait.
 static func draw_character(canvas, kind: String, tint: Color, christmas := false, look := 0) -> void:
 	look = Looks.normalize(look)
+	if kind == "person" and look > 0 and cached_looks and canvas is BatchCanvas:
+		# A catalogue look costs 3-4x look 0 to tessellate; a walking figure redraws it
+		# on every bob step, so replay its recorded triangles under the figure's transform.
+		var key := [look, christmas, tint]
+		var triangles = _look_triangles.get(key)
+		if triangles == null:
+			if _look_triangles.size() >= LOOK_CACHE_LIMIT: _look_triangles.clear()
+			var recorder := BatchCanvas.new(canvas.target)
+			recorder.draw_circle(Vector2(2, 8), 14, Color(0, 0, 0, 0.14))
+			_person_look(recorder, tint, christmas, look)
+			triangles = recorder.recorded()
+			_look_triangles[key] = triangles
+		canvas.append_recorded(triangles)
+		return
 	canvas.draw_circle(Vector2(2, 8), 14, Color(0, 0, 0, 0.14))
 	if kind == "person" and look > 0:
 		_person_look(canvas, tint, christmas, look)
