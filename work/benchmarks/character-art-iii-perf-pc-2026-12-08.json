@@ -6,6 +6,49 @@
  "renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
  "method": "tools/character-variants-pc.ps1 -Uncapped, gameplay -PeopleOnly, 8 s per view, alternating order, 3 repeats; medians over repeats; vsync off (PC 120 Hz)",
  "note": "PC does not reproduce the mobile regression in P95; regular crowd P99 groups like the phone (C/E ~12-13 ms, D/F/G/GA ~18 ms).",
+ "person_geometry": {"note":"per look: [LOD0,LOD1,LOD2] as [vertices, triangles], one colour variant, Godot 4.7.2","looks":{"0":[[1374,2224],[297,410],[70,72]],"1":[[1333,2122],[320,434],[87,92]],"2":[[1332,2200],[296,426],[74,84]],"3":[[1203,1965],[281,399],[70,72]],"4":[[1316,2180],[284,414],[70,80]],"5":[[1276,2062],[274,390],[70,72]],"6":[[1422,2290],[306,437],[70,80]],"7":[[1371,2170],[327,444],[87,92]],"8":[[1387,2218],[306,414],[85,92]],"9":[[1422,2202],[307,436],[76,76]],"10":[[1444,2280],[308,414],[80,84]],"11":[[1399,2184],[317,454],[93,96]],"12":[[1323,2182],[304,442],[85,100]],"13":[[1406,2280],[287,390],[70,72]],"14":[[1417,2250],[310,419],[76,80]],"15":[[1385,2246],[304,418],[87,92]],"16":[[1392,2190],[293,422],[82,84]],"17":[[1321,2160],[294,418],[85,92]]}},
+ "person_vertex_cache": {
+  "note": "per look and LOD: FIFO post-transform cache ACMR (16/32 entries), ATVR at 32, vertices that could be welded (same position, normal, colour), surface area in m2",
+  "rows": [
+   {"lod":0,"look":0,"verts":1374,"tris":2224,"acmr16":0.829,"acmr32":0.625,"atvr32":1.011,"weldable_full":19,"area_m2":0.6256},
+   {"lod":0,"look":1,"verts":1333,"tris":2122,"acmr16":0.872,"acmr32":0.636,"atvr32":1.013,"weldable_full":19,"area_m2":0.6802},
+   {"lod":0,"look":2,"verts":1332,"tris":2200,"acmr16":0.819,"acmr32":0.613,"atvr32":1.012,"weldable_full":19,"area_m2":0.7269},
+   {"lod":0,"look":3,"verts":1203,"tris":1965,"acmr16":0.855,"acmr32":0.618,"atvr32":1.01,"weldable_full":19,"area_m2":0.6214},
+   {"lod":0,"look":4,"verts":1316,"tris":2180,"acmr16":0.832,"acmr32":0.611,"atvr32":1.012,"weldable_full":19,"area_m2":0.8628},
+   {"lod":0,"look":5,"verts":1276,"tris":2062,"acmr16":0.854,"acmr32":0.625,"atvr32":1.009,"weldable_full":19,"area_m2":0.6144},
+   {"lod":0,"look":6,"verts":1422,"tris":2290,"acmr16":0.856,"acmr32":0.628,"atvr32":1.011,"weldable_full":19,"area_m2":0.7423},
+   {"lod":0,"look":7,"verts":1371,"tris":2170,"acmr16":0.871,"acmr32":0.64,"atvr32":1.012,"weldable_full":19,"area_m2":0.7204},
+   {"lod":0,"look":8,"verts":1387,"tris":2218,"acmr16":0.848,"acmr32":0.631,"atvr32":1.009,"weldable_full":19,"area_m2":0.7261},
+   {"lod":0,"look":9,"verts":1422,"tris":2202,"acmr16":0.838,"acmr32":0.65,"atvr32":1.006,"weldable_full":19,"area_m2":0.6572},
+   {"lod":0,"look":10,"verts":1444,"tris":2280,"acmr16":0.855,"acmr32":0.641,"atvr32":1.012,"weldable_full":19,"area_m2":0.6738},
+   {"lod":0,"look":11,"verts":1399,"tris":2184,"acmr16":0.842,"acmr32":0.645,"atvr32":1.006,"weldable_full":19,"area_m2":0.6796},
+   {"lod":0,"look":12,"verts":1323,"tris":2182,"acmr16":0.832,"acmr32":0.614,"atvr32":1.012,"weldable_full":19,"area_m2":1.0013},
+   {"lod":0,"look":13,"verts":1406,"tris":2280,"acmr16":0.825,"acmr32":0.623,"atvr32":1.011,"weldable_full":19,"area_m2":0.6289},
+   {"lod":0,"look":14,"verts":1417,"tris":2250,"acmr16":0.881,"acmr32":0.637,"atvr32":1.012,"weldable_full":19,"area_m2":0.6733},
+   {"lod":0,"look":15,"verts":1385,"tris":2246,"acmr16":0.833,"acmr32":0.623,"atvr32":1.011,"weldable_full":19,"area_m2":0.684},
+   {"lod":0,"look":16,"verts":1392,"tris":2190,"acmr16":0.832,"acmr32":0.64,"atvr32":1.006,"weldable_full":19,"area_m2":0.78},
+   {"lod":0,"look":17,"verts":1321,"tris":2160,"acmr16":0.844,"acmr32":0.617,"atvr32":1.009,"weldable_full":19,"area_m2":0.7971},
+   {"lod":1,"look":0,"verts":297,"tris":410,"acmr16":0.741,"acmr32":0.724,"atvr32":1.0,"weldable_full":7,"area_m2":0.5326},
+   {"lod":1,"look":1,"verts":320,"tris":434,"acmr16":0.756,"acmr32":0.737,"atvr32":1.0,"weldable_full":7,"area_m2":0.5995},
+   {"lod":1,"look":2,"verts":296,"tris":426,"acmr16":0.707,"acmr32":0.695,"atvr32":1.0,"weldable_full":7,"area_m2":0.6281},
+   {"lod":1,"look":3,"verts":281,"tris":399,"acmr16":0.724,"acmr32":0.704,"atvr32":1.0,"weldable_full":7,"area_m2":0.5396},
+   {"lod":1,"look":4,"verts":284,"tris":414,"acmr16":0.698,"acmr32":0.686,"atvr32":1.0,"weldable_full":7,"area_m2":0.7236},
+   {"lod":1,"look":5,"verts":274,"tris":390,"acmr16":0.723,"acmr32":0.703,"atvr32":1.0,"weldable_full":7,"area_m2":0.5299},
+   {"lod":1,"look":6,"verts":306,"tris":437,"acmr16":0.712,"acmr32":0.7,"atvr32":1.0,"weldable_full":7,"area_m2":0.6285},
+   {"lod":1,"look":7,"verts":327,"tris":444,"acmr16":0.755,"acmr32":0.736,"atvr32":1.0,"weldable_full":7,"area_m2":0.6247},
+   {"lod":1,"look":8,"verts":306,"tris":414,"acmr16":0.756,"acmr32":0.739,"atvr32":1.0,"weldable_full":7,"area_m2":0.6294},
+   {"lod":1,"look":9,"verts":307,"tris":436,"acmr16":0.716,"acmr32":0.704,"atvr32":1.0,"weldable_full":7,"area_m2":0.5665},
+   {"lod":1,"look":10,"verts":308,"tris":414,"acmr16":0.763,"acmr32":0.744,"atvr32":1.0,"weldable_full":7,"area_m2":0.5808},
+   {"lod":1,"look":11,"verts":317,"tris":454,"acmr16":0.709,"acmr32":0.698,"atvr32":1.0,"weldable_full":7,"area_m2":0.5981},
+   {"lod":1,"look":12,"verts":304,"tris":442,"acmr16":0.699,"acmr32":0.688,"atvr32":1.0,"weldable_full":7,"area_m2":0.8626},
+   {"lod":1,"look":13,"verts":287,"tris":390,"acmr16":0.754,"acmr32":0.736,"atvr32":1.0,"weldable_full":7,"area_m2":0.5333},
+   {"lod":1,"look":14,"verts":310,"tris":419,"acmr16":0.759,"acmr32":0.74,"atvr32":1.0,"weldable_full":7,"area_m2":0.5701},
+   {"lod":1,"look":15,"verts":304,"tris":418,"acmr16":0.744,"acmr32":0.727,"atvr32":1.0,"weldable_full":7,"area_m2":0.5858},
+   {"lod":1,"look":16,"verts":293,"tris":422,"acmr16":0.706,"acmr32":0.694,"atvr32":1.0,"weldable_full":7,"area_m2":0.6728},
+   {"lod":1,"look":17,"verts":294,"tris":418,"acmr16":0.722,"acmr32":0.703,"atvr32":1.0,"weldable_full":7,"area_m2":0.6689}
+  ]
+ },
+ "portrait_2d_probe": {"note":"stress crowd, 3D view, 8 s uncapped; CPU probe cargo.draw_character (2D figure redraws that still run while the 3D view is shown): [total ms, calls, frames]","C":[138.73,645,741],"D":[361.79,637,691],"L0":[325.3,592,675],"E6":[94.25,425,616],"D0":[96.99,371,500]},
  "rows": [
   {"fixture":"regular","mode":"map","variant":"C","runs":3,"mean_ms":6.79,"p50_ms":5.67,"p95_ms":8.11,"p95_range":[6.3,9.01],"p99_ms":11.96,"max_ms":527.07,"gpu_mean_ms":0.0,"main_update_ms":2.92,"render_phase_ms":3.73,"draw_calls":537.0,"primitives":97747,"unique_meshes":5,"unique_buffers":15,"unique_kb":10.31,"lod_changes":0,"long_frames":47,"cache_mb":0.61,"shapes":3,"variants":15,"spawn_ms":585.2,"shape_ms":7.8,"variant_ms":2.4,"video_mb":79.21},
   {"fixture":"regular","mode":"map","variant":"E6","runs":3,"mean_ms":6.89,"p50_ms":6.28,"p95_ms":8.1,"p95_range":[7.84,8.52],"p99_ms":10.77,"max_ms":525.38,"gpu_mean_ms":0.0,"main_update_ms":3.1,"render_phase_ms":3.54,"draw_calls":537.2,"primitives":97773,"unique_meshes":22,"unique_buffers":66,"unique_kb":45.38,"lod_changes":0,"long_frames":17,"cache_mb":2.27,"shapes":3,"variants":66,"spawn_ms":579.4,"shape_ms":7.7,"variant_ms":10.1,"video_mb":80.15},
@@ -87,6 +130,5 @@
   {"fixture":"stress","mode":"crowd","variant":"F","runs":3,"mean_ms":14.12,"p50_ms":13.38,"p95_ms":21.43,"p95_range":[19.17,24.96],"p99_ms":25.3,"max_ms":501.68,"gpu_mean_ms":1.63,"main_update_ms":11.56,"render_phase_ms":2.5,"draw_calls":422.9,"primitives":428366,"unique_meshes":62,"unique_buffers":186,"unique_kb":611.92,"lod_changes":15,"long_frames":16,"cache_mb":7.39,"shapes":51,"variants":162,"spawn_ms":794.7,"shape_ms":126.3,"variant_ms":45.5,"video_mb":126.57},
   {"fixture":"stress","mode":"crowd","variant":"G","runs":3,"mean_ms":17.24,"p50_ms":14.28,"p95_ms":25.87,"p95_range":[16.6,27.42],"p99_ms":33.65,"max_ms":535.7,"gpu_mean_ms":1.7,"main_update_ms":13.65,"render_phase_ms":2.97,"draw_calls":423.5,"primitives":428883,"unique_meshes":38,"unique_buffers":114,"unique_kb":638.31,"lod_changes":15,"long_frames":25,"cache_mb":6.5,"shapes":29,"variants":104,"spawn_ms":803.8,"shape_ms":109.5,"variant_ms":23.1,"video_mb":126.59},
   {"fixture":"stress","mode":"crowd","variant":"GA","runs":3,"mean_ms":14.83,"p50_ms":13.0,"p95_ms":19.24,"p95_range":[19.09,27.7],"p99_ms":27.34,"max_ms":532.44,"gpu_mean_ms":1.72,"main_update_ms":11.43,"render_phase_ms":3.24,"draw_calls":422.9,"primitives":428048,"unique_meshes":18,"unique_buffers":54,"unique_kb":592.26,"lod_changes":15,"long_frames":28,"cache_mb":5.97,"shapes":19,"variants":64,"spawn_ms":763.0,"shape_ms":98.0,"variant_ms":19.3,"video_mb":126.36}
- ],
- "person_geometry": {"note":"per look: [LOD0,LOD1,LOD2] as [vertices, triangles], one colour variant, Godot 4.7.2","looks":{"0":[[1374,2224],[297,410],[70,72]],"1":[[1333,2122],[320,434],[87,92]],"2":[[1332,2200],[296,426],[74,84]],"3":[[1203,1965],[281,399],[70,72]],"4":[[1316,2180],[284,414],[70,80]],"5":[[1276,2062],[274,390],[70,72]],"6":[[1422,2290],[306,437],[70,80]],"7":[[1371,2170],[327,444],[87,92]],"8":[[1387,2218],[306,414],[85,92]],"9":[[1422,2202],[307,436],[76,76]],"10":[[1444,2280],[308,414],[80,84]],"11":[[1399,2184],[317,454],[93,96]],"12":[[1323,2182],[304,442],[85,100]],"13":[[1406,2280],[287,390],[70,72]],"14":[[1417,2250],[310,419],[76,80]],"15":[[1385,2246],[304,418],[87,92]],"16":[[1392,2190],[293,422],[82,84]],"17":[[1321,2160],[294,418],[85,92]]}}
+ ]
 }
