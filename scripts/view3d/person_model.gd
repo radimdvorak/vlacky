@@ -523,12 +523,12 @@ func _arm_paint(color: Color) -> Callable:
 		return base
 
 
-## The shared Christmas cap (`character_models.gd`), fitted to the head. LOD 1 builds it with
-## six segments, so the cap stays inside the LOD 1 budget.
+## The shared Christmas cap (`character_models.gd`), fitted to the head. Look 0 keeps the
+## exact C cap with six segments at LOD 1.
 func _christmas_cap(model: Node3D, band: Vector3, radius: Vector2) -> void:
 	var segments: int = _owner._segments
-	# Look 0 keeps the exact C cap. Catalogue looks use five segments at LOD 1, so the cap
-	# still fits a bun or pigtails inside the 500-triangle budget.
+	# Catalogue looks use four segments at LOD 1, so the cap still fits a bun or pigtails
+	# inside the 500-triangle budget.
 	if _lod == 1: _owner._segments = 6 if _look == 0 else 4
 	_owner._cap(model, band, radius, 6 if _lod == 0 else 4, 3 if _lod == 0 else 2)
 	_owner._segments = segments

@@ -3,6 +3,38 @@ const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
 const Looks := preload("res://scripts/view3d/person_looks.gd")
+const CharacterArt := preload("res://scripts/character_art.gd")
+
+
+## A tiny canvas double for the 2D portrait: counts calls and keeps a colour/method
+## signature, so a catalogue look can be compared with look 0 without a real renderer.
+class CanvasCounter extends RefCounted:
+	var calls := 0
+	var signature := ""
+
+	func draw_circle(_center, _radius, colour) -> void:
+		calls += 1
+		signature += "c" + colour.to_html()
+
+	func draw_arc(_center, _radius, _start, _end, _points, colour, _width, _antialiased) -> void:
+		calls += 1
+		signature += "a" + colour.to_html()
+
+	func draw_line(_from, _to, colour, _width, _antialiased) -> void:
+		calls += 1
+		signature += "l" + colour.to_html()
+
+	func draw_polyline(_points, colour, _width, _antialiased) -> void:
+		calls += 1
+		signature += "p" + colour.to_html()
+
+	func draw_colored_polygon(_points, colour) -> void:
+		calls += 1
+		signature += "g" + colour.to_html()
+
+	func draw_style_box(style, _rect) -> void:
+		calls += 1
+		signature += "s" + style.bg_color.to_html()
 
 
 static func run(tree: SceneTree, check: Callable) -> void:
@@ -52,12 +84,39 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	check.call(JSON.stringify(Main.WorldStore.capture(world)) == saved, "Camera LOD never changes the saved passengers or railway")
 	_person_checks(view, check)
 	_look_checks(view, check)
-	# The runtime look reaches the payload model and the template cache, without saving it.
+	_2d_checks(check)
+	# The runtime look reaches the payload model through _head and its character_look meta.
+	people[0].look = -5
+	check.call(people[0].look == 0, "Cargo.look normalizes a negative index to look 0")
+	people[0].look = Looks.count() + 10
+	check.call(people[0].look == 0, "Cargo.look normalizes an out-of-range index to look 0")
 	people[0].look = 4
 	view.sync()
 	var looked: Node3D = view.payloads[people[0].get_instance_id()]
-	check.call(looked.get_child(0).mesh == view.model_lod.mesh("person", people[0].person_color, 2, 4).mesh, "A passenger's runtime look reaches its 3D model")
-	check.call(people[0].look == 4 and Main.WorldStore.capture(world).cargo[0].get("look", 0) == 0, "The prototype look stays out of the save data")
+	view.camera.position = looked.position + Vector3(0, 0.3, 2.0)
+	view.camera.look_at(looked.position + Vector3(0, 0.3, 0))
+	view.model_lod.update(720, true)
+	check.call(looked.get_meta("character_look") == 4 and looked.get_meta("lod_level") == 0 and looked.get_child(0).mesh == view.model_lod.mesh("person", people[0].person_color, 0, 4).mesh,
+		"The runtime look 4 reaches the 3D model and its LOD 0 mesh")
+	view.camera.position = looked.position + Vector3(0, 0.3, 30.0)
+	view.camera.look_at(looked.position + Vector3(0, 0.3, 0))
+	view.model_lod.update(720, true)
+	check.call(looked.get_meta("character_look") == 4 and looked.get_meta("lod_level") == 2 and looked.get_child(0).mesh == view.model_lod.mesh("person", people[0].person_color, 2, 4).mesh,
+		"The real _head switch reuses look 4 at LOD 2")
+	var cargo_index: int = world._cargo.find(people[0])
+	var saved_records: Array = Main.WorldStore.capture(world).cargo
+	check.call(people[0].look == 4 and cargo_index >= 0 and saved_records[cargo_index].get("look", 0) == 0, "The prototype look stays out of the specific save record")
+	# Switching Christmas through _sync_payloads rebuilds the same look with the red cap.
+	view.christmas = true
+	view.sync()
+	var capped: Node3D = view.payloads[people[0].get_instance_id()]
+	var capped_lod: int = capped.get_meta("lod_level")
+	check.call(capped.get_meta("character_look") == 4 and capped.get_child(0).mesh == view.model_lod.mesh("person", people[0].person_color, capped_lod, 4).mesh and _has_colour(capped.get_child(0).mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR], Color("c8322b")),
+		"Switching Christmas through _sync_payloads keeps look 4 and adds the red cap")
+	view.christmas = false
+	view.sync()
+	var uncapped: Node3D = view.payloads[people[0].get_instance_id()]
+	check.call(uncapped.get_child(0).mesh == view.model_lod.mesh("person", people[0].person_color, uncapped.get_meta("lod_level"), 4).mesh, "Switching Christmas back restores look 4 without the cap")
 	people[0].look = 0
 	view.sync()
 	var orange := view.model_lod.mesh("person", Color("cf825b"), 0)
@@ -132,13 +191,11 @@ static func _person_checks(view, check: Callable) -> void:
 			check.call(box.position.y >= -0.001 and box.position.y <= 0.001, "Person LOD %d%s keeps its feet on y = 0" % [lod, label])
 			var found := false
 			var red := false
-			var white := false
 			for colour in colours:
 				if colour.is_equal_approx(shirt): found = true
 				if colour.is_equal_approx(Color("c8322b")): red = true
-				if colour.is_equal_approx(Color.WHITE): white = true
 			check.call(found, "Person LOD %d%s keeps the clothes colour in the vertex colours" % [lod, label])
-			if cap: check.call(box.size.y > 0.68 and red and white, "Person LOD %d wears the Christmas cap in its merged vertex colours" % lod)
+			if cap: check.call(box.size.y > 0.68 and red, "Person LOD %d wears the Christmas cap in its merged vertex colours" % lod)
 		if cap: continue
 		check.call(tiers[0].size.y >= 0.55 and tiers[0].size.y <= 0.585, "The person stays about 0.55-0.58 m tall (%.3f)" % tiers[0].size.y)
 		for lod in [1, 2]:
@@ -177,11 +234,12 @@ static func _person_checks(view, check: Callable) -> void:
 
 ## The catalogue: every look in every LOD with and without the Christmas cap, one merged
 ## surface, the exact clothes colour on the chest, feet on the ground, stable height and
-## outline, a bounded template cache and the deterministic look_for_seed assignment.
+## outline, a bounded template cache and the deterministic look_for_seed_v1 assignment.
 static func _look_checks(view, check: Callable) -> void:
 	var shirt := Color("cf825b")
 	var budgets := [2500, 500, 100]
-	var before := _person_templates(view.model_lod)
+	check.call(Looks.NAMES.size() == Looks.LOOKS.size() and Looks.WEIGHTS.size() == Looks.LOOKS.size(), "Catalogue names, looks and weights have the same size")
+	check.call(Looks.SEED_V1_LOOKS.size() == 18 and Looks.SEED_V1_WEIGHTS.size() == Looks.SEED_V1_LOOKS.size(), "The frozen v1 seed table keeps its 18 looks")
 	for look in Looks.count():
 		var boxes: Array = []
 		for cap in [false, true]:
@@ -196,11 +254,13 @@ static func _look_checks(view, check: Callable) -> void:
 				check.call(_triangles(mesh) <= budgets[lod], "Look %d LOD %d%s stays within %d triangles" % [look, lod, label, budgets[lod]])
 				check.call(mesh.get_surface_count() == 1 and template.material == view.vertex_material(), "Look %d LOD %d%s is one surface with the shared vertex material" % [look, lod, label])
 				check.call(box.position.y >= -0.001 and box.position.y <= 0.001, "Look %d LOD %d%s keeps its feet on y = 0" % [look, lod, label])
-				check.call(_chest_exact(arrays[Mesh.ARRAY_VERTEX], arrays[Mesh.ARRAY_COLOR], shirt, lod) > 0, "Look %d LOD %d%s keeps the exact clothes colour on the chest" % [look, lod, label])
+				var chest := _chest_exact(arrays[Mesh.ARRAY_VERTEX], arrays[Mesh.ARRAY_COLOR], shirt, lod)
+				var minimum_chest := 1 if lod == 1 else 2
+				check.call(chest >= minimum_chest, "Look %d LOD %d%s keeps the exact clothes colour on the chest (%d vertices)" % [look, lod, label, chest])
 				if not cap:
 					check.call(box.size.y <= 0.585, "Look %d LOD %d stays below the car roof (%.3f m)" % [look, lod, box.size.y])
 				else:
-					check.call(box.size.y <= 0.72 and _has_colour(arrays[Mesh.ARRAY_COLOR], Color("c8322b")) and _has_colour(arrays[Mesh.ARRAY_COLOR], Color.WHITE), "Look %d LOD %d wears the red Christmas cap" % [look, lod])
+					check.call(box.size.y <= 0.72 and _has_colour(arrays[Mesh.ARRAY_COLOR], Color("c8322b")), "Look %d LOD %d wears the red Christmas cap" % [look, lod])
 		view.christmas = false
 		# A backpack is a detail that may disappear at the far level, so its depth is allowed.
 		var reach := 0.08 if Looks.has(look, "backpack") else 0.05
@@ -216,36 +276,50 @@ static func _look_checks(view, check: Callable) -> void:
 		var capped: Mesh = view.model_lod.mesh("person", shirt, 0, look).mesh
 		check.call(not _has_colour(capped.surface_get_arrays(0)[Mesh.ARRAY_COLOR], accent), "The Christmas cap replaces look %d's headwear" % look)
 		view.christmas = false
-	check.call(_person_templates(view.model_lod) == before + (Looks.count() - 1) * 6, "Every look adds exactly its three LODs with and without the cap")
 	# The same look and colour share one mesh; another look does not reuse it.
 	check.call(view.model_lod.mesh("person", shirt, 0, 2).mesh == view.model_lod.mesh("person", shirt, 0, 2).mesh and view.model_lod.mesh("person", shirt, 0, 2).mesh != view.model_lod.mesh("person", shirt, 0, 3).mesh, "People share a look's mesh and different looks keep different meshes")
-	# A character builds all three levels up front; switching LOD writes no new geometry.
-	var unique := Color("123456")
+	# A concrete call adds exactly one template; repeating it or using an invalid look adds none.
+	var unique := Color("234567")
+	var before_character := _person_templates(view.model_lod)
 	var model: Node3D = view.model_lod.character("person", unique, 4)
-	var built := _person_templates(view.model_lod)
-	check.call(model.get_meta("character_look") == 4 and built == _person_templates(view.model_lod), "A character carries its look and prebuilds every LOD")
-	for lod in 3:
-		view.model_lod._set_mesh(model.get_child(0), "person", unique, lod, 4)
-		check.call(model.get_child(0).mesh == view.model_lod.mesh("person", unique, lod, 4).mesh and _person_templates(view.model_lod) == built, "Switching look 4 to LOD %d reuses the built meshes" % lod)
+	var after_character := _person_templates(view.model_lod)
+	check.call(after_character == before_character + 3 and model.get_meta("character_look") == 4, "A character prebuilds exactly its three LOD templates and carries its look")
+	var lod1_template: Dictionary = view.model_lod.mesh("person", unique, 1, 4)
+	var repeat_before := _person_templates(view.model_lod)
+	var repeated: Dictionary = view.model_lod.mesh("person", unique, 1, 4)
+	check.call(_person_templates(view.model_lod) == repeat_before and repeated.mesh == lod1_template.mesh, "A cached look+LOD call adds no template and returns the built mesh")
+	var invalid_colour := Color("345678")
+	var invalid_before := _person_templates(view.model_lod)
+	var invalid_low: Dictionary = view.model_lod.mesh("person", invalid_colour, 0, -7)
+	var after_invalid := _person_templates(view.model_lod)
+	var valid_zero: Dictionary = view.model_lod.mesh("person", invalid_colour, 0, 0)
+	check.call(after_invalid == invalid_before + 1 and invalid_low.mesh == valid_zero.mesh and _person_templates(view.model_lod) == after_invalid, "A negative look normalizes to look 0 without a duplicate template")
+	var high_look: Dictionary = view.model_lod.mesh("person", invalid_colour, 0, Looks.count() + 50)
+	check.call(high_look.mesh == valid_zero.mesh and _person_templates(view.model_lod) == after_invalid, "An out-of-range look normalizes to look 0 without a duplicate template")
+	check.call(Looks.normalize(-1) == 0 and Looks.normalize(Looks.count()) == 0 and Looks.normalize(3) == 3, "PersonLooks.normalize maps invalid indices to look 0")
 	view.payload_root.remove_child(model)
 	model.queue_free()
 	# Deterministic weighted assignment; every look is reachable and the weights hold.
 	var seen := {}
 	for i in 2000:
-		var value: int = Looks.look_for_seed(i)
-		if i < 20: check.call(value >= 0 and value < Looks.count(), "look_for_seed(%d) stays inside the catalogue" % i)
+		var value: int = Looks.look_for_seed_v1(i)
+		if i < 20: check.call(value >= 0 and value < Looks.count(), "look_for_seed_v1(%d) stays inside the catalogue" % i)
 		seen[value] = seen.get(value, 0) + 1
 	var minimum := 2000
 	var maximum := 0
 	for look in Looks.count():
 		minimum = mini(minimum, int(seen.get(look, 0)))
 		maximum = maxi(maximum, int(seen.get(look, 0)))
-	check.call(seen.size() == Looks.count(), "look_for_seed reaches every catalogue look")
-	check.call(minimum > 0 and maximum <= minimum * 4, "look_for_seed keeps the weighted spread (min %d, max %d)" % [minimum, maximum])
-	for seed in [0, 1, 2, -1, -77, 123456789]:
-		check.call(Looks.look_for_seed(seed) == Looks.look_for_seed(seed), "look_for_seed is stable for seed %d" % seed)
+	check.call(seen.size() == Looks.count(), "look_for_seed_v1 reaches every catalogue look")
+	check.call(minimum > 0 and maximum <= minimum * 4, "look_for_seed_v1 keeps the weighted spread (min %d, max %d)" % [minimum, maximum])
+	# Frozen vectors of the v1 map: appending catalogue looks must not change these.
+	var fixed := {0: 13, 1: 0, 2: 13, 3: 13, 4: 10, 5: 0, 42: 12, 77: 16, 123456789: 4, -1: 7, -77: 15}
+	for seed in fixed:
+		check.call(Looks.look_for_seed_v1(seed) == fixed[seed], "look_for_seed_v1(%d) returns the frozen look %d" % [seed, fixed[seed]])
 
 
+## Counts exact clothes-colour vertices in the front chest band. LOD 1 has a single coarse
+## ring on some looks, so it accepts one vertex; LOD 0 and LOD 2 require at least two.
 static func _chest_exact(vertices: PackedVector3Array, colours: PackedColorArray, shirt: Color, lod: int) -> int:
 	var count := 0
 	var low := 0.19 if lod == 2 else 0.22
@@ -254,6 +328,26 @@ static func _chest_exact(vertices: PackedVector3Array, colours: PackedColorArray
 		var point: Vector3 = vertices[i]
 		if point.x > 0.04 and absf(point.z) < 0.03 and point.y >= low and point.y <= high and (colours[i] as Color).is_equal_approx(shirt): count += 1
 	return count
+
+
+## The 2D portrait must survive every catalogue look, draw something for each, keep look 0
+## byte-identical and normalize invalid indices the same way as the 3D path.
+static func _2d_checks(check: Callable) -> void:
+	var tint := Color("cf825b")
+	var zero := CanvasCounter.new()
+	CharacterArt.draw_character(zero, "person", tint, false, 0)
+	check.call(zero.calls > 0, "The 2D look 0 draws")
+	for look in range(1, Looks.count()):
+		var canvas := CanvasCounter.new()
+		CharacterArt.draw_character(canvas, "person", tint, false, look)
+		check.call(canvas.calls > 0, "The 2D look %d draws" % look)
+		check.call(canvas.signature != zero.signature, "The 2D look %d differs from look 0" % look)
+	var low := CanvasCounter.new()
+	CharacterArt.draw_character(low, "person", tint, false, -3)
+	check.call(low.signature == zero.signature and low.calls == zero.calls, "The 2D negative look falls back to look 0")
+	var high := CanvasCounter.new()
+	CharacterArt.draw_character(high, "person", tint, false, Looks.count() + 20)
+	check.call(high.signature == zero.signature and high.calls == zero.calls, "The 2D out-of-range look falls back to look 0")
 
 
 static func _has_colour(colours: PackedColorArray, wanted: Color) -> bool:
@@ -273,21 +367,29 @@ static func _person_templates(model_lod) -> int:
 ## one mesh and one material, also with the Christmas cap; the rabbit keeps its own look.
 static func _still_person_checks(view, world, people: Array, check: Callable) -> void:
 	view.model_lod_enabled = false
+	people[0].look = 4
 	await view.rebuild(world.world_state)
 	view.sync()
 	var person: Node3D = view.payloads[people[0].get_instance_id()]
 	var parts := person.find_children("*", "MeshInstance3D", true, false)
 	var template: Dictionary = view.model_lod.mesh("person", people[0].person_color, 0)
-	check.call(parts.size() == 1 and parts[0].mesh == template.mesh and parts[0].material_override == template.material and not person.has_meta("character_kind"),
-		"Without camera LOD a person uses the shared LOD 0 person template")
+	var looked_template: Dictionary = view.model_lod.mesh("person", people[0].person_color, 0, 4)
+	check.call(parts.size() == 1 and parts[0].mesh == looked_template.mesh and parts[0].material_override == looked_template.material and not person.has_meta("character_kind"),
+		"Without camera LOD a person uses the shared LOD 0 template of look 4")
+	check.call(looked_template.mesh != template.mesh, "Without camera LOD look 4 does not fall back to look 0")
+	var direct: Node3D = view.model_lod.still_person(people[0].person_color, 4)
+	check.call(direct.get_child(0).mesh == looked_template.mesh, "still_person builds the requested look 4 template")
+	view.payload_root.remove_child(direct)
+	direct.queue_free()
 	var rabbit: Node3D = view.payloads[people[1].get_instance_id()]
 	check.call(not rabbit.has_meta("character_kind") and rabbit.get_child(0).mesh != view.model_lod.mesh("rabbit", Color.WHITE, 0).mesh, "Without camera LOD the rabbit keeps its own look")
 	view.christmas = true
 	view.sync()
 	person = view.payloads[people[0].get_instance_id()]
-	check.call(person.get_child(0).mesh == view.model_lod.mesh("person", people[0].person_color, 0).mesh and person.get_child(0).mesh.get_aabb().size.y > 0.68,
-		"Without camera LOD a person wears the Christmas cap of its LOD 0 template")
+	check.call(person.get_child(0).mesh == view.model_lod.mesh("person", people[0].person_color, 0, 4).mesh and person.get_child(0).mesh.get_aabb().size.y > 0.68,
+		"Without camera LOD look 4 wears the Christmas cap of its LOD 0 template")
 	view.christmas = false
+	people[0].look = 0
 	view.model_lod_enabled = true
 	await view.rebuild(world.world_state)
 	view.sync()

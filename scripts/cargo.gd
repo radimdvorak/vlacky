@@ -4,6 +4,7 @@ const AudioSettings := preload("res://scripts/audio_settings.gd")
 
 const PICK_RADIUS := 28.0
 const CharacterArt := preload("res://scripts/character_art.gd")
+const Looks := preload("res://scripts/view3d/person_looks.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const HouseArt := preload("res://scripts/house_art.gd")
 const StationFlags := preload("res://scripts/station_flags.gd")
@@ -34,7 +35,7 @@ var person_color := Color("648fc0")
 ## the capture tool sets it directly and every world figure keeps the default 0.
 var look := 0:
 	set(value):
-		look = value
+		look = Looks.normalize(value)
 		queue_redraw()
 var play_slot := "":
 	set(value):

@@ -66,7 +66,8 @@ func _run() -> void:
 
 
 ## Prints the exact merged-mesh triangles, surfaces, AABB, chest colour and build time of
-## every look, LOD and cap. Also the look_for_seed distribution and the cache growth.
+## every look, LOD and cap. Also the look_for_seed_v1 distribution, cache growth and the
+## cost of a colour variant by copying vertex colours against a full template build.
 func _measure() -> void:
 	var view = View.new()
 	view.model_lod_enabled = true
@@ -105,7 +106,7 @@ func _measure() -> void:
 		print("BUILD look=%d name=%s ms=%.3f" % [look, Looks.look(look).name, ms])
 	var distribution := {}
 	for i in 5000:
-		var look := Looks.look_for_seed(i)
+		var look := Looks.look_for_seed_v1(i)
 		distribution[look] = distribution.get(look, 0) + 1
 	print("DISTRIBUTION ", distribution)
 	print("CACHE look=0 person_templates=", _person_templates(view.model_lod))
@@ -116,11 +117,45 @@ func _measure() -> void:
 		local.configure(view)
 		local.templates.clear()
 		for i in count:
-			var look := Looks.look_for_seed(9000 + i)
+			var look := Looks.look_for_seed_v1(9000 + i)
 			var colour: Color = Main.TRAIN_COLORS[i % Main.TRAIN_COLORS.size()]
 			for lod in 3: local.mesh("person", colour, lod, look)
 		growth[count] = {"templates": _person_templates(local), "mesh_bytes": _template_bytes(local)}
 		print("GROWTH passengers=%d templates=%d bytes=%d" % [count, growth[count].templates, growth[count].mesh_bytes])
+	# Copying a built mesh and swapping the exact clothes colour is much cheaper than
+	# building the same shapes again. Only the exact base colour is swapped here; a real
+	# production recolour would also need the derived shades (trousers, trims) mapped.
+	view.christmas = false
+	var variant_colour := Color("648fc0")
+	var full_ms := []
+	var copy_ms := []
+	for look in Looks.count():
+		var local = ModelLOD.new()
+		local.configure(view)
+		var started := Time.get_ticks_usec()
+		for lod in 3: local.mesh("person", variant_colour, lod, look)
+		full_ms.append((Time.get_ticks_usec() - started) / 1000.0)
+		started = Time.get_ticks_usec()
+		for lod in 3:
+			var source: Mesh = view.model_lod.mesh("person", SHIRT, lod, look).mesh
+			var arrays: Array = source.surface_get_arrays(0)
+			var colours: PackedColorArray = arrays[Mesh.ARRAY_COLOR].duplicate()
+			for i in colours.size():
+				if (colours[i] as Color).is_equal_approx(SHIRT): colours[i] = variant_colour
+			arrays[Mesh.ARRAY_COLOR] = colours
+			var variant := ArrayMesh.new()
+			variant.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			if variant.get_surface_count() != 1: push_error("Colour variant lost its surface")
+		copy_ms.append((Time.get_ticks_usec() - started) / 1000.0)
+	var full_total := 0.0
+	var copy_total := 0.0
+	for value in full_ms: full_total += value
+	for value in copy_ms: copy_total += value
+	_metrics["color_variant"] = {"looks": Looks.count(), "full_build_ms": full_ms, "copy_ms": copy_ms,
+		"full_total_ms": full_total, "copy_total_ms": copy_total,
+		"full_average_ms": full_total / Looks.count(), "copy_average_ms": copy_total / Looks.count(),
+		"note": "Copy replaces only the exact clothes base colour; derived shades would need a production paint mask."}
+	print("COLOR_VARIANT full_total_ms=%.2f copy_total_ms=%.2f full_avg_ms=%.2f copy_avg_ms=%.2f" % [full_total, copy_total, full_total / Looks.count(), copy_total / Looks.count()])
 	_metrics["shapes"] = shapes
 	_metrics["build_ms"] = timings
 	_metrics["distribution_5000"] = distribution
@@ -673,7 +708,9 @@ func _write_manifest() -> void:
 	existing["study"] = "character-art-iii"
 	existing["date"] = "2026-12-08"
 	existing["engine"] = Engine.get_version_info().string
-	existing["renderer"] = "Compatibility (OpenGL), " + str(RenderingServer.get_video_adapter_name()) if not DisplayServer.get_name() == "headless" else "headless"
+	# A headless measurement keeps the renderer string from the windowed capture run.
+	if DisplayServer.get_name() != "headless":
+		existing["renderer"] = "Compatibility (OpenGL), " + str(RenderingServer.get_video_adapter_name())
 	var file := FileAccess.open(absolute, FileAccess.WRITE)
 	file.store_string(JSON.stringify(existing, "\t"))
 	file.close()

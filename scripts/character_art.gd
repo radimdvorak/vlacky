@@ -8,6 +8,7 @@ const KINDS := ["", "person", "cat", "dog", "turtle", "deer", "rabbit", "snowman
 ## `christmas` puts a red cap with a white pom-pom on a person (animals stay as they are).
 ## `look` is the Character Art III catalogue index; look 0 is the original C portrait.
 static func draw_character(canvas, kind: String, tint: Color, christmas := false, look := 0) -> void:
+	look = Looks.normalize(look)
 	canvas.draw_circle(Vector2(2, 8), 14, Color(0, 0, 0, 0.14))
 	if kind == "person" and look > 0:
 		_person_look(canvas, tint, christmas, look)

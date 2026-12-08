@@ -7,8 +7,10 @@ extends RefCounted
 ## append-only: a saved look is an index, so new looks may only be added at the end.
 ##
 ## Parts are shared and combined, but the looks are matched by hand: no independent random
-## draw of every property. `look_for_seed` assigns a look deterministically from an integer
-## seed (world counter, position hash) without touching a global RNG.
+## draw of every property. `look_for_seed_v1` assigns a look deterministically from an
+## integer seed (world counter, position hash) without touching a global RNG. Its mapping
+## is frozen: appending a look must not remap old seeds. Future catalogue entries need a
+## new version of the function used only for newly created figures.
 
 const NAMES := [
 	"C",
@@ -88,7 +90,18 @@ const LOOKS := [
 
 ## How often a look appears when a seed is assigned. Quieter everyday looks are a little
 ## more common; the specific archetypes (railway worker, grandma, gentleman) stay rarer.
+## A future v2 assignment may use this table; v1 below keeps its own frozen copy.
 const WEIGHTS := [
+	3, 2, 3, 1, 2, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1,
+]
+
+## Frozen v1 seed map: 18 looks and their weights exactly as first shipped in the prototype.
+## Never edit these arrays (except tests/docs that pin the mapping); a new catalogue look
+## belongs to a new function version, not to v1.
+const SEED_V1_LOOKS := [
+	0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+]
+const SEED_V1_WEIGHTS := [
 	3, 2, 3, 1, 2, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1,
 ]
 
@@ -97,8 +110,14 @@ static func count() -> int:
 	return LOOKS.size()
 
 
+## Any index outside the catalogue is look 0, so invalid saves and prototype callers never
+## create duplicate templates or make 2D and 3D disagree.
+static func normalize(index: int) -> int:
+	return index if index >= 0 and index < LOOKS.size() else 0
+
+
 static func look(index: int) -> Dictionary:
-	return LOOKS[clampi(index, 0, LOOKS.size() - 1)]
+	return LOOKS[normalize(index)]
 
 
 static func skin(index: int) -> Color:
@@ -117,10 +136,11 @@ static func has(look_index: int, accessory: String) -> bool:
 	return look(look_index).accessories.has(accessory)
 
 
-## The stable, pure assignment used by the prototype tool and the future save format.
-## A custom integer hash (no global RNG, no engine hash), then a weighted choice over the
-## append-only catalogue. The same seed always returns the same look.
-static func look_for_seed(seed: int) -> int:
+## Version 1 of the stable, pure assignment used by the prototype tool and old-world
+## migration. A custom integer hash (no global RNG, no engine hash), then a weighted choice
+## over the frozen v1 table. Appending catalogue looks never changes these results; a
+## future extension adds `look_for_seed_v2` for newly created figures instead.
+static func look_for_seed_v1(seed: int) -> int:
 	var h := seed & 0x7fffffff
 	h = (h ^ (h >> 16)) & 0x7fffffff
 	h = (h * 1103515245 + 12345) & 0x7fffffff
@@ -128,9 +148,9 @@ static func look_for_seed(seed: int) -> int:
 	h = (h * 22695477 + 1) & 0x7fffffff
 	h = (h ^ (h >> 16)) & 0x7fffffff
 	var total := 0
-	for weight in WEIGHTS: total += weight
+	for weight in SEED_V1_WEIGHTS: total += weight
 	var pick := h % total
-	for i in LOOKS.size():
-		pick -= WEIGHTS[i]
-		if pick < 0: return i
-	return LOOKS.size() - 1
+	for i in SEED_V1_WEIGHTS.size():
+		pick -= SEED_V1_WEIGHTS[i]
+		if pick < 0: return SEED_V1_LOOKS[i]
+	return SEED_V1_LOOKS[SEED_V1_LOOKS.size() - 1]

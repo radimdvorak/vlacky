@@ -4,6 +4,7 @@ const NEAR := 160.0
 const MEDIUM := 60.0
 const HLOD := preload("res://scripts/view3d/forest_hlod.gd")
 const CharacterModels := preload("res://scripts/view3d/character_models.gd")
+const PersonLooks := preload("res://scripts/view3d/person_looks.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const CHARACTER_NEAR := 70.0
 const CHARACTER_MEDIUM := 25.0
@@ -137,7 +138,7 @@ func mesh(kind: String, color: Color, lod: int, look := 0) -> Dictionary:
 	if kind in ["rabbit", "snowman"]: color = Color.WHITE  # One fixed coat (or palette), independent of the person's colour.
 	# A person wears the Christmas cap while the view shows Christmas: its own template per look.
 	var cap: bool = kind == "person" and view.christmas
-	var person_look: int = look if kind == "person" else 0
+	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
 	var opts: RenderOptions = _options()
 	var silhouette_key: float = opts.silhouette if kind == "tree" and lod > 0 else 0.0
 	var key := [kind, color, lod, cap, silhouette_key]
@@ -185,16 +186,17 @@ func mesh(kind: String, color: Color, lod: int, look := 0) -> Dictionary:
 
 func character(kind: String, color: Color, look := 0) -> Node3D:
 	# Every level of the combination is built up front, so switching LOD only swaps meshes.
-	for lod in 3: mesh(kind, color, lod, look)
+	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
+	for lod in 3: mesh(kind, color, lod, person_look)
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
 	var part := MeshInstance3D.new()
 	model.add_child(part)
 	model.set_meta("character_kind", kind)
 	model.set_meta("character_color", color)
-	model.set_meta("character_look", look if kind == "person" else 0)
+	model.set_meta("character_look", person_look)
 	model.set_meta("lod_level", 2)
-	_set_mesh(part, kind, color, 2, look)
+	_set_mesh(part, kind, color, 2, person_look)
 	return model
 
 
@@ -205,7 +207,7 @@ func still_person(color: Color, look := 0) -> Node3D:
 	view.payload_root.add_child(model)
 	var part := MeshInstance3D.new()
 	model.add_child(part)
-	_set_mesh(part, "person", color, 0, look)
+	_set_mesh(part, "person", color, 0, PersonLooks.normalize(look))
 	return model
 
 
