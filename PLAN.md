@@ -12,6 +12,14 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 6. **Překlady textů hry:** zdrojem zůstává čeština; texty přesunout do překladových tabulek Godotu (`tr()`, CSV/PO), nejdřív angličtina. Rozhodnout, jak s texty kreslenými v `_draw()`, s názvy míst/postaviček a s delšími texty v nabídce pro rodiče; hlídat, aby se delší anglické popisky vešly do tlačítek bez čtení (děti nečtou, ale rodiče ano).
 7. **Sentry na Linuxu:** `tools/sentry-sdk.ps1` připravuje nativní knihovny jen pro Windows a Android, proto linuxový build hlášení chyb vynechává. Doplnit linuxové knihovny se stejným ověřením SHA-256, zapnout DSN v `tools/linux.sh` (výchozí stav ve hře dál vypnutý), ověřit spuštění a testovací hlášení a upravit `PRIVACY.md`, pokud se tím něco mění.
 
+## Nápady s prioritou (po postavičkách)
+
+- **Vchod na hřiště a do zahrady:** opravit to, že postavičky chodí na hřiště nebo na zahradu přes plot — měly by vždy chodit vchodem.
+- **Automatické střídání ročních období.**
+- **Noc (ve 3D s noční oblohou):** včetně možného rozšíření o souhvězdí podle roční doby a polohy zařízení (ČR apod.).
+- **Cyklus dne:** přidat po dokončení noci.
+- **Intenzita srážek:** možnost nastavit intenzitu deště / sněžení.
+
 ## Známé chyby ze scénářů příběhů
 
 Odhalil je `tests/story_simulation_test.gd` (profil `Story`) a noční simulace.
