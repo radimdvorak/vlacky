@@ -1,12 +1,17 @@
 extends RefCounted
 ## Shared portraits for passengers in the world and in the character picker.
 
+const Looks := preload("res://scripts/view3d/person_looks.gd")
 const KINDS := ["", "person", "cat", "dog", "turtle", "deer", "rabbit", "snowman"]
 
 
 ## `christmas` puts a red cap with a white pom-pom on a person (animals stay as they are).
-static func draw_character(canvas, kind: String, tint: Color, christmas := false) -> void:
+## `look` is the Character Art III catalogue index; look 0 is the original C portrait.
+static func draw_character(canvas, kind: String, tint: Color, christmas := false, look := 0) -> void:
 	canvas.draw_circle(Vector2(2, 8), 14, Color(0, 0, 0, 0.14))
+	if kind == "person" and look > 0:
+		_person_look(canvas, tint, christmas, look)
+		return
 	match kind:
 		"rabbit":
 			var coat := Color("eee0c5")
@@ -98,6 +103,76 @@ static func draw_character(canvas, kind: String, tint: Color, christmas := false
 			canvas.draw_arc(Vector2(-1.6, -5.5), 2.3, 0.25, PI - 0.25, 8, Color("6b3b2a"), 1.1, true)
 			_box(canvas, Rect2(-9.8, -1.8, 19.6, 4.2), Color("d8453a"), 2)
 			_box(canvas, Rect2(4, 1, 4, 10), Color("d8453a"), 2)
+
+
+## A compact 2D companion of a catalogue look: the same skin, hair silhouette, clothes
+## style, face detail and headwear. It is a hint for the world portrait, not a new design.
+static func _person_look(canvas, tint: Color, christmas: bool, look: int) -> void:
+	var profile := Looks.look(look)
+	var skin := Looks.skin(profile.skin)
+	var hair := Looks.hair(profile.hair_color)
+	var accent := Looks.accent(profile.accent)
+	var clothes: int = profile.clothes
+	if Looks.has(look, "backpack"):
+		_box(canvas, Rect2(-14, -1, 5, 13), accent.darkened(0.2), 2)
+	if clothes == 3:
+		# Dress: a flared skirt, bare legs and a fitted bodice.
+		canvas.draw_colored_polygon(PackedVector2Array([Vector2(-12, 19), Vector2(12, 19), Vector2(8, 4), Vector2(-8, 4)]), tint.darkened(0.16))
+		canvas.draw_line(Vector2(-11, 18), Vector2(11, 18), Color("f4e8cc"), 1.6, true)
+		for x in [-4, 4]: _box(canvas, Rect2(x - 2, 15, 4, 6), skin, 2)
+		_box(canvas, Rect2(-9, -2, 18, 13), tint, 7)
+	else:
+		_box(canvas, Rect2(-12, -1, 24, 21), tint, 9)
+		if clothes == 1:
+			_box(canvas, Rect2(-11, 12, 22, 3), tint.lightened(0.2), 1)
+		elif clothes == 2:
+			for x in [-5, 5]: canvas.draw_line(Vector2(x, -3), Vector2(x, 8), tint.darkened(0.2), 2, true)
+			_box(canvas, Rect2(-6, 2, 12, 9), tint, 2)
+		elif clothes == 4:
+			for x in [-11, 8]: _box(canvas, Rect2(x, 0, 4, 18), tint.darkened(0.28), 2)
+	canvas.draw_circle(Vector2(0, -9), 11, skin)
+	canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
+	match int(profile.hair):
+		1:
+			canvas.draw_line(Vector2(-5, -18), Vector2(3, -16), hair, 4, true)
+		2:
+			for x in [-7, 0, 7]: canvas.draw_colored_polygon(PackedVector2Array([Vector2(x - 3, -18), Vector2(x, -24), Vector2(x + 3, -18)]), hair)
+		3:
+			for x in [-10, 10]: _box(canvas, Rect2(x - 2, -12, 4, 14), hair, 2)
+		4:
+			for x in [-12, 12]:
+				canvas.draw_circle(Vector2(x, -1), 4, hair)
+				canvas.draw_circle(Vector2(x, -5), 2, accent.darkened(0.1))
+		5:
+			canvas.draw_circle(Vector2(-8, -18), 4.5, hair)
+	if Looks.has(look, "scarf"):
+		_box(canvas, Rect2(-8, -2, 16, 4), accent, 2)
+		_box(canvas, Rect2(4, 0, 4, 8), accent, 1)
+	_eyes(canvas, -9, 4)
+	if profile.face >= 1:
+		for side in [-1, 1]:
+			canvas.draw_line(Vector2(4.2 * side, -14.5), Vector2(5.6 * side, -15.2 if profile.face == 1 and side > 0 else -14.6), hair.darkened(0.2), 1.1, true)
+	if profile.face == 1: canvas.draw_arc(Vector2(0, -7), 4, 0.15, PI - 0.15, 10, Color("a16c54"), 1.2, true)
+	else: canvas.draw_arc(Vector2(0, -7), 3, 0, PI, 10, Color("a16c54"), 1.2, true)
+	if profile.face == 2 or profile.face == 3:
+		canvas.draw_line(Vector2(-3, -5.5), Vector2(3, -5.5), hair.darkened(0.15), 1.4, true)
+	if profile.face == 3:
+		canvas.draw_arc(Vector2(0, -7), 7, 0.2, PI - 0.2, 10, hair.darkened(0.12), 3, true)
+	if Looks.has(look, "glasses"):
+		for x in [-4, 4]: canvas.draw_arc(Vector2(x, -9), 3.4, 0, TAU, 12, Color("4a4038"), 1.1, true)
+		canvas.draw_line(Vector2(-1, -9), Vector2(1, -9), Color("4a4038"), 1, true)
+	if christmas:
+		_santa_cap(canvas)
+	elif Looks.has(look, "hat"):
+		_box(canvas, Rect2(-15, -19, 30, 2.4), accent, 1)
+		_box(canvas, Rect2(-7, -26, 14, 8), accent, 3)
+	elif Looks.has(look, "cap") or Looks.has(look, "railway_cap"):
+		var dome := PackedVector2Array()
+		for i in 11: dome.append(Vector2(0, -17) + Vector2.from_angle(PI + i * PI / 10.0) * 10.5)
+		canvas.draw_colored_polygon(dome, accent)
+		_box(canvas, Rect2(-11, -18, 22, 3), accent.darkened(0.1), 1)
+		if Looks.has(look, "railway_cap"): _box(canvas, Rect2(-10.5, -18, 21, 1.6), Color("dcae45"), 0)
+		_box(canvas, Rect2(6, -17.5, 10, 2.4), accent.darkened(0.3), 1)
 
 
 ## A red cap over the head (its dome covers the hair and stops above the eyes), with a

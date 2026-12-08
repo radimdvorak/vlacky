@@ -2,6 +2,7 @@ extends RefCounted
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
+const Looks := preload("res://scripts/view3d/person_looks.gd")
 
 
 static func run(tree: SceneTree, check: Callable) -> void:
@@ -50,6 +51,15 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		check.call(sizes[0] > sizes[1] and sizes[1] > sizes[2], item.character_kind + " has successively cheaper geometry")
 	check.call(JSON.stringify(Main.WorldStore.capture(world)) == saved, "Camera LOD never changes the saved passengers or railway")
 	_person_checks(view, check)
+	_look_checks(view, check)
+	# The runtime look reaches the payload model and the template cache, without saving it.
+	people[0].look = 4
+	view.sync()
+	var looked: Node3D = view.payloads[people[0].get_instance_id()]
+	check.call(looked.get_child(0).mesh == view.model_lod.mesh("person", people[0].person_color, 2, 4).mesh, "A passenger's runtime look reaches its 3D model")
+	check.call(people[0].look == 4 and Main.WorldStore.capture(world).cargo[0].get("look", 0) == 0, "The prototype look stays out of the save data")
+	people[0].look = 0
+	view.sync()
 	var orange := view.model_lod.mesh("person", Color("cf825b"), 0)
 	check.call(orange.mesh == view.model_lod.mesh("person", Color("cf825b"), 0).mesh and orange.mesh != view.model_lod.mesh("person", Color("648fc0"), 0).mesh, "People share meshes by colour and preserve distinct clothes")
 	check.call(view.model_lod.mesh("rabbit", Color.RED, 0).mesh == view.model_lod.mesh("rabbit", Color.BLUE, 0).mesh, "Rabbits share their fixed coat across passenger colours")
@@ -163,6 +173,100 @@ static func _person_checks(view, check: Callable) -> void:
 			check.call(_triangles(mesh) == expected[0] and box.position.distance_to(expected[1]) < 0.0002 and box.size.distance_to(expected[2]) < 0.0002 and total.distance_to(expected[3]) < 0.002,
 				"Person LOD %d%s matches its golden mesh" % [lod, " with the Christmas cap" if cap else ""])
 	view.christmas = false
+
+
+## The catalogue: every look in every LOD with and without the Christmas cap, one merged
+## surface, the exact clothes colour on the chest, feet on the ground, stable height and
+## outline, a bounded template cache and the deterministic look_for_seed assignment.
+static func _look_checks(view, check: Callable) -> void:
+	var shirt := Color("cf825b")
+	var budgets := [2500, 500, 100]
+	var before := _person_templates(view.model_lod)
+	for look in Looks.count():
+		var boxes: Array = []
+		for cap in [false, true]:
+			view.christmas = cap
+			var label := " with the Christmas cap" if cap else ""
+			for lod in 3:
+				var template: Dictionary = view.model_lod.mesh("person", shirt, lod, look)
+				var mesh: Mesh = template.mesh
+				var box: AABB = mesh.get_aabb()
+				var arrays: Array = mesh.surface_get_arrays(0)
+				if not cap: boxes.append(box)
+				check.call(_triangles(mesh) <= budgets[lod], "Look %d LOD %d%s stays within %d triangles" % [look, lod, label, budgets[lod]])
+				check.call(mesh.get_surface_count() == 1 and template.material == view.vertex_material(), "Look %d LOD %d%s is one surface with the shared vertex material" % [look, lod, label])
+				check.call(box.position.y >= -0.001 and box.position.y <= 0.001, "Look %d LOD %d%s keeps its feet on y = 0" % [look, lod, label])
+				check.call(_chest_exact(arrays[Mesh.ARRAY_VERTEX], arrays[Mesh.ARRAY_COLOR], shirt, lod) > 0, "Look %d LOD %d%s keeps the exact clothes colour on the chest" % [look, lod, label])
+				if not cap:
+					check.call(box.size.y <= 0.585, "Look %d LOD %d stays below the car roof (%.3f m)" % [look, lod, box.size.y])
+				else:
+					check.call(box.size.y <= 0.72 and _has_colour(arrays[Mesh.ARRAY_COLOR], Color("c8322b")) and _has_colour(arrays[Mesh.ARRAY_COLOR], Color.WHITE), "Look %d LOD %d wears the red Christmas cap" % [look, lod])
+		view.christmas = false
+		# A backpack is a detail that may disappear at the far level, so its depth is allowed.
+		var reach := 0.08 if Looks.has(look, "backpack") else 0.05
+		for lod in [1, 2]:
+			check.call(absf(boxes[lod].size.y - boxes[0].size.y) <= 0.03, "Look %d LOD %d keeps the LOD 0 height" % [look, lod])
+			check.call(absf(boxes[lod].size.x - boxes[0].size.x) <= reach and boxes[lod].size.z >= boxes[0].size.z * 0.65, "Look %d LOD %d keeps the LOD 0 outline" % [look, lod])
+	# The red cap replaces a cap, hat or railway cap (the accent colour disappears).
+	for look in [1, 8, 12, 15, 17]:
+		var accent: Color = Looks.accent(Looks.look(look).accent)
+		var plain: Mesh = view.model_lod.mesh("person", shirt, 0, look).mesh
+		check.call(_has_colour(plain.surface_get_arrays(0)[Mesh.ARRAY_COLOR], accent), "Look %d paints its headwear before Christmas" % look)
+		view.christmas = true
+		var capped: Mesh = view.model_lod.mesh("person", shirt, 0, look).mesh
+		check.call(not _has_colour(capped.surface_get_arrays(0)[Mesh.ARRAY_COLOR], accent), "The Christmas cap replaces look %d's headwear" % look)
+		view.christmas = false
+	check.call(_person_templates(view.model_lod) == before + (Looks.count() - 1) * 6, "Every look adds exactly its three LODs with and without the cap")
+	# The same look and colour share one mesh; another look does not reuse it.
+	check.call(view.model_lod.mesh("person", shirt, 0, 2).mesh == view.model_lod.mesh("person", shirt, 0, 2).mesh and view.model_lod.mesh("person", shirt, 0, 2).mesh != view.model_lod.mesh("person", shirt, 0, 3).mesh, "People share a look's mesh and different looks keep different meshes")
+	# A character builds all three levels up front; switching LOD writes no new geometry.
+	var unique := Color("123456")
+	var model: Node3D = view.model_lod.character("person", unique, 4)
+	var built := _person_templates(view.model_lod)
+	check.call(model.get_meta("character_look") == 4 and built == _person_templates(view.model_lod), "A character carries its look and prebuilds every LOD")
+	for lod in 3:
+		view.model_lod._set_mesh(model.get_child(0), "person", unique, lod, 4)
+		check.call(model.get_child(0).mesh == view.model_lod.mesh("person", unique, lod, 4).mesh and _person_templates(view.model_lod) == built, "Switching look 4 to LOD %d reuses the built meshes" % lod)
+	view.payload_root.remove_child(model)
+	model.queue_free()
+	# Deterministic weighted assignment; every look is reachable and the weights hold.
+	var seen := {}
+	for i in 2000:
+		var value: int = Looks.look_for_seed(i)
+		if i < 20: check.call(value >= 0 and value < Looks.count(), "look_for_seed(%d) stays inside the catalogue" % i)
+		seen[value] = seen.get(value, 0) + 1
+	var minimum := 2000
+	var maximum := 0
+	for look in Looks.count():
+		minimum = mini(minimum, int(seen.get(look, 0)))
+		maximum = maxi(maximum, int(seen.get(look, 0)))
+	check.call(seen.size() == Looks.count(), "look_for_seed reaches every catalogue look")
+	check.call(minimum > 0 and maximum <= minimum * 4, "look_for_seed keeps the weighted spread (min %d, max %d)" % [minimum, maximum])
+	for seed in [0, 1, 2, -1, -77, 123456789]:
+		check.call(Looks.look_for_seed(seed) == Looks.look_for_seed(seed), "look_for_seed is stable for seed %d" % seed)
+
+
+static func _chest_exact(vertices: PackedVector3Array, colours: PackedColorArray, shirt: Color, lod: int) -> int:
+	var count := 0
+	var low := 0.19 if lod == 2 else 0.22
+	var high := 0.4 if lod == 2 else 0.3
+	for i in vertices.size():
+		var point: Vector3 = vertices[i]
+		if point.x > 0.04 and absf(point.z) < 0.03 and point.y >= low and point.y <= high and (colours[i] as Color).is_equal_approx(shirt): count += 1
+	return count
+
+
+static func _has_colour(colours: PackedColorArray, wanted: Color) -> bool:
+	for colour in colours:
+		if colour.is_equal_approx(wanted): return true
+	return false
+
+
+static func _person_templates(model_lod) -> int:
+	var count := 0
+	for key in model_lod.templates:
+		if key is Array and key.size() > 0 and key[0] == "person": count += 1
+	return count
 
 
 ## Without camera LOD a person is the same model: the shared LOD 0 template of its colour,

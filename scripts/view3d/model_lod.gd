@@ -133,16 +133,19 @@ func clear() -> void:
 	_dirty_groves.clear()
 	mark_dirty()
 
-func mesh(kind: String, color: Color, lod: int) -> Dictionary:
+func mesh(kind: String, color: Color, lod: int, look := 0) -> Dictionary:
 	if kind in ["rabbit", "snowman"]: color = Color.WHITE  # One fixed coat (or palette), independent of the person's colour.
 	# A person wears the Christmas cap while the view shows Christmas: its own template per look.
 	var cap: bool = kind == "person" and view.christmas
+	var person_look: int = look if kind == "person" else 0
 	var opts: RenderOptions = _options()
 	var silhouette_key: float = opts.silhouette if kind == "tree" and lod > 0 else 0.0
 	var key := [kind, color, lod, cap, silhouette_key]
+	# Only people carry a look; the rabbit and the snowman keep exactly one look.
+	if kind == "person": key.append(person_look)
 	if kind in ["person", "rabbit", "snowman"]:
 		if not templates.has(key):
-			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, cap)
+			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, cap, person_look)
 			view.pack_meshes(model)
 			var part: MeshInstance3D = model.get_child(0)
 			templates[key] = {"mesh": part.mesh, "material": part.material_override}
@@ -180,27 +183,29 @@ func mesh(kind: String, color: Color, lod: int) -> Dictionary:
 		templates[key] = {"mesh": result, "material": atlas_material}
 	return templates[key]
 
-func character(kind: String, color: Color) -> Node3D:
-	for lod in 3: mesh(kind, color, lod)
+func character(kind: String, color: Color, look := 0) -> Node3D:
+	# Every level of the combination is built up front, so switching LOD only swaps meshes.
+	for lod in 3: mesh(kind, color, lod, look)
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
 	var part := MeshInstance3D.new()
 	model.add_child(part)
 	model.set_meta("character_kind", kind)
 	model.set_meta("character_color", color)
+	model.set_meta("character_look", look if kind == "person" else 0)
 	model.set_meta("lod_level", 2)
-	_set_mesh(part, kind, color, 2)
+	_set_mesh(part, kind, color, 2, look)
 	return model
 
 
 ## A person without camera LOD (`model_lod_enabled = false`): the shared LOD 0 template
-## (one mesh and one material per clothes colour) that never switches level.
-func still_person(color: Color) -> Node3D:
+## (one mesh and one material per clothes colour and look) that never switches level.
+func still_person(color: Color, look := 0) -> Node3D:
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
 	var part := MeshInstance3D.new()
 	model.add_child(part)
-	_set_mesh(part, "person", color, 0)
+	_set_mesh(part, "person", color, 0, look)
 	return model
 
 
@@ -458,8 +463,8 @@ func _glass_material() -> StandardMaterial3D:
 		_glass["material"] = material
 	return _glass.material
 
-func _set_mesh(part: MeshInstance3D, kind: String, color: Color, lod: int) -> void:
-	var template := mesh(kind, color, lod)
+func _set_mesh(part: MeshInstance3D, kind: String, color: Color, lod: int, look := 0) -> void:
+	var template := mesh(kind, color, lod, look)
 	part.mesh = template.mesh
 	part.material_override = template.material
 
@@ -627,7 +632,7 @@ func _head(logical_height: float, pixel_scale := -1.0) -> void:
 		if lod == previous: continue
 		changes += 1
 		model.set_meta("lod_level", lod)
-		_set_mesh(model.get_child(0), kind, model.get_meta("character_color"), lod)
+		_set_mesh(model.get_child(0), kind, model.get_meta("character_color"), lod, model.get_meta("character_look", 0))
 	for model in view.models.values():
 		if not model.has_meta("lod_color"): continue
 		var kind: String = model.get_meta("kind")
