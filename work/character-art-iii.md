@@ -304,7 +304,7 @@ První snímek s davem (během zahřívání) je v D delší: 1,79 → 2,00 s (r
 
 ## Performance Recovery (2026-12-08)
 
-Větev `exp/cha3-perf` (z `experiment/character-art-iii` `1322a92`). Cíl: najít, proč má D (18 vzhledů) na Galaxy Tab A7 horší P95 než C, a připravit měřitelné varianty. Příčina je na Moto G73 nalezená (2D kresba postaviček během 3D, viz Rozlišovací testy) a opravy O1 a O2 jsou implementované (viz Opravy O1 a O2); hypotézy v tabulce níže jsou stav před měřením na G73.
+Větev `exp/cha3-perf` (z `experiment/character-art-iii` `1322a92`). Cíl: najít, proč má D (18 vzhledů) na Galaxy Tab A7 horší P95 než C, a připravit měřitelné varianty. Příčina je na Moto G73 nalezená (2D kresba postaviček během 3D, viz Rozlišovací testy) a opravy O1 a O2 jsou implementované a na Moto G73 ověřené (viz Opravy O1 a O2); Galaxy Tab A7 zatím měřený není. Hypotézy v tabulce níže jsou stav před měřením na G73.
 
 ### Skutečný formát bufferů
 
@@ -463,7 +463,41 @@ Postavičky se na mapě překreslují asi 95–108× za sekundu. O2 zlevní jedn
 
 **Další 2D uzly kreslené ve 3D (zjištění, neopraveno):** census signálu `draw` (`BENCH_2D_DRAWS`, stress dav ve 3D, 8 s, všechny varianty, s O1 i bez něj) ukazuje: `rail_feature.gd` ≈ 1 300–2 200, `smoke.gd` ≈ 460–730, `Node2D` bez skriptu ≈ 400–630, `road_car.gd` ≈ 130–150, vestavěné skripty 15. Signál `draw` se u postaviček s O1 vyšle dál, ale `_draw` hned skončí. Cena ostatních uzlů se neměřila. Nejvíc jich má `rail_feature.gd`, a pokud se na telefonu ukáže `main_update` ve 3D jako problém, je kandidátem na stejnou opravu jako O1.
 
-**Mobilní ověření zatím chybí.** Moto G73 byl během implementace nedostupný (Tailscale ping odpovídal, port bezdrátového ladění 42591 odmítal spojení). APK `2fe5fde` je připravené, příkazy jsou níže. **Regrese na telefonu tedy zatím není potvrzená jako vyřešená.**
+#### Moto G73: ověření O1 a O2
+
+APK `2fe5fde` (SHA-256 `F8F341FA…CFB3E8E`), stress, skutečný provoz 18 s na pohled, vozidla rozjetá a ujetá vzdálenost ověřená (auta ≈ 31,8–31,9 tis., vlaky ≈ 2,8 tis. jednotek). Jedna relace bez výpadku spojení (jen SDK adb, smyčka udržování spojení nemusela ani jednou připojovat). Limit **P95 ≤ 33,3 ms**. Uvádí se medián běhů, v hranatých závorkách jednotlivé běhy. Průměr, P99, nejhorší snímek a nejhorší 5s okno jsou zvlášť. Data: `perf_fixes` v [character-art-iii-perf-moto-g73-2026-12-08.json](benchmarks/character-art-iii-perf-moto-g73-2026-12-08.json).
+
+**Rychlá sada: každá oprava zvlášť, potom kombinace** (střídané pořadí dopředu a pozpátku; C+0 zahrnuje 5 běhů z kroků 1–3):
+
+| Pohled | Varianta | P95 | Průměr | P99 | Max | Nejhorší 5 s (P95) | `main_update` |
+|---|---|---|---:|---:|---:|---:|---:|
+| 3D dav z očí | C+0 | 34,3 [36,0 / 34,3 / 33,6 / 34,5 / 33,1] | 25,5 | 41,6 | 61,0 | 38,9 | 21,2 |
+| 3D dav z očí | D+0 | 40,7 [40,0 / 41,1 / 40,7] | 26,2 | 48,4 | 61,6 | 45,7 | 21,9 |
+| 3D dav z očí | **D+O1** | **29,0** [28,8 / 29,0 / 29,3] | 24,7 | 36,8 | 60,9 | 31,8 | 20,4 |
+| 3D dav z očí | **D+O1+O2** | **28,9** [28,7 / 29,1] | 24,4 | 37,4 | 60,5 | 30,6 | 20,1 |
+| 2D mapa, týž dav | C+0 | 28,3 [28,3 / 28,7 / 29,0 / 28,0 / 28,0] | 19,4 | 35,4 | 57,5 | 32,9 | 15,4 |
+| 2D mapa, týž dav | D+0 | 33,6 [33,6 / 33,8 / 32,8] | 20,1 | 43,2 | 70,5 | 38,9 | 16,2 |
+| 2D mapa, týž dav | **D+O2** | **26,0** [27,5 / 26,0 / 26,0] | 19,3 | 32,7 | 54,7 | 30,6 | 15,3 |
+| 2D mapa, týž dav | **D+O1+O2** | **25,8** [25,2 / 26,3] | 18,9 | 30,6 | 52,6 | 27,9 | 14,9 |
+
+**Kompletní sada, produkce (obě opravy zapnuté), pořadí C, D, D, C, všechny 3D pohledy s lidmi:**
+
+| Pohled | P95 C | P95 D | Δ | Průměr C / D | P99 C / D | Max C / D |
+|---|---|---|---:|---:|---:|---:|
+| mapa | 28,4 [28,3 / 28,4] | 27,8 [28,4 / 27,2] | −0,6 | 20,2 / 20,5 | 32,7 / 31,6 | 51,5 / 50,6 |
+| blízký nadhled | 28,8 [29,1 / 28,5] | 28,5 [28,6 / 28,4] | −0,3 | 24,4 / 24,4 | 39,0 / 34,2 | 63,3 / 58,6 |
+| kabina | **36,3** [35,8 / 36,8] | **36,1** [35,5 / 36,7] | −0,2 | 25,9 / 26,1 | 50,0 / 53,1 | 82,5 / 84,0 |
+| řidič | 29,9 [30,1 / 29,7] | 30,0 [30,2 / 29,8] | +0,1 | 25,3 / 25,3 | 43,4 / 42,5 | 63,9 / 71,0 |
+| dav z očí | 28,9 [29,2 / 28,7] | 29,4 [29,5 / 29,2] | +0,5 | 24,6 / 24,9 | 34,9 / 36,0 | 66,5 / 67,8 |
+
+- **O1 odstraňuje regresi ve 3D.** D v davu z očí klesne ze 40,7 na 29,0 ms (−11,7 ms) a je pod limitem. Je dokonce rychlejší než C bez oprav (34,3 ms), protože i C ve 3D zbytečně kreslilo 2D postavičky (look 0).
+- **O2 odstraňuje regresi ve 2D.** Na mapě klesne D z 33,6 na 26,0 ms, tedy pod C bez oprav (28,3 ms). Bez O2 byl D na mapě těsně nad limitem.
+- **Kombinace** dává 28,9 ms ve 3D a 25,8 ms ve 2D. Ve 3D O2 nic nepřidá, protože O1 postavičky ve 3D nekreslí vůbec.
+- **V produkci se C a D na G73 neliší** v žádném pohledu: rozdíl P95 je −0,6 až +0,5 ms, průměr nejvýš +0,3 ms. Regrese rozmanitých vzhledů je na Moto G73 vyřešená.
+- **Kabina je nad limitem v C i D** (36,1–36,3 ms, nejhorší 5 s okno 48–50 ms). Nesouvisí s postavičkami: kabina ve stress byla nad limitem už před Character Art III (35,8 ms na `7fa4150`, viz PLAN.md). Zůstává otevřená jako samostatná věc.
+- Průměr se mezi D+0 a D+O1 liší jen o 1,5 ms, P95 ale o 11,7 ms: pomalé snímky přeskakovaly do dalšího intervalu vsync (hypotéza 1). Nejhorší jednotlivé snímky (50–84 ms) opravy nemění. Jsou ve všech variantách a jde o jiné špičky.
+- Absolutní čísla nejsou přímo srovnatelná s dřívější kompletní sadou (APK `da0a86a`, jiná relace: dav C 41,1 / D 51,8 ms). Srovnání oprav proto platí jen uvnitř této relace.
+- **Galaxy Tab A7 se neměřil.** Na A7 se nic neprohlašuje, příkazy jsou níže.
 
 ### Mobilní měření: postup a příkazy
 
