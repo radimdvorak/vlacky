@@ -1,8 +1,8 @@
 # Character Art III – rozmanité vzhledy postaviček
 
 Datum: 2026-12-08
-Větev: `exp/cha3-cache` (sloučené `experiment/character-art-iii`, `exp/cha3-art` a `exp/cha3-save`)
-Stav: **implementováno včetně produkční cache, ukládání a A/B přepínače; A/B na Galaxy Tab A7 je změřené na `7c3c25b`, čeká zopakování na finální revizi, nezávislé review a merge.**
+Větev: `exp/cha3-final` (z `experiment/character-art-iii`; dříve `exp/cha3-cache`, `exp/cha3-art` a `exp/cha3-save`)
+Stav: **implementováno včetně produkční cache, ukládání a A/B přepínače; G73 i finální A7 jsou změřené, O1/O2 regresi D odstraňují. Zbývá schválení merge.**
 
 ## Cíl
 
@@ -160,7 +160,7 @@ Tvary saturují na 54 pro jeden stav čepice (18 looků × 3 LOD), varianty na 2
 
 ## Rizika produkční fáze
 
-- **Tablet není změřený.** PC čísla ukazují ~23% zlepšení studené přípravy rozmanité scény a ~3,7× rychlejší celý katalog 18 looků × 5 barev × 3 LOD, ale Galaxy Tab A7 a Moto G73 mohou mít jiný poměr. Přepnutí Vánoc je na PC 18 snímků; na A7 lze čekat víc snímků, ne jeden dlouhý blok.
+- **Tablet je změřený.** PC čísla ukazují ~23% zlepšení studené přípravy rozmanité scény a ~3,7× rychlejší celý katalog 18 looků × 5 barev × 3 LOD; finální měření na Galaxy Tab A7 a Moto G73 je v [Závěrečném ověření](#závěrečné-ověření-2026-12-08). Přepnutí Vánoc je na PC 18 snímků; na A7 lze čekat víc snímků, ne jeden dlouhý blok.
 - **Paměť:** jeden stav čepice ≈ 11,5 MB při plné paletě, oba stavy ≈ 23 MB; strop variant 540 drží i libovolné barvy z importu. Uvolněná varianta se při dalším výskytu postavy staví znovu (~0,12 ms), takže LRU může při extrémně pestrém světě způsobit opakovanou práci.
 - **Stavba tvaru je stále drahá:** 5,1–6,7 ms na look ve všech LOD. Studená příprava rozmanité scény 174,6 ms na PC; hlavní zisk je v opakovaných barvách, ne v jednom unikátním looku.
 - **Střídání Vánoc:** postavy se mění postupně během ~18 snímků, ne skokem. Pokud bude působit rušivě, další krok je předstihnout přípravu při vstupu do 3D nebo ukázat průběh přípravy.
@@ -233,7 +233,7 @@ Nezávislé review Gemini Neon High nad `7c3c25b` potvrdilo několik okrajových
 
 ## Otevřené body a co čeká na schválení
 
-1. **A/B na Galaxy Tab A7:** zopakovat na finální revizi `8ba046c` s APK z [Závěrečného ověření](#závěrečné-ověření-2026-12-08) (C/D/D/C, `regular` i `stress`, `crowd` a `crowd_2d`, limit P95 ≤ 40 ms); ověřit cenu 18 looků, oprav O1/O2 a cache. Moto G73 je ověřené (tamtéž), A7 zůstává otevřené.
+1. **A/B na Galaxy Tab A7:** hotové 2026-12-08 na finální revizi `8ba046c` (APK z [Závěrečného ověření](#závěrečné-ověření-2026-12-08)). O1/O2 odstranily regresi D (produkce C ≈ D), regular je v limitu 40 ms. Otevřené zůstává, že `stress` je nad 40 ms i v C (blízký nadhled, kabina, řidič, dav); je to zátěž scény, ne rozmanité vzhledy. Moto G73 i A7 jsou změřené.
 2. **Nezávislé review a merge:** review diffu proti cílové větvi, potom merge do `main` až na výslovný pokyn uživatele.
 3. **Vánoční čepice v autě:** známé omezení C (clearance −0,041 m) zůstává; nižší varianta pro auto není implementovaná. Non-Christmas vzhledy jsou pod stropem.
 4. **Lavička a hřiště:** renderovány nejsou (volitelné); kotvy se nemění.
@@ -242,6 +242,8 @@ Nezávislé review Gemini Neon High nad `7c3c25b` potvrdilo několik okrajových
 7. **Synchronní stavba mimo rozpočet (pre-existing, neopraveno):** `ModelLOD.character()` (`scripts/view3d/model_lod.gd`, smyčka `for lod in 3: mesh(...)`) staví pro novou postavu chybějící tvar a barevné varianty všech tří LOD synchronně, mimo 2,5ms dávkování `prepare_person_shapes`. Volá se z `_sync_payloads` (`scripts/view3d/world_view.gd`, větev `model_lod.character(...)` při vzniku payloadu). Nový look nebo nová barva za běhu tak může stát jeden delší snímek (tvar všech LOD 5,1–6,7 ms na PC). Zjištěno review revize `1322a92`; oprava je samostatný úkol.
 
 ## Galaxy Tab A7
+
+> Toto je původní měření bez O1/O2 na revizi `3db2ac3`. Finální měření s opravami na `8ba046c` je v [Závěrečném ověření](#závěrečné-ověření-2026-12-08).
 
 Datum: 2026-12-08. Zařízení `R9TR30LB53J` (Samsung SM-T500, Adreno 610, OpenGL ES 3.2 Compatibility). APK `cz.vlacky.hra.benchmark` sha256 `8D7D6CCF565134E65D08FF5575F001B3B4C12AFDF762C569690923723D21DD36`, větev `exp/cha3-a7`, měřicí commit `3db2ac3`. Stejné APK pro C i D: C = `-ReferencePeople` (všem lidem se kreslí look 0), D = katalog 18 vzhledů. Světy `regular` a `stress`, pořadí C, D, D, C; Vánoce jen `stress` C, D. Baterie 100 → 96 %, teplota 22,0 → 28,5 °C (na začátku a na konci session). Každý pohled 18 s skutečného provozu (Vánoce 12 s); P95 je z celých snímků.
 
@@ -304,7 +306,7 @@ První snímek s davem (během zahřívání) je v D delší: 1,79 → 2,00 s (r
 
 ## Performance Recovery (2026-12-08)
 
-Větev `exp/cha3-perf` (z `experiment/character-art-iii` `1322a92`). Cíl: najít, proč má D (18 vzhledů) na Galaxy Tab A7 horší P95 než C, a připravit měřitelné varianty. Příčina je na Moto G73 nalezená (2D kresba postaviček během 3D, viz Rozlišovací testy) a opravy O1 a O2 jsou implementované a na Moto G73 ověřené (viz Opravy O1 a O2); Galaxy Tab A7 zatím měřený není. Hypotézy v tabulce níže jsou stav před měřením na G73.
+Větev `exp/cha3-perf` (z `experiment/character-art-iii` `1322a92`). Cíl: najít, proč má D (18 vzhledů) na Galaxy Tab A7 horší P95 než C, a připravit měřitelné varianty. Příčina je na Moto G73 nalezená (2D kresba postaviček během 3D, viz Rozlišovací testy) a opravy O1 a O2 jsou implementované a na Moto G73 ověřené (viz Opravy O1 a O2); Galaxy Tab A7 byla později také změřena, finální výsledky jsou v [Závěrečném ověření](#závěrečné-ověření-2026-12-08). Hypotézy v tabulce níže jsou stav před měřením na G73.
 
 ### Skutečný formát bufferů
 
@@ -441,7 +443,7 @@ Tři série, každá se střídaným pořadím a vlastními kontrolami C a D. Va
 3. **Velikost skoku zesiluje vsync.** Průměr se v D zvětší jen o 1–3 ms, ale P95 o 3–11 ms: pomalé snímky přeskočí do dalšího intervalu.
 4. **C ve stress sama limit G73 nesplňuje** (dav 41,1 ms, kabina 47,3 ms), stress je tedy nad limitem i bez rozmanitých vzhledů.
 5. **PC regresi v P95 nereprodukuje.** Sonda `cargo.draw_character` ale ukazuje stejnou příčinu a je to rychlá kontrola pro opravu.
-6. **Hypotéza GPU/ovladače se nepotvrdila, příčinou je CPU hlavního vlákna.** Galaxy Tab A7 (Adreno 610) zůstává neměřený: dřívější A7 rozdíl D−C byl také celý v `main_update` (`render_phase` shodná), což s příčinou na G73 souhlasí, ale bez měření C, D, D0 a opravy na A7 to není potvrzené.
+6. **Hypotéza GPU/ovladače se nepotvrdila, příčinou je CPU hlavního vlákna.** Galaxy Tab A7 (Adreno 610) byla později změřena na finální revizi: O1/O2 regresi D odstraňují, ale `stress` zůstává nad limitem i v C; výsledky jsou v [Závěrečném ověření](#závěrečné-ověření-2026-12-08). Dřívější A7 rozdíl D−C byl také celý v `main_update` (`render_phase` shodná), což s příčinou na G73 souhlasí.
 
 ### Opravy O1 a O2
 
@@ -501,7 +503,7 @@ APK `2fe5fde` (SHA-256 `F8F341FA…CFB3E8E`), stress, skutečný provoz 18 s na 
 - **Kabina je nad limitem v C i D** (36,1–36,3 ms, nejhorší 5 s okno 48–50 ms). Nesouvisí s postavičkami: kabina ve stress byla nad limitem už před Character Art III (35,8 ms na `7fa4150`, viz PLAN.md). Zůstává otevřená jako samostatná věc.
 - Průměr se mezi D+0 a D+O1 liší jen o 1,5 ms, P95 ale o 11,7 ms: pomalé snímky přeskakovaly do dalšího intervalu vsync (hypotéza 1). Nejhorší jednotlivé snímky (50–84 ms) opravy nemění. Jsou ve všech variantách a jde o jiné špičky.
 - Absolutní čísla nejsou přímo srovnatelná s dřívější kompletní sadou (APK `da0a86a`, jiná relace: dav C 41,1 / D 51,8 ms). Srovnání oprav proto platí jen uvnitř této relace.
-- **Galaxy Tab A7 se neměřil.** Na A7 se nic neprohlašuje, příkazy jsou níže.
+- **Galaxy Tab A7 se v této sadě neměřila.** Na A7 se tehdy nic neprohlašovalo; později byla změřena na finální revizi, výsledky jsou v [Závěrečném ověření](#závěrečné-ověření-2026-12-08).
 
 ### Mobilní měření: postup a příkazy
 
@@ -622,9 +624,84 @@ Starší APK `%TEMP%\vlacky-cha3-final\cha3-final-9204c1b-benchmark.apk` (sha256
 
 První pokus wrapperu `character-variants-android.ps1` selhal až po změření prvního běhu na `Move-Item` (cesta z logu obsahovala ANSI kódy). Data z něj se nepoužila; wrapper se opravil (odstranění ANSI a vytvoření cílové složky) a celá sada se změřila znovu. To je změna nástroje, ne herního kódu.
 
-### Galaxy Tab A7 – připravené příkazy
+### Galaxy Tab A7 – finální ověření (2026-12-08)
 
-Tablet `R9TR30LB53J` (Samsung SM-T500, Adreno 610, OpenGL ES 3.2 Compatibility) nebyl při tomto ověření připojený. Limit **P95 ≤ 40 ms**. APK je stejný jako výše; první běh ho nainstaluje, další použijí `-ReuseInstalled`. Vždy `-KeepInstalled`, `-Device R9TR30LB53J`, jen SDK adb. Logy a summary do `%TEMP%\vlacky-cha3-final\a7`.
+Tablet `R9TR30LB53J` (Samsung SM-T500, Adreno 610, OpenGL ES 3.2 Compatibility) byl připojený večer; limit **P95 ≤ 40 ms**. Měřeno na APK `8ba046c` (sha256 `A68825F4…9310F4`), USB, jen SDK adb, skutečný provoz 18 s na pohled, vozidla rozjetá a ujetá vzdálenost ověřená. Pořadí: rychlá diagnostická sada, potom kompletní produkce C, D, D, C a doplněk 2D mapy. Baterie na konci 60 %, teplota 29,5 °C; počáteční hodnoty se tentokrát nezapisovaly. Balíčky po měření: `cz.vlacky.hra` i `cz.vlacky.hra.benchmark` zůstaly nainstalované, benchmark se aktualizoval 21:47:24 a běžná hra se neměnila. Data: [character-art-iii-final-a7-2026-12-08.json](benchmarks/character-art-iii-final-a7-2026-12-08.json).
+
+**Rychlá diagnostická sada, 3D dav z očí** (2 běhy, P50 / P95 / Ø / P99 / max / nejhorší 5 s / `main_update`, ms):
+
+| Svět | Var. | P50 | P95 | Ø | P99 | Max | 5 s | main |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| regular | C+0 | 20,27 | 31,58 | 21,70 | 38,31 | 67,72 | 36,69 | 15,61 |
+| regular | D+0 | 20,16 | **46,60** | 22,86 | 55,24 | 68,12 | 53,17 | 16,70 |
+| regular | D+O1 | 19,79 | 24,65 | 20,70 | 29,13 | 57,60 | 26,90 | 14,66 |
+| regular | D+O2 | 20,31 | 25,84 | 21,34 | 32,34 | 58,85 | 31,57 | 15,23 |
+| regular | **D** | 19,73 | **24,93** | 20,69 | 28,65 | 59,04 | 27,00 | 14,56 |
+| stress | C+0 | 35,07 | **54,00** | 37,96 | 60,38 | 73,83 | 58,48 | 31,47 |
+| stress | D+0 | 35,75 | **71,23** | 42,23 | 84,97 | 91,91 | 82,98 | 35,56 |
+| stress | D+O1 | 33,46 | **44,95** | 35,76 | 53,32 | 79,66 | 54,42 | 29,25 |
+| stress | D+O2 | 35,22 | **47,68** | 36,87 | 54,80 | 75,52 | 53,37 | 30,40 |
+| stress | **D** | 33,47 | **43,86** | 35,60 | 53,93 | 75,32 | 55,30 | 29,16 |
+
+**Rychlá diagnostická sada, 2D mapa téhož davu**:
+
+| Svět | Var. | P50 | P95 | Ø | P99 | Max | 5 s | main |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| regular | C+0 | 16,57 | 19,22 | 16,70 | 32,11 | 39,93 | 25,34 | 8,52 |
+| regular | D+0 | 16,56 | 21,09 | 17,31 | 48,23 | 52,78 | 27,25 | 9,52 |
+| regular | D+O1 | 16,51 | 20,99 | 17,26 | 48,77 | 52,96 | 27,03 | 9,42 |
+| regular | D+O2 | 16,63 | 18,67 | 16,68 | 24,53 | 42,55 | 21,84 | 8,10 |
+| regular | **D** | 16,63 | **19,26** | 16,70 | 24,54 | 42,17 | 23,08 | 8,09 |
+| stress | C+0 | 26,19 | 40,43 | 26,56 | 45,19 | 53,22 | 40,85 | 20,81 |
+| stress | D+0 | 26,71 | **55,00** | 28,31 | 61,80 | 75,38 | 59,80 | 22,43 |
+| stress | D+O1 | 26,73 | **55,81** | 28,42 | 61,90 | 70,43 | 59,89 | 22,58 |
+| stress | D+O2 | 26,43 | **33,81** | 26,14 | 38,75 | 45,71 | 35,35 | 20,42 |
+| stress | **D** | 26,34 | **34,24** | 26,21 | 40,70 | 53,98 | 36,99 | 20,44 |
+
+**Kompletní produkce C, D, D, C, všechny pohledy s lidmi** (C/D; P50, P95, Ø, P99, max, nejhorší 5 s, `main_update`, ms):
+
+| Svět | Pohled | P50 | P95 | Ø | P99 | Max | 5 s | main |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| regular | mapa | 17,28 / 17,27 | 22,10 / 21,37 | 18,23 / 18,07 | 25,29 / 23,94 | 33,88 / 34,04 | 23,86 / 22,83 | 8,37 / 8,28 |
+| regular | blízký nadhled | 28,74 / 28,17 | 34,71 / 34,10 | 28,74 / 28,20 | 38,68 / 37,79 | 67,83 / 62,12 | 36,58 / 35,12 | 15,37 / 15,19 |
+| regular | kabina | 24,89 / 24,93 | 29,82 / 30,07 | 25,15 / 25,15 | 34,43 / 34,55 | 62,52 / 69,33 | 31,61 / 31,73 | 14,18 / 14,17 |
+| regular | řidič | 21,18 / 20,99 | 25,79 / 25,59 | 21,62 / 21,54 | 28,33 / 28,64 | 58,31 / 61,52 | 27,36 / 27,69 | 14,15 / 14,24 |
+| regular | dav z očí | 19,80 / 19,84 | 24,40 / 24,55 | 20,64 / 20,72 | 27,78 / 27,49 | 61,13 / 58,49 | 26,80 / 26,44 | 14,64 / 14,66 |
+| stress | mapa | 28,80 / 28,35 | **34,64 / 33,97** | 27,92 / 27,62 | 39,44 / 39,81 | 45,23 / 44,32 | 35,55 / 34,82 | 19,13 / 18,81 |
+| stress | blízký nadhled | 33,06 / 32,95 | **42,08 / 42,82** | 34,89 / 35,04 | 55,17 / 54,45 | 72,96 / 74,46 | 55,06 / 54,22 | 28,22 / 28,30 |
+| stress | kabina | 33,36 / 33,52 | **43,79 / 43,75** | 35,47 / 35,55 | 53,26 / 53,76 | 85,40 / 91,28 | 53,46 / 55,00 | 28,52 / 28,55 |
+| stress | řidič | 33,85 / 33,68 | **47,96 / 51,82** | 36,22 / 36,49 | 55,68 / 58,30 | 73,96 / 75,46 | 58,03 / 57,68 | 29,24 / 29,50 |
+| stress | dav z očí | 33,49 / 33,67 | **43,52 / 43,81** | 35,57 / 35,80 | 52,52 / 54,11 | 74,67 / 74,65 | 53,33 / 54,20 | 29,18 / 29,37 |
+
+**Doplněk 2D mapy, produkce C, D, D, C**:
+
+| Svět | Var. | P50 | P95 | Ø | P99 | Max | 5 s | main |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| regular | C | 16,54 | 23,68 | 16,83 | 31,71 | 46,37 | 27,66 | 9,00 |
+| regular | **D** | 16,63 | **18,87** | 16,68 | 24,60 | 39,68 | 21,74 | 7,98 |
+| stress | C | 26,23 | 38,67 | 26,53 | 44,54 | 50,93 | 41,29 | 20,85 |
+| stress | **D** | 26,31 | **33,83** | 26,03 | 39,94 | 48,84 | 36,03 | 20,32 |
+
+**Srovnání s A7 na `7c3c25b`** (P95 C / D, ms; staré hodnoty z [character-art-iii-a7-2026-12-08.json](benchmarks/character-art-iii-a7-2026-12-08.json)):
+
+| Svět | Pohled | staré C / D | nové C / D | Δ D |
+|---|---|---:|---:|---:|
+| regular | mapa | 22,84 / 23,52 | 22,10 / 21,37 | −2,15 |
+| regular | blízký nadhled | 36,33 / 36,86 | 34,71 / 34,10 | −2,76 |
+| regular | kabina | 31,52 / 32,40 | 29,82 / 30,07 | −2,33 |
+| regular | řidič | 27,13 / 28,19 | 25,79 / 25,59 | −2,60 |
+| regular | dav z očí | 31,45 / **47,33** | 24,40 / **24,55** | **−22,78** |
+| stress | mapa | 34,85 / 38,06 | 34,64 / 33,97 | −4,09 |
+| stress | blízký nadhled | 46,67 / 55,44 | 42,08 / 42,82 | −12,62 |
+| stress | kabina | 49,66 / 57,36 | 43,79 / 43,75 | −13,61 |
+| stress | řidič | 49,27 / 57,88 | 47,96 / 51,82 | −6,06 |
+| stress | dav z očí | 54,65 / **73,00** | 43,52 / **43,81** | **−29,19** |
+
+**Rozhodnutí.** **O1 regresi na Adreno 610 odstraňuje:** v 3D davu kleslo D+0 → D+O1 z 46,60 na 24,65 ms (regular) a z 71,23 na 44,95 ms (stress); produkce D je 24,93 / 43,86 ms, tedy stejně jako C. **O2 ji odstraňuje ve 2D:** D+0 → D+O2 kleslo z 21,09 na 18,67 ms (regular) a z 55,00 na 33,81 ms (stress); produkce D je 19,26 / 34,24 ms. **Limit ale nesplňuje celý `stress`:** regular je pod 40 ms ve všech pohledech, stress mapa také, ale stress blízký nadhled, kabina, řidič a dav zůstávají nad 40 ms i v C (42–55 ms). To je zátěž scény, ne regrese rozmanitých vzhledů; produkce C a D se neliší (rozdíl P95 ≤ 0,9 ms, u řidiče jedna C běhová odchylka 44,31 ms proti druhému 51,62 ms). Výjimky: P99 a jednotlivé snímky přes 40 ms zůstávají hlavně ve stress (max 45–91 ms); nejhorší 5s okna regular jsou pod 40 ms, ve stress nad 40 u čtyř pohledů. Vozidla: regular auta ≈ 9,2 tis., vlaky ≈ 1,59 tis.; stress auta ≈ 31,8–32,1 tis., vlaky ≈ 2,8 tis. jednotek.
+
+### Galaxy Tab A7 – příkazy pro opakování
+
+Tablet `R9TR30LB53J` (Samsung SM-T500, Adreno 610, OpenGL ES 3.2 Compatibility); limit **P95 ≤ 40 ms**. APK je stejný jako výše; první běh ho nainstaluje, další použijí `-ReuseInstalled`. Vždy `-KeepInstalled`, `-Device R9TR30LB53J`, jen SDK adb. Logy a summary do `%TEMP%\vlacky-cha3-final\a7`.
 
 ```powershell
 $apk = "$env:TEMP\vlacky-cha3-final\cha3-final-8ba046c-benchmark.apk"

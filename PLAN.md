@@ -11,7 +11,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 5. **Skript na ověření draftu:** kontroly z [work/release-actions.md](work/release-actions.md#ověření-draftu) (soubory, podpis, součty, commit, certifikát a verze APK) spojit do jednoho příkazu pro vydávání přes agenta.
 6. **Překlady textů hry:** zdrojem zůstává čeština; texty přesunout do překladových tabulek Godotu (`tr()`, CSV/PO), nejdřív angličtina. Rozhodnout, jak s texty kreslenými v `_draw()`, s názvy míst/postaviček a s delšími texty v nabídce pro rodiče; hlídat, aby se delší anglické popisky vešly do tlačítek bez čtení (děti nečtou, ale rodiče ano).
 7. **Sentry na Linuxu:** `tools/sentry-sdk.ps1` připravuje nativní knihovny jen pro Windows a Android, proto linuxový build hlášení chyb vynechává. Doplnit linuxové knihovny se stejným ověřením SHA-256, zapnout DSN v `tools/linux.sh` (výchozí stav ve hře dál vypnutý), ověřit spuštění a testovací hlášení a upravit `PRIVACY.md`, pokud se tím něco mění.
-8. **Character Art III:** 18 vzhledů a opravy O1/O2 jsou hotové; na Moto G73 je produkce v limitu. Zbývá A/B na Galaxy Tab A7, schválení merge a nesouvisející kabina ve `stress` nad limitem. Podrobnosti, čísla a příkazy: [work/character-art-iii.md](work/character-art-iii.md#závěrečné-ověření-2026-12-08).
+8. **Character Art III:** 18 vzhledů a opravy O1/O2 jsou hotové; G73 i Galaxy Tab A7 jsou změřené. O1/O2 odstranily regresi D na A7 (produkce C ≈ D), regular je v limitu; `stress` zůstává nad 40 ms i v C (blízký nadhled, kabina, řidič, dav), což je samostatná zátěž scény. Zbývá schválení merge. Podrobnosti, čísla a příkazy: [work/character-art-iii.md](work/character-art-iii.md#závěrečné-ověření-2026-12-08).
 
 ## Známé chyby ze scénářů příběhů
 
