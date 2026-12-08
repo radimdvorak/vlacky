@@ -595,6 +595,9 @@ static func _variant_checks(view, world, check: Callable) -> void:
 		and lod.mesh("person", colour, 2, 5).mesh.surface_get_arrays(0) == d_meshes[2].surface_get_arrays(0)
 		and lod.mesh("person", colour, 1, 3).mesh != lod.mesh("person", colour, 1, 12).mesh
 		and not PersonLookAssign.reference_only, "L12 draws look 12 in LOD 0 for everyone and keeps LOD 1/2 per look")
+	PersonLookAssign.set_variant("D0")
+	check.call(PersonLookAssign.portrait_look(7) == 0 and PersonLookAssign.display_look(7) == 7 and not PersonLookAssign.reference_only,
+		"D0 draws look 0 only in the 2D portrait and keeps the 3D look")
 	PersonLookAssign.reset_variant()
 	check.call(lod.mesh("person", colour, 2, 5).mesh.surface_get_arrays(0) == d_meshes[2].surface_get_arrays(0) and lod.mesh("person", colour, 2, 5).mesh != lod.mesh("person", colour, 2, 3).mesh,
 		"Back to D, the distant LODs are per look again")

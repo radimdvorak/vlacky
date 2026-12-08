@@ -23,6 +23,8 @@ extends RefCounted
 ##   GA  D with LOD 1/2 of every look replaced by look 0 (upper bound of sharing)
 ##   L<k> D, but every person in LOD 0 uses the shape of look k (0..17); LOD 1/2
 ##       keep their own look. Measures the cost of one look's LOD 0 geometry.
+##   D0  D in 3D, but the 2D portrait of every person is look 0 (the 2D figures are
+##       still redrawn while the 3D view is shown).
 
 const Looks := preload("res://scripts/person_looks.gd")
 
@@ -41,6 +43,11 @@ static func display_look(index: int) -> int:
 	return 0 if reference_only else Looks.normalize(index)
 
 
+## The look of a 2D portrait: like `display_look`, but D0 draws look 0 in 2D only.
+static func portrait_look(index: int) -> int:
+	return 0 if character_variant == "D0" else display_look(index)
+
+
 ## The effective variant: `reference_only` is an alias for C.
 static func variant() -> String:
 	return "C" if reference_only and character_variant == "D" else character_variant
@@ -55,7 +62,7 @@ static func variant_family() -> String:
 ## Parses a variant name; returns an empty name when it is not known.
 static func parse_variant(text: String) -> Dictionary:
 	var name := text.strip_edges().to_upper()
-	if name in ["C", "D", "F", "G", "GA"]: return {"name": name, "buckets": 0}
+	if name in ["C", "D", "D0", "F", "G", "GA"]: return {"name": name, "buckets": 0}
 	if name == "EP": return {"name": name, "buckets": -1}
 	if name.begins_with("L") and name.length() > 1 and name.substr(1).is_valid_int():
 		var look := name.substr(1).to_int()

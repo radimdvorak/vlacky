@@ -7,6 +7,7 @@ const CharacterArt := preload("res://scripts/character_art.gd")
 const Looks := preload("res://scripts/person_looks.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const HouseArt := preload("res://scripts/house_art.gd")
 const StationFlags := preload("res://scripts/station_flags.gd")
 const WishArt := preload("res://scripts/wish_art.gd")
@@ -442,6 +443,7 @@ func saved_position() -> Vector2:
 
 func _draw() -> void:
 	if not character_kind.is_empty():
+		Probe.begin("cargo.draw_character")
 		var canvas := BatchCanvas.new(self)
 		var xf := react_transform()
 		var bob := _walk_bob()
@@ -449,8 +451,9 @@ func _draw() -> void:
 		if character_kind == "rabbit" and not _lifted and not "load_item" in get_parent() and not get_parent() is Boat:
 			xf.origin += Vector2(0, -absf(sin(reaction * TAU * 2)) * 18)
 		if xf != Transform2D.IDENTITY: canvas.draw_set_transform(xf.origin, xf.get_rotation())
-		CharacterArt.draw_character(canvas, character_kind, person_color, _christmas_shown(), display_look())
+		CharacterArt.draw_character(canvas, character_kind, person_color, _christmas_shown(), PersonLookAssign.portrait_look(look))
 		canvas.finish()
+		Probe.end()
 		if not wish.is_empty() and not _lifted: _draw_wish()
 		return
 	var shadow := Vector2(3, 7) if _lifted else Vector2(2, 3)

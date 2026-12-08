@@ -20,7 +20,7 @@ param(
     [switch]$PeopleOnly,
     # Character Art III performance diagnostic, display only: C, D (production),
     # E<n> / EP (C with n or per-person separate buffers), F (no tangent), G, GA.
-    [ValidatePattern('^(C|D|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])|L([0-9]|1[0-7]))$')][string]$CharacterVariant = '',
+    [ValidatePattern('^(C|D|D0|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])|L([0-9]|1[0-7]))$')][string]$CharacterVariant = '',
     # People-only subset of views, e.g. crowd (map, near, cab, driver, crowd).
     [ValidateSet('map','near','cab','driver','crowd')][string[]]$PeopleViews = @(),
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.

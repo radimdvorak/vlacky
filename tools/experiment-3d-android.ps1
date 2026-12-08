@@ -19,7 +19,7 @@ param(
     [switch]$PeopleOnly,
     # Character Art III performance diagnostic (display only, same APK): C, D
     # (production), E<n> / EP, F, G, GA. The request JSON carries it.
-    [ValidatePattern('^(C|D|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])|L([0-9]|1[0-7]))$')][string]$CharacterVariant = '',
+    [ValidatePattern('^(C|D|D0|F|G|GA|EP|E([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6])|L([0-9]|1[0-7]))$')][string]$CharacterVariant = '',
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
     # People-only subset of views (quick set: crowd).
