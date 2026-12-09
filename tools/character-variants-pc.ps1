@@ -20,9 +20,11 @@ param(
 # and view the frame statistics, CPU/GPU split, person buffers, LOD switches,
 # cache and the first 3D preparation. Raw frames stay in each run's temp folder.
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\perf-fixes.ps1"
 $root = Join-Path ([IO.Path]::GetTempPath()) 'vlacky-cha3-perf'
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 if (-not $Output) { $Output = Join-Path $root ('pc-variants-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json') }
+if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 $runs = @()
 function Get-Stats($values) {
     $sorted = @($values | Where-Object { $_ -ne $null } | Sort-Object)
@@ -41,7 +43,7 @@ for ($repeat = $FirstRepeat - 1; $repeat -lt $Repeats; $repeat++) {
             if ($Godot) { $arguments.Godot = $Godot }
             if ($PeopleViews.Count) { $arguments.PeopleViews = $PeopleViews }
             if ($Uncapped) { $arguments.Uncapped = $true }
-            if ($PerfFixes) { $arguments.PerfFixes = $PerfFixes.ToUpperInvariant() }
+            if ($PerfFixes) { $arguments.PerfFixes = $PerfFixes }
             $text = (& "$PSScriptRoot\experiment-3d.ps1" @arguments 2>&1 | Out-String)
             # Paths may contain spaces: take the rest of the line.
             $match = [regex]::Match($text, 'Logy a případné snímky: (.+)')
@@ -87,7 +89,7 @@ for ($repeat = $FirstRepeat - 1; $repeat -lt $Repeats; $repeat++) {
             }
             $runs += [ordered]@{ repeat = $repeat + 1; fixture = $fixture; variant = $variant.ToUpperInvariant(); log = $directory; views = $views }
             Write-Output ("{0} {1} rep {2}: {3}" -f $variant, $fixture, ($repeat + 1), (($views | ForEach-Object { '{0} P95 {1}' -f $_.mode, $_.frame_ms.p95 }) -join ', '))
-            $summary = [ordered]@{ uncapped = [bool]$Uncapped; perf_fixes = $(if ($PerfFixes) { $PerfFixes.ToUpperInvariant() } else { 'O1+O2+B1A+B1B+B1C+B1D' }); device = $report.device; renderer = $report.renderer; driver = $report.driver; vsync = $report.vsync; measure_seconds = $report.measure_seconds; viewport = $report.viewport; runs = $runs }
+            $summary = [ordered]@{ uncapped = [bool]$Uncapped; perf_fixes = (Get-CanonicalPerfFixes $PerfFixes); device = $report.device; renderer = $report.renderer; driver = $report.driver; vsync = $report.vsync; measure_seconds = $report.measure_seconds; viewport = $report.viewport; runs = $runs }
             $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding UTF8
         }
     }
