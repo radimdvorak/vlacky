@@ -12,6 +12,7 @@ const Build := preload("res://tests/simulation/play_build.gd")
 const Generated := preload("res://tests/simulation/play_generated.gd")
 const Ops := preload("res://tests/simulation/play_ops.gd")
 const Watch := preload("res://tests/simulation/play_watch.gd")
+const RoadCar := preload("res://scripts/road_car.gd")
 const Roads := preload("res://tests/simulation/play_roads_stress.gd")
 const Village := preload("res://tests/simulation/play_village.gd")
 const WalkCrossings := preload("res://scripts/walkway_crossings.gd")
@@ -1188,51 +1189,79 @@ func _verify_harness() -> void:
 		var follower = cars[0]
 		var leader = cars[1]
 		var saved := []
-		for car in [follower, leader]: saved.append([car.edge, car.direction, car.progress, car.stopped, car.turn, car.position])
+		for car in [follower, leader]: saved.append([car.edge, car.direction, car.progress, car.stopped, car.turn, car.position, car.rotation, car.turn_curve, car.wait_seconds])
+		var owners: Dictionary = _world._traffic._owners.duplicate()
 		var edge_length: float = edges[0].length
 		edges[0].length = 50.0
 		follower.edge = 0
 		follower.direction = 1
 		follower.progress = 0.0
 		follower.turn = {}
+		# The watch joins only cars that have waited a moment.
+		follower.wait_seconds = Watch.HELD_AFTER + 1.0
+		var heading := Vector2.from_angle(follower.rotation)
 		leader.edge = 0
 		leader.direction = 1
 		leader.progress = 35.0
+		leader.position = follower.position + heading * 35.0
+		leader.rotation = follower.rotation
 		leader.stopped = true
 		leader.turn = {}
 		var queue_watch := Watch.new()
 		_expect(queue_watch._queued_behind_stopped(_world, follower), "A close queue unable to pass a stopped car is not a deadlock")
-		# A turning car keeps the progress where its turn began, so the queue measures it by its place.
-		var leader_place: Vector2 = leader.position
+		# The traffic follows a turning car only while it owns the node ahead early in its turn, by its place.
 		leader.turn = {"distance": 1.0}
-		leader.position = follower.position + Vector2.from_angle(follower.rotation) * 35.0
+		leader.turn_curve = RoadCar.curve_from(PackedVector2Array([leader.position, leader.position + heading * 30.0, leader.position + heading * 60.0, leader.position + heading * 90.0]))
+		_world._traffic._owners[edges[0].to] = leader
 		_expect(queue_watch._queued_behind_stopped(_world, follower), "A car stopped during a turn can block a close queue")
-		leader.position = follower.position + Vector2.from_angle(follower.rotation) * 500.0
+		_world._traffic._owners.erase(edges[0].to)
+		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A turning car that does not own the node ahead does not hold a queue")
+		_world._traffic._owners[edges[0].to] = leader
+		leader.turn.distance = Watch.OWNER_FOLLOW + 1.0
 		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A car stopped far into its turn does not hold a queue")
-		leader.position = leader_place
+		leader.position = follower.position + heading * 35.0
 		leader.turn = {}
 		leader.stopped = false
 		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A queue without a stopped leader remains watched")
 		leader.stopped = true
+		follower.wait_seconds = Watch.HELD_AFTER * 0.5
+		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A car that has only just stopped is not judged yet")
+		follower.wait_seconds = Watch.HELD_AFTER + 1.0
 		leader.progress = 500.0
+		leader.position = follower.position + heading * 500.0
 		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A distant stopped car does not excuse a stall")
-		var points := PackedVector2Array([Vector2.ZERO, Vector2(30, 0), Vector2(60, 0), Vector2(90, 0)])
+		# Two cars on one terminal curve: the follower's next step meets the stopped car ahead.
+		var origin: Vector2 = follower.position
+		var points := PackedVector2Array([origin, origin + heading * 30.0, origin + heading * 60.0, origin + heading * 90.0])
+		var curve: Curve2D = RoadCar.curve_from(points)
 		follower.turn = {"terminal": true, "road": 0, "direction": -1, "points": points, "distance": 10.0}
+		follower.turn_curve = curve
+		follower.position = curve.sample_baked(10.0)
 		leader.turn = follower.turn.duplicate(true)
-		leader.turn.distance = 45.0
+		leader.turn.distance = 32.0
+		leader.turn_curve = curve
+		leader.position = curve.sample_baked(32.0)
 		_expect(queue_watch._queued_behind_stopped(_world, follower), "A stopped car ahead on the same terminal curve blocks its follower")
 		var turn_watch := Watch.new()
 		_expect(turn_watch._stall(follower, follower.get_instance_id(), not queue_watch._queued_behind_stopped(_world, follower), 41.0).is_empty(), "A queue behind a stopped car does not report a stall")
+		var flicker_watch := Watch.new()
+		flicker_watch._stall(follower, follower.get_instance_id(), true, 30.0)
+		flicker_watch._stall(follower, follower.get_instance_id(), true, 1.0, true)
+		_expect(_has(flicker_watch._stall(follower, follower.get_instance_id(), true, 11.0), "car_stalled"), "A moment held by a stopped car does not restart the stall count")
 		leader.stopped = false
 		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A turning queue with no stopped leader remains watched")
 		_expect(_has(turn_watch._stall(follower, follower.get_instance_id(), not queue_watch._queued_behind_stopped(_world, follower), 41.0), "car_stalled"), "A turning car without a stopped leader still reports a stall")
 		leader.stopped = true
-		leader.turn.points = PackedVector2Array([Vector2.ZERO, Vector2(30, 10), Vector2(60, 0), Vector2(90, 0)])
+		var aside: Vector2 = heading.orthogonal() * 80.0
+		leader.turn_curve = RoadCar.curve_from(PackedVector2Array([points[0] + aside, points[1] + aside, points[2] + aside, points[3] + aside]))
+		leader.position = leader.turn_curve.sample_baked(32.0)
 		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A stopped car on a different curve does not excuse a stall")
-		leader.turn.points = points
+		leader.turn_curve = curve
 		leader.turn.distance = 500.0
+		leader.position = origin + heading * 500.0
 		_expect(not queue_watch._queued_behind_stopped(_world, follower), "A distant stopped car on a terminal curve does not excuse a stall")
 		edges[0].length = edge_length
+		_world._traffic._owners = owners
 		for i in 2:
 			var car = [follower, leader][i]
 			car.edge = saved[i][0]
@@ -1241,6 +1270,9 @@ func _verify_harness() -> void:
 			car.stopped = saved[i][3]
 			car.turn = saved[i][4]
 			car.position = saved[i][5]
+			car.rotation = saved[i][6]
+			car.turn_curve = saved[i][7]
+			car.wait_seconds = saved[i][8]
 	if cars.is_empty():
 		_expect(false, "The self-test needs an active road car")
 	else:
