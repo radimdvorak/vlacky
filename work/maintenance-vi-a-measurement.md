@@ -139,7 +139,7 @@ První teplý přechod `2D → 3D` má ještě GPU/shader dojezd v `first_frame_
 | `depot` | 9,52 | 10,25 | 10,71 | +0,73 | +0,46 | 13,44 / 18,19 / 17,30 | 160,0 |
 | `driver_fog` | 9,03 | 9,36 | 9,21 | +0,33 | −0,14 | 14,54 / 17,40 / 13,98 | 157,1 |
 
-Vypnutý gate (`diag_off`) je ve většině pohledů v rámci šumu běhu (`−0,27 až +0,33 ms`, v `parking` jednorázová variace `10,87 ms`); zapnutá diagnostika (`diag_on`) přidává typicky `~0,4–1,8 ms/f` a zkresluje P95.
+Levnost vypnutého gate (`diag_off`) **není prokázána**: Δ `main` je sice většinou `−0,27 až +0,33 ms`, ale `parking` má `+1,78 ms` a P95 vychází výrazně horší ve čtyřech pohledech (`parking` 13,0 → 18,9, `depot` 13,4 → 18,2, `driver` 13,7 → 17,6, `driver_fog` 14,5 → 17,4 ms). `diag_off` byl jediný běh a na jiném commitu (s ~41 skripty volajícími `d_begin`), takže šum je ≥ 1,8 ms a produkční gate sám se touto řadou neměřil (revize review: viz [work/maintenance-vi.md](maintenance-vi.md)). Zapnutá diagnostika (`diag_on`) přidává typicky `~0,4–1,8 ms/f` a zkresluje P95.
 
 ### 3D. Per-skript `_draw`, `queue_redraw` a `_process` (`53898ca` + `-ScriptDiag`, medián 2 běhů)
 
@@ -214,7 +214,7 @@ Po spárování se statickými audity ([2D audit](maintenance-vi-a-2d-audit.md),
 |---|---:|---:|---|
 | **Studený `2D → 3D` (`build_ms` v `spawn`)** | `402,7` / `421,7 ms` | `493,5` / `496,7 ms` | Jednorázová stavba 3D scény (`static_root` = `320` uzlů). |
 | **Jednorázové v `set_mode(1)` (`2D→3D`)** | `apply_shadows` `0,067–0,073 ms`; `resize` `0,247–0,273 ms`; `refresh_cab_picker` `0,226–0,290 ms` exkl. (`0,86–1,02 ms` inkl.) | `apply_shadows` `0,073–0,080 ms`; `resize` `0,339–0,502 ms`; `refresh_cab_picker` `0,641–0,681 ms` exkl. (`1,98–2,05 ms` inkl.) | Přepnutí do 3D je rychlé (`set_mode` `3,8–6,0 ms` po warm-build). |
-| **Jednorázové v `set_mode(0)` (`3D→2D`)** | `set_mode` `9,31` / `10,20 ms`; **`refresh_cab_picker` `8,16` / `8,93 ms` exkl.** (`8,74` / `9,60 ms` inkl.); `apply_shadows` `0,069–0,076 ms`; `resize` `0,199–0,208 ms` | `set_mode` `24,40` / `25,27 ms`; **`refresh_cab_picker` `22,24` / `23,04 ms` exkl.** (`23,42` / `24,32 ms` inkl.); `apply_shadows` `0,074–0,091 ms`; `resize` `0,344–0,374 ms` | **>90 % času `3D → 2D` `set_mode` tvoří `_refresh_cab_picker()`**, který synchronizuje skrytý picker i při odchodu do 2D mapy! |
+| **Jednorázové v `set_mode(0)` (`3D→2D`)** | `set_mode` `9,31` / `10,20 ms`; **`refresh_cab_picker` `8,16` / `8,93 ms` exkl. (jen PRVNÍ odchod z 3D; ustálený `switch_diag` má celé `set_mode` 1,9–3,5 ms)** (`8,74` / `9,60 ms` inkl.); `apply_shadows` `0,069–0,076 ms`; `resize` `0,199–0,208 ms` | `set_mode` `24,40` / `25,27 ms`; **`refresh_cab_picker` `22,24` / `23,04 ms` exkl.** (`23,42` / `24,32 ms` inkl.); `apply_shadows` `0,074–0,091 ms`; `resize` `0,344–0,374 ms` | Při PRVNÍM odchodu z 3D připadá na `_refresh_cab_picker()` >90 % času `set_mode`; příčina uvnitř není určena (exkluzivní čas zahrnuje `sync` i `_resize` bez vlastní sondy) a picker při odchodu nutně skrývá tlačítka. V ustáleném cyklu jde o 1,9–3,5 ms. |
 | **8 s 2D mapa po 3D (`map_after_3d`)** | `mean 4,43–4,73 ms`, `P95 5,09–5,61 ms`; `vp_cpu 0,81–0,89 ms`; `smoke.covered 122,0 µs/f`; `figure_move 0×`; `lamp_lighting` neexistuje (`0` lamp) | `mean 7,88–9,24 ms`, `P95 9,49–9,91 ms`; `vp_cpu 0,92–1,06 ms`; `smoke.covered 212,4 µs/f`; `figure_move 0×`; `lamp_lighting` neexistuje (`0` lamp) | `FigureMove._process` při nevýběru neběží (`0×`). |
 | **`GroundShadows` doběh (večer 3D → 2D)** | `pending_on_exit = false`, `0` snímků, `wall = 1,97–1,98 ms` | `pending_on_exit = false`, `0` snímků, `wall = 2,49–2,51 ms` | Na PC GPU (`RTX 4060`) jsou `painted_shadows` i `hybrid_shadows` vypnuté (`ground_shadow_nodes = 0`); doběh existuje jen na Androidu (nutno změřit na A7/G73). |
 | **Paměť `MEMORY_STATIC` / VRAM (`spawn 2D → 3D → 2D → _reset_world 2D`)** | `94,8` → `96,0` → `96,0` → `92,8 MB` (`VRAM`: `86,4` → `123,0–129,1` → `123,2–129,3` → `121,7–127,8 MB`) | `101,2` → `102,7` → `102,7` → `99,9 MB` (`VRAM`: `89,4` → `120,1` → `120,2–120,4` → `123,2–123,3 MB`) | Po `_reset_world()` ve 2D (`generation = 2`) zůstává všech **`320` `static_root` uzlů i ~122–128 MB VRAM** v paměti až do příštího vstupu do 3D. |
@@ -257,7 +257,7 @@ Všechny hodnoty jsou z diagnostických běhů (`53898ca` + `-ScriptDiag`), v **
 
 ### Hlavní závěry rozdělení 2D vs 3D
 
-1. **Zbytečná 2D kresba ve 3D po opravě O1+O2 stále běží na ~74 % ceny 2D mapy:**
+1. **Zbytečná 2D kresba ve 3D po opravě O1+O2 stále běží (orientačně ~74 % ceny 2D `_draw` na mapě, z diagnostických běhů `diag_on` s režií sond +0,4–1,8 ms/f, rozptyl mezi běhy ~35 %; číslo je jen orientační):**
    Na `stress` bere `2D _draw` ve 3D (`near`–`crowd`) **`0,644–0,693 ms/f`** (vs `0,877 ms/f` na 2D mapě). Z toho téměř vše tvoří 3 zdroje:
    - **`rail_feature.gd`**: **`~399–425 µs/f`** v `_draw()` (a dalších **`~357–375 µs/f`** v `proc:rail_feature.gd`).
    - **`smoke.gd`**: **`~157–170 µs/f`** v `_draw()` (+ `~26–29 µs/f` v `_process`).
@@ -269,7 +269,7 @@ Všechny hodnoty jsou z diagnostických běhů (`53898ca` + `-ScriptDiag`), v **
 3. **3D práce ve 2D pohledu (`map`, `crowd_2d`):**
    - `3D view sync/ctrl` i `vp_cpu`/`vp_gpu` jsou **`0,000 ms/f`** (`view_mode.gd` v `MAP` přeskakuje `sync` a `SubViewport` má `UPDATE_DISABLED`).
 4. **Nezapočítaný zbytek `main_update` (`0,25–0,52 ms`, jen 4,5–10,8 %):**
-   - Odpovídá internímu `CanvasItem` draw-list flushování v enginu Godot, `_process` bez sond a režii rámce. Sondy tak pokrývají **89–95 %** celého `main_update_ms`.
+   - Odpovídá internímu `CanvasItem` draw-list flushování v enginu Godot, `_process` bez sond a režii rámce. Podíl „sondy pokrývají 89–95 %“ je dopočtený (zbytek = `main_update` minus součet sond), tedy ne nezávislé ověření; hodnoty pod ~3 µs/f jsou kvantizační šum časovače (1 µs).
 
 ---
 
@@ -279,7 +279,7 @@ Všechny hodnoty jsou z diagnostických běhů (`53898ca` + `-ScriptDiag`), v **
 > **Bezpečnostní pravidla pro pozdější mobilní běh:**
 > - Použij výhradně benchmark balíček `cz.vlacky.hra.benchmark`, **vždy** s `-KeepInstalled` a `-Device <id>`. Nikdy neodinstalovávej benchmark ani nepřepisuj běžnou hru `cz.vlacky.hra`, `user://` nebo nastavení Family Linku.
 > - Na tomto PC volej výhradně SDK `adb.exe` (`C:\Users\drad\AppData\Local\Android\Sdk\platform-tools\adb.exe`); `adb` z `PATH` shazuje ADB server i bezdrátové spojení přes Tailscale.
-> - **Měření plynulosti** sestavuj z **`c9178a5`** (nebo **`98eb8b0`**, tj. bez dočasných sond v herních skriptech). **Diagnostiku `-ScriptDiag`** sestavuj z **`6c565ab`** (obsahuje všechny per-skript sondy).
+> - **Měření plynulosti** sestavuj z **`e9d7262`** (větev `maintenance/vi-a-rendering-audit`; čistý harness bez sond – pozn.: původní commity `c9178a5`/`98eb8b0` na pracovní větvi sondy z `53898ca` OBSAHUJÍ). **Diagnostiku `-ScriptDiag`** sestavuj z **`5e54db9`** (větev `maintenance/vi-a-diag-probes`, `DO NOT MERGE`). Před buildem ověř `git rev-parse HEAD`.
 > - Logy a APK ukládej jen do `%TEMP%\vlacky-maint-vi-a\`. Limity: **Galaxy Tab A7 ≤ 40 ms**, **Moto G73 ≤ 33,3 ms**.
 
 ### Příprava APK na PC (bez připojeného zařízení)
@@ -288,12 +288,12 @@ Všechny hodnoty jsou z diagnostických běhů (`53898ca` + `-ScriptDiag`), v **
 $root = "$env:TEMP\vlacky-maint-vi-a"
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 
-# 1) Plynulost + 2D<->3D switch APK z commitu 98eb8b0 (čisté herní skripty):
-#    (v worktree přepni/checkout 98eb8b0 do oddělené složky nebo před a po buildu zkontroluj revizi)
-.\tools\android.ps1 -Release -View3DProbe -Output "$root\vlacky-bench-98eb8b0-smooth.apk"
+# 1) Plynulost + 2D<->3D switch APK z commitu e9d7262 (čisté herní skripty):
+#    (v worktree přepni/checkout e9d7262 do oddělené složky nebo před a po buildu zkontroluj revizi)
+.\tools\android.ps1 -Release -View3DProbe -Output "$root\vlacky-bench-e9d7262-smooth.apk"
 
-# 2) Diagnostické APK s per-skript sondami z commitu 6c565ab:
-.\tools\android.ps1 -Release -View3DProbe -Output "$root\vlacky-bench-6c565ab-diag.apk"
+# 2) Diagnostické APK s per-skript sondami z commitu 5e54db9:
+.\tools\android.ps1 -Release -View3DProbe -Output "$root\vlacky-bench-5e54db9-diag.apk"
 ```
 
 ### Galaxy Tab A7 (USB, `-Device R9TR30LB53J`)
@@ -302,8 +302,8 @@ New-Item -ItemType Directory -Force -Path $root | Out-Null
 $adb = 'C:\Users\drad\AppData\Local\Android\Sdk\platform-tools\adb.exe'
 & $adb devices
 $dev = 'R9TR30LB53J'
-$smoothApk = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-98eb8b0-smooth.apk"
-$diagApk   = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-6c565ab-diag.apk"
+$smoothApk = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-e9d7262-smooth.apk"
+$diagApk   = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-5e54db9-diag.apk"
 
 # A) Plynulost regular + stress (2-3x opakování; první běh aktualizuje přes install -r, další použijí -ReuseInstalled)
 foreach ($r in 1..3) {
@@ -314,13 +314,13 @@ foreach ($r in 1..3) {
     }
 }
 
-# B) Latence přepnutí 2D <-> 3D (na 98eb8b0)
+# B) Latence přepnutí 2D <-> 3D (na e9d7262)
 foreach ($fx in @('regular','stress')) {
     .\tools\experiment-3d-android.ps1 -Device $dev -KeepInstalled -Apk $smoothApk -ReuseInstalled `
         -Fixture $fx -Profile gameplay -PeopleViews map,near -SwitchDiag -TimeoutSeconds 300
 }
 
-# C) Per-script diagnostika (instalace diagApk z 6c565ab -> pak -ReuseInstalled)
+# C) Per-script diagnostika (instalace diagApk z 5e54db9 -> pak -ReuseInstalled)
 .\tools\experiment-3d-android.ps1 -Device $dev -KeepInstalled -Apk $diagApk `
     -Fixture regular -Profile gameplay -IncludeCrowd -ScriptDiag -TimeoutSeconds 450
 .\tools\experiment-3d-android.ps1 -Device $dev -KeepInstalled -Apk $diagApk -ReuseInstalled `
@@ -341,8 +341,8 @@ $port = '<PORT_Z_NASTAVENI_TEL>'   # zkontrolovat v Nastaveni -> Moznosti pro vy
 & $adb connect "100.80.203.28:$port"
 & $adb devices
 $dev = "100.80.203.28:$port"
-$smoothApk = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-98eb8b0-smooth.apk"
-$diagApk   = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-6c565ab-diag.apk"
+$smoothApk = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-e9d7262-smooth.apk"
+$diagApk   = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-5e54db9-diag.apk"
 
 # Telefon musí být odemčený, probuzený a na nabíječce (při výpadcích spouštěj smyčku `& $adb connect $dev` každých 15 s).
 foreach ($r in 1..3) {

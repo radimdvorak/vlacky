@@ -14,6 +14,7 @@ Soubory, které se čtou při práci a udržují se.
 - `maintenance-iii-b.md`: výsledky Maintenance III-B (zúžení privátních kontraktů, parita ukládání/historie `entity_state.gd`, instanční `RenderOptions`, A/B měření PC výkonu a release export)
 - `maintenance-iv.md`: výsledky Maintenance IV (stabilita testů, determinismus a doprava v simulacích, CI cache + `upload-worker`, archivace sond, odstranění HLOD v1, PC A/B výkon a matice měření na zařízeních)
 - `maintenance-v.md`: závěrečné vyhodnocení celého údržbového okénka I–V (metriky před/po, tokeny T1–T2, CI cache, ABBA PC výkon, otevřený mobilní dluh a dlouhodobý režim)
+- `maintenance-vi.md`: Maintenance VI-A, audit zbytečné 2D/3D práce (architektura, měření PC a A7, prioritizace); podklady `maintenance-vi-a-2d-audit.md`, `maintenance-vi-a-3d-audit.md`, `maintenance-vi-a-measurement.md`
 - `world-state.md`: čtecí API a vlastnictví stavu světa
 - `release-actions.md`: vydávání z GitHub Actions
 - `crash-reporting.md`: hlášení chyb přes Sentry

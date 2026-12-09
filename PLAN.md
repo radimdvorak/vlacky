@@ -59,11 +59,11 @@ $device = "SERIOVE_CISLO_Z_ADB_DEVICES"
 
 Benchmark nesmí instalovat/přepsat běžnou hru, její uživatelské kolejiště ani vypínat oznámení Family Linku. Neoznačovat profil s pevným krokem simulace za reálné FPS. Profily `tablet` (`gpu_cost`, `render_cost`) vypínají LOD modelů, herní vykreslování mají `gameplay` a profily `*_cost` kromě těchto dvou. Pro čistě dokumentační úpravu nejsou potřeba herní testy.
 
-### Maintenance VI – 2D/3D Rendering Separation (plán)
+### Maintenance VI – 2D/3D Rendering Separation
 
-Samostatná budoucí etapa, **není součástí Character Art III**. Cíl: audit zbytečné práce neaktivního vykreslovacího režimu. Při 3D zobrazení dál běží 2D simulace a část 2D kresby, i když ji okno ořezává; O1 řešil jen postavičky. Výchozí měření z Performance Recovery (stress dav, 3D, 8 s, census `BENCH_2D_DRAWS`, ještě před O1): `rail_feature.gd` 1 300–2 200 překreslení, `smoke.gd` 460–730, Node2D bez skriptu 400–630, `road_car.gd` 130–150. Cena těchto uzlů se neměřila. Opačný směr: při 2D zobrazení ověřit práci 3D světa (scenery, LOD, stíny, aktualizace modelů), která není vidět.
+**VI-A (audit) hotovo, čeká na schválení VI-B** ([work/maintenance-vi.md](work/maintenance-vi.md)). Zjištění: po O1+O2 stojí 2D kresba ve 3D ve `stress` ~0,65 ms/f na PC a ~1,4 ms/f na A7 (horní odhad); největší prokázané položky jsou hřiště a loďky při aktivní hře (A7 4,5 ms/f na hřiště, 2,0–2,5 ms/f u čtyř loděk), přejezdy, odpočet čekajícího vlaku a 2D kouř. A7 `stress` 3D má P95 41–52 ms (P50 32–36 ms) a dominuje mu simulace (`traffic.advance` 13 ms/f) a `view.sync` (~6 ms/f), ne kresba.
 
-Postup: nejdřív census a CPU sonda po uzlech v obou režimech na Moto G73 a Galaxy Tab A7, potom stejný princip jako O1 (přeskočit kresbu při ořezu a jednou překreslit při návratu) jen pro prokázané drahé uzly. Bez změny vzhledu a chování, s testy a měřením před/po. Teprve výsledky rozhodnou, které uzly se vyplatí oddělit; žádná plošná optimalizace naslepo.
+Další kroky (po schválení): VI-B1 O1 pro hřiště, loďky, přejezdy a odpočet vlaku s A/B na A7; VI-B2 kouř a atlas po měření varianty B; E5 atribuce nejpomalejších snímků na A7 (rozptyl P95); VI-C jen po fixturách s lampami, zahradou, hřištěm a loďkami; VI-D sdílený pomocník jen pokud vzniknou 3–4 kopie O1; VI-E ABBA proti `174523c` na A7 a Moto G73 (G73 zatím neměřeno, potřebuje port bezdrátového ladění). Plošné vypínání 2D uzlů zůstává zakázané (čtou je simulace, zvuk a 3D).
 
 ## Malebnost — drobnosti a nepravidelnosti
 

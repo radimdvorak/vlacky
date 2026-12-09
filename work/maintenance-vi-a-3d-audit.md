@@ -1,6 +1,6 @@
 # Maintenance VI-A – audit 3D práce během 2D pohledu
 
-2026-12-09, statická analýza kódu (bez spuštění Godotu, bez měření). Revize `174523ce` (0.32.0), větev `relay/jsi-pracovn-agent-v-repozit-i-vl-ky-godo-2`. Zdroj zadání: [PLAN.md](../PLAN.md) oddíl Maintenance VI. Cenové údaje níže jsou jen řádové odhady z počtu operací, **ne měření**; počet volání není důkaz ceny.
+2026-12-09, statická analýza kódu (bez spuštění Godotu, bez měření). Revize `174523c` (0.32.0), větev `relay/jsi-pracovn-agent-v-repozit-i-vl-ky-godo-2`. Zdroj zadání: [PLAN.md](../PLAN.md) oddíl Maintenance VI. Cenové údaje níže jsou jen řádové odhady z počtu operací, **ne měření**; počet volání není důkaz ceny.
 
 ## 1. Závěr
 
