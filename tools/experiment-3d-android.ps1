@@ -68,7 +68,7 @@ if ($HitchThreshold -gt 0 -and -not ($RequestProfiles -contains 'hitch_gameplay'
 if ($HitchMinorThreshold -gt 0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchMinorThreshold applies only to -Profile hitch_gameplay.' }
 if ($HitchViews -ne 'both' -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchViews applies only to -Profile hitch_gameplay.' }
 if ($HitchNoProbes -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchNoProbes applies only to -Profile hitch_gameplay.' }
-if ($MeasureSeconds -gt 0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-MeasureSeconds currently applies only to -Profile hitch_gameplay.' }
+if ($MeasureSeconds -gt 0 -and -not (@($RequestProfiles | Where-Object { $_ -eq 'hitch_gameplay' -or $_.StartsWith('gameplay') }).Count)) { throw '-MeasureSeconds applies to -Profile hitch_gameplay and to the gameplay profiles.' }
 # The pattern ignores case; the request and the variant check use upper case.
 if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }

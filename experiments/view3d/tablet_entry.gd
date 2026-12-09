@@ -667,6 +667,10 @@ func start(action: String) -> void:
 				comparison.live_boat_cases = true
 				comparison.live_boat_views = action in ["gameplay_boat_view", "gameplay_piers"]
 				comparison.measure_seconds = 4.0 if action == "gameplay_boat_view" else 12.0
+		# VI-E: an explicit `seconds` request (E5 switch -MeasureSeconds) may
+		# override the profile's per-view window so the report can also carry the
+		# steady window. Off when the request does not set it.
+		if request_hitch_seconds > 0.0: comparison.measure_seconds = request_hitch_seconds
 	if action in ["models", "model_lod", "model_lod_tune"]:
 		comparison.profile = "tablet"
 		comparison.profile_label = action

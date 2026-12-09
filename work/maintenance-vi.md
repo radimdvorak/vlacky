@@ -1,6 +1,6 @@
 # Maintenance VI – oddělení 2D a 3D vykreslování
 
-Stav: **VI-A (audit) a VI-B1 (hřiště, loďky, přejezdy, odpočet vlaku) schváleny uživatelem a sloučeny do `main` jedním squash commitem** (2026-12-09, `git log --grep "Maintenance VI"`; základ `174523c`, vydání 0.32.0). **VI-B2 je dokončená diagnostická etapa bez přijatých optimalizací produkčního vykreslování (kap. 11); produkční kód je shodný se stavem po VI-B1 (`3946a08`)**, větev `maintenance/vi-b2-rendering-optimization` čeká na schválení sloučení (jen harness a dokumentace). **E5 uzavřena** (kap. 12) a **VI-C uzavřena bez produkční změny** (kap. 13); obě jsou na větvi `maintenance/vi-c-rendering-audit` (E5 je do ní sloučená z `maintenance/vi-e5-hitch-diagnostics`), čekají na schválení. **VI-D uzavřena bez změny architektury.** Zbývá zjednodušená VI-E (kap. 14); do VI-E patří chybějící finální ABBA na Galaxy Tab A7 (příkazy v [maintenance-vi-b1-final-a7.md](maintenance-vi-b1-final-a7.md), `-FrameGuard off` i produkční guard) a měření Moto G73 (telefon byl připojen, na pokyn neměřen). Verze, tagy ani vydávací pipeline se nezměnily; benchmarkové a diagnostické přepínače jsou jen v `experiments/`, `tests/` a `tools/` (vyloučeno z exportu) a produkční výchozí hodnoty jsou „vše zapnuto“.
+Stav: **Maintenance VI dokončena** (2026-12-10). Do `main` sloučeny squash commity VI-A + VI-B1 (`3946a08`), VI-B2 (`78c263a`, bez produkční změny), E5 + VI-C (`f4b07dc`, jen harness a dokumentace) a VI-E (závěrečné benchmarky). Jedinou produkční změnou proti vydání 0.32.0 (`174523c`) je VI-B1; `scripts/` je od `3946a08` beze změny. VI-D uzavřena bez změny architektury. Závěrečné shrnutí je v kap. 15. Verze, tagy ani vydávací pipeline se nezměnily; benchmarkové a diagnostické přepínače jsou jen v `experiments/`, `tests/` a `tools/` (vyloučeno z exportu) a produkční výchozí hodnoty jsou „vše zapnuto“.
 
 VI-B1 = čtyři samostatné optimalizace ve vzoru O1 (hřiště, loďky, přejezdy, odpočet čekajícího vlaku); výsledky v kap. 10, podrobně [work/maintenance-vi-b1-results.md](maintenance-vi-b1-results.md).
 
@@ -176,12 +176,92 @@ Podrobně: [výsledky](maintenance-vi-c-results.md), JSON [benchmarks/maintenanc
 
 Jistota: vysoká pro zanedbatelnost zbytkové práce (přímé časování + census uzlů), střední pro zobecnění (jeden A7 běh). Návrh optimalizace se nepředkládá: jediný měřitelný náklad (135 ms jednorázově u masek po večerním přepnutí ve 3D) by šel ušetřit jen za cenu starých masek nebo pomalejšího vstupu do 3D.
 
-## 14. VI-E: zjednodušené závěrečné ověření (plán)
+## 14. VI-E: závěrečné ověření
 
-Cíl: potvrdit, že Maintenance VI (VI-B1 je jediná produkční změna) na zařízeních nezhoršila nic a zlepšila světy s hřišti a loďkami. Bez nové diagnostiky a bez B2-B.
+Podrobně: [výsledky](maintenance-vi-e-results.md), JSON [benchmarks/maintenance-vi-e-final-a7-2026-12-10.json](benchmarks/maintenance-vi-e-final-a7-2026-12-10.json). Jedno APK z `f4b07dc`, rameno A = `-PerfFixes O1+O2` (chování 0.32.0, protože jediný produkční rozdíl `174523c..main` je přepínatelná VI-B1), rameno B = produkce. Kauzální běhy `-FrameGuard off` se shodným rozlišením obou ramen, bez sond, okno 30 s na pohled a ustálená část od 10 s. Harness: `-MeasureSeconds` nově platí i pro profily `gameplay*` a scénáře (`tools/experiment-3d-android.ps1`, `experiments/view3d/tablet_entry.gd`), jinak by scénáře měřily jen 8 s.
 
-1. **Revize:** A = `174523c` (0.32.0), B = aktuální `main` po sloučení VI-B2/E5/VI-C (produkčně = VI-B1). Jedno APK na rameno, `cz.vlacky.hra.benchmark`, `-KeepInstalled`, `-Device`.
-2. **Galaxy Tab A7:** ABBA (A B B A), `stress` + `S2` (hřiště) + `S3` (loďky), pohledy `map`, `near`, `cab`; `-FrameGuard off` pro kauzální srovnání; jednou produkční guard pro kontrolu. `-MeasureSeconds 30 -SteadyFromSeconds 10`, aby šlo uvést P95 celé okno i ustálené. Limit P95 ≤ 40 ms.
-3. **Moto G73:** jen A/B (A B), `stress` a `S2`, pohledy `map`, `near`; limit P95 ≤ 33,3 ms.
-4. **PC:** Full + jeden `stress` běh produkce (regrese).
-5. **Výstup:** jedna tabulka P50/P95 (celé okno a ustálené), `main_update`, ujeté vzdálenosti; závěr „bez regrese / zlepšení“. Odhad: ~1 h A7, ~20 min G73.
+Galaxy Tab A7 (SM-T500, 25,5–27,5 °C), 9 běhů: `stress` `map`/`near`/`cab` A→B, S2 `map`+`near` A, B a `near` B, A (ABBA pro `near`), S3 `near` A, B, S2 `near` produkce s guardem. **Moto G73 nebyl připojený (na začátku ani na konci), neměřen.** PC: Full v CI.
+
+| Svět / pohled (A7) | P95 A → B | P95 ustáleně A → B | P50 A → B | `main_update` ustáleně A → B |
+|---|---:|---:|---:|---:|
+| `stress` `map` (2D) | 34,1 → 33,6 | 32,7 → 32,4 | 27,7 → 27,9 | 19,0 → 18,9 |
+| `stress` `near` | 43,7 → 42,1 | 42,6 → 40,9 | 38,5 → 37,5 | 31,6 → 30,3 |
+| `stress` `cab` | 48,8 → 44,2 | 43,7 → 41,7 | 38,4 → 37,2 | 32,0 → 30,7 |
+| S2 (6 hřišť) `map` (2D) | 70,5 → 70,7 | 58,8 → 60,3 | 28,3 → 28,8 | 21,1 → 21,4 |
+| S2 `near` (2 + 2 běhy) | 81,9 → 48,9 | 72,2 → 42,1 | 41,1 → 38,6 | 35,2 → 31,4 |
+| S3 (4 loďky) `near` | 56,6 → 43,5 | 44,4 → 41,5 | 40,6 → 38,5 | 33,7 → 31,3 |
+| S2 `near` produkce, guard on (896×538) | – → 44,7 | – → 42,0 | – → 38,3 | – → 31,0 |
+
+Aktivita ověřena v každém běhu: S2 6 aktivních hřišť (houpačka ~30 rad, kolotoč ~21,6 rad), S3 4 loďky ujely 2 385 jednotek, `stress` 32 aut a 5 vlaků v pohybu (auta 47–51 tis., vlaky 9,6–9,9 tis. jednotek za 30 s). Video paměť S2/S3 129–140 MB, přírůstek ≤ 0,4 MB za 30 s, mezi rameny bez rozdílu (`stress` profil paměť neposílá; `MEMORY_STATIC` je na Androidu 0). Nejhorší snímek: `near` A 123–126 ms, B 84–87 ms; `map` 203–238 ms v obou ramenech (studený vstup do pohledu, mimo ustálenou část).
+
+**Závěr: bez regrese.** Žádný pohled není v B horší mimo rozptyl (největší +1,5 ms P95 ustáleně na 2D mapě S2, šum). Opakování nebylo potřeba.
+
+## 15. Závěrečné shrnutí
+
+**Celkový přínos proti 0.32.0.** Maintenance VI odstranila prokázané zbytečné kreslení 2D vrstvy ve 3D (VI-B1: hřiště, loďky, přejezdy, odpočet vlaku). Přínos se soustředí do 3D světů s hřišti a loďkami, kde mizí ocas pomalých snímků. Obyčejný provoz se zlepšil jen málo a 2D se nezměnilo. Na A7 (VI-E):
+
+- **Svět s hřišti (S2), 3D `near`:**
+  - P95 81,9 → 48,9 ms, ustáleně 72,2 → 42,1 ms;
+  - `main_update` −3,8 ms;
+  - v dřívějším měření VI-B1 s fixturou `regular` P50 78 → 40 ms.
+- **Svět s loďkami (S3), 3D `near`:** P95 56,6 → 43,5 ms, ustáleně 44,4 → 41,5 ms.
+- **Hustý provoz bez hřišť (`stress`), 3D:**
+  - `near` P95 −1,6 ms (42,1 ms), `cab` −4,5 ms (44,2 ms);
+  - ustáleně 40,9 a 41,7 ms, tedy stále těsně nad limitem 40 ms.
+- **Večerní svět s přejezdy (S4, z VI-B1):** P50 `near` 68,9 → 54,9 ms. Ve VI-E se neměřil.
+- **Aktivní 2D mapa:** beze změny (`stress` 33,6 ms, S2 70,7 ms P95). Na 2D kresbu VI-B1 nesahá. Vysoký P95 2D mapy ve světech s hřišti je cena jejich 2D kresby, která běží každý snímek, a zůstává jako samostatný úkol.
+
+**Testy a CI.**
+- CI na každém sloučení zelené (`Full` + upload worker):
+  - VI-B2 `78c263a`;
+  - E5 + VI-C `f4b07dc`: `Full` 7 298 kontrol, 0 selhaných sad.
+- Lokálně se `Full` při zeleném CI neopakoval.
+- `scripts/` a `tests/` jsou od `3946a08` (VI-B1) beze změny. Sloučení VI-E mění jen harness v `experiments/` a `tools/` a dokumentaci.
+
+**Zamítnuté optimalizace.** Všechny jsou archivované v `archive/vi-b2-experiments` @ `962b3aa`, výsledky jsou v kap. 11.
+- **B2-A kouř (K1\*):**
+  - 2D kouř stojí ve 3D ~0,63 ms/f na PC;
+  - A/B na PC i G73 bylo v rozptylu (G73 `near` P95 −0,9 ms);
+  - přínos ≤ 1 ms neospravedlňuje další kód.
+- **B2-B `Landscape._prepare_pending`:**
+  - přínos plynulosti nebyl prokázán (PC a G73 v rozptylu);
+  - první snímek po návratu do 2D se prodloužil (PC 21 → 44 ms);
+  - zamítnuto definitivně.
+- **B2-C VehicleAtlas/RoadCar:**
+  - zbytečné `UPDATE_ONCE` byly potvrzeny, ale stojí jen 0,04 ms/f na PC a ~0,25 ms/f na A7;
+  - PC ABBA hluboko v šumu.
+- **VI-C (zbytková práce 3D ve 2D):**
+  - lampy jsou zanedbatelné (< 0,02 ms/f);
+  - jediná měřitelná položka je jednorázová příprava stínových masek (135 ms po večerním přepnutí). Šetřit by se dala jen za cenu starých masek nebo pomalejšího vstupu do 3D.
+- **VI-D (společný pomocník O1):** nezavedeno, protože by ušetřil málo a ohrozil úklid statických čítačů.
+
+**Zbývající výkonnostní limity.**
+- **A7 3D `stress` `near`/`cab`:**
+  - P95 42–44 ms, ustáleně 41–42 ms (limit 40 ms);
+  - je to celková zátěž snímku, ne diskrétní záseky (E5): simulace dopravy a `view.sync`;
+  - po pomalém snímku navíc vzniká řetěz dvou podkroků dopravy.
+- **A7 S2 `near` a S3 `near`:** P95 43–49 ms, ustáleně 41,5–42,1 ms, tedy blízko limitu.
+- **A7 2D mapa ve světě se šesti hřišti:** P95 ~70 ms.
+- **Produkční frame guard** (896×538) v S2 `near` P95 skoro nezlepší (44,7 ms), protože limit dává CPU, ne rozlišení.
+- **Navazující samostatné úkoly** (v [PLAN.md](../PLAN.md), nezačaté):
+  - optimalizace kresby aktivních hřišť ve 2D;
+  - `traffic.advance`;
+  - `view.sync`;
+  - hystereze podkroků dopravy.
+
+**Neověřená rizika.**
+- **Moto G73:**
+  - ve VI-E nebyl připojený, takže finální A/B a limit 33,3 ms nejsou ověřené;
+  - poslední údaje jsou z VI-B2 (stejný produkční kód, guard zapnutý):
+    - `gameplay` `cab` 37,2–38,4 ms je nad limitem;
+    - 2D pan 34–49 ms je nad limitem;
+    - standardní pohledy `tablet` ≤ 31 ms jsou v limitu.
+- **Opakování běhů:**
+  - `stress` A/B jen jednou v pořadí A→B;
+  - S3 jen A/B;
+  - ABBA má jen S2 `near`.
+- **Nezměřené na A7:** pohledy `driver`, `crowd`, `depot`, `parking`, scénáře S1 a S4 a fixtura `regular`.
+- **Vizuální ověření návratu do 2D:**
+  - ruční render srovnání 2D po návratu (`--cull-only`) není v `Full`;
+  - korektnost hlídají čítače v sadě `view` a deterministická kontaktní mapa.
+- **Kreslení hlídané přes `canvas_cull_mask`:** předpokládá jediné místo zápisu masky (`ViewMode.set_mode`). Budoucí kód, který masku změní jinde, musí volat `redraw_after_cull`.
