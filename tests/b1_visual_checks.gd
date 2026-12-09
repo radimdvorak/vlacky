@@ -18,6 +18,9 @@ const Support := preload("res://tests/test_support.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const WorldView := preload("res://scripts/view3d/world_view.gd")
 const PlaygroundArt := preload("res://scripts/playground_art.gd")
+const BoatArt := preload("res://scripts/boat_art.gd")
+const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
+const TrainArt := preload("res://scripts/train_art.gd")
 const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
 const Action := Main.Toolbar.Action
 
@@ -192,7 +195,10 @@ static func _scene(t, output: String, scene: String) -> Dictionary:
 
 	# A: the round trip with B1 off. Only O1 and O2 stay on.
 	PerfFixes.apply("O1+O2")
+	var counters_a_before := _counters(scene)
 	await t._enter_prepared_3d(world._toolbar)
+	await _force_redraw_3d(t, scene, fixture)
+	var counters_a_3d := _counters(scene)
 	var image_a3d: Image = null
 	if scene in SCENES_3D:
 		await _frame_3d(t, world, scene, fixture)
@@ -203,13 +209,19 @@ static func _scene(t, output: String, scene: String) -> Dictionary:
 	await t._leave_to_map(world._toolbar)
 	world.simulation_paused = true
 	for i in 3: await t.process_frame
+	var counters_a_after := _counters(scene)
+	var delta_a_3d := _counter_delta(counters_a_before, counters_a_3d)
+	var delta_a_return := _counter_delta(counters_a_3d, counters_a_after)
 	var state_a: Dictionary = _state(scene, fixture)
 	var image_a := await _capture(t)
 	_save(image_a, output.path_join("b1-2d-%s-a.png" % scene))
 
 	# B: the same round trip in production.
 	PerfFixes.reset()
+	var counters_b_before := _counters(scene)
 	await t._enter_prepared_3d(world._toolbar)
+	await _force_redraw_3d(t, scene, fixture)
+	var counters_b_3d := _counters(scene)
 	var image_b3d: Image = null
 	if scene in SCENES_3D:
 		await _frame_3d(t, world, scene, fixture)
@@ -220,6 +232,9 @@ static func _scene(t, output: String, scene: String) -> Dictionary:
 	await t._leave_to_map(world._toolbar)
 	world.simulation_paused = true
 	for i in 3: await t.process_frame
+	var counters_b_after := _counters(scene)
+	var delta_b_3d := _counter_delta(counters_b_before, counters_b_3d)
+	var delta_b_return := _counter_delta(counters_b_3d, counters_b_after)
 	var state_b: Dictionary = _state(scene, fixture)
 	var image_b := await _capture(t)
 	_save(image_b, output.path_join("b1-2d-%s-b.png" % scene))
@@ -243,6 +258,12 @@ static func _scene(t, output: String, scene: String) -> Dictionary:
 	t._check(stats_ref_a.changed == 0, "The %s 2D crop after the A round trip matches REF" % scene)
 	t._check(stats_ref_b.changed == 0, "The %s 2D crop after the production round trip matches REF" % scene)
 	t._check(stats_a_b.changed == 0, "The %s 2D crop is identical with B1 off and production" % scene)
+	t._check(delta_a_3d.skipped == 0 and delta_a_3d.drawn > 0,
+		"With B1 off the %s node draws in the 3D phase (%s)" % [scene, _delta_text(delta_a_3d)])
+	t._check(delta_b_3d.skipped > 0 and delta_b_3d.drawn == 0,
+		"In production the %s node skips its 3D-phase drawing (%s)" % [scene, _delta_text(delta_b_3d)])
+	t._check(delta_b_return.drawn == 1,
+		"The %s node redraws exactly once when the map returns (%s)" % [scene, _delta_text(delta_b_return)])
 
 	var row := {
 		"scene": scene, "title": title, "state": state_ref, "steps": fixture.steps,
@@ -254,6 +275,9 @@ static func _scene(t, output: String, scene: String) -> Dictionary:
 		"diff": output.path_join("b1-2d-%s-diff.png" % scene),
 		"ref_a": stats_ref_a, "ref_b": stats_ref_b, "a_b": stats_a_b,
 		"world_ref_a": world_ref_a, "world_ref_b": world_ref_b, "full_ref_b": full_ref_b,
+		"counter_name": _counter_name(scene),
+		"a_3d": delta_a_3d, "a_return": delta_a_return,
+		"b_3d": delta_b_3d, "b_return": delta_b_return,
 	}
 	if scene in SCENES_3D:
 		var a3d_crop: Image = image_a3d.get_region(CROP_3D)
@@ -304,6 +328,57 @@ static func _freeze_3d(t, world, scene: String, fixture: Dictionary) -> void:
 				pivot.position.y = 0.0
 				pivot.rotation.x = 0.0
 	for i in 2: await t.process_frame
+
+
+## Forces one real draw attempt of the scene's live 2D node while the 3D view
+## culls it. Without it a paused scene never queues a draw in 3D and the B1
+## counters would stay at zero whatever the switch does.
+static func _force_redraw_3d(t, scene: String, fixture: Dictionary) -> void:
+	match scene:
+		"playground":
+			fixture.park.refresh()
+			fixture.park.set_process(false)
+		"boat":
+			fixture.boat.queue_redraw()
+		"crossing_closed", "crossing_open":
+			fixture.feature.queue_redraw()
+		"waiting_train":
+			fixture.train._wait_indicator.queue_redraw()
+	for i in 3: await t.process_frame
+
+
+## The live drawing counters of the one node watched in this scene.
+static func _counters(scene: String) -> Dictionary:
+	if scene == "playground":
+		return {"drawn": PlaygroundArt.drawn, "skipped": PlaygroundArt.skipped_draws}
+	if scene == "boat":
+		return {"drawn": BoatArt.drawn, "skipped": BoatArt.skipped_draws}
+	if scene == "crossing_closed" or scene == "crossing_open":
+		return {"drawn": CrossingGeometry.drawn, "skipped": CrossingGeometry.skipped_draws}
+	return {"drawn": TrainArt.drawn, "skipped": TrainArt.skipped_draws}
+
+
+static func _counter_delta(before: Dictionary, after: Dictionary) -> Dictionary:
+	return {"drawn": int(after.drawn) - int(before.drawn), "skipped": int(after.skipped) - int(before.skipped)}
+
+
+static func _counter_name(scene: String) -> String:
+	if scene == "playground": return "PlaygroundArt"
+	if scene == "boat": return "BoatArt"
+	if scene == "crossing_closed" or scene == "crossing_open": return "CrossingGeometry (kind=crossing)"
+	return "TrainArt (_wait_indicator)"
+
+
+static func _signed(value: int) -> String:
+	return ("+%d" % value) if value >= 0 else str(value)
+
+
+static func _delta_text(delta: Dictionary) -> String:
+	return "drawn %s, skipped %s" % [_signed(int(delta.drawn)), _signed(int(delta.skipped))]
+
+
+static func _counter_short(label: String, in_3d: Dictionary, on_return: Dictionary) -> String:
+	return "%s 3D: drawn %s, skip %s; return drawn %s" % [label, _signed(int(in_3d.drawn)), _signed(int(in_3d.skipped)), _signed(int(on_return.drawn))]
 
 
 static func _capture(t) -> Image:
@@ -466,6 +541,9 @@ static func _report(t, output: String, rows: Array) -> void:
 		lines.append("%s  [%s]" % [row.title, row.scene])
 		lines.append(row.state_text)
 		lines.append("state REF=A=B: %s" % ("ANO" if row.same else "NE"))
+		lines.append("čítače %s:" % row.counter_name)
+		lines.append("  A: 3D %s; návrat %s" % [_delta_text(row.a_3d), _delta_text(row.a_return)])
+		lines.append("  B: 3D %s; návrat %s" % [_delta_text(row.b_3d), _delta_text(row.b_return)])
 		lines.append(_stats_line("A - REF", row.ref_a))
 		lines.append(_stats_line("B - REF", row.ref_b))
 		lines.append(_stats_line("A - B  ", row.a_b))
@@ -474,6 +552,11 @@ static func _report(t, output: String, rows: Array) -> void:
 		lines.append(_stats_line("REF→B celý", row.full_ref_b))
 		if row.has("a_b_3d"):
 			lines.append(_stats_line("3D A - B", row.a_b_3d))
+	lines.append("")
+	lines.append("Čítače jsou rozdíly před/po fázi. Ve 3D fázi se u každé pauznuté scény vynutí")
+	lines.append("jeden queue_redraw (refresh/queue_redraw), aby se cesta kresby opravdu spustila.")
+	lines.append("A kreslí ve 3D (drawn +1), B kresbu přeskočí (skipped +1) a po návratu kreslí")
+	lines.append("právě jednou; A se po návratu nekreslí, protože jeho kresba je už aktuální.")
 	lines.append("")
 	lines.append("Pixelové rozdíly: výřez 640×480 kolem objektu; „svět“ = 1280×540 nad animovanou spodní lištou.")
 	lines.append("Jednotlivé snímky: b1-2d-<scéna>-{ref,a,b,diff}.png a b1-3d-<scéna>-{a,b,diff}.png.")
@@ -516,11 +599,11 @@ static func _sheet(t, output: String, rows: Array, three_d: bool) -> void:
 		_label(viewport, row.title, Vector2(SHEET_MARGIN, row_y), Vector2(SHEET_LEFT - 10, 58), 22, SHEET_INK)
 		var state_text: String = row.state_text
 		state_text += "\nshoda REF=A=B: %s" % ("ANO" if row.same else "NE")
-		state_text += "\n" + _stats_line("A−REF", row.ref_a)
 		state_text += "\n" + _stats_line("B−REF", row.ref_b)
-		state_text += "\n" + _stats_line("A−B", row.a_b)
 		if row.has("a_b_3d"): state_text += "\n" + _stats_line("3D A−B", row.a_b_3d)
-		state_text += "\n" + _stats_line("REF→B svět", row.world_ref_b)
+		state_text += "\nčítače 3D fáze:"
+		state_text += "\n" + _counter_short("A", row.a_3d, row.a_return)
+		state_text += "\n" + _counter_short("B", row.b_3d, row.b_return)
 		_label(viewport, state_text, Vector2(SHEET_MARGIN, row_y + 60), Vector2(SHEET_LEFT - 10, cell_h - 62), 15, SHEET_MUTED)
 		var images: Array = [row.a3d, row.b3d, row.diff3d] if three_d else [row.ref, row.a, row.b, row.diff]
 		var crops: Array = [CROP_3D, CROP_3D, CROP_3D] if three_d else [CROP_2D, CROP_2D, CROP_2D, CROP_2D]
