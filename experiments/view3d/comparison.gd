@@ -2027,12 +2027,14 @@ func _measure_2d_window(seconds: float) -> Dictionary:
 	var prev := start
 	while Time.get_ticks_usec() < deadline:
 		await get_tree().process_frame
-		var pre := Time.get_ticks_usec()
 		await RenderingServer.frame_post_draw
 		var post := Time.get_ticks_usec()
+		# frame_pre_draw is after _process and before drawing; unlike a stamp right
+		# after process_frame it keeps _process inside main_update_ms.
+		var pre_draw := clampi(_pre_draw_usec, prev, post)
 		times.append((post - prev) / 1000.0)
-		main_sum += (pre - prev) / 1000.0
-		render_sum += (post - pre) / 1000.0
+		main_sum += (pre_draw - prev) / 1000.0
+		render_sum += (post - pre_draw) / 1000.0
 		prev = post
 	var sorted := times.duplicate()
 	sorted.sort()
@@ -2161,8 +2163,11 @@ func _set_candidate_processes(experiment, enabled: bool) -> void:
 func _run_switch_diag(snapshot: Dictionary, switch_scenario := "") -> Dictionary:
 	Probe.enabled = false
 	Probe.detail_enabled = false
-	# Start in 2D so the first map window is a real pre-3D baseline.
-	var experiment = await spawn(snapshot, false, true)
+	# VI-C measures a true pre-3D baseline only for the combined S4 world. Every
+	# other switch probe keeps the original warm start (3D built by spawn), so
+	# warm_2d_to_3d[0] keeps its old meaning for check-bench-docs.py.
+	var two_d_baseline := switch_scenario == "S4"
+	var experiment = await spawn(snapshot, false, two_d_baseline)
 	if experiment == null: return {}
 	var world = experiment.world
 	if switch_scenario != "":
@@ -2177,23 +2182,26 @@ func _run_switch_diag(snapshot: Dictionary, switch_scenario := "") -> Dictionary
 			world._set_season("winter")
 			world.set_calendar_month(12)
 			world._set_christmas(true)
+		# With the default 3D start, spawn built the tree before the scenario
+		# existed; rebuild it so the scenario objects are included (old behaviour).
+		if not two_d_baseline:
+			await experiment.view.rebuild(world.world_state)
 	world.set_simulation_paused(false)
 	for _i in (90 if switch_scenario == "S5" else 30): await get_tree().process_frame
-	var lamps_before := _lamp_state(world, experiment)
-	var mem_before_3d := _memory_snapshot(experiment)
-	var census_before_3d := _view_tree_census(experiment)
-	var map_before_3d := await _measure_2d_window(2.0)
-	# Build the 3D tree while still in 2D: this is the state the game keeps after
-	# the first visit, including the residual 3D _process work.
-	if switch_scenario != "":
+	var two_d: Dictionary = {}
+	if two_d_baseline:
+		two_d["lamps_before"] = _lamp_state(world, experiment)
+		two_d["mem_before_3d"] = _memory_snapshot(experiment)
+		two_d["census_before_3d"] = _view_tree_census(experiment)
+		two_d["map_before_3d"] = await _measure_2d_window(2.0)
+		# Build the 3D tree while still in 2D: this is the state the game keeps
+		# after the first visit, including the residual 3D _process work.
 		await experiment.view.rebuild(world.world_state)
-	else:
-		await experiment.view.ensure_built(world.world_state, true)
-	for _i in 5: await get_tree().process_frame
-	var lamps_after_build := _lamp_state(world, experiment)
-	var mem_after_build := _memory_snapshot(experiment)
-	var census_after_build := _view_tree_census(experiment)
-	var map_built_before_entry := await _measure_2d_window(2.0)
+		for _i in 5: await get_tree().process_frame
+		two_d["lamps_after_build"] = _lamp_state(world, experiment)
+		two_d["mem_after_build"] = _memory_snapshot(experiment)
+		two_d["census_after_build"] = _view_tree_census(experiment)
+		two_d["map_built_before_entry"] = await _measure_2d_window(2.0)
 	var warm_to_3d: Array = []
 	var warm_to_2d: Array = []
 	for _cycle in 3:
@@ -2218,16 +2226,17 @@ func _run_switch_diag(snapshot: Dictionary, switch_scenario := "") -> Dictionary
 		var s2 := Time.get_ticks_usec()
 		warm_to_2d.append({"set_mode_ms": snappedf((s1 - s0) / 1000.0, 0.01), "first_frame_ms": snappedf((s2 - s0) / 1000.0, 0.01), "culled_figures": culled, "smoke_live_before": smoke_before, "smoke_live_after": smoke_after})
 	for _i in 10: await get_tree().process_frame
-	var lamps_after_return := _lamp_state(world, experiment)
-	var mem_after_return := _memory_snapshot(experiment)
-	var census_after_return := _view_tree_census(experiment)
-	var map_after_3d := await _measure_2d_window(3.0)
-	var process_costs := _candidate_process_costs(experiment)
-	# A/B of the same 2D map with the three candidates' _process disabled and back.
-	_set_candidate_processes(experiment, false)
-	var map_candidates_off := await _measure_2d_window(2.0)
-	_set_candidate_processes(experiment, true)
-	var map_candidates_on := await _measure_2d_window(2.0)
+	if two_d_baseline:
+		two_d["lamps_after_return"] = _lamp_state(world, experiment)
+		two_d["mem_after_return"] = _memory_snapshot(experiment)
+		two_d["census_after_return"] = _view_tree_census(experiment)
+		two_d["map_after_3d"] = await _measure_2d_window(3.0)
+		two_d["process_costs"] = _candidate_process_costs(experiment)
+		# A/B of the same 2D map with the three candidates' _process disabled and back.
+		_set_candidate_processes(experiment, false)
+		two_d["map_candidates_off"] = await _measure_2d_window(2.0)
+		_set_candidate_processes(experiment, true)
+		two_d["map_candidates_on"] = await _measure_2d_window(2.0)
 	experiment.view.scenery._chunk_cache.clear()
 	experiment.view.ground_shadows.clear_cache()
 	experiment.view._built_signature.clear()
@@ -2239,6 +2248,11 @@ func _run_switch_diag(snapshot: Dictionary, switch_scenario := "") -> Dictionary
 	await RenderingServer.frame_post_draw
 	var c2 := Time.get_ticks_usec()
 	var cold_to_3d := {"set_mode_ms": snappedf((c1 - c0) / 1000.0, 0.01), "first_frame_ms": snappedf((c2 - c0) / 1000.0, 0.01), "build_ms": snappedf(experiment.view.last_build_ms, 0.01)}
+	var warm_out := {"warm_2d_to_3d": warm_to_3d, "warm_3d_to_2d": warm_to_2d, "cold_2d_to_3d": cold_to_3d}
+	if not two_d_baseline:
+		await dispose(experiment)
+		print("BENCH_3D_SWITCH ", JSON.stringify(warm_out))
+		return warm_out
 	# Let the cold rebuild finish its masks, then flip the evening in 3D and
 	# return at once: the remaining mask work is what a 2D map still pays.
 	var mask_wait := Time.get_ticks_usec()
@@ -2246,11 +2260,9 @@ func _run_switch_diag(snapshot: Dictionary, switch_scenario := "") -> Dictionary
 		await get_tree().process_frame
 	world._set_evening(not world._evening)
 	await get_tree().process_frame
-	Probe.reset()
 	var e0 := Time.get_ticks_usec()
 	experiment.set_mode(0)
 	var e1 := Time.get_ticks_usec()
-	var evening_to_2d_probes := Probe.snapshot()
 	var pending_on_exit: bool = experiment.view.ground_shadows.pending
 	var tail_frames := 0
 	var tail_max_ms := 0.0
@@ -2263,25 +2275,24 @@ func _run_switch_diag(snapshot: Dictionary, switch_scenario := "") -> Dictionary
 		tail_frames += 1
 	var tail_wall_ms := (Time.get_ticks_usec() - e0) / 1000.0
 	var tail_pending_after: bool = experiment.view.ground_shadows.pending
-	var mem_before_reset := _memory_snapshot(experiment)
+	two_d["mem_before_reset"] = _memory_snapshot(experiment)
 	world._reset_world(false)
 	for _i in 30: await get_tree().process_frame
-	var mem_after_reset := _memory_snapshot(experiment)
-	var census_after_reset := _view_tree_census(experiment)
+	two_d["mem_after_reset"] = _memory_snapshot(experiment)
+	two_d["census_after_reset"] = _view_tree_census(experiment)
 	var painted_shadows: bool = experiment.view.painted_shadows
 	var hybrid_shadows: bool = experiment.view.hybrid_shadows
 	await dispose(experiment)
-	var warm_out := {"warm_2d_to_3d": warm_to_3d, "warm_3d_to_2d": warm_to_2d, "cold_2d_to_3d": cold_to_3d}
 	var two_d_out := {
-		"lamps": {"before_3d": lamps_before, "after_build": lamps_after_build, "after_return": lamps_after_return},
-		"map_before_3d": map_before_3d,
-		"map_built_before_entry": map_built_before_entry,
-		"map_after_3d": map_after_3d,
-		"map_candidates_off": map_candidates_off,
-		"map_candidates_on": map_candidates_on,
-		"process_costs": process_costs,
-		"census": {"before_3d": census_before_3d, "after_build": census_after_build, "after_return": census_after_return, "after_reset": census_after_reset},
-		"memory": {"before_3d": mem_before_3d, "after_build": mem_after_build, "after_return": mem_after_return, "before_reset": mem_before_reset, "after_reset": mem_after_reset},
+		"lamps": {"before_3d": two_d["lamps_before"], "after_build": two_d["lamps_after_build"], "after_return": two_d["lamps_after_return"]},
+		"map_before_3d": two_d["map_before_3d"],
+		"map_built_before_entry": two_d["map_built_before_entry"],
+		"map_after_3d": two_d["map_after_3d"],
+		"map_candidates_off": two_d["map_candidates_off"],
+		"map_candidates_on": two_d["map_candidates_on"],
+		"process_costs": two_d["process_costs"],
+		"census": {"before_3d": two_d["census_before_3d"], "after_build": two_d["census_after_build"], "after_return": two_d["census_after_return"], "after_reset": two_d["census_after_reset"]},
+		"memory": {"before_3d": two_d["mem_before_3d"], "after_build": two_d["mem_after_build"], "after_return": two_d["mem_after_return"], "before_reset": two_d["mem_before_reset"], "after_reset": two_d["mem_after_reset"]},
 		"ground_shadows_tail_2d": {
 			"painted_shadows": painted_shadows,
 			"hybrid_shadows": hybrid_shadows,
@@ -2291,20 +2302,19 @@ func _run_switch_diag(snapshot: Dictionary, switch_scenario := "") -> Dictionary
 			"frames_until_done": tail_frames,
 			"wall_ms_until_done": snappedf(tail_wall_ms, 0.01),
 			"max_frame_ms": snappedf(tail_max_ms, 0.01),
-			"probes": evening_to_2d_probes.probes,
 		},
 	}
 	var out := warm_out.duplicate(true)
 	out["two_d_after_3d"] = two_d_out
 	print("BENCH_3D_SWITCH ", JSON.stringify(warm_out))
-	print("BENCH_2D_VS_3D_MAP ", JSON.stringify({"before_3d": map_before_3d, "built_before_entry": map_built_before_entry, "after_3d": map_after_3d, "candidates_off": map_candidates_off, "candidates_on": map_candidates_on}))
+	print("BENCH_2D_VS_3D_MAP ", JSON.stringify({"before_3d": two_d_out["map_before_3d"], "built_before_entry": two_d_out["map_built_before_entry"], "after_3d": two_d_out["map_after_3d"], "candidates_off": two_d_out["map_candidates_off"], "candidates_on": two_d_out["map_candidates_on"]}))
 	print("BENCH_2D_VS_3D_LAMPS ", JSON.stringify(two_d_out["lamps"]))
-	print("BENCH_2D_VS_3D_PROCESS ", JSON.stringify(process_costs))
-	print("BENCH_2D_VS_3D_MEMORY_A ", JSON.stringify({"before_3d": mem_before_3d, "after_build": mem_after_build}))
-	print("BENCH_2D_VS_3D_MEMORY_B ", JSON.stringify({"after_return": mem_after_return, "before_reset": mem_before_reset}))
-	print("BENCH_2D_VS_3D_MEMORY_C ", JSON.stringify({"after_reset": mem_after_reset}))
-	print("BENCH_2D_VS_3D_CENSUS_A ", JSON.stringify({"before_3d": census_before_3d, "after_build": census_after_build}))
-	print("BENCH_2D_VS_3D_CENSUS_B ", JSON.stringify({"after_return": census_after_return, "after_reset": census_after_reset}))
+	print("BENCH_2D_VS_3D_PROCESS ", JSON.stringify(two_d_out["process_costs"]))
+	print("BENCH_2D_VS_3D_MEMORY_A ", JSON.stringify({"before_3d": two_d_out["memory"]["before_3d"], "after_build": two_d_out["memory"]["after_build"]}))
+	print("BENCH_2D_VS_3D_MEMORY_B ", JSON.stringify({"after_return": two_d_out["memory"]["after_return"], "before_reset": two_d_out["memory"]["before_reset"]}))
+	print("BENCH_2D_VS_3D_MEMORY_C ", JSON.stringify({"after_reset": two_d_out["memory"]["after_reset"]}))
+	print("BENCH_2D_VS_3D_CENSUS_A ", JSON.stringify({"before_3d": two_d_out["census"]["before_3d"], "after_build": two_d_out["census"]["after_build"]}))
+	print("BENCH_2D_VS_3D_CENSUS_B ", JSON.stringify({"after_return": two_d_out["census"]["after_return"], "after_reset": two_d_out["census"]["after_reset"]}))
 	print("BENCH_2D_VS_3D_TAIL ", JSON.stringify(two_d_out["ground_shadows_tail_2d"]))
 	return out
 
@@ -2404,12 +2414,12 @@ func _run_post3d_diag(snapshot: Dictionary) -> Dictionary:
 	var vp_rid: RID = experiment.viewport_3d.get_viewport_rid()
 	while Time.get_ticks_usec() - m_start < 8000000:
 		await get_tree().process_frame
-		var pre_us := Time.get_ticks_usec()
 		await RenderingServer.frame_post_draw
 		var post_us := Time.get_ticks_usec()
+		var pre_draw := clampi(_pre_draw_usec, prev_tick, post_us)
 		m_times.append((post_us - prev_tick) / 1000.0)
-		m_main_sum += (pre_us - prev_tick) / 1000.0
-		m_rend_sum += (post_us - pre_us) / 1000.0
+		m_main_sum += (pre_draw - prev_tick) / 1000.0
+		m_rend_sum += (post_us - pre_draw) / 1000.0
 		m_vp_cpu_sum += RenderingServer.viewport_get_measured_render_time_cpu(vp_rid)
 		m_vp_gpu_sum += RenderingServer.viewport_get_measured_render_time_gpu(vp_rid)
 		prev_tick = post_us

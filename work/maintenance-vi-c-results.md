@@ -1,11 +1,11 @@
 # Maintenance VI-C – zbytková práce 3D stromu ve 2D (diagnostika)
 
-Stav: **uzavřeno bez produkční změny** (2026-12-09). Výchozí revize `78c263ac36cbab1adfb73adeddd24a90785ca178` (`maintenance/vi-c-rendering-audit`); `scripts/` je beze změny (`git diff origin/main -- scripts/` prázdný). Měřeno na PC (RTX 4060, 1280×720) a jednou na Galaxy Tab A7 (`R9TR30LB53J`, SM-T500, Adreno 610, 1280×768). Moto G73 nebyl použit.
+Stav: **uzavřeno bez produkční změny** (2026-12-09). Výchozí revize `78c263ac36cbab1adfb73adeddd24a90785ca178` (`maintenance/vi-c-rendering-audit`); `scripts/` je beze změny (`git diff origin/main -- scripts/` prázdný). Měřeno na PC (RTX 4060, 1280×720) a jednou na Galaxy Tab A7 (`R9TR30LB53J`, SM-T500, Adreno 610, 1280×768). Moto G73 nebyl použit. 2026-12-10: po nezávislém review opraveno `spawn` (2D baseline jen S4), `main_update` přes `_pre_draw_usec` a odstraněno prázdné `probes`; VI-C čísla se nepřeměřovala.
 
 ## 1. Co se měřilo
 
 - Oprava diagnostiky: `_run_switch_diag` v `experiments/view3d/comparison.gd` pro S4 nastavuje večer, takže lampy skutečně svítí (případy S4 už večer běžely).
-- Nový pre-3D baseline: `Experiment.skip_initial_3d` + `spawn(..., start_in_2d=true)` jen v `_run_switch_diag`; 2D mapa se změří před prvním postavením 3D stromu.
+- Nový pre-3D baseline: `Experiment.skip_initial_3d` + `spawn(..., start_in_2d=true)` jen pro S4; ostatní `-SwitchDiag` si nechávají původní teplý start ve 3D, takže `warm_2d_to_3d[0]` nemění význam. 2D mapa se změří před prvním postavením 3D stromu.
 - Zbytková práce: přímé časování `LampLighting._process`, `StaticLampLight._process` a `FigureMove._process` v benchmarkovém kódu (engine processing je dočasně vypnutý); žádná nová sonda v `scripts/`.
 - Doba návratu do 3D (teplý/studený), paměť (`Performance` static/video, objekty, uzly), census `_process` uzlů v podstromu 3D a doběh stínových masek po večerním přepnutí.
 
@@ -33,7 +33,7 @@ S4, večer, 6 lamp; `gameplay_s4`, produkční `O1+O2+B1A+B1B+B1C+B1D`, frame gu
 | 2D mapa s procesy kandidátů zapnutými | 21,97 / 21,60 / 23,94 (92) | 64,26 / 63,90 / 67,60 (32) |
 
 - `lights_3d = 0` v širokém nadhledu je správně (hybridní lampy mají v nadhledu LOD 0); svícení ověřuje `lit_2d = 6/6`, `entries_3d = 6` a `lit_3d = true`.
-- Rozdíl A/B je v šumu/driftu (na A7 0,7–1,4 ms, ale `main_update` jen 1,41 vs 1,52 ms); přímé časování je těsnější odhad.
+- Rozdíl A/B je v šumu/driftu (na A7 0,7–1,4 ms); závěr stojí na přímém časování, ne na rozdílu snímků.
 - Studie (a2) se od (a) liší jen postaveným 3D stromem: mean se na PC nezměnil (22,39 → 22,41), na A7 měření ovlivnil drift/pořadí.
 
 **Teplý návrat do 3D (kontext):**
@@ -90,8 +90,10 @@ Přímé volání `_process` s vypnutým engine processingem; „steady“ je sm
 
 ## 7. Ověření a otevřené body
 
-- `tests/run.ps1 -Suite view`: **2 079 kontrol, 0 selhaných sad**, 25,76 s.
+- `tests/run.ps1 -Suite view`: **2 079 kontrol, 0 selhaných sad** (23,80 s po opravách; původně 25,76 s).
 - PC: dva běhy (S4 switch + post3d diag), žádná matice ani ABBA. PC masky jsou vypnuté, doběh masek je proto měřený jen na A7.
+- Ověření kompatibility 2026-12-10: `-Fixture stress -SwitchDiag` bez S4 vrátil `warm_2d_to_3d[0].set_mode_ms = 3,73 ms` (cold `301,10 ms`), první snímek 130,56 ms a další 21,64/23,07 ms; neposlal `BENCH_2D_VS_3D_*`. S4 smoke běh vypsal všechna VI-C pole, lampy 6/6 a tail bez `probes`; `main_update` už počítá `_process` (15,28 ms před 3D vs 12,74 ms po návratu). Tato čísla nejsou nové VI-C výsledky, jen ověření harnesse.
 - A7: jeden cílený běh, 25,5–26,5 °C, bez ABBA. Čísla případů S4 v tomto běhu jsou vyšší než ve VI-B1 (map P50 83,66 vs 68,9 ms); je to jednorázová diagnostika, nikoli regresní měření, a závěr o zbytkové režii na nich nezávisí.
 - Neověřeno: přesné rozdělení práce masek (`work_ms`/`upload_ms`) při tomto běhu; Moto G73; vizuální kontrola 2D po večerním přepnutí (mimo rozsah diagnostiky); `Performance.MEMORY_STATIC` je na Androidu 0.
+- Android parser automaticky nesbírá `BENCH_2D_VS_3D_*`; data A7 jsou z ručního výtahu logu (`results.json` obsahuje jen kompaktní `switch_diag`).
 - JSON: [benchmarks/maintenance-vi-c-2d-after-3d-2026-12-09.json](benchmarks/maintenance-vi-c-2d-after-3d-2026-12-09.json). Logy a APK zůstaly v tempu.

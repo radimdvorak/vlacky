@@ -4,10 +4,11 @@
     "base_commit":  "78c263ac36cbab1adfb73adeddd24a90785ca178",
     "branch":  "maintenance/vi-c-rendering-audit",
     "source":  "PC benchmark reports and one A7 log reduced to measured fields; logs stay in temp",
+    "corrections":  "Map main_update_ms in these 2026-12-09 results was captured before the _pre_draw_usec fix and excludes _process; use mean/P50/P95 and direct process costs. 2026-12-10 smoke runs verified the fixed split and did not replace VI-C numbers. A7 BENCH_2D_VS_3D_* lines were extracted manually from the log.",
     "harness":  {
                     "method_revision":  "shared-view-controller-v6",
                     "s4_evening_fix":  "experiments/view3d/comparison.gd _run_switch_diag sets evening for S4",
-                    "pre_3d_baseline":  "Experiment.skip_initial_3d; spawn(..., start_in_2d=true) only in _run_switch_diag",
+                    "pre_3d_baseline":  "Experiment.skip_initial_3d; spawn(..., start_in_2d=true) only for S4 in _run_switch_diag",
                     "candidate_measurement":  "direct _process timing in benchmark code; no scripts/ probe",
                     "scripts_diff":  "empty"
                 },
