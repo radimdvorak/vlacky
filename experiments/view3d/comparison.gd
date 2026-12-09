@@ -186,6 +186,10 @@ var post3d_diag := false
 ## boats, S4 playground + gardens + boats + lamps + crossings + waiting train).
 ## The empty string keeps every existing profile exactly as it was.
 var scenario := ""
+## Diagnostic run-level switch (PC `--frame-guard=off`, Android request
+## `frame_guard`): disables the frame guard for every case, so an A/B run keeps
+## one fixed 3D resolution. Production keeps the guard on; the report records it.
+var frame_guard_disabled := false
 
 
 ## The renderer this run really used, with its API. A comparison must never
@@ -821,7 +825,8 @@ func _run_inner() -> Dictionary:
 			activity.attach(world, experiment.view)
 		var case_seconds: float = config.get("seconds", measure_seconds)
 		# The frame-time guard would change what is measured, so only its own cases use it.
-		experiment.controller.frame_guard_enabled = config.get("guard", false)
+		# A diagnostic run can force it off while keeping the chosen render scale.
+		experiment.controller.frame_guard_enabled = config.get("guard", false) and not frame_guard_disabled
 		experiment.controller.guard_budget_override = config.get("budget", 0.0)
 		if hybrid_shadow_cases or landscape_cost_cases or forest_hlod_cases:
 			experiment.controller.render_factor = experiment.controller.pixel_ratio() * 0.7
@@ -1176,6 +1181,9 @@ func _run_inner() -> Dictionary:
 		var samples: Array = []
 		var guard_events: Array = []
 		var guard_key: Array = []
+		# Memory is read only at the measured window edges, never per frame.
+		var video_memory_start := -1
+		var memory_static_start := -1
 		var car_distance := 0.0
 		var train_distance := 0.0
 		var shed_hidden_frames := 0
@@ -1216,6 +1224,8 @@ func _run_inner() -> Dictionary:
 				world._set_weather("clear")
 			if clock == "fixed" and measuring and measured_from == 0:
 				measured_from = previous
+				video_memory_start = int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
+				memory_static_start = int(Performance.get_monitor(Performance.MEMORY_STATIC))
 				if activity != null: activity.begin()
 			if hitch_world_cases and measuring and measured_from > 0 and case[1] == 1:
 				if HitchRecorder.drive(experiment, config.scenario, drive_params, (Time.get_ticks_usec() - measured_from) / 1000000.0):
@@ -1342,6 +1352,8 @@ func _run_inner() -> Dictionary:
 						pass
 					else:
 						measured_from = now
+						video_memory_start = int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
+						memory_static_start = int(Performance.get_monitor(Performance.MEMORY_STATIC))
 						lod_changes_start = experiment.view.model_lod.changes
 						if activity != null: activity.begin()
 						if not live_boat_cases and not stream_boat_cases: world.set_simulation_paused(config.get("paused", false))
@@ -1358,6 +1370,8 @@ func _run_inner() -> Dictionary:
 			previous = now
 			previous_lod_changes = experiment.view.model_lod.changes
 			i += 1
+		var video_memory_end := int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
+		var memory_static_end := int(Performance.get_monitor(Performance.MEMORY_STATIC))
 		# Close the measured window before any failure return: the next profile
 		# in the same process must not inherit an enabled probe or its counters.
 		if not _draw_census_hooks.is_empty(): _finish_draw_census(case[0])
@@ -1395,7 +1409,7 @@ func _run_inner() -> Dictionary:
 		for sample in sorted_samples.slice(0, 5):
 			slowest_frames.append({"frame": sample.frame, "frame_ms": snappedf(sample.frame_ms, 0.01), "main_update_ms": snappedf(sample.main_update_ms, 0.01), "render_phase_ms": snappedf(sample.render_phase_ms, 0.01), "before_step_ms": snappedf(sample.before_step_ms, 0.01), "draw_wait_ms": snappedf(sample.draw_wait_ms, 0.01)})
 		var picture_colors := _picture_colors(experiment.get_viewport())
-		var result := {"picture_colors": picture_colors, "clock": clock, "measured_seconds": total / 1000.0, "warmup_max_ms": warmup_max_ms, "fixture": fixture, "spawn_ms": spawn_ms, "enter_ms": enter_ms, "video_memory_bytes": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED), "car_distance_world": car_distance, "train_distance_world": train_distance, "mode": case[0], "profile": profile_label if profile_label != "" else profile, "viewport_3d": [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y], "msaa": experiment.viewport_3d.msaa_3d, "shadows": experiment.view.sun.shadow_enabled, "shadow_mode": experiment.view.sun.directional_shadow_mode, "shadow_distance": experiment.view.sun.directional_shadow_max_distance, "cars": world._cars.size(), "geometry_build_ms": experiment.view.last_build_ms, "tracks": world.world_state.tracks.size(), "trains": world.world_state.trains.size(), "frames": times.size(), "mean_ms": total / times.size(), "p50_ms": times[times.size() / 2], "p95_ms": times[ceili(times.size() * 0.95) - 1], "p99_ms": times[ceili(times.size() * 0.99) - 1], "max_ms": times[-1], "hitch_stats": hitch_stats, "slowest_frames": slowest_frames, "draw_calls_mean": draws / times.size(), "primitives_mean": primitives / times.size(), "lod_levels": experiment.view.model_lod.levels, "samples": samples}
+		var result := {"picture_colors": picture_colors, "clock": clock, "measured_seconds": total / 1000.0, "warmup_max_ms": warmup_max_ms, "fixture": fixture, "spawn_ms": spawn_ms, "enter_ms": enter_ms, "video_memory_bytes": video_memory_end, "car_distance_world": car_distance, "train_distance_world": train_distance, "mode": case[0], "profile": profile_label if profile_label != "" else profile, "viewport_3d": [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y], "msaa": experiment.viewport_3d.msaa_3d, "shadows": experiment.view.sun.shadow_enabled, "shadow_mode": experiment.view.sun.directional_shadow_mode, "shadow_distance": experiment.view.sun.directional_shadow_max_distance, "cars": world._cars.size(), "geometry_build_ms": experiment.view.last_build_ms, "tracks": world.world_state.tracks.size(), "trains": world.world_state.trains.size(), "frames": times.size(), "mean_ms": total / times.size(), "p50_ms": times[times.size() / 2], "p95_ms": times[ceili(times.size() * 0.95) - 1], "p99_ms": times[ceili(times.size() * 0.99) - 1], "max_ms": times[-1], "hitch_stats": hitch_stats, "slowest_frames": slowest_frames, "draw_calls_mean": draws / times.size(), "primitives_mean": primitives / times.size(), "lod_levels": experiment.view.model_lod.levels, "samples": samples}
 		if people_diagnostic or script_diag:
 			result["diagnostic"] = _people_diagnostic(experiment, samples, diag_shapes_start, diag_variants_start)
 			result["draw_census"] = _draw_census.duplicate()
@@ -1583,7 +1597,14 @@ func _run_inner() -> Dictionary:
 			result.activity = verdict
 			result.scenario_stats = scenario_stats
 			# One short line for Android logcat; the full record stays in the report.
+			# The guard state and the two window-edge memory readings travel here
+			# because the gameplay summary line is kept under the 1024-byte limit.
 			print("BENCH_3D_ACTIVITY ", JSON.stringify({"mode": case[0], "profile": result.profile, "scenario": scenario, "perf_fixes": PerfFixes.label(),
+				"frame_guard": "off" if frame_guard_disabled else "on", "guard_level": experiment.controller.frame_guard.level,
+				"render_scale": experiment.viewport_3d.scaling_3d_scale,
+				"render_size": [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y],
+				"video_memory_start_bytes": video_memory_start, "video_memory_bytes": video_memory_end,
+				"memory_static_start_bytes": memory_static_start, "memory_static_end_bytes": memory_static_end,
 				"ok": verdict.ok, "problems": verdict.problems, "counters": verdict.counters}))
 			if not verdict.ok:
 				# A scenario that did not live would measure nothing: fail the run.
@@ -1652,6 +1673,15 @@ func _run_inner() -> Dictionary:
 		summary.erase("draw_census")
 		summary.erase("activity")
 		summary.erase("scenario_stats")
+		# Guard and memory state per case, kept out of the compact log summary:
+		# the Android transport cuts a single log entry at 1024 bytes.
+		result.frame_guard = "off" if frame_guard_disabled else "on"
+		result.guard_level = experiment.controller.frame_guard.level
+		result.render_scale = experiment.viewport_3d.scaling_3d_scale
+		result.render_size = [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y]
+		result.video_memory_start_bytes = video_memory_start
+		result.memory_static_start_bytes = memory_static_start
+		result.memory_static_end_bytes = memory_static_end
 		summary["worst_frame"] = samples.reduce(func(a, b): return a if a.frame_ms > b.frame_ms else b)
 		var max_sim := 0.0
 		var max_sync := 0.0
@@ -1838,7 +1868,7 @@ func _run_inner() -> Dictionary:
 		extra_report["switch_diag"] = await _run_switch_diag(snapshot)
 	if post3d_diag:
 		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
-	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "render_scale": render_scale, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 	if not extra_report.is_empty(): out.merge(extra_report)
 	return out
 

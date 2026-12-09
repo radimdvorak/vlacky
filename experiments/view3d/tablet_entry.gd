@@ -14,6 +14,8 @@ var busy := false
 var request_people_only := false
 var request_people_views: PackedStringArray = []
 var request_render_scale := 1.0
+## Diagnostic frame-guard switch from the request (`frame_guard`, default on).
+var request_frame_guard := "on"
 var request_include_crowd := false
 var request_script_diag := false
 var request_switch_diag := false
@@ -429,6 +431,13 @@ func _maybe_run_request() -> void:
 	var requested_id: String = str(parsed.get("id", ""))
 	var requested_fixture: String = str(parsed.get("fixture", ""))
 	var action: String = str(parsed.get("action", ""))
+	# Diagnostic frame-guard switch: on keeps production, off fixes the 3D
+	# resolution for an A/B run. Validate before any other request state is applied.
+	var requested_guard: String = str(parsed.get("frame_guard", "on")).to_lower()
+	if requested_guard not in ["on", "off"]:
+		print("VIEW3D_FAILED ", fixture, " (neznámý frame guard: ", parsed.get("frame_guard"), ")")
+		return
+	request_frame_guard = requested_guard
 	# A/B of the character catalogue in the same APK: C draws every person as look 0.
 	# `reference` stays an alias for C; `character_variant` accepts C or D only
 	# (the removed diagnostics are reproducible from f460d25). Default is production D.
@@ -532,6 +541,7 @@ func start(action: String) -> void:
 		comparison.profile_label = "lamps"
 		comparison.measure_seconds = 6.0
 		comparison.warmup_seconds = 1.5
+	if action != "lamps": comparison.frame_guard_disabled = request_frame_guard == "off"
 	comparison.profile = action.trim_suffix("_long").trim_suffix("_fixed")
 	# A build may pin the picture size, so two renderers draw the same pixels.
 	# The gameplay profile keeps the device's own size and the resolution guard.
