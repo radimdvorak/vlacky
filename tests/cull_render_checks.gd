@@ -47,44 +47,129 @@ static func cleanup(t) -> void:
 
 ## Manual render check (`--cull-only --cull-renders=<dir>`): the map after a 3D
 ## round trip must render exactly like the same paused state that never switched.
+## Four live fixtures: playground, closed crossing with lit lights, sailing boat
+## and a waiting train with its countdown bubble.
 static func _render_compare(t, output: String) -> void:
+	for scene in ["playground", "crossing", "boat", "waiting_train"]:
+		await _render_scene(t, output, scene)
+
+
+static func _render_scene(t, output: String, scene: String) -> void:
 	t._world = await Support.fresh_world(t, t._world)
 	var world = t._world
 	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
-	world._select_tool(Action.PLAYGROUND)
-	world._begin_feature(Vector2(620, 370))
-	world._finish_feature()
-	world._clear_press()
-	var park = world._features[0]
-	park.swing_angle = 0.3
-	park.carousel_angle = 0.7
-	park.set_process(false)
 	world._set_season("summer")
 	world._set_evening(false)
+	var focus := Vector2(640, 360)
+	var zoom := 1.4
+	match scene:
+		"playground":
+			world._select_tool(Action.PLAYGROUND)
+			world._begin_feature(Vector2(620, 370))
+			world._finish_feature()
+			world._clear_press()
+			var park = world._features[0]
+			park.swing_angle = 0.3
+			park.carousel_angle = 0.7
+			park.set_process(false)
+			focus = park.position + Vector2(0, -35)
+			zoom = 1.3
+		"crossing":
+			var center := Vector2(640, 360)
+			var rail := Vector2.from_angle(0.63)
+			var track := Main.Track.new()
+			track.add_point(center - rail * 500)
+			track.add_point(center + rail * 500)
+			track.finalize()
+			world._track_layer.add_child(track)
+			world._tracks.append(track)
+			world._network.refresh()
+			var roads: Array[PackedVector2Array] = []
+			for i in 2:
+				var at := center + rail * (i * 400 - 200)
+				var axis := rail.rotated(0.5 if i == 0 else -0.8)
+				roads.append(PackedVector2Array([at - axis * 200, at + axis * 200]))
+			world._roads.replace(roads)
+			var feature = world._roads.crossings[0].feature
+			feature.set_process(false)
+			feature.approaching = true
+			feature.barrier = 1.0
+			feature._clock = 0.25
+			focus = feature.global_position
+			zoom = 1.6
+		"boat":
+			var shore := PackedVector2Array()
+			for i in 40: shore.append(Vector2(640, 380) + Vector2.from_angle(TAU * i / 40) * Vector2(210, 140))
+			world._streams.lakes = [shore]
+			world._streams.refresh()
+			world._select_tool(Action.BOAT)
+			world._place_boat(Vector2(640, 380))
+			var boat = world._boats[0]
+			boat.toggle_mode()
+			boat._process(0.1)
+			boat.set_process(false)
+			boat.position = Vector2(640, 380)
+			boat.speed = 20.0
+			boat.wake_visible = true
+			boat.wake_phase = 1
+			boat.wake_bend = 3.0
+			focus = boat.position
+			zoom = 1.8
+		"waiting_train":
+			var track := Main.Track.new()
+			track.add_point(Vector2(200, 430))
+			track.add_point(Vector2(1150, 430))
+			track.finalize()
+			world._track_layer.add_child(track)
+			world._tracks.append(track)
+			world._network.refresh()
+			world._select_tool(Action.STATION)
+			world._begin_station_placement(Vector2(550, 320))
+			world._finish_station_placement()
+			world._clear_press()
+			world._select_tool(Action.TRAIN)
+			world._place_train(Vector2(400, 430))
+			var train = world._trains[0]
+			world.request_train_auto(train.cars[0].get_instance_id())
+			for i in 2000:
+				train._process(0.1)
+				if train.stopped and train._waiting_station != null and train._departure_remaining > 9.9: break
+			train.set_process(false)
+			train._departure_remaining = 6.5
+			train._wait_indicator.queue_redraw()
+			focus = train.cars[0].global_position + Vector2(0, -40)
+			zoom = 1.5
 	world._select_tool(Action.HAND)
-	world._set_view_anchor(park.position + Vector2(0, -35), Vector2(640, 330), 1.3)
+	world._helpers.set_process(false)
+	world._walks.set_process(false)
+	world._traffic.set_process(false)
+	world._smoke.clear()
+	world._smoke.set_process(false)
+	Support.settle_animations(t)
+	world._set_view_anchor(focus, Vector2(640, 330), zoom)
 	world.simulation_paused = true
 	for i in 4: await t.process_frame
 	await RenderingServer.frame_post_draw
 	var before: Image = t.root.get_texture().get_image()
-	before.save_png(output.path_join("cull-2d-before.png"))
+	before.save_png(output.path_join("cull-2d-%s-before.png" % scene))
 	await t._enter_prepared_3d(t._world._toolbar)
 	await t._leave_to_map(t._world._toolbar)
 	world.simulation_paused = true
 	for i in 6: await t.process_frame
 	await RenderingServer.frame_post_draw
 	var after: Image = t.root.get_texture().get_image()
-	after.save_png(output.path_join("cull-2d-after.png"))
+	after.save_png(output.path_join("cull-2d-%s-after.png" % scene))
 	if before.is_empty() or after.is_empty():
-		t._check(false, "The render comparison needs a real window (run without --headless)")
+		t._check(false, "The %s render comparison needs a real window (run without --headless)" % scene)
 		world.simulation_paused = false
 		return
-	# The bottom toolbar animates on its own (music note); compare the world above it.
-	var crop := Rect2i(Vector2i.ZERO, Vector2i(before.get_width(), maxi(1, before.get_height() - 120)))
+	# The bottom toolbar and its floating music note animate on their own; compare
+	# the world above them.
+	var crop := Rect2i(Vector2i.ZERO, Vector2i(before.get_width(), maxi(1, before.get_height() - 180)))
 	var before_world: Image = before.get_region(crop)
 	var after_world: Image = after.get_region(crop)
-	t._check(not before.is_empty() and before.get_size() == after.get_size() and before_world.get_data() == after_world.get_data(),
-		"The 2D world after a 3D round trip renders exactly like the map that never switched")
+	t._check(before.get_size() == after.get_size() and before_world.get_data() == after_world.get_data(),
+		"The %s 2D world after a 3D round trip renders exactly like the map that never switched" % scene)
 	world.simulation_paused = false
 
 
