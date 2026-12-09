@@ -18,19 +18,43 @@ param(
     [switch]$ReferencePeople,
     # A/B people: only the views where people are visible plus the crowd view.
     [switch]$PeopleOnly,
+    # Full gameplay profile (map, parking, depot, near, cab, driver, driver_fog).
+    [switch]$Gameplay,
+    # Include platform crowd & 2D crowd views in -Gameplay.
+    [switch]$IncludeCrowd,
+    # Enable per-script CPU/draw/queue_redraw diagnostics and viewport CPU/GPU split.
+    [switch]$ScriptDiag,
+    # Measure 2D <-> 3D switch latency after the run.
+    [switch]$SwitchDiag,
+    # Dedicated post-3D 2D cycle probe (one-shot switch costs, memory before/after/reset, ground shadows tail).
+    [switch]$Post3dDiag,
+    # Existing specialized scene profiles with gardens, playgrounds or stream boats.
+    [switch]$GameplayGarden,
+    [switch]$GameplayPlayground,
+    [switch]$GameplayBoatStreams,
     # A/B display mode, display only: C (reference, every person look 0) or D (production).
     # The removed diagnostic variants are reproducible from revision f460d25.
     [ValidatePattern('^(?i)(C|D|REFERENCE)?$')][string]$CharacterVariant = '',
-    # People-only subset of views, e.g. crowd (map, near, cab, driver, crowd).
-    [ValidateSet('map','near','cab','driver','crowd','crowd_2d')][string[]]$PeopleViews = @(),
+    # Subset of gameplay/people views (map, parking, depot, near, cab, driver, driver_fog, crowd, crowd_2d).
+    [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d')][string[]]$PeopleViews = @(),
+    # Override measured seconds per view (0 = profile default).
+    [ValidateRange(0,120)][double]$MeasureSeconds = 0,
+    # VI-B1 live scenarios measured over the full gameplay view set:
+    # S1 one playground, S2 six playgrounds, S3 four sailing boats, S4 combined live world.
+    [ValidateSet('S1','S2','S3','S4')][string]$Scenario = '',
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
-    # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, O1+O2.
-    [ValidatePattern('^$|^(?i)(0|O1|O2|O1\+O2)$')][string]$PerfFixes = ''
+    # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, B1A, B1B, B1C, B1D, or a combination.
+    [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D))*)$')][string]$PerfFixes = '',
+    # Diagnostic frame-guard switch for A/B: on = production, off = fixed 3D resolution.
+    [ValidateSet('on','off')][string]$FrameGuard = 'on'
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\perf-fixes.ps1"
 # The pattern ignores case; the request and the variant check use upper case.
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
+# ValidateSet is case-insensitive; the CLI argument and the report use lower case.
+$FrameGuard = $FrameGuard.ToLowerInvariant()
 $projectRoot = Split-Path -Parent $PSScriptRoot
 if (-not $Godot) {
     $configPath = Join-Path $env:LOCALAPPDATA 'Vlacky\android-tools.json'
@@ -52,9 +76,16 @@ if ($Test -and $WorldFile) { throw 'Regresní test používá vlastní demo; -Wo
 # These run before the project import so an invalid invocation fails fast instead
 # of spending a minute importing a scene that would ignore the flags anyway.
 if ($CpuCost -and -not $Benchmark) { throw '-CpuCost je součástí benchmarku; přidejte -Benchmark (jinak ho scéna ignoruje).' }
-if ($PeopleViews.Count -and -not $PeopleOnly) { throw '-PeopleViews vybírá pohledy z -PeopleOnly; přidejte -PeopleOnly.' }
+if ($PeopleViews.Count -and -not ($PeopleOnly -or $Gameplay -or $Scenario)) { throw '-PeopleViews vybírá pohledy z -PeopleOnly, -Gameplay nebo -Scenario; přidejte jeden z nich.' }
 if ($PeopleOnly -and -not $Benchmark) { throw '-PeopleOnly je součástí benchmarku; přidejte -Benchmark.' }
+if ($Gameplay -and -not $Benchmark) { throw '-Gameplay je součástí benchmarku; přidejte -Benchmark.' }
+if ($PeopleOnly -and ($Gameplay -or $GameplayGarden -or $GameplayPlayground -or $GameplayBoatStreams)) { throw 'Vyberte pouze jeden profil.' }
+if (@($Gameplay,$GameplayGarden,$GameplayPlayground,$GameplayBoatStreams | Where-Object { $_ }).Count -gt 1) { throw 'Vyberte pouze jeden gameplay profil.' }
+if ($Scenario -and ($Gameplay -or $GameplayGarden -or $GameplayPlayground -or $GameplayBoatStreams -or $PeopleOnly)) { throw 'Scénář se kombinuje jen s -Benchmark a -Fixture, ne s jiným profilem.' }
+if ($Scenario -and -not $Benchmark) { throw '-Scenario je součástí benchmarku; přidejte -Benchmark.' }
+if ($Scenario -and $Fixture -eq 'demo') { throw 'Scénáře vyžadují -Fixture regular nebo stress.' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople je alias varianty C; nekombinujte ho s variantou D.' }
+if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 if ($CpuCost -and $FixedStep) { throw '-CpuCost měří skutečný čas a nelze ho kombinovat s -FixedStep.' }
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-3d-pc-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $directory | Out-Null
@@ -91,7 +122,18 @@ if ($CharacterVariant) { $userArguments += ('"--character-variant={0}"' -f $Char
 if ($PeopleViews.Count) { $userArguments += ('"--people-views={0}"' -f ($PeopleViews -join ',')) }
 if ($PerfFixes) { $userArguments += ('"--perf-fixes={0}"' -f $PerfFixes) }
 if ($RenderScale -lt 1.0) { $userArguments += ('"--render-scale={0}"' -f $RenderScale.ToString([Globalization.CultureInfo]::InvariantCulture)) }
+$userArguments += ('"--frame-guard={0}"' -f $FrameGuard)
 if ($PeopleOnly) { $userArguments += "--people-only" }
+if ($Gameplay) { $userArguments += "--gameplay" }
+if ($Scenario) { $userArguments += ('"--scenario={0}"' -f $Scenario) }
+if ($GameplayGarden) { $userArguments += "--gameplay-garden" }
+if ($GameplayPlayground) { $userArguments += "--gameplay-playground" }
+if ($GameplayBoatStreams) { $userArguments += "--gameplay-boat-streams" }
+if ($IncludeCrowd) { $userArguments += "--include-crowd" }
+if ($ScriptDiag) { $userArguments += "--script-diag" }
+if ($SwitchDiag) { $userArguments += "--switch-diag" }
+if ($Post3dDiag) { $userArguments += "--post3d-diag" }
+if ($MeasureSeconds -gt 0) { $userArguments += ('"--seconds={0}"' -f $MeasureSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)) }
 if ($Benchmark) { $userArguments += ('"--report={0}"' -f (Join-Path $directory 'pc-frame-comparison.json')) }
 if ($Capture) { $userArguments += ('"--capture={0}"' -f $directory) }
 if ($userArguments.Count) { $arguments += @('--') + $userArguments }
@@ -113,6 +155,20 @@ if ($Test -or $Benchmark -or $Wait) {
     $stderr = [IO.File]::ReadAllText((Join-Path $directory 'run.err'))
     Write-Output $stdout
     if ($process.ExitCode -ne 0 -or $stderr -match 'SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store)') { throw "Experiment selhal. $stderr Logy: $directory" }
+    if ($Benchmark) {
+        # The report must prove which guard arm was measured; an older harness
+        # without the switch would otherwise silently keep the guard on.
+        $reportFile = Join-Path $directory 'pc-frame-comparison.json'
+        if (-not (Test-Path -LiteralPath $reportFile)) { throw "Chybí report měření: $directory" }
+        $report = Get-Content -LiteralPath $reportFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($report.frame_guard -ne $FrameGuard) { throw "Report neběžel s frame guard $FrameGuard (má '$($report.frame_guard)'): $directory" }
+        if ($FrameGuard -eq 'off') {
+            $guarded = @($report.results | Where-Object { $null -eq $_.guard_level -or $_.guard_level -ne 0 })
+            if ($guarded.Count) { throw "Frame guard nebyl vypnutý ve všech případech: $directory" }
+            $wrongScale = @($report.results | Where-Object { [Math]::Abs([double]$_.render_scale - $RenderScale) -gt 0.001 })
+            if ($wrongScale.Count) { throw "Měření neběželo na render scale $RenderScale`: $directory" }
+        }
+    }
     if ($Benchmark -and $stdout -notmatch 'PC frame comparison complete') { throw 'Chybí úspěšný výsledek měření.' }
     if ($Test -and $stdout -notmatch '3D experiment: \d+ checks, 0 failures') { throw 'Chybí úspěšný výsledek testu.' }
 }

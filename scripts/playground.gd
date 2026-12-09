@@ -2,6 +2,9 @@ extends "res://scripts/plot_feature.gd"
 const Art := preload("res://scripts/playground_art.gd")
 const BOUNDS := Art.BOUNDS
 const BLOCK := Art.FOOTPRINT
+## Yards whose 2D drawing was skipped while the window culled the 2D world (3D);
+## the view calls `redraw_after_cull` on them when the map is shown again.
+const CULLED_DRAWS := "playground_culled_draws"
 var swing_angle := 0.0
 var swing_speed := 0.0
 var swing_held := false
@@ -37,6 +40,11 @@ func _ready() -> void:
 	super._ready()
 	z_index = 3
 	set_process(false)
+
+## One up-to-date redraw of a yard whose drawing was skipped in 3D.
+func redraw_after_cull() -> void:
+	remove_from_group(CULLED_DRAWS)
+	queue_redraw()
 
 func can_rotate() -> bool: return true
 func art_bounds() -> Rect2: return BOUNDS
@@ -276,6 +284,14 @@ func release_passengers() -> void:
 		item.place(world._cargo_layer, world._cargo_layer.to_local(ground), false)
 
 func _draw() -> void:
+	# In 3D the yard keeps simulating (the swing, carousel and children are read
+	# by the 3D view) but the window culls its 2D drawing: skip the BatchCanvas
+	# tessellation until the map is shown again.
+	if Art.skip_culled_draws and get_viewport().canvas_cull_mask & visibility_layer == 0:
+		Art.skipped_draws += 1
+		add_to_group(CULLED_DRAWS)
+		return
+	Art.drawn += 1
 	var canvas := BatchCanvas.new(self)
 	Art.draw(canvas, world._season if world != null else "summer", swing_angle, carousel_angle, world != null and world.christmas_active(), world != null and world._evening)
 	draw_snowman(canvas)

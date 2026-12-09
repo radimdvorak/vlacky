@@ -1,5 +1,6 @@
 extends Node2D
 const AudioSettings := preload("res://scripts/audio_settings.gd")
+const TrainArt := preload("res://scripts/train_art.gd")
 ## Vláček na jedné trati: lokomotiva a 0–3 vagony s nákladem.
 ## Na otevřené trati dojede na konec a čeká na dítě; ťuknutí na lokomotivu volí směr.
 ## Na uzavřeném okruhu jezdí pořád dokola.
@@ -11,6 +12,9 @@ signal departed
 const CAR_SPACING := 64.0
 const MAX_SPEED := 150.0
 const ACCEL := 90.0
+## Trains whose waiting bubble was skipped while the window culled the 2D world (3D);
+## the view calls `redraw_after_cull` on them when the map is shown again.
+const CULLED_INDICATORS := "train_culled_indicators"
 ## Speed levels a child picks for one vehicle; 1.0 is the original pace.
 const SPEED_STEPS := [0.5, 0.75, 1.0, 1.5, 2.0]
 const SPEED_NAMES := ["Velmi pomalu", "Pomalu", "Normálně", "Rychle", "Velmi rychle"]
@@ -657,9 +661,22 @@ func _update_network_bounds() -> void:
 		_max_head = bounds.y
 
 
+## One up-to-date redraw of the waiting bubble skipped in 3D.
+func redraw_after_cull() -> void:
+	remove_from_group(CULLED_INDICATORS)
+	_wait_indicator.queue_redraw()
+
+
 func _draw_wait_indicator() -> void:
 	if not stopped or not is_instance_valid(_waiting_station) or cars.is_empty():
 		return
+	# In 3D the countdown keeps running; only the 2D bubble is culled. Skip the
+	# pie polygon and circles and redraw once when the map is shown again.
+	if TrainArt.skip_culled_wait_indicator and get_viewport().canvas_cull_mask & _wait_indicator.visibility_layer == 0:
+		TrainArt.skipped_draws += 1
+		add_to_group(CULLED_INDICATORS)
+		return
+	TrainArt.drawn += 1
 	# Indikace zůstává nad lokomotivou a čitelná také v zatáčkách a při couvání.
 	var center: Vector2 = cars[0].position + Vector2(0, -53)
 	var ink := Color("528b80")

@@ -14,6 +14,11 @@ var busy := false
 var request_people_only := false
 var request_people_views: PackedStringArray = []
 var request_render_scale := 1.0
+## Diagnostic frame-guard switch from the request (`frame_guard`, default on).
+var request_frame_guard := "on"
+var request_include_crowd := false
+var request_script_diag := false
+var request_switch_diag := false
 const REQUEST_PATH := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-request.json"
 
 func _ready() -> void:
@@ -346,6 +351,16 @@ func _ready() -> void:
 	column.move_child(lamp_button, 2)
 	buttons["lamps"] = lamp_button
 	lamp_button.pressed.connect(start.bind("lamps"))
+	# VI-B1 live scenarios: the full gameplay view set over one deterministically
+	# prepared world (playgrounds, sailing boats, or the combined live world).
+	for entry in [["gameplay_s1", "Scénář S1: jedno hřiště"], ["gameplay_s2", "Scénář S2: šest hřišť"], ["gameplay_s3", "Scénář S3: čtyři loďky"], ["gameplay_s4", "Scénář S4: živý svět"]]:
+		var scenario_button := Button.new()
+		scenario_button.text = entry[1]
+		scenario_button.custom_minimum_size = Vector2(390, 40)
+		column.add_child(scenario_button)
+		column.move_child(scenario_button, 2)
+		buttons[entry[0]] = scenario_button
+		scenario_button.pressed.connect(start.bind(entry[0]))
 	# Keep the far-forest profiles near the top so the manual menu starts with the
 	# diagnostics most often used; the benchmark itself no longer taps buttons.
 	for name in ["close_tune", "large_world_hlod", "large_world", "forest_hlod", "forest_hlod_play", "forest_hlod_play_b", "forest_hlod_zoom", "forest_hlod_prepare", "cpu_cost"]:
@@ -416,6 +431,13 @@ func _maybe_run_request() -> void:
 	var requested_id: String = str(parsed.get("id", ""))
 	var requested_fixture: String = str(parsed.get("fixture", ""))
 	var action: String = str(parsed.get("action", ""))
+	# Diagnostic frame-guard switch: on keeps production, off fixes the 3D
+	# resolution for an A/B run. Validate before any other request state is applied.
+	var requested_guard: String = str(parsed.get("frame_guard", "on")).to_lower()
+	if requested_guard not in ["on", "off"]:
+		print("VIEW3D_FAILED ", fixture, " (neznámý frame guard: ", parsed.get("frame_guard"), ")")
+		return
+	request_frame_guard = requested_guard
 	# A/B of the character catalogue in the same APK: C draws every person as look 0.
 	# `reference` stays an alias for C; `character_variant` accepts C or D only
 	# (the removed diagnostics are reproducible from f460d25). Default is production D.
@@ -432,6 +454,9 @@ func _maybe_run_request() -> void:
 		PersonLookAssign.reset_variant()
 		return
 	request_people_only = bool(parsed.get("people_only", false))
+	request_include_crowd = bool(parsed.get("include_crowd", false))
+	request_script_diag = bool(parsed.get("script_diag", false))
+	request_switch_diag = bool(parsed.get("switch_diag", false))
 	request_people_views = PackedStringArray()
 	request_render_scale = clampf(float(parsed.get("render_scale", 1.0)), 0.25, 1.0)
 	var views = parsed.get("people_views", [])
@@ -516,6 +541,7 @@ func start(action: String) -> void:
 		comparison.profile_label = "lamps"
 		comparison.measure_seconds = 6.0
 		comparison.warmup_seconds = 1.5
+	if action != "lamps": comparison.frame_guard_disabled = request_frame_guard == "off"
 	comparison.profile = action.trim_suffix("_long").trim_suffix("_fixed")
 	# A build may pin the picture size, so two renderers draw the same pixels.
 	# The gameplay profile keeps the device's own size and the resolution guard.
@@ -576,9 +602,16 @@ func start(action: String) -> void:
 		comparison.profile_label = action
 		comparison.game_ui = true
 		comparison.people_only = request_people_only
+		comparison.include_crowd = request_include_crowd
+		comparison.script_diag = request_script_diag
+		comparison.switch_diag = request_switch_diag
 		comparison.people_views = request_people_views
 		comparison.render_scale = request_render_scale
 		comparison.measure_seconds = 30.0 if action == "gameplay_hitch" else 18.0
+		var scenario_actions := {"gameplay_s1": "S1", "gameplay_s2": "S2", "gameplay_s3": "S3", "gameplay_s4": "S4"}
+		if scenario_actions.has(action):
+			comparison.scenario = scenario_actions[action]
+			comparison.measure_seconds = 8.0
 		if action in ["gameplay_playground","gameplay_garden","gameplay_forest","gameplay_boats"]: comparison.measure_seconds = 12.0
 		if action == "gameplay_smoke": comparison.measure_seconds = 10.0
 		if action.begins_with("gameplay_boat") or action == "gameplay_piers":

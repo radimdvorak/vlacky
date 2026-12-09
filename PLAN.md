@@ -59,11 +59,17 @@ $device = "SERIOVE_CISLO_Z_ADB_DEVICES"
 
 Benchmark nesmí instalovat/přepsat běžnou hru, její uživatelské kolejiště ani vypínat oznámení Family Linku. Neoznačovat profil s pevným krokem simulace za reálné FPS. Profily `tablet` (`gpu_cost`, `render_cost`) vypínají LOD modelů, herní vykreslování mají `gameplay` a profily `*_cost` kromě těchto dvou. Pro čistě dokumentační úpravu nejsou potřeba herní testy.
 
-### Maintenance VI – 2D/3D Rendering Separation (plán)
+### Maintenance VI – 2D/3D Rendering Separation
 
-Samostatná budoucí etapa, **není součástí Character Art III**. Cíl: audit zbytečné práce neaktivního vykreslovacího režimu. Při 3D zobrazení dál běží 2D simulace a část 2D kresby, i když ji okno ořezává; O1 řešil jen postavičky. Výchozí měření z Performance Recovery (stress dav, 3D, 8 s, census `BENCH_2D_DRAWS`, ještě před O1): `rail_feature.gd` 1 300–2 200 překreslení, `smoke.gd` 460–730, Node2D bez skriptu 400–630, `road_car.gd` 130–150. Cena těchto uzlů se neměřila. Opačný směr: při 2D zobrazení ověřit práci 3D světa (scenery, LOD, stíny, aktualizace modelů), která není vidět.
+**VI-A (audit) a VI-B1 sloučeny do `main`** (squash commit, 2026-12-09; větve `maintenance/vi-a-rendering-audit` a `maintenance/vi-b1-rendering-optimization` zachovány, sondy v `maintenance/vi-a-diag-probes` jsou `DO NOT MERGE`) ([work/maintenance-vi.md](work/maintenance-vi.md), [výsledky](work/maintenance-vi-b1-results.md)). VI-B1 přeskakuje 2D kresbu hřišť, loděk, přejezdů a odpočtu čekajícího vlaku ve 3D (vzor O1, každé zvlášť přepínatelné přes `-PerfFixes`): na A7 zrychlí 3D světy s hřišti a loďkami (S2 `near` P50 78 → 40 ms, S3 44 → 39 ms), ale **A7 `stress` 3D zůstává nad 40 ms P95** (41–43 ms), protože dominuje simulace (`traffic.advance`), `view.sync` a rozptyl snímků.
 
-Postup: nejdřív census a CPU sonda po uzlech v obou režimech na Moto G73 a Galaxy Tab A7, potom stejný princip jako O1 (přeskočit kresbu při ořezu a jednou překreslit při návratu) jen pro prokázané drahé uzly. Bez změny vzhledu a chování, s testy a měřením před/po. Teprve výsledky rozhodnou, které uzly se vyplatí oddělit; žádná plošná optimalizace naslepo.
+Další kroky: VI-B2 kouř a atlas (nejdřív změřit produkční variantu B na A7) a `Landscape._prepare_pending` na A7 (0,4–0,5 ms/f); **E5** atribuce nejpomalejších snímků na A7 před VI-C/VI-E; VI-C jen po fixturách s lampami a `-Post3dDiag` na Androidu; VI-D sdílený pomocník zatím neopodstatněný; VI-E ABBA na A7 a Moto G73 (G73 zatím neměřeno, potřebuje port bezdrátového ladění). Do VI-E: finální ABBA na A7 (S2, `near` + `map`, `-FrameGuard off` i produkční guard, [příkazy](work/maintenance-vi-b1-final-a7.md)), potvrzení S1/S3/S4 a pohledů `driver`/`crowd`, měření Moto G73. Nástroj pro deterministické vizuální porovnání (`tools/b1-contact-sheet.ps1`, `tests/b1_visual_checks.gd`) použít i v dalších etapách; ruční 2D render srovnání (`--cull-only`) zařadit do běžné sady, pokud bude stabilní. Plošné vypínání 2D uzlů zůstává zakázané (čtou je simulace, zvuk a 3D).
+
+**Nový nález mimo VI-B1:** aktivní hřiště se ve 2D překreslují každý snímek (`Playground._draw` ≈ 1 ms/f na PC a ≈ 4,5 ms/f na A7 na hřiště); se šesti hřišti má A7 2D mapa P50 68 ms proti 28 ms ve `stress`. B1A to neřeší (jen 3D). Samostatný budoucí úkol (zatím neimplementovat; nejdřív změřit ve 2D na A7 se scénářem S2, nezhoršit vzhled ani časování houpačky/kolotoče). Možné směry:
+  - oddělit statickou a dynamickou kresbu hřiště (podklad, konstrukce, sníh vs. houpačka, kolotoč, děti);
+  - cache pevné geometrie (předpočítané trojúhelníky/`BatchCanvas` jako u O2 pro postavičky);
+  - aktualizovat jen pohyblivé části (samostatné uzly nebo kreslicí vrstvy pro houpačku a kolotoč, překreslení jen při změně úhlu);
+  - znovu využít připravené kreslicí příkazy (zaznamenaný `CanvasItem` s transformací místo nového tesselovaného batchu každý snímek).
 
 ## Malebnost — drobnosti a nepravidelnosti
 

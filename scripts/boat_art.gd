@@ -1,6 +1,12 @@
 extends RefCounted
 ## Top-down look of the approved sailboat, shared by the map and the placement
 ## preview. Local +X is the bow, as in the 3D model. Sizes are map units.
+## Benchmark A/B and test counters live here, in a plain RefCounted script: static
+## state on the Node script kept its script graph alive at exit in the headless
+## view suite (same reason as PlaygroundArt).
+static var skip_culled_draws := true
+static var skipped_draws := 0
+static var drawn := 0
 
 const LENGTH := 79.0
 const HALF_WIDTH := 18.0

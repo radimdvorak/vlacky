@@ -10,6 +10,9 @@ const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const Christmas := preload("res://scripts/christmas.gd")
 const SnowmanArt := preload("res://scripts/christmas_art.gd")
+## Crossings whose 2D drawing was skipped while the window culled the 2D world (3D);
+## the view calls `redraw_after_cull` on them when the map is shown again.
+const CULLED_CROSSINGS := "rail_crossing_culled_draws"
 var automatic_bridge := false
 var stream_managed := false
 var draw_legacy_water := true
@@ -131,6 +134,11 @@ func _process(delta: float) -> void:
 func refresh() -> void:
 	queue_redraw()
 	if _floor != null: _floor.queue_redraw()
+
+## One up-to-date redraw of a crossing whose drawing was skipped in 3D.
+func redraw_after_cull() -> void:
+	remove_from_group(CULLED_CROSSINGS)
+	queue_redraw()
 
 
 func is_house() -> bool:
@@ -397,6 +405,14 @@ func _draw_door_cues() -> void:
 
 func _draw() -> void:
 	if crossing_suppressed: return
+	if kind == "crossing":
+		# In 3D the arms and lights keep moving (RoadTraffic and WorldView read
+		# them) but the window culls their 2D drawing: skip it until the map returns.
+		if CrossingGeometry.skip_culled_draws and get_viewport().canvas_cull_mask & visibility_layer == 0:
+			CrossingGeometry.skipped_draws += 1
+			add_to_group(CULLED_CROSSINGS)
+			return
+		CrossingGeometry.drawn += 1
 	if is_house():
 		# Let the actual terrain show through, including painted surface boundaries.
 		var canvas := BatchCanvas.new(self)

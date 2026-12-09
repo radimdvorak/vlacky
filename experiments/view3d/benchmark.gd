@@ -94,6 +94,24 @@ func run() -> void:
 			comparison.model_lod_cases = true
 			comparison.model_lod_focus = true
 			comparison.game_ui = true
+		if arg == "--gameplay":
+			requested_profiles.append("gameplay")
+			comparison.profile = ""
+			comparison.profile_label = "gameplay"
+			comparison.game_ui = true
+		if arg.begins_with("--scenario="):
+			var scenario_name: String = arg.trim_prefix("--scenario=").to_upper()
+			if scenario_name not in ["S1", "S2", "S3", "S4"]:
+				push_error("Unknown --scenario; use S1, S2, S3 or S4")
+				comparison.free()
+				quit(1)
+				return
+			requested_profiles.append("gameplay_" + scenario_name.to_lower())
+			comparison.profile = ""
+			comparison.profile_label = "gameplay_" + scenario_name.to_lower()
+			comparison.scenario = scenario_name
+			comparison.game_ui = true
+			comparison.measure_seconds = 8.0
 		if arg == "--gameplay-smoke":
 			requested_profiles.append("gameplay_smoke")
 			comparison.profile = ""
@@ -109,7 +127,10 @@ func run() -> void:
 			comparison.game_ui = true
 			comparison.people_only = true
 			comparison.people_diagnostic = true
-		if arg in ["--gameplay-boat-live", "--gameplay-boat-view", "--gameplay-piers", "--gameplay-boat-streams"]:
+		if arg == "--include-crowd": comparison.include_crowd = true
+		if arg == "--script-diag": comparison.script_diag = true
+		if arg == "--switch-diag": comparison.switch_diag = true
+		if arg in ["--gameplay-boat-live", "--gameplay-boat-view", "--gameplay-piers", "--gameplay-boat-streams", "--gameplay-garden", "--gameplay-playground"]:
 			requested_profiles.append(arg.trim_prefix("--"))
 			comparison.profile = ""
 			comparison.profile_label = arg.trim_prefix("--").replace("-", "_")
@@ -117,20 +138,39 @@ func run() -> void:
 			if arg == "--gameplay-boat-streams":
 				comparison.stream_boat_cases = true
 				comparison.measure_seconds = 8.0
+			elif arg in ["--gameplay-garden", "--gameplay-playground"]:
+				comparison.measure_seconds = 12.0
 			else:
 				comparison.live_boat_cases = true
 				comparison.live_boat_views = arg != "--gameplay-boat-live"
 				comparison.measure_seconds = 4.0 if arg == "--gameplay-boat-view" else 12.0
+		if arg == "--post3d-diag":
+			comparison.post3d_diag = true
 		if arg.begins_with("--perf-fixes=") and not PerfFixes.apply(arg.trim_prefix("--perf-fixes=")):
 			push_error("Unknown --perf-fixes: " + arg)
 			comparison.free()
 			quit(1)
 			return
 		if arg.begins_with("--render-scale="): comparison.render_scale = clampf(float(arg.trim_prefix("--render-scale=")), 0.25, 1.0)
+		if arg.begins_with("--frame-guard="):
+			var guard_value: String = arg.trim_prefix("--frame-guard=").to_lower()
+			if guard_value not in ["on", "off"]:
+				push_error("Unknown --frame-guard; use on or off")
+				comparison.free()
+				quit(1)
+				return
+			comparison.frame_guard_disabled = guard_value == "off"
 		if arg.begins_with("--people-views="): comparison.people_views = PackedStringArray(arg.trim_prefix("--people-views=").split(",", false))
 		if arg.begins_with("--seconds="): comparison.measure_seconds = float(arg.trim_prefix("--seconds="))
 		if arg.begins_with("--fixed-factor="): comparison.fixed_render_factor = float(arg.trim_prefix("--fixed-factor="))
 		if arg == "--uncapped": comparison.uncapped_frames = true
+	if OS.get_environment("BENCH_SCRIPT_DIAG") == "1": comparison.script_diag = true
+	if OS.get_environment("BENCH_POST3D_DIAG") == "1": comparison.post3d_diag = true
+	if comparison.post3d_diag and requested_profiles.is_empty():
+		requested_profiles.append("post3d_diag")
+		comparison.profile = ""
+		comparison.profile_label = "post3d_diag"
+		comparison.game_ui = true
 	var unique_profiles: Array[String] = []
 	for name in requested_profiles:
 		if name not in unique_profiles: unique_profiles.append(name)

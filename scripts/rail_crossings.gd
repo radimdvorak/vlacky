@@ -3,6 +3,9 @@ extends Node2D
 ## rails continuous across a shared diamond, so it never reads as a switch.
 const Track := preload("res://scripts/track.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
+const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
+## Diamond crossings and buffer stops whose 2D drawing was skipped while culled.
+const CULLED_DRAWS := "rail_crossings_culled_draws"
 const HALF := 30.0             # how far each path is redrawn from the crossing point
 const SAMPLE := 12.0           # coarse sampling distance for intersection search
 const JUNCTION_CLEARANCE := 70.0
@@ -42,6 +45,11 @@ func refresh() -> void:
 		for j in range(i, tracks.size()):
 			_find(tracks[i], tracks[j], samples[tracks[i]], samples[tracks[j]])
 	_find_ends(tracks)
+	queue_redraw()
+
+## One up-to-date redraw of the crossings layer after a skipped 3D frame.
+func redraw_after_cull() -> void:
+	remove_from_group(CULLED_DRAWS)
 	queue_redraw()
 
 
@@ -114,6 +122,11 @@ func _path(track, offset: float) -> PackedVector2Array:
 
 func _draw() -> void:
 	# All crossing diamonds and buffer stops in one draw call.
+	if CrossingGeometry.skip_culled_draws and get_viewport().canvas_cull_mask & visibility_layer == 0:
+		CrossingGeometry.rail_skipped_draws += 1
+		add_to_group(CULLED_DRAWS)
+		return
+	CrossingGeometry.rail_drawn += 1
 	_canvas = BatchCanvas.new(self)
 	_draw_into()
 	_canvas.finish()

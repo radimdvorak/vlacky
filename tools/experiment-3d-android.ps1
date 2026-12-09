@@ -17,45 +17,65 @@ param(
     # A/B people: measure only the views where people are visible plus the crowd
     # view (parking, depot and fog hide them); the request carries it.
     [switch]$PeopleOnly,
+    # Include crowd and crowd_2d views inside -Profile gameplay.
+    [switch]$IncludeCrowd,
+    # Per-script CPU/draw/queue_redraw diagnostics and viewport CPU/GPU split.
+    [switch]$ScriptDiag,
+    # Dedicated 2D <-> 3D switch latency probe.
+    [switch]$SwitchDiag,
     # A/B display mode, display only: C (reference, every person look 0) or D (production).
     # The removed diagnostic variants are reproducible from revision f460d25. The request JSON carries it.
     [ValidatePattern('^(?i)(C|D|REFERENCE)?$')][string]$CharacterVariant = '',
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
-    # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, O1+O2.
-    [ValidatePattern('^$|^(?i)(0|O1|O2|O1\+O2)$')][string]$PerfFixes = '',
-    # People-only subset of views (quick set: crowd).
-    [ValidateSet('map','near','cab','driver','crowd','crowd_2d')][string[]]$PeopleViews = @(),
+    # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, B1A, B1B, B1C, B1D, or a combination.
+    [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D))*)$')][string]$PerfFixes = '',
+    # Diagnostic frame-guard switch for A/B: on = production, off = fixed 3D resolution.
+    [ValidateSet('on','off')][string]$FrameGuard = 'on',
+    # Subset of views (quick set: crowd).
+    [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d')][string[]]$PeopleViews = @(),
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
+    # VI-B1 live scenarios over the full gameplay view set (S1-S4). They use the
+    # gameplay profile and require -Fixture regular or stress.
+    [ValidateSet('S1','S2','S3','S4')][string]$Scenario = '',
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300
 )
 . "$PSScriptRoot\android-common.ps1"
+. "$PSScriptRoot\perf-fixes.ps1"
 # PowerShell is case-insensitive, but the request travels as text: normalise so the
 # app sees exactly the fixture and profile keys it recognises.
 $Fixture = $Fixture.ToLowerInvariant()
 $Profile = @($Profile | ForEach-Object { $_.ToLowerInvariant() })
+if ($Scenario -and $PSBoundParameters.ContainsKey('Profile')) { throw 'Scénář se kombinuje jen s -Fixture, ne s -Profile.' }
+if ($Scenario -and ($Play -or $PlayOnly -or $FixedStep -or $LongRun)) { throw 'Scénář se kombinuje jen s -Fixture regular nebo stress.' }
+if ($Scenario -and $PeopleOnly) { throw 'Scénář se nekombinuje s -PeopleOnly.' }
+if ($Scenario -and $Fixture -eq 'demo') { throw 'Scénáře vyžadují -Fixture regular nebo stress.' }
+if ($Scenario) { $RequestProfiles = @('gameplay_' + $Scenario.ToLowerInvariant()) } else { $RequestProfiles = @($Profile) }
 # The pattern ignores case; the request and the variant check use upper case.
+if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
+# ValidateSet is case-insensitive; the request and the report use lower case.
+$FrameGuard = $FrameGuard.ToLowerInvariant()
 if (-not $KeepInstalled) { throw '3D tablet measurements require -KeepInstalled (Family Link policy).' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople is an alias of variant C; do not combine it with variant D.' }
-if ($PeopleViews.Count -and -not $PeopleOnly) { throw '-PeopleViews selects views of -PeopleOnly; add -PeopleOnly.' }
+if ($PeopleViews.Count -and -not ($PeopleOnly -or (@($RequestProfiles | Where-Object { $_.StartsWith('gameplay') }).Count -gt 0))) { throw '-PeopleViews selects views of -PeopleOnly or gameplay; add -PeopleOnly or -Profile gameplay.' }
 if ($ReuseInstalled -and -not $Apk) { throw '-ReuseInstalled requires the exact previously installed -Apk.' }
 if ($LongRun -and $FixedStep) { throw "Choose real-time long run or fixed-step diagnostics." }
-if (($FixedStep -or $LongRun) -and @($Profile | Where-Object { $_ -ne 'tablet' }).Count -gt 0) { throw '-FixedStep and -LongRun apply only to -Profile tablet.' }
-if (@($Profile | Where-Object { $_.StartsWith('gameplay') }).Count -gt 0 -and $Fixture -eq 'demo') { throw 'Gameplay requires -Fixture regular or stress.' }
+if (($FixedStep -or $LongRun) -and @($RequestProfiles | Where-Object { $_ -ne 'tablet' }).Count -gt 0) { throw '-FixedStep and -LongRun apply only to -Profile tablet.' }
+if (@($RequestProfiles | Where-Object { $_.StartsWith('gameplay') }).Count -gt 0 -and $Fixture -eq 'demo') { throw 'Gameplay requires -Fixture regular or stress.' }
 # One shared list for the profiles that read the supplied world; surface_flicker
 # also accepts a world but runs without one as well.
 $worldRequired = @('grove_diag','forest_hlod','forest_hlod_play','forest_hlod_play_b','forest_hlod_zoom','forest_hlod_prepare','painted_prepare','large_world','large_world_hlod','large_world_plain','close_tune','hitch_world','hitch_world_b','hitch_world_short')
 if ($WorldFile) {
-    if ($Play -or $PlayOnly -or $FixedStep -or $LongRun -or @($Profile | Where-Object { $_ -notin $worldRequired -and $_ -ne 'surface_flicker' }).Count) {
+    if ($Play -or $PlayOnly -or $FixedStep -or $LongRun -or @($RequestProfiles | Where-Object { $_ -notin $worldRequired -and $_ -ne 'surface_flicker' }).Count) {
         throw '-WorldFile is supported only by the world-landscape profiles (large_world*, close_tune, grove_diag, forest_hlod*, hitch_world*) and surface_flicker, in real time.'
     }
     $WorldFile = (Resolve-Path -LiteralPath $WorldFile -ErrorAction Stop).Path
-} elseif (@($Profile | Where-Object { $_ -in $worldRequired }).Count) {
+} elseif (@($RequestProfiles | Where-Object { $_ -in $worldRequired }).Count) {
     throw 'This profile requires -WorldFile.'
 }
-if ($PlayOnly) { $Profile = @(); $Play = $true }
+if ($PlayOnly) { $RequestProfiles = @(); $Play = $true }
 $tools = Resolve-AndroidTools $Godot '' ''
 $target = @(Get-AdbTarget $tools.Adb $Device)
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-tablet-3d-' + [guid]::NewGuid().ToString('N'))
@@ -96,6 +116,7 @@ function Get-ProfileTimeout([string]$Name) {
         'gameplay_boat_view' { return 500 }
         'gameplay_boat_streams' { return 500 }
         'close_tune' { return 420 }
+        { $_ -like 'gameplay_s*' } { return 600 }
         default { return 300 }
     }
 }
@@ -163,7 +184,7 @@ function Read-Log {
 }
 function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$RequestId, [bool]$Reference, [bool]$PeopleOnly) {
     $local = Join-Path $directory ('request-' + [guid]::NewGuid().ToString('N') + '.json')
-    $request = @{ id = $RequestId; fixture = $Fixture; action = $Action; reference = $Reference; people_only = $PeopleOnly }
+    $request = @{ id = $RequestId; fixture = $Fixture; action = $Action; reference = $Reference; people_only = $PeopleOnly; include_crowd = [bool]$IncludeCrowd; script_diag = [bool]$ScriptDiag; switch_diag = [bool]$SwitchDiag; frame_guard = $FrameGuard }
     if ($CharacterVariant) { $request.character_variant = $CharacterVariant }
     if ($PeopleViews.Count) { $request.people_views = @($PeopleViews) }
     if ($RenderScale -lt 1.0) { $request.render_scale = $RenderScale }
@@ -192,7 +213,7 @@ try {
         $remoteHash = ((Adb @('shell','sha256sum',$externalWorld)) -split '\s+')[0]
         if ($remoteHash -ine (Get-FileHash -LiteralPath $WorldFile).Hash) { throw 'Saved world transfer digest mismatch.' }
     }
-    foreach ($setting in $Profile) {
+    foreach ($setting in $RequestProfiles) {
         # The app reads a small request file at launch and runs the action itself,
         # so no tap is needed and profiles below the short landscape screen work.
         $key = if ($FixedStep) { "${setting}_fixed" } elseif ($LongRun) { "${setting}_long" } else { $setting }
@@ -269,7 +290,9 @@ try {
         }
         $blank = @($results | Where-Object { $_.PSObject.Properties.Name -contains 'picture_colors' -and $_.picture_colors -ge 0 -and $_.picture_colors -lt 12 })
         if ($blank.Count) { throw "3D picture looks blank (flat colour) in: $(($blank.mode) -join ', '). Frame times are meaningless: $directory" }
-        $metadata = @($lines | Where-Object { $_ -match 'VIEW3D_META \{' } | ForEach-Object { ($_ -replace '^.*?VIEW3D_META ', '') | ConvertFrom-Json })[-1]
+        $metaLine = (@($lines | Where-Object { $_ -match 'VIEW3D_META \{' })[-1] -replace '^.*?VIEW3D_META ', '')
+        if ($metaLine -match ',"switch_diag":' -and -not $metaLine.EndsWith('}')) { $metaLine = ($metaLine -replace ',"switch_diag":.*$', '}') }
+        $metadata = $metaLine | ConvertFrom-Json
         # A profile may report its own lines instead of BENCH_3D (surface_flicker).
         $modes = @($results | ForEach-Object { $_.mode })
         if ($results.Count -ne $metadata.cases -or @($modes | Select-Object -Unique).Count -ne $metadata.cases -or @($results | Where-Object profile -NE $setting).Count -or $metadata.fixture -ne $Fixture) { throw 'Incomplete or mismatched 3D comparison.' }
@@ -283,13 +306,35 @@ try {
         $prep = @($lines | Where-Object { $_ -match 'BENCH_3D_PREP \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_PREP ', '') | ConvertFrom-Json })
         # Character Art III performance: person buffers, P50 and LOD switches per view.
         $mesh = @($lines | Where-Object { $_ -match 'BENCH_3D_MESH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_MESH ', '') | ConvertFrom-Json })
+        $draws2d = @($lines | Where-Object { $_ -match 'BENCH_2D_DRAWS \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_2D_DRAWS ', '') | ConvertFrom-Json })
+        $queues2d = @($lines | Where-Object { $_ -match 'BENCH_2D_QUEUES \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_2D_QUEUES ', '') | ConvertFrom-Json })
+        $switchReports = @($lines | Where-Object { $_ -match 'BENCH_3D_SWITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_SWITCH ', '') | ConvertFrom-Json })
+        $activity = @($lines | Where-Object { $_ -match 'BENCH_3D_ACTIVITY \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_ACTIVITY ', '') | ConvertFrom-Json })
+        if (@($activity | Where-Object { $_.ok -eq $false }).Count) {
+            $captured | Set-Content (Join-Path $directory "$setting.log") -Encoding UTF8
+            throw "Scenario activity did not happen in $setting`: $directory"
+        }
+        if ($Scenario) {
+            # The scenario line carries the guard arm actually measured. An APK
+            # without the FrameGuard switch would silently keep the guard on.
+            if (-not $activity.Count) { throw "The scenario did not report activity: $directory" }
+            if (@($activity | Where-Object { $_.frame_guard -ne $FrameGuard }).Count) { throw "The scenario did not run frame guard $FrameGuard`: $directory" }
+            if (@($activity | Where-Object { $null -eq $_.guard_level -or $null -eq $_.render_size -or $null -eq $_.render_scale }).Count) { throw "The scenario did not report its render state: $directory" }
+            if (@($activity | Where-Object { $null -eq $_.video_memory_start_bytes -or $null -eq $_.video_memory_bytes -or $null -eq $_.memory_static_start_bytes -or $null -eq $_.memory_static_end_bytes }).Count) { throw "The scenario did not report window-edge memory: $directory" }
+            if ($FrameGuard -eq 'off') {
+                if (@($activity | Where-Object { $_.guard_level -ne 0 }).Count) { throw "The frame guard was not off in every scenario case: $directory" }
+                if (@($activity | Where-Object { [Math]::Abs([double]$_.render_scale - $RenderScale) -gt 0.001 }).Count) { throw "The scenario did not render at scale $RenderScale`: $directory" }
+            }
+        }
         $expectedVariant = if ($CharacterVariant) { if ($CharacterVariant -eq 'REFERENCE') { 'C' } else { $CharacterVariant } } elseif ($ReferencePeople) { 'C' } else { 'D' }
         if ($PeopleOnly -and (-not $mesh.Count -or @($mesh | Where-Object { $_.variant -ne $expectedVariant }).Count)) { throw "The benchmark did not run character variant $expectedVariant`: $directory" }
         if ($PeopleOnly -and @($mesh | Where-Object { [Math]::Abs([double]$_.render_scale - $RenderScale) -gt 0.001 }).Count) { throw "The benchmark did not render at scale $RenderScale`: $directory" }
-        $expectedFixes = if ($PerfFixes) { $PerfFixes.ToUpperInvariant() } else { 'O1+O2' }
+        $expectedFixes = Get-CanonicalPerfFixes $PerfFixes
         # An APK older than the switch reports no perf_fixes; that only matters when -PerfFixes asks for a combination.
         if ($PeopleOnly -and @($mesh | Where-Object { ($PerfFixes -or $null -ne $_.perf_fixes) -and $_.perf_fixes -ne $expectedFixes }).Count) { throw "The benchmark did not run performance fixes $expectedFixes`: $directory" }
-        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; mesh=$mesh; character_variant=$expectedVariant }
+        # A scenario run reports the fixes it actually ran in BENCH_3D_ACTIVITY; a mismatch would silently measure the wrong arm.
+        if ($PerfFixes -and @($activity | Where-Object { $_.perf_fixes -ne $expectedFixes }).Count) { throw "The scenario did not run performance fixes $expectedFixes`: $directory" }
+        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; mesh=$mesh; draws_2d=$draws2d; queues_2d=$queues2d; switch_diag=$switchReports; activity=$activity; character_variant=$expectedVariant }
     }
     if ($Play) {
         # Play mode runs under the same cleanup: a failed request must still leave

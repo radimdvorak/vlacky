@@ -26,11 +26,12 @@ param(
 # updated at most once and every later run reuses it. The normal game
 # (cz.vlacky.hra) and its worlds are never touched; the benchmark stays installed.
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\perf-fixes.ps1"
 if (-not $KeepInstalled) { throw 'Mobile measurements require -KeepInstalled (Family Link policy).' }
 $Apk = (Resolve-Path -LiteralPath $Apk -ErrorAction Stop).Path
 if (-not $Variants.Count) { $Variants = if ($Set -eq 'Quick') { @('C','D') } else { @('C','D','D','C') } }
 foreach ($variant in $Variants) {
-    if ($variant -notmatch '^(?i)(C|D|REFERENCE)(@(0\.[0-9]+|1(\.0+)?))?(\+(0|O1|O2|O1\+O2))?$') { throw "Unknown character variant: $variant" }
+    if ($variant -notmatch '^(?i)(C|D|REFERENCE)(@(0\.[0-9]+|1(\.0+)?))?(\+(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D))*))?$') { throw "Unknown character variant: $variant" }
 }
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $root = [IO.Path]::GetFullPath($(if ($LogRoot) { $LogRoot } else { Join-Path $tempRoot 'vlacky-cha3-perf' }))
@@ -62,7 +63,7 @@ for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
             $name, $scaleText = $spec -split '@', 2
             $arguments = @{ Device = $Device; Apk = $Apk; KeepInstalled = $true; Fixture = $fixture; Profile = @('gameplay'); PeopleOnly = $true; CharacterVariant = $name.ToUpperInvariant() }
             if ($scaleText) { $arguments.RenderScale = [double]::Parse($scaleText, [Globalization.CultureInfo]::InvariantCulture) }
-            if ($fixText) { $arguments.PerfFixes = $fixText.ToUpperInvariant() }
+            if ($fixText) { $fixText = Get-CanonicalPerfFixes $fixText; $arguments.PerfFixes = $fixText }
             if ($Godot) { $arguments.Godot = $Godot }
             if ($Set -eq 'Quick') { $arguments.PeopleViews = @($QuickViews) }
             # Only the first run may update the installed benchmark (adb install -r keeps its data).

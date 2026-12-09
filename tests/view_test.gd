@@ -29,6 +29,24 @@ func _run() -> void:
 		await _figure_render_only(figure_output)
 		await _finish()
 		return
+	if "--cull-only" in OS.get_cmdline_user_args():
+		var cull_checks = load("res://tests/cull_render_checks.gd")
+		var cull_output := ""
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--cull-renders="): cull_output = arg.trim_prefix("--cull-renders=")
+		await cull_checks.run(self, cull_output)
+		await cull_checks.cleanup(self)
+		await _finish()
+		return
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--b1-visual="):
+			if DisplayServer.get_name() == "headless":
+				push_error("The VI-B1 visual board needs a real window (run without --headless).")
+				quit(1)
+				return
+			await preload("res://tests/b1_visual_checks.gd").run(self, arg.trim_prefix("--b1-visual="))
+			await _finish()
+			return
 	if "--garden-only" in OS.get_cmdline_user_args():
 		await preload("res://tests/garden_view_checks.gd").run(self)
 		await _finish()
@@ -342,6 +360,15 @@ func _run() -> void:
 	_check(after.tracks == before.tracks and after.roads == before.roads, "Switching views never edits the railway")
 	await _culled_figure_checks(toolbar)
 	await _crossing_gate_checks()
+	var cull_checks = load("res://tests/cull_render_checks.gd")
+	var perf_fixes = load("res://experiments/view3d/perf_fixes.gd")
+	perf_fixes.reset()
+	var production_fixes: String = perf_fixes.label()
+	await cull_checks.run(self)
+	# Checked before any extra cleanup: run() itself must leave the map and production fixes behind.
+	_check(root.canvas_cull_mask == ViewMode.ALL_LAYERS and perf_fixes.label() == production_fixes,
+		"The cull checks leave the map visible with every production fix on")
+	await cull_checks.cleanup(self)
 	await preload("res://tests/character_lod_checks.gd").run(self, _check)
 	await preload("res://tests/bus_terminal_view_checks.gd").run(self)
 	await preload("res://tests/garden_view_checks.gd").run(self)
