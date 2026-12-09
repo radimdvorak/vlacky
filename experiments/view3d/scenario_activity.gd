@@ -6,6 +6,12 @@ extends RefCounted
 ## are sampled at 10 Hz from a plain timer-like tick; the sampler measures its own
 ## cost so the report can show it stayed negligible. Nothing is measured per frame.
 
+const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
+const PlaygroundArt := preload("res://scripts/playground_art.gd")
+const BoatArt := preload("res://scripts/boat_art.gd")
+const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
+const TrainArt := preload("res://scripts/train_art.gd")
+
 ## A swing must visibly oscillate: the amplitude of one push is about 0.5 rad and
 ## a still swing would accumulate zero motion.
 const SWING_MOTION_PER_PLAYGROUND := 1.0
@@ -27,6 +33,7 @@ var sample_interval := 0.1
 
 var begin_values: Dictionary = {}
 var end_values: Dictionary = {}
+var draw_start: Dictionary = {}
 var samples := 0
 var sample_ms := 0.0
 var swing_motion := 0.0
@@ -75,6 +82,7 @@ func begin() -> void:
 		boat_distances.append(0.0)
 	_previous.clear()
 	_seed()
+	draw_start = _draw_counters()
 	begin_values = _snapshot()
 
 
@@ -116,9 +124,10 @@ func finish() -> Dictionary:
 		"watered_beds": watered_beds.size(),
 		"samples": samples,
 		"sample_ms": snappedf(sample_ms, 0.001),
+		"draw_counters": _draw_delta(draw_start, _draw_counters()),
 	}
 	var problems: Array = _problems(counters)
-	return {"scenario": scenario, "ok": problems.is_empty(), "problems": problems,
+	return {"scenario": scenario, "perf_fixes": PerfFixes.label(), "ok": problems.is_empty(), "problems": problems,
 		"start": begin_values, "end": end_values, "counters": counters}
 
 
@@ -291,3 +300,26 @@ func _trains() -> Array:
 func _remaining(train) -> float:
 	if not is_instance_valid(train._waiting_station): return -1.0
 	return train._departure_remaining
+
+
+## The VI-B1 skip/draw counters, read only when the measured window opens and
+## closes. They are additive output for the benchmark report, never per-frame work.
+func _draw_counters() -> Dictionary:
+	return {
+		"playground": {"drawn": PlaygroundArt.drawn, "skipped": PlaygroundArt.skipped_draws},
+		"boat": {"drawn": BoatArt.drawn, "skipped": BoatArt.skipped_draws},
+		"crossing": {"drawn": CrossingGeometry.drawn, "skipped": CrossingGeometry.skipped_draws},
+		"train_indicator": {"drawn": TrainArt.drawn, "skipped": TrainArt.skipped_draws},
+	}
+
+
+func _draw_delta(before: Dictionary, after: Dictionary) -> Dictionary:
+	var result := {}
+	for kind in after:
+		var first: Dictionary = before.get(kind, {})
+		var last: Dictionary = after[kind]
+		result[kind] = {
+			"drawn": int(last.get("drawn", 0)) - int(first.get("drawn", 0)),
+			"skipped": int(last.get("skipped", 0)) - int(first.get("skipped", 0)),
+		}
+	return result
