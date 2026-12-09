@@ -1,6 +1,6 @@
 # Maintenance VI – oddělení 2D a 3D vykreslování
 
-Stav: **VI-A (audit) schváleno a uzavřeno; VI-B1 implementováno, změřeno a zrevidováno, čeká na souhlas se sloučením.** VI-B2 až VI-E nezahájeno. `main`, verze, tagy ani vydávací pipeline se nezměnily.
+Stav: **VI-A (audit) a VI-B1 (hřiště, loďky, přejezdy, odpočet vlaku) schváleny uživatelem a sloučeny do `main` jedním squash commitem** (2026-12-09, `git log --grep "Maintenance VI"`; základ `174523c`, vydání 0.32.0). VI-B2 až VI-E nezahájeno; do VI-E patří chybějící finální ABBA na Galaxy Tab A7 (příkazy v [maintenance-vi-b1-final-a7.md](maintenance-vi-b1-final-a7.md), `-FrameGuard off` i produkční guard) a měření Moto G73 (telefon byl připojen, na pokyn neměřen). Verze, tagy ani vydávací pipeline se nezměnily; benchmarkové a diagnostické přepínače jsou jen v `experiments/`, `tests/` a `tools/` (vyloučeno z exportu) a produkční výchozí hodnoty jsou „vše zapnuto“.
 
 VI-B1 = čtyři samostatné optimalizace ve vzoru O1 (hřiště, loďky, přejezdy, odpočet čekajícího vlaku); výsledky v kap. 10, podrobně [work/maintenance-vi-b1-results.md](maintenance-vi-b1-results.md).
 
@@ -9,7 +9,8 @@ VI-B1 = čtyři samostatné optimalizace ve vzoru O1 (hřiště, loďky, přejez
 - Referenční produkční revize: **`174523c`** (`docs(changelog): release 0.32.0`). Vydávací workflow „Vydání z changelogu“ doběhl úspěšně (podepsání a publikace `success`); na `main` nepřibyl další commit. `gh release list` v tomto repozitáři ale vrací prázdný seznam, místo zveřejnění jsem neověřoval.
 - `maintenance/vi-a-rendering-audit`: audit, harness (bez sond), dokumentace, JSON z PC a A7. **Toto je větev k pushi.**
 - `maintenance/vi-a-diag-probes` @ `5e54db9`: totéž plus dočasné per-skriptové sondy (`DO NOT MERGE`, jen pro opakování diagnostiky). Pracovní SHA sond `53898ca`/`6c565ab` = zde `c6f1d6f`/`5e54db9`.
-- `maintenance/vi-b1-rendering-optimization`: **VI-B1** (větev k pushi, vychází z `300f47d`): metodické uzavření VI-A, fixtury S1–S4, B1A–B1D, testy, měření a dokumentace. Diagnostická větev `maintenance/vi-a-diag-probes` je od schválení pushnutá, stále `DO NOT MERGE`.
+- `maintenance/vi-b1-rendering-optimization` (zachována): **VI-B1**, vychází z `300f47d`: metodické uzavření VI-A, fixtury S1–S4, B1A–B1D, testy, měření, nástroj pro deterministické vizuální porovnání (`tools/b1-contact-sheet.ps1`, `tests/b1_visual_checks.gd`) a dokumentace. Obsah obou větví `maintenance/vi-a-rendering-audit` a této je v `main` jedním squash commitem.
+- `maintenance/vi-a-diag-probes` @ `5e54db9` (zachována, pushnutá): dočasné sondy, **`DO NOT MERGE`, v `main` nejsou** (v `scripts/` není žádné volání `d_begin`/`d_end`).
 - Pozor na historii: sondy jsou v pracovní větvi **před** `c9178a5`/`98eb8b0`, proto tyto commity nejsou „čisté“. Čisté APK plynulosti jsou z `e9d7262` (PC `cbd4379`).
 
 Podrobnosti: [2D audit](maintenance-vi-a-2d-audit.md), [3D audit](maintenance-vi-a-3d-audit.md), [měření a mobilní příkazy](maintenance-vi-a-measurement.md), JSON [PC](benchmarks/maintenance-vi-a-pc-2026-12-09.json) a [A7](benchmarks/maintenance-vi-a-a7-2026-12-09.json).
