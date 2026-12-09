@@ -34,6 +34,9 @@ param(
     [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d')][string[]]$PeopleViews = @(),
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
+    # VI-B1 live scenarios over the full gameplay view set (S1-S4). They use the
+    # gameplay profile and require -Fixture regular or stress.
+    [ValidateSet('S1','S2','S3','S4')][string]$Scenario = '',
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300
 )
 . "$PSScriptRoot\android-common.ps1"
@@ -41,6 +44,7 @@ param(
 # app sees exactly the fixture and profile keys it recognises.
 $Fixture = $Fixture.ToLowerInvariant()
 $Profile = @($Profile | ForEach-Object { $_.ToLowerInvariant() })
+if ($Scenario) { $Profile = @('gameplay_' + $Scenario.ToLowerInvariant()) }
 # The pattern ignores case; the request and the variant check use upper case.
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
 if (-not $KeepInstalled) { throw '3D tablet measurements require -KeepInstalled (Family Link policy).' }
@@ -102,6 +106,7 @@ function Get-ProfileTimeout([string]$Name) {
         'gameplay_boat_view' { return 500 }
         'gameplay_boat_streams' { return 500 }
         'close_tune' { return 420 }
+        { $_ -like 'gameplay_s*' } { return 600 }
         default { return 300 }
     }
 }
@@ -294,13 +299,18 @@ try {
         $draws2d = @($lines | Where-Object { $_ -match 'BENCH_2D_DRAWS \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_2D_DRAWS ', '') | ConvertFrom-Json })
         $queues2d = @($lines | Where-Object { $_ -match 'BENCH_2D_QUEUES \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_2D_QUEUES ', '') | ConvertFrom-Json })
         $switchReports = @($lines | Where-Object { $_ -match 'BENCH_3D_SWITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_SWITCH ', '') | ConvertFrom-Json })
+        $activity = @($lines | Where-Object { $_ -match 'BENCH_3D_ACTIVITY \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_ACTIVITY ', '') | ConvertFrom-Json })
+        if (@($activity | Where-Object { $_.ok -eq $false }).Count) {
+            $captured | Set-Content (Join-Path $directory "$setting.log") -Encoding UTF8
+            throw "Scenario activity did not happen in $setting`: $directory"
+        }
         $expectedVariant = if ($CharacterVariant) { if ($CharacterVariant -eq 'REFERENCE') { 'C' } else { $CharacterVariant } } elseif ($ReferencePeople) { 'C' } else { 'D' }
         if ($PeopleOnly -and (-not $mesh.Count -or @($mesh | Where-Object { $_.variant -ne $expectedVariant }).Count)) { throw "The benchmark did not run character variant $expectedVariant`: $directory" }
         if ($PeopleOnly -and @($mesh | Where-Object { [Math]::Abs([double]$_.render_scale - $RenderScale) -gt 0.001 }).Count) { throw "The benchmark did not render at scale $RenderScale`: $directory" }
         $expectedFixes = if ($PerfFixes) { $PerfFixes.ToUpperInvariant() } else { 'O1+O2' }
         # An APK older than the switch reports no perf_fixes; that only matters when -PerfFixes asks for a combination.
         if ($PeopleOnly -and @($mesh | Where-Object { ($PerfFixes -or $null -ne $_.perf_fixes) -and $_.perf_fixes -ne $expectedFixes }).Count) { throw "The benchmark did not run performance fixes $expectedFixes`: $directory" }
-        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; mesh=$mesh; draws_2d=$draws2d; queues_2d=$queues2d; switch_diag=$switchReports; character_variant=$expectedVariant }
+        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; mesh=$mesh; draws_2d=$draws2d; queues_2d=$queues2d; switch_diag=$switchReports; activity=$activity; character_variant=$expectedVariant }
     }
     if ($Play) {
         # Play mode runs under the same cleanup: a failed request must still leave
