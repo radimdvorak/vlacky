@@ -152,6 +152,14 @@ func run() -> void:
 			quit(1)
 			return
 		if arg.begins_with("--render-scale="): comparison.render_scale = clampf(float(arg.trim_prefix("--render-scale=")), 0.25, 1.0)
+		if arg.begins_with("--frame-guard="):
+			var guard_value: String = arg.trim_prefix("--frame-guard=").to_lower()
+			if guard_value not in ["on", "off"]:
+				push_error("Unknown --frame-guard; use on or off")
+				comparison.free()
+				quit(1)
+				return
+			comparison.frame_guard_disabled = guard_value == "off"
 		if arg.begins_with("--people-views="): comparison.people_views = PackedStringArray(arg.trim_prefix("--people-views=").split(",", false))
 		if arg.begins_with("--seconds="): comparison.measure_seconds = float(arg.trim_prefix("--seconds="))
 		if arg.begins_with("--fixed-factor="): comparison.fixed_render_factor = float(arg.trim_prefix("--fixed-factor="))

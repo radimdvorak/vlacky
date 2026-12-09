@@ -30,6 +30,8 @@ param(
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
     # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, B1A, B1B, B1C, B1D, or a combination.
     [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D))*)$')][string]$PerfFixes = '',
+    # Diagnostic frame-guard switch for A/B: on = production, off = fixed 3D resolution.
+    [ValidateSet('on','off')][string]$FrameGuard = 'on',
     # Subset of views (quick set: crowd).
     [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d')][string[]]$PeopleViews = @(),
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
@@ -53,6 +55,8 @@ if ($Scenario) { $RequestProfiles = @('gameplay_' + $Scenario.ToLowerInvariant()
 # The pattern ignores case; the request and the variant check use upper case.
 if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
+# ValidateSet is case-insensitive; the request and the report use lower case.
+$FrameGuard = $FrameGuard.ToLowerInvariant()
 if (-not $KeepInstalled) { throw '3D tablet measurements require -KeepInstalled (Family Link policy).' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople is an alias of variant C; do not combine it with variant D.' }
 if ($PeopleViews.Count -and -not ($PeopleOnly -or (@($RequestProfiles | Where-Object { $_.StartsWith('gameplay') }).Count -gt 0))) { throw '-PeopleViews selects views of -PeopleOnly or gameplay; add -PeopleOnly or -Profile gameplay.' }
@@ -180,7 +184,7 @@ function Read-Log {
 }
 function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$RequestId, [bool]$Reference, [bool]$PeopleOnly) {
     $local = Join-Path $directory ('request-' + [guid]::NewGuid().ToString('N') + '.json')
-    $request = @{ id = $RequestId; fixture = $Fixture; action = $Action; reference = $Reference; people_only = $PeopleOnly; include_crowd = [bool]$IncludeCrowd; script_diag = [bool]$ScriptDiag; switch_diag = [bool]$SwitchDiag }
+    $request = @{ id = $RequestId; fixture = $Fixture; action = $Action; reference = $Reference; people_only = $PeopleOnly; include_crowd = [bool]$IncludeCrowd; script_diag = [bool]$ScriptDiag; switch_diag = [bool]$SwitchDiag; frame_guard = $FrameGuard }
     if ($CharacterVariant) { $request.character_variant = $CharacterVariant }
     if ($PeopleViews.Count) { $request.people_views = @($PeopleViews) }
     if ($RenderScale -lt 1.0) { $request.render_scale = $RenderScale }
@@ -309,6 +313,18 @@ try {
         if (@($activity | Where-Object { $_.ok -eq $false }).Count) {
             $captured | Set-Content (Join-Path $directory "$setting.log") -Encoding UTF8
             throw "Scenario activity did not happen in $setting`: $directory"
+        }
+        if ($Scenario) {
+            # The scenario line carries the guard arm actually measured. An APK
+            # without the FrameGuard switch would silently keep the guard on.
+            if (-not $activity.Count) { throw "The scenario did not report activity: $directory" }
+            if (@($activity | Where-Object { $_.frame_guard -ne $FrameGuard }).Count) { throw "The scenario did not run frame guard $FrameGuard`: $directory" }
+            if (@($activity | Where-Object { $null -eq $_.guard_level -or $null -eq $_.render_size -or $null -eq $_.render_scale }).Count) { throw "The scenario did not report its render state: $directory" }
+            if (@($activity | Where-Object { $null -eq $_.video_memory_start_bytes -or $null -eq $_.video_memory_bytes -or $null -eq $_.memory_static_start_bytes -or $null -eq $_.memory_static_end_bytes }).Count) { throw "The scenario did not report window-edge memory: $directory" }
+            if ($FrameGuard -eq 'off') {
+                if (@($activity | Where-Object { $_.guard_level -ne 0 }).Count) { throw "The frame guard was not off in every scenario case: $directory" }
+                if (@($activity | Where-Object { [Math]::Abs([double]$_.render_scale - $RenderScale) -gt 0.001 }).Count) { throw "The scenario did not render at scale $RenderScale`: $directory" }
+            }
         }
         $expectedVariant = if ($CharacterVariant) { if ($CharacterVariant -eq 'REFERENCE') { 'C' } else { $CharacterVariant } } elseif ($ReferencePeople) { 'C' } else { 'D' }
         if ($PeopleOnly -and (-not $mesh.Count -or @($mesh | Where-Object { $_.variant -ne $expectedVariant }).Count)) { throw "The benchmark did not run character variant $expectedVariant`: $directory" }

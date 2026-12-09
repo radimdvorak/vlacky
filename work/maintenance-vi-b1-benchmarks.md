@@ -223,6 +223,8 @@ foreach ($s in @('S1','S2','S3','S4')) {
 
 Na Androidu stejný cyklus s `-Device $dev -KeepInstalled -Apk $apk -ReuseInstalled`. Dokud není sloučená implementace `B1A`–`B1D` a rozšířený `ValidatePattern` v `tools/experiment-3d*.ps1`, kombinace `B1*` skript odmítne – to je očekávané a v této fázi se nespouští.
 
+Finální A7 ABBA s diagnosticky vypnutou pojistkou (`-FrameGuard off`), produkční sérií `on` a pamětí: [maintenance-vi-b1-final-a7.md](maintenance-vi-b1-final-a7.md).
+
 ## 6. Otevřené body a rizika
 
 - **Jednorázová měření, ne ABBA.** Čísla jsou orientační a mezi běhy kolísají (±2–7 ms podle zatížení notebooku); první S1 běh byl zřetelně zatížený a nebyl do JSONu použit. Pro rozhodování o B1 slouží až ABBA ve fázi 2.

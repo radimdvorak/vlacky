@@ -45,12 +45,16 @@ param(
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
     # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, B1A, B1B, B1C, B1D, or a combination.
-    [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D))*)$')][string]$PerfFixes = ''
+    [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D))*)$')][string]$PerfFixes = '',
+    # Diagnostic frame-guard switch for A/B: on = production, off = fixed 3D resolution.
+    [ValidateSet('on','off')][string]$FrameGuard = 'on'
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
 # The pattern ignores case; the request and the variant check use upper case.
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
+# ValidateSet is case-insensitive; the CLI argument and the report use lower case.
+$FrameGuard = $FrameGuard.ToLowerInvariant()
 $projectRoot = Split-Path -Parent $PSScriptRoot
 if (-not $Godot) {
     $configPath = Join-Path $env:LOCALAPPDATA 'Vlacky\android-tools.json'
@@ -118,6 +122,7 @@ if ($CharacterVariant) { $userArguments += ('"--character-variant={0}"' -f $Char
 if ($PeopleViews.Count) { $userArguments += ('"--people-views={0}"' -f ($PeopleViews -join ',')) }
 if ($PerfFixes) { $userArguments += ('"--perf-fixes={0}"' -f $PerfFixes) }
 if ($RenderScale -lt 1.0) { $userArguments += ('"--render-scale={0}"' -f $RenderScale.ToString([Globalization.CultureInfo]::InvariantCulture)) }
+$userArguments += ('"--frame-guard={0}"' -f $FrameGuard)
 if ($PeopleOnly) { $userArguments += "--people-only" }
 if ($Gameplay) { $userArguments += "--gameplay" }
 if ($Scenario) { $userArguments += ('"--scenario={0}"' -f $Scenario) }
@@ -150,6 +155,20 @@ if ($Test -or $Benchmark -or $Wait) {
     $stderr = [IO.File]::ReadAllText((Join-Path $directory 'run.err'))
     Write-Output $stdout
     if ($process.ExitCode -ne 0 -or $stderr -match 'SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store)') { throw "Experiment selhal. $stderr Logy: $directory" }
+    if ($Benchmark) {
+        # The report must prove which guard arm was measured; an older harness
+        # without the switch would otherwise silently keep the guard on.
+        $reportFile = Join-Path $directory 'pc-frame-comparison.json'
+        if (-not (Test-Path -LiteralPath $reportFile)) { throw "Chybí report měření: $directory" }
+        $report = Get-Content -LiteralPath $reportFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($report.frame_guard -ne $FrameGuard) { throw "Report neběžel s frame guard $FrameGuard (má '$($report.frame_guard)'): $directory" }
+        if ($FrameGuard -eq 'off') {
+            $guarded = @($report.results | Where-Object { $null -eq $_.guard_level -or $_.guard_level -ne 0 })
+            if ($guarded.Count) { throw "Frame guard nebyl vypnutý ve všech případech: $directory" }
+            $wrongScale = @($report.results | Where-Object { [Math]::Abs([double]$_.render_scale - $RenderScale) -gt 0.001 })
+            if ($wrongScale.Count) { throw "Měření neběželo na render scale $RenderScale`: $directory" }
+        }
+    }
     if ($Benchmark -and $stdout -notmatch 'PC frame comparison complete') { throw 'Chybí úspěšný výsledek měření.' }
     if ($Test -and $stdout -notmatch '3D experiment: \d+ checks, 0 failures') { throw 'Chybí úspěšný výsledek testu.' }
 }
