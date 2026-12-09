@@ -2,9 +2,10 @@
 
 - **Datum:** 2026-12-09
 - **Výchozí revize:** `174523c` (`0.32.0`)
-- **Commity diagnostického harnessu (nástroje):** `cbd4379` (základ), `c9178a5`, `98eb8b0` (doplněný post-3D cyklus a profily)
-- **Dočasné diagnostické commity (sondy v herních skriptech, `DO NOT MERGE`):** `53898ca` + `6c565ab`
-- **JSON výstup:** [benchmarks/maintenance-vi-a-pc-2026-12-09.json](benchmarks/maintenance-vi-a-pc-2026-12-09.json)
+- **Čistý harness bez sond (větve):** `maintenance/vi-a-rendering-audit` @ `e9d7262` (`a0330cf` + `250e74c` + `94f2a4f` + docs; dříve uváděná lokální historie `cbd4379→...` byla přerovnána tak, aby v čistém harnessu nebyly žádné sondy)
+- **Dočasné diagnostické sondy v herních skriptech (`DO NOT MERGE`):** `maintenance/vi-a-diag-probes` @ `5e54db9`
+- **Větev A7 měření:** `maintenance/vi-a-a7-measurement` (založena nad `e9d7262`)
+- **JSON výstupy:** [benchmarks/maintenance-vi-a-pc-2026-12-09.json](benchmarks/maintenance-vi-a-pc-2026-12-09.json), [benchmarks/maintenance-vi-a-a7-2026-12-09.json](benchmarks/maintenance-vi-a-a7-2026-12-09.json)
 
 > [!IMPORTANT]
 > Veškerá naměřená čísla v tomto dokumentu pocházejí z **PC** (`Inspiron 16 Plus 7630`, `NVIDIA GeForce RTX 4060 Laptop GPU`, `Windows`, `gl_compatibility/OpenGL ES 3.3.0`). **Mobilní zařízení (Galaxy Tab A7, Moto G73) zatím NEBYLA měřena** — v oddílu 5 jsou pouze připravené PowerShell příkazy pro navazující fázi.
@@ -362,3 +363,64 @@ foreach ($fx in @('regular','stress')) {
 .\tools\experiment-3d-android.ps1 -Device $dev -KeepInstalled -Apk $diagApk -ReuseInstalled `
     -Fixture stress -Profile gameplay -IncludeCrowd -ScriptDiag -TimeoutSeconds 450
 ```
+
+---
+
+## 6. Galaxy Tab A7 (USB, `SM-T500`, `Adreno (TM) 610`, `-Device R9TR30LB53J`)
+
+- **Metodika:** APK `cz.vlacky.hra.benchmark` (`-KeepInstalled`, SDK `adb.exe`, `-Device R9TR30LB53J`). Plynulost + `-SwitchDiag` na čistém `e9d7262` (`stress ×3`, `regular ×1` + `SwitchDiag ×1` každý); per-skript `-ScriptDiag` v samostatném běhu na `5e54db9` (`stress`, `regular`, `gameplay_playground`, `gameplay_boat_streams`). Limit P95 A7 = **≤ 40,0 ms** (`≥ 25 FPS`).
+- **Teploty baterie (`dumpsys battery`):** před každým během hlídáno `≤ 40,0 °C`; všechny běhy proběhly v rozmezí **`26,0–30,0 °C`** (`smooth stress r1`: `26→28`, `regular r1`: `27,5→29`, `stress r2`: `29→29,5`, `stress r3`: `29,5→29,5`, `switch stress`: `29,5→?`, `switch regular`: `29,5→29,5`, `diag stress/regular/playground/boat_streams`: `29,5→30,0 °C`).
+- **Poznámka k opravám harnessu:** během A7 běhu opravena kolize proměnné `$switchDiag` vs `[switch]$SwitchDiag` (`19c1558`) a 1024B ořez `VIEW3D_META` v logcatu (`99c6b75`) v `tools/experiment-3d-android.ps1`.
+- **Mezera A7:** Android CLI v `e9d7262`/`5e54db9` nepodporuje `-Post3dDiag` (`2D po 3D`, doběh `GroundShadows`, `MEMORY_STATIC` před/po/reset), takže tato část zůstává na A7 nezměřena. Moto G73 nebylo připojeno (vynecháno).
+
+### 6A. Plynulost na A7 (`e9d7262`, bez sond; `regular 1×`, `stress 3×`)
+
+| Svět | Pohled | P50 [min–max] (ms) | P95 [min–max] (ms) | P99 (ms) | Průměr / Max (ms) | `main` / `render` (ms) | Vozidla min (`auta` / `vlaky`) |
+|---|---|---|---:|---:|---:|---:|---:|
+| `regular` | `map` (2D) | 17,21 | **22,48** | 26,93 | 18,20 / 51,07 | 8,25 / 8,34 | 9 231 / 1 587 |
+| `regular` | `crowd_2d` (2D) | 16,60 | **19,12** | 24,68 | 16,68 / 33,93 | 8,00 / 6,88 | 9 232 / 1 589 |
+| `regular` | `parking` (3D) | 21,70 | **24,35** | 27,96 | 22,01 / 68,55 | 14,18 / 3,84 | 9 222 / 1 583 |
+| `regular` | `depot` (3D) | 23,84 | **27,36** | 30,91 | 23,91 / 61,30 | 14,77 / 4,27 | 9 236 / 1 591 |
+| `regular` | `near` (3D) | 28,14 | **33,85** | 38,38 | 28,17 / 64,92 | 15,12 / 5,74 | 9 230 / 1 586 |
+| `regular` | `cab` (3D) | 24,79 | **30,30** | 34,77 | 25,09 / 67,17 | 14,23 / 5,36 | 9 239 / 1 590 |
+| `regular` | `driver` (3D) | 20,80 | **25,42** | 28,29 | 21,42 / 58,44 | 14,21 / 4,70 | 9 227 / 1 586 |
+| `regular` | `driver_fog` (3D) | 23,56 | **32,98** | 39,27 | 24,44 / 64,20 | 14,70 / 4,64 | 23 177 / 6 188 |
+| `regular` | `crowd` (3D) | 19,87 | **24,46** | 27,65 | 20,74 / 59,23 | 14,70 / 4,51 | 9 221 / 1 584 |
+| `stress` | `map` (2D) | 28,38 [28,29–28,52] | **34,10** [33,95–40,79] | 40,32 | 27,76 / 145,56 | 18,86 / 7,18 | 31 480 / 2 805 |
+| `stress` | `crowd_2d` (2D) | 26,34 [26,20–26,46] | **34,15** [34,05–35,09] | 38,60 | 26,14 / 49,17 | 20,38 / 4,12 | 31 758 / 2 798 |
+| `stress` | `parking` (3D) | 31,79 [31,64–31,80] | **40,97** [40,74–41,17] | 52,03 | 33,78 / 85,80 | 28,21 / 3,92 | 31 765 / 2 811 |
+| `stress` | `depot` (3D) | 32,21 [32,21–32,30] | **41,71** [41,52–47,14] | 52,18 | 34,31 / 85,83 | 28,26 / 4,35 | 31 831 / 2 804 |
+| `stress` | `near` (3D) | 33,04 [32,98–33,11] | **42,16** [42,05–42,50] | 52,98 | 35,08 / 73,40 | 28,32 / 5,07 | 31 813 / 2 808 |
+| `stress` | `cab` (3D) | 33,62 [33,58–33,63] | **43,82** [43,58–48,35] | 55,20 | 35,72 / 88,24 | 28,67 / 5,32 | 31 838 / 2 812 |
+| `stress` | `driver` (3D) | 33,85 [33,79–33,86] | **52,00** [51,99–52,09] | 57,08 | 36,60 / 80,63 | 29,62 / 5,27 | 31 866 / 2 810 |
+| `stress` | `driver_fog` (3D) | 35,84 [35,82–35,91] | **43,31** [42,97–43,89] | 50,77 | 36,27 / 77,78 | 29,72 / 4,89 | 76 166 / 11 858 |
+| `stress` | `crowd` (3D) | 33,68 [33,67–33,83] | **51,33** [51,10–51,52] | 55,79 | 36,53 / 77,56 | 29,96 / 4,84 | 31 852 / 2 806 |
+
+`regular` plní limit ≤ 40 ms ve všech 9 pohledech (`19,1–33,9 ms`); **`stress` ve všech 3D pohledech limit 40 ms překračuje (`41,0–52,0 ms`)**, přičemž **~85 % času snímku leží na CPU v `main_update` (`28,2–30,0 ms`)**, nikoliv v GPU `render_phase` (`3,9–5,3 ms`).
+
+### 6B. Přepnutí 2D ↔ 3D na A7 (`-SwitchDiag`, `e9d7262`)
+
+| Svět | Studený `2D→3D` (`build` / `set_mode` / `first_frame`) | Teplý `2D→3D` (1. / 2. / 3. `set_mode` ; `first_frame`) | Teplý `3D→2D` (1. / 2. / 3. `set_mode` ; `first_frame`) |
+|---|---|---|---|
+| `regular` | `1 615,0` / `1 629,7` / **`1 718,7 ms`** | `17,8` / `17,8` / `17,6 ms` ; `342,5` / `75,8` / `62,4 ms` | `47,7` / `7,6` / `8,1 ms` ; `101,0` / `58,8` / `64,1 ms` |
+| `stress` | `1 637,8` / `1 657,7` / **`1 788,8 ms`** | `108,2` / `22,6` / `22,6 ms` ; `517,3` / `121,9` / `116,6 ms` | `11,7` / `11,4` / `11,7 ms` ; `106,9` / `77,1` / `107,0 ms` |
+
+### 6C. Rozdělení `main_update`, režie instrumentace a per-skript top položky na A7 (`5e54db9` + `-ScriptDiag`)
+
+Zapnutá diagnostika (`-ScriptDiag`) zvyšuje na `stress` `main_update` o **`+2,0 ms`** v 2D (`map` `20,88` vs `18,86 ms`) a **`+3,8 až +6,0 ms`** ve 3D (`near` `33,60` vs `28,32 ms`, `driver` `34,50` vs `29,62 ms`, `crowd` `34,77` vs `29,96 ms`; P95 stoupá na `54,7–61,8 ms`).
+
+| Svět / Pohled (diag) | `main` (ms) | **2D `_draw`** (ms) | **Simulace** (ms) | **3D sync/ctrl** (ms) | **Ostatní `_process`** (ms) | **Zbytek** (ms) | Poměr `main` A7 / PC |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `regular/map` | 9,40 | 1,204 | 5,648 | 0,000 | 1,489 | 1,060 | 3,8× |
+| `regular/near` | 15,72 | 0,893 | 5,296 | 6,382 | 1,904 | 1,247 | 4,2× |
+| `stress/map` | 20,88 | 2,291 | 15,024 | 0,000 | 2,049 | 1,517 | 3,3× |
+| `stress/near` | 33,60 | **1,391** | **16,735** | **11,879** | 2,094 | 1,503 | **3,4×** (smooth **2,9×**) |
+| `stress/driver_fog` | 33,51 | 1,416 | 15,896 | 12,373 | 2,229 | 1,592 | 3,6× |
+| `stress/crowd` | 34,77 | 1,396 | 16,756 | 12,661 | 2,411 | 1,546 | 3,0× |
+
+- **2D `_draw` ve 3D na A7 (`stress` `near` / `driver_fog`):** bere **`1,38–1,42 ms/f`** (~61–67 % ceny 2D `map` `2,29 ms` / `crowd_2d` `2,08 ms`): **`draw:train.gd#Node2D` (`_wait_indicator`) `475–487 µs/f`** (`driver_fog` `350 µs/f`), **`draw:rail_feature.crossing` `430–443 µs/f`** (`driver_fog` **`560 µs/f`**), **`draw:smoke.gd` `161–169 µs/f`** (`driver_fog` `265 µs/f`), **`draw:vehicle_atlas.Sheet` `113–128 µs/f`**, **`draw:road_car.gd` `90–98 µs/f`** (`driver_fog` `143 µs/f`), **`draw:landscape.gd#TerrainChunk` `52–63 µs/f`**, `draw:cargo.gd` (po O1) jen `9–18 µs/f` (vs `871 µs/f` v 2D `map`). Navíc `landscape.prepare_pending` bere v `stress` 3D `398–543 µs/f`.
+- **Top simulace & sync na A7 (`stress/near`):** `traffic.advance` **`13,01 ms/f`**, `view.sync` `5,90 ms/f` (vlastní režie; vč. `view.payloads` `2,84 ms` a `state.read_payloads` `1,79 ms`), `traffic.process` `1,35 ms/f`, `train.process` `1,21 ms/f`, `proc:rail_feature.crossing` `778 µs/f`, `proc:main.gd` `536 µs/f`, `road_car.refresh_visual` `~356–424 µs/f`, `proc:road_car.gd` `~250 µs/f`. (`gameplay` na A7 běžel v `_run_case` pod `SmokeVariants="baseline"`, produkční `Smoke._covered` v `"B"` viz sekce 3E).
+- **Specializované scény na A7 (`5e54db9` + `-ScriptDiag`):**
+  - **`gameplay_playground` (`stress`):** `overview_1` `draw:playground.gd` **`4 544,8 µs/f`** (`P95 63,2 ms`), `overview_6` (6 hřišť ve 3D!) **`25 957,5 µs/f`** (**25,96 ms/f = 35,9 %** z `72,31 ms` `main_update`, **`P95 87,45 ms`**)!
+  - **`gameplay_boat_streams`:** `draw:boat.gd` (`4×/f`) = **`2 545,9 µs/f`** (`streams_overview`, 3D) / **`2 040,1 µs/f`** (`stern_bridge`, 3D) + `proc:boat.gd` `1 728,5` / `1 458,6 µs/f`.
+
