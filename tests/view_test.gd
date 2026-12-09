@@ -35,6 +35,7 @@ func _run() -> void:
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--cull-renders="): cull_output = arg.trim_prefix("--cull-renders=")
 		await cull_checks.run(self, cull_output)
+		await cull_checks.cleanup(self)
 		await _finish()
 		return
 	if "--garden-only" in OS.get_cmdline_user_args():
