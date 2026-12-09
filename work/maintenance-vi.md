@@ -1,12 +1,15 @@
 # Maintenance VI – oddělení 2D a 3D vykreslování
 
-Stav: **VI-A (audit a profilování) hotovo, čeká na schválení.** VI-B až VI-E nezahájeno. Žádná produkční změna kódu, `main`, verze ani tagy se nezměnily.
+Stav: **VI-A (audit) schváleno a uzavřeno; VI-B1 implementováno, změřeno a zrevidováno, čeká na souhlas se sloučením.** VI-B2 až VI-E nezahájeno. `main`, verze, tagy ani vydávací pipeline se nezměnily.
+
+VI-B1 = čtyři samostatné optimalizace ve vzoru O1 (hřiště, loďky, přejezdy, odpočet čekajícího vlaku); výsledky v kap. 10, podrobně [work/maintenance-vi-b1-results.md](maintenance-vi-b1-results.md).
 
 ## 1. Výchozí revize a větve
 
 - Referenční produkční revize: **`174523c`** (`docs(changelog): release 0.32.0`). Vydávací workflow „Vydání z changelogu“ doběhl úspěšně (podepsání a publikace `success`); na `main` nepřibyl další commit. `gh release list` v tomto repozitáři ale vrací prázdný seznam, místo zveřejnění jsem neověřoval.
 - `maintenance/vi-a-rendering-audit`: audit, harness (bez sond), dokumentace, JSON z PC a A7. **Toto je větev k pushi.**
 - `maintenance/vi-a-diag-probes` @ `5e54db9`: totéž plus dočasné per-skriptové sondy (`DO NOT MERGE`, jen pro opakování diagnostiky). Pracovní SHA sond `53898ca`/`6c565ab` = zde `c6f1d6f`/`5e54db9`.
+- `maintenance/vi-b1-rendering-optimization`: **VI-B1** (větev k pushi, vychází z `300f47d`): metodické uzavření VI-A, fixtury S1–S4, B1A–B1D, testy, měření a dokumentace. Diagnostická větev `maintenance/vi-a-diag-probes` je od schválení pushnutá, stále `DO NOT MERGE`.
 - Pozor na historii: sondy jsou v pracovní větvi **před** `c9178a5`/`98eb8b0`, proto tyto commity nejsou „čisté“. Čisté APK plynulosti jsou z `e9d7262` (PC `cbd4379`).
 
 Podrobnosti: [2D audit](maintenance-vi-a-2d-audit.md), [3D audit](maintenance-vi-a-3d-audit.md), [měření a mobilní příkazy](maintenance-vi-a-measurement.md), JSON [PC](benchmarks/maintenance-vi-a-pc-2026-12-09.json) a [A7](benchmarks/maintenance-vi-a-a7-2026-12-09.json).
@@ -74,7 +77,7 @@ Hodnoty „CPU“ = vlastní (exkluzivní) čas za snímek, PC / A7, **horní od
 
 ## 7. Doporučené pořadí etap
 
-1. **VI-B1** (E1, E2): hřiště, loďky, přejezdy, odpočet; samostatné commity s měřením každého. Testy: přepínání 2D/3D za běhu, vzhled při návratu (stav závor, bublina), determinismus replay.
+1. **VI-B1** (E1, E2): **hotovo** (kap. 10), čeká na souhlas se sloučením. Doporučuji sloučit po ručním pohledu uživatele na hřiště a loďku po návratu do 2D.
 2. **VI-B2** (E3, E4, případně šestý řádek): kouř a atlas, až po měření v produkčním režimu.
 3. **E5 před VI-C/VI-E:** zjistit zdroj rozptylu P95; podle toho se rozhodne, zda zbývající překážka patří do rendereru (pak VI-C), nebo do dopravy (`traffic.advance` 13 ms/f na A7 stress) a `view.sync` (~6 ms/f), což **je mimo rozsah Maintenance VI** a chce vlastní etapu.
 4. **VI-C**: jen položky z E6 s prokázanou cenou; nic z toho, co by zpomalilo návrat do 3D (pozastavení stínových masek, uvolnění paměti).
@@ -86,6 +89,28 @@ Hodnoty „CPU“ = vlastní (exkluzivní) čas za snímek, PC / A7, **horní od
 - Nezávislý statický review (Claude Sonnet 5.5 v Antigravity, bez shellu, jen čtení): potvrdil klíčová tvrzení o kódu (Smoke `_covered`, `_wait_indicator`, `RailCrossings`, `ViewMode._process` v MAP, `Cargo` čte `is_visible_in_tree`) a našel chyby, které jsou opravené v textu: nepravdivé „bez sond“ u `c9178a5`/`98eb8b0`, přehnaný podíl pickeru, nepodložená levnost vypnutého gate, tautologické „89–95 %“, nepodložené „74 %“, překlep revize. Nezkontroloval: shodu tabulek s celým JSON, párování `d_begin`/`d_end` ve 41 skriptech, shodu harness diffu.
 - Moje ruční kontrola: souhrn `d_begin`/`d_end` ukázal rozdílné počty jen v 6 souborech (`main`, `rail_crossings`, `roads`, `track`, `vehicle_atlas`, `ground_shadows`), kde jde zřejmě o víc `return` cest; to je neověřený bod pro případné další použití sond, ne pro závěry audit uvedené v tabulce (hlavní kandidáty používají bezpečný obal `_run_process`).
 - Nezávislý review této syntézy (DeepSeek V4.1 Flash Max, jen čtení; první pokus s V4 Pro skončil bez reportu): čísla (≥ 25 hodnot) sedí s tabulkami a kód sedí; nálezy (A7 odhad nepovažovat za strop, „vyvráceno“ jen pro průměr, přejmenování „3D sync/ctrl“, ochrana `sync_lamps()`/`set_process()` v E1, závislost E6 na `-Post3dDiag`, upřesnění PC/A7 čísel) jsou zapracované.
+
+## 10. VI-B1: výsledky
+
+Podrobně, s tabulkami ABBA a čítači: [maintenance-vi-b1-results.md](maintenance-vi-b1-results.md), fixtury a příkazy [maintenance-vi-b1-benchmarks.md](maintenance-vi-b1-benchmarks.md), metodické uzavření VI-A [maintenance-vi-b1-method-closure.md](maintenance-vi-b1-method-closure.md), potvrzení na A7 [maintenance-vi-b1-a7-confirm.md](maintenance-vi-b1-a7-confirm.md). Baseline A = `O1+O2` (stav před B1), B = s danou B1; A/B přes jedno APK a `-PerfFixes`. PC: RTX 4060, 41 běhů ze `307dfc0`, bez souběžných Godot procesů; A7: `9fedc13` + měřicí úpravy harnesse (od `b294e7b` v repozitáři), 32 běhů, 26–29,5 °C, redukovaná sada `map`/`near`/`cab`.
+
+| Optimalizace | Mechanismus | Prokázaný efekt | Poznámka |
+|---|---|---|---|
+| **B1A hřiště** | `Playground._draw` ve 3D skončí brzy, skupina `playground_culled_draws` | diag S2 `near`: `draw:playground` 6 083 → 11 µs/f, `main_update` 15,6 → 8,0 ms; PC S2 `near` P50 18,6 → 10,8 ms; **A7 S2 `near` P50 78,1 → 42,5 ms, P95 88,3 → 56,1 ms** | `refresh()`, `step`, `sync_lamps`, `pose_children`, `set_process` beze změny (59 → 58 µs/f, 49 → 45 µs/f) |
+| **B1B loďky** | `Boat._draw`, skupina `boat_culled_draws` | `draw:boat` 456 → 10 µs/f, `proc:boat` nezměněno; PC `boats_overview` P50 11,9 → 10,9 ms; A7 S3 `near` P50 45,1 → 40,9 ms, `main` 38,7 → 34,1 ms | simulace plavby, vlnky a pozice nedotčeny |
+| **B1C přejezdy** | `RailFeature._draw` jen pro `kind == "crossing"` + `RailCrossings._draw` | ve 3D přeskočeno ≈ 860–1 180 kreseb/pohled; A7 S4 `main` −0,8 až −1,0 ms/f; PC většinou v šumu | `_process` (závory, světla, zvuk) beze změny; stav je při návratu okamžitě správný |
+| **B1D odpočet** | `Train._draw_wait_indicator`, skupina `train_culled_indicators` | přeskočeno ≈ 655–944 kreseb/pohled; A7 S4 `main` −0,6 až −0,9 ms/f; v šumu u P95 | odpočet a odjezd běží dál (`waiting_seconds > 0`) |
+| **Kombinovaně** | všechny B1 | A7 S2 `near` P50 78,2 → 40,0 ms (P95 91,3 → 52,6), S3 `near` P50 44,0 → 39,0 ms, S4 `near` P50 68,9 → 54,9 ms; **A7 `stress` jen −0,7 ms P50 (P95 `near` 42,9 → 41,0 ms)** | 2D mapa beze změny na PC i A7, switch_diag beze změny (A7 studený vstup ~1,63 s, teplý 3D→2D `set_mode` ~11,5 ms) |
+
+Co z ceny zmizelo: u hřišť 99,8 % vlastní kresby (horní odhad, diagnostika s režií sond, jeden běh A a B), u loděk 97,8 %; simulace se na snímek nezpomalila (`traffic.advance` 3,6 → 2,5 ms/f, `train.process` 0,75 → 0,68 ms/f; ms/s roste jen proto, že se stihne 2× víc snímků). Počet zbytečných překreslení: ve 3D `drawn = 0` a `skipped` v řádu tisíců za běh, ve 2D `skipped = 0`.
+
+**Důležitý závěr:** B1 odstraňuje prokázané zbytečné kreslení a hodně pomáhá světům s hřišti a loďkami, ale **A7 `stress` 3D zůstává nad 40 ms P95** (41–43 ms `near`/`cab`); zbytek je simulace, `view.sync` a rozptyl snímků (E5), tedy mimo B1. Aktivní 2D mapa na A7 ve světech S2/S4 je 68–82 ms (P50): to je cena 2D kresby hřišť a světa samotného, kterou B1 záměrně neřeší.
+
+**Společný pomocník (rozhodnutí vedoucího):** nezavádět. Vzor O1 má teď šest míst po pěti řádcích, ale kdyby se zavedla třída s registrem skupin, ušetřilo by se jen ~6 řádků ve `view_mode.gd` a statické čítače by znovu ohrozily úklid skriptů při ukončení (to přesně řešilo umístění čítačů do RefCounted skriptů). Nit reviewera (názvy skupin jako konstanty) zůstává volitelný. Znovu zvážit u VI-B2 (kouř, atlas).
+
+**Review (Claude Sonnet 5.5, jiná rodina než DeepSeek implementace):** produkční kód bez potvrzené chyby; nálezy k testům a skriptům (prázdný replay bez `await`, limit sady `view`, test po sobě nechával 3D, render srovnání jen pro hřiště, kanonizace `-PerfFixes`, rozdílné chování `-Scenario` na Androidu, vakuová kontrola v `view_test.gd`, ticho při neplatné kombinaci, `perf_fixes` u scénářů na Androidu) jsou opraveny. Druhé kolo čísel proti JSON: shodné; opravy dokumentu (PC P95 −1,76 ms, rozsahy čítačů, per-snímek simulace) provedeny.
+
+**Neověřeno:** Moto G73; A7 `S1` a pohledy `driver`/`crowd`/`depot`/`parking`; A7 paměť (harness ji u scénářů neposílá); A7 čítače (APK z `9fedc13`; potvrzovací běh z `8136f7d` je ukazuje); render srovnání 2D po návratu běží jen ručně (`--cull-only`, okno), ne ve `Full`; plná ABBA série na opraveném harnessu; potvrzení, že 2D mapa na PC nezlepšila ani nezhoršila (jen „bez regrese“); chování nové kresby při změně `canvas_cull_mask` jinde než v `ViewMode.set_mode` (review: jediné místo zápisu).
 
 ## 9. Zbývající rizika a nesouvisející nálezy
 

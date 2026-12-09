@@ -61,9 +61,11 @@ Benchmark nesmí instalovat/přepsat běžnou hru, její uživatelské kolejišt
 
 ### Maintenance VI – 2D/3D Rendering Separation
 
-**VI-A (audit) hotovo, čeká na schválení VI-B** ([work/maintenance-vi.md](work/maintenance-vi.md)). Zjištění: po O1+O2 stojí 2D kresba ve 3D ve `stress` ~0,65 ms/f na PC a ~1,4 ms/f na A7 (horní odhad); největší prokázané položky jsou hřiště a loďky při aktivní hře (A7 4,5 ms/f na hřiště, 2,0–2,5 ms/f u čtyř loděk), přejezdy, odpočet čekajícího vlaku a 2D kouř. A7 `stress` 3D má P95 41–52 ms (P50 32–36 ms) a dominuje mu simulace (`traffic.advance` 13 ms/f) a `view.sync` (~6 ms/f), ne kresba.
+**VI-A (audit) uzavřeno, VI-B1 hotovo na větvi `maintenance/vi-b1-rendering-optimization`, čeká na souhlas se sloučením** ([work/maintenance-vi.md](work/maintenance-vi.md), [výsledky](work/maintenance-vi-b1-results.md)). VI-B1 přeskakuje 2D kresbu hřišť, loděk, přejezdů a odpočtu čekajícího vlaku ve 3D (vzor O1, každé zvlášť přepínatelné přes `-PerfFixes`): na A7 zrychlí 3D světy s hřišti a loďkami (S2 `near` P50 78 → 40 ms, S3 44 → 39 ms), ale **A7 `stress` 3D zůstává nad 40 ms P95** (41–43 ms), protože dominuje simulace (`traffic.advance`), `view.sync` a rozptyl snímků.
 
-Další kroky (po schválení): VI-B1 O1 pro hřiště, loďky, přejezdy a odpočet vlaku s A/B na A7; VI-B2 kouř a atlas po měření varianty B; E5 atribuce nejpomalejších snímků na A7 (rozptyl P95); VI-C jen po fixturách s lampami, zahradou, hřištěm a loďkami; VI-D sdílený pomocník jen pokud vzniknou 3–4 kopie O1; VI-E ABBA proti `174523c` na A7 a Moto G73 (G73 zatím neměřeno, potřebuje port bezdrátového ladění). Plošné vypínání 2D uzlů zůstává zakázané (čtou je simulace, zvuk a 3D).
+Další kroky: VI-B2 kouř a atlas (nejdřív změřit produkční variantu B na A7) a `Landscape._prepare_pending` na A7 (0,4–0,5 ms/f); **E5** atribuce nejpomalejších snímků na A7 před VI-C/VI-E; VI-C jen po fixturách s lampami a `-Post3dDiag` na Androidu; VI-D sdílený pomocník zatím neopodstatněný; VI-E ABBA na A7 a Moto G73 (G73 zatím neměřeno, potřebuje port bezdrátového ladění). Doplnit: potvrzovací běh A7 pro S1/S3/S4 a pohledy `driver`/`crowd`; ruční 2D render srovnání (`--cull-only`) zařadit do běžné sady, pokud bude stabilní. Plošné vypínání 2D uzlů zůstává zakázané (čtou je simulace, zvuk a 3D).
+
+**Nový nález mimo VI-B1:** aktivní hřiště se ve 2D překreslují každý snímek (`Playground._draw` ≈ 1 ms/f na PC a ≈ 4,5 ms/f na A7 na hřiště); se šesti hřišti má A7 2D mapa P50 68 ms proti 28 ms ve `stress`. B1A to neřeší (jen 3D). Kandidát na samostatnou etapu: cache kresby hřiště nebo překreslení jen při změně úhlu.
 
 ## Malebnost — drobnosti a nepravidelnosti
 

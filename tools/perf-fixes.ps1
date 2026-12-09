@@ -6,6 +6,6 @@ function Get-CanonicalPerfFixes([string]$Text) {
     $names = @($Text.ToUpperInvariant() -replace ',', '+' -split '\+' | Where-Object { $_ })
     if ($names.Count -eq 1 -and $names[0] -in @('0', 'NONE')) { return '0' }
     $known = @($names | Where-Object { $_ -in $order })
-    if ($known.Count -ne $names.Count -or $known.Count -eq 0) { return '' }
+    if ($known.Count -ne $names.Count -or $known.Count -eq 0) { throw "Unknown performance-fix list '$Text' (use O1, O2, B1A, B1B, B1C, B1D joined by '+', or 0)." }
     return (@($order | Where-Object { $_ -in $known }) -join '+')
 }

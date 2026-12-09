@@ -356,9 +356,10 @@ func _run() -> void:
 	perf_fixes.reset()
 	var production_fixes: String = perf_fixes.label()
 	await cull_checks.run(self)
-	await cull_checks.cleanup(self)
+	# Checked before any extra cleanup: run() itself must leave the map and production fixes behind.
 	_check(root.canvas_cull_mask == ViewMode.ALL_LAYERS and perf_fixes.label() == production_fixes,
 		"The cull checks leave the map visible with every production fix on")
+	await cull_checks.cleanup(self)
 	await preload("res://tests/character_lod_checks.gd").run(self, _check)
 	await preload("res://tests/bus_terminal_view_checks.gd").run(self)
 	await preload("res://tests/garden_view_checks.gd").run(self)

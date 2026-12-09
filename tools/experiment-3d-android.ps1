@@ -316,6 +316,8 @@ try {
         $expectedFixes = Get-CanonicalPerfFixes $PerfFixes
         # An APK older than the switch reports no perf_fixes; that only matters when -PerfFixes asks for a combination.
         if ($PeopleOnly -and @($mesh | Where-Object { ($PerfFixes -or $null -ne $_.perf_fixes) -and $_.perf_fixes -ne $expectedFixes }).Count) { throw "The benchmark did not run performance fixes $expectedFixes`: $directory" }
+        # A scenario run reports the fixes it actually ran in BENCH_3D_ACTIVITY; a mismatch would silently measure the wrong arm.
+        if ($PerfFixes -and @($activity | Where-Object { $_.perf_fixes -ne $expectedFixes }).Count) { throw "The scenario did not run performance fixes $expectedFixes`: $directory" }
         $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; mesh=$mesh; draws_2d=$draws2d; queues_2d=$queues2d; switch_diag=$switchReports; activity=$activity; character_variant=$expectedVariant }
     }
     if ($Play) {

@@ -27,7 +27,7 @@
 - Jedno APK `cz.vlacky.hra.benchmark`, vždy `-Device R9TR30LB53J -KeepInstalled`; běžná hra, `user://` ani Family Link se neměnily.
 - ABBA pro každou optimalizaci samostatně i kombinovaně; 8 s na pohled, plná kvalita, stejný svět.
 - **Redukovaná sada pohledů** (podle zadání pro dlouhý běh): `map` (2D), `near` (3D přehled), `cab` (3D kabina). Vynechány jsou `parking`, `depot`, `driver`, `crowd`, `crowd_2d`, `driver_fog` a cílené `plots_overview`/`boats_overview`.
-- Battery teplota se hlídala před každým během; všechny běhy proběhly v rozmezí 25,5–29,5 °C, mezi běhy 20 s cooldown.
+- Battery teplota se hlídala před každým během; všechny běhy proběhly v rozmezí 26–29,5 °C, mezi běhy 20 s cooldown.
 - Doba běhu 98–125 s (první běh navíc build APK), APK zůstalo nainstalované.
 
 ### 1.3 Měřicí úpravy harnesse na A7 (mimo herní kód)
@@ -37,7 +37,7 @@ APK pro A7 bylo postaveno z `9fedc13` s těmito **pouze měřicími** zásahy v 
 1. `experiments/view3d/comparison.gd`: scénář S1–S4 respektuje `people_views`, aby šla změřit redukovaná sada pohledů. Bez toho scénář vždy vynutí plnou sadu.
 2. `tools/experiment-3d-android.ps1`: `ValidateSet` parametru `-Profile` doplněn o `gameplay_s1`–`gameplay_s4`. Původní skript při `-Scenario` selže na validaci, protože si `Profile` přepíše na hodnotu, kterou `ValidateSet` nezná.
 
-`scripts/` ani herní logika se neměnily. Nalezené chyby harnesse jsou otevřené body pro review/opravu v repozitáři.
+`scripts/` ani herní logika se neměnily. Obě chyby harnesse jsou opraveny v repozitáři v `b294e7b` (`914faa8`, `8136f7d`); A7 data této zprávy ale pocházejí z uvedené dočasné kopie.
 
 ## 2. PC: výsledky
 
@@ -660,7 +660,7 @@ Naměřené hodnoty se pohybují zhruba v rozmezí **81–131 MB**; rozdíly A/B
 
 ### 5.1 Hřiště (B1A, S2)
 
-- Diagnostika `-ScriptDiag` v pohledu `near`: `draw:playground.gd` **6 083 µs/f → 11 µs/f** (zmizelo 99,8 % vlastní 2D kresby šesti hřišť), `Playground.refresh` **59,0 → 58,3 µs/f**, `Playground.step` **48,6 → 45,4 µs/f**. `main_update` klesl **15,63 → 8,03 ms**; `traffic.advance` a `train.process` nejsou pomalejší (jejich ms/s kolísá s počtem snímků, viz §6).
+- Diagnostika `-ScriptDiag` v pohledu `near`: `draw:playground.gd` **6 083 µs/f → 11 µs/f** (zmizelo 99,8 % vlastní 2D kresby šesti hřišť), `Playground.refresh` **59,0 → 58,3 µs/f**, `Playground.step` **48,6 → 45,4 µs/f**. `main_update` klesl **15,63 → 8,03 ms**; `traffic.advance` a `train.process` se na snímek nezpomalily: `near` má 363 → 738 snímků za běh, takže jejich ms/s roste (164,8 → 230,3 a 34,2 → 62,7), ale na snímek je to `traffic.advance` 3,64 → 2,50 ms/f a `train.process` 0,75 → 0,68 ms/f (přepočet z tabulky 4.1, doplnil vedoucí po review). Zbývá, že za sekundu simulace zabere víc CPU, protože se za sekundu stihne víc snímků; to už je započteno v `main_update`. Poznámka: jde o jediný diagnostický běh A a B v S2 (bez ABBA) a o dočasnou kopii `307dfc0` s `Probe.d_begin/d_end`, takže hodnoty obsahují režii sond; 99,8 % je proto horní odhad zmizelé vlastní kresby.
 - Plynulost PC (S2, `near`): P50 **18,62 → 10,78 ms**, P95 **19,91 → 12,63 ms**, `main` **16,32 → 8,66 ms**. Cílený `plots_overview` P50 **20,62 → 11,11 ms**. Na A7 (`near`) P50 **78,14 → 42,48 ms**, P95 **88,27 → 56,09 ms**.
 - Aktivní 2D mapa se nezměnila: `draw:playground.gd` na `map` **5 872 → 6 206 µs/f** (v šumu), `main` **11,22 → 11,89 ms**. Čítače na `map` hlásí `playground drawn > 0, skipped = 0`; na `near`/`cab`/`plots_overview` je to `drawn = 0, skipped > 0`. To je přímý důkaz, že B1A vypíná jen kresbu culled 2D světa ve 3D.
 
@@ -672,8 +672,8 @@ Naměřené hodnoty se pohybují zhruba v rozmezí **81–131 MB**; rozdíly A/B
 
 ### 5.3 Přejezdy (B1C) a odpočet vlaku (B1D)
 
-- B1C: ve 3D čítače `crossing drawn = 0, skipped ≈ 1 000–1 300` na pohled, na 2D mapě `drawn > 0, skipped = 0`. PC rozdíly jsou malé a většinou v šumu (`near` P50 −0,43 ms, `boats_overview` −1,83 ms); A7 S4 `main` `near` **−1,02 ms**, `cab` **−0,84 ms**, P95 se nezhoršil.
-- B1D: ve 3D `train_indicator drawn = 0, skipped ≈ 800–1 060`, na mapě `drawn > 0`. PC `near` P50 −0,93 ms, ale P95 +0,05 ms (šum); A7 S4 `main` `near` **−0,57 ms**, `cab` **−0,85 ms**, P50 −0,74/−0,40 ms, P95 v šumu. Odpočet dál běží: `waiting_seconds > 0`, `waiting_segments = 4`, `activity.ok = true`.
+- B1C: ve 3D čítače `crossing drawn = 0, skipped ≈ 860–1 180` na pohled, na 2D mapě `drawn > 0, skipped = 0`. PC rozdíly jsou malé a většinou v šumu (`near` P50 −0,43 ms, `boats_overview` −1,83 ms); A7 S4 `main` `near` **−1,02 ms**, `cab` **−0,84 ms**, P95 `near` +0,16 ms (v šumu).
+- B1D: ve 3D `train_indicator drawn = 0, skipped ≈ 655–944`, na mapě `drawn > 0`. PC `near` P50 −0,93 ms, P95 −1,76 ms (v šumu); A7 S4 `main` `near` **−0,57 ms**, `cab` **−0,85 ms**, P50 −0,74/−0,40 ms, P95 `near` +0,05 ms a `cab` +0,20 ms (v šumu). Odpočet dál běží: `waiting_seconds > 0`, `waiting_segments = 4`, `activity.ok = true`.
 - Kombinovaně S4 na A7: `near` P50 **68,90 → 54,85 ms**, `cab` **70,42 → 61,28 ms**, `main` **56,55 → 42,49 ms**; `map` beze změny (P50 82,20 → 82,07 ms, v šumu). Kombinovaně S2: `near` P50 **78,22 → 39,99 ms**, `main` **68,99 → 32,83 ms**; `map` **68,13 → 67,94 ms** (v šumu).
 
 
@@ -687,14 +687,14 @@ Naměřené hodnoty se pohybují zhruba v rozmezí **81–131 MB**; rozdíly A/B
 - **PC šum a GPU stall:** dva běhy na rameno, ABBA; P99/max mohou být ovlivněné ~500ms GPU/driver stallem (max 499–535 ms), který leží téměř celý v `render_phase_ms`. P95 je proto rozhodující, P99/max jen doplňkové.
 - **Switch_diag** se měří v samostatném spawnu ze základního snapshotu, bez scénářových objektů; nevypovídá tedy o ceně návratu do 2D se šesti hřišti/loďkami. Naměřená `set_mode` je i tak bez regrese (PC teplý 3D→2D ~10–13 ms, A7 ~11–12 ms; první snímek A7 ~88–109 ms).
 - **Vyřazené PC běhy:** první sada z `9fedc13` se překrývala s cizími `vlacky-tests-*` a byla přesunuta do `runs-contaminated-2026-12-09`; v JSONu jsou jen běhy z `307dfc0` s `pc_idle_before=true` a `contaminated=false`.
-- **Harness na A7:** APK vzniklo z `9fedc13` s dvěma měřicími zásahy (filtr `people_views` ve scénáři a doplnění `gameplay_s1..s4` do `ValidateSet`). Bez nich by redukovaná sada nešla nebo `-Scenario` na Androidu vůbec neodstartoval. Herní `scripts/` beze změny.
+- **Harness na A7:** APK vzniklo z `9fedc13` s dvěma měřicími zásahy (filtr `people_views` ve scénáři a doplnění `gameplay_s1..s4` do `ValidateSet`). Bez nich by redukovaná sada nešla nebo `-Scenario` na Androidu vůbec neodstartoval. Obě úpravy jsou nyní v repozitáři (`b294e7b`). Herní `scripts/` beze změny.
 
 
 ## 7. Otevřená rizika
 
-- **Chyby harnesse v repozitáři:** `tools/experiment-3d-android.ps1` odmítne `-Scenario` kvůli `ValidateSet` (`Profile` se přepíše na `gameplay_sN`, které v seznamu není); scénářový profil ignoruje `-PeopleViews`. Pro opakovatelné A7 měření je potřeba tyto dvě věci opravit v repozitáři, jinak každý další běh potřebuje dočasnou kopii.
+- **Chyby harnesse v repozitáři:** `tools/experiment-3d-android.ps1` odmítne `-Scenario` kvůli `ValidateSet` (`Profile` se přepíše na `gameplay_sN`, které v seznamu není); scénářový profil ignoruje `-PeopleViews`. **Opraveno v `b294e7b`** (`914faa8`, `8136f7d`); potvrzovací běh z opraveného stavu je v [maintenance-vi-b1-a7-confirm.md](maintenance-vi-b1-a7-confirm.md).
 - **Různá SHA:** PC je z `307dfc0`, A7 z `9fedc13` + měřicí patche. Čísla nejsou zaměnitelná; herní `scripts/` jsou shodné, ale reportovací pole a čítače se liší.
-- **Teplota a pozadí tabletu:** všechny běhy 25,5–29,5 °C, ale A7 je pasivní a delší hraní může throttlovat; měřeno na nabíječce, displej zapnutý. Jiné aplikace/Family Link nebyly vypnuté.
+- **Teplota a pozadí tabletu:** všechny běhy 26–29,5 °C, ale A7 je pasivní a delší hraní může throttlovat; měřeno na nabíječce, displej zapnutý. Jiné aplikace/Family Link nebyly vypnuté.
 - **Malé efekty B1C/B1D:** na PC jsou často v šumu; oporu mají v čítačích `skipped` a v A7 (větší absolutní ceny). Nelze z nich dělat závěr o každém jednotlivém snímku.
 - **Kombinace na A7 stále nesplňuje P95 40 ms** u S2/S4 a `stress`; B1A+B1B+B1C+B1D je velký posun, ale není to uzavření limitu. Zbývající cena je hlavně simulace, 3D sync a 2D mapa, ne culled 2D kresba.
 - **PC 2D mapu nelze potvrdit jako zlepšenou:** rozdíly jsou drift; pro potvrzení by bylo potřeba více opakování nebo delší bloky. Současná data stačí jen na „bez regrese“.
