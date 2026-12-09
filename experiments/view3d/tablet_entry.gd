@@ -14,6 +14,9 @@ var busy := false
 var request_people_only := false
 var request_people_views: PackedStringArray = []
 var request_render_scale := 1.0
+var request_include_crowd := false
+var request_script_diag := false
+var request_switch_diag := false
 const REQUEST_PATH := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-request.json"
 
 func _ready() -> void:
@@ -432,6 +435,9 @@ func _maybe_run_request() -> void:
 		PersonLookAssign.reset_variant()
 		return
 	request_people_only = bool(parsed.get("people_only", false))
+	request_include_crowd = bool(parsed.get("include_crowd", false))
+	request_script_diag = bool(parsed.get("script_diag", false))
+	request_switch_diag = bool(parsed.get("switch_diag", false))
 	request_people_views = PackedStringArray()
 	request_render_scale = clampf(float(parsed.get("render_scale", 1.0)), 0.25, 1.0)
 	var views = parsed.get("people_views", [])
@@ -576,6 +582,9 @@ func start(action: String) -> void:
 		comparison.profile_label = action
 		comparison.game_ui = true
 		comparison.people_only = request_people_only
+		comparison.include_crowd = request_include_crowd
+		comparison.script_diag = request_script_diag
+		comparison.switch_diag = request_switch_diag
 		comparison.people_views = request_people_views
 		comparison.render_scale = request_render_scale
 		comparison.measure_seconds = 30.0 if action == "gameplay_hitch" else 18.0

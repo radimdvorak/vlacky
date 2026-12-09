@@ -94,6 +94,11 @@ func run() -> void:
 			comparison.model_lod_cases = true
 			comparison.model_lod_focus = true
 			comparison.game_ui = true
+		if arg == "--gameplay":
+			requested_profiles.append("gameplay")
+			comparison.profile = ""
+			comparison.profile_label = "gameplay"
+			comparison.game_ui = true
 		if arg == "--gameplay-smoke":
 			requested_profiles.append("gameplay_smoke")
 			comparison.profile = ""
@@ -109,6 +114,9 @@ func run() -> void:
 			comparison.game_ui = true
 			comparison.people_only = true
 			comparison.people_diagnostic = true
+		if arg == "--include-crowd": comparison.include_crowd = true
+		if arg == "--script-diag": comparison.script_diag = true
+		if arg == "--switch-diag": comparison.switch_diag = true
 		if arg in ["--gameplay-boat-live", "--gameplay-boat-view", "--gameplay-piers", "--gameplay-boat-streams"]:
 			requested_profiles.append(arg.trim_prefix("--"))
 			comparison.profile = ""
@@ -131,6 +139,7 @@ func run() -> void:
 		if arg.begins_with("--seconds="): comparison.measure_seconds = float(arg.trim_prefix("--seconds="))
 		if arg.begins_with("--fixed-factor="): comparison.fixed_render_factor = float(arg.trim_prefix("--fixed-factor="))
 		if arg == "--uncapped": comparison.uncapped_frames = true
+	if OS.get_environment("BENCH_SCRIPT_DIAG") == "1": comparison.script_diag = true
 	var unique_profiles: Array[String] = []
 	for name in requested_profiles:
 		if name not in unique_profiles: unique_profiles.append(name)

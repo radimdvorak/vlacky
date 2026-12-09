@@ -17,6 +17,12 @@ param(
     # A/B people: measure only the views where people are visible plus the crowd
     # view (parking, depot and fog hide them); the request carries it.
     [switch]$PeopleOnly,
+    # Include crowd and crowd_2d views inside -Profile gameplay.
+    [switch]$IncludeCrowd,
+    # Per-script CPU/draw/queue_redraw diagnostics and viewport CPU/GPU split.
+    [switch]$ScriptDiag,
+    # Dedicated 2D <-> 3D switch latency probe.
+    [switch]$SwitchDiag,
     # A/B display mode, display only: C (reference, every person look 0) or D (production).
     # The removed diagnostic variants are reproducible from revision f460d25. The request JSON carries it.
     [ValidatePattern('^(?i)(C|D|REFERENCE)?$')][string]$CharacterVariant = '',
@@ -24,8 +30,8 @@ param(
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
     # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, O1+O2.
     [ValidatePattern('^$|^(?i)(0|O1|O2|O1\+O2)$')][string]$PerfFixes = '',
-    # People-only subset of views (quick set: crowd).
-    [ValidateSet('map','near','cab','driver','crowd','crowd_2d')][string[]]$PeopleViews = @(),
+    # Subset of views (quick set: crowd).
+    [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d')][string[]]$PeopleViews = @(),
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300
@@ -39,7 +45,7 @@ $Profile = @($Profile | ForEach-Object { $_.ToLowerInvariant() })
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
 if (-not $KeepInstalled) { throw '3D tablet measurements require -KeepInstalled (Family Link policy).' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople is an alias of variant C; do not combine it with variant D.' }
-if ($PeopleViews.Count -and -not $PeopleOnly) { throw '-PeopleViews selects views of -PeopleOnly; add -PeopleOnly.' }
+if ($PeopleViews.Count -and -not ($PeopleOnly -or (@($Profile | Where-Object { $_.StartsWith('gameplay') }).Count -gt 0))) { throw '-PeopleViews selects views of -PeopleOnly or gameplay; add -PeopleOnly or -Profile gameplay.' }
 if ($ReuseInstalled -and -not $Apk) { throw '-ReuseInstalled requires the exact previously installed -Apk.' }
 if ($LongRun -and $FixedStep) { throw "Choose real-time long run or fixed-step diagnostics." }
 if (($FixedStep -or $LongRun) -and @($Profile | Where-Object { $_ -ne 'tablet' }).Count -gt 0) { throw '-FixedStep and -LongRun apply only to -Profile tablet.' }
@@ -163,7 +169,7 @@ function Read-Log {
 }
 function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$RequestId, [bool]$Reference, [bool]$PeopleOnly) {
     $local = Join-Path $directory ('request-' + [guid]::NewGuid().ToString('N') + '.json')
-    $request = @{ id = $RequestId; fixture = $Fixture; action = $Action; reference = $Reference; people_only = $PeopleOnly }
+    $request = @{ id = $RequestId; fixture = $Fixture; action = $Action; reference = $Reference; people_only = $PeopleOnly; include_crowd = [bool]$IncludeCrowd; script_diag = [bool]$ScriptDiag; switch_diag = [bool]$SwitchDiag }
     if ($CharacterVariant) { $request.character_variant = $CharacterVariant }
     if ($PeopleViews.Count) { $request.people_views = @($PeopleViews) }
     if ($RenderScale -lt 1.0) { $request.render_scale = $RenderScale }
@@ -283,13 +289,16 @@ try {
         $prep = @($lines | Where-Object { $_ -match 'BENCH_3D_PREP \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_PREP ', '') | ConvertFrom-Json })
         # Character Art III performance: person buffers, P50 and LOD switches per view.
         $mesh = @($lines | Where-Object { $_ -match 'BENCH_3D_MESH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_MESH ', '') | ConvertFrom-Json })
+        $draws2d = @($lines | Where-Object { $_ -match 'BENCH_2D_DRAWS \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_2D_DRAWS ', '') | ConvertFrom-Json })
+        $queues2d = @($lines | Where-Object { $_ -match 'BENCH_2D_QUEUES \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_2D_QUEUES ', '') | ConvertFrom-Json })
+        $switchDiag = @($lines | Where-Object { $_ -match 'BENCH_3D_SWITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_SWITCH ', '') | ConvertFrom-Json })
         $expectedVariant = if ($CharacterVariant) { if ($CharacterVariant -eq 'REFERENCE') { 'C' } else { $CharacterVariant } } elseif ($ReferencePeople) { 'C' } else { 'D' }
         if ($PeopleOnly -and (-not $mesh.Count -or @($mesh | Where-Object { $_.variant -ne $expectedVariant }).Count)) { throw "The benchmark did not run character variant $expectedVariant`: $directory" }
         if ($PeopleOnly -and @($mesh | Where-Object { [Math]::Abs([double]$_.render_scale - $RenderScale) -gt 0.001 }).Count) { throw "The benchmark did not render at scale $RenderScale`: $directory" }
         $expectedFixes = if ($PerfFixes) { $PerfFixes.ToUpperInvariant() } else { 'O1+O2' }
         # An APK older than the switch reports no perf_fixes; that only matters when -PerfFixes asks for a combination.
         if ($PeopleOnly -and @($mesh | Where-Object { ($PerfFixes -or $null -ne $_.perf_fixes) -and $_.perf_fixes -ne $expectedFixes }).Count) { throw "The benchmark did not run performance fixes $expectedFixes`: $directory" }
-        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; mesh=$mesh; character_variant=$expectedVariant }
+        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; mesh=$mesh; draws_2d=$draws2d; queues_2d=$queues2d; switch_diag=$switchDiag; character_variant=$expectedVariant }
     }
     if ($Play) {
         # Play mode runs under the same cleanup: a failed request must still leave

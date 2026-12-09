@@ -18,11 +18,21 @@ param(
     [switch]$ReferencePeople,
     # A/B people: only the views where people are visible plus the crowd view.
     [switch]$PeopleOnly,
+    # Full gameplay profile (map, parking, depot, near, cab, driver, driver_fog).
+    [switch]$Gameplay,
+    # Include platform crowd & 2D crowd views in -Gameplay.
+    [switch]$IncludeCrowd,
+    # Enable per-script CPU/draw/queue_redraw diagnostics and viewport CPU/GPU split.
+    [switch]$ScriptDiag,
+    # Measure 2D <-> 3D switch latency after the run.
+    [switch]$SwitchDiag,
     # A/B display mode, display only: C (reference, every person look 0) or D (production).
     # The removed diagnostic variants are reproducible from revision f460d25.
     [ValidatePattern('^(?i)(C|D|REFERENCE)?$')][string]$CharacterVariant = '',
-    # People-only subset of views, e.g. crowd (map, near, cab, driver, crowd).
-    [ValidateSet('map','near','cab','driver','crowd','crowd_2d')][string[]]$PeopleViews = @(),
+    # Subset of gameplay/people views (map, parking, depot, near, cab, driver, driver_fog, crowd, crowd_2d).
+    [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d')][string[]]$PeopleViews = @(),
+    # Override measured seconds per view (0 = profile default).
+    [ValidateRange(0,120)][double]$MeasureSeconds = 0,
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
     # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, O1+O2.
@@ -52,8 +62,10 @@ if ($Test -and $WorldFile) { throw 'Regresní test používá vlastní demo; -Wo
 # These run before the project import so an invalid invocation fails fast instead
 # of spending a minute importing a scene that would ignore the flags anyway.
 if ($CpuCost -and -not $Benchmark) { throw '-CpuCost je součástí benchmarku; přidejte -Benchmark (jinak ho scéna ignoruje).' }
-if ($PeopleViews.Count -and -not $PeopleOnly) { throw '-PeopleViews vybírá pohledy z -PeopleOnly; přidejte -PeopleOnly.' }
+if ($PeopleViews.Count -and -not ($PeopleOnly -or $Gameplay)) { throw '-PeopleViews vybírá pohledy z -PeopleOnly nebo -Gameplay; přidejte jeden z nich.' }
 if ($PeopleOnly -and -not $Benchmark) { throw '-PeopleOnly je součástí benchmarku; přidejte -Benchmark.' }
+if ($Gameplay -and -not $Benchmark) { throw '-Gameplay je součástí benchmarku; přidejte -Benchmark.' }
+if ($PeopleOnly -and $Gameplay) { throw 'Vyberte -PeopleOnly nebo -Gameplay.' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople je alias varianty C; nekombinujte ho s variantou D.' }
 if ($CpuCost -and $FixedStep) { throw '-CpuCost měří skutečný čas a nelze ho kombinovat s -FixedStep.' }
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-3d-pc-' + [guid]::NewGuid().ToString('N'))
@@ -92,6 +104,11 @@ if ($PeopleViews.Count) { $userArguments += ('"--people-views={0}"' -f ($PeopleV
 if ($PerfFixes) { $userArguments += ('"--perf-fixes={0}"' -f $PerfFixes) }
 if ($RenderScale -lt 1.0) { $userArguments += ('"--render-scale={0}"' -f $RenderScale.ToString([Globalization.CultureInfo]::InvariantCulture)) }
 if ($PeopleOnly) { $userArguments += "--people-only" }
+if ($Gameplay) { $userArguments += "--gameplay" }
+if ($IncludeCrowd) { $userArguments += "--include-crowd" }
+if ($ScriptDiag) { $userArguments += "--script-diag" }
+if ($SwitchDiag) { $userArguments += "--switch-diag" }
+if ($MeasureSeconds -gt 0) { $userArguments += ('"--seconds={0}"' -f $MeasureSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)) }
 if ($Benchmark) { $userArguments += ('"--report={0}"' -f (Join-Path $directory 'pc-frame-comparison.json')) }
 if ($Capture) { $userArguments += ('"--capture={0}"' -f $directory) }
 if ($userArguments.Count) { $arguments += @('--') + $userArguments }

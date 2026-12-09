@@ -29,6 +29,12 @@ var warmup_seconds := 2.0
 var people_only := false
 ## CPU/GPU split, probe timings and vertex-data census for the people-only A/B.
 var people_diagnostic := false
+## Per-script CPU/draw/queue_redraw diagnostics and viewport CPU/GPU split (separate from smoothness runs).
+var script_diag := false
+## Dedicated 2D <-> 3D switch latency probe (separate from steady-state frame runs).
+var switch_diag := false
+## Include the platform crowd and 2D crowd views inside the full gameplay profile.
+var include_crowd := false
 ## Optional subset of the people-only views (request `people_views`, PC
 ## `--people-views=`), e.g. only "crowd" for the quick mobile variant set.
 var people_views: PackedStringArray = []
@@ -265,6 +271,7 @@ func spawn(snapshot: Dictionary, keep_fixed := false):
 
 func dispose(experiment) -> void:
 	Probe.enabled = false
+	Probe.detail_enabled = false
 	# Shared materials may outlive this experiment: give them their workaround back.
 	for material in _compat_stripped: material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	_compat_stripped.clear()
@@ -281,8 +288,10 @@ func dispose(experiment) -> void:
 ## Runs one comparison; per-view `RenderOptions` isolates LOD and scenery knobs per experiment.
 func run() -> Dictionary:
 	Probe.enabled = false
+	Probe.detail_enabled = false
 	var report = await _run_inner()
 	Probe.enabled = false
+	Probe.detail_enabled = false
 	return report if report is Dictionary else {}
 
 
@@ -666,6 +675,10 @@ func _run_inner() -> Dictionary:
 			# The same platform crowd on the 2D map, close up (only when asked for).
 			if "crowd_2d" in people_views: cases.append(["crowd_2d", 0, "train", "", {"guard": true, "crowd": 12, "zoom": 1.6}])
 			if not people_views.is_empty(): cases = cases.filter(func(entry): return entry[0] in people_views)
+		elif include_crowd or not people_views.is_empty():
+			cases.append(["crowd", 1, "train", "", {"guard": true, "crowd": 12, "eye": true, "eye_height": 0.5, "distance": 3.2}])
+			cases.append(["crowd_2d", 0, "train", "", {"guard": true, "crowd": 12, "zoom": 1.6}])
+			if not people_views.is_empty(): cases = cases.filter(func(entry): return entry[0] in people_views)
 	if hitch_cases:
 		cases = []
 		for variant in ["baseline_1", "opaque_glass", "frozen_lod", "baseline_2"]:
@@ -825,9 +838,10 @@ func _run_inner() -> Dictionary:
 				experiment.view.matte_lighting = config.get("matte_lighting", true)
 				experiment.view.rebuild(world.world_state)
 			RenderingServer.viewport_set_measure_render_time(experiment.viewport_3d.get_viewport_rid(), true)
-		if people_diagnostic:
+		if people_diagnostic or script_diag:
 			RenderingServer.viewport_set_measure_render_time(experiment.viewport_3d.get_viewport_rid(), true)
 			Probe.enabled = true
+			Probe.detail_enabled = script_diag
 			Probe.reset()
 		if case.size() > 4:
 			var environment: Dictionary = case[4]
@@ -1260,7 +1274,7 @@ func _run_inner() -> Dictionary:
 					sample.viewport_cpu_ms = RenderingServer.viewport_get_measured_render_time_cpu(experiment.viewport_3d.get_viewport_rid())
 					sample.viewport_gpu_ms = RenderingServer.viewport_get_measured_render_time_gpu(experiment.viewport_3d.get_viewport_rid())
 					sample.frame_setup_ms = RenderingServer.get_frame_setup_time_cpu()
-				if people_diagnostic:
+				if people_diagnostic or script_diag:
 					var sample: Dictionary = samples[-1]
 					sample.viewport_cpu_ms = RenderingServer.viewport_get_measured_render_time_cpu(experiment.viewport_3d.get_viewport_rid())
 					sample.viewport_gpu_ms = RenderingServer.viewport_get_measured_render_time_gpu(experiment.viewport_3d.get_viewport_rid())
@@ -1282,10 +1296,11 @@ func _run_inner() -> Dictionary:
 						measured_from = now
 						lod_changes_start = experiment.view.model_lod.changes
 						if not live_boat_cases and not stream_boat_cases: world.set_simulation_paused(config.get("paused", false))
-						if config.get("probe", false) or recorder != null or people_diagnostic:
+						if config.get("probe", false) or recorder != null or people_diagnostic or script_diag:
 							Probe.reset()
 							Probe.enabled = true
-						if people_diagnostic:
+							Probe.detail_enabled = script_diag
+						if people_diagnostic or script_diag:
 							_start_draw_census(world)
 							diag_shapes_start = experiment.view.model_lod.shapes_built
 							diag_variants_start = experiment.view.model_lod.variants_built
@@ -1298,10 +1313,11 @@ func _run_inner() -> Dictionary:
 		# in the same process must not inherit an enabled probe or its counters.
 		if not _draw_census_hooks.is_empty(): _finish_draw_census(case[0])
 		var cpu_report := {}
-		if Probe.enabled:
+		if Probe.enabled or Probe.detail_enabled:
 			Probe.enabled = false
+			Probe.detail_enabled = false
 			cpu_report = Probe.snapshot()
-		if (case.size() <= 3 or environment_cases or camera_cases or detail_cases or model_cases or close_tune_cases or christmas_cases or smoke_cases) and not config.get("paused", false) and (car_distance < 1 or train_distance < 1):
+		if (case.size() <= 3 or gameplay_cases or environment_cases or camera_cases or detail_cases or model_cases or close_tune_cases or christmas_cases or smoke_cases) and not config.get("paused", false) and (car_distance < 1 or train_distance < 1):
 			push_error("Benchmark fixture did not exercise moving road and rail traffic: %s cars=%.2f trains=%.2f paused=%s" % [case[0], car_distance, train_distance, world.simulation_paused])
 			await dispose(experiment)
 			return {}
@@ -1318,10 +1334,22 @@ func _run_inner() -> Dictionary:
 		times.sort()
 		var total := 0.0
 		for ms in times: total += ms
+		var hitch_stats := {"over_33": 0, "over_40": 0, "over_50": 0, "over_100": 0}
+		for ms in times:
+			if ms > 33.34: hitch_stats.over_33 += 1
+			if ms > 40.0: hitch_stats.over_40 += 1
+			if ms > 50.0: hitch_stats.over_50 += 1
+			if ms > 100.0: hitch_stats.over_100 += 1
+		var sorted_samples := samples.duplicate()
+		sorted_samples.sort_custom(func(a, b): return a.frame_ms > b.frame_ms)
+		var slowest_frames: Array = []
+		for sample in sorted_samples.slice(0, 5):
+			slowest_frames.append({"frame": sample.frame, "frame_ms": snappedf(sample.frame_ms, 0.01), "main_update_ms": snappedf(sample.main_update_ms, 0.01), "render_phase_ms": snappedf(sample.render_phase_ms, 0.01), "before_step_ms": snappedf(sample.before_step_ms, 0.01), "draw_wait_ms": snappedf(sample.draw_wait_ms, 0.01)})
 		var picture_colors := _picture_colors(experiment.get_viewport())
-		var result := {"picture_colors": picture_colors, "clock": clock, "measured_seconds": total / 1000.0, "warmup_max_ms": warmup_max_ms, "fixture": fixture, "spawn_ms": spawn_ms, "enter_ms": enter_ms, "video_memory_bytes": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED), "car_distance_world": car_distance, "train_distance_world": train_distance, "mode": case[0], "profile": profile_label if profile_label != "" else profile, "viewport_3d": [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y], "msaa": experiment.viewport_3d.msaa_3d, "shadows": experiment.view.sun.shadow_enabled, "shadow_mode": experiment.view.sun.directional_shadow_mode, "shadow_distance": experiment.view.sun.directional_shadow_max_distance, "cars": world._cars.size(), "geometry_build_ms": experiment.view.last_build_ms, "tracks": world.world_state.tracks.size(), "trains": world.world_state.trains.size(), "frames": times.size(), "mean_ms": total / times.size(), "p95_ms": times[ceili(times.size() * 0.95) - 1], "p99_ms": times[ceili(times.size() * 0.99) - 1], "max_ms": times[-1], "draw_calls_mean": draws / times.size(), "primitives_mean": primitives / times.size(), "lod_levels": experiment.view.model_lod.levels, "samples": samples}
-		if people_diagnostic:
+		var result := {"picture_colors": picture_colors, "clock": clock, "measured_seconds": total / 1000.0, "warmup_max_ms": warmup_max_ms, "fixture": fixture, "spawn_ms": spawn_ms, "enter_ms": enter_ms, "video_memory_bytes": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED), "car_distance_world": car_distance, "train_distance_world": train_distance, "mode": case[0], "profile": profile_label if profile_label != "" else profile, "viewport_3d": [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y], "msaa": experiment.viewport_3d.msaa_3d, "shadows": experiment.view.sun.shadow_enabled, "shadow_mode": experiment.view.sun.directional_shadow_mode, "shadow_distance": experiment.view.sun.directional_shadow_max_distance, "cars": world._cars.size(), "geometry_build_ms": experiment.view.last_build_ms, "tracks": world.world_state.tracks.size(), "trains": world.world_state.trains.size(), "frames": times.size(), "mean_ms": total / times.size(), "p50_ms": times[times.size() / 2], "p95_ms": times[ceili(times.size() * 0.95) - 1], "p99_ms": times[ceili(times.size() * 0.99) - 1], "max_ms": times[-1], "hitch_stats": hitch_stats, "slowest_frames": slowest_frames, "draw_calls_mean": draws / times.size(), "primitives_mean": primitives / times.size(), "lod_levels": experiment.view.model_lod.levels, "samples": samples}
+		if people_diagnostic or script_diag:
 			result["diagnostic"] = _people_diagnostic(experiment, samples, diag_shapes_start, diag_variants_start)
+			result["draw_census"] = _draw_census.duplicate()
 		if people_only:
 			# Compact people buffer census and LOD stability for every variant, on PC
 			# and Android alike (one short log line; the samples stay on PC only).
@@ -1558,6 +1586,9 @@ func _run_inner() -> Dictionary:
 		summary.erase("windows")
 		summary.erase("breakdown")
 		summary.erase("cpu")
+		summary.erase("hitch_stats")
+		summary.erase("slowest_frames")
+		summary.erase("draw_census")
 		summary["worst_frame"] = samples.reduce(func(a, b): return a if a.frame_ms > b.frame_ms else b)
 		var max_sim := 0.0
 		var max_sync := 0.0
@@ -1661,7 +1692,7 @@ func _run_inner() -> Dictionary:
 			for field in ["spawn_ms", "enter_ms", "warmup_max_ms", "geometry_build_ms", "mean_main_update_ms", "mean_render_phase_ms", "mean_sync_camera_ms", "max_sync_camera_ms", "season", "weather", "evening", "shadow_mode", "shadow_distance"]: summary.erase(field)
 		# The worst interval travels on its own line, so the summary fits in one
 		# log entry on every device.
-		if people_diagnostic: summary.erase("diagnostic")
+		if people_diagnostic or script_diag: summary.erase("diagnostic")
 		summary.erase("people_mesh")
 		print("BENCH_3D_WORST ", JSON.stringify({"mode": case[0], "profile": summary.profile, "frame": samples.reduce(func(a, b): return a if a.frame_ms > b.frame_ms else b)}))
 		summary.erase("worst_frame")
@@ -1735,7 +1766,25 @@ func _run_inner() -> Dictionary:
 		await dispose(experiment)
 	SmokeVariants.set_current("B")
 	SmokeVariants.all_seasons = false
+	if switch_diag and not results.is_empty():
+		var switch_report := await _run_switch_diag(snapshot)
+		return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "character_variant": PersonLookAssign.variant(), "render_scale": render_scale, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "switch_diag": switch_report, "results": results}
 	return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "character_variant": PersonLookAssign.variant(), "render_scale": render_scale, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+
+
+static func _node_draw_key(item: Node) -> String:
+	var script: Script = item.get_script()
+	if script != null:
+		var file: String = script.resource_path.get_file()
+		if not file.is_empty(): return file
+		var parent := item.get_parent()
+		var parent_script: Script = parent.get_script() if parent != null else null
+		var parent_file: String = parent_script.resource_path.get_file() if parent_script != null else ""
+		return (parent_file + "#inner") if not parent_file.is_empty() else item.get_class()
+	var parent := item.get_parent()
+	var parent_script: Script = parent.get_script() if parent != null else null
+	var parent_file: String = parent_script.resource_path.get_file() if parent_script != null else ""
+	return (parent_file + "#" + item.get_class()) if not parent_file.is_empty() else item.get_class()
 
 
 ## The probe report in several short log lines (Android cuts a line at 1024
@@ -1744,8 +1793,7 @@ func _run_inner() -> Dictionary:
 func _start_draw_census(world: Node) -> void:
 	_draw_census = {}
 	for item in world.find_children("*", "Node2D", true, false):
-		var script: Script = item.get_script()
-		var key: String = script.resource_path.get_file() if script != null else item.get_class()
+		var key := _node_draw_key(item)
 		var hook := func(): _draw_census[key] = _draw_census.get(key, 0) + 1
 		item.draw.connect(hook)
 		_draw_census_hooks.append([item, hook])
@@ -1771,6 +1819,65 @@ func _print_cpu_report(mode_name: String, report: Dictionary, update_total_ms: f
 			group = {}
 			size = 0
 	if not group.is_empty(): print("BENCH_3D_CPU ", JSON.stringify({"mode": mode_name, "kind": "probes", "p": group}))
+	var queues: Dictionary = report.get("redraw_queues", {})
+	if not queues.is_empty():
+		var q_group: Dictionary = {}
+		var q_size := 0
+		for name in queues:
+			q_group[name] = queues[name]
+			q_size += name.length() + 14
+			if q_size > 600:
+				print("BENCH_2D_QUEUES ", JSON.stringify({"mode": mode_name, "q": q_group}))
+				q_group = {}
+				q_size = 0
+		if not q_group.is_empty(): print("BENCH_2D_QUEUES ", JSON.stringify({"mode": mode_name, "q": q_group}))
+
+
+func _run_switch_diag(snapshot: Dictionary) -> Dictionary:
+	Probe.enabled = false
+	Probe.detail_enabled = false
+	var experiment = await spawn(snapshot)
+	if experiment == null: return {}
+	var world = experiment.world
+	world.set_simulation_paused(false)
+	for _i in 30: await get_tree().process_frame
+	var warm_to_3d: Array = []
+	var warm_to_2d: Array = []
+	for _cycle in 3:
+		for _i in 20: await get_tree().process_frame
+		var t0 := Time.get_ticks_usec()
+		experiment.set_mode(1)
+		var t1 := Time.get_ticks_usec()
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var t2 := Time.get_ticks_usec()
+		warm_to_3d.append({"set_mode_ms": snappedf((t1 - t0) / 1000.0, 0.01), "first_frame_ms": snappedf((t2 - t0) / 1000.0, 0.01)})
+		var deadline := Time.get_ticks_usec() + 1500000
+		while Time.get_ticks_usec() < deadline: await get_tree().process_frame
+		var culled := get_tree().get_node_count_in_group("cargo_culled_figures")
+		var s0 := Time.get_ticks_usec()
+		experiment.set_mode(0)
+		var s1 := Time.get_ticks_usec()
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var s2 := Time.get_ticks_usec()
+		warm_to_2d.append({"set_mode_ms": snappedf((s1 - s0) / 1000.0, 0.01), "first_frame_ms": snappedf((s2 - s0) / 1000.0, 0.01), "culled_figures": culled})
+	for _i in 10: await get_tree().process_frame
+	experiment.view.scenery._chunk_cache.clear()
+	experiment.view.ground_shadows.clear_cache()
+	experiment.view._built_signature.clear()
+	experiment.view._geometry_dirty = true
+	var c0 := Time.get_ticks_usec()
+	experiment.set_mode(1)
+	var c1 := Time.get_ticks_usec()
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var c2 := Time.get_ticks_usec()
+	var cold_to_3d := {"set_mode_ms": snappedf((c1 - c0) / 1000.0, 0.01), "first_frame_ms": snappedf((c2 - c0) / 1000.0, 0.01), "build_ms": snappedf(experiment.view.last_build_ms, 0.01)}
+	await dispose(experiment)
+	var out := {"warm_2d_to_3d": warm_to_3d, "warm_3d_to_2d": warm_to_2d, "cold_2d_to_3d": cold_to_3d}
+	print("BENCH_3D_SWITCH ", JSON.stringify(out))
+	return out
 
 
 func _guard_windows(samples: Array, mode_name: String, seconds: float) -> Array:
