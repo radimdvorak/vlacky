@@ -1,5 +1,13 @@
 extends RefCounted
 ## Gate geometry in the crossing's local frame: the railway runs along X.
+## Benchmark A/B and test counters for the 2D crossing drawing (B1C). Static state
+## lives in this RefCounted script: static vars on the Node scripts kept their
+## script graph alive at exit in the headless view suite.
+static var skip_culled_draws := true
+static var skipped_draws := 0       # RailFeature kind == "crossing"
+static var drawn := 0
+static var rail_skipped_draws := 0  # RailCrossings diamonds and buffer stops
+static var rail_drawn := 0
 const Track := preload("res://scripts/track.gd")
 const WIDTH := 62.0
 

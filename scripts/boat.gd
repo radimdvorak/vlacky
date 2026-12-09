@@ -12,6 +12,9 @@ const Pier := preload("res://scripts/pier.gd")
 
 const MODE_WAIT := "wait"
 const MODE_SAIL := "sail"
+## Boats whose 2D drawing was skipped while the window culled the 2D world (3D);
+## the view calls `redraw_after_cull` on them when the map is shown again.
+const CULLED_DRAWS := "boat_culled_draws"
 ## Calm cruising speed in map units per second; one hull length takes about two
 ## seconds.
 const MAX_SPEED := 34.0
@@ -168,6 +171,10 @@ func _ready() -> void:
 	_update_map_layer()
 	_pick_seed()
 
+## One up-to-date redraw of a boat whose drawing was skipped in 3D.
+func redraw_after_cull() -> void:
+	remove_from_group(CULLED_DRAWS)
+	queue_redraw()
 
 func _update_map_layer() -> void:
 	# Stream water is drawn first at -3, then the boat, then the roads and footpaths.
@@ -2056,6 +2063,13 @@ static func _vec(value, fallback: Vector2) -> Vector2:
 
 
 func _draw() -> void:
+	# In 3D the boat keeps sailing (the 3D view reads its pose and wake) but the
+	# window culls its 2D hull: skip the drawing until the map is shown again.
+	if Art.skip_culled_draws and get_viewport().canvas_cull_mask & visibility_layer == 0:
+		Art.skipped_draws += 1
+		add_to_group(CULLED_DRAWS)
+		return
+	Art.drawn += 1
 	var winter: bool = world != null and world._season == "winter"
 	Art.draw_hull(self, winter)
 	if not held:

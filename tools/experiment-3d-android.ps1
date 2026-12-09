@@ -28,8 +28,8 @@ param(
     [ValidatePattern('^(?i)(C|D|REFERENCE)?$')][string]$CharacterVariant = '',
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
-    # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, O1+O2.
-    [ValidatePattern('^$|^(?i)(0|O1|O2|O1\+O2)$')][string]$PerfFixes = '',
+    # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, B1A, B1B, B1C, B1D, or a combination.
+    [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D))*)$')][string]$PerfFixes = '',
     # Subset of views (quick set: crowd).
     [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d')][string[]]$PeopleViews = @(),
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
@@ -307,7 +307,7 @@ try {
         $expectedVariant = if ($CharacterVariant) { if ($CharacterVariant -eq 'REFERENCE') { 'C' } else { $CharacterVariant } } elseif ($ReferencePeople) { 'C' } else { 'D' }
         if ($PeopleOnly -and (-not $mesh.Count -or @($mesh | Where-Object { $_.variant -ne $expectedVariant }).Count)) { throw "The benchmark did not run character variant $expectedVariant`: $directory" }
         if ($PeopleOnly -and @($mesh | Where-Object { [Math]::Abs([double]$_.render_scale - $RenderScale) -gt 0.001 }).Count) { throw "The benchmark did not render at scale $RenderScale`: $directory" }
-        $expectedFixes = if ($PerfFixes) { $PerfFixes.ToUpperInvariant() } else { 'O1+O2' }
+        $expectedFixes = if ($PerfFixes) { $PerfFixes.ToUpperInvariant() } else { 'O1+O2+B1A+B1B+B1C+B1D' }
         # An APK older than the switch reports no perf_fixes; that only matters when -PerfFixes asks for a combination.
         if ($PeopleOnly -and @($mesh | Where-Object { ($PerfFixes -or $null -ne $_.perf_fixes) -and $_.perf_fixes -ne $expectedFixes }).Count) { throw "The benchmark did not run performance fixes $expectedFixes`: $directory" }
         $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; mesh=$mesh; draws_2d=$draws2d; queues_2d=$queues2d; switch_diag=$switchReports; activity=$activity; character_variant=$expectedVariant }
