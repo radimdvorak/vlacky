@@ -330,9 +330,7 @@ func _run_inner() -> Dictionary:
 	var gameplay_stats := {}
 	if gameplay_cases and not stream_boat_cases:
 		gameplay_stats = preload("res://experiments/view3d/gameplay_fixture.gd").populate(pilot.world)
-		if profile_label == "post3d_diag":
-		cases = []
-	elif rocks_cases: gameplay_stats.merge(preload("res://experiments/view3d/rock_fixture.gd").populate(pilot.world))
+		if rocks_cases: gameplay_stats.merge(preload("res://experiments/view3d/rock_fixture.gd").populate(pilot.world))
 		if christmas_cases: gameplay_stats.merge(preload("res://experiments/view3d/christmas_fixture.gd").populate(pilot.world))
 		if smoke_cases: gameplay_stats.merge(_occupy_all_houses(pilot.world))
 		snapshot = Store.capture(pilot.world)
