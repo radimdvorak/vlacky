@@ -1,6 +1,6 @@
 # Maintenance VI – oddělení 2D a 3D vykreslování
 
-Stav: **VI-A (audit) a VI-B1 (hřiště, loďky, přejezdy, odpočet vlaku) schváleny uživatelem a sloučeny do `main` jedním squash commitem** (2026-12-09, `git log --grep "Maintenance VI"`; základ `174523c`, vydání 0.32.0). VI-B2 až VI-E nezahájeno; do VI-E patří chybějící finální ABBA na Galaxy Tab A7 (příkazy v [maintenance-vi-b1-final-a7.md](maintenance-vi-b1-final-a7.md), `-FrameGuard off` i produkční guard) a měření Moto G73 (telefon byl připojen, na pokyn neměřen). Verze, tagy ani vydávací pipeline se nezměnily; benchmarkové a diagnostické přepínače jsou jen v `experiments/`, `tests/` a `tools/` (vyloučeno z exportu) a produkční výchozí hodnoty jsou „vše zapnuto“.
+Stav: **VI-A (audit) a VI-B1 (hřiště, loďky, přejezdy, odpočet vlaku) schváleny uživatelem a sloučeny do `main` jedním squash commitem** (2026-12-09, `git log --grep "Maintenance VI"`; základ `174523c`, vydání 0.32.0). **VI-B2 hotovo na větvi `maintenance/vi-b2-rendering-optimization` (kap. 11), čeká na schválení a sloučení**; VI-C až VI-E nezahájeno; do VI-E patří chybějící finální ABBA na Galaxy Tab A7 (příkazy v [maintenance-vi-b1-final-a7.md](maintenance-vi-b1-final-a7.md), `-FrameGuard off` i produkční guard) a měření Moto G73 (telefon byl připojen, na pokyn neměřen). Verze, tagy ani vydávací pipeline se nezměnily; benchmarkové a diagnostické přepínače jsou jen v `experiments/`, `tests/` a `tools/` (vyloučeno z exportu) a produkční výchozí hodnoty jsou „vše zapnuto“.
 
 VI-B1 = čtyři samostatné optimalizace ve vzoru O1 (hřiště, loďky, přejezdy, odpočet čekajícího vlaku); výsledky v kap. 10, podrobně [work/maintenance-vi-b1-results.md](maintenance-vi-b1-results.md).
 
@@ -119,3 +119,27 @@ Co z ceny zmizelo: u hřišť 99,8 % vlastní kresby (horní odhad, diagnostika 
 - Fixture bez lamp, zahrad, hřišť, loděk, Vánoc; Android CLI neumí `-Post3dDiag`; PC má vypnuté malované a hybridní stíny.
 - Smoke varianta B v `comparison.gd` se přepíná na `baseline` (řádek 851); tabulky bez B podhodnocují `Smoke._covered`.
 - Nesouvisející: kolize `$switchDiag` v `tools/experiment-3d-android.ps1` (opravena v harnessu, závažnost nízká); `project.godot` má `config/version="0.22.1"` při vydání 0.32.0 (ověřit, zda verzi nastavuje až pipeline; závažnost nízká, mimo VI); PC špičky ~500 ms v `render_phase` při prvním pohledu (GPU/driver notebooku, dříve známé).
+
+## 11. VI-B2: kouř, krajina, atlas
+
+Podrobně: [kouř](maintenance-vi-b2-smoke.md), [krajina a atlas](maintenance-vi-b2-landscape-atlas.md), [mobil G73](maintenance-vi-b2-mobile.md); JSON [kouř PC](benchmarks/maintenance-vi-b2-smoke-pc-2026-12-09.json), [krajina PC](benchmarks/maintenance-vi-b2-b-pc-2026-12-09.json), [G73](benchmarks/maintenance-vi-b2-mobile-g73-2026-12-09.json). Základ `3946a08` (VI-A + VI-B1). Měřeno na PC (RTX 4060, 1280×720) a Moto G73; **Galaxy Tab A7 nebyl připojen, neměřeno**.
+
+| Kandidát | Výsledek | Důkaz |
+|---|---|---|
+| **B2-A kouř (E3)** | **Neimplementováno do produkce, rozhodnutí předáno uživateli.** Benchmark-only přepínače `K1DRAW` (B), `K1UPD` (C), `K1REBUILD` (D) zůstávají vypnuté | Příčina potvrzena: 2D `Smoke` v 3D stojí ~0,63 ms/f (`_process` 0,46, z toho `_covered` 0,28; `_draw` 0,17) při 12 obydlených domcích + 5 jedoucích lokomotivách (PC diagnostika, horní odhad). PC A/B/C/D P50/P95 v rozptylu. G73 `near`: P95 A 29,57 → C 29,09 → D 28,68 ms, `main` −0,3 ms (oba běhy C/D pod oběma běhy A); B (jen kresba) beze změny, `cab` v rozptylu. Zisk jde z vynechání `_process`, ne z kresby |
+| **B2-B krajina (E4)** | **Přijato (`B2B`), samostatný commit `014cf4a`**: `Landscape._prepare_pending`, `Landscape._draw`, `TerrainChunk._draw` a railside se ve 3D pozastaví, doběh po návratu do 2D v původním rozpočtu | Příčina: příprava 2D dlaždic po načtení/stavění/Undo/změně sezóny běžela i ve 3D (`is_visible_in_tree()` je ve 3D `true`), 3D `Landscape` nečte (`WorldState.Geometry`). Dočasná práce, ne trvalá; na A7 (VI-A) přetekla z warmupu do okna (0,40–1,71 ms/f). PC: studený restore ve 3D 744 buněk / 185 kreseb → 0, změna sezóny ve 3D atlas + railside → 0. **Přínos na plynulost nezměřen** (PC S4 a G73 S4 v rozptylu, warmup fronty vyprázdní); A7 neověřeno |
+| **B2-C VehicleAtlas / RoadCar** | **Zamítnuto, kód beze změny** | Atlas ve 3D dělá zbytečné `UPDATE_ONCE` (3× cache-miss, 0,039 ms/f PC; A7 0,24–0,26 ms/f z VI-A), ale PC ABBA S4 je hluboko v šumu (0,6–12,3 ms rozpětí běhů) a řešení by přidalo složitost |
+
+**Cena přesunu do návratu:** s `B2B` je první snímek po návratu do 2D delší, pokud byla fronta při odchodu rozpracovaná nebo se ve 3D změnil svět (PC: studený restore 21,2 → 44,1 ms, sezóna 20,8 → 37,0, Undo 12,3 → 24,4; doběh 8–29 snímků po řezech 1,5 + 2,0 ms). V klidném přepnutí s prázdnou frontou se neprojeví (`set_mode` 3–4 ms). To je částečně přesun práce, ne její odstranění; důvod, proč je přínos B2B potřeba ověřit na A7 před vydáním.
+
+**Produkční konfigurace G73 (frame guard zapnutý):** `tablet` standardní pohledy P95 ≤ 30,9 ms (`stress`) a ≤ 29,2 (`regular`); `gameplay` `cab` 37,2–38,4 ms nad limitem 33,3 i s guardem; 2D pany (`2d_pan` 40,6–48,6, `overview_pan` 33,8–34,4) nad limitem. Nejde o regrese VI-B2.
+
+**Oprava harnesse:** `comparison.gd` dříve u konfigurovaných případů přepínal kouř na baseline, takže S1–S4 a VI-A tabulky měřily bez produkční varianty B; nově zůstává B a `method_revision` je `shared-view-controller-v6` (starší JSON nejsou 1:1 srovnatelné ve výšce ~0,3 ms/f kouře).
+
+**Společný pomocník (rozhodnutí vedoucího):** stále nezavádět. B2B používá skupinu `landscape_culled_draws` a čítače v `RefCounted` (`Railside`), kouř (kdyby se zapnul) další skupinu; kopie vzoru O1 zůstávají lokální a jednoduché. Odloženo na VI-D.
+
+**Review (Claude Sonnet 5.5, jiná rodina než implementace DeepSeek/Gemini):** doporučeno sloučit, bez blokující chyby. Nálezy zapracované: tvrzení „žádný zásek“ opraveno (viz cena přesunu), `method_revision` zvýšeno. Ponecháno vědomě: ~80 řádků vypnutého kódu kouře (statické přepínače, `_preheat_cloud`, `_rebuild_after_cull`, čítače) v `scripts/smoke.gd` do rozhodnutí uživatele; nit BOM v `tools/experiment-3d-android.ps1` a `set_mode` 2,95 vs 2,87 ms v kap. smoke 5.5 neopraveno.
+
+**Rozhodnutí pro uživatele (kouř):** (1) nezapínat, kód K1* před sloučením odstranit; (2) zapnout jen **C** (nejjednodušší, ~15 řádků v `Smoke._process` + skupina; po dlouhém pobytu ve 3D by se po návratu na pár sekund objevil starý zmrazený kouř, kdyby se pool nevyčistil); (3) zapnout **D** (C + vyčištění a předehřátí stojících lokomotiv a komínů; +0,5–1,3 ms při návratu na PC, vizuálně dobré po dlouhém pobytu). Vizuální srovnání REF/A/C/D (šest časů po návratu, skutečný Godot): `%TEMP%lacky-vi-b2-smoke\smoke-contact-sheet.png`. Moje doporučení: nezapínat C/D bez potvrzení na A7; ušetřené ≤ 1 ms na G73 jsou na hraně rozptylu a nejde o plynulost P95.
+
+**Neověřeno / otevřené:** A7 (B2B i kouř), cena D na G73 (`switch_diag` s D se neměřil), µs rozpad funkcí na G73, `Full`/determinismus na PC ověřen (viz níže), druhý nezávislý review kódu po změně, ruční vizuální posouzení (uživatel).

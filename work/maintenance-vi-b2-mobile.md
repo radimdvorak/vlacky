@@ -137,7 +137,7 @@ Rozptyl mezi běhy téhož ramene je u P50 0,5–1,5 ms (např. `map` A 52,32–
 | A (`B2B` on) | `parking` 0/276, `driver_fog` 0/613 přeskočených průchodů; ostatní pohledy 0/0 (fronta prázdná už na začátku okna) |
 | B (`B2B` off) | `near` 3/0, `cab` 21/0, `driver` 23/0, `crowd` 7/0, `driver_fog` 28/0, `plots_overview` 9/0; `crowd_2d` 186/0 (2D), `boats_overview` 0–4/0 |
 
-`B2B` mechanicky funguje: ve 3D se příprava přeskočí (stovky průchodů) a ve 2D běží. **V měřeném okně se ale práce s `B2B` off téměř neprojeví**, protože warmup (2 s) běží už v cílovém režimu a frontu stihne vyprázdnit; v okně zbyde 3–28 průchodů (každý max. 1,5 ms, tj. řádově jednotky až desítky ms na celé 8s okno). S `B2B` on fronta zůstává zmrazená a v okně se jen počítá `skipped`; do 2D se doběhne po návratu (stejné rozpočty, bez jednorázového záseku).
+`B2B` mechanicky funguje: ve 3D se příprava přeskočí (stovky průchodů) a ve 2D běží. **V měřeném okně se ale práce s `B2B` off téměř neprojeví**, protože warmup (2 s) běží už v cílovém režimu a frontu stihne vyprázdnit; v okně zbyde 3–28 průchodů (každý max. 1,5 ms, tj. řádově jednotky až desítky ms na celé 8s okno). S `B2B` on fronta zůstává zmrazená a v okně se jen počítá `skipped`; do 2D se doběhne po návratu (stejné rozpočty); první snímek po návratu může být po rozpracované frontě delší (PC: ~+13 až +23 ms, viz landscape-atlas.md 2.2), což tento harness na G73 neměřil.
 
 Totéž potvrzuje týž svět S5 bez `B2B` (A-B2B): near P50 25,21 vs A 24,91, P95 29,57 vs 29,57, main 20,82 vs 20,76; v okně jen `cab` 13–21 průchodů. **Přetečení přípravy z warmupu do měřeného okna, které VI-B2-B vidělo na A7 (0,40–1,71 ms/f), se na G73 nereprodukuje.**
 
