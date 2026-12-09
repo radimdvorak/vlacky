@@ -142,6 +142,15 @@ var hlod_distance := 55.0
 var hitch_world_cases := false
 var hitch_seconds := 60.0
 var hitch_scenarios: Array = ["wide_static", "zoom_slow", "zoom_fast", "pan_orbit"]
+## E5: the normal live gameplay measurement of the generated `stress` fixture (no supplied
+## world), with the recorder and the per-system probe split. Views `near` and `cab`.
+var hitch_gameplay_cases := false
+var hitch_gameplay_views: Array = ["near", "cab"]
+## A7's P95 is 41-52 ms, so 45 ms marks the slow frames there; a PC dry run uses 25 ms.
+var hitch_threshold := 45.0 if OS.get_name() == "Android" else 25.0
+var hitch_minor_threshold := 45.0 if OS.get_name() == "Android" else 25.0
+## PC writes the hitch JSON into the run's temp directory; empty keeps `user://`.
+var hitch_output_dir := ""
 ## The large-world benchmark with every tree always drawn (no far thinning), to compare with it.
 var plain_groves := false
 ## The large-world benchmark with the merged far canopy on the distant groves.
@@ -306,7 +315,7 @@ func run() -> Dictionary:
 
 
 func _run_inner() -> Dictionary:
-	var gameplay_cases := profile_label.begins_with("gameplay") or post3d_diag
+	var gameplay_cases := profile_label.begins_with("gameplay") or post3d_diag or hitch_gameplay_cases
 	var boat_cases := profile_label == "gameplay_boats"
 	var hitch_cases := profile_label == "gameplay_hitch"
 	var rocks_cases := profile_label == "gameplay_rocks"
@@ -691,6 +700,11 @@ func _run_inner() -> Dictionary:
 			cases.append(["crowd", 1, "train", "", {"guard": true, "crowd": 12, "eye": true, "eye_height": 0.5, "distance": 3.2}])
 			cases.append(["crowd_2d", 0, "train", "", {"guard": true, "crowd": 12, "zoom": 1.6}])
 			if not people_views.is_empty(): cases = cases.filter(func(entry): return entry[0] in people_views)
+		if hitch_gameplay_cases:
+			# E5 keeps the ordinary gameplay world and traffic, but only the two views
+			# the plan asks for, each over the requested window.
+			cases = cases.filter(func(entry): return entry[0] in hitch_gameplay_views)
+			for entry in cases: entry[4]["seconds"] = hitch_seconds
 	if scenario_cases:
 		# The full stress view set, so every scenario is measured in 2D, in the 3D
 		# overview, the cab, the driver's seat, the crowd and in fog. Two extra
@@ -1217,9 +1231,14 @@ func _run_inner() -> Dictionary:
 		var lod_changes_case: int = experiment.view.model_lod.changes
 		var recorder: HitchRecorder = null
 		var drive_params := {}
-		if hitch_world_cases:
-			if not config.get("recorder_off", false): recorder = HitchRecorder.new()
-			drive_params = {"wide_distance": config.wide_distance, "close_distance": config.close_distance, "close_focus": config.close_focus, "close_focus3": Experiment.View.point(config.close_focus)}
+		if hitch_world_cases or hitch_gameplay_cases:
+			if not config.get("recorder_off", false):
+				recorder = HitchRecorder.new()
+				recorder.threshold = hitch_threshold
+				recorder.minor_threshold = hitch_minor_threshold
+				# E5 uses the flat slow-frame list; the event windows stay for the older profile.
+				recorder.record_events = not hitch_gameplay_cases
+			drive_params = {"wide_distance": config.wide_distance, "close_distance": config.close_distance, "close_focus": config.close_focus, "close_focus3": Experiment.View.point(config.close_focus)} if hitch_world_cases else {}
 		var previous := Time.get_ticks_usec()
 		var started := previous
 		var measured_from := 0
@@ -1319,7 +1338,9 @@ func _run_inner() -> Dictionary:
 						sample.boat_lod = int(model.get_meta("lod")) if model != null else -1
 				if recorder != null:
 					var shown: Dictionary = samples[-1]
-					recorder.record((now - measured_from) / 1000000.0, shown.frame_ms, shown.main_update_ms, shown.render_phase_ms, shown.before_step_ms, experiment.view.model_lod.changes, experiment.view.geometry_builds, experiment.controller.frame_guard.level, experiment.viewport_3d.size.x, experiment._focus, experiment._distance, experiment.controller._yaw)
+					var traffic_delta_ms := 0.0
+					if world._traffic != null: traffic_delta_ms = world._traffic.get_process_delta_time() * 1000.0
+					recorder.record((now - measured_from) / 1000000.0, shown.frame_ms, shown.main_update_ms, shown.render_phase_ms, shown.before_step_ms, experiment.view.model_lod.changes, experiment.view.geometry_builds, experiment.controller.frame_guard.level, experiment.viewport_3d.size.x, experiment._focus, experiment._distance, experiment.controller._yaw, traffic_delta_ms)
 				if hitch_cases:
 					var sample: Dictionary = samples[-1]
 					sample.lod_changes = experiment.view.model_lod.changes - previous_lod_changes
@@ -1389,7 +1410,7 @@ func _run_inner() -> Dictionary:
 							diag_shapes_start = experiment.view.model_lod.shapes_built
 							diag_variants_start = experiment.view.model_lod.variants_built
 						if recorder != null:
-							recorder.start(experiment.view.model_lod.changes, experiment.view.geometry_builds)
+							recorder.start(experiment.view.model_lod.changes, experiment.view.geometry_builds, experiment.controller.frame_guard.level)
 			previous = now
 			previous_lod_changes = experiment.view.model_lod.changes
 			i += 1
@@ -1819,7 +1840,7 @@ func _run_inner() -> Dictionary:
 			push_error("3D summary exceeds the Android log transport limit")
 			await dispose(experiment)
 			return {}
-		if hitch_world_cases:
+		if hitch_world_cases or hitch_gameplay_cases:
 			Probe.enabled = false
 			var report: Dictionary = recorder.result() if recorder != null else {}
 			if recorder == null:
@@ -1827,13 +1848,26 @@ func _run_inner() -> Dictionary:
 				bare.sort()
 				report = {"summary": {"frames": bare.size(), "mean_ms": snappedf(summary.mean_ms, 0.01), "p95_ms": snappedf(summary.p95_ms, 0.01), "max_ms": snappedf(summary.max_ms, 0.01)}}
 			report.scenario = case[0]
+			report.profile = profile_label if profile_label != "" else profile
+			report.hitch_threshold_ms = hitch_threshold
+			report.hitch_minor_threshold_ms = hitch_minor_threshold
+			report.hitch_views = hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios
 			report.viewport_3d = [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y]
 			report.guard_level = experiment.controller.frame_guard.level
+			report.guard = "off" if frame_guard_disabled else "on"
 			report.car_distance_world = car_distance
-			var out_path := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/hitch-%s.json" % case[0] if OS.get_name() == "Android" else "user://hitch-%s.json" % case[0]
+			report.train_distance_world = train_distance
+			var out_path: String
+			if OS.get_name() == "Android":
+				out_path = "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/hitch-%s.json" % case[0]
+			elif not hitch_output_dir.is_empty():
+				DirAccess.make_dir_recursive_absolute(hitch_output_dir)
+				out_path = hitch_output_dir.path_join("hitch-%s.json" % case[0])
+			else:
+				out_path = "user://hitch-%s.json" % case[0]
 			var out_file := FileAccess.open(out_path, FileAccess.WRITE)
 			if out_file != null: out_file.store_string(JSON.stringify(report))
-			print("BENCH_HITCH_SUMMARY ", JSON.stringify({"scenario": case[0], "summary": report.summary, "events": report.get("events", []).size(), "viewport_3d": report.viewport_3d, "guard": report.guard_level, "car_distance": snappedf(car_distance, 1.0), "saved": out_file != null}))
+			print("BENCH_HITCH_SUMMARY ", JSON.stringify({"scenario": case[0], "threshold": hitch_threshold, "summary": report.summary, "events": report.get("events", []).size(), "slow": report.get("slow", []).size(), "viewport_3d": report.viewport_3d, "guard": report.guard_level, "car_distance": snappedf(car_distance, 1.0), "train_distance": snappedf(train_distance, 1.0), "saved": out_file != null}))
 		print("BENCH_3D ", JSON.stringify(summary))
 		if scenario_cases:
 			# Additive JSON only: the log summary must stay under the Android limit.
@@ -1894,7 +1928,7 @@ func _run_inner() -> Dictionary:
 		extra_report["switch_diag"] = await _run_switch_diag(snapshot, scenario if scenario_cases else "")
 	if post3d_diag:
 		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
-	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "hitch": {"gameplay": hitch_gameplay_cases, "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios} if hitch_gameplay_cases or hitch_world_cases else {}, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 	if not extra_report.is_empty(): out.merge(extra_report)
 	return out
 

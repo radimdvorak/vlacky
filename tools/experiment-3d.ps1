@@ -48,7 +48,13 @@ param(
     # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, B1A, B1B, B1C, B1D, or a combination.
     [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D))*)$')][string]$PerfFixes = '',
     # Diagnostic frame-guard switch for A/B: on = production, off = fixed 3D resolution.
-    [ValidateSet('on','off')][string]$FrameGuard = 'on'
+    [ValidateSet('on','off')][string]$FrameGuard = 'on',
+    # E5: live gameplay stress world with the hitch recorder (near and cab).
+    [switch]$HitchGameplay,
+    [ValidateRange(1,1000)][double]$HitchThreshold = 0,
+    [ValidateRange(1,1000)][double]$HitchMinorThreshold = 0,
+    [ValidateRange(1,600)][double]$HitchSeconds = 0,
+    [ValidateSet('near','cab','both')][string]$HitchViews = 'both'
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
@@ -85,6 +91,10 @@ if (@($Gameplay,$GameplayGarden,$GameplayPlayground,$GameplayBoatStreams | Where
 if ($Scenario -and ($Gameplay -or $GameplayGarden -or $GameplayPlayground -or $GameplayBoatStreams -or $PeopleOnly)) { throw 'Scénář se kombinuje jen s -Benchmark a -Fixture, ne s jiným profilem.' }
 if ($Scenario -and -not $Benchmark) { throw '-Scenario je součástí benchmarku; přidejte -Benchmark.' }
 if ($Scenario -and $Fixture -eq 'demo') { throw 'Scénáře vyžadují -Fixture regular nebo stress.' }
+if ($HitchGameplay -and -not $Benchmark) { throw '-HitchGameplay je součástí benchmarku; přidejte -Benchmark.' }
+if ($HitchGameplay -and ($Gameplay -or $PeopleOnly -or $Scenario -or $GameplayGarden -or $GameplayPlayground -or $GameplayBoatStreams)) { throw 'Vyberte pouze jeden profil.' }
+if ($HitchGameplay -and $Fixture -eq 'demo') { throw 'hitch_gameplay vyžaduje -Fixture regular nebo stress.' }
+if (-not $HitchGameplay -and ($HitchThreshold -gt 0 -or $HitchMinorThreshold -gt 0 -or $HitchSeconds -gt 0 -or $HitchViews -ne 'both')) { throw 'Hitch parametry platí jen s -HitchGameplay.' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople je alias varianty C; nekombinujte ho s variantou D.' }
 if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 if ($CpuCost -and $FixedStep) { throw '-CpuCost měří skutečný čas a nelze ho kombinovat s -FixedStep.' }
@@ -127,6 +137,14 @@ $userArguments += ('"--frame-guard={0}"' -f $FrameGuard)
 if ($PeopleOnly) { $userArguments += "--people-only" }
 if ($Gameplay) { $userArguments += "--gameplay" }
 if ($Scenario) { $userArguments += ('"--scenario={0}"' -f $Scenario) }
+if ($HitchGameplay) {
+    $userArguments += '--hitch-gameplay'
+    if ($HitchThreshold -gt 0) { $userArguments += ('"--hitch-threshold={0}"' -f $HitchThreshold.ToString([Globalization.CultureInfo]::InvariantCulture)) }
+    if ($HitchMinorThreshold -gt 0) { $userArguments += ('"--hitch-minor-threshold={0}"' -f $HitchMinorThreshold.ToString([Globalization.CultureInfo]::InvariantCulture)) }
+    if ($HitchSeconds -gt 0) { $userArguments += ('"--hitch-seconds={0}"' -f $HitchSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)) }
+    if ($HitchViews -ne 'both') { $userArguments += ('"--hitch-views={0}"' -f $HitchViews) }
+    $userArguments += ('"--hitch-dir={0}"' -f $directory)
+}
 if ($GameplayGarden) { $userArguments += "--gameplay-garden" }
 if ($GameplayPlayground) { $userArguments += "--gameplay-playground" }
 if ($GameplayBoatStreams) { $userArguments += "--gameplay-boat-streams" }
