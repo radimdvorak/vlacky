@@ -1,6 +1,6 @@
 # Maintenance VI – oddělení 2D a 3D vykreslování
 
-Stav: **VI-A (audit) a VI-B1 (hřiště, loďky, přejezdy, odpočet vlaku) schváleny uživatelem a sloučeny do `main` jedním squash commitem** (2026-12-09, `git log --grep "Maintenance VI"`; základ `174523c`, vydání 0.32.0). **VI-B2 je dokončená diagnostická etapa bez přijatých optimalizací produkčního vykreslování (kap. 11); produkční kód je shodný se stavem po VI-B1 (`3946a08`)**, větev `maintenance/vi-b2-rendering-optimization` čeká na schválení sloučení (jen harness a dokumentace). Zbývá E5 ([návrh](maintenance-vi-e5-plan.md)); VI-C podmíněná, VI-D (společný pomocník) nezavádět, VI-E; do VI-E patří chybějící finální ABBA na Galaxy Tab A7 (příkazy v [maintenance-vi-b1-final-a7.md](maintenance-vi-b1-final-a7.md), `-FrameGuard off` i produkční guard) a měření Moto G73 (telefon byl připojen, na pokyn neměřen). Verze, tagy ani vydávací pipeline se nezměnily; benchmarkové a diagnostické přepínače jsou jen v `experiments/`, `tests/` a `tools/` (vyloučeno z exportu) a produkční výchozí hodnoty jsou „vše zapnuto“.
+Stav: **VI-A (audit) a VI-B1 (hřiště, loďky, přejezdy, odpočet vlaku) schváleny uživatelem a sloučeny do `main` jedním squash commitem** (2026-12-09, `git log --grep "Maintenance VI"`; základ `174523c`, vydání 0.32.0). **VI-B2 je dokončená diagnostická etapa bez přijatých optimalizací produkčního vykreslování (kap. 11); produkční kód je shodný se stavem po VI-B1 (`3946a08`)**, větev `maintenance/vi-b2-rendering-optimization` čeká na schválení sloučení (jen harness a dokumentace). **E5 uzavřena** (kap. 12) a **VI-C uzavřena bez produkční změny** (kap. 13); obě jsou na větvi `maintenance/vi-c-rendering-audit` (E5 je do ní sloučená z `maintenance/vi-e5-hitch-diagnostics`), čekají na schválení. **VI-D uzavřena bez změny architektury.** Zbývá zjednodušená VI-E (kap. 14); do VI-E patří chybějící finální ABBA na Galaxy Tab A7 (příkazy v [maintenance-vi-b1-final-a7.md](maintenance-vi-b1-final-a7.md), `-FrameGuard off` i produkční guard) a měření Moto G73 (telefon byl připojen, na pokyn neměřen). Verze, tagy ani vydávací pipeline se nezměnily; benchmarkové a diagnostické přepínače jsou jen v `experiments/`, `tests/` a `tools/` (vyloučeno z exportu) a produkční výchozí hodnoty jsou „vše zapnuto“.
 
 VI-B1 = čtyři samostatné optimalizace ve vzoru O1 (hřiště, loďky, přejezdy, odpočet čekajícího vlaku); výsledky v kap. 10, podrobně [work/maintenance-vi-b1-results.md](maintenance-vi-b1-results.md).
 
@@ -139,3 +139,49 @@ Podrobně (výsledky zachovány, dokumenty mají nahoře poznámku o zamítnutí
 **Review a testy:** první review (Claude Sonnet 5.5, jiná rodina než implementace) doporučilo slučit původní stav a zachytilo nepřesnost o prodloužení prvního snímku (opraveno v dokumentaci). Po uzavření: Full na finální revizi a review výsledného diffu viz závěrečný report; mobilní benchmarky a vizuální porovnání se neopakovaly.
 
 **Co zůstává otevřené:** E5 ([návrh](maintenance-vi-e5-plan.md)) – atribuce nejpomalejších snímků na A7 (P50 32–36 ms vs P95 41–52 ms); VI-C jen podmíněně (fixtury s lampami, `-Post3dDiag` na Androidu); optimalizace aktivní 2D kresby hřišť; `traffic.advance`; `view.sync`; závěrečná mobilní ABBA ve VI-E (bez B2-B).
+
+## 12. E5: atribuce pomalých snímků na A7
+
+Podrobně: [výsledky](maintenance-vi-e5-results.md), [návrh](maintenance-vi-e5-plan.md); JSON [PC M0](benchmarks/maintenance-vi-e5-m0-pc-2026-12-09.json), [A7](benchmarks/maintenance-vi-e5-a7-2026-12-09.json). Harness jen v `experiments/` a `tools/` (profil `hitch_gameplay`, nové sloupce `HitchRecorder`, režim `-HitchNoProbes`, `tools/hitch-summary.ps1`); `scripts/` beze změny. Provedeno: M0 (PC), M1 (A7 SM-T500, `stress`, `near` a `cab`, 1×60 s, `-FrameGuard off`, 24–26 °C) a cílený kontrolní běh M1 bez sond. M2, M3 a opakování se nespouštěly.
+
+| Zjištění | Jistota | Čísla |
+|---|---|---|
+| Sondy samy pomalé snímky výrazně nafukují; sondový P95 není plynulost | vysoká | PC: +2,43 ms `main_update`, +7,35 ms P95. A7 P95 se sondami 51,7 / 51,0 ms, **bez sond 42,9 / 42,9 ms** (`near` / `cab`); snímky > 50 ms 88/85 → 44/13 |
+| Velká část pomalých snímků jsou **následky**: po snímku > 50 ms přejde doprava na 2 podkroky (`SLOW_FRAME_STEP` 1/20 s), `traffic.advance` se zdvojí a další snímek zůstane nad 50 ms | vysoká (mechanismus), střední (podíl) | se sondami 82 % / 67 % pomalých snímků následných, řetězy až 79 / 83 snímků; bez sond řetěz 37 (`near`, úvodní sekundy) a max. 5 (`cab`, ≥45 ms; 4 při >50 ms). Podkroky bez sond odvozené ze skutečné `traffic_delta_ms` (vzorec sedí 100 % na 261 pomalých snímcích s čítačem) |
+| Úvodní transient po vstupu do 3D | střední | bez sond P95 0–5 s 61,5 / 55,0 ms, 5–10 s 59,0 / 42,8; **po 10 s P95 41,1 / 42,3 ms** a snímky ≥ 45 ms jen 0,4 / 0,5 %. Harness má jen 2 s zahřívání, takže P95 z dřívějších měření obsahuje část transientu |
+| Ustálený stav nemá diskrétní záseky; mezera P50–P95 je plochý posun celé zátěže | střední | primární pomalé snímky bez sond převážně H5 (11/14, 20/23), render/čekání H4 3 + 3; jeden 105ms render/wait outlier (sondový běh) |
+| Periodická operace, alokace nebo přestavby struktur nejsou příčinou | vysoká | H2 i H3 nulové v obou režimech; slabý shluk ~0,26 s v `cab` (ModelLOD) pod prahem; `builds` a počty objektů beze skoků |
+| `controller.camera` / `model_lod` v `cab` | nízká | jen ze sondového běhu, 45–48ms snímky těsně nad prahem |
+
+**Doporučení:** samostatná etapa „odstranění záseků“ nemá smysl, protože v ustáleném stavu diskrétní záseky nejsou. Na A7 `stress` 3D zbývá po 10 s P95 41–42 ms při limitu 40, tedy problém celkové zátěže snímku (`traffic.advance` medián ~10,5 ms se sondami, `view.sync`), který patří do už vedených samostatných úkolů (optimalizace `traffic.advance` a `view.sync`). Malý, levně ověřitelný kandidát pro takovou etapu (jen se samostatným schválením, mění simulaci): hystereze přechodu dopravy na 2 podkroky, aby jeden pomalý snímek nespouštěl řetěz; zisk by byl hlavně v úvodním transientu a po ojedinělých špičkách. Metodicky: měření plynulosti na A7 vyhodnocovat i bez prvních 10 s, nebo prodloužit zahřívání (změna harnesse, ne produkce). VI-C (3D ve 2D) E5 nepodporuje; zůstává podmíněná.
+
+**VI-D uzavřena bez změny architektury:** ve VI-B2 ani E5 nevznikla další kopie vzoru O1; šest lokálních kopií z VI-B1 zůstává.
+
+**Neověřeno:** opakování čistého běhu (jeden běh na pohled), M2 s produkčním guardem, M3 2D mapa, Moto G73, přesný podíl GPU na render/wait snímcích. Review: harness je jen diagnostický (`experiments/`, `tools/`), produkční kód beze změny; samostatné review se nedělalo, sada `view` prošla (2 079 kontrol).
+
+**Uzavření E5 (schváleno uživatelem):** další diagnostika (M2, M3, opakování) se neprovádí. **Ustálený výkon A7 v 3D `stress` omezuje převážně celková zátěž snímku, ne jednotlivé záseky.** Optimalizace `traffic.advance`, `view.sync` a hystereze podkroků dopravy zůstávají samostatnými budoucími úkoly. Harness po nezávislém review (Claude Sonnet: přijmout po opravě; opraveno v `b688312`: pád Android skriptu pod StrictMode, prahy starých `hitch_world*`, výpočet řetězů, skutečná delta v režimu bez sond, klíč `hitch` jen u recorderu; Android cesta ověřena na A7 `5fe936f`). Pro dlouhodobou srovnatelnost zůstává výchozí metodika beze změny; nový volitelný parametr `-SteadyFromSeconds N` (PC i Android) přidá do souhrnu případu `steady` = P50/P95/P99/průměr/`main_update` ze snímků od N s; vyžaduje okno delší než N + 10 s (`-MeasureSeconds`).
+
+## 13. VI-C: práce neaktivního 3D rendereru ve 2D – uzavřeno bez změny
+
+Podrobně: [výsledky](maintenance-vi-c-results.md), JSON [benchmarks/maintenance-vi-c-2d-after-3d-2026-12-09.json](benchmarks/maintenance-vi-c-2d-after-3d-2026-12-09.json). S4 večer (6/6 lamp svítí; opravena chybějící večerní nastavení v `_run_switch_diag`), PC 2 běhy, A7 1 cílený běh (`-SwitchDiag`; Android CLI `-Post3dDiag` neumí). `scripts/` beze změny.
+
+| Kandidát | PC | A7 | Závěr |
+|---|---:|---:|---|
+| `LampLighting._process` (ve 2D po 3D) | 0,005 ms/f | 0,019 ms/f | zanedbatelné |
+| `StaticLampLight._process` | 0,0004 ms/f | 0,0012 ms/f | zanedbatelné |
+| `FigureMove._process` | neběží | neběží | – |
+| 2D mapa před 3D → po návratu (P50) | 21,8 → 22,8 ms | 69,1 → 63,4 ms | v šumu |
+| Doběh stínových masek po večerním přepnutí ve 3D a návratu | PC je má vypnuté | 1 snímek, 135,6 ms (celkem 152,8 ms) | jednorázová večerní příprava; pozastavení VI-A vyloučilo kvůli návratu do 3D |
+| Reset světa po 3D | 3D strom ~1 000 uzlů jako cache, video 133 MB | 149 MB | záměrná cache pro rychlý návrat do 3D (teplý 2D→3D 7,9 ms PC / 24 ms A7); počty objektů po resetu nerostou (PC 7 384 → 7 359), únik nepozorován |
+
+Jistota: vysoká pro zanedbatelnost zbytkové práce (přímé časování + census uzlů), střední pro zobecnění (jeden A7 běh). Návrh optimalizace se nepředkládá: jediný měřitelný náklad (135 ms jednorázově u masek po večerním přepnutí ve 3D) by šel ušetřit jen za cenu starých masek nebo pomalejšího vstupu do 3D.
+
+## 14. VI-E: zjednodušené závěrečné ověření (plán)
+
+Cíl: potvrdit, že Maintenance VI (VI-B1 je jediná produkční změna) na zařízeních nezhoršila nic a zlepšila světy s hřišti a loďkami. Bez nové diagnostiky a bez B2-B.
+
+1. **Revize:** A = `174523c` (0.32.0), B = aktuální `main` po sloučení VI-B2/E5/VI-C (produkčně = VI-B1). Jedno APK na rameno, `cz.vlacky.hra.benchmark`, `-KeepInstalled`, `-Device`.
+2. **Galaxy Tab A7:** ABBA (A B B A), `stress` + `S2` (hřiště) + `S3` (loďky), pohledy `map`, `near`, `cab`; `-FrameGuard off` pro kauzální srovnání; jednou produkční guard pro kontrolu. `-MeasureSeconds 30 -SteadyFromSeconds 10`, aby šlo uvést P95 celé okno i ustálené. Limit P95 ≤ 40 ms.
+3. **Moto G73:** jen A/B (A B), `stress` a `S2`, pohledy `map`, `near`; limit P95 ≤ 33,3 ms.
+4. **PC:** Full + jeden `stress` běh produkce (regrese).
+5. **Výstup:** jedna tabulka P50/P95 (celé okno a ustálené), `main_update`, ujeté vzdálenosti; závěr „bez regrese / zlepšení“. Odhad: ~1 h A7, ~20 min G73.

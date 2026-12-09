@@ -1,0 +1,1055 @@
+{
+    "schema":  1,
+    "date":  "2026-12-09",
+    "base_commit":  "78c263ac36cbab1adfb73adeddd24a90785ca178",
+    "branch":  "maintenance/vi-c-rendering-audit",
+    "source":  "PC benchmark reports and one A7 log reduced to measured fields; logs stay in temp",
+    "corrections":  "Map main_update_ms in these 2026-12-09 results was captured before the _pre_draw_usec fix and excludes _process; use mean/P50/P95 and direct process costs. 2026-12-10 smoke runs verified the fixed split and did not replace VI-C numbers. A7 BENCH_2D_VS_3D_* lines were extracted manually from the log.",
+    "harness":  {
+                    "method_revision":  "shared-view-controller-v6",
+                    "s4_evening_fix":  "experiments/view3d/comparison.gd _run_switch_diag sets evening for S4",
+                    "pre_3d_baseline":  "Experiment.skip_initial_3d; spawn(..., start_in_2d=true) only for S4 in _run_switch_diag",
+                    "candidate_measurement":  "direct _process timing in benchmark code; no scripts/ probe",
+                    "scripts_diff":  "empty"
+                },
+    "commands":  {
+                     "pc_s4_switch":  "tools/experiment-3d.ps1 -Benchmark -Fixture stress -Scenario S4 -SwitchDiag -Uncapped -TimeoutSeconds 300",
+                     "pc_post3d":  "tools/experiment-3d.ps1 -Benchmark -Fixture stress -Post3dDiag -Uncapped -TimeoutSeconds 300",
+                     "a7_s4_switch":  "tools/experiment-3d-android.ps1 -Device R9TR30LB53J -KeepInstalled -Fixture stress -Scenario S4 -SwitchDiag -TimeoutSeconds 600"
+                 },
+    "pc":  {
+               "s4_switch":  {
+                                 "device":  "NVIDIA GeForce RTX 4060 Laptop GPU",
+                                 "renderer":  "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+                                 "viewport":  [
+                                                  1280.0,
+                                                  720.0
+                                              ],
+                                 "fixture":  "stress",
+                                 "profile":  "gameplay_s4",
+                                 "perf_fixes":  "O1+O2+B1A+B1B+B1C+B1D",
+                                 "frame_guard":  "on",
+                                 "cases":  [
+                                               {
+                                                   "mode":  "map",
+                                                   "frames":  312,
+                                                   "p50_ms":  25.313,
+                                                   "p95_ms":  28.306,
+                                                   "mean_ms":  25.6455,
+                                                   "main_update_ms":  21.0206378205128
+                                               },
+                                               {
+                                                   "mode":  "parking",
+                                                   "frames":  459,
+                                                   "p50_ms":  19.178,
+                                                   "p95_ms":  21.96,
+                                                   "mean_ms":  17.4520697167756,
+                                                   "main_update_ms":  14.7502854030501
+                                               },
+                                               {
+                                                   "mode":  "depot",
+                                                   "frames":  421,
+                                                   "p50_ms":  20.566,
+                                                   "p95_ms":  23.886,
+                                                   "mean_ms":  19.0158669833729,
+                                                   "main_update_ms":  15.7936104513064
+                                               },
+                                               {
+                                                   "mode":  "near",
+                                                   "frames":  457,
+                                                   "p50_ms":  19.177,
+                                                   "p95_ms":  22.098,
+                                                   "mean_ms":  17.5093479212254,
+                                                   "main_update_ms":  14.4807964989059
+                                               },
+                                               {
+                                                   "mode":  "cab",
+                                                   "frames":  459,
+                                                   "p50_ms":  19.228,
+                                                   "p95_ms":  22.346,
+                                                   "mean_ms":  17.4417668845316,
+                                                   "main_update_ms":  14.3303420479303
+                                               },
+                                               {
+                                                   "mode":  "driver",
+                                                   "frames":  420,
+                                                   "p50_ms":  20.182,
+                                                   "p95_ms":  23.119,
+                                                   "mean_ms":  19.0698785714286,
+                                                   "main_update_ms":  15.918469047619
+                                               },
+                                               {
+                                                   "mode":  "crowd",
+                                                   "frames":  415,
+                                                   "p50_ms":  20.241,
+                                                   "p95_ms":  27.164,
+                                                   "mean_ms":  19.2935807228916,
+                                                   "main_update_ms":  15.9608048192771
+                                               },
+                                               {
+                                                   "mode":  "crowd_2d",
+                                                   "frames":  339,
+                                                   "p50_ms":  23.46,
+                                                   "p95_ms":  27.351,
+                                                   "mean_ms":  23.602994100295,
+                                                   "main_update_ms":  20.9492861356932
+                                               },
+                                               {
+                                                   "mode":  "driver_fog",
+                                                   "frames":  1323,
+                                                   "p50_ms":  13.656,
+                                                   "p95_ms":  21.874,
+                                                   "mean_ms":  15.1219795918367,
+                                                   "main_update_ms":  12.4244633408919
+                                               },
+                                               {
+                                                   "mode":  "plots_overview",
+                                                   "frames":  422,
+                                                   "p50_ms":  19.6,
+                                                   "p95_ms":  23.422,
+                                                   "mean_ms":  18.9599573459716,
+                                                   "main_update_ms":  16.0595473933649
+                                               },
+                                               {
+                                                   "mode":  "boats_overview",
+                                                   "frames":  441,
+                                                   "p50_ms":  19.546,
+                                                   "p95_ms":  22.808,
+                                                   "mean_ms":  18.1518548752834,
+                                                   "main_update_ms":  14.9841337868481
+                                               }
+                                           ],
+                                 "switch_diag":  {
+                                                     "cold_2d_to_3d":  {
+                                                                           "build_ms":  446.39,
+                                                                           "first_frame_ms":  518.48,
+                                                                           "set_mode_ms":  452.57
+                                                                       },
+                                                     "two_d_after_3d":  {
+                                                                            "census":  {
+                                                                                           "after_build":  {
+                                                                                                               "figure_move_processing":  false,
+                                                                                                               "ground_shadow_nodes":  0,
+                                                                                                               "ground_shadow_pending":  false,
+                                                                                                               "lamp_entries":  6,
+                                                                                                               "lamp_lights_3d":  0,
+                                                                                                               "lamp_lit":  true,
+                                                                                                               "lamp_processing":  true,
+                                                                                                               "process_nodes":  {
+                                                                                                                                     "lamp_lighting.gd":  1,
+                                                                                                                                     "static_lamp_light.gd":  1
+                                                                                                                                 },
+                                                                                                               "static_lamp_processing":  true,
+                                                                                                               "static_root_children":  376,
+                                                                                                               "view_nodes":  842
+                                                                                                           },
+                                                                                           "after_reset":  {
+                                                                                                               "figure_move_processing":  false,
+                                                                                                               "ground_shadow_nodes":  0,
+                                                                                                               "ground_shadow_pending":  false,
+                                                                                                               "lamp_entries":  6,
+                                                                                                               "lamp_lights_3d":  0,
+                                                                                                               "lamp_lit":  false,
+                                                                                                               "lamp_processing":  true,
+                                                                                                               "process_nodes":  {
+                                                                                                                                     "lamp_lighting.gd":  1,
+                                                                                                                                     "static_lamp_light.gd":  1
+                                                                                                                                 },
+                                                                                                               "static_lamp_processing":  true,
+                                                                                                               "static_root_children":  376,
+                                                                                                               "view_nodes":  1028
+                                                                                                           },
+                                                                                           "after_return":  {
+                                                                                                                "figure_move_processing":  false,
+                                                                                                                "ground_shadow_nodes":  0,
+                                                                                                                "ground_shadow_pending":  false,
+                                                                                                                "lamp_entries":  6,
+                                                                                                                "lamp_lights_3d":  0,
+                                                                                                                "lamp_lit":  true,
+                                                                                                                "lamp_processing":  true,
+                                                                                                                "process_nodes":  {
+                                                                                                                                      "lamp_lighting.gd":  1,
+                                                                                                                                      "static_lamp_light.gd":  1
+                                                                                                                                  },
+                                                                                                                "static_lamp_processing":  true,
+                                                                                                                "static_root_children":  376,
+                                                                                                                "view_nodes":  1008
+                                                                                                            },
+                                                                                           "before_3d":  {
+                                                                                                             "figure_move_processing":  false,
+                                                                                                             "ground_shadow_nodes":  0,
+                                                                                                             "ground_shadow_pending":  false,
+                                                                                                             "lamp_entries":  0,
+                                                                                                             "lamp_lights_3d":  -1,
+                                                                                                             "lamp_lit":  false,
+                                                                                                             "lamp_processing":  false,
+                                                                                                             "process_nodes":  {
+
+                                                                                                                               },
+                                                                                                             "static_lamp_processing":  false,
+                                                                                                             "static_root_children":  0,
+                                                                                                             "view_nodes":  9
+                                                                                                         }
+                                                                                       },
+                                                                            "ground_shadows_tail_2d":  {
+                                                                                                           "frames_until_done":  0,
+                                                                                                           "hybrid_shadows":  false,
+                                                                                                           "max_frame_ms":  0.0,
+                                                                                                           "painted_shadows":  false,
+                                                                                                           "pending_after_wait":  false,
+                                                                                                           "pending_on_exit":  false,
+                                                                                                           "probes":  {
+
+                                                                                                                      },
+                                                                                                           "set_mode_ms":  4.25,
+                                                                                                           "wall_ms_until_done":  4.26
+                                                                                                       },
+                                                                            "lamps":  {
+                                                                                          "after_build":  {
+                                                                                                              "count":  6,
+                                                                                                              "entries_3d":  6,
+                                                                                                              "evening":  true,
+                                                                                                              "lights_3d":  0,
+                                                                                                              "lit_2d":  6,
+                                                                                                              "lit_3d":  true,
+                                                                                                              "processing":  true
+                                                                                                          },
+                                                                                          "after_return":  {
+                                                                                                               "count":  6,
+                                                                                                               "entries_3d":  6,
+                                                                                                               "evening":  true,
+                                                                                                               "lights_3d":  0,
+                                                                                                               "lit_2d":  6,
+                                                                                                               "lit_3d":  true,
+                                                                                                               "processing":  true
+                                                                                                           },
+                                                                                          "before_3d":  {
+                                                                                                            "count":  6,
+                                                                                                            "entries_3d":  0,
+                                                                                                            "evening":  true,
+                                                                                                            "lights_3d":  -1,
+                                                                                                            "lit_2d":  6,
+                                                                                                            "lit_3d":  false,
+                                                                                                            "processing":  false
+                                                                                                        }
+                                                                                      },
+                                                                            "map_after_3d":  {
+                                                                                                 "frames":  129,
+                                                                                                 "main_update_ms":  0.26,
+                                                                                                 "max_ms":  44.27,
+                                                                                                 "mean_ms":  23.4,
+                                                                                                 "p50_ms":  22.82,
+                                                                                                 "p95_ms":  26.52,
+                                                                                                 "render_phase_ms":  23.14
+                                                                                             },
+                                                                            "map_before_3d":  {
+                                                                                                  "frames":  90,
+                                                                                                  "main_update_ms":  0.34,
+                                                                                                  "max_ms":  44.51,
+                                                                                                  "mean_ms":  22.39,
+                                                                                                  "p50_ms":  21.78,
+                                                                                                  "p95_ms":  25.04,
+                                                                                                  "render_phase_ms":  22.05
+                                                                                              },
+                                                                            "map_built_before_entry":  {
+                                                                                                           "frames":  90,
+                                                                                                           "main_update_ms":  0.28,
+                                                                                                           "max_ms":  40.08,
+                                                                                                           "mean_ms":  22.41,
+                                                                                                           "p50_ms":  22.11,
+                                                                                                           "p95_ms":  24.18,
+                                                                                                           "render_phase_ms":  22.12
+                                                                                                       },
+                                                                            "map_candidates_off":  {
+                                                                                                       "frames":  92,
+                                                                                                       "main_update_ms":  0.08,
+                                                                                                       "max_ms":  24.75,
+                                                                                                       "mean_ms":  21.75,
+                                                                                                       "p50_ms":  21.62,
+                                                                                                       "p95_ms":  23.24,
+                                                                                                       "render_phase_ms":  21.67
+                                                                                                   },
+                                                                            "map_candidates_on":  {
+                                                                                                      "frames":  92,
+                                                                                                      "main_update_ms":  0.08,
+                                                                                                      "max_ms":  38.38,
+                                                                                                      "mean_ms":  21.97,
+                                                                                                      "p50_ms":  21.6,
+                                                                                                      "p95_ms":  23.94,
+                                                                                                      "render_phase_ms":  21.89
+                                                                                                  },
+                                                                            "memory":  {
+                                                                                           "after_build":  {
+                                                                                                               "controller_exists":  true,
+                                                                                                               "figure_move_processing":  false,
+                                                                                                               "ground_shadow_nodes":  0,
+                                                                                                               "lamp_entries":  6,
+                                                                                                               "lamp_lights_3d":  0,
+                                                                                                               "lamp_processing":  true,
+                                                                                                               "memory_static_max_mb":  255.99,
+                                                                                                               "memory_static_mb":  112.67,
+                                                                                                               "objects":  6120,
+                                                                                                               "static_lamp_processing":  true,
+                                                                                                               "static_root_children":  376,
+                                                                                                               "video_mb":  113.28,
+                                                                                                               "view_nodes":  842,
+                                                                                                               "viewport_update":  0
+                                                                                                           },
+                                                                                           "after_reset":  {
+                                                                                                               "controller_exists":  true,
+                                                                                                               "figure_move_processing":  false,
+                                                                                                               "ground_shadow_nodes":  0,
+                                                                                                               "lamp_entries":  6,
+                                                                                                               "lamp_lights_3d":  0,
+                                                                                                               "lamp_processing":  true,
+                                                                                                               "memory_static_max_mb":  255.99,
+                                                                                                               "memory_static_mb":  114.09,
+                                                                                                               "objects":  7359,
+                                                                                                               "static_lamp_processing":  true,
+                                                                                                               "static_root_children":  376,
+                                                                                                               "video_mb":  133.14,
+                                                                                                               "view_nodes":  1028,
+                                                                                                               "viewport_update":  0
+                                                                                                           },
+                                                                                           "after_return":  {
+                                                                                                                "controller_exists":  true,
+                                                                                                                "figure_move_processing":  false,
+                                                                                                                "ground_shadow_nodes":  0,
+                                                                                                                "lamp_entries":  6,
+                                                                                                                "lamp_lights_3d":  0,
+                                                                                                                "lamp_processing":  true,
+                                                                                                                "memory_static_max_mb":  255.99,
+                                                                                                                "memory_static_mb":  116.95,
+                                                                                                                "objects":  7384,
+                                                                                                                "static_lamp_processing":  true,
+                                                                                                                "static_root_children":  376,
+                                                                                                                "video_mb":  130.23,
+                                                                                                                "view_nodes":  1008,
+                                                                                                                "viewport_update":  0
+                                                                                                            },
+                                                                                           "before_3d":  {
+                                                                                                             "controller_exists":  true,
+                                                                                                             "figure_move_processing":  false,
+                                                                                                             "ground_shadow_nodes":  0,
+                                                                                                             "lamp_entries":  0,
+                                                                                                             "lamp_lights_3d":  -1,
+                                                                                                             "lamp_processing":  false,
+                                                                                                             "memory_static_max_mb":  255.99,
+                                                                                                             "memory_static_mb":  96.25,
+                                                                                                             "objects":  4062,
+                                                                                                             "static_lamp_processing":  false,
+                                                                                                             "static_root_children":  0,
+                                                                                                             "video_mb":  88.12,
+                                                                                                             "view_nodes":  9,
+                                                                                                             "viewport_update":  0
+                                                                                                         },
+                                                                                           "before_reset":  {
+                                                                                                                "controller_exists":  true,
+                                                                                                                "figure_move_processing":  false,
+                                                                                                                "ground_shadow_nodes":  0,
+                                                                                                                "lamp_entries":  6,
+                                                                                                                "lamp_lights_3d":  0,
+                                                                                                                "lamp_processing":  true,
+                                                                                                                "memory_static_max_mb":  255.99,
+                                                                                                                "memory_static_mb":  117.93,
+                                                                                                                "objects":  7436,
+                                                                                                                "static_lamp_processing":  true,
+                                                                                                                "static_root_children":  376,
+                                                                                                                "video_mb":  134.54,
+                                                                                                                "view_nodes":  1028,
+                                                                                                                "viewport_update":  0
+                                                                                                            }
+                                                                                       },
+                                                                            "process_costs":  {
+                                                                                                  "amortized_60_ms":  0.005,
+                                                                                                  "amortized_60_us":  4.97,
+                                                                                                  "available":  true,
+                                                                                                  "figure_us":  0.49,
+                                                                                                  "lamp_entries":  6,
+                                                                                                  "lamp_selection_us":  8.05,
+                                                                                                  "lamp_steady_us":  3.52,
+                                                                                                  "static_us":  0.42
+                                                                                              }
+                                                                        },
+                                                     "warm_2d_to_3d":  [
+                                                                           {
+                                                                               "first_frame_ms":  289.68,
+                                                                               "set_mode_ms":  37.24
+                                                                           },
+                                                                           {
+                                                                               "first_frame_ms":  44.71,
+                                                                               "set_mode_ms":  7.95
+                                                                           },
+                                                                           {
+                                                                               "first_frame_ms":  42.69,
+                                                                               "set_mode_ms":  7.86
+                                                                           }
+                                                                       ],
+                                                     "warm_3d_to_2d":  [
+                                                                           {
+                                                                               "culled_figures":  79,
+                                                                               "first_frame_ms":  80.95,
+                                                                               "set_mode_ms":  4.02,
+                                                                               "smoke_live_after":  5,
+                                                                               "smoke_live_before":  5
+                                                                           },
+                                                                           {
+                                                                               "culled_figures":  6,
+                                                                               "first_frame_ms":  54.89,
+                                                                               "set_mode_ms":  3.66,
+                                                                               "smoke_live_after":  5,
+                                                                               "smoke_live_before":  5
+                                                                           },
+                                                                           {
+                                                                               "culled_figures":  4,
+                                                                               "first_frame_ms":  57.61,
+                                                                               "set_mode_ms":  3.96,
+                                                                               "smoke_live_after":  4,
+                                                                               "smoke_live_before":  4
+                                                                           }
+                                                                       ]
+                                                 }
+                             },
+               "post3d":  {
+                              "device":  "NVIDIA GeForce RTX 4060 Laptop GPU",
+                              "renderer":  "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+                              "viewport":  [
+                                               1280.0,
+                                               720.0
+                                           ],
+                              "fixture":  "stress",
+                              "transition_2d_to_3d_cold":  {
+                                                               "build_ms":  688.52,
+                                                               "first_frame_ms":  236.76,
+                                                               "probes":  {
+                                                                              "controller.model_lod":  {
+                                                                                                           "calls":  1,
+                                                                                                           "exclusive_ms":  1.227,
+                                                                                                           "exclusive_us":  1227,
+                                                                                                           "inclusive_ms":  1.227,
+                                                                                                           "inclusive_us":  1227,
+                                                                                                           "longest_ms":  1.227,
+                                                                                                           "longest_us":  1227
+                                                                                                       },
+                                                                              "controller.snow":  {
+                                                                                                      "calls":  1,
+                                                                                                      "exclusive_ms":  0.004,
+                                                                                                      "exclusive_us":  4,
+                                                                                                      "inclusive_ms":  0.004,
+                                                                                                      "inclusive_us":  4,
+                                                                                                      "longest_ms":  0.004,
+                                                                                                      "longest_us":  4
+                                                                                                  },
+                                                                              "state.read_payloads":  {
+                                                                                                          "calls":  1,
+                                                                                                          "exclusive_ms":  0.651,
+                                                                                                          "exclusive_us":  651,
+                                                                                                          "inclusive_ms":  0.651,
+                                                                                                          "inclusive_us":  651,
+                                                                                                          "longest_ms":  0.651,
+                                                                                                          "longest_us":  651
+                                                                                                      },
+                                                                              "state.read_switches":  {
+                                                                                                          "calls":  1,
+                                                                                                          "exclusive_ms":  0.046,
+                                                                                                          "exclusive_us":  46,
+                                                                                                          "inclusive_ms":  0.046,
+                                                                                                          "inclusive_us":  46,
+                                                                                                          "longest_ms":  0.046,
+                                                                                                          "longest_us":  46
+                                                                                                      },
+                                                                              "state.read_vehicles":  {
+                                                                                                          "calls":  1,
+                                                                                                          "exclusive_ms":  0.525,
+                                                                                                          "exclusive_us":  525,
+                                                                                                          "inclusive_ms":  0.525,
+                                                                                                          "inclusive_us":  525,
+                                                                                                          "longest_ms":  0.525,
+                                                                                                          "longest_us":  525
+                                                                                                      }
+                                                                          },
+                                                               "set_mode_ms":  7.2
+                                                           },
+                              "transition_3d_to_2d":  {
+                                                          "first_frame_ms":  59.19,
+                                                          "probes":  {
+                                                                         "state.read_payloads":  {
+                                                                                                     "calls":  1,
+                                                                                                     "exclusive_ms":  0.648,
+                                                                                                     "exclusive_us":  648,
+                                                                                                     "inclusive_ms":  0.648,
+                                                                                                     "inclusive_us":  648,
+                                                                                                     "longest_ms":  0.648,
+                                                                                                     "longest_us":  648
+                                                                                                 },
+                                                                         "state.read_vehicles":  {
+                                                                                                     "calls":  1,
+                                                                                                     "exclusive_ms":  0.466,
+                                                                                                     "exclusive_us":  466,
+                                                                                                     "inclusive_ms":  0.466,
+                                                                                                     "inclusive_us":  466,
+                                                                                                     "longest_ms":  0.466,
+                                                                                                     "longest_us":  466
+                                                                                                 }
+                                                                     },
+                                                          "set_mode_ms":  32.03
+                                                      },
+                              "map_after_3d":  {
+                                                   "frames":  803,
+                                                   "main_update_ms":  0.08,
+                                                   "mean_ms":  9.97,
+                                                   "p50_ms":  9.88,
+                                                   "p95_ms":  12.32,
+                                                   "render_phase_ms":  9.89,
+                                                   "viewport_cpu_ms":  1.3,
+                                                   "viewport_gpu_ms":  1.3
+                                               },
+                              "memory":  {
+                                             "after_cold_3d":  {
+                                                                   "controller_exists":  true,
+                                                                   "figure_move_processing":  false,
+                                                                   "ground_shadow_nodes":  0,
+                                                                   "lamp_entries":  0,
+                                                                   "lamp_lights_3d":  -1,
+                                                                   "lamp_processing":  false,
+                                                                   "memory_static_max_mb":  255.99,
+                                                                   "memory_static_mb":  103.12,
+                                                                   "objects":  7036,
+                                                                   "static_lamp_processing":  false,
+                                                                   "static_root_children":  320,
+                                                                   "video_mb":  101.98,
+                                                                   "view_nodes":  981,
+                                                                   "viewport_update":  4
+                                                               },
+                                             "after_reset_in_2d":  {
+                                                                       "controller_exists":  true,
+                                                                       "figure_move_processing":  false,
+                                                                       "generation":  2,
+                                                                       "ground_shadow_nodes":  0,
+                                                                       "lamp_entries":  0,
+                                                                       "lamp_lights_3d":  -1,
+                                                                       "lamp_processing":  false,
+                                                                       "memory_static_max_mb":  255.99,
+                                                                       "memory_static_mb":  100.3,
+                                                                       "objects":  6988,
+                                                                       "static_lamp_processing":  false,
+                                                                       "static_root_children":  320,
+                                                                       "video_mb":  108.97,
+                                                                       "view_nodes":  975,
+                                                                       "viewport_update":  0
+                                                                   },
+                                             "after_return_2d":  {
+                                                                     "controller_exists":  true,
+                                                                     "figure_move_processing":  false,
+                                                                     "ground_shadow_nodes":  0,
+                                                                     "lamp_entries":  0,
+                                                                     "lamp_lights_3d":  -1,
+                                                                     "lamp_processing":  false,
+                                                                     "memory_static_max_mb":  255.99,
+                                                                     "memory_static_mb":  103.17,
+                                                                     "objects":  7027,
+                                                                     "static_lamp_processing":  false,
+                                                                     "static_root_children":  320,
+                                                                     "video_mb":  102.18,
+                                                                     "view_nodes":  981,
+                                                                     "viewport_update":  0
+                                                                 },
+                                             "before_3d":  {
+                                                               "controller_exists":  true,
+                                                               "figure_move_processing":  false,
+                                                               "ground_shadow_nodes":  0,
+                                                               "lamp_entries":  0,
+                                                               "lamp_lights_3d":  -1,
+                                                               "lamp_processing":  false,
+                                                               "memory_static_max_mb":  255.99,
+                                                               "memory_static_mb":  101.46,
+                                                               "objects":  7027,
+                                                               "static_lamp_processing":  false,
+                                                               "static_root_children":  320,
+                                                               "video_mb":  61.6,
+                                                               "view_nodes":  977,
+                                                               "viewport_update":  0
+                                                           }
+                                         },
+                              "ground_shadows_evening_tail_2d":  {
+                                                                     "frames_until_done":  0,
+                                                                     "max_frame_ms":  0.0,
+                                                                     "pending_after_wait":  false,
+                                                                     "pending_on_exit":  false,
+                                                                     "probes":  {
+                                                                                    "state.read_payloads":  {
+                                                                                                                "calls":  1,
+                                                                                                                "exclusive_ms":  0.637,
+                                                                                                                "exclusive_us":  637,
+                                                                                                                "inclusive_ms":  0.637,
+                                                                                                                "inclusive_us":  637,
+                                                                                                                "longest_ms":  0.637,
+                                                                                                                "longest_us":  637
+                                                                                                            },
+                                                                                    "state.read_vehicles":  {
+                                                                                                                "calls":  1,
+                                                                                                                "exclusive_ms":  0.464,
+                                                                                                                "exclusive_us":  464,
+                                                                                                                "inclusive_ms":  0.464,
+                                                                                                                "inclusive_us":  464,
+                                                                                                                "longest_ms":  0.464,
+                                                                                                                "longest_us":  464
+                                                                                                            }
+                                                                                },
+                                                                     "set_mode_ms":  3.52,
+                                                                     "wall_ms_until_done":  3.54
+                                                                 }
+                          }
+           },
+    "a7":  {
+               "s4_switch":  {
+                                 "device":  "Adreno (TM) 610",
+                                 "model":  "SM-T500",
+                                 "os":  "Android",
+                                 "renderer":  "gl_compatibility/OpenGL ES",
+                                 "viewport":  [
+                                                  1280.0,
+                                                  768.0
+                                              ],
+                                 "fixture":  "stress",
+                                 "scenario":  "S4",
+                                 "profile":  "gameplay_s4",
+                                 "perf_fixes":  "O1+O2+B1A+B1B+B1C+B1D",
+                                 "frame_guard":  "on",
+                                 "cases":  [
+                                               {
+                                                   "mode":  "map",
+                                                   "frames":  93,
+                                                   "p50_ms":  83.66,
+                                                   "p95_ms":  104.686,
+                                                   "mean_ms":  86.6662365591398,
+                                                   "main_update_ms":  71.2018064516129
+                                               },
+                                               {
+                                                   "mode":  "parking",
+                                                   "frames":  150,
+                                                   "p50_ms":  59.783,
+                                                   "p95_ms":  69.363,
+                                                   "mean_ms":  53.4352,
+                                                   "main_update_ms":  45.13972
+                                               },
+                                               {
+                                                   "mode":  "depot",
+                                                   "frames":  138,
+                                                   "p50_ms":  60.787,
+                                                   "p95_ms":  76.353,
+                                                   "mean_ms":  58.1723913043478,
+                                                   "main_update_ms":  46.3767753623188
+                                               },
+                                               {
+                                                   "mode":  "near",
+                                                   "frames":  140,
+                                                   "p50_ms":  62.417,
+                                                   "p95_ms":  71.391,
+                                                   "mean_ms":  57.2453214285714,
+                                                   "main_update_ms":  47.7825857142857
+                                               },
+                                               {
+                                                   "mode":  "cab",
+                                                   "frames":  136,
+                                                   "p50_ms":  63.899,
+                                                   "p95_ms":  73.808,
+                                                   "mean_ms":  59.0186029411765,
+                                                   "main_update_ms":  47.7090882352941
+                                               },
+                                               {
+                                                   "mode":  "driver",
+                                                   "frames":  133,
+                                                   "p50_ms":  63.902,
+                                                   "p95_ms":  78.444,
+                                                   "mean_ms":  60.397977443609,
+                                                   "main_update_ms":  49.0566240601504
+                                               },
+                                               {
+                                                   "mode":  "crowd",
+                                                   "frames":  140,
+                                                   "p50_ms":  61.629,
+                                                   "p95_ms":  73.872,
+                                                   "mean_ms":  57.2629,
+                                                   "main_update_ms":  48.0186571428571
+                                               },
+                                               {
+                                                   "mode":  "crowd_2d",
+                                                   "frames":  107,
+                                                   "p50_ms":  75.85,
+                                                   "p95_ms":  87.601,
+                                                   "mean_ms":  74.9964672897196,
+                                                   "main_update_ms":  65.9584953271028
+                                               },
+                                               {
+                                                   "mode":  "driver_fog",
+                                                   "frames":  401,
+                                                   "p50_ms":  41.383,
+                                                   "p95_ms":  72.214,
+                                                   "mean_ms":  49.9127805486285,
+                                                   "main_update_ms":  39.2657506234414
+                                               },
+                                               {
+                                                   "mode":  "plots_overview",
+                                                   "frames":  149,
+                                                   "p50_ms":  58.597,
+                                                   "p95_ms":  71.524,
+                                                   "mean_ms":  53.696644295302,
+                                                   "main_update_ms":  45.3563288590604
+                                               },
+                                               {
+                                                   "mode":  "boats_overview",
+                                                   "frames":  141,
+                                                   "p50_ms":  61.421,
+                                                   "p95_ms":  72.61,
+                                                   "mean_ms":  56.7885957446808,
+                                                   "main_update_ms":  47.7360638297873
+                                               }
+                                           ],
+                                 "switch_diag":  [
+                                                     {
+                                                         "cold_2d_to_3d":  {
+                                                                               "build_ms":  2461.45,
+                                                                               "first_frame_ms":  2719.72,
+                                                                               "set_mode_ms":  2482.45
+                                                                           },
+                                                         "warm_2d_to_3d":  [
+                                                                               {
+                                                                                   "first_frame_ms":  630.52,
+                                                                                   "set_mode_ms":  115.53
+                                                                               },
+                                                                               {
+                                                                                   "first_frame_ms":  138.64,
+                                                                                   "set_mode_ms":  23.85
+                                                                               },
+                                                                               {
+                                                                                   "first_frame_ms":  131.77,
+                                                                                   "set_mode_ms":  24.46
+                                                                               }
+                                                                           ],
+                                                         "warm_3d_to_2d":  [
+                                                                               {
+                                                                                   "culled_figures":  79,
+                                                                                   "first_frame_ms":  236.14,
+                                                                                   "set_mode_ms":  12.7,
+                                                                                   "smoke_live_after":  5,
+                                                                                   "smoke_live_before":  5
+                                                                               },
+                                                                               {
+                                                                                   "culled_figures":  4,
+                                                                                   "first_frame_ms":  153.97,
+                                                                                   "set_mode_ms":  12.92,
+                                                                                   "smoke_live_after":  7,
+                                                                                   "smoke_live_before":  7
+                                                                               },
+                                                                               {
+                                                                                   "culled_figures":  3,
+                                                                                   "first_frame_ms":  144.83,
+                                                                                   "set_mode_ms":  12.74,
+                                                                                   "smoke_live_after":  10,
+                                                                                   "smoke_live_before":  10
+                                                                               }
+                                                                           ]
+                                                     }
+                                                 ],
+                                 "two_d_after_3d":  {
+                                                        "switch":  {
+                                                                       "cold_2d_to_3d":  {
+                                                                                             "build_ms":  2461.45,
+                                                                                             "first_frame_ms":  2719.72,
+                                                                                             "set_mode_ms":  2482.45
+                                                                                         },
+                                                                       "warm_2d_to_3d":  [
+                                                                                             {
+                                                                                                 "first_frame_ms":  630.52,
+                                                                                                 "set_mode_ms":  115.53
+                                                                                             },
+                                                                                             {
+                                                                                                 "first_frame_ms":  138.64,
+                                                                                                 "set_mode_ms":  23.85
+                                                                                             },
+                                                                                             {
+                                                                                                 "first_frame_ms":  131.77,
+                                                                                                 "set_mode_ms":  24.46
+                                                                                             }
+                                                                                         ],
+                                                                       "warm_3d_to_2d":  [
+                                                                                             {
+                                                                                                 "culled_figures":  79,
+                                                                                                 "first_frame_ms":  236.14,
+                                                                                                 "set_mode_ms":  12.7,
+                                                                                                 "smoke_live_after":  5,
+                                                                                                 "smoke_live_before":  5
+                                                                                             },
+                                                                                             {
+                                                                                                 "culled_figures":  4,
+                                                                                                 "first_frame_ms":  153.97,
+                                                                                                 "set_mode_ms":  12.92,
+                                                                                                 "smoke_live_after":  7,
+                                                                                                 "smoke_live_before":  7
+                                                                                             },
+                                                                                             {
+                                                                                                 "culled_figures":  3,
+                                                                                                 "first_frame_ms":  144.83,
+                                                                                                 "set_mode_ms":  12.74,
+                                                                                                 "smoke_live_after":  10,
+                                                                                                 "smoke_live_before":  10
+                                                                                             }
+                                                                                         ]
+                                                                   },
+                                                        "map":  {
+                                                                    "after_3d":  {
+                                                                                     "frames":  47,
+                                                                                     "main_update_ms":  2.65,
+                                                                                     "max_ms":  122.52,
+                                                                                     "mean_ms":  64.95,
+                                                                                     "p50_ms":  63.36,
+                                                                                     "p95_ms":  68.58,
+                                                                                     "render_phase_ms":  62.3
+                                                                                 },
+                                                                    "before_3d":  {
+                                                                                      "frames":  28,
+                                                                                      "main_update_ms":  4.58,
+                                                                                      "max_ms":  148.25,
+                                                                                      "mean_ms":  73.12,
+                                                                                      "p50_ms":  69.07,
+                                                                                      "p95_ms":  83.03,
+                                                                                      "render_phase_ms":  68.54
+                                                                                  },
+                                                                    "built_before_entry":  {
+                                                                                               "frames":  34,
+                                                                                               "main_update_ms":  4.12,
+                                                                                               "max_ms":  137.85,
+                                                                                               "mean_ms":  60.39,
+                                                                                               "p50_ms":  56.18,
+                                                                                               "p95_ms":  72.91,
+                                                                                               "render_phase_ms":  56.27
+                                                                                           },
+                                                                    "candidates_off":  {
+                                                                                           "frames":  32,
+                                                                                           "main_update_ms":  1.41,
+                                                                                           "max_ms":  72.42,
+                                                                                           "mean_ms":  63.52,
+                                                                                           "p50_ms":  62.76,
+                                                                                           "p95_ms":  69.95,
+                                                                                           "render_phase_ms":  62.1
+                                                                                       },
+                                                                    "candidates_on":  {
+                                                                                          "frames":  32,
+                                                                                          "main_update_ms":  1.52,
+                                                                                          "max_ms":  69.49,
+                                                                                          "mean_ms":  64.26,
+                                                                                          "p50_ms":  63.9,
+                                                                                          "p95_ms":  67.6,
+                                                                                          "render_phase_ms":  62.73
+                                                                                      }
+                                                                },
+                                                        "lamps":  {
+                                                                      "after_build":  {
+                                                                                          "count":  6,
+                                                                                          "entries_3d":  6,
+                                                                                          "evening":  true,
+                                                                                          "lights_3d":  0,
+                                                                                          "lit_2d":  6,
+                                                                                          "lit_3d":  true,
+                                                                                          "processing":  true
+                                                                                      },
+                                                                      "after_return":  {
+                                                                                           "count":  6,
+                                                                                           "entries_3d":  6,
+                                                                                           "evening":  true,
+                                                                                           "lights_3d":  0,
+                                                                                           "lit_2d":  6,
+                                                                                           "lit_3d":  true,
+                                                                                           "processing":  true
+                                                                                       },
+                                                                      "before_3d":  {
+                                                                                        "count":  6,
+                                                                                        "entries_3d":  0,
+                                                                                        "evening":  true,
+                                                                                        "lights_3d":  -1,
+                                                                                        "lit_2d":  6,
+                                                                                        "lit_3d":  false,
+                                                                                        "processing":  false
+                                                                                    }
+                                                                  },
+                                                        "process_costs":  {
+                                                                              "amortized_60_ms":  0.0193,
+                                                                              "amortized_60_us":  19.29,
+                                                                              "available":  true,
+                                                                              "figure_us":  1.47,
+                                                                              "lamp_entries":  6,
+                                                                              "lamp_selection_us":  30.3,
+                                                                              "lamp_steady_us":  14.58,
+                                                                              "static_us":  1.22
+                                                                          },
+                                                        "memory_a":  {
+                                                                         "after_build":  {
+                                                                                             "controller_exists":  true,
+                                                                                             "figure_move_processing":  false,
+                                                                                             "ground_shadow_nodes":  39,
+                                                                                             "lamp_entries":  6,
+                                                                                             "lamp_lights_3d":  0,
+                                                                                             "lamp_processing":  true,
+                                                                                             "memory_static_max_mb":  0.0,
+                                                                                             "memory_static_mb":  0.0,
+                                                                                             "objects":  6550,
+                                                                                             "static_lamp_processing":  true,
+                                                                                             "static_root_children":  402,
+                                                                                             "video_mb":  142.26,
+                                                                                             "view_nodes":  916,
+                                                                                             "viewport_update":  0
+                                                                                         },
+                                                                         "before_3d":  {
+                                                                                           "controller_exists":  true,
+                                                                                           "figure_move_processing":  false,
+                                                                                           "ground_shadow_nodes":  0,
+                                                                                           "lamp_entries":  0,
+                                                                                           "lamp_lights_3d":  -1,
+                                                                                           "lamp_processing":  false,
+                                                                                           "memory_static_max_mb":  0.0,
+                                                                                           "memory_static_mb":  0.0,
+                                                                                           "objects":  4360,
+                                                                                           "static_lamp_processing":  false,
+                                                                                           "static_root_children":  0,
+                                                                                           "video_mb":  116.45,
+                                                                                           "view_nodes":  9,
+                                                                                           "viewport_update":  0
+                                                                                       }
+                                                                     },
+                                                        "memory_b":  {
+                                                                         "after_return":  {
+                                                                                              "controller_exists":  true,
+                                                                                              "figure_move_processing":  false,
+                                                                                              "ground_shadow_nodes":  39,
+                                                                                              "lamp_entries":  6,
+                                                                                              "lamp_lights_3d":  0,
+                                                                                              "lamp_processing":  true,
+                                                                                              "memory_static_max_mb":  0.0,
+                                                                                              "memory_static_mb":  0.0,
+                                                                                              "objects":  7773,
+                                                                                              "static_lamp_processing":  true,
+                                                                                              "static_root_children":  402,
+                                                                                              "video_mb":  145.04,
+                                                                                              "view_nodes":  1034,
+                                                                                              "viewport_update":  0
+                                                                                          },
+                                                                         "before_reset":  {
+                                                                                              "controller_exists":  true,
+                                                                                              "figure_move_processing":  false,
+                                                                                              "ground_shadow_nodes":  37,
+                                                                                              "lamp_entries":  6,
+                                                                                              "lamp_lights_3d":  0,
+                                                                                              "lamp_processing":  true,
+                                                                                              "memory_static_max_mb":  0.0,
+                                                                                              "memory_static_mb":  0.0,
+                                                                                              "objects":  7842,
+                                                                                              "static_lamp_processing":  true,
+                                                                                              "static_root_children":  400,
+                                                                                              "video_mb":  151.93,
+                                                                                              "view_nodes":  1062,
+                                                                                              "viewport_update":  0
+                                                                                          }
+                                                                     },
+                                                        "memory_c":  {
+                                                                         "after_reset":  {
+                                                                                             "controller_exists":  true,
+                                                                                             "figure_move_processing":  false,
+                                                                                             "ground_shadow_nodes":  37,
+                                                                                             "lamp_entries":  6,
+                                                                                             "lamp_lights_3d":  0,
+                                                                                             "lamp_processing":  true,
+                                                                                             "memory_static_max_mb":  0.0,
+                                                                                             "memory_static_mb":  0.0,
+                                                                                             "objects":  7761,
+                                                                                             "static_lamp_processing":  true,
+                                                                                             "static_root_children":  400,
+                                                                                             "video_mb":  148.84,
+                                                                                             "view_nodes":  1062,
+                                                                                             "viewport_update":  0
+                                                                                         }
+                                                                     },
+                                                        "census_a":  {
+                                                                         "after_build":  {
+                                                                                             "figure_move_processing":  false,
+                                                                                             "ground_shadow_nodes":  39,
+                                                                                             "ground_shadow_pending":  false,
+                                                                                             "lamp_entries":  6,
+                                                                                             "lamp_lights_3d":  0,
+                                                                                             "lamp_lit":  true,
+                                                                                             "lamp_processing":  true,
+                                                                                             "process_nodes":  {
+                                                                                                                   "lamp_lighting.gd":  1,
+                                                                                                                   "static_lamp_light.gd":  1
+                                                                                                               },
+                                                                                             "static_lamp_processing":  true,
+                                                                                             "static_root_children":  402,
+                                                                                             "view_nodes":  916
+                                                                                         },
+                                                                         "before_3d":  {
+                                                                                           "figure_move_processing":  false,
+                                                                                           "ground_shadow_nodes":  0,
+                                                                                           "ground_shadow_pending":  false,
+                                                                                           "lamp_entries":  0,
+                                                                                           "lamp_lights_3d":  -1,
+                                                                                           "lamp_lit":  false,
+                                                                                           "lamp_processing":  false,
+                                                                                           "process_nodes":  {
+
+                                                                                                             },
+                                                                                           "static_lamp_processing":  false,
+                                                                                           "static_root_children":  0,
+                                                                                           "view_nodes":  9
+                                                                                       }
+                                                                     },
+                                                        "census_b":  {
+                                                                         "after_reset":  {
+                                                                                             "figure_move_processing":  false,
+                                                                                             "ground_shadow_nodes":  37,
+                                                                                             "ground_shadow_pending":  false,
+                                                                                             "lamp_entries":  6,
+                                                                                             "lamp_lights_3d":  0,
+                                                                                             "lamp_lit":  false,
+                                                                                             "lamp_processing":  true,
+                                                                                             "process_nodes":  {
+                                                                                                                   "lamp_lighting.gd":  1,
+                                                                                                                   "static_lamp_light.gd":  1
+                                                                                                               },
+                                                                                             "static_lamp_processing":  true,
+                                                                                             "static_root_children":  400,
+                                                                                             "view_nodes":  1062
+                                                                                         },
+                                                                         "after_return":  {
+                                                                                              "figure_move_processing":  false,
+                                                                                              "ground_shadow_nodes":  39,
+                                                                                              "ground_shadow_pending":  false,
+                                                                                              "lamp_entries":  6,
+                                                                                              "lamp_lights_3d":  0,
+                                                                                              "lamp_lit":  true,
+                                                                                              "lamp_processing":  true,
+                                                                                              "process_nodes":  {
+                                                                                                                    "lamp_lighting.gd":  1,
+                                                                                                                    "static_lamp_light.gd":  1
+                                                                                                                },
+                                                                                              "static_lamp_processing":  true,
+                                                                                              "static_root_children":  402,
+                                                                                              "view_nodes":  1034
+                                                                                          }
+                                                                     },
+                                                        "ground_shadows_tail_2d":  {
+                                                                                       "frames_until_done":  1,
+                                                                                       "hybrid_shadows":  false,
+                                                                                       "max_frame_ms":  135.63,
+                                                                                       "painted_shadows":  true,
+                                                                                       "pending_after_wait":  false,
+                                                                                       "pending_on_exit":  true,
+                                                                                       "probes":  {
+
+                                                                                                  },
+                                                                                       "set_mode_ms":  17.08,
+                                                                                       "wall_ms_until_done":  152.76
+                                                                                   }
+                                                    }
+                             }
+           }
+}

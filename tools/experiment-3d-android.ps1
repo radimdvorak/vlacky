@@ -5,7 +5,7 @@ param(
     [string]$Apk,
     [string]$WorldFile,
     [ValidateSet("demo","regular","stress")][string]$Fixture = "demo",
-    [ValidateSet('lamps','original','no_msaa','no_shadows','balanced','tablet','breakdown','environment','fog_guard','fog_recovery','camera','prepare','render_cost','compat_cost','grove_diag','forest_hlod','forest_hlod_play','forest_hlod_play_b','forest_hlod_zoom','forest_hlod_prepare','painted_prepare','large_world_hlod','large_world_plain','close_tune','hitch_world','hitch_world_b','hitch_world_short','large_world','cpu_cost','gpu_cost','fog_cost','lod_cost','trunk_cost','meadow_cost','fieldroad_cost','shore_cost','surface_flicker','details','cost','guard','near','models','model_lod','model_lod_tune','painted','painted_tune','painted_final','models_guard','models_fog','gameplay','gameplay_hitch','gameplay_rocks','gameplay_playground','gameplay_garden','gameplay_forest','gameplay_boats','gameplay_boat_live','gameplay_boat_view','gameplay_boat_streams','gameplay_piers','gameplay_christmas','gameplay_smoke')][string[]]$Profile = @('tablet'),
+    [ValidateSet('lamps','original','no_msaa','no_shadows','balanced','tablet','breakdown','environment','fog_guard','fog_recovery','camera','prepare','render_cost','compat_cost','grove_diag','forest_hlod','forest_hlod_play','forest_hlod_play_b','forest_hlod_zoom','forest_hlod_prepare','painted_prepare','large_world_hlod','large_world_plain','close_tune','hitch_world','hitch_world_b','hitch_world_short','hitch_gameplay','large_world','cpu_cost','gpu_cost','fog_cost','lod_cost','trunk_cost','meadow_cost','fieldroad_cost','shore_cost','surface_flicker','details','cost','guard','near','models','model_lod','model_lod_tune','painted','painted_tune','painted_final','models_guard','models_fog','gameplay','gameplay_hitch','gameplay_rocks','gameplay_playground','gameplay_garden','gameplay_forest','gameplay_boats','gameplay_boat_live','gameplay_boat_view','gameplay_boat_streams','gameplay_piers','gameplay_christmas','gameplay_smoke')][string[]]$Profile = @('tablet'),
     [switch]$KeepInstalled,
     [switch]$Play,
     [switch]$PlayOnly,
@@ -39,6 +39,13 @@ param(
     # Live scenarios over the full gameplay view set (S1-S5). They use the
     # gameplay profile and require -Fixture regular or stress.
     [ValidateSet('S1','S2','S3','S4','S5')][string]$Scenario = '',
+    # E5 hitch_gameplay: window seconds, slow threshold and the measured views.
+    [ValidateRange(1,600)][double]$MeasureSeconds = 0,
+    [ValidateRange(0,600)][double]$SteadyFromSeconds = 0,
+    [ValidateRange(1,1000)][double]$HitchThreshold = 0,
+    [ValidateRange(1,1000)][double]$HitchMinorThreshold = 0,
+    [ValidateSet('near','cab','both')][string]$HitchViews = 'both',
+    [switch]$HitchNoProbes,
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300
 )
 . "$PSScriptRoot\android-common.ps1"
@@ -52,6 +59,16 @@ if ($Scenario -and ($Play -or $PlayOnly -or $FixedStep -or $LongRun)) { throw 'S
 if ($Scenario -and $PeopleOnly) { throw 'Scénář se nekombinuje s -PeopleOnly.' }
 if ($Scenario -and $Fixture -eq 'demo') { throw 'Scénáře vyžadují -Fixture regular nebo stress.' }
 if ($Scenario) { $RequestProfiles = @('gameplay_' + $Scenario.ToLowerInvariant()) } else { $RequestProfiles = @($Profile) }
+# E5 hitch_gameplay only: the real-time stress/regular gameplay profile, never a supplied world.
+if (@($RequestProfiles | Where-Object { $_ -eq 'hitch_gameplay' }).Count) {
+    if ($Fixture -eq 'demo') { throw 'hitch_gameplay requires -Fixture regular or stress.' }
+    if ($RequestProfiles.Count -ne 1) { throw 'hitch_gameplay must run alone, not with another profile.' }
+}
+if ($HitchThreshold -gt 0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchThreshold applies only to -Profile hitch_gameplay.' }
+if ($HitchMinorThreshold -gt 0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchMinorThreshold applies only to -Profile hitch_gameplay.' }
+if ($HitchViews -ne 'both' -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchViews applies only to -Profile hitch_gameplay.' }
+if ($HitchNoProbes -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchNoProbes applies only to -Profile hitch_gameplay.' }
+if ($MeasureSeconds -gt 0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-MeasureSeconds currently applies only to -Profile hitch_gameplay.' }
 # The pattern ignores case; the request and the variant check use upper case.
 if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
@@ -110,6 +127,7 @@ function Get-ProfileTimeout([string]$Name) {
         'forest_hlod_play_b' { return 600 }
         'hitch_world' { return 900 }
         'hitch_world_b' { return 900 }
+        'hitch_gameplay' { return 600 }
         'gameplay_hitch' { return 600 }
         'gameplay_christmas' { return 900 }
         'gameplay_smoke' { return 900 }
@@ -189,6 +207,12 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     if ($PeopleViews.Count) { $request.people_views = @($PeopleViews) }
     if ($RenderScale -lt 1.0) { $request.render_scale = $RenderScale }
     if ($PerfFixes) { $request.perf_fixes = $PerfFixes }
+    if ($MeasureSeconds -gt 0) { $request.seconds = $MeasureSeconds }
+    if ($HitchThreshold -gt 0) { $request.hitch_threshold = $HitchThreshold }
+    if ($HitchMinorThreshold -gt 0) { $request.hitch_minor_threshold = $HitchMinorThreshold }
+    if ($HitchViews -ne 'both') { $request.hitch_views = @($HitchViews) }
+    if ($HitchNoProbes) { $request.hitch_no_probes = $true }
+    if ($SteadyFromSeconds -gt 0) { $request.steady_from = $SteadyFromSeconds }
     [IO.File]::WriteAllText($local, ($request | ConvertTo-Json -Compress))
     $external = $requestPath.Substring(0, $requestPath.LastIndexOf('/'))
     Adb @('shell','mkdir','-p',$external) | Out-Null
@@ -204,6 +228,22 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
 if (-not $ReuseInstalled) { Invoke-Checked $tools.Adb ($target + @('install','--no-incremental','-r',$Apk)) }
 $externalWorld = "/sdcard/Android/data/$package/files/vlacky-benchmark-world.json"
 $requestPath = "/sdcard/Android/data/$package/files/vlacky-benchmark-request.json"
+$remoteFiles = "/sdcard/Android/data/$package/files"
+function Clear-HitchFiles {
+    # Only this run's recorder output may be pulled; a stale file from an older
+    # profile would silently mix two worlds.
+    Adb @('shell','rm','-f',"$remoteFiles/hitch-*.json") -Optional | Out-Null
+}
+function Pull-HitchFiles([string]$Setting) {
+    $pulled = @()
+    foreach ($name in @(Adb @('shell','ls',$remoteFiles) -Optional | Where-Object { $_ -match '^hitch-.*\.json$' })) {
+        $local = Join-Path $directory ($Setting + '-' + $name)
+        Adb @('pull', "$remoteFiles/$name", $local) | Out-Null
+        $pulled += $local
+    }
+    Clear-HitchFiles
+    return $pulled
+}
 $all = @()
 try {
     if ($WorldFile) {
@@ -219,8 +259,10 @@ try {
         $key = if ($FixedStep) { "${setting}_fixed" } elseif ($LongRun) { "${setting}_long" } else { $setting }
         $requestId = [guid]::NewGuid().ToString('N')
         Stop-Probe
+        if ($setting -eq 'hitch_gameplay') { Clear-HitchFiles }
         Write-BenchmarkRequest $Fixture $key $requestId ([bool]$ReferencePeople) ([bool]$PeopleOnly)
         $null = Start-Probe -RequestId $requestId
+        $hitchFiles = @()
         if ($setting -in @('gameplay_boats','gameplay_boat_live','gameplay_boat_view','gameplay_boat_streams','gameplay_piers')) { Start-Sleep -Milliseconds 500 }
         # An explicit timeout wins; otherwise the profile's own default keeps a
         # long zoom run from being mistaken for a hang.
@@ -280,13 +322,17 @@ try {
             }
             Start-Sleep -Seconds 2
         } while ($true)
+        if ($setting -eq 'hitch_gameplay') { $hitchFiles = @(Pull-HitchFiles $setting) }
         $results = @($bench | ForEach-Object { ($_ -replace '^.*?BENCH_3D ', '') | ConvertFrom-Json })
         # The worst interval travels on its own line, so the summary stays inside
         # one log entry; put it back with the case it belongs to.
         $worst = @($lines | Where-Object { $_ -match 'BENCH_3D_WORST \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WORST ', '') | ConvertFrom-Json })
+        $steady = @($lines | Where-Object { $_ -match 'BENCH_3D_STEADY \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_STEADY ', '') | ConvertFrom-Json })
         foreach ($result in $results) {
             $entry = @($worst | Where-Object { $_.mode -eq $result.mode -and $_.profile -eq $result.profile })
             if ($entry.Count) { $result | Add-Member -NotePropertyName worst_frame -NotePropertyValue $entry[-1].frame -Force }
+            $steadyEntry = @($steady | Where-Object { $_.mode -eq $result.mode -and $_.profile -eq $result.profile })
+            if ($steadyEntry.Count) { $result | Add-Member -NotePropertyName steady -NotePropertyValue $steadyEntry[-1].steady -Force }
         }
         $blank = @($results | Where-Object { $_.PSObject.Properties.Name -contains 'picture_colors' -and $_.picture_colors -ge 0 -and $_.picture_colors -lt 12 })
         if ($blank.Count) { throw "3D picture looks blank (flat colour) in: $(($blank.mode) -join ', '). Frame times are meaningless: $directory" }
@@ -305,6 +351,17 @@ try {
         $modes = @($results | ForEach-Object { $_.mode })
         if ($results.Count -ne $metadata.cases -or @($modes | Select-Object -Unique).Count -ne $metadata.cases -or @($results | Where-Object profile -NE $setting).Count -or $metadata.fixture -ne $Fixture) { throw 'Incomplete or mismatched 3D comparison.' }
         if ($WorldFile -and $metadata.fixture_stats.supplied_world -ne $true) { throw 'Benchmark did not use the supplied world.' }
+        if ($setting -eq 'hitch_gameplay') {
+            # The recorder is the measurement: a missing JSON means the run cannot be attributed.
+            $expectedHitchCases = if ($HitchViews -eq 'both') { 2 } else { 1 }
+            if ($results.Count -ne $expectedHitchCases) { throw "hitch_gameplay expected $expectedHitchCases cases, got $($results.Count): $directory" }
+            if ($metadata.frame_guard -ne $FrameGuard) { throw "hitch_gameplay did not run frame guard $FrameGuard`: $directory" }
+            if ($HitchNoProbes -and $metadata.hitch.no_probes -ne $true) { throw "hitch_gameplay did not run the probe-free recorder: $directory" }
+            if (-not $HitchNoProbes -and $metadata.hitch.no_probes -eq $true) { throw "hitch_gameplay unexpectedly ran the probe-free recorder: $directory" }
+            if ($hitchFiles.Count -ne $expectedHitchCases) { throw "hitch_gameplay saved $($hitchFiles.Count) of $expectedHitchCases hitch JSON files: $directory" }
+            if (@($results | Where-Object { $_.car_distance_world -le 0 -or $_.train_distance_world -le 0 }).Count) { throw "hitch_gameplay did not move the vehicles: $directory" }
+            if ($HitchThreshold -gt 0 -and [Math]::Abs([double]$metadata.hitch.threshold_ms - $HitchThreshold) -gt 0.001) { throw "hitch_gameplay used threshold $($metadata.hitch.threshold_ms), not $HitchThreshold`: $directory" }
+        }
         $windows = @($lines | Where-Object { $_ -match 'BENCH_3D_WINDOW \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WINDOW ', '') | ConvertFrom-Json })
         $hitches = @($lines | Where-Object { $_ -match 'BENCH_HITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_HITCH ', '') | ConvertFrom-Json })
         $cpu = @($lines | Where-Object { $_ -match 'BENCH_3D_CPU \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_CPU ', '') | ConvertFrom-Json })
@@ -350,7 +407,7 @@ try {
         if ($PeopleOnly -and @($mesh | Where-Object { ($PerfFixes -or $null -ne $_.perf_fixes) -and $_.perf_fixes -ne $expectedFixes }).Count) { throw "The benchmark did not run performance fixes $expectedFixes`: $directory" }
         # A scenario run reports the fixes it actually ran in BENCH_3D_ACTIVITY; a mismatch would silently measure the wrong arm.
         if ($PerfFixes -and @($activity | Where-Object { $_.perf_fixes -ne $expectedFixes }).Count) { throw "The scenario did not run performance fixes $expectedFixes`: $directory" }
-        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; mesh=$mesh; draws_2d=$draws2d; queues_2d=$queues2d; switch_diag=$switchReports; activity=$activity; character_variant=$expectedVariant }
+        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; mesh=$mesh; draws_2d=$draws2d; queues_2d=$queues2d; switch_diag=$switchReports; activity=$activity; character_variant=$expectedVariant; hitch_files=$hitchFiles }
     }
     if ($Play) {
         # Play mode runs under the same cleanup: a failed request must still leave

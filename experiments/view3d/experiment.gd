@@ -17,6 +17,9 @@ var diagnostic_experiment := false
 var state: Main.WorldState
 var initial_snapshot: Dictionary = {}
 var probe_crop_batches := false
+## Diagnostics may start in 2D without the initial 3D build, so the plain 2D map
+## can be measured before the first entry (VI-C).
+var skip_initial_3d := false
 var view: Node3D
 var viewport_3d: SubViewport
 var container_3d: SubViewportContainer
@@ -141,7 +144,7 @@ func _ready() -> void:
 	controller.changed.connect(_on_view_changed)
 	ready_for_play = true
 	_refresh_trains()
-	set_mode(1)
+	if not skip_initial_3d: set_mode(1)
 	print("3D experiment ready: tracks=%d, switches=%d, trains=%d; persistence=false" % [world._tracks.size(), world._switches.size(), world._trains.size()])
 
 

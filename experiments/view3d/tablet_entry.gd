@@ -20,6 +20,14 @@ var request_frame_guard := "on"
 var request_include_crowd := false
 var request_script_diag := false
 var request_switch_diag := false
+## Optional steady window (request `steady_from`), off when 0.
+var request_steady_from := 0.0
+## E5: hitch recorder window, thresholds and views from the request JSON.
+var request_hitch_threshold := 0.0
+var request_hitch_minor_threshold := 0.0
+var request_hitch_seconds := 0.0
+var request_hitch_views: PackedStringArray = []
+var request_hitch_no_probes := false
 const REQUEST_PATH := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-request.json"
 
 func _ready() -> void:
@@ -268,6 +276,13 @@ func _ready() -> void:
 	column.move_child(hitch, 2)
 	buttons["gameplay_hitch"] = hitch
 	hitch.pressed.connect(start.bind("gameplay_hitch"))
+	var e5_hitch := Button.new()
+	e5_hitch.text = "E5: záseky stress, blízko a kabina"
+	e5_hitch.custom_minimum_size = Vector2(390, 44)
+	column.add_child(e5_hitch)
+	column.move_child(e5_hitch, 2)
+	buttons["hitch_gameplay"] = e5_hitch
+	e5_hitch.pressed.connect(start.bind("hitch_gameplay"))
 	var rocks := Button.new()
 	rocks.text = "Skály proti stejnému světu bez skal"
 	rocks.custom_minimum_size = Vector2(390, 44)
@@ -463,6 +478,16 @@ func _maybe_run_request() -> void:
 	request_switch_diag = bool(parsed.get("switch_diag", false))
 	request_people_views = PackedStringArray()
 	request_render_scale = clampf(float(parsed.get("render_scale", 1.0)), 0.25, 1.0)
+	request_hitch_threshold = float(parsed.get("hitch_threshold", 0.0))
+	request_hitch_minor_threshold = float(parsed.get("hitch_minor_threshold", 0.0))
+	request_hitch_seconds = float(parsed.get("seconds", 0.0))
+	request_hitch_views = PackedStringArray()
+	var hitch_views = parsed.get("hitch_views", [])
+	if hitch_views is Array:
+		for view_name in hitch_views: request_hitch_views.append(str(view_name))
+	elif hitch_views is String and hitch_views != "": request_hitch_views.append(hitch_views)
+	request_hitch_no_probes = bool(parsed.get("hitch_no_probes", false))
+	request_steady_from = float(parsed.get("steady_from", 0.0))
 	var views = parsed.get("people_views", [])
 	if views is Array:
 		for view_name in views: request_people_views.append(str(view_name))
@@ -482,7 +507,8 @@ func start(action: String) -> void:
 	if action.begins_with("fixture_") or not buttons.has(action):
 		print("VIEW3D_FAILED ", fixture, " ", action, " — neznámá akce benchmarku")
 		return
-	if action.begins_with("gameplay") and fixture == "demo": choose_fixture("regular")
+	if action.begins_with("gameplay") or action == "hitch_gameplay":
+		if fixture == "demo": choose_fixture("regular" if action != "hitch_gameplay" else "stress")
 	busy = true
 	panel.hide()
 	if action.begins_with("play_world"):
@@ -546,11 +572,12 @@ func start(action: String) -> void:
 		comparison.measure_seconds = 6.0
 		comparison.warmup_seconds = 1.5
 	if action != "lamps": comparison.frame_guard_disabled = request_frame_guard == "off"
+	comparison.steady_from = request_steady_from
 	comparison.profile = action.trim_suffix("_long").trim_suffix("_fixed")
 	# A build may pin the picture size, so two renderers draw the same pixels.
 	# The gameplay profile keeps the device's own size and the resolution guard.
 	var picture_factor := float(ProjectSettings.get_setting("experiment/picture_factor", 0.0))
-	if picture_factor > 0.0 and not action.begins_with("gameplay"):
+	if picture_factor > 0.0 and not action.begins_with("gameplay") and action != "hitch_gameplay":
 		comparison.fixed_render_factor = picture_factor
 	if action in ["hybrid_shadows", "landscape_cost", "grove_diag", "forest_hlod", "forest_hlod_play", "forest_hlod_play_b", "forest_hlod_zoom", "forest_hlod_prepare", "painted_prepare", "railside_cost", "railside_zoom", "large_world", "large_world_hlod", "large_world_plain", "close_tune", "hitch_world", "hitch_world_b", "hitch_world_short"]:
 		comparison.profile = ""
@@ -595,6 +622,20 @@ func start(action: String) -> void:
 		if action in ["landscape_cost", "grove_diag", "forest_hlod", "forest_hlod_play", "forest_hlod_play_b", "forest_hlod_zoom", "forest_hlod_prepare", "painted_prepare", "railside_cost", "railside_zoom", "large_world", "large_world_hlod", "large_world_plain", "close_tune", "hitch_world", "hitch_world_b", "hitch_world_short"] and comparison.supplied_world.is_empty():
 			push_error("This benchmark needs a supplied world")
 			return
+	if action == "hitch_gameplay":
+		# E5: the ordinary live gameplay measurement of the generated stress world,
+		# with the recorder; no supplied world and no player input.
+		comparison.profile = ""
+		comparison.profile_label = "hitch_gameplay"
+		comparison.hitch_gameplay_cases = true
+		comparison.game_ui = true
+		comparison.hitch_no_probes = request_hitch_no_probes
+		comparison.measure_seconds = request_hitch_seconds if request_hitch_seconds > 0.0 else 60.0
+		comparison.hitch_seconds = comparison.measure_seconds
+		if request_hitch_threshold > 0.0: comparison.hitch_threshold = request_hitch_threshold
+		if request_hitch_minor_threshold > 0.0: comparison.hitch_minor_threshold = request_hitch_minor_threshold
+		else: comparison.hitch_minor_threshold = comparison.hitch_threshold
+		if not request_hitch_views.is_empty(): comparison.hitch_gameplay_views = Array(request_hitch_views)
 	if action == "breakdown":
 		comparison.profile = "tablet"
 		comparison.profile_label = "breakdown"
@@ -741,7 +782,12 @@ func start(action: String) -> void:
 func _print_meta(metadata: Dictionary) -> void:
 	var main := metadata.duplicate()
 	var text := {"method": metadata.get("method", ""), "method_revision": metadata.get("method_revision", "")}
-	if metadata.has("switch_diag"): text["switch_diag"] = metadata["switch_diag"]
+	if metadata.has("switch_diag"):
+		# The VI-C detail (map, process costs, memory, census, masks) travels on
+		# its own BENCH_2D_VS_3D lines; logcat cuts one entry around 1 KB.
+		var switch_text: Dictionary = metadata["switch_diag"].duplicate(true)
+		switch_text.erase("two_d_after_3d")
+		text["switch_diag"] = switch_text
 	main.erase("method")
 	main.erase("method_revision")
 	main.erase("switch_diag")

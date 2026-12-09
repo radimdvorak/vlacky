@@ -146,6 +146,21 @@ func run() -> void:
 				comparison.measure_seconds = 4.0 if arg == "--gameplay-boat-view" else 12.0
 		if arg == "--post3d-diag":
 			comparison.post3d_diag = true
+		if arg == "--hitch-gameplay":
+			requested_profiles.append("hitch_gameplay")
+			comparison.profile = ""
+			comparison.profile_label = "hitch_gameplay"
+			comparison.hitch_gameplay_cases = true
+			comparison.game_ui = true
+		if arg == "--hitch-no-probes": comparison.hitch_no_probes = true
+		if arg.begins_with("--hitch-threshold="):
+			comparison.hitch_threshold = clampf(float(arg.trim_prefix("--hitch-threshold=")), 1.0, 1000.0)
+			comparison.hitch_minor_threshold = comparison.hitch_threshold
+		if arg.begins_with("--hitch-minor-threshold="): comparison.hitch_minor_threshold = clampf(float(arg.trim_prefix("--hitch-minor-threshold=")), 1.0, 1000.0)
+		if arg.begins_with("--hitch-seconds="): comparison.hitch_seconds = clampf(float(arg.trim_prefix("--hitch-seconds=")), 1.0, 600.0)
+		if arg.begins_with("--hitch-views="): comparison.hitch_gameplay_views = Array(PackedStringArray(arg.trim_prefix("--hitch-views=").split(",", false)))
+		if arg.begins_with("--hitch-dir="): comparison.hitch_output_dir = arg.trim_prefix("--hitch-dir=")
+		if arg.begins_with("--steady-from="): comparison.steady_from = clampf(float(arg.trim_prefix("--steady-from=")), 0.0, 600.0)
 		if arg.begins_with("--perf-fixes=") and not PerfFixes.apply(arg.trim_prefix("--perf-fixes=")):
 			push_error("Unknown --perf-fixes: " + arg)
 			comparison.free()
@@ -174,13 +189,25 @@ func run() -> void:
 	var unique_profiles: Array[String] = []
 	for name in requested_profiles:
 		if name not in unique_profiles: unique_profiles.append(name)
+	if comparison.hitch_gameplay_cases:
+		comparison.measure_seconds = comparison.hitch_seconds
+		if comparison.hitch_gameplay_views.is_empty():
+			push_error("--hitch-gameplay needs at least one of --hitch-views=near,cab")
+			comparison.free()
+			quit(1)
+			return
+	elif comparison.hitch_no_probes:
+		push_error("--hitch-no-probes requires --hitch-gameplay")
+		comparison.free()
+		quit(1)
+		return
 	if unique_profiles.size() > 1:
 		push_error("Choose only one comparison profile: " + ", ".join(unique_profiles))
 		comparison.free()
 		quit(1)
 		return
-	if fixed_step and (unique_profiles.has("close_tune") or unique_profiles.has("cpu_cost")):
-		push_error("--close-tune and --cpu-cost measure real time and cannot be combined with --fixed-step")
+	if fixed_step and (unique_profiles.has("close_tune") or unique_profiles.has("cpu_cost") or unique_profiles.has("hitch_gameplay")):
+		push_error("--close-tune, --cpu-cost and --hitch-gameplay measure real time and cannot be combined with --fixed-step")
 		comparison.free()
 		quit(1)
 		return
