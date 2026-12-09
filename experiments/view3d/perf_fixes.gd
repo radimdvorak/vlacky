@@ -14,6 +14,7 @@ const Cargo := preload("res://scripts/cargo.gd")
 const CharacterArt := preload("res://scripts/character_art.gd")
 const PlaygroundArt := preload("res://scripts/playground_art.gd")
 const BoatArt := preload("res://scripts/boat_art.gd")
+const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 
 
 ## Applies a fix list; returns false for an unknown name (the run then stops).
@@ -27,6 +28,7 @@ static func apply(text: String) -> bool:
 	var o2 := false
 	var b1a := false
 	var b1b := false
+	var b1c := false
 	for name in names:
 		match name:
 			"0", "NONE": pass
@@ -34,11 +36,13 @@ static func apply(text: String) -> bool:
 			"O2": o2 = true
 			"B1A": b1a = true
 			"B1B": b1b = true
+			"B1C": b1c = true
 			_: return false
 	Cargo.skip_culled_figures = o1
 	CharacterArt.cached_looks = o2
 	PlaygroundArt.skip_culled_draws = b1a
 	BoatArt.skip_culled_draws = b1b
+	CrossingGeometry.skip_culled_draws = b1c
 	return true
 
 
@@ -47,6 +51,7 @@ static func reset() -> void:
 	CharacterArt.cached_looks = true
 	PlaygroundArt.skip_culled_draws = true
 	BoatArt.skip_culled_draws = true
+	CrossingGeometry.skip_culled_draws = true
 
 
 static func label() -> String:
@@ -55,4 +60,5 @@ static func label() -> String:
 	if CharacterArt.cached_looks: parts.append("O2")
 	if PlaygroundArt.skip_culled_draws: parts.append("B1A")
 	if BoatArt.skip_culled_draws: parts.append("B1B")
+	if CrossingGeometry.skip_culled_draws: parts.append("B1C")
 	return "+".join(parts) if not parts.is_empty() else "0"

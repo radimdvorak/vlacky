@@ -9,8 +9,8 @@ param(
     # Continue an interrupted series: the alternating order follows the repeat number.
     [ValidateRange(1,10)][int]$FirstRepeat = 1,
     [ValidateSet('map','near','cab','driver','crowd','crowd_2d')][string[]]$PeopleViews = @(),
-    # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, B1A, B1B, or a combination.
-    [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B)(?:\+(?:O1|O2|B1A|B1B))*)$')][string]$PerfFixes = '',
+    # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, B1A, B1B, B1C, or a combination.
+    [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C)(?:\+(?:O1|O2|B1A|B1B|B1C))*)$')][string]$PerfFixes = '',
     # Without vsync the frame time is the real cost instead of the display's refresh.
     [switch]$Uncapped,
     [string]$Output
@@ -87,7 +87,7 @@ for ($repeat = $FirstRepeat - 1; $repeat -lt $Repeats; $repeat++) {
             }
             $runs += [ordered]@{ repeat = $repeat + 1; fixture = $fixture; variant = $variant.ToUpperInvariant(); log = $directory; views = $views }
             Write-Output ("{0} {1} rep {2}: {3}" -f $variant, $fixture, ($repeat + 1), (($views | ForEach-Object { '{0} P95 {1}' -f $_.mode, $_.frame_ms.p95 }) -join ', '))
-            $summary = [ordered]@{ uncapped = [bool]$Uncapped; perf_fixes = $(if ($PerfFixes) { $PerfFixes.ToUpperInvariant() } else { 'O1+O2+B1A+B1B' }); device = $report.device; renderer = $report.renderer; driver = $report.driver; vsync = $report.vsync; measure_seconds = $report.measure_seconds; viewport = $report.viewport; runs = $runs }
+            $summary = [ordered]@{ uncapped = [bool]$Uncapped; perf_fixes = $(if ($PerfFixes) { $PerfFixes.ToUpperInvariant() } else { 'O1+O2+B1A+B1B+B1C' }); device = $report.device; renderer = $report.renderer; driver = $report.driver; vsync = $report.vsync; measure_seconds = $report.measure_seconds; viewport = $report.viewport; runs = $runs }
             $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding UTF8
         }
     }

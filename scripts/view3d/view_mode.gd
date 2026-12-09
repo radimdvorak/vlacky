@@ -337,6 +337,8 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 		get_tree().call_group("cargo_culled_figures", "redraw_after_cull")  # Cargo.CULLED_FIGURES
 		get_tree().call_group("playground_culled_draws", "redraw_after_cull")  # Playground.CULLED_DRAWS
 		get_tree().call_group("boat_culled_draws", "redraw_after_cull")  # Boat.CULLED_DRAWS
+		get_tree().call_group("rail_crossing_culled_draws", "redraw_after_cull")  # RailFeature.CULLED_CROSSINGS
+		get_tree().call_group("rail_crossings_culled_draws", "redraw_after_cull")  # RailCrossings.CULLED_DRAWS
 	world._toolbar.set_view(mode)
 	if not shown and not _view_before.is_empty():
 		world._camera.position = _view_before.position

@@ -11,6 +11,9 @@ const Playground := preload("res://scripts/playground.gd")
 const PlaygroundArt := preload("res://scripts/playground_art.gd")
 const Boat := preload("res://scripts/boat.gd")
 const BoatArt := preload("res://scripts/boat_art.gd")
+const RailFeature := preload("res://scripts/rail_feature.gd")
+const RailCrossingsScript := preload("res://scripts/rail_crossings.gd")
+const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
 const Action := Main.Toolbar.Action
 
@@ -21,6 +24,7 @@ static func run(t, _output := "") -> void:
 	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
 	await _playground(t)
 	await _boat(t)
+	await _crossing(t)
 	PerfFixes.reset()
 
 
@@ -264,3 +268,98 @@ static func _boat_pose(world, boat):
 	for pose in world.world_state.read_boats():
 		if pose.id == boat.get_instance_id(): return pose
 	return null
+
+
+static func _crossing(t) -> void:
+	t._world = await Support.fresh_world(t, t._world)
+	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
+	var world = t._world
+	var center := Vector2(640, 360)
+	var rail := Vector2.from_angle(0.63)
+	var track := Main.Track.new()
+	track.add_point(center - rail * 500)
+	track.add_point(center + rail * 500)
+	track.finalize()
+	world._track_layer.add_child(track)
+	world._tracks.append(track)
+	world._network.refresh()
+	var roads: Array[PackedVector2Array] = []
+	for i in 2:
+		var at := center + rail * (i * 400 - 200)
+		var axis := rail.rotated(0.5 if i == 0 else -0.8)
+		roads.append(PackedVector2Array([at - axis * 200, at + axis * 200]))
+	world._roads.replace(roads)
+	var crossings: Array = world._roads.crossings
+	t._check(crossings.size() == 2, "The crossing fixture builds two level crossings")
+	var feature = crossings[0].feature
+	feature.set_process(false)
+	feature.approaching = true
+	feature.barrier = 0.5
+	feature._clock = 0.2
+	CrossingGeometry.skipped_draws = 0
+	var drawn_before: int = CrossingGeometry.drawn
+	feature.queue_redraw()
+	for i in 2: await t.process_frame
+	t._check(CrossingGeometry.skipped_draws == 0 and CrossingGeometry.drawn > drawn_before, "A level crossing draws in the 2D map")
+
+	CrossingGeometry.skipped_draws = 0
+	drawn_before = CrossingGeometry.drawn
+	await t._enter_prepared_3d(t._world._toolbar)
+	feature.queue_redraw()
+	for i in 2: await t.process_frame
+	t._check(feature.is_in_group(RailFeature.CULLED_CROSSINGS) and CrossingGeometry.skipped_draws > 0 and CrossingGeometry.drawn == drawn_before,
+		"The crossing skips its 2D drawing while culled")
+
+	PerfFixes.apply("0")
+	CrossingGeometry.skipped_draws = 0
+	var off_before: int = CrossingGeometry.drawn
+	feature.queue_redraw()
+	for i in 3: await t.process_frame
+	t._check(CrossingGeometry.skipped_draws == 0 and CrossingGeometry.drawn > off_before, "With B1C off the crossing draws even while culled")
+	PerfFixes.reset()
+
+	# The barrier keeps moving in 3D; the single return draw uses the live state.
+	feature.barrier = 0.9
+	feature.approaching = true
+	feature._clock = 0.4
+	world._set_season("winter")
+	feature.queue_redraw()
+	for i in 2: await t.process_frame
+	t._check(CrossingGeometry.skipped_draws > 0, "The winter crossing drawing is skipped in 3D")
+	feature._process(0.1)
+	for i in 2: await t.process_frame
+	t._check(is_equal_approx(feature.barrier, 0.65) and not feature.approaching and CrossingGeometry.skipped_draws > 0,
+		"The crossing keeps closing its arms while culled")
+	var seen := []
+	feature.draw.connect(func(): seen.append([feature.barrier, feature.approaching]))
+	var drawn_3d: int = CrossingGeometry.drawn
+	await t._leave_to_map(t._world._toolbar)
+	for i in 3: await t.process_frame
+	var last: Array = seen[-1] if not seen.is_empty() else []
+	t._check(CrossingGeometry.drawn > drawn_3d and not feature.is_in_group(RailFeature.CULLED_CROSSINGS), "The crossing draws once when the map returns")
+	t._check(last.size() == 2 and is_equal_approx(last[0], feature.barrier) and last[1] == feature.approaching, "The returned crossing draws its current barrier and lights")
+	world._set_season("summer")
+
+	# The diamond-crossing layer follows the same switch.
+	var layer = world._crossings
+	CrossingGeometry.rail_skipped_draws = 0
+	var rail_drawn: int = CrossingGeometry.rail_drawn
+	layer.queue_redraw()
+	for i in 2: await t.process_frame
+	t._check(CrossingGeometry.rail_skipped_draws == 0 and CrossingGeometry.rail_drawn > rail_drawn, "The crossing diamonds layer draws in the 2D map")
+	await t._enter_prepared_3d(t._world._toolbar)
+	CrossingGeometry.rail_skipped_draws = 0
+	rail_drawn = CrossingGeometry.rail_drawn
+	layer.queue_redraw()
+	for i in 2: await t.process_frame
+	t._check(layer.is_in_group(RailCrossingsScript.CULLED_DRAWS) and CrossingGeometry.rail_skipped_draws > 0 and CrossingGeometry.rail_drawn == rail_drawn,
+		"The crossing diamonds layer skips its drawing in 3D")
+	await t._leave_to_map(t._world._toolbar)
+	for i in 3: await t.process_frame
+	t._check(CrossingGeometry.rail_drawn > rail_drawn and not layer.is_in_group(RailCrossingsScript.CULLED_DRAWS), "The crossing diamonds layer draws once when the map returns")
+
+	var tree = world.get_tree()
+	t._world = await Support.fresh_world(t, world)
+	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
+	t._check(tree.get_nodes_in_group(RailFeature.CULLED_CROSSINGS).is_empty() and tree.get_nodes_in_group(RailCrossingsScript.CULLED_DRAWS).is_empty(),
+		"Replacing the world leaves no stale crossing in the cull groups")
