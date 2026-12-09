@@ -736,7 +736,7 @@ func start(action: String) -> void:
 	busy = false
 	announce()
 
-## The metadata with the longer VI-B2 perf-fix list no longer fits into one
+## The metadata with the scenario and switch diagnostics can exceed one
 ## 1024-byte logcat entry on Android; the long text fields travel apart.
 func _print_meta(metadata: Dictionary) -> void:
 	var main := metadata.duplicate()

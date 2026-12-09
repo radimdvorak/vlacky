@@ -1,5 +1,7 @@
 # Maintenance VI-B2-B (E4) a VI-B2-C: `Landscape._prepare_pending`, `VehicleAtlas` a `RoadCar`
 
+**Stav: zamítnuto, produkční kód nezměněn (stav po VI-B1). Experimentální implementace a přepínače (`B2B`, `K1*`) jsou jen ve větvi `archive/vi-b2-experiments` @ `962b3aa`; příkazy v dokumentu s těmito přepínači fungují jen tam.**
+
 - **Datum:** 2026-12-09
 - **Základní revize:** `3946a08` (`maintenance/vi-b2-rendering-optimization`, VI-A + VI-B1)
 - **Zdrojová data JSON (PC):** [benchmarks/maintenance-vi-b2-b-pc-2026-12-09.json](benchmarks/maintenance-vi-b2-b-pc-2026-12-09.json)

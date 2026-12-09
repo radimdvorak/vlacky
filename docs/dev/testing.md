@@ -59,7 +59,6 @@ Výchozí časový limit je 30 s. Vyšší mají `play_traffic` (300 s), `play_r
 - Render určený k posouzení vzhledu musí mít `view.model_lod_enabled = true`. Hra to zapíná v `view_mode.gd` mimo měřicí profily; bez toho se auta a vagony kreslí záložními kvádry.
 - Ruční srovnání 2D renderu po 3D kole (hřiště, přejezd, loďka, čekající vlak): `tests/view_test.gd -- --cull-only --cull-renders=<adresář>` bez `--headless`.
 - Kontaktní tabule REF/A/B po návratu 3D→2D (hřiště, loďka, přejezd zavřený i otevřený, čekající vlak) a 3D A/B hřiště a loďky, s čítači kresby ve 3D fázi: `tools/b1-contact-sheet.ps1` bez `--headless`, výstup v `%TEMP%\vlacky-b1-visual\`.
-- Kontaktní arch kouře po návratu 3D→2D (REF vs A/C/D, sekvence 0–3 s, počty živých obláčků a skrytá pixelová shoda): `tools/b2-smoke-contact-sheet.ps1` bez `--headless`, výstup v `%TEMP%\vlacky-vi-b2-smoke\`.
 - Kontroly s LOD modely: `view_test.gd`, `character_lod_checks.gd`, `lamp_checks.gd`, `painted_view_checks.gd`, `christmas_view_checks.gd`, `smoke_variants_checks.gd`, `snowman_checks.gd`. Vzhled vozidel má mít i variantu s LOD modely.
 - Pomocné `*_checks.gd` volají jednotlivé sady, např. `building_test.gd` volá `lamp_checks` a `snowman_checks`; rodina `play_*` (`advanced_play`, `play_world`, `play_roads`, `play_traffic`) volá `garden_checks`, `boat_checks`, `playground_checks`, `house_door_checks` a `road_geometry_checks`.
 

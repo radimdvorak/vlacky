@@ -1622,8 +1622,8 @@ func _run_inner() -> Dictionary:
 			# One short line for Android logcat; the full record stays in the report.
 			# The guard state and the two window-edge memory readings travel here
 			# because the gameplay summary line is kept under the 1024-byte limit.
-			# The counters are a second line: with the VI-B2 smoke and landscape
-			# counters the combined object no longer fits into one logcat entry.
+			# The counters travel on a second line: the combined object no
+			# longer fits into one logcat entry.
 			print("BENCH_3D_ACTIVITY ", JSON.stringify({"mode": case[0], "profile": result.profile, "scenario": scenario, "perf_fixes": PerfFixes.label(),
 				"frame_guard": "off" if frame_guard_disabled else "on", "guard_level": experiment.controller.frame_guard.level,
 				"render_scale": experiment.viewport_3d.scaling_3d_scale,
@@ -1991,7 +1991,6 @@ func _run_switch_diag(snapshot: Dictionary, switch_scenario := "") -> Dictionary
 		var deadline := Time.get_ticks_usec() + 1500000
 		while Time.get_ticks_usec() < deadline: await get_tree().process_frame
 		var culled := get_tree().get_node_count_in_group("cargo_culled_figures")
-		var culled_smoke := get_tree().get_node_count_in_group("smoke_culled_draws")
 		var smoke_before: int = world._smoke._live_clouds
 		var s0 := Time.get_ticks_usec()
 		experiment.set_mode(0)
@@ -2000,7 +1999,7 @@ func _run_switch_diag(snapshot: Dictionary, switch_scenario := "") -> Dictionary
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		var s2 := Time.get_ticks_usec()
-		warm_to_2d.append({"set_mode_ms": snappedf((s1 - s0) / 1000.0, 0.01), "first_frame_ms": snappedf((s2 - s0) / 1000.0, 0.01), "culled_figures": culled, "culled_smoke": culled_smoke, "smoke_live_before": smoke_before, "smoke_live_after": smoke_after})
+		warm_to_2d.append({"set_mode_ms": snappedf((s1 - s0) / 1000.0, 0.01), "first_frame_ms": snappedf((s2 - s0) / 1000.0, 0.01), "culled_figures": culled, "smoke_live_before": smoke_before, "smoke_live_after": smoke_after})
 	for _i in 10: await get_tree().process_frame
 	experiment.view.scenery._chunk_cache.clear()
 	experiment.view.ground_shadows.clear_cache()

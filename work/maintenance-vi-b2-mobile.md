@@ -1,5 +1,7 @@
 # Maintenance VI-B2: mobilní měření na Moto G73 5G
 
+**Stav: zamítnuto, produkční kód nezměněn (stav po VI-B1). Experimentální implementace a přepínače (`B2B`, `K1*`) jsou jen ve větvi `archive/vi-b2-experiments` @ `962b3aa`; příkazy v dokumentu s těmito přepínači fungují jen tam.**
+
 - **Datum:** 2026-12-09
 - **Větev:** `relay/jsi-pracovn-agent-benchmarky-v-repozit-i`, základ `maintenance/vi-b2-rendering-optimization` @ `792e620`
 - **Zařízení:** Moto G73 5G, USB `ZY22HCGNVX`, Android 14 (SDK 34), PowerVR B-Series BXM-8-256, displej 1080×2400, okno benchmarku 1600×720, balíček `cz.vlacky.hra.benchmark`

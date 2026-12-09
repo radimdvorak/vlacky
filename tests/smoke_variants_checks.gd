@@ -6,11 +6,8 @@ extends RefCounted
 const Support := preload("res://tests/test_support.gd")
 const Main := preload("res://scripts/main.gd")
 const WorldView := preload("res://scripts/view3d/world_view.gd")
-const ViewMode := preload("res://scripts/view3d/view_mode.gd")
-const Smoke := preload("res://scripts/smoke.gd")
 const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 const ChimneySmoke := preload("res://scripts/view3d/chimney_smoke.gd")
-const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
 
 
 static func run(t) -> void:
@@ -38,12 +35,9 @@ static func run(t) -> void:
 	await _check_2d_pool(t, world)
 	await _check_3d_variants(t, world, cottage, person)
 	await _check_locomotive_smoke(t)
-	await _check_culled_gate(t)
 
 	SmokeVariants.set_current("B")
 	SmokeVariants.all_seasons = false
-	PerfFixes.reset()
-	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
 
 
 static func _check_atlas(t) -> void:
@@ -291,83 +285,3 @@ static func _check_locomotive_smoke(t) -> void:
 
 	view.queue_free()
 	await t.process_frame
-
-
-## VI-B2: the 2D smoke is skipped only while the 3D view culls its canvas. The
-## gate must not fire without 3D, must stop spawning while culled and must rebuild
-## the clouds of the currently active sources when the map returns.
-static func _check_culled_gate(t) -> void:
-	t._world = await Support.fresh_world(t, t._world, false, false)
-	var world = t._world
-	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
-	world.set_calendar_month(12)
-	world._set_season("winter")
-	world._set_christmas(true)
-	SmokeVariants.set_current("B")
-	SmokeVariants.all_seasons = false
-	PerfFixes.apply("O1+O2+B1A+B1B+B1C+B1D+K1DRAW+K1UPD+K1REBUILD")
-	var cottage = preload("res://tests/christmas_checks.gd")._place_feature(world, Main.Toolbar.Action.COTTAGE, Vector2(640, 420))
-	t._check(cottage != null, "Smoke gate test places a cottage")
-	if cottage == null: return
-	var first_person := Main.Cargo.new()
-	first_person.character_kind = "person"
-	cottage.add_child(first_person)
-	first_person.position = cottage.door_local()
-	first_person.play_slot = Main.Cargo.HOME
-	first_person.home = cottage
-	first_person.hide()
-	world._cargo.append(first_person)
-	var smoke = world._smoke
-	smoke.clear()
-	for _i in 40:
-		smoke._process(0.1)
-	t._check(smoke._live_clouds >= 1 and smoke.born_total >= 1, "2D smoke spawns without a 3D view (gate inactive)")
-
-	# Culled (as in 3D): no spawning, no ageing and the node waits in the group.
-	smoke.clear()
-	var born_before: int = smoke.born_total
-	t.root.canvas_cull_mask = ViewMode.OVERLAY_BIT
-	for _i in 40:
-		smoke._process(0.1)
-	t._check(smoke._live_clouds == 0 and smoke.born_total == born_before, "Culled 2D smoke spawns nothing and keeps its pool clear")
-	t._check(smoke.is_in_group(Smoke.CULLED_DRAWS), "Culled 2D smoke registers for the redraw after cull")
-
-	# Return to 2D: the active Christmas chimneys are preheated at a random age.
-	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
-	smoke.redraw_after_cull()
-	t._check(not smoke.is_in_group(Smoke.CULLED_DRAWS) and smoke._live_clouds >= 2, "Returning to 2D preheats the clouds of the smoking chimney")
-
-	# A house added while culled is included; a house removed while culled is not.
-	var second = preload("res://tests/christmas_checks.gd")._place_feature(world, Main.Toolbar.Action.COTTAGE, Vector2(860, 420))
-	var second_person := Main.Cargo.new()
-	second_person.character_kind = "person"
-	world._cargo_layer.add_child(second_person)
-	world._cargo.append(second_person)
-	if second != null: second.enter(second_person)
-	t.root.canvas_cull_mask = ViewMode.OVERLAY_BIT
-	for _i in 10:
-		smoke._process(0.1)
-	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
-	smoke.redraw_after_cull()
-	t._check(smoke._live_clouds == 4, "Rebuild after cull preheats both inhabited houses (%d)" % smoke._live_clouds)
-	t.root.canvas_cull_mask = ViewMode.OVERLAY_BIT
-	cottage.release_resident(false)
-	for _i in 5:
-		smoke._process(0.1)
-	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
-	smoke.redraw_after_cull()
-	t._check(smoke._live_clouds == 2, "Rebuild after cull drops the emptied house and keeps the other (%d)" % smoke._live_clouds)
-
-	# Christmas off while culled: the return has no chimney source to preheat.
-	world._set_christmas(false)
-	t.root.canvas_cull_mask = ViewMode.OVERLAY_BIT
-	for _i in 5:
-		smoke._process(0.1)
-	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
-	smoke.redraw_after_cull()
-	t._check(smoke._live_clouds == 0, "Return without Christmas preheats no chimney clouds")
-	t._check(first_person != null and is_instance_valid(first_person), "The first resident still exists after the rebuild checks")
-
-	# A new world starts with an empty smoke node and no culled registration.
-	t._world = await Support.fresh_world(t, t._world, false, false)
-	t._check(t._world._smoke._live_clouds == 0 and not t._world._smoke.is_in_group(Smoke.CULLED_DRAWS), "A replaced world starts with a clean smoke state")

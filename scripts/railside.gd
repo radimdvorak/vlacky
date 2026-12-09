@@ -24,13 +24,6 @@ enum { PEBBLE, TUFT, FLOWER }
 enum { KIND, AT, SIZE, ANGLE, COLOUR, EXTRA, TRACK, OFFSET }
 
 static var style := 3
-## Benchmark A/B and test counters for deferred 2D landscape preparation/drawing (B2B).
-## Kept in this RefCounted script so Node scripts hold no static graph alive at exit.
-static var skip_culled_preparation := true
-static var skipped_preparations := 0
-static var prepared_passes := 0
-static var skipped_draws := 0
-static var drawn := 0
 
 const STYLES := {
 	1: {"step": 24.0, "pebble": 0.55, "pebble_more": 0.25, "pebble_reach": 4.5, "pebble_size": [1.5, 2.4], "stone": 0.0,

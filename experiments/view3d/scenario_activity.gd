@@ -11,8 +11,6 @@ const PlaygroundArt := preload("res://scripts/playground_art.gd")
 const BoatArt := preload("res://scripts/boat_art.gd")
 const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const TrainArt := preload("res://scripts/train_art.gd")
-const Railside := preload("res://scripts/railside.gd")
-const Smoke := preload("res://scripts/smoke.gd")
 const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 
 ## A swing must visibly oscillate: the amplitude of one push is about 0.5 rad and
@@ -55,6 +53,7 @@ var waiting_seconds := 0.0
 var waiting_segments := 0
 var watered_beds: Dictionary = {}
 var train_distance := 0.0
+var smoke_live_max := 0
 
 var _clock := 0.0
 var _next := 0.0
@@ -86,6 +85,7 @@ func begin() -> void:
 	waiting_segments = 0
 	watered_beds.clear()
 	train_distance = 0.0
+	smoke_live_max = 0
 	boat_distances.clear()
 	for boat in _boats():
 		boat_distances.append(0.0)
@@ -132,11 +132,7 @@ func finish() -> Dictionary:
 		"waiting_segments": waiting_segments,
 		"watered_beds": watered_beds.size(),
 		"train_distance": snappedf(train_distance, 0.1),
-		"smoke_born": int(end_values.get("smoke_born_total", 0)) - int(begin_values.get("smoke_born_total", 0)),
-		"smoke_born_chimneys": int(end_values.get("smoke_born_chimneys", 0)) - int(begin_values.get("smoke_born_chimneys", 0)),
-		"smoke_born_locomotives": int(end_values.get("smoke_born_locomotives", 0)) - int(begin_values.get("smoke_born_locomotives", 0)),
-		"smoke_covered": int(end_values.get("smoke_covered_calls", 0)) - int(begin_values.get("smoke_covered_calls", 0)),
-		"smoke_redraws": int(end_values.get("smoke_redraws", 0)) - int(begin_values.get("smoke_redraws", 0)),
+		"smoke_live_max": smoke_live_max,
 		"samples": samples,
 		"sample_ms": snappedf(sample_ms, 0.001),
 		"draw_counters": _draw_delta(draw_start, _draw_counters()),
@@ -220,6 +216,8 @@ func _collect(step: float) -> void:
 			if _previous.has(key):
 				train_distance += at.distance_to(Vector2(_previous[key]))
 			_previous[key] = at
+		if world._smoke != null:
+			smoke_live_max = maxi(smoke_live_max, int(world._smoke._live_clouds))
 
 
 func _snapshot() -> Dictionary:
@@ -268,11 +266,6 @@ func _snapshot() -> Dictionary:
 		"smoke_variant": SmokeVariants.current,
 		"smoke_all_seasons": SmokeVariants.all_seasons,
 		"smoke_live": smoke._live_clouds if smoke != null else -1,
-		"smoke_born_total": smoke.born_total if smoke != null else -1,
-		"smoke_born_chimneys": smoke.born_chimneys if smoke != null else -1,
-		"smoke_born_locomotives": smoke.born_locomotives if smoke != null else -1,
-		"smoke_covered_calls": smoke.covered_calls if smoke != null else -1,
-		"smoke_redraws": smoke.redraw_requests if smoke != null else -1,
 	}
 
 
@@ -315,21 +308,11 @@ func _problems(counters: Dictionary) -> Array:
 			problems.append("only %d inhabited houses with a chimney" % int(end_values.get("inhabited_houses", 0)))
 		if counters.train_distance < S5_TRAIN_DISTANCE:
 			problems.append("locomotives moved only %.1f units" % counters.train_distance)
-		var updates_skipped: bool = bool(end_values.get("in_3d", false)) and Smoke.skip_culled_updates
 		var expects_chimneys: bool = bool(end_values.get("christmas", false)) or SmokeVariants.all_seasons
-		if updates_skipped:
-			# K1UPD/K1REBUILD: no cloud may be born while the 2D map is culled.
-			if int(counters.smoke_born) != 0:
-				problems.append("smoke updates ran in 3D: %d clouds were born" % int(counters.smoke_born))
-		else:
-			if expects_chimneys and int(counters.smoke_born_chimneys) < 1:
-				problems.append("no chimney cloud was born")
-			if int(counters.smoke_born_locomotives) < 1:
-				problems.append("no locomotive steam cloud was born")
-			if int(end_values.get("smoke_live", 0)) < 1:
-				problems.append("no live smoke cloud at the end")
-			if int(counters.smoke_covered) < 1:
-				problems.append("the covered test never ran")
+		# The live clouds are sampled at 10 Hz; a smoking chimney must show
+		# at least one at some point of the measured window.
+		if expects_chimneys and int(counters.smoke_live_max) < 1:
+			problems.append("no live smoke cloud was seen")
 	return problems
 
 
@@ -373,9 +356,6 @@ func _draw_counters() -> Dictionary:
 		"boat": {"drawn": BoatArt.drawn, "skipped": BoatArt.skipped_draws},
 		"crossing": {"drawn": CrossingGeometry.drawn, "skipped": CrossingGeometry.skipped_draws},
 		"train_indicator": {"drawn": TrainArt.drawn, "skipped": TrainArt.skipped_draws},
-		"landscape": {"drawn": Railside.drawn, "skipped": Railside.skipped_draws},
-		"landscape_prepare": {"drawn": Railside.prepared_passes, "skipped": Railside.skipped_preparations},
-		"smoke": {"drawn": Smoke.drawn, "skipped": Smoke.skipped_draws},
 	}
 
 

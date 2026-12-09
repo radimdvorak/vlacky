@@ -1,5 +1,7 @@
 # Maintenance VI-B2-A: kouř a pára ve 2D (experiment E3)
 
+**Stav: zamítnuto, produkční kód nezměněn (stav po VI-B1). Experimentální implementace a přepínače (`B2B`, `K1*`) jsou jen ve větvi `archive/vi-b2-experiments` @ `962b3aa`; příkazy v dokumentu s těmito přepínači fungují jen tam.**
+
 - **Datum:** 2026-12-09
 - **Větev:** `relay/jsi-pracovn-agent-v-repozit-i-vl-ky-godo-4`
 - **Základ:** `3946a08` (`maintenance/vi-b2-rendering-optimization`, VI-A + VI-B1); měřicí běhy na pracovním stromu, finální revize po odstranění vypnutých sond `0ba383d`
