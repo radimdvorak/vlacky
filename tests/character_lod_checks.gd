@@ -545,7 +545,8 @@ static func _variant_checks(view, world, check: Callable) -> void:
 	var production_label: String = PerfFixes.label()
 	check.call(PerfFixes.apply("0") and PerfFixes.label() == "0" and PerfFixes.apply("") and PerfFixes.label() == production_label
 		and not PerfFixes.apply("O3") and PerfFixes.apply("o2") and PerfFixes.label() == "O2", "Empty perf fixes mean production, 0 none, unknown names fail")
-	check.call(PerfFixes.apply("B1A") and PerfFixes.label() == "B1A", "A single VI-B1 fix can be measured alone")
+	check.call(PerfFixes.apply("B1A") and PerfFixes.label() == "B1A"
+		and PerfFixes.apply("B1A+B1B+B1C+B1D") and PerfFixes.label() == "B1A+B1B+B1C+B1D", "The VI-B1 fixes can be measured alone and combined")
 	PerfFixes.reset()
 	# The game never reads the switch: only the benchmark and the experiment call apply_cli.
 	var callers: Array = []

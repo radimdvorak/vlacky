@@ -1,5 +1,10 @@
 extends RefCounted
 ## Source art shared by the runtime atlas and vector fallback.
+## Benchmark A/B and test counters for the waiting-train bubble (B1D); static
+## state lives in this RefCounted script, not on the Node script (see VI-B1).
+static var skip_culled_wait_indicator := true
+static var skipped_draws := 0
+static var drawn := 0
 
 static func box(canvas, rect: Rect2, color: Color, radius: int) -> void:
 	var style := StyleBoxFlat.new()
