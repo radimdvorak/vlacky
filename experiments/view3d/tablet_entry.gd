@@ -741,7 +741,12 @@ func start(action: String) -> void:
 func _print_meta(metadata: Dictionary) -> void:
 	var main := metadata.duplicate()
 	var text := {"method": metadata.get("method", ""), "method_revision": metadata.get("method_revision", "")}
-	if metadata.has("switch_diag"): text["switch_diag"] = metadata["switch_diag"]
+	if metadata.has("switch_diag"):
+		# The VI-C detail (map, process costs, memory, census, masks) travels on
+		# its own BENCH_2D_VS_3D lines; logcat cuts one entry around 1 KB.
+		var switch_text: Dictionary = metadata["switch_diag"].duplicate(true)
+		switch_text.erase("two_d_after_3d")
+		text["switch_diag"] = switch_text
 	main.erase("method")
 	main.erase("method_revision")
 	main.erase("switch_diag")

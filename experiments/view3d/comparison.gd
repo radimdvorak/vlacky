@@ -216,7 +216,7 @@ static func driver_description() -> String:
 func _ready() -> void:
 	RenderingServer.frame_pre_draw.connect(func(): _pre_draw_usec = Time.get_ticks_usec())
 
-func spawn(snapshot: Dictionary, keep_fixed := false):
+func spawn(snapshot: Dictionary, keep_fixed := false, start_in_2d := false):
 	var opts := RenderOptions.from_profile(profile)
 	opts.grove_chunk_cells = 16  # A case may change it afterwards; every world starts with the usual batches.
 	opts.hlod_distance = hlod_distance if hlod_groves else 0.0  # The far-forest cases set their own value after spawning.
@@ -228,6 +228,7 @@ func spawn(snapshot: Dictionary, keep_fixed := false):
 	experiment.fixture_name = fixture
 	experiment.initial_snapshot = snapshot
 	experiment.probe_crop_batches = landscape_cost_cases
+	experiment.skip_initial_3d = start_in_2d
 	root.add_child(experiment)
 	# The 3D world renders into its own SubViewport; the diagnostic scale applies there.
 	if experiment.viewport_3d:
@@ -1960,23 +1961,183 @@ func _print_cpu_report(mode_name: String, report: Dictionary, update_total_ms: f
 		if not q_group.is_empty(): print("BENCH_2D_QUEUES ", JSON.stringify({"mode": mode_name, "q": q_group}))
 
 
+## Full-frame summary of a 2D map window (same pacing as the measured cases).
+func _measure_2d_window(seconds: float) -> Dictionary:
+	var times: Array = []
+	var main_sum := 0.0
+	var render_sum := 0.0
+	var start := Time.get_ticks_usec()
+	var deadline := start + int(seconds * 1000000.0)
+	var prev := start
+	while Time.get_ticks_usec() < deadline:
+		await get_tree().process_frame
+		var pre := Time.get_ticks_usec()
+		await RenderingServer.frame_post_draw
+		var post := Time.get_ticks_usec()
+		times.append((post - prev) / 1000.0)
+		main_sum += (pre - prev) / 1000.0
+		render_sum += (post - pre) / 1000.0
+		prev = post
+	var sorted := times.duplicate()
+	sorted.sort()
+	var total := 0.0
+	for ms in times: total += ms
+	return {
+		"frames": times.size(),
+		"mean_ms": snappedf(total / maxf(1.0, times.size()), 0.01),
+		"p50_ms": snappedf(_sorted_at(sorted, 0.5), 0.01),
+		"p95_ms": snappedf(_sorted_at(sorted, 0.95), 0.01),
+		"max_ms": snappedf(sorted[-1] if not sorted.is_empty() else 0.0, 0.01),
+		"main_update_ms": snappedf(main_sum / maxf(1.0, times.size()), 0.01),
+		"render_phase_ms": snappedf(render_sum / maxf(1.0, times.size()), 0.01),
+	}
+
+
+static func _sorted_at(sorted_values: Array, fraction: float) -> float:
+	if sorted_values.is_empty(): return 0.0
+	return sorted_values[clampi(ceili(sorted_values.size() * fraction) - 1, 0, sorted_values.size() - 1)]
+
+
+func _lamp_state(world, experiment) -> Dictionary:
+	var lamps: Array = world._features.filter(func(feature): return is_instance_valid(feature) and feature.kind == "lamp")
+	var lamp = experiment.view.lamp_lighting
+	return {
+		"count": lamps.size(),
+		"lit_2d": lamps.size() if world._evening else 0,
+		"evening": world._evening,
+		"entries_3d": lamp.entries.size() if lamp != null and is_instance_valid(lamp) else 0,
+		"lit_3d": lamp._lit if lamp != null and is_instance_valid(lamp) else false,
+		"lights_3d": lamp.active_lights() if lamp != null and is_instance_valid(lamp) else -1,
+		"processing": lamp != null and is_instance_valid(lamp) and lamp.is_processing(),
+	}
+
+
+## What of the 3D tree still exists and still has _process enabled.
+func _view_tree_census(experiment) -> Dictionary:
+	var view = experiment.view
+	var nodes := 0
+	var process_nodes: Dictionary = {}
+	for node in view.find_children("*", "", true, false):
+		nodes += 1
+		if node.has_method("_process") and node.is_processing():
+			var key := _node_draw_key(node)
+			process_nodes[key] = process_nodes.get(key, 0) + 1
+	var lamp = view.lamp_lighting
+	var static_light = lamp.static_light if lamp != null and is_instance_valid(lamp) else null
+	var figure = experiment.controller.figure_move
+	return {
+		"view_nodes": nodes,
+		"process_nodes": process_nodes,
+		"lamp_entries": lamp.entries.size() if lamp != null and is_instance_valid(lamp) else 0,
+		"lamp_lit": lamp._lit if lamp != null and is_instance_valid(lamp) else false,
+		"lamp_lights_3d": lamp.active_lights() if lamp != null and is_instance_valid(lamp) else -1,
+		"lamp_processing": lamp != null and is_instance_valid(lamp) and lamp.is_processing(),
+		"static_lamp_processing": static_light != null and is_instance_valid(static_light) and static_light.is_processing(),
+		"figure_move_processing": figure != null and is_instance_valid(figure) and figure.is_processing(),
+		"ground_shadow_nodes": view.ground_shadows.nodes.size(),
+		"ground_shadow_pending": view.ground_shadows.pending,
+		"static_root_children": view.static_root.get_child_count(),
+	}
+
+
+## Exclusive cost of the residual 3D _process work: engine processing is paused
+## and the functions are timed directly (no production probe is added).
+func _candidate_process_costs(experiment) -> Dictionary:
+	var view = experiment.view
+	var lamp = view.lamp_lighting
+	if lamp == null or not is_instance_valid(lamp): return {"available": false, "lamp_entries": 0}
+	var static_light = lamp.static_light
+	var figure = experiment.controller.figure_move
+	var lamp_on: bool = lamp.is_processing()
+	var static_on: bool = static_light != null and is_instance_valid(static_light) and static_light.is_processing()
+	var figure_on: bool = figure != null and is_instance_valid(figure) and figure.is_processing()
+	lamp.set_process(false)
+	if static_light != null and is_instance_valid(static_light): static_light.set_process(false)
+	if figure != null and is_instance_valid(figure): figure.set_process(false)
+	var saved_next: float = lamp._next_selection
+	# The per-frame slot loop, with the 0.25 s selection tick parked.
+	lamp._next_selection = 1000.0
+	var t0 := Time.get_ticks_usec()
+	for _i in 2000: lamp._process(0.0)
+	var steady_us := (Time.get_ticks_usec() - t0) / 2000.0
+	# The selection tick that normally runs every 0.25 s.
+	lamp._next_selection = 0.0
+	t0 = Time.get_ticks_usec()
+	for _i in 500: lamp._process(0.26)
+	var selection_us := (Time.get_ticks_usec() - t0) / 500.0
+	var static_us := 0.0
+	if static_light != null and is_instance_valid(static_light):
+		t0 = Time.get_ticks_usec()
+		for _i in 20000: static_light._process(0.0)
+		static_us = (Time.get_ticks_usec() - t0) / 20000.0
+	var figure_us := 0.0
+	if figure != null and is_instance_valid(figure):
+		t0 = Time.get_ticks_usec()
+		for _i in 20000: figure._process(0.0)
+		figure_us = (Time.get_ticks_usec() - t0) / 20000.0
+	lamp._next_selection = saved_next
+	lamp.set_process(lamp_on)
+	if static_light != null and is_instance_valid(static_light): static_light.set_process(static_on)
+	if figure != null and is_instance_valid(figure): figure.set_process(figure_on)
+	var per_frame := steady_us + selection_us / 15.0 + static_us + figure_us
+	return {
+		"available": true,
+		"lamp_entries": lamp.entries.size(),
+		"lamp_steady_us": snappedf(steady_us, 0.01),
+		"lamp_selection_us": snappedf(selection_us, 0.01),
+		"static_us": snappedf(static_us, 0.01),
+		"figure_us": snappedf(figure_us, 0.01),
+		"amortized_60_us": snappedf(per_frame, 0.01),
+		"amortized_60_ms": snappedf(per_frame / 1000.0, 0.0001),
+	}
+
+
+func _set_candidate_processes(experiment, enabled: bool) -> void:
+	var lamp = experiment.view.lamp_lighting
+	if lamp != null and is_instance_valid(lamp):
+		lamp.set_process(enabled)
+		var static_light = lamp.static_light
+		if static_light != null and is_instance_valid(static_light): static_light.set_process(enabled)
+	var figure = experiment.controller.figure_move
+	if figure != null and is_instance_valid(figure): figure.set_process(enabled)
+
+
 func _run_switch_diag(snapshot: Dictionary, switch_scenario := "") -> Dictionary:
 	Probe.enabled = false
 	Probe.detail_enabled = false
-	var experiment = await spawn(snapshot)
+	# Start in 2D so the first map window is a real pre-3D baseline.
+	var experiment = await spawn(snapshot, false, true)
 	if experiment == null: return {}
 	var world = experiment.world
 	if switch_scenario != "":
 		# The scenario objects exist before the first 3D entry, so the return
 		# measurement includes their culled drawing and the smoke sources.
 		preload("res://experiments/view3d/scenario_fixture.gd").populate(world, switch_scenario)
+		if switch_scenario == "S4":
+			# The combined live world runs at evening in the measured cases, so the
+			# lamps really light; without this the switch probe measured dark lamps.
+			world._set_evening(true)
 		if switch_scenario == "S5":
 			world._set_season("winter")
 			world.set_calendar_month(12)
 			world._set_christmas(true)
-		await experiment.view.rebuild(world.world_state)
 	world.set_simulation_paused(false)
 	for _i in (90 if switch_scenario == "S5" else 30): await get_tree().process_frame
+	var lamps_before := _lamp_state(world, experiment)
+	var mem_before_3d := _memory_snapshot(experiment)
+	var census_before_3d := _view_tree_census(experiment)
+	var map_before_3d := await _measure_2d_window(2.0)
+	# Build the 3D tree while still in 2D: this is the state the game keeps after
+	# the first visit, including the residual 3D _process work.
+	if switch_scenario != "":
+		await experiment.view.rebuild(world.world_state)
+	else:
+		await experiment.view.ensure_built(world.world_state, true)
+	for _i in 5: await get_tree().process_frame
+	var lamps_after_build := _lamp_state(world, experiment)
+	var mem_after_build := _memory_snapshot(experiment)
+	var census_after_build := _view_tree_census(experiment)
+	var map_built_before_entry := await _measure_2d_window(2.0)
 	var warm_to_3d: Array = []
 	var warm_to_2d: Array = []
 	for _cycle in 3:
@@ -2001,6 +2162,16 @@ func _run_switch_diag(snapshot: Dictionary, switch_scenario := "") -> Dictionary
 		var s2 := Time.get_ticks_usec()
 		warm_to_2d.append({"set_mode_ms": snappedf((s1 - s0) / 1000.0, 0.01), "first_frame_ms": snappedf((s2 - s0) / 1000.0, 0.01), "culled_figures": culled, "smoke_live_before": smoke_before, "smoke_live_after": smoke_after})
 	for _i in 10: await get_tree().process_frame
+	var lamps_after_return := _lamp_state(world, experiment)
+	var mem_after_return := _memory_snapshot(experiment)
+	var census_after_return := _view_tree_census(experiment)
+	var map_after_3d := await _measure_2d_window(3.0)
+	var process_costs := _candidate_process_costs(experiment)
+	# A/B of the same 2D map with the three candidates' _process disabled and back.
+	_set_candidate_processes(experiment, false)
+	var map_candidates_off := await _measure_2d_window(2.0)
+	_set_candidate_processes(experiment, true)
+	var map_candidates_on := await _measure_2d_window(2.0)
 	experiment.view.scenery._chunk_cache.clear()
 	experiment.view.ground_shadows.clear_cache()
 	experiment.view._built_signature.clear()
@@ -2012,14 +2183,81 @@ func _run_switch_diag(snapshot: Dictionary, switch_scenario := "") -> Dictionary
 	await RenderingServer.frame_post_draw
 	var c2 := Time.get_ticks_usec()
 	var cold_to_3d := {"set_mode_ms": snappedf((c1 - c0) / 1000.0, 0.01), "first_frame_ms": snappedf((c2 - c0) / 1000.0, 0.01), "build_ms": snappedf(experiment.view.last_build_ms, 0.01)}
+	# Let the cold rebuild finish its masks, then flip the evening in 3D and
+	# return at once: the remaining mask work is what a 2D map still pays.
+	var mask_wait := Time.get_ticks_usec()
+	while experiment.view.ground_shadows.pending and (Time.get_ticks_usec() - mask_wait) < 10000000:
+		await get_tree().process_frame
+	world._set_evening(not world._evening)
+	await get_tree().process_frame
+	Probe.reset()
+	var e0 := Time.get_ticks_usec()
+	experiment.set_mode(0)
+	var e1 := Time.get_ticks_usec()
+	var evening_to_2d_probes := Probe.snapshot()
+	var pending_on_exit: bool = experiment.view.ground_shadows.pending
+	var tail_frames := 0
+	var tail_max_ms := 0.0
+	var tail_prev := Time.get_ticks_usec()
+	while experiment.view.ground_shadows.pending and (Time.get_ticks_usec() - e0) < 10000000:
+		await get_tree().process_frame
+		var now_us := Time.get_ticks_usec()
+		tail_max_ms = maxf(tail_max_ms, (now_us - tail_prev) / 1000.0)
+		tail_prev = now_us
+		tail_frames += 1
+	var tail_wall_ms := (Time.get_ticks_usec() - e0) / 1000.0
+	var tail_pending_after: bool = experiment.view.ground_shadows.pending
+	var mem_before_reset := _memory_snapshot(experiment)
+	world._reset_world(false)
+	for _i in 30: await get_tree().process_frame
+	var mem_after_reset := _memory_snapshot(experiment)
+	var census_after_reset := _view_tree_census(experiment)
+	var painted_shadows: bool = experiment.view.painted_shadows
+	var hybrid_shadows: bool = experiment.view.hybrid_shadows
 	await dispose(experiment)
-	var out := {"warm_2d_to_3d": warm_to_3d, "warm_3d_to_2d": warm_to_2d, "cold_2d_to_3d": cold_to_3d}
-	print("BENCH_3D_SWITCH ", JSON.stringify(out))
+	var warm_out := {"warm_2d_to_3d": warm_to_3d, "warm_3d_to_2d": warm_to_2d, "cold_2d_to_3d": cold_to_3d}
+	var two_d_out := {
+		"lamps": {"before_3d": lamps_before, "after_build": lamps_after_build, "after_return": lamps_after_return},
+		"map_before_3d": map_before_3d,
+		"map_built_before_entry": map_built_before_entry,
+		"map_after_3d": map_after_3d,
+		"map_candidates_off": map_candidates_off,
+		"map_candidates_on": map_candidates_on,
+		"process_costs": process_costs,
+		"census": {"before_3d": census_before_3d, "after_build": census_after_build, "after_return": census_after_return, "after_reset": census_after_reset},
+		"memory": {"before_3d": mem_before_3d, "after_build": mem_after_build, "after_return": mem_after_return, "before_reset": mem_before_reset, "after_reset": mem_after_reset},
+		"ground_shadows_tail_2d": {
+			"painted_shadows": painted_shadows,
+			"hybrid_shadows": hybrid_shadows,
+			"set_mode_ms": snappedf((e1 - e0) / 1000.0, 0.01),
+			"pending_on_exit": pending_on_exit,
+			"pending_after_wait": tail_pending_after,
+			"frames_until_done": tail_frames,
+			"wall_ms_until_done": snappedf(tail_wall_ms, 0.01),
+			"max_frame_ms": snappedf(tail_max_ms, 0.01),
+			"probes": evening_to_2d_probes.probes,
+		},
+	}
+	var out := warm_out.duplicate(true)
+	out["two_d_after_3d"] = two_d_out
+	print("BENCH_3D_SWITCH ", JSON.stringify(warm_out))
+	print("BENCH_2D_VS_3D_MAP ", JSON.stringify({"before_3d": map_before_3d, "built_before_entry": map_built_before_entry, "after_3d": map_after_3d, "candidates_off": map_candidates_off, "candidates_on": map_candidates_on}))
+	print("BENCH_2D_VS_3D_LAMPS ", JSON.stringify(two_d_out["lamps"]))
+	print("BENCH_2D_VS_3D_PROCESS ", JSON.stringify(process_costs))
+	print("BENCH_2D_VS_3D_MEMORY_A ", JSON.stringify({"before_3d": mem_before_3d, "after_build": mem_after_build}))
+	print("BENCH_2D_VS_3D_MEMORY_B ", JSON.stringify({"after_return": mem_after_return, "before_reset": mem_before_reset}))
+	print("BENCH_2D_VS_3D_MEMORY_C ", JSON.stringify({"after_reset": mem_after_reset}))
+	print("BENCH_2D_VS_3D_CENSUS_A ", JSON.stringify({"before_3d": census_before_3d, "after_build": census_after_build}))
+	print("BENCH_2D_VS_3D_CENSUS_B ", JSON.stringify({"after_return": census_after_return, "after_reset": census_after_reset}))
+	print("BENCH_2D_VS_3D_TAIL ", JSON.stringify(two_d_out["ground_shadows_tail_2d"]))
 	return out
 
 
 static func _memory_snapshot(experiment) -> Dictionary:
 	var view = experiment.view
+	var lamp = view.lamp_lighting if view != null else null
+	var static_light = lamp.static_light if lamp != null and is_instance_valid(lamp) else null
+	var figure = experiment.controller.figure_move if experiment.controller != null else null
 	return {
 		"memory_static_mb": snappedf(Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, 0.01),
 		"memory_static_max_mb": snappedf(Performance.get_monitor(Performance.MEMORY_STATIC_MAX) / 1048576.0, 0.01),
@@ -2028,7 +2266,13 @@ static func _memory_snapshot(experiment) -> Dictionary:
 		"controller_exists": experiment.controller != null,
 		"static_root_children": view.static_root.get_child_count() if view != null and view.static_root != null else 0,
 		"ground_shadow_nodes": view.ground_shadows.nodes.size() if view != null and view.ground_shadows != null else 0,
-		"lamp_entries": view.lamp_lighting.entries.size() if view != null and view.lamp_lighting != null else 0,
+		"lamp_entries": lamp.entries.size() if lamp != null and is_instance_valid(lamp) else 0,
+		"view_nodes": view.find_children("*", "", true, false).size() if view != null else 0,
+		"viewport_update": experiment.viewport_3d.render_target_update_mode if experiment.viewport_3d != null else -1,
+		"lamp_processing": lamp != null and is_instance_valid(lamp) and lamp.is_processing(),
+		"static_lamp_processing": static_light != null and is_instance_valid(static_light) and static_light.is_processing(),
+		"figure_move_processing": figure != null and is_instance_valid(figure) and figure.is_processing(),
+		"lamp_lights_3d": lamp.active_lights() if lamp != null and is_instance_valid(lamp) else -1,
 	}
 
 
