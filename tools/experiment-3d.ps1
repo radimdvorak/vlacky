@@ -48,6 +48,7 @@ param(
     [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D))*)$')][string]$PerfFixes = ''
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\perf-fixes.ps1"
 # The pattern ignores case; the request and the variant check use upper case.
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -80,6 +81,7 @@ if ($Scenario -and ($Gameplay -or $GameplayGarden -or $GameplayPlayground -or $G
 if ($Scenario -and -not $Benchmark) { throw '-Scenario je součástí benchmarku; přidejte -Benchmark.' }
 if ($Scenario -and $Fixture -eq 'demo') { throw 'Scénáře vyžadují -Fixture regular nebo stress.' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople je alias varianty C; nekombinujte ho s variantou D.' }
+if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 if ($CpuCost -and $FixedStep) { throw '-CpuCost měří skutečný čas a nelze ho kombinovat s -FixedStep.' }
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-3d-pc-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $directory | Out-Null

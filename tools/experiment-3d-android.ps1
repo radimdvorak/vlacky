@@ -40,12 +40,18 @@ param(
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300
 )
 . "$PSScriptRoot\android-common.ps1"
+. "$PSScriptRoot\perf-fixes.ps1"
 # PowerShell is case-insensitive, but the request travels as text: normalise so the
 # app sees exactly the fixture and profile keys it recognises.
 $Fixture = $Fixture.ToLowerInvariant()
 $Profile = @($Profile | ForEach-Object { $_.ToLowerInvariant() })
+if ($Scenario -and $PSBoundParameters.ContainsKey('Profile')) { throw 'Scénář se kombinuje jen s -Fixture, ne s -Profile.' }
+if ($Scenario -and ($Play -or $PlayOnly -or $FixedStep -or $LongRun)) { throw 'Scénář se kombinuje jen s -Fixture regular nebo stress.' }
+if ($Scenario -and $PeopleOnly) { throw 'Scénář se nekombinuje s -PeopleOnly.' }
+if ($Scenario -and $Fixture -eq 'demo') { throw 'Scénáře vyžadují -Fixture regular nebo stress.' }
 if ($Scenario) { $Profile = @('gameplay_' + $Scenario.ToLowerInvariant()) }
 # The pattern ignores case; the request and the variant check use upper case.
+if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
 if (-not $KeepInstalled) { throw '3D tablet measurements require -KeepInstalled (Family Link policy).' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople is an alias of variant C; do not combine it with variant D.' }
@@ -307,7 +313,7 @@ try {
         $expectedVariant = if ($CharacterVariant) { if ($CharacterVariant -eq 'REFERENCE') { 'C' } else { $CharacterVariant } } elseif ($ReferencePeople) { 'C' } else { 'D' }
         if ($PeopleOnly -and (-not $mesh.Count -or @($mesh | Where-Object { $_.variant -ne $expectedVariant }).Count)) { throw "The benchmark did not run character variant $expectedVariant`: $directory" }
         if ($PeopleOnly -and @($mesh | Where-Object { [Math]::Abs([double]$_.render_scale - $RenderScale) -gt 0.001 }).Count) { throw "The benchmark did not render at scale $RenderScale`: $directory" }
-        $expectedFixes = if ($PerfFixes) { $PerfFixes.ToUpperInvariant() } else { 'O1+O2+B1A+B1B+B1C+B1D' }
+        $expectedFixes = Get-CanonicalPerfFixes $PerfFixes
         # An APK older than the switch reports no perf_fixes; that only matters when -PerfFixes asks for a combination.
         if ($PeopleOnly -and @($mesh | Where-Object { ($PerfFixes -or $null -ne $_.perf_fixes) -and $_.perf_fixes -ne $expectedFixes }).Count) { throw "The benchmark did not run performance fixes $expectedFixes`: $directory" }
         $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; mesh=$mesh; draws_2d=$draws2d; queues_2d=$queues2d; switch_diag=$switchReports; activity=$activity; character_variant=$expectedVariant }

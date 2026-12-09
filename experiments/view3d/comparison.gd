@@ -1579,7 +1579,7 @@ func _run_inner() -> Dictionary:
 			result.activity = verdict
 			result.scenario_stats = scenario_stats
 			# One short line for Android logcat; the full record stays in the report.
-			print("BENCH_3D_ACTIVITY ", JSON.stringify({"mode": case[0], "profile": result.profile, "scenario": scenario,
+			print("BENCH_3D_ACTIVITY ", JSON.stringify({"mode": case[0], "profile": result.profile, "scenario": scenario, "perf_fixes": PerfFixes.label(),
 				"ok": verdict.ok, "problems": verdict.problems, "counters": verdict.counters}))
 			if not verdict.ok:
 				# A scenario that did not live would measure nothing: fail the run.
@@ -1775,6 +1775,10 @@ func _run_inner() -> Dictionary:
 			if out_file != null: out_file.store_string(JSON.stringify(report))
 			print("BENCH_HITCH_SUMMARY ", JSON.stringify({"scenario": case[0], "summary": report.summary, "events": report.get("events", []).size(), "viewport_3d": report.viewport_3d, "guard": report.guard_level, "car_distance": snappedf(car_distance, 1.0), "saved": out_file != null}))
 		print("BENCH_3D ", JSON.stringify(summary))
+		if scenario_cases:
+			# Additive JSON only: the log summary must stay under the Android limit.
+			result.perf_fixes = PerfFixes.label()
+			result.draw_counters = result.activity.counters.get("draw_counters", {})
 		if not cpu_report.is_empty():
 			var update_total := 0.0
 			for sample in samples: update_total += sample.main_update_ms
@@ -1830,7 +1834,7 @@ func _run_inner() -> Dictionary:
 		extra_report["switch_diag"] = await _run_switch_diag(snapshot)
 	if post3d_diag:
 		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
-	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "character_variant": PersonLookAssign.variant(), "render_scale": render_scale, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "render_scale": render_scale, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 	if not extra_report.is_empty(): out.merge(extra_report)
 	return out
 

@@ -21,60 +21,155 @@ const Action := Main.Toolbar.Action
 
 
 static func run(t, output := "") -> void:
+	await cleanup(t)
 	if not output.is_empty():
 		await _render_compare(t, output)
+		await cleanup(t)
 		return
 	# The previous view checks may leave the 3D view open; the fixture starts on the map.
-	if t._world != null and t._world.in_3d(): await t._leave_to_map(t._world._toolbar)
 	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
 	await _playground(t)
 	await _boat(t)
 	await _crossing(t)
 	await _wait_indicator(t)
 	await _deterministic_replay(t)
+	await cleanup(t)
+
+
+## Leaves the shared view state exactly as the following check modules expect:
+## on the map, 2D drawing fully visible and every production fix on.
+static func cleanup(t) -> void:
+	if t._world != null and t._world.in_3d():
+		await t._leave_to_map(t._world._toolbar)
+	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
 	PerfFixes.reset()
 
 
 ## Manual render check (`--cull-only --cull-renders=<dir>`): the map after a 3D
 ## round trip must render exactly like the same paused state that never switched.
+## Four live fixtures: playground, closed crossing with lit lights, sailing boat
+## and a waiting train with its countdown bubble.
 static func _render_compare(t, output: String) -> void:
+	for scene in ["playground", "crossing", "boat", "waiting_train"]:
+		await _render_scene(t, output, scene)
+
+
+static func _render_scene(t, output: String, scene: String) -> void:
 	t._world = await Support.fresh_world(t, t._world)
 	var world = t._world
 	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
-	world._select_tool(Action.PLAYGROUND)
-	world._begin_feature(Vector2(620, 370))
-	world._finish_feature()
-	world._clear_press()
-	var park = world._features[0]
-	park.swing_angle = 0.3
-	park.carousel_angle = 0.7
-	park.set_process(false)
 	world._set_season("summer")
 	world._set_evening(false)
+	var focus := Vector2(640, 360)
+	var zoom := 1.4
+	match scene:
+		"playground":
+			world._select_tool(Action.PLAYGROUND)
+			world._begin_feature(Vector2(620, 370))
+			world._finish_feature()
+			world._clear_press()
+			var park = world._features[0]
+			park.swing_angle = 0.3
+			park.carousel_angle = 0.7
+			park.set_process(false)
+			focus = park.position + Vector2(0, -35)
+			zoom = 1.3
+		"crossing":
+			var center := Vector2(640, 360)
+			var rail := Vector2.from_angle(0.63)
+			var track := Main.Track.new()
+			track.add_point(center - rail * 500)
+			track.add_point(center + rail * 500)
+			track.finalize()
+			world._track_layer.add_child(track)
+			world._tracks.append(track)
+			world._network.refresh()
+			var roads: Array[PackedVector2Array] = []
+			for i in 2:
+				var at := center + rail * (i * 400 - 200)
+				var axis := rail.rotated(0.5 if i == 0 else -0.8)
+				roads.append(PackedVector2Array([at - axis * 200, at + axis * 200]))
+			world._roads.replace(roads)
+			var feature = world._roads.crossings[0].feature
+			feature.set_process(false)
+			feature.approaching = true
+			feature.barrier = 1.0
+			feature._clock = 0.25
+			focus = feature.global_position
+			zoom = 1.6
+		"boat":
+			var shore := PackedVector2Array()
+			for i in 40: shore.append(Vector2(640, 380) + Vector2.from_angle(TAU * i / 40) * Vector2(210, 140))
+			world._streams.lakes = [shore]
+			world._streams.refresh()
+			world._select_tool(Action.BOAT)
+			world._place_boat(Vector2(640, 380))
+			var boat = world._boats[0]
+			boat.toggle_mode()
+			boat._process(0.1)
+			boat.set_process(false)
+			boat.position = Vector2(640, 380)
+			boat.speed = 20.0
+			boat.wake_visible = true
+			boat.wake_phase = 1
+			boat.wake_bend = 3.0
+			focus = boat.position
+			zoom = 1.8
+		"waiting_train":
+			var track := Main.Track.new()
+			track.add_point(Vector2(200, 430))
+			track.add_point(Vector2(1150, 430))
+			track.finalize()
+			world._track_layer.add_child(track)
+			world._tracks.append(track)
+			world._network.refresh()
+			world._select_tool(Action.STATION)
+			world._begin_station_placement(Vector2(550, 320))
+			world._finish_station_placement()
+			world._clear_press()
+			world._select_tool(Action.TRAIN)
+			world._place_train(Vector2(400, 430))
+			var train = world._trains[0]
+			world.request_train_auto(train.cars[0].get_instance_id())
+			for i in 2000:
+				train._process(0.1)
+				if train.stopped and train._waiting_station != null and train._departure_remaining > 9.9: break
+			train.set_process(false)
+			train._departure_remaining = 6.5
+			train._wait_indicator.queue_redraw()
+			focus = train.cars[0].global_position + Vector2(0, -40)
+			zoom = 1.5
 	world._select_tool(Action.HAND)
-	world._set_view_anchor(park.position + Vector2(0, -35), Vector2(640, 330), 1.3)
+	world._helpers.set_process(false)
+	world._walks.set_process(false)
+	world._traffic.set_process(false)
+	world._smoke.clear()
+	world._smoke.set_process(false)
+	Support.settle_animations(t)
+	world._set_view_anchor(focus, Vector2(640, 330), zoom)
 	world.simulation_paused = true
 	for i in 4: await t.process_frame
 	await RenderingServer.frame_post_draw
 	var before: Image = t.root.get_texture().get_image()
-	before.save_png(output.path_join("cull-2d-before.png"))
+	before.save_png(output.path_join("cull-2d-%s-before.png" % scene))
 	await t._enter_prepared_3d(t._world._toolbar)
 	await t._leave_to_map(t._world._toolbar)
 	world.simulation_paused = true
 	for i in 6: await t.process_frame
 	await RenderingServer.frame_post_draw
 	var after: Image = t.root.get_texture().get_image()
-	after.save_png(output.path_join("cull-2d-after.png"))
+	after.save_png(output.path_join("cull-2d-%s-after.png" % scene))
 	if before.is_empty() or after.is_empty():
-		t._check(false, "The render comparison needs a real window (run without --headless)")
+		t._check(false, "The %s render comparison needs a real window (run without --headless)" % scene)
 		world.simulation_paused = false
 		return
-	# The bottom toolbar animates on its own (music note); compare the world above it.
-	var crop := Rect2i(Vector2i.ZERO, Vector2i(before.get_width(), maxi(1, before.get_height() - 120)))
+	# The bottom toolbar and its floating music note animate on their own; compare
+	# the world above them.
+	var crop := Rect2i(Vector2i.ZERO, Vector2i(before.get_width(), maxi(1, before.get_height() - 180)))
 	var before_world: Image = before.get_region(crop)
 	var after_world: Image = after.get_region(crop)
-	t._check(not before.is_empty() and before.get_size() == after.get_size() and before_world.get_data() == after_world.get_data(),
-		"The 2D world after a 3D round trip renders exactly like the map that never switched")
+	t._check(before.get_size() == after.get_size() and before_world.get_data() == after_world.get_data(),
+		"The %s 2D world after a 3D round trip renders exactly like the map that never switched" % scene)
 	world.simulation_paused = false
 
 
@@ -492,16 +587,19 @@ static func _wait_indicator(t) -> void:
 	t._check(tree.get_nodes_in_group(TrainScript.CULLED_INDICATORS).is_empty(), "Replacing the world leaves no stale indicator in the cull group")
 
 
-## The same live world (yard, boat, crossing, moving train) stepped once on the
-## map and once with the 3D view culling the 2D drawing must end in the same state.
+## The same live world (yard, boat, crossing, moving and waiting trains, a road
+## car) stepped in batches once on the map and once with the 3D view culling the
+## 2D drawing must end in the same state; the awaits let the skipped draws happen.
 static func _deterministic_replay(t) -> void:
 	var first: Dictionary = await _mixed_world(t)
 	for i in 2: await t.process_frame
-	var first_state: Dictionary = await _mixed_run(t, first, false)
+	var first_run: Dictionary = await _mixed_run(t, first, false)
 	var second: Dictionary = await _mixed_world(t)
 	for i in 2: await t.process_frame
-	var second_state: Dictionary = await _mixed_run(t, second, true)
-	t._check(_same_state(first_state, second_state), "Stepping the live world in 3D leaves the same simulation state as on the map")
+	var second_run: Dictionary = await _mixed_run(t, second, true)
+	t._check(_same_state(first_run.state, second_run.state), "Stepping the live world in 3D leaves the same simulation state as on the map")
+	t._check(_zero_skips(first_run.draw) and _all_drawn(first_run.draw), "The 2D replay draws every checked object")
+	t._check(_all_skipped(second_run.draw) and _zero_drawn(second_run.draw), "The 3D replay skips every checked object's drawing")
 
 
 static func _mixed_world(t) -> Dictionary:
@@ -516,6 +614,19 @@ static func _mixed_world(t) -> Dictionary:
 	world._tracks.append(track)
 	world._network.refresh()
 	world._roads.replace([PackedVector2Array([Vector2(700, 250), Vector2(700, 620)])])
+	var car := Main.RoadCar.new()
+	car.kind = "car"
+	car.world = world
+	car.road = 0
+	car.offset = 30.0
+	car.direction = 1
+	car.speed_scale = 1.0
+	car.color = Color("2e86ab")
+	world.add_child(car)
+	world._cars.append(car)
+	world._traffic.adopt_network()
+	car.stopped = false
+	car.set_process(false)
 	world._select_tool(Action.PLAYGROUND)
 	world._begin_feature(Vector2(980, 200))
 	world._finish_feature()
@@ -537,43 +648,116 @@ static func _mixed_world(t) -> Dictionary:
 	world._place_boat(Vector2(400, 620))
 	var boat = world._boats[0]
 	boat.toggle_mode()
+	# A second track holds a train waiting at a station, so the replay covers the
+	# live departure countdown as well as the moving train and its crossing.
+	var waiting_track := Main.Track.new()
+	waiting_track.add_point(Vector2(900, 650))
+	waiting_track.add_point(Vector2(1180, 650))
+	waiting_track.finalize()
+	world._track_layer.add_child(waiting_track)
+	world._tracks.append(waiting_track)
+	world._network.refresh()
+	world._select_tool(Action.STATION)
+	world._begin_station_placement(Vector2(1000, 640))
+	world._finish_station_placement()
+	world._clear_press()
+	world._select_tool(Action.TRAIN)
+	world._place_train(Vector2(920, 650))
+	var waiting = world._trains.filter(func(entry): return entry.track == waiting_track)[0]
+	world.request_train_auto(waiting.cars[0].get_instance_id())
+	for i in 2000:
+		waiting._process(0.1)
+		if waiting.stopped and waiting._waiting_station != null and waiting._departure_remaining > 9.9: break
 	world._select_tool(Action.TRAIN)
 	world._place_train(Vector2(300, 430))
-	var train = world._trains[0]
+	var train = world._trains.filter(func(entry): return entry.track == track)[0]
 	world.request_train_auto(train.cars[0].get_instance_id())
 	park.set_process(false)
 	boat.set_process(false)
 	train.set_process(false)
+	waiting.set_process(false)
 	var feature = world._roads.crossings[0].feature
 	feature.set_process(false)
 	world._traffic.set_process(false)
 	world._helpers.set_process(false)
 	world._walks.set_process(false)
-	return {"world": world, "park": park, "boat": boat, "train": train, "feature": feature}
+	return {"world": world, "park": park, "boat": boat, "train": train, "waiting": waiting, "car": car, "feature": feature}
 
 
 static func _mixed_run(t, fixture: Dictionary, in_3d: bool) -> Dictionary:
 	if in_3d: await t._enter_prepared_3d(t._world._toolbar)
 	for i in 2: await t.process_frame
+	var world = fixture.world
 	var park = fixture.park
 	var boat = fixture.boat
 	var train = fixture.train
+	var waiting = fixture.waiting
+	var car = fixture.car
 	var feature = fixture.feature
-	for i in 240:
-		train._process(1.0 / 60.0)
-		feature._process(1.0 / 60.0)
-		park.step(1.0 / 60.0)
-		boat._process(1.0 / 60.0)
-	var pose = _boat_pose(fixture.world, boat)
-	return {
+	var draw_before := _draw_totals()
+	var dt := 1.0 / 60.0
+	for batch in 12:
+		for i in 20:
+			train._process(dt)
+			waiting._process(dt)
+			feature._process(dt)
+			park.step(dt)
+			boat._process(dt)
+			world._traffic.step(dt)
+		# Force one draw of each checked node per batch; step() re-arms the yard's
+		# own _process, so keep the replay manual while the frame await runs the
+		# 2D (drawn) or culled (skipped) draw path.
+		park.queue_redraw()
+		boat.queue_redraw()
+		feature.queue_redraw()
+		waiting._wait_indicator.queue_redraw()
+		park.set_process(false)
+		await t.process_frame
+	var draw := _draw_delta(draw_before, _draw_totals())
+	var pose = _boat_pose(world, boat)
+	var state := {
 		"swing": park.swing_angle, "swing_speed": park.swing_speed,
 		"rider": park.get_children().filter(func(item): return item.get("is_person") == true)[0].position,
 		"boat": boat.position, "boat_speed": boat.speed, "wake": boat.wake_visible,
 		"wake_phase": boat.wake_phase, "wake_bend": boat.wake_bend,
 		"pose_wake": pose.wake if pose != null else false, "pose_phase": pose.wake_phase if pose != null else -1,
-		"barrier": feature.barrier, "approaching": feature.approaching,
+		"barrier": feature.barrier, "approaching": feature.approaching, "crossing_clock": feature._clock,
 		"head": train._head, "train_speed": train._speed, "stopped": train.stopped,
+		"wait_head": waiting._head, "wait_remaining": waiting._departure_remaining, "wait_stopped": waiting.stopped,
+		"car": car.position, "car_offset": car.offset, "car_speed": car.speed, "car_waiting": car.waiting,
 	}
+	return {"state": state, "draw": draw}
+
+
+static func _draw_totals() -> Dictionary:
+	return {
+		"playground_drawn": PlaygroundArt.drawn, "playground_skipped": PlaygroundArt.skipped_draws,
+		"boat_drawn": BoatArt.drawn, "boat_skipped": BoatArt.skipped_draws,
+		"crossing_drawn": CrossingGeometry.drawn, "crossing_skipped": CrossingGeometry.skipped_draws,
+		"train_drawn": TrainArt.drawn, "train_skipped": TrainArt.skipped_draws,
+	}
+
+
+static func _draw_delta(before: Dictionary, after: Dictionary) -> Dictionary:
+	var result := {}
+	for key in before: result[key] = int(after[key]) - int(before[key])
+	return result
+
+
+static func _zero_skips(draw: Dictionary) -> bool:
+	return draw.playground_skipped == 0 and draw.boat_skipped == 0 and draw.crossing_skipped == 0 and draw.train_skipped == 0
+
+
+static func _all_drawn(draw: Dictionary) -> bool:
+	return draw.playground_drawn > 0 and draw.boat_drawn > 0 and draw.crossing_drawn > 0 and draw.train_drawn > 0
+
+
+static func _all_skipped(draw: Dictionary) -> bool:
+	return draw.playground_skipped > 0 and draw.boat_skipped > 0 and draw.crossing_skipped > 0 and draw.train_skipped > 0
+
+
+static func _zero_drawn(draw: Dictionary) -> bool:
+	return draw.playground_drawn == 0 and draw.boat_drawn == 0 and draw.crossing_drawn == 0 and draw.train_drawn == 0
 
 
 static func _same_state(first: Dictionary, second: Dictionary) -> bool:
