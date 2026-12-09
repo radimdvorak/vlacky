@@ -182,8 +182,9 @@ var fixed_render_factor := 0.0
 ## the refresh rate. The game's own play keeps the display's pace.
 var uncapped_frames := false
 var post3d_diag := false
-## VI-B1 live scenarios (S1 one playground, S2 six playgrounds, S3 four sailing
-## boats, S4 playground + gardens + boats + lamps + crossings + waiting train).
+## VI-B1/B2 live scenarios (S1 one playground, S2 six playgrounds, S3 four sailing
+## boats, S4 playground + gardens + boats + lamps + crossings + waiting train,
+## S5 inhabited Christmas houses with chimneys and moving locomotives).
 ## The empty string keeps every existing profile exactly as it was.
 var scenario := ""
 ## Diagnostic run-level switch (PC `--frame-guard=off`, Android request
@@ -712,6 +713,24 @@ func _run_inner() -> Dictionary:
 		if scenario == "S4":
 			# The combined live world runs at evening, so the lamps really light.
 			for entry in cases: entry[4]["evening"] = true
+		if scenario == "S5":
+			# A Christmas village: inhabited houses with chimneys and moving
+			# locomotives. Chimney smoke exists only with Christmas on; the
+			# locomotive steam runs all year. The BENCH_SCENARIO_* environment
+			# switches repeat the cost split per season from the same fixture.
+			var season_override := OS.get_environment("BENCH_SCENARIO_SEASON")
+			var christmas_override := OS.get_environment("BENCH_SCENARIO_CHRISTMAS")
+			var all_seasons_override := OS.get_environment("BENCH_SCENARIO_ALL_SEASONS")
+			for entry in cases:
+				entry[4]["season"] = season_override if not season_override.is_empty() else "winter"
+				entry[4]["christmas"] = (christmas_override == "1") if not christmas_override.is_empty() else true
+				entry[4]["month"] = 12
+				if not all_seasons_override.is_empty():
+					entry[4]["all_seasons"] = all_seasons_override == "1"
+				if entry[0] == "near":
+					# Look straight at the chimneys of the first four houses.
+					entry[4]["focus"] = Vector2(720, 440)
+					entry[4]["distance"] = 13.0
 		if not people_views.is_empty():
 			# A reduced set for slower devices; without the option every scenario
 			# view runs as before.
@@ -895,7 +914,11 @@ func _run_inner() -> Dictionary:
 			Probe.reset()
 		if case.size() > 4:
 			var environment: Dictionary = case[4]
-			SmokeVariants.set_current(environment.get("smoke_variant", "baseline"))
+			# Production smoke variant is B. Only cases that ask for a specific
+			# variant may change it; the old "baseline" default silently measured
+			# the baseline style in every scenario and configured case (VI-A).
+			if environment.has("smoke_variant"):
+				SmokeVariants.set_current(environment.smoke_variant)
 			SmokeVariants.all_seasons = environment.get("all_seasons", false)
 			world._set_season(environment.get("season", "summer"))
 			world._set_evening(environment.get("evening", false))
@@ -1865,7 +1888,7 @@ func _run_inner() -> Dictionary:
 	SmokeVariants.all_seasons = false
 	var extra_report := {}
 	if switch_diag and not results.is_empty():
-		extra_report["switch_diag"] = await _run_switch_diag(snapshot)
+		extra_report["switch_diag"] = await _run_switch_diag(snapshot, scenario if scenario_cases else "")
 	if post3d_diag:
 		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
 	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
@@ -1934,14 +1957,23 @@ func _print_cpu_report(mode_name: String, report: Dictionary, update_total_ms: f
 		if not q_group.is_empty(): print("BENCH_2D_QUEUES ", JSON.stringify({"mode": mode_name, "q": q_group}))
 
 
-func _run_switch_diag(snapshot: Dictionary) -> Dictionary:
+func _run_switch_diag(snapshot: Dictionary, switch_scenario := "") -> Dictionary:
 	Probe.enabled = false
 	Probe.detail_enabled = false
 	var experiment = await spawn(snapshot)
 	if experiment == null: return {}
 	var world = experiment.world
+	if switch_scenario != "":
+		# The scenario objects exist before the first 3D entry, so the return
+		# measurement includes their culled drawing and the smoke sources.
+		preload("res://experiments/view3d/scenario_fixture.gd").populate(world, switch_scenario)
+		if switch_scenario == "S5":
+			world._set_season("winter")
+			world.set_calendar_month(12)
+			world._set_christmas(true)
+		await experiment.view.rebuild(world.world_state)
 	world.set_simulation_paused(false)
-	for _i in 30: await get_tree().process_frame
+	for _i in (90 if switch_scenario == "S5" else 30): await get_tree().process_frame
 	var warm_to_3d: Array = []
 	var warm_to_2d: Array = []
 	for _cycle in 3:
@@ -1956,13 +1988,16 @@ func _run_switch_diag(snapshot: Dictionary) -> Dictionary:
 		var deadline := Time.get_ticks_usec() + 1500000
 		while Time.get_ticks_usec() < deadline: await get_tree().process_frame
 		var culled := get_tree().get_node_count_in_group("cargo_culled_figures")
+		var culled_smoke := get_tree().get_node_count_in_group("smoke_culled_draws")
+		var smoke_before: int = world._smoke._live_clouds
 		var s0 := Time.get_ticks_usec()
 		experiment.set_mode(0)
 		var s1 := Time.get_ticks_usec()
+		var smoke_after: int = world._smoke._live_clouds
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		var s2 := Time.get_ticks_usec()
-		warm_to_2d.append({"set_mode_ms": snappedf((s1 - s0) / 1000.0, 0.01), "first_frame_ms": snappedf((s2 - s0) / 1000.0, 0.01), "culled_figures": culled})
+		warm_to_2d.append({"set_mode_ms": snappedf((s1 - s0) / 1000.0, 0.01), "first_frame_ms": snappedf((s2 - s0) / 1000.0, 0.01), "culled_figures": culled, "culled_smoke": culled_smoke, "smoke_live_before": smoke_before, "smoke_live_after": smoke_after})
 	for _i in 10: await get_tree().process_frame
 	experiment.view.scenery._chunk_cache.clear()
 	experiment.view.ground_shadows.clear_cache()

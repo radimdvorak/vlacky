@@ -101,8 +101,8 @@ func run() -> void:
 			comparison.game_ui = true
 		if arg.begins_with("--scenario="):
 			var scenario_name: String = arg.trim_prefix("--scenario=").to_upper()
-			if scenario_name not in ["S1", "S2", "S3", "S4"]:
-				push_error("Unknown --scenario; use S1, S2, S3 or S4")
+			if scenario_name not in ["S1", "S2", "S3", "S4", "S5"]:
+				push_error("Unknown --scenario; use S1, S2, S3, S4 or S5")
 				comparison.free()
 				quit(1)
 				return
