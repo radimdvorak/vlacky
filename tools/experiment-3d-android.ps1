@@ -28,17 +28,18 @@ param(
     [ValidatePattern('^(?i)(C|D|REFERENCE)?$')][string]$CharacterVariant = '',
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
-    # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, B1A, B1B, B1C, B1D, B2B, or a combination.
-    [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D|B2B)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D|B2B))*)$')][string]$PerfFixes = '',
+    # Benchmark A/B of the performance fixes: '' = production, 0, O1, O2, B1A, B1B, B1C, B1D, B2B,
+    # K1DRAW, K1UPD, K1REBUILD, or a combination.
+    [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D|B2B|K1DRAW|K1UPD|K1REBUILD)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D|B2B|K1DRAW|K1UPD|K1REBUILD))*)$')][string]$PerfFixes = '',
     # Diagnostic frame-guard switch for A/B: on = production, off = fixed 3D resolution.
     [ValidateSet('on','off')][string]$FrameGuard = 'on',
     # Subset of views (quick set: crowd).
     [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d')][string[]]$PeopleViews = @(),
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
-    # VI-B1 live scenarios over the full gameplay view set (S1-S4). They use the
+    # VI-B1/B2 live scenarios over the full gameplay view set (S1-S5). They use the
     # gameplay profile and require -Fixture regular or stress.
-    [ValidateSet('S1','S2','S3','S4')][string]$Scenario = '',
+    [ValidateSet('S1','S2','S3','S4','S5')][string]$Scenario = '',
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300
 )
 . "$PSScriptRoot\android-common.ps1"

@@ -12,6 +12,8 @@ const BoatArt := preload("res://scripts/boat_art.gd")
 const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const TrainArt := preload("res://scripts/train_art.gd")
 const Railside := preload("res://scripts/railside.gd")
+const Smoke := preload("res://scripts/smoke.gd")
+const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 
 ## A swing must visibly oscillate: the amplitude of one push is about 0.5 rad and
 ## a still swing would accumulate zero motion.
@@ -26,6 +28,10 @@ const CROSSING_CHANGES := 2
 const CROSSING_CLOSED_SECONDS := 0.2
 const WAITING_SECONDS := 1.0
 const LAMPS := 6
+## S5: at least this many inhabited houses with a chimney must produce smoke.
+const S5_HOUSES := 6
+## S5: the locomotives must really move during the measured window.
+const S5_TRAIN_DISTANCE := 20.0
 
 var scenario := ""
 var world
@@ -48,6 +54,7 @@ var crossing_closed_seconds := 0.0
 var waiting_seconds := 0.0
 var waiting_segments := 0
 var watered_beds: Dictionary = {}
+var train_distance := 0.0
 
 var _clock := 0.0
 var _next := 0.0
@@ -78,6 +85,7 @@ func begin() -> void:
 	waiting_seconds = 0.0
 	waiting_segments = 0
 	watered_beds.clear()
+	train_distance = 0.0
 	boat_distances.clear()
 	for boat in _boats():
 		boat_distances.append(0.0)
@@ -123,6 +131,12 @@ func finish() -> Dictionary:
 		"waiting_seconds": snappedf(waiting_seconds, 0.01),
 		"waiting_segments": waiting_segments,
 		"watered_beds": watered_beds.size(),
+		"train_distance": snappedf(train_distance, 0.1),
+		"smoke_born": int(end_values.get("smoke_born_total", 0)) - int(begin_values.get("smoke_born_total", 0)),
+		"smoke_born_chimneys": int(end_values.get("smoke_born_chimneys", 0)) - int(begin_values.get("smoke_born_chimneys", 0)),
+		"smoke_born_locomotives": int(end_values.get("smoke_born_locomotives", 0)) - int(begin_values.get("smoke_born_locomotives", 0)),
+		"smoke_covered": int(end_values.get("smoke_covered_calls", 0)) - int(begin_values.get("smoke_covered_calls", 0)),
+		"smoke_redraws": int(end_values.get("smoke_redraws", 0)) - int(begin_values.get("smoke_redraws", 0)),
 		"samples": samples,
 		"sample_ms": snappedf(sample_ms, 0.001),
 		"draw_counters": _draw_delta(draw_start, _draw_counters()),
@@ -146,6 +160,11 @@ func _seed() -> void:
 		_previous["crossing:%d" % feature.get_instance_id()] = feature.barrier > 0.5
 	for train in _trains():
 		_previous["train:%d" % train.get_instance_id()] = _remaining(train)
+	if scenario == "S5":
+		for index in _trains().size():
+			var train = _trains()[index]
+			if not train.cars.is_empty():
+				_previous["trainpos:%d" % index] = train.cars[0].global_position
 
 
 func _collect(step: float) -> void:
@@ -192,6 +211,15 @@ func _collect(step: float) -> void:
 			if before < 0.0 and remaining >= 0.0:
 				waiting_segments += 1
 		_previous[key] = remaining
+	if scenario == "S5":
+		for index in _trains().size():
+			var train = _trains()[index]
+			if train.cars.is_empty(): continue
+			var key := "trainpos:%d" % index
+			var at: Vector2 = train.cars[0].global_position
+			if _previous.has(key):
+				train_distance += at.distance_to(Vector2(_previous[key]))
+			_previous[key] = at
 
 
 func _snapshot() -> Dictionary:
@@ -211,6 +239,8 @@ func _snapshot() -> Dictionary:
 		waterers += garden.get_children().filter(func(item): return "play_slot" in item and not item.play_slot.is_empty()).size()
 	var closed := crossings.filter(func(feature): return feature.barrier > 0.5).size()
 	var trains := _trains()
+	var inhabited_houses: int = world._features.filter(func(feature): return is_instance_valid(feature) and feature.is_house() and feature.resident() != null).size()
+	var smoke = world._smoke
 	return {
 		"playgrounds": parks.size(),
 		"playgrounds_active": parks.filter(func(park): return park.is_processing()).size(),
@@ -231,6 +261,18 @@ func _snapshot() -> Dictionary:
 		"lamps_lit": lamps.size() if world._evening else 0,
 		"lamp_lights_3d": view.lamp_lighting.active_lights() if view != null and is_instance_valid(view.lamp_lighting) else -1,
 		"evening": world._evening,
+		"inhabited_houses": inhabited_houses,
+		"christmas": world.christmas_active(),
+		"season": world._season,
+		"in_3d": world.in_3d(),
+		"smoke_variant": SmokeVariants.current,
+		"smoke_all_seasons": SmokeVariants.all_seasons,
+		"smoke_live": smoke._live_clouds if smoke != null else -1,
+		"smoke_born_total": smoke.born_total if smoke != null else -1,
+		"smoke_born_chimneys": smoke.born_chimneys if smoke != null else -1,
+		"smoke_born_locomotives": smoke.born_locomotives if smoke != null else -1,
+		"smoke_covered_calls": smoke.covered_calls if smoke != null else -1,
+		"smoke_redraws": smoke.redraw_requests if smoke != null else -1,
 	}
 
 
@@ -268,6 +310,26 @@ func _problems(counters: Dictionary) -> Array:
 			problems.append("only %d lamps" % int(end_values.get("lamps", 0)))
 		if int(end_values.get("lamps_lit", 0)) < LAMPS:
 			problems.append("lamps were not lit (evening)")
+	if scenario == "S5":
+		if int(end_values.get("inhabited_houses", 0)) < S5_HOUSES:
+			problems.append("only %d inhabited houses with a chimney" % int(end_values.get("inhabited_houses", 0)))
+		if counters.train_distance < S5_TRAIN_DISTANCE:
+			problems.append("locomotives moved only %.1f units" % counters.train_distance)
+		var updates_skipped: bool = bool(end_values.get("in_3d", false)) and Smoke.skip_culled_updates
+		var expects_chimneys: bool = bool(end_values.get("christmas", false)) or SmokeVariants.all_seasons
+		if updates_skipped:
+			# K1UPD/K1REBUILD: no cloud may be born while the 2D map is culled.
+			if int(counters.smoke_born) != 0:
+				problems.append("smoke updates ran in 3D: %d clouds were born" % int(counters.smoke_born))
+		else:
+			if expects_chimneys and int(counters.smoke_born_chimneys) < 1:
+				problems.append("no chimney cloud was born")
+			if int(counters.smoke_born_locomotives) < 1:
+				problems.append("no locomotive steam cloud was born")
+			if int(end_values.get("smoke_live", 0)) < 1:
+				problems.append("no live smoke cloud at the end")
+			if int(counters.smoke_covered) < 1:
+				problems.append("the covered test never ran")
 	return problems
 
 
@@ -313,6 +375,7 @@ func _draw_counters() -> Dictionary:
 		"train_indicator": {"drawn": TrainArt.drawn, "skipped": TrainArt.skipped_draws},
 		"landscape": {"drawn": Railside.drawn, "skipped": Railside.skipped_draws},
 		"landscape_prepare": {"drawn": Railside.prepared_passes, "skipped": Railside.skipped_preparations},
+		"smoke": {"drawn": Smoke.drawn, "skipped": Smoke.skipped_draws},
 	}
 
 

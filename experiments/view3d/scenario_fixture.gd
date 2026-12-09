@@ -1,5 +1,5 @@
 extends RefCounted
-## Deterministic live worlds for the VI-B1 scenarios (S1-S4).
+## Deterministic live worlds for the VI-B1/B2 scenarios (S1-S5).
 ##
 ## Each scenario starts from the shared `regular`/`stress` snapshot the benchmark
 ## already builds and adds only objects the game itself places with the same tools:
@@ -10,6 +10,8 @@ extends RefCounted
 ##   S4  a live world: playground, watered gardens, four sailing boats, lamps at
 ##       evening, a train with a running departure countdown and a train crossing
 ##       a level crossing
+##   S5  a Christmas village: every house inhabited (chimneys smoke in Christmas
+##       mode) with the moving locomotives of the stress fixture (year-round steam)
 const Main := preload("res://scripts/main.gd")
 const Boat := preload("res://scripts/boat.gd")
 const Train := preload("res://scripts/train.gd")
@@ -43,6 +45,9 @@ static func populate(world, scenario: String) -> Dictionary:
 			stats.merge(_lamps(world))
 			stats.merge(_waiting_train(world))
 			stats.merge(_crossing_train(world))
+		"S5":
+			stats.merge(_inhabited_houses(world))
+			stats.merge(_moving_trains(world))
 		_:
 			push_error("Unknown benchmark scenario: " + scenario)
 	world.record_object_history = history
@@ -51,6 +56,40 @@ static func populate(world, scenario: String) -> Dictionary:
 	world.world_state.notify_edited()
 	world._select_tool(Main.Toolbar.Action.HAND)
 	return stats
+
+
+## Every house of the stress snapshot gets one resident, so its chimney smokes in
+## the Christmas mode. The figures live indoors (no extra simulation work).
+static func _inhabited_houses(world) -> Dictionary:
+	var houses: Array = world._features.filter(func(feature): return is_instance_valid(feature) and feature.is_house())
+	var added := 0
+	for house in houses:
+		if house.resident() != null: continue
+		var person := Main.Cargo.new()
+		person.character_kind = "person"
+		house.add_child(person)
+		person.position = house.door_local()
+		person.play_slot = Main.Cargo.HOME
+		person.home = house
+		person.hide()
+		world._cargo.append(person)
+		if house.resident() != null: added += 1
+	var inhabited: int = houses.filter(func(house): return house.resident() != null).size()
+	if houses.size() < 6 or inhabited != houses.size():
+		push_error("Scenario S5 needs every one of at least six houses inhabited (%d/%d, added %d)" % [inhabited, houses.size(), added])
+	return {"houses": houses.size(), "inhabited_houses": inhabited, "residents_added": added}
+
+
+## The stress snapshot already has running trains; S5 only verifies that at least
+## three of them exist and are not stopped, so their steam is really measured.
+static func _moving_trains(world) -> Dictionary:
+	for train in world._trains:
+		if is_instance_valid(train) and train.garage == null:
+			train.set_stopped(false)
+	var moving: int = world._trains.filter(func(train): return is_instance_valid(train) and not train.cars.is_empty() and not train.stopped and train.garage == null).size()
+	if moving < 3:
+		push_error("Scenario S5 needs at least three moving locomotives (%d)" % moving)
+	return {"trains": world._trains.size(), "trains_moving": moving}
 
 
 static func _playgrounds(world, count: int) -> Dictionary:

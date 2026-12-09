@@ -39,6 +39,14 @@ func _run() -> void:
 		await _finish()
 		return
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--smoke-visual="):
+			if DisplayServer.get_name() == "headless":
+				push_error("The VI-B2 smoke visual board needs a real window (run without --headless).")
+				quit(1)
+				return
+			await preload("res://tests/smoke_visual_checks.gd").run(self, arg.trim_prefix("--smoke-visual="))
+			await _finish()
+			return
 		if arg.begins_with("--b1-visual="):
 			if DisplayServer.get_name() == "headless":
 				push_error("The VI-B1 visual board needs a real window (run without --headless).")

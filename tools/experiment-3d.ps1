@@ -39,13 +39,15 @@ param(
     [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d')][string[]]$PeopleViews = @(),
     # Override measured seconds per view (0 = profile default).
     [ValidateRange(0,120)][double]$MeasureSeconds = 0,
-    # VI-B1 live scenarios measured over the full gameplay view set:
-    # S1 one playground, S2 six playgrounds, S3 four sailing boats, S4 combined live world.
-    [ValidateSet('S1','S2','S3','S4')][string]$Scenario = '',
+    # VI-B1/B2 live scenarios measured over the full gameplay view set:
+    # S1 one playground, S2 six playgrounds, S3 four sailing boats, S4 combined live world,
+    # S5 inhabited houses with chimneys, Christmas and moving locomotives (2D smoke).
+    [ValidateSet('S1','S2','S3','S4','S5')][string]$Scenario = '',
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
-    # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, B1A, B1B, B1C, B1D, B2B, or a combination.
-    [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D|B2B)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D|B2B))*)$')][string]$PerfFixes = '',
+    # Benchmark A/B of the performance fixes: '' = production, 0, O1, O2, B1A, B1B, B1C, B1D, B2B,
+    # K1DRAW, K1UPD, K1REBUILD, or a combination.
+    [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D|B2B|K1DRAW|K1UPD|K1REBUILD)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D|B2B|K1DRAW|K1UPD|K1REBUILD))*)$')][string]$PerfFixes = '',
     # Diagnostic frame-guard switch for A/B: on = production, off = fixed 3D resolution.
     [ValidateSet('on','off')][string]$FrameGuard = 'on'
 )
