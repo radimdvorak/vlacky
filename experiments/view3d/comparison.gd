@@ -1622,13 +1622,16 @@ func _run_inner() -> Dictionary:
 			# One short line for Android logcat; the full record stays in the report.
 			# The guard state and the two window-edge memory readings travel here
 			# because the gameplay summary line is kept under the 1024-byte limit.
+			# The counters are a second line: with the VI-B2 smoke and landscape
+			# counters the combined object no longer fits into one logcat entry.
 			print("BENCH_3D_ACTIVITY ", JSON.stringify({"mode": case[0], "profile": result.profile, "scenario": scenario, "perf_fixes": PerfFixes.label(),
 				"frame_guard": "off" if frame_guard_disabled else "on", "guard_level": experiment.controller.frame_guard.level,
 				"render_scale": experiment.viewport_3d.scaling_3d_scale,
 				"render_size": [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y],
 				"video_memory_start_bytes": video_memory_start, "video_memory_bytes": video_memory_end,
 				"memory_static_start_bytes": memory_static_start, "memory_static_end_bytes": memory_static_end,
-				"ok": verdict.ok, "problems": verdict.problems, "counters": verdict.counters}))
+				"ok": verdict.ok, "problems": verdict.problems}))
+			print("BENCH_3D_ACTIVITY_COUNTERS ", JSON.stringify({"mode": case[0], "counters": verdict.counters}))
 			if not verdict.ok:
 				# A scenario that did not live would measure nothing: fail the run.
 				push_error("Scenario %s activity missing in %s: %s" % [scenario, case[0], ", ".join(verdict.problems)])

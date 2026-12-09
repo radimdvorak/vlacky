@@ -530,7 +530,7 @@ func start(action: String) -> void:
 			metadata["cases"] = 0
 			metadata["fixture"] = fixture
 			metadata["fixture_stats"] = {"supplied_world": report.supplied_world}
-			print("VIEW3D_META ", JSON.stringify(metadata))
+			_print_meta(metadata)
 			print("VIEW3D_DONE ", fixture, " ", action)
 			status.text = "Dokončeno: " + fixture + " / " + action
 		panel.show()
@@ -729,9 +729,21 @@ func start(action: String) -> void:
 		file.store_string(JSON.stringify(report, "\t"))
 		var metadata: Dictionary = report.duplicate()
 		metadata.erase("results")
-		print("VIEW3D_META ", JSON.stringify(metadata))
+		_print_meta(metadata)
 		print("VIEW3D_DONE ", fixture, " ", comparison.profile_label if comparison.profile_label != "" else comparison.profile)
 		status.text = "Dokončeno: " + fixture + " / " + action
 	panel.show()
 	busy = false
 	announce()
+
+## The metadata with the longer VI-B2 perf-fix list no longer fits into one
+## 1024-byte logcat entry on Android; the long text fields travel apart.
+func _print_meta(metadata: Dictionary) -> void:
+	var main := metadata.duplicate()
+	var text := {"method": metadata.get("method", ""), "method_revision": metadata.get("method_revision", "")}
+	if metadata.has("switch_diag"): text["switch_diag"] = metadata["switch_diag"]
+	main.erase("method")
+	main.erase("method_revision")
+	main.erase("switch_diag")
+	print("VIEW3D_META ", JSON.stringify(main))
+	print("VIEW3D_META_TEXT ", JSON.stringify(text))
