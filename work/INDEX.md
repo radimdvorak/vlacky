@@ -20,7 +20,7 @@ Soubory, které se čtou při práci a udržují se.
 - `maintenance-vi-b2-landscape-atlas.md`: VI-B2-B/C (zamítnuto) analýza `Landscape._prepare_pending`, `VehicleAtlas` a `RoadCar`; měření krajiny PC: [benchmarks/maintenance-vi-b2-b-pc-2026-12-09.json](benchmarks/maintenance-vi-b2-b-pc-2026-12-09.json)
 - `maintenance-vi-b2-mobile.md`: VI-B2 mobilní měření na Moto G73 5G (kouř S5 A/B/C/D, B2B na S4, produkce tablet/gameplay, přepnutí a paměť); Galaxy Tab A7 neověřena
 - `maintenance-vi-e5-plan.md`: návrh E5, diagnostika pomalých snímků na A7 (P50 vs P95), minimální měřicí sada; neprovedeno
-- `maintenance-vi-e5-results.md`: E5 výsledky, harness `hitch_gameplay`, M0 režie sond a M1 atribuce pomalých snímků na A7 (primární vs následné, H1–H5)
+- `maintenance-vi-e5-results.md`: E5 výsledky, harness `hitch_gameplay` (sondy i `-HitchNoProbes`), M0 režie sond a M1 atribuce pomalých snímků na A7 (primární vs následné, H1–H5, čistý běh bez sond)
 - `world-state.md`: čtecí API a vlastnictví stavu světa
 - `release-actions.md`: vydávání z GitHub Actions
 - `crash-reporting.md`: hlášení chyb přes Sentry
