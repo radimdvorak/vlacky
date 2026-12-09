@@ -1,8 +1,9 @@
 extends RefCounted
 ## Records every frame of a measurement in a ring buffer of a few seconds and, when a frame is longer
 ## than the threshold, keeps the time around it (frames before and after), not only the frame itself.
-## No log or picture per frame: nothing is written until the measurement ends. Frames are stored in
-## fixed arrays, so recording allocates nothing except when a hitch is found.
+## No log or picture per frame: nothing is written until the measurement ends. The ring and baseline
+## arrays are preallocated, so a normal frame only allocates its small row array; a slow frame adds
+## one stored copy (and the event window in the older profiles).
 ##
 ## E5 adds the per-frame CpuProbe split (view and traffic sub-probes), the substep counter and the
 ## traffic delta, object counts and the untracked remainder `update_ms - sum(top probes)`. Slow frames
@@ -54,12 +55,11 @@ var _last_nodes := 0
 var _last_counter := 0
 var _previous_slow := false
 var _previous_substeps := 0
-var _previous_frame_ms := 0.0
 var _last_pose := PackedFloat32Array([0, 0, 0, 0])
 var _mem := 0.0
 var frames := 0
 var frame_times := PackedFloat32Array()
-var frame_starts := PackedFloat32Array()
+var frame_ends := PackedFloat32Array()
 var seconds_max := PackedFloat32Array()  # Longest frame of each second, for the time chart.
 var events: Array = []
 var dropped := 0
@@ -92,7 +92,7 @@ func start(lod_changes: int, builds: int, guard := 0) -> void:
 	_baseline_count = 0
 	frames = 0
 	frame_times.clear()
-	frame_starts.clear()
+	frame_ends.clear()
 	seconds_max.clear()
 	events.clear()
 	minor.clear()
@@ -105,7 +105,6 @@ func start(lod_changes: int, builds: int, guard := 0) -> void:
 	_event = {}
 	_previous_slow = false
 	_previous_substeps = 0
-	_previous_frame_ms = 0.0
 
 
 ## One finished frame. `focus` is the camera focus on the map plane (x, z), `distance` its distance
@@ -127,11 +126,11 @@ func record(t: float, frame_ms: float, update_ms: float, render_ms: float, befor
 		substeps = substep_total - _last_counter
 		_last_counter = substep_total
 	else:
-		# The probe-free run uses the previous frame as the traffic delta, exactly as
-		# RoadTraffic.run_frame() would have received it from the engine.
+		# The probe-free run keeps the real engine traffic delta (get_process_delta_time);
+		# only the per-frame probe columns are unavailable.
 		for i in PROBES.size(): _probes[i] = 0.0
-		substeps = _derived_substeps(_previous_frame_ms)
-		traffic_delta = _previous_frame_ms
+		substeps = _derived_substeps(traffic_delta_ms)
+		traffic_delta = traffic_delta_ms
 	var objects := int(Performance.get_monitor(Performance.OBJECT_COUNT))
 	var nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 	var rest := 0.0
@@ -158,14 +157,13 @@ func record(t: float, frame_ms: float, update_ms: float, render_ms: float, befor
 	_last_nodes = nodes
 	_previous_slow = frame_ms >= threshold
 	_previous_substeps = substeps
-	_previous_frame_ms = frame_ms
 	_store_baseline(frame_ms, update_ms, render_ms + before_ms, rest, traffic_delta, substeps, objects, nodes)
 	for c in COLUMNS.size(): _ring[c][slot] = row[c]
 	_head = (_head + 1) % RING
 	_filled = mini(_filled + 1, RING)
 	frames += 1
 	frame_times.append(frame_ms)
-	frame_starts.append(t)
+	frame_ends.append(t)
 	var second := int(t)
 	while seconds_max.size() <= second: seconds_max.append(0.0)
 	seconds_max[second] = maxf(seconds_max[second], frame_ms)
@@ -271,9 +269,9 @@ func result() -> Dictionary:
 		slow_rows.append(rounded)
 	var all_times: Array = []
 	for x in frame_times: all_times.append(snappedf(x, 0.001))
-	var all_starts: Array = []
-	for x in frame_starts: all_starts.append(snappedf(x, 0.001))
-	return {"columns": COLUMNS, "summary": summary, "seconds_max": seconds, "events": events, "minor": minor_rows, "slow": slow_rows, "medians": medians, "threshold_ms": threshold, "minor_threshold_ms": minor_threshold, "baseline_frames": _baseline_count, "probe_mode": use_probes, "substeps_source": "counter" if use_probes else "derived", "frame_times": all_times, "frame_starts": all_starts}
+	var all_ends: Array = []
+	for x in frame_ends: all_ends.append(snappedf(x, 0.001))
+	return {"columns": COLUMNS, "summary": summary, "seconds_max": seconds, "events": events, "minor": minor_rows, "slow": slow_rows, "medians": medians, "threshold_ms": threshold, "minor_threshold_ms": minor_threshold, "baseline_frames": _baseline_count, "probe_mode": use_probes, "substeps_source": "counter" if use_probes else "derived", "frame_times": all_times, "frame_ends": all_ends}
 
 
 ## The camera path of a scenario at `t` seconds. `p` holds the wide and close focus and distance. Returns

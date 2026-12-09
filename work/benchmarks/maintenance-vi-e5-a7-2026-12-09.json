@@ -284,19 +284,15 @@
                                                                       },
                                            "median_traffic_delta_ms":  38.889,
                                            "chains_50":  {
-                                                             "mean":  5.87,
+                                                             "mean":  8.8,
                                                              "lengths":  [
                                                                              {
-                                                                                 "count":  5,
+                                                                                 "count":  4,
                                                                                  "length":  1
                                                                              },
                                                                              {
                                                                                  "count":  1,
                                                                                  "length":  2
-                                                                             },
-                                                                             {
-                                                                                 "count":  3,
-                                                                                 "length":  3
                                                                              },
                                                                              {
                                                                                  "count":  1,
@@ -312,15 +308,11 @@
                                                                              },
                                                                              {
                                                                                  "count":  1,
-                                                                                 "length":  11
-                                                                             },
-                                                                             {
-                                                                                 "count":  1,
-                                                                                 "length":  36
+                                                                                 "length":  57
                                                                              }
                                                                          ],
-                                                             "count":  15,
-                                                             "max":  36
+                                                             "count":  10,
+                                                             "max":  57
                                                          },
                                            "primary_classes":  {
                                                                    "H1":  4,
@@ -406,7 +398,7 @@
                                                        },
                                            "period_s":  0,
                                            "chains_slow":  {
-                                                               "mean":  4.62,
+                                                               "mean":  5.71,
                                                                "lengths":  [
                                                                                {
                                                                                    "count":  13,
@@ -417,7 +409,7 @@
                                                                                    "length":  2
                                                                                },
                                                                                {
-                                                                                   "count":  3,
+                                                                                   "count":  1,
                                                                                    "length":  3
                                                                                },
                                                                                {
@@ -429,24 +421,16 @@
                                                                                    "length":  6
                                                                                },
                                                                                {
-                                                                                   "count":  2,
+                                                                                   "count":  1,
                                                                                    "length":  9
                                                                                },
                                                                                {
                                                                                    "count":  1,
-                                                                                   "length":  10
-                                                                               },
-                                                                               {
-                                                                                   "count":  1,
-                                                                                   "length":  11
-                                                                               },
-                                                                               {
-                                                                                   "count":  1,
-                                                                                   "length":  43
+                                                                                   "length":  79
                                                                                }
                                                                            ],
-                                                               "count":  26,
-                                                               "max":  43
+                                                               "count":  21,
+                                                               "max":  79
                                                            },
                                            "over_50":  88,
                                            "threshold_ms":  45,
@@ -5987,14 +5971,14 @@
                                                                       },
                                            "median_traffic_delta_ms":  39.357,
                                            "chains_50":  {
-                                                             "mean":  6.54,
+                                                             "mean":  10.62,
                                                              "lengths":  [
                                                                              {
-                                                                                 "count":  4,
+                                                                                 "count":  3,
                                                                                  "length":  1
                                                                              },
                                                                              {
-                                                                                 "count":  3,
+                                                                                 "count":  1,
                                                                                  "length":  2
                                                                              },
                                                                              {
@@ -6003,11 +5987,7 @@
                                                                              },
                                                                              {
                                                                                  "count":  1,
-                                                                                 "length":  6
-                                                                             },
-                                                                             {
-                                                                                 "count":  2,
-                                                                                 "length":  7
+                                                                                 "length":  9
                                                                              },
                                                                              {
                                                                                  "count":  1,
@@ -6015,11 +5995,11 @@
                                                                              },
                                                                              {
                                                                                  "count":  1,
-                                                                                 "length":  29
+                                                                                 "length":  45
                                                                              }
                                                                          ],
-                                                             "count":  13,
-                                                             "max":  29
+                                                             "count":  8,
+                                                             "max":  45
                                                          },
                                            "primary_classes":  {
                                                                    "H1":  15,
@@ -6107,14 +6087,14 @@
                                                        },
                                            "period_s":  0,
                                            "chains_slow":  {
-                                                               "mean":  2.71,
+                                                               "mean":  3,
                                                                "lengths":  [
                                                                                {
-                                                                                   "count":  41,
+                                                                                   "count":  40,
                                                                                    "length":  1
                                                                                },
                                                                                {
-                                                                                   "count":  4,
+                                                                                   "count":  3,
                                                                                    "length":  2
                                                                                },
                                                                                {
@@ -6126,20 +6106,12 @@
                                                                                    "length":  6
                                                                                },
                                                                                {
-                                                                                   "count":  2,
-                                                                                   "length":  7
-                                                                               },
-                                                                               {
                                                                                    "count":  1,
-                                                                                   "length":  9
-                                                                               },
-                                                                               {
-                                                                                   "count":  1,
-                                                                                   "length":  57
+                                                                                   "length":  83
                                                                                }
                                                                            ],
-                                                               "count":  52,
-                                                               "max":  57
+                                                               "count":  47,
+                                                               "max":  83
                                                            },
                                            "over_50":  85,
                                            "threshold_ms":  45,
@@ -18861,23 +18833,27 @@
                                                                               },
                                                    "median_traffic_delta_ms":  37.223,
                                                    "chains_50":  {
-                                                                     "mean":  1.62,
+                                                                     "mean":  1.86,
                                                                      "lengths":  [
                                                                                      {
                                                                                          "count":  4,
                                                                                          "length":  1
                                                                                      },
                                                                                      {
-                                                                                         "count":  3,
+                                                                                         "count":  1,
                                                                                          "length":  2
                                                                                      },
                                                                                      {
                                                                                          "count":  1,
                                                                                          "length":  3
+                                                                                     },
+                                                                                     {
+                                                                                         "count":  1,
+                                                                                         "length":  4
                                                                                      }
                                                                                  ],
-                                                                     "count":  8,
-                                                                     "max":  3
+                                                                     "count":  7,
+                                                                     "max":  4
                                                                  },
                                                    "primary_classes":  {
                                                                            "H1":  0,
@@ -18966,7 +18942,7 @@
                                                                },
                                                    "period_s":  0,
                                                    "chains_slow":  {
-                                                                       "mean":  1.33,
+                                                                       "mean":  1.39,
                                                                        "lengths":  [
                                                                                        {
                                                                                            "count":  20,
@@ -18974,19 +18950,19 @@
                                                                                        },
                                                                                        {
                                                                                            "count":  1,
-                                                                                           "length":  2
-                                                                                       },
-                                                                                       {
-                                                                                           "count":  2,
                                                                                            "length":  3
                                                                                        },
                                                                                        {
                                                                                            "count":  1,
                                                                                            "length":  4
+                                                                                       },
+                                                                                       {
+                                                                                           "count":  1,
+                                                                                           "length":  5
                                                                                        }
                                                                                    ],
-                                                                       "count":  24,
-                                                                       "max":  4
+                                                                       "count":  23,
+                                                                       "max":  5
                                                                    },
                                                    "over_50":  13,
                                                    "threshold_ms":  45,
@@ -23914,9 +23890,9 @@
                                 "pc_aggregate":  {
                                                      "share":  99.82,
                                                      "actual":  5010,
-                                                     "note":  "PC M0 recorder, previous frame used as delta",
+                                                     "note":  "previous-frame derivation, historical check only; the no-probe mode now uses the actual traffic_delta_ms",
                                                      "derived":  5019
                                                  },
-                                "no_probe_run":  "derived from previous frame; no counter available"
+                                "no_probe_run":  "derived from the actual traffic_delta_ms; no counter is active"
                             }
 }

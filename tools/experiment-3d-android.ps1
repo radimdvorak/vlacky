@@ -69,7 +69,6 @@ if ($HitchMinorThreshold -gt 0 -and -not ($RequestProfiles -contains 'hitch_game
 if ($HitchViews -ne 'both' -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchViews applies only to -Profile hitch_gameplay.' }
 if ($HitchNoProbes -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchNoProbes applies only to -Profile hitch_gameplay.' }
 if ($MeasureSeconds -gt 0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-MeasureSeconds currently applies only to -Profile hitch_gameplay.' }
-if ($SteadyFromSeconds -gt 0 -and $MeasureSeconds -gt 0 -and $MeasureSeconds -le $SteadyFromSeconds + 10) { throw 'Steady window requires -MeasureSeconds > -SteadyFromSeconds + 10 s.' }
 # The pattern ignores case; the request and the variant check use upper case.
 if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
@@ -328,6 +327,7 @@ try {
         # The worst interval travels on its own line, so the summary stays inside
         # one log entry; put it back with the case it belongs to.
         $worst = @($lines | Where-Object { $_ -match 'BENCH_3D_WORST \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WORST ', '') | ConvertFrom-Json })
+        $steady = @($lines | Where-Object { $_ -match 'BENCH_3D_STEADY \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_STEADY ', '') | ConvertFrom-Json })
         foreach ($result in $results) {
             $entry = @($worst | Where-Object { $_.mode -eq $result.mode -and $_.profile -eq $result.profile })
             if ($entry.Count) { $result | Add-Member -NotePropertyName worst_frame -NotePropertyValue $entry[-1].frame -Force }
@@ -363,7 +363,6 @@ try {
             if ($HitchThreshold -gt 0 -and [Math]::Abs([double]$metadata.hitch.threshold_ms - $HitchThreshold) -gt 0.001) { throw "hitch_gameplay used threshold $($metadata.hitch.threshold_ms), not $HitchThreshold`: $directory" }
         }
         $windows = @($lines | Where-Object { $_ -match 'BENCH_3D_WINDOW \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WINDOW ', '') | ConvertFrom-Json })
-        $steady = @($lines | Where-Object { $_ -match 'BENCH_3D_STEADY \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_STEADY ', '') | ConvertFrom-Json })
         $hitches = @($lines | Where-Object { $_ -match 'BENCH_HITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_HITCH ', '') | ConvertFrom-Json })
         $cpu = @($lines | Where-Object { $_ -match 'BENCH_3D_CPU \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_CPU ', '') | ConvertFrom-Json })
         # Character Art III A/B: people census (look 0 in C, catalogue in D) and the

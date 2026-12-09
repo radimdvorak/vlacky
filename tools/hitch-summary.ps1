@@ -1,9 +1,6 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)][string[]]$Path,
-    # 0 = use the threshold stored in the recorder JSON.
-    [ValidateRange(0, 1000)][double]$Threshold = 0,
-    [ValidateRange(1, 1000)][double]$MinorThreshold = 0,
     [ValidateRange(1, 20)][int]$Top = 3,
     # Optional steady-state subset: ignore slow rows before this time (same run, whole-window medians).
     [ValidateRange(0, 600)][double]$FromSeconds = 0,
@@ -85,11 +82,14 @@ function Get-ChainStats($Rows, [double]$MinFrame) {
     $chains = @()
     $current = @()
     $previousT = -999.0
-    $previousFrame = 0.0
     foreach ($row in $selected) {
         $t = Get-Field $row 't'
         $frame = Get-Field $row 'frame_ms'
-        $continuous = $current.Count -gt 0 -and (($t - ($previousT + $previousFrame / 1000.0)) -lt 0.01)
+        $continuous = $false
+        if ($current.Count -gt 0) {
+            # `t` is the end of the frame, so this frame started at t - frame_ms.
+            $continuous = [Math]::Abs(($t - $frame / 1000.0) - $previousT) -lt 0.01
+        }
         if ($continuous) {
             $current += ,$row
         } else {
@@ -97,7 +97,6 @@ function Get-ChainStats($Rows, [double]$MinFrame) {
             $current = @($row)
         }
         $previousT = $t
-        $previousFrame = $frame
     }
     if ($current.Count -gt 0) { $chains += ,$current }
     $lengths = @($chains | ForEach-Object { $_.Count } | Group-Object | Sort-Object { [int]$_.Name } | ForEach-Object { @{ length = [int]$_.Name; count = $_.Count } })
@@ -184,13 +183,16 @@ function Get-Class($Row, [double]$Period) {
 
 function Read-Hitch([string]$File) {
     $data = Get-Content -LiteralPath $File -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($null -eq $data.PSObject.Properties['medians']) {
+        throw "Hitch JSON $File has no 'medians'; it is from an older recorder. Re-run the recorder with the current harness."
+    }
     $columns = @($data.columns)
     $script:Medians = $data.medians
     $script:ProbeMode = $true
     if ($null -ne $data.PSObject.Properties['probe_mode']) { $script:ProbeMode = [bool]$data.probe_mode }
     $substepsSource = 'counter'
     if ($null -ne $data.PSObject.Properties['substeps_source']) { $substepsSource = [string]$data.substeps_source }
-    $threshold = if ($Threshold -gt 0.0) { $Threshold } elseif ($null -ne $data.threshold_ms) { [double]$data.threshold_ms } else { 45.0 }
+    $threshold = if ($null -ne $data.PSObject.Properties['threshold_ms']) { [double]$data.threshold_ms } else { 45.0 }
     $rows = [Collections.Generic.List[hashtable]]::new()
     foreach ($raw in @($data.slow)) {
         $row = @{}
@@ -213,13 +215,14 @@ function Read-Hitch([string]$File) {
     }
     $frameSummary = $null
     $frameTimes = @()
-    $frameStarts = @()
+    $frameEnds = @()
     if ($null -ne $data.PSObject.Properties['frame_times']) { $frameTimes = @($data.frame_times) }
-    if ($null -ne $data.PSObject.Properties['frame_starts']) { $frameStarts = @($data.frame_starts) }
-    if ($frameTimes.Count -gt 0 -and $frameTimes.Count -eq $frameStarts.Count) {
+    if ($null -ne $data.PSObject.Properties['frame_ends']) { $frameEnds = @($data.frame_ends) }
+    elseif ($null -ne $data.PSObject.Properties['frame_starts']) { $frameEnds = @($data.frame_starts) }
+    if ($frameTimes.Count -gt 0 -and $frameTimes.Count -eq $frameEnds.Count) {
         $subset = @()
         for ($i = 0; $i -lt $frameTimes.Count; $i++) {
-            if ([double]$frameStarts[$i] -ge $FromSeconds) { $subset += [double]$frameTimes[$i] }
+            if ([double]$frameEnds[$i] -ge $FromSeconds) { $subset += [double]$frameTimes[$i] }
         }
         if ($subset.Count -gt 0) {
             $sum = 0.0

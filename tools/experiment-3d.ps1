@@ -94,7 +94,6 @@ if (@($Gameplay,$GameplayGarden,$GameplayPlayground,$GameplayBoatStreams | Where
 if ($Scenario -and ($Gameplay -or $GameplayGarden -or $GameplayPlayground -or $GameplayBoatStreams -or $PeopleOnly)) { throw 'Scénář se kombinuje jen s -Benchmark a -Fixture, ne s jiným profilem.' }
 if ($Scenario -and -not $Benchmark) { throw '-Scenario je součástí benchmarku; přidejte -Benchmark.' }
 if ($SteadyFromSeconds -gt 0 -and -not $Benchmark) { throw '-SteadyFromSeconds je součástí benchmarku; přidejte -Benchmark.' }
-if ($SteadyFromSeconds -gt 0 -and $MeasureSeconds -gt 0 -and $MeasureSeconds -le $SteadyFromSeconds + 10) { throw 'Steady okno vyžaduje -MeasureSeconds > -SteadyFromSeconds + 10 s.' }
 if ($Scenario -and $Fixture -eq 'demo') { throw 'Scénáře vyžadují -Fixture regular nebo stress.' }
 if ($HitchGameplay -and -not $Benchmark) { throw '-HitchGameplay je součástí benchmarku; přidejte -Benchmark.' }
 if ($HitchGameplay -and ($Gameplay -or $PeopleOnly -or $Scenario -or $GameplayGarden -or $GameplayPlayground -or $GameplayBoatStreams)) { throw 'Vyberte pouze jeden profil.' }

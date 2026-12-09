@@ -336,9 +336,6 @@ func _run_inner() -> Dictionary:
 	if DisplayServer.get_name() == "headless":
 		push_error("Real rendering is required for the 3D comparison.")
 		return {}
-	if steady_from > 0.0 and measure_seconds <= steady_from + 10.0:
-		push_error("Steady window requires measure_seconds > steady_from + 10 s (got %.1f s and %.1f s)" % [measure_seconds, steady_from])
-		return {}
 	if uncapped_frames:
 		# Without the display's pace the frame times show the real cost of a
 		# frame instead of the refresh rate.
@@ -866,6 +863,10 @@ func _run_inner() -> Dictionary:
 			activity.scenario = scenario
 			activity.attach(world, experiment.view)
 		var case_seconds: float = config.get("seconds", measure_seconds)
+		if steady_from > 0.0 and case_seconds <= steady_from + 10.0:
+			push_error("Steady window requires the case window > steady_from + 10 s (case %s got %.1f s and %.1f s)" % [case[0], case_seconds, steady_from])
+			await dispose(experiment)
+			return {}
 		# The frame-time guard would change what is measured, so only its own cases use it.
 		# A diagnostic run can force it off while keeping the chosen render scale.
 		experiment.controller.frame_guard_enabled = config.get("guard", false) and not frame_guard_disabled
@@ -1243,8 +1244,9 @@ func _run_inner() -> Dictionary:
 		if hitch_world_cases or hitch_gameplay_cases:
 			if not config.get("recorder_off", false):
 				recorder = HitchRecorder.new()
-				recorder.threshold = hitch_threshold
-				recorder.minor_threshold = hitch_minor_threshold
+				if hitch_gameplay_cases:
+					recorder.threshold = hitch_threshold
+					recorder.minor_threshold = hitch_minor_threshold
 				# E5 uses the flat slow-frame list; the event windows stay for the older profile.
 				recorder.record_events = not hitch_gameplay_cases
 				# `hitch_no_probes` only applies to the E5 gameplay profile.
@@ -1945,7 +1947,9 @@ func _run_inner() -> Dictionary:
 		extra_report["switch_diag"] = await _run_switch_diag(snapshot, scenario if scenario_cases else "")
 	if post3d_diag:
 		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
-	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "hitch": {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios} if hitch_gameplay_cases or hitch_world_cases else {}, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+	if hitch_gameplay_cases or hitch_world_cases:
+		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios}
 	if steady_from > 0.0: out["steady_from_s"] = steady_from
 	if not extra_report.is_empty(): out.merge(extra_report)
 	return out
