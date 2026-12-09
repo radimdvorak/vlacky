@@ -9,6 +9,7 @@ const LakeNavigation := preload("res://scripts/lake_navigation.gd")
 const BoatWake := preload("res://scripts/boat_wake.gd")
 const WorldScale := preload("res://scripts/world_scale.gd")
 const Pier := preload("res://scripts/pier.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 
 const MODE_WAIT := "wait"
 const MODE_SAIL := "sail"
@@ -229,6 +230,15 @@ func hit_test(point: Vector2, reach := 0.0) -> bool:
 
 
 func _process(delta: float) -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("proc:boat.gd")
+		_run_process(delta)
+		Probe.d_end()
+		return
+	_run_process(delta)
+
+
+func _run_process(delta: float) -> void:
 	if world == null or held: return
 	world.begin_traffic_frame()
 	# Water and season are re-read even while paused, so the pose never goes stale.
@@ -2056,7 +2066,9 @@ static func _vec(value, fallback: Vector2) -> Vector2:
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:boat.gd")
 	var winter: bool = world != null and world._season == "winter"
 	Art.draw_hull(self, winter)
 	if not held:
 		Art.draw_mode(self, mode_icon(), 0.85 if frozen else 1.0)
+	Probe.d_end()

@@ -3,6 +3,7 @@ extends Node2D
 ## rails continuous across a shared diamond, so it never reads as a switch.
 const Track := preload("res://scripts/track.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const HALF := 30.0             # how far each path is redrawn from the crossing point
 const SAMPLE := 12.0           # coarse sampling distance for intersection search
 const JUNCTION_CLEARANCE := 70.0
@@ -15,10 +16,12 @@ var _signature := ""
 
 
 func _process(_delta: float) -> void:
+	Probe.d_begin("proc:rail_crossings.gd")
 	var signature := _current_signature()
 	if signature != _signature:
 		_signature = signature
 		refresh()
+	Probe.d_end()
 
 
 func _current_signature() -> String:
@@ -42,6 +45,7 @@ func refresh() -> void:
 		for j in range(i, tracks.size()):
 			_find(tracks[i], tracks[j], samples[tracks[i]], samples[tracks[j]])
 	_find_ends(tracks)
+	Probe.q_count("rail_crossings.gd")
 	queue_redraw()
 
 
@@ -113,11 +117,13 @@ func _path(track, offset: float) -> PackedVector2Array:
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:rail_crossings.gd")
 	# All crossing diamonds and buffer stops in one draw call.
 	_canvas = BatchCanvas.new(self)
 	_draw_into()
 	_canvas.finish()
 	_canvas = null
+	Probe.d_end()
 
 
 func _draw_into() -> void:

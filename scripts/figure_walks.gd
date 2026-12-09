@@ -4,6 +4,7 @@ extends Node
 ## they wish for, or home. The footpath must run close to where the figure stands and
 ## to the place; otherwise nothing happens and the child can still carry the figure.
 const CHECK_EVERY := 0.5
+const Probe := preload("res://scripts/cpu_probe.gd")
 const RETRY_AFTER := 3.0
 ## How long a figure keeps its wish before it sets off (so it never rushes away).
 const PATIENCE := 3.0
@@ -30,6 +31,15 @@ var _ready_to_walk: Array = []
 
 
 func _process(delta: float) -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("proc:figure_walks.gd")
+		_run_process(delta)
+		Probe.d_end()
+		return
+	_run_process(delta)
+
+
+func _run_process(delta: float) -> void:
 	_clock += delta
 	if world._walkways == null or world._walkways.paths.is_empty() or world.simulation_paused or _busy():
 		_waiting.clear()

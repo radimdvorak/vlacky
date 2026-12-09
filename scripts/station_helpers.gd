@@ -6,6 +6,7 @@ extends Node
 ## whatever the child does by hand (stopping the train, carrying someone) wins.
 const Station := preload("res://scripts/station.gd")
 const FeatureKinds := preload("res://scripts/feature_kinds.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const STEP_GAP := 0.55
 const WALK_SPEED := 60.0
 var world
@@ -34,9 +35,15 @@ func arrive(train: Node2D, station: Node2D) -> void:
 
 
 func _process(delta: float) -> void:
-	if _visits.is_empty() or world.simulation_paused: return
+	if _visits.is_empty() or world.simulation_paused:
+		if Probe.detail_enabled:
+			Probe.d_begin("proc:station_helpers.gd")
+			Probe.d_end()
+		return
+	Probe.d_begin("proc:station_helpers.gd")
 	for visit in _visits.duplicate():
 		if not _step(visit, delta): _finish(visit)
+	Probe.d_end()
 
 
 ## Ends a visit and lets the train go on if it was kept waiting for it.

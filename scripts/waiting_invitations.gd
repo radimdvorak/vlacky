@@ -3,6 +3,7 @@ extends Node
 ## waves at a train coming by. At most one wave at a time, only in the visible part of
 ## the world, only after a longer quiet, never while paused, drawing or carrying.
 const Boat := preload("res://scripts/boat.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const CHECK_EVERY := 0.5
 const QUIET := 14.0
 const REACH := 420.0
@@ -12,6 +13,15 @@ var _quiet := 8.0
 
 
 func _process(delta: float) -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("proc:waiting_invitations.gd")
+		_run_process(delta)
+		Probe.d_end()
+		return
+	_run_process(delta)
+
+
+func _run_process(delta: float) -> void:
 	_quiet += delta
 	_clock += delta
 	if _clock < CHECK_EVERY: return

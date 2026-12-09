@@ -4,6 +4,7 @@ extends Node
 ## drives on in the same direction. Nothing is asked of the child: a car that is carried by hand
 ## (or a lot that is removed) simply drops out of this.
 const CHECK_EVERY := 0.4
+const Probe := preload("res://scripts/cpu_probe.gd")
 ## Chance, per check while a car passes the mouth of a lot, that it turns in.
 const PARK_CHANCE := 0.2
 const STAY_MIN := 10.0
@@ -32,6 +33,15 @@ var _stays: Dictionary = {}  # car -> seconds left
 
 
 func _process(delta: float) -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("proc:car_parking.gd")
+		_run_process(delta)
+		Probe.d_end()
+		return
+	_run_process(delta)
+
+
+func _run_process(delta: float) -> void:
 	if world.simulation_paused: return
 	_move(delta)
 	_clock += delta

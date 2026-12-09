@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## Bounded weather decoration; 3D snow uses world positions, other effects a screen layer.
 const SpatialSnow := preload("res://scripts/view3d/snow.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const KINDS := ["clear", "rain", "snow", "fog"]
 ## Weather that hides the sun: no hard shadows, a grey sky.
 const CLOUDY_KINDS := ["rain", "snow", "fog"]
@@ -66,6 +67,7 @@ func set_weather(value: String) -> void:
 
 
 func _process(delta: float) -> void:
+	Probe.d_begin("proc:weather.gd")
 	var target := Vector3(float(kind == "rain"), float(kind == "snow"), float(kind == "fog"))
 	var before := weights
 	for i in 3: weights[i] = move_toward(weights[i], target[i], maxf(0, delta) / FADE_SECONDS)
@@ -78,6 +80,7 @@ func _process(delta: float) -> void:
 		_mist.weights = weights
 		if spatial_view: _mist.weights.z = 0  # The 3D environment supplies depth fog.
 		_mist.clock = clock
+		Probe.q_count("weather.gd#Mist")
 		_mist.queue_redraw()
 	_size = size
 	_rain.visible = weights.x > 0
@@ -88,6 +91,7 @@ func _process(delta: float) -> void:
 	if weights == Vector3.ZERO and kind == "clear":
 		visible = false
 		set_process(false)
+	Probe.d_end()
 
 
 func _particles(count: int, snow: bool) -> MultiMeshInstance2D:
@@ -153,6 +157,15 @@ class Mist extends Node2D:
 		_texture.fill_to = Vector2(1, 0.5)
 
 	func _draw() -> void:
+		if Probe.detail_enabled:
+			Probe.d_begin("draw:weather.gd#Mist")
+			_draw_body()
+			Probe.d_end()
+			return
+		_draw_body()
+
+
+	func _draw_body() -> void:
 		var rect := get_viewport_rect()
 		if weights.x > 0: draw_rect(rect, Color(0.32, 0.45, 0.55, 0.07 * weights.x))
 		if weights.z <= 0: return

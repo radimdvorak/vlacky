@@ -3,6 +3,7 @@ extends Node2D
 const SLOT := 80.0
 const RASTER_SCALE := 2.0
 const ChristmasArt := preload("res://scripts/christmas_art.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 var season := ""
 var _palette: Array[Color] = []
 
@@ -16,6 +17,15 @@ static func source(slot: int) -> Rect2:
 	return Rect2((origin + crop.position) * RASTER_SCALE, crop.size * RASTER_SCALE)
 
 func _draw() -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("draw:landscape_art.gd")
+		_draw_body()
+		Probe.d_end()
+		return
+	_draw_body()
+
+
+func _draw_body() -> void:
 	for slot in 46:
 		draw_set_transform(Vector2(slot % 8, floori(slot / 8.0)) * SLOT)
 		if slot < 32:

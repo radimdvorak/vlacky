@@ -63,11 +63,17 @@ func pose_children() -> void:
 func refresh() -> void:
 	pose_children()
 	set_process(not preview)
+	Probe.q_count("garden.gd")
 	queue_redraw()
-	if _fx != null: _fx.queue_redraw()
+	if _fx != null:
+		Probe.q_count("garden.gd#Node2D")
+		_fx.queue_redraw()
 
 func rebind(_tracks: Array) -> void: refresh()
-func _process(delta: float) -> void: step(delta)
+func _process(delta: float) -> void:
+	Probe.d_begin("proc:garden.gd")
+	step(delta)
+	Probe.d_end()
 
 ## The beds grow on their own; water only makes them faster.
 func _grow(delta: float) -> void:
@@ -161,6 +167,15 @@ func shows_water() -> bool:
 	return world == null or world._season != "winter"
 
 func _draw_fx() -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("draw:garden.gd#Node2D")
+		_draw_fx_body()
+		Probe.d_end()
+		return
+	_draw_fx_body()
+
+
+func _draw_fx_body() -> void:
 	if not shows_water(): return
 	for item in get_children():
 		if not "play_slot" in item or not item.visible or not Art.is_plot(item.play_slot): continue
@@ -183,6 +198,8 @@ func art_bounds() -> Rect2: return BOUNDS
 func placement_footprint() -> Rect2: return BLOCK
 func house_hit(point: Vector2) -> bool: return BOUNDS.has_point(to_local(point))
 func _draw() -> void:
+	Probe.d_begin("draw:garden.gd")
 	var canvas := BatchCanvas.new(self)
 	Art.draw(canvas,world._season if world != null else "summer",growth,wet)
 	canvas.finish()
+	Probe.d_end()

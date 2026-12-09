@@ -2,6 +2,7 @@ extends Node2D
 ## Screen-sized contextual follow control; tapping the toy never moves the view.
 const Icons := preload("res://scripts/ui/icons.gd")
 const Train := preload("res://scripts/train.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const SELECTION_SECONDS := 5.0
 var world: Node2D
 var target: Node2D
@@ -109,6 +110,15 @@ func hit_test(point: Vector2) -> bool:
 
 
 func _process(delta: float) -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("proc:vehicle_controls.gd")
+		_run_process(delta)
+		Probe.d_end()
+		return
+	_run_process(delta)
+
+
+func _run_process(delta: float) -> void:
 	if is_instance_valid(target):
 		# Touching the eye keeps its target alive until the finger is released.
 		if world._follow_press: renew()
@@ -122,10 +132,20 @@ func _process(delta: float) -> void:
 	var signature := [button_rect(), speed_rect(-1), speed_rect(1), auto_rect(), world.vehicle_auto_state(speed_vehicle_id()), world.vehicle_speed_level(speed_vehicle_id()), held.global_position if is_instance_valid(held) else Vector2.ZERO, world.get_canvas_transform(), get_viewport_rect().size, world._appearance.dark, world._follow == target]
 	if signature != _signature:
 		_signature = signature
+		Probe.q_count("vehicle_controls.gd")
 		queue_redraw()
 
 
 func _draw() -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("draw:vehicle_controls.gd")
+		_draw_body()
+		Probe.d_end()
+		return
+	_draw_body()
+
+
+func _draw_body() -> void:
 	var scale: float = world._toolbar.ui_scale()
 	var dark: bool = world._appearance.dark
 	var ink := Color("c5e6a8") if dark else Color("538565")

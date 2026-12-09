@@ -130,6 +130,8 @@ func helper_spots() -> Array:
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:bus_terminal.gd")
 	var canvas := BatchCanvas.new(self)
 	Art.draw(canvas, world._season if world != null else "summer", flag, world != null and world.christmas_active(), world != null and world._evening)
 	canvas.finish()
+	Probe.d_end()

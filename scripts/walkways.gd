@@ -4,6 +4,7 @@ extends Node2D
 ## junction rules; a drawn stroke can simply be laid across another.
 const Stroke := preload("res://scripts/stream_art.gd")
 const Crossings := preload("res://scripts/walkway_crossings.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const WIDTH := 20.0
 ## Derived crossing layers: a zebra sits just above the road centre line but
 ## below painted shadows, lamp pools and wheels; a board deck just under the
@@ -944,6 +945,7 @@ func components_near(point: Vector2, reach: float) -> Array[int]:
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:walkways.gd")
 	var winter: bool = world != null and world._season == "winter"
 	var edge := Color("dfe6e0") if winter else Color("c7b48f")
 	var body := Color("f3f6f1") if winter else Color("e2d4b3")
@@ -963,9 +965,11 @@ func _draw() -> void:
 		if points.size() >= 2: Stroke.ribbon(self, points, WIDTH + 4.0, Color(tint.r, tint.g, tint.b, tint.a * 0.55))
 	for points in preview_paths:
 		if points.size() >= 2: Stroke.ribbon(self, points, WIDTH, tint)
+	Probe.d_end()
 
 
 func _draw_crossings() -> void:
+	Probe.d_begin("draw:walkways.gd#Node2D:crossings")
 	var winter: bool = world != null and world._season == "winter"
 	# The footbridge first, then the board deck, then the zebra; they do not share
 	# a place, but the water layer must stay under every deck.
@@ -973,6 +977,7 @@ func _draw_crossings() -> void:
 	for crossing in pedestrian_crossings.rails: _draw_rail_deck(crossing, winter)
 	for crossing in pedestrian_crossings.roads: _draw_zebra(crossing, winter)
 	if not preview_crossing.is_empty(): _draw_zebra(preview_crossing, winter, true)
+	Probe.d_end()
 
 
 ## White bars along the driving direction, repeated across the roadway within the
@@ -1091,10 +1096,12 @@ func _draw_footbridge(bridge: Dictionary, winter: bool) -> void:
 
 
 func _draw_anchors() -> void:
+	Probe.d_begin("draw:walkways.gd#Node2D:anchors")
 	for anchor in anchors:
 		_draw_anchor(anchor, anchor == hover)
 	# A T join has no fixed anchor: show the exact point under the finger too.
 	if hover.is_finite() and not anchors.has(hover): _draw_anchor(hover, true)
+	Probe.d_end()
 
 
 func _draw_anchor(at: Vector2, chosen: bool) -> void:

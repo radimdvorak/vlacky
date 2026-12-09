@@ -199,6 +199,7 @@ func hop() -> bool:
 ## One up-to-date redraw of a figure whose drawing was skipped in 3D.
 func redraw_after_cull() -> void:
 	remove_from_group(CULLED_FIGURES)
+	Probe.q_count("cargo.gd")
 	queue_redraw()
 
 
@@ -207,24 +208,30 @@ func wave() -> bool:
 	if not is_visible_in_tree() or _lifted or inside() or is_moving() or wave_left > 0.0: return false
 	wave_left = WAVE_TIME
 	set_process(true)
+	Probe.q_count("cargo.gd")
 	queue_redraw()
 	return true
 
 
 func _process(delta: float) -> void:
+	Probe.d_begin("proc:cargo.gd")
 	if hop_left > 0.0: hop_left = maxf(0.0, hop_left - delta)
 	if wave_left > 0.0:
 		wave_left = maxf(0.0, wave_left - delta)
+		Probe.q_count("cargo.gd")
 		queue_redraw()
 	if react_time > 0.0:
 		react_time = maxf(0.0, react_time - delta)
 		if react_time <= 0.0: react_kind = ""
+		Probe.q_count("cargo.gd")
 		queue_redraw()
 	if reaction > 0.0:
 		reaction = maxf(0, reaction - delta)
+		Probe.q_count("cargo.gd")
 		queue_redraw()
 	# Nothing more to animate: the figure sleeps again.
 	if hop_left <= 0.0 and wave_left <= 0.0 and react_time <= 0.0 and reaction <= 0.0 and character_kind != "rabbit": set_process(false)
+	Probe.d_end()
 
 
 func react_to_horn(point: Vector2) -> void:
@@ -238,6 +245,7 @@ func react_to_horn(point: Vector2) -> void:
 		_rabbit_sound.pitch_scale = 1.7
 		add_child(_rabbit_sound)
 	_rabbit_sound.play()
+	Probe.q_count("cargo.gd")
 	queue_redraw()
 
 
@@ -258,6 +266,7 @@ func react() -> void:
 	_react_sound.pitch_scale = [0.9, 1.15, 1.35, 0.75][variant]
 	_react_sound.play()
 	set_process(true)
+	Probe.q_count("cargo.gd")
 	queue_redraw()
 
 
@@ -281,6 +290,7 @@ func set_wish(value: String, size := 1.0) -> void:
 	if not value.is_empty() and wish.is_empty() and value != "house": wish_turn += 1
 	wish = value
 	wish_scale = size
+	Probe.q_count("cargo.gd")
 	queue_redraw()
 
 
@@ -320,6 +330,7 @@ func walk_to(target: Vector2, duration: float, done := Callable()) -> void:
 		_last_bob = 0.0
 		if _last_drawn_bob != 0.0:
 			_last_drawn_bob = 0.0
+			Probe.q_count("cargo.gd")
 			queue_redraw()
 	_walk_progress = 0.0
 	_walk_phase_start = _walk_phase
@@ -347,6 +358,7 @@ func _walk_at(t: float, from: Vector2, target: Vector2) -> void:
 	_last_bob = absf(sin((_walk_phase_start + t * _walk_phase_step) * PI)) * WALK_BOB
 	if absf(_last_bob - _last_drawn_bob) >= BOB_REDRAW_STEP:
 		_last_drawn_bob = _last_bob
+		Probe.q_count("cargo.gd")
 		queue_redraw()
 
 
@@ -358,6 +370,7 @@ func _start_stop_bob(value: float) -> void:
 	if value <= BOB_REDRAW_STEP:
 		_walk_stop_bob = 0.0
 		_last_drawn_bob = 0.0
+		Probe.q_count("cargo.gd")
 		queue_redraw()
 		return
 	if _walk_stop_tween != null: _walk_stop_tween.kill()
@@ -369,6 +382,7 @@ func _set_stop_bob(value: float) -> void:
 	_walk_stop_bob = value
 	if absf(value - _last_drawn_bob) >= BOB_REDRAW_STEP or value <= 0.001:
 		_last_drawn_bob = value
+		Probe.q_count("cargo.gd")
 		queue_redraw()
 	if value <= 0.001: _walk_stop_bob = 0.0
 
@@ -394,6 +408,7 @@ func lift() -> void:
 	z_index = 30
 	scale = Vector2.ONE * 1.12
 	rotation = 0.0
+	Probe.q_count("cargo.gd")
 	queue_redraw()
 
 
@@ -457,6 +472,15 @@ func saved_position() -> Vector2:
 
 
 func _draw() -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("draw:cargo.gd")
+		_draw_body()
+		Probe.d_end()
+		return
+	_draw_body()
+
+
+func _draw_body() -> void:
 	if not character_kind.is_empty():
 		# In 3D the 2D world keeps simulating (walking, waving, reacting all queue a
 		# redraw) but the window culls its drawing: skip the figure until it is shown.

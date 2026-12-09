@@ -123,7 +123,10 @@ func refresh() -> void:
 	queue_redraw()
 
 func rebind(_tracks: Array) -> void: refresh()
-func _process(delta: float) -> void: step(delta)
+func _process(delta: float) -> void:
+	Probe.d_begin("proc:playground.gd")
+	step(delta)
+	Probe.d_end()
 
 func step(delta: float) -> void:
 	if world == null or world.simulation_paused or preview or not is_visible_in_tree(): return
@@ -276,6 +279,7 @@ func release_passengers() -> void:
 		item.place(world._cargo_layer, world._cargo_layer.to_local(ground), false)
 
 func _draw() -> void:
+	Probe.d_begin("draw:playground.gd")
 	var canvas := BatchCanvas.new(self)
 	Art.draw(canvas, world._season if world != null else "summer", swing_angle, carousel_angle, world != null and world.christmas_active(), world != null and world._evening)
 	draw_snowman(canvas)
@@ -291,3 +295,4 @@ func _draw() -> void:
 			var snapped: bool = preview_lamp != null and preview_lamp.host == self and preview_lamp.socket == i
 			draw_circle(at, 17.0 if snapped else 13.0, Color(1, 0.94, 0.7, 0.4 if snapped else 0.2))
 			draw_arc(at, 17.0 if snapped else 13.0, 0.0, TAU, 28, Color("c48a32", 1.0 if snapped else 0.6), 3.0 if snapped else 2.0, true)
+	Probe.d_end()

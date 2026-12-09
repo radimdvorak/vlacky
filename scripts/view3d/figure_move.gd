@@ -8,6 +8,7 @@ const PICK_COLOR := Color("fff1c7")
 const RADIUS := 0.3
 ## Tap distance to a place, as a share of the picture height.
 const REACH := 0.075
+const Probe := preload("res://scripts/cpu_probe.gd")
 
 var mode  # view_mode: world, view, viewport
 var selected := 0
@@ -98,8 +99,10 @@ func send_to(screen: Vector2) -> bool:
 
 
 func _process(_delta: float) -> void:
+	Probe.d_begin("proc:figure_move.gd")
 	if selected == 0 or _item(selected) == null or not mode.view.payloads.has(selected): clear()
 	else: _follow()
+	Probe.d_end()
 
 
 func _follow() -> void:

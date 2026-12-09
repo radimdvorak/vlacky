@@ -111,6 +111,7 @@ func refresh() -> void: queue_redraw()
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:parking_lot.gd")
 	var canvas := BatchCanvas.new(self)
 	var winter: bool = world != null and world._season == "winter"
 	var shoulder := Color("d7ded4") if winter else Color("c6bea4")
@@ -131,6 +132,7 @@ func _draw() -> void:
 	_tree(canvas, Vector2(-77, -10), season)
 	_flowers(canvas, Vector2(75, -8), winter)
 	canvas.finish()
+	Probe.d_end()
 
 
 ## Small menu icon: three stalls under a hedge with one parked car.

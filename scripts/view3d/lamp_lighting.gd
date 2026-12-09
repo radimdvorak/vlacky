@@ -1,5 +1,6 @@
 extends Node3D
 ## Shared lamps: batched bodies, cached static illumination, bounded live lights.
+const Probe := preload("res://scripts/cpu_probe.gd")
 var view
 var entries: Array = []
 var light_limit := 0
@@ -133,6 +134,7 @@ func _update_lit(static_done := false) -> void:
 
 func _process(delta: float) -> void:
 	if view == null: return
+	Probe.d_begin("proc:lamp_lighting.gd")
 	if _lit != view.source.evening: _update_lit()
 	_next_selection -= delta
 	if _next_selection <= 0:
@@ -168,6 +170,7 @@ func _process(delta: float) -> void:
 				break
 		slot.node.light_energy = 0.65 * slot.fade
 		slot.node.visible = slot.fade > 0
+	Probe.d_end()
 
 func active_lights() -> int:
 	return slots.filter(func(slot): return slot.node.visible and slot.node.light_energy > 0.01).size()

@@ -3,6 +3,7 @@ extends Node
 ## taken by a person or an animal standing near: it walks over, the crate is gone and the
 ## figure is glad. Never while the child is busy; whatever is carried or on a vehicle is left alone.
 const HistoryState := preload("res://scripts/history_state.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const CHECK_EVERY := 0.5
 ## How long a crate must lie still before somebody takes it (so the child sees it arrive).
 const PATIENCE := 2.5
@@ -15,6 +16,15 @@ var _busy_figures: Array = []
 
 
 func _process(delta: float) -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("proc:produce_takers.gd")
+		_run_process(delta)
+		Probe.d_end()
+		return
+	_run_process(delta)
+
+
+func _run_process(delta: float) -> void:
 	_clock += delta
 	if _clock < CHECK_EVERY: return
 	var elapsed := _clock

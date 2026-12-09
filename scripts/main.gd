@@ -23,6 +23,7 @@ const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const Repair := preload("res://scripts/track_repair.gd")
 const RailNetwork := preload("res://scripts/rail_network.gd")
 const Junction := preload("res://scripts/rail_junction.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const BRANCH_BLEND := 110.0  # length over which a branch eases off the rail
 const RailCrossings := preload("res://scripts/rail_crossings.gd")
 const RailFeature := preload("res://scripts/rail_feature.gd")
@@ -804,6 +805,7 @@ func _sync_screen_awake() -> void:
 
 
 func _process(delta: float) -> void:
+	Probe.d_begin("proc:main.gd")
 	_wish_clock += delta
 	# A figure that plays for a while starts to wish for its home.
 	if not simulation_paused:
@@ -850,6 +852,7 @@ func _process(delta: float) -> void:
 		_roads.queue_redraw()
 	if _drawing != null or _snap_hints.get_meta("shown", false):
 		_snap_hints.set_meta("shown", _drawing != null)
+		Probe.q_count("main.gd#Node2D")
 		_snap_hints.queue_redraw()
 	if is_instance_valid(_pressed_train) and not _hold_done:
 		_press_time += delta
@@ -859,6 +862,7 @@ func _process(delta: float) -> void:
 			_hold_done = true
 			_request_save()
 	if _follow != null or _cinema: _update_camera_follow(delta)
+	Probe.d_end()
 
 
 # --- Vstup -------------------------------------------------------------------
@@ -6144,6 +6148,7 @@ func _create_junction(point: Dictionary, branch: Track, offset: float, direction
 # --- Kresba pomůcek: mřížka a přichycení --------------------------------------
 
 func _draw() -> void:
+	Probe.d_begin("draw:main.gd")
 	if _toolbar != null and _toolbar.grid_mode > 0 and _toolbar.is_action_visible(Toolbar.Action.GRID_AID) and not _cinema:
 		_draw_grid_aid()
 	if _painting:
@@ -6152,6 +6157,7 @@ func _draw() -> void:
 	for endpoint in [_snap_start, _snap_end, _hover_endpoint, _repair_start]:
 		if not endpoint.is_empty():
 			draw_arc(endpoint.position, _screen_radius(28.0), 0.0, TAU, 32, Color("538565"), _screen_radius(3.0), true)
+	Probe.d_end()
 
 
 func _drawing_plain_track() -> bool:
@@ -6190,6 +6196,15 @@ func _draw_grid_aid() -> void:
 
 
 func _draw_snap_hints() -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("draw:main.gd#Node2D")
+		_draw_snap_hints_body()
+		Probe.d_end()
+		return
+	_draw_snap_hints_body()
+
+
+func _draw_snap_hints_body() -> void:
 	if not _aid_magnet_snap.is_empty() and _feature_preview != null and not _cinema:
 		BuildingAids.draw_magnet_hint(_snap_hints, _aid_magnet_snap, _screen_radius(1.0))
 	if not _drawing_plain_track(): return

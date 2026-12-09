@@ -12,6 +12,7 @@ const REACH_SQUARED := LAMP_RANGE * LAMP_RANGE
 const COS_OUTER := 0.6691306063588582
 const COS_INNER := 0.788010753606722
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 ## Flat ground layers that cover the base plate and would otherwise cut the pool.
 const GROUND_KINDS := ["groundtile", "fieldtile", "wash", "flatdisc"]
 ## One held baked field, reused while the lamps and the ground plate stay the same.
@@ -339,7 +340,9 @@ func set_lit(enabled: bool) -> void:
 	for material in ground_materials: material.emission_energy_multiplier = 1.0 if enabled else 0.0
 
 func _process(_delta: float) -> void:
+	Probe.d_begin("proc:static_lamp_light.gd")
 	if is_instance_valid(_view): _view.camera.cull_mask |= STATIC_LAYER
+	Probe.d_end()
 
 func _exit_tree() -> void:
 	if is_instance_valid(_view) and is_instance_valid(_view.camera): _view.camera.cull_mask &= ~STATIC_LAYER

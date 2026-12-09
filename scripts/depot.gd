@@ -47,9 +47,19 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("proc:depot.gd")
+		_run_depot_process(delta)
+		Probe.d_end()
+		return
+	_run_depot_process(delta)
+
+
+func _run_depot_process(delta: float) -> void:
 	if preview or world == null: return
 	if not is_equal_approx(barrier, 1.0 if door_open else 0.0):
 		barrier = move_toward(barrier, 1.0 if door_open else 0.0, delta * 1.6)
+		Probe.q_count("depot.gd#Node2D")
 		_roof.queue_redraw()
 	if _release_pending and door_open and barrier >= 0.9:
 		_release_pending = false
@@ -223,19 +233,25 @@ static func draw_icon(canvas) -> void:
 
 
 func refresh() -> void:
+	Probe.q_count("depot.gd")
 	queue_redraw()
-	if _roof != null: _roof.queue_redraw()
+	if _roof != null:
+		Probe.q_count("depot.gd#Node2D")
+		_roof.queue_redraw()
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:depot.gd")
 	var canvas := BatchCanvas.new(self)
 	var winter: bool = world != null and world._season == "winter"
 	CarArt.box(canvas, Rect2(-LENGTH - 14, -HALF_WIDTH - 5, LENGTH + END_PAD + 18, HALF_WIDTH * 2 + 10), Color("d7ded4") if winter else Color("c6bea4"), 8)
 	canvas.draw_rect(Rect2(-LENGTH, -HALF_WIDTH, LENGTH + END_PAD, HALF_WIDTH * 2), Color("4b4943"))
 	canvas.finish()
+	Probe.d_end()
 
 
 func _draw_roof() -> void:
+	Probe.d_begin("draw:depot.gd#Node2D")
 	var canvas := BatchCanvas.new(_roof)
 	var winter: bool = world != null and world._season == "winter"
 	var roof := Color("eef2ec") if winter else Color("b8664d")
@@ -264,3 +280,4 @@ func _draw_roof() -> void:
 	# A lamp over the door: green when it stands open, amber when closed.
 	canvas.draw_circle(Vector2(-LENGTH + 3, -HALF_WIDTH + 7), 4.5, Color("6fae6d") if door_open else Color("e0a53f"))
 	canvas.finish()
+	Probe.d_end()

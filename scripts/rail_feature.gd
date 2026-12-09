@@ -10,6 +10,7 @@ const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const Christmas := preload("res://scripts/christmas.gd")
 const SnowmanArt := preload("res://scripts/christmas_art.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 var automatic_bridge := false
 var stream_managed := false
 var draw_legacy_water := true
@@ -26,6 +27,7 @@ var kind := "animal"
 var flag := -1:
 	set(value):
 		flag = value
+		Probe.q_count("rail_feature.gd")
 		queue_redraw()
 var attached_track: Node2D
 var dock_offset := 0.0
@@ -82,6 +84,15 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("proc:rail_feature.gd")
+		_run_process(delta)
+		Probe.d_end()
+		return
+	_run_process(delta)
+
+
+func _run_process(delta: float) -> void:
 	if not is_visible_in_tree(): return
 	if stream_managed or crossing_suppressed: return
 	if preview:
@@ -97,7 +108,9 @@ func _process(delta: float) -> void:
 	if kind == "tunnel":
 		# Only crossings and bridges need train occupancy. A tunnel's echo is
 		# driven by the horn, so walking every formation here does no useful work.
-		if was_reacting: queue_redraw()
+		if was_reacting:
+			Probe.q_count("rail_feature.gd")
+			queue_redraw()
 		return
 	var was_approaching := approaching
 	var was_barrier := barrier
@@ -124,13 +137,18 @@ func _process(delta: float) -> void:
 			_sound.play()
 	# A crossing changes only while its light blinks or its arms move.
 	if kind == "crossing":
-		if approaching or was_approaching or barrier != was_barrier: queue_redraw()
+		if approaching or was_approaching or barrier != was_barrier:
+			Probe.q_count("rail_feature.gd")
+			queue_redraw()
 	elif kind != "bridge": refresh()
 
 
 func refresh() -> void:
+	Probe.q_count("rail_feature.gd")
 	queue_redraw()
-	if _floor != null: _floor.queue_redraw()
+	if _floor != null:
+		Probe.q_count("rail_feature.gd#Node2D")
+		_floor.queue_redraw()
 
 
 func is_house() -> bool:
@@ -233,9 +251,11 @@ func crossing_road_points() -> PackedVector2Array:
 
 
 func _draw_crossing_road(floor: Node2D) -> void:
+	Probe.d_begin("draw:rail_feature.gd#Node2D:crossing")
 	var canvas := BatchCanvas.new(floor)
 	_draw_crossing_road_into(canvas, floor)
 	canvas.finish()
+	Probe.d_end()
 
 
 func _draw_crossing_road_into(canvas, floor: Node2D) -> void:
@@ -396,6 +416,15 @@ func _draw_door_cues() -> void:
 
 
 func _draw() -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("draw:rail_feature.gd")
+		_draw_body()
+		Probe.d_end()
+		return
+	_draw_body()
+
+
+func _draw_body() -> void:
 	if crossing_suppressed: return
 	if is_house():
 		# Let the actual terrain show through, including painted surface boundaries.
@@ -446,9 +475,11 @@ func bridge_water_points() -> PackedVector2Array:
 
 
 func _draw_bridge_water(floor: Node2D) -> void:
+	Probe.d_begin("draw:rail_feature.gd#Node2D:bridge")
 	var canvas := BatchCanvas.new(floor)
 	_draw_bridge_water_into(canvas, floor)
 	canvas.finish()
+	Probe.d_end()
 
 
 func _draw_bridge_water_into(canvas, floor: Node2D) -> void:
@@ -653,9 +684,11 @@ func _ellipse_points(center: Vector2, radius: Vector2) -> PackedVector2Array:
 
 
 func _draw_tunnel_floor(floor: Node2D) -> void:
+	Probe.d_begin("draw:rail_feature.gd#Node2D:tunnel")
 	var canvas := BatchCanvas.new(floor)
 	_draw_tunnel_floor_into(canvas, floor)
 	canvas.finish()
+	Probe.d_end()
 
 
 func _draw_tunnel_floor_into(canvas, floor: Node2D) -> void:

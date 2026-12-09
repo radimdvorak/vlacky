@@ -7,6 +7,7 @@ const BusArt := preload("res://scripts/bus_art.gd")
 const BoatArt := preload("res://scripts/boat_art.gd")
 const CharacterArt := preload("res://scripts/character_art.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 ## Vehicles the picker offers; every other non-crate payload is a figure.
 const VEHICLE_KINDS := ["car", "bus", "locomotive", "boat", "wagon"]
 const FIGURE_NAMES := {"person": "Postavička", "cat": "Kočka", "dog": "Pes", "turtle": "Želva", "deer": "Srna", "rabbit": "Králík", "snowman": "Sněhošlápek"}
@@ -332,6 +333,7 @@ class ToyButton extends Button:
 			add_theme_stylebox_override(state, StyleBoxEmpty.new())
 
 	func _draw() -> void:
+		Probe.d_begin("draw:cab_picker.gd#ToyButton")
 		var unit := minf(size.y / 52.0, size.x / (52.0 if not icon_name.is_empty() else (96.0 if dropdown else 88.0)))
 		var plate := StyleBoxFlat.new()
 		plate.bg_color = (Color("4c665a") if chosen else Color("3b4b49")) if dark else (Color("d5e5ba") if chosen else Color("fff6df"))
@@ -367,3 +369,4 @@ class ToyButton extends Button:
 		if dropdown:
 			draw_set_transform(Vector2(size.x * 0.84, size.y * 0.5), 0 if expanded else PI, Vector2.ONE * unit)
 			Icons.draw_icon(self, Icons.CHEVRON, Rect2(-7, -7, 14, 14), Color("dce5d2") if dark else Color("4d6343"))
+		Probe.d_end()

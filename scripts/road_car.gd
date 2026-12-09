@@ -4,6 +4,7 @@ const AudioSettings := preload("res://scripts/audio_settings.gd")
 const Art := preload("res://scripts/road_car_art.gd")
 const BusArt := preload("res://scripts/bus_art.gd")
 const Atlas := preload("res://scripts/vehicle_atlas.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const HALF_LENGTH := 16.0
 const MAX_SPEED := 80.0
 const ACCEL := 65.0
@@ -97,7 +98,9 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	Probe.d_begin("proc:road_car.gd")
 	for seat in seats: seat.rotation = -rotation
+	Probe.d_end()
 
 
 func body_half_length() -> float:
@@ -259,10 +262,12 @@ func refresh_visual() -> void:
 	var state := [kind, color, stopped, waiting, dwell_remaining, world._evening, rotation if stopped else 0.0, parked_lot != null, junction_held, blinker_lit()]
 	if state != _visual:
 		_visual = state
+		Probe.q_count("road_car.gd")
 		queue_redraw()
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:road_car.gd")
 	var atlas := Atlas.find(self)
 	var lights: bool = world._evening and parked_lot == null  # Parked cars switch off.
 	var brake := braking()
@@ -284,6 +289,7 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, -rotation)
 		draw_circle(Vector2(0, -22), 7, Color("fff6df"))
 		for x in [-2, 2]: draw_line(Vector2(x, -25), Vector2(x, -19), Color("61715b"), 2, true)
+	Probe.d_end()
 
 
 class Seat extends Node2D:

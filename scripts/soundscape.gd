@@ -2,6 +2,7 @@ extends Node
 ## Hudba na pozadí: seznamy z katalogu, předpřipravená další stopa a equal-power přechod.
 ## Hlasitost hudby řídí sběrnice Music; přehrávače nesou jen přechod a stav pauzy.
 const MusicCatalog := preload("res://scripts/music_catalog.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const DEFAULT_VOLUME := 0.5
 const CROSSFADE_SECONDS := 2.4
 ## Další stopa se načítá na pozadí o tolik sekund dříve; dokud není hotová, hraje současná stopa dál.
@@ -190,6 +191,15 @@ func mark_broken(id: String) -> void:
 
 
 func _process(delta: float) -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("proc:soundscape.gd")
+		_run_process(delta)
+		Probe.d_end()
+		return
+	_run_process(delta)
+
+
+func _run_process(delta: float) -> void:
 	_clock_left -= delta
 	if _clock_left <= 0:
 		_clock_left = CLOCK_SECONDS

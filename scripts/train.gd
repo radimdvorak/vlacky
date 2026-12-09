@@ -147,7 +147,9 @@ func set_stopped(value: bool) -> void:
 	if was_standing and not value: departed.emit()
 	if not cars.is_empty():
 		cars[0].stopped = stopped or editing
+		Probe.q_count("train.gd#Car")
 		cars[0].queue_redraw()
+	Probe.q_count("train.gd#Node2D")
 	_wait_indicator.queue_redraw()
 
 
@@ -169,7 +171,9 @@ func _clear_station_wait() -> void:
 	_departure_remaining = -1.0
 	if not cars.is_empty():
 		cars[0].timed_wait = false
+		Probe.q_count("train.gd#Car")
 		cars[0].queue_redraw()
+	Probe.q_count("train.gd#Node2D")
 	_wait_indicator.queue_redraw()
 
 
@@ -183,7 +187,9 @@ func _sync_station_mode() -> void:
 	else:
 		_departure_remaining = -1.0
 	cars[0].timed_wait = _departure_remaining >= 0.0
+	Probe.q_count("train.gd#Car")
 	cars[0].queue_redraw()
+	Probe.q_count("train.gd#Node2D")
 	_wait_indicator.queue_redraw()
 
 
@@ -295,8 +301,10 @@ func restore_motion(state: Dictionary, parked := false) -> void:
 		_waiting_station = state.waiting
 		_departure_remaining = state.remaining
 		cars[0].timed_wait = _departure_remaining >= 0.0
+		Probe.q_count("train.gd#Car")
 		cars[0].queue_redraw()
 	_place_cars()
+	Probe.q_count("train.gd#Node2D")
 	_wait_indicator.queue_redraw()
 
 
@@ -321,6 +329,7 @@ func turn_around() -> void:
 	_speed = 0.0
 	_dir = -_dir
 	_station_armed = true
+	Probe.q_count("train.gd#Node2D")
 	_wait_indicator.queue_redraw()
 
 
@@ -375,6 +384,7 @@ func _run_process(delta: float) -> void:
 		if is_instance_valid(_waiting_station): _sync_station_mode()
 		if _departure_remaining >= 0.0 and (is_instance_valid(_waiting_station) or _end_waiting):
 			_departure_remaining = maxf(0.0, _departure_remaining - delta)
+			Probe.q_count("train.gd#Node2D")
 			_wait_indicator.queue_redraw()
 			if _departure_remaining <= 0.0:
 				set_stopped(false)
@@ -513,7 +523,9 @@ func arrive_at_end() -> void:
 		_end_waiting = true
 		_departure_remaining = STATION_WAIT_SECONDS
 		cars[0].timed_wait = true
+		Probe.q_count("train.gd#Car")
 		cars[0].queue_redraw()
+		Probe.q_count("train.gd#Node2D")
 		_wait_indicator.queue_redraw()
 
 
@@ -524,6 +536,7 @@ func set_auto_drive(value: bool) -> void:
 	auto_drive = value
 	if not cars.is_empty():
 		cars[0].auto_mark = value
+		Probe.q_count("train.gd#Car")
 		cars[0].queue_redraw()
 	if value:
 		if is_stopped() and _loading_holds == 0 and not editing and garage == null: honk()
@@ -534,7 +547,9 @@ func set_auto_drive(value: bool) -> void:
 	if is_instance_valid(_waiting_station): _sync_station_mode()
 	elif not cars.is_empty():
 		cars[0].timed_wait = false
+		Probe.q_count("train.gd#Car")
 		cars[0].queue_redraw()
+	Probe.q_count("train.gd#Node2D")
 	_wait_indicator.queue_redraw()
 
 
@@ -658,6 +673,15 @@ func _update_network_bounds() -> void:
 
 
 func _draw_wait_indicator() -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("draw:train.gd#Node2D")
+		_draw_wait_indicator_body()
+		Probe.d_end()
+		return
+	_draw_wait_indicator_body()
+
+
+func _draw_wait_indicator_body() -> void:
 	if not stopped or not is_instance_valid(_waiting_station) or cars.is_empty():
 		return
 	# Indikace zůstává nad lokomotivou a čitelná také v zatáčkách a při couvání.
@@ -709,15 +733,20 @@ class Car extends Node2D:
 		if is_loco or load_item != null or sway_left > 0.0 or not is_visible_in_tree(): return false
 		sway_left = SWAY_TIME
 		set_process(true)
+		Probe.q_count("train.gd#Car")
 		queue_redraw()
 		return true
 
 	func _process(delta: float) -> void:
+		Probe.d_begin("proc:train.gd#Car")
 		sway_left = maxf(0.0, sway_left - delta)
+		Probe.q_count("train.gd#Car")
 		queue_redraw()
 		if sway_left <= 0.0: set_process(false)
+		Probe.d_end()
 
 	func _draw() -> void:
+		Probe.d_begin("draw:train.gd#Car")
 		if sway_left > 0.0: draw_set_transform(Vector2.ZERO, 0.05 * sin(sway_left * TAU * 1.1) * minf(1.0, sway_left))
 		var atlas := Atlas.find(self)
 		var cached: bool = atlas != null and atlas.paint(self, "loco" if is_loco else "wagon", color)
@@ -735,3 +764,4 @@ class Car extends Node2D:
 				draw_colored_polygon(PackedVector2Array([at + Vector2(6.8, -3.4), at + Vector2(1.6, -3.0), at + Vector2(5.0, 1.6)]), Color("4f8f56"))
 		else:
 			if not cached: Art.wagon(self, color)
+		Probe.d_end()

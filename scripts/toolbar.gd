@@ -15,6 +15,7 @@ const Icons := preload("res://scripts/ui/icons.gd")
 const Station := preload("res://scripts/station.gd")
 const ChristmasArt := preload("res://scripts/christmas_art.gd")
 const SignArt := preload("res://scripts/road_sign_art.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 ## Malá nabídka v obrazovce. Vstup myší i dotykem zpracovává společně main.gd,
 ## protože emulace myši z dotyku je vypnutá kvůli dvouprstému posouvání.
 
@@ -1386,6 +1387,7 @@ class ToolButton extends Button:
 		draw_line(Vector2(-half, half), Vector2(half, -half), accent, width, true)
 
 	func _draw() -> void:
+		Probe.d_begin("draw:toolbar.gd#ToolButton")
 		# Vlastní ikony a velké cíle; popisky pomáhají i při prvním zkoušení na PC.
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * ui_scale)
 		var bounds := size / ui_scale
@@ -1565,6 +1567,7 @@ class ToolButton extends Button:
 		font_size = mini(font_size, floori(font_size * (size.x - 8 * ui_scale) / maxf(1, text_width)))
 		if not icon_only: draw_string(ThemeDB.fallback_font, Vector2(0, (bounds.y - 13 * icon_scale) * ui_scale), label, HORIZONTAL_ALIGNMENT_CENTER, size.x, font_size, ink)
 		if update_available: draw_circle(Vector2(size.x - 12 * ui_scale, 12 * ui_scale), 5 * ui_scale, Color("d38646"))
+		Probe.d_end()
 
 
 ## An empty cell between blocks of the toolbar. In a single row it draws a faint divider.
@@ -1573,6 +1576,8 @@ class ToolSpacer extends Control:
 	var ui_scale := 1.0
 
 	func _draw() -> void:
+		Probe.d_begin("draw:toolbar.gd#ToolSpacer")
 		var ink := Color("dce5d2", 0.3) if dark else Color("4d6343", 0.35)
 		var x := size.x * 0.5
 		draw_line(Vector2(x, size.y * 0.25), Vector2(x, size.y * 0.75), ink, 2.0 * ui_scale, true)
+		Probe.d_end()

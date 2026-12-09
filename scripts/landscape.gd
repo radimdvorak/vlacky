@@ -5,6 +5,7 @@ const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const Art := preload("res://scripts/landscape_art.gd")
 const Railside := preload("res://scripts/railside.gd")
 const RailsideBuilder := preload("res://scripts/railside_builder.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const CELL := 48.0
 const BRUSH_RADIUS := 82.0
 const MAX_CELLS := 100000
@@ -372,11 +373,13 @@ func _sprite(slot: int, position: Vector2, canvas: CanvasItem = self) -> void:
 
 func _draw() -> void:
 	if _atlas == null: return
+	Probe.d_begin("draw:landscape.gd")
 	var view: Rect2 = world._visible_world_rect().grow(64)
 	_palette = world.Appearance.palette(world._season)
 	if _art.season != world._season:
 		_art.season = world._season
 		_art._palette = _palette
+		Probe.q_count("landscape_art.gd")
 		_art.queue_redraw()
 		_atlas.render_target_update_mode = SubViewport.UPDATE_ONCE
 	draw_rect(view, _palette[0])
@@ -389,6 +392,7 @@ func _draw() -> void:
 	if _decor_cache.size() > 8192:
 		for cell in _decor_cache.keys():
 			if not view.grow(CELL * CHUNK_CELLS).has_point(Vector2(cell) * CELL): _decor_cache.erase(cell)
+	Probe.d_end()
 
 
 func _redraw_chunks() -> void:
@@ -506,4 +510,6 @@ class TerrainChunk extends Node2D:
 	var details := false
 
 	func _draw() -> void:
+		Probe.d_begin("draw:landscape.gd#TerrainChunk")
 		landscape._draw_chunk(self, coord, details)
+		Probe.d_end()

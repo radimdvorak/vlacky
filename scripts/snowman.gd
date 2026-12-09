@@ -126,6 +126,7 @@ const MELT_SCALE := 1.35
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:snowman.gd")
 	var canvas := BatchCanvas.new(self)
 	var season: String = world._season if world != null else "summer"
 	if season == "winter":
@@ -135,6 +136,7 @@ func _draw() -> void:
 		if season == "summer": draw_remains(canvas)
 		else: draw_melt(canvas)
 	canvas.finish()
+	Probe.d_end()
 
 
 static func _oval(canvas, center: Vector2, radius: Vector2, color: Color) -> void:

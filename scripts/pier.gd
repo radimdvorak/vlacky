@@ -213,6 +213,7 @@ func rebind(_tracks: Array) -> void:
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:pier.gd")
 	var winter: bool = world != null and world._season == "winter"
 	var canvas := BatchCanvas.new(self)
 	canvas.draw_rect(BOUNDS, Color("78513a"))
@@ -228,3 +229,4 @@ func _draw() -> void:
 	canvas.draw_set_transform(base, -rotation)
 	Flags.draw_pennant(canvas, Vector2.ZERO, maxi(0, flag), 29)
 	canvas.finish()
+	Probe.d_end()

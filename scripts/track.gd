@@ -4,6 +4,7 @@ extends Node2D
 
 const DrawBatch := preload("res://scripts/draw_batch.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const RAIL_GAP := 9.0          # vzdálenost kolejnice od osy
 const BED_HALF := 19.0         # polovina šířky štěrkového lože
 const SLEEPER_STEP := 20.0     # rozestup pražců
@@ -189,11 +190,13 @@ func _normal_at(i: int, path: PackedVector2Array) -> Vector2:
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:track.gd")
 	# Bed, sleepers and rails in one draw call.
 	_canvas = BatchCanvas.new(self)
 	_draw_into()
 	_canvas.finish()
 	_canvas = null
+	Probe.d_end()
 
 
 func _draw_into() -> void:

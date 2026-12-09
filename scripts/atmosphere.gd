@@ -1,5 +1,6 @@
 extends CanvasLayer
 const CAR_REAR_LIGHTS: Array[Vector2] = [Vector2(-15, -5), Vector2(-15, 3)]
+const Probe := preload("res://scripts/cpu_probe.gd")
 const BUS_REAR_LIGHTS: Array[Vector2] = [Vector2(-28.5, -8), Vector2(-28.5, 8)]
 
 var world: Node2D
@@ -18,10 +19,14 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	Probe.d_begin("proc:atmosphere.gd")
 	# 3D supplies its own light. Culling a canvas stops its rendering, but
 	# queue_redraw would still run all the hidden lamp/occlusion work on CPU.
 	visible = not world.in_3d() and world._evening
-	if visible: _paint.queue_redraw()
+	if visible:
+		Probe.q_count("atmosphere.gd#EveningPaint")
+		_paint.queue_redraw()
+	Probe.d_end()
 
 
 class EveningPaint extends Node2D:
@@ -29,6 +34,15 @@ class EveningPaint extends Node2D:
 
 
 	func _draw() -> void:
+		if Probe.detail_enabled:
+			Probe.d_begin("draw:atmosphere.gd#EveningPaint")
+			_draw_body()
+			Probe.d_end()
+			return
+		_draw_body()
+
+
+	func _draw_body() -> void:
 		if world.in_3d(): return  # A redraw queued just before switching views.
 		draw_rect(get_viewport_rect(), Color(0.08, 0.13, 0.25, 0.38))
 		# Street lamps glow above the evening tint, so the pool stays warm and visible.

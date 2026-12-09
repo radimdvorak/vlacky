@@ -5,6 +5,7 @@ const AudioSettings := preload("res://scripts/audio_settings.gd")
 const Track := preload("res://scripts/track.gd")
 const RailNetwork := preload("res://scripts/rail_network.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const ROUTE_REACH := 110.0     # how far the chosen route is redrawn along each port
 const BLADE_GAP := 34.0        # interrupted rails of the route that is not selected
 const ROUTE_GOLD := Color("e0ad2f")   # rails of the route the next train will take
@@ -58,13 +59,17 @@ func _target() -> float:
 
 
 func _process(delta: float) -> void:
+	Probe.d_begin("proc:rail_junction.gd")
 	var was_blocked := blocked > 0
 	var previous := shown
 	if blocked > 0:
 		blocked = maxf(0, blocked - delta)
 	if shown < 0: shown = _target()
 	shown = move_toward(shown, _target(), delta * 5.0)
-	if was_blocked or not is_equal_approx(previous, shown): queue_redraw()
+	if was_blocked or not is_equal_approx(previous, shown):
+		Probe.q_count("rail_junction.gd")
+		queue_redraw()
+	Probe.d_end()
 
 
 ## The fork itself flips the switch; callers skip it when a train stands there.
@@ -100,11 +105,13 @@ func _route(port: Dictionary, reach: float) -> PackedVector2Array:
 
 
 func _draw_route() -> void:
+	Probe.d_begin("draw:rail_junction.gd#Node2D")
 	# The whole switch (bed, sleepers, rails, frog) in one draw call.
 	_route_canvas = BatchCanvas.new(_overlay)
 	_draw_route_into()
 	_route_canvas.finish()
 	_route_canvas = null
+	Probe.d_end()
 
 
 func _draw_route_into() -> void:

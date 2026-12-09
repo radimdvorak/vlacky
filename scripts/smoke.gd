@@ -22,6 +22,7 @@ const CHIMNEY_LOBES := [[Vector2(0.0, 0.0), 1.0], [Vector2(0.8, -0.3), 0.78], [V
 const TRAIN_LOBES := [[Vector2.ZERO, 1.0]]
 const TRAIN_GROWTH := 1.8
 const HouseArt := preload("res://scripts/house_art.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 
 var world: Node2D
 var _puffs: Array = []  # [{ "pos", "age", "size", "life", "wind", "alpha", "colour", "growth", "lobes", "sway", "sway_amp" }]
@@ -79,6 +80,15 @@ func _lobes(template: Array, tilt: float) -> Array:
 
 
 func _process(delta: float) -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("proc:smoke.gd")
+		_run_process(delta)
+		Probe.d_end()
+		return
+	_run_process(delta)
+
+
+func _run_process(delta: float) -> void:
 	if world != null and world.simulation_paused: return
 	var variant_switched := false
 	if SmokeVariants.current != _shown:
@@ -92,12 +102,15 @@ func _process(delta: float) -> void:
 	var clouds_before := _live_clouds
 	_advance_clouds(delta)
 	if _puffs.is_empty():
-		if variant_switched or clouds_before > 0 or _live_clouds > 0: queue_redraw()
+		if variant_switched or clouds_before > 0 or _live_clouds > 0:
+			Probe.q_count("smoke.gd")
+			queue_redraw()
 		return
 	for puff in _puffs:
 		puff["age"] += delta
 		puff["pos"] += puff["wind"] * delta
 	_puffs = _puffs.filter(func(p): return p["age"] < p["life"])
+	Probe.q_count("smoke.gd")
 	queue_redraw()
 
 
@@ -197,6 +210,7 @@ func _clear_clouds() -> void:
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:smoke.gd")
 	for puff in _puffs:
 		var t: float = puff["age"] / puff["life"]
 		var grow: float = puff["size"] * (1.0 + t * puff.get("growth", TRAIN_GROWTH))
@@ -208,6 +222,7 @@ func _draw() -> void:
 		for lobe in puff.get("lobes", [{"offset": Vector2.ZERO, "scale": 1.0}]):
 			draw_circle(centre + lobe["offset"] * grow, grow * lobe["scale"], colour)
 	if _live_clouds > 0: _draw_clouds()
+	Probe.d_end()
 
 
 ## The variant clouds: one textured soft silhouette each, turned, stretched along the wind when the

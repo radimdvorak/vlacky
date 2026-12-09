@@ -1,5 +1,6 @@
 extends Node2D
 ## Non-interactive brackets above the world; idle scenes do no extra work.
+const Probe := preload("res://scripts/cpu_probe.gd")
 var world: Node2D
 var entries: Array = []
 var valid := true
@@ -20,11 +21,15 @@ func refresh() -> void:
 	for entry in entries: signature.append([entry.node, entry.node.global_transform, entry.bounds])
 	if signature != _signature:
 		_signature = signature
+		Probe.q_count("selection_hint.gd")
 		queue_redraw()
 	set_process(not entries.is_empty())
 
 
-func _process(_delta: float) -> void: refresh()
+func _process(_delta: float) -> void:
+	Probe.d_begin("proc:selection_hint.gd")
+	refresh()
+	Probe.d_end()
 
 
 func _targets() -> Array:
@@ -56,6 +61,7 @@ func _targets() -> Array:
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:selection_hint.gd")
 	var scale: float = world._toolbar.ui_scale()
 	var dim: bool = world._evening
 	var ink := Color("c5e6a8") if dim else Color("538565")
@@ -71,3 +77,4 @@ func _draw() -> void:
 			var corner := PackedVector2Array([points[i] + a.normalized() * minf(9 * scale, a.length() * 0.25), points[i], points[i] + b.normalized() * minf(9 * scale, b.length() * 0.25)])
 			draw_polyline(corner, Color(ink, 0.13), 5 * scale, true)
 			draw_polyline(corner, Color(ink, 0.8), 1.7 * scale, true)
+	Probe.d_end()

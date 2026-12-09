@@ -70,6 +70,8 @@ func platform_hit_test(point: Vector2) -> bool:
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:bus_stop.gd")
 	var canvas := BatchCanvas.new(self)
 	Art.draw_stop(canvas, world != null and world._season == "winter", road >= 0, flag)
 	canvas.finish()
+	Probe.d_end()

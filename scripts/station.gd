@@ -4,6 +4,7 @@ extends Node2D
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const ChristmasArt := preload("res://scripts/christmas_art.gd")
 const Flags := preload("res://scripts/station_flags.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const CARGO_SPOTS := [Vector2(-106, -66), Vector2(-125, -44), Vector2(-87, -44)]
 const BOUNDS := Rect2(-150, -164, 300, 142)
 const DOCK_RADIUS := 55.0
@@ -137,10 +138,12 @@ func set_christmas(on: bool, night: bool) -> void:
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:station.gd")
 	# One draw call for the whole station picture.
 	var canvas := BatchCanvas.new(self)
 	draw_picture(canvas, small, automatic_departure, winter, helpers, flag, christmas, evening)
 	canvas.finish()
+	Probe.d_end()
 
 
 static func draw_picture(canvas, small := false, automatic := false, winter := false, helpers := false, flag := -1, christmas := false, lit := false) -> void:

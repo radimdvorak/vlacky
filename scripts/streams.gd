@@ -7,6 +7,7 @@ const StreamNetwork := preload("res://scripts/stream_network.gd")
 const PondArt := preload("res://scripts/pond_art.gd")
 const Feature := preload("res://scripts/rail_feature.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const MAX_PATHS := 256
 const MAX_POINTS := 4096
 const MAX_TOTAL_POINTS := 32768
@@ -615,11 +616,13 @@ func _covered_by_legacy(track, interval: Vector2) -> bool:
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:streams.gd")
 	# Banks, water and lakes in one draw call.
 	_canvas = BatchCanvas.new(self)
 	_draw_into()
 	_canvas.finish()
 	_canvas = null
+	Probe.d_end()
 
 
 func _draw_into() -> void:

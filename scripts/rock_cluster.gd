@@ -42,4 +42,6 @@ func _clear(point: Vector2, radius: float) -> bool:
 	return true
 
 func _draw() -> void:
+	Probe.d_begin("draw:rock_cluster.gd")
 	Art.draw_stones(self, visible_stones(), world != null and world._season == "winter")
+	Probe.d_end()

@@ -12,6 +12,7 @@ const ConnectionHint := preload("res://scripts/connection_hint.gd")
 const BridgeProfile := preload("res://scripts/bridge_profile.gd")
 const Signs := preload("res://scripts/road_signs.gd")
 const SignArt := preload("res://scripts/road_sign_art.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const MAX_PATHS := 256
 const MAX_POINTS := 4096
 const MAX_TOTAL_POINTS := 32768
@@ -1553,11 +1554,13 @@ func _committed_junctions() -> Array:
 
 
 func _draw() -> void:
+	Probe.d_begin("draw:roads.gd")
 	# Road surfaces, bridges and markings in one draw call.
 	_canvas = BatchCanvas.new(self)
 	_draw_into()
 	_canvas.finish()
 	_canvas = null
+	Probe.d_end()
 
 
 func _draw_into() -> void:

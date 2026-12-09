@@ -261,6 +261,7 @@ static func _shade(color: Color) -> StyleBoxFlat:
 	return box
 
 func _draw() -> void:
+	Probe.d_begin("draw:lamp.gd")
 	var canvas := BatchCanvas.new(self)
 	var winter: bool = world != null and world._season == "winter"
 	var lit: bool = world != null and world._evening
@@ -272,3 +273,4 @@ func _draw() -> void:
 	canvas.draw_style_box(_shade(Color("dfe8df") if winter else Color("72817a")), Rect2(11, -4, 14, 8))
 	canvas.draw_line(Vector2(15, 3), Vector2(22, 3), Color("f5d79b") if lit else Color("a5b1a8"), 1.5, true)
 	canvas.finish()
+	Probe.d_end()
