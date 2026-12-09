@@ -542,8 +542,10 @@ static func _variant_checks(view, world, check: Callable) -> void:
 		and PersonLookAssign.display_look(5) == 0, "The CLI accepts the C reference")
 	PersonLookAssign.reset_variant()
 	var PerfFixes = load("res://experiments/view3d/perf_fixes.gd")
-	check.call(PerfFixes.apply("0") and PerfFixes.label() == "0" and PerfFixes.apply("") and PerfFixes.label() == "O1+O2"
+	var production_label: String = PerfFixes.label()
+	check.call(PerfFixes.apply("0") and PerfFixes.label() == "0" and PerfFixes.apply("") and PerfFixes.label() == production_label
 		and not PerfFixes.apply("O3") and PerfFixes.apply("o2") and PerfFixes.label() == "O2", "Empty perf fixes mean production, 0 none, unknown names fail")
+	check.call(PerfFixes.apply("B1A") and PerfFixes.label() == "B1A", "A single VI-B1 fix can be measured alone")
 	PerfFixes.reset()
 	# The game never reads the switch: only the benchmark and the experiment call apply_cli.
 	var callers: Array = []

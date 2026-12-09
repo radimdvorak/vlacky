@@ -29,6 +29,14 @@ func _run() -> void:
 		await _figure_render_only(figure_output)
 		await _finish()
 		return
+	if "--cull-only" in OS.get_cmdline_user_args():
+		var cull_checks = load("res://tests/cull_render_checks.gd")
+		var cull_output := ""
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--cull-renders="): cull_output = arg.trim_prefix("--cull-renders=")
+		await cull_checks.run(self, cull_output)
+		await _finish()
+		return
 	if "--garden-only" in OS.get_cmdline_user_args():
 		await preload("res://tests/garden_view_checks.gd").run(self)
 		await _finish()
@@ -342,6 +350,8 @@ func _run() -> void:
 	_check(after.tracks == before.tracks and after.roads == before.roads, "Switching views never edits the railway")
 	await _culled_figure_checks(toolbar)
 	await _crossing_gate_checks()
+	var cull_checks = load("res://tests/cull_render_checks.gd")
+	await cull_checks.run(self)
 	await preload("res://tests/character_lod_checks.gd").run(self, _check)
 	await preload("res://tests/bus_terminal_view_checks.gd").run(self)
 	await preload("res://tests/garden_view_checks.gd").run(self)

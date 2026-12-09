@@ -1,5 +1,11 @@
 extends RefCounted
 ## Coordinates are (ground x, ground y, height), shared by both renderers and play.
+## Benchmark A/B and test counters live here, in a plain RefCounted script: static
+## state on the inherited Node script (Playground -> PlotFeature -> RailFeature)
+## kept the script graph alive at exit in the headless view suite.
+static var skip_culled_draws := true
+static var skipped_draws := 0
+static var drawn := 0
 const LandscapeArt := preload("res://scripts/landscape_art.gd")
 const ChristmasArt := preload("res://scripts/christmas_art.gd")
 const FOOTPRINT := Rect2(-170, -100, 360, 225)
