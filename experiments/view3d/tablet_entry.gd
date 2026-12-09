@@ -4,6 +4,7 @@ const Comparison := preload("res://experiments/view3d/comparison.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
+const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 var panel := PanelContainer.new()
 var status := Label.new()
 var buttons: Dictionary = {}
@@ -353,7 +354,7 @@ func _ready() -> void:
 	lamp_button.pressed.connect(start.bind("lamps"))
 	# VI-B1 live scenarios: the full gameplay view set over one deterministically
 	# prepared world (playgrounds, sailing boats, or the combined live world).
-	for entry in [["gameplay_s1", "Scénář S1: jedno hřiště"], ["gameplay_s2", "Scénář S2: šest hřišť"], ["gameplay_s3", "Scénář S3: čtyři loďky"], ["gameplay_s4", "Scénář S4: živý svět"]]:
+	for entry in [["gameplay_s1", "Scénář S1: jedno hřiště"], ["gameplay_s2", "Scénář S2: šest hřišť"], ["gameplay_s3", "Scénář S3: čtyři loďky"], ["gameplay_s4", "Scénář S4: živý svět"], ["gameplay_s5", "Scénář S5: vánoční kouř"]]:
 		var scenario_button := Button.new()
 		scenario_button.text = entry[1]
 		scenario_button.custom_minimum_size = Vector2(390, 40)
@@ -443,6 +444,9 @@ func _maybe_run_request() -> void:
 	# (the removed diagnostics are reproducible from f460d25). Default is production D.
 	PersonLookAssign.reset_variant()
 	PerfFixes.reset()
+	# Production smoke variant B; a previous smoke-profile request may have left A or C.
+	SmokeVariants.set_current("B")
+	SmokeVariants.all_seasons = false
 	if parsed.has("perf_fixes") and not PerfFixes.apply(str(parsed.perf_fixes)):
 		print("VIEW3D_FAILED ", fixture, " (neznámé opravy: ", parsed.perf_fixes, ")")
 		return
@@ -526,7 +530,7 @@ func start(action: String) -> void:
 			metadata["cases"] = 0
 			metadata["fixture"] = fixture
 			metadata["fixture_stats"] = {"supplied_world": report.supplied_world}
-			print("VIEW3D_META ", JSON.stringify(metadata))
+			_print_meta(metadata)
 			print("VIEW3D_DONE ", fixture, " ", action)
 			status.text = "Dokončeno: " + fixture + " / " + action
 		panel.show()
@@ -608,7 +612,7 @@ func start(action: String) -> void:
 		comparison.people_views = request_people_views
 		comparison.render_scale = request_render_scale
 		comparison.measure_seconds = 30.0 if action == "gameplay_hitch" else 18.0
-		var scenario_actions := {"gameplay_s1": "S1", "gameplay_s2": "S2", "gameplay_s3": "S3", "gameplay_s4": "S4"}
+		var scenario_actions := {"gameplay_s1": "S1", "gameplay_s2": "S2", "gameplay_s3": "S3", "gameplay_s4": "S4", "gameplay_s5": "S5"}
 		if scenario_actions.has(action):
 			comparison.scenario = scenario_actions[action]
 			comparison.measure_seconds = 8.0
@@ -725,9 +729,21 @@ func start(action: String) -> void:
 		file.store_string(JSON.stringify(report, "\t"))
 		var metadata: Dictionary = report.duplicate()
 		metadata.erase("results")
-		print("VIEW3D_META ", JSON.stringify(metadata))
+		_print_meta(metadata)
 		print("VIEW3D_DONE ", fixture, " ", comparison.profile_label if comparison.profile_label != "" else comparison.profile)
 		status.text = "Dokončeno: " + fixture + " / " + action
 	panel.show()
 	busy = false
 	announce()
+
+## The metadata with the scenario and switch diagnostics can exceed one
+## 1024-byte logcat entry on Android; the long text fields travel apart.
+func _print_meta(metadata: Dictionary) -> void:
+	var main := metadata.duplicate()
+	var text := {"method": metadata.get("method", ""), "method_revision": metadata.get("method_revision", "")}
+	if metadata.has("switch_diag"): text["switch_diag"] = metadata["switch_diag"]
+	main.erase("method")
+	main.erase("method_revision")
+	main.erase("switch_diag")
+	print("VIEW3D_META ", JSON.stringify(main))
+	print("VIEW3D_META_TEXT ", JSON.stringify(text))

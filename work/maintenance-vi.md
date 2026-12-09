@@ -1,6 +1,6 @@
 # Maintenance VI – oddělení 2D a 3D vykreslování
 
-Stav: **VI-A (audit) a VI-B1 (hřiště, loďky, přejezdy, odpočet vlaku) schváleny uživatelem a sloučeny do `main` jedním squash commitem** (2026-12-09, `git log --grep "Maintenance VI"`; základ `174523c`, vydání 0.32.0). VI-B2 až VI-E nezahájeno; do VI-E patří chybějící finální ABBA na Galaxy Tab A7 (příkazy v [maintenance-vi-b1-final-a7.md](maintenance-vi-b1-final-a7.md), `-FrameGuard off` i produkční guard) a měření Moto G73 (telefon byl připojen, na pokyn neměřen). Verze, tagy ani vydávací pipeline se nezměnily; benchmarkové a diagnostické přepínače jsou jen v `experiments/`, `tests/` a `tools/` (vyloučeno z exportu) a produkční výchozí hodnoty jsou „vše zapnuto“.
+Stav: **VI-A (audit) a VI-B1 (hřiště, loďky, přejezdy, odpočet vlaku) schváleny uživatelem a sloučeny do `main` jedním squash commitem** (2026-12-09, `git log --grep "Maintenance VI"`; základ `174523c`, vydání 0.32.0). **VI-B2 je dokončená diagnostická etapa bez přijatých optimalizací produkčního vykreslování (kap. 11); produkční kód je shodný se stavem po VI-B1 (`3946a08`)**, větev `maintenance/vi-b2-rendering-optimization` čeká na schválení sloučení (jen harness a dokumentace). Zbývá E5 ([návrh](maintenance-vi-e5-plan.md)); VI-C podmíněná, VI-D (společný pomocník) nezavádět, VI-E; do VI-E patří chybějící finální ABBA na Galaxy Tab A7 (příkazy v [maintenance-vi-b1-final-a7.md](maintenance-vi-b1-final-a7.md), `-FrameGuard off` i produkční guard) a měření Moto G73 (telefon byl připojen, na pokyn neměřen). Verze, tagy ani vydávací pipeline se nezměnily; benchmarkové a diagnostické přepínače jsou jen v `experiments/`, `tests/` a `tools/` (vyloučeno z exportu) a produkční výchozí hodnoty jsou „vše zapnuto“.
 
 VI-B1 = čtyři samostatné optimalizace ve vzoru O1 (hřiště, loďky, přejezdy, odpočet čekajícího vlaku); výsledky v kap. 10, podrobně [work/maintenance-vi-b1-results.md](maintenance-vi-b1-results.md).
 
@@ -117,5 +117,25 @@ Co z ceny zmizelo: u hřišť 99,8 % vlastní kresby (horní odhad, diagnostika 
 
 - A7: jediné pásmo měření (`regular` 1×, diag 1×); výsledky nejsou ABBA. Per-skript čísla jsou horní odhad (režie sond).
 - Fixture bez lamp, zahrad, hřišť, loděk, Vánoc; Android CLI neumí `-Post3dDiag`; PC má vypnuté malované a hybridní stíny.
-- Smoke varianta B v `comparison.gd` se přepíná na `baseline` (řádek 851); tabulky bez B podhodnocují `Smoke._covered`.
+- Smoke varianta B v `comparison.gd` se přepínala na `baseline`; tabulky VI-A a VI-B1 proto podhodnocují `Smoke._covered`. **Opraveno ve VI-B2** (`method_revision` `shared-view-controller-v6`).
 - Nesouvisející: kolize `$switchDiag` v `tools/experiment-3d-android.ps1` (opravena v harnessu, závažnost nízká); `project.godot` má `config/version="0.22.1"` při vydání 0.32.0 (ověřit, zda verzi nastavuje až pipeline; závažnost nízká, mimo VI); PC špičky ~500 ms v `render_phase` při prvním pohledu (GPU/driver notebooku, dříve známé).
+
+## 11. VI-B2: kouř, krajina, atlas – uzavřeno bez produkční změny
+
+Stav: **dokončená diagnostická etapa, žádná optimalizace nepřijata.** Produkční kód (`scripts/`) je shodný se stavem po VI-B1 (`3946a08`; `git diff 3946a08 -- scripts/` je prázdný). Experimentální implementace (přepínače `B2B`, `K1DRAW`, `K1UPD`, `K1REBUILD`, test brány kouře, `tools/b2-smoke-contact-sheet.ps1`) je zachovaná jen v archivní větvi **`archive/vi-b2-experiments` @ `962b3aa`**. V `main` zůstává obecný benchmarkový harness: oprava použití produkční varianty kouře B v `comparison.gd` (`method_revision` `shared-view-controller-v6`), scénář S5 (obydlené domky, Vánoce, jedoucí lokomotivy; aktivita přes `world._smoke._live_clouds`), rozdělení dlouhých aktivit/metadat pro logcat Androidu.
+
+Podrobně (výsledky zachovány, dokumenty mají nahoře poznámku o zamítnutí): [kouř](maintenance-vi-b2-smoke.md), [krajina a atlas](maintenance-vi-b2-landscape-atlas.md), [mobil G73](maintenance-vi-b2-mobile.md); JSON [kouř PC](benchmarks/maintenance-vi-b2-smoke-pc-2026-12-09.json), [krajina PC](benchmarks/maintenance-vi-b2-b-pc-2026-12-09.json), [G73](benchmarks/maintenance-vi-b2-mobile-g73-2026-12-09.json). Měřeno na PC (RTX 4060, 1280×720) a Moto G73; Galaxy Tab A7 nebyl připojen.
+
+| Kandidát | Rozhodnutí uživatele | Důvod a naměřené |
+|---|---|---|
+| **B2-A kouř a pára (E3)** | **Zamítnuto**, nic nezapnuto, kód odstraněn | 2D `Smoke` stojí ve 3D ~0,63 ms/f na PC (`_process` 0,46 z toho `_covered` 0,28, `_draw` 0,17; horní odhad, 12 obydlených domků a 5 lokomotiv). PC A/B/C/D v rozptylu. G73 `near`: P95 A 29,57 → C 29,09 → D 28,68 ms, `main` −0,3 ms, `cab` v rozptylu; zisk jde z `_process`, ne z kresby. Přínos ≤ 1 ms neospravedlňuje další kód. Vizuální arch REF/A/C/D (2 s v 3D): 0 px změněných mimo kouř |
+| **B2-B krajina (E4)** | **Zamítnuto definitivně**, produkční chování vráceno; další měření B2-B (A7 ani jiné zařízení) **není součástí VI-E** a kompromisní varianta s časovým rozpočtem se nepřipravuje | Příčina potvrzena (příprava 2D dlaždic po načtení, stavění, Undo a změně sezóny běžela i ve 3D; 3D `Landscape` nečte; dočasná práce, na A7 podle VI-A přetékala 0,40–1,71 ms/f), ale přínos plynulosti nebyl prokázán (PC a G73 v rozptylu) a první snímek po návratu do 2D byl po rozpracované frontě delší (PC studený restore 21,2 → 44,1 ms, sezóna 20,8 → 37,0, Undo 12,3 → 24,4) |
+| **B2-C VehicleAtlas / RoadCar** | **Zamítnuto**, kód beze změny | Zbytečné `UPDATE_ONCE` ve 3D potvrzeny (0,039 ms/f PC; A7 0,24–0,26 ms/f z VI-A), PC ABBA hluboko v šumu, přínos neospravedlňuje složitost. `RoadCar._process` se nezkoumal ani neměnil |
+
+**Produkční konfigurace G73 (frame guard zapnutý, měřeno před uzavřením):** `tablet` standardní pohledy P95 ≤ 30,9 ms (`stress`) a ≤ 29,2 (`regular`); `gameplay` `cab` 37,2–38,4 ms nad limitem 33,3 i s guardem; 2D pany (`2d_pan` 40,6–48,6, `overview_pan` 33,8–34,4) nad limitem. Nejde o regrese VI-B2.
+
+**Společný pomocník O1 (rozhodnutí vedoucího):** nezavádět. Po VI-B2 nevznikla žádná další kopie vzoru O1, takže důvod pro pomocníka nepřibyl; VI-D se tím uzavírá bez implementace, dokud nevznikne skutečná potřeba.
+
+**Review a testy:** první review (Claude Sonnet 5.5, jiná rodina než implementace) doporučilo slučit původní stav a zachytilo nepřesnost o prodloužení prvního snímku (opraveno v dokumentaci). Po uzavření: Full na finální revizi a review výsledného diffu viz závěrečný report; mobilní benchmarky a vizuální porovnání se neopakovaly.
+
+**Co zůstává otevřené:** E5 ([návrh](maintenance-vi-e5-plan.md)) – atribuce nejpomalejších snímků na A7 (P50 32–36 ms vs P95 41–52 ms); VI-C jen podmíněně (fixtury s lampami, `-Post3dDiag` na Androidu); optimalizace aktivní 2D kresby hřišť; `traffic.advance`; `view.sync`; závěrečná mobilní ABBA ve VI-E (bez B2-B).

@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$Device,
     [string]$Godot = $env:GODOT_CONSOLE,
@@ -36,9 +36,9 @@ param(
     [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d')][string[]]$PeopleViews = @(),
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
-    # VI-B1 live scenarios over the full gameplay view set (S1-S4). They use the
+    # Live scenarios over the full gameplay view set (S1-S5). They use the
     # gameplay profile and require -Fixture regular or stress.
-    [ValidateSet('S1','S2','S3','S4')][string]$Scenario = '',
+    [ValidateSet('S1','S2','S3','S4','S5')][string]$Scenario = '',
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300
 )
 . "$PSScriptRoot\android-common.ps1"
@@ -293,6 +293,14 @@ try {
         $metaLine = (@($lines | Where-Object { $_ -match 'VIEW3D_META \{' })[-1] -replace '^.*?VIEW3D_META ', '')
         if ($metaLine -match ',"switch_diag":' -and -not $metaLine.EndsWith('}')) { $metaLine = ($metaLine -replace ',"switch_diag":.*$', '}') }
         $metadata = $metaLine | ConvertFrom-Json
+        # The two long text fields travel on their own line (logcat entry limit).
+        $metaTextLine = (@($lines | Where-Object { $_ -match 'VIEW3D_META_TEXT \{' })[-1] -replace '^.*?VIEW3D_META_TEXT ', '')
+        if ($metaTextLine) {
+            $metaText = $metaTextLine | ConvertFrom-Json
+            foreach ($name in $metaText.PSObject.Properties.Name) {
+                $metadata | Add-Member -NotePropertyName $name -NotePropertyValue $metaText.$name -Force
+            }
+        }
         # A profile may report its own lines instead of BENCH_3D (surface_flicker).
         $modes = @($results | ForEach-Object { $_.mode })
         if ($results.Count -ne $metadata.cases -or @($modes | Select-Object -Unique).Count -ne $metadata.cases -or @($results | Where-Object profile -NE $setting).Count -or $metadata.fixture -ne $Fixture) { throw 'Incomplete or mismatched 3D comparison.' }
@@ -310,6 +318,13 @@ try {
         $queues2d = @($lines | Where-Object { $_ -match 'BENCH_2D_QUEUES \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_2D_QUEUES ', '') | ConvertFrom-Json })
         $switchReports = @($lines | Where-Object { $_ -match 'BENCH_3D_SWITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_SWITCH ', '') | ConvertFrom-Json })
         $activity = @($lines | Where-Object { $_ -match 'BENCH_3D_ACTIVITY \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_ACTIVITY ', '') | ConvertFrom-Json })
+        # The counters travel on their own log line (the combined activity
+        # record overflows the 1024-byte logcat entry).
+        $activityCounters = @($lines | Where-Object { $_ -match 'BENCH_3D_ACTIVITY_COUNTERS \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_ACTIVITY_COUNTERS ', '') | ConvertFrom-Json })
+        foreach ($entry in $activity) {
+            $extra = @($activityCounters | Where-Object { $_.mode -eq $entry.mode })[-1]
+            if ($extra) { $entry | Add-Member -NotePropertyName counters -NotePropertyValue $extra.counters -Force }
+        }
         if (@($activity | Where-Object { $_.ok -eq $false }).Count) {
             $captured | Set-Content (Join-Path $directory "$setting.log") -Encoding UTF8
             throw "Scenario activity did not happen in $setting`: $directory"
@@ -318,6 +333,7 @@ try {
             # The scenario line carries the guard arm actually measured. An APK
             # without the FrameGuard switch would silently keep the guard on.
             if (-not $activity.Count) { throw "The scenario did not report activity: $directory" }
+            if (@($activity | Where-Object { $null -eq $_.counters }).Count) { throw "The scenario did not report its counters (log line truncated?): $directory" }
             if (@($activity | Where-Object { $_.frame_guard -ne $FrameGuard }).Count) { throw "The scenario did not run frame guard $FrameGuard`: $directory" }
             if (@($activity | Where-Object { $null -eq $_.guard_level -or $null -eq $_.render_size -or $null -eq $_.render_scale }).Count) { throw "The scenario did not report its render state: $directory" }
             if (@($activity | Where-Object { $null -eq $_.video_memory_start_bytes -or $null -eq $_.video_memory_bytes -or $null -eq $_.memory_static_start_bytes -or $null -eq $_.memory_static_end_bytes }).Count) { throw "The scenario did not report window-edge memory: $directory" }
