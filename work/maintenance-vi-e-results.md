@@ -43,7 +43,7 @@ Pořadí: `stress` A, B; S2 `map+near` A, B; S2 `near` B, A (ABBA pro `near`); S
 | B (S2, S3) | `O1+O2+B1A+B1B+B1C+B1D` | off / 0 | 1280×768 | 1,0 |
 | B produkce | `O1+O2+B1A+B1B+B1C+B1D` | on / 2 | 896×538 | 1,0 |
 
-Obě ramena mají v `off` sérii **shodné rozlišení i scale** pro každý pohled, takže srovnání je platné. Guard v produkčním běhu rozlišení snížil (1280×768 → 896×538, level 2).
+Obě ramena mají v `off` sérii **shodné rozlišení i scale** pro každý pohled, takže srovnání je platné. Guard v produkčním běhu rozlišení snížil (1280×768 → 896×538, level 2). U `stress` (bez activity řádku) je rozlišení v `viewport_3d` výsledků a mezi rameny se shoduje: `map` a `near` 1280×768, `cab` 1600×960.
 
 ## 5. Výsledky (A7, P95 limit ≤ 40 ms)
 
