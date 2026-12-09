@@ -44,8 +44,8 @@ param(
     [ValidateSet('S1','S2','S3','S4')][string]$Scenario = '',
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
-    # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, B1A, B1B, B1C, B1D, or a combination.
-    [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D))*)$')][string]$PerfFixes = '',
+    # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, B1A, B1B, B1C, B1D, B2B, or a combination.
+    [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D|B2B)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D|B2B))*)$')][string]$PerfFixes = '',
     # Diagnostic frame-guard switch for A/B: on = production, off = fixed 3D resolution.
     [ValidateSet('on','off')][string]$FrameGuard = 'on'
 )

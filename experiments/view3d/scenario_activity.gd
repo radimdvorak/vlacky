@@ -11,6 +11,7 @@ const PlaygroundArt := preload("res://scripts/playground_art.gd")
 const BoatArt := preload("res://scripts/boat_art.gd")
 const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const TrainArt := preload("res://scripts/train_art.gd")
+const Railside := preload("res://scripts/railside.gd")
 
 ## A swing must visibly oscillate: the amplitude of one push is about 0.5 rad and
 ## a still swing would accumulate zero motion.
@@ -310,6 +311,8 @@ func _draw_counters() -> Dictionary:
 		"boat": {"drawn": BoatArt.drawn, "skipped": BoatArt.skipped_draws},
 		"crossing": {"drawn": CrossingGeometry.drawn, "skipped": CrossingGeometry.skipped_draws},
 		"train_indicator": {"drawn": TrainArt.drawn, "skipped": TrainArt.skipped_draws},
+		"landscape": {"drawn": Railside.drawn, "skipped": Railside.skipped_draws},
+		"landscape_prepare": {"drawn": Railside.prepared_passes, "skipped": Railside.skipped_preparations},
 	}
 
 

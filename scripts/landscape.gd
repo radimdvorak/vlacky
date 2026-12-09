@@ -13,6 +13,7 @@ const BUCKET := 128.0
 const INDEX_MARGIN := 80.0
 const CHUNK_CELLS := 8
 const PREPARE_USEC := 1500
+const CULLED_DRAWS := "landscape_culled_draws"
 var world
 var model := preload("res://scripts/world_state.gd").new()
 var generated: bool:
@@ -370,8 +371,18 @@ func _sprite(slot: int, position: Vector2, canvas: CanvasItem = self) -> void:
 	canvas.draw_texture_rect_region(_texture, Rect2(position, source.size / Art.RASTER_SCALE), source)
 
 
+func redraw_after_cull() -> void:
+	remove_from_group(CULLED_DRAWS)
+	queue_redraw()
+
+
 func _draw() -> void:
 	if _atlas == null: return
+	if Railside.skip_culled_preparation and get_viewport().canvas_cull_mask & visibility_layer == 0:
+		Railside.skipped_draws += 1
+		add_to_group(CULLED_DRAWS)
+		return
+	Railside.drawn += 1
 	var view: Rect2 = world._visible_world_rect().grow(64)
 	_palette = world.Appearance.palette(world._season)
 	if _art.season != world._season:
@@ -429,8 +440,15 @@ func _sync_chunks(view: Rect2) -> void:
 
 
 func _prepare_pending() -> void:
-	if _railside_builder != null and is_visible_in_tree() and _railside_builder.run(RAILSIDE_USEC): _finish_railside()
-	if _pending.is_empty() or not is_visible_in_tree(): return
+	if not is_visible_in_tree(): return
+	if Railside.skip_culled_preparation and get_viewport().canvas_cull_mask & visibility_layer == 0:
+		if _railside_builder != null or not _pending.is_empty():
+			Railside.skipped_preparations += 1
+		return
+	if _railside_builder != null or not _pending.is_empty():
+		Railside.prepared_passes += 1
+	if _railside_builder != null and _railside_builder.run(RAILSIDE_USEC): _finish_railside()
+	if _pending.is_empty(): return
 	var start := Time.get_ticks_usec()
 	var deadline := start + PREPARE_USEC
 	var center := Vector2(_visible.get_center())
@@ -471,6 +489,11 @@ func _decor_slot(slot: int, cell: Vector2i) -> int:
 
 
 func _draw_chunk(canvas: CanvasItem, coord: Vector2i, details: bool) -> void:
+	if Railside.skip_culled_preparation and canvas.get_viewport().canvas_cull_mask & canvas.visibility_layer == 0:
+		Railside.skipped_draws += 1
+		canvas.add_to_group(CULLED_DRAWS)
+		return
+	Railside.drawn += 1
 	var first := coord * CHUNK_CELLS
 	for y in range(first.y, first.y + CHUNK_CELLS):
 		for x in range(first.x, first.x + CHUNK_CELLS):
@@ -504,6 +527,10 @@ class TerrainChunk extends Node2D:
 	var landscape: Node2D
 	var coord := Vector2i.ZERO
 	var details := false
+
+	func redraw_after_cull() -> void:
+		remove_from_group(CULLED_DRAWS)
+		queue_redraw()
 
 	func _draw() -> void:
 		landscape._draw_chunk(self, coord, details)
