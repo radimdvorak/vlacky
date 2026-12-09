@@ -181,6 +181,7 @@ var fixed_render_factor := 0.0
 ## Measure without the display's pace, so a fast renderer is not hidden behind
 ## the refresh rate. The game's own play keeps the display's pace.
 var uncapped_frames := false
+var post3d_diag := false
 
 
 ## The renderer this run really used, with its API. A comparison must never
@@ -296,7 +297,7 @@ func run() -> Dictionary:
 
 
 func _run_inner() -> Dictionary:
-	var gameplay_cases := profile_label.begins_with("gameplay")
+	var gameplay_cases := profile_label.begins_with("gameplay") or post3d_diag
 	var boat_cases := profile_label == "gameplay_boats"
 	var hitch_cases := profile_label == "gameplay_hitch"
 	var rocks_cases := profile_label == "gameplay_rocks"
@@ -329,7 +330,9 @@ func _run_inner() -> Dictionary:
 	var gameplay_stats := {}
 	if gameplay_cases and not stream_boat_cases:
 		gameplay_stats = preload("res://experiments/view3d/gameplay_fixture.gd").populate(pilot.world)
-		if rocks_cases: gameplay_stats.merge(preload("res://experiments/view3d/rock_fixture.gd").populate(pilot.world))
+		if profile_label == "post3d_diag":
+		cases = []
+	elif rocks_cases: gameplay_stats.merge(preload("res://experiments/view3d/rock_fixture.gd").populate(pilot.world))
 		if christmas_cases: gameplay_stats.merge(preload("res://experiments/view3d/christmas_fixture.gd").populate(pilot.world))
 		if smoke_cases: gameplay_stats.merge(_occupy_all_houses(pilot.world))
 		snapshot = Store.capture(pilot.world)
@@ -720,7 +723,9 @@ func _run_inner() -> Dictionary:
 				["sail_wake", 1, "train", "", {"focus": center, "distance": 10.0}],
 				["ref_repeat", 1, "train", "", {"focus": center, "distance": 10.0}]
 			]
-	if rocks_cases:
+	if profile_label == "post3d_diag":
+		cases = []
+	elif rocks_cases:
 		cases = []
 		for entry in [["map", 0, "train"], ["rocks", 1, "train"], ["cab", 2, "train"]]:
 			for without_rocks in [true, false]:
@@ -1766,10 +1771,14 @@ func _run_inner() -> Dictionary:
 		await dispose(experiment)
 	SmokeVariants.set_current("B")
 	SmokeVariants.all_seasons = false
+	var extra_report := {}
 	if switch_diag and not results.is_empty():
-		var switch_report := await _run_switch_diag(snapshot)
-		return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "character_variant": PersonLookAssign.variant(), "render_scale": render_scale, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "switch_diag": switch_report, "results": results}
-	return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "character_variant": PersonLookAssign.variant(), "render_scale": render_scale, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+		extra_report["switch_diag"] = await _run_switch_diag(snapshot)
+	if post3d_diag:
+		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
+	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v5", "character_variant": PersonLookAssign.variant(), "render_scale": render_scale, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+	if not extra_report.is_empty(): out.merge(extra_report)
+	return out
 
 
 static func _node_draw_key(item: Node) -> String:
@@ -1877,6 +1886,185 @@ func _run_switch_diag(snapshot: Dictionary) -> Dictionary:
 	await dispose(experiment)
 	var out := {"warm_2d_to_3d": warm_to_3d, "warm_3d_to_2d": warm_to_2d, "cold_2d_to_3d": cold_to_3d}
 	print("BENCH_3D_SWITCH ", JSON.stringify(out))
+	return out
+
+
+static func _memory_snapshot(experiment) -> Dictionary:
+	var view = experiment.view
+	return {
+		"memory_static_mb": snappedf(Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, 0.01),
+		"memory_static_max_mb": snappedf(Performance.get_monitor(Performance.MEMORY_STATIC_MAX) / 1048576.0, 0.01),
+		"video_mb": snappedf(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, 0.01),
+		"objects": int(Performance.get_monitor(Performance.OBJECT_COUNT)),
+		"controller_exists": experiment.controller != null,
+		"static_root_children": view.static_root.get_child_count() if view != null and view.static_root != null else 0,
+		"ground_shadow_nodes": view.ground_shadows.nodes.size() if view != null and view.ground_shadows != null else 0,
+		"lamp_entries": view.lamp_lighting.entries.size() if view != null and view.lamp_lighting != null else 0,
+	}
+
+
+static func _world_census(world) -> Dictionary:
+	var counts := {"tracks": world._tracks.size(), "switches": world._switches.size(), "trains": world._trains.size(), "cars": 0, "buses": 0, "boats": world._boats.size(), "people": 0, "animals_cargo": 0, "crossings": world.world_state.road_crossings.size(), "bridges": world.world_state.rail_bridges.size(), "gardens": 0, "playgrounds": 0, "depots": 0, "parking": 0, "houses": 0, "tunnels": 0, "bus_stops": 0, "lamps": 0, "other_features": 0}
+	for car in world._cars:
+		if car.kind == "bus": counts.buses += 1
+		else: counts.cars += 1
+	for item in world._cargo:
+		if item.is_person: counts.people += 1
+		else: counts.animals_cargo += 1
+	for f in world._features:
+		if not is_instance_valid(f): continue
+		if f.is_house(): counts.houses += 1
+		elif f.kind == "garden": counts.gardens += 1
+		elif f.kind == "playground": counts.playgrounds += 1
+		elif f.kind == "depot": counts.depots += 1
+		elif f.kind == "parking": counts.parking += 1
+		elif f.kind == "tunnel": counts.tunnels += 1
+		elif f.kind == "bus_stop": counts.bus_stops += 1
+		elif f.kind == "lamp": counts.lamps += 1
+		elif f.kind not in ["bridge", "crossing"]: counts.other_features += 1
+	return counts
+
+
+func _run_post3d_diag(snapshot: Dictionary) -> Dictionary:
+	Probe.enabled = true
+	Probe.detail_enabled = true
+	Probe.reset()
+	var experiment = await spawn(snapshot)
+	if experiment == null: return {}
+	RenderingServer.viewport_set_measure_render_time(experiment.viewport_3d.get_viewport_rid(), true)
+	var world = experiment.world
+	world.set_simulation_paused(false)
+	for _i in 20: await get_tree().process_frame
+	var census := _world_census(world)
+	var mem_before_3d := _memory_snapshot(experiment)
+	Probe.reset()
+	var t0 := Time.get_ticks_usec()
+	experiment.set_mode(1)
+	var t1 := Time.get_ticks_usec()
+	var cold_mode_probes := Probe.snapshot()
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var t2 := Time.get_ticks_usec()
+	var cold_build_ms: float = experiment.view.last_build_ms
+	Probe.reset()
+	var settle_deadline := Time.get_ticks_usec() + 2000000
+	var settle_frames := 0
+	while Time.get_ticks_usec() < settle_deadline:
+		await get_tree().process_frame
+		settle_frames += 1
+	var settle_3d_probes := Probe.snapshot()
+	var mem_after_cold_3d := _memory_snapshot(experiment)
+	Probe.reset()
+	var s0 := Time.get_ticks_usec()
+	experiment.set_mode(0)
+	var s1 := Time.get_ticks_usec()
+	var to_2d_mode_probes := Probe.snapshot()
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var s2 := Time.get_ticks_usec()
+	var mem_after_return_2d := _memory_snapshot(experiment)
+	Probe.reset()
+	_start_draw_census(world)
+	var m_times: Array = []
+	var m_main_sum := 0.0
+	var m_rend_sum := 0.0
+	var m_vp_cpu_sum := 0.0
+	var m_vp_gpu_sum := 0.0
+	var m_start := Time.get_ticks_usec()
+	var prev_tick := m_start
+	var vp_rid: RID = experiment.viewport_3d.get_viewport_rid()
+	while Time.get_ticks_usec() - m_start < 8000000:
+		await get_tree().process_frame
+		var pre_us := Time.get_ticks_usec()
+		await RenderingServer.frame_post_draw
+		var post_us := Time.get_ticks_usec()
+		m_times.append((post_us - prev_tick) / 1000.0)
+		m_main_sum += (pre_us - prev_tick) / 1000.0
+		m_rend_sum += (post_us - pre_us) / 1000.0
+		m_vp_cpu_sum += RenderingServer.viewport_get_measured_render_time_cpu(vp_rid)
+		m_vp_gpu_sum += RenderingServer.viewport_get_measured_render_time_gpu(vp_rid)
+		prev_tick = post_us
+	var map_after_probes := Probe.snapshot()
+	_finish_draw_census("map_after_3d")
+	_print_cpu_report("map_after_3d", map_after_probes, m_main_sum, m_times.size())
+	m_times.sort()
+	var m_total := 0.0
+	for ms in m_times: m_total += ms
+	var map_after_summary := {
+		"frames": m_times.size(),
+		"mean_ms": snappedf(m_total / maxf(1.0, m_times.size()), 0.01),
+		"p50_ms": snappedf(m_times[ceili(m_times.size() * 0.5) - 1], 0.01) if not m_times.is_empty() else 0.0,
+		"p95_ms": snappedf(m_times[ceili(m_times.size() * 0.95) - 1], 0.01) if not m_times.is_empty() else 0.0,
+		"main_update_ms": snappedf(m_main_sum / maxf(1.0, m_times.size()), 0.01),
+		"render_phase_ms": snappedf(m_rend_sum / maxf(1.0, m_times.size()), 0.01),
+		"viewport_cpu_ms": snappedf(m_vp_cpu_sum / maxf(1.0, m_times.size()), 0.01),
+		"viewport_gpu_ms": snappedf(m_vp_gpu_sum / maxf(1.0, m_times.size()), 0.01),
+	}
+	# Trigger evening shadow rebuild in 3D, then immediately exit to 2D to observe tail work in MAP.
+	experiment.set_mode(1)
+	for _i in 3: await get_tree().process_frame
+	world._set_evening(true)
+	await get_tree().process_frame
+	Probe.reset()
+	var e0 := Time.get_ticks_usec()
+	experiment.set_mode(0)
+	var e1 := Time.get_ticks_usec()
+	var evening_to_2d_probes := Probe.snapshot()
+	var pending_on_exit: bool = experiment.view.ground_shadows.pending
+	var tail_frames := 0
+	var tail_max_ms := 0.0
+	var tail_prev := Time.get_ticks_usec()
+	while experiment.view.ground_shadows.pending and (Time.get_ticks_usec() - e0) < 10000000:
+		await get_tree().process_frame
+		var now_us := Time.get_ticks_usec()
+		tail_max_ms = maxf(tail_max_ms, (now_us - tail_prev) / 1000.0)
+		tail_prev = now_us
+		tail_frames += 1
+	var tail_wall_ms := (Time.get_ticks_usec() - e0) / 1000.0
+	var tail_pending_after: bool = experiment.view.ground_shadows.pending
+	# Reset world in 2D to verify memory held by the cached 3D view tree after generation bump.
+	world._reset_world(false)
+	for _i in 30: await get_tree().process_frame
+	var mem_after_reset_2d := _memory_snapshot(experiment)
+	mem_after_reset_2d["generation"] = world.world_state.generation
+	await dispose(experiment)
+	var out := {
+		"fixture": fixture,
+		"fixture_census": census,
+		"memory": {
+			"before_3d": mem_before_3d,
+			"after_cold_3d": mem_after_cold_3d,
+			"after_return_2d": mem_after_return_2d,
+			"after_reset_in_2d": mem_after_reset_2d,
+		},
+		"transition_2d_to_3d_cold": {
+			"set_mode_ms": snappedf((t1 - t0) / 1000.0, 0.01),
+			"first_frame_ms": snappedf((t2 - t0) / 1000.0, 0.01),
+			"build_ms": snappedf(cold_build_ms, 0.01),
+			"probes": cold_mode_probes.probes,
+		},
+		"settle_3d_2s": {
+			"frames": settle_frames,
+			"probes": settle_3d_probes.probes,
+			"redraw_queues": settle_3d_probes.get("redraw_queues", {}),
+		},
+		"transition_3d_to_2d": {
+			"set_mode_ms": snappedf((s1 - s0) / 1000.0, 0.01),
+			"first_frame_ms": snappedf((s2 - s0) / 1000.0, 0.01),
+			"probes": to_2d_mode_probes.probes,
+		},
+		"map_after_3d": map_after_summary,
+		"ground_shadows_evening_tail_2d": {
+			"set_mode_ms": snappedf((e1 - e0) / 1000.0, 0.01),
+			"pending_on_exit": pending_on_exit,
+			"pending_after_wait": tail_pending_after,
+			"frames_until_done": tail_frames,
+			"wall_ms_until_done": snappedf(tail_wall_ms, 0.01),
+			"max_frame_ms": snappedf(tail_max_ms, 0.01),
+			"probes": evening_to_2d_probes.probes,
+		},
+	}
+	print("BENCH_POST3D ", JSON.stringify(out))
 	return out
 
 

@@ -117,7 +117,7 @@ func run() -> void:
 		if arg == "--include-crowd": comparison.include_crowd = true
 		if arg == "--script-diag": comparison.script_diag = true
 		if arg == "--switch-diag": comparison.switch_diag = true
-		if arg in ["--gameplay-boat-live", "--gameplay-boat-view", "--gameplay-piers", "--gameplay-boat-streams"]:
+		if arg in ["--gameplay-boat-live", "--gameplay-boat-view", "--gameplay-piers", "--gameplay-boat-streams", "--gameplay-garden", "--gameplay-playground"]:
 			requested_profiles.append(arg.trim_prefix("--"))
 			comparison.profile = ""
 			comparison.profile_label = arg.trim_prefix("--").replace("-", "_")
@@ -125,10 +125,14 @@ func run() -> void:
 			if arg == "--gameplay-boat-streams":
 				comparison.stream_boat_cases = true
 				comparison.measure_seconds = 8.0
+			elif arg in ["--gameplay-garden", "--gameplay-playground"]:
+				comparison.measure_seconds = 12.0
 			else:
 				comparison.live_boat_cases = true
 				comparison.live_boat_views = arg != "--gameplay-boat-live"
 				comparison.measure_seconds = 4.0 if arg == "--gameplay-boat-view" else 12.0
+		if arg == "--post3d-diag":
+			comparison.post3d_diag = true
 		if arg.begins_with("--perf-fixes=") and not PerfFixes.apply(arg.trim_prefix("--perf-fixes=")):
 			push_error("Unknown --perf-fixes: " + arg)
 			comparison.free()
@@ -140,6 +144,12 @@ func run() -> void:
 		if arg.begins_with("--fixed-factor="): comparison.fixed_render_factor = float(arg.trim_prefix("--fixed-factor="))
 		if arg == "--uncapped": comparison.uncapped_frames = true
 	if OS.get_environment("BENCH_SCRIPT_DIAG") == "1": comparison.script_diag = true
+	if OS.get_environment("BENCH_POST3D_DIAG") == "1": comparison.post3d_diag = true
+	if comparison.post3d_diag and requested_profiles.is_empty():
+		requested_profiles.append("post3d_diag")
+		comparison.profile = ""
+		comparison.profile_label = "post3d_diag"
+		comparison.game_ui = true
 	var unique_profiles: Array[String] = []
 	for name in requested_profiles:
 		if name not in unique_profiles: unique_profiles.append(name)

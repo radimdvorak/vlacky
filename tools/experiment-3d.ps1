@@ -26,6 +26,12 @@ param(
     [switch]$ScriptDiag,
     # Measure 2D <-> 3D switch latency after the run.
     [switch]$SwitchDiag,
+    # Dedicated post-3D 2D cycle probe (one-shot switch costs, memory before/after/reset, ground shadows tail).
+    [switch]$Post3dDiag,
+    # Existing specialized scene profiles with gardens, playgrounds or stream boats.
+    [switch]$GameplayGarden,
+    [switch]$GameplayPlayground,
+    [switch]$GameplayBoatStreams,
     # A/B display mode, display only: C (reference, every person look 0) or D (production).
     # The removed diagnostic variants are reproducible from revision f460d25.
     [ValidatePattern('^(?i)(C|D|REFERENCE)?$')][string]$CharacterVariant = '',
@@ -65,7 +71,8 @@ if ($CpuCost -and -not $Benchmark) { throw '-CpuCost je součástí benchmarku; 
 if ($PeopleViews.Count -and -not ($PeopleOnly -or $Gameplay)) { throw '-PeopleViews vybírá pohledy z -PeopleOnly nebo -Gameplay; přidejte jeden z nich.' }
 if ($PeopleOnly -and -not $Benchmark) { throw '-PeopleOnly je součástí benchmarku; přidejte -Benchmark.' }
 if ($Gameplay -and -not $Benchmark) { throw '-Gameplay je součástí benchmarku; přidejte -Benchmark.' }
-if ($PeopleOnly -and $Gameplay) { throw 'Vyberte -PeopleOnly nebo -Gameplay.' }
+if ($PeopleOnly -and ($Gameplay -or $GameplayGarden -or $GameplayPlayground -or $GameplayBoatStreams)) { throw 'Vyberte pouze jeden profil.' }
+if (@($Gameplay,$GameplayGarden,$GameplayPlayground,$GameplayBoatStreams | Where-Object { $_ }).Count -gt 1) { throw 'Vyberte pouze jeden gameplay profil.' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople je alias varianty C; nekombinujte ho s variantou D.' }
 if ($CpuCost -and $FixedStep) { throw '-CpuCost měří skutečný čas a nelze ho kombinovat s -FixedStep.' }
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-3d-pc-' + [guid]::NewGuid().ToString('N'))
@@ -105,9 +112,13 @@ if ($PerfFixes) { $userArguments += ('"--perf-fixes={0}"' -f $PerfFixes) }
 if ($RenderScale -lt 1.0) { $userArguments += ('"--render-scale={0}"' -f $RenderScale.ToString([Globalization.CultureInfo]::InvariantCulture)) }
 if ($PeopleOnly) { $userArguments += "--people-only" }
 if ($Gameplay) { $userArguments += "--gameplay" }
+if ($GameplayGarden) { $userArguments += "--gameplay-garden" }
+if ($GameplayPlayground) { $userArguments += "--gameplay-playground" }
+if ($GameplayBoatStreams) { $userArguments += "--gameplay-boat-streams" }
 if ($IncludeCrowd) { $userArguments += "--include-crowd" }
 if ($ScriptDiag) { $userArguments += "--script-diag" }
 if ($SwitchDiag) { $userArguments += "--switch-diag" }
+if ($Post3dDiag) { $userArguments += "--post3d-diag" }
 if ($MeasureSeconds -gt 0) { $userArguments += ('"--seconds={0}"' -f $MeasureSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)) }
 if ($Benchmark) { $userArguments += ('"--report={0}"' -f (Join-Path $directory 'pc-frame-comparison.json')) }
 if ($Capture) { $userArguments += ('"--capture={0}"' -f $directory) }
