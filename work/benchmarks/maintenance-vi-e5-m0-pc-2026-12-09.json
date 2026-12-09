@@ -95,7 +95,7 @@
                                            "H4":  0,
                                            "H5":  2
                                        },
-                    "file":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-3d-pc-2fc396d998d04230a983660576e7e4a1\\hitch-near.json",
+                    "file":  "hitch-near.json",
                     "medians":  {
                                     "controller.camera":  0.032,
                                     "controller.model_lod":  0.007,

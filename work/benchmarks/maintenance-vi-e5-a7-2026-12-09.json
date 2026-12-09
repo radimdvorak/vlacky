@@ -277,7 +277,7 @@
                                       }
                                   ],
                       "summary_full":  {
-                                           "file":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-tablet-3d-7ee7b87bba9f4865abb8b054828218a8\\hitch_gameplay-hitch-near.json",
+                                           "file":  "hitch_gameplay-hitch-near.json",
                                            "period_s":  0,
                                            "follow_dominant_counts":  {
                                                                           "traffic.process \u003e traffic.advance":  86,
@@ -485,7 +485,7 @@
                                                                            },
                                                "median_substeps":  1,
                                                "from_seconds":  10,
-                                               "file":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-tablet-3d-7ee7b87bba9f4865abb8b054828218a8\\hitch_gameplay-hitch-near.json"
+                                               "file":  "hitch_gameplay-hitch-near.json"
                                            },
                       "recorder_json":  {
                                             "baseline_frames":  1530,
@@ -5837,7 +5837,7 @@
                                       }
                                   ],
                       "summary_full":  {
-                                           "file":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-tablet-3d-7ee7b87bba9f4865abb8b054828218a8\\hitch_gameplay-hitch-cab.json",
+                                           "file":  "hitch_gameplay-hitch-cab.json",
                                            "period_s":  0,
                                            "follow_dominant_counts":  {
                                                                           "traffic.process \u003e traffic.advance":  81,
@@ -6050,7 +6050,7 @@
                                                                            },
                                                "median_substeps":  1,
                                                "from_seconds":  10,
-                                               "file":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-tablet-3d-7ee7b87bba9f4865abb8b054828218a8\\hitch_gameplay-hitch-cab.json"
+                                               "file":  "hitch_gameplay-hitch-cab.json"
                                            },
                       "recorder_json":  {
                                             "baseline_frames":  1505,
