@@ -44,6 +44,10 @@ param(
 # app sees exactly the fixture and profile keys it recognises.
 $Fixture = $Fixture.ToLowerInvariant()
 $Profile = @($Profile | ForEach-Object { $_.ToLowerInvariant() })
+if ($Scenario -and $PSBoundParameters.ContainsKey('Profile')) { throw 'Scénář se kombinuje jen s -Fixture, ne s -Profile.' }
+if ($Scenario -and ($Play -or $PlayOnly -or $FixedStep -or $LongRun)) { throw 'Scénář se kombinuje jen s -Fixture regular nebo stress.' }
+if ($Scenario -and $PeopleOnly) { throw 'Scénář se nekombinuje s -PeopleOnly.' }
+if ($Scenario -and $Fixture -eq 'demo') { throw 'Scénáře vyžadují -Fixture regular nebo stress.' }
 if ($Scenario) { $Profile = @('gameplay_' + $Scenario.ToLowerInvariant()) }
 # The pattern ignores case; the request and the variant check use upper case.
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
