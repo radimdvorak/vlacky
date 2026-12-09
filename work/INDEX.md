@@ -16,9 +16,10 @@ Soubory, které se čtou při práci a udržují se.
 - `maintenance-v.md`: závěrečné vyhodnocení celého údržbového okénka I–V (metriky před/po, tokeny T1–T2, CI cache, ABBA PC výkon, otevřený mobilní dluh a dlouhodobý režim)
 - `maintenance-vi.md`: Maintenance VI-A, audit zbytečné 2D/3D práce (architektura, měření PC a A7, prioritizace); podklady `maintenance-vi-a-2d-audit.md`, `maintenance-vi-a-3d-audit.md`, `maintenance-vi-a-measurement.md`
 - `maintenance-vi-b1-benchmarks.md`: VI-B1 fáze 1, fixtury S1–S4 a ověření aktivity; `maintenance-vi-b1-results.md`: VI-B1 fáze 2, A/B měření B1A–B1D na PC a A7, diagnostika a meze; `maintenance-vi-b1-final-a7.md`: protokol finálního A7 ABBA s vypnutou pojistkou a pamětí
-- `maintenance-vi-b2-smoke.md`: VI-B2-A experiment E3, cena 2D kouře a páry ve 3D, scénář S5, A–D a rozhodnutí
-- `maintenance-vi-b2-landscape-atlas.md`: VI-B2-B/C analýza `Landscape._prepare_pending`, `VehicleAtlas` a `RoadCar`
+- `maintenance-vi-b2-smoke.md`: VI-B2-A (zamítnuto) experiment E3, cena 2D kouře a páry ve 3D, scénář S5, A–D a rozhodnutí
+- `maintenance-vi-b2-landscape-atlas.md`: VI-B2-B/C (zamítnuto) analýza `Landscape._prepare_pending`, `VehicleAtlas` a `RoadCar`
 - `maintenance-vi-b2-mobile.md`: VI-B2 mobilní měření na Moto G73 5G (kouř S5 A/B/C/D, B2B na S4, produkce tablet/gameplay, přepnutí a paměť); Galaxy Tab A7 neověřena
+- `maintenance-vi-e5-plan.md`: návrh E5, diagnostika pomalých snímků na A7 (P50 vs P95), minimální měřicí sada; neprovedeno
 - `world-state.md`: čtecí API a vlastnictví stavu světa
 - `release-actions.md`: vydávání z GitHub Actions
 - `crash-reporting.md`: hlášení chyb přes Sentry
