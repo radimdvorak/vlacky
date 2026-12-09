@@ -9,6 +9,8 @@ const Support := preload("res://tests/test_support.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const Playground := preload("res://scripts/playground.gd")
 const PlaygroundArt := preload("res://scripts/playground_art.gd")
+const Boat := preload("res://scripts/boat.gd")
+const BoatArt := preload("res://scripts/boat_art.gd")
 const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
 const Action := Main.Toolbar.Action
 
@@ -18,6 +20,7 @@ static func run(t, _output := "") -> void:
 	if t._world != null and t._world.in_3d(): await t._leave_to_map(t._world._toolbar)
 	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
 	await _playground(t)
+	await _boat(t)
 	PerfFixes.reset()
 
 
@@ -156,4 +159,108 @@ static func _playground(t) -> void:
 	t._check(PlaygroundArt.skipped_draws > 0, "A yard built before the world is replaced is culled")
 	var tree = world.get_tree()
 	t._world = await Support.fresh_world(t, world)
+	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
 	t._check(tree.get_nodes_in_group(Playground.CULLED_DRAWS).is_empty(), "Replacing the world leaves no stale yard in the cull group")
+
+
+static func _boat(t) -> void:
+	t._world = await Support.fresh_world(t, t._world)
+	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
+	var world = t._world
+	var shore := PackedVector2Array()
+	var second := PackedVector2Array()
+	for i in 40:
+		shore.append(Vector2(640, 380) + Vector2.from_angle(TAU * i / 40) * Vector2(210, 140))
+		second.append(Vector2(1100, 560) + Vector2.from_angle(TAU * i / 40) * Vector2(110, 80))
+	world._streams.lakes = [shore, second]
+	world._streams.refresh()
+	world._select_tool(Action.BOAT)
+	world._place_boat(Vector2(640, 380))
+	var boat = world._boats[0]
+	boat.set_process(false)
+	boat.toggle_mode()
+	for i in 30: boat._process(0.1)
+	t._check(boat.sailing() and boat.wake_visible, "The boat sails with a wake in 2D")
+	BoatArt.skipped_draws = 0
+	var drawn_before: int = BoatArt.drawn
+	boat.queue_redraw()
+	for i in 2: await t.process_frame
+	t._check(BoatArt.skipped_draws == 0 and BoatArt.drawn > drawn_before, "The boat draws in the 2D map")
+
+	# The 2D hull is culled in 3D, but the boat keeps sailing and the 3D wake
+	# still reads its live phase and bend.
+	BoatArt.skipped_draws = 0
+	drawn_before = BoatArt.drawn
+	await t._enter_prepared_3d(t._world._toolbar)
+	for i in 30: boat._process(0.1)
+	boat.queue_redraw()
+	for i in 2: await t.process_frame
+	t._check(boat.is_in_group(Boat.CULLED_DRAWS) and BoatArt.skipped_draws > 0 and BoatArt.drawn == drawn_before,
+		"The boat skips its 2D drawing while culled")
+	var pose = _boat_pose(world, boat)
+	t._check(pose != null and pose.wake == boat.wake_visible and pose.wake_phase == boat.wake_phase and is_equal_approx(pose.wake_bend, boat.wake_bend) and pose.sailing,
+		"The 3D wake reads the live boat while its 2D drawing is skipped")
+
+	# A/B switch.
+	PerfFixes.apply("0")
+	BoatArt.skipped_draws = 0
+	var off_before: int = BoatArt.drawn
+	boat.queue_redraw()
+	for i in 3: await t.process_frame
+	t._check(BoatArt.skipped_draws == 0 and BoatArt.drawn > off_before, "With B1B off the boat draws even while culled")
+	PerfFixes.reset()
+
+	# Winter ice in 3D: the boat keeps its pose and draws its snow hull once on return.
+	world._set_season("winter")
+	for i in 5: boat._process(0.1)
+	BoatArt.skipped_draws = 0
+	boat.queue_redraw()
+	for i in 2: await t.process_frame
+	t._check(boat.frozen and not boat.wake_visible and BoatArt.skipped_draws > 0, "A frozen boat skips its winter 2D drawing in 3D")
+	var drawn_3d: int = BoatArt.drawn
+	await t._leave_to_map(t._world._toolbar)
+	for i in 3: await t.process_frame
+	t._check(BoatArt.drawn > drawn_3d and not boat.is_in_group(Boat.CULLED_DRAWS), "The winter boat draws once when the map returns")
+	world._set_season("summer")
+	for i in 20: boat._process(0.1)
+	t._check(boat.sailing(), "After the thaw the boat sails again")
+
+	# A dock run in 3D: the boat reaches the pier and keeps its berth on return.
+	world._select_tool(Action.PIER)
+	world._begin_feature(Vector2(850, 380))
+	world._finish_feature()
+	world._clear_press()
+	var piers: Array = world._features.filter(func(feature): return feature.kind == "pier")
+	var pier = piers[0] if not piers.is_empty() else null
+	t._check(pier != null, "The boat fixture has a pier")
+	await t._enter_prepared_3d(t._world._toolbar)
+	var dock_requested: bool = pier != null and boat.request_dock(pier)
+	for i in 2000:
+		boat._process(0.1)
+		if boat.docked_pier() != null: break
+	boat.queue_redraw()
+	for i in 2: await t.process_frame
+	t._check(dock_requested and boat.docked_pier() == pier and boat.is_in_group(Boat.CULLED_DRAWS), "The boat docks in 3D while its 2D drawing is skipped")
+	await t._leave_to_map(t._world._toolbar)
+	for i in 3: await t.process_frame
+	t._check(boat.docked_pier() == pier and not boat.is_in_group(Boat.CULLED_DRAWS), "The docked boat keeps its berth on the map")
+
+	# Carrying the boat to a second lake (teleport) while the map is culled.
+	await t._enter_prepared_3d(t._world._toolbar)
+	boat.teleport(Vector2(1100, 560))
+	world._settle_boats()
+	for i in 10: boat._process(0.1)
+	boat.queue_redraw()
+	for i in 2: await t.process_frame
+	t._check(boat.on_water and boat.position.distance_to(Vector2(1100, 560)) < 2.0 and boat.is_in_group(Boat.CULLED_DRAWS),
+		"The boat moved to the second lake stays afloat while culled")
+	drawn_3d = BoatArt.drawn
+	await t._leave_to_map(t._world._toolbar)
+	for i in 3: await t.process_frame
+	t._check(BoatArt.drawn > drawn_3d and not boat.is_in_group(Boat.CULLED_DRAWS), "The boat on the second lake draws on the map")
+
+
+static func _boat_pose(world, boat):
+	for pose in world.world_state.read_boats():
+		if pose.id == boat.get_instance_id(): return pose
+	return null

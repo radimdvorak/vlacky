@@ -30,7 +30,7 @@ if (-not $KeepInstalled) { throw 'Mobile measurements require -KeepInstalled (Fa
 $Apk = (Resolve-Path -LiteralPath $Apk -ErrorAction Stop).Path
 if (-not $Variants.Count) { $Variants = if ($Set -eq 'Quick') { @('C','D') } else { @('C','D','D','C') } }
 foreach ($variant in $Variants) {
-    if ($variant -notmatch '^(?i)(C|D|REFERENCE)(@(0\.[0-9]+|1(\.0+)?))?(\+(0|NONE|(?:O1|O2|B1A)(?:\+(?:O1|O2|B1A))*))?$') { throw "Unknown character variant: $variant" }
+    if ($variant -notmatch '^(?i)(C|D|REFERENCE)(@(0\.[0-9]+|1(\.0+)?))?(\+(0|NONE|(?:O1|O2|B1A|B1B)(?:\+(?:O1|O2|B1A|B1B))*))?$') { throw "Unknown character variant: $variant" }
 }
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $root = [IO.Path]::GetFullPath($(if ($LogRoot) { $LogRoot } else { Join-Path $tempRoot 'vlacky-cha3-perf' }))
