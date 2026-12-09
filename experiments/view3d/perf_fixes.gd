@@ -7,6 +7,7 @@ extends RefCounted
 ##   B1B boat 2D drawing is skipped while culled
 ##   B1C rail crossing 2D drawing is skipped while culled
 ##   B1D waiting train indicator drawing is skipped while culled
+##   B2B landscape preparation and 2D drawing pause while culled
 ## `--perf-fixes=` / request `perf_fixes`: "" (production), "0" (none), or a
 ## combination such as "O1+O2+B1A".
 
@@ -16,6 +17,7 @@ const PlaygroundArt := preload("res://scripts/playground_art.gd")
 const BoatArt := preload("res://scripts/boat_art.gd")
 const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const TrainArt := preload("res://scripts/train_art.gd")
+const Railside := preload("res://scripts/railside.gd")
 
 
 ## Applies a fix list; returns false for an unknown name (the run then stops).
@@ -31,6 +33,7 @@ static func apply(text: String) -> bool:
 	var b1b := false
 	var b1c := false
 	var b1d := false
+	var b2b := false
 	for name in names:
 		match name:
 			"0", "NONE": pass
@@ -40,6 +43,7 @@ static func apply(text: String) -> bool:
 			"B1B": b1b = true
 			"B1C": b1c = true
 			"B1D": b1d = true
+			"B2B": b2b = true
 			_: return false
 	Cargo.skip_culled_figures = o1
 	CharacterArt.cached_looks = o2
@@ -47,6 +51,7 @@ static func apply(text: String) -> bool:
 	BoatArt.skip_culled_draws = b1b
 	CrossingGeometry.skip_culled_draws = b1c
 	TrainArt.skip_culled_wait_indicator = b1d
+	Railside.skip_culled_preparation = b2b
 	return true
 
 
@@ -57,6 +62,7 @@ static func reset() -> void:
 	BoatArt.skip_culled_draws = true
 	CrossingGeometry.skip_culled_draws = true
 	TrainArt.skip_culled_wait_indicator = true
+	Railside.skip_culled_preparation = true
 
 
 static func label() -> String:
@@ -67,4 +73,5 @@ static func label() -> String:
 	if BoatArt.skip_culled_draws: parts.append("B1B")
 	if CrossingGeometry.skip_culled_draws: parts.append("B1C")
 	if TrainArt.skip_culled_wait_indicator: parts.append("B1D")
+	if Railside.skip_culled_preparation: parts.append("B2B")
 	return "+".join(parts) if not parts.is_empty() else "0"

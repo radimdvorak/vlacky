@@ -16,6 +16,7 @@ static func source(slot: int) -> Rect2:
 	return Rect2((origin + crop.position) * RASTER_SCALE, crop.size * RASTER_SCALE)
 
 func _draw() -> void:
+	if _palette.is_empty(): return
 	for slot in 46:
 		draw_set_transform(Vector2(slot % 8, floori(slot / 8.0)) * SLOT)
 		if slot < 32:

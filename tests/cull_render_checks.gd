@@ -16,6 +16,8 @@ const RailCrossingsScript := preload("res://scripts/rail_crossings.gd")
 const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const TrainScript := preload("res://scripts/train.gd")
 const TrainArt := preload("res://scripts/train_art.gd")
+const Railside := preload("res://scripts/railside.gd")
+const Landscape := preload("res://scripts/landscape.gd")
 const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
 const Action := Main.Toolbar.Action
 
@@ -32,6 +34,7 @@ static func run(t, output := "") -> void:
 	await _boat(t)
 	await _crossing(t)
 	await _wait_indicator(t)
+	await _landscape(t)
 	await _deterministic_replay(t)
 	await cleanup(t)
 
@@ -585,6 +588,97 @@ static func _wait_indicator(t) -> void:
 	t._world = await Support.fresh_world(t, world)
 	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
 	t._check(tree.get_nodes_in_group(TrainScript.CULLED_INDICATORS).is_empty(), "Replacing the world leaves no stale indicator in the cull group")
+
+
+static func _landscape(t) -> void:
+	t._world = await Support.fresh_world(t, t._world)
+	var world = t._world
+	var terrain = world._landscape
+	terrain.paint_segment(Vector2(180, 220), Vector2(1060, 580), "forest")
+	var track := Main.Track.new()
+	track.add_point(Vector2(200, 420))
+	track.add_point(Vector2(1050, 420))
+	track.finalize()
+	world._track_layer.add_child(track)
+	world._tracks.append(track)
+	world._network.refresh()
+	terrain.invalidate_clearance()
+	terrain.queue_redraw()
+	terrain._sync_chunks(Rect2(-100, -100, 1400, 800))
+	terrain._start_railside()
+	# Guard against initial LandscapeArt draw when Landscape._draw was culled before palette setup.
+	var empty_art := Main.Landscape.Art.new()
+	empty_art._draw()
+	t._check(empty_art._palette.is_empty(), "LandscapeArt._draw safely handles an uninitialized palette")
+	empty_art.free()
+
+	Railside.skipped_preparations = 0
+	Railside.prepared_passes = 0
+	Railside.skipped_draws = 0
+	terrain._prepare_pending()
+	t._check(Railside.skipped_preparations == 0 and Railside.prepared_passes > 0, "Landscape preparation runs normally in the 2D map")
+
+	await t._enter_prepared_3d(world._toolbar)
+	# Seed pending chunks and railside rebuild while in 3D (e.g. from incomplete load or undo/edit).
+	for y in range(2, 20):
+		for x in range(2, 32): terrain.cells[Vector2i(x, y)] = "forest"
+	terrain._decor_cache.clear()
+	terrain._redraw_chunks()
+	terrain._start_railside()
+	var cells_before: int = terrain.prepared_cells
+	var pending_before: int = terrain._pending.size()
+	Railside.skipped_preparations = 0
+	Railside.prepared_passes = 0
+	Railside.skipped_draws = 0
+	var drawn_before: int = Railside.drawn
+	terrain._prepare_pending()
+	terrain.queue_redraw()
+	for chunk_pair in terrain._chunks.values():
+		chunk_pair[1].queue_redraw()
+	for i in 3: await t.process_frame
+	t._check(Railside.skipped_preparations > 0 and Railside.prepared_passes == 0
+		and terrain.prepared_cells == cells_before and terrain._pending.size() == pending_before
+		and Railside.skipped_draws > 0 and Railside.drawn == drawn_before
+		and terrain.is_in_group(Landscape.CULLED_DRAWS),
+		"B2B pauses landscape preparation and skips 2D landscape/chunk draws while culled in 3D")
+
+	# Season + Christmas change in 3D defers the 2D atlas and railside rebuild until return to 2D.
+	var season_before: String = terrain._art.season
+	world._set_season("winter")
+	world.set_calendar_month(12)
+	world._set_christmas(true)
+	for i in 2: await t.process_frame
+	t._check(terrain._art.season == season_before and terrain.is_in_group(Landscape.CULLED_DRAWS),
+		"Changing season and Christmas in 3D defers the 2D landscape atlas until returning to 2D")
+
+	# Returning to 2D restores the culled draws and drains remaining preparation incrementally.
+	await t._leave_to_map(world._toolbar)
+	for i in 2: await t.process_frame
+	t._check(not terrain.is_in_group(Landscape.CULLED_DRAWS) and Railside.drawn > drawn_before
+		and terrain._art.season == "winter",
+		"Returning to 2D redraws the culled landscape in the new season")
+	for i in 250:
+		terrain._prepare_pending()
+		if not terrain.preparation_pending() and terrain._railside_builder == null: break
+	t._check(not terrain.preparation_pending() and terrain._railside_builder == null
+		and terrain._railside_key.ends_with(":winter"),
+		"Deferred landscape chunks and winter railside complete cleanly after returning to 2D")
+
+	# With B2B off, preparation runs even while culled.
+	var before_undo: Dictionary = terrain.cells.duplicate()
+	terrain.paint_segment(Vector2(260, 260), Vector2(500, 340), "field")
+	world._push_history({"kind": "landscape", "before": before_undo, "after": terrain.cells.duplicate()})
+	world._undo_last_track()
+	await t._enter_prepared_3d(world._toolbar)
+	PerfFixes.apply("0")
+	Railside.skipped_preparations = 0
+	Railside.prepared_passes = 0
+	terrain._prepare_pending()
+	t._check(Railside.skipped_preparations == 0 and Railside.prepared_passes > 0,
+		"With B2B off landscape preparation runs even while culled")
+	PerfFixes.reset()
+	await t._leave_to_map(world._toolbar)
+	world.set_calendar_month(0)
 
 
 ## The same live world (yard, boat, crossing, moving and waiting trains, a road

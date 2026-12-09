@@ -1,0 +1,4123 @@
+{
+  "date": "2026-12-09",
+  "task": "Maintenance VI-B2-B & VI-B2-C",
+  "base_commit": "3946a08",
+  "b2b_s4_abba_frame_guard_off": [
+    {
+      "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D",
+      "frame_guard": "off",
+      "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+      "renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+      "viewport": [
+        1280.0,
+        720.0
+      ],
+      "modes": {
+        "map": {
+          "frames": 328,
+          "p50_ms": 24.305,
+          "p95_ms": 27.196,
+          "p99_ms": 29.195,
+          "mean_ms": 24.433,
+          "max_ms": 30.699,
+          "main_update_ms": 20.032,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 89.54,
+          "car_distance": 14029.5,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 1310,
+              "skipped": 0
+            },
+            "crossing": {
+              "drawn": 676,
+              "skipped": 0
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 328,
+              "skipped": 0
+            },
+            "train_indicator": {
+              "drawn": 540,
+              "skipped": 0
+            }
+          }
+        },
+        "parking": {
+          "frames": 467,
+          "p50_ms": 18.06,
+          "p95_ms": 24.526,
+          "p99_ms": 28.825,
+          "mean_ms": 17.14,
+          "max_ms": 35.65,
+          "main_update_ms": 14.412,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 104.48,
+          "car_distance": 14088.2,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 1866
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 838
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 467
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 835
+            }
+          }
+        },
+        "depot": {
+          "frames": 373,
+          "p50_ms": 21.075,
+          "p95_ms": 30.7,
+          "p99_ms": 45.562,
+          "mean_ms": 21.456,
+          "max_ms": 48.188,
+          "main_update_ms": 17.715,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 126.83,
+          "car_distance": 14066.4,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 1490
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 703
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 373
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 640
+            }
+          }
+        },
+        "near": {
+          "frames": 415,
+          "p50_ms": 19.619,
+          "p95_ms": 25.893,
+          "p99_ms": 29.067,
+          "mean_ms": 19.306,
+          "max_ms": 35.54,
+          "main_update_ms": 15.921,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 126.82,
+          "car_distance": 14066.2,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 1658
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 826
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 415
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 708
+            }
+          }
+        },
+        "cab": {
+          "frames": 515,
+          "p50_ms": 14.285,
+          "p95_ms": 25.046,
+          "p99_ms": 26.64,
+          "mean_ms": 15.553,
+          "max_ms": 29.252,
+          "main_update_ms": 12.568,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 126.92,
+          "car_distance": 14059.2,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2058
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 967
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 515
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 899
+            }
+          }
+        },
+        "driver": {
+          "frames": 562,
+          "p50_ms": 14.277,
+          "p95_ms": 19.224,
+          "p99_ms": 20.938,
+          "mean_ms": 14.243,
+          "max_ms": 22.938,
+          "main_update_ms": 11.548,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 126.95,
+          "car_distance": 14091.6,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2246
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1019
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 562
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 1013
+            }
+          }
+        },
+        "crowd": {
+          "frames": 561,
+          "p50_ms": 13.96,
+          "p95_ms": 19.762,
+          "p99_ms": 21.508,
+          "mean_ms": 14.277,
+          "max_ms": 24.903,
+          "main_update_ms": 11.531,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 127.04,
+          "car_distance": 14073.2,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2242
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1029
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 561
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 1006
+            }
+          }
+        },
+        "crowd_2d": {
+          "frames": 359,
+          "p50_ms": 21.644,
+          "p95_ms": 26.398,
+          "p99_ms": 29.987,
+          "mean_ms": 22.289,
+          "max_ms": 50.385,
+          "main_update_ms": 19.72,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 116.42,
+          "car_distance": 14061.3,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 1434,
+              "skipped": 0
+            },
+            "crossing": {
+              "drawn": 715,
+              "skipped": 0
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 359,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 359,
+              "skipped": 0
+            },
+            "train_indicator": {
+              "drawn": 611,
+              "skipped": 0
+            }
+          }
+        },
+        "driver_fog": {
+          "frames": 1566,
+          "p50_ms": 11.148,
+          "p95_ms": 21.272,
+          "p99_ms": 24.836,
+          "mean_ms": 12.775,
+          "max_ms": 31.274,
+          "main_update_ms": 10.362,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 127.14,
+          "car_distance": 35340.4,
+          "train_distance": 4177.1,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 6262
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1464
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 840
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 3323
+            }
+          }
+        },
+        "plots_overview": {
+          "frames": 586,
+          "p50_ms": 14.474,
+          "p95_ms": 18.21,
+          "p99_ms": 19.086,
+          "mean_ms": 13.654,
+          "max_ms": 21.566,
+          "main_update_ms": 11.194,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 126.82,
+          "car_distance": 14063.3,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2342
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1107
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 586
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 1028
+            }
+          }
+        },
+        "boats_overview": {
+          "frames": 573,
+          "p50_ms": 14.078,
+          "p95_ms": 18.472,
+          "p99_ms": 20.58,
+          "mean_ms": 13.979,
+          "max_ms": 22.553,
+          "main_update_ms": 11.295,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 126.82,
+          "car_distance": 14065.9,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2290
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1072
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 573
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 1010
+            }
+          }
+        }
+      }
+    },
+    {
+      "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D+B2B",
+      "frame_guard": "off",
+      "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+      "renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+      "viewport": [
+        1280.0,
+        720.0
+      ],
+      "modes": {
+        "map": {
+          "frames": 328,
+          "p50_ms": 24.198,
+          "p95_ms": 27.515,
+          "p99_ms": 29.884,
+          "mean_ms": 24.396,
+          "max_ms": 31.343,
+          "main_update_ms": 20.022,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 89.47,
+          "car_distance": 14067.8,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 1310,
+              "skipped": 0
+            },
+            "crossing": {
+              "drawn": 673,
+              "skipped": 0
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 328,
+              "skipped": 0
+            },
+            "train_indicator": {
+              "drawn": 545,
+              "skipped": 0
+            }
+          }
+        },
+        "parking": {
+          "frames": 563,
+          "p50_ms": 13.969,
+          "p95_ms": 19.92,
+          "p99_ms": 21.589,
+          "mean_ms": 14.218,
+          "max_ms": 33.189,
+          "main_update_ms": 11.811,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 139.01,
+          "car_distance": 14039.1,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2250
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1016
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 563
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 563
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 1021
+            }
+          }
+        },
+        "depot": {
+          "frames": 545,
+          "p50_ms": 14.666,
+          "p95_ms": 22.471,
+          "p99_ms": 25.532,
+          "mean_ms": 14.693,
+          "max_ms": 30.556,
+          "main_update_ms": 11.902,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 138.82,
+          "car_distance": 14070.7,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2178
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1010
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 545
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 964
+            }
+          }
+        },
+        "near": {
+          "frames": 572,
+          "p50_ms": 14.216,
+          "p95_ms": 20.494,
+          "p99_ms": 23.577,
+          "mean_ms": 13.998,
+          "max_ms": 27.991,
+          "main_update_ms": 11.345,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 138.81,
+          "car_distance": 14060.4,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2286
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1048
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 572
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 1017
+            }
+          }
+        },
+        "cab": {
+          "frames": 497,
+          "p50_ms": 15.041,
+          "p95_ms": 22.039,
+          "p99_ms": 24.105,
+          "mean_ms": 16.105,
+          "max_ms": 26.521,
+          "main_update_ms": 13.04,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 138.9,
+          "car_distance": 14069.0,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 1986
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1003
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 497
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 840
+            }
+          }
+        },
+        "driver": {
+          "frames": 548,
+          "p50_ms": 14.465,
+          "p95_ms": 19.804,
+          "p99_ms": 22.1,
+          "mean_ms": 14.617,
+          "max_ms": 23.982,
+          "main_update_ms": 11.877,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 138.94,
+          "car_distance": 14093.1,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2190
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 981
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 548
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 995
+            }
+          }
+        },
+        "crowd": {
+          "frames": 577,
+          "p50_ms": 14.445,
+          "p95_ms": 19.319,
+          "p99_ms": 20.433,
+          "mean_ms": 13.882,
+          "max_ms": 23.769,
+          "main_update_ms": 11.129,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 139.02,
+          "car_distance": 14089.9,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2306
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1095
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 577
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 1013
+            }
+          }
+        },
+        "crowd_2d": {
+          "frames": 384,
+          "p50_ms": 20.445,
+          "p95_ms": 25.363,
+          "p99_ms": 28.359,
+          "mean_ms": 20.863,
+          "max_ms": 31.418,
+          "main_update_ms": 18.449,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 128.61,
+          "car_distance": 14082.5,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 1534,
+              "skipped": 0
+            },
+            "crossing": {
+              "drawn": 761,
+              "skipped": 0
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 384,
+              "skipped": 0
+            },
+            "train_indicator": {
+              "drawn": 657,
+              "skipped": 0
+            }
+          }
+        },
+        "driver_fog": {
+          "frames": 1606,
+          "p50_ms": 11.094,
+          "p95_ms": 19.202,
+          "p99_ms": 20.873,
+          "mean_ms": 12.458,
+          "max_ms": 25.969,
+          "main_update_ms": 10.064,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 139.32,
+          "car_distance": 35328.0,
+          "train_distance": 4168.8,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 6422
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1558
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 1606
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 880
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 3385
+            }
+          }
+        },
+        "plots_overview": {
+          "frames": 582,
+          "p50_ms": 13.565,
+          "p95_ms": 18.792,
+          "p99_ms": 19.885,
+          "mean_ms": 13.755,
+          "max_ms": 23.043,
+          "main_update_ms": 11.323,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 138.81,
+          "car_distance": 14075.8,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2326
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1103
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 582
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 1022
+            }
+          }
+        },
+        "boats_overview": {
+          "frames": 585,
+          "p50_ms": 14.199,
+          "p95_ms": 17.575,
+          "p99_ms": 18.903,
+          "mean_ms": 13.684,
+          "max_ms": 20.23,
+          "main_update_ms": 10.982,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 138.81,
+          "car_distance": 14028.8,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2338
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1118
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 585
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 1017
+            }
+          }
+        }
+      }
+    },
+    {
+      "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D+B2B",
+      "frame_guard": "off",
+      "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+      "renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+      "viewport": [
+        1280.0,
+        720.0
+      ],
+      "modes": {
+        "map": {
+          "frames": 321,
+          "p50_ms": 24.701,
+          "p95_ms": 27.821,
+          "p99_ms": 31.382,
+          "mean_ms": 24.986,
+          "max_ms": 33.21,
+          "main_update_ms": 20.447,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 89.47,
+          "car_distance": 14084.3,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 1282,
+              "skipped": 0
+            },
+            "crossing": {
+              "drawn": 650,
+              "skipped": 0
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 321,
+              "skipped": 0
+            },
+            "train_indicator": {
+              "drawn": 537,
+              "skipped": 0
+            }
+          }
+        },
+        "parking": {
+          "frames": 463,
+          "p50_ms": 18.503,
+          "p95_ms": 26.646,
+          "p99_ms": 32.405,
+          "mean_ms": 17.285,
+          "max_ms": 34.714,
+          "main_update_ms": 14.42,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 136.98,
+          "car_distance": 14040.9,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 1850
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 810
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 463
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 463
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 840
+            }
+          }
+        },
+        "depot": {
+          "frames": 533,
+          "p50_ms": 14.563,
+          "p95_ms": 19.371,
+          "p99_ms": 20.183,
+          "mean_ms": 15.012,
+          "max_ms": 23.671,
+          "main_update_ms": 12.184,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 136.78,
+          "car_distance": 14059.7,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2130
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1073
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 533
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 906
+            }
+          }
+        },
+        "near": {
+          "frames": 544,
+          "p50_ms": 14.305,
+          "p95_ms": 19.676,
+          "p99_ms": 20.493,
+          "mean_ms": 14.724,
+          "max_ms": 21.454,
+          "main_update_ms": 11.828,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 136.78,
+          "car_distance": 14085.8,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2174
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1074
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 544
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 922
+            }
+          }
+        },
+        "cab": {
+          "frames": 504,
+          "p50_ms": 15.458,
+          "p95_ms": 20.647,
+          "p99_ms": 22.181,
+          "mean_ms": 15.894,
+          "max_ms": 24.879,
+          "main_update_ms": 12.866,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 136.87,
+          "car_distance": 14083.2,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2014
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 952
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 504
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 895
+            }
+          }
+        },
+        "driver": {
+          "frames": 551,
+          "p50_ms": 13.868,
+          "p95_ms": 20.534,
+          "p99_ms": 21.697,
+          "mean_ms": 14.532,
+          "max_ms": 24.385,
+          "main_update_ms": 11.829,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 136.91,
+          "car_distance": 14071.0,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2202
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1005
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 551
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 987
+            }
+          }
+        },
+        "crowd": {
+          "frames": 528,
+          "p50_ms": 14.531,
+          "p95_ms": 21.073,
+          "p99_ms": 23.026,
+          "mean_ms": 15.156,
+          "max_ms": 31.405,
+          "main_update_ms": 12.219,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 136.99,
+          "car_distance": 14034.1,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2110
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1003
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 528
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 921
+            }
+          }
+        },
+        "crowd_2d": {
+          "frames": 349,
+          "p50_ms": 22.847,
+          "p95_ms": 28.338,
+          "p99_ms": 30.28,
+          "mean_ms": 22.936,
+          "max_ms": 33.42,
+          "main_update_ms": 20.235,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 126.58,
+          "car_distance": 14077.4,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 1394,
+              "skipped": 0
+            },
+            "crossing": {
+              "drawn": 691,
+              "skipped": 0
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 349,
+              "skipped": 0
+            },
+            "train_indicator": {
+              "drawn": 594,
+              "skipped": 0
+            }
+          }
+        },
+        "driver_fog": {
+          "frames": 1593,
+          "p50_ms": 11.105,
+          "p95_ms": 21.28,
+          "p99_ms": 22.994,
+          "mean_ms": 12.558,
+          "max_ms": 27.739,
+          "main_update_ms": 10.143,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 137.29,
+          "car_distance": 35274.7,
+          "train_distance": 4159.5,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 6370
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1517
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 1593
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 876
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 3371
+            }
+          }
+        },
+        "plots_overview": {
+          "frames": 509,
+          "p50_ms": 15.59,
+          "p95_ms": 22.542,
+          "p99_ms": 24.046,
+          "mean_ms": 15.72,
+          "max_ms": 26.726,
+          "main_update_ms": 13.1,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 136.78,
+          "car_distance": 14072.8,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2034
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 899
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 509
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 919
+            }
+          }
+        },
+        "boats_overview": {
+          "frames": 502,
+          "p50_ms": 17.485,
+          "p95_ms": 20.625,
+          "p99_ms": 23.175,
+          "mean_ms": 15.95,
+          "max_ms": 26.521,
+          "main_update_ms": 13.034,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 136.78,
+          "car_distance": 14070.9,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2006
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 921
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 502
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 890
+            }
+          }
+        }
+      }
+    },
+    {
+      "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D",
+      "frame_guard": "off",
+      "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+      "renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+      "viewport": [
+        1280.0,
+        720.0
+      ],
+      "modes": {
+        "map": {
+          "frames": 351,
+          "p50_ms": 23.275,
+          "p95_ms": 25.321,
+          "p99_ms": 26.385,
+          "mean_ms": 22.813,
+          "max_ms": 29.858,
+          "main_update_ms": 18.821,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 89.47,
+          "car_distance": 14075.6,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 1402,
+              "skipped": 0
+            },
+            "crossing": {
+              "drawn": 703,
+              "skipped": 0
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 351,
+              "skipped": 0
+            },
+            "train_indicator": {
+              "drawn": 592,
+              "skipped": 0
+            }
+          }
+        },
+        "parking": {
+          "frames": 586,
+          "p50_ms": 13.775,
+          "p95_ms": 20.912,
+          "p99_ms": 23.066,
+          "mean_ms": 13.659,
+          "max_ms": 26.461,
+          "main_update_ms": 11.301,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 128.85,
+          "car_distance": 14059.1,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2342
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1089
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 586
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 1037
+            }
+          }
+        },
+        "depot": {
+          "frames": 513,
+          "p50_ms": 13.648,
+          "p95_ms": 22.897,
+          "p99_ms": 24.293,
+          "mean_ms": 15.6,
+          "max_ms": 27.134,
+          "main_update_ms": 12.71,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 128.86,
+          "car_distance": 14057.9,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2050
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 956
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 513
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 904
+            }
+          }
+        },
+        "near": {
+          "frames": 514,
+          "p50_ms": 14.508,
+          "p95_ms": 22.918,
+          "p99_ms": 24.281,
+          "mean_ms": 15.567,
+          "max_ms": 27.083,
+          "main_update_ms": 12.688,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 128.85,
+          "car_distance": 14048.2,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2054
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 923
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 514
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 921
+            }
+          }
+        },
+        "cab": {
+          "frames": 570,
+          "p50_ms": 14.713,
+          "p95_ms": 18.975,
+          "p99_ms": 20.019,
+          "mean_ms": 14.042,
+          "max_ms": 24.62,
+          "main_update_ms": 11.229,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 128.95,
+          "car_distance": 14065.6,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2278
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1071
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 570
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 1003
+            }
+          }
+        },
+        "driver": {
+          "frames": 571,
+          "p50_ms": 13.826,
+          "p95_ms": 20.397,
+          "p99_ms": 22.301,
+          "mean_ms": 14.021,
+          "max_ms": 24.921,
+          "main_update_ms": 11.369,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 128.98,
+          "car_distance": 14079.7,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2282
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1051
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 571
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 1018
+            }
+          }
+        },
+        "crowd": {
+          "frames": 568,
+          "p50_ms": 14.266,
+          "p95_ms": 18.432,
+          "p99_ms": 20.022,
+          "mean_ms": 14.095,
+          "max_ms": 22.356,
+          "main_update_ms": 11.271,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 129.07,
+          "car_distance": 14074.5,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2270
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1096
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 568
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 990
+            }
+          }
+        },
+        "crowd_2d": {
+          "frames": 379,
+          "p50_ms": 21.471,
+          "p95_ms": 25.676,
+          "p99_ms": 28.272,
+          "mean_ms": 21.125,
+          "max_ms": 31.807,
+          "main_update_ms": 18.676,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 118.45,
+          "car_distance": 14069.8,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 1514,
+              "skipped": 0
+            },
+            "crossing": {
+              "drawn": 741,
+              "skipped": 0
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 379,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 379,
+              "skipped": 0
+            },
+            "train_indicator": {
+              "drawn": 653,
+              "skipped": 0
+            }
+          }
+        },
+        "driver_fog": {
+          "frames": 1635,
+          "p50_ms": 11.264,
+          "p95_ms": 17.921,
+          "p99_ms": 19.149,
+          "mean_ms": 12.239,
+          "max_ms": 22.515,
+          "main_update_ms": 9.843,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 129.17,
+          "car_distance": 35307.7,
+          "train_distance": 4165.6,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 6538
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1669
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 902
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 3413
+            }
+          }
+        },
+        "plots_overview": {
+          "frames": 601,
+          "p50_ms": 13.573,
+          "p95_ms": 18.193,
+          "p99_ms": 19.496,
+          "mean_ms": 13.311,
+          "max_ms": 24.258,
+          "main_update_ms": 10.956,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 128.85,
+          "car_distance": 14069.9,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2402
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1121
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 601
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 1064
+            }
+          }
+        },
+        "boats_overview": {
+          "frames": 554,
+          "p50_ms": 14.231,
+          "p95_ms": 22.076,
+          "p99_ms": 23.761,
+          "mean_ms": 14.449,
+          "max_ms": 28.72,
+          "main_update_ms": 11.649,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 128.85,
+          "car_distance": 14065.0,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2214
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1043
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 554
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 969
+            }
+          }
+        }
+      }
+    }
+  ],
+  "b2b_s4_production_frame_guard_on": {
+    "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D+B2B",
+    "frame_guard": "on",
+    "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+    "viewport": [
+      1280.0,
+      720.0
+    ],
+    "modes": {
+      "map": {
+        "frames": 302,
+        "p50_ms": 25.91,
+        "p95_ms": 31.782,
+        "p99_ms": 36.271,
+        "mean_ms": 26.521,
+        "max_ms": 56.845,
+        "main_update_ms": 21.573,
+        "viewport_3d": [
+          1280,
+          720
+        ],
+        "video_memory_mb": 89.47,
+        "car_distance": 14060.7,
+        "train_distance": 1934.7,
+        "draw_counters": {
+          "boat": {
+            "drawn": 1206,
+            "skipped": 0
+          },
+          "crossing": {
+            "drawn": 611,
+            "skipped": 0
+          },
+          "landscape": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "landscape_prepare": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "playground": {
+            "drawn": 302,
+            "skipped": 0
+          },
+          "train_indicator": {
+            "drawn": 507,
+            "skipped": 0
+          }
+        }
+      },
+      "parking": {
+        "frames": 506,
+        "p50_ms": 17.494,
+        "p95_ms": 23.277,
+        "p99_ms": 27.15,
+        "mean_ms": 15.817,
+        "max_ms": 34.021,
+        "main_update_ms": 13.226,
+        "viewport_3d": [
+          1280,
+          720
+        ],
+        "video_memory_mb": 134.95,
+        "car_distance": 14071.5,
+        "train_distance": 1934.7,
+        "draw_counters": {
+          "boat": {
+            "drawn": 0,
+            "skipped": 2022
+          },
+          "crossing": {
+            "drawn": 0,
+            "skipped": 861
+          },
+          "landscape": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "landscape_prepare": {
+            "drawn": 0,
+            "skipped": 506
+          },
+          "playground": {
+            "drawn": 0,
+            "skipped": 506
+          },
+          "train_indicator": {
+            "drawn": 0,
+            "skipped": 940
+          }
+        }
+      },
+      "depot": {
+        "frames": 572,
+        "p50_ms": 13.887,
+        "p95_ms": 21.106,
+        "p99_ms": 23.738,
+        "mean_ms": 13.99,
+        "max_ms": 27.268,
+        "main_update_ms": 11.329,
+        "viewport_3d": [
+          1280,
+          720
+        ],
+        "video_memory_mb": 134.75,
+        "car_distance": 14039.3,
+        "train_distance": 1934.7,
+        "draw_counters": {
+          "boat": {
+            "drawn": 0,
+            "skipped": 2286
+          },
+          "crossing": {
+            "drawn": 0,
+            "skipped": 1056
+          },
+          "landscape": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "landscape_prepare": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "playground": {
+            "drawn": 0,
+            "skipped": 572
+          },
+          "train_indicator": {
+            "drawn": 0,
+            "skipped": 1020
+          }
+        }
+      },
+      "near": {
+        "frames": 575,
+        "p50_ms": 14.123,
+        "p95_ms": 19.228,
+        "p99_ms": 20.251,
+        "mean_ms": 13.917,
+        "max_ms": 23.053,
+        "main_update_ms": 11.246,
+        "viewport_3d": [
+          1280,
+          720
+        ],
+        "video_memory_mb": 134.74,
+        "car_distance": 14066.1,
+        "train_distance": 1934.7,
+        "draw_counters": {
+          "boat": {
+            "drawn": 0,
+            "skipped": 2298
+          },
+          "crossing": {
+            "drawn": 0,
+            "skipped": 1072
+          },
+          "landscape": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "landscape_prepare": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "playground": {
+            "drawn": 0,
+            "skipped": 575
+          },
+          "train_indicator": {
+            "drawn": 0,
+            "skipped": 1024
+          }
+        }
+      },
+      "cab": {
+        "frames": 499,
+        "p50_ms": 15.012,
+        "p95_ms": 22.085,
+        "p99_ms": 23.767,
+        "mean_ms": 16.038,
+        "max_ms": 29.514,
+        "main_update_ms": 12.94,
+        "viewport_3d": [
+          1280,
+          720
+        ],
+        "video_memory_mb": 134.84,
+        "car_distance": 14081.2,
+        "train_distance": 1934.7,
+        "draw_counters": {
+          "boat": {
+            "drawn": 0,
+            "skipped": 1994
+          },
+          "crossing": {
+            "drawn": 0,
+            "skipped": 977
+          },
+          "landscape": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "landscape_prepare": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "playground": {
+            "drawn": 0,
+            "skipped": 499
+          },
+          "train_indicator": {
+            "drawn": 0,
+            "skipped": 861
+          }
+        }
+      },
+      "driver": {
+        "frames": 554,
+        "p50_ms": 14.366,
+        "p95_ms": 21.186,
+        "p99_ms": 22.593,
+        "mean_ms": 14.447,
+        "max_ms": 29.066,
+        "main_update_ms": 11.711,
+        "viewport_3d": [
+          1280,
+          720
+        ],
+        "video_memory_mb": 134.87,
+        "car_distance": 14060.7,
+        "train_distance": 1934.7,
+        "draw_counters": {
+          "boat": {
+            "drawn": 0,
+            "skipped": 2214
+          },
+          "crossing": {
+            "drawn": 0,
+            "skipped": 1032
+          },
+          "landscape": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "landscape_prepare": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "playground": {
+            "drawn": 0,
+            "skipped": 554
+          },
+          "train_indicator": {
+            "drawn": 0,
+            "skipped": 977
+          }
+        }
+      },
+      "crowd": {
+        "frames": 440,
+        "p50_ms": 18.433,
+        "p95_ms": 23.806,
+        "p99_ms": 28.478,
+        "mean_ms": 18.201,
+        "max_ms": 34.425,
+        "main_update_ms": 14.85,
+        "viewport_3d": [
+          1280,
+          720
+        ],
+        "video_memory_mb": 134.96,
+        "car_distance": 14041.2,
+        "train_distance": 1934.7,
+        "draw_counters": {
+          "boat": {
+            "drawn": 0,
+            "skipped": 1758
+          },
+          "crossing": {
+            "drawn": 0,
+            "skipped": 862
+          },
+          "landscape": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "landscape_prepare": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "playground": {
+            "drawn": 0,
+            "skipped": 440
+          },
+          "train_indicator": {
+            "drawn": 0,
+            "skipped": 757
+          }
+        }
+      },
+      "crowd_2d": {
+        "frames": 358,
+        "p50_ms": 22.813,
+        "p95_ms": 26.249,
+        "p99_ms": 28.352,
+        "mean_ms": 22.369,
+        "max_ms": 30.404,
+        "main_update_ms": 19.777,
+        "viewport_3d": [
+          1280,
+          720
+        ],
+        "video_memory_mb": 124.55,
+        "car_distance": 14080.9,
+        "train_distance": 1934.7,
+        "draw_counters": {
+          "boat": {
+            "drawn": 1430,
+            "skipped": 0
+          },
+          "crossing": {
+            "drawn": 700,
+            "skipped": 0
+          },
+          "landscape": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "landscape_prepare": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "playground": {
+            "drawn": 358,
+            "skipped": 0
+          },
+          "train_indicator": {
+            "drawn": 613,
+            "skipped": 0
+          }
+        }
+      },
+      "driver_fog": {
+        "frames": 1587,
+        "p50_ms": 11.556,
+        "p95_ms": 18.792,
+        "p99_ms": 19.871,
+        "mean_ms": 12.605,
+        "max_ms": 24.589,
+        "main_update_ms": 10.161,
+        "viewport_3d": [
+          1280,
+          720
+        ],
+        "video_memory_mb": 135.26,
+        "car_distance": 35323.2,
+        "train_distance": 4165.6,
+        "draw_counters": {
+          "boat": {
+            "drawn": 0,
+            "skipped": 6346
+          },
+          "crossing": {
+            "drawn": 0,
+            "skipped": 1569
+          },
+          "landscape": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "landscape_prepare": {
+            "drawn": 0,
+            "skipped": 1587
+          },
+          "playground": {
+            "drawn": 0,
+            "skipped": 884
+          },
+          "train_indicator": {
+            "drawn": 0,
+            "skipped": 3337
+          }
+        }
+      },
+      "plots_overview": {
+        "frames": 558,
+        "p50_ms": 14.372,
+        "p95_ms": 19.247,
+        "p99_ms": 21.772,
+        "mean_ms": 14.354,
+        "max_ms": 22.886,
+        "main_update_ms": 11.857,
+        "viewport_3d": [
+          1280,
+          720
+        ],
+        "video_memory_mb": 134.74,
+        "car_distance": 14085.9,
+        "train_distance": 1934.7,
+        "draw_counters": {
+          "boat": {
+            "drawn": 0,
+            "skipped": 2230
+          },
+          "crossing": {
+            "drawn": 0,
+            "skipped": 1043
+          },
+          "landscape": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "landscape_prepare": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "playground": {
+            "drawn": 0,
+            "skipped": 558
+          },
+          "train_indicator": {
+            "drawn": 0,
+            "skipped": 992
+          }
+        }
+      },
+      "boats_overview": {
+        "frames": 586,
+        "p50_ms": 14.614,
+        "p95_ms": 16.257,
+        "p99_ms": 18.294,
+        "mean_ms": 13.664,
+        "max_ms": 21.811,
+        "main_update_ms": 10.911,
+        "viewport_3d": [
+          1280,
+          720
+        ],
+        "video_memory_mb": 134.74,
+        "car_distance": 14058.0,
+        "train_distance": 1934.7,
+        "draw_counters": {
+          "boat": {
+            "drawn": 0,
+            "skipped": 2342
+          },
+          "crossing": {
+            "drawn": 0,
+            "skipped": 1112
+          },
+          "landscape": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "landscape_prepare": {
+            "drawn": 0,
+            "skipped": 0
+          },
+          "playground": {
+            "drawn": 0,
+            "skipped": 586
+          },
+          "train_indicator": {
+            "drawn": 0,
+            "skipped": 1022
+          }
+        }
+      }
+    }
+  },
+  "b2b_cold_season_undo_ab": [
+    {
+      "enter_ms": 619.85,
+      "in_3d": {
+        "art_season": "summer",
+        "drawn": 185,
+        "pending_left": 0,
+        "prep_passes": 24,
+        "prepare_max_ms": 3.94,
+        "prepared_cells": 744,
+        "rs_dirty": false,
+        "rs_left": false,
+        "skipped_draws": 0,
+        "skipped_prep": 0,
+        "wall_ms": 879.71,
+        "worst_frame_ms": 479.47
+      },
+      "label": "cold_restore_A",
+      "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D",
+      "return_2d": {
+        "art_season": "summer",
+        "drain_frames": 1,
+        "drawn": 0,
+        "first_frame_ms": 21.2,
+        "pending_left": 0,
+        "prep_passes": 0,
+        "prepare_max_ms": 0.0,
+        "rs_left": false,
+        "set_mode_ms": 2.99,
+        "worst_frame_ms": 21.2
+      }
+    },
+    {
+      "enter_ms": 556.63,
+      "in_3d": {
+        "art_season": "summer",
+        "drawn": 0,
+        "pending_left": 42,
+        "prep_passes": 0,
+        "prepare_max_ms": 0.0,
+        "prepared_cells": 0,
+        "rs_dirty": true,
+        "rs_left": false,
+        "skipped_draws": 22,
+        "skipped_prep": 61,
+        "wall_ms": 703.88,
+        "worst_frame_ms": 358.6
+      },
+      "label": "cold_restore_B",
+      "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D+B2B",
+      "return_2d": {
+        "art_season": "summer",
+        "drain_frames": 25,
+        "drawn": 185,
+        "first_frame_ms": 44.14,
+        "pending_left": 0,
+        "prep_passes": 25,
+        "prepare_max_ms": 4.23,
+        "rs_left": false,
+        "set_mode_ms": 3.0,
+        "worst_frame_ms": 44.14
+      }
+    },
+    {
+      "enter_ms": 6.16,
+      "in_3d": {
+        "art_season": "winter",
+        "drawn": 2,
+        "pending_left": 0,
+        "prep_passes": 8,
+        "prepare_max_ms": 0.0,
+        "prepared_cells": 0,
+        "rs_dirty": false,
+        "rs_left": false,
+        "skipped_draws": 0,
+        "skipped_prep": 0,
+        "wall_ms": 717.78,
+        "worst_frame_ms": 349.52
+      },
+      "label": "season_in_3d_A",
+      "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D",
+      "return_2d": {
+        "art_season": "winter",
+        "drain_frames": 1,
+        "drawn": 0,
+        "first_frame_ms": 20.77,
+        "pending_left": 0,
+        "prep_passes": 0,
+        "prepare_max_ms": 0.0,
+        "rs_left": false,
+        "set_mode_ms": 3.26,
+        "worst_frame_ms": 20.77
+      }
+    },
+    {
+      "enter_ms": 8.0,
+      "in_3d": {
+        "art_season": "summer",
+        "drawn": 0,
+        "pending_left": 0,
+        "prep_passes": 0,
+        "prepare_max_ms": 0.0,
+        "prepared_cells": 0,
+        "rs_dirty": false,
+        "rs_left": false,
+        "skipped_draws": 1,
+        "skipped_prep": 0,
+        "wall_ms": 738.16,
+        "worst_frame_ms": 387.87
+      },
+      "label": "season_in_3d_B",
+      "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D+B2B",
+      "return_2d": {
+        "art_season": "winter",
+        "drain_frames": 8,
+        "drawn": 1,
+        "first_frame_ms": 37.03,
+        "pending_left": 0,
+        "prep_passes": 8,
+        "prepare_max_ms": 0.0,
+        "rs_left": false,
+        "set_mode_ms": 3.21,
+        "worst_frame_ms": 37.03
+      }
+    },
+    {
+      "enter_ms": 5.9,
+      "in_3d": {
+        "art_season": "summer",
+        "drawn": 203,
+        "pending_left": 0,
+        "prep_passes": 23,
+        "prepare_max_ms": 1.62,
+        "prepared_cells": 744,
+        "rs_dirty": false,
+        "rs_left": false,
+        "skipped_draws": 0,
+        "skipped_prep": 0,
+        "wall_ms": 385.58,
+        "worst_frame_ms": 23.39
+      },
+      "label": "undo_landscape_A",
+      "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D",
+      "return_2d": {
+        "art_season": "summer",
+        "drain_frames": 1,
+        "drawn": 0,
+        "first_frame_ms": 12.26,
+        "pending_left": 0,
+        "prep_passes": 0,
+        "prepare_max_ms": 0.0,
+        "rs_left": false,
+        "set_mode_ms": 2.98,
+        "worst_frame_ms": 12.26
+      }
+    },
+    {
+      "enter_ms": 6.61,
+      "in_3d": {
+        "art_season": "summer",
+        "drawn": 0,
+        "pending_left": 96,
+        "prep_passes": 0,
+        "prepare_max_ms": 0.0,
+        "prepared_cells": 0,
+        "rs_dirty": false,
+        "rs_left": false,
+        "skipped_draws": 122,
+        "skipped_prep": 61,
+        "wall_ms": 398.28,
+        "worst_frame_ms": 13.69
+      },
+      "label": "undo_landscape_B",
+      "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D+B2B",
+      "return_2d": {
+        "art_season": "summer",
+        "drain_frames": 29,
+        "drawn": 208,
+        "first_frame_ms": 24.39,
+        "pending_left": 0,
+        "prep_passes": 29,
+        "prepare_max_ms": 1.7,
+        "rs_left": false,
+        "set_mode_ms": 3.57,
+        "worst_frame_ms": 24.39
+      }
+    }
+  ],
+  "b2b_switch_diag_A": {
+    "cold_2d_to_3d": {
+      "build_ms": 363.75,
+      "first_frame_ms": 404.26,
+      "set_mode_ms": 369.63
+    },
+    "warm_2d_to_3d": [
+      {
+        "first_frame_ms": 214.21,
+        "set_mode_ms": 6.15
+      },
+      {
+        "first_frame_ms": 28.91,
+        "set_mode_ms": 5.89
+      },
+      {
+        "first_frame_ms": 33.01,
+        "set_mode_ms": 6.83
+      }
+    ],
+    "warm_3d_to_2d": [
+      {
+        "culled_figures": 3,
+        "first_frame_ms": 48.32,
+        "set_mode_ms": 26.64
+      },
+      {
+        "culled_figures": 3,
+        "first_frame_ms": 27.15,
+        "set_mode_ms": 3.5
+      },
+      {
+        "culled_figures": 3,
+        "first_frame_ms": 27.25,
+        "set_mode_ms": 3.38
+      }
+    ]
+  },
+  "b2b_switch_diag_B": {
+    "cold_2d_to_3d": {
+      "build_ms": 441.64,
+      "first_frame_ms": 490.63,
+      "set_mode_ms": 448.84
+    },
+    "warm_2d_to_3d": [
+      {
+        "first_frame_ms": 237.34,
+        "set_mode_ms": 6.77
+      },
+      {
+        "first_frame_ms": 30.99,
+        "set_mode_ms": 6.66
+      },
+      {
+        "first_frame_ms": 34.88,
+        "set_mode_ms": 7.47
+      }
+    ],
+    "warm_3d_to_2d": [
+      {
+        "culled_figures": 3,
+        "first_frame_ms": 53.63,
+        "set_mode_ms": 28.84
+      },
+      {
+        "culled_figures": 3,
+        "first_frame_ms": 38.23,
+        "set_mode_ms": 3.6
+      },
+      {
+        "culled_figures": 3,
+        "first_frame_ms": 33.49,
+        "set_mode_ms": 4.26
+      }
+    ]
+  },
+  "b2b_post3d_diag_A": {
+    "fixture": "stress",
+    "fixture_census": {
+      "animals_cargo": 8,
+      "boats": 0,
+      "bridges": 0,
+      "bus_stops": 4,
+      "buses": 2,
+      "cars": 30,
+      "crossings": 12,
+      "depots": 1,
+      "gardens": 0,
+      "houses": 12,
+      "lamps": 0,
+      "other_features": 0,
+      "parking": 2,
+      "people": 72,
+      "playgrounds": 0,
+      "switches": 4,
+      "tracks": 9,
+      "trains": 5,
+      "tunnels": 4
+    },
+    "ground_shadows_evening_tail_2d": {
+      "frames_until_done": 0,
+      "max_frame_ms": 0.0,
+      "pending_after_wait": false,
+      "pending_on_exit": false,
+      "probes": {
+        "state.read_payloads": {
+          "calls": 1,
+          "exclusive_ms": 0.563,
+          "exclusive_us": 563,
+          "inclusive_ms": 0.563,
+          "inclusive_us": 563,
+          "longest_ms": 0.563,
+          "longest_us": 563
+        },
+        "state.read_vehicles": {
+          "calls": 1,
+          "exclusive_ms": 0.403,
+          "exclusive_us": 403,
+          "inclusive_ms": 0.403,
+          "inclusive_us": 403,
+          "longest_ms": 0.403,
+          "longest_us": 403
+        }
+      },
+      "set_mode_ms": 3.14,
+      "wall_ms_until_done": 3.15
+    },
+    "map_after_3d": {
+      "frames": 863,
+      "main_update_ms": 0.08,
+      "mean_ms": 9.28,
+      "p50_ms": 9.1,
+      "p95_ms": 12.63,
+      "render_phase_ms": 9.2,
+      "viewport_cpu_ms": 1.15,
+      "viewport_gpu_ms": 1.79
+    },
+    "memory": {
+      "after_cold_3d": {
+        "controller_exists": true,
+        "ground_shadow_nodes": 0,
+        "lamp_entries": 0,
+        "memory_static_max_mb": 254.33,
+        "memory_static_mb": 102.89,
+        "objects": 7036,
+        "static_root_children": 320,
+        "video_mb": 107.95
+      },
+      "after_reset_in_2d": {
+        "controller_exists": true,
+        "generation": 2,
+        "ground_shadow_nodes": 0,
+        "lamp_entries": 0,
+        "memory_static_max_mb": 254.33,
+        "memory_static_mb": 100.07,
+        "objects": 6984,
+        "static_root_children": 320,
+        "video_mb": 105.3
+      },
+      "after_return_2d": {
+        "controller_exists": true,
+        "ground_shadow_nodes": 0,
+        "lamp_entries": 0,
+        "memory_static_max_mb": 254.33,
+        "memory_static_mb": 102.94,
+        "objects": 7027,
+        "static_root_children": 320,
+        "video_mb": 108.15
+      },
+      "before_3d": {
+        "controller_exists": true,
+        "ground_shadow_nodes": 0,
+        "lamp_entries": 0,
+        "memory_static_max_mb": 254.33,
+        "memory_static_mb": 101.21,
+        "objects": 7026,
+        "static_root_children": 320,
+        "video_mb": 77.17
+      }
+    },
+    "settle_3d_2s": {
+      "frames": 167,
+      "probes": {
+        "controller.camera": {
+          "calls": 166,
+          "exclusive_ms": 3.982,
+          "exclusive_us": 3982,
+          "inclusive_ms": 7.423,
+          "inclusive_us": 7423,
+          "longest_ms": 0.353,
+          "longest_us": 353
+        },
+        "controller.model_lod": {
+          "calls": 166,
+          "exclusive_ms": 2.946,
+          "exclusive_us": 2946,
+          "inclusive_ms": 2.946,
+          "inclusive_us": 2946,
+          "longest_ms": 0.32,
+          "longest_us": 320
+        },
+        "controller.process": {
+          "calls": 166,
+          "exclusive_ms": 74.031,
+          "exclusive_us": 74031,
+          "inclusive_ms": 667.684,
+          "inclusive_us": 667684,
+          "longest_ms": 5.237,
+          "longest_us": 5237
+        },
+        "controller.snow": {
+          "calls": 166,
+          "exclusive_ms": 0.495,
+          "exclusive_us": 495,
+          "inclusive_ms": 0.495,
+          "inclusive_us": 495,
+          "longest_ms": 0.005,
+          "longest_us": 5
+        },
+        "state.read_payloads": {
+          "calls": 166,
+          "exclusive_ms": 94.352,
+          "exclusive_us": 94352,
+          "inclusive_ms": 94.352,
+          "inclusive_us": 94352,
+          "longest_ms": 0.717,
+          "longest_us": 717
+        },
+        "state.read_switches": {
+          "calls": 166,
+          "exclusive_ms": 5.914,
+          "exclusive_us": 5914,
+          "inclusive_ms": 5.914,
+          "inclusive_us": 5914,
+          "longest_ms": 0.052,
+          "longest_us": 52
+        },
+        "state.read_vehicles": {
+          "calls": 166,
+          "exclusive_ms": 35.642,
+          "exclusive_us": 35642,
+          "inclusive_ms": 35.642,
+          "inclusive_us": 35642,
+          "longest_ms": 0.303,
+          "longest_us": 303
+        },
+        "traffic.advance": {
+          "calls": 5160,
+          "exclusive_ms": 491.784,
+          "exclusive_us": 491784,
+          "inclusive_ms": 491.784,
+          "inclusive_us": 491784,
+          "longest_ms": 1.075,
+          "longest_us": 1075
+        },
+        "traffic.grid_build": {
+          "calls": 166,
+          "exclusive_ms": 11.166,
+          "exclusive_us": 11166,
+          "inclusive_ms": 11.166,
+          "inclusive_us": 11166,
+          "longest_ms": 0.099,
+          "longest_us": 99
+        },
+        "traffic.grid_index": {
+          "calls": 5160,
+          "exclusive_ms": 10.956,
+          "exclusive_us": 10956,
+          "inclusive_ms": 10.956,
+          "inclusive_us": 10956,
+          "longest_ms": 0.079,
+          "longest_us": 79
+        },
+        "traffic.process": {
+          "calls": 166,
+          "exclusive_ms": 54.826,
+          "exclusive_us": 54826,
+          "inclusive_ms": 568.732,
+          "inclusive_us": 568732,
+          "longest_ms": 6.119,
+          "longest_us": 6119
+        },
+        "train.process": {
+          "calls": 830,
+          "exclusive_ms": 154.531,
+          "exclusive_us": 154531,
+          "inclusive_ms": 154.531,
+          "inclusive_us": 154531,
+          "longest_ms": 0.695,
+          "longest_us": 695
+        },
+        "view.boats": {
+          "calls": 166,
+          "exclusive_ms": 1.188,
+          "exclusive_us": 1188,
+          "inclusive_ms": 1.188,
+          "inclusive_us": 1188,
+          "longest_ms": 0.01,
+          "longest_us": 10
+        },
+        "view.depots": {
+          "calls": 166,
+          "exclusive_ms": 1.77,
+          "exclusive_us": 1770,
+          "inclusive_ms": 1.77,
+          "inclusive_us": 1770,
+          "longest_ms": 0.044,
+          "longest_us": 44
+        },
+        "view.environment": {
+          "calls": 166,
+          "exclusive_ms": 0.552,
+          "exclusive_us": 552,
+          "inclusive_ms": 0.552,
+          "inclusive_us": 552,
+          "longest_ms": 0.006,
+          "longest_us": 6
+        },
+        "view.gardens": {
+          "calls": 166,
+          "exclusive_ms": 0.258,
+          "exclusive_us": 258,
+          "inclusive_ms": 0.258,
+          "inclusive_us": 258,
+          "longest_ms": 0.007,
+          "longest_us": 7
+        },
+        "view.gates": {
+          "calls": 166,
+          "exclusive_ms": 5.334,
+          "exclusive_us": 5334,
+          "inclusive_ms": 5.334,
+          "inclusive_us": 5334,
+          "longest_ms": 0.082,
+          "longest_us": 82
+        },
+        "view.payloads": {
+          "calls": 166,
+          "exclusive_ms": 139.943,
+          "exclusive_us": 139943,
+          "inclusive_ms": 234.295,
+          "inclusive_us": 234295,
+          "longest_ms": 1.745,
+          "longest_us": 1745
+        },
+        "view.playgrounds": {
+          "calls": 166,
+          "exclusive_ms": 0.285,
+          "exclusive_us": 285,
+          "inclusive_ms": 0.285,
+          "inclusive_us": 285,
+          "longest_ms": 0.007,
+          "longest_us": 7
+        },
+        "view.switches": {
+          "calls": 166,
+          "exclusive_ms": 2.177,
+          "exclusive_us": 2177,
+          "inclusive_ms": 8.091,
+          "inclusive_us": 8091,
+          "longest_ms": 0.068,
+          "longest_us": 68
+        },
+        "view.sync": {
+          "calls": 166,
+          "exclusive_ms": 298.815,
+          "exclusive_us": 298815,
+          "inclusive_ms": 586.23,
+          "inclusive_us": 586230,
+          "longest_ms": 4.459,
+          "longest_us": 4459
+        }
+      },
+      "redraw_queues": {}
+    },
+    "transition_2d_to_3d_cold": {
+      "build_ms": 507.64,
+      "first_frame_ms": 294.85,
+      "probes": {
+        "controller.model_lod": {
+          "calls": 1,
+          "exclusive_ms": 1.201,
+          "exclusive_us": 1201,
+          "inclusive_ms": 1.201,
+          "inclusive_us": 1201,
+          "longest_ms": 1.201,
+          "longest_us": 1201
+        },
+        "controller.snow": {
+          "calls": 1,
+          "exclusive_ms": 0.004,
+          "exclusive_us": 4,
+          "inclusive_ms": 0.004,
+          "inclusive_us": 4,
+          "longest_ms": 0.004,
+          "longest_us": 4
+        },
+        "state.read_payloads": {
+          "calls": 1,
+          "exclusive_ms": 0.646,
+          "exclusive_us": 646,
+          "inclusive_ms": 0.646,
+          "inclusive_us": 646,
+          "longest_ms": 0.646,
+          "longest_us": 646
+        },
+        "state.read_switches": {
+          "calls": 1,
+          "exclusive_ms": 0.044,
+          "exclusive_us": 44,
+          "inclusive_ms": 0.044,
+          "inclusive_us": 44,
+          "longest_ms": 0.044,
+          "longest_us": 44
+        },
+        "state.read_vehicles": {
+          "calls": 1,
+          "exclusive_ms": 0.489,
+          "exclusive_us": 489,
+          "inclusive_ms": 0.489,
+          "inclusive_us": 489,
+          "longest_ms": 0.489,
+          "longest_us": 489
+        }
+      },
+      "set_mode_ms": 7.09
+    },
+    "transition_3d_to_2d": {
+      "first_frame_ms": 50.89,
+      "probes": {
+        "state.read_payloads": {
+          "calls": 1,
+          "exclusive_ms": 0.542,
+          "exclusive_us": 542,
+          "inclusive_ms": 0.542,
+          "inclusive_us": 542,
+          "longest_ms": 0.542,
+          "longest_us": 542
+        },
+        "state.read_vehicles": {
+          "calls": 1,
+          "exclusive_ms": 0.417,
+          "exclusive_us": 417,
+          "inclusive_ms": 0.417,
+          "inclusive_us": 417,
+          "longest_ms": 0.417,
+          "longest_us": 417
+        }
+      },
+      "set_mode_ms": 26.97
+    }
+  },
+  "b2b_post3d_diag_B": {
+    "fixture": "stress",
+    "fixture_census": {
+      "animals_cargo": 8,
+      "boats": 0,
+      "bridges": 0,
+      "bus_stops": 4,
+      "buses": 2,
+      "cars": 30,
+      "crossings": 12,
+      "depots": 1,
+      "gardens": 0,
+      "houses": 12,
+      "lamps": 0,
+      "other_features": 0,
+      "parking": 2,
+      "people": 72,
+      "playgrounds": 0,
+      "switches": 4,
+      "tracks": 9,
+      "trains": 5,
+      "tunnels": 4
+    },
+    "ground_shadows_evening_tail_2d": {
+      "frames_until_done": 0,
+      "max_frame_ms": 0.0,
+      "pending_after_wait": false,
+      "pending_on_exit": false,
+      "probes": {
+        "state.read_payloads": {
+          "calls": 1,
+          "exclusive_ms": 0.653,
+          "exclusive_us": 653,
+          "inclusive_ms": 0.653,
+          "inclusive_us": 653,
+          "longest_ms": 0.653,
+          "longest_us": 653
+        },
+        "state.read_vehicles": {
+          "calls": 1,
+          "exclusive_ms": 0.467,
+          "exclusive_us": 467,
+          "inclusive_ms": 0.467,
+          "inclusive_us": 467,
+          "longest_ms": 0.467,
+          "longest_us": 467
+        }
+      },
+      "set_mode_ms": 3.66,
+      "wall_ms_until_done": 3.67
+    },
+    "map_after_3d": {
+      "frames": 746,
+      "main_update_ms": 0.1,
+      "mean_ms": 10.73,
+      "p50_ms": 10.59,
+      "p95_ms": 13.39,
+      "render_phase_ms": 10.63,
+      "viewport_cpu_ms": 1.21,
+      "viewport_gpu_ms": 0.47
+    },
+    "memory": {
+      "after_cold_3d": {
+        "controller_exists": true,
+        "ground_shadow_nodes": 0,
+        "lamp_entries": 0,
+        "memory_static_max_mb": 254.33,
+        "memory_static_mb": 102.84,
+        "objects": 7036,
+        "static_root_children": 320,
+        "video_mb": 114.17
+      },
+      "after_reset_in_2d": {
+        "controller_exists": true,
+        "generation": 2,
+        "ground_shadow_nodes": 0,
+        "lamp_entries": 0,
+        "memory_static_max_mb": 254.33,
+        "memory_static_mb": 100.16,
+        "objects": 6988,
+        "static_root_children": 320,
+        "video_mb": 117.1
+      },
+      "after_return_2d": {
+        "controller_exists": true,
+        "ground_shadow_nodes": 0,
+        "lamp_entries": 0,
+        "memory_static_max_mb": 254.33,
+        "memory_static_mb": 103.02,
+        "objects": 7027,
+        "static_root_children": 320,
+        "video_mb": 114.37
+      },
+      "before_3d": {
+        "controller_exists": true,
+        "ground_shadow_nodes": 0,
+        "lamp_entries": 0,
+        "memory_static_max_mb": 254.33,
+        "memory_static_mb": 101.46,
+        "objects": 7026,
+        "static_root_children": 320,
+        "video_mb": 83.67
+      }
+    },
+    "settle_3d_2s": {
+      "frames": 185,
+      "probes": {
+        "controller.camera": {
+          "calls": 184,
+          "exclusive_ms": 4.018,
+          "exclusive_us": 4018,
+          "inclusive_ms": 7.588,
+          "inclusive_us": 7588,
+          "longest_ms": 0.292,
+          "longest_us": 292
+        },
+        "controller.model_lod": {
+          "calls": 184,
+          "exclusive_ms": 3.056,
+          "exclusive_us": 3056,
+          "inclusive_ms": 3.056,
+          "inclusive_us": 3056,
+          "longest_ms": 0.266,
+          "longest_us": 266
+        },
+        "controller.process": {
+          "calls": 184,
+          "exclusive_ms": 73.899,
+          "exclusive_us": 73899,
+          "inclusive_ms": 684.599,
+          "inclusive_us": 684599,
+          "longest_ms": 4.209,
+          "longest_us": 4209
+        },
+        "controller.snow": {
+          "calls": 184,
+          "exclusive_ms": 0.514,
+          "exclusive_us": 514,
+          "inclusive_ms": 0.514,
+          "inclusive_us": 514,
+          "longest_ms": 0.009,
+          "longest_us": 9
+        },
+        "state.read_payloads": {
+          "calls": 184,
+          "exclusive_ms": 96.578,
+          "exclusive_us": 96578,
+          "inclusive_ms": 96.578,
+          "inclusive_us": 96578,
+          "longest_ms": 0.628,
+          "longest_us": 628
+        },
+        "state.read_switches": {
+          "calls": 184,
+          "exclusive_ms": 6.112,
+          "exclusive_us": 6112,
+          "inclusive_ms": 6.112,
+          "inclusive_us": 6112,
+          "longest_ms": 0.049,
+          "longest_us": 49
+        },
+        "state.read_vehicles": {
+          "calls": 184,
+          "exclusive_ms": 36.541,
+          "exclusive_us": 36541,
+          "inclusive_ms": 36.541,
+          "inclusive_us": 36541,
+          "longest_ms": 0.24,
+          "longest_us": 240
+        },
+        "traffic.advance": {
+          "calls": 5580,
+          "exclusive_ms": 476.895,
+          "exclusive_us": 476895,
+          "inclusive_ms": 476.895,
+          "inclusive_us": 476895,
+          "longest_ms": 0.968,
+          "longest_us": 968
+        },
+        "traffic.grid_build": {
+          "calls": 184,
+          "exclusive_ms": 11.412,
+          "exclusive_us": 11412,
+          "inclusive_ms": 11.412,
+          "inclusive_us": 11412,
+          "longest_ms": 0.105,
+          "longest_us": 105
+        },
+        "traffic.grid_index": {
+          "calls": 5580,
+          "exclusive_ms": 10.553,
+          "exclusive_us": 10553,
+          "inclusive_ms": 10.553,
+          "inclusive_us": 10553,
+          "longest_ms": 0.071,
+          "longest_us": 71
+        },
+        "traffic.process": {
+          "calls": 184,
+          "exclusive_ms": 54.369,
+          "exclusive_us": 54369,
+          "inclusive_ms": 553.229,
+          "inclusive_us": 553229,
+          "longest_ms": 5.115,
+          "longest_us": 5115
+        },
+        "train.process": {
+          "calls": 920,
+          "exclusive_ms": 155.872,
+          "exclusive_us": 155872,
+          "inclusive_ms": 155.872,
+          "inclusive_us": 155872,
+          "longest_ms": 0.613,
+          "longest_us": 613
+        },
+        "view.boats": {
+          "calls": 184,
+          "exclusive_ms": 1.253,
+          "exclusive_us": 1253,
+          "inclusive_ms": 1.253,
+          "inclusive_us": 1253,
+          "longest_ms": 0.013,
+          "longest_us": 13
+        },
+        "view.depots": {
+          "calls": 184,
+          "exclusive_ms": 1.798,
+          "exclusive_us": 1798,
+          "inclusive_ms": 1.798,
+          "inclusive_us": 1798,
+          "longest_ms": 0.025,
+          "longest_us": 25
+        },
+        "view.environment": {
+          "calls": 184,
+          "exclusive_ms": 0.569,
+          "exclusive_us": 569,
+          "inclusive_ms": 0.569,
+          "inclusive_us": 569,
+          "longest_ms": 0.004,
+          "longest_us": 4
+        },
+        "view.gardens": {
+          "calls": 184,
+          "exclusive_ms": 0.238,
+          "exclusive_us": 238,
+          "inclusive_ms": 0.238,
+          "inclusive_us": 238,
+          "longest_ms": 0.002,
+          "longest_us": 2
+        },
+        "view.gates": {
+          "calls": 184,
+          "exclusive_ms": 5.556,
+          "exclusive_us": 5556,
+          "inclusive_ms": 5.556,
+          "inclusive_us": 5556,
+          "longest_ms": 0.043,
+          "longest_us": 43
+        },
+        "view.payloads": {
+          "calls": 184,
+          "exclusive_ms": 142.872,
+          "exclusive_us": 142872,
+          "inclusive_ms": 239.45,
+          "inclusive_us": 239450,
+          "longest_ms": 1.54,
+          "longest_us": 1540
+        },
+        "view.playgrounds": {
+          "calls": 184,
+          "exclusive_ms": 0.323,
+          "exclusive_us": 323,
+          "inclusive_ms": 0.323,
+          "inclusive_us": 323,
+          "longest_ms": 0.002,
+          "longest_us": 2
+        },
+        "view.switches": {
+          "calls": 184,
+          "exclusive_ms": 2.38,
+          "exclusive_us": 2380,
+          "inclusive_ms": 8.492,
+          "inclusive_us": 8492,
+          "longest_ms": 0.062,
+          "longest_us": 62
+        },
+        "view.sync": {
+          "calls": 184,
+          "exclusive_ms": 308.892,
+          "exclusive_us": 308892,
+          "inclusive_ms": 603.112,
+          "inclusive_us": 603112,
+          "longest_ms": 3.642,
+          "longest_us": 3642
+        }
+      },
+      "redraw_queues": {}
+    },
+    "transition_2d_to_3d_cold": {
+      "build_ms": 545.09,
+      "first_frame_ms": 230.14,
+      "probes": {
+        "controller.model_lod": {
+          "calls": 1,
+          "exclusive_ms": 1.122,
+          "exclusive_us": 1122,
+          "inclusive_ms": 1.122,
+          "inclusive_us": 1122,
+          "longest_ms": 1.122,
+          "longest_us": 1122
+        },
+        "controller.snow": {
+          "calls": 1,
+          "exclusive_ms": 0.004,
+          "exclusive_us": 4,
+          "inclusive_ms": 0.004,
+          "inclusive_us": 4,
+          "longest_ms": 0.004,
+          "longest_us": 4
+        },
+        "state.read_payloads": {
+          "calls": 1,
+          "exclusive_ms": 0.568,
+          "exclusive_us": 568,
+          "inclusive_ms": 0.568,
+          "inclusive_us": 568,
+          "longest_ms": 0.568,
+          "longest_us": 568
+        },
+        "state.read_switches": {
+          "calls": 1,
+          "exclusive_ms": 0.04,
+          "exclusive_us": 40,
+          "inclusive_ms": 0.04,
+          "inclusive_us": 40,
+          "longest_ms": 0.04,
+          "longest_us": 40
+        },
+        "state.read_vehicles": {
+          "calls": 1,
+          "exclusive_ms": 0.43,
+          "exclusive_us": 430,
+          "inclusive_ms": 0.43,
+          "inclusive_us": 430,
+          "longest_ms": 0.43,
+          "longest_us": 430
+        }
+      },
+      "set_mode_ms": 6.24
+    },
+    "transition_3d_to_2d": {
+      "first_frame_ms": 53.68,
+      "probes": {
+        "state.read_payloads": {
+          "calls": 1,
+          "exclusive_ms": 0.541,
+          "exclusive_us": 541,
+          "inclusive_ms": 0.541,
+          "inclusive_us": 541,
+          "longest_ms": 0.541,
+          "longest_us": 541
+        },
+        "state.read_vehicles": {
+          "calls": 1,
+          "exclusive_ms": 0.392,
+          "exclusive_us": 392,
+          "inclusive_ms": 0.392,
+          "inclusive_us": 392,
+          "longest_ms": 0.392,
+          "longest_us": 392
+        }
+      },
+      "set_mode_ms": 26.04
+    }
+  },
+  "b2c_s4_subset_abba_rejected": [
+    {
+      "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D+B2B",
+      "frame_guard": "off",
+      "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+      "renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+      "viewport": [
+        1280.0,
+        720.0
+      ],
+      "modes": {
+        "map": {
+          "frames": 307,
+          "p50_ms": 26.012,
+          "p95_ms": 31.961,
+          "p99_ms": 34.457,
+          "mean_ms": 26.093,
+          "max_ms": 36.429,
+          "main_update_ms": 21.175,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 89.47,
+          "car_distance": 14051.0,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 1226,
+              "skipped": 0
+            },
+            "crossing": {
+              "drawn": 614,
+              "skipped": 0
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 307,
+              "skipped": 0
+            },
+            "train_indicator": {
+              "drawn": 516,
+              "skipped": 0
+            }
+          }
+        },
+        "near": {
+          "frames": 515,
+          "p50_ms": 12.168,
+          "p95_ms": 22.705,
+          "p99_ms": 24.019,
+          "mean_ms": 15.547,
+          "max_ms": 27.351,
+          "main_update_ms": 12.714,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 136.98,
+          "car_distance": 14082.3,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2058
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 885
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 515
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 515
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 959
+            }
+          }
+        },
+        "cab": {
+          "frames": 503,
+          "p50_ms": 15.225,
+          "p95_ms": 21.534,
+          "p99_ms": 22.832,
+          "mean_ms": 15.917,
+          "max_ms": 26.916,
+          "main_update_ms": 12.895,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 136.87,
+          "car_distance": 14050.8,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2010
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 980
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 503
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 868
+            }
+          }
+        },
+        "driver": {
+          "frames": 551,
+          "p50_ms": 14.289,
+          "p95_ms": 19.108,
+          "p99_ms": 20.086,
+          "mean_ms": 14.52,
+          "max_ms": 23.749,
+          "main_update_ms": 11.68,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 136.91,
+          "car_distance": 14065.7,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2202
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1081
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 551
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 953
+            }
+          }
+        }
+      }
+    },
+    {
+      "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D+B2B+B2C",
+      "frame_guard": "off",
+      "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+      "renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+      "viewport": [
+        1280.0,
+        720.0
+      ],
+      "modes": {
+        "map": {
+          "frames": 351,
+          "p50_ms": 22.402,
+          "p95_ms": 26.956,
+          "p99_ms": 28.507,
+          "mean_ms": 22.814,
+          "max_ms": 33.54,
+          "main_update_ms": 18.769,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 89.47,
+          "car_distance": 14049.4,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 1402,
+              "skipped": 0
+            },
+            "crossing": {
+              "drawn": 698,
+              "skipped": 0
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 351,
+              "skipped": 0
+            },
+            "train_indicator": {
+              "drawn": 595,
+              "skipped": 0
+            }
+          }
+        },
+        "near": {
+          "frames": 565,
+          "p50_ms": 14.305,
+          "p95_ms": 19.047,
+          "p99_ms": 20.378,
+          "mean_ms": 14.17,
+          "max_ms": 21.544,
+          "main_update_ms": 11.404,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 134.23,
+          "car_distance": 14076.5,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2258
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1108
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 565
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 565
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 976
+            }
+          }
+        },
+        "cab": {
+          "frames": 495,
+          "p50_ms": 18.065,
+          "p95_ms": 21.408,
+          "p99_ms": 22.434,
+          "mean_ms": 16.165,
+          "max_ms": 24.022,
+          "main_update_ms": 13.181,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 134.12,
+          "car_distance": 14063.0,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 1978
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 902
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 495
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 879
+            }
+          }
+        },
+        "driver": {
+          "frames": 483,
+          "p50_ms": 18.003,
+          "p95_ms": 21.439,
+          "p99_ms": 22.633,
+          "mean_ms": 16.571,
+          "max_ms": 23.513,
+          "main_update_ms": 13.614,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 134.16,
+          "car_distance": 14073.2,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 1930
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 904
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 483
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 854
+            }
+          }
+        }
+      }
+    },
+    {
+      "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D+B2B+B2C",
+      "frame_guard": "off",
+      "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+      "renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+      "viewport": [
+        1280.0,
+        720.0
+      ],
+      "modes": {
+        "map": {
+          "frames": 330,
+          "p50_ms": 23.894,
+          "p95_ms": 27.951,
+          "p99_ms": 30.591,
+          "mean_ms": 24.27,
+          "max_ms": 36.144,
+          "main_update_ms": 19.904,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 89.47,
+          "car_distance": 14086.5,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 1318,
+              "skipped": 0
+            },
+            "crossing": {
+              "drawn": 674,
+              "skipped": 0
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 330,
+              "skipped": 0
+            },
+            "train_indicator": {
+              "drawn": 550,
+              "skipped": 0
+            }
+          }
+        },
+        "near": {
+          "frames": 580,
+          "p50_ms": 13.681,
+          "p95_ms": 18.352,
+          "p99_ms": 19.617,
+          "mean_ms": 13.801,
+          "max_ms": 20.434,
+          "main_update_ms": 11.161,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 134.23,
+          "car_distance": 14078.7,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2318
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1082
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 580
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 580
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 1033
+            }
+          }
+        },
+        "cab": {
+          "frames": 566,
+          "p50_ms": 14.53,
+          "p95_ms": 16.434,
+          "p99_ms": 17.208,
+          "mean_ms": 14.155,
+          "max_ms": 19.279,
+          "main_update_ms": 11.285,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 134.12,
+          "car_distance": 14043.3,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2262
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 1122
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 566
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 959
+            }
+          }
+        },
+        "driver": {
+          "frames": 485,
+          "p50_ms": 15.898,
+          "p95_ms": 22.419,
+          "p99_ms": 24.172,
+          "mean_ms": 16.497,
+          "max_ms": 28.886,
+          "main_update_ms": 13.454,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 134.16,
+          "car_distance": 14085.5,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 1938
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 924
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 485
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 834
+            }
+          }
+        }
+      }
+    },
+    {
+      "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D+B2B",
+      "frame_guard": "off",
+      "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+      "renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+      "viewport": [
+        1280.0,
+        720.0
+      ],
+      "modes": {
+        "map": {
+          "frames": 307,
+          "p50_ms": 26.307,
+          "p95_ms": 31.945,
+          "p99_ms": 33.604,
+          "mean_ms": 26.082,
+          "max_ms": 38.613,
+          "main_update_ms": 21.219,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 89.47,
+          "car_distance": 14052.3,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 1226,
+              "skipped": 0
+            },
+            "crossing": {
+              "drawn": 592,
+              "skipped": 0
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 307,
+              "skipped": 0
+            },
+            "train_indicator": {
+              "drawn": 531,
+              "skipped": 0
+            }
+          }
+        },
+        "near": {
+          "frames": 406,
+          "p50_ms": 19.617,
+          "p95_ms": 24.812,
+          "p99_ms": 28.025,
+          "mean_ms": 19.724,
+          "max_ms": 32.031,
+          "main_update_ms": 16.334,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 134.95,
+          "car_distance": 14102.4,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 1622
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 834
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 406
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 406
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 668
+            }
+          }
+        },
+        "cab": {
+          "frames": 464,
+          "p50_ms": 12.38,
+          "p95_ms": 29.902,
+          "p99_ms": 35.097,
+          "mean_ms": 17.244,
+          "max_ms": 38.89,
+          "main_update_ms": 13.902,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 134.84,
+          "car_distance": 14093.4,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 1854
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 782
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 464
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 884
+            }
+          }
+        },
+        "driver": {
+          "frames": 528,
+          "p50_ms": 14.855,
+          "p95_ms": 21.559,
+          "p99_ms": 23.42,
+          "mean_ms": 15.155,
+          "max_ms": 26.179,
+          "main_update_ms": 12.289,
+          "viewport_3d": [
+            1280,
+            720
+          ],
+          "video_memory_mb": 134.87,
+          "car_distance": 14062.2,
+          "train_distance": 1934.7,
+          "draw_counters": {
+            "boat": {
+              "drawn": 0,
+              "skipped": 2110
+            },
+            "crossing": {
+              "drawn": 0,
+              "skipped": 953
+            },
+            "landscape": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "landscape_prepare": {
+              "drawn": 0,
+              "skipped": 0
+            },
+            "playground": {
+              "drawn": 0,
+              "skipped": 528
+            },
+            "train_indicator": {
+              "drawn": 0,
+              "skipped": 950
+            }
+          }
+        }
+      }
+    }
+  ],
+  "visual_checks": [
+    "VIS_LANDSCAPE {\"a_vs_b_changed\":0,\"a_vs_b_max\":0,\"ref_vs_b_changed\":0,\"ref_vs_b_max\":0,\"scene\":\"load\"}",
+    "VIS_LANDSCAPE {\"a_vs_b_changed\":3480,\"a_vs_b_max\":204,\"ref_vs_b_changed\":0,\"ref_vs_b_max\":0,\"scene\":\"season_winter\"}",
+    "VIS_LANDSCAPE {\"a_vs_b_changed\":0,\"a_vs_b_max\":0,\"ref_vs_b_changed\":0,\"ref_vs_b_max\":0,\"scene\":\"build\"}",
+    "VIS_LANDSCAPE {\"a_vs_b_changed\":0,\"a_vs_b_max\":0,\"ref_vs_b_changed\":0,\"ref_vs_b_max\":0,\"scene\":\"undo_redo\"}",
+    "VIS_VEHICLES {\"a_vs_b_changed\":0,\"a_vs_b_max\":0,\"ref_vs_b_changed\":11461,\"ref_vs_b_max\":204,\"scene\":\"vehicles_day\"}",
+    "VIS_VEHICLES {\"a_vs_b_changed\":2819,\"a_vs_b_max\":103,\"ref_vs_b_changed\":12777,\"ref_vs_b_max\":135,\"scene\":\"vehicles_evening\"}"
+  ]
+}
