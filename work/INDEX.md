@@ -15,7 +15,7 @@ Soubory, které se čtou při práci a udržují se.
 - `maintenance-iv.md`: výsledky Maintenance IV (stabilita testů, determinismus a doprava v simulacích, CI cache + `upload-worker`, archivace sond, odstranění HLOD v1, PC A/B výkon a matice měření na zařízeních)
 - `maintenance-v.md`: závěrečné vyhodnocení celého údržbového okénka I–V (metriky před/po, tokeny T1–T2, CI cache, ABBA PC výkon, otevřený mobilní dluh a dlouhodobý režim)
 - `maintenance-vi.md`: Maintenance VI-A, audit zbytečné 2D/3D práce (architektura, měření PC a A7, prioritizace); podklady `maintenance-vi-a-2d-audit.md`, `maintenance-vi-a-3d-audit.md`, `maintenance-vi-a-measurement.md`
-- `maintenance-vi-b1-benchmarks.md`: VI-B1 fáze 1, fixtury S1–S4 a ověření aktivity; `maintenance-vi-b1-results.md`: VI-B1 fáze 2, A/B měření B1A–B1D na PC a A7, diagnostika a meze
+- `maintenance-vi-b1-benchmarks.md`: VI-B1 fáze 1, fixtury S1–S4 a ověření aktivity; `maintenance-vi-b1-results.md`: VI-B1 fáze 2, A/B měření B1A–B1D na PC a A7, diagnostika a meze; `maintenance-vi-b1-final-a7.md`: protokol finálního A7 ABBA s vypnutou pojistkou a pamětí
 - `world-state.md`: čtecí API a vlastnictví stavu světa
 - `release-actions.md`: vydávání z GitHub Actions
 - `crash-reporting.md`: hlášení chyb přes Sentry
