@@ -72,7 +72,7 @@ if ($Test -and $WorldFile) { throw 'Regresní test používá vlastní demo; -Wo
 # These run before the project import so an invalid invocation fails fast instead
 # of spending a minute importing a scene that would ignore the flags anyway.
 if ($CpuCost -and -not $Benchmark) { throw '-CpuCost je součástí benchmarku; přidejte -Benchmark (jinak ho scéna ignoruje).' }
-if ($PeopleViews.Count -and -not ($PeopleOnly -or $Gameplay)) { throw '-PeopleViews vybírá pohledy z -PeopleOnly nebo -Gameplay; přidejte jeden z nich.' }
+if ($PeopleViews.Count -and -not ($PeopleOnly -or $Gameplay -or $Scenario)) { throw '-PeopleViews vybírá pohledy z -PeopleOnly, -Gameplay nebo -Scenario; přidejte jeden z nich.' }
 if ($PeopleOnly -and -not $Benchmark) { throw '-PeopleOnly je součástí benchmarku; přidejte -Benchmark.' }
 if ($Gameplay -and -not $Benchmark) { throw '-Gameplay je součástí benchmarku; přidejte -Benchmark.' }
 if ($PeopleOnly -and ($Gameplay -or $GameplayGarden -or $GameplayPlayground -or $GameplayBoatStreams)) { throw 'Vyberte pouze jeden profil.' }

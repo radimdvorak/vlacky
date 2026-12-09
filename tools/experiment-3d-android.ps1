@@ -49,29 +49,29 @@ if ($Scenario -and $PSBoundParameters.ContainsKey('Profile')) { throw 'Scénář
 if ($Scenario -and ($Play -or $PlayOnly -or $FixedStep -or $LongRun)) { throw 'Scénář se kombinuje jen s -Fixture regular nebo stress.' }
 if ($Scenario -and $PeopleOnly) { throw 'Scénář se nekombinuje s -PeopleOnly.' }
 if ($Scenario -and $Fixture -eq 'demo') { throw 'Scénáře vyžadují -Fixture regular nebo stress.' }
-if ($Scenario) { $Profile = @('gameplay_' + $Scenario.ToLowerInvariant()) }
+if ($Scenario) { $RequestProfiles = @('gameplay_' + $Scenario.ToLowerInvariant()) } else { $RequestProfiles = @($Profile) }
 # The pattern ignores case; the request and the variant check use upper case.
 if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
 if (-not $KeepInstalled) { throw '3D tablet measurements require -KeepInstalled (Family Link policy).' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople is an alias of variant C; do not combine it with variant D.' }
-if ($PeopleViews.Count -and -not ($PeopleOnly -or (@($Profile | Where-Object { $_.StartsWith('gameplay') }).Count -gt 0))) { throw '-PeopleViews selects views of -PeopleOnly or gameplay; add -PeopleOnly or -Profile gameplay.' }
+if ($PeopleViews.Count -and -not ($PeopleOnly -or (@($RequestProfiles | Where-Object { $_.StartsWith('gameplay') }).Count -gt 0))) { throw '-PeopleViews selects views of -PeopleOnly or gameplay; add -PeopleOnly or -Profile gameplay.' }
 if ($ReuseInstalled -and -not $Apk) { throw '-ReuseInstalled requires the exact previously installed -Apk.' }
 if ($LongRun -and $FixedStep) { throw "Choose real-time long run or fixed-step diagnostics." }
-if (($FixedStep -or $LongRun) -and @($Profile | Where-Object { $_ -ne 'tablet' }).Count -gt 0) { throw '-FixedStep and -LongRun apply only to -Profile tablet.' }
-if (@($Profile | Where-Object { $_.StartsWith('gameplay') }).Count -gt 0 -and $Fixture -eq 'demo') { throw 'Gameplay requires -Fixture regular or stress.' }
+if (($FixedStep -or $LongRun) -and @($RequestProfiles | Where-Object { $_ -ne 'tablet' }).Count -gt 0) { throw '-FixedStep and -LongRun apply only to -Profile tablet.' }
+if (@($RequestProfiles | Where-Object { $_.StartsWith('gameplay') }).Count -gt 0 -and $Fixture -eq 'demo') { throw 'Gameplay requires -Fixture regular or stress.' }
 # One shared list for the profiles that read the supplied world; surface_flicker
 # also accepts a world but runs without one as well.
 $worldRequired = @('grove_diag','forest_hlod','forest_hlod_play','forest_hlod_play_b','forest_hlod_zoom','forest_hlod_prepare','painted_prepare','large_world','large_world_hlod','large_world_plain','close_tune','hitch_world','hitch_world_b','hitch_world_short')
 if ($WorldFile) {
-    if ($Play -or $PlayOnly -or $FixedStep -or $LongRun -or @($Profile | Where-Object { $_ -notin $worldRequired -and $_ -ne 'surface_flicker' }).Count) {
+    if ($Play -or $PlayOnly -or $FixedStep -or $LongRun -or @($RequestProfiles | Where-Object { $_ -notin $worldRequired -and $_ -ne 'surface_flicker' }).Count) {
         throw '-WorldFile is supported only by the world-landscape profiles (large_world*, close_tune, grove_diag, forest_hlod*, hitch_world*) and surface_flicker, in real time.'
     }
     $WorldFile = (Resolve-Path -LiteralPath $WorldFile -ErrorAction Stop).Path
-} elseif (@($Profile | Where-Object { $_ -in $worldRequired }).Count) {
+} elseif (@($RequestProfiles | Where-Object { $_ -in $worldRequired }).Count) {
     throw 'This profile requires -WorldFile.'
 }
-if ($PlayOnly) { $Profile = @(); $Play = $true }
+if ($PlayOnly) { $RequestProfiles = @(); $Play = $true }
 $tools = Resolve-AndroidTools $Godot '' ''
 $target = @(Get-AdbTarget $tools.Adb $Device)
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-tablet-3d-' + [guid]::NewGuid().ToString('N'))
@@ -209,7 +209,7 @@ try {
         $remoteHash = ((Adb @('shell','sha256sum',$externalWorld)) -split '\s+')[0]
         if ($remoteHash -ine (Get-FileHash -LiteralPath $WorldFile).Hash) { throw 'Saved world transfer digest mismatch.' }
     }
-    foreach ($setting in $Profile) {
+    foreach ($setting in $RequestProfiles) {
         # The app reads a small request file at launch and runs the action itself,
         # so no tap is needed and profiles below the short landscape screen work.
         $key = if ($FixedStep) { "${setting}_fixed" } elseif ($LongRun) { "${setting}_long" } else { $setting }

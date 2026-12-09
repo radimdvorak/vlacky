@@ -708,6 +708,10 @@ func _run_inner() -> Dictionary:
 		if scenario == "S4":
 			# The combined live world runs at evening, so the lamps really light.
 			for entry in cases: entry[4]["evening"] = true
+		if not people_views.is_empty():
+			# A reduced set for slower devices; without the option every scenario
+			# view runs as before.
+			cases = cases.filter(func(entry): return entry[0] in people_views)
 	if hitch_cases:
 		cases = []
 		for variant in ["baseline_1", "opaque_glass", "frozen_lod", "baseline_2"]:
