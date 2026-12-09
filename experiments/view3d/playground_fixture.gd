@@ -2,13 +2,22 @@ extends RefCounted
 ## The same meadow extent in all variants, outside existing traffic corridors.
 const Main := preload("res://scripts/main.gd")
 const FOCUS := Vector2(3200, 850)
+## The sites of the plot comparison, also used by the VI-B1 scenarios.
+const SITES := [Vector2(2950, 450), Vector2(3450, 450), Vector2(2950, 850), Vector2(3450, 850), Vector2(2950, 1250), Vector2(3450, 1250)]
+
 
 static func populate(world, count: int) -> void:
+	populate_at(world, SITES.slice(0, count))
+
+
+## Places playgrounds at explicit sites. Every one gets a child on the swing, the
+## slide and the tower, and the swing is already pushed so it swings on its own.
+static func populate_at(world, positions: Array) -> void:
 	world._landscape.cells[Vector2i(82, 34)] = "meadow"
-	for i in count:
+	for i in positions.size():
 		var park := Main.Playground.new()
 		park.world = world
-		park.position = Vector2(2950 + (i % 2) * 500, 450 + floori(i / 2.0) * 400)
+		park.position = positions[i]
 		world.add_child(park)
 		world._features.append(park)
 		assert(park.can_place(), "Benchmark playground must have a clear footprint")

@@ -349,6 +349,16 @@ func _ready() -> void:
 	column.move_child(lamp_button, 2)
 	buttons["lamps"] = lamp_button
 	lamp_button.pressed.connect(start.bind("lamps"))
+	# VI-B1 live scenarios: the full gameplay view set over one deterministically
+	# prepared world (playgrounds, sailing boats, or the combined live world).
+	for entry in [["gameplay_s1", "Scénář S1: jedno hřiště"], ["gameplay_s2", "Scénář S2: šest hřišť"], ["gameplay_s3", "Scénář S3: čtyři loďky"], ["gameplay_s4", "Scénář S4: živý svět"]]:
+		var scenario_button := Button.new()
+		scenario_button.text = entry[1]
+		scenario_button.custom_minimum_size = Vector2(390, 40)
+		column.add_child(scenario_button)
+		column.move_child(scenario_button, 2)
+		buttons[entry[0]] = scenario_button
+		scenario_button.pressed.connect(start.bind(entry[0]))
 	# Keep the far-forest profiles near the top so the manual menu starts with the
 	# diagnostics most often used; the benchmark itself no longer taps buttons.
 	for name in ["close_tune", "large_world_hlod", "large_world", "forest_hlod", "forest_hlod_play", "forest_hlod_play_b", "forest_hlod_zoom", "forest_hlod_prepare", "cpu_cost"]:
@@ -588,6 +598,10 @@ func start(action: String) -> void:
 		comparison.people_views = request_people_views
 		comparison.render_scale = request_render_scale
 		comparison.measure_seconds = 30.0 if action == "gameplay_hitch" else 18.0
+		var scenario_actions := {"gameplay_s1": "S1", "gameplay_s2": "S2", "gameplay_s3": "S3", "gameplay_s4": "S4"}
+		if scenario_actions.has(action):
+			comparison.scenario = scenario_actions[action]
+			comparison.measure_seconds = 8.0
 		if action in ["gameplay_playground","gameplay_garden","gameplay_forest","gameplay_boats"]: comparison.measure_seconds = 12.0
 		if action == "gameplay_smoke": comparison.measure_seconds = 10.0
 		if action.begins_with("gameplay_boat") or action == "gameplay_piers":

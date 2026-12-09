@@ -182,6 +182,10 @@ var fixed_render_factor := 0.0
 ## the refresh rate. The game's own play keeps the display's pace.
 var uncapped_frames := false
 var post3d_diag := false
+## VI-B1 live scenarios (S1 one playground, S2 six playgrounds, S3 four sailing
+## boats, S4 playground + gardens + boats + lamps + crossings + waiting train).
+## The empty string keeps every existing profile exactly as it was.
+var scenario := ""
 
 
 ## The renderer this run really used, with its API. A comparison must never
@@ -307,6 +311,7 @@ func _run_inner() -> Dictionary:
 	var christmas_cases := profile_label == "gameplay_christmas"
 	var smoke_cases := profile_label == "gameplay_smoke"
 	var plot_cases := playground_cases or garden_cases or forest_cases
+	var scenario_cases := scenario != ""
 	var far_cases := forest_hlod_cases or forest_hlod_play_cases or forest_hlod_zoom_cases
 	if DisplayServer.get_name() == "headless":
 		push_error("Real rendering is required for the 3D comparison.")
@@ -355,6 +360,7 @@ func _run_inner() -> Dictionary:
 	fixture_stats["shadow_compatibility"] = pilot.view.shadow_compatibility
 	fixture_stats["static_nodes"] = pilot.view.static_root.get_child_count()
 	if not gameplay_stats.is_empty(): fixture_stats["gameplay"] = gameplay_stats
+	if scenario_cases: fixture_stats["scenario"] = scenario
 	if not Store.validate(snapshot):
 		push_error("Benchmark fixture is not a valid shared JSON world")
 		await dispose(pilot)
@@ -680,6 +686,28 @@ func _run_inner() -> Dictionary:
 			cases.append(["crowd", 1, "train", "", {"guard": true, "crowd": 12, "eye": true, "eye_height": 0.5, "distance": 3.2}])
 			cases.append(["crowd_2d", 0, "train", "", {"guard": true, "crowd": 12, "zoom": 1.6}])
 			if not people_views.is_empty(): cases = cases.filter(func(entry): return entry[0] in people_views)
+	if scenario_cases:
+		# The full stress view set, so every scenario is measured in 2D, in the 3D
+		# overview, the cab, the driver's seat, the crowd and in fog. Two extra
+		# views look straight at the objects of the scenario.
+		cases = [
+			["map", 0, "train", "", {"guard": true}],
+			["parking", 1, "train", "", {"guard": true, "focus": Vector2(350, 438), "distance": 6.0}],
+			["depot", 1, "train", "", {"guard": true, "focus": Vector2(1620, 800), "distance": 7.0}],
+			["near", 1, "train", "", {"guard": true, "focus": Vector2(1248, 864), "distance": 20.0}],
+			["cab", 2, "train", "", {"guard": true}],
+			["driver", 2, "car", "", {"guard": true}],
+			["crowd", 1, "train", "", {"guard": true, "crowd": 12, "eye": true, "eye_height": 0.5, "distance": 3.2}],
+			["crowd_2d", 0, "train", "", {"guard": true, "crowd": 12, "zoom": 1.6}],
+			["driver_fog", 2, "car", "", {"guard": true, "weather": "fog", "seconds": measure_seconds * 2.5}],
+		]
+		if scenario in ["S1", "S2", "S4"]:
+			cases.append(["plots_overview", 1, "train", "", {"guard": true, "focus": Vector2(3200, 850), "distance": 22.0}])
+		if scenario in ["S3", "S4"]:
+			cases.append(["boats_overview", 1, "train", "", {"guard": true, "focus": Vector2(1130, 800), "distance": 14.0}])
+		if scenario == "S4":
+			# The combined live world runs at evening, so the lamps really light.
+			for entry in cases: entry[4]["evening"] = true
 	if hitch_cases:
 		cases = []
 		for variant in ["baseline_1", "opaque_glass", "frozen_lod", "baseline_2"]:
@@ -777,6 +805,16 @@ func _run_inner() -> Dictionary:
 			elif garden_cases: preload("res://experiments/view3d/garden_fixture.gd").populate(world,config.plot_count)
 			else: preload("res://experiments/view3d/playground_fixture.gd").populate(world,config.plot_count)
 			await experiment.view.rebuild(world.world_state)
+		var scenario_stats := {}
+		var activity = null
+		if scenario_cases:
+			# The live objects of the scenario come after every case has restored
+			# the same snapshot, so each view sees exactly the same world.
+			scenario_stats = preload("res://experiments/view3d/scenario_fixture.gd").populate(world, scenario)
+			await experiment.view.rebuild(world.world_state)
+			activity = preload("res://experiments/view3d/scenario_activity.gd").new()
+			activity.scenario = scenario
+			activity.attach(world, experiment.view)
 		var case_seconds: float = config.get("seconds", measure_seconds)
 		# The frame-time guard would change what is measured, so only its own cases use it.
 		experiment.controller.frame_guard_enabled = config.get("guard", false)
@@ -1172,7 +1210,9 @@ func _run_inner() -> Dictionary:
 				lod_frozen = true
 			if fog_guard_cases and measuring and config.clear_after > 0 and (Time.get_ticks_usec() - measured_from) / 1000000.0 >= config.clear_after and world.world_state.weather != "clear":
 				world._set_weather("clear")
-			if clock == "fixed" and measuring and measured_from == 0: measured_from = previous
+			if clock == "fixed" and measuring and measured_from == 0:
+				measured_from = previous
+				if activity != null: activity.begin()
 			if hitch_world_cases and measuring and measured_from > 0 and case[1] == 1:
 				if HitchRecorder.drive(experiment, config.scenario, drive_params, (Time.get_ticks_usec() - measured_from) / 1000000.0):
 					experiment.controller.note_motion()
@@ -1226,6 +1266,7 @@ func _run_inner() -> Dictionary:
 					for k in mini(stream_boats_before.size(), world._boats.size()):
 						stream_boat_distances[k] += stream_boats_before[k].distance_to(world._boats[k].position)
 				times.append((now - previous) / 1000.0)
+				if activity != null: activity.tick((now - previous) / 1000000.0)
 				samples.append({"frame": i, "frame_ms": (now - previous) / 1000.0, "main_update_ms": maxf(0, (_pre_draw_usec - sim_started) / 1000.0), "render_phase_ms": maxf(0, (now - _pre_draw_usec) / 1000.0), "before_step_ms": (sim_started - previous) / 1000.0, "train_ms": (train_done - sim_started) / 1000.0, "features_ms": (features_done - train_done) / 1000.0, "traffic_ms": (traffic_done - features_done) / 1000.0, "simulation_ms": (sim_done - sim_started) / 1000.0, "draw_wait_ms": (now - sim_done) / 1000.0, "sync_camera_ms": experiment.controller.last_sync_ms})
 				if live_boat_cases:
 					var sample: Dictionary = samples[-1]
@@ -1298,6 +1339,7 @@ func _run_inner() -> Dictionary:
 					else:
 						measured_from = now
 						lod_changes_start = experiment.view.model_lod.changes
+						if activity != null: activity.begin()
 						if not live_boat_cases and not stream_boat_cases: world.set_simulation_paused(config.get("paused", false))
 						if config.get("probe", false) or recorder != null or people_diagnostic or script_diag:
 							Probe.reset()
@@ -1532,6 +1574,18 @@ func _run_inner() -> Dictionary:
 				push_error("Stream boats did not sail enough in %s: total=%.1f moved=%d stern=%.1f" % [case[0], total_boat_distance, boats_moved, stern_dist])
 				await dispose(experiment)
 				return {}
+		if activity != null:
+			var verdict: Dictionary = activity.finish()
+			result.activity = verdict
+			result.scenario_stats = scenario_stats
+			# One short line for Android logcat; the full record stays in the report.
+			print("BENCH_3D_ACTIVITY ", JSON.stringify({"mode": case[0], "profile": result.profile, "scenario": scenario,
+				"ok": verdict.ok, "problems": verdict.problems, "counters": verdict.counters}))
+			if not verdict.ok:
+				# A scenario that did not live would measure nothing: fail the run.
+				push_error("Scenario %s activity missing in %s: %s" % [scenario, case[0], ", ".join(verdict.problems)])
+				await dispose(experiment)
+				return {}
 		results.append(result)
 		result.weather = world.world_state.weather
 		result.season = world.world_state.season
@@ -1592,6 +1646,8 @@ func _run_inner() -> Dictionary:
 		summary.erase("hitch_stats")
 		summary.erase("slowest_frames")
 		summary.erase("draw_census")
+		summary.erase("activity")
+		summary.erase("scenario_stats")
 		summary["worst_frame"] = samples.reduce(func(a, b): return a if a.frame_ms > b.frame_ms else b)
 		var max_sim := 0.0
 		var max_sync := 0.0

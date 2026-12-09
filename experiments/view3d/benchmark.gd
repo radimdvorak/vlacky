@@ -99,6 +99,19 @@ func run() -> void:
 			comparison.profile = ""
 			comparison.profile_label = "gameplay"
 			comparison.game_ui = true
+		if arg.begins_with("--scenario="):
+			var scenario_name: String = arg.trim_prefix("--scenario=").to_upper()
+			if scenario_name not in ["S1", "S2", "S3", "S4"]:
+				push_error("Unknown --scenario; use S1, S2, S3 or S4")
+				comparison.free()
+				quit(1)
+				return
+			requested_profiles.append("gameplay_" + scenario_name.to_lower())
+			comparison.profile = ""
+			comparison.profile_label = "gameplay_" + scenario_name.to_lower()
+			comparison.scenario = scenario_name
+			comparison.game_ui = true
+			comparison.measure_seconds = 8.0
 		if arg == "--gameplay-smoke":
 			requested_profiles.append("gameplay_smoke")
 			comparison.profile = ""

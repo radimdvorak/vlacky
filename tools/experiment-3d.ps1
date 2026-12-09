@@ -39,6 +39,9 @@ param(
     [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d')][string[]]$PeopleViews = @(),
     # Override measured seconds per view (0 = profile default).
     [ValidateRange(0,120)][double]$MeasureSeconds = 0,
+    # VI-B1 live scenarios measured over the full gameplay view set:
+    # S1 one playground, S2 six playgrounds, S3 four sailing boats, S4 combined live world.
+    [ValidateSet('S1','S2','S3','S4')][string]$Scenario = '',
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
     # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, O1+O2.
@@ -73,6 +76,9 @@ if ($PeopleOnly -and -not $Benchmark) { throw '-PeopleOnly je součástí benchm
 if ($Gameplay -and -not $Benchmark) { throw '-Gameplay je součástí benchmarku; přidejte -Benchmark.' }
 if ($PeopleOnly -and ($Gameplay -or $GameplayGarden -or $GameplayPlayground -or $GameplayBoatStreams)) { throw 'Vyberte pouze jeden profil.' }
 if (@($Gameplay,$GameplayGarden,$GameplayPlayground,$GameplayBoatStreams | Where-Object { $_ }).Count -gt 1) { throw 'Vyberte pouze jeden gameplay profil.' }
+if ($Scenario -and ($Gameplay -or $GameplayGarden -or $GameplayPlayground -or $GameplayBoatStreams -or $PeopleOnly)) { throw 'Scénář se kombinuje jen s -Benchmark a -Fixture, ne s jiným profilem.' }
+if ($Scenario -and -not $Benchmark) { throw '-Scenario je součástí benchmarku; přidejte -Benchmark.' }
+if ($Scenario -and $Fixture -eq 'demo') { throw 'Scénáře vyžadují -Fixture regular nebo stress.' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople je alias varianty C; nekombinujte ho s variantou D.' }
 if ($CpuCost -and $FixedStep) { throw '-CpuCost měří skutečný čas a nelze ho kombinovat s -FixedStep.' }
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-3d-pc-' + [guid]::NewGuid().ToString('N'))
@@ -112,6 +118,7 @@ if ($PerfFixes) { $userArguments += ('"--perf-fixes={0}"' -f $PerfFixes) }
 if ($RenderScale -lt 1.0) { $userArguments += ('"--render-scale={0}"' -f $RenderScale.ToString([Globalization.CultureInfo]::InvariantCulture)) }
 if ($PeopleOnly) { $userArguments += "--people-only" }
 if ($Gameplay) { $userArguments += "--gameplay" }
+if ($Scenario) { $userArguments += ('"--scenario={0}"' -f $Scenario) }
 if ($GameplayGarden) { $userArguments += "--gameplay-garden" }
 if ($GameplayPlayground) { $userArguments += "--gameplay-playground" }
 if ($GameplayBoatStreams) { $userArguments += "--gameplay-boat-streams" }
