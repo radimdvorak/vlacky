@@ -197,4 +197,5 @@ Ověřeno krátkým PC během (`stress`, `near`, 25 s): plné okno P50/P95/P99 1
 - Klasifikace je heuristika podle prahu; H1 vs H4 u snímků s velkou oběma složkami rozhoduje přebytek, ne absolutní hodnota. V bezsondovém režimu H1/H1n neexistují.
 - `traffic_delta_ms` je delta, kterou doprava skutečně dostala (`get_process_delta_time`), v sondovém i bezsondovém běhu; v bezsondovém běhu se z ní jen odvozují podkroky, protože čítač není aktivní. Vzorec sedí 100 % na 261 pomalých snímcích M1 se skutečnou deltou; nejde o přímý čítač.
 - Moto G73 se neměřil; žádná změna `scripts/`, verze ani tagu.
+- Android cesta ověřena 2026-12-10: `tablet`/`regular` doběhl se 7 případy v JSONu a `hitch_gameplay`/`near` 25 s měl v Android `results.json` připojené `steady` (402 snímků, P50/P95/P99 37,51 / 40,86 / 42,57 ms).
 - Menší známé věci: recorder čte interní `Probe._counters`; `TOP_PROBES` a lokální `column` jsou nevyužité; `-FromSeconds` vztahuje procenta k celému oknu, ne k výřezu; Android `-MeasureSeconds` je zatím jen pro `hitch_gameplay`.
