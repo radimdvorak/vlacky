@@ -1,0 +1,5502 @@
+{
+	"base_commit": "300f47d",
+	"date": "2026-12-09",
+	"device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+	"difference_from_reference": "regular and stress stay untouched. Scenarios use the same base world as stress plus: S1 one playground, S2 six playgrounds, S3 four sailing boats in the fixture streams, S4 one playground, two watered gardens, four sailing boats, six lamps at evening, a train waiting at a station with a running departure countdown and a train just before a level crossing.",
+	"driver": "NVIDIA 32.0.16.1714",
+	"method": "Realtime frames of the real game controller and toolbar, production gameplay profile, vsync off (-Uncapped). One clean run per scenario; 8 s per view, driver_fog 20 s. The world is the stress fixture; each view restores the same snapshot and the S1-S4 objects are added with the game tools before the measured window. Activity is verified from state at the window edges plus 10 Hz counters that report their own cost. Full resolution, quality, object counts and simulation speed.",
+	"model": "Inspiron 16 Plus 7630",
+	"os": "Windows",
+	"pc_p95_limit_ms": 33.3,
+	"references": [
+		{
+			"cases": [
+				{
+					"car_distance_world": 13092.8,
+					"draw_calls_mean": 598.5,
+					"frames": 742.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 1.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 6.74,
+					"max_ms": 513.16,
+					"mean_ms": 10.79,
+					"measured_seconds": 8.0,
+					"mode": "map",
+					"p50_ms": 10.34,
+					"p95_ms": 14.94,
+					"p99_ms": 19.4,
+					"primitives_mean": 148421.0,
+					"render_phase_ms": 3.88,
+					"train_distance_world": 2753.5,
+					"video_mb": 83.7,
+					"view_type": "2D"
+				},
+				{
+					"car_distance_world": 13919.1,
+					"draw_calls_mean": 530.7,
+					"frames": 450.0,
+					"hitches": {
+						"over_100": 0.0,
+						"over_33": 15.0,
+						"over_40": 0.0,
+						"over_50": 0.0
+					},
+					"main_update_ms": 14.7,
+					"max_ms": 39.09,
+					"mean_ms": 17.8,
+					"measured_seconds": 8.01,
+					"mode": "parking",
+					"p50_ms": 18.33,
+					"p95_ms": 31.18,
+					"p99_ms": 36.42,
+					"primitives_mean": 560115.0,
+					"render_phase_ms": 2.89,
+					"train_distance_world": 2753.6,
+					"video_mb": 121.5,
+					"view_type": "3D"
+				},
+				{
+					"car_distance_world": 13889.5,
+					"draw_calls_mean": 705.7,
+					"frames": 598.0,
+					"hitches": {
+						"over_100": 0.0,
+						"over_33": 0.0,
+						"over_40": 0.0,
+						"over_50": 0.0
+					},
+					"main_update_ms": 10.64,
+					"max_ms": 22.03,
+					"mean_ms": 13.38,
+					"measured_seconds": 8.0,
+					"mode": "depot",
+					"p50_ms": 12.62,
+					"p95_ms": 18.36,
+					"p99_ms": 20.0,
+					"primitives_mean": 563879.0,
+					"render_phase_ms": 2.59,
+					"train_distance_world": 2753.6,
+					"video_mb": 127.4,
+					"view_type": "3D"
+				},
+				{
+					"car_distance_world": 13910.3,
+					"draw_calls_mean": 682.6,
+					"frames": 597.0,
+					"hitches": {
+						"over_100": 0.0,
+						"over_33": 0.0,
+						"over_40": 0.0,
+						"over_50": 0.0
+					},
+					"main_update_ms": 10.69,
+					"max_ms": 24.91,
+					"mean_ms": 13.42,
+					"measured_seconds": 8.01,
+					"mode": "near",
+					"p50_ms": 13.1,
+					"p95_ms": 18.57,
+					"p99_ms": 22.06,
+					"primitives_mean": 457003.0,
+					"render_phase_ms": 2.57,
+					"train_distance_world": 2753.6,
+					"video_mb": 127.4,
+					"view_type": "3D"
+				},
+				{
+					"car_distance_world": 12367.5,
+					"draw_calls_mean": 227.7,
+					"frames": 584.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 4.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 9.78,
+					"max_ms": 530.96,
+					"mean_ms": 13.7,
+					"measured_seconds": 8.0,
+					"mode": "cab",
+					"p50_ms": 11.97,
+					"p95_ms": 14.34,
+					"p99_ms": 27.35,
+					"primitives_mean": 267202.0,
+					"render_phase_ms": 3.78,
+					"train_distance_world": 2753.6,
+					"video_mb": 127.5,
+					"view_type": "3D"
+				},
+				{
+					"car_distance_world": 12407.7,
+					"draw_calls_mean": 418.2,
+					"frames": 429.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 3.0,
+						"over_40": 3.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 13.33,
+					"max_ms": 514.49,
+					"mean_ms": 18.67,
+					"measured_seconds": 8.01,
+					"mode": "driver",
+					"p50_ms": 15.44,
+					"p95_ms": 23.48,
+					"p99_ms": 31.69,
+					"primitives_mean": 381809.0,
+					"render_phase_ms": 5.16,
+					"train_distance_world": 2753.6,
+					"video_mb": 127.5,
+					"view_type": "3D"
+				},
+				{
+					"car_distance_world": 33027.7,
+					"draw_calls_mean": 309.3,
+					"frames": 1298.0,
+					"hitches": {
+						"over_100": 3.0,
+						"over_33": 6.0,
+						"over_40": 4.0,
+						"over_50": 3.0
+					},
+					"main_update_ms": 11.52,
+					"max_ms": 547.01,
+					"mean_ms": 15.41,
+					"measured_seconds": 20.0,
+					"mode": "driver_fog",
+					"p50_ms": 12.96,
+					"p95_ms": 20.91,
+					"p99_ms": 29.15,
+					"primitives_mean": 290424.0,
+					"render_phase_ms": 3.72,
+					"train_distance_world": 3023.3,
+					"video_mb": 127.5,
+					"view_type": "3D"
+				},
+				{
+					"car_distance_world": 13221.4,
+					"draw_calls_mean": 423.2,
+					"frames": 414.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 4.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 15.24,
+					"max_ms": 510.03,
+					"mean_ms": 19.6,
+					"measured_seconds": 8.11,
+					"mode": "crowd",
+					"p50_ms": 18.65,
+					"p95_ms": 27.37,
+					"p99_ms": 33.29,
+					"primitives_mean": 428227.0,
+					"render_phase_ms": 4.16,
+					"train_distance_world": 2753.6,
+					"video_mb": 127.7,
+					"view_type": "3D"
+				},
+				{
+					"car_distance_world": 13887.4,
+					"draw_calls_mean": 216.9,
+					"frames": 922.0,
+					"hitches": {
+						"over_100": 0.0,
+						"over_33": 0.0,
+						"over_40": 0.0,
+						"over_50": 0.0
+					},
+					"main_update_ms": 6.59,
+					"max_ms": 31.58,
+					"mean_ms": 8.68,
+					"measured_seconds": 8.0,
+					"mode": "crowd_2d",
+					"p50_ms": 8.45,
+					"p95_ms": 10.88,
+					"p99_ms": 15.7,
+					"primitives_mean": 48136.0,
+					"render_phase_ms": 1.94,
+					"train_distance_world": 2753.6,
+					"video_mb": 100.6,
+					"view_type": "2D"
+				}
+			],
+			"device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+			"driver": "NVIDIA 32.0.16.1714",
+			"fixture": "stress",
+			"fixture_stats": {
+				"gameplay": {
+					"car_passengers": 60.0,
+					"depots": 1.0,
+					"parked_cars": 2.0,
+					"parking_lots": 2.0
+				},
+				"houses": 12.0,
+				"landscape_cells": 744.0,
+				"roads": 4.0,
+				"shadow_compatibility": false,
+				"snapshot_sha256": "25465f4544f732001cb7940416e677f57398c029aefd954845205298cc652179",
+				"static_nodes": 315.0,
+				"trees": 699.0,
+				"world_size": [
+					2496.0,
+					1728.0
+				]
+			},
+			"model": "Inspiron 16 Plus 7630",
+			"os": "Windows",
+			"profile": "gameplay",
+			"renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+			"scenario": "reference_stress_gameplay",
+			"viewport": [
+				1280.0,
+				720.0
+			]
+		},
+		{
+			"cases": [
+				{
+					"car_distance_world": 19269.0,
+					"draw_calls_mean": 118.1,
+					"frames": 1922.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 4.47,
+					"max_ms": 528.2,
+					"mean_ms": 6.24,
+					"measured_seconds": 12.0,
+					"mode": "map_0",
+					"p50_ms": 5.64,
+					"p95_ms": 7.17,
+					"p99_ms": 8.29,
+					"primitives_mean": 13517.0,
+					"render_phase_ms": 1.68,
+					"train_distance_world": 2753.6,
+					"video_mb": 105.6,
+					"view_type": "3D"
+				},
+				{
+					"car_distance_world": 19694.3,
+					"draw_calls_mean": 122.2,
+					"frames": 1535.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 5.85,
+					"max_ms": 519.39,
+					"mean_ms": 7.82,
+					"measured_seconds": 12.0,
+					"mode": "map_1",
+					"p50_ms": 7.14,
+					"p95_ms": 8.48,
+					"p99_ms": 9.41,
+					"primitives_mean": 15128.0,
+					"render_phase_ms": 1.86,
+					"train_distance_world": 2753.6,
+					"video_mb": 105.8,
+					"view_type": "3D"
+				},
+				{
+					"car_distance_world": 19522.3,
+					"draw_calls_mean": 142.3,
+					"frames": 792.0,
+					"hitches": {
+						"over_100": 3.0,
+						"over_33": 3.0,
+						"over_40": 3.0,
+						"over_50": 3.0
+					},
+					"main_update_ms": 12.21,
+					"max_ms": 526.71,
+					"mean_ms": 15.71,
+					"measured_seconds": 12.45,
+					"mode": "map_6",
+					"p50_ms": 13.5,
+					"p95_ms": 17.13,
+					"p99_ms": 29.49,
+					"primitives_mean": 23183.0,
+					"render_phase_ms": 3.37,
+					"train_distance_world": 2753.6,
+					"video_mb": 106.5,
+					"view_type": "3D"
+				},
+				{
+					"car_distance_world": 19739.8,
+					"draw_calls_mean": 487.7,
+					"frames": 1169.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 7.48,
+					"max_ms": 515.96,
+					"mean_ms": 10.27,
+					"measured_seconds": 12.0,
+					"mode": "overview_0",
+					"p50_ms": 9.29,
+					"p95_ms": 10.87,
+					"p99_ms": 11.9,
+					"primitives_mean": 327625.0,
+					"render_phase_ms": 2.67,
+					"train_distance_world": 2753.6,
+					"video_mb": 123.4,
+					"view_type": "3D"
+				},
+				{
+					"car_distance_world": 19703.7,
+					"draw_calls_mean": 512.9,
+					"frames": 1023.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 8.95,
+					"max_ms": 529.11,
+					"mean_ms": 12.0,
+					"measured_seconds": 12.28,
+					"mode": "overview_1",
+					"p50_ms": 11.1,
+					"p95_ms": 12.53,
+					"p99_ms": 15.25,
+					"primitives_mean": 332417.0,
+					"render_phase_ms": 2.91,
+					"train_distance_world": 2753.6,
+					"video_mb": 123.6,
+					"view_type": "3D"
+				},
+				{
+					"car_distance_world": 19612.7,
+					"draw_calls_mean": 623.0,
+					"frames": 574.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 16.97,
+					"max_ms": 524.65,
+					"mean_ms": 20.91,
+					"measured_seconds": 12.0,
+					"mode": "overview_6",
+					"p50_ms": 19.15,
+					"p95_ms": 21.41,
+					"p99_ms": 23.04,
+					"primitives_mean": 357384.0,
+					"render_phase_ms": 3.8,
+					"train_distance_world": 2753.6,
+					"video_mb": 124.1,
+					"view_type": "3D"
+				}
+			],
+			"device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+			"driver": "NVIDIA 32.0.16.1714",
+			"fixture": "stress",
+			"fixture_stats": {
+				"gameplay": {
+					"car_passengers": 60.0,
+					"depots": 1.0,
+					"parked_cars": 2.0,
+					"parking_lots": 2.0
+				},
+				"houses": 12.0,
+				"landscape_cells": 744.0,
+				"roads": 4.0,
+				"shadow_compatibility": false,
+				"snapshot_sha256": "25465f4544f732001cb7940416e677f57398c029aefd954845205298cc652179",
+				"static_nodes": 315.0,
+				"trees": 699.0,
+				"world_size": [
+					2496.0,
+					1728.0
+				]
+			},
+			"model": "Inspiron 16 Plus 7630",
+			"os": "Windows",
+			"profile": "gameplay_playground",
+			"renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+			"scenario": "reference_playground_plot_0_1_6",
+			"viewport": [
+				1280.0,
+				720.0
+			]
+		}
+	],
+	"renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+	"runs": [
+		{
+			"cases": [
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 3.65,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 19.03,
+							"playground_active_samples": 73.0,
+							"sample_ms": 7.044,
+							"samples": 73.0,
+							"slide_progress": 0.98,
+							"swing_motion": 4.92,
+							"waiting_seconds": 5.6,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.65
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								-0.034
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.39,
+								8.39,
+								8.91,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13127.7,
+					"draw_calls_mean": 600.9,
+					"frames": 846.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 1.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 6.25,
+					"max_ms": 505.25,
+					"mean_ms": 9.46,
+					"measured_seconds": 8.0,
+					"mode": "map",
+					"p50_ms": 8.75,
+					"p95_ms": 10.89,
+					"p99_ms": 11.83,
+					"primitives_mean": 149210.0,
+					"render_phase_ms": 3.07,
+					"train_distance_world": 2753.6,
+					"video_mb": 106.3,
+					"view_type": "2D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 3.65,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 19.11,
+							"playground_active_samples": 71.0,
+							"sample_ms": 6.987,
+							"samples": 71.0,
+							"slide_progress": 1.0,
+							"swing_motion": 4.91,
+							"waiting_seconds": 5.6,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.648
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								-0.035
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.39,
+								8.39,
+								8.91,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13131.7,
+					"draw_calls_mean": 537.0,
+					"frames": 679.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 1.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 9.08,
+					"max_ms": 514.17,
+					"mean_ms": 11.8,
+					"measured_seconds": 8.01,
+					"mode": "parking",
+					"p50_ms": 11.26,
+					"p95_ms": 12.47,
+					"p99_ms": 13.96,
+					"primitives_mean": 561944.0,
+					"render_phase_ms": 2.58,
+					"train_distance_world": 2753.6,
+					"video_mb": 123.6,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 3.65,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 19.44,
+							"playground_active_samples": 72.0,
+							"sample_ms": 6.701,
+							"samples": 72.0,
+							"slide_progress": 0.98,
+							"swing_motion": 4.91,
+							"waiting_seconds": 5.58,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.648
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								-0.036
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.38,
+								8.38,
+								8.86,
+								8.38,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13125.5,
+					"draw_calls_mean": 720.1,
+					"frames": 699.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 1.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 8.7,
+					"max_ms": 504.06,
+					"mean_ms": 11.46,
+					"measured_seconds": 8.01,
+					"mode": "depot",
+					"p50_ms": 10.68,
+					"p95_ms": 12.72,
+					"p99_ms": 14.62,
+					"primitives_mean": 570841.0,
+					"render_phase_ms": 2.63,
+					"train_distance_world": 2753.6,
+					"video_mb": 123.6,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 3.65,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 18.81,
+							"playground_active_samples": 76.0,
+							"sample_ms": 7.23,
+							"samples": 76.0,
+							"slide_progress": 0.98,
+							"swing_motion": 4.94,
+							"waiting_seconds": 6.09,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.648
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								-0.041
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.39,
+								8.39,
+								8.53,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13914.2,
+					"draw_calls_mean": 704.2,
+					"frames": 713.0,
+					"hitches": {
+						"over_100": 0.0,
+						"over_33": 0.0,
+						"over_40": 0.0,
+						"over_50": 0.0
+					},
+					"main_update_ms": 9.04,
+					"max_ms": 26.79,
+					"mean_ms": 11.23,
+					"measured_seconds": 8.01,
+					"mode": "near",
+					"p50_ms": 11.37,
+					"p95_ms": 12.49,
+					"p99_ms": 13.03,
+					"primitives_mean": 463174.0,
+					"render_phase_ms": 2.06,
+					"train_distance_world": 2753.6,
+					"video_mb": 123.6,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 3.64,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 20.34,
+							"playground_active_samples": 71.0,
+							"sample_ms": 7.301,
+							"samples": 71.0,
+							"slide_progress": 0.98,
+							"swing_motion": 4.93,
+							"waiting_seconds": 5.69,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.645
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								-0.033
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.39,
+								8.39,
+								9.0,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13084.8,
+					"draw_calls_mean": 254.4,
+					"frames": 640.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 2.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 9.67,
+					"max_ms": 529.39,
+					"mean_ms": 12.51,
+					"measured_seconds": 8.01,
+					"mode": "cab",
+					"p50_ms": 11.72,
+					"p95_ms": 13.21,
+					"p99_ms": 16.78,
+					"primitives_mean": 284165.0,
+					"render_phase_ms": 2.7,
+					"train_distance_world": 2753.6,
+					"video_mb": 123.7,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 3.64,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 20.36,
+							"playground_active_samples": 71.0,
+							"sample_ms": 7.326,
+							"samples": 71.0,
+							"slide_progress": 1.0,
+							"swing_motion": 4.91,
+							"waiting_seconds": 5.57,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.644
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								-0.032
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.39,
+								8.39,
+								8.94,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13090.1,
+					"draw_calls_mean": 434.9,
+					"frames": 623.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 1.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 9.77,
+					"max_ms": 523.89,
+					"mean_ms": 12.85,
+					"measured_seconds": 8.0,
+					"mode": "driver",
+					"p50_ms": 12.11,
+					"p95_ms": 13.46,
+					"p99_ms": 16.57,
+					"primitives_mean": 387422.0,
+					"render_phase_ms": 2.93,
+					"train_distance_world": 2753.5,
+					"video_mb": 123.7,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [
+								0.0
+							],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 3.64,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 20.89,
+							"playground_active_samples": 72.0,
+							"sample_ms": 8.776,
+							"samples": 72.0,
+							"slide_progress": 0.98,
+							"swing_motion": 4.93,
+							"waiting_seconds": 5.75,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 1.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.643
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								-0.033
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.39,
+								8.39,
+								8.99,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 1.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13102.3,
+					"draw_calls_mean": 442.7,
+					"frames": 554.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 1.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 11.12,
+					"max_ms": 515.43,
+					"mean_ms": 14.44,
+					"measured_seconds": 8.0,
+					"mode": "crowd",
+					"p50_ms": 13.63,
+					"p95_ms": 15.93,
+					"p99_ms": 17.55,
+					"primitives_mean": 429084.0,
+					"render_phase_ms": 3.17,
+					"train_distance_world": 2753.6,
+					"video_mb": 123.9,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [
+								0.0
+							],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 3.65,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 19.46,
+							"playground_active_samples": 72.0,
+							"sample_ms": 9.173,
+							"samples": 72.0,
+							"slide_progress": 0.99,
+							"swing_motion": 4.93,
+							"waiting_seconds": 5.56,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 1.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.649
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								-0.033
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.39,
+								8.39,
+								8.94,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 1.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13108.2,
+					"draw_calls_mean": 217.7,
+					"frames": 792.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 1.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 7.55,
+					"max_ms": 514.79,
+					"mean_ms": 10.1,
+					"measured_seconds": 8.0,
+					"mode": "crowd_2d",
+					"p50_ms": 9.4,
+					"p95_ms": 11.23,
+					"p99_ms": 13.45,
+					"primitives_mean": 48154.0,
+					"render_phase_ms": 2.4,
+					"train_distance_world": 2753.6,
+					"video_mb": 113.0,
+					"view_type": "2D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 3.64,
+							"crossing_changes": 22.0,
+							"crossing_closed_seconds": 21.89,
+							"playground_active_samples": 111.0,
+							"sample_ms": 21.372,
+							"samples": 183.0,
+							"slide_progress": 0.97,
+							"swing_motion": 5.02,
+							"waiting_seconds": 39.71,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.644
+							],
+							"crossings": 12.0,
+							"crossings_closed": 2.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 34580.2,
+					"draw_calls_mean": 300.2,
+					"frames": 1580.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 2.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 10.09,
+					"max_ms": 513.23,
+					"mean_ms": 12.66,
+					"measured_seconds": 20.01,
+					"mode": "driver_fog",
+					"p50_ms": 11.77,
+					"p95_ms": 18.11,
+					"p99_ms": 19.6,
+					"primitives_mean": 280024.0,
+					"render_phase_ms": 2.43,
+					"train_distance_world": 3443.2,
+					"video_mb": 123.7,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 3.64,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 20.83,
+							"playground_active_samples": 66.0,
+							"sample_ms": 7.983,
+							"samples": 66.0,
+							"slide_progress": 0.98,
+							"swing_motion": 4.85,
+							"waiting_seconds": 5.14,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.643
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.015
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.4,
+								8.4,
+								9.37,
+								8.4,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 12355.2,
+					"draw_calls_mean": 512.2,
+					"frames": 528.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 10.94,
+					"max_ms": 534.05,
+					"mean_ms": 15.15,
+					"measured_seconds": 8.0,
+					"mode": "plots_overview",
+					"p50_ms": 13.42,
+					"p95_ms": 14.73,
+					"p99_ms": 17.76,
+					"primitives_mean": 331711.0,
+					"render_phase_ms": 4.05,
+					"train_distance_world": 2753.5,
+					"video_mb": 123.5,
+					"view_type": "3D"
+				}
+			],
+			"device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+			"driver": "NVIDIA 32.0.16.1714",
+			"fixture": "stress",
+			"fixture_stats": {
+				"gameplay": {
+					"car_passengers": 60.0,
+					"depots": 1.0,
+					"parked_cars": 2.0,
+					"parking_lots": 2.0
+				},
+				"houses": 12.0,
+				"landscape_cells": 744.0,
+				"roads": 4.0,
+				"scenario": "S1",
+				"shadow_compatibility": false,
+				"snapshot_sha256": "25465f4544f732001cb7940416e677f57398c029aefd954845205298cc652179",
+				"static_nodes": 315.0,
+				"trees": 699.0,
+				"world_size": [
+					2496.0,
+					1728.0
+				]
+			},
+			"model": "Inspiron 16 Plus 7630",
+			"os": "Windows",
+			"profile": "gameplay_s1",
+			"renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+			"scenario": "S1",
+			"viewport": [
+				1280.0,
+				720.0
+			]
+		},
+		{
+			"cases": [
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 21.81,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 21.84,
+							"playground_active_samples": 65.0,
+							"sample_ms": 10.182,
+							"samples": 65.0,
+							"slide_progress": 0.98,
+							"swing_motion": 29.15,
+							"waiting_seconds": 5.19,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.635,
+								3.635,
+								3.635,
+								3.635,
+								3.635,
+								3.635
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.021,
+								0.021,
+								0.021,
+								0.021,
+								0.021,
+								0.021
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.36,
+								8.36,
+								9.39,
+								8.36,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 12273.4,
+					"draw_calls_mean": 602.0,
+					"frames": 358.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 4.0,
+						"over_40": 3.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 16.33,
+					"max_ms": 537.72,
+					"mean_ms": 22.38,
+					"measured_seconds": 8.01,
+					"mode": "map",
+					"p50_ms": 19.96,
+					"p95_ms": 22.9,
+					"p99_ms": 39.65,
+					"primitives_mean": 150590.0,
+					"render_phase_ms": 5.85,
+					"train_distance_world": 2753.5,
+					"video_mb": 100.8,
+					"view_type": "2D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 21.81,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 22.33,
+							"playground_active_samples": 64.0,
+							"sample_ms": 9.498,
+							"samples": 64.0,
+							"slide_progress": 0.97,
+							"swing_motion": 29.17,
+							"waiting_seconds": 5.31,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.634,
+								3.634,
+								3.634,
+								3.634,
+								3.634,
+								3.634
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.017,
+								0.017,
+								0.017,
+								0.017,
+								0.017,
+								0.017
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.36,
+								8.36,
+								9.35,
+								8.36,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 12357.8,
+					"draw_calls_mean": 568.9,
+					"frames": 322.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 4.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 19.47,
+					"max_ms": 529.45,
+					"mean_ms": 24.88,
+					"measured_seconds": 8.01,
+					"mode": "parking",
+					"p50_ms": 21.57,
+					"p95_ms": 24.75,
+					"p99_ms": 36.06,
+					"primitives_mean": 570201.0,
+					"render_phase_ms": 5.23,
+					"train_distance_world": 2753.6,
+					"video_mb": 124.1,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 21.8,
+							"crossing_changes": 19.0,
+							"crossing_closed_seconds": 21.94,
+							"playground_active_samples": 58.0,
+							"sample_ms": 9.121,
+							"samples": 58.0,
+							"slide_progress": 1.0,
+							"swing_motion": 28.44,
+							"waiting_seconds": 2.75,
+							"waiting_segments": 3.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.634,
+								3.634,
+								3.634,
+								3.634,
+								3.634,
+								3.634
+							],
+							"crossings": 12.0,
+							"crossings_closed": 1.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.147,
+								0.147,
+								0.147,
+								0.147,
+								0.147,
+								0.147
+							],
+							"trains": 5.0,
+							"trains_waiting": 3.0,
+							"wait_remaining": [
+								8.94,
+								8.94,
+								-1.0,
+								8.94,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 10750.7,
+					"draw_calls_mean": 781.8,
+					"frames": 275.0,
+					"hitches": {
+						"over_100": 4.0,
+						"over_33": 5.0,
+						"over_40": 4.0,
+						"over_50": 4.0
+					},
+					"main_update_ms": 19.36,
+					"max_ms": 545.38,
+					"mean_ms": 29.11,
+					"measured_seconds": 8.0,
+					"mode": "depot",
+					"p50_ms": 21.49,
+					"p95_ms": 26.6,
+					"p99_ms": 515.53,
+					"primitives_mean": 585057.0,
+					"render_phase_ms": 9.56,
+					"train_distance_world": 2750.3,
+					"video_mb": 124.0,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 21.8,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 20.6,
+							"playground_active_samples": 64.0,
+							"sample_ms": 9.771,
+							"samples": 64.0,
+							"slide_progress": 1.0,
+							"swing_motion": 29.23,
+							"waiting_seconds": 5.51,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.633,
+								3.633,
+								3.633,
+								3.633,
+								3.633,
+								3.633
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.009,
+								0.009,
+								0.009,
+								0.009,
+								0.009,
+								0.009
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.36,
+								8.36,
+								9.3,
+								8.36,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 12444.7,
+					"draw_calls_mean": 771.0,
+					"frames": 304.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 20.48,
+					"max_ms": 502.9,
+					"mean_ms": 26.34,
+					"measured_seconds": 8.01,
+					"mode": "near",
+					"p50_ms": 23.44,
+					"p95_ms": 27.04,
+					"p99_ms": 32.2,
+					"primitives_mean": 482000.0,
+					"render_phase_ms": 5.66,
+					"train_distance_world": 2753.4,
+					"video_mb": 124.1,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 21.83,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 18.19,
+							"playground_active_samples": 73.0,
+							"sample_ms": 10.475,
+							"samples": 73.0,
+							"slide_progress": 0.97,
+							"swing_motion": 29.63,
+							"waiting_seconds": 6.08,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.639,
+								3.639,
+								3.639,
+								3.639,
+								3.639,
+								3.639
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								-0.041,
+								-0.041,
+								-0.041,
+								-0.041,
+								-0.041,
+								-0.041
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.38,
+								8.38,
+								8.54,
+								8.38,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13888.9,
+					"draw_calls_mean": 313.8,
+					"frames": 363.0,
+					"hitches": {
+						"over_100": 0.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 19.65,
+					"max_ms": 50.38,
+					"mean_ms": 22.05,
+					"measured_seconds": 8.01,
+					"mode": "cab",
+					"p50_ms": 21.82,
+					"p95_ms": 25.02,
+					"p99_ms": 30.2,
+					"primitives_mean": 302489.0,
+					"render_phase_ms": 2.22,
+					"train_distance_world": 2753.6,
+					"video_mb": 124.2,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 21.82,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 20.54,
+							"playground_active_samples": 65.0,
+							"sample_ms": 9.196,
+							"samples": 65.0,
+							"slide_progress": 1.0,
+							"swing_motion": 29.3,
+							"waiting_seconds": 5.48,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.637,
+								3.637,
+								3.637,
+								3.637,
+								3.637,
+								3.637
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.008,
+								0.008,
+								0.008,
+								0.008,
+								0.008,
+								0.008
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.38,
+								8.38,
+								9.25,
+								8.38,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 12418.0,
+					"draw_calls_mean": 510.4,
+					"frames": 337.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 18.39,
+					"max_ms": 509.77,
+					"mean_ms": 23.76,
+					"measured_seconds": 8.01,
+					"mode": "driver",
+					"p50_ms": 20.99,
+					"p95_ms": 23.45,
+					"p99_ms": 26.38,
+					"primitives_mean": 407496.0,
+					"render_phase_ms": 5.19,
+					"train_distance_world": 2753.6,
+					"video_mb": 124.2,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [
+								0.0
+							],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 21.85,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 19.82,
+							"playground_active_samples": 69.0,
+							"sample_ms": 9.805,
+							"samples": 69.0,
+							"slide_progress": 0.98,
+							"swing_motion": 29.58,
+							"waiting_seconds": 5.61,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 1.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.641,
+								3.641,
+								3.641,
+								3.641,
+								3.641,
+								3.641
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								-0.034,
+								-0.034,
+								-0.034,
+								-0.034,
+								-0.034,
+								-0.034
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.37,
+								8.37,
+								8.88,
+								8.37,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 1.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13126.9,
+					"draw_calls_mean": 520.9,
+					"frames": 381.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 17.36,
+					"max_ms": 519.5,
+					"mean_ms": 21.01,
+					"measured_seconds": 8.0,
+					"mode": "crowd",
+					"p50_ms": 20.13,
+					"p95_ms": 22.85,
+					"p99_ms": 26.72,
+					"primitives_mean": 449408.0,
+					"render_phase_ms": 3.48,
+					"train_distance_world": 2753.6,
+					"video_mb": 124.4,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [
+								0.0
+							],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 21.84,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 21.63,
+							"playground_active_samples": 63.0,
+							"sample_ms": 9.962,
+							"samples": 63.0,
+							"slide_progress": 0.98,
+							"swing_motion": 28.73,
+							"waiting_seconds": 4.16,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 1.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.641,
+								3.641,
+								3.641,
+								3.641,
+								3.641,
+								3.641
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.091,
+								0.091,
+								0.091,
+								0.091,
+								0.091,
+								0.091
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.56,
+								8.56,
+								9.79,
+								8.56,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 1.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 11590.4,
+					"draw_calls_mean": 218.4,
+					"frames": 452.0,
+					"hitches": {
+						"over_100": 3.0,
+						"over_33": 3.0,
+						"over_40": 3.0,
+						"over_50": 3.0
+					},
+					"main_update_ms": 12.57,
+					"max_ms": 524.47,
+					"mean_ms": 17.72,
+					"measured_seconds": 8.01,
+					"mode": "crowd_2d",
+					"p50_ms": 14.11,
+					"p95_ms": 17.74,
+					"p99_ms": 24.43,
+					"primitives_mean": 48085.0,
+					"render_phase_ms": 4.97,
+					"train_distance_world": 2753.5,
+					"video_mb": 113.7,
+					"view_type": "2D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 21.82,
+							"crossing_changes": 21.0,
+							"crossing_closed_seconds": 21.07,
+							"playground_active_samples": 106.0,
+							"sample_ms": 26.265,
+							"samples": 165.0,
+							"slide_progress": 0.97,
+							"swing_motion": 30.05,
+							"waiting_seconds": 39.74,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.636,
+								3.636,
+								3.636,
+								3.636,
+								3.636,
+								3.636
+							],
+							"crossings": 12.0,
+							"crossings_closed": 1.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 1.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								0.15,
+								-1.0,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 32271.4,
+					"draw_calls_mean": 323.6,
+					"frames": 1021.0,
+					"hitches": {
+						"over_100": 4.0,
+						"over_33": 10.0,
+						"over_40": 6.0,
+						"over_50": 5.0
+					},
+					"main_update_ms": 15.13,
+					"max_ms": 535.41,
+					"mean_ms": 19.6,
+					"measured_seconds": 20.01,
+					"mode": "driver_fog",
+					"p50_ms": 19.15,
+					"p95_ms": 25.82,
+					"p99_ms": 31.85,
+					"primitives_mean": 286796.0,
+					"render_phase_ms": 4.27,
+					"train_distance_world": 2907.4,
+					"video_mb": 124.2,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 0.0,
+							"boat_distances": [],
+							"boat_sailing_samples": 0.0,
+							"boats_moved": 0.0,
+							"carousel_motion": 21.81,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 18.8,
+							"playground_active_samples": 69.0,
+							"sample_ms": 11.606,
+							"samples": 69.0,
+							"slide_progress": 0.97,
+							"swing_motion": 29.51,
+							"waiting_seconds": 6.27,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								3.635,
+								3.635,
+								3.635,
+								3.635,
+								3.635,
+								3.635
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								-0.034,
+								-0.034,
+								-0.034,
+								-0.034,
+								-0.034,
+								-0.034
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.38,
+								8.38,
+								8.38,
+								8.38,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 0.0,
+							"boats_sailing": 0.0,
+							"carousel_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 6.0,
+							"playgrounds_active": 6.0,
+							"swing_angles": [
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0,
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 12984.1,
+					"draw_calls_mean": 624.9,
+					"frames": 311.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 2.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 21.38,
+					"max_ms": 539.2,
+					"mean_ms": 25.78,
+					"measured_seconds": 8.02,
+					"mode": "plots_overview",
+					"p50_ms": 24.04,
+					"p95_ms": 27.81,
+					"p99_ms": 31.53,
+					"primitives_mean": 357046.0,
+					"render_phase_ms": 4.18,
+					"train_distance_world": 2753.6,
+					"video_mb": 124.1,
+					"view_type": "3D"
+				}
+			],
+			"device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+			"driver": "NVIDIA 32.0.16.1714",
+			"fixture": "stress",
+			"fixture_stats": {
+				"gameplay": {
+					"car_passengers": 60.0,
+					"depots": 1.0,
+					"parked_cars": 2.0,
+					"parking_lots": 2.0
+				},
+				"houses": 12.0,
+				"landscape_cells": 744.0,
+				"roads": 4.0,
+				"scenario": "S2",
+				"shadow_compatibility": false,
+				"snapshot_sha256": "25465f4544f732001cb7940416e677f57398c029aefd954845205298cc652179",
+				"static_nodes": 315.0,
+				"trees": 699.0,
+				"world_size": [
+					2496.0,
+					1728.0
+				]
+			},
+			"model": "Inspiron 16 Plus 7630",
+			"os": "Windows",
+			"profile": "gameplay_s2",
+			"renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+			"scenario": "S2",
+			"viewport": [
+				1280.0,
+				720.0
+			]
+		},
+		{
+			"cases": [
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 504.6,
+							"boat_distances": [
+								91.6,
+								160.7,
+								91.6,
+								160.7
+							],
+							"boat_sailing_samples": 304.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 0.0,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 18.83,
+							"playground_active_samples": 0.0,
+							"sample_ms": 8.808,
+							"samples": 76.0,
+							"slide_progress": 0.0,
+							"swing_motion": 0.0,
+							"waiting_seconds": 6.1,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.39,
+								8.39,
+								8.54,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13911.5,
+					"draw_calls_mean": 684.5,
+					"frames": 729.0,
+					"hitches": {
+						"over_100": 0.0,
+						"over_33": 0.0,
+						"over_40": 0.0,
+						"over_50": 0.0
+					},
+					"main_update_ms": 7.44,
+					"max_ms": 26.57,
+					"mean_ms": 10.98,
+					"measured_seconds": 8.01,
+					"mode": "map",
+					"p50_ms": 11.07,
+					"p95_ms": 13.11,
+					"p99_ms": 17.65,
+					"primitives_mean": 150642.0,
+					"render_phase_ms": 3.36,
+					"train_distance_world": 2753.6,
+					"video_mb": 93.9,
+					"view_type": "2D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 420.0,
+							"boat_distances": [
+								70.3,
+								139.7,
+								70.3,
+								139.7
+							],
+							"boat_sailing_samples": 268.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 0.0,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 20.59,
+							"playground_active_samples": 0.0,
+							"sample_ms": 6.736,
+							"samples": 67.0,
+							"slide_progress": 0.0,
+							"swing_motion": 0.0,
+							"waiting_seconds": 5.01,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.39,
+								8.39,
+								9.37,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 12366.5,
+					"draw_calls_mean": 528.7,
+					"frames": 616.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 9.31,
+					"max_ms": 524.58,
+					"mean_ms": 12.99,
+					"measured_seconds": 8.0,
+					"mode": "parking",
+					"p50_ms": 11.29,
+					"p95_ms": 12.8,
+					"p99_ms": 14.68,
+					"primitives_mean": 560045.0,
+					"render_phase_ms": 3.54,
+					"train_distance_world": 2753.5,
+					"video_mb": 107.2,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 462.6,
+							"boat_distances": [
+								81.1,
+								150.3,
+								81.1,
+								150.3
+							],
+							"boat_sailing_samples": 284.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 0.0,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 18.48,
+							"playground_active_samples": 0.0,
+							"sample_ms": 7.15,
+							"samples": 71.0,
+							"slide_progress": 0.0,
+							"swing_motion": 0.0,
+							"waiting_seconds": 5.62,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.4,
+								8.4,
+								8.98,
+								8.4,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13131.8,
+					"draw_calls_mean": 705.4,
+					"frames": 643.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 1.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 9.4,
+					"max_ms": 512.13,
+					"mean_ms": 12.44,
+					"measured_seconds": 8.0,
+					"mode": "depot",
+					"p50_ms": 11.52,
+					"p95_ms": 14.19,
+					"p99_ms": 20.1,
+					"primitives_mean": 562904.0,
+					"render_phase_ms": 2.9,
+					"train_distance_world": 2753.6,
+					"video_mb": 129.5,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 470.0,
+							"boat_distances": [
+								82.8,
+								152.2,
+								82.8,
+								152.2
+							],
+							"boat_sailing_samples": 288.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 0.0,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 19.28,
+							"playground_active_samples": 0.0,
+							"sample_ms": 7.506,
+							"samples": 72.0,
+							"slide_progress": 0.0,
+							"swing_motion": 0.0,
+							"waiting_seconds": 5.54,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.38,
+								8.38,
+								8.92,
+								8.38,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13120.3,
+					"draw_calls_mean": 690.4,
+					"frames": 594.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 1.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 10.16,
+					"max_ms": 511.42,
+					"mean_ms": 13.47,
+					"measured_seconds": 8.0,
+					"mode": "near",
+					"p50_ms": 12.6,
+					"p95_ms": 15.27,
+					"p99_ms": 20.91,
+					"primitives_mean": 457297.0,
+					"render_phase_ms": 3.15,
+					"train_distance_world": 2753.6,
+					"video_mb": 129.5,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 464.7,
+							"boat_distances": [
+								81.5,
+								150.9,
+								81.5,
+								150.9
+							],
+							"boat_sailing_samples": 280.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 0.0,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 20.3,
+							"playground_active_samples": 0.0,
+							"sample_ms": 8.228,
+							"samples": 70.0,
+							"slide_progress": 0.0,
+							"swing_motion": 0.0,
+							"waiting_seconds": 5.7,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.38,
+								8.38,
+								8.98,
+								8.38,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13119.9,
+					"draw_calls_mean": 234.3,
+					"frames": 549.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 3.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 11.39,
+					"max_ms": 511.55,
+					"mean_ms": 14.59,
+					"measured_seconds": 8.01,
+					"mode": "cab",
+					"p50_ms": 12.56,
+					"p95_ms": 19.09,
+					"p99_ms": 22.2,
+					"primitives_mean": 268416.0,
+					"render_phase_ms": 3.03,
+					"train_distance_world": 2753.6,
+					"video_mb": 129.6,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 500.1,
+							"boat_distances": [
+								90.3,
+								159.8,
+								90.3,
+								159.8
+							],
+							"boat_sailing_samples": 292.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 0.0,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 18.6,
+							"playground_active_samples": 0.0,
+							"sample_ms": 9.667,
+							"samples": 73.0,
+							"slide_progress": 0.0,
+							"swing_motion": 0.0,
+							"waiting_seconds": 6.12,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.38,
+								8.38,
+								8.52,
+								8.38,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13905.5,
+					"draw_calls_mean": 416.3,
+					"frames": 468.0,
+					"hitches": {
+						"over_100": 0.0,
+						"over_33": 3.0,
+						"over_40": 0.0,
+						"over_50": 0.0
+					},
+					"main_update_ms": 14.18,
+					"max_ms": 39.75,
+					"mean_ms": 17.11,
+					"measured_seconds": 8.01,
+					"mode": "driver",
+					"p50_ms": 17.64,
+					"p95_ms": 22.87,
+					"p99_ms": 28.45,
+					"primitives_mean": 380015.0,
+					"render_phase_ms": 2.73,
+					"train_distance_world": 2753.6,
+					"video_mb": 129.6,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 433.7,
+							"boat_distances": [
+								73.8,
+								143.1,
+								73.8,
+								143.1
+							],
+							"boat_sailing_samples": 260.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 0.0,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 21.06,
+							"playground_active_samples": 0.0,
+							"sample_ms": 8.04,
+							"samples": 65.0,
+							"slide_progress": 0.0,
+							"swing_motion": 0.0,
+							"waiting_seconds": 5.16,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.39,
+								8.39,
+								9.29,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 12371.2,
+					"draw_calls_mean": 427.0,
+					"frames": 432.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 13.49,
+					"max_ms": 521.6,
+					"mean_ms": 18.52,
+					"measured_seconds": 8.0,
+					"mode": "crowd",
+					"p50_ms": 14.54,
+					"p95_ms": 20.92,
+					"p99_ms": 24.83,
+					"primitives_mean": 428193.0,
+					"render_phase_ms": 4.84,
+					"train_distance_world": 2753.6,
+					"video_mb": 129.6,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 429.9,
+							"boat_distances": [
+								72.8,
+								142.1,
+								72.8,
+								142.1
+							],
+							"boat_sailing_samples": 272.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 0.0,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 20.68,
+							"playground_active_samples": 0.0,
+							"sample_ms": 7.503,
+							"samples": 68.0,
+							"slide_progress": 0.0,
+							"swing_motion": 0.0,
+							"waiting_seconds": 5.02,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.39,
+								8.39,
+								9.39,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 12339.8,
+					"draw_calls_mean": 218.0,
+					"frames": 787.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 6.95,
+					"max_ms": 524.42,
+					"mean_ms": 10.17,
+					"measured_seconds": 8.0,
+					"mode": "crowd_2d",
+					"p50_ms": 8.72,
+					"p95_ms": 10.72,
+					"p99_ms": 13.21,
+					"primitives_mean": 48907.0,
+					"render_phase_ms": 3.06,
+					"train_distance_world": 2753.6,
+					"video_mb": 118.8,
+					"view_type": "2D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 1452.4,
+							"boat_distances": [
+								328.3,
+								397.9,
+								328.3,
+								397.9
+							],
+							"boat_sailing_samples": 700.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 0.0,
+							"crossing_changes": 22.0,
+							"crossing_closed_seconds": 20.74,
+							"playground_active_samples": 0.0,
+							"sample_ms": 21.467,
+							"samples": 175.0,
+							"slide_progress": 0.0,
+							"swing_motion": 0.0,
+							"waiting_seconds": 39.57,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 2.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 33038.6,
+					"draw_calls_mean": 315.3,
+					"frames": 1431.0,
+					"hitches": {
+						"over_100": 3.0,
+						"over_33": 4.0,
+						"over_40": 3.0,
+						"over_50": 3.0
+					},
+					"main_update_ms": 10.53,
+					"max_ms": 535.42,
+					"mean_ms": 13.99,
+					"measured_seconds": 20.01,
+					"mode": "driver_fog",
+					"p50_ms": 12.78,
+					"p95_ms": 15.8,
+					"p99_ms": 23.59,
+					"primitives_mean": 292707.0,
+					"render_phase_ms": 3.29,
+					"train_distance_world": 3045.2,
+					"video_mb": 129.6,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 472.1,
+							"boat_distances": [
+								83.2,
+								152.8,
+								83.2,
+								152.8
+							],
+							"boat_sailing_samples": 288.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 0.0,
+							"crossing_changes": 20.0,
+							"crossing_closed_seconds": 20.38,
+							"playground_active_samples": 0.0,
+							"sample_ms": 8.845,
+							"samples": 72.0,
+							"slide_progress": 0.0,
+							"swing_motion": 0.0,
+							"waiting_seconds": 5.57,
+							"waiting_segments": 4.0,
+							"watered_beds": 0.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								8.39,
+								8.39,
+								8.95,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": false,
+							"garden_growth": [],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 0.0,
+							"lamp_lights_3d": -1.0,
+							"lamps": 0.0,
+							"lamps_lit": 0.0,
+							"playgrounds": 0.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13155.4,
+					"draw_calls_mean": 702.7,
+					"frames": 520.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 1.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 11.76,
+					"max_ms": 515.61,
+					"mean_ms": 15.4,
+					"measured_seconds": 8.01,
+					"mode": "boats_overview",
+					"p50_ms": 13.9,
+					"p95_ms": 18.29,
+					"p99_ms": 18.98,
+					"primitives_mean": 515704.0,
+					"render_phase_ms": 3.47,
+					"train_distance_world": 2753.6,
+					"video_mb": 129.5,
+					"view_type": "3D"
+				}
+			],
+			"device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+			"driver": "NVIDIA 32.0.16.1714",
+			"fixture": "stress",
+			"fixture_stats": {
+				"gameplay": {
+					"car_passengers": 60.0,
+					"depots": 1.0,
+					"parked_cars": 2.0,
+					"parking_lots": 2.0
+				},
+				"houses": 12.0,
+				"landscape_cells": 744.0,
+				"roads": 4.0,
+				"scenario": "S3",
+				"shadow_compatibility": false,
+				"snapshot_sha256": "25465f4544f732001cb7940416e677f57398c029aefd954845205298cc652179",
+				"static_nodes": 315.0,
+				"trees": 699.0,
+				"world_size": [
+					2496.0,
+					1728.0
+				]
+			},
+			"model": "Inspiron 16 Plus 7630",
+			"os": "Windows",
+			"profile": "gameplay_s3",
+			"renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+			"scenario": "S3",
+			"viewport": [
+				1280.0,
+				720.0
+			]
+		},
+		{
+			"cases": [
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 437.6,
+							"boat_distances": [
+								74.8,
+								144.0,
+								74.8,
+								144.0
+							],
+							"boat_sailing_samples": 260.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 3.63,
+							"crossing_changes": 14.0,
+							"crossing_closed_seconds": 15.69,
+							"playground_active_samples": 65.0,
+							"sample_ms": 8.924,
+							"samples": 65.0,
+							"slide_progress": 0.97,
+							"swing_motion": 4.88,
+							"waiting_seconds": 10.92,
+							"waiting_segments": 3.0,
+							"watered_beds": 4.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								3.634
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.16,
+									0.16,
+									0.53,
+									0.53
+								],
+								[
+									0.16,
+									0.16,
+									0.53,
+									0.53
+								]
+							],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 4.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 0.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.016
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								2.78,
+								8.39,
+								9.36,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								],
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								]
+							],
+							"garden_waterers": 4.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 0.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 1.0,
+							"wait_remaining": [
+								10.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 12467.9,
+					"draw_calls_mean": 950.0,
+					"frames": 322.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 4.0,
+						"over_40": 3.0,
+						"over_50": 3.0
+					},
+					"main_update_ms": 18.01,
+					"max_ms": 528.15,
+					"mean_ms": 24.91,
+					"measured_seconds": 8.02,
+					"mode": "map",
+					"p50_ms": 21.61,
+					"p95_ms": 24.77,
+					"p99_ms": 35.4,
+					"primitives_mean": 164457.0,
+					"render_phase_ms": 6.7,
+					"train_distance_world": 1934.6,
+					"video_mb": 109.9,
+					"view_type": "2D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 430.5,
+							"boat_distances": [
+								73.1,
+								142.1,
+								73.1,
+								142.1
+							],
+							"boat_sailing_samples": 260.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 3.64,
+							"crossing_changes": 14.0,
+							"crossing_closed_seconds": 15.49,
+							"playground_active_samples": 65.0,
+							"sample_ms": 8.593,
+							"samples": 65.0,
+							"slide_progress": 0.97,
+							"swing_motion": 4.85,
+							"waiting_seconds": 10.83,
+							"waiting_segments": 3.0,
+							"watered_beds": 4.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								3.641
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.16,
+									0.16,
+									0.53,
+									0.53
+								],
+								[
+									0.16,
+									0.16,
+									0.53,
+									0.53
+								]
+							],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 4.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 1.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.016
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								2.78,
+								8.39,
+								9.3,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								],
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								]
+							],
+							"garden_waterers": 4.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 1.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 1.0,
+							"wait_remaining": [
+								10.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 12473.1,
+					"draw_calls_mean": 548.8,
+					"frames": 442.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 13.59,
+					"max_ms": 524.12,
+					"mean_ms": 18.12,
+					"measured_seconds": 8.01,
+					"mode": "parking",
+					"p50_ms": 15.8,
+					"p95_ms": 19.78,
+					"p99_ms": 22.16,
+					"primitives_mean": 569230.0,
+					"render_phase_ms": 4.36,
+					"train_distance_world": 1934.7,
+					"video_mb": 127.0,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 464.0,
+							"boat_distances": [
+								81.4,
+								150.6,
+								81.4,
+								150.6
+							],
+							"boat_sailing_samples": 276.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 3.64,
+							"crossing_changes": 14.0,
+							"crossing_closed_seconds": 14.86,
+							"playground_active_samples": 69.0,
+							"sample_ms": 8.944,
+							"samples": 69.0,
+							"slide_progress": 1.0,
+							"swing_motion": 4.92,
+							"waiting_seconds": 11.68,
+							"waiting_segments": 3.0,
+							"watered_beds": 4.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								3.64
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.17,
+									0.17,
+									0.54,
+									0.54
+								],
+								[
+									0.17,
+									0.17,
+									0.54,
+									0.54
+								]
+							],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 4.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 2.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								-0.032
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								2.4,
+								8.31,
+								8.91,
+								8.38,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								],
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								]
+							],
+							"garden_waterers": 4.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 2.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 1.0,
+							"wait_remaining": [
+								10.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13246.7,
+					"draw_calls_mean": 794.5,
+					"frames": 467.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 1.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 13.52,
+					"max_ms": 521.56,
+					"mean_ms": 17.15,
+					"measured_seconds": 8.01,
+					"mode": "depot",
+					"p50_ms": 15.88,
+					"p95_ms": 20.09,
+					"p99_ms": 21.54,
+					"primitives_mean": 597080.0,
+					"render_phase_ms": 3.47,
+					"train_distance_world": 1934.7,
+					"video_mb": 127.0,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 440.8,
+							"boat_distances": [
+								75.6,
+								144.8,
+								75.6,
+								144.8
+							],
+							"boat_sailing_samples": 260.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 3.64,
+							"crossing_changes": 14.0,
+							"crossing_closed_seconds": 15.01,
+							"playground_active_samples": 65.0,
+							"sample_ms": 8.503,
+							"samples": 65.0,
+							"slide_progress": 0.97,
+							"swing_motion": 4.88,
+							"waiting_seconds": 10.92,
+							"waiting_segments": 3.0,
+							"watered_beds": 4.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								3.64
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.16,
+									0.16,
+									0.53,
+									0.53
+								],
+								[
+									0.16,
+									0.16,
+									0.53,
+									0.53
+								]
+							],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 4.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 0.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.006
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								2.72,
+								8.38,
+								9.36,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								],
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								]
+							],
+							"garden_waterers": 4.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 0.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 1.0,
+							"wait_remaining": [
+								10.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 12539.0,
+					"draw_calls_mean": 738.1,
+					"frames": 437.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 13.55,
+					"max_ms": 508.61,
+					"mean_ms": 18.33,
+					"measured_seconds": 8.01,
+					"mode": "near",
+					"p50_ms": 15.81,
+					"p95_ms": 20.23,
+					"p99_ms": 25.0,
+					"primitives_mean": 478099.0,
+					"render_phase_ms": 4.62,
+					"train_distance_world": 1934.6,
+					"video_mb": 127.0,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 432.4,
+							"boat_distances": [
+								73.4,
+								142.8,
+								73.4,
+								142.8
+							],
+							"boat_sailing_samples": 256.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 3.63,
+							"crossing_changes": 14.0,
+							"crossing_closed_seconds": 14.23,
+							"playground_active_samples": 64.0,
+							"sample_ms": 10.316,
+							"samples": 64.0,
+							"slide_progress": 0.98,
+							"swing_motion": 4.87,
+							"waiting_seconds": 10.81,
+							"waiting_segments": 3.0,
+							"watered_beds": 4.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								3.634
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.16,
+									0.16,
+									0.53,
+									0.53
+								],
+								[
+									0.16,
+									0.16,
+									0.53,
+									0.53
+								]
+							],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 4.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 0.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.015
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								2.77,
+								8.37,
+								9.42,
+								8.39,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								],
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								]
+							],
+							"garden_waterers": 4.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 0.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 1.0,
+							"wait_remaining": [
+								10.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 12459.4,
+					"draw_calls_mean": 746.8,
+					"frames": 326.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 3.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 18.37,
+					"max_ms": 525.53,
+					"mean_ms": 24.57,
+					"measured_seconds": 8.01,
+					"mode": "cab",
+					"p50_ms": 21.87,
+					"p95_ms": 26.43,
+					"p99_ms": 32.52,
+					"primitives_mean": 535000.0,
+					"render_phase_ms": 5.99,
+					"train_distance_world": 1934.6,
+					"video_mb": 127.1,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 395.5,
+							"boat_distances": [
+								64.2,
+								133.6,
+								64.2,
+								133.6
+							],
+							"boat_sailing_samples": 240.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 3.63,
+							"crossing_changes": 13.0,
+							"crossing_closed_seconds": 17.23,
+							"playground_active_samples": 60.0,
+							"sample_ms": 9.922,
+							"samples": 60.0,
+							"slide_progress": 0.98,
+							"swing_motion": 4.79,
+							"waiting_seconds": 9.59,
+							"waiting_segments": 3.0,
+							"watered_beds": 4.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								3.632
+							],
+							"crossings": 12.0,
+							"crossings_closed": 1.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.15,
+									0.15,
+									0.53,
+									0.53
+								],
+								[
+									0.15,
+									0.15,
+									0.53,
+									0.53
+								]
+							],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 4.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 2.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.098
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								3.19,
+								8.36,
+								9.85,
+								8.58,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								],
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								]
+							],
+							"garden_waterers": 4.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 1.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 1.0,
+							"wait_remaining": [
+								10.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 11636.3,
+					"draw_calls_mean": 664.9,
+					"frames": 300.0,
+					"hitches": {
+						"over_100": 3.0,
+						"over_33": 5.0,
+						"over_40": 3.0,
+						"over_50": 3.0
+					},
+					"main_update_ms": 18.6,
+					"max_ms": 535.12,
+					"mean_ms": 26.73,
+					"measured_seconds": 8.02,
+					"mode": "driver",
+					"p50_ms": 21.55,
+					"p95_ms": 24.86,
+					"p99_ms": 38.44,
+					"primitives_mean": 487782.0,
+					"render_phase_ms": 7.92,
+					"train_distance_world": 1934.6,
+					"video_mb": 127.2,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 499.6,
+							"boat_distances": [
+								90.1,
+								159.7,
+								90.1,
+								159.7
+							],
+							"boat_sailing_samples": 284.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 3.64,
+							"crossing_changes": 14.0,
+							"crossing_closed_seconds": 13.47,
+							"playground_active_samples": 71.0,
+							"sample_ms": 11.262,
+							"samples": 71.0,
+							"slide_progress": 0.97,
+							"swing_motion": 4.94,
+							"waiting_seconds": 12.85,
+							"waiting_segments": 3.0,
+							"watered_beds": 4.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								3.638
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.17,
+									0.17,
+									0.54,
+									0.54
+								],
+								[
+									0.17,
+									0.17,
+									0.54,
+									0.54
+								]
+							],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 4.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 0.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								-0.041
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								1.99,
+								7.92,
+								8.52,
+								8.37,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								],
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								]
+							],
+							"garden_waterers": 4.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 0.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 1.0,
+							"wait_remaining": [
+								10.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 14078.6,
+					"draw_calls_mean": 822.9,
+					"frames": 388.0,
+					"hitches": {
+						"over_100": 0.0,
+						"over_33": 2.0,
+						"over_40": 1.0,
+						"over_50": 0.0
+					},
+					"main_update_ms": 17.45,
+					"max_ms": 49.21,
+					"mean_ms": 20.63,
+					"measured_seconds": 8.0,
+					"mode": "crowd",
+					"p50_ms": 22.3,
+					"p95_ms": 25.2,
+					"p99_ms": 28.97,
+					"primitives_mean": 709339.0,
+					"render_phase_ms": 2.98,
+					"train_distance_world": 1934.7,
+					"video_mb": 127.2,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 436.5,
+							"boat_distances": [
+								74.5,
+								143.8,
+								74.5,
+								143.8
+							],
+							"boat_sailing_samples": 256.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 3.63,
+							"crossing_changes": 14.0,
+							"crossing_closed_seconds": 15.29,
+							"playground_active_samples": 64.0,
+							"sample_ms": 10.343,
+							"samples": 64.0,
+							"slide_progress": 0.93,
+							"swing_motion": 4.89,
+							"waiting_seconds": 10.82,
+							"waiting_segments": 3.0,
+							"watered_beds": 4.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								3.634
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.16,
+									0.16,
+									0.53,
+									0.53
+								],
+								[
+									0.16,
+									0.16,
+									0.53,
+									0.53
+								]
+							],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 4.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 0.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.013
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								2.77,
+								8.36,
+								9.42,
+								8.38,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								],
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								]
+							],
+							"garden_waterers": 4.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 0.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 1.0,
+							"wait_remaining": [
+								10.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 12476.6,
+					"draw_calls_mean": 372.7,
+					"frames": 306.0,
+					"hitches": {
+						"over_100": 2.0,
+						"over_33": 2.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 20.34,
+					"max_ms": 527.89,
+					"mean_ms": 26.17,
+					"measured_seconds": 8.01,
+					"mode": "crowd_2d",
+					"p50_ms": 22.66,
+					"p95_ms": 28.34,
+					"p99_ms": 31.24,
+					"primitives_mean": 57909.0,
+					"render_phase_ms": 5.61,
+					"train_distance_world": 1934.6,
+					"video_mb": 116.5,
+					"view_type": "2D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 1560.4,
+							"boat_distances": [
+								355.2,
+								425.0,
+								355.2,
+								425.0
+							],
+							"boat_sailing_samples": 740.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 3.64,
+							"crossing_changes": 17.0,
+							"crossing_closed_seconds": 19.97,
+							"playground_active_samples": 110.0,
+							"sample_ms": 28.969,
+							"samples": 185.0,
+							"slide_progress": 0.98,
+							"swing_motion": 5.01,
+							"waiting_seconds": 39.61,
+							"waiting_segments": 3.0,
+							"watered_beds": 4.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								3.638
+							],
+							"crossings": 12.0,
+							"crossings_closed": 3.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.41,
+									0.41,
+									0.6,
+									0.6
+								],
+								[
+									0.41,
+									0.41,
+									0.6,
+									0.6
+								]
+							],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 4.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 2.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 0.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 0.0,
+							"wait_remaining": [
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								],
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								]
+							],
+							"garden_waterers": 4.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 1.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 1.0,
+							"wait_remaining": [
+								10.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 35304.0,
+					"draw_calls_mean": 345.1,
+					"frames": 1291.0,
+					"hitches": {
+						"over_100": 0.0,
+						"over_33": 4.0,
+						"over_40": 1.0,
+						"over_50": 0.0
+					},
+					"main_update_ms": 12.97,
+					"max_ms": 44.89,
+					"mean_ms": 15.5,
+					"measured_seconds": 20.01,
+					"mode": "driver_fog",
+					"p50_ms": 13.45,
+					"p95_ms": 24.11,
+					"p99_ms": 28.88,
+					"primitives_mean": 294792.0,
+					"render_phase_ms": 2.35,
+					"train_distance_world": 4178.0,
+					"video_mb": 127.3,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 492.8,
+							"boat_distances": [
+								88.4,
+								158.1,
+								88.4,
+								158.1
+							],
+							"boat_sailing_samples": 292.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 3.64,
+							"crossing_changes": 14.0,
+							"crossing_closed_seconds": 13.69,
+							"playground_active_samples": 73.0,
+							"sample_ms": 10.034,
+							"samples": 73.0,
+							"slide_progress": 0.98,
+							"swing_motion": 4.93,
+							"waiting_seconds": 12.66,
+							"waiting_segments": 3.0,
+							"watered_beds": 4.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								3.642
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.17,
+									0.17,
+									0.54,
+									0.54
+								],
+								[
+									0.17,
+									0.17,
+									0.54,
+									0.54
+								]
+							],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 4.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 0.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								-0.042
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								2.14,
+								8.07,
+								8.67,
+								8.38,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								],
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								]
+							],
+							"garden_waterers": 4.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 0.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 1.0,
+							"wait_remaining": [
+								10.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13806.6,
+					"draw_calls_mean": 557.7,
+					"frames": 474.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 1.0,
+						"over_40": 1.0,
+						"over_50": 1.0
+					},
+					"main_update_ms": 14.15,
+					"max_ms": 498.18,
+					"mean_ms": 17.6,
+					"measured_seconds": 8.34,
+					"mode": "plots_overview",
+					"p50_ms": 15.39,
+					"p95_ms": 20.93,
+					"p99_ms": 24.7,
+					"primitives_mean": 349718.0,
+					"render_phase_ms": 3.28,
+					"train_distance_world": 1934.7,
+					"video_mb": 127.0,
+					"view_type": "3D"
+				},
+				{
+					"activity": {
+						"counters": {
+							"boat_distance": 463.3,
+							"boat_distances": [
+								81.1,
+								150.6,
+								81.1,
+								150.6
+							],
+							"boat_sailing_samples": 272.0,
+							"boats_moved": 4.0,
+							"carousel_motion": 3.64,
+							"crossing_changes": 14.0,
+							"crossing_closed_seconds": 13.32,
+							"playground_active_samples": 68.0,
+							"sample_ms": 10.693,
+							"samples": 68.0,
+							"slide_progress": 0.99,
+							"swing_motion": 4.92,
+							"waiting_seconds": 11.55,
+							"waiting_segments": 3.0,
+							"watered_beds": 4.0
+						},
+						"end": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								3.639
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.17,
+									0.17,
+									0.54,
+									0.54
+								],
+								[
+									0.17,
+									0.17,
+									0.54,
+									0.54
+								]
+							],
+							"garden_waterers": 0.0,
+							"garden_wet_beds": 4.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 0.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								-0.031
+							],
+							"trains": 5.0,
+							"trains_waiting": 4.0,
+							"wait_remaining": [
+								2.41,
+								8.31,
+								8.9,
+								8.37,
+								-1.0
+							]
+						},
+						"ok": true,
+						"problems": [],
+						"start": {
+							"boats": 4.0,
+							"boats_sailing": 4.0,
+							"carousel_angles": [
+								0.0
+							],
+							"crossings": 12.0,
+							"crossings_closed": 0.0,
+							"evening": true,
+							"garden_growth": [
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								],
+								[
+									0.0,
+									0.0,
+									0.5,
+									0.5
+								]
+							],
+							"garden_waterers": 4.0,
+							"garden_wet_beds": 0.0,
+							"gardens": 2.0,
+							"lamp_lights_3d": 0.0,
+							"lamps": 6.0,
+							"lamps_lit": 6.0,
+							"playgrounds": 1.0,
+							"playgrounds_active": 1.0,
+							"swing_angles": [
+								0.0
+							],
+							"trains": 5.0,
+							"trains_waiting": 1.0,
+							"wait_remaining": [
+								10.0,
+								-1.0,
+								-1.0,
+								-1.0,
+								-1.0
+							]
+						}
+					},
+					"car_distance_world": 13179.9,
+					"draw_calls_mean": 752.8,
+					"frames": 383.0,
+					"hitches": {
+						"over_100": 1.0,
+						"over_33": 6.0,
+						"over_40": 2.0,
+						"over_50": 2.0
+					},
+					"main_update_ms": 16.56,
+					"max_ms": 526.94,
+					"mean_ms": 20.9,
+					"measured_seconds": 8.01,
+					"mode": "boats_overview",
+					"p50_ms": 19.64,
+					"p95_ms": 26.5,
+					"p99_ms": 38.56,
+					"primitives_mean": 547887.0,
+					"render_phase_ms": 4.14,
+					"train_distance_world": 1934.7,
+					"video_mb": 121.2,
+					"view_type": "3D"
+				}
+			],
+			"device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+			"driver": "NVIDIA 32.0.16.1714",
+			"fixture": "stress",
+			"fixture_stats": {
+				"gameplay": {
+					"car_passengers": 60.0,
+					"depots": 1.0,
+					"parked_cars": 2.0,
+					"parking_lots": 2.0
+				},
+				"houses": 12.0,
+				"landscape_cells": 744.0,
+				"roads": 4.0,
+				"scenario": "S4",
+				"shadow_compatibility": false,
+				"snapshot_sha256": "25465f4544f732001cb7940416e677f57398c029aefd954845205298cc652179",
+				"static_nodes": 315.0,
+				"trees": 699.0,
+				"world_size": [
+					2496.0,
+					1728.0
+				]
+			},
+			"model": "Inspiron 16 Plus 7630",
+			"os": "Windows",
+			"profile": "gameplay_s4",
+			"renderer": "gl_compatibility/OpenGL ES 3.3.0 NVIDIA 617.14",
+			"scenario": "S4",
+			"viewport": [
+				1280.0,
+				720.0
+			]
+		}
+	],
+	"task": "Maintenance VI-B1: deterministic live scenario fixtures S1-S4 and activity verification (PC)",
+	"tooling_commit": "3cb6542",
+	"viewport": [
+		1280.0,
+		720.0
+	]
+}
