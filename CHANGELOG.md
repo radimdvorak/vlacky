@@ -4,6 +4,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+## [0.32.0] – 2026-12-09
+
+Postavičky mají různé obličeje, účesy a oblečení a s mnoha postavičkami je hra plynulejší ve 3D i na mapě.
+
 - Postavičky mají různé obličeje, účesy a oblečení a svůj vzhled si pamatují po uložení, jízdě i Zpět/Znovu.
 - S mnoha postavičkami je hra plynulejší ve 3D i na mapě.
 

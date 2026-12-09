@@ -46,7 +46,7 @@ Podrobný popis ovládání a herních prvků. Instalace a stažení jsou v [REA
 
 - **Stanice** (nabídka Železnice): Zastávka má dvě bedýnky vedle sebe a jednoho cestujícího naproti; velká stanice dvě bedýnky vedle sebe, třetí nahoře uprostřed a dva cestující na druhé straně. Z hromádky bereš nejdřív horní bedýnku, pak každou spodní zvlášť. Polož k trati, přesouvej tažením za budovu. Ťuknutí na budovu přepíná ruční odjezd (vlak čeká na dítě) a automatický odjezd po 10 sekundách.
 - **Náklad:** bedýnky přenášej mezi nástupištěm, vagonem a loukou. Žádné povinné místo doručení.
-- **Cestující:** člověk, kočka, pes, želva, srnka a králík. V zimě přibude Sněhošlápek (v podmenu Cestující, mimo zimu tlačítko zmizí; ti, které jsi položil, zůstanou). Polož je na louku, nástupiště nebo do vagonu; jedno místo pojme jednu postavičku nebo bedýnku. Když se jí dotkneš, odpoví malým pohybem a zvukem; pokaždé jinak.
+- **Cestující:** člověk (18 různých vzhledů s odlišným obličejem, účesem a oblečením; každý si svůj vzhled pamatuje i po uložení), kočka, pes, želva, srnka a králík. V zimě přibude Sněhošlápek (v podmenu Cestující, mimo zimu tlačítko zmizí; ti, které jsi položil, zůstanou). Polož je na louku, nástupiště nebo do vagonu; jedno místo pojme jednu postavičku nebo bedýnku. Když se jí dotkneš, odpoví malým pohybem a zvukem; pokaždé jinak.
 
 ### Místa a domečky
 
