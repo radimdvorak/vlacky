@@ -65,7 +65,11 @@ Benchmark nesmí instalovat/přepsat běžnou hru, její uživatelské kolejišt
 
 Další kroky: VI-B2 kouř a atlas (nejdřív změřit produkční variantu B na A7) a `Landscape._prepare_pending` na A7 (0,4–0,5 ms/f); **E5** atribuce nejpomalejších snímků na A7 před VI-C/VI-E; VI-C jen po fixturách s lampami a `-Post3dDiag` na Androidu; VI-D sdílený pomocník zatím neopodstatněný; VI-E ABBA na A7 a Moto G73 (G73 zatím neměřeno, potřebuje port bezdrátového ladění). Doplnit: potvrzovací běh A7 pro S1/S3/S4 a pohledy `driver`/`crowd`; ruční 2D render srovnání (`--cull-only`) zařadit do běžné sady, pokud bude stabilní. Plošné vypínání 2D uzlů zůstává zakázané (čtou je simulace, zvuk a 3D).
 
-**Nový nález mimo VI-B1:** aktivní hřiště se ve 2D překreslují každý snímek (`Playground._draw` ≈ 1 ms/f na PC a ≈ 4,5 ms/f na A7 na hřiště); se šesti hřišti má A7 2D mapa P50 68 ms proti 28 ms ve `stress`. B1A to neřeší (jen 3D). Kandidát na samostatnou etapu: cache kresby hřiště nebo překreslení jen při změně úhlu.
+**Nový nález mimo VI-B1:** aktivní hřiště se ve 2D překreslují každý snímek (`Playground._draw` ≈ 1 ms/f na PC a ≈ 4,5 ms/f na A7 na hřiště); se šesti hřišti má A7 2D mapa P50 68 ms proti 28 ms ve `stress`. B1A to neřeší (jen 3D). Samostatný budoucí úkol (zatím neimplementovat; nejdřív změřit ve 2D na A7 se scénářem S2, nezhoršit vzhled ani časování houpačky/kolotoče). Možné směry:
+  - oddělit statickou a dynamickou kresbu hřiště (podklad, konstrukce, sníh vs. houpačka, kolotoč, děti);
+  - cache pevné geometrie (předpočítané trojúhelníky/`BatchCanvas` jako u O2 pro postavičky);
+  - aktualizovat jen pohyblivé části (samostatné uzly nebo kreslicí vrstvy pro houpačku a kolotoč, překreslení jen při změně úhlu);
+  - znovu využít připravené kreslicí příkazy (zaznamenaný `CanvasItem` s transformací místo nového tesselovaného batchu každý snímek).
 
 ## Malebnost — drobnosti a nepravidelnosti
 

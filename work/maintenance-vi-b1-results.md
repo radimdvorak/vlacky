@@ -491,7 +491,7 @@ APK pro A7 bylo postaveno z `9fedc13` s těmito **pouze měřicími** zásahy v 
 | ALL S4 | `near` | 128,1 | 130,9 | +2,8 |
 | ALL stress | `near` | 115,2 | 117,1 | +1,9 |
 
-Naměřené hodnoty se pohybují zhruba v rozmezí **81–131 MB**; rozdíly A/B jsou obousměrné (±1–10 MB podle běhu/pohledu) a nevykazují systematický růst ani únik. Jsou to hodnoty procesu v okamžiku případu, ne rozdíl před/po přepnutí. A7 paměť neměří (viz §6).
+Naměřené hodnoty se pohybují zhruba v rozmezí **81–131 MB**; rozdíly A/B jsou obousměrné (±1–10 MB podle běhu/pohledu) a nevykazují systematický růst ani únik. Jde o `video_memory_bytes` (video paměť z `RenderingServer`, v JSONu v bajtech, tabulka je přepočtená na MB), ne o paměť procesu, a o hodnotu v okamžiku případu, ne o rozdíl před/po přepnutí. Jednotky jsou správně; „ms“ u paměti v průběžném shrnutí uživateli byl překlep v chatové zprávě, ne v tomto reportu. A7 paměť neměří (viz §6).
 
 ## 3. Galaxy Tab A7: výsledky
 
