@@ -1,0 +1,964 @@
+{
+    "date":  "2026-12-09",
+    "branch":  "relay/role-pracovn-agent-implementace-maintena",
+    "head":  "8136f7d",
+    "apk":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-vi-b1-confirm\\view3d.apk",
+    "package":  "cz.vlacky.hra.benchmark",
+    "device":  {
+                   "serial":  "R9TR30LB53J",
+                   "model":  "SM-T500",
+                   "os":  "Android",
+                   "renderer":  "Adreno (TM) 610"
+               },
+    "fixture":  "regular",
+    "scenario":  "S2",
+    "people_views":  [
+                         "map",
+                         "near"
+                     ],
+    "measure_seconds":  8,
+    "cooldown_seconds":  20,
+    "order":  [
+                  "A1",
+                  "B1",
+                  "B2",
+                  "A2"
+              ],
+    "variants":  {
+                     "A":  "O1+O2",
+                     "B":  "O1+O2+B1A+B1B+B1C+B1D"
+                 },
+    "runs":  [
+                 {
+                     "run":  "A1",
+                     "fixes":  "O1+O2",
+                     "result_dir":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-tablet-3d-b330885b12eb489182a85f17f4087a27\\results.json",
+                     "metadata":  {
+                                      "cases":  2,
+                                      "character_variant":  "D",
+                                      "clock":  "realtime",
+                                      "device":  "Adreno (TM) 610",
+                                      "driver":  "",
+                                      "fixture":  "regular",
+                                      "fixture_stats":  {
+                                                            "gameplay":  {
+                                                                             "car_passengers":  16,
+                                                                             "depots":  1,
+                                                                             "parked_cars":  2,
+                                                                             "parking_lots":  2
+                                                                         },
+                                                            "houses":  12,
+                                                            "landscape_cells":  744,
+                                                            "roads":  4,
+                                                            "scenario":  "S2",
+                                                            "shadow_compatibility":  false,
+                                                            "snapshot_sha256":  "e0314f512a02c9993c2834d0f121cdc2972ab6b44a55855de4a0760eac186bde",
+                                                            "static_nodes":  338,
+                                                            "trees":  699,
+                                                            "world_size":  [
+                                                                               2496,
+                                                                               1728
+                                                                           ]
+                                                        },
+                                      "fps_cap":  0,
+                                      "measure_seconds":  8.0,
+                                      "method":  "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+                                      "method_revision":  "shared-view-controller-v5",
+                                      "model":  "SM-T500",
+                                      "os":  "Android",
+                                      "perf_fixes":  "O1+O2",
+                                      "profile":  "gameplay_s2",
+                                      "render_scale":  1.0,
+                                      "renderer":  "gl_compatibility/OpenGL ES",
+                                      "viewport":  [
+                                                       1280.0,
+                                                       768.0
+                                                   ],
+                                      "vsync":  1,
+                                      "warmup":  60
+                                  },
+                     "results":  [
+                                     {
+                                         "mode":  "map",
+                                         "p50_ms":  46.949,
+                                         "p95_ms":  57.294,
+                                         "mean_ms":  48.797012195122,
+                                         "max_ms":  70.058,
+                                         "mean_main_update_ms":  38.430006097561,
+                                         "mean_render_phase_ms":  8.36036585365854,
+                                         "frames":  164,
+                                         "viewport_3d":  [
+                                                             1280,
+                                                             768
+                                                         ],
+                                         "guard":  [
+                                                       0,
+                                                       0
+                                                   ],
+                                         "draw_calls_mean":  544.079268292683,
+                                         "primitives_mean":  111691.317073171,
+                                         "shadows":  true,
+                                         "measured_seconds":  8.00271
+                                     },
+                                     {
+                                         "mode":  "near",
+                                         "p50_ms":  50.695,
+                                         "p95_ms":  55.884,
+                                         "mean_ms":  50.16068125,
+                                         "max_ms":  96.214,
+                                         "mean_main_update_ms":  41.931075,
+                                         "mean_render_phase_ms":  6.21411875,
+                                         "frames":  160,
+                                         "viewport_3d":  [
+                                                             1088,
+                                                             653
+                                                         ],
+                                         "guard":  [
+                                                       1,
+                                                       1
+                                                   ],
+                                         "draw_calls_mean":  267.5375,
+                                         "primitives_mean":  162043.5375,
+                                         "shadows":  false,
+                                         "measured_seconds":  8.025709
+                                     }
+                                 ],
+                     "activity":  [
+                                      {
+                                          "mode":  "map",
+                                          "ok":  true,
+                                          "perf_fixes":  "O1+O2",
+                                          "counters":  {
+                                                           "boat_distance":  0.0,
+                                                           "boat_distances":  [
+
+                                                                              ],
+                                                           "boat_sailing_samples":  0,
+                                                           "boats_moved":  0,
+                                                           "carousel_motion":  21.71,
+                                                           "crossing_changes":  8,
+                                                           "crossing_closed_seconds":  8.12,
+                                                           "draw_counters":  {
+                                                                                 "boat":  {
+                                                                                              "drawn":  0,
+                                                                                              "skipped":  0
+                                                                                          },
+                                                                                 "crossing":  {
+                                                                                                  "drawn":  202,
+                                                                                                  "skipped":  0
+                                                                                              },
+                                                                                 "playground":  {
+                                                                                                    "drawn":  984,
+                                                                                                    "skipped":  0
+                                                                                                },
+                                                                                 "train_indicator":  {
+                                                                                                         "drawn":  70,
+                                                                                                         "skipped":  0
+                                                                                                     }
+                                                                             },
+                                                           "playground_active_samples":  63,
+                                                           "sample_ms":  26.624,
+                                                           "samples":  63,
+                                                           "slide_progress":  0.97,
+                                                           "swing_motion":  29.66,
+                                                           "waiting_seconds":  3.11,
+                                                           "waiting_segments":  2,
+                                                           "watered_beds":  0
+                                                       }
+                                      },
+                                      {
+                                          "mode":  "near",
+                                          "ok":  true,
+                                          "perf_fixes":  "O1+O2",
+                                          "counters":  {
+                                                           "boat_distance":  0.0,
+                                                           "boat_distances":  [
+
+                                                                              ],
+                                                           "boat_sailing_samples":  0,
+                                                           "boats_moved":  0,
+                                                           "carousel_motion":  21.68,
+                                                           "crossing_changes":  8,
+                                                           "crossing_closed_seconds":  8.09,
+                                                           "draw_counters":  {
+                                                                                 "boat":  {
+                                                                                              "drawn":  0,
+                                                                                              "skipped":  0
+                                                                                          },
+                                                                                 "crossing":  {
+                                                                                                  "drawn":  186,
+                                                                                                  "skipped":  0
+                                                                                              },
+                                                                                 "playground":  {
+                                                                                                    "drawn":  960,
+                                                                                                    "skipped":  0
+                                                                                                },
+                                                                                 "train_indicator":  {
+                                                                                                         "drawn":  74,
+                                                                                                         "skipped":  0
+                                                                                                     }
+                                                                             },
+                                                           "playground_active_samples":  67,
+                                                           "sample_ms":  26.677,
+                                                           "samples":  67,
+                                                           "slide_progress":  0.99,
+                                                           "swing_motion":  29.51,
+                                                           "waiting_seconds":  3.26,
+                                                           "waiting_segments":  2,
+                                                           "watered_beds":  0
+                                                       }
+                                      }
+                                  ],
+                     "prep":  [
+                                  {
+                                      "mode":  "map",
+                                      "video_mem":  141523410.0,
+                                      "build_ms":  1422.1,
+                                      "spawn_ms":  2563.8,
+                                      "warmup_max_ms":  1568.5
+                                  },
+                                  {
+                                      "mode":  "near",
+                                      "video_mem":  137588702.0,
+                                      "build_ms":  1364.7,
+                                      "spawn_ms":  2555.0,
+                                      "warmup_max_ms":  1729.2
+                                  }
+                              ]
+                 },
+                 {
+                     "run":  "B1",
+                     "fixes":  "O1+O2+B1A+B1B+B1C+B1D",
+                     "result_dir":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-tablet-3d-361e0ae135b14765b64030dd6680c99d\\results.json",
+                     "metadata":  {
+                                      "cases":  2,
+                                      "character_variant":  "D",
+                                      "clock":  "realtime",
+                                      "device":  "Adreno (TM) 610",
+                                      "driver":  "",
+                                      "fixture":  "regular",
+                                      "fixture_stats":  {
+                                                            "gameplay":  {
+                                                                             "car_passengers":  16,
+                                                                             "depots":  1,
+                                                                             "parked_cars":  2,
+                                                                             "parking_lots":  2
+                                                                         },
+                                                            "houses":  12,
+                                                            "landscape_cells":  744,
+                                                            "roads":  4,
+                                                            "scenario":  "S2",
+                                                            "shadow_compatibility":  false,
+                                                            "snapshot_sha256":  "e0314f512a02c9993c2834d0f121cdc2972ab6b44a55855de4a0760eac186bde",
+                                                            "static_nodes":  338,
+                                                            "trees":  699,
+                                                            "world_size":  [
+                                                                               2496,
+                                                                               1728
+                                                                           ]
+                                                        },
+                                      "fps_cap":  0,
+                                      "measure_seconds":  8.0,
+                                      "method":  "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+                                      "method_revision":  "shared-view-controller-v5",
+                                      "model":  "SM-T500",
+                                      "os":  "Android",
+                                      "perf_fixes":  "O1+O2+B1A+B1B+B1C+B1D",
+                                      "profile":  "gameplay_s2",
+                                      "render_scale":  1.0,
+                                      "renderer":  "gl_compatibility/OpenGL ES",
+                                      "viewport":  [
+                                                       1280.0,
+                                                       768.0
+                                                   ],
+                                      "vsync":  1,
+                                      "warmup":  60
+                                  },
+                     "results":  [
+                                     {
+                                         "mode":  "map",
+                                         "p50_ms":  45.423,
+                                         "p95_ms":  52.9,
+                                         "mean_ms":  46.1056436781609,
+                                         "max_ms":  62.809,
+                                         "mean_main_update_ms":  36.2625172413793,
+                                         "mean_render_phase_ms":  7.99345977011495,
+                                         "frames":  174,
+                                         "viewport_3d":  [
+                                                             1280,
+                                                             768
+                                                         ],
+                                         "guard":  [
+                                                       0,
+                                                       0
+                                                   ],
+                                         "draw_calls_mean":  543.867816091954,
+                                         "primitives_mean":  111675.988505747,
+                                         "shadows":  true,
+                                         "measured_seconds":  8.022382
+                                     },
+                                     {
+                                         "mode":  "near",
+                                         "p50_ms":  28.361,
+                                         "p95_ms":  35.015,
+                                         "mean_ms":  28.5671459074733,
+                                         "max_ms":  66.413,
+                                         "mean_main_update_ms":  15.8995338078292,
+                                         "mean_render_phase_ms":  5.99021708185053,
+                                         "frames":  281,
+                                         "viewport_3d":  [
+                                                             1280,
+                                                             768
+                                                         ],
+                                         "guard":  [
+                                                       0,
+                                                       0
+                                                   ],
+                                         "draw_calls_mean":  266.939501779359,
+                                         "primitives_mean":  161957.932384342,
+                                         "shadows":  false,
+                                         "measured_seconds":  8.027368
+                                     }
+                                 ],
+                     "activity":  [
+                                      {
+                                          "mode":  "map",
+                                          "ok":  true,
+                                          "perf_fixes":  "O1+O2+B1A+B1B+B1C+B1D",
+                                          "counters":  {
+                                                           "boat_distance":  0.0,
+                                                           "boat_distances":  [
+
+                                                                              ],
+                                                           "boat_sailing_samples":  0,
+                                                           "boats_moved":  0,
+                                                           "carousel_motion":  21.71,
+                                                           "crossing_changes":  8,
+                                                           "crossing_closed_seconds":  7.77,
+                                                           "draw_counters":  {
+                                                                                 "boat":  {
+                                                                                              "drawn":  0,
+                                                                                              "skipped":  0
+                                                                                          },
+                                                                                 "crossing":  {
+                                                                                                  "drawn":  212,
+                                                                                                  "skipped":  0
+                                                                                              },
+                                                                                 "playground":  {
+                                                                                                    "drawn":  1044,
+                                                                                                    "skipped":  0
+                                                                                                },
+                                                                                 "train_indicator":  {
+                                                                                                         "drawn":  76,
+                                                                                                         "skipped":  0
+                                                                                                     }
+                                                                             },
+                                                           "playground_active_samples":  61,
+                                                           "sample_ms":  24.654,
+                                                           "samples":  61,
+                                                           "slide_progress":  0.98,
+                                                           "swing_motion":  29.6,
+                                                           "waiting_seconds":  3.21,
+                                                           "waiting_segments":  2,
+                                                           "watered_beds":  0
+                                                       }
+                                      },
+                                      {
+                                          "mode":  "near",
+                                          "ok":  true,
+                                          "perf_fixes":  "O1+O2+B1A+B1B+B1C+B1D",
+                                          "counters":  {
+                                                           "boat_distance":  0.0,
+                                                           "boat_distances":  [
+
+                                                                              ],
+                                                           "boat_sailing_samples":  0,
+                                                           "boats_moved":  0,
+                                                           "carousel_motion":  21.8,
+                                                           "crossing_changes":  8,
+                                                           "crossing_closed_seconds":  8.19,
+                                                           "draw_counters":  {
+                                                                                 "boat":  {
+                                                                                              "drawn":  0,
+                                                                                              "skipped":  0
+                                                                                          },
+                                                                                 "crossing":  {
+                                                                                                  "drawn":  0,
+                                                                                                  "skipped":  346
+                                                                                              },
+                                                                                 "playground":  {
+                                                                                                    "drawn":  0,
+                                                                                                    "skipped":  1686
+                                                                                                },
+                                                                                 "train_indicator":  {
+                                                                                                         "drawn":  0,
+                                                                                                         "skipped":  116
+                                                                                                     }
+                                                                             },
+                                                           "playground_active_samples":  71,
+                                                           "sample_ms":  33.538,
+                                                           "samples":  71,
+                                                           "slide_progress":  0.99,
+                                                           "swing_motion":  29.65,
+                                                           "waiting_seconds":  3.26,
+                                                           "waiting_segments":  2,
+                                                           "watered_beds":  0
+                                                       }
+                                      }
+                                  ],
+                     "prep":  [
+                                  {
+                                      "mode":  "map",
+                                      "video_mem":  137264322.0,
+                                      "build_ms":  1470.0,
+                                      "spawn_ms":  2562.2,
+                                      "warmup_max_ms":  1615.1
+                                  },
+                                  {
+                                      "mode":  "near",
+                                      "video_mem":  135251830.0,
+                                      "build_ms":  1398.9,
+                                      "spawn_ms":  2531.3,
+                                      "warmup_max_ms":  1663.3
+                                  }
+                              ]
+                 },
+                 {
+                     "run":  "B2",
+                     "fixes":  "O1+O2+B1A+B1B+B1C+B1D",
+                     "result_dir":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-tablet-3d-c4a3399194eb4eaab3617228514d50f5\\results.json",
+                     "metadata":  {
+                                      "cases":  2,
+                                      "character_variant":  "D",
+                                      "clock":  "realtime",
+                                      "device":  "Adreno (TM) 610",
+                                      "driver":  "",
+                                      "fixture":  "regular",
+                                      "fixture_stats":  {
+                                                            "gameplay":  {
+                                                                             "car_passengers":  16,
+                                                                             "depots":  1,
+                                                                             "parked_cars":  2,
+                                                                             "parking_lots":  2
+                                                                         },
+                                                            "houses":  12,
+                                                            "landscape_cells":  744,
+                                                            "roads":  4,
+                                                            "scenario":  "S2",
+                                                            "shadow_compatibility":  false,
+                                                            "snapshot_sha256":  "e0314f512a02c9993c2834d0f121cdc2972ab6b44a55855de4a0760eac186bde",
+                                                            "static_nodes":  338,
+                                                            "trees":  699,
+                                                            "world_size":  [
+                                                                               2496,
+                                                                               1728
+                                                                           ]
+                                                        },
+                                      "fps_cap":  0,
+                                      "measure_seconds":  8.0,
+                                      "method":  "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+                                      "method_revision":  "shared-view-controller-v5",
+                                      "model":  "SM-T500",
+                                      "os":  "Android",
+                                      "perf_fixes":  "O1+O2+B1A+B1B+B1C+B1D",
+                                      "profile":  "gameplay_s2",
+                                      "render_scale":  1.0,
+                                      "renderer":  "gl_compatibility/OpenGL ES",
+                                      "viewport":  [
+                                                       1280.0,
+                                                       768.0
+                                                   ],
+                                      "vsync":  1,
+                                      "warmup":  60
+                                  },
+                     "results":  [
+                                     {
+                                         "mode":  "map",
+                                         "p50_ms":  45.66,
+                                         "p95_ms":  53.096,
+                                         "mean_ms":  46.2208735632184,
+                                         "max_ms":  61.447,
+                                         "mean_main_update_ms":  36.2528965517241,
+                                         "mean_render_phase_ms":  7.96988505747126,
+                                         "frames":  174,
+                                         "viewport_3d":  [
+                                                             1280,
+                                                             768
+                                                         ],
+                                         "guard":  [
+                                                       0,
+                                                       0
+                                                   ],
+                                         "draw_calls_mean":  543.948275862069,
+                                         "primitives_mean":  111711.540229885,
+                                         "shadows":  true,
+                                         "measured_seconds":  8.042432
+                                     },
+                                     {
+                                         "mode":  "near",
+                                         "p50_ms":  28.334,
+                                         "p95_ms":  34.748,
+                                         "mean_ms":  28.6348071428571,
+                                         "max_ms":  64.57,
+                                         "mean_main_update_ms":  15.9008392857143,
+                                         "mean_render_phase_ms":  6.01349285714286,
+                                         "frames":  280,
+                                         "viewport_3d":  [
+                                                             1280,
+                                                             768
+                                                         ],
+                                         "guard":  [
+                                                       0,
+                                                       0
+                                                   ],
+                                         "draw_calls_mean":  266.957142857143,
+                                         "primitives_mean":  161963.428571429,
+                                         "shadows":  false,
+                                         "measured_seconds":  8.017746
+                                     }
+                                 ],
+                     "activity":  [
+                                      {
+                                          "mode":  "map",
+                                          "ok":  true,
+                                          "perf_fixes":  "O1+O2+B1A+B1B+B1C+B1D",
+                                          "counters":  {
+                                                           "boat_distance":  0.0,
+                                                           "boat_distances":  [
+
+                                                                              ],
+                                                           "boat_sailing_samples":  0,
+                                                           "boats_moved":  0,
+                                                           "carousel_motion":  21.71,
+                                                           "crossing_changes":  8,
+                                                           "crossing_closed_seconds":  7.98,
+                                                           "draw_counters":  {
+                                                                                 "boat":  {
+                                                                                              "drawn":  0,
+                                                                                              "skipped":  0
+                                                                                          },
+                                                                                 "crossing":  {
+                                                                                                  "drawn":  212,
+                                                                                                  "skipped":  0
+                                                                                              },
+                                                                                 "playground":  {
+                                                                                                    "drawn":  1044,
+                                                                                                    "skipped":  0
+                                                                                                },
+                                                                                 "train_indicator":  {
+                                                                                                         "drawn":  76,
+                                                                                                         "skipped":  0
+                                                                                                     }
+                                                                             },
+                                                           "playground_active_samples":  60,
+                                                           "sample_ms":  23.883,
+                                                           "samples":  60,
+                                                           "slide_progress":  0.98,
+                                                           "swing_motion":  29.65,
+                                                           "waiting_seconds":  3.34,
+                                                           "waiting_segments":  2,
+                                                           "watered_beds":  0
+                                                       }
+                                      },
+                                      {
+                                          "mode":  "near",
+                                          "ok":  true,
+                                          "perf_fixes":  "O1+O2+B1A+B1B+B1C+B1D",
+                                          "counters":  {
+                                                           "boat_distance":  0.0,
+                                                           "boat_distances":  [
+
+                                                                              ],
+                                                           "boat_sailing_samples":  0,
+                                                           "boats_moved":  0,
+                                                           "carousel_motion":  21.8,
+                                                           "crossing_changes":  8,
+                                                           "crossing_closed_seconds":  8.47,
+                                                           "draw_counters":  {
+                                                                                 "boat":  {
+                                                                                              "drawn":  0,
+                                                                                              "skipped":  0
+                                                                                          },
+                                                                                 "crossing":  {
+                                                                                                  "drawn":  0,
+                                                                                                  "skipped":  344
+                                                                                              },
+                                                                                 "playground":  {
+                                                                                                    "drawn":  0,
+                                                                                                    "skipped":  1680
+                                                                                                },
+                                                                                 "train_indicator":  {
+                                                                                                         "drawn":  0,
+                                                                                                         "skipped":  116
+                                                                                                     }
+                                                                             },
+                                                           "playground_active_samples":  71,
+                                                           "sample_ms":  33.297,
+                                                           "samples":  71,
+                                                           "slide_progress":  0.98,
+                                                           "swing_motion":  29.6,
+                                                           "waiting_seconds":  3.18,
+                                                           "waiting_segments":  2,
+                                                           "watered_beds":  0
+                                                       }
+                                      }
+                                  ],
+                     "prep":  [
+                                  {
+                                      "mode":  "map",
+                                      "video_mem":  137263026.0,
+                                      "build_ms":  1423.1,
+                                      "spawn_ms":  2555.0,
+                                      "warmup_max_ms":  1573.6
+                                  },
+                                  {
+                                      "mode":  "near",
+                                      "video_mem":  135251830.0,
+                                      "build_ms":  1379.1,
+                                      "spawn_ms":  2531.1,
+                                      "warmup_max_ms":  1632.5
+                                  }
+                              ]
+                 },
+                 {
+                     "run":  "A2",
+                     "fixes":  "O1+O2",
+                     "result_dir":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-tablet-3d-cde4b8ede31d42c59fc6c81e63a24e96\\results.json",
+                     "metadata":  {
+                                      "cases":  2,
+                                      "character_variant":  "D",
+                                      "clock":  "realtime",
+                                      "device":  "Adreno (TM) 610",
+                                      "driver":  "",
+                                      "fixture":  "regular",
+                                      "fixture_stats":  {
+                                                            "gameplay":  {
+                                                                             "car_passengers":  16,
+                                                                             "depots":  1,
+                                                                             "parked_cars":  2,
+                                                                             "parking_lots":  2
+                                                                         },
+                                                            "houses":  12,
+                                                            "landscape_cells":  744,
+                                                            "roads":  4,
+                                                            "scenario":  "S2",
+                                                            "shadow_compatibility":  false,
+                                                            "snapshot_sha256":  "e0314f512a02c9993c2834d0f121cdc2972ab6b44a55855de4a0760eac186bde",
+                                                            "static_nodes":  338,
+                                                            "trees":  699,
+                                                            "world_size":  [
+                                                                               2496,
+                                                                               1728
+                                                                           ]
+                                                        },
+                                      "fps_cap":  0,
+                                      "measure_seconds":  8.0,
+                                      "method":  "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+                                      "method_revision":  "shared-view-controller-v5",
+                                      "model":  "SM-T500",
+                                      "os":  "Android",
+                                      "perf_fixes":  "O1+O2",
+                                      "profile":  "gameplay_s2",
+                                      "render_scale":  1.0,
+                                      "renderer":  "gl_compatibility/OpenGL ES",
+                                      "viewport":  [
+                                                       1280.0,
+                                                       768.0
+                                                   ],
+                                      "vsync":  1,
+                                      "warmup":  60
+                                  },
+                     "results":  [
+                                     {
+                                         "mode":  "map",
+                                         "p50_ms":  45.529,
+                                         "p95_ms":  53.084,
+                                         "mean_ms":  46.3380982658959,
+                                         "max_ms":  59.829,
+                                         "mean_main_update_ms":  36.4060867052023,
+                                         "mean_render_phase_ms":  7.98787283236994,
+                                         "frames":  173,
+                                         "viewport_3d":  [
+                                                             1280,
+                                                             768
+                                                         ],
+                                         "guard":  [
+                                                       0,
+                                                       0
+                                                   ],
+                                         "draw_calls_mean":  543.890173410405,
+                                         "primitives_mean":  111722.514450867,
+                                         "shadows":  true,
+                                         "measured_seconds":  8.016491
+                                     },
+                                     {
+                                         "mode":  "near",
+                                         "p50_ms":  51.079,
+                                         "p95_ms":  56.472,
+                                         "mean_ms":  50.3350314465409,
+                                         "max_ms":  88.675,
+                                         "mean_main_update_ms":  42.1646981132075,
+                                         "mean_render_phase_ms":  6.21089937106918,
+                                         "frames":  159,
+                                         "viewport_3d":  [
+                                                             1088,
+                                                             653
+                                                         ],
+                                         "guard":  [
+                                                       1,
+                                                       1
+                                                   ],
+                                         "draw_calls_mean":  268.723270440252,
+                                         "primitives_mean":  162160.408805031,
+                                         "shadows":  false,
+                                         "measured_seconds":  8.00327
+                                     }
+                                 ],
+                     "activity":  [
+                                      {
+                                          "mode":  "map",
+                                          "ok":  true,
+                                          "perf_fixes":  "O1+O2",
+                                          "counters":  {
+                                                           "boat_distance":  0.0,
+                                                           "boat_distances":  [
+
+                                                                              ],
+                                                           "boat_sailing_samples":  0,
+                                                           "boats_moved":  0,
+                                                           "carousel_motion":  21.71,
+                                                           "crossing_changes":  8,
+                                                           "crossing_closed_seconds":  7.79,
+                                                           "draw_counters":  {
+                                                                                 "boat":  {
+                                                                                              "drawn":  0,
+                                                                                              "skipped":  0
+                                                                                          },
+                                                                                 "crossing":  {
+                                                                                                  "drawn":  212,
+                                                                                                  "skipped":  0
+                                                                                              },
+                                                                                 "playground":  {
+                                                                                                    "drawn":  1038,
+                                                                                                    "skipped":  0
+                                                                                                },
+                                                                                 "train_indicator":  {
+                                                                                                         "drawn":  74,
+                                                                                                         "skipped":  0
+                                                                                                     }
+                                                                             },
+                                                           "playground_active_samples":  61,
+                                                           "sample_ms":  25.371,
+                                                           "samples":  61,
+                                                           "slide_progress":  0.98,
+                                                           "swing_motion":  29.62,
+                                                           "waiting_seconds":  3.15,
+                                                           "waiting_segments":  2,
+                                                           "watered_beds":  0
+                                                       }
+                                      },
+                                      {
+                                          "mode":  "near",
+                                          "ok":  true,
+                                          "perf_fixes":  "O1+O2",
+                                          "counters":  {
+                                                           "boat_distance":  0.0,
+                                                           "boat_distances":  [
+
+                                                                              ],
+                                                           "boat_sailing_samples":  0,
+                                                           "boats_moved":  0,
+                                                           "carousel_motion":  21.68,
+                                                           "crossing_changes":  8,
+                                                           "crossing_closed_seconds":  7.95,
+                                                           "draw_counters":  {
+                                                                                 "boat":  {
+                                                                                              "drawn":  0,
+                                                                                              "skipped":  0
+                                                                                          },
+                                                                                 "crossing":  {
+                                                                                                  "drawn":  184,
+                                                                                                  "skipped":  0
+                                                                                              },
+                                                                                 "playground":  {
+                                                                                                    "drawn":  954,
+                                                                                                    "skipped":  0
+                                                                                                },
+                                                                                 "train_indicator":  {
+                                                                                                         "drawn":  72,
+                                                                                                         "skipped":  0
+                                                                                                     }
+                                                                             },
+                                                           "playground_active_samples":  69,
+                                                           "sample_ms":  27.657,
+                                                           "samples":  69,
+                                                           "slide_progress":  1.0,
+                                                           "swing_motion":  29.7,
+                                                           "waiting_seconds":  3.06,
+                                                           "waiting_segments":  2,
+                                                           "watered_beds":  0
+                                                       }
+                                      }
+                                  ],
+                     "prep":  [
+                                  {
+                                      "mode":  "map",
+                                      "video_mem":  137263026.0,
+                                      "build_ms":  1433.0,
+                                      "spawn_ms":  2558.3,
+                                      "warmup_max_ms":  1580.5
+                                  },
+                                  {
+                                      "mode":  "near",
+                                      "video_mem":  133382918.0,
+                                      "build_ms":  1386.7,
+                                      "spawn_ms":  2526.5,
+                                      "warmup_max_ms":  1680.8
+                                  }
+                              ]
+                 }
+             ],
+    "summary":  {
+                    "map":  {
+                                "A":  {
+                                          "runs":  [
+                                                       {
+                                                           "p95_ms":  57.294,
+                                                           "mean_ms":  48.797012195122,
+                                                           "main_update_ms":  38.430006097561,
+                                                           "viewport":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                           "guard":  [
+                                                                         0,
+                                                                         0
+                                                                     ]
+                                                       },
+                                                       {
+                                                           "p95_ms":  53.084,
+                                                           "mean_ms":  46.3380982658959,
+                                                           "main_update_ms":  36.4060867052023,
+                                                           "viewport":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                           "guard":  [
+                                                                         0,
+                                                                         0
+                                                                     ]
+                                                       }
+                                                   ],
+                                          "avg_p95_ms":  55.189,
+                                          "avg_mean_ms":  47.568,
+                                          "avg_main_update_ms":  37.418
+                                      },
+                                "B":  {
+                                          "runs":  [
+                                                       {
+                                                           "p95_ms":  52.9,
+                                                           "mean_ms":  46.1056436781609,
+                                                           "main_update_ms":  36.2625172413793,
+                                                           "viewport":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                           "guard":  [
+                                                                         0,
+                                                                         0
+                                                                     ]
+                                                       },
+                                                       {
+                                                           "p95_ms":  53.096,
+                                                           "mean_ms":  46.2208735632184,
+                                                           "main_update_ms":  36.2528965517241,
+                                                           "viewport":  [
+                                                                            1280,
+                                                                            768
+                                                                        ],
+                                                           "guard":  [
+                                                                         0,
+                                                                         0
+                                                                     ]
+                                                       }
+                                                   ],
+                                          "avg_p95_ms":  52.998,
+                                          "avg_mean_ms":  46.163,
+                                          "avg_main_update_ms":  36.258
+                                      }
+                            },
+                    "near":  {
+                                 "A":  {
+                                           "runs":  [
+                                                        {
+                                                            "p95_ms":  55.884,
+                                                            "mean_ms":  50.16068125,
+                                                            "main_update_ms":  41.931075,
+                                                            "viewport":  [
+                                                                             1088,
+                                                                             653
+                                                                         ],
+                                                            "guard":  [
+                                                                          1,
+                                                                          1
+                                                                      ]
+                                                        },
+                                                        {
+                                                            "p95_ms":  56.472,
+                                                            "mean_ms":  50.3350314465409,
+                                                            "main_update_ms":  42.1646981132075,
+                                                            "viewport":  [
+                                                                             1088,
+                                                                             653
+                                                                         ],
+                                                            "guard":  [
+                                                                          1,
+                                                                          1
+                                                                      ]
+                                                        }
+                                                    ],
+                                           "avg_p95_ms":  56.178,
+                                           "avg_mean_ms":  50.248,
+                                           "avg_main_update_ms":  42.048
+                                       },
+                                 "B":  {
+                                           "runs":  [
+                                                        {
+                                                            "p95_ms":  35.015,
+                                                            "mean_ms":  28.5671459074733,
+                                                            "main_update_ms":  15.8995338078292,
+                                                            "viewport":  [
+                                                                             1280,
+                                                                             768
+                                                                         ],
+                                                            "guard":  [
+                                                                          0,
+                                                                          0
+                                                                      ]
+                                                        },
+                                                        {
+                                                            "p95_ms":  34.748,
+                                                            "mean_ms":  28.6348071428571,
+                                                            "main_update_ms":  15.9008392857143,
+                                                            "viewport":  [
+                                                                             1280,
+                                                                             768
+                                                                         ],
+                                                            "guard":  [
+                                                                          0,
+                                                                          0
+                                                                      ]
+                                                        }
+                                                    ],
+                                           "avg_p95_ms":  34.882,
+                                           "avg_mean_ms":  28.601,
+                                           "avg_main_update_ms":  15.9
+                                       }
+                             }
+                },
+    "notes":  [
+                  "A near runs hit the frame guard (level 1, 1088x653); B near runs stayed at 1280x768, so the A side was measured at a lower resolution and is still slower.",
+                  "video_memory_bytes is not present in gameplay BENCH_3D lines; prep.video_mem from BENCH_3D_PREP is included.",
+                  "Boat draw counters are zero because scenario S2 has no boats."
+              ]
+}
