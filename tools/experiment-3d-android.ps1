@@ -275,7 +275,9 @@ try {
         }
         $blank = @($results | Where-Object { $_.PSObject.Properties.Name -contains 'picture_colors' -and $_.picture_colors -ge 0 -and $_.picture_colors -lt 12 })
         if ($blank.Count) { throw "3D picture looks blank (flat colour) in: $(($blank.mode) -join ', '). Frame times are meaningless: $directory" }
-        $metadata = @($lines | Where-Object { $_ -match 'VIEW3D_META \{' } | ForEach-Object { ($_ -replace '^.*?VIEW3D_META ', '') | ConvertFrom-Json })[-1]
+        $metaLine = (@($lines | Where-Object { $_ -match 'VIEW3D_META \{' })[-1] -replace '^.*?VIEW3D_META ', '')
+        if ($metaLine -match ',"switch_diag":' -and -not $metaLine.EndsWith('}')) { $metaLine = ($metaLine -replace ',"switch_diag":.*$', '}') }
+        $metadata = $metaLine | ConvertFrom-Json
         # A profile may report its own lines instead of BENCH_3D (surface_flicker).
         $modes = @($results | ForEach-Object { $_.mode })
         if ($results.Count -ne $metadata.cases -or @($modes | Select-Object -Unique).Count -ne $metadata.cases -or @($results | Where-Object profile -NE $setting).Count -or $metadata.fixture -ne $Fixture) { throw 'Incomplete or mismatched 3D comparison.' }
