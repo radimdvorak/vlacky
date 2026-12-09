@@ -152,6 +152,7 @@ func run() -> void:
 			comparison.profile_label = "hitch_gameplay"
 			comparison.hitch_gameplay_cases = true
 			comparison.game_ui = true
+		if arg == "--hitch-no-probes": comparison.hitch_no_probes = true
 		if arg.begins_with("--hitch-threshold="):
 			comparison.hitch_threshold = clampf(float(arg.trim_prefix("--hitch-threshold=")), 1.0, 1000.0)
 			comparison.hitch_minor_threshold = comparison.hitch_threshold
@@ -194,6 +195,11 @@ func run() -> void:
 			comparison.free()
 			quit(1)
 			return
+	elif comparison.hitch_no_probes:
+		push_error("--hitch-no-probes requires --hitch-gameplay")
+		comparison.free()
+		quit(1)
+		return
 	if unique_profiles.size() > 1:
 		push_error("Choose only one comparison profile: " + ", ".join(unique_profiles))
 		comparison.free()

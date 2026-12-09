@@ -25,6 +25,7 @@ var request_hitch_threshold := 0.0
 var request_hitch_minor_threshold := 0.0
 var request_hitch_seconds := 0.0
 var request_hitch_views: PackedStringArray = []
+var request_hitch_no_probes := false
 const REQUEST_PATH := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-request.json"
 
 func _ready() -> void:
@@ -483,6 +484,7 @@ func _maybe_run_request() -> void:
 	if hitch_views is Array:
 		for view_name in hitch_views: request_hitch_views.append(str(view_name))
 	elif hitch_views is String and hitch_views != "": request_hitch_views.append(hitch_views)
+	request_hitch_no_probes = bool(parsed.get("hitch_no_probes", false))
 	var views = parsed.get("people_views", [])
 	if views is Array:
 		for view_name in views: request_people_views.append(str(view_name))
@@ -623,6 +625,7 @@ func start(action: String) -> void:
 		comparison.profile_label = "hitch_gameplay"
 		comparison.hitch_gameplay_cases = true
 		comparison.game_ui = true
+		comparison.hitch_no_probes = request_hitch_no_probes
 		comparison.measure_seconds = request_hitch_seconds if request_hitch_seconds > 0.0 else 60.0
 		comparison.hitch_seconds = comparison.measure_seconds
 		if request_hitch_threshold > 0.0: comparison.hitch_threshold = request_hitch_threshold

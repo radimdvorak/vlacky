@@ -51,6 +51,7 @@ param(
     [ValidateSet('on','off')][string]$FrameGuard = 'on',
     # E5: live gameplay stress world with the hitch recorder (near and cab).
     [switch]$HitchGameplay,
+    [switch]$HitchNoProbes,
     [ValidateRange(1,1000)][double]$HitchThreshold = 0,
     [ValidateRange(1,1000)][double]$HitchMinorThreshold = 0,
     [ValidateRange(1,600)][double]$HitchSeconds = 0,
@@ -94,6 +95,7 @@ if ($Scenario -and $Fixture -eq 'demo') { throw 'Scénáře vyžadují -Fixture 
 if ($HitchGameplay -and -not $Benchmark) { throw '-HitchGameplay je součástí benchmarku; přidejte -Benchmark.' }
 if ($HitchGameplay -and ($Gameplay -or $PeopleOnly -or $Scenario -or $GameplayGarden -or $GameplayPlayground -or $GameplayBoatStreams)) { throw 'Vyberte pouze jeden profil.' }
 if ($HitchGameplay -and $Fixture -eq 'demo') { throw 'hitch_gameplay vyžaduje -Fixture regular nebo stress.' }
+if ($HitchNoProbes -and -not $HitchGameplay) { throw '-HitchNoProbes platí jen s -HitchGameplay.' }
 if (-not $HitchGameplay -and ($HitchThreshold -gt 0 -or $HitchMinorThreshold -gt 0 -or $HitchSeconds -gt 0 -or $HitchViews -ne 'both')) { throw 'Hitch parametry platí jen s -HitchGameplay.' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople je alias varianty C; nekombinujte ho s variantou D.' }
 if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
@@ -139,6 +141,7 @@ if ($Gameplay) { $userArguments += "--gameplay" }
 if ($Scenario) { $userArguments += ('"--scenario={0}"' -f $Scenario) }
 if ($HitchGameplay) {
     $userArguments += '--hitch-gameplay'
+    if ($HitchNoProbes) { $userArguments += '--hitch-no-probes' }
     if ($HitchThreshold -gt 0) { $userArguments += ('"--hitch-threshold={0}"' -f $HitchThreshold.ToString([Globalization.CultureInfo]::InvariantCulture)) }
     if ($HitchMinorThreshold -gt 0) { $userArguments += ('"--hitch-minor-threshold={0}"' -f $HitchMinorThreshold.ToString([Globalization.CultureInfo]::InvariantCulture)) }
     if ($HitchSeconds -gt 0) { $userArguments += ('"--hitch-seconds={0}"' -f $HitchSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)) }

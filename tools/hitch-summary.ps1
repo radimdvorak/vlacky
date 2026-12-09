@@ -43,6 +43,7 @@ $ProbeColumns = @{
 }
 
 $script:Medians = $null
+$script:ProbeMode = $true
 
 function Get-Field($Row, [string]$Name) {
     if (-not $Row.ContainsKey($Name)) { return 0.0 }
@@ -59,6 +60,52 @@ function Get-Median([string]$Name) {
 function Get-BaseClass([string]$Class) {
     $parts = $Class -split ' ', 2
     return $parts[0]
+}
+
+function Get-DerivedSteps([double]$DeltaMs) {
+    if ($DeltaMs -le 0.0) { return 1 }
+    $delta = $DeltaMs / 1000.0
+    $maxStep = if ($delta -gt 1.5 / 60.0) { 1.0 / 20.0 } else { 1.0 / 60.0 }
+    $capped = [Math]::Min($delta, 4.0 / 60.0)
+    if ([Math]::Abs($maxStep - 1.0 / 60.0) -lt 1e-12) {
+        return [Math]::Max(1, [int][Math]::Ceiling($capped * 60.0))
+    }
+    return [Math]::Max(1, [int][Math]::Ceiling($capped / $maxStep - 0.0001))
+}
+
+function Get-Percentile($Values, [double]$Fraction) {
+    $sorted = @($Values | Sort-Object)
+    if ($sorted.Count -eq 0) { return 0.0 }
+    $index = [Math]::Min($sorted.Count - 1, [Math]::Max(0, [int][Math]::Ceiling($sorted.Count * $Fraction) - 1))
+    return [double]$sorted[$index]
+}
+
+function Get-ChainStats($Rows, [double]$MinFrame) {
+    $selected = @($Rows | Where-Object { (Get-Field $_ 'frame_ms') -gt $MinFrame } | Sort-Object { Get-Field $_ 't' })
+    $chains = @()
+    $current = @()
+    $previousT = -999.0
+    $previousFrame = 0.0
+    foreach ($row in $selected) {
+        $t = Get-Field $row 't'
+        $frame = Get-Field $row 'frame_ms'
+        $continuous = $current.Count -gt 0 -and (($t - ($previousT + $previousFrame / 1000.0)) -lt 0.01)
+        if ($continuous) {
+            $current += ,$row
+        } else {
+            if ($current.Count -gt 0) { $chains += ,$current }
+            $current = @($row)
+        }
+        $previousT = $t
+        $previousFrame = $frame
+    }
+    if ($current.Count -gt 0) { $chains += ,$current }
+    $lengths = @($chains | ForEach-Object { $_.Count } | Group-Object | Sort-Object { [int]$_.Name } | ForEach-Object { @{ length = [int]$_.Name; count = $_.Count } })
+    $max = 0
+    $sum = 0
+    foreach ($chain in $chains) { $max = [Math]::Max($max, $chain.Count); $sum += $chain.Count }
+    $mean = if ($chains.Count -gt 0) { [Math]::Round($sum / $chains.Count, 2) } else { 0.0 }
+    return @{ count = $chains.Count; max = $max; mean = $mean; lengths = $lengths }
 }
 
 function Get-Dominant($Row) {
@@ -97,15 +144,29 @@ function Get-Class($Row, [double]$Period) {
     $builds = Get-Field $Row 'builds'
     $objectDelta = Get-Field $Row 'objects_delta'
     $nodeDelta = Get-Field $Row 'nodes_delta'
-    $dominant = Get-Dominant $Row
-    $Row['_dominant'] = $dominant.label
-    $Row['_dominant_excess'] = $dominant.excess
+    if ($script:ProbeMode) {
+        $dominant = Get-Dominant $Row
+        $Row['_dominant'] = $dominant.label
+        $Row['_dominant_excess'] = $dominant.excess
+    } else {
+        $Row['_dominant'] = ''
+        $Row['_dominant_excess'] = 0.0
+    }
     $Row['_update_excess'] = $updateExcess
     $Row['_render_excess'] = $renderExcess
     $Row['_rest_excess'] = $restExcess
     # H3: a geometry rebuild or a large object/node jump while update dominates.
     if (([Math]::Abs($builds) -gt 0 -or [Math]::Abs($objectDelta) -ge 100 -or [Math]::Abs($nodeDelta) -ge 100) -and $updateExcess -ge 0.5 * $frameExcess) {
         return 'H3'
+    }
+    if (-not $script:ProbeMode) {
+        if ($renderExcess -ge 0.5 -and $renderExcess -ge $updateExcess) { return 'H4' }
+        if ([Math]::Abs($guardDelta) -ge 1.0) { return 'H4' }
+        if ($Period -gt 0.0 -and (Get-Field $Row 'prev_slow') -lt 0.5 -and $Row.ContainsKey('_gap')) {
+            $gap = [double]$Row['_gap']
+            if ([Math]::Abs($gap - $Period) -le 0.1 * $Period) { return 'H2' }
+        }
+        return 'H5'
     }
     if ($updateExcess -ge $renderExcess) {
         if ($dominant.excess -ge 0.5 -and $dominant.excess -ge 0.6 * [Math]::Max($updateExcess, 0.01)) { return 'H1 ' + $dominant.label }
@@ -125,6 +186,10 @@ function Read-Hitch([string]$File) {
     $data = Get-Content -LiteralPath $File -Raw -Encoding UTF8 | ConvertFrom-Json
     $columns = @($data.columns)
     $script:Medians = $data.medians
+    $script:ProbeMode = $true
+    if ($null -ne $data.PSObject.Properties['probe_mode']) { $script:ProbeMode = [bool]$data.probe_mode }
+    $substepsSource = 'counter'
+    if ($null -ne $data.PSObject.Properties['substeps_source']) { $substepsSource = [string]$data.substeps_source }
     $threshold = if ($Threshold -gt 0.0) { $Threshold } elseif ($null -ne $data.threshold_ms) { [double]$data.threshold_ms } else { 45.0 }
     $rows = [Collections.Generic.List[hashtable]]::new()
     foreach ($raw in @($data.slow)) {
@@ -132,11 +197,42 @@ function Read-Hitch([string]$File) {
         for ($i = 0; $i -lt $columns.Count; $i++) { $row[$columns[$i]] = [double]$raw[$i] }
         $rows.Add($row)
     }
+    $allRows = $rows
+    $substepCheck = $null
+    if ($substepsSource -eq 'counter' -and $columns -contains 'traffic_delta_ms' -and $columns -contains 'traffic_substeps') {
+        $checked = 0
+        $matched = 0
+        foreach ($row in $allRows) {
+            $derived = Get-DerivedSteps (Get-Field $row 'traffic_delta_ms')
+            $actual = [int](Get-Field $row 'traffic_substeps')
+            $checked++
+            if ($derived -eq $actual) { $matched++ }
+        }
+        $share = if ($checked -gt 0) { [Math]::Round(100.0 * $matched / $checked, 1) } else { 0.0 }
+        $substepCheck = @{ checked = $checked; matched = $matched; share = $share }
+    }
+    $frameSummary = $null
+    $frameTimes = @()
+    $frameStarts = @()
+    if ($null -ne $data.PSObject.Properties['frame_times']) { $frameTimes = @($data.frame_times) }
+    if ($null -ne $data.PSObject.Properties['frame_starts']) { $frameStarts = @($data.frame_starts) }
+    if ($frameTimes.Count -gt 0 -and $frameTimes.Count -eq $frameStarts.Count) {
+        $subset = @()
+        for ($i = 0; $i -lt $frameTimes.Count; $i++) {
+            if ([double]$frameStarts[$i] -ge $FromSeconds) { $subset += [double]$frameTimes[$i] }
+        }
+        if ($subset.Count -gt 0) {
+            $sum = 0.0
+            foreach ($v in $subset) { $sum += $v }
+            $frameSummary = @{ frames = $subset.Count; p50_ms = [Math]::Round((Get-Percentile $subset 0.50), 2); p95_ms = [Math]::Round((Get-Percentile $subset 0.95), 2); p99_ms = [Math]::Round((Get-Percentile $subset 0.99), 2); max_ms = [Math]::Round(($subset | Measure-Object -Maximum).Maximum, 2); mean_ms = [Math]::Round($sum / $subset.Count, 2); from_seconds = $FromSeconds }
+        }
+    }
     if ($FromSeconds -gt 0.0) {
         $rows = @($rows | Where-Object { (Get-Field $_ 't') -ge $FromSeconds })
     }
     if ($rows.Count -eq 0) {
-        return @{ file = $File; summary = $data.summary; threshold_ms = $threshold; slow = 0; rows = @(); note = 'no slow frames' }
+        # Keep the same shape even for a run with no slow frame.
+        $rows = @()
     }
     # Period of the primary slow frames (the first of a run), not of every slow row.
     $primary = @($rows | Where-Object { (Get-Field $_ 'prev_slow') -lt 0.5 } | Sort-Object { Get-Field $_ 't' })
@@ -203,12 +299,22 @@ function Read-Hitch([string]$File) {
             $followCounts[$base] = [int]$followCounts[$base] + 1
         }
     }
+    $chainsSlow = Get-ChainStats $rows 0.0
+    $chains50 = Get-ChainStats $rows 50.0
+    $over50 = @($rows | Where-Object { (Get-Field $_ 'frame_ms') -gt 50.0 }).Count
     return @{
         file = $File
         summary = $data.summary
+        frame_summary = $frameSummary
         threshold_ms = $threshold
         from_seconds = $FromSeconds
+        probe_mode = $script:ProbeMode
+        substeps_source = $substepsSource
+        substep_check = $substepCheck
         slow = $rows.Count
+        over_50 = $over50
+        chains_slow = $chainsSlow
+        chains_50 = $chains50
         primary = $primaryTotal
         follow = $followTotal
         primary_catch_up = $primaryCatchUp
@@ -251,12 +357,22 @@ foreach ($file in $Path) {
     $result = Read-Hitch $file
     $summaries += $result
     Write-Output ('=== {0} ===' -f [IO.Path]::GetFileName($file))
-    if ($result.from_seconds -gt 0.0) { Write-Output ('subset: slow rows from {0:N1} s' -f $result.from_seconds) }
+    if ($result.from_seconds -gt 0.0) { Write-Output ('subset: slow rows and frame summary from {0:N1} s' -f $result.from_seconds) }
+    if (-not $result.probe_mode) { Write-Output ('probe mode: off, substeps {0}' -f $result.substeps_source) }
     $summary = $result.summary
     Write-Output ('frames={0} P50={1:N2} P95={2:N2} P99={3:N2} max={4:N2} ms, recorder={5:N1} us/frame' -f `
         $summary.frames, $summary.p50_ms, $summary.p95_ms, $summary.p99_ms, $summary.max_ms, $summary.recorder_us_per_frame)
+    if ($null -ne $result.frame_summary) {
+        $fs = $result.frame_summary
+        Write-Output ('window from {0:N1}s: frames={1} P50={2:N2} P95={3:N2} P99={4:N2} max={5:N2} mean={6:N2}' -f $fs.from_seconds, $fs.frames, $fs.p50_ms, $fs.p95_ms, $fs.p99_ms, $fs.max_ms, $fs.mean_ms)
+    }
+    if ($null -ne $result.substep_check) {
+        Write-Output ('substep formula vs counter: {0}/{1} ({2:N1} %)' -f $result.substep_check.matched, $result.substep_check.checked, $result.substep_check.share)
+    }
     Write-Output ('threshold={0:N1} ms, slow={1} ({2:N1} %), primary={3} (catch-up {6}), follow={4} (catch-up {5})' -f `
         $result.threshold_ms, $result.slow, (100.0 * $result.slow / [Math]::Max(1, $summary.frames)), $result.primary, $result.follow, $result.follow_catch_up, $result.primary_catch_up)
+    Write-Output ('over 50 ms: {0}; chains slow: {1} (max {2}, mean {3}); chains >50 ms: {4} (max {5})' -f `
+        $result.over_50, $result.chains_slow.count, $result.chains_slow.max, $result.chains_slow.mean, $result.chains_50.count, $result.chains_50.max)
     if ($null -ne $result.period_s -and $result.period_s -gt 0.0) {
         Write-Output ('period: {0:N3} s in {1:N0} % of {2} primary gaps' -f $result.period_s, (100.0 * $result.period_share), $result.period_gaps)
     } else {
@@ -297,9 +413,16 @@ if ($Out) {
         $plain += @{
             file = $entry.file
             summary = $entry.summary
+            frame_summary = $entry.frame_summary
             threshold_ms = $entry.threshold_ms
             from_seconds = $entry.from_seconds
+            probe_mode = $entry.probe_mode
+            substeps_source = $entry.substeps_source
+            substep_check = $entry.substep_check
             slow = $entry.slow
+            over_50 = $entry.over_50
+            chains_slow = $entry.chains_slow
+            chains_50 = $entry.chains_50
             primary = $entry.primary
             follow = $entry.follow
             primary_catch_up = $entry.primary_catch_up

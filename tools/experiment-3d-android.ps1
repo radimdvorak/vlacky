@@ -44,6 +44,7 @@ param(
     [ValidateRange(1,1000)][double]$HitchThreshold = 0,
     [ValidateRange(1,1000)][double]$HitchMinorThreshold = 0,
     [ValidateSet('near','cab','both')][string]$HitchViews = 'both',
+    [switch]$HitchNoProbes,
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300
 )
 . "$PSScriptRoot\android-common.ps1"
@@ -65,6 +66,7 @@ if (@($RequestProfiles | Where-Object { $_ -eq 'hitch_gameplay' }).Count) {
 if ($HitchThreshold -gt 0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchThreshold applies only to -Profile hitch_gameplay.' }
 if ($HitchMinorThreshold -gt 0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchMinorThreshold applies only to -Profile hitch_gameplay.' }
 if ($HitchViews -ne 'both' -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchViews applies only to -Profile hitch_gameplay.' }
+if ($HitchNoProbes -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchNoProbes applies only to -Profile hitch_gameplay.' }
 if ($MeasureSeconds -gt 0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-MeasureSeconds currently applies only to -Profile hitch_gameplay.' }
 # The pattern ignores case; the request and the variant check use upper case.
 if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
@@ -208,6 +210,7 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     if ($HitchThreshold -gt 0) { $request.hitch_threshold = $HitchThreshold }
     if ($HitchMinorThreshold -gt 0) { $request.hitch_minor_threshold = $HitchMinorThreshold }
     if ($HitchViews -ne 'both') { $request.hitch_views = @($HitchViews) }
+    if ($HitchNoProbes) { $request.hitch_no_probes = $true }
     [IO.File]::WriteAllText($local, ($request | ConvertTo-Json -Compress))
     $external = $requestPath.Substring(0, $requestPath.LastIndexOf('/'))
     Adb @('shell','mkdir','-p',$external) | Out-Null
@@ -348,6 +351,8 @@ try {
             $expectedHitchCases = if ($HitchViews -eq 'both') { 2 } else { 1 }
             if ($results.Count -ne $expectedHitchCases) { throw "hitch_gameplay expected $expectedHitchCases cases, got $($results.Count): $directory" }
             if ($metadata.frame_guard -ne $FrameGuard) { throw "hitch_gameplay did not run frame guard $FrameGuard`: $directory" }
+            if ($HitchNoProbes -and $metadata.hitch.no_probes -ne $true) { throw "hitch_gameplay did not run the probe-free recorder: $directory" }
+            if (-not $HitchNoProbes -and $metadata.hitch.no_probes -eq $true) { throw "hitch_gameplay unexpectedly ran the probe-free recorder: $directory" }
             if ($hitchFiles.Count -ne $expectedHitchCases) { throw "hitch_gameplay saved $($hitchFiles.Count) of $expectedHitchCases hitch JSON files: $directory" }
             if (@($results | Where-Object { $_.car_distance_world -le 0 -or $_.train_distance_world -le 0 }).Count) { throw "hitch_gameplay did not move the vehicles: $directory" }
             if ($HitchThreshold -gt 0 -and [Math]::Abs([double]$metadata.hitch.threshold_ms - $HitchThreshold) -gt 0.001) { throw "hitch_gameplay used threshold $($metadata.hitch.threshold_ms), not $HitchThreshold`: $directory" }

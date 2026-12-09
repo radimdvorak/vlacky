@@ -15,7 +15,7 @@ const MAX_EVENTS := 60
 const MAX_SLOW := 2000
 ## Per-frame history for the baseline medians the summary compares a slow frame with.
 const BASELINE_CAP := 6000
-const COLUMNS := ["t", "frame_ms", "update_ms", "render_ms", "before_ms", "camera_ms", "lod_ms", "sync_ms", "traffic_ms", "train_ms", "lod_changes", "builds", "guard", "viewport_w", "distance", "speed", "prims", "draws", "mem_mb",
+const COLUMNS := ["t", "frame_ms", "update_ms", "render_ms", "before_ms", "draw_wait_ms", "camera_ms", "lod_ms", "sync_ms", "traffic_ms", "train_ms", "lod_changes", "builds", "guard", "viewport_w", "distance", "speed", "prims", "draws", "mem_mb",
 	"guard_delta", "view_environment_ms", "view_boats_ms", "view_payloads_ms", "view_gates_ms", "view_depots_ms", "view_playgrounds_ms", "view_gardens_ms", "view_switches_ms", "grid_build_ms", "advance_ms",
 	"traffic_substeps", "traffic_delta_ms", "objects", "nodes", "objects_delta", "nodes_delta", "rest_ms", "prev_slow", "prev_substeps"]
 ## The first five are the top-level systems; their sum is subtracted from the frame update. The rest
@@ -26,9 +26,15 @@ const PROBES := ["controller.camera", "controller.model_lod", "view.sync", "traf
 const TOP_PROBES := 5
 ## Baseline values kept for every frame so the summary has a true median, not one from slow frames.
 const BASELINE := ["frame_ms", "update_ms", "render_before_ms", "rest_ms", "traffic_delta_ms", "traffic_substeps", "objects", "nodes"]
+## RoadTraffic.step() constants: the no-probe mode derives the substep count from the previous frame.
+const FINE_STEP := 1.0 / 60.0
+const SLOW_FRAME_STEP := 1.0 / 20.0
+const MAX_FRAME_CATCH_UP := 4.0 / 60.0
 
 var threshold := 100.0
 var minor_threshold := 66.7
+## False only for the `-HitchNoProbes` E5 run: no CpuProbe, substeps come from the previous frame.
+var use_probes := true
 ## E5 gameplay runs use the flat `slow` list only; the event context stays for the older profiles.
 var record_events := true
 var minor: Array = []  # Rows of the frames between the two thresholds (no surrounding frames).
@@ -48,10 +54,12 @@ var _last_nodes := 0
 var _last_counter := 0
 var _previous_slow := false
 var _previous_substeps := 0
+var _previous_frame_ms := 0.0
 var _last_pose := PackedFloat32Array([0, 0, 0, 0])
 var _mem := 0.0
 var frames := 0
 var frame_times := PackedFloat32Array()
+var frame_starts := PackedFloat32Array()
 var seconds_max := PackedFloat32Array()  # Longest frame of each second, for the time chart.
 var events: Array = []
 var dropped := 0
@@ -84,6 +92,7 @@ func start(lod_changes: int, builds: int, guard := 0) -> void:
 	_baseline_count = 0
 	frames = 0
 	frame_times.clear()
+	frame_starts.clear()
 	seconds_max.clear()
 	events.clear()
 	minor.clear()
@@ -96,27 +105,39 @@ func start(lod_changes: int, builds: int, guard := 0) -> void:
 	_event = {}
 	_previous_slow = false
 	_previous_substeps = 0
+	_previous_frame_ms = 0.0
 
 
 ## One finished frame. `focus` is the camera focus on the map plane (x, z), `distance` its distance
 ## and `yaw` its heading; the speed is the movement of those since the last frame. `traffic_delta_ms`
 ## is the frame delta the road traffic actually received.
-func record(t: float, frame_ms: float, update_ms: float, render_ms: float, before_ms: float, lod_changes: int, builds: int, guard: int, viewport_w: int, focus: Vector3, distance: float, yaw: float, traffic_delta_ms := 0.0) -> void:
+func record(t: float, frame_ms: float, update_ms: float, render_ms: float, before_ms: float, lod_changes: int, builds: int, guard: int, viewport_w: int, focus: Vector3, distance: float, yaw: float, draw_wait_ms := 0.0, traffic_delta_ms := 0.0) -> void:
 	var started := Time.get_ticks_usec()
 	var slot := _head
 	var column := 0
-	# Probe time of this frame is what the totals gained since the last frame.
-	for i in PROBES.size():
-		var total := Probe.total_us(PROBES[i])
-		_probes[i] = (total - _last_probe[i]) / 1000.0
-		_last_probe[i] = total
-	var substep_total := int(Probe._counters.get("traffic.substeps", 0))
-	var substeps := substep_total - _last_counter
-	_last_counter = substep_total
+	var traffic_delta := traffic_delta_ms
+	var substeps := 0
+	if use_probes:
+		# Probe time of this frame is what the totals gained since the last frame.
+		for i in PROBES.size():
+			var total := Probe.total_us(PROBES[i])
+			_probes[i] = (total - _last_probe[i]) / 1000.0
+			_last_probe[i] = total
+		var substep_total := int(Probe._counters.get("traffic.substeps", 0))
+		substeps = substep_total - _last_counter
+		_last_counter = substep_total
+	else:
+		# The probe-free run uses the previous frame as the traffic delta, exactly as
+		# RoadTraffic.run_frame() would have received it from the engine.
+		for i in PROBES.size(): _probes[i] = 0.0
+		substeps = _derived_substeps(_previous_frame_ms)
+		traffic_delta = _previous_frame_ms
 	var objects := int(Performance.get_monitor(Performance.OBJECT_COUNT))
 	var nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
-	var rest := update_ms - (_probes[0] + _probes[1] + _probes[2] + _probes[3] + _probes[4])
-	rest = maxf(0.0, rest)
+	var rest := 0.0
+	if use_probes:
+		rest = update_ms - (_probes[0] + _probes[1] + _probes[2] + _probes[3] + _probes[4])
+		rest = maxf(0.0, rest)
 	var moved := Vector2(focus.x - _last_pose[0], focus.z - _last_pose[1]).length() + absf(distance - _last_pose[2]) + absf(angle_difference(_last_pose[3], yaw)) * distance
 	var speed := moved / maxf(frame_ms / 1000.0, 0.001) if frames > 0 else 0.0
 	_last_pose[0] = focus.x
@@ -127,9 +148,9 @@ func record(t: float, frame_ms: float, update_ms: float, render_ms: float, befor
 	var objects_delta := objects - _last_objects
 	var nodes_delta := nodes - _last_nodes
 	var guard_delta := guard - _last_guard
-	var row := [t, frame_ms, update_ms, render_ms, before_ms, _probes[0], _probes[1], _probes[2], _probes[3], _probes[4], lod_changes - _last_lod_changes, builds - _last_builds, guard, viewport_w, distance, speed, Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), _mem,
+	var row := [t, frame_ms, update_ms, render_ms, before_ms, draw_wait_ms, _probes[0], _probes[1], _probes[2], _probes[3], _probes[4], lod_changes - _last_lod_changes, builds - _last_builds, guard, viewport_w, distance, speed, Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), _mem,
 		guard_delta, _probes[5], _probes[6], _probes[7], _probes[8], _probes[9], _probes[10], _probes[11], _probes[12], _probes[13], _probes[14],
-		substeps, traffic_delta_ms, objects, nodes, objects_delta, nodes_delta, rest, 1.0 if _previous_slow else 0.0, _previous_substeps]
+		substeps, traffic_delta, objects, nodes, objects_delta, nodes_delta, rest, 1.0 if _previous_slow else 0.0, _previous_substeps]
 	_last_lod_changes = lod_changes
 	_last_builds = builds
 	_last_guard = guard
@@ -137,12 +158,14 @@ func record(t: float, frame_ms: float, update_ms: float, render_ms: float, befor
 	_last_nodes = nodes
 	_previous_slow = frame_ms >= threshold
 	_previous_substeps = substeps
-	_store_baseline(frame_ms, update_ms, render_ms + before_ms, rest, traffic_delta_ms, substeps, objects, nodes)
+	_previous_frame_ms = frame_ms
+	_store_baseline(frame_ms, update_ms, render_ms + before_ms, rest, traffic_delta, substeps, objects, nodes)
 	for c in COLUMNS.size(): _ring[c][slot] = row[c]
 	_head = (_head + 1) % RING
 	_filled = mini(_filled + 1, RING)
 	frames += 1
 	frame_times.append(frame_ms)
+	frame_starts.append(t)
 	var second := int(t)
 	while seconds_max.size() <= second: seconds_max.append(0.0)
 	seconds_max[second] = maxf(seconds_max[second], frame_ms)
@@ -158,6 +181,15 @@ func record(t: float, frame_ms: float, update_ms: float, render_ms: float, befor
 			if _after_left == 0: _end_event()
 		if _after_left > 0 and not _event.is_empty() and _event.rows.back()[0] != t: _event.rows.append(row)
 	self_cost_us += Time.get_ticks_usec() - started
+
+
+func _derived_substeps(delta_ms: float) -> int:
+	if delta_ms <= 0.0: return 1
+	var delta := delta_ms / 1000.0
+	var max_step := SLOW_FRAME_STEP if delta > 1.5 * FINE_STEP else FINE_STEP
+	var capped := minf(delta, MAX_FRAME_CATCH_UP)
+	if max_step == FINE_STEP: return maxi(1, ceili(capped * 60.0))
+	return maxi(1, ceili(capped / max_step - 0.0001))
 
 
 func _store_baseline(frame_ms: float, update_ms: float, render_before_ms: float, rest_ms: float, traffic_delta_ms: float, substeps: int, objects: int, nodes: int) -> void:
@@ -237,7 +269,11 @@ func result() -> Dictionary:
 		var rounded: Array = []
 		for v in row: rounded.append(snappedf(v, 0.001))
 		slow_rows.append(rounded)
-	return {"columns": COLUMNS, "summary": summary, "seconds_max": seconds, "events": events, "minor": minor_rows, "slow": slow_rows, "medians": medians, "threshold_ms": threshold, "minor_threshold_ms": minor_threshold, "baseline_frames": _baseline_count}
+	var all_times: Array = []
+	for x in frame_times: all_times.append(snappedf(x, 0.001))
+	var all_starts: Array = []
+	for x in frame_starts: all_starts.append(snappedf(x, 0.001))
+	return {"columns": COLUMNS, "summary": summary, "seconds_max": seconds, "events": events, "minor": minor_rows, "slow": slow_rows, "medians": medians, "threshold_ms": threshold, "minor_threshold_ms": minor_threshold, "baseline_frames": _baseline_count, "probe_mode": use_probes, "substeps_source": "counter" if use_probes else "derived", "frame_times": all_times, "frame_starts": all_starts}
 
 
 ## The camera path of a scenario at `t` seconds. `p` holds the wide and close focus and distance. Returns
