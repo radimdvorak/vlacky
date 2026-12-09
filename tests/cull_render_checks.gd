@@ -21,17 +21,27 @@ const Action := Main.Toolbar.Action
 
 
 static func run(t, output := "") -> void:
+	await cleanup(t)
 	if not output.is_empty():
 		await _render_compare(t, output)
+		await cleanup(t)
 		return
 	# The previous view checks may leave the 3D view open; the fixture starts on the map.
-	if t._world != null and t._world.in_3d(): await t._leave_to_map(t._world._toolbar)
 	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
 	await _playground(t)
 	await _boat(t)
 	await _crossing(t)
 	await _wait_indicator(t)
 	await _deterministic_replay(t)
+	await cleanup(t)
+
+
+## Leaves the shared view state exactly as the following check modules expect:
+## on the map, 2D drawing fully visible and every production fix on.
+static func cleanup(t) -> void:
+	if t._world != null and t._world.in_3d():
+		await t._leave_to_map(t._world._toolbar)
+	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
 	PerfFixes.reset()
 
 
