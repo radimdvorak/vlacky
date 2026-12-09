@@ -41,6 +41,7 @@ param(
     [ValidateSet('S1','S2','S3','S4','S5')][string]$Scenario = '',
     # E5 hitch_gameplay: window seconds, slow threshold and the measured views.
     [ValidateRange(1,600)][double]$MeasureSeconds = 0,
+    [ValidateRange(0,600)][double]$SteadyFromSeconds = 0,
     [ValidateRange(1,1000)][double]$HitchThreshold = 0,
     [ValidateRange(1,1000)][double]$HitchMinorThreshold = 0,
     [ValidateSet('near','cab','both')][string]$HitchViews = 'both',
@@ -68,6 +69,7 @@ if ($HitchMinorThreshold -gt 0 -and -not ($RequestProfiles -contains 'hitch_game
 if ($HitchViews -ne 'both' -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchViews applies only to -Profile hitch_gameplay.' }
 if ($HitchNoProbes -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchNoProbes applies only to -Profile hitch_gameplay.' }
 if ($MeasureSeconds -gt 0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-MeasureSeconds currently applies only to -Profile hitch_gameplay.' }
+if ($SteadyFromSeconds -gt 0 -and $MeasureSeconds -gt 0 -and $MeasureSeconds -le $SteadyFromSeconds + 10) { throw 'Steady window requires -MeasureSeconds > -SteadyFromSeconds + 10 s.' }
 # The pattern ignores case; the request and the variant check use upper case.
 if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
@@ -211,6 +213,7 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     if ($HitchMinorThreshold -gt 0) { $request.hitch_minor_threshold = $HitchMinorThreshold }
     if ($HitchViews -ne 'both') { $request.hitch_views = @($HitchViews) }
     if ($HitchNoProbes) { $request.hitch_no_probes = $true }
+    if ($SteadyFromSeconds -gt 0) { $request.steady_from = $SteadyFromSeconds }
     [IO.File]::WriteAllText($local, ($request | ConvertTo-Json -Compress))
     $external = $requestPath.Substring(0, $requestPath.LastIndexOf('/'))
     Adb @('shell','mkdir','-p',$external) | Out-Null
@@ -328,6 +331,8 @@ try {
         foreach ($result in $results) {
             $entry = @($worst | Where-Object { $_.mode -eq $result.mode -and $_.profile -eq $result.profile })
             if ($entry.Count) { $result | Add-Member -NotePropertyName worst_frame -NotePropertyValue $entry[-1].frame -Force }
+            $steadyEntry = @($steady | Where-Object { $_.mode -eq $result.mode -and $_.profile -eq $result.profile })
+            if ($steadyEntry.Count) { $result | Add-Member -NotePropertyName steady -NotePropertyValue $steadyEntry[-1].steady -Force }
         }
         $blank = @($results | Where-Object { $_.PSObject.Properties.Name -contains 'picture_colors' -and $_.picture_colors -ge 0 -and $_.picture_colors -lt 12 })
         if ($blank.Count) { throw "3D picture looks blank (flat colour) in: $(($blank.mode) -join ', '). Frame times are meaningless: $directory" }
@@ -358,6 +363,7 @@ try {
             if ($HitchThreshold -gt 0 -and [Math]::Abs([double]$metadata.hitch.threshold_ms - $HitchThreshold) -gt 0.001) { throw "hitch_gameplay used threshold $($metadata.hitch.threshold_ms), not $HitchThreshold`: $directory" }
         }
         $windows = @($lines | Where-Object { $_ -match 'BENCH_3D_WINDOW \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WINDOW ', '') | ConvertFrom-Json })
+        $steady = @($lines | Where-Object { $_ -match 'BENCH_3D_STEADY \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_STEADY ', '') | ConvertFrom-Json })
         $hitches = @($lines | Where-Object { $_ -match 'BENCH_HITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_HITCH ', '') | ConvertFrom-Json })
         $cpu = @($lines | Where-Object { $_ -match 'BENCH_3D_CPU \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_CPU ', '') | ConvertFrom-Json })
         # Character Art III A/B: people census (look 0 in C, catalogue in D) and the

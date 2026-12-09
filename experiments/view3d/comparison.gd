@@ -46,6 +46,10 @@ var render_scale := 1.0
 var _draw_census: Dictionary = {}
 var _draw_census_hooks: Array = []
 var measure_seconds := 8.0
+## Optional steady window: when > 0, the case report also gets `steady` for frames
+## at or after this many seconds. Off by default, so the method revision and the
+## normal output stay comparable.
+var steady_from := 0.0
 var _pre_draw_usec := 0
 ## Longest frame of the last spawn, when the 3D world and its people are built;
 ## the case report pairs it with the preparation time so a cold-cache hitch is not hidden.
@@ -331,6 +335,9 @@ func _run_inner() -> Dictionary:
 	var far_cases := forest_hlod_cases or forest_hlod_play_cases or forest_hlod_zoom_cases
 	if DisplayServer.get_name() == "headless":
 		push_error("Real rendering is required for the 3D comparison.")
+		return {}
+	if steady_from > 0.0 and measure_seconds <= steady_from + 10.0:
+		push_error("Steady window requires measure_seconds > steady_from + 10 s (got %.1f s and %.1f s)" % [measure_seconds, steady_from])
 		return {}
 	if uncapped_frames:
 		# Without the display's pace the frame times show the real cost of a
@@ -1662,6 +1669,8 @@ func _run_inner() -> Dictionary:
 				push_error("Scenario %s activity missing in %s: %s" % [scenario, case[0], ", ".join(verdict.problems)])
 				await dispose(experiment)
 				return {}
+		if steady_from > 0.0:
+			result["steady"] = _steady_summary(samples, steady_from)
 		results.append(result)
 		result.weather = world.world_state.weather
 		result.season = world.world_state.season
@@ -1838,6 +1847,9 @@ func _run_inner() -> Dictionary:
 		# log entry on every device.
 		if people_diagnostic or script_diag: summary.erase("diagnostic")
 		summary.erase("people_mesh")
+		if steady_from > 0.0:
+			print("BENCH_3D_STEADY ", JSON.stringify({"mode": case[0], "profile": summary.profile, "steady": result.get("steady", {})}))
+			summary.erase("steady")
 		print("BENCH_3D_WORST ", JSON.stringify({"mode": case[0], "profile": summary.profile, "frame": samples.reduce(func(a, b): return a if a.frame_ms > b.frame_ms else b)}))
 		summary.erase("worst_frame")
 		if JSON.stringify(summary).to_utf8_buffer().size() > 950:
@@ -1934,6 +1946,7 @@ func _run_inner() -> Dictionary:
 	if post3d_diag:
 		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
 	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "hitch": {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios} if hitch_gameplay_cases or hitch_world_cases else {}, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+	if steady_from > 0.0: out["steady_from_s"] = steady_from
 	if not extra_report.is_empty(): out.merge(extra_report)
 	return out
 
@@ -2234,6 +2247,22 @@ func _run_post3d_diag(snapshot: Dictionary) -> Dictionary:
 	}
 	print("BENCH_POST3D ", JSON.stringify(out))
 	return out
+
+
+func _steady_summary(samples: Array, from_s: float) -> Dictionary:
+	var selected: Array = []
+	var elapsed_ms := 0.0
+	for sample in samples:
+		elapsed_ms += sample.frame_ms
+		if elapsed_ms / 1000.0 >= from_s: selected.append(sample)
+	if selected.is_empty(): return {}
+	var times: Array = selected.map(func(sample): return sample.frame_ms)
+	times.sort()
+	var total := 0.0
+	var update_total := 0.0
+	for sample in selected: update_total += sample.main_update_ms
+	for ms in times: total += ms
+	return {"from_s": from_s, "frames": times.size(), "p50": times[times.size() / 2], "p95": times[ceili(times.size() * 0.95) - 1], "p99": times[ceili(times.size() * 0.99) - 1], "mean": total / times.size(), "main_update": update_total / times.size()}
 
 
 func _guard_windows(samples: Array, mode_name: String, seconds: float) -> Array:

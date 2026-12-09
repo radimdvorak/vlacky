@@ -49,6 +49,8 @@ param(
     [ValidatePattern('^$|^(?i)(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D))*)$')][string]$PerfFixes = '',
     # Diagnostic frame-guard switch for A/B: on = production, off = fixed 3D resolution.
     [ValidateSet('on','off')][string]$FrameGuard = 'on',
+    # Optional steady-state window: case summary gets `steady` for frames at or after N seconds.
+    [ValidateRange(0,600)][double]$SteadyFromSeconds = 0,
     # E5: live gameplay stress world with the hitch recorder (near and cab).
     [switch]$HitchGameplay,
     [switch]$HitchNoProbes,
@@ -91,6 +93,8 @@ if ($PeopleOnly -and ($Gameplay -or $GameplayGarden -or $GameplayPlayground -or 
 if (@($Gameplay,$GameplayGarden,$GameplayPlayground,$GameplayBoatStreams | Where-Object { $_ }).Count -gt 1) { throw 'Vyberte pouze jeden gameplay profil.' }
 if ($Scenario -and ($Gameplay -or $GameplayGarden -or $GameplayPlayground -or $GameplayBoatStreams -or $PeopleOnly)) { throw 'Scénář se kombinuje jen s -Benchmark a -Fixture, ne s jiným profilem.' }
 if ($Scenario -and -not $Benchmark) { throw '-Scenario je součástí benchmarku; přidejte -Benchmark.' }
+if ($SteadyFromSeconds -gt 0 -and -not $Benchmark) { throw '-SteadyFromSeconds je součástí benchmarku; přidejte -Benchmark.' }
+if ($SteadyFromSeconds -gt 0 -and $MeasureSeconds -gt 0 -and $MeasureSeconds -le $SteadyFromSeconds + 10) { throw 'Steady okno vyžaduje -MeasureSeconds > -SteadyFromSeconds + 10 s.' }
 if ($Scenario -and $Fixture -eq 'demo') { throw 'Scénáře vyžadují -Fixture regular nebo stress.' }
 if ($HitchGameplay -and -not $Benchmark) { throw '-HitchGameplay je součástí benchmarku; přidejte -Benchmark.' }
 if ($HitchGameplay -and ($Gameplay -or $PeopleOnly -or $Scenario -or $GameplayGarden -or $GameplayPlayground -or $GameplayBoatStreams)) { throw 'Vyberte pouze jeden profil.' }
@@ -156,6 +160,7 @@ if ($ScriptDiag) { $userArguments += "--script-diag" }
 if ($SwitchDiag) { $userArguments += "--switch-diag" }
 if ($Post3dDiag) { $userArguments += "--post3d-diag" }
 if ($MeasureSeconds -gt 0) { $userArguments += ('"--seconds={0}"' -f $MeasureSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)) }
+if ($SteadyFromSeconds -gt 0) { $userArguments += ('"--steady-from={0}"' -f $SteadyFromSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)) }
 if ($Benchmark) { $userArguments += ('"--report={0}"' -f (Join-Path $directory 'pc-frame-comparison.json')) }
 if ($Capture) { $userArguments += ('"--capture={0}"' -f $directory) }
 if ($userArguments.Count) { $arguments += @('--') + $userArguments }

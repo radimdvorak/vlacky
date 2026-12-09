@@ -158,6 +158,16 @@ Stejný `stress`, stejné pohledy, `-FrameGuard off`, 60 s; tentokrát recorder 
 - Režie sond ale zhruba **zdvojnásobí** počet pomalých i >50ms snímků (`near` 3,5→7,8 %, `cab` 2,0→9,4 %) a v `cab` vytáhne řetěz z max. 4 na 57 snímků. Čisté P95 42,9 ms proti 51,0–51,7 ms se sondami znamená, že **většina dřívějšího P95 rozdílu a dlouhý cab řetěz byly artefakt režie sond**.
 - Teplota a pořadí běhu rozdíl nevysvětlují: bezsondový běh byl pozdější a o 1 °C teplejší, přesto rychlejší.
 
+### 3.8 Volitelné ustálené okno v běžném benchmarku
+
+`-SteadyFromSeconds N` (výchozí 0 = vypnuto) přidá do výsledku případu `steady = {from_s, frames, p50, p95, p99, mean, main_update}` ze snímků s časem ≥ N s. Okno musí být delší než N + 10 s, jinak harness skončí jasnou chybou. Při vypnutí je výstup i `method_revision` (`shared-view-controller-v6`) beze změny; `steady` se do logu posílá samostatným řádkem `BENCH_3D_STEADY`, aby se nevynutil limit 1024 B na Androidu.
+
+```powershell
+tools/experiment-3d.ps1 -Fixture stress -Benchmark -Gameplay -PeopleViews near -MeasureSeconds 25 -SteadyFromSeconds 10
+```
+
+Ověřeno krátkým PC během (`stress`, `near`, 25 s): plné okno P50/P95/P99 18,53 / 34,92 / 42,60 ms; `steady` od 10 s (755 snímků) 18,92 / 29,66 / 36,48 ms, `main_update` 15,84 ms. Guard běžel produkčně, takže se v okně měnilo rozlišení; jde jen o ověření harnesse, ne o výkonnostní závěr.
+
 ## 4. Závěr
 
 1. **Vysoká jistota – režie sond většinu P95 rozdílu nafukuje.** Čisté P95 je 42,89 ms (`near`) a 42,88 ms (`cab`) proti 51,66 / 50,96 ms se sondami. Pomalé snímky ≥45 ms klesly z 7,8 / 9,4 % na 3,5 / 2,0 %, snímky >50 ms z 88 / 85 na 44 / 13. Většina dřívějšího „P95 51–52 ms“ a dlouhého cab řetězu byla artefakt režie sond.

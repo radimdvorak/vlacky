@@ -20,6 +20,8 @@ var request_frame_guard := "on"
 var request_include_crowd := false
 var request_script_diag := false
 var request_switch_diag := false
+## Optional steady window (request `steady_from`), off when 0.
+var request_steady_from := 0.0
 ## E5: hitch recorder window, thresholds and views from the request JSON.
 var request_hitch_threshold := 0.0
 var request_hitch_minor_threshold := 0.0
@@ -485,6 +487,7 @@ func _maybe_run_request() -> void:
 		for view_name in hitch_views: request_hitch_views.append(str(view_name))
 	elif hitch_views is String and hitch_views != "": request_hitch_views.append(hitch_views)
 	request_hitch_no_probes = bool(parsed.get("hitch_no_probes", false))
+	request_steady_from = float(parsed.get("steady_from", 0.0))
 	var views = parsed.get("people_views", [])
 	if views is Array:
 		for view_name in views: request_people_views.append(str(view_name))
@@ -569,6 +572,7 @@ func start(action: String) -> void:
 		comparison.measure_seconds = 6.0
 		comparison.warmup_seconds = 1.5
 	if action != "lamps": comparison.frame_guard_disabled = request_frame_guard == "off"
+	comparison.steady_from = request_steady_from
 	comparison.profile = action.trim_suffix("_long").trim_suffix("_fixed")
 	# A build may pin the picture size, so two renderers draw the same pixels.
 	# The gameplay profile keeps the device's own size and the resolution guard.
