@@ -5,7 +5,7 @@
 - **Datum:** 2026-12-09
 - **Větev:** `relay/jsi-pracovn-agent-v-repozit-i-vl-ky-godo-4`
 - **Základ:** `3946a08` (`maintenance/vi-b2-rendering-optimization`, VI-A + VI-B1); měřicí běhy na pracovním stromu, finální revize po odstranění vypnutých sond `0ba383d`
-- **Stav:** PC měření a vizuální arch hotové. Produkce zůstává **A** (bez potlačení); kandidát B/C/D je na PC v rozptylu, rozhodnutí odloženo na A7. Probes `CpuProbe` byly dočasné a z produkčního kódu odstraněny; zůstaly jen levné čítače a benchmark-only přepínače.
+- **Stav:** PC měření a vizuální arch hotové. Produkce zůstává **A** (bez potlačení); kandidát B/C/D je na PC v rozptylu; **uživatel kandidáta uzavřel jako zamítnutý** (bez měření na A7). Přepínače, čítače a test brány jsou jen v `archive/vi-b2-experiments`.
 
 ## 1. Cíl
 
@@ -28,7 +28,7 @@ Kandidáti (benchmark-only přepínače `K1DRAW`, `K1UPD`, `K1REBUILD`):
 
 Nový scénář S5 stojí na stejném snapshotu `stress` jako S1–S4. Obydlí **všechny domky** snapshotu (12) jedním rezidentem (bez animace, rovnou uvnitř) a použije **5 jedoucích lokomotiv** fixtury. Případy S5 nastaví zimu, prosinec a Vánoce, takže komíny skutečně kouří; lokomotivní pára je celoroční.
 
-Ověření aktivity v reportu (`scenario_activity.gd`): počet obydlených domků, ujetá vzdálenost lokomotiv, počet vzniklých obláčků z komínů a z lokomotiv, živé obláččky na konci, volání `_covered`, překreslení a `in_3d`. Neplatný scénář je chyba jako u S1–S4. U ramen C/D se ve 3D naopak ověří, že **žádný obláček nevznikl**.
+Ověření aktivity v reportu (`scenario_activity.gd`): počet obydlených domků, ujetá vzdálenost lokomotiv, počet vzniklých obláčků z komínů a z lokomotiv, živé obláččky na konci, volání `_covered`, překreslení a `in_3d`. Neplatný scénář je chyba jako u S1–S4. U ramen C/D se ve 3D naopak ověří, že **žádný obláček nevznikl**. *Pozn. po uzavření:* ponechaný harness v `main` ověřuje S5 už jen přes maximum živých obláčků (`world._smoke._live_clouds`, 10 Hz), obydlené domky a ujetou vzdálenost lokomotiv; počty podle zdroje, `_covered` a překreslení jsou jen v archivní větvi. Kouř z komínů se tak samostatně neověřuje (pára lokomotiv stačí na `ok`).
 
 ## 4. Metodika PC měření
 
@@ -156,7 +156,7 @@ Vše pod limitem PC P95 ≤ 33,3 ms; proti VI-B1 se neprojevil systematický roz
 
 - Produkční výchozí hodnoty `Smoke.skip_culled_draws`, `skip_culled_updates`, `rebuild_after_cull` zůstávají `false`; `PerfFixes.reset()` je tedy A. Chování hry se nemění.
 - Benchmark-only přepínače `K1DRAW`, `K1UPD`, `K1REBUILD`, test brány a vizuální arch zůstávají v `experiments/`/`tests/` pro navazující **A7 měření**, které v této fázi neběželo. Příkazy jsou v kap. 8; skripty je přijímají.
-- Pokud A7 (CPU-bound) potvrdí přínos, doporučuji **C** jako nejjednodušší variantu: vizuální arch v krátkém 2s testu ukazuje, že C navazuje na stav před 3D a kopíruje REF; D startuje s méně obláčky a do ~2 s je dožene, ale stojí ~0,7–1,3 ms při návratu. Pro delší 3D návštěvy je D bezpečnější (žádný starý zmrazený stav). Rozhodnutí C vs D patří uživateli podle archu.
+- *(Překonáno rozhodnutím uživatele: kandidát zamítnut.)* Pokud A7 (CPU-bound) potvrdí přínos, doporučuji **C** jako nejjednodušší variantu: vizuální arch v krátkém 2s testu ukazuje, že C navazuje na stav před 3D a kopíruje REF; D startuje s méně obláčky a do ~2 s je dožene, ale stojí ~0,7–1,3 ms při návratu. Pro delší 3D návštěvy je D bezpečnější (žádný starý zmrazený stav). Rozhodnutí C vs D patří uživateli podle archu.
 - `CHANGELOG.md` se nemění: pro hráče není poznatelný rozdíl (produkce A).
 
 **Poznámka k riziku:** deterministická cena 0,63 ms/snímek je reálná, i když se na PC neprojeví. Na tabletu, kde je snímek CPU-bound, může být viditelná; to je přesně důvod, proč zůstávají přepínače a S5 připravené.

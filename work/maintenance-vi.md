@@ -117,7 +117,7 @@ Co z ceny zmizelo: u hřišť 99,8 % vlastní kresby (horní odhad, diagnostika 
 
 - A7: jediné pásmo měření (`regular` 1×, diag 1×); výsledky nejsou ABBA. Per-skript čísla jsou horní odhad (režie sond).
 - Fixture bez lamp, zahrad, hřišť, loděk, Vánoc; Android CLI neumí `-Post3dDiag`; PC má vypnuté malované a hybridní stíny.
-- Smoke varianta B v `comparison.gd` se přepíná na `baseline` (řádek 851); tabulky bez B podhodnocují `Smoke._covered`.
+- Smoke varianta B v `comparison.gd` se přepínala na `baseline`; tabulky VI-A a VI-B1 proto podhodnocují `Smoke._covered`. **Opraveno ve VI-B2** (`method_revision` `shared-view-controller-v6`).
 - Nesouvisející: kolize `$switchDiag` v `tools/experiment-3d-android.ps1` (opravena v harnessu, závažnost nízká); `project.godot` má `config/version="0.22.1"` při vydání 0.32.0 (ověřit, zda verzi nastavuje až pipeline; závažnost nízká, mimo VI); PC špičky ~500 ms v `render_phase` při prvním pohledu (GPU/driver notebooku, dříve známé).
 
 ## 11. VI-B2: kouř, krajina, atlas – uzavřeno bez produkční změny

@@ -18,7 +18,7 @@
 | Produkce | `stress` a `regular`, profil `tablet`; `stress` profil `gameplay` | produkce | `on` (výchozí), jednou `off` |
 | Přepnutí a paměť | S4 a `stress`/`gameplay` | produkce | `on` |
 
-Produkční seznam je `O1+O2+B1A+B1B+B1C+B1D+B2B`; `B2B` je součástí produkce. Kandidáti kouře zůstávají benchmark-only (`K1DRAW`, `K1UPD`, `K1REBUILD`).
+V době měření byl produkční seznam na pracovní větvi `O1+O2+B1A+B1B+B1C+B1D+B2B` (stav archivní větve `archive/vi-b2-experiments`); **B2B byl později zamítnut a skutečná produkce je `O1+O2+B1A+B1B+B1C+B1D`**. Kandidáti kouře zůstávají benchmark-only (`K1DRAW`, `K1UPD`, `K1REBUILD`).
 
 ## 2. Metodika a meze
 
@@ -188,7 +188,7 @@ Druhý běh (se switch diag) dal `cab` 25,60 / 38,40 a ostatní do 30,4 ms. **`c
 | S4 (11 pohledů, večer) | 966,0 / 1182,6 / 951,1 ms | 83,9/615,2; 16,8/90,3; 18,2/73,6 ms | 12,1/116,8; 8,3/94,2; 8,4/90,3 ms |
 | stress `gameplay` | 805,6 / 906,2 / 790,2 ms | 21,0/475,9; 17,2/80,4; 16,0/70,2 ms | 75,0/146,0; 7,8/60,3; 7,8/101,7 ms |
 
-První teplý cyklus obsahuje kompilaci shaderů (476–615 ms), další už 70–90 ms první snímek. `set_mode` je 16–21 ms do 3D a 8–12 ms do 2D (první 3D→2D cyklus 75 ms). V produkci (`B2B` on) zůstává počet živých obláčků při návratu do 2D stejný (19→19, 11→11, 6→6). Pro profil `tablet` se switch diag nespustil (druhý spawn se nepodařilo nastartovat), takže tabletový vzorek chybí.
+První teplý cyklus obsahuje kompilaci shaderů (476–615 ms), další už 70–90 ms první snímek. `set_mode` je 16–21 ms do 3D a 8–12 ms do 2D (první 3D→2D cyklus 75 ms). V tehdejší konfiguraci s `B2B` (archiv, ne skutečná produkce) zůstává počet živých obláčků při návratu do 2D stejný (19→19, 11→11, 6→6). Pro profil `tablet` se switch diag nespustil (druhý spawn se nepodařilo nastartovat), takže tabletový vzorek chybí.
 
 Paměť (scénářové běhy, okraj okna):
 
@@ -199,7 +199,7 @@ Paměť (scénářové běhy, okraj okna):
 ## 8. Závěr
 
 1. **Kouř (B2-A):** na G73 je zisk z `K1DRAW+K1UPD` (C) a `K1DRAW+K1UPD+K1REBUILD` (D) malý, ale u `near` opakovatelný: P95 −0,5 ms (C) až −0,9 ms (D) a `main` −0,3 ms, přičemž oba běhy C/D leží pod oba běhy A. `K1DRAW` samotné (B) se neprojeví. `cab` a P50 jsou v rozptylu. C a D se na G73 neliší. Rozhodnutí C vs D zůstává na PC/vizuální kontrole (D stojí ~0,5–1,3 ms při návratu na PC) a na A7, která se neměřila.
-2. **Krajina (B2-B):** `B2B` na G73 prokazatelně přeskočí stovky přípravných průchodů ve 3D (S4 `parking` 276, `driver_fog` 613; S5 `near` 315–321 za 8 s), ale **v měřeném okně nemá měřitelný vliv na P50/P95** – frontu vyprázdní 2s warmup, který běží v cílovém režimu. Přínos je v době přepnutí a v doběhu po návratu do 2D, což tento harness neměří; na G73 se přetečení z A7 nereprodukuje. Proti produkci tedy `B2B` na G73 neškodí (rozdíly v rozptylu) a mechanicky funguje.
+2. **Krajina (B2-B, později zamítnuto):** `B2B` na G73 prokazatelně přeskočí stovky přípravných průchodů ve 3D (S4 `parking` 276, `driver_fog` 613; S5 `near` 315–321 za 8 s), ale **v měřeném okně nemá měřitelný vliv na P50/P95** – frontu vyprázdní 2s warmup, který běží v cílovém režimu. Přínos je v době přepnutí a v doběhu po návratu do 2D, což tento harness neměří; na G73 se přetečení z A7 nereprodukuje. Proti produkci tedy `B2B` na G73 neškodí (rozdíly v rozptylu) a mechanicky funguje.
 3. **Produkce:** limit P95 ≤ 33,3 ms plní všechny standardní pohledy `tablet` (stress ≤ 30,9; regular ≤ 29,2) i `gameplay` kromě `cab` (37,2–38,4). Nad limitem jsou 2D pany (`2d_pan` 40,6–48,6, `overview_pan` 33,8–34,4) a `gameplay` `cab`. To nejsou regrese VI-B2, ale otevřená místa pro další práci na G73.
 4. **Přepnutí:** teplý vstup do 3D 16–21 ms `set_mode` a 70–90 ms první snímek, návrat do 2D 8–12 ms a 60–117 ms první snímek; studený vstup staví 3D ~0,8–1,0 s. Paměť je stabilní v rámci okna.
 
