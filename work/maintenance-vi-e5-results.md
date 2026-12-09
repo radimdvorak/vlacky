@@ -1,6 +1,6 @@
 # Maintenance VI – E5: atribuce nejpomalejších snímků (výsledky)
 
-Stav: **M0 (PC) hotové; M1 (Galaxy Tab A7) čeká na otevření krytu a odemčení tabletu.** Harness je hotový a otestovaný, produkční kód (`scripts/`) beze změny.
+Stav: **M0 (PC) i M1 (Galaxy Tab A7) hotové. Žádná produkční změna; `scripts/` beze změny. Další běhy se podle zadání nespouštěly.** Data: [M0 PC JSON](benchmarks/maintenance-vi-e5-m0-pc-2026-12-09.json), [M1 A7 JSON](benchmarks/maintenance-vi-e5-a7-2026-12-09.json).
 
 ## 1. Harness
 
@@ -8,7 +8,7 @@ Jen `experiments/` a `tools/`:
 
 - `experiments/view3d/hitch_recorder.gd`: nové sloupce z rozdílů `CpuProbe` – podsondy `view.environment/boats/payloads/gates/depots/playgrounds/gardens/switches`, `traffic.grid_build`, `traffic.advance`, čítač `traffic.substeps`, delta předaná dopravě, `OBJECT_COUNT`/`OBJECT_NODE_COUNT`, změna `guard`, zbytek `update_ms − Σ pěti hlavních sond`. Recorder ukládá každý pomalý snímek do plochého seznamu `slow` a počítá mediány všech sond z celého okna (ne jen z pomalých snímků). Režie recorderu je v `recorder_us_per_frame`.
 - Profil `hitch_gameplay`: běžné realtime měření fixtury `stress` (bez `-WorldFile`), živý provoz, pohledy `near` a `cab`; okno a prahy jsou parametry (`-MeasureSeconds`, `-HitchThreshold`, `-HitchMinorThreshold`, `-HitchViews`). PC i Android.
-- `tools/hitch-summary.ps1`: třídy H1/H1n/H2/H3/H4/H5 zvlášť pro primární a následné pomalé snímky, histogram rozestupů, perioda, tři nejhorší snímky s rozpadem, JSON souhrn.
+- `tools/hitch-summary.ps1`: třídy H1/H1n/H2/H3/H4/H5 zvlášť pro primární a následné pomalé snímky, catch-up, histogram rozestupů, perioda, tři nejhorší snímky s rozpadem; `-FromSeconds` umožní stejný běh vyhodnotit bez úvodního transientu (mediány zůstávají z celého okna).
 
 Příkazy:
 
@@ -19,8 +19,12 @@ tools/experiment-3d.ps1 -Fixture stress -Benchmark -HitchGameplay -HitchThreshol
 # PC M0 – bez sond (stejný svět a pohled)
 tools/experiment-3d.ps1 -Fixture stress -Benchmark -Gameplay -PeopleViews near -MeasureSeconds 60
 
+# A7 M1
+tools/experiment-3d-android.ps1 -Fixture stress -Profile hitch_gameplay -Device R9TR30LB53J -KeepInstalled `
+  -FrameGuard off -MeasureSeconds 60 -HitchThreshold 45 -HitchViews both
+
 # souhrn
-tools/hitch-summary.ps1 -Path <hitch-near.json> -Out <summary.json>
+tools/hitch-summary.ps1 -Path <hitch-near.json>,<hitch-cab.json> -Out <summary.json>
 ```
 
 ## 2. M0 – PC dry run (RTX 4060, 1280×720)
@@ -31,47 +35,118 @@ tools/hitch-summary.ps1 -Path <hitch-near.json> -Out <summary.json>
 | bez sond | 5 617 | 10,74 | 12,18 | 12,96 | 21,81 | 10,68 | 8,40 |
 | **rozdíl (režie)** | −1 219 | +2,25 | **+7,35** | +8,85 | +9,48 | **+2,96** | **+2,43** |
 
-Režie recorderu samotného: **44,1 µs/snímek** (0,044 ms). Zbytek je cena sond v produkčních cestách: `traffic.advance` se volá za každé auto a podkrok (147 974 volání za 60 s), `view.sync` má osm podsond. **M0 tedy neprochází původním cílem posunu < 1 ms**; výsledky M1 jsou atribuce, ne čisté měření plynulosti. To je třeba číst u každého čísla P95.
+Režie recorderu samotného: **44,1 µs/snímek** (0,044 ms). Zbytek je cena sond v produkčních cestách: `traffic.advance` se volá za každé auto a podkrok (147 974 volání za 60 s), `view.sync` má osm podsond. **M0 tedy neprochází původním cílem posunu < 1 ms**; výsledky M1 jsou atribuce, ne čisté měření plynulosti.
 
-Vozidla se skutečně rozjela: `car_distance_world` ≈ 100 252, `train_distance_world` ≈ 18 442 (s recorderem); bez sond 99 459 / 18 442. Fixture `stress`: 32 aut, 5 vlaků.
-
-První nález z M0: pomalé snímky nad 25 ms byly téměř výhradně `traffic.process > traffic.advance` (11 z 14; 8 primárních, 3 následné), jeden H4 (čekání/render) a dva H5. Všechny následné pomalé snímky měly 2 podkroky dopravy místo 1. Na PC je to jen ověření řetězu, ne závěr o A7.
+Vozidla se skutečně rozjela: `car_distance_world` ≈ 100 252, `train_distance_world` ≈ 18 442 (s recorderem); bez sond 99 459 / 18 442. Fixture `stress`: 32 aut, 5 vlaků. Pomalé snímky nad 25 ms byly téměř výhradně `traffic.process > traffic.advance` (11 ze 14; 8 primárních, 3 následné), jeden H4 a dva H5. Všechny následné měly 2 podkroky dopravy místo 1.
 
 ## 3. M1 – Galaxy Tab A7 (SM-T500)
 
-**Nedokončeno.** Při prvním pokusu se aplikace ihned pozastavila: tablet byl v dozingu, `dumpsys display` hlásí `coverClosed=true` (zavřený kryt) a displej `OFF`. Adb wake keyeventy ani `svc power stayon true` displej nevzbudí. Po otevření krytu a odemčení se spustí:
+Podmínky: Android 12 (SDK 31), USB, `cz.vlacky.hra.benchmark`, `-KeepInstalled`, `-FrameGuard off`, 60 s na pohled, teplota baterie **24,0 °C před / 25,0 °C po**, nabíjeno (100 %), kryt otevřený a displej awake. `near`: 3D viewport 1280×768, stíny vypnuté. `cab`: 1600×960, stíny zapnuté. Pohledy se proto nesrovnávají absolutně.
 
-```powershell
-$godot = (Get-Content (Join-Path $env:LOCALAPPDATA 'Vlacky\android-tools.json') -Raw | ConvertFrom-Json).Godot
-tools/experiment-3d-android.ps1 -Godot $godot -Device R9TR30LB53J -KeepInstalled `
-  -Fixture stress -Profile hitch_gameplay -FrameGuard off `
-  -MeasureSeconds 60 -HitchThreshold 45 -HitchViews both
-```
+| Pohled | snímky | P50 | P95 | P99 | max | průměr | `main_update` | auto / vlak |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `near` | 1 530 | 38,57 | 51,66 | 55,92 | 105,37 | 39,23 | 32,45 | 99 257 / 18 442 |
+| `cab` | 1 505 | 39,03 | 50,96 | 57,32 | 91,49 | 39,89 | 33,16 | 100 147 / 18 442 |
 
-Pak se stáhne `hitch-near.json` a `hitch-cab.json` z temp adresáře a spustí `hitch-summary.ps1`. Teplota baterie před/po: 24,0 °C před (nabíjeno, 100 %). Moto G73 se nepoužívá.
+Režie recorderu na A7: **118,4 / 122,0 µs/snímek**. Režie sond na A7 se neměřila; PC M0 dává +2,43 ms `main_update` a +7,35 ms P95. **P95 v tabulce je proto horní odhad zatížený atribucí, ne čistá plynulost.**
 
-## 4. Pravidla klasifikace (shodná se skriptem)
+### 3.1 P95 po 5s oknech – rozhodující je začátek
 
-- **H1**: jedna sonda (nebo její dominující podsonda) tvoří ≥ 60 % přebytku `update_ms` nad mediánem a sama je ≥ 0,5 ms.
-- **H1n**: zbytek `update_ms − Σ hlavních sond` tvoří ≥ 60 % přebytku.
-- **H2**: rozestup primárních pomalých snímků má jeden bin ≥ 50 % (šířka 5 ms, tolerance ±10 %); jen perioda, ne operace.
-- **H3**: `builds > 0` nebo skok `OBJECT_COUNT`/`OBJECT_NODE_COUNT` ≥ 100 při dominantním update.
-- **H4**: přebytek `render_ms + before_ms` je větší než přebytek update, nebo se změnil `guard`.
-- **H5**: rovnoměrný posun bez dominantní sondy.
-- Následný snímek = `prev_slow = 1`; primární = první v řadě. „Catch-up“ = víc podkroků než medián nebo delta dopravy o ≥ 5 ms větší než medián.
+| Okno (s) | `near` P95 | `cab` P95 |
+|---|---:|---:|
+| 0–5 | **64,1** | **67,0** |
+| 5–10 | 50,0 | 56,5 |
+| 10–15 | 37,9 | 38,7 |
+| 15–20 | 52,1 (outlier 105 ms) | 45,5 |
+| 20–60 | 38,2–47,8 | 39,7–47,4 |
 
-## 5. Otevřené hypotézy a co je rozhodne
+Prvních ~10 s je zřetelný cold-start transient (průměr 52,5 / 50,7 ms proti ~36–42 ms dál). Po 10. sekundě zůstává 31 pomalých snímků v `near` a 44 v `cab`, tj. ~2,4 % / ~3,4 % zbývajících snímků. Celookenní P95 51–52 ms tedy netvoří trvalý stav, ale zejména první sekundy a jeden 105ms outlier v 16,34 s.
 
-- **Traffic (`traffic.advance`) vs `view.sync`**: M1 ukáže podíl H1 mezi primárními snímky. Pokud dominuje `traffic.advance`, patří to mimo Maintenance VI (samostatná etapa dopravy).
-- **Periodicita**: M1 histogram rozhodne, zda jsou pomalé snímky periodické (H2) nebo rozptýlené. Konkrétní operaci (ModelLOD/LampLighting/Depot/`_refresh_wishes`) určí až navazující sonda nebo A/B.
-- **GC/alokace**: H3 podíl a skoky objektů; `memory_static_bytes` na Androidu chybí.
-- **Guard**: M1 běží s `-FrameGuard off`, takže H4 je jen render/čekání, ne změna rozlišení. M2 s produkčním guardem by rozlišil, zda guard reaguje na špičky, nebo je způsobuje.
-- **2D vs 3D**: M3 (`map`, 2D `stress`) by ukázal, zda je rozptyl i ve 2D; bez něj zůstává otázka, zda jde o CPU simulaci, nebo renderer.
-- **Opakování M1**: jeden běh na pohled neoddělí teplotní/kontextový drift; opakování by pomohlo u H5 a u kolísání P95.
+### 3.2 Třídy H1–H5, celé 60s okno
+
+| Třída | near primární | near následné | near celkem | cab primární | cab následné | cab celkem |
+|---|---:|---:|---:|---:|---:|---:|
+| H1 | 4 | 87 | 91 | 15 | 83 | 98 |
+| H1n | 1 | 0 | 1 | 4 | 1 | 5 |
+| H2 | 0 | 0 | 0 | 0 | 0 | 0 |
+| H3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| H4 | 7 | 0 | 7 | 3 | 3 | 6 |
+| H5 | 9 | 12 | 21 | 25 | 7 | 32 |
+| **celkem** | **21** | **99** | **120** | **47** | **94** | **141** |
+
+Podíl pomalých snímků: `near` 7,8 %, `cab` 9,4 %. **Většina pomalých snímků jsou následné** (near 99/120 = 82,5 %, cab 94/141 = 66,7 %). Z nich má 98/99 (`near`) a 92/94 (`cab`) 2 podkroky dopravy místo mediánu 1. H1 u následných je téměř výhradně `traffic.process > traffic.advance` (86/87 near, 81/83 cab).
+
+### 3.3 Stejný běh po 10 s (bez cold-startu)
+
+| Třída | near primární | near následné | cab primární | cab následné |
+|---|---:|---:|---:|---:|
+| H1 | 2 | 11 | 12 | 4 |
+| H1n | 1 | 0 | 1 | 0 |
+| H4 | 1 | 0 | 0 | 0 |
+| H5 | 9 | 7 | 25 | 2 |
+| **celkem** | **13** | **18** | **38** | **6** |
+
+Po 10 s je `near` stále částečně řetězený (18 následných, 17 s catch-up), ale `cab` už téměř ne: 38 primárních proti 6 následným. Cab primární H1 jsou hlavně `controller.camera` (9 snímků, 4,1–4,6 ms), `controller.model_lod` (2 snímky, 3,8–4,4 ms) a 1× `traffic.advance`; jde o snímky 45–48 ms, tj. jen mírně nad prahem. Near i cab H5 (9 / 25 primárních) jsou ploché posuny bez jedné dominující sondy.
+
+### 3.4 Nejdelší řady – dobíhání dopravy jako zesilovač
+
+| Pohled | řad | max. řada | začátek–konec | průměr frame | traffic | advance | podkroky |
+|---|---:|---:|---|---:|---:|---:|---:|
+| near | 26 | **43** | 2,99–5,30 s | 54,1 | 23,5 | 20,3 | 2,00 |
+| cab | 52 | **57** | 3,62–6,69 s | 54,4 | 24,8 | 21,8 | 2,00 |
+
+Medián `traffic.advance` je 10,5 / 10,7 ms. Jakmile frame přesáhne ~50 ms, `step()` na A7 rozdělí dopravu na 2 podkroky; `traffic.advance` se zhruba zdvojnásobí a další frame zůstává nad 50 ms. Strop `MAX_FRAME_CATCH_UP` (66,7 ms) sice drží maximum na 2 podkrocích, ale **nezastaví self-sustaining smyčku**, dokud se frame nedostane pod ~50 ms. Dlouhé řady začínají v prvních sekundách po startu, kdy je frame dlouhý z render/čekání.
+
+### 3.5 Tři nejhorší snímky
+
+| Pohled | t | frame | update | render | before | rest | třída | klíčové sondy |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| near | 16,34 s | 105,4 | 57,2 | 5,0 | 43,1 | 4,4 | H4 | traffic.advance +23,9; draw_wait 62,1 |
+| near | 1,02 s | 95,7 | 43,5 | 49,7 | 2,5 | 18,9 | H4 | view.sync +1,2; render 49,7 |
+| near | 2,99 s | 69,6 | 57,4 | 9,8 | 2,5 | 16,7 | H5 | traffic.advance +6,8; substeps 2 |
+| cab | 3,21 s | 91,5 | 46,9 | 42,6 | 2,0 | 7,3 | H4 | traffic.advance +9,0; draw_wait 89,4 |
+| cab | 3,06 s | 89,3 | 44,9 | 42,4 | 2,0 | 5,1 | H4 | traffic.process +9,8; render 42,4 |
+| cab | 3,62 s | 80,9 | 48,2 | 30,7 | 1,9 | 7,3 | H4 | traffic.advance +11,3; render 30,7 |
+
+Nejhorší snímky jsou **render/čekání (H4)**, ne jedna drahá sonda. `before_step_ms` 43,1 a `draw_wait_ms` 62,1 u 105ms snímku, `render_phase_ms` 42,6 a `draw_wait_ms` 89,4 u cab 91ms snímku. Část z nich je v úvodním transientu; 105ms snímek v 16,34 s je už mimo něj a je samostatný outlier.
+
+### 3.6 Periodicita a struktury
+
+- **H2 nepotvrzeno.** Nejsilnější bin rozestupů primárních pomalých snímků má 10 % (`near`) a 9 % (`cab`), hluboko pod prahem 50 %. Cab má slabý shluk 0,255–0,295 s (dohromady ~24 %), což je jen **náznak** periody ~0,26 s (ModelLOD), ne potvrzení.
+- **H3 nepotvrzeno.** Žádné skoky `builds`, `OBJECT_COUNT` ani `OBJECT_NODE_COUNT`; alokace/GC se v datech neprojevily.
+- **H1n** je vzácný (1 / 5 snímků), takže nesledovaný kód (`_refresh_wishes`, 2D `_draw` apod.) není hlavní příčinou.
+
+## 4. Závěr
+
+**Vysoká jistota (přímé counters):**
+
+1. Většina pomalých snímků jsou **následky**, ne nezávislé příčiny: 82,5 % (`near`) a 66,7 % (`cab`) následných; 98/99 a 92/94 z nich má 2 podkroky dopravy a H1 `traffic.advance`.
+2. **Primární pomalé snímky doprava nevysvětluje**: catch-up má jen 8/21 (`near`) a 5/47 (`cab`). Primární jsou H4 render/čekání (7 / 3), H5 plochý posun (9 / 25) a v cabu za celé okno camera/ModelLOD (10 + 2 H1).
+3. **Periodická operace ani skok struktur to nejsou** (H2/H3 nulové).
+
+**Střední jistota (nepřímé, ale konzistentní):**
+
+4. Celookenní P95 51–52 ms je dominantně **cold-start transient prvních ~10 s** a jeden 105ms render/wait outlier. Po 10 s zůstávají ~2,4–3,4 % pomalých snímků, převážně mírných H5 a cab camera/LOD. Pro potvrzení by byl potřeba běh bez sond nebo delší warmup.
+5. **Doprava je zesilovač**: strop 2 podkroků funguje, ale na A7 je baseline ~39 ms blízko hranice 50 ms, takže jeden delší frame spustí řadu 43–57 snímků s 2 podkroky. To je konzistentní s dřívější opravou (`MAX_FRAME_CATCH_UP`, `SLOW_FRAME_STEP`), ale ukazuje její mez.
+
+**Nízká jistota:** přesný podíl GPU/v-sync na H4 (recorder měří `before_step`/`render_phase`, ne GPU time); vliv režie sond na délku úvodního transientu; chování s produkčním guardem.
+
+## 5. Doporučené navazující běhy (nespouštěny)
+
+| Běh | Co by rozhodl |
+|---|---|
+| **M2** A7, stejné pohledy, produkční guard, recorder | zda guard reaguje na první transient a zda řetěz dopravy vzniká i s guardem; atribuce, ne plynulost |
+| **M1 opakovat 2×** | teplotní/order drift, stabilita úvodního transientu a podílu H5 |
+| **M3** A7, `map` 2D `stress`, 60 s | zda je plochý posun H5 i ve 2D (simulace) nebo jen v 3D (renderer) |
+| **A7 bez sond** (stejný `hitch_gameplay`, recorder off) | čistá P95 a délka úvodního transientu bez režie; až pak srovnávat s produkčním P95 41–52 ms |
+| **Delší warmup / výřez 10–60 s** v harnessi | metodická oprava: dnešní 2s warmup na A7 nezachytí cold-start; není to produkční změna |
+| **Samostatná etapa dopravy** (jen se schválením) | zda změna `SLOW_FRAME_STEP`/hystereze podkroků odstraní self-sustaining řetěz; mimo E5 i mimo Maintenance VI |
 
 ## 6. Meze a rizika
 
-- Naměřené hodnoty jsou zatížené režií sond (M0: +2,43 ms `main_update`, +7,35 ms P95 na PC); na A7 bude režie jiná, proto se P95 z M1 neuvádí jako plynulost.
-- Teplota, nabíjení a stav krytu ovlivňují A7; teplota se měří před/po.
-- Klasifikace je heuristika podle prahu; H1 vs H4 u snímků, kde jsou obě složky velké, je rozhodnutá přebytkem, ne absolutní hodnotou.
-- M1 je jeden běh na pohled (podle zadání); Moto G73 se neměří.
+- Naměřené hodnoty jsou zatížené režií sond (PC M0: +2,43 ms `main_update`, +7,35 ms P95); na A7 se režie neměřila. P95 z M1 není plynulost.
+- Jeden běh na pohled; žádné ABBA, žádné opakování. Teplota 24→25 °C, ale tepelný drift nelze vyloučit.
+- `near` a `cab` mají jiný viewport a stíny; absolutní srovnání mezi nimi není korektní.
+- Klasifikace je heuristika podle prahu; H1 vs H4 u snímků s velkou oběma složkami rozhoduje přebytek, ne absolutní hodnota.
+- `traffic_delta_ms` je delta, kterou doprava skutečně dostala; u primárních snímků s 2 podkroky může jít o důsledek předchozího delšího framu, i když jeho `frame_ms` nebyl nad prahem. Proto je „primární“ dáno `prev_slow`, ne absencí catch-up.
+- Moto G73 se neměřil; žádná změna `scripts/`, verze ani tagu.

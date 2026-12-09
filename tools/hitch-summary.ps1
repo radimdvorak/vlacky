@@ -5,6 +5,8 @@ param(
     [ValidateRange(0, 1000)][double]$Threshold = 0,
     [ValidateRange(1, 1000)][double]$MinorThreshold = 0,
     [ValidateRange(1, 20)][int]$Top = 3,
+    # Optional steady-state subset: ignore slow rows before this time (same run, whole-window medians).
+    [ValidateRange(0, 600)][double]$FromSeconds = 0,
     [string]$Out = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -130,6 +132,9 @@ function Read-Hitch([string]$File) {
         for ($i = 0; $i -lt $columns.Count; $i++) { $row[$columns[$i]] = [double]$raw[$i] }
         $rows.Add($row)
     }
+    if ($FromSeconds -gt 0.0) {
+        $rows = @($rows | Where-Object { (Get-Field $_ 't') -ge $FromSeconds })
+    }
     if ($rows.Count -eq 0) {
         return @{ file = $File; summary = $data.summary; threshold_ms = $threshold; slow = 0; rows = @(); note = 'no slow frames' }
     }
@@ -161,10 +166,13 @@ function Read-Hitch([string]$File) {
     $followCounts = [ordered]@{ H1 = 0; H1n = 0; H2 = 0; H3 = 0; H4 = 0; H5 = 0 }
     $primaryTotal = 0
     $followTotal = 0
+    $primaryCatchUp = 0
     $followCatchUp = 0
     $medianSubsteps = Get-Median 'traffic_substeps'
     $medianTrafficDelta = Get-Median 'traffic_delta_ms'
     $dominantCounts = @{}
+    $primaryDominantCounts = @{}
+    $followDominantCounts = @{}
     foreach ($row in $rows) {
         $class = Get-Class $row $period
         $row['_class'] = $class
@@ -175,27 +183,35 @@ function Read-Hitch([string]$File) {
             if ($dominantCounts.ContainsKey($label)) { $dominantCounts[$label] = [int]$dominantCounts[$label] + 1 } else { $dominantCounts[$label] = 1 }
         }
         $isPrimary = (Get-Field $row 'prev_slow') -lt 0.5
+        $substeps = Get-Field $row 'traffic_substeps'
+        $delta = Get-Field $row 'traffic_delta_ms'
+        $catchUp = $substeps -gt [Math]::Max(1.0, $medianSubsteps) -or ($delta - $medianTrafficDelta) -ge 5.0
+        if ($catchUp) {
+            $row['_catch_up'] = $true
+            if ($isPrimary) { $primaryCatchUp++ } else { $followCatchUp++ }
+        }
+        if ($base -eq 'H1') {
+            $group = if ($isPrimary) { $primaryDominantCounts } else { $followDominantCounts }
+            $label = $row['_dominant']
+            if ($group.ContainsKey($label)) { $group[$label] = [int]$group[$label] + 1 } else { $group[$label] = 1 }
+        }
         if ($isPrimary) {
             $primaryTotal++
             $primaryCounts[$base] = [int]$primaryCounts[$base] + 1
         } else {
             $followTotal++
             $followCounts[$base] = [int]$followCounts[$base] + 1
-            $substeps = Get-Field $row 'traffic_substeps'
-            $delta = Get-Field $row 'traffic_delta_ms'
-            if ($substeps -gt [Math]::Max(1.0, $medianSubsteps) -or ($delta - $medianTrafficDelta) -ge 5.0) {
-                $followCatchUp++
-                $row['_catch_up'] = $true
-            }
         }
     }
     return @{
         file = $File
         summary = $data.summary
         threshold_ms = $threshold
+        from_seconds = $FromSeconds
         slow = $rows.Count
         primary = $primaryTotal
         follow = $followTotal
+        primary_catch_up = $primaryCatchUp
         follow_catch_up = $followCatchUp
         classes = $classCounts
         primary_classes = $primaryCounts
@@ -205,6 +221,8 @@ function Read-Hitch([string]$File) {
         period_gaps = $gaps.Count
         period_bins = $periodBins
         dominant_counts = $dominantCounts
+        primary_dominant_counts = $primaryDominantCounts
+        follow_dominant_counts = $followDominantCounts
         median_substeps = $medianSubsteps
         median_traffic_delta_ms = $medianTrafficDelta
         medians = $data.medians
@@ -233,11 +251,12 @@ foreach ($file in $Path) {
     $result = Read-Hitch $file
     $summaries += $result
     Write-Output ('=== {0} ===' -f [IO.Path]::GetFileName($file))
+    if ($result.from_seconds -gt 0.0) { Write-Output ('subset: slow rows from {0:N1} s' -f $result.from_seconds) }
     $summary = $result.summary
     Write-Output ('frames={0} P50={1:N2} P95={2:N2} P99={3:N2} max={4:N2} ms, recorder={5:N1} us/frame' -f `
         $summary.frames, $summary.p50_ms, $summary.p95_ms, $summary.p99_ms, $summary.max_ms, $summary.recorder_us_per_frame)
-    Write-Output ('threshold={0:N1} ms, slow={1} ({2:N1} %), primary={3}, follow={4}, follow with catch-up={5}' -f `
-        $result.threshold_ms, $result.slow, (100.0 * $result.slow / [Math]::Max(1, $summary.frames)), $result.primary, $result.follow, $result.follow_catch_up)
+    Write-Output ('threshold={0:N1} ms, slow={1} ({2:N1} %), primary={3} (catch-up {6}), follow={4} (catch-up {5})' -f `
+        $result.threshold_ms, $result.slow, (100.0 * $result.slow / [Math]::Max(1, $summary.frames)), $result.primary, $result.follow, $result.follow_catch_up, $result.primary_catch_up)
     if ($null -ne $result.period_s -and $result.period_s -gt 0.0) {
         Write-Output ('period: {0:N3} s in {1:N0} % of {2} primary gaps' -f $result.period_s, (100.0 * $result.period_share), $result.period_gaps)
     } else {
@@ -252,6 +271,12 @@ foreach ($file in $Path) {
     }
     if ($result.dominant_counts.Count) {
         Write-Output ('H1 dominants: ' + (($result.dominant_counts.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { '{0}={1}' -f $_.Key, $_.Value }) -join ', '))
+    }
+    if ($result.primary_dominant_counts.Count) {
+        Write-Output ('H1 primary: ' + (($result.primary_dominant_counts.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { '{0}={1}' -f $_.Key, $_.Value }) -join ', '))
+    }
+    if ($result.follow_dominant_counts.Count) {
+        Write-Output ('H1 follow: ' + (($result.follow_dominant_counts.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { '{0}={1}' -f $_.Key, $_.Value }) -join ', '))
     }
     $worst = @($result.rows | Sort-Object { Get-Field $_ 'frame_ms' } -Descending | Select-Object -First $Top)
     for ($i = 0; $i -lt $worst.Count; $i++) {
@@ -273,13 +298,17 @@ if ($Out) {
             file = $entry.file
             summary = $entry.summary
             threshold_ms = $entry.threshold_ms
+            from_seconds = $entry.from_seconds
             slow = $entry.slow
             primary = $entry.primary
             follow = $entry.follow
+            primary_catch_up = $entry.primary_catch_up
             follow_catch_up = $entry.follow_catch_up
             classes = $entry.classes
             primary_classes = $entry.primary_classes
             follow_classes = $entry.follow_classes
+            primary_dominant_counts = $entry.primary_dominant_counts
+            follow_dominant_counts = $entry.follow_dominant_counts
             period_s = $entry.period_s
             period_share = $entry.period_share
             period_gaps = $entry.period_gaps
