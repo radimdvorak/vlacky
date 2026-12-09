@@ -2,8 +2,8 @@
 
 - **Datum:** 2026-12-09
 - **Výchozí revize:** `174523c` (`0.32.0`)
-- **Commit diagnostického harnessu (nástroje):** `cbd4379`
-- **Dočasný diagnostický commit (sondy v herních skriptech, `DO NOT MERGE`):** `53898ca`
+- **Commity diagnostického harnessu (nástroje):** `cbd4379` (základ), `c9178a5`, `98eb8b0` (doplněný post-3D cyklus a profily)
+- **Dočasné diagnostické commity (sondy v herních skriptech, `DO NOT MERGE`):** `53898ca` + `6c565ab`
 - **JSON výstup:** [benchmarks/maintenance-vi-a-pc-2026-12-09.json](benchmarks/maintenance-vi-a-pc-2026-12-09.json)
 
 > [!IMPORTANT]
@@ -186,6 +186,47 @@ Následující tabulky ukazují skutečný vlastní (`exclusive`) čas v **µs/s
 | `proc:road_car.gd` (10× / 32×/f) | 15,2 | 16,5 | 51,0 | 54,2 | 58,5 | 54,2 |
 | `proc:smoke.gd` | 18,6 | 18,3 | 26,0 | — | — | 16,5 |
 
+### 3E. Hloubkový rozpad kandidátů (`6c565ab` + `-ScriptDiag`, 2× opakování)
+
+Po spárování se statickými audity ([2D audit](maintenance-vi-a-2d-audit.md), [3D audit](maintenance-vi-a-3d-audit.md)) byly na `6c565ab` doměřeny neinkluzivní (exkluzivní) časy všech jmenovaných kandidátů. **Klíčový metodický nález:** `comparison.gd:851` v běžných `_run_case` scénách přepíná `SmokeVariants` na `"baseline"` (kdy lokomotivy nevypouštějí páru přes `_locomotives()` každý snímek), zatímco v **produkční variantě `"B"`** (`post3d_diag` `settle_3d_2s` a `map_after_3d`) volá `_locomotives()` test tunelů `_covered()` pro každý vlak na **každém snímku**.
+
+| Kandidát | `regular` (3D `near` / `driver_fog` `"baseline"`, `2×`) | `stress` (3D `near` / `driver_fog` `"baseline"`, `2×`) | Produkce `SmokeVariants="B"` (`settle_3d_2s`, 3D) | Poznámka k vlastnictví / ceně |
+|---|---:|---:|---:|---|
+| **`RailFeature._draw` (přejezdy `crossing`)** | `144,9–207,0` / `51,1–69,3 µs/f` | **`342,4–357,0`** / `140,7–154,8 µs/f` | `238,6–275,9` (`reg`), **`465,3–479,2 µs/f`** (`stress`) | **100 %** všech `draw:rail_feature.gd` v `regular`/`stress` jsou přejezdy (`other = 0`). |
+| **`RailFeature._process` (`crossing` vs ostatní)** | `147,4–192,7` vs `52,5–55,4 µs/f` | `241,8–254,9` vs `52,2–55,2 µs/f` | `171,4–193,7` (`reg`), `277,6–285,2 µs/f` (`stress`) | `12×` přejezd + `8×` most/dům/tunel na snímek; nutné pro simulaci a zvuk. |
+| **`Smoke._covered()`** (uvnitř `_process`) | `1,3–2,2` / `0,7–1,2 µs/f` (`~33–43×`) | `4,7–5,3` / `2,2–2,5 µs/f` (`~61–74×`) | **`125,8–145,8`** (`reg`, `2,5×/f`), **`232,8–236,7 µs/f`** (`stress`, `4,5×/f`) | V produkci **~80 %** celého `Smoke._process` (`Curve2D` test všech tunelů každý snímek)! |
+| **`Smoke._process` (bez `_covered`)** | `16,6–20,4` / `11,2–14,6 µs/f` | `22,1–23,0` / `14,2–15,7 µs/f` | `42,7–49,1` (`reg`), `55,8–62,1 µs/f` (`stress`) | Celkem `Smoke._process` v produkci `"B"` = `169–195` (`reg`) / **`293–295 µs/f`** (`stress`). |
+| **`Smoke._draw`** | `79,3–100,0` / `31,7–41,3 µs/f` | `134,7–140,7` / `53,4–58,5 µs/f` | `33,1–39,7` (`reg`), `39,0–47,8 µs/f` (`stress`) | Čistě 2D vizuál (ve 3D ořezán; 3D má `ChimneySmoke`). |
+| **`Train._draw_wait_indicator`** (`draw:train.gd#Node2D`) | `30,6–35,1` / `77,9–105,4 µs/f` | `55,8–62,3` / `151,7–168,3 µs/f` | `0` (běží při stání ve stanici) | Původně hlášený „`Node2D` bez skriptu“. |
+| **`RoadCar.refresh_visual`** | `20,5–25,1` / `20,9–26,7 µs/f` (`8×/f`) | `71,3–75,5` / `74,6–83,3 µs/f` (`30×/f`) | `19,1–21,6` (`reg`), `71,6–71,8 µs/f` (`stress`) | Běží uvnitř `RoadTraffic`, mimo `_draw`. |
+| **`RoadCar._process`** (`seat.rotation`) | `14,7–17,8` / `14,4–19,2 µs/f` (`10×/f`) | `44,8–46,6` / `43,4–48,3 µs/f` (`32×/f`) | `14,4–16,5` (`reg`), `43,1–46,2 µs/f` (`stress`) | Jeden zápis `seat.rotation` na sedadlo. |
+| **`RoadCar._draw`** | `0,8–1,9` / `7,1–7,8 µs/f` | `8,6–12,4` / `13,9–14,2 µs/f` | `0,9–1,2` (`reg`), `8,6–10,5 µs/f` (`stress`) | Kreslí jen při změně stavu / blinkru / zastávce. |
+| **`VehicleAtlas`** (`Sheet._draw` + `UPDATE_ONCE`) | `0,5–4,0 µs/f` (`1–7×` `UPDATE_ONCE`), `_finish` `7,7–10,1 µs/f` | `1,3–16,7 µs/f` (`6–7×` `UPDATE_ONCE`), `_finish` `8,2–8,8 µs/f` | `35,8–55,2 µs/f` v 1. 2 s (`3–4×` `UPDATE_ONCE`) | Peak jedné rasterizace atlasu ve 3D = **`2,4–3,7 ms`**. |
+| **`RailCrossings._process`** | `46,8–59,6 µs/f` | `49,5–54,4 µs/f` | `45,9–52,7` (`reg`), `49,6–54,4 µs/f` (`stress`) | Skládá podpis tratí+výhybek každý snímek v 2D i 3D. |
+| **`Weather._mist`** (`draw:weather.gd#Mist`) | `0` / `2,2–2,8 µs/f` | `0` / `2,3–2,6 µs/f` | `0` (`clear` den) | `1×/f` v mlze (`4 151` / `1 774–1 980×`), okamžitý `return`. |
+| **`Landscape._prepare_pending`** (ve 3D) | `2,7–3,8 µs/f` (`0` chunků) | `3,2–3,3 µs/f` (`0` chunků) | `2,7–3,3 µs/f` (`0` chunků) | Jen kontrola ve `frame_post_draw`; v ustáleném 3D nic nestaví. |
+| **`Depot._in_doorway` / `_roof._draw`** | `0,09–0,15 µs/f` / **`0×`** | `0,19–0,25 µs/f` / **`0×`** | `0,09–0,24 µs/f` / **`0×`** | V `gameplay` stojí otevřená vrata (`barrier = 1`), `_roof` se nepřekresluje. |
+
+### 3F. Cyklus `2D → 3D → 2D`, jednorázové náklady přepnutí a paměť (`post3d_diag`, `2×`)
+
+| Fáze / metrika | `regular` (r1 / r2) | `stress` (r1 / r2) | Zjištění |
+|---|---:|---:|---|
+| **Studený `2D → 3D` (`build_ms` v `spawn`)** | `402,7` / `421,7 ms` | `493,5` / `496,7 ms` | Jednorázová stavba 3D scény (`static_root` = `320` uzlů). |
+| **Jednorázové v `set_mode(1)` (`2D→3D`)** | `apply_shadows` `0,067–0,073 ms`; `resize` `0,247–0,273 ms`; `refresh_cab_picker` `0,226–0,290 ms` exkl. (`0,86–1,02 ms` inkl.) | `apply_shadows` `0,073–0,080 ms`; `resize` `0,339–0,502 ms`; `refresh_cab_picker` `0,641–0,681 ms` exkl. (`1,98–2,05 ms` inkl.) | Přepnutí do 3D je rychlé (`set_mode` `3,8–6,0 ms` po warm-build). |
+| **Jednorázové v `set_mode(0)` (`3D→2D`)** | `set_mode` `9,31` / `10,20 ms`; **`refresh_cab_picker` `8,16` / `8,93 ms` exkl.** (`8,74` / `9,60 ms` inkl.); `apply_shadows` `0,069–0,076 ms`; `resize` `0,199–0,208 ms` | `set_mode` `24,40` / `25,27 ms`; **`refresh_cab_picker` `22,24` / `23,04 ms` exkl.** (`23,42` / `24,32 ms` inkl.); `apply_shadows` `0,074–0,091 ms`; `resize` `0,344–0,374 ms` | **>90 % času `3D → 2D` `set_mode` tvoří `_refresh_cab_picker()`**, který synchronizuje skrytý picker i při odchodu do 2D mapy! |
+| **8 s 2D mapa po 3D (`map_after_3d`)** | `mean 4,43–4,73 ms`, `P95 5,09–5,61 ms`; `vp_cpu 0,81–0,89 ms`; `smoke.covered 122,0 µs/f`; `figure_move 0×`; `lamp_lighting` neexistuje (`0` lamp) | `mean 7,88–9,24 ms`, `P95 9,49–9,91 ms`; `vp_cpu 0,92–1,06 ms`; `smoke.covered 212,4 µs/f`; `figure_move 0×`; `lamp_lighting` neexistuje (`0` lamp) | `FigureMove._process` při nevýběru neběží (`0×`). |
+| **`GroundShadows` doběh (večer 3D → 2D)** | `pending_on_exit = false`, `0` snímků, `wall = 1,97–1,98 ms` | `pending_on_exit = false`, `0` snímků, `wall = 2,49–2,51 ms` | Na PC GPU (`RTX 4060`) jsou `painted_shadows` i `hybrid_shadows` vypnuté (`ground_shadow_nodes = 0`); doběh existuje jen na Androidu (nutno změřit na A7/G73). |
+| **Paměť `MEMORY_STATIC` / VRAM (`spawn 2D → 3D → 2D → _reset_world 2D`)** | `94,8` → `96,0` → `96,0` → `92,8 MB` (`VRAM`: `86,4` → `123,0–129,1` → `123,2–129,3` → `121,7–127,8 MB`) | `101,2` → `102,7` → `102,7` → `99,9 MB` (`VRAM`: `89,4` → `120,1` → `120,2–120,4` → `123,2–123,3 MB`) | Po `_reset_world()` ve 2D (`generation = 2`) zůstává všech **`320` `static_root` uzlů i ~122–128 MB VRAM** v paměti až do příštího vstupu do 3D. |
+
+### 3G. Specializované scény (`stress`) a mezery `regular` / `stress`
+
+- **Census prvků ve `regular` / `stress` (`gameplay`):** `12` přejezdů, `12` domů, `4` tunely, `4` autobusové zastávky, `2` parkoviště, `1` depo (`barrier = 1`, stojící vrata), `3`/`5` vlaků, `2` autobusy, `8`/`30` aut, `28`/`72` postaviček, `8` nákladů/zvířátek.
+- **Výslovné mezery `regular` / `stress`:** obsahují **`0` lamp** (nelze na nich změřit `LampLighting._process` ani `StaticLampLight._process` v 2D po 3D), **`0` zahrad**, **`0` hřišť** a **`0` loděk**.
+- **Existující specializované scény v repozitáři (`6c565ab` + `-ScriptDiag` na PC):**
+  - **`gameplay_playground` (`stress`, `12 s`):** při `1` hřišti (`overview_1`) bere `draw:playground.gd` **`1 353,9 µs/f`** (`1×/f`, `proc:playground.gd` `39,5 µs/f`), při `6` hřištích (`overview_6`, 3D!) **`7 103,8–7 958,1 µs/f`** (`7,1–8,0 ms/f`, `6×/f`, špička `4,98 ms`, tzn. **~37–42 % celého `main_update`**!) + `proc:playground.gd` `111,3–125,0 µs/f`. Ve 2D `map_6` bere `draw:playground.gd` podobných `7 958,1 µs/f` z `17,11 ms` `main_update`.
+  - **`gameplay_boat_streams` (`8 s` / `5,5 s` živé plavby):** `4` loďky v potocích volají `draw:boat.gd` na **každém snímku (`4×/f`)** v obou pohledech: ve 3D `streams_overview` **`393,9 µs/f`** (z `1,57 ms` `main_update` = **25 %**) a v `stern_bridge` **`484,6 µs/f`** (z `1,99 ms` = **24 %**), vedle nutné simulace `proc:boat.gd` `250,9–318,2 µs/f`.
+  - **`gameplay_garden` (`stress`, `12 s`):** v `overview_1` a `overview_6` probíhalo `proc:garden.gd` (`17,9` / `55,8 µs/f`), ale během 12s okna žádná postavička aktivně nezalévala záhon a růst nepřešel do další vizuální fáze (`draw:garden.gd` = `0`, `_fx` = `0`).
+
 ---
 
 ## 4. Rozdělení času snímku na kategorie (kresba vs simulace, 2D vs 3D)
@@ -237,7 +278,7 @@ Všechny hodnoty jsou z diagnostických běhů (`53898ca` + `-ScriptDiag`), v **
 > **Bezpečnostní pravidla pro pozdější mobilní běh:**
 > - Použij výhradně benchmark balíček `cz.vlacky.hra.benchmark`, **vždy** s `-KeepInstalled` a `-Device <id>`. Nikdy neodinstalovávej benchmark ani nepřepisuj běžnou hru `cz.vlacky.hra`, `user://` nebo nastavení Family Linku.
 > - Na tomto PC volej výhradně SDK `adb.exe` (`C:\Users\drad\AppData\Local\Android\Sdk\platform-tools\adb.exe`); `adb` z `PATH` shazuje ADB server i bezdrátové spojení přes Tailscale.
-> - **Měření plynulosti** sestavuj z **`cbd4379`** (bez dočasných sond `53898ca`). **Diagnostiku `-ScriptDiag`** sestavuj z **`53898ca`**.
+> - **Měření plynulosti** sestavuj z **`c9178a5`** (nebo **`98eb8b0`**, tj. bez dočasných sond v herních skriptech). **Diagnostiku `-ScriptDiag`** sestavuj z **`6c565ab`** (obsahuje všechny per-skript sondy).
 > - Logy a APK ukládej jen do `%TEMP%\vlacky-maint-vi-a\`. Limity: **Galaxy Tab A7 ≤ 40 ms**, **Moto G73 ≤ 33,3 ms**.
 
 ### Příprava APK na PC (bez připojeného zařízení)
@@ -246,12 +287,12 @@ Všechny hodnoty jsou z diagnostických běhů (`53898ca` + `-ScriptDiag`), v **
 $root = "$env:TEMP\vlacky-maint-vi-a"
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 
-# 1) Plynulost + 2D<->3D switch APK z commitu cbd4379 (čisté herní skripty):
-#    (v worktree přepni/checkout cbd4379 do oddělené složky nebo před a po buildu zkontroluj revizi)
-.\tools\android.ps1 -Release -View3DProbe -Output "$root\vlacky-bench-cbd4379-smooth.apk"
+# 1) Plynulost + 2D<->3D switch APK z commitu 98eb8b0 (čisté herní skripty):
+#    (v worktree přepni/checkout 98eb8b0 do oddělené složky nebo před a po buildu zkontroluj revizi)
+.\tools\android.ps1 -Release -View3DProbe -Output "$root\vlacky-bench-98eb8b0-smooth.apk"
 
-# 2) Diagnostické APK s per-skript sondami z commitu 53898ca:
-.\tools\android.ps1 -Release -View3DProbe -Output "$root\vlacky-bench-53898ca-diag.apk"
+# 2) Diagnostické APK s per-skript sondami z commitu 6c565ab:
+.\tools\android.ps1 -Release -View3DProbe -Output "$root\vlacky-bench-6c565ab-diag.apk"
 ```
 
 ### Galaxy Tab A7 (USB, `-Device R9TR30LB53J`)
@@ -260,8 +301,8 @@ New-Item -ItemType Directory -Force -Path $root | Out-Null
 $adb = 'C:\Users\drad\AppData\Local\Android\Sdk\platform-tools\adb.exe'
 & $adb devices
 $dev = 'R9TR30LB53J'
-$smoothApk = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-cbd4379-smooth.apk"
-$diagApk   = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-53898ca-diag.apk"
+$smoothApk = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-98eb8b0-smooth.apk"
+$diagApk   = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-6c565ab-diag.apk"
 
 # A) Plynulost regular + stress (2-3x opakování; první běh aktualizuje přes install -r, další použijí -ReuseInstalled)
 foreach ($r in 1..3) {
@@ -272,17 +313,21 @@ foreach ($r in 1..3) {
     }
 }
 
-# B) Latence přepnutí 2D <-> 3D (na cbd4379)
+# B) Latence přepnutí 2D <-> 3D (na 98eb8b0)
 foreach ($fx in @('regular','stress')) {
     .\tools\experiment-3d-android.ps1 -Device $dev -KeepInstalled -Apk $smoothApk -ReuseInstalled `
         -Fixture $fx -Profile gameplay -PeopleViews map,near -SwitchDiag -TimeoutSeconds 300
 }
 
-# C) Per-script diagnostika (instalace diagApk z 53898ca -> pak -ReuseInstalled)
+# C) Per-script diagnostika (instalace diagApk z 6c565ab -> pak -ReuseInstalled)
 .\tools\experiment-3d-android.ps1 -Device $dev -KeepInstalled -Apk $diagApk `
     -Fixture regular -Profile gameplay -IncludeCrowd -ScriptDiag -TimeoutSeconds 450
 .\tools\experiment-3d-android.ps1 -Device $dev -KeepInstalled -Apk $diagApk -ReuseInstalled `
     -Fixture stress -Profile gameplay -IncludeCrowd -ScriptDiag -TimeoutSeconds 450
+.\tools\experiment-3d-android.ps1 -Device $dev -KeepInstalled -Apk $diagApk -ReuseInstalled `
+    -Fixture stress -Profile gameplay_playground -ScriptDiag -TimeoutSeconds 450
+.\tools\experiment-3d-android.ps1 -Device $dev -KeepInstalled -Apk $diagApk -ReuseInstalled `
+    -Fixture stress -Profile gameplay_boat_streams -ScriptDiag -TimeoutSeconds 300
 
 # D) Po dokončení volitelně vrať čisté smoothApk přes install -r (-KeepInstalled zůstává zachováno)
 ```
@@ -295,8 +340,8 @@ $port = '<PORT_Z_NASTAVENI_TEL>'   # zkontrolovat v Nastaveni -> Moznosti pro vy
 & $adb connect "100.80.203.28:$port"
 & $adb devices
 $dev = "100.80.203.28:$port"
-$smoothApk = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-cbd4379-smooth.apk"
-$diagApk   = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-53898ca-diag.apk"
+$smoothApk = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-98eb8b0-smooth.apk"
+$diagApk   = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-6c565ab-diag.apk"
 
 # Telefon musí být odemčený, probuzený a na nabíječce (při výpadcích spouštěj smyčku `& $adb connect $dev` každých 15 s).
 foreach ($r in 1..3) {
