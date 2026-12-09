@@ -259,11 +259,13 @@ func blinker_lit() -> int:
 
 
 func refresh_visual() -> void:
+	Probe.d_begin("road_car.refresh_visual")
 	var state := [kind, color, stopped, waiting, dwell_remaining, world._evening, rotation if stopped else 0.0, parked_lot != null, junction_held, blinker_lit()]
 	if state != _visual:
 		_visual = state
 		Probe.q_count("road_car.gd")
 		queue_redraw()
+	Probe.d_end()
 
 
 func _draw() -> void:

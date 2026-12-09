@@ -85,7 +85,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	if Probe.detail_enabled:
-		Probe.d_begin("proc:rail_feature.gd")
+		Probe.d_begin("proc:rail_feature.crossing" if kind == "crossing" else "proc:rail_feature.gd")
 		_run_process(delta)
 		Probe.d_end()
 		return
@@ -138,7 +138,7 @@ func _run_process(delta: float) -> void:
 	# A crossing changes only while its light blinks or its arms move.
 	if kind == "crossing":
 		if approaching or was_approaching or barrier != was_barrier:
-			Probe.q_count("rail_feature.gd")
+			Probe.q_count("rail_feature.crossing")
 			queue_redraw()
 	elif kind != "bridge": refresh()
 
@@ -417,7 +417,7 @@ func _draw_door_cues() -> void:
 
 func _draw() -> void:
 	if Probe.detail_enabled:
-		Probe.d_begin("draw:rail_feature.gd")
+		Probe.d_begin("draw:rail_feature.crossing" if kind == "crossing" else "draw:rail_feature.gd")
 		_draw_body()
 		Probe.d_end()
 		return

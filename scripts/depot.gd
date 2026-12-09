@@ -90,6 +90,15 @@ func occupied() -> bool:
 
 
 func _in_doorway() -> bool:
+	if Probe.detail_enabled:
+		Probe.d_begin("depot.in_doorway")
+		var res := _in_doorway_body()
+		Probe.d_end()
+		return res
+	return _in_doorway_body()
+
+
+func _in_doorway_body() -> bool:
 	if track == null or world == null: return false
 	for train in world._trains:
 		if train.track != track: continue

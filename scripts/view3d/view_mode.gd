@@ -286,6 +286,7 @@ func set_shadows_enabled(enabled: bool) -> void:
 ## The sun shadow follows the chosen 3D shadows, except in the landscape view
 ## on weak GPUs (see View.shadows_in_landscape).
 func apply_shadows() -> void:
+	Probe.d_begin("view3d.apply_shadows")
 	view.landscape_shadows_active = mode == LANDSCAPE
 	if view.landscape_shadow_range > 0.0:
 		view.sun.directional_shadow_max_distance = view.landscape_shadow_range if mode == LANDSCAPE else (45.0 if view.compact_shadows else 100.0)
@@ -293,6 +294,7 @@ func apply_shadows() -> void:
 	view.refresh_sun()
 	view.set_fake_shadows_visible(view.fake_shadows and not view.painted_shadows and not view.sun.shadow_enabled and mode != MAP)
 	if view.painted_shadows or view.hybrid_shadows: view.ground_shadows.refresh(view)
+	Probe.d_end()
 
 
 func set_mode(value: int, vehicle_id := 0) -> void:
@@ -456,6 +458,7 @@ func _picker_poses() -> Array:
 
 
 func _refresh_cab_picker() -> void:
+	Probe.d_begin("view3d.refresh_cab_picker")
 	_cab_picker.sync(_picker_poses(), subject_id, world._appearance.dark, world.christmas_active())
 	_look_reset.dark = world._appearance.dark
 	_look_reset.queue_redraw()
@@ -480,6 +483,7 @@ func _refresh_cab_picker() -> void:
 	_sync_drive_button()
 	if not _cab_picker.visible: _cab_picker.close()
 	_resize()
+	Probe.d_end()
 
 
 func _toggle_cab_picker() -> void:
@@ -1052,6 +1056,7 @@ static func android_factor(adapter: String) -> float:
 
 
 func _resize() -> void:
+	Probe.d_begin("view3d.resize")
 	var size := get_viewport().get_visible_rect().size
 	var factor := current_render_factor()
 	_applied_factor = factor
@@ -1104,6 +1109,7 @@ func _resize() -> void:
 	_bird_button.position = Vector2(mode_left, mode_bottom)
 	_cab_button.position = Vector2(mode_left + wide.x + gap, mode_bottom)
 	if _notice != null: _notice.position = (size - _notice.get_combined_minimum_size()) * 0.5
+	Probe.d_end()
 
 
 func _mark_overlay(node: Node) -> void:

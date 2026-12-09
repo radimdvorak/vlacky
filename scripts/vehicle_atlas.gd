@@ -3,6 +3,7 @@ extends Node
 const RoadArt := preload("res://scripts/road_car_art.gd")
 const BusArt := preload("res://scripts/bus_art.gd")
 const TrainArt := preload("res://scripts/train_art.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const SCALE := 3.0
 const CELL := Vector2(64, 40)
 const COLUMNS := 8
@@ -35,8 +36,10 @@ func paint(canvas: CanvasItem, kind: String, color: Color, braking := false, lig
 		parent = parent.get_parent()
 	var key := [kind, color, braking, lights]
 	if not _slots.has(key):
+		Probe.d_begin("vehicle_atlas.paint_miss")
 		if _slots.size() >= MAX_PAGES * PAGE_SLOTS:
 			canvas.material = null
+			Probe.d_end()
 			return false
 		var page_index := _slots.size() / PAGE_SLOTS
 		if page_index >= _pages.size(): _new_page()
@@ -44,8 +47,11 @@ func paint(canvas: CanvasItem, kind: String, color: Color, braking := false, lig
 		var slot: int = page.art.items.size()
 		page.art.items.append(key)
 		_slots[key] = {"page": page_index, "slot": slot}
+		Probe.q_count("vehicle_atlas.Sheet")
 		page.art.queue_redraw()
+		Probe.q_count("vehicle_atlas.update_once")
 		page.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		Probe.d_end()
 	var entry: Dictionary = _slots[key]
 	var page: Dictionary = _pages[entry.page]
 	if entry.slot >= page.ready:
@@ -73,20 +79,25 @@ func _new_page() -> void:
 	_pages.append({"viewport": viewport, "art": art, "texture": viewport.get_texture(), "ready": 0})
 
 func _finish_pages() -> void:
+	Probe.d_begin("vehicle_atlas.finish_pages")
 	for page in _pages:
 		page.ready = page.art.rendered
 		if page.ready < page.art.items.size():
+			Probe.q_count("vehicle_atlas.Sheet")
 			page.art.queue_redraw()
+			Probe.q_count("vehicle_atlas.update_once")
 			page.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	for reference in _waiting.values():
 		var canvas = reference.get_ref()
 		if is_instance_valid(canvas): canvas.queue_redraw()
 	_waiting.clear()
+	Probe.d_end()
 
 class Sheet extends Node2D:
 	var items: Array = []
 	var rendered := 0
 	func _draw() -> void:
+		Probe.d_begin("draw:vehicle_atlas.Sheet")
 		for i in items.size():
 			var entry: Array = items[i]
 			draw_set_transform(Vector2(i % COLUMNS, i / COLUMNS) * CELL + CELL * 0.5)
@@ -95,3 +106,4 @@ class Sheet extends Node2D:
 			elif entry[0] == "loco": TrainArt.locomotive(self, entry[1])
 			else: TrainArt.wagon(self, entry[1])
 		rendered = items.size()
+		Probe.d_end()

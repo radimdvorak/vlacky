@@ -433,6 +433,15 @@ func _sync_chunks(view: Rect2) -> void:
 
 
 func _prepare_pending() -> void:
+	if Probe.detail_enabled:
+		Probe.d_begin("landscape.prepare_pending")
+		_prepare_pending_body()
+		Probe.d_end()
+		return
+	_prepare_pending_body()
+
+
+func _prepare_pending_body() -> void:
 	if _railside_builder != null and is_visible_in_tree() and _railside_builder.run(RAILSIDE_USEC): _finish_railside()
 	if _pending.is_empty() or not is_visible_in_tree(): return
 	var start := Time.get_ticks_usec()
@@ -455,6 +464,7 @@ func _prepare_pending() -> void:
 				_decorations(cell, cells[cell])
 				prepared_cells += 1
 			cursor += 1
+		Probe.q_count("landscape.TerrainChunk")
 		_chunks[chosen][1].queue_redraw()
 		if cursor == CHUNK_CELLS * CHUNK_CELLS: _pending.erase(chosen)
 		else: _pending[chosen] = cursor

@@ -59,6 +59,15 @@ func add_puff(pos: Vector2) -> void:
 
 
 func _covered(pos: Vector2) -> bool:
+	if Probe.detail_enabled:
+		Probe.d_begin("smoke.covered")
+		var covered := _covered_body(pos)
+		Probe.d_end()
+		return covered
+	return _covered_body(pos)
+
+
+func _covered_body(pos: Vector2) -> bool:
 	if world == null: return false
 	for feature in world._features:
 		if is_instance_valid(feature) and feature.covers(pos): return true

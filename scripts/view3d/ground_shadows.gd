@@ -5,6 +5,7 @@ const PIXELS := 128
 const SIDE := PIXELS + 2  # Matching one-texel gutters keep region edges continuous.
 const SHADER := preload("res://scripts/view3d/ground_shadows.gdshader")
 const Weather := preload("res://scripts/weather.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
 const KINDS := ["crown", "cone", "trunk", "shrub", "ball"]
 var cache := {}
 var hits := 0
@@ -460,17 +461,21 @@ static func _cover(image: Image, x: int, y: int, left: float, right: float) -> v
 		image.set_pixel(x, y, Color.from_rgba8(value, value, value))
 
 func refresh(view) -> void:
+	Probe.d_begin("ground_shadows.refresh")
 	var dusk: bool = view.source != null and view.source.evening
 	# The evening was switched: draw its masks in the background. A 3D build in
 	# progress draws them itself.
 	if _built and dusk != built_dusk and not view.get("build_running"):
+		Probe.d_end()
 		build_later(view)
 		return
 	for node in nodes:
 		_style(view, node)
+	Probe.d_end()
 
 func _style(view, node) -> void:
 	if not is_instance_valid(node): return
+	Probe.d_begin("ground_shadows.style")
 	var dusk: bool = view.source != null and view.source.evening
 	var cloudy: bool = view.source != null and Weather.is_cloudy(view.source.weather)
 	node.visible = view.shadows_enabled and node.get_meta("shadow_dusk") == dusk and (not view.hybrid_shadows or view.landscape_shadows_active)
@@ -479,3 +484,4 @@ func _style(view, node) -> void:
 		node.material_override.set_shader_parameter("depth_fade", Vector2(reach * view.sun.directional_shadow_fade_start, reach))
 	node.material_override.set_shader_parameter("strength", 0.13 if cloudy else (0.25 if dusk else 0.3))
 	node.material_override.set_shader_parameter("fog_density", 0.025 if view.source != null and view.source.weather == "fog" else 0.0)
+	Probe.d_end()
