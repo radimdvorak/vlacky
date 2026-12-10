@@ -2,7 +2,7 @@ extends RefCounted
 ## Benchmark-only warmup for the first directional-shadow frame.
 ##
 ## The first frame that draws a shadow caster allocates the directional shadow
-## atlas (about 32 MB) and can cost hundreds of ms even with production style O.
+## atlas (about 32 MB) and can cost hundreds of ms.
 ## The benchmark warms it before the measured window, with a tiny shadow-only
 ## probe; production keeps its normal loading path and is not changed here.
 

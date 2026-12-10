@@ -1,4 +1,4 @@
-﻿extends SceneTree
+extends SceneTree
 ## Character Art IV-C: the final in-game verification board.
 ##
 ## Real `Main` world, real game light (no studio fill), `model_lod_enabled = true`.
@@ -13,11 +13,9 @@
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
-const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const WalkwayCrossings := preload("res://scripts/walkway_crossings.gd")
 const Board := preload("res://tools/character_art_iv_board.gd")
 const KINDS := ["rabbit", "cat", "dog", "turtle", "deer"]
-const KIND_NAMES := {"rabbit": "krĂˇlĂ­ÄŤek", "cat": "koÄŤiÄŤka", "dog": "pejsek", "turtle": "Ĺľelva", "deer": "srnka"}
 const VIEW_SIZE := Vector2i(960, 540)
 const BOARD_SIZE := Vector2i(1220, 1150)
 const BOARD_CELL := Vector2(390, 260)
@@ -28,7 +26,7 @@ var _world
 var _view
 var _viewport
 var _cells: Array = []
-var _captures: Array = []
+var _failed := false
 var _car
 var _bus
 var _pier
@@ -48,7 +46,7 @@ func _run() -> void:
 			_repo = arg.trim_prefix("--repo=")
 			if not _repo.is_absolute_path(): _repo = "res://" + _repo
 	if _out.is_empty():
-		push_error("Missing --out=<directory>")
+		_fail("Missing --out=<directory>")
 		quit(1)
 		return
 	DirAccess.make_dir_recursive_absolute(_out)
@@ -62,6 +60,9 @@ func _run() -> void:
 	_world._set_weather("clear")
 	_world._set_season("summer")
 	await _build_fixture()
+	if _failed:
+		quit(1)
+		return
 	await _make_view()
 	await _verify_support_matrix()
 	await _capture_ground()
@@ -77,7 +78,7 @@ func _run() -> void:
 	_viewport.queue_free()
 	await process_frame
 	await create_timer(0.3).timeout
-	quit()
+	quit(1 if _failed else 0)
 
 
 ## A road for the two vehicles, a stream with a real footbridge, a lake with a
@@ -107,7 +108,7 @@ func _build_fixture() -> void:
 	_car = _world._cars[0] if _world._cars.size() > 0 else null
 	_bus = _world._cars[1] if _world._cars.size() > 1 else null
 	if _car == null or _bus == null or _world._boats.is_empty():
-		push_error("Verify fixture did not build the car, bus and boat")
+		_fail("Verify fixture did not build the car, bus and boat")
 	if _car != null: _car.speed_scale = 2.0
 
 
@@ -122,7 +123,6 @@ func _make_view() -> void:
 	_viewport.add_child(_view)
 	await process_frame
 	await _view.rebuild(_world.world_state)
-	_view.set_animal_style(3)
 	_view.sync()
 	await _settle()
 
@@ -164,7 +164,7 @@ func _verify_support_matrix() -> void:
 		if not row.ok: failed += 1
 	print("VERIFY support ", JSON.stringify(_support_report))
 	if failed > 0:
-		push_error("Animal support matrix failed in %d rows" % failed)
+		_fail("Animal support matrix failed in %d rows" % failed)
 
 
 func _support_row(kind: String, surface: String, parent: Node2D, at: Vector2, support: String, height: float, walk_from := Vector2.INF, walk_to := Vector2.INF) -> void:
@@ -207,12 +207,12 @@ func _capture_ground() -> void:
 	var eye: Vector3 = _view.point(Vector2(808, 850), 0.10)
 	var aim: Vector3 = _view.point(Vector2(808, 700), 0.12)
 	await _shoot("verify-ground-shadow", eye, aim, 45.0)
-	_cells.append({"path": _out.path_join("verify-ground-shadow.png"), "label": "Dotyk zemÄ› Â· se stĂ­nem, vĂ˝Ĺˇka tlapky"})
+	_cells.append({"path": _out.path_join("verify-ground-shadow.png"), "label": "Dotyk země · se stínem, výška tlapky"})
 	_view.sun.shadow_enabled = false
 	_view.fake_shadows = false
 	_view.fake_shadows_visible = false
 	await _shoot("verify-ground-plain", eye, aim, 45.0)
-	_cells.append({"path": _out.path_join("verify-ground-plain.png"), "label": "Dotyk zemÄ› Â· bez stĂ­nu"})
+	_cells.append({"path": _out.path_join("verify-ground-plain.png"), "label": "Dotyk země · bez stínu"})
 	_view.sun.shadow_enabled = true
 	await _drop(items)
 
@@ -225,7 +225,7 @@ func _capture_walks() -> void:
 	var moving := rabbit.is_moving()
 	var path_at: Vector3 = _view.payloads[rabbit.get_instance_id()].global_position
 	await _shoot("verify-walk-path", path_at + Vector3(0.0, 0.34, 1.7), path_at + Vector3(0.0, 0.22, 0.0), 45.0)
-	_cells.append({"path": _out.path_join("verify-walk-path.png"), "label": "ChĹŻze po cestÄ› Â· is_moving %s" % ("ano" if moving else "ne")})
+	_cells.append({"path": _out.path_join("verify-walk-path.png"), "label": "Chůze po cestě · is_moving %s" % ("ano" if moving else "ne")})
 	await _drop([rabbit])
 
 	var deer := _add_animal("deer", _world._cargo_layer, Vector2(195, 300), Vector2(285, 300), 2.0)
@@ -234,7 +234,7 @@ func _capture_walks() -> void:
 	var on_bridge: bool = pose != null and pose.support_kind == "deck" and pose.height > 0.04
 	var bridge_at: Vector3 = _view.payloads[deer.get_instance_id()].global_position
 	await _shoot("verify-walk-bridge", bridge_at + Vector3(0.0, 0.72, 2.2), bridge_at + Vector3(0.0, 0.24, 0.0), 45.0)
-	_cells.append({"path": _out.path_join("verify-walk-bridge.png"), "label": "ChĹŻze po lĂˇvce Â· %s" % ("na palubÄ›" if on_bridge else "mimo palubu")})
+	_cells.append({"path": _out.path_join("verify-walk-bridge.png"), "label": "Chůze po lávce · %s" % ("na palubě" if on_bridge else "mimo palubu")})
 	await _drop([deer])
 
 	var turtle := _add_animal("turtle", _pier, Vector2(-40, -8), Vector2(40, 8), 2.0)
@@ -243,7 +243,7 @@ func _capture_walks() -> void:
 	var on_pier: bool = pier_pose != null and pier_pose.support_kind == "pier"
 	var pier_at: Vector3 = _view.payloads[turtle.get_instance_id()].global_position
 	await _shoot("verify-walk-pier", pier_at + Vector3(0.0, 0.34, 1.0), pier_at + Vector3(0.0, 0.16, 0.0), 40.0)
-	_cells.append({"path": _out.path_join("verify-walk-pier.png"), "label": "ChĹŻze po molu Â· %s" % ("na molu" if on_pier else "mimo molo")})
+	_cells.append({"path": _out.path_join("verify-walk-pier.png"), "label": "Chůze po molu · %s" % ("na molu" if on_pier else "mimo molo")})
 	await _drop([turtle])
 
 
@@ -271,13 +271,13 @@ func _capture_seats() -> void:
 	_view.sync()
 	await _settle()
 	await _shoot("verify-seat-car", _view.point(Vector2(400, 655), 0.48), _view.point(Vector2(400, 613), 0.24), 38.0)
-	_cells.append({"path": _out.path_join("verify-seat-car.png"), "label": "Auto Â· skuteÄŤnĂ© sklo, koÄŤiÄŤka a krĂˇlĂ­ÄŤek"})
+	_cells.append({"path": _out.path_join("verify-seat-car.png"), "label": "Auto · skutečné sklo, kočička a králíček"})
 
 	_ride(_bus, ["dog", "deer"])
 	_view.sync()
 	await _settle()
 	await _shoot("verify-seat-bus", _view.point(Vector2(620, 674), 0.82), _view.point(Vector2(620, 613), 0.38), 40.0)
-	_cells.append({"path": _out.path_join("verify-seat-bus.png"), "label": "Autobus Â· skuteÄŤnĂ© sklo, pejsek a srnka"})
+	_cells.append({"path": _out.path_join("verify-seat-bus.png"), "label": "Autobus · skutečné sklo, pejsek a srnka"})
 	# Keep the riders for the riding eye view; the car ones are reused below.
 	_eye_ride_riders = car_riders
 
@@ -292,12 +292,12 @@ func _capture_eye_walk() -> void:
 	var facing: Vector3 = frame.basis.x
 	facing.y = 0.0
 	facing = facing.normalized()
-	var eye: Vector3 = _view.figure_eye_position(pose, frame, ViewMode.FIGURE_EYE_HEIGHT["rabbit"])
+	var eye: Vector3 = _view.figure_eye_position(pose, frame)
 	_view.set_cab_subject(id)
 	await _shoot("verify-eye-walk", eye, eye + facing, 55.0)
 	_view.set_cab_subject(0)
 	var moving := walker.is_moving()
-	_cells.append({"path": _out.path_join("verify-eye-walk.png"), "label": "Pohled z oÄŤĂ­ Â· chĹŻze po cestÄ› (%s)" % ("v pohybu" if moving else "stojĂ­")})
+	_cells.append({"path": _out.path_join("verify-eye-walk.png"), "label": "Pohled z očí · chůze po cestě (%s)" % ("v pohybu" if moving else "stojí")})
 	await _drop([walker, ahead])
 
 
@@ -305,7 +305,7 @@ func _capture_eye_walk() -> void:
 ## travelled, then look through the rabbit's eyes from its seat.
 func _capture_eye_ride() -> void:
 	if _car == null or _eye_ride_riders.is_empty():
-		push_error("No car riders for the riding eye view")
+		_fail("No car riders for the riding eye view")
 		return
 	var start: Vector2 = _car.global_position
 	_car.stopped = false
@@ -329,14 +329,14 @@ func _capture_eye_ride() -> void:
 	var facing: Vector3 = frame.basis.x
 	facing.y = 0.0
 	facing = facing.normalized()
-	var eye: Vector3 = _view.figure_eye_position(pose, frame, ViewMode.FIGURE_EYE_HEIGHT["rabbit"])
+	var eye: Vector3 = _view.figure_eye_position(pose, frame)
 	_view.set_cab_subject(id)
 	await _shoot("verify-eye-ride", eye, eye + facing, 55.0)
 	_view.set_cab_subject(0)
-	_cells.append({"path": _out.path_join("verify-eye-ride.png"), "label": "Pohled z oÄŤĂ­ Â· jĂ­zda autem (%.2f m)" % travelled})
+	_cells.append({"path": _out.path_join("verify-eye-ride.png"), "label": "Pohled z očí · jízda autem (%.2f m)" % travelled})
 	print("VERIFY ride: car travelled %.3f m" % travelled)
 	if travelled < 0.5:
-		push_error("The car did not really move for the riding eye view: %.3f m" % travelled)
+		_fail("The car did not really move for the riding eye view: %.3f m" % travelled)
 
 
 func _capture_lods() -> void:
@@ -360,10 +360,10 @@ func _capture_lods() -> void:
 		var raw := "verify-lod-%d" % entry[1]
 		await _shoot(raw, _view.camera.global_position, focus, 50.0)
 		var crop := _crop_around(raw, model.global_position + Vector3.UP * 0.31, _crop_size(entry[1]))
-		var label := "LOD %d Â· %.0f m Â· lod_level %d" % [entry[1], entry[0], level]
+		var label := "LOD %d · %.0f m · lod_level %d" % [entry[1], entry[0], level]
 		_cells.append({"path": crop, "label": label})
 		if level != entry[1]:
-			push_error("LOD at %.1f m is %d, expected %d" % [entry[0], level, entry[1]])
+			_fail("LOD at %.1f m is %d, expected %d" % [entry[0], level, entry[1]])
 	await _drop([rabbit])
 
 
@@ -385,7 +385,7 @@ func _crop_around(raw_name: String, world_point: Vector3, size: Vector2i) -> Str
 	var source := _out.path_join(raw_name + ".png")
 	var image := Image.load_from_file(source)
 	if image == null:
-		push_error("Missing raw LOD image: " + source)
+		_fail("Missing raw LOD image: " + source)
 		return source
 	var screen: Vector2 = _view.camera.unproject_position(world_point)
 	var left: int = clampi(int(round(screen.x)) - size.x / 2, 0, maxi(0, image.get_width() - size.x))
@@ -405,8 +405,8 @@ func _shoot(name: String, eye: Vector3, aim: Vector3, fov := 45.0) -> void:
 	await _settle()
 	await _frame()
 	var path := _out.path_join(name + ".png")
-	_viewport.get_texture().get_image().save_png(path)
-	_captures.append(path)
+	if _viewport.get_texture().get_image().save_png(path) != OK:
+		_fail("Could not save " + path)
 
 
 func _advance(seconds: float) -> void:
@@ -438,18 +438,23 @@ func _compose() -> void:
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(viewport)
 	var board = Board.new()
-	board.configure("Character Art IV-C â€“ finĂˇlnĂ­ ovÄ›Ĺ™enĂ­ v reĂˇlnĂ©m Main",
-		"LetnĂ­ hernĂ­ svÄ›tlo, bez studiovĂ©ho fillu; skuteÄŤnĂ© postaviÄŤky, vozidla, lĂˇvka a molo.",
+	board.configure("Character Art IV-C – finální ověření v reálném Main",
+		"Letní herní světlo, bez studiového fillu; skutečné postavičky, vozidla, lávka a molo.",
 		_cells, 3, BOARD_CELL, BOARD_SIZE)
 	viewport.add_child(board)
 	for i in 4:
 		await process_frame
 		await RenderingServer.frame_post_draw
 	var path := _repo.path_join("final-verify.jpg")
-	viewport.get_texture().get_image().save_jpg(path, 0.88)
-	_captures.append(path)
+	if viewport.get_texture().get_image().save_jpg(path, 0.88) != OK:
+		_fail("Could not save " + path)
 	print("VERIFY board: ", path)
 	viewport.queue_free()
 	await process_frame
 
 
+
+
+func _fail(message: String) -> void:
+	_failed = true
+	push_error(message)

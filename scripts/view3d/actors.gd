@@ -50,8 +50,6 @@ func road_vehicle(renderer, pose, lod := 0) -> Node3D:
 
 func payload(renderer, pose) -> Node3D:
 	view = renderer
-	# A person has one look with or without camera LOD: the shared nearest-level model.
-	if pose.kind == "person": return view.model_lod.still_person(pose.color, pose.look)
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
 	if pose.kind == "crate":
@@ -84,19 +82,6 @@ func payload(renderer, pose) -> Node3D:
 		sphere(model, Vector3(-0.005, 0.6, 0), Vector3.ONE * 0.08, Color("d8453a"))
 		for z in [-0.05, 0.05]: sphere(model, Vector3(0.1, 0.425, z), Vector3.ONE * 0.03, Color("8b4a26"))
 		sphere(model, Vector3(0.15, 0.43, 0), Vector3(0.1, 0.03, 0.03), Color("f08a2c"))
-		return model
-	var coat: Color = {"cat": Color("c89462"), "dog": Color("bd9065"), "rabbit": Color("eee0c5"), "turtle": Color("83a872"), "deer": Color("bc8a5c")}.get(pose.kind, Color("bc8a5c"))
-	sphere(model, Vector3(0, 0.2, 0), Vector3(0.4, 0.28, 0.25), coat)
-	sphere(model, Vector3(0.19, 0.35, 0), Vector3.ONE * 0.24, coat)
-	for z in [-0.06, 0.06]: sphere(model, Vector3(0.29, 0.38, z), Vector3.ONE * 0.025, Color("49504c"))
-	if pose.kind == "turtle":
-		sphere(model, Vector3(-0.04, 0.25, 0), Vector3(0.4, 0.24, 0.32), Color("527c55"))
-	else:
-		for x in [-0.12, 0.12]:
-			for z in [-0.09, 0.09]: view.box(model, Vector3(0.06, 0.16, 0.06), Vector3(x, 0.08, z), coat)
-		for z in [-0.07, 0.07]:
-			var height := 0.24 if pose.kind == "rabbit" else 0.1
-			sphere(model, Vector3(0.15, 0.49 + height * 0.25, z), Vector3(0.07, height, 0.055), coat)
 	return model
 
 

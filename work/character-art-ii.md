@@ -6,7 +6,7 @@ Stav: **uzavřeno, varianta C převzata jako jediný model člověka** (viz [Roz
 
 ## Cíl
 
-Vylepšit 3D model člověka (`kind == "person"`) pro pohled z perspektivy postavičky (`FIGURE_EYE_HEIGHT.person = 0.46`) a připravit tři zřetelně odlišné směry vedle stávajícího modelu. Styl: malebný pohádkový svět, oživlé modelové kolejiště s ručně malovanými hračkami, žádný fotorealismus, žádné externí modely ani textury.
+Vylepšit 3D model člověka (`kind == "person"`) pro pohled z perspektivy postavičky (výška očí 0,46 m) a připravit tři zřetelně odlišné směry vedle stávajícího modelu. Styl: malebný pohádkový svět, oživlé modelové kolejiště s ručně malovanými hračkami, žádný fotorealismus, žádné externí modely ani textury.
 
 Druhé kolo opravuje nálezy z prvního: varianty A–C byly téměř stejné hranaté figurky s kvádrovým trupem, pod botami měly plochou desku, LOD 1 byl z kvádrů a LOD 2 jediný sloup bez hlavy.
 
@@ -208,8 +208,8 @@ Datum: 2026-12-08. Uživatel schválil variantu **C** („malovaná hračka“) 
 | C před (`069f50c`) | 0,437 m | 0,214 m | 0,085 m | 0,566 m |
 | C po | 0,451 m | 0,228 m | 0,099 m | 0,580 m |
 
-- **Vozidla a pohled z očí:** autobus má nad hlavou 0,143 m volna (O 0,160 m), auto 5 mm (O 14 mm), nic neprotíná karoserii (výpočet ze snímacího nástroje i render). Loďka (zadní lavice) a nástupiště beze změny kotev, ověřeno renderem. Lavička na zahradě a hřiště renderem ověřené nejsou; kotvy se nemění a nad hlavou tam nic není, posunula se jen hlava o 14 mm. Kamera z očí (`FIGURE_EYE_HEIGHT.person` 0,46) je pořád uvnitř vlastní hlavy, vlastní model je skrytý vrstvou 2 (`hidden=true`).
-- **Režim bez LOD:** s `model_lod_enabled = false` (jen diagnostické profily) se místo kvádrů z `actors.gd` kreslí sdílená šablona LOD 0 (`ModelLOD.still_person`): jeden mesh, jeden materiál na barvu, bez přepínání úrovní a bez práce za snímek navíc, s vánoční čepicí. `actors.payload` pro člověka vrací totéž (používá ho `experiments/view3d/character_capture.gd`).
+- **Vozidla a pohled z očí:** autobus má nad hlavou 0,143 m volna (O 0,160 m), auto 5 mm (O 14 mm), nic neprotíná karoserii (výpočet ze snímacího nástroje i render). Loďka (zadní lavice) a nástupiště beze změny kotev, ověřeno renderem. Lavička na zahradě a hřiště renderem ověřené nejsou; kotvy se nemění a nad hlavou tam nic není, posunula se jen hlava o 14 mm. Kamera z očí (výška očí 0,46 m) je pořád uvnitř vlastní hlavy, vlastní model je skrytý vrstvou 2 (`hidden=true`).
+- **Režim bez LOD:** s `model_lod_enabled = false` kreslí `ModelLOD.still_character()` člověka sdílenou šablonou LOD 0. Šablona má jeden mesh a jeden materiál na barvu, zahrnuje vánoční čepici a drží pevnou úroveň.
 
 ### Produkční podoba
 

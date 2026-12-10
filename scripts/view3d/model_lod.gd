@@ -99,9 +99,6 @@ var _acc_trees := [0, 0, 0]
 var _hlod_winter_material: StandardMaterial3D
 var _glass: Dictionary = {}
 
-## The Character Art IV-A experimental animal style, set explicitly by the owning view.
-## Style 0 keeps the production paths; the mesh and head loops never read RenderOptions.
-var animal_style := 0
 var animal_templates: Dictionary = {}
 const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
 const ANIMAL_HEIGHTS := {"rabbit": 0.62, "cat": 0.50, "dog": 0.47, "turtle": 0.20, "deer": 0.54}
@@ -114,13 +111,6 @@ class Character extends Node3D:
 func _options() -> RenderOptions:
 	var opts = view.get("options") if view != null else null
 	return opts if opts != null else _fallback_options
-
-
-func set_animal_style(style: int) -> void:
-	style = clampi(style, 0, 3)
-	if animal_style == style: return
-	animal_style = style
-	animal_templates.clear()
 
 
 func configure(renderer) -> void:
@@ -175,21 +165,21 @@ func clear() -> void:
 	mark_dirty()
 
 func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1) -> Dictionary:
-	if animal_style != 0 and kind in ANIMAL_HEIGHTS: return _animal_mesh(kind, lod)
+	if kind in ANIMAL_HEIGHTS: return _animal_mesh(kind, lod)
 	return _base_mesh(kind, color, lod, look, christmas)
 
 
 func _animal_mesh(kind: String, lod: int) -> Dictionary:
 	var key := [kind, lod]
 	if not animal_templates.has(key):
-		var part := AnimalModel.new().build(view, kind, animal_style, lod)
+		var part := AnimalModel.new().build(view, kind, lod)
 		animal_templates[key] = {"mesh": part.mesh, "material": part.material_override}
 		part.free()
 	return animal_templates[key]
 
 
 func _base_mesh(kind: String, color: Color, lod: int, look: int, christmas: int) -> Dictionary:
-	if kind in ["rabbit", "snowman"]: color = Color.WHITE  # One fixed coat, independent of the person's colour.
+	if kind == "snowman": color = Color.WHITE  # One fixed coat, independent of the person's colour.
 	# A person wears the Christmas cap while the view shows Christmas: its own template per look.
 	# `_head` passes the cap state stored on the node so a model never changes its
 	# appearance while the sliced Christmas preparation is still running.
@@ -203,9 +193,9 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, christmas: int)
 	if kind == "person":
 		# A C/D display mode change drops the templates of the previous mode.
 		_sync_variant()
-	# Only people carry a look; the rabbit and the snowman keep exactly one look.
+	# Only people carry a look; the snowman keeps one look.
 	if kind == "person": key.append(person_look)
-	if kind in ["person", "rabbit", "snowman"]:
+	if kind in ["person", "snowman"]:
 		if kind == "person":
 			if not templates.has(key):
 				var shape_key := [person_look, lod, cap]
@@ -424,12 +414,12 @@ func character(kind: String, color: Color, look := 0) -> Node3D:
 	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
 	var cap: bool = kind == "person" and view.christmas
 	var model := Character.new()
-	if animal_style != 0 and kind in ANIMAL_HEIGHTS:
+	if kind in ANIMAL_HEIGHTS:
 		model.nominal_height = ANIMAL_HEIGHTS[kind]
 		for lod in 3: model.animal_levels.append(_animal_mesh(kind, lod))
 	else:
 		# Preserve the measured nominal heights for the original figures.
-		model.nominal_height = 0.56 if kind == "person" else (0.64 if kind == "snowman" else 0.68)
+		model.nominal_height = 0.56 if kind == "person" else 0.64
 		for lod in 3: _base_mesh(kind, color, lod, person_look, int(cap))
 	view.payload_root.add_child(model)
 	var part := MeshInstance3D.new()
@@ -457,14 +447,15 @@ func set_character_lod(model: Node3D, lod: int) -> void:
 		model.get_meta("character_look"), int(model.get_meta("character_christmas")))
 
 
-## A person without camera LOD (`model_lod_enabled = false`): the shared LOD 0 template
-## (one mesh and one material per clothes colour and look) that never switches level.
-func still_person(color: Color, look := 0) -> Node3D:
+## A fixed LOD 0 character using the same template as the camera-driven LODs.
+func still_character(kind: String, color: Color, look := 0) -> Node3D:
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
 	var part := MeshInstance3D.new()
 	model.add_child(part)
-	_set_mesh(part, "person", color, 0, PersonLooks.normalize(look))
+	var template := mesh(kind, color, 0, look)
+	part.mesh = template.mesh
+	part.material_override = template.material
 	return model
 
 

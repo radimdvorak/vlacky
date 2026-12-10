@@ -14,9 +14,7 @@ var busy := false
 ## people are visible plus the full-platform crowd view. Comes from the request JSON.
 var request_people_only := false
 var request_people_views: PackedStringArray = []
-var request_animal_style := -1
 var request_animal_crowd := false
-var request_style_switch := false
 var request_render_scale := 1.0
 ## Diagnostic frame-guard switch from the request (`frame_guard`, default on).
 var request_frame_guard := "on"
@@ -477,12 +475,7 @@ func _maybe_run_request() -> void:
 		return
 	request_people_only = bool(parsed.get("people_only", false))
 	request_include_crowd = bool(parsed.get("include_crowd", false))
-	request_animal_style = int(parsed.get("animal_style", -1))
 	request_animal_crowd = bool(parsed.get("animal_crowd", false))
-	request_style_switch = bool(parsed.get("style_switch", false))
-	if request_animal_style < -1 or request_animal_style > 3:
-		print("VIEW3D_FAILED ", fixture, " (neznámý styl zvířat: ", parsed.get("animal_style"), ")")
-		return
 	request_script_diag = bool(parsed.get("script_diag", false))
 	request_switch_diag = bool(parsed.get("switch_diag", false))
 	request_people_views = PackedStringArray()
@@ -657,9 +650,7 @@ func start(action: String) -> void:
 		comparison.game_ui = true
 		comparison.people_only = request_people_only
 		comparison.include_crowd = request_include_crowd
-		comparison.animal_style_override = request_animal_style
 		comparison.character_art_animals = request_animal_crowd
-		comparison.measure_style_switch = request_style_switch
 		comparison.script_diag = request_script_diag
 		comparison.switch_diag = request_switch_diag
 		comparison.people_views = request_people_views

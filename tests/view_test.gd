@@ -1258,7 +1258,7 @@ func _figure_camera_checks(view: ViewMode) -> void:
 	view._update_camera(0, view.view.pose_for(walker_id))
 	pose = view.view.pose_for(walker_id)
 	frame = view.view.figure_frame(pose)
-	var eye: Vector3 = frame.origin + Vector3.UP * ViewMode.FIGURE_EYE_HEIGHT["person"]
+	var eye: Vector3 = frame.origin + Vector3.UP * 0.46
 	_check(_finite_transform(view.view.camera.transform) and view.view.camera.position.distance_to(eye) < 0.001, "First person sits at a person's eye height")
 	_check((-view.view.camera.basis.z).dot(frame.basis.x) > 0.99, "First person looks where the figure faces")
 	var visuals: Array = view.view.payloads[walker_id].find_children("*", "VisualInstance3D", true, false)
@@ -1304,20 +1304,6 @@ func _figure_camera_checks(view: ViewMode) -> void:
 			_check(own.find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2),
 				"%s hides its own LOD model from the eye camera" % kind)
 			view.view.model_lod.set_character_lod(own, 0)
-	view.view.set_animal_style(0)
-	view.view.sync()
-	var old_heights := {"rabbit": 0.38, "cat": 0.30, "dog": 0.30, "turtle": 0.20, "deer": 0.38}
-	for friend in eye_friends:
-		var id: int = friend.get_instance_id()
-		view.set_mode(ViewMode.CAB, id)
-		view._snap = true
-		view._update_camera(0, view.view.pose_for(id))
-		var old_anchor: Vector3 = view.view.point(friend.global_position, 0.04)
-		var old_eye: Vector3 = old_anchor + Vector3.UP * float(old_heights[friend.character_kind])
-		_check(view.view.camera.position.distance_to(old_eye) < 0.001,
-			"%s in style O keeps its historical ground lift and upright eye position" % friend.character_kind)
-	view.view.set_animal_style(3)
-	view.view.sync()
 	view.set_mode(ViewMode.CAB, walker_id)
 	world.set_chase_camera(false)
 	pose = view.view.pose_for(walker_id)
@@ -1514,7 +1500,7 @@ func _animal_road_camera_checks(mode: ViewMode, cat: Main.Cargo, vehicle, seat) 
 
 
 func _model_eye(model: Node3D, kind: String) -> Vector3:
-	var eye := AnimalModel.eye_positions(kind, 3)
+	var eye := AnimalModel.eye_positions(kind)
 	return model.transform * Vector3(eye.x, eye.y, 0)
 
 

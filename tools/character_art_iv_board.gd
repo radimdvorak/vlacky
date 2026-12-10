@@ -1,5 +1,5 @@
 extends Node2D
-## Character Art IV-A: a composed contact sheet with labels. It draws already rendered
+## Character Art IV: a composed contact sheet with labels. It draws already rendered
 ## PNGs from the temp folder into a grid; the capture tool saves the viewport as JPG.
 ## Cells are `{"path": String, "label": String}`; the label sits above its image.
 var title := ""
@@ -7,7 +7,6 @@ var subtitle := ""
 var columns := 6
 var cell := Vector2(260, 215)
 var margin := Vector2(22, 78)
-var footer := 26
 var size := Vector2i(1600, 800)
 var background := Color("f4ead6")
 var ink := Color("3a2c27")

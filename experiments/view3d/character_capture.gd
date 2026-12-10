@@ -10,7 +10,6 @@ var container: SubViewportContainer
 var destination := ""
 var actors: Array = []
 var records: Array = []
-var legacy := {}
 
 
 func _initialize() -> void:
@@ -112,36 +111,19 @@ func _run() -> void:
 			var key := var_to_str([view.camera.global_transform, view.camera.fov, viewport.size])
 			var layout := {}
 			for item in actors: layout[item.get_instance_id()] = view.payloads[item.get_instance_id()].transform
-			for lod in [-1, 0, 1, 2]:
+			for lod in 3:
 				var triangles := {}
 				for item in actors:
 					var model: Node3D = view.payloads[item.get_instance_id()]
 					var part: MeshInstance3D = model.get_child(0)
-					if lod < 0 and item.character_kind == "person":
-						# The original person O exists only in history (experiment/character-art-ii, 1b6056f);
-						# its "legacy" frame shows the LOD 0 model as a reference.
-						view.model_lod._set_mesh(part, "person", item.person_color, 0)
-					elif lod < 0:
-						var style: String = item.character_kind + item.person_color.to_html()
-						if not legacy.has(style):
-							var pose := Main.WorldState.PayloadPose.new()
-							pose.kind = item.character_kind
-							pose.color = item.person_color
-							var old: Node3D = view.actors.payload(view, pose)
-							view.pack_meshes(old)
-							legacy[style] = {"mesh": old.get_child(0).mesh, "material": old.get_child(0).material_override}
-							view.payload_root.remove_child(old)
-							old.queue_free()
-						part.mesh = legacy[style].mesh
-						part.material_override = legacy[style].material
-					else: view.model_lod._set_mesh(part, item.character_kind, item.person_color, lod)
+					view.model_lod.set_character_lod(model, lod)
 					triangles[item.character_kind] = _triangles(part.mesh)
 				await _frames()
 				if key != var_to_str([view.camera.global_transform, view.camera.fov, viewport.size]): push_error("Capture camera moved"); quit(1); return
 				for item in actors:
 					if view.payloads[item.get_instance_id()].transform != layout[item.get_instance_id()]: push_error("Character LOD changed its anchor"); quit(1); return
 				if JSON.stringify(Main.WorldStore.capture(world)) != saved: push_error("Capture changed the shared world"); quit(1); return
-				var name := "%s-%s-%s.png" % [season, scene, "legacy" if lod < 0 else "lod%d" % lod]
+				var name := "%s-%s-lod%d.png" % [season, scene, lod]
 				viewport.get_texture().get_image().save_png(destination.path_join(name))
 				records.append({"file": name, "season": season, "scene": scene, "lod": lod, "triangles": triangles, "camera": key, "world_sha256": saved.sha256_text()})
 		container.hide()
@@ -151,7 +133,7 @@ func _run() -> void:
 		root.get_texture().get_image().save_png(destination.path_join(season + "-map.png"))
 		container.show()
 	var report := FileAccess.open(destination.path_join("characters.json"), FileAccess.WRITE)
-	report.store_string(JSON.stringify({"records": records, "method": "One frozen world; same cameras for old model and three fixed LODs; original game passengers and cargo owners; no textures or extra passes", "legacy_person": "LOD 0 reference; the original person O exists only in history (1b6056f)"}, "\t"))
+	report.store_string(JSON.stringify({"records": records, "method": "One frozen world; same cameras for all three fixed LODs; original game passengers and cargo owners; no textures or extra passes"}, "\t"))
 	report.close()
 	print("Character captures passed: ", records.size(), " images plus four seasonal maps")
 	view.queue_free()

@@ -26,10 +26,7 @@ param(
     # A/B display mode, display only: C (reference, every person look 0) or D (production).
     # The removed diagnostic variants are reproducible from revision f460d25. The request JSON carries it.
     [ValidatePattern('^(?i)(C|D|REFERENCE)?$')][string]$CharacterVariant = '',
-    # Character Art IV-B A/B: 0 = production O, 3 = final C; -1 keeps the default.
-    [ValidateRange(-1,3)][int]$AnimalStyle = -1,
     [switch]$AnimalCrowd,
-    [switch]$StyleSwitch,
     # Diagnostic 3D render scale (fill versus vertex cost); 1 = full resolution.
     [ValidateRange(0.25,1.0)][double]$RenderScale = 1.0,
     # Benchmark A/B of the performance fixes: '' = production (all), 0, O1, O2, B1A, B1B, B1C, B1D, or a combination.
@@ -208,9 +205,7 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     $local = Join-Path $directory ('request-' + [guid]::NewGuid().ToString('N') + '.json')
     $request = @{ id = $RequestId; fixture = $Fixture; action = $Action; reference = $Reference; people_only = $PeopleOnly; include_crowd = [bool]$IncludeCrowd; script_diag = [bool]$ScriptDiag; switch_diag = [bool]$SwitchDiag; frame_guard = $FrameGuard }
     if ($CharacterVariant) { $request.character_variant = $CharacterVariant }
-    if ($AnimalStyle -ge 0) { $request.animal_style = $AnimalStyle }
     if ($AnimalCrowd) { $request.animal_crowd = $true }
-    if ($StyleSwitch) { $request.style_switch = $true }
     if ($PeopleViews.Count) { $request.people_views = @($PeopleViews) }
     if ($RenderScale -lt 1.0) { $request.render_scale = $RenderScale }
     if ($PerfFixes) { $request.perf_fixes = $PerfFixes }

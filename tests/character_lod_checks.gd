@@ -10,7 +10,6 @@ const CharacterModels := preload("res://scripts/view3d/character_models.gd")
 const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
-const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const WalkwayCrossings := preload("res://scripts/walkway_crossings.gd")
 
 
@@ -178,18 +177,21 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	await _cache_checks(view, world, check)
 	_variant_checks(view, world, check)
 	await _still_person_checks(view, world, people, check)
-	_animal_style_checks(view, world, check)
+	_animal_model_checks(view, world, check)
 	await _animal_seating_checks(tree, check)
 	# Reset drops the old payload nodes and cache; Undo rebuilds them from the restored
 	# world without keeping a stale ArrayMesh from before the reset.
 	var old_person_model = view.payloads.get(people[0].get_instance_id())
 	var releases: int = view.model_lod.world_cache_releases
+	var before_reset_animals: int = view.model_lod.animal_templates.size()
 	world._reset_world()
 	await view.ensure_built(world.world_state, true)
 	view.sync()
 	await view.get_tree().process_frame
 	check.call(view.model_lod.world_cache_releases == releases + 1,
 		"Reset releases the 3D person cache")
+	check.call(before_reset_animals == View.ANIMAL_KINDS.size() * 3 and view.model_lod.animal_templates.is_empty(),
+		"Reset drops the shared templates of all five animal species")
 	check.call(old_person_model == null or not is_instance_valid(old_person_model),
 		"Reset frees the old payload nodes instead of keeping their meshes (valid %s)" % str(is_instance_valid(old_person_model)))
 	world._undo_last_track()
@@ -590,147 +592,86 @@ static func _variant_checks(view, world, check: Callable) -> void:
 	check.call(JSON.stringify(Main.WorldStore.capture(world)) == saved_before and PersonLookAssign.variant() == "D", "No variant changes the saved world or the stored looks")
 
 
-## Character Art IV-A pilot: style 0 is the exact production path; styles A/B/C draw the
-## rabbit, cat and dog as one merged mesh with LOD budgets, feet on the ground, a stable
-## outline, a fixed coat per species and the same cache shape as the rabbit.
-static func _animal_style_checks(view, world, check: Callable) -> void:
-	var saved_style: int = view.options.animal_style
-	var saved_lod: bool = view.model_lod_enabled
-	view.model_lod_enabled = true
-	view.set_animal_style(0)
-	var options := RenderOptions.gameplay()
-	options.animal_style = 2
-	check.call(options.copy().animal_style == 2 and RenderOptions.gameplay().animal_style == 3
-		and RenderOptions.diagnostic(RenderOptions.PROFILE_LEGACY_TABLET).animal_style == 0,
-		"RenderOptions defaults to the final C style and keeps diagnostic profiles on 0")
-	var plain := []
-	for lod in 3: plain.append(_triangles(view.model_lod.mesh("rabbit", Color.WHITE, lod).mesh))
-	check.call(plain == [2184, 560, 96], "Style 0 keeps the exact production rabbit triangles (%s)" % str(plain))
-	view.sync()
-	var unchanged := {}
-	for id in view.payloads:
-		if view.pose_for(id).kind not in View.ANIMAL_KINDS: unchanged[id] = view.payloads[id]
+## The fixed animal models share one template per species and LOD.
+static func _animal_model_checks(view, world, check: Callable) -> void:
 	var animals: Array = []
-	for kind in ["rabbit", "cat", "dog", "turtle", "deer"]:
+	for kind in View.ANIMAL_KINDS:
 		var item := Main.Cargo.new()
 		item.character_kind = kind
 		world._cargo_layer.add_child(item)
 		item.position = Vector2(700 + animals.size() * 60, 330)
 		world._cargo.append(item)
 		animals.append(item)
+	var budgets := AnimalModel.BUDGETS
+	for kind in View.ANIMAL_KINDS:
+		var boxes: Array = []
+		for lod in 3:
+			var template: Dictionary = view.model_lod.mesh(kind, Color("cf825b"), lod)
+			var mesh: Mesh = template.mesh
+			var box: AABB = mesh.get_aabb()
+			var arrays: Array = mesh.surface_get_arrays(0)
+			boxes.append(box)
+			check.call(_triangles(mesh) <= budgets[lod], "Animal %s LOD %d stays within %d triangles (%d)" % [kind, lod, budgets[lod], _triangles(mesh)])
+			check.call(mesh.get_surface_count() == 1 and template.material == view.vertex_material(), "Animal %s LOD %d is one surface with the shared vertex material" % [kind, lod])
+			check.call(box.position.y >= -0.001 and box.position.y <= 0.001, "Animal %s LOD %d keeps its feet on y = 0" % [kind, lod])
+			check.call(_has_colour(arrays[Mesh.ARRAY_COLOR], _animal_coat(kind)), "Animal %s LOD %d carries the 2D coat colour" % [kind, lod])
+		check.call(boxes[0].size.y > 0.0 and boxes[0].size.y <= 0.69, "Animal %s fits the figure height limit (%.3f m)" % [kind, boxes[0].size.y])
+		for lod in [1, 2]:
+			check.call(absf(boxes[lod].size.y - boxes[0].size.y) <= 0.03, "Animal %s LOD %d keeps the LOD 0 height" % [kind, lod])
+			check.call(absf(boxes[lod].size.x - boxes[0].size.x) <= 0.09 and absf(boxes[lod].size.z - boxes[0].size.z) <= 0.06, "Animal %s LOD %d keeps the LOD 0 outline" % [kind, lod])
+		var tiers := [_triangles(view.model_lod.mesh(kind, Color("cf825b"), 0).mesh), _triangles(view.model_lod.mesh(kind, Color("cf825b"), 1).mesh), _triangles(view.model_lod.mesh(kind, Color("cf825b"), 2).mesh)]
+		check.call(tiers[0] > tiers[1] and tiers[1] > tiers[2], "Animal %s has successively cheaper LODs (%s)" % [kind, str(tiers)])
+		check.call(view.model_lod.mesh(kind, Color.RED, 0).mesh == view.model_lod.mesh(kind, Color.BLUE, 0).mesh, "Animal %s ignores the passenger colour in its cache key" % [kind])
+		var eye := AnimalModel.eye_positions(kind)
+		check.call(eye.x > 0.12 and eye.y > 0.10 and eye.y < 0.50, "Animal %s reports a real eye centre (%.3f, %.3f)" % [kind, eye.x, eye.y])
+		var eye_arrays: Array = view.model_lod.mesh(kind, Color("cf825b"), 0).mesh.surface_get_arrays(0)
+		var eye_vertices: PackedVector3Array = eye_arrays[Mesh.ARRAY_VERTEX]
+		var eye_colours: PackedColorArray = eye_arrays[Mesh.ARRAY_COLOR]
+		var eye_sum := Vector3.ZERO
+		var eye_count := 0
+		for i in eye_vertices.size():
+			if eye_vertices[i].z > 0.0 and eye_colours[i].is_equal_approx(Color("4d423b")):
+				eye_sum += eye_vertices[i]
+				eye_count += 1
+		var eye_centre: Vector3 = eye_sum / maxi(1, eye_count)
+		check.call(eye_count > 0 and absf(eye_centre.x - eye.x) <= 0.02 and absf(eye_centre.y - eye.y) <= 0.02 and absf(eye_centre.z - AnimalModel.eye_z()) <= 0.02,
+			"Animal %s eye centre matches the eye disc geometry (%.3f, %.3f, %.3f)" % [kind, eye_centre.x, eye_centre.y, eye_centre.z])
+
 	view.sync()
-	check.call(animals.all(func(item): return is_equal_approx(view.payloads[item.get_instance_id()].position.y, 0.04)),
-		"Style O keeps the historical 4 cm ground lift for all five animals")
-	for i in [1, 2, 3, 4]:
-		var old: Node3D = view.payloads[animals[i].get_instance_id()]
-		check.call(not old.has_meta("character_kind") and old.get_child_count() == 1 and old.get_child(0).mesh != null,
-			"Style 0 keeps %s on the old production payload path" % animals[i].character_kind)
-	var budgets := [2500, 500, 100]
-	for style in [1, 2, 3]:
-		view.set_animal_style(style)
-		for kind in ["rabbit", "cat", "dog", "turtle", "deer"]:
-			var boxes: Array = []
-			for lod in 3:
-				var template: Dictionary = view.model_lod.mesh(kind, Color("cf825b"), lod)
-				var mesh: Mesh = template.mesh
-				var box: AABB = mesh.get_aabb()
-				var arrays: Array = mesh.surface_get_arrays(0)
-				boxes.append(box)
-				check.call(_triangles(mesh) <= budgets[lod], "Animal style %d %s LOD %d stays within %d triangles (%d)" % [style, kind, lod, budgets[lod], _triangles(mesh)])
-				check.call(mesh.get_surface_count() == 1 and template.material == view.vertex_material(), "Animal style %d %s LOD %d is one surface with the shared vertex material" % [style, kind, lod])
-				check.call(box.position.y >= -0.001 and box.position.y <= 0.001, "Animal style %d %s LOD %d keeps its feet on y = 0" % [style, kind, lod])
-				check.call(_has_colour(arrays[Mesh.ARRAY_COLOR], _animal_coat(kind)), "Animal style %d %s LOD %d carries the 2D coat colour" % [style, kind, lod])
-			check.call(boxes[0].size.y > 0.0 and boxes[0].size.y <= 0.69, "Animal style %d %s stays close to the production rabbit height (%.3f m)" % [style, kind, boxes[0].size.y])
-			for lod in [1, 2]:
-				check.call(absf(boxes[lod].size.y - boxes[0].size.y) <= 0.03, "Animal style %d %s LOD %d keeps the LOD 0 height" % [style, kind, lod])
-				check.call(absf(boxes[lod].size.x - boxes[0].size.x) <= 0.09 and absf(boxes[lod].size.z - boxes[0].size.z) <= 0.06, "Animal style %d %s LOD %d keeps the LOD 0 outline" % [style, kind, lod])
-			var tiers := [_triangles(view.model_lod.mesh(kind, Color("cf825b"), 0).mesh), _triangles(view.model_lod.mesh(kind, Color("cf825b"), 1).mesh), _triangles(view.model_lod.mesh(kind, Color("cf825b"), 2).mesh)]
-			check.call(tiers[0] > tiers[1] and tiers[1] > tiers[2], "Animal style %d %s has successively cheaper LODs (%s)" % [style, kind, str(tiers)])
-			check.call(view.model_lod.mesh(kind, Color.RED, 0).mesh == view.model_lod.mesh(kind, Color.BLUE, 0).mesh, "Animal style %d %s ignores the passenger colour in its cache key" % [style, kind])
-			var eye := AnimalModel.eye_positions(kind, style)
-			check.call(eye.x > 0.12 and eye.y > 0.10 and eye.y < 0.50, "Animal style %d %s reports a real eye centre (%.3f, %.3f)" % [style, kind, eye.x, eye.y])
-			var eye_arrays: Array = view.model_lod.mesh(kind, Color("cf825b"), 0).mesh.surface_get_arrays(0)
-			var eye_vertices: PackedVector3Array = eye_arrays[Mesh.ARRAY_VERTEX]
-			var eye_colours: PackedColorArray = eye_arrays[Mesh.ARRAY_COLOR]
-			var eye_sum := Vector3.ZERO
-			var eye_count := 0
-			for i in eye_vertices.size():
-				if eye_vertices[i].z > 0.0 and eye_colours[i].is_equal_approx(Color("4d423b")):
-					eye_sum += eye_vertices[i]
-					eye_count += 1
-			var eye_centre: Vector3 = eye_sum / maxi(1, eye_count)
-			check.call(eye_count > 0 and absf(eye_centre.x - eye.x) <= 0.02 and absf(eye_centre.y - eye.y) <= 0.02 and absf(eye_centre.z - AnimalModel.eye_z()) <= 0.02,
-				"Animal style %d %s eye centre matches the eye disc geometry (%.3f, %.3f, %.3f)" % [style, kind, eye_centre.x, eye_centre.y, eye_centre.z])
-		view.sync()
-		for item in animals:
-			var model: Node3D = view.payloads[item.get_instance_id()]
-			check.call(model.has_meta("character_kind") and model.get_child_count() == 1 and int(model.get_meta("lod_level", -1)) >= 0,
-				"Animal style %d puts %s on the LOD character path" % [style, item.character_kind])
-			check.call(absf(model.position.y) < 0.001,
-				"Animal style %d %s stands on the ground without the old 4 cm gap (%.4f)" % [style, item.character_kind, model.position.y])
-			view.set_cab_subject(item.get_instance_id())
-			for lod in 3:
-				view.model_lod.set_character_lod(model, lod)
-				check.call(model.find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2),
-					"Animal style %d %s stays hidden from its own eye at LOD %d" % [style, item.character_kind, lod])
-			view.set_cab_subject(0)
-	# The style switch keeps the anchor and the current LOD instead of dropping to LOD 2.
-	var before: Node3D = view.payloads[animals[0].get_instance_id()]
-	var anchor := before.transform
-	view.set_animal_style(0)
-	view.sync()
-	check.call(view.model_lod.animal_templates.is_empty(), "Switching from C to O releases the animal templates")
-	check.call(unchanged.keys().all(func(id): return view.payloads[id] == unchanged[id]),
-		"The style setter and sync keep every unrelated payload model")
-	check.call(animals.slice(1).all(func(item): return not view.payloads[item.get_instance_id()].has_meta("character_kind"))
-		and view.payloads[animals[0].get_instance_id()].has_meta("character_kind"),
-		"Leaving the pilot returns cat, dog, turtle and deer to the old payload path")
-	view.set_animal_style(2)
-	view.sync()
-	var after: Node3D = view.payloads[animals[0].get_instance_id()]
-	check.call(after.transform == anchor and after.has_meta("character_kind"), "Returning to a wooden style restores its original anchor")
-	view.model_lod.set_character_lod(after, 1)
-	check.call(after.get_meta("lod_level") == 1, "A known animal LOD is set to level 1")
-	view.set_animal_style(3)
-	view.sync()
-	var lod_kept: Node3D = view.payloads[animals[0].get_instance_id()]
-	check.call(lod_kept.get_meta("lod_level") == 1 and lod_kept.get_child(0).mesh == view.model_lod.mesh("rabbit", Color.WHITE, 1).mesh,
-		"A style switch keeps the current LOD and uses the new style's LOD 1 template")
+	for item in animals:
+		var id: int = item.get_instance_id()
+		var kind: String = item.character_kind
+		var model: Node3D = view.payloads[id]
+		var anchor := model.transform
+		check.call(model.get_meta("character_kind", "") == kind and model.get_child_count() == 1
+			and absf(anchor.origin.y) < 0.001, "%s uses the LOD model with its feet on the ground" % kind)
+		view.camera.position = model.position + Vector3(0, 0.3, 1)
+		view.camera.look_at(model.position + Vector3(0, 0.2, 0))
+		view.model_lod.update(720, true)
+		check.call(model.get_meta("lod_level", -1) == 0, "The camera selects LOD 0 near the %s" % kind)
+		view.set_cab_subject(id)
+		for lod in 3:
+			view.model_lod.set_character_lod(model, lod)
+			var part: MeshInstance3D = model.get_child(0)
+			check.call(part.mesh == view.model_lod.mesh(kind, Color.WHITE, lod).mesh and part.layers == 2
+				and model.transform == anchor, "%s shares LOD %d without moving or showing its hidden mesh" % [kind, lod])
+		view.set_cab_subject(0)
 	var rabbit_width: float = view.model_lod.mesh("rabbit", Color.WHITE, 0).mesh.get_aabb().size.z
 	check.call(rabbit_width >= 0.37 and rabbit_width <= 0.41,
-		"The sitting C rabbit stays about 0.39 m wide for the vehicle seats (%.3f m)" % rabbit_width)
-	var style_meshes := {}
-	for style in [1, 2, 3]:
-		view.set_animal_style(style)
-		style_meshes[style] = view.model_lod.mesh("rabbit", Color.WHITE, 0).mesh
-	check.call(style_meshes[1] != style_meshes[2] and style_meshes[2] != style_meshes[3] and style_meshes[1] != style_meshes[3],
-		"Each animal style has its own template mesh")
-	var kept: Node3D = view.model_lod.character("cat", Color.WHITE)
-	kept.global_position = view.camera.global_position + view.camera.global_basis * Vector3(0, 0, -2)
-	view.payloads[987654322] = kept
-	var cat_near: Mesh = view.model_lod.mesh("cat", Color.WHITE, 0).mesh
-	# A live node keeps its prepared levels even before a style change is synchronized.
-	view.set_animal_style(0)
-	view.model_lod._head(720.0)
-	check.call(kept.get_meta("lod_level") == 0 and kept.get_child(0).mesh == cat_near and view.model_lod.animal_templates.is_empty(),
-		"_head selects a prepared LOD without repopulating the animal cache or reading the active style")
-	view.payloads.erase(987654322)
-	view.payload_root.remove_child(kept)
-	kept.queue_free()
-	var local := ModelLOD.new()
-	local.configure(view)
-	local.set_animal_style(2)
-	for kind in ["rabbit", "turtle", "deer"]:
-		for lod in 3: local.mesh(kind, Color.WHITE, lod)
-	var animal_templates := local.animal_templates.size()
-	local.release_world_cache()
-	check.call(animal_templates == 9 and local.animal_templates.is_empty(),
-		"A world reset releases the animal style templates, turtle and deer included")
-	view.set_animal_style(saved_style)
-	view.model_lod_enabled = saved_lod
+		"The sitting rabbit stays about 0.39 m wide for the vehicle seats (%.3f m)" % rabbit_width)
+	view.model_lod_enabled = false
+	view.sync()
 	for item in animals:
+		var kind: String = item.character_kind
+		var model: Node3D = view.payloads[item.get_instance_id()]
+		var part: MeshInstance3D = model.get_child(0)
+		var template: Dictionary = view.model_lod.mesh(kind, Color.WHITE, 0)
+		check.call(not model.has_meta("lod_level") and part.mesh == template.mesh
+			and part.material_override == template.material and absf(model.position.y) < 0.001,
+			"Without camera LOD %s uses the shared LOD 0 model on the ground" % kind)
 		world._cargo.erase(item)
 		item.queue_free()
+	view.model_lod_enabled = true
 	view.sync()
 
 
@@ -855,14 +796,14 @@ static func _animal_support_checks(view, world, pier, check: Callable) -> void:
 		["pier", pier, Vector2.ZERO, 0.198],
 		["platform", world._station, Vector2(0, -70), 0.14],
 	]:
-		for kind in ["rabbit", "person", "snowman"]:
+		for kind in View.ANIMAL_KINDS + ["person", "snowman"]:
 			var figure := Main.Cargo.new()
 			figure.character_kind = kind
 			row[1].add_child(figure)
 			figure.place(row[1], row[2], false)
 			world._cargo.append(figure)
 			var height: float = row[3]
-			if row[0] == "ground" and kind != "rabbit": height = 0.04
+			if row[0] == "ground" and kind not in View.ANIMAL_KINDS: height = 0.04
 			figures.append([figure, height, row[0]])
 	view.sync()
 	for row in figures:
@@ -1144,7 +1085,7 @@ static func _person_templates(model_lod) -> int:
 
 
 ## Without camera LOD a person is the same model: the shared LOD 0 template of its colour,
-## one mesh and one material, also with the Christmas cap; the rabbit keeps its own look.
+## one mesh and one material, also with the Christmas cap.
 static func _still_person_checks(view, world, people: Array, check: Callable) -> void:
 	view.model_lod_enabled = false
 	people[0].look = 4
@@ -1157,12 +1098,10 @@ static func _still_person_checks(view, world, people: Array, check: Callable) ->
 	check.call(parts.size() == 1 and parts[0].mesh == looked_template.mesh and parts[0].material_override == looked_template.material and not person.has_meta("character_kind"),
 		"Without camera LOD a person uses the shared LOD 0 template of look 4")
 	check.call(looked_template.mesh != template.mesh, "Without camera LOD look 4 does not fall back to look 0")
-	var direct: Node3D = view.model_lod.still_person(people[0].person_color, 4)
-	check.call(direct.get_child(0).mesh == looked_template.mesh, "still_person builds the requested look 4 template")
+	var direct: Node3D = view.model_lod.still_character("person", people[0].person_color, 4)
+	check.call(direct.get_child(0).mesh == looked_template.mesh, "The fixed LOD model builds the requested look 4 template")
 	view.payload_root.remove_child(direct)
 	direct.queue_free()
-	var rabbit: Node3D = view.payloads[people[1].get_instance_id()]
-	check.call(not rabbit.has_meta("character_kind") and rabbit.get_child(0).mesh != view.model_lod.mesh("rabbit", Color.WHITE, 0).mesh, "Without camera LOD the rabbit keeps its own look")
 	view.christmas = true
 	view.sync()
 	# The cap shape is prepared in small slices (with camera LOD); without camera LOD

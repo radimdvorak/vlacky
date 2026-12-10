@@ -44,8 +44,6 @@ const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
 var model_lod := ModelLOD.new()
 var model_lod_enabled := false
 var _models_lod := false
-## Read from RenderOptions on rebuild and updated by the explicit setter.
-var _animal_style := 0
 var _animal_eyes: Dictionary = {}
 const State := preload("res://scripts/world_state.gd")
 const WorldScale := preload("res://scripts/world_scale.gd")
@@ -202,7 +200,7 @@ class PayloadLook extends RefCounted:
 	var wish := ""
 	var lod := false
 	var christmas := false
-	var wooden_animal := false
+	var animal := false
 	var ground_lift := 0.04
 	var car_scale := CAR_PASSENGER_SCALE
 
@@ -488,7 +486,6 @@ func rebuild(state: State, cold := false) -> void:
 		_live_payload_poses.clear()
 	_geometry_dirty = false
 	model_lod.configure(self)
-	set_animal_style(int(options.animal_style))
 	model_lod.clear()
 	model_lod.next_update = 0
 	if _models_lod != model_lod_enabled:
@@ -684,10 +681,8 @@ func rebuild(state: State, cold := false) -> void:
 				model_lod.mesh(pose.kind, pose.color, lod)
 				await yield_if_due()
 		await _phase("lod_templates")
-		var animal_style: int = _animal_style
 		for pose in source.read_payloads():
-			var animal: bool = animal_style != 0 and pose.kind in ANIMAL_KINDS
-			if pose.kind not in ["person", "rabbit", "snowman"] and not animal: continue
+			if pose.kind not in ["person", "snowman"] and pose.kind not in ANIMAL_KINDS: continue
 			for lod in 3:
 				model_lod.mesh(pose.kind, pose.color, lod, pose.look if pose.kind == "person" else 0)
 				await yield_if_due()
@@ -1702,20 +1697,6 @@ func pose_for(id: int):
 	return pose if pose != null else _live_payload_poses.get(id)
 
 
-## Invalidate only the animal looks; the next sync replaces their nodes at the current LOD.
-func set_animal_style(style: int) -> void:
-	style = clampi(style, 0, 3)
-	options.animal_style = style
-	if _animal_style == style: return
-	_animal_style = style
-	_animal_eyes.clear()
-	model_lod.set_animal_style(style)
-	for id in _payload_looks.keys():
-		if _payload_looks[id].kind in ANIMAL_KINDS:
-			_payload_looks.erase(id)
-			_payload_styles.erase(id)
-
-
 func sync() -> void:
 	if source == null or build_running: return
 	Probe.begin("view.sync")
@@ -2121,12 +2102,11 @@ func _sync_payloads() -> void:
 		if shape_ready and (look == null or look.kind != pose.kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas):
 			# The style string and its colour text are built only when the look
 			# changes; static cargo and figures skip them on every other frame.
-			var animal: bool = _animal_style != 0 and pose.kind in ANIMAL_KINDS
-			var lod_character: bool = animal or pose.kind in ["person", "rabbit", "snowman"]
+			var animal: bool = pose.kind in ANIMAL_KINDS
+			var lod_character: bool = animal or pose.kind in ["person", "snowman"]
 			var style := pose.kind + pose.color.to_html()
 			if pose.kind == "person" and pose.look != 0: style += ":look%d" % pose.look
 			if lod_character: style += ":lod" if lod_on else ":legacy"
-			if animal: style += ":animal%d" % _animal_style
 			if christmas and pose.kind == "person": style += ":xmas"
 			if not pose.produce.is_empty(): style += ":" + pose.produce
 			if not pose.wish.is_empty(): style += ":wish" + pose.wish
@@ -2142,9 +2122,8 @@ func _sync_payloads() -> void:
 				var crate_look := "payload" if pose.produce.is_empty() else "payload_" + pose.produce
 				if not pose.wish.is_empty(): crate_look += "_wish_" + pose.wish
 				if christmas and pose.kind == "crate": crate_look += "_xmas"
-				if pose.kind == "person" and not lod_on:
-					# Without camera LOD a person keeps the same look: the shared LOD 0 template.
-					payloads[pose.id] = model_lod.still_person(pose.color, pose.look)
+				if not lod_on and (animal or pose.kind == "person"):
+					payloads[pose.id] = model_lod.still_character(pose.kind, pose.color, pose.look)
 				else:
 					payloads[pose.id] = model_lod.character(pose.kind, pose.color, pose.look) if lod_on and lod_character else _shared_model(payload_root, crate_look, pose.kind, pose.color, func(color: Color):
 						var node_look := State.PayloadPose.new()
@@ -2156,7 +2135,7 @@ func _sync_payloads() -> void:
 						node_look.christmas = christmas and pose.kind == "crate"
 						return actors.payload(self, node_look))
 					if previous_level >= 0 and lod_on and lod_character:
-						# A style swap must not drop a visible figure to LOD 2 for 250 ms.
+						# Replacing a figure must not drop it to LOD 2 for 250 ms.
 						model_lod.set_character_lod(payloads[pose.id], previous_level)
 				if not pose.wish.is_empty(): _add_wish_bubble(payloads[pose.id], pose.wish)
 				_payload_styles[pose.id] = style
@@ -2173,7 +2152,7 @@ func _sync_payloads() -> void:
 			look.wish = pose.wish
 			look.lod = lod_on
 			look.christmas = christmas
-			look.wooden_animal = animal
+			look.animal = animal
 			look.ground_lift = 0.0 if animal else 0.04
 			look.car_scale = CAR_WOODEN_RABBIT_SCALE if animal and pose.kind == "rabbit" else (CAR_WOODEN_ANIMAL_SCALE if animal else CAR_PASSENGER_SCALE)
 		if _payload_owners[pose.id] != pose.owner_id:
@@ -2216,9 +2195,9 @@ func _sync_payloads() -> void:
 		if not is_nan(pose.heading): facing = pose.heading
 		var model: Node3D = payloads[pose.id]
 		if boat_owner != null:
-			var frame := _boat_passenger_frame(pose, boat_transform, look.wooden_animal)
+			var frame := _boat_passenger_frame(pose, boat_transform, look.animal)
 			frame.origin += frame.basis.y * pose.hop
-			model.transform = frame.scaled_local(Vector3.ONE * (Boat.SEAT_FIGURE_SCALE if look.wooden_animal else 1.0))
+			model.transform = frame.scaled_local(Vector3.ONE * (Boat.SEAT_FIGURE_SCALE if look.animal else 1.0))
 			model.visible = boat_visible
 		else:
 			var in_car: bool = owner != null and owner.get_meta("kind") == "car"
@@ -2300,13 +2279,11 @@ func figure_frame(pose) -> Transform3D:
 		var boat_owner: Node3D = _boats.get(pose.owner_id)
 		if boat_owner != null:
 			var pivot: Node3D = boat_owner.get_meta("pivot")
-			var look: PayloadLook = _payload_looks.get(pose.id)
-			return _boat_passenger_frame(pose, pivot.global_transform, look != null and look.wooden_animal)
+			return _boat_passenger_frame(pose, pivot.global_transform, pose.kind in ANIMAL_KINDS)
 		var owner: Node3D = models.get(pose.owner_id)
 		if owner != null:
 			return _vehicle_passenger_frame(pose, owner, facing, owner.get_meta("kind") == "car")
-	var look: PayloadLook = _payload_looks.get(pose.id)
-	return _ground_payload_frame(pose, facing, look.ground_lift if look != null else 0.04)
+	return _ground_payload_frame(pose, facing, 0.0 if pose.kind in ANIMAL_KINDS else 0.04)
 
 
 func _ground_payload_frame(pose: State.PayloadPose, facing: float, lift: float) -> Transform3D:
@@ -2328,15 +2305,15 @@ func _vehicle_passenger_frame(pose: State.PayloadPose, owner: Node3D, facing: fl
 	return Transform3D(owner.basis * Basis(Vector3.UP, -angle_difference(angle, facing)), origin)
 
 
-func figure_eye_position(pose: State.PayloadPose, frame: Transform3D, legacy_height: float) -> Vector3:
-	var look: PayloadLook = _payload_looks.get(pose.id)
-	if look == null or not look.wooden_animal: return frame.origin + Vector3.UP * legacy_height
+func figure_eye_position(pose: State.PayloadPose, frame: Transform3D) -> Vector3:
+	if pose.kind not in ANIMAL_KINDS:
+		return frame.origin + Vector3.UP * (0.46 if pose.kind == "person" else 0.44)
 	if not _animal_eyes.has(pose.kind):
-		_animal_eyes[pose.kind] = AnimalModel.eye_positions(pose.kind, _animal_style)
+		_animal_eyes[pose.kind] = AnimalModel.eye_positions(pose.kind)
 	var eye: Vector2 = _animal_eyes[pose.kind]
-	var model: Node3D = payloads[pose.id]
+	var model: Node3D = payloads.get(pose.id)
 	# Use the model's scale and the seat's full orientation, with a hop-free origin.
-	return frame * (Vector3(eye.x, eye.y, 0) * model.scale.y)
+	return frame * (Vector3(eye.x, eye.y, 0) * (model.scale.y if model != null else 1.0))
 
 
 ## Where a boat's root node stands, from its 2D pose (the same transform _sync_boats sets).

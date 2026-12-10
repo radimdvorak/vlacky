@@ -50,7 +50,7 @@ Testy, kopie světů, snímky a měření vznikají v systémovém temp; skript 
 
 Na připojeném Androidu:
 
-[Člověk a králík se třemi LOD](../../work/3d-character-lod.md) mají samostatné statické porovnání: `& $env:GODOT_CONSOLE --path . --log-file "$env:TEMP\vlacky-characters.log" --script res://experiments/view3d/character_capture.gd -- "--capture=$env:TEMP\vlacky-characters"`. Stejná stanice a vlak, shodné kamery, původní model proti třem vynuceným úrovním ve všech obdobích. Původní model ukazuje jen u králíka; u člověka je v záběrech `*-legacy` LOD 0 jako reference, protože původní postava O existuje jen v historii větve `experiment/character-art-ii` (`1b6056f`). Vznikne 32 snímků 3D, čtyři mapy a `characters.json`; nejde o měření FPS. Vzdálený model je zde pro kontrolu záměrně zvětšený, ve hře se přepíná podle skutečné velikosti na obrazovce.
+[Člověk a králík se třemi LOD](../../work/3d-character-lod.md) mají samostatné statické porovnání: `& $env:GODOT_CONSOLE --path . --log-file "$env:TEMP\vlacky-characters.log" --script res://experiments/view3d/character_capture.gd -- "--capture=$env:TEMP\vlacky-characters"`. Stejná stanice a vlak se shodnými kamerami pro tři vynucené úrovně ve všech obdobích. Vznikne 24 snímků 3D, čtyři mapy a `characters.json`. Ve hře se úrovně přepínají podle velikosti modelu na obrazovce.
 
 ```powershell
 .\tools\experiment-3d-android.ps1 -KeepInstalled

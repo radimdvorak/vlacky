@@ -16,7 +16,6 @@ func build(renderer, kind: String, color: Color, lod: int, christmas := false, l
 	view.payload_root.add_child(model)
 	if kind == "person": PersonModel.new().build(self, model, color, lod, christmas, look)
 	elif kind == "snowman": _snowman(model, lod)
-	else: _rabbit(model, lod)
 	return model
 
 
@@ -71,31 +70,6 @@ func _snowman(model, lod: int) -> void:
 		for z in [-0.05, 0.05]: _round(model, Vector3(0.1, 0.425, z), Vector3.ONE * 0.03, Color("8b4a26"))
 		for z in [-0.03, 0.0, 0.03]: _round(model, Vector3(0.11, 0.395, z), Vector3.ONE * 0.012, Color("6b3b2a"))
 	if lod < 2: _round(model, Vector3(0.15, 0.43, 0), Vector3(0.10, 0.03, 0.03), Color("f08a2c"))
-
-
-func _rabbit(model, lod: int) -> void:
-	var coat := Color("eee0c5")
-	_round(model, Vector3(0, 0.1725 if lod == 2 else 0.20, 0), Vector3(0.40, 0.345 if lod == 2 else 0.29, 0.25), coat.darkened(0.04))
-	_round(model, Vector3(0.17, 0.36, 0), Vector3(0.24, 0.25, 0.23), coat)
-	for z in [-0.066, 0.066]:
-		if lod < 2:
-			var ear := _round(model, Vector3(0.14, 0.54, z), Vector3(0.065, 0.26, 0.055), coat)
-			ear.rotation.x = signf(z) * 0.13
-			if lod == 0:
-				var inside := _round(model, Vector3(0.166, 0.55, z), Vector3(0.012, 0.18, 0.032), Color("d8aaa5"))
-				inside.rotation.x = ear.rotation.x
-		else:
-			var ear: MeshInstance3D = view.box(model, Vector3(0.06, 0.26, 0.05), Vector3(0.14, 0.54, z), coat)
-			ear.rotation.x = signf(z) * 0.13
-	if lod < 2:
-		_round(model, Vector3(-0.23, 0.22, 0), Vector3.ONE * 0.13, coat.lightened(0.12))
-		for z in [-0.09, 0.09]:
-			_round(model, Vector3(0.06, 0.045, z), Vector3(0.18, 0.09, 0.09), coat)
-	if lod == 0:
-		_round(model, Vector3(0.285, 0.34, 0), Vector3(0.085, 0.07, 0.12), coat.lightened(0.05))
-		_round(model, Vector3(0.325, 0.355, 0), Vector3(0.025, 0.025, 0.035), Color("c08e8a"))
-		for z in [-0.065, 0.065]:
-			_round(model, Vector3(0.274, 0.39, z), Vector3.ONE * 0.022, Color("39494d"))
 
 
 ## The Christmas cap: a white band round the head, a soft red cone above it that leans back, and a

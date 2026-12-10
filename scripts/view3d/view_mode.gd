@@ -107,9 +107,6 @@ const CHASE_HEIGHT := {"car": 0.5, "bus": 0.9, "locomotive": 1.1, "boat": 0.85}
 const FIGURE_CHASE_DISTANCE := 1.4
 const FIGURE_CHASE_HEIGHT := 0.65
 const FIGURE_CHASE_AIM_HEIGHT := 0.32
-## Original camera heights, used for people, the snowman and style O.
-const FIGURE_EYE_HEIGHT := {"person": 0.46, "rabbit": 0.38, "deer": 0.38, "cat": 0.30, "dog": 0.30, "turtle": 0.20}
-const FIGURE_EYE_DEFAULT := 0.44
 ## Kinds that are vehicles or boats, not figures. A future figure kind needs no change.
 const VEHICLE_KINDS := ["car", "bus", "locomotive", "wagon", "boat"]
 ## The view aims this far below the boat's pivot, so the hull clears the vehicle row.
@@ -684,8 +681,7 @@ func _update_camera(delta: float, vehicle = null) -> void:
 				_place_camera(desired_position, aim, chase_basis.y, CAB_NEAR, 250.0)
 		else:
 			if figure:
-				var eye: float = FIGURE_EYE_HEIGHT.get(vehicle.kind, FIGURE_EYE_DEFAULT)
-				var desired_position := view.figure_eye_position(vehicle, frame, eye)
+				var desired_position := view.figure_eye_position(vehicle, frame)
 				_place_camera(desired_position, desired_position + forward, Vector3.UP, CAB_NEAR, 250.0)
 			else:
 				var eye := 1.25 if vehicle.kind == "locomotive" else (1.1 if vehicle.kind == "bus" else (0.34 if view.model_lod_enabled else 0.72))
