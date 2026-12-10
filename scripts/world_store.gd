@@ -759,15 +759,7 @@ static func validate(data: Dictionary) -> bool:
 			return false
 		if record.has("auto_drive") and not record.auto_drive is bool: return false
 		var length: float = lengths[int(record.track)]
-		var span: float = record.wagons * record.spacing
-		var low := span if not data.tracks[int(record.track)].closed and record.facing > 0 else 0.0
-		var high := length - span if not data.tracks[int(record.track)].closed and record.facing < 0 else length
-		for junction in data.switches:
-			for port in junction.ports:
-				if port.track == record.track:
-					if port.offset < 0.1: low = 0
-					if port.offset > length - 0.1: high = length
-		if high < low or record.head < low - 0.01 or record.head > high + 0.01:
+		if record.head < 0.0 or record.head > length + 0.01:
 			return false
 		if record.has("garage"):
 			if not _index(record.garage, -1, data.features.size() - 1): return false
@@ -776,6 +768,13 @@ static func validate(data: Dictionary) -> bool:
 		for route in record.routes:
 			if not route is Array or route.size() != 3 or not _index(route[0], 0, data.switches.size() - 1): return false
 			if not _index(route[1], 0, data.switches[int(route[0])].ports.size() - 1) or not _index(route[2], 0, data.switches[int(route[0])].ports.size() - 1): return false
+		# Only now are route indices safe to walk. A formation may legally
+		# straddle an inner switch past the nominal single-track span limit
+		# while its tail travels on the continuation route; what must fit is
+		# the whole span along that walked route. Garage formations slide
+		# into the shed past the rail end by design and keep the head clamp.
+		if int(record.get("garage", -1)) < 0 and not data.tracks[int(record.track)].closed and not _tail_fits(data, record, lengths):
+			return false
 	for station in data.stations:
 		if not station is Dictionary or not _vector(station.get("position")) or not _number(station.get("rotation")):
 			return false
@@ -876,6 +875,68 @@ static func validate(data: Dictionary) -> bool:
 				occupied[slot] = true
 			_:
 				return false
+	return true
+
+
+## Whether the whole span fits along the walked route behind the saved head,
+## following remembered route choices where present and switch settings
+## otherwise. A route that loops back to a visited segment never dead-ends.
+static func _tail_fits(data: Dictionary, record: Dictionary, lengths: Array) -> bool:
+	var span: float = record.wagons * record.spacing
+	var track := int(record.track)
+	var offset: float = record.head
+	var direction := -float(record.facing)
+	var total := 0.0
+	var visited := {}
+	for iteration in 128:
+		var key := "%d:%s:%d" % [track, str(direction), roundi(offset * 100.0)]
+		if visited.has(key): return true
+		visited[key] = true
+		var best := INF
+		var best_junction := -1
+		var best_entry := -1
+		var best_offset := 0.0
+		for j in data.switches.size():
+			var ports: Array = data.switches[j].ports
+			# A junction with a disconnected port (track -1) is inactive in the
+			# live graph and never crossed, mirroring RailNetwork._next.
+			var disconnected := false
+			for port in ports:
+				if int(port.track) < 0:
+					disconnected = true
+					break
+			if disconnected: continue
+			for i in ports.size():
+				var port: Dictionary = ports[i]
+				if int(port.track) != track: continue
+				if float(port.direction) != -direction: continue
+				var dist: float = (float(port.offset) - offset) * direction
+				if dist > 0.001 and dist < best:
+					best = dist
+					best_junction = j
+					best_entry = i
+					best_offset = float(port.offset)
+		var boundary: float = lengths[track] if direction > 0 else 0.0
+		if best_junction >= 0: boundary = best_offset
+		total += absf(boundary - offset)
+		if total + 0.001 >= span: return true
+		if best_junction < 0:
+			if not data.tracks[track].closed: return false
+			offset = 0.002 if direction > 0 else lengths[track] - 0.002
+			continue
+		var exit_port := -1
+		for route in record.routes:
+			if int(route[0]) == best_junction and int(route[1]) == best_entry:
+				exit_port = int(route[2])
+				break
+		var ports: Array = data.switches[best_junction].ports
+		if exit_port < 0:
+			exit_port = 1 - best_entry if ports.size() == 2 else (int(data.switches[best_junction].selected) if best_entry == 0 else 0)
+		var out_port: Dictionary = ports[exit_port]
+		if int(out_port.track) < 0: return false
+		track = int(out_port.track)
+		direction = float(out_port.direction)
+		offset = clampf(float(out_port.offset) + direction * 0.002, 0.0, lengths[track])
 	return true
 
 

@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Vlak už na krátké větvi u výhybky nezajede za konec koleje a svět jde uložit. Souprava rozkročená přes výhybku dál projíždí celá na delší vybranou větev.
+
 ## [0.34.0] – 2026-12-10
 
 Zvířátka ve 3D vypadají jako ručně malované dřevěné hračky a pohled z jejich očí je přirozenější.

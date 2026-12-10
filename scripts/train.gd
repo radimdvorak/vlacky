@@ -206,7 +206,15 @@ func _arrive_at_station() -> void:
 
 func park_at(offset: float) -> void:
 	_update_network_bounds()
-	_head = fposmod(offset, _length) if track.closed else clampf(offset, _min_head, _max_head)
+	# With switches present a legal formation may straddle an inner switch
+	# past the nominal single-track limit; the walk below pulls a tail that
+	# overflows its route back instead of clamping the head to that limit.
+	if track.closed:
+		_head = fposmod(offset, _length)
+	elif network != null and not network.world._switches.is_empty():
+		_head = clampf(offset, 0, _length)
+	else:
+		_head = clampf(offset, _min_head, _max_head)
 	if network != null and not network.world._switches.is_empty():
 		var tail: Dictionary = network.walk(track, _head, -car_span() * facing, _route_choices)
 		if tail.overflow > 0.001:

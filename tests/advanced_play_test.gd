@@ -55,7 +55,7 @@ func _run() -> void:
 		_characters_and_menu, _world_upload, _upload_probe, _upload_probe_profile, _hand_mode, _selection_timeout, _hand_carry_camera, _sound_and_music,
 		_music_catalog, _seasonal_music, _music_playlists, _music_transitions, _music_loader, _music_widget, _audio_settings_panel, _audio_panel_narrow,
 		_menu_touch_scroll, _train_in_hand, _train_transfer_safety, _train_capacity, _switch_motion_refresh, _short_network_approach, _pause_play,
-		_switch_join_undo, _branch_network, _living_world, _traffic_regressions, _world_reset
+		_switch_join_undo, _switch_end_reversal, _branch_network, _living_world, _traffic_regressions, _world_reset
 	]
 	if "--smoke" in OS.get_cmdline_user_args():
 		scenarios = [_multiple_stations, _consists_and_people, _branch_network, _world_reset]
@@ -2538,6 +2538,126 @@ func _branch_network() -> void:
 	_check(Main.WorldStore.validate(Main.WorldStore.capture(_world)), "Detached switch ports remain valid for saving after rail erasing")
 	_world._undo_last_track()
 	_check(junction.active and stem in _world._tracks, "Undo track erase reconnects original graph ports")
+
+
+## Stem with an inner switch 114 px from one end: the long side is the stem
+## port, the short piece beyond the fork is the straight route, and the
+## branch is long. Built by hand so port directions match the nightly shape.
+func _inner_switch_world(mirror: bool, branch_selected: bool) -> Dictionary:
+	await _fresh()
+	var stem := Main.Track.new()
+	_world.add_child(stem)
+	stem.points = PackedVector2Array([Vector2(200, 430), Vector2(1150, 430)])
+	stem.finalize(false)
+	var branch := Main.Track.new()
+	_world.add_child(branch)
+	if mirror:
+		branch.points = PackedVector2Array([Vector2(1036, 430), Vector2(900, 300), Vector2(500, 250)])
+	else:
+		branch.points = PackedVector2Array([Vector2(314, 430), Vector2(450, 300), Vector2(900, 250)])
+	branch.finalize(false)
+	_world._tracks.assign([stem, branch])
+	var junction = preload("res://scripts/rail_junction.gd").new()
+	if mirror:
+		junction.position = Vector2(1036, 430)
+		junction.ports = [
+			{"track": stem, "offset": 836.0, "direction": -1.0, "tangent": Vector2.LEFT, "origin": stem},
+			{"track": stem, "offset": 836.0, "direction": 1.0, "tangent": Vector2.RIGHT, "origin": stem},
+			{"track": branch, "offset": 0.0, "direction": 1.0, "tangent": Vector2(-136, -130).normalized(), "origin": branch}]
+	else:
+		junction.position = Vector2(314, 430)
+		junction.ports = [
+			{"track": stem, "offset": 114.0, "direction": 1.0, "tangent": Vector2.RIGHT, "origin": stem},
+			{"track": stem, "offset": 114.0, "direction": -1.0, "tangent": Vector2.LEFT, "origin": stem},
+			{"track": branch, "offset": 0.0, "direction": 1.0, "tangent": Vector2(136, -130).normalized(), "origin": branch}]
+	_world.add_child(junction)
+	_world._switches.append(junction)
+	_world._network.refresh()
+	if branch_selected: junction.selected = 2
+	var train := Main.Train.new()
+	train.network = _world._network
+	train.setup(stem, Color.RED, 3)
+	_world._train_layer.add_child(train)
+	_world._trains.append(train)
+	train.set_process(false)
+	return {"stem": stem, "branch": branch, "junction": junction, "train": train}
+
+
+func _switch_end_reversal() -> void:
+	# Inner switch near the start, straight route selected: the short straight
+	# piece before the switch ends sooner than the formation's span, so the
+	# trailing wagons reach the rail end while the head is still on the stem.
+	var parts: Dictionary = await _inner_switch_world(false, false)
+	var stem = parts.stem
+	var train = parts.train
+	_check(train.cars.size() == 4, "Inner-switch stem carries loco and three wagons")
+	train.restore_parked(stem.length(), 1, -1, Main.Train.CAR_SPACING)
+	train.honk()
+	for i in 1800:
+		train._process(1.0 / 60)
+		if train.stopped or train._head < 0: break
+	_check(train.stopped and train._head >= 0 and absf(train._head - train.car_span()) < 1.0, "Reversing past inner switch stops with tail at rail end, head never negative")
+	var data := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(data), "Formation stopped at rail end saves")
+	var bad: Dictionary = data.duplicate(true)
+	bad.trains[0].head = -1.0
+	_check(not Main.WorldStore.validate(bad), "Validator still rejects a negative head offset")
+	# Same inner switch onto the selected long branch: the tail already travels
+	# on the branch, so the head may pass the nominal span limit across it.
+	parts = await _inner_switch_world(false, true)
+	stem = parts.stem
+	var branch = parts.branch
+	var junction = parts.junction
+	train = parts.train
+	train.restore_parked(stem.length(), 1, -1, Main.Train.CAR_SPACING)
+	train.honk()
+	for i in 1800:
+		train._process(1.0 / 60)
+		if train.track == stem and train._head < train.car_span() - 12: break
+	train.set_stopped(true)
+	_check(train.track == stem and train._head < train.car_span() and train._head > junction.ports[0].offset, "Selected long branch lets head pass nominal limit while tail straddles the switch")
+	data = Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(data), "Straddled formation past nominal limit validates")
+	var car_positions: Array = []
+	for car in train.cars: car_positions.append(car.position)
+	var head_at_save: float = train._head
+	await _fresh()
+	Main.WorldStore.restore(_world, data)
+	train = _world._trains[0]
+	train.set_process(false)
+	stem = _world._tracks[0]
+	branch = _world._tracks[1]
+	var same := true
+	same = same and train.track == stem and is_equal_approx(train._head, head_at_save)
+	for i in train.cars.size(): same = same and train.cars[i].position.distance_to(car_positions[i]) < 0.1
+	_check(same, "Reload restores straddled formation in place past nominal limit")
+	train.honk()
+	for i in 1800:
+		train._process(1.0 / 60)
+		if train.stopped or train._head < 0: break
+	_check(train.track == branch and train.stopped and absf(train._head - (branch.length() - train.car_span())) < 1.0, "Formation crosses onto selected long branch and stops with tail at its end")
+	# Reversed orientation: inner switch near the far end, straight route.
+	parts = await _inner_switch_world(true, false)
+	stem = parts.stem
+	train = parts.train
+	train.restore_parked(0, -1, 1, Main.Train.CAR_SPACING)
+	train.honk()
+	for i in 1800:
+		train._process(1.0 / 60)
+		if train.stopped or train._head > stem.length(): break
+	_check(train.stopped and train._head >= 0 and train._head <= stem.length() and absf(train._head - (stem.length() - train.car_span())) < 1.0, "Driving past far inner switch stops with tail at rail end, head never beyond rail")
+	_check(Main.WorldStore.validate(Main.WorldStore.capture(_world)), "Reversed stopped formation saves")
+	# Reversed orientation onto the selected long branch.
+	parts = await _inner_switch_world(true, true)
+	stem = parts.stem
+	branch = parts.branch
+	train = parts.train
+	train.restore_parked(0, -1, 1, Main.Train.CAR_SPACING)
+	train.honk()
+	for i in 1800:
+		train._process(1.0 / 60)
+		if train.stopped or train._head < 0 or train._head > stem.length() + branch.length(): break
+	_check(train.track == branch and train.stopped and absf(train._head - (branch.length() - train.car_span())) < 1.0, "Reversed formation crosses onto selected long branch and stops with tail at its end")
 
 
 func _switch_motion_refresh() -> void:

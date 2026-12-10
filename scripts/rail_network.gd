@@ -107,19 +107,66 @@ func walk(track, offset: float, distance: float, choices: Dictionary, follow_sel
 	return {"track": track, "offset": offset, "direction": direction, "position": track.curve.sample_baked(offset), "overflow": remaining}
 
 
+## Distance the trailing end can still travel along the walked route behind
+## the head, following remembered choices and switch settings, up to `cap`;
+## INF when that route loops without reaching a dead end. The head can pass
+## the nominal single-track limit while the tail travels on through a switch
+## onto a continuation that still holds it, and must stop once the tail
+## itself reaches the end of that continuation.
+func _tail_slack(train, cap: float) -> float:
+	var track = train.track
+	var offset: float = train._head
+	var direction: float = -train.facing
+	var total := 0.0
+	var span: float = train.car_span()
+	var visited := {}
+	for iteration in 128:
+		var key := "%d:%s:%d" % [track.get_instance_id(), str(direction), roundi(offset * 100.0)]
+		if visited.has(key): return INF
+		visited[key] = true
+		var next := _next(track, offset, direction)
+		var boundary: float = track.length() if direction > 0 else 0.0
+		if not next.is_empty(): boundary = next.offset
+		total += absf(boundary - offset)
+		if total - span > cap:
+			return total - span
+		if next.is_empty():
+			if not track.closed:
+				return maxf(0.0, total - span)
+			offset = 0.002 if direction > 0 else track.length() - 0.002
+			continue
+		var out: Dictionary = next.node.ports[_exit(next.node, next.entry, train._route_choices, false)]
+		if out.track == null:
+			return maxf(0.0, total - span)
+		track = out.track
+		direction = out.direction
+		offset = clampf(out.offset + direction * 0.002, 0, track.length())
+	return INF
+
+
 func move_head(train, distance: float) -> void:
 	var remaining := absf(distance)
+	if remaining <= 0.001: return
 	for iteration in 32:
 		var next := _next(train.track, train._head, train._dir)
-		var bounds := limits(train)
-		var boundary := bounds.y if train._dir > 0 else bounds.x
-		if not next.is_empty(): boundary = next.offset
-		var available: float = absf(boundary - train._head)
+		# Directional distance to the next switch (or the rail end): a limit
+		# behind the head is already passed, never free track ahead.
+		var forward: float = (train._length - train._head) if train._dir > 0 else train._head
+		if not next.is_empty(): forward = (next.offset - train._head) * train._dir
+		# Only a leading trailing end can run out of route; driving loco-first
+		# moves the tail away from its end, so no tail limit applies there.
+		var tail_slack := _tail_slack(train, forward) if train._dir == -train.facing else INF
+		var available := minf(forward, tail_slack)
 		if remaining < available:
 			train._head += remaining * train._dir
 			break
-		train._head = boundary
+		train._head = clampf(train._head + train._dir * available, 0, train._length)
 		remaining -= available
+		if tail_slack <= forward + 0.001:
+			# The trailing end reached the end of its route (possibly exactly
+			# at the switch): the whole formation can go no further this way.
+			train.arrive_at_end()
+			break
 		if next.is_empty():
 			if train.track.closed:
 				train._head = 0.002 if train._dir > 0 else train._length - 0.002
