@@ -204,7 +204,7 @@ func _layout() -> void:
 			_head_center = Vector3(0.115, 0.33, 0.0)
 			_head_radius = Vector3(0.12, 0.115, 0.105)
 			_muzzle_center = Vector3(_head_center.x + _head_radius.x * 0.72, _head_center.y - 0.022, 0.0)
-			_muzzle_size = Vector3(0.065, 0.054, 0.075)
+			_muzzle_size = Vector3(0.082, 0.066, 0.09)
 			_leg_height = 0.13
 			_leg_radius = 0.038
 			_leg_front = 0.068
@@ -285,30 +285,35 @@ func _body() -> void:
 ## A low turtle shell: one flattened ellipsoid with the 2D painted scutes - a dark rim,
 ## a hexagonal crown ring and six radial lines - painted into the vertex colours.
 func _turtle_shell() -> void:
-	var segments: int = [28, 12, 5][_lod]
-	var divisions: int = [8, 5, 4][_lod]
+	var segments: int = [24, 18, 5][_lod]
+	var divisions: int = [8, 4, 4][_lod]
 	var shell := Color("80a967")
+	var light := Color("9cbf75")
 	var rim := Color("527b51")
 	var paint := func(p: Vector3, base: Color) -> Color:
 		var radius := Vector2(p.x, p.z).length() / 0.5
-		if radius > 0.9: return rim
+		if radius > 0.94: return rim
 		if _lod == 2: return base
-		if absf(radius - 0.5) < 0.04: return rim
 		var angle := atan2(p.z, p.x)
-		if radius > 0.22 and absf(sin(angle * 3.0)) < 0.07: return rim
-		return base
+		if radius > 0.10 and absf(sin(angle * 3.0)) < 0.18: return rim
+		if radius > 0.52 and radius < 0.90:
+			var sector := posmod(int(floor((angle + PI / 6.0) / (PI / 3.0))), 6)
+			return light if sector % 2 == 1 else shell
+		return shell
 	var profile := _plain(_ellipsoid(divisions, 0.0, 0.5, 0.5, 0.5), shell)
 	if _lod < 2:
-		# A crisp dark scute ring near the crown; an inserted band survives the lower
-		# segment count of LOD 1, where a narrow vertex-painted ring would disappear.
-		profile = _banded(profile, [[-1.0, shell], [0.40, rim], [0.46, shell]])
+		# Seven painted scutes: one crown cell and six around it. The inserted rings
+		# keep the seams visible even at the lower LOD 1 segment count.
+		profile = _banded(profile, [[-1.0, shell], [0.24, rim], [0.26, shell], [0.42, rim], [0.44, shell]])
 	_lathe(profile, segments, Transform3D(Basis.from_scale(_body_size), _body_center), paint)
 
 
 func _turtle_legs() -> void:
 	if _lod == 2:
-		for z in [-1.0, 1.0]:
-			_ball(Vector3(0.0, 0.02, z * _leg_z), Vector3(0.42, 0.04, 0.06), _coat, 3, 2)
+		# Two low, blunt skids instead of the old spiky flippers; they also keep
+		# the 2D leg green readable at the far LOD.
+		for z in [-_leg_z, _leg_z]:
+			_box(Vector3(0.0, 0.02, z), Vector3(0.34, 0.04, 0.06), _coat)
 		return
 	var segments: int = [10, 6, 4][_lod]
 	var rings: int = [4, 3, 2][_lod]
@@ -318,7 +323,7 @@ func _turtle_legs() -> void:
 
 
 func _turtle_head() -> void:
-	var segments: int = [20, 10, 5][_lod]
+	var segments: int = [20, 10, 4][_lod]
 	var divisions: int = [5, 4, 4][_lod]
 	_lathe(_plain(_ellipsoid(divisions, 0.0, 0.5, 0.5, 0.5), _paw), segments,
 		Transform3D(Basis.from_scale(_head_radius * 2.0), _head_center))
@@ -342,8 +347,9 @@ func _deer_body() -> void:
 
 func _deer_legs() -> void:
 	if _lod == 2:
-		for z in [-1.0, 1.0]:
-			_ball(Vector3(0.0, 0.14, z * _leg_z), Vector3(0.16, 0.28, 0.05), _coat, 3, 2)
+		for z in [-_leg_z, _leg_z]:
+			_box(Vector3(0.0, 0.12, z), Vector3(0.16, 0.24, 0.05), _coat,
+				true, Vector3(0.0, 0.0, -1.0 if z > 0.0 else 1.0))
 		return
 	var hoof := Color("795f4d")
 	var segments: int = [6, 4, 3][_lod]
@@ -375,7 +381,7 @@ func _deer_spots() -> void:
 
 
 func _deer_head() -> void:
-	var segments: int = [36, 12, 5][_lod]
+	var segments: int = [36, 12, 4][_lod]
 	var divisions: int = [11, 4, 3][_lod]
 	_lathe(_plain(_ellipsoid(divisions, 0.0, 0.5, 0.5, 0.5), _coat), segments,
 		Transform3D(Basis.from_scale(_head_radius * 2.0), _head_center), _coat_paint() if _detail else Callable())
@@ -385,12 +391,12 @@ func _deer_head() -> void:
 
 func _deer_ears() -> void:
 	var sides: int = [10, 6, 3][_lod]
-	var points := [Vector3(0.19, 0.445, 0.045), Vector3(0.175, 0.475, 0.075),
-		Vector3(0.158, 0.505, 0.10), Vector3(0.145, 0.525, 0.115)]
-	var widths := [0.03, 0.05, 0.04, 0.0]
-	var depths := [0.012, 0.016, 0.012, 0.0]
+	var points := [Vector3(0.20, 0.44, 0.04), Vector3(0.19, 0.48, 0.07),
+		Vector3(0.175, 0.52, 0.095), Vector3(0.16, 0.56, 0.115)]
+	var widths := [0.024, 0.036, 0.024, 0.0]
+	var depths := [0.01, 0.014, 0.01, 0.0]
 	if _lod == 2:
-		# The far ear keeps the leaf silhouette with one fewer bend.
+		# Keep the long pointed leaf silhouette; only the middle bend is dropped.
 		points = [points[0], points[2], points[3]]
 		widths = [widths[0], widths[2], widths[3]]
 		depths = [depths[0], depths[2], depths[3]]
@@ -480,7 +486,8 @@ func _legs() -> void:
 		return
 	if _lod == 2:
 		for z in [-_leg_z, _leg_z]:
-			_ball(Vector3(0.0, 0.045, z), Vector3(_body_size.x * 0.62, 0.09, 0.055), _coat, 3, 2)
+			_box(Vector3(0.0, 0.06, z), Vector3(_body_size.x * 0.62, 0.12, 0.055), _coat,
+				true, Vector3(0.0, 0.0, -1.0 if z > 0.0 else 1.0))
 		return
 	var segments: int = [10, 5, 3][_lod] if _detail else [6, 5, 3][_lod]
 	var profile: Array
@@ -513,7 +520,7 @@ func _head() -> void:
 	if _kind == "deer":
 		_deer_head()
 		return
-	var segments: int = [36, 12, 5][_lod] if _detail else [32, 12, 5][_lod]
+	var segments: int = [36, 12, 4][_lod] if _detail else [32, 12, 4][_lod]
 	var divisions: int = [11, 4, 4][_lod] if _detail else [10, 4, 4][_lod]
 	_lathe(_plain(_ellipsoid(divisions, 0.0, 0.5, 0.5, 0.5), _coat), segments,
 		Transform3D(Basis.from_scale(_head_radius * 2.0), _head_center), _coat_paint())
@@ -928,6 +935,36 @@ func _sweep(points: Array, radii: Array, sides: int, colours: Array) -> void:
 func _ball(at: Vector3, size: Vector3, colour, segments: int, rings: int, basis := Basis.IDENTITY, paint := Callable()) -> void:
 	_lathe(_plain(_ellipsoid(clampi(rings, 2, 6), 0.0, 0.5, 0.5, 0.5), colour), maxi(3, segments),
 		Transform3D(Basis(basis.x * size.x, basis.y * size.y, basis.z * size.z), at), paint)
+
+
+## A plain cuboid with flat faces and blunt ends, for far-LOD legs. Twelve triangles
+## and no poles, so a leg really meets the ground instead of tapering to a spike.
+func _box(at: Vector3, size: Vector3, colour, open_top := false, skip_side := Vector3.ZERO) -> void:
+	var half := size * 0.5
+	var faces := [
+		[Vector3.RIGHT, [Vector3(1, -1, -1), Vector3(1, 1, -1), Vector3(1, 1, 1), Vector3(1, -1, 1)]],
+		[Vector3.LEFT, [Vector3(-1, -1, -1), Vector3(-1, -1, 1), Vector3(-1, 1, 1), Vector3(-1, 1, -1)]],
+		[Vector3.UP, [Vector3(-1, 1, -1), Vector3(1, 1, -1), Vector3(1, 1, 1), Vector3(-1, 1, 1)]],
+		[Vector3.DOWN, [Vector3(-1, -1, -1), Vector3(-1, -1, 1), Vector3(1, -1, 1), Vector3(1, -1, -1)]],
+		[Vector3.BACK, [Vector3(-1, -1, 1), Vector3(-1, 1, 1), Vector3(1, 1, 1), Vector3(1, -1, 1)]],
+		[Vector3.FORWARD, [Vector3(-1, -1, -1), Vector3(1, -1, -1), Vector3(1, 1, -1), Vector3(-1, 1, -1)]],
+	]
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colours := []
+	var indices := PackedInt32Array()
+	for face in faces:
+		var normal: Vector3 = face[0]
+		if open_top and normal == Vector3.UP: continue
+		if skip_side != Vector3.ZERO and normal.is_equal_approx(skip_side): continue
+		var start := vertices.size()
+		for corner in face[1]:
+			vertices.append(at + (corner as Vector3) * half)
+			normals.append(normal)
+			colours.append(colour)
+		_triangle(indices, vertices, normals, start, start + 1, start + 2)
+		_triangle(indices, vertices, normals, start, start + 2, start + 3)
+	_commit(vertices, normals, colours, indices, Transform3D.IDENTITY)
 
 
 ## A flat painted dot lying on a surface; `size` is (in-plane height, thickness, width).

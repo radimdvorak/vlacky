@@ -1,0 +1,344 @@
+{
+    "study":  "character-art-iv-b",
+    "date":  "2026-12-10",
+    "device":  "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "renderer":  "Compatibility (OpenGL)",
+    "resolution":  [
+                       1280,
+                       720
+                   ],
+    "fixture":  "stress",
+    "profile":  "gameplay people-only",
+    "views":  [
+                  "map",
+                  "near",
+                  "cab",
+                  "driver",
+                  "crowd"
+              ],
+    "animal_crowd":  true,
+    "animal_species":  [
+                           "rabbit",
+                           "cat",
+                           "dog",
+                           "turtle",
+                           "deer"
+                       ],
+    "measure_seconds":  5,
+    "runs":  [
+                 {
+                     "label":  "A1",
+                     "animal_style":  0,
+                     "animal_crowd":  true,
+                     "style_switch_from":  0,
+                     "style_switch_to":  3,
+                     "style_switch_ms":  25.58,
+                     "cases":  [
+                                   {
+                                       "mode":  "map",
+                                       "frames":  599,
+                                       "mean_ms":  8.355,
+                                       "p95_ms":  8.604,
+                                       "p99_ms":  11.354,
+                                       "max_ms":  45.053,
+                                       "geometry_build_ms":  471.3,
+                                       "car_distance_world":  8886,
+                                       "train_distance_world":  2380,
+                                       "draw_calls_mean":  585,
+                                       "primitives_mean":  148551
+                                   },
+                                   {
+                                       "mode":  "near",
+                                       "frames":  547,
+                                       "mean_ms":  9.147,
+                                       "p95_ms":  9.912,
+                                       "p99_ms":  12.296,
+                                       "max_ms":  16.463,
+                                       "geometry_build_ms":  486.5,
+                                       "car_distance_world":  8777,
+                                       "train_distance_world":  2360,
+                                       "draw_calls_mean":  697,
+                                       "primitives_mean":  466404
+                                   },
+                                   {
+                                       "mode":  "cab",
+                                       "frames":  539,
+                                       "mean_ms":  9.284,
+                                       "p95_ms":  10.75,
+                                       "p99_ms":  12.581,
+                                       "max_ms":  28.761,
+                                       "geometry_build_ms":  473.7,
+                                       "car_distance_world":  8858,
+                                       "train_distance_world":  2375,
+                                       "draw_calls_mean":  169,
+                                       "primitives_mean":  226218
+                                   },
+                                   {
+                                       "mode":  "driver",
+                                       "frames":  493,
+                                       "mean_ms":  10.146,
+                                       "p95_ms":  11.234,
+                                       "p99_ms":  13.286,
+                                       "max_ms":  18.275,
+                                       "geometry_build_ms":  498.6,
+                                       "car_distance_world":  8854,
+                                       "train_distance_world":  2375,
+                                       "draw_calls_mean":  419,
+                                       "primitives_mean":  380552
+                                   },
+                                   {
+                                       "mode":  "crowd",
+                                       "frames":  495,
+                                       "mean_ms":  10.113,
+                                       "p95_ms":  11.248,
+                                       "p99_ms":  13.215,
+                                       "max_ms":  18.14,
+                                       "geometry_build_ms":  510.3,
+                                       "car_distance_world":  8872,
+                                       "train_distance_world":  2378,
+                                       "draw_calls_mean":  428,
+                                       "primitives_mean":  434344
+                                   }
+                               ]
+                 },
+                 {
+                     "label":  "B1",
+                     "animal_style":  3,
+                     "animal_crowd":  true,
+                     "style_switch_from":  3,
+                     "style_switch_to":  0,
+                     "style_switch_ms":  11.09,
+                     "cases":  [
+                                   {
+                                       "mode":  "map",
+                                       "frames":  598,
+                                       "mean_ms":  8.365,
+                                       "p95_ms":  8.781,
+                                       "p99_ms":  10.021,
+                                       "max_ms":  39.341,
+                                       "geometry_build_ms":  488.3,
+                                       "car_distance_world":  8877,
+                                       "train_distance_world":  2379,
+                                       "draw_calls_mean":  585,
+                                       "primitives_mean":  148564
+                                   },
+                                   {
+                                       "mode":  "near",
+                                       "frames":  521,
+                                       "mean_ms":  9.613,
+                                       "p95_ms":  10.424,
+                                       "p99_ms":  11.705,
+                                       "max_ms":  18.829,
+                                       "geometry_build_ms":  490.4,
+                                       "car_distance_world":  8814,
+                                       "train_distance_world":  2367,
+                                       "draw_calls_mean":  697,
+                                       "primitives_mean":  458762
+                                   },
+                                   {
+                                       "mode":  "cab",
+                                       "frames":  540,
+                                       "mean_ms":  9.265,
+                                       "p95_ms":  10.498,
+                                       "p99_ms":  12.256,
+                                       "max_ms":  30.528,
+                                       "geometry_build_ms":  493.9,
+                                       "car_distance_world":  8852,
+                                       "train_distance_world":  2374,
+                                       "draw_calls_mean":  171,
+                                       "primitives_mean":  227603
+                                   },
+                                   {
+                                       "mode":  "driver",
+                                       "frames":  482,
+                                       "mean_ms":  11.060,
+                                       "p95_ms":  11.478,
+                                       "p99_ms":  14.338,
+                                       "max_ms":  506.15,
+                                       "geometry_build_ms":  503.9,
+                                       "car_distance_world":  8589,
+                                       "train_distance_world":  2315,
+                                       "draw_calls_mean":  420,
+                                       "primitives_mean":  380514
+                                   },
+                                   {
+                                       "mode":  "crowd",
+                                       "frames":  493,
+                                       "mean_ms":  10.147,
+                                       "p95_ms":  11.573,
+                                       "p99_ms":  13.707,
+                                       "max_ms":  18.24,
+                                       "geometry_build_ms":  501.4,
+                                       "car_distance_world":  8831,
+                                       "train_distance_world":  2372,
+                                       "draw_calls_mean":  428,
+                                       "primitives_mean":  442286
+                                   }
+                               ]
+                 },
+                 {
+                     "label":  "B2",
+                     "animal_style":  3,
+                     "animal_crowd":  true,
+                     "style_switch_from":  3,
+                     "style_switch_to":  0,
+                     "style_switch_ms":  11.25,
+                     "cases":  [
+                                   {
+                                       "mode":  "map",
+                                       "frames":  600,
+                                       "mean_ms":  8.347,
+                                       "p95_ms":  8.815,
+                                       "p99_ms":  10.871,
+                                       "max_ms":  46.282,
+                                       "geometry_build_ms":  528.9,
+                                       "car_distance_world":  8921,
+                                       "train_distance_world":  2387,
+                                       "draw_calls_mean":  585,
+                                       "primitives_mean":  148569
+                                   },
+                                   {
+                                       "mode":  "near",
+                                       "frames":  502,
+                                       "mean_ms":  9.972,
+                                       "p95_ms":  10.875,
+                                       "p99_ms":  12.694,
+                                       "max_ms":  19.288,
+                                       "geometry_build_ms":  508.8,
+                                       "car_distance_world":  8802,
+                                       "train_distance_world":  2364,
+                                       "draw_calls_mean":  697,
+                                       "primitives_mean":  458811
+                                   },
+                                   {
+                                       "mode":  "cab",
+                                       "frames":  514,
+                                       "mean_ms":  9.728,
+                                       "p95_ms":  11.043,
+                                       "p99_ms":  12.889,
+                                       "max_ms":  30.653,
+                                       "geometry_build_ms":  518.7,
+                                       "car_distance_world":  8848,
+                                       "train_distance_world":  2374,
+                                       "draw_calls_mean":  171,
+                                       "primitives_mean":  228747
+                                   },
+                                   {
+                                       "mode":  "driver",
+                                       "frames":  493,
+                                       "mean_ms":  10.156,
+                                       "p95_ms":  11.283,
+                                       "p99_ms":  13.011,
+                                       "max_ms":  19.086,
+                                       "geometry_build_ms":  524.1,
+                                       "car_distance_world":  8848,
+                                       "train_distance_world":  2373,
+                                       "draw_calls_mean":  419,
+                                       "primitives_mean":  380698
+                                   },
+                                   {
+                                       "mode":  "crowd",
+                                       "frames":  469,
+                                       "mean_ms":  10.684,
+                                       "p95_ms":  12.008,
+                                       "p99_ms":  13.3,
+                                       "max_ms":  18.023,
+                                       "geometry_build_ms":  515.9,
+                                       "car_distance_world":  8860,
+                                       "train_distance_world":  2376,
+                                       "draw_calls_mean":  429,
+                                       "primitives_mean":  442254
+                                   }
+                               ]
+                 },
+                 {
+                     "label":  "A2",
+                     "animal_style":  0,
+                     "animal_crowd":  true,
+                     "style_switch_from":  0,
+                     "style_switch_to":  3,
+                     "style_switch_ms":  26.55,
+                     "cases":  [
+                                   {
+                                       "mode":  "map",
+                                       "frames":  600,
+                                       "mean_ms":  8.346,
+                                       "p95_ms":  9.116,
+                                       "p99_ms":  11.764,
+                                       "max_ms":  40.541,
+                                       "geometry_build_ms":  482.1,
+                                       "car_distance_world":  8880,
+                                       "train_distance_world":  2379,
+                                       "draw_calls_mean":  585,
+                                       "primitives_mean":  148561
+                                   },
+                                   {
+                                       "mode":  "near",
+                                       "frames":  496,
+                                       "mean_ms":  10.095,
+                                       "p95_ms":  11.081,
+                                       "p99_ms":  13.332,
+                                       "max_ms":  17.041,
+                                       "geometry_build_ms":  487.7,
+                                       "car_distance_world":  8799,
+                                       "train_distance_world":  2364,
+                                       "draw_calls_mean":  697,
+                                       "primitives_mean":  466452
+                                   },
+                                   {
+                                       "mode":  "cab",
+                                       "frames":  513,
+                                       "mean_ms":  9.764,
+                                       "p95_ms":  10.848,
+                                       "p99_ms":  12.802,
+                                       "max_ms":  32.463,
+                                       "geometry_build_ms":  514.5,
+                                       "car_distance_world":  8864,
+                                       "train_distance_world":  2377,
+                                       "draw_calls_mean":  173,
+                                       "primitives_mean":  229415
+                                   },
+                                   {
+                                       "mode":  "driver",
+                                       "frames":  491,
+                                       "mean_ms":  10.190,
+                                       "p95_ms":  11.362,
+                                       "p99_ms":  13.276,
+                                       "max_ms":  18.977,
+                                       "geometry_build_ms":  516.2,
+                                       "car_distance_world":  8848,
+                                       "train_distance_world":  2374,
+                                       "draw_calls_mean":  419,
+                                       "primitives_mean":  380545
+                                   },
+                                   {
+                                       "mode":  "crowd",
+                                       "frames":  464,
+                                       "mean_ms":  10.783,
+                                       "p95_ms":  11.752,
+                                       "p99_ms":  14.109,
+                                       "max_ms":  20.202,
+                                       "geometry_build_ms":  509.7,
+                                       "car_distance_world":  8858,
+                                       "train_distance_world":  2377,
+                                       "draw_calls_mean":  429,
+                                       "primitives_mean":  434535
+                                   }
+                               ]
+                 }
+             ],
+    "templates_ms":  {
+                         "style0":  {
+                                        "rabbit":  2.643
+                                    },
+                         "style3":  {
+                                        "rabbit":  3.791,
+                                        "cat":  4.104,
+                                        "dog":  4.005,
+                                        "turtle":  2.817,
+                                        "deer":  3.637
+                                    },
+                         "style3_sum":  18.354
+                     },
+    "notes":  "A,B,B,A; real-time full frames at 1280x720; the animal templates are built on the first display and again on a style switch. The stress world contains people, all five animal species and moving trains/cars."
+}

@@ -2,23 +2,23 @@
 
 Datum: 2026-12-10
 Větev: `experiment/character-art-iv-animals` (výchozí revize `88e0806`, release 0.33.0)
-Stav: **IV-A hotová; IV-B fáze 1 implementovaná a čeká na review vedoucího.** Produkční výchozí styl je finální C pro všech pět druhů; styl 0 zůstává přesná produkce O. Do `main` se nesloučí bez pokynu uživatele.
+Stav: **IV-A hotová; IV-B fáze 1 i krátká fáze 2 hotové, čeká na review vedoucího.** Produkční výchozí styl je finální C pro všech pět druhů; styl 0 zůstává přesná produkce O. PC A/B O/C je změřené, zařízení nebyla připojená. Do `main` se nesloučí bez pokynu uživatele.
 
 ## IV-B – finální varianta C (2026-12-10)
 
-- **Produkce:** `RenderOptions.DEFAULT_ANIMAL_STYLE = 3`; všech pět druhů (králíček, kočička, pejsek, želva, srneček) jde přes `ModelLOD.character()` a společnou cache šablon. Jedna sloučená plocha, jeden sdílený neprůhledný `view.vertex_material()`, instance sdílejí mesh i materiál. Diagnostické profily zůstávají na stylu 0.
-- **Styl 0 = O:** králíček přesně 2 184 / 560 / 96 trojúhelníků, kočka, pes, želva a srneček starou `actors.payload` cestou. A/B se dál nerozšiřují; jsou jen pro srovnání.
+- **Produkce:** `RenderOptions.DEFAULT_ANIMAL_STYLE = 3`; všech pět druhů (králíček, kočička, pejsek, želva, srnka) jde přes `ModelLOD.character()` a společnou cache šablon. Jedna sloučená plocha, jeden sdílený neprůhledný `view.vertex_material()`, instance sdílejí mesh i materiál. Diagnostické profily zůstávají na stylu 0.
+- **Styl 0 = O:** králíček přesně 2 184 / 560 / 96 trojúhelníků, kočka, pes, želva a srnka starou `actors.payload` cestou. A/B se dál nerozšiřují; jsou jen pro srovnání.
 - **Trojúhelníky C (LOD 0 / 1 / 2):**
 
 | Druh | LOD 0 | LOD 1 | LOD 2 | AABB LOD 0 (d × v × š) |
 |---|---:|---:|---:|---|
-| králíček | 2 106 | 414 | 80 | 0,354 × 0,628 × 0,393 |
-| kočička | 2 294 | 430 | 100 | 0,519 × 0,523 × 0,208 |
-| pejsek | 2 190 | 442 | 100 | 0,505 × 0,390 × 0,284 |
-| želva | 1 114 | 366 | 84 | 0,526 × 0,190 × 0,296 |
-| srneček | 1 978 | 452 | 100 | 0,522 × 0,530 × 0,263 |
+| králíček | 2 106 | 414 | 74 | 0,354 × 0,628 × 0,393 |
+| kočička | 2 294 | 430 | 98 | 0,528 × 0,523 × 0,208 |
+| pejsek | 2 190 | 442 | 98 | 0,505 × 0,390 × 0,284 |
+| želva | 1 138 | 474 | 90 | 0,526 × 0,190 × 0,296 |
+| srnka | 1 978 | 452 | 100 | 0,522 × 0,562 × 0,232 |
 
-  Rozpočty 2 500 / 500 / 100 prošly; LOD 1 je nejvýš 452. LOD 2 drží uši, ocasy, krunýř a siluetu, obličej nemá.
+  Rozpočty 2 500 / 500 / 100 prošly; LOD 1 je nejvýš 474. LOD 2 drží uši, ocasy, krunýř a siluetu, obličej nemá. Kočka, pes a srnka stojí v LOD 2 na tupých kvádřících napojených do těla; želva má v LOD 2 dva nízké tupé skluzavé kvádříky místo špičatých ploutví.
 - **Zem:** zvířata stojí na `y = 0` (místo staré mezery 0,04 m); človíček a sněhošlápek si historických 0,04 m nechávají, nástupiště 0,14 m. Klidový kontakt, králíčkův skok i sezení ve vozidle zůstávají: vagon 0,63, bus 0,38, auto 0,105, loď 0,62 × měřítko. Sedící králíček je široký 0,393 m; po měřítku sedadla 0,255 m v busu, 0,140 m v autě a 0,244 m na lodi.
 - **Kamera z očí:** výška a dopředný posun vycházejí z malovaných očí C. Vlastní model je skrytý vrstvou i po přepnutí LOD; třetí pohled beze změny.
 
@@ -28,11 +28,50 @@ Stav: **IV-A hotová; IV-B fáze 1 implementovaná a čeká na review vedoucího
 | kočička | 0,36 | 0,24 | 0,228, 0,338 |
 | pejsek | 0,315 | 0,27 | 0,259, 0,293 |
 | želva | 0,15 | 0,28 | 0,269, 0,128 |
-| srneček | 0,43 | 0,28 | 0,278, 0,408 |
+| srnka | 0,43 | 0,28 | 0,278, 0,408 |
 
-- **Vzhled:** králíčkovy uši jsou v C kulatější v bočním profilu, tváře ztlumené na polovinu mezi B a C; kočka má světlý čumáček, proužky a oblouk ocasu vychýlený do strany, aby byl vidět i zezadu; pes zůstává baculatý se svěšenýma ušima a čitelnějším nosem. Želva má nízký olivový krunýř s tmavým okrajem a šupinami, které jsou čitelné i v LOD 1. Srneček má menší hlavu, štíhlý krk šikmo vpřed, protáhlý světlý čumáček, velké špičaté oušky se světlým vnitřkem, kýty, tmavá kopýtka, kratší nohy, krémové skvrny a světlý ocásek; bez parohů.
-- **Rendery:** [final-contact.jpg](character-art-iv/final-contact.jpg), [final-lineup.jpg](character-art-iv/final-lineup.jpg), [final-game.jpg](character-art-iv/final-game.jpg), [final-vehicles.jpg](character-art-iv/final-vehicles.jpg), [final-eyes.jpg](character-art-iv/final-eyes.jpg), [final-lod.jpg](character-art-iv/final-lod.jpg), [final-2d.jpg](character-art-iv/final-2d.jpg). Všechny 3D desky mají `view.model_lod_enabled = true`. `final-game` je skutečné herní světlo (léto – zahrada, zima – u domku); `final-vehicles` ukazuje králíčka a pejska v otevřených vagonech a kočičku v autobuse, protože zavřená karoserie auta pasažéra v renderu neukáže (sedadlo auta je ověřené testem).
-- **Ověření:** `-Suite view` 2 503 kontrol, `-Profile UI` 3 730, `-Profile Play` 3 091; `-Measure` exit 0. `Full` až při závěrečném review podle zadání. Fáze 2 (A/B na zařízeních) neběžela.
+- **Vzhled:** králíčkovy uši jsou v C kulatější v bočním profilu, tváře ztlumené na polovinu mezi B a C; kočka má světlý čumáček, proužky a oblouk ocasu vychýlený do strany, aby byl vidět i zezadu; pes zůstává baculatý se svěšenýma ušima a čitelnějším nosem. Želva má nízký olivový krunýř se sedmi malovanými šupinami a tmavým okrajem, čitelnými i v LOD 1; v LOD 2 zůstává oblý krunýř s hlavou. Srnka má menší hlavu, štíhlý krk šikmo vpřed, protáhlý světlý čumáček, velké špičaté oušky se světlým vnitřkem, kýty, tmavá kopýtka, kratší nohy, krémové skvrny a světlý ocásek; bez parohů.
+- **Rendery:** [final-contact.jpg](character-art-iv/final-contact.jpg), [final-lineup.jpg](character-art-iv/final-lineup.jpg), [final-game.jpg](character-art-iv/final-game.jpg), [final-vehicles.jpg](character-art-iv/final-vehicles.jpg), [final-eyes.jpg](character-art-iv/final-eyes.jpg), [final-lod.jpg](character-art-iv/final-lod.jpg), [final-2d.jpg](character-art-iv/final-2d.jpg). Všechny 3D desky mají `view.model_lod_enabled = true`. `final-game` je skutečné herní světlo a běžný vyšší nadhled (léto – zahrada, zima – u domku). `final-vehicles` ukazuje všech pět druhů: králíčka a srnku v otevřených vagonech, kočičku a pejska v autobuse s průhlednou karoserií pro kontrolu usazení a želvu v loďce. Auto je ověřené testem, ne renderem.
+- **Ověření:** `-Suite view` 2 503 kontrol, `-Profile UI` 3 730, `-Profile Play` 3 091; `-Measure` exit 0. `Full` až při závěrečném review podle zadání.
+
+### PC A/B – O proti C (2026-12-10)
+
+Měřeno `tools/experiment-3d.ps1 -Benchmark -Fixture stress -PeopleOnly -PeopleViews map,near,cab,driver,crowd -AnimalCrowd -StyleSwitch -MeasureSeconds 5`, pořadí A, B, B, A; stejné rozlišení 1280×720, reálné snímky s běžným zpracováním. Styl 0 = O, styl 3 = finální C. Svět obsahuje človíčky, všech pět druhů zvířat a rozjetou dopravu; ujetá vzdálenost v každém běhu byla 8 780–8 921 jednotek auta a 2 360–2 387 vlaku, takže doprava skutečně jela.
+
+| Pohled | O průměr | O P95 | C průměr | C P95 | Δ P95 |
+|---|---:|---:|---:|---:|---:|
+| mapa | 8,36 | 8,86 | 8,36 | 8,80 | −0,06 |
+| blízký nadhled | 9,63 | 10,50 | 9,79 | 10,65 | +0,15 |
+| kabina | 9,52 | 10,80 | 9,50 | 10,77 | −0,03 |
+| řidič | 10,17 | 11,30 | 10,61 | 11,38 | +0,09 |
+| dav na nástupišti | 10,45 | 11,50 | 10,42 | 11,79 | +0,29 |
+
+Hodnoty jsou průměr dvou běhů (A1/A2 a B1/B2) v ms; P95 celého snímku. Vše je hluboko pod limitem PC 33,3 ms; rozdíly jsou v šumu běhů. Nejvyšší jednotlivé P95 bylo 12,01 ms (C, dav). Plná data: [character-art-iv-b-pc-2026-12-10.json](benchmarks/character-art-iv-b-pc-2026-12-10.json).
+
+- **Stavba šablon:** první zobrazení světa 471–529 ms (`geometry_build_ms`, celý svět včetně lidí, zvířat a šablon). Samotné šablony C při `-Measure`: králíček 3,79, kočka 4,10, pes 4,01, želva 2,82, srnka 3,64 ms, celkem 18,35 ms; produkční králíček O 2,64 ms.
+- **Přepnutí stylu za běhu:** 0→3 25,58 a 26,55 ms; 3→0 11,09 a 11,25 ms (přestavba pěti zvířat na nástupišti a šablon).
+- **Zařízení:** `C:\Users\drad\AppData\Local\Android\Sdk\platform-tools\adb.exe devices` vrátil 0 připojených zařízení, proto se na Tab A7 ani Moto G73 neměřilo.
+
+Přesné příkazy pro pozdější redukované měření (benchmark balíček `cz.vlacky.hra.benchmark`, vždy `-KeepInstalled` a `-Device <id>`):
+
+```powershell
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+& $adb devices
+
+# A, B, B, A; první běh vytvoří APK, další mohou použít -Apk <cesta> -ReuseInstalled.
+tools/experiment-3d-android.ps1 -Device <id> -KeepInstalled -Fixture stress -Profile gameplay `
+  -PeopleOnly -PeopleViews map,near,cab,driver,crowd -AnimalCrowd -AnimalStyle 0 -StyleSwitch -MeasureSeconds 5
+tools/experiment-3d-android.ps1 -Device <id> -KeepInstalled -Fixture stress -Profile gameplay `
+  -PeopleOnly -PeopleViews map,near,cab,driver,crowd -AnimalCrowd -AnimalStyle 3 -StyleSwitch -MeasureSeconds 5
+tools/experiment-3d-android.ps1 -Device <id> -KeepInstalled -Fixture stress -Profile gameplay `
+  -PeopleOnly -PeopleViews map,near,cab,driver,crowd -AnimalCrowd -AnimalStyle 3 -StyleSwitch -MeasureSeconds 5 `
+  -Apk <benchmark.apk> -ReuseInstalled
+tools/experiment-3d-android.ps1 -Device <id> -KeepInstalled -Fixture stress -Profile gameplay `
+  -PeopleOnly -PeopleViews map,near,cab,driver,crowd -AnimalCrowd -AnimalStyle 0 -StyleSwitch -MeasureSeconds 5 `
+  -Apk <benchmark.apk> -ReuseInstalled
+```
+
+Limity: Galaxy Tab A7 P95 celého snímku ≤ 40 ms, Moto G73 ≤ 33,3 ms. `performance_android.ps1` bez rozšíření probe APK zvířecí styl nepřepíná, proto je pro tento A/B vhodný `experiment-3d-android.ps1`. Výsledky zařízení zůstávají otevřenou mezerou.
 
 ## Cíl a rozsah
 

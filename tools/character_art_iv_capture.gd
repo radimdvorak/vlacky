@@ -17,7 +17,7 @@ const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
 const CharacterArt := preload("res://scripts/character_art.gd")
 const VIEW_SIZE := Vector2i(960, 720)
 const KINDS := ["rabbit", "cat", "dog", "turtle", "deer"]
-const KIND_NAMES := {"rabbit": "králíček", "cat": "kočička", "dog": "pejsek", "turtle": "želva", "deer": "srneček"}
+const KIND_NAMES := {"rabbit": "králíček", "cat": "kočička", "dog": "pejsek", "turtle": "želva", "deer": "srnka"}
 const STYLES := [0, 1, 2, 3]
 const STYLE_NAMES := {
 	0: "O – produkce (králík s LOD, kočka a pes stará cesta)",
@@ -31,6 +31,7 @@ const VIEW_NAMES := {
 }
 const BOARD_SCRIPT := preload("res://tools/character_art_iv_board.gd")
 const BOARD_2D := preload("res://tools/character_art_iv_2d.gd")
+const BoatModels := preload("res://scripts/view3d/boat_models.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 
 var _out := ""
@@ -661,6 +662,7 @@ func _capture_final() -> void:
 	_view.sync()
 	await _settle()
 	var eye_cells: Array = []
+	var follow_cells: Array = []
 	for item in eye_items:
 		var id: int = item.get_instance_id()
 		var kind: String = item.character_kind
@@ -675,54 +677,101 @@ func _capture_final() -> void:
 		await _settle()
 		await _save_png("final-eye-%s" % kind)
 		eye_cells.append({"path": _out.path_join(_tag + "final-eye-%s.png" % kind),
-			"label": "%s · výška %.2f m" % [KIND_NAMES[kind], ViewMode.FIGURE_EYE_HEIGHT[kind]]})
+			"label": "%s · z očí" % KIND_NAMES[kind]})
+		# The same figure from behind, so the follow view exists for every species.
+		_view.set_cab_subject(0)
+		await _place_camera(frame.origin - facing * 1.4 + Vector3.UP * 0.9,
+			frame.origin + Vector3.UP * 0.32 + facing * 0.55, 50.0)
+		await _settle()
+		await _save_png("final-follow-%s" % kind)
+		follow_cells.append({"path": _out.path_join(_tag + "final-follow-%s.png" % kind),
+			"label": "%s · zezadu" % KIND_NAMES[kind]})
 	_view.set_cab_subject(0)
 	for item in eye_items:
 		_world._cargo.erase(item)
 		item.queue_free()
 	_view.sync()
 	await _settle()
-	await _board("Pohled z očí pěti druhů", "Vlastní model je skrytý; kamera sedí na malovaných očích varianty C.",
-		eye_cells, 3, Vector2(380, 300), Vector2i(1180, 700), "final-eyes.jpg")
+	eye_cells.append_array(follow_cells)
+	await _board("Pohled z očí a zezadu – pět druhů", "První řada z očí, druhá zezadu; vlastní model je v pohledu z očí skrytý.",
+		eye_cells, 5, Vector2(300, 260), Vector2i(1560, 640), "final-eyes.jpg")
 
-	# The same shared vehicle meshes with animals at the real seat heights.
+	# All five species on the real shared vehicles, from a raised camera.
 	_world.visible = false
 	_stage_only = true
 	_hide_payloads(true)
 	var vehicle_specs := [
-		{"kind": "wagon", "animal": "rabbit", "seat": 0.63, "scale": 1.0, "color": Color("c9755f"), "label": "králíček ve vagonu",
-			"eye": Vector3(1.9, 1.5, 1.6), "aim": Vector3(0.0, 0.5, 0.0), "turn": -0.5, "fov": 42.0},
-		{"kind": "bus", "animal": "cat", "seat": 0.38, "scale": 0.65, "color": Color("e0b04c"), "label": "kočička v autobuse",
-			"eye": Vector3(1.25, 1.05, 1.65), "aim": Vector3(0.0, 0.35, 0.0), "turn": -0.35, "fov": 42.0},
-		{"kind": "wagon", "animal": "dog", "seat": 0.63, "scale": 1.0, "color": Color("6f97c9"), "label": "pejsek ve vagonu",
-			"eye": Vector3(1.9, 1.5, 1.6), "aim": Vector3(0.0, 0.5, 0.0), "turn": -0.5, "fov": 42.0},
+		{"kind": "wagon", "animals": ["rabbit"], "offsets": [Vector3(0.0, 0.63, 0.0)], "scale": 1.0,
+			"color": Color("c9755f"), "label": "králíček v otevřeném vagonu",
+			"eye": Vector3(1.7, 2.0, 1.55), "aim": Vector3(0.0, 0.42, 0.0), "turn": -0.4, "fov": 45.0},
+		{"kind": "wagon", "animals": ["deer"], "offsets": [Vector3(0.0, 0.63, 0.0)], "scale": 1.0,
+			"color": Color("6f97c9"), "label": "srnka v otevřeném vagonu",
+			"eye": Vector3(1.7, 2.0, 1.55), "aim": Vector3(0.0, 0.42, 0.0), "turn": -0.4, "fov": 45.0},
+		{"kind": "bus", "animals": ["cat", "dog"], "offsets": [Vector3(-0.24, 0.38, 0.0), Vector3(0.24, 0.38, 0.0)],
+			"scale": 0.65, "color": Color("e0b04c"), "label": "kočička a pejsek v autobuse",
+			"eye": Vector3(0.10, 0.62, 1.8), "aim": Vector3(0.0, 0.40, 0.0), "turn": 0.0, "fov": 45.0, "ghost": true},
+		{"kind": "boat", "animals": ["turtle"], "offsets": [BoatModels.PASSENGER_SEATS[0]], "scale": 1.0,
+			"color": Color("886044"), "label": "želva v loďce",
+			"eye": Vector3(1.6, 1.5, 1.8), "aim": Vector3(0.0, 0.25, 0.0), "turn": -0.35, "fov": 45.0},
 	]
 	var vehicle_cells: Array = []
 	for i in vehicle_specs.size():
 		var spec: Dictionary = vehicle_specs[i]
 		_stage_clear()
 		await process_frame
-		var vehicle: Node3D = _view.model_lod.vehicle(spec.kind, spec.color)
-		_view.vehicle_root.remove_child(vehicle)
+		var vehicle: Node3D
+		if spec.kind == "boat":
+			vehicle = _view._boat_model()
+			_view.boat_root.remove_child(vehicle)
+			var hull: MeshInstance3D = vehicle.get_meta("hull")
+			hull.mesh = _view._boat_mesh(0, false)
+			hull.material_override = _view.vertex_material()
+			var rig: MeshInstance3D = vehicle.get_meta("rig")
+			rig.mesh = _view._boat_rig_mesh(0)
+			rig.material_override = _view.vertex_material()
+			var water := MeshInstance3D.new()
+			var water_box := BoxMesh.new()
+			water_box.size = Vector3(1.9, 0.02, 1.3)
+			water.mesh = water_box
+			water.material_override = _view.material(Color("5f9fb2"))
+			water.position = Vector3(0.0, 0.08, 0.0)
+			water.set_meta("look_model", true)
+			_stage.add_child(water)
+		else:
+			vehicle = _view.model_lod.vehicle(spec.kind, spec.color)
+			_view.vehicle_root.remove_child(vehicle)
+			if vehicle.has_meta("glass"): vehicle.get_meta("glass").visible = true
+			# The review sheet uses the close LOD 0 body, as the game does near the camera.
+			var body: MeshInstance3D = vehicle.get_child(0)
+			var high: Dictionary = _view.model_lod.mesh(spec.kind, spec.color, 0)
+			body.mesh = high.mesh
+			body.material_override = high.material
+			if spec.get("ghost", false):
+				# A cutaway body for the bus: the animals inside stay fully visible.
+				var ghost: StandardMaterial3D = high.material.duplicate()
+				ghost.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				ghost.albedo_color = Color(1.0, 1.0, 1.0, 0.24)
+				body.material_override = ghost
 		_stage.add_child(vehicle)
 		vehicle.position = Vector3(0.0, 0.09, 0.0)
 		vehicle.rotation.y = spec.turn
 		vehicle.set_meta("look_model", true)
-		if vehicle.has_meta("glass"): vehicle.get_meta("glass").visible = bool(spec.get("glass", true))
-		var template: Dictionary = _view.model_lod.mesh(spec.animal, Color.WHITE, 0)
-		var animal := MeshInstance3D.new()
-		animal.mesh = template.mesh
-		animal.material_override = template.material
-		animal.position = vehicle.position + Vector3(0.0, spec.seat, 0.0)
-		animal.scale = Vector3.ONE * float(spec.scale)
-		animal.set_meta("look_model", true)
-		_stage.add_child(animal)
+		for j in spec.animals.size():
+			var template: Dictionary = _view.model_lod.mesh(spec.animals[j], Color.WHITE, 0)
+			var animal := MeshInstance3D.new()
+			animal.mesh = template.mesh
+			animal.material_override = template.material
+			animal.position = vehicle.transform * spec.offsets[j]
+			animal.rotation.y = spec.turn
+			animal.scale = Vector3.ONE * float(spec.scale)
+			animal.set_meta("look_model", true)
+			_stage.add_child(animal)
 		await _shoot_stage("final-vehicle-%d" % i, spec.eye, spec.aim, spec.fov)
 		vehicle_cells.append({"path": _out.path_join(_tag + "final-vehicle-%d.png" % i), "label": spec.label})
 	_stage_clear()
 	await process_frame
-	await _board("Zvířátka na skutečných sedadlech", "Vagon a autobus; výšky sedadel a měřítko beze změny.",
-		vehicle_cells, 3, Vector2(390, 310), Vector2i(1240, 420), "final-vehicles.jpg")
+	await _board("Zvířátka na skutečných sedadlech", "Vagony, autobus s průhlednou karoserií pro kontrolu usazení a loďka; výšky sedadel beze změny. Auto je ověřené testem.",
+		vehicle_cells, 2, Vector2(570, 385), Vector2i(1190, 900), "final-vehicles.jpg")
 
 	# Real game light: summer in the garden, winter by the cottage.
 	_world.visible = true
@@ -733,16 +782,16 @@ func _capture_final() -> void:
 	await _settle()
 	_hide_payloads(false)
 	var garden := _centre(_garden_ids, 0.2)
-	await _shoot("final-game-summer", _view.point(Vector2(990, 800)) + Vector3(0, 1.25, 0),
-		_view.point(_garden.position) + Vector3(0, 0.50, 0), 50.0)
+	await _shoot("final-game-summer", _view.point(Vector2(1080, 900)) + Vector3(0, 3.0, 0),
+		garden + Vector3(0, 0.10, 0), 50.0)
 	_world._set_season("winter")
 	await _view.rebuild(_world.world_state)
 	_view.sync()
 	await _settle()
 	_hide_payloads(false)
-	var house_at: Vector3 = _view.point(_cottage.position)
-	await _shoot("final-game-winter", _view.point(Vector2(660, 520)) + Vector3(0, 1.2, 0),
-		house_at + Vector3(0, 0.55, 0), 50.0)
+	var cottage_group := _centre(_cottage_ids, 0.2)
+	await _shoot("final-game-winter", _view.point(Vector2(760, 600)) + Vector3(0, 3.0, 0),
+		cottage_group + Vector3(0, 0.10, 0), 50.0)
 	_world._set_season("summer")
 	await _view.rebuild(_world.world_state)
 	_view.sync()

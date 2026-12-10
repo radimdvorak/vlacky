@@ -3,7 +3,7 @@ extends Node2D
 ## enlarged with labels. Colours come from `scripts/character_art.gd`.
 const CharacterArt := preload("res://scripts/character_art.gd")
 const KINDS := ["rabbit", "cat", "dog", "turtle", "deer"]
-const NAMES := ["králíček", "kočička", "pejsek", "želva", "srneček"]
+const NAMES := ["králíček", "kočička", "pejsek", "želva", "srnka"]
 const SIZE := Vector2i(1600, 520)
 
 

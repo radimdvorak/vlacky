@@ -19,6 +19,7 @@ const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 
 @onready var root: Window = get_tree().root
 var profile := "original"
+var profile_label := ""
 var fixture := "demo"
 var frames := 180
 var warmup := 60
@@ -57,7 +58,9 @@ var _spawn_worst_ms := 0.0
 ## Subtractive frame profile: each extra case stops processing of every node
 ## using one script, so the drop in update time is that script's cost.
 var breakdown := false
-var profile_label := ""
+var character_art_animals := false
+var animal_style_override := -1
+var measure_style_switch := false
 var environment_cases := false
 ## Real budget in fog, followed by clear weather to observe resolution recovery.
 var fog_guard_cases := false
@@ -233,6 +236,7 @@ func _ready() -> void:
 
 func spawn(snapshot: Dictionary, keep_fixed := false, start_in_2d := false):
 	var opts := RenderOptions.from_profile(profile)
+	if animal_style_override >= 0: opts.animal_style = clampi(animal_style_override, 0, 3)
 	opts.grove_chunk_cells = 16  # A case may change it afterwards; every world starts with the usual batches.
 	opts.hlod_distance = hlod_distance if hlod_groves else 0.0  # The far-forest cases set their own value after spawning.
 	if landscape_cost_cases or plain_groves: opts.far_thin = 0.0  # Thinning only where a case asks for it.
@@ -351,6 +355,19 @@ func _run_inner() -> Dictionary:
 	if pilot == null:
 		return {}
 	var snapshot: Dictionary = Store.capture(pilot.world) if initial_snapshot.is_empty() else initial_snapshot
+	var style_switch := {}
+	if character_art_animals:
+		_add_character_art_animals(pilot.world)
+		snapshot = Store.capture(pilot.world)
+	if measure_style_switch and animal_style_override >= 0:
+		var other := 3 if animal_style_override == 0 else 0
+		var switch_started := Time.get_ticks_usec()
+		pilot.view.set_animal_style(other)
+		pilot.view.sync()
+		style_switch = {"from": animal_style_override, "to": other,
+			"ms": (Time.get_ticks_usec() - switch_started) / 1000.0}
+		pilot.view.set_animal_style(animal_style_override)
+		pilot.view.sync()
 	var saved_bounds: Rect2 = pilot.view.bounds
 	var railway_bounds: Rect2 = pilot.world._scene_bounds(false)
 	var gameplay_stats := {}
@@ -1948,7 +1965,7 @@ func _run_inner() -> Dictionary:
 		extra_report["switch_diag"] = await _run_switch_diag(snapshot, scenario if scenario_cases else "")
 	if post3d_diag:
 		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
-	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "animal_style": animal_style_override, "animal_crowd": character_art_animals, "style_switch": style_switch, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 	if hitch_gameplay_cases or hitch_world_cases:
 		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios}
 	if steady_from > 0.0: out["steady_from_s"] = steady_from
@@ -3183,6 +3200,25 @@ class BoatChase extends Node:
 		view.camera.near = 0.04
 		view.camera.position = frame * Vector3(-2.8, 1.6, 0.0)
 		view.camera.look_at(frame * Vector3(0.8, 0.15, 0.0), Vector3.UP)
+
+
+## Five animal species on the first station platform, so the character-art A/B
+## measures the same world in O and C. Only the benchmark fixture uses this.
+static func _add_character_art_animals(world) -> Dictionary:
+	var kinds := ["rabbit", "cat", "dog", "turtle", "deer"]
+	var stations: Array = world._stations
+	for i in kinds.size():
+		var item := Experiment.Main.Cargo.new()
+		item.character_kind = kinds[i]
+		if not stations.is_empty():
+			var station = stations[0]
+			station.add_child(item)
+			item.place(station, Vector2(-44 + i * 22, -76), false)
+		else:
+			world._cargo_layer.add_child(item)
+			item.position = Vector2(1248, 864)
+		world._cargo.append(item)
+	return {"character_art_animals": kinds.size()}
 
 
 ## A crowd on the first station platform: extra figures (the same in C and D) so

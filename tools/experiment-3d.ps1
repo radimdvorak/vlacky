@@ -35,6 +35,12 @@ param(
     # A/B display mode, display only: C (reference, every person look 0) or D (production).
     # The removed diagnostic variants are reproducible from revision f460d25.
     [ValidatePattern('^(?i)(C|D|REFERENCE)?$')][string]$CharacterVariant = '',
+    # Character Art IV-B PC A/B: 0 = production O, 3 = final C; -1 keeps production default.
+    [ValidateRange(-1,3)][int]$AnimalStyle = -1,
+    # Add all five animal species to the benchmark platform.
+    [switch]$AnimalCrowd,
+    # Measure one runtime animal-style switch on the pilot world.
+    [switch]$StyleSwitch,
     # Subset of gameplay/people views (map, parking, depot, near, cab, driver, driver_fog, crowd, crowd_2d).
     [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d')][string[]]$PeopleViews = @(),
     # Override measured seconds per view (0 = profile default).
@@ -135,6 +141,9 @@ if ($FixedFactor -gt 0) { $userArguments += ('"--fixed-factor={0}"' -f $FixedFac
 if ($Uncapped) { $userArguments += "--uncapped" }
 if ($ReferencePeople) { $userArguments += "--character-reference" }
 if ($CharacterVariant) { $userArguments += ('"--character-variant={0}"' -f $CharacterVariant) }
+if ($AnimalStyle -ge 0) { $userArguments += ('"--animal-style={0}"' -f $AnimalStyle) }
+if ($AnimalCrowd) { $userArguments += "--animal-crowd" }
+if ($StyleSwitch) { $userArguments += "--style-switch" }
 if ($PeopleViews.Count) { $userArguments += ('"--people-views={0}"' -f ($PeopleViews -join ',')) }
 if ($PerfFixes) { $userArguments += ('"--perf-fixes={0}"' -f $PerfFixes) }
 if ($RenderScale -lt 1.0) { $userArguments += ('"--render-scale={0}"' -f $RenderScale.ToString([Globalization.CultureInfo]::InvariantCulture)) }

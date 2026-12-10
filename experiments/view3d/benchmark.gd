@@ -21,6 +21,10 @@ func run() -> void:
 		var arg: String = arguments[argument_index]
 		if arg == "--fixed-step": fixed_step = true
 		if arg.begins_with("--fixture="): comparison.fixture = arg.trim_prefix("--fixture=")
+		if arg.begins_with("--animal-style="):
+			comparison.animal_style_override = int(arg.trim_prefix("--animal-style="))
+		if arg == "--animal-crowd": comparison.character_art_animals = true
+		if arg == "--style-switch": comparison.measure_style_switch = true
 		if arg.begins_with("--world="):
 			var stored := Store.load_world(arg.trim_prefix("--world="))
 			if stored.status != "loaded":
@@ -213,6 +217,11 @@ func run() -> void:
 		return
 	if fixed_step: comparison.clock = "fixed"
 	root.add_child(comparison)
+	if comparison.animal_style_override < -1 or comparison.animal_style_override > 3:
+		push_error("--animal-style must be 0..3")
+		comparison.free()
+		quit(1)
+		return
 	var report := await comparison.run()
 	if report.is_empty():
 		quit(1)
