@@ -1,0 +1,77 @@
+{
+    "study":  "character-art-iv-b",
+    "date":  "2026-12-10",
+    "device":  "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "renderer":  "Compatibility (OpenGL)",
+    "resolution":  [
+                       1280,
+                       720
+                   ],
+    "fixture":  "stress",
+    "profile":  "gameplay people-only",
+    "view":  "near",
+    "measure_seconds":  8,
+    "order":  "A,B,B,A",
+    "animal_species":  [
+                           "rabbit",
+                           "cat",
+                           "dog",
+                           "turtle",
+                           "deer"
+                       ],
+    "runs":  [
+                 {
+                     "label":  "A1",
+                     "animal_style":  0,
+                     "mode":  "near",
+                     "frames":  837,
+                     "max_ms":  12.838,
+                     "p95_ms":  10.777,
+                     "mean_ms":  9.561,
+                     "video_memory_bytes":  104100441,
+                     "geometry_build_ms":  466.2,
+                     "car_distance_world":  14214,
+                     "train_distance_world":  2700
+                 },
+                 {
+                     "label":  "B1",
+                     "animal_style":  3,
+                     "mode":  "near",
+                     "frames":  849,
+                     "max_ms":  18.13,
+                     "p95_ms":  10.74,
+                     "mean_ms":  9.428,
+                     "video_memory_bytes":  129703197,
+                     "geometry_build_ms":  490.4,
+                     "car_distance_world":  14492,
+                     "train_distance_world":  2697
+                 },
+                 {
+                     "label":  "B2",
+                     "animal_style":  3,
+                     "mode":  "near",
+                     "frames":  797,
+                     "max_ms":  18.949,
+                     "p95_ms":  11.188,
+                     "mean_ms":  10.044,
+                     "video_memory_bytes":  123312621,
+                     "geometry_build_ms":  502.6,
+                     "car_distance_world":  14254,
+                     "train_distance_world":  2690
+                 },
+                 {
+                     "label":  "A2",
+                     "animal_style":  0,
+                     "mode":  "near",
+                     "frames":  810,
+                     "max_ms":  19.209,
+                     "p95_ms":  10.835,
+                     "mean_ms":  9.882,
+                     "video_memory_bytes":  123196065,
+                     "geometry_build_ms":  521.8,
+                     "car_distance_world":  14243,
+                     "train_distance_world":  2689
+                 }
+             ],
+    "note":  "After the preparation prewarm the worst C frame is 18.1/18.9 ms and O 12.8/19.2 ms; the ~32 MB directional shadow atlas is allocated during preparation instead of inside the measured window. Video memory at the end depends on whether that shared atlas is still resident (O also showed 123.2 MB in A2)."
+}

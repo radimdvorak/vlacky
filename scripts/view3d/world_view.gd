@@ -150,6 +150,8 @@ var sun := DirectionalLight3D.new()
 var source: State
 var _geometry_dirty := false
 var camera := Camera3D.new()
+## The first 3D frame allocates the directional shadow atlas; prewarm it once.
+var _shadow_prewarmed := false
 var static_root := Node3D.new()
 var vehicle_root := Node3D.new()
 ## Boats live outside the static build: a sailing toy must never rebuild the world.
@@ -701,6 +703,44 @@ func rebuild(state: State, cold := false) -> void:
 	if incremental_build:
 		for phase_ms in build_phases.values(): worked += phase_ms
 	last_build_ms = worked if incremental_build else (Time.get_ticks_usec() - started) / 1000.0
+
+
+## One tiny animal draw after entering 3D allocates the directional shadow atlas
+## and runs the first shadow pass. Some drivers charge hundreds of ms for that
+## first frame; doing it during the 2D -> 3D transition keeps it out of play.
+func prewarm_visible(force := false) -> void:
+	if (not force and _shadow_prewarmed) or DisplayServer.get_name() == "headless": return
+	if not is_inside_tree() or not camera.is_inside_tree(): return
+	if payloads.is_empty(): return
+	var template: Dictionary = model_lod.mesh("rabbit", Color.WHITE, 0)
+	if template.is_empty() or template.mesh == null: return
+	_shadow_prewarmed = true
+	var probe := MeshInstance3D.new()
+	probe.mesh = template.mesh
+	probe.material_override = template.material
+	probe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	probe.scale = Vector3.ONE * 0.003
+	camera.add_child(probe)
+	probe.position = Vector3(0.0, 0.0, -0.4)
+	# Keep the shadow caster alive until a real payload is in view and has drawn
+	# its own shadow frame; removing it earlier lets the driver free the atlas.
+	for i in 60:
+		await get_tree().process_frame
+		if _has_visible_payload():
+			for j in 30:
+				await get_tree().process_frame
+			break
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	if is_instance_valid(probe): probe.queue_free()
+	await get_tree().process_frame
+
+
+func _has_visible_payload() -> bool:
+	for model in payloads.values():
+		if model == null or not model.visible: continue
+		if camera.is_position_in_frustum(model.global_position): return true
+	return false
 
 
 func _phase(name: String) -> void:

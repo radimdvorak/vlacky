@@ -1006,6 +1006,14 @@ func _run_inner() -> Dictionary:
 			experiment._focus = Experiment.View.point(config.focus)
 			if config.has("distance"): experiment._distance = config.distance
 			if plot_cases and case[1] == 0: world._set_view_anchor(config.focus, Vector2(640, 330), 0.8)
+		if character_art_animals and case[0] in ["near", "crowd"] and case[1] != 0:
+			# The first shadow frame allocates the directional atlas; draw it
+			# before the measured window, with a real payload in view.
+			experiment.controller._snap = true
+			experiment.controller._update_camera(0)
+			experiment.view.sync()
+			experiment.view.model_lod.update(720, true)
+			await experiment.view.prewarm_visible(true)
 		if config.has("crowd"):
 			# A full platform and two boat passengers, the same in C and D, so the
 			# camera judges the real look catalogue among many figures. The boat

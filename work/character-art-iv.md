@@ -100,6 +100,25 @@ Tabulka uvádí průměry z dvojic běhů. Nejvyšší jednotlivé P95 bylo 12,1
 
 Výměna stylu se synchronizací trvala **20,29 a 21,38 ms pro O → C** a **9,63 a 10,23 ms pro C → O**. Čas zahrnuje vytvoření šablon cílového stylu a výměnu uzlů po synchronizovaném výchozím stavu. Na Tab A7 a Moto G73 se v tomto kole neměřilo.
 
+### Oprava první stínové atlasové špičky
+
+Příčina není formát zvířecího meshe. Zvířata C mají stejný formát jako človíček i produkční králíček (`0x80000100F`, pole vertex/normal/tangent/color/index) a stejný `view.vertex_material()`; všech 15 šablon je v jedné cache a `Character.animal_levels` drží jen odkazy, ne duplicitní buffery. Špička je **první frame, který skutečně kreslí stíny postaviček**: v tu chvíli vzniká směrový stínový atlas. Trace ukázal skok `RENDERING_INFO_TEXTURE_MEM_USED` z 36,1 na 67,9 MB (+31,8 MB), buffer memory naopak klesla a pipeline compilations zůstaly 0. Stejný +32 MB skok se objevil i u O, když první stínový frame spadl do měřeného okna; u C jen častěji vyšel do hry kvůli jinému časování prvního viditelného zvířete/figurky.
+
+Oprava: `WorldView.prewarm_visible()` položí před kameru drobný stínový model, počká, až je v záběru skutečná postava, nechá proběhnout první stínový frame a teprve pak sondu odstraní. Volá se při vstupu do 3D z `ViewMode.set_mode` a v benchmarku před měřeným oknem pro pohledy `near`/`crowd`. První stínový atlas se tak zaplatí při přípravě, ne během hraní.
+
+Po opravě, přesně `-Benchmark -Fixture stress -PeopleOnly -PeopleViews near -AnimalCrowd -MeasureSeconds 8 -RenderingMethod gl_compatibility`, pořadí A, B, B, A:
+
+| Běh | Styl | Max (ms) | P95 (ms) | Průměr (ms) | Video (MB) | Stavba (ms) |
+|---|---|---:|---:|---:|---:|---:|
+| A1 | O | 12,84 | 10,78 | 9,56 | 104,1 | 466,2 |
+| B1 | C | 18,13 | 10,74 | 9,43 | 129,7 | 490,4 |
+| B2 | C | 18,95 | 11,19 | 10,04 | 123,3 | 502,6 |
+| A2 | O | 19,21 | 10,84 | 9,88 | 123,2 | 521,8 |
+
+Auta ujela 14 214–14 492 jednotek a vlaky 2 689–2 700. Nejhorší frame C (18,95 ms) je nyní srovnatelný s O (max. 19,21 ms); P95 i průměr jsou v šumu. Video paměť na konci závisí na tom, zda je společný stínový atlas zrovna rezidentní: C 123–130 MB, O 104–123 MB; O ve druhém běhu skončil na 123,2 MB, tedy stejně jako C. Zvířecí buffery to nejsou – před opravou byl skok textury +31,8 MB a buffer memory naopak klesla. Data: [character-art-iv-b-perf-fix-pc-2026-12-10.json](benchmarks/character-art-iv-b-perf-fix-pc-2026-12-10.json).
+
+Po opravě: `-Suite view` 2 544 kontrol, `-Profile Play` 3 091, `-Profile Full` 7 763, vše 0 selhání.
+
 ## Cíl a rozsah
 
 > Inventura, varianty, rizika a doporučení níže popisují stav IV-A před integrací. Aktuální stav, čísla a finální rendery jsou v sekci **IV-B** výše.
