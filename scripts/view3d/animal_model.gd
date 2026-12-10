@@ -416,11 +416,19 @@ func _cat_ears() -> void:
 func _dog_ears() -> void:
 	var segments: int = [10, 7, 4][_lod]
 	var rings: int = [5, 4, 2][_lod]
+	var length: float = (0.145 if _painterly else 0.135) if _detail else 0.13
+	var width: float = (0.08 if _painterly else 0.075) if _detail else 0.07
+	var depth: float = (0.06 if _painterly else 0.055) if _detail else 0.055
+	var centre_y: float = _head_center.y + (0.035 if _painterly else 0.025)
+	var centre_z: float = _head_radius.z * (0.84 if _painterly else 0.82)
+	var centre_x: float = _head_center.x + (0.028 if _painterly else 0.025)
 	for side in [-1.0, 1.0]:
-		var basis := Basis.from_euler(Vector3(side * 0.22, 0.0, 0.12))
-		var at := Vector3(_head_center.x - _head_radius.x * 0.28, _head_center.y - 0.012, side * _head_radius.z * 0.92)
-		_ball(at, Vector3(0.072, _ear_limit + 0.005, 0.10), _ear, segments, rings, basis,
-			_coat_paint() if _detail else Callable())
+		# The ear hangs from the crown down beside the cheek: the top is close to the head,
+		# the bottom leans outward to the muzzle level, and the whole flap sits slightly
+		# forward of the head centre so it reads from the front, not behind the cheek.
+		var basis := Basis.from_euler(Vector3(-side * 0.30, 0.0, 0.02))
+		_ball(Vector3(centre_x, centre_y, side * centre_z), Vector3(depth, length, width), _ear,
+			segments, rings, basis, _coat_paint() if _detail else Callable())
 
 
 func _face() -> void:
@@ -544,18 +552,19 @@ func _tail() -> void:
 
 # --- Painting ---------------------------------------------------------------------------
 
-## Soft warm shading of the coat; a clean patch of the exact coat colour stays in the middle
-## band so the 2D palette always reads in the vertex data. Shadows lean warm, not grey.
+## Soft neutral shading of the coat; a clean patch of the exact coat colour stays in the
+## middle band so the 2D palette always reads in the vertex data. The warmth comes from the
+## palette and the studio fill, so B/C stay the same cream as A.
 func _coat_paint() -> Callable:
 	if not _detail: return Callable()
 	return func(p: Vector3, base: Color) -> Color:
 		if base.is_equal_approx(_coat) and absf(p.y) < 0.16: return base
-		var factor := (0.93 + 0.11 * clampf((p.y + 1.0) * 0.5, 0.0, 1.0)) if _painterly else (0.94 + 0.09 * clampf((p.y + 1.0) * 0.5, 0.0, 1.0))
+		var factor := (0.95 + 0.08 * clampf((p.y + 1.0) * 0.5, 0.0, 1.0)) if _painterly else (0.96 + 0.06 * clampf((p.y + 1.0) * 0.5, 0.0, 1.0))
 		return _warm(base, factor)
 
 
 ## The standing body's paint: cat stripes stay on the back and sides, cat chest and dog
-## chest blend to the lighter muzzle colour, and the coat keeps its warm shadow.
+## chest blend to the lighter muzzle colour, and the coat keeps its neutral shadow.
 func _body_paint() -> Callable:
 	if not _detail: return Callable()
 	return func(p: Vector3, base: Color) -> Color:
@@ -569,7 +578,7 @@ func _body_paint() -> Callable:
 			if colour.is_equal_approx(_coat) and p.x > 0.25 and p.y > -0.2 and p.y < 0.45:
 				colour = colour.lerp(_muzzle, 0.45 if _painterly else 0.35)
 		if colour.is_equal_approx(_coat) and absf(p.y) < 0.16: return colour
-		var factor := (0.93 + 0.11 * clampf((p.y + 1.0) * 0.5, 0.0, 1.0)) if _painterly else (0.94 + 0.09 * clampf((p.y + 1.0) * 0.5, 0.0, 1.0))
+		var factor := (0.95 + 0.08 * clampf((p.y + 1.0) * 0.5, 0.0, 1.0)) if _painterly else (0.96 + 0.06 * clampf((p.y + 1.0) * 0.5, 0.0, 1.0))
 		return _warm(colour, factor)
 
 
@@ -584,13 +593,9 @@ func _ear_paint(base: Color, tip: float) -> Callable:
 
 
 func _warm(colour: Color, factor: float) -> Color:
-	var red_add := 0.05 if _kind == "rabbit" else 0.012
-	var green_add := 0.03 if _kind == "rabbit" else 0.006
-	var blue_mul := 0.82 if _kind == "rabbit" else 0.95
-	if factor >= 1.0:
-		return Color(minf(1.0, colour.r + red_add), minf(1.0, colour.g + green_add), minf(1.0, colour.b * blue_mul), colour.a)
-	var keep := factor
-	return Color(minf(1.0, colour.r * keep + red_add * 0.8), minf(1.0, colour.g * keep * 0.99), minf(1.0, colour.b * keep * blue_mul), colour.a)
+	# Neutral shading: the warm cream comes from the 2D palette and the studio fill, not
+	# from a yellow vertex tint. This keeps B/C the same cream as A.
+	return colour.lightened(factor - 1.0) if factor > 1.0 else colour.darkened(1.0 - factor)
 
 
 # --- Shared builders --------------------------------------------------------------------

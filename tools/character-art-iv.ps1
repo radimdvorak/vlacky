@@ -21,6 +21,7 @@ if (-not $Out) { $Out = Join-Path $root 'raw' }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $godotArgs = @('--path', '.', '--script', 'res://tools/character_art_iv_capture.gd', '--')
 if ($Measure) {
+    $godotArgs = @('--headless') + $godotArgs
     $godotArgs += '--measure'
 } else {
     $godotArgs += "--out=$Out"

@@ -595,7 +595,7 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 	var saved_style: int = view.options.animal_style
 	var saved_lod: bool = view.model_lod_enabled
 	view.model_lod_enabled = true
-	view.options.animal_style = 0
+	view.set_animal_style(0)
 	var options := RenderOptions.gameplay()
 	options.animal_style = 2
 	check.call(options.copy().animal_style == 2 and RenderOptions.gameplay().animal_style == 0,
@@ -618,7 +618,7 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 			"Style 0 keeps %s on the old production payload path" % ["cat", "dog"][i - 1])
 	var budgets := [2500, 500, 100]
 	for style in [1, 2, 3]:
-		view.options.animal_style = style
+		view.set_animal_style(style)
 		for kind in ["rabbit", "cat", "dog"]:
 			var boxes: Array = []
 			for lod in 3:
@@ -640,6 +640,18 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 			check.call(view.model_lod.mesh(kind, Color.RED, 0).mesh == view.model_lod.mesh(kind, Color.BLUE, 0).mesh, "Animal style %d %s ignores the passenger colour in its cache key" % [style, kind])
 			var eye := AnimalModel.eye_positions(kind, style)
 			check.call(eye.x > 0.12 and eye.y > 0.25 and eye.y < 0.45, "Animal style %d %s reports a real eye centre (%.3f, %.3f)" % [style, kind, eye.x, eye.y])
+			var eye_arrays: Array = view.model_lod.mesh(kind, Color("cf825b"), 0).mesh.surface_get_arrays(0)
+			var eye_vertices: PackedVector3Array = eye_arrays[Mesh.ARRAY_VERTEX]
+			var eye_colours: PackedColorArray = eye_arrays[Mesh.ARRAY_COLOR]
+			var eye_sum := Vector3.ZERO
+			var eye_count := 0
+			for i in eye_vertices.size():
+				if eye_vertices[i].z > 0.0 and eye_colours[i].is_equal_approx(Color("4d423b")):
+					eye_sum += eye_vertices[i]
+					eye_count += 1
+			var eye_centre: Vector3 = eye_sum / maxi(1, eye_count)
+			check.call(eye_count > 0 and absf(eye_centre.x - eye.x) <= 0.02 and absf(eye_centre.y - eye.y) <= 0.02 and absf(eye_centre.z - AnimalModel.eye_z()) <= 0.02,
+				"Animal style %d %s eye centre matches the eye disc geometry (%.3f, %.3f, %.3f)" % [style, kind, eye_centre.x, eye_centre.y, eye_centre.z])
 		view.sync()
 		for item in animals:
 			var model: Node3D = view.payloads[item.get_instance_id()]
@@ -648,15 +660,28 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 	# The style switch keeps the anchor and the current LOD instead of dropping to LOD 2.
 	var before: Node3D = view.payloads[animals[0].get_instance_id()]
 	var anchor := before.transform
-	view.options.animal_style = 0
+	view.set_animal_style(0)
 	view.sync()
 	check.call(not view.payloads[animals[1].get_instance_id()].has_meta("character_kind") and view.payloads[animals[2].get_instance_id()].get_child(0).mesh != null,
 		"Leaving the pilot returns the cat and dog to the old payload path")
-	view.options.animal_style = 2
+	view.set_animal_style(2)
 	view.sync()
 	var after: Node3D = view.payloads[animals[0].get_instance_id()]
 	check.call(after.transform == anchor and after.has_meta("character_kind"), "A style switch keeps the passenger anchor")
-	before = after
+	view.model_lod.set_character_lod(after, 1)
+	check.call(after.get_meta("lod_level") == 1, "A known animal LOD is set to level 1")
+	view.set_animal_style(3)
+	view.sync()
+	var lod_kept: Node3D = view.payloads[animals[0].get_instance_id()]
+	check.call(lod_kept.get_meta("lod_level") == 1 and lod_kept.get_child(0).mesh == view.model_lod.mesh("rabbit", Color.WHITE, 1).mesh,
+		"A style switch keeps the current LOD and uses the new style's LOD 1 template")
+	var style_meshes := {}
+	for style in [1, 2, 3]:
+		view.set_animal_style(style)
+		style_meshes[style] = view.model_lod.mesh("rabbit", Color.WHITE, 0).mesh
+	check.call(style_meshes[1] != style_meshes[2] and style_meshes[2] != style_meshes[3] and style_meshes[1] != style_meshes[3],
+		"Each animal style has its own template mesh")
+	before = lod_kept
 	view.model_lod.set_character_lod(before, 0)
 	var kept: Node3D = view.model_lod.character("cat", Color.WHITE)
 	kept.global_position = view.camera.global_position + view.camera.global_basis * Vector3(0, 0, -2)
@@ -668,7 +693,15 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 	view.payloads.erase(987654322)
 	view.payload_root.remove_child(kept)
 	kept.queue_free()
-	view.options.animal_style = saved_style
+	var local := ModelLOD.new()
+	local.configure(view)
+	local.set_animal_style(2)
+	for lod in 3: local.mesh("rabbit", Color.WHITE, lod)
+	var animal_templates := _animal_template_count(local)
+	local.release_world_cache()
+	check.call(animal_templates == 3 and _animal_template_count(local) == 0,
+		"A world reset releases the animal style templates (%d -> %d)" % [animal_templates, _animal_template_count(local)])
+	view.set_animal_style(saved_style)
 	view.model_lod_enabled = saved_lod
 	for item in animals:
 		world._cargo.erase(item)
@@ -939,6 +972,13 @@ static func _person_templates(model_lod) -> int:
 	var count := 0
 	for key in model_lod.templates:
 		if key is Array and key.size() > 0 and key[0] == "person": count += 1
+	return count
+
+
+static func _animal_template_count(model_lod) -> int:
+	var count := 0
+	for key in model_lod.templates:
+		if key is Array and key.size() == 6 and key[0] in ["rabbit", "cat", "dog"] and int(key[5]) != 0: count += 1
 	return count
 
 

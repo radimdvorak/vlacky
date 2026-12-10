@@ -99,16 +99,17 @@ var _acc_trees := [0, 0, 0]
 var _hlod_winter_material: StandardMaterial3D
 var _glass: Dictionary = {}
 
+## The Character Art IV-A experimental animal style, set explicitly by the owning view.
+## Style 0 keeps the production paths; the mesh and head loops never read RenderOptions.
+var animal_style := 0
+
 func _options() -> RenderOptions:
 	var opts = view.get("options") if view != null else null
 	return opts if opts != null else _fallback_options
 
 
-## The Character Art IV-A experimental style of this view: 0 is production, 1..3 A/B/C.
-## Only the rabbit, cat and dog carry it; other kinds always take their existing paths.
-func _animal_style(kind: String) -> int:
-	if kind not in ["rabbit", "cat", "dog"]: return 0
-	return clampi(int(_options().animal_style), 0, 3)
+func set_animal_style(style: int) -> void:
+	animal_style = clampi(style, 0, 3)
 
 
 func configure(renderer) -> void:
@@ -163,8 +164,9 @@ func clear() -> void:
 	mark_dirty()
 
 func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1) -> Dictionary:
-	var animal_style := _animal_style(kind)
-	if kind in ["rabbit", "snowman"] or animal_style != 0: color = Color.WHITE  # One fixed coat (or palette), independent of the person's colour.
+	var style := 0
+	if animal_style != 0 and kind in ["rabbit", "cat", "dog"]: style = animal_style
+	if kind in ["rabbit", "snowman"] or style != 0: color = Color.WHITE  # One fixed coat (or palette), independent of the person's colour.
 	# A person wears the Christmas cap while the view shows Christmas: its own template per look.
 	# `_head` passes the cap state stored on the node so a model never changes its
 	# appearance while the sliced Christmas preparation is still running.
@@ -176,15 +178,15 @@ func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1) -> D
 	# cannot create a duplicate variant; the rendered variant keeps the given colour.
 	var key_color := _person_key_colour(color) if kind == "person" else color
 	var key := [kind, key_color, lod, cap, silhouette_key]
-	if animal_style != 0:
+	if style != 0:
 		# A style is its own template: production style 0 keeps the original key exactly.
-		key.append(animal_style)
+		key.append(style)
 	if kind == "person":
 		# A C/D display mode change drops the templates of the previous mode.
 		_sync_variant()
 	# Only people carry a look; the rabbit and the snowman keep exactly one look.
 	if kind == "person": key.append(person_look)
-	if kind in ["person", "rabbit", "snowman"] or animal_style != 0:
+	if kind in ["person", "rabbit", "snowman"] or style != 0:
 		if kind == "person":
 			if not templates.has(key):
 				var shape_key := [person_look, lod, cap]
@@ -208,7 +210,7 @@ func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1) -> D
 			_touch_variant(key)
 			return cached
 		if not templates.has(key):
-			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, cap, person_look, animal_style)
+			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, cap, person_look, style)
 			view.pack_meshes(model)
 			var part: MeshInstance3D = model.get_child(0)
 			templates[key] = {"mesh": part.mesh, "material": part.material_override}
@@ -419,6 +421,11 @@ func character(kind: String, color: Color, look := 0) -> Node3D:
 	model.set_meta("character_color", color)
 	model.set_meta("character_look", person_look)
 	model.set_meta("character_christmas", cap)
+	# The nominal height is fixed at creation, so the LOD loop never reads the style option.
+	var height := 0.56 if kind == "person" else (0.64 if kind == "snowman" else 0.68)
+	if animal_style != 0 and kind in ["rabbit", "cat", "dog"]:
+		height = 0.62 if kind == "rabbit" else (0.50 if kind == "cat" else 0.47)
+	model.set_meta("character_height", height)
 	model.set_meta("lod_level", 2)
 	_set_mesh(part, kind, color, 2, person_look, 1 if cap else 0)
 	return model
@@ -860,10 +867,9 @@ func _head(logical_height: float, pixel_scale := -1.0) -> void:
 		var kind: String = model.get_meta("character_kind")
 		# A person is really ~0.58 m tall; 0.56 is a deliberately conservative nominal height
 		# (the one the devices were measured with), so the level switches a little earlier.
-		var height := 0.56 if kind == "person" else (0.64 if kind == "snowman" else 0.68)
-		if _animal_style(kind) != 0:
-			# The new toys are lower than the old rabbit (ears included).
-			height = 0.62 if kind == "rabbit" else (0.50 if kind == "cat" else 0.47)
+		# The nominal height is stored on the node at creation (styles included); the loop
+		# only reads it and never touches RenderOptions or the animal style.
+		var height: float = model.get_meta("character_height", 0.56 if kind == "person" else (0.64 if kind == "snowman" else 0.68))
 		var extent: float = height * absf(model.global_basis.get_scale().y)
 		var previous: int = model.get_meta("lod_level")
 		var lod := level(view.camera, logical_height, model.global_transform * Vector3(0, height * 0.5, 0), extent, previous, CHARACTER_NEAR, CHARACTER_MEDIUM, pixel_scale)

@@ -42,6 +42,10 @@ const BoatModels := preload("res://scripts/view3d/boat_models.gd")
 var model_lod := ModelLOD.new()
 var model_lod_enabled := false
 var _models_lod := false
+## The experimental animal style is an explicit view setting, read from RenderOptions once
+## per rebuild and changed through `set_animal_style`; the payload/LOD loops only compare
+## this cached int. Style 0 therefore adds no animal work to the game loop.
+var _animal_style := 0
 const State := preload("res://scripts/world_state.gd")
 const WorldScale := preload("res://scripts/world_scale.gd")
 const Walkways := preload("res://scripts/walkways.gd")
@@ -473,6 +477,7 @@ func rebuild(state: State, cold := false) -> void:
 		_live_payload_poses.clear()
 	_geometry_dirty = false
 	model_lod.configure(self)
+	set_animal_style(int(options.animal_style))
 	model_lod.clear()
 	model_lod.next_update = 0
 	if _models_lod != model_lod_enabled:
@@ -668,7 +673,7 @@ func rebuild(state: State, cold := false) -> void:
 				model_lod.mesh(pose.kind, pose.color, lod)
 				await yield_if_due()
 		await _phase("lod_templates")
-		var animal_style: int = clampi(int(options.animal_style), 0, 3)
+		var animal_style: int = _animal_style
 		for pose in source.read_payloads():
 			var animal: bool = animal_style != 0 and pose.kind in ["cat", "dog"]
 			if pose.kind not in ["person", "rabbit", "snowman"] and not animal: continue
@@ -1686,6 +1691,15 @@ func pose_for(id: int):
 	return pose if pose != null else _live_payload_poses.get(id)
 
 
+## The experimental animal style is an explicit view setting: read once from RenderOptions
+## on rebuild and changed only through this setter. The gameplay style 0 keeps the original
+## per-payload paths and adds no animal template or LOD work to the frame loop.
+func set_animal_style(style: int) -> void:
+	_animal_style = clampi(style, 0, 3)
+	options.animal_style = _animal_style
+	model_lod.set_animal_style(_animal_style)
+
+
 func sync() -> void:
 	if source == null or build_running: return
 	Probe.begin("view.sync")
@@ -2080,12 +2094,16 @@ func _sync_payloads() -> void:
 	# Missing Christmas/plain shapes are built in small slices; a person keeps the
 	# previous mesh until all three LODs of its look are ready.
 	if model_lod_enabled: model_lod.prepare_person_shapes(poses, christmas)
-	var animal_style: int = clampi(int(options.animal_style), 0, 3)
+	var animal_style: int = _animal_style
 	for pose in poses:
 		live[pose.id] = true
 		_live_payload_poses[pose.id] = pose
-		var animal: bool = animal_style != 0 and pose.kind in ["rabbit", "cat", "dog"]
-		var lod_character: bool = pose.kind in ["person", "rabbit", "snowman"] or (animal and pose.kind in ["cat", "dog"])
+		var animal := false
+		var lod_character: bool = pose.kind in ["person", "rabbit", "snowman"]
+		if animal_style != 0:
+			animal = pose.kind in ["rabbit", "cat", "dog"]
+			if animal and pose.kind in ["cat", "dog"]:
+				lod_character = true
 		var look: PayloadLook = _payload_looks.get(pose.id)
 		var lod_on := model_lod_enabled
 		var shape_ready := true

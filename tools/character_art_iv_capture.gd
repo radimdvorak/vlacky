@@ -75,8 +75,8 @@ func _run() -> void:
 		if arg.begins_with("--kinds="): _kind_filter = Array(arg.trim_prefix("--kinds=").split(","))
 		if arg.begins_with("--views="): _view_filter = Array(arg.trim_prefix("--views=").split(","))
 	if "--measure" in OS.get_cmdline_user_args():
-		await _measure()
-		quit()
+		var ok: bool = await _measure()
+		quit(0 if ok else 1)
 		return
 	if _out.is_empty():
 		push_error("Missing --out=<directory>")
@@ -89,9 +89,10 @@ func _run() -> void:
 
 
 ## Merged-mesh triangles, surfaces, material and AABB of every style x kind x LOD, plus the
-## exact eye centre and build time. O is the production path: the LOD rabbit and the old
-## payload cat and dog.
-func _measure() -> void:
+## exact eye centre. O is the production path: the LOD rabbit and the old payload cat and
+## dog. Only the template build itself is timed (not the row audit); an over-budget row or a
+## changed production rabbit returns a non-zero exit code.
+func _measure() -> bool:
 	var view = View.new()
 	view.model_lod_enabled = true
 	root.add_child(view)
@@ -99,45 +100,53 @@ func _measure() -> void:
 	view.model_lod.configure(view)
 	var rows: Array = []
 	var budgets := [2500, 500, 100]
+	var failed := false
 	for style in STYLES:
-		view.options.animal_style = style
+		view.set_animal_style(style)
 		for kind in KINDS:
+			var built: Array = []
 			var started := Time.get_ticks_usec()
-			if style == 0:
-				if kind == "rabbit":
-					for lod in 3:
-						var template: Dictionary = view.model_lod.mesh("rabbit", Color.WHITE, lod)
-						rows.append(_row(style, kind, lod, template.mesh, template.material, view))
-				else:
-					var mesh := _old_payload(view, kind)
-					var row := _row(style, kind, -1, mesh, view.vertex_material(), view)
-					row["note"] = "production payload, no camera LOD"
-					rows.append(row)
-			else:
+			if style != 0 or kind == "rabbit":
 				for lod in 3:
-					var template: Dictionary = view.model_lod.mesh(kind, Color.WHITE, lod)
-					rows.append(_row(style, kind, lod, template.mesh, template.material, view))
+					built.append(view.model_lod.mesh(kind if style != 0 else "rabbit", Color.WHITE, lod))
 			var ms := (Time.get_ticks_usec() - started) / 1000.0
-			print("BUILD style=%d kind=%s ms=%.3f" % [style, kind, ms])
+			if style == 0 and kind != "rabbit":
+				var mesh := _old_payload(view, kind)
+				var row := _row(style, kind, -1, mesh, view.vertex_material(), view)
+				row["note"] = "production payload, no camera LOD"
+				rows.append(row)
+				print("MEASURE production payload kind=%s (not a template build)" % kind)
+			else:
+				for lod in built.size():
+					rows.append(_row(style, kind, lod, built[lod].mesh, built[lod].material, view))
+				print("BUILD style=%d kind=%s ms=%.3f" % [style, kind, ms])
 		view.model_lod.release_world_cache()
 	# Style 0 must still be the exact production rabbit and share one fixed coat.
-	view.options.animal_style = 0
+	view.set_animal_style(0)
 	var plain := []
 	for lod in 3: plain.append(_triangles(view.model_lod.mesh("rabbit", Color.WHITE, lod).mesh))
+	var shared: bool = view.model_lod.mesh("rabbit", Color.RED, 0).mesh == view.model_lod.mesh("rabbit", Color.BLUE, 0).mesh
 	print("PRODUCTION rabbit_triangles=", plain, " expected=[2184, 560, 96]")
-	print("PRODUCTION rabbit_shared=", view.model_lod.mesh("rabbit", Color.RED, 0).mesh == view.model_lod.mesh("rabbit", Color.BLUE, 0).mesh)
+	print("PRODUCTION rabbit_shared=", shared)
+	if plain != [2184, 560, 96] or not shared:
+		failed = true
+		push_error("MEASURE production rabbit changed: %s shared=%s" % [str(plain), str(shared)])
 	for row in rows:
 		if row.style == 0: continue
 		var limit: int = budgets[int(row.lod)]
-		if int(row.triangles) > limit: push_error("MEASURE style %d %s LOD %d is over budget: %d > %d" % [row.style, row.kind, row.lod, row.triangles, limit])
+		if int(row.triangles) > limit:
+			failed = true
+			push_error("MEASURE style %d %s LOD %d is over budget: %d > %d" % [row.style, row.kind, row.lod, row.triangles, limit])
 	_metrics["budgets"] = budgets
 	_metrics["rows"] = rows
 	_metrics["production_rabbit_triangles"] = plain
+	_metrics["production_rabbit_shared"] = shared
 	_metrics["engine"] = Engine.get_version_info().string
 	if DisplayServer.get_name() != "headless": _metrics["renderer"] = str(RenderingServer.get_video_adapter_name())
 	_write_manifest()
 	view.queue_free()
 	await process_frame
+	return not failed
 
 
 func _row(style: int, kind: String, lod: int, mesh: Mesh, material: Material, view) -> Dictionary:
@@ -152,7 +161,7 @@ func _row(style: int, kind: String, lod: int, mesh: Mesh, material: Material, vi
 		"vertices": arrays[Mesh.ARRAY_VERTEX].size(),
 		"min_y": box.position.y, "max_y": box.position.y + box.size.y,
 		"aabb_position": _vec(box.position), "aabb_size": _vec(box.size),
-		"eye": [eye.x, eye.y], "eye_z": 0.036 if style != 0 else 0.0,
+		"eye": [eye.x, eye.y], "eye_z": AnimalModel.eye_z() if style != 0 else (0.065 if kind == "rabbit" else 0.060),
 		"has_coat": _has_colour(colours, _coat(kind)),
 	}
 	print("MEASURE style=%d kind=%s lod=%d tris=%d surfaces=%d material=%s min_y=%.4f max_y=%.4f aabb=(%.4f,%.4f,%.4f) size=(%.4f,%.4f,%.4f) eye=(%.4f,%.4f)" % [
@@ -201,6 +210,7 @@ func _capture() -> void:
 	if _wants("lineup"): await _capture_lineup()
 	if _wants("lods"): await _capture_lods()
 	if _wants("group"): await _capture_group()
+	if _wants("in_game"): await _capture_in_game()
 	if _wants("scenes"): await _capture_scenes()
 	if _wants("seasons"): await _capture_seasons()
 	if _wants("2d"): await _capture_2d()
@@ -304,7 +314,7 @@ func _capture_views() -> void:
 	_world.visible = false
 	_stage_only = true
 	for style in (_style_filter if not _style_filter.is_empty() else STYLES):
-		_view.options.animal_style = style
+		_view.set_animal_style(style)
 		_view.sync()
 		await _settle()
 		_hide_payloads(true)
@@ -331,7 +341,7 @@ func _capture_lineup() -> void:
 	_world.visible = false
 	_stage_only = true
 	for style in STYLES:
-		_view.options.animal_style = style
+		_view.set_animal_style(style)
 		_view.sync()
 		await _settle()
 		_hide_payloads(true)
@@ -381,7 +391,7 @@ func _capture_lods() -> void:
 	_world.visible = false
 	_stage_only = true
 	for style in [1, 2, 3]:
-		_view.options.animal_style = style
+		_view.set_animal_style(style)
 		_view.sync()
 		await _settle()
 		_hide_payloads(true)
@@ -429,7 +439,7 @@ func _capture_group() -> void:
 	_world.visible = true
 	_stage_only = false
 	for style in [2, 3]:
-		_view.options.animal_style = style
+		_view.set_animal_style(style)
 		_view.sync()
 		await _settle()
 		_hide_payloads(false)
@@ -438,10 +448,26 @@ func _capture_group() -> void:
 	_world.visible = false
 
 
+func _capture_in_game() -> void:
+	_world.visible = true
+	_stage_only = false
+	var at := _centre(_walk_ids, 0.22)
+	for style in STYLES:
+		_view.set_animal_style(style)
+		_view.sync()
+		await _settle()
+		_hide_payloads(false)
+		await _shoot("in-game-style%d" % style, at + Vector3(2.1, 1.25, 3.2), at, 50.0)
+	_view.set_animal_style(3)
+	_view.sync()
+	await _settle()
+	_hide_payloads(false)
+
+
 func _capture_scenes() -> void:
 	_world.visible = true
 	_stage_only = false
-	_view.options.animal_style = 3
+	_view.set_animal_style(3)
 	# The 3D scan skips features hidden in the 2D tree: rebuild with the world visible,
 	# so the cottage, the garden and the walkway are really in the scene.
 	await _view.rebuild(_world.world_state)
@@ -464,7 +490,7 @@ func _capture_scenes() -> void:
 func _capture_seasons() -> void:
 	_world.visible = true
 	_stage_only = false
-	_view.options.animal_style = 3
+	_view.set_animal_style(3)
 	var walk := _centre(_walk_ids, 0.2)
 	var eye := walk + Vector3(1.7, 1.0, 2.6)
 	for season in ["spring", "summer", "autumn", "winter"]:
@@ -526,8 +552,14 @@ func _capture_boards() -> void:
 	for style in STYLES:
 		lineup_cells.append({"path": _out.path_join(_tag + "lineup-style%d.png" % style),
 			"label": "%s · človíček C a tři zvířátka" % ["O", "A", "B", "C"][style]})
-	await _board("Človíček C vedle králíčka, kočičky a pejska", "Stejné měřítko, kamera a světlo ve všech variantách.",
+	await _board("Človíček C vedle králíčka, kočičky a pejska", "Stejné měřítko, kamera a teplý studiový fill; herní světlo je v in-game.jpg.",
 		lineup_cells, 2, Vector2(570, 385), Vector2i(1190, 900), "lineup.jpg")
+	var in_game_cells: Array = []
+	for style in STYLES:
+		in_game_cells.append({"path": _out.path_join(_tag + "in-game-style%d.png" % style),
+			"label": "%s · stejná scéna, skutečné herní světlo" % ["O", "A", "B", "C"][style]})
+	await _board("Stejná scéna na chodníku ve skutečném herním světle", "O/A/B/C, stejná kamera a běžný herní nadhled; žádný studiový fill.",
+		in_game_cells, 2, Vector2(570, 385), Vector2i(1190, 900), "in-game.jpg")
 	var season_cells: Array = [
 		{"path": _out.path_join(_tag + "season-spring.png"), "label": "jaro"},
 		{"path": _out.path_join(_tag + "season-summer.png"), "label": "léto"},
