@@ -8,6 +8,7 @@ const BridgeProfile := preload("res://scripts/bridge_profile.gd")
 const RoadSurface := preload("res://scripts/view3d/road_surface.gd")
 const ForestRoad := preload("res://scripts/forest_road.gd")
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
+const PersonOutfits := preload("res://scripts/person_outfits.gd")
 const ChimneySmoke := preload("res://scripts/view3d/chimney_smoke.gd")
 const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 var chimney_smoke := ChimneySmoke.new()
@@ -16,6 +17,9 @@ var _smoke_chimneys: Array = []
 var _smoke_locomotives: Array = []
 ## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
 var christmas := false
+## Roční období z posledního přestavění; spolu s `christmas` určuje oděv postaviček
+## (`person_outfits.gd`), v produkci při vypnutém pilotu jen vánoční čepici.
+var season := "summer"
 var infrastructure := Infrastructure.new()
 const Actors := preload("res://scripts/view3d/actors.gd")
 var actors := Actors.new()
@@ -200,6 +204,7 @@ class PayloadLook extends RefCounted:
 	var wish := ""
 	var lod := false
 	var christmas := false
+	var dress := 0
 	var animal := false
 	var ground_lift := 0.04
 	var car_scale := CAR_PASSENGER_SCALE
@@ -504,6 +509,7 @@ func rebuild(state: State, cold := false) -> void:
 	var geometry := source.read_geometry()
 	var crossings := source.read_crossings()
 	christmas = geometry.christmas
+	season = geometry.season
 	_built_signature = signature(geometry, crossings, options)
 	forest_index = ForestRoad.Index.new(geometry.road_forest)
 	await _phase("read")
@@ -2088,18 +2094,21 @@ func _sync_payloads() -> void:
 	live.clear()
 	_live_payload_poses.clear()
 	var poses: Array[State.PayloadPose] = source.read_payloads()
-	# Missing Christmas/plain shapes are built in small slices; a person keeps the
+	# The clothing state of every person now (season plus Christmas; in production
+	# with the pilot off this is only the plain/Christmas-cap dress as before).
+	var person_dress: int = PersonOutfits.dress_for(season, christmas)
+	# Missing shapes of this dress are built in small slices; a person keeps the
 	# previous mesh until all three LODs of its look are ready.
-	if model_lod_enabled: model_lod.prepare_person_shapes(poses, christmas)
+	if model_lod_enabled: model_lod.prepare_person_shapes(poses, person_dress)
 	for pose in poses:
 		live[pose.id] = true
 		_live_payload_poses[pose.id] = pose
 		var look: PayloadLook = _payload_looks.get(pose.id)
 		var lod_on := model_lod_enabled
 		var shape_ready := true
-		if lod_on and pose.kind == "person" and payloads.has(pose.id) and look != null and look.christmas != christmas:
-			shape_ready = model_lod.person_shapes_ready(pose.look, christmas)
-		if shape_ready and (look == null or look.kind != pose.kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas):
+		if lod_on and pose.kind == "person" and payloads.has(pose.id) and look != null and look.dress != person_dress:
+			shape_ready = model_lod.person_shapes_ready(pose.look, person_dress)
+		if shape_ready and (look == null or look.kind != pose.kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas or (pose.kind == "person" and look.dress != person_dress)):
 			# The style string and its colour text are built only when the look
 			# changes; static cargo and figures skip them on every other frame.
 			var animal: bool = pose.kind in ANIMAL_KINDS
@@ -2107,7 +2116,7 @@ func _sync_payloads() -> void:
 			var style := pose.kind + pose.color.to_html()
 			if pose.kind == "person" and pose.look != 0: style += ":look%d" % pose.look
 			if lod_character: style += ":lod" if lod_on else ":legacy"
-			if christmas and pose.kind == "person": style += ":xmas"
+			if pose.kind == "person" and person_dress != 0: style += ":dress%d" % person_dress
 			if not pose.produce.is_empty(): style += ":" + pose.produce
 			if not pose.wish.is_empty(): style += ":wish" + pose.wish
 			if christmas and pose.kind == "crate": style += ":xmas"
@@ -2152,6 +2161,7 @@ func _sync_payloads() -> void:
 			look.wish = pose.wish
 			look.lod = lod_on
 			look.christmas = christmas
+			look.dress = person_dress if pose.kind == "person" else 0
 			look.animal = animal
 			look.ground_lift = 0.0 if animal else 0.04
 			look.car_scale = CAR_WOODEN_RABBIT_SCALE if animal and pose.kind == "rabbit" else (CAR_WOODEN_ANIMAL_SCALE if animal else CAR_PASSENGER_SCALE)

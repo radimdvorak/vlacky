@@ -9,6 +9,7 @@ const PersonModel := preload("res://scripts/view3d/person_model.gd")
 const CharacterModels := preload("res://scripts/view3d/character_models.gd")
 const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
+const Outfits := preload("res://scripts/person_outfits.gd")
 const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
 const WalkwayCrossings := preload("res://scripts/walkway_crossings.gd")
 
@@ -175,6 +176,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		check.call(view.model_lod.level(camera, 720, Vector3.ZERO, 1.0, row[1], 70.0, 25.0) == row[1], "Character LOD stays stable near its threshold (%.0f px)" % row[0])
 	await _reference_checks(view, world, people, check)
 	await _cache_checks(view, world, check)
+	_seasonal_checks(view, check)
 	_variant_checks(view, world, check)
 	await _still_person_checks(view, world, people, check)
 	_animal_model_checks(view, world, check)
@@ -452,8 +454,8 @@ static func _cache_checks(view, world, check: Callable) -> void:
 	for i in range(1, 6):
 		bounded.mesh("person", Color(0.1 + i * 0.05, 0.2, 0.3), 0, 3)
 	check.call(bounded.person_variant_count() == 4 and bounded.cache_evictions == 2 and bounded.person_shape_count() == 1, "The person variant cache keeps its LRU bound (variants %d, evictions %d, shapes %d, limit %d)" % [bounded.person_variant_count(), bounded.cache_evictions, bounded.person_shape_count(), bounded.person_variant_limit])
-	var oldest_key := ["person", Color.html(oldest_colour.to_html()), 0, false, 0.0, 3]
-	var newest_key := ["person", Color.html(Color(0.1 + 5 * 0.05, 0.2, 0.3).to_html()), 0, false, 0.0, 3]
+	var oldest_key := ["person", Color.html(oldest_colour.to_html()), 0, 0, 0.0, 3]
+	var newest_key := ["person", Color.html(Color(0.1 + 5 * 0.05, 0.2, 0.3).to_html()), 0, 0, 0.0, 3]
 	check.call(not bounded.templates.has(oldest_key) and bounded.templates.has(newest_key),
 		"The LRU order keeps the newest colour and drops the oldest")
 	check.call(oldest_mesh != null and oldest_mesh.get_surface_count() == 1,
@@ -522,6 +524,178 @@ static func _cache_checks(view, world, check: Callable) -> void:
 	view.payload_root.remove_child(capped)
 	capped.queue_free()
 	view.christmas = false
+
+
+## Character Art V pilot: the seasonal outfit table, its dress mapping, bit-identical
+## production while the pilot switch is off, and every pilot look in every state
+## within the triangle budgets (one surface, feet on the ground, exact chest
+## colour, recolour parity with the full build, one cap at Christmas).
+static func _seasonal_checks(view, check: Callable) -> void:
+	var shirt := Color("cf825b")
+	var budgets := [2500, 500, 100]
+	# The pure table: states, the legacy dress mapping and determinism.
+	check.call(Outfits.STATES == ["spring", "summer", "autumn", "winter", "christmas"], "The outfit states are spring, summer, autumn, winter, christmas")
+	check.call(Outfits.PILOT_LOOKS == [0, 1, 6, 7, 8, 10], "The pilot looks are C, kluk, babiÄŤka, turista, ĹľelezniÄŤĂˇĹ™ and holÄŤiÄŤka")
+	check.call(Outfits.state("winter", true) == Outfits.STATE_CHRISTMAS and Outfits.state("summer", true) == Outfits.STATE_SUMMER
+		and Outfits.state("spring", false) == Outfits.STATE_SUMMER and not Outfits.enabled,
+		"With the pilot off, state() is summer except Christmas in winter")
+	var legacy_ok := true
+	for season in ["spring", "summer", "autumn", "winter"]:
+		for christmas_flag in [false, true]:
+			if Outfits.dress_for(season, christmas_flag) != (1 if christmas_flag else 0):
+				legacy_ok = false
+	check.call(legacy_ok, "With the pilot off, dress_for() returns today's cap flag as a number for every season")
+	check.call(Outfits.outfit(0, Outfits.STATE_WINTER) == Outfits.outfit(0, Outfits.STATE_WINTER)
+		and Outfits.outfit(0, Outfits.STATE_SUMMER).is_empty() and Outfits.outfit(2, Outfits.STATE_WINTER).is_empty()
+		and Outfits.outfit(8, Outfits.STATE_CHRISTMAS).headwear == "santa" and Outfits.outfit(8, Outfits.STATE_WINTER).headwear == "keep",
+		"outfit() is deterministic, empty in summer and outside the pilot, and swaps the railway cap at Christmas")
+	var mutable: Dictionary = Outfits.outfit(0, Outfits.STATE_WINTER)
+	mutable["layer"] = "broken"
+	check.call(Outfits.outfit(0, Outfits.STATE_WINTER).layer == "coat", "outfit() returns a copy the caller cannot poison")
+	# Production identity while off: legacy dresses build the same vertices as the
+	# view cache filled by the earlier legacy checks, and 2D legacy wins over dress.
+	var local := ModelLOD.new()
+	local.configure(view)
+	for look in Outfits.PILOT_LOOKS + [2, 17]:
+		for dress in [0, 1]:
+			for lod in 3:
+				var fresh_mesh: Mesh = local.mesh("person", shirt, lod, look, dress).mesh
+				var cached_mesh: Mesh = view.model_lod.mesh("person", shirt, lod, look, dress).mesh
+				check.call(_same_points(fresh_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX], cached_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
+					and fresh_mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR] == cached_mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR],
+					"Disabled pilot look %d dress %d LOD %d is bit-identical to the production mesh" % [look, dress, lod])
+	for look in Outfits.PILOT_LOOKS:
+		for christmas_flag in [false, true]:
+			var legacy_canvas := CanvasCounter.new()
+			CharacterArt.draw_character(legacy_canvas, "person", shirt, christmas_flag, look)
+			var explicit_canvas := CanvasCounter.new()
+			CharacterArt.draw_character(explicit_canvas, "person", shirt, christmas_flag, look, 1 if christmas_flag else 0)
+			check.call(legacy_canvas.signature == explicit_canvas.signature and legacy_canvas.calls == explicit_canvas.calls,
+				"The disabled 2D look %d christmas=%s matches its explicit legacy dress" % [look, str(christmas_flag)])
+	# Enabled: the seasonal dress mapping and shapes.
+	Outfits.enabled = true
+	check.call(Outfits.dress_for("spring", false) == 2 and Outfits.dress_for("autumn", false) == 3
+		and Outfits.dress_for("winter", false) == 4 and Outfits.dress_for("winter", true) == 5
+		and Outfits.dress_for("summer", true) == 0 and Outfits.state("winter", true) == Outfits.STATE_CHRISTMAS,
+		"Enabled, dress_for() maps the seasons and ignores Christmas outside winter")
+	for look in Outfits.PILOT_LOOKS:
+		var summer_mesh: Mesh = view.model_lod.mesh("person", shirt, 0, look, 0).mesh
+		for dress in [0, 2, 3, 4, 5]:
+			var outfit: Dictionary = Outfits.outfit(look, Outfits.dress_state(dress)) if dress >= 2 else {}
+			var knit_on := String(outfit.get("headwear", "keep")) == "knit"
+			for lod in 3:
+				var template: Dictionary = view.model_lod.mesh("person", shirt, lod, look, dress)
+				var mesh: Mesh = template.mesh
+				var arrays: Array = mesh.surface_get_arrays(0)
+				var box: AABB = mesh.get_aabb()
+				var label := "look %d dress %d LOD %d" % [look, dress, lod]
+				check.call(_triangles(mesh) <= budgets[lod], "Seasonal %s stays within %d triangles (%d)" % [label, budgets[lod], _triangles(mesh)])
+				check.call(mesh.get_surface_count() == 1 and template.material == view.vertex_material(), "Seasonal %s is one surface with the shared vertex material" % label)
+				check.call(box.position.y >= -0.001 and box.position.y <= 0.001, "Seasonal %s keeps its feet on y = 0" % label)
+				var chest := _chest_exact(arrays[Mesh.ARRAY_VERTEX], arrays[Mesh.ARRAY_COLOR], shirt, lod)
+				var minimum_chest := 1 if lod > 0 or (bool(outfit.get("trim", false)) and dress == 2) else 2
+				if lod == 2 and String(outfit.get("layer", "")) in ["jacket", "sweater"] and bool(outfit.get("trim", false)):
+					minimum_chest = 1
+				check.call(chest >= minimum_chest, "Seasonal %s keeps the exact clothes colour on the chest (%d)" % [label, chest])
+				if knit_on and lod == 0:
+					check.call(box.size.y <= 0.64, "Seasonal %s knitted cap stays under the Christmas cap height (%.3f)" % [label, box.size.y])
+				elif dress == 5:
+					check.call(box.size.y <= 0.72 and _has_colour(arrays[Mesh.ARRAY_COLOR], Color("c8322b")), "Seasonal %s wears the red Christmas cap" % label)
+				elif dress < 2 or not knit_on:
+					check.call(box.size.y <= 0.586, "Seasonal %s stays within the seat height without a winter cap (%.3f)" % [label, box.size.y])
+				if lod == 0 and bool(outfit.get("scarf", false)):
+					check.call(_has_colour(arrays[Mesh.ARRAY_COLOR], outfit.scarf_color), "Seasonal %s paints its scarf" % label)
+				if lod == 0 and bool(outfit.get("mittens", false)):
+					check.call(_has_colour(arrays[Mesh.ARRAY_COLOR], outfit.mitten_color), "Seasonal %s paints its mittens" % label)
+				if lod == 0 and String(outfit.get("boots", "low")) == "tall":
+					check.call(_has_boot_leg(mesh), "Seasonal %s paints tall boots on the leg" % label)
+				if lod == 0 and dress >= 2 and not (look == 8 and dress == 2):
+					check.call(_different_from(mesh, summer_mesh), "Seasonal %s differs from the summer look" % label)
+			if knit_on:
+				var winter_mesh: Mesh = view.model_lod.mesh("person", shirt, 0, look, dress).mesh
+				check.call(_has_colour_above(winter_mesh, outfit.knit_color, 0.47), "Look %d winter knitted cap paints above the forehead" % look)
+				var christmas_mesh: Mesh = view.model_lod.mesh("person", shirt, 0, look, 5).mesh
+				check.call(not _has_colour_above(christmas_mesh, outfit.knit_color, 0.47), "Look %d Christmas cap replaces the knitted cap (one cap)" % look)
+	# The railway spring outfit is unchanged by design, at every LOD.
+	for lod in 3:
+		check.call(_same_points(view.model_lod.mesh("person", shirt, lod, 8, 2).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX],
+			view.model_lod.mesh("person", shirt, lod, 8, 0).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]),
+			"Railway spring LOD %d keeps the summer uniform geometry" % lod)
+	# Recolour parity of the seasonal states against the full concrete build.
+	var builder := CharacterModels.new()
+	var recolour := ModelLOD.new()
+	recolour.configure(view)
+	for look in Outfits.PILOT_LOOKS:
+		for dress in [2, 3, 4, 5]:
+			for colour in [shirt, Color("648fc0")]:
+				for lod in 3:
+					var fast: Mesh = recolour.mesh("person", colour, lod, look, dress).mesh
+					var model: Node3D = builder.build(view, "person", colour, lod, dress, look)
+					view.pack_meshes(model)
+					var reference: Mesh = (model.get_child(0) as MeshInstance3D).mesh
+					var a: Array = fast.surface_get_arrays(0)
+					var b: Array = reference.surface_get_arrays(0)
+					var worst := 0.0
+					var ca: PackedColorArray = a[Mesh.ARRAY_COLOR]
+					var cb: PackedColorArray = b[Mesh.ARRAY_COLOR]
+					if ca.size() == cb.size():
+						for i in ca.size():
+							worst = maxf(worst, maxf(maxf(absf(ca[i].r - cb[i].r), absf(ca[i].g - cb[i].g)), maxf(absf(ca[i].b - cb[i].b), absf(ca[i].a - cb[i].a))))
+					check.call(_same_points(a[Mesh.ARRAY_VERTEX], b[Mesh.ARRAY_VERTEX]) and a[Mesh.ARRAY_INDEX] == b[Mesh.ARRAY_INDEX]
+						and _points_difference(a[Mesh.ARRAY_NORMAL], b[Mesh.ARRAY_NORMAL]) <= 1.0 / 255.0 + 0.000001 and worst <= 1.0 / 255.0 + 0.000001,
+						"Seasonal look %d dress %d LOD %d recolour matches the full build" % [look, dress, lod])
+					view.payload_root.remove_child(model)
+					model.queue_free()
+	# The 2D seasonal portraits draw, differ from summer (railway spring aside)
+	# and replay identically from the dressed cache.
+	for look in Outfits.PILOT_LOOKS:
+		var summer_canvas := CanvasCounter.new()
+		CharacterArt.draw_character(summer_canvas, "person", shirt, false, look, 0)
+		for dress in [2, 3, 4, 5]:
+			var canvas := CanvasCounter.new()
+			CharacterArt.draw_character(canvas, "person", shirt, false, look, dress)
+			var same := canvas.signature == summer_canvas.signature
+			# Railway spring is unchanged by design; its autumn differs only in the
+			# tall boots, which the portrait crop does not show.
+			var unchanged: bool = look == 8 and dress in [2, 3]
+			check.call(canvas.calls > 0 and (same if unchanged else not same),
+				"The 2D look %d dress %d draws%s" % [look, dress, " unchanged (railway spring/autumn boots)" if unchanged else " differently from summer"])
+	for look in Outfits.PILOT_LOOKS:
+		for cached in [false, true]:
+			CharacterArt.cached_looks = cached
+			var canvas := BatchCanvas.new(null)
+			canvas.draw_set_transform(Vector2(10, 20), 0.3)
+			CharacterArt.draw_character(canvas, "person", shirt, false, look, 4)
+			if cached:
+				var again := BatchCanvas.new(null)
+				again.draw_set_transform(Vector2(10, 20), 0.3)
+				CharacterArt.draw_character(again, "person", shirt, false, look, 4)
+				check.call(again.recorded() == canvas.recorded(), "The cached 2D winter look %d replays its recorded triangles" % look)
+	CharacterArt.cached_looks = true
+	Outfits.enabled = false
+	view.christmas = false
+
+
+static func _different_from(a: Mesh, b: Mesh) -> bool:
+	var aa: Array = a.surface_get_arrays(0)
+	var bb: Array = b.surface_get_arrays(0)
+	return aa[Mesh.ARRAY_VERTEX] != bb[Mesh.ARRAY_VERTEX] or aa[Mesh.ARRAY_COLOR] != bb[Mesh.ARRAY_COLOR]
+
+
+## Tall boots repaint the leg in the boot brown, shaded by the leg's height
+## paint, so the check looks for that brown (not the shoe's sole shade) in the
+## band above the shoe.
+static func _has_boot_leg(mesh: Mesh) -> bool:
+	var arrays: Array = mesh.surface_get_arrays(0)
+	var boot := Color("6b4a33").darkened(0.08)
+	for i in arrays[Mesh.ARRAY_VERTEX].size():
+		var point: Vector3 = arrays[Mesh.ARRAY_VERTEX][i]
+		if point.y < 0.075 or point.y > 0.105:
+			continue
+		var colour: Color = arrays[Mesh.ARRAY_COLOR][i]
+		if maxf(maxf(absf(colour.r - boot.r), absf(colour.g - boot.g)), absf(colour.b - boot.b)) <= 0.05:
+			return true
+	return false
 
 
 ## Character Art III A/B display switch: presentation only, never saved. Only the C

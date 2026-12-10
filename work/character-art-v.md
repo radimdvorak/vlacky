@@ -1,0 +1,143 @@
+# Character Art V-A – pilot sezónního oblečení človíčků
+
+Pilot pro šest vzhledů (`scripts/person_looks.gd`): 0 C, 1 kluk, 10 holčička,
+6 babička, 8 železničář, 7 turista. Člověčci mění podle ročního období jen
+oblečení a doplňky; obličej, pleť, vlasy a identita (culíky, drdol, brýle, batoh,
+železničářská čepice) zůstávají. **Produkční chování hry se nemění**: pilot je
+za vypnutým přepínačem a při vypnutí vznikají bitově stejné meshe jako předtím
+(test `character_lod_checks`). Rendery jsou v temp, ne v repozitáři.
+
+## Koncept po postavách a obdobích
+
+Léto = dnešní vzhled ve všech šesti (prázdný outfit). Zbytek je ručně sladěná
+tabulka v `scripts/person_outfits.gd`, ne náhodné kombinace:
+
+| Vzhled | Jaro | Podzim | Zima |
+|---|---|---|---|
+| 0 C | lehká bunda se světlým lemem | šála (vínová) | kabát se světlým lemem, krémová šála, pletená čepice s bambulí, rukavice, vysoké boty |
+| 1 kluk | svetr | vesta přes svetr | bunda, kulich, rukavice, vysoké boty |
+| 10 holčička | svetřík | kabátek, šála, rukavice | kabátek, pletená čepice s bambulí, rukavice, vysoké boty |
+| 6 babička | vesta přes šaty (zástěra zůstává) | teplejší šála místo vlastní, rukavice | kabát, šála, pletená čepice, rukavice, vysoké boty |
+| 8 železničář | beze změny (záměrně stejné jako léto) | dlouhý rukáv, vysoké boty | uniformní kabát se zlatými knoflíky, námořnická šála, čepici si ponechá |
+| 7 turista | bunda, vysoké boty | svetr, šála, rukavice, batoh dál | bunda, kulich, šála, rukavice, vysoké boty, batoh dál |
+
+Barvy: vrchní vrstva je v barvě oblečení přes `Paint` (recolor dál funguje,
+hrudník zůstává přesná hlavní barva). Doplňky jsou z pevné tlumené palety
+vázané na vzhled (`Looks.ACCENT` + sezónní odstíny).
+
+## Vánoce
+
+Vánoční režim je pátý stav odvozený ze zimního outfitu: vánoční čepice
+**nahrazuje** pletenou čepici i běžnou čepici/klobouk/železničářskou čepici
+(nikdy dvě čepice; drdol sjíždí na zátylek, culíky zůstávají pod čepicí).
+Kabát, šála a rukavice ze zimy zůstávají.
+
+Železničář nabídka k rozhodnutí uživatele (render `railway-winter.png` vs
+`railway-christmas-santa.png`):
+
+- Varianta A (nyní v tabulce, dress 5): vánoční čepice místo železničářské,
+  jednotná se všemi.
+- Varianta B: železničářskou čepici si ponechá i o Vánocích (to je zimní
+  outfit, dress 4, na snímku vlevo). Identita je pak silnější, ale chybí
+  vánoční signál. Pokud uživatel zvolí B, stačí změnit `headwear` vánočního
+  stavu vzhledu 8 v tabulce.
+
+## Architektura
+
+- Nový čistý modul `scripts/person_outfits.gd` (RefCounted, statické funkce,
+  bez RNG): `STATES`, `state(season, christmas)`, `dress_for(season, christmas)`,
+  `dress_state(dress)`, `outfit(look, state) -> Dictionary`,
+  `static var enabled := false`. Vánoce platí jen v zimě (řídí je
+  `WorldState.christmas_active()`, který zimu implikuje). Při `enabled == false`
+  je `state()` vždy léto (vánoční stav zůstává dotazovatelný) a `dress_for()`
+  vrací dnešní bool čepice jako číslo.
+- Stav `dress` nahrazuje bool čepice v klíči tvaru i varianty a v maskách
+  připravenosti (`model_lod.gd`, `_ready_masks` indexované dressem, rostou
+  líně). Mapování drží dnešek: 0 = léto bez čepice, 1 = dnešní vánoční čepice,
+  2 jaro, 3 podzim, 4 zima, 5 Vánoce v sezónním outfitu. Starší volající
+  předávající bool (0/1) fungují beze změny (testy, capture III).
+- Sestavení (`person_model.gd`): sezónní vrstva **nahrazuje profil trupu**
+  (svetr/bunda/kabát mají vlastní lathe profily, detaily zakryté vrstvy se
+  nekreslí), vesta je otevřená skořápka přes základ. Rukávy, rukavice a vysoké
+  boty se dělají přebarvením pásů existující geometrie (0 trojúhelníků navíc).
+  Šála: LOD 0 prstenec + cíp, LOD 1 přebarvený límec, LOD 2 jeden pás.
+  Pletená čepice: kupole s lemem (+ bambule v LOD 0), v LOD 2 přebarvený vršek
+  hlavy. Vše se skládá do jednoho sloučeného meshe s vertex colors a jedním
+  neprůhledným materiálem; žádné nové textury ani průhlednost.
+- LOD 2 jen nahrazuje: delší kabát = posunutý barevný předěl trupu, pletená
+  čepice = barva vlasového vršku, šála = jeden vložený prstenec. Aby se vešel
+  rozpočet, ubírá sezónní LOD 2 na detailech: bambule u looku 0, hledí u
+  železničáře a lem čepice u turisty se šálou chybí, drdol babičky u Vánoc
+  chybí a holčička u Vánoc nemá šálový pás (culíky + čepice drží siluetu).
+  Legacní dress 1 zůstává beze změny (včetně bambule u vzhledu 0).
+- 2D (`character_art.gd`): volitelný parametr `dress` se stejnou sémantikou;
+  -1 odvozuje dress z bool `christmas` (dnešní volající pixelově stejní).
+  Klíč cache O2 je `[look, dress, barva8]`, limit 128 zachován. Kresba:
+  kabát/svetr/bunda/vesta, šála, pletená čepice, rukavice, vysoké boty u šatů.
+- Plumbing je minimální: `world_view` drží `season` z geometrie a `dress`
+  v `PayloadLook`, takže capture vyrenderuje skutečnou herní scénu v ročním
+  období. Žádné ukládané pole nepřibylo, dynamické přepínání sezóny za běhu
+  a zbylých 12 vzhledů se nedělá (V-B po schválení).
+
+## Trojúhelníky (LOD0/LOD1/LOD2, měřeno capture nástrojem)
+
+Rozpočty 2500 / 500 / 100. Všech 90 kombinací je v rozpočtu; nejtěsnější jsou
+vzhled 0 Vánoce LOD 1 (498), vzhled 6 jaro LOD 1 (497) a vzhled 10 Vánoce
+LOD 0 (2494). Čas stavby jednoho tvaru na PC: nejvýš 8,2 ms (turista, LOD 0),
+velikost tvaru řádově 50–130 KB podle LOD.
+
+| Vzhled | Jaro | Léto | Podzim | Zima | Vánoce |
+|---|---|---|---|---|---|
+| 0 C | 2028/418/72 | 2224/410/72 | 2294/410/84 | 2216/468/84 | 2278/498/99 |
+| 1 kluk | 1970/422/92 | 2122/434/92 | 2290/494/92 | 2014/444/72 | 2088/458/87 |
+| 6 babička | 2458/497/80 | 2290/437/80 | 2276/437/92 | 2354/469/92 | 2428/483/99 |
+| 7 turista | 2058/452/92 | 2170/444/92 | 2128/452/96 | 2132/454/84 | 2206/468/99 |
+| 8 železničář | 2218/414/92 | 2218/414/92 | 2258/434/92 | 2264/442/96 | 2290/458/99 |
+| 10 holčička | 2208/402/84 | 2280/414/84 | 2230/402/96 | 2432/464/96 | 2494/478/99 |
+
+Výšky: bez zimní čepice ≤ 0,580 m (sedadla), pletená čepice s bambulí nejvýš
+0,632 m, vánoční čepice jako dnes 0,710 m. Chodidla na zemi ve všech stavech.
+
+## Cache a paměť (návrh pro V-B)
+
+Dnes produkce drží nejvýš 18 vzhledů × 3 LOD × 2 dress = 108 tvarů a varianty
+jsou ohraničené LRU (540). Pilotní stavy přidávají na vzhled nejvýš 4 další
+dress × 3 LOD. **Nestavět předem 18×5×3.** Doporučení pro V-B: držet tvary jen
+aktuálního a předchozího dress stavu (přepnutí období pak má okamžitě souseda
+připraveného), chybějící předpřipravovat po dávkách 2,5 ms jako dnešní Vánoce
+(`prepare_person_shapes`), a starší dress tvary uvolňovat při přechodu o víc
+než jeden stav. Odhad paměti: jeden LOD 0 tvar ~100 KB, takže 6 pilotních
+vzhledů × 2 dress × 3 LOD ≈ 1–2 MB; celý katalog jedním stavem ≈ 108 tvarů
+řádově 5 MB. Varianty (barvy) zůstávají vázané stávajícím LRU limitem.
+
+## Rizika a neověřeno
+
+- Vizuální kvalita je věcí posouzení uživatele; agent doporučuje hlavně
+  zkontrolovat kabáty (světlý lem dole), vesty a babiččinu zimní čepici.
+- Měření jen na PC (RTX 4060, Godot 4.7.2 console); tablet/tablet A7 nezměřen.
+  Stavba tvaru je ve stejném řádu jako dnešní (max ~8 ms), ale střídání období
+  v produkci ještě není (V-B musí přípravu rozložit do snímků jako Vánoce).
+- Skupinové a nadhlední snímky běží na LOD 1 (podle kamery); LOD 2 je ověřen
+  měřením geometrie a testy, ne samostatným renderem.
+- 2D: podzimní boty železničáře nejsou v ořezu portrétu vidět (jinak stejné
+  jako léto) – test to připouští vědomě.
+- Skutečná scéna: capture staví vlastní malý svět (nádraží + vlak); osvětlení
+  a sezóna jsou herní, ale ne plný uživatelský svět.
+
+## Rendery (temp, ne repozitář)
+
+Složka: `%TEMP%\vlacky-character-art-v-renders2\` (95 PNG), měření
+`%TEMP%\vlacky-character-art-v-measure3\measure.json`. Nástroj:
+`tools/character_art_v_capture.gd` + `tools/character-art-v.ps1`
+(`-Measure` pro geometrii, jinak windowed rendery).
+
+Klíčové soubory:
+
+- `board-front.png`, `board-tq.png` – 6 vzhledů × 5 stavů, zepředu a ze tří
+  čtvrtin (LOD 0, jednotná tabule); jednotlivé buňky `board-<stav>-look<len>-*.png`.
+- `board-details.png` – zimní a podzimní detaily hlavy a trupu.
+- `railway-winter.png`, `railway-christmas-santa.png` – srovnání železničáře.
+- `group-summer.png`, `group-winter.png`, `group-christmas.png` – skupina šesti
+  ve skutečné sezónní scéně; `overhead-autumn.png`, `overhead-winter.png` –
+  herní nadhled s LOD podle kamery.
+- `board-2d.png` – 2D tabule 6 × 5 stavů zvětšeně i v herním měřítku.
