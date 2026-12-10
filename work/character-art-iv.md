@@ -78,11 +78,12 @@ Limity: Galaxy Tab A7 P95 celého snímku ≤ 40 ms, Moto G73 ≤ 33,3 ms. `perf
 - Setter zneplatní vzhled jen pěti zvířecích druhů. LOD používá nominální výšku z uzlu a u zvířat vybírá přímo z jeho tří hotových šablon. Běžná synchronizace hotových objektů nepotřebuje kontrolu stylu.
 - Cache drží šablony aktuálního dřevěného stylu a uvolní je při změně stylu nebo světa. Šablona přebírá hotový mesh a materiál z `AnimalModel.build()`.
 - DTO předává výšku povrchu lávky, prken, mola nebo nástupiště přímo. Test staví skutečnou infrastrukturu a porovnává výšku nohou modelu a kotvy kamery u králíka, člověka a Sněhošlápka.
-- V loďce zvířata C používají měřítko sedadla 0,62 a stojí na povrchu lavice, takže je vidět i nízká želva. Králík v autě má o něco menší měřítko kvůli uším pod střechou. Test porovnává transformované AABB dvou králíků v loďce, autě, autobusu a dvojici vagonů ve všech třech úrovních LOD a kontroluje vůli pod střechou i výšku na lavici.
+- V loďce zvířata C používají měřítko sedadla 0,62 a stojí na povrchu lavice, takže je vidět i nízká želva. Králík v autě má měřítko 0,78 kvůli uším pod střechou, delší druhy 0,70, aby se dvojice vešly. Test porovnává transformované AABB dvojice stejného druhu pro všech pět zvířat v loďce, autě, autobusu a dvojici vagonů ve všech třech úrovních LOD a kontroluje vůli pod střechou i výšku na lavici.
 - Kamera C přenáší souřadnice očí v měřítku modelu a respektuje náklon sedadla. Test porovnává kameru s očima kočky v pohybujícím se autě a autobusu s náklonem, sleduje králíka ve vlaku a ověřuje skrytí modelu. Styl O používá původní svislou výšku kamery bez posunu vpřed a kotvu 0,04 m na volné zemi.
 - Benchmark synchronizuje výchozí styl a před spuštěním časovače ověří všech pět zvířat na nástupišti. Kontroluje i modely po výměně. Report zapisuje skutečně použitý styl i při výchozím nastavení.
+- Test sedadel opakuje dvojici stejného druhu pro všech pět zvířat; delší druhy mají v úzké kabině auta měřítko 0,70, vagon, autobus a loď zůstávají beze změny. Test hlídá i jednotkové měřítko transformace vozidel.
 
-Cílené ověření oprav prošlo s 2 544 kontrolami v sadě `view` a 3 091 kontrolami v profilu `Play`.
+Cílené ověření oprav prošlo s 2 648 kontrolami v sadě `view` a 3 091 kontrolami v profilu `Play`.
 
 ### Opakované PC A/B po review
 
@@ -96,28 +97,28 @@ Cílené ověření oprav prošlo s 2 544 kontrolami v sadě `view` a 3 091 kont
 | řidič | 10,17 | 11,26 | 10,07 | 11,13 |
 | dav na nástupišti | 10,29 | 12,08 | 10,01 | 11,57 |
 
-Tabulka uvádí průměry z dvojic běhů. Nejvyšší jednotlivé P95 bylo 12,18 ms u O a 11,82 ms u C, pod limitem PC 33,3 ms. V blízkém nadhledu druhého běhu C trval jeden snímek 522,46 ms, z toho 514,82 ms ve vykreslovací fázi. Příčina špičky zůstává otevřená.
+Tabulka uvádí průměry z dvojic běhů. Nejvyšší jednotlivé P95 bylo 12,18 ms u O a 11,82 ms u C, pod limitem PC 33,3 ms. V blízkém nadhledu druhého běhu C trval jeden snímek 522,46 ms, z toho 514,82 ms ve vykreslovací fázi. Příčina špičky je vysvětlená v následující podsekci.
 
 Výměna stylu se synchronizací trvala **20,29 a 21,38 ms pro O → C** a **9,63 a 10,23 ms pro C → O**. Čas zahrnuje vytvoření šablon cílového stylu a výměnu uzlů po synchronizovaném výchozím stavu. Na Tab A7 a Moto G73 se v tomto kole neměřilo.
 
-### Oprava první stínové atlasové špičky
+### Měření první stínové atlasové špičky (jen benchmark)
 
 Příčina není formát zvířecího meshe. Zvířata C mají stejný formát jako človíček i produkční králíček (`0x80000100F`, pole vertex/normal/tangent/color/index) a stejný `view.vertex_material()`; všech 15 šablon je v jedné cache a `Character.animal_levels` drží jen odkazy, ne duplicitní buffery. Špička je **první frame, který skutečně kreslí stíny postaviček**: v tu chvíli vzniká směrový stínový atlas. Trace ukázal skok `RENDERING_INFO_TEXTURE_MEM_USED` z 36,1 na 67,9 MB (+31,8 MB), buffer memory naopak klesla a pipeline compilations zůstaly 0. Stejný +32 MB skok se objevil i u O, když první stínový frame spadl do měřeného okna; u C jen častěji vyšel do hry kvůli jinému časování prvního viditelného zvířete/figurky.
 
-Oprava: `WorldView.prewarm_visible()` položí před kameru drobný stínový model, počká, až je v záběru skutečná postava, nechá proběhnout první stínový frame a teprve pak sondu odstraní. Volá se při vstupu do 3D z `ViewMode.set_mode` a v benchmarku před měřeným oknem pro pohledy `near`/`crowd`. První stínový atlas se tak zaplatí při přípravě, ne během hraní.
+Měření: první stínový frame zahřívá jen benchmark přes `experiments/view3d/animal_prewarm.gd` (sonda se `SHADOW_CASTING_SETTING_SHADOWS_ONLY`, jen při `sun.shadow_enabled`), před měřeným oknem pro `near`/`crowd`. Produkce se nemění: první stínový frame je starší chyba i ve stylu O a na A7/G73 se musí řešit zvlášť s ohledem na stínové masky a opakované zapnutí stínu. Samostatný bod je v [PLAN.md](../PLAN.md).
 
-Po opravě, přesně `-Benchmark -Fixture stress -PeopleOnly -PeopleViews near -AnimalCrowd -MeasureSeconds 8 -RenderingMethod gl_compatibility`, pořadí A, B, B, A:
+Po zahřátí v benchmarku, přesně `-Benchmark -Fixture stress -PeopleOnly -PeopleViews near -AnimalCrowd -MeasureSeconds 8 -RenderingMethod gl_compatibility`, pořadí A, B, B, A:
 
 | Běh | Styl | Max (ms) | P95 (ms) | Průměr (ms) | Video (MB) | Stavba (ms) |
 |---|---|---:|---:|---:|---:|---:|
-| A1 | O | 12,84 | 10,78 | 9,56 | 104,1 | 466,2 |
-| B1 | C | 18,13 | 10,74 | 9,43 | 129,7 | 490,4 |
-| B2 | C | 18,95 | 11,19 | 10,04 | 123,3 | 502,6 |
-| A2 | O | 19,21 | 10,84 | 9,88 | 123,2 | 521,8 |
+| A1 | O | 11,47 | 9,68 | 8,69 | 104,1 | 441,2 |
+| B1 | C | 18,17 | 11,16 | 9,47 | 106,3 | 491,1 |
+| B2 | C | 11,75 | 9,93 | 8,90 | 104,2 | 511,9 |
+| A2 | O | 16,84 | 10,40 | 9,39 | 106,2 | 469,9 |
 
-Auta ujela 14 214–14 492 jednotek a vlaky 2 689–2 700. Nejhorší frame C (18,95 ms) je nyní srovnatelný s O (max. 19,21 ms); P95 i průměr jsou v šumu. Video paměť na konci závisí na tom, zda je společný stínový atlas zrovna rezidentní: C 123–130 MB, O 104–123 MB; O ve druhém běhu skončil na 123,2 MB, tedy stejně jako C. Zvířecí buffery to nejsou – před opravou byl skok textury +31,8 MB a buffer memory naopak klesla. Data: [character-art-iv-b-perf-fix-pc-2026-12-10.json](benchmarks/character-art-iv-b-perf-fix-pc-2026-12-10.json).
+Auta ujela 14 216–14 460 jednotek a vlaky 2 694–2 707. Nejhorší frame C (18,17 ms) je srovnatelný s O (16,84 ms); P95 C 11,16/9,93 ms proti O 9,68/10,40 ms a průměr 8,90–9,47 ms proti 8,69–9,39 ms. Video paměť po zahřátí v benchmarku skončila u obou stylů na 104–106 MB; před opravou bylo C 505–522 ms a 136–142 MB. Zvířecí buffery to nejsou – před opravou byl skok textury +31,8 MB a buffer memory naopak klesla. Data: [character-art-iv-b-perf-fix-pc-2026-12-10.json](benchmarks/character-art-iv-b-perf-fix-pc-2026-12-10.json).
 
-Po opravě: `-Suite view` 2 544 kontrol, `-Profile Play` 3 091, `-Profile Full` 7 763, vše 0 selhání.
+Po opravě: `-Suite view` 2 648 kontrol, `-Profile Play` 3 091, `-Profile Full` 7 867, vše 0 selhání.
 
 ## Cíl a rozsah
 

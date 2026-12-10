@@ -352,7 +352,6 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 	apply_shadows()
 	frame_guard.restart(Time.get_ticks_msec())
 	_update_camera(0)
-	if shown: view.prewarm_visible()
 	_refresh_cab_picker()
 	changed.emit(mode, subject_id)
 

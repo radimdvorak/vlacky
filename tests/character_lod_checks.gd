@@ -774,51 +774,67 @@ static func _animal_seating_checks(tree: SceneTree, check: Callable) -> void:
 		world.queue_free()
 		return
 	var boat = world._boats[0]
-	var pairs := {}
-	for vehicle in world._cars + [world._trains[0], boat]:
-		var rabbits: Array = []
-		for i in 2:
-			var rider := Main.Cargo.new()
-			rider.character_kind = "rabbit"
-			world._cargo_layer.add_child(rider)
-			world._cargo.append(rider)
-			if vehicle == boat:
-				rider.place(boat, Main.Boat.SEAT_LOCALS[i], false)
-				boat.seat_item(rider, i)
-			else:
-				var seat = vehicle.cars[i + 1] if vehicle is Main.Train else vehicle.seats[i]
-				if is_instance_valid(seat.load_item):
-					world._cargo.erase(seat.load_item)
-					seat.load_item.free()
-				rider.place(seat, Vector2.ZERO, false)
-				seat.load_item = rider
-			rabbits.append(rider)
-		pairs[vehicle] = rabbits
+	var vehicles: Array = world._cars + [world._trains[0], boat]
 	var view := View.new()
 	view.model_lod_enabled = true
 	world.add_child(view)
 	await view.rebuild(world.world_state)
-	for vehicle in pairs:
-		var kind: String = "wagon" if vehicle is Main.Train else ("boat" if vehicle == boat else vehicle.kind)
-		var basis_model: Node3D = view._boats[boat.get_instance_id()].get_meta("pivot") if vehicle == boat else view.models[(vehicle.cars[1] if vehicle is Main.Train else vehicle).get_instance_id()]
-		var to_vehicle: Transform3D = basis_model.global_transform.affine_inverse()
-		var rabbits: Array = pairs[vehicle]
-		for lod in 3:
-			var boxes: Array[AABB] = []
-			for rabbit in rabbits:
-				var model: Node3D = view.payloads[rabbit.get_instance_id()]
-				view.model_lod.set_character_lod(model, lod)
-				var part: MeshInstance3D = model.get_child(0)
-				boxes.append((to_vehicle * part.global_transform) * part.get_aabb())
-			check.call(not boxes[0].intersects(boxes[1]),
-				"Two occupied %s seats clear each other's transformed rabbit AABBs at LOD %d" % [kind, lod])
-			if kind in ["car", "bus"]:
-				var roof := 0.317 if kind == "car" else 0.9
-				check.call(boxes[0].end.y < roof and boxes[1].end.y < roof,
-					"Both rabbits fit below the %s roof at LOD %d" % [kind, lod])
-			if kind == "boat":
-				check.call(absf(boxes[0].position.y - 0.18) < 0.001 and absf(boxes[1].position.y - 0.18) < 0.001,
-					"Both scaled rabbits stand on the boat bench at LOD %d" % lod)
+	for kind in View.ANIMAL_KINDS:
+		var pairs := {}
+		for vehicle in vehicles:
+			var riders: Array = []
+			for i in 2:
+				var rider := Main.Cargo.new()
+				rider.character_kind = kind
+				world._cargo_layer.add_child(rider)
+				world._cargo.append(rider)
+				if vehicle == boat:
+					rider.place(boat, Main.Boat.SEAT_LOCALS[i], false)
+					boat.seat_item(rider, i)
+				else:
+					var seat = vehicle.cars[i + 1] if vehicle is Main.Train else vehicle.seats[i]
+					if is_instance_valid(seat.load_item):
+						world._cargo.erase(seat.load_item)
+						seat.load_item.free()
+					rider.place(seat, Vector2.ZERO, false)
+					seat.load_item = rider
+				riders.append(rider)
+			pairs[vehicle] = riders
+		view.sync()
+		for vehicle in pairs:
+			var vehicle_kind: String = "wagon" if vehicle is Main.Train else ("boat" if vehicle == boat else vehicle.kind)
+			var basis_model: Node3D = view._boats[boat.get_instance_id()].get_meta("pivot") if vehicle == boat else view.models[(vehicle.cars[1] if vehicle is Main.Train else vehicle).get_instance_id()]
+			var to_vehicle: Transform3D = basis_model.global_transform.affine_inverse()
+			var riders: Array = pairs[vehicle]
+			check.call(basis_model.basis.get_scale().is_equal_approx(Vector3.ONE),
+				"The %s transform does not scale its passengers" % vehicle_kind)
+			for lod in 3:
+				var boxes: Array[AABB] = []
+				for rider in riders:
+					var model: Node3D = view.payloads[rider.get_instance_id()]
+					view.model_lod.set_character_lod(model, lod)
+					var part: MeshInstance3D = model.get_child(0)
+					boxes.append((to_vehicle * part.global_transform) * part.get_aabb())
+				check.call(not boxes[0].intersects(boxes[1]),
+					"Two occupied %s seats clear each other's transformed %s AABBs at LOD %d" % [vehicle_kind, kind, lod])
+				if vehicle_kind in ["car", "bus"]:
+					var roof := 0.317 if vehicle_kind == "car" else 0.9
+					check.call(boxes[0].end.y < roof and boxes[1].end.y < roof,
+						"Both %s fit below the %s roof at LOD %d" % [kind, vehicle_kind, lod])
+				if vehicle_kind == "boat":
+					check.call(absf(boxes[0].position.y - 0.18) < 0.001 and absf(boxes[1].position.y - 0.18) < 0.001,
+						"Both scaled %s stand on the boat bench at LOD %d" % [kind, lod])
+		for vehicle in pairs:
+			for i in 2:
+				var rider = pairs[vehicle][i]
+				if vehicle == boat:
+					boat.unseat(rider)
+				else:
+					var seat = vehicle.cars[i + 1] if vehicle is Main.Train else vehicle.seats[i]
+					if seat.load_item == rider: seat.load_item = null
+				world._cargo.erase(rider)
+				rider.queue_free()
+		view.sync()
 	_animal_support_checks(view, world, pier, check)
 	world.queue_free()
 
