@@ -4,7 +4,12 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-- Zvířátka ve 3D vypadají jako ručně malované hračky. Stojí na zemi i na prknech, v loďce se vejdou vedle sebe a za jízdy vidíš z jejich očí.
+## [0.34.0] – 2026-12-10
+
+Zvířátka ve 3D vypadají jako ručně malované dřevěné hračky a pohled z jejich očí je přirozenější.
+
+- Králíček, kočička, pejsek, želva a srnka mají ve 3D nový vzhled ručně malovaných dřevěných hraček. Stojí přímo na zemi, lávce i molu a ve vozidlech se vejdou vedle sebe.
+- Pohled z očí zvířátka je v jeho přirozené výšce: želva se dívá nízko při zemi, srnka výš, i za jízdy.
 
 ## [0.33.0] – 2026-12-10
 
