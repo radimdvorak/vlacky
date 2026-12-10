@@ -165,7 +165,7 @@ func clear() -> void:
 
 func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1) -> Dictionary:
 	var style := 0
-	if animal_style != 0 and kind in ["rabbit", "cat", "dog"]: style = animal_style
+	if animal_style != 0 and kind in ["rabbit", "cat", "dog", "turtle", "deer"]: style = animal_style
 	if kind in ["rabbit", "snowman"] or style != 0: color = Color.WHITE  # One fixed coat (or palette), independent of the person's colour.
 	# A person wears the Christmas cap while the view shows Christmas: its own template per look.
 	# `_head` passes the cap state stored on the node so a model never changes its
@@ -298,11 +298,11 @@ func release_world_cache() -> void:
 	_drop_animal_templates()
 
 
-## The experimental animal templates are keyed by kind + style (27 fixed meshes at most);
+## The experimental animal templates are keyed by kind + style (45 fixed meshes at most);
 ## production style 0 keeps the rabbit template exactly as before.
 func _drop_animal_templates() -> void:
 	for key in templates.keys():
-		if key is Array and key.size() == 6 and key[0] in ["rabbit", "cat", "dog"] and int(key[5]) != 0:
+		if key is Array and key.size() == 6 and key[0] in ["rabbit", "cat", "dog", "turtle", "deer"] and int(key[5]) != 0:
 			templates.erase(key)
 
 
@@ -423,8 +423,8 @@ func character(kind: String, color: Color, look := 0) -> Node3D:
 	model.set_meta("character_christmas", cap)
 	# The nominal height is fixed at creation, so the LOD loop never reads the style option.
 	var height := 0.56 if kind == "person" else (0.64 if kind == "snowman" else 0.68)
-	if animal_style != 0 and kind in ["rabbit", "cat", "dog"]:
-		height = 0.62 if kind == "rabbit" else (0.50 if kind == "cat" else 0.47)
+	if animal_style != 0 and kind in ["rabbit", "cat", "dog", "turtle", "deer"]:
+		height = {"rabbit": 0.62, "cat": 0.50, "dog": 0.47, "turtle": 0.20, "deer": 0.54}.get(kind, 0.68)
 	model.set_meta("character_height", height)
 	model.set_meta("lod_level", 2)
 	_set_mesh(part, kind, color, 2, person_look, 1 if cap else 0)

@@ -598,13 +598,18 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 	view.set_animal_style(0)
 	var options := RenderOptions.gameplay()
 	options.animal_style = 2
-	check.call(options.copy().animal_style == 2 and RenderOptions.gameplay().animal_style == 0,
-		"RenderOptions keeps the animal pilot style isolated and defaults to production 0")
+	check.call(options.copy().animal_style == 2 and RenderOptions.gameplay().animal_style == 3
+		and RenderOptions.diagnostic(RenderOptions.PROFILE_LEGACY_TABLET).animal_style == 0,
+		"RenderOptions defaults to the final C style and keeps diagnostic profiles on 0")
 	var plain := []
 	for lod in 3: plain.append(_triangles(view.model_lod.mesh("rabbit", Color.WHITE, lod).mesh))
 	check.call(plain == [2184, 560, 96], "Style 0 keeps the exact production rabbit triangles (%s)" % str(plain))
+	check.call(View._ground_offset("rabbit", "") == 0.0 and View._ground_offset("turtle", "") == 0.0
+		and View._ground_offset("person", "") == 0.04 and View._ground_offset("snowman", "") == 0.04
+		and View._ground_offset("person", "station") == 0.14,
+		"Animals stand on the ground plane while people and the snowman keep the historical lift")
 	var animals: Array = []
-	for kind in ["rabbit", "cat", "dog"]:
+	for kind in ["rabbit", "cat", "dog", "turtle", "deer"]:
 		var item := Main.Cargo.new()
 		item.character_kind = kind
 		world._cargo_layer.add_child(item)
@@ -612,14 +617,14 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 		world._cargo.append(item)
 		animals.append(item)
 	view.sync()
-	for i in [1, 2]:
+	for i in [1, 2, 3, 4]:
 		var old: Node3D = view.payloads[animals[i].get_instance_id()]
 		check.call(not old.has_meta("character_kind") and old.get_child_count() == 1 and old.get_child(0).mesh != null,
-			"Style 0 keeps %s on the old production payload path" % ["cat", "dog"][i - 1])
+			"Style 0 keeps %s on the old production payload path" % animals[i].character_kind)
 	var budgets := [2500, 500, 100]
 	for style in [1, 2, 3]:
 		view.set_animal_style(style)
-		for kind in ["rabbit", "cat", "dog"]:
+		for kind in ["rabbit", "cat", "dog", "turtle", "deer"]:
 			var boxes: Array = []
 			for lod in 3:
 				var template: Dictionary = view.model_lod.mesh(kind, Color("cf825b"), lod)
@@ -631,7 +636,7 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 				check.call(mesh.get_surface_count() == 1 and template.material == view.vertex_material(), "Animal style %d %s LOD %d is one surface with the shared vertex material" % [style, kind, lod])
 				check.call(box.position.y >= -0.001 and box.position.y <= 0.001, "Animal style %d %s LOD %d keeps its feet on y = 0" % [style, kind, lod])
 				check.call(_has_colour(arrays[Mesh.ARRAY_COLOR], _animal_coat(kind)), "Animal style %d %s LOD %d carries the 2D coat colour" % [style, kind, lod])
-			check.call(boxes[0].size.y > 0.0 and boxes[0].size.y <= 0.65, "Animal style %d %s stays under the production rabbit height (%.3f m)" % [style, kind, boxes[0].size.y])
+			check.call(boxes[0].size.y > 0.0 and boxes[0].size.y <= 0.69, "Animal style %d %s stays close to the production rabbit height (%.3f m)" % [style, kind, boxes[0].size.y])
 			for lod in [1, 2]:
 				check.call(absf(boxes[lod].size.y - boxes[0].size.y) <= 0.03, "Animal style %d %s LOD %d keeps the LOD 0 height" % [style, kind, lod])
 				check.call(absf(boxes[lod].size.x - boxes[0].size.x) <= 0.09 and absf(boxes[lod].size.z - boxes[0].size.z) <= 0.06, "Animal style %d %s LOD %d keeps the LOD 0 outline" % [style, kind, lod])
@@ -639,7 +644,7 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 			check.call(tiers[0] > tiers[1] and tiers[1] > tiers[2], "Animal style %d %s has successively cheaper LODs (%s)" % [style, kind, str(tiers)])
 			check.call(view.model_lod.mesh(kind, Color.RED, 0).mesh == view.model_lod.mesh(kind, Color.BLUE, 0).mesh, "Animal style %d %s ignores the passenger colour in its cache key" % [style, kind])
 			var eye := AnimalModel.eye_positions(kind, style)
-			check.call(eye.x > 0.12 and eye.y > 0.25 and eye.y < 0.45, "Animal style %d %s reports a real eye centre (%.3f, %.3f)" % [style, kind, eye.x, eye.y])
+			check.call(eye.x > 0.12 and eye.y > 0.10 and eye.y < 0.50, "Animal style %d %s reports a real eye centre (%.3f, %.3f)" % [style, kind, eye.x, eye.y])
 			var eye_arrays: Array = view.model_lod.mesh(kind, Color("cf825b"), 0).mesh.surface_get_arrays(0)
 			var eye_vertices: PackedVector3Array = eye_arrays[Mesh.ARRAY_VERTEX]
 			var eye_colours: PackedColorArray = eye_arrays[Mesh.ARRAY_COLOR]
@@ -657,13 +662,22 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 			var model: Node3D = view.payloads[item.get_instance_id()]
 			check.call(model.has_meta("character_kind") and model.get_child_count() == 1 and int(model.get_meta("lod_level", -1)) >= 0,
 				"Animal style %d puts %s on the LOD character path" % [style, item.character_kind])
+			check.call(absf(model.position.y) < 0.001,
+				"Animal style %d %s stands on the ground without the old 4 cm gap (%.4f)" % [style, item.character_kind, model.position.y])
+			view.set_cab_subject(item.get_instance_id())
+			for lod in 3:
+				view.model_lod.set_character_lod(model, lod)
+				check.call(model.find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2),
+					"Animal style %d %s stays hidden from its own eye at LOD %d" % [style, item.character_kind, lod])
+			view.set_cab_subject(0)
 	# The style switch keeps the anchor and the current LOD instead of dropping to LOD 2.
 	var before: Node3D = view.payloads[animals[0].get_instance_id()]
 	var anchor := before.transform
 	view.set_animal_style(0)
 	view.sync()
-	check.call(not view.payloads[animals[1].get_instance_id()].has_meta("character_kind") and view.payloads[animals[2].get_instance_id()].get_child(0).mesh != null,
-		"Leaving the pilot returns the cat and dog to the old payload path")
+	check.call(animals.slice(1).all(func(item): return not view.payloads[item.get_instance_id()].has_meta("character_kind"))
+		and view.payloads[animals[0].get_instance_id()].has_meta("character_kind"),
+		"Leaving the pilot returns cat, dog, turtle and deer to the old payload path")
 	view.set_animal_style(2)
 	view.sync()
 	var after: Node3D = view.payloads[animals[0].get_instance_id()]
@@ -675,6 +689,11 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 	var lod_kept: Node3D = view.payloads[animals[0].get_instance_id()]
 	check.call(lod_kept.get_meta("lod_level") == 1 and lod_kept.get_child(0).mesh == view.model_lod.mesh("rabbit", Color.WHITE, 1).mesh,
 		"A style switch keeps the current LOD and uses the new style's LOD 1 template")
+	var rabbit_width: float = view.model_lod.mesh("rabbit", Color.WHITE, 0).mesh.get_aabb().size.z
+	check.call(rabbit_width >= 0.37 and rabbit_width <= 0.41,
+		"The sitting C rabbit stays about 0.39 m wide for the vehicle seats (%.3f m)" % rabbit_width)
+	check.call(rabbit_width * 0.65 <= 0.27 and rabbit_width * 0.42 * 0.85 <= 0.15 and rabbit_width * 0.62 <= 0.25,
+		"The rabbit's seated width fits the bus, car and boat seat scales")
 	var style_meshes := {}
 	for style in [1, 2, 3]:
 		view.set_animal_style(style)
@@ -696,11 +715,12 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 	var local := ModelLOD.new()
 	local.configure(view)
 	local.set_animal_style(2)
-	for lod in 3: local.mesh("rabbit", Color.WHITE, lod)
+	for kind in ["rabbit", "turtle", "deer"]:
+		for lod in 3: local.mesh(kind, Color.WHITE, lod)
 	var animal_templates := _animal_template_count(local)
 	local.release_world_cache()
-	check.call(animal_templates == 3 and _animal_template_count(local) == 0,
-		"A world reset releases the animal style templates (%d -> %d)" % [animal_templates, _animal_template_count(local)])
+	check.call(animal_templates == 9 and _animal_template_count(local) == 0,
+		"A world reset releases the animal style templates, turtle and deer included (%d -> %d)" % [animal_templates, _animal_template_count(local)])
 	view.set_animal_style(saved_style)
 	view.model_lod_enabled = saved_lod
 	for item in animals:
@@ -710,7 +730,8 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 
 
 static func _animal_coat(kind: String) -> Color:
-	return {"rabbit": Color("eee0c5"), "cat": Color("c89462"), "dog": Color("d4b184")}[kind]
+	return {"rabbit": Color("eee0c5"), "cat": Color("c89462"), "dog": Color("d4b184"),
+		"turtle": Color("9cbf75"), "deer": Color("ba8b61")}[kind]
 
 
 static func shirt_for_tests() -> Color:
@@ -978,7 +999,7 @@ static func _person_templates(model_lod) -> int:
 static func _animal_template_count(model_lod) -> int:
 	var count := 0
 	for key in model_lod.templates:
-		if key is Array and key.size() == 6 and key[0] in ["rabbit", "cat", "dog"] and int(key[5]) != 0: count += 1
+		if key is Array and key.size() == 6 and key[0] in ["rabbit", "cat", "dog", "turtle", "deer"] and int(key[5]) != 0: count += 1
 	return count
 
 

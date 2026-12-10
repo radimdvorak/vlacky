@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Zvířátka ve 3D mají nový jednotný vzhled ručně malovaných hraček: králíček, kočička, pejsek, želva a srneček. Stojí na zemi a pohled z jejich očí sedí na skutečných očích.
+
 ## [0.33.0] – 2026-12-10
 
 Plynulejší 3D hra, hlavně ve světech s hřišti, kde si hrají postavičky, a s plujícími loďkami.

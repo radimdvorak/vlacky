@@ -1,13 +1,14 @@
 extends SceneTree
-## Character Art IV-A: geometry measurement and real renderer captures of the three wooden
-## toy animals (rabbit, cat, dog) in production O and the experimental styles A/B/C.
+## Character Art IV-A: geometry measurement and real renderer captures of the wooden toy
+## animals (rabbit, cat, dog, turtle, deer) in production O and the experimental styles A/B/C.
 ##
 ## Measure without rendering:
 ##   godot --headless --path . --script res://tools/character_art_iv_capture.gd -- --measure
 ## Capture (needs a real renderer and a window):
 ##   godot --path . --script res://tools/character_art_iv_capture.gd -- --out=%TEMP%\vlacky-character-art-iv\raw
 ## Raw PNGs go to `--out` (temp only); the composed JPG boards and scene shots go to
-## `--repo=work/character-art-iv`. `--only=views,lods,group,scenes,2d` limits the run.
+## `--repo=work/character-art-iv`. `--only=views,lods,group,scenes,2d,final` limits the run.
+## `final` writes the seven IV-B review sheets: contact, lineup, game, vehicles, eyes, lod, 2d.
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
@@ -15,8 +16,8 @@ const State := preload("res://scripts/world_state.gd")
 const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
 const CharacterArt := preload("res://scripts/character_art.gd")
 const VIEW_SIZE := Vector2i(960, 720)
-const KINDS := ["rabbit", "cat", "dog"]
-const KIND_NAMES := {"rabbit": "králíček", "cat": "kočička", "dog": "pejsek"}
+const KINDS := ["rabbit", "cat", "dog", "turtle", "deer"]
+const KIND_NAMES := {"rabbit": "králíček", "cat": "kočička", "dog": "pejsek", "turtle": "želva", "deer": "srneček"}
 const STYLES := [0, 1, 2, 3]
 const STYLE_NAMES := {
 	0: "O – produkce (králík s LOD, kočka a pes stará cesta)",
@@ -30,6 +31,7 @@ const VIEW_NAMES := {
 }
 const BOARD_SCRIPT := preload("res://tools/character_art_iv_board.gd")
 const BOARD_2D := preload("res://tools/character_art_iv_2d.gd")
+const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 
 var _out := ""
 var _repo := "res://work/character-art-iv"
@@ -179,7 +181,7 @@ func _eye_for(style: int, kind: String) -> Vector2:
 
 
 func _coat(kind: String) -> Color:
-	return {"rabbit": Color("eee0c5"), "cat": Color("c89462"), "dog": Color("d4b184")}[kind]
+	return {"rabbit": Color("eee0c5"), "cat": Color("c89462"), "dog": Color("d4b184"), "turtle": Color("9cbf75"), "deer": Color("ba8b61")}[kind]
 
 
 func _old_payload(view, kind: String) -> Mesh:
@@ -215,7 +217,8 @@ func _capture() -> void:
 	if _wants("seasons"): await _capture_seasons()
 	if _wants("2d"): await _capture_2d()
 	if _wants("boards"): await _capture_boards()
-	_metrics["captures"] = _captures
+	if _wants("final"): await _capture_final()
+	_metrics["captures"] = _captures.filter(func(path): return String(path).begins_with("res://"))
 	_write_manifest()
 	print("CAPTURE done: ", _captures.size(), " raw images in ", _out)
 	_view.queue_free()
@@ -586,6 +589,192 @@ func _board(title: String, subtitle: String, cells: Array, columns: int, cell: V
 	await process_frame
 
 
+## Character Art IV-B review sheets: the final C style in five species, the person lineup,
+## two real game scenes, seated animals, the five eye cameras, the LOD ladder and the 2D
+## reference. Every board is a JPG in `work/character-art-iv`; raw PNGs stay in temp.
+func _capture_final() -> void:
+	_world.visible = false
+	_stage_only = true
+	_view.set_animal_style(3)
+	_view.sync()
+	await _settle()
+	_hide_payloads(true)
+	var views := ["front", "side", "three-quarter", "back"]
+	for kind in KINDS:
+		_stage_animal(kind, 3)
+		for view in views:
+			await _shoot_view(kind, 3, view)
+	_stage_clear()
+	await process_frame
+	var contact_cells: Array = []
+	for kind in KINDS:
+		for view in views:
+			contact_cells.append({"path": _out.path_join(_tag + "style3-%s-%s.png" % [kind, view]),
+				"label": "%s · %s" % [KIND_NAMES[kind], VIEW_NAMES[view]]})
+	await _board("Finální varianta C – pět druhů", "Společná kamera, měřítko a studiový fill; léto.",
+		contact_cells, 4, Vector2(300, 235), Vector2i(1240, 1330), "final-contact.jpg")
+
+	_stage_clear()
+	await process_frame
+	_stage_person(Vector3(0.0, 0.09, -0.62)).rotation.y = -0.18
+	var lineup_spots := [-0.46, -0.28, -0.10, 0.10, 0.32]
+	var lineup_x := [-0.10, 0.0, 0.0, -0.05, 0.20]
+	for i in KINDS.size():
+		_stage_piece(KINDS[i], 3, Vector3(lineup_x[i], 0.09, lineup_spots[i])).rotation.y = [0.2, 0.12, 0.3, -0.1, 0.0][i]
+	await _shoot_stage("final-lineup", Vector3(1.92, 0.86, 0.08), Vector3(0.0, 0.30, 0.0), 38.0)
+	_save_repo_current("final-lineup.jpg")
+	_stage_clear()
+	await process_frame
+
+	var lod_cells: Array = []
+	for kind in KINDS:
+		for lod in 3:
+			_stage_clear()
+			await process_frame
+			var template: Dictionary = _view.model_lod.mesh(kind, Color.WHITE, lod)
+			var node := MeshInstance3D.new()
+			node.mesh = template.mesh
+			node.material_override = template.material
+			node.position = Vector3(0.0, 0.09, 0.0)
+			node.set_meta("lod_model", true)
+			_stage.add_child(node)
+			await _shoot_stage("final-lod-%s-%d" % [kind, lod], Vector3(1.05, 0.52, 0.58), Vector3(0.0, 0.30, 0.0), 38.0)
+			lod_cells.append({"path": _out.path_join(_tag + "final-lod-%s-%d.png" % [kind, lod]),
+				"label": "%s · LOD %d" % [KIND_NAMES[kind], lod]})
+	_stage_clear()
+	await process_frame
+	await _board("LOD 0 / 1 / 2 finální varianty C", "Stejná poloha, měřítko a kontakt se zemí; pět druhů.",
+		lod_cells, 3, Vector2(380, 300), Vector2i(1180, 1620), "final-lod.jpg")
+
+	# The five eye cameras from the real ground figures, with their own model hidden.
+	_world.visible = true
+	_stage_only = false
+	_hide_payloads(false)
+	var eye_items: Array = []
+	for i in KINDS.size():
+		var item := Main.Cargo.new()
+		item.character_kind = KINDS[i]
+		_world._cargo_layer.add_child(item)
+		_world._cargo.append(item)
+		item.position = Vector2(300, 520 + i * 115)
+		eye_items.append(item)
+	_view.sync()
+	await _settle()
+	var eye_cells: Array = []
+	for item in eye_items:
+		var id: int = item.get_instance_id()
+		var kind: String = item.character_kind
+		var pose = _view.pose_for(id)
+		var frame: Transform3D = _view.figure_frame(pose)
+		var facing: Vector3 = frame.basis.x
+		facing.y = 0.0
+		facing = facing.normalized()
+		var eye: Vector3 = frame.origin + Vector3.UP * ViewMode.FIGURE_EYE_HEIGHT[kind] + facing * ViewMode.FIGURE_EYE_FORWARD[kind]
+		_view.set_cab_subject(id)
+		await _place_camera(eye, eye + facing, 55.0)
+		await _settle()
+		await _save_png("final-eye-%s" % kind)
+		eye_cells.append({"path": _out.path_join(_tag + "final-eye-%s.png" % kind),
+			"label": "%s · výška %.2f m" % [KIND_NAMES[kind], ViewMode.FIGURE_EYE_HEIGHT[kind]]})
+	_view.set_cab_subject(0)
+	for item in eye_items:
+		_world._cargo.erase(item)
+		item.queue_free()
+	_view.sync()
+	await _settle()
+	await _board("Pohled z očí pěti druhů", "Vlastní model je skrytý; kamera sedí na malovaných očích varianty C.",
+		eye_cells, 3, Vector2(380, 300), Vector2i(1180, 700), "final-eyes.jpg")
+
+	# The same shared vehicle meshes with animals at the real seat heights.
+	_world.visible = false
+	_stage_only = true
+	_hide_payloads(true)
+	var vehicle_specs := [
+		{"kind": "wagon", "animal": "rabbit", "seat": 0.63, "scale": 1.0, "color": Color("c9755f"), "label": "králíček ve vagonu",
+			"eye": Vector3(1.9, 1.5, 1.6), "aim": Vector3(0.0, 0.5, 0.0), "turn": -0.5, "fov": 42.0},
+		{"kind": "bus", "animal": "cat", "seat": 0.38, "scale": 0.65, "color": Color("e0b04c"), "label": "kočička v autobuse",
+			"eye": Vector3(1.25, 1.05, 1.65), "aim": Vector3(0.0, 0.35, 0.0), "turn": -0.35, "fov": 42.0},
+		{"kind": "wagon", "animal": "dog", "seat": 0.63, "scale": 1.0, "color": Color("6f97c9"), "label": "pejsek ve vagonu",
+			"eye": Vector3(1.9, 1.5, 1.6), "aim": Vector3(0.0, 0.5, 0.0), "turn": -0.5, "fov": 42.0},
+	]
+	var vehicle_cells: Array = []
+	for i in vehicle_specs.size():
+		var spec: Dictionary = vehicle_specs[i]
+		_stage_clear()
+		await process_frame
+		var vehicle: Node3D = _view.model_lod.vehicle(spec.kind, spec.color)
+		_view.vehicle_root.remove_child(vehicle)
+		_stage.add_child(vehicle)
+		vehicle.position = Vector3(0.0, 0.09, 0.0)
+		vehicle.rotation.y = spec.turn
+		vehicle.set_meta("look_model", true)
+		if vehicle.has_meta("glass"): vehicle.get_meta("glass").visible = bool(spec.get("glass", true))
+		var template: Dictionary = _view.model_lod.mesh(spec.animal, Color.WHITE, 0)
+		var animal := MeshInstance3D.new()
+		animal.mesh = template.mesh
+		animal.material_override = template.material
+		animal.position = vehicle.position + Vector3(0.0, spec.seat, 0.0)
+		animal.scale = Vector3.ONE * float(spec.scale)
+		animal.set_meta("look_model", true)
+		_stage.add_child(animal)
+		await _shoot_stage("final-vehicle-%d" % i, spec.eye, spec.aim, spec.fov)
+		vehicle_cells.append({"path": _out.path_join(_tag + "final-vehicle-%d.png" % i), "label": spec.label})
+	_stage_clear()
+	await process_frame
+	await _board("Zvířátka na skutečných sedadlech", "Vagon a autobus; výšky sedadel a měřítko beze změny.",
+		vehicle_cells, 3, Vector2(390, 310), Vector2i(1240, 420), "final-vehicles.jpg")
+
+	# Real game light: summer in the garden, winter by the cottage.
+	_world.visible = true
+	_stage_only = false
+	_world._set_season("summer")
+	await _view.rebuild(_world.world_state)
+	_view.sync()
+	await _settle()
+	_hide_payloads(false)
+	var garden := _centre(_garden_ids, 0.2)
+	await _shoot("final-game-summer", _view.point(Vector2(990, 800)) + Vector3(0, 1.25, 0),
+		_view.point(_garden.position) + Vector3(0, 0.50, 0), 50.0)
+	_world._set_season("winter")
+	await _view.rebuild(_world.world_state)
+	_view.sync()
+	await _settle()
+	_hide_payloads(false)
+	var house_at: Vector3 = _view.point(_cottage.position)
+	await _shoot("final-game-winter", _view.point(Vector2(660, 520)) + Vector3(0, 1.2, 0),
+		house_at + Vector3(0, 0.55, 0), 50.0)
+	_world._set_season("summer")
+	await _view.rebuild(_world.world_state)
+	_view.sync()
+	await _settle()
+	_hide_payloads(false)
+	var game_cells: Array = [
+		{"path": _out.path_join(_tag + "final-game-summer.png"), "label": "léto · zahrada"},
+		{"path": _out.path_join(_tag + "final-game-winter.png"), "label": "zima · u domku"},
+	]
+	await _board("Finální varianta C ve hře", "Skutečné herní světlo, bez studiového fillu.",
+		game_cells, 2, Vector2(570, 385), Vector2i(1190, 520), "final-game.jpg")
+
+	var viewport := SubViewport.new()
+	viewport.size = BOARD_2D.SIZE
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(viewport)
+	viewport.add_child(BOARD_2D.new())
+	await _frames(4)
+	var image := viewport.get_texture().get_image()
+	_save_jpg(image, _repo.path_join(_tag + "final-2d.jpg"))
+	_save_jpg(image, _repo.path_join(_tag + "2d-portraits.jpg"))
+	_captures.append(_repo.path_join(_tag + "final-2d.jpg"))
+	viewport.queue_free()
+	await process_frame
+
+
+func _save_repo_current(file: String) -> void:
+	var path := _repo.path_join(_tag + file)
+	_save_jpg(_viewport.get_texture().get_image(), path)
+	_captures.append(path)
+
+
 func _stage_clear() -> void:
 	for child in _stage.get_children():
 		if child.has_meta("look_model") or child.has_meta("lod_model"): child.queue_free()
@@ -695,7 +884,7 @@ func _write_manifest() -> void:
 			var parsed = JSON.parse_string(file.get_as_text())
 			if parsed is Dictionary: existing = parsed
 	for key in _metrics: existing[key] = _metrics[key]
-	existing["study"] = "character-art-iv-a"
+	existing["study"] = "character-art-iv-b"
 	existing["date"] = "2026-12-10"
 	existing["engine"] = Engine.get_version_info().string
 	if DisplayServer.get_name() != "headless":

@@ -1,10 +1,42 @@
-# Character Art IV-A – výtvarný pilot zvířátek ve 3D
+# Character Art IV – pilot a finální varianta C
 
 Datum: 2026-12-10
 Větev: `experiment/character-art-iv-animals` (výchozí revize `88e0806`, release 0.33.0)
-Stav: **IV-A hotová, čeká na výtvarné schválení.** Jde o neprodukční pilot: výchozí styl 0 je beze změny a styly A/B/C se zapínají jen instančně v experimentu. IV-B (všech pět druhů, kamera, benchmark) začne až po schválení. Do `main` se nesloučí bez pokynu uživatele.
+Stav: **IV-A hotová; IV-B fáze 1 implementovaná a čeká na review vedoucího.** Produkční výchozí styl je finální C pro všech pět druhů; styl 0 zůstává přesná produkce O. Do `main` se nesloučí bez pokynu uživatele.
+
+## IV-B – finální varianta C (2026-12-10)
+
+- **Produkce:** `RenderOptions.DEFAULT_ANIMAL_STYLE = 3`; všech pět druhů (králíček, kočička, pejsek, želva, srneček) jde přes `ModelLOD.character()` a společnou cache šablon. Jedna sloučená plocha, jeden sdílený neprůhledný `view.vertex_material()`, instance sdílejí mesh i materiál. Diagnostické profily zůstávají na stylu 0.
+- **Styl 0 = O:** králíček přesně 2 184 / 560 / 96 trojúhelníků, kočka, pes, želva a srneček starou `actors.payload` cestou. A/B se dál nerozšiřují; jsou jen pro srovnání.
+- **Trojúhelníky C (LOD 0 / 1 / 2):**
+
+| Druh | LOD 0 | LOD 1 | LOD 2 | AABB LOD 0 (d × v × š) |
+|---|---:|---:|---:|---|
+| králíček | 2 106 | 414 | 80 | 0,354 × 0,628 × 0,393 |
+| kočička | 2 294 | 430 | 100 | 0,519 × 0,523 × 0,208 |
+| pejsek | 2 190 | 442 | 100 | 0,505 × 0,390 × 0,284 |
+| želva | 1 114 | 366 | 84 | 0,526 × 0,190 × 0,296 |
+| srneček | 1 978 | 452 | 100 | 0,522 × 0,530 × 0,263 |
+
+  Rozpočty 2 500 / 500 / 100 prošly; LOD 1 je nejvýš 452. LOD 2 drží uši, ocasy, krunýř a siluetu, obličej nemá.
+- **Zem:** zvířata stojí na `y = 0` (místo staré mezery 0,04 m); človíček a sněhošlápek si historických 0,04 m nechávají, nástupiště 0,14 m. Klidový kontakt, králíčkův skok i sezení ve vozidle zůstávají: vagon 0,63, bus 0,38, auto 0,105, loď 0,62 × měřítko. Sedící králíček je široký 0,393 m; po měřítku sedadla 0,255 m v busu, 0,140 m v autě a 0,244 m na lodi.
+- **Kamera z očí:** výška a dopředný posun vycházejí z malovaných očí C. Vlastní model je skrytý vrstvou i po přepnutí LOD; třetí pohled beze změny.
+
+| Druh | Výška kamery | Dopředu | Oko C (x, y) |
+|---|---:|---:|---|
+| králíček | 0,38 | 0,22 | 0,214, 0,358 |
+| kočička | 0,36 | 0,24 | 0,228, 0,338 |
+| pejsek | 0,315 | 0,27 | 0,259, 0,293 |
+| želva | 0,15 | 0,28 | 0,269, 0,128 |
+| srneček | 0,43 | 0,28 | 0,278, 0,408 |
+
+- **Vzhled:** králíčkovy uši jsou v C kulatější v bočním profilu, tváře ztlumené na polovinu mezi B a C; kočka má světlý čumáček, proužky a oblouk ocasu vychýlený do strany, aby byl vidět i zezadu; pes zůstává baculatý se svěšenýma ušima a čitelnějším nosem. Želva má nízký olivový krunýř s tmavým okrajem a šupinami, které jsou čitelné i v LOD 1. Srneček má menší hlavu, štíhlý krk šikmo vpřed, protáhlý světlý čumáček, velké špičaté oušky se světlým vnitřkem, kýty, tmavá kopýtka, kratší nohy, krémové skvrny a světlý ocásek; bez parohů.
+- **Rendery:** [final-contact.jpg](character-art-iv/final-contact.jpg), [final-lineup.jpg](character-art-iv/final-lineup.jpg), [final-game.jpg](character-art-iv/final-game.jpg), [final-vehicles.jpg](character-art-iv/final-vehicles.jpg), [final-eyes.jpg](character-art-iv/final-eyes.jpg), [final-lod.jpg](character-art-iv/final-lod.jpg), [final-2d.jpg](character-art-iv/final-2d.jpg). Všechny 3D desky mají `view.model_lod_enabled = true`. `final-game` je skutečné herní světlo (léto – zahrada, zima – u domku); `final-vehicles` ukazuje králíčka a pejska v otevřených vagonech a kočičku v autobuse, protože zavřená karoserie auta pasažéra v renderu neukáže (sedadlo auta je ověřené testem).
+- **Ověření:** `-Suite view` 2 503 kontrol, `-Profile UI` 3 730, `-Profile Play` 3 091; `-Measure` exit 0. `Full` až při závěrečném review podle zadání. Fáze 2 (A/B na zařízeních) neběžela.
 
 ## Cíl a rozsah
+
+> Inventura, varianty, rizika a doporučení níže popisují stav IV-A před integrací. Aktuální stav, čísla a finální rendery jsou v sekci **IV-B** výše.
 
 Ověřit, zda králíček, kočička a pejsek mohou vypadat jako hračky ze stejné dílny jako človíček C, a to ve třech výtvarných stupních a se skutečnými LOD. Pilot řeší jen 3D modely těchto tří druhů, přepínač stylu, cache, testy, rendery a tuto studii. Mimo rozsah zůstávají želva, srna, 2D kresba, človíčci, sněhošlápek, simulace, ukládání, animace, kamera, mobilní benchmarky a `Full`.
 

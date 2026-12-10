@@ -28,6 +28,12 @@ const PALETTES := {
 	"dog": {"coat": "d4b184", "paw": "efd5aa", "muzzle": "f1dfbf", "inner": "c39a7a",
 		"eye": "4d423b", "nose": "56483e", "mouth": "967059", "stripe": "b8946a",
 		"pad": "d9bb88", "ear": "8e6b51", "cheek": "dda286"},
+	"turtle": {"coat": "9cbf75", "paw": "b4d28c", "muzzle": "b4d28c", "inner": "c7d9a2",
+		"eye": "4d423b", "nose": "5e7a4d", "mouth": "3f5f42", "stripe": "527b51",
+		"pad": "b4d28c", "ear": "9cbf75", "cheek": "c9dda6"},
+	"deer": {"coat": "ba8b61", "paw": "ead2ae", "muzzle": "ead2ae", "inner": "d9b0a1",
+		"eye": "4d423b", "nose": "604b3e", "mouth": "8a6a56", "stripe": "f3ddbb",
+		"pad": "e6c9a4", "ear": "ba8b61", "cheek": "d9a583"},
 }
 const BUDGETS := [2500, 500, 100]
 
@@ -205,6 +211,32 @@ func _layout() -> void:
 			_leg_back = -0.068
 			_leg_z = 0.048
 			_ear_limit = 0.10
+	elif _kind == "turtle":
+		_body_center = Vector3(0.0, 0.075, 0.0)
+		_body_size = Vector3(0.36, 0.15, 0.28)
+		_head_center = Vector3(0.205, 0.12, 0.0)
+		_head_radius = Vector3(0.075, 0.07, 0.07)
+		_muzzle_center = Vector3(_head_center.x + _head_radius.x * 0.70, _head_center.y - 0.015, 0.0)
+		_muzzle_size = Vector3(0.045, 0.04, 0.05)
+		_leg_height = 0.06
+		_leg_radius = 0.032
+		_leg_front = 0.15
+		_leg_back = -0.15
+		_leg_z = 0.11
+		_ear_limit = 0.0
+	elif _kind == "deer":
+		_body_center = Vector3(0.0, 0.25, 0.0)
+		_body_size = Vector3(0.31, 0.17, 0.15)
+		_head_center = Vector3(0.215, 0.40, 0.0)
+		_head_radius = Vector3(0.075, 0.07, 0.065)
+		_muzzle_center = Vector3(_head_center.x + _head_radius.x * 0.78, _head_center.y - 0.012, 0.0)
+		_muzzle_size = Vector3(0.065, 0.042, 0.052)
+		_leg_height = 0.21
+		_leg_radius = 0.018
+		_leg_front = 0.08
+		_leg_back = -0.08
+		_leg_z = 0.055
+		_ear_limit = 0.09
 	else:
 		_body_center = Vector3(0.0, 0.16, 0.0)
 		_body_size = Vector3(0.36, 0.21, 0.23)
@@ -224,7 +256,7 @@ func _layout() -> void:
 			_head_center = Vector3(0.13, 0.285, 0.0)
 			_head_radius = Vector3(0.135, 0.105, 0.12)
 			_muzzle_center = Vector3(_head_center.x + _head_radius.x * 0.72, _head_center.y - 0.025, 0.0)
-			_muzzle_size = Vector3(0.095, 0.065, 0.11)
+			_muzzle_size = Vector3(0.096, 0.072, 0.108)
 			_leg_height = 0.095
 			_leg_radius = 0.052
 			_leg_front = 0.085
@@ -233,19 +265,146 @@ func _layout() -> void:
 			_ear_limit = 0.21
 	_eye_at_local = _surface_point(_head_center, _head_radius, _head_center.y + 0.008, _eye_z, 0.0)
 	_eye_size = (0.026 if _painterly else 0.021) if _detail else 0.021
+	if _kind == "turtle": _eye_size = 0.018
+	elif _kind == "deer": _eye_size = 0.019
 
 
 func _body() -> void:
+	if _kind == "turtle":
+		_turtle_shell()
+		return
+	if _kind == "deer":
+		_deer_body()
+		return
 	if _sitting:
 		_rabbit_body()
 	else:
 		_standing_body()
 
 
+## A low turtle shell: one flattened ellipsoid with the 2D painted scutes - a dark rim,
+## a hexagonal crown ring and six radial lines - painted into the vertex colours.
+func _turtle_shell() -> void:
+	var segments: int = [28, 12, 5][_lod]
+	var divisions: int = [8, 5, 4][_lod]
+	var shell := Color("80a967")
+	var rim := Color("527b51")
+	var paint := func(p: Vector3, base: Color) -> Color:
+		var radius := Vector2(p.x, p.z).length() / 0.5
+		if radius > 0.9: return rim
+		if _lod == 2: return base
+		if absf(radius - 0.5) < 0.04: return rim
+		var angle := atan2(p.z, p.x)
+		if radius > 0.22 and absf(sin(angle * 3.0)) < 0.07: return rim
+		return base
+	var profile := _plain(_ellipsoid(divisions, 0.0, 0.5, 0.5, 0.5), shell)
+	if _lod < 2:
+		# A crisp dark scute ring near the crown; an inserted band survives the lower
+		# segment count of LOD 1, where a narrow vertex-painted ring would disappear.
+		profile = _banded(profile, [[-1.0, shell], [0.40, rim], [0.46, shell]])
+	_lathe(profile, segments, Transform3D(Basis.from_scale(_body_size), _body_center), paint)
+
+
+func _turtle_legs() -> void:
+	if _lod == 2:
+		for z in [-1.0, 1.0]:
+			_ball(Vector3(0.0, 0.02, z * _leg_z), Vector3(0.42, 0.04, 0.06), _coat, 3, 2)
+		return
+	var segments: int = [10, 6, 4][_lod]
+	var rings: int = [4, 3, 2][_lod]
+	for x in [-_leg_front, _leg_front]:
+		for z in [-_leg_z, _leg_z]:
+			_ball(Vector3(x, 0.0325, z), Vector3(0.13, 0.065, 0.08), _coat, segments, rings)
+
+
+func _turtle_head() -> void:
+	var segments: int = [20, 10, 5][_lod]
+	var divisions: int = [5, 4, 4][_lod]
+	_lathe(_plain(_ellipsoid(divisions, 0.0, 0.5, 0.5, 0.5), _paw), segments,
+		Transform3D(Basis.from_scale(_head_radius * 2.0), _head_center))
+	if _lod < 2:
+		_ball(_muzzle_center, _muzzle_size, _paw, [10, 6, 4][_lod], [3, 2, 2][_lod])
+
+
+## A young deer: a slender warm body, a light chest, cream spots on the back, a long
+## neck, large leaf ears and fine legs. No antlers.
+func _deer_body() -> void:
+	var segments: int = [28, 10, 5][_lod]
+	var divisions: int = [9, 5, 3][_lod]
+	_lathe(_plain(_ellipsoid(divisions, 0.0, 0.5, 0.5, 0.5), _coat), segments,
+		Transform3D(Basis.from_scale(_body_size), _body_center), _deer_body_paint())
+	# A short slender neck leaning forward and up from the chest into the head.
+	_sweep([Vector3(0.09, 0.30, 0.0), Vector3(0.145, 0.345, 0.0), Vector3(0.185, 0.385, 0.0)],
+		[0.055, 0.045, 0.038], [8, 5, 3][_lod], [_coat])
+	if _lod == 0:
+		_deer_spots()
+
+
+func _deer_legs() -> void:
+	if _lod == 2:
+		for z in [-1.0, 1.0]:
+			_ball(Vector3(0.0, 0.14, z * _leg_z), Vector3(0.16, 0.28, 0.05), _coat, 3, 2)
+		return
+	var hoof := Color("795f4d")
+	var segments: int = [6, 4, 3][_lod]
+	var profile: Array
+	if _lod == 0:
+		profile = [[0.0, 0.026, 0.026, hoof], [0.014, 0.028, 0.028, hoof], [0.02, 0.019, 0.019, _coat],
+			[0.075, 0.016, 0.016, _coat], [0.14, 0.018, 0.018, _coat], [0.19, 0.028, 0.028, _coat],
+			[0.235, 0.036, 0.036, _coat]]
+	else:
+		profile = [[0.0, 0.025, 0.025, hoof], [0.014, 0.026, 0.026, hoof], [0.02, 0.018, 0.018, _coat],
+			[0.11, 0.017, 0.017, _coat], [0.235, 0.034, 0.034, _coat]]
+	for x in [-_leg_front, _leg_front]:
+		for z in [-_leg_z, _leg_z]:
+			_lathe(profile, segments, _at(Vector3(x, 0.0, z)), _coat_paint() if _detail else Callable())
+
+
+## Cream fawn spots painted flush on the curved back; the flat discs take their
+## position and normal from the body ellipsoid, so none floats off the coat.
+func _deer_spots() -> void:
+	var radius := _body_size * 0.5
+	for spot in [Vector2(-0.09, 0.045), Vector2(-0.02, -0.045), Vector2(0.05, 0.04),
+			Vector2(0.11, -0.03), Vector2(-0.05, 0.06)]:
+		var dx: float = spot.x / radius.x
+		var dz: float = spot.y / radius.z
+		var lift := sqrt(maxf(0.0, 1.0 - dx * dx - dz * dz))
+		var at: Vector3 = _body_center + Vector3(spot.x, radius.y * lift, spot.y)
+		var normal := Vector3(dx / radius.x, lift / radius.y, dz / radius.z).normalized()
+		_disc(at + normal * 0.003, normal, Vector3(0.021, 0.0015, 0.017), _stripe, 8)
+
+
+func _deer_head() -> void:
+	var segments: int = [36, 12, 5][_lod]
+	var divisions: int = [11, 4, 3][_lod]
+	_lathe(_plain(_ellipsoid(divisions, 0.0, 0.5, 0.5, 0.5), _coat), segments,
+		Transform3D(Basis.from_scale(_head_radius * 2.0), _head_center), _coat_paint() if _detail else Callable())
+	if _lod < 2:
+		_ball(_muzzle_center, _muzzle_size, _muzzle, [14, 8, 4][_lod], [4, 2, 2][_lod])
+
+
+func _deer_ears() -> void:
+	var sides: int = [10, 6, 3][_lod]
+	var points := [Vector3(0.19, 0.445, 0.045), Vector3(0.175, 0.475, 0.075),
+		Vector3(0.158, 0.505, 0.10), Vector3(0.145, 0.525, 0.115)]
+	var widths := [0.03, 0.05, 0.04, 0.0]
+	var depths := [0.012, 0.016, 0.012, 0.0]
+	if _lod == 2:
+		# The far ear keeps the leaf silhouette with one fewer bend.
+		points = [points[0], points[2], points[3]]
+		widths = [widths[0], widths[2], widths[3]]
+		depths = [depths[0], depths[2], depths[3]]
+	var inner := _paw.lerp(_inner, 0.3)
+	for side in [-1.0, 1.0]:
+		var mirrored: Array = []
+		for point in points: mirrored.append(Vector3(point.x, point.y, side * point.z))
+		_ear_sweep(mirrored, widths, depths, sides, inner)
+
+
 ## A sitting rabbit: a pear-shaped rump/chest, two large rounded haunches, hind feet and
 ## small front paws. The head sits above the chest, so the silhouette is not a standing lamb.
 func _rabbit_body() -> void:
-	var segments: int = [28, 12, 5][_lod] if _detail else [22, 10, 5][_lod]
+	var segments: int = [28, 10, 5][_lod] if _detail else [22, 10, 5][_lod]
 	var profile: Array
 	if _lod == 2:
 		profile = [[0.0, 0.0, 0.0, _coat], [0.06, 0.16, 0.15, _coat], [0.34, 0.0, 0.0, _coat]]
@@ -270,7 +429,7 @@ func _rabbit_body() -> void:
 		return
 	if _lod < 2:
 		var haunch_segments: int = [14, 8, 4][_lod] if _detail else [12, 7, 4][_lod]
-		var haunch_rings: int = [5, 3, 2][_lod] if _detail else [4, 2, 2][_lod]
+		var haunch_rings: int = [5, 2, 2][_lod] if _detail else [4, 2, 2][_lod]
 		for z in [-1.0, 1.0]:
 			_ball(Vector3(_haunch_center.x, _haunch_center.y, z * _haunch_center.z), _haunch_size,
 				_coat, haunch_segments, haunch_rings, Basis.IDENTITY, _coat_paint())
@@ -311,13 +470,19 @@ func _cat_back_stripes() -> void:
 
 
 func _legs() -> void:
+	if _kind == "turtle":
+		_turtle_legs()
+		return
+	if _kind == "deer":
+		_deer_legs()
+		return
 	if _sitting:
 		return
 	if _lod == 2:
 		for z in [-_leg_z, _leg_z]:
 			_ball(Vector3(0.0, 0.045, z), Vector3(_body_size.x * 0.62, 0.09, 0.055), _coat, 3, 2)
 		return
-	var segments: int = [10, 6, 3][_lod] if _detail else [6, 5, 3][_lod]
+	var segments: int = [10, 5, 3][_lod] if _detail else [6, 5, 3][_lod]
 	var profile: Array
 	if _lod == 0:
 		profile = [[0.0, 0.0, 0.0, _coat], [0.004, _leg_radius * 0.42, _leg_radius * 0.42, _paw if _detail else _coat],
@@ -342,7 +507,13 @@ func _paw_pad(at: Vector3, scale: float) -> void:
 
 
 func _head() -> void:
-	var segments: int = [36, 14, 5][_lod] if _detail else [32, 12, 5][_lod]
+	if _kind == "turtle":
+		_turtle_head()
+		return
+	if _kind == "deer":
+		_deer_head()
+		return
+	var segments: int = [36, 12, 5][_lod] if _detail else [32, 12, 5][_lod]
 	var divisions: int = [11, 4, 4][_lod] if _detail else [10, 4, 4][_lod]
 	_lathe(_plain(_ellipsoid(divisions, 0.0, 0.5, 0.5, 0.5), _coat), segments,
 		Transform3D(Basis.from_scale(_head_radius * 2.0), _head_center), _coat_paint())
@@ -354,17 +525,21 @@ func _ears() -> void:
 	match _kind:
 		"rabbit": _rabbit_ears()
 		"cat": _cat_ears()
+		"deer": _deer_ears()
+		"turtle": return
 		_: _dog_ears()
 
 
 ## B and C rabbit ears are a short curved blade with a pink inner face, gently splayed and
-## curled back; A keeps one simple turned cone.
+## curled back; A keeps one simple turned cone. C is rounder in the side profile and closes
+## its tip with a short taper instead of a separate ball.
 func _rabbit_ears() -> void:
 	if _lod == 2:
-		var profile := [[-0.02, 0.0, 0.0, _coat], [0.09, 0.045, 0.022, _coat], [0.17, 0.0, 0.0, _coat]]
+		var profile := [[-0.02, 0.0, 0.0, _coat], [0.09, 0.05, 0.035, _coat], [0.17, 0.0, 0.0, _coat]]
 		for side in [-1.0, 1.0]:
-			_lathe(profile, 4, Transform3D(Basis.from_euler(Vector3(side * 0.2, 0.0, 0.08)),
-				Vector3(_head_center.x - 0.015, _head_center.y + _head_radius.y * 0.8, side * 0.05)))
+			var basis := Basis.from_euler(Vector3(side * 0.2, 0.0, 0.08))
+			var root := Vector3(_head_center.x - 0.015, _head_center.y + _head_radius.y * 0.8, side * 0.05)
+			_lathe(profile, 4, Transform3D(basis, root))
 		return
 	if not _detail:
 		var profile := [[-0.02, 0.0, 0.0, _coat], [0.0, 0.035, 0.02, _coat],
@@ -377,14 +552,14 @@ func _rabbit_ears() -> void:
 	var widths: Array
 	var depths: Array
 	if _painterly:
-		points = [Vector3(0.065, 0.455, 0.052), Vector3(0.062, 0.51, 0.064), Vector3(0.052, 0.565, 0.076),
-			Vector3(0.038, 0.61, 0.085), Vector3(0.024, 0.638, 0.09)]
-		widths = [0.034, 0.05, 0.052, 0.038, 0.0]
-		depths = [0.009, 0.011, 0.010, 0.007, 0.0]
+		points = [Vector3(0.07, 0.455, 0.05), Vector3(0.066, 0.50, 0.062), Vector3(0.056, 0.55, 0.073),
+			Vector3(0.043, 0.59, 0.082), Vector3(0.033, 0.615, 0.088), Vector3(0.030, 0.626, 0.09)]
+		widths = [0.035, 0.052, 0.055, 0.044, 0.022, 0.0]
+		depths = [0.016, 0.03, 0.036, 0.032, 0.02, 0.0]
 		for side in [-1.0, 1.0]:
 			var mirrored: Array = []
 			for point in points: mirrored.append(Vector3(point.x, point.y, side * point.z))
-			_ear_sweep(mirrored, widths, depths, 10 if _lod == 0 else 5)
+			_ear_sweep(mirrored, widths, depths, 10 if _lod == 0 else 4)
 	else:
 		points = [Vector3(0.06, 0.415, 0.048), Vector3(0.058, 0.465, 0.058), Vector3(0.05, 0.515, 0.067),
 			Vector3(0.038, 0.56, 0.075), Vector3(0.026, 0.585, 0.08)]
@@ -393,7 +568,7 @@ func _rabbit_ears() -> void:
 		for side in [-1.0, 1.0]:
 			var mirrored: Array = []
 			for point in points: mirrored.append(Vector3(point.x, point.y, side * point.z))
-			_ear_sweep(mirrored, widths, depths, 10 if _lod == 0 else 5)
+			_ear_sweep(mirrored, widths, depths, 10 if _lod == 0 else 4)
 
 
 func _cat_ears() -> void:
@@ -403,7 +578,7 @@ func _cat_ears() -> void:
 			_lathe(profile, 2, Transform3D(Basis.from_euler(Vector3(side * 0.18, 0.0, 0.05)),
 				Vector3(_head_center.x - 0.005, _head_center.y + _head_radius.y * 0.82, side * _head_radius.z * 0.56)))
 		return
-	var segments: int = [10, 7, 2][_lod]
+	var segments: int = [10, 6, 2][_lod]
 	var height: float = _ear_limit
 	var profile := [[-0.008, 0.055, 0.032, _coat], [height * 0.14, 0.047, 0.027, _coat],
 		[height * 0.52, 0.03, 0.017, _coat], [height, 0.0, 0.0, _coat]]
@@ -414,7 +589,7 @@ func _cat_ears() -> void:
 
 
 func _dog_ears() -> void:
-	var segments: int = [10, 7, 4][_lod]
+	var segments: int = [10, 6, 4][_lod]
 	var rings: int = [5, 4, 2][_lod]
 	var length: float = (0.145 if _painterly else 0.135) if _detail else 0.13
 	var width: float = (0.08 if _painterly else 0.075) if _detail else 0.07
@@ -446,8 +621,8 @@ func _face() -> void:
 	_ball(nose_at, Vector3.ONE * (0.03 if _kind == "dog" else 0.019), _nose, 7, 2)
 	if _lod == 0: _smile()
 	if _lod == 0:
-		var cheek_colour := _cheek if _painterly else _cheek.lerp(_coat, 0.7)
-		var cheek_size := 0.026 if _painterly else 0.018
+		var cheek_colour := _cheek.lerp(_coat, 0.5) if _painterly else _cheek.lerp(_coat, 0.7)
+		var cheek_size := 0.02 if _painterly else 0.018
 		for side in [-1.0, 1.0]:
 			var cheek_y: float = _head_center.y - 0.018
 			var cheek_z: float = side * 0.058
@@ -513,24 +688,29 @@ func _tail() -> void:
 			# as a tail from behind and never as a ball floating behind the side silhouette.
 			_ball(Vector3(-0.06 if _painterly else -0.07, 0.12, 0.0), Vector3.ONE * size,
 				Color("fffdf7") if _detail else Color("faf1df"),
-				[16, 6, 4][_lod], [5, 2, 2][_lod])
+				[16, 4, 4][_lod], [5, 2, 2][_lod])
+		"turtle":
+			_ball(Vector3(-0.205, 0.065, 0.0), Vector3(0.06, 0.045, 0.05), _paw, 6, 2)
+		"deer":
+			_ball(Vector3(-0.18, 0.26, 0.0), Vector3(0.06, 0.065, 0.05), _paw,
+				[8, 6, 3][_lod], [3, 2, 2][_lod])
 		"cat":
 			var points: Array
 			var radii: Array
 			if _painterly:
-				points = [Vector3(-0.12, 0.19, 0.0), Vector3(-0.17, 0.23, 0.0), Vector3(-0.22, 0.28, 0.0),
-					Vector3(-0.25, 0.34, 0.0), Vector3(-0.24, 0.39, 0.0), Vector3(-0.19, 0.43, 0.0)]
+				points = [Vector3(-0.12, 0.19, 0.0), Vector3(-0.17, 0.23, 0.02), Vector3(-0.22, 0.28, 0.05),
+					Vector3(-0.25, 0.34, 0.07), Vector3(-0.24, 0.39, 0.05), Vector3(-0.19, 0.43, 0.02)]
 				radii = [0.036, 0.034, 0.03, 0.025, 0.018, 0.01]
 			else:
-				points = [Vector3(-0.13, 0.20, 0.0), Vector3(-0.18, 0.24, 0.0), Vector3(-0.22, 0.29, 0.0),
-					Vector3(-0.24, 0.34, 0.0), Vector3(-0.23, 0.38, 0.0), Vector3(-0.19, 0.41, 0.0)]
+				points = [Vector3(-0.13, 0.20, 0.0), Vector3(-0.18, 0.24, 0.02), Vector3(-0.22, 0.29, 0.04),
+					Vector3(-0.24, 0.34, 0.05), Vector3(-0.23, 0.38, 0.035), Vector3(-0.19, 0.41, 0.015)]
 				radii = [0.032, 0.03, 0.027, 0.022, 0.016, 0.009]
 			if _lod == 2:
 				points = [points[0], points[2], points[4], points[5]]
 				radii = [radii[0], radii[2], radii[4], 0.008]
 			var colours := [_coat, _stripe if _detail else _coat, _coat, _stripe if _detail else _coat, _coat, _coat]
 			if _lod == 2: colours = [_coat, _coat, _coat, _coat]
-			_sweep(points, radii, [12, 8, 2][_lod], colours)
+			_sweep(points, radii, [12, 6, 2][_lod], colours)
 			if _lod < 2: _ball(points[points.size() - 1], Vector3.ONE * (0.022 if _lod == 0 else 0.016), _stripe if _detail else _coat, 6 if _lod == 0 else 4, 2)
 		_:
 			var points: Array
@@ -579,6 +759,19 @@ func _body_paint() -> Callable:
 				colour = colour.lerp(_muzzle, 0.45 if _painterly else 0.35)
 		if colour.is_equal_approx(_coat) and absf(p.y) < 0.16: return colour
 		var factor := (0.95 + 0.08 * clampf((p.y + 1.0) * 0.5, 0.0, 1.0)) if _painterly else (0.96 + 0.06 * clampf((p.y + 1.0) * 0.5, 0.0, 1.0))
+		return _warm(colour, factor)
+
+
+## The deer body: a light chest, otherwise the neutral coat shading; the cream spots are
+## separate flattened paint dots on the back.
+func _deer_body_paint() -> Callable:
+	if not _detail: return Callable()
+	return func(p: Vector3, base: Color) -> Color:
+		var colour := base
+		if colour.is_equal_approx(_coat) and p.x > 0.30 and p.y < 0.10:
+			colour = colour.lerp(_muzzle, 0.45)
+		if colour.is_equal_approx(_coat) and absf(p.y) < 0.16: return colour
+		var factor := 0.95 + 0.08 * clampf((p.y + 1.0) * 0.5, 0.0, 1.0)
 		return _warm(colour, factor)
 
 
@@ -653,8 +846,9 @@ func _lathe(rings: Array, segments: int, xform := Transform3D.IDENTITY, paint :=
 
 
 ## A curved rabbit ear: an elliptical swept blade, wide across the front and thin in depth.
-## The inner face is painted pink on the front vertices; the tip closes into a pole.
-func _ear_sweep(points: Array, widths: Array, depths: Array, sides: int) -> void:
+## The inner face is painted on the front vertices; a caller may pass a lighter inner colour.
+func _ear_sweep(points: Array, widths: Array, depths: Array, sides: int, inner := Color(0, 0, 0, 0)) -> void:
+	var inner_colour: Color = _inner if inner.a <= 0.0 else inner
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colours := []
@@ -672,7 +866,7 @@ func _ear_sweep(points: Array, widths: Array, depths: Array, sides: int) -> void
 			var normal := (side * cos(a) / width + up * sin(a) / depth).normalized()
 			vertices.append(points[i] + side * cos(a) * widths[i] + up * sin(a) * depths[i])
 			normals.append(normal)
-			colours.append(_inner if sin(a) > -0.2 and i > 0 and i < count - 1 else _coat)
+			colours.append(inner_colour if sin(a) > -0.2 and i > 0 and i < count - 1 else _coat)
 	var first_tangent: Vector3 = (points[1] - points[0]).normalized()
 	var last_tangent: Vector3 = (points[count - 1] - points[count - 2]).normalized()
 	var start_pole := vertices.size()

@@ -52,6 +52,9 @@ const Walkways := preload("res://scripts/walkways.gd")
 const Streams := preload("res://scripts/streams.gd")
 const Weather := preload("res://scripts/weather.gd")
 const SCALE := WorldScale.SCALE
+## Species drawn by the shared animal model; they stand on the ground plane itself,
+## unlike people and the snowman, who keep the historical 4 cm lift.
+const ANIMAL_KINDS := ["rabbit", "cat", "dog", "turtle", "deer"]
 ## The highest bob of a sailing boat above the water layer.
 const BOAT_BOB := 0.005
 ## The largest roll of a sailing boat in radians.
@@ -675,7 +678,7 @@ func rebuild(state: State, cold := false) -> void:
 		await _phase("lod_templates")
 		var animal_style: int = _animal_style
 		for pose in source.read_payloads():
-			var animal: bool = animal_style != 0 and pose.kind in ["cat", "dog"]
+			var animal: bool = animal_style != 0 and pose.kind in ANIMAL_KINDS
 			if pose.kind not in ["person", "rabbit", "snowman"] and not animal: continue
 			for lod in 3:
 				model_lod.mesh(pose.kind, pose.color, lod, pose.look if pose.kind == "person" else 0)
@@ -1811,6 +1814,14 @@ static func _seat_height(kind: String) -> float:
 	return 0.38 if kind == "bus" else (0.105 if kind == "car" else 0.63)
 
 
+## Feet height of a payload on the ground. A station platform keeps its own deck;
+## animals stand on the ground plane, while people and the snowman keep the historical
+## 4 cm lift that clears the first painted ground layer.
+static func _ground_offset(kind: String, support_kind: String) -> float:
+	if support_kind == "station": return 0.14
+	return 0.0 if kind in ANIMAL_KINDS else 0.04
+
+
 func set_detail_zoom(distance: float) -> void:
 	var wanted := detail_range_for(distance) if adaptive_detail_range else DETAIL_RANGE
 	if is_equal_approx(wanted, detail_range): return
@@ -2101,8 +2112,8 @@ func _sync_payloads() -> void:
 		var animal := false
 		var lod_character: bool = pose.kind in ["person", "rabbit", "snowman"]
 		if animal_style != 0:
-			animal = pose.kind in ["rabbit", "cat", "dog"]
-			if animal and pose.kind in ["cat", "dog"]:
+			animal = pose.kind in ANIMAL_KINDS
+			if animal:
 				lod_character = true
 		var look: PayloadLook = _payload_looks.get(pose.id)
 		var lod_on := model_lod_enabled
@@ -2201,7 +2212,7 @@ func _sync_payloads() -> void:
 		key.seat = pose.seat
 		var facing := pose.transform.get_rotation()
 		if not is_nan(pose.heading): facing = pose.heading
-		var y := (0.14 if pose.support_kind == "station" else 0.04) + pose.height + pose.hop
+		var y := _ground_offset(pose.kind, pose.support_kind) + pose.height + pose.hop
 		if owner != null: y = owner.position.y + _seat_height(owner.get_meta("kind"))
 		payloads[pose.id].position = point(pose.transform.origin, y)
 		payloads[pose.id].rotation.y = -facing
@@ -2309,7 +2320,7 @@ func figure_frame(pose) -> Transform3D:
 			var origin: Vector3 = owner.transform * Vector3(local.x * SCALE * (0.7 if in_cabin else 1.0), _seat_height(owner.get_meta("kind")), local.y * SCALE)
 			return Transform3D(owner.basis * Basis(Vector3.UP, -angle_difference(angle, facing)), origin)
 	# Standing or walking on the ground (also a support such as a station platform).
-	var y: float = (0.14 if pose.support_kind == "station" else 0.04) + pose.height
+	var y: float = _ground_offset(pose.kind, pose.support_kind) + pose.height
 	return Transform3D(Basis(Vector3.UP, -facing), point(pose.transform.origin, y))
 
 

@@ -43,9 +43,10 @@ const DEFAULT_FIELD_STYLE := 2
 const DEFAULT_LAKE_STYLE := 1
 const DEFAULT_GRAVEL_STYLE := 1
 const DEFAULT_ROAD_STYLE := 1
-## Character Art IV-A pilot: 0 keeps production animals (the LOD rabbit, the old payload
-## cat and dog); 1..3 draw the A/B/C wooden toy styles for the rabbit, cat and dog only.
-const DEFAULT_ANIMAL_STYLE := 0
+## Character Art IV-B: 3 draws the final painterly C style for all five species;
+## 0 keeps the historical production animals (the LOD rabbit, the old payload cat,
+## dog, turtle and deer). 1 and 2 keep the A/B pilot styles for comparison only.
+const DEFAULT_ANIMAL_STYLE := 3
 
 var profile: String = PROFILE_GAMEPLAY
 var model_lod_enabled: bool = true
@@ -98,6 +99,8 @@ static func diagnostic(name: String) -> RefCounted:
 	opts.force_compact_shadows = name == PROFILE_LEGACY_TABLET
 	opts.shadows_allowed = name not in [PROFILE_NO_SHADOWS, PROFILE_BALANCED]
 	opts.balanced_scale_cap = 0.5 if name == PROFILE_BALANCED else 0.0
+	# The historical benchmarks keep the exact legacy payload animals.
+	opts.animal_style = 0
 	if name == PROFILE_ORIGINAL:
 		opts.msaa_mode_override = Viewport.MSAA_2X
 	elif name in [PROFILE_NO_MSAA, PROFILE_BALANCED, PROFILE_NO_SHADOWS]:
