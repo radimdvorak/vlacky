@@ -1993,7 +1993,7 @@ func _run_inner() -> Dictionary:
 		extra_report["switch_diag"] = await _run_switch_diag(snapshot, scenario if scenario_cases else "")
 	if post3d_diag:
 		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
-	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "animal_crowd": character_art_animals, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "animal_model": "C", "animal_crowd": character_art_animals, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 	if hitch_gameplay_cases or hitch_world_cases:
 		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios}
 	if steady_from > 0.0: out["steady_from_s"] = steady_from
@@ -3232,7 +3232,7 @@ class BoatChase extends Node:
 
 ## Add all five animal species to the benchmark fixture.
 static func _add_character_art_animals(world) -> void:
-	var kinds := ["rabbit", "cat", "dog", "turtle", "deer"]
+	var kinds := Experiment.View.ANIMAL_KINDS.keys()
 	var stations: Array = world._stations
 	for i in kinds.size():
 		var item := Experiment.Main.Cargo.new()

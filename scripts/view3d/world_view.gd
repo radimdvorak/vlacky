@@ -53,7 +53,7 @@ const Weather := preload("res://scripts/weather.gd")
 const SCALE := WorldScale.SCALE
 ## Species drawn by the shared animal model; they stand on the ground plane itself,
 ## unlike people and the snowman, who keep the historical 4 cm lift.
-const ANIMAL_KINDS := ["rabbit", "cat", "dog", "turtle", "deer"]
+const ANIMAL_KINDS := ModelLOD.ANIMAL_HEIGHTS
 const CAR_PASSENGER_SCALE := 0.85
 ## Extra room under the roof for a wooden rabbit's ears.
 const CAR_WOODEN_RABBIT_SCALE := 0.78

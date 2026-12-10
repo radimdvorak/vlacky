@@ -37,6 +37,8 @@ godot --path . --script res://experiments/view3d/garden_benchmark.gd -- --output
 
 `-RenderingMethod` přepíná renderer jednoho běhu (`gl_compatibility`, `mobile`, `forward_plus`). `-FixedFactor` připne velikost 3D obrazu, aby oba renderery kreslily stejný počet pixelů. `-Uncapped` vypne pace displeje, takže se ukáže skutečná cena snímku místo obnovovací frekvence.
 
+JSON report uvádí `"animal_model": "C"` pro současný model zvířat. Výchozí diagnostická měření se zvířaty před revizí `cf6108e` používala původní modely O. U archivních A/B měření je použitá varianta uvedená ve výsledcích. [Character Art IV](../../work/character-art-iv.md)
+
 Blízký pohled na velkém světě: `--scene-breakdown` vypíše odhad trojúhelníků a draw calls hlavního průchodu podle druhů geometrie, `--close-tune` porovná výchozí LOD s kandidáty `hlod42`, `hlod36` a `thin28` (15 s pro `close` i `cab`, se skutečnou pojistkou). Na PC se k tomu přidá `--capture=<složka>` se snímky `close` pohledu:
 
 ```powershell

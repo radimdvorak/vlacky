@@ -656,6 +656,26 @@ static func _animal_model_checks(view, world, check: Callable) -> void:
 			check.call(part.mesh == view.model_lod.mesh(kind, Color.WHITE, lod).mesh and part.layers == 2
 				and model.transform == anchor, "%s shares LOD %d without moving or showing its hidden mesh" % [kind, lod])
 		view.set_cab_subject(0)
+	var animal: Main.Cargo = animals[0]
+	var animal_id := animal.get_instance_id()
+	var original: Node3D = view.payloads[animal_id]
+	var near_mesh: Mesh = view.model_lod.mesh(animal.character_kind, Color.WHITE, 0).mesh
+	var middle_mesh: Mesh = view.model_lod.mesh(animal.character_kind, Color.WHITE, 1).mesh
+	view.model_lod.set_character_lod(original, 1)
+	# Cargo colour changes replace the node while both use the same animal templates.
+	animal.person_color = Color.RED
+	view.sync()
+	var replacement: Node3D = view.payloads[animal_id]
+	var replacement_part: MeshInstance3D = replacement.get_child(0)
+	var kept_level: bool = replacement != original and replacement.get_meta("lod_level", -1) == 1 and replacement_part.mesh == middle_mesh
+	var templates: Dictionary = view.model_lod.animal_templates
+	view.model_lod.animal_templates = {}
+	view.camera.position = replacement.position + Vector3(0, 0.3, 1)
+	view.camera.look_at(replacement.position + Vector3(0, 0.2, 0))
+	view.model_lod._head(720.0)
+	var reused_level: bool = replacement.get_meta("lod_level", -1) == 0 and replacement_part.mesh == near_mesh and view.model_lod.animal_templates.is_empty()
+	view.model_lod.animal_templates = templates
+	check.call(kept_level and reused_level, "Animal replacement keeps LOD 1 (%s) and _head reuses LOD 0 with an empty animal cache (%s)" % [kept_level, reused_level])
 	var rabbit_width: float = view.model_lod.mesh("rabbit", Color.WHITE, 0).mesh.get_aabb().size.z
 	check.call(rabbit_width >= 0.37 and rabbit_width <= 0.41,
 		"The sitting rabbit stays about 0.39 m wide for the vehicle seats (%.3f m)" % rabbit_width)
@@ -796,7 +816,7 @@ static func _animal_support_checks(view, world, pier, check: Callable) -> void:
 		["pier", pier, Vector2.ZERO, 0.198],
 		["platform", world._station, Vector2(0, -70), 0.14],
 	]:
-		for kind in View.ANIMAL_KINDS + ["person", "snowman"]:
+		for kind in View.ANIMAL_KINDS.keys() + ["person", "snowman"]:
 			var figure := Main.Cargo.new()
 			figure.character_kind = kind
 			row[1].add_child(figure)
