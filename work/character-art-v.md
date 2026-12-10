@@ -88,15 +88,22 @@ velikost tvaru řádově 50–130 KB podle LOD.
 
 | Vzhled | Jaro | Léto | Podzim | Zima | Vánoce |
 |---|---|---|---|---|---|
-| 0 C | 2028/418/72 | 2224/410/72 | 2294/410/84 | 2216/468/84 | 2278/498/99 |
-| 1 kluk | 1970/422/92 | 2122/434/92 | 2290/494/92 | 2014/444/72 | 2088/458/87 |
-| 6 babička | 2458/497/80 | 2290/437/80 | 2276/437/92 | 2354/469/92 | 2428/483/99 |
-| 7 turista | 2058/452/92 | 2170/444/92 | 2128/452/96 | 2132/454/84 | 2206/468/99 |
+| 0 C | 2048/418/72 | 2224/410/72 | 2294/410/84 | 2274/464/84 | 2278/498/99 |
+| 1 kluk | 2050/422/92 | 2122/434/92 | 2290/494/92 | 2184/440/72 | 2188/458/87 |
+| 6 babička | 2458/497/80 | 2290/437/80 | 2276/437/92 | 2424/465/92 | 2428/483/99 |
+| 7 turista | 2078/452/92 | 2170/444/92 | 2208/452/96 | 2222/450/84 | 2226/468/99 |
 | 8 železničář | 2218/414/92 | 2218/414/92 | 2258/434/92 | 2264/442/96 | 2290/458/99 |
-| 10 holčička | 2208/402/84 | 2280/414/84 | 2230/402/96 | 2432/464/96 | 2494/478/99 |
+| 10 holčička | 2208/402/84 | 2280/414/84 | 2230/402/96 | 2490/460/96 | 2494/478/99 |
 
-Výšky: bez zimní čepice ≤ 0,580 m (sedadla), pletená čepice s bambulí nejvýš
-0,632 m, vánoční čepice jako dnes 0,710 m. Chodidla na zemi ve všech stavech.
+Výšky: bez zimní čepice ≤ 0,580 m (sedadla), vyšší kulich s bambulí nejvýš
+0,672 m (stále pod vánoční čepicí 0,710 m). Chodidla na zemi ve všech stavech.
+Kulich má vyšší oblou kopuli, světlý ohrnutý žebrovaný lem a bambuli
+v barvě lemu (LOD 0 plná, LOD 1 zjednodušená kopule s pásem lemu a malou
+bambulí, LOD 2 jen barevná kopule); kluk má hořčicový kulich s krémovým
+lemem místo letní červené kšiltovky. Vesty mají kontrastní tlumené barvy
+(z tabulky `vest_color`), jarní bundy světlou lištu a límeček/manžety/lem
+ve světlém odstínu, aby se jaro od léta poznalo. Tabule používají pro každý
+vzhled jeho barvu z `TRAIN_COLORS` (stejnou jako skupinové scény).
 
 ## Cache a paměť (návrh pro V-B)
 
@@ -126,8 +133,8 @@ vzhledů × 2 dress × 3 LOD ≈ 1–2 MB; celý katalog jedním stavem ≈ 108 
 
 ## Rendery (temp, ne repozitář)
 
-Složka: `%TEMP%\vlacky-character-art-v-renders2\` (95 PNG), měření
-`%TEMP%\vlacky-character-art-v-measure3\measure.json`. Nástroj:
+Složka: `%TEMP%\vlacky-character-art-v-renders3\` (95 PNG), měření
+`%TEMP%\vlacky-character-art-v-measure4\measure.json`. Nástroj:
 `tools/character_art_v_capture.gd` + `tools/character-art-v.ps1`
 (`-Measure` pro geometrii, jinak windowed rendery).
 

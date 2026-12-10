@@ -36,10 +36,12 @@ const PILOT_LOOKS := [0, 1, 6, 7, 8, 10]
 static var enabled := false
 
 ## Hand-matched outfits per pilot look and state. Fields:
-## `layer` none/sweater/vest/jacket/coat (the torso shell, in the clothes colour),
+## `layer` none/sweater/vest/jacket/coat (the torso shell, in the clothes colour;
+## a vest takes its own contrasting `vest_color` instead),
 ## `sleeves` short/long, `scarf` + `scarf_color`, `headwear` keep (the look's own
 ## cap/hat/railway cap stays), knit (a seasonal knitted cap replaces a cap look's
-## own, `knit_color`, `pom`) or santa (the Christmas cap replaces every headwear),
+## own, `knit_color` with a lighter folded `brim_color`, `pom`) or santa (the
+## Christmas cap replaces every headwear),
 ## `mittens` + `mitten_color`, `boots` low/tall, `trim` (light hem/collar/cuff trim),
 ## `lod2_scarf` (whether LOD 2 gets a scarf band within its triangle budget).
 ## Summer has no entry on purpose: the outfit is today's look, so `outfit()` is {}.
@@ -50,19 +52,20 @@ const OUTFITS := {
 		STATE_WINTER: {"layer": "coat", "sleeves": "long", "scarf": true, "scarf_color": Color("efe3c8"), "headwear": "knit", "knit_color": Color("c9584a"), "mittens": true, "mitten_color": Color("c9584a"), "boots": "tall", "trim": true, "pom": true, "lod2_scarf": true},
 	},
 	1: {
-		STATE_SPRING: {"layer": "sweater", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
-		STATE_AUTUMN: {"layer": "vest", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
-		STATE_WINTER: {"layer": "jacket", "sleeves": "long", "scarf": false, "headwear": "knit", "knit_color": Color("b04a3e"), "mittens": true, "mitten_color": Color("c9584a"), "boots": "tall", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_SPRING: {"layer": "sweater", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": true, "pom": false, "lod2_scarf": true},
+		STATE_AUTUMN: {"layer": "vest", "vest_color": Color("a8743c"), "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		# Mustard kulich with a cream folded brim, unlike his red summer cap.
+		STATE_WINTER: {"layer": "jacket", "sleeves": "long", "scarf": false, "headwear": "knit", "knit_color": Color("d8a441"), "brim_color": Color("efe3c8"), "mittens": true, "mitten_color": Color("c9584a"), "boots": "tall", "trim": true, "pom": true, "lod2_scarf": true},
 	},
 	6: {
-		STATE_SPRING: {"layer": "vest", "sleeves": "short", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_SPRING: {"layer": "vest", "vest_color": Color("6e4453"), "sleeves": "short", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
 		STATE_AUTUMN: {"layer": "none", "sleeves": "short", "scarf": true, "scarf_color": Color("9a4a56"), "headwear": "keep", "mittens": true, "mitten_color": Color("6e4f82"), "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
-		STATE_WINTER: {"layer": "coat", "sleeves": "long", "scarf": true, "scarf_color": Color("7a5c8f"), "headwear": "knit", "knit_color": Color("96789a"), "mittens": true, "mitten_color": Color("7a5c8f"), "boots": "tall", "trim": true, "pom": false, "lod2_scarf": true},
+		STATE_WINTER: {"layer": "coat", "sleeves": "long", "scarf": true, "scarf_color": Color("7a5c8f"), "headwear": "knit", "knit_color": Color("96789a"), "mittens": true, "mitten_color": Color("7a5c8f"), "boots": "tall", "trim": true, "pom": true, "lod2_scarf": true},
 	},
 	7: {
 		STATE_SPRING: {"layer": "jacket", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "tall", "trim": false, "pom": false, "lod2_scarf": true},
-		STATE_AUTUMN: {"layer": "sweater", "sleeves": "long", "scarf": true, "scarf_color": Color("416b54"), "headwear": "keep", "mittens": true, "mitten_color": Color("4f7f64"), "boots": "tall", "trim": false, "pom": false, "lod2_scarf": true},
-		STATE_WINTER: {"layer": "jacket", "sleeves": "long", "scarf": true, "scarf_color": Color("416b54"), "headwear": "knit", "knit_color": Color("5d8a6e"), "mittens": true, "mitten_color": Color("4f7f64"), "boots": "tall", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_AUTUMN: {"layer": "sweater", "sleeves": "long", "scarf": true, "scarf_color": Color("416b54"), "headwear": "keep", "mittens": true, "mitten_color": Color("4f7f64"), "boots": "tall", "trim": true, "pom": false, "lod2_scarf": true},
+		STATE_WINTER: {"layer": "jacket", "sleeves": "long", "scarf": true, "scarf_color": Color("416b54"), "headwear": "knit", "knit_color": Color("5d8a6e"), "mittens": true, "mitten_color": Color("4f7f64"), "boots": "tall", "trim": false, "pom": true, "lod2_scarf": true},
 	},
 	8: {
 		# Spring: unchanged uniform (the outfit only documents the intent).

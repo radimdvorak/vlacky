@@ -598,7 +598,9 @@ static func _seasonal_checks(view, check: Callable) -> void:
 					minimum_chest = 1
 				check.call(chest >= minimum_chest, "Seasonal %s keeps the exact clothes colour on the chest (%d)" % [label, chest])
 				if knit_on and lod == 0:
-					check.call(box.size.y <= 0.64, "Seasonal %s knitted cap stays under the Christmas cap height (%.3f)" % [label, box.size.y])
+					# The taller kulich with its pom-pom tops at about 0.67 m,
+					# still under the Christmas cap tip (0.71 m).
+					check.call(box.size.y <= 0.68, "Seasonal %s knitted cap stays under the Christmas cap height (%.3f)" % [label, box.size.y])
 				elif dress == 5:
 					check.call(box.size.y <= 0.72 and _has_colour(arrays[Mesh.ARRAY_COLOR], Color("c8322b")), "Seasonal %s wears the red Christmas cap" % label)
 				elif dress < 2 or not knit_on:

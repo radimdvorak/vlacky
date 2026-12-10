@@ -191,9 +191,12 @@ func _make_view() -> void:
 	_stage.add_child(board)
 
 
-## One figure of one look and dress on the stage board.
-func _stage_one(look: int, dress: int, lod := 0, tint := SHIRT) -> void:
+## One figure of one look and dress on the stage board. The tint is the look's
+## own colour from `TRAIN_COLORS` (the same one the group scenes use), so the
+## boards show the variety of the pilot rows, not one brown for all.
+func _stage_one(look: int, dress: int, lod := 0) -> void:
 	_stage_clear()
+	var tint: Color = Main.TRAIN_COLORS[Outfits.PILOT_LOOKS.find(look) % Main.TRAIN_COLORS.size()]
 	var template: Dictionary = _view.model_lod.mesh("person", tint, lod, look, dress)
 	var node := MeshInstance3D.new()
 	node.mesh = template.mesh

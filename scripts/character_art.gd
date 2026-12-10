@@ -302,7 +302,7 @@ static func _seasonal_2d_torso(canvas, tint: Color, outfit: Dictionary, clothes:
 	var layer := String(outfit.get("layer", "none"))
 	var mittens := bool(outfit.get("mittens", false))
 	if layer == "vest":
-		var vest := tint.darkened(0.15)
+		var vest: Color = outfit.get("vest_color", tint.darkened(0.15))
 		_box(canvas, Rect2(-12, -1, 5, 21), vest, 3)
 		_box(canvas, Rect2(7, -1, 5, 21), vest, 3)
 		_box(canvas, Rect2(-12, 16, 24, 4), vest.darkened(0.18), 2)
@@ -340,12 +340,15 @@ static func _seasonal_2d_scarf(canvas, outfit: Dictionary) -> void:
 ## an optional pom-pom circle.
 static func _knit_2d(canvas, outfit: Dictionary) -> void:
 	var knit: Color = outfit.get("knit_color", Color("9a7a5a"))
+	var brim: Color = outfit.get("brim_color", knit.lightened(0.32))
 	var dome := PackedVector2Array()
-	for i in 13: dome.append(Vector2(0, -9) + Vector2.from_angle(PI + i * PI / 12.0) * 11.5)
+	for i in 13:
+		var angle := PI + i * PI / 12.0
+		dome.append(Vector2(0, -9) + Vector2(cos(angle) * 11.5, sin(angle) * 13.5))
 	canvas.draw_colored_polygon(dome, knit)
-	_box(canvas, Rect2(-12, -14.5, 24, 3.4), knit.darkened(0.18), 2)
+	_box(canvas, Rect2(-12, -14.5, 24, 3.6), brim, 2)
 	if bool(outfit.get("pom", false)):
-		canvas.draw_circle(Vector2(0, -21.5), 3.2, knit.lightened(0.12))
+		canvas.draw_circle(Vector2(0, -23.5), 3.4, brim)
 
 
 ## A red cap over the head (its dome covers the hair and stops above the eyes), with a

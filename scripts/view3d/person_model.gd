@@ -280,6 +280,7 @@ func _near(model, color, dress: int) -> void:
 		bands = _season_bands(color)
 	_lathe(model, _banded(_coarse(tunic), bands), big, Transform3D.IDENTITY, _tunic_paint(color))
 	_lathe(model, _plain(_coarse([[0.316, 0.058, 0.07], [0.323, 0.068, 0.08], [0.333, 0.065, 0.077], [0.341, 0.05, 0.06]]), _collar_colour(TRIM, near)), big)
+	if near and _layer() == "jacket": _seasonal_placket(model)
 	# A short neck in the chin's shadow between the collar and the head.
 	_lathe(model, _plain([[0.334, 0.036, 0.039], [HEAD.y - HEAD_RADIUS.y + 0.012, 0.036, 0.039]], _shade(SKIN, 0.9)), limb)
 	# One arm a little further forward, so the figure does not look stiff.
@@ -417,6 +418,7 @@ func _torso_look(model, color, trousers, near: bool, big: int) -> void:
 		_lathe(model, _banded(_coarse(_season_profile(_layer())), _season_bands(color)), big, Transform3D.IDENTITY, _tunic_paint(color))
 		var collar = TRIM if bool(_outfit.get("trim", false)) else color.darkened(0.16)
 		_lathe(model, _plain(_coarse([[0.316, 0.064, 0.076], [0.326, 0.072, 0.085], [0.338, 0.066, 0.078], [0.346, 0.052, 0.064]]), _collar_colour(collar, near)), big if near else 6)
+		if near and _layer() == "jacket": _seasonal_placket(model)
 		return
 	match clothes:
 		1:
@@ -465,9 +467,10 @@ func _torso_look(model, color, trousers, near: bool, big: int) -> void:
 		_:
 			_lathe(model, _plain(_coarse([[0.316, 0.058, 0.07], [0.323, 0.068, 0.08], [0.333, 0.065, 0.077], [0.341, 0.05, 0.06]]), TRIM), big)
 	if _layer() == "vest":
-		# An open-front shell in a darker shade of the clothes colour over the base
-		# torso; the darker hem band keeps the two garments apart.
-		_lathe(model, _banded(_coarse(SEASON_VEST), [[-1.0, color.darkened(0.4)], [0.188, color.darkened(0.22)]]), 12 if near else 6, Transform3D.IDENTITY, _tunic_paint(color), 0.55, TAU - 1.1)
+		# An open-front shell in the outfit's contrasting muted colour over the
+		# base torso (the clothes colour stays visible on sleeves and chest).
+		var vest_colour: Color = _outfit.get("vest_color", color.darkened(0.22))
+		_lathe(model, _banded(_coarse(SEASON_VEST), [[-1.0, vest_colour.darkened(0.18)], [0.188, vest_colour]]), 12 if near else 6, Transform3D.IDENTITY, _tunic_paint(color), 0.55, TAU - 1.1)
 
 
 ## Sleeves of the catalogue clothes: ribbed sweater cuffs, short T-shirt sleeves under the
@@ -520,7 +523,7 @@ func _season_profile(layer: String) -> Array:
 func _season_bands(color) -> Array:
 	# Hem edges sit on profile rings, so the band split costs no extra LOD 1 band.
 	var hem_edge := 0.122 if _layer() == "coat" else (0.17 if _layer() == "sweater" else 0.165)
-	var hem = TRIM if bool(_outfit.get("trim", false)) and _layer() == "coat" else color.darkened(0.16)
+	var hem = TRIM if bool(_outfit.get("trim", false)) else color.darkened(0.16)
 	return [[-1.0, hem], [hem_edge, color], [0.199, BELT], [0.212, color]]
 
 
@@ -545,8 +548,13 @@ func _seasonal_sleeve_bands(base: Array, main_colour, near: bool) -> Array:
 		if String(_outfit.get("sleeves", "long")) == "long":
 			wrist = -0.145 if near else -0.138
 		var bands := [[-1.0, hand], [wrist, main_colour]]
-		if near and bool(_outfit.get("trim", false)) and wrist < -0.1:
-			bands = [[-1.0, hand], [wrist, main_colour], [-0.125, TRIM], [-0.105, main_colour]]
+		if bool(_outfit.get("trim", false)) and wrist < -0.1:
+			if near:
+				bands = [[-1.0, hand], [wrist, main_colour], [-0.125, TRIM], [-0.105, main_colour]]
+			else:
+				# LOD 1: the cuff band sits between two existing sleeve rings, so
+				# the light cuff still reads from the game overhead view.
+				bands = [[-1.0, hand], [wrist, TRIM], [-0.11, main_colour]]
 		return bands
 	if bool(_outfit.get("mittens", false)):
 		var out: Array = base.duplicate()
@@ -571,14 +579,34 @@ func _seasonal_scarf(model) -> void:
 	_ball(model, Vector3(0.078, 0.288, 0.042), Vector3(0.032, 0.092, 0.046), colour, 5, 2)
 
 
-## The seasonal knitted cap: a dome with a darker brim band and (at LOD 0) a
-## pom-pom. Its top stays below the Christmas cap's tip.
+## The seasonal knitted cap (a kulich): a tall rounded dome, a lighter folded
+## brim band with painted ribs above the forehead and a pom-pom in the brim
+## colour. LOD 1 keeps the brim as a band of the simpler dome plus a small pom;
+## the top stays below the Christmas cap's tip at every LOD.
 func _knit_cap(model, near: bool) -> void:
 	var knit: Color = _outfit.get("knit_color", _accent)
-	var dome := [[HEAD.y + 0.045, 0.118, 0.125], [HEAD.y + 0.07, 0.121, 0.128], [HEAD.y + 0.105, 0.108, 0.114], [HEAD.y + 0.126, 0.068, 0.073], [HEAD.y + 0.133, 0.0, 0.0]]
-	_lathe(model, _banded(dome, [[-1.0, knit.darkened(0.18)], [HEAD.y + 0.07, knit]]), 10 if near else 6)
-	if near and bool(_outfit.get("pom", false)):
-		_ball(model, Vector3(-0.004, HEAD.y + 0.14, 0.0), Vector3.ONE * 0.075, knit.lightened(0.12), 6, 2)
+	var brim: Color = _outfit.get("brim_color", knit.lightened(0.32))
+	var pom_on := bool(_outfit.get("pom", false))
+	if near:
+		var dome := [[HEAD.y + 0.05, 0.119, 0.126], [HEAD.y + 0.085, 0.123, 0.13], [HEAD.y + 0.12, 0.11, 0.116], [HEAD.y + 0.148, 0.08, 0.085], [HEAD.y + 0.166, 0.041, 0.044], [HEAD.y + 0.172, 0.0, 0.0]]
+		_lathe(model, _plain(dome, knit), 10)
+		var rib := func(p: Vector3, base):
+			return _shade(base, 0.88 + 0.12 * absf(sin(atan2(p.z, p.x) * 9.0)))
+		_lathe(model, _plain([[HEAD.y + 0.036, 0.124, 0.131], [HEAD.y + 0.066, 0.127, 0.134], [HEAD.y + 0.078, 0.123, 0.13]], brim), 10, Transform3D.IDENTITY, rib)
+		if pom_on:
+			_ball(model, Vector3(-0.004, HEAD.y + 0.178, 0.0), Vector3.ONE * 0.08, brim, 5, 2)
+	else:
+		var dome := [[HEAD.y + 0.04, 0.121, 0.128], [HEAD.y + 0.08, 0.122, 0.129], [HEAD.y + 0.125, 0.098, 0.104], [HEAD.y + 0.16, 0.0, 0.0]]
+		_lathe(model, _banded(dome, [[-1.0, brim], [HEAD.y + 0.08, knit]]), 6)
+		if pom_on:
+			_ball(model, Vector3(-0.004, HEAD.y + 0.168, 0.0), Vector3.ONE * 0.062, brim, 4, 2)
+
+
+## The light front placket of a seasonal jacket (LOD 0): a painted strip down
+## the chest so the spring/winter jacket reads apart from the summer clothes.
+func _seasonal_placket(model) -> void:
+	var strip := [[0.168, 0.111, 0.125], [0.2, 0.106, 0.12], [0.24, 0.099, 0.113], [0.275, 0.091, 0.105], [0.3, 0.083, 0.097], [0.318, 0.074, 0.088]]
+	_lathe(model, _plain(strip, TRIM), 2, Transform3D.IDENTITY, Callable(), -0.13, 0.26)
 
 
 ## Golden buttons down the front of the railway winter coat (the uniform details
