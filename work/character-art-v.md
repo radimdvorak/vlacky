@@ -52,10 +52,17 @@ Kabát, šála a rukavice ze zimy zůstávají.
   je `state()` vždy léto (vánoční stav zůstává dotazovatelný) a `dress_for()`
   vrací dnešní bool čepice jako číslo.
 - Stav `dress` nahrazuje bool čepice v klíči tvaru i varianty a v maskách
-  připravenosti (`model_lod.gd`, `_ready_masks` indexované dressem, rostou
-  líně). Mapování drží dnešek: 0 = léto bez čepice, 1 = dnešní vánoční čepice,
+  připravenosti (`model_lod.gd`, pevné předalokované pole pro dress 0–5).
+  Mapování drží dnešek: 0 = léto bez čepice, 1 = dnešní vánoční čepice,
   2 jaro, 3 podzim, 4 zima, 5 Vánoce v sezónním outfitu. Starší volající
-  předávající bool (0/1) fungují beze změny (testy, capture III).
+  předávající bool (0/1) fungují beze změny (testy, capture III). Dress se
+  normalizuje na vstupech cache (`normalize_dress`): hodnoty mimo 0–5 jsou
+  plain a vzhledy s prázdným outfitem sdílejí legacy klíče 0/1 místo
+  duplicitních tvarů (totéž v klíči 2D cache). Ve view se dress odvozuje
+  jednou při změně (sezóna, Vánoce, přepínač) a drží v poli, takže ustálená
+  scéna při vypnutém pilotu nedělá žádnou práci navíc oproti 0.34.0.
+  Bitová shoda produkce s `0ba83e3` je v testech ukotvena otisky SHA-256
+  (všech 18 vzhledů × 3 LOD × cap × 2 barvy, 3D i 2D).
 - Sestavení (`person_model.gd`): sezónní vrstva **nahrazuje profil trupu**
   (svetr/bunda/kabát mají vlastní lathe profily, detaily zakryté vrstvy se
   nekreslí), vesta je otevřená skořápka přes základ. Rukávy, rukavice a vysoké

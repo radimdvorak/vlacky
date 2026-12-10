@@ -881,9 +881,12 @@ func _season_far_body(body: Array, color, top: float) -> Array:
 		if _layer() != "coat":
 			body[1][3] = BOOT
 	if bool(_outfit.get("trim", false)) and (_layer() == "jacket" or _layer() == "sweater"):
-		for ring in body:
-			if is_equal_approx(float(ring[0]), 0.205) and ring[3] == color:
-				ring[3] = TRIM
+		# The waist colour ring is marked structurally: it is the second ring of
+		# the duplicated waist pair. Comparing colours instead breaks for black
+		# clothes (darkened black still equals black, in one build flavour only).
+		for i in range(1, body.size()):
+			if is_equal_approx(float(body[i][0]), 0.205) and is_equal_approx(float(body[i - 1][0]), 0.205):
+				body[i][3] = TRIM
 	if _scarf_on() and bool(_outfit.get("lod2_scarf", true)):
 		var scarf_colour: Color = _outfit.get("scarf_color", _accent)
 		var radii: Array = [body[body.size() - 2][1], body[body.size() - 2][2]]

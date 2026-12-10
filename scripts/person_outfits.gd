@@ -68,8 +68,8 @@ const OUTFITS := {
 		STATE_WINTER: {"layer": "jacket", "sleeves": "long", "scarf": true, "scarf_color": Color("416b54"), "headwear": "knit", "knit_color": Color("5d8a6e"), "mittens": true, "mitten_color": Color("4f7f64"), "boots": "tall", "trim": false, "pom": true, "lod2_scarf": true},
 	},
 	8: {
-		# Spring: unchanged uniform (the outfit only documents the intent).
-		STATE_SPRING: {"layer": "none", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		# Spring: unchanged uniform, so no entry (an empty outfit is today's look
+		# and normalizes to the summer dress instead of duplicating its shapes).
 		STATE_AUTUMN: {"layer": "none", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "tall", "trim": false, "pom": false, "lod2_scarf": true},
 		# Winter: the railway cap stays (variant B of the Christmas choice); the
 		# Christmas state below is variant A with the red cap instead.
@@ -137,6 +137,29 @@ static func dress_state(dress: int) -> int:
 
 static func is_christmas_dress(dress: int) -> bool:
 	return dress == DRESS_PLAIN_CHRISTMAS or dress == DRESS_CHRISTMAS
+
+
+## Whether the look has a (non-empty) outfit entry for a state; Christmas counts
+## through its winter outfit. Cheap table lookup, no copy made.
+static func has_outfit(look: int, outfit_state: int) -> bool:
+	var by_state: Dictionary = OUTFITS.get(look, {})
+	if outfit_state == STATE_CHRISTMAS:
+		return by_state.has(STATE_WINTER)
+	return by_state.has(outfit_state)
+
+
+## The dress key a look actually needs on the shape caches: anything outside
+## 0..5 is plain, and a look with an empty outfit in a seasonal state (outside
+## the pilot, and summer) shares the legacy plain/Christmas shapes instead of
+## duplicating them under a new key.
+static func normalize_dress(look: int, dress: int) -> int:
+	if dress < DRESS_PLAIN or dress > DRESS_CHRISTMAS:
+		return DRESS_PLAIN
+	if dress < DRESS_SPRING:
+		return dress
+	if has_outfit(look, dress_state(dress)):
+		return dress
+	return DRESS_PLAIN_CHRISTMAS if dress == DRESS_CHRISTMAS else DRESS_PLAIN
 
 
 ## The hand-matched outfit of a pilot look in a state, {} when the look keeps

@@ -17,11 +17,24 @@ var atlas_material: StandardMaterial3D
 var templates := {}
 ## Person shapes: geometry + colour recipe once per look x LOD x dress.
 var shapes := {}
-## Per-dress readiness: one PackedByteArray per dress state, one byte per look with
-## bit `lod` set once that shape exists. A byte per look (not one shared int) keeps
-## working when the append-only catalogue grows past 21 looks. Kept beside `shapes`
-## so the per-frame preparation never allocates; `_mask_for` grows the list lazily.
+## Per-dress readiness: one PackedByteArray per dress state (a fixed array of
+## STATES.size() + 1, preallocated so the per-frame path never resizes it), one
+## byte per look with bit `lod` set once that shape exists. A byte per look (not
+## one shared int) keeps working when the append-only catalogue grows past 21
+## looks. Kept beside `shapes` so the per-frame preparation never allocates.
 var _ready_masks: Array = []
+
+
+func _init() -> void:
+	_ready_masks = _fresh_masks()
+
+
+## Fresh readiness masks for every valid dress state (0..5).
+func _fresh_masks() -> Array:
+	var masks: Array = []
+	for i in PersonOutfits.STATES.size() + 1:
+		masks.append(PackedByteArray())
+	return masks
 ## Colour variants are lazy and bounded; an arbitrary clothes colour from an old or
 ## imported world must not grow the cache without a limit.
 const PERSON_VARIANT_LIMIT := 540
@@ -196,12 +209,15 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 	if kind == "snowman": color = Color.WHITE  # One fixed coat, independent of the person's colour.
 	# A person dresses for the view's season and Christmas state: its own template
 	# per look. `_head` passes the dress stored on the node so a model never changes
-	# its appearance while the sliced shape preparation is still running.
+	# its appearance while the sliced shape preparation is still running. The dress
+	# is normalized here, at the cache entrance: out-of-range states and seasonal
+	# states of looks without an outfit share the legacy plain/Christmas keys.
+	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
 	var person_dress: int = 0
 	if kind == "person":
-		person_dress = dress if dress >= 0 else PersonOutfits.dress_for(_view_season(), view.christmas if view != null else false)
+		var raw_dress: int = dress if dress >= 0 else PersonOutfits.dress_for(_view_season(), view.christmas if view != null else false)
+		person_dress = PersonOutfits.normalize_dress(person_look, raw_dress)
 	var cap: bool = kind == "person" and PersonOutfits.is_christmas_dress(person_dress)
-	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
 	var silhouette_key: float = _options().silhouette if kind == "tree" and lod > 0 else 0.0
 	# Saved JSON numbers are floats: quantise a person's colour key so tiny noise
 	# cannot create a duplicate variant; the rendered variant keeps the given colour.
@@ -316,7 +332,7 @@ func _touch_variant(key: Array) -> void:
 func release_world_cache() -> void:
 	world_cache_releases += 1
 	shapes.clear()
-	_ready_masks = []
+	_ready_masks = _fresh_masks()
 	shapes_built = 0
 	variants_built = 0
 	shape_ms = 0.0
@@ -331,28 +347,25 @@ func release_world_cache() -> void:
 ## the next preparation pass only marks them again.
 func _drop_person_templates() -> void:
 	_built_variant_serial = PersonLookAssign.variant_serial
-	_ready_masks = []
+	_ready_masks = _fresh_masks()
 	_variant_clock = 0
 	_variant_uses.clear()
 	for key in templates.keys():
 		if key is Array and key.size() > 0 and key[0] == "person": templates.erase(key)
 
 
-## The readiness byte array of one dress state, grown on demand. A legacy bool
-## passed by older callers converts to dress 0/1, which is exactly its old index.
-func _mask_for(dress: int) -> PackedByteArray:
-	var index := clampi(dress, 0, 120)
-	while _ready_masks.size() <= index:
-		_ready_masks.append(PackedByteArray())
-	return _ready_masks[index]
-
-
+## Marks a shape ready. The dress index comes from the normalized cache entrance
+## (`_base_mesh`, `prepare_person_shapes`), so the fixed mask array is indexed
+## directly; a legacy bool passed by older callers converts to dress 0/1, which
+## is exactly its old index.
 func _mark_shape(look: int, lod: int, dress: int) -> void:
-	var ready: PackedByteArray = _mask_for(dress)
+	if dress < 0 or dress >= _ready_masks.size():
+		return
+	var ready: PackedByteArray = _ready_masks[dress]
 	if ready.size() <= look: ready.resize(maxi(look + 1, PersonLooks.count()))
 	ready[look] = ready[look] | (1 << lod)
 	# A packed array is a value: store the updated bytes back (rare, only per new shape).
-	_ready_masks[clampi(dress, 0, 120)] = ready
+	_ready_masks[dress] = ready
 
 
 func _shape_ready(look: int, dress: int) -> bool:
@@ -376,26 +389,29 @@ func prepare_person_shapes(poses: Array, dress: int, budget_us := 2500) -> void:
 	for pose in poses:
 		if pose.kind != "person": continue
 		var look: int = PersonLooks.normalize(pose.look)
-		if _shape_ready(look, dress): continue
+		# Normalized per look: looks without a seasonal outfit share the legacy
+		# plain/Christmas shapes instead of building seasonal duplicates.
+		var state_dress: int = PersonOutfits.normalize_dress(look, dress)
+		if _shape_ready(look, state_dress): continue
 		for lod in 3:
-			if dress >= 0 and dress < _ready_masks.size():
-				var ready: PackedByteArray = _ready_masks[dress]
-				if look < ready.size() and ready[look] & (1 << lod) != 0: continue
-			var key := [look, lod, dress]
+			var ready: PackedByteArray = _ready_masks[state_dress]
+			if look < ready.size() and ready[look] & (1 << lod) != 0: continue
+			var key := [look, lod, state_dress]
 			var shape = shapes.get(key)
 			if shape == null:
 				var shape_started := Time.get_ticks_usec()
-				shape = CharacterModels.new().person_shape(view, lod, dress, look)
+				shape = CharacterModels.new().person_shape(view, lod, state_dress, look)
 				shape_ms += (Time.get_ticks_usec() - shape_started) / 1000.0
 				shapes[key] = shape
 				shapes_built += 1
-			_mark_shape(look, lod, dress)
+			_mark_shape(look, lod, state_dress)
 			if Time.get_ticks_usec() - started >= budget_us: return
 
 
 func person_shapes_ready(look: int, dress: int) -> bool:
 	_sync_variant()
-	return _shape_ready(PersonLooks.normalize(look), dress)
+	var normalized_look: int = PersonLooks.normalize(look)
+	return _shape_ready(normalized_look, PersonOutfits.normalize_dress(normalized_look, dress))
 
 
 ## How many looks still need a shape for this dress state; the benchmark waits for zero.
@@ -441,7 +457,7 @@ static func mesh_bytes(mesh: Mesh) -> int:
 func character(kind: String, color: Color, look := 0) -> Node3D:
 	# Every level of the combination is built up front, so switching LOD only swaps meshes.
 	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
-	var person_dress: int = PersonOutfits.dress_for(_view_season(), view.christmas if view != null else false) if kind == "person" else 0
+	var person_dress: int = PersonOutfits.normalize_dress(person_look, PersonOutfits.dress_for(_view_season(), view.christmas if view != null else false)) if kind == "person" else 0
 	var model := Character.new()
 	if kind in ANIMAL_HEIGHTS:
 		model.nominal_height = ANIMAL_HEIGHTS[kind]

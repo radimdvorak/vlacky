@@ -23,6 +23,8 @@ static func draw_character(canvas, kind: String, tint: Color, christmas := false
 	look = Looks.normalize(look)
 	if dress < 0:
 		dress = 1 if christmas else 0
+	# Looks without a seasonal outfit share the legacy cache entries (like 3D).
+	dress = Outfits.normalize_dress(look, dress)
 	var christmas_on := Outfits.is_christmas_dress(dress)
 	if kind == "person" and look > 0 and cached_looks and canvas is BatchCanvas:
 		# A catalogue look costs 3-4x look 0 to tessellate; a walking figure redraws it

@@ -48,8 +48,8 @@ func _run() -> void:
 		return
 	DirAccess.make_dir_recursive_absolute(_out)
 	if "--measure" in OS.get_cmdline_user_args():
-		await _measure()
-		quit()
+		var measure_ok: bool = await _measure()
+		quit(0 if measure_ok else 1)
 		return
 	await _capture()
 	quit()
@@ -60,8 +60,10 @@ func _wants(stage: String) -> bool:
 
 
 ## Triangles, surfaces, height, chest colour, shape build time and size of every
-## pilot look x state x LOD, against the production budgets.
-func _measure() -> void:
+## pilot look x state x LOD, against the production budgets. Returns false when
+## any combination exceeds its budget or the JSON cannot be written, so the
+## process exit code carries the verdict.
+func _measure() -> bool:
 	var view = View.new()
 	view.model_lod_enabled = true
 	root.add_child(view)
@@ -107,6 +109,7 @@ func _measure() -> void:
 	print("MEASURE done ok=%s rows=%d -> %s" % [str(ok), rows.size(), path])
 	view.queue_free()
 	await process_frame
+	return ok
 
 
 func _capture() -> void:
