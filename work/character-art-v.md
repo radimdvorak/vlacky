@@ -155,3 +155,55 @@ Klíčové soubory:
   ve skutečné sezónní scéně; `overhead-autumn.png`, `overhead-winter.png` –
   herní nadhled s LOD podle kamery.
 - `board-2d.png` – 2D tabule 6 × 5 stavů zvětšeně i v herním měřítku.
+
+## Review a převzetí vedoucím (2026-12-10)
+
+- Výtvarná kontrola vedoucího po 1. kole: ve 3D byl sezónní rozdíl v herním
+  měřítku slabý (kulich jako plochý baret, kluk v zimě stejně červený jako
+  v létě, vesta splývala) a tabule měla všem stejnou barvu. 2. kolo (`876905d`)
+  to opravilo: kulich s lemem a bambulí, kontrastní vesty, jarní lišty, barvy
+  `TRAIN_COLORS` na tabulích.
+- Nezávislé statické review (Codex Sol 6.2 Medium nad `dbea9da`): 5 nálezů,
+  všechny potvrzené a opravené v `632e147`: P1 práce při každé synchronizaci
+  i s vypnutým pilotem (dress se nyní odvozuje jen při změně vstupů, masky
+  jsou předalokované), P2 neomezené klíče `dress` (normalizace na vstupech
+  cache, vzhledy s prázdným outfitem sdílejí klíče 0/1), P2 testy nesrovnávaly
+  s 0.34.0 (otisky SHA-256 z `0ba83e3`: 216 × 3D, 72 × 2D, shoda přesná;
+  integrační kontrola výměny meshe až po třetím LOD), P3 lem bundy u černé
+  barvy, P3 `-Measure` vracel 0 i při překročení. Vedoucí ověřil horkou cestu
+  ve `world_view.gd` (`_refresh_person_dress`): ustálená scéna porovná jen
+  čtyři pole na synchronizaci a u každého člověka jedno celé číslo.
+- Testy na `632e147`: `UI` 4 698 / 0 selhání, `Full` 8 690 / 0 selhání.
+- Poznámka k renderům: 2D tabule a 3D tabule mají u některých vzhledů jinou
+  barvu oblečení (2D portréty používají vlastní pořadí barev), srovnávat je
+  proto podle tvaru a doplňků, ne podle barvy.
+
+## Ke schválení uživatelem (před V-B)
+
+1. Celkový koncept šesti pilotních vzhledů ve 3D a 2D (tabule `board-front`,
+   `board-tq`, `board-details`, `board-2d`, scény `group-*`, `overhead-*`).
+2. Železničář o Vánocích: A = vánoční čepice místo železničářské (nyní),
+   B = ponechá si železničářskou čepici.
+3. Léto beze změny (dnešní vzhled) – potvrdit, nebo cíleně přidat krátké
+   rukávy či klobouček jedné dvěma postavám.
+
+## Zkušenost s pracovníkem Muse Ember 1.1 Max
+
+- **Implementace:** funkční napoprvé, architekturu ze zadání dodržel a sám
+  zvolil rozumné řešení rozpočtu (sezónní vrstva nahrazuje profil trupu místo
+  přidané skořápky). Výtvarně první kolo příliš opatrné, druhé kolo podle
+  konkrétních pokynů dobré.
+- **Samostatnost:** vysoká; bez dotazů dodal kód, nástroj renderů, 95 PNG,
+  měření i studii; sám opravil oříznuté záběry.
+- **Pravidla projektu:** dodržena (worktree, temp, `.uid`, žádný push, žádný
+  zásah do simulace, CHANGELOG beze změny).
+- **Testy:** rozsáhlé, ale v 1. kole s mezerou: shoda s produkcí se ověřovala
+  porovnáním dvou aktuálních generátorů, ne proti 0.34.0. Po review doplnil
+  správné referenční otisky.
+- **Review:** 5 nálezů (1 × P1 výkon v horké cestě, 2 × P2, 2 × P3); žádná
+  chyba ve výstupu produkce, ale P1 by porušil požadavek na nulovou práci
+  každý snímek.
+- **Spotřeba a čas:** tři kola (pilot, výtvarné kolo, opravy z review),
+  kvóta Muse 0 → 1 % týdně, 1 → 3 % v 5h okně; první kolo zhruba 20–25 minut
+  podle hodin vedoucího (přesný čas vlákna Relay neuvádí). Review Codex Sol
+  stálo ≈ 3 % týdenní kvóty Codexu.
