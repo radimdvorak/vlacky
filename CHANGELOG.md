@@ -4,6 +4,12 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+## [0.33.0] – 2026-12-10
+
+Plynulejší 3D hra, hlavně ve světech s hřišti, kde si hrají postavičky, a s plujícími loďkami.
+
+- Ve 3D je hra plynulejší, nejvíc ve světech, kde si postavičky hrají na hřištích nebo kde po vodě plují loďky. Pomáhá to trochu i u železničních přejezdů a čekajících vlaků. Vzhled hry ani mapa se nemění.
+
 ## [0.32.0] – 2026-12-09
 
 Postavičky mají různé obličeje, účesy a oblečení a s mnoha postavičkami je hra plynulejší ve 3D i na mapě.
