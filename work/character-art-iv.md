@@ -2,7 +2,7 @@
 
 Datum: 2026-12-10
 Větev: `experiment/character-art-iv-animals` (výchozí revize `88e0806`, release 0.33.0)
-Stav: **IV-C je hotová, čeká na schválení sloučení.** Ověření C proběhlo na Galaxy Tab A7. Moto G73 zůstává neověřený.
+Stav: **Hotovo, začleněno do `main` 2026-12-10 (vydání 0.34.0).** Ověření C proběhlo na Galaxy Tab A7. Moto G73 zůstává neověřený.
 
 ## IV-C úklid
 
