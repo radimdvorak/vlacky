@@ -355,18 +355,29 @@ func _run_inner() -> Dictionary:
 	if pilot == null:
 		return {}
 	var snapshot: Dictionary = Store.capture(pilot.world) if initial_snapshot.is_empty() else initial_snapshot
+	var animal_style: int = pilot.view.options.animal_style
 	var style_switch := {}
+	var animal_ids := {}
 	if character_art_animals:
-		_add_character_art_animals(pilot.world)
+		animal_ids = _add_character_art_animals(pilot.world)
 		snapshot = Store.capture(pilot.world)
-	if measure_style_switch and animal_style_override >= 0:
-		var other := 3 if animal_style_override == 0 else 0
+	if measure_style_switch:
+		pilot.view.sync()
+		if not _animal_crowd_ready(pilot.view, animal_ids, animal_style):
+			push_error("Animal crowd is missing its initial style models.")
+			pilot.queue_free()
+			return {}
+		var other := 3 if animal_style == 0 else 0
 		var switch_started := Time.get_ticks_usec()
 		pilot.view.set_animal_style(other)
 		pilot.view.sync()
-		style_switch = {"from": animal_style_override, "to": other,
-			"ms": (Time.get_ticks_usec() - switch_started) / 1000.0}
-		pilot.view.set_animal_style(animal_style_override)
+		style_switch = {"from": animal_style, "to": other,
+			"ms": (Time.get_ticks_usec() - switch_started) / 1000.0, "active_species": animal_ids.keys()}
+		if not _animal_crowd_ready(pilot.view, animal_ids, other):
+			push_error("Animal crowd is missing its replacement style models.")
+			pilot.queue_free()
+			return {}
+		pilot.view.set_animal_style(animal_style)
 		pilot.view.sync()
 	var saved_bounds: Rect2 = pilot.view.bounds
 	var railway_bounds: Rect2 = pilot.world._scene_bounds(false)
@@ -1965,7 +1976,7 @@ func _run_inner() -> Dictionary:
 		extra_report["switch_diag"] = await _run_switch_diag(snapshot, scenario if scenario_cases else "")
 	if post3d_diag:
 		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
-	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "animal_style": animal_style_override, "animal_crowd": character_art_animals, "style_switch": style_switch, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
+	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "animal_style": animal_style, "animal_crowd": character_art_animals, "style_switch": style_switch, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 	if hitch_gameplay_cases or hitch_world_cases:
 		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios}
 	if steady_from > 0.0: out["steady_from_s"] = steady_from
@@ -3206,6 +3217,7 @@ class BoatChase extends Node:
 ## measures the same world in O and C. Only the benchmark fixture uses this.
 static func _add_character_art_animals(world) -> Dictionary:
 	var kinds := ["rabbit", "cat", "dog", "turtle", "deer"]
+	var ids := {}
 	var stations: Array = world._stations
 	for i in kinds.size():
 		var item := Experiment.Main.Cargo.new()
@@ -3218,7 +3230,22 @@ static func _add_character_art_animals(world) -> Dictionary:
 			world._cargo_layer.add_child(item)
 			item.position = Vector2(1248, 864)
 		world._cargo.append(item)
-	return {"character_art_animals": kinds.size()}
+		ids[kinds[i]] = item.get_instance_id()
+	return ids
+
+
+static func _animal_crowd_ready(view, ids: Dictionary, style: int) -> bool:
+	for kind in ids:
+		var model: Node3D = view.payloads.get(ids[kind])
+		if model == null or not model.visible or model.get_child_count() == 0: return false
+		var part := model.get_child(0) as MeshInstance3D
+		if part == null or part.mesh == null: return false
+		if style != 0 or kind == "rabbit":
+			if model.get_meta("character_kind", "") != kind: return false
+			var lod: int = model.get_meta("lod_level")
+			if part.mesh != view.model_lod.mesh(kind, Color.WHITE, lod).mesh: return false
+		elif model.has_meta("character_kind"): return false
+	return true
 
 
 ## A crowd on the first station platform: extra figures (the same in C and D) so

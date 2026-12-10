@@ -1277,9 +1277,6 @@ func _figure_camera_checks(view: ViewMode) -> void:
 	view.set_mode(ViewMode.CAB, cat_id)
 	view._snap = true
 	view._update_camera(0, view.view.pose_for(cat_id))
-	var cat_frame: Transform3D = view.view.figure_frame(view.view.pose_for(cat_id))
-	var cat_eye: Vector3 = cat_frame.origin + Vector3.UP * ViewMode.FIGURE_EYE_HEIGHT["cat"] + cat_frame.basis.x * ViewMode.FIGURE_EYE_FORWARD["cat"]
-	_check(view.view.camera.position.distance_to(cat_eye) < 0.001, "A cat's eye sits lower than a person's, at its painted eyes")
 	# Every animal species uses the eye centre of its C model and hides its own body,
 	# even after the camera LOD swaps the mesh.
 	var eye_friends: Array = [cat]
@@ -1299,21 +1296,28 @@ func _figure_camera_checks(view: ViewMode) -> void:
 		view._snap = true
 		view._update_camera(0, friend_pose)
 		var friend_frame: Transform3D = view.view.figure_frame(friend_pose)
-		var expected: Vector3 = friend_frame.origin + Vector3.UP * ViewMode.FIGURE_EYE_HEIGHT[kind] + friend_frame.basis.x * ViewMode.FIGURE_EYE_FORWARD[kind]
-		_check(view.view.camera.position.distance_to(expected) < 0.001 and (-view.view.camera.basis.z).dot(friend_frame.basis.x) > 0.99,
-			"%s looks from its C model eyes, %.2f m up and %.2f m ahead" % [kind, ViewMode.FIGURE_EYE_HEIGHT[kind], ViewMode.FIGURE_EYE_FORWARD[kind]])
-		var painted_eye := AnimalModel.eye_positions(kind, 3)
-		_check(absf(ViewMode.FIGURE_EYE_HEIGHT[kind] - painted_eye.y) <= 0.04 and absf(ViewMode.FIGURE_EYE_FORWARD[kind] - painted_eye.x) <= 0.06,
-			"%s camera matches the painted eye position (%.3f, %.3f)" % [kind, painted_eye.x, painted_eye.y])
 		var own: Node3D = view.view.payloads[friend_id]
+		_check(view.view.camera.position.distance_to(_model_eye(own, kind)) < 0.001 and (-view.view.camera.basis.z).dot(friend_frame.basis.x) > 0.99,
+			"%s camera looks forward from the painted eyes of its C model" % kind)
 		if own.has_meta("character_kind"):
 			view.view.model_lod.set_character_lod(own, 2)
 			_check(own.find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2),
 				"%s hides its own LOD model from the eye camera" % kind)
 			view.view.model_lod.set_character_lod(own, 0)
-	_check(ViewMode.FIGURE_EYE_HEIGHT["turtle"] < ViewMode.FIGURE_EYE_HEIGHT["cat"]
-		and ViewMode.FIGURE_EYE_HEIGHT["cat"] < ViewMode.FIGURE_EYE_HEIGHT["deer"],
-		"The turtle's eye is lowest and the deer's higher than a cat's")
+	view.view.set_animal_style(0)
+	view.view.sync()
+	var old_heights := {"rabbit": 0.38, "cat": 0.30, "dog": 0.30, "turtle": 0.20, "deer": 0.38}
+	for friend in eye_friends:
+		var id: int = friend.get_instance_id()
+		view.set_mode(ViewMode.CAB, id)
+		view._snap = true
+		view._update_camera(0, view.view.pose_for(id))
+		var old_anchor: Vector3 = view.view.point(friend.global_position, 0.04)
+		var old_eye: Vector3 = old_anchor + Vector3.UP * float(old_heights[friend.character_kind])
+		_check(view.view.camera.position.distance_to(old_eye) < 0.001,
+			"%s in style O keeps its historical ground lift and upright eye position" % friend.character_kind)
+	view.view.set_animal_style(3)
+	view.view.sync()
 	view.set_mode(ViewMode.CAB, walker_id)
 	world.set_chase_camera(false)
 	pose = view.view.pose_for(walker_id)
@@ -1414,6 +1418,8 @@ func _figure_camera_checks(view: ViewMode) -> void:
 	world.set_chase_camera(false)
 	view.set_mode(ViewMode.CAB, car_rider_id)
 	_check(car_model.find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2) and view.view.payloads[car_rider_id].find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2), "First person inside a car hides the rider and the car body")
+	_animal_road_camera_checks(view, cat, car, car.seats[1])
+	_animal_road_camera_checks(view, cat, bus, bus.seats[1 - bus.seats.find(seat)])
 
 	world.set_chase_camera(true)
 	view.set_mode(ViewMode.CAB, train_rider_id)
@@ -1428,8 +1434,8 @@ func _figure_camera_checks(view: ViewMode) -> void:
 	view.set_mode(ViewMode.CAB, train_rider_id)
 	view._snap = true
 	view._update_camera(0, view.view.pose_for(train_rider_id))
-	var rabbit_frame: Transform3D = view.view.figure_frame(view.view.pose_for(train_rider_id))
-	var rabbit_eye: Vector3 = rabbit_frame.origin + Vector3.UP * ViewMode.FIGURE_EYE_HEIGHT["rabbit"] + rabbit_frame.basis.x * ViewMode.FIGURE_EYE_FORWARD["rabbit"]
+	var rabbit_model: Node3D = view.view.payloads[train_rider_id]
+	var rabbit_eye := _model_eye(rabbit_model, "rabbit")
 	_check(view.view.camera.position.distance_to(rabbit_eye) < 0.001, "A rabbit riding the wagon looks from its own eyes")
 	var train: Train = world._trains[0]
 	var motion: Dictionary = train.capture_motion()
@@ -1439,8 +1445,7 @@ func _figure_camera_checks(view: ViewMode) -> void:
 	view.view.sync()
 	view._snap = true
 	view._update_camera(0, view.view.pose_for(train_rider_id))
-	rabbit_frame = view.view.figure_frame(view.view.pose_for(train_rider_id))
-	rabbit_eye = rabbit_frame.origin + Vector3.UP * ViewMode.FIGURE_EYE_HEIGHT["rabbit"] + rabbit_frame.basis.x * ViewMode.FIGURE_EYE_FORWARD["rabbit"]
+	rabbit_eye = _model_eye(rabbit_model, "rabbit")
 	_check(view.view.camera.position.distance_to(rabbit_eye) < 0.001 and view.view.camera.position.distance_to(before_ride) > 0.001,
 		"The eye camera follows a rabbit riding a moving wagon")
 	world.request_train_action(train.get_instance_id(), "stop")
@@ -1471,6 +1476,46 @@ func _figure_camera_checks(view: ViewMode) -> void:
 	view.view.sync()
 	# Leave the cab as the rest of the suite expects before it opens the map.
 	view.set_mode(ViewMode.CAB, world._trains[0].cars[0].get_instance_id())
+
+
+func _animal_road_camera_checks(mode: ViewMode, cat: Main.Cargo, vehicle, seat) -> void:
+	var view := mode.view
+	var id := cat.get_instance_id()
+	var previous_parent := cat.get_parent()
+	var previous_position := cat.position
+	var previous_seat_item = seat.load_item
+	cat.place(seat, Vector2.ZERO, false)
+	seat.load_item = cat
+	view.sync()
+	mode.set_mode(ViewMode.CAB, id)
+	mode._snap = true
+	mode._update_camera(0, view.pose_for(id))
+	var seated: Node3D = view.payloads[id]
+	var before := view.camera.position
+	_check(seated.scale.y < 0.8 and before.distance_to(_model_eye(seated, "cat")) < 0.001,
+		"A cat in a %s looks from the scaled model eyes" % vehicle.kind)
+	var old_position: Vector2 = vehicle.position
+	vehicle.position += Vector2(18, 0)
+	view.sync()
+	var owner: Node3D = view.models[vehicle.get_instance_id()]
+	var flat := owner.transform
+	owner.rotate_object_local(Vector3.FORWARD, 0.18)
+	view._sync_payloads()
+	mode._snap = true
+	mode._update_camera(0, view.pose_for(id))
+	var all_hidden := [seated, owner].all(func(model): return model.find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2))
+	_check(not owner.basis.is_equal_approx(flat.basis) and view.camera.position.distance_to(before) > 0.1
+		and view.camera.position.distance_to(_model_eye(seated, "cat")) < 0.001 and all_hidden,
+		"The eye camera follows the cat in a moving, pitched %s with both the rider and vehicle hidden" % vehicle.kind)
+	vehicle.position = old_position
+	cat.place(previous_parent, previous_position, false)
+	seat.load_item = previous_seat_item
+	view.sync()
+
+
+func _model_eye(model: Node3D, kind: String) -> Vector3:
+	var eye := AnimalModel.eye_positions(kind, 3)
+	return model.transform * Vector3(eye.x, eye.y, 0)
 
 
 func _cab_picker_checks(view: ViewMode) -> void:

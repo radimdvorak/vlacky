@@ -127,7 +127,7 @@ class PayloadPose extends RefCounted:
 	var color := Color.WHITE
 	var look := 0  # Catalogue look; the A/B reference switch maps it to 0 for drawing.
 	var christmas := false  # A crate wrapped as a gift (the Christmas mode).
-	var height := 0.0
+	var height := 0.0  # Surface height on a support, local lift elsewhere (metres).
 	var hop := 0.0  # Extra lift of a figure jumping after a 3D tap.
 	var seat := -1  # Seat of a passenger in a boat: 0 or 1; -1 elsewhere.
 	var support_kind := ""  # Rendering support; not an additional saved object.
@@ -545,13 +545,19 @@ func read_payloads_run() -> Array[PayloadPose]:
 		if not item.character_kind.is_empty() and not ("kind" in parent) and not (parent is Station) and not (parent is Boat) and not ("load_item" in parent):
 			var deck := WalkwayCrossings.footbridge_height(walkway_footbridges, item.global_position)
 			if deck < 0.0: deck = WalkwayCrossings.rail_deck_height(walkway_rail_crossings, item.global_position)
-			if deck >= 0.0: pose.height = maxf(0.0, deck - 0.04)
+			if deck >= 0.0:
+				pose.support_kind = "deck"
+				pose.height = deck
 		if "kind" in parent and parent.kind in ["playground", "garden"]:
 			var p: Vector3 = parent.payload_pose(item)
 			pose.transform.origin = parent.to_global(Vector2(p.x, p.y))
 			pose.height = p.z * 0.02
-		if parent is Station: pose.support_kind = "station"
-		if "kind" in parent and parent.kind == "pier": pose.height = 0.158
+		if parent is Station:
+			pose.support_kind = "station"
+			pose.height = 0.14
+		if "kind" in parent and parent.kind == "pier":
+			pose.support_kind = "pier"
+			pose.height = 0.198
 		if parent is Boat:
 			if parent.held: continue
 			pose.owner_id = parent.get_instance_id()

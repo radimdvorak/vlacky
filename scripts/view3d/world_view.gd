@@ -39,13 +39,14 @@ const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 var options: RenderOptions = RenderOptions.gameplay()
 const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
 const BoatModels := preload("res://scripts/view3d/boat_models.gd")
+const Boat := preload("res://scripts/boat.gd")
+const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
 var model_lod := ModelLOD.new()
 var model_lod_enabled := false
 var _models_lod := false
-## The experimental animal style is an explicit view setting, read from RenderOptions once
-## per rebuild and changed through `set_animal_style`; the payload/LOD loops only compare
-## this cached int. Style 0 therefore adds no animal work to the game loop.
+## Read from RenderOptions on rebuild and updated by the explicit setter.
 var _animal_style := 0
+var _animal_eyes: Dictionary = {}
 const State := preload("res://scripts/world_state.gd")
 const WorldScale := preload("res://scripts/world_scale.gd")
 const Walkways := preload("res://scripts/walkways.gd")
@@ -55,6 +56,9 @@ const SCALE := WorldScale.SCALE
 ## Species drawn by the shared animal model; they stand on the ground plane itself,
 ## unlike people and the snowman, who keep the historical 4 cm lift.
 const ANIMAL_KINDS := ["rabbit", "cat", "dog", "turtle", "deer"]
+const CAR_PASSENGER_SCALE := 0.85
+## Extra room under the roof for a wooden rabbit's ears.
+const CAR_WOODEN_RABBIT_SCALE := 0.78
 ## The highest bob of a sailing boat above the water layer.
 const BOAT_BOB := 0.005
 ## The largest roll of a sailing boat in radians.
@@ -196,7 +200,9 @@ class PayloadLook extends RefCounted:
 	var wish := ""
 	var lod := false
 	var christmas := false
-	var animal_style := 0
+	var wooden_animal := false
+	var ground_lift := 0.04
+	var car_scale := CAR_PASSENGER_SCALE
 
 
 ## Everything a payload transform and its wish bubble depend on. Owner and boat
@@ -1694,13 +1700,18 @@ func pose_for(id: int):
 	return pose if pose != null else _live_payload_poses.get(id)
 
 
-## The experimental animal style is an explicit view setting: read once from RenderOptions
-## on rebuild and changed only through this setter. The gameplay style 0 keeps the original
-## per-payload paths and adds no animal template or LOD work to the frame loop.
+## Invalidate only the animal looks; the next sync replaces their nodes at the current LOD.
 func set_animal_style(style: int) -> void:
-	_animal_style = clampi(style, 0, 3)
-	options.animal_style = _animal_style
-	model_lod.set_animal_style(_animal_style)
+	style = clampi(style, 0, 3)
+	options.animal_style = style
+	if _animal_style == style: return
+	_animal_style = style
+	_animal_eyes.clear()
+	model_lod.set_animal_style(style)
+	for id in _payload_looks.keys():
+		if _payload_looks[id].kind in ANIMAL_KINDS:
+			_payload_looks.erase(id)
+			_payload_styles.erase(id)
 
 
 func sync() -> void:
@@ -1812,14 +1823,6 @@ static func detail_range_for(distance: float) -> float:
 ## Height of a passenger above the ground for each vehicle kind.
 static func _seat_height(kind: String) -> float:
 	return 0.38 if kind == "bus" else (0.105 if kind == "car" else 0.63)
-
-
-## Feet height of a payload on the ground. A station platform keeps its own deck;
-## animals stand on the ground plane, while people and the snowman keep the historical
-## 4 cm lift that clears the first painted ground layer.
-static func _ground_offset(kind: String, support_kind: String) -> float:
-	if support_kind == "station": return 0.14
-	return 0.0 if kind in ANIMAL_KINDS else 0.04
 
 
 func set_detail_zoom(distance: float) -> void:
@@ -2105,28 +2108,23 @@ func _sync_payloads() -> void:
 	# Missing Christmas/plain shapes are built in small slices; a person keeps the
 	# previous mesh until all three LODs of its look are ready.
 	if model_lod_enabled: model_lod.prepare_person_shapes(poses, christmas)
-	var animal_style: int = _animal_style
 	for pose in poses:
 		live[pose.id] = true
 		_live_payload_poses[pose.id] = pose
-		var animal := false
-		var lod_character: bool = pose.kind in ["person", "rabbit", "snowman"]
-		if animal_style != 0:
-			animal = pose.kind in ANIMAL_KINDS
-			if animal:
-				lod_character = true
 		var look: PayloadLook = _payload_looks.get(pose.id)
 		var lod_on := model_lod_enabled
 		var shape_ready := true
 		if lod_on and pose.kind == "person" and payloads.has(pose.id) and look != null and look.christmas != christmas:
 			shape_ready = model_lod.person_shapes_ready(pose.look, christmas)
-		if shape_ready and (look == null or look.kind != pose.kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas or look.animal_style != animal_style):
+		if shape_ready and (look == null or look.kind != pose.kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas):
 			# The style string and its colour text are built only when the look
 			# changes; static cargo and figures skip them on every other frame.
+			var animal: bool = _animal_style != 0 and pose.kind in ANIMAL_KINDS
+			var lod_character: bool = animal or pose.kind in ["person", "rabbit", "snowman"]
 			var style := pose.kind + pose.color.to_html()
 			if pose.kind == "person" and pose.look != 0: style += ":look%d" % pose.look
 			if lod_character: style += ":lod" if lod_on else ":legacy"
-			if animal: style += ":animal%d" % animal_style
+			if animal: style += ":animal%d" % _animal_style
 			if christmas and pose.kind == "person": style += ":xmas"
 			if not pose.produce.is_empty(): style += ":" + pose.produce
 			if not pose.wish.is_empty(): style += ":wish" + pose.wish
@@ -2134,7 +2132,7 @@ func _sync_payloads() -> void:
 			var previous_level := -1
 			if lod_on and lod_character and payloads.has(pose.id):
 				previous_level = int(payloads[pose.id].get_meta("lod_level", -1))
-			if payloads.has(pose.id) and _payload_styles[pose.id] != style:
+			if payloads.has(pose.id) and _payload_styles.get(pose.id) != style:
 				payloads[pose.id].queue_free()
 				payloads.erase(pose.id)
 				_payload_keys.erase(pose.id)
@@ -2173,7 +2171,9 @@ func _sync_payloads() -> void:
 			look.wish = pose.wish
 			look.lod = lod_on
 			look.christmas = christmas
-			look.animal_style = animal_style
+			look.wooden_animal = animal
+			look.ground_lift = 0.0 if animal else 0.04
+			look.car_scale = CAR_WOODEN_RABBIT_SCALE if animal and pose.kind == "rabbit" else CAR_PASSENGER_SCALE
 		if _payload_owners[pose.id] != pose.owner_id:
 			_payload_owners[pose.id] = pose.owner_id
 			_payload_keys.erase(pose.id)
@@ -2212,31 +2212,20 @@ func _sync_payloads() -> void:
 		key.seat = pose.seat
 		var facing := pose.transform.get_rotation()
 		if not is_nan(pose.heading): facing = pose.heading
-		var y := _ground_offset(pose.kind, pose.support_kind) + pose.height + pose.hop
-		if owner != null: y = owner.position.y + _seat_height(owner.get_meta("kind"))
-		payloads[pose.id].position = point(pose.transform.origin, y)
-		payloads[pose.id].rotation.y = -facing
+		var model: Node3D = payloads[pose.id]
 		if boat_owner != null:
-			var pivot: Node3D = boat_owner.get_meta("pivot")
-			# A seated figure faces the bow in 3D whatever its 2D turn and shrink are.
-			payloads[pose.id].position = pivot.global_transform * (BoatModels.PASSENGER_SEATS[clampi(pose.seat, 0, 1)] + Vector3(0, pose.hop, 0))
-			# The hull's global basis carries its heading, so the figure faces the bow.
-			payloads[pose.id].basis = pivot.global_transform.basis
-			payloads[pose.id].scale = Vector3.ONE
-			payloads[pose.id].visible = boat_owner.visible
+			var frame := _boat_passenger_frame(pose, boat_transform, look.wooden_animal)
+			frame.origin += frame.basis.y * pose.hop
+			model.transform = frame.scaled_local(Vector3.ONE * (Boat.SEAT_FIGURE_SCALE if look.wooden_animal else 1.0))
+			model.visible = boat_visible
 		else:
-			if owner != null:
-				var angle := atan2(owner.basis.x.z, owner.basis.x.x)
-				var flat := Transform2D(angle, Vector2(owner.position.x, owner.position.z) / SCALE)
-				var local: Vector2 = flat.affine_inverse() * pose.transform.origin
-				# Car passengers sit closer together and smaller, so heads stay inside the glass.
-				var in_cabin: bool = owner.get_meta("kind") == "car"
-				payloads[pose.id].position = owner.transform * Vector3(local.x * SCALE * (0.7 if in_cabin else 1.0), _seat_height(owner.get_meta("kind")), local.y * SCALE)
-				payloads[pose.id].basis = owner.basis * Basis(Vector3.UP, -angle_difference(angle, facing))
-			payloads[pose.id].scale = Vector3.ONE * absf(pose.transform.get_scale().x) * (0.85 if owner != null and owner.get_meta("kind") == "car" else 1.0)
-			# Passengers in a car are seen through its transparent windows, near enough for the glass.
 			var in_car: bool = owner != null and owner.get_meta("kind") == "car"
-			payloads[pose.id].visible = not in_car or (owner.has_meta("glass") and owner.get_meta("glass").visible)
+			var frame := _vehicle_passenger_frame(pose, owner, facing, in_car) if owner != null else _ground_payload_frame(pose, facing, look.ground_lift)
+			if owner == null: frame.origin.y += pose.hop
+			var factor: float = absf(pose.transform.get_scale().x) * (look.car_scale if in_car else 1.0)
+			model.transform = frame.scaled_local(Vector3.ONE * factor)
+			# Passengers in a car are seen through its transparent windows, near enough for the glass.
+			model.visible = not in_car or owner_glass
 		if not pose.wish.is_empty():
 			_set_wish_bubble_transparency(payloads[pose.id], WISH_WALK_TRANSPARENCY if pose.moving else 0.0)
 	for id in payloads.keys():
@@ -2309,19 +2298,43 @@ func figure_frame(pose) -> Transform3D:
 		var boat_owner: Node3D = _boats.get(pose.owner_id)
 		if boat_owner != null:
 			var pivot: Node3D = boat_owner.get_meta("pivot")
-			# A seated passenger faces the bow whatever its 2D turn is.
-			return Transform3D(pivot.global_transform.basis, pivot.global_transform * BoatModels.PASSENGER_SEATS[clampi(pose.seat, 0, 1)])
+			var look: PayloadLook = _payload_looks.get(pose.id)
+			return _boat_passenger_frame(pose, pivot.global_transform, look != null and look.wooden_animal)
 		var owner: Node3D = models.get(pose.owner_id)
 		if owner != null:
-			var angle := atan2(owner.basis.x.z, owner.basis.x.x)
-			var flat := Transform2D(angle, Vector2(owner.position.x, owner.position.z) / SCALE)
-			var local: Vector2 = flat.affine_inverse() * pose.transform.origin
-			var in_cabin: bool = owner.get_meta("kind") == "car"
-			var origin: Vector3 = owner.transform * Vector3(local.x * SCALE * (0.7 if in_cabin else 1.0), _seat_height(owner.get_meta("kind")), local.y * SCALE)
-			return Transform3D(owner.basis * Basis(Vector3.UP, -angle_difference(angle, facing)), origin)
-	# Standing or walking on the ground (also a support such as a station platform).
-	var y: float = _ground_offset(pose.kind, pose.support_kind) + pose.height
+			return _vehicle_passenger_frame(pose, owner, facing, owner.get_meta("kind") == "car")
+	var look: PayloadLook = _payload_looks.get(pose.id)
+	return _ground_payload_frame(pose, facing, look.ground_lift if look != null else 0.04)
+
+
+func _ground_payload_frame(pose: State.PayloadPose, facing: float, lift: float) -> Transform3D:
+	var y := pose.height + lift if pose.support_kind.is_empty() else maxf(pose.height, lift)
 	return Transform3D(Basis(Vector3.UP, -facing), point(pose.transform.origin, y))
+
+
+func _boat_passenger_frame(pose: State.PayloadPose, pivot: Transform3D, on_bench: bool) -> Transform3D:
+	# A seated passenger faces the bow whatever its 2D turn is.
+	return Transform3D(pivot.basis, pivot * BoatModels.passenger_seat(pose.seat, on_bench))
+
+
+func _vehicle_passenger_frame(pose: State.PayloadPose, owner: Node3D, facing: float, in_car: bool) -> Transform3D:
+	var angle := atan2(owner.basis.x.z, owner.basis.x.x)
+	var flat := Transform2D(angle, Vector2(owner.position.x, owner.position.z) / SCALE)
+	var local := flat.affine_inverse() * pose.transform.origin
+	# Car passengers sit closer together, inside the glass.
+	var origin := owner.transform * Vector3(local.x * SCALE * (0.7 if in_car else 1.0), _seat_height(owner.get_meta("kind")), local.y * SCALE)
+	return Transform3D(owner.basis * Basis(Vector3.UP, -angle_difference(angle, facing)), origin)
+
+
+func figure_eye_position(pose: State.PayloadPose, frame: Transform3D, legacy_height: float) -> Vector3:
+	var look: PayloadLook = _payload_looks.get(pose.id)
+	if look == null or not look.wooden_animal: return frame.origin + Vector3.UP * legacy_height
+	if not _animal_eyes.has(pose.kind):
+		_animal_eyes[pose.kind] = AnimalModel.eye_positions(pose.kind, _animal_style)
+	var eye: Vector2 = _animal_eyes[pose.kind]
+	var model: Node3D = payloads[pose.id]
+	# Use the model's scale and the seat's full orientation, with a hop-free origin.
+	return frame * (Vector3(eye.x, eye.y, 0) * model.scale.y)
 
 
 ## Where a boat's root node stands, from its 2D pose (the same transform _sync_boats sets).

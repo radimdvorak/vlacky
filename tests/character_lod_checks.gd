@@ -11,6 +11,7 @@ const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
+const WalkwayCrossings := preload("res://scripts/walkway_crossings.gd")
 
 
 ## A tiny canvas double for the 2D portrait: counts calls and keeps a colour/method
@@ -178,6 +179,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	_variant_checks(view, world, check)
 	await _still_person_checks(view, world, people, check)
 	_animal_style_checks(view, world, check)
+	await _animal_seating_checks(tree, check)
 	# Reset drops the old payload nodes and cache; Undo rebuilds them from the restored
 	# world without keeping a stale ArrayMesh from before the reset.
 	var old_person_model = view.payloads.get(people[0].get_instance_id())
@@ -604,10 +606,10 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 	var plain := []
 	for lod in 3: plain.append(_triangles(view.model_lod.mesh("rabbit", Color.WHITE, lod).mesh))
 	check.call(plain == [2184, 560, 96], "Style 0 keeps the exact production rabbit triangles (%s)" % str(plain))
-	check.call(View._ground_offset("rabbit", "") == 0.0 and View._ground_offset("turtle", "") == 0.0
-		and View._ground_offset("person", "") == 0.04 and View._ground_offset("snowman", "") == 0.04
-		and View._ground_offset("person", "station") == 0.14,
-		"Animals stand on the ground plane while people and the snowman keep the historical lift")
+	view.sync()
+	var unchanged := {}
+	for id in view.payloads:
+		if view.pose_for(id).kind not in View.ANIMAL_KINDS: unchanged[id] = view.payloads[id]
 	var animals: Array = []
 	for kind in ["rabbit", "cat", "dog", "turtle", "deer"]:
 		var item := Main.Cargo.new()
@@ -617,6 +619,8 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 		world._cargo.append(item)
 		animals.append(item)
 	view.sync()
+	check.call(animals.all(func(item): return is_equal_approx(view.payloads[item.get_instance_id()].position.y, 0.04)),
+		"Style O keeps the historical 4 cm ground lift for all five animals")
 	for i in [1, 2, 3, 4]:
 		var old: Node3D = view.payloads[animals[i].get_instance_id()]
 		check.call(not old.has_meta("character_kind") and old.get_child_count() == 1 and old.get_child(0).mesh != null,
@@ -675,13 +679,16 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 	var anchor := before.transform
 	view.set_animal_style(0)
 	view.sync()
+	check.call(view.model_lod.animal_templates.is_empty(), "Switching from C to O releases the animal templates")
+	check.call(unchanged.keys().all(func(id): return view.payloads[id] == unchanged[id]),
+		"The style setter and sync keep every unrelated payload model")
 	check.call(animals.slice(1).all(func(item): return not view.payloads[item.get_instance_id()].has_meta("character_kind"))
 		and view.payloads[animals[0].get_instance_id()].has_meta("character_kind"),
 		"Leaving the pilot returns cat, dog, turtle and deer to the old payload path")
 	view.set_animal_style(2)
 	view.sync()
 	var after: Node3D = view.payloads[animals[0].get_instance_id()]
-	check.call(after.transform == anchor and after.has_meta("character_kind"), "A style switch keeps the passenger anchor")
+	check.call(after.transform == anchor and after.has_meta("character_kind"), "Returning to a wooden style restores its original anchor")
 	view.model_lod.set_character_lod(after, 1)
 	check.call(after.get_meta("lod_level") == 1, "A known animal LOD is set to level 1")
 	view.set_animal_style(3)
@@ -692,23 +699,21 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 	var rabbit_width: float = view.model_lod.mesh("rabbit", Color.WHITE, 0).mesh.get_aabb().size.z
 	check.call(rabbit_width >= 0.37 and rabbit_width <= 0.41,
 		"The sitting C rabbit stays about 0.39 m wide for the vehicle seats (%.3f m)" % rabbit_width)
-	check.call(rabbit_width * 0.65 <= 0.27 and rabbit_width * 0.42 * 0.85 <= 0.15 and rabbit_width * 0.62 <= 0.25,
-		"The rabbit's seated width fits the bus, car and boat seat scales")
 	var style_meshes := {}
 	for style in [1, 2, 3]:
 		view.set_animal_style(style)
 		style_meshes[style] = view.model_lod.mesh("rabbit", Color.WHITE, 0).mesh
 	check.call(style_meshes[1] != style_meshes[2] and style_meshes[2] != style_meshes[3] and style_meshes[1] != style_meshes[3],
 		"Each animal style has its own template mesh")
-	before = lod_kept
-	view.model_lod.set_character_lod(before, 0)
 	var kept: Node3D = view.model_lod.character("cat", Color.WHITE)
 	kept.global_position = view.camera.global_position + view.camera.global_basis * Vector3(0, 0, -2)
 	view.payloads[987654322] = kept
-	kept.set_meta("lod_level", 2)
+	var cat_near: Mesh = view.model_lod.mesh("cat", Color.WHITE, 0).mesh
+	# A live node keeps its prepared levels even before a style change is synchronized.
+	view.set_animal_style(0)
 	view.model_lod._head(720.0)
-	check.call(kept.get_meta("lod_level") == 0 and kept.get_child(0).mesh == view.model_lod.mesh("cat", Color.WHITE, 0).mesh,
-		"_head switches a style animal by the height table without dropping it to LOD 2")
+	check.call(kept.get_meta("lod_level") == 0 and kept.get_child(0).mesh == cat_near and view.model_lod.animal_templates.is_empty(),
+		"_head selects a prepared LOD without repopulating the animal cache or reading the active style")
 	view.payloads.erase(987654322)
 	view.payload_root.remove_child(kept)
 	kept.queue_free()
@@ -717,16 +722,142 @@ static func _animal_style_checks(view, world, check: Callable) -> void:
 	local.set_animal_style(2)
 	for kind in ["rabbit", "turtle", "deer"]:
 		for lod in 3: local.mesh(kind, Color.WHITE, lod)
-	var animal_templates := _animal_template_count(local)
+	var animal_templates := local.animal_templates.size()
 	local.release_world_cache()
-	check.call(animal_templates == 9 and _animal_template_count(local) == 0,
-		"A world reset releases the animal style templates, turtle and deer included (%d -> %d)" % [animal_templates, _animal_template_count(local)])
+	check.call(animal_templates == 9 and local.animal_templates.is_empty(),
+		"A world reset releases the animal style templates, turtle and deer included")
 	view.set_animal_style(saved_style)
 	view.model_lod_enabled = saved_lod
 	for item in animals:
 		world._cargo.erase(item)
 		item.queue_free()
 	view.sync()
+
+
+static func _animal_seating_checks(tree: SceneTree, check: Callable) -> void:
+	var world = await Support.fresh_world(tree, null)
+	world._roads.replace([PackedVector2Array([Vector2(100, 600), Vector2(1100, 600)])])
+	world._select_tool(Main.Toolbar.Action.CAR)
+	world._place_car(Vector2(400, 613))
+	world._select_tool(Main.Toolbar.Action.BUS)
+	world._place_car(Vector2(620, 613))
+	var track := Main.Track.new()
+	var curve := Curve2D.new()
+	curve.add_point(Vector2(100, 400))
+	curve.add_point(Vector2(1100, 400))
+	track.use_curve(curve, false)
+	world._track_layer.add_child(track)
+	world._tracks.append(track)
+	world._network.refresh()
+	world._place_train(Vector2(800, 400))
+	world._streams.replace([PackedVector2Array([Vector2(240, 200), Vector2(240, 355)])])
+	world._streams.lakes.append(PackedVector2Array([
+		Vector2(360, 730), Vector2(760, 730), Vector2(760, 1050), Vector2(360, 1050)]))
+	world._streams.refresh()
+	world._place_boat(Vector2(560, 880))
+	world._walkways.replace([
+		PackedVector2Array([Vector2(140, 300), Vector2(340, 300)]),
+		PackedVector2Array([Vector2(440, 350), Vector2(440, 500)]),
+	])
+	world._select_tool(Main.Toolbar.Action.STATION)
+	world._begin_station_placement(Vector2(580, 400))
+	world._finish_station_placement()
+	var pier := Main.Pier.new()
+	pier.world = world
+	pier.position = Vector2(360, 880)
+	world.add_child(pier)
+	world._features.append(pier)
+	Support.settle_animations(tree)
+	check.call(world._cars.size() == 2 and world._trains.size() == 1 and world._boats.size() == 1,
+		"The seating fixture has a car, bus, train and sailboat")
+	if world._cars.size() != 2 or world._trains.is_empty() or world._boats.is_empty():
+		world.queue_free()
+		return
+	var boat = world._boats[0]
+	var pairs := {}
+	for vehicle in world._cars + [world._trains[0], boat]:
+		var rabbits: Array = []
+		for i in 2:
+			var rider := Main.Cargo.new()
+			rider.character_kind = "rabbit"
+			world._cargo_layer.add_child(rider)
+			world._cargo.append(rider)
+			if vehicle == boat:
+				rider.place(boat, Main.Boat.SEAT_LOCALS[i], false)
+				boat.seat_item(rider, i)
+			else:
+				var seat = vehicle.cars[i + 1] if vehicle is Main.Train else vehicle.seats[i]
+				if is_instance_valid(seat.load_item):
+					world._cargo.erase(seat.load_item)
+					seat.load_item.free()
+				rider.place(seat, Vector2.ZERO, false)
+				seat.load_item = rider
+			rabbits.append(rider)
+		pairs[vehicle] = rabbits
+	var view := View.new()
+	view.model_lod_enabled = true
+	world.add_child(view)
+	await view.rebuild(world.world_state)
+	for vehicle in pairs:
+		var kind: String = "wagon" if vehicle is Main.Train else ("boat" if vehicle == boat else vehicle.kind)
+		var basis_model: Node3D = view._boats[boat.get_instance_id()].get_meta("pivot") if vehicle == boat else view.models[(vehicle.cars[1] if vehicle is Main.Train else vehicle).get_instance_id()]
+		var to_vehicle: Transform3D = basis_model.global_transform.affine_inverse()
+		var rabbits: Array = pairs[vehicle]
+		for lod in 3:
+			var boxes: Array[AABB] = []
+			for rabbit in rabbits:
+				var model: Node3D = view.payloads[rabbit.get_instance_id()]
+				view.model_lod.set_character_lod(model, lod)
+				var part: MeshInstance3D = model.get_child(0)
+				boxes.append((to_vehicle * part.global_transform) * part.get_aabb())
+			check.call(not boxes[0].intersects(boxes[1]),
+				"Two occupied %s seats clear each other's transformed rabbit AABBs at LOD %d" % [kind, lod])
+			if kind in ["car", "bus"]:
+				var roof := 0.317 if kind == "car" else 0.9
+				check.call(boxes[0].end.y < roof and boxes[1].end.y < roof,
+					"Both rabbits fit below the %s roof at LOD %d" % [kind, lod])
+			if kind == "boat":
+				check.call(absf(boxes[0].position.y - 0.18) < 0.001 and absf(boxes[1].position.y - 0.18) < 0.001,
+					"Both scaled rabbits stand on the boat bench at LOD %d" % lod)
+	_animal_support_checks(view, world, pier, check)
+	world.queue_free()
+
+
+static func _animal_support_checks(view, world, pier, check: Callable) -> void:
+	var bridge := Vector2(240, 300)
+	var bridge_height := WalkwayCrossings.footbridge_height(world._walkways.crossings.bridges, bridge)
+	var boards := Vector2(440, 400)
+	var board_height := WalkwayCrossings.rail_deck_height(world._walkways.crossings.rails, boards)
+	check.call(bridge_height > 0.04 and board_height > 0.04 and is_instance_valid(world._station),
+		"The support fixture builds a footbridge, rail boards and a station platform")
+	if bridge_height < 0.0 or board_height < 0.0 or not is_instance_valid(world._station): return
+	var figures: Array = []
+	for row in [
+		["ground", world._cargo_layer, Vector2(300, 240), 0.0],
+		["footbridge", world._cargo_layer, bridge, bridge_height],
+		["rail boards", world._cargo_layer, boards, board_height],
+		["pier", pier, Vector2.ZERO, 0.198],
+		["platform", world._station, Vector2(0, -70), 0.14],
+	]:
+		for kind in ["rabbit", "person", "snowman"]:
+			var figure := Main.Cargo.new()
+			figure.character_kind = kind
+			row[1].add_child(figure)
+			figure.place(row[1], row[2], false)
+			world._cargo.append(figure)
+			var height: float = row[3]
+			if row[0] == "ground" and kind != "rabbit": height = 0.04
+			figures.append([figure, height, row[0]])
+	view.sync()
+	for row in figures:
+		var id: int = row[0].get_instance_id()
+		var pose = view.pose_for(id)
+		var expected: float = row[1]
+		var feet: float = view.payloads[id].position.y
+		var frame: Transform3D = view.figure_frame(pose)
+		check.call(is_equal_approx(feet, expected) and is_equal_approx(frame.origin.y, expected),
+			"%s model and camera share the %.3f m %s support (feet %.3f, frame %.3f)" %
+			[row[0].character_kind, expected, row[2], feet, frame.origin.y])
 
 
 static func _animal_coat(kind: String) -> Color:
@@ -993,13 +1124,6 @@ static func _person_templates(model_lod) -> int:
 	var count := 0
 	for key in model_lod.templates:
 		if key is Array and key.size() > 0 and key[0] == "person": count += 1
-	return count
-
-
-static func _animal_template_count(model_lod) -> int:
-	var count := 0
-	for key in model_lod.templates:
-		if key is Array and key.size() == 6 and key[0] in ["rabbit", "cat", "dog", "turtle", "deer"] and int(key[5]) != 0: count += 1
 	return count
 
 

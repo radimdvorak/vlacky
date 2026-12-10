@@ -107,12 +107,9 @@ const CHASE_HEIGHT := {"car": 0.5, "bus": 0.9, "locomotive": 1.1, "boat": 0.85}
 const FIGURE_CHASE_DISTANCE := 1.4
 const FIGURE_CHASE_HEIGHT := 0.65
 const FIGURE_CHASE_AIM_HEIGHT := 0.32
-## Eye height above a figure's feet, by kind.
-const FIGURE_EYE_HEIGHT := {"person": 0.46, "rabbit": 0.38, "deer": 0.43, "cat": 0.36, "dog": 0.315, "turtle": 0.15}
+## Original camera heights, used for people, the snowman and style O.
+const FIGURE_EYE_HEIGHT := {"person": 0.46, "rabbit": 0.38, "deer": 0.38, "cat": 0.30, "dog": 0.30, "turtle": 0.20}
 const FIGURE_EYE_DEFAULT := 0.44
-## The camera sits at the animal's painted eyes, slightly ahead of the body centre so
-## the near plane never clips the muzzle. People keep the historical centre position.
-const FIGURE_EYE_FORWARD := {"rabbit": 0.22, "deer": 0.28, "cat": 0.24, "dog": 0.27, "turtle": 0.28}
 ## Kinds that are vehicles or boats, not figures. A future figure kind needs no change.
 const VEHICLE_KINDS := ["car", "bus", "locomotive", "wagon", "boat"]
 ## The view aims this far below the boat's pivot, so the hull clears the vehicle row.
@@ -688,11 +685,7 @@ func _update_camera(delta: float, vehicle = null) -> void:
 		else:
 			if figure:
 				var eye: float = FIGURE_EYE_HEIGHT.get(vehicle.kind, FIGURE_EYE_DEFAULT)
-				var ahead: float = FIGURE_EYE_FORWARD.get(vehicle.kind, 0.0)
-				var facing: Vector3 = frame.basis.x
-				facing.y = 0.0
-				if facing.length_squared() > 0.000001: facing = facing.normalized()
-				var desired_position: Vector3 = frame.origin + Vector3.UP * eye + facing * ahead
+				var desired_position := view.figure_eye_position(vehicle, frame, eye)
 				_place_camera(desired_position, desired_position + forward, Vector3.UP, CAB_NEAR, 250.0)
 			else:
 				var eye := 1.25 if vehicle.kind == "locomotive" else (1.1 if vehicle.kind == "bus" else (0.34 if view.model_lod_enabled else 0.72))

@@ -671,7 +671,7 @@ func _capture_final() -> void:
 		var facing: Vector3 = frame.basis.x
 		facing.y = 0.0
 		facing = facing.normalized()
-		var eye: Vector3 = frame.origin + Vector3.UP * ViewMode.FIGURE_EYE_HEIGHT[kind] + facing * ViewMode.FIGURE_EYE_FORWARD[kind]
+		var eye: Vector3 = _view.figure_eye_position(pose, frame, ViewMode.FIGURE_EYE_HEIGHT[kind])
 		_view.set_cab_subject(id)
 		await _place_camera(eye, eye + facing, 55.0)
 		await _settle()
@@ -710,9 +710,17 @@ func _capture_final() -> void:
 		{"kind": "bus", "animals": ["cat", "dog"], "offsets": [Vector3(-0.24, 0.38, 0.0), Vector3(0.24, 0.38, 0.0)],
 			"scale": 0.65, "color": Color("e0b04c"), "label": "kočička a pejsek v autobuse",
 			"eye": Vector3(0.10, 0.62, 1.8), "aim": Vector3(0.0, 0.40, 0.0), "turn": 0.0, "fov": 45.0, "ghost": true},
-		{"kind": "boat", "animals": ["turtle"], "offsets": [BoatModels.PASSENGER_SEATS[0]], "scale": 1.0,
+		{"kind": "boat", "animals": ["turtle"], "offsets": [BoatModels.passenger_seat(0, true)], "scale": Main.Boat.SEAT_FIGURE_SCALE,
 			"color": Color("886044"), "label": "želva v loďce",
-			"eye": Vector3(1.6, 1.5, 1.8), "aim": Vector3(0.0, 0.25, 0.0), "turn": -0.35, "fov": 45.0},
+			"eye": Vector3(-1.35, 1.35, -1.0), "aim": Vector3(-0.2, 0.25, -0.08), "turn": -0.35, "fov": 40.0},
+		{"kind": "boat", "animals": ["rabbit", "rabbit"], "offsets": [BoatModels.passenger_seat(0, true), BoatModels.passenger_seat(1, true)],
+			"scale": Main.Boat.SEAT_FIGURE_SCALE, "color": Color("886044"), "label": "dva králíčci v loďce",
+			"eye": Vector3(-1.6, 1.65, 1.25), "aim": Vector3(-0.15, 0.25, 0.0), "turn": -0.35, "fov": 42.0},
+		{"kind": "car", "animals": ["cat", "rabbit"],
+			"offsets": [Vector3(-0.098, 0.105, 0), Vector3(0.07, 0.105, 0)],
+			"scales": [0.42 * View.CAR_PASSENGER_SCALE, 0.42 * View.CAR_WOODEN_RABBIT_SCALE],
+			"color": Color("8aac71"), "label": "kočička a králíček v autě",
+			"eye": Vector3(0.1, 0.57, 1.25), "aim": Vector3(0.0, 0.24, 0.0), "turn": 0.0, "fov": 38.0, "ghost": true},
 	]
 	var vehicle_cells: Array = []
 	for i in vehicle_specs.size():
@@ -763,15 +771,16 @@ func _capture_final() -> void:
 			animal.material_override = template.material
 			animal.position = vehicle.transform * spec.offsets[j]
 			animal.rotation.y = spec.turn
-			animal.scale = Vector3.ONE * float(spec.scale)
+			var seat_scale: float = spec.scales[j] if spec.has("scales") else spec.scale
+			animal.scale = Vector3.ONE * seat_scale
 			animal.set_meta("look_model", true)
 			_stage.add_child(animal)
 		await _shoot_stage("final-vehicle-%d" % i, spec.eye, spec.aim, spec.fov)
 		vehicle_cells.append({"path": _out.path_join(_tag + "final-vehicle-%d.png" % i), "label": spec.label})
 	_stage_clear()
 	await process_frame
-	await _board("Zvířátka na skutečných sedadlech", "Vagony, autobus s průhlednou karoserií pro kontrolu usazení a loďka; výšky sedadel beze změny. Auto je ověřené testem.",
-		vehicle_cells, 2, Vector2(570, 385), Vector2i(1190, 900), "final-vehicles.jpg")
+	await _board("Zvířátka na sedadlech", "Průhledné karoserie odhalují usazení v autě a autobusu. Dva králíčci v loďce sedí vedle sebe.",
+		vehicle_cells, 2, Vector2(570, 385), Vector2i(1190, 1300), "final-vehicles.jpg")
 
 	# Real game light: summer in the garden, winter by the cottage.
 	_world.visible = true

@@ -46,6 +46,7 @@ Mapa pro orientaci lidí i agentů. Udržuje se ručně: commit, který mění h
 
 - `WorldView` čte geometrii a entity přes DTO z `WorldState` (prostředí přímo z `WorldState`, UI/kameru řeší `view_mode.gd` nad `Main`); živý stav (vrata, závory) je mimo podpis přestavby 3D.
 - DTO a záznamy jsou `RefCounted` bez odkazů na uzly; vracená data jsou kopie a jejich změna nesmí změnit hru.
+- `PayloadPose.height` u opory nese výšku jejího povrchu v metrech. Model i kamera sdílejí kotvu na opoře nebo sedadle v `WorldView`. Do kamery se přenáší měřítko a náklon usazeného zvířete, výskok animuje model.
 - Pohledy mění hru jen přes příkazy `Main.request_*`; neplatný příkaz vrací `false`.
 - ID záznamů jsou stabilní během života entity, včetně Zpět/Znovu.
 - Derivované cache se neserializují. `WorldStore.VERSION` se mění jen spolu s migrací a aktualizací tohoto souboru.

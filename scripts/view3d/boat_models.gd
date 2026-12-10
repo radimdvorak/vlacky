@@ -2,9 +2,9 @@ extends RefCounted
 ## Procedural gallery models. Local +X is the bow or the seaward end of a pier.
 const Flags := preload("res://scripts/station_flags.gd")
 const BoatWake := preload("res://scripts/boat_wake.gd")
-## Two seats on the stern bench, side by side across the beam. The bench top is at
-## y 0.18; the figure's feet sink into the bench, so its body rests on the seat and
-## it faces the bow (+X). Index 0 is the port side, as in Boat.SEAT_LOCALS.
+const BENCH_TOP := 0.18
+## Two seats on the stern bench. The original figures sit with their legs below the top.
+## Index 0 is the port side, as in Boat.SEAT_LOCALS.
 const PASSENGER_SEATS := [Vector3(-0.43, 0.085, -0.135), Vector3(-0.43, 0.085, 0.135)]
 const LENGTH := 1.58
 
@@ -62,11 +62,17 @@ func boat(lod: int, variant: int, winter := false) -> ArrayMesh:
 	if _models.has(key): return _models[key]
 	_begin()
 	_hull(lod, winter)
-	_box(Vector3(-0.43, 0.153, 0), Vector3(0.19, 0.054, 0.51), EDGE if not winter else SNOW)
+	_box(Vector3(-0.43, BENCH_TOP - 0.027, 0), Vector3(0.19, 0.054, 0.51), EDGE if not winter else SNOW)
 	if lod == 0:
 		_box(Vector3(-0.54, 0.122, 0), Vector3(0.043, 0.032, 0.20), EDGE if not winter else SNOW)
 		_box(Vector3(0.62, 0.206, 0), Vector3(0.13, 0.034, 0.09), EDGE if not winter else SNOW)
 	return _finish(key, _boards_material if lod == 0 else _material)
+
+
+static func passenger_seat(index: int, on_bench: bool) -> Vector3:
+	var seat: Vector3 = PASSENGER_SEATS[clampi(index, 0, 1)]
+	if on_bench: seat.y = BENCH_TOP
+	return seat
 
 
 ## The mast and sail, one mesh that folds about the mast foot under low decks.
