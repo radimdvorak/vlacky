@@ -731,6 +731,10 @@ func _run_inner() -> Dictionary:
 			cases.append(["crowd", 1, "train", "", {"guard": true, "crowd": 12, "eye": true, "eye_height": 0.5, "distance": 3.2}])
 			# The same platform crowd on the 2D map, close up (only when asked for).
 			if "crowd_2d" in people_views: cases.append(["crowd_2d", 0, "train", "", {"guard": true, "crowd": 12, "zoom": 1.6}])
+			if character_art_animals:
+				# Character Art IV-C: the five modelled animals seen from one of their own
+				# eye heights, among the group on the station platform.
+				cases.append(["animal_eye", 1, "train", "", {"guard": true, "animal_eye": true, "distance": 2.2}])
 			if not people_views.is_empty(): cases = cases.filter(func(entry): return entry[0] in people_views)
 		elif include_crowd or not people_views.is_empty():
 			cases.append(["crowd", 1, "train", "", {"guard": true, "crowd": 12, "eye": true, "eye_height": 0.5, "distance": 3.2}])
@@ -1007,7 +1011,18 @@ func _run_inner() -> Dictionary:
 			experiment._focus = Experiment.View.point(config.focus)
 			if config.has("distance"): experiment._distance = config.distance
 			if plot_cases and case[1] == 0: world._set_view_anchor(config.focus, Vector2(640, 330), 0.8)
-		if character_art_animals and case[0] in ["near", "crowd"] and case[1] != 0:
+		if config.get("animal_eye", false):
+			# Character Art IV-C performance view: eye height of the animal group on
+			# the station platform, looking across the line of five species.
+			var animal_station = world._stations[0] if not world._stations.is_empty() else null
+			var group := Vector2(1248, 864)
+			if animal_station != null:
+				group = animal_station.to_global(Vector2(0, -76))
+				experiment.controller._yaw = -animal_station.rotation
+			experiment._focus = Experiment.View.point(group, float(config.get("eye_height", 0.50)))
+			experiment._distance = float(config.get("distance", 2.2))
+			experiment.controller.landscape_lift = 0.05
+		if character_art_animals and case[0] in ["near", "crowd", "animal_eye"] and case[1] != 0:
 			# Benchmark-only: allocate the first shadow atlas before the measured window.
 			experiment.controller._snap = true
 			experiment.controller._update_camera(0)
@@ -1268,6 +1283,8 @@ func _run_inner() -> Dictionary:
 		# Memory is read only at the measured window edges, never per frame.
 		var video_memory_start := -1
 		var memory_static_start := -1
+		var steady_video_start := -1
+		var steady_static_start := -1
 		var car_distance := 0.0
 		var train_distance := 0.0
 		var shed_hidden_frames := 0
@@ -1404,6 +1421,9 @@ func _run_inner() -> Dictionary:
 				if fog_guard_cases or universal_models or gameplay_cases or large_world_cases or close_tune_cases:
 					var sample: Dictionary = samples[-1]
 					sample.seconds = (now - measured_from) / 1000000.0
+					if steady_from > 0.0 and steady_video_start < 0 and sample.seconds >= steady_from:
+						steady_video_start = int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
+						steady_static_start = int(Performance.get_monitor(Performance.MEMORY_STATIC))
 					sample.guard_level = experiment.controller.frame_guard.level
 					sample.viewport_3d = [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y]
 					sample.weather = world.world_state.weather
@@ -1710,6 +1730,19 @@ func _run_inner() -> Dictionary:
 				return {}
 		if steady_from > 0.0:
 			result["steady"] = _steady_summary(samples, steady_from)
+			var steady: Dictionary = result["steady"]
+			steady.video_memory_start_bytes = steady_video_start
+			steady.memory_static_start_bytes = steady_static_start
+			steady.video_memory_end_bytes = video_memory_end
+			steady.memory_static_end_bytes = memory_static_end
+		if gameplay_cases:
+			# Whole-window and steady-window memory travel on their own short line,
+			# so the compact BENCH_3D summary stays under the Android log limit.
+			print("BENCH_3D_MEM ", JSON.stringify({"mode": case[0], "profile": result.profile,
+				"video_start": video_memory_start, "video_end": video_memory_end,
+				"static_start": memory_static_start, "static_end": memory_static_end,
+				"steady_video_start": steady_video_start, "steady_static_start": steady_static_start,
+				"steady_from": steady_from}))
 		results.append(result)
 		result.weather = world.world_state.weather
 		result.season = world.world_state.season

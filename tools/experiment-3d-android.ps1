@@ -37,7 +37,7 @@ param(
     # Diagnostic frame-guard switch for A/B: on = production, off = fixed 3D resolution.
     [ValidateSet('on','off')][string]$FrameGuard = 'on',
     # Subset of views (quick set: crowd).
-    [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d')][string[]]$PeopleViews = @(),
+    [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d','animal_eye')][string[]]$PeopleViews = @(),
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
     # Live scenarios over the full gameplay view set (S1-S5). They use the
@@ -335,11 +335,15 @@ try {
         # one log entry; put it back with the case it belongs to.
         $worst = @($lines | Where-Object { $_ -match 'BENCH_3D_WORST \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WORST ', '') | ConvertFrom-Json })
         $steady = @($lines | Where-Object { $_ -match 'BENCH_3D_STEADY \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_STEADY ', '') | ConvertFrom-Json })
+        # Whole-window and steady-window memory per case (separate short line).
+        $memoryReports = @($lines | Where-Object { $_ -match 'BENCH_3D_MEM \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_MEM ', '') | ConvertFrom-Json })
         foreach ($result in $results) {
             $entry = @($worst | Where-Object { $_.mode -eq $result.mode -and $_.profile -eq $result.profile })
             if ($entry.Count) { $result | Add-Member -NotePropertyName worst_frame -NotePropertyValue $entry[-1].frame -Force }
             $steadyEntry = @($steady | Where-Object { $_.mode -eq $result.mode -and $_.profile -eq $result.profile })
             if ($steadyEntry.Count) { $result | Add-Member -NotePropertyName steady -NotePropertyValue $steadyEntry[-1].steady -Force }
+            $memoryEntry = @($memoryReports | Where-Object { $_.mode -eq $result.mode -and $_.profile -eq $result.profile })
+            if ($memoryEntry.Count) { $result | Add-Member -NotePropertyName memory -NotePropertyValue $memoryEntry[-1] -Force }
         }
         $blank = @($results | Where-Object { $_.PSObject.Properties.Name -contains 'picture_colors' -and $_.picture_colors -ge 0 -and $_.picture_colors -lt 12 })
         if ($blank.Count) { throw "3D picture looks blank (flat colour) in: $(($blank.mode) -join ', '). Frame times are meaningless: $directory" }
@@ -414,7 +418,7 @@ try {
         if ($PeopleOnly -and @($mesh | Where-Object { ($PerfFixes -or $null -ne $_.perf_fixes) -and $_.perf_fixes -ne $expectedFixes }).Count) { throw "The benchmark did not run performance fixes $expectedFixes`: $directory" }
         # A scenario run reports the fixes it actually ran in BENCH_3D_ACTIVITY; a mismatch would silently measure the wrong arm.
         if ($PerfFixes -and @($activity | Where-Object { $_.perf_fixes -ne $expectedFixes }).Count) { throw "The scenario did not run performance fixes $expectedFixes`: $directory" }
-        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; mesh=$mesh; draws_2d=$draws2d; queues_2d=$queues2d; switch_diag=$switchReports; activity=$activity; character_variant=$expectedVariant; hitch_files=$hitchFiles }
+        $all += @{ metadata=$metadata; results=$results; windows=$windows; hitches=$hitches; cpu=$cpu; people=$people; prep=$prep; memory=$memoryReports; mesh=$mesh; draws_2d=$draws2d; queues_2d=$queues2d; switch_diag=$switchReports; activity=$activity; character_variant=$expectedVariant; hitch_files=$hitchFiles }
     }
     if ($Play) {
         # Play mode runs under the same cleanup: a failed request must still leave

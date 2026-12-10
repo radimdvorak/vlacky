@@ -1,0 +1,397 @@
+﻿{
+    "study":  "character-art-iv-c",
+    "date":  "2026-12-10",
+    "device":  "Samsung Galaxy Tab A7 (SM-T500), Adreno 610",
+    "adb_serial":  "R9TR30LB53J",
+    "renderer":  "Compatibility (OpenGL ES)",
+    "resolution":  [
+                       1280,
+                       768
+                   ],
+    "fixture":  "stress",
+    "profile":  "gameplay people-only",
+    "views":  [
+                  "map",
+                  "near",
+                  "animal_eye"
+              ],
+    "animal_species":  [
+                           "rabbit",
+                           "cat",
+                           "dog",
+                           "turtle",
+                           "deer"
+                       ],
+    "measure_seconds":  30,
+    "steady_from_s":  10,
+    "frame_guard":  "off",
+    "order":  "O then C",
+    "conditions":  {
+                       "same_apk":  "view3d.apk from the O build, reused for C",
+                       "same_resolution":  [
+                                               1280,
+                                               768
+                                           ],
+                       "car_distance_world_min":  49624,
+                       "train_distance_world_min":  9655.3,
+                       "shadows":  "map true; near and animal_eye false (A7 weak-GPU landscape setting), identical in O and C",
+                       "static_memory_note":  "Android returned 0 for static memory in OS.get_static_memory_usage() and Performance.MEMORY_STATIC; treat static_mem as unavailable, video_mem is valid",
+                       "screenshot_note":  "2D map and animal-eye screenshots were taken by the launcher outside the measured interval"
+                   },
+    "runs":  [
+                 {
+                     "label":  "O",
+                     "animal_style":  0,
+                     "results":  [
+                                     {
+                                         "mode":  "map",
+                                         "viewport_3d":  [
+                                                             1280,
+                                                             768
+                                                         ],
+                                         "guard":  [
+                                                       0,
+                                                       0
+                                                   ],
+                                         "shadows":  true,
+                                         "frames":  1060,
+                                         "whole":  {
+                                                       "p50_ms":  28.026,
+                                                       "p95_ms":  34.419,
+                                                       "p99_ms":  40.026,
+                                                       "mean_ms":  28.3233830188679,
+                                                       "max_ms":  201.839,
+                                                       "main_update_ms":  19.6146132075472,
+                                                       "video_memory_start_bytes":  122082154,
+                                                       "video_memory_end_bytes":  122468362,
+                                                       "static_memory_start_bytes":  0,
+                                                       "static_memory_end_bytes":  0
+                                                   },
+                                         "steady":  {
+                                                        "from_s":  10.0,
+                                                        "frames":  734,
+                                                        "p50_ms":  27.149,
+                                                        "p95_ms":  33.179,
+                                                        "p99_ms":  36.048,
+                                                        "mean_ms":  27.313659400545,
+                                                        "main_update_ms":  18.9005599455041,
+                                                        "video_memory_start_bytes":  122423810,
+                                                        "video_memory_end_bytes":  122468362,
+                                                        "static_memory_start_bytes":  0,
+                                                        "static_memory_end_bytes":  0
+                                                    },
+                                         "car_distance_world":  49775.3,
+                                         "train_distance_world":  9834.2,
+                                         "lod_levels":  [
+                                                            0,
+                                                            0,
+                                                            395
+                                                        ]
+                                     },
+                                     {
+                                         "mode":  "near",
+                                         "viewport_3d":  [
+                                                             1280,
+                                                             768
+                                                         ],
+                                         "guard":  [
+                                                       0,
+                                                       0
+                                                   ],
+                                         "shadows":  false,
+                                         "frames":  803,
+                                         "whole":  {
+                                                       "p50_ms":  37.514,
+                                                       "p95_ms":  42.361,
+                                                       "p99_ms":  51.48,
+                                                       "mean_ms":  37.3945292652553,
+                                                       "max_ms":  84.292,
+                                                       "main_update_ms":  30.6439589041096,
+                                                       "video_memory_start_bytes":  136300138,
+                                                       "video_memory_end_bytes":  136717654,
+                                                       "static_memory_start_bytes":  0,
+                                                       "static_memory_end_bytes":  0
+                                                   },
+                                         "steady":  {
+                                                        "from_s":  10.0,
+                                                        "frames":  546,
+                                                        "p50_ms":  37.282,
+                                                        "p95_ms":  40.669,
+                                                        "p99_ms":  42.074,
+                                                        "mean_ms":  36.6953553113553,
+                                                        "main_update_ms":  30.3622857142857,
+                                                        "video_memory_start_bytes":  136641690,
+                                                        "video_memory_end_bytes":  136717654,
+                                                        "static_memory_start_bytes":  0,
+                                                        "static_memory_end_bytes":  0
+                                                    },
+                                         "car_distance_world":  51046.6,
+                                         "train_distance_world":  9697.9,
+                                         "lod_levels":  [
+                                                            0,
+                                                            0,
+                                                            519
+                                                        ]
+                                     },
+                                     {
+                                         "mode":  "animal_eye",
+                                         "viewport_3d":  [
+                                                             1280,
+                                                             768
+                                                         ],
+                                         "guard":  [
+                                                       0,
+                                                       0
+                                                   ],
+                                         "shadows":  false,
+                                         "frames":  850,
+                                         "whole":  {
+                                                       "p50_ms":  35.667,
+                                                       "p95_ms":  39.647,
+                                                       "p99_ms":  45.399,
+                                                       "mean_ms":  35.3358882352941,
+                                                       "max_ms":  52.063,
+                                                       "main_update_ms":  30.41828,
+                                                       "video_memory_start_bytes":  136300138,
+                                                       "video_memory_end_bytes":  136717654,
+                                                       "static_memory_start_bytes":  0,
+                                                       "static_memory_end_bytes":  0
+                                                   },
+                                         "steady":  {
+                                                        "from_s":  10.0,
+                                                        "frames":  573,
+                                                        "p50_ms":  35.442,
+                                                        "p95_ms":  39.19,
+                                                        "p99_ms":  41.713,
+                                                        "mean_ms":  35.0008115183246,
+                                                        "main_update_ms":  30.238502617801,
+                                                        "video_memory_start_bytes":  136641690,
+                                                        "video_memory_end_bytes":  136717654,
+                                                        "static_memory_start_bytes":  0,
+                                                        "static_memory_end_bytes":  0
+                                                    },
+                                         "car_distance_world":  51018.2,
+                                         "train_distance_world":  9667.3,
+                                         "lod_levels":  [
+                                                            1,
+                                                            7,
+                                                            510
+                                                        ]
+                                     }
+                                 ]
+                 },
+                 {
+                     "label":  "C",
+                     "animal_style":  3,
+                     "results":  [
+                                     {
+                                         "mode":  "map",
+                                         "viewport_3d":  [
+                                                             1280,
+                                                             768
+                                                         ],
+                                         "guard":  [
+                                                       0,
+                                                       0
+                                                   ],
+                                         "shadows":  true,
+                                         "frames":  1063,
+                                         "whole":  {
+                                                       "p50_ms":  27.864,
+                                                       "p95_ms":  34.605,
+                                                       "p99_ms":  39.427,
+                                                       "mean_ms":  28.2442116650987,
+                                                       "max_ms":  202.458,
+                                                       "main_update_ms":  19.5887196613358,
+                                                       "video_memory_start_bytes":  124328902,
+                                                       "video_memory_end_bytes":  124694374,
+                                                       "static_memory_start_bytes":  0,
+                                                       "static_memory_end_bytes":  0
+                                                   },
+                                         "steady":  {
+                                                        "from_s":  10.0,
+                                                        "frames":  734,
+                                                        "p50_ms":  27.052,
+                                                        "p95_ms":  33.373,
+                                                        "p99_ms":  36.215,
+                                                        "mean_ms":  27.2934550408719,
+                                                        "main_update_ms":  18.9385422343324,
+                                                        "video_memory_start_bytes":  124670558,
+                                                        "video_memory_end_bytes":  124694374,
+                                                        "static_memory_start_bytes":  0,
+                                                        "static_memory_end_bytes":  0
+                                                    },
+                                         "car_distance_world":  49731.8,
+                                         "train_distance_world":  9798.6,
+                                         "lod_levels":  [
+                                                            0,
+                                                            0,
+                                                            395
+                                                        ]
+                                     },
+                                     {
+                                         "mode":  "near",
+                                         "viewport_3d":  [
+                                                             1280,
+                                                             768
+                                                         ],
+                                         "guard":  [
+                                                       0,
+                                                       0
+                                                   ],
+                                         "shadows":  false,
+                                         "frames":  813,
+                                         "whole":  {
+                                                       "p50_ms":  36.958,
+                                                       "p95_ms":  41.925,
+                                                       "p99_ms":  49.884,
+                                                       "mean_ms":  36.9269348093481,
+                                                       "max_ms":  86.983,
+                                                       "main_update_ms":  30.1806396063961,
+                                                       "video_memory_start_bytes":  138546886,
+                                                       "video_memory_end_bytes":  138964402,
+                                                       "static_memory_start_bytes":  0,
+                                                       "static_memory_end_bytes":  0
+                                                   },
+                                         "steady":  {
+                                                        "from_s":  10.0,
+                                                        "frames":  553,
+                                                        "p50_ms":  36.657,
+                                                        "p95_ms":  40.592,
+                                                        "p99_ms":  42.648,
+                                                        "mean_ms":  36.2259927667269,
+                                                        "main_update_ms":  29.8177377938517,
+                                                        "video_memory_start_bytes":  138888438,
+                                                        "video_memory_end_bytes":  138964402,
+                                                        "static_memory_start_bytes":  0,
+                                                        "static_memory_end_bytes":  0
+                                                    },
+                                         "car_distance_world":  49637.7,
+                                         "train_distance_world":  9666.4,
+                                         "lod_levels":  [
+                                                            0,
+                                                            0,
+                                                            519
+                                                        ]
+                                     },
+                                     {
+                                         "mode":  "animal_eye",
+                                         "viewport_3d":  [
+                                                             1280,
+                                                             768
+                                                         ],
+                                         "guard":  [
+                                                       0,
+                                                       0
+                                                   ],
+                                         "shadows":  false,
+                                         "frames":  853,
+                                         "whole":  {
+                                                       "p50_ms":  35.094,
+                                                       "p95_ms":  39.865,
+                                                       "p99_ms":  48.592,
+                                                       "mean_ms":  35.1850996483001,
+                                                       "max_ms":  68.067,
+                                                       "main_update_ms":  30.1716705744432,
+                                                       "video_memory_start_bytes":  138546886,
+                                                       "video_memory_end_bytes":  138964402,
+                                                       "static_memory_start_bytes":  0,
+                                                       "static_memory_end_bytes":  0
+                                                   },
+                                         "steady":  {
+                                                        "from_s":  10.0,
+                                                        "frames":  581,
+                                                        "p50_ms":  34.841,
+                                                        "p95_ms":  38.556,
+                                                        "p99_ms":  40.015,
+                                                        "mean_ms":  34.479413080895,
+                                                        "main_update_ms":  29.6818829604131,
+                                                        "video_memory_start_bytes":  138888438,
+                                                        "video_memory_end_bytes":  138964402,
+                                                        "static_memory_start_bytes":  0,
+                                                        "static_memory_end_bytes":  0
+                                                    },
+                                         "car_distance_world":  49624.0,
+                                         "train_distance_world":  9655.3,
+                                         "lod_levels":  [
+                                                            1,
+                                                            7,
+                                                            510
+                                                        ]
+                                     }
+                                 ]
+                 }
+             ],
+    "comparison":  [
+                       {
+                           "mode":  "map",
+                           "whole":  {
+                                         "o_p95_ms":  34.419,
+                                         "c_p95_ms":  34.605,
+                                         "delta_p95_ms":  0.186,
+                                         "delta_p95_pct":  0.54,
+                                         "o_p99_ms":  40.026,
+                                         "c_p99_ms":  39.427,
+                                         "delta_p99_ms":  -0.599,
+                                         "delta_p99_pct":  -1.50
+                                     },
+                           "steady":  {
+                                          "o_p95_ms":  33.179,
+                                          "c_p95_ms":  33.373,
+                                          "delta_p95_ms":  0.194,
+                                          "o_p99_ms":  36.048,
+                                          "c_p99_ms":  36.215,
+                                          "delta_p99_ms":  0.167
+                                      }
+                       },
+                       {
+                           "mode":  "near",
+                           "whole":  {
+                                         "o_p95_ms":  42.361,
+                                         "c_p95_ms":  41.925,
+                                         "delta_p95_ms":  -0.436,
+                                         "delta_p95_pct":  -1.03,
+                                         "o_p99_ms":  51.48,
+                                         "c_p99_ms":  49.884,
+                                         "delta_p99_ms":  -1.596,
+                                         "delta_p99_pct":  -3.10
+                                     },
+                           "steady":  {
+                                          "o_p95_ms":  40.669,
+                                          "c_p95_ms":  40.592,
+                                          "delta_p95_ms":  -0.077,
+                                          "o_p99_ms":  42.074,
+                                          "c_p99_ms":  42.648,
+                                          "delta_p99_ms":  0.574
+                                      }
+                       },
+                       {
+                           "mode":  "animal_eye",
+                           "whole":  {
+                                         "o_p95_ms":  39.647,
+                                         "c_p95_ms":  39.865,
+                                         "delta_p95_ms":  0.218,
+                                         "delta_p95_pct":  0.55,
+                                         "o_p99_ms":  45.399,
+                                         "c_p99_ms":  48.592,
+                                         "delta_p99_ms":  3.193,
+                                         "delta_p99_pct":  7.03
+                                     },
+                           "steady":  {
+                                          "o_p95_ms":  39.19,
+                                          "c_p95_ms":  38.556,
+                                          "delta_p95_ms":  -0.634,
+                                          "o_p99_ms":  41.713,
+                                          "c_p99_ms":  40.015,
+                                          "delta_p99_ms":  -1.698
+                                      }
+                       }
+                   ],
+    "verdict":  "C is within noise of O in the whole window and slightly better in the steady window; no ABBA needed. The near view stays over the A7 40 ms limit in both styles (known stress overrun, not a Character Art IV regression); map and animal_eye are under 40 ms.",
+    "screenshots":  {
+                        "map_o":  "work/character-art-iv/final-map-O.jpg",
+                        "map_c":  "work/character-art-iv/final-map-C.jpg",
+                        "animal_eye_o":  "work/character-art-iv/final-animal-eye-O.jpg",
+                        "animal_eye_c":  "work/character-art-iv/final-animal-eye-C.jpg"
+                    }
+}

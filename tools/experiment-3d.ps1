@@ -42,7 +42,7 @@ param(
     # Measure one runtime animal-style switch on the pilot world.
     [switch]$StyleSwitch,
     # Subset of gameplay/people views (map, parking, depot, near, cab, driver, driver_fog, crowd, crowd_2d).
-    [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d')][string[]]$PeopleViews = @(),
+    [ValidateSet('map','parking','depot','near','cab','driver','driver_fog','crowd','crowd_2d','animal_eye')][string[]]$PeopleViews = @(),
     # Override measured seconds per view (0 = profile default).
     [ValidateRange(0,120)][double]$MeasureSeconds = 0,
     # Live scenarios measured over the full gameplay view set:

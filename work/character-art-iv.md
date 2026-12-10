@@ -120,6 +120,58 @@ Auta ujela 14 216–14 460 jednotek a vlaky 2 694–2 707. Nejhorší frame C (1
 
 Po opravě: `-Suite view` 2 648 kontrol, `-Profile Play` 3 091, `-Profile Full` 7 867, vše 0 selhání.
 
+## IV-C – finální ověření v reálném Main (2026-12-10)
+
+Stav: **finální ověření C všech pěti druhů je hotové.** Vzhled se nemění; jde o poslední průchod reálným `Main`, ověření opor, sedadel, očí a LOD a o A7 O/C měření. Větev `experiment/character-art-iv-animals`, bez push.
+
+- **Deska:** [final-verify.jpg](character-art-iv/final-verify.jpg) – dvanáct skutečných renderů z reálného `Main` v letním herním světle, bez studiového fillu, s `view.model_lod_enabled = true`. Nástroj `tools/character_art_iv_verify.gd` staví svět přes herní API (silnice, potok s lávkou, molo, auto, autobus, loď) a sám ověřuje opory, chůzi, jízdu a LOD; surová PNG zůstávají jen v `%TEMP%\vlacky-character-art-iv\verify`.
+- **Matice opor:** 30/30 řádků prošlo (5 druhů × cesta/lávka/molo × stoj/chůze). Stoj i chůze mají `figure_frame.origin.y` přesně na podpoře: cesta 0,000 m, lávka 0,350 m, molo 0,198 m. Model při chůzi správně poskočí o 0,009–0,037 m (hop), ale jeho opěrný rám zůstává na povrchu.
+- **Závěry po bodech:**
+  1. **Dotyk země:** všech pět druhů C stojí nohama přesně na cestě (`y = 0,000`) a při kameře ve výšce tlapky není vidět plování ani propad; druhý záběr bez slunečního stínu to potvrzuje.
+  2. **Chůze po cestě:** všech pět druhů má uprostřed tweenu `is_moving = true` a opěrný rám na `y = 0,000`; králíček je na desce zachycený s celým tělem i cestou pod tlapkami.
+  3. **Chůze po lávce:** všech pět druhů má `support_kind = deck` a rám na změřené výšce paluby 0,350 m; srnka je na desce na prknech, ne nad nimi.
+  4. **Chůze po molu:** všech pět druhů má `support_kind = pier` a rám na 0,198 m; želva je na desce mola, ne ve vodě.
+  5. **Auto – skutečné sklo:** kočička a králíček jsou vidět skutečným sklem produkčního auta; test sedadel pro všech pět druhů v autě, autobusu, vagonu a loďce prošel ve všech LOD bez překryvu a bez proražení střechy.
+  6. **Autobus – skutečné sklo:** pejsek a srnka jsou vidět skutečnými okny autobusu; stejný test sedadel platí pro všech pět druhů.
+  7. **Pohled z očí při chůzi:** králíček jde po cestě, jeho vlastní model je skrytý a kamera z očí vidí kočičku před sebou; výška i dopředný posun odpovídají malovaným očím C.
+  8. **Pohled z očí při jízdě:** králíček sedí v autě, auto během kontroly ujelo 1,01 m a kamera z jeho očí sleduje silnici a provoz před vozidlem.
+  9. **LOD 0→1→2 ve skutečné vzdálenosti:** při výšce 540 px a FOV 50 model skutečně přepnul 0→1 mezi 5,8 a 6,2 m a 1→2 mezi 16,7 a 17,1 m; na desce jsou reálné rendery v 4 m (LOD 0), 10 m (LOD 1) a 25 m (LOD 2), u LOD 2 jako skutečný vzdálený obrys.
+
+### A7 O/C – finální měření (2026-12-10)
+
+Měřeno na **Galaxy Tab A7 `R9TR30LB53J`** (`SM-T500`, Adreno 610), benchmark `cz.vlacky.hra.benchmark`, APK z O běhu znovu použité pro C. Fixtura `stress`, profil `gameplay`, `-PeopleOnly -PeopleViews map,near,animal_eye -AnimalCrowd`, okno **30 s**, steady od **10 s**, `-FrameGuard off` a tedy stejné rozlišení **1280×768** v obou stylech. Stíny: mapa zapnuté, `near` a `animal_eye` vypnuté (slabé GPU A7), v O i C shodně. Auta ujela 49 624–51 047 jednotek a vlaky 9 655–9 834, takže doprava skutečně jela.
+
+Celé 30s okno (ms):
+
+| Pohled | Styl | P50 | P95 | P99 | Průměr | main_update | Video paměť start→end |
+|---|---|---:|---:|---:|---:|---:|---:|
+| mapa | O | 28,026 | 34,419 | 40,026 | 28,323 | 19,615 | 122,1 → 122,5 MB |
+| mapa | C | 27,864 | 34,605 | 39,427 | 28,244 | 19,589 | 124,3 → 124,7 MB |
+| blízký nadhled | O | 37,514 | 42,361 | 51,480 | 37,395 | 30,644 | 136,3 → 136,7 MB |
+| blízký nadhled | C | 36,958 | 41,925 | 49,884 | 36,927 | 30,181 | 138,5 → 139,0 MB |
+| oči zvířete | O | 35,667 | 39,647 | 45,399 | 35,336 | 30,418 | 136,3 → 136,7 MB |
+| oči zvířete | C | 35,094 | 39,865 | 48,592 | 35,185 | 30,172 | 138,5 → 139,0 MB |
+
+Steady okno od 10 s (ms):
+
+| Pohled | Styl | P50 | P95 | P99 | Průměr | main_update | Video paměť start→end |
+|---|---|---:|---:|---:|---:|---:|---:|
+| mapa | O | 27,149 | 33,179 | 36,048 | 27,314 | 18,901 | 122,4 → 122,5 MB |
+| mapa | C | 27,052 | 33,373 | 36,215 | 27,293 | 18,939 | 124,7 → 124,7 MB |
+| blízký nadhled | O | 37,282 | 40,669 | 42,074 | 36,695 | 30,362 | 136,6 → 136,7 MB |
+| blízký nadhled | C | 36,657 | 40,592 | 42,648 | 36,226 | 29,818 | 138,9 → 139,0 MB |
+| oči zvířete | O | 35,442 | 39,190 | 41,713 | 35,001 | 30,239 | 136,6 → 136,7 MB |
+| oči zvířete | C | 34,841 | 38,556 | 40,015 | 34,479 | 29,682 | 138,9 → 139,0 MB |
+
+- **Regrese:** C je v celém okně v šumu O a ve steady okně mírně lepší. Změny P95/P99 ve steady jsou nejvýš +0,57 ms (near P99) a −1,70 ms (animal_eye P99); ABBA se proto nespouštělo. Celkové P99 `animal_eye` je u C o 3,19 ms (+7,0 %) vyšší, ale steady P99 je o 1,70 ms nižší; jde o ocas raného okna, ne o steady regresi.
+- **Limit 40 ms:** mapa a `animal_eye` jsou pod limitem (C 34,6 a 39,9 ms P95 v celém okně; 33,4 a 38,6 ms ve steady). `near` zůstává nad limitem v O i C (42,4 / 41,9 ms P95; steady 40,7 / 40,6 ms). Je to známý přejezd `stress` při plném rozlišení, ne regrese Character Art IV; běžná hra používá adaptivní guard.
+- **Static memory:** Android v obou stylech vrací 0 (`OS.get_static_memory_usage()` i `Performance.MEMORY_STATIC`), takže `static_mem` je na A7 **nedostupný**; video paměť je platná a je v tabulkách.
+- **2D mapa:** [O](character-art-iv/final-map-O.jpg) a [C](character-art-iv/final-map-C.jpg) jsou vizuálně shodné (stejná kresba, jen jiné polohy vozidel); 2D mapa se stylem C nemění. Screenshoty z očí: [O](character-art-iv/final-animal-eye-O.jpg), [C](character-art-iv/final-animal-eye-C.jpg).
+- **Benchmark:** přidán jen benchmarkový pohled `animal_eye` (kamera v očích skupiny pěti zvířat na nástupišti) a krátký log `BENCH_3D_MEM` s pamětí celého i steady okna. Produkční kamera ani herní pravidla se nemění. PC kontrola: `tools/experiment-3d.ps1 -Benchmark -Fixture stress -PeopleOnly -PeopleViews map,near,animal_eye -AnimalCrowd -AnimalStyle 3` prošla.
+- **Otevřené body:** měřeno jen na A7; Moto G73 nebyl připojen a zůstává mimo. `static_mem` na Androidu chybí. `near` při vypnutém guardu přesahuje 40 ms v obou stylech (baseline). Deska `final-verify.jpg` je PC render skutečného `Main`; A7 dodává mapu a pohled z očí. První stínová atlasová špička zůstává benchmark-only a je samostatně v [PLAN.md](../PLAN.md).
+
+Plná data: [character-art-iv-c-a7-2026-12-10.json](benchmarks/character-art-iv-c-a7-2026-12-10.json).
+
 ## Cíl a rozsah
 
 > Inventura, varianty, rizika a doporučení níže popisují stav IV-A před integrací. Aktuální stav, čísla a finální rendery jsou v sekci **IV-B** výše.
