@@ -9,6 +9,8 @@ const PersonModel := preload("res://scripts/view3d/person_model.gd")
 const CharacterModels := preload("res://scripts/view3d/character_models.gd")
 const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
+const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
+const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 
 
 ## A tiny canvas double for the 2D portrait: counts calls and keeps a colour/method
@@ -175,6 +177,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	await _cache_checks(view, world, check)
 	_variant_checks(view, world, check)
 	await _still_person_checks(view, world, people, check)
+	_animal_style_checks(view, world, check)
 	# Reset drops the old payload nodes and cache; Undo rebuilds them from the restored
 	# world without keeping a stale ArrayMesh from before the reset.
 	var old_person_model = view.payloads.get(people[0].get_instance_id())
@@ -583,6 +586,98 @@ static func _variant_checks(view, world, check: Callable) -> void:
 		and d_five.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] != c_zero.surface_get_arrays(0)[Mesh.ARRAY_VERTEX],
 		"After C -> D one cache prepares the real look 5 instead of the reference shape")
 	check.call(JSON.stringify(Main.WorldStore.capture(world)) == saved_before and PersonLookAssign.variant() == "D", "No variant changes the saved world or the stored looks")
+
+
+## Character Art IV-A pilot: style 0 is the exact production path; styles A/B/C draw the
+## rabbit, cat and dog as one merged mesh with LOD budgets, feet on the ground, a stable
+## outline, a fixed coat per species and the same cache shape as the rabbit.
+static func _animal_style_checks(view, world, check: Callable) -> void:
+	var saved_style: int = view.options.animal_style
+	var saved_lod: bool = view.model_lod_enabled
+	view.model_lod_enabled = true
+	view.options.animal_style = 0
+	var options := RenderOptions.gameplay()
+	options.animal_style = 2
+	check.call(options.copy().animal_style == 2 and RenderOptions.gameplay().animal_style == 0,
+		"RenderOptions keeps the animal pilot style isolated and defaults to production 0")
+	var plain := []
+	for lod in 3: plain.append(_triangles(view.model_lod.mesh("rabbit", Color.WHITE, lod).mesh))
+	check.call(plain == [2184, 560, 96], "Style 0 keeps the exact production rabbit triangles (%s)" % str(plain))
+	var animals: Array = []
+	for kind in ["rabbit", "cat", "dog"]:
+		var item := Main.Cargo.new()
+		item.character_kind = kind
+		world._cargo_layer.add_child(item)
+		item.position = Vector2(700 + animals.size() * 60, 330)
+		world._cargo.append(item)
+		animals.append(item)
+	view.sync()
+	for i in [1, 2]:
+		var old: Node3D = view.payloads[animals[i].get_instance_id()]
+		check.call(not old.has_meta("character_kind") and old.get_child_count() == 1 and old.get_child(0).mesh != null,
+			"Style 0 keeps %s on the old production payload path" % ["cat", "dog"][i - 1])
+	var budgets := [2500, 500, 100]
+	for style in [1, 2, 3]:
+		view.options.animal_style = style
+		for kind in ["rabbit", "cat", "dog"]:
+			var boxes: Array = []
+			for lod in 3:
+				var template: Dictionary = view.model_lod.mesh(kind, Color("cf825b"), lod)
+				var mesh: Mesh = template.mesh
+				var box: AABB = mesh.get_aabb()
+				var arrays: Array = mesh.surface_get_arrays(0)
+				boxes.append(box)
+				check.call(_triangles(mesh) <= budgets[lod], "Animal style %d %s LOD %d stays within %d triangles (%d)" % [style, kind, lod, budgets[lod], _triangles(mesh)])
+				check.call(mesh.get_surface_count() == 1 and template.material == view.vertex_material(), "Animal style %d %s LOD %d is one surface with the shared vertex material" % [style, kind, lod])
+				check.call(box.position.y >= -0.001 and box.position.y <= 0.001, "Animal style %d %s LOD %d keeps its feet on y = 0" % [style, kind, lod])
+				check.call(_has_colour(arrays[Mesh.ARRAY_COLOR], _animal_coat(kind)), "Animal style %d %s LOD %d carries the 2D coat colour" % [style, kind, lod])
+			check.call(boxes[0].size.y > 0.0 and boxes[0].size.y <= 0.65, "Animal style %d %s stays under the production rabbit height (%.3f m)" % [style, kind, boxes[0].size.y])
+			for lod in [1, 2]:
+				check.call(absf(boxes[lod].size.y - boxes[0].size.y) <= 0.03, "Animal style %d %s LOD %d keeps the LOD 0 height" % [style, kind, lod])
+				check.call(absf(boxes[lod].size.x - boxes[0].size.x) <= 0.09 and absf(boxes[lod].size.z - boxes[0].size.z) <= 0.06, "Animal style %d %s LOD %d keeps the LOD 0 outline" % [style, kind, lod])
+			var tiers := [_triangles(view.model_lod.mesh(kind, Color("cf825b"), 0).mesh), _triangles(view.model_lod.mesh(kind, Color("cf825b"), 1).mesh), _triangles(view.model_lod.mesh(kind, Color("cf825b"), 2).mesh)]
+			check.call(tiers[0] > tiers[1] and tiers[1] > tiers[2], "Animal style %d %s has successively cheaper LODs (%s)" % [style, kind, str(tiers)])
+			check.call(view.model_lod.mesh(kind, Color.RED, 0).mesh == view.model_lod.mesh(kind, Color.BLUE, 0).mesh, "Animal style %d %s ignores the passenger colour in its cache key" % [style, kind])
+			var eye := AnimalModel.eye_positions(kind, style)
+			check.call(eye.x > 0.12 and eye.y > 0.25 and eye.y < 0.45, "Animal style %d %s reports a real eye centre (%.3f, %.3f)" % [style, kind, eye.x, eye.y])
+		view.sync()
+		for item in animals:
+			var model: Node3D = view.payloads[item.get_instance_id()]
+			check.call(model.has_meta("character_kind") and model.get_child_count() == 1 and int(model.get_meta("lod_level", -1)) >= 0,
+				"Animal style %d puts %s on the LOD character path" % [style, item.character_kind])
+	# The style switch keeps the anchor and the current LOD instead of dropping to LOD 2.
+	var before: Node3D = view.payloads[animals[0].get_instance_id()]
+	var anchor := before.transform
+	view.options.animal_style = 0
+	view.sync()
+	check.call(not view.payloads[animals[1].get_instance_id()].has_meta("character_kind") and view.payloads[animals[2].get_instance_id()].get_child(0).mesh != null,
+		"Leaving the pilot returns the cat and dog to the old payload path")
+	view.options.animal_style = 2
+	view.sync()
+	var after: Node3D = view.payloads[animals[0].get_instance_id()]
+	check.call(after.transform == anchor and after.has_meta("character_kind"), "A style switch keeps the passenger anchor")
+	before = after
+	view.model_lod.set_character_lod(before, 0)
+	var kept: Node3D = view.model_lod.character("cat", Color.WHITE)
+	kept.global_position = view.camera.global_position + view.camera.global_basis * Vector3(0, 0, -2)
+	view.payloads[987654322] = kept
+	kept.set_meta("lod_level", 2)
+	view.model_lod._head(720.0)
+	check.call(kept.get_meta("lod_level") == 0 and kept.get_child(0).mesh == view.model_lod.mesh("cat", Color.WHITE, 0).mesh,
+		"_head switches a style animal by the height table without dropping it to LOD 2")
+	view.payloads.erase(987654322)
+	view.payload_root.remove_child(kept)
+	kept.queue_free()
+	view.options.animal_style = saved_style
+	view.model_lod_enabled = saved_lod
+	for item in animals:
+		world._cargo.erase(item)
+		item.queue_free()
+	view.sync()
+
+
+static func _animal_coat(kind: String) -> Color:
+	return {"rabbit": Color("eee0c5"), "cat": Color("c89462"), "dog": Color("d4b184")}[kind]
 
 
 static func shirt_for_tests() -> Color:

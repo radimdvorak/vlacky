@@ -104,6 +104,13 @@ func _options() -> RenderOptions:
 	return opts if opts != null else _fallback_options
 
 
+## The Character Art IV-A experimental style of this view: 0 is production, 1..3 A/B/C.
+## Only the rabbit, cat and dog carry it; other kinds always take their existing paths.
+func _animal_style(kind: String) -> int:
+	if kind not in ["rabbit", "cat", "dog"]: return 0
+	return clampi(int(_options().animal_style), 0, 3)
+
+
 func configure(renderer) -> void:
 	view = renderer
 	_cursor = 0
@@ -156,7 +163,8 @@ func clear() -> void:
 	mark_dirty()
 
 func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1) -> Dictionary:
-	if kind in ["rabbit", "snowman"]: color = Color.WHITE  # One fixed coat (or palette), independent of the person's colour.
+	var animal_style := _animal_style(kind)
+	if kind in ["rabbit", "snowman"] or animal_style != 0: color = Color.WHITE  # One fixed coat (or palette), independent of the person's colour.
 	# A person wears the Christmas cap while the view shows Christmas: its own template per look.
 	# `_head` passes the cap state stored on the node so a model never changes its
 	# appearance while the sliced Christmas preparation is still running.
@@ -168,12 +176,15 @@ func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1) -> D
 	# cannot create a duplicate variant; the rendered variant keeps the given colour.
 	var key_color := _person_key_colour(color) if kind == "person" else color
 	var key := [kind, key_color, lod, cap, silhouette_key]
+	if animal_style != 0:
+		# A style is its own template: production style 0 keeps the original key exactly.
+		key.append(animal_style)
 	if kind == "person":
 		# A C/D display mode change drops the templates of the previous mode.
 		_sync_variant()
 	# Only people carry a look; the rabbit and the snowman keep exactly one look.
 	if kind == "person": key.append(person_look)
-	if kind in ["person", "rabbit", "snowman"]:
+	if kind in ["person", "rabbit", "snowman"] or animal_style != 0:
 		if kind == "person":
 			if not templates.has(key):
 				var shape_key := [person_look, lod, cap]
@@ -197,7 +208,7 @@ func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1) -> D
 			_touch_variant(key)
 			return cached
 		if not templates.has(key):
-			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, cap, person_look)
+			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, cap, person_look, animal_style)
 			view.pack_meshes(model)
 			var part: MeshInstance3D = model.get_child(0)
 			templates[key] = {"mesh": part.mesh, "material": part.material_override}
@@ -282,6 +293,15 @@ func release_world_cache() -> void:
 	shape_ms = 0.0
 	variant_ms = 0.0
 	_drop_person_templates()
+	_drop_animal_templates()
+
+
+## The experimental animal templates are keyed by kind + style (27 fixed meshes at most);
+## production style 0 keeps the rabbit template exactly as before.
+func _drop_animal_templates() -> void:
+	for key in templates.keys():
+		if key is Array and key.size() == 6 and key[0] in ["rabbit", "cat", "dog"] and int(key[5]) != 0:
+			templates.erase(key)
 
 
 ## Drops the person colour variants (not the shapes); also on a C/D display change.
@@ -841,6 +861,9 @@ func _head(logical_height: float, pixel_scale := -1.0) -> void:
 		# A person is really ~0.58 m tall; 0.56 is a deliberately conservative nominal height
 		# (the one the devices were measured with), so the level switches a little earlier.
 		var height := 0.56 if kind == "person" else (0.64 if kind == "snowman" else 0.68)
+		if _animal_style(kind) != 0:
+			# The new toys are lower than the old rabbit (ears included).
+			height = 0.62 if kind == "rabbit" else (0.50 if kind == "cat" else 0.47)
 		var extent: float = height * absf(model.global_basis.get_scale().y)
 		var previous: int = model.get_meta("lod_level")
 		var lod := level(view.camera, logical_height, model.global_transform * Vector3(0, height * 0.5, 0), extent, previous, CHARACTER_NEAR, CHARACTER_MEDIUM, pixel_scale)

@@ -189,6 +189,7 @@ class PayloadLook extends RefCounted:
 	var wish := ""
 	var lod := false
 	var christmas := false
+	var animal_style := 0
 
 
 ## Everything a payload transform and its wish bubble depend on. Owner and boat
@@ -667,8 +668,10 @@ func rebuild(state: State, cold := false) -> void:
 				model_lod.mesh(pose.kind, pose.color, lod)
 				await yield_if_due()
 		await _phase("lod_templates")
+		var animal_style: int = clampi(int(options.animal_style), 0, 3)
 		for pose in source.read_payloads():
-			if pose.kind not in ["person", "rabbit", "snowman"]: continue
+			var animal: bool = animal_style != 0 and pose.kind in ["cat", "dog"]
+			if pose.kind not in ["person", "rabbit", "snowman"] and not animal: continue
 			for lod in 3:
 				model_lod.mesh(pose.kind, pose.color, lod, pose.look if pose.kind == "person" else 0)
 				await yield_if_due()
@@ -2077,26 +2080,30 @@ func _sync_payloads() -> void:
 	# Missing Christmas/plain shapes are built in small slices; a person keeps the
 	# previous mesh until all three LODs of its look are ready.
 	if model_lod_enabled: model_lod.prepare_person_shapes(poses, christmas)
+	var animal_style: int = clampi(int(options.animal_style), 0, 3)
 	for pose in poses:
 		live[pose.id] = true
 		_live_payload_poses[pose.id] = pose
+		var animal: bool = animal_style != 0 and pose.kind in ["rabbit", "cat", "dog"]
+		var lod_character: bool = pose.kind in ["person", "rabbit", "snowman"] or (animal and pose.kind in ["cat", "dog"])
 		var look: PayloadLook = _payload_looks.get(pose.id)
 		var lod_on := model_lod_enabled
 		var shape_ready := true
 		if lod_on and pose.kind == "person" and payloads.has(pose.id) and look != null and look.christmas != christmas:
 			shape_ready = model_lod.person_shapes_ready(pose.look, christmas)
-		if shape_ready and (look == null or look.kind != pose.kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas):
+		if shape_ready and (look == null or look.kind != pose.kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas or look.animal_style != animal_style):
 			# The style string and its colour text are built only when the look
 			# changes; static cargo and figures skip them on every other frame.
 			var style := pose.kind + pose.color.to_html()
 			if pose.kind == "person" and pose.look != 0: style += ":look%d" % pose.look
-			if pose.kind in ["person", "rabbit", "snowman"]: style += ":lod" if lod_on else ":legacy"
+			if lod_character: style += ":lod" if lod_on else ":legacy"
+			if animal: style += ":animal%d" % animal_style
 			if christmas and pose.kind == "person": style += ":xmas"
 			if not pose.produce.is_empty(): style += ":" + pose.produce
 			if not pose.wish.is_empty(): style += ":wish" + pose.wish
 			if christmas and pose.kind == "crate": style += ":xmas"
 			var previous_level := -1
-			if lod_on and pose.kind in ["person", "rabbit", "snowman"] and payloads.has(pose.id):
+			if lod_on and lod_character and payloads.has(pose.id):
 				previous_level = int(payloads[pose.id].get_meta("lod_level", -1))
 			if payloads.has(pose.id) and _payload_styles[pose.id] != style:
 				payloads[pose.id].queue_free()
@@ -2110,7 +2117,7 @@ func _sync_payloads() -> void:
 					# Without camera LOD a person keeps the same look: the shared LOD 0 template.
 					payloads[pose.id] = model_lod.still_person(pose.color, pose.look)
 				else:
-					payloads[pose.id] = model_lod.character(pose.kind, pose.color, pose.look) if lod_on and pose.kind in ["person", "rabbit", "snowman"] else _shared_model(payload_root, crate_look, pose.kind, pose.color, func(color: Color):
+					payloads[pose.id] = model_lod.character(pose.kind, pose.color, pose.look) if lod_on and lod_character else _shared_model(payload_root, crate_look, pose.kind, pose.color, func(color: Color):
 						var node_look := State.PayloadPose.new()
 						node_look.kind = pose.kind
 						node_look.color = color
@@ -2119,7 +2126,7 @@ func _sync_payloads() -> void:
 						node_look.wish = pose.wish
 						node_look.christmas = christmas and pose.kind == "crate"
 						return actors.payload(self, node_look))
-					if previous_level >= 0 and lod_on and pose.kind in ["person", "rabbit", "snowman"]:
+					if previous_level >= 0 and lod_on and lod_character:
 						# A style swap must not drop a visible figure to LOD 2 for 250 ms.
 						model_lod.set_character_lod(payloads[pose.id], previous_level)
 				if not pose.wish.is_empty(): _add_wish_bubble(payloads[pose.id], pose.wish)
@@ -2137,6 +2144,7 @@ func _sync_payloads() -> void:
 			look.wish = pose.wish
 			look.lod = lod_on
 			look.christmas = christmas
+			look.animal_style = animal_style
 		if _payload_owners[pose.id] != pose.owner_id:
 			_payload_owners[pose.id] = pose.owner_id
 			_payload_keys.erase(pose.id)

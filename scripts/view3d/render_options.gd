@@ -43,6 +43,9 @@ const DEFAULT_FIELD_STYLE := 2
 const DEFAULT_LAKE_STYLE := 1
 const DEFAULT_GRAVEL_STYLE := 1
 const DEFAULT_ROAD_STYLE := 1
+## Character Art IV-A pilot: 0 keeps production animals (the LOD rabbit, the old payload
+## cat and dog); 1..3 draw the A/B/C wooden toy styles for the rabbit, cat and dog only.
+const DEFAULT_ANIMAL_STYLE := 0
 
 var profile: String = PROFILE_GAMEPLAY
 var model_lod_enabled: bool = true
@@ -74,6 +77,9 @@ var lake_style: int = DEFAULT_LAKE_STYLE
 ## SurfaceDetails & WorldView instance parameters (previously global mutable static vars).
 var gravel_style: int = DEFAULT_GRAVEL_STYLE
 var road_style: int = DEFAULT_ROAD_STYLE
+
+## Experimental animal style (Character Art IV-A): 0 = production, 1..3 = A/B/C.
+var animal_style: int = DEFAULT_ANIMAL_STYLE
 
 
 ## Returns the real in-game renderer configuration.
@@ -163,4 +169,5 @@ func copy() -> RefCounted:
 	cloned.lake_style = lake_style
 	cloned.gravel_style = gravel_style
 	cloned.road_style = road_style
+	cloned.animal_style = animal_style
 	return cloned

@@ -1,0 +1,989 @@
+{
+	"budgets": [
+		2500.0,
+		500.0,
+		100.0
+	],
+	"captures": [
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-rabbit-front.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-rabbit-side.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-rabbit-three-quarter.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-rabbit-back.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-rabbit-face.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-rabbit-game.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-cat-front.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-cat-side.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-cat-three-quarter.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-cat-back.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-cat-face.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-cat-game.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-dog-front.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-dog-side.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-dog-three-quarter.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-dog-back.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-dog-face.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style0-dog-game.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-rabbit-front.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-rabbit-side.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-rabbit-three-quarter.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-rabbit-back.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-rabbit-face.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-rabbit-game.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-cat-front.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-cat-side.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-cat-three-quarter.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-cat-back.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-cat-face.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-cat-game.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-dog-front.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-dog-side.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-dog-three-quarter.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-dog-back.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-dog-face.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style1-dog-game.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-rabbit-front.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-rabbit-side.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-rabbit-three-quarter.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-rabbit-back.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-rabbit-face.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-rabbit-game.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-cat-front.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-cat-side.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-cat-three-quarter.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-cat-back.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-cat-face.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-cat-game.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-dog-front.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-dog-side.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-dog-three-quarter.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-dog-back.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-dog-face.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style2-dog-game.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-rabbit-front.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-rabbit-side.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-rabbit-three-quarter.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-rabbit-back.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-rabbit-face.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-rabbit-game.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-cat-front.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-cat-side.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-cat-three-quarter.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-cat-back.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-cat-face.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-cat-game.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-dog-front.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-dog-side.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-dog-three-quarter.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-dog-back.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-dog-face.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/style3-dog-game.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/lineup-style0.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/lineup-style1.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/lineup-style2.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/lineup-style3.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/lod-style1-rabbit.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/lod-style1-cat.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/lod-style1-dog.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/lod-style2-rabbit.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/lod-style2-cat.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/lod-style2-dog.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/lod-style3-rabbit.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/lod-style3-cat.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/lod-style3-dog.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/group-style2.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/group-style3.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/cottage.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/garden.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/walkway.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/season-spring.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/season-summer.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/season-autumn.png",
+		"C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-character-art-iv\\raw/season-winter.png",
+		"res://work/character-art-iv/2d-portraits.jpg",
+		"res://work/character-art-iv/contact-O.jpg",
+		"res://work/character-art-iv/contact-A.jpg",
+		"res://work/character-art-iv/contact-B.jpg",
+		"res://work/character-art-iv/contact-C.jpg",
+		"res://work/character-art-iv/lod-compare.jpg",
+		"res://work/character-art-iv/scenes.jpg",
+		"res://work/character-art-iv/lineup.jpg",
+		"res://work/character-art-iv/seasons.jpg"
+	],
+	"date": "2026-12-10",
+	"engine": "4.7.2-stable (official)",
+	"production_rabbit_triangles": [
+		2184.0,
+		560.0,
+		96.0
+	],
+	"renderer": "Compatibility (OpenGL), NVIDIA GeForce RTX 4060 Laptop GPU",
+	"rows": [
+		{
+			"aabb_position": [
+				-0.293370306491852,
+				0.0,
+				-0.133871763944626
+			],
+			"aabb_size": [
+				0.630556881427765,
+				0.668903052806854,
+				0.267743527889252
+			],
+			"eye": [
+				0.273999989032745,
+				0.389999985694885
+			],
+			"eye_z": 0.0,
+			"has_coat": true,
+			"kind": "rabbit",
+			"lod": 0.0,
+			"material": true,
+			"max_y": 0.668903052806854,
+			"min_y": 0.0,
+			"style": 0.0,
+			"surfaces": 1.0,
+			"triangles": 2184.0,
+			"vertices": 1352.0
+		},
+		{
+			"aabb_position": [
+				-0.291818678379059,
+				0.0,
+				-0.132797554135323
+			],
+			"aabb_size": [
+				0.575945496559143,
+				0.668903052806854,
+				0.265595108270645
+			],
+			"eye": [
+				0.273999989032745,
+				0.389999985694885
+			],
+			"eye_z": 0.0,
+			"has_coat": true,
+			"kind": "rabbit",
+			"lod": 1.0,
+			"material": true,
+			"max_y": 0.668903052806854,
+			"min_y": 0.0,
+			"style": 0.0,
+			"surfaces": 1.0,
+			"triangles": 560.0,
+			"vertices": 378.0
+		},
+		{
+			"aabb_position": [
+				-0.150000020861626,
+				0.0,
+				-0.108253180980682
+			],
+			"aabb_size": [
+				0.410000026226044,
+				0.672143936157227,
+				0.216506361961365
+			],
+			"eye": [
+				0.273999989032745,
+				0.389999985694885
+			],
+			"eye_z": 0.0,
+			"has_coat": true,
+			"kind": "rabbit",
+			"lod": 2.0,
+			"material": true,
+			"max_y": 0.672143936157227,
+			"min_y": 0.0,
+			"style": 0.0,
+			"surfaces": 1.0,
+			"triangles": 96.0,
+			"vertices": 104.0
+		},
+		{
+			"aabb_position": [
+				-0.190211296081543,
+				0.0,
+				-0.125
+			],
+			"aabb_size": [
+				0.494338065385818,
+				0.564999997615814,
+				0.25
+			],
+			"eye": [
+				0.28999999165535,
+				0.379999995231628
+			],
+			"eye_z": 0.0,
+			"has_coat": true,
+			"kind": "cat",
+			"lod": -1.0,
+			"material": true,
+			"max_y": 0.564999997615814,
+			"min_y": 0.0,
+			"note": "production payload, no camera LOD",
+			"style": 0.0,
+			"surfaces": 1.0,
+			"triangles": 768.0,
+			"vertices": 558.0
+		},
+		{
+			"aabb_position": [
+				-0.190211296081543,
+				0.0,
+				-0.125
+			],
+			"aabb_size": [
+				0.494338065385818,
+				0.564999997615814,
+				0.25
+			],
+			"eye": [
+				0.28999999165535,
+				0.379999995231628
+			],
+			"eye_z": 0.0,
+			"has_coat": false,
+			"kind": "dog",
+			"lod": -1.0,
+			"material": true,
+			"max_y": 0.564999997615814,
+			"min_y": 0.0,
+			"note": "production payload, no camera LOD",
+			"style": 0.0,
+			"surfaces": 1.0,
+			"triangles": 768.0,
+			"vertices": 558.0
+		},
+		{
+			"aabb_position": [
+				-0.115579828619957,
+				0.0,
+				-0.192499995231628
+			],
+			"aabb_size": [
+				0.310792148113251,
+				0.585078477859497,
+				0.384999990463257
+			],
+			"eye": [
+				0.182252109050751,
+				0.342999994754791
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "rabbit",
+			"lod": 0.0,
+			"material": true,
+			"max_y": 0.585078477859497,
+			"min_y": 0.0,
+			"style": 1.0,
+			"surfaces": 1.0,
+			"triangles": 1488.0,
+			"vertices": 778.0
+		},
+		{
+			"aabb_position": [
+				-0.136009857058525,
+				0.0,
+				-0.191309064626694
+			],
+			"aabb_size": [
+				0.331222176551819,
+				0.585078477859497,
+				0.382618129253387
+			],
+			"eye": [
+				0.182252109050751,
+				0.342999994754791
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "rabbit",
+			"lod": 1.0,
+			"material": true,
+			"max_y": 0.585078477859497,
+			"min_y": 0.0,
+			"style": 1.0,
+			"surfaces": 1.0,
+			"triangles": 360.0,
+			"vertices": 212.0
+		},
+		{
+			"aabb_position": [
+				-0.121021091938019,
+				0.0,
+				-0.192499995231628
+			],
+			"aabb_size": [
+				0.311021089553833,
+				0.581078469753265,
+				0.384999990463257
+			],
+			"eye": [
+				0.182252109050751,
+				0.342999994754791
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "rabbit",
+			"lod": 2.0,
+			"material": true,
+			"max_y": 0.581078469753265,
+			"min_y": 0.0,
+			"style": 1.0,
+			"surfaces": 1.0,
+			"triangles": 80.0,
+			"vertices": 54.0
+		},
+		{
+			"aabb_position": [
+				-0.261865437030792,
+				0.0,
+				-0.0900000035762787
+			],
+			"aabb_size": [
+				0.489878237247467,
+				0.516335248947144,
+				0.180000007152557
+			],
+			"eye": [
+				0.211742788553238,
+				0.357999980449677
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "cat",
+			"lod": 0.0,
+			"material": true,
+			"max_y": 0.516335248947144,
+			"min_y": 0.0,
+			"style": 1.0,
+			"surfaces": 1.0,
+			"triangles": 1516.0,
+			"vertices": 800.0
+		},
+		{
+			"aabb_position": [
+				-0.261865437030792,
+				0.0,
+				-0.0900000035762787
+			],
+			"aabb_size": [
+				0.489878237247467,
+				0.516335248947144,
+				0.180000007152557
+			],
+			"eye": [
+				0.211742788553238,
+				0.357999980449677
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "cat",
+			"lod": 1.0,
+			"material": true,
+			"max_y": 0.516335248947144,
+			"min_y": 0.0,
+			"style": 1.0,
+			"surfaces": 1.0,
+			"triangles": 436.0,
+			"vertices": 255.0
+		},
+		{
+			"aabb_position": [
+				-0.230000004172325,
+				0.0,
+				-0.0855950936675072
+			],
+			"aabb_size": [
+				0.449999988079071,
+				0.516335248947144,
+				0.171190187335014
+			],
+			"eye": [
+				0.211742788553238,
+				0.357999980449677
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "cat",
+			"lod": 2.0,
+			"material": true,
+			"max_y": 0.516335248947144,
+			"min_y": 0.0,
+			"style": 1.0,
+			"surfaces": 1.0,
+			"triangles": 100.0,
+			"vertices": 64.0
+		},
+		{
+			"aabb_position": [
+				-0.210447803139687,
+				0.0,
+				-0.14787432551384
+			],
+			"aabb_size": [
+				0.466993808746338,
+				0.384999990463257,
+				0.295748651027679
+			],
+			"eye": [
+				0.237940073013306,
+				0.302999973297119
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "dog",
+			"lod": 0.0,
+			"material": true,
+			"max_y": 0.384999990463257,
+			"min_y": 0.0,
+			"style": 1.0,
+			"surfaces": 1.0,
+			"triangles": 1552.0,
+			"vertices": 810.0
+		},
+		{
+			"aabb_position": [
+				-0.207725554704666,
+				0.0,
+				-0.145793333649635
+			],
+			"aabb_size": [
+				0.464271545410156,
+				0.384999990463257,
+				0.291586667299271
+			],
+			"eye": [
+				0.237940073013306,
+				0.302999973297119
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "dog",
+			"lod": 1.0,
+			"material": true,
+			"max_y": 0.384999990463257,
+			"min_y": 0.0,
+			"style": 1.0,
+			"surfaces": 1.0,
+			"triangles": 426.0,
+			"vertices": 245.0
+		},
+		{
+			"aabb_position": [
+				-0.180000007152557,
+				0.0,
+				-0.145394861698151
+			],
+			"aabb_size": [
+				0.425000011920929,
+				0.384999990463257,
+				0.290789723396301
+			],
+			"eye": [
+				0.237940073013306,
+				0.302999973297119
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "dog",
+			"lod": 2.0,
+			"material": true,
+			"max_y": 0.384999990463257,
+			"min_y": 0.0,
+			"style": 1.0,
+			"surfaces": 1.0,
+			"triangles": 100.0,
+			"vertices": 64.0
+		},
+		{
+			"aabb_position": [
+				-0.127063393592834,
+				0.0,
+				-0.189042538404465
+			],
+			"aabb_size": [
+				0.329532325267792,
+				0.586774408817291,
+				0.378085076808929
+			],
+			"eye": [
+				0.182252109050751,
+				0.342999994754791
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "rabbit",
+			"lod": 0.0,
+			"material": true,
+			"max_y": 0.586774408817291,
+			"min_y": 0.0,
+			"style": 2.0,
+			"surfaces": 1.0,
+			"triangles": 2122.0,
+			"vertices": 1131.0
+		},
+		{
+			"aabb_position": [
+				-0.136009857058525,
+				0.0,
+				-0.186136201024055
+			],
+			"aabb_size": [
+				0.338478773832321,
+				0.586774408817291,
+				0.372272402048111
+			],
+			"eye": [
+				0.182252109050751,
+				0.342999994754791
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "rabbit",
+			"lod": 1.0,
+			"material": true,
+			"max_y": 0.586774408817291,
+			"min_y": 0.0,
+			"style": 2.0,
+			"surfaces": 1.0,
+			"triangles": 478.0,
+			"vertices": 283.0
+		},
+		{
+			"aabb_position": [
+				-0.129999995231628,
+				0.0,
+				-0.192499995231628
+			],
+			"aabb_size": [
+				0.319999992847443,
+				0.581078469753265,
+				0.384999990463257
+			],
+			"eye": [
+				0.182252109050751,
+				0.342999994754791
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "rabbit",
+			"lod": 2.0,
+			"material": true,
+			"max_y": 0.581078469753265,
+			"min_y": 0.0,
+			"style": 2.0,
+			"surfaces": 1.0,
+			"triangles": 80.0,
+			"vertices": 54.0
+		},
+		{
+			"aabb_position": [
+				-0.261865437030792,
+				0.0,
+				-0.0890839323401451
+			],
+			"aabb_size": [
+				0.494701892137527,
+				0.516335248947144,
+				0.17816786468029
+			],
+			"eye": [
+				0.211742788553238,
+				0.357999980449677
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "cat",
+			"lod": 0.0,
+			"material": true,
+			"max_y": 0.516335248947144,
+			"min_y": 0.0,
+			"style": 2.0,
+			"surfaces": 1.0,
+			"triangles": 2294.0,
+			"vertices": 1279.0
+		},
+		{
+			"aabb_position": [
+				-0.261865437030792,
+				0.0,
+				-0.0877435132861137
+			],
+			"aabb_size": [
+				0.494701892137527,
+				0.516335248947144,
+				0.175487026572227
+			],
+			"eye": [
+				0.211742788553238,
+				0.357999980449677
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "cat",
+			"lod": 1.0,
+			"material": true,
+			"max_y": 0.516335248947144,
+			"min_y": 0.0,
+			"style": 2.0,
+			"surfaces": 1.0,
+			"triangles": 496.0,
+			"vertices": 289.0
+		},
+		{
+			"aabb_position": [
+				-0.230000004172325,
+				0.0,
+				-0.0855950936675072
+			],
+			"aabb_size": [
+				0.449999988079071,
+				0.516335248947144,
+				0.171190187335014
+			],
+			"eye": [
+				0.211742788553238,
+				0.357999980449677
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "cat",
+			"lod": 2.0,
+			"material": true,
+			"max_y": 0.516335248947144,
+			"min_y": 0.0,
+			"style": 2.0,
+			"surfaces": 1.0,
+			"triangles": 100.0,
+			"vertices": 64.0
+		},
+		{
+			"aabb_position": [
+				-0.210447803139687,
+				0.0,
+				-0.14787432551384
+			],
+			"aabb_size": [
+				0.482098340988159,
+				0.384999990463257,
+				0.295748651027679
+			],
+			"eye": [
+				0.237940073013306,
+				0.302999973297119
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "dog",
+			"lod": 0.0,
+			"material": true,
+			"max_y": 0.384999990463257,
+			"min_y": 0.0,
+			"style": 2.0,
+			"surfaces": 1.0,
+			"triangles": 2190.0,
+			"vertices": 1161.0
+		},
+		{
+			"aabb_position": [
+				-0.207725554704666,
+				0.0,
+				-0.145793333649635
+			],
+			"aabb_size": [
+				0.4793761074543,
+				0.384999990463257,
+				0.291586667299271
+			],
+			"eye": [
+				0.237940073013306,
+				0.302999973297119
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "dog",
+			"lod": 1.0,
+			"material": true,
+			"max_y": 0.384999990463257,
+			"min_y": 0.0,
+			"style": 2.0,
+			"surfaces": 1.0,
+			"triangles": 486.0,
+			"vertices": 279.0
+		},
+		{
+			"aabb_position": [
+				-0.180000007152557,
+				0.0,
+				-0.145394861698151
+			],
+			"aabb_size": [
+				0.425000011920929,
+				0.384999990463257,
+				0.290789723396301
+			],
+			"eye": [
+				0.237940073013306,
+				0.302999973297119
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "dog",
+			"lod": 2.0,
+			"material": true,
+			"max_y": 0.384999990463257,
+			"min_y": 0.0,
+			"style": 2.0,
+			"surfaces": 1.0,
+			"triangles": 100.0,
+			"vertices": 64.0
+		},
+		{
+			"aabb_position": [
+				-0.124196320772171,
+				0.0,
+				-0.19636058807373
+			],
+			"aabb_size": [
+				0.353729009628296,
+				0.639766454696655,
+				0.392721176147461
+			],
+			"eye": [
+				0.21357424557209,
+				0.357999980449677
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "rabbit",
+			"lod": 0.0,
+			"material": true,
+			"max_y": 0.639766454696655,
+			"min_y": 0.0,
+			"style": 3.0,
+			"surfaces": 1.0,
+			"triangles": 2066.0,
+			"vertices": 1103.0
+		},
+		{
+			"aabb_position": [
+				-0.131494283676147,
+				0.0,
+				-0.193301275372505
+			],
+			"aabb_size": [
+				0.36102694272995,
+				0.639766454696655,
+				0.38660255074501
+			],
+			"eye": [
+				0.21357424557209,
+				0.357999980449677
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "rabbit",
+			"lod": 1.0,
+			"material": true,
+			"max_y": 0.639766454696655,
+			"min_y": 0.0,
+			"style": 3.0,
+			"surfaces": 1.0,
+			"triangles": 478.0,
+			"vertices": 283.0
+		},
+		{
+			"aabb_position": [
+				-0.127499997615814,
+				0.0,
+				-0.200000002980232
+			],
+			"aabb_size": [
+				0.347499996423721,
+				0.620078444480896,
+				0.400000005960464
+			],
+			"eye": [
+				0.21357424557209,
+				0.357999980449677
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "rabbit",
+			"lod": 2.0,
+			"material": true,
+			"max_y": 0.620078444480896,
+			"min_y": 0.0,
+			"style": 3.0,
+			"surfaces": 1.0,
+			"triangles": 80.0,
+			"vertices": 54.0
+		},
+		{
+			"aabb_position": [
+				-0.274596750736237,
+				0.0,
+				-0.103931248188019
+			],
+			"aabb_size": [
+				0.519385099411011,
+				0.522561430931091,
+				0.207862496376038
+			],
+			"eye": [
+				0.227828681468964,
+				0.337999999523163
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "cat",
+			"lod": 0.0,
+			"material": true,
+			"max_y": 0.522561430931091,
+			"min_y": 0.0,
+			"style": 3.0,
+			"surfaces": 1.0,
+			"triangles": 2294.0,
+			"vertices": 1279.0
+		},
+		{
+			"aabb_position": [
+				-0.274596750736237,
+				0.0,
+				-0.102367423474789
+			],
+			"aabb_size": [
+				0.519385099411011,
+				0.522561430931091,
+				0.204734846949577
+			],
+			"eye": [
+				0.227828681468964,
+				0.337999999523163
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "cat",
+			"lod": 1.0,
+			"material": true,
+			"max_y": 0.522561430931091,
+			"min_y": 0.0,
+			"style": 3.0,
+			"surfaces": 1.0,
+			"triangles": 496.0,
+			"vertices": 289.0
+		},
+		{
+			"aabb_position": [
+				-0.239999994635582,
+				0.0,
+				-0.0998609364032745
+			],
+			"aabb_size": [
+				0.474999994039536,
+				0.512735307216644,
+				0.199721872806549
+			],
+			"eye": [
+				0.227828681468964,
+				0.337999999523163
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "cat",
+			"lod": 2.0,
+			"material": true,
+			"max_y": 0.512735307216644,
+			"min_y": 0.0,
+			"style": 3.0,
+			"surfaces": 1.0,
+			"triangles": 100.0,
+			"vertices": 64.0
+		},
+		{
+			"aabb_position": [
+				-0.212920695543289,
+				0.0,
+				-0.162009090185165
+			],
+			"aabb_size": [
+				0.504005312919617,
+				0.389999985694885,
+				0.324018180370331
+			],
+			"eye": [
+				0.258719921112061,
+				0.292999982833862
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "dog",
+			"lod": 0.0,
+			"material": true,
+			"max_y": 0.389999985694885,
+			"min_y": 0.0,
+			"style": 3.0,
+			"surfaces": 1.0,
+			"triangles": 2190.0,
+			"vertices": 1161.0
+		},
+		{
+			"aabb_position": [
+				-0.209977358579636,
+				0.0,
+				-0.160359352827072
+			],
+			"aabb_size": [
+				0.501062035560608,
+				0.389999985694885,
+				0.320718705654144
+			],
+			"eye": [
+				0.258719921112061,
+				0.292999982833862
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "dog",
+			"lod": 1.0,
+			"material": true,
+			"max_y": 0.389999985694885,
+			"min_y": 0.0,
+			"style": 3.0,
+			"surfaces": 1.0,
+			"triangles": 486.0,
+			"vertices": 279.0
+		},
+		{
+			"aabb_position": [
+				-0.180000007152557,
+				0.0,
+				-0.159194871783257
+			],
+			"aabb_size": [
+				0.444999992847443,
+				0.389999985694885,
+				0.318389743566513
+			],
+			"eye": [
+				0.258719921112061,
+				0.292999982833862
+			],
+			"eye_z": 0.036,
+			"has_coat": true,
+			"kind": "dog",
+			"lod": 2.0,
+			"material": true,
+			"max_y": 0.389999985694885,
+			"min_y": 0.0,
+			"style": 3.0,
+			"surfaces": 1.0,
+			"triangles": 100.0,
+			"vertices": 64.0
+		}
+	],
+	"study": "character-art-iv-a"
+}

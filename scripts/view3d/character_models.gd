@@ -1,21 +1,25 @@
 extends RefCounted
 ## Small toy passengers. All LODs share the same feet, facing (+X) and dimensions.
 const PersonModel := preload("res://scripts/view3d/person_model.gd")
+const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
 var view
 var _segments := 12
 var _rings := 6
 
 
 ## `christmas` gives a person a red cap with a white pom-pom at every LOD (`person_model.gd`).
-## `look` selects one of the fixed catalogue looks; only people use it. All parts merge into
-## the same mesh.
-func build(renderer, kind: String, color: Color, lod: int, christmas := false, look := 0) -> Node3D:
+## `look` selects one of the fixed catalogue looks; only people use it. `animal_style` 1..3
+## selects the Character Art IV-A wooden toy for the rabbit, cat and dog; 0 keeps the
+## production rabbit and never reaches the cat or dog here. All parts merge into one mesh.
+func build(renderer, kind: String, color: Color, lod: int, christmas := false, look := 0, animal_style := 0) -> Node3D:
 	view = renderer
 	_segments = [12, 8, 6][lod]
 	_rings = [6, 4, 2][lod]
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
-	if kind == "person": PersonModel.new().build(self, model, color, lod, christmas, look)
+	if animal_style != 0 and kind in ["rabbit", "cat", "dog"]:
+		model.add_child(AnimalModel.new().build(view, kind, animal_style, lod))
+	elif kind == "person": PersonModel.new().build(self, model, color, lod, christmas, look)
 	elif kind == "snowman": _snowman(model, lod)
 	else: _rabbit(model, lod)
 	return model
