@@ -2,7 +2,7 @@
 
 Datum: 2026-12-10
 Větev: `experiment/character-art-iv-animals` (výchozí revize `88e0806`, release 0.33.0)
-Stav: **výtvarný pilot, neprodukční integrace.** Výchozí styl 0 je beze změny; styly A/B/C se zapínají jen instančně v experimentu.
+Stav: **IV-A hotová, čeká na výtvarné schválení.** Jde o neprodukční pilot: výchozí styl 0 je beze změny a styly A/B/C se zapínají jen instančně v experimentu. IV-B (všech pět druhů, kamera, benchmark) začne až po schválení. Do `main` se nesloučí bez pokynu uživatele.
 
 ## Cíl a rozsah
 
@@ -10,7 +10,19 @@ Ověřit, zda králíček, kočička a pejsek mohou vypadat jako hračky ze stej
 
 ## Inventura současného stavu
 
-> Sekce je záměrně prázdná; doplní ji vedoucí (původní stav O, cesty, cache, rozměry a doporučení pro integraci).
+Ověřeno na `88e0806` (jen čtení, `soubor:řádek` platí pro tuto revizi).
+
+- **Skutečná 3D cesta se liší od `character_models.gd`.** `character_models.gd:19` sice posílá všechny druhy mimo člověka a sněhuláka do `_rabbit()`, ale `world_view.gd:2113` (a příprava šablon `:663–676`) pouští do `model_lod.character()` jen `person`, `rabbit` a `snowman`. **Kočka, pes, želva a koloušek** jdou přes `_shared_model` do `actors.gd:88–105` `payload()`: stará skládaná figurka (koule tělo a hlava, kvádrové nohy, dvě uši, oči), **bez LOD**, cache `[payload, kind, color]` (`world_view.gd:2337–2372`). Větev `_rabbit` pro ně je mrtvý kód. Želva tam nemá nohy, koloušek nemá skvrny ani světlé břicho, pes má ve 3D `bd9065` místo 2D `d4b184`.
+- **2D** (`character_art.gd:41–118`): každý druh má vlastní čelní portrét (~30–38 × 39–52 px) s pevnými barvami. Barva cestujícího se do srsti nepropisuje. Bez ročních období (`tests/christmas_checks.gd:196`).
+- **Pohyb a umístění:** společné pro všechny druhy. Chůze `figure_walks.gd:14` (`WALK_SPEED 70`) po chodnících k přání (hřiště, zahrada, dům, loďka, výlet, autobus), sloty zahrady a hřiště, bedýnky s úrodou (`produce_takers.gd:53–70`), vznik nástrojem Cestující (`main.gd:4648`). Druhově odlišný je jen králík: trvalý `_process`, pískání a výskok (`cargo.gd:35, 120, 231–240, 471`) a zdravení vlaku z louky (`waiting_invitations.gd:39`).
+- **Ukládání:** jen řetězec `character`. `look` je jen u osoby (`entity_state.gd:127–155`). Migrace starého `animal` na králíka (`world_store.gd:535–543`). Výměna modelu nepotřebuje nové ukládané pole.
+- **Vozidla:** všechny druhy mohou cestovat vagonem, autem, autobusem i loďkou. Usazení je laděné na osobu (0,566 m): 3D vagon 0,63, bus 0,38, auto 0,105 a měřítko 0,85. Starý králík (0,67 m) se v autobuse dotýká stropu (vizuálně neověřeno). Ve 2D je pasažér v loďce zmenšený na 0,62 (`cargo.gd:447–452`), ve 3D je v plné velikosti.
+- **Kamera:** sledování i pohled z očí fungují pro všechny druhy (`view_mode.gd:428–433`). Oko je `origin + UP × FIGURE_EYE_HEIGHT` (`view_mode.gd:111, 681–684`; králík a koloušek 0,38, kočka a pes 0,30, želva 0,20) **bez dopředného posunu**, takže dnes leží v těle asi 17 cm za hlavou. Vlastní model je v pohledu z očí skrytý vrstvou, proto to není vidět.
+- **LOD a cache:** králík má klíč `[kind, WHITE, lod, cap, silhouette]` a tři šablony sdílené všemi králíky (`model_lod.gd:152–207`). Prahy jsou 70/25 px s hysterezí 15 % a kontrolou každých 250 ms. `release_world_cache()` (`model_lod.gd:276–284`) při změně `WorldState.generation` uvolní jen osoby. `_model_meshes` pro staré figurky je neomezená a klíčovaná i barvou, i když ji zvířata ignorují.
+- **2D během 3D:** O1 (`cargo.gd:463`) vynechává kresbu všech postaviček včetně zvířat, takže se ve 3D 2D portrét nekreslí. O2 (cache trojúhelníků) je jen pro osoby s `look > 0`. Zvířecí portrét je levný a jeho potřebnost je nezměřená, proto zatím bez akce.
+- **Testy, které se zvířat týkají:** `character_lod_checks.gd:66, 133`, `view_test.gd:420–492, 1102, 1161, 1183, 1279`, `advanced_play_test.gd:680–752`, `play_traffic_test.gd:1149–1213`, `world_store_test.gd:279–291`.
+
+**Důsledky pro IV-B:** whitelisty ve `world_view.gd` a výškovou tabulku v `model_lod.gd` je potřeba rozšířit na všech pět druhů. Výšku očí a dopředný posun nastavit podle skutečných očí. Ověřit usazení ve vozidlech (sedící králík je širší) a kotvu 0,04 m nad zemí. Při té příležitosti sjednotit barvy 2D a 3D a uvolňovat zvířecí šablony při resetu.
 
 ## Varianty
 
@@ -116,6 +128,26 @@ Zvířátka nejsou sezónní objekty; sníh řeší krajina. [seasons.jpg](chara
 ## Návrh varianty
 
 Doporučuji **C** pro dětskou hru: výrazně větší hlava a oči, kratší baculaté tělo a výrazné uši/ocas působí jako pohádková hračka a dobře ladí s človíčkem C. Cena zůstává rozumná: LOD 0 2,1–2,3 k trojúhelníků, LOD 1 478–496, LOD 2 80–100, jeden mesh a jedna plocha. **B** je konzervativnější volba pro scénu, kde má být hlava blíž realistickým proporcím; **A** je nejlevnější a nejčitelnější holá hračka pro nejmenší nebo pro velké davy. Konečné posouzení vzhledu je na uživateli.
+
+## Review
+
+Nezávislé statické review `88e0806..c5241e6` (Codex Sol 6.2 Medium, jiná rodina modelů než implementace) potvrdilo, že styl 0 zachovává produkční modely, klíče cache i podpisy přestavby. Nálezy byly opraveny v `fe5bba5`:
+
+- **Blokující:** synchronizace každý snímek četla styl a pro každou postavu s LOD volala `_animal_style()`. Nově se styl načte jednou v `set_animal_style()`.
+- **Doporučené:** testy zachování LOD přes přepnutí stylu, odlišných šablon a uvolnění při resetu; shoda oka s geometrií; `-Measure` běží headless a při překročení rozpočtu vrací nenulový kód.
+
+Druhé review oprav se nedělalo, protože jde o pilot s výchozím stylem 0 a `UI` je zelené. Před produkční integrací bude nové review celé změny.
+
+## Doporučení vedoucího
+
+**Doporučuji C jako základ pro všech pět druhů**, s těmito úpravami v IV-B:
+
+- C se nejlépe hodí k človíčkovi C: hlava tvoří asi 40 % výšky, oči mají odlesk, tvářičky a malovaný úsměv (viz `lineup.jpg`). Druhy se dobře rozliší podle siluety: králík sedí, kočka má štíhlé tělo a ocas v oblouku, pes je nízký a baculatý se svěšenýma ušima. Geometricky stojí stejně jako B.
+- Tvářičky ztlumit mezi B a C, aby zvířátka nepůsobila karikaturně.
+- LOD 1 stáhnout pod ~420 trojúhelníků, aby zbyla rezerva (dnes 478–496/500). Ouška a přední tlapky králíka v LOD 0 jsou stále mírně hranaté.
+- Mobilní cena se nezmění řádově: jeden mesh a jedno kreslicí volání na zvíře jako dnes. LOD 0 má ~2,1–2,3 tisíce trojúhelníků (dnes 768 u kočky a psa), ve hře ale převažuje LOD 1 a LOD 2. Ověří se v benchmarku IV-B.
+
+Konečné výtvarné rozhodnutí je na uživateli.
 
 ## Soubory
 
