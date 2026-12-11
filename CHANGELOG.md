@@ -4,6 +4,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+Postavičky se oblékají podle ročního období.
+
+- Ve 3D i na mapě 2D mají postavičky podle období bundy, svetry, vesty, kabáty, šály, pletené čepice a rukavice; v zimě se sukní nosí teplejší punčocháče a o Vánocích vánoční čepici. Barva oblečení, účesy a další poznávací znaky zůstávají stejné.
+
 ## [0.34.0] – 2026-12-10
 
 Zvířátka ve 3D vypadají jako ručně malované dřevěné hračky a pohled z jejich očí je přirozenější.

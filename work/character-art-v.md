@@ -187,7 +187,59 @@ Klíčové soubory:
 3. Léto beze změny (dnešní vzhled) – potvrdit, nebo cíleně přidat krátké
    rukávy či klobouček jedné dvěma postavám.
 
-## Zkušenost s pracovníkem Muse Ember 1.1 Max
+## V-B – produkční sezónní oblečení (18 vzhledů)
+
+Produkční zapnutí po schválení uživatele. `PersonOutfits.enabled` je výchozí
+`true`; vypnutý přepínač dál vrací bitově stejné meshe jako `0ba83e3` (otisky
+SHA-256 v testech zůstávají). Žádné nové ukládané pole, identita, barva hráče,
+Zpět/Znovu ani uložení se nemění.
+
+- **Katalog:** jaro, podzim a zima mají ruční záznam pro všech 18 vzhledů
+  (ověřeno měřením 18 × 6 dress × 3 LOD). Léto má krátké rukávy u vzhledů 3, 9,
+  15. Beanie bez bambule mají vzhledy 3 a 13, ostatní kulich s bambulí; look 13
+  a 14 nemají jarní záznam, takže na jaře drží letní oblečení (normalizace na
+  dress 0). Teplejší punčocháče u vzhledů se sukní: 2, 4, 6, 12.
+- **Vánoce:** varianta A pro všechny včetně železničáře (vánoční čepice místo
+  služební; uniformní kabát a zlaté knoflíky zůstávají, dress 5). `dress_for`
+  mimo zimu vrací legacy dress 1 (jen ruční nastavení v testech/nástrojích;
+  produkční `christmas_active()` zimu implikuje).
+- **Runtime:** dress se odvozuje jednou při změně sezóny, Vánoc nebo přepínače
+  (`world_view`) a drží v poli; ustálená scéna nedělá práci navíc. 2D náklad
+  (`cargo.gd`) kreslí sezónu přes `_season_shown()`.
+- **Cache:** při změně dress v `prepare_person_shapes` se uvolní tvary i
+  varianty starších stavů než aktuální a předchozí (normalizovaný klíč má
+  vzhled); přímé `mesh()` volání (capture, testy) retence nedotýká. Starý mesh
+  drží, dokud není hotová celá sada LOD; přípravu řídí rychlejší změna jako
+  zastaralý požadavek (test retence a studeného přepnutí).
+
+### Rozpočty a výkon (PC)
+
+Všech 324 kombinací (18 vzhledů × 6 dress včetně legacy × 3 LOD) je v rozpočtu
+2500/500/100, jeden mesh a jeden materiál. Minimální rezervy: LOD 0 šest
+trojúhelníků (vzhled 10, Vánoce, 2494), LOD 1 dva (vzhled 0, Vánoce, 498),
+LOD 2 nula (vzhled 12, podzim, 100). Nejvyšší postava 0,711 m (vánoční čepice).
+
+Krátké A/B stavby tvaru (108 tvarů, stejný postup): `0ba83e3` průměr 1,943 ms,
+P95 4,727 ms, max 5,289 ms, celkem 209,8 ms, 5 126 616 B. Hlava V-B (dress 0/1)
+průměr 1,732 ms, P95 4,153 ms, max 4,463 ms, celkem 187,0 ms, 5 129 176 B.
+Sezónní dress stejná třída (průměry 1,65–1,72 ms; nejdelší nedělitelný tvar
+pozorovaně ≤ 4,5 ms). Studená sada 54 tvarů je ≈ 93 ms čisté stavby, takže při
+dávce 2,5 ms na snímek jde o řádově desítky snímků; počet snímků nebyl měřen
+přímo (capture `SEASONSWITCH` běžel na teplé cache, `frames=0`), logiku
+přepnutí a retenci pokrývá test. Mobil/tablet se v V-B neměřil (V-C).
+
+Vozidla (vlak, autobus, loďka; zima i Vánoce, renders2) bez nových průniků
+čepic a kabátů; usazení postav je stejné jako předtím.
+
+### Rendery V-B
+
+`%TEMP%\vlacky-character-art-v-b-renders2\` (317 PNG): tabule 18 × 5
+front/tq + složené, detaily, srovnání LOD, skupiny léto/podzim/zima/Vánoce,
+nadhled, vozidla, 2D tabule. Mezitable pro checkpoint:
+`%TEMP%\vlacky-character-art-v-b-renders1\`; měření
+`%TEMP%\vlacky-character-art-v-b-measure3\measure.json`.
+
+### Zkušenost s pracovníkem Muse Ember 1.1 Max
 
 - **Implementace:** funkční napoprvé, architekturu ze zadání dodržel a sám
   zvolil rozumné řešení rozpočtu (sezónní vrstva nahrazuje profil trupu místo
