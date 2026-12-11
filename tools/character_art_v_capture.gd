@@ -94,10 +94,15 @@ func _measure() -> bool:
 				var within: bool = triangles <= budgets[lod]
 				if not within:
 					ok = false
+				var entry: Dictionary = view.model_lod.mesh("person", SHIRT, lod, look, dress)
+				var material = entry.get("material")
+				var shared_opaque := false
+				if material is BaseMaterial3D:
+					shared_opaque = material.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED
 				rows.append({
 					"look": look, "name": Looks.look(look).name, "state": state_name, "dress": dress, "lod": lod,
 					"triangles": triangles, "budget": budgets[lod], "within_budget": within,
-					"surfaces": mesh.get_surface_count(), "shared_material": true,
+					"surfaces": mesh.get_surface_count(), "shared_opaque_material": shared_opaque,
 					"height": box.position.y + box.size.y, "aabb_size": [box.size.x, box.size.y, box.size.z],
 					"aabb_position": [box.position.x, box.position.y, box.position.z],
 					"chest_exact": chest, "shape_ms": shape_ms, "shape_bytes": shape.bytes(),
