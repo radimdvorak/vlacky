@@ -31,6 +31,10 @@ var _world
 var _stage: Node3D
 var _stage_origin := Vector3.ZERO
 var _group_ids: Array = []
+var _wagon_ids: Array = []
+var _bus_ids: Array = []
+var _car_ids: Array = []
+var _boat_ids: Array = []
 var _capture_names: Array = []
 
 
@@ -127,7 +131,9 @@ func _capture() -> void:
 	await _make_view()
 	if _wants("boards"): await _capture_boards()
 	if _wants("details"): await _capture_details()
+	if _wants("lods"): await _capture_lods()
 	if _wants("groups"): await _capture_groups()
+	if _wants("vehicles"): await _capture_vehicles()
 	if _wants("2d"): await _capture_2d()
 	print("CAPTURE done: ", _capture_names)
 	_view.queue_free()
@@ -157,6 +163,10 @@ func _build_world() -> void:
 	if not _world._trains.is_empty():
 		_world._trains[0].set_stopped(true)
 		for car in _world._trains[0].cars: car.set_process(false)
+		for i in range(1, mini(4, _world._trains[0].cars.size())):
+			_add_person(_world._trains[0].cars[i], Vector2.ZERO, i + 2, _wagon_ids, [12, 17, 8][i - 1])
+	_seat_vehicles()
+	_seat_boat()
 	var station = _world._station
 	for i in Outfits.PILOT_LOOKS.size():
 		var at := Vector2(-125 + i * 50, -48)
@@ -170,6 +180,93 @@ func _build_world() -> void:
 		_group_ids.append(item.get_instance_id())
 	_world._toolbar.close_menus()
 	_world.visible = false
+
+
+func _add_person(parent: Node2D, at: Vector2, colour_index: int, ids: Array, look: int) -> Node2D:
+	var item := Main.Cargo.new()
+	item.character_kind = "person"
+	item.person_color = _world.TRAIN_COLORS[colour_index % _world.TRAIN_COLORS.size()]
+	item.look = look % Looks.count()
+	_world._cargo_layer.add_child(item)
+	_world._cargo.append(item)
+	item.place(parent, at, false)
+	ids.append(item.get_instance_id())
+	return item
+
+
+## A bus and a car on a road, every seat filled with winter-relevant looks
+## (pigtails, bun, long hair, hat and beard among them).
+func _seat_vehicles() -> void:
+	_world._roads.replace([PackedVector2Array([Vector2(100, 600), Vector2(760, 600)])])
+	var seat_looks := [10, 6, 12, 17, 4, 2, 8, 0]
+	for row in [[Main.Toolbar.Action.BUS, 260.0, _bus_ids], [Main.Toolbar.Action.CAR, 560.0, _car_ids]]:
+		var before: int = _world._cars.size()
+		_world._select_tool(row[0])
+		_world._place_car(Vector2(row[1], 613))
+		if _world._cars.size() == before:
+			push_error("Capture: the vehicle was not placed")
+			continue
+		var car = _world._cars[-1]
+		car.stopped = true
+		car.set_process(false)
+		for i in car.seats.size():
+			var item := _add_person(car.seats[i], Vector2.ZERO, i + 3 + row[2].size(), row[2], seat_looks[(i + row[2].size()) % seat_looks.size()])
+			car.seats[i].load_item = item
+
+
+func _seat_boat() -> void:
+	var shore := PackedVector2Array()
+	for i in 40: shore.append(Vector2(760, 200) + Vector2.from_angle(TAU * i / 40.0) * Vector2(190, 110))
+	_world._streams.lakes.append(shore)
+	_world._streams.refresh()
+	_world._select_tool(Main.Toolbar.Action.HAND)
+	_world._place_boat(Vector2(760, 200))
+	if _world._boats.is_empty():
+		push_error("Capture: the boat was not placed")
+		return
+	var boat = _world._boats[-1]
+	boat.set_process(false)
+	var boat_looks := [12, 17, 2, 16]
+	for seat in Main.Boat.SEAT_LOCALS.size():
+		var item := Main.Cargo.new()
+		item.character_kind = "person"
+		item.person_color = _world.TRAIN_COLORS[(seat + 4) % _world.TRAIN_COLORS.size()]
+		item.look = boat_looks[seat % boat_looks.size()]
+		boat.add_child(item)
+		item.place(boat, Main.Boat.SEAT_LOCALS[seat], false)
+		boat.seat_item(item, seat)
+		_world._cargo.append(item)
+		_boat_ids.append(item.get_instance_id())
+
+
+## LOD 0/1/2 of the same dressed figures side by side (individual cells).
+func _capture_lods() -> void:
+	_world.visible = false
+	for row in [[8, 4, "railway-winter"], [0, 5, "c-christmas"], [12, 4, "slecna-winter"]]:
+		for lod in 3:
+			_stage_one(row[0], row[1], lod)
+			await _shoot_stage("lodcompare-%s-lod%d" % [row[2], lod], Vector3(0.95, 0.42, 0.0))
+	_stage_clear()
+
+
+## Winter and Christmas passengers in the train, bus, car and boat: the new
+## caps and coats must not clip through roofs or seats (known older issues
+## stay separate, see the study).
+func _capture_vehicles() -> void:
+	_world.visible = true
+	_stage_clear()
+	for row in [["winter", false, "winter"], ["winter", true, "christmas"]]:
+		await _set_world_season(row[0], row[1])
+		var tag: String = row[2]
+		var wagon := _centre(_wagon_ids, 0.3)
+		await _shoot("vehicle-%s-train" % tag, wagon + Vector3(1.4, 1.1, 2.0), wagon + Vector3(0, 0.05, 0), 55.0)
+		var bus := _centre(_bus_ids, 0.3)
+		await _shoot("vehicle-%s-bus" % tag, bus + Vector3(1.6, 1.3, 2.2), bus + Vector3(0, 0.05, 0), 55.0)
+		var car := _centre(_car_ids, 0.3)
+		await _shoot("vehicle-%s-car" % tag, car + Vector3(1.2, 1.0, 1.8), car + Vector3(0, 0.05, 0), 55.0)
+		var seats := _centre(_boat_ids, 0.0)
+		await _shoot("vehicle-%s-boat" % tag, seats + Vector3(1.1, 0.9, 1.4), seats + Vector3(0, 0.18, 0), 50.0)
+	await _set_world_season("summer", false)
 
 
 func _make_view() -> void:
@@ -293,18 +390,25 @@ func _compose_board(name: String, kind: String) -> void:
 ## Switch the real world to a season (and Christmas) and rebuild the view, so
 ## the group shots show the figures in the actual seasonal scene and lighting.
 func _set_world_season(season: String, christmas: bool) -> void:
+	var started := Time.get_ticks_msec()
 	_world._set_season(season)
 	_world.set_calendar_month(12 if christmas else 1)
 	_world._set_christmas(christmas)
 	await _view.rebuild(_world.world_state)
 	var dress: int = Outfits.dress_for(_view.season, _view.christmas)
 	var poses: Array = _view.source.read_payloads()
+	var frames := 0
+	var longest_batch_us := 0
 	for i in 900:
 		if _view.model_lod.pending_person_shapes(poses, dress) == 0: break
+		var batch_started := Time.get_ticks_usec()
 		_view.sync()
+		longest_batch_us = maxi(longest_batch_us, int(Time.get_ticks_usec() - batch_started))
+		frames += 1
 		await process_frame
 	_view.sync()
 	await process_frame
+	print("SEASONSWITCH to=%s christmas=%s dress=%d frames=%d ms=%d longest_batch_ms=%.2f" % [season, str(christmas), dress, frames, Time.get_ticks_msec() - started, longest_batch_us / 1000.0])
 
 
 ## The six pilot figures as a group on the platform: summer and winter scenes,
