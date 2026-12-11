@@ -22,6 +22,7 @@ const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
 const Fixtures := preload("res://experiments/view3d/fixtures.gd")
+const Outfits := preload("res://scripts/person_outfits.gd")
 const ViewportSize := Vector2i(640, 400)
 const WALK_SPEED := 70.0
 const VARIANT_STEP := 0.28
@@ -152,6 +153,18 @@ func _run() -> void:
 	if "--contact" in args:
 		await _capture_contact()
 		print("CAPTURE contact done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--vi-b-pierce" in args:
+		await _vi_b_boards("vi-b-pierce", [0, 1, 2, 6, 8, 9], [0, 4], [0], ["shader", "rigid"], [0.0, 0.5])
+		print("CAPTURE vi-b-pierce done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--vi-b-boards" in args:
+		await _vi_b_boards("vi-b-boards", range(18), [-1], [0, 1], ["shader", "rigid"], [0.0, 0.5])
+		print("CAPTURE vi-b-boards done failed=", _failed)
 		_teardown()
 		quit(1 if _failed else 0)
 		return
@@ -661,6 +674,118 @@ func _capture_contact() -> void:
 			image.save_png(dir.path_join("look%02d-dress%d.png" % [look, dress]))
 	print("CONTACT captured 36 stills")
 	instance.queue_free()
+
+
+## Pose stub for driving the production `PersonWalk` helper on a board
+## figure (rigid technique): the helper reads only kind/id/walking/walk_distance.
+class ViBPose extends RefCounted:
+	var kind := "person"
+	var id := 99001
+	var walking := true
+	var walk_distance := 0.0
+
+
+## VI-B boards: stills of every requested look x normalized dress x LOD x
+## technique (shader / rigid) x view (front/back/side/threequarter) x gait
+## phase (0 = stride extreme, 0.5 = passing), posed through the production
+## paths (shader uniform; rigid via the production helper). Dress -1 means
+## every normalized dress of the look. Figures stand at the viewport origin
+## on a plain ground disc; capture only, never in the game.
+func _vi_b_boards(dir_name: String, looks: Array, dresses: Array, lods: Array, techs: Array, phases: Array) -> void:
+	var dir := _out.path_join(dir_name)
+	DirAccess.make_dir_recursive_absolute(dir)
+	var ground := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(6.0, 6.0)
+	ground.mesh = plane
+	var ground_mat := StandardMaterial3D.new()
+	ground_mat.albedo_color = Color(0.55, 0.62, 0.5)
+	ground_mat.roughness = 1.0
+	ground.material_override = ground_mat
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ground.position = Vector3(0.0, -0.001, 0.0)
+	_viewport.add_child(ground)
+	var views := {
+		"front": Vector3(1.45, 0.36, 0.0),
+		"back": Vector3(-1.45, 0.36, 0.0),
+		"side": Vector3(0.12, 0.34, 1.45),
+		"threequarter": Vector3(1.1, 0.58, 1.1),
+	}
+	_view.camera.fov = 40.0
+	var saved := 0
+	for look in looks:
+		var dress_list: Array = dresses
+		if dresses.size() == 1 and int(dresses[0]) == -1:
+			var seen := {}
+			for d in [0, 1, 2, 3, 4, 5, 6]:
+				seen[_normalized_dress(int(look), d)] = true
+			dress_list = seen.keys()
+		for dress in dress_list:
+			for lod in lods:
+				for tech in techs:
+					var built := _vi_b_build(int(look), int(dress), int(lod), String(tech))
+					if built.is_empty():
+						_failed = true
+						continue
+					for phase in phases:
+						_vi_b_pose(built, String(tech), float(phase))
+						for view_name in views.keys():
+							_view.camera.global_position = views[view_name]
+							_view.camera.look_at(Vector3(0.0, 0.27, 0.0), Vector3.UP)
+							await RenderingServer.frame_post_draw
+							await RenderingServer.frame_post_draw
+							var image: Image = _viewport.get_texture().get_image()
+							image.save_png(dir.path_join("look%02d-dress%d-lod%d-%s-%s-phase%.2f.png" % [
+								int(look), int(dress), int(lod), String(tech), String(view_name), float(phase)]))
+							saved += 1
+					built["model"].queue_free()
+					await process_frame
+	print("VI_B_BOARDS %s saved=%d failed=%s" % [dir_name, saved, str(_failed)])
+
+
+func _normalized_dress(look: int, dress: int) -> int:
+	return Outfits.normalize_dress(look, dress)
+
+
+## One board figure: shader = plain instance with the walk material forced
+## (desktop capture opt-in); rigid = model driven by a fresh production
+## `PersonWalk` helper at full strength. Returns {model, helper, pose, instance}.
+func _vi_b_build(look: int, dress: int, lod: int, tech: String) -> Dictionary:
+	var entry: Dictionary = _view.model_lod.mesh("person", Color("cf825b"), lod, look, dress)
+	var model := Node3D.new()
+	model.set_meta("lod_level", lod)
+	_viewport.add_child(model)
+	var instance := MeshInstance3D.new()
+	instance.mesh = entry.mesh
+	model.add_child(instance)
+	var helper = null
+	var pose = null
+	if tech == "rigid":
+		helper = PersonWalk.new()
+		pose = ViBPose.new()
+		instance.material_override = _view.vertex_material()
+		helper.update(pose, model, 1.0, true, null, _view.vertex_material(), false, PersonWalk.TECHNIQUE_RIGID)
+		if not helper.is_holder(pose.id):
+			push_error("VI-B board rigid attach failed look=%d dress=%d lod=%d" % [look, dress, lod])
+			model.queue_free()
+			return {}
+	else:
+		instance.material_override = _view.person_walk_material(true)
+	return {"model": model, "instance": instance, "helper": helper, "pose": pose}
+
+
+## Pose a board figure at a gait phase (in steps): distance = phase * stride,
+## so the shared `swing_for_distance` gives the production swing value.
+func _vi_b_pose(built: Dictionary, tech: String, phase: float) -> void:
+	var dist := phase * PersonWalk.STRIDE_3D
+	if tech == "rigid":
+		var pose = built["pose"]
+		pose.walk_distance = dist
+		built["helper"].update(pose, built["model"], 0.0, true, null, _view.vertex_material(), false, PersonWalk.TECHNIQUE_RIGID)
+	else:
+		var instance: MeshInstance3D = built["instance"]
+		instance.material_override = _view.person_walk_material(true)
+		instance.set_instance_shader_parameter("walk_swing", PersonWalk.swing_for_distance(dist, 1.0))
 
 
 ## `--measure`: cache bytes and sync cost with the switch off vs on, standing
