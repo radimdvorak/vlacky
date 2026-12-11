@@ -618,44 +618,39 @@ func _closeup_segment() -> void:
 	_report("closeup", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, _walk_mode)
 
 
-## Visual proof on the real window (VI-A2 closing, rigid builds only):
-## the probe viewport sits in a high canvas layer, so a window
-## screencap shows the 3D picture. One pilot walker at a time strides
-## in profile under a tracking camera; a VISUAL_<name> marker is
-## printed once the walker is at full strength, and the segment holds
-## the shot for several seconds so an outside screencap can catch a
-## steady stride. The last spec repeats C with leg shadows off for the
-## on/off appearance pair.
+## Visual proof on the real window (VI-A2 closing, rigid builds only).
+## The probe's own SubViewportContainer presents on PC but not on
+## Android in this setup (window screencaps and the root texture kept
+## showing the 2D map; the sub-viewport texture reads back black),
+## so this segment drives the GAME's own 3D view instead: CAB mode
+## with chase camera on the pilot walker, orbited to the side
+## (_look_yaw) so the stride shows in profile through the production
+## presentation path. Runs after all measured segments, so nothing
+## measured is disturbed. One pilot look at a time; VISUAL_<name>
+## markers plus texture saves (see _save_visual_marker).
 func _visual_segment() -> void:
+	_reset_scene()
+	var walker: Main.Cargo = _people[0]
+	_world.chase_camera = true
+	_world.set_view_mode(2)
+	var vm = _world.view_mode
 	print("WALKPROBE_VISUALDIAG ", JSON.stringify({
 		"container": [_container.size.x, _container.size.y],
 		"viewport": [_viewport.size.x, _viewport.size.y],
 		"window": [get_window().size.x, get_window().size.y],
+		"game_view": vm != null,
 	}))
-	# NOTE: several ways to get the probe 3D image onto the phone
-	# window were tried and all failed on Android in this setup
-	# (container presents on PC, but window screencaps/root texture
-	# kept showing the 2D map; hiding _world froze the root canvas;
-	# moving _view into the root viewport blanked it). The visual
-	# segment therefore leaves _world and the view hierarchy alone
-	# and relies on the texture saves in _save_visual_marker.
-	# Release any pivots built under the previous leg-shadow flag
-	# before raising it again, so the first look really draws with
-	# shadows on.
-	_apply_walk_mode("static")
-	_view.sync()
-	var h0 = _helper()
-	if h0 != null:
-		h0.rigid_leg_shadow = true
-	_reset_scene()
-	_apply_walk_mode("rigid")
+	vm.set_mode(2, walker.get_instance_id())
+	vm.view.options.person_walk_request = "rigid"
+	vm._look_yaw = PI * 0.5
+	vm._look_pitch = 0.0
+	vm._snap = true
 	for i in _people.size():
 		if i == 0:
 			continue
 		_people[i].place(_world._cargo_layer, _home(i) + Vector2(0, -3000), false)
-	_view.sync()
-	await _settle(3)
-	var walker: Main.Cargo = _people[0]
+	vm.view.sync()
+	await _visual_wait_ready(walker, vm)
 	var specs := [
 		["VISUAL_C", 0, "summer", true],
 		["VISUAL_SKIRT", 2, "summer", true],
@@ -665,52 +660,60 @@ func _visual_segment() -> void:
 	for spec in specs:
 		_world._set_season(String(spec[2]))
 		walker.look = int(spec[1])
-		var h1 = _helper()
-		if h1 != null and h1.rigid_leg_shadow != bool(spec[3]):
-			_apply_walk_mode("static")
-			_view.sync()
-			h1 = _helper()
-			if h1 != null:
-				h1.rigid_leg_shadow = bool(spec[3])
-		_apply_walk_mode("rigid")
-		walker.place(_world._cargo_layer, _home(0), false)
-		walker.walk_to(_home(0) + Vector2(3000, 0), 3000.0 / WALK_SPEED)
-		_view.sync()
-		await _visual_track(walker, String(spec[0]), 5.0)
-	_apply_walk_mode("static")
-	_view.sync()
+		var gh = vm.view._walk_helper()
+		if gh != null and gh.rigid_leg_shadow != bool(spec[3]):
+			vm.view.options.person_walk_request = "off"
+			vm.view.sync()
+			gh = vm.view._walk_helper()
+			if gh != null:
+				gh.rigid_leg_shadow = bool(spec[3])
+		vm.view.options.person_walk_request = "rigid"
+		# Open ground south of the village homes: the home route runs
+		# tight past buildings/wagons that the side chase camera
+		# (1.4 m from the walker) clips into.
+		walker.place(_world._cargo_layer, Vector2(600, 950), false)
+		walker.walk_to(Vector2(3600, 950), 3000.0 / WALK_SPEED)
+		vm.view.sync()
+		await _visual_track(walker, vm, String(spec[0]), 6.0)
+	print("WALKPROBE_VISUALDONE")
 
 
-func _visual_track(walker: Main.Cargo, marker: String, seconds: float) -> void:
+## Wait until the game view has prepared, carries the walker and the
+## walk strength has ramped (bounded; the marker logic in the track
+## loop still decides the actual capture moment).
+func _visual_wait_ready(walker: Main.Cargo, vm) -> void:
+	var msec0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - msec0 < 25000:
+		await get_tree().process_frame
+		if vm.preparing:
+			continue
+		var gh = vm.view._walk_helper()
+		if gh != null and vm.view.payloads.get(walker.get_instance_id()) != null \
+				and gh.strength_of(walker.get_instance_id()) > 0.8:
+			return
+
+
+func _visual_track(walker: Main.Cargo, vm, marker: String, seconds: float) -> void:
+	# The game view's own _process drives sync and the chase camera;
+	# this loop only watches strength, prints the marker and saves
+	# texture grabs a couple of drawn frames later.
 	var msec0 := Time.get_ticks_msec()
 	var marked := false
 	var capture_in := -1
 	while Time.get_ticks_msec() - msec0 < int(seconds * 1000.0):
 		await RenderingServer.frame_post_draw
-		# On Android the window size settles after the probe starts
-		# (diag: window 2400x1080, viewport/container stuck at
-		# 1600x720), and the container then presents nothing over the
-		# 2D map. Track the real window size every frame here.
-		var win := get_window().size
-		if win.x > 0 and win.y > 0 and win != _viewport.size:
-			_viewport.size = win
-			_container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_view.sync()
-		var node: Node3D = _view.payloads.get(walker.get_instance_id())
-		if node == null:
-			continue
-		var feet := node.global_position
-		_view.camera.global_position = feet + Vector3(-0.95, 0.85, -1.65)
-		_view.camera.look_at(feet + Vector3(0.0, 0.18, 0.0), Vector3.UP)
-		_view.camera.fov = 42.0
-		if not marked:
-			var h1 = _helper()
-			if h1 != null and h1.strength_of(walker.get_instance_id()) > 0.8:
+		# Re-assert the side orbit every frame: set_mode/_prepare can
+		# reset the look offsets, and the chase swing needs a moment
+		# to settle to the side (hence the delayed marker below,
+		# which also walks the figure past the buildings at route
+		# start that the side camera would otherwise clip into).
+		vm._look_yaw = PI * 0.5
+		if not marked and Time.get_ticks_msec() - msec0 > 2200:
+			var gh = vm.view._walk_helper()
+			if gh != null and gh.strength_of(walker.get_instance_id()) > 0.8 \
+					and vm.view.payloads.get(walker.get_instance_id()) != null:
 				print(marker)
 				marked = true
-				# Save two drawn frames later: an immediate readback
-				# of the sub-viewport texture returned black on
-				# Android (not yet presented/resolved that frame).
 				capture_in = 2
 		elif capture_in == 0:
 			_save_visual_marker(marker)
@@ -727,11 +730,11 @@ static func _hide_canvas_layers(node: Node) -> void:
 
 
 ## Grab the framed stride at a visual marker. On PC: root-window
-## texture to %TEMP% (same idea as _save_pc_closeup). On Android the
-## window has repeatedly failed to present the probe viewport in
-## screencaps (2D map / blank), so save the probe viewport texture
-## itself: to public Download (pullable over ADB) and to user:// as a
-## fallback; the VISUAL_SAVED line carries both save results.
+## texture to %TEMP% (same idea as _save_pc_closeup). On Android
+## (visual segment now drives the game's own view, which presents
+## through the production path): root-window texture to public
+## Download (pullable over ADB) plus the probe viewport texture and
+## user:// copies as fallbacks; VISUAL_SAVED carries all results.
 func _save_visual_marker(marker: String) -> void:
 	var key := marker.trim_prefix("VISUAL_").to_lower()
 	if OS.get_name() == "Android":
