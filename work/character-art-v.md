@@ -400,6 +400,31 @@ tento krok jsem podle zadání nedělal. Závěr proto upravuji: ve 3D bez regre
 v 2D zimě malá regrese ocasu (P95 35,4 ms v ustáleném průměru, pořád pod
 limitem 40 ms).
 
+### Optimalizace 2D zimy (větev `experiment/character-art-v-2d-optimization`)
+
+Lokální úprava jen v `scripts/character_art.gd`: sezónní trup (svetr/
+bunda/kabát) úplně pokrývá základní trup, takže se základní trup v sezóně
+nekreslí (u sukně zůstává rozšíření dole, které vrstva nekryje); vlasy pod
+pletenou/vánoční čepicí se pod sezónní pokrývkou nekreslí. Legacy dress 0/1
+se nemění (ověřeno otisky 0.34.0 i `view` sadou 5433 kontrol).
+
+Primitiva BatchCanvas (18 vzhledů × 3 pozice, PC): léto 15 392 beze změny;
+zima (dress 4) 25 998 → 17 610, Vánoce (dress 5) 25 810 → 17 326, tedy
+nárůst proti létu klesl z ~10,6 tisíce na ~2,2 tisíce (brána splněna
+s rezervou). Rozdíl tabule před/po je jen v zimních a vánočních sloupcích
+(36 171 pixelů z 5,54 milionu), letní sloupec beze změny.
+
+A7 (Galaxy Tab A7, fixture stress, ustálené okno od 10 s, 2D dav):
+optimalizovaná větev má v zimě průměr 25,86 ms (běhy 25,91 / 25,80), P50
+24,51, P95 34,02 (34,25 / 33,79) a ~52,8 tisíce primitiv proti 63,9–65,1
+tisíce na `9b320a9` (základ 47,9 tisíce). Odstranila se tedy asi
+sedm desetin nárůstu primitiv a P95 klesl z 35,38 na 34,02 ms;
+proti základu (32,79 ms) ale malý rozdíl v ocasu zůstává. Vánoce stejnou
+cestou: optimalizovaná větev P95 35,05 ms a 54,4 tisíce primitiv proti
+finálu 36,16 ms a 63,0 tisíce. Úplné ABBA na optimalizované větvi jsem
+nedělal (dvě zimní měření těsně vedle sebe, výsledek pořád jednoznačně
+nižší než finál, ne ale na úrovni základu).
+
 ### Změny sezón na A7 (sonda `vc_seasons_probe`, 90 lidí, provoz)
 
 | Scénář | Finál: celkem / snímků / max. snímek | `0ba83e3` |
