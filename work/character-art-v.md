@@ -1,5 +1,7 @@
 # Character Art V-A – pilot sezónního oblečení človíčků
 
+> **Stav (2026-12-11):** uzavřeno. Schválená větev `experiment/character-art-v-seasonal-clothing` @ `b19806f` je sloučená do `main` a vydaná ve 0.35.0; sezónní oblečení všech 18 vzhledů je výchozí produkční chování. Uživatel akceptoval zdokumentovanou mírnou regresi ocasu 2D zimy ve stress světě na A7 (P95 35,7 ms pod limitem 40 ms, P99 ~43 ms). Optimalizace 2D zimy je zamítnutá a archivovaná ve větvi `experiment/character-art-v-2d-optimization` (nesloučeno). Text níže je historie pilotu a ověřování.
+
 Pilot pro šest vzhledů (`scripts/person_looks.gd`): 0 C, 1 kluk, 10 holčička,
 6 babička, 8 železničář, 7 turista. Člověčci mění podle ročního období jen
 oblečení a doplňky; obličej, pleť, vlasy a identita (culíky, drdol, brýle, batoh,
@@ -438,7 +440,7 @@ Produkční chování je výchozí zapnuté (ověřuje i nový test v sadě view
 Přepínač `PersonOutfits.enabled` zůstává jen kvůli referenčním otiskům
 `0ba83e3` a A/B měření; v ustáleném stavu nepřidává žádnou práci na snímek.
 Snímkovací nástroje (`tools/character_art_v_*`) zůstávají jako vývojová
-diagnostika stejně jako u III/IV. Větev je připravená ke sloučení; zbývá
+diagnostika stejně jako u III/IV. Větev byla sloučená do `main` (0.35.0); zbývá
 případné ověření na dalších zařízeních (Moto G73 nebyla připojená) a běhy
 byly po jednom v každém směru (ABBA nebyla potřeba, žádná regrese se
 neprojevila).
