@@ -2204,6 +2204,7 @@ func _sync_payloads() -> void:
 	# per sync here, never per figure.
 	var walk_mode: String = _walk_mode_effective()
 	var walk_on: bool = walk_mode != ""
+	var walk_mode_levels := {}
 	if walk_mode != _walk_mode_on:
 		_walk_mode_on = walk_mode
 		if _person_walk != null:
@@ -2215,6 +2216,11 @@ func _sync_payloads() -> void:
 			if known != null and known.kind == "person":
 				person_ids.append(pid)
 		for pid in person_ids:
+			# Remember each figure's LOD before the recreate below:
+			# fresh models start at LOD 2, and without this a near
+			# figure visibly pops to the coarse model for a frame
+			# (the style-change path below restores it the same way).
+			walk_mode_levels[pid] = int(payloads[pid].get_meta("lod_level", -1))
 			payloads[pid].queue_free()
 			payloads.erase(pid)
 			_payload_styles.erase(pid)
@@ -2273,6 +2279,8 @@ func _sync_payloads() -> void:
 			var previous_level := -1
 			if lod_on and lod_character and payloads.has(pose.id):
 				previous_level = int(payloads[pose.id].get_meta("lod_level", -1))
+			elif walk_mode_levels.has(pose.id):
+				previous_level = int(walk_mode_levels[pose.id])
 			if payloads.has(pose.id) and _payload_styles.get(pose.id) != style:
 				if _person_walk != null:
 					_person_walk.destroy_held_instance(pose.id, payloads[pose.id])
@@ -2728,11 +2736,15 @@ func _walk_powervr_variant() -> bool:
 ## PowerVR compiler at first use (VLACKY-5, Moto G73); rigid parts need
 ## no shader and are safe there. No request -> TECHNIQUE_NONE (static).
 func _walk_technique() -> int:
+	var requested := String(options.person_walk_request)
+	if requested == "off" or requested.is_empty():
+		# Cheapest answer first: an off request stays off without
+		# normalizing the animated limit on this per-sync hot path.
+		return PersonWalk.TECHNIQUE_NONE
 	if _walk_animated_limit() == 0:
 		# A zero animated limit disables the walk entirely (same as
 		# request off: no helper state, slots or pivots are created).
 		return PersonWalk.TECHNIQUE_NONE
-	var requested := String(options.person_walk_request)
 	var technique: int = PersonWalk.pick_technique(requested, shadow_compatibility)
 	if technique == PersonWalk.TECHNIQUE_RIGID and requested != PersonWalk.REQUEST_RIGID \
 			and shadow_compatibility and not PersonWalk.POWERVR_VARIANT_VERIFIED \
@@ -2930,10 +2942,16 @@ func _refresh_walk_slots(dt: float) -> void:
 		if helper.is_holder(_wc_id[i]):
 			_wc_win[i] = 1
 			winner_count += 1
-	var cap := maxi(_walk_animated_limit() - (helper.slot_count() - winner_count), 0)
+	var limit := _walk_animated_limit()
+	var cap := maxi(limit - (helper.slot_count() - winner_count), 0)
 	# Defensive trim (a legacy over-cap state must converge, never assign;
-	# trimmed holders fade out through the loser pass below).
-	while winner_count > cap:
+	# trimmed holders fade out through the loser pass below). The trim
+	# threshold is the limit itself, not the seat count: decaying
+	# evictees still occupy slots, and trimming retained holders down
+	# to the seat count would evict figures that must stay (and hand
+	# their seats back a pass later). Seats for NEW winners are the
+	# separate `cap` above, counted from all occupied slots.
+	while winner_count > limit:
 		var far_i := -1
 		var far_d := -1.0
 		for i in count:

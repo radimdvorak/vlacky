@@ -334,6 +334,8 @@ func _walk_on() -> bool:
 		return false
 	var raw = opts.get("person_walk_request")
 	var requested := String(raw) if raw != null else ""
+	if requested == "off" or requested.is_empty():
+		return false
 	var raw_limit = opts.get("person_walk_max_animated")
 	if raw_limit != null and PersonWalk.normalize_animated_limit(int(raw_limit)) == 0:
 		# A zero animated limit disables the walk entirely: no UV2
