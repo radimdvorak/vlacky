@@ -2783,6 +2783,10 @@ func _make_person_walk_material(specular: float) -> ShaderMaterial:
 func _walk_helper():
 	if _person_walk == null:
 		_person_walk = PersonWalk.new()
+	if options != null:
+		# VI-A3 gait experiment switches (defaults = VI-A2 behaviour).
+		_person_walk.gait_profile = String(options.person_gait_profile)
+		_person_walk.torso_sway_deg = float(options.person_torso_sway_deg)
 	return _person_walk
 
 

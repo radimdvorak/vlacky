@@ -4015,6 +4015,88 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 			and hop_peak_pure > hop_base_max + 0.05 and hop_ground_lift >= 0.0 \
 			and absf(hop_peak_lift - hop_expected) < 0.012 and hop_walking_again,
 		"A tap hop lifts a rigid holder by the expected hop amount and the pivots return after landing")
+	# VI-A3 gait experiment: the shaped profiles keep amplitude and the
+	# body_drop range (ground contact by construction) and steepen the
+	# passing slope; live, the cubic swing must reach the applied state
+	# and a 3 degree torso sway must pitch the rigid body mesh about
+	# the hip pivot only while enabled (defaults reproduce VI-A2).
+	var gait_amp_ok := true
+	var gait_slope := {}
+	for prof in ["baseline", "flat", "cubic"]:
+		if absf(absf(PersonWalk.swing_for(0.0, 1.0, prof)) - 1.0) > 0.000001:
+			gait_amp_ok = false
+		var dd := 0.001
+		gait_slope[prof] = absf(PersonWalk.swing_for(0.5 - dd, 1.0, prof) \
+			- PersonWalk.swing_for(0.5 + dd, 1.0, prof)) / (2.0 * dd)
+	var gait_drop_range := {}
+	for prof in ["baseline", "flat", "cubic"]:
+		var lo := 1e9
+		var hi := -1e9
+		for i in 200:
+			var v: float = PersonWalk.body_drop(PersonWalk.swing_for(float(i) / 100.0, 1.0, prof))
+			lo = minf(lo, v)
+			hi = maxf(hi, v)
+		gait_drop_range[prof] = hi - lo
+	var gait_unit_ok: bool = gait_amp_ok \
+		and absf(float(gait_slope["baseline"]) - PI) < 0.01 \
+		and absf(float(gait_slope["flat"]) - 1.5 * PI) < 0.02 \
+		and absf(float(gait_slope["cubic"]) - 1.5 * PI) < 0.02 \
+		and absf(float(gait_drop_range["flat"]) - float(gait_drop_range["baseline"])) < 0.0015 \
+		and absf(float(gait_drop_range["cubic"]) - float(gait_drop_range["baseline"])) < 0.0015
+	var w4: Main.Cargo = _rigid_person(world, 0, shirt, Vector2(500, 500), Vector2(3500, 500))
+	w4.walk_to(Vector2(6500, 500), 6000.0 / 210.0)
+	view.sync()
+	var gm0: Node3D = view.payloads.get(w4.get_instance_id())
+	if gm0 != null:
+		view.camera.global_position = gm0.global_position + Vector3(0.0, 0.6, 2.2)
+		view.camera.look_at(gm0.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	view.options.person_gait_profile = "cubic"
+	view.options.person_torso_sway_deg = 3.0
+	deadline = Time.get_ticks_msec() + 8000
+	var gait_live_ok := false
+	var torso_max_deg := 0.0
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var gmodel: Node3D = view.payloads.get(w4.get_instance_id())
+		var gpose = view.get("_live_payload_poses").get(w4.get_instance_id())
+		if gmodel == null or gpose == null or helper == null \
+				or _rigid_pivots_of(gmodel).size() != 2:
+			continue
+		var body_inst: MeshInstance3D = gmodel.get_child(0)
+		torso_max_deg = maxf(torso_max_deg, absf(rad_to_deg(body_inst.transform.basis.get_euler().z)))
+		var strength_now: float = helper.strength_of(w4.get_instance_id())
+		var expect_cubic: float = PersonWalk.swing_for_distance(gpose.walk_distance, strength_now, "cubic")
+		var expect_base: float = PersonWalk.swing_for_distance(gpose.walk_distance, strength_now, "baseline")
+		if absf(expect_cubic - expect_base) > 0.08:
+			var states: Dictionary = helper.get("_states")
+			var gst = states.get(w4.get_instance_id())
+			if gst != null and absf(float(gst.sent_swing) - expect_cubic) < 0.01:
+				gait_live_ok = true
+		if gait_live_ok and torso_max_deg > 2.2:
+			break
+	view.options.person_torso_sway_deg = 0.0
+	view.options.person_gait_profile = "baseline"
+	deadline = Time.get_ticks_msec() + 4000
+	var sway_off_ok := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var gmodel2: Node3D = view.payloads.get(w4.get_instance_id())
+		if gmodel2 != null and _rigid_pivots_of(gmodel2).size() == 2:
+			var body2: MeshInstance3D = gmodel2.get_child(0)
+			if absf(rad_to_deg(body2.transform.basis.get_euler().z)) < 0.2:
+				sway_off_ok = true
+				break
+	world._cargo.erase(w4)
+	w4.queue_free()
+	view.sync()
+	view.sync()
+	print("GAITPROBE unit=%s slopes=%s drop_ranges=%s live=%s torso_max_deg=%.2f sway_off=%s" % [
+		gait_unit_ok, gait_slope, gait_drop_range, gait_live_ok, torso_max_deg, sway_off_ok])
+	check.call(gait_unit_ok and gait_live_ok and torso_max_deg > 2.2 and torso_max_deg < 4.0 and sway_off_ok,
+		"VI-A3 gait profiles keep amplitude and body_drop range with a steeper passing slope, the cubic swing reaches the applied state live, and a 3 degree torso sway pitches the rigid body about the hip only while enabled")
 	# Removing an active holder releases its slot cleanly.
 	var w3: Main.Cargo = _rigid_person(world, 0, shirt, Vector2(500, 500), Vector2(3500, 500))
 	view.sync()

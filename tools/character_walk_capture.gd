@@ -70,6 +70,11 @@ func _run() -> void:
 		_teardown()
 		quit(1 if _failed else 0)
 		return
+	if "--measure-gait" in args:
+		await _measure_gait()
+		_teardown()
+		quit(1 if _failed else 0)
+		return
 	if "--a2-shadow-side" in args:
 		await _setup_plain()
 		await _a2_shadow_side()
@@ -95,6 +100,27 @@ func _run() -> void:
 		await _setup_fixture()
 		await _a2_overhead()
 		print("CAPTURE a2-overhead done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--a3-video" in args:
+		await _setup_plain()
+		await _a3_video()
+		print("CAPTURE a3-video done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--a3-sheets" in args:
+		await _setup_plain()
+		await _a3_sheets()
+		print("CAPTURE a3-sheets done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--a3-overhead" in args:
+		await _setup_fixture()
+		await _a3_overhead()
+		print("CAPTURE a3-overhead done failed=", _failed)
 		_teardown()
 		quit(1 if _failed else 0)
 		return
@@ -1085,3 +1111,134 @@ func _a2_overhead() -> void:
 	await _settle(2)
 	await _capture_frames("a2-overhead", people, people[0], "overhead", 0.15, 6.0)
 	_drop(people)
+
+
+## VI-A3 gait switches for the measurement/video tools.
+func _set_gait(profile: String, sway_deg: float) -> void:
+	_view.options.person_gait_profile = profile
+	_view.options.person_torso_sway_deg = sway_deg
+
+
+## VI-A3 comparison clips (rigid parts, plain ground line): A baseline,
+## B flat profile, C torso sway 2 deg, D torso sway 3 deg, E best combo
+## candidate (cubic profile + sway 2 deg), then E on the dress/winter
+## pilot looks and in three-quarter view.
+func _a3_video() -> void:
+	var start := Vector2(600, 700)
+	for seg in [
+			["a3-a-baseline", "baseline", 0.0],
+			["a3-b-flat", "flat", 0.0],
+			["a3-c-sway2", "baseline", 2.0],
+			["a3-d-sway3", "baseline", 3.0],
+			["a3-e-cubic-sway2", "cubic", 2.0]]:
+		_set_walk_mode("rigid")
+		_set_gait(seg[1], float(seg[2]))
+		_view.sync()
+		await _settle(2)
+		await _clip_walk(seg[0], 0, Color("cf825b"), "side", 210.0, start)
+	_set_walk_mode("rigid")
+	_set_gait("cubic", 2.0)
+	_view.sync()
+	await _settle(2)
+	await _clip_walk("a3-e-dress-side", 2, Color("648fc0"), "side", 210.0, start)
+	await _clip_walk("a3-e-c-threequarter", 0, Color("cf825b"), "threequarter", 210.0, start)
+	_world._set_season("winter")
+	await _view.rebuild(_world.world_state)
+	_view.sync()
+	await _settle(2)
+	await _clip_walk("a3-e-winter-side", 0, Color("cf825b"), "side", 210.0, start)
+
+
+## VI-A3 contact sheets: 1.7 s of steady side-tracking frames (≈51
+## saved) at 3x walk speed for baseline and the best combo, so every
+## 4th frame tiles one full step 7x2 externally at full walk strength.
+func _a3_sheets() -> void:
+	for cfg in [["baseline", 0.0], ["cubic", 2.0]]:
+		_set_walk_mode("rigid")
+		_set_gait(cfg[0], float(cfg[1]))
+		var item := _person(0, Color("cf825b"), Vector2(600, 700), Vector2(2600, 700))
+		item.walk_to(Vector2(2600, 700), 2000.0 / 210.0)
+		_view.sync()
+		await _settle(2)
+		# Warm-up pass (discarded): brings the figure to full walk
+		# strength and LOD 0 under the tracking camera, so every saved
+		# sheet frame is an animated rigid frame.
+		await _capture_frames("sheet-warmup", [item], item, "side", 1.2, 1.45)
+		await _capture_frames("sheet-%s" % cfg[0], [item], item, "side", 0.0, 1.7)
+		_drop([item])
+
+
+## VI-A3 overhead (fixture village, best combo, rigid parts).
+func _a3_overhead() -> void:
+	_set_walk_mode("rigid")
+	_set_gait("cubic", 2.0)
+	_view.sync()
+	await _settle(2)
+	var specs := [
+		[700, 545, 1100, 545, 0], [724, 571, 1124, 571, 2], [748, 597, 1148, 597, 0],
+		[772, 545, 1172, 545, 2], [796, 571, 1196, 571, 0], [820, 597, 1220, 597, 2],
+	]
+	var people: Array = []
+	for s in specs:
+		people.append(_person(int(s[4]), Color("cf825b") if int(s[4]) % 2 == 0 else Color("648fc0"),
+			Vector2(s[0], s[1]), Vector2(s[2], s[3])))
+	_view.sync()
+	await _settle(2)
+	await _capture_frames("a3-overhead", people, people[0], "overhead", 0.15, 6.0)
+	_drop(people)
+
+
+## `--measure-gait`: 32 rigid walkers, baseline vs best combo (cubic +
+## sway 2 deg) A/B/B/A whole-frame times, draws and `view.sync` time.
+func _measure_gait() -> void:
+	await _setup_fixture()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	var focus: Vector3 = _view.point(Vector2(820, 520), 0.2)
+	_view.camera.global_position = focus + Vector3(0.0, 7.5, 5.0)
+	_view.camera.look_at(focus, Vector3.UP)
+	_view.camera.fov = 50.0
+	var people: Array = []
+	for i in 32:
+		var look := 0 if i % 2 == 0 else 2
+		var at := _rigid_home(i)
+		people.append(_person(look, Color("cf825b") if look == 0 else Color("648fc0"), at, at + Vector2(3000, 0)))
+	_view.sync()
+	_view.model_lod.update(720.0, true)
+	await _settle(4)
+	for cfg in [["baseline", 0.0], ["cubic", 2.0], ["cubic", 2.0], ["baseline", 0.0]]:
+		_set_walk_mode("rigid")
+		_set_gait(cfg[0], float(cfg[1]))
+		_reset_rigid_people(people, 32)
+		_view.sync()
+		await _settle(3)
+		var times: Array = []
+		var draws: Array = []
+		var syncs: Array = []
+		var last := Time.get_ticks_usec()
+		for i in 180:
+			await RenderingServer.frame_post_draw
+			var now := Time.get_ticks_usec()
+			if i >= 10:
+				times.append((now - last) / 1000.0)
+				draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+			last = now
+			var sync_start := Time.get_ticks_usec()
+			_view.sync()
+			if i >= 10:
+				syncs.append((Time.get_ticks_usec() - sync_start) / 1000.0)
+			_view.model_lod.update(720.0)
+		times.sort()
+		draws.sort()
+		syncs.sort()
+		var helper = _view.get("_person_walk")
+		print("MEASURE_GAIT profile=%s sway=%.1f slots=%d rigid_cache=%d rigid_bytes=%d draws_med=%d video_kb=%d ms_p50=%.3f ms_p95=%.3f sync_p50=%.3f sync_p95=%.3f" % [
+			cfg[0], float(cfg[1]),
+			int(helper.slot_count()) if helper != null else 0,
+			int(helper.rigid_cache_count()) if helper != null and helper.has_method("rigid_cache_count") else 0,
+			int(helper.rigid_cache_bytes()) if helper != null and helper.has_method("rigid_cache_bytes") else 0,
+			int(draws[draws.size() / 2]),
+			int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024,
+			_percentile(times, 0.5), _percentile(times, 0.95),
+			_percentile(syncs, 0.5), _percentile(syncs, 0.95)])
+	print("MEASURE_GAIT done")

@@ -165,17 +165,37 @@ const MIN_HOLD_SECONDS := 1.0
 ## instance, so no exact-zero write is needed before it goes.
 const SEND_EPSILON := 0.0005
 
+## VI-A3 gait-shape profiles (`RenderOptions.person_gait_profile`):
+## "baseline" is the plain cosine; "flat" saturates toward the stride
+## extremes (dwell at touchdown/toe-off, steeper passing slope);
+## "cubic" sharpens the sine (1.5u-0.5u^3: zero slope at the extremes,
+## 1.5x slope at passing). Both keep amplitude 1 and the same passing
+## slope factor, so `body_drop(swing)` and ground contact are
+## unchanged by construction — only the time course changes. The
+## shaped swing value feeds both techniques, so the shader needs no
+## GLSL change for the profile.
+const GAIT_BASELINE := "baseline"
+const GAIT_FLAT := "flat"
+const GAIT_CUBIC := "cubic"
+
 ## The swing sent for one DTO phase (in steps, 0..2) at a given strength:
 ## stride extremes at phase 0/1, legs passing under the body at 0.5/1.5.
-static func swing_for(phase_steps: float, strength: float) -> float:
-	return strength * cos(phase_steps * PI)
+static func swing_for(phase_steps: float, strength: float, profile: String = GAIT_BASELINE) -> float:
+	var u := cos(phase_steps * PI)
+	var shaped := u
+	match profile:
+		GAIT_FLAT:
+			shaped = u * 1.5 / (1.0 + 0.5 * absf(u))
+		GAIT_CUBIC:
+			shaped = u * (1.5 - 0.5 * u * u)
+	return strength * shaped
 
 
 ## The swing for a travelled route distance in metres at the 3D limb
 ## stride: the distance is continuous across route segments (unlike the
 ## wrapping 2D phase), so the gait never jumps at segment boundaries.
-static func swing_for_distance(distance_m: float, strength: float) -> float:
-	return swing_for(distance_m / STRIDE_3D, strength)
+static func swing_for_distance(distance_m: float, strength: float, profile: String = GAIT_BASELINE) -> float:
+	return swing_for(distance_m / STRIDE_3D, strength, profile)
 
 
 class State extends RefCounted:
@@ -199,6 +219,11 @@ class State extends RefCounted:
 	var rigid_source_mesh: Mesh = null
 	var rigid_parts := {}
 	var rigid_pivots: Array = []
+	## Body instance local transform captured at attach; the VI-A3
+	## torso sway composes onto this base every apply (never onto the
+	## previous frame's pitched transform, which would accumulate).
+	var rigid_body_base := Transform3D()
+	var rigid_body_base_valid := false
 	## Seconds accumulated while actually holding the walk material (the
 	## cap selection's minimum-hold gate).
 	var held_time := 0.0
@@ -401,6 +426,8 @@ class RigidTechnique extends Technique:
 			instance.material_override = plain_mat
 			st.rigid_source_mesh = source
 			st.rigid_applied = true
+			st.rigid_body_base = instance.transform
+			st.rigid_body_base_valid = true
 			st.sent_swing = INF
 			helper.rigid_applies += 1
 			helper.material_applies += 1
@@ -421,8 +448,19 @@ class RigidTechnique extends Technique:
 		if instance == null:
 			return
 		var drop_y: float = -helper.body_drop(swing)
-		var body_t := instance.transform
+		var body_t: Transform3D = st.rigid_body_base if st.rigid_body_base_valid else instance.transform
 		body_t.origin.y = drop_y
+		if helper.torso_sway_deg != 0.0:
+			# VI-A3 rigid-only torso sway: pitch the whole body mesh
+			# (head/arms included, same mesh) about the hip pivot by
+			# sway*swing, composed onto the preserved local transform
+			# so the hip point stays at hip height + body_drop.
+			var rot := Basis(Vector3(0.0, 0.0, 1.0), deg_to_rad(helper.torso_sway_deg) * swing)
+			var hip := Vector3(0.0, HIP_HEIGHT, 0.0)
+			var origin: Vector3 = body_t.basis * (hip + Vector3(0.0, drop_y, 0.0) - rot * hip)
+			origin.x += body_t.origin.x
+			origin.z += body_t.origin.z
+			body_t = Transform3D(body_t.basis * rot, origin)
 		instance.transform = body_t
 		for pivot in st.rigid_pivots:
 			var side := int(pivot.get_meta("rigid_leg", 1))
@@ -449,6 +487,9 @@ class RigidTechnique extends Technique:
 				instance.mesh = st.rigid_source_mesh
 			var body_t := instance.transform
 			body_t.origin.y = 0.0
+			if st.rigid_body_base_valid:
+				body_t.basis = st.rigid_body_base.basis
+				st.rigid_body_base_valid = false
 			instance.transform = body_t
 			if plain_mat != null:
 				instance.material_override = plain_mat
@@ -511,6 +552,12 @@ var rigid_writes := 0
 ## appearance); a measurement-only switch (`false` saves the legs' shadow
 ## draw calls) — the appearance call stays with the user.
 var rigid_leg_shadow := true
+## VI-A3 experiment switches, fed from RenderOptions by the view each
+## sync (defaults reproduce VI-A2 exactly): gait shape profile for
+## `swing_for_distance`, and rigid-only whole-body pitch sway in
+## degrees at full swing (0 = off; the shader path ignores it).
+var gait_profile: String = GAIT_BASELINE
+var torso_sway_deg := 0.0
 var _rigid_cache := {}
 ## Sources whose variant lifetime ended while a live figure still drew
 ## from them (`release_rigid_source` refused): released automatically when
@@ -737,7 +784,7 @@ func _apply_holder(st: State, pose, model: Node3D, walk_material: Material, plai
 		return
 	st.technique = tech
 	st.applied_mode = tech.kind
-	tech.apply(st, model, swing_for_distance(pose.walk_distance, st.strength))
+	tech.apply(st, model, swing_for_distance(pose.walk_distance, st.strength, gait_profile))
 	st.held_time += step
 
 

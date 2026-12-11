@@ -54,6 +54,12 @@ var model_lod_enabled: bool = true
 ## "rigid" (rigid body/leg parts by node transforms, no shader at all).
 ## The option holds only the request; simulation and DTOs never see it.
 var person_walk_request: String = "off"
+## VI-A3 gait experiment switches (defaults reproduce VI-A2 exactly):
+## swing-shape profile fed through `PersonWalk.swing_for` (shared by
+## shader and rigid parts) and a rigid-only whole-body pitch sway in
+## degrees at full swing.
+var person_gait_profile: String = "baseline"
+var person_torso_sway_deg: float = 0.0
 var painted_ground_auto: bool = true
 var compact_shadows_on_android: bool = true
 var force_compact_shadows: bool = false
@@ -149,6 +155,8 @@ func copy() -> RefCounted:
 	cloned.profile = profile
 	cloned.model_lod_enabled = model_lod_enabled
 	cloned.person_walk_request = person_walk_request
+	cloned.person_gait_profile = person_gait_profile
+	cloned.person_torso_sway_deg = person_torso_sway_deg
 	cloned.painted_ground_auto = painted_ground_auto
 	cloned.compact_shadows_on_android = compact_shadows_on_android
 	cloned.force_compact_shadows = force_compact_shadows
