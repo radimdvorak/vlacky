@@ -28,21 +28,17 @@ extends RefCounted
 ## `global_shader_parameters_instance_allocate`) and is NOT freed by swapping
 ## the material back — only destroying the instance frees it (probe: 400 walk
 ## instances overfilled the 4096-item desktop buffer with 144 errors;
-## stripping 300 materials freed nothing, destroying them freed all). The
-## simultaneous cap therefore needs a lifetime partner: `MAX_DISTINCT`
-## bounds how many distinct instances may ever take the walk material while
-## alive (released when the helper forgets a figure, whose instance the
-## view frees with it), so a long session on a 16 KB mobile UBO (~64
-## instances) can never overflow into allocation errors.
+## stripping 300 materials freed nothing, destroying them freed all; 400
+## sequential walk-then-settle cycles with instance replacement: 0 errors).
+## Settling therefore replaces the figure's MeshInstance3D with a fresh
+## plain one (same mesh, material, layers, child index), which genuinely
+## releases the slot, so the simultaneous cap is the only bound needed and
+## an unbounded number of distinct figures can walk over a session.
 
 ## Hard cap on simultaneously walking instances (16 slots each against
 ## ~1024 slots in a 16 KB mobile UBO leaves half the buffer for the scene
 ## and any other instance-uniform users).
 const MAX_ANIMATED := 32
-## Hard cap on distinct instances holding a walk-material slot while alive
-## (48 of the ~64 a 16 KB mobile UBO allows, with margin for frees still in
-## flight and other users).
-const MAX_DISTINCT := 48
 ## The DTO route stride in metres (`cargo.WALK_STRIDE` 22 world units *
 ## `WorldScale.SCALE`): one phase step per this much ground travel. Kept for
 ## the capture tool's shorter-step variant scaling.
@@ -50,8 +46,8 @@ const STEP_LENGTH := 0.44
 ## Strength ramps: about 0.33 s up, 0.22 s down to neutral.
 const RAMP_UP := 3.0
 const RAMP_DOWN := 4.5
-## Swing writes below this delta are skipped; settling always forces an
-## exact 0.0 before the plain material is restored.
+## Swing writes below this delta are skipped; the settle swap destroys the
+## instance, so no exact-zero write is needed before it goes.
 const SEND_EPSILON := 0.0005
 
 ## The swing sent for one DTO phase (in steps, 0..2) at a given strength:
@@ -64,15 +60,9 @@ class State extends RefCounted:
 	var strength := 0.0
 	var sent_swing := INF
 	var has_walk_material := false
-	var slot_instance: MeshInstance3D = null
 
 
 var _states := {}
-## Instances that have taken the walk material, mapped to the pose id that
-## owns them. Entries outlive the per-figure state (a settled figure keeps
-## its slot until the view destroys the instance) and are released by
-## `forget()`/`clear()`, which the view calls exactly when it frees them.
-var _slot_rids := {}
 ## Diagnostics: instance-parameter writes and material applications (tests
 ## and measurement).
 var param_writes := 0
@@ -92,22 +82,22 @@ func strength_of(id: int) -> float:
 	return st.strength if st != null else 0.0
 
 
-## Distinct instances currently holding a walk-material slot (diagnostics
-## and tests; bounded by `MAX_DISTINCT`).
+## Instances currently carrying the walk material (diagnostics and tests;
+## bounded by the caller's simultaneous cap).
 func slot_count() -> int:
-	return _slot_rids.size()
+	var holders := 0
+	for st in _states.values():
+		if st.has_walk_material:
+			holders += 1
+	return holders
 
 
 func forget(id: int) -> void:
-	for instance in _slot_rids.keys():
-		if int(_slot_rids[instance]) == id:
-			_slot_rids.erase(instance)
 	_states.erase(id)
 
 
 func clear() -> void:
 	_states.clear()
-	_slot_rids.clear()
 
 
 ## One sync step for one person pose. `walking` and the phase come straight
@@ -139,16 +129,6 @@ func update(pose, model: Node3D, dt: float, animate_ok: bool, walk_material: Mat
 		# template material under us, so re-apply whenever the instance does
 		# not currently carry the walk material.
 		if not st.has_walk_material or instance.material_override != walk_material:
-			# Lifetime slot budget: a first-time instance joins only while
-			# distinct slots remain; beyond that the figure walks plain
-			# (no allocation, no error) until a slot frees.
-			if not (st.slot_instance == instance and _slot_rids.has(instance)):
-				if _slot_rids.size() >= MAX_DISTINCT:
-					return
-				if st.slot_instance != null and st.slot_instance != instance and int(_slot_rids.get(st.slot_instance, -1)) == pose.id:
-					_slot_rids.erase(st.slot_instance)
-				_slot_rids[instance] = pose.id
-				st.slot_instance = instance
 			instance.material_override = walk_material
 			st.has_walk_material = true
 			material_applies += 1
@@ -160,19 +140,32 @@ func update(pose, model: Node3D, dt: float, animate_ok: bool, walk_material: Mat
 			st.sent_swing = swing
 		return
 	# Not animating this sync (LOD 2, over the cap, hidden, or settled):
-	# force the exact neutral swing, then give the instance-uniform slot
-	# back by restoring the plain material.
+	# swap in a fresh plain instance, which destroys the old one and so
+	# genuinely releases its instance-uniform slot (see the header).
 	if st.has_walk_material:
 		var instance := _mesh_instance(model)
 		if instance != null:
-			if is_finite(st.sent_swing) and st.sent_swing != 0.0:
-				instance.set_instance_shader_parameter("walk_swing", 0.0)
-				param_writes += 1
-			instance.material_override = plain_material
+			_swap_plain_instance(model, instance, plain_material)
 		st.has_walk_material = false
 		st.sent_swing = INF
 	if st.strength <= 0.0:
 		_states.erase(pose.id)
+
+
+## Replace the model's mesh instance with a fresh plain-material one at the
+## same child index, copying mesh, layers, shadow casting and transform
+## (first-person layer 2 and LOD swaps keep working through `get_child(0)`),
+## then destroy the old instance so its uniform slot is freed.
+func _swap_plain_instance(model: Node3D, old: MeshInstance3D, plain_material: Material) -> void:
+	var fresh := MeshInstance3D.new()
+	fresh.mesh = old.mesh
+	fresh.material_override = plain_material
+	fresh.layers = old.layers
+	fresh.cast_shadow = old.cast_shadow
+	fresh.transform = old.transform
+	model.remove_child(old)
+	model.add_child(fresh)
+	old.free()
 
 
 func _mesh_instance(model: Node3D) -> MeshInstance3D:
@@ -185,7 +178,11 @@ func _mesh_instance(model: Node3D) -> MeshInstance3D:
 ## The shared walk shader. The fragment side mirrors `vertex_material()`
 ## (vertex colour albedo, roughness 0.95; the specular amount is baked per
 ## material variant by the view, matte or not). `%SPECULAR%` is replaced by
-## the view when the material is created. The vertex side rotates each
+## the view when the material is created, as is `%ALPHA_LINE%`: on the
+## PowerVR workaround devices it holds the alpha-scissor selection
+## (`ALPHA = 1.0; ALPHA_SCISSOR_THRESHOLD = 0.0;`, the same compiler path
+## `ShadowCompatibility.configure_opaque` picks for the standard material,
+## not a cutout), and is empty elsewhere. The vertex side rotates each
 ## tagged part around its hip/shoulder pivot by `walk_swing`; at swing 0
 ## every vertex stays exactly in place and the same vertex shader also runs
 ## in the shadow depth pass, so cast shadows follow the limbs.
@@ -240,7 +237,7 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = COLOR.rgb;
+	%ALPHA_LINE%ALBEDO = COLOR.rgb;
 	ROUGHNESS = 0.95;
 	SPECULAR = %SPECULAR%;
 	METALLIC = 0.0;

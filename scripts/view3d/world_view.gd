@@ -304,8 +304,7 @@ const WISH_WALK_TRANSPARENCY := 0.35
 var bounds := Rect2(Vector2.ZERO, Vector2(1280, 720))
 var _materials: Dictionary = {}
 var _vertex_material: StandardMaterial3D
-var _person_walk_material: ShaderMaterial
-var _person_walk_material_matte: ShaderMaterial
+var _person_walk_materials: Dictionary = {}
 ## Walk-pilot helper (phase/strength per walking person), created lazily on
 ## the first animated figure so the off state allocates nothing at all.
 var _person_walk = null
@@ -2636,21 +2635,34 @@ func vertex_material() -> StandardMaterial3D:
 
 
 ## Shared walk-pilot material, put on a person instance only while it walks
-## or settles (see `person_walk.gd`); two cached variants follow
-## `matte_lighting` exactly like `vertex_material()` specular mode.
+## or settles (see `person_walk.gd`); cached variants follow
+## `matte_lighting` exactly like `vertex_material()` specular mode, and the
+## PowerVR shadow-workaround flag `vertex_material()` checks.
 func person_walk_material() -> ShaderMaterial:
-	if matte_lighting:
-		if _person_walk_material_matte == null:
-			_person_walk_material_matte = _make_person_walk_material(0.0)
-		return _person_walk_material_matte
-	if _person_walk_material == null:
-		_person_walk_material = _make_person_walk_material(0.15)
-	return _person_walk_material
+	# Integer variant key (matte = 1, PowerVR = 2): this runs per walking
+	# figure per sync, so it must not allocate a string.
+	var key := (1 if matte_lighting else 0) | (2 if _walk_powervr_variant() else 0)
+	if _person_walk_materials.has(key):
+		return _person_walk_materials[key]
+	var material := _make_person_walk_material(0.0 if matte_lighting else 0.15)
+	_person_walk_materials[key] = material
+	return material
+
+
+## True when the walk shader needs the PowerVR alpha-scissor variant: the
+## same `shadow_compatibility` flag `vertex_material()` applies through
+## `ShadowCompatibility.configure_opaque`, so both materials always pick
+## the same compiler path. Tests and the capture tool force the variant on
+## a desktop GPU by setting `view.shadow_compatibility = true` before the
+## first walk material is created.
+func _walk_powervr_variant() -> bool:
+	return shadow_compatibility
 
 
 func _make_person_walk_material(specular: float) -> ShaderMaterial:
 	var shader := Shader.new()
-	shader.code = PersonWalk.SHADER_CODE.replace("%SPECULAR%", "0.15" if specular > 0.0 else "0.0")
+	var alpha_line := "ALPHA = 1.0;\n\tALPHA_SCISSOR_THRESHOLD = 0.0;\n\t" if _walk_powervr_variant() else ""
+	shader.code = PersonWalk.SHADER_CODE.replace("%SPECULAR%", "0.15" if specular > 0.0 else "0.0").replace("%ALPHA_LINE%", alpha_line)
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
 	return mat

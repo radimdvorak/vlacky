@@ -2410,20 +2410,26 @@ static func _walk_helper_checks(check: Callable) -> void:
 	check.call(absf(float(swing_late)) < 0.001 and absf(float(swing_other)) < 0.001
 		and helper.strength_of(1) > 0.95,
 		"At the passing phases the swing stays zero however much time passes")
-	# Stopping: exact zero is forced, the plain material returns, the state
-	# is erased, but the lifetime slot stays counted until forget().
+	# Stopping: the ramp-down writes approach zero, then at exact zero the
+	# mesh instance is replaced by a fresh plain one (its 16-slot uniform
+	# block is freed by destroying it), with layers and child index kept.
 	var pose_now := _walk_pose(1, true, 0.1)
 	helper.update(pose_now, model, 0.05, true, walk_mat, plain_mat)
+	part.layers = 3 | (1 << 19)
 	var writes_before_stop: int = helper.param_writes
 	for i in 12:
 		helper.update(_walk_pose(1, false, 0.1), model, 0.05, true, walk_mat, plain_mat)
-	check.call(part.material_override == plain_mat
-		and float(part.get_instance_shader_parameter("walk_swing")) == 0.0
+	var settled_part: MeshInstance3D = model.get_child(0)
+	var settled_swing = settled_part.get_instance_shader_parameter("walk_swing")
+	check.call(settled_part != part and not is_instance_valid(part)
+		and settled_part.material_override == plain_mat
+		and (settled_swing == null or float(settled_swing) == 0.0)
+		and settled_part.layers == (3 | (1 << 19))
 		and helper.param_writes > writes_before_stop
-		and not helper.has_state(1) and helper.slot_count() == 1,
-		"Stopping forces exact zero, restores the plain material and erases state but keeps the lifetime slot")
+		and not helper.has_state(1) and helper.slot_count() == 0,
+		"Settling swaps in a fresh plain instance (layers kept, old destroyed) and releases the slot")
 	helper.forget(1)
-	check.call(helper.slot_count() == 0, "Forgetting a figure releases its lifetime slot")
+	check.call(helper.slot_count() == 0, "Forgetting a settled figure stays slot-free")
 	# LOD 2 and hidden-over-cap verdicts never apply the material.
 	var far_model := _walk_model(2)
 	helper.update(_walk_pose(2, true, 0.0), far_model, 0.1, true, walk_mat, plain_mat)
@@ -2439,30 +2445,38 @@ static func _walk_helper_checks(check: Callable) -> void:
 	var hidden_part: MeshInstance3D = hidden_model.get_child(0)
 	check.call(hidden_part.material_override == null and helper.strength_of(3) > 0.0,
 		"Over-cap or hidden figures ramp strength but take no walk material")
-	# Lifetime budget: distinct instances stop at MAX_DISTINCT.
-	var budget_models: Array = []
-	for i in PersonWalk.MAX_DISTINCT + 3:
+	# No lifetime cap: far more distinct figures than could ever hold
+	# slots at once walk one after another; each settle swaps in a fresh
+	# instance and returns the holder count to zero (the RenderingServer
+	# error side of this is covered by the windowed probe).
+	var sequence_models: Array = []
+	var sequence_ok := true
+	var holders_before: int = helper.slot_count()
+	for i in 80:
 		var m := _walk_model(0)
-		budget_models.append(m)
-		helper.update(_walk_pose(100 + i, true, 0.0), m, 0.1, true, walk_mat, plain_mat)
-	var denied_part: MeshInstance3D = budget_models[budget_models.size() - 1].get_child(0)
-	check.call(helper.slot_count() == PersonWalk.MAX_DISTINCT and denied_part.material_override == null,
-		"Distinct walk instances stop at the lifetime slot budget without errors")
-	helper.forget(100)
-	var refill_model := _walk_model(0)
-	helper.update(_walk_pose(100 + PersonWalk.MAX_DISTINCT + 3, true, 0.0),
-		refill_model, 0.1, true, walk_mat, plain_mat)
-	check.call(helper.slot_count() == PersonWalk.MAX_DISTINCT,
-		"A freed slot admits a new distinct walker")
+		sequence_models.append(m)
+		var first_part: MeshInstance3D = m.get_child(0)
+		helper.update(_walk_pose(100 + i, true, 0.0), m, 0.5, true, walk_mat, plain_mat)
+		var walked_part: MeshInstance3D = m.get_child(0)
+		var was_walk: bool = walked_part.material_override == walk_mat
+		helper.update(_walk_pose(100 + i, false, 0.0), m, 0.5, true, walk_mat, plain_mat)
+		var swapped_part: MeshInstance3D = m.get_child(0)
+		if walked_part != first_part or not was_walk \
+				or swapped_part == first_part or is_instance_valid(first_part) \
+				or swapped_part.material_override != plain_mat \
+				or helper.has_state(100 + i) or helper.slot_count() != holders_before:
+			sequence_ok = false
+			break
+	check.call(sequence_ok,
+		"80 distinct figures walk and settle one after another, each freeing its slot by instance swap")
 	# Cleanup of every node this helper test created.
 	helper.clear()
 	check.call(helper.state_count() == 0 and helper.slot_count() == 0,
-		"Clearing removes all walk state and slots")
+		"Clearing removes all walk state and holders")
 	model.free()
 	far_model.free()
 	hidden_model.free()
-	refill_model.free()
-	for m in budget_models:
+	for m in sequence_models:
 		m.free()
 
 
@@ -2482,6 +2496,19 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	var after_node: Node3D = view.payloads.get(pid)
 	check.call(after_node != null and after_node != before_node,
 		"Toggling the walk switch on at runtime recreates the person model")
+	# The PowerVR variant follows the same flag as `vertex_material()`:
+	# forcing `shadow_compatibility` (the desktop-forceable equivalent)
+	# puts the alpha-scissor selection into the walk shader, and clearing
+	# it brings the plain variant back.
+	var compat_before: bool = view.shadow_compatibility
+	view.shadow_compatibility = true
+	var powervr_walk: ShaderMaterial = view.person_walk_material()
+	var powervr_code: String = powervr_walk.shader.code
+	view.shadow_compatibility = compat_before
+	var plain_walk: ShaderMaterial = view.person_walk_material()
+	check.call(powervr_code.contains("ALPHA = 1.0;") and powervr_code.contains("ALPHA_SCISSOR_THRESHOLD = 0.0;")
+		and not plain_walk.shader.code.contains("ALPHA_SCISSOR_THRESHOLD"),
+		"The walk shader takes the PowerVR alpha-scissor variant under the shadow-workaround flag")
 	# Camera close so the figure sits in LOD 0/1 for the whole scenario.
 	var model: Node3D = view.payloads[pid]
 	view.camera.global_position = model.global_position + Vector3(0.0, 0.6, 2.4)
@@ -2500,30 +2527,33 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 			walked = true
 			break
 	check.call(walked, "A walking figure carries the walk material in the live view")
-	# LOD drop mid-walk: assignment-time hook drops and re-applies materials.
+	# LOD drop mid-walk: assignment-time hook drops and re-applies materials
+	# (dropping swaps in a fresh plain instance, so always re-fetch child 0).
 	model = view.payloads[pid]
 	view.camera.global_position = model.global_position + Vector3(0.0, 1.0, 40.0)
 	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
 	view.model_lod.update(720.0, true)
-	var lod_part: MeshInstance3D = model.get_child(0)
-	check.call(int(model.get_meta("lod_level", 0)) == 2 and lod_part.material_override == view.vertex_material(),
+	var lod2_part: MeshInstance3D = model.get_child(0)
+	check.call(int(model.get_meta("lod_level", 0)) == 2 and lod2_part.material_override == view.vertex_material(),
 		"At LOD 2 mid-walk the plain material is restored at assignment")
 	view.camera.global_position = model.global_position + Vector3(0.0, 0.5, 2.2)
 	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
 	view.model_lod.update(720.0, true)
-	check.call(int(model.get_meta("lod_level", 0)) < 2 and lod_part.material_override == view.person_walk_material(),
+	var lod0_part: MeshInstance3D = model.get_child(0)
+	check.call(int(model.get_meta("lod_level", 0)) < 2 and lod0_part.material_override == view.person_walk_material(),
 		"Back below LOD 2 the walk material is re-applied at assignment with the current DTO swing")
 	# LOD 0 -> 1 -> 0 round trip: the template swap must not strand the
 	# helper's material flag on the plain material.
 	view.camera.global_position = model.global_position + Vector3(0.0, 0.8, 10.0)
 	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
 	view.model_lod.update(720.0, true)
-	var lod1_ok: bool = int(model.get_meta("lod_level", 0)) == 1 and lod_part.material_override == view.person_walk_material()
+	var lod1_ok: bool = int(model.get_meta("lod_level", 0)) == 1 \
+		and (model.get_child(0) as MeshInstance3D).material_override == view.person_walk_material()
 	view.camera.global_position = model.global_position + Vector3(0.0, 0.5, 2.2)
 	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
 	view.model_lod.update(720.0, true)
 	check.call(lod1_ok and int(model.get_meta("lod_level", 0)) == 0
-		and lod_part.material_override == view.person_walk_material(),
+		and (model.get_child(0) as MeshInstance3D).material_override == view.person_walk_material(),
 		"A LOD 0-1-0 round trip keeps the walk material across template swaps")
 	# A tap hop in the middle of the walk pauses the gait (decay), then resumes.
 	person.hop()
@@ -2579,9 +2609,12 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 			break
 	var helper = view._walk_helper()
 	var settled_part: MeshInstance3D = view.payloads[pid].get_child(0)
-	check.call(settled and float(settled_part.get_instance_shader_parameter("walk_swing")) == 0.0
+	# Swapped-in plain instance: no shader parameter was ever sent to it, so
+	# it reads back null (neutral) rather than an explicit 0.0.
+	var settled_swing = settled_part.get_instance_shader_parameter("walk_swing")
+	check.call(settled and (settled_swing == null or float(settled_swing) == 0.0)
 		and not helper.has_state(pid),
-		"After stopping the swing is exactly zero, the plain material is back and the state is erased")
+		"After stopping the plain instance is back at neutral swing and the state is erased")
 	world.set_simulation_paused(false)
 	# Simultaneous cap: 40 extra walkers, nearest win, farthest stay plain.
 	var extras: Array = []
@@ -2628,7 +2661,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 		and nearest_part.material_override == view.person_walk_material()
 		and farthest_part.material_override == view.vertex_material(),
 		"The simultaneous animation cap animates only the nearest walkers")
-	# Removing an animated figure releases its payload and lifetime slot.
+	# Removing an animated figure releases its payload and its walk slot.
 	var slots_before: int = helper.slot_count()
 	var removed_id: int = nearest_extra.get_instance_id()
 	world._cargo.erase(nearest_extra)
@@ -2637,12 +2670,70 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	for i in 4:
 		await tree.process_frame
 		view.sync()
-	check.call(not view.payloads.has(removed_id) and helper.slot_count() == slots_before - 1,
-		"Removing a figure erases its payload and releases its slot")
+	check.call(not view.payloads.has(removed_id) and not helper.has_state(removed_id)
+		and helper.slot_count() <= slots_before,
+		"Removing a figure erases its payload, walk state and slot")
 	for extra in extras:
 		world._cargo.erase(extra)
 		extra.queue_free()
 	extras.clear()
+	for i in 4:
+		await tree.process_frame
+		view.sync()
+	# Sequential distinct walkers: each new figure animates, and settling
+	# replaces its mesh instance (identity changes, plain material back,
+	# slot freed) — no lifetime denial after many different figures.
+	view.camera.global_position = model.global_position + Vector3(0.0, 0.5, 2.2)
+	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	var sequential_ok := true
+	var sequential_extras: Array = []
+	for s in 4:
+		var seq := Main.Cargo.new()
+		seq.character_kind = "person"
+		seq.person_color = shirt_color(s + 1)
+		seq.look = (s * 5) % 18
+		world._cargo_layer.add_child(seq)
+		world._cargo.append(seq)
+		sequential_extras.append(seq)
+		var sat: Vector2 = person.position + Vector2(-40 + s * 12, 30 + s * 4)
+		seq.place(world._cargo_layer, sat, false)
+		for i in 3:
+			await tree.process_frame
+			view.sync()
+		view.model_lod.update(720.0, true)
+		var seq_id: int = seq.get_instance_id()
+		var seq_start: MeshInstance3D = (view.payloads.get(seq_id) as Node3D).get_child(0)
+		seq.walk_to(sat + Vector2(150, 0), 150.0 / 70.0)
+		var seq_walked := false
+		deadline = Time.get_ticks_msec() + 5000
+		while Time.get_ticks_msec() < deadline:
+			await tree.process_frame
+			view.sync()
+			var sp: MeshInstance3D = _payload_part(view, seq_id)
+			if sp != null and sp.material_override == view.person_walk_material():
+				seq_start = sp
+				seq_walked = true
+				break
+		seq.place(world._cargo_layer, seq.position, true)
+		var seq_settled := false
+		deadline = Time.get_ticks_msec() + 5000
+		while Time.get_ticks_msec() < deadline:
+			await tree.process_frame
+			view.sync()
+			var sp2: MeshInstance3D = _payload_part(view, seq_id)
+			if sp2 != null and sp2.material_override == view.vertex_material() and sp2 != seq_start:
+				seq_settled = true
+				break
+		if not seq_walked or not seq_settled or is_instance_valid(seq_start):
+			sequential_ok = false
+			break
+	check.call(sequential_ok,
+		"Sequential distinct walkers each animate and settle onto a fresh plain instance")
+	for seq in sequential_extras:
+		world._cargo.erase(seq)
+		seq.queue_free()
+	sequential_extras.clear()
 	for i in 4:
 		await tree.process_frame
 		view.sync()
