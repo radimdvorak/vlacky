@@ -16,6 +16,13 @@ const WalkwayCrossings := preload("res://scripts/walkway_crossings.gd")
 
 ## A tiny canvas double for the 2D portrait: counts calls and keeps a colour/method
 ## signature, so a catalogue look can be compared with look 0 without a real renderer.
+## Minimal payload pose for cache scenario checks: preparation reads only
+## `kind` and `look`.
+class FakePose:
+	var kind := "person"
+	var look := 0
+
+
 class CanvasCounter extends RefCounted:
 	var calls := 0
 	var signature := ""
@@ -180,7 +187,9 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	_cold_switch_checks(view, check)
 	await _seasonal_checks(view, check)
 	_cache_retention_checks(view, check)
+	_cache_scenario_checks(view, check)
 	await _season_switch_checks(view, check)
+	await _inactive_season_checks(view, check)
 	_variant_checks(view, world, check)
 	await _still_person_checks(view, world, people, check)
 	_animal_model_checks(view, world, check)
@@ -785,6 +794,75 @@ static func _cache_retention_checks(view, check: Callable) -> void:
 		"A colour change recolours the dressed shape without rebuilding it")
 
 
+## Explicit cache scenarios (Character Art V-B): (a) a cold season change
+## prepares every look from an empty cache, (c) toggling Christmas during an
+## ongoing preparation abandons the stale request (d) and completes when
+## switched back on, (b) rapid spring-summer-autumn-winter changes end with
+## everyone in winter and the shape cache bounded to the current plus the
+## previous dress (e), and (g) a colour change after the switch recolours the
+## dressed shape. Scenarios (e) variant LRU and (f) world reset live in
+## `_cache_checks` and `_cache_retention_checks`.
+static func _cache_scenario_checks(view, check: Callable) -> void:
+	Outfits.enabled = true
+	var poses: Array = []
+	for look in Looks.count():
+		var pose := FakePose.new()
+		pose.look = look
+		poses.append(pose)
+	# (a) Cold season change: an empty cache needs every look, then finishes.
+	var cold := ModelLOD.new()
+	cold.configure(view)
+	check.call(cold.pending_person_shapes(poses, 4) == Looks.count(), "A cold cache needs every look in winter")
+	for i in 400:
+		if cold.pending_person_shapes(poses, 4) == 0:
+			break
+		cold.prepare_person_shapes(poses, 4)
+	var all_ready := true
+	for look in Looks.count():
+		all_ready = all_ready and cold.person_shapes_ready(look, 4)
+	check.call(all_ready, "A cold winter preparation finishes for all 18 looks")
+	# (c)+(d) Christmas off and on again during a sliced preparation.
+	var toggle := ModelLOD.new()
+	toggle.configure(view)
+	toggle.prepare_person_shapes(poses, 5, 1)
+	check.call(toggle.pending_person_shapes(poses, 5) > 0, "A sliced Christmas preparation is still pending after one tiny batch")
+	toggle.prepare_person_shapes(poses, 4, 1)
+	check.call(toggle.pending_person_shapes(poses, 5) > 0 and not toggle.person_shapes_ready(1, 5), "Switching Christmas off mid-preparation abandons the stale Christmas request")
+	for i in 400:
+		if toggle.pending_person_shapes(poses, 5) == 0:
+			break
+		toggle.prepare_person_shapes(poses, 5)
+	check.call(toggle.pending_person_shapes(poses, 5) == 0, "Switching Christmas back on completes its preparation")
+	# (b) Rapid repeated changes in consecutive batches: spring, summer,
+	# autumn, winter – each abandoned after a single shape.
+	var rapid := ModelLOD.new()
+	rapid.configure(view)
+	for dress in [2, 0, 3, 4]:
+		rapid.prepare_person_shapes(poses, dress, 1)
+	for i in 400:
+		if rapid.pending_person_shapes(poses, 4) == 0:
+			break
+		rapid.prepare_person_shapes(poses, 4)
+	var winter_ready := true
+	for look in Looks.count():
+		winter_ready = winter_ready and rapid.person_shapes_ready(look, 4)
+	check.call(winter_ready, "After spring-summer-autumn-winter in consecutive batches everyone is dressed for winter")
+	check.call(not rapid.person_shapes_ready(0, 2) and not rapid.person_shapes_ready(0, 0), "Abandoned spring and summer preparations do not count as ready")
+	var bounded := rapid.person_shape_count() <= 2 * Looks.count() * 3
+	for key in rapid.shapes.keys():
+		if key[2] != Outfits.normalize_dress(key[0], 4) and key[2] != Outfits.normalize_dress(key[0], 3):
+			bounded = false
+	check.call(bounded, "After rapid changes the shape cache holds at most the current and previous dress (%d shapes)" % rapid.person_shape_count())
+	# (g) A colour change after the season switch recolours the winter shape.
+	var shapes_before := rapid.person_shape_count()
+	var first: Mesh = rapid.mesh("person", Color("cf825b"), 0, 1, 4).mesh
+	var second: Mesh = rapid.mesh("person", Color("648fc0"), 0, 1, 4).mesh
+	var fa: Array = first.surface_get_arrays(0)
+	var sa: Array = second.surface_get_arrays(0)
+	check.call(_same_points(fa[Mesh.ARRAY_VERTEX], sa[Mesh.ARRAY_VERTEX]) and fa[Mesh.ARRAY_COLOR] != sa[Mesh.ARRAY_COLOR] and rapid.person_shape_count() == shapes_before,
+		"A colour change after the season switch recolours the winter shape without rebuilding it")
+
+
 ## A real season switch in the running view (the production path): payloads
 ## adopt the new dress once its shapes are ready, the 2D figures redraw in
 ## the new dress, and switching back restores the summer look.
@@ -845,6 +923,49 @@ static func _season_switch_checks(view, check: Callable) -> void:
 		await view.get_tree().process_frame
 		await view.get_tree().process_frame
 		check.call(figure._drawn_dress == 0, "The 2D figure redraws in the summer dress after switching back")
+
+
+## Scenario (h): the season changes while the 3D view is inactive (the 2D map
+## is shown, so nothing syncs or rebuilds). On returning to 3D the view adopts
+## the new dress, preparation finishes, and no payload stays in the old one.
+static func _inactive_season_checks(view, check: Callable) -> void:
+	Outfits.enabled = true
+	var world = view.source
+	var main = view.get_parent()
+	if main != null and main.has_method("_set_season"):
+		main._set_season("winter")
+	else:
+		world.season = "winter"
+	# No rebuild and no sync while inactive: the view still reports summer.
+	check.call(view.person_dress == 0, "While the 3D view is inactive it still reports the summer dress")
+	await view.rebuild(world)
+	var poses: Array = view.source.read_payloads()
+	for i in 400:
+		if view.model_lod.pending_person_shapes(poses, 4) == 0:
+			break
+		view.sync()
+		await view.get_tree().process_frame
+	view.sync()
+	var people := 0
+	var stale := 0
+	var stale_detail := ""
+	for id in view.payloads:
+		var node = view.payloads[id]
+		var payload_look = view._payload_looks.get(id)
+		# Only people wear the seasonal dress; animals and the snowman keep
+		# their own models (their stored dress stays 0 by design).
+		if node.has_meta("character_dress") and payload_look != null and payload_look.kind == "person":
+			people += 1
+			if int(node.get_meta("character_dress")) != 4:
+				stale += 1
+				stale_detail += " id=%s meta=%s look=%s dress=%s;" % [id, node.get_meta("character_dress"), payload_look.look, payload_look.dress]
+	check.call(people > 0 and stale == 0, "After returning to 3D nobody stays in the old dress (people %d, stale %d)%s" % [people, stale, stale_detail])
+	if main != null and main.has_method("_set_season"):
+		main._set_season("summer")
+	else:
+		world.season = "summer"
+	await view.rebuild(world)
+	view.sync()
 
 
 static func _different_from(a: Mesh, b: Mesh) -> bool:
