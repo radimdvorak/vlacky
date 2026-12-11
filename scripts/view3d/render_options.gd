@@ -54,11 +54,12 @@ var model_lod_enabled: bool = true
 ## "rigid" (rigid body/leg parts by node transforms, no shader at all).
 ## The option holds only the request; simulation and DTOs never see it.
 var person_walk_request: String = "off"
-## VI-A3 gait experiment switches (defaults reproduce VI-A2 exactly):
-## swing-shape profile fed through `PersonWalk.swing_for` (shared by
-## shader and rigid parts) and a rigid-only whole-body pitch sway in
-## degrees at full swing.
-var person_gait_profile: String = "baseline"
+## VI-A3 gait switches: swing-shape profile fed through
+## `PersonWalk.swing_for` (shared by shader and rigid parts; default
+## "cubic", user-approved, applies only while the walk request is on)
+## and a rigid-only whole-body pitch sway in degrees at full swing
+## (default 0 = off; sway stays a documented art experiment).
+var person_gait_profile: String = "cubic"
 var person_torso_sway_deg: float = 0.0
 var painted_ground_auto: bool = true
 var compact_shadows_on_android: bool = true

@@ -2469,8 +2469,8 @@ static func _walk_helper_checks(check: Callable) -> void:
 	helper.update(_walk_pose(1, true, 0.25), model, 0.2, true, walk_mat, plain_mat)
 	var strength1: float = helper.strength_of(1)
 	check.call(part.material_override == walk_mat and helper.slot_count() == 1
-		and absf(float(part.get_instance_shader_parameter("walk_swing")) - PersonWalk.swing_for(0.25, strength1)) < 0.001,
-		"Walking applies the walk material and sends the DTO-phase swing")
+		and absf(float(part.get_instance_shader_parameter("walk_swing")) - PersonWalk.swing_for(0.25, strength1, "cubic")) < 0.001,
+		"Walking applies the walk material and sends the DTO-phase swing (default cubic profile)")
 	# At the passing phases (0.5/1.5) the swing is zero however much wall
 	# time passes with the DTO phase held there; strength still saturates.
 	for i in 8:
@@ -2710,7 +2710,7 @@ static func _rigid_helper_checks(check: Callable) -> void:
 	# Identity through a pose change: the same pivot nodes and leg mesh
 	# objects carry the new swing (phase 0 -> 0.25), only rotations move.
 	var pivots_now := _rigid_pivots_of(model)
-	var swing_quarter: float = PersonWalk.LEG_AMPLITUDE * cos(PI * 0.25)
+	var swing_quarter: float = PersonWalk.LEG_AMPLITUDE * PersonWalk.swing_for(0.25, 1.0, "cubic")
 	check.call(pivots_now.size() == 2 and pivots_now[0] == pivots[0] and pivots_now[1] == pivots[1]
 		and (pivots_now[0].get_child(0) as MeshInstance3D).mesh == leg_pos_before
 		and (pivots_now[1].get_child(0) as MeshInstance3D).mesh == leg_neg_before
@@ -4019,7 +4019,8 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 	# body_drop range (ground contact by construction) and steepen the
 	# passing slope; live, the cubic swing must reach the applied state
 	# and a 3 degree torso sway must pitch the rigid body mesh about
-	# the hip pivot only while enabled (defaults reproduce VI-A2).
+	# the hip pivot only while enabled (default profile is cubic,
+	# user-approved; sway default stays 0).
 	var gait_amp_ok := true
 	var gait_slope := {}
 	for prof in ["baseline", "flat", "cubic"]:
@@ -4037,14 +4038,17 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 			lo = minf(lo, v)
 			hi = maxf(hi, v)
 		gait_drop_range[prof] = hi - lo
-	var gait_unit_ok: bool = gait_amp_ok \
+	var gait_default_ok: bool = RenderOptions.gameplay().person_gait_profile == "cubic" \
+		and RenderOptions.gameplay().person_torso_sway_deg == 0.0 \
+		and PersonWalk.new().gait_profile == "cubic"
+	var gait_unit_ok: bool = gait_default_ok and gait_amp_ok \
 		and absf(float(gait_slope["baseline"]) - PI) < 0.01 \
 		and absf(float(gait_slope["flat"]) - 1.5 * PI) < 0.02 \
 		and absf(float(gait_slope["cubic"]) - 1.5 * PI) < 0.02 \
 		and absf(float(gait_drop_range["flat"]) - float(gait_drop_range["baseline"])) < 0.0015 \
 		and absf(float(gait_drop_range["cubic"]) - float(gait_drop_range["baseline"])) < 0.0015
 	var w4: Main.Cargo = _rigid_person(world, 0, shirt, Vector2(500, 500), Vector2(3500, 500))
-	w4.walk_to(Vector2(6500, 500), 6000.0 / 210.0)
+	w4.walk_to(Vector2(30000, 500), 29500.0 / 210.0)
 	view.sync()
 	var gm0: Node3D = view.payloads.get(w4.get_instance_id())
 	if gm0 != null:
@@ -4055,6 +4059,7 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 	view.options.person_torso_sway_deg = 3.0
 	deadline = Time.get_ticks_msec() + 8000
 	var gait_live_ok := false
+	var gait_rigid_ok := false
 	var torso_max_deg := 0.0
 	while Time.get_ticks_msec() < deadline:
 		await tree.process_frame
@@ -4074,10 +4079,19 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 			var gst = states.get(w4.get_instance_id())
 			if gst != null and absf(float(gst.sent_swing) - expect_cubic) < 0.01:
 				gait_live_ok = true
+				# The rigid pivot must pose exactly limb_transform of
+				# the same cubic swing value (shader/rigid parity).
+				var gpivots: Array = _rigid_pivots_of(gmodel)
+				var gpv: Node3D = gpivots[0]
+				var gside := int(gpv.get_meta("rigid_leg", 1))
+				var gcode: int = PersonWalk.Rig.PART_LEG_ZPOS if gside > 0 else PersonWalk.Rig.PART_LEG_ZNEG
+				var gexpect_t: Transform3D = PersonWalk.Rig.limb_transform(gcode, expect_cubic)
+				if absf(gpv.transform.basis.get_euler().x - gexpect_t.basis.get_euler().x) < 0.02:
+					gait_rigid_ok = true
 		if gait_live_ok and torso_max_deg > 2.2:
 			break
 	view.options.person_torso_sway_deg = 0.0
-	view.options.person_gait_profile = "baseline"
+	view.options.person_gait_profile = "cubic"
 	deadline = Time.get_ticks_msec() + 4000
 	var sway_off_ok := false
 	while Time.get_ticks_msec() < deadline:
@@ -4089,14 +4103,21 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 			if absf(rad_to_deg(body2.transform.basis.get_euler().z)) < 0.2:
 				sway_off_ok = true
 				break
+	# Shader parity of the same swing value is covered above by the
+	# DTO-phase uniform check ("Walking applies the walk material and
+	# sends the DTO-phase swing (default cubic profile)"): both
+	# techniques consume the one swing PersonWalk computes per pose,
+	# here proven equal to swing_for_distance(..., "cubic") live and
+	# posed into the rigid pivot by limb_transform of that value.
 	world._cargo.erase(w4)
 	w4.queue_free()
 	view.sync()
 	view.sync()
-	print("GAITPROBE unit=%s slopes=%s drop_ranges=%s live=%s torso_max_deg=%.2f sway_off=%s" % [
-		gait_unit_ok, gait_slope, gait_drop_range, gait_live_ok, torso_max_deg, sway_off_ok])
-	check.call(gait_unit_ok and gait_live_ok and torso_max_deg > 2.2 and torso_max_deg < 4.0 and sway_off_ok,
-		"VI-A3 gait profiles keep amplitude and body_drop range with a steeper passing slope, the cubic swing reaches the applied state live, and a 3 degree torso sway pitches the rigid body about the hip only while enabled")
+	print("GAITPROBE unit=%s default=%s slopes=%s drop_ranges=%s live=%s rigid=%s torso_max_deg=%.2f sway_off=%s" % [
+		gait_unit_ok, gait_default_ok, gait_slope, gait_drop_range, gait_live_ok, gait_rigid_ok, torso_max_deg, sway_off_ok])
+	check.call(gait_unit_ok and gait_live_ok and gait_rigid_ok \
+			and torso_max_deg > 2.2 and torso_max_deg < 4.0 and sway_off_ok,
+		"VI-A3 gait defaults to cubic with no sway, profiles keep amplitude and body_drop range with a steeper passing slope, the cubic swing reaches the applied state live and poses the rigid pivot by limb_transform of the same value, and a 3 degree torso sway pitches the rigid body about the hip only while enabled")
 	# Removing an active holder releases its slot cleanly.
 	var w3: Main.Cargo = _rigid_person(world, 0, shirt, Vector2(500, 500), Vector2(3500, 500))
 	view.sync()
