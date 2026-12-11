@@ -38,6 +38,11 @@ var _center := Vector3.ZERO
 var _pre_draw_usec := 0
 var _dist_prev := PackedVector2Array()
 var _dist_total := 0.0
+## Walk variant baked into the probe build via ProjectSettings
+## `experiment/walk_mode` (tools/android.ps1 -WalkMode): "shader" is the
+## VI-A probe, "rigid" the VI-A2 static-vs-rigid-parts A/B (no shader
+## segment runs at all, so it is safe on PowerVR devices).
+var _walk_mode := "shader"
 
 
 func _ready() -> void:
@@ -68,11 +73,14 @@ func _home(i: int) -> Vector2:
 
 
 func _run() -> void:
+	_walk_mode = String(ProjectSettings.get_setting("experiment/walk_mode", "shader"))
+	if _walk_mode != "rigid":
+		_walk_mode = "shader"
 	var powervr: bool = ShadowCompatibility.required(OS.get_name(), RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name())
 	print("WALKBENCH ", JSON.stringify({
 		"start": true, "os": OS.get_name(), "adapter": RenderingServer.get_video_adapter_name(),
-		"powervr_required": powervr, "walkers": WALKERS,
-		"walk_powervr_blocked": powervr and not PersonWalk.POWERVR_VARIANT_VERIFIED,
+		"powervr_required": powervr, "walkers": WALKERS, "walk_mode": _walk_mode,
+		"walk_powervr_blocked": powervr and not PersonWalk.POWERVR_VARIANT_VERIFIED and _walk_mode != "rigid",
 	}))
 	_world = load("res://main.tscn").instantiate()
 	_world.persistence_enabled = false
@@ -125,21 +133,36 @@ func _run() -> void:
 	# The VLACKY-5 shader isolation that used to run here is concluded
 	# (results in work/character-art-vi.md); this probe never creates a
 	# walk shader/material itself, on any device.
-	for round_no in 2:
-		for walk_on in ([false, true, true, false] if round_no == 0 else [true, false, false, true]):
-			await _segment("walk90", walk_on)
-	await _churn_segment()
-	await _segment("orbit90", true, 5.0, true)
-	await _closeup_segment()
+	if _walk_mode == "rigid":
+		# VI-A2 targeted A/B: static vs rigid parts only (the shader
+		# variant never runs in this build), then the close-up proof shot.
+		for mode in ["static", "rigid", "rigid", "static"]:
+			await _segment("walk90", mode)
+		await _closeup_segment()
+	else:
+		for round_no in 2:
+			for walk_on in ([false, true, true, false] if round_no == 0 else [true, false, false, true]):
+				await _segment("walk90", "shader" if walk_on else "static")
+		await _churn_segment()
+		await _segment("orbit90", "shader", 5.0, true)
+		await _closeup_segment()
 	print("WALKPROBE_DONE")
 	get_tree().quit(0)
+
+
+## Set the walk variant for a segment ("static" / "shader" / "rigid").
+func _apply_walk_mode(mode: String) -> void:
+	_view.options.person_walk_request = "off" if mode == "static" else mode
 
 
 func _spawn(i: int) -> Main.Cargo:
 	var item := Main.Cargo.new()
 	item.character_kind = "person"
 	item.person_color = Color("cf825b") if i < 20 else Color("648fc0")
-	item.look = i % 18
+	# Rigid mode crowds pilot looks only (C plain + the skirt look), so
+	# every walker is eligible for the parts; the cap still bounds the
+	# animated count the same way as the shader probe.
+	item.look = (0 if i % 2 == 0 else 2) if _walk_mode == "rigid" else i % 18
 	_world._cargo_layer.add_child(item)
 	_world._cargo.append(item)
 	item.place(_world._cargo_layer, _home(i), false)
@@ -225,14 +248,19 @@ func _counts(walk_on: bool) -> Array:
 		if absf(local.y) > half_h or absf(local.x) > half_h * aspect:
 			continue
 		rendered += 1
-		if node.get_child_count() > 0:
+		var helper = _helper()
+		if helper != null and helper.is_holder(item.get_instance_id()):
+			# Either mode's holder (shader material or rigid parts) counts
+			# as animated, without ever creating a walk shader here.
+			animated += 1
+		elif node.get_child_count() > 0:
 			var part = node.get_child(0)
 			if part is MeshInstance3D and (part as MeshInstance3D).material_override is ShaderMaterial:
 				animated += 1
 	return [rendered, animated]
 
 
-func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_times: Array, main_times: Array, draws: Array, prims: Array, snap0: Array, elapsed_s: float, slots_max: int, rendered: int, rendered_min: int, animated: int, animated_max: int, animated_min: int, frames: int) -> void:
+func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_times: Array, main_times: Array, draws: Array, prims: Array, snap0: Array, elapsed_s: float, slots_max: int, rendered: int, rendered_min: int, animated: int, animated_max: int, animated_min: int, frames: int, mode := "") -> void:
 	# Minima stay at the sentinel when a segment never sampled; report 0.
 	if rendered_min >= 1073741824:
 		rendered_min = 0
@@ -253,7 +281,7 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 	var destroyed_delta: int = snap1[4] - int(snap0[4])
 	var per_sec := func(delta: int) -> float: return float(delta) / elapsed_s if elapsed_s > 0.0 else 0.0
 	print("WALKBENCH ", JSON.stringify({
-		"label": label, "walk_on": walk_on,
+		"label": label, "walk_on": walk_on, "mode": mode if mode != "" else ("shader" if walk_on else "static"),
 		"ms_p50": _percentile(times, 0.5), "ms_p95": _percentile(times, 0.95), "ms_p99": _percentile(times, 0.99),
 		"view_sync_ms_p50": _percentile(sync_times, 0.5),
 		"model_lod_update_ms_p50": _percentile(lod_times, 0.5),
@@ -281,9 +309,10 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 ## the whole main-thread frame update (previous post-draw to this frame's
 ## pre-draw, as in comparison.gd); `model_lod_update` times only the
 ## `model_lod.update` call inside it.
-func _segment(label: String, walk_on: bool, seconds := SEGMENT_SECONDS, orbit := false) -> void:
+func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, orbit := false) -> void:
+	var walk_on: bool = mode != "static"
 	_reset_scene()
-	_view.options.person_walk_animation = walk_on
+	_apply_walk_mode(mode)
 	_view.sync()
 	await _settle(3)
 	_dist_begin()
@@ -359,7 +388,7 @@ func _segment(label: String, walk_on: bool, seconds := SEGMENT_SECONDS, orbit :=
 		_view.model_lod.update(720.0)
 		lod_times.append((Time.get_ticks_usec() - lod0) / 1000.0)
 	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
-	_report(label, walk_on, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i)
+	_report(label, walk_on, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, mode)
 
 
 ## Repeatedly starts and stops subsets of the crowd (walk on), syncing
@@ -368,7 +397,7 @@ func _segment(label: String, walk_on: bool, seconds := SEGMENT_SECONDS, orbit :=
 ## toggles and did not sync during the pause.)
 func _churn_segment() -> void:
 	_reset_scene()
-	_view.options.person_walk_animation = true
+	_apply_walk_mode("shader")
 	_view.sync()
 	await _settle(3)
 	_dist_begin()
@@ -447,7 +476,7 @@ func _churn_segment() -> void:
 			step += 10
 			toggles += 1
 	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
-	_report("churn", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, frame_no)
+	_report("churn", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, frame_no, "shader")
 
 
 ## Close tracking shot of the nearest walker. Once the camera has tracked
@@ -457,7 +486,7 @@ func _churn_segment() -> void:
 ## On PC the same frame is also saved to %TEMP%\vlacky-walk-closeup.png.
 func _closeup_segment() -> void:
 	_reset_scene()
-	_view.options.person_walk_animation = true
+	_apply_walk_mode(_walk_mode)
 	_view.sync()
 	# Proof shot, not a crowd measurement: park the crowd far north so a
 	# single walker strides across an empty frame in profile â€” in the
@@ -549,14 +578,20 @@ func _closeup_segment() -> void:
 			_view.camera.global_position = feet + Vector3(-0.95, 0.85, -1.65)
 			_view.camera.look_at(feet + Vector3(0.0, 0.18, 0.0), Vector3.UP)
 			_view.camera.fov = 42.0
-			if node2.get_child_count() > 0 and node2.get_child(0) is MeshInstance3D:
+			if _walk_mode == "rigid":
+				# Same swing the pivots render, from the DTO distance and
+				# the helper's ramped strength (no shader parameter here).
+				var rhelper = _helper()
+				if rhelper != null:
+					swing_now = PersonWalk.swing_for_distance(focus_item.walk_distance_now(), rhelper.strength_of(focus_item.get_instance_id()))
+			elif node2.get_child_count() > 0 and node2.get_child(0) is MeshInstance3D:
 				var swing_v = (node2.get_child(0) as MeshInstance3D).get_instance_shader_parameter("walk_swing")
 				swing_now = float(swing_v) if swing_v != null else 0.0
 		if not captured and i >= 15 and absf(swing_now) > 0.55:
 			capture_armed = true
 		i += 1
 	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
-	_report("closeup", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i)
+	_report("closeup", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, _walk_mode)
 
 
 func _save_pc_closeup() -> void:

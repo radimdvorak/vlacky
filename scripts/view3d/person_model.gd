@@ -16,6 +16,7 @@ extends RefCounted
 
 const Looks := preload("res://scripts/person_looks.gd")
 const Outfits := preload("res://scripts/person_outfits.gd")
+const Rig := preload("res://scripts/view3d/person_rig.gd")
 const SKIN := Color("efc695")
 const SKIN_SHADE := Color("e4b583")
 const HAIR := Color("7a4f33")
@@ -33,16 +34,17 @@ const CAP_RED := Color("c8322b")
 ## and the swinging legs do not pierce it. The hip and shoulder pivots are the
 ## same for every look (legs at z = +-0.054, arms at z = +-0.085 below) and are
 ## mirrored as constants in the walk shader (`person_walk.gd`).
-const PART_NONE := 0
-const PART_LEG_ZPOS := 1
-const PART_LEG_ZNEG := 2
-const PART_ARM_ZPOS := 3
-const PART_ARM_ZNEG := 4
-const PART_SKIRT_ZPOS := 5
-const PART_SKIRT_ZNEG := 6
-const HIP_Y := 0.145
-const SHOULDER_Y := 0.30
-const SHOULDER_Z := 0.085
+const PART_NONE := Rig.PART_BODY
+const PART_LEG_ZPOS := Rig.PART_LEG_ZPOS
+const PART_LEG_ZNEG := Rig.PART_LEG_ZNEG
+const PART_ARM_ZPOS := Rig.PART_ARM_ZPOS
+const PART_ARM_ZNEG := Rig.PART_ARM_ZNEG
+const PART_SKIRT_ZPOS := Rig.PART_SKIRT_ZPOS
+const PART_SKIRT_ZNEG := Rig.PART_SKIRT_ZNEG
+const HIP_Y := Rig.HIP_HEIGHT
+const HIP_Z := Rig.HIP_Z
+const SHOULDER_Y := Rig.SHOULDER_Y
+const SHOULDER_Z := Rig.SHOULDER_Z
 
 
 ## A vertex-colour recipe relative to the clothes (main) colour:
@@ -112,7 +114,7 @@ class ShapeSink extends RefCounted:
 			1, 2:
 				return Vector2(part, lerpf(1.0, 0.2, clampf((p.y - 0.07) / 0.08, 0.0, 1.0)))
 			3, 4:
-				var pivot := Vector3(0.0, 0.30, 0.085 if part == 3 else -0.085)
+				var pivot: Vector3 = Rig.SHOULDER_PIVOT_ZPOS if part == 3 else Rig.SHOULDER_PIVOT_ZNEG
 				var d := p.distance_to(pivot)
 				return Vector2(part, clampf((d - 0.015) / 0.055, 0.12, 1.0))
 			5, 6:
@@ -226,7 +228,7 @@ var _hair := HAIR
 var _accent := Color.WHITE
 ## Walk pilot: the part the next `_commit` stamps into the shape sink, and
 ## whether this build bakes the attribute at all (off at LOD 2 and while the
-## `person_walk_animation` option is off, for a byte-identical legacy mesh).
+## walk request is off, for a byte-identical legacy mesh).
 var _walk_part := PART_NONE
 var _walk_enabled := false
 
@@ -290,10 +292,13 @@ func _walk_option_on() -> bool:
 	var renderer = _owner.view if _owner != null and "view" in _owner else null
 	if renderer == null:
 		return false
-	if renderer.has_method("_walk_animation_effective"):
-		return renderer.call("_walk_animation_effective") == true
+	# Either walk mode needs the UV2 part codes: the shader deforms by them,
+	# the rigid split buckets triangles by them (VI-A2, PowerVR-safe).
+	if renderer.has_method("_walk_mode_effective"):
+		return String(renderer.call("_walk_mode_effective")) != ""
 	var opts = renderer.get("options")
-	return opts != null and opts.get("person_walk_animation") == true
+	var raw = opts.get("person_walk_request") if opts != null else null
+	return raw != null and String(raw) != "off" and String(raw) != ""
 
 
 ## The outfit for this build, derived from the dress key alone: the legacy

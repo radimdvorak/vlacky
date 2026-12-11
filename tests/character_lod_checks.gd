@@ -2264,11 +2264,30 @@ static func _chest_exact(vertices: PackedVector3Array, colours: PackedColorArray
 ## DTO (`walking`/`walk_phase`), never from distance heuristics or the clock.
 static func _walk_checks(view, world, people, tree, check: Callable) -> void:
 	var shirt := Color("cf825b")
-	check.call(not RenderOptions.gameplay().person_walk_animation
-		and not RenderOptions.diagnostic(RenderOptions.PROFILE_LEGACY_TABLET).person_walk_animation
-		and not RenderOptions.diagnostic(RenderOptions.PROFILE_ORIGINAL).person_walk_animation,
+	check.call(RenderOptions.gameplay().person_walk_request == "off"
+		and RenderOptions.diagnostic(RenderOptions.PROFILE_LEGACY_TABLET).person_walk_request == "off"
+		and RenderOptions.diagnostic(RenderOptions.PROFILE_ORIGINAL).person_walk_request == "off",
 		"The walk pilot switch defaults to off in every render profile")
-	check.call(not view.options.person_walk_animation, "The game view keeps the walk pilot off by default")
+	check.call(view.options.person_walk_request == "off", "The game view keeps the walk request off by default")
+	check.call(PersonWalk.pick_technique("off", true) == PersonWalk.TECHNIQUE_NONE
+		and PersonWalk.pick_technique("rigid", true) == PersonWalk.TECHNIQUE_RIGID
+		and PersonWalk.pick_technique("shader", true) == PersonWalk.TECHNIQUE_RIGID
+		and PersonWalk.pick_technique("auto", true) == PersonWalk.TECHNIQUE_RIGID
+		and PersonWalk.pick_technique("shader", false) == PersonWalk.TECHNIQUE_SHADER
+		and PersonWalk.pick_technique("auto", false) == PersonWalk.TECHNIQUE_SHADER
+		and PersonWalk.pick_technique("rigid", false) == PersonWalk.TECHNIQUE_RIGID
+		and PersonWalk.pick_technique("nonsense", false) == PersonWalk.TECHNIQUE_NONE,
+		"pick_technique maps request and capability: shader/auto fall back to rigid on PowerVR, off stays static")
+	var rig := PersonWalk.Rig
+	check.call(rig.pivot_for(rig.PART_LEG_ZPOS) == Vector3(0.0, 0.145, 0.054)
+		and rig.pivot_for(rig.PART_LEG_ZNEG) == Vector3(0.0, 0.145, -0.054)
+		and rig.pivot_for(rig.PART_ARM_ZPOS) == Vector3(0.0, 0.30, 0.085)
+		and rig.pivot_for(rig.PART_ARM_ZNEG) == Vector3(0.0, 0.30, -0.085)
+		and absf(rig.limb_angle(rig.PART_LEG_ZPOS, 1.0) - 0.52) < 0.0001
+		and absf(rig.limb_angle(rig.PART_LEG_ZNEG, 1.0) + 0.52) < 0.0001
+		and absf(rig.limb_angle(rig.PART_ARM_ZPOS, 1.0) + 0.36) < 0.0001
+		and absf(rig.limb_angle(rig.PART_SKIRT_ZPOS, 1.0) - 0.52) < 0.0001,
+		"The rig single source carries the hip/shoulder pivots and swing angles of the shader")
 	# Off state: the production template, untouched.
 	var off_entry: Dictionary = view.model_lod.mesh("person", shirt, 0, 0)
 	var off_arrays: Array = off_entry.mesh.surface_get_arrays(0)
@@ -2278,7 +2297,7 @@ static func _walk_checks(view, world, people, tree, check: Callable) -> void:
 	# The mesh gains UV2; the template material stays the plain vertex one.
 	var walk_lod := ModelLOD.new()
 	walk_lod.configure(view)
-	view.options.person_walk_animation = true
+	view.options.person_walk_request = "shader"
 	var on_entry: Dictionary = walk_lod.mesh("person", shirt, 0, 0)
 	var on_arrays: Array = on_entry.mesh.surface_get_arrays(0)
 	var on_uv2: PackedVector2Array = on_arrays[Mesh.ARRAY_TEX_UV2]
@@ -2331,13 +2350,58 @@ static func _walk_checks(view, world, people, tree, check: Callable) -> void:
 		"The cached shape grows only by the UV2 walk array (8 bytes per vertex)")
 	check.call(ModelLOD.mesh_bytes(on_entry.mesh) == ModelLOD.mesh_bytes(off_entry.mesh) + on_uv2.size() * 8,
 		"person_cache_bytes accounting includes the UV2 walk array in variants")
-	view.options.person_walk_animation = false
+	# VI-A2 rigid split over the real templates: the three pilot looks
+	# (C plain, skirted look 2, C in the winter coat) split losslessly —
+	# every source triangle lands in exactly one bucket.
+	var winter_entry: Dictionary = walk_lod.mesh("person", shirt, 0, 0, 4)
+	var pilot_names := ["c-plain", "skirt", "winter-coat"]
+	for pilot_i in 3:
+		var pilot_entry: Dictionary = [on_entry, dress_entry, winter_entry][pilot_i]
+		var pilot_mesh: Mesh = pilot_entry.mesh
+		var pilot_arrays: Array = pilot_mesh.surface_get_arrays(0)
+		var pilot_parts: Dictionary = PersonWalk.split_rigid_mesh(pilot_mesh)
+		var split_tris := 0
+		for pilot_key in ["body", "leg_pos", "leg_neg"]:
+			var pilot_sub: Mesh = pilot_parts.get(pilot_key)
+			if pilot_sub != null:
+				split_tris += pilot_sub.surface_get_arrays(0)[Mesh.ARRAY_INDEX].size() / 3
+		check.call(not pilot_parts.is_empty()
+			and split_tris == pilot_arrays[Mesh.ARRAY_INDEX].size() / 3,
+			"A pilot template splits into body and both legs with no triangle lost")
+		# Mixed-code triangles at the hip seam (not unanimously one part):
+		# reported for the VI-A2 notes; the split conserves them above.
+		var pilot_uv2: PackedVector2Array = pilot_arrays[Mesh.ARRAY_TEX_UV2]
+		var pilot_idx: PackedInt32Array = pilot_arrays[Mesh.ARRAY_INDEX]
+		var mixed_tris := 0
+		for t in pilot_idx.size() / 3:
+			var codes := []
+			for k in 3:
+				codes.append(int(round(pilot_uv2[pilot_idx[t * 3 + k]].x)))
+			if codes[0] != codes[1] or codes[1] != codes[2]:
+				mixed_tris += 1
+		print("RIGIDPROBE pilot=%s mixed_code_triangles=%d of %d" % [
+			pilot_names[pilot_i], mixed_tris, pilot_idx.size() / 3])
+	check.call(PersonWalk.rigid_pilot_ok(0, 0) and PersonWalk.rigid_pilot_ok(2, 0)
+		and PersonWalk.rigid_pilot_ok(0, 4) and not PersonWalk.rigid_pilot_ok(1, 0)
+		and not PersonWalk.rigid_pilot_ok(0, 2) and not PersonWalk.rigid_pilot_ok(2, 4),
+		"Only C plain, the skirt look and C in the winter coat are rigid pilots")
+	# Rigid mode bakes the same UV2 template (the split reads it), still
+	# with the plain template material.
+	view.options.person_walk_request = "rigid"
+	var rigid_entry: Dictionary = walk_lod.mesh("person", shirt, 0, 0)
+	check.call(rigid_entry.material == view.vertex_material()
+		and rigid_entry.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] != null
+		and view._walk_mode_effective() == "rigid",
+		"Rigid mode bakes UV2 like the shader mode")
+	view.options.person_walk_request = "off"
 	var toggled_entry: Dictionary = walk_lod.mesh("person", shirt, 0, 0)
 	check.call(toggled_entry.material == view.vertex_material()
 		and toggled_entry.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] == null,
 		"Switching the walk pilot off rebuilds the plain template")
 	_walk_helper_checks(check)
+	_rigid_helper_checks(check)
 	await _walk_integration_checks(view, world, people, tree, check)
+	await _rigid_integration_checks(view, world, people, tree, check)
 
 
 static func _shape_of(lod_cache, look: int, lod: int):
@@ -2535,6 +2599,169 @@ static func _walk_helper_checks(check: Callable) -> void:
 ## exclusion, the simultaneous cap with nearest-wins, removal slot release,
 ## the fixed-LOD still path, and the generation reset. Restores the view to
 ## the default off state for the checks that follow in `run()`.
+## Synthetic five-triangle source for the rigid split: pure body, pure
+## legs, a majority-leg triangle (1,1,0) and a mixed triangle (1,2,0).
+## Expected buckets: body 2 (pure + mixed), leg z+ 2, leg z- 1.
+static func _rigid_test_mesh(with_uv2 := true) -> ArrayMesh:
+	var verts := PackedVector3Array([
+		Vector3(-0.05, 0.30, 0.0), Vector3(0.05, 0.30, 0.0), Vector3(0.0, 0.20, 0.0),
+		Vector3(0.02, 0.16, 0.02), Vector3(-0.02, 0.16, -0.02), Vector3(0.0, 0.12, 0.0),
+		Vector3(0.0, 0.14, 0.054), Vector3(0.03, 0.05, 0.054), Vector3(-0.01, 0.0, 0.054),
+		Vector3(0.01, 0.12, 0.054), Vector3(0.04, 0.03, 0.054), Vector3(0.0, 0.10, 0.01),
+		Vector3(0.0, 0.14, -0.054), Vector3(0.03, 0.05, -0.054), Vector3(-0.01, 0.0, -0.054)])
+	var codes := [0, 0, 0, 1, 2, 0, 1, 1, 1, 1, 1, 0, 2, 2, 2]
+	var uvs := PackedVector2Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	for i in verts.size():
+		uvs.append(Vector2(codes[i], 1.0))
+		norms.append(Vector3.UP)
+		cols.append(Color.WHITE)
+		idx.append(i)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = idx
+	if with_uv2:
+		arrays[Mesh.ARRAY_TEX_UV2] = uvs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+static func _tri_count_of(mesh: Mesh) -> int:
+	if mesh == null:
+		return -1
+	return mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX].size() / 3
+
+
+## Rigid leg pivot nodes directly under a model, in child order.
+static func _rigid_pivots_of(model: Node3D) -> Array:
+	var pivots: Array = []
+	for child in model.get_children():
+		if child.has_meta("rigid_leg"):
+			pivots.append(child)
+	return pivots
+
+
+## VI-A2 unit checks over the rigid application path: shared strength and
+## slot logic, split buckets, pivot transforms (same maths as the shader),
+## submesh sharing and reuse, LOD overwrite recovery, settle back to one
+## mesh, and the no-UV2 static fallback.
+static func _rigid_helper_checks(check: Callable) -> void:
+	var helper = PersonWalk.new()
+	var plain_mat := StandardMaterial3D.new()
+	var src := _rigid_test_mesh(true)
+	var split: Dictionary = PersonWalk.split_rigid_mesh(src)
+	check.call(not split.is_empty()
+		and _tri_count_of(split.get("body")) == 2
+		and _tri_count_of(split.get("leg_pos")) == 2
+		and _tri_count_of(split.get("leg_neg")) == 1,
+		"The rigid split buckets triangles by majority leg code (mixed goes to the body)")
+	var model := _walk_model(0)
+	var part: MeshInstance3D = model.get_child(0)
+	part.mesh = src
+	part.material_override = plain_mat
+	var bubble := Sprite3D.new()
+	model.add_child(bubble)
+	# Walking rigid at phase 0: full swing once the ramp saturates.
+	helper.update(_walk_pose(21, true, 0.0), model, 0.5, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+	var pivots := _rigid_pivots_of(model)
+	var leg_pos: MeshInstance3D = pivots[0].get_child(0) if pivots.size() == 2 else null
+	var leg_neg: MeshInstance3D = pivots[1].get_child(0) if pivots.size() == 2 else null
+	check.call(pivots.size() == 2 and model.get_child(0) == part and model.get_child(1) == bubble
+		and _tri_count_of(part.mesh) == 2
+		and leg_pos != null and _tri_count_of(leg_pos.mesh) == 2
+		and leg_neg != null and _tri_count_of(leg_neg.mesh) == 1
+		and part.material_override == plain_mat
+		and helper.is_holder(21) and helper.rendered_strength(21, model) > 0.9,
+		"Rigid walking splits the figure into body (child 0) plus two leg pivots behind the bubble")
+	check.call(leg_pos != null and absf(pivots[0].rotation.z - PersonWalk.LEG_AMPLITUDE) < 0.001
+		and absf(pivots[1].rotation.z + PersonWalk.LEG_AMPLITUDE) < 0.001
+		and absf(part.position.y + PersonWalk.body_drop(1.0)) < 0.0001
+		and absf(pivots[0].position.y - PersonWalk.HIP_HEIGHT + PersonWalk.body_drop(1.0)) < 0.0001,
+		"Rigid pivots counter-rotate about the hips and the body takes the shader drop")
+	# Sharing: a second figure with the same source mesh reuses the exact
+	# submesh objects; neither builds new meshes over later frames.
+	var model2 := _walk_model(0)
+	var part2: MeshInstance3D = model2.get_child(0)
+	part2.mesh = src
+	part2.material_override = plain_mat
+	helper.update(_walk_pose(22, true, 0.0), model2, 0.5, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+	var pivots2 := _rigid_pivots_of(model2)
+	var builds0: int = helper.rigid_mesh_builds
+	var leg_pos2: Mesh = (pivots2[0].get_child(0) as MeshInstance3D).mesh if pivots2.size() == 2 else null
+	var body2: Mesh = part2.mesh
+	for i in 6:
+		helper.update(_walk_pose(21, true, 0.25), model, 0.05, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+		helper.update(_walk_pose(22, true, 0.25), model2, 0.05, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+	check.call(leg_pos != null and leg_pos2 == leg_pos.mesh and body2 == part.mesh
+		and helper.rigid_mesh_builds == builds0 and helper.rigid_cache_count() == 1
+		and helper.rigid_writes > 0,
+		"Two instances share the same submesh objects and no mesh is rebuilt between frames")
+	# A LOD template swap overwrites the body mesh under the pivots: the
+	# rendered strength drops to zero until the next update re-splits.
+	part.mesh = src
+	var overwritten: float = helper.rendered_strength(21, model)
+	var restores0: int = helper.material_restores
+	helper.update(_walk_pose(21, true, 0.25), model, 0.05, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+	check.call(overwritten == 0.0 and _rigid_pivots_of(model).size() == 2
+		and helper.rendered_strength(21, model) > 0.0
+		and helper.material_restores == restores0 + 1 and helper.rigid_mesh_builds == builds0,
+		"A template overwrite un-renders the rigid pose and the next update re-applies from cache")
+	# Settle: pivots go, the single source mesh and plain material return
+	# on the very same instance (no swap needed without uniform slots).
+	for i in 12:
+		helper.update(_walk_pose(21, false, 0.25), model, 0.05, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+	check.call(model.get_child_count() == 2 and model.get_child(0) == part
+		and model.get_child(1) == bubble and part.mesh == src
+		and part.material_override == plain_mat and absf(part.position.y) < 0.0001
+		and not helper.has_state(21),
+		"Settling restores one mesh on the same instance and removes the pivots")
+	# LOD 2: no parts while far, parts back below LOD 2 (strength tracked).
+	var far_model := _walk_model(2)
+	var far_part: MeshInstance3D = far_model.get_child(0)
+	far_part.mesh = src
+	helper.update(_walk_pose(23, true, 0.0), far_model, 0.5, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+	var far_plain: bool = far_model.get_child_count() == 1 and not helper.is_holder(23)
+	far_model.set_meta("lod_level", 0)
+	helper.update(_walk_pose(23, true, 0.0), far_model, 0.05, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+	check.call(far_plain and _rigid_pivots_of(far_model).size() == 2 and helper.is_holder(23),
+		"At LOD 2 the rigid figure stays one plain mesh; parts return below LOD 2")
+	# No UV2 attribute: the mesh cannot split, the figure stays static.
+	var plain_model := _walk_model(0)
+	var plain_part: MeshInstance3D = plain_model.get_child(0)
+	plain_part.mesh = _rigid_test_mesh(false)
+	helper.update(_walk_pose(24, true, 0.0), plain_model, 0.5, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+	check.call(_rigid_pivots_of(plain_model).is_empty() and not helper.is_holder(24)
+		and plain_part.mesh != null,
+		"Without UV2 the rigid path leaves the figure on its single static mesh")
+	# Mode switch on a live holder: shader first, then rigid replaces it.
+	var switch_model := _walk_model(0)
+	var switch_part: MeshInstance3D = switch_model.get_child(0)
+	switch_part.mesh = src
+	var walk_mat := ShaderMaterial.new()
+	helper.update(_walk_pose(25, true, 0.0), switch_model, 0.5, true, walk_mat, plain_mat)
+	var was_shader: bool = switch_part.material_override == walk_mat
+	helper.update(_walk_pose(25, true, 0.0), switch_model, 0.05, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+	var switch_now: MeshInstance3D = switch_model.get_child(0)
+	check.call(was_shader and switch_now.material_override == plain_mat
+		and _rigid_pivots_of(switch_model).size() == 2
+		and helper.rendered_strength(25, switch_model) > 0.0,
+		"Switching a live holder from shader to rigid replaces the application")
+	helper.clear()
+	check.call(helper.rigid_cache_count() == 0 and helper.state_count() == 0,
+		"Clearing drops rigid state and the submesh cache")
+	model.free()
+	model2.free()
+	far_model.free()
+	plain_model.free()
+	switch_model.free()
+
+
 ## Lowest deformed mesh point in world Y, replicating the walk vertex
 ## shader (part rotation about the pivots plus the whole-body drop) over
 ## the real mesh arrays and the instance's actual global transform.
@@ -2594,7 +2821,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	var pid: int = person.get_instance_id()
 	# Runtime toggle ON recreates the live person model (like a style change).
 	var before_node: Node3D = view.payloads.get(pid)
-	view.options.person_walk_animation = true
+	view.options.person_walk_request = "shader"
 	view.sync()
 	view.sync()
 	var after_node: Node3D = view.payloads.get(pid)
@@ -2623,20 +2850,27 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	check.call(plain_walk.shader.code.contains("FOOT_TOE_LEVER = 0.067")
 		and not plain_walk.shader.code.contains("%TOE_X%")
 		and not plain_walk.shader.code.contains("%LEG_AMP%")
-		and not plain_walk.shader.code.contains("%HIP_H%"),
-		"The walk shader carries the substituted ground-contact constants")
+		and not plain_walk.shader.code.contains("%HIP_H%")
+		and not plain_walk.shader.code.contains("%ARM_AMP%")
+		and not plain_walk.shader.code.contains("%HIP_PIVOT_ZPOS%")
+		and not plain_walk.shader.code.contains("%SHOULDER_PIVOT_ZNEG%")
+		and plain_walk.shader.code.contains(View._glsl_vec3(PersonWalk.Rig.HIP_PIVOT_ZPOS))
+		and plain_walk.shader.code.contains(View._glsl_vec3(PersonWalk.Rig.SHOULDER_PIVOT_ZNEG))
+		and plain_walk.shader.code.contains("ARM_AMPLITUDE = 0.36"),
+		"The walk shader carries the substituted rig pivot and ground-contact constants")
 	# Device safety gate (VLACKY-5): with the shadow-workaround flag forced
-	# on and no device-verified walk shader variant, the effective switch
-	# stays off even with the option on (figures stay plain and static).
+	# on and no device-verified walk shader variant, a shader request
+	# falls back to the rigid parts technique (no shader is created).
 	view.shadow_compatibility = true
-	view.options.person_walk_animation = true
+	view.options.person_walk_request = "shader"
 	var fb_cache_size: int = view.get("_person_walk_materials").size()
 	view.sync()
 	view.sync()
 	var fb_part: MeshInstance3D = _payload_part(view, pid)
-	check.call(not view._walk_animation_effective()
+	check.call(view._walk_technique() == PersonWalk.TECHNIQUE_RIGID
+		and view._walk_mode_effective() == "rigid"
 		and fb_part != null and fb_part.material_override == view.vertex_material(),
-		"On a PowerVR-workaround device without a verified variant the walk animation stays off")
+		"On a PowerVR-workaround device without a verified variant a shader request falls back to rigid parts")
 	check.call(view.get("_person_walk_materials").size() == fb_cache_size,
 		"On a workaround device the fallback does not even create a further walk shader material")
 	view.shadow_compatibility = compat_before
@@ -3350,7 +3584,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 			break
 	check.call(still_walked, "With model LOD off the still template still takes the walk material while walking")
 	view.model_lod_enabled = true
-	view.options.person_walk_animation = false
+	view.options.person_walk_request = "off"
 	view.sync()
 	view.sync()
 	var restored_part: MeshInstance3D = view.payloads[pid].get_child(0)
@@ -3360,7 +3594,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 		"Toggling off at runtime recreates plain models and clears all walk slots")
 	# Generation reset: prove the animation was really running first, then
 	# that the rebuild destroys that very instance and clears the helper.
-	view.options.person_walk_animation = true
+	view.options.person_walk_request = "shader"
 	view.sync()
 	var reset_model: Node3D = view.payloads[pid]
 	view.camera.global_position = reset_model.global_position + Vector3(0.0, 0.5, 2.2)
@@ -3390,9 +3624,248 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	check.call(reset_walked and not is_instance_valid(pre_reset_part)
 		and (helper == null or helper.slot_count() == 0),
 		"A world generation reset stops the running animation, destroys its instance and clears the helper")
-	view.options.person_walk_animation = false
+	view.options.person_walk_request = "off"
 	view.sync()
 	view.sync()
+
+
+## One live cargo person for the rigid integration scenario.
+static func _rigid_person(world, look: int, color: Color, at: Vector2, walk_to: Vector2) -> Main.Cargo:
+	var item := Main.Cargo.new()
+	item.character_kind = "person"
+	item.person_color = color
+	item.look = look
+	world._cargo_layer.add_child(item)
+	world._cargo.append(item)
+	item.place(world._cargo_layer, at, false)
+	item.walk_to(walk_to, at.distance_to(walk_to) / 70.0)
+	return item
+
+
+## Lowest point of a rigid figure in world Y over body+leg submeshes,
+## through the nodes' real global transforms (pivots included).
+static func _rigid_min_y(model: Node3D) -> float:
+	var best := INF
+	var parts: Array = []
+	var body := model.get_child(0) as MeshInstance3D
+	if body != null:
+		parts.append(body)
+	for pivot in _rigid_pivots_of(model):
+		var leg := pivot.get_child(0) as MeshInstance3D
+		if leg != null:
+			parts.append(leg)
+	for inst in parts:
+		var verts: PackedVector3Array = inst.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var xf: Transform3D = inst.global_transform
+		for v in verts:
+			best = minf(best, (xf * v).y)
+	return best
+
+
+## VI-A2 live-view scenario: PowerVR gate scope, submesh sharing, pilot
+## restriction, ground contact through the gait, first-person hiding, LOD
+## 2 drop and return, settle back to one mesh, and runtime mode switches.
+## Restores the view to the default off state.
+static func _rigid_integration_checks(view, world, people, tree, check: Callable) -> void:
+	var compat_before: bool = view.shadow_compatibility
+	# PowerVR scope: with the workaround flag forced on, the rigid
+	# technique is effective and bakes UV2 while the shader factory stays
+	# blocked and creates nothing.
+	view.options.person_walk_request = "rigid"
+	view.get("_person_walk_materials").clear()
+	view.shadow_compatibility = true
+	var mats_before: int = view.get("_person_walk_materials").size()
+	check.call(view._walk_technique() == PersonWalk.TECHNIQUE_RIGID
+		and PersonWalk.pick_technique("shader", true) == PersonWalk.TECHNIQUE_RIGID
+		and view._walk_mode_effective() == "rigid" and view.model_lod._walk_on()
+		and view.person_walk_material() == null
+		and view.get("_person_walk_materials").size() == mats_before,
+		"Rigid mode is effective on a PowerVR-workaround device while the shader stays blocked and uncreated")
+	view.sync()
+	view.sync()
+	var shirt := Color("cf825b")
+	var w1: Main.Cargo = _rigid_person(world, 0, shirt, Vector2(500, 340), Vector2(3500, 340))
+	var w2: Main.Cargo = _rigid_person(world, 0, shirt, Vector2(500, 380), Vector2(3500, 380))
+	var skirt: Main.Cargo = _rigid_person(world, 2, Color("648fc0"), Vector2(500, 420), Vector2(3500, 420))
+	var other: Main.Cargo = _rigid_person(world, 1, shirt, Vector2(500, 460), Vector2(3500, 460))
+	view.sync()
+	await tree.process_frame
+	view.sync()
+	var mid: Node3D = view.payloads.get(w1.get_instance_id())
+	if mid != null:
+		var mid2: Node3D = view.payloads.get(w2.get_instance_id())
+		var centre: Vector3 = mid.global_position
+		if mid2 != null:
+			centre = (centre + mid2.global_position) * 0.5
+		view.camera.global_position = centre + Vector3(0.0, 0.7, 1.7)
+		view.camera.look_at(centre + Vector3(0.0, 0.2, 0.0), Vector3.UP)
+		view.model_lod.update(720.0, true)
+		view.sync()
+	# The forced workaround flag proved its point; the rest of the
+	# scenario runs with the device flag as found.
+	view.shadow_compatibility = compat_before
+	var deadline := Time.get_ticks_msec() + 9000
+	var pivots_ready := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var m1: Node3D = view.payloads.get(w1.get_instance_id())
+		var m2: Node3D = view.payloads.get(w2.get_instance_id())
+		var mskirt: Node3D = view.payloads.get(skirt.get_instance_id())
+		if m1 != null and m2 != null and mskirt != null \
+				and _rigid_pivots_of(m1).size() == 2 and _rigid_pivots_of(m2).size() == 2 \
+				and _rigid_pivots_of(mskirt).size() == 2:
+			pivots_ready = true
+			break
+	check.call(pivots_ready, "Pilot figures (C and the skirt look) walk on rigid parts in the live view")
+	var helper = view._walk_helper()
+	var model1: Node3D = view.payloads.get(w1.get_instance_id())
+	var model2: Node3D = view.payloads.get(w2.get_instance_id())
+	var shared_ok := false
+	var builds_after := -1
+	if model1 != null and model2 != null and _rigid_pivots_of(model1).size() == 2 and _rigid_pivots_of(model2).size() == 2:
+		var body1: Mesh = (model1.get_child(0) as MeshInstance3D).mesh
+		var body2: Mesh = (model2.get_child(0) as MeshInstance3D).mesh
+		var leg1: Mesh = (_rigid_pivots_of(model1)[0].get_child(0) as MeshInstance3D).mesh
+		var leg2: Mesh = (_rigid_pivots_of(model2)[0].get_child(0) as MeshInstance3D).mesh
+		shared_ok = body1 == body2 and leg1 == leg2 and leg1 != body1
+		builds_after = helper.rigid_mesh_builds if helper != null else -1
+		for i in 20:
+			await tree.process_frame
+			view.sync()
+	check.call(shared_ok and helper != null and helper.rigid_mesh_builds == builds_after
+		and helper.rigid_cache_bytes() > 0,
+		"Same-variant rigid figures share submesh objects and build no new meshes between frames")
+	var model_other: Node3D = view.payloads.get(other.get_instance_id())
+	check.call(model_other != null and _rigid_pivots_of(model_other).is_empty()
+		and model_other.get_child_count() == 1
+		and (model_other.get_child(0) as MeshInstance3D).material_override == view.vertex_material(),
+		"A non-pilot look stays on its single plain mesh while rigid mode is on")
+	# Ground contact through the gait, sampled over the real submeshes
+	# and node transforms at extremes and at the passing point.
+	var extreme_max := -1.0
+	var passing_max := -1.0
+	var contact_min := 1.0
+	var extreme_n := 0
+	var passing_n := 0
+	deadline = Time.get_ticks_msec() + 7000
+	while Time.get_ticks_msec() < deadline and (extreme_n < 2 or passing_n < 2):
+		await tree.process_frame
+		view.sync()
+		var cmodel: Node3D = view.payloads.get(w1.get_instance_id())
+		var cpose = view.get("_live_payload_poses").get(w1.get_instance_id())
+		if cmodel == null or cpose == null or _rigid_pivots_of(cmodel).size() != 2:
+			continue
+		var strength_now: float = helper.strength_of(w1.get_instance_id()) if helper != null else 0.0
+		if strength_now <= 0.9:
+			continue
+		var rot: float = absf((_rigid_pivots_of(cmodel)[0] as Node3D).rotation.z)
+		var clearance: float = _rigid_min_y(cmodel) - cpose.height
+		contact_min = minf(contact_min, clearance)
+		if rot > 0.45:
+			extreme_max = maxf(extreme_max, clearance)
+			extreme_n += 1
+		elif rot < 0.05:
+			passing_max = maxf(passing_max, clearance)
+			passing_n += 1
+	check.call(extreme_n > 0 and passing_n > 0 and extreme_max <= 0.012 and passing_max <= 0.012 and contact_min >= -0.006,
+		"Rigid feet touch at extremes and passing without penetrating")
+	# First-person hiding releases the parts; clearing the subject brings
+	# them back while the figure keeps walking.
+	view.set_cab_subject(w2.get_instance_id())
+	deadline = Time.get_ticks_msec() + 4000
+	var hidden_plain := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var hmodel: Node3D = view.payloads.get(w2.get_instance_id())
+		if hmodel != null and _rigid_pivots_of(hmodel).is_empty() and hmodel.get_child_count() == 1:
+			hidden_plain = true
+			break
+	view.set_cab_subject(0)
+	deadline = Time.get_ticks_msec() + 4000
+	var back_parts := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var bmodel: Node3D = view.payloads.get(w2.get_instance_id())
+		if bmodel != null and _rigid_pivots_of(bmodel).size() == 2:
+			back_parts = true
+			break
+	check.call(hidden_plain and back_parts,
+		"First-person hiding drops the rigid parts to one mesh and clearing it restores them")
+	# LOD 2 mid-walk: one plain mesh; close again and the parts return.
+	model1 = view.payloads.get(w1.get_instance_id())
+	if model1 != null:
+		view.camera.global_position = model1.global_position + Vector3(0.0, 1.0, 40.0)
+		view.camera.look_at(model1.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	view.sync()
+	model1 = view.payloads.get(w1.get_instance_id())
+	var lod2_plain: bool = model1 != null and int(model1.get_meta("lod_level", 0)) == 2 \
+		and _rigid_pivots_of(model1).is_empty() and model1.get_child_count() == 1 \
+		and (model1.get_child(0) as MeshInstance3D).material_override == view.vertex_material() \
+		and (helper == null or helper.rendered_strength(w1.get_instance_id(), model1) == 0.0)
+	check.call(lod2_plain, "At LOD 2 a rigid walker is one plain mesh with no rendered walk strength")
+	if model1 != null:
+		view.camera.global_position = model1.global_position + Vector3(0.0, 0.6, 2.2)
+		view.camera.look_at(model1.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	deadline = Time.get_ticks_msec() + 6000
+	var lod0_parts := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var lmodel: Node3D = view.payloads.get(w1.get_instance_id())
+		if lmodel != null and _rigid_pivots_of(lmodel).size() == 2:
+			lod0_parts = true
+			break
+	check.call(lod0_parts, "Back below LOD 2 the rigid parts return while walking")
+	# Stop: the figure settles back to exactly one template mesh.
+	w1.place(world._cargo_layer, w1.position, false)
+	deadline = Time.get_ticks_msec() + 5000
+	var settled_single := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var smodel: Node3D = view.payloads.get(w1.get_instance_id())
+		if smodel == null:
+			continue
+		var shelp = view.get("_person_walk")
+		if _rigid_pivots_of(smodel).is_empty() and smodel.get_child_count() == 1 \
+				and (shelp == null or not shelp.has_state(w1.get_instance_id())):
+			var template: Dictionary = view.model_lod.mesh("person", shirt, int(smodel.get_meta("lod_level", 0)), 0)
+			settled_single = (smodel.get_child(0) as MeshInstance3D).mesh == template.mesh \
+				and (smodel.get_child(0) as MeshInstance3D).material_override == view.vertex_material()
+			break
+	check.call(settled_single, "After stopping, a rigid figure is back to its single template mesh and plain material")
+	# Runtime mode switch rigid -> shader -> off recreates the models each
+	# time and never leaves pivots or slots behind.
+	var rigid_model: Node3D = view.payloads.get(w2.get_instance_id())
+	view.options.person_walk_request = "off"
+	view.options.person_walk_request = "shader"
+	view.sync()
+	view.sync()
+	var shader_model: Node3D = view.payloads.get(w2.get_instance_id())
+	var switched_shader: bool = shader_model != null and shader_model != rigid_model \
+		and _rigid_pivots_of(shader_model).is_empty()
+	view.options.person_walk_request = "off"
+	view.sync()
+	view.sync()
+	var off_model: Node3D = view.payloads.get(w2.get_instance_id())
+	var off_helper = view.get("_person_walk")
+	check.call(switched_shader and off_model != null and off_model != shader_model
+		and _rigid_pivots_of(off_model).is_empty()
+		and (off_model.get_child(0) as MeshInstance3D).material_override == view.vertex_material()
+		and (off_helper == null or off_helper.slot_count() == 0),
+		"Runtime switches rigid to shader to off recreate plain models with no parts or slots left")
+	for item in [w1, w2, skirt, other]:
+		world._cargo.erase(item)
+		item.queue_free()
+	view.sync()
+	view.options.person_walk_request = "off"
+	view.options.person_walk_request = "off"
+	view.shadow_compatibility = compat_before
 
 
 static func shirt_color(i: int) -> Color:

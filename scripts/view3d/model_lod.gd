@@ -324,15 +324,18 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 	return templates[key]
 
 func _walk_on() -> bool:
+	# UV2 is baked while any walk technique will run (shader deform and
+	# the rigid split both read the part codes from it). The decision is
+	# the same single `pick_technique` the view uses: a rigid request (or
+	# the rigid fallback on a PowerVR device) bakes UV2 with no shader
+	# involved; only a pure off request skips it.
 	var opts = _options()
-	if opts == null or opts.get("person_walk_animation") != true:
+	if opts == null:
 		return false
-	# Same device safety gate as the view: no UV2 (and no walk material)
-	# on shadow-workaround devices until a walk-shader variant is verified
-	# there (VLACKY-5 PowerVR compiler crash).
-	if view != null and view.get("shadow_compatibility") == true and not PersonWalk.POWERVR_VARIANT_VERIFIED:
-		return false
-	return true
+	var raw = opts.get("person_walk_request")
+	var requested := String(raw) if raw != null else ""
+	var powervr: bool = view != null and view.get("shadow_compatibility") == true
+	return PersonWalk.pick_technique(requested, powervr) != PersonWalk.TECHNIQUE_NONE
 
 
 ## A C/D display mode change drops the person templates built for the previous one.
@@ -549,6 +552,11 @@ func person_cache_bytes() -> int:
 		seen[mesh] = true
 		total += mesh_bytes(mesh)
 	for shape in shapes.values(): total += shape.bytes()
+	# VI-A2: the cached rigid submeshes split from those templates count too.
+	if view != null:
+		var helper = view.get("_person_walk")
+		if helper != null and helper.has_method("rigid_cache_bytes"):
+			total += int(helper.call("rigid_cache_bytes"))
 	return total
 
 

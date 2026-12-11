@@ -45,11 +45,15 @@ const DEFAULT_GRAVEL_STYLE := 1
 const DEFAULT_ROAD_STYLE := 1
 var profile: String = PROFILE_GAMEPLAY
 var model_lod_enabled: bool = true
-## Character Art VI-A pilot (default off in every profile): people-templates
-## gain the UV2 walk attribute and the shared walk shader material, and the
-## view advances the limb swing from ground travel. Off means exactly the
-## legacy path: same material, no UV2, no extra work.
-var person_walk_animation: bool = false
+## Character walk request (VI-A/VI-A2 pilot, default off in every profile):
+## person templates gain the UV2 limb attribute while a request is on, and
+## `PersonWalk.pick_technique` maps the request plus device capability to
+## the technique that actually draws the walk: "off" (default, exactly the
+## legacy path: same material, no UV2, no extra work), "auto" (shader,
+## falling back to rigid parts where the shader is unsafe), "shader", or
+## "rigid" (rigid body/leg parts by node transforms, no shader at all).
+## The option holds only the request; simulation and DTOs never see it.
+var person_walk_request: String = "off"
 var painted_ground_auto: bool = true
 var compact_shadows_on_android: bool = true
 var force_compact_shadows: bool = false
@@ -144,7 +148,7 @@ func copy() -> RefCounted:
 	var cloned := new()
 	cloned.profile = profile
 	cloned.model_lod_enabled = model_lod_enabled
-	cloned.person_walk_animation = person_walk_animation
+	cloned.person_walk_request = person_walk_request
 	cloned.painted_ground_auto = painted_ground_auto
 	cloned.compact_shadows_on_android = compact_shadows_on_android
 	cloned.force_compact_shadows = force_compact_shadows

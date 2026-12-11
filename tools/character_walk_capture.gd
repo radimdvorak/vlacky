@@ -60,6 +60,25 @@ func _run() -> void:
 		_teardown()
 		quit(1 if _failed else 0)
 		return
+	if "--measure-rigid" in args:
+		await _measure_rigid()
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--a2-video" in args:
+		await _setup_plain()
+		await _a2_video()
+		print("CAPTURE a2-video done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--a2-overhead" in args:
+		await _setup_fixture()
+		await _a2_overhead()
+		print("CAPTURE a2-overhead done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
 	if "--v2-village" in args:
 		await _setup_fixture()
 		await _clip_village_long()
@@ -192,7 +211,7 @@ func _make_view(walk_on: bool) -> void:
 	_viewport.own_world_3d = true
 	root.add_child(_viewport)
 	_view = View.new()
-	_view.options.person_walk_animation = walk_on
+	_view.options.person_walk_request = "shader" if walk_on else "off"
 	if "--ab-matte-off" in OS.get_cmdline_user_args():
 		_view.matte_lighting = false
 	_view.model_lod_enabled = true
@@ -637,7 +656,7 @@ func _measure() -> void:
 
 
 func _measure_cache(walk_on: bool) -> void:
-	_view.options.person_walk_animation = walk_on
+	_view.options.person_walk_request = "shader" if walk_on else "off"
 	_view.model_lod.release_world_cache()
 	_view.sync()
 	_view.sync()
@@ -685,7 +704,7 @@ func _helper_writes() -> int:
 func _measure_syncs(label: String) -> void:
 	for round_no in 2:
 		for walk_on in ([false, true, true, false] if round_no == 0 else [true, false, false, true]):
-			_view.options.person_walk_animation = walk_on
+			_view.options.person_walk_request = "shader" if walk_on else "off"
 			_view.sync()
 			var writes0: int = _helper_writes()
 			var times: Array = []
@@ -703,7 +722,7 @@ func _measure_syncs(label: String) -> void:
 ## tweens actually move the figures between syncs.
 func _measure_walk_syncs(label: String, count: int) -> void:
 	for walk_on in [false, true, true, false]:
-		_view.options.person_walk_animation = walk_on
+		_view.options.person_walk_request = "shader" if walk_on else "off"
 		_view.sync()
 		var writes0: int = _helper_writes()
 		var times: Array = []
@@ -756,7 +775,7 @@ func _measure_frame() -> void:
 	await _frame_segments("stand90", 180)
 	# Inactive 3D (2D map): no sync at all, toggling the switch must not work.
 	for walk_on in [false, true, true, false]:
-		_view.options.person_walk_animation = walk_on
+		_view.options.person_walk_request = "shader" if walk_on else "off"
 		var times: Array = []
 		var last := Time.get_ticks_usec()
 		for i in 120:
@@ -772,7 +791,7 @@ func _measure_frame() -> void:
 
 func _frame_segments(label: String, count: int) -> void:
 	for walk_on in [false, true, true, false]:
-		_view.options.person_walk_animation = walk_on
+		_view.options.person_walk_request = "shader" if walk_on else "off"
 		_view.sync()
 		await _settle(3)
 		var times: Array = []
@@ -798,3 +817,134 @@ func _frame_segments(label: String, count: int) -> void:
 			int(draws[draws.size() / 2]), int(prims[prims.size() / 2]),
 			int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024,
 			_percentile(times, 0.5), _percentile(times, 0.95), _percentile(times, 0.99), times[times.size() - 1]])
+
+
+## VI-A2: select the walk mode ("static" / "shader" / "rigid") for the
+## measurement and video tools. Rigid and shader are exclusive here.
+func _set_walk_mode(mode: String) -> void:
+	_view.options.person_walk_request = "off" if mode == "static" else mode
+
+
+## `--measure-rigid`: whole-frame A/B/C/C/B/A (static / shader / rigid) in
+## the regular village from the same overhead game camera as
+## `--measure-frame`, at 8, 16 and 32 walking pilot figures in frame
+## (`model_lod_enabled = true`). Every segment restarts the identical
+## crowd (homes, routes, camera), so counts and LOD cannot drift between
+## modes; figures past the segment count are parked far north.
+func _measure_rigid() -> void:
+	await _setup_fixture()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	var focus: Vector3 = _view.point(Vector2(820, 520), 0.2)
+	_view.camera.global_position = focus + Vector3(0.0, 7.5, 5.0)
+	_view.camera.look_at(focus, Vector3.UP)
+	_view.camera.fov = 50.0
+	var people: Array = []
+	for i in 32:
+		var look := 0 if i % 2 == 0 else 2
+		var at := _rigid_home(i)
+		people.append(_person(look, Color("cf825b") if look == 0 else Color("648fc0"), at, at + Vector2(3000, 0)))
+	_view.sync()
+	_view.model_lod.update(720.0, true)
+	await _settle(4)
+	for count in [8, 16, 32]:
+		await _rigid_frame_segments("rigidwalk%d" % count, people, count, 180)
+	print("MEASURE_RIGID done")
+
+
+func _rigid_home(i: int) -> Vector2:
+	return Vector2(700 + (i % 14) * 24, 545 + (i / 14) * 26)
+
+
+## Identical crowd restart for one rigid measurement segment; figures
+## beyond `count` are parked off-camera so the animated count is exact.
+func _reset_rigid_people(people: Array, count: int) -> void:
+	for i in people.size():
+		var item: Main.Cargo = people[i]
+		var home := _rigid_home(i)
+		if i < count:
+			item.place(_world._cargo_layer, home, false)
+			item.walk_to(home + Vector2(3000, 0), 3000.0 / WALK_SPEED)
+		else:
+			item.place(_world._cargo_layer, home + Vector2(0, -3000), false)
+	_view.sync()
+	_view.model_lod.update(720.0, true)
+
+
+func _rigid_frame_segments(label: String, people: Array, count: int, frames: int) -> void:
+	for mode in ["static", "shader", "rigid", "rigid", "shader", "static"]:
+		_set_walk_mode(mode)
+		_reset_rigid_people(people, count)
+		_view.sync()
+		await _settle(3)
+		var times: Array = []
+		var draws: Array = []
+		var prims: Array = []
+		var last := Time.get_ticks_usec()
+		for i in frames:
+			await RenderingServer.frame_post_draw
+			var now := Time.get_ticks_usec()
+			if i >= 10:
+				times.append((now - last) / 1000.0)
+				draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+				prims.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
+			last = now
+			_view.sync()
+			_view.model_lod.update(720.0)
+		times.sort()
+		draws.sort()
+		prims.sort()
+		var helper = _view.get("_person_walk")
+		print("MEASURE_RIGID %s count=%d mode=%s slots=%d rigid_cache=%d rigid_bytes=%d draws_med=%d prims_med=%d video_kb=%d ms_p50=%.3f ms_p95=%.3f ms_p99=%.3f ms_max=%.3f" % [
+			label, count, mode,
+			int(helper.slot_count()) if helper != null else 0,
+			int(helper.rigid_cache_count()) if helper != null and helper.has_method("rigid_cache_count") else 0,
+			int(helper.rigid_cache_bytes()) if helper != null and helper.has_method("rigid_cache_bytes") else 0,
+			int(draws[draws.size() / 2]), int(prims[prims.size() / 2]),
+			int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024,
+			_percentile(times, 0.5), _percentile(times, 0.95), _percentile(times, 0.99), times[times.size() - 1]])
+
+
+## VI-A2 comparison clips on the plain ground line: the same C figure as
+## static / shader / rigid from the side, then the skirt look and the
+## winter coat on rigid parts (the runtime mode switches recreate the
+## models, exactly as in the game).
+func _a2_video() -> void:
+	var start := Vector2(600, 700)
+	for seg in [["a2-side-static", "static"], ["a2-side-shader", "shader"], ["a2-side-rigid", "rigid"]]:
+		_set_walk_mode(seg[1])
+		_view.sync()
+		await _settle(2)
+		await _clip_walk(seg[0], 0, Color("cf825b"), "side", 210.0, start)
+	_set_walk_mode("rigid")
+	_view.sync()
+	await _settle(2)
+	await _clip_walk("a2-side-dress", 2, Color("648fc0"), "side", 210.0, start)
+	_world._set_season("winter")
+	await _view.rebuild(_world.world_state)
+	_view.sync()
+	await _settle()
+	await _clip_walk("a2-side-winter", 0, Color("cf825b"), "side", 210.0, start)
+
+
+## VI-A2 overhead clip in the regular village: pilot figures plus a few
+## ordinary ones walking east under rigid mode, tracked from the game
+## overhead camera (see `_capture_frames`).
+func _a2_overhead() -> void:
+	_set_walk_mode("rigid")
+	_view.sync()
+	await _settle(2)
+	# Open ground east of the measurement focus (the village_long specs
+	# put the tracked figure under the tree canopy from this camera).
+	var specs := [
+		[700, 545, 1100, 545, 0], [724, 571, 1124, 571, 2], [748, 597, 1148, 597, 0],
+		[772, 545, 1172, 545, 2], [796, 571, 1196, 571, 0], [820, 597, 1220, 597, 2],
+	]
+	var people: Array = []
+	for s in specs:
+		people.append(_person(int(s[4]), Color("cf825b") if int(s[4]) % 2 == 0 else Color("648fc0"),
+			Vector2(s[0], s[1]), Vector2(s[2], s[3])))
+	_view.sync()
+	await _settle(2)
+	await _capture_frames("a2-overhead", people, people[0], "overhead", 0.15, 6.0)
+	_drop(people)

@@ -15,10 +15,10 @@ var chimney_smoke := ChimneySmoke.new()
 var chimney_tops := {}  # House instance id -> 3D point of its chimney top. Set by the scenery; cached chunks keep it, so it is not cleared on rebuild (ids are unique).
 var _smoke_chimneys: Array = []
 var _smoke_locomotives: Array = []
-## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
+## VĂˇnoÄŤnĂ­ mĂłd z poslednĂ­ho pĹ™estavÄ›nĂ­ (dekorace stanic, hĹ™iĹˇtÄ›, toÄŤny, bedĂ˝nky).
 var christmas := false
-## Roční období z posledního přestavění; spolu s `christmas` určuje oděv postaviček
-## (`person_outfits.gd`), v produkci při vypnutém pilotu jen vánoční čepici.
+## RoÄŤnĂ­ obdobĂ­ z poslednĂ­ho pĹ™estavÄ›nĂ­; spolu s `christmas` urÄŤuje odÄ›v postaviÄŤek
+## (`person_outfits.gd`), v produkci pĹ™i vypnutĂ©m pilotu jen vĂˇnoÄŤnĂ­ ÄŤepici.
 var season := "summer"
 ## Clothing state derived from (season, christmas, pilot switch). It is recomputed
 ## only when one of those inputs changes (`_refresh_person_dress`), so a steady
@@ -314,9 +314,10 @@ var _person_walk_materials: Dictionary = {}
 ## Walk-pilot helper (phase/strength per walking person), created lazily on
 ## the first animated figure so the off state allocates nothing at all.
 var _person_walk = null
-## The walk switch state the live person models were built for; a runtime
-## change recreates them (see `_sync_payloads`).
-var _walk_toggle_on := false
+## The effective walk mode the live person models were built for ("",
+## "shader" or "rigid"); a runtime change recreates them (see
+## `_sync_payloads`).
+var _walk_mode_on := ""
 ## Set once the PowerVR fallback (below) has logged its one line.
 var _walk_fallback_logged := false
 var _walk_last_msec := 0
@@ -2201,9 +2202,10 @@ func _sync_payloads() -> void:
 	# (like a style change) and clears helper state, so no frozen limbs or
 	# stray walk materials survive a toggle. The sync delta is taken once
 	# per sync here, never per figure.
-	var walk_on: bool = _walk_animation_effective()
-	if walk_on != _walk_toggle_on:
-		_walk_toggle_on = walk_on
+	var walk_mode: String = _walk_mode_effective()
+	var walk_on: bool = walk_mode != ""
+	if walk_mode != _walk_mode_on:
+		_walk_mode_on = walk_mode
 		if _person_walk != null:
 			_release_held_walk_instances()
 			_person_walk.clear()
@@ -2339,8 +2341,11 @@ func _sync_payloads() -> void:
 			# No walk update here: `_refresh_walk_slots` after the loop drives
 			# every walker/settler exactly once. This only feeds next sync's
 			# skip counter (standing figures without helper state cost one
-			# dictionary probe here and nothing anywhere else).
-			walked_this_sync += 1
+			# dictionary probe here and nothing anywhere else). In rigid
+			# mode only the pilot looks count: the rest never animate, so
+			# they must not keep the slot selection alive either.
+			if walk_mode != "rigid" or _rigid_pilot_ok(payloads.get(pose.id)):
+				walked_this_sync += 1
 		# Ground-contact correction for the animated path, following the
 		# strength the instance actually renders (0 without the walk
 		# material: LOD 2, hidden, evicted-and-released, never a holder) and
@@ -2393,7 +2398,7 @@ func _sync_payloads() -> void:
 				# compensated at strength 1, untouched at 0), so a foot
 				# touches at stride extremes and at the passing point
 				# instead of hovering through the gait. The correction can
-				# never sink the frame below the surface height — a plain
+				# never sink the frame below the surface height â€” a plain
 				# material figure (LOD 2, hidden) renders with correction
 				# 0 and stands at the full lift. The shader adds the
 				# rigid-rotation drop; the tap hop and the 2D bob are not
@@ -2688,7 +2693,7 @@ func vertex_material() -> StandardMaterial3D:
 ## The factory itself enforces the VLACKY-5 device gate: on a
 ## shadow-workaround device without a verified variant it returns null and
 ## never creates a `Shader`/`ShaderMaterial`, no matter which caller asks
-## (the animated path is additionally gated by `_walk_animation_effective`).
+## (the animated path is additionally gated by `_walk_technique`).
 ## `force` is the explicit opt-in for desktop capture/test tooling that
 ## needs the variant material on a non-device GPU; game code never passes it.
 func person_walk_material(force := false) -> ShaderMaterial:
@@ -2714,21 +2719,50 @@ func _walk_powervr_variant() -> bool:
 	return shadow_compatibility
 
 
-## The walk option after the device safety gate: on shadow-workaround
-## (PowerVR BXM) devices the animation stays off unless a walk-shader
-## variant is verified on device (`PersonWalk.POWERVR_VARIANT_VERIFIED`),
-## because the full shader deterministically crashes the PowerVR shader
-## compiler at first use (VLACKY-5, Moto G73). Figures then render exactly
-## as today (static plain material); the block is logged once.
-func _walk_animation_effective() -> bool:
-	if not options.person_walk_animation:
-		return false
-	if shadow_compatibility and not PersonWalk.POWERVR_VARIANT_VERIFIED:
-		if not _walk_fallback_logged:
-			_walk_fallback_logged = true
-			print("Character walk animation disabled on this device: PowerVR shader compiler crash (VLACKY-5), no verified walk shader variant yet.")
-		return false
-	return true
+## The technique that actually draws the walk right now: the single
+## capability decision (`PersonWalk.pick_technique`) fed with the
+## requested technique from the options and this device's PowerVR flag
+## (the same flag `vertex_material()`/`ShadowCompatibility` use). On
+## workaround devices a shader/auto request falls back to rigid parts
+## (logged once) because the full shader deterministically crashes the
+## PowerVR compiler at first use (VLACKY-5, Moto G73); rigid parts need
+## no shader and are safe there. No request -> TECHNIQUE_NONE (static).
+func _walk_technique() -> int:
+	var requested := String(options.person_walk_request)
+	var technique: int = PersonWalk.pick_technique(requested, shadow_compatibility)
+	if technique == PersonWalk.TECHNIQUE_RIGID and requested != PersonWalk.REQUEST_RIGID \
+			and shadow_compatibility and not PersonWalk.POWERVR_VARIANT_VERIFIED \
+			and not _walk_fallback_logged:
+		_walk_fallback_logged = true
+		print("Character walk shader blocked on this device: PowerVR shader compiler crash (VLACKY-5), falling back to rigid parts.")
+	return technique
+
+
+## The effective walk mode name driving figures right now: "" (off),
+## "shader" or "rigid" (see `_walk_technique`).
+func _walk_mode_effective() -> String:
+	match _walk_technique():
+		PersonWalk.TECHNIQUE_SHADER:
+			return "shader"
+		PersonWalk.TECHNIQUE_RIGID:
+			return "rigid"
+	return ""
+
+
+## Whether a person model may use the VI-A2 rigid parts: the pilot looks
+## only (`PersonWalk.rigid_pilot_ok`); models without look metadata (test
+## doubles, still characters) count as eligible.
+func _rigid_pilot_ok(model: Node3D) -> bool:
+	if model == null or not model.has_meta("character_look"):
+		return true
+	return PersonWalk.rigid_pilot_ok(
+		int(model.get_meta("character_look", 0)),
+		int(model.get_meta("character_dress", 0)))
+
+
+## GLSL `vec3(...)` literal for a rig pivot constant (shader placeholders).
+static func _glsl_vec3(v: Vector3) -> String:
+	return "vec3(%s,%s,%s)" % [v.x, v.y, v.z]
 
 
 func _make_person_walk_material(specular: float) -> ShaderMaterial:
@@ -2738,7 +2772,7 @@ func _make_person_walk_material(specular: float) -> ShaderMaterial:
 	# render mode, not just SPECULAR = 0: the two take different shading
 	# paths in Compatibility (masked A/B diff in the pilot notes).
 	var specular_mode := "" if specular > 0.0 else ", specular_disabled"
-	shader.code = PersonWalk.SHADER_CODE.replace("%SPECULAR%", "0.15" if specular > 0.0 else "0.0").replace("%SPECULAR_MODE%", specular_mode).replace("%ALPHA_LINE%", alpha_line).replace("%LEG_AMP%", str(PersonWalk.LEG_AMPLITUDE)).replace("%HIP_H%", str(PersonWalk.HIP_HEIGHT)).replace("%TOE_X%", str(PersonWalk.FOOT_TOE_LEVER)).replace("%DEFORM%", PersonWalk.DEFORM_MIX if _walk_powervr_variant() else PersonWalk.DEFORM_BRANCH)
+	shader.code = PersonWalk.SHADER_CODE.replace("%SPECULAR%", "0.15" if specular > 0.0 else "0.0").replace("%SPECULAR_MODE%", specular_mode).replace("%ALPHA_LINE%", alpha_line).replace("%LEG_AMP%", str(PersonWalk.LEG_AMPLITUDE)).replace("%ARM_AMP%", str(PersonWalk.Rig.ARM_AMPLITUDE)).replace("%HIP_H%", str(PersonWalk.HIP_HEIGHT)).replace("%HIP_PIVOT_ZPOS%", _glsl_vec3(PersonWalk.Rig.HIP_PIVOT_ZPOS)).replace("%HIP_PIVOT_ZNEG%", _glsl_vec3(PersonWalk.Rig.HIP_PIVOT_ZNEG)).replace("%SHOULDER_PIVOT_ZPOS%", _glsl_vec3(PersonWalk.Rig.SHOULDER_PIVOT_ZPOS)).replace("%SHOULDER_PIVOT_ZNEG%", _glsl_vec3(PersonWalk.Rig.SHOULDER_PIVOT_ZNEG)).replace("%TOE_X%", str(PersonWalk.FOOT_TOE_LEVER)).replace("%DEFORM%", PersonWalk.DEFORM_MIX if _walk_powervr_variant() else PersonWalk.DEFORM_BRANCH)
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
 	return mat
@@ -2764,7 +2798,7 @@ func _is_walk_hidden(id: int) -> bool:
 ## figure switched without a slot ends up plain. A switch inside
 ## `_sync_payloads` is consumed by that sync's own walk pass.
 func on_character_lod_switched(_model: Node3D) -> void:
-	if _person_walk == null or not _walk_animation_effective():
+	if _person_walk == null or _walk_mode_effective() == "":
 		return
 	_walk_refresh_needed = true
 
@@ -2775,7 +2809,7 @@ func on_character_lod_pass_finished() -> void:
 	if not _walk_refresh_needed:
 		return
 	_walk_refresh_needed = false
-	if _person_walk == null or not _walk_animation_effective():
+	if _person_walk == null or _walk_mode_effective() == "":
 		return
 	_refresh_walk_slots(0.0)
 
@@ -2811,7 +2845,11 @@ func _release_held_walk_instances() -> void:
 func _refresh_walk_slots(dt: float) -> void:
 	walk_refreshes += 1
 	var helper = _walk_helper()
-	var walk_mat := person_walk_material()
+	# Rigid mode never creates the walk shader (not even the material):
+	# the helper drives node transforms with the plain material instead.
+	var technique: int = _walk_technique()
+	var rigid := technique == PersonWalk.TECHNIQUE_RIGID
+	var walk_mat = null if rigid else person_walk_material()
 	var plain_mat := vertex_material()
 	_wc_dist.resize(0)
 	_wc_id.resize(0)
@@ -2827,6 +2865,11 @@ func _refresh_walk_slots(dt: float) -> void:
 		if mnode == null:
 			continue
 		if _is_walk_hidden(pose.id) or int(mnode.get_meta("lod_level", 0)) >= 2:
+			_wc_nc.append(pose.id)
+			continue
+		if rigid and not _rigid_pilot_ok(mnode):
+			# Non-pilot looks never take rigid parts (they stay static in
+			# this mode); a holder that lost pilot status releases at once.
 			_wc_nc.append(pose.id)
 			continue
 		if helper.is_decaying(pose.id):
@@ -2846,18 +2889,18 @@ func _refresh_walk_slots(dt: float) -> void:
 	# or settle (LOD 2, hidden in first person) release immediately (their
 	# strength keeps tracking, so the dt-0 assignment hook can hand the
 	# material straight back when they re-enter candidacy), and decaying
-	# evictees fade one step — a fade that reaches zero here frees its
+	# evictees fade one step â€” a fade that reaches zero here frees its
 	# seat for this very pass.
 	for nid in _wc_nc:
 		var wpose: State.PayloadPose = _live_payload_poses.get(nid)
 		var wmodel: Node3D = payloads.get(nid)
 		if wpose != null and wmodel != null:
-			helper.update(wpose, wmodel, dt, false, walk_mat, plain_mat, true)
+			helper.update(wpose, wmodel, dt, false, walk_mat, plain_mat, true, technique)
 	for did in _wc_dec:
 		var dpose: State.PayloadPose = _live_payload_poses.get(did)
 		var dmodel: Node3D = payloads.get(did)
 		if dpose != null and dmodel != null:
-			helper.update(dpose, dmodel, dt, false, walk_mat, plain_mat)
+			helper.update(dpose, dmodel, dt, false, walk_mat, plain_mat, false, technique)
 	# Seats: current holders among candidates keep theirs; everyone still
 	# holding (decaying evictees, phantom holders with lingering state)
 	# shrinks the seats left for winners.
@@ -2899,7 +2942,7 @@ func _refresh_walk_slots(dt: float) -> void:
 	# challenger is only marked pending (win = 2): the evicted holder
 	# fades out in the loser pass still occupying its slot, and the fill
 	# above hands the freed seat to the nearest challenger in the pass
-	# where the fade released it — never in this one.
+	# where the fade released it â€” never in this one.
 	while true:
 		var far_i := -1
 		var far_d := -1.0
@@ -2936,11 +2979,11 @@ func _refresh_walk_slots(dt: float) -> void:
 			var cmodel: Node3D = payloads.get(_wc_id[i])
 			if cpose == null or cmodel == null:
 				continue
-			helper.update(cpose, cmodel, dt, pass_win == 1, walk_mat, plain_mat)
+			helper.update(cpose, cmodel, dt, pass_win == 1, walk_mat, plain_mat, false, technique)
 	# Same-pass height: the frame was placed before this selection (and
 	# before a LOD pass that may have swapped the material under us), so
 	# reconcile the ground-contact correction with the strength each
-	# figure now actually renders — otherwise one frame draws the plain
+	# figure now actually renders â€” otherwise one frame draws the plain
 	# LOD 2 model sunken by the old correction (and vice versa on assign).
 	for wid in _wc_id:
 		_apply_walk_height_correction(wid)

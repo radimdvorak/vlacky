@@ -5,6 +5,9 @@ param(
     # Reuse an already built walk-probe APK for repeat measurements.
     [string]$Apk,
     [switch]$KeepInstalled,
+    # Walk variant baked into the probe build: 'shader' (VI-A, never on
+    # PowerVR) or 'rigid' (VI-A2 static-vs-rigid A/B, safe there).
+    [ValidateSet('shader','rigid')][string]$WalkMode = 'shader',
     [ValidateRange(60, 1200)][int]$TimeoutSeconds = 600
 )
 # Character Art VI-A walk benchmark on Android: 90 walking figures, A/B/B/A
@@ -32,7 +35,7 @@ New-Item -ItemType Directory -Path $directory | Out-Null
 Write-Output "Měření chůze a sestavení: $directory"
 if (-not $Apk) {
     $Apk = Join-Path $directory 'walk.apk'
-    & "$PSScriptRoot\android.ps1" -Release -WalkProbe -Godot $tools.Godot -Jdk $tools.Jdk -Sdk $tools.Sdk -Output $Apk *> (Join-Path $directory 'build.log')
+    & "$PSScriptRoot\android.ps1" -Release -WalkProbe -WalkMode $WalkMode -Godot $tools.Godot -Jdk $tools.Jdk -Sdk $tools.Sdk -Output $Apk *> (Join-Path $directory 'build.log')
 }
 $package = 'cz.vlacky.hra.benchmark'
 $badging = & (Join-Path $tools.BuildTools 'aapt.exe') dump badging $Apk
@@ -85,17 +88,20 @@ try {
     $allocErrors = @($log | Where-Object { $_ -match 'Too many instances|instance uniform|global_shader_parameters_instance_allocate' }).Count
     $results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
     Write-Output "Výsledky a logy: $directory (segmentů $($results.Count), chyb alokace instance uniformů: $allocErrors)"
-    $results | Format-Table label, walk_on, ms_p50, ms_p95, ms_p99, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, walkers_rendered, walkers_animated_max -AutoSize | Out-String | Write-Output
+    $results | Format-Table label, mode, walk_on, ms_p50, ms_p95, ms_p99, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, walkers_rendered, walkers_animated_max -AutoSize | Out-String | Write-Output
     # A run with instance-uniform allocation errors, or with no figure
     # animated in an enabled segment, proves nothing — fail loudly instead
     # of reporting the numbers as a successful measurement.
     if ($allocErrors -gt 0) { throw "Měření chůze hlásí $allocErrors chyb alokace instance uniformů. Logy: $directory" }
-    $deadSegments = @($results | Where-Object { $_.walk_on -eq $true -and ($_.slots_max -eq 0 -or $_.walkers_animated_max -eq 0) })
+    $deadSegments = @($results | Where-Object { $null -ne $_.PSObject.Properties['walk_on'] -and $_.walk_on -eq $true -and ($_.slots_max -eq 0 -or $_.walkers_animated_max -eq 0) })
     # On a PowerVR-workaround device without a verified walk shader variant
     # the animation is deliberately blocked (VLACKY-5 fallback): enabled
     # segments then legitimately animate nobody and must compare equal to
     # the disabled ones instead of failing as a dead run.
     $startInfo = $results | Where-Object { $_.start -eq $true } | Select-Object -First 1
+    # The variant is baked into the APK at build time: a reused -Apk built
+    # for the other variant would silently measure the wrong thing.
+    if ($WalkMode -eq 'rigid' -and ($startInfo -eq $null -or $startInfo.walk_mode -ne 'rigid')) { throw "Dodané APK neběží v rigid režimu (walk_mode=$($startInfo.walk_mode)); přebuilděte bez -Apk." }
     $walkFallback = $startInfo -ne $null -and $startInfo.walk_powervr_blocked -eq $true
     if ($walkFallback) { Write-Output "Chůze na tomto zařízení zablokována fallbackem (PowerVR, VLACKY-5): zapnuté segmenty běží staticky." }
     if ($deadSegments.Count -gt 0 -and -not $walkFallback) { throw "Zapnuté segmenty bez jediné animované postavičky: $($deadSegments.label -join ', '). Logy: $directory" }
