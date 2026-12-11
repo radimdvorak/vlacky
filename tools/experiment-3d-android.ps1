@@ -47,7 +47,10 @@ param(
     [ValidateRange(1,1000)][double]$HitchMinorThreshold = 0,
     [ValidateSet('near','cab','both')][string]$HitchViews = 'both',
     [switch]$HitchNoProbes,
-    [ValidateRange(30,900)][int]$TimeoutSeconds = 300
+    [ValidateRange(30,900)][int]$TimeoutSeconds = 300,
+    # V-C: S5 season overrides (empty keeps the winter+Christmas defaults).
+    [ValidateSet('spring','summer','autumn','winter')][string]$VcSeason = '',
+    [ValidateSet('','0','1')][string]$VcChristmas = ''
 )
 . "$PSScriptRoot\android-common.ps1"
 . "$PSScriptRoot\perf-fixes.ps1"
@@ -215,6 +218,8 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     if ($HitchViews -ne 'both') { $request.hitch_views = @($HitchViews) }
     if ($HitchNoProbes) { $request.hitch_no_probes = $true }
     if ($SteadyFromSeconds -gt 0) { $request.steady_from = $SteadyFromSeconds }
+    if ($VcSeason) { $request.vc_season = $VcSeason }
+    if ($VcChristmas -ne '') { $request.vc_christmas = $VcChristmas }
     [IO.File]::WriteAllText($local, ($request | ConvertTo-Json -Compress))
     $external = $requestPath.Substring(0, $requestPath.LastIndexOf('/'))
     Adb @('shell','mkdir','-p',$external) | Out-Null

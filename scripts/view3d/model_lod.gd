@@ -5,6 +5,7 @@ const MEDIUM := 60.0
 const HLOD := preload("res://scripts/view3d/forest_hlod.gd")
 const CharacterModels := preload("res://scripts/view3d/character_models.gd")
 const PersonLooks := preload("res://scripts/person_looks.gd")
+const PersonOutfits := preload("res://scripts/person_outfits.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const CHARACTER_NEAR := 70.0
@@ -14,12 +15,48 @@ var _fallback_options: RenderOptions = RenderOptions.gameplay()
 var bases := {}
 var atlas_material: StandardMaterial3D
 var templates := {}
-## Person shapes: geometry + colour recipe once per look x LOD x Christmas cap.
+## Person shapes: geometry + colour recipe once per look x LOD x dress.
 var shapes := {}
-## Per-cap readiness: one byte per look, bit `lod` set once that shape exists. A byte
-## per look (not one shared int) keeps working when the append-only catalogue grows
-## past 21 looks. Kept beside `shapes` so the per-frame preparation never allocates.
-var _ready_masks := [PackedByteArray(), PackedByteArray()]
+## Per-dress readiness: one PackedByteArray per dress state (a fixed array of
+## STATES.size() + 1, preallocated so the per-frame path never resizes it), one
+## byte per look with bit `lod` set once that shape exists. A byte per look (not
+## one shared int) keeps working when the append-only catalogue grows past 21
+## looks. Kept beside `shapes` so the per-frame preparation never allocates.
+var _ready_masks: Array = []
+
+
+## The dresses preparation currently serves: shapes and variants are retained
+## for the current and the previous dress only (see `_prune_seasonal_shapes`).
+var _current_dress := -1
+var _previous_dress := 0
+## Normalized dress per look for the dress of the last preparation request,
+## recomputed only when that dress changes. The warm per-frame path reads the
+## table instead of normalizing the dress for every person on every sync.
+var _dress_table: Array = []
+var _dress_table_dress := -999
+## Dresses still on screen per look (normalized), reported by the view before
+## each preparation pass. Retention keeps the current and previous dress plus
+## these: pruning a dress a live figure still wears would force a synchronous
+## shape build when that figure only changes LOD. Cleared by the view as soon
+## as the last wearer has swapped, so the cache stays bounded.
+var _displayed_by_look: Dictionary = {}
+
+
+## Records the normalized dress each look currently displays (see _displayed_by_look).
+func set_displayed_dresses(by_look: Dictionary) -> void:
+	_displayed_by_look = by_look
+
+
+func _init() -> void:
+	_ready_masks = _fresh_masks()
+
+
+## Fresh readiness masks for every valid dress state (0..6).
+func _fresh_masks() -> Array:
+	var masks: Array = []
+	for i in PersonOutfits.DRESS_SEASONAL_SUMMER + 1:
+		masks.append(PackedByteArray())
+	return masks
 ## Colour variants are lazy and bounded; an arbitrary clothes colour from an old or
 ## imported world must not grow the cache without a limit.
 const PERSON_VARIANT_LIMIT := 540
@@ -164,9 +201,12 @@ func clear() -> void:
 	_dirty_groves.clear()
 	mark_dirty()
 
-func mesh(kind: String, color: Color, lod: int, look := 0, christmas := -1) -> Dictionary:
+## `dress` < 0 reads the view's current clothing state (its season plus Christmas
+## flag through `person_outfits.gd`); 0 and 1 are the legacy plain/Christmas-cap
+## dresses, so older callers passing a cap bool as 0/1 keep working.
+func mesh(kind: String, color: Color, lod: int, look := 0, dress := -1) -> Dictionary:
 	if kind in ANIMAL_HEIGHTS: return _animal_mesh(kind, lod)
-	return _base_mesh(kind, color, lod, look, christmas)
+	return _base_mesh(kind, color, lod, look, dress)
 
 
 func _animal_mesh(kind: String, lod: int) -> Dictionary:
@@ -178,18 +218,33 @@ func _animal_mesh(kind: String, lod: int) -> Dictionary:
 	return animal_templates[key]
 
 
-func _base_mesh(kind: String, color: Color, lod: int, look: int, christmas: int) -> Dictionary:
+## The view's season for the dress derivation; views without the new field (older
+## test doubles) read as summer, where the legacy dresses ignore the season anyway.
+func _view_season() -> String:
+	if view == null:
+		return "summer"
+	var value = view.get("season")
+	return String(value) if value != null else "summer"
+
+
+func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> Dictionary:
 	if kind == "snowman": color = Color.WHITE  # One fixed coat, independent of the person's colour.
-	# A person wears the Christmas cap while the view shows Christmas: its own template per look.
-	# `_head` passes the cap state stored on the node so a model never changes its
-	# appearance while the sliced Christmas preparation is still running.
-	var cap: bool = kind == "person" and (view.christmas if christmas < 0 else christmas != 0)
+	# A person dresses for the view's season and Christmas state: its own template
+	# per look. `_head` passes the dress stored on the node so a model never changes
+	# its appearance while the sliced shape preparation is still running. The dress
+	# is normalized here, at the cache entrance: out-of-range states and seasonal
+	# states of looks without an outfit share the legacy plain/Christmas keys.
 	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
+	var person_dress: int = 0
+	if kind == "person":
+		var raw_dress: int = dress if dress >= 0 else PersonOutfits.dress_for(_view_season(), view.christmas if view != null else false)
+		person_dress = PersonOutfits.normalize_dress(person_look, raw_dress)
+	var cap: bool = kind == "person" and PersonOutfits.is_christmas_dress(person_dress)
 	var silhouette_key: float = _options().silhouette if kind == "tree" and lod > 0 else 0.0
 	# Saved JSON numbers are floats: quantise a person's colour key so tiny noise
 	# cannot create a duplicate variant; the rendered variant keeps the given colour.
 	var key_color := _person_key_colour(color) if kind == "person" else color
-	var key := [kind, key_color, lod, cap, silhouette_key]
+	var key := [kind, key_color, lod, person_dress if kind == "person" else 0, silhouette_key]
 	if kind == "person":
 		# A C/D display mode change drops the templates of the previous mode.
 		_sync_variant()
@@ -198,15 +253,15 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, christmas: int)
 	if kind in ["person", "snowman"]:
 		if kind == "person":
 			if not templates.has(key):
-				var shape_key := [person_look, lod, cap]
+				var shape_key := [person_look, lod, person_dress]
 				var shape = shapes.get(shape_key)
 				if shape == null:
 					var shape_started := Time.get_ticks_usec()
-					shape = CharacterModels.new().person_shape(view, lod, cap, person_look)
+					shape = CharacterModels.new().person_shape(view, lod, person_dress, person_look)
 					shape_ms += (Time.get_ticks_usec() - shape_started) / 1000.0
 					shapes[shape_key] = shape
 					shapes_built += 1
-				_mark_shape(person_look, lod, cap)
+				_mark_shape(person_look, lod, person_dress)
 				var variant_started := Time.get_ticks_usec()
 				var built: ArrayMesh = shape.variant(color)
 				var entry := {"mesh": built, "material": view.vertex_material()}
@@ -219,7 +274,7 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, christmas: int)
 			_touch_variant(key)
 			return cached
 		if not templates.has(key):
-			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, cap, person_look)
+			var model: Node3D = CharacterModels.new().build(view, kind, color, lod, 1 if cap else 0, person_look)
 			view.pack_meshes(model)
 			var part: MeshInstance3D = model.get_child(0)
 			templates[key] = {"mesh": part.mesh, "material": part.material_override}
@@ -294,11 +349,15 @@ func _touch_variant(key: Array) -> void:
 
 
 ## Drops the person shapes and colour variants, for a genuinely different world.
-## Shapes are cheap to rebuild and never outnumber 18 looks x 3 LODs x 2 caps.
+## Shapes are cheap to rebuild and never outnumber 18 looks x 3 LODs x 2 legacy
+## dresses in production (the seasonal pilot dresses exist only while it is on).
 func release_world_cache() -> void:
 	world_cache_releases += 1
 	shapes.clear()
-	_ready_masks = [PackedByteArray(), PackedByteArray()]
+	_current_dress = -1
+	_previous_dress = 0
+	_displayed_by_look = {}
+	_ready_masks = _fresh_masks()
 	shapes_built = 0
 	variants_built = 0
 	shape_ms = 0.0
@@ -313,69 +372,136 @@ func release_world_cache() -> void:
 ## the next preparation pass only marks them again.
 func _drop_person_templates() -> void:
 	_built_variant_serial = PersonLookAssign.variant_serial
-	_ready_masks = [PackedByteArray(), PackedByteArray()]
+	_ready_masks = _fresh_masks()
 	_variant_clock = 0
 	_variant_uses.clear()
 	for key in templates.keys():
 		if key is Array and key.size() > 0 and key[0] == "person": templates.erase(key)
 
 
-func _mark_shape(look: int, lod: int, christmas: bool) -> void:
-	var index := 1 if christmas else 0
-	var ready: PackedByteArray = _ready_masks[index]
+## Marks a shape ready. The dress index comes from the normalized cache entrance
+## (`_base_mesh`, `prepare_person_shapes`), so the fixed mask array is indexed
+## directly; a legacy bool passed by older callers converts to dress 0/1, which
+## is exactly its old index.
+func _mark_shape(look: int, lod: int, dress: int) -> void:
+	if dress < 0 or dress >= _ready_masks.size():
+		return
+	var ready: PackedByteArray = _ready_masks[dress]
 	if ready.size() <= look: ready.resize(maxi(look + 1, PersonLooks.count()))
 	ready[look] = ready[look] | (1 << lod)
 	# A packed array is a value: store the updated bytes back (rare, only per new shape).
-	_ready_masks[index] = ready
+	_ready_masks[dress] = ready
 
 
-func _shape_ready(look: int, christmas: bool) -> bool:
-	var ready: PackedByteArray = _ready_masks[1 if christmas else 0]
-	return look >= 0 and look < ready.size() and ready[look] == 7
+func _shape_ready(look: int, dress: int) -> bool:
+	if look < 0 or dress < 0 or dress >= _ready_masks.size():
+		return false
+	var ready: PackedByteArray = _ready_masks[dress]
+	return look < ready.size() and ready[look] == 7
 
 
 func person_shape_count() -> int:
 	return shapes.size()
 
 
-## Builds the missing cap/plain shapes for the people in `poses`, at most `budget_us`
-## of work per call. The view keeps the previous meshes until all three LODs of a
-## look are ready, so Christmas switching is spread over frames instead of one freeze.
-## The readiness bitmask keeps the warmed path allocation-free.
-func prepare_person_shapes(poses: Array, christmas: bool, budget_us := 2500) -> void:
+## Builds the missing shapes of one dress state for the people in `poses`, at most
+## `budget_us` of work per call. The view keeps the previous meshes until all three
+## LODs of a look are ready, so a dress switch is spread over frames instead of one
+## freeze. The readiness bitmask keeps the warmed path allocation-free.
+## Drops the shapes and colour variants of dresses older than the previous one:
+## the cache holds the current dress plus its predecessor (an instant toggle
+## back) plus any dress a live figure still displays (reported through
+## set_displayed_dresses), never the whole 18 x 6 x 3 matrix. Runs only when
+## the requested dress actually changes, never per frame.
+func _prune_seasonal_shapes() -> void:
+	for key in shapes.keys():
+		var shape_dress: int = key[2]
+		var shape_look: int = key[0]
+		if shape_dress != PersonOutfits.normalize_dress(shape_look, _current_dress) and shape_dress != PersonOutfits.normalize_dress(shape_look, _previous_dress) and shape_dress != int(_displayed_by_look.get(shape_look, -1)):
+			shapes.erase(key)
+			# The readiness bit must go with the shape: a retained bit would
+			# skip the sliced preparation on return and force a synchronous
+			# build in character(). A figure still showing the pruned dress
+			# keeps its mesh alive through its own reference; only the cache
+			# entry (and its readiness) is dropped here.
+			if shape_dress >= 0 and shape_dress < _ready_masks.size():
+				var ready: PackedByteArray = _ready_masks[shape_dress]
+				if shape_look < ready.size():
+					ready[shape_look] = ready[shape_look] & ~(1 << int(key[1]))
+	var dropped: Array = []
+	for key in templates.keys():
+		if key is Array and key.size() == 6 and key[0] == "person":
+			var variant_look: int = key[5]
+			if key[3] != PersonOutfits.normalize_dress(variant_look, _current_dress) and key[3] != PersonOutfits.normalize_dress(variant_look, _previous_dress) and key[3] != int(_displayed_by_look.get(variant_look, -1)):
+				dropped.append(key)
+	for key in dropped:
+		templates.erase(key)
+		_variant_uses.erase(key)
+
+
+## Recomputes the normalized dress of every look for one requested dress.
+## Runs only when the requested dress changes, never per frame.
+func _refresh_dress_table(dress: int) -> void:
+	_dress_table.resize(PersonLooks.count())
+	for look in PersonLooks.count():
+		_dress_table[look] = PersonOutfits.normalize_dress(look, dress)
+	_dress_table_dress = dress
+
+
+## The normalized dress of one look: the precomputed table when it matches the
+## requested dress (the warm path), a direct normalization otherwise.
+func _state_dress_for(look: int, dress: int) -> int:
+	if dress == _dress_table_dress and look >= 0 and look < _dress_table.size():
+		return int(_dress_table[look])
+	return PersonOutfits.normalize_dress(look, dress)
+
+
+func prepare_person_shapes(poses: Array, dress: int, budget_us := 2500) -> void:
 	_sync_variant()
+	if dress != _current_dress:
+		_previous_dress = _current_dress if _current_dress >= 0 else 0
+		_current_dress = dress
+		_prune_seasonal_shapes()
+		_refresh_dress_table(dress)
+	elif _dress_table_dress != dress:
+		_refresh_dress_table(dress)
 	var started := Time.get_ticks_usec()
 	for pose in poses:
 		if pose.kind != "person": continue
 		var look: int = PersonLooks.normalize(pose.look)
-		if _shape_ready(look, christmas): continue
+		# Normalized per look from the precomputed table: looks without a
+		# seasonal outfit share the legacy plain/Christmas shapes instead of
+		# building seasonal duplicates.
+		var state_dress: int = int(_dress_table[look])
+		if _shape_ready(look, state_dress): continue
 		for lod in 3:
-			var ready: PackedByteArray = _ready_masks[1 if christmas else 0]
+			var ready: PackedByteArray = _ready_masks[state_dress]
 			if look < ready.size() and ready[look] & (1 << lod) != 0: continue
-			var key := [look, lod, christmas]
+			var key := [look, lod, state_dress]
 			var shape = shapes.get(key)
 			if shape == null:
 				var shape_started := Time.get_ticks_usec()
-				shape = CharacterModels.new().person_shape(view, lod, christmas, look)
+				shape = CharacterModels.new().person_shape(view, lod, state_dress, look)
 				shape_ms += (Time.get_ticks_usec() - shape_started) / 1000.0
 				shapes[key] = shape
 				shapes_built += 1
-			_mark_shape(look, lod, christmas)
+			_mark_shape(look, lod, state_dress)
 			if Time.get_ticks_usec() - started >= budget_us: return
 
 
-func person_shapes_ready(look: int, christmas: bool) -> bool:
+func person_shapes_ready(look: int, dress: int) -> bool:
 	_sync_variant()
-	return _shape_ready(PersonLooks.normalize(look), christmas)
+	var normalized_look: int = PersonLooks.normalize(look)
+	return _shape_ready(normalized_look, _state_dress_for(normalized_look, dress))
 
 
-## How many looks still need a shape for this cap state; the benchmark waits for zero.
-func pending_person_shapes(poses: Array, christmas: bool) -> int:
+## How many looks still need a shape for this dress state; the benchmark waits for zero.
+func pending_person_shapes(poses: Array, dress: int) -> int:
 	var pending := {}
 	for pose in poses:
 		if pose.kind != "person": continue
 		var look: int = PersonLooks.normalize(pose.look)
-		if not person_shapes_ready(look, christmas): pending[look] = true
+		if not person_shapes_ready(look, dress): pending[look] = true
 	return pending.size()
 
 
@@ -412,7 +538,7 @@ static func mesh_bytes(mesh: Mesh) -> int:
 func character(kind: String, color: Color, look := 0) -> Node3D:
 	# Every level of the combination is built up front, so switching LOD only swaps meshes.
 	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
-	var cap: bool = kind == "person" and view.christmas
+	var person_dress: int = PersonOutfits.normalize_dress(person_look, PersonOutfits.dress_for(_view_season(), view.christmas if view != null else false)) if kind == "person" else 0
 	var model := Character.new()
 	if kind in ANIMAL_HEIGHTS:
 		model.nominal_height = ANIMAL_HEIGHTS[kind]
@@ -420,14 +546,15 @@ func character(kind: String, color: Color, look := 0) -> Node3D:
 	else:
 		# Preserve the measured nominal heights for the original figures.
 		model.nominal_height = 0.56 if kind == "person" else 0.64
-		for lod in 3: _base_mesh(kind, color, lod, person_look, int(cap))
+		for lod in 3: _base_mesh(kind, color, lod, person_look, person_dress)
 	view.payload_root.add_child(model)
 	var part := MeshInstance3D.new()
 	model.add_child(part)
 	model.set_meta("character_kind", kind)
 	model.set_meta("character_color", color)
 	model.set_meta("character_look", person_look)
-	model.set_meta("character_christmas", cap)
+	model.set_meta("character_dress", person_dress)
+	model.set_meta("character_christmas", PersonOutfits.is_christmas_dress(person_dress))
 	set_character_lod(model, 2)
 	return model
 
@@ -444,7 +571,7 @@ func set_character_lod(model: Node3D, lod: int) -> void:
 		part.material_override = template.material
 		return
 	_set_mesh(part, model.get_meta("character_kind"), model.get_meta("character_color"), level,
-		model.get_meta("character_look"), int(model.get_meta("character_christmas")))
+		model.get_meta("character_look"), int(model.get_meta("character_dress", 1 if model.get_meta("character_christmas", false) else 0)))
 
 
 ## A fixed LOD 0 character using the same template as the camera-driven LODs.
@@ -713,8 +840,8 @@ func _glass_material() -> StandardMaterial3D:
 		_glass["material"] = material
 	return _glass.material
 
-func _set_mesh(part: MeshInstance3D, kind: String, color: Color, lod: int, look := 0, christmas := -1) -> void:
-	var template := _base_mesh(kind, color, lod, look, christmas)
+func _set_mesh(part: MeshInstance3D, kind: String, color: Color, lod: int, look := 0, dress := -1) -> void:
+	var template := _base_mesh(kind, color, lod, look, dress)
 	part.mesh = template.mesh
 	part.material_override = template.material
 

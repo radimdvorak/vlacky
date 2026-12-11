@@ -52,6 +52,10 @@ var measure_seconds := 8.0
 ## at or after this many seconds. Off by default, so the method revision and the
 ## normal output stay comparable.
 var steady_from := 0.0
+## V-C season overrides from the benchmark request (`vc_season`, `vc_christmas`
+## as "0"/"1"); empty keeps the S5 defaults (winter with Christmas).
+var vc_season_override := ""
+var vc_christmas_override := ""
 var _pre_draw_usec := 0
 ## Longest frame of the last spawn, when the 3D world and its people are built;
 ## the case report pairs it with the preparation time so a cold-cache hitch is not hidden.
@@ -752,8 +756,8 @@ func _run_inner() -> Dictionary:
 			var christmas_override := OS.get_environment("BENCH_SCENARIO_CHRISTMAS")
 			var all_seasons_override := OS.get_environment("BENCH_SCENARIO_ALL_SEASONS")
 			for entry in cases:
-				entry[4]["season"] = season_override if not season_override.is_empty() else "winter"
-				entry[4]["christmas"] = (christmas_override == "1") if not christmas_override.is_empty() else true
+				entry[4]["season"] = season_override if not season_override.is_empty() else (vc_season_override if not vc_season_override.is_empty() else "winter")
+				entry[4]["christmas"] = (christmas_override == "1") if not christmas_override.is_empty() else ((vc_christmas_override == "1") if not vc_christmas_override.is_empty() else true)
 				entry[4]["month"] = 12
 				if not all_seasons_override.is_empty():
 					entry[4]["all_seasons"] = all_seasons_override == "1"

@@ -8,6 +8,7 @@ const BridgeProfile := preload("res://scripts/bridge_profile.gd")
 const RoadSurface := preload("res://scripts/view3d/road_surface.gd")
 const ForestRoad := preload("res://scripts/forest_road.gd")
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
+const PersonOutfits := preload("res://scripts/person_outfits.gd")
 const ChimneySmoke := preload("res://scripts/view3d/chimney_smoke.gd")
 const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 var chimney_smoke := ChimneySmoke.new()
@@ -16,6 +17,25 @@ var _smoke_chimneys: Array = []
 var _smoke_locomotives: Array = []
 ## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
 var christmas := false
+## Roční období z posledního přestavění; spolu s `christmas` určuje oděv postaviček
+## (`person_outfits.gd`), v produkci při vypnutém pilotu jen vánoční čepici.
+var season := "summer"
+## Clothing state derived from (season, christmas, pilot switch). It is recomputed
+## only when one of those inputs changes (`_refresh_person_dress`), so a steady
+## scene pays just three field compares per sync, exactly like the old cap flag.
+var person_dress := 0
+var _dress_season := ""
+var _dress_christmas := false
+var _dress_enabled := false
+var _dress_snapshot_valid := false
+## Normalized dress per look still on screen (figures whose swap is pending),
+## last reported to the shape cache so retention keeps their complete set.
+var _displayed_dresses: Dictionary = {}
+## The dress every person payload has caught up with. While the current dress
+## equals it (and nothing is reported displayed), syncs skip the lagging scan
+## entirely: no iteration over payloads and no allocation in steady state.
+## Invalidated together with `_dress_snapshot_valid` on rebuild.
+var _dress_settled := -999
 var infrastructure := Infrastructure.new()
 const Actors := preload("res://scripts/view3d/actors.gd")
 var actors := Actors.new()
@@ -200,6 +220,7 @@ class PayloadLook extends RefCounted:
 	var wish := ""
 	var lod := false
 	var christmas := false
+	var dress := 0
 	var animal := false
 	var ground_lift := 0.04
 	var car_scale := CAR_PASSENGER_SCALE
@@ -504,6 +525,10 @@ func rebuild(state: State, cold := false) -> void:
 	var geometry := source.read_geometry()
 	var crossings := source.read_crossings()
 	christmas = geometry.christmas
+	season = geometry.season
+	_dress_snapshot_valid = false
+	_dress_settled = -999
+	_refresh_person_dress()
 	_built_signature = signature(geometry, crossings, options)
 	forest_index = ForestRoad.Index.new(geometry.road_forest)
 	await _phase("read")
@@ -683,6 +708,12 @@ func rebuild(state: State, cold := false) -> void:
 		await _phase("lod_templates")
 		for pose in source.read_payloads():
 			if pose.kind not in ["person", "snowman"] and pose.kind not in ANIMAL_KINDS: continue
+			# A person with a live node keeps showing it until the sliced
+			# preparation of the (possibly new) dress finishes in
+			# _sync_payloads. Prewarming its templates here would build every
+			# LOD synchronously inside this rebuild and bypass that slicing.
+			# Without a live node (cold start, new figure) prewarm as before.
+			if pose.kind == "person" and payloads.has(pose.id): continue
 			for lod in 3:
 				model_lod.mesh(pose.kind, pose.color, lod, pose.look if pose.kind == "person" else 0)
 				await yield_if_due()
@@ -2083,23 +2114,66 @@ class WishDots extends Node2D:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## The cached clothing state: recomputed only when the season, the Christmas
+## flag or the pilot switch changed since the last derivation.
+func _refresh_person_dress() -> int:
+	if _dress_snapshot_valid and _dress_season == season and _dress_christmas == christmas and _dress_enabled == PersonOutfits.enabled:
+		return person_dress
+	_dress_season = season
+	_dress_christmas = christmas
+	_dress_enabled = PersonOutfits.enabled
+	_dress_snapshot_valid = true
+	person_dress = PersonOutfits.dress_for(season, christmas)
+	return person_dress
+
+
 func _sync_payloads() -> void:
 	var live: Dictionary = _live_payload_ids
 	live.clear()
 	_live_payload_poses.clear()
 	var poses: Array[State.PayloadPose] = source.read_payloads()
-	# Missing Christmas/plain shapes are built in small slices; a person keeps the
+	# The clothing state of every person now (cached derivation: recomputed only
+	# when season, Christmas or the pilot switch changed since the last sync).
+	var current_dress: int = _refresh_person_dress()
+	if model_lod_enabled and (current_dress != _dress_settled or not _displayed_dresses.is_empty()):
+		# Figures still wearing a different dress keep their complete shape set
+		# in the cache (see ModelLOD.set_displayed_dresses); report only on
+		# change. This scan runs only while a dress change is settling: once
+		# nobody lags, _dress_settled catches up and steady syncs skip it
+		# entirely (new figures are always created in the current dress).
+		var displayed: Dictionary = {}
+		for payload_look in _payload_looks.values():
+			if payload_look.kind == "person" and payload_look.dress != current_dress:
+				displayed[payload_look.look] = PersonOutfits.normalize_dress(payload_look.look, payload_look.dress)
+		if displayed != _displayed_dresses:
+			_displayed_dresses = displayed
+			model_lod.set_displayed_dresses(displayed)
+		if displayed.is_empty():
+			_dress_settled = current_dress
+	# Missing shapes of this dress are built in small slices; a person keeps the
 	# previous mesh until all three LODs of its look are ready.
-	if model_lod_enabled: model_lod.prepare_person_shapes(poses, christmas)
+	if model_lod_enabled: model_lod.prepare_person_shapes(poses, current_dress)
+	# Swapping a figure builds its colour variants for all three LODs, so dress
+	# swaps share the preparation budget instead of landing in a single frame.
+	var swap_started := Time.get_ticks_usec()
 	for pose in poses:
 		live[pose.id] = true
 		_live_payload_poses[pose.id] = pose
 		var look: PayloadLook = _payload_looks.get(pose.id)
 		var lod_on := model_lod_enabled
 		var shape_ready := true
-		if lod_on and pose.kind == "person" and payloads.has(pose.id) and look != null and look.christmas != christmas:
-			shape_ready = model_lod.person_shapes_ready(pose.look, christmas)
-		if shape_ready and (look == null or look.kind != pose.kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or look.christmas != christmas):
+		if lod_on and pose.kind == "person" and payloads.has(pose.id) and look != null and look.dress != current_dress:
+			shape_ready = model_lod.person_shapes_ready(pose.look, current_dress)
+		# One appearance state per payload: people compare only their dress (which
+		# already carries the Christmas cap), everything else the Christmas flag.
+		var appearance_changed := look == null
+		if look != null:
+			appearance_changed = look.dress != current_dress if pose.kind == "person" else look.christmas != christmas
+		# Once this sync has spent its swap budget, further dress swaps wait for
+		# the next one; the figure keeps showing its current dress meanwhile.
+		if shape_ready and appearance_changed and pose.kind == "person" and look != null and look.dress != current_dress and Time.get_ticks_usec() - swap_started > 2500:
+			shape_ready = false
+		if shape_ready and (look == null or look.kind != pose.kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or appearance_changed):
 			# The style string and its colour text are built only when the look
 			# changes; static cargo and figures skip them on every other frame.
 			var animal: bool = pose.kind in ANIMAL_KINDS
@@ -2107,7 +2181,7 @@ func _sync_payloads() -> void:
 			var style := pose.kind + pose.color.to_html()
 			if pose.kind == "person" and pose.look != 0: style += ":look%d" % pose.look
 			if lod_character: style += ":lod" if lod_on else ":legacy"
-			if christmas and pose.kind == "person": style += ":xmas"
+			if pose.kind == "person" and current_dress != 0: style += ":dress%d" % current_dress
 			if not pose.produce.is_empty(): style += ":" + pose.produce
 			if not pose.wish.is_empty(): style += ":wish" + pose.wish
 			if christmas and pose.kind == "crate": style += ":xmas"
@@ -2152,6 +2226,7 @@ func _sync_payloads() -> void:
 			look.wish = pose.wish
 			look.lod = lod_on
 			look.christmas = christmas
+			look.dress = current_dress if pose.kind == "person" else 0
 			look.animal = animal
 			look.ground_lift = 0.0 if animal else 0.04
 			look.car_scale = CAR_WOODEN_RABBIT_SCALE if animal and pose.kind == "rabbit" else (CAR_WOODEN_ANIMAL_SCALE if animal else CAR_PASSENGER_SCALE)

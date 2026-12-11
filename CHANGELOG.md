@@ -4,6 +4,9 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+Postavičky se oblékají podle ročního období.
+
+- Ve 3D i na mapě 2D mají postavičky podle období bundy, svetry, vesty, kabáty, šály, pletené čepice a rukavice; v zimě se sukní nosí teplejší punčocháče a o Vánocích vánoční čepici. Barva oblečení, účesy a další poznávací znaky zůstávají stejné.
 - Vlak už na krátké větvi u výhybky nezajede za konec koleje a svět jde uložit. Souprava rozkročená přes výhybku dál projíždí celá na delší vybranou větev.
 
 ## [0.34.0] – 2026-12-10

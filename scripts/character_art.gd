@@ -2,11 +2,12 @@ extends RefCounted
 ## Shared portraits for passengers in the world and in the character picker.
 
 const Looks := preload("res://scripts/person_looks.gd")
+const Outfits := preload("res://scripts/person_outfits.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const KINDS := ["", "person", "cat", "dog", "turtle", "deer", "rabbit", "snowman"]
 ## Benchmark A/B only (`perf_fixes` without O2): draw catalogue looks without the cache.
 static var cached_looks := true
-## Triangles of a catalogue portrait (shadow included) per [look, christmas, tint], recorded
+## Triangles of a catalogue portrait (shadow included) per [look, dress, tint], recorded
 ## once without a transform. Saved worlds may carry any clothes colour, so the cache is
 ## bounded; past the limit it starts again (a re-recorded look has the same triangles).
 static var _look_triangles := {}
@@ -15,27 +16,35 @@ const LOOK_CACHE_LIMIT := 128
 
 ## `christmas` puts a red cap with a white pom-pom on a person (animals stay as they are).
 ## `look` is the Character Art III catalogue index; look 0 is the original C portrait.
-static func draw_character(canvas, kind: String, tint: Color, christmas := false, look := 0) -> void:
+## `dress` is the Character Art V clothing state (`person_outfits.gd`); -1 derives
+## it from `christmas` alone (the legacy dresses 0/1), which keeps every existing
+## caller pixel-identical while the pilot switch is off.
+static func draw_character(canvas, kind: String, tint: Color, christmas := false, look := 0, dress := -1) -> void:
 	look = Looks.normalize(look)
+	if dress < 0:
+		dress = 1 if christmas else 0
+	# Looks without a seasonal outfit share the legacy cache entries (like 3D).
+	dress = Outfits.normalize_dress(look, dress)
+	var christmas_on := Outfits.is_christmas_dress(dress)
 	if kind == "person" and look > 0 and cached_looks and canvas is BatchCanvas:
 		# A catalogue look costs 3-4x look 0 to tessellate; a walking figure redraws it
 		# on every bob step, so replay its recorded triangles under the figure's transform.
 		# Saved JSON colours are floats: the 8-bit key (like ModelLOD) keeps rounding noise
 		# from filling the cache; the entry draws the colour it was first recorded with.
-		var key := [look, christmas, Color8(clampi(tint.r8, 0, 255), clampi(tint.g8, 0, 255), clampi(tint.b8, 0, 255), clampi(tint.a8, 0, 255))]
+		var key := [look, dress, Color8(clampi(tint.r8, 0, 255), clampi(tint.g8, 0, 255), clampi(tint.b8, 0, 255), clampi(tint.a8, 0, 255))]
 		var triangles = _look_triangles.get(key)
 		if triangles == null:
 			if _look_triangles.size() >= LOOK_CACHE_LIMIT: _look_triangles.clear()
 			var recorder := BatchCanvas.new(canvas.target)
 			recorder.draw_circle(Vector2(2, 8), 14, Color(0, 0, 0, 0.14))
-			_person_look(recorder, tint, christmas, look)
+			_person_look(recorder, tint, christmas, look, dress)
 			triangles = recorder.recorded()
 			_look_triangles[key] = triangles
 		canvas.append_recorded(triangles)
 		return
 	canvas.draw_circle(Vector2(2, 8), 14, Color(0, 0, 0, 0.14))
 	if kind == "person" and look > 0:
-		_person_look(canvas, tint, christmas, look)
+		_person_look(canvas, tint, christmas, look, dress)
 		return
 	match kind:
 		"rabbit":
@@ -50,12 +59,16 @@ static func draw_character(canvas, kind: String, tint: Color, christmas := false
 			_eyes(canvas, -6, 4)
 			canvas.draw_circle(Vector2(0, -1), 2, Color("bf8e88"))
 		"person":
+			var outfit0: Dictionary = Outfits.outfit(0, Outfits.dress_state(dress)) if dress >= 2 else {}
 			_box(canvas, Rect2(-12, -1, 24, 21), tint, 9)
+			_seasonal_2d_torso(canvas, tint, outfit0, 0)
 			canvas.draw_circle(Vector2(0, -9), 11, Color("f2ca99"))
 			canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, Color("80573c"), 5, true)
 			_eyes(canvas, -9, 4)
 			canvas.draw_arc(Vector2(0, -7), 3, 0, PI, 10, Color("a16c54"), 1.2, true)
-			if christmas: _santa_cap(canvas)
+			_seasonal_2d_scarf(canvas, outfit0)
+			if String(outfit0.get("headwear", "keep")) == "knit": _knit_2d(canvas, outfit0)
+			if christmas_on: _santa_cap(canvas)
 		"cat":
 			var coat := Color("c89462")
 			canvas.draw_arc(Vector2(11, 7), 9, -PI * 0.7, PI * 0.65, 20, coat, 5, true)
@@ -134,7 +147,15 @@ static func draw_character(canvas, kind: String, tint: Color, christmas := false
 ## style, face detail and headwear as the 3D model, as a hint for the world portrait rather
 ## than a new design. The clothes colour stays on the chest; the smile deepens on darker
 ## skin so the friendly face reads on every tone.
-static func _person_look(canvas, tint: Color, christmas: bool, look: int) -> void:
+static func _person_look(canvas, tint: Color, christmas: bool, look: int, dress := -1) -> void:
+	if dress < 0:
+		dress = 1 if christmas else 0
+	var christmas_on := Outfits.is_christmas_dress(dress)
+	var outfit: Dictionary = Outfits.outfit(look, Outfits.dress_state(dress)) if dress >= 2 else {}
+	var knit_on := String(outfit.get("headwear", "keep")) == "knit"
+	# The seasonal Christmas dress (5) replaces the headwear fully; the legacy
+	# dress 1 keeps its historic pixels (fingerprints) even where they show.
+	var santa_on := christmas_on and dress >= 2
 	var profile := Looks.look(look)
 	var skin := Looks.skin(profile.skin)
 	var hair := Looks.hair(profile.hair_color)
@@ -197,6 +218,7 @@ static func _person_look(canvas, tint: Color, christmas: bool, look: int) -> voi
 			_box(canvas, Rect2(-1, 0, 2, 12), cream, 0)
 			_box(canvas, Rect2(-12, 12, 24, 2.2), Color("5b3f2c"), 0)
 			for y in [3.0, 7.0]: canvas.draw_circle(Vector2(0, y), 0.9, gold)
+	_seasonal_2d_torso(canvas, tint, outfit, clothes)
 	canvas.draw_circle(Vector2(0, -9), 11, skin)
 	match int(profile.hair):
 		1:
@@ -204,7 +226,10 @@ static func _person_look(canvas, tint: Color, christmas: bool, look: int) -> voi
 			canvas.draw_line(Vector2(-5, -18), Vector2(3, -16), hair, 4, true)
 		2:
 			canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
-			for x in [-7, 0, 7]: canvas.draw_colored_polygon(PackedVector2Array([Vector2(x - 3, -18), Vector2(x, -24), Vector2(x + 3, -18)]), hair)
+			# Under a knitted cap the messy tufts stay in, like the 3D hair extras;
+			# under the seasonal Santa cap they would poke out of the dome sides.
+			if not knit_on and not santa_on:
+				for x in [-7, 0, 7]: canvas.draw_colored_polygon(PackedVector2Array([Vector2(x - 3, -18), Vector2(x, -24), Vector2(x + 3, -18)]), hair)
 		3:
 			canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
 			for x in [-10.5, 10.5]: _box(canvas, Rect2(x - 2.5, -12, 5, 13), hair, 2)
@@ -214,8 +239,8 @@ static func _person_look(canvas, tint: Color, christmas: bool, look: int) -> voi
 				_ellipse(canvas, Vector2(14 * side, -6), Vector2(4, 6.5), hair)
 				canvas.draw_circle(Vector2(10.5 * side, -11), 2.1, accent)
 		5:
-			# The bun sits on the crown; under the Christmas cap it drops to the nape.
-			if not christmas:
+			# The bun sits on the crown; under a winter or Christmas cap it drops to the nape.
+			if not christmas_on and not knit_on:
 				canvas.draw_circle(Vector2(-4, -20.5), 5.5, hair.darkened(0.04))
 				canvas.draw_arc(Vector2(-4, -20.5), 5.5, 0.3, 1.2, 6, accent, 1.6, true)
 			else:
@@ -227,9 +252,10 @@ static func _person_look(canvas, tint: Color, christmas: bool, look: int) -> voi
 			canvas.draw_arc(Vector2(-3, -15), 4, PI * 1.1, PI * 1.6, 6, skin.lightened(0.25), 1.4, true)
 		_:
 			canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
-	if Looks.has(look, "scarf"):
+	if Looks.has(look, "scarf") and not bool(outfit.get("scarf", false)):
 		_box(canvas, Rect2(-8, -2, 16, 4), accent, 2)
 		_box(canvas, Rect2(4, 0, 4, 8), accent, 1)
+	_seasonal_2d_scarf(canvas, outfit)
 	_eyes(canvas, -9, 4)
 	for side in [-1, 1]: canvas.draw_circle(Vector2(4 * side + 0.5, -9.6), 0.5, Color("fff8ec"))
 	var brow := hair.darkened(0.2)
@@ -248,8 +274,10 @@ static func _person_look(canvas, tint: Color, christmas: bool, look: int) -> voi
 	if Looks.has(look, "glasses"):
 		for x in [-4, 4]: canvas.draw_arc(Vector2(x, -9), 3.4, 0, TAU, 12, Color("3b322c"), 1.2, true)
 		canvas.draw_line(Vector2(-1, -9), Vector2(1, -9), Color("3b322c"), 1, true)
-	if christmas:
+	if christmas_on:
 		_santa_cap(canvas)
+	elif knit_on:
+		_knit_2d(canvas, outfit)
 	elif Looks.has(look, "hat"):
 		_box(canvas, Rect2(-15, -19, 30, 2.4), accent.darkened(0.1), 1)
 		_box(canvas, Rect2(-7, -26, 14, 8), accent, 3)
@@ -267,6 +295,79 @@ static func _person_look(canvas, tint: Color, christmas: bool, look: int) -> voi
 		canvas.draw_colored_polygon(dome, accent)
 		_box(canvas, Rect2(-11, -18, 22, 3), accent.darkened(0.1), 1)
 		_box(canvas, Rect2(6, -17.5, 10, 2.4), accent.darkened(0.3), 1)
+
+
+## The seasonal torso layer of the pilot (Character Art V): a sweater, jacket or
+## coat box in the clothes colour over the base clothes, a darker open-front vest,
+## mittens at the sides and tall boots over a dress's legs. No-op without an outfit,
+## so the legacy dresses draw pixel-identical portraits.
+static func _seasonal_2d_torso(canvas, tint: Color, outfit: Dictionary, clothes: int) -> void:
+	if outfit.is_empty():
+		return
+	var cream := Color("f4e8cc")
+	var layer := String(outfit.get("layer", "none"))
+	var mittens := bool(outfit.get("mittens", false))
+	if layer == "vest":
+		var vest: Color = outfit.get("vest_color", tint.darkened(0.15))
+		_box(canvas, Rect2(-12, -1, 5, 21), vest, 3)
+		_box(canvas, Rect2(7, -1, 5, 21), vest, 3)
+		_box(canvas, Rect2(-12, 16, 24, 4), vest.darkened(0.18), 2)
+	elif layer == "sweater" or layer == "jacket" or layer == "coat":
+		var bottom := 24.0 if layer == "coat" else 21.0
+		_box(canvas, Rect2(-12.5, -1, 25, bottom + 1.0), tint, 9)
+		if layer == "coat" and bool(outfit.get("trim", false)):
+			_box(canvas, Rect2(-12.5, bottom - 4.0, 25, 4), cream, 3)
+		else:
+			_box(canvas, Rect2(-12.5, bottom - 4.0, 25, 4), tint.darkened(0.16), 3)
+		_box(canvas, Rect2(-12.5, 12, 25, 2.2), Color("5b3f2c"), 0)
+		if clothes == 5:
+			for by in [3.0, 6.5, 10.0]: canvas.draw_circle(Vector2(0, by), 1.1, Color("dcae45"))
+		var collar := cream if bool(outfit.get("trim", false)) else tint.darkened(0.16)
+		_box(canvas, Rect2(-7, -2.5, 14, 3.5), collar, 2)
+	if mittens:
+		var mitten: Color = outfit.get("mitten_color", Color("8a6a9e"))
+		for side in [-1, 1]:
+			canvas.draw_circle(Vector2(13.5 * side, 12), 3, mitten)
+	if clothes == 3 and outfit.has("tights"):
+		var tights: Color = outfit.tights
+		for x in [-4, 4]:
+			_box(canvas, Rect2(x - 2, 13, 4, 8), tights, 2)
+	if String(outfit.get("boots", "low")) == "tall" and clothes == 3:
+		for x in [-4, 4]:
+			_box(canvas, Rect2(x - 2, 16, 4, 5), Color("6b4a33"), 2)
+
+
+## The seasonal scarf band and front tail (replaces a look's own scarf accessory).
+static func _seasonal_2d_scarf(canvas, outfit: Dictionary) -> void:
+	if not bool(outfit.get("scarf", false)):
+		return
+	var colour: Color = outfit.get("scarf_color", Color("8e3b47"))
+	_box(canvas, Rect2(-8, -2, 16, 4), colour, 2)
+	_box(canvas, Rect2(4, 0, 4, 8), colour, 1)
+
+
+## A knitted winter cap: a dome in the outfit colour with a darker brim band and
+## an optional pom-pom circle.
+static func _knit_2d(canvas, outfit: Dictionary) -> void:
+	var knit: Color = outfit.get("knit_color", Color("9a7a5a"))
+	# The brim band sits high on the forehead, clear of the eyes and glasses.
+	if String(outfit.get("knit_style", "pom")) == "beanie":
+		var dome_b := PackedVector2Array()
+		for i in 13:
+			var angle_b := PI + i * PI / 12.0
+			dome_b.append(Vector2(0, -10) + Vector2(cos(angle_b) * 11.5, sin(angle_b) * 11.5))
+		canvas.draw_colored_polygon(dome_b, knit)
+		_box(canvas, Rect2(-12, -15.5, 24, 3.6), knit.darkened(0.22), 2)
+		return
+	var brim: Color = outfit.get("brim_color", knit.lightened(0.32))
+	var dome := PackedVector2Array()
+	for i in 13:
+		var angle := PI + i * PI / 12.0
+		dome.append(Vector2(0, -10.5) + Vector2(cos(angle) * 11.5, sin(angle) * 13.5))
+	canvas.draw_colored_polygon(dome, knit)
+	_box(canvas, Rect2(-12, -16, 24, 3.4), brim, 2)
+	if bool(outfit.get("pom", false)):
+		canvas.draw_circle(Vector2(0, -24), 3.4, brim)
 
 
 ## A red cap over the head (its dome covers the hair and stops above the eyes), with a

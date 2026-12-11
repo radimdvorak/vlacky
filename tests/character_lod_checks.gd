@@ -9,12 +9,20 @@ const PersonModel := preload("res://scripts/view3d/person_model.gd")
 const CharacterModels := preload("res://scripts/view3d/character_models.gd")
 const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
+const Outfits := preload("res://scripts/person_outfits.gd")
 const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
 const WalkwayCrossings := preload("res://scripts/walkway_crossings.gd")
 
 
 ## A tiny canvas double for the 2D portrait: counts calls and keeps a colour/method
 ## signature, so a catalogue look can be compared with look 0 without a real renderer.
+## Minimal payload pose for cache scenario checks: preparation reads only
+## `kind` and `look`.
+class FakePose:
+	var kind := "person"
+	var look := 0
+
+
 class CanvasCounter extends RefCounted:
 	var calls := 0
 	var signature := ""
@@ -49,6 +57,10 @@ class CanvasCounter extends RefCounted:
 
 
 static func run(tree: SceneTree, check: Callable) -> void:
+	# Production default (V-C cleanup): seasonal clothing ships switched on;
+	# the switch stays only so the 0.34.0 fingerprint checks below can still
+	# build the legacy geometry on demand.
+	check.call(Outfits.enabled, "Seasonal clothing is enabled by default in production")
 	var world = await Support.fresh_world(tree, null)
 	var track := Main.Track.new()
 	var curve := Curve2D.new()
@@ -175,6 +187,14 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		check.call(view.model_lod.level(camera, 720, Vector3.ZERO, 1.0, row[1], 70.0, 25.0) == row[1], "Character LOD stays stable near its threshold (%.0f px)" % row[0])
 	await _reference_checks(view, world, people, check)
 	await _cache_checks(view, world, check)
+	_fingerprint_checks(view, check)
+	_cold_switch_checks(view, check)
+	await _seasonal_checks(view, check)
+	_cache_retention_checks(view, check)
+	_cache_scenario_checks(view, check)
+	await _season_switch_checks(view, check)
+	await _inactive_season_checks(view, check)
+	await _steady_sync_checks(view, check)
 	_variant_checks(view, world, check)
 	await _still_person_checks(view, world, people, check)
 	_animal_model_checks(view, world, check)
@@ -376,6 +396,10 @@ static func _look_checks(view, check: Callable) -> void:
 ## LRU bound for arbitrary colours, release on a new world, and parity of every
 ## recoloured mesh with the original full build.
 static func _cache_checks(view, world, check: Callable) -> void:
+	# This section compares the legacy cap dresses (0/1) only; with the switch
+	# on, the default dress would be the seasonal summer/shape dresses instead.
+	var saved_enabled_cache := Outfits.enabled
+	Outfits.enabled = false
 	var builder := CharacterModels.new()
 	var colours: Array = Main.TRAIN_COLORS.duplicate()
 	colours.append(Color("17a3c9"))
@@ -416,6 +440,7 @@ static func _cache_checks(view, world, check: Callable) -> void:
 		check.call(geometry_ok and worst <= 1.0 / 255.0 + 0.000001, "Look %d recolour matches the full build (max %.6f)%s" % [look, worst, "" if first_problem == "" else ", " + first_problem])
 	check.call(look0_worst == 0.0, "Look 0 stays bit-identical in every palette and test colour (max %.6f)" % look0_worst)
 	view.christmas = false
+	Outfits.enabled = saved_enabled_cache
 
 	# One shape per look x LOD x cap; each new colour is only a variant.
 	var local := ModelLOD.new()
@@ -448,12 +473,12 @@ static func _cache_checks(view, world, check: Callable) -> void:
 	bounded.configure(view)
 	bounded.person_variant_limit = 4
 	var oldest_colour := Color(0.1, 0.2, 0.3)
-	var oldest_mesh: Mesh = bounded.mesh("person", oldest_colour, 0, 3).mesh
+	var oldest_mesh: Mesh = bounded.mesh("person", oldest_colour, 0, 3, 0).mesh
 	for i in range(1, 6):
-		bounded.mesh("person", Color(0.1 + i * 0.05, 0.2, 0.3), 0, 3)
+		bounded.mesh("person", Color(0.1 + i * 0.05, 0.2, 0.3), 0, 3, 0)
 	check.call(bounded.person_variant_count() == 4 and bounded.cache_evictions == 2 and bounded.person_shape_count() == 1, "The person variant cache keeps its LRU bound (variants %d, evictions %d, shapes %d, limit %d)" % [bounded.person_variant_count(), bounded.cache_evictions, bounded.person_shape_count(), bounded.person_variant_limit])
-	var oldest_key := ["person", Color.html(oldest_colour.to_html()), 0, false, 0.0, 3]
-	var newest_key := ["person", Color.html(Color(0.1 + 5 * 0.05, 0.2, 0.3).to_html()), 0, false, 0.0, 3]
+	var oldest_key := ["person", Color.html(oldest_colour.to_html()), 0, 0, 0.0, 3]
+	var newest_key := ["person", Color.html(Color(0.1 + 5 * 0.05, 0.2, 0.3).to_html()), 0, 0, 0.0, 3]
 	check.call(not bounded.templates.has(oldest_key) and bounded.templates.has(newest_key),
 		"The LRU order keeps the newest colour and drops the oldest")
 	check.call(oldest_mesh != null and oldest_mesh.get_surface_count() == 1,
@@ -522,6 +547,1156 @@ static func _cache_checks(view, world, check: Callable) -> void:
 	view.payload_root.remove_child(capped)
 	capped.queue_free()
 	view.christmas = false
+
+
+## Character Art V pilot: the seasonal outfit table, its dress mapping, bit-identical
+## production while the pilot switch is off, and every pilot look in every state
+## within the triangle budgets (one surface, feet on the ground, exact chest
+## colour, recolour parity with the full build, one cap at Christmas).
+static func _seasonal_checks(view, check: Callable) -> void:
+	var shirt := Color("cf825b")
+	var budgets := [2500, 500, 100]
+	# The pure table first with the production switch off (the 0.34.0 identity),
+	# then on (the shipped seasonal clothing).
+	Outfits.enabled = false
+	check.call(Outfits.STATES == ["spring", "summer", "autumn", "winter", "christmas"], "The outfit states are spring, summer, autumn, winter, christmas")
+	check.call(Outfits.PILOT_LOOKS == [0, 1, 6, 7, 8, 10], "The pilot looks are C, kluk, babiÄŤka, turista, ĹľelezniÄŤĂˇĹ™ and holÄŤiÄŤka")
+	check.call(Outfits.state("winter", true) == Outfits.STATE_CHRISTMAS and Outfits.state("summer", true) == Outfits.STATE_SUMMER
+		and Outfits.state("spring", false) == Outfits.STATE_SUMMER and not Outfits.enabled,
+		"With the pilot off, state() is summer except Christmas in winter")
+	var legacy_ok := true
+	for season in ["spring", "summer", "autumn", "winter"]:
+		for christmas_flag in [false, true]:
+			if Outfits.dress_for(season, christmas_flag) != (1 if christmas_flag else 0):
+				legacy_ok = false
+	check.call(legacy_ok, "With the pilot off, dress_for() returns today's cap flag as a number for every season")
+	check.call(Outfits.outfit(0, Outfits.STATE_WINTER) == Outfits.outfit(0, Outfits.STATE_WINTER)
+		and Outfits.outfit(0, Outfits.STATE_SUMMER).is_empty() and Outfits.outfit(17, Outfits.STATE_SUMMER).is_empty()
+		and Outfits.has_outfit(2, Outfits.STATE_WINTER) and not Outfits.has_outfit(2, Outfits.STATE_SUMMER)
+		and Outfits.normalize_dress(2, 121) == 0 and Outfits.normalize_dress(8, Outfits.DRESS_SPRING) == 0
+		and Outfits.outfit(8, Outfits.STATE_CHRISTMAS).headwear == "santa" and Outfits.outfit(8, Outfits.STATE_WINTER).headwear == "keep",
+		"outfit() is deterministic, empty where unchanged, swaps the railway cap at Christmas, and dress keys normalize")
+	var mutable: Dictionary = Outfits.outfit(0, Outfits.STATE_WINTER)
+	mutable["layer"] = "broken"
+	check.call(Outfits.outfit(0, Outfits.STATE_WINTER).layer == "coat", "outfit() returns a copy the caller cannot poison")
+	# Production identity while off: legacy dresses build the same vertices as the
+	# view cache filled by the earlier legacy checks, and 2D legacy wins over dress.
+	var local := ModelLOD.new()
+	local.configure(view)
+	for look in Looks.count():
+		for dress in [0, 1]:
+			for lod in 3:
+				var fresh_mesh: Mesh = local.mesh("person", shirt, lod, look, dress).mesh
+				var cached_mesh: Mesh = view.model_lod.mesh("person", shirt, lod, look, dress).mesh
+				check.call(_same_points(fresh_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX], cached_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
+					and fresh_mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR] == cached_mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR],
+					"Disabled pilot look %d dress %d LOD %d is bit-identical to the production mesh" % [look, dress, lod])
+	for look in Looks.count():
+		for christmas_flag in [false, true]:
+			var legacy_canvas := CanvasCounter.new()
+			CharacterArt.draw_character(legacy_canvas, "person", shirt, christmas_flag, look)
+			var explicit_canvas := CanvasCounter.new()
+			CharacterArt.draw_character(explicit_canvas, "person", shirt, christmas_flag, look, 1 if christmas_flag else 0)
+			check.call(legacy_canvas.signature == explicit_canvas.signature and legacy_canvas.calls == explicit_canvas.calls,
+				"The disabled 2D look %d christmas=%s matches its explicit legacy dress" % [look, str(christmas_flag)])
+	# Enabled: the seasonal dress mapping and shapes.
+	Outfits.enabled = true
+	check.call(Outfits.dress_for("spring", false) == 2 and Outfits.dress_for("autumn", false) == 3
+		and Outfits.dress_for("winter", false) == 4 and Outfits.dress_for("winter", true) == 5
+		and Outfits.dress_for("summer", false) == Outfits.DRESS_SEASONAL_SUMMER
+		and Outfits.normalize_dress(3, Outfits.DRESS_SEASONAL_SUMMER) == Outfits.DRESS_SEASONAL_SUMMER
+		and Outfits.normalize_dress(0, Outfits.DRESS_SEASONAL_SUMMER) == 0
+		and Outfits.dress_for("summer", true) == 1 and Outfits.state("winter", true) == Outfits.STATE_CHRISTMAS,
+		"Enabled, dress_for() maps the seasons; Christmas outside winter stays the legacy cap dress")
+	# The differ-baseline is the legacy summer mesh from a cache warmed with
+	# the switch off, so it never depends on what earlier checks built.
+	var baseline_cache := ModelLOD.new()
+	baseline_cache.configure(view)
+	for look in Looks.count():
+		Outfits.enabled = false
+		var summer_mesh: Mesh = baseline_cache.mesh("person", shirt, 0, look, 0).mesh
+		Outfits.enabled = true
+		for dress in [0, 2, 3, 4, 5, 6]:
+			var outfit: Dictionary = Outfits.outfit(look, Outfits.dress_state(dress)) if dress >= 2 else {}
+			var knit_on := String(outfit.get("headwear", "keep")) == "knit"
+			for lod in 3:
+				var template: Dictionary = view.model_lod.mesh("person", shirt, lod, look, dress)
+				var mesh: Mesh = template.mesh
+				var arrays: Array = mesh.surface_get_arrays(0)
+				var box: AABB = mesh.get_aabb()
+				var label := "look %d dress %d LOD %d" % [look, dress, lod]
+				check.call(_triangles(mesh) <= budgets[lod], "Seasonal %s stays within %d triangles (%d)" % [label, budgets[lod], _triangles(mesh)])
+				check.call(mesh.get_surface_count() == 1 and template.material == view.vertex_material()
+					and template.material is BaseMaterial3D and template.material.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED, "Seasonal %s is one surface with the shared opaque vertex material" % label)
+				check.call(box.position.y >= -0.001 and box.position.y <= 0.001, "Seasonal %s keeps its feet on y = 0" % label)
+				var chest := _chest_exact(arrays[Mesh.ARRAY_VERTEX], arrays[Mesh.ARRAY_COLOR], shirt, lod)
+				var minimum_chest := 1 if lod > 0 or (bool(outfit.get("trim", false)) and dress == 2) else 2
+				if lod == 2 and String(outfit.get("layer", "")) in ["jacket", "sweater"] and bool(outfit.get("trim", false)):
+					minimum_chest = 1
+				check.call(chest >= minimum_chest, "Seasonal %s keeps the exact clothes colour on the chest (%d)" % [label, chest])
+				if knit_on and lod == 0:
+					# The taller kulich with its pom-pom tops at about 0.67 m,
+					# still under the Christmas cap tip (0.71 m).
+					check.call(box.size.y <= 0.68, "Seasonal %s knitted cap stays under the Christmas cap height (%.3f)" % [label, box.size.y])
+				elif dress == 5:
+					check.call(box.size.y <= 0.72 and _has_colour(arrays[Mesh.ARRAY_COLOR], Color("c8322b")), "Seasonal %s wears the red Christmas cap" % label)
+				elif dress < 2 or not knit_on:
+					check.call(box.size.y <= 0.586, "Seasonal %s stays within the seat height without a winter cap (%.3f)" % [label, box.size.y])
+				if lod == 0 and bool(outfit.get("scarf", false)):
+					check.call(_has_colour(arrays[Mesh.ARRAY_COLOR], outfit.scarf_color), "Seasonal %s paints its scarf" % label)
+				if lod == 0 and bool(outfit.get("mittens", false)):
+					check.call(_has_colour(arrays[Mesh.ARRAY_COLOR], outfit.mitten_color), "Seasonal %s paints its mittens" % label)
+				if lod == 0 and String(outfit.get("boots", "low")) == "tall":
+					check.call(_has_boot_leg(mesh), "Seasonal %s paints tall boots on the leg" % label)
+				if lod == 0 and dress >= 2:
+					# A dress that normalizes to summer, or an outfit with no visual
+					# effect (e.g. a spring entry repeating the summer clothes),
+					# must stay identical to the summer mesh; everything else differs.
+					var nd: int = Outfits.normalize_dress(look, dress)
+					var expect_different: bool = nd != 0 and _outfit_visible(outfit, Looks.look(look).clothes, false)
+					if dress == Outfits.DRESS_SEASONAL_SUMMER:
+						# Seasonal summer differs only where the base sleeves are
+						# long (overalls/dresses already end short: no-op there).
+						expect_different = nd == dress and Looks.look(look).clothes != 2 and Looks.look(look).clothes != 3
+					check.call(_different_from(mesh, summer_mesh) == expect_different, "Seasonal %s %s from the summer look" % [label, "differs" if expect_different else "matches"])
+			if knit_on:
+				# Above 0.56 m only the kulich dome itself lives; lower down the
+				# accent colour can legitimately appear (pigtail ties, collar).
+				var winter_mesh: Mesh = view.model_lod.mesh("person", shirt, 0, look, dress).mesh
+				check.call(_has_colour_above(winter_mesh, outfit.knit_color, 0.56), "Look %d winter knitted cap paints above the forehead" % look)
+				var christmas_mesh: Mesh = view.model_lod.mesh("person", shirt, 0, look, 5).mesh
+				check.call(not _has_colour_above(christmas_mesh, outfit.knit_color, 0.56), "Look %d Christmas cap replaces the knitted cap (one cap)" % look)
+	# The railway spring outfit is unchanged by design, at every LOD.
+	for lod in 3:
+		check.call(_same_points(view.model_lod.mesh("person", shirt, lod, 8, 2).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX],
+			view.model_lod.mesh("person", shirt, lod, 8, 0).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]),
+			"Railway spring LOD %d keeps the summer uniform geometry" % lod)
+	# Recolour parity of the seasonal states against the full concrete build.
+	# Black joins at LOD 2: darkened black equals black, so any colour-equality
+	# shortcut in the far builder would diverge between the two build flavours.
+	var builder := CharacterModels.new()
+	var recolour := ModelLOD.new()
+	recolour.configure(view)
+	for look in Looks.count():
+		for dress in [2, 3, 4, 5, 6]:
+			for colour in [shirt, Color("648fc0"), Color(0, 0, 0)]:
+				for lod in 3:
+					if colour == Color(0, 0, 0) and lod != 2: continue
+					var fast: Mesh = recolour.mesh("person", colour, lod, look, dress).mesh
+					var model: Node3D = builder.build(view, "person", colour, lod, dress, look)
+					view.pack_meshes(model)
+					var reference: Mesh = (model.get_child(0) as MeshInstance3D).mesh
+					var a: Array = fast.surface_get_arrays(0)
+					var b: Array = reference.surface_get_arrays(0)
+					var worst := 0.0
+					var ca: PackedColorArray = a[Mesh.ARRAY_COLOR]
+					var cb: PackedColorArray = b[Mesh.ARRAY_COLOR]
+					if ca.size() == cb.size():
+						for i in ca.size():
+							worst = maxf(worst, maxf(maxf(absf(ca[i].r - cb[i].r), absf(ca[i].g - cb[i].g)), maxf(absf(ca[i].b - cb[i].b), absf(ca[i].a - cb[i].a))))
+					check.call(_same_points(a[Mesh.ARRAY_VERTEX], b[Mesh.ARRAY_VERTEX]) and a[Mesh.ARRAY_INDEX] == b[Mesh.ARRAY_INDEX]
+						and _points_difference(a[Mesh.ARRAY_NORMAL], b[Mesh.ARRAY_NORMAL]) <= 1.0 / 255.0 + 0.000001 and worst <= 1.0 / 255.0 + 0.000001,
+						"Seasonal look %d dress %d LOD %d recolour matches the full build" % [look, dress, lod])
+					view.payload_root.remove_child(model)
+					model.queue_free()
+	# The 2D seasonal portraits draw, differ from summer where the outfit has a
+	# visible effect, and replay identically from the dressed cache.
+	for look in Looks.count():
+		var summer_canvas := CanvasCounter.new()
+		CharacterArt.draw_character(summer_canvas, "person", shirt, false, look, 0)
+		for dress in [2, 3, 4, 5]:
+			var canvas := CanvasCounter.new()
+			CharacterArt.draw_character(canvas, "person", shirt, false, look, dress)
+			var same := canvas.signature == summer_canvas.signature
+			var outfit_2d: Dictionary = Outfits.outfit(look, Outfits.dress_state(dress))
+			var unchanged: bool = Outfits.normalize_dress(look, dress) == 0 or not _outfit_visible(outfit_2d, Looks.look(look).clothes, true)
+			check.call(canvas.calls > 0 and (same if unchanged else not same),
+				"The 2D look %d dress %d draws%s" % [look, dress, " unchanged (no visible outfit effect)" if unchanged else " differently from summer"])
+	# Messy hair (style 2) must not poke out of the seasonal Santa dome sides:
+	# the three tuft polygons disappear at dress 5, while the legacy dress 1
+	# keeps them (its pixels are fingerprinted against 0.34.0).
+	for look in [7, 11]:
+		var hair_html := Looks.hair(Looks.look(look).hair_color).to_html()
+		var legacy := CanvasCounter.new()
+		CharacterArt.draw_character(legacy, "person", shirt, false, look, 1)
+		var seasonal := CanvasCounter.new()
+		CharacterArt.draw_character(seasonal, "person", shirt, false, look, 5)
+		var legacy_tufts := legacy.signature.split("g" + hair_html).size() - 1
+		var seasonal_tufts := seasonal.signature.split("g" + hair_html).size() - 1
+		check.call(legacy_tufts == 3 and seasonal_tufts == legacy_tufts - 3,
+			"The 2D look %d messy tufts stay out of the seasonal Santa cap (legacy %d, seasonal %d)" % [look, legacy_tufts, seasonal_tufts])
+	for look in Looks.count():
+		# Cached replay must equal a direct uncached drawing (not another cache hit).
+		CharacterArt.cached_looks = false
+		var direct := BatchCanvas.new(null)
+		direct.draw_set_transform(Vector2(10, 20), 0.3)
+		CharacterArt.draw_character(direct, "person", shirt, false, look, 4)
+		CharacterArt.cached_looks = true
+		var first := BatchCanvas.new(null)
+		first.draw_set_transform(Vector2(10, 20), 0.3)
+		CharacterArt.draw_character(first, "person", shirt, false, look, 4)
+		var again := BatchCanvas.new(null)
+		again.draw_set_transform(Vector2(10, 20), 0.3)
+		CharacterArt.draw_character(again, "person", shirt, false, look, 4)
+		check.call(first.recorded() == direct.recorded() and again.recorded() == direct.recorded(),
+			"The cached 2D winter look %d matches the direct drawing" % look)
+	CharacterArt.cached_looks = true
+	Outfits.enabled = true
+	view.christmas = false
+
+
+## Whether an outfit changes anything visible: a covering layer, a scarf,
+## mittens, a changed headwear or tights always do; tall boots count in 3D
+## always and in 2D only where the portrait shows legs (dress looks).
+static func _outfit_visible(outfit: Dictionary, clothes: int, two_d: bool) -> bool:
+	if outfit.is_empty():
+		return false
+	if String(outfit.get("layer", "none")) != "none":
+		return true
+	if bool(outfit.get("scarf", false)) or bool(outfit.get("mittens", false)):
+		return true
+	if String(outfit.get("headwear", "keep")) != "keep":
+		return true
+	if outfit.has("tights"):
+		return true
+	return String(outfit.get("boots", "low")) == "tall" and (not two_d or clothes == 3)
+
+
+## Cache retention in production: only the current and the previous dress keep
+## their shapes and variants; older dresses are released when the dress moves
+## on. A partially prepared abandoned dress never counts as ready, returning
+## to it completes it, and a world reset clears the seasonal shapes too.
+static func _cache_retention_checks(view, check: Callable) -> void:
+	Outfits.enabled = true
+	var cache := ModelLOD.new()
+	cache.configure(view)
+	var poses: Array = view.source.read_payloads()
+	var first_person: Object = null
+	for pose in poses:
+		if pose.kind == "person":
+			first_person = pose
+			break
+	check.call(first_person != null, "The retention check finds a person pose")
+	if first_person == null:
+		return
+	var look: int = Looks.normalize(first_person.look)
+	cache.prepare_person_shapes(poses, 4, 100000)
+	check.call(cache.person_shapes_ready(look, 4), "Winter shapes prepare for look %d" % look)
+	# A variant of the winter dress exists now; it must survive one dress change
+	# (it is the previous dress then) and go at the next.
+	cache.mesh("person", Color("cf825b"), 0, look, 4)
+	cache.prepare_person_shapes(poses, 3, 100000)
+	check.call(cache.person_shapes_ready(look, 4) and cache.person_shapes_ready(look, 3), "The previous dress stays retained after one change")
+	cache.prepare_person_shapes(poses, 2, 100000)
+	var kept_winter_shape := false
+	var kept_winter_variant := false
+	for key in cache.shapes.keys():
+		if key[0] == look and key[2] == Outfits.normalize_dress(look, 4):
+			kept_winter_shape = true
+	for key in cache.templates.keys():
+		if key is Array and key.size() == 6 and key[0] == "person" and key[5] == look and key[3] == Outfits.normalize_dress(look, 4):
+			kept_winter_variant = true
+	check.call(not kept_winter_shape and not kept_winter_variant, "Shapes and variants of a dress two steps back are released")
+	check.call(cache.person_shapes_ready(look, 3) and cache.person_shapes_ready(look, 2), "Current and previous dresses stay ready")
+	# Rapid changes: a sliced winter preparation abandoned for autumn must not
+	# read as ready, and returning to winter completes it.
+	var rapid := ModelLOD.new()
+	rapid.configure(view)
+	rapid.prepare_person_shapes(poses, 4, 1)
+	rapid.prepare_person_shapes(poses, 3, 100000)
+	check.call(not rapid.person_shapes_ready(look, 4), "An abandoned partial preparation does not count as ready")
+	rapid.prepare_person_shapes(poses, 4, 100000)
+	check.call(rapid.person_shapes_ready(look, 4), "Returning to a dress completes its preparation")
+	rapid.release_world_cache()
+	check.call(rapid.person_shape_count() == 0 and rapid.pending_person_shapes(poses, 4) > 0, "A world reset clears the seasonal shapes too")
+	# A colour change reuses the dressed shape: same vertices, recoloured.
+	var first: Mesh = cache.mesh("person", Color("cf825b"), 0, look, 3).mesh
+	var second: Mesh = cache.mesh("person", Color("648fc0"), 0, look, 3).mesh
+	var fa: Array = first.surface_get_arrays(0)
+	var sa: Array = second.surface_get_arrays(0)
+	check.call(_same_points(fa[Mesh.ARRAY_VERTEX], sa[Mesh.ARRAY_VERTEX]) and fa[Mesh.ARRAY_COLOR] != sa[Mesh.ARRAY_COLOR],
+		"A colour change recolours the dressed shape without rebuilding it")
+
+
+## Explicit cache scenarios (Character Art V-B): (a) a cold season change
+## prepares every look from an empty cache, (c) toggling Christmas during an
+## ongoing preparation abandons the stale request (d) and completes when
+## switched back on, (b) rapid spring-summer-autumn-winter changes end with
+## everyone in winter and the shape cache bounded to the current plus the
+## previous dress (e), and (g) a colour change after the switch recolours the
+## dressed shape. Scenarios (e) variant LRU and (f) world reset live in
+## `_cache_checks` and `_cache_retention_checks`.
+static func _cache_scenario_checks(view, check: Callable) -> void:
+	Outfits.enabled = true
+	var poses: Array = []
+	for look in Looks.count():
+		var pose := FakePose.new()
+		pose.look = look
+		poses.append(pose)
+	# (a) Cold season change: an empty cache needs every look, then finishes.
+	var cold := ModelLOD.new()
+	cold.configure(view)
+	check.call(cold.pending_person_shapes(poses, 4) == Looks.count(), "A cold cache needs every look in winter")
+	for i in 400:
+		if cold.pending_person_shapes(poses, 4) == 0:
+			break
+		cold.prepare_person_shapes(poses, 4)
+	var all_ready := true
+	for look in Looks.count():
+		all_ready = all_ready and cold.person_shapes_ready(look, 4)
+	check.call(all_ready, "A cold winter preparation finishes for all 18 looks")
+	# (c)+(d) Christmas off and on again during a sliced preparation.
+	var toggle := ModelLOD.new()
+	toggle.configure(view)
+	toggle.prepare_person_shapes(poses, 5, 1)
+	check.call(toggle.pending_person_shapes(poses, 5) > 0, "A sliced Christmas preparation is still pending after one tiny batch")
+	toggle.prepare_person_shapes(poses, 4, 1)
+	check.call(toggle.pending_person_shapes(poses, 5) > 0 and not toggle.person_shapes_ready(1, 5), "Switching Christmas off mid-preparation abandons the stale Christmas request")
+	for i in 400:
+		if toggle.pending_person_shapes(poses, 5) == 0:
+			break
+		toggle.prepare_person_shapes(poses, 5)
+	check.call(toggle.pending_person_shapes(poses, 5) == 0, "Switching Christmas back on completes its preparation")
+	# (b) Rapid repeated changes in consecutive batches: spring, summer,
+	# autumn, winter – each abandoned after a single shape.
+	var rapid := ModelLOD.new()
+	rapid.configure(view)
+	for dress in [2, 0, 3, 4]:
+		rapid.prepare_person_shapes(poses, dress, 1)
+	for i in 400:
+		if rapid.pending_person_shapes(poses, 4) == 0:
+			break
+		rapid.prepare_person_shapes(poses, 4)
+	var winter_ready := true
+	for look in Looks.count():
+		winter_ready = winter_ready and rapid.person_shapes_ready(look, 4)
+	check.call(winter_ready, "After spring-summer-autumn-winter in consecutive batches everyone is dressed for winter")
+	check.call(not rapid.person_shapes_ready(0, 2) and not rapid.person_shapes_ready(0, 0), "Abandoned spring and summer preparations do not count as ready")
+	var bounded := rapid.person_shape_count() <= 2 * Looks.count() * 3
+	for key in rapid.shapes.keys():
+		if key[2] != Outfits.normalize_dress(key[0], 4) and key[2] != Outfits.normalize_dress(key[0], 3):
+			bounded = false
+	check.call(bounded, "After rapid changes the shape cache holds at most the current and previous dress (%d shapes)" % rapid.person_shape_count())
+	# (g) A colour change after the season switch recolours the winter shape.
+	var shapes_before := rapid.person_shape_count()
+	var first: Mesh = rapid.mesh("person", Color("cf825b"), 0, 1, 4).mesh
+	var second: Mesh = rapid.mesh("person", Color("648fc0"), 0, 1, 4).mesh
+	var fa: Array = first.surface_get_arrays(0)
+	var sa: Array = second.surface_get_arrays(0)
+	check.call(_same_points(fa[Mesh.ARRAY_VERTEX], sa[Mesh.ARRAY_VERTEX]) and fa[Mesh.ARRAY_COLOR] != sa[Mesh.ARRAY_COLOR] and rapid.person_shape_count() == shapes_before,
+		"A colour change after the season switch recolours the winter shape without rebuilding it")
+	# A pruned dress must lose its readiness bits with its shapes: returning to
+	# it prepares sliced again instead of trusting a stale mask and building
+	# synchronously in character(). Covers a fully prepared dress (winter,
+	# pruned by two changes) and a partially prepared one (Christmas).
+	var mask_cache := ModelLOD.new()
+	mask_cache.configure(view)
+	for i in 400:
+		if mask_cache.pending_person_shapes(poses, 4) == 0:
+			break
+		mask_cache.prepare_person_shapes(poses, 4)
+	mask_cache.prepare_person_shapes(poses, 3, 100000)
+	mask_cache.prepare_person_shapes(poses, 2, 100000)
+	var winter_bits := 0
+	var winter_mask: PackedByteArray = mask_cache._ready_masks[4]
+	for look in Looks.count():
+		if look < winter_mask.size():
+			winter_bits |= winter_mask[look]
+	var winter_shapes := 0
+	for key in mask_cache.shapes.keys():
+		if key[2] == 4:
+			winter_shapes += 1
+	check.call(winter_bits == 0 and winter_shapes == 0 and not mask_cache.person_shapes_ready(0, 4),
+		"Pruning winter drops its shapes and its readiness bits together")
+	mask_cache.prepare_person_shapes(poses, 4, 1)
+	var rebuilt_winter := 0
+	for key in mask_cache.shapes.keys():
+		if key[2] == 4:
+			rebuilt_winter += 1
+	check.call(rebuilt_winter == 1 and mask_cache.pending_person_shapes(poses, 4) > 0,
+		"Returning to a pruned dress prepares sliced (one shape in a tiny batch), not synchronously")
+	var partial := ModelLOD.new()
+	partial.configure(view)
+	partial.prepare_person_shapes(poses, 5, 1)
+	partial.prepare_person_shapes(poses, 4, 100000)
+	partial.prepare_person_shapes(poses, 3, 100000)
+	var partial_mask: PackedByteArray = partial._ready_masks[5]
+	var partial_bits: int = partial_mask[0] if partial_mask.size() > 0 else 0
+	check.call(partial_bits == 0 and not partial.person_shapes_ready(0, 5),
+		"Pruning a partially prepared Christmas drops its partial readiness bits")
+	# The seasonal summer geometry must not depend on the order the switch was
+	# used: on one cache instance, off-then-on and on-then-off both give the
+	# legacy mesh while off and the dressed mesh while on.
+	for look in [3, 9, 15]:
+		var order_cache := ModelLOD.new()
+		order_cache.configure(view)
+		Outfits.enabled = false
+		var legacy_first: Array = order_cache.mesh("person", Color("cf825b"), 0, look, 0).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		Outfits.enabled = true
+		var dressed: Array = order_cache.mesh("person", Color("cf825b"), 0, look, Outfits.DRESS_SEASONAL_SUMMER).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		Outfits.enabled = false
+		var legacy_again: Array = order_cache.mesh("person", Color("cf825b"), 0, look, 0).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var reverse_cache := ModelLOD.new()
+		reverse_cache.configure(view)
+		Outfits.enabled = true
+		var dressed_first: Array = reverse_cache.mesh("person", Color("cf825b"), 0, look, Outfits.DRESS_SEASONAL_SUMMER).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		# Key 0 must hold the plain geometry even when built with the switch
+		# on: geometry derives from the dress alone, never from the switch.
+		var plain_enabled: Array = reverse_cache.mesh("person", Color("cf825b"), 0, look, 0).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		Outfits.enabled = false
+		var legacy_after: Array = reverse_cache.mesh("person", Color("cf825b"), 0, look, 0).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		Outfits.enabled = true
+		# Look 9's overalls already have short base sleeves, so its dressed
+		# summer geometry legitimately equals the legacy one; the other two
+		# looks must differ. Order independence is the point for all three.
+		var differs := not _same_points(legacy_first, dressed)
+		check.call(_same_points(legacy_first, legacy_again) and _same_points(legacy_first, legacy_after)
+			and _same_points(plain_enabled, legacy_first)
+			and _same_points(dressed, dressed_first) and differs == (look != 9),
+			"Look %d summer geometry follows the switch in both use orders on one cache" % look)
+	# A dress a live figure still displays survives pruning (complete LOD set,
+	# readiness bits intact) so an LOD change on that figure cannot force a
+	# synchronous build; once it swaps away, the next change prunes it.
+	var shown_cache := ModelLOD.new()
+	shown_cache.configure(view)
+	for i in 400:
+		if shown_cache.pending_person_shapes(poses, 4) == 0:
+			break
+		shown_cache.prepare_person_shapes(poses, 4)
+	shown_cache.set_displayed_dresses({0: 4, 1: 4})
+	shown_cache.prepare_person_shapes(poses, 5, 100000)
+	shown_cache.prepare_person_shapes(poses, 3, 100000)
+	var shown_winter := {0: 0, 1: 0, 2: 0}
+	for key in shown_cache.shapes.keys():
+		if key[2] == 4 and shown_winter.has(key[0]):
+			shown_winter[key[0]] += 1
+	var shown_mask: PackedByteArray = shown_cache._ready_masks[4]
+	var shown_bits: int = shown_mask[0] if shown_mask.size() > 0 else 0
+	var pruned_bits: int = shown_mask[2] if shown_mask.size() > 2 else 0
+	check.call(shown_winter[0] == 3 and shown_winter[1] == 3 and shown_winter[2] == 0 and shown_bits == 7 and pruned_bits == 0,
+		"Retention keeps the full set of a still-displayed dress and prunes the rest")
+	var built_before := shown_cache.shapes_built
+	shown_cache.mesh("person", Color("cf825b"), 1, 0, 4)
+	check.call(shown_cache.shapes_built == built_before, "An LOD change on a still-displayed dress builds no shape synchronously")
+	shown_cache.set_displayed_dresses({})
+	shown_cache.prepare_person_shapes(poses, 2, 100000)
+	var left_winter := 0
+	for key in shown_cache.shapes.keys():
+		if key[2] == 4:
+			left_winter += 1
+	check.call(left_winter == 0, "Once displayed figures swap away, their old dress is pruned")
+
+
+## A real season switch through the public player path: the season and
+## Christmas change through Main's setters while the 2D map is shown (the 2D
+## figures redraw by themselves), then returning to 3D through ViewMode keeps
+## the old dress visible until the sliced preparation finishes and puts EVERY
+## tracked person into the new dress. A rapid Christmas off/on during the
+## preparation settles on the Christmas dress with the right mesh and colour.
+static func _season_switch_checks(view, check: Callable) -> void:
+	Outfits.enabled = true
+	var world = view.source
+	var main = view.get_parent()
+	check.call(main != null and main.has_method("set_view_mode") and main.has_method("_set_christmas"), "The season integration test drives the real Main view-mode path")
+	if main == null or not main.has_method("set_view_mode"):
+		return
+	var tree: SceneTree = view.get_tree()
+	# Production wiring: season/Christmas setters push history, which notifies
+	# the edited signal the 3D view rebuilds from. Test worlds disable history,
+	# so enable it here (and restore it below) instead of calling rebuilds.
+	main.record_object_history = true
+	# Two extra people (looks 1 and 10) next to the harness person, so the
+	# switch is verified on every tracked payload, not just one.
+	var extras: Array = []
+	for look in [1, 10]:
+		var item := Main.Cargo.new()
+		item.character_kind = "person"
+		item.person_color = Color("cf825b")
+		item.look = look
+		main._cargo_layer.add_child(item)
+		main._cargo.append(item)
+		item.place(main._station, Vector2(-210 + extras.size() * 60, -48), false)
+		extras.append(item)
+	main._set_season("summer")
+	main.set_calendar_month(1)
+	main._set_christmas(false)
+	main.set_view_mode(1)
+	while main.view_mode != null and main.view_mode.preparing:
+		await tree.process_frame
+	var vm_view = main.view_mode.view
+	check.call(vm_view != null and vm_view.model_lod_enabled, "ViewMode builds the 3D view with model LOD for the season switch")
+	if vm_view == null:
+		main.set_view_mode(0)
+		return
+	await _await_dress_prepared(vm_view, Outfits.dress_for("summer", false), tree)
+	var tracked := {}
+	for id in vm_view._payload_looks:
+		var payload_look = vm_view._payload_looks[id]
+		if payload_look.kind == "person":
+			tracked[id] = payload_look.look
+	check.call(tracked.size() >= 3, "The season switch tracks every person payload (%d people)" % tracked.size())
+	# Back to the map; change the season through Main only. The 2D figures
+	# must redraw in the new dress without any manual queue_redraw.
+	main.set_view_mode(0)
+	for i in 3:
+		await tree.process_frame
+	main._set_season("winter")
+	main.set_calendar_month(1)
+	main._set_christmas(false)
+	for i in 6:
+		await tree.process_frame
+	check.call(extras[0]._drawn_dress == Outfits.dress_for("winter", false), "The 2D figure redraws in the winter dress after the map season change")
+	# Return to 3D: the warm rebuild must not sync-build the new dress; the
+	# old dress stays visible while preparation is sliced.
+	main.set_view_mode(1)
+	while main.view_mode != null and main.view_mode.preparing:
+		await tree.process_frame
+	var poses: Array = vm_view.source.read_payloads()
+	var pending_at_entry: int = vm_view.model_lod.pending_person_shapes(poses, 4)
+	var still_old := 0
+	for id in tracked:
+		if vm_view.payloads.has(id) and int(vm_view.payloads[id].get_meta("character_dress", -1)) != Outfits.normalize_dress(tracked[id], 4):
+			still_old += 1
+	check.call(pending_at_entry > 0 and still_old > 0, "Returning to 3D keeps the old dress while winter prepares sliced (pending %d, still old %d)" % [pending_at_entry, still_old])
+	await _await_dress_prepared(vm_view, 4, tree)
+	var winter_meshes := {}
+	for id in tracked:
+		if vm_view.payloads.has(id):
+			winter_meshes[id] = vm_view.payloads[id].get_child(0).mesh
+	var stale := _stale_people(vm_view, tracked, 4)
+	check.call(tracked.size() > 0 and stale == 0, "Every tracked person wears the winter dress in 3D (stale %d)" % stale)
+	# Rapid Christmas off/on while the preparation is still running: drive it
+	# through Main setters and let the running ViewMode react per frame.
+	main.set_calendar_month(12)
+	main._set_christmas(true)
+	await tree.process_frame
+	# The toggle-off below must happen while the Christmas preparation is
+	# genuinely under way: at least one Christmas shape built, more pending.
+	var christmas_shapes := 0
+	var christmas_pending := 0
+	for i in 120:
+		vm_view.sync()
+		await tree.process_frame
+		christmas_shapes = 0
+		for key in vm_view.model_lod.shapes.keys():
+			if key[2] == 5:
+				christmas_shapes += 1
+		christmas_pending = vm_view.model_lod.pending_person_shapes(vm_view.source.read_payloads(), 5)
+		if christmas_shapes > 0 and christmas_pending > 0:
+			break
+	check.call(christmas_shapes > 0 and christmas_pending > 0, "Christmas preparation is genuinely under way before toggling off (%d shapes built, %d looks pending)" % [christmas_shapes, christmas_pending])
+	main._set_christmas(false)
+	await tree.process_frame
+	main._set_christmas(true)
+	while main.view_mode != null and main.view_mode.preparing:
+		await tree.process_frame
+	await _await_dress_prepared(vm_view, 5, tree)
+	stale = _stale_people(vm_view, tracked, 5)
+	var mesh_and_colour_ok := stale == 0
+	var toggle_detail := "stale=%d" % stale
+	for id in tracked:
+		if not vm_view.payloads.has(id):
+			mesh_and_colour_ok = false
+			toggle_detail += " missing=%s" % id
+			continue
+		var mesh: Mesh = vm_view.payloads[id].get_child(0).mesh
+		var own_look = vm_view._payload_looks.get(id)
+		var own_colour: Color = own_look.color if own_look != null else Color("cf825b")
+		if mesh == winter_meshes.get(id) or not _has_colour(mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR], own_colour):
+			mesh_and_colour_ok = false
+			toggle_detail += " id=%s same_mesh=%s look=%s colour=%s meta=%s;" % [id, mesh == winter_meshes.get(id), tracked[id], own_colour.to_html(), vm_view.payloads[id].get_meta("character_dress", -1)]
+	check.call(mesh_and_colour_ok, "After a rapid Christmas toggle everyone wears the Christmas dress with the new mesh and the exact clothes colour (%s)" % toggle_detail)
+	# Restore summer and the map, and remove the extra people.
+	main._set_christmas(false)
+	main.set_calendar_month(1)
+	main._set_season("summer")
+	main.set_view_mode(0)
+	for i in 3:
+		await tree.process_frame
+	for item in extras:
+		main._cargo.erase(item)
+		item.queue_free()
+	main.record_object_history = false
+	view.sync()
+
+
+static func _await_dress_prepared(vm_view, dress: int, tree: SceneTree) -> void:
+	var poses: Array = vm_view.source.read_payloads()
+	# Sync drives the dirty-flag rebuild (which slices over frames) and the
+	# sliced shape preparation; the swap lands in a sync after both finish.
+	for i in 900:
+		vm_view.sync()
+		await tree.process_frame
+		if not vm_view.build_running and vm_view.model_lod.pending_person_shapes(poses, dress) == 0:
+			break
+	vm_view.sync()
+	await tree.process_frame
+	vm_view.sync()
+	await tree.process_frame
+
+
+static func _stale_people(vm_view, tracked: Dictionary, dress: int) -> int:
+	var stale := 0
+	for id in tracked:
+		if not vm_view.payloads.has(id) or int(vm_view.payloads[id].get_meta("character_dress", -1)) != Outfits.normalize_dress(tracked[id], dress):
+			stale += 1
+	return stale
+
+## Scenario (h): the season changes while the 3D view is inactive (the 2D map
+## is shown, so ViewMode does not sync the 3D view at all). On returning to 3D
+## through ViewMode the view adopts the new dress, preparation finishes, and
+## no person payload stays in the old dress.
+static func _inactive_season_checks(view, check: Callable) -> void:
+	Outfits.enabled = true
+	var main = view.get_parent()
+	check.call(main != null and main.has_method("set_view_mode"), "The inactive-view scenario drives the real Main view-mode path")
+	if main == null or not main.has_method("set_view_mode"):
+		return
+	var tree: SceneTree = view.get_tree()
+	main._set_season("summer")
+	main.set_calendar_month(1)
+	main._set_christmas(false)
+	main.set_view_mode(1)
+	while main.view_mode != null and main.view_mode.preparing:
+		await tree.process_frame
+	var vm_view = main.view_mode.view
+	if vm_view == null:
+		main.set_view_mode(0)
+		return
+	await _await_dress_prepared(vm_view, Outfits.dress_for("summer", false), tree)
+	var tracked := {}
+	for id in vm_view._payload_looks:
+		var payload_look = vm_view._payload_looks[id]
+		if payload_look.kind == "person":
+			tracked[id] = payload_look.look
+	main.set_view_mode(0)
+	for i in 3:
+		await tree.process_frame
+	main._set_season("winter")
+	main.set_calendar_month(1)
+	main._set_christmas(false)
+	for i in 3:
+		await tree.process_frame
+	# Inactive: ViewMode does not sync the 3D view in MAP mode, so it must
+	# still report (and show) the summer dress.
+	check.call(vm_view.person_dress == Outfits.dress_for("summer", false), "While the 3D view is inactive it still reports the summer dress")
+	main.set_view_mode(1)
+	while main.view_mode != null and main.view_mode.preparing:
+		await tree.process_frame
+	await _await_dress_prepared(vm_view, 4, tree)
+	var stale := _stale_people(vm_view, tracked, 4)
+	check.call(tracked.size() > 0 and stale == 0, "After returning to 3D nobody stays in the old dress (people %d, stale %d)" % [tracked.size(), stale])
+	main.set_view_mode(0)
+	main._set_season("summer")
+	for i in 3:
+		await tree.process_frame
+	view.sync()
+
+## Steady state must be free of the displayed-dress scan: once every payload
+## wears the current dress, syncs neither iterate the payload looks for
+## lagging figures nor report displayed dresses to the cache. Verified with a
+## counting cache in summer and again after a winter change settles.
+static func _steady_sync_checks(view, check: Callable) -> void:
+	Outfits.enabled = true
+	var world = view.source
+	var main = view.get_parent()
+	var tree: SceneTree = view.get_tree()
+	var saved = view.model_lod
+	var counting := CountingLOD.new()
+	counting.configure(view)
+	view.model_lod = counting
+	# Settle the fresh cache in the current (summer) dress.
+	for i in 900:
+		view.sync()
+		await tree.process_frame
+		if view._dress_settled == view.person_dress and counting.pending_person_shapes(view.source.read_payloads(), view.person_dress) == 0:
+			break
+	var summer_dress: int = view.person_dress
+	counting.displayed_reports = 0
+	for i in 10:
+		view.sync()
+		await tree.process_frame
+	check.call(counting.displayed_reports == 0 and view._dress_settled == summer_dress,
+		"Steady summer syncs report no displayed dresses and keep the settled dress (reports %d)" % counting.displayed_reports)
+	# A real dress change goes through the scan while settling...
+	if main != null and main.has_method("_set_season"):
+		main._set_season("winter")
+	else:
+		world.season = "winter"
+	await view.rebuild(world)
+	for i in 900:
+		view.sync()
+		await tree.process_frame
+		if view._dress_settled == 4 and counting.pending_person_shapes(view.source.read_payloads(), 4) == 0:
+			break
+	counting.displayed_reports = 0
+	for i in 10:
+		view.sync()
+		await tree.process_frame
+	check.call(counting.displayed_reports == 0 and view._dress_settled == 4,
+		"Steady winter syncs report no displayed dresses either (reports %d)" % counting.displayed_reports)
+	# Restore summer and the production cache.
+	if main != null and main.has_method("_set_season"):
+		main._set_season("summer")
+	else:
+		world.season = "summer"
+	view.model_lod = saved
+	await view.rebuild(world)
+	for i in 900:
+		view.sync()
+		await tree.process_frame
+		if view._dress_settled == view.person_dress and saved.pending_person_shapes(view.source.read_payloads(), view.person_dress) == 0:
+			break
+	view.sync()
+
+
+static func _different_from(a: Mesh, b: Mesh) -> bool:
+	var aa: Array = a.surface_get_arrays(0)
+	var bb: Array = b.surface_get_arrays(0)
+	return aa[Mesh.ARRAY_VERTEX] != bb[Mesh.ARRAY_VERTEX] or aa[Mesh.ARRAY_COLOR] != bb[Mesh.ARRAY_COLOR]
+
+
+## Tall boots repaint the leg in the boot brown, shaded by the leg's height
+## paint, so the check looks for that brown (not the shoe's sole shade) in the
+## band above the shoe.
+static func _has_boot_leg(mesh: Mesh) -> bool:
+	var arrays: Array = mesh.surface_get_arrays(0)
+	var boot := Color("6b4a33").darkened(0.08)
+	for i in arrays[Mesh.ARRAY_VERTEX].size():
+		var point: Vector3 = arrays[Mesh.ARRAY_VERTEX][i]
+		if point.y < 0.075 or point.y > 0.105:
+			continue
+		var colour: Color = arrays[Mesh.ARRAY_COLOR][i]
+		if maxf(maxf(absf(colour.r - boot.r), absf(colour.g - boot.g)), absf(colour.b - boot.b)) <= 0.05:
+			return true
+	return false
+
+
+## Reference fingerprints from commit 0ba83e3 (0.34.0, before the seasonal pilot):
+## SHA-256 of the vertex/normal/index/colour bytes of the person variant for every
+## look x LOD x cap x colour, and of the recorded 2D triangles per look x cap x
+## colour. Colours: 0 = cf825b, 1 = 5a3d99 (outside every palette). Generated by a
+## throwaway probe on that revision; the production identity test below compares
+## the current disabled-pilot output against these constants, not against another
+## current generator.
+# __FINGERPRINT_BEGIN__
+const _FINGERPRINT_3D := {
+	"0,0,0,0": "ef235b919908eea5d2cf95abe14b8729284994153e7a7b35210073e7e2daee6e",
+	"0,0,0,1": "9fec7c1e8d17cce76afa654d9e30a5ef96f0ee71efe9247cf3a0c9c9f62e2430",
+	"0,0,1,0": "c3988d6fb054342b7d3a3ee1c53c3ae74128d489a319d293d7656deeca41fd4f",
+	"0,0,1,1": "1b92260ba25b35e2e3adea51ad0b241915f055c11177d8b9ecab5f83a659493c",
+	"0,1,0,0": "721a092f44b7ac8d3df7ed212fc817952c989536b471fd9d2bc311babbca1ad0",
+	"0,1,0,1": "0483f0f4e445d0300ec2e8ca47d479308489196e17f20e47ed6fdb1f03c6e6d6",
+	"0,1,1,0": "f26efb29b11d33532de1cb7d8e5cd34a2e297b4370d0a544185bbfd9da7e150c",
+	"0,1,1,1": "607208b29a0991e35ee7de3be4d809fb21331523399fac716cd839a6883fdebb",
+	"0,2,0,0": "a838c60f5b6a2cbfded0021052c05047e726bb1b6a0978db363a7d07d3767827",
+	"0,2,0,1": "1f4a8c62c758ac8d9f771d190efb39d3eb3772d67cb0d9ff0137be2d6b15a240",
+	"0,2,1,0": "4dbd08f0234f68d3af3ef27d6f960972ecb3d30e43c19d83a40a1253a626d2e6",
+	"0,2,1,1": "35f30f492db8a086f7310958d0a9a8eecb7093e74dac93744813a6ada20743fe",
+	"1,0,0,0": "ec076efedb36b2e6faee57959002680980aa360d9e0c52a79eb413e49702dd60",
+	"1,0,0,1": "ceb32e58027045eeb553009f349fe9cc72d46973068eb8ac19fe423c7b8b64f9",
+	"1,0,1,0": "3c92dc4b7c868a5cc5a539ebbfe3517e607526b6f0ac7c8cf466ef6933d5d933",
+	"1,0,1,1": "8fb337cdd0dc15713c1be7c2d31812f44a578b5e92d866d23dfddb0a216cad26",
+	"1,1,0,0": "e49be4f92099568f92724a94b31fcc1c489899f4af6500801df2ed34a585be2e",
+	"1,1,0,1": "a12c034981774eb3088e1334e978cfd1bb72ca615b5388b0f17bcdaca236f94c",
+	"1,1,1,0": "b63ac180eda7332c583a12a231e01ec2538cb72d3c50f275a603126794374983",
+	"1,1,1,1": "716674a6a0a50f60587d4671f885052c086458dac7da35778de4975345d40690",
+	"1,2,0,0": "12ad0b36f305ac2b5f10c0b03eaa17d1674932f85ca4ce9e71b9fe2b2f57a33e",
+	"1,2,0,1": "1631f0de12be1679e7b5e6468daa4226838b4aeabd44b21639a58af966d18608",
+	"1,2,1,0": "bb85ceace61138aae394baa071fec0fbf33f108d8dbd48bf13965f8c7b83567b",
+	"1,2,1,1": "62b6e72c685a13c092220374ee76f4338a073847d84756432dadfcfe2352254d",
+	"2,0,0,0": "cd1eadeb982f7dc350d4b50e7591b789b645c0b7ba66ab2b17b567cc80d6d2f6",
+	"2,0,0,1": "bba367c72a209f18f22da007182263e7aa99eba69e3f3fb253bf4151b4f9f4ef",
+	"2,0,1,0": "f6f4c90cff0d6ef36ee94de7d5de1e9aba143b48e4e8d5c97f87d2f9929d0766",
+	"2,0,1,1": "fd6b1b96c7af5c447bae8122873da46e591df66b2fde012b70daa86320c32985",
+	"2,1,0,0": "ca713e44478c43be122c690c3e6108f3db9f44356c0ea9dcfc5336689912c323",
+	"2,1,0,1": "b6a7b457d3aeafdb296acda4069587ee84a83709ac8babce556eb220f592a714",
+	"2,1,1,0": "33ea7ba4c573a867e230785a94ac01f016caa0a335bb6ac9cdd019b37fd1dc2b",
+	"2,1,1,1": "94d37180ec415faa48e064b1577bfef500e4e3cf94fc9556ba24160b8d889eee",
+	"2,2,0,0": "5a62f28f7a94cf859fe4f95b70da4d25577ef8061090780c49e7471244b2da7b",
+	"2,2,0,1": "ae7f29d209f5d45c58588f18699412d332dc791b347213368d3900d005e7494a",
+	"2,2,1,0": "8cbb5fd538fe3fab3ca518bfe10f01528e2adf3c8ae246122900568288dd1241",
+	"2,2,1,1": "316b2430618e74eb243d80f10ddb76eeaf8306a13d60eb6d2a7256c6723ed3fe",
+	"3,0,0,0": "fca2e8265c5f436d7e6c8e8b4ae7866f0953103c44c2ac59bcd906e3059bad33",
+	"3,0,0,1": "b12fa33d2f183b67a2f8b5160e86d1268bf3bb5aa57acf1da8004b697142e657",
+	"3,0,1,0": "42c1c2ee3879b33ade1d8802dbd4d456c7e67ad4cf1e418dff9321e273f68a4c",
+	"3,0,1,1": "c374b87d08962d6dc3d7f4f4eee815362ca7cb6e43983d61c751b5b41dba1d8f",
+	"3,1,0,0": "2b02ce323c5afee4bd2cfda0021a013e2b0ccf5594f1e6e0bc41ef9431b9d6a1",
+	"3,1,0,1": "a264d3d8fed952fbd73820284197a2bd08fb500cf48a0b6be7ad9a01f08b0381",
+	"3,1,1,0": "68be8fccbaa9298cb80a49d62ffdd66ed1feab450748cf82ba5f432207a9398b",
+	"3,1,1,1": "eda723bf4bef489d7a59a7d285fc30a90452583cd50963731606a6686d548c29",
+	"3,2,0,0": "124fade72e6950b4502aef3e939039b4f5645ff0c09d320f7f652a91b92b8ef1",
+	"3,2,0,1": "25943207068c3e6344dd70c46e57c3d31a23584369214b43ff1ffd166fe17fd9",
+	"3,2,1,0": "96ad474409ce85cb2b559f1986c871980eb080a90c66bc4eb4f2b6ded010f866",
+	"3,2,1,1": "eb193bbcfd1970cdfa2e4f83f0de613d780f19a15e23f4bee7bf02509d012693",
+	"4,0,0,0": "0a903ae2c6aed6564e03a3eb302a44788f0499f7d7c29a3ad7e327a093c3fd8d",
+	"4,0,0,1": "fa45dea7ec229b20eb4fe9ba927abad310ec73f7ff167075e076798b60b77763",
+	"4,0,1,0": "3f2b4c8dbfad0659a3350002aec6e16af3ce4237ca84510b50228216b7adc8a8",
+	"4,0,1,1": "f3e776533fdc80183c0cabfb08e40111157d3b7414201095fd1a51130758ecb2",
+	"4,1,0,0": "78e1aafbd00934b846835cf4ec5c1d3415ac3b09efc531230526d946c7fbd6c6",
+	"4,1,0,1": "17da10cf9266032a7e4a61eea1193ffc8e57c9df5bf928c8baa1a736449116c3",
+	"4,1,1,0": "4b7ced32c68bd9ce0e95463de13c706f5e6d013b0fb88fa87e6085157ba63d11",
+	"4,1,1,1": "d4398b55f09bf0529d3b165d9e9cff7982e878b2c0aefbd0e71b00e00a8a7631",
+	"4,2,0,0": "c34f03ce6fcaa8310d9dab3e62efbdef39c68fcf86a908c2fb16ad8fdb1cda8d",
+	"4,2,0,1": "957dbcf4480e73970dcb8a1b14a913a043476c5f78a7261e7af713e1eeb72a0f",
+	"4,2,1,0": "f2950ca3c2bf70c550468720e1e2aeaf2170019a6c704b0e319b396593f327a3",
+	"4,2,1,1": "238f9df9ed32e4cb28104a7bed81459c09cad59344e68e0bed2c71af71dc791a",
+	"5,0,0,0": "5d4d66353c2373cc708a97ab755788efeaf3f3cada2a487399d9a42803cdb357",
+	"5,0,0,1": "2203e2c8b1a695f84ce498530334f405ef5e2f3c9a0b0f063f1f27c1ff2155e5",
+	"5,0,1,0": "e9263a0949520acc33e92ce939824545dee3ed21e61fe9d8780a0c48f7a606d0",
+	"5,0,1,1": "b3c9cb9d56e2c628bbc24a0607748c3a81d896517be8d1bab8231e6662dce4bd",
+	"5,1,0,0": "1e8dac24e9d3f8db09395bc716831b909db14c74b072a576d0a315fb9f015e29",
+	"5,1,0,1": "27c142847ecd869108adfb1a4d46d13fad12ebf895206543b54a8edbbb312dfc",
+	"5,1,1,0": "32ee16725cbbde0e191959e1811bffa31290c06a1a6328303d634908e4fe233f",
+	"5,1,1,1": "4618b1c8b4c0b02819e50a0be77b584d0aa8474c4fae21f58129f4d8f7e841f6",
+	"5,2,0,0": "da3354f048082a2276b109513363d50b235baecf898e61b5723144724e052dec",
+	"5,2,0,1": "9be0c5cb233ba642a08011bbe4d157180f3d8ec2606386aa7f9cfa6c4441b8ec",
+	"5,2,1,0": "7fbfe0c20f2c855a54532bf01855711f792aca6fa50b55c3a57660565dd120d7",
+	"5,2,1,1": "f9ef3606b9318cdca3109940d98bbee2130438fcf6716badb892a990cb5ea598",
+	"6,0,0,0": "dd34dbfb9e701c05e6ed137d2d697b41eb83a8a91f72aaee6d5a563f7be083f5",
+	"6,0,0,1": "57fb7b5f76c16fb5f63f5ab537bbb48b74759548d6a02cc889a312608ddbb5a1",
+	"6,0,1,0": "143c9ed43d6d8314b690e97641912b35105f7c111be6b7306d74ae7bec7d514a",
+	"6,0,1,1": "d7ca65f3efbde68aedd7a7304c24120039f649cd54704e16aea7e8bd0aa9f62c",
+	"6,1,0,0": "bdaac6ca6f27e9cb5c3e8d0216604b0abec7cad5e8fb9e95880afabd3e596150",
+	"6,1,0,1": "2b0c005deac1875341bcda4d9e7344d12a511ed75a237587a48b0d7b7ca21118",
+	"6,1,1,0": "d569a48668f1db71fbac2715255b80f4ead96038ecf64edd16e3aab4f60043d1",
+	"6,1,1,1": "e6f2149f1f1cc7821f29a8c492677f3219016760d6fc66509e44c79df2bd57c1",
+	"6,2,0,0": "8b90f002aa44f68c7a49f224a6e2c601e664ed1b0a859770d4cc4ebefd70f40f",
+	"6,2,0,1": "41a2ed11640998f66313b9d4254a94ccbb39f42ccb537be7c4a02a59116dee95",
+	"6,2,1,0": "621f82502733177944c379c08ab671247f96c3b0e99ce3b73d4518db519b91f8",
+	"6,2,1,1": "a64ffb6ba0cb4377aca98f7d5d1b16a2a9eb3870ea6d92cc91369af3f2990358",
+	"7,0,0,0": "757fa6da803d5230486bbec79a5dcdf6e2a269aa6de05d909783027f89cd7a80",
+	"7,0,0,1": "f300d461a39a398665ad4cb1cee00e56dcd98f17582f7f28bf3ca1379cb5d6a7",
+	"7,0,1,0": "6c27d8d1eb4f2c5269b719853f60812a5d1d7242989c36267668d026acffe62b",
+	"7,0,1,1": "865581448d5767c9f3619ef833d846388ebb69fa4362ecde598f78cef22a059a",
+	"7,1,0,0": "6f30aa69953b1713448a2829e4db8bcb9650824a076f32e4ac1156a4bfd183de",
+	"7,1,0,1": "22db0e362662fe1879a07b41e17120b490ba5c1a99de6cb464a91631a115ed9e",
+	"7,1,1,0": "d147613d75f1f022fe6a4bfd7c2a68e28764c82aeae9fa1ecf05ea48735ea07c",
+	"7,1,1,1": "a329624e10bf7d1cd885a0efaecf48c478fdbafcb9f857a39d8f968185d08806",
+	"7,2,0,0": "0a5e5d50efec40a36e8c9adfc6787feac01f4ee868e0904db54405769dc37180",
+	"7,2,0,1": "6c7bd0194c9b33ef06bb25a916bdfe0e174fc5a1043c1ffd0306a95a31f5d913",
+	"7,2,1,0": "2b6e31d15577be144392cdd0872a5002acef363fbe4b48dabb009a95539a6ed0",
+	"7,2,1,1": "4defc5d4316106b35aa7051fcad52dd5c91eca9f68f998a107d11c5316ba18e0",
+	"8,0,0,0": "c7673450b09407698f0a2dddb7ae0f46cdd6cec8eca1a2a8c8c5a66b6c50c291",
+	"8,0,0,1": "18a6d218c4b7cb9205df10f544f296e55286518d51418cf9a39dd3d3907813f6",
+	"8,0,1,0": "aec056bf7a9e76f327387062fcf220c4ccbf93379aab01ab8120bb73c9ac6bed",
+	"8,0,1,1": "03de313189db61fcc14c8e81a7bbe91ffb72fcb3537c4477eca2557c686e33ff",
+	"8,1,0,0": "50def12aa4d18adfb82e5c713ac0d68b9e53a9b347b18636d46b3973405136ad",
+	"8,1,0,1": "75eb7fc0924f5c2dd207f371f9295ca8afa2f9f86437898500c1b1ba0bc007cf",
+	"8,1,1,0": "2d676706cf685bd170c65852e0d78a91c6276ff609e25eb43f1ca385903c28bb",
+	"8,1,1,1": "74533bdf67ed70befd67b405c4e8a69e0543a395f59131fec946791d3774a3a7",
+	"8,2,0,0": "26eeea5ef050815573b0c94888c75006a895752405b42f7cd76f9d3da7a285a7",
+	"8,2,0,1": "e73b189792575ef766e51ac2ebcd4550bad7551fc5e84e66786692a5a14f0b06",
+	"8,2,1,0": "96ad474409ce85cb2b559f1986c871980eb080a90c66bc4eb4f2b6ded010f866",
+	"8,2,1,1": "eb193bbcfd1970cdfa2e4f83f0de613d780f19a15e23f4bee7bf02509d012693",
+	"9,0,0,0": "5b45ac9038e0ca3e723a24a51d902791dc5c240f54140f7eabc0f66120ded611",
+	"9,0,0,1": "492f8f0afee1fc377f15a463af45a67306a37ec471e7445b6c71d3dbcca2f00a",
+	"9,0,1,0": "93596a84e742e96ac2ec2a7b61a357683540dba8e76d812d224a85de24dbb1c5",
+	"9,0,1,1": "eb41cc60b23412f00ae33aa9b9771025657058d89079d5eabcace8d049ac06e2",
+	"9,1,0,0": "f33f4d8c5b3e7755de3e4aee0f51cb9c678d1754efe42265b4e377cae97e8591",
+	"9,1,0,1": "0277c39926077ab5dc1d190b0752f15fac7e6c0293e4430585443f45a7a83523",
+	"9,1,1,0": "cdc28a163a74ecd01560a205f10154409a64cd71ae4ef686d2ad4a8db6b91a32",
+	"9,1,1,1": "1ee61b97770a29e6945634dfbaca4a363378fb4da0d65f7309a2da680eb67875",
+	"9,2,0,0": "911889940db169de8da53667058dabe20f7c76a11f7adabcad91a80f6b0e93e9",
+	"9,2,0,1": "fe9ab1c2ac226643245dc04deae3e426b3dcf9790ffdeb5ff18309eab5be3f80",
+	"9,2,1,0": "0801c555530745d64e456f0c13fbe930a093fde205bb112f8feb79a719b7e371",
+	"9,2,1,1": "9cc4aa9da3fbfc65f3293c914f6ada652394faf7170e180c8808743737eaf831",
+	"10,0,0,0": "e6bb8fe66f40cc34699f3a7d1d45fe5240c4d639849afc2d136235a0eb5d56e9",
+	"10,0,0,1": "e96832853c2a20d6775dede9147aee8d119894c9038f9a7994989bbed92fc7c3",
+	"10,0,1,0": "31415b3f9cd4060e2936fcb6d7b3919b7e397ee1162225dae0235cb8d78316f2",
+	"10,0,1,1": "1ec26cfef85b412b6aa6b424479fdaf01aa0e091eafecb05e608e10c7a681608",
+	"10,1,0,0": "a6021005cbc4f983ce73f79bdc463a5cfcb0563dacc18d1ba19994433c054bc0",
+	"10,1,0,1": "7108c9579ac18a1aafefea926b7c9907e4546559f29a40898573c403cdd0d4f4",
+	"10,1,1,0": "2ff0b00b497d4f340f947485daa5cfa0b5bdba38ae9838984c60137fa2a6342c",
+	"10,1,1,1": "b064d8551b5937f03c478039ba06c514515b435aafd943698623be708df14f9a",
+	"10,2,0,0": "35d52e24c1ccdbb97dcf9b88c890e6f546ef08408ee08c90732da457d9be668f",
+	"10,2,0,1": "14064439c03716929144347faa18b89a374b3f2e5d179d14da7764aac12d0b7a",
+	"10,2,1,0": "36cad8d980a72d9bb0d69f6c3d89198817d74647402b11e8ad0042e145ef9567",
+	"10,2,1,1": "6c23945197252a0271905b1651593c98fd791891216d0baa508eccaf5fe900e9",
+	"11,0,0,0": "f831ef61bdccc47b33439c243e9b67e901d75345ba532b24b2c82fe623718293",
+	"11,0,0,1": "ed908d6c750b9bb5c33997a6c4d5e8713b7502b6154f784730f755c13956c6b1",
+	"11,0,1,0": "5859125d5c9e9b3e8cc04ab581de7820312aff9e760ee02fdda3b1518a6f0f7b",
+	"11,0,1,1": "d43593d141b034255434b8bf3eeb009b55ad4610ddec9339c66cbcbd7626088d",
+	"11,1,0,0": "8f74f1ba7c1315ab431a09725ed916124aad560d203d850a2775a9c0586b8cfd",
+	"11,1,0,1": "f9a4aa300fd14567fb700b5acacf34d1027f02086a93735a595a18b8eaf8fe2c",
+	"11,1,1,0": "44777654e24304edbb7d0a8efd17ea6562ea0248aefd815c0cb8c2c210717258",
+	"11,1,1,1": "abd7216191cb03a0dc8ea32e5e5eae93ccade82702f6bbe592f43e44d6102af1",
+	"11,2,0,0": "d27f45ae5ca537779ee439cd2a06efc4826186a3000bbabb223ed278964a0c45",
+	"11,2,0,1": "8acee142946cef6fbb953e687628216007fc9a4a446a45a6f6aec590605f1fe7",
+	"11,2,1,0": "c3e07558ff9e80bea03ae0a34b730a01857a0712954a43d5665b32f5d1677022",
+	"11,2,1,1": "04341fd896cec7fd7981a22748c68385e3f0a3a9ee60e1603a37b6093c7c9f50",
+	"12,0,0,0": "ea109adc8eda25223fef9e4b27c127e5dab3008ae34d1140336450dd115abdad",
+	"12,0,0,1": "7e6cd6d9f8daa6e427dff1d20735fcd12c2dae8821fc454d54239ec9373055d9",
+	"12,0,1,0": "75c35078ec0dc940394a88154e85cceb8a6162206248d0dca24f277fb2cebbc6",
+	"12,0,1,1": "672847abc70500342b0e308204e407ddea3ec184d208586048dcaa24cea6b71e",
+	"12,1,0,0": "bb150509156a1d87314faa6a2fb66b093f71e28afc1f05eae01e6a16fca29c7f",
+	"12,1,0,1": "86edaa3a532d152f843f8a50b9c4ba8defcb9834dbfb903ece62ae6cbdddab07",
+	"12,1,1,0": "ea9335d9907968d6ed52a34d7bea4d8d8347d7924d03248dced5ee3f21de26b8",
+	"12,1,1,1": "97b87a02614aa5ca8b677863b85aacbc7429b9ee89394384005e6e1eb09926bb",
+	"12,2,0,0": "1326231fb34f40808ad304c80597e1e686a3eb159676b78384006a2ed0bfca8d",
+	"12,2,0,1": "31d5931aedd24b4094446e58b0ecba82e41d1d49093bff869260f4175cb9c9dd",
+	"12,2,1,0": "3d8a1a2d6dd3af8e483b4b062c5ec937392f9a86351b71097cb5028bbaadb1e9",
+	"12,2,1,1": "3b68fd122d7b675bd0a338a61991f48e6c8dfb14d9a242c75f516bb670f08b82",
+	"13,0,0,0": "d3f5509f01335f98e33117766ed7d7d54e50bf2ef389aeffea7a1f9f6df5e754",
+	"13,0,0,1": "c13e9cd59ae0a323f4f52343eee6448507202fd9a3b7bd0e52617f2a59de7ee4",
+	"13,0,1,0": "2ce942a95d05af732ea60a924ae14ee7e3a8bfdb55d9baa03b5fb453bc1eb0c2",
+	"13,0,1,1": "29bb15f2dd9a8de6a46eed232ee546fdb46ec47295db0be68a63c96211275f8e",
+	"13,1,0,0": "af06ae689093321f9f03c56bf0e9eb059459ec51ae7eaeaa5e7e74558839d440",
+	"13,1,0,1": "55dfd5f0a572ac73c2906b0000a25fa19f45ac66e41d699c563e411e3f5689e6",
+	"13,1,1,0": "537bb4c5ed5410f9be6dfffb454221241dd0f2247b8e08097e3d18d891103e9c",
+	"13,1,1,1": "3d186d4590116b2f98c9532ea57be2a55284566ce2a19e93d881d9e40454c7b9",
+	"13,2,0,0": "c69a6d28165c8eadc33ac3ac90f9f880906beefc06245e8297eb4e4a2d419b61",
+	"13,2,0,1": "2f8f708c42d8f5b5cbdd8626af55a4a9bae421781c362af85ff38b605c30443a",
+	"13,2,1,0": "c9f3906dbc78b1a4f0a39fc2d68f641078230401846fee0923749bfc6a0c4400",
+	"13,2,1,1": "bb8f71eeb7d023610be044f109346b3803e73863272ae7c96bb39e8fcd51e488",
+	"14,0,0,0": "645ac9305ded1be1c9be143059274403e5f00cf6e55e54d5d94b2b6da5e8f5e9",
+	"14,0,0,1": "2c40db18965ff7c1f716755e0f167f90108e6fc49f53e82103f89e68730d18e2",
+	"14,0,1,0": "1353e4ad06f7eaec0cd6218d3ac855e370c4be291e4a9dff187975b8738f1116",
+	"14,0,1,1": "19788e684129e706873b282fbd63c459612c360d96805121f24b383bd1059ff8",
+	"14,1,0,0": "7dc1c2f7aec993f883e9a35fe40d99e0f14f8701b8eedbce9ca90df430d12f01",
+	"14,1,0,1": "208319442a5d8326d37fd2b632b999730b67b5da66dac5ffc4cdcb6603328b5a",
+	"14,1,1,0": "a8bcb7391f7c6b20b1b58a7cc116ff7d377952df936c4e4172127bdbf0059535",
+	"14,1,1,1": "e2cd05da8682c4e8c8a7b322aab1dd60915be28125bdb3265a7475f8fc4a4f08",
+	"14,2,0,0": "7f0c3ff2cb53677adc3db76287b1844438cf596f4684156fb0ac32f3d42c3129",
+	"14,2,0,1": "8c8711d4513f3d75f727c3ec79a1623348365445d3e5c44f0569c8e4544b6e6a",
+	"14,2,1,0": "ec1b20a14d5e7bdbe1347aada6a609e6136d1e63f9bfd010689f25be269a7d4b",
+	"14,2,1,1": "05e58d069e0e16ca54252900d65e2d2391f387b18894319917e033dc8285ff05",
+	"15,0,0,0": "9a701b74bedf7f8a37b92fec415f47b935c07690158944b84c1635240c978b98",
+	"15,0,0,1": "d52a192f948bd5f72b9652e522226ca255d4fdce501e2e359d38aa4db7b67b65",
+	"15,0,1,0": "036164385b737b2936ab0a695da8c94e5fc7fde34be6e612f3531b1e6e1ff149",
+	"15,0,1,1": "6e29fff6ed14790f7a089c65fac0829f6467ac630e24457a7e80a2a2937c2d29",
+	"15,1,0,0": "0cb83292d9a915b5cd0e3154f620efff2443f6aff6ff02c028a6105fd14017d4",
+	"15,1,0,1": "31a10c0bb87106a4e5f48b6795f78df257908c6086ac0236f479b953333e3103",
+	"15,1,1,0": "df19b7e174754a34f4baa20af1fce3e597956eab324d5eb41a82fe378f0cd1e1",
+	"15,1,1,1": "3c98ae2ff10023758e21869b7eb5e396595e12a81a3c7decfc258b422413d8ef",
+	"15,2,0,0": "f2061c7fbb3dcc3125d13a2669788c7738f4778612406de84c3d9405ac0f84bf",
+	"15,2,0,1": "6d870f6ae4b1e747e53521797f382a8f67868477c013661d9ebd83c948dbb48e",
+	"15,2,1,0": "8c09887a1e4c42d823366824f38d0563d295843d3fbcd995939209f5ec91f60e",
+	"15,2,1,1": "c1f579c407aa3bbe76ac6461afd57c5a28b9fbb1e315c8d6cfcc7cba8332cae3",
+	"16,0,0,0": "cd64fec4b50467b0d1555984df7db7701c7827f96ccd196bb7f5af51cf4bc27a",
+	"16,0,0,1": "c35cff3878aad1f80c734b75ec1df32c83f099caf5611f751b632e3b823f621e",
+	"16,0,1,0": "2ef645f6ddca7861c6bdc4dd6617810593bbf5609b3b8bdc8173480f7c4d108f",
+	"16,0,1,1": "05341516dff8e0bbafbc2a00bc0af1978f671e7bbb07f244b61e27bae279bcd9",
+	"16,1,0,0": "c8128b09ffddfd9cc6d674cce4567dac5425ecd4afe98148291ce2e0b8ee40ee",
+	"16,1,0,1": "075ad64028a241905d8790b8c5c6849d9a31e5e75bfe8061378b9385e0268466",
+	"16,1,1,0": "c6c07cec9ce4d559a26dbe88772649cf703dc817fccd5955b368381520ebbb72",
+	"16,1,1,1": "8e6928708228332a26859e5eb761ee7e9718db4500e0422e028014d54436abb6",
+	"16,2,0,0": "baac541409108f3916096b1bfc6ebbfc700096382fce1de092484ccea384aabd",
+	"16,2,0,1": "7bc583fba33256d1bf8850687a7f32be2cdff4a4e9d1fb0e5a3718039278fa1e",
+	"16,2,1,0": "77e6da162f059b1d9bd9b3010fd99ebdbefca4c1a4478334c3715f2198e8fb55",
+	"16,2,1,1": "dda6d6f9ddc4b603a6e5f0673b31cd9a2fe6726d2583f35600eda0fe02484ff5",
+	"17,0,0,0": "a369efe813814cc656071100154ba5c038c10872397c0d856af25be1ab193bd0",
+	"17,0,0,1": "3e3afa0e532dd99255653a14bdeeebcbe8bbf8f0c8a28d66ada363dba7226d4b",
+	"17,0,1,0": "20ab3c299e7c16cb888f86ac08777f0d758295e315d87dd8253f99eb925cdb2b",
+	"17,0,1,1": "1d3446b0c41347c514fe135a51624f1fcb5f6a15c97062c81d098e1745600a21",
+	"17,1,0,0": "e2583b5aa45bb42a7da6e6de11caa79f1c0cf964f6c3fd2a7f6c9f5f88113fb7",
+	"17,1,0,1": "c9bae28307f896841084108ed51dea1ccc80494c0ca8a7e54bfe0ca719a0607a",
+	"17,1,1,0": "5201566c03a07ba25337b0365976849606dc44527a7c34a4fe6a57c4990e0d74",
+	"17,1,1,1": "3e71721cfb1f1be91492b426ee242fee4500275044bfc4ea4e337262d96fe2da",
+	"17,2,0,0": "473234be02307ea1e137cbb6b02f61df9360e2abbdcd9e86528a9f542a4b36b8",
+	"17,2,0,1": "3d96e65a71957005cfb55b7c50f783a41d9bc12b9e6ee0e845ffdb57df802ee9",
+	"17,2,1,0": "3128a3a14a391a227b805047bcfdeab07f80d1a4dd6b683765a83eec44d5dcc7",
+	"17,2,1,1": "21fac614ea2ca1eb757ca6bd0b16067bb21cb6b4851e2f85f4ffc4dc60ba0f07",
+}
+const _FINGERPRINT_2D := {
+	"0,0,0": "559a3ac180878c5568a473838d192713e1daff7eab93e35c40439549fe1195fe",
+	"0,0,1": "2170a8e026a450315004fd0aa5b2d9c5a6ac1a75009c0feb5b1a7d4b4ddccf8b",
+	"0,1,0": "1ccb7d9dc36b684ffed50f7a7f082a8e4be50c4b5489337e6d8598ccb1255115",
+	"0,1,1": "d1fc322981f25c64c6eca6db613141de25ed31ed2d582d8d4675adf0bd95d3b8",
+	"1,0,0": "4626332fb46d588b75cc82ab5277570ede3b1ecdce0fa8126a5e0b78d4b023c1",
+	"1,0,1": "71e31dfa01bbb999e95bde1bf9613ce7f0829c26f1d2dd7daeb4947a700dbed2",
+	"1,1,0": "7e65035882225599ff205498a3489d9fa929588d2a253e06a1c62a0cfc4a6112",
+	"1,1,1": "c4131ca4149e94ad08aa398af85578da887db7e08975cdb12a9f6321e74fae2e",
+	"2,0,0": "f696fa29643e294bf75dbcb76b997c1b5adcbbf93fff1f4034a41b19052d0780",
+	"2,0,1": "229c683525a8db2487017f6cd4d19a0ab9c4579bc855a50e44a25b22578b9f44",
+	"2,1,0": "6dd53135be8885cbc7f6d9548ce7b151ba053f01ff75ea1a80af3c4ea84ceb8a",
+	"2,1,1": "feb68d133808db88f9560f7a77463941073a34b73d8e828784cab332f7cd10af",
+	"3,0,0": "8d74e495f0419577cdaaac0035f7f338fc8300939a28c00645cde50cefe29c40",
+	"3,0,1": "83392eb84cd65f5efe1a0cef23d0800848907d0c33cb5eb1c37efc8015375b99",
+	"3,1,0": "8ca9a043a387bfc66a8cbe7135f77128ed68b23047f4804900d8f612ed9ee13f",
+	"3,1,1": "f73352ac3d0b2dba1dec7abd299fc1115aa56ed5d70477f5ec2c6ec171a5a5b2",
+	"4,0,0": "2cc3ba2f88b70855e026bf496d5a6c0af112f430ed9b33d0e6eeb51628694556",
+	"4,0,1": "12563e017726fbb0fea7c30208ce47524377aa66f44e1b94b8bb806a11577707",
+	"4,1,0": "eb999166de1f34abbb3682b4697a660f9f95c328725e9b419e16583125963d57",
+	"4,1,1": "bd352f8af1c13ba2edad2702c5d5e4ba5de418c4a446ac5183d0c9a96d6555b4",
+	"5,0,0": "74a0a86fd271d0d5a6f6834cbc4d604c30033e2e38c20b6784aec2a52aed90c4",
+	"5,0,1": "253c83951a83f167c5eff03b0868e4e25d96869255a520dd9bc34a59f498545e",
+	"5,1,0": "7470b6aa872c2deecc08f2c270deb742694706cae0448026a6059dbfc397b03b",
+	"5,1,1": "fb09f79984918c83d3f21c49aec84f5ba4d4736063e44416c2a571a00090cceb",
+	"6,0,0": "754810058f7288f12a230fa9b6fd8f12c2591e177eb82b89ae9f17550c31ca84",
+	"6,0,1": "ec987ff5f65805dbcafac36e0fc75b949e4a12268269eeabf1a8edcde8180dbc",
+	"6,1,0": "7223e657b8026b9083ce978314eaed4e8740e316fafaba4a5dd77615c550722d",
+	"6,1,1": "db73021194edeb426c24148ddce4c3edd838dc46a748977a21ce5b4405b7e025",
+	"7,0,0": "cdc96741047860642f2bd03a08ca8977bee87e9bad919a0c902d93208fde53ef",
+	"7,0,1": "a167257fd6786d948f18a631193f6d226db333515618e89a91b4c5bafcab7612",
+	"7,1,0": "75e08c0f9c4b3c01c690362717eb079243b5e972f2c6399903ce1ebf85da844d",
+	"7,1,1": "1ee599e9dc00ef9345b54cb3b1ca2fe0d2c584939718aecc11d2c9136b976022",
+	"8,0,0": "a86b5e3ec163a00b1904faabf351f9d599eaabb397098e7bcb09e161241e9a81",
+	"8,0,1": "db8abbcdf8214fb12645e84d963ac7158f69ffe553a91c95a2f7c8e2b9494b0b",
+	"8,1,0": "346034229434ad5d072889ecbcf71a7cce5a63c1a19abc07a9e29ebdf1b8c74d",
+	"8,1,1": "ee1d79be940135c564a801eaee1099bcfcc80cb4aafef64e1a27c91f8a2857e4",
+	"9,0,0": "8583923da67bcc84f516145e4c030e4407d231da3ba47001e14ee03154110a57",
+	"9,0,1": "480e2630661d1fd52107f83f9bc9f57089e071fcfd2794f4a806c327df7f9f84",
+	"9,1,0": "bd89596e227b39d305080c343ae924dea5167de4640d133757010192d3e03d12",
+	"9,1,1": "cef098672cd1f98ec22a299139545d43f261ced7dadc770bc59b125635749829",
+	"10,0,0": "9f08b4b98fab9d658fe3282104580adb0e8b0dea49e2b982b465f5f8ae68d545",
+	"10,0,1": "2765b8fde5f040869cb632dde182ae9c611fc940e71dc553f24527b3ed779ceb",
+	"10,1,0": "39e330d1d56ce9e6baebe286d738a73f50d12612bc59c068db43981c23b4853b",
+	"10,1,1": "776aa182606b173d13bfa92e82689fca80f3bda5eff6926b4c79f02ef02e19dd",
+	"11,0,0": "e6825bad6417ab7b655692c2d41fcc8576632af4388737b2e3e636c50a7cec19",
+	"11,0,1": "b0622694ad88dee9e84e37fc774440dfcd3b6044d34321fa6b4c002f63aa0c08",
+	"11,1,0": "d9a89a8a4ff1a93fe7a3671deeb38274b79c5de237c92e1c860867599bef6600",
+	"11,1,1": "45e662bd9b3bbfc3adc6f403f1bbc006bd7bb4dace11427720ca64c55fe007fa",
+	"12,0,0": "5f2bafe32b0daa60cb79182af412340d327f0d78d3842665de9eeda823230dc8",
+	"12,0,1": "12c4135f74a7c5963393e87cf97ef97f699e22798bfda25f3775ccaf873e3052",
+	"12,1,0": "67f40c558e31bd1bf409154e9a413f9a1e83f51e4b3a71074b35e59c641ab38d",
+	"12,1,1": "b31388a7bd1fa717d0169de67f06774a986536d2ffe4e12fdea23f57dd2fdbc5",
+	"13,0,0": "cf8987d0b45922eaf3aff492293c1d2ded7728e9d80a0da899bfa391daecfa21",
+	"13,0,1": "a9657007ad1c2d9cc8b934089444d0b5f5cb563f5753952462296f475da86c49",
+	"13,1,0": "bc4d946ca40ebfb8fb5e6b0520b2be24830ba8ece34c0678bfd942e7989bf816",
+	"13,1,1": "ddfcb0272e31f0decd76943d8d4ae06a882aebb69b25e71494ee1f511e10e0b5",
+	"14,0,0": "fd2a9a16ddeab39cb80581f28869e177d3a5b0d9431e06d75219062c19dfe621",
+	"14,0,1": "c3ec58723b2e076a2a6802e40184b52277fd970d8d56b3bee61c0a6373b2ab90",
+	"14,1,0": "a61d6d361f594fa2c4674bb1d38475e36e85f30199548708713f2a7fa3da9daf",
+	"14,1,1": "2ad3ecdf6d90f48edbead8e75ab92dc2ee903ffb43026a76dd43639260dcd2e6",
+	"15,0,0": "05633ed20f118445300358f7a05201e00e77aea1d407eed905ca026e21c3dbf3",
+	"15,0,1": "d2005a3659264a9ed4df451b053c2329b4886edf4a9bf82f49e8985d4ff62ab8",
+	"15,1,0": "1639d0f7c42da506d2cb420391ff69043617d61a9d8b8a4ec950c38375e43c12",
+	"15,1,1": "17befda994bcc626e0107e1e2d8a5a93b197364e373de2890368e58930e19e1a",
+	"16,0,0": "f357ee2a75bd90b653ffcc52726a865e1b413afb18f089dae38643c8f3cf10f5",
+	"16,0,1": "3abc88130429c35a382bd43a812bb039f4b6697ce8f6cb4a878fcaba589870a7",
+	"16,1,0": "0bf85961c0b4fa477b497907d135cc5361da345015548b2ce6af13371436bdc6",
+	"16,1,1": "404b5441c2b32da8efcab9e92e4cf8a9a82db2031ae19561bfac9c5207ff2726",
+	"17,0,0": "43ccdc7cbabed19d4398bd578c50fab50b61297e96890f364cff61f599ceb6f7",
+	"17,0,1": "928c869d223623afa1b42e0ba79c7feea973a736b29510f7d2355c4798aaeb3c",
+	"17,1,0": "0204ac568a6a764db4ab6779a6f142b36950cd4b1e36d3424165f0ee4756c166",
+	"17,1,1": "cee71add5815b75552ae0a98c88ed7d598b32f670f8b3bde96f6c0f41b8221ce",
+}
+# __FINGERPRINT_END__
+
+
+static func _hash_bytes(bytes: PackedByteArray) -> String:
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(bytes)
+	return ctx.finish().hex_encode()
+
+
+static func _hash_mesh(mesh: Mesh) -> String:
+	var arrays: Array = mesh.surface_get_arrays(0)
+	var bytes := PackedByteArray()
+	bytes.append_array(arrays[Mesh.ARRAY_VERTEX].to_byte_array())
+	bytes.append_array(arrays[Mesh.ARRAY_NORMAL].to_byte_array())
+	bytes.append_array(arrays[Mesh.ARRAY_INDEX].to_byte_array())
+	bytes.append_array(arrays[Mesh.ARRAY_COLOR].to_byte_array())
+	return _hash_bytes(bytes)
+
+
+static func _hash_recorded(recorded: Array) -> String:
+	var bytes := PackedByteArray()
+	bytes.append_array(recorded[0].to_byte_array())
+	bytes.append_array(recorded[1].to_byte_array())
+	bytes.append_array(recorded[2].to_byte_array())
+	return _hash_bytes(bytes)
+
+
+static func _fingerprint_checks(view, check: Callable) -> void:
+	# The reference is the pre-seasonal production: pilot switch off for this section.
+	Outfits.enabled = false
+	var local := ModelLOD.new()
+	local.configure(view)
+	var colours := [Color("cf825b"), Color("5a3d99")]
+	for look in Looks.count():
+		for lod in 3:
+			for cap in [0, 1]:
+				for ci in colours.size():
+					var mesh: Mesh = local.mesh("person", colours[ci], lod, look, cap).mesh
+					var key := "%d,%d,%d,%d" % [look, lod, cap, ci]
+					check.call(_FINGERPRINT_3D.has(key) and _hash_mesh(mesh) == _FINGERPRINT_3D[key],
+						"Production look %d LOD %d cap %d colour %d matches the 0ba83e3 fingerprint" % [look, lod, cap, ci])
+	CharacterArt.cached_looks = false
+	for look in Looks.count():
+		for cap in [0, 1]:
+			for ci in colours.size():
+				var canvas := BatchCanvas.new(null)
+				canvas.draw_set_transform(Vector2(10, 20), 0.3)
+				CharacterArt.draw_character(canvas, "person", colours[ci], cap == 1, look, cap)
+				var key := "%d,%d,%d" % [look, cap, ci]
+				check.call(_FINGERPRINT_2D.has(key) and _hash_recorded(canvas.recorded()) == _FINGERPRINT_2D[key],
+					"The 2D look %d cap %d colour %d matches the 0ba83e3 fingerprint" % [look, cap, ci])
+	CharacterArt.cached_looks = true
+	Outfits.enabled = true
+
+
+## A ModelLOD whose preparation builds at most one shape per call, so the cold
+## Christmas switch below crosses the intermediate readiness states deterministically.
+class OneShapeLOD extends ModelLOD:
+	func prepare_person_shapes(poses: Array, dress: int, budget_us := 2500) -> void:
+		super(poses, dress, 1)
+
+
+## Counts displayed-dress reports, so the steady-state check can prove that a
+## settled view reports nothing (and therefore scans nothing) per sync.
+class CountingLOD extends ModelLOD:
+	var displayed_reports := 0
+
+	func set_displayed_dresses(by_look: Dictionary) -> void:
+		displayed_reports += 1
+		super(by_look)
+
+
+## Cold Christmas switch in the real view: with a fresh shape cache the payload
+## keeps its plain mesh while the Christmas shapes of its look are missing
+## (after the first and the second prepared LOD alike) and swaps it only once
+## all three LOD shapes are ready.
+static func _cold_switch_checks(view, check: Callable) -> void:
+	var saved = view.model_lod
+	var sliced := OneShapeLOD.new()
+	sliced.configure(view)
+	view.model_lod = sliced
+	view.christmas = false
+	view.sync()
+	var poses: Array = view.source.read_payloads()
+	var target_id := -1
+	var target_look := 0
+	for pose in poses:
+		if pose.kind == "person" and view.payloads.has(pose.id):
+			target_id = pose.id
+			target_look = Looks.normalize(pose.look)
+			break
+	check.call(target_id >= 0, "The cold-switch check finds a person payload")
+	if target_id < 0:
+		view.model_lod = saved
+		return
+	var before: Mesh = (view.payloads[target_id].get_child(0) as MeshInstance3D).mesh
+	view.christmas = true
+	var saw_intermediate := false
+	var swapped := false
+	for i in 40:
+		view.sync()
+		var mask: PackedByteArray = sliced._ready_masks[1]
+		var bits: int = mask[target_look] if target_look < mask.size() else 0
+		var now: Mesh = (view.payloads[target_id].get_child(0) as MeshInstance3D).mesh
+		if bits != 7:
+			if bits != 0:
+				saw_intermediate = true
+			check.call(now == before, "Cold Christmas switch keeps the plain mesh while %d of 3 LOD shapes are ready" % _count_bits(bits))
+		else:
+			swapped = now != before
+			break
+	check.call(saw_intermediate and swapped, "Cold Christmas switch swaps the mesh only after all three LOD shapes are ready")
+	view.model_lod = saved
+	view.christmas = false
+	view.sync()
+
+
+static func _count_bits(value: int) -> int:
+	var n := 0
+	var rest := value
+	while rest != 0:
+		n += rest & 1
+		rest >>= 1
+	return n
 
 
 ## Character Art III A/B display switch: presentation only, never saved. Only the C

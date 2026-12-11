@@ -6,25 +6,27 @@ var _segments := 12
 var _rings := 6
 
 
-## `christmas` gives a person a red cap with a white pom-pom at every LOD (`person_model.gd`).
+## `dress` is the clothing state of `person_outfits.gd` (0/1 are today's plain and
+## Christmas-cap dresses, so a legacy bool still converts); the Christmas dresses
+## give a person a red cap with a white pom-pom at every LOD (`person_model.gd`).
 ## `look` selects one of the fixed catalogue looks for people.
-func build(renderer, kind: String, color: Color, lod: int, christmas := false, look := 0) -> Node3D:
+func build(renderer, kind: String, color: Color, lod: int, dress := 0, look := 0) -> Node3D:
 	view = renderer
 	_segments = [12, 8, 6][lod]
 	_rings = [6, 4, 2][lod]
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
-	if kind == "person": PersonModel.new().build(self, model, color, lod, christmas, look)
+	if kind == "person": PersonModel.new().build(self, model, color, lod, int(dress), look)
 	elif kind == "snowman": _snowman(model, lod)
 	return model
 
 
-## The shared person shape for one look x LOD x cap, without any clothes colour.
-func person_shape(renderer, lod: int, christmas: bool, look: int):
+## The shared person shape for one look x LOD x dress, without any clothes colour.
+func person_shape(renderer, lod: int, dress: int, look: int):
 	view = renderer
 	_segments = [12, 8, 6][lod]
 	_rings = [6, 4, 2][lod]
-	return PersonModel.new().build_shape(self, lod, christmas, look)
+	return PersonModel.new().build_shape(self, lod, dress, look)
 
 
 func _round(parent, at: Vector3, size: Vector3, color: Color, segments := -1, rings := -1) -> MeshInstance3D:

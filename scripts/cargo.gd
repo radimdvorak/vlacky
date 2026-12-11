@@ -6,6 +6,7 @@ const PICK_RADIUS := 28.0
 const CharacterArt := preload("res://scripts/character_art.gd")
 const Looks := preload("res://scripts/person_looks.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
+const PersonOutfits := preload("res://scripts/person_outfits.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
 ## Figures whose 2D drawing was skipped while the window culled the 2D world (3D view);
@@ -155,6 +156,7 @@ var _last_bob := 0.0
 var _drawn_look := -1
 var _drawn_color := Color(0, 0, 0, 0)
 var _drawn_christmas := false
+var _drawn_dress := 0
 var _last_drawn_bob := 0.0
 var _walk_stop_bob := 0.0
 var _walk_stop_tween: Tween
@@ -472,12 +474,16 @@ func _draw() -> void:
 			xf.origin += Vector2(0, -absf(sin(reaction * TAU * 2)) * 18)
 		if xf != Transform2D.IDENTITY: canvas.draw_set_transform(xf.origin, xf.get_rotation())
 		var christmas := _christmas_shown()
-		CharacterArt.draw_character(canvas, character_kind, person_color, christmas, PersonLookAssign.display_look(look))
+		# Seasonal clothing in 2D too: the dress state comes from the world's
+		# season (and Christmas), normalized per look inside draw_character.
+		var dress := PersonOutfits.dress_for(_season_shown(), christmas)
+		CharacterArt.draw_character(canvas, character_kind, person_color, christmas, PersonLookAssign.display_look(look), dress)
 		canvas.finish()
 		Probe.end()
 		_drawn_look = look
 		_drawn_color = person_color
 		_drawn_christmas = christmas
+		_drawn_dress = dress
 		if not wish.is_empty() and not _lifted: _draw_wish()
 		return
 	var shadow := Vector2(3, 7) if _lifted else Vector2(2, 3)
@@ -504,6 +510,15 @@ func _christmas_shown() -> bool:
 	var node: Node = get_parent()
 	while node != null and not node.has_method("christmas_active"): node = node.get_parent()
 	return node != null and node.christmas_active()
+
+
+## The world's current season, from the nearest ancestor holding the world state.
+func _season_shown() -> String:
+	var node: Node = get_parent()
+	while node != null and not ("world_state" in node): node = node.get_parent()
+	if node == null or node.world_state == null:
+		return "summer"
+	return String(node.world_state.season)
 
 
 ## An apple lying on the crate, so the harvest is readable at a glance.

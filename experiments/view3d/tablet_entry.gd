@@ -23,6 +23,9 @@ var request_script_diag := false
 var request_switch_diag := false
 ## Optional steady window (request `steady_from`), off when 0.
 var request_steady_from := 0.0
+## V-C season overrides for the S5 scenario (request `vc_season`, `vc_christmas`).
+var request_vc_season := ""
+var request_vc_christmas := ""
 ## E5: hitch recorder window, thresholds and views from the request JSON.
 var request_hitch_threshold := 0.0
 var request_hitch_minor_threshold := 0.0
@@ -490,6 +493,8 @@ func _maybe_run_request() -> void:
 	elif hitch_views is String and hitch_views != "": request_hitch_views.append(hitch_views)
 	request_hitch_no_probes = bool(parsed.get("hitch_no_probes", false))
 	request_steady_from = float(parsed.get("steady_from", 0.0))
+	request_vc_season = str(parsed.get("vc_season", ""))
+	request_vc_christmas = str(parsed.get("vc_christmas", ""))
 	var views = parsed.get("people_views", [])
 	if views is Array:
 		for view_name in views: request_people_views.append(str(view_name))
@@ -506,6 +511,15 @@ func _maybe_run_request() -> void:
 
 func start(action: String) -> void:
 	if busy: return
+	if action == "vc_seasons":
+		# V-C diagnostic: season-change preparation measured in the real game
+		# view (see vc_seasons_probe.gd); prints VCSEASON lines and quits.
+		busy = true
+		panel.hide()
+		var probe = preload("res://experiments/view3d/vc_seasons_probe.gd").new()
+		probe.fixture_name = fixture
+		add_child(probe)
+		return
 	if action.begins_with("fixture_") or not buttons.has(action):
 		print("VIEW3D_FAILED ", fixture, " ", action, " — neznámá akce benchmarku")
 		return
@@ -575,6 +589,8 @@ func start(action: String) -> void:
 		comparison.warmup_seconds = 1.5
 	if action != "lamps": comparison.frame_guard_disabled = request_frame_guard == "off"
 	comparison.steady_from = request_steady_from
+	comparison.vc_season_override = request_vc_season
+	comparison.vc_christmas_override = request_vc_christmas
 	comparison.profile = action.trim_suffix("_long").trim_suffix("_fixed")
 	# A build may pin the picture size, so two renderers draw the same pixels.
 	# The gameplay profile keeps the device's own size and the resolution guard.
