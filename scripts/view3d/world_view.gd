@@ -36,6 +36,10 @@ var _displayed_dresses: Dictionary = {}
 ## entirely: no iteration over payloads and no allocation in steady state.
 ## Invalidated together with `_dress_snapshot_valid` on rebuild.
 var _dress_settled := -999
+## Time budget (microseconds) for dress swaps within one sync, applied only
+## after the first swap of that sync has landed (see _sync_payloads), so the
+## swap always makes progress. Tests set it to 0 to force one swap per sync.
+var dress_swap_budget_usec := 2500
 var infrastructure := Infrastructure.new()
 const Actors := preload("res://scripts/view3d/actors.gd")
 var actors := Actors.new()
@@ -2155,7 +2159,10 @@ func _sync_payloads() -> void:
 	if model_lod_enabled: model_lod.prepare_person_shapes(poses, current_dress)
 	# Swapping a figure builds its colour variants for all three LODs, so dress
 	# swaps share the preparation budget instead of landing in a single frame.
+	# The first swap of a sync always goes through (see the gate below), so a
+	# slow pass over earlier poses can defer the rest but never every swap.
 	var swap_started := Time.get_ticks_usec()
+	var swaps_this_sync := 0
 	for pose in poses:
 		live[pose.id] = true
 		_live_payload_poses[pose.id] = pose
@@ -2171,9 +2178,12 @@ func _sync_payloads() -> void:
 			appearance_changed = look.dress != current_dress if pose.kind == "person" else look.christmas != christmas
 		# Once this sync has spent its swap budget, further dress swaps wait for
 		# the next one; the figure keeps showing its current dress meanwhile.
-		if shape_ready and appearance_changed and pose.kind == "person" and look != null and look.dress != current_dress and Time.get_ticks_usec() - swap_started > 2500:
+		# The budget applies only after the first swap of this sync, so at
+		# least one pending figure always swaps per sync (progress guarantee).
+		if shape_ready and appearance_changed and pose.kind == "person" and look != null and look.dress != current_dress and swaps_this_sync > 0 and Time.get_ticks_usec() - swap_started > dress_swap_budget_usec:
 			shape_ready = false
 		if shape_ready and (look == null or look.kind != pose.kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or appearance_changed):
+			var dress_swap_pending := pose.kind == "person" and look != null and look.dress != current_dress
 			# The style string and its colour text are built only when the look
 			# changes; static cargo and figures skip them on every other frame.
 			var animal: bool = pose.kind in ANIMAL_KINDS
@@ -2227,6 +2237,8 @@ func _sync_payloads() -> void:
 			look.lod = lod_on
 			look.christmas = christmas
 			look.dress = current_dress if pose.kind == "person" else 0
+			if dress_swap_pending:
+				swaps_this_sync += 1
 			look.animal = animal
 			look.ground_lift = 0.0 if animal else 0.04
 			look.car_scale = CAR_WOODEN_RABBIT_SCALE if animal and pose.kind == "rabbit" else (CAR_WOODEN_ANIMAL_SCALE if animal else CAR_PASSENGER_SCALE)

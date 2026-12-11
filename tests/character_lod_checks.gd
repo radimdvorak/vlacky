@@ -156,6 +156,55 @@ static func run(tree: SceneTree, check: Callable) -> void:
 			break
 	check.call(christmas_restored, "Switching Christmas back swaps within 60 syncs")
 	check.call(uncapped.get_child(0).mesh == view.model_lod.mesh("person", people[0].person_color, uncapped.get_meta("lod_level"), 4).mesh, "Switching Christmas back restores look 4 without the cap")
+	# Progress guarantee (review follow-up): with a zero swap budget the first
+	# pending swap of every sync must still go through, so each sync dresses
+	# at least one more person and everyone is dressed within people + reserve
+	# syncs. Shapes are prepared up front so only the swap budget is exercised.
+	var saved_swap_budget: int = view.dress_swap_budget_usec
+	# Settle everyone back into the plain dress first, so the count below
+	# starts from zero swapped (the loop above only waits for people[0]).
+	var plain_dress: int = Outfits.dress_for(view.season, false)
+	for i in 60:
+		var all_plain := true
+		for payload_look in view._payload_looks.values():
+			if payload_look.kind == "person" and payload_look.dress != plain_dress:
+				all_plain = false
+				break
+		if all_plain: break
+		view.sync()
+	view.dress_swap_budget_usec = 0
+	view.christmas = true
+	var progress_dress: int = Outfits.dress_for(view.season, true)
+	view.model_lod.prepare_person_shapes(view.source.read_payloads(), progress_dress, 100000)
+	var progress_total := 0
+	var progress_swapped := 0
+	for payload_look in view._payload_looks.values():
+		if payload_look.kind != "person": continue
+		progress_total += 1
+		if payload_look.dress == progress_dress: progress_swapped += 1
+	var progress_initial := progress_swapped
+	var progress_ok := true
+	var progress_syncs := 0
+	for i in progress_total + 5:
+		view.sync()
+		progress_syncs += 1
+		var now_swapped := 0
+		for payload_look in view._payload_looks.values():
+			if payload_look.kind == "person" and payload_look.dress == progress_dress: now_swapped += 1
+		if now_swapped <= progress_swapped and now_swapped < progress_total:
+			progress_ok = false
+			break
+		progress_swapped = now_swapped
+		if now_swapped >= progress_total: break
+	view.dress_swap_budget_usec = saved_swap_budget
+	check.call(progress_initial == 0 and progress_total > 1 and progress_ok and progress_swapped >= progress_total and progress_syncs <= progress_total + 5,
+		"With a zero swap budget every sync dresses at least one more person (%d people in %d syncs)" % [progress_total, progress_syncs])
+	view.christmas = false
+	for i in 60:
+		view.sync()
+		uncapped = view.payloads[people[0].get_instance_id()]
+		if not _has_colour(uncapped.get_child(0).mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR], Color("c8322b")):
+			break
 	people[0].look = 0
 	view.sync()
 	var orange := view.model_lod.mesh("person", Color("cf825b"), 0)
