@@ -391,6 +391,10 @@ static func _look_checks(view, check: Callable) -> void:
 ## LRU bound for arbitrary colours, release on a new world, and parity of every
 ## recoloured mesh with the original full build.
 static func _cache_checks(view, world, check: Callable) -> void:
+	# This section compares the legacy cap dresses (0/1) only; with the switch
+	# on, the default dress would be the seasonal summer/shape dresses instead.
+	var saved_enabled_cache := Outfits.enabled
+	Outfits.enabled = false
 	var builder := CharacterModels.new()
 	var colours: Array = Main.TRAIN_COLORS.duplicate()
 	colours.append(Color("17a3c9"))
@@ -431,6 +435,7 @@ static func _cache_checks(view, world, check: Callable) -> void:
 		check.call(geometry_ok and worst <= 1.0 / 255.0 + 0.000001, "Look %d recolour matches the full build (max %.6f)%s" % [look, worst, "" if first_problem == "" else ", " + first_problem])
 	check.call(look0_worst == 0.0, "Look 0 stays bit-identical in every palette and test colour (max %.6f)" % look0_worst)
 	view.christmas = false
+	Outfits.enabled = saved_enabled_cache
 
 	# One shape per look x LOD x cap; each new colour is only a variant.
 	var local := ModelLOD.new()
@@ -930,6 +935,9 @@ static func _cache_scenario_checks(view, check: Callable) -> void:
 		reverse_cache.configure(view)
 		Outfits.enabled = true
 		var dressed_first: Array = reverse_cache.mesh("person", Color("cf825b"), 0, look, Outfits.DRESS_SEASONAL_SUMMER).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		# Key 0 must hold the plain geometry even when built with the switch
+		# on: geometry derives from the dress alone, never from the switch.
+		var plain_enabled: Array = reverse_cache.mesh("person", Color("cf825b"), 0, look, 0).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		Outfits.enabled = false
 		var legacy_after: Array = reverse_cache.mesh("person", Color("cf825b"), 0, look, 0).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		Outfits.enabled = true
@@ -938,8 +946,40 @@ static func _cache_scenario_checks(view, check: Callable) -> void:
 		# looks must differ. Order independence is the point for all three.
 		var differs := not _same_points(legacy_first, dressed)
 		check.call(_same_points(legacy_first, legacy_again) and _same_points(legacy_first, legacy_after)
+			and _same_points(plain_enabled, legacy_first)
 			and _same_points(dressed, dressed_first) and differs == (look != 9),
 			"Look %d summer geometry follows the switch in both use orders on one cache" % look)
+	# A dress a live figure still displays survives pruning (complete LOD set,
+	# readiness bits intact) so an LOD change on that figure cannot force a
+	# synchronous build; once it swaps away, the next change prunes it.
+	var shown_cache := ModelLOD.new()
+	shown_cache.configure(view)
+	for i in 400:
+		if shown_cache.pending_person_shapes(poses, 4) == 0:
+			break
+		shown_cache.prepare_person_shapes(poses, 4)
+	shown_cache.set_displayed_dresses({0: 4, 1: 4})
+	shown_cache.prepare_person_shapes(poses, 5, 100000)
+	shown_cache.prepare_person_shapes(poses, 3, 100000)
+	var shown_winter := {0: 0, 1: 0, 2: 0}
+	for key in shown_cache.shapes.keys():
+		if key[2] == 4 and shown_winter.has(key[0]):
+			shown_winter[key[0]] += 1
+	var shown_mask: PackedByteArray = shown_cache._ready_masks[4]
+	var shown_bits: int = shown_mask[0] if shown_mask.size() > 0 else 0
+	var pruned_bits: int = shown_mask[2] if shown_mask.size() > 2 else 0
+	check.call(shown_winter[0] == 3 and shown_winter[1] == 3 and shown_winter[2] == 0 and shown_bits == 7 and pruned_bits == 0,
+		"Retention keeps the full set of a still-displayed dress and prunes the rest")
+	var built_before := shown_cache.shapes_built
+	shown_cache.mesh("person", Color("cf825b"), 1, 0, 4)
+	check.call(shown_cache.shapes_built == built_before, "An LOD change on a still-displayed dress builds no shape synchronously")
+	shown_cache.set_displayed_dresses({})
+	shown_cache.prepare_person_shapes(poses, 2, 100000)
+	var left_winter := 0
+	for key in shown_cache.shapes.keys():
+		if key[2] == 4:
+			left_winter += 1
+	check.call(left_winter == 0, "Once displayed figures swap away, their old dress is pruned")
 
 
 ## A real season switch through the public player path: the season and
@@ -1025,6 +1065,21 @@ static func _season_switch_checks(view, check: Callable) -> void:
 	main.set_calendar_month(12)
 	main._set_christmas(true)
 	await tree.process_frame
+	# The toggle-off below must happen while the Christmas preparation is
+	# genuinely under way: at least one Christmas shape built, more pending.
+	var christmas_shapes := 0
+	var christmas_pending := 0
+	for i in 120:
+		vm_view.sync()
+		await tree.process_frame
+		christmas_shapes = 0
+		for key in vm_view.model_lod.shapes.keys():
+			if key[2] == 5:
+				christmas_shapes += 1
+		christmas_pending = vm_view.model_lod.pending_person_shapes(vm_view.source.read_payloads(), 5)
+		if christmas_shapes > 0 and christmas_pending > 0:
+			break
+	check.call(christmas_shapes > 0 and christmas_pending > 0, "Christmas preparation is genuinely under way before toggling off (%d shapes built, %d looks pending)" % [christmas_shapes, christmas_pending])
 	main._set_christmas(false)
 	await tree.process_frame
 	main._set_christmas(true)
