@@ -130,15 +130,31 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	var saved_records: Array = Main.WorldStore.capture(world).cargo
 	check.call(people[0].look == 4 and cargo_index >= 0 and int(saved_records[cargo_index].get("look", -1)) == 4, "The person's look is stored in its specific save record")
 	# Switching Christmas through _sync_payloads rebuilds the same look with the red cap.
+	# The dress swap is sliced by time budgets, so one sync need not be enough
+	# (on a slow runner it is not): sync in a bounded loop until the cap shows.
 	view.christmas = true
-	view.sync()
-	var capped: Node3D = view.payloads[people[0].get_instance_id()]
+	var capped: Node3D
+	var christmas_swapped := false
+	for i in 60:
+		view.sync()
+		capped = view.payloads[people[0].get_instance_id()]
+		if _has_colour(capped.get_child(0).mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR], Color("c8322b")):
+			christmas_swapped = true
+			break
+	check.call(christmas_swapped, "Switching Christmas through _sync_payloads swaps within 60 syncs")
 	var capped_lod: int = capped.get_meta("lod_level")
 	check.call(capped.get_meta("character_look") == 4 and capped.get_child(0).mesh == view.model_lod.mesh("person", people[0].person_color, capped_lod, 4).mesh and _has_colour(capped.get_child(0).mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR], Color("c8322b")),
 		"Switching Christmas through _sync_payloads keeps look 4 and adds the red cap")
 	view.christmas = false
-	view.sync()
-	var uncapped: Node3D = view.payloads[people[0].get_instance_id()]
+	var uncapped: Node3D
+	var christmas_restored := false
+	for i in 60:
+		view.sync()
+		uncapped = view.payloads[people[0].get_instance_id()]
+		if not _has_colour(uncapped.get_child(0).mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR], Color("c8322b")):
+			christmas_restored = true
+			break
+	check.call(christmas_restored, "Switching Christmas back swaps within 60 syncs")
 	check.call(uncapped.get_child(0).mesh == view.model_lod.mesh("person", people[0].person_color, uncapped.get_meta("lod_level"), 4).mesh, "Switching Christmas back restores look 4 without the cap")
 	people[0].look = 0
 	view.sync()
@@ -1129,10 +1145,14 @@ static func _await_dress_prepared(vm_view, dress: int, tree: SceneTree) -> void:
 		await tree.process_frame
 		if not vm_view.build_running and vm_view.model_lod.pending_person_shapes(poses, dress) == 0:
 			break
-	vm_view.sync()
-	await tree.process_frame
-	vm_view.sync()
-	await tree.process_frame
+	# Prepared is not swapped: the budgeted node swaps may need further syncs
+	# (a fixed pair is not enough on a slow runner). Wait, bounded, until the
+	# view reports the dress as settled.
+	for i in 60:
+		vm_view.sync()
+		await tree.process_frame
+		if vm_view._dress_settled == dress:
+			break
 
 
 static func _stale_people(vm_view, tracked: Dictionary, dress: int) -> int:
@@ -1682,8 +1702,11 @@ static func _cold_switch_checks(view, check: Callable) -> void:
 				saw_intermediate = true
 			check.call(now == before, "Cold Christmas switch keeps the plain mesh while %d of 3 LOD shapes are ready" % _count_bits(bits))
 		else:
+			# All shapes ready does not mean this sync already swapped (the
+			# swap itself is budgeted): keep syncing until the mesh changes.
 			swapped = now != before
-			break
+			if swapped:
+				break
 	check.call(saw_intermediate and swapped, "Cold Christmas switch swaps the mesh only after all three LOD shapes are ready")
 	view.model_lod = saved
 	view.christmas = false
@@ -2085,6 +2108,11 @@ static func _reference_checks(view, world, people: Array, check: Callable) -> vo
 		if view.model_lod.person_shapes_ready(0, true): break
 		await view.get_tree().process_frame
 		view.sync()
+	# Ready shapes still need a budgeted swap sync before the look meta flips.
+	for i in 60:
+		own = view.payloads[subject_id]
+		if own.get_meta("character_look") == 0: break
+		view.sync()
 	own = view.payloads[subject_id]
 	check.call(own.get_meta("character_look") == 0 and own.get_child(0).layers == 2,
 		"The same figure-eye keeps layers 2 in reference mode")
@@ -2298,13 +2326,17 @@ static func _still_person_checks(view, world, people: Array, check: Callable) ->
 	view.payload_root.remove_child(direct)
 	direct.queue_free()
 	view.christmas = true
-	view.sync()
 	# The cap shape is prepared in small slices (with camera LOD); without camera LOD
-	# the LOD 0 template is built on demand.
-	for i in 20:
-		if not view.model_lod_enabled or view.model_lod.person_shapes_ready(4, true): break
-		await view.get_tree().process_frame
+	# the LOD 0 template is built on demand. The budgeted swap may still need
+	# more than one sync on a slow runner: sync bounded until the cap shows.
+	var cap_swapped := false
+	for i in 60:
 		view.sync()
+		person = view.payloads[people[0].get_instance_id()]
+		if person.get_child(0).mesh.get_aabb().size.y > 0.68:
+			cap_swapped = true
+			break
+	check.call(cap_swapped, "Without camera LOD the Christmas swap lands within 60 syncs")
 	person = view.payloads[people[0].get_instance_id()]
 	check.call(person.get_child(0).mesh == view.model_lod.mesh("person", people[0].person_color, 0, 4).mesh and person.get_child(0).mesh.get_aabb().size.y > 0.68,
 		"Without camera LOD look 4 wears the Christmas cap of its LOD 0 template")
