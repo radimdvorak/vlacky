@@ -376,7 +376,7 @@ func _compose_board(name: String, kind: String) -> void:
 	root.add_child(viewport)
 	var board = Board.new()
 	viewport.add_child(board)
-	board.configure("Character Art V – pilotní vzhledy podle období", "řádky: vzhledy · sloupce: jaro, léto, podzim, zima, Vánoce", cells, columns, cell, sheet)
+	board.configure("Character Art V-B – všech 18 vzhledů podle období", "řádky: vzhledy · sloupce: jaro, léto, podzim, zima, Vánoce", cells, columns, cell, sheet)
 	await process_frame
 	await RenderingServer.frame_post_draw
 	await process_frame

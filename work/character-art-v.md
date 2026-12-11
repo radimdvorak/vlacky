@@ -223,19 +223,29 @@ Krátké A/B stavby tvaru (108 tvarů, stejný postup): `0ba83e3` průměr 1,943
 P95 4,727 ms, max 5,289 ms, celkem 209,8 ms, 5 126 616 B. Hlava V-B (dress 0/1)
 průměr 1,732 ms, P95 4,153 ms, max 4,463 ms, celkem 187,0 ms, 5 129 176 B.
 Sezónní dress stejná třída (průměry 1,65–1,72 ms; nejdelší nedělitelný tvar
-pozorovaně ≤ 4,5 ms). Studená sada 54 tvarů je ≈ 93 ms čisté stavby, takže při
-dávce 2,5 ms na snímek jde o řádově desítky snímků; počet snímků nebyl měřen
-přímo (capture `SEASONSWITCH` běžel na teplé cache, `frames=0`), logiku
-přepnutí a retenci pokrývá test. Mobil/tablet se v V-B neměřil (V-C).
+pozorovaně ≤ 4,5 ms). Studená změna s prázdnou cache byla změřena sondou
+(18 vzhledů, jedna dávka `prepare_person_shapes` na snímek, vsync vypnutý,
+scéna jen s `WorldView` – jde o snímky sondy, ne plné herní scény): zima
+v obou bězích 19 snímků, 114–115 ms celkem, nejdelší dávka 6,2–6,3 ms,
+průměr snímku 5,9 ms a P95 7,0–7,1 ms; Vánoce 19 snímků, 119–123 ms,
+nejdelší dávka 6,2–6,6 ms, průměr 6,2–6,4 ms, P95 7,0–7,4 ms. Základ
+`0ba83e3` (studená sada vánoční čepice): 19 snímků, 123,8 ms, nejdelší dávka
+6,317 ms, průměr 6,429 ms, P95 7,196 ms. Dávka přeteče přes 2,5 ms rozpočet,
+protože se kontroluje až mezi tvary a jeden tvar trvá až ~4,5 ms. Ustálený
+teplý snímek sondy: V-B zima průměr 0,441 ms / P95 0,528–0,537 ms proti
+základu 0,410 / 0,527 ms. Mobil/tablet se v V-B neměřil (V-C).
 
 Vozidla (vlak, autobus, loďka; zima i Vánoce, renders2) bez nových průniků
 čepic a kabátů; usazení postav je stejné jako předtím.
 
 ### Rendery V-B
 
-`%TEMP%\vlacky-character-art-v-b-renders2\` (317 PNG): tabule 18 × 5
-front/tq + složené, detaily, srovnání LOD, skupiny léto/podzim/zima/Vánoce,
-nadhled, vozidla, 2D tabule. Mezitable pro checkpoint:
+Finální sada `%TEMP%\vlacky-character-art-v-b-renders3\` (317 PNG): tabule
+18 × 5 front/tq + složené, detaily, srovnání LOD, skupiny
+léto/podzim/zima/Vánoce, nadhled, vozidla, 2D tabule. Předchozí sada
+`renders2` je stejná před výtvarnou opravou 2D vánoční čepice (chomáče vlasů
+u vzhledů 7 a 11 nevyčnívají nad kopulí; legacy dress 1 záměrně beze změny
+kvůli otiskům). Mezitable pro checkpoint:
 `%TEMP%\vlacky-character-art-v-b-renders1\`; měření
 `%TEMP%\vlacky-character-art-v-b-measure3\measure.json`.
 

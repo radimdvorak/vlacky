@@ -21,7 +21,7 @@ func _draw() -> void:
 	var ink := Color("3a2c27")
 	draw_rect(Rect2(Vector2.ZERO, Vector2(SIZE)), Color("f4ead6"))
 	var font := ThemeDB.fallback_font
-	draw_string(font, Vector2(24, 40), "Character Art V – 2D portréty pilotních vzhledů podle období", HORIZONTAL_ALIGNMENT_LEFT, -1, 26, ink)
+	draw_string(font, Vector2(24, 40), "Character Art V-B – 2D portréty všech 18 vzhledů podle období", HORIZONTAL_ALIGNMENT_LEFT, -1, 26, ink)
 	draw_string(font, Vector2(24, 64), "každá buňka: vlevo zvětšeně, v rohu v herním měřítku", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink.darkened(0.15))
 	var cell := Vector2(330, 172)
 	var origin0 := Vector2(70, 84)
