@@ -627,13 +627,18 @@ func _closeup_segment() -> void:
 ## steady stride. The last spec repeats C with leg shadows off for the
 ## on/off appearance pair.
 func _visual_segment() -> void:
-	# The window must show the probe viewport alone: hide the game
-	# scene's own canvas (2D map + UI layers) for the rest of the run.
-	# (On device the game canvas stayed on top of the probe container
-	# even at layer 100, so screencaps showed the 2D map.)
-	if _world is CanvasItem:
-		_world.visible = false
-	_hide_canvas_layers(_world)
+	print("WALKPROBE_VISUALDIAG ", JSON.stringify({
+		"container": [_container.size.x, _container.size.y],
+		"viewport": [_viewport.size.x, _viewport.size.y],
+		"window": [get_window().size.x, get_window().size.y],
+	}))
+	# NOTE: several ways to get the probe 3D image onto the phone
+	# window were tried and all failed on Android in this setup
+	# (container presents on PC, but window screencaps/root texture
+	# kept showing the 2D map; hiding _world froze the root canvas;
+	# moving _view into the root viewport blanked it). The visual
+	# segment therefore leaves _world and the view hierarchy alone
+	# and relies on the texture saves in _save_visual_marker.
 	# Release any pivots built under the previous leg-shadow flag
 	# before raising it again, so the first look really draws with
 	# shadows on.
@@ -679,8 +684,17 @@ func _visual_segment() -> void:
 func _visual_track(walker: Main.Cargo, marker: String, seconds: float) -> void:
 	var msec0 := Time.get_ticks_msec()
 	var marked := false
+	var capture_in := -1
 	while Time.get_ticks_msec() - msec0 < int(seconds * 1000.0):
 		await RenderingServer.frame_post_draw
+		# On Android the window size settles after the probe starts
+		# (diag: window 2400x1080, viewport/container stuck at
+		# 1600x720), and the container then presents nothing over the
+		# 2D map. Track the real window size every frame here.
+		var win := get_window().size
+		if win.x > 0 and win.y > 0 and win != _viewport.size:
+			_viewport.size = win
+			_container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_view.sync()
 		var node: Node3D = _view.payloads.get(walker.get_instance_id())
 		if node == null:
@@ -694,7 +708,15 @@ func _visual_track(walker: Main.Cargo, marker: String, seconds: float) -> void:
 			if h1 != null and h1.strength_of(walker.get_instance_id()) > 0.8:
 				print(marker)
 				marked = true
-				_save_pc_visual(marker)
+				# Save two drawn frames later: an immediate readback
+				# of the sub-viewport texture returned black on
+				# Android (not yet presented/resolved that frame).
+				capture_in = 2
+		elif capture_in == 0:
+			_save_visual_marker(marker)
+			capture_in = -1
+		elif capture_in > 0:
+			capture_in -= 1
 
 
 static func _hide_canvas_layers(node: Node) -> void:
@@ -704,16 +726,31 @@ static func _hide_canvas_layers(node: Node) -> void:
 		_hide_canvas_layers(child)
 
 
-## PC-only root-window grab at a visual marker (same idea as
-## _save_pc_closeup): on device the window screencap is the wrapper's
-## job, here it proves the framed stride in the window texture.
-func _save_pc_visual(marker: String) -> void:
+## Grab the framed stride at a visual marker. On PC: root-window
+## texture to %TEMP% (same idea as _save_pc_closeup). On Android the
+## window has repeatedly failed to present the probe viewport in
+## screencaps (2D map / blank), so save the probe viewport texture
+## itself: to public Download (pullable over ADB) and to user:// as a
+## fallback; the VISUAL_SAVED line carries both save results.
+func _save_visual_marker(marker: String) -> void:
+	var key := marker.trim_prefix("VISUAL_").to_lower()
 	if OS.get_name() == "Android":
+		var img := _viewport.get_texture().get_image()
+		if img == null:
+			print("VISUAL_SAVEFAIL " + marker)
+			return
+		var ext_err := img.save_png("/storage/emulated/0/Download/vlacky-visual-" + key + ".png")
+		var user_err := img.save_png("user://vlacky-visual-" + key + ".png")
+		var root_img := get_tree().root.get_texture().get_image()
+		var root_err := -1
+		if root_img != null:
+			root_err = root_img.save_png("/storage/emulated/0/Download/vlacky-visualroot-" + key + ".png")
+		print("VISUAL_SAVED " + marker + " ext=" + str(ext_err) + " user=" + str(user_err) + " root=" + str(root_err) + " size=" + str(img.get_size()))
 		return
 	var tmp := OS.get_environment("TEMP")
 	if tmp.is_empty():
 		return
-	var path := tmp.path_join("vlacky-visual-" + marker.trim_prefix("VISUAL_").to_lower() + ".png")
+	var path := tmp.path_join("vlacky-visual-" + key + ".png")
 	var image := get_tree().root.get_texture().get_image()
 	if image != null:
 		image.save_png(path)
