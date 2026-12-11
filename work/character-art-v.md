@@ -346,7 +346,9 @@ Kontrolní review nad `ddb4e12` potvrdilo opravy 1–3 a masky 0–6 a našlo je
 2. **Retence zobrazeného dress:** pohled předává cache normalizované dressy,
    které živí uzly ještě nosí; prune je drží kompletní (tvar i bity), dokud
    poslední nositel nevymění oblečení. Retence je tak aktuální + předchozí +
-   zobrazené a pořád omezená počtem skutečně nošených dressů.
+   zobrazené a pořád omezená počtem skutečně nošených dressů. V ustáleném
+   stavu se kontrola lagging přeskočí úplně přes `_dress_settled` (ověřeno
+   počítající cache v testu `_steady_sync_checks`).
 3. **Dávkované výměny:** výměna uzlu při změně dress sdílí rozpočet
    synchronizace (2,5 ms od začátku smyčky payloadů); další výměny čekají na
    další snímek, takže výroba barevných variant se nerozloží do jednoho rámce.
