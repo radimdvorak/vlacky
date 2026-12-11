@@ -325,7 +325,10 @@ func inside() -> bool:
 ## the goal. The position moves smoothly; the step bounce is only in hop_height()
 ## and in _draw(). `done` runs on arrival.
 func walk_to(target: Vector2, duration: float, done := Callable()) -> void:
-	_route_walk = true
+	# Only a segment with real travel counts as walking for the view: a
+	# zero-length wait (e.g. pausing before a crossing) must not read as a
+	# stride. Read-only flag; the route itself is unchanged.
+	_route_walk = position.distance_squared_to(target) > 0.0001
 	var continuing := is_moving()
 	if _walk_stop_tween != null:
 		_walk_stop_tween.kill()
@@ -359,6 +362,7 @@ func walk_to(target: Vector2, duration: float, done := Callable()) -> void:
 		if _walk_done.is_valid(): _walk_done.call()
 		# A next route segment or place() started another walk; keep its phase.
 		if generation != _walk_generation or _settle != tween: return
+		_route_walk = false
 		_walk_heading = NAN
 		_start_stop_bob(stopped_bob))
 

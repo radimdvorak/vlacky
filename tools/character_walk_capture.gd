@@ -17,6 +17,7 @@ extends SceneTree
 ## The walk material now lands on an instance only while it walks or settles;
 ## the phase comes from the pose DTO. The shorter-step variant (0.28 m) is a
 ## tool-only override of the swing from tool-tracked distance.
+const PersonWalk := preload("res://scripts/view3d/person_walk.gd")
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
@@ -150,6 +151,8 @@ func _make_view(walk_on: bool) -> void:
 	root.add_child(_viewport)
 	_view = View.new()
 	_view.options.person_walk_animation = walk_on
+	if "--ab-matte-off" in OS.get_cmdline_user_args():
+		_view.matte_lighting = false
 	_view.model_lod_enabled = true
 	_viewport.add_child(_view)
 	await process_frame
@@ -457,14 +460,13 @@ func _capture_lod_ladder() -> void:
 	var item := _person(0, Color("cf825b"), Vector2(600, 700), Vector2(900, 700))
 	_view.sync()
 	await _settle(2)
-	# Walk to mid-stride, then hold a zero-length walk so the DTO phase freezes.
+	# Walk to mid-stride at full strength; the route keeps running (a
+	# zero-length walk no longer reads as walking) and each still stamps
+	# the walk swing for the current DTO phase right before capture.
 	for i in 90:
 		await process_frame
 		_view.sync()
-	item.walk_to(item.position, 10.0)
-	_view.sync()
 	var model: Node3D = _view.payloads[item.get_instance_id()]
-	var instance: MeshInstance3D = model.get_child(0)
 	var feet := model.global_position
 	for want in [0, 1, 2]:
 		var got := -1
@@ -479,6 +481,11 @@ func _capture_lod_ladder() -> void:
 			dist_used = dist
 			if got == want:
 				break
+		# Re-fetch: LOD assignments and settle swaps replace the instance.
+		var instance: MeshInstance3D = model.get_child(0)
+		if want < 2:
+			instance.material_override = _view.person_walk_material()
+			instance.set_instance_shader_parameter("walk_swing", PersonWalk.swing_for(item.walk_phase_now(), 1.0))
 		await RenderingServer.frame_post_draw
 		var image: Image = _viewport.get_texture().get_image()
 		image.save_png(_out.path_join("lod%d.png" % want))
@@ -662,6 +669,13 @@ func _measure_frame() -> void:
 	_view.model_lod.update(720.0, true)
 	await _settle(4)
 	await _frame_segments("walk90", 180)
+	# Same crowd standing still: whole-frame cost of the switch at rest.
+	for item in people:
+		item.place(_world._cargo_layer, item.position, false)
+	_view.sync()
+	_view.model_lod.update(720.0, true)
+	await _settle(4)
+	await _frame_segments("stand90", 180)
 	# Inactive 3D (2D map): no sync at all, toggling the switch must not work.
 	for walk_on in [false, true, true, false]:
 		_view.options.person_walk_animation = walk_on

@@ -92,6 +92,22 @@ func slot_count() -> int:
 	return holders
 
 
+## Whether the figure currently carries the walk material (holds a slot).
+func is_holder(id: int) -> bool:
+	var st: State = _states.get(id)
+	return st != null and st.has_walk_material
+
+
+## Ids of all current slot holders (the view's cap selection enumerates
+## them to release figures that fell out of candidacy).
+func holder_ids() -> PackedInt64Array:
+	var ids := PackedInt64Array()
+	for id in _states.keys():
+		if (_states[id] as State).has_walk_material:
+			ids.append(id)
+	return ids
+
+
 func forget(id: int) -> void:
 	_states.erase(id)
 
@@ -155,7 +171,10 @@ func update(pose, model: Node3D, dt: float, animate_ok: bool, walk_material: Mat
 ## Replace the model's mesh instance with a fresh plain-material one at the
 ## same child index, copying mesh, layers, shadow casting and transform
 ## (first-person layer 2 and LOD swaps keep working through `get_child(0)`),
-## then destroy the old instance so its uniform slot is freed.
+## then destroy the old instance so its uniform slot is freed. The index
+## must be restored with `move_child`: `add_child` alone lands at the end,
+## behind e.g. a wish bubble sprite, and `get_child(0)` would then miss the
+## mesh entirely.
 func _swap_plain_instance(model: Node3D, old: MeshInstance3D, plain_material: Material) -> void:
 	var fresh := MeshInstance3D.new()
 	fresh.mesh = old.mesh
@@ -163,8 +182,10 @@ func _swap_plain_instance(model: Node3D, old: MeshInstance3D, plain_material: Ma
 	fresh.layers = old.layers
 	fresh.cast_shadow = old.cast_shadow
 	fresh.transform = old.transform
+	var index := old.get_index()
 	model.remove_child(old)
 	model.add_child(fresh)
+	model.move_child(fresh, index)
 	old.free()
 
 
@@ -188,7 +209,7 @@ func _mesh_instance(model: Node3D) -> MeshInstance3D:
 ## in the shadow depth pass, so cast shadows follow the limbs.
 const SHADER_CODE := """
 shader_type spatial;
-render_mode cull_disabled;
+render_mode cull_disabled%SPECULAR_MODE%;
 
 instance uniform float walk_swing = 0.0;
 

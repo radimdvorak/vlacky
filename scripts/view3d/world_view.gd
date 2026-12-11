@@ -312,6 +312,18 @@ var _person_walk = null
 ## change recreates them (see `_sync_payloads`).
 var _walk_toggle_on := false
 var _walk_last_msec := 0
+## Walking-or-settling persons counted by the previous sync's payload loop;
+## zero means the slot selection scan is skipped entirely (standing crowd
+## stays free), and the loop recounts for the next sync.
+var _walk_active_count := 0
+## Reused candidate buffers for the slot selection (no per-sync allocation
+## while walking): squared camera distances, pose ids, winner flags.
+var _wc_dist := PackedFloat32Array()
+## Instance ids exceed int32, hence int64 buffers.
+var _wc_id := PackedInt64Array()
+var _wc_win := PackedByteArray()
+## Walking/settling non-candidates (LOD 2 or hidden) from the same pass.
+var _wc_nc := PackedInt64Array()
 ## Static meshes merge per square region of this many 3D units (~600 world units).
 const MERGE_REGION := 12.0
 var _switches: Dictionary = {}
@@ -511,6 +523,7 @@ func rebuild(state: State, cold := false) -> void:
 		model_lod.release_world_cache()
 		if _person_walk != null:
 			_person_walk.clear()
+		_walk_active_count = 0
 		for model in payloads.values():
 			if is_instance_valid(model): model.queue_free()
 		payloads.clear()
@@ -2195,36 +2208,17 @@ func _sync_payloads() -> void:
 		if _walk_last_msec > 0:
 			walk_dt = clampf((now_msec - _walk_last_msec) / 1000.0, 0.0, 0.1)
 		_walk_last_msec = now_msec
-	# Animated-instance cap: the nearest walkers in LOD 0/1 win a walk
-	# material slot; the rest stay plain without any error. The ranking runs
-	# only while somebody walks on the ground.
-	var walk_allowed := {}
-	if walk_on:
-		var any_walking := false
-		for pose in poses:
-			if pose.kind == "person" and (pose.walking or (_person_walk != null and _person_walk.has_state(pose.id))):
-				any_walking = true
-				break
-		if any_walking:
-			var candidates: Array = []
-			for pose in poses:
-				if pose.kind != "person" or not (pose.walking or (_person_walk != null and _person_walk.has_state(pose.id))):
-					continue
-				var mnode: Node3D = payloads.get(pose.id)
-				if mnode == null or _is_walk_hidden(pose.id):
-					continue
-				if int(mnode.get_meta("lod_level", 0)) >= 2:
-					continue
-				candidates.append([mnode.global_position.distance_squared_to(camera.global_position), pose.id])
-			candidates.sort_custom(func(a, b): return a[0] < b[0])
-			for i in mini(PersonWalk.MAX_ANIMATED, candidates.size()):
-				walk_allowed[int(candidates[i][1])] = true
+	# The animated-instance cap is decided in `_refresh_walk_slots` at the
+	# end of this sync (and at once on a LOD switch): the nearest walkers in
+	# LOD 0/1 win a slot, the rest stay plain. The payload loop below only
+	# counts walkers/settlers for the next sync's skip decision.
 	# Swapping a figure builds its colour variants for all three LODs, so dress
 	# swaps share the preparation budget instead of landing in a single frame.
 	# The first swap of a sync always goes through (see the gate below), so a
 	# slow pass over earlier poses can defer the rest but never every swap.
 	var swap_started := Time.get_ticks_usec()
 	var swaps_this_sync := 0
+	var walked_this_sync := 0
 	for pose in poses:
 		live[pose.id] = true
 		_live_payload_poses[pose.id] = pose
@@ -2323,15 +2317,12 @@ func _sync_payloads() -> void:
 			var boat_pivot: Node3D = boat_owner.get_meta("pivot")
 			boat_transform = boat_pivot.global_transform
 			boat_visible = boat_owner.visible
-		if pose.kind == "person" and walk_on and (pose.walking or (_person_walk != null and _person_walk.has_state(pose.id))):
-			# Before the unchanged-key skip below: a walking figure changes its
-			# key every sync anyway, and a settling figure must reach strength
-			# zero here. Standing figures without helper state never reach the
-			# helper at all (one dictionary probe above).
-			var wmodel: Node3D = payloads.get(pose.id)
-			if wmodel != null:
-				var animate_ok: bool = walk_allowed.has(pose.id) and not _is_walk_hidden(pose.id)
-				_walk_helper().update(pose, wmodel, walk_dt, animate_ok, person_walk_material(), vertex_material())
+		if walk_on and pose.kind == "person" and (pose.walking or (_person_walk != null and _person_walk.has_state(pose.id))):
+			# No walk update here: `_refresh_walk_slots` after the loop drives
+			# every walker/settler exactly once. This only feeds next sync's
+			# skip counter (standing figures without helper state cost one
+			# dictionary probe here and nothing anywhere else).
+			walked_this_sync += 1
 		var key: PayloadKey = _payload_keys.get(pose.id)
 		var heading_changed: bool = key == null or is_nan(key.heading) != is_nan(pose.heading) or (not is_nan(pose.heading) and key.heading != pose.heading)
 		if key != null and not heading_changed and key.transform == pose.transform and key.height == pose.height and key.hop == pose.hop and key.support_kind == pose.support_kind and key.owner_id == pose.owner_id and key.moving == pose.moving and key.owner_transform == owner_transform and key.owner_glass == owner_glass and key.boat_transform == boat_transform and key.boat_visible == boat_visible and key.seat == pose.seat:
@@ -2379,6 +2370,14 @@ func _sync_payloads() -> void:
 			_payload_owners.erase(id)
 			_payload_looks.erase(id)
 			_payload_keys.erase(id)
+	# One walk pass per sync, after every model is rebuilt and placed: cap
+	# selection (release first, then assign), strength ramps and swing
+	# writes for all walkers/settlers. Skipped entirely when the previous
+	# sync counted nobody walking or settling, so a standing crowd works
+	# exactly as with the switch off.
+	if walk_on and _walk_active_count > 0:
+		_refresh_walk_slots(walk_dt)
+	_walk_active_count = walked_this_sync if walk_on else 0
 
 
 func set_cab_subject(subject: int) -> void:
@@ -2662,7 +2661,11 @@ func _walk_powervr_variant() -> bool:
 func _make_person_walk_material(specular: float) -> ShaderMaterial:
 	var shader := Shader.new()
 	var alpha_line := "ALPHA = 1.0;\n\tALPHA_SCISSOR_THRESHOLD = 0.0;\n\t" if _walk_powervr_variant() else ""
-	shader.code = PersonWalk.SHADER_CODE.replace("%SPECULAR%", "0.15" if specular > 0.0 else "0.0").replace("%ALPHA_LINE%", alpha_line)
+	# Matte mirrors `SPECULAR_DISABLED` of the standard material with the
+	# render mode, not just SPECULAR = 0: the two take different shading
+	# paths in Compatibility (masked A/B diff in the pilot notes).
+	var specular_mode := "" if specular > 0.0 else ", specular_disabled"
+	shader.code = PersonWalk.SHADER_CODE.replace("%SPECULAR%", "0.15" if specular > 0.0 else "0.0").replace("%SPECULAR_MODE%", specular_mode).replace("%ALPHA_LINE%", alpha_line)
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
 	return mat
@@ -2679,8 +2682,10 @@ func _is_walk_hidden(id: int) -> bool:
 
 
 ## Called by `ModelLOD.set_character_lod` right after a person mesh/material
-## swap: re-applies (or drops) the walk material for the new level at once,
-## with the current DTO phase, instead of waiting for the next sync.
+## swap: re-runs the single slot selection at once (dt 0: material apply or
+## release only), so the simultaneous cap holds immediately after a LOD
+## change instead of at the next sync. A figure that switched without
+## winning a slot gets the plain material here.
 func on_character_lod_switched(model: Node3D) -> void:
 	if _person_walk == null or not options.person_walk_animation:
 		return
@@ -2694,8 +2699,122 @@ func on_character_lod_switched(model: Node3D) -> void:
 	var pose = _live_payload_poses.get(pid)
 	if pose == null:
 		return
-	var animate_ok: bool = not _is_walk_hidden(pid) and int(model.get_meta("lod_level", 0)) < 2
-	_person_walk.update(pose, model, 0.0, animate_ok, person_walk_material(), vertex_material())
+	if not pose.walking and not _person_walk.has_state(pid) and _person_walk.slot_count() == 0:
+		return
+	_refresh_walk_slots(0.0)
+
+
+## The one place that decides which walking figures hold a walk-animation
+## slot (at most `PersonWalk.MAX_ANIMATED`), releases every evicted holder
+## first and only then assigns new ones, so the cap never breaks mid-pass.
+## Candidates are walking/settling persons in LOD 0/1, not hidden in first
+## person; current holders keep their seat unless a challenger is closer by
+## more than 15% of distance (hysteresis against camera jitter swapping
+## instances). Holders whose models already vanished (pending free after a
+## rebuild) still count against the cap until forgotten, so assignments
+## stay within the bound. Distance-collecting buffers are reused members;
+## with at most cap candidates no ordering work happens at all, and above
+## the cap each fill/displacement step is a linear scan, never a full sort.
+## Drives one `PersonWalk.update` per candidate: losers first (release),
+## then winners (assign/swing).
+func _refresh_walk_slots(dt: float) -> void:
+	var helper = _walk_helper()
+	var walk_mat := person_walk_material()
+	var plain_mat := vertex_material()
+	_wc_dist.resize(0)
+	_wc_id.resize(0)
+	_wc_nc.resize(0)
+	for id in _live_payload_poses:
+		var pose: State.PayloadPose = _live_payload_poses[id]
+		if pose.kind != "person":
+			continue
+		if not (pose.walking or helper.has_state(pose.id)):
+			continue
+		var mnode: Node3D = payloads.get(pose.id)
+		if mnode == null:
+			continue
+		if _is_walk_hidden(pose.id) or int(mnode.get_meta("lod_level", 0)) >= 2:
+			_wc_nc.append(pose.id)
+			continue
+		_wc_id.append(pose.id)
+		_wc_dist.append(mnode.global_position.distance_squared_to(camera.global_position))
+	var count := _wc_id.size()
+	_wc_win.resize(count)
+	# Non-candidates that still walk or settle (LOD 2, hidden in first
+	# person) get their strength tracked and any held material released
+	# here, before assignments below: without the ramp their strength
+	# would stay zero and the dt-0 assignment hook could never give them
+	# the walk material when they come back into candidacy.
+	for nid in _wc_nc:
+		var wpose: State.PayloadPose = _live_payload_poses.get(nid)
+		var wmodel: Node3D = payloads.get(nid)
+		if wpose != null and wmodel != null:
+			helper.update(wpose, wmodel, dt, false, walk_mat, plain_mat)
+	# Seats: current holders among candidates, minus phantom holders whose
+	# models are gone but whose state lingers (pending queue_free).
+	var winner_count := 0
+	for i in count:
+		if helper.is_holder(_wc_id[i]):
+			_wc_win[i] = 1
+			winner_count += 1
+	var cap := maxi(PersonWalk.MAX_ANIMATED - (helper.slot_count() - winner_count), 0)
+	# Defensive trim (a legacy over-cap state must converge, never assign).
+	while winner_count > cap:
+		var far_i := -1
+		var far_d := -1.0
+		for i in count:
+			if _wc_win[i] == 1 and _wc_dist[i] > far_d:
+				far_d = _wc_dist[i]
+				far_i = i
+		if far_i < 0:
+			break
+		_wc_win[far_i] = 0
+		winner_count -= 1
+	# Fill free seats with the nearest challengers (linear scans).
+	while winner_count < cap:
+		var near_i := -1
+		var near_d := INF
+		for i in count:
+			if _wc_win[i] == 0 and _wc_dist[i] < near_d:
+				near_d = _wc_dist[i]
+				near_i = i
+		if near_i < 0:
+			break
+		_wc_win[near_i] = 1
+		winner_count += 1
+	# Hysteresis: a challenger displaces the farthest holder only when it is
+	# closer by more than 15% of linear distance (factor 0.85^2 = 0.7225 on
+	# squared distances).
+	while true:
+		var far_i := -1
+		var far_d := -1.0
+		for i in count:
+			if _wc_win[i] == 1 and helper.is_holder(_wc_id[i]) and _wc_dist[i] > far_d:
+				far_d = _wc_dist[i]
+				far_i = i
+		if far_i < 0:
+			break
+		var near_i := -1
+		var near_d := INF
+		for i in count:
+			if _wc_win[i] == 0 and _wc_dist[i] < near_d:
+				near_d = _wc_dist[i]
+				near_i = i
+		if near_i < 0 or near_d >= far_d * 0.7225:
+			break
+		_wc_win[far_i] = 0
+		_wc_win[near_i] = 1
+	# Apply: evicted holders release first (their instances are destroyed,
+	# freeing uniform slots), then winners assign and swing.
+	for pass_win in [0, 1]:
+		for i in count:
+			if int(_wc_win[i]) != pass_win:
+				continue
+			var cpose: State.PayloadPose = _live_payload_poses.get(_wc_id[i])
+			var cmodel: Node3D = payloads.get(_wc_id[i])
+			if cpose == null or cmodel == null:
+				continue
+			helper.update(cpose, cmodel, dt, pass_win == 1, walk_mat, plain_mat)
 
 
 ## After a rebuild: merge every rigid static mesh into a few meshes per

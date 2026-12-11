@@ -2416,6 +2416,11 @@ static func _walk_helper_checks(check: Callable) -> void:
 	var pose_now := _walk_pose(1, true, 0.1)
 	helper.update(pose_now, model, 0.05, true, walk_mat, plain_mat)
 	part.layers = 3 | (1 << 19)
+	# A wish-bubble-like sibling behind the mesh: the settle swap must put
+	# the fresh mesh back at index 0, not at the end (regression: add_child
+	# alone landed behind the bubble and get_child(0) found the sprite).
+	var bubble := Sprite3D.new()
+	model.add_child(bubble)
 	var writes_before_stop: int = helper.param_writes
 	for i in 12:
 		helper.update(_walk_pose(1, false, 0.1), model, 0.05, true, walk_mat, plain_mat)
@@ -2425,6 +2430,7 @@ static func _walk_helper_checks(check: Callable) -> void:
 		and settled_part.material_override == plain_mat
 		and (settled_swing == null or float(settled_swing) == 0.0)
 		and settled_part.layers == (3 | (1 << 19))
+		and model.get_child_count() == 2 and model.get_child(0) == settled_part and model.get_child(1) == bubble
 		and helper.param_writes > writes_before_stop
 		and not helper.has_state(1) and helper.slot_count() == 0,
 		"Settling swaps in a fresh plain instance (layers kept, old destroyed) and releases the slot")
@@ -2577,21 +2583,42 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 			resumed = true
 			break
 	check.call(resumed, "After the hop the walk animation resumes")
-	# place() settle (dosednutí) is not walking: limbs settle and stay plain.
-	person.place(world._cargo_layer, person.position, true)
+	# place() settle (dosednutí) over a nonzero move is not walking: while
+	# the settle tween still moves the figure, the DTO must already say
+	# walking == false; afterwards the limbs settle to the plain material.
+	var place_target: Vector2 = person.position + Vector2(90, 40)
+	person.place(world._cargo_layer, place_target, true)
 	var placed_plain := false
+	var settle_not_walking := false
 	deadline = Time.get_ticks_msec() + 4000
 	while Time.get_ticks_msec() < deadline:
 		await tree.process_frame
 		view.sync()
+		var live_poses: Dictionary = view.get("_live_payload_poses")
+		var live_pose = live_poses.get(pid)
+		if person.is_moving() and person.position.distance_squared_to(place_target) > 1.0 and live_pose != null and not live_pose.walking:
+			settle_not_walking = true
 		var inst4: MeshInstance3D = _payload_part(view, pid)
 		if inst4 != null and inst4.material_override == view.vertex_material():
 			placed_plain = true
 			break
-	check.call(placed_plain, "After place() the figure does not walk-animate")
+	check.call(settle_not_walking and placed_plain,
+		"During a nonzero place() settle the DTO already says not walking, then the limbs settle plain")
 	# Natural stop: exact zero swing, plain material, state erased. The sim
 	# is paused so its wander AI cannot start a new walk during the settle.
 	world.set_simulation_paused(true)
+	# Zero-length walk_to (the rail-wait hold) never reads as walking, also
+	# while its hold tween is running.
+	person.walk_to(person.position, 0.6)
+	var zero_walk_ok := true
+	for i in 12:
+		await tree.process_frame
+		view.sync()
+		var zero_pose = view.get("_live_payload_poses").get(pid)
+		if zero_pose != null and zero_pose.walking:
+			zero_walk_ok = false
+			break
+	check.call(zero_walk_ok, "A zero-length walk_to held in place never reads as walking")
 	var target1: Vector2 = person.position + Vector2(120, 0)
 	person.walk_to(target1, person.position.distance_to(target1) / 70.0)
 	deadline = Time.get_ticks_msec() + 8000
@@ -2635,7 +2662,19 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	for i in 6:
 		await tree.process_frame
 		view.sync()
+	# The cap must hold immediately after a LOD change, before any sync:
+	# park far (everybody drops to LOD 2, releasing all slots), then close
+	# (everybody returns to LOD 0/1 through assignment hooks alone).
+	view.camera.global_position = model.global_position + Vector3(0.0, 1.0, 40.0)
+	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
 	view.model_lod.update(720.0, true)
+	var far_lod_holders: int = helper.slot_count()
+	view.camera.global_position = model.global_position + Vector3(0.0, 3.0, 4.0)
+	view.camera.look_at(model.global_position, Vector3.UP)
+	view.model_lod.update(720.0, true)
+	var immediate_holders: int = helper.slot_count()
+	check.call(far_lod_holders == 0 and immediate_holders <= PersonWalk.MAX_ANIMATED,
+		"The animation cap holds immediately after LOD changes, before any sync")
 	view.sync()
 	var animated_count := 0
 	var nearest_extra: Main.Cargo = null
@@ -2737,6 +2776,71 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	for i in 4:
 		await tree.process_frame
 		view.sync()
+	# Wish-bubble regression: a settling swap must keep the mesh at child
+	# index 0 with the bubble sprite behind it, so a later LOD assignment
+	# re-meshes the mesh instance (not the sprite) and both survive.
+	var bubble_extra := Main.Cargo.new()
+	bubble_extra.character_kind = "person"
+	bubble_extra.person_color = shirt_color(2)
+	bubble_extra.look = 3
+	bubble_extra.wish = "playground"
+	world._cargo_layer.add_child(bubble_extra)
+	world._cargo.append(bubble_extra)
+	var bubble_at: Vector2 = person.position + Vector2(-30, 18)
+	bubble_extra.place(world._cargo_layer, bubble_at, false)
+	view.camera.global_position = model.global_position + Vector3(0.0, 0.5, 2.2)
+	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	for i in 3:
+		await tree.process_frame
+		view.sync()
+	view.model_lod.update(720.0, true)
+	var bubble_id: int = bubble_extra.get_instance_id()
+	var bubble_model: Node3D = view.payloads.get(bubble_id)
+	var bubble_before: bool = bubble_model != null and bubble_model.get_child_count() >= 2 \
+		and bubble_model.get_child(0) is MeshInstance3D and bubble_model.get_child(1) is Sprite3D
+	bubble_extra.walk_to(bubble_at + Vector2(150, 0), 150.0 / 70.0)
+	var bubble_walked := false
+	deadline = Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var bp: MeshInstance3D = _payload_part(view, bubble_id)
+		if bp != null and bp.material_override == view.person_walk_material():
+			bubble_walked = true
+			break
+	bubble_extra.place(world._cargo_layer, bubble_extra.position, true)
+	var bubble_settled := false
+	deadline = Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var bp2: MeshInstance3D = _payload_part(view, bubble_id)
+		if bp2 != null and bp2.material_override == view.vertex_material():
+			bubble_settled = true
+			break
+	bubble_model = view.payloads.get(bubble_id)
+	var bubble_after_swap: bool = bubble_model != null and bubble_model.get_child_count() >= 2 \
+		and bubble_model.get_child(0) is MeshInstance3D and bubble_model.get_child(1) is Sprite3D
+	# LOD round trip on the swapped figure: mesh assignment must land on
+	# the mesh instance and leave the bubble untouched.
+	view.camera.global_position = bubble_model.global_position + Vector3(0.0, 1.0, 40.0)
+	view.camera.look_at(bubble_model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	var bubble_far_ok: bool = bubble_model.get_child(0) is MeshInstance3D \
+		and (bubble_model.get_child(0) as MeshInstance3D).mesh != null and bubble_model.get_child(1) is Sprite3D
+	view.camera.global_position = bubble_model.global_position + Vector3(0.0, 0.5, 2.2)
+	view.camera.look_at(bubble_model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	view.sync()
+	var bubble_back_ok: bool = bubble_model.get_child(0) is MeshInstance3D \
+		and (bubble_model.get_child(0) as MeshInstance3D).mesh != null and bubble_model.get_child(1) is Sprite3D
+	check.call(bubble_before and bubble_walked and bubble_settled and bubble_after_swap and bubble_far_ok and bubble_back_ok,
+		"A wish-bubble figure keeps its mesh at index 0 and its bubble across the settle swap and LOD changes")
+	world._cargo.erase(bubble_extra)
+	bubble_extra.queue_free()
+	for i in 4:
+		await tree.process_frame
+		view.sync()
 	# Fixed-LOD still path (model_lod off) still animates walkers.
 	view.model_lod_enabled = false
 	view.sync()
@@ -2761,24 +2865,38 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	check.call(restored_part.material_override == view.vertex_material()
 		and (helper == null or helper.slot_count() == 0),
 		"Toggling off at runtime recreates plain models and clears all walk slots")
-	# Generation reset clears helper state through the world rebuild.
+	# Generation reset: prove the animation was really running first, then
+	# that the rebuild destroys that very instance and clears the helper.
 	view.options.person_walk_animation = true
 	view.sync()
+	var reset_model: Node3D = view.payloads[pid]
+	view.camera.global_position = reset_model.global_position + Vector3(0.0, 0.5, 2.2)
+	view.camera.look_at(reset_model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
 	var target3: Vector2 = person.position + Vector2(150, 0)
 	person.walk_to(target3, person.position.distance_to(target3) / 70.0)
 	deadline = Time.get_ticks_msec() + 6000
+	var reset_walked := false
+	var pre_reset_part: MeshInstance3D = null
 	while Time.get_ticks_msec() < deadline:
 		await tree.process_frame
 		view.sync()
 		var inst7: MeshInstance3D = _payload_part(view, pid)
 		if inst7 != null and inst7.material_override == view.person_walk_material():
+			reset_walked = true
+			pre_reset_part = inst7
 			break
 	world.world_state.generation += 1
 	await view.rebuild(world.world_state)
 	view.sync()
+	for i in 3:
+		await tree.process_frame
 	helper = view.get("_person_walk")
-	check.call(helper == null or helper.slot_count() == 0,
-		"A world generation reset clears the walk helper")
+	# reset_walked is only set together with capturing the live walking
+	# instance, so validity alone proves that instance was destroyed.
+	check.call(reset_walked and not is_instance_valid(pre_reset_part)
+		and (helper == null or helper.slot_count() == 0),
+		"A world generation reset stops the running animation, destroys its instance and clears the helper")
 	view.options.person_walk_animation = false
 	view.sync()
 	view.sync()
