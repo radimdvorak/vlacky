@@ -34,6 +34,7 @@ var _view
 var _container: SubViewportContainer
 var _viewport: SubViewport
 var _people: Array = []
+var _chase_counts := {}
 var _center := Vector3.ZERO
 var _pre_draw_usec := 0
 var _dist_prev := PackedVector2Array()
@@ -672,7 +673,9 @@ func _visual_segment() -> void:
 	await _visual_wait_ready(walker, vm)
 	var specs := [
 		["VISUAL_C", 0, "summer", true],
-		["VISUAL_SKIRT", 2, "summer", true],
+		["VISUAL_SKIRT_FRONT", 2, "summer", true, PI],
+		["VISUAL_SKIRT_BACK", 2, "summer", true, 0.0],
+		["VISUAL_SKIRT_34", 2, "summer", true, PI * 0.25],
 		["VISUAL_COAT", 0, "winter", true],
 		["VISUAL_NOSHADOW", 0, "summer", false],
 	]
@@ -693,8 +696,12 @@ func _visual_segment() -> void:
 		walker.place(_world._cargo_layer, Vector2(600, 950), false)
 		walker.walk_to(Vector2(3600, 950), 3000.0 / WALK_SPEED)
 		vm.view.sync()
-		await _visual_track(walker, vm, String(spec[0]), 6.0)
+		var yaw := PI * 0.5
+		if spec.size() > 4:
+			yaw = float(spec[4])
+		await _visual_track(walker, vm, String(spec[0]), 6.0, yaw)
 	print("WALKPROBE_VISUALDONE")
+	await _chase_segments(walker, vm)
 
 
 ## Wait until the game view has prepared, carries the walker and the
@@ -712,7 +719,7 @@ func _visual_wait_ready(walker: Main.Cargo, vm) -> void:
 			return
 
 
-func _visual_track(walker: Main.Cargo, vm, marker: String, seconds: float) -> void:
+func _visual_track(walker: Main.Cargo, vm, marker: String, seconds: float, yaw := PI * 0.5) -> void:
 	# The game view's own _process drives sync and the chase camera;
 	# this loop only watches strength, prints the marker and saves
 	# texture grabs a couple of drawn frames later.
@@ -726,7 +733,7 @@ func _visual_track(walker: Main.Cargo, vm, marker: String, seconds: float) -> vo
 		# to settle to the side (hence the delayed marker below,
 		# which also walks the figure past the buildings at route
 		# start that the side camera would otherwise clip into).
-		vm._look_yaw = PI * 0.5
+		vm._look_yaw = yaw
 		if not marked and Time.get_ticks_msec() - msec0 > 2200:
 			var gh = vm.view._walk_helper()
 			if gh != null and gh.strength_of(walker.get_instance_id()) > 0.8 \
@@ -739,6 +746,133 @@ func _visual_track(walker: Main.Cargo, vm, marker: String, seconds: float) -> vo
 			capture_in = -1
 		elif capture_in > 0:
 			capture_in -= 1
+
+
+## Chase-camera diagnosis (unmeasured, after the visual segment):
+## ABBA off/rigid/off following the same walker on the same open
+## route with the full crowd walking (reset scene), same CAB chase
+## camera (side orbit) in both modes. Per frame: frame time, camera
+## position/forward, figure frame, pose height, model height.
+## Summary line CHASESEG per segment; raw rows to CSV (PC: %TEMP%,
+## Android: public Download + user://) for offline HF analysis.
+func _chase_segments(walker: Main.Cargo, vm) -> void:
+	_reset_scene()
+	await _visual_wait_ready(walker, vm)
+	for mode in ["off", "rigid", "rigid", "off"]:
+		vm.view.options.person_walk_request = mode
+		vm._look_yaw = PI * 0.5
+		vm._look_pitch = 0.0
+		vm._snap = true
+		walker.place(_world._cargo_layer, Vector2(600, 950), false)
+		walker.walk_to(Vector2(3600, 950), 3000.0 / WALK_SPEED)
+		vm.view.sync()
+		await _chase_record(walker, vm, mode)
+	vm.view.options.person_walk_request = "rigid"
+	vm.view.sync()
+	print("WALKPROBE_CHASEDONE")
+
+
+func _chase_record(walker: Main.Cargo, vm, mode: String) -> void:
+	var idx: int = int(_chase_counts.get(mode, 0))
+	_chase_counts[mode] = idx + 1
+	var rows: Array = []
+	var dts: Array = []
+	var cam_pos: Array = []
+	var fwds: Array = []
+	var msec0 := Time.get_ticks_msec()
+	var last := Time.get_ticks_usec()
+	while Time.get_ticks_msec() - msec0 < 8000:
+		await RenderingServer.frame_post_draw
+		vm._look_yaw = PI * 0.5
+		var now := Time.get_ticks_usec()
+		var pose = vm.view.get("_live_payload_poses").get(walker.get_instance_id())
+		var model: Node3D = vm.view.payloads.get(walker.get_instance_id())
+		if pose == null or model == null:
+			last = now
+			continue
+		var cam: Camera3D = vm.view.camera
+		var frame: Transform3D = vm.view.figure_frame(pose)
+		var fwd := -cam.global_transform.basis.z
+		var dt := (now - last) / 1000.0
+		last = now
+		dts.append(dt)
+		cam_pos.append(cam.global_position)
+		fwds.append(fwd)
+		var vals: Array = [
+			dt,
+			cam.global_position.x, cam.global_position.y, cam.global_position.z,
+			fwd.x, fwd.y, fwd.z,
+			frame.origin.x, frame.origin.y, frame.origin.z,
+			frame.basis.x.x, frame.basis.x.y, frame.basis.x.z,
+			pose.height, model.global_position.y,
+		]
+		var parts := PackedStringArray()
+		for v in vals:
+			parts.append(str(v))
+		rows.append(",".join(parts))
+	var sorted_dts := dts.duplicate()
+	sorted_dts.sort()
+	var sd2 := 0.0
+	var ang_sq := 0.0
+	var ang_n := 0
+	for i in range(2, cam_pos.size()):
+		var d: Vector3 = cam_pos[i] - 2.0 * cam_pos[i - 1] + cam_pos[i - 2]
+		sd2 += d.length_squared()
+	for i in range(1, fwds.size()):
+		var c: float = clampf(fwds[i].dot(fwds[i - 1]), -1.0, 1.0)
+		var a := rad_to_deg(acos(c))
+		ang_sq += a * a
+		ang_n += 1
+	if cam_pos.size() > 2:
+		sd2 = sqrt(sd2 / float(cam_pos.size() - 2))
+	var over := func(limit: float) -> int:
+		var n := 0
+		for v in dts:
+			if float(v) > limit:
+				n += 1
+		return n
+	print("CHASESEG ", mode, " ", idx,
+		" n=", dts.size(),
+		" p50=", sorted_dts[int(0.5 * sorted_dts.size())] if not sorted_dts.is_empty() else 0,
+		" p95=", sorted_dts[mini(sorted_dts.size() - 1, int(0.95 * sorted_dts.size()))] if not sorted_dts.is_empty() else 0,
+		" p99=", sorted_dts[mini(sorted_dts.size() - 1, int(0.99 * sorted_dts.size()))] if not sorted_dts.is_empty() else 0,
+		" max=", sorted_dts[sorted_dts.size() - 1] if not sorted_dts.is_empty() else 0,
+		" over33=", over.call(33.3), " over50=", over.call(50.0), " over100=", over.call(100.0),
+		" sd2cam=", snappedf(sd2, 0.00001),
+		" angrms=", snappedf(sqrt(ang_sq / float(maxi(ang_n, 1))), 0.0001))
+	_write_chase_csv(mode, idx, rows)
+
+
+func _write_chase_csv(mode: String, idx: int, rows: Array) -> void:
+	var header := "dt_ms,cam_x,cam_y,cam_z,fwd_x,fwd_y,fwd_z,fig_x,fig_y,fig_z,figfx,figfy,figfz,height,model_y"
+	var name := "vlacky-chase-" + mode + "-" + str(idx) + ".csv"
+	if OS.get_name() == "Android":
+		var ext_err := -1
+		var f := FileAccess.open("/storage/emulated/0/Download/" + name, FileAccess.WRITE)
+		if f != null:
+			f.store_line(header)
+			for row in rows:
+				f.store_line(row)
+			f.close()
+			ext_err = OK
+		var uf := FileAccess.open("user://" + name, FileAccess.WRITE)
+		if uf != null:
+			uf.store_line(header)
+			for row in rows:
+				uf.store_line(row)
+			uf.close()
+		print("CHASESEGFILE ", name, " ext=", ext_err, " rows=", rows.size())
+		return
+	var tmp := OS.get_environment("TEMP")
+	if tmp.is_empty():
+		return
+	var f2 := FileAccess.open(tmp.path_join(name), FileAccess.WRITE)
+	if f2 != null:
+		f2.store_line(header)
+		for row in rows:
+			f2.store_line(row)
+		f2.close()
+		print("CHASESEGFILE ", name, " rows=", rows.size())
 
 
 static func _hide_canvas_layers(node: Node) -> void:
