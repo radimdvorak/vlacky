@@ -94,9 +94,17 @@ func _run() -> void:
 	# The container is what makes the sub-viewport visible in the window
 	# (and therefore in the wrapper's screencap); a bare SubViewport would
 	# render into the void.
+	# High canvas layer: the instantiated game scene keeps its 2D map and
+	# UI in canvas layers above the default layer, so a plain container
+	# here was covered by the 2D map in window screenshots (the 3D
+	# close-up existed only in the viewport texture). Layer 100 puts the
+	# probe viewport on top of the whole window for screencaps.
+	var canvas_layer := CanvasLayer.new()
+	canvas_layer.layer = 100
+	add_child(canvas_layer)
 	_container = SubViewportContainer.new()
 	_container.stretch = true
-	add_child(_container)
+	canvas_layer.add_child(_container)
 	_container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_viewport = SubViewport.new()
 	var win_size := get_window().size
@@ -136,9 +144,12 @@ func _run() -> void:
 	if _walk_mode == "rigid":
 		# VI-A2 targeted A/B: static vs rigid parts only (the shader
 		# variant never runs in this build), then the close-up proof shot.
-		for mode in ["static", "rigid", "rigid", "static"]:
-			await _segment("walk90", mode)
+		await _segment("walk90", "static")
+		await _segment("walk90", "rigid", SEGMENT_SECONDS, false, true)
+		await _segment("walk90", "rigid", SEGMENT_SECONDS, false, false)
+		await _segment("walk90", "static")
 		await _closeup_segment()
+		await _visual_segment()
 	else:
 		for round_no in 2:
 			for walk_on in ([false, true, true, false] if round_no == 0 else [true, false, false, true]):
@@ -286,6 +297,7 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 		"view_sync_ms_p50": _percentile(sync_times, 0.5),
 		"model_lod_update_ms_p50": _percentile(lod_times, 0.5),
 		"main_update_ms_p50": _percentile(main_times, 0.5), "main_update_ms_mean": _mean(main_times),
+		"leg_shadow": (helper.rigid_leg_shadow if helper != null else true),
 		"draws_med": int(draws[draws.size() / 2]) if not draws.is_empty() else 0,
 		"prims_med": int(prims[prims.size() / 2]) if not prims.is_empty() else 0,
 		"video_kb": int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024,
@@ -309,9 +321,21 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 ## the whole main-thread frame update (previous post-draw to this frame's
 ## pre-draw, as in comparison.gd); `model_lod_update` times only the
 ## `model_lod.update` call inside it.
-func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, orbit := false) -> void:
+func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, orbit := false, leg_shadow := true) -> void:
 	var walk_on: bool = mode != "static"
 	_reset_scene()
+	if mode == "rigid":
+		# Leg-shadow A/B (rigid only): switching the helper flag alone
+		# would leave already-attached pivots untouched, so release the
+		# parts through a static sync first; the next rigid sync then
+		# rebuilds them under the new flag.
+		var h0 = _helper()
+		if h0 != null and h0.rigid_leg_shadow != leg_shadow:
+			_apply_walk_mode("static")
+			_view.sync()
+			h0 = _helper()
+			if h0 != null:
+				h0.rigid_leg_shadow = leg_shadow
 	_apply_walk_mode(mode)
 	_view.sync()
 	await _settle(3)
@@ -592,6 +616,107 @@ func _closeup_segment() -> void:
 		i += 1
 	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
 	_report("closeup", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, _walk_mode)
+
+
+## Visual proof on the real window (VI-A2 closing, rigid builds only):
+## the probe viewport sits in a high canvas layer, so a window
+## screencap shows the 3D picture. One pilot walker at a time strides
+## in profile under a tracking camera; a VISUAL_<name> marker is
+## printed once the walker is at full strength, and the segment holds
+## the shot for several seconds so an outside screencap can catch a
+## steady stride. The last spec repeats C with leg shadows off for the
+## on/off appearance pair.
+func _visual_segment() -> void:
+	# The window must show the probe viewport alone: hide the game
+	# scene's own canvas (2D map + UI layers) for the rest of the run.
+	# (On device the game canvas stayed on top of the probe container
+	# even at layer 100, so screencaps showed the 2D map.)
+	if _world is CanvasItem:
+		_world.visible = false
+	_hide_canvas_layers(_world)
+	# Release any pivots built under the previous leg-shadow flag
+	# before raising it again, so the first look really draws with
+	# shadows on.
+	_apply_walk_mode("static")
+	_view.sync()
+	var h0 = _helper()
+	if h0 != null:
+		h0.rigid_leg_shadow = true
+	_reset_scene()
+	_apply_walk_mode("rigid")
+	for i in _people.size():
+		if i == 0:
+			continue
+		_people[i].place(_world._cargo_layer, _home(i) + Vector2(0, -3000), false)
+	_view.sync()
+	await _settle(3)
+	var walker: Main.Cargo = _people[0]
+	var specs := [
+		["VISUAL_C", 0, "summer", true],
+		["VISUAL_SKIRT", 2, "summer", true],
+		["VISUAL_COAT", 0, "winter", true],
+		["VISUAL_NOSHADOW", 0, "summer", false],
+	]
+	for spec in specs:
+		_world._set_season(String(spec[2]))
+		walker.look = int(spec[1])
+		var h1 = _helper()
+		if h1 != null and h1.rigid_leg_shadow != bool(spec[3]):
+			_apply_walk_mode("static")
+			_view.sync()
+			h1 = _helper()
+			if h1 != null:
+				h1.rigid_leg_shadow = bool(spec[3])
+		_apply_walk_mode("rigid")
+		walker.place(_world._cargo_layer, _home(0), false)
+		walker.walk_to(_home(0) + Vector2(3000, 0), 3000.0 / WALK_SPEED)
+		_view.sync()
+		await _visual_track(walker, String(spec[0]), 5.0)
+	_apply_walk_mode("static")
+	_view.sync()
+
+
+func _visual_track(walker: Main.Cargo, marker: String, seconds: float) -> void:
+	var msec0 := Time.get_ticks_msec()
+	var marked := false
+	while Time.get_ticks_msec() - msec0 < int(seconds * 1000.0):
+		await RenderingServer.frame_post_draw
+		_view.sync()
+		var node: Node3D = _view.payloads.get(walker.get_instance_id())
+		if node == null:
+			continue
+		var feet := node.global_position
+		_view.camera.global_position = feet + Vector3(-0.95, 0.85, -1.65)
+		_view.camera.look_at(feet + Vector3(0.0, 0.18, 0.0), Vector3.UP)
+		_view.camera.fov = 42.0
+		if not marked:
+			var h1 = _helper()
+			if h1 != null and h1.strength_of(walker.get_instance_id()) > 0.8:
+				print(marker)
+				marked = true
+				_save_pc_visual(marker)
+
+
+static func _hide_canvas_layers(node: Node) -> void:
+	for child in node.get_children():
+		if child is CanvasLayer:
+			(child as CanvasLayer).visible = false
+		_hide_canvas_layers(child)
+
+
+## PC-only root-window grab at a visual marker (same idea as
+## _save_pc_closeup): on device the window screencap is the wrapper's
+## job, here it proves the framed stride in the window texture.
+func _save_pc_visual(marker: String) -> void:
+	if OS.get_name() == "Android":
+		return
+	var tmp := OS.get_environment("TEMP")
+	if tmp.is_empty():
+		return
+	var path := tmp.path_join("vlacky-visual-" + marker.trim_prefix("VISUAL_").to_lower() + ".png")
+	var image := get_tree().root.get_texture().get_image()
+	if image != null:
+		image.save_png(path)
 
 
 func _save_pc_closeup() -> void:
