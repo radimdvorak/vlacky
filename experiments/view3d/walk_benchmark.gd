@@ -3,10 +3,22 @@ extends Node
 ## via tools/android.ps1 -WalkProbe; wrapper tools/character-walk-android.ps1).
 ## Same regular fixture, overhead camera and 90 walking figures as the PC
 ## `--measure-frame` tool mode, A/B/B/A over the walk switch, plus a
-## start/stop churn segment, a camera orbit segment and a close-up segment
-## (the wrapper screenshots the close-up on the WALKPROBE_CLOSEUP marker).
+## start/stop churn segment, a camera orbit segment and a close-up segment.
+## Every segment starts from the identical reset scene (same homes, routes
+## and camera), so position, LOD and animated counts cannot drift between
+## segments. The 3D view lives in a SubViewport inside a
+## SubViewportContainer (like the game), so a window screenshot shows the
+## 3D picture; the wrapper screenshots the window on the WALKPROBE_CLOSEUP
+## marker, which is emitted only once a steady close-up of a striding
+## walker has actually been drawn.
 ## Prints one `WALKBENCH {...}` JSON per segment and `WALKPROBE_DONE` at the
 ## end; also runnable on PC: godot --path . res://experiments/view3d/walk_benchmark.tscn
+## Per segment: frame P50/P95/P99, `view.sync`, `model_lod.update` and the
+## real whole-frame `main_update` (previous post-draw to frame-pre-draw,
+## the same definition as experiments/view3d/comparison.gd), draw calls,
+## primitives, memories, slot holders (max and end), new holders / material
+## restores / destroyed instances with per-second rates, travelled distance
+## and rendered/animated walker counts.
 const Main := preload("res://scripts/main.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
 const Fixtures := preload("res://experiments/view3d/fixtures.gd")
@@ -14,18 +26,25 @@ const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.
 const WALKERS := 90
 const SEGMENT_FRAMES := 240
 const WALK_SPEED := 70.0
+const METRES_PER_UNIT := 0.02
 
 var _world
 var _view
+var _container: SubViewportContainer
 var _viewport: SubViewport
 var _people: Array = []
 var _center := Vector3.ZERO
+var _pre_draw_usec := 0
+var _dist_prev := PackedVector2Array()
+var _dist_total := 0.0
 
 
 func _ready() -> void:
 	AudioServer.set_bus_mute(0, true)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
+	get_tree().root.size = Vector2i(1280, 720)
+	RenderingServer.frame_pre_draw.connect(func() -> void: _pre_draw_usec = Time.get_ticks_usec())
 	_run.call_deferred()
 
 
@@ -34,6 +53,17 @@ func _percentile(sorted_values: Array, q: float) -> float:
 		return 0.0
 	var idx := clampi(int(ceil(q * sorted_values.size())) - 1, 0, sorted_values.size() - 1)
 	return float(sorted_values[idx])
+
+
+func _mean(values: Array) -> float:
+	var total := 0.0
+	for value in values:
+		total += float(value)
+	return total / maxf(1.0, float(values.size()))
+
+
+func _home(i: int) -> Vector2:
+	return Vector2(700 + (i % 14) * 24, 545 + (i / 14) * 26)
 
 
 func _run() -> void:
@@ -51,12 +81,19 @@ func _run() -> void:
 	_world._set_weather("clear")
 	_world._set_season("summer")
 	Fixtures.populate(_world, "regular")
+	# The container is what makes the sub-viewport visible in the window
+	# (and therefore in the wrapper's screencap); a bare SubViewport would
+	# render into the void.
+	_container = SubViewportContainer.new()
+	_container.stretch = true
+	add_child(_container)
+	_container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_viewport = SubViewport.new()
-	_viewport.size = Vector2i(1280, 720) if OS.get_name() != "Android" else Vector2i(get_window().size)
+	_viewport.size = get_window().size
 	_viewport.msaa_3d = Viewport.MSAA_2X
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_viewport.own_world_3d = true
-	add_child(_viewport)
+	_container.add_child(_viewport)
 	_view = View.new()
 	_view.model_lod_enabled = true
 	_viewport.add_child(_view)
@@ -65,35 +102,47 @@ func _run() -> void:
 	_view.sync()
 	var focus: Vector3 = _view.point(Vector2(820, 520), 0.2)
 	_center = focus
-	_view.camera.global_position = focus + Vector3(0.0, 7.5, 5.0)
-	_view.camera.look_at(focus, Vector3.UP)
-	_view.camera.fov = 50.0
 	for i in WALKERS:
-		var at := Vector2(700 + (i % 14) * 24, 545 + (i / 14) * 26)
-		_people.append(_person(i % 18, Color("cf825b") if i < 20 else Color("648fc0"), at, at + Vector2(3000, 0)))
-	_view.sync()
-	_view.model_lod.update(720.0, true)
+		_people.append(_spawn(i))
+	_reset_scene()
 	await _settle(4)
 	for round_no in 2:
 		for walk_on in ([false, true, true, false] if round_no == 0 else [true, false, false, true]):
 			await _segment("walk90", walk_on)
 	await _churn_segment()
-	await _orbit_segment()
+	await _segment("orbit90", true, 300, true)
 	await _closeup_segment()
 	print("WALKPROBE_DONE")
 	get_tree().quit(0)
 
 
-func _person(look: int, color: Color, at: Vector2, walk_to: Vector2) -> Main.Cargo:
+func _spawn(i: int) -> Main.Cargo:
 	var item := Main.Cargo.new()
 	item.character_kind = "person"
-	item.person_color = color
-	item.look = look
+	item.person_color = Color("cf825b") if i < 20 else Color("648fc0")
+	item.look = i % 18
 	_world._cargo_layer.add_child(item)
 	_world._cargo.append(item)
-	item.place(_world._cargo_layer, at, false)
-	item.walk_to(walk_to, at.distance_to(walk_to) / WALK_SPEED)
+	item.place(_world._cargo_layer, _home(i), false)
 	return item
+
+
+## Restore the identical start of every segment: canonical overhead camera
+## and every walker back home on the same long eastward route. (Benchmark
+## only: teleporting home keeps all 90 inside the animated range for the
+## whole segment instead of drifting into LOD 2.)
+func _reset_scene() -> void:
+	_view.camera.global_position = _center + Vector3(0.0, 7.5, 5.0)
+	_view.camera.look_at(_center, Vector3.UP)
+	_view.camera.fov = 50.0
+	for i in _people.size():
+		var item: Main.Cargo = _people[i]
+		var home := _home(i)
+		item.place(_world._cargo_layer, home, false)
+		item.walk_to(home + Vector2(3000, 0), 3000.0 / WALK_SPEED)
+	_view.sync()
+	_view.model_lod.update(720.0, true)
+	_dist_begin()
 
 
 func _settle(frames: int) -> void:
@@ -106,52 +155,128 @@ func _helper():
 	return _view.get("_person_walk")
 
 
-## Keep every figure walking inside the camera's animated range for the
-## whole run: routes are long and eight segments outlast them, and walkers
-## drifting far east would fall to LOD 2 and stop being candidates.
-func _ensure_walking() -> void:
+func _snapshot() -> Array:
+	var helper = _helper()
+	if helper == null:
+		return [0, 0, 0, 0, 0, 0]
+	return [int(helper.material_applies), int(helper.slot_releases), int(helper.new_holders), int(helper.material_restores), int(helper.destroyed_instances), int(_view.walk_refreshes)]
+
+
+func _dist_begin() -> void:
+	_dist_prev.resize(_people.size())
 	for i in _people.size():
-		var item: Main.Cargo = _people[i]
-		var home := Vector2(760 + (i % 14) * 24, 545 + (i / 14) * 26)
-		if item.is_walking_route() and item.position.distance_to(home) < 500.0:
+		_dist_prev[i] = (_people[i] as Main.Cargo).global_position
+	_dist_total = 0.0
+
+
+func _dist_step() -> void:
+	for i in _people.size():
+		var now: Vector2 = (_people[i] as Main.Cargo).global_position
+		_dist_total += now.distance_to(_dist_prev[i])
+		_dist_prev[i] = now
+
+
+## [rendered, animated] walkers this frame: payload present, visible and in
+## the camera frustum; animated additionally carries the walk material.
+func _counts(walk_on: bool) -> Array:
+	var walk_mat = _view.person_walk_material() if walk_on else null
+	var rendered := 0
+	var animated := 0
+	for item in _people:
+		var node: Node3D = _view.payloads.get(item.get_instance_id())
+		if node == null or not node.visible:
 			continue
-		# Teleport home (benchmark only): walking back from a far route end
-		# would take longer than the segment itself.
-		item.place(_world._cargo_layer, home, false)
-		var target: Vector2 = home + Vector2(900, float((i % 7) - 3) * 40.0)
-		item.walk_to(target, item.position.distance_to(target) / WALK_SPEED)
+		if not _view.camera.is_position_in_frustum(node.global_position):
+			continue
+		rendered += 1
+		if walk_mat != null and node.get_child_count() > 0:
+			var part = node.get_child(0)
+			if part is MeshInstance3D and (part as MeshInstance3D).material_override == walk_mat:
+				animated += 1
+	return [rendered, animated]
 
 
+func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_times: Array, main_times: Array, draws: Array, prims: Array, snap0: Array, elapsed_s: float, slots_max: int, rendered: int, animated: int, animated_max: int, frames: int) -> void:
+	times.sort()
+	sync_times.sort()
+	lod_times.sort()
+	main_times.sort()
+	draws.sort()
+	prims.sort()
+	var snap1 := _snapshot()
+	var helper = _helper()
+	var applies_delta: int = snap1[0] - int(snap0[0])
+	var releases_delta: int = snap1[1] - int(snap0[1])
+	var holders_delta: int = snap1[2] - int(snap0[2])
+	var restores_delta: int = snap1[3] - int(snap0[3])
+	var destroyed_delta: int = snap1[4] - int(snap0[4])
+	var per_sec := func(delta: int) -> float: return float(delta) / elapsed_s if elapsed_s > 0.0 else 0.0
+	print("WALKBENCH ", JSON.stringify({
+		"label": label, "walk_on": walk_on,
+		"ms_p50": _percentile(times, 0.5), "ms_p95": _percentile(times, 0.95), "ms_p99": _percentile(times, 0.99),
+		"view_sync_ms_p50": _percentile(sync_times, 0.5),
+		"model_lod_update_ms_p50": _percentile(lod_times, 0.5),
+		"main_update_ms_p50": _percentile(main_times, 0.5), "main_update_ms_mean": _mean(main_times),
+		"draws_med": int(draws[draws.size() / 2]) if not draws.is_empty() else 0,
+		"prims_med": int(prims[prims.size() / 2]) if not prims.is_empty() else 0,
+		"video_kb": int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024,
+		"static_mem_kb": int(Performance.get_monitor(Performance.MEMORY_STATIC)) / 1024,
+		"slots_max": slots_max,
+		"slots_now": int(helper.slot_count()) if helper != null else 0,
+		"applies_delta": applies_delta, "releases_delta": releases_delta,
+		"holders_delta": holders_delta, "restores_delta": restores_delta, "destroyed_delta": destroyed_delta,
+		"applies_per_sec": per_sec.call(applies_delta), "releases_per_sec": per_sec.call(releases_delta),
+		"holders_per_sec": per_sec.call(holders_delta), "restores_per_sec": per_sec.call(restores_delta),
+		"destroyed_per_sec": per_sec.call(destroyed_delta),
+		"refreshes_delta": snap1[5] - int(snap0[5]),
+		"travelled_m": _dist_total * METRES_PER_UNIT,
+		"walkers_rendered": rendered, "walkers_animated": animated, "walkers_animated_max": animated_max,
+		"frames": frames, "seconds": elapsed_s,
+	}))
+
+
+## One A/B segment from the identical reset scene. `main_update` samples
+## the whole main-thread frame update (previous post-draw to this frame's
+## pre-draw, as in comparison.gd); `model_lod_update` times only the
+## `model_lod.update` call inside it.
 func _segment(label: String, walk_on: bool, frames := SEGMENT_FRAMES, orbit := false) -> void:
-	_ensure_walking()
+	_reset_scene()
 	_view.options.person_walk_animation = walk_on
 	_view.sync()
 	await _settle(3)
-	var helper = _helper()
-	var applies0: int = int(helper.material_applies) if helper != null else 0
-	var releases0: int = int(helper.slot_releases) if helper != null else 0
-	var refreshes0: int = _view.walk_refreshes
+	_dist_begin()
+	var snap0 := _snapshot()
 	var times: Array = []
 	var sync_times: Array = []
+	var lod_times: Array = []
 	var main_times: Array = []
 	var draws: Array = []
 	var prims: Array = []
 	var slots_max := 0
+	var rendered_last := 0
+	var animated_last := 0
+	var animated_max := 0
 	var last := Time.get_ticks_usec()
 	var seg_start := 0
 	var orbit_angle := 0.0
 	for i in frames:
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
+		_dist_step()
 		if i >= 10:
 			if seg_start == 0:
 				seg_start = now
 			times.append((now - last) / 1000.0)
+			main_times.append((clampi(_pre_draw_usec, last, now) - last) / 1000.0)
 			draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 			prims.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
 			var h = _helper()
 			if h != null:
 				slots_max = maxi(slots_max, h.slot_count())
+			var counts := _counts(walk_on)
+			rendered_last = int(counts[0])
+			animated_last = int(counts[1])
+			animated_max = maxi(animated_max, animated_last)
 		last = now
 		if orbit:
 			orbit_angle += TAU / float(frames)
@@ -161,136 +286,157 @@ func _segment(label: String, walk_on: bool, frames := SEGMENT_FRAMES, orbit := f
 		var sync0 := Time.get_ticks_usec()
 		_view.sync()
 		sync_times.append((Time.get_ticks_usec() - sync0) / 1000.0)
-		var main0 := Time.get_ticks_usec()
+		var lod0 := Time.get_ticks_usec()
 		_view.model_lod.update(720.0)
-		main_times.append((Time.get_ticks_usec() - main0) / 1000.0)
-	times.sort()
-	sync_times.sort()
-	main_times.sort()
-	draws.sort()
-	prims.sort()
-	var helper2 = _helper()
+		lod_times.append((Time.get_ticks_usec() - lod0) / 1000.0)
 	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
-	var applies_delta: int = (int(helper2.material_applies) - applies0) if helper2 != null else 0
-	var releases_delta: int = (int(helper2.slot_releases) - releases0) if helper2 != null else 0
-	print("WALKBENCH ", JSON.stringify({
-		"label": label, "walk_on": walk_on,
-		"ms_p50": _percentile(times, 0.5), "ms_p95": _percentile(times, 0.95), "ms_p99": _percentile(times, 0.99),
-		"view_sync_ms_p50": _percentile(sync_times, 0.5),
-		"main_update_ms_p50": _percentile(main_times, 0.5),
-		"draws_med": int(draws[draws.size() / 2]) if not draws.is_empty() else 0,
-		"prims_med": int(prims[prims.size() / 2]) if not prims.is_empty() else 0,
-		"video_kb": int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024,
-		"static_mem_kb": int(Performance.get_monitor(Performance.MEMORY_STATIC)) / 1024,
-		"slots_max": slots_max,
-		"slots_now": int(helper2.slot_count()) if helper2 != null else 0,
-		"applies_delta": applies_delta,
-		"releases_delta": releases_delta,
-		"applies_per_sec": applies_delta / elapsed_s if elapsed_s > 0.0 else 0.0,
-		"releases_per_sec": releases_delta / elapsed_s if elapsed_s > 0.0 else 0.0,
-		"refreshes_delta": _view.walk_refreshes - refreshes0,
-		"frames": frames, "seconds": elapsed_s,
-	}))
+	_report(label, walk_on, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, animated_last, animated_max, frames)
 
 
-## Repeatedly starts and stops subsets of the crowd (walk on): slot
-## assignment/release churn rate and the cap under turnover.
+## Repeatedly starts and stops subsets of the crowd (walk on), syncing
+## every frame and toggling a subset every 0.5 s: slot assignment/release
+## churn rate and the cap under turnover. (The old probe paused between
+## toggles and did not sync during the pause.)
 func _churn_segment() -> void:
-	# Recentre the crowd first: after the A/B rounds most figures stand at
-	# their route ends far outside the camera's animated range. Teleporting
-	# is fine here (benchmark only) and guarantees churn subsets start in range.
-	for i in _people.size():
-		var item: Main.Cargo = _people[i]
-		var home := Vector2(760 + (i % 14) * 24, 545 + (i / 14) * 26)
-		item.place(_world._cargo_layer, home, false)
-		item.walk_to(home + Vector2(900, 0), 900.0 / WALK_SPEED)
+	_reset_scene()
 	_view.options.person_walk_animation = true
 	_view.sync()
 	await _settle(3)
-	var helper = _helper()
-	var applies0: int = int(helper.material_applies) if helper != null else 0
-	var releases0: int = int(helper.slot_releases) if helper != null else 0
-	var refreshes0: int = _view.walk_refreshes
+	_dist_begin()
+	var snap0 := _snapshot()
 	var times: Array = []
+	var sync_times: Array = []
+	var lod_times: Array = []
+	var main_times: Array = []
+	var draws: Array = []
+	var prims: Array = []
 	var slots_max := 0
-	var cycles := 0
+	var rendered_last := 0
+	var animated_last := 0
+	var animated_max := 0
+	var toggles := 0
+	var frame_no := 0
 	var last := Time.get_ticks_usec()
 	var started := Time.get_ticks_msec()
-	var step := 20
+	var seg_start := 0
+	var next_toggle := started + 2000
+	var step := 0
 	while Time.get_ticks_msec() - started < 12000:
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
-		if cycles > 4:
+		_dist_step()
+		if seg_start == 0 and Time.get_ticks_msec() - started >= 2000:
+			seg_start = now
+		if seg_start > 0:
 			times.append((now - last) / 1000.0)
+			main_times.append((clampi(_pre_draw_usec, last, now) - last) / 1000.0)
+			draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+			prims.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
+			var h = _helper()
+			if h != null:
+				slots_max = maxi(slots_max, h.slot_count())
+			var counts := _counts(true)
+			rendered_last = int(counts[0])
+			animated_last = int(counts[1])
+			animated_max = maxi(animated_max, animated_last)
 		last = now
+		var sync0 := Time.get_ticks_usec()
 		_view.sync()
+		sync_times.append((Time.get_ticks_usec() - sync0) / 1000.0)
+		var lod0 := Time.get_ticks_usec()
 		_view.model_lod.update(720.0)
-		var h = _helper()
-		if h != null:
-			slots_max = maxi(slots_max, h.slot_count())
-		if cycles % 2 == 0:
-			for j in 10:
-				var item: Main.Cargo = _people[(step + j) % _people.size()]
-				item.place(_world._cargo_layer, item.position, true)
-		else:
-			for j in 10:
-				var item2: Main.Cargo = _people[(step + 30 + j) % _people.size()]
-				var target: Vector2 = item2.position + Vector2(400, 0)
-				item2.walk_to(target, target.distance_to(item2.position) / WALK_SPEED)
-		step += 10
-		cycles += 1
-		await get_tree().create_timer(0.5).timeout
-		# Frame-time samples measure post_draw to post_draw excluding the
-		# deliberate churn pause above.
-		last = Time.get_ticks_usec()
-	times.sort()
-	var helper2 = _helper()
-	var churn_applies: int = (int(helper2.material_applies) - applies0) if helper2 != null else 0
-	var churn_releases: int = (int(helper2.slot_releases) - releases0) if helper2 != null else 0
-	print("WALKBENCH ", JSON.stringify({
-		"label": "churn", "walk_on": true, "seconds": 12.0,
-		"ms_p50": _percentile(times, 0.5), "ms_p95": _percentile(times, 0.95), "ms_p99": _percentile(times, 0.99),
-		"slots_max": slots_max,
-		"applies_delta": churn_applies,
-		"releases_delta": churn_releases,
-		"applies_per_sec": churn_applies / 12.0,
-		"releases_per_sec": churn_releases / 12.0,
-		"refreshes_delta": _view.walk_refreshes - refreshes0,
-		"cycles": cycles,
-	}))
+		lod_times.append((Time.get_ticks_usec() - lod0) / 1000.0)
+		frame_no += 1
+		if Time.get_ticks_msec() >= next_toggle:
+			next_toggle += 500
+			# Keep the crowd in the frustum for the whole segment: walkers
+			# that drifted far from home (the reset routes run east for
+			# 3000 units) are teleported home, like `_reset_scene` does.
+			# Teleporting moves the node only; it creates no slot churn of
+			# its own beyond the LOD the new spot implies.
+			for i in _people.size():
+				var home_p: Main.Cargo = _people[i]
+				var home := _home(i)
+				if home_p.global_position.distance_to(home) > 220.0:
+					home_p.place(_world._cargo_layer, home, false)
+					home_p.walk_to(home + Vector2(3000, 0), 3000.0 / WALK_SPEED)
+			if toggles % 2 == 0:
+				for j in 10:
+					var idx := (step + j) % _people.size()
+					(_people[idx] as Main.Cargo).place(_world._cargo_layer, _home(idx), true)
+			else:
+				for j in 10:
+					var idx2 := (step + 30 + j) % _people.size()
+					var item2: Main.Cargo = _people[idx2]
+					var from2 := _home(idx2)
+					item2.place(_world._cargo_layer, from2, false)
+					item2.walk_to(from2 + Vector2(400, 0), 400.0 / WALK_SPEED)
+			step += 10
+			toggles += 1
+	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
+	_report("churn", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, animated_last, animated_max, frame_no)
 
 
-func _orbit_segment() -> void:
-	await _segment("orbit90", true, 300, true)
-
-
-## Close tracking shot of the nearest walker; the wrapper screenshots on
-## the WALKPROBE_CLOSEUP marker to prove the shader really deforms limbs.
+## Close tracking shot of the nearest walker. The WALKPROBE_CLOSEUP marker
+## is printed only after the camera has tracked a walker into a clear
+## stride (|swing| > 0.55) and that shot has been drawn for a few frames,
+## so the wrapper's window screenshot really shows deformed limbs. On PC
+## the same window image is saved to %TEMP%\vlacky-walk-closeup.png.
 func _closeup_segment() -> void:
+	_reset_scene()
 	_view.options.person_walk_animation = true
 	_view.sync()
+	# Proof shot, not a crowd measurement: park the crowd far north so a
+	# single walker strides across an empty frame in profile — in the
+	# 90-person crowd every neighbour occludes the legs it must show.
+	for i in _people.size():
+		if i == 0:
+			continue
+		var parked: Main.Cargo = _people[i]
+		parked.place(_world._cargo_layer, _home(i) + Vector2(0, -3000), false)
+	_view.sync()
 	await _settle(3)
-	print("WALKPROBE_CLOSEUP")
-	var helper = _helper()
-	var applies0: int = int(helper.material_applies) if helper != null else 0
-	var releases0: int = int(helper.slot_releases) if helper != null else 0
+	_dist_begin()
+	var snap0 := _snapshot()
 	var times: Array = []
+	var sync_times: Array = []
+	var lod_times: Array = []
+	var main_times: Array = []
+	var draws: Array = []
+	var prims: Array = []
 	var slots_max := 0
+	var rendered_last := 0
+	var animated_last := 0
+	var animated_max := 0
+	var marker_pending := 0
+	var marker_done := false
 	var last := Time.get_ticks_usec()
 	var seg_start := 0
 	for i in 360:
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
+		_dist_step()
 		if i >= 10:
 			if seg_start == 0:
 				seg_start = now
 			times.append((now - last) / 1000.0)
+			main_times.append((clampi(_pre_draw_usec, last, now) - last) / 1000.0)
+			draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+			prims.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
+			var h = _helper()
+			if h != null:
+				slots_max = maxi(slots_max, h.slot_count())
+			var counts := _counts(true)
+			rendered_last = int(counts[0])
+			animated_last = int(counts[1])
+			animated_max = maxi(animated_max, animated_last)
 		last = now
+		var sync0 := Time.get_ticks_usec()
 		_view.sync()
+		sync_times.append((Time.get_ticks_usec() - sync0) / 1000.0)
+		var lod0 := Time.get_ticks_usec()
 		_view.model_lod.update(720.0)
-		var h = _helper()
-		if h != null:
-			slots_max = maxi(slots_max, h.slot_count())
+		lod_times.append((Time.get_ticks_usec() - lod0) / 1000.0)
 		var focus_item: Main.Cargo = null
 		var focus_d := INF
 		for item in _people:
@@ -301,22 +447,40 @@ func _closeup_segment() -> void:
 			if d < focus_d:
 				focus_d = d
 				focus_item = item
+		var swing_now := 0.0
 		if focus_item != null:
 			var node2: Node3D = _view.payloads[focus_item.get_instance_id()]
 			var feet := node2.global_position
-			_view.camera.global_position = feet + Vector3(0.4, 0.42, 2.0)
-			_view.camera.look_at(feet + Vector3(0.0, 0.26, 0.0), Vector3.UP)
-			_view.camera.fov = 45.0
-	times.sort()
-	var helper2 = _helper()
-	var closeup_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
-	var closeup_applies: int = (int(helper2.material_applies) - applies0) if helper2 != null else 0
-	var closeup_releases: int = (int(helper2.slot_releases) - releases0) if helper2 != null else 0
-	print("WALKBENCH ", JSON.stringify({
-		"label": "closeup", "walk_on": true,
-		"ms_p50": _percentile(times, 0.5), "ms_p95": _percentile(times, 0.95), "ms_p99": _percentile(times, 0.99),
-		"slots_max": slots_max, "frames": 360, "seconds": closeup_s,
-		"applies_delta": closeup_applies, "releases_delta": closeup_releases,
-		"applies_per_sec": closeup_applies / closeup_s if closeup_s > 0.0 else 0.0,
-		"releases_per_sec": closeup_releases / closeup_s if closeup_s > 0.0 else 0.0,
-	}))
+			# Elevated side view from behind-left (the walker heads east,
+			# +X): the stride split between the legs is fully visible in
+			# profile with feet and ground line in frame, and the tracks
+			# south of the route stay behind the walker, never between
+			# camera and feet.
+			_view.camera.global_position = feet + Vector3(-0.95, 0.85, -1.65)
+			_view.camera.look_at(feet + Vector3(0.0, 0.18, 0.0), Vector3.UP)
+			_view.camera.fov = 42.0
+			if node2.get_child_count() > 0 and node2.get_child(0) is MeshInstance3D:
+				var swing_v = (node2.get_child(0) as MeshInstance3D).get_instance_shader_parameter("walk_swing")
+				swing_now = float(swing_v) if swing_v != null else 0.0
+		if not marker_done and i >= 15 and absf(swing_now) > 0.55:
+			marker_pending = 2
+		if marker_pending > 0:
+			marker_pending -= 1
+			if marker_pending == 0:
+				marker_done = true
+				print("WALKPROBE_CLOSEUP")
+				_save_pc_closeup()
+	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
+	_report("closeup", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, animated_last, animated_max, 360)
+
+
+func _save_pc_closeup() -> void:
+	if OS.get_name() == "Android":
+		return
+	var tmp := OS.get_environment("TEMP")
+	if tmp.is_empty():
+		return
+	var path := tmp.path_join("vlacky-walk-closeup.png")
+	var image := get_tree().root.get_texture().get_image()
+	if image != null and image.save_png(path) == OK:
+		print("WALKPROBE_CLOSEUP_PC ", path)

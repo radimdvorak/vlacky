@@ -238,6 +238,12 @@ class PayloadKey extends RefCounted:
 	var heading := NAN
 	var height := 0.0
 	var hop := 0.0
+	## Walking-bob component of `hop` (metres) and the walk ground-contact
+	## correction last applied to the frame: both must match for the
+	## unchanged-pose skip, so a settling strength that reaches zero with a
+	## static pose still restores the exact standing height (D1).
+	var walk_bob := 0.0
+	var walk_corr := 0.0
 	var support_kind := ""
 	var owner_id := 0
 	var moving := false
@@ -324,6 +330,8 @@ var _wc_id := PackedInt64Array()
 var _wc_win := PackedByteArray()
 ## Walking/settling non-candidates (LOD 2 or hidden) from the same pass.
 var _wc_nc := PackedInt64Array()
+## Evicted holders fading to neutral (they still occupy their slots).
+var _wc_dec := PackedInt64Array()
 ## Set by the LOD hook; the slot selection then runs once when the LOD
 ## pass finishes (`on_character_lod_pass_finished`), not once per figure.
 var _walk_refresh_needed := false
@@ -2331,9 +2339,21 @@ func _sync_payloads() -> void:
 			# skip counter (standing figures without helper state cost one
 			# dictionary probe here and nothing anywhere else).
 			walked_this_sync += 1
+		# Ground-contact correction for the animated path, following the
+		# strength the instance actually renders (0 without the walk
+		# material: LOD 2, hidden, evicted-and-released, never a holder) and
+		# the real walking-bob component from the DTO (with its stop fade),
+		# not a recomputed `abs(sin(phase))`. Computed before the skip
+		# decision so a pose that stopped changing while the strength kept
+		# settling still gets its exact standing height restored.
+		var walk_corr := 0.0
+		if walk_on and pose.kind == "person" and _person_walk != null:
+			var rendered: float = _person_walk.rendered_strength(pose.id, payloads.get(pose.id))
+			if rendered > 0.0:
+				walk_corr = (look.ground_lift + pose.walk_bob) * rendered
 		var key: PayloadKey = _payload_keys.get(pose.id)
 		var heading_changed: bool = key == null or is_nan(key.heading) != is_nan(pose.heading) or (not is_nan(pose.heading) and key.heading != pose.heading)
-		if key != null and not heading_changed and key.transform == pose.transform and key.height == pose.height and key.hop == pose.hop and key.support_kind == pose.support_kind and key.owner_id == pose.owner_id and key.moving == pose.moving and key.owner_transform == owner_transform and key.owner_glass == owner_glass and key.boat_transform == boat_transform and key.boat_visible == boat_visible and key.seat == pose.seat:
+		if key != null and not heading_changed and key.transform == pose.transform and key.height == pose.height and key.hop == pose.hop and key.walk_bob == pose.walk_bob and key.walk_corr == walk_corr and key.support_kind == pose.support_kind and key.owner_id == pose.owner_id and key.moving == pose.moving and key.owner_transform == owner_transform and key.owner_glass == owner_glass and key.boat_transform == boat_transform and key.boat_visible == boat_visible and key.seat == pose.seat:
 			continue
 		if key == null:
 			key = PayloadKey.new()
@@ -2342,6 +2362,8 @@ func _sync_payloads() -> void:
 		key.heading = pose.heading
 		key.height = pose.height
 		key.hop = pose.hop
+		key.walk_bob = pose.walk_bob
+		key.walk_corr = walk_corr
 		key.support_kind = pose.support_kind
 		key.owner_id = pose.owner_id
 		key.moving = pose.moving
@@ -2363,18 +2385,19 @@ func _sync_payloads() -> void:
 			var frame := _vehicle_passenger_frame(pose, owner, facing, in_car) if owner != null else _ground_payload_frame(pose, facing, look.ground_lift)
 			if owner == null:
 				frame.origin.y += pose.hop
-				# Ground contact for the animated path only: while the walk
-				# strength ramps in, sink the frame by the surface lift plus
-				# the walk-bob component (both fully compensated at strength
-				# 1, untouched at 0), so a foot touches at stride extremes
-				# and at the passing point instead of hovering through the
-				# whole gait. The shader adds the rigid-rotation drop; the
-				# tap hop and the 2D bob are not touched.
-				if walk_on and pose.kind == "person" and _person_walk != null:
-					var walk_strength: float = _person_walk.strength_of(pose.id)
-					if walk_strength > 0.0:
-						var walk_bob := absf(sin(pose.walk_phase * PI)) * PersonWalk.WALK_HOP_HEIGHT
-						frame.origin.y -= (look.ground_lift + walk_bob) * walk_strength
+				# Ground contact for the animated path only: sink the frame
+				# by `walk_corr` (surface lift plus the DTO's real walking
+				# bob, scaled by the strength actually rendered; both fully
+				# compensated at strength 1, untouched at 0), so a foot
+				# touches at stride extremes and at the passing point
+				# instead of hovering through the gait. The correction can
+				# never sink the frame below the surface height — a plain
+				# material figure (LOD 2, hidden) renders with correction
+				# 0 and stands at the full lift. The shader adds the
+				# rigid-rotation drop; the tap hop and the 2D bob are not
+				# touched.
+				if walk_corr > 0.0:
+					frame.origin.y = maxf(frame.origin.y - walk_corr, pose.height)
 			var factor: float = absf(pose.transform.get_scale().x) * (look.car_scale if in_car else 1.0)
 			model.transform = frame.scaled_local(Vector3.ONE * factor)
 			# Passengers in a car are seen through its transparent windows, near enough for the glass.
@@ -2741,18 +2764,23 @@ func _release_held_walk_instances() -> void:
 
 
 ## The one place that decides which walking figures hold a walk-animation
-## slot (at most `PersonWalk.MAX_ANIMATED`), releases every evicted holder
-## first and only then assigns new ones, so the cap never breaks mid-pass.
-## Candidates are walking/settling persons in LOD 0/1, not hidden in first
-## person; current holders keep their seat unless a challenger is closer by
-## more than 15% of distance (hysteresis against camera jitter swapping
-## instances). Holders whose models already vanished (pending free after a
-## rebuild) still count against the cap until forgotten, so assignments
-## stay within the bound. Distance-collecting buffers are reused members;
-## with at most cap candidates no ordering work happens at all, and above
-## the cap each fill/displacement step is a linear scan, never a full sort.
-## Drives one `PersonWalk.update` per candidate: losers first (release),
-## then winners (assign/swing).
+## slot (at most `PersonWalk.MAX_ANIMATED`, decaying evictees included).
+## Order inside one pass: non-candidates (LOD 2, hidden) release their
+## material immediately and evicted holders decay toward neutral keeping
+## theirs; only then are seats counted and new holders assigned, so the
+## cap never breaks mid-pass and a replacement gets its slot only after
+## the evictee's decay released it. Candidates are walking/settling
+## persons in LOD 0/1, not hidden in first person; current holders keep
+## their seat unless a challenger is closer by more than 15% of distance
+## (hysteresis) AND the farthest holder has held its slot for at least
+## `PersonWalk.MIN_HOLD_SECONDS` (an orbit must not flap slots). Holders
+## whose models already vanished (pending free after a rebuild) still
+## count against the cap until forgotten, so assignments stay within the
+## bound. Distance-collecting buffers are reused members; with at most
+## cap candidates no ordering work happens at all, and above the cap each
+## fill/displacement step is a linear scan, never a full sort.
+## Drives one `PersonWalk.update` per candidate: releases and losers
+## first, then winners (assign/swing).
 func _refresh_walk_slots(dt: float) -> void:
 	walk_refreshes += 1
 	var helper = _walk_helper()
@@ -2761,6 +2789,7 @@ func _refresh_walk_slots(dt: float) -> void:
 	_wc_dist.resize(0)
 	_wc_id.resize(0)
 	_wc_nc.resize(0)
+	_wc_dec.resize(0)
 	for id in _live_payload_poses:
 		var pose: State.PayloadPose = _live_payload_poses[id]
 		if pose.kind != "person":
@@ -2773,6 +2802,11 @@ func _refresh_walk_slots(dt: float) -> void:
 		if _is_walk_hidden(pose.id) or int(mnode.get_meta("lod_level", 0)) >= 2:
 			_wc_nc.append(pose.id)
 			continue
+		if helper.is_decaying(pose.id):
+			# Fading evictee: not a candidate this pass; it keeps occupying
+			# its slot in the seat count below until the fade releases it.
+			_wc_dec.append(pose.id)
+			continue
 		_wc_id.append(pose.id)
 		_wc_dist.append(mnode.global_position.distance_squared_to(camera.global_position))
 	var count := _wc_id.size()
@@ -2781,25 +2815,33 @@ func _refresh_walk_slots(dt: float) -> void:
 	# a stale 1 would hand its seat to whichever candidate now sits at
 	# that index and break the cap in the apply pass below.
 	_wc_win.fill(0)
-	# Non-candidates that still walk or settle (LOD 2, hidden in first
-	# person) get their strength tracked and any held material released
-	# here, before assignments below: without the ramp their strength
-	# would stay zero and the dt-0 assignment hook could never give them
-	# the walk material when they come back into candidacy.
+	# Release pass, before any assignment: non-candidates that still walk
+	# or settle (LOD 2, hidden in first person) release immediately (their
+	# strength keeps tracking, so the dt-0 assignment hook can hand the
+	# material straight back when they re-enter candidacy), and decaying
+	# evictees fade one step — a fade that reaches zero here frees its
+	# seat for this very pass.
 	for nid in _wc_nc:
 		var wpose: State.PayloadPose = _live_payload_poses.get(nid)
 		var wmodel: Node3D = payloads.get(nid)
 		if wpose != null and wmodel != null:
-			helper.update(wpose, wmodel, dt, false, walk_mat, plain_mat)
-	# Seats: current holders among candidates, minus phantom holders whose
-	# models are gone but whose state lingers (pending queue_free).
+			helper.update(wpose, wmodel, dt, false, walk_mat, plain_mat, true)
+	for did in _wc_dec:
+		var dpose: State.PayloadPose = _live_payload_poses.get(did)
+		var dmodel: Node3D = payloads.get(did)
+		if dpose != null and dmodel != null:
+			helper.update(dpose, dmodel, dt, false, walk_mat, plain_mat)
+	# Seats: current holders among candidates keep theirs; everyone still
+	# holding (decaying evictees, phantom holders with lingering state)
+	# shrinks the seats left for winners.
 	var winner_count := 0
 	for i in count:
 		if helper.is_holder(_wc_id[i]):
 			_wc_win[i] = 1
 			winner_count += 1
 	var cap := maxi(PersonWalk.MAX_ANIMATED - (helper.slot_count() - winner_count), 0)
-	# Defensive trim (a legacy over-cap state must converge, never assign).
+	# Defensive trim (a legacy over-cap state must converge, never assign;
+	# trimmed holders fade out through the loser pass below).
 	while winner_count > cap:
 		var far_i := -1
 		var far_d := -1.0
@@ -2823,16 +2865,27 @@ func _refresh_walk_slots(dt: float) -> void:
 			break
 		_wc_win[near_i] = 1
 		winner_count += 1
-	# Hysteresis: a challenger displaces the farthest holder only when it is
-	# closer by more than 15% of linear distance (factor 0.85^2 = 0.7225 on
-	# squared distances).
+	# Hysteresis + minimum hold: a challenger displaces the farthest
+	# *eligible* holder only when it is closer by more than 15% of linear
+	# distance (factor 0.85^2 = 0.7225 on squared distances) and that
+	# holder has held its slot for at least the minimum hold time. The
+	# challenger is only marked pending (win = 2): the evicted holder
+	# fades out in the loser pass still occupying its slot, and the fill
+	# above hands the freed seat to the nearest challenger in the pass
+	# where the fade released it — never in this one.
 	while true:
 		var far_i := -1
 		var far_d := -1.0
 		for i in count:
-			if _wc_win[i] == 1 and helper.is_holder(_wc_id[i]) and _wc_dist[i] > far_d:
-				far_d = _wc_dist[i]
-				far_i = i
+			if _wc_win[i] != 1 or not helper.is_holder(_wc_id[i]) or _wc_dist[i] <= far_d:
+				continue
+			var hpose: State.PayloadPose = _live_payload_poses.get(_wc_id[i])
+			if hpose == null or not hpose.walking:
+				continue
+			if helper.hold_time_of(_wc_id[i]) < PersonWalk.MIN_HOLD_SECONDS:
+				continue
+			far_d = _wc_dist[i]
+			far_i = i
 		if far_i < 0:
 			break
 		var near_i := -1
@@ -2844,12 +2897,13 @@ func _refresh_walk_slots(dt: float) -> void:
 		if near_i < 0 or near_d >= far_d * 0.7225:
 			break
 		_wc_win[far_i] = 0
-		_wc_win[near_i] = 1
-	# Apply: evicted holders release first (their instances are destroyed,
-	# freeing uniform slots), then winners assign and swing.
+		_wc_win[near_i] = 2
+	# Apply: losers first (evicted holders start fading, pending
+	# challengers and other non-holders track strength only), then
+	# winners assign and swing.
 	for pass_win in [0, 1]:
 		for i in count:
-			if int(_wc_win[i]) != pass_win:
+			if (int(_wc_win[i]) == 1) != (pass_win == 1):
 				continue
 			var cpose: State.PayloadPose = _live_payload_poses.get(_wc_id[i])
 			var cmodel: Node3D = payloads.get(_wc_id[i])

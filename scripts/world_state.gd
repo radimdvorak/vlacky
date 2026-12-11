@@ -136,6 +136,7 @@ class PayloadPose extends RefCounted:
 	var moving := false  # Walking to the wish right now (the 3D bubble is fainter).
 	var walking := false  # On a route walk on the ground right now (not settling, carried or hopping); read-only for the view's limb animation.
 	var walk_phase := 0.0  # Route-walk phase in steps (0..2) from travelled distance; read-only for the view.
+	var walk_bob := 0.0  # Walking-bob component of `hop` in metres (incl. stop fade); read-only for the view.
 	var heading := NAN  # Direction of the last walk in world radians; NAN uses the resting rotation.
 
 
@@ -571,5 +572,6 @@ func read_payloads_run() -> Array[PayloadPose]:
 		# static pose in the view even while their tween runs.
 		pose.walking = item.is_walking_route() and pose.owner_id == 0 and pose.support_kind.is_empty()
 		pose.walk_phase = item.walk_phase_now()
+		pose.walk_bob = item.walk_bob_height() if pose.kind == "person" else 0.0
 		result.append(pose)
 	return result

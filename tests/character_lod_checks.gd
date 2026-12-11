@@ -2455,6 +2455,43 @@ static func _walk_helper_checks(check: Callable) -> void:
 	var hidden_part: MeshInstance3D = hidden_model.get_child(0)
 	check.call(hidden_part.material_override == null and helper.strength_of(3) > 0.0,
 		"Over-cap or hidden figures ramp strength but take no walk material")
+	# Eviction decay and the diagnostics split (D1): a loser verdict on a
+	# holder fades its strength while keeping the material and the slot,
+	# then swaps plain at exact zero. A LOD template overwrite in between
+	# counts as a restore on the same instance, not a new holder, and the
+	# rendered strength follows the material really on the instance.
+	var ev_model := _walk_model(0)
+	var ev_part: MeshInstance3D = ev_model.get_child(0)
+	var ev_slots0: int = helper.slot_count()
+	helper.update(_walk_pose(4, true, 0.0), ev_model, 0.5, true, walk_mat, plain_mat)
+	var holders0: int = helper.new_holders
+	var restores0: int = helper.material_restores
+	var destroyed0: int = helper.destroyed_instances
+	ev_part.material_override = plain_mat
+	var rendered_plain: float = helper.rendered_strength(4, ev_model)
+	helper.update(_walk_pose(4, true, 0.25), ev_model, 0.05, true, walk_mat, plain_mat)
+	var rendered_walk: float = helper.rendered_strength(4, ev_model)
+	helper.update(_walk_pose(4, true, 0.25), ev_model, 0.05, false, walk_mat, plain_mat)
+	var ev_strength: float = helper.strength_of(4)
+	var ev_still: bool = ev_part.material_override == walk_mat and helper.is_holder(4) and helper.is_decaying(4)
+	for i in 10:
+		helper.update(_walk_pose(4, true, 0.25), ev_model, 0.05, false, walk_mat, plain_mat)
+	var ev_fresh: MeshInstance3D = ev_model.get_child(0)
+	# The fade erased the state at zero; walking loser updates recreate a
+	# tracking state, so settle it with standing updates before checking.
+	# (Float residue can leave the strength a hair above zero for one
+	# extra update; eight steps always reach the exact settle.)
+	for i in 8:
+		helper.update(_walk_pose(4, false, 0.25), ev_model, 0.05, false, walk_mat, plain_mat)
+	check.call(rendered_plain == 0.0 and rendered_walk > 0.0
+		and helper.new_holders == holders0 and helper.material_restores == restores0 + 1
+		and ev_still and ev_strength < rendered_walk
+		and ev_fresh != ev_part and not is_instance_valid(ev_part)
+		and ev_fresh.material_override == plain_mat
+		and helper.destroyed_instances == destroyed0 + 1 and helper.slot_releases == helper.destroyed_instances
+		and not helper.has_state(4) and helper.slot_count() == ev_slots0,
+		"An evicted holder decays on its material, template overwrites count as restores, and the fade frees the slot")
+	ev_model.free()
 	# No lifetime cap: far more distinct figures than could ever hold
 	# slots at once walk one after another; each settle swaps in a fresh
 	# instance and returns the holder count to zero (the RenderingServer
@@ -2648,6 +2685,24 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	var lod2_part: MeshInstance3D = model.get_child(0)
 	check.call(int(model.get_meta("lod_level", 0)) == 2 and lod2_part.material_override == view.vertex_material(),
 		"At LOD 2 mid-walk the plain material is restored at assignment")
+	# Height regression (D1): at LOD 2 the plain static model must stand
+	# at the full ground lift through the whole gait — never sunk by a
+	# compensation for walk material it no longer carries (that left it
+	# up to 4 cm low whenever the bob bottomed out), never penetrating.
+	var lod2_min := INF
+	var lod2_max := -1.0
+	for i in 30:
+		await tree.process_frame
+		view.sync()
+		var lpart: MeshInstance3D = _payload_part(view, pid)
+		var lpose = view.get("_live_payload_poses").get(pid)
+		if lpart == null or lpose == null or contact_arrays.is_empty() or int(model.get_meta("lod_level", 0)) != 2:
+			continue
+		var clearance2: float = _contact_min_y(lpart, contact_arrays, 0.0) - lpose.height
+		lod2_min = minf(lod2_min, clearance2)
+		lod2_max = maxf(lod2_max, clearance2)
+	check.call(lod2_min >= 0.034 and lod2_max <= 0.09,
+		"At LOD 2 mid-walk the static model stands at the full ground lift without penetrating")
 	view.camera.global_position = model.global_position + Vector3(0.0, 0.5, 2.2)
 	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
 	view.model_lod.update(720.0, true)
@@ -2748,6 +2803,19 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	check.call(settled and (settled_swing == null or float(settled_swing) == 0.0)
 		and not helper.has_state(pid),
 		"After stopping the plain instance is back at neutral swing and the state is erased")
+	# Exact standing height once the pose stopped changing (D1): the last
+	# lowered frame was placed before the settling refresh reached zero,
+	# so further syncs with an unchanged pose must restore the frame to
+	# the full ground lift instead of leaving the last nonzero offset.
+	for i in 6:
+		await tree.process_frame
+		view.sync()
+	var stop_pose = view.get("_live_payload_poses").get(pid)
+	var stop_off := -1.0
+	if stop_pose != null and view.payloads.get(pid) != null:
+		stop_off = view.payloads[pid].global_position.y - stop_pose.height
+	check.call(stop_pose != null and absf(stop_pose.hop) <= 0.001 and absf(stop_off - 0.04) <= 0.0025,
+		"Stopping with an unchanged pose restores the exact standing height")
 	world.set_simulation_paused(false)
 	# Simultaneous cap: 40 extra walkers, nearest win, farthest stay plain.
 	var extras: Array = []
@@ -3071,6 +3139,119 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 		world._cargo.erase(extra2)
 		extra2.queue_free()
 	churn_extras.clear()
+	for i in 4:
+		await tree.process_frame
+		view.sync()
+	# Eviction with decay and minimum hold (D1): a fresh challenger nearest
+	# the camera must not displace holders younger than the minimum hold;
+	# once they age past it, the farthest holder fades out still occupying
+	# its slot (never more than the cap anywhere), and the challenger only
+	# animates after the fade released the slot. The sim is still paused
+	# here; only these extras walk.
+	person.place(world._cargo_layer, person.position, false)
+	view.camera.global_position = model.global_position + Vector3(0.0, 0.5, 2.2)
+	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	var ev_extras: Array = []
+	for i in 33:
+		var evx := Main.Cargo.new()
+		evx.character_kind = "person"
+		evx.person_color = shirt_color(i + 4)
+		evx.look = i % 18
+		world._cargo_layer.add_child(evx)
+		world._cargo.append(evx)
+		var eat: Vector2 = person.position + Vector2(20 + i * 3, 0)
+		evx.place(world._cargo_layer, eat, false)
+		evx.walk_to(eat + Vector2(500, 0), 500.0 / 70.0)
+		ev_extras.append(evx)
+	for i in 4:
+		await tree.process_frame
+		view.sync()
+	view.model_lod.update(720.0, true)
+	view.sync()
+	var ev_challenger := Main.Cargo.new()
+	ev_challenger.character_kind = "person"
+	ev_challenger.person_color = shirt_color(2)
+	ev_challenger.look = 5
+	world._cargo_layer.add_child(ev_challenger)
+	world._cargo.append(ev_challenger)
+	var chat: Vector2 = person.position + Vector2(0, 40)
+	ev_challenger.place(world._cargo_layer, chat, false)
+	ev_challenger.walk_to(person.position, chat.distance_to(person.position) / 70.0)
+	for i in 3:
+		await tree.process_frame
+		view.sync()
+	# A freshly created figure starts at LOD 2 until the next LOD pass
+	# (in the game that pass runs every frame); run it once here so the
+	# challenger is a real candidate, then freeze levels for the scenario.
+	view.model_lod.update(720.0, true)
+	view.sync()
+	var ch_part: MeshInstance3D = _payload_part(view, ev_challenger.get_instance_id())
+	var ev_blocked: bool = helper.slot_count() == PersonWalk.MAX_ANIMATED \
+		and _count_walk_materials(view, ev_extras) == PersonWalk.MAX_ANIMATED \
+		and ch_part != null and ch_part.material_override == view.vertex_material()
+	# Age the holders past the minimum hold (real sync time). The
+	# challenger keeps relaunching its short walk toward the camera
+	# anchor so it stays the nearest walker instead of drifting east
+	# with the crowd over the seconds the aging takes.
+	deadline = Time.get_ticks_msec() + 5000
+	var aged := false
+	while Time.get_ticks_msec() < deadline and not aged:
+		await tree.process_frame
+		view.sync()
+		if not ev_challenger.is_walking_route():
+			ev_challenger.place(world._cargo_layer, chat, false)
+			ev_challenger.walk_to(person.position, chat.distance_to(person.position) / 70.0)
+		var holders_now := 0
+		var all_aged := true
+		for extra2 in ev_extras:
+			if helper.is_holder(extra2.get_instance_id()):
+				holders_now += 1
+				if helper.hold_time_of(extra2.get_instance_id()) < PersonWalk.MIN_HOLD_SECONDS:
+					all_aged = false
+		aged = all_aged and holders_now == PersonWalk.MAX_ANIMATED
+	# Farthest current holder (the eviction target) by camera distance.
+	var ev_victim: Main.Cargo = null
+	var ev_victim_d := -1.0
+	for extra2 in ev_extras:
+		var enode5: Node3D = view.payloads.get(extra2.get_instance_id())
+		if enode5 != null and helper.is_holder(extra2.get_instance_id()):
+			var d5 := enode5.global_position.distance_squared_to(view.camera.global_position)
+			if d5 > ev_victim_d:
+				ev_victim_d = d5
+				ev_victim = extra2
+	view.sync()
+	var ev_victim_part: MeshInstance3D = _payload_part(view, ev_victim.get_instance_id()) if ev_victim != null else null
+	var ch_part2: MeshInstance3D = _payload_part(view, ev_challenger.get_instance_id())
+	var ev_started: bool = ev_victim != null and helper.is_decaying(ev_victim.get_instance_id()) \
+		and helper.slot_count() == PersonWalk.MAX_ANIMATED \
+		and ev_victim_part != null and ev_victim_part.material_override == view.person_walk_material() \
+		and ch_part2 != null and ch_part2.material_override == view.vertex_material()
+	var ev_released := false
+	deadline = Time.get_ticks_msec() + 4000
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		if not ev_challenger.is_walking_route():
+			ev_challenger.place(world._cargo_layer, chat, false)
+			ev_challenger.walk_to(person.position, chat.distance_to(person.position) / 70.0)
+		if helper.slot_count() > PersonWalk.MAX_ANIMATED:
+			break
+		var ch_now: MeshInstance3D = _payload_part(view, ev_challenger.get_instance_id())
+		if ch_now != null and ch_now.material_override == view.person_walk_material():
+			ev_released = true
+			break
+	var ev_victim_after: MeshInstance3D = _payload_part(view, ev_victim.get_instance_id()) if ev_victim != null else null
+	check.call(ev_blocked and aged and ev_started and ev_released \
+		and helper.slot_count() == PersonWalk.MAX_ANIMATED \
+		and ev_victim_after != null and ev_victim_after.material_override == view.vertex_material(),
+		"A fresh challenger cannot evict young holders; the aged farthest holder decays first and only then hands over its slot")
+	for extra2 in ev_extras:
+		world._cargo.erase(extra2)
+		extra2.queue_free()
+	ev_extras.clear()
+	world._cargo.erase(ev_challenger)
+	ev_challenger.queue_free()
 	for i in 4:
 		await tree.process_frame
 		view.sync()

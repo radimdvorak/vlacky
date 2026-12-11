@@ -70,10 +70,17 @@ try {
         Start-Sleep -Seconds 2
     } while ($true)
     $results = @($bench | ForEach-Object { ($_ -replace '^.*?WALKBENCH ', '') | ConvertFrom-Json })
-    $allocErrors = @($log | Where-Object { $_ -match 'Too many instances' }).Count
+    if ($results.Count -eq 0) { throw "Měření chůze nevrátilo žádné segmenty. Logy: $directory" }
+    $allocErrors = @($log | Where-Object { $_ -match 'Too many instances|instance uniform|global_shader_parameters_instance_allocate' }).Count
     $results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
     Write-Output "Výsledky a logy: $directory (segmentů $($results.Count), chyb alokace instance uniformů: $allocErrors)"
-    $results | Format-Table label, walk_on, ms_p50, ms_p95, ms_p99, view_sync_ms_p50, slots_max, applies_delta, releases_delta -AutoSize | Out-String | Write-Output
+    $results | Format-Table label, walk_on, ms_p50, ms_p95, ms_p99, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, walkers_rendered, walkers_animated_max -AutoSize | Out-String | Write-Output
+    # A run with instance-uniform allocation errors, or with no figure
+    # animated in an enabled segment, proves nothing — fail loudly instead
+    # of reporting the numbers as a successful measurement.
+    if ($allocErrors -gt 0) { throw "Měření chůze hlásí $allocErrors chyb alokace instance uniformů. Logy: $directory" }
+    $deadSegments = @($results | Where-Object { $_.walk_on -eq $true -and ($_.slots_max -eq 0 -or $_.walkers_animated_max -eq 0) })
+    if ($deadSegments.Count -gt 0) { throw "Zapnuté segmenty bez jediné animované postavičky: $($deadSegments.label -join ', '). Logy: $directory" }
 } finally {
     Invoke-Checked $tools.Adb ($target + @('shell', 'am', 'force-stop', $package)) -ErrorAction SilentlyContinue
 }

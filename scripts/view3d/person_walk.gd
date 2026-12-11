@@ -68,6 +68,14 @@ static func body_drop(swing: float) -> float:
 ## Strength ramps: about 0.33 s up, 0.22 s down to neutral.
 const RAMP_UP := 3.0
 const RAMP_DOWN := 4.5
+## An evicted holder (cap or hysteresis) decays to neutral over the same
+## ~0.22 s instead of snapping to the plain material; a replacement gets
+## its slot only after the decay releases it. Immediate release stays for
+## LOD 2 (far away, so the snap is invisible), first-person hiding and
+## removal, where waiting would only strand the material.
+## Minimum time a holder keeps its slot before the cap selection may evict
+## it, so a camera orbit cannot flap slots back and forth.
+const MIN_HOLD_SECONDS := 1.0
 ## Swing writes below this delta are skipped; the settle swap destroys the
 ## instance, so no exact-zero write is needed before it goes.
 const SEND_EPSILON := 0.0005
@@ -82,15 +90,30 @@ class State extends RefCounted:
 	var strength := 0.0
 	var sent_swing := INF
 	var has_walk_material := false
+	## Seconds accumulated while actually holding the walk material (the
+	## cap selection's minimum-hold gate).
+	var held_time := 0.0
+	## Evicted while still walking: fading to neutral on the decaying
+	## path, still occupying a slot until the fade releases it.
+	var decaying := false
 
 
 var _states := {}
 ## Diagnostics: instance-parameter writes and material applications (tests
-## and measurement).
+## and measurement). `material_applies` counts every application (new
+## holders plus restores) for compatibility; the split counters below rate
+## assignment churn on device benchmarks: `new_holders` are genuinely new
+## slot assignments, `material_restores` put the walk material back on the
+## same instance after a LOD template swap overwrote it with the plain
+## template material (`model_lod._set_mesh`), and `destroyed_instances`
+## are walk instances destroyed by a settle/eviction swap or immediately
+## before a model teardown — each destruction frees one uniform slot.
 var param_writes := 0
 var material_applies := 0
-## Slot releases (settle swaps and immediate holder destruction); with
-## `material_applies` this rates assignment churn on device benchmarks.
+var new_holders := 0
+var material_restores := 0
+var destroyed_instances := 0
+## Slot destructions (alias of `destroyed_instances`).
 var slot_releases := 0
 
 
@@ -123,6 +146,37 @@ func is_holder(id: int) -> bool:
 	return st != null and st.has_walk_material
 
 
+## Strength the instance actually renders right now: the tracked strength
+## only while its mesh instance really carries a walk shader material.
+## After a LOD template swap overwrote the material, at LOD 2 or hidden,
+## or for a figure that never won a slot this is 0 — the view's ground
+## contact compensation must follow this, not the tracked strength, or a
+## plain-material figure would stand sunken by the uncompensated lift.
+## Any walk variant counts (the template material is a plain
+## StandardMaterial3D, never a ShaderMaterial).
+func rendered_strength(id: int, model: Node3D) -> float:
+	var st: State = _states.get(id)
+	if st == null or not st.has_walk_material or st.strength <= 0.0 or model == null:
+		return 0.0
+	var instance := _mesh_instance(model)
+	if instance == null or not (instance.material_override is ShaderMaterial):
+		return 0.0
+	return st.strength
+
+
+## Seconds the figure has continuously held its slot (0 without a state).
+func hold_time_of(id: int) -> float:
+	var st: State = _states.get(id)
+	return st.held_time if st != null else 0.0
+
+
+## Whether the figure is an evicted holder fading to neutral (it still
+## occupies its slot until the fade finishes).
+func is_decaying(id: int) -> bool:
+	var st: State = _states.get(id)
+	return st != null and st.decaying
+
+
 ## Ids of all current slot holders (the view's cap selection enumerates
 ## them to release figures that fell out of candidacy).
 func holder_ids() -> PackedInt64Array:
@@ -146,6 +200,7 @@ func destroy_held_instance(id: int, model: Node3D) -> void:
 	if instance != null:
 		instance.free()
 		slot_releases += 1
+		destroyed_instances += 1
 	st.has_walk_material = false
 
 
@@ -158,13 +213,22 @@ func clear() -> void:
 
 
 ## One sync step for one person pose. `walking` and the phase come straight
-## from the DTO; `animate_ok` is the view's verdict for this sync (inside
-## the animated cap, not hidden in first person, right LOD). State is only
-## created for walking figures and erased once settled with the plain
-## material restored, so standing figures cost one dictionary lookup in the
-## caller and nothing here. `dt` is the sync delta supplied once per sync by
-## the caller; tests drive it directly.
-func update(pose, model: Node3D, dt: float, animate_ok: bool, walk_material: Material, plain_material: Material) -> void:
+## from the DTO; `animate_ok` is the view's verdict for this sync (won a
+## slot in the animated cap). Three verdicts, one parameter each:
+## - animate: strength ramps toward the walking target, material on;
+## - loser (`animate_ok` false, `immediate` false): a holder evicted by
+##   the cap decays to neutral over ~0.22 s keeping the material (it still
+##   occupies its slot, so a replacement is only assigned after the decay
+##   releases it); a non-holder just tracks strength without material;
+## - immediate (`immediate` true, or LOD 2): the material comes off now by
+##   swapping in a fresh plain instance — for LOD 2 the snap is invisible
+##   at that distance, and hidden or removed figures must not strand a
+##   slot. Strength keeps tracking the target so re-assignment is instant.
+## State is only created for walking figures and erased once settled with
+## the plain material restored, so standing figures cost one dictionary
+## lookup in the caller and nothing here. `dt` is the sync delta supplied
+## once per sync by the caller; tests drive it directly.
+func update(pose, model: Node3D, dt: float, animate_ok: bool, walk_material: Material, plain_material: Material, immediate := false) -> void:
 	if model == null or not is_instance_valid(model) or pose.kind != "person":
 		return
 	var walking: bool = pose.walking
@@ -174,39 +238,90 @@ func update(pose, model: Node3D, dt: float, animate_ok: bool, walk_material: Mat
 			return
 		st = State.new()
 		_states[pose.id] = st
-	var target := 1.0 if walking else 0.0
-	var rate := RAMP_UP if target > st.strength else RAMP_DOWN
-	st.strength = move_toward(st.strength, target, rate * maxf(dt, 0.0))
+	var step := maxf(dt, 0.0)
 	var lod: int = int(model.get_meta("lod_level", 0))
-	if animate_ok and lod < 2 and st.strength > 0.0:
-		var instance := _mesh_instance(model)
-		if instance == null:
+	if immediate or lod >= 2:
+		var target := 1.0 if walking else 0.0
+		var rate := RAMP_UP if target > st.strength else RAMP_DOWN
+		st.strength = move_toward(st.strength, target, rate * step)
+		st.decaying = false
+		_release_material(st, model, plain_material)
+		if not walking and st.strength <= 0.0:
+			_states.erase(pose.id)
+		return
+	if animate_ok:
+		var target := 1.0 if walking else 0.0
+		var rate := RAMP_UP if target > st.strength else RAMP_DOWN
+		st.strength = move_toward(st.strength, target, rate * step)
+		st.decaying = false
+		if st.strength > 0.0:
+			_apply_and_send(st, pose, model, walk_material, step)
 			return
+		# Reached exact neutral (natural stop): release and erase below.
+	elif st.has_walk_material:
+		# Evicted holder: fade to neutral keeping the material, so the
+		# limbs settle instead of snapping; the slot frees at strength 0.
+		st.decaying = walking
+		st.strength = move_toward(st.strength, 0.0, RAMP_DOWN * step)
+		if st.strength > 0.0:
+			_apply_and_send(st, pose, model, walk_material, step)
+			return
+	else:
+		# Loser without a slot: track strength only, so a later assignment
+		# starts from the ramped value instead of zero.
+		var target := 1.0 if walking else 0.0
+		var rate := RAMP_UP if target > st.strength else RAMP_DOWN
+		st.strength = move_toward(st.strength, target, rate * step)
+		if not walking and st.strength <= 0.0:
+			_states.erase(pose.id)
+		return
+	# Settled at exact zero: swap in a fresh plain instance, which destroys
+	# the old one and so genuinely releases its uniform slot (see header).
+	_release_material(st, model, plain_material)
+	_states.erase(pose.id)
+
+
+## Put the walk material on the instance (counting a genuinely new holder
+## separately from a restore after a LOD template swap overwrote it) and
+## send the swing when it changed. Accumulates the hold time while held.
+func _apply_and_send(st: State, pose, model: Node3D, walk_material: Material, step: float) -> void:
+	var instance := _mesh_instance(model)
+	if instance == null:
+		return
+	if not st.has_walk_material:
+		instance.material_override = walk_material
+		st.has_walk_material = true
+		st.held_time = 0.0
+		new_holders += 1
+		material_applies += 1
+		st.sent_swing = INF
+	elif instance.material_override != walk_material:
 		# The flag alone is not trusted: the LOD assignment swaps the plain
 		# template material under us, so re-apply whenever the instance does
-		# not currently carry the walk material.
-		if not st.has_walk_material or instance.material_override != walk_material:
-			instance.material_override = walk_material
-			st.has_walk_material = true
-			material_applies += 1
-			st.sent_swing = INF
-		var swing := swing_for(pose.walk_phase, st.strength)
-		if absf(swing - st.sent_swing) > SEND_EPSILON:
-			instance.set_instance_shader_parameter("walk_swing", swing)
-			param_writes += 1
-			st.sent_swing = swing
-		return
-	# Not animating this sync (LOD 2, over the cap, hidden, or settled):
-	# swap in a fresh plain instance, which destroys the old one and so
-	# genuinely releases its instance-uniform slot (see the header).
-	if st.has_walk_material:
-		var instance := _mesh_instance(model)
-		if instance != null:
-			_swap_plain_instance(model, instance, plain_material)
-		st.has_walk_material = false
+		# not currently carry it — on the same instance (no new slot).
+		instance.material_override = walk_material
+		material_restores += 1
+		material_applies += 1
 		st.sent_swing = INF
-	if st.strength <= 0.0:
-		_states.erase(pose.id)
+	st.held_time += step
+	var swing := swing_for(pose.walk_phase, st.strength)
+	if absf(swing - st.sent_swing) > SEND_EPSILON:
+		instance.set_instance_shader_parameter("walk_swing", swing)
+		param_writes += 1
+		st.sent_swing = swing
+
+
+## Swap in a fresh plain instance (destroying the walk one, which frees
+## its uniform slot) when the figure currently holds the walk material.
+func _release_material(st: State, model: Node3D, plain_material: Material) -> void:
+	if not st.has_walk_material:
+		return
+	var instance := _mesh_instance(model)
+	if instance != null:
+		_swap_plain_instance(model, instance, plain_material)
+	st.has_walk_material = false
+	st.sent_swing = INF
+	st.decaying = false
 
 
 ## Replace the model's mesh instance with a fresh plain-material one at the
@@ -229,6 +344,7 @@ func _swap_plain_instance(model: Node3D, old: MeshInstance3D, plain_material: Ma
 	model.move_child(fresh, index)
 	old.free()
 	slot_releases += 1
+	destroyed_instances += 1
 
 
 func _mesh_instance(model: Node3D) -> MeshInstance3D:
@@ -275,9 +391,9 @@ void vertex() {
 	// (1 - cos a) * hip height - toe lever * |sin a| (the back foot's toe
 	// dips below neutral, toe-off); shifting the whole body by the same
 	// amount keeps a foot planted at every swing angle. Zero at swing 0,
-	// so standing is untouched. (Mirrors PersonWalk.body_drop.)
+	// so standing is untouched. (Mirrors PersonWalk.body_drop; applied
+	// after the part rotation, exactly like the contact test replicates.)
 	float leg_angle = LEG_AMPLITUDE * walk_swing;
-	VERTEX.y -= (1.0 - cos(leg_angle)) * HIP_HEIGHT - FOOT_TOE_LEVER * abs(sin(leg_angle));
 	float part = UV2.x;
 	float w = clamp(UV2.y, 0.0, 1.0);
 	if (w >= 0.0015 && part >= 0.5 && walk_swing != 0.0) {
@@ -306,6 +422,7 @@ void vertex() {
 		VERTEX = pivot + rotate_z(VERTEX - pivot, a);
 		NORMAL = rotate_z(NORMAL, a);
 	}
+	VERTEX.y -= (1.0 - cos(leg_angle)) * HIP_HEIGHT - FOOT_TOE_LEVER * abs(sin(leg_angle));
 }
 
 void fragment() {

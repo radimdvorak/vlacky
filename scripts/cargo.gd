@@ -311,6 +311,13 @@ func walk_phase_now() -> float:
 	return _walk_phase
 
 
+## The walking-bob part of `hop_height()` in 3D metres (including its fade
+## after stopping), separate from the tap hop. Read-only for the view's
+## ground-contact compensation (Character Art VI-A D1).
+func walk_bob_height() -> float:
+	return _walk_bob() * (WALK_HOP_HEIGHT / WALK_BOB)
+
+
 ## Opacity of the wish bubble: full while the figure stands, softer while it walks.
 func wish_alpha() -> float:
 	return WISH_WALK_ALPHA if is_moving() else 1.0
