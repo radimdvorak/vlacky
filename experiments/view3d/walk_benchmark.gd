@@ -133,15 +133,19 @@ func _segment(label: String, walk_on: bool, frames := SEGMENT_FRAMES, orbit := f
 	var refreshes0: int = _view.walk_refreshes
 	var times: Array = []
 	var sync_times: Array = []
+	var main_times: Array = []
 	var draws: Array = []
 	var prims: Array = []
 	var slots_max := 0
 	var last := Time.get_ticks_usec()
+	var seg_start := 0
 	var orbit_angle := 0.0
 	for i in frames:
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
 		if i >= 10:
+			if seg_start == 0:
+				seg_start = now
 			times.append((now - last) / 1000.0)
 			draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 			prims.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
@@ -157,26 +161,35 @@ func _segment(label: String, walk_on: bool, frames := SEGMENT_FRAMES, orbit := f
 		var sync0 := Time.get_ticks_usec()
 		_view.sync()
 		sync_times.append((Time.get_ticks_usec() - sync0) / 1000.0)
+		var main0 := Time.get_ticks_usec()
 		_view.model_lod.update(720.0)
+		main_times.append((Time.get_ticks_usec() - main0) / 1000.0)
 	times.sort()
 	sync_times.sort()
+	main_times.sort()
 	draws.sort()
 	prims.sort()
 	var helper2 = _helper()
+	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
+	var applies_delta: int = (int(helper2.material_applies) - applies0) if helper2 != null else 0
+	var releases_delta: int = (int(helper2.slot_releases) - releases0) if helper2 != null else 0
 	print("WALKBENCH ", JSON.stringify({
 		"label": label, "walk_on": walk_on,
 		"ms_p50": _percentile(times, 0.5), "ms_p95": _percentile(times, 0.95), "ms_p99": _percentile(times, 0.99),
 		"view_sync_ms_p50": _percentile(sync_times, 0.5),
+		"main_update_ms_p50": _percentile(main_times, 0.5),
 		"draws_med": int(draws[draws.size() / 2]) if not draws.is_empty() else 0,
 		"prims_med": int(prims[prims.size() / 2]) if not prims.is_empty() else 0,
 		"video_kb": int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024,
 		"static_mem_kb": int(Performance.get_monitor(Performance.MEMORY_STATIC)) / 1024,
 		"slots_max": slots_max,
 		"slots_now": int(helper2.slot_count()) if helper2 != null else 0,
-		"applies_delta": (int(helper2.material_applies) - applies0) if helper2 != null else 0,
-		"releases_delta": (int(helper2.slot_releases) - releases0) if helper2 != null else 0,
+		"applies_delta": applies_delta,
+		"releases_delta": releases_delta,
+		"applies_per_sec": applies_delta / elapsed_s if elapsed_s > 0.0 else 0.0,
+		"releases_per_sec": releases_delta / elapsed_s if elapsed_s > 0.0 else 0.0,
 		"refreshes_delta": _view.walk_refreshes - refreshes0,
-		"frames": frames,
+		"frames": frames, "seconds": elapsed_s,
 	}))
 
 
@@ -232,12 +245,16 @@ func _churn_segment() -> void:
 		last = Time.get_ticks_usec()
 	times.sort()
 	var helper2 = _helper()
+	var churn_applies: int = (int(helper2.material_applies) - applies0) if helper2 != null else 0
+	var churn_releases: int = (int(helper2.slot_releases) - releases0) if helper2 != null else 0
 	print("WALKBENCH ", JSON.stringify({
 		"label": "churn", "walk_on": true, "seconds": 12.0,
 		"ms_p50": _percentile(times, 0.5), "ms_p95": _percentile(times, 0.95), "ms_p99": _percentile(times, 0.99),
 		"slots_max": slots_max,
-		"applies_delta": (int(helper2.material_applies) - applies0) if helper2 != null else 0,
-		"releases_delta": (int(helper2.slot_releases) - releases0) if helper2 != null else 0,
+		"applies_delta": churn_applies,
+		"releases_delta": churn_releases,
+		"applies_per_sec": churn_applies / 12.0,
+		"releases_per_sec": churn_releases / 12.0,
 		"refreshes_delta": _view.walk_refreshes - refreshes0,
 		"cycles": cycles,
 	}))
@@ -255,13 +272,18 @@ func _closeup_segment() -> void:
 	await _settle(3)
 	print("WALKPROBE_CLOSEUP")
 	var helper = _helper()
+	var applies0: int = int(helper.material_applies) if helper != null else 0
+	var releases0: int = int(helper.slot_releases) if helper != null else 0
 	var times: Array = []
 	var slots_max := 0
 	var last := Time.get_ticks_usec()
+	var seg_start := 0
 	for i in 360:
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
 		if i >= 10:
+			if seg_start == 0:
+				seg_start = now
 			times.append((now - last) / 1000.0)
 		last = now
 		_view.sync()
@@ -286,8 +308,15 @@ func _closeup_segment() -> void:
 			_view.camera.look_at(feet + Vector3(0.0, 0.26, 0.0), Vector3.UP)
 			_view.camera.fov = 45.0
 	times.sort()
+	var helper2 = _helper()
+	var closeup_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
+	var closeup_applies: int = (int(helper2.material_applies) - applies0) if helper2 != null else 0
+	var closeup_releases: int = (int(helper2.slot_releases) - releases0) if helper2 != null else 0
 	print("WALKBENCH ", JSON.stringify({
 		"label": "closeup", "walk_on": true,
 		"ms_p50": _percentile(times, 0.5), "ms_p95": _percentile(times, 0.95), "ms_p99": _percentile(times, 0.99),
-		"slots_max": slots_max, "frames": 360,
+		"slots_max": slots_max, "frames": 360, "seconds": closeup_s,
+		"applies_delta": closeup_applies, "releases_delta": closeup_releases,
+		"applies_per_sec": closeup_applies / closeup_s if closeup_s > 0.0 else 0.0,
+		"releases_per_sec": closeup_releases / closeup_s if closeup_s > 0.0 else 0.0,
 	}))
