@@ -147,3 +147,100 @@ soubory existují; mimo repozitář):
   video paměť 98,4 / 98,9 / 99,2 MB. Směr rozdílů je konzistentní
   s VI-A2 (rigid o něco dražší než shader, oba nad statickým během);
   čísla jsou z jednoho běhu A/B/C/C/B/A na tomto PC, ne z mobilu.
+
+## Souhrnná tabulka kombinací
+
+108 dvojic vzhled × normalizovaný oděv (oděv 0 = prostý/souhrnný,
+1 = vánoční čepice na prostém, 2 = jaro, 3 = podzim, 4 = zima,
+5 = Vánoce, 6 = letní sezónní oblečení – jen vzhledy 3, 9, 15).
+Všechny běží oběma technikami v LOD 0 i 1 a staticky v LOD 2:
+
+| Vzhled | Oděvy | Vzhled | Oděvy |
+|---|---|---|---|
+| 0 | 0 1 2 3 4 5 | 9 | 0 1 2 3 4 5 6 |
+| 1 | 0 1 2 3 4 5 | 10 | 0 1 2 3 4 5 |
+| 2 | 0 1 2 3 4 5 | 11 | 0 1 2 3 4 5 |
+| 3 | 0 1 2 3 4 5 6 | 12 | 0 1 2 3 4 5 |
+| 4 | 0 1 2 3 4 5 | 13 | 0 1 3 4 5 |
+| 5 | 0 1 2 3 4 5 | 14 | 0 1 3 4 5 |
+| 6 | 0 1 2 3 4 5 | 15 | 0 1 2 3 4 5 6 |
+| 7 | 0 1 2 3 4 5 | 16 | 0 1 2 3 4 5 |
+| 8 | 0 1 3 4 5 | 17 | 0 1 2 3 4 5 |
+
+Celkem 324 kombinací tvarů (108 × LOD 0/1/2): příslušnost částí,
+rozpočty, determinismus, úplnost rozdělení a kontakt oběma technikami
+ověřeny auditní sondou i maticí v sadě `view` (viz etapa A/C).
+
+Geometrické rozpočty zůstávají původní smlouvy a všechny tvary do nich
+zapadají s rezervou: maximum 2494/2500 trojúhelníků v LOD 0, 498/500
+v LOD 1, 100/100 v LOD 2. Cache osob LRU 540 variant a odvozená cache
+pevných částí 64 zdrojů (FIFO s připnutím živých) se nemění; naměřené
+velikosti viz etapa E. Vypnutý stav (`off`, výchozí) je beze změny:
+tvar bez UV2, žádná nová instance/materiál/uzel – kryje stávající
+kontrola vypnutého šablony i kontrola běhu s `off` v sadě `view`.
+
+## Společná rozšíření pro pozdější integraci
+
+- **Limit animovaných instancí (VI-A5):** jediná produkční konstanta je
+  `PersonWalk.MAX_ANIMATED = 32` v `scripts/view3d/person_walk.gd`;
+  čte ji jediné produkční místo – volba slotů ve
+  `WorldView._refresh_walk_slots`. Nový kód VI-B (testy, nástroje)
+  čte limit výhradně odtud. VI-A5 tak může konstantu nahradit
+  nastavitelnou hodnotou (např. z `RenderOptions`) na tomto jediném
+  místě a nikde jinde není co měnit; pomocník sám limit nečte.
+- **Zrušená pilotní brána:** `PersonWalk.rigid_pilot_ok` ani
+  `WorldView._rigid_pilot_ok` už neexistují. Způsobilost pevných částí
+  rozhoduje jen mesh (UV2 kódy částí a úplnost rozdělení
+  `PersonWalk.split_rigid_mesh`). Metadata `character_look` /
+  `character_dress` na modelu zůstávají (diagnostika, budoucí rozhodnutí
+  po vzhledech), ale nic je už nebrání.
+- **Sukně/kabát (rozhodnutí):** společný zdroj geometrie se nemění.
+  Ve shaderu lem (kódy 5/6) následuje svou nohu vahou ≤ 0,45 podle
+  výšky; v pevných částech zůstává lem v těle a nohy pod ním švihají
+  plnou amplitudou. Obě chování jsou u pilotů schválená z VI-A2/A3
+  a etapa A/E potvrzuje, že široké lemy (šaty, kabát) je pojmou bez
+  protržení ve všech čtyřech pohledech; úzké prosté lemy překrývají
+  nohu jen v pásu v barvě kalhot (neviditelné).
+- **Nástroje pro další etapy:** `--vi-b-boards`, `--vi-b-pierce`,
+  `--vi-b-videos`, `--vi-b-village`, `--vi-b-village-rigid`,
+  `--measure-vi-b` v `tools/character_walk_capture.gd` a auditní sonda
+  `tools/vi_b_audit.gd` (matice × kontakt × průniky v jednom běhu)
+  jsou připravené k opětovnému použití, např. pro zvířátka VI-C;
+  zvířecí modely by pro pevné části potřebovaly vlastní štítkování
+  částí ve svém zdroji geometrie (společný `ShapeSink` je dnes
+  v `person_model.gd`) – to je samostatné společné rozšíření, ne součást
+  VI-B.
+- Žádná změna architektury, simulační, ukládací ani výchozí
+  konfigurace; změna viditelná hráči při výchozí konfiguraci nevzniká
+  (animace zůstává vypnutá), proto se `CHANGELOG.md` nepřidává záznam.
+
+## Rizika a neověřené body
+
+- **Mobil:** výkon obou technik na zařízeních se z VI-B nedokazuje
+  (zadání: jen PC). Rigid nově platí pro všech 18 vzhledů, takže počet
+  odvozených zdrojů v cache i přestaveb při střídání vzhledů/ročních
+  období je větší než u pilotů – hranice 64 a připnutí to drží omezené
+  (ověřeno na PC churnem), cenu přestaveb na slabém mobilu změří až
+  VI-A5/A7-type běhy.
+- **Klidová věrnost shaderu:** známý rozdíl ručního shaderu proti
+  standardnímu materiálu (VI-A) je na bílém pásku vánoční čepice
+  v těsném přiblížení viditelný (viz diff v etapě E); pevné části jsou
+  v klidu přesné. Oprava by znamenala měnit schválený shader – mimo
+  rozsah VI-B, k posouzení uživatelem na tabulích.
+- Páry shader/rigid ve videích jsou po sobě jdoucí záznamy, ne
+  synchronní záběr; pozice chodce se proto mezi stranami drobně liší.
+- LOD 2 zůstává statický a ruce u pevných částí statické – záměr
+  schválené architektury, ne nedodělek. Sedící/nastupující postavy
+  nechodí (návrh DTO), zvlášť pro VI-B netestováno nad rámec
+  stávajících sad.
+
+## Evidence práce
+
+Etapy: A audit 404b46a, B brána 2dccf99, C testy e0b3455,
+D integrace 47f69a9, E média 8de3dc1. Sada `view` prošla po etapě C
+i D (5547 kontrol); reverze obou opravných zásahů padají na nových
+kontrolách (viz etapa C). Plný běh viz závěrečná zpráva.
+Čas: ~23:50–00:45 (etapy A–E plus závěrečná dokumentace);
+opravná kola v sadě `view`: vyřešeny 3 nálezy vlastních testů
+(kamera/LOD 2 za kamerou, uvolněný uzel == null, chybějící payload
+při zachycení) – produkční kód kvůli nim měnit nebylo třeba.
