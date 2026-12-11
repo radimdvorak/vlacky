@@ -205,6 +205,8 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		uncapped = view.payloads[people[0].get_instance_id()]
 		if not _has_colour(uncapped.get_child(0).mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR], Color("c8322b")):
 			break
+	check.call(not _has_colour(uncapped.get_child(0).mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR], Color("c8322b")),
+		"The zero-budget cleanup removes the Christmas cap within 60 syncs")
 	people[0].look = 0
 	view.sync()
 	var orange := view.model_lod.mesh("person", Color("cf825b"), 0)
@@ -1093,7 +1095,7 @@ static func _season_switch_checks(view, check: Callable) -> void:
 	if vm_view == null:
 		main.set_view_mode(0)
 		return
-	await _await_dress_prepared(vm_view, Outfits.dress_for("summer", false), tree)
+	await _await_dress_prepared(vm_view, Outfits.dress_for("summer", false), tree, check)
 	var tracked := {}
 	for id in vm_view._payload_looks:
 		var payload_look = vm_view._payload_looks[id]
@@ -1123,7 +1125,7 @@ static func _season_switch_checks(view, check: Callable) -> void:
 		if vm_view.payloads.has(id) and int(vm_view.payloads[id].get_meta("character_dress", -1)) != Outfits.normalize_dress(tracked[id], 4):
 			still_old += 1
 	check.call(pending_at_entry > 0 and still_old > 0, "Returning to 3D keeps the old dress while winter prepares sliced (pending %d, still old %d)" % [pending_at_entry, still_old])
-	await _await_dress_prepared(vm_view, 4, tree)
+	await _await_dress_prepared(vm_view, 4, tree, check)
 	var winter_meshes := {}
 	for id in tracked:
 		if vm_view.payloads.has(id):
@@ -1155,7 +1157,7 @@ static func _season_switch_checks(view, check: Callable) -> void:
 	main._set_christmas(true)
 	while main.view_mode != null and main.view_mode.preparing:
 		await tree.process_frame
-	await _await_dress_prepared(vm_view, 5, tree)
+	await _await_dress_prepared(vm_view, 5, tree, check)
 	stale = _stale_people(vm_view, tracked, 5)
 	var mesh_and_colour_ok := stale == 0
 	var toggle_detail := "stale=%d" % stale
@@ -1185,7 +1187,7 @@ static func _season_switch_checks(view, check: Callable) -> void:
 	view.sync()
 
 
-static func _await_dress_prepared(vm_view, dress: int, tree: SceneTree) -> void:
+static func _await_dress_prepared(vm_view, dress: int, tree: SceneTree, check: Callable) -> void:
 	var poses: Array = vm_view.source.read_payloads()
 	# Sync drives the dirty-flag rebuild (which slices over frames) and the
 	# sliced shape preparation; the swap lands in a sync after both finish.
@@ -1202,6 +1204,7 @@ static func _await_dress_prepared(vm_view, dress: int, tree: SceneTree) -> void:
 		await tree.process_frame
 		if vm_view._dress_settled == dress:
 			break
+	check.call(vm_view._dress_settled == dress, "Dress %d settles within the bounded syncs" % dress)
 
 
 static func _stale_people(vm_view, tracked: Dictionary, dress: int) -> int:
@@ -1232,7 +1235,7 @@ static func _inactive_season_checks(view, check: Callable) -> void:
 	if vm_view == null:
 		main.set_view_mode(0)
 		return
-	await _await_dress_prepared(vm_view, Outfits.dress_for("summer", false), tree)
+	await _await_dress_prepared(vm_view, Outfits.dress_for("summer", false), tree, check)
 	var tracked := {}
 	for id in vm_view._payload_looks:
 		var payload_look = vm_view._payload_looks[id]
@@ -1252,7 +1255,7 @@ static func _inactive_season_checks(view, check: Callable) -> void:
 	main.set_view_mode(1)
 	while main.view_mode != null and main.view_mode.preparing:
 		await tree.process_frame
-	await _await_dress_prepared(vm_view, 4, tree)
+	await _await_dress_prepared(vm_view, 4, tree, check)
 	var stale := _stale_people(vm_view, tracked, 4)
 	check.call(tracked.size() > 0 and stale == 0, "After returning to 3D nobody stays in the old dress (people %d, stale %d)" % [tracked.size(), stale])
 	main.set_view_mode(0)
@@ -2148,8 +2151,13 @@ static func _reference_checks(view, world, people: Array, check: Callable) -> vo
 		view.sync()
 		if view.model_lod.person_shapes_ready(4, true) and view.model_lod.person_shapes_ready(0, true): break
 		await view.get_tree().process_frame
+	# Ready shapes are not a swapped mesh: wait until the cap meta flips, so
+	# the checks below cannot pass on the old plain model.
+	for i in 60:
+		if view.payloads[subject_id].get_meta("character_christmas", false): break
+		view.sync()
 	var own: Node3D = view.payloads[subject_id]
-	check.call(own.get_meta("character_look") == 4 and own.get_child(0).layers == 2,
+	check.call(own.get_meta("character_look") == 4 and own.get_meta("character_christmas") == true and own.get_child(0).layers == 2,
 		"A look 4 figure-eye hides its own head through the Christmas switch")
 	PersonLookAssign.reference_only = true
 	view.sync()
@@ -2160,10 +2168,10 @@ static func _reference_checks(view, world, people: Array, check: Callable) -> vo
 	# Ready shapes still need a budgeted swap sync before the look meta flips.
 	for i in 60:
 		own = view.payloads[subject_id]
-		if own.get_meta("character_look") == 0: break
+		if own.get_meta("character_look") == 0 and own.get_meta("character_christmas", false): break
 		view.sync()
 	own = view.payloads[subject_id]
-	check.call(own.get_meta("character_look") == 0 and own.get_child(0).layers == 2,
+	check.call(own.get_meta("character_look") == 0 and own.get_meta("character_christmas") == true and own.get_child(0).layers == 2,
 		"The same figure-eye keeps layers 2 in reference mode")
 	PersonLookAssign.reference_only = before
 	view.christmas = false
