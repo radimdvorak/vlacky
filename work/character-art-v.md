@@ -382,6 +382,24 @@ v pohledech z očí už na základu, takže to není regrese V. Video paměť je
 obou revizích srovnatelná (116–142 MB podle pohledu). Vozidla v bězích ujela
 běžnou vzdálenost (auta ~41 km světa, vlaky ~6,1 km za 24 s).
 
+**ABBA doplnění (2D zima a 3D oči zima, pořadí základ–finál–finál–základ,**
+ustálené okno od 10 s). Průměr přes oba běhy revize (průměr / P50 / P95 / P99 /
+main_update): 2D zima základ 25,73 / 24,39 / 32,79 / 36,40 / 20,04 proti
+finálu 25,97 / 24,33 / 35,38 / 43,16 / 20,27; 3D oči zima základ
+35,93 / 35,79 / 40,77 / 43,53 / 29,85 proti finálu
+36,10 / 35,96 / 41,26 / 44,39 / 29,96. U 2D zimy se rozdíl v ocasu potvrdil:
+oba běhy finálu mají P95 o ~2,6 ms vyšší než oba běhy základu při stejném
+průměru i mediánu. U pohledu z očí se nepotvrdil (běhy se překrývají,
+průměrný rozdíl P95 +0,5 ms). Levná příčina z existujících dat: v 2D pohledu
+má finál o třetinu víc primitiv (63952–65077 proti 47936–47952) při stejném
+počtu draw calls, tedy zimní 2D portréty přepočítávají víc trojúhelníků na
+postavu; delší ocas vzniká při překresleních, ne v ustálené práci na snímek
+(main_update +0,23 ms). Přepnutí `PersonOutfits.enabled` přímo ve finálním
+APK bez nového benchmarkového kódu nejde (žádný existující request klíč), takže
+tento krok jsem podle zadání nedělal. Závěr proto upravuji: ve 3D bez regrese,
+v 2D zimě malá regrese ocasu (P95 35,4 ms v ustáleném průměru, pořád pod
+limitem 40 ms).
+
 ### Změny sezón na A7 (sonda `vc_seasons_probe`, 90 lidí, provoz)
 
 | Scénář | Finál: celkem / snímků / max. snímek | `0ba83e3` |
