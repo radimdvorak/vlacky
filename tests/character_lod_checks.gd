@@ -725,6 +725,47 @@ static func _seasonal_checks(view, check: Callable) -> void:
 		var seasonal_tufts := seasonal.signature.split("g" + hair_html).size() - 1
 		check.call(legacy_tufts == 3 and seasonal_tufts == legacy_tufts - 3,
 			"The 2D look %d messy tufts stay out of the seasonal Santa cap (legacy %d, seasonal %d)" % [look, legacy_tufts, seasonal_tufts])
+	# Review P2/P3 (2D optimization): base parts that peek out of the covering
+	# layer stay drawn, a transparent tint never skips the base torso, and the
+	# hair arc ends that peek out of a seasonal cap stay drawn (side segments).
+	for peek_case in [[3, Color("f2ebdc")], [8, Looks.accent(Looks.look(8).accent)]]:
+		var peek_look: int = peek_case[0]
+		var peek_colour: Color = peek_case[1]
+		var peek_canvas := CanvasCounter.new()
+		CharacterArt.draw_character(peek_canvas, "person", shirt, false, peek_look, 4)
+		check.call(peek_canvas.signature.contains("s" + peek_colour.to_html()),
+			"The 2D look %d peek-out base part stays drawn in winter" % peek_look)
+	var strap_canvas := CanvasCounter.new()
+	CharacterArt.draw_character(strap_canvas, "person", shirt, false, 9, 4)
+	check.call(strap_canvas.signature.contains("l" + shirt.darkened(0.24).to_html()),
+		"The 2D look 9 overall straps stay drawn in winter")
+	var stripe_canvas := CanvasCounter.new()
+	CharacterArt.draw_character(stripe_canvas, "person", shirt, false, 1, 4)
+	check.call(stripe_canvas.signature.contains("s" + shirt.lerp(Color("f4e8cc"), 0.72).to_html()),
+		"The 2D look 1 sweater stripes stay drawn in winter")
+	var opaque_canvas := CanvasCounter.new()
+	CharacterArt.draw_character(opaque_canvas, "person", shirt, false, 1, 4)
+	var ghost_canvas := CanvasCounter.new()
+	CharacterArt.draw_character(ghost_canvas, "person", Color(shirt.r, shirt.g, shirt.b, 0.5), false, 1, 4)
+	check.call(ghost_canvas.calls > opaque_canvas.calls,
+		"A transparent tint never skips the base torso (opaque %d calls, transparent %d)" % [opaque_canvas.calls, ghost_canvas.calls])
+	for cap_case in [[1, 5], [1, 4], [5, 4]]:
+		var cap_look: int = cap_case[0]
+		var cap_dress: int = cap_case[1]
+		var cap_hair := Looks.hair(Looks.look(cap_look).hair_color).to_html()
+		var capped_canvas := CanvasCounter.new()
+		CharacterArt.draw_character(capped_canvas, "person", shirt, false, cap_look, cap_dress)
+		var capped_arcs := capped_canvas.signature.split("a" + cap_hair).size() - 1
+		check.call(capped_arcs == 2,
+			"The 2D look %d dress %d keeps the two hair side segments under the cap (%d arcs)" % [cap_look, cap_dress, capped_arcs])
+	var crown_canvas := CanvasCounter.new()
+	CharacterArt.draw_character(crown_canvas, "person", shirt, false, 5, 0)
+	check.call(crown_canvas.signature.contains("a" + Looks.skin(Looks.look(5).skin).lightened(0.25).to_html()),
+		"The 2D look 5 light crown arc draws without a cap")
+	var crown_capped := CanvasCounter.new()
+	CharacterArt.draw_character(crown_capped, "person", shirt, false, 5, 4)
+	check.call(not crown_capped.signature.contains("a" + Looks.skin(Looks.look(5).skin).lightened(0.25).to_html()),
+		"The 2D look 5 light crown arc stays covered under the cap")
 	for look in Looks.count():
 		# Cached replay must equal a direct uncached drawing (not another cache hit).
 		CharacterArt.cached_looks = false

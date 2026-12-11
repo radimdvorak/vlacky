@@ -5,6 +5,8 @@ const Looks := preload("res://scripts/person_looks.gd")
 const Outfits := preload("res://scripts/person_outfits.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const KINDS := ["", "person", "cat", "dog", "turtle", "deer", "rabbit", "snowman"]
+## Seasonal torso layers that overdraw base clothes (membership test only, no allocation).
+const COVERING_LAYERS := ["sweater", "jacket", "coat"]
 ## Benchmark A/B only (`perf_fixes` without O2): draw catalogue looks without the cache.
 static var cached_looks := true
 ## Triangles of a catalogue portrait (shadow included) per [look, dress, tint], recorded
@@ -60,17 +62,30 @@ static func draw_character(canvas, kind: String, tint: Color, christmas := false
 			canvas.draw_circle(Vector2(0, -1), 2, Color("bf8e88"))
 		"person":
 			var outfit0: Dictionary = Outfits.outfit(0, Outfits.dress_state(dress)) if dress >= 2 else {}
-			# A covering seasonal layer overdraws the base jacket completely.
-			if String(outfit0.get("layer", "none")) not in ["sweater", "jacket", "coat"]:
+			var knit0 := String(outfit0.get("headwear", "keep")) == "knit"
+			var cap0 := knit0 or (christmas_on and dress >= 2)
+			var cap_extent0 := 0.75
+			var cap_points0 := 4
+			if christmas_on and dress >= 2:
+				cap_extent0 = 1.3
+				cap_points0 = 6
+			elif knit0 and String(outfit0.get("knit_style", "pom")) == "beanie":
+				cap_extent0 = 1.57
+				cap_points0 = 7
+			# A covering seasonal layer overdraws the base jacket completely, but
+			# only an opaque tint truly hides what is underneath.
+			if not (tint.a >= 1.0 and String(outfit0.get("layer", "none")) in COVERING_LAYERS):
 				_box(canvas, Rect2(-12, -1, 24, 21), tint, 9)
 			_seasonal_2d_torso(canvas, tint, outfit0, 0)
 			canvas.draw_circle(Vector2(0, -9), 11, Color("f2ca99"))
-			if String(outfit0.get("headwear", "keep")) != "knit" and not (christmas_on and dress >= 2):
+			if not cap0:
 				canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, Color("80573c"), 5, true)
+			else:
+				_hair_cap_side_arcs(canvas, Color("80573c"), cap_extent0, cap_points0)
 			_eyes(canvas, -9, 4)
 			canvas.draw_arc(Vector2(0, -7), 3, 0, PI, 10, Color("a16c54"), 1.2, true)
 			_seasonal_2d_scarf(canvas, outfit0)
-			if String(outfit0.get("headwear", "keep")) == "knit": _knit_2d(canvas, outfit0)
+			if knit0: _knit_2d(canvas, outfit0)
 			if christmas_on: _santa_cap(canvas)
 		"cat":
 			var coat := Color("c89462")
@@ -159,6 +174,19 @@ static func _person_look(canvas, tint: Color, christmas: bool, look: int, dress 
 	# The seasonal Christmas dress (5) replaces the headwear fully; the legacy
 	# dress 1 keeps its historic pixels (fingerprints) even where they show.
 	var santa_on := christmas_on and dress >= 2
+	var cap_on := knit_on or santa_on
+	# How far the hair arc ends peek out of the cap dome: the round Santa dome
+	# (pom-pom covers the top centre) and the beanie let the arc show almost to
+	# the top, the tall knit dome covers it much sooner.
+	var cap_extent := 0.75
+	var cap_points := 4
+	if santa_on:
+		cap_extent = 1.3
+		cap_points = 6
+	elif knit_on and String(outfit.get("knit_style", "pom")) == "beanie":
+		# No pom-pom covers the top centre, so the two segments meet there.
+		cap_extent = 1.57
+		cap_points = 7
 	var profile := Looks.look(look)
 	var skin := Looks.skin(profile.skin)
 	var hair := Looks.hair(profile.hair_color)
@@ -171,63 +199,75 @@ static func _person_look(canvas, tint: Color, christmas: bool, look: int, dress 
 	if int(profile.hair) == 3:
 		# Shoulder-length hair behind the head and the neck.
 		_box(canvas, Rect2(-12.5, -14, 25, 17), hair.darkened(0.12), 6)
-	# A sweater/jacket/coat layer overdraws the whole base torso (the seasonal
-	# box is wider and taller than every base torso box), so the covered base
-	# clothes are not drawn at all in that case. The dress skirt flares wider
-	# than the coat and stays. Legacy dresses have no outfit and never skip.
-	var covers_torso := String(outfit.get("layer", "none")) in ["sweater", "jacket", "coat"]
+	# Only base primitives the seasonal layer fully overdraws may be skipped,
+	# and only under an opaque tint; the rest stays drawn (its ends or sides
+	# peek out of the seasonal silhouette). Legacy dresses have no outfit and
+	# never skip. The dress skirt flares wider than the coat and always stays.
+	var layer_name := String(outfit.get("layer", "none"))
+	var covers_torso := tint.a >= 1.0 and layer_name in COVERING_LAYERS
 	match clothes:
 		1:
+			# Sweater: the main box is the seasonal box itself, but the hem and
+			# stripe ends peek out of its rounded corners and stay drawn.
 			if not covers_torso:
-				# Sweater: ribbed hem, two cream stripes and a rolled neck.
 				_box(canvas, Rect2(-12.5, -1, 25, 21), tint, 9)
-				_box(canvas, Rect2(-12, 15.5, 24, 4.5), tint.darkened(0.16), 3)
-				var stripe := tint.lerp(cream, 0.72)
-				_box(canvas, Rect2(-12, 3, 24, 2.2), stripe, 1)
-				_box(canvas, Rect2(-12, 11, 24, 2.2), stripe, 1)
+			_box(canvas, Rect2(-12, 15.5, 24, 4.5), tint.darkened(0.16), 3)
+			var stripe := tint.lerp(cream, 0.72)
+			_box(canvas, Rect2(-12, 3, 24, 2.2), stripe, 1)
+			_box(canvas, Rect2(-12, 11, 24, 2.2), stripe, 1)
 		2:
+			# Overalls over a striped T-shirt. The tee box, bib insert, pocket and
+			# buttons sit fully under the seasonal layer; the tee stripes, the
+			# overall bib and hems and the strap tips stay drawn.
 			if not covers_torso:
-				# Overalls over a striped T-shirt: bib, straps, pocket and rolled hems.
 				_box(canvas, Rect2(-12, -1, 24, 21), cream, 9)
-				for y in [2.5, 6.5]: _box(canvas, Rect2(-11.5, y, 23, 1.8), accent, 0)
-				_box(canvas, Rect2(-11, 9, 22, 11), tint.darkened(0.12), 5)
+			for y in [2.5, 6.5]: _box(canvas, Rect2(-11.5, y, 23, 1.8), accent, 0)
+			_box(canvas, Rect2(-11, 9, 22, 11), tint.darkened(0.12), 5)
+			if not covers_torso:
 				_box(canvas, Rect2(-6.5, 1, 13, 10), tint, 2)
-				for x in [-5.0, 5.0]: canvas.draw_line(Vector2(x, 1.5), Vector2(x * 1.5, -1.5), tint.darkened(0.24), 2.2, true)
+			for x in [-5.0, 5.0]: canvas.draw_line(Vector2(x, 1.5), Vector2(x * 1.5, -1.5), tint.darkened(0.24), 2.2, true)
+			if not covers_torso:
 				_box(canvas, Rect2(-3, 4, 6, 4.5), tint.darkened(0.12), 1)
 				for x in [-4.6, 4.6]: canvas.draw_circle(Vector2(x, 2), 1.1, gold)
-				_box(canvas, Rect2(-11, 17, 22, 3), tint.darkened(0.12).lerp(cream, 0.4), 2)
+			_box(canvas, Rect2(-11, 17, 22, 3), tint.darkened(0.12).lerp(cream, 0.4), 2)
 		3:
 			# Dress: a fitted bodice, a sash at the waist and a flared skirt over bare legs.
-			# Under a covering layer the legs, bodice, sash, apron and collar
-			# circles are fully overdrawn; the wider skirt flare stays drawn.
-			if not covers_torso:
+			# The bodice top corners peek out at the neck and the skirt flares
+			# wider than the coat, so both stay drawn. The sash, apron and
+			# collar circles sit fully under a covering layer. Bare legs stay
+			# unless tights or a long coat already cover them.
+			if not (covers_torso and (outfit.has("tights") or layer_name == "coat")):
 				for x in [-4, 4]: _box(canvas, Rect2(x - 2, 15, 4, 6), skin, 2)
 			canvas.draw_colored_polygon(PackedVector2Array([Vector2(-7.5, 8), Vector2(7.5, 8), Vector2(14.5, 18.5), Vector2(-14.5, 18.5)]), tint)
 			_box(canvas, Rect2(-14.5, 17, 29, 2.4), cream, 1)
+			_box(canvas, Rect2(-9, -2, 18, 12), tint, 6)
 			if not covers_torso:
-				_box(canvas, Rect2(-9, -2, 18, 12), tint, 6)
 				_box(canvas, Rect2(-8.5, 7, 17, 2.6), accent, 1)
 				if Looks.has(look, "apron"):
 					canvas.draw_colored_polygon(PackedVector2Array([Vector2(-5, 10), Vector2(5, 10), Vector2(7.5, 17), Vector2(-7.5, 17)]), Color("efe6d4"))
 				canvas.draw_circle(Vector2(-4, -1.5), 3, cream)
 				canvas.draw_circle(Vector2(4, -1.5), 3, cream)
 		4:
+			# Waistcoat over a cream shirt. The shirt is wider than the seasonal
+			# layer, so its sides stay drawn; waistcoat, V-neck, tie and buttons
+			# sit fully under the layer.
+			_box(canvas, Rect2(-13, -1, 26, 15), Color("f2ebdc"), 8)
 			if not covers_torso:
-				# Waistcoat over a cream shirt: V-neck, tie and buttons.
-				_box(canvas, Rect2(-13, -1, 26, 15), Color("f2ebdc"), 8)
 				_box(canvas, Rect2(-10, -1, 20, 21), tint, 8)
 				canvas.draw_colored_polygon(PackedVector2Array([Vector2(-4.5, -1), Vector2(4.5, -1), Vector2(0, 6)]), Color("f2ebdc"))
 				canvas.draw_colored_polygon(PackedVector2Array([Vector2(-1.2, -0.5), Vector2(1.2, -0.5), Vector2(1.6, 5.5), Vector2(0, 7), Vector2(-1.6, 5.5)]), accent)
 				for y in [9.0, 12.0, 15.0]: canvas.draw_circle(Vector2(0, y), 0.9, gold)
 		5:
+			# Railway uniform. The shoulder pads peek out of the seasonal top
+			# corners and stay drawn; box, belt, buttons and collar are covered
+			# (the seasonal layer draws its own collar and centre buttons).
 			if not covers_torso:
-				# Railway uniform: two rows of golden buttons, a belt and a dark collar.
 				_box(canvas, Rect2(-12, -1, 24, 21), tint, 9)
 				_box(canvas, Rect2(-12, 12, 24, 2.4), Color("5b3f2c"), 0)
 				for x in [-3.0, 3.0]:
 					for y in [3.0, 6.5, 10.0]: canvas.draw_circle(Vector2(x, y), 1.0, gold)
 				_box(canvas, Rect2(-7, -2.5, 14, 3.5), accent, 2)
-				for x in [-11.0, 7.0]: _box(canvas, Rect2(x, -1, 4, 2.4), accent, 1)
+			for x in [-11.0, 7.0]: _box(canvas, Rect2(x, -1, 4, 2.4), accent, 1)
 		_:
 			if not covers_torso:
 				# C jacket: placket, buttons and belt.
@@ -239,24 +279,33 @@ static func _person_look(canvas, tint: Color, christmas: bool, look: int, dress 
 	canvas.draw_circle(Vector2(0, -9), 11, skin)
 	match int(profile.hair):
 		1:
-			# Under a seasonal cap the hair arc and parting are covered by the dome.
-			if not knit_on and not santa_on:
+			# Under a seasonal cap the parting is covered by the dome; only the
+			# hair arc ends that peek out at the sides stay drawn.
+			if not cap_on:
 				canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
 				canvas.draw_line(Vector2(-5, -18), Vector2(3, -16), hair, 4, true)
+			else:
+				_hair_cap_side_arcs(canvas, hair, cap_extent, cap_points)
 		2:
-			if not knit_on and not santa_on:
+			if not cap_on:
 				canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
+			else:
+				_hair_cap_side_arcs(canvas, hair, cap_extent, cap_points)
 			# Under a knitted cap the messy tufts stay in, like the 3D hair extras;
 			# under the seasonal Santa cap they would poke out of the dome sides.
-			if not knit_on and not santa_on:
+			if not cap_on:
 				for x in [-7, 0, 7]: canvas.draw_colored_polygon(PackedVector2Array([Vector2(x - 3, -18), Vector2(x, -24), Vector2(x + 3, -18)]), hair)
 		3:
-			if not knit_on and not santa_on:
+			if not cap_on:
 				canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
+			else:
+				_hair_cap_side_arcs(canvas, hair, cap_extent, cap_points)
 			for x in [-10.5, 10.5]: _box(canvas, Rect2(x - 2.5, -12, 5, 13), hair, 2)
 		4:
-			if not knit_on and not santa_on:
+			if not cap_on:
 				canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
+			else:
+				_hair_cap_side_arcs(canvas, hair, cap_extent, cap_points)
 			for side in [-1.0, 1.0]:
 				_ellipse(canvas, Vector2(14 * side, -6), Vector2(4, 6.5), hair)
 				canvas.draw_circle(Vector2(10.5 * side, -11), 2.1, accent)
@@ -267,16 +316,25 @@ static func _person_look(canvas, tint: Color, christmas: bool, look: int, dress 
 				canvas.draw_arc(Vector2(-4, -20.5), 5.5, 0.3, 1.2, 6, accent, 1.6, true)
 			else:
 				canvas.draw_circle(Vector2(-10.5, -5), 4.5, hair.darkened(0.04))
-			if not knit_on and not santa_on:
+			if not cap_on:
 				canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
+			else:
+				_hair_cap_side_arcs(canvas, hair, cap_extent, cap_points)
 		6:
-			# A balding crown with grey hair over the ears.
-			if not knit_on and not santa_on:
+			# A balding crown with grey hair over the ears. Under a cap only the
+			# grey side hair near the ears shows; the light crown arc is covered.
+			if not cap_on:
 				for side in [-1.0, 1.0]: canvas.draw_arc(Vector2(0, -10), 10, PI + (0.0 if side < 0.0 else 2.2), PI + (0.95 if side < 0.0 else PI), 8, hair, 5, true)
 				canvas.draw_arc(Vector2(-3, -15), 4, PI * 1.1, PI * 1.6, 6, skin.lightened(0.25), 1.4, true)
+			else:
+				# The balding arcs never reached the crown, so their side
+				# segments stop where the uncapped arcs ended (0.95 rad).
+				_hair_cap_side_arcs(canvas, hair, 0.9, 5)
 		_:
-			if not knit_on and not santa_on:
+			if not cap_on:
 				canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
+			else:
+				_hair_cap_side_arcs(canvas, hair, cap_extent, cap_points)
 	if Looks.has(look, "scarf") and not bool(outfit.get("scarf", false)):
 		_box(canvas, Rect2(-8, -2, 16, 4), accent, 2)
 		_box(canvas, Rect2(4, 0, 4, 8), accent, 1)
@@ -322,6 +380,14 @@ static func _person_look(canvas, tint: Color, christmas: bool, look: int, dress 
 		_box(canvas, Rect2(6, -17.5, 10, 2.4), accent.darkened(0.3), 1)
 
 
+## The hair arc ends that peek out from under a seasonal cap dome (the arc
+## reaches radius 12.5, the dome only 11.5-11.8): two short side segments with
+## few points instead of the whole arc. Covered parts (parting, crown arc) stay out.
+static func _hair_cap_side_arcs(canvas, hair: Color, extent: float, points: int) -> void:
+	canvas.draw_arc(Vector2(0, -10), 10, PI, PI + extent, points, hair, 5, true)
+	canvas.draw_arc(Vector2(0, -10), 10, TAU - extent, TAU, points, hair, 5, true)
+
+
 ## The seasonal torso layer of the pilot (Character Art V): a sweater, jacket or
 ## coat box in the clothes colour over the base clothes, a darker open-front vest,
 ## mittens at the sides and tall boots over a dress's legs. No-op without an outfit,
@@ -337,7 +403,7 @@ static func _seasonal_2d_torso(canvas, tint: Color, outfit: Dictionary, clothes:
 		_box(canvas, Rect2(-12, -1, 5, 21), vest, 3)
 		_box(canvas, Rect2(7, -1, 5, 21), vest, 3)
 		_box(canvas, Rect2(-12, 16, 24, 4), vest.darkened(0.18), 2)
-	elif layer == "sweater" or layer == "jacket" or layer == "coat":
+	elif layer in COVERING_LAYERS:
 		var bottom := 24.0 if layer == "coat" else 21.0
 		_box(canvas, Rect2(-12.5, -1, 25, bottom + 1.0), tint, 9)
 		if layer == "coat" and bool(outfit.get("trim", false)):
