@@ -31,6 +31,11 @@ var _dress_snapshot_valid := false
 ## Normalized dress per look still on screen (figures whose swap is pending),
 ## last reported to the shape cache so retention keeps their complete set.
 var _displayed_dresses: Dictionary = {}
+## The dress every person payload has caught up with. While the current dress
+## equals it (and nothing is reported displayed), syncs skip the lagging scan
+## entirely: no iteration over payloads and no allocation in steady state.
+## Invalidated together with `_dress_snapshot_valid` on rebuild.
+var _dress_settled := -999
 var infrastructure := Infrastructure.new()
 const Actors := preload("res://scripts/view3d/actors.gd")
 var actors := Actors.new()
@@ -522,6 +527,7 @@ func rebuild(state: State, cold := false) -> void:
 	christmas = geometry.christmas
 	season = geometry.season
 	_dress_snapshot_valid = false
+	_dress_settled = -999
 	_refresh_person_dress()
 	_built_signature = signature(geometry, crossings, options)
 	forest_index = ForestRoad.Index.new(geometry.road_forest)
@@ -2129,25 +2135,21 @@ func _sync_payloads() -> void:
 	# The clothing state of every person now (cached derivation: recomputed only
 	# when season, Christmas or the pilot switch changed since the last sync).
 	var current_dress: int = _refresh_person_dress()
-	if model_lod_enabled:
+	if model_lod_enabled and (current_dress != _dress_settled or not _displayed_dresses.is_empty()):
 		# Figures still wearing a different dress keep their complete shape set
 		# in the cache (see ModelLOD.set_displayed_dresses); report only on
-		# change. The steady state (nothing lagging, nothing reported) only
-		# compares two dress integers per payload and allocates nothing.
-		var lagging := not _displayed_dresses.is_empty()
-		if not lagging:
-			for payload_look in _payload_looks.values():
-				if payload_look.kind == "person" and payload_look.dress != current_dress:
-					lagging = true
-					break
-		if lagging:
-			var displayed: Dictionary = {}
-			for payload_look in _payload_looks.values():
-				if payload_look.kind == "person" and payload_look.dress != current_dress:
-					displayed[payload_look.look] = PersonOutfits.normalize_dress(payload_look.look, payload_look.dress)
-			if displayed != _displayed_dresses:
-				_displayed_dresses = displayed
-				model_lod.set_displayed_dresses(displayed)
+		# change. This scan runs only while a dress change is settling: once
+		# nobody lags, _dress_settled catches up and steady syncs skip it
+		# entirely (new figures are always created in the current dress).
+		var displayed: Dictionary = {}
+		for payload_look in _payload_looks.values():
+			if payload_look.kind == "person" and payload_look.dress != current_dress:
+				displayed[payload_look.look] = PersonOutfits.normalize_dress(payload_look.look, payload_look.dress)
+		if displayed != _displayed_dresses:
+			_displayed_dresses = displayed
+			model_lod.set_displayed_dresses(displayed)
+		if displayed.is_empty():
+			_dress_settled = current_dress
 	# Missing shapes of this dress are built in small slices; a person keeps the
 	# previous mesh until all three LODs of its look are ready.
 	if model_lod_enabled: model_lod.prepare_person_shapes(poses, current_dress)
