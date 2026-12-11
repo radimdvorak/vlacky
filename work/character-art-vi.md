@@ -215,6 +215,27 @@ Směr je konzistentní napříč opakováními: pevné části jsou na PC o něc
 
 Celý snímek je na G73 dál dominován simulací (`main_update` ≈ 49–58 ms jako ve VI-A), takže rozdíl P50 je v šumu/driftu; měřitelný je `view.sync` pevných částí **+3,1 až +3,3 ms** proti sousedním statickým segmentům a draw calls **+321/+324** (≈ +10 na animovanou postavičku se stíny, stejně jako na PC). Video paměť bez nárůstu nad šum (98,6–99,0 MB). **Close-up screenshot z telefonu neověřen:** `run-as` pull selhal (release APK není debuggovatelný, `closeup.png` má 56 B) a pokus o screencap zachytil špatnou obrazovku; telefon mezitím přestal být dostupný. Vzhled na zařízení dokládají jen čísla segmentů (animováno 32, primitiva shodná), ne obrázek.
 
+**Opakování G73 a screenshot (přesné příkazy).** Měření z běhu 16:31 výše platí jako finální G73 A/B; telefon je odpojený a screenshot z něj zůstává neověřený. Opakování doma přes USB (sériové číslo z `adb devices`, APK sestaví wrapper do `%TEMP%` sám; `-KeepInstalled` benchmark nikdy neodinstaluje). Pro screenshot je potřeba nejdřív vyčistit logcat (jinak zachytí starý řádek z bufferu), pak nechat wrapper běžet a v okamžiku close-up segmentu udělat screencap — vše v jednom PowerShellu:
+
+```powershell
+$adb = 'C:\Users\drad\AppData\Local\Android\Sdk\platform-tools\adb.exe'
+$serial = '<serial-z-adb-devices>'
+$shot = "$env:TEMP\vlacky-cha6-a2\g73-closeup-screen.png"
+New-Item -ItemType Directory -Force (Split-Path $shot) | Out-Null
+& $adb -s $serial logcat -c
+$job = Start-Job -ScriptBlock { param($dir) Set-Location $dir; powershell -File tools\character-walk-android.ps1 -Device $serial -KeepInstalled -WalkMode rigid -TimeoutSeconds 1200 } -ArgumentList (Get-Location).Path
+while ($job.State -eq 'Running') {
+    Start-Sleep -Seconds 2
+    if ((& $adb -s $serial logcat -d 2>$null) -match 'WALKPROBE_CLOSEUP') {
+        Start-Process $adb -ArgumentList @('-s', $serial, 'exec-out', 'screencap', '-p') -RedirectStandardOutput $shot -Wait -NoNewWindow
+        break
+    }
+}
+Wait-Job $job | Out-Null; Receive-Job $job
+```
+
+(APK z běhu lze znovu použít přes `-Apk "$env:TEMP\vlacky-cha6-a2\walk-rigid.apk"`, ale soubor musí v době volání existovat — wrapper vlastní pracovní složku `%TEMP%\vlacky-walk-probe-*` po běhu maže; bez `-Apk` vždy sestaví čerstvé rigid APK.) Očekávaný výstup: start JSON `"walk_mode":"rigid"`, `"powervr_required":true`, `"walk_powervr_blocked":false`; čtyři segmenty `walk90` (static, rigid, rigid, static) s `walkers_animated_max` 32 v rigid segmentech a závěrečný `closeup` s `walkers_animated` 1; na konci tabulka segmentů a „chyb alokace instance uniformů: 0“. Screencap `$shot` má ukázat jediného chodce v profilu uprostřed kroku (nohy rozkročené, chodidla u linie země) z close-up kamery sondy — ne hlavní menu hry. Stažení `closeup.png` přes `run-as` na release APK selže (není debuggovatelný), proto je důkazem screencap, ne stažený soubor.
+
 **Video.** `%TEMP%\vlacky-cha6-a2\a2-compare.mp4` (15,3 s; vedle něj `a2-compare.gif` a jednotlivé klipy): C bok statický → shader → pevné, sukně pevné, zimní kabát pevné (všechny bok, herní osvětlení), závěrečný nadhled vesnice s pevnými částmi (LOD zapnuté). Zachyceno `tools/character_walk_capture.gd --a2-video` / `--a2-overhead`; výstupy nejsou v repu.
 
 **Testy.** Nové kontroly v `tests/character_lod_checks.gd`: matice `pick_technique`, rig konstanty/pivoty proti shaderu (dosazené placeholdery), rozdělení tří pilotů beze ztráty trojúhelníků, jednotkové chování pevných částí (sdílení týchž objektů podmeshů, žádné nové meshe mezi snímky, návrat na jeden mesh po zastavení na téže instanci, LOD 2, přepnutí shader↔rigid za běhu, mesh bez UV2 zůstává statický), integrační scénář ve živém pohledu (PowerVR brána jen pro shader, sdílení mezi instancemi, nepilotní look zůstává jeden mesh, kontakt se zemí přes skutečné podmeshe a transformace uzlů, pohled z očí, LOD 2 a návrat, runtime přepínání rigid→shader→off). Reverzní ověření: s odebranou implementací (testy ponechány) sada `view` selže; s implementací prochází 5528 kontrol bez selhání.
