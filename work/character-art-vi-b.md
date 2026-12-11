@@ -84,3 +84,25 @@ Do `tests/character_lod_checks.gd` (sada `view`) přibyly kontroly:
   odstraněným štítkováním nohou katalogových vzhledů padá celá matice
   VI-B (příslušnost, rozdělení, kontakt i barvy). S opravami sada `view`
   prochází: 5545 kontrol.
+
+## Etapa D – integrace a cache
+
+- **Cache churn na skutečných variantách** (`_vi_b_cache_churn_checks`):
+  100 různých zdrojových meshů (vzhledy × oděvy × LOD 0/1 × 2 barvy)
+  prochází pomocníkem střídavě chůze→usazení; odvozená cache drží
+  ≤ 64 položek, každé usazení vrací jediný zdrojový mesh na téže instanci,
+  zachovaný zdroj sdílí tytéž podmeshe bez přestavby a explicitní uvolnění
+  cache snižuje. Stávající jednotkové kontroly dál kryjí připnutí živého
+  držitele, odložené uvolnění po odchodu posledního držitele a vazbu
+  na životnost varianty v LRU (540) – beze změny.
+- **Živý uniformní vzhled 8:** nasazení pivotů, skrytí v pohledu z očí
+  (jeden mesh) a návrat, přechod LOD 0→2 (jeden prostý mesh) a zpět na
+  LOD 0 (pivoty zpět) za chůze v rigid režimu.
+- Ostatní integrační body (rozběh/zastavení, zatáčení, LOD přechody
+  pilotů, pohled z očí, přepínání technik za běhu, Zpět/Znovu a
+  uložení/načtení přes nedotčenou simulaci, reset generace) kryjí
+  stávající kontroly sad `view`/`world_store`/`Play` z VI-A – VI-B je
+  nemění, jen rozšiřuje množinu vzhledů, které jimi procházejí.
+  Sedící postava ve vozidle cestu nechodí už z návrhu DTO
+  (`walking` jen při skutečné chůzi po trase), proto v pevném režimu
+  nedostává pivoty stejně jako ve shaderu; zvlášť se neotestovává.

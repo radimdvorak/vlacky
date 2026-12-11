@@ -2426,6 +2426,68 @@ static func _vi_b_matrix_checks(walk_lod, check: Callable) -> void:
 	print("VI_B_MATRIX ok=%s contact=%s parity=%s colour=%s worst=%s" % [str(matrix_ok), str(contact_ok), str(parity_ok), str(colour_ok), worst])
 
 
+## VI-B cache churn over real template meshes: cycling well over the
+## derived-cache limit through looks x dresses x LODs x colours (genuine
+## season/technique-style variant turnover) keeps the rigid cache bounded,
+## shares parts per source, and always restores the single source mesh.
+static func _vi_b_cache_churn_checks(walk_lod, check: Callable) -> void:
+	var helper = PersonWalk.new()
+	var plain_mat := StandardMaterial3D.new()
+	var colours: Array = [Color("cf825b"), Main.TRAIN_COLORS[1]]
+	var sources: Array = []
+	var seen := {}
+	for look in Looks.count():
+		var dress_seen := {}
+		for d in [0, 1, 2, 3, 4, 5, 6]:
+			dress_seen[Outfits.normalize_dress(look, d)] = true
+		var dress_list: Array = dress_seen.keys()
+		dress_list.sort()
+		for dress in dress_list:
+			for lod in [0, 1]:
+				for colour in colours:
+					var entry: Dictionary = walk_lod.mesh("person", colour, lod, look, dress)
+					var m: Mesh = entry.mesh
+					if not seen.has(m):
+						seen[m] = true
+						sources.append(m)
+		if sources.size() >= 100:
+			break
+	var churn_ok := sources.size() > PersonWalk.RIGID_CACHE_LIMIT
+	var fid := 500
+	for src in sources:
+		var model := _walk_model(0)
+		var part: MeshInstance3D = model.get_child(0)
+		part.mesh = src
+		part.material_override = plain_mat
+		helper.update(_walk_pose(fid, true, 0.0), model, 0.5, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+		var attached: bool = _rigid_pivots_of(model).size() == 2 and helper.is_holder(fid)
+		for j in 12:
+			helper.update(_walk_pose(fid, false, 0.0), model, 0.05, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+		if not attached or _rigid_pivots_of(model).size() != 0 or part.mesh != src or helper.has_state(fid):
+			churn_ok = false
+		model.free()
+		fid += 1
+	var bounded: bool = helper.rigid_cache_count() <= PersonWalk.RIGID_CACHE_LIMIT
+	# A retained source returns the identical parts object with no rebuild;
+	# an evicted one rebuilds exactly once and is then shared again.
+	var retained: Mesh = sources[sources.size() - 1]
+	var builds0: int = helper.rigid_mesh_builds
+	var parts_a: Dictionary = helper.rigid_parts_for(retained)
+	var builds1: int = helper.rigid_mesh_builds
+	var parts_b: Dictionary = helper.rigid_parts_for(retained)
+	var shared_ok: bool = not parts_b.is_empty() and parts_b.get("body") == parts_a.get("body") \
+		and helper.rigid_mesh_builds == builds1 and builds1 == builds0
+	var count_before_release: int = helper.rigid_cache_count()
+	var released: bool = helper.release_rigid_source(retained)
+	var release_ok: bool = released and helper.rigid_cache_count() == count_before_release - 1
+	helper.clear()
+	check.call(churn_ok and bounded and shared_ok and release_ok and helper.rigid_cache_count() == 0,
+		"VI-B: cycling %d real variant meshes keeps the rigid cache bounded (<=%d), shares parts per source and restores every settled figure to its single mesh" % [
+			sources.size(), PersonWalk.RIGID_CACHE_LIMIT])
+	print("VI_B_CACHE churn_sources=%d builds=%d retained_shared=%s released=%s" % [
+		sources.size(), helper.rigid_mesh_builds, str(shared_ok), str(release_ok)])
+
+
 static func _walk_checks(view, world, people, tree, check: Callable) -> void:
 	var shirt := Color("cf825b")
 	check.call(RenderOptions.gameplay().person_walk_request == "off"
@@ -2521,6 +2583,7 @@ static func _walk_checks(view, world, people, tree, check: Callable) -> void:
 	# shader and rigid poses at full-weight leg vertices. Colour variants
 	# of one shape share positions and UV2 exactly.
 	_vi_b_matrix_checks(walk_lod, check)
+	_vi_b_cache_churn_checks(walk_lod, check)
 	# Rigid mode bakes the same UV2 template (the split reads it), still
 	# with the plain template material.
 	view.options.person_walk_request = "rigid"
@@ -4538,6 +4601,82 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 		and (off_model.get_child(0) as MeshInstance3D).material_override == view.vertex_material()
 		and (off_helper == null or off_helper.slot_count() == 0),
 		"Runtime switches rigid to shader to off recreate plain models with no parts or slots left")
+	# VI-B live transitions for a formerly non-pilot look (uniform, look 8):
+	# first-person hiding and LOD 0 -> 2 -> 0 while rigid-walking.
+	view.options.person_walk_request = "rigid"
+	view.sync()
+	view.sync()
+	var w6: Main.Cargo = _rigid_person(world, 8, shirt, Vector2(500, 580), Vector2(3500, 580))
+	view.sync()
+	await tree.process_frame
+	view.sync()
+	var w6_model0: Node3D = view.payloads.get(w6.get_instance_id())
+	if w6_model0 != null:
+		view.camera.global_position = w6_model0.global_position + Vector3(0.0, 0.6, 2.2)
+		view.camera.look_at(w6_model0.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+		view.model_lod.update(720.0, true)
+		view.sync()
+	deadline = Time.get_ticks_msec() + 6000
+	var w6_ready := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var wm: Node3D = view.payloads.get(w6.get_instance_id())
+		if wm != null and _rigid_pivots_of(wm).size() == 2:
+			w6_ready = true
+			break
+	view.set_cab_subject(w6.get_instance_id())
+	deadline = Time.get_ticks_msec() + 4000
+	var w6_hidden := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var hm: Node3D = view.payloads.get(w6.get_instance_id())
+		if hm != null and _rigid_pivots_of(hm).is_empty() and hm.get_child_count() == 1:
+			w6_hidden = true
+			break
+	view.set_cab_subject(0)
+	deadline = Time.get_ticks_msec() + 4000
+	var w6_back := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var bm: Node3D = view.payloads.get(w6.get_instance_id())
+		if bm != null and _rigid_pivots_of(bm).size() == 2:
+			w6_back = true
+			break
+	var w6_model: Node3D = view.payloads.get(w6.get_instance_id())
+	if w6_model != null:
+		view.model_lod.set_character_lod(w6_model, 2)
+	deadline = Time.get_ticks_msec() + 4000
+	var w6_lod2 := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var lm: Node3D = view.payloads.get(w6.get_instance_id())
+		if lm != null and int(lm.get_meta("lod_level", 0)) == 2 and _rigid_pivots_of(lm).is_empty():
+			w6_lod2 = true
+			break
+	w6_model = view.payloads.get(w6.get_instance_id())
+	if w6_model != null:
+		view.model_lod.set_character_lod(w6_model, 0)
+	deadline = Time.get_ticks_msec() + 4000
+	var w6_lod0 := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var lm0: Node3D = view.payloads.get(w6.get_instance_id())
+		if lm0 != null and _rigid_pivots_of(lm0).size() == 2:
+			w6_lod0 = true
+			break
+	check.call(w6_ready and w6_hidden and w6_back and w6_lod2 and w6_lod0,
+		"Uniform look (8) rigid-walks live: first-person hiding drops and restores the parts, LOD 2 is one plain mesh and LOD 0 brings the parts back")
+	world._cargo.erase(w6)
+	w6.queue_free()
+	view.sync()
+	view.options.person_walk_request = "off"
+	view.sync()
+	view.sync()
 	for item in [w1, w2, skirt, other]:
 		world._cargo.erase(item)
 		item.queue_free()
