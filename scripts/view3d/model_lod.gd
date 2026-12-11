@@ -29,16 +29,21 @@ var _ready_masks: Array = []
 ## for the current and the previous dress only (see `_prune_seasonal_shapes`).
 var _current_dress := -1
 var _previous_dress := 0
+## Normalized dress per look for the dress of the last preparation request,
+## recomputed only when that dress changes. The warm per-frame path reads the
+## table instead of normalizing the dress for every person on every sync.
+var _dress_table: Array = []
+var _dress_table_dress := -999
 
 
 func _init() -> void:
 	_ready_masks = _fresh_masks()
 
 
-## Fresh readiness masks for every valid dress state (0..5).
+## Fresh readiness masks for every valid dress state (0..6).
 func _fresh_masks() -> Array:
 	var masks: Array = []
-	for i in PersonOutfits.STATES.size() + 1:
+	for i in PersonOutfits.DRESS_SEASONAL_SUMMER + 1:
 		masks.append(PackedByteArray())
 	return masks
 ## Colour variants are lazy and bounded; an arbitrary clothes colour from an old or
@@ -401,6 +406,15 @@ func _prune_seasonal_shapes() -> void:
 		var shape_look: int = key[0]
 		if shape_dress != PersonOutfits.normalize_dress(shape_look, _current_dress) and shape_dress != PersonOutfits.normalize_dress(shape_look, _previous_dress):
 			shapes.erase(key)
+			# The readiness bit must go with the shape: a retained bit would
+			# skip the sliced preparation on return and force a synchronous
+			# build in character(). A figure still showing the pruned dress
+			# keeps its mesh alive through its own reference; only the cache
+			# entry (and its readiness) is dropped here.
+			if shape_dress >= 0 and shape_dress < _ready_masks.size():
+				var ready: PackedByteArray = _ready_masks[shape_dress]
+				if shape_look < ready.size():
+					ready[shape_look] = ready[shape_look] & ~(1 << int(key[1]))
 	var dropped: Array = []
 	for key in templates.keys():
 		if key is Array and key.size() == 6 and key[0] == "person":
@@ -412,19 +426,40 @@ func _prune_seasonal_shapes() -> void:
 		_variant_uses.erase(key)
 
 
+## Recomputes the normalized dress of every look for one requested dress.
+## Runs only when the requested dress changes, never per frame.
+func _refresh_dress_table(dress: int) -> void:
+	_dress_table.resize(PersonLooks.count())
+	for look in PersonLooks.count():
+		_dress_table[look] = PersonOutfits.normalize_dress(look, dress)
+	_dress_table_dress = dress
+
+
+## The normalized dress of one look: the precomputed table when it matches the
+## requested dress (the warm path), a direct normalization otherwise.
+func _state_dress_for(look: int, dress: int) -> int:
+	if dress == _dress_table_dress and look >= 0 and look < _dress_table.size():
+		return int(_dress_table[look])
+	return PersonOutfits.normalize_dress(look, dress)
+
+
 func prepare_person_shapes(poses: Array, dress: int, budget_us := 2500) -> void:
 	_sync_variant()
 	if dress != _current_dress:
 		_previous_dress = _current_dress if _current_dress >= 0 else 0
 		_current_dress = dress
 		_prune_seasonal_shapes()
+		_refresh_dress_table(dress)
+	elif _dress_table_dress != dress:
+		_refresh_dress_table(dress)
 	var started := Time.get_ticks_usec()
 	for pose in poses:
 		if pose.kind != "person": continue
 		var look: int = PersonLooks.normalize(pose.look)
-		# Normalized per look: looks without a seasonal outfit share the legacy
-		# plain/Christmas shapes instead of building seasonal duplicates.
-		var state_dress: int = PersonOutfits.normalize_dress(look, dress)
+		# Normalized per look from the precomputed table: looks without a
+		# seasonal outfit share the legacy plain/Christmas shapes instead of
+		# building seasonal duplicates.
+		var state_dress: int = int(_dress_table[look])
 		if _shape_ready(look, state_dress): continue
 		for lod in 3:
 			var ready: PackedByteArray = _ready_masks[state_dress]
@@ -444,7 +479,7 @@ func prepare_person_shapes(poses: Array, dress: int, budget_us := 2500) -> void:
 func person_shapes_ready(look: int, dress: int) -> bool:
 	_sync_variant()
 	var normalized_look: int = PersonLooks.normalize(look)
-	return _shape_ready(normalized_look, PersonOutfits.normalize_dress(normalized_look, dress))
+	return _shape_ready(normalized_look, _state_dress_for(normalized_look, dress))
 
 
 ## How many looks still need a shape for this dress state; the benchmark waits for zero.

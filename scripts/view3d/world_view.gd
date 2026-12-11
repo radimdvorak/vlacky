@@ -699,6 +699,12 @@ func rebuild(state: State, cold := false) -> void:
 		await _phase("lod_templates")
 		for pose in source.read_payloads():
 			if pose.kind not in ["person", "snowman"] and pose.kind not in ANIMAL_KINDS: continue
+			# A person with a live node keeps showing it until the sliced
+			# preparation of the (possibly new) dress finishes in
+			# _sync_payloads. Prewarming its templates here would build every
+			# LOD synchronously inside this rebuild and bypass that slicing.
+			# Without a live node (cold start, new figure) prewarm as before.
+			if pose.kind == "person" and payloads.has(pose.id): continue
 			for lod in 3:
 				model_lod.mesh(pose.kind, pose.color, lod, pose.look if pose.kind == "person" else 0)
 				await yield_if_due()

@@ -9,8 +9,9 @@ extends RefCounted
 ##
 ## `dress` is the whole clothing state that replaces the old Christmas-cap bool in
 ## shape/variant keys: 0 = plain (today without the cap), 1 = plain with the
-## Christmas cap (today's cap=true), then the enabled seasonal states 2..5. Summer
-## while enabled is also dress 0, because the summer outfit is today's look.
+## Christmas cap (today's cap=true), then the enabled seasonal states 2..5.
+## Seasonal summer is dress 6: only looks with a summer outfit entry keep it
+## after normalization, the rest share dress 0 like today.
 
 ## Outfit states. Christmas is its own state: it only exists in winter, because
 ## `WorldState.christmas_active()` already implies winter.
@@ -27,6 +28,11 @@ const DRESS_SPRING := 2
 const DRESS_AUTUMN := 3
 const DRESS_WINTER := 4
 const DRESS_CHRISTMAS := 5
+## Seasonal summer, only for looks whose summer outfit differs from today's
+## look (short sleeves). It must not share the legacy plain key: with the
+## switch on, dress 0 builds the dressed summer shape, while dress 0 with the
+## switch off must stay bit-identical to 0.34.0 on the same cache instance.
+const DRESS_SEASONAL_SUMMER := 6
 
 ## The six pilot looks: C, kluk, babička, turista, železničář, holčička.
 const PILOT_LOOKS := [0, 1, 6, 7, 8, 10]
@@ -187,6 +193,8 @@ static func dress_for(season: String, christmas: bool) -> int:
 			return DRESS_WINTER
 		STATE_CHRISTMAS:
 			return DRESS_CHRISTMAS
+		STATE_SUMMER:
+			return DRESS_SEASONAL_SUMMER
 	return DRESS_PLAIN
 
 
@@ -223,7 +231,7 @@ static func has_outfit(look: int, outfit_state: int) -> bool:
 ## the pilot, and summer) shares the legacy plain/Christmas shapes instead of
 ## duplicating them under a new key.
 static func normalize_dress(look: int, dress: int) -> int:
-	if dress < DRESS_PLAIN or dress > DRESS_CHRISTMAS:
+	if dress < DRESS_PLAIN or dress > DRESS_SEASONAL_SUMMER:
 		return DRESS_PLAIN
 	if dress < DRESS_SPRING:
 		return dress
