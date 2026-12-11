@@ -28,6 +28,9 @@ var _dress_season := ""
 var _dress_christmas := false
 var _dress_enabled := false
 var _dress_snapshot_valid := false
+## Normalized dress per look still on screen (figures whose swap is pending),
+## last reported to the shape cache so retention keeps their complete set.
+var _displayed_dresses: Dictionary = {}
 var infrastructure := Infrastructure.new()
 const Actors := preload("res://scripts/view3d/actors.gd")
 var actors := Actors.new()
@@ -2126,9 +2129,31 @@ func _sync_payloads() -> void:
 	# The clothing state of every person now (cached derivation: recomputed only
 	# when season, Christmas or the pilot switch changed since the last sync).
 	var current_dress: int = _refresh_person_dress()
+	if model_lod_enabled:
+		# Figures still wearing a different dress keep their complete shape set
+		# in the cache (see ModelLOD.set_displayed_dresses); report only on
+		# change. The steady state (nothing lagging, nothing reported) only
+		# compares two dress integers per payload and allocates nothing.
+		var lagging := not _displayed_dresses.is_empty()
+		if not lagging:
+			for payload_look in _payload_looks.values():
+				if payload_look.kind == "person" and payload_look.dress != current_dress:
+					lagging = true
+					break
+		if lagging:
+			var displayed: Dictionary = {}
+			for payload_look in _payload_looks.values():
+				if payload_look.kind == "person" and payload_look.dress != current_dress:
+					displayed[payload_look.look] = PersonOutfits.normalize_dress(payload_look.look, payload_look.dress)
+			if displayed != _displayed_dresses:
+				_displayed_dresses = displayed
+				model_lod.set_displayed_dresses(displayed)
 	# Missing shapes of this dress are built in small slices; a person keeps the
 	# previous mesh until all three LODs of its look are ready.
 	if model_lod_enabled: model_lod.prepare_person_shapes(poses, current_dress)
+	# Swapping a figure builds its colour variants for all three LODs, so dress
+	# swaps share the preparation budget instead of landing in a single frame.
+	var swap_started := Time.get_ticks_usec()
 	for pose in poses:
 		live[pose.id] = true
 		_live_payload_poses[pose.id] = pose
@@ -2142,6 +2167,10 @@ func _sync_payloads() -> void:
 		var appearance_changed := look == null
 		if look != null:
 			appearance_changed = look.dress != current_dress if pose.kind == "person" else look.christmas != christmas
+		# Once this sync has spent its swap budget, further dress swaps wait for
+		# the next one; the figure keeps showing its current dress meanwhile.
+		if shape_ready and appearance_changed and pose.kind == "person" and look != null and look.dress != current_dress and Time.get_ticks_usec() - swap_started > 2500:
+			shape_ready = false
 		if shape_ready and (look == null or look.kind != pose.kind or look.color != pose.color or look.look != pose.look or look.produce != pose.produce or look.wish != pose.wish or look.lod != lod_on or appearance_changed):
 			# The style string and its colour text are built only when the look
 			# changes; static cargo and figures skip them on every other frame.

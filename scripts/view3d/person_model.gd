@@ -229,11 +229,12 @@ func build_shape(owner, lod: int, dress: int, look: int) -> ShapeSink:
 	return sink
 
 
-## The outfit for this build: the legacy Christmas dress never wears one, the
-## summer dress only while the pilot switch is on (so the disabled production
-## stays bit-identical to 0.34.0), and seasonal dresses always dress by request.
+## The outfit for this build, derived from the dress key alone: the legacy
+## dresses 0/1 never wear one (so key 0 always holds the plain 0.34.0 geometry,
+## whatever the switch state when it was built), and every seasonal dress
+## (2..6, including the seasonal summer 6) dresses by request.
 func _seasonal_outfit(look: int, dress: int) -> Dictionary:
-	if dress == 1 or (dress < 2 and not Outfits.enabled):
+	if dress < 2:
 		return {}
 	return Outfits.outfit(look, Outfits.dress_state(dress))
 

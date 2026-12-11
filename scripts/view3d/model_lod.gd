@@ -34,6 +34,17 @@ var _previous_dress := 0
 ## table instead of normalizing the dress for every person on every sync.
 var _dress_table: Array = []
 var _dress_table_dress := -999
+## Dresses still on screen per look (normalized), reported by the view before
+## each preparation pass. Retention keeps the current and previous dress plus
+## these: pruning a dress a live figure still wears would force a synchronous
+## shape build when that figure only changes LOD. Cleared by the view as soon
+## as the last wearer has swapped, so the cache stays bounded.
+var _displayed_by_look: Dictionary = {}
+
+
+## Records the normalized dress each look currently displays (see _displayed_by_look).
+func set_displayed_dresses(by_look: Dictionary) -> void:
+	_displayed_by_look = by_look
 
 
 func _init() -> void:
@@ -345,6 +356,7 @@ func release_world_cache() -> void:
 	shapes.clear()
 	_current_dress = -1
 	_previous_dress = 0
+	_displayed_by_look = {}
 	_ready_masks = _fresh_masks()
 	shapes_built = 0
 	variants_built = 0
@@ -398,13 +410,14 @@ func person_shape_count() -> int:
 ## freeze. The readiness bitmask keeps the warmed path allocation-free.
 ## Drops the shapes and colour variants of dresses older than the previous one:
 ## the cache holds the current dress plus its predecessor (an instant toggle
-## back), never the whole 18 x 6 x 3 matrix. Runs only when the requested dress
-## actually changes, never per frame.
+## back) plus any dress a live figure still displays (reported through
+## set_displayed_dresses), never the whole 18 x 6 x 3 matrix. Runs only when
+## the requested dress actually changes, never per frame.
 func _prune_seasonal_shapes() -> void:
 	for key in shapes.keys():
 		var shape_dress: int = key[2]
 		var shape_look: int = key[0]
-		if shape_dress != PersonOutfits.normalize_dress(shape_look, _current_dress) and shape_dress != PersonOutfits.normalize_dress(shape_look, _previous_dress):
+		if shape_dress != PersonOutfits.normalize_dress(shape_look, _current_dress) and shape_dress != PersonOutfits.normalize_dress(shape_look, _previous_dress) and shape_dress != int(_displayed_by_look.get(shape_look, -1)):
 			shapes.erase(key)
 			# The readiness bit must go with the shape: a retained bit would
 			# skip the sliced preparation on return and force a synchronous
@@ -419,7 +432,7 @@ func _prune_seasonal_shapes() -> void:
 	for key in templates.keys():
 		if key is Array and key.size() == 6 and key[0] == "person":
 			var variant_look: int = key[5]
-			if key[3] != PersonOutfits.normalize_dress(variant_look, _current_dress) and key[3] != PersonOutfits.normalize_dress(variant_look, _previous_dress):
+			if key[3] != PersonOutfits.normalize_dress(variant_look, _current_dress) and key[3] != PersonOutfits.normalize_dress(variant_look, _previous_dress) and key[3] != int(_displayed_by_look.get(variant_look, -1)):
 				dropped.append(key)
 	for key in dropped:
 		templates.erase(key)

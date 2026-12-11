@@ -20,8 +20,8 @@ const VIEW_SIZE := Vector2i(800, 600)
 const SHIRT := Color("cf825b")
 ## (State name, dress) columns of the boards, in calendar order. The legacy
 ## plain-Christmas dress 1 is measured too (18 looks x 6 dresses x 3 LODs).
-const COLUMNS := [["spring", 2], ["summer", 0], ["autumn", 3], ["winter", 4], ["christmas", 5], ["legacy_christmas", 1]]
-const BOARD_COLUMNS := [["spring", 2], ["summer", 0], ["autumn", 3], ["winter", 4], ["christmas", 5]]
+const COLUMNS := [["spring", 2], ["summer", 6], ["autumn", 3], ["winter", 4], ["christmas", 5], ["legacy_christmas", 1]]
+const BOARD_COLUMNS := [["spring", 2], ["summer", 6], ["autumn", 3], ["winter", 4], ["christmas", 5]]
 
 var _out := ""
 var _only: Array = []
@@ -338,7 +338,7 @@ func _capture_boards() -> void:
 ## Close-ups of the winter and autumn headwear, scarf, trim and mittens.
 func _capture_details() -> void:
 	_world.visible = false
-	for column in [[4, "winter"], [3, "autumn"], [0, "summer"]]:
+	for column in [[4, "winter"], [3, "autumn"], [6, "summer"]]:
 		var dress: int = column[0]
 		var state_name: String = column[1]
 		for look in Looks.count():
@@ -360,7 +360,7 @@ func _capture_details() -> void:
 func _compose_board(name: String, kind: String) -> void:
 	var cells: Array = []
 	if kind == "detail":
-		for column in [[3, "winter"], [2, "autumn"], [0, "summer"]]:
+		for column in [[3, "winter"], [2, "autumn"], [6, "summer"]]:
 			var dress: int = column[0]
 			for look in Looks.count():
 				for part in ["head", "torso"]:
