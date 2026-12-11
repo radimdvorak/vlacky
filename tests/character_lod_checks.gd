@@ -57,6 +57,10 @@ class CanvasCounter extends RefCounted:
 
 
 static func run(tree: SceneTree, check: Callable) -> void:
+	# Production default (V-C cleanup): seasonal clothing ships switched on;
+	# the switch stays only so the 0.34.0 fingerprint checks below can still
+	# build the legacy geometry on demand.
+	check.call(Outfits.enabled, "Seasonal clothing is enabled by default in production")
 	var world = await Support.fresh_world(tree, null)
 	var track := Main.Track.new()
 	var curve := Curve2D.new()
