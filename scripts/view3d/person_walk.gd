@@ -622,11 +622,18 @@ var _shader_techniques := {}
 ## Animal techniques and their bounded submesh cache (VI-C): one entry
 ## per source template mesh, and animal templates are finite
 ## (5 species x LOD 0/1), so the bound can never bite in production.
-## Live states hold their parts directly, so dropping an entry is
-## always safe (no pending-release bookkeeping needed here).
+## Live states hold their parts directly, but the shared entry stays
+## while any of them draws from it: releasing one animal of a species
+## must not make the next one re-split thousands of triangles (the
+## request is pinned in `_animal_pending_release` and completed by
+## the detach paths, exactly like the person cache above).
 var _animal_rigid_technique = null
 var _animal_shader_techniques := {}
 var _animal_rigid_cache := {}
+## Animal sources whose template lifetime ended while a live animal
+## still drew from them (`release_animal_source` refused): released
+## automatically when the last holder detaches.
+var _animal_pending_release := {}
 const ANIMAL_RIGID_CACHE_LIMIT := 16
 
 
@@ -742,6 +749,7 @@ func clear() -> void:
 	_rigid_cache.clear()
 	_rigid_pending_release.clear()
 	_animal_rigid_cache.clear()
+	_animal_pending_release.clear()
 
 
 ## One sync step for one person pose. `walking` and the phase come straight
@@ -988,10 +996,14 @@ func animal_parts_for(source: Mesh, kind: String) -> Dictionary:
 	if parts.is_empty():
 		return {}
 	while _animal_rigid_cache.size() >= ANIMAL_RIGID_CACHE_LIMIT:
+		# Never evict a source a live animal is drawn from (same pin
+		# rule as the person cache): the bound is only exceeded
+		# transiently if literally every entry is pinned.
 		var victim = null
 		for key in _animal_rigid_cache:
-			victim = key
-			break
+			if not _animal_source_in_use(key):
+				victim = key
+				break
 		if victim == null:
 			break
 		_animal_rigid_cache.erase(victim)
@@ -1000,13 +1012,33 @@ func animal_parts_for(source: Mesh, kind: String) -> Dictionary:
 	return parts
 
 
+## Whether any live state currently draws rigid parts from this
+## animal source mesh.
+func _animal_source_in_use(source: Mesh) -> bool:
+	for id in _states:
+		var st: State = _states[id]
+		if st.animal_applied and st.animal_source_mesh == source:
+			return true
+	return false
+
+
 ## Drop one animal derived entry when its template lifetime ended
-## (world reset, walk toggle). Live states hold their parts directly,
-## so this is safe at any time; the next attach of the same source
-## simply rebuilds the entry. Returns whether an entry was dropped.
+## (template drop, world reset, last figure forgotten). Pinned while
+## a live animal draws from it — the request is remembered in the
+## pending set and completed automatically when the last holder
+## detaches: every detach path (release via the technique, forget,
+## LOD source swap in attach) funnels back through here, so no
+## re-split is ever paid for a source still in use. Returns whether
+## the entry was dropped now.
 func release_animal_source(source: Mesh) -> bool:
 	if source == null or not _animal_rigid_cache.has(source):
+		if source != null:
+			_animal_pending_release.erase(source)
 		return false
+	if _animal_source_in_use(source):
+		_animal_pending_release[source] = true
+		return false
+	_animal_pending_release.erase(source)
 	_animal_rigid_cache.erase(source)
 	return true
 

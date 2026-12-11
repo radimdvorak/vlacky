@@ -573,7 +573,12 @@ func read_payloads_run() -> Array[PayloadPose]:
 		# static pose in the view even while their tween runs.
 		pose.walking = item.is_walking_route() and pose.owner_id == 0 and pose.support_kind.is_empty()
 		pose.walk_phase = item.walk_phase_now()
-		pose.walk_bob = item.walk_bob_height() if pose.kind == "person" else 0.0
+		# Walking-bob component for persons and the five toy animals
+		# (mirrors `AnimalRig.KINDS`; the view layer stays out of this
+		# simulation-side file): the 3D view compensates it only while
+		# the walk actually renders, the rabbit keeps its bounce.
+		pose.walk_bob = item.walk_bob_height() \
+			if pose.kind == "person" or pose.kind in ["rabbit", "cat", "dog", "turtle", "deer"] else 0.0
 		# Route distance for every figure kind (VI-C): the animal gait
 		# derives its phase from the same continuous travelled metres
 		# the person gait uses; read-only, no simulation change.

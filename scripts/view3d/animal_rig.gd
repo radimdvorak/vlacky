@@ -21,12 +21,20 @@ extends RefCounted
 ## rim points below y = 0 by up to `r*|sin a| - h*(1 - cos a)` for the
 ## worst rim point (horizontal distance `r` from the pivot axis, depth
 ## `h` below it). `ground_lift` applies exactly that lift, fitted per
-## species (`ground_r`/`ground_h` below), raised from the instantaneous
-## largest leg angle: feet stay planted, the body never sinks through
-## the support, and at rest the lift is zero. This is contact
-## compensation tied to the legs (like `PersonWalk.body_drop`), not an
-## independent body bob; the world's own walk bob / rabbit hop in the
-## pose DTO is untouched.
+## species (`ground_r`/`ground_h` below) from the instantaneous largest
+## leg angle: feet stay planted, the body never sinks through the
+## support, and at rest the lift is zero. The fitted pairs come from a
+## vertex-level probe over the real LOD 0/1 geometry (121 gait phases):
+## rabbit and turtle never dip below their static base at all, cat by
+## at most ~1.1 mm, so their `ground_r` is 0 (no lift, no float); dog
+## dips ~0.7 mm and takes the small fitted lift below; deer keeps its
+## fitted pair (never below 0, never floats more than ~0.6 mm). This
+## is contact compensation tied to the legs (like
+## `PersonWalk.body_drop`), not an independent body bob. The world's
+## walk bob is separate: the view compensates it in 3D for the species
+## in `bob_compensated` (cat, dog, turtle, deer) while they actually
+## render the walk, and leaves the rabbit's own bounce untouched
+## (its hind paws are static; the bob is its gait).
 
 const KINDS := ["rabbit", "cat", "dog", "turtle", "deer"]
 
@@ -48,6 +56,16 @@ static var _specs := {}
 
 static func is_animal_kind(kind: String) -> bool:
 	return kind in KINDS
+
+
+## Whether the view compensates the DTO walking bob in 3D for this
+## species while the walk actually renders (same `rendered_strength`
+## weighting as the person walk correction). All species except the
+## rabbit: its bounce is the gait itself (static hind paws, hopping
+## front paws), so the original bob stays visible. The tap hop is
+## never part of `walk_bob` and stays untouched for every species.
+static func bob_compensated(kind: String) -> bool:
+	return kind in ["cat", "dog", "turtle", "deer"]
 
 
 ## The per-species rig table (built once): stride in metres per phase
@@ -73,7 +91,9 @@ static func spec(kind: String) -> Dictionary:
 				},
 				"leg_codes": [PART_LEG_FRONT_ZPOS, PART_LEG_FRONT_ZNEG],
 				"rigid_codes": [PART_LEG_FRONT_ZPOS, PART_LEG_FRONT_ZNEG],
-				"ground_h": 0.10, "ground_r": 0.032,
+				# Probe-fitted: static hind paws pin the minimum at the
+				# base for every phase, so no lift is needed (or wanted).
+				"ground_h": 0.10, "ground_r": 0.0,
 			}
 		"cat":
 			# Lateral sequence: front z+, back z+, front z-, back z-.
@@ -88,7 +108,9 @@ static func spec(kind: String) -> Dictionary:
 				},
 				"leg_codes": [PART_LEG_FRONT_ZPOS, PART_LEG_FRONT_ZNEG, PART_LEG_BACK_ZPOS, PART_LEG_BACK_ZNEG],
 				"rigid_codes": [PART_LEG_FRONT_ZPOS, PART_LEG_FRONT_ZNEG, PART_LEG_BACK_ZPOS, PART_LEG_BACK_ZNEG, PART_TAIL],
-				"ground_h": 0.10, "ground_r": 0.040,
+				# Probe-fitted: worst dip ~1.1 mm without any lift, so
+				# ground_r 0 keeps the cat planted without floating it.
+				"ground_h": 0.10, "ground_r": 0.0,
 			}
 		"turtle":
 			# Slow short diagonal steps under the unchanged shell, plus a
@@ -104,7 +126,9 @@ static func spec(kind: String) -> Dictionary:
 				},
 				"leg_codes": [PART_LEG_FRONT_ZPOS, PART_LEG_FRONT_ZNEG, PART_LEG_BACK_ZPOS, PART_LEG_BACK_ZNEG],
 				"rigid_codes": [PART_LEG_FRONT_ZPOS, PART_LEG_FRONT_ZNEG, PART_LEG_BACK_ZPOS, PART_LEG_BACK_ZNEG],
-				"ground_h": 0.065, "ground_r": 0.065,
+				# Probe-fitted: the shell-low legs never dip below the
+				# static base, so no lift is needed (or wanted).
+				"ground_h": 0.065, "ground_r": 0.0,
 			}
 		"deer":
 			# Gentle diagonal steps, subtle head pitch and ear sway.
@@ -136,7 +160,10 @@ static func spec(kind: String) -> Dictionary:
 				},
 				"leg_codes": [PART_LEG_FRONT_ZPOS, PART_LEG_FRONT_ZNEG, PART_LEG_BACK_ZPOS, PART_LEG_BACK_ZNEG],
 				"rigid_codes": [PART_LEG_FRONT_ZPOS, PART_LEG_FRONT_ZNEG, PART_LEG_BACK_ZPOS, PART_LEG_BACK_ZNEG, PART_TAIL],
-				"ground_h": 0.06, "ground_r": 0.05,
+				# Probe-fitted: without lift the dog dips ~0.7 mm and
+				# floats ~1.2 mm; this small lever cancels the dip
+				# without lifting the whole dog off the ground.
+				"ground_h": 0.06, "ground_r": 0.0095,
 			}
 	_specs[kind] = s
 	return s

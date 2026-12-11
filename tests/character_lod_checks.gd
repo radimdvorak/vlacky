@@ -1978,6 +1978,10 @@ static func _animal_walk_checks(view, world, tree, check: Callable) -> void:
 				or AnimalRig.limb_transform(kind, 1, 0.3, 0.0) != Transform3D.IDENTITY:
 			zero_ok = false
 	check.call(zero_ok, "At zero strength every animal part rests and the ground lift is zero")
+	check.call(not AnimalRig.bob_compensated("rabbit")
+		and AnimalRig.bob_compensated("cat") and AnimalRig.bob_compensated("dog")
+		and AnimalRig.bob_compensated("turtle") and AnimalRig.bob_compensated("deer"),
+		"Only the rabbit keeps its walking bob uncompensated in 3D")
 	var walk_lod := ModelLOD.new()
 	walk_lod.configure(view)
 	var expected_parts := {
@@ -2014,22 +2018,39 @@ static func _animal_walk_checks(view, world, tree, check: Callable) -> void:
 				check.call(parts_ok, "The %s bakes its moving part codes into UV2 (%s)" % [kind, str(expected_parts[kind])])
 				# Ground contact + real motion, sampled over the gait from
 				# the same rig mapping the shader and rigid parts use.
+				# Each phase minimum is compared with the static base
+				# (lowest unposed vertex): no penetration and no float
+				# beyond the probe-fitted band, on the real geometry.
 				var min_y := INF
 				var max_disp := 0.0
 				var verts: PackedVector3Array = on_arrays[Mesh.ARRAY_VERTEX]
+				var base_y := INF
+				for v_point in verts:
+					base_y = minf(base_y, v_point.y)
+				var phase_min_low := INF
+				var phase_min_high := -INF
 				for step in 41:
 					var phase := float(step) * 0.05
 					var lift: float = AnimalRig.ground_lift(kind, phase, 1.0)
+					var phase_min := INF
 					for vi in verts.size():
 						var code := int(round(on_uv2[vi].x))
 						var p: Vector3 = verts[vi]
 						if code > 0:
 							p = AnimalRig.limb_transform(kind, code, phase, 1.0) * p
 						p.y += lift
+						phase_min = minf(phase_min, p.y)
 						min_y = minf(min_y, p.y)
 						max_disp = maxf(max_disp, p.distance_to(verts[vi]))
+					phase_min_low = minf(phase_min_low, phase_min)
+					phase_min_high = maxf(phase_min_high, phase_min)
 				check.call(min_y >= -0.001,
 					"The %s gait never penetrates the ground (min %.4f m at full strength)" % [kind, min_y])
+				check.call(phase_min_low >= base_y - 0.001 and phase_min_high <= base_y + 0.0025,
+					"The %s gait stays planted against its static base (phase minima %.4f..%.4f m around %.4f m)" % [kind, phase_min_low, phase_min_high, base_y])
+				if kind in ["rabbit", "turtle"]:
+					check.call(phase_min_high <= base_y + 0.0005 and phase_min_low >= base_y - 0.0005,
+						"The %s needs no ground lift at all (phase minima %.4f..%.4f m)" % [kind, phase_min_low, phase_min_high])
 				check.call(max_disp > 0.004,
 					"The %s gait visibly moves its parts (max %.4f m)" % [kind, max_disp])
 				# Rigid split: lossless, body plus exactly the rigid codes.
@@ -2058,12 +2079,12 @@ static func _animal_walk_checks(view, world, tree, check: Callable) -> void:
 	var dog_pivot_glsl: String = View._glsl_vec3(AnimalRig.pivot_for("dog", 1))
 	var tail_pivot_glsl: String = View._glsl_vec3(AnimalRig.pivot_for("dog", 8))
 	check.call(dog_branch.contains("animal_phase") and dog_branch.contains(dog_pivot_glsl)
-		and dog_branch.contains(tail_pivot_glsl) and dog_branch.contains("GROUND_R = 0.05")
+		and dog_branch.contains(tail_pivot_glsl) and dog_branch.contains("GROUND_R = 0.0095")
 		and dog_branch.contains("rotate_y") and dog_branch.contains("ALBEDO = COLOR.rgb")
 		and not dog_branch.contains("%DEFORM%") and dog_branch.contains("%SPECULAR%"),
 		"The animal branch shader carries rig pivots, ground pair and fragment path")
 	check.call(dog_mix.contains("VERTEX = mix(VERTEX") and dog_mix.contains(dog_pivot_glsl)
-		and dog_mix.contains("GROUND_R = 0.05"),
+		and dog_mix.contains("GROUND_R = 0.0095"),
 		"The animal mix shader carries the same rig constants as the branch")
 	var compat_before: bool = view.shadow_compatibility
 	var animal_cache_before: int = (view.get("_animal_walk_materials") as Dictionary).size()
@@ -2081,11 +2102,60 @@ static func _animal_walk_checks(view, world, tree, check: Callable) -> void:
 		and not plain_animal.shader.code.contains("%SPECULAR%")
 		and not plain_animal.shader.code.contains("ALPHA_SCISSOR_THRESHOLD"),
 		"The plain animal walk shader carries the substituted rig pivot")
+	# Multi-holder rigid cache: two same-template dogs share one split;
+	# stopping one must not drop the shared entry while the other still
+	# draws from it, and re-acquiring its slot reuses the same build.
+	var cache_helper := PersonWalk.new()
+	var cache_plain: Material = view.vertex_material()
+	var dog_model_a: Node3D = walk_lod.character("dog", Color.WHITE)
+	var dog_model_b: Node3D = walk_lod.character("dog", Color.WHITE)
+	walk_lod.set_character_lod(dog_model_a, 0)
+	walk_lod.set_character_lod(dog_model_b, 0)
+	var dog_pose_a := WorldState.PayloadPose.new()
+	dog_pose_a.id = 990001
+	dog_pose_a.kind = "dog"
+	dog_pose_a.walking = true
+	var dog_pose_b := WorldState.PayloadPose.new()
+	dog_pose_b.id = 990002
+	dog_pose_b.kind = "dog"
+	dog_pose_b.walking = true
+	dog_pose_b.walk_distance = 0.35
+	cache_helper.update(dog_pose_a, dog_model_a, 0.5, true, null, cache_plain, false, PersonWalk.TECHNIQUE_RIGID)
+	cache_helper.update(dog_pose_b, dog_model_b, 0.5, true, null, cache_plain, false, PersonWalk.TECHNIQUE_RIGID)
+	check.call(cache_helper.is_holder(990001) and cache_helper.is_holder(990002)
+		and cache_helper.animal_rigid_builds == 1 and cache_helper.animal_cache_count() == 1,
+		"Two rigid dogs share one derived split (builds %d, cache %d)" % [cache_helper.animal_rigid_builds, cache_helper.animal_cache_count()])
+	dog_pose_a.walking = false
+	for i in 6:
+		cache_helper.update(dog_pose_a, dog_model_a, 0.1, true, null, cache_plain, false, PersonWalk.TECHNIQUE_RIGID)
+	check.call(not cache_helper.is_holder(990001) and cache_helper.is_holder(990002)
+		and _animal_pivots_of(dog_model_b).size() == 5
+		and cache_helper.animal_rigid_builds == 1 and cache_helper.animal_cache_count() == 1,
+		"Stopping one of two same-template dogs keeps the shared split for the other")
+	dog_pose_a.walking = true
+	dog_pose_a.walk_distance = 0.35
+	cache_helper.update(dog_pose_a, dog_model_a, 0.5, true, null, cache_plain, false, PersonWalk.TECHNIQUE_RIGID)
+	check.call(cache_helper.is_holder(990001) and _animal_pivots_of(dog_model_a).size() == 5
+		and cache_helper.animal_rigid_builds == 1 and cache_helper.animal_cache_count() == 1,
+		"Re-acquiring a rigid slot after stopping reuses the shared split without a rebuild")
+	dog_pose_a.walking = false
+	dog_pose_b.walking = false
+	for i in 6:
+		cache_helper.update(dog_pose_a, dog_model_a, 0.1, true, null, cache_plain, false, PersonWalk.TECHNIQUE_RIGID)
+		cache_helper.update(dog_pose_b, dog_model_b, 0.1, true, null, cache_plain, false, PersonWalk.TECHNIQUE_RIGID)
+	check.call(not cache_helper.has_state(990001) and not cache_helper.has_state(990002)
+		and cache_helper.animal_cache_count() == 0,
+		"The shared animal split drops when its last holder detaches")
+	dog_model_a.get_parent().remove_child(dog_model_a)
+	dog_model_a.free()
+	dog_model_b.get_parent().remove_child(dog_model_b)
+	dog_model_b.free()
 	view.options.animal_walk_request = "off"
 	var toggled_off: Dictionary = walk_lod.mesh("dog", Color.WHITE, 0)
 	check.call(toggled_off.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] == null,
 		"Switching the animal walk off rebuilds the plain template")
 	await _animal_walk_live_checks(view, world, tree, check)
+	await _animal_toggle_checks(view, world, tree, check)
 
 
 static func _animal_pivots_of(model: Node3D) -> Array:
@@ -2158,6 +2228,25 @@ static func _animal_walk_live_checks(view, world, tree, check: Callable) -> void
 	check.call(dto_ok, "The live dog pose carries the real walked distance from the simulation DTO")
 	check.call(phase_b > phase_a,
 		"The animal shader phase advances with the travelled distance (%.2f -> %.2f)" % [phase_a, phase_b])
+	# Bob compensation at full strength (the dog is still walking): the
+	# DTO bob is really there, yet the rendered dog stays planted
+	# instead of flying with every paw off the ground at bob peaks.
+	var dog_bob_max := 0.0
+	var dog_resid_max := 0.0
+	var dog_full_samples := 0
+	deadline = Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < deadline and (dog_bob_max <= 0.03 or dog_full_samples < 3):
+		await tree.process_frame
+		view.sync()
+		var bpose = view.get("_live_payload_poses").get(dog_id)
+		if bpose != null and bpose.walking and helper.is_holder(dog_id) and helper.strength_of(dog_id) > 0.9:
+			dog_bob_max = maxf(dog_bob_max, bpose.walk_bob)
+			var bmodel: Node3D = view.payloads.get(dog_id)
+			if bmodel != null:
+				dog_resid_max = maxf(dog_resid_max, bmodel.global_position.y - bpose.height)
+				dog_full_samples += 1
+	check.call(dog_full_samples >= 3 and dog_bob_max > 0.03 and dog_resid_max <= 0.006,
+		"The walking dog's DTO bob (peak %.3f m) is compensated in 3D at full strength (residual %.4f m)" % [dog_bob_max, dog_resid_max])
 	# LOD 2 mid-walk: plain material restored, slot released.
 	model = view.payloads[dog_id]
 	view.camera.global_position = model.global_position + Vector3(0.0, 1.0, 40.0)
@@ -2212,6 +2301,24 @@ static func _animal_walk_live_checks(view, world, tree, check: Callable) -> void
 			rabbit_ok = true
 			break
 	check.call(rabbit_ok, "A walking rabbit carries the animal walk material in the live view")
+	# The rabbit keeps its original bounce: at full strength its DTO
+	# bob is present and visible in 3D, uncompensated.
+	var rabbit_bob_max := 0.0
+	var rabbit_resid_max := 0.0
+	var rabbit_samples := 0
+	deadline = Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < deadline and rabbit_resid_max <= 0.025:
+		await tree.process_frame
+		view.sync()
+		var rpose = view.get("_live_payload_poses").get(rabbit_id)
+		if rpose != null and rpose.walking and helper.is_holder(rabbit_id) and helper.strength_of(rabbit_id) > 0.9:
+			rabbit_bob_max = maxf(rabbit_bob_max, rpose.walk_bob)
+			var rmodel_now: Node3D = view.payloads.get(rabbit_id)
+			if rmodel_now != null:
+				rabbit_resid_max = maxf(rabbit_resid_max, rmodel_now.global_position.y - rpose.height)
+				rabbit_samples += 1
+	check.call(rabbit_samples > 0 and rabbit_bob_max > 0.02 and rabbit_resid_max > 0.02,
+		"The rabbit keeps its original bob in 3D at full strength (bob %.3f m, lift %.3f m)" % [rabbit_bob_max, rabbit_resid_max])
 	rabbit.place(world._cargo_layer, rabbit.position, false)
 	deadline = Time.get_ticks_msec() + 6000
 	while Time.get_ticks_msec() < deadline and helper.has_state(rabbit_id):
@@ -2349,6 +2456,57 @@ static func _animal_walk_live_checks(view, world, tree, check: Callable) -> void
 	for item in joint_items:
 		world._cargo.erase(item)
 		item.queue_free()
+	# Mixed techniques under the same ceiling: shader persons plus rigid
+	# dogs still share the one cap, with holders of both techniques live
+	# at once (the per-family technique choice must not double-book).
+	view.options.person_walk_request = "shader"
+	view.options.animal_walk_request = "rigid"
+	view.sync()
+	view.sync()
+	var mixed_items: Array = []
+	for i in 18:
+		var mp := Main.Cargo.new()
+		mp.character_kind = "person"
+		mp.person_color = shirt_color(i + 21)
+		mp.look = i % 18
+		world._cargo_layer.add_child(mp)
+		world._cargo.append(mp)
+		var mpat: Vector2 = center + Vector2(-30 + i * 3, (i % 2) * 12)
+		mp.place(world._cargo_layer, mpat, false)
+		mp.walk_to(mpat + Vector2(500, 0), 500.0 / 70.0)
+		mixed_items.append(mp)
+	for i in 18:
+		var md := Main.Cargo.new()
+		md.character_kind = "dog"
+		world._cargo_layer.add_child(md)
+		world._cargo.append(md)
+		var mdat: Vector2 = center + Vector2(-30 + i * 3, 40 + (i % 2) * 12)
+		md.place(world._cargo_layer, mdat, false)
+		md.walk_to(mdat + Vector2(500, 0), 500.0 / 70.0)
+		mixed_items.append(md)
+	for i in 4:
+		await tree.process_frame
+		view.sync()
+	view.model_lod.update(720.0, true)
+	view.sync()
+	for i in 4:
+		await tree.process_frame
+		view.sync()
+	var mixed_rigid := 0
+	var mixed_shader := 0
+	for item in mixed_items:
+		var mnode: Node3D = view.payloads.get(item.get_instance_id())
+		if mnode == null or not helper.is_holder(item.get_instance_id()):
+			continue
+		if _animal_pivots_of(mnode).size() > 0:
+			mixed_rigid += 1
+		elif mnode.get_child_count() > 0 and (mnode.get_child(0) as MeshInstance3D).material_override is ShaderMaterial:
+			mixed_shader += 1
+	check.call(helper.slot_count() == PersonWalk.MAX_ANIMATED and mixed_rigid > 0 and mixed_shader > 0,
+		"Shader persons and rigid dogs share the one cap (%d slots, %d rigid, %d shader holders)" % [helper.slot_count(), mixed_rigid, mixed_shader])
+	for item in mixed_items:
+		world._cargo.erase(item)
+		item.queue_free()
 	# Restore: both switches off, legacy templates rebuilt everywhere.
 	view.options.person_walk_request = "off"
 	view.options.animal_walk_request = "off"
@@ -2367,6 +2525,111 @@ static func _animal_walk_live_checks(view, world, tree, check: Callable) -> void
 		world._cargo.erase(item)
 		item.queue_free()
 	view.sync()
+
+
+## Toggle isolation (VI-C follow-up): flipping one family's walk
+## request recreates only that family — the other family's model node,
+## slot and ramped strength survive untouched, in both directions, and
+## the recreated family re-enters at its captured LOD level instead of
+## LOD 2. Ends with both requests off and its items removed.
+static func _animal_toggle_checks(view, world, tree, check: Callable) -> void:
+	view.options.person_walk_request = "shader"
+	view.options.animal_walk_request = "shader"
+	var person_item := Main.Cargo.new()
+	person_item.character_kind = "person"
+	person_item.person_color = Color("cf825b")
+	person_item.look = 0
+	world._cargo_layer.add_child(person_item)
+	world._cargo.append(person_item)
+	person_item.place(world._cargo_layer, Vector2(1900, 330), false)
+	var dog_item := Main.Cargo.new()
+	dog_item.character_kind = "dog"
+	world._cargo_layer.add_child(dog_item)
+	world._cargo.append(dog_item)
+	dog_item.place(world._cargo_layer, Vector2(1960, 330), false)
+	view.sync()
+	view.sync()
+	var helper = view._walk_helper()
+	var person_id: int = person_item.get_instance_id()
+	var dog_id: int = dog_item.get_instance_id()
+	var mid3d := Vector3(1930 * 0.02, 0.0, 330 * 0.02)
+	view.camera.global_position = mid3d + Vector3(0.0, 0.5, 2.2)
+	view.camera.look_at(mid3d + Vector3(0.0, 0.2, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	person_item.walk_to(person_item.position + Vector2(600, 0), 600.0 / 70.0)
+	dog_item.walk_to(dog_item.position + Vector2(600, 0), 600.0 / 70.0)
+	var deadline := Time.get_ticks_msec() + 8000
+	while Time.get_ticks_msec() < deadline \
+			and not (helper.is_holder(person_id) and helper.is_holder(dog_id) \
+			and helper.strength_of(person_id) > 0.9 and helper.strength_of(dog_id) > 0.9):
+		await tree.process_frame
+		view.sync()
+	var person_node: Node3D = view.payloads.get(person_id)
+	var dog_node: Node3D = view.payloads.get(dog_id)
+	check.call(person_node != null and dog_node != null
+		and helper.is_holder(person_id) and helper.is_holder(dog_id)
+		and helper.strength_of(person_id) > 0.9 and helper.strength_of(dog_id) > 0.9,
+		"Toggle fixture: walking person and dog both hold slots at full strength")
+	if person_node == null or dog_node == null:
+		person_item.queue_free()
+		dog_item.queue_free()
+		return
+	var dog_level_before: int = int(dog_node.get_meta("lod_level", -1))
+	# Animal switch only (shader -> rigid): the person model, slot and
+	# strength must survive; the dog is recreated at its captured LOD.
+	view.options.animal_walk_request = "rigid"
+	view.sync()
+	check.call(view.payloads.get(person_id) == person_node
+		and helper.is_holder(person_id) and helper.strength_of(person_id) > 0.9,
+		"Switching only the animal walk keeps the person model, slot and strength")
+	var dog_new_node: Node3D = view.payloads.get(dog_id)
+	check.call(dog_new_node != null and dog_new_node != dog_node
+		and int(dog_new_node.get_meta("lod_level", -1)) == dog_level_before,
+		"Switching the animal walk recreates the dog at its captured LOD level (%d)" % dog_level_before)
+	deadline = Time.get_ticks_msec() + 6000
+	while Time.get_ticks_msec() < deadline \
+			and not (helper.is_holder(dog_id) and _animal_pivots_of(view.payloads.get(dog_id)).size() == 5):
+		await tree.process_frame
+		view.sync()
+	check.call(view.payloads.get(person_id) == person_node and helper.is_holder(person_id)
+		and helper.is_holder(dog_id) and _animal_pivots_of(view.payloads.get(dog_id)).size() == 5,
+		"After the animal switch the rigid dog walks while the person holder is untouched")
+	# Let the re-acquired dog finish its strength ramp before the
+	# person switch, so the preserved-strength assertion below reads
+	# a settled value rather than the ramp.
+	deadline = Time.get_ticks_msec() + 4000
+	while Time.get_ticks_msec() < deadline and helper.strength_of(dog_id) <= 0.9:
+		await tree.process_frame
+		view.sync()
+	check.call(helper.strength_of(dog_id) > 0.9,
+		"Toggle fixture: the rigid dog reaches full strength before the person switch")
+	# Person switch only (shader -> off): the dog model, slot and
+	# strength must survive; the person releases.
+	dog_node = view.payloads.get(dog_id)
+	view.options.person_walk_request = "off"
+	view.sync()
+	check.call(view.payloads.get(dog_id) == dog_node
+		and helper.is_holder(dog_id) and helper.strength_of(dog_id) > 0.9
+		and not helper.is_holder(person_id),
+		"Switching only the person walk keeps the dog model, slot and strength")
+	dog_item.place(world._cargo_layer, dog_item.position, false)
+	deadline = Time.get_ticks_msec() + 4000
+	while Time.get_ticks_msec() < deadline and helper.has_state(dog_id):
+		await tree.process_frame
+		view.sync()
+	view.options.animal_walk_request = "off"
+	view.sync()
+	view.sync()
+	for item in [person_item, dog_item]:
+		world._cargo.erase(item)
+		item.queue_free()
+	view.sync()
+	# Leave the shared animal templates built for every species and
+	# level, exactly as the live-walk restore above leaves them (the
+	# reset section below counts them before dropping the cache).
+	for kind in AnimalRig.KINDS:
+		for lod in 3:
+			view.model_lod.mesh(kind, Color.WHITE, lod)
 
 
 static func _animal_seating_checks(tree: SceneTree, check: Callable) -> void:
@@ -4701,8 +4964,14 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 			shader_rendered = true
 			break
 	check.call(shader_rendered, "After switching to shader the walker is drawn by the walk shader material")
-	check.call(lod0_src == null or helper == null or not helper.rigid_cached_sources().has(lod0_src),
-		"The deferred lod0 release completed once the last holder left it")
+	# The deferred release itself must have completed (no pending
+	# request left). The derived entry may legitimately be cached
+	# again by then: after the pending completion erased it, a later
+	# live attach rebuilt it for a new holder, and a family mode
+	# switch no longer wipes the whole cache with `clear()`.
+	var lod0_pending: bool = lod0_src != null and helper != null and helper.get("_rigid_pending_release").has(lod0_src)
+	check.call(lod0_src == null or helper == null or not lod0_pending,
+		"The deferred lod0 release completed once the last holder left it (pending %s)" % str(lod0_pending))
 	view.options.person_walk_request = "off"
 	view.sync()
 	view.sync()
