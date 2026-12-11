@@ -67,6 +67,7 @@ Read-WalkAdb @('logcat', '-b', 'crash', '-c') -Optional | Out-Null
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $seen = 0
 $measuredSaved = $false
+$closeupShot = $false
 try {
     do {
         $log = @(Read-WalkAdb @('logcat', '-d', "--pid=$appProcessId", '-v', 'brief', '-s', 'godot:I'))
@@ -83,6 +84,17 @@ try {
                 Write-Output "Průběžné výsledky po konci měření: $directory (segmentů $($measuredResults.Count))"
                 $measuredSaved = $true
             }
+        }
+        # Screencap fallback for the close-up, taken the moment the probe
+        # reports its saved proof frame (the probe then holds the shot a
+        # few seconds). Used only when run-as cannot read user:// (the
+        # release benchmark package is not debuggable).
+        if (-not $closeupShot -and ($log -match 'WALKPROBE_CLOSEUP_SAVED')) {
+            $remoteShot = '/data/local/tmp/vlacky-walk-closeup.png'
+            Read-WalkAdb @('shell', 'screencap', '-p', $remoteShot) -Optional | Out-Null
+            Read-WalkAdb @('pull', $remoteShot, (Join-Path $directory 'closeup-screencap.png')) -Optional | Out-Null
+            Read-WalkAdb @('shell', 'rm', $remoteShot) -Optional | Out-Null
+            $closeupShot = $true
         }
         if ($log -match 'SCRIPT ERROR:') { throw "Měření chůze ohlásilo chybu skriptu. Logy: $directory" }
         if ($log -match 'WALKPROBE_DONE') { break }
@@ -134,12 +146,26 @@ try {
     if ($closeupSaved.Count -eq 0) {
         throw "Close-up nebyl v tomto běhu uložen (žádný WALKPROBE_CLOSEUP_SAVED od PID $appProcessId v logu; výsledky měření jsou uložené v results.json). Logy: $directory"
     }
+    # Verify the PNG signature: on a non-debuggable release package
+    # run-as succeeds as a process but prints a plain-text error into
+    # the output, which a mere non-empty check would wave through.
     $closeupPath = Join-Path $directory 'closeup.png'
-    $pull = Start-Process -FilePath $tools.Adb -ArgumentList @('-s', $Device, 'exec-out', 'run-as', $package, 'cat', 'files/walk-closeup.png') -RedirectStandardOutput $closeupPath -NoNewWindow -Wait -PassThru
-    if ($pull.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $closeupPath) -or (Get-Item -LiteralPath $closeupPath).Length -eq 0) {
-        throw "Close-up snímek se nepodařilo stáhnout z user:// přes run-as (výsledky měření jsou uložené v results.json). Logy: $directory"
+    $userShot = Join-Path $directory 'closeup-user.png'
+    $pull = Start-Process -FilePath $tools.Adb -ArgumentList @('-s', $Device, 'exec-out', 'run-as', $package, 'cat', 'files/walk-closeup.png') -RedirectStandardOutput $userShot -NoNewWindow -Wait -PassThru
+    $userOk = $false
+    if ($pull.ExitCode -eq 0 -and (Test-Path -LiteralPath $userShot)) {
+        $head = [IO.File]::ReadAllBytes($userShot)
+        $userOk = $head.Length -gt 4 -and $head[0] -eq 0x89 -and $head[1] -eq 0x50 -and $head[2] -eq 0x4E -and $head[3] -eq 0x47
     }
-    Write-Output "Close-up snímek: $closeupPath"
+    if ($userOk) {
+        Copy-Item -LiteralPath $userShot -Destination $closeupPath
+        Write-Output "Close-up snímek: $closeupPath"
+    } elseif (Test-Path -LiteralPath (Join-Path $directory 'closeup-screencap.png')) {
+        Copy-Item -LiteralPath (Join-Path $directory 'closeup-screencap.png') -Destination $closeupPath
+        Write-Output "Close-up snímek: run-as selhal (balíček není debuggovatelný), použit screencap okna při značce. $closeupPath"
+    } else {
+        throw "Close-up snímek se nepodařilo stáhnout z user:// přes run-as ani zachytit screencapem (výsledky měření jsou uložené v results.json). Logy: $directory"
+    }
 } finally {
     Invoke-Checked $tools.Adb ($target + @('shell', 'am', 'force-stop', $package)) -ErrorAction SilentlyContinue
 }

@@ -23,6 +23,7 @@ const Main := preload("res://scripts/main.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
 const Fixtures := preload("res://experiments/view3d/fixtures.gd")
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
+const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const PersonWalk := preload("res://scripts/view3d/person_walk.gd")
 const WALKERS := 90
 const SEGMENT_SECONDS := 4.0
@@ -129,6 +130,14 @@ func _run() -> void:
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_viewport.own_world_3d = true
 	_container.add_child(_viewport)
+	# Mirror the game's 3D switch (`view_mode.gd` set_mode): cull the whole
+	# 2D map and toolbar from the window canvas and keep only this
+	# container visible through the overlay bit. Without this the probe
+	# window draws the 2D world over the 3D scene and every measured
+	# frame includes 2D rasterization the real game never pays in 3D
+	# (the first A7 run was invalid for exactly this reason).
+	_container.visibility_layer |= ViewMode.OVERLAY_BIT
+	get_viewport().canvas_cull_mask = ViewMode.OVERLAY_BIT
 	_view = View.new()
 	_view.model_lod_enabled = true
 	_viewport.add_child(_view)
@@ -703,7 +712,10 @@ func _closeup_segment_mode(mode_param: String) -> void:
 	var seg_start := 0
 	var seg_msec0 := Time.get_ticks_msec()
 	var i := 0
-	while Time.get_ticks_msec() - seg_msec0 < 6000:
+	# After the proof frame is saved, hold the shot a few seconds longer
+	# so the wrapper's screencap fallback (run-as unavailable on the
+	# non-debuggable release benchmark package) still catches the walker.
+	while Time.get_ticks_msec() - seg_msec0 < (9000 if captured else 6000):
 		await RenderingServer.frame_post_draw
 		if capture_armed and not captured:
 			# The frame with the verified stride was just drawn: grab the
