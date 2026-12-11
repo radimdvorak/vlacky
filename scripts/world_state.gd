@@ -134,6 +134,8 @@ class PayloadPose extends RefCounted:
 	var produce := ""  # What a crate carries: "" or "carrot".
 	var wish := ""  # What the figure thinks about: "" , "house", "playground", "garden" or "trip<flag>".
 	var moving := false  # Walking to the wish right now (the 3D bubble is fainter).
+	var walking := false  # On a route walk on the ground right now (not settling, carried or hopping); read-only for the view's limb animation.
+	var walk_phase := 0.0  # Route-walk phase in steps (0..2) from travelled distance; read-only for the view.
 	var heading := NAN  # Direction of the last walk in world radians; NAN uses the resting rotation.
 
 
@@ -565,5 +567,9 @@ func read_payloads_run() -> Array[PayloadPose]:
 			pose.support_kind = "boat"
 		elif parent is Train.Car: pose.owner_id = parent.get_instance_id()
 		elif "load_item" in parent and parent.get_parent() in road_cars: pose.owner_id = parent.get_parent().get_instance_id()
+		# Ground route walk only: passengers and supported figures keep the
+		# static pose in the view even while their tween runs.
+		pose.walking = item.is_walking_route() and pose.owner_id == 0 and pose.support_kind.is_empty()
+		pose.walk_phase = item.walk_phase_now()
 		result.append(pose)
 	return result

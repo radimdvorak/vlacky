@@ -89,6 +89,11 @@ var arrived := false
 ## or "platform"}. Saved, so that a walk interrupted by saving goes on after loading; any
 ## other move of the figure (lifting, placing) ends it.
 var walk_goal: Dictionary = {}
+## Presentation-only mirror of "the current tween is a route walk" for the
+## 3D view's limb animation: set by `walk_to()`, cleared by `place()`/`lift()`.
+## Never saved and never read by the simulation; `walk_goal` above stays the
+## saved route state.
+var _route_walk := false
 var _walk_done: Callable
 ## "playground" or "garden": the thought bubble of a character standing in front of
 ## its house, shown only while such a place exists. Never saved; main recomputes it.
@@ -291,6 +296,21 @@ func is_moving() -> bool:
 	return _settle != null and _settle.is_valid() and _settle.is_running()
 
 
+## Read-only route-walk flag for the 3D view (Character Art VI-A): true only
+## while a route walk runs — not while settling after `place()` (which also
+## tweens `_settle`), not while lifted by the finger, and not during a tap
+## hop carried into the middle of a walk. Never feeds back into the
+## simulation.
+func is_walking_route() -> bool:
+	return is_moving() and _route_walk and not _lifted and hop_left <= 0.0
+
+
+## The route-walk phase in steps (0..2, from travel along the route), the
+## same value the 2D/3D step bounce is drawn from. Read-only for the view.
+func walk_phase_now() -> float:
+	return _walk_phase
+
+
 ## Opacity of the wish bubble: full while the figure stands, softer while it walks.
 func wish_alpha() -> float:
 	return WISH_WALK_ALPHA if is_moving() else 1.0
@@ -305,6 +325,7 @@ func inside() -> bool:
 ## the goal. The position moves smoothly; the step bounce is only in hop_height()
 ## and in _draw(). `done` runs on arrival.
 func walk_to(target: Vector2, duration: float, done := Callable()) -> void:
+	_route_walk = true
 	var continuing := is_moving()
 	if _walk_stop_tween != null:
 		_walk_stop_tween.kill()
@@ -384,6 +405,7 @@ func lift() -> void:
 	_walk_generation += 1
 	_lifted = true
 	walk_goal = {}
+	_route_walk = false
 	_walk_progress = 0.0
 	_walk_phase = 0.0
 	_walk_phase_start = 0.0
@@ -401,6 +423,7 @@ func lift() -> void:
 
 func place(parent: Node2D, local_pos: Vector2, animate := true) -> void:
 	walk_goal = {}
+	_route_walk = false
 	_walk_generation += 1
 	if _walk_stop_tween != null:
 		_walk_stop_tween.kill()

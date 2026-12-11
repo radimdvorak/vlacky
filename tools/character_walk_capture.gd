@@ -1,23 +1,29 @@
 extends SceneTree
-## Character Art VI-A pilot captures: the vertex-shader walk cycle in the real
-## game light (`model_lod_enabled = true`, walk switch on), as frame sequences
-## the caller encodes to MP4/GIF with ffmpeg. Raw PNGs stay in `--out`.
+## Character Art VI-A pilot captures (repair round 1): the vertex-shader walk
+## cycle in the real game light (`model_lod_enabled = true`, walk switch on),
+## as frame sequences the caller encodes to MP4/GIF with ffmpeg. Raw PNGs stay
+## in `--out`.
 ##
 ##   godot --path . --rendering-driver opengl3 --script res://tools/character_walk_capture.gd -- \
-##     --out=%TEMP%\vlacky-cha6-media\frames
-##   godot --path . --headless --script res://tools/character_walk_capture.gd -- \
-##     --out=%TEMP%\vlacky-cha6-media --measure
+##     --out=%TEMP%\vlacky-cha6-media\frames            (detail clips, empty ground)
+##   ... --fixture                                       (overhead/group/AB + step
+##                                                      variant in the regular village)
+##   ... --variant-side                                  (short-step side detail)
+##   ... --contact / --ab-only [--ab-noshadow] / --lod-ladder
+##   godot --headless ... --measure                      (cache + sync CPU)
+##   godot --path . --rendering-driver opengl3 ... --measure-frame
+##                                                       (full frames in the village)
 ##
-## Clips: front / side / three-quarter / overhead tracking walks of look 0,
-## stand-walk-stand, a winter-coated look 0, a dress look, a walking group,
-## an LOD ladder of stills and a same-pose animated-vs-static comparison
-## (which also pixel-diffs the walk material at strength 0 against the plain
-## vertex material). `--measure` prints cache/timing numbers instead.
+## The walk material now lands on an instance only while it walks or settles;
+## the phase comes from the pose DTO. The shorter-step variant (0.28 m) is a
+## tool-only override of the swing from tool-tracked distance.
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
+const Fixtures := preload("res://experiments/view3d/fixtures.gd")
 const ViewportSize := Vector2i(640, 400)
 const WALK_SPEED := 70.0
+const VARIANT_STEP := 0.28
 
 var _out := ""
 var _world
@@ -38,7 +44,8 @@ func _run() -> void:
 		quit(1)
 		return
 	DirAccess.make_dir_recursive_absolute(_out)
-	if "--measure" in OS.get_cmdline_user_args():
+	var args := OS.get_cmdline_user_args()
+	if "--measure" in args:
 		await _measure()
 		quit(1 if _failed else 0)
 		return
@@ -47,6 +54,69 @@ func _run() -> void:
 		quit(1)
 		return
 	AudioServer.set_bus_mute(0, true)
+	if "--measure-frame" in args:
+		await _measure_frame()
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--fixture" in args:
+		await _setup_fixture()
+		await _clip_overhead()
+		await _clip_group_fixture()
+		await _capture_ab(Vector2(700, 565))
+		await _clip_overhead_variant()
+		await _clip_group_variant()
+		print("CAPTURE fixture done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	await _setup_plain()
+	if "--variant-side" in args:
+		await _clip_walk("walk-variant-side", 0, Color("cf825b"), "side", 300.0, Vector2(600, 700), VARIANT_STEP)
+		print("CAPTURE variant-side done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--contact" in args:
+		await _capture_contact()
+		print("CAPTURE contact done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--ab-only" in args:
+		await _capture_ab()
+		print("CAPTURE ab-only done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--lod-ladder" in args:
+		await _capture_lod_ladder()
+		print("CAPTURE lod-ladder done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	await _clip_walk("walk-front", 0, Color("cf825b"), "front", 300.0)
+	await _clip_walk("walk-side", 0, Color("cf825b"), "side", 300.0)
+	await _clip_walk("walk-threequarter", 0, Color("cf825b"), "threequarter", 300.0)
+	await _clip_start_stop()
+	await _clip_walk("walk-dress", 2, Color("648fc0"), "side", 300.0, Vector2(600, 700))
+	_world._set_season("winter")
+	await _view.rebuild(_world.world_state)
+	_view.sync()
+	await _settle()
+	await _clip_walk("walk-winter", 0, Color("cf825b"), "side", 300.0, Vector2(600, 700))
+	print("CAPTURE done failed=", _failed)
+	_teardown()
+	quit(1 if _failed else 0)
+
+
+func _teardown() -> void:
+	if is_instance_valid(_view): _view.queue_free()
+	if is_instance_valid(_world): _world.queue_free()
+	if is_instance_valid(_viewport): _viewport.queue_free()
+
+
+func _setup_plain() -> void:
 	_world = await Support.fresh_world(self, null)
 	_world.automatic_updates_enabled = false
 	_world.set_simulation_paused(true)
@@ -56,53 +126,19 @@ func _run() -> void:
 	_world._set_weather("clear")
 	_world._set_season("summer")
 	await _make_view(true)
-	if "--contact" in OS.get_cmdline_user_args():
-		await _capture_contact()
-		print("CAPTURE contact done failed=", _failed)
-		_view.queue_free()
-		_world.queue_free()
-		_viewport.queue_free()
-		await process_frame
-		quit(1 if _failed else 0)
-		return
-	if "--group-only" in OS.get_cmdline_user_args():
-		await _clip_group()
-		print("CAPTURE group-only done failed=", _failed)
-		_view.queue_free()
-		_world.queue_free()
-		_viewport.queue_free()
-		await process_frame
-		quit(1 if _failed else 0)
-		return
-	if "--ab-only" in OS.get_cmdline_user_args():
-		await _capture_ab()
-		print("CAPTURE ab-only done failed=", _failed)
-		_view.queue_free()
-		_world.queue_free()
-		_viewport.queue_free()
-		await process_frame
-		quit(1 if _failed else 0)
-		return
-	await _clip_walk("walk-front", 0, Color("cf825b"), "front", 300.0)
-	await _clip_walk("walk-side", 0, Color("cf825b"), "side", 300.0)
-	await _clip_walk("walk-threequarter", 0, Color("cf825b"), "threequarter", 300.0)
-	await _clip_walk("walk-overhead", 0, Color("cf825b"), "overhead", 300.0)
-	await _clip_start_stop()
-	await _clip_walk("walk-dress", 2, Color("648fc0"), "side", 300.0, Vector2(600, 700))
-	await _clip_group()
-	await _capture_lod_ladder()
-	await _capture_ab()
-	_world._set_season("winter")
-	await _view.rebuild(_world.world_state)
-	_view.sync()
-	await _settle()
-	await _clip_walk("walk-winter", 0, Color("cf825b"), "side", 300.0, Vector2(600, 700))
-	print("CAPTURE done failed=", _failed)
-	_view.queue_free()
-	_world.queue_free()
-	_viewport.queue_free()
-	await process_frame
-	quit(1 if _failed else 0)
+
+
+func _setup_fixture() -> void:
+	_world = await Support.fresh_world(self, null)
+	_world.automatic_updates_enabled = false
+	_world.set_simulation_paused(true)
+	_world._soundscape.set_enabled(false)
+	_world._set_appearance("light")
+	_world._set_evening(false)
+	_world._set_weather("clear")
+	_world._set_season("summer")
+	Fixtures.populate(_world, "regular")
+	await _make_view(true)
 
 
 func _make_view(walk_on: bool) -> void:
@@ -160,19 +196,22 @@ func _shot_offset(kind: String) -> Array:
 			return [Vector3(1.7, 0.38, 0.0), 0.26]
 		"threequarter":
 			return [Vector3(1.25, 0.75, 1.25), 0.24]
+		"village":
+			return [Vector3(0.0, 2.6, 3.4), 0.1]
 		"overhead":
 			return [Vector3.ZERO, 0.0]
 		_:
 			return [Vector3(0.15, 0.38, 1.9), 0.26]
 
 
-## Captures every second process frame while the figure walks; returns the
-## frame count. The camera tracks the figure (overhead keeps a fixed game-like
-## offset in world space), so the ground flows past the walking cycle.
-func _capture_frames(name: String, items: Array, focus: Main.Cargo, kind: String, delay := 0.0, seconds := 0.0) -> int:
+## Captures every second process frame while the figures walk; returns the
+## frame count. With `variant_step` > 0 the swing is overridden tool-side
+## from tool-tracked ground distance at that step length (the DTO phase
+## keeps its 0.44 m stride). The camera tracks the focus figure (overhead
+## keeps a fixed game-like offset in world space).
+func _capture_frames(name: String, items: Array, focus: Main.Cargo, kind: String, delay := 0.0, seconds := 0.0, variant_step := 0.0) -> int:
 	var dir := _out.path_join(name)
 	DirAccess.make_dir_recursive_absolute(dir)
-	var model: Node3D = _view.payloads[focus.get_instance_id()]
 	var offset: Array = _shot_offset(kind)
 	var total := seconds
 	if total <= 0.0:
@@ -184,21 +223,26 @@ func _capture_frames(name: String, items: Array, focus: Main.Cargo, kind: String
 	var lod1 := 0
 	var lod2 := 0
 	var last_now := Time.get_ticks_msec()
+	var variant_dist := {}
+	var variant_last := {}
+	var variant_strength := {}
 	while elapsed < total:
 		await process_frame
 		var now := Time.get_ticks_msec()
-		elapsed += (now - last_now) / 1000.0
+		var frame_dt := clampf((now - last_now) / 1000.0, 0.0, 0.1)
+		elapsed += frame_dt
 		last_now = now
-		if elapsed < delay:
-			_view.sync()
-			continue
 		_view.sync()
+		if elapsed < delay:
+			continue
 		_view.model_lod.update(720.0)
-		if not is_instance_valid(model) or not _view.payloads.has(focus.get_instance_id()):
+		if not _view.payloads.has(focus.get_instance_id()):
 			push_error("Capture %s lost its model" % name)
 			_failed = true
 			break
-		model = _view.payloads[focus.get_instance_id()]
+		var model: Node3D = _view.payloads[focus.get_instance_id()]
+		if variant_step > 0.0:
+			_apply_variant(items, variant_step, frame_dt, variant_dist, variant_last, variant_strength)
 		var feet := model.global_position
 		var basis := model.global_basis
 		if kind == "overhead":
@@ -224,13 +268,36 @@ func _capture_frames(name: String, items: Array, focus: Main.Cargo, kind: String
 	return saved
 
 
+## Tool-only shorter-step swing: distance is tracked from the payload models
+## between frames and the phase re-derived at `step` metres per step, with
+## the same ramp rates as the helper. Overrides whatever the helper sent.
+func _apply_variant(items: Array, step: float, dt: float, dists: Dictionary, lasts: Dictionary, strengths: Dictionary) -> void:
+	for item in items:
+		if not is_instance_valid(item) or not _view.payloads.has(item.get_instance_id()):
+			continue
+		var model: Node3D = _view.payloads[item.get_instance_id()]
+		var key: int = item.get_instance_id()
+		var pos := model.global_position
+		if lasts.has(key):
+			dists[key] = float(dists.get(key, 0.0)) + pos.distance_to(lasts[key])
+		lasts[key] = pos
+		var strength: float = strengths.get(key, 0.0)
+		var target := 1.0 if item.is_walking_route() else 0.0
+		var rate := 3.0 if target > strength else 4.5
+		strength = move_toward(strength, target, rate * dt)
+		strengths[key] = strength
+		var instance: MeshInstance3D = model.get_child(0)
+		instance.material_override = _view.person_walk_material()
+		instance.set_instance_shader_parameter("walk_swing", strength * cos(float(dists.get(key, 0.0)) / step * PI))
+
+
 ## One tracking walk of `length` world units east from `start`.
-func _clip_walk(name: String, look: int, color: Color, kind: String, length: float, start := Vector2(600, 700)) -> void:
+func _clip_walk(name: String, look: int, color: Color, kind: String, length: float, start := Vector2(600, 700), variant_step := 0.0) -> void:
 	var target := start + Vector2(length, 0)
 	var item := _person(look, color, start, target)
 	_view.sync()
 	await _settle(2)
-	await _capture_frames(name, [item], item, kind, 0.15, length / WALK_SPEED + 0.3)
+	await _capture_frames(name, [item], item, kind, 0.15, length / WALK_SPEED + 0.3, variant_step)
 	_drop([item])
 
 
@@ -248,18 +315,140 @@ func _clip_start_stop() -> void:
 	_drop([item])
 
 
-## Five figures in a loose group walking the same way, tracked on the middle.
-func _clip_group() -> void:
+## Overhead game view in the regular village (fixture world, real light).
+func _clip_overhead() -> void:
+	var start := Vector2(700, 565)
+	var item := _person(0, Color("cf825b"), start, start + Vector2(200, 0))
+	_view.sync()
+	await _settle(2)
+	await _capture_frames("walk-overhead", [item], item, "overhead", 0.15, 200.0 / WALK_SPEED + 0.3)
+	_drop([item])
+
+
+func _clip_overhead_variant() -> void:
+	var start := Vector2(700, 565)
+	var item := _person(0, Color("cf825b"), start, start + Vector2(200, 0))
+	_view.sync()
+	await _settle(2)
+	await _capture_frames("walk-variant-overhead", [item], item, "overhead", 0.15, 200.0 / WALK_SPEED + 0.3, VARIANT_STEP)
+	_drop([item])
+
+
+func _group_items() -> Array:
 	var looks := [0, 2, 4, 6, 10]
 	var colors := [Color("cf825b"), Color("648fc0"), Color("7a5c8f"), Color("d8a441"), Color("3f6f8a")]
 	var items: Array = []
 	for i in looks.size():
-		var start := Vector2(560 + i * 34, 688 + (i % 2) * 26)
-		items.append(_person(looks[i], colors[i], start, start + Vector2(260, 0)))
+		var start := Vector2(700 + i * 34, 552 + (i % 2) * 24)
+		items.append(_person(looks[i], colors[i], start, start + Vector2(200, 0)))
+	return items
+
+
+## Five figures in a loose group in the village, tracked on the middle one.
+func _clip_group_fixture() -> void:
+	var items := _group_items()
 	_view.sync()
 	await _settle(2)
-	await _capture_frames("walk-group", items, items[2], "side", 0.15, 260.0 / WALK_SPEED + 0.3)
+	await _capture_frames("walk-group", items, items[2], "village", 0.15, 200.0 / WALK_SPEED + 0.3)
 	_drop(items)
+
+
+func _clip_group_variant() -> void:
+	var items := _group_items()
+	_view.sync()
+	await _settle(2)
+	await _capture_frames("walk-variant-group", items, items[2], "village", 0.15, 200.0 / WALK_SPEED + 0.3, VARIANT_STEP)
+	_drop(items)
+
+
+## Same mid-stride pose three ways: animated (helper-driven), walk material at
+## swing exactly 0, and the plain vertex material. The last two are diffed
+## whole-frame and inside the model+shadow mask (against an empty-background
+## capture). `--ab-noshadow` also renders the pair with sun and fake shadows
+## off. Works in the plain and the fixture world (camera follows the figure).
+func _capture_ab(start := Vector2(600, 700)) -> void:
+	var no_shadow := "--ab-noshadow" in OS.get_cmdline_user_args()
+	if no_shadow:
+		_view.sun.shadow_enabled = false
+		_view.fake_shadows = false
+		_view.fake_shadows_visible = false
+	var item := _person(0, Color("cf825b"), start, start + Vector2(300, 0))
+	_view.sync()
+	await _settle(2)
+	for i in 90:
+		await process_frame
+		_view.sync()
+	var model: Node3D = _view.payloads[item.get_instance_id()]
+	var instance: MeshInstance3D = model.get_child(0)
+	var feet := model.global_position
+	_view.camera.global_position = feet + Vector3(0.2, 0.42, 2.0)
+	_view.camera.look_at(feet + Vector3(0.0, 0.26, 0.0), Vector3.UP)
+	_view.camera.fov = 45.0
+	_view.model_lod.update(720.0, true)
+	_view.sync()
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var animated: Image = _viewport.get_texture().get_image()
+	animated.save_png(_out.path_join("ab-animated.png"))
+	print("ABPIX animated swing_param=%s walk_material=%s" % [
+		instance.get_instance_shader_parameter("walk_swing"),
+		instance.material_override == _view.person_walk_material()])
+	item.walk_to(item.position, 10.0)
+	instance.material_override = _view.person_walk_material()
+	instance.set_instance_shader_parameter("walk_swing", 0.0)
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var static_walk: Image = _viewport.get_texture().get_image()
+	static_walk.save_png(_out.path_join("ab-static-walkmat.png"))
+	instance.material_override = _view.vertex_material()
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var plain: Image = _viewport.get_texture().get_image()
+	plain.save_png(_out.path_join("ab-static-plain.png"))
+	var changed := 0
+	var max_delta := 0
+	var da: PackedByteArray = static_walk.get_data()
+	var db: PackedByteArray = plain.get_data()
+	for i in mini(da.size(), db.size()):
+		var d: int = absi(int(da[i]) - int(db[i]))
+		if d > 0:
+			changed += 1
+			max_delta = maxi(max_delta, d)
+	print("ABPIX diff swing0-vs-plain changed_bytes=%d max_delta=%d total=%d noshadow=%s" % [changed, max_delta, da.size(), no_shadow])
+	instance.visible = false
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var bg: Image = _viewport.get_texture().get_image()
+	instance.visible = true
+	if no_shadow:
+		_view.sun.shadow_enabled = true
+		_view.fake_shadows = true
+		_view.fake_shadows_visible = true
+	var dbg: PackedByteArray = bg.get_data()
+	var mask_changed := 0
+	var mask_max := 0
+	var mask_px := 0
+	for px in range(0, mini(da.size(), db.size()), 4):
+		var in_mask := false
+		for c in 3:
+			if da[px + c] != dbg[px + c] or db[px + c] != dbg[px + c]:
+				in_mask = true
+				break
+		if not in_mask:
+			continue
+		mask_px += 1
+		for c in 3:
+			var d2: int = absi(int(da[px + c]) - int(db[px + c]))
+			if d2 > 0:
+				mask_changed += 1
+				mask_max = maxi(mask_max, d2)
+	print("ABMASK changed_in_mask=%d max_delta=%d mask_pixels=%d noshadow=%s" % [mask_changed, mask_max, mask_px, no_shadow])
+	var both := Image.create(animated.get_width() * 2 + 8, animated.get_height(), false, Image.FORMAT_RGBA8)
+	both.fill(Color(0.2, 0.2, 0.2))
+	both.blit_rect(animated, Rect2i(0, 0, animated.get_width(), animated.get_height()), Vector2i.ZERO)
+	both.blit_rect(static_walk, Rect2i(0, 0, static_walk.get_width(), static_walk.get_height()), Vector2i(animated.get_width() + 8, 0))
+	both.save_png(_out.path_join("ab-compare.png"))
+	_drop([item])
 
 
 ## Still frames at the three real LOD levels of a mid-swing pose: search the
@@ -268,8 +457,7 @@ func _capture_lod_ladder() -> void:
 	var item := _person(0, Color("cf825b"), Vector2(600, 700), Vector2(900, 700))
 	_view.sync()
 	await _settle(2)
-	# Walk to mid-stride, then hold a zero-length walk so the phase and
-	# strength freeze while `is_moving` stays true for the helper.
+	# Walk to mid-stride, then hold a zero-length walk so the DTO phase freezes.
 	for i in 90:
 		await process_frame
 		_view.sync()
@@ -294,64 +482,16 @@ func _capture_lod_ladder() -> void:
 		await RenderingServer.frame_post_draw
 		var image: Image = _viewport.get_texture().get_image()
 		image.save_png(_out.path_join("lod%d.png" % want))
-		print("LOD still want=%d got=%d dist=%.1f strength_param=%s phase_param=%s" % [want, got, dist_used, instance.get_instance_shader_parameter("walk_strength"), instance.get_instance_shader_parameter("walk_phase")])
+		print("LOD still want=%d got=%d dist=%.1f walk_material=%s swing_param=%s" % [
+			want, got, dist_used, instance.material_override == _view.person_walk_material(),
+			instance.get_instance_shader_parameter("walk_swing")])
 		if got != want:
 			_failed = true
 	_drop([item])
 
 
-## Same frozen mid-stride pose three ways: animated, walk material at strength
-## 0, and the plain vertex material. The last two must be pixel-identical.
-func _capture_ab() -> void:
-	var item := _person(0, Color("cf825b"), Vector2(600, 700), Vector2(900, 700))
-	_view.sync()
-	await _settle(2)
-	for i in 90:
-		await process_frame
-		_view.sync()
-	var model: Node3D = _view.payloads[item.get_instance_id()]
-	var instance: MeshInstance3D = model.get_child(0)
-	var feet := model.global_position
-	_view.camera.global_position = feet + Vector3(0.2, 0.42, 2.0)
-	_view.camera.look_at(feet + Vector3(0.0, 0.26, 0.0), Vector3.UP)
-	_view.camera.fov = 45.0
-	_view.model_lod.update(720.0, true)
-	_view.sync()
-	await RenderingServer.frame_post_draw
-	var animated: Image = _viewport.get_texture().get_image()
-	animated.save_png(_out.path_join("ab-animated.png"))
-	print("ABPIX animated strength_param=%s" % [instance.get_instance_shader_parameter("walk_strength")])
-	item.walk_to(item.position, 10.0)
-	instance.set_instance_shader_parameter("walk_strength", 0.0)
-	await RenderingServer.frame_post_draw
-	await RenderingServer.frame_post_draw
-	var static_walk: Image = _viewport.get_texture().get_image()
-	static_walk.save_png(_out.path_join("ab-static-walkmat.png"))
-	instance.material_override = _view.vertex_material()
-	await RenderingServer.frame_post_draw
-	await RenderingServer.frame_post_draw
-	var plain: Image = _viewport.get_texture().get_image()
-	plain.save_png(_out.path_join("ab-static-plain.png"))
-	var changed := 0
-	var max_delta := 0
-	var da: PackedByteArray = static_walk.get_data()
-	var db: PackedByteArray = plain.get_data()
-	for i in mini(da.size(), db.size()):
-		var d: int = absi(int(da[i]) - int(db[i]))
-		if d > 0:
-			changed += 1
-			max_delta = maxi(max_delta, d)
-	print("ABPIX diff strength0-vs-plain changed_bytes=%d max_delta=%d total=%d" % [changed, max_delta, da.size()])
-	var both := Image.create(animated.get_width() * 2 + 8, animated.get_height(), false, Image.FORMAT_RGBA8)
-	both.fill(Color(0.2, 0.2, 0.2))
-	both.blit_rect(animated, Rect2i(0, 0, animated.get_width(), animated.get_height()), Vector2i.ZERO)
-	both.blit_rect(static_walk, Rect2i(0, 0, static_walk.get_width(), static_walk.get_height()), Vector2i(animated.get_width() + 8, 0))
-	both.save_png(_out.path_join("ab-compare.png"))
-	_drop([item])
-
-
 ## Every catalogue look in summer and winter dress at maximum stride
-## (phase PI/2, strength 1): one still per look x dress for the contact board.
+## (swing 1.0 = DTO phase 0 at full strength): one still per look x dress.
 func _capture_contact() -> void:
 	var dir := _out.path_join("contact")
 	DirAccess.make_dir_recursive_absolute(dir)
@@ -364,9 +504,8 @@ func _capture_contact() -> void:
 		for dress in [0, 4]:
 			var entry: Dictionary = _view.model_lod.mesh("person", Color("cf825b"), 0, look, dress)
 			instance.mesh = entry.mesh
-			instance.material_override = entry.material
-			instance.set_instance_shader_parameter("walk_phase", PI / 2.0)
-			instance.set_instance_shader_parameter("walk_strength", 1.0)
+			instance.material_override = _view.person_walk_material()
+			instance.set_instance_shader_parameter("walk_swing", 1.0)
 			await RenderingServer.frame_post_draw
 			await RenderingServer.frame_post_draw
 			var image: Image = _viewport.get_texture().get_image()
@@ -376,8 +515,7 @@ func _capture_contact() -> void:
 
 
 ## `--measure`: cache bytes and sync cost with the switch off vs on, standing
-## and walking, at 20 and 90 figures. Alternates off/on/on/off so a consistent
-## direction across rounds is not machine drift. Prints MEASURE lines.
+## and walking, at 20 and 90 figures. Alternates off/on/on/off.
 func _measure() -> void:
 	_world = await Support.fresh_world(self, null)
 	_world.automatic_updates_enabled = false
@@ -394,16 +532,14 @@ func _measure() -> void:
 		people.append(_person(i % 18, Color("cf825b"), Vector2(200 + (i % 10) * 30, 300 + (i / 10) * 40)))
 	_view.sync()
 	await _settle(2)
-	_measure_syncs("stand20", people)
+	_measure_syncs("stand20")
 	for i in range(20, 90):
 		people.append(_person(i % 18, Color("648fc0"), Vector2(200 + (i % 14) * 26, 380 + (i / 14) * 34)))
 	_view.sync()
 	await _settle(2)
-	_measure_syncs("stand90", people)
+	_measure_syncs("stand90")
 	for item in people:
 		item.walk_to(item.position + Vector2(4000, 0), 4000.0 / WALK_SPEED)
-	# Camera close to the crowd so the real LOD pass lands figures on LOD 0/1
-	# (the write path); without it everyone stays at the initial LOD 2.
 	var focus: Vector3 = _view.point(Vector2(340, 360), 0.3)
 	_view.camera.global_position = focus + Vector3(0.0, 0.6, 2.2)
 	_view.camera.look_at(focus, Vector3.UP)
@@ -418,6 +554,7 @@ func _measure() -> void:
 func _measure_cache(walk_on: bool) -> void:
 	_view.options.person_walk_animation = walk_on
 	_view.model_lod.release_world_cache()
+	_view.sync()
 	_view.sync()
 	var verts := 0
 	var tris := 0
@@ -440,9 +577,9 @@ func _measure_cache(walk_on: bool) -> void:
 	var shape_bytes := 0
 	for key in _view.model_lod.shapes.keys():
 		shape_bytes += _view.model_lod.shapes[key].bytes()
-	print("MEASURE cache walk_on=%s templates=%d walk_mats=%d verts=%d tris=%d uv2_bytes=%d shape_bytes=%d shape_ms=%.2f variant_ms=%.2f" % [
+	print("MEASURE cache walk_on=%s templates=%d walk_mats=%d verts=%d tris=%d uv2_bytes=%d shape_bytes=%d person_cache_bytes=%d shape_ms=%.2f variant_ms=%.2f" % [
 		walk_on, templates, walk_mats, verts, tris, uv2_bytes, shape_bytes,
-		_view.model_lod.shape_ms, _view.model_lod.variant_ms])
+		_view.model_lod.person_cache_bytes(), _view.model_lod.shape_ms, _view.model_lod.variant_ms])
 
 
 func _percentile(sorted_ms: Array, q: float) -> float:
@@ -452,13 +589,20 @@ func _percentile(sorted_ms: Array, q: float) -> float:
 	return sorted_ms[idx]
 
 
+func _helper_writes() -> int:
+	if _view == null:
+		return 0
+	var helper = _view.get("_person_walk")
+	return int(helper.param_writes) if helper != null else 0
+
+
 ## Alternating off/on/on/off sync timings over the standing scene.
-func _measure_syncs(label: String, _people: Array) -> void:
+func _measure_syncs(label: String) -> void:
 	for round_no in 2:
 		for walk_on in ([false, true, true, false] if round_no == 0 else [true, false, false, true]):
 			_view.options.person_walk_animation = walk_on
 			_view.sync()
-			var writes0: int = _view._person_walk.param_writes
+			var writes0: int = _helper_writes()
 			var times: Array = []
 			for i in 120:
 				var t0 := Time.get_ticks_usec()
@@ -466,7 +610,7 @@ func _measure_syncs(label: String, _people: Array) -> void:
 				times.append((Time.get_ticks_usec() - t0) / 1000.0)
 			times.sort()
 			print("MEASURE sync %s walk_on=%s writes=%d ms_p50=%.3f ms_p95=%.3f ms_p99=%.3f ms_max=%.3f" % [
-				label, walk_on, _view._person_walk.param_writes - writes0,
+				label, walk_on, _helper_writes() - writes0,
 				_percentile(times, 0.5), _percentile(times, 0.95), _percentile(times, 0.99), times[times.size() - 1]])
 
 
@@ -476,14 +620,89 @@ func _measure_walk_syncs(label: String, count: int) -> void:
 	for walk_on in [false, true, true, false]:
 		_view.options.person_walk_animation = walk_on
 		_view.sync()
-		var writes0: int = _view._person_walk.param_writes
+		var writes0: int = _helper_writes()
 		var times: Array = []
 		for i in count:
 			await process_frame
 			var t0 := Time.get_ticks_usec()
 			_view.sync()
 			times.append((Time.get_ticks_usec() - t0) / 1000.0)
+			_view.model_lod.update(720.0)
 		times.sort()
-		print("MEASURE sync %s walk_on=%s writes=%d ms_p50=%.3f ms_p95=%.3f ms_p99=%.3f ms_max=%.3f" % [
-			label, walk_on, _view._person_walk.param_writes - writes0,
+		var helper = _view.get("_person_walk")
+		print("MEASURE sync %s walk_on=%s writes=%d slots=%d ms_p50=%.3f ms_p95=%.3f ms_p99=%.3f ms_max=%.3f" % [
+			label, walk_on, _helper_writes() - writes0,
+			int(helper.slot_count()) if helper != null else 0,
+			_percentile(times, 0.5), _percentile(times, 0.95), _percentile(times, 0.99), times[times.size() - 1]])
+
+
+## `--measure-frame`: whole-frame times with rendering in the regular
+## village fixture, static x animated, 20 and 90 walkers, A/B/B/A from one
+## overhead game camera; then the inactive-3D (2D) no-work check.
+func _measure_frame() -> void:
+	await _setup_fixture()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	var focus: Vector3 = _view.point(Vector2(820, 520), 0.2)
+	_view.camera.global_position = focus + Vector3(0.0, 7.5, 5.0)
+	_view.camera.look_at(focus, Vector3.UP)
+	_view.camera.fov = 50.0
+	var people: Array = []
+	for i in 20:
+		var at := Vector2(700 + (i % 10) * 26, 500 + (i / 10) * 30)
+		people.append(_person(i % 18, Color("cf825b"), at, at + Vector2(3000, 0)))
+	_view.sync()
+	_view.model_lod.update(720.0, true)
+	await _settle(4)
+	await _frame_segments("walk20", 180)
+	for i in range(20, 90):
+		var at := Vector2(700 + (i % 14) * 24, 545 + (i / 14) * 26)
+		people.append(_person(i % 18, Color("648fc0"), at, at + Vector2(3000, 0)))
+	_view.sync()
+	_view.model_lod.update(720.0, true)
+	await _settle(4)
+	await _frame_segments("walk90", 180)
+	# Inactive 3D (2D map): no sync at all, toggling the switch must not work.
+	for walk_on in [false, true, true, false]:
+		_view.options.person_walk_animation = walk_on
+		var times: Array = []
+		var last := Time.get_ticks_usec()
+		for i in 120:
+			await process_frame
+			var now := Time.get_ticks_usec()
+			times.append((now - last) / 1000.0)
+			last = now
+		times.sort()
+		print("MEASURE_FRAME inactive2d walk_on=%s ms_p50=%.3f ms_p95=%.3f ms_p99=%.3f" % [
+			walk_on, _percentile(times, 0.5), _percentile(times, 0.95), _percentile(times, 0.99)])
+	print("MEASURE_FRAME done")
+
+
+func _frame_segments(label: String, count: int) -> void:
+	for walk_on in [false, true, true, false]:
+		_view.options.person_walk_animation = walk_on
+		_view.sync()
+		await _settle(3)
+		var times: Array = []
+		var draws: Array = []
+		var prims: Array = []
+		var last := Time.get_ticks_usec()
+		for i in count:
+			await RenderingServer.frame_post_draw
+			var now := Time.get_ticks_usec()
+			if i >= 10:
+				times.append((now - last) / 1000.0)
+				draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+				prims.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
+			last = now
+			_view.sync()
+			_view.model_lod.update(720.0)
+		times.sort()
+		draws.sort()
+		prims.sort()
+		var helper = _view.get("_person_walk")
+		print("MEASURE_FRAME %s walk_on=%s slots=%d draws_med=%d prims_med=%d video_kb=%d ms_p50=%.3f ms_p95=%.3f ms_p99=%.3f ms_max=%.3f" % [
+			label, walk_on, int(helper.slot_count()) if helper != null else 0,
+			int(draws[draws.size() / 2]), int(prims[prims.size() / 2]),
+			int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024,
 			_percentile(times, 0.5), _percentile(times, 0.95), _percentile(times, 0.99), times[times.size() - 1]])

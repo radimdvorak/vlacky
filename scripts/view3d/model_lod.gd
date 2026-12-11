@@ -267,10 +267,14 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 					shapes_built += 1
 				_mark_shape(person_look, lod, person_dress)
 				var variant_started := Time.get_ticks_usec()
-				# LOD 2 stays static: no walk attribute, plain shared material.
+				# The template always carries the plain vertex material; the
+				# walk material (with its per-instance uniform slots) is only
+				# put on instances actually walking, by the view's helper, so a
+				# standing crowd reserves no instance-uniform slots. The mesh
+				# gains the UV2 walk attribute while the pilot switch is on.
 				var walk_on := _walk_on() and lod < 2
 				var built: ArrayMesh = shape.variant(color, walk_on)
-				var entry := {"mesh": built, "material": _person_material(walk_on)}
+				var entry := {"mesh": built, "material": view.vertex_material()}
 				templates[key] = entry
 				variant_ms += (Time.get_ticks_usec() - variant_started) / 1000.0
 				variants_built += 1
@@ -317,14 +321,6 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		templates[key] = {"mesh": result, "material": atlas_material}
 	return templates[key]
-
-## The person's material: the shared walk shader while the pilot switch is on
-## (LOD 0/1 templates only), the plain vertex material otherwise.
-func _person_material(walk_on: bool) -> Material:
-	if walk_on and view != null and view.has_method("person_walk_material"):
-		return view.person_walk_material()
-	return view.vertex_material()
-
 
 func _walk_on() -> bool:
 	var opts = _options()
@@ -556,6 +552,7 @@ static func mesh_bytes(mesh: Mesh) -> int:
 		if arrays[Mesh.ARRAY_NORMAL] != null: total += arrays[Mesh.ARRAY_NORMAL].size() * 12
 		if arrays[Mesh.ARRAY_COLOR] != null: total += arrays[Mesh.ARRAY_COLOR].size() * 16
 		if arrays[Mesh.ARRAY_INDEX] != null: total += arrays[Mesh.ARRAY_INDEX].size() * 4
+		if arrays[Mesh.ARRAY_TEX_UV2] != null: total += arrays[Mesh.ARRAY_TEX_UV2].size() * 8
 	return total
 
 
@@ -596,6 +593,10 @@ func set_character_lod(model: Node3D, lod: int) -> void:
 		return
 	_set_mesh(part, model.get_meta("character_kind"), model.get_meta("character_color"), level,
 		model.get_meta("character_look"), int(model.get_meta("character_dress", 1 if model.get_meta("character_christmas", false) else 0)))
+	# A walk material on this instance must follow the level switch at once
+	# (re-applied below LOD 2, dropped at LOD 2), not wait for the next sync.
+	if view != null and view.has_method("on_character_lod_switched"):
+		view.on_character_lod_switched(model)
 
 
 ## A fixed LOD 0 character using the same template as the camera-driven LODs.

@@ -110,7 +110,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	check.call(JSON.stringify(Main.WorldStore.capture(world)) == saved, "Camera LOD never changes the saved passengers or railway")
 	_person_checks(view, check)
 	_look_checks(view, check)
-	_walk_checks(view, check)
+	await _walk_checks(view, world, people, tree, check)
 	_2d_checks(check)
 	# The runtime look reaches the payload model through _head and its character_look meta.
 	people[0].look = -5
@@ -2255,13 +2255,14 @@ static func _chest_exact(vertices: PackedVector3Array, colours: PackedColorArray
 	return count
 
 
-## Character Art VI-A pilot (default off): with the switch off the person
-## templates are exactly the production ones (plain material, no UV2); on, the
-## LOD 0/1 templates carry the UV2 walk attribute and the shared walk material
-## while LOD 2 stays static. The helper derives phase from ground distance
-## (never time), ramps strength with speed, ignores passengers, supported and
-## teleported figures, and forgets its state on removal/clear.
-static func _walk_checks(view, check: Callable) -> void:
+## Character Art VI-A pilot (default off, repair round 1): with the switch
+## off the person templates are exactly the production ones (plain material,
+## no UV2). On, LOD 0/1 meshes carry UV2 but templates still use the plain
+## vertex material — the walk material (and its instance-uniform slot) lands
+## on an instance only while it walks or settles, capped simultaneously and
+## over the instance lifetime. The gait phase/strength come from the pose
+## DTO (`walking`/`walk_phase`), never from distance heuristics or the clock.
+static func _walk_checks(view, world, people, tree, check: Callable) -> void:
 	var shirt := Color("cf825b")
 	check.call(not RenderOptions.gameplay().person_walk_animation
 		and not RenderOptions.diagnostic(RenderOptions.PROFILE_LEGACY_TABLET).person_walk_animation
@@ -2274,14 +2275,15 @@ static func _walk_checks(view, check: Callable) -> void:
 	check.call(off_entry.material == view.vertex_material() and off_arrays[Mesh.ARRAY_TEX_UV2] == null,
 		"With the walk switch off the person template is the plain vertex material without UV2")
 	# On state: a dedicated ModelLOD over the same view, flag restored after.
+	# The mesh gains UV2; the template material stays the plain vertex one.
 	var walk_lod := ModelLOD.new()
 	walk_lod.configure(view)
 	view.options.person_walk_animation = true
 	var on_entry: Dictionary = walk_lod.mesh("person", shirt, 0, 0)
 	var on_arrays: Array = on_entry.mesh.surface_get_arrays(0)
 	var on_uv2: PackedVector2Array = on_arrays[Mesh.ARRAY_TEX_UV2]
-	check.call(on_entry.material == view.person_walk_material() and on_uv2.size() == off_arrays[Mesh.ARRAY_VERTEX].size(),
-		"With the walk switch on the LOD 0 template has the shared walk material and one UV2 per vertex")
+	check.call(on_entry.material == view.vertex_material() and on_uv2.size() == off_arrays[Mesh.ARRAY_VERTEX].size(),
+		"With the walk switch on the LOD 0 template keeps the plain material but gains one UV2 per vertex")
 	check.call(off_arrays[Mesh.ARRAY_VERTEX].size() == on_arrays[Mesh.ARRAY_VERTEX].size()
 		and off_arrays[Mesh.ARRAY_INDEX].size() == on_arrays[Mesh.ARRAY_INDEX].size(),
 		"The walk attribute changes neither vertex nor triangle counts")
@@ -2299,11 +2301,11 @@ static func _walk_checks(view, check: Callable) -> void:
 	check.call(parts.has(1) and parts.has(2) and parts.has(3) and parts.has(4) and not parts.has(5),
 		"Look 0 bakes both legs and both arms into UV2 and no skirt part on the tunic")
 	check.call(foot_weight_ok and head_clean, "Feet carry full leg weight and the head carries no walk part")
-	# LOD 1 also animates; LOD 2 stays static without the attribute.
+	# LOD 1 mesh also carries the attribute; LOD 2 stays plain without it.
 	var lod1_entry: Dictionary = walk_lod.mesh("person", shirt, 1, 0)
-	check.call(lod1_entry.material == view.person_walk_material()
+	check.call(lod1_entry.material == view.vertex_material()
 		and lod1_entry.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] != null,
-		"LOD 1 carries the walk attribute and material")
+		"LOD 1 carries the walk attribute with the plain template material")
 	var lod2_entry: Dictionary = walk_lod.mesh("person", shirt, 2, 0)
 	check.call(lod2_entry.material == view.vertex_material()
 		and lod2_entry.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] == null,
@@ -2319,20 +2321,23 @@ static func _walk_checks(view, check: Callable) -> void:
 		if (int(round(uv.x)) == 5 or int(round(uv.x)) == 6) and p.y < 0.16 and uv.y > 0.1 and uv.y <= 0.45:
 			skirt_ok = true
 	check.call(skirt_ok, "The dress look bakes a smaller side-split skirt weight at the hem")
-	# Shape cache: the walk arrays are the only growth, and toggling the
-	# switch off rebuilds plain templates under the same keys.
+	# Shape cache: the walk arrays are the only growth, and the diagnostic
+	# byte count includes UV2 in variants as well as shapes.
 	var off_shape = _shape_of(view.model_lod, 0, 0)
 	var on_shape = _shape_of(walk_lod, 0, 0)
 	check.call(off_shape != null and on_shape != null and off_shape.walk.is_empty()
 		and on_shape.walk.size() == on_shape.vertices.size()
 		and on_shape.bytes() == off_shape.bytes() + on_shape.walk.size() * 8,
 		"The cached shape grows only by the UV2 walk array (8 bytes per vertex)")
+	check.call(ModelLOD.mesh_bytes(on_entry.mesh) == ModelLOD.mesh_bytes(off_entry.mesh) + on_uv2.size() * 8,
+		"person_cache_bytes accounting includes the UV2 walk array in variants")
 	view.options.person_walk_animation = false
 	var toggled_entry: Dictionary = walk_lod.mesh("person", shirt, 0, 0)
 	check.call(toggled_entry.material == view.vertex_material()
 		and toggled_entry.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] == null,
 		"Switching the walk pilot off rebuilds the plain template")
 	_walk_helper_checks(check)
+	await _walk_integration_checks(view, world, people, tree, check)
 
 
 static func _shape_of(lod_cache, look: int, lod: int):
@@ -2342,14 +2347,13 @@ static func _shape_of(lod_cache, look: int, lod: int):
 	return null
 
 
-static func _walk_pose(id: int, origin: Vector2, moving: bool, owner_id := 0, support := "") -> WorldState.PayloadPose:
+static func _walk_pose(id: int, walking: bool, phase: float) -> WorldState.PayloadPose:
 	var pose := WorldState.PayloadPose.new()
 	pose.id = id
 	pose.kind = "person"
-	pose.transform = Transform2D(0.0, origin)
-	pose.moving = moving
-	pose.owner_id = owner_id
-	pose.support_kind = support
+	pose.transform = Transform2D(0.0, Vector2.ZERO)
+	pose.walking = walking
+	pose.walk_phase = phase
 	return pose
 
 
@@ -2361,94 +2365,338 @@ static func _walk_model(lod: int) -> Node3D:
 	return model
 
 
+## The live payload mesh part, or null while the sim briefly has no pose for
+## the figure (payload pending a rebuild between syncs).
+static func _payload_part(view, pid: int) -> MeshInstance3D:
+	var node: Node3D = view.payloads.get(pid)
+	if node == null or node.get_child_count() == 0:
+		return null
+	return node.get_child(0) as MeshInstance3D
+
+
 static func _walk_helper_checks(check: Callable) -> void:
 	var helper = PersonWalk.new()
+	var walk_mat := ShaderMaterial.new()
+	var plain_mat := StandardMaterial3D.new()
 	var model := _walk_model(0)
-	var model2 := _walk_model(0)
-	# Phase follows ground distance, not wall time: the same 0.2 m in 100 ms
-	# and in 1000 ms advances the phase by the same step.
-	helper.update(_walk_pose(1, Vector2.ZERO, true), model, 0)
-	helper.update(_walk_pose(1, Vector2(10, 0), true), model, 100)
-	var phase_fast: float = helper.phase_of(1)
-	helper.update(_walk_pose(2, Vector2.ZERO, true), model2, 0)
-	helper.update(_walk_pose(2, Vector2(10, 0), true), model2, 1000)
-	check.call(absf(phase_fast - PI * 0.2 / PersonWalk.STEP_LENGTH) < 0.001
-		and absf(helper.phase_of(2) - phase_fast) < 0.001,
-		"The walk phase advances with travelled distance, not with time")
-	# A standing figure never gains strength and stops writing parameters.
-	var writes0: int = helper.param_writes
-	helper.update(_walk_pose(3, Vector2.ZERO, false), model, 0)
-	helper.update(_walk_pose(3, Vector2.ZERO, false), model, 5000)
-	var writes1: int = helper.param_writes
-	helper.update(_walk_pose(3, Vector2.ZERO, false), model, 9000)
-	check.call(helper.strength_of(3) == 0.0 and helper.phase_of(3) == 0.0
-		and helper.param_writes == writes1 and writes1 - writes0 <= 2,
-		"A standing figure has strength zero and writes no instance parameters once settled")
-	# Passengers and supported figures do not walk.
-	helper.update(_walk_pose(4, Vector2.ZERO, true, 99), model, 0)
-	helper.update(_walk_pose(4, Vector2(10, 0), true, 99), model, 100)
-	helper.update(_walk_pose(5, Vector2.ZERO, true, 0, "deck"), model, 0)
-	helper.update(_walk_pose(5, Vector2(10, 0), true, 0, "deck"), model, 100)
-	check.call(helper.phase_of(4) == 0.0 and helper.strength_of(4) == 0.0
-		and helper.phase_of(5) == 0.0 and helper.strength_of(5) == 0.0,
-		"A passenger in a vehicle and a figure on a support do not walk")
-	# A teleport-sized jump re-anchors without advancing the phase.
-	helper.update(_walk_pose(6, Vector2.ZERO, true), model, 0)
-	helper.update(_walk_pose(6, Vector2(10, 0), true), model, 100)
-	var phase_before_jump: float = helper.phase_of(6)
-	helper.update(_walk_pose(6, Vector2(5010, 0), true), model, 200)
-	check.call(absf(helper.phase_of(6) - phase_before_jump) < 0.0001,
-		"A teleported figure does not jump the gait phase")
-	# Stopping settles the strength back to neutral with the phase frozen.
-	var msec := 0
-	var walker := model
+	var part: MeshInstance3D = model.get_child(0)
+	# The swing follows the DTO phase: extremes at phase 0/1, legs passing
+	# (swing 0) at 0.5/1.5 where the body bob peaks.
+	check.call(absf(PersonWalk.swing_for(0.0, 0.8) - 0.8) < 0.0001
+		and absf(PersonWalk.swing_for(0.5, 0.8)) < 0.0001
+		and absf(PersonWalk.swing_for(1.0, 0.8) + 0.8) < 0.0001
+		and absf(PersonWalk.swing_for(1.5, 0.8)) < 0.0001,
+		"The swing is extreme at phase 0/1 and zero while the legs pass at 0.5/1.5")
+	# Standing with no state: nothing is created, applied or written.
+	helper.update(_walk_pose(1, false, 0.3), model, 0.05, true, walk_mat, plain_mat)
+	check.call(helper.state_count() == 0 and helper.slot_count() == 0 and helper.param_writes == 0
+		and part.material_override == null,
+		"A standing figure creates no helper state, slot or parameter write")
+	# Walking: material lands, swing follows DTO phase and ramped strength.
+	helper.update(_walk_pose(1, true, 0.0), model, 0.05, true, walk_mat, plain_mat)
+	helper.update(_walk_pose(1, true, 0.25), model, 0.05, true, walk_mat, plain_mat)
+	helper.update(_walk_pose(1, true, 0.25), model, 0.2, true, walk_mat, plain_mat)
+	var strength1: float = helper.strength_of(1)
+	check.call(part.material_override == walk_mat and helper.slot_count() == 1
+		and absf(float(part.get_instance_shader_parameter("walk_swing")) - PersonWalk.swing_for(0.25, strength1)) < 0.001,
+		"Walking applies the walk material and sends the DTO-phase swing")
+	# At the passing phases (0.5/1.5) the swing is zero however much wall
+	# time passes with the DTO phase held there; strength still saturates.
+	for i in 8:
+		helper.update(_walk_pose(1, true, 0.5), model, 0.05, true, walk_mat, plain_mat)
+	var swing_late = part.get_instance_shader_parameter("walk_swing")
+	helper.update(_walk_pose(1, true, 1.5), model, 0.05, true, walk_mat, plain_mat)
+	var swing_other = part.get_instance_shader_parameter("walk_swing")
+	check.call(absf(float(swing_late)) < 0.001 and absf(float(swing_other)) < 0.001
+		and helper.strength_of(1) > 0.95,
+		"At the passing phases the swing stays zero however much time passes")
+	# Stopping: exact zero is forced, the plain material returns, the state
+	# is erased, but the lifetime slot stays counted until forget().
+	var pose_now := _walk_pose(1, true, 0.1)
+	helper.update(pose_now, model, 0.05, true, walk_mat, plain_mat)
+	var writes_before_stop: int = helper.param_writes
 	for i in 12:
-		helper.update(_walk_pose(7, Vector2(i * 8, 0), true), walker, msec)
-		msec += 50
-	var busy_strength: float = helper.strength_of(7)
-	var phase_at_stop: float = helper.phase_of(7)
-	for i in 12:
-		helper.update(_walk_pose(7, Vector2(88, 0), false), walker, msec)
-		msec += 50
-	check.call(busy_strength > 0.6 and helper.strength_of(7) < 0.01
-		and absf(helper.phase_of(7) - phase_at_stop) < 0.0001,
-		"After stopping the limbs settle to neutral and the phase stays")
-	# LOD 2 tracks the phase but writes nothing; LOD 0 writes again.
-	var far_model := _walk_model(2)
-	helper.update(_walk_pose(8, Vector2.ZERO, true), far_model, 0)
-	helper.update(_walk_pose(8, Vector2(10, 0), true), far_model, 100)
-	var far_writes: int = helper.param_writes
-	helper.update(_walk_pose(8, Vector2(20, 0), true), far_model, 200)
-	check.call(helper.phase_of(8) > 1.0 and helper.param_writes == far_writes,
-		"At LOD 2 the phase tracks distance but no parameters are written")
-	far_model.set_meta("lod_level", 0)
-	helper.update(_walk_pose(8, Vector2(28, 0), true), far_model, 300)
-	check.call(helper.param_writes > far_writes, "Back at LOD 0 the walk parameters are written again")
-	# The phase continues across an LOD switch (same state, no reset).
-	var phase_before_lod: float = helper.phase_of(8)
-	far_model.set_meta("lod_level", 1)
-	helper.update(_walk_pose(8, Vector2(36, 0), true), far_model, 400)
-	check.call(helper.phase_of(8) > phase_before_lod
-		and absf(helper.phase_of(8) - fmod(phase_before_lod + PI * 0.16 / PersonWalk.STEP_LENGTH, TAU)) < 0.001,
-		"The gait phase is shared across LOD levels")
-	# Hidden (first-person) figures track phase without writes.
-	var hidden_writes: int = helper.param_writes
-	helper.update(_walk_pose(9, Vector2.ZERO, true), model, 0, true)
-	helper.update(_walk_pose(9, Vector2(10, 0), true), model, 100, true)
-	check.call(helper.phase_of(9) > 0.0 and helper.param_writes == hidden_writes,
-		"A hidden first-person figure tracks phase without parameter writes")
-	# Removal and reset cleanup.
-	check.call(helper.has_state(1) and helper.has_state(9), "Walk state exists for tracked figures")
+		helper.update(_walk_pose(1, false, 0.1), model, 0.05, true, walk_mat, plain_mat)
+	check.call(part.material_override == plain_mat
+		and float(part.get_instance_shader_parameter("walk_swing")) == 0.0
+		and helper.param_writes > writes_before_stop
+		and not helper.has_state(1) and helper.slot_count() == 1,
+		"Stopping forces exact zero, restores the plain material and erases state but keeps the lifetime slot")
 	helper.forget(1)
+	check.call(helper.slot_count() == 0, "Forgetting a figure releases its lifetime slot")
+	# LOD 2 and hidden-over-cap verdicts never apply the material.
+	var far_model := _walk_model(2)
+	helper.update(_walk_pose(2, true, 0.0), far_model, 0.1, true, walk_mat, plain_mat)
+	var far_part: MeshInstance3D = far_model.get_child(0)
+	check.call(far_part.material_override == null and helper.has_state(2),
+		"At LOD 2 the figure walks without the walk material")
+	far_model.set_meta("lod_level", 0)
+	helper.update(_walk_pose(2, true, 0.0), far_model, 0.0, true, walk_mat, plain_mat)
+	check.call(far_part.material_override == walk_mat,
+		"Back below LOD 2 the walk material lands at once with the DTO swing")
+	var hidden_model := _walk_model(0)
+	helper.update(_walk_pose(3, true, 0.0), hidden_model, 0.1, false, walk_mat, plain_mat)
+	var hidden_part: MeshInstance3D = hidden_model.get_child(0)
+	check.call(hidden_part.material_override == null and helper.strength_of(3) > 0.0,
+		"Over-cap or hidden figures ramp strength but take no walk material")
+	# Lifetime budget: distinct instances stop at MAX_DISTINCT.
+	var budget_models: Array = []
+	for i in PersonWalk.MAX_DISTINCT + 3:
+		var m := _walk_model(0)
+		budget_models.append(m)
+		helper.update(_walk_pose(100 + i, true, 0.0), m, 0.1, true, walk_mat, plain_mat)
+	var denied_part: MeshInstance3D = budget_models[budget_models.size() - 1].get_child(0)
+	check.call(helper.slot_count() == PersonWalk.MAX_DISTINCT and denied_part.material_override == null,
+		"Distinct walk instances stop at the lifetime slot budget without errors")
+	helper.forget(100)
+	var refill_model := _walk_model(0)
+	helper.update(_walk_pose(100 + PersonWalk.MAX_DISTINCT + 3, true, 0.0),
+		refill_model, 0.1, true, walk_mat, plain_mat)
+	check.call(helper.slot_count() == PersonWalk.MAX_DISTINCT,
+		"A freed slot admits a new distinct walker")
+	# Cleanup of every node this helper test created.
 	helper.clear()
-	check.call(not helper.has_state(1) and helper.state_count() == 0,
-		"Forgetting and clearing removes all walk state")
-	check.call(PersonWalk.lod_factor(0) == 1.0 and PersonWalk.lod_factor(1) == 0.65
-		and PersonWalk.lod_factor(2) == 0.0,
-		"The LOD walk factors are full, reduced and static")
+	check.call(helper.state_count() == 0 and helper.slot_count() == 0,
+		"Clearing removes all walk state and slots")
 	model.free()
-	model2.free()
 	far_model.free()
+	hidden_model.free()
+	refill_model.free()
+	for m in budget_models:
+		m.free()
+
+
+## Live-WorldView scenario: toggle-on recreation, walk/stop material
+## lifecycle, LOD drop and re-apply at assignment, hop and place-settle
+## exclusion, the simultaneous cap with nearest-wins, removal slot release,
+## the fixed-LOD still path, and the generation reset. Restores the view to
+## the default off state for the checks that follow in `run()`.
+static func _walk_integration_checks(view, world, people, tree, check: Callable) -> void:
+	var person: Main.Cargo = people[0]
+	var pid: int = person.get_instance_id()
+	# Runtime toggle ON recreates the live person model (like a style change).
+	var before_node: Node3D = view.payloads.get(pid)
+	view.options.person_walk_animation = true
+	view.sync()
+	view.sync()
+	var after_node: Node3D = view.payloads.get(pid)
+	check.call(after_node != null and after_node != before_node,
+		"Toggling the walk switch on at runtime recreates the person model")
+	# Camera close so the figure sits in LOD 0/1 for the whole scenario.
+	var model: Node3D = view.payloads[pid]
+	view.camera.global_position = model.global_position + Vector3(0.0, 0.6, 2.4)
+	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	# Walk: the walk material lands on the instance while walking.
+	var target0: Vector2 = person.position + Vector2(260, 0)
+	person.walk_to(target0, person.position.distance_to(target0) / 70.0)
+	var walked := false
+	var deadline := Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var inst: MeshInstance3D = _payload_part(view, pid)
+		if inst != null and inst.material_override == view.person_walk_material():
+			walked = true
+			break
+	check.call(walked, "A walking figure carries the walk material in the live view")
+	# LOD drop mid-walk: assignment-time hook drops and re-applies materials.
+	model = view.payloads[pid]
+	view.camera.global_position = model.global_position + Vector3(0.0, 1.0, 40.0)
+	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	var lod_part: MeshInstance3D = model.get_child(0)
+	check.call(int(model.get_meta("lod_level", 0)) == 2 and lod_part.material_override == view.vertex_material(),
+		"At LOD 2 mid-walk the plain material is restored at assignment")
+	view.camera.global_position = model.global_position + Vector3(0.0, 0.5, 2.2)
+	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	check.call(int(model.get_meta("lod_level", 0)) < 2 and lod_part.material_override == view.person_walk_material(),
+		"Back below LOD 2 the walk material is re-applied at assignment with the current DTO swing")
+	# LOD 0 -> 1 -> 0 round trip: the template swap must not strand the
+	# helper's material flag on the plain material.
+	view.camera.global_position = model.global_position + Vector3(0.0, 0.8, 10.0)
+	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	var lod1_ok: bool = int(model.get_meta("lod_level", 0)) == 1 and lod_part.material_override == view.person_walk_material()
+	view.camera.global_position = model.global_position + Vector3(0.0, 0.5, 2.2)
+	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	check.call(lod1_ok and int(model.get_meta("lod_level", 0)) == 0
+		and lod_part.material_override == view.person_walk_material(),
+		"A LOD 0-1-0 round trip keeps the walk material across template swaps")
+	# A tap hop in the middle of the walk pauses the gait (decay), then resumes.
+	person.hop()
+	var hopped_plain := false
+	deadline = Time.get_ticks_msec() + 6000
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var inst2: MeshInstance3D = _payload_part(view, pid)
+		if inst2 != null and inst2.material_override == view.vertex_material() and person.is_moving():
+			hopped_plain = true
+			break
+	check.call(hopped_plain, "During a tap hop mid-walk the limbs settle to the plain material while the walk continues")
+	var resumed := false
+	deadline = Time.get_ticks_msec() + 6000
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var inst3: MeshInstance3D = _payload_part(view, pid)
+		if inst3 != null and inst3.material_override == view.person_walk_material():
+			resumed = true
+			break
+	check.call(resumed, "After the hop the walk animation resumes")
+	# place() settle (dosednutí) is not walking: limbs settle and stay plain.
+	person.place(world._cargo_layer, person.position, true)
+	var placed_plain := false
+	deadline = Time.get_ticks_msec() + 4000
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var inst4: MeshInstance3D = _payload_part(view, pid)
+		if inst4 != null and inst4.material_override == view.vertex_material():
+			placed_plain = true
+			break
+	check.call(placed_plain, "After place() the figure does not walk-animate")
+	# Natural stop: exact zero swing, plain material, state erased. The sim
+	# is paused so its wander AI cannot start a new walk during the settle.
+	world.set_simulation_paused(true)
+	var target1: Vector2 = person.position + Vector2(120, 0)
+	person.walk_to(target1, person.position.distance_to(target1) / 70.0)
+	deadline = Time.get_ticks_msec() + 8000
+	while person.is_moving() and Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+	var settled := false
+	deadline = Time.get_ticks_msec() + 4000
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var inst5: MeshInstance3D = _payload_part(view, pid)
+		if inst5 != null and inst5.material_override == view.vertex_material():
+			settled = true
+			break
+	var helper = view._walk_helper()
+	var settled_part: MeshInstance3D = view.payloads[pid].get_child(0)
+	check.call(settled and float(settled_part.get_instance_shader_parameter("walk_swing")) == 0.0
+		and not helper.has_state(pid),
+		"After stopping the swing is exactly zero, the plain material is back and the state is erased")
+	world.set_simulation_paused(false)
+	# Simultaneous cap: 40 extra walkers, nearest win, farthest stay plain.
+	var extras: Array = []
+	var centre: Vector2 = person.position
+	view.camera.global_position = model.global_position + Vector3(0.0, 3.0, 4.0)
+	view.camera.look_at(model.global_position, Vector3.UP)
+	for i in 40:
+		var extra := Main.Cargo.new()
+		extra.character_kind = "person"
+		extra.person_color = shirt_color(i)
+		extra.look = i % 18
+		world._cargo_layer.add_child(extra)
+		world._cargo.append(extra)
+		var at := centre + Vector2(-180 + (i % 10) * 36, -60 + (i / 10) * 28)
+		extra.place(world._cargo_layer, at, false)
+		extra.walk_to(at + Vector2(400, 0), 400.0 / 70.0)
+		extras.append(extra)
+	for i in 6:
+		await tree.process_frame
+		view.sync()
+	view.model_lod.update(720.0, true)
+	view.sync()
+	var animated_count := 0
+	var nearest_extra: Main.Cargo = null
+	var nearest_d := INF
+	var farthest_extra: Main.Cargo = null
+	var farthest_d := -1.0
+	for extra in extras:
+		var enode: Node3D = view.payloads.get(extra.get_instance_id())
+		if enode == null:
+			continue
+		var d := enode.global_position.distance_squared_to(view.camera.global_position)
+		if d < nearest_d:
+			nearest_d = d
+			nearest_extra = extra
+		if d > farthest_d:
+			farthest_d = d
+			farthest_extra = extra
+		if (enode.get_child(0) as MeshInstance3D).material_override == view.person_walk_material():
+			animated_count += 1
+	var nearest_part: MeshInstance3D = view.payloads[nearest_extra.get_instance_id()].get_child(0)
+	var farthest_part: MeshInstance3D = view.payloads[farthest_extra.get_instance_id()].get_child(0)
+	check.call(animated_count <= PersonWalk.MAX_ANIMATED
+		and nearest_part.material_override == view.person_walk_material()
+		and farthest_part.material_override == view.vertex_material(),
+		"The simultaneous animation cap animates only the nearest walkers")
+	# Removing an animated figure releases its payload and lifetime slot.
+	var slots_before: int = helper.slot_count()
+	var removed_id: int = nearest_extra.get_instance_id()
+	world._cargo.erase(nearest_extra)
+	nearest_extra.queue_free()
+	extras.erase(nearest_extra)
+	for i in 4:
+		await tree.process_frame
+		view.sync()
+	check.call(not view.payloads.has(removed_id) and helper.slot_count() == slots_before - 1,
+		"Removing a figure erases its payload and releases its slot")
+	for extra in extras:
+		world._cargo.erase(extra)
+		extra.queue_free()
+	extras.clear()
+	for i in 4:
+		await tree.process_frame
+		view.sync()
+	# Fixed-LOD still path (model_lod off) still animates walkers.
+	view.model_lod_enabled = false
+	view.sync()
+	var target2: Vector2 = person.position + Vector2(150, 0)
+	person.walk_to(target2, person.position.distance_to(target2) / 70.0)
+	var still_walked := false
+	deadline = Time.get_ticks_msec() + 8000
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var inst6: MeshInstance3D = _payload_part(view, pid)
+		if inst6 != null and inst6.material_override == view.person_walk_material():
+			still_walked = true
+			break
+	check.call(still_walked, "With model LOD off the still template still takes the walk material while walking")
+	view.model_lod_enabled = true
+	view.options.person_walk_animation = false
+	view.sync()
+	view.sync()
+	var restored_part: MeshInstance3D = view.payloads[pid].get_child(0)
+	helper = view.get("_person_walk")
+	check.call(restored_part.material_override == view.vertex_material()
+		and (helper == null or helper.slot_count() == 0),
+		"Toggling off at runtime recreates plain models and clears all walk slots")
+	# Generation reset clears helper state through the world rebuild.
+	view.options.person_walk_animation = true
+	view.sync()
+	var target3: Vector2 = person.position + Vector2(150, 0)
+	person.walk_to(target3, person.position.distance_to(target3) / 70.0)
+	deadline = Time.get_ticks_msec() + 6000
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var inst7: MeshInstance3D = _payload_part(view, pid)
+		if inst7 != null and inst7.material_override == view.person_walk_material():
+			break
+	world.world_state.generation += 1
+	await view.rebuild(world.world_state)
+	view.sync()
+	helper = view.get("_person_walk")
+	check.call(helper == null or helper.slot_count() == 0,
+		"A world generation reset clears the walk helper")
+	view.options.person_walk_animation = false
+	view.sync()
+	view.sync()
+
+
+static func shirt_color(i: int) -> Color:
+	return [Color("cf825b"), Color("648fc0"), Color("7a5c8f"), Color("d8a441"), Color("3f6f8a")][i % 5]
+
+
 
 
 ## The 2D portrait must survive every catalogue look, draw something for each, keep look 0
