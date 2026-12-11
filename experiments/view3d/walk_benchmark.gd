@@ -528,7 +528,7 @@ func _closeup_segment() -> void:
 			capture_armed = false
 			var img := get_viewport().get_texture().get_image()
 			if img != null and img.save_png("user://walk-closeup.png") == OK:
-				print("WALKPROBE_CLOSEUP_SAVED")
+				print("WALKPROBE_CLOSEUP_SAVED " + JSON.stringify({"pid": OS.get_process_id()}))
 			print("WALKPROBE_CLOSEUP")
 			_save_pc_closeup()
 		var now := Time.get_ticks_usec()

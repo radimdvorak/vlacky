@@ -989,6 +989,21 @@ func _measure_rigid_shadow() -> void:
 		_reset_rigid_people(people, 32)
 		_view.sync()
 		await _settle(3)
+		# Verify the rebuilt legs really carry the shadow mode this segment
+		# asks for (body enum copied when on, OFF when off) before sampling.
+		var legs_ok := 0
+		var legs_total := 0
+		for model in _view.payloads.values():
+			if model.get_child_count() == 0 or not (model.get_child(0) is MeshInstance3D):
+				continue
+			var body_cs: int = (model.get_child(0) as MeshInstance3D).cast_shadow
+			for child in model.get_children():
+				if child.has_meta("rigid_leg"):
+					legs_total += 1
+					var expected_cs: int = body_cs if shadow_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					if (child.get_child(0) as MeshInstance3D).cast_shadow == expected_cs:
+						legs_ok += 1
+		var legs_verified: bool = legs_total == 64 and legs_ok == legs_total
 		var times: Array = []
 		var sync_times: Array = []
 		var draws: Array = []
@@ -1011,8 +1026,8 @@ func _measure_rigid_shadow() -> void:
 		draws.sort()
 		prims.sort()
 		sync_times.sort()
-		print("MEASURE_RIGID_SHADOW leg_shadow=%s slots=%d draws_med=%d prims_med=%d video_kb=%d ms_p50=%.3f ms_p95=%.3f ms_p99=%.3f sync_p50=%.3f sync_p95=%.3f" % [
-			shadow_on, int(helper.slot_count()),
+		print("MEASURE_RIGID_SHADOW leg_shadow=%s legs_verified=%s legs=%d/%d slots=%d draws_med=%d prims_med=%d video_kb=%d ms_p50=%.3f ms_p95=%.3f ms_p99=%.3f sync_p50=%.3f sync_p95=%.3f" % [
+			shadow_on, legs_verified, legs_ok, legs_total, int(helper.slot_count()),
 			int(draws[draws.size() / 2]), int(prims[prims.size() / 2]),
 			int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024,
 			_percentile(times, 0.5), _percentile(times, 0.95), _percentile(times, 0.99),

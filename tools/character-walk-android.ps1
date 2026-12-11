@@ -103,6 +103,15 @@ try {
     # (release APKs are not debuggable, so run-as refuses) fails only
     # the screenshot, never the results — a delayed outside screenshot
     # would not prove the deformed shot at all.
+    # Only pull the close-up this run actually saved: the probe prints
+    # WALKPROBE_CLOSEUP_SAVED with its PID, and a stale PNG from an older
+    # run in user:// must never stand in for this run's verified stride.
+    $appPid = (& $tools.Adb -s $Device shell pidof $package | Select-Object -First 1)
+    if ($appPid) { $appPid = $appPid.Trim() }
+    $closeupSaved = @($log | Where-Object { $_ -match 'WALKPROBE_CLOSEUP_SAVED' -and $_ -match ('"pid":\s*' + [regex]::Escape([string]$appPid) + '\b') })
+    if (-not $appPid -or $closeupSaved.Count -eq 0) {
+        throw "Close-up nebyl v tomto běhu uložen (žádný WALKPROBE_CLOSEUP_SAVED od PID $appPid v logu; výsledky měření jsou uložené v results.json). Logy: $directory"
+    }
     $closeupPath = Join-Path $directory 'closeup.png'
     $pull = Start-Process -FilePath $tools.Adb -ArgumentList @('-s', $Device, 'exec-out', 'run-as', $package, 'cat', 'files/walk-closeup.png') -RedirectStandardOutput $closeupPath -NoNewWindow -Wait -PassThru
     if ($pull.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $closeupPath) -or (Get-Item -LiteralPath $closeupPath).Length -eq 0) {

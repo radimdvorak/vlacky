@@ -346,6 +346,7 @@ class RigidTechnique extends Technique:
 		if instance == null:
 			return false
 		var was_holder: bool = st.has_walk_material
+		var swapped_source: Mesh = null
 		if st.rigid_applied:
 			# Completeness is judged against the parts this state itself
 			# holds, never through the derived cache: an evicted cache
@@ -362,17 +363,22 @@ class RigidTechnique extends Technique:
 				st.has_walk_material = false
 				st.applied_mode = ""
 				st.technique = null
+				swapped_source = st.rigid_source_mesh
 				st.rigid_source_mesh = null
-				# No rigid_parts.clear() here or in release: the dict is
-				# shared with every other live holder of this source, and
-				# clearing it would strand them all. Fresh attach below
-				# simply overwrites this state's reference.
+				# Detach by reference replacement: the shared parts dict
+				# belongs to the cache and every other holder of the old
+				# source; clearing it would strand them all. The pending
+				# release for the swapped-away source completes below
+				# (fresh attach succeeded or not).
+				st.rigid_parts = {}
 		if not st.rigid_applied:
 			var source := instance.mesh
 			if source == null:
+				helper._rigid_maybe_release_pending(swapped_source)
 				return false
 			var parts: Dictionary = helper.rigid_parts_for(source)
 			if parts.is_empty():
+				helper._rigid_maybe_release_pending(swapped_source)
 				return false
 			st.rigid_parts = parts
 			for side in [1, -1]:
@@ -385,7 +391,7 @@ class RigidTechnique extends Technique:
 				var leg := MeshInstance3D.new()
 				leg.mesh = parts["leg_pos"] if side > 0 else parts["leg_neg"]
 				leg.material_override = plain_mat
-				leg.cast_shadow = instance.cast_shadow and helper.rigid_leg_shadow
+				leg.cast_shadow = instance.cast_shadow if helper.rigid_leg_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				leg.layers = instance.layers
 				leg.position = -pivot_pos
 				pivot.add_child(leg)
@@ -405,6 +411,7 @@ class RigidTechnique extends Technique:
 				st.has_walk_material = true
 				st.held_time = 0.0
 				helper.new_holders += 1
+			helper._rigid_maybe_release_pending(swapped_source)
 		return true
 
 	func apply(st, model: Node3D, swing: float) -> void:
@@ -427,6 +434,7 @@ class RigidTechnique extends Technique:
 		helper.rigid_writes += 1
 
 	func release(st, model: Node3D, plain_mat: Material) -> void:
+		var detached_source: Mesh = st.rigid_source_mesh
 		for pivot in st.rigid_pivots:
 			if is_instance_valid(pivot) and pivot.get_parent() == model:
 				model.remove_child(pivot)
@@ -446,6 +454,9 @@ class RigidTechnique extends Technique:
 				instance.material_override = plain_mat
 		st.rigid_applied = false
 		st.rigid_source_mesh = null
+		# Detach from the shared parts dict by reference replacement (the
+		# dict itself belongs to the cache and every other holder).
+		st.rigid_parts = {}
 		st.applied_mode = ""
 		st.technique = null
 		st.has_walk_material = false
@@ -453,6 +464,7 @@ class RigidTechnique extends Technique:
 		st.decaying = false
 		helper.rigid_releases += 1
 		helper.slot_releases += 1
+		helper._rigid_maybe_release_pending(detached_source)
 
 	func is_rendered(st, model: Node3D) -> bool:
 		# Rendered only while the body submesh this state holds and both
@@ -500,6 +512,10 @@ var rigid_writes := 0
 ## draw calls) — the appearance call stays with the user.
 var rigid_leg_shadow := true
 var _rigid_cache := {}
+## Sources whose variant lifetime ended while a live figure still drew
+## from them (`release_rigid_source` refused): released automatically when
+## the last holder detaches (release, destroy, forget, or LOD source swap).
+var _rigid_pending_release := {}
 ## Technique instances: one rigid driver, one shader driver per walk
 ## material (matte/PowerVR variants are distinct materials).
 var _rigid_technique = null
@@ -614,6 +630,7 @@ func forget(id: int) -> void:
 func clear() -> void:
 	_states.clear()
 	_rigid_cache.clear()
+	_rigid_pending_release.clear()
 
 
 ## One sync step for one person pose. `walking` and the phase come straight
@@ -781,12 +798,34 @@ func _rigid_source_in_use(source: Mesh) -> bool:
 
 ## Drop one derived entry when its variant lifetime ended (LRU variant
 ## eviction, template drop, last figure forgotten). Pinned while a live
-## figure draws from it; returns whether the entry was dropped.
+## figure draws from it — then the request is remembered in the pending
+## set and completed automatically when the last holder detaches
+## (release, destroy, forget or LOD source swap; see
+## `_rigid_maybe_release_pending`). Returns whether the entry was dropped now.
 func release_rigid_source(source: Mesh) -> bool:
-	if source == null or not _rigid_cache.has(source) or _rigid_source_in_use(source):
+	if source == null or not _rigid_cache.has(source):
+		if source != null:
+			_rigid_pending_release.erase(source)
 		return false
+	if _rigid_source_in_use(source):
+		_rigid_pending_release[source] = true
+		return false
+	_rigid_pending_release.erase(source)
 	_rigid_cache.erase(source)
 	return true
+
+
+## Complete a deferred release if nobody draws from the source any more.
+## Called from every detach path (release/destroy via the technique,
+## forget, LOD source swap in attach); a no-op for sources nobody asked
+## to release, so it adds no per-frame work.
+func _rigid_maybe_release_pending(source: Mesh) -> void:
+	if source == null or not _rigid_pending_release.has(source):
+		return
+	if _rigid_source_in_use(source):
+		return
+	_rigid_pending_release.erase(source)
+	_rigid_cache.erase(source)
 
 
 ## Source meshes the derived cache currently retains (diagnostics: the

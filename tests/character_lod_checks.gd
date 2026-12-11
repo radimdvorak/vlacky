@@ -2695,6 +2695,11 @@ static func _rigid_helper_checks(check: Callable) -> void:
 	var builds0: int = helper.rigid_mesh_builds
 	var leg_pos2: Mesh = (pivots2[0].get_child(0) as MeshInstance3D).mesh if pivots2.size() == 2 else null
 	var body2: Mesh = part2.mesh
+	# Both leg meshes (and the body) captured BEFORE the pose changes below,
+	# so the identity check after the swing compares against pre-pose objects.
+	var leg_pos_before: Mesh = leg_pos.mesh if leg_pos != null else null
+	var leg_neg_before: Mesh = leg_neg.mesh if leg_neg != null else null
+	var body_before: Mesh = part.mesh
 	for i in 6:
 		helper.update(_walk_pose(21, true, 0.25), model, 0.05, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
 		helper.update(_walk_pose(22, true, 0.25), model2, 0.05, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
@@ -2707,8 +2712,9 @@ static func _rigid_helper_checks(check: Callable) -> void:
 	var pivots_now := _rigid_pivots_of(model)
 	var swing_quarter: float = PersonWalk.LEG_AMPLITUDE * cos(PI * 0.25)
 	check.call(pivots_now.size() == 2 and pivots_now[0] == pivots[0] and pivots_now[1] == pivots[1]
-		and (pivots_now[0].get_child(0) as MeshInstance3D).mesh == leg_pos.mesh
-		and (pivots_now[1].get_child(0) as MeshInstance3D).mesh == leg_neg.mesh
+		and (pivots_now[0].get_child(0) as MeshInstance3D).mesh == leg_pos_before
+		and (pivots_now[1].get_child(0) as MeshInstance3D).mesh == leg_neg_before
+		and part.mesh == body_before
 		and absf(pivots_now[0].rotation.z - swing_quarter) < 0.001
 		and absf(pivots_now[1].rotation.z + swing_quarter) < 0.001,
 		"Both leg identities survive a pose change; only the pivot rotations move")
@@ -2789,8 +2795,8 @@ static func _rigid_helper_checks(check: Callable) -> void:
 		"After the flood the holder still settles back to its single original mesh")
 	for i in 12:
 		helper.update(_walk_pose(23, false, 0.0), far_model, 0.05, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
-	check.call(helper.release_rigid_source(src) and not helper.rigid_cached_sources().has(src),
-		"Once unused, the derived entry follows the variant lifetime and is released")
+	check.call(not helper.rigid_cached_sources().has(src),
+		"After the last of two holders detaches, the deferred release completes on its own (no manual call)")
 	# Mode switch on a live holder: shader first, then rigid replaces it.
 	var switch_model := _walk_model(0)
 	var switch_part: MeshInstance3D = switch_model.get_child(0)
@@ -3891,6 +3897,12 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 	# level (different body mesh at LOD 1, the original object back at 0).
 	model1 = view.payloads.get(w1.get_instance_id())
 	var lod0_body: Mesh = (model1.get_child(0) as MeshInstance3D).mesh if model1 != null else null
+	# Deferred release across the LOD swap: request the lod0 source's
+	# release while two walkers draw from it (refused + pending), swap w1
+	# to LOD 1 (its detach must not complete it — w2 still holds lod0).
+	var w1_state0 = helper.get("_states").get(w1.get_instance_id()) if helper != null else null
+	var lod0_src: Mesh = w1_state0.rigid_source_mesh if w1_state0 != null else null
+	var pending_refused: bool = lod0_src != null and helper != null and not helper.release_rigid_source(lod0_src)
 	view.model_lod.set_character_lod(model1, 1)
 	deadline = Time.get_ticks_msec() + 6000
 	var lod1_parts := false
@@ -3905,6 +3917,8 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 			lod1_parts = true
 			break
 	check.call(lod1_parts, "At LOD 1 the walker keeps rigid parts split from the LOD 1 template")
+	check.call(pending_refused and helper != null and lod0_src != null and helper.rigid_cached_sources().has(lod0_src),
+		"The deferred lod0 release stays pending while the second walker still draws from it")
 	view.model_lod.set_character_lod(model1, 0)
 	deadline = Time.get_ticks_msec() + 6000
 	var lod0_again := false
@@ -3918,23 +3932,89 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 			lod0_again = true
 			break
 	check.call(lod0_again, "Back at LOD 0 the original body submesh object returns")
-	# Tap hop on an active rigid holder: the hop lift rides on top of the
-	# walk and the parts stay attached throughout.
+	# Tap hop on an active rigid holder. cargo.is_walking_route() is
+	# false during a hop, so the walk strength decays and the pivots are
+	# released mid-hop and re-attached after landing. The model's lift
+	# above the surface is ground_lift + pose.hop - walk_corr, with
+	# walk_corr = (ground_lift + pose.walk_bob) * rendered strength, so
+	# at the hop peak (strength decayed) the lift must match that
+	# expected contribution with the ground lift measured independently
+	# on the same figure once standing still.
+	var hop_base_max := 0.0
+	var hop_holder_seen := false
+	deadline = Time.get_ticks_msec() + 1500
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var bpose = view.get("_live_payload_poses").get(w2.get_instance_id())
+		var bmodel: Node3D = view.payloads.get(w2.get_instance_id())
+		if bpose != null and bmodel != null:
+			hop_base_max = maxf(hop_base_max, bpose.hop - bpose.walk_bob)
+			if _rigid_pivots_of(bmodel).size() == 2 \
+					and helper != null and helper.strength_of(w2.get_instance_id()) > 0.9:
+				hop_holder_seen = true
 	var hop_started: bool = w2.hop()
 	deadline = Time.get_ticks_msec() + 4000
-	var hop_lift_ok := false
+	var hop_pivots_back := false
+	var hop_peak_pure := 0.0
+	var hop_peak_lift := 0.0
+	var hop_peak_hop := 0.0
+	var hop_peak_bob := 0.0
+	var hop_peak_rendered := 1.0
 	while Time.get_ticks_msec() < deadline:
 		await tree.process_frame
 		view.sync()
 		var hmodel2: Node3D = view.payloads.get(w2.get_instance_id())
 		var hpose = view.get("_live_payload_poses").get(w2.get_instance_id())
-		if hmodel2 == null or hpose == null:
+		if hmodel2 == null or hpose == null or helper == null:
 			continue
-		if _rigid_pivots_of(hmodel2).size() == 2 and w2.hop_height() > 0.03 \
-				and hmodel2.global_position.y - hpose.height > 0.05:
-			hop_lift_ok = true
+		var rendered: float = helper.rendered_strength(w2.get_instance_id(), hmodel2)
+		var pure_hop: float = hpose.hop - hpose.walk_bob
+		if pure_hop > 0.12 and rendered < 0.1 and pure_hop > hop_peak_pure:
+			hop_peak_pure = pure_hop
+			hop_peak_lift = hmodel2.global_position.y - hpose.height
+			hop_peak_hop = hpose.hop
+			hop_peak_bob = hpose.walk_bob
+			hop_peak_rendered = rendered
+		if hop_peak_pure > hop_base_max + 0.05 and w2.hop_left <= 0.0 \
+				and _rigid_pivots_of(hmodel2).size() == 2 \
+				and helper.strength_of(w2.get_instance_id()) > 0.9:
+			hop_pivots_back = true
 			break
-	check.call(hop_started and hop_lift_ok, "A tap hop lifts an active rigid holder without detaching its parts")
+	# Standing still, the same figure's lift above the surface is exactly
+	# its ground lift (no hop, no walk correction).
+	w2.place(world._cargo_layer, w2.position, false)
+	deadline = Time.get_ticks_msec() + 5000
+	var hop_ground_lift := -1.0
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var smodel2: Node3D = view.payloads.get(w2.get_instance_id())
+		var spose = view.get("_live_payload_poses").get(w2.get_instance_id())
+		if smodel2 != null and spose != null and w2.hop_left <= 0.0 \
+				and _rigid_pivots_of(smodel2).is_empty() \
+				and spose.hop <= 0.001 and spose.walk_bob <= 0.001:
+			hop_ground_lift = smodel2.global_position.y - spose.height
+			break
+	var hop_expected: float = hop_ground_lift * (1.0 - hop_peak_rendered) \
+		- hop_peak_bob * hop_peak_rendered + hop_peak_hop
+	# Walk on again: the sections below (holder removal, mode switch)
+	# expect this figure still walking with its pivots attached.
+	w2.walk_to(Vector2(w2.position.x + 2500.0, w2.position.y), 2500.0 / 70.0)
+	deadline = Time.get_ticks_msec() + 6000
+	var hop_walking_again := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var rmodel: Node3D = view.payloads.get(w2.get_instance_id())
+		if rmodel != null and _rigid_pivots_of(rmodel).size() == 2 \
+				and helper != null and helper.strength_of(w2.get_instance_id()) > 0.9:
+			hop_walking_again = true
+			break
+	check.call(hop_started and hop_holder_seen and hop_pivots_back \
+			and hop_peak_pure > hop_base_max + 0.05 and hop_ground_lift >= 0.0 \
+			and absf(hop_peak_lift - hop_expected) < 0.012 and hop_walking_again,
+		"A tap hop lifts a rigid holder by the expected hop amount and the pivots return after landing")
 	# Removing an active holder releases its slot cleanly.
 	var w3: Main.Cargo = _rigid_person(world, 0, shirt, Vector2(500, 500), Vector2(3500, 500))
 	view.sync()
@@ -4014,6 +4094,8 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 			shader_rendered = true
 			break
 	check.call(shader_rendered, "After switching to shader the walker is drawn by the walk shader material")
+	check.call(lod0_src == null or helper == null or not helper.rigid_cached_sources().has(lod0_src),
+		"The deferred lod0 release completed once the last holder left it")
 	view.options.person_walk_request = "off"
 	view.sync()
 	view.sync()
