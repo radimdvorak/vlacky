@@ -30,6 +30,14 @@ function Read-WalkAdb([string[]]$AdbArguments, [switch]$Optional) {
     if ($code -ne 0 -and -not $Optional) { throw "ADB měření chůze selhalo: $($captured -join ' ')" }
     return @($captured | ForEach-Object { "$_" })
 }
+function Join-WalkBench([string[]]$Lines) {
+    $logical = @()
+    foreach ($line in $Lines) {
+        if ($line -match 'WALKBENCH \{') { $logical += ($line -replace '^.*?WALKBENCH ', '') }
+        elseif ($line -match 'WALKBENCH~' -and $logical.Count -gt 0) { $logical[$logical.Count - 1] = $logical[$logical.Count - 1] + ($line -replace '^.*?WALKBENCH~', '') }
+    }
+    return $logical
+}
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-walk-probe-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $directory | Out-Null
 Write-Output "Měření chůze a sestavení: $directory"
@@ -62,13 +70,13 @@ try {
     do {
         $log = @(Read-WalkAdb @('logcat', '-d', "--pid=$appProcessId", '-v', 'brief', '-s', 'godot:I'))
         $log | Set-Content -LiteralPath (Join-Path $directory 'godot.log') -Encoding UTF8
-        $bench = @($log | Where-Object { $_ -match 'WALKBENCH \{' })
-        if ($bench.Count -gt $seen) { $bench | Select-Object -Skip $seen | Write-Output; $seen = $bench.Count }
+        $benchJson = @(Join-WalkBench $log)
+        if ($benchJson.Count -gt $seen) { $benchJson | Select-Object -Skip $seen | ForEach-Object { "WALKBENCH $_" } | Write-Output; $seen = $benchJson.Count }
         # End of the measured segments (rigid mode continues into the
         # unmeasured visual segment): persist results now, so a later
         # visual-segment failure or timeout cannot lose the numbers.
         if (-not $measuredSaved -and ($log -match 'WALKPROBE_MEASURED')) {
-            $measuredResults = @($bench | ForEach-Object { ($_ -replace '^.*?WALKBENCH ', '') | ConvertFrom-Json })
+            $measuredResults = @($benchJson | ForEach-Object { $_ | ConvertFrom-Json })
             if ($measuredResults.Count -gt 0) {
                 $measuredResults | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
                 Write-Output "Průběžné výsledky po konci měření: $directory (segmentů $($measuredResults.Count))"
@@ -87,7 +95,7 @@ try {
     } while ($true)
     # Parse and save the measurement BEFORE any close-up pull: a failing
     # run-as (release APKs are not debuggable) must never lose results.
-    $results = @($bench | ForEach-Object { ($_ -replace '^.*?WALKBENCH ', '') | ConvertFrom-Json })
+    $results = @(Join-WalkBench $log | ForEach-Object { $_ | ConvertFrom-Json })
     if ($results.Count -eq 0) { throw "Měření chůze nevrátilo žádné segmenty. Logy: $directory" }
     $allocErrors = @($log | Where-Object { $_ -match 'Too many instances|instance uniform|global_shader_parameters_instance_allocate' }).Count
     $results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8

@@ -343,7 +343,7 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 	var restores_delta: int = snap1[3] - int(snap0[3])
 	var destroyed_delta: int = snap1[4] - int(snap0[4])
 	var per_sec := func(delta: int) -> float: return float(delta) / elapsed_s if elapsed_s > 0.0 else 0.0
-	print("WALKBENCH ", JSON.stringify({
+	var bench_json: String = JSON.stringify({
 		"label": label, "walk_on": walk_on, "mode": mode if mode != "" else ("shader" if walk_on else "static"),
 		"ms_p50": _percentile(times, 0.5), "ms_p95": _percentile(times, 0.95), "ms_p99": _percentile(times, 0.99),
 		"view_sync_ms_p50": _percentile(sync_times, 0.5),
@@ -378,7 +378,21 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 		"over33_steady_ms": over_count.call(st_times, 33.3), "over40_steady_ms": over_count.call(st_times, 40.0),
 		"over50_steady_ms": over_count.call(st_times, 50.0), "over100_steady_ms": over_count.call(st_times, 100.0),
 		"steady_frames": st_times.size(),
-	}))
+	})
+	_print_bench(bench_json)
+
+
+## Android logcat truncates long lines (~1024 chars): print the segment
+## JSON in chunks (first line `WALKBENCH {...`, continuations
+## `WALKBENCH~...`) and let the wrapper reassemble them.
+func _print_bench(json_str: String) -> void:
+	var rest := json_str
+	var first := true
+	while not rest.is_empty():
+		var chunk := rest.substr(0, 900)
+		rest = rest.substr(chunk.length())
+		print(("WALKBENCH " if first else "WALKBENCH~") + chunk)
+		first = false
 
 
 ## One A/B segment from the identical reset scene. `main_update` samples
