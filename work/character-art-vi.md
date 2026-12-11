@@ -265,12 +265,12 @@ Wait-Job $job | Out-Null; Receive-Job $job
 
 **Opravné kolo 2 (ověřovací review).** Odložené uvolnění odvozené cache už se neztrácí: `release_rigid_source()` při připnutém zdroji požadavek zapíše do pending množiny a helper ho dokončí při odpojení posledního držitele — přes release, destroy (zdroj se čte před vynulováním), `forget()` i výměnu zdroje při LOD swappu v `attach`; při release se stav od slovníku částí odpojuje přiřazením nového prázdného slovníku, sdílený se nemaže. Kryto novými kontrolami (automatický úklid po odchodu posledního ze dvou držitelů bez ručního volání, pending přes živé LOD 0↔1, identita obou nohou zachycená před změnou pózy, výskok porovnaný s očekávaným příspěvkem `pose.hop`); reverzně ověřeno proti `5aa9715`. Stín nohou při zapnutém přepínači kopíruje výčet `cast_shadow` těla, při vypnutém nastavuje `SHADOW_CASTING_SETTING_OFF` (ne bool); měření v nástroji před vzorkováním ověřuje zánik starých pivotů i skutečný režim nových nohou a po této úpravě je výsledek stejný (viz Stín nohou výše). Wrapper stahuje close-up jen po `WALKPROBE_CLOSEUP_SAVED` s PID aktuálního procesu z logu tohoto běhu, takže starý PNG v `user://` už neprojde. Ověření: sada `view` PASS (5543 kontrol, reverzně bez oprav proti `5aa9715` padá), plný profil 10771 kontrol; dvě sady selhávající v sandboxu prostředí (loopback) procházejí mimo sandbox (`world_input` 257, `advanced_play` 711).
 
-**Stíny nohou na G73 (A/B, stejná scéna 90 chodců / 32 animovaných, dva páry v jednom běhu sondy; přepínač `rigid_leg_shadow` jen v benchmarku, výchozí produkční hodnota beze změny).** Sonda nově běží static → rigid se stínem → rigid bez stínu → static a do výsledku zapisuje `leg_shadow` segmentu; GPU čas sonda neuvádí (monitor GPU času není v Compatibility přes `Performance` API dostupný — v Godotu 4.7 chybí i enum, ověřeno parse sondou na PC). Oba páry (ms celého snímku / `view.sync` P50 / draw calls):
+**Stíny nohou na G73 (A/B, stejná scéna 90 chodců / 32 animovaných; přepínač `rigid_leg_shadow` jen v benchmarku, výchozí produkční hodnota beze změny).** Každý řádek tabulky níže je jeden běh sondy ze sekvence static → rigid se stínem → rigid bez stínu → static (tehdejší řazení sondy; do výsledku zapisovala `leg_shadow` segmentu): řádek 1 běh 18:42 (`vlacky-walk-probe-d8d52b7060b6467aa46df5e9f339fa8a`, `results.json` 18:42:31), řádek 2 opakování 18:49 (`vlacky-walk-probe-9e88b26d0020465f92a6dc35265b34aa`, stejná sekvence). Od opravného kola 3 běží porovnání stínů až po close-upu v samostatných segmentech `shadow90` (se stínem → bez stínu) a přepínač se po nich vrací na zapnuto, takže reprízy původního A/B/B/A včetně close-upu měří původní konfiguraci se stíny zapnutými. GPU čas sonda neuvádí (monitor GPU času není v Compatibility přes `Performance` API dostupný — v Godotu 4.7 chybí i enum, ověřeno parse sondou na PC). Oba páry (ms celého snímku / `view.sync` P50 / draw calls):
 
 | pár | se stínem P50/P95/P99 | bez stínu P50/P95/P99 | view.sync se→bez | draws se→bez |
 |---|---|---|---|---|
-| 1 | 63,096 / 70,129 / 76,008 | 56,244 / 62,030 / 62,220 | 7,716 → 7,635 | 1522 → 1225 |
-| 2 | 62,384 / 66,650 / 67,635 | 56,569 / 60,770 / 61,582 | 7,659 → 7,610 | 1522 → 1226 |
+| 1 (18:42) | 63,096 / 70,129 / 76,008 | 56,244 / 62,030 / 62,220 | 7,716 → 7,635 | 1522 → 1225 |
+| 2 (18:49) | 62,384 / 66,650 / 67,635 | 56,569 / 60,770 / 61,582 | 7,659 → 7,610 | 1522 → 1226 |
 
 Draw calls bez stínu nohou konzistentně −296/−297 (stínové průchody obou nohou 32 postav). Čas celého snímku byl v obou párech se stínem vyšší (P50 +5,8/+6,9 ms), ale `view.sync` se prakticky nemění a drift scény mezi segmenty je srovnatelný (statické okrajové segmenty téhož běhu 64,4 → 52,8 ms), takže přínos nad drift prokázaný není. **Doporučení: stín nohou ponechat zapnutý** (výchozí hodnota se nemění); vypnutí zůstává vedeno jako budoucí výkonnostní kandidát, ne povinný úkol. Vzhledový pár se stínem/bez na telefonu je ve Vizuálním ověření níže; liší se jen stíny nohou na zemi.
 
@@ -281,10 +281,27 @@ $adb = 'C:\Users\drad\AppData\Local\Android\Sdk\platform-tools\adb.exe'
 $serial = '<serial z adb devices>'
 New-Item -ItemType Directory -Force "$env:TEMP\vlacky-cha6-a2" | Out-Null
 & $adb -s $serial logcat -c
+$runStart = Get-Date
 $job = Start-Job -ScriptBlock { param($dir, $device) Set-Location $dir; powershell -File tools\character-walk-android.ps1 -Device $device -KeepInstalled -WalkMode rigid -TimeoutSeconds 1200 } -ArgumentList (Get-Location).Path, $serial
-while ($job.State -eq 'Running') { $dump = & $adb -s $serial logcat -d 2>$null; foreach ($k in @('c','skirt','coat','noshadow')) { if ($dump -match ('VISUAL_SAVED VISUAL_' + $k.ToUpper())) { & $adb -s $serial pull "/sdcard/Download/vlacky-visualroot-$k.png" "$env:TEMP\vlacky-cha6-a2\g73-repeat-$k.png" } }; Start-Sleep -Milliseconds 500 }
+$appProcessId = ''
+for ($i = 0; $i -lt 40 -and $appProcessId -notmatch '^\d+$'; $i++) { $appProcessId = ((& $adb -s $serial shell pidof cz.vlacky.hra.benchmark) -join '').Trim(); Start-Sleep -Milliseconds 250 }
+while ($job.State -eq 'Running') {
+    $dump = & $adb -s $serial logcat -d 2>$null
+    foreach ($k in @('c','skirt','coat','noshadow')) {
+        $m = 'VISUAL_' + $k.ToUpper()
+        $saved = @($dump | Where-Object { $_ -match "VISUAL_SAVED $m .*root=0" -and $_ -match "\b$appProcessId\b" })
+        if ($saved.Count -gt 0) {
+            $local = "$env:TEMP\vlacky-cha6-a2\g73-repeat-$k.png"
+            & $adb -s $serial pull "/sdcard/Download/vlacky-visualroot-$k.png" $local
+            if ((Get-Item $local).LastWriteTime -lt $runStart) { throw "Stažen starý PNG pro $k (čas souboru před startem běhu)" }
+        }
+    }
+    Start-Sleep -Milliseconds 500
+}
 Receive-Job $job
 ```
+
+Příkaz stahuje snímek jen po značce `VISUAL_SAVED` z aktuálního PID procesu s `root=0` (zápis kořenové textury do Downloadu skutečně proběhl) a po stažení ověřuje čerstvost souboru proti času startu běhu, takže starý PNG z předchozího běhu neprojde.
 
 Po běhu zkontrolovat `g73-repeat-c.png`, `g73-repeat-skirt.png`, `g73-repeat-coat.png`, `g73-repeat-noshadow.png`: chodci v profilu v chůzi, nohy vystupující pod sukní/kabátem bez průniku oděvem, kontakt se zemí a stín na zemi, bez artefaktů na PowerVR; pár stín/bez se má lišit jen stínem nohou u chodidel.
 

@@ -142,13 +142,31 @@ func _run() -> void:
 	# (results in work/character-art-vi.md); this probe never creates a
 	# walk shader/material itself, on any device.
 	if _walk_mode == "rigid":
-		# VI-A2 targeted A/B: static vs rigid parts only (the shader
-		# variant never runs in this build), then the close-up proof shot.
+		# VI-A2 targeted A/B (original sequence, leg shadows on
+		# throughout, close-up in the same configuration), then the
+		# leg-shadow comparison in its own segments after the
+		# close-up; the helper switch is restored to shadows-on
+		# after them so nothing downstream measures a different
+		# configuration. WALKPROBE_MEASURED marks the end of all
+		# measured segments: the wrapper writes results.json there,
+		# before the (unmeasured) visual segment.
 		await _segment("walk90", "static")
-		await _segment("walk90", "rigid", SEGMENT_SECONDS, false, true)
-		await _segment("walk90", "rigid", SEGMENT_SECONDS, false, false)
+		await _segment("walk90", "rigid")
+		await _segment("walk90", "rigid")
 		await _segment("walk90", "static")
 		await _closeup_segment()
+		await _segment("shadow90", "rigid", SEGMENT_SECONDS, false, true)
+		await _segment("shadow90", "rigid", SEGMENT_SECONDS, false, false)
+		var h2 = _helper()
+		if h2 != null and not h2.rigid_leg_shadow:
+			_apply_walk_mode("static")
+			_view.sync()
+			h2 = _helper()
+			if h2 != null:
+				h2.rigid_leg_shadow = true
+			_apply_walk_mode("rigid")
+			_view.sync()
+		print("WALKPROBE_MEASURED")
 		await _visual_segment()
 	else:
 		for round_no in 2:
@@ -157,6 +175,7 @@ func _run() -> void:
 		await _churn_segment()
 		await _segment("orbit90", "shader", 5.0, true)
 		await _closeup_segment()
+		print("WALKPROBE_MEASURED")
 	print("WALKPROBE_DONE")
 	get_tree().quit(0)
 

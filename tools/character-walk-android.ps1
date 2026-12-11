@@ -57,12 +57,24 @@ if ($appProcessId -notmatch '^\d+$') { throw "Měřicí aplikace neběží. Logy
 Read-WalkAdb @('logcat', '-b', 'crash', '-c') -Optional | Out-Null
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $seen = 0
+$measuredSaved = $false
 try {
     do {
         $log = @(Read-WalkAdb @('logcat', '-d', "--pid=$appProcessId", '-v', 'brief', '-s', 'godot:I'))
         $log | Set-Content -LiteralPath (Join-Path $directory 'godot.log') -Encoding UTF8
         $bench = @($log | Where-Object { $_ -match 'WALKBENCH \{' })
         if ($bench.Count -gt $seen) { $bench | Select-Object -Skip $seen | Write-Output; $seen = $bench.Count }
+        # End of the measured segments (rigid mode continues into the
+        # unmeasured visual segment): persist results now, so a later
+        # visual-segment failure or timeout cannot lose the numbers.
+        if (-not $measuredSaved -and ($log -match 'WALKPROBE_MEASURED')) {
+            $measuredResults = @($bench | ForEach-Object { ($_ -replace '^.*?WALKBENCH ', '') | ConvertFrom-Json })
+            if ($measuredResults.Count -gt 0) {
+                $measuredResults | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
+                Write-Output "Průběžné výsledky po konci měření: $directory (segmentů $($measuredResults.Count))"
+                $measuredSaved = $true
+            }
+        }
         if ($log -match 'SCRIPT ERROR:') { throw "Měření chůze ohlásilo chybu skriptu. Logy: $directory" }
         if ($log -match 'WALKPROBE_DONE') { break }
         $crashLog = @(Read-WalkAdb @('logcat', '-d', '-b', 'crash', '-v', 'brief') -Optional)
@@ -106,11 +118,12 @@ try {
     # Only pull the close-up this run actually saved: the probe prints
     # WALKPROBE_CLOSEUP_SAVED with its PID, and a stale PNG from an older
     # run in user:// must never stand in for this run's verified stride.
-    $appPid = (& $tools.Adb -s $Device shell pidof $package | Select-Object -First 1)
-    if ($appPid) { $appPid = $appPid.Trim() }
-    $closeupSaved = @($log | Where-Object { $_ -match 'WALKPROBE_CLOSEUP_SAVED' -and $_ -match ('"pid":\s*' + [regex]::Escape([string]$appPid) + '\b') })
-    if (-not $appPid -or $closeupSaved.Count -eq 0) {
-        throw "Close-up nebyl v tomto běhu uložen (žádný WALKPROBE_CLOSEUP_SAVED od PID $appPid v logu; výsledky měření jsou uložené v results.json). Logy: $directory"
+    # Use the PID captured at app start: the probe calls quit() right
+    # after WALKPROBE_DONE, so re-detecting the PID here would often
+    # find nothing and reject a close-up this run actually saved.
+    $closeupSaved = @($log | Where-Object { $_ -match 'WALKPROBE_CLOSEUP_SAVED' -and $_ -match ('"pid":\s*' + [regex]::Escape([string]$appProcessId) + '\b') })
+    if ($closeupSaved.Count -eq 0) {
+        throw "Close-up nebyl v tomto běhu uložen (žádný WALKPROBE_CLOSEUP_SAVED od PID $appProcessId v logu; výsledky měření jsou uložené v results.json). Logy: $directory"
     }
     $closeupPath = Join-Path $directory 'closeup.png'
     $pull = Start-Process -FilePath $tools.Adb -ArgumentList @('-s', $Device, 'exec-out', 'run-as', $package, 'cat', 'files/walk-closeup.png') -RedirectStandardOutput $closeupPath -NoNewWindow -Wait -PassThru
