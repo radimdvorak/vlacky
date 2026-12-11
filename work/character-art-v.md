@@ -262,26 +262,33 @@ sezóny za běhu, pak paměť. Průměr / P95 celého snímku (ms):
 
 | Fáze | V-B | `0ba83e3` |
 |---|---|---|
-| 2D zima | 2,536 / 3,435 | 2,527 / 3,166 |
-| 2D Vánoce | 1,567 / 2,096 | 1,723 / 2,217 |
-| 3D zima | 1,357 / 1,537 | 1,385 / 1,680 |
-| 3D Vánoce | 1,504 / 1,634 | 1,585 / 2,210 |
-| studená změna celkem | 153,7 ms | 151,7 ms |
-| opakované změny celkem | 561,4 ms (max. snímek 142,4 ms) | 102,2 ms (max. snímek 21,0 ms) |
+| 2D zima | 9,556 / 7,018* | 2,641 / 3,835 |
+| 2D Vánoce | 2,137 / 3,791 | 1,661 / 2,160 |
+| 3D zima | 1,368 / 1,518 | 1,456 / 1,653 |
+| 3D Vánoce | 1,529 / 1,772 | 1,453 / 1,649 |
+| 3D léto, přepínač zapnutý | 1,508 / 1,696 | 1,511 / 1,852 |
+| 3D léto, přepínač vypnutý | 1,475 / 1,607 | 1,492 / 1,671 |
+| studená změna | 18 řezaných snímků, 172–195 ms, max. snímek 10,5–11,6 ms | 0 snímků (synchronní rebuild), 156,7 ms |
+| opakované změny | max. snímek 32,6–33,9 ms, celkem 302–811 ms | max. snímek 25,3 ms, celkem 121,2 ms |
 
-Ustálené snímky jsou na obou revizích stejné třídy. Studená změna je srovnatelná,
-protože v obou revizích rebuild postaví chybějící tvary synchronně (0 řezaných
-snímků; řezaná cesta je změřená výše sondou s prázdnou scénou). Opakované změny
-jsou u V-B dražší, protože lidé se skutečně převlékají (na základu se tvary při
-změně období nemění) a každý rebuild postaví synchronně další sadu tvarů –
-nejdelší takový snímek měl 142 ms. Riziko pro V-C: nejdelší nedělitelný tvar
-(~4,5 ms) a synchronní stavba při rebuild mohou na slabším hardwaru způsobit
-viditelné trhnutí při změně období.
+\* První zimní 2D fáze sondy obsahuje v obou bězích V-B jeden snímek kolem
+530 ms (ojediněle vídáno i na základu) – první zimní příprava/kompilace mimo
+zahřívací okno sondy, ne ustálený provoz; v prvním běhu V-B měl tento úsek
+P95 3,633 ms. Ustálené snímky jsou jinak na obou revizích stejné třídy a teplý
+3D snímek se zapnutým i vypnutým přepínačem se prakticky neliší.
 
-Paměť po sérii změn: statická 88 700 833 B (základ 81 808 576 B), video
-65 064 599 B (základ 61 734 491 B). Cache tvarů po opakovaných změnách: 108
-tvarů (aktuální + předchozí dress), 120 variant, 9 094 608 B; jedna sada dress
-je 54 tvarů / 4 635 632 B (základ 54 tvarů / 4 379 568 B).
+Po opravě review (níže) už změna období v teplém pohledu nepředhřívá šablony
+synchronně: rebuild přeskočí lidi s živým uzlem, starý dress zůstává viditelný
+a nová sada se připraví po dávkách 2,5 ms (studená změna: 18 snímků místo
+jednoho synchronního rebuild; nejdelší snímek při opakovaných změnách klesl
+ze 142 ms na ~33 ms). Celkový čas opakovaných změn je vyšší právě proto, že je
+práce rozložená do snímků. Riziko pro V-C zůstává nejdelší nedělitelný tvar
+(~4,5 ms) a stavba barevných variant při výměně meshe.
+
+Paměť po sérii změn: statická 84 674 201 B (základ 80 754 902 B), video
+76 011 023 B (základ 76 645 835 B). Jedna usazená sada dress v cache: 54 tvarů,
+60 variant, 4 635 632 B (základ 54 tvarů / 4 379 568 B); retence drží nejvýš
+dvě sady dress.
 
 ### Rendery V-B
 
@@ -292,7 +299,40 @@ léto/podzim/zima/Vánoce, nadhled, vozidla, 2D tabule. Předchozí sada
 u vzhledů 7 a 11 nevyčnívají nad kopulí; legacy dress 1 záměrně beze změny
 kvůli otiskům). Mezitable pro checkpoint:
 `%TEMP%\vlacky-character-art-v-b-renders1\`; měření
-`%TEMP%\vlacky-character-art-v-b-measure3\measure.json`.
+`%TEMP%\vlacky-character-art-v-b-measure4\measure.json` (324 řádků, vše
+v rozpočtu a s neprůhledným sdíleným materiálem ověřeným ze skutečného materiálu).
+
+### Review V-B (Codex nad `66a18c3`) a opravy
+
+Pět potvrzených nálezů, opraveno v `08fa09e` a `2d14239`:
+
+1. **P1 masky po prune:** `_prune_seasonal_shapes` teď nuluje bity v
+   `_ready_masks` u každého vyřazeného tvaru, takže návrat k vyřazenému dress
+   (plnému i částečně připravenému) připravuje po dávkách místo synchronní
+   stavby. Živý uzel si dál drží svůj mesh; vyřazuje se jen záznam cache.
+2. **P1 teplá cesta:** normalizace dress se počítá do předpočítané tabulky
+   look → state_dress (`ModelLOD._refresh_dress_table`), přepočet jen při
+   změně dress. Teplá synchronizace už nevolá `normalize_dress` pro každého
+   človíčka; naměřený teplý 3D snímek se zapnutým i vypnutým přepínačem je
+   prakticky stejný (tabulka výše).
+3. **P2 letní klíč:** sezónní léto má vlastní dress 6 (`DRESS_SEASONAL_SUMMER`);
+   normalizace ho nechává jen vzhledům 3, 9, 15 a ostatní sdílejí legacy
+   dress 0. Stejný cache klíč už nemůže vrátit opačnou geometrii podle pořadí
+   použití přepínače; ověřeno oběma pořadími na jedné instanci pro vzhledy
+   3, 9, 15 (u 9 jsou krátké rukávy už v základu, geometrie se tedy nemění).
+4. **P2 rebuild a dávkování:** fáze `character_templates` v rebuild přeskočí
+   lidi s živým uzlem; starý platný dress zůstává, dokud dávkovaná příprava
+   (`prepare_person_shapes`, 2,5 ms/snímek) nedoběhne. Bez živého uzlu
+   (studený start světa, nová postava) se dál předhřívá jako předtím.
+   Ověřeno přes ViewMode v integračním testu a měřením výše (studená změna
+   18 řezaných snímků, max. snímek při opakovaných změnách ~33 ms místo 142 ms).
+5. **P3 integrační test:** `_season_switch_checks` teď jde přes veřejné
+   settery Main a ViewMode (`set_view_mode`), nevyžaduje ruční `rebuild()` ani
+   `queue_redraw()` – 2D překreslení vyvolá změna prostředí sama, nový dress
+   se vyžaduje u VŠECH sledovaných lidí (3 výslovně přidaní) a rychlé
+   zapnutí/vypnutí Vánoc během přípravy se ověřuje na výsledném meshi i barvě.
+   Scénář (h) jde také přes ViewMode. Drobnost: test i `-Measure` teď ověřují
+   neprůhlednost sdíleného materiálu ze skutečného materiálu, ne natvrdo.
 
 ### Zkušenost s pracovníkem Muse Ember 1.1 Max
 
