@@ -225,6 +225,9 @@ class State extends RefCounted:
 	## previous frame's pitched transform, which would accumulate).
 	var rigid_body_base := Transform3D()
 	var rigid_body_base_valid := false
+	## Sway value last written by rigid apply (part of the write
+	## epsilon: a sway change must re-pose even at a steady swing).
+	var rigid_sent_sway := 0.0
 	## Seconds accumulated while actually holding the walk material (the
 	## cap selection's minimum-hold gate).
 	var held_time := 0.0
@@ -427,8 +430,13 @@ class RigidTechnique extends Technique:
 			instance.material_override = plain_mat
 			st.rigid_source_mesh = source
 			st.rigid_applied = true
-			st.rigid_body_base = instance.transform
-			st.rigid_body_base_valid = true
+			if not st.rigid_body_base_valid:
+				# Capture the base once per node lifetime: a LOD 0<->1
+				# re-attach on the same instance must not adopt the
+				# already sway-pitched transform as the new base
+				# (the rotation would accumulate across swaps).
+				st.rigid_body_base = instance.transform
+				st.rigid_body_base_valid = true
 			st.sent_swing = INF
 			helper.rigid_applies += 1
 			helper.material_applies += 1
@@ -443,7 +451,8 @@ class RigidTechnique extends Technique:
 		return true
 
 	func apply(st, model: Node3D, swing: float) -> void:
-		if absf(swing - st.sent_swing) <= helper.SEND_EPSILON:
+		if absf(swing - st.sent_swing) <= helper.SEND_EPSILON \
+				and helper.torso_sway_deg == st.rigid_sent_sway:
 			return
 		var instance: MeshInstance3D = helper._mesh_instance(model)
 		if instance == null:
@@ -470,6 +479,7 @@ class RigidTechnique extends Technique:
 			var pivot_pos: Vector3 = helper.Rig.pivot_for(code)
 			pivot.transform = Transform3D(limb.basis, pivot_pos + Vector3(0.0, drop_y, 0.0))
 		st.sent_swing = swing
+		st.rigid_sent_sway = helper.torso_sway_deg
 		helper.rigid_writes += 1
 
 	func release(st, model: Node3D, plain_mat: Material) -> void:
@@ -481,17 +491,22 @@ class RigidTechnique extends Technique:
 		st.rigid_pivots.clear()
 		helper._clear_rigid_pivots(model)
 		var instance: MeshInstance3D = helper._mesh_instance(model)
+		var had_body_base: bool = st.rigid_body_base_valid
+		st.rigid_body_base_valid = false
 		if instance != null:
 			# Restore from what this state holds (never via the cache, so
 			# an evicted entry cannot strand the body submesh).
 			if st.rigid_source_mesh != null and instance.mesh == st.rigid_parts.get("body"):
 				instance.mesh = st.rigid_source_mesh
-			var body_t := instance.transform
-			body_t.origin.y = 0.0
-			if st.rigid_body_base_valid:
-				body_t.basis = st.rigid_body_base.basis
-				st.rigid_body_base_valid = false
-			instance.transform = body_t
+			if had_body_base:
+				# Restore the whole pre-attach local transform (basis
+				# and origin): resetting only Y would strand the X
+				# shift the hip-pivot sway rotation leaves behind.
+				instance.transform = st.rigid_body_base
+			else:
+				var body_t := instance.transform
+				body_t.origin.y = 0.0
+				instance.transform = body_t
 			if plain_mat != null:
 				instance.material_override = plain_mat
 		st.rigid_applied = false
@@ -503,6 +518,7 @@ class RigidTechnique extends Technique:
 		st.technique = null
 		st.has_walk_material = false
 		st.sent_swing = INF
+		st.rigid_sent_sway = 0.0
 		st.decaying = false
 		helper.rigid_releases += 1
 		helper.slot_releases += 1

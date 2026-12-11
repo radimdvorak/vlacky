@@ -2785,6 +2785,9 @@ func _walk_helper():
 		_person_walk = PersonWalk.new()
 	if options != null:
 		# VI-A3 gait switches (defaults: cubic profile, no sway).
+		# Debug/art choices: a profile change applies immediately
+		# (the swing value jumps; deliberately not smoothed), a sway
+		# change forces a pose write past the swing epsilon.
 		_person_walk.gait_profile = String(options.person_gait_profile)
 		_person_walk.torso_sway_deg = float(options.person_torso_sway_deg)
 	return _person_walk
