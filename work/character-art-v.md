@@ -463,3 +463,14 @@ neprojevila).
   kvóta Muse 0 → 1 % týdně, 1 → 3 % v 5h okně; první kolo zhruba 20–25 minut
   podle hodin vedoucího (přesný čas vlákna Relay neuvádí). Review Codex Sol
   stálo ≈ 3 % týdenní kvóty Codexu.
+
+### Optimalizace 2D zimy – zamítnuto
+
+Agresivní verze na archivované větvi `experiment/character-art-v-2d-optimization`
+ušetřila 8,4 tisíce primitiv a ABBA na A7 ukázalo P95 −1,4 ms, ale ubírala
+viditelnou kresbu (review Codex; sonda jen trupu 341 px s velkým rozdílem).
+Věrná verze `c1fd46c` ušetřila 4,7 tisíce primitiv na PC a 7,6 tisíce na A7,
+ale ABBA na A7 bylo beze změny P95 i P99 proti finálu. Ocas 2D zimy
+(P95 35,7 ms pod limitem 40 ms, P99 ~43 ms ve stress světě) tedy nezpůsobuje
+počet primitiv. Schválená implementace na této větvi zůstává beze změny;
+větev `experiment/character-art-v-2d-optimization` zůstává archivem pokusu.
