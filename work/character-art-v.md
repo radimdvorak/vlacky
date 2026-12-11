@@ -402,24 +402,40 @@ limitem 40 ms).
 
 ### Optimalizace 2D zimy (větev `experiment/character-art-v-2d-optimization`)
 
-Lokální úprava jen v `scripts/character_art.gd`: sezónní trup (svetr/
-bunda/kabát) úplně pokrývá základní trup, takže se základní trup v sezóně
-nekreslí (u sukně zůstává rozšíření dole, které vrstva nekryje); pod
-pletenou a vánoční čepicí se nekreslí vlasový oblouk. To není ve zvětšení
-beze změny: pod čepicí zmizí tenký tmavý okraj vlasů, který vykukoval po
-stranách čepice (např. mladý muž a mladík o Vánocích), a právě ten dělá
-rozdíl tabule před/po. Odstranění zakrytého trupu samo o sobě pixel
-nemění, protože ho sezónní vrstva úplně kryje. V herním měřítku okraj
-vidět není, takže se vzhled v herním měřítku nemění; ve zvětšení ano, o
-tenký tmavý okraj u čepice. Legacy dress 0/1 se nemění (ověřeno otisky
-0.34.0 i `view` sadou 5433 kontrol).
+Opravné kolo po review Codexu nad `b8a8fd6` (pořád jen
+`scripts/character_art.gd`): vynechává se jen jednotlivý primitiv, který
+sezónní vrstva úplně kryje, a jen při neprůhledné barvě
+(`tint.a >= 1.0`). Samostatná sonda tabule jen s vynecháním trupu (vlasy
+kreslené jako v základu, porovnání po buňkách proti `9b320a9`) ukázala,
+že z celé větve `clothes` bezpečně zmizí jen hlavní boxy. Vykukující
+konce a strany zůstávají kreslené: pruhy a lem svetru, pruhy trička,
+popruhy a lemy kombinézy, živůtek u krku, krémové boky košile pod
+vesta-kabátem a nárameníky železničáře. Holé nohy zůstávají, ledaže je
+kryjí punčocháče nebo dlouhý kabát. Pod čepicí se místo celého oblouku
+kreslí dva boční segmenty, které vykukují (oblouk sahá po poloměru 12,5,
+kopule jen po 11,5–11,8): u pletené kopule po 0,75 radiánech, u vánoční
+až k bambuli (1,3), u beanie se segmenty na temeni potkávají; u
+plešatého účesu končí tam, kde končily původní oblouky. Pěšinka a
+světlý oblouk na temeni zůstávají pod kopulí vynechané, jak dovoluje
+review. Seznam krycích vrstev je konstanta `COVERING_LAYERS` a
+`knit_on`/`cap_on` se počítají jednou. Legacy dress 0/1 se nemění
+(ověřeno otisky 0.34.0; sada `view` má 5443 kontrol včetně 10 nových
+regresních pro vykukující části, průhlednou barvu a segmenty vlasů).
 
-Primitiva BatchCanvas (18 vzhledů × 3 pozice, PC): léto 15 392 beze změny;
-zima (dress 4) 25 998 → 17 610, Vánoce (dress 5) 25 810 → 17 326, tedy
-nárůst proti létu klesl z ~10,6 tisíce na ~2,2 tisíce (brána splněna
-s rezervou). Rozdíl tabule před/po je jen v zimních a vánočních sloupcích
-(36 171 pixelů z 5,54 milionu) a je to výše popsaný okraj vlasů pod
-čepicemi; letní sloupec je beze změny.
+Primitiva BatchCanvas (18 vzhledů × 3 pozice, PC, na sadu): léto 15 392
+beze změny; zima (dress 4) 25 998 → 21 270 (úspora 4 728, tedy 56 %
+úspory celoplošné verze 8 388 a nad branou poloviny), Vánoce (dress 5)
+25 810 → 21 358 (úspora 4 452). Tabule po opravě
+(`%TEMP%\vlacky-character-art-v-2dopt-fix-after3\board-2d.png`) proti
+`9b320a9` (`%TEMP%\vlacky-character-art-v-2dopt-before\board-2d.png`):
+letní sloupec beze změny. Přesně odlišných je 22 956 pixelů z 5,54
+milionu, ale jen 2 pixely mají barevný rozdíl nad 96 (po jednom
+v zimních buňkách vzhledů 4 a 11) a 18 673 jich má rozdíl nejvýše 8.
+Zbytek je vyhlazení hran (v základu se okraj kreslí dvakrát, po
+optimalizaci jednou) a tětivy segmentů oblouku. Pevný rozdíl plnou
+barvou tedy prakticky nezbývá. Sonda jen s trupem měla 341 takových
+pixelů, soustředěných v náramenících vzhledu 8 a popruzích vzhledu 11;
+celoplošné vynechání před opravou jich mělo 5 280.
 
 A7 (Galaxy Tab A7, fixture stress, stejný snímek světa, 24 s, ustálené
 okno od 10 s, 2D dav, benchmarkový balíček `-KeepInstalled`, stávající
@@ -437,6 +453,8 @@ relaci. Průměr / P50 / P95 / P99 / main_update, ustálené okno:
 | optimalizovaná (2 běhy, neproložené) | 25,86 | 24,51 | 34,02 | 40,50 | 20,12 | 52 831 |
 | finál v doplňkovém ABBA (průměr) | 26,05 | 24,28 | 36,80 | 43,24 | 20,36 | 64 519 |
 | optimalizovaná v doplňkovém ABBA (průměr) | 26,13 | 24,58 | 35,24 | 41,82 | 20,35 | 53 243 |
+| finál v ABBA po opravě z review (průměr) | 26,08 | 24,40 | 35,72 | 43,58 | 20,38 | 65 097 |
+| opravená optimalizace v ABBA (průměr) | 26,11 | 24,59 | 35,74 | 44,66 | 20,39 | 57 502 |
 
 V doplňkovém ABBA jsou jednotlivé běhy optimalizované P95/P99
 36,08/43,09 a 34,40/40,55 proti finálu 36,21/42,64 a 37,39/43,83: první
@@ -448,7 +466,18 @@ proti rannímu ABBA vyšší, takže směrodatný je rozdíl uvnitř relace.
 Odstranilo se asi sedm desetin nárůstu primitiv finálu proti základu;
 proti základu ale ocas zůstává výše (základ v doplňkové relaci neběžel).
 
-Vánoce (2D dav, po jednom běhu, neproloženě; finál a základ
+Stejné ABBA jsem po opravě z review zopakoval s opravenou verzí
+(finál–optimalizovaná–optimalizovaná–finál, jedna relace): jednotlivé
+běhy P95/P99 jsou finál 36,21/42,81 a 35,23/44,34, optimalizace
+35,54/45,07 a 35,94/44,26. Běhy se překrývají; průměr P95 je stejný
+(rozdíl +0,02 ms), P99 je v průměru o 1,08 ms vyšší a táhne ho jeden
+běh (45,07). Primitiva jsou níže v každém běhu o asi 7,6 tisíce (57 502
+proti 65 097 v průměru). Rámcový přínos agresivní verze z ABBA výše
+(−1,56 ms P95) se po vrácení vykukujících částí nepotvrdil; zůstává
+úspora primitiv při stejném rámci jako finál v téže relaci.
+
+Vánoce (2D dav, po jednom běhu, neproloženě, verze před opravou;
+finál a základ
 z ranní V-C relace, optimalizovaná samostatně později): základ
 26,17 / 24,90 / 33,54 / 36,76 / 20,38 a 51 217 primitiv; finál
 26,50 / 25,11 / 36,16 / 40,87 / 20,72 a 65 243 primitiv; optimalizovaná
