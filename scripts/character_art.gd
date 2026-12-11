@@ -153,6 +153,9 @@ static func _person_look(canvas, tint: Color, christmas: bool, look: int, dress 
 	var christmas_on := Outfits.is_christmas_dress(dress)
 	var outfit: Dictionary = Outfits.outfit(look, Outfits.dress_state(dress)) if dress >= 2 else {}
 	var knit_on := String(outfit.get("headwear", "keep")) == "knit"
+	# The seasonal Christmas dress (5) replaces the headwear fully; the legacy
+	# dress 1 keeps its historic pixels (fingerprints) even where they show.
+	var santa_on := christmas_on and dress >= 2
 	var profile := Looks.look(look)
 	var skin := Looks.skin(profile.skin)
 	var hair := Looks.hair(profile.hair_color)
@@ -223,8 +226,9 @@ static func _person_look(canvas, tint: Color, christmas: bool, look: int, dress 
 			canvas.draw_line(Vector2(-5, -18), Vector2(3, -16), hair, 4, true)
 		2:
 			canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)
-			# Under a knitted cap the messy tufts stay in, like the 3D hair extras.
-			if not knit_on:
+			# Under a knitted cap the messy tufts stay in, like the 3D hair extras;
+			# under the seasonal Santa cap they would poke out of the dome sides.
+			if not knit_on and not santa_on:
 				for x in [-7, 0, 7]: canvas.draw_colored_polygon(PackedVector2Array([Vector2(x - 3, -18), Vector2(x, -24), Vector2(x + 3, -18)]), hair)
 		3:
 			canvas.draw_arc(Vector2(0, -10), 10, PI, TAU, 16, hair, 5, true)

@@ -679,6 +679,19 @@ static func _seasonal_checks(view, check: Callable) -> void:
 			var unchanged: bool = Outfits.normalize_dress(look, dress) == 0 or not _outfit_visible(outfit_2d, Looks.look(look).clothes, true)
 			check.call(canvas.calls > 0 and (same if unchanged else not same),
 				"The 2D look %d dress %d draws%s" % [look, dress, " unchanged (no visible outfit effect)" if unchanged else " differently from summer"])
+	# Messy hair (style 2) must not poke out of the seasonal Santa dome sides:
+	# the three tuft polygons disappear at dress 5, while the legacy dress 1
+	# keeps them (its pixels are fingerprinted against 0.34.0).
+	for look in [7, 11]:
+		var hair_html := Looks.hair(Looks.look(look).hair_color).to_html()
+		var legacy := CanvasCounter.new()
+		CharacterArt.draw_character(legacy, "person", shirt, false, look, 1)
+		var seasonal := CanvasCounter.new()
+		CharacterArt.draw_character(seasonal, "person", shirt, false, look, 5)
+		var legacy_tufts := legacy.signature.split("g" + hair_html).size() - 1
+		var seasonal_tufts := seasonal.signature.split("g" + hair_html).size() - 1
+		check.call(legacy_tufts == 3 and seasonal_tufts == legacy_tufts - 3,
+			"The 2D look %d messy tufts stay out of the seasonal Santa cap (legacy %d, seasonal %d)" % [look, legacy_tufts, seasonal_tufts])
 	for look in Looks.count():
 		# Cached replay must equal a direct uncached drawing (not another cache hit).
 		CharacterArt.cached_looks = false
