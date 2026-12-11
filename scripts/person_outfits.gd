@@ -2,10 +2,10 @@ extends RefCounted
 ## Character Art V (pilot): seasonal outfits for a handful of looks, matched by hand
 ## per look (like `PersonLooks.LOOKS`), never drawn at random.
 ##
-## The pilot is off in production: `enabled` is false and only the capture tool and
-## tests switch it on. While it is off, `state()` is always summer (Christmas stays
-## as it is today) and `dress_for()` returns the legacy cap flag as a number, so the
-## production meshes stay bit-identical.
+## Production (V-B): `enabled` is on, so the seasons dress every look. The switch
+## stays for the 0.34.0 fingerprint tests: while it is off, `state()` is always
+## summer (Christmas stays as it was) and `dress_for()` returns the legacy cap
+## flag as a number, restoring the bit-identical production meshes.
 ##
 ## `dress` is the whole clothing state that replaces the old Christmas-cap bool in
 ## shape/variant keys: 0 = plain (today without the cap), 1 = plain with the
@@ -31,9 +31,9 @@ const DRESS_CHRISTMAS := 5
 ## The six pilot looks: C, kluk, babička, turista, železničář, holčička.
 const PILOT_LOOKS := [0, 1, 6, 7, 8, 10]
 
-## Production switch of the pilot. Off by default; the capture tool and tests turn
-## it on. Nothing in the game reads it while it is off.
-static var enabled := false
+## Production switch. On in the game; the 0.34.0 fingerprint tests turn it off
+## to verify the legacy meshes stay bit-identical.
+static var enabled := true
 
 ## Hand-matched outfits per pilot look and state. Fields:
 ## `layer` none/sweater/vest/jacket/coat (the torso shell, in the clothes colour;
@@ -172,6 +172,12 @@ static func state(season: String, christmas: bool) -> int:
 static func dress_for(season: String, christmas: bool) -> int:
 	if not enabled:
 		return DRESS_PLAIN_CHRISTMAS if christmas else DRESS_PLAIN
+	# The view's Christmas flag outside winter exists only as a manual setting
+	# (tests, tools): production geometry never produces it, because
+	# `christmas_active()` already implies winter. Keep it on the legacy dress
+	# so those paths still show the plain Christmas cap as before.
+	if christmas and season != "winter":
+		return DRESS_PLAIN_CHRISTMAS
 	match state(season, christmas):
 		STATE_SPRING:
 			return DRESS_SPRING

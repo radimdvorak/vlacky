@@ -178,7 +178,9 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	await _cache_checks(view, world, check)
 	_fingerprint_checks(view, check)
 	_cold_switch_checks(view, check)
-	_seasonal_checks(view, check)
+	await _seasonal_checks(view, check)
+	_cache_retention_checks(view, check)
+	await _season_switch_checks(view, check)
 	_variant_checks(view, world, check)
 	await _still_person_checks(view, world, people, check)
 	_animal_model_checks(view, world, check)
@@ -535,7 +537,9 @@ static func _cache_checks(view, world, check: Callable) -> void:
 static func _seasonal_checks(view, check: Callable) -> void:
 	var shirt := Color("cf825b")
 	var budgets := [2500, 500, 100]
-	# The pure table: states, the legacy dress mapping and determinism.
+	# The pure table first with the production switch off (the 0.34.0 identity),
+	# then on (the shipped seasonal clothing).
+	Outfits.enabled = false
 	check.call(Outfits.STATES == ["spring", "summer", "autumn", "winter", "christmas"], "The outfit states are spring, summer, autumn, winter, christmas")
 	check.call(Outfits.PILOT_LOOKS == [0, 1, 6, 7, 8, 10], "The pilot looks are C, kluk, babiÄŤka, turista, ĹľelezniÄŤĂˇĹ™ and holÄŤiÄŤka")
 	check.call(Outfits.state("winter", true) == Outfits.STATE_CHRISTMAS and Outfits.state("summer", true) == Outfits.STATE_SUMMER
@@ -548,9 +552,11 @@ static func _seasonal_checks(view, check: Callable) -> void:
 				legacy_ok = false
 	check.call(legacy_ok, "With the pilot off, dress_for() returns today's cap flag as a number for every season")
 	check.call(Outfits.outfit(0, Outfits.STATE_WINTER) == Outfits.outfit(0, Outfits.STATE_WINTER)
-		and Outfits.outfit(0, Outfits.STATE_SUMMER).is_empty() and Outfits.outfit(2, Outfits.STATE_WINTER).is_empty()
+		and Outfits.outfit(0, Outfits.STATE_SUMMER).is_empty() and Outfits.outfit(17, Outfits.STATE_SUMMER).is_empty()
+		and Outfits.has_outfit(2, Outfits.STATE_WINTER) and not Outfits.has_outfit(2, Outfits.STATE_SUMMER)
+		and Outfits.normalize_dress(2, 121) == 0 and Outfits.normalize_dress(8, Outfits.DRESS_SPRING) == 0
 		and Outfits.outfit(8, Outfits.STATE_CHRISTMAS).headwear == "santa" and Outfits.outfit(8, Outfits.STATE_WINTER).headwear == "keep",
-		"outfit() is deterministic, empty in summer and outside the pilot, and swaps the railway cap at Christmas")
+		"outfit() is deterministic, empty where unchanged, swaps the railway cap at Christmas, and dress keys normalize")
 	var mutable: Dictionary = Outfits.outfit(0, Outfits.STATE_WINTER)
 	mutable["layer"] = "broken"
 	check.call(Outfits.outfit(0, Outfits.STATE_WINTER).layer == "coat", "outfit() returns a copy the caller cannot poison")
@@ -558,7 +564,7 @@ static func _seasonal_checks(view, check: Callable) -> void:
 	# view cache filled by the earlier legacy checks, and 2D legacy wins over dress.
 	var local := ModelLOD.new()
 	local.configure(view)
-	for look in Outfits.PILOT_LOOKS + [2, 17]:
+	for look in Looks.count():
 		for dress in [0, 1]:
 			for lod in 3:
 				var fresh_mesh: Mesh = local.mesh("person", shirt, lod, look, dress).mesh
@@ -566,7 +572,7 @@ static func _seasonal_checks(view, check: Callable) -> void:
 				check.call(_same_points(fresh_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX], cached_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
 					and fresh_mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR] == cached_mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR],
 					"Disabled pilot look %d dress %d LOD %d is bit-identical to the production mesh" % [look, dress, lod])
-	for look in Outfits.PILOT_LOOKS:
+	for look in Looks.count():
 		for christmas_flag in [false, true]:
 			var legacy_canvas := CanvasCounter.new()
 			CharacterArt.draw_character(legacy_canvas, "person", shirt, christmas_flag, look)
@@ -578,9 +584,9 @@ static func _seasonal_checks(view, check: Callable) -> void:
 	Outfits.enabled = true
 	check.call(Outfits.dress_for("spring", false) == 2 and Outfits.dress_for("autumn", false) == 3
 		and Outfits.dress_for("winter", false) == 4 and Outfits.dress_for("winter", true) == 5
-		and Outfits.dress_for("summer", true) == 0 and Outfits.state("winter", true) == Outfits.STATE_CHRISTMAS,
-		"Enabled, dress_for() maps the seasons and ignores Christmas outside winter")
-	for look in Outfits.PILOT_LOOKS:
+		and Outfits.dress_for("summer", true) == 1 and Outfits.state("winter", true) == Outfits.STATE_CHRISTMAS,
+		"Enabled, dress_for() maps the seasons; Christmas outside winter stays the legacy cap dress")
+	for look in Looks.count():
 		var summer_mesh: Mesh = view.model_lod.mesh("person", shirt, 0, look, 0).mesh
 		for dress in [0, 2, 3, 4, 5]:
 			var outfit: Dictionary = Outfits.outfit(look, Outfits.dress_state(dress)) if dress >= 2 else {}
@@ -613,13 +619,20 @@ static func _seasonal_checks(view, check: Callable) -> void:
 					check.call(_has_colour(arrays[Mesh.ARRAY_COLOR], outfit.mitten_color), "Seasonal %s paints its mittens" % label)
 				if lod == 0 and String(outfit.get("boots", "low")) == "tall":
 					check.call(_has_boot_leg(mesh), "Seasonal %s paints tall boots on the leg" % label)
-				if lod == 0 and dress >= 2 and not (look == 8 and dress == 2):
-					check.call(_different_from(mesh, summer_mesh), "Seasonal %s differs from the summer look" % label)
+				if lod == 0 and dress >= 2:
+					# A dress that normalizes to summer, or an outfit with no visual
+					# effect (e.g. a spring entry repeating the summer clothes),
+					# must stay identical to the summer mesh; everything else differs.
+					var nd: int = Outfits.normalize_dress(look, dress)
+					var expect_different: bool = nd != 0 and _outfit_visible(outfit, Looks.look(look).clothes, false)
+					check.call(_different_from(mesh, summer_mesh) == expect_different, "Seasonal %s %s from the summer look" % [label, "differs" if expect_different else "matches"])
 			if knit_on:
+				# Above 0.56 m only the kulich dome itself lives; lower down the
+				# accent colour can legitimately appear (pigtail ties, collar).
 				var winter_mesh: Mesh = view.model_lod.mesh("person", shirt, 0, look, dress).mesh
-				check.call(_has_colour_above(winter_mesh, outfit.knit_color, 0.47), "Look %d winter knitted cap paints above the forehead" % look)
+				check.call(_has_colour_above(winter_mesh, outfit.knit_color, 0.56), "Look %d winter knitted cap paints above the forehead" % look)
 				var christmas_mesh: Mesh = view.model_lod.mesh("person", shirt, 0, look, 5).mesh
-				check.call(not _has_colour_above(christmas_mesh, outfit.knit_color, 0.47), "Look %d Christmas cap replaces the knitted cap (one cap)" % look)
+				check.call(not _has_colour_above(christmas_mesh, outfit.knit_color, 0.56), "Look %d Christmas cap replaces the knitted cap (one cap)" % look)
 	# The railway spring outfit is unchanged by design, at every LOD.
 	for lod in 3:
 		check.call(_same_points(view.model_lod.mesh("person", shirt, lod, 8, 2).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX],
@@ -631,7 +644,7 @@ static func _seasonal_checks(view, check: Callable) -> void:
 	var builder := CharacterModels.new()
 	var recolour := ModelLOD.new()
 	recolour.configure(view)
-	for look in Outfits.PILOT_LOOKS:
+	for look in Looks.count():
 		for dress in [2, 3, 4, 5]:
 			for colour in [shirt, Color("648fc0"), Color(0, 0, 0)]:
 				for lod in 3:
@@ -653,21 +666,20 @@ static func _seasonal_checks(view, check: Callable) -> void:
 						"Seasonal look %d dress %d LOD %d recolour matches the full build" % [look, dress, lod])
 					view.payload_root.remove_child(model)
 					model.queue_free()
-	# The 2D seasonal portraits draw, differ from summer (railway spring aside)
-	# and replay identically from the dressed cache.
-	for look in Outfits.PILOT_LOOKS:
+	# The 2D seasonal portraits draw, differ from summer where the outfit has a
+	# visible effect, and replay identically from the dressed cache.
+	for look in Looks.count():
 		var summer_canvas := CanvasCounter.new()
 		CharacterArt.draw_character(summer_canvas, "person", shirt, false, look, 0)
 		for dress in [2, 3, 4, 5]:
 			var canvas := CanvasCounter.new()
 			CharacterArt.draw_character(canvas, "person", shirt, false, look, dress)
 			var same := canvas.signature == summer_canvas.signature
-			# Railway spring is unchanged by design; its autumn differs only in the
-			# tall boots, which the portrait crop does not show.
-			var unchanged: bool = look == 8 and dress in [2, 3]
+			var outfit_2d: Dictionary = Outfits.outfit(look, Outfits.dress_state(dress))
+			var unchanged: bool = Outfits.normalize_dress(look, dress) == 0 or not _outfit_visible(outfit_2d, Looks.look(look).clothes, true)
 			check.call(canvas.calls > 0 and (same if unchanged else not same),
-				"The 2D look %d dress %d draws%s" % [look, dress, " unchanged (railway spring/autumn boots)" if unchanged else " differently from summer"])
-	for look in Outfits.PILOT_LOOKS:
+				"The 2D look %d dress %d draws%s" % [look, dress, " unchanged (no visible outfit effect)" if unchanged else " differently from summer"])
+	for look in Looks.count():
 		# Cached replay must equal a direct uncached drawing (not another cache hit).
 		CharacterArt.cached_looks = false
 		var direct := BatchCanvas.new(null)
@@ -683,8 +695,143 @@ static func _seasonal_checks(view, check: Callable) -> void:
 		check.call(first.recorded() == direct.recorded() and again.recorded() == direct.recorded(),
 			"The cached 2D winter look %d matches the direct drawing" % look)
 	CharacterArt.cached_looks = true
-	Outfits.enabled = false
+	Outfits.enabled = true
 	view.christmas = false
+
+
+## Whether an outfit changes anything visible: a covering layer, a scarf,
+## mittens, a changed headwear or tights always do; tall boots count in 3D
+## always and in 2D only where the portrait shows legs (dress looks).
+static func _outfit_visible(outfit: Dictionary, clothes: int, two_d: bool) -> bool:
+	if outfit.is_empty():
+		return false
+	if String(outfit.get("layer", "none")) != "none":
+		return true
+	if bool(outfit.get("scarf", false)) or bool(outfit.get("mittens", false)):
+		return true
+	if String(outfit.get("headwear", "keep")) != "keep":
+		return true
+	if outfit.has("tights"):
+		return true
+	return String(outfit.get("boots", "low")) == "tall" and (not two_d or clothes == 3)
+
+
+## Cache retention in production: only the current and the previous dress keep
+## their shapes and variants; older dresses are released when the dress moves
+## on. A partially prepared abandoned dress never counts as ready, returning
+## to it completes it, and a world reset clears the seasonal shapes too.
+static func _cache_retention_checks(view, check: Callable) -> void:
+	Outfits.enabled = true
+	var cache := ModelLOD.new()
+	cache.configure(view)
+	var poses: Array = view.source.read_payloads()
+	var first_person: Object = null
+	for pose in poses:
+		if pose.kind == "person":
+			first_person = pose
+			break
+	check.call(first_person != null, "The retention check finds a person pose")
+	if first_person == null:
+		return
+	var look: int = Looks.normalize(first_person.look)
+	cache.prepare_person_shapes(poses, 4, 100000)
+	check.call(cache.person_shapes_ready(look, 4), "Winter shapes prepare for look %d" % look)
+	# A variant of the winter dress exists now; it must survive one dress change
+	# (it is the previous dress then) and go at the next.
+	cache.mesh("person", Color("cf825b"), 0, look, 4)
+	cache.prepare_person_shapes(poses, 3, 100000)
+	check.call(cache.person_shapes_ready(look, 4) and cache.person_shapes_ready(look, 3), "The previous dress stays retained after one change")
+	cache.prepare_person_shapes(poses, 2, 100000)
+	var kept_winter_shape := false
+	var kept_winter_variant := false
+	for key in cache.shapes.keys():
+		if key[0] == look and key[2] == Outfits.normalize_dress(look, 4):
+			kept_winter_shape = true
+	for key in cache.templates.keys():
+		if key is Array and key.size() == 6 and key[0] == "person" and key[5] == look and key[3] == Outfits.normalize_dress(look, 4):
+			kept_winter_variant = true
+	check.call(not kept_winter_shape and not kept_winter_variant, "Shapes and variants of a dress two steps back are released")
+	check.call(cache.person_shapes_ready(look, 3) and cache.person_shapes_ready(look, 2), "Current and previous dresses stay ready")
+	# Rapid changes: a sliced winter preparation abandoned for autumn must not
+	# read as ready, and returning to winter completes it.
+	var rapid := ModelLOD.new()
+	rapid.configure(view)
+	rapid.prepare_person_shapes(poses, 4, 1)
+	rapid.prepare_person_shapes(poses, 3, 100000)
+	check.call(not rapid.person_shapes_ready(look, 4), "An abandoned partial preparation does not count as ready")
+	rapid.prepare_person_shapes(poses, 4, 100000)
+	check.call(rapid.person_shapes_ready(look, 4), "Returning to a dress completes its preparation")
+	rapid.release_world_cache()
+	check.call(rapid.person_shape_count() == 0 and rapid.pending_person_shapes(poses, 4) > 0, "A world reset clears the seasonal shapes too")
+	# A colour change reuses the dressed shape: same vertices, recoloured.
+	var first: Mesh = cache.mesh("person", Color("cf825b"), 0, look, 3).mesh
+	var second: Mesh = cache.mesh("person", Color("648fc0"), 0, look, 3).mesh
+	var fa: Array = first.surface_get_arrays(0)
+	var sa: Array = second.surface_get_arrays(0)
+	check.call(_same_points(fa[Mesh.ARRAY_VERTEX], sa[Mesh.ARRAY_VERTEX]) and fa[Mesh.ARRAY_COLOR] != sa[Mesh.ARRAY_COLOR],
+		"A colour change recolours the dressed shape without rebuilding it")
+
+
+## A real season switch in the running view (the production path): payloads
+## adopt the new dress once its shapes are ready, the 2D figures redraw in
+## the new dress, and switching back restores the summer look.
+static func _season_switch_checks(view, check: Callable) -> void:
+	Outfits.enabled = true
+	var world = view.source
+	var main = view.get_parent()
+	if main != null and main.has_method("_set_season"):
+		main._set_season("winter")
+	else:
+		world.season = "winter"
+	await view.rebuild(world)
+	var poses: Array = view.source.read_payloads()
+	for i in 400:
+		if view.model_lod.pending_person_shapes(poses, 4) == 0:
+			break
+		view.sync()
+		await view.get_tree().process_frame
+	view.sync()
+	check.call(view.model_lod.pending_person_shapes(poses, 4) == 0, "Winter shapes finish preparing after the season switch")
+	var found_winter := false
+	for id in view.payloads:
+		var node = view.payloads[id]
+		if node.has_meta("character_dress") and int(node.get_meta("character_dress")) == 4:
+			found_winter = true
+	check.call(found_winter, "3D payloads wear the winter dress after the switch")
+	var figure = null
+	if main != null and "_cargo" in main:
+		for item in main._cargo:
+			if item.character_kind == "person":
+				figure = item
+				break
+	if figure != null:
+		figure.queue_redraw()
+		await view.get_tree().process_frame
+		await view.get_tree().process_frame
+		check.call(figure._drawn_dress == 4, "The 2D figure redraws in the winter dress after the switch")
+	if main != null and main.has_method("_set_season"):
+		main._set_season("summer")
+	else:
+		world.season = "summer"
+	await view.rebuild(world)
+	poses = view.source.read_payloads()
+	for i in 400:
+		if view.model_lod.pending_person_shapes(poses, 0) == 0:
+			break
+		view.sync()
+		await view.get_tree().process_frame
+	view.sync()
+	var found_summer := false
+	for id in view.payloads:
+		var node = view.payloads[id]
+		if node.has_meta("character_dress") and int(node.get_meta("character_dress")) == 0:
+			found_summer = true
+	check.call(found_summer, "3D payloads return to the summer dress after switching back")
+	if figure != null:
+		figure.queue_redraw()
+		await view.get_tree().process_frame
+		await view.get_tree().process_frame
+		check.call(figure._drawn_dress == 0, "The 2D figure redraws in the summer dress after switching back")
 
 
 static func _different_from(a: Mesh, b: Mesh) -> bool:
@@ -1038,7 +1185,8 @@ static func _hash_recorded(recorded: Array) -> String:
 
 
 static func _fingerprint_checks(view, check: Callable) -> void:
-	check.call(not Outfits.enabled, "The fingerprint reference runs with the pilot off")
+	# The reference is the pre-seasonal production: pilot switch off for this section.
+	Outfits.enabled = false
 	var local := ModelLOD.new()
 	local.configure(view)
 	var colours := [Color("cf825b"), Color("5a3d99")]
@@ -1061,6 +1209,7 @@ static func _fingerprint_checks(view, check: Callable) -> void:
 				check.call(_FINGERPRINT_2D.has(key) and _hash_recorded(canvas.recorded()) == _FINGERPRINT_2D[key],
 					"The 2D look %d cap %d colour %d matches the 0ba83e3 fingerprint" % [look, cap, ci])
 	CharacterArt.cached_looks = true
+	Outfits.enabled = true
 
 
 ## A ModelLOD whose preparation builds at most one shape per call, so the cold

@@ -25,6 +25,12 @@ var shapes := {}
 var _ready_masks: Array = []
 
 
+## The dresses preparation currently serves: shapes and variants are retained
+## for the current and the previous dress only (see `_prune_seasonal_shapes`).
+var _current_dress := -1
+var _previous_dress := 0
+
+
 func _init() -> void:
 	_ready_masks = _fresh_masks()
 
@@ -332,6 +338,8 @@ func _touch_variant(key: Array) -> void:
 func release_world_cache() -> void:
 	world_cache_releases += 1
 	shapes.clear()
+	_current_dress = -1
+	_previous_dress = 0
 	_ready_masks = _fresh_masks()
 	shapes_built = 0
 	variants_built = 0
@@ -383,8 +391,33 @@ func person_shape_count() -> int:
 ## `budget_us` of work per call. The view keeps the previous meshes until all three
 ## LODs of a look are ready, so a dress switch is spread over frames instead of one
 ## freeze. The readiness bitmask keeps the warmed path allocation-free.
+## Drops the shapes and colour variants of dresses older than the previous one:
+## the cache holds the current dress plus its predecessor (an instant toggle
+## back), never the whole 18 x 6 x 3 matrix. Runs only when the requested dress
+## actually changes, never per frame.
+func _prune_seasonal_shapes() -> void:
+	for key in shapes.keys():
+		var shape_dress: int = key[2]
+		var shape_look: int = key[0]
+		if shape_dress != PersonOutfits.normalize_dress(shape_look, _current_dress) and shape_dress != PersonOutfits.normalize_dress(shape_look, _previous_dress):
+			shapes.erase(key)
+	var dropped: Array = []
+	for key in templates.keys():
+		if key is Array and key.size() == 6 and key[0] == "person":
+			var variant_look: int = key[5]
+			if key[3] != PersonOutfits.normalize_dress(variant_look, _current_dress) and key[3] != PersonOutfits.normalize_dress(variant_look, _previous_dress):
+				dropped.append(key)
+	for key in dropped:
+		templates.erase(key)
+		_variant_uses.erase(key)
+
+
 func prepare_person_shapes(poses: Array, dress: int, budget_us := 2500) -> void:
 	_sync_variant()
+	if dress != _current_dress:
+		_previous_dress = _current_dress if _current_dress >= 0 else 0
+		_current_dress = dress
+		_prune_seasonal_shapes()
 	var started := Time.get_ticks_usec()
 	for pose in poses:
 		if pose.kind != "person": continue
