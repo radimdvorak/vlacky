@@ -2491,6 +2491,16 @@ static func _walk_helper_checks(check: Callable) -> void:
 ## exclusion, the simultaneous cap with nearest-wins, removal slot release,
 ## the fixed-LOD still path, and the generation reset. Restores the view to
 ## the default off state for the checks that follow in `run()`.
+## Live payload figures of `items` currently carrying the walk material.
+static func _count_walk_materials(view, items: Array) -> int:
+	var count := 0
+	for item in items:
+		var enode: Node3D = view.payloads.get(item.get_instance_id())
+		if enode != null and (enode.get_child(0) as MeshInstance3D).material_override == view.person_walk_material():
+			count += 1
+	return count
+
+
 static func _walk_integration_checks(view, world, people, tree, check: Callable) -> void:
 	var person: Main.Cargo = people[0]
 	var pid: int = person.get_instance_id()
@@ -2675,6 +2685,14 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	var immediate_holders: int = helper.slot_count()
 	check.call(far_lod_holders == 0 and immediate_holders <= PersonWalk.MAX_ANIMATED,
 		"The animation cap holds immediately after LOD changes, before any sync")
+	# Exact accounting for the count below: stand the main figure down and
+	# pause the sim, so the extras are the only candidates.
+	person.place(world._cargo_layer, person.position, false)
+	world.set_simulation_paused(true)
+	for i in 8:
+		await tree.process_frame
+		view.sync()
+	view.model_lod.update(720.0, true)
 	view.sync()
 	var animated_count := 0
 	var nearest_extra: Main.Cargo = null
@@ -2696,10 +2714,12 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 			animated_count += 1
 	var nearest_part: MeshInstance3D = view.payloads[nearest_extra.get_instance_id()].get_child(0)
 	var farthest_part: MeshInstance3D = view.payloads[farthest_extra.get_instance_id()].get_child(0)
-	check.call(animated_count <= PersonWalk.MAX_ANIMATED
+	check.call(animated_count == mini(PersonWalk.MAX_ANIMATED, extras.size())
+		and helper.slot_count() == mini(PersonWalk.MAX_ANIMATED, extras.size())
 		and nearest_part.material_override == view.person_walk_material()
 		and farthest_part.material_override == view.vertex_material(),
-		"The simultaneous animation cap animates only the nearest walkers")
+		"The simultaneous animation cap animates exactly the nearest walkers up to the maximum")
+	world.set_simulation_paused(false)
 	# Removing an animated figure releases its payload and its walk slot.
 	var slots_before: int = helper.slot_count()
 	var removed_id: int = nearest_extra.get_instance_id()
@@ -2838,6 +2858,159 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 		"A wish-bubble figure keeps its mesh at index 0 and its bubble across the settle swap and LOD changes")
 	world._cargo.erase(bubble_extra)
 	bubble_extra.queue_free()
+	for i in 4:
+		await tree.process_frame
+		view.sync()
+	# Candidate replacement at a full cap: a holder leaves and a new walker
+	# arrives, three times; the holder count must stay exactly at the cap
+	# (stale winner flags from a larger candidate set would hand out a
+	# 33rd slot). Extras are appended nearest-first so the winner flags
+	# are [1 x32, 0, 0]: removing the nearest holder shifts every index,
+	# and a surviving flag byte would land on a far non-holder while the
+	# fill seats the fresh (nearest) walker at the end. Sim paused and
+	# main figure standing: only these extras are candidates.
+	person.place(world._cargo_layer, person.position, false)
+	world.set_simulation_paused(true)
+	for i in 10:
+		await tree.process_frame
+		view.sync()
+	view.camera.global_position = model.global_position + Vector3(0.0, 0.5, 2.2)
+	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	var churn_extras: Array = []
+	for i in 34:
+		var churn := Main.Cargo.new()
+		churn.character_kind = "person"
+		churn.person_color = shirt_color(i + 2)
+		churn.look = i % 18
+		world._cargo_layer.add_child(churn)
+		world._cargo.append(churn)
+		var cat: Vector2 = person.position + Vector2(20 + i * 3, 0)
+		churn.place(world._cargo_layer, cat, false)
+		churn.walk_to(cat + Vector2(500, 0), 500.0 / 70.0)
+		churn_extras.append(churn)
+	for i in 4:
+		await tree.process_frame
+		view.sync()
+	view.model_lod.update(720.0, true)
+	view.sync()
+	var churn_ok: bool = helper.slot_count() == PersonWalk.MAX_ANIMATED
+	for cycle in 3:
+		var victim: Main.Cargo = null
+		var victim_d := INF
+		for extra2 in churn_extras:
+			var enode2: Node3D = view.payloads.get(extra2.get_instance_id())
+			if enode2 == null:
+				continue
+			if (enode2.get_child(0) as MeshInstance3D).material_override == view.person_walk_material():
+				var d2 := enode2.global_position.distance_squared_to(view.camera.global_position)
+				if d2 < victim_d:
+					victim_d = d2
+					victim = extra2
+		if victim == null:
+			churn_ok = false
+			break
+		world._cargo.erase(victim)
+		victim.queue_free()
+		churn_extras.erase(victim)
+		var fresh := Main.Cargo.new()
+		fresh.character_kind = "person"
+		fresh.person_color = shirt_color(cycle + 5)
+		fresh.look = (cycle * 7) % 18
+		world._cargo_layer.add_child(fresh)
+		world._cargo.append(fresh)
+		var fat: Vector2 = person.position + Vector2(24, 6)
+		fresh.place(world._cargo_layer, fat, false)
+		fresh.walk_to(fat + Vector2(500, 0), 500.0 / 70.0)
+		churn_extras.append(fresh)
+		# Assert right after this first sync: a later selection would trim
+		# an over-assignment back to the cap and hide a stale-flag leak.
+		view.sync()
+		if helper.slot_count() != PersonWalk.MAX_ANIMATED or _count_walk_materials(view, churn_extras) != PersonWalk.MAX_ANIMATED:
+			churn_ok = false
+			break
+		for i in 3:
+			await tree.process_frame
+			view.sync()
+			view.model_lod.update(720.0, true)
+		view.sync()
+		if helper.slot_count() != PersonWalk.MAX_ANIMATED or _count_walk_materials(view, churn_extras) != PersonWalk.MAX_ANIMATED:
+			churn_ok = false
+			break
+	check.call(churn_ok, "Replacing holders at a full cap keeps exactly the maximum animated")
+	# Deferred destruction must not double-book slots: remove every current
+	# holder and add as many fresh walkers in the same sync; counting every
+	# mesh instance still in the tree (queued-for-free models included)
+	# right after that single sync must stay within the cap.
+	var old_holders: Array = []
+	for extra2 in churn_extras:
+		var enode4: Node3D = view.payloads.get(extra2.get_instance_id())
+		if enode4 != null and (enode4.get_child(0) as MeshInstance3D).material_override == view.person_walk_material():
+			old_holders.append(extra2)
+	for extra2 in old_holders:
+		world._cargo.erase(extra2)
+		extra2.queue_free()
+		churn_extras.erase(extra2)
+	for i in old_holders.size():
+		var repl := Main.Cargo.new()
+		repl.character_kind = "person"
+		repl.person_color = shirt_color(i + 3)
+		repl.look = i % 18
+		world._cargo_layer.add_child(repl)
+		world._cargo.append(repl)
+		var rat: Vector2 = person.position + Vector2(-150 + (i % 10) * 33, -70 + (i / 10) * 48)
+		repl.place(world._cargo_layer, rat, false)
+		repl.walk_to(rat + Vector2(500, 0), 500.0 / 70.0)
+		churn_extras.append(repl)
+	view.sync()
+	var in_tree_walk := 0
+	for inst in view.payload_root.find_children("*", "MeshInstance3D", true, false):
+		if (inst as MeshInstance3D).material_override == view.person_walk_material():
+			in_tree_walk += 1
+	check.call(in_tree_walk <= PersonWalk.MAX_ANIMATED and helper.slot_count() <= PersonWalk.MAX_ANIMATED,
+		"Removing all holders and adding replacements in one sync never exceeds the cap, queued frees included")
+	for i in 3:
+		await tree.process_frame
+		view.sync()
+	for extra2 in churn_extras:
+		world._cargo.erase(extra2)
+		extra2.queue_free()
+	churn_extras.clear()
+	for i in 4:
+		await tree.process_frame
+		view.sync()
+	# One camera jump across the LOD boundary at 90 walkers must run the
+	# slot selection exactly once for the whole pass, not once per figure.
+	var batch_extras: Array = []
+	for i in 90:
+		var bextra := Main.Cargo.new()
+		bextra.character_kind = "person"
+		bextra.person_color = shirt_color(i + 1)
+		bextra.look = i % 18
+		world._cargo_layer.add_child(bextra)
+		world._cargo.append(bextra)
+		var bat: Vector2 = person.position + Vector2(-260 + (i % 10) * 55, -120 + (i / 10) * 30)
+		bextra.place(world._cargo_layer, bat, false)
+		bextra.walk_to(bat + Vector2(600, 0), 600.0 / 70.0)
+		batch_extras.append(bextra)
+	view.camera.global_position = model.global_position + Vector3(0.0, 1.0, 40.0)
+	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	for i in 3:
+		await tree.process_frame
+		view.sync()
+		view.model_lod.update(720.0, true)
+	view.model_lod.sliced = false
+	var refreshes_before: int = view.walk_refreshes
+	view.camera.global_position = model.global_position + Vector3(0.0, 0.5, 2.4)
+	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	check.call(view.walk_refreshes - refreshes_before == 1 and helper.slot_count() <= PersonWalk.MAX_ANIMATED,
+		"A camera jump across the LOD boundary runs one slot selection for the whole pass")
+	view.model_lod.sliced = true
+	for extra2 in batch_extras:
+		world._cargo.erase(extra2)
+		extra2.queue_free()
+	batch_extras.clear()
+	world.set_simulation_paused(false)
 	for i in 4:
 		await tree.process_frame
 		view.sync()

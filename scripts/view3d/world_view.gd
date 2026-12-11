@@ -324,6 +324,11 @@ var _wc_id := PackedInt64Array()
 var _wc_win := PackedByteArray()
 ## Walking/settling non-candidates (LOD 2 or hidden) from the same pass.
 var _wc_nc := PackedInt64Array()
+## Set by the LOD hook; the slot selection then runs once when the LOD
+## pass finishes (`on_character_lod_pass_finished`), not once per figure.
+var _walk_refresh_needed := false
+## Diagnostic: slot selections run (tests count LOD-pass batching with it).
+var walk_refreshes := 0
 ## Static meshes merge per square region of this many 3D units (~600 world units).
 const MERGE_REGION := 12.0
 var _switches: Dictionary = {}
@@ -522,6 +527,7 @@ func rebuild(state: State, cold := false) -> void:
 	if world_changed:
 		model_lod.release_world_cache()
 		if _person_walk != null:
+			_release_held_walk_instances()
 			_person_walk.clear()
 		_walk_active_count = 0
 		for model in payloads.values():
@@ -2189,6 +2195,7 @@ func _sync_payloads() -> void:
 	if walk_on != _walk_toggle_on:
 		_walk_toggle_on = walk_on
 		if _person_walk != null:
+			_release_held_walk_instances()
 			_person_walk.clear()
 		var person_ids: Array = []
 		for pid in payloads.keys():
@@ -2256,6 +2263,7 @@ func _sync_payloads() -> void:
 				previous_level = int(payloads[pose.id].get_meta("lod_level", -1))
 			if payloads.has(pose.id) and _payload_styles.get(pose.id) != style:
 				if _person_walk != null:
+					_person_walk.destroy_held_instance(pose.id, payloads[pose.id])
 					_person_walk.forget(pose.id)
 				payloads[pose.id].queue_free()
 				payloads.erase(pose.id)
@@ -2363,6 +2371,7 @@ func _sync_payloads() -> void:
 	for id in payloads.keys():
 		if not live.has(id):
 			if _person_walk != null:
+				_person_walk.destroy_held_instance(id, payloads[id])
 				_person_walk.forget(id)
 			payloads[id].queue_free()
 			payloads.erase(id)
@@ -2375,8 +2384,9 @@ func _sync_payloads() -> void:
 	# writes for all walkers/settlers. Skipped entirely when the previous
 	# sync counted nobody walking or settling, so a standing crowd works
 	# exactly as with the switch off.
-	if walk_on and _walk_active_count > 0:
+	if walk_on and (_walk_active_count > 0 or _walk_refresh_needed):
 		_refresh_walk_slots(walk_dt)
+		_walk_refresh_needed = false
 	_walk_active_count = walked_this_sync if walk_on else 0
 
 
@@ -2682,26 +2692,39 @@ func _is_walk_hidden(id: int) -> bool:
 
 
 ## Called by `ModelLOD.set_character_lod` right after a person mesh/material
-## swap: re-runs the single slot selection at once (dt 0: material apply or
-## release only), so the simultaneous cap holds immediately after a LOD
-## change instead of at the next sync. A figure that switched without
-## winning a slot gets the plain material here.
-func on_character_lod_switched(model: Node3D) -> void:
+## swap. Only marks the slot selection as needed: a camera jump across a
+## LOD boundary switches dozens of figures in one pass, and selecting per
+## figure would churn materials dozens of times in a single frame. The
+## selection runs once when the pass finishes
+## (`on_character_lod_pass_finished`, called by `ModelLOD.update`), still
+## before the frame draws, so the cap holds in that same frame and a
+## figure switched without a slot ends up plain. A switch inside
+## `_sync_payloads` is consumed by that sync's own walk pass.
+func on_character_lod_switched(_model: Node3D) -> void:
 	if _person_walk == null or not options.person_walk_animation:
 		return
-	var pid := 0
-	for id in payloads.keys():
-		if payloads[id] == model:
-			pid = id
-			break
-	if pid == 0:
+	_walk_refresh_needed = true
+
+
+## Called once by `ModelLOD.update` after a LOD pass (any slice of it):
+## runs the pending slot selection a single time.
+func on_character_lod_pass_finished() -> void:
+	if not _walk_refresh_needed:
 		return
-	var pose = _live_payload_poses.get(pid)
-	if pose == null:
-		return
-	if not pose.walking and not _person_walk.has_state(pid) and _person_walk.slot_count() == 0:
+	_walk_refresh_needed = false
+	if _person_walk == null or not options.person_walk_animation:
 		return
 	_refresh_walk_slots(0.0)
+
+
+## Destroy every held walk instance immediately (freeing its uniform slot)
+## before bulk model teardown drops the helper bookkeeping, so queued-free
+## instances cannot double-book slots against same-frame assignments.
+func _release_held_walk_instances() -> void:
+	if _person_walk == null:
+		return
+	for hid in _person_walk.holder_ids():
+		_person_walk.destroy_held_instance(hid, payloads.get(hid))
 
 
 ## The one place that decides which walking figures hold a walk-animation
@@ -2718,6 +2741,7 @@ func on_character_lod_switched(model: Node3D) -> void:
 ## Drives one `PersonWalk.update` per candidate: losers first (release),
 ## then winners (assign/swing).
 func _refresh_walk_slots(dt: float) -> void:
+	walk_refreshes += 1
 	var helper = _walk_helper()
 	var walk_mat := person_walk_material()
 	var plain_mat := vertex_material()
@@ -2740,6 +2764,10 @@ func _refresh_walk_slots(dt: float) -> void:
 		_wc_dist.append(mnode.global_position.distance_squared_to(camera.global_position))
 	var count := _wc_id.size()
 	_wc_win.resize(count)
+	# Surviving bytes from a larger previous candidate set must not leak:
+	# a stale 1 would hand its seat to whichever candidate now sits at
+	# that index and break the cap in the apply pass below.
+	_wc_win.fill(0)
 	# Non-candidates that still walk or settle (LOD 2, hidden in first
 	# person) get their strength tracked and any held material released
 	# here, before assignments below: without the ramp their strength

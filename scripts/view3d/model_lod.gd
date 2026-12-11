@@ -880,7 +880,16 @@ static func level(camera: Camera3D, logical_height: float, center: Vector3, exte
 	if previous == 2 and pixels <= medium_limit * 1.15: return 2
 	return 0 if pixels > near_limit else (1 if pixels > medium_limit else 2)
 
+## One LOD pass (possibly one slice of a sliced pass). Afterwards the view
+## gets a single finish call so batched reactions to LOD switches (the
+## walk-animation slot selection) run once per pass, not per figure.
 func update(logical_height: float, force := false) -> void:
+	_update_pass(logical_height, force)
+	if view != null and view.has_method("on_character_lod_pass_finished"):
+		view.on_character_lod_pass_finished()
+
+
+func _update_pass(logical_height: float, force := false) -> void:
 	var now := Time.get_ticks_msec()
 	var camera: Camera3D = view.camera
 	var pixel_scale := logical_height / (2.0 * tan(deg_to_rad(camera.fov) * 0.5))

@@ -108,6 +108,21 @@ func holder_ids() -> PackedInt64Array:
 	return ids
 
 
+## Destroy the figure's held walk instance right now, freeing its uniform
+## slot with it. For models about to be freed themselves (removal, style
+## swap, toggle, rebuild): `forget()` alone would drop the bookkeeping
+## while the queued-free instance still holds its slot until frame end,
+## letting a same-sync refresh hand the slot to a second figure on top.
+func destroy_held_instance(id: int, model: Node3D) -> void:
+	var st: State = _states.get(id)
+	if st == null or not st.has_walk_material or model == null:
+		return
+	var instance := _mesh_instance(model)
+	if instance != null:
+		instance.free()
+	st.has_walk_material = false
+
+
 func forget(id: int) -> void:
 	_states.erase(id)
 
