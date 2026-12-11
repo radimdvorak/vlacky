@@ -317,6 +317,8 @@ var _person_walk = null
 ## The walk switch state the live person models were built for; a runtime
 ## change recreates them (see `_sync_payloads`).
 var _walk_toggle_on := false
+## Set once the PowerVR fallback (below) has logged its one line.
+var _walk_fallback_logged := false
 var _walk_last_msec := 0
 ## Walking-or-settling persons counted by the previous sync's payload loop;
 ## zero means the slot selection scan is skipped entirely (standing crowd
@@ -2199,7 +2201,7 @@ func _sync_payloads() -> void:
 	# (like a style change) and clears helper state, so no frozen limbs or
 	# stray walk materials survive a toggle. The sync delta is taken once
 	# per sync here, never per figure.
-	var walk_on: bool = options.person_walk_animation
+	var walk_on: bool = _walk_animation_effective()
 	if walk_on != _walk_toggle_on:
 		_walk_toggle_on = walk_on
 		if _person_walk != null:
@@ -2704,6 +2706,23 @@ func _walk_powervr_variant() -> bool:
 	return shadow_compatibility
 
 
+## The walk option after the device safety gate: on shadow-workaround
+## (PowerVR BXM) devices the animation stays off unless a walk-shader
+## variant is verified on device (`PersonWalk.POWERVR_VARIANT_VERIFIED`),
+## because the full shader deterministically crashes the PowerVR shader
+## compiler at first use (VLACKY-5, Moto G73). Figures then render exactly
+## as today (static plain material); the block is logged once.
+func _walk_animation_effective() -> bool:
+	if not options.person_walk_animation:
+		return false
+	if shadow_compatibility and not PersonWalk.POWERVR_VARIANT_VERIFIED:
+		if not _walk_fallback_logged:
+			_walk_fallback_logged = true
+			print("Character walk animation disabled on this device: PowerVR shader compiler crash (VLACKY-5), no verified walk shader variant yet.")
+		return false
+	return true
+
+
 func _make_person_walk_material(specular: float) -> ShaderMaterial:
 	var shader := Shader.new()
 	var alpha_line := "ALPHA = 1.0;\n\tALPHA_SCISSOR_THRESHOLD = 0.0;\n\t" if _walk_powervr_variant() else ""
@@ -2737,7 +2756,7 @@ func _is_walk_hidden(id: int) -> bool:
 ## figure switched without a slot ends up plain. A switch inside
 ## `_sync_payloads` is consumed by that sync's own walk pass.
 func on_character_lod_switched(_model: Node3D) -> void:
-	if _person_walk == null or not options.person_walk_animation:
+	if _person_walk == null or not _walk_animation_effective():
 		return
 	_walk_refresh_needed = true
 
@@ -2748,7 +2767,7 @@ func on_character_lod_pass_finished() -> void:
 	if not _walk_refresh_needed:
 		return
 	_walk_refresh_needed = false
-	if _person_walk == null or not options.person_walk_animation:
+	if _person_walk == null or not _walk_animation_effective():
 		return
 	_refresh_walk_slots(0.0)
 

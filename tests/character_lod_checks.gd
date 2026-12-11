@@ -2615,6 +2615,25 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 		and not plain_walk.shader.code.contains("%LEG_AMP%")
 		and not plain_walk.shader.code.contains("%HIP_H%"),
 		"The walk shader carries the substituted ground-contact constants")
+	# Device safety gate (VLACKY-5): with the shadow-workaround flag forced
+	# on and no device-verified walk shader variant, the effective switch
+	# stays off even with the option on (figures stay plain and static).
+	view.shadow_compatibility = true
+	view.options.person_walk_animation = true
+	view.sync()
+	view.sync()
+	var fb_part: MeshInstance3D = _payload_part(view, pid)
+	check.call(not view._walk_animation_effective()
+		and fb_part != null and fb_part.material_override == view.vertex_material(),
+		"On a PowerVR-workaround device without a verified variant the walk animation stays off")
+	view.shadow_compatibility = compat_before
+	# Restoring flips the effective switch back on, which recreates the
+	# person models (fresh ones start at LOD 2 until a LOD pass assigns
+	# them, as the game's per-frame pass does); settle that here so the
+	# camera-close section below sees the LOD 0 it positions for.
+	view.sync()
+	view.model_lod.update(720.0, true)
+	view.sync()
 	# Camera close so the figure sits in LOD 0/1 for the whole scenario.
 	var model: Node3D = view.payloads[pid]
 	view.camera.global_position = model.global_position + Vector3(0.0, 0.6, 2.4)

@@ -47,6 +47,11 @@ for ($attempt = 0; $attempt -lt 20; $attempt++) {
     Start-Sleep -Milliseconds 250
 }
 if ($appProcessId -notmatch '^\d+$') { throw "Měřicí aplikace neběží. Logy: $directory" }
+# Crash detection: clear the crash buffer so anything appearing there from
+# now on belongs to this run, then fail fast on a native crash (VLACKY-5
+# shader-compiler SIGSEGV killed the app mid-run twice while this wrapper
+# waited out its whole timeout) instead of polling a dead process.
+Read-WalkAdb @('logcat', '-b', 'crash', '-c') -Optional | Out-Null
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $seen = 0
 $closeupDone = $false
@@ -66,6 +71,11 @@ try {
         }
         if ($log -match 'SCRIPT ERROR:') { throw "Měření chůze ohlásilo chybu skriptu. Logy: $directory" }
         if ($log -match 'WALKPROBE_DONE') { break }
+        $crashLog = @(Read-WalkAdb @('logcat', '-d', '-b', 'crash', '-v', 'brief') -Optional)
+        $crashLog | Set-Content -LiteralPath (Join-Path $directory 'crash.log') -Encoding UTF8
+        if (($crashLog -join "`n") -match 'Fatal signal|SIGSEGV|FATAL EXCEPTION') { throw "Měřicí aplikace spadla (nativní pád, viz crash.log). Logy: $directory" }
+        $aliveId = ((Read-WalkAdb @('shell', 'pidof', $package) -Optional | Where-Object { $_ -match '^\d+$' }) -join '').Trim()
+        if ($aliveId -notmatch '^\d+$') { throw "Měřicí aplikace zmizela před dokončením (pád?). Logy: $directory" }
         if ((Get-Date) -ge $deadline) { throw "Měření chůze překročilo časový limit. Logy: $directory" }
         Start-Sleep -Seconds 2
     } while ($true)
@@ -80,7 +90,14 @@ try {
     # of reporting the numbers as a successful measurement.
     if ($allocErrors -gt 0) { throw "Měření chůze hlásí $allocErrors chyb alokace instance uniformů. Logy: $directory" }
     $deadSegments = @($results | Where-Object { $_.walk_on -eq $true -and ($_.slots_max -eq 0 -or $_.walkers_animated_max -eq 0) })
-    if ($deadSegments.Count -gt 0) { throw "Zapnuté segmenty bez jediné animované postavičky: $($deadSegments.label -join ', '). Logy: $directory" }
+    # On a PowerVR-workaround device without a verified walk shader variant
+    # the animation is deliberately blocked (VLACKY-5 fallback): enabled
+    # segments then legitimately animate nobody and must compare equal to
+    # the disabled ones instead of failing as a dead run.
+    $startInfo = $results | Where-Object { $_.start -eq $true } | Select-Object -First 1
+    $walkFallback = $startInfo -ne $null -and $startInfo.walk_powervr_blocked -eq $true
+    if ($walkFallback) { Write-Output "Chůze na tomto zařízení zablokována fallbackem (PowerVR, VLACKY-5): zapnuté segmenty běží staticky." }
+    if ($deadSegments.Count -gt 0 -and -not $walkFallback) { throw "Zapnuté segmenty bez jediné animované postavičky: $($deadSegments.label -join ', '). Logy: $directory" }
 } finally {
     Invoke-Checked $tools.Adb ($target + @('shell', 'am', 'force-stop', $package)) -ErrorAction SilentlyContinue
 }

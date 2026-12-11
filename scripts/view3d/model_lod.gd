@@ -8,6 +8,7 @@ const PersonLooks := preload("res://scripts/person_looks.gd")
 const PersonOutfits := preload("res://scripts/person_outfits.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
+const PersonWalk := preload("res://scripts/view3d/person_walk.gd")
 const CHARACTER_NEAR := 70.0
 const CHARACTER_MEDIUM := 25.0
 var view
@@ -324,7 +325,14 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 
 func _walk_on() -> bool:
 	var opts = _options()
-	return opts != null and opts.get("person_walk_animation") == true
+	if opts == null or opts.get("person_walk_animation") != true:
+		return false
+	# Same device safety gate as the view: no UV2 (and no walk material)
+	# on shadow-workaround devices until a walk-shader variant is verified
+	# there (VLACKY-5 PowerVR compiler crash).
+	if view != null and view.get("shadow_compatibility") == true and not PersonWalk.POWERVR_VARIANT_VERIFIED:
+		return false
+	return true
 
 
 ## A C/D display mode change drops the person templates built for the previous one.

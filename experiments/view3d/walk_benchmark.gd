@@ -23,6 +23,7 @@ const Main := preload("res://scripts/main.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
 const Fixtures := preload("res://experiments/view3d/fixtures.gd")
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
+const PersonWalk := preload("res://scripts/view3d/person_walk.gd")
 const WALKERS := 90
 const SEGMENT_FRAMES := 240
 const WALK_SPEED := 70.0
@@ -71,6 +72,7 @@ func _run() -> void:
 	print("WALKBENCH ", JSON.stringify({
 		"start": true, "os": OS.get_name(), "adapter": RenderingServer.get_video_adapter_name(),
 		"powervr_required": powervr, "walkers": WALKERS,
+		"walk_powervr_blocked": powervr and not PersonWalk.POWERVR_VARIANT_VERIFIED,
 	}))
 	_world = load("res://main.tscn").instantiate()
 	_world.persistence_enabled = false
@@ -89,7 +91,12 @@ func _run() -> void:
 	add_child(_container)
 	_container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_viewport = SubViewport.new()
-	_viewport.size = get_window().size
+	var win_size := get_window().size
+	if win_size.x <= 0 or win_size.y <= 0:
+		win_size = DisplayServer.window_get_size()
+	if win_size.x <= 0 or win_size.y <= 0:
+		win_size = Vector2i(1280, 720)
+	_viewport.size = win_size
 	_viewport.msaa_3d = Viewport.MSAA_2X
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_viewport.own_world_3d = true
@@ -98,6 +105,10 @@ func _run() -> void:
 	_view.model_lod_enabled = true
 	_viewport.add_child(_view)
 	await get_tree().process_frame
+	# The window size can settle only after the first frame (notably on
+	# Android); adopt the real size once it is known.
+	if get_window().size.x > 0 and get_window().size.y > 0 and get_window().size != _viewport.size:
+		_viewport.size = get_window().size
 	await _view.rebuild(_world.world_state)
 	_view.sync()
 	var focus: Vector3 = _view.point(Vector2(820, 520), 0.2)
@@ -106,6 +117,12 @@ func _run() -> void:
 		_people.append(_spawn(i))
 	_reset_scene()
 	await _settle(4)
+	print("WALKPROBE_DIAG ", JSON.stringify({
+		"viewport": [_viewport.size.x, _viewport.size.y],
+		"window": [get_window().size.x, get_window().size.y],
+		"payloads": _view.payloads.size(), "counts": _counts(false),
+	}))
+	await _shader_isolation()
 	for round_no in 2:
 		for walk_on in ([false, true, true, false] if round_no == 0 else [true, false, false, true]):
 			await _segment("walk90", walk_on)
@@ -176,17 +193,31 @@ func _dist_step() -> void:
 		_dist_prev[i] = now
 
 
-## [rendered, animated] walkers this frame: payload present, visible and in
-## the camera frustum; animated additionally carries the walk material.
+## [rendered, animated] walkers this frame: payload present, visible and
+## inside the camera frustum; animated additionally carries the walk
+## material. The frustum test is manual (camera transform + fov + viewport
+## aspect): the engine's `is_position_in_frustum` returned false for the
+## whole crowd on Android (first G73 run reported rendered = 0 while the
+## scene drew the same ~842k primitives as on PC), which would have made
+## the A/B counts meaningless there.
 func _counts(walk_on: bool) -> Array:
 	var walk_mat = _view.person_walk_material() if walk_on else null
 	var rendered := 0
 	var animated := 0
+	var cam: Camera3D = _view.camera
+	var cam_inv := cam.global_transform.affine_inverse()
+	var aspect := float(_viewport.size.x) / maxf(1.0, float(_viewport.size.y))
+	var tan_half := tan(deg_to_rad(cam.fov * 0.5))
 	for item in _people:
 		var node: Node3D = _view.payloads.get(item.get_instance_id())
 		if node == null or not node.visible:
 			continue
-		if not _view.camera.is_position_in_frustum(node.global_position):
+		var local := cam_inv * node.global_position
+		var depth := -local.z
+		if depth < cam.near or depth > cam.far:
+			continue
+		var half_h := depth * tan_half
+		if absf(local.y) > half_h or absf(local.x) > half_h * aspect:
 			continue
 		rendered += 1
 		if walk_mat != null and node.get_child_count() > 0:
@@ -194,6 +225,59 @@ func _counts(walk_on: bool) -> Array:
 			if part is MeshInstance3D and (part as MeshInstance3D).material_override == walk_mat:
 				animated += 1
 	return [rendered, animated]
+
+
+## Walk-shader code for one isolation variant, with the same substitutions
+## `WorldView._make_person_walk_material` applies on this device.
+func _variant_code(kind: String) -> String:
+	var matte: bool = _view.matte_lighting
+	var alpha_line := "" if kind == "d_noalpha" else "ALPHA = 1.0;\n\tALPHA_SCISSOR_THRESHOLD = 0.0;\n\t"
+	var specular_mode := "" if not matte else ", specular_disabled"
+	var code: String = PersonWalk.SHADER_CODE
+	code = code.replace("%SPECULAR%", "0.0" if matte else "0.15").replace("%SPECULAR_MODE%", specular_mode).replace("%ALPHA_LINE%", alpha_line).replace("%LEG_AMP%", str(PersonWalk.LEG_AMPLITUDE)).replace("%HIP_H%", str(PersonWalk.HIP_HEIGHT)).replace("%TOE_X%", str(PersonWalk.FOOT_TOE_LEVER))
+	match kind:
+		"b_noinstance":
+			code = code.replace("instance uniform float walk_swing = 0.0;", "const float WALK_SWING_CONST = 0.7;")
+			code = code.replace("walk_swing", "WALK_SWING_CONST")
+		"c_nodeform":
+			code = code.replace("* walk_swing", "* 0.0")
+			code = code.replace("void vertex() {", "void vertex() {\n\tVERTEX.x += walk_swing * 0.0;")
+		"f_depthopaque":
+			code = code.replace("cull_disabled", "cull_disabled, depth_draw_opaque")
+	return code
+
+
+## VLACKY-5 isolation (Android only): compile and draw walk-shader variants
+## one by one under the real sun/shadows, logging a marker before each, so
+## the last marker before a native crash names the culprit feature. Order
+## runs feature-poor variants first; the full shader comes last.
+func _shader_isolation() -> void:
+	if OS.get_name() != "Android":
+		return
+	var person_mesh: Mesh = _view.model_lod.mesh("person", Color("cf825b"), 0, 0).mesh
+	var variants := [["c_nodeform", true], ["b_noinstance", true], ["d_noalpha", true], ["f_depthopaque", true], ["e_noshadow", false], ["e_shadow", true]]
+	for entry in variants:
+		var kind: String = entry[0]
+		var cast: bool = entry[1]
+		print("WALKSHADER_ISOLATION BEGIN ", kind, " cast_shadow=", cast)
+		var shader := Shader.new()
+		shader.code = _variant_code("full" if kind.begins_with("e_") else kind)
+		var mat := ShaderMaterial.new()
+		mat.shader = shader
+		var inst := MeshInstance3D.new()
+		inst.mesh = person_mesh
+		inst.material_override = mat
+		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		inst.position = _center + Vector3(0.0, -0.05, 0.0)
+		inst.scale = Vector3.ONE * 2.0
+		_viewport.add_child(inst)
+		_view.camera.global_position = _center + Vector3(0.6, 0.55, 2.3)
+		_view.camera.look_at(_center + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+		_view.camera.fov = 45.0
+		await _settle(6)
+		print("WALKSHADER_ISOLATION END ", kind, " cast_shadow=", cast)
+		inst.queue_free()
+		await _settle(2)
 
 
 func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_times: Array, main_times: Array, draws: Array, prims: Array, snap0: Array, elapsed_s: float, slots_max: int, rendered: int, animated: int, animated_max: int, frames: int) -> void:
@@ -274,9 +358,25 @@ func _segment(label: String, walk_on: bool, frames := SEGMENT_FRAMES, orbit := f
 			if h != null:
 				slots_max = maxi(slots_max, h.slot_count())
 			var counts := _counts(walk_on)
-			rendered_last = int(counts[0])
+			# Maximum over the segment, not the last sample: on slow
+			# devices a 240-frame segment runs ~9 s of sim time and the
+			# crowd walks out of the static frustum before it ends.
+			rendered_last = maxi(rendered_last, int(counts[0]))
 			animated_last = int(counts[1])
 			animated_max = maxi(animated_max, animated_last)
+			if i == 10:
+				var first_node: Node3D = _view.payloads.get((_people[0] as Main.Cargo).get_instance_id())
+				var first_local := ""
+				if first_node != null:
+					var fl: Vector3 = _view.camera.global_transform.affine_inverse() * first_node.global_position
+					first_local = "(%f,%f,%f) vis=%s" % [fl.x, fl.y, fl.z, first_node.visible]
+				print("WALKPROBE_SEGDIAG ", JSON.stringify({
+					"label": label, "walk_on": walk_on, "counts": counts,
+					"payloads": _view.payloads.size(),
+					"viewport": [_viewport.size.x, _viewport.size.y],
+					"cam_near": _view.camera.near, "cam_far": _view.camera.far, "cam_fov": _view.camera.fov,
+					"first_local": first_local,
+				}))
 		last = now
 		if orbit:
 			orbit_angle += TAU / float(frames)
@@ -336,7 +436,7 @@ func _churn_segment() -> void:
 			if h != null:
 				slots_max = maxi(slots_max, h.slot_count())
 			var counts := _counts(true)
-			rendered_last = int(counts[0])
+			rendered_last = maxi(rendered_last, int(counts[0]))
 			animated_last = int(counts[1])
 			animated_max = maxi(animated_max, animated_last)
 		last = now
@@ -427,7 +527,7 @@ func _closeup_segment() -> void:
 			if h != null:
 				slots_max = maxi(slots_max, h.slot_count())
 			var counts := _counts(true)
-			rendered_last = int(counts[0])
+			rendered_last = maxi(rendered_last, int(counts[0]))
 			animated_last = int(counts[1])
 			animated_max = maxi(animated_max, animated_last)
 		last = now

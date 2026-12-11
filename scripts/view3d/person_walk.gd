@@ -57,6 +57,13 @@ const FOOT_TOE_LEVER := 0.067
 ## Mirrors `cargo.WALK_HOP_HEIGHT`: the walk-bob amplitude the view
 ## compensates in 3D while limbs animate (the 2D drawing keeps its bob).
 const WALK_HOP_HEIGHT := 0.04
+## Whether a walk-shader variant is verified to compile and render on the
+## PowerVR BXM shader compiler. The full shader deterministically crashes
+## `GLSLCompileToUniflex` on Moto G73 (VLACKY-5: native SIGSEGV in the GL
+## thread at the first walk-material draw, 2026-12-11). Until the device
+## isolation probe verifies a variant, the animation stays off entirely
+## on shadow-workaround devices (see `WorldView._walk_animation_effective`).
+const POWERVR_VARIANT_VERIFIED := false
 
 
 ## Vertical shift of the whole body that keeps the lowest foot point at its
