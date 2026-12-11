@@ -65,6 +65,25 @@ func _run() -> void:
 		_teardown()
 		quit(1 if _failed else 0)
 		return
+	if "--measure-rigid-shadow" in args:
+		await _measure_rigid_shadow()
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--a2-shadow-side" in args:
+		await _setup_plain()
+		await _a2_shadow_side()
+		print("CAPTURE a2-shadow-side done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--a2-shadow-overhead" in args:
+		await _setup_fixture()
+		await _a2_shadow_overhead()
+		print("CAPTURE a2-shadow-overhead done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
 	if "--a2-video" in args:
 		await _setup_plain()
 		await _a2_video()
@@ -925,6 +944,109 @@ func _a2_video() -> void:
 	_view.sync()
 	await _settle()
 	await _clip_walk("a2-side-winter", 0, Color("cf825b"), "side", 210.0, start)
+
+
+## Repair round 1 (measurement only): 32 rigid walkers with leg shadows
+## on/off (A/B/B/A), same overhead fixture/camera/crowd restart as
+## `--measure-rigid`, plus per-frame `view.sync` timing. Each segment
+## settles the crowd first so the pivots rebuild with the new shadow
+## switch (the switch itself defaults to on; appearance is the user's call).
+func _measure_rigid_shadow() -> void:
+	await _setup_fixture()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	var focus: Vector3 = _view.point(Vector2(820, 520), 0.2)
+	_view.camera.global_position = focus + Vector3(0.0, 7.5, 5.0)
+	_view.camera.look_at(focus, Vector3.UP)
+	_view.camera.fov = 50.0
+	var people: Array = []
+	for i in 32:
+		var look := 0 if i % 2 == 0 else 2
+		var at := _rigid_home(i)
+		people.append(_person(look, Color("cf825b") if look == 0 else Color("648fc0"), at, at + Vector2(3000, 0)))
+	_view.sync()
+	_view.model_lod.update(720.0, true)
+	await _settle(4)
+	for shadow_on in [true, false, false, true]:
+		_set_walk_mode("rigid")
+		var helper = _view._walk_helper()
+		helper.rigid_leg_shadow = shadow_on
+		# Let the crowd actually settle first (place stops the walk; the
+		# ramp-down releases the pivots over ~0.3 s of syncs), so the next
+		# attach builds fresh pivots reading the new shadow switch.
+		for item in people:
+			item.place(_world._cargo_layer, _rigid_home(people.find(item)), false)
+		for i in 90:
+			await RenderingServer.frame_post_draw
+			_view.sync()
+			var pivots_left := 0
+			for model in _view.payloads.values():
+				for child in model.get_children():
+					if child.has_meta("rigid_leg"):
+						pivots_left += 1
+			if pivots_left == 0:
+				break
+		_reset_rigid_people(people, 32)
+		_view.sync()
+		await _settle(3)
+		var times: Array = []
+		var sync_times: Array = []
+		var draws: Array = []
+		var prims: Array = []
+		var last := Time.get_ticks_usec()
+		for i in 180:
+			await RenderingServer.frame_post_draw
+			var now := Time.get_ticks_usec()
+			if i >= 10:
+				times.append((now - last) / 1000.0)
+				draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+				prims.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
+			last = now
+			var sync_start := Time.get_ticks_usec()
+			_view.sync()
+			if i >= 10:
+				sync_times.append((Time.get_ticks_usec() - sync_start) / 1000.0)
+			_view.model_lod.update(720.0)
+		times.sort()
+		draws.sort()
+		prims.sort()
+		sync_times.sort()
+		print("MEASURE_RIGID_SHADOW leg_shadow=%s slots=%d draws_med=%d prims_med=%d video_kb=%d ms_p50=%.3f ms_p95=%.3f ms_p99=%.3f sync_p50=%.3f sync_p95=%.3f" % [
+			shadow_on, int(helper.slot_count()),
+			int(draws[draws.size() / 2]), int(prims[prims.size() / 2]),
+			int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024,
+			_percentile(times, 0.5), _percentile(times, 0.95), _percentile(times, 0.99),
+			_percentile(sync_times, 0.5), _percentile(sync_times, 0.95)])
+	print("MEASURE_RIGID_SHADOW done")
+
+
+## Side clip with rigid leg shadows off (appearance still for review).
+func _a2_shadow_side() -> void:
+	_view._walk_helper().rigid_leg_shadow = false
+	_set_walk_mode("rigid")
+	_view.sync()
+	await _settle(2)
+	await _clip_walk("a2-side-nolegshadow", 0, Color("cf825b"), "side", 210.0, Vector2(600, 700))
+
+
+## Overhead village clip with rigid leg shadows off (appearance still).
+func _a2_shadow_overhead() -> void:
+	_view._walk_helper().rigid_leg_shadow = false
+	_set_walk_mode("rigid")
+	_view.sync()
+	await _settle(2)
+	var specs := [
+		[700, 545, 1100, 545, 0], [724, 571, 1124, 571, 2], [748, 597, 1148, 597, 0],
+		[772, 545, 1172, 545, 2], [796, 571, 1196, 571, 0], [820, 597, 1220, 597, 2],
+	]
+	var people: Array = []
+	for s in specs:
+		people.append(_person(int(s[4]), Color("cf825b") if int(s[4]) % 2 == 0 else Color("648fc0"),
+			Vector2(s[0], s[1]), Vector2(s[2], s[3])))
+	_view.sync()
+	await _settle(2)
+	await _capture_frames("a2-overhead-nolegshadow", people, people[0], "overhead", 0.15, 6.0)
+	_drop(people)
 
 
 ## VI-A2 overhead clip in the regular village: pilot figures plus a few

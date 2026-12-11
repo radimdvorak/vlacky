@@ -73,16 +73,8 @@ try {
         if ((Get-Date) -ge $deadline) { throw "Měření chůze překročilo časový limit. Logy: $directory" }
         Start-Sleep -Seconds 2
     } while ($true)
-    # Close-up: the probe saved the verified-stride frame directly into
-    # user:// (files/walk-closeup.png); pull it out via run-as. A missing
-    # or empty file fails the run - a screenshot taken from outside with
-    # a delay would not prove the deformed shot at all.
-    $closeupPath = Join-Path $directory 'closeup.png'
-    $pull = Start-Process -FilePath $tools.Adb -ArgumentList @('-s', $Device, 'exec-out', 'run-as', $package, 'cat', 'files/walk-closeup.png') -RedirectStandardOutput $closeupPath -NoNewWindow -Wait -PassThru
-    if ($pull.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $closeupPath) -or (Get-Item -LiteralPath $closeupPath).Length -eq 0) {
-        throw "Close-up snímek se nepodařilo stáhnout z user:// přes run-as. Logy: $directory"
-    }
-    Write-Output "Close-up snímek: $closeupPath"
+    # Parse and save the measurement BEFORE any close-up pull: a failing
+    # run-as (release APKs are not debuggable) must never lose results.
     $results = @($bench | ForEach-Object { ($_ -replace '^.*?WALKBENCH ', '') | ConvertFrom-Json })
     if ($results.Count -eq 0) { throw "Měření chůze nevrátilo žádné segmenty. Logy: $directory" }
     $allocErrors = @($log | Where-Object { $_ -match 'Too many instances|instance uniform|global_shader_parameters_instance_allocate' }).Count
@@ -105,6 +97,18 @@ try {
     $walkFallback = $startInfo -ne $null -and $startInfo.walk_powervr_blocked -eq $true
     if ($walkFallback) { Write-Output "Chůze na tomto zařízení zablokována fallbackem (PowerVR, VLACKY-5): zapnuté segmenty běží staticky." }
     if ($deadSegments.Count -gt 0 -and -not $walkFallback) { throw "Zapnuté segmenty bez jediné animované postavičky: $($deadSegments.label -join ', '). Logy: $directory" }
+    # Close-up last: the probe saved the verified-stride frame directly
+    # into user:// (files/walk-closeup.png); pull it out via run-as. The
+    # measurement above is already saved, so a missing or empty file
+    # (release APKs are not debuggable, so run-as refuses) fails only
+    # the screenshot, never the results — a delayed outside screenshot
+    # would not prove the deformed shot at all.
+    $closeupPath = Join-Path $directory 'closeup.png'
+    $pull = Start-Process -FilePath $tools.Adb -ArgumentList @('-s', $Device, 'exec-out', 'run-as', $package, 'cat', 'files/walk-closeup.png') -RedirectStandardOutput $closeupPath -NoNewWindow -Wait -PassThru
+    if ($pull.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $closeupPath) -or (Get-Item -LiteralPath $closeupPath).Length -eq 0) {
+        throw "Close-up snímek se nepodařilo stáhnout z user:// přes run-as (výsledky měření jsou uložené v results.json). Logy: $directory"
+    }
+    Write-Output "Close-up snímek: $closeupPath"
 } finally {
     Invoke-Checked $tools.Adb ($target + @('shell', 'am', 'force-stop', $package)) -ErrorAction SilentlyContinue
 }

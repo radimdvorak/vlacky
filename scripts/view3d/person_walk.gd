@@ -191,9 +191,13 @@ class State extends RefCounted:
 	## swing; owns no gait state). Null while not a holder.
 	var technique = null
 	## Rigid path: the full template mesh the submeshes were split from
-	## (restored on release) and the live hip-pivot nodes.
+	## (restored on release), the split parts held directly (body/legs stay
+	## valid even if the derived cache evicts this source — the cache must
+	## never be the only reference a live figure depends on), and the live
+	## hip-pivot nodes.
 	var rigid_applied := false
 	var rigid_source_mesh: Mesh = null
+	var rigid_parts := {}
 	var rigid_pivots: Array = []
 	## Seconds accumulated while actually holding the walk material (the
 	## cap selection's minimum-hold gate).
@@ -238,6 +242,12 @@ class Technique extends RefCounted:
 
 	func release(_st, _model: Node3D, _plain_material: Material) -> void:
 		pass
+
+	## Teardown just before the model itself is freed: like `release`, but
+	## the shader technique destroys its instance directly instead of
+	## allocating a fresh plain one for a model that is going away.
+	func destroy(st, model: Node3D) -> void:
+		release(st, model, null)
 
 	func is_rendered(_st, _model: Node3D) -> bool:
 		return false
@@ -302,6 +312,19 @@ class ShaderTechnique extends Technique:
 		st.sent_swing = INF
 		st.decaying = false
 
+	func destroy(st, model: Node3D) -> void:
+		# Direct destruction (the pre-technique behavior): freeing the walk
+		# instance frees its uniform slot; no fresh plain instance is
+		# allocated for a model that is about to be freed anyway.
+		var instance: MeshInstance3D = helper._mesh_instance(model)
+		if instance != null:
+			instance.free()
+			helper.slot_releases += 1
+			helper.destroyed_instances += 1
+		st.has_walk_material = false
+		st.applied_mode = ""
+		st.technique = null
+
 	func is_rendered(_st, model: Node3D) -> bool:
 		var instance: MeshInstance3D = helper._mesh_instance(model)
 		return instance != null and instance.material_override is ShaderMaterial
@@ -324,8 +347,10 @@ class RigidTechnique extends Technique:
 			return false
 		var was_holder: bool = st.has_walk_material
 		if st.rigid_applied:
-			var cached0: Dictionary = helper._rigid_cache.get(st.rigid_source_mesh, {})
-			var intact: bool = not cached0.is_empty() and instance.mesh == cached0.get("body") \
+			# Completeness is judged against the parts this state itself
+			# holds, never through the derived cache: an evicted cache
+			# entry must not strand a live figure on its body submesh.
+			var intact: bool = not st.rigid_parts.is_empty() and instance.mesh == st.rigid_parts.get("body") \
 				and st.rigid_pivots.size() == 2 \
 				and is_instance_valid(st.rigid_pivots[0]) and is_instance_valid(st.rigid_pivots[1])
 			if not intact:
@@ -338,6 +363,10 @@ class RigidTechnique extends Technique:
 				st.applied_mode = ""
 				st.technique = null
 				st.rigid_source_mesh = null
+				# No rigid_parts.clear() here or in release: the dict is
+				# shared with every other live holder of this source, and
+				# clearing it would strand them all. Fresh attach below
+				# simply overwrites this state's reference.
 		if not st.rigid_applied:
 			var source := instance.mesh
 			if source == null:
@@ -345,6 +374,7 @@ class RigidTechnique extends Technique:
 			var parts: Dictionary = helper.rigid_parts_for(source)
 			if parts.is_empty():
 				return false
+			st.rigid_parts = parts
 			for side in [1, -1]:
 				var code: int = helper.Rig.PART_LEG_ZPOS if side > 0 else helper.Rig.PART_LEG_ZNEG
 				var pivot_pos: Vector3 = helper.Rig.pivot_for(code)
@@ -355,7 +385,7 @@ class RigidTechnique extends Technique:
 				var leg := MeshInstance3D.new()
 				leg.mesh = parts["leg_pos"] if side > 0 else parts["leg_neg"]
 				leg.material_override = plain_mat
-				leg.cast_shadow = instance.cast_shadow
+				leg.cast_shadow = instance.cast_shadow and helper.rigid_leg_shadow
 				leg.layers = instance.layers
 				leg.position = -pivot_pos
 				pivot.add_child(leg)
@@ -405,10 +435,10 @@ class RigidTechnique extends Technique:
 		helper._clear_rigid_pivots(model)
 		var instance: MeshInstance3D = helper._mesh_instance(model)
 		if instance != null:
-			if st.rigid_source_mesh != null:
-				var parts: Dictionary = helper._rigid_cache.get(st.rigid_source_mesh, {})
-				if instance.mesh == parts.get("body"):
-					instance.mesh = st.rigid_source_mesh
+			# Restore from what this state holds (never via the cache, so
+			# an evicted entry cannot strand the body submesh).
+			if st.rigid_source_mesh != null and instance.mesh == st.rigid_parts.get("body"):
+				instance.mesh = st.rigid_source_mesh
 			var body_t := instance.transform
 			body_t.origin.y = 0.0
 			instance.transform = body_t
@@ -425,14 +455,14 @@ class RigidTechnique extends Technique:
 		helper.slot_releases += 1
 
 	func is_rendered(st, model: Node3D) -> bool:
-		# Rendered only while the body submesh and both leg pivots are
-		# really in place: a LOD template swap overwrites the body mesh
-		# (the pivots still hang from the old level until re-attach).
+		# Rendered only while the body submesh this state holds and both
+		# leg pivots are really in place: a LOD template swap overwrites
+		# the body mesh (the pivots still hang from the old level until
+		# re-attach).
 		var instance: MeshInstance3D = helper._mesh_instance(model)
-		if instance == null or instance.mesh == null or not helper._rigid_cache.has(st.rigid_source_mesh):
+		if instance == null or instance.mesh == null or st.rigid_parts.is_empty():
 			return false
-		var parts: Dictionary = helper._rigid_cache[st.rigid_source_mesh]
-		if instance.mesh != parts.get("body") or st.rigid_pivots.size() != 2:
+		if instance.mesh != st.rigid_parts.get("body") or st.rigid_pivots.size() != 2:
 			return false
 		for pivot in st.rigid_pivots:
 			if not is_instance_valid(pivot):
@@ -465,6 +495,10 @@ var rigid_mesh_builds := 0
 var rigid_applies := 0
 var rigid_releases := 0
 var rigid_writes := 0
+## Whether rigid leg pivots cast shadows. Default true (unchanged
+## appearance); a measurement-only switch (`false` saves the legs' shadow
+## draw calls) — the appearance call stays with the user.
+var rigid_leg_shadow := true
 var _rigid_cache := {}
 ## Technique instances: one rigid driver, one shader driver per walk
 ## material (matte/PowerVR variants are distinct materials).
@@ -489,8 +523,8 @@ func strength_of(id: int) -> float:
 ## bounded by the caller's simultaneous cap).
 func slot_count() -> int:
 	var holders := 0
-	for st in _states.values():
-		if st.has_walk_material:
+	for id in _states:
+		if (_states[id] as State).has_walk_material:
 			holders += 1
 	return holders
 
@@ -538,7 +572,7 @@ func is_decaying(id: int) -> bool:
 ## them to release figures that fell out of candidacy).
 func holder_ids() -> PackedInt64Array:
 	var ids := PackedInt64Array()
-	for id in _states.keys():
+	for id in _states:
 		if (_states[id] as State).has_walk_material:
 			ids.append(id)
 	return ids
@@ -554,10 +588,10 @@ func destroy_held_instance(id: int, model: Node3D) -> void:
 	if st == null or not st.has_walk_material or model == null:
 		return
 	if st.technique != null:
-		# The technique releases now (shader: the swap destroys the walk
-		# instance, freeing its uniform slot with it; rigid: pivots down,
-		# single mesh back) — the model goes away right after anyway.
-		st.technique.release(st, model, null)
+		# Teardown destroy (shader: direct instance free, no replacement
+		# allocation; rigid: pivots down, single mesh back) — the model
+		# goes away right after anyway.
+		st.technique.destroy(st, model)
 		return
 	var instance := _mesh_instance(model)
 	if instance != null:
@@ -569,7 +603,12 @@ func destroy_held_instance(id: int, model: Node3D) -> void:
 
 
 func forget(id: int) -> void:
+	var st: State = _states.get(id)
 	_states.erase(id)
+	if st != null and st.rigid_source_mesh != null:
+		# The figure is gone: its derived entry may go with it when no
+		# other live figure uses the same source.
+		release_rigid_source(st.rigid_source_mesh)
 
 
 func clear() -> void:
@@ -714,10 +753,49 @@ func rigid_parts_for(source: Mesh) -> Dictionary:
 	if parts.is_empty():
 		return {}
 	while _rigid_cache.size() >= RIGID_CACHE_LIMIT:
-		_rigid_cache.erase(_rigid_cache.keys()[0])
+		# Never evict a source a live figure is drawn from: its state
+		# holds the parts directly, but the shared entry stays for the
+		# next instance of the variant (and the bound is only exceeded
+		# transiently if literally every entry is pinned).
+		var victim = null
+		for key in _rigid_cache:
+			if not _rigid_source_in_use(key):
+				victim = key
+				break
+		if victim == null:
+			break
+		_rigid_cache.erase(victim)
 	_rigid_cache[source] = parts
 	rigid_mesh_builds += 1
 	return parts
+
+
+## Whether any live state currently draws from this source mesh.
+func _rigid_source_in_use(source: Mesh) -> bool:
+	for id in _states:
+		var st: State = _states[id]
+		if st.rigid_applied and st.rigid_source_mesh == source:
+			return true
+	return false
+
+
+## Drop one derived entry when its variant lifetime ended (LRU variant
+## eviction, template drop, last figure forgotten). Pinned while a live
+## figure draws from it; returns whether the entry was dropped.
+func release_rigid_source(source: Mesh) -> bool:
+	if source == null or not _rigid_cache.has(source) or _rigid_source_in_use(source):
+		return false
+	_rigid_cache.erase(source)
+	return true
+
+
+## Source meshes the derived cache currently retains (diagnostics: the
+## template cache may already have dropped some of them).
+func rigid_cached_sources() -> Array:
+	var sources: Array = []
+	for key in _rigid_cache:
+		sources.append(key)
+	return sources
 
 
 func rigid_cache_count() -> int:

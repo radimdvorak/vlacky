@@ -2702,6 +2702,16 @@ static func _rigid_helper_checks(check: Callable) -> void:
 		and helper.rigid_mesh_builds == builds0 and helper.rigid_cache_count() == 1
 		and helper.rigid_writes > 0,
 		"Two instances share the same submesh objects and no mesh is rebuilt between frames")
+	# Identity through a pose change: the same pivot nodes and leg mesh
+	# objects carry the new swing (phase 0 -> 0.25), only rotations move.
+	var pivots_now := _rigid_pivots_of(model)
+	var swing_quarter: float = PersonWalk.LEG_AMPLITUDE * cos(PI * 0.25)
+	check.call(pivots_now.size() == 2 and pivots_now[0] == pivots[0] and pivots_now[1] == pivots[1]
+		and (pivots_now[0].get_child(0) as MeshInstance3D).mesh == leg_pos.mesh
+		and (pivots_now[1].get_child(0) as MeshInstance3D).mesh == leg_neg.mesh
+		and absf(pivots_now[0].rotation.z - swing_quarter) < 0.001
+		and absf(pivots_now[1].rotation.z + swing_quarter) < 0.001,
+		"Both leg identities survive a pose change; only the pivot rotations move")
 	# A LOD template swap overwrites the body mesh under the pivots: the
 	# rendered strength drops to zero until the next update re-splits.
 	part.mesh = src
@@ -2739,6 +2749,48 @@ static func _rigid_helper_checks(check: Callable) -> void:
 	check.call(_rigid_pivots_of(plain_model).is_empty() and not helper.is_holder(24)
 		and plain_part.mesh != null,
 		"Without UV2 the rigid path leaves the figure on its single static mesh")
+	# Teardown destroy on the shader path frees the instance directly:
+	# no replacement plain instance is allocated for the dying model.
+	var destroy_model := _walk_model(0)
+	var destroy_part: MeshInstance3D = destroy_model.get_child(0)
+	destroy_part.mesh = src
+	helper.update(_walk_pose(26, true, 0.0), destroy_model, 0.5, true, ShaderMaterial.new(), plain_mat)
+	var destroyed0: int = helper.destroyed_instances
+	helper.destroy_held_instance(26, destroy_model)
+	check.call(not is_instance_valid(destroy_part) and destroy_model.get_child_count() == 0
+		and helper.destroyed_instances == destroyed0 + 1 and not helper.is_holder(26),
+		"Shader teardown destroys the walk instance directly without allocating a replacement")
+	destroy_model.free()
+	# Cache eviction must never strand the live holder (model2, id 22):
+	# flood the bounded derived cache with >64 sequentially used sources
+	# while model2 keeps walking on the original one.
+	for i in 72:
+		var flood_model := _walk_model(0)
+		var flood_part: MeshInstance3D = flood_model.get_child(0)
+		flood_part.mesh = _rigid_test_mesh(true)
+		var fid := 100 + i
+		helper.update(_walk_pose(fid, true, 0.0), flood_model, 0.5, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+		for j in 12:
+			helper.update(_walk_pose(fid, false, 0.0), flood_model, 0.05, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+		flood_model.free()
+	helper.update(_walk_pose(22, true, 0.5), model2, 0.05, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+	var pivots_after_flood := _rigid_pivots_of(model2)
+	check.call(helper.rigid_cached_sources().has(src)
+		and helper.rigid_cache_count() <= PersonWalk.RIGID_CACHE_LIMIT + 1
+		and pivots_after_flood.size() == 2
+		and (pivots_after_flood[0].get_child(0) as MeshInstance3D).mesh == leg_pos2
+		and part2.mesh == body2 and helper.rendered_strength(22, model2) > 0.0,
+		"Fifty-plus other sources cannot evict the live holder's parts out from under it")
+	check.call(not helper.release_rigid_source(src),
+		"A source a live figure draws from stays pinned against explicit release")
+	for i in 12:
+		helper.update(_walk_pose(22, false, 0.5), model2, 0.05, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+	check.call(model2.get_child_count() == 1 and part2.mesh == src and not helper.has_state(22),
+		"After the flood the holder still settles back to its single original mesh")
+	for i in 12:
+		helper.update(_walk_pose(23, false, 0.0), far_model, 0.05, true, null, plain_mat, false, PersonWalk.TECHNIQUE_RIGID)
+	check.call(helper.release_rigid_source(src) and not helper.rigid_cached_sources().has(src),
+		"Once unused, the derived entry follows the variant lifetime and is released")
 	# Mode switch on a live holder: shader first, then rigid replaces it.
 	var switch_model := _walk_model(0)
 	var switch_part: MeshInstance3D = switch_model.get_child(0)
@@ -3741,6 +3793,20 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 		and model_other.get_child_count() == 1
 		and (model_other.get_child(0) as MeshInstance3D).material_override == view.vertex_material(),
 		"A non-pilot look stays on its single plain mesh while rigid mode is on")
+	# The still_character path stamps the same normalized look/dress, so a
+	# non-pilot there cannot slip past the pilot restriction either.
+	var still_nonpilot: Node3D = view.model_lod.still_character("person", shirt, 1)
+	var still_pilot: Node3D = view.model_lod.still_character("person", shirt, 0)
+	check.call(still_nonpilot != null and int(still_nonpilot.get_meta("character_look", -1)) == 1
+		and not view._rigid_pilot_ok(still_nonpilot)
+		and still_pilot != null and view._rigid_pilot_ok(still_pilot),
+		"still_character carries look/dress metadata: non-pilot rejected, pilot accepted")
+	if still_nonpilot != null: still_nonpilot.free()
+	if still_pilot != null: still_pilot.free()
+	# A model without metadata is a non-pilot now, never eligible by default.
+	var bare_model := Node3D.new()
+	check.call(not view._rigid_pilot_ok(bare_model), "A metadata-less model is not rigid-eligible")
+	bare_model.free()
 	# Ground contact through the gait, sampled over the real submeshes
 	# and node transforms at extremes and at the passing point.
 	var extreme_max := -1.0
@@ -3821,6 +3887,82 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 			lod0_parts = true
 			break
 	check.call(lod0_parts, "Back below LOD 2 the rigid parts return while walking")
+	# Live LOD 0 -> 1 -> 0 on the same walker: parts follow the template
+	# level (different body mesh at LOD 1, the original object back at 0).
+	model1 = view.payloads.get(w1.get_instance_id())
+	var lod0_body: Mesh = (model1.get_child(0) as MeshInstance3D).mesh if model1 != null else null
+	view.model_lod.set_character_lod(model1, 1)
+	deadline = Time.get_ticks_msec() + 6000
+	var lod1_parts := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var m1_lod: Node3D = view.payloads.get(w1.get_instance_id())
+		if m1_lod != null and int(m1_lod.get_meta("lod_level", 0)) == 1 \
+				and _rigid_pivots_of(m1_lod).size() == 2 \
+				and (m1_lod.get_child(0) as MeshInstance3D).mesh != lod0_body \
+				and helper != null and helper.rendered_strength(w1.get_instance_id(), m1_lod) > 0.0:
+			lod1_parts = true
+			break
+	check.call(lod1_parts, "At LOD 1 the walker keeps rigid parts split from the LOD 1 template")
+	view.model_lod.set_character_lod(model1, 0)
+	deadline = Time.get_ticks_msec() + 6000
+	var lod0_again := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var m0_lod: Node3D = view.payloads.get(w1.get_instance_id())
+		if m0_lod != null and int(m0_lod.get_meta("lod_level", 0)) == 0 \
+				and _rigid_pivots_of(m0_lod).size() == 2 \
+				and (m0_lod.get_child(0) as MeshInstance3D).mesh == lod0_body:
+			lod0_again = true
+			break
+	check.call(lod0_again, "Back at LOD 0 the original body submesh object returns")
+	# Tap hop on an active rigid holder: the hop lift rides on top of the
+	# walk and the parts stay attached throughout.
+	var hop_started: bool = w2.hop()
+	deadline = Time.get_ticks_msec() + 4000
+	var hop_lift_ok := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var hmodel2: Node3D = view.payloads.get(w2.get_instance_id())
+		var hpose = view.get("_live_payload_poses").get(w2.get_instance_id())
+		if hmodel2 == null or hpose == null:
+			continue
+		if _rigid_pivots_of(hmodel2).size() == 2 and w2.hop_height() > 0.03 \
+				and hmodel2.global_position.y - hpose.height > 0.05:
+			hop_lift_ok = true
+			break
+	check.call(hop_started and hop_lift_ok, "A tap hop lifts an active rigid holder without detaching its parts")
+	# Removing an active holder releases its slot cleanly.
+	var w3: Main.Cargo = _rigid_person(world, 0, shirt, Vector2(500, 500), Vector2(3500, 500))
+	view.sync()
+	var m3_start: Node3D = view.payloads.get(w3.get_instance_id())
+	if m3_start != null:
+		view.camera.global_position = m3_start.global_position + Vector3(0.0, 0.6, 2.2)
+		view.camera.look_at(m3_start.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	deadline = Time.get_ticks_msec() + 6000
+	var w3_ready := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var m3: Node3D = view.payloads.get(w3.get_instance_id())
+		if m3 != null and _rigid_pivots_of(m3).size() == 2:
+			w3_ready = true
+			break
+	var slots_before_removal: int = helper.slot_count() if helper != null else -1
+	var w3_id: int = w3.get_instance_id()
+	world._cargo.erase(w3)
+	w3.queue_free()
+	await tree.process_frame
+	view.sync()
+	view.sync()
+	check.call(w3_ready and slots_before_removal >= 0 and helper != null \
+		and not helper.is_holder(w3_id) and helper.slot_count() == slots_before_removal - 1 \
+		and view.payloads.get(w3_id) == null,
+		"Removing an active rigid holder frees its slot and its payload")
 	# Stop: the figure settles back to exactly one template mesh.
 	w1.place(world._cargo_layer, w1.position, false)
 	deadline = Time.get_ticks_msec() + 5000
@@ -3849,6 +3991,29 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 	var shader_model: Node3D = view.payloads.get(w2.get_instance_id())
 	var switched_shader: bool = shader_model != null and shader_model != rigid_model \
 		and _rigid_pivots_of(shader_model).is_empty()
+	# After the switch the still-walking figure must really be drawn by
+	# the walk shader (material on the instance), not merely recreated
+	# on a plain static mesh. (Camera back to the walker first: the
+	# removal section left it far away, which keeps the figure at LOD 2.)
+	var shader_cam_model: Node3D = view.payloads.get(w2.get_instance_id())
+	if shader_cam_model != null:
+		view.camera.global_position = shader_cam_model.global_position + Vector3(0.0, 0.6, 2.2)
+		view.camera.look_at(shader_cam_model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	deadline = Time.get_ticks_msec() + 6000
+	var shader_rendered := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		var sm: Node3D = view.payloads.get(w2.get_instance_id())
+		if sm == null or sm.get_child_count() == 0:
+			continue
+		var spart: MeshInstance3D = sm.get_child(0)
+		if spart.material_override is ShaderMaterial and _rigid_pivots_of(sm).is_empty() \
+				and view._walk_helper().rendered_strength(w2.get_instance_id(), sm) > 0.0:
+			shader_rendered = true
+			break
+	check.call(shader_rendered, "After switching to shader the walker is drawn by the walk shader material")
 	view.options.person_walk_request = "off"
 	view.sync()
 	view.sync()

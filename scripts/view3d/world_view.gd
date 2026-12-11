@@ -15,10 +15,10 @@ var chimney_smoke := ChimneySmoke.new()
 var chimney_tops := {}  # House instance id -> 3D point of its chimney top. Set by the scenery; cached chunks keep it, so it is not cleared on rebuild (ids are unique).
 var _smoke_chimneys: Array = []
 var _smoke_locomotives: Array = []
-## VĂˇnoÄŤnĂ­ mĂłd z poslednĂ­ho pĹ™estavÄ›nĂ­ (dekorace stanic, hĹ™iĹˇtÄ›, toÄŤny, bedĂ˝nky).
+## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
 var christmas := false
-## RoÄŤnĂ­ obdobĂ­ z poslednĂ­ho pĹ™estavÄ›nĂ­; spolu s `christmas` urÄŤuje odÄ›v postaviÄŤek
-## (`person_outfits.gd`), v produkci pĹ™i vypnutĂ©m pilotu jen vĂˇnoÄŤnĂ­ ÄŤepici.
+## Roční období z posledního přestavění; spolu s `christmas` určuje oděv postaviček
+## (`person_outfits.gd`), v produkci při vypnutém pilotu jen vánoční čepici.
 var season := "summer"
 ## Clothing state derived from (season, christmas, pilot switch). It is recomputed
 ## only when one of those inputs changes (`_refresh_person_dress`), so a steady
@@ -2398,7 +2398,7 @@ func _sync_payloads() -> void:
 				# compensated at strength 1, untouched at 0), so a foot
 				# touches at stride extremes and at the passing point
 				# instead of hovering through the gait. The correction can
-				# never sink the frame below the surface height â€” a plain
+				# never sink the frame below the surface height — a plain
 				# material figure (LOD 2, hidden) renders with correction
 				# 0 and stands at the full lift. The shader adds the
 				# rigid-rotation drop; the tap hop and the 2D bob are not
@@ -2750,11 +2750,13 @@ func _walk_mode_effective() -> String:
 
 
 ## Whether a person model may use the VI-A2 rigid parts: the pilot looks
-## only (`PersonWalk.rigid_pilot_ok`); models without look metadata (test
-## doubles, still characters) count as eligible.
+## only (`PersonWalk.rigid_pilot_ok`). A model without look metadata is
+## treated as a non-pilot (never eligible) — `character()` and
+## `still_character()` both stamp the normalized look/dress, so nothing
+## legitimate lacks them.
 func _rigid_pilot_ok(model: Node3D) -> bool:
 	if model == null or not model.has_meta("character_look"):
-		return true
+		return false
 	return PersonWalk.rigid_pilot_ok(
 		int(model.get_meta("character_look", 0)),
 		int(model.get_meta("character_dress", 0)))
@@ -2889,7 +2891,7 @@ func _refresh_walk_slots(dt: float) -> void:
 	# or settle (LOD 2, hidden in first person) release immediately (their
 	# strength keeps tracking, so the dt-0 assignment hook can hand the
 	# material straight back when they re-enter candidacy), and decaying
-	# evictees fade one step â€” a fade that reaches zero here frees its
+	# evictees fade one step — a fade that reaches zero here frees its
 	# seat for this very pass.
 	for nid in _wc_nc:
 		var wpose: State.PayloadPose = _live_payload_poses.get(nid)
@@ -2942,7 +2944,7 @@ func _refresh_walk_slots(dt: float) -> void:
 	# challenger is only marked pending (win = 2): the evicted holder
 	# fades out in the loser pass still occupying its slot, and the fill
 	# above hands the freed seat to the nearest challenger in the pass
-	# where the fade released it â€” never in this one.
+	# where the fade released it — never in this one.
 	while true:
 		var far_i := -1
 		var far_d := -1.0
@@ -2983,7 +2985,7 @@ func _refresh_walk_slots(dt: float) -> void:
 	# Same-pass height: the frame was placed before this selection (and
 	# before a LOD pass that may have swapped the material under us), so
 	# reconcile the ground-contact correction with the strength each
-	# figure now actually renders â€” otherwise one frame draws the plain
+	# figure now actually renders — otherwise one frame draws the plain
 	# LOD 2 model sunken by the old correction (and vice versa on assign).
 	for wid in _wc_id:
 		_apply_walk_height_correction(wid)
