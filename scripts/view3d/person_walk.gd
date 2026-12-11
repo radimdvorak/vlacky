@@ -622,18 +622,12 @@ var _shader_techniques := {}
 ## Animal techniques and their bounded submesh cache (VI-C): one entry
 ## per source template mesh, and animal templates are finite
 ## (5 species x LOD 0/1), so the bound can never bite in production.
-## Live states hold their parts directly, but the shared entry stays
-## while any of them draws from it: releasing one animal of a species
-## must not make the next one re-split thousands of triangles (the
-## request is pinned in `_animal_pending_release` and completed by
-## the detach paths, exactly like the person cache above).
+## Live states hold their parts directly, and the shared entry stays
+## while any of them draws from it. Each detach attempts release again,
+## so the last holder frees the cached entry.
 var _animal_rigid_technique = null
 var _animal_shader_techniques := {}
 var _animal_rigid_cache := {}
-## Animal sources whose template lifetime ended while a live animal
-## still drew from them (`release_animal_source` refused): released
-## automatically when the last holder detaches.
-var _animal_pending_release := {}
 const ANIMAL_RIGID_CACHE_LIMIT := 16
 
 
@@ -744,12 +738,17 @@ func forget(id: int) -> void:
 		release_animal_source(st.animal_source_mesh)
 
 
-func clear() -> void:
-	_states.clear()
+## Keep the original rigid cache reset when the person request
+## changes, independently of any active animal models or templates.
+func clear_person_rigid_cache() -> void:
 	_rigid_cache.clear()
 	_rigid_pending_release.clear()
+
+
+func clear() -> void:
+	_states.clear()
+	clear_person_rigid_cache()
 	_animal_rigid_cache.clear()
-	_animal_pending_release.clear()
 
 
 ## One sync step for one person pose. `walking` and the phase come straight
@@ -1022,26 +1021,13 @@ func _animal_source_in_use(source: Mesh) -> bool:
 	return false
 
 
-## Drop one animal derived entry when its template lifetime ended
-## (template drop, world reset, last figure forgotten). Pinned while
-## a live animal draws from it — the request is remembered in the
-## pending set and completed automatically when the last holder
-## detaches: every detach path (release via the technique, forget,
-## LOD source swap in attach) funnels back through here, so no
-## re-split is ever paid for a source still in use. Returns whether
-## the entry was dropped now.
+## Each detach tries to drop the derived entry. Another holder pins
+## it until the last detach, so a new animal never rebuilds parts
+## from a source a live animal already uses.
 func release_animal_source(source: Mesh) -> bool:
-	if source == null or not _animal_rigid_cache.has(source):
-		if source != null:
-			_animal_pending_release.erase(source)
+	if source == null or _animal_source_in_use(source):
 		return false
-	if _animal_source_in_use(source):
-		_animal_pending_release[source] = true
-		return false
-	_animal_pending_release.erase(source)
-	_animal_rigid_cache.erase(source)
-	return true
-
+	return _animal_rigid_cache.erase(source)
 
 func animal_cache_count() -> int:
 	return _animal_rigid_cache.size()

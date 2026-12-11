@@ -326,9 +326,8 @@ var _person_walk = null
 ## "shader" or "rigid"); a runtime change recreates only the person
 ## models (see `_sync_payloads`).
 var _walk_mode_on := ""
-## LOD levels captured when a walk-mode switch recreates a family, so
-## the fresh models re-enter at the level they were dying at instead
-## of LOD 2 until the next LOD pass (consumed on recreation).
+## LOD levels captured while changing the animal mode and consumed
+## by the new animal models within the same payload sync.
 var _walk_recreate_lod: Dictionary = {}
 ## Set once the PowerVR fallback (below) has logged its one line.
 var _walk_fallback_logged := false
@@ -2237,9 +2236,9 @@ func _sync_payloads() -> void:
 			elif animal_mode_changed and known.kind in ANIMAL_KINDS:
 				affected_ids.append(pid)
 		for pid in affected_ids:
-			if model_lod_enabled and payloads.has(pid):
-				# The fresh model must re-enter at the level this one
-				# dies at, not at LOD 2 until the next LOD pass.
+			var previous_look: PayloadLook = _payload_looks.get(pid)
+			if model_lod_enabled and previous_look != null and previous_look.animal:
+				# Preserve the animal's level through its mode switch.
 				var dying_level := int(payloads[pid].get_meta("lod_level", -1))
 				if dying_level >= 0:
 					_walk_recreate_lod[pid] = dying_level
@@ -2252,6 +2251,8 @@ func _sync_payloads() -> void:
 			_payload_keys.erase(pid)
 			_payload_looks.erase(pid)
 			_payload_owners.erase(pid)
+		if person_mode_changed and _person_walk != null:
+			_person_walk.clear_person_rigid_cache()
 	var walk_dt := 0.0
 	if walk_on:
 		var now_msec := Time.get_ticks_msec()
@@ -2395,7 +2396,8 @@ func _sync_payloads() -> void:
 		# settling still gets its exact standing height restored.
 		var walk_corr := 0.0
 		if _person_walk != null and ((pose.kind == "person" and walk_mode != "") \
-				or (animal_walk_on and AnimalRig.bob_compensated(pose.kind))):
+				or (animal_walk_on and pose.owner_id == 0 and pose.support_kind.is_empty()
+				and AnimalRig.bob_compensated(pose.kind))):
 			# Persons sink by surface lift plus walking bob; animals
 			# stand on y = 0 (`look.ground_lift` 0) and only their
 			# walking bob is compensated — the rabbit is excluded
@@ -2468,6 +2470,8 @@ func _sync_payloads() -> void:
 			_payload_looks.erase(id)
 			_payload_keys.erase(id)
 			_walk_recreate_lod.erase(id)
+	if animal_mode_changed:
+		_walk_recreate_lod.clear()
 	# One walk pass per sync, after every model is rebuilt and placed: cap
 	# selection (release first, then assign), strength ramps and swing
 	# writes for all walkers/settlers. Skipped entirely when the previous
@@ -2952,13 +2956,6 @@ func _release_held_walk_instances() -> void:
 ## fill/displacement step is a linear scan, never a full sort.
 ## Drives one `PersonWalk.update` per candidate: releases and losers
 ## first, then winners (assign/swing).
-## The technique drawing one pose right now: persons follow the person
-## request, animals (VI-C) the animal request, both through the same
-## `pick_technique`. The slot pass resolves each family once (its
-## `technique` / `animal_technique` locals) and picks between them per
-## pose, so the capability decision never runs per figure.
-
-
 ## The walk material for one pose at its technique (null for rigid,
 ## which never creates a shader). Person poses keep the exact cached
 ## `person_walk_material()`; animals get their species material.
@@ -2970,6 +2967,8 @@ func _pose_walk_material(pose, technique: int):
 	return person_walk_material()
 
 
+## Resolves the capability decision once for each family and applies
+## the resulting techniques through the same selection and cap.
 func _refresh_walk_slots(dt: float) -> void:
 	walk_refreshes += 1
 	var helper = _walk_helper()
@@ -3004,7 +3003,8 @@ func _refresh_walk_slots(dt: float) -> void:
 		var mnode: Node3D = payloads.get(pose.id)
 		if mnode == null:
 			continue
-		if _is_walk_hidden(pose.id) or int(mnode.get_meta("lod_level", 0)) >= 2:
+		var supported_animal := is_animal_pose and (pose.owner_id != 0 or not pose.support_kind.is_empty())
+		if supported_animal or _is_walk_hidden(pose.id) or int(mnode.get_meta("lod_level", 0)) >= 2:
 			_wc_nc.append(pose.id)
 			continue
 		if not is_animal_pose and rigid and not _rigid_pilot_ok(mnode):
@@ -3144,6 +3144,8 @@ func _apply_walk_height_correction(id: int) -> void:
 	var pose: State.PayloadPose = _live_payload_poses.get(id)
 	var model: Node3D = payloads.get(id)
 	if key == null or pose == null or model == null or _person_walk == null:
+		return
+	if pose.kind in ANIMAL_KINDS and (pose.owner_id != 0 or not pose.support_kind.is_empty()):
 		return
 	var look = _payload_looks.get(id)
 	var lift: float = look.ground_lift if look != null else 0.0

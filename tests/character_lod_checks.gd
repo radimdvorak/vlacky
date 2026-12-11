@@ -2612,7 +2612,16 @@ static func _animal_toggle_checks(view, world, tree, check: Callable) -> void:
 		and helper.is_holder(dog_id) and helper.strength_of(dog_id) > 0.9
 		and not helper.is_holder(person_id),
 		"Switching only the person walk keeps the dog model, slot and strength")
-	dog_item.place(world._cargo_layer, dog_item.position, false)
+	var dog_ground_position := dog_item.position
+	check.call(is_instance_valid(world._station), "The toggle fixture includes a station platform")
+	if is_instance_valid(world._station):
+		dog_item.place(world._station, Vector2(0, -70), false)
+		view.sync()
+		var supported: Node3D = view.payloads.get(dog_id)
+		check.call(supported != null and absf(supported.position.y - 0.14) < 0.001
+			and not helper.is_holder(dog_id) and _animal_pivots_of(supported).is_empty(),
+			"Placing a walking dog on the station platform releases its rigid parts in the same sync")
+	dog_item.place(world._cargo_layer, dog_ground_position, false)
 	deadline = Time.get_ticks_msec() + 4000
 	while Time.get_ticks_msec() < deadline and helper.has_state(dog_id):
 		await tree.process_frame
@@ -4964,14 +4973,8 @@ static func _rigid_integration_checks(view, world, people, tree, check: Callable
 			shader_rendered = true
 			break
 	check.call(shader_rendered, "After switching to shader the walker is drawn by the walk shader material")
-	# The deferred release itself must have completed (no pending
-	# request left). The derived entry may legitimately be cached
-	# again by then: after the pending completion erased it, a later
-	# live attach rebuilt it for a new holder, and a family mode
-	# switch no longer wipes the whole cache with `clear()`.
-	var lod0_pending: bool = lod0_src != null and helper != null and helper.get("_rigid_pending_release").has(lod0_src)
-	check.call(lod0_src == null or helper == null or not lod0_pending,
-		"The deferred lod0 release completed once the last holder left it (pending %s)" % str(lod0_pending))
+	check.call(lod0_src == null or helper == null or not helper.rigid_cached_sources().has(lod0_src),
+		"The deferred lod0 release completed once the last holder left it")
 	view.options.person_walk_request = "off"
 	view.sync()
 	view.sync()

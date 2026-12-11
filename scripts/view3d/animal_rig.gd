@@ -25,8 +25,8 @@ extends RefCounted
 ## leg angle: feet stay planted, the body never sinks through the
 ## support, and at rest the lift is zero. The fitted pairs come from a
 ## vertex-level probe over the real LOD 0/1 geometry (121 gait phases):
-## rabbit and turtle never dip below their static base at all, cat by
-## at most ~1.1 mm, so their `ground_r` is 0 (no lift, no float); dog
+## rabbit and turtle keep their static base, and the cat clears it by
+## at most ~1.2 mm, so their `ground_r` is 0; dog
 ## dips ~0.7 mm and takes the small fitted lift below; deer keeps its
 ## fitted pair (never below 0, never floats more than ~0.6 mm). This
 ## is contact compensation tied to the legs (like
@@ -108,8 +108,7 @@ static func spec(kind: String) -> Dictionary:
 				},
 				"leg_codes": [PART_LEG_FRONT_ZPOS, PART_LEG_FRONT_ZNEG, PART_LEG_BACK_ZPOS, PART_LEG_BACK_ZNEG],
 				"rigid_codes": [PART_LEG_FRONT_ZPOS, PART_LEG_FRONT_ZNEG, PART_LEG_BACK_ZPOS, PART_LEG_BACK_ZNEG, PART_TAIL],
-				# Probe-fitted: worst dip ~1.1 mm without any lift, so
-				# ground_r 0 keeps the cat planted without floating it.
+				# The original foot profile needs no additional lift.
 				"ground_h": 0.10, "ground_r": 0.0,
 			}
 		"turtle":
