@@ -187,7 +187,11 @@ func _run() -> void:
 		quit(1 if _failed else 0)
 		return
 	if "--vi-b-pierce" in args:
-		await _vi_b_boards("vi-b-pierce", [0, 1, 2, 6, 8, 9], [0, 4], [0], ["shader", "rigid"], [0.0, 0.5])
+		# Repair round: explicit narrow-hem / skirt / coat pairs (incl.
+		# look 17 and autumn dress 3), both stride extremes (phase 0 and
+		# 1.0) plus quarters 0.25/0.75 and passing 0.5, both techniques.
+		await _vi_b_boards("vi-b-pierce", [], [], [0], ["shader", "rigid"], [0.0, 0.25, 0.5, 0.75, 1.0],
+			[[0, 0], [0, 4], [1, 0], [1, 3], [7, 0], [8, 0], [9, 0], [9, 3], [17, 0], [17, 3], [2, 0], [2, 4], [6, 0]])
 		print("CAPTURE vi-b-pierce done failed=", _failed)
 		_teardown()
 		quit(1 if _failed else 0)
@@ -721,7 +725,7 @@ class ViBPose extends RefCounted:
 ## paths (shader uniform; rigid via the production helper). Dress -1 means
 ## every normalized dress of the look. Figures stand at the viewport origin
 ## on a plain ground disc; capture only, never in the game.
-func _vi_b_boards(dir_name: String, looks: Array, dresses: Array, lods: Array, techs: Array, phases: Array) -> void:
+func _vi_b_boards(dir_name: String, looks: Array, dresses: Array, lods: Array, techs: Array, phases: Array, combos: Array = []) -> void:
 	var dir := _out.path_join(dir_name)
 	DirAccess.make_dir_recursive_absolute(dir)
 	var ground := MeshInstance3D.new()
@@ -743,14 +747,21 @@ func _vi_b_boards(dir_name: String, looks: Array, dresses: Array, lods: Array, t
 	}
 	_view.camera.fov = 40.0
 	var saved := 0
-	for look in looks:
-		var dress_list: Array = dresses
-		if dresses.size() == 1 and int(dresses[0]) == -1:
-			var seen := {}
-			for d in [0, 1, 2, 3, 4, 5, 6]:
-				seen[_normalized_dress(int(look), d)] = true
-			dress_list = seen.keys()
-		for dress in dress_list:
+	var look_dress_pairs: Array = combos
+	if look_dress_pairs.is_empty():
+		for look in looks:
+			var dress_list: Array = dresses
+			if dresses.size() == 1 and int(dresses[0]) == -1:
+				var seen := {}
+				for d in [0, 1, 2, 3, 4, 5, 6]:
+					seen[_normalized_dress(int(look), d)] = true
+				dress_list = seen.keys()
+			for dress in dress_list:
+				look_dress_pairs.append([int(look), int(dress)])
+	for pair in look_dress_pairs:
+		var look: int = int(pair[0])
+		var dress: int = int(pair[1])
+		if true:
 			for lod in lods:
 				for tech in techs:
 					var built := _vi_b_build(int(look), int(dress), int(lod), String(tech))
@@ -1173,6 +1184,12 @@ func _vi_b_videos() -> void:
 ## 18 looks and the train colours (VI-B extension of `--measure-rigid`,
 ## whose crowd was pilot looks only). Same crowd restart per segment;
 ## adds per-frame `view.sync` timing and cache byte accounting.
+## Repair round (Codex review): every timed sample also records the slot
+## holders, the effective walk technique and the LOD 0/1 counts, so the
+## per-figure draw-call delta is a scene-level recomputation over a
+## measured animated count, never a direct per-figure measurement.
+## Draw calls and primitives stay whole-frame counters; the frame time
+## includes `model_lod.update`, the sync timer wraps `view.sync` only.
 func _measure_vi_b() -> void:
 	await _setup_fixture()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
@@ -1188,15 +1205,22 @@ func _measure_vi_b() -> void:
 	_view.sync()
 	_view.model_lod.update(720.0, true)
 	await _settle(4)
+	var seg_index := 0
 	for mode in ["static", "shader", "rigid", "rigid", "shader", "static"]:
 		_set_walk_mode(mode)
 		_reset_rigid_people(people, 32)
 		_view.sync()
 		await _settle(3)
+		var helper = _view.get("_person_walk")
 		var times: Array = []
 		var sync_times: Array = []
 		var draws: Array = []
 		var prims: Array = []
+		var slots_s: Array = []
+		var lod01_s: Array = []
+		var anim_s: Array = []
+		var eff_seen := {}
+		var expected_eff: String = mode if mode != "static" else ""
 		var last := Time.get_ticks_usec()
 		for i in 180:
 			await RenderingServer.frame_post_draw
@@ -1205,6 +1229,20 @@ func _measure_vi_b() -> void:
 				times.append((now - last) / 1000.0)
 				draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 				prims.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
+				slots_s.append(int(helper.slot_count()) if helper != null else 0)
+				eff_seen[String(_view._walk_mode_effective())] = true
+				var lod01 := 0
+				var anim := 0
+				for pid in _view.payloads.keys():
+					var pmodel: Node3D = _view.payloads[pid]
+					if pmodel == null or int(pmodel.get_meta("lod_level", 2)) > 1:
+						continue
+					lod01 += 1
+					var ppose = _view.get("_live_payload_poses").get(pid)
+					if ppose != null and ppose.walking:
+						anim += 1
+				lod01_s.append(lod01)
+				anim_s.append(anim)
 			last = now
 			var sync_start := Time.get_ticks_usec()
 			_view.sync()
@@ -1215,10 +1253,21 @@ func _measure_vi_b() -> void:
 		draws.sort()
 		prims.sort()
 		sync_times.sort()
-		var helper = _view.get("_person_walk")
-		print("MEASURE_VI_B mode=%s slots=%d rigid_cache=%d rigid_bytes=%d person_cache_bytes=%d draws_med=%d prims_med=%d video_kb=%d ms_p50=%.3f ms_p95=%.3f ms_p99=%.3f sync_p50=%.3f sync_p95=%.3f" % [
-			mode,
-			int(helper.slot_count()) if helper != null else 0,
+		var slots_sorted: Array = slots_s.duplicate()
+		slots_sorted.sort()
+		var anim_sorted: Array = anim_s.duplicate()
+		anim_sorted.sort()
+		var eff_list: Array = eff_seen.keys()
+		print("MEASURE_VI_B seg=%d mode=%s eff=%s eff_ok=%s slots_first=%d slots_last=%d slots_med=%d lod01_first=%d lod01_last=%d anim_first=%d anim_last=%d anim_med=%d rigid_cache=%d rigid_bytes=%d person_cache_bytes=%d draws_med=%d prims_med=%d video_kb=%d ms_p50=%.3f ms_p95=%.3f ms_p99=%.3f sync_p50=%.3f sync_p95=%.3f" % [
+			seg_index, mode, ",".join(eff_list), str(eff_list.size() == 1 and eff_list[0] == expected_eff),
+			int(slots_s[0]) if not slots_s.is_empty() else -1,
+			int(slots_s[slots_s.size() - 1]) if not slots_s.is_empty() else -1,
+			int(slots_sorted[slots_sorted.size() / 2]) if not slots_sorted.is_empty() else -1,
+			int(lod01_s[0]) if not lod01_s.is_empty() else -1,
+			int(lod01_s[lod01_s.size() - 1]) if not lod01_s.is_empty() else -1,
+			int(anim_s[0]) if not anim_s.is_empty() else -1,
+			int(anim_s[anim_s.size() - 1]) if not anim_s.is_empty() else -1,
+			int(anim_sorted[anim_sorted.size() / 2]) if not anim_sorted.is_empty() else -1,
 			int(helper.rigid_cache_count()) if helper != null and helper.has_method("rigid_cache_count") else 0,
 			int(helper.rigid_cache_bytes()) if helper != null and helper.has_method("rigid_cache_bytes") else 0,
 			int(_view.model_lod.person_cache_bytes()),
@@ -1226,6 +1275,7 @@ func _measure_vi_b() -> void:
 			int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024,
 			_percentile(times, 0.5), _percentile(times, 0.95), _percentile(times, 0.99),
 			_percentile(sync_times, 0.5), _percentile(sync_times, 0.95)])
+		seg_index += 1
 	print("MEASURE_VI_B done")
 
 

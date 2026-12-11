@@ -23,17 +23,26 @@ Auditní sonda `tools/vi_b_audit.gd` (headless, skutečné tvary přes
 - **Determinismus:** dvojí sestavení každého tvaru je bitově shodné (pole).
 - **Rozdělení pro pevné části:** `split_rigid_mesh` je úplné ve všech
   kombinacích (tělo+obě nohy = zdroj, žádné prázdné přihrádky).
-- **Kontakt se zemí:** přepočet deformace (shader vahami, pevné části plným
-  úhlem) nad skutečným meshem v rozsahu švihu −1…1: nejnižší bod drží neutrál
-  v obou technikách ve všech kombinacích (žádné proniknutí ani drift nad tolerancí).
-- **Průniky nohou do lemu:** číselná sonda (průřezová elipsa trupu po 1 cm) hlásí
-  u LOD 0 s úzkým lemem (oděvy 0/1/3/6 u vzhledů 0, 1, 3, 5, 7, 9, 10, 11, 13, 14, 15,
-  16, 17) špičku nohy mimo elipsu lemu při extrémech. Cílené rendery
-  (`--vi-b-pierce`, vzhledy 0, 1, 2, 6, 8, 9 × oděv 0/4 × obě techniky × pohledy
-  zepředu/zezadu/z boku/ze tří čtvrtin, fáze extrém a míjení) ale žádný viditelný
-  průnik neukazují: překrytí leží v pásu lemu pod okrajem pásku (y < 0,15), který
-  má barvu kalhot stejnou jako nohy, takže v klidu ani v kroku nevystoupí jiná
-  barva ani hrana. Široké lemy (sukně šatů, zimní kabát) sondu splňují beze zbytku.
+- **Kontakt se zemí:** nejnižší bod drží neutrál ve všech kombinacích
+  (žádné proniknutí ani drift nad tolerancí), počítáno přesněji od
+  opravného kola: shader jako CPU referenční přepočet deformace (vahami;
+  nedokazuje znaménka GLSL ani uniformy pivotu – ty kryjí kontroly
+  uniformy/pivotů a rendery), pevné části z výsledných podmeshů
+  `split_rigid_mesh` po aplikaci skutečných transformací pivotů
+  (`Rig.limb_transform`), takže chybně přiřazený trojúhelník nebo otočené
+  znaménko pivotu kontrolu shodí.
+- **Průniky nohou do lemu:** eliptická číselná sonda (průřez trupu po
+  1 cm; počítá jen nohy v pevné technice, plným úhlem) hlásí u LOD 0
+  s úzkým lemem (oděvy 0/1/3/6 u vzhledů 0, 1, 3, 5, 7, 9, 10, 11, 13, 14,
+  15, 16, 17) špičku nohy mimo elipsu lemu při extrémech. Cílené rendery
+  (`--vi-b-pierce`, po opravném kole: 13 párů vzhled × oděv vč. vzhledu
+  17 a podzimního oděvu 3, obě techniky, čtyři pohledy, fáze 0 / 0,25 /
+  0,5 / 0,75 / 1,0 – oba extrémy i obě míjení) v žádném zachyceném
+  snímku viditelný průnik neukazují; překrytí podle sondy leží v pásu
+  lemu pod okrajem pásku (y < 0,15), který má barvu kalhot stejnou jako
+  nohy. Závěr „bez viditelného průniku“ se vztahuje jen na skutečně
+  zachycené pózy a pohledy. Široké lemy (sukně šatů, zimní kabát) eliptickou
+  sondu splňují beze zbytku.
 - **Hlavní mezera:** pevné části byly omezeny pilotem na 3 konfigurace
   (`PersonWalk.rigid_pilot_ok`: vzhled 0 oděv 0, vzhled 2 oděv 0, vzhled 0 oděv 4/5).
   Geometrie i štítky jsou přitom univerzální (viz výše), takže rozšíření je
@@ -72,9 +81,12 @@ Do `tests/character_lod_checks.gd` (sada `view`) přibyly kontroly:
   přítomnost UV2 jen v LOD 0/1, čistá příslušnost částí a strany (nohy,
   ruce, hlava bez kódu, žádné tělo pod y = 0,085), bezztrátové rozdělení
   pro pevné části, kontakt se zemí oběma technikami při švizích
-  −1/−0,5/0/0,5/1 nad skutečnými meshy a shoda shader × rigid
-  v plnovážných vrcholech nohou. Dále všechny barvy `TRAIN_COLORS`
-  sdílejí tytéž pozice/UV2 tvaru a dělí se bezztrátově.
+  −1/−0,5/0/0,5/1 (shader referenčním přepočtem, rigid z podmeshů
+  splitů pod produkčními pivoty) a shoda shader × rigid v každém
+  plnovážném vrcholu nohou všech LOD 0/1 oděvů, s asertovaným počtem
+  porovnání (po opravném kole). Dále všechny barvy `TRAIN_COLORS`
+  sdílejí tytéž pozice/UV2 tvaru a dělí se bezztrátově – prostý oděv
+  LOD 0 a zimní/vánoční oděv LOD 1.
 - **Živý pohled:** dříve nepilotní vzhled 1 dostává v rigid režimu
   pivoty; po přepnutí na shader nese shaderový materiál bez pivotů;
   změna sezóny za chůze v rigid režimu vymění oděv, uvolní starý model
@@ -138,15 +150,34 @@ soubory existují; mimo repozitář):
   (shader vlevo, rigid vpravo; páry jsou dva po sobě jdoucí záznamy
   téže trasy, ne synchronní záběr).
 - **Měření** (`--measure-vi-b`, PC, herní nadhled, 32 jdoucích se
-  střídáním všech 18 vzhledů a barev, segmenty static/shader/rigid
-  oběma směry): static P50 6,19–6,33 ms, shader 7,44–7,94 ms,
-  rigid 7,93–9,39 ms; `view.sync` P50 static 1,4 ms, shader 2,3–2,5 ms,
-  rigid 2,8–3,2 ms; draw calls static/shader ~725, rigid 1044 (+320,
-  tj. +10 na postavu); cache osob 6,23 MB static / 6,97 MB shader /
-  7,52 MB rigid, z toho odvozené pevné části 32 zdrojů = 548 900 B;
-  video paměť 98,4 / 98,9 / 99,2 MB. Směr rozdílů je konzistentní
-  s VI-A2 (rigid o něco dražší než shader, oba nad statickým během);
-  čísla jsou z jednoho běhu A/B/C/C/B/A na tomto PC, ne z mobilu.
+  střídáním všech 18 vzhledů a barev; po opravném kole každý vzorek
+  zaznamenává držitele slotů, efektivní techniku a počty LOD 0/1 –
+  ve všech segmentech držitelé 0/32/32/32/32/0, technika souhlasí,
+  animovaných figur v LOD 0/1 po celou dobu 32, figur celkem v LOD 0/1
+  34). Původní běh (bez per-vzorkových počtů) hlásil překrývání P50
+  shader × rigid už na 0,01 ms (shader 7,938 vs. rigid 7,929) –
+  směr shader < rigid z něj jako samostatný závěr neplyne. Opakovaný
+  běh ABBA (surový log `measure-vi-b.log` v téže složce médií; časy
+  snímků navíc nesou režii per-vzorkového počítání payloadů a
+  `model_lod.update`, časovač syncu obaluje jen `view.sync`):
+
+  | seg | režim | P50/P95 snímku (ms) | P50/P95 `view.sync` (ms) | draw calls |
+  |---|---|---|---|---|
+  | 0 | static | 7,615 / 8,230 | 1,649 / 1,791 | 726 |
+  | 1 | shader | 8,980 / 9,946 | 2,699 / 2,959 | 724 |
+  | 2 | rigid | 9,557 / 10,307 | 3,234 / 3,458 | 1044 |
+  | 3 | rigid | 9,540 / 10,320 | 3,207 / 3,454 | 1044 |
+  | 4 | shader | 8,441 / 9,397 | 2,582 / 2,802 | 724 |
+  | 5 | static | 7,755 / 8,278 | 1,690 / 1,870 | 724 |
+
+  Rozdíl draw calls rigid − static je +320 za celou scénu; „+10 na
+  postavu“ je přepočet tohoto rozdílu změřených 32 animovaných figur,
+  ne přímé měření na jednu postavu (draw calls jsou celosnímkové).
+  Cache osob 6,23 MB static / 6,97 MB shader / 7,52 MB rigid; pevné
+  části 32 zdrojů = 548 900 B; video paměť 98,4 / 98,9 / 99,2 MB.
+  Směr rigid > shader > static je v tomto běhu konzistentní oběma
+  směry ABBA, ale vzhledem k překrývání v původním běhu jde o směr
+  jednoho PC běhu, ne o těsný důkaz pořadí shader × rigid. Ne z mobilu.
 
 ## Souhrnná tabulka kombinací
 
@@ -167,9 +198,17 @@ Všechny běží oběma technikami v LOD 0 i 1 a staticky v LOD 2:
 | 7 | 0 1 2 3 4 5 | 16 | 0 1 2 3 4 5 |
 | 8 | 0 1 3 4 5 | 17 | 0 1 2 3 4 5 |
 
-Celkem 324 kombinací tvarů (108 × LOD 0/1/2): příslušnost částí,
-rozpočty, determinismus, úplnost rozdělení a kontakt oběma technikami
-ověřeny auditní sondou i maticí v sadě `view` (viz etapa A/C).
+Celkem 324 kombinací tvarů (108 × LOD 0/1/2). Skutečné pokrytí podle
+kontrol (po opravném kole): příslušnost částí, rozpočty a úplnost
+rozdělení – všech 324 v sondě i matici sady `view`; kontakt – sada
+`view` všech 216 animovaných (LOD 0/1) při švizích −1/−0,5/0/0,5/1
+(shader=referenční přepočet, rigid=podmeshe splitů), sonda týchž 216
+při 9 švizích; parita shader × rigid – každý plnovážný vrchol nohou
+v LOD 0/1 všech oděvů, počet porovnání asertovaný proti očekávanému
+počtu skutečně přítomných vrcholů (nemůže projít prázdně);
+barevné varianty – všechny barvy `TRAIN_COLORS` v prostém oděvu
+LOD 0 a v zimním i vánočním oděvu LOD 1; determinismus – jen auditní
+sonda, všechny LOD 0/1/2 (matice sady determinismus znovu nekontroluje).
 
 Geometrické rozpočty zůstávají původní smlouvy a všechny tvary do nich
 zapadají s rezervou: maximum 2494/2500 trojúhelníků v LOD 0, 498/500
@@ -244,3 +283,29 @@ kontrolách (viz etapa C). Plný běh viz závěrečná zpráva.
 opravná kola v sadě `view`: vyřešeny 3 nálezy vlastních testů
 (kamera/LOD 2 za kamerou, uvolněný uzel == null, chybějící payload
 při zachycení) – produkční kód kvůli nim měnit nebylo třeba.
+
+## Opravné kolo po nezávislém review (Codex Sol)
+
+Produkční chování se nemění (žádná změna produkčního kódu, proto se
+plný profil znovu nespouští; běží jen sada `view`).
+
+- **Měření:** nástroj `--measure-vi-b` nově zaznamenává per vzorek
+  držitele slotů, efektivní techniku a počty LOD 0/1; opakovaný ABBA
+  běh a všech šest segmentů viz etapa E. Surový log:
+  `C:\Users\drad\AppData\Local\Temp\vlacky-vi-b-people\measure-vi-b.log`.
+- **Kontakt rigid:** kontrola kontaktu v sadě i sondě nově počítá
+  minimum z podmeshů `split_rigid_mesh` po produkčních transformacích
+  pivotů; shader zůstavá referenční přepočet s přesnou formulací
+  rozsahu (viz etapa A). Reverzně ověřeno dočasným přesměrováním
+  trojúhelníků jedné nohy do těla přímo ve splitu: matice hlásí
+  `contact=false` ve všech kombinacích (prosté prohození obou nohou
+  kontakt nemění – globální minimum je vůči záměně nohou symetrické,
+  což bylo zvlášť ověřeno a souvisí jen se znaménky pivotů, ne
+  s přiřazením trojúhelníků).
+- **Rozsah testů:** parita rozšířena na LOD 1 a všechny oděvy s asercí
+  počtu porovnání; barvy rozšířeny o zimní/vánoční LOD 1; determinismus
+  sondy i pro LOD 2; souhrnná tabulka výše uvádí pokrytí každé kontroly.
+- **Průniky:** `--vi-b-pierce` dosnímáno v obou extrémech a fázích
+  0,25/0,75 pro 13 párů vč. vzhledu 17 a podzimních oděvů 3 (520
+  snímků); v zachycených pózách není viditelný průnik, závěr je na ně
+  omezený výše.

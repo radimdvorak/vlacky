@@ -2272,25 +2272,53 @@ static func _vi_b_rotated(p: Vector3, code: int, angle: float) -> Vector3:
 	return pivot + Vector3(rel.x * c - rel.y * s, rel.x * s + rel.y * c, rel.z)
 
 
-## Lowest deformed point over one template mesh at one swing value.
-## Shader form: every part rotates by angle*weight. Rigid form: legs rotate
-## by the full angle, everything else stays (arms and skirt/coat included).
-## Both then take the shared whole-body drop, exactly as production poses.
-static func _vi_b_min_y(verts: PackedVector3Array, uv2s: PackedVector2Array, swing: float, rigid: bool) -> float:
+## Lowest point of the reference shader deformation over one template
+## mesh at one swing value: every part rotates by angle*weight, then the
+## shared whole-body drop. This CPU recomputation mirrors the GLSL
+## formulas; it does NOT prove the GLSL sign conventions, the pivot-shift
+## uniforms or the material wiring — those are covered by the uniform /
+## pivot checks above and by the rendered boards.
+static func _vi_b_min_y(verts: PackedVector3Array, uv2s: PackedVector2Array, swing: float) -> float:
 	var drop: float = PersonWalk.body_drop(swing)
 	var best := INF
 	for i in verts.size():
 		var code := int(round(uv2s[i].x))
 		var w := clampf(uv2s[i].y, 0.0, 1.0)
 		var p := verts[i]
-		if code != 0 and swing != 0.0:
-			var full: float = PersonWalk.Rig.limb_angle(code, swing)
-			if rigid:
-				if code == 1 or code == 2:
-					p = _vi_b_rotated(p, code, full)
-			elif w > 0.0015:
-				p = _vi_b_rotated(p, code, full * w)
+		if code != 0 and swing != 0.0 and w > 0.0015:
+			p = _vi_b_rotated(p, code, PersonWalk.Rig.limb_angle(code, swing) * w)
 		best = minf(best, p.y - drop)
+	return best
+
+
+## Lowest point of the production rigid pose, computed from the actual
+## split submeshes (`PersonWalk.split_rigid_mesh`: whole triangles by
+## majority part code) under the actual pivot transforms
+## (`RigidTechnique.apply`: pivot transform from `Rig.limb_transform`
+## with the drop on its origin, leg instance offset by -pivot, body
+## instance origin.y = drop). A misassigned triangle or a flipped pivot
+## sign therefore fails ground contact here even if every source vertex
+## carries the right code — the per-vertex recomputation it replaces
+## could not see either.
+static func _vi_b_rigid_min_y(parts: Dictionary, swing: float) -> float:
+	var drop_y: float = -PersonWalk.body_drop(swing)
+	var best := INF
+	var body_mesh: Mesh = parts.get("body")
+	if body_mesh != null:
+		var body_verts: PackedVector3Array = body_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for v in body_verts:
+			best = minf(best, v.y + drop_y)
+	for key in ["leg_pos", "leg_neg"]:
+		var code: int = PersonWalk.Rig.PART_LEG_ZPOS if key == "leg_pos" else PersonWalk.Rig.PART_LEG_ZNEG
+		var leg_mesh: Mesh = parts.get(key)
+		if leg_mesh == null:
+			continue
+		var pivot_pos: Vector3 = PersonWalk.Rig.pivot_for(code)
+		var limb: Transform3D = PersonWalk.Rig.limb_transform(code, swing)
+		var pivot_tf := Transform3D(limb.basis, pivot_pos + Vector3(0.0, drop_y, 0.0))
+		var leg_verts: PackedVector3Array = leg_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for v in leg_verts:
+			best = minf(best, (pivot_tf * (v - pivot_pos)).y)
 	return best
 
 
@@ -2302,6 +2330,8 @@ static func _vi_b_matrix_checks(walk_lod, check: Callable) -> void:
 	var matrix_ok := true
 	var contact_ok := true
 	var parity_ok := true
+	var parity_done := 0
+	var parity_expected := 0
 	var colour_ok := true
 	var worst := ""
 	for look in Looks.count():
@@ -2379,29 +2409,33 @@ static func _vi_b_matrix_checks(walk_lod, check: Callable) -> void:
 				for p in verts:
 					neutral_min = minf(neutral_min, p.y)
 				for swing in swings:
-					var min_shader := _vi_b_min_y(verts, uv2s, swing, false)
-					var min_rigid := _vi_b_min_y(verts, uv2s, swing, true)
+					var min_shader := _vi_b_min_y(verts, uv2s, swing)
+					var min_rigid := _vi_b_rigid_min_y(parts, swing)
 					if min_shader < neutral_min - 0.0015 or min_rigid < neutral_min - 0.0015 \
 							or absf(min_shader - neutral_min) > 0.004 \
 							or absf(min_rigid - neutral_min) > 0.004:
 						contact_ok = false
 						worst += " contact look=%d dress=%d lod=%d swing=%s;" % [look, dress, lod, str(swing)]
 						break
-				# Shader x rigid parity at full-weight leg vertices (feet):
-				# the same source swing must land on the same position.
-				if lod == 0 and (dress == 0 or dress == 4):
-					for swing in [-1.0, 1.0]:
-						for i in verts.size():
-							var code2 := int(round(uv2s[i].x))
-							if (code2 != 1 and code2 != 2) or uv2s[i].y < 0.999:
-								continue
-							var full2: float = PersonWalk.Rig.limb_angle(code2, swing)
-							var ps := _vi_b_rotated(verts[i], code2, full2 * clampf(uv2s[i].y, 0.0, 1.0))
-							var pr := _vi_b_rotated(verts[i], code2, full2)
-							if ps.distance_to(pr) > 0.0001:
-								parity_ok = false
-								worst += " parity look=%d dress=%d swing=%s;" % [look, dress, str(swing)]
-								break
+				# Shader x rigid parity at full-weight leg vertices (feet),
+				# every LOD 0/1 template of every dress: the same source
+				# swing must land on the same position. Comparisons are
+				# counted against the full-weight leg vertices actually
+				# present, so stripped tags cannot pass vacuously.
+				for swing in [-1.0, 1.0]:
+					for i in verts.size():
+						var code2 := int(round(uv2s[i].x))
+						if (code2 != 1 and code2 != 2) or uv2s[i].y < 0.999:
+							continue
+						parity_expected += 1
+						var full2: float = PersonWalk.Rig.limb_angle(code2, swing)
+						var ps := _vi_b_rotated(verts[i], code2, full2 * clampf(uv2s[i].y, 0.0, 1.0))
+						var pr := _vi_b_rotated(verts[i], code2, full2)
+						parity_done += 1
+						if ps.distance_to(pr) > 0.0001:
+							parity_ok = false
+							worst += " parity look=%d dress=%d lod=%d swing=%s;" % [look, dress, lod, str(swing)]
+							break
 		# Colour variants of the plain shape: same positions/UV2, lossless split.
 		var base_entry: Dictionary = walk_lod.mesh("person", shirt, 0, look, 0)
 		var base_arrays: Array = base_entry.mesh.surface_get_arrays(0)
@@ -2419,11 +2453,31 @@ static func _vi_b_matrix_checks(walk_lod, check: Callable) -> void:
 					or var_split != (base_arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3:
 				colour_ok = false
 				worst += " colour look=%d colour=%s;" % [look, colour.to_html()]
+		# Winter/Christmas colour variants at LOD 1 share the shape too.
+		for dress in [4, 5]:
+			if not dress_seen.has(dress):
+				continue
+			var base1_entry: Dictionary = walk_lod.mesh("person", shirt, 1, look, dress)
+			var base1_arrays: Array = base1_entry.mesh.surface_get_arrays(0)
+			for colour in Main.TRAIN_COLORS:
+				var variant1_entry: Dictionary = walk_lod.mesh("person", colour, 1, look, dress)
+				var var1_arrays: Array = variant1_entry.mesh.surface_get_arrays(0)
+				var var1_parts: Dictionary = PersonWalk.split_rigid_mesh(variant1_entry.mesh)
+				var var1_split := 0
+				for key3 in ["body", "leg_pos", "leg_neg"]:
+					var vsub1: Mesh = var1_parts.get(key3)
+					if vsub1 != null:
+						var1_split += (vsub1.surface_get_arrays(0)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+				if var1_arrays[Mesh.ARRAY_VERTEX] != base1_arrays[Mesh.ARRAY_VERTEX] \
+						or var1_arrays[Mesh.ARRAY_TEX_UV2] != base1_arrays[Mesh.ARRAY_TEX_UV2] \
+						or var1_split != (base1_arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3:
+					colour_ok = false
+					worst += " colour-lod1 look=%d dress=%d colour=%s;" % [look, dress, colour.to_html()]
 	check.call(matrix_ok, "VI-B: every look x dress x LOD template stays in budget with clean part membership/sides and a lossless rigid split%s" % ("" if worst.is_empty() else " (first failures:" + worst + ")"))
 	check.call(contact_ok, "VI-B: ground contact holds for every look x dress x LOD in both techniques at sampled swings (extremes, quarters, passing)%s" % ("" if worst.is_empty() else " (see matrix failures)"))
-	check.call(parity_ok, "VI-B: shader and rigid poses agree at full-weight leg vertices for the same swing%s" % ("" if worst.is_empty() else " (see matrix failures)"))
-	check.call(colour_ok, "VI-B: every TRAIN_COLORS variant shares the shape positions/UV2 and splits losslessly%s" % ("" if worst.is_empty() else " (see matrix failures)"))
-	print("VI_B_MATRIX ok=%s contact=%s parity=%s colour=%s worst=%s" % [str(matrix_ok), str(contact_ok), str(parity_ok), str(colour_ok), worst])
+	check.call(parity_ok and parity_done == parity_expected and parity_done > 0, "VI-B: shader and rigid poses agree at every full-weight leg vertex for the same swing (comparisons=%d, expected=%d)%s" % [parity_done, parity_expected, "" if worst.is_empty() else " (see matrix failures)"])
+	check.call(colour_ok, "VI-B: every TRAIN_COLORS variant (plain LOD 0, winter/Christmas LOD 1) shares the shape positions/UV2 and splits losslessly%s" % ("" if worst.is_empty() else " (see matrix failures)"))
+	print("VI_B_MATRIX ok=%s contact=%s parity=%s colour=%s parity_done=%d parity_expected=%d worst=%s" % [str(matrix_ok), str(contact_ok), str(parity_ok), str(colour_ok), parity_done, parity_expected, worst])
 
 
 ## VI-B cache churn over real template meshes: cycling well over the

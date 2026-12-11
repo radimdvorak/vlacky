@@ -93,7 +93,7 @@ func _run() -> void:
 						if split_tris != tris:
 							flags.append("split tris %d != %d" % [split_tris, tris])
 					# Ground contact + pierce delta over the swing range.
-					var contact := _contact_probe(verts, walk)
+					var contact := _contact_probe(verts, walk, parts)
 					if not contact.is_empty():
 						flags.append(contact)
 					var pierce := _pierce_probe(verts, walk)
@@ -102,6 +102,10 @@ func _run() -> void:
 					print("VI_B_AUDIT look=%d dress=%d lod=%d tris=%d counts=%s flags=%s" % [
 						look, dress, lod, tris, str(counts), str(flags)])
 				else:
+					# Determinism covers LOD 2 as well (static shape builds).
+					var shape2 = CharacterModels.new().person_shape(stub, lod, dress, look)
+					if shape2.vertices != verts or shape2.indices != shape.indices:
+						flags.append("nondeterministic build")
 					if not walk.is_empty():
 						flags.append("LOD2 walk baked")
 					print("VI_B_AUDIT look=%d dress=%d lod=2 tris=%d flags=%s" % [look, dress, tris, str(flags)])
@@ -114,9 +118,12 @@ func _run() -> void:
 	quit(1 if problems.size() > 0 else 0)
 
 
-## Lowest deformed point for shader (angle*weight) and rigid (legs full
-## angle, rest static), sampled over swing; neutral lowest point must be 0.
-func _contact_probe(verts: PackedVector3Array, walk: PackedVector2Array) -> String:
+## Lowest deformed point for the reference shader deformation
+## (angle*weight, CPU recomputation mirroring the GLSL formulas; it does
+## not prove GLSL signs/uniforms) and for the production rigid pose
+## computed from the split submeshes under the production pivot
+## transforms, sampled over swing; neutral lowest point must be 0.
+func _contact_probe(verts: PackedVector3Array, walk: PackedVector2Array, parts: Dictionary) -> String:
 	var neutral_min := INF
 	for p in verts:
 		neutral_min = minf(neutral_min, p.y)
@@ -125,7 +132,6 @@ func _contact_probe(verts: PackedVector3Array, walk: PackedVector2Array) -> Stri
 	for swing in [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0]:
 		var drop: float = PersonWalk.body_drop(swing)
 		var min_shader := INF
-		var min_rigid := INF
 		for i in verts.size():
 			var code := int(round(walk[i].x))
 			var w := clampf(walk[i].y, 0.0, 1.0)
@@ -134,11 +140,7 @@ func _contact_probe(verts: PackedVector3Array, walk: PackedVector2Array) -> Stri
 			var angle_full := Rig.limb_angle(code, swing)
 			var ps := _rotate_z(p, pivot, angle_full * w) if w > 0.001 and code != 0 else p
 			min_shader = minf(min_shader, ps.y - drop)
-			var pr := _rotate_z(p, pivot, angle_full) if code == 1 or code == 2 else p
-			min_rigid = minf(min_rigid, pr.y - drop)
-		# body_drop is subtracted in the shader (VERTEX.y -= expr) and added
-		# as -body_drop in rigid origins: both are `- drop` here because
-		# body_drop() already returns the subtracted expression value.
+		var min_rigid := _rigid_min(parts, swing)
 		worst_shader = maxf(worst_shader, absf(min_shader - neutral_min))
 		worst_rigid = maxf(worst_rigid, absf(min_rigid - neutral_min))
 		if min_shader < neutral_min - 0.0015 or min_rigid < neutral_min - 0.0015:
@@ -147,6 +149,29 @@ func _contact_probe(verts: PackedVector3Array, walk: PackedVector2Array) -> Stri
 	if worst_shader > 0.004 or worst_rigid > 0.004:
 		return "contact drift shader=%.4f rigid=%.4f neutral=%.4f" % [worst_shader, worst_rigid, neutral_min]
 	return ""
+
+
+## Production rigid minimum from the split submeshes: body verts take the
+## instance drop, leg verts ride their pivot transform exactly as
+## `RigidTechnique.apply` poses them.
+func _rigid_min(parts: Dictionary, swing: float) -> float:
+	var drop_y: float = -PersonWalk.body_drop(swing)
+	var best := INF
+	var body_mesh: Mesh = parts.get("body")
+	if body_mesh != null:
+		for v in (body_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+			best = minf(best, v.y + drop_y)
+	for key in ["leg_pos", "leg_neg"]:
+		var code: int = Rig.PART_LEG_ZPOS if key == "leg_pos" else Rig.PART_LEG_ZNEG
+		var leg_mesh: Mesh = parts.get(key)
+		if leg_mesh == null:
+			continue
+		var pivot_pos: Vector3 = Rig.pivot_for(code)
+		var limb: Transform3D = Rig.limb_transform(code, swing)
+		var pivot_tf := Transform3D(limb.basis, pivot_pos + Vector3(0.0, drop_y, 0.0))
+		for v in (leg_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+			best = minf(best, (pivot_tf * (v - pivot_pos)).y)
+	return best
 
 
 ## Leg vertices versus the torso cross-section ellipse per 1 cm height bin.
