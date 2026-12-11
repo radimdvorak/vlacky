@@ -25,7 +25,7 @@ const Fixtures := preload("res://experiments/view3d/fixtures.gd")
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
 const PersonWalk := preload("res://scripts/view3d/person_walk.gd")
 const WALKERS := 90
-const SEGMENT_FRAMES := 240
+const SEGMENT_SECONDS := 4.0
 const WALK_SPEED := 70.0
 const METRES_PER_UNIT := 0.02
 
@@ -129,7 +129,7 @@ func _run() -> void:
 		for walk_on in ([false, true, true, false] if round_no == 0 else [true, false, false, true]):
 			await _segment("walk90", walk_on)
 	await _churn_segment()
-	await _segment("orbit90", true, 300, true)
+	await _segment("orbit90", true, 5.0, true)
 	await _closeup_segment()
 	print("WALKPROBE_DONE")
 	get_tree().quit(0)
@@ -232,7 +232,12 @@ func _counts(walk_on: bool) -> Array:
 	return [rendered, animated]
 
 
-func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_times: Array, main_times: Array, draws: Array, prims: Array, snap0: Array, elapsed_s: float, slots_max: int, rendered: int, animated: int, animated_max: int, frames: int) -> void:
+func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_times: Array, main_times: Array, draws: Array, prims: Array, snap0: Array, elapsed_s: float, slots_max: int, rendered: int, rendered_min: int, animated: int, animated_max: int, animated_min: int, frames: int) -> void:
+	# Minima stay at the sentinel when a segment never sampled; report 0.
+	if rendered_min >= 1073741824:
+		rendered_min = 0
+	if animated_min >= 1073741824:
+		animated_min = 0
 	times.sort()
 	sync_times.sort()
 	lod_times.sort()
@@ -266,7 +271,8 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 		"destroyed_per_sec": per_sec.call(destroyed_delta),
 		"refreshes_delta": snap1[5] - int(snap0[5]),
 		"travelled_m": _dist_total * METRES_PER_UNIT,
-		"walkers_rendered": rendered, "walkers_animated": animated, "walkers_animated_max": animated_max,
+		"walkers_rendered": rendered, "walkers_rendered_min": rendered_min,
+		"walkers_animated": animated, "walkers_animated_max": animated_max, "walkers_animated_min": animated_min,
 		"frames": frames, "seconds": elapsed_s,
 	}))
 
@@ -275,7 +281,7 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 ## the whole main-thread frame update (previous post-draw to this frame's
 ## pre-draw, as in comparison.gd); `model_lod_update` times only the
 ## `model_lod.update` call inside it.
-func _segment(label: String, walk_on: bool, frames := SEGMENT_FRAMES, orbit := false) -> void:
+func _segment(label: String, walk_on: bool, seconds := SEGMENT_SECONDS, orbit := false) -> void:
 	_reset_scene()
 	_view.options.person_walk_animation = walk_on
 	_view.sync()
@@ -290,12 +296,21 @@ func _segment(label: String, walk_on: bool, frames := SEGMENT_FRAMES, orbit := f
 	var prims: Array = []
 	var slots_max := 0
 	var rendered_last := 0
+	var rendered_min := 1073741824
 	var animated_last := 0
 	var animated_max := 0
+	var animated_min := 1073741824
 	var last := Time.get_ticks_usec()
 	var seg_start := 0
-	var orbit_angle := 0.0
-	for i in frames:
+	var seg_msec0 := Time.get_ticks_msec()
+	var diag_done := false
+	var i := 0
+	# Segments measure equal simulated time on every device, not an equal
+	# frame count: rendered/animated counts are tracked as min AND max
+	# over the whole segment, so a crowd drifting out of the frustum or a
+	# slot set collapsing mid-segment shows up instead of hiding behind a
+	# single end/max sample.
+	while Time.get_ticks_msec() - seg_msec0 < int(seconds * 1000.0):
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
 		_dist_step()
@@ -310,13 +325,13 @@ func _segment(label: String, walk_on: bool, frames := SEGMENT_FRAMES, orbit := f
 			if h != null:
 				slots_max = maxi(slots_max, h.slot_count())
 			var counts := _counts(walk_on)
-			# Maximum over the segment, not the last sample: on slow
-			# devices a 240-frame segment runs ~9 s of sim time and the
-			# crowd walks out of the static frustum before it ends.
 			rendered_last = maxi(rendered_last, int(counts[0]))
+			rendered_min = mini(rendered_min, int(counts[0]))
 			animated_last = int(counts[1])
 			animated_max = maxi(animated_max, animated_last)
-			if i == 10:
+			animated_min = mini(animated_min, animated_last)
+			if not diag_done:
+				diag_done = true
 				var first_node: Node3D = _view.payloads.get((_people[0] as Main.Cargo).get_instance_id())
 				var first_local := ""
 				if first_node != null:
@@ -330,8 +345,10 @@ func _segment(label: String, walk_on: bool, frames := SEGMENT_FRAMES, orbit := f
 					"first_local": first_local,
 				}))
 		last = now
+		i += 1
 		if orbit:
-			orbit_angle += TAU / float(frames)
+			var frac := clampf(float(Time.get_ticks_msec() - seg_msec0) / (seconds * 1000.0), 0.0, 1.0)
+			var orbit_angle := frac * TAU
 			var target := _center + Vector3(sin(orbit_angle) * 9.0, 4.0, cos(orbit_angle) * 9.0)
 			_view.camera.global_position = target
 			_view.camera.look_at(_center, Vector3.UP)
@@ -342,7 +359,7 @@ func _segment(label: String, walk_on: bool, frames := SEGMENT_FRAMES, orbit := f
 		_view.model_lod.update(720.0)
 		lod_times.append((Time.get_ticks_usec() - lod0) / 1000.0)
 	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
-	_report(label, walk_on, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, animated_last, animated_max, frames)
+	_report(label, walk_on, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i)
 
 
 ## Repeatedly starts and stops subsets of the crowd (walk on), syncing
@@ -364,8 +381,10 @@ func _churn_segment() -> void:
 	var prims: Array = []
 	var slots_max := 0
 	var rendered_last := 0
+	var rendered_min := 1073741824
 	var animated_last := 0
 	var animated_max := 0
+	var animated_min := 1073741824
 	var toggles := 0
 	var frame_no := 0
 	var last := Time.get_ticks_usec()
@@ -389,8 +408,10 @@ func _churn_segment() -> void:
 				slots_max = maxi(slots_max, h.slot_count())
 			var counts := _counts(true)
 			rendered_last = maxi(rendered_last, int(counts[0]))
+			rendered_min = mini(rendered_min, int(counts[0]))
 			animated_last = int(counts[1])
 			animated_max = maxi(animated_max, animated_last)
+			animated_min = mini(animated_min, animated_last)
 		last = now
 		var sync0 := Time.get_ticks_usec()
 		_view.sync()
@@ -426,14 +447,14 @@ func _churn_segment() -> void:
 			step += 10
 			toggles += 1
 	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
-	_report("churn", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, animated_last, animated_max, frame_no)
+	_report("churn", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, frame_no)
 
 
-## Close tracking shot of the nearest walker. The WALKPROBE_CLOSEUP marker
-## is printed only after the camera has tracked a walker into a clear
-## stride (|swing| > 0.55) and that shot has been drawn for a few frames,
-## so the wrapper's window screenshot really shows deformed limbs. On PC
-## the same window image is saved to %TEMP%\vlacky-walk-closeup.png.
+## Close tracking shot of the nearest walker. Once the camera has tracked
+## a walker into a clear stride (|swing| > 0.55), the next drawn frame is
+## saved straight from the rendered viewport to `user://walk-closeup.png`
+## exactly once (the wrapper pulls it via run-as; no delayed screencap).
+## On PC the same frame is also saved to %TEMP%\vlacky-walk-closeup.png.
 func _closeup_segment() -> void:
 	_reset_scene()
 	_view.options.person_walk_animation = true
@@ -458,14 +479,29 @@ func _closeup_segment() -> void:
 	var prims: Array = []
 	var slots_max := 0
 	var rendered_last := 0
+	var rendered_min := 1073741824
 	var animated_last := 0
 	var animated_max := 0
-	var marker_pending := 0
-	var marker_done := false
+	var animated_min := 1073741824
+	var capture_armed := false
+	var captured := false
 	var last := Time.get_ticks_usec()
 	var seg_start := 0
-	for i in 360:
+	var seg_msec0 := Time.get_ticks_msec()
+	var i := 0
+	while Time.get_ticks_msec() - seg_msec0 < 6000:
 		await RenderingServer.frame_post_draw
+		if capture_armed and not captured:
+			# The frame with the verified stride was just drawn: grab the
+			# rendered viewport straight into user:// exactly once. The
+			# wrapper pulls the file with run-as (no delayed screencap).
+			captured = true
+			capture_armed = false
+			var img := get_viewport().get_texture().get_image()
+			if img != null and img.save_png("user://walk-closeup.png") == OK:
+				print("WALKPROBE_CLOSEUP_SAVED")
+			print("WALKPROBE_CLOSEUP")
+			_save_pc_closeup()
 		var now := Time.get_ticks_usec()
 		_dist_step()
 		if i >= 10:
@@ -480,8 +516,10 @@ func _closeup_segment() -> void:
 				slots_max = maxi(slots_max, h.slot_count())
 			var counts := _counts(true)
 			rendered_last = maxi(rendered_last, int(counts[0]))
+			rendered_min = mini(rendered_min, int(counts[0]))
 			animated_last = int(counts[1])
 			animated_max = maxi(animated_max, animated_last)
+			animated_min = mini(animated_min, animated_last)
 		last = now
 		var sync0 := Time.get_ticks_usec()
 		_view.sync()
@@ -514,16 +552,11 @@ func _closeup_segment() -> void:
 			if node2.get_child_count() > 0 and node2.get_child(0) is MeshInstance3D:
 				var swing_v = (node2.get_child(0) as MeshInstance3D).get_instance_shader_parameter("walk_swing")
 				swing_now = float(swing_v) if swing_v != null else 0.0
-		if not marker_done and i >= 15 and absf(swing_now) > 0.55:
-			marker_pending = 2
-		if marker_pending > 0:
-			marker_pending -= 1
-			if marker_pending == 0:
-				marker_done = true
-				print("WALKPROBE_CLOSEUP")
-				_save_pc_closeup()
+		if not captured and i >= 15 and absf(swing_now) > 0.55:
+			capture_armed = true
+		i += 1
 	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
-	_report("closeup", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, animated_last, animated_max, 360)
+	_report("closeup", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i)
 
 
 func _save_pc_closeup() -> void:

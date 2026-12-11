@@ -332,7 +332,7 @@ func _apply_variant(items: Array, step: float, dt: float, dists: Dictionary, las
 		strength = move_toward(strength, target, rate * dt)
 		strengths[key] = strength
 		var instance: MeshInstance3D = model.get_child(0)
-		instance.material_override = _view.person_walk_material()
+		instance.material_override = _view.person_walk_material(true)
 		instance.set_instance_shader_parameter("walk_swing", strength * cos(float(dists.get(key, 0.0)) / step * PI))
 
 
@@ -473,9 +473,9 @@ func _capture_ab(start := Vector2(600, 700)) -> void:
 	animated.save_png(_out.path_join("ab-animated.png"))
 	print("ABPIX animated swing_param=%s walk_material=%s" % [
 		instance.get_instance_shader_parameter("walk_swing"),
-		instance.material_override == _view.person_walk_material()])
+		instance.material_override == _view.person_walk_material(true)])
 	item.walk_to(item.position, 10.0)
-	instance.material_override = _view.person_walk_material()
+	instance.material_override = _view.person_walk_material(true)
 	instance.set_instance_shader_parameter("walk_swing", 0.0)
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
@@ -562,13 +562,13 @@ func _capture_lod_ladder() -> void:
 		# Re-fetch: LOD assignments and settle swaps replace the instance.
 		var instance: MeshInstance3D = model.get_child(0)
 		if want < 2:
-			instance.material_override = _view.person_walk_material()
+			instance.material_override = _view.person_walk_material(true)
 			instance.set_instance_shader_parameter("walk_swing", PersonWalk.swing_for_distance(item.walk_distance_now(), 1.0))
 		await RenderingServer.frame_post_draw
 		var image: Image = _viewport.get_texture().get_image()
 		image.save_png(_out.path_join("lod%d.png" % want))
 		print("LOD still want=%d got=%d dist=%.1f walk_material=%s swing_param=%s" % [
-			want, got, dist_used, instance.material_override == _view.person_walk_material(),
+			want, got, dist_used, instance.material_override == _view.person_walk_material(true),
 			instance.get_instance_shader_parameter("walk_swing")])
 		if got != want:
 			_failed = true
@@ -589,7 +589,7 @@ func _capture_contact() -> void:
 		for dress in [0, 4]:
 			var entry: Dictionary = _view.model_lod.mesh("person", Color("cf825b"), 0, look, dress)
 			instance.mesh = entry.mesh
-			instance.material_override = _view.person_walk_material()
+			instance.material_override = _view.person_walk_material(true)
 			instance.set_instance_shader_parameter("walk_swing", 1.0)
 			await RenderingServer.frame_post_draw
 			await RenderingServer.frame_post_draw

@@ -2600,19 +2600,26 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	var after_node: Node3D = view.payloads.get(pid)
 	check.call(after_node != null and after_node != before_node,
 		"Toggling the walk switch on at runtime recreates the person model")
-	# The PowerVR variant follows the same flag as `vertex_material()`:
-	# forcing `shadow_compatibility` (the desktop-forceable equivalent)
-	# puts the alpha-scissor selection into the walk shader, and clearing
-	# it brings the plain variant back.
+	# The factory enforces the device gate itself (VLACKY-5): with an empty
+	# cache and the workaround flag forced on, a plain call creates nothing
+	# at all. The PowerVR variant (alpha-scissor selection + mix deform,
+	# the same flag `vertex_material()` checks) is reachable only through
+	# the explicit force parameter used by desktop capture tooling.
 	var compat_before: bool = view.shadow_compatibility
+	view.get("_person_walk_materials").clear()
 	view.shadow_compatibility = true
-	var powervr_walk: ShaderMaterial = view.person_walk_material()
+	var blocked_walk = view.person_walk_material()
+	check.call(blocked_walk == null and view.get("_person_walk_materials").is_empty(),
+		"The walk material factory creates nothing on a workaround device")
+	var powervr_walk: ShaderMaterial = view.person_walk_material(true)
 	var powervr_code: String = powervr_walk.shader.code
 	view.shadow_compatibility = compat_before
 	var plain_walk: ShaderMaterial = view.person_walk_material()
 	check.call(powervr_code.contains("ALPHA = 1.0;") and powervr_code.contains("ALPHA_SCISSOR_THRESHOLD = 0.0;")
+		and powervr_code.contains("float leg = leg_angle * w;")
+		and not powervr_code.contains("%DEFORM%")
 		and not plain_walk.shader.code.contains("ALPHA_SCISSOR_THRESHOLD"),
-		"The walk shader takes the PowerVR alpha-scissor variant under the shadow-workaround flag")
+		"The forced PowerVR walk variant carries the alpha-scissor selection and mix deform")
 	check.call(plain_walk.shader.code.contains("FOOT_TOE_LEVER = 0.067")
 		and not plain_walk.shader.code.contains("%TOE_X%")
 		and not plain_walk.shader.code.contains("%LEG_AMP%")
@@ -2710,6 +2717,17 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	var lod2_part: MeshInstance3D = model.get_child(0)
 	check.call(int(model.get_meta("lod_level", 0)) == 2 and lod2_part.material_override == view.vertex_material(),
 		"At LOD 2 mid-walk the plain material is restored at assignment")
+	# Same-frame height (D2): the very frame of the LOD 1->2 switch already
+	# stands at the full ground lift with the plain material - the height
+	# correction is reconciled in the same pass that drops the material,
+	# not one sync later.
+	var lod2_now: MeshInstance3D = _payload_part(view, pid)
+	var lod2_pose_now = view.get("_live_payload_poses").get(pid)
+	var lod2_clear_now := -1.0
+	if lod2_now != null and lod2_pose_now != null and not contact_arrays.is_empty():
+		lod2_clear_now = _contact_min_y(lod2_now, contact_arrays, 0.0) - lod2_pose_now.height
+	check.call(lod2_clear_now >= 0.034 and lod2_clear_now <= 0.09,
+		"At the LOD 1-2 switch frame itself the height is already restored with the plain material")
 	# Height regression (D1): at LOD 2 the plain static model must stand
 	# at the full ground lift through the whole gait — never sunk by a
 	# compensation for walk material it no longer carries (that left it

@@ -283,11 +283,15 @@ func build_shape(owner, lod: int, dress: int, look: int) -> ShapeSink:
 
 
 ## The pilot switch of the owning view, read at shape-build time only (the
-## per-frame path never looks). Views without options (test doubles) are off.
+## per-frame path never looks). Uses the view's effective switch, so on a
+## device where the animation is blocked (VLACKY-5 fallback) the UV2 recipe
+## is not baked either. Views without options (test doubles) are off.
 func _walk_option_on() -> bool:
 	var renderer = _owner.view if _owner != null and "view" in _owner else null
 	if renderer == null:
 		return false
+	if renderer.has_method("_walk_animation_effective"):
+		return renderer.call("_walk_animation_effective") == true
 	var opts = renderer.get("options")
 	return opts != null and opts.get("person_walk_animation") == true
 

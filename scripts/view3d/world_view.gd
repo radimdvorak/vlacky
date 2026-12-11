@@ -2685,7 +2685,15 @@ func vertex_material() -> StandardMaterial3D:
 ## or settles (see `person_walk.gd`); cached variants follow
 ## `matte_lighting` exactly like `vertex_material()` specular mode, and the
 ## PowerVR shadow-workaround flag `vertex_material()` checks.
-func person_walk_material() -> ShaderMaterial:
+## The factory itself enforces the VLACKY-5 device gate: on a
+## shadow-workaround device without a verified variant it returns null and
+## never creates a `Shader`/`ShaderMaterial`, no matter which caller asks
+## (the animated path is additionally gated by `_walk_animation_effective`).
+## `force` is the explicit opt-in for desktop capture/test tooling that
+## needs the variant material on a non-device GPU; game code never passes it.
+func person_walk_material(force := false) -> ShaderMaterial:
+	if not force and shadow_compatibility and not PersonWalk.POWERVR_VARIANT_VERIFIED:
+		return null
 	# Integer variant key (matte = 1, PowerVR = 2): this runs per walking
 	# figure per sync, so it must not allocate a string.
 	var key := (1 if matte_lighting else 0) | (2 if _walk_powervr_variant() else 0)
@@ -2929,6 +2937,35 @@ func _refresh_walk_slots(dt: float) -> void:
 			if cpose == null or cmodel == null:
 				continue
 			helper.update(cpose, cmodel, dt, pass_win == 1, walk_mat, plain_mat)
+	# Same-pass height: the frame was placed before this selection (and
+	# before a LOD pass that may have swapped the material under us), so
+	# reconcile the ground-contact correction with the strength each
+	# figure now actually renders — otherwise one frame draws the plain
+	# LOD 2 model sunken by the old correction (and vice versa on assign).
+	for wid in _wc_id:
+		_apply_walk_height_correction(wid)
+	for wid in _wc_nc:
+		_apply_walk_height_correction(wid)
+	for wid in _wc_dec:
+		_apply_walk_height_correction(wid)
+
+
+## Reconcile one payload frame's vertical origin with the walk strength it
+## now renders: adjust by the correction delta since the frame was placed
+## (`PayloadKey.walk_corr`), never below the surface height.
+func _apply_walk_height_correction(id: int) -> void:
+	var key: PayloadKey = _payload_keys.get(id)
+	var pose: State.PayloadPose = _live_payload_poses.get(id)
+	var model: Node3D = payloads.get(id)
+	if key == null or pose == null or model == null or _person_walk == null:
+		return
+	var look = _payload_looks.get(id)
+	var lift: float = look.ground_lift if look != null else 0.0
+	var new_corr: float = (lift + pose.walk_bob) * _person_walk.rendered_strength(id, model)
+	if new_corr == key.walk_corr:
+		return
+	model.transform.origin.y = maxf(model.transform.origin.y + (key.walk_corr - new_corr), pose.height)
+	key.walk_corr = new_corr
 
 
 ## After a rebuild: merge every rigid static mesh into a few meshes per

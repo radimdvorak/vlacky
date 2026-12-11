@@ -54,21 +54,12 @@ if ($appProcessId -notmatch '^\d+$') { throw "Měřicí aplikace neběží. Logy
 Read-WalkAdb @('logcat', '-b', 'crash', '-c') -Optional | Out-Null
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $seen = 0
-$closeupDone = $false
 try {
     do {
         $log = @(Read-WalkAdb @('logcat', '-d', "--pid=$appProcessId", '-v', 'brief', '-s', 'godot:I'))
         $log | Set-Content -LiteralPath (Join-Path $directory 'godot.log') -Encoding UTF8
         $bench = @($log | Where-Object { $_ -match 'WALKBENCH \{' })
         if ($bench.Count -gt $seen) { $bench | Select-Object -Skip $seen | Write-Output; $seen = $bench.Count }
-        if (-not $closeupDone -and ($log -match 'WALKPROBE_CLOSEUP')) {
-            $remote = '/data/local/tmp/vlacky-walk-closeup.png'
-            Read-WalkAdb @('shell', 'screencap', '-p', $remote) -Optional | Out-Null
-            Read-WalkAdb @('pull', $remote, (Join-Path $directory 'closeup.png')) -Optional | Out-Null
-            Read-WalkAdb @('shell', 'rm', $remote) -Optional | Out-Null
-            $closeupDone = $true
-            Write-Output "Close-up snímek: $(Join-Path $directory 'closeup.png')"
-        }
         if ($log -match 'SCRIPT ERROR:') { throw "Měření chůze ohlásilo chybu skriptu. Logy: $directory" }
         if ($log -match 'WALKPROBE_DONE') { break }
         $crashLog = @(Read-WalkAdb @('logcat', '-d', '-b', 'crash', '-v', 'brief') -Optional)
@@ -79,6 +70,16 @@ try {
         if ((Get-Date) -ge $deadline) { throw "Měření chůze překročilo časový limit. Logy: $directory" }
         Start-Sleep -Seconds 2
     } while ($true)
+    # Close-up: the probe saved the verified-stride frame directly into
+    # user:// (files/walk-closeup.png); pull it out via run-as. A missing
+    # or empty file fails the run - a screenshot taken from outside with
+    # a delay would not prove the deformed shot at all.
+    $closeupPath = Join-Path $directory 'closeup.png'
+    $pull = Start-Process -FilePath $tools.Adb -ArgumentList @('-s', $Device, 'exec-out', 'run-as', $package, 'cat', 'files/walk-closeup.png') -RedirectStandardOutput $closeupPath -NoNewWindow -Wait -PassThru
+    if ($pull.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $closeupPath) -or (Get-Item -LiteralPath $closeupPath).Length -eq 0) {
+        throw "Close-up snímek se nepodařilo stáhnout z user:// přes run-as. Logy: $directory"
+    }
+    Write-Output "Close-up snímek: $closeupPath"
     $results = @($bench | ForEach-Object { ($_ -replace '^.*?WALKBENCH ', '') | ConvertFrom-Json })
     if ($results.Count -eq 0) { throw "Měření chůze nevrátilo žádné segmenty. Logy: $directory" }
     $allocErrors = @($log | Where-Object { $_ -match 'Too many instances|instance uniform|global_shader_parameters_instance_allocate' }).Count
