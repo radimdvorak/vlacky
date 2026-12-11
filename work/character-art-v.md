@@ -268,8 +268,8 @@ sezóny za běhu, pak paměť. Průměr / P95 celého snímku (ms):
 | 3D Vánoce | 1,529 / 1,772 | 1,453 / 1,649 |
 | 3D léto, přepínač zapnutý | 1,508 / 1,696 | 1,511 / 1,852 |
 | 3D léto, přepínač vypnutý | 1,475 / 1,607 | 1,492 / 1,671 |
-| studená změna | 18 řezaných snímků, 172–195 ms, max. snímek 10,5–11,6 ms | 0 snímků (synchronní rebuild), 156,7 ms |
-| opakované změny | max. snímek 32,6–33,9 ms, celkem 302–811 ms | max. snímek 25,3 ms, celkem 121,2 ms |
+| studená změna | 18–19 řezaných snímků, typický snímek ~8–12 ms (v jednom běhu navíc jednorázový ~519ms první zimní snímek sondy) | 0 snímků (synchronní rebuild), 156,7 ms |
+| opakované změny | max. snímek ~33–35 ms (dominují řezy rebuild), celkem 302–811 ms | max. snímek 25,3 ms, celkem 121,2 ms |
 
 \* První zimní 2D fáze sondy obsahuje v obou bězích V-B jeden snímek kolem
 530 ms (ojediněle vídáno i na základu) – první zimní příprava/kompilace mimo
@@ -333,6 +333,28 @@ Pět potvrzených nálezů, opraveno v `08fa09e` a `2d14239`:
    zapnutí/vypnutí Vánoc během přípravy se ověřuje na výsledném meshi i barvě.
    Scénář (h) jde také přes ViewMode. Drobnost: test i `-Measure` teď ověřují
    neprůhlednost sdíleného materiálu ze skutečného materiálu, ne natvrdo.
+
+Kontrolní review nad `ddb4e12` potvrdilo opravy 1–3 a masky 0–6 a našlo ještě
+čtyři body, opravené v `b68e538` a `7ebd76e`:
+
+1. **Klíč 0 je čistý:** geometrie se odvozuje výhradně z dress – krátké rukávy
+   jen pro dress 6, nezávisle na přepínači (`_seasonal_outfit` vrací pro
+   dress < 2 prázdný outfit). Explicitní `mesh(dress=0)` při zapnutém
+   přepínači už nemůže uložit sezónní geometrii pod legacy klíč. Letní sloupec
+   capture a `-Measure` jede na dress 6; ve 2D outfit platí jen od dress 2,
+   takže klíč 0 byl čistý už předtím (ověřeno).
+2. **Retence zobrazeného dress:** pohled předává cache normalizované dressy,
+   které živí uzly ještě nosí; prune je drží kompletní (tvar i bity), dokud
+   poslední nositel nevymění oblečení. Retence je tak aktuální + předchozí +
+   zobrazené a pořád omezená počtem skutečně nošených dressů.
+3. **Dávkované výměny:** výměna uzlu při změně dress sdílí rozpočet
+   synchronizace (2,5 ms od začátku smyčky payloadů); další výměny čekají na
+   další snímek, takže výroba barevných variant se nerozloží do jednoho rámce.
+   Nejdelší snímek opakovaných změn měřením zůstal ~33–35 ms (stejnou metodou
+   jako předtím), protože strop určují řezy rebuild, ne varianty; rozprostření
+   variant je vidět na počtu usazených snímků, ne na maximu.
+4. **Test Vánoc:** před vypnutím přepínače během přípravy test nově ověří, že
+   vznikl aspoň jeden vánoční tvar a další vzhled ještě čeká.
 
 ### Zkušenost s pracovníkem Muse Ember 1.1 Max
 
