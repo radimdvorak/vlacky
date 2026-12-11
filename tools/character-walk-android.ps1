@@ -7,7 +7,7 @@ param(
     [switch]$KeepInstalled,
     # Walk variant baked into the probe build: 'shader' (VI-A, never on
     # PowerVR) or 'rigid' (VI-A2 static-vs-rigid A/B, safe there).
-    [ValidateSet('shader','rigid')][string]$WalkMode = 'shader',
+    [ValidateSet('shader','rigid','a7')][string]$WalkMode = 'shader',
     [ValidateRange(60, 1200)][int]$TimeoutSeconds = 600
 )
 # Character Art VI-A walk benchmark on Android: 90 walking figures, A/B/B/A
@@ -92,7 +92,7 @@ try {
     $allocErrors = @($log | Where-Object { $_ -match 'Too many instances|instance uniform|global_shader_parameters_instance_allocate' }).Count
     $results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
     Write-Output "Výsledky a logy: $directory (segmentů $($results.Count), chyb alokace instance uniformů: $allocErrors)"
-    $results | Format-Table label, mode, walk_on, ms_p50, ms_p95, ms_p99, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, walkers_rendered, walkers_animated_max -AutoSize | Out-String | Write-Output
+    $results | Format-Table label, mode, walk_on, ms_p50, ms_p95, ms_p99, ms_p95_steady, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, walkers_rendered, walkers_animated_max -AutoSize | Out-String | Write-Output
     # A run with instance-uniform allocation errors, or with no figure
     # animated in an enabled segment, proves nothing — fail loudly instead
     # of reporting the numbers as a successful measurement.

@@ -5,7 +5,7 @@ param(
     [ValidateSet('arm64','x86_64')][string]$Architecture = 'arm64',
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
-    [ValidateSet('shader','rigid')][string]$WalkMode = '',
+    [ValidateSet('shader','rigid','a7')][string]$WalkMode = '',
     [string]$Godot = $env:GODOT_CONSOLE, [string]$Device, [string]$Jdk, [string]$Sdk,
     [string]$Version, [string]$SentryDsn = $env:SENTRY_DSN,
     # CI builds the release APK without any key; apksigner signs it afterwards.

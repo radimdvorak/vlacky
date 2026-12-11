@@ -75,7 +75,7 @@ func _home(i: int) -> Vector2:
 
 func _run() -> void:
 	_walk_mode = String(ProjectSettings.get_setting("experiment/walk_mode", "shader"))
-	if _walk_mode != "rigid":
+	if _walk_mode != "rigid" and _walk_mode != "a7":
 		_walk_mode = "shader"
 	var powervr: bool = ShadowCompatibility.required(OS.get_name(), RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name())
 	print("WALKBENCH ", JSON.stringify({
@@ -142,7 +142,25 @@ func _run() -> void:
 	# The VLACKY-5 shader isolation that used to run here is concluded
 	# (results in work/character-art-vi.md); this probe never creates a
 	# walk shader/material itself, on any device.
-	if _walk_mode == "rigid":
+	if _walk_mode == "a7":
+		# VI-A3 A7 joint verification (single APK for every run): short
+		# functional block first (auto request must resolve to the
+		# shader on Adreno; close-ups prove both techniques pose the
+		# figure), then the measured scenes overhead/chase/orbit, each
+		# A/B/C/C/B/A (static/shader/rigid) at 25 s per segment. The
+		# visual segment (game view, root-texture saves) runs last,
+		# after WALKPROBE_MEASURED, so it cannot disturb the numbers.
+		await _segment("func-auto", "auto", 6.0, "overhead")
+		await _closeup_segment_mode("shader")
+		await _closeup_segment_mode("rigid")
+		print("WALKPROBE_PHASE1DONE")
+		for scene in ["overhead", "chase", "orbit"]:
+			for seg_mode in ["static", "shader", "rigid", "rigid", "shader", "static"]:
+				await _segment(scene + "-walk90", seg_mode, 25.0, scene)
+			print("WALKPROBE_SCENE_DONE ", scene)
+		print("WALKPROBE_MEASURED")
+		await _visual_segment(true)
+	elif _walk_mode == "rigid":
 		# VI-A2 targeted A/B (original sequence, leg shadows on
 		# throughout, close-up in the same configuration), then the
 		# leg-shadow comparison in its own segments after the
@@ -156,8 +174,8 @@ func _run() -> void:
 		await _segment("walk90", "rigid")
 		await _segment("walk90", "static")
 		await _closeup_segment()
-		await _segment("shadow90", "rigid", SEGMENT_SECONDS, false, true)
-		await _segment("shadow90", "rigid", SEGMENT_SECONDS, false, false)
+		await _segment("shadow90", "rigid", SEGMENT_SECONDS, "overhead", true)
+		await _segment("shadow90", "rigid", SEGMENT_SECONDS, "overhead", false)
 		var h2 = _helper()
 		if h2 != null and not h2.rigid_leg_shadow:
 			_apply_walk_mode("static")
@@ -174,7 +192,7 @@ func _run() -> void:
 			for walk_on in ([false, true, true, false] if round_no == 0 else [true, false, false, true]):
 				await _segment("walk90", "shader" if walk_on else "static")
 		await _churn_segment()
-		await _segment("orbit90", "shader", 5.0, true)
+		await _segment("orbit90", "shader", 5.0, "orbit")
 		await _closeup_segment()
 		print("WALKPROBE_MEASURED")
 	print("WALKPROBE_DONE")
@@ -193,7 +211,7 @@ func _spawn(i: int) -> Main.Cargo:
 	# Rigid mode crowds pilot looks only (C plain + the skirt look), so
 	# every walker is eligible for the parts; the cap still bounds the
 	# animated count the same way as the shader probe.
-	item.look = (0 if i % 2 == 0 else 2) if _walk_mode == "rigid" else i % 18
+	item.look = (0 if i % 2 == 0 else 2) if (_walk_mode == "rigid" or _walk_mode == "a7") else i % 18
 	_world._cargo_layer.add_child(item)
 	_world._cargo.append(item)
 	item.place(_world._cargo_layer, _home(i), false)
@@ -291,7 +309,7 @@ func _counts(walk_on: bool) -> Array:
 	return [rendered, animated]
 
 
-func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_times: Array, main_times: Array, draws: Array, prims: Array, snap0: Array, elapsed_s: float, slots_max: int, rendered: int, rendered_min: int, animated: int, animated_max: int, animated_min: int, frames: int, mode := "") -> void:
+func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_times: Array, main_times: Array, draws: Array, prims: Array, snap0: Array, elapsed_s: float, slots_max: int, rendered: int, rendered_min: int, animated: int, animated_max: int, animated_min: int, frames: int, mode := "", steady := {}) -> void:
 	# Minima stay at the sentinel when a segment never sampled; report 0.
 	if rendered_min >= 1073741824:
 		rendered_min = 0
@@ -303,6 +321,20 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 	main_times.sort()
 	draws.sort()
 	prims.sort()
+	var st_times: Array = (steady.get("times", []) as Array).duplicate()
+	var st_syncs: Array = (steady.get("syncs", []) as Array).duplicate()
+	var st_mains: Array = (steady.get("mains", []) as Array).duplicate()
+	var st_draws: Array = (steady.get("draws", []) as Array).duplicate()
+	st_times.sort()
+	st_syncs.sort()
+	st_mains.sort()
+	st_draws.sort()
+	var over_count := func(values: Array, limit: float) -> int:
+		var n := 0
+		for v in values:
+			if float(v) > limit:
+				n += 1
+		return n
 	var snap1 := _snapshot()
 	var helper = _helper()
 	var applies_delta: int = snap1[0] - int(snap0[0])
@@ -334,6 +366,18 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 		"walkers_rendered": rendered, "walkers_rendered_min": rendered_min,
 		"walkers_animated": animated, "walkers_animated_max": animated_max, "walkers_animated_min": animated_min,
 		"frames": frames, "seconds": elapsed_s,
+		"requested": String(_view.options.person_walk_request),
+		"effective_mode": str(_view._walk_mode_effective()),
+		"ms_p50_steady": _percentile(st_times, 0.5), "ms_p95_steady": _percentile(st_times, 0.95),
+		"ms_p99_steady": _percentile(st_times, 0.99),
+		"view_sync_ms_p50_steady": _percentile(st_syncs, 0.5),
+		"main_update_ms_p50_steady": _percentile(st_mains, 0.5),
+		"draws_med_steady": int(st_draws[st_draws.size() / 2]) if not st_draws.is_empty() else 0,
+		"over33_ms": over_count.call(times, 33.3), "over40_ms": over_count.call(times, 40.0),
+		"over50_ms": over_count.call(times, 50.0), "over100_ms": over_count.call(times, 100.0),
+		"over33_steady_ms": over_count.call(st_times, 33.3), "over40_steady_ms": over_count.call(st_times, 40.0),
+		"over50_steady_ms": over_count.call(st_times, 50.0), "over100_steady_ms": over_count.call(st_times, 100.0),
+		"steady_frames": st_times.size(),
 	}))
 
 
@@ -341,7 +385,7 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 ## the whole main-thread frame update (previous post-draw to this frame's
 ## pre-draw, as in comparison.gd); `model_lod_update` times only the
 ## `model_lod.update` call inside it.
-func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, orbit := false, leg_shadow := true) -> void:
+func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := "overhead", leg_shadow := true) -> void:
 	var walk_on: bool = mode != "static"
 	_reset_scene()
 	if mode == "rigid":
@@ -373,6 +417,10 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, orbit := 
 	var animated_last := 0
 	var animated_max := 0
 	var animated_min := 1073741824
+	var times_st: Array = []
+	var syncs_st: Array = []
+	var mains_st: Array = []
+	var draws_st: Array = []
 	var last := Time.get_ticks_usec()
 	var seg_start := 0
 	var seg_msec0 := Time.get_ticks_msec()
@@ -394,6 +442,10 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, orbit := 
 			main_times.append((clampi(_pre_draw_usec, last, now) - last) / 1000.0)
 			draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 			prims.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
+			if Time.get_ticks_msec() - seg_msec0 >= 10000:
+				times_st.append(times[times.size() - 1])
+				mains_st.append(main_times[main_times.size() - 1])
+				draws_st.append(draws[draws.size() - 1])
 			var h = _helper()
 			if h != null:
 				slots_max = maxi(slots_max, h.slot_count())
@@ -419,20 +471,31 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, orbit := 
 				}))
 		last = now
 		i += 1
-		if orbit:
+		if scene == "orbit":
 			var frac := clampf(float(Time.get_ticks_msec() - seg_msec0) / (seconds * 1000.0), 0.0, 1.0)
 			var orbit_angle := frac * TAU
 			var target := _center + Vector3(sin(orbit_angle) * 9.0, 4.0, cos(orbit_angle) * 9.0)
 			_view.camera.global_position = target
 			_view.camera.look_at(_center, Vector3.UP)
+		elif scene == "chase":
+			var chase_item: Main.Cargo = _people[0]
+			var chase_node: Node3D = _view.payloads.get(chase_item.get_instance_id())
+			if chase_node != null:
+				_view.camera.global_position = chase_node.global_position \
+					+ chase_node.global_basis * Vector3(-1.35, 0.85, 1.75)
+				_view.camera.look_at(chase_node.global_position + Vector3(0.0, 0.22, 0.0), Vector3.UP)
+				_view.camera.fov = 48.0
 		var sync0 := Time.get_ticks_usec()
 		_view.sync()
 		sync_times.append((Time.get_ticks_usec() - sync0) / 1000.0)
+		if Time.get_ticks_msec() - seg_msec0 >= 10000:
+			syncs_st.append(sync_times[sync_times.size() - 1])
 		var lod0 := Time.get_ticks_usec()
 		_view.model_lod.update(720.0)
 		lod_times.append((Time.get_ticks_usec() - lod0) / 1000.0)
 	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
-	_report(label, walk_on, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, mode)
+	_report(label, walk_on, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, mode, {
+		"times": times_st, "syncs": syncs_st, "mains": mains_st, "draws": draws_st})
 
 
 ## Repeatedly starts and stops subsets of the crowd (walk on), syncing
@@ -529,8 +592,13 @@ func _churn_segment() -> void:
 ## exactly once (the wrapper pulls it via run-as; no delayed screencap).
 ## On PC the same frame is also saved to %TEMP%\vlacky-walk-closeup.png.
 func _closeup_segment() -> void:
+	await _closeup_segment_mode(_walk_mode)
+
+
+func _closeup_segment_mode(mode_param: String) -> void:
+	var closeup_mode: String = mode_param
 	_reset_scene()
-	_apply_walk_mode(_walk_mode)
+	_apply_walk_mode(closeup_mode)
 	_view.sync()
 	# Proof shot, not a crowd measurement: park the crowd far north so a
 	# single walker strides across an empty frame in profile â€” in the
@@ -573,7 +641,7 @@ func _closeup_segment() -> void:
 			var img := get_viewport().get_texture().get_image()
 			if img != null and img.save_png("user://walk-closeup.png") == OK:
 				print("WALKPROBE_CLOSEUP_SAVED " + JSON.stringify({"pid": OS.get_process_id()}))
-			print("WALKPROBE_CLOSEUP")
+			print("WALKPROBE_CLOSEUP ", closeup_mode)
 			_save_pc_closeup()
 		var now := Time.get_ticks_usec()
 		_dist_step()
@@ -622,7 +690,7 @@ func _closeup_segment() -> void:
 			_view.camera.global_position = feet + Vector3(-0.95, 0.85, -1.65)
 			_view.camera.look_at(feet + Vector3(0.0, 0.18, 0.0), Vector3.UP)
 			_view.camera.fov = 42.0
-			if _walk_mode == "rigid":
+			if closeup_mode == "rigid":
 				# Same swing the pivots render, from the DTO distance and
 				# the helper's ramped strength (no shader parameter here).
 				var rhelper = _helper()
@@ -635,7 +703,7 @@ func _closeup_segment() -> void:
 			capture_armed = true
 		i += 1
 	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
-	_report("closeup", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, _walk_mode)
+	_report("closeup", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, closeup_mode)
 
 
 ## Visual proof on the real window (VI-A2 closing, rigid builds only).
@@ -648,7 +716,7 @@ func _closeup_segment() -> void:
 ## presentation path. Runs after all measured segments, so nothing
 ## measured is disturbed. One pilot look at a time; VISUAL_<name>
 ## markers plus texture saves (see _save_visual_marker).
-func _visual_segment() -> void:
+func _visual_segment(a7 := false) -> void:
 	_reset_scene()
 	var walker: Main.Cargo = _people[0]
 	_world.chase_camera = true
@@ -679,17 +747,30 @@ func _visual_segment() -> void:
 		["VISUAL_COAT", 0, "winter", true],
 		["VISUAL_NOSHADOW", 0, "summer", false],
 	]
+	if a7:
+		# A7 phase 1 visuals: both techniques on the pilot looks
+		# (spec index 5 = walk request for the shot).
+		specs = [
+			["VISUAL_A7_SHADER_C", 0, "summer", true, PI * 0.5, "shader"],
+			["VISUAL_A7_RIGID_C", 0, "summer", true, PI * 0.5, "rigid"],
+			["VISUAL_A7_RIGID_SKIRT_FRONT", 2, "summer", true, PI, "rigid"],
+			["VISUAL_A7_RIGID_SKIRT_BACK", 2, "summer", true, 0.0, "rigid"],
+			["VISUAL_A7_RIGID_SKIRT_34", 2, "summer", true, PI * 0.25, "rigid"],
+			["VISUAL_A7_RIGID_COAT", 0, "winter", true, PI * 0.5, "rigid"],
+			["VISUAL_A7_SHADER_COAT", 0, "winter", true, PI * 0.5, "shader"],
+		]
 	for spec in specs:
 		_world._set_season(String(spec[2]))
 		walker.look = int(spec[1])
+		var request_val: String = String(spec[5]) if spec.size() > 5 else "rigid"
 		var gh = vm.view._walk_helper()
-		if gh != null and gh.rigid_leg_shadow != bool(spec[3]):
+		if request_val == "rigid" and gh != null and gh.rigid_leg_shadow != bool(spec[3]):
 			vm.view.options.person_walk_request = "off"
 			vm.view.sync()
 			gh = vm.view._walk_helper()
 			if gh != null:
 				gh.rigid_leg_shadow = bool(spec[3])
-		vm.view.options.person_walk_request = "rigid"
+		vm.view.options.person_walk_request = request_val
 		# Open ground south of the village homes: the home route runs
 		# tight past buildings/wagons that the side chase camera
 		# (1.4 m from the walker) clips into.
@@ -701,7 +782,8 @@ func _visual_segment() -> void:
 			yaw = float(spec[4])
 		await _visual_track(walker, vm, String(spec[0]), 6.0, yaw)
 	print("WALKPROBE_VISUALDONE")
-	await _chase_segments(walker, vm)
+	if not a7:
+		await _chase_segments(walker, vm)
 
 
 ## Wait until the game view has prepared, carries the walker and the
