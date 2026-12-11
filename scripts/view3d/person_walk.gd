@@ -43,6 +43,11 @@ const MAX_ANIMATED := 32
 ## `WorldScale.SCALE`): one phase step per this much ground travel. Kept for
 ## the capture tool's shorter-step variant scaling.
 const STEP_LENGTH := 0.44
+## Limb stride of the 3D animation in metres (user decision, VI-A closing):
+## shorter than the 2D bounce stride above, so the 3D gait cadence differs
+## from the 2D bob rhythm — ground contact stays exact because the view
+## compensates the (0.44-rhythm) bob and the shader drop follows the limbs.
+const STRIDE_3D := 0.35
 ## Leg swing amplitude (radians at full swing) and hip pivot height in model
 ## metres; single source for the shader constants (the view substitutes
 ## them into `SHADER_CODE`) and for the ground-contact maths in tests.
@@ -98,6 +103,13 @@ const SEND_EPSILON := 0.0005
 ## stride extremes at phase 0/1, legs passing under the body at 0.5/1.5.
 static func swing_for(phase_steps: float, strength: float) -> float:
 	return strength * cos(phase_steps * PI)
+
+
+## The swing for a travelled route distance in metres at the 3D limb
+## stride: the distance is continuous across route segments (unlike the
+## wrapping 2D phase), so the gait never jumps at segment boundaries.
+static func swing_for_distance(distance_m: float, strength: float) -> float:
+	return swing_for(distance_m / STRIDE_3D, strength)
 
 
 class State extends RefCounted:
@@ -318,7 +330,7 @@ func _apply_and_send(st: State, pose, model: Node3D, walk_material: Material, st
 		material_applies += 1
 		st.sent_swing = INF
 	st.held_time += step
-	var swing := swing_for(pose.walk_phase, st.strength)
+	var swing := swing_for_distance(pose.walk_distance, st.strength)
 	if absf(swing - st.sent_swing) > SEND_EPSILON:
 		instance.set_instance_shader_parameter("walk_swing", swing)
 		param_writes += 1

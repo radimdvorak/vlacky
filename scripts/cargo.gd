@@ -147,6 +147,9 @@ const WALK_HOP_HEIGHT := 0.04
 ## World units of one walking step; the bounce keeps this rhythm across the short
 ## route segments, so a bend does not make the figure vibrate.
 const WALK_STRIDE := 22.0
+## Metres per world unit (`WorldScale.SCALE`), for the read-only travelled
+## route distance the 3D limb gait derives its own 0.35 m stride from.
+const METRES_PER_UNIT := 0.02
 ## A tiny change of the visible bob does not need a redraw; the map position is
 ## moved by the node transform anyway.
 const BOB_REDRAW_STEP := 0.05
@@ -155,6 +158,12 @@ var _walk_progress := 0.0
 var _walk_phase := 0.0
 var _walk_phase_start := 0.0
 var _walk_phase_step := 0.0
+## Travelled route distance in metres (continuous across segments, like
+## `_walk_phase` but unbounded): read-only source for the view's 3D limb
+## gait, which uses its own 0.35 m stride independent of the 2D bounce.
+var _walk_distance := 0.0
+var _walk_distance_start := 0.0
+var _walk_distance_step := 0.0
 var _walk_generation := 0
 var _last_bob := 0.0
 ## Look and colour of the last drawn figure (tests check that 3D never left it stale).
@@ -311,6 +320,12 @@ func walk_phase_now() -> float:
 	return _walk_phase
 
 
+## Travelled route distance in metres, continuous across route segments.
+## Read-only for the view (3D limb gait); does not affect the simulation.
+func walk_distance_now() -> float:
+	return _walk_distance
+
+
 ## The walking-bob part of `hop_height()` in 3D metres (including its fade
 ## after stopping), separate from the tap hop. Read-only for the view's
 ## ground-contact compensation (Character Art VI-A D1).
@@ -350,6 +365,7 @@ func walk_to(target: Vector2, duration: float, done := Callable()) -> void:
 	if delta.length_squared() > 0.0001: _walk_heading = delta.angle()
 	if not continuing:
 		_walk_phase = 0.0
+		_walk_distance = 0.0
 		_last_bob = 0.0
 		if _last_drawn_bob != 0.0:
 			_last_drawn_bob = 0.0
@@ -357,6 +373,8 @@ func walk_to(target: Vector2, duration: float, done := Callable()) -> void:
 	_walk_progress = 0.0
 	_walk_phase_start = _walk_phase
 	_walk_phase_step = from.distance_to(target) / WALK_STRIDE
+	_walk_distance_start = _walk_distance
+	_walk_distance_step = from.distance_to(target) * METRES_PER_UNIT
 	_settle = create_tween()
 	_settle.tween_method(_walk_at.bind(from, target), 0.0, 1.0, duration)
 	_settle.tween_callback(func() -> void:
@@ -365,6 +383,7 @@ func walk_to(target: Vector2, duration: float, done := Callable()) -> void:
 		position = target
 		_walk_progress = 1.0
 		_walk_phase = fposmod(_walk_phase_start + _walk_phase_step, 2.0)
+		_walk_distance = _walk_distance_start + _walk_distance_step
 		var stopped_bob := _last_bob
 		if _walk_done.is_valid(): _walk_done.call()
 		# A next route segment or place() started another walk; keep its phase.
@@ -378,6 +397,7 @@ func _walk_at(t: float, from: Vector2, target: Vector2) -> void:
 	position = from.lerp(target, t)
 	_walk_progress = t
 	_walk_phase = fposmod(_walk_phase_start + t * _walk_phase_step, 2.0)
+	_walk_distance = _walk_distance_start + t * _walk_distance_step
 	_last_bob = absf(sin((_walk_phase_start + t * _walk_phase_step) * PI)) * WALK_BOB
 	if absf(_last_bob - _last_drawn_bob) >= BOB_REDRAW_STEP:
 		_last_drawn_bob = _last_bob
@@ -421,6 +441,9 @@ func lift() -> void:
 	_walk_phase = 0.0
 	_walk_phase_start = 0.0
 	_walk_phase_step = 0.0
+	_walk_distance = 0.0
+	_walk_distance_start = 0.0
+	_walk_distance_step = 0.0
 	_last_bob = 0.0
 	_last_drawn_bob = 0.0
 	_walk_stop_bob = 0.0
@@ -443,6 +466,9 @@ func place(parent: Node2D, local_pos: Vector2, animate := true) -> void:
 	_walk_phase = 0.0
 	_walk_phase_start = 0.0
 	_walk_phase_step = 0.0
+	_walk_distance = 0.0
+	_walk_distance_start = 0.0
+	_walk_distance_step = 0.0
 	_last_bob = 0.0
 	_last_drawn_bob = 0.0
 	_walk_stop_bob = 0.0

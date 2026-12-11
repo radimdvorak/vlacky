@@ -563,7 +563,7 @@ func _capture_lod_ladder() -> void:
 		var instance: MeshInstance3D = model.get_child(0)
 		if want < 2:
 			instance.material_override = _view.person_walk_material()
-			instance.set_instance_shader_parameter("walk_swing", PersonWalk.swing_for(item.walk_phase_now(), 1.0))
+			instance.set_instance_shader_parameter("walk_swing", PersonWalk.swing_for_distance(item.walk_distance_now(), 1.0))
 		await RenderingServer.frame_post_draw
 		var image: Image = _viewport.get_texture().get_image()
 		image.save_png(_out.path_join("lod%d.png" % want))

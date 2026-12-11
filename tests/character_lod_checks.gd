@@ -2354,6 +2354,9 @@ static func _walk_pose(id: int, walking: bool, phase: float) -> WorldState.Paylo
 	pose.transform = Transform2D(0.0, Vector2.ZERO)
 	pose.walking = walking
 	pose.walk_phase = phase
+	# The helper derives its swing from the travelled distance at the 3D
+	# stride; keep the fixture's distance consistent with its phase.
+	pose.walk_distance = phase * PersonWalk.STRIDE_3D
 	return pose
 
 
@@ -2620,12 +2623,15 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	# stays off even with the option on (figures stay plain and static).
 	view.shadow_compatibility = true
 	view.options.person_walk_animation = true
+	var fb_cache_size: int = view.get("_person_walk_materials").size()
 	view.sync()
 	view.sync()
 	var fb_part: MeshInstance3D = _payload_part(view, pid)
 	check.call(not view._walk_animation_effective()
 		and fb_part != null and fb_part.material_override == view.vertex_material(),
 		"On a PowerVR-workaround device without a verified variant the walk animation stays off")
+	check.call(view.get("_person_walk_materials").size() == fb_cache_size,
+		"On a workaround device the fallback does not even create a further walk shader material")
 	view.shadow_compatibility = compat_before
 	# Restoring flips the effective switch back on, which recreates the
 	# person models (fresh ones start at LOD 2 until a LOD pass assigns
