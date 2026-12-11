@@ -75,7 +75,7 @@ func _home(i: int) -> Vector2:
 
 func _run() -> void:
 	_walk_mode = String(ProjectSettings.get_setting("experiment/walk_mode", "shader"))
-	if _walk_mode != "rigid" and _walk_mode != "a7":
+	if _walk_mode != "rigid" and _walk_mode != "a7" and _walk_mode != "a7r" and _walk_mode != "a7s":
 		_walk_mode = "shader"
 	var powervr: bool = ShadowCompatibility.required(OS.get_name(), RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name())
 	print("WALKBENCH ", JSON.stringify({
@@ -142,7 +142,22 @@ func _run() -> void:
 	# The VLACKY-5 shader isolation that used to run here is concluded
 	# (results in work/character-art-vi.md); this probe never creates a
 	# walk shader/material itself, on any device.
-	if _walk_mode == "a7":
+	if _walk_mode == "a7r":
+		# Confirmatory reverse-order run (chase scene only, the scene
+		# with the largest steady P95 increment in the main run):
+		# C/B/A/A/B/A mirrored to C/B/A/A/B/C order.
+		for seg_mode in ["rigid", "shader", "static", "static", "shader", "rigid"]:
+			await _segment("chase-walk90", seg_mode, 25.0, "chase")
+		print("WALKPROBE_MEASURED")
+	elif _walk_mode == "a7s":
+		# Phase 3 leg-shadow A/B/B/A (overhead, rigid parts, shadow on
+		# = A, shadow off = B), 25 s per segment.
+		await _segment("shadow90", "rigid", 25.0, "overhead", true)
+		await _segment("shadow90", "rigid", 25.0, "overhead", false)
+		await _segment("shadow90", "rigid", 25.0, "overhead", false)
+		await _segment("shadow90", "rigid", 25.0, "overhead", true)
+		print("WALKPROBE_MEASURED")
+	elif _walk_mode == "a7":
 		# VI-A3 A7 joint verification (single APK for every run): short
 		# functional block first (auto request must resolve to the
 		# shader on Adreno; close-ups prove both techniques pose the
@@ -211,7 +226,7 @@ func _spawn(i: int) -> Main.Cargo:
 	# Rigid mode crowds pilot looks only (C plain + the skirt look), so
 	# every walker is eligible for the parts; the cap still bounds the
 	# animated count the same way as the shader probe.
-	item.look = (0 if i % 2 == 0 else 2) if (_walk_mode == "rigid" or _walk_mode == "a7") else i % 18
+	item.look = (0 if i % 2 == 0 else 2) if (_walk_mode == "rigid" or _walk_mode.begins_with("a7")) else i % 18
 	_world._cargo_layer.add_child(item)
 	_world._cargo.append(item)
 	item.place(_world._cargo_layer, _home(i), false)
