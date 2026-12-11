@@ -196,9 +196,10 @@ Zpět/Znovu ani uložení se nemění.
 
 - **Katalog:** jaro, podzim a zima mají ruční záznam pro všech 18 vzhledů
   (ověřeno měřením 18 × 6 dress × 3 LOD). Léto má krátké rukávy u vzhledů 3, 9,
-  15. Beanie bez bambule mají vzhledy 3 a 13, ostatní kulich s bambulí; look 13
-  a 14 nemají jarní záznam, takže na jaře drží letní oblečení (normalizace na
-  dress 0). Teplejší punčocháče u vzhledů se sukní: 2, 4, 6, 12.
+  15. Beanie bez bambule mají vzhledy 3 a 13, ostatní kulich s bambulí; vzhledy
+  13 a 14 záměrně nemají jarní záznam, takže u nich jaro = léto (normalizace
+  na dress 0; podzimní a zimní záznam mají). Teplejší punčocháče u vzhledů se
+  sukní: 2, 4, 6, 12.
 - **Vánoce:** varianta A pro všechny včetně železničáře (vánoční čepice místo
   služební; uniformní kabát a zlaté knoflíky zůstávají, dress 5). `dress_for`
   mimo zimu vrací legacy dress 1 (jen ruční nastavení v testech/nástrojích;
@@ -235,8 +236,52 @@ protože se kontroluje až mezi tvary a jeden tvar trvá až ~4,5 ms. Ustálený
 teplý snímek sondy: V-B zima průměr 0,441 ms / P95 0,528–0,537 ms proti
 základu 0,410 / 0,527 ms. Mobil/tablet se v V-B neměřil (V-C).
 
-Vozidla (vlak, autobus, loďka; zima i Vánoce, renders2) bez nových průniků
-čepic a kabátů; usazení postav je stejné jako předtím.
+Vozidla (vlak, auto, autobus, loďka; zima i Vánoce, renders3) bez nových
+průniků čepic a kabátů; usazení postav je stejné jako předtím.
+
+### Scénáře cache (ověření proti zadání V-B)
+
+Všechny běží v `tests/character_lod_checks.gd` (sada view):
+
+| # | Scénář | Kontrola |
+|---|---|---|
+| a | studená změna sezóny | `_cache_scenario_checks` (prázdná cache, všech 18 vzhledů), `_cold_switch_checks` (živý pohled, mesh drží do 3. LOD) |
+| b | rychlé opakované změny | `_cache_scenario_checks` (jaro→léto→podzim→zima po jedné dávce; nakonec všichni v zimním) |
+| c | Vánoce zapnout/vypnout během přípravy | `_cache_scenario_checks` (přepínač během řezané přípravy) |
+| d | zahození zastaralého požadavku | `_cache_scenario_checks`, `_cache_retention_checks` (opuštěná částečná příprava se nepočítá jako hotová) |
+| e | omezená velikost cache | `_cache_scenario_checks` (tvary ≤ aktuální + předchozí dress), `_cache_checks` (varianty a LRU strop 540) |
+| f | reset světa | `_cache_retention_checks` (`release_world_cache`), `_cache_checks` (generace světa) |
+| g | změna barvy po změně sezóny | `_cache_scenario_checks`, `_cache_retention_checks` (recolor bez přestavby tvaru) |
+| h | změna sezóny při neaktivním 3D | `_inactive_season_checks` (bez rebuild/sync po změně; po návratu nikdo ve starém oblečení), `_season_switch_checks` (živé přepnutí 3D + 2D) |
+
+### Plná scéna A/B proti `0ba83e3` (PC, krátké běhy)
+
+Stejná sonda nad skutečným světem Main (18 lidí na nástupišti, vlak): 2D
+mapa s posunem kamery, 3D skupina přes WorldView, studená a opakovaná změna
+sezóny za běhu, pak paměť. Průměr / P95 celého snímku (ms):
+
+| Fáze | V-B | `0ba83e3` |
+|---|---|---|
+| 2D zima | 2,536 / 3,435 | 2,527 / 3,166 |
+| 2D Vánoce | 1,567 / 2,096 | 1,723 / 2,217 |
+| 3D zima | 1,357 / 1,537 | 1,385 / 1,680 |
+| 3D Vánoce | 1,504 / 1,634 | 1,585 / 2,210 |
+| studená změna celkem | 153,7 ms | 151,7 ms |
+| opakované změny celkem | 561,4 ms (max. snímek 142,4 ms) | 102,2 ms (max. snímek 21,0 ms) |
+
+Ustálené snímky jsou na obou revizích stejné třídy. Studená změna je srovnatelná,
+protože v obou revizích rebuild postaví chybějící tvary synchronně (0 řezaných
+snímků; řezaná cesta je změřená výše sondou s prázdnou scénou). Opakované změny
+jsou u V-B dražší, protože lidé se skutečně převlékají (na základu se tvary při
+změně období nemění) a každý rebuild postaví synchronně další sadu tvarů –
+nejdelší takový snímek měl 142 ms. Riziko pro V-C: nejdelší nedělitelný tvar
+(~4,5 ms) a synchronní stavba při rebuild mohou na slabším hardwaru způsobit
+viditelné trhnutí při změně období.
+
+Paměť po sérii změn: statická 88 700 833 B (základ 81 808 576 B), video
+65 064 599 B (základ 61 734 491 B). Cache tvarů po opakovaných změnách: 108
+tvarů (aktuální + předchozí dress), 120 variant, 9 094 608 B; jedna sada dress
+je 54 tvarů / 4 635 632 B (základ 54 tvarů / 4 379 568 B).
 
 ### Rendery V-B
 
