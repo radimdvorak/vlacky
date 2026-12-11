@@ -2361,7 +2361,20 @@ func _sync_payloads() -> void:
 		else:
 			var in_car: bool = owner != null and owner.get_meta("kind") == "car"
 			var frame := _vehicle_passenger_frame(pose, owner, facing, in_car) if owner != null else _ground_payload_frame(pose, facing, look.ground_lift)
-			if owner == null: frame.origin.y += pose.hop
+			if owner == null:
+				frame.origin.y += pose.hop
+				# Ground contact for the animated path only: while the walk
+				# strength ramps in, sink the frame by the surface lift plus
+				# the walk-bob component (both fully compensated at strength
+				# 1, untouched at 0), so a foot touches at stride extremes
+				# and at the passing point instead of hovering through the
+				# whole gait. The shader adds the rigid-rotation drop; the
+				# tap hop and the 2D bob are not touched.
+				if walk_on and pose.kind == "person" and _person_walk != null:
+					var walk_strength: float = _person_walk.strength_of(pose.id)
+					if walk_strength > 0.0:
+						var walk_bob := absf(sin(pose.walk_phase * PI)) * PersonWalk.WALK_HOP_HEIGHT
+						frame.origin.y -= (look.ground_lift + walk_bob) * walk_strength
 			var factor: float = absf(pose.transform.get_scale().x) * (look.car_scale if in_car else 1.0)
 			model.transform = frame.scaled_local(Vector3.ONE * factor)
 			# Passengers in a car are seen through its transparent windows, near enough for the glass.
@@ -2675,7 +2688,7 @@ func _make_person_walk_material(specular: float) -> ShaderMaterial:
 	# render mode, not just SPECULAR = 0: the two take different shading
 	# paths in Compatibility (masked A/B diff in the pilot notes).
 	var specular_mode := "" if specular > 0.0 else ", specular_disabled"
-	shader.code = PersonWalk.SHADER_CODE.replace("%SPECULAR%", "0.15" if specular > 0.0 else "0.0").replace("%SPECULAR_MODE%", specular_mode).replace("%ALPHA_LINE%", alpha_line)
+	shader.code = PersonWalk.SHADER_CODE.replace("%SPECULAR%", "0.15" if specular > 0.0 else "0.0").replace("%SPECULAR_MODE%", specular_mode).replace("%ALPHA_LINE%", alpha_line).replace("%LEG_AMP%", str(PersonWalk.LEG_AMPLITUDE)).replace("%HIP_H%", str(PersonWalk.HIP_HEIGHT)).replace("%TOE_X%", str(PersonWalk.FOOT_TOE_LEVER))
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
 	return mat

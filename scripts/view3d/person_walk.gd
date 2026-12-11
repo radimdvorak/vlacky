@@ -43,6 +43,28 @@ const MAX_ANIMATED := 32
 ## `WorldScale.SCALE`): one phase step per this much ground travel. Kept for
 ## the capture tool's shorter-step variant scaling.
 const STEP_LENGTH := 0.44
+## Leg swing amplitude (radians at full swing) and hip pivot height in model
+## metres; single source for the shader constants (the view substitutes
+## them into `SHADER_CODE`) and for the ground-contact maths in tests.
+const LEG_AMPLITUDE := 0.52
+const HIP_HEIGHT := 0.145
+## Effective forward lever (model metres from the hip pivot) of the lowest
+## sole vertices, fitted on the LOD 0 mesh: rotating a leg by `a` moves its
+## lowest point by `HIP_HEIGHT*(1-cos a) - FOOT_TOE_LEVER*|sin a|` (the
+## back foot's toe dips below neutral at every swing angle except 0, the
+## front foot's heel rises less), which is exactly the shader body shift.
+const FOOT_TOE_LEVER := 0.067
+## Mirrors `cargo.WALK_HOP_HEIGHT`: the walk-bob amplitude the view
+## compensates in 3D while limbs animate (the 2D drawing keeps its bob).
+const WALK_HOP_HEIGHT := 0.04
+
+
+## Vertical shift of the whole body that keeps the lowest foot point at its
+## neutral height for a given swing (negative = the body rises a little at
+## stride extremes, toe-off geometry). The shader applies the same shift.
+static func body_drop(swing: float) -> float:
+	var a := LEG_AMPLITUDE * swing
+	return (1.0 - cos(a)) * HIP_HEIGHT - FOOT_TOE_LEVER * absf(sin(a))
 ## Strength ramps: about 0.33 s up, 0.22 s down to neutral.
 const RAMP_UP := 3.0
 const RAMP_DOWN := 4.5
@@ -67,6 +89,9 @@ var _states := {}
 ## and measurement).
 var param_writes := 0
 var material_applies := 0
+## Slot releases (settle swaps and immediate holder destruction); with
+## `material_applies` this rates assignment churn on device benchmarks.
+var slot_releases := 0
 
 
 func state_count() -> int:
@@ -120,6 +145,7 @@ func destroy_held_instance(id: int, model: Node3D) -> void:
 	var instance := _mesh_instance(model)
 	if instance != null:
 		instance.free()
+		slot_releases += 1
 	st.has_walk_material = false
 
 
@@ -202,6 +228,7 @@ func _swap_plain_instance(model: Node3D, old: MeshInstance3D, plain_material: Ma
 	model.add_child(fresh)
 	model.move_child(fresh, index)
 	old.free()
+	slot_releases += 1
 
 
 func _mesh_instance(model: Node3D) -> MeshInstance3D:
@@ -228,7 +255,9 @@ render_mode cull_disabled%SPECULAR_MODE%;
 
 instance uniform float walk_swing = 0.0;
 
-const float LEG_AMPLITUDE = 0.52;
+const float LEG_AMPLITUDE = %LEG_AMP%;
+const float HIP_HEIGHT = %HIP_H%;
+const float FOOT_TOE_LEVER = %TOE_X%;
 const float ARM_AMPLITUDE = 0.36;
 const vec3 HIP_ZPOS = vec3(0.0, 0.145, 0.054);
 const vec3 HIP_ZNEG = vec3(0.0, 0.145, -0.054);
@@ -242,6 +271,13 @@ vec3 rotate_z(vec3 p, float a) {
 }
 
 void vertex() {
+	// Rigid leg rotation moves the lowest foot point by
+	// (1 - cos a) * hip height - toe lever * |sin a| (the back foot's toe
+	// dips below neutral, toe-off); shifting the whole body by the same
+	// amount keeps a foot planted at every swing angle. Zero at swing 0,
+	// so standing is untouched. (Mirrors PersonWalk.body_drop.)
+	float leg_angle = LEG_AMPLITUDE * walk_swing;
+	VERTEX.y -= (1.0 - cos(leg_angle)) * HIP_HEIGHT - FOOT_TOE_LEVER * abs(sin(leg_angle));
 	float part = UV2.x;
 	float w = clamp(UV2.y, 0.0, 1.0);
 	if (w >= 0.0015 && part >= 0.5 && walk_swing != 0.0) {

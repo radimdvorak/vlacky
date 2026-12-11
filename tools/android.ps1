@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
     [switch]$Install, [switch]$Check, [switch]$InstallTemplates,
-    [switch]$Release, [switch]$InitializeSigning, [switch]$PerformanceProbe, [switch]$View3DProbe, [switch]$CrashProbe, [switch]$ShadowProbe, [switch]$UploadProbe,
+    [switch]$Release, [switch]$InitializeSigning, [switch]$PerformanceProbe, [switch]$View3DProbe, [switch]$WalkProbe, [switch]$CrashProbe, [switch]$ShadowProbe, [switch]$UploadProbe,
     [ValidateSet('arm64','x86_64')][string]$Architecture = 'arm64',
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
@@ -15,6 +15,8 @@ param(
 )
 . "$PSScriptRoot\android-common.ps1"
 if ($View3DProbe) { $PerformanceProbe = $true }
+if ($WalkProbe) { $PerformanceProbe = $true }
+if ($WalkProbe -and ($CrashProbe -or $ShadowProbe -or $UploadProbe -or $View3DProbe -or $Install)) { throw 'WalkProbe je samostatné měřicí APK; nekombinujte s ostatními sondami.' }
 if ($Unsigned -and (-not $Release -or $Install -or $PerformanceProbe -or $ShadowProbe)) { throw 'Unsigned je jen pro samostatné release APK; použijte s -Release, bez Install a sond.' }
 if ($ShadowProbe -and ($CrashProbe -or $PerformanceProbe -or $Install)) { throw 'ShadowProbe je samostatné APK; nekombinujte s CrashProbe, PerformanceProbe ani Install.' }
 if ($UploadProbe -and ($CrashProbe -or $PerformanceProbe -or $ShadowProbe -or $Install -or $Release)) { throw 'UploadProbe je samostatné ladicí APK; nekombinujte s ostatními volbami.' }
@@ -123,6 +125,12 @@ if ($PerformanceProbe) {
     Write-Utf8 (Join-Path $stage 'performance_probe.tscn') $probeScene
     if ($View3DProbe) {
         Copy-Item -LiteralPath (Join-Path $projectRoot 'experiments\view3d\tablet_entry.tscn') -Destination (Join-Path $stage 'performance_probe.tscn')
+        $preset = $preset -replace ', experiments/\*', ''
+    }
+    if ($WalkProbe) {
+        # Character Art VI-A walk benchmark: committed scene under experiments/,
+        # so the export exclusion for experiments/ must go like View3DProbe.
+        Copy-Item -LiteralPath (Join-Path $projectRoot 'experiments\view3d\walk_benchmark.tscn') -Destination (Join-Path $stage 'performance_probe.tscn')
         $preset = $preset -replace ', experiments/\*', ''
     }
     $preset = $preset.Replace('package/unique_name="cz.vlacky.hra"', 'package/unique_name="cz.vlacky.hra.benchmark"')

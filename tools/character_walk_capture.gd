@@ -60,6 +60,13 @@ func _run() -> void:
 		_teardown()
 		quit(1 if _failed else 0)
 		return
+	if "--v2-village" in args:
+		await _setup_fixture()
+		await _clip_village_long()
+		print("CAPTURE v2-village done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
 	if "--fixture" in args:
 		await _setup_fixture()
 		await _clip_overhead()
@@ -96,6 +103,24 @@ func _run() -> void:
 		_teardown()
 		quit(1 if _failed else 0)
 		return
+	if "--v2" in args:
+		# Tuning round clips: long side walk at the recommended 0.35 m step,
+		# the three step variants for the joint comparison video, a real
+		# turning route (standing -> walk -> turn -> stop), dress and winter.
+		await _clip_walk("v2-side-035", 0, Color("cf825b"), "side", 1200.0, Vector2(600, 700), 0.35)
+		await _clip_walk("v2-variant-028", 0, Color("cf825b"), "side", 1200.0, Vector2(600, 700), 0.28)
+		await _clip_walk("v2-variant-044", 0, Color("cf825b"), "side", 1200.0, Vector2(600, 700), 0.0)
+		await _clip_walk("v2-dress", 2, Color("648fc0"), "side", 300.0, Vector2(600, 700))
+		await _clip_turn()
+		_world._set_season("winter")
+		await _view.rebuild(_world.world_state)
+		_view.sync()
+		await _settle()
+		await _clip_walk("v2-winter", 0, Color("cf825b"), "side", 300.0, Vector2(600, 700))
+		print("CAPTURE v2 done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
 	await _clip_walk("walk-front", 0, Color("cf825b"), "front", 300.0)
 	await _clip_walk("walk-side", 0, Color("cf825b"), "side", 300.0)
 	await _clip_walk("walk-threequarter", 0, Color("cf825b"), "threequarter", 300.0)
@@ -127,6 +152,23 @@ func _setup_plain() -> void:
 	_world._set_weather("clear")
 	_world._set_season("summer")
 	await _make_view(true)
+	_add_ground_line()
+
+
+## Thin dark strip on the surface along the walk lane (top at y≈0), so side
+## shots show the exact ground level and foot contact at a glance.
+func _add_ground_line() -> void:
+	var line := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(27.0, 0.008, 0.05)
+	line.mesh = box
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.42, 0.15, 0.11)
+	mat.roughness = 1.0
+	line.material_override = mat
+	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	line.position = Vector3(24.0, 0.004, 14.25)
+	_view.add_child(line)
 
 
 func _setup_fixture() -> void:
@@ -316,6 +358,42 @@ func _clip_start_stop() -> void:
 	item.walk_to(target, start.distance_to(target) / WALK_SPEED)
 	await _capture_frames("walk-start-stop-cont", [item], item, "side", 0.0, 3.0 + 1.2)
 	_drop([item])
+
+
+## Standing beat, then a real turning route (east leg, turn, diagonal leg,
+## stop) in three-quarter tracking; encoded concatenated at the end.
+func _clip_turn() -> void:
+	var start := Vector2(600, 700)
+	var corner := start + Vector2(490, 0)
+	var end := corner + Vector2(300, -430)
+	var item := _person(0, Color("cf825b"), start)
+	_view.sync()
+	await _settle(2)
+	await _capture_frames("v2-turn-stand", [item], item, "side", 0.0, 1.2)
+	var leg1 := start.distance_to(corner) / WALK_SPEED
+	var leg2 := corner.distance_to(end) / WALK_SPEED
+	item.walk_to(corner, leg1, func() -> void:
+		item.walk_to(end, leg2))
+	await _capture_frames("v2-turn", [item], item, "threequarter", 0.0, leg1 + leg2 + 1.2)
+	_drop([item])
+
+
+## Long overhead movement of several figures through the regular village.
+func _clip_village_long() -> void:
+	# East-bank meadow only (the river band around x=1000-1100 stays clear).
+	var specs := [
+		[1250, 565, 2450, 640], [1350, 610, 2350, 500], [1450, 660, 2500, 700],
+		[1550, 540, 2400, 760], [1300, 700, 2400, 560], [1650, 600, 2600, 480],
+	]
+	var people: Array = []
+	for i in specs.size():
+		var s: Array = specs[i]
+		people.append(_person(i % 18, Color("cf825b") if i % 2 == 0 else Color("648fc0"),
+			Vector2(s[0], s[1]), Vector2(s[2], s[3])))
+	_view.sync()
+	await _settle(2)
+	await _capture_frames("v2-village", people, people[0], "overhead", 0.15, 17.4)
+	_drop(people)
 
 
 ## Overhead game view in the regular village (fixture world, real light).

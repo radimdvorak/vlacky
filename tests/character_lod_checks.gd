@@ -2387,6 +2387,10 @@ static func _walk_helper_checks(check: Callable) -> void:
 		and absf(PersonWalk.swing_for(1.0, 0.8) + 0.8) < 0.0001
 		and absf(PersonWalk.swing_for(1.5, 0.8)) < 0.0001,
 		"The swing is extreme at phase 0/1 and zero while the legs pass at 0.5/1.5")
+	check.call(PersonWalk.WALK_HOP_HEIGHT == Main.Cargo.WALK_HOP_HEIGHT
+		and PersonWalk.body_drop(0.0) == 0.0
+		and PersonWalk.body_drop(1.0) < 0.0 and PersonWalk.body_drop(1.0) > -0.02,
+		"The walk hop constant mirrors cargo and the toe-off body shift vanishes at neutral swing")
 	# Standing with no state: nothing is created, applied or written.
 	helper.update(_walk_pose(1, false, 0.3), model, 0.05, true, walk_mat, plain_mat)
 	check.call(helper.state_count() == 0 and helper.slot_count() == 0 and helper.param_writes == 0
@@ -2491,6 +2495,50 @@ static func _walk_helper_checks(check: Callable) -> void:
 ## exclusion, the simultaneous cap with nearest-wins, removal slot release,
 ## the fixed-LOD still path, and the generation reset. Restores the view to
 ## the default off state for the checks that follow in `run()`.
+## Lowest deformed mesh point in world Y, replicating the walk vertex
+## shader (part rotation about the pivots plus the whole-body drop) over
+## the real mesh arrays and the instance's actual global transform.
+static func _contact_min_y(part: MeshInstance3D, arrays: Array, swing: float) -> float:
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uv2s: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	var xf := part.global_transform
+	var drop: float = PersonWalk.body_drop(swing)
+	var best := INF
+	for i in verts.size():
+		var v: Vector3 = verts[i]
+		var part_id := uv2s[i].x
+		var w := clampf(uv2s[i].y, 0.0, 1.0)
+		if w >= 0.0015 and part_id >= 0.5 and swing != 0.0:
+			var angle := 0.0
+			var pivot := Vector3.ZERO
+			if part_id < 1.5:
+				angle = PersonWalk.LEG_AMPLITUDE * swing
+				pivot = Vector3(0.0, PersonWalk.HIP_HEIGHT, 0.054)
+			elif part_id < 2.5:
+				angle = -PersonWalk.LEG_AMPLITUDE * swing
+				pivot = Vector3(0.0, PersonWalk.HIP_HEIGHT, -0.054)
+			elif part_id < 3.5:
+				angle = -0.36 * swing
+				pivot = Vector3(0.0, 0.30, 0.085)
+			elif part_id < 4.5:
+				angle = 0.36 * swing
+				pivot = Vector3(0.0, 0.30, -0.085)
+			elif part_id < 5.5:
+				angle = PersonWalk.LEG_AMPLITUDE * swing
+				pivot = Vector3(0.0, PersonWalk.HIP_HEIGHT, 0.054)
+			else:
+				angle = -PersonWalk.LEG_AMPLITUDE * swing
+				pivot = Vector3(0.0, PersonWalk.HIP_HEIGHT, -0.054)
+			var a := angle * w
+			var rel := v - pivot
+			var c := cos(a)
+			var s := sin(a)
+			v = pivot + Vector3(rel.x * c - rel.y * s, rel.x * s + rel.y * c, rel.z)
+		v.y -= drop
+		best = minf(best, (xf * v).y)
+	return best
+
+
 ## Live payload figures of `items` currently carrying the walk material.
 static func _count_walk_materials(view, items: Array) -> int:
 	var count := 0
@@ -2525,11 +2573,27 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	check.call(powervr_code.contains("ALPHA = 1.0;") and powervr_code.contains("ALPHA_SCISSOR_THRESHOLD = 0.0;")
 		and not plain_walk.shader.code.contains("ALPHA_SCISSOR_THRESHOLD"),
 		"The walk shader takes the PowerVR alpha-scissor variant under the shadow-workaround flag")
+	check.call(plain_walk.shader.code.contains("FOOT_TOE_LEVER = 0.067")
+		and not plain_walk.shader.code.contains("%TOE_X%")
+		and not plain_walk.shader.code.contains("%LEG_AMP%")
+		and not plain_walk.shader.code.contains("%HIP_H%"),
+		"The walk shader carries the substituted ground-contact constants")
 	# Camera close so the figure sits in LOD 0/1 for the whole scenario.
 	var model: Node3D = view.payloads[pid]
 	view.camera.global_position = model.global_position + Vector3(0.0, 0.6, 2.4)
 	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
 	view.model_lod.update(720.0, true)
+	# Standing ground clearance is exactly the surface lift (model lowest
+	# point sits on its origin); the animated path must not change it.
+	var stand_clearance := -1.0
+	var stand_part: MeshInstance3D = _payload_part(view, pid)
+	var stand_pose = view.get("_live_payload_poses").get(pid)
+	if stand_part != null and stand_pose != null:
+		var stand_arrays: Array = stand_part.mesh.surface_get_arrays(0)
+		if stand_arrays[Mesh.ARRAY_TEX_UV2] != null:
+			stand_clearance = _contact_min_y(stand_part, stand_arrays, 0.0) - stand_pose.height
+	check.call(absf(stand_clearance - 0.04) <= 0.006,
+		"Standing clearance is the unchanged ground lift")
 	# Walk: the walk material lands on the instance while walking.
 	var target0: Vector2 = person.position + Vector2(260, 0)
 	person.walk_to(target0, person.position.distance_to(target0) / 70.0)
@@ -2543,6 +2607,38 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 			walked = true
 			break
 	check.call(walked, "A walking figure carries the walk material in the live view")
+	# Ground contact through the gait at full strength: the lowest foot
+	# point touches at stride extremes and at the passing point, and the
+	# ramps never penetrate the surface.
+	var contact_part: MeshInstance3D = _payload_part(view, pid)
+	var contact_arrays: Array = contact_part.mesh.surface_get_arrays(0) if contact_part != null else []
+	var extreme_max := -1.0
+	var passing_max := -1.0
+	var contact_min := 1.0
+	var extreme_n := 0
+	var passing_n := 0
+	deadline = Time.get_ticks_msec() + 6000
+	while Time.get_ticks_msec() < deadline and (extreme_n < 3 or passing_n < 3):
+		await tree.process_frame
+		view.sync()
+		var cpart: MeshInstance3D = _payload_part(view, pid)
+		var cpose = view.get("_live_payload_poses").get(pid)
+		if cpart == null or cpose == null or contact_arrays.is_empty():
+			continue
+		var swing_v = cpart.get_instance_shader_parameter("walk_swing")
+		var swing_f: float = float(swing_v) if swing_v != null else 0.0
+		var strength_now: float = view._walk_helper().strength_of(pid)
+		var clearance: float = _contact_min_y(cpart, contact_arrays, swing_f) - cpose.height
+		if strength_now > 0.5:
+			contact_min = minf(contact_min, clearance)
+		if strength_now > 0.9 and absf(swing_f) > 0.9:
+			extreme_max = maxf(extreme_max, clearance)
+			extreme_n += 1
+		elif strength_now > 0.9 and absf(swing_f) < 0.15:
+			passing_max = maxf(passing_max, clearance)
+			passing_n += 1
+	check.call(extreme_n > 0 and passing_n > 0 and extreme_max <= 0.012 and passing_max <= 0.012 and contact_min >= -0.006,
+		"At full walk strength a foot touches at extremes and passing without penetrating")
 	# LOD drop mid-walk: assignment-time hook drops and re-applies materials
 	# (dropping swaps in a fresh plain instance, so always re-fetch child 0).
 	model = view.payloads[pid]
