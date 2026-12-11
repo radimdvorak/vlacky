@@ -20,6 +20,8 @@ Pravidla pro agenty (`-KeepInstalled`, `-Device`, P95 limity) jsou v [AGENTS.md]
 
 `-ReuseInstalled` existuje jen u 3D experimentu; `performance_android.ps1` opakuje běh přes `-Apk`.
 
+Chůze postaviček se měří sondou `experiments/view3d/walk_benchmark.gd` přes `tools/character-walk-android.ps1` (`-Device`, `-KeepInstalled`, `-Apk` pro už sestavené APK, `-WalkMode` peče variantu sondy, `-WalkLimit 0|8|16|32` peče výchozí limit animovaných pro segmenty bez vlastního limitu). Realistické limitní měření: `-WalkMode a7l` (24 chodců, scény overhead + chase, segmenty static/shader32/shader16/static po 25 s; výsledky a pasáž „Limit animovaných a realistické měření A7" v [work/character-art-vi.md](../../work/character-art-vi.md)).
+
 ## Family Link a balíček
 
 - Benchmark `cz.vlacky.hra.benchmark` nech nainstalovaný a aktualizuj přes stávající instalaci. Opakované nové instalace mohou vyvolávat oznámení Family Linku.

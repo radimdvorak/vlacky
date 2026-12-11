@@ -23,7 +23,8 @@ Soubory, které se čtou při práci a udržují se.
 - `maintenance-vi-e5-plan.md`: návrh E5, diagnostika pomalých snímků na A7 (P50 vs P95), minimální měřicí sada; provedeno, viz výsledky
 - `maintenance-vi-e-results.md`: VI-E závěrečné zkrácené A/B 0.32.0 (`O1+O2`) vs produkce VI (`stress`, S2, S3 na A7, okno 30 s + ustálená část), bez regrese; Moto G73 nezměřen
 - `maintenance-vi-e5-results.md`: E5 výsledky, harness `hitch_gameplay` (sondy i `-HitchNoProbes`), M0 režie sond a M1 atribuce pomalých snímků na A7 (primární vs následné, H1–H5, čistý běh bez sond); volitelné `-SteadyFromSeconds` v běžném benchmarku
-- `character-art-vi.md`: Character Art VI — VI-A animace chůze vertex shaderem, VI-A2 pevné části bez vlastního shaderu (dlouhodobý kompatibilní fallback, funkčně ověřeno na Moto G73), VI-A3 gait (profil `cubic` přijat uživatelem jako výchozí při zapnuté animaci; naklánění trupu jen dokumentovaný experiment), A7 společné ověření shaderu a pevných částí na Galaxy Tab A7
+- `character-art-vi.md`: Character Art VI — VI-A animace chůze vertex shaderem, VI-A2 pevné části bez vlastního shaderu (dlouhodobý kompatibilní fallback, funkčně ověřeno na Moto G73), VI-A3 gait (profil `cubic` přijat uživatelem jako výchozí při zapnuté animaci; naklánění trupu jen dokumentovaný experiment), A7 společné ověření shaderu a pevných částí na Galaxy Tab A7, limit animovaných a realistické A7 měření (24 chodců, limity 32/16)
+- `character-art-vi-b-plan.md`: návrh VI-B (rozšíření animace na všech 18 vzhledů a sezónní oblečení; kontroly příslušnosti geometrie a průniků; neimplementováno)
 - `world-state.md`: čtecí API a vlastnictví stavu světa
 - `release-actions.md`: vydávání z GitHub Actions
 - `crash-reporting.md`: hlášení chyb přes Sentry
