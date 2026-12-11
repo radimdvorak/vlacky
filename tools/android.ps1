@@ -5,7 +5,8 @@ param(
     [ValidateSet('arm64','x86_64')][string]$Architecture = 'arm64',
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
-    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x')][string]$WalkMode = '',
+    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l')][string]$WalkMode = '',
+    [ValidateSet('0','8','16','32')][string]$WalkLimit = '',
     [string]$Godot = $env:GODOT_CONSOLE, [string]$Device, [string]$Jdk, [string]$Sdk,
     [string]$Version, [string]$SentryDsn = $env:SENTRY_DSN,
     # CI builds the release APK without any key; apksigner signs it afterwards.
@@ -177,6 +178,10 @@ if ($RenderingMethod) {
 if ($WalkProbe -and $WalkMode) {
     # VI-A2: bake the walk variant (shader vs rigid parts) into the probe.
     $projectText += "`n[experiment]`n`nwalk_mode=`"$WalkMode`"`n"
+}
+if ($WalkProbe -and $WalkLimit) {
+    # VI-A3 limit: bake the requested animated limit into the probe.
+    $projectText += "`n[experiment]`n`nwalk_limit=$WalkLimit`n"
 }
 if ($PictureFactor -gt 0) {
     # One picture size for every build, so two renderers draw the same pixels.

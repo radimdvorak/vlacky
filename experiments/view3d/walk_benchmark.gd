@@ -44,6 +44,9 @@ var _dist_total := 0.0
 ## VI-A probe, "rigid" the VI-A2 static-vs-rigid-parts A/B (no shader
 ## segment runs at all, so it is safe on PowerVR devices).
 var _walk_mode := "shader"
+## Baked animated limit (experiment/walk_limit, wrapper -WalkLimit);
+## segment modes shader32/shader16 override it per segment.
+var _walk_limit := 32
 
 
 func _ready() -> void:
@@ -75,12 +78,18 @@ func _home(i: int) -> Vector2:
 
 func _run() -> void:
 	_walk_mode = String(ProjectSettings.get_setting("experiment/walk_mode", "shader"))
-	if _walk_mode != "rigid" and _walk_mode != "a7" and _walk_mode != "a7r" and _walk_mode != "a7s" and _walk_mode != "a7x":
+	if _walk_mode != "rigid" and _walk_mode != "a7" and _walk_mode != "a7r" and _walk_mode != "a7s" and _walk_mode != "a7x" and _walk_mode != "a7l":
 		_walk_mode = "shader"
+	_walk_limit = PersonWalk.normalize_animated_limit(
+		int(ProjectSettings.get_setting("experiment/walk_limit", 32)))
+	if _walk_mode == "a7l":
+		# Realistic crowd size for the limit measurement (the other
+		# A7 modes spawn the 90-walker stress crowd).
+		_walkers = 24
 	var powervr: bool = ShadowCompatibility.required(OS.get_name(), RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name())
 	print("WALKBENCH ", JSON.stringify({
 		"start": true, "os": OS.get_name(), "adapter": RenderingServer.get_video_adapter_name(),
-		"powervr_required": powervr, "walkers": WALKERS, "walk_mode": _walk_mode,
+		"powervr_required": powervr, "walkers": _walkers, "walk_limit": _walk_limit, "walk_mode": _walk_mode,
 		"walk_powervr_blocked": powervr and not PersonWalk.POWERVR_VARIANT_VERIFIED and _walk_mode != "rigid",
 	}))
 	_world = load("res://main.tscn").instantiate()
@@ -130,7 +139,7 @@ func _run() -> void:
 	_view.sync()
 	var focus: Vector3 = _view.point(Vector2(820, 520), 0.2)
 	_center = focus
-	for i in WALKERS:
+	for i in _walkers:
 		_people.append(_spawn(i))
 	_reset_scene()
 	await _settle(4)
@@ -142,7 +151,17 @@ func _run() -> void:
 	# The VLACKY-5 shader isolation that used to run here is concluded
 	# (results in work/character-art-vi.md); this probe never creates a
 	# walk shader/material itself, on any device.
-	if _walk_mode == "a7x":
+	if _walk_mode == "a7l":
+		# Realistic limit measurement: 24 walkers, overhead + chase,
+		# envelope A / B32 / B16 / A per scene (B16 in the same run so
+		# the comparison is against the same thermal window; the
+		# evaluation decides whether B16 was needed at all).
+		for scene in ["overhead", "chase"]:
+			for seg_mode in ["static", "shader32", "shader16", "static"]:
+				await _segment(scene + "-walk24", seg_mode, 25.0, scene)
+			print("WALKPROBE_SCENE_DONE ", scene)
+		print("WALKPROBE_MEASURED")
+	elif _walk_mode == "a7x":
 		# Combined single run: confirmatory reverse-order chase
 		# (C/B/A/A/B/C) followed by the leg-shadow ABBA (overhead,
 		# rigid parts), so the tablet heats up only once.
@@ -225,9 +244,20 @@ func _run() -> void:
 	get_tree().quit(0)
 
 
-## Set the walk variant for a segment ("static" / "shader" / "rigid").
+## Set the walk variant for a segment ("static" / "shader" / "rigid" /
+## "auto", optionally shader32/shader16 for a per-segment animated
+## limit override; plain modes use the baked -WalkLimit).
 func _apply_walk_mode(mode: String) -> void:
-	_view.options.person_walk_request = "off" if mode == "static" else mode
+	var base_mode := mode
+	var limit_req := _walk_limit
+	if mode == "shader32":
+		base_mode = "shader"
+		limit_req = 32
+	elif mode == "shader16":
+		base_mode = "shader"
+		limit_req = 16
+	_view.options.person_walk_request = "off" if base_mode == "static" else base_mode
+	_view.options.person_walk_max_animated = PersonWalk.normalize_animated_limit(limit_req)
 
 
 func _spawn(i: int) -> Main.Cargo:
@@ -393,6 +423,7 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 		"walkers_animated": animated, "walkers_animated_max": animated_max, "walkers_animated_min": animated_min,
 		"frames": frames, "seconds": elapsed_s,
 		"requested": String(_view.options.person_walk_request),
+		"animated_limit": _view._walk_animated_limit(),
 		"effective_mode": str(_view._walk_mode_effective()),
 		"ms_p50_steady": _percentile(st_times, 0.5), "ms_p95_steady": _percentile(st_times, 0.95),
 		"ms_p99_steady": _percentile(st_times, 0.99),
