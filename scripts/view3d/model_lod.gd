@@ -324,15 +324,18 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 	return templates[key]
 
 func _walk_on() -> bool:
+	# UV2 is baked while any walk technique will run (shader deform and
+	# the rigid split both read the part codes from it). The decision is
+	# the same single `pick_technique` the view uses: a rigid request (or
+	# the rigid fallback on a PowerVR device) bakes UV2 with no shader
+	# involved; only a pure off request skips it.
 	var opts = _options()
-	if opts == null or opts.get("person_walk_animation") != true:
+	if opts == null:
 		return false
-	# Same device safety gate as the view: no UV2 (and no walk material)
-	# on shadow-workaround devices until a walk-shader variant is verified
-	# there (VLACKY-5 PowerVR compiler crash).
-	if view != null and view.get("shadow_compatibility") == true and not PersonWalk.POWERVR_VARIANT_VERIFIED:
-		return false
-	return true
+	var raw = opts.get("person_walk_request")
+	var requested := String(raw) if raw != null else ""
+	var powervr: bool = view != null and view.get("shadow_compatibility") == true
+	return PersonWalk.pick_technique(requested, powervr) != PersonWalk.TECHNIQUE_NONE
 
 
 ## A C/D display mode change drops the person templates built for the previous one.
@@ -352,11 +355,24 @@ static func _person_key_colour(color: Color) -> Color:
 	return Color8(clampi(color.r8, 0, 255), clampi(color.g8, 0, 255), clampi(color.b8, 0, 255), clampi(color.a8, 0, 255))
 
 
+## Releases the rigid derived entry split from one template mesh when the
+## variant goes away (LRU eviction, template drop, seasonal prune). The
+## helper keeps it pinned while a live figure still draws from it.
+func _release_rigid_for_mesh(mesh: Mesh) -> void:
+	if mesh == null or view == null:
+		return
+	var helper = view.get("_person_walk")
+	if helper != null and helper.has_method("release_rigid_source"):
+		helper.call("release_rigid_source", mesh)
+
+
 ## Remembers a variant use for the LRU bound. Removing an evicted mesh is safe:
 ## a live MeshInstance keeps its own reference, only the cache entry is dropped.
 func _touch_variant(key: Array) -> void:
 	if person_variant_limit <= 0:
 		# No retained cache: the caller already holds the freshly built entry.
+		var no_cache_entry = templates.get(key)
+		if no_cache_entry != null: _release_rigid_for_mesh(no_cache_entry.mesh)
 		templates.erase(key)
 		_variant_uses.erase(key)
 		return
@@ -371,6 +387,8 @@ func _touch_variant(key: Array) -> void:
 				oldest = used
 				oldest_key = candidate
 		if oldest_key.is_empty(): break
+		var evicted_entry = templates.get(oldest_key)
+		if evicted_entry != null: _release_rigid_for_mesh(evicted_entry.mesh)
 		templates.erase(oldest_key)
 		_variant_uses.erase(oldest_key)
 		cache_evictions += 1
@@ -403,8 +421,13 @@ func _drop_person_templates() -> void:
 	_ready_masks = _fresh_masks()
 	_variant_clock = 0
 	_variant_uses.clear()
+	var dropped_meshes: Array = []
 	for key in templates.keys():
-		if key is Array and key.size() > 0 and key[0] == "person": templates.erase(key)
+		if key is Array and key.size() > 0 and key[0] == "person":
+			dropped_meshes.append(templates[key].mesh)
+			templates.erase(key)
+	for mesh in dropped_meshes:
+		_release_rigid_for_mesh(mesh)
 
 
 ## Marks a shape ready. The dress index comes from the normalized cache entrance
@@ -463,6 +486,8 @@ func _prune_seasonal_shapes() -> void:
 			if key[3] != PersonOutfits.normalize_dress(variant_look, _current_dress) and key[3] != PersonOutfits.normalize_dress(variant_look, _previous_dress) and key[3] != int(_displayed_by_look.get(variant_look, -1)):
 				dropped.append(key)
 	for key in dropped:
+		var pruned_entry = templates.get(key)
+		if pruned_entry != null: _release_rigid_for_mesh(pruned_entry.mesh)
 		templates.erase(key)
 		_variant_uses.erase(key)
 
@@ -549,6 +574,18 @@ func person_cache_bytes() -> int:
 		seen[mesh] = true
 		total += mesh_bytes(mesh)
 	for shape in shapes.values(): total += shape.bytes()
+	# VI-A2: the cached rigid submeshes split from those templates count
+	# too, plus any source mesh only the derived cache still retains (its
+	# variant already left the template cache, e.g. pinned by a live
+	# figure) — those bytes are held nowhere else in this accounting.
+	if view != null:
+		var helper = view.get("_person_walk")
+		if helper != null and helper.has_method("rigid_cache_bytes"):
+			total += int(helper.call("rigid_cache_bytes"))
+			if helper.has_method("rigid_cached_sources"):
+				for source in helper.call("rigid_cached_sources"):
+					if source != null and not seen.has(source):
+						total += mesh_bytes(source)
 	return total
 
 
@@ -608,14 +645,23 @@ func set_character_lod(model: Node3D, lod: int) -> void:
 
 
 ## A fixed LOD 0 character using the same template as the camera-driven LODs.
+## Carries the same normalized look/dress metadata as `character()`, so the
+## rigid pilot restriction (`WorldView._rigid_pilot_ok`) applies here too
+## instead of being bypassed by a metadata-less model.
 func still_character(kind: String, color: Color, look := 0) -> Node3D:
+	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
+	var person_dress: int = PersonOutfits.normalize_dress(person_look, PersonOutfits.dress_for(_view_season(), view.christmas if view != null else false)) if kind == "person" else 0
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
 	var part := MeshInstance3D.new()
 	model.add_child(part)
-	var template := mesh(kind, color, 0, look)
+	var template := mesh(kind, color, 0, person_look, person_dress)
 	part.mesh = template.mesh
 	part.material_override = template.material
+	# Only the look/dress pair: the still path's contract (no character_kind
+	# or lod_level metadata) stays as it was for the non-LOD payloads.
+	model.set_meta("character_look", person_look)
+	model.set_meta("character_dress", person_dress)
 	return model
 
 

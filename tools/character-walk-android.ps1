@@ -5,6 +5,9 @@ param(
     # Reuse an already built walk-probe APK for repeat measurements.
     [string]$Apk,
     [switch]$KeepInstalled,
+    # Walk variant baked into the probe build: 'shader' (VI-A, never on
+    # PowerVR) or 'rigid' (VI-A2 static-vs-rigid A/B, safe there).
+    [ValidateSet('shader','rigid')][string]$WalkMode = 'shader',
     [ValidateRange(60, 1200)][int]$TimeoutSeconds = 600
 )
 # Character Art VI-A walk benchmark on Android: 90 walking figures, A/B/B/A
@@ -32,7 +35,7 @@ New-Item -ItemType Directory -Path $directory | Out-Null
 Write-Output "Měření chůze a sestavení: $directory"
 if (-not $Apk) {
     $Apk = Join-Path $directory 'walk.apk'
-    & "$PSScriptRoot\android.ps1" -Release -WalkProbe -Godot $tools.Godot -Jdk $tools.Jdk -Sdk $tools.Sdk -Output $Apk *> (Join-Path $directory 'build.log')
+    & "$PSScriptRoot\android.ps1" -Release -WalkProbe -WalkMode $WalkMode -Godot $tools.Godot -Jdk $tools.Jdk -Sdk $tools.Sdk -Output $Apk *> (Join-Path $directory 'build.log')
 }
 $package = 'cz.vlacky.hra.benchmark'
 $badging = & (Join-Path $tools.BuildTools 'aapt.exe') dump badging $Apk
@@ -54,12 +57,24 @@ if ($appProcessId -notmatch '^\d+$') { throw "Měřicí aplikace neběží. Logy
 Read-WalkAdb @('logcat', '-b', 'crash', '-c') -Optional | Out-Null
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $seen = 0
+$measuredSaved = $false
 try {
     do {
         $log = @(Read-WalkAdb @('logcat', '-d', "--pid=$appProcessId", '-v', 'brief', '-s', 'godot:I'))
         $log | Set-Content -LiteralPath (Join-Path $directory 'godot.log') -Encoding UTF8
         $bench = @($log | Where-Object { $_ -match 'WALKBENCH \{' })
         if ($bench.Count -gt $seen) { $bench | Select-Object -Skip $seen | Write-Output; $seen = $bench.Count }
+        # End of the measured segments (rigid mode continues into the
+        # unmeasured visual segment): persist results now, so a later
+        # visual-segment failure or timeout cannot lose the numbers.
+        if (-not $measuredSaved -and ($log -match 'WALKPROBE_MEASURED')) {
+            $measuredResults = @($bench | ForEach-Object { ($_ -replace '^.*?WALKBENCH ', '') | ConvertFrom-Json })
+            if ($measuredResults.Count -gt 0) {
+                $measuredResults | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
+                Write-Output "Průběžné výsledky po konci měření: $directory (segmentů $($measuredResults.Count))"
+                $measuredSaved = $true
+            }
+        }
         if ($log -match 'SCRIPT ERROR:') { throw "Měření chůze ohlásilo chybu skriptu. Logy: $directory" }
         if ($log -match 'WALKPROBE_DONE') { break }
         $crashLog = @(Read-WalkAdb @('logcat', '-d', '-b', 'crash', '-v', 'brief') -Optional)
@@ -70,35 +85,52 @@ try {
         if ((Get-Date) -ge $deadline) { throw "Měření chůze překročilo časový limit. Logy: $directory" }
         Start-Sleep -Seconds 2
     } while ($true)
-    # Close-up: the probe saved the verified-stride frame directly into
-    # user:// (files/walk-closeup.png); pull it out via run-as. A missing
-    # or empty file fails the run - a screenshot taken from outside with
-    # a delay would not prove the deformed shot at all.
-    $closeupPath = Join-Path $directory 'closeup.png'
-    $pull = Start-Process -FilePath $tools.Adb -ArgumentList @('-s', $Device, 'exec-out', 'run-as', $package, 'cat', 'files/walk-closeup.png') -RedirectStandardOutput $closeupPath -NoNewWindow -Wait -PassThru
-    if ($pull.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $closeupPath) -or (Get-Item -LiteralPath $closeupPath).Length -eq 0) {
-        throw "Close-up snímek se nepodařilo stáhnout z user:// přes run-as. Logy: $directory"
-    }
-    Write-Output "Close-up snímek: $closeupPath"
+    # Parse and save the measurement BEFORE any close-up pull: a failing
+    # run-as (release APKs are not debuggable) must never lose results.
     $results = @($bench | ForEach-Object { ($_ -replace '^.*?WALKBENCH ', '') | ConvertFrom-Json })
     if ($results.Count -eq 0) { throw "Měření chůze nevrátilo žádné segmenty. Logy: $directory" }
     $allocErrors = @($log | Where-Object { $_ -match 'Too many instances|instance uniform|global_shader_parameters_instance_allocate' }).Count
     $results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
     Write-Output "Výsledky a logy: $directory (segmentů $($results.Count), chyb alokace instance uniformů: $allocErrors)"
-    $results | Format-Table label, walk_on, ms_p50, ms_p95, ms_p99, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, walkers_rendered, walkers_animated_max -AutoSize | Out-String | Write-Output
+    $results | Format-Table label, mode, walk_on, ms_p50, ms_p95, ms_p99, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, walkers_rendered, walkers_animated_max -AutoSize | Out-String | Write-Output
     # A run with instance-uniform allocation errors, or with no figure
     # animated in an enabled segment, proves nothing — fail loudly instead
     # of reporting the numbers as a successful measurement.
     if ($allocErrors -gt 0) { throw "Měření chůze hlásí $allocErrors chyb alokace instance uniformů. Logy: $directory" }
-    $deadSegments = @($results | Where-Object { $_.walk_on -eq $true -and ($_.slots_max -eq 0 -or $_.walkers_animated_max -eq 0) })
+    $deadSegments = @($results | Where-Object { $null -ne $_.PSObject.Properties['walk_on'] -and $_.walk_on -eq $true -and ($_.slots_max -eq 0 -or $_.walkers_animated_max -eq 0) })
     # On a PowerVR-workaround device without a verified walk shader variant
     # the animation is deliberately blocked (VLACKY-5 fallback): enabled
     # segments then legitimately animate nobody and must compare equal to
     # the disabled ones instead of failing as a dead run.
     $startInfo = $results | Where-Object { $_.start -eq $true } | Select-Object -First 1
+    # The variant is baked into the APK at build time: a reused -Apk built
+    # for the other variant would silently measure the wrong thing.
+    if ($WalkMode -eq 'rigid' -and ($startInfo -eq $null -or $startInfo.walk_mode -ne 'rigid')) { throw "Dodané APK neběží v rigid režimu (walk_mode=$($startInfo.walk_mode)); přebuilděte bez -Apk." }
     $walkFallback = $startInfo -ne $null -and $startInfo.walk_powervr_blocked -eq $true
     if ($walkFallback) { Write-Output "Chůze na tomto zařízení zablokována fallbackem (PowerVR, VLACKY-5): zapnuté segmenty běží staticky." }
     if ($deadSegments.Count -gt 0 -and -not $walkFallback) { throw "Zapnuté segmenty bez jediné animované postavičky: $($deadSegments.label -join ', '). Logy: $directory" }
+    # Close-up last: the probe saved the verified-stride frame directly
+    # into user:// (files/walk-closeup.png); pull it out via run-as. The
+    # measurement above is already saved, so a missing or empty file
+    # (release APKs are not debuggable, so run-as refuses) fails only
+    # the screenshot, never the results — a delayed outside screenshot
+    # would not prove the deformed shot at all.
+    # Only pull the close-up this run actually saved: the probe prints
+    # WALKPROBE_CLOSEUP_SAVED with its PID, and a stale PNG from an older
+    # run in user:// must never stand in for this run's verified stride.
+    # Use the PID captured at app start: the probe calls quit() right
+    # after WALKPROBE_DONE, so re-detecting the PID here would often
+    # find nothing and reject a close-up this run actually saved.
+    $closeupSaved = @($log | Where-Object { $_ -match 'WALKPROBE_CLOSEUP_SAVED' -and $_ -match ('"pid":\s*' + [regex]::Escape([string]$appProcessId) + '\b') })
+    if ($closeupSaved.Count -eq 0) {
+        throw "Close-up nebyl v tomto běhu uložen (žádný WALKPROBE_CLOSEUP_SAVED od PID $appProcessId v logu; výsledky měření jsou uložené v results.json). Logy: $directory"
+    }
+    $closeupPath = Join-Path $directory 'closeup.png'
+    $pull = Start-Process -FilePath $tools.Adb -ArgumentList @('-s', $Device, 'exec-out', 'run-as', $package, 'cat', 'files/walk-closeup.png') -RedirectStandardOutput $closeupPath -NoNewWindow -Wait -PassThru
+    if ($pull.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $closeupPath) -or (Get-Item -LiteralPath $closeupPath).Length -eq 0) {
+        throw "Close-up snímek se nepodařilo stáhnout z user:// přes run-as (výsledky měření jsou uložené v results.json). Logy: $directory"
+    }
+    Write-Output "Close-up snímek: $closeupPath"
 } finally {
     Invoke-Checked $tools.Adb ($target + @('shell', 'am', 'force-stop', $package)) -ErrorAction SilentlyContinue
 }

@@ -5,6 +5,7 @@ param(
     [ValidateSet('arm64','x86_64')][string]$Architecture = 'arm64',
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
+    [ValidateSet('shader','rigid')][string]$WalkMode = '',
     [string]$Godot = $env:GODOT_CONSOLE, [string]$Device, [string]$Jdk, [string]$Sdk,
     [string]$Version, [string]$SentryDsn = $env:SENTRY_DSN,
     # CI builds the release APK without any key; apksigner signs it afterwards.
@@ -172,6 +173,10 @@ if ($RenderingMethod) {
     $projectText = $projectText.Replace('renderer/rendering_method.mobile="gl_compatibility"', "renderer/rendering_method.mobile=`"$RenderingMethod`"")
     $projectText = $projectText.Replace('config/features=PackedStringArray("4.7", "GL Compatibility")', "config/features=PackedStringArray(`"4.7`", `"$feature`")")
     Write-Output "Renderer in this build: $RenderingMethod"
+}
+if ($WalkProbe -and $WalkMode) {
+    # VI-A2: bake the walk variant (shader vs rigid parts) into the probe.
+    $projectText += "`n[experiment]`n`nwalk_mode=`"$WalkMode`"`n"
 }
 if ($PictureFactor -gt 0) {
     # One picture size for every build, so two renderers draw the same pixels.
