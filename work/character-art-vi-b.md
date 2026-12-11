@@ -50,3 +50,37 @@ Limity animace: jediná produkční konstanta je `PersonWalk.MAX_ANIMATED = 32`
 `WorldView._refresh_walk_slots`. Nový kód (testy, nástroje) ji čte jen odtud,
 aby ji VI-A5 mohl nahradit nastavitelnou hodnotou bez zásahu sem – viz
 „Společná rozšíření pro pozdější integraci“ v závěrečné části.
+
+## Etapa B – odstranění pilotní brány
+
+Pevné části už nejsou omezeny na tři pilotní konfigurace: smazána je
+`PersonWalk.rigid_pilot_ok` i její dvě použití ve `WorldView` (kandidáti
+slotů a čítač jdoucích pro přeskočení syncu). Žádná jiná změna geometrie
+nebyla potřeba – štítkování částí bylo univerzální už předtím (etapa A).
+Sukně a kabát: v pevném režimu zůstávají v těle (statické) a nohy pod
+jejich širokým lemem švihají plnou amplitudou; ve shaderu lem dál
+následuje svou nohu vahou ≤ 0,45 podle výšky (beze změny pilotu).
+Odstraněním brány odpadlo i jedno testování metadat na jdoucí postavu
+v horké cestě syncu.
+
+## Etapa C – automatické testy
+
+Do `tests/character_lod_checks.gd` (sada `view`) přibyly kontroly:
+
+- **Matice VI-B** (`_vi_b_matrix_checks`): všech 18 vzhledů × všechny
+  normalizované oděvy × LOD 0/1/2 – rozpočty trojúhelníků (2500/500/100),
+  přítomnost UV2 jen v LOD 0/1, čistá příslušnost částí a strany (nohy,
+  ruce, hlava bez kódu, žádné tělo pod y = 0,085), bezztrátové rozdělení
+  pro pevné části, kontakt se zemí oběma technikami při švizích
+  −1/−0,5/0/0,5/1 nad skutečnými meshy a shoda shader × rigid
+  v plnovážných vrcholech nohou. Dále všechny barvy `TRAIN_COLORS`
+  sdílejí tytéž pozice/UV2 tvaru a dělí se bezztrátově.
+- **Živý pohled:** dříve nepilotní vzhled 1 dostává v rigid režimu
+  pivoty; po přepnutí na shader nese shaderový materiál bez pivotů;
+  změna sezóny za chůze v rigid režimu vymění oděv, uvolní starý model
+  i pivoty a všichni držitelé slotů zůstávají platní.
+- Reverzní ověření: s vrácenou pilotní branou (revize `683ed67`) padají
+  právě kontroly „formerly non-pilot look“ a sezónní výměny; s dočasně
+  odstraněným štítkováním nohou katalogových vzhledů padá celá matice
+  VI-B (příslušnost, rozdělení, kontakt i barvy). S opravami sada `view`
+  prochází: 5545 kontrol.
