@@ -73,6 +73,10 @@ var _built_variant_serial := 0
 ## is baked into a shape only while the switch is on, so toggling it drops
 ## the shapes (rebuilt lazily) together with the colour variants.
 var _built_walk := false
+## The VI-C animal walk switch the cached animal templates were built
+## for (UV2 part attribute on LOD 0/1 while on); a toggle drops the
+## animal templates like the person walk toggle drops person shapes.
+var _built_animal_walk := false
 var variants_built := 0
 var shape_ms := 0.0
 var variant_ms := 0.0
@@ -215,12 +219,25 @@ func mesh(kind: String, color: Color, lod: int, look := 0, dress := -1) -> Dicti
 
 
 func _animal_mesh(kind: String, lod: int) -> Dictionary:
+	_sync_animal_walk()
 	var key := [kind, lod]
 	if not animal_templates.has(key):
-		var part := AnimalModel.new().build(view, kind, lod)
+		var part := AnimalModel.new().build(view, kind, lod, _built_animal_walk)
 		animal_templates[key] = {"mesh": part.mesh, "material": part.material_override}
 		part.free()
 	return animal_templates[key]
+
+
+## Drops the animal templates (and their rigid derived entries) when
+## the animal walk switch changed since they were built, so the next
+## build matches the switch exactly like the person walk toggle.
+func _sync_animal_walk() -> void:
+	var walk_now := _animal_walk_on()
+	if walk_now != _built_animal_walk:
+		_built_animal_walk = walk_now
+		for key in animal_templates.keys():
+			_release_animal_for_mesh(animal_templates[key].mesh)
+		animal_templates.clear()
 
 
 ## The view's season for the dress derivation; views without the new field (older
@@ -338,6 +355,19 @@ func _walk_on() -> bool:
 	return PersonWalk.pick_technique(requested, powervr) != PersonWalk.TECHNIQUE_NONE
 
 
+## The animal twin of `_walk_on`: UV2 is baked into animal templates
+## (LOD 0/1) while any animal walk technique will run, decided by the
+## same single `pick_technique` on the animal request.
+func _animal_walk_on() -> bool:
+	var opts = _options()
+	if opts == null:
+		return false
+	var raw = opts.get("animal_walk_request")
+	var requested := String(raw) if raw != null else ""
+	var powervr: bool = view != null and view.get("shadow_compatibility") == true
+	return PersonWalk.pick_technique(requested, powervr) != PersonWalk.TECHNIQUE_NONE
+
+
 ## A C/D display mode change drops the person templates built for the previous one.
 func _sync_variant() -> void:
 	if PersonLookAssign.variant_serial != _built_variant_serial: _drop_person_templates()
@@ -364,6 +394,17 @@ func _release_rigid_for_mesh(mesh: Mesh) -> void:
 	var helper = view.get("_person_walk")
 	if helper != null and helper.has_method("release_rigid_source"):
 		helper.call("release_rigid_source", mesh)
+
+
+## Drops the derived animal rigid entry split from one animal template
+## when the template goes away (walk toggle, world reset). Live
+## holders keep their parts directly (see `PersonWalk`).
+func _release_animal_for_mesh(mesh: Mesh) -> void:
+	if mesh == null or view == null:
+		return
+	var helper = view.get("_person_walk")
+	if helper != null and helper.has_method("release_animal_source"):
+		helper.call("release_animal_source", mesh)
 
 
 ## Remembers a variant use for the LRU bound. Removing an evicted mesh is safe:
@@ -409,6 +450,8 @@ func release_world_cache() -> void:
 	shape_ms = 0.0
 	variant_ms = 0.0
 	_drop_person_templates()
+	for key in animal_templates.keys():
+		_release_animal_for_mesh(animal_templates[key].mesh)
 	animal_templates.clear()
 
 
@@ -635,6 +678,11 @@ func set_character_lod(model: Node3D, lod: int) -> void:
 		var template: Dictionary = model.animal_levels[level]
 		part.mesh = template.mesh
 		part.material_override = template.material
+		# Same assignment-time hook as persons: a walk material must
+		# follow the level switch at once (re-applied below LOD 2,
+		# dropped at LOD 2), batched by the view.
+		if view != null and view.has_method("on_character_lod_switched"):
+			view.on_character_lod_switched(model)
 		return
 	_set_mesh(part, model.get_meta("character_kind"), model.get_meta("character_color"), level,
 		model.get_meta("character_look"), int(model.get_meta("character_dress", 1 if model.get_meta("character_christmas", false) else 0)))

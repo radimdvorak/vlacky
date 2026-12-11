@@ -54,6 +54,13 @@ var model_lod_enabled: bool = true
 ## "rigid" (rigid body/leg parts by node transforms, no shader at all).
 ## The option holds only the request; simulation and DTOs never see it.
 var person_walk_request: String = "off"
+## VI-C animal walk request, same shape as `person_walk_request` but
+## for the five toy animals: "off" (default, legacy static animals),
+## "auto" / "shader" / "rigid" mapped by the same
+## `PersonWalk.pick_technique`. Animal templates gain the UV2 part
+## attribute only while a request is on; persons and animals share the
+## one animated cap of 32 in the view.
+var animal_walk_request: String = "off"
 ## VI-A3 gait switches: swing-shape profile fed through
 ## `PersonWalk.swing_for` (shared by shader and rigid parts; default
 ## "cubic", user-approved, applies only while the walk request is on)
@@ -156,6 +163,7 @@ func copy() -> RefCounted:
 	cloned.profile = profile
 	cloned.model_lod_enabled = model_lod_enabled
 	cloned.person_walk_request = person_walk_request
+	cloned.animal_walk_request = animal_walk_request
 	cloned.person_gait_profile = person_gait_profile
 	cloned.person_torso_sway_deg = person_torso_sway_deg
 	cloned.painted_ground_auto = painted_ground_auto
