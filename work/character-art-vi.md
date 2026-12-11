@@ -75,3 +75,47 @@ Směr rozdílu u 90 jdoucích je konzistentní přes obě kola (+0,3 až +0,5 ms
 **Krok/kadence (beze změny rozhodnutí pilotu, stále otevřená otázka).** Herní rychlost 1,4 m/s, krok 0,44 m sladěný s 2D kolébáním, kadence ≈3,2/s, klouzání chodidla ve středu kontaktu +46 % rychlosti země; varianta 0,28 m dává kadenci 5,0/s a klouzání ≈15 % (měřící tabulka v předchozí verzi této sekce / ukázky výše). Čistý kompromis bez kluzu při dané rychlosti a délce nohy 0,145 m neexistuje; herní rychlost se neměnila.
 
 **Rizika a neověřené body:** Android Compatibility: limit UBO je na mobilu těsný (proto strop současně animovaných 32; uvolnění slotu zničením instance je serverová knihovnictví mimo ovladač a PC sonda ho potvrzuje, ale přesné chování GLES3 ovladačů na HW mimo PC neověřeno), PowerVR alpha-scissor varianta ručního shaderu je ověřena jen na PC vynuceným příznakem (bitově shodný render se stínem, viz A) – skutečný běh na Moto G73 (PowerVR IMG BXM) neověřen a patří do mobilní fáze; výměna instance při každém shození materiálu znamená drobnou alokaci uzlu při zastavení a při každém překročení hranice LOD 2 za chůze (hystereze LOD i slotů to tlumí; při opakovaném kmitání kamery kolem hranice může být častější než prosté přepnutí materiálu v kole 1); výběr slotů běží až na konci syncu a čítač jdoucích pochází z minulého syncu, takže nově jdoucí postavička může materiál získat o jeden sync později (16 ms, neviditelné) a hystereze 15 % záměrně drží o něco vzdálenějšího držitele před bližším nováčkem; pixelová shoda se standardním materiálem není bitová (viz A); přímá cesta `person_model.build()` atribut nenese; přepnutí přepínače za běhu sice modely znovu vytvoří, ale během přestavby může na ≤1 sync chybět payload (test hlídá); funkce zůstává výchozím nastavením vypnutá a `CHANGELOG.md` se neměnil.
+
+### Závěr vedoucího VI-A (ke schválení)
+
+**Doporučená architektura: C.** Vertex shader + jedna `instance uniform` (`walk_swing`) + atribut části v UV2 pečený do sdíleného tvaru. Postavička má dál jeden mesh a jeden draw call, cache tvarů a variant si drží své klíče i strop LRU 540. Walk materiál dostane instance **jen během chůze a doběhu v LOD 0/1**, nejvýš 32 současně (nejbližší ke kameře, s hysterezí). Stojící postavičky mají standardní `vertex_material()` a nestojí nic navíc. Fáze pochází ze stávajícího `cargo._walk_phase` (čtecí pole `PayloadPose.walking` / `walk_phase`), takže sedí s dosavadním pohupováním a nezávisí na snímkování. Výjimka z „jednoho materiálu“: jdoucí postavičky mají druhý sdílený materiál. Je změřená (níže) a zdůvodněná limitem slotů GLES3.
+
+**Proč ne B, A, D:** B (skelet) znamená `Skeleton3D` a `Skin` na každou instanci a pózy kostí každý snímek, tedy nejvyšší cenu CPU na A7 a malý „animační engine“. A (pevné části) dává 3–5 draw callů na postavu nebo rozřezání 324 kombinací oblečení. D (předpočítané fáze) násobí cache. C je pro zvířátka použitelné stejně (jiné části a pivoty).
+
+**Klíčové technické zjištění (review Codex Sol):** GLES3 rezervuje na instanci s `instance uniform` 16 slotů v globálním UBO. Na mobilu (UBO 16 KB) to dává ≈ 64 instancí. Godot slot neuvolní odebráním materiálu, uvolní ho až zničení instance. Proto pilot při usazení instanci vymění a drží pevný strop 32. Při zapnutí pro všechny postavičky by na A7 přetekl.
+
+**Nezávislé review (Codex Sol 6.2 Medium, 3 průchody, jen čtení):**
+
+| Průchod | Revize | P1 | P2 | P3 | Hlavní nálezy |
+|---|---|---|---|---|---|
+| 1 | `fa5f781` | 2 | 5 | 1 | přepínač nechá živé modely ve starém režimu; dosednutí a výskok jako chůze; limit UBO 64 instancí; matný a PowerVR shader; práce u stojícího davu |
+| 2 | `8836f92` | 2 | 3 | 1 | výměna instance mění index potomka (rozbije bublinu přání); přechod LOD obchází strop; čekání před přejezdem jako chůze; řazení každý sync |
+| 3 | `c51b7a7` | 2 | 1 | – | zbytkové příznaky po `resize` (33 držitelů); odložené `queue_free` se nepočítá do stropu; výběr pro každou postavu při hromadném přechodu LOD |
+
+Vše opraveno v `84ffa65`. Kolo 4 vedoucí ověřil čtením diffu, bez dalšího review.
+
+**Vedoucí navíc zachytil:** chybějící měření celého snímku s renderem; ukázky jen na prázdné rovině; fázi končetin nesladěnou s pohupováním; LOD 1 s faktorem 0,65 (skok amplitudy bez úspory); doživotní strop 48 postaviček z kola 1 (po delším hraní by noví chodci přestali animovat); nepravdivé tvrzení o „stejném indexu potomka“ (potvrzeno čtením kódu).
+
+**Otevřené otázky pro uživatele:**
+1. Výtvarně: působí chůze jako oživlá dřevěná hračka? Je amplituda nohou a rukou přiměřená?
+2. Krok a kadence: 0,44 m / 3,2 kroku/s (klidné, chodidlo v kontaktu klouže ≈ 46 %), nebo 0,28 m / 5,0 kroku/s (méně klouže, ≈ 15 %, ale živější)? Bez změny herní rychlosti čisté řešení neexistuje.
+3. Je LOD 2 jako statický model ve hře nerušivý?
+
+**Rizika:** Android neověřen (limit UBO, chování uvolnění slotu na ovladačích, varianta PowerVR na Moto G73). Ruční shader není bitově shodný se standardním materiálem (max. 33/255 na pár pixelech modelu a stínu, okem nepostřehnutelné), proto při rozběhu a zastavení může nastat drobná změna odstínu. Výměna instance při kmitání kamery kolem hranice LOD 2 za chůze (tlumí ji hystereze). Doladěné jsou jen 3 pilotní vzhledy, ostatní prošly jen kontaktní tabulí.
+
+**Další krok po schválení (VI-B, zatím ne):** volba kroku → měření na A7 a G73 (`stress` + 90 jdoucích, ABBA) → případné doladění všech 18 vzhledů → teprve pak rozhodnutí o zapnutí.
+
+### Evidence práce pracovníka (Muse Ember 1.1 Max)
+
+Časy jsou **naměřené** od odeslání zadání do dokončení vlákna. Vlastní odhady Muse („asi 3 hodiny“ za kolo) byly výrazně nadsazené.
+
+| Kolo | Doba | Výsledek |
+|---|---|---|
+| Pilot | 32 min (09:08–09:40) | funkční C, testy, média, headless měření |
+| Opravy 1 | 41 min (09:44–10:25) | DTO fáze, materiál jen pro jdoucí, celý snímek, ukázky ve vesnici, varianta kroku |
+| Opravy 2 | 14 min (10:25–10:39) | uvolnění slotu výměnou instance, PowerVR varianta |
+| Opravy 3 | 18 min (10:41–10:59) | index potomka, jedno místo přidělování, nulová chůze, matný režim |
+| Opravy 4 | 12 min (11:00–11:12) | strop bez úniků, jeden výběr na průchod LOD |
+| **Celkem** | **≈ 2 h práce pracovníka**, ≈ 2 h 10 min do převzetí | 4 opravná kola, review 6 × P1, 9 × P2, 2 × P3 |
+
+Shrnutí: rychlý a samostatný, dobře měří a dokumentuje. Znovu se potvrdil vzorec z Character Art V: lokálně správný kód, který porušuje invarianty životního cyklu a časování (index potomka, `queue_free`, zbytkové příznaky, hák volaný pro každou postavu). Dvakrát slovně tvrdil chování, které kód nedělal. Opatření: nezávislé review jinou rodinou modelů je u něj nutné; vyžadovat reverzní ověření testů (test bez opravy musí padat). To sám ve 4. kole přijal.
