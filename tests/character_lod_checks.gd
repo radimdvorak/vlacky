@@ -190,6 +190,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	_cache_scenario_checks(view, check)
 	await _season_switch_checks(view, check)
 	await _inactive_season_checks(view, check)
+	await _steady_sync_checks(view, check)
 	_variant_checks(view, world, check)
 	await _still_person_checks(view, world, people, check)
 	_animal_model_checks(view, world, check)
@@ -1187,6 +1188,64 @@ static func _inactive_season_checks(view, check: Callable) -> void:
 		await tree.process_frame
 	view.sync()
 
+## Steady state must be free of the displayed-dress scan: once every payload
+## wears the current dress, syncs neither iterate the payload looks for
+## lagging figures nor report displayed dresses to the cache. Verified with a
+## counting cache in summer and again after a winter change settles.
+static func _steady_sync_checks(view, check: Callable) -> void:
+	Outfits.enabled = true
+	var world = view.source
+	var main = view.get_parent()
+	var tree: SceneTree = view.get_tree()
+	var saved = view.model_lod
+	var counting := CountingLOD.new()
+	counting.configure(view)
+	view.model_lod = counting
+	# Settle the fresh cache in the current (summer) dress.
+	for i in 900:
+		view.sync()
+		await tree.process_frame
+		if view._dress_settled == view.person_dress and counting.pending_person_shapes(view.source.read_payloads(), view.person_dress) == 0:
+			break
+	var summer_dress: int = view.person_dress
+	counting.displayed_reports = 0
+	for i in 10:
+		view.sync()
+		await tree.process_frame
+	check.call(counting.displayed_reports == 0 and view._dress_settled == summer_dress,
+		"Steady summer syncs report no displayed dresses and keep the settled dress (reports %d)" % counting.displayed_reports)
+	# A real dress change goes through the scan while settling...
+	if main != null and main.has_method("_set_season"):
+		main._set_season("winter")
+	else:
+		world.season = "winter"
+	await view.rebuild(world)
+	for i in 900:
+		view.sync()
+		await tree.process_frame
+		if view._dress_settled == 4 and counting.pending_person_shapes(view.source.read_payloads(), 4) == 0:
+			break
+	counting.displayed_reports = 0
+	for i in 10:
+		view.sync()
+		await tree.process_frame
+	check.call(counting.displayed_reports == 0 and view._dress_settled == 4,
+		"Steady winter syncs report no displayed dresses either (reports %d)" % counting.displayed_reports)
+	# Restore summer and the production cache.
+	if main != null and main.has_method("_set_season"):
+		main._set_season("summer")
+	else:
+		world.season = "summer"
+	view.model_lod = saved
+	await view.rebuild(world)
+	for i in 900:
+		view.sync()
+		await tree.process_frame
+		if view._dress_settled == view.person_dress and saved.pending_person_shapes(view.source.read_payloads(), view.person_dress) == 0:
+			break
+	view.sync()
+
+
 static func _different_from(a: Mesh, b: Mesh) -> bool:
 	var aa: Array = a.surface_get_arrays(0)
 	var bb: Array = b.surface_get_arrays(0)
@@ -1570,6 +1629,16 @@ static func _fingerprint_checks(view, check: Callable) -> void:
 class OneShapeLOD extends ModelLOD:
 	func prepare_person_shapes(poses: Array, dress: int, budget_us := 2500) -> void:
 		super(poses, dress, 1)
+
+
+## Counts displayed-dress reports, so the steady-state check can prove that a
+## settled view reports nothing (and therefore scans nothing) per sync.
+class CountingLOD extends ModelLOD:
+	var displayed_reports := 0
+
+	func set_displayed_dresses(by_look: Dictionary) -> void:
+		displayed_reports += 1
+		super(by_look)
 
 
 ## Cold Christmas switch in the real view: with a fresh shape cache the payload
