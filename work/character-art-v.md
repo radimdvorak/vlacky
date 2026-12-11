@@ -404,26 +404,58 @@ limitem 40 ms).
 
 Lokální úprava jen v `scripts/character_art.gd`: sezónní trup (svetr/
 bunda/kabát) úplně pokrývá základní trup, takže se základní trup v sezóně
-nekreslí (u sukně zůstává rozšíření dole, které vrstva nekryje); vlasy pod
-pletenou/vánoční čepicí se pod sezónní pokrývkou nekreslí. Legacy dress 0/1
-se nemění (ověřeno otisky 0.34.0 i `view` sadou 5433 kontrol).
+nekreslí (u sukně zůstává rozšíření dole, které vrstva nekryje); pod
+pletenou a vánoční čepicí se nekreslí vlasový oblouk. To není ve zvětšení
+beze změny: pod čepicí zmizí tenký tmavý okraj vlasů, který vykukoval po
+stranách čepice (např. mladý muž a mladík o Vánocích), a právě ten dělá
+rozdíl tabule před/po. Odstranění zakrytého trupu samo o sobě pixel
+nemění, protože ho sezónní vrstva úplně kryje. V herním měřítku okraj
+vidět není, takže se vzhled v herním měřítku nemění; ve zvětšení ano, o
+tenký tmavý okraj u čepice. Legacy dress 0/1 se nemění (ověřeno otisky
+0.34.0 i `view` sadou 5433 kontrol).
 
 Primitiva BatchCanvas (18 vzhledů × 3 pozice, PC): léto 15 392 beze změny;
 zima (dress 4) 25 998 → 17 610, Vánoce (dress 5) 25 810 → 17 326, tedy
 nárůst proti létu klesl z ~10,6 tisíce na ~2,2 tisíce (brána splněna
 s rezervou). Rozdíl tabule před/po je jen v zimních a vánočních sloupcích
-(36 171 pixelů z 5,54 milionu), letní sloupec beze změny.
+(36 171 pixelů z 5,54 milionu) a je to výše popsaný okraj vlasů pod
+čepicemi; letní sloupec je beze změny.
 
-A7 (Galaxy Tab A7, fixture stress, ustálené okno od 10 s, 2D dav):
-optimalizovaná větev má v zimě průměr 25,86 ms (běhy 25,91 / 25,80), P50
-24,51, P95 34,02 (34,25 / 33,79) a ~52,8 tisíce primitiv proti 63,9–65,1
-tisíce na `9b320a9` (základ 47,9 tisíce). Odstranila se tedy asi
-sedm desetin nárůstu primitiv a P95 klesl z 35,38 na 34,02 ms;
-proti základu (32,79 ms) ale malý rozdíl v ocasu zůstává. Vánoce stejnou
-cestou: optimalizovaná větev P95 35,05 ms a 54,4 tisíce primitiv proti
-finálu 36,16 ms a 63,0 tisíce. Úplné ABBA na optimalizované větvi jsem
-nedělal (dvě zimní měření těsně vedle sebe, výsledek pořád jednoznačně
-nižší než finál, ne ale na úrovni základu).
+A7 (Galaxy Tab A7, fixture stress, stejný snímek světa, 24 s, ustálené
+okno od 10 s, 2D dav, benchmarkový balíček `-KeepInstalled`, stávající
+APK přes `-Apk`). Původní běhy optimalizované větve nebyly s finálem
+v jedné relaci: finál a základ v ABBA běžely 07:08–07:13, optimalizovaná
+zima samostatně 07:25 a 07:27 a Vánoce 07:29, tedy stejné nastavení, ale
+později zvlášť. Proto jsem udělal doplňkové ABBA jen pro 2D zimu
+v pořadí finál–optimalizovaná–optimalizovaná–finál v jedné čerstvé
+relaci. Průměr / P50 / P95 / P99 / main_update, ustálené okno:
+
+| 2D zima | průměr | P50 | P95 | P99 | upd. | primitiv |
+|---|---|---|---|---|---|---|
+| základ `0ba83e3` (ABBA) | 25,73 | 24,39 | 32,79 | 36,40 | 20,04 | 47 944 |
+| finál `9b320a9` (ABBA) | 25,97 | 24,33 | 35,38 | 43,16 | 20,27 | 64 515 |
+| optimalizovaná (2 běhy, neproložené) | 25,86 | 24,51 | 34,02 | 40,50 | 20,12 | 52 831 |
+| finál v doplňkovém ABBA (průměr) | 26,05 | 24,28 | 36,80 | 43,24 | 20,36 | 64 519 |
+| optimalizovaná v doplňkovém ABBA (průměr) | 26,13 | 24,58 | 35,24 | 41,82 | 20,35 | 53 243 |
+
+V doplňkovém ABBA jsou jednotlivé běhy optimalizované P95/P99
+36,08/43,09 a 34,40/40,55 proti finálu 36,21/42,64 a 37,39/43,83: první
+dvojice se téměř překrývá, průměrný rozdíl je P95 −1,56 ms a P99
+−1,42 ms při prakticky stejném průměru, P50 a main_update. Primitiva se
+neprokrývají v žádném běhu (optimalizovaná 53 242–53 245, finál
+63 953–65 085). Absolutní hladina byla v doplňkové relaci u obou revizí
+proti rannímu ABBA vyšší, takže směrodatný je rozdíl uvnitř relace.
+Odstranilo se asi sedm desetin nárůstu primitiv finálu proti základu;
+proti základu ale ocas zůstává výše (základ v doplňkové relaci neběžel).
+
+Vánoce (2D dav, po jednom běhu, neproloženě; finál a základ
+z ranní V-C relace, optimalizovaná samostatně později): základ
+26,17 / 24,90 / 33,54 / 36,76 / 20,38 a 51 217 primitiv; finál
+26,50 / 25,11 / 36,16 / 40,87 / 20,72 a 65 243 primitiv; optimalizovaná
+26,16 / 24,98 / 35,05 / 41,90 / 20,45 a 54 401 primitiv. P95 a primitiva
+jsou u optimalizované níže než u finálu, ale P99 jejího jediného běhu je
+o 1,03 ms vyšší; u Vánoc je P99 z těchto dat nejasná a bez opakování ji
+netvrdím.
 
 ### Změny sezón na A7 (sonda `vc_seasons_probe`, 90 lidí, provoz)
 
