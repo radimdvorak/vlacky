@@ -111,13 +111,14 @@ static func pick_technique(requested: String, powervr_required: bool) -> int:
 const RIGID_CACHE_LIMIT := 64
 
 
-## VI-A2 pilot looks for the rigid variant: the default C figure (look 0,
-## plain dress), the skirted girl (look 2, plain dress = the dress clothes)
-## and C in the winter coat (look 0, winter dress 4, Christmas dress 5
-## wears the same coat). Every other look stays on the shader/static paths.
-static func rigid_pilot_ok(look: int, dress: int) -> bool:
-	return (look == 0 and dress == 0) or (look == 2 and dress == 0) \
-		or (look == 0 and (dress == 4 or dress == 5))
+## VI-B: every look x seasonal dress is rigid-eligible. The VI-A2 pilot
+## gate (look 0 plain, look 2 skirt, look 0 winter coat) is gone: part
+## tagging in `person_model.gd` is uniform across the catalogue (legs,
+## arms, skirt/coat hem by side; everything else body), so eligibility is
+## decided only by the mesh itself — `split_rigid_mesh` must find both leg
+## buckets in the UV2-tagged template. Skirt and coat stay with the body
+## in this technique (legs swing underneath their wide hems); the shader
+## instead follows the hem at weight <= 0.45 by height.
 ## Effective forward lever (model metres from the hip pivot) of the lowest
 ## sole vertices, fitted on the LOD 0 mesh: rotating a leg by `a` moves its
 ## lowest point by `HIP_HEIGHT*(1-cos a) - FOOT_TOE_LEVER*|sin a|` (the

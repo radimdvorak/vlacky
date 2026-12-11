@@ -645,9 +645,9 @@ func set_character_lod(model: Node3D, lod: int) -> void:
 
 
 ## A fixed LOD 0 character using the same template as the camera-driven LODs.
-## Carries the same normalized look/dress metadata as `character()`, so the
-## rigid pilot restriction (`WorldView._rigid_pilot_ok`) applies here too
-## instead of being bypassed by a metadata-less model.
+## Carries the same normalized look/dress metadata as `character()` for
+## diagnostics and future per-look decisions; rigid eligibility itself is
+## decided by the mesh's UV2 part codes, not by metadata (VI-B).
 func still_character(kind: String, color: Color, look := 0) -> Node3D:
 	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
 	var person_dress: int = PersonOutfits.normalize_dress(person_look, PersonOutfits.dress_for(_view_season(), view.christmas if view != null else false)) if kind == "person" else 0
