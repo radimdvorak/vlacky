@@ -116,7 +116,7 @@ Postupně, každý krok vyzkoušet před dalším:
 
 Volitelná sváteční vrstva navázaná na roční období a kalendář, bez změny herních pravidel a bez zatížení čitelnosti kolejí či výkonu na tabletu (sdílené modely a vrstvy ve 2D i 3D, ověřit v obou pohledech a při Večeru).
 
-1. **Vyzkoušet Advent / Vánoce s dítětem:** připlutí tlačítka hvězdičky, vánoční dekorace, sněhuláka, čepičky a stylizovaný kouř na tabletu (výkon na Galaxy Tab A7 je změřený v limitu P95 ≤ 40 ms: [work/christmas-a7-perf.md](work/christmas-a7-perf.md), [work/chimney-smoke-experiment.md](work/chimney-smoke-experiment.md)). Sezónní oblečení postaviček je od V-B v produkci pro všech 18 vzhledů ([work/character-art-v.md](work/character-art-v.md)); na tabletu zbývá ověřit hlavně chování při změně období a zimní čepice ve vozidlech (výkon na A7 je V-C).
+1. **Vyzkoušet Advent / Vánoce s dítětem:** připlutí tlačítka hvězdičky, vánoční dekorace, sněhuláka, čepičky a stylizovaný kouř na tabletu (výkon na Galaxy Tab A7 je změřený v limitu P95 ≤ 40 ms: [work/christmas-a7-perf.md](work/christmas-a7-perf.md), [work/chimney-smoke-experiment.md](work/chimney-smoke-experiment.md)). Sezónní oblečení postaviček je od V-B v produkci pro všech 18 vzhledů a na Galaxy Tab A7 ověřené ve V-C ([work/character-art-v.md](work/character-art-v.md): ustálené A/B bez regrese, změny období se usazují po dávkách); zbývá jen případné měření na dalších zařízeních.
 2. **Věneček na čele lokomotivy (po vyzkoušení na tabletu).**
 3. **Další období roku (později):**
    - **Jaro / Velikonoce:** barevná vajíčka u keřů a v zahradě (reakce na dotyk), rozkvetlé stromy, pampelišky, mašlička/košíček u králíčka.

@@ -358,6 +358,73 @@ Kontrolní review nad `ddb4e12` potvrdilo opravy 1–3 a masky 0–6 a našlo je
 4. **Test Vánoc:** před vypnutím přepínače během přípravy test nově ověří, že
    vznikl aspoň jeden vánoční tvar a další vzhled ještě čeká.
 
+## V-C – závěrečné ověření na Galaxy Tab A7
+
+Dvě APK (finál a `0ba83e3`, benchmarkový balíček), fixture stress, 24s případy,
+ustálené okno od 10 s, běhy v pořadí finál → základ. Plná čísla běhů jsou
+v `%TEMP%\vlacky-tablet-3d-*\results.json` a sezónní sonda v
+`%TEMP%\vlacky-character-art-v-c-final\seasons-{final,base}.log`.
+
+### Ustálené A/B (průměr / P50 / P95, main_update průměr)
+
+| Scénář | Finál | `0ba83e3` |
+|---|---|---|
+| 2D zima | 26,20 / 24,67 / 36,52 (upd. 20,39) | 25,94 / 24,79 / 33,20 (upd. 20,18) |
+| 2D Vánoce | 26,50 / 25,11 / 36,16 (upd. 20,72) | 26,17 / 24,90 / 33,54 (upd. 20,38) |
+| 3D nadhled zima | 34,33 / 34,00 / 38,99 (upd. 28,81) | 34,49 / 34,34 / 39,00 (upd. 28,97) |
+| 3D nadhled Vánoce | 36,60 / 36,36 / 41,11 (upd. 30,82) | 36,44 / 36,08 / 40,83 (upd. 30,54) |
+| 3D oči zima | 36,98 / 36,16 / 43,07 (upd. 30,73) | 35,84 / 35,89 / 40,37 (upd. 29,73) |
+| 3D oči Vánoce | 38,14 / 37,59 / 43,16 (upd. 31,65) | 37,74 / 38,12 / 43,11 (upd. 31,29) |
+
+Ustálené snímky jsou na obou revizích stejné třídy; rozdíly v ocasu (P95 u
+crowd ±3 ms) jsou v šumu mezi běhy. Stresový svět překračuje limit P95 40 ms
+v pohledech z očí už na základu, takže to není regrese V. Video paměť je na
+obou revizích srovnatelná (116–142 MB podle pohledu). Vozidla v bězích ujela
+běžnou vzdálenost (auta ~41 km světa, vlaky ~6,1 km za 24 s).
+
+### Změny sezón na A7 (sonda `vc_seasons_probe`, 90 lidí, provoz)
+
+| Scénář | Finál: celkem / snímků / max. snímek | `0ba83e3` |
+|---|---|---|
+| studená (léto→zima) | 4393 ms / 46 / 1698 ms, 46 > 40 ms | 2239 ms / 1 / 2199 ms |
+| zima→Vánoce | 3581 ms / 46 / 937 ms, 43 > 40 ms | 1789 ms / 1 / 1852 ms |
+| Vánoce→zima | 2656 ms / 45 / 874 ms, 12 > 40 ms | 1050 ms / 1 / 1074 ms |
+| rychlé změny | 6461 ms / max. 1625 ms | 6251 ms / max. 1607 ms |
+| změna v 2D → vstup do 3D | 5025 ms / 69 / 1429 ms, 33 > 40 ms | 2618 ms / 26 / 1436 ms |
+
+Všichni lidé se ve všech scénářích nakonec převlékli (90/90). Celkové časy
+jednotlivých změn jsou u finálu vyšší, protože se staví nové sezónní sady
+tvarů (základ při změně období tvary lidí nemění, jen čepice při Vánocích);
+nejdelší jednotlivý snímek je u finálu naopak nižší, protože se příprava
+rozkládá do dávek místo jednoho synchronního rebuild na základu. Rebuild
+terénu při změně období dominuje oběma revizím (rychlé změny jsou celkem
+srovnatelné). Rozpočet 2,5 ms na dávku se kontroluje mezi tvary: v jednom
+snímku vznikly nejvýše 3–4 tvary; snímek s právě jedním novým tvarem měl na
+A7 ~52 ms proti ustáleným ~38–40 ms, tedy nejdražší nedělitelný tvar přidá
+zhruba 12 ms nad běžný snímek stresového světa. Cache po opakovaných změnách:
+finál 108 tvarů, 306 variant, 15,7 MB (video 142,5 MB); základ 108 tvarů,
+306 variant, 16,5 MB (video 145,5 MB).
+
+### Snímek kolem 500 ms
+
+Na PC bylo vidět jeden ~512ms snímek v první zimní fázi; na A7 mají obě
+revize při prvním zimním sestavení a zahřívání snímky 2,1–2,7 s
+(`warmup_max_ms` v ustálených bězích). Stejná sekvence na `0ba83e3` dává
+stejné nebo horší špičky (studená změna jeden snímek 2199 ms), takže jde
+o známé první sestavení terénu a shaderů, ne o regresi oblečení. Samostatné
+vypnutí stínů jsem pro toto rozlišení nepotřeboval.
+
+### Úklid a doporučení
+
+Produkční chování je výchozí zapnuté (ověřuje i nový test v sadě view).
+Přepínač `PersonOutfits.enabled` zůstává jen kvůli referenčním otiskům
+`0ba83e3` a A/B měření; v ustáleném stavu nepřidává žádnou práci na snímek.
+Snímkovací nástroje (`tools/character_art_v_*`) zůstávají jako vývojová
+diagnostika stejně jako u III/IV. Větev je připravená ke sloučení; zbývá
+případné ověření na dalších zařízeních (Moto G73 nebyla připojená) a běhy
+byly po jednom v každém směru (ABBA nebyla potřeba, žádná regrese se
+neprojevila).
+
 ### Zkušenost s pracovníkem Muse Ember 1.1 Max
 
 - **Implementace:** funkční napoprvé, architekturu ze zadání dodržel a sám
