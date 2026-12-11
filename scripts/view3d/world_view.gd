@@ -62,6 +62,7 @@ const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 ## Per-view rendering configuration (LOD, foliage, road/gravel/water styles).
 var options: RenderOptions = RenderOptions.gameplay()
 const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
+const PersonWalk := preload("res://scripts/view3d/person_walk.gd")
 const BoatModels := preload("res://scripts/view3d/boat_models.gd")
 const Boat := preload("res://scripts/boat.gd")
 const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
@@ -303,6 +304,11 @@ const WISH_WALK_TRANSPARENCY := 0.35
 var bounds := Rect2(Vector2.ZERO, Vector2(1280, 720))
 var _materials: Dictionary = {}
 var _vertex_material: StandardMaterial3D
+var _person_walk_material: ShaderMaterial
+var _person_walk_specular := -1.0
+## Walk-pilot state per person payload (phase/strength); inert while the
+## `person_walk_animation` option is off.
+var _person_walk = PersonWalk.new()
 ## Static meshes merge per square region of this many 3D units (~600 world units).
 const MERGE_REGION := 12.0
 var _switches: Dictionary = {}
@@ -500,6 +506,7 @@ func rebuild(state: State, cold := false) -> void:
 	_built_generation = state.generation
 	if world_changed:
 		model_lod.release_world_cache()
+		_person_walk.clear()
 		for model in payloads.values():
 			if is_instance_valid(model): model.queue_free()
 		payloads.clear()
@@ -2199,6 +2206,7 @@ func _sync_payloads() -> void:
 			if lod_on and lod_character and payloads.has(pose.id):
 				previous_level = int(payloads[pose.id].get_meta("lod_level", -1))
 			if payloads.has(pose.id) and _payload_styles.get(pose.id) != style:
+				_person_walk.forget(pose.id)
 				payloads[pose.id].queue_free()
 				payloads.erase(pose.id)
 				_payload_keys.erase(pose.id)
@@ -2259,6 +2267,12 @@ func _sync_payloads() -> void:
 			var boat_pivot: Node3D = boat_owner.get_meta("pivot")
 			boat_transform = boat_pivot.global_transform
 			boat_visible = boat_owner.visible
+		if pose.kind == "person" and options.person_walk_animation:
+			# Before the unchanged-key skip below: a walking figure changes its
+			# key every sync anyway, and a settling figure must reach strength
+			# zero here. Hidden first-person models track phase but get no writes.
+			var person_hidden: bool = _cab_subject != 0 and (pose.id == _cab_subject or _payload_owners.get(pose.id, 0) == _cab_subject)
+			_person_walk.update(pose, payloads.get(pose.id), Time.get_ticks_msec(), person_hidden)
 		var key: PayloadKey = _payload_keys.get(pose.id)
 		var heading_changed: bool = key == null or is_nan(key.heading) != is_nan(pose.heading) or (not is_nan(pose.heading) and key.heading != pose.heading)
 		if key != null and not heading_changed and key.transform == pose.transform and key.height == pose.height and key.hop == pose.hop and key.support_kind == pose.support_kind and key.owner_id == pose.owner_id and key.moving == pose.moving and key.owner_transform == owner_transform and key.owner_glass == owner_glass and key.boat_transform == boat_transform and key.boat_visible == boat_visible and key.seat == pose.seat:
@@ -2298,6 +2312,7 @@ func _sync_payloads() -> void:
 			_set_wish_bubble_transparency(payloads[pose.id], WISH_WALK_TRANSPARENCY if pose.moving else 0.0)
 	for id in payloads.keys():
 		if not live.has(id):
+			_person_walk.forget(id)
 			payloads[id].queue_free()
 			payloads.erase(id)
 			_payload_styles.erase(id)
@@ -2557,6 +2572,22 @@ func vertex_material() -> StandardMaterial3D:
 	var specular := BaseMaterial3D.SPECULAR_DISABLED if matte_lighting else BaseMaterial3D.SPECULAR_SCHLICK_GGX
 	if _vertex_material.specular_mode != specular: _vertex_material.specular_mode = specular
 	return _vertex_material
+
+
+## Shared walk-pilot material for person templates (LOD 0/1 only, and only
+## while `options.person_walk_animation` is on; see `person_walk.gd`). The
+## specular amount follows `matte_lighting` exactly like `vertex_material()`.
+func person_walk_material() -> ShaderMaterial:
+	if _person_walk_material == null:
+		var shader := Shader.new()
+		shader.code = PersonWalk.SHADER_CODE
+		_person_walk_material = ShaderMaterial.new()
+		_person_walk_material.shader = shader
+	var specular := 0.0 if matte_lighting else 0.15
+	if _person_walk_specular != specular:
+		_person_walk_specular = specular
+		_person_walk_material.set_shader_parameter("specular_amount", specular)
+	return _person_walk_material
 
 
 ## After a rebuild: merge every rigid static mesh into a few meshes per

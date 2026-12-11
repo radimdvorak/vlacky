@@ -27,6 +27,22 @@ const BELT := Color("5b3f2c")
 const TRIM := Color("f4e8cc")
 const GOLD := Color("dcae45")
 const CAP_RED := Color("c8322b")
+## Walk-cycle parts baked into UV2 by `ShapeSink` while the pilot switch is on
+## (x = part, y = weight 0..1): 1/2 legs, 3/4 arms (by z sign), 5/6 the skirt
+## or long-coat hem split by side so the cloth follows its own leg a little
+## and the swinging legs do not pierce it. The hip and shoulder pivots are the
+## same for every look (legs at z = +-0.054, arms at z = +-0.085 below) and are
+## mirrored as constants in the walk shader (`person_walk.gd`).
+const PART_NONE := 0
+const PART_LEG_ZPOS := 1
+const PART_LEG_ZNEG := 2
+const PART_ARM_ZPOS := 3
+const PART_ARM_ZNEG := 4
+const PART_SKIRT_ZPOS := 5
+const PART_SKIRT_ZNEG := 6
+const HIP_Y := 0.145
+const SHOULDER_Y := 0.30
+const SHOULDER_Z := 0.085
 
 
 ## A vertex-colour recipe relative to the clothes (main) colour:
@@ -81,11 +97,37 @@ class ShapeSink extends RefCounted:
 	var indices := PackedInt32Array()
 	## Eight floats per vertex: mul RGB/A and add RGB/A.
 	var recipe := PackedFloat32Array()
+	## Walk attribute per vertex (part, weight), baked only while the pilot
+	## switch is on; variants written without it stay byte-identical to the
+	## production meshes. Part codes mirror `PersonModel.PART_*` (1/2 legs,
+	## 3/4 arms, 5/6 skirt/coat hem by side).
+	var walk := PackedVector2Array()
+	var walk_enabled := false
 
-	func append(source_vertices: PackedVector3Array, source_normals: PackedVector3Array, colours: Array, source_indices: PackedInt32Array, xform: Transform3D) -> void:
+	## The UV2 of one vertex from its final model-space position and the part
+	## the builder tagged: legs fade towards the hip, arms away from the
+	## shoulder, and the skirt/coat hem blends by height and side.
+	func _walk_uv(part: int, p: Vector3) -> Vector2:
+		match part:
+			1, 2:
+				return Vector2(part, lerpf(1.0, 0.2, clampf((p.y - 0.07) / 0.08, 0.0, 1.0)))
+			3, 4:
+				var pivot := Vector3(0.0, 0.30, 0.085 if part == 3 else -0.085)
+				var d := p.distance_to(pivot)
+				return Vector2(part, clampf((d - 0.015) / 0.055, 0.12, 1.0))
+			5, 6:
+				var side := 5.0 if p.z >= 0.0 else 6.0
+				return Vector2(side, clampf((0.19 - p.y) / 0.085, 0.0, 1.0) * 0.45)
+		return Vector2.ZERO
+
+	func append(source_vertices: PackedVector3Array, source_normals: PackedVector3Array, colours: Array, source_indices: PackedInt32Array, xform: Transform3D, part := 0) -> void:
 		var base := vertices.size()
 		var normal_basis := xform.basis.inverse().transposed()
-		for point in source_vertices: vertices.append(xform * point)
+		for point in source_vertices:
+			var final_pos := xform * point
+			vertices.append(final_pos)
+			if walk_enabled:
+				walk.append(_walk_uv(part, final_pos))
 		for normal in source_normals: normals.append((normal_basis * normal).normalized())
 		for colour in colours:
 			if colour is Paint:
@@ -132,10 +174,12 @@ class ShapeSink extends RefCounted:
 		return indices.size() / 3
 
 	func bytes() -> int:
-		return vertices.size() * 12 + normals.size() * 12 + indices.size() * 4 + recipe.size() * 4
+		return vertices.size() * 12 + normals.size() * 12 + indices.size() * 4 + recipe.size() * 4 + walk.size() * 8
 
-	## One recoloured ArrayMesh; every variant owns its colour array.
-	func variant(colour: Color) -> ArrayMesh:
+	## One recoloured ArrayMesh; every variant owns its colour array. With
+	## `with_walk` the mesh also carries the baked UV2 walk attribute (the
+	## arrays are shared with the shape, never copied per variant).
+	func variant(colour: Color, with_walk := false) -> ArrayMesh:
 		var colours := PackedColorArray()
 		colours.resize(vertices.size())
 		for i in vertices.size():
@@ -151,6 +195,8 @@ class ShapeSink extends RefCounted:
 		arrays[Mesh.ARRAY_NORMAL] = normals
 		arrays[Mesh.ARRAY_COLOR] = colours
 		arrays[Mesh.ARRAY_INDEX] = indices
+		if with_walk and walk.size() == vertices.size() and not walk.is_empty():
+			arrays[Mesh.ARRAY_TEX_UV2] = walk
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		return mesh
@@ -178,6 +224,11 @@ var _skin := SKIN
 var _skin_shade := SKIN_SHADE
 var _hair := HAIR
 var _accent := Color.WHITE
+## Walk pilot: the part the next `_commit` stamps into the shape sink, and
+## whether this build bakes the attribute at all (off at LOD 2 and while the
+## `person_walk_animation` option is off, for a byte-identical legacy mesh).
+var _walk_part := PART_NONE
+var _walk_enabled := false
 
 
 func build(owner, model, color: Color, lod: int, dress: int, look := 0) -> void:
@@ -217,7 +268,9 @@ func build_shape(owner, lod: int, dress: int, look: int) -> ShapeSink:
 		_skin_shade = _skin.darkened(0.07)
 		_hair = Looks.hair(_profile.hair_color)
 		_accent = Looks.accent(_profile.accent)
+	_walk_enabled = _lod < 2 and _walk_option_on()
 	var sink := ShapeSink.new()
+	sink.walk_enabled = _walk_enabled
 	var main := Paint.main()
 	if look == 0:
 		if lod == 2: _far(sink, main, dress)
@@ -227,6 +280,16 @@ func build_shape(owner, lod: int, dress: int, look: int) -> ShapeSink:
 	else:
 		_near_look(sink, main, dress)
 	return sink
+
+
+## The pilot switch of the owning view, read at shape-build time only (the
+## per-frame path never looks). Views without options (test doubles) are off.
+func _walk_option_on() -> bool:
+	var renderer = _owner.view if _owner != null and "view" in _owner else null
+	if renderer == null:
+		return false
+	var opts = renderer.get("options")
+	return opts != null and opts.get("person_walk_animation") == true
 
 
 ## The outfit for this build, derived from the dress key alone: the legacy
@@ -275,10 +338,12 @@ func _near(model, color, dress: int) -> void:
 		return func(p: Vector3, base): return _shade(base, lerpf(dark, bright, clampf((p.y - low) / (high - low), 0.0, 1.0)))
 	for z in [-0.054, 0.054]:
 		var shoe := [[0.0, 0.0, 0.0, true], [0.0, 0.047, 0.029, true], [0.011, 0.06, 0.037], [0.03, 0.064, 0.04, true], [0.05, 0.055, 0.035], [0.064, 0.034, 0.024], [0.07, 0.0, 0.0, true]]
+		_walk_part = PART_LEG_ZPOS if z > 0.0 else PART_LEG_ZNEG
 		_lathe(model, _banded(_coarse(shoe), [[-1.0, BOOT.darkened(0.38)], [0.011, BOOT]] if near else [[-1.0, BOOT]]), 8 if near else 5, _at(Vector3(0.02, 0.0, z)),
 			by_height.call(0.0, 0.07, 0.9, 1.14))
 		_lathe(model, _banded([[0.05, 0.034, 0.034], [0.1, 0.036, 0.036], [0.14, 0.04, 0.04]], _leg_bands([[-1.0, trousers]], trousers)), limb, _at(Vector3(0.0, 0.0, z)),
 			by_height.call(0.05, 0.14, 0.84, 1.0))
+		_walk_part = PART_NONE
 	# The tunic narrows to the shoulders; band edges sit on rings, so the colours cost no
 	# extra triangles. A seasonal layer swaps this profile for its own (see _season_profile).
 	var tunic := [[0.122, 0.0, 0.0, true], [0.126, 0.05, 0.058], [0.138, 0.078, 0.09], [0.15, 0.088, 0.101, true], [0.153, 0.098, 0.112, true], [0.165, 0.099, 0.113],
@@ -288,7 +353,9 @@ func _near(model, color, dress: int) -> void:
 	if _layer_covers():
 		tunic = _season_profile(_layer())
 		bands = _season_bands(color)
+	_walk_part = PART_SKIRT_ZPOS if _layer() == "coat" else PART_NONE
 	_lathe(model, _banded(_coarse(tunic), bands), big, Transform3D.IDENTITY, _tunic_paint(color))
+	_walk_part = PART_NONE
 	_lathe(model, _plain(_coarse([[0.316, 0.058, 0.07], [0.323, 0.068, 0.08], [0.333, 0.065, 0.077], [0.341, 0.05, 0.06]]), _collar_colour(TRIM, near)), big)
 	if near and _layer() == "jacket": _seasonal_placket(model)
 	# A short neck in the chin's shadow between the collar and the head.
@@ -300,7 +367,9 @@ func _near(model, color, dress: int) -> void:
 		var sleeve := [[-0.16, 0.0, 0.0, true], [-0.152, 0.02, 0.02], [-0.138, 0.03, 0.03, true], [-0.122, 0.026, 0.026], [-0.11, 0.032, 0.033, true],
 			[-0.097, 0.033, 0.034], [-0.045, 0.032, 0.033], [-0.005, 0.034, 0.035, true], [0.02, 0.027, 0.028], [0.032, 0.0, 0.0, true]]
 		var cuff := [[-1.0, SKIN], [-0.122, TRIM], [-0.097, color]] if near else [[-1.0, SKIN], [-0.11, color]]
+		_walk_part = PART_ARM_ZPOS if z > 0.0 else PART_ARM_ZNEG
 		_lathe(model, _banded(_coarse(sleeve), _seasonal_sleeve_bands(cuff, color, near)), limb, arm, _arm_paint(color))
+		_walk_part = PART_NONE
 	# Head, ears and hair: a lighter crown and a darker chin.
 	var head_paint := func(p: Vector3, base: Color) -> Color:
 		return _shade(base, 0.965 + 0.06 * (p.y + 0.5) - 0.06 * smoothstep(-0.28, -0.48, p.y))
@@ -381,6 +450,7 @@ func _near_look(model, color, dress: int) -> void:
 	elif clothes == 3: leg_colour = _outfit.get("tights", _skin)
 	for z in [-0.054, 0.054]:
 		var shoe := [[0.0, 0.0, 0.0, true], [0.0, 0.047, 0.029, true], [0.011, 0.06, 0.037], [0.03, 0.064, 0.04, true], [0.05, 0.055, 0.035], [0.064, 0.034, 0.024], [0.07, 0.0, 0.0, true]]
+		_walk_part = PART_LEG_ZPOS if z > 0.0 else PART_LEG_ZNEG
 		_lathe(model, _banded(_coarse(shoe), [[-1.0, BOOT.darkened(0.38)], [0.011, BOOT]] if near else [[-1.0, BOOT]]), 8 if near else 5, _at(Vector3(0.02, 0.0, z)),
 			by_height.call(0.0, 0.07, 0.9, 1.14))
 		# Overalls have rolled-up hems in a lighter shade of the same fabric.
@@ -388,6 +458,7 @@ func _near_look(model, color, dress: int) -> void:
 		leg_bands = _leg_bands(leg_bands, leg_colour)
 		_lathe(model, _banded(_coarse([[0.05, 0.034, 0.034], [0.1, 0.036, 0.036], [0.14, 0.04, 0.04]]), leg_bands), limb, _at(Vector3(0.0, 0.0, z)),
 			by_height.call(0.05, 0.14, 0.86, 1.0))
+		_walk_part = PART_NONE
 	_torso_look(model, color, trousers, near, big)
 	_lathe(model, _plain([[0.334, 0.036, 0.039], [HEAD.y - HEAD_RADIUS.y + 0.012, 0.036, 0.039]], _shade(_skin, 0.9)), limb)
 	_sleeves_look(model, color, near, limb)
@@ -425,7 +496,9 @@ func _torso_look(model, color, trousers, near: bool, big: int) -> void:
 	var bands: Array
 	if _layer_covers():
 		# The seasonal sweater/jacket/coat replaces the clothes torso and its collar.
+		_walk_part = PART_SKIRT_ZPOS if _layer() == "coat" else PART_NONE
 		_lathe(model, _banded(_coarse(_season_profile(_layer())), _season_bands(color)), big, Transform3D.IDENTITY, _tunic_paint(color))
+		_walk_part = PART_NONE
 		var collar = TRIM if bool(_outfit.get("trim", false)) else color.darkened(0.16)
 		_lathe(model, _plain(_coarse([[0.316, 0.064, 0.076], [0.326, 0.072, 0.085], [0.338, 0.066, 0.078], [0.346, 0.052, 0.064]]), _collar_colour(collar, near)), big if near else 6)
 		if near and _layer() == "jacket": _seasonal_placket(model)
@@ -453,7 +526,9 @@ func _torso_look(model, color, trousers, near: bool, big: int) -> void:
 			bands = [[-1.0, trousers], [0.138, color.darkened(0.22)], [0.15, color], [0.199, BELT], [0.212, color]] if near else [[-1.0, trousers], [0.138, color], [0.199, BELT], [0.212, color]]
 		_:
 			bands = [[-1.0, trousers], [0.15, TRIM], [0.165, color], [0.199, BELT], [0.212, color]] if near else [[-1.0, trousers], [0.15, color], [0.199, BELT], [0.212, color]]
+	_walk_part = PART_SKIRT_ZPOS if clothes == 3 else PART_NONE
 	_lathe(model, _banded(_coarse(profile), bands), big, Transform3D.IDENTITY, _tunic_paint(color))
+	_walk_part = PART_NONE
 	match clothes:
 		1:
 			# A rolled crew neck in the rib colour.
@@ -505,7 +580,9 @@ func _sleeves_look(model, color, near: bool, limb: int) -> void:
 	for z in [-0.085, 0.085]:
 		var swing := 0.2 if z > 0.0 else 0.06
 		var arm := Transform3D(Basis.from_euler(Vector3(-signf(z) * 0.42, 0.0, swing)), Vector3(0.0, 0.3, z))
+		_walk_part = PART_ARM_ZPOS if z > 0.0 else PART_ARM_ZNEG
 		_lathe(model, _banded(_coarse(SLEEVE), cuff), limb, arm, _arm_paint(sleeve_colour))
+		_walk_part = PART_NONE
 
 
 ## LOD 0 details of the clothes: C jacket trims, overall pocket and buttons, waistcoat
@@ -1379,7 +1456,7 @@ func _box(parent, size: Vector3, at: Vector3, color: Color) -> void:
 func _commit(parent, vertices: PackedVector3Array, normals: PackedVector3Array, colors: Array, indices: PackedInt32Array, xform: Transform3D) -> void:
 	if indices.is_empty(): return
 	if parent is ShapeSink:
-		parent.append(vertices, normals, colors, indices, xform)
+		parent.append(vertices, normals, colors, indices, xform, _walk_part)
 		return
 	var packed := PackedColorArray()
 	packed.resize(colors.size())

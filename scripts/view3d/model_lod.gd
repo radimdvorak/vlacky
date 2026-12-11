@@ -68,6 +68,10 @@ var world_cache_releases := 0
 var shapes_built := 0
 ## The C/D display mode the cached person templates were built for.
 var _built_variant_serial := 0
+## The walk-pilot switch the cached shapes were built for: the UV2 attribute
+## is baked into a shape only while the switch is on, so toggling it drops
+## the shapes (rebuilt lazily) together with the colour variants.
+var _built_walk := false
 var variants_built := 0
 var shape_ms := 0.0
 var variant_ms := 0.0
@@ -263,8 +267,10 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 					shapes_built += 1
 				_mark_shape(person_look, lod, person_dress)
 				var variant_started := Time.get_ticks_usec()
-				var built: ArrayMesh = shape.variant(color)
-				var entry := {"mesh": built, "material": view.vertex_material()}
+				# LOD 2 stays static: no walk attribute, plain shared material.
+				var walk_on := _walk_on() and lod < 2
+				var built: ArrayMesh = shape.variant(color, walk_on)
+				var entry := {"mesh": built, "material": _person_material(walk_on)}
 				templates[key] = entry
 				variant_ms += (Time.get_ticks_usec() - variant_started) / 1000.0
 				variants_built += 1
@@ -312,9 +318,27 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 		templates[key] = {"mesh": result, "material": atlas_material}
 	return templates[key]
 
+## The person's material: the shared walk shader while the pilot switch is on
+## (LOD 0/1 templates only), the plain vertex material otherwise.
+func _person_material(walk_on: bool) -> Material:
+	if walk_on and view != null and view.has_method("person_walk_material"):
+		return view.person_walk_material()
+	return view.vertex_material()
+
+
+func _walk_on() -> bool:
+	var opts = _options()
+	return opts != null and opts.get("person_walk_animation") == true
+
+
 ## A C/D display mode change drops the person templates built for the previous one.
 func _sync_variant() -> void:
 	if PersonLookAssign.variant_serial != _built_variant_serial: _drop_person_templates()
+	var walk_now := _walk_on()
+	if walk_now != _built_walk:
+		_built_walk = walk_now
+		shapes.clear()
+		_drop_person_templates()
 
 
 ## The 8-bit quantised colour used in a person key: the same value as

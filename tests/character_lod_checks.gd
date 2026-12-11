@@ -12,6 +12,9 @@ const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const Outfits := preload("res://scripts/person_outfits.gd")
 const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
 const WalkwayCrossings := preload("res://scripts/walkway_crossings.gd")
+const RenderOptions := preload("res://scripts/view3d/render_options.gd")
+const PersonWalk := preload("res://scripts/view3d/person_walk.gd")
+const WorldState := preload("res://scripts/world_state.gd")
 
 
 ## A tiny canvas double for the 2D portrait: counts calls and keeps a colour/method
@@ -107,6 +110,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	check.call(JSON.stringify(Main.WorldStore.capture(world)) == saved, "Camera LOD never changes the saved passengers or railway")
 	_person_checks(view, check)
 	_look_checks(view, check)
+	_walk_checks(view, check)
 	_2d_checks(check)
 	# The runtime look reaches the payload model through _head and its character_look meta.
 	people[0].look = -5
@@ -2249,6 +2253,202 @@ static func _chest_exact(vertices: PackedVector3Array, colours: PackedColorArray
 		var point: Vector3 = vertices[i]
 		if point.x > 0.04 and absf(point.z) < 0.03 and point.y >= low and point.y <= high and (colours[i] as Color).is_equal_approx(shirt): count += 1
 	return count
+
+
+## Character Art VI-A pilot (default off): with the switch off the person
+## templates are exactly the production ones (plain material, no UV2); on, the
+## LOD 0/1 templates carry the UV2 walk attribute and the shared walk material
+## while LOD 2 stays static. The helper derives phase from ground distance
+## (never time), ramps strength with speed, ignores passengers, supported and
+## teleported figures, and forgets its state on removal/clear.
+static func _walk_checks(view, check: Callable) -> void:
+	var shirt := Color("cf825b")
+	check.call(not RenderOptions.gameplay().person_walk_animation
+		and not RenderOptions.diagnostic(RenderOptions.PROFILE_LEGACY_TABLET).person_walk_animation
+		and not RenderOptions.diagnostic(RenderOptions.PROFILE_ORIGINAL).person_walk_animation,
+		"The walk pilot switch defaults to off in every render profile")
+	check.call(not view.options.person_walk_animation, "The game view keeps the walk pilot off by default")
+	# Off state: the production template, untouched.
+	var off_entry: Dictionary = view.model_lod.mesh("person", shirt, 0, 0)
+	var off_arrays: Array = off_entry.mesh.surface_get_arrays(0)
+	check.call(off_entry.material == view.vertex_material() and off_arrays[Mesh.ARRAY_TEX_UV2] == null,
+		"With the walk switch off the person template is the plain vertex material without UV2")
+	# On state: a dedicated ModelLOD over the same view, flag restored after.
+	var walk_lod := ModelLOD.new()
+	walk_lod.configure(view)
+	view.options.person_walk_animation = true
+	var on_entry: Dictionary = walk_lod.mesh("person", shirt, 0, 0)
+	var on_arrays: Array = on_entry.mesh.surface_get_arrays(0)
+	var on_uv2: PackedVector2Array = on_arrays[Mesh.ARRAY_TEX_UV2]
+	check.call(on_entry.material == view.person_walk_material() and on_uv2.size() == off_arrays[Mesh.ARRAY_VERTEX].size(),
+		"With the walk switch on the LOD 0 template has the shared walk material and one UV2 per vertex")
+	check.call(off_arrays[Mesh.ARRAY_VERTEX].size() == on_arrays[Mesh.ARRAY_VERTEX].size()
+		and off_arrays[Mesh.ARRAY_INDEX].size() == on_arrays[Mesh.ARRAY_INDEX].size(),
+		"The walk attribute changes neither vertex nor triangle counts")
+	var parts := {}
+	var foot_weight_ok := false
+	var head_clean := true
+	for i in on_uv2.size():
+		var uv := on_uv2[i]
+		parts[int(round(uv.x))] = true
+		var p: Vector3 = on_arrays[Mesh.ARRAY_VERTEX][i]
+		if p.y < 0.06 and (int(round(uv.x)) == 1 or int(round(uv.x)) == 2) and uv.y > 0.95:
+			foot_weight_ok = true
+		if p.y > 0.40 and int(round(uv.x)) != 0:
+			head_clean = false
+	check.call(parts.has(1) and parts.has(2) and parts.has(3) and parts.has(4) and not parts.has(5),
+		"Look 0 bakes both legs and both arms into UV2 and no skirt part on the tunic")
+	check.call(foot_weight_ok and head_clean, "Feet carry full leg weight and the head carries no walk part")
+	# LOD 1 also animates; LOD 2 stays static without the attribute.
+	var lod1_entry: Dictionary = walk_lod.mesh("person", shirt, 1, 0)
+	check.call(lod1_entry.material == view.person_walk_material()
+		and lod1_entry.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] != null,
+		"LOD 1 carries the walk attribute and material")
+	var lod2_entry: Dictionary = walk_lod.mesh("person", shirt, 2, 0)
+	check.call(lod2_entry.material == view.vertex_material()
+		and lod2_entry.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] == null,
+		"LOD 2 has no walk attribute and keeps the plain vertex material")
+	# The dress look gives the skirt hem its own smaller side-split weights.
+	var dress_entry: Dictionary = walk_lod.mesh("person", shirt, 0, 2)
+	var dress_arrays: Array = dress_entry.mesh.surface_get_arrays(0)
+	var dress_uv2: PackedVector2Array = dress_arrays[Mesh.ARRAY_TEX_UV2]
+	var skirt_ok := false
+	for i in dress_uv2.size():
+		var uv := dress_uv2[i]
+		var p: Vector3 = dress_arrays[Mesh.ARRAY_VERTEX][i]
+		if (int(round(uv.x)) == 5 or int(round(uv.x)) == 6) and p.y < 0.16 and uv.y > 0.1 and uv.y <= 0.45:
+			skirt_ok = true
+	check.call(skirt_ok, "The dress look bakes a smaller side-split skirt weight at the hem")
+	# Shape cache: the walk arrays are the only growth, and toggling the
+	# switch off rebuilds plain templates under the same keys.
+	var off_shape = _shape_of(view.model_lod, 0, 0)
+	var on_shape = _shape_of(walk_lod, 0, 0)
+	check.call(off_shape != null and on_shape != null and off_shape.walk.is_empty()
+		and on_shape.walk.size() == on_shape.vertices.size()
+		and on_shape.bytes() == off_shape.bytes() + on_shape.walk.size() * 8,
+		"The cached shape grows only by the UV2 walk array (8 bytes per vertex)")
+	view.options.person_walk_animation = false
+	var toggled_entry: Dictionary = walk_lod.mesh("person", shirt, 0, 0)
+	check.call(toggled_entry.material == view.vertex_material()
+		and toggled_entry.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] == null,
+		"Switching the walk pilot off rebuilds the plain template")
+	_walk_helper_checks(check)
+
+
+static func _shape_of(lod_cache, look: int, lod: int):
+	for key in lod_cache.shapes.keys():
+		if key[0] == look and key[1] == lod:
+			return lod_cache.shapes[key]
+	return null
+
+
+static func _walk_pose(id: int, origin: Vector2, moving: bool, owner_id := 0, support := "") -> WorldState.PayloadPose:
+	var pose := WorldState.PayloadPose.new()
+	pose.id = id
+	pose.kind = "person"
+	pose.transform = Transform2D(0.0, origin)
+	pose.moving = moving
+	pose.owner_id = owner_id
+	pose.support_kind = support
+	return pose
+
+
+static func _walk_model(lod: int) -> Node3D:
+	var model := Node3D.new()
+	var part := MeshInstance3D.new()
+	model.add_child(part)
+	model.set_meta("lod_level", lod)
+	return model
+
+
+static func _walk_helper_checks(check: Callable) -> void:
+	var helper = PersonWalk.new()
+	var model := _walk_model(0)
+	var model2 := _walk_model(0)
+	# Phase follows ground distance, not wall time: the same 0.2 m in 100 ms
+	# and in 1000 ms advances the phase by the same step.
+	helper.update(_walk_pose(1, Vector2.ZERO, true), model, 0)
+	helper.update(_walk_pose(1, Vector2(10, 0), true), model, 100)
+	var phase_fast: float = helper.phase_of(1)
+	helper.update(_walk_pose(2, Vector2.ZERO, true), model2, 0)
+	helper.update(_walk_pose(2, Vector2(10, 0), true), model2, 1000)
+	check.call(absf(phase_fast - PI * 0.2 / PersonWalk.STEP_LENGTH) < 0.001
+		and absf(helper.phase_of(2) - phase_fast) < 0.001,
+		"The walk phase advances with travelled distance, not with time")
+	# A standing figure never gains strength and stops writing parameters.
+	var writes0: int = helper.param_writes
+	helper.update(_walk_pose(3, Vector2.ZERO, false), model, 0)
+	helper.update(_walk_pose(3, Vector2.ZERO, false), model, 5000)
+	var writes1: int = helper.param_writes
+	helper.update(_walk_pose(3, Vector2.ZERO, false), model, 9000)
+	check.call(helper.strength_of(3) == 0.0 and helper.phase_of(3) == 0.0
+		and helper.param_writes == writes1 and writes1 - writes0 <= 2,
+		"A standing figure has strength zero and writes no instance parameters once settled")
+	# Passengers and supported figures do not walk.
+	helper.update(_walk_pose(4, Vector2.ZERO, true, 99), model, 0)
+	helper.update(_walk_pose(4, Vector2(10, 0), true, 99), model, 100)
+	helper.update(_walk_pose(5, Vector2.ZERO, true, 0, "deck"), model, 0)
+	helper.update(_walk_pose(5, Vector2(10, 0), true, 0, "deck"), model, 100)
+	check.call(helper.phase_of(4) == 0.0 and helper.strength_of(4) == 0.0
+		and helper.phase_of(5) == 0.0 and helper.strength_of(5) == 0.0,
+		"A passenger in a vehicle and a figure on a support do not walk")
+	# A teleport-sized jump re-anchors without advancing the phase.
+	helper.update(_walk_pose(6, Vector2.ZERO, true), model, 0)
+	helper.update(_walk_pose(6, Vector2(10, 0), true), model, 100)
+	var phase_before_jump: float = helper.phase_of(6)
+	helper.update(_walk_pose(6, Vector2(5010, 0), true), model, 200)
+	check.call(absf(helper.phase_of(6) - phase_before_jump) < 0.0001,
+		"A teleported figure does not jump the gait phase")
+	# Stopping settles the strength back to neutral with the phase frozen.
+	var msec := 0
+	var walker := model
+	for i in 12:
+		helper.update(_walk_pose(7, Vector2(i * 8, 0), true), walker, msec)
+		msec += 50
+	var busy_strength: float = helper.strength_of(7)
+	var phase_at_stop: float = helper.phase_of(7)
+	for i in 12:
+		helper.update(_walk_pose(7, Vector2(88, 0), false), walker, msec)
+		msec += 50
+	check.call(busy_strength > 0.6 and helper.strength_of(7) < 0.01
+		and absf(helper.phase_of(7) - phase_at_stop) < 0.0001,
+		"After stopping the limbs settle to neutral and the phase stays")
+	# LOD 2 tracks the phase but writes nothing; LOD 0 writes again.
+	var far_model := _walk_model(2)
+	helper.update(_walk_pose(8, Vector2.ZERO, true), far_model, 0)
+	helper.update(_walk_pose(8, Vector2(10, 0), true), far_model, 100)
+	var far_writes: int = helper.param_writes
+	helper.update(_walk_pose(8, Vector2(20, 0), true), far_model, 200)
+	check.call(helper.phase_of(8) > 1.0 and helper.param_writes == far_writes,
+		"At LOD 2 the phase tracks distance but no parameters are written")
+	far_model.set_meta("lod_level", 0)
+	helper.update(_walk_pose(8, Vector2(28, 0), true), far_model, 300)
+	check.call(helper.param_writes > far_writes, "Back at LOD 0 the walk parameters are written again")
+	# The phase continues across an LOD switch (same state, no reset).
+	var phase_before_lod: float = helper.phase_of(8)
+	far_model.set_meta("lod_level", 1)
+	helper.update(_walk_pose(8, Vector2(36, 0), true), far_model, 400)
+	check.call(helper.phase_of(8) > phase_before_lod
+		and absf(helper.phase_of(8) - fmod(phase_before_lod + PI * 0.16 / PersonWalk.STEP_LENGTH, TAU)) < 0.001,
+		"The gait phase is shared across LOD levels")
+	# Hidden (first-person) figures track phase without writes.
+	var hidden_writes: int = helper.param_writes
+	helper.update(_walk_pose(9, Vector2.ZERO, true), model, 0, true)
+	helper.update(_walk_pose(9, Vector2(10, 0), true), model, 100, true)
+	check.call(helper.phase_of(9) > 0.0 and helper.param_writes == hidden_writes,
+		"A hidden first-person figure tracks phase without parameter writes")
+	# Removal and reset cleanup.
+	check.call(helper.has_state(1) and helper.has_state(9), "Walk state exists for tracked figures")
+	helper.forget(1)
+	helper.clear()
+	check.call(not helper.has_state(1) and helper.state_count() == 0,
+		"Forgetting and clearing removes all walk state")
+	check.call(PersonWalk.lod_factor(0) == 1.0 and PersonWalk.lod_factor(1) == 0.65
+		and PersonWalk.lod_factor(2) == 0.0,
+		"The LOD walk factors are full, reduced and static")
+	model.free()
+	model2.free()
+	far_model.free()
 
 
 ## The 2D portrait must survive every catalogue look, draw something for each, keep look 0

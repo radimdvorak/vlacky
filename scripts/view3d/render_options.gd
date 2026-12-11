@@ -45,6 +45,11 @@ const DEFAULT_GRAVEL_STYLE := 1
 const DEFAULT_ROAD_STYLE := 1
 var profile: String = PROFILE_GAMEPLAY
 var model_lod_enabled: bool = true
+## Character Art VI-A pilot (default off in every profile): people-templates
+## gain the UV2 walk attribute and the shared walk shader material, and the
+## view advances the limb swing from ground travel. Off means exactly the
+## legacy path: same material, no UV2, no extra work.
+var person_walk_animation: bool = false
 var painted_ground_auto: bool = true
 var compact_shadows_on_android: bool = true
 var force_compact_shadows: bool = false
@@ -139,6 +144,7 @@ func copy() -> RefCounted:
 	var cloned := new()
 	cloned.profile = profile
 	cloned.model_lod_enabled = model_lod_enabled
+	cloned.person_walk_animation = person_walk_animation
 	cloned.painted_ground_auto = painted_ground_auto
 	cloned.compact_shadows_on_android = compact_shadows_on_android
 	cloned.force_compact_shadows = force_compact_shadows
