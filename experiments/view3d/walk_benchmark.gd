@@ -234,7 +234,7 @@ func _variant_code(kind: String) -> String:
 	var alpha_line := "" if kind == "d_noalpha" else "ALPHA = 1.0;\n\tALPHA_SCISSOR_THRESHOLD = 0.0;\n\t"
 	var specular_mode := "" if not matte else ", specular_disabled"
 	var code: String = PersonWalk.SHADER_CODE
-	code = code.replace("%SPECULAR%", "0.0" if matte else "0.15").replace("%SPECULAR_MODE%", specular_mode).replace("%ALPHA_LINE%", alpha_line).replace("%LEG_AMP%", str(PersonWalk.LEG_AMPLITUDE)).replace("%HIP_H%", str(PersonWalk.HIP_HEIGHT)).replace("%TOE_X%", str(PersonWalk.FOOT_TOE_LEVER))
+	code = code.replace("%SPECULAR%", "0.0" if matte else "0.15").replace("%SPECULAR_MODE%", specular_mode).replace("%ALPHA_LINE%", alpha_line).replace("%LEG_AMP%", str(PersonWalk.LEG_AMPLITUDE)).replace("%HIP_H%", str(PersonWalk.HIP_HEIGHT)).replace("%TOE_X%", str(PersonWalk.FOOT_TOE_LEVER)).replace("%DEFORM%", PersonWalk.DEFORM_MIX if kind.begins_with("mixrot") or kind.begins_with("prodtext") else PersonWalk.DEFORM_BRANCH)
 	match kind:
 		"b_noinstance":
 			code = code.replace("instance uniform float walk_swing = 0.0;", "const float WALK_SWING_CONST = 0.7;")
@@ -244,6 +244,65 @@ func _variant_code(kind: String) -> String:
 			code = code.replace("void vertex() {", "void vertex() {\n\tVERTEX.x += walk_swing * 0.0;")
 		"f_depthopaque":
 			code = code.replace("cull_disabled", "cull_disabled, depth_draw_opaque")
+		"minimal":
+			var vstart := code.find("void vertex() {")
+			code = code.substr(0, vstart) + "void vertex() {\n\tVERTEX.x += walk_swing * 0.0;\n}"
+		"uv2only":
+			var vstart2 := code.find("void vertex() {")
+			code = code.substr(0, vstart2) + "void vertex() {\n\tVERTEX.x += (UV2.x + UV2.y) * walk_swing * 0.0;\n}"
+		"deform_nonormal":
+			code = code.replace("\t\tNORMAL = rotate_z(NORMAL, a);\n", "")
+		"prodtext":
+			pass
+		"prodtext_nocomment":
+			var kept: Array = []
+			var in_vertex := false
+			for ln in code.split("\n"):
+				if ln.contains("void vertex() {"):
+					in_vertex = true
+				if in_vertex and ln.strip_edges().begins_with("//"):
+					continue
+				kept.append(ln)
+				if in_vertex and ln.strip_edges() == "}":
+					in_vertex = false
+			code = "\n".join(kept)
+		"mixrot_fragplain", "mixrot_fragalpha", "mixrot_fragempty":
+			var vstart9 := code.find("void vertex() {")
+			var vertex_text := "void vertex() {\n\tfloat leg_angle = LEG_AMPLITUDE * walk_swing;\n\tfloat part = UV2.x;\n\tfloat w = clamp(UV2.y, 0.0, 1.0);\n\tfloat leg = leg_angle * w;\n\tfloat arm = ARM_AMPLITUDE * walk_swing * w;\n\tvec3 r1 = HIP_ZPOS + rotate_z(VERTEX - HIP_ZPOS, leg);\n\tvec3 r2 = HIP_ZNEG + rotate_z(VERTEX - HIP_ZNEG, -leg);\n\tvec3 r3 = SHOULDER_ZPOS + rotate_z(VERTEX - SHOULDER_ZPOS, -arm);\n\tvec3 r4 = SHOULDER_ZNEG + rotate_z(VERTEX - SHOULDER_ZNEG, arm);\n\tvec3 n1 = rotate_z(NORMAL, leg);\n\tvec3 n2 = rotate_z(NORMAL, -leg);\n\tvec3 n3 = rotate_z(NORMAL, -arm);\n\tvec3 n4 = rotate_z(NORMAL, arm);\n\tfloat is1 = step(0.5, part) * (1.0 - step(1.5, part)) + step(4.5, part) * (1.0 - step(5.5, part));\n\tfloat is2 = step(1.5, part) * (1.0 - step(2.5, part)) + step(5.5, part);\n\tfloat is3 = step(2.5, part) * (1.0 - step(3.5, part));\n\tfloat is4 = step(3.5, part) * (1.0 - step(4.5, part));\n\tVERTEX = mix(VERTEX, r1 * is1 + r2 * is2 + r3 * is3 + r4 * is4, w);\n\tNORMAL = normalize(mix(NORMAL, n1 * is1 + n2 * is2 + n3 * is3 + n4 * is4, w));\n\tVERTEX.y -= (1.0 - cos(leg_angle)) * HIP_HEIGHT - FOOT_TOE_LEVER * abs(sin(leg_angle));\n}"
+			var frag_text := ""
+			if kind == "mixrot_fragplain":
+				frag_text = "\n\nvoid fragment() {\n\tALBEDO = COLOR.rgb;\n\tROUGHNESS = 0.95;\n\tSPECULAR = %s;\n\tMETALLIC = 0.0;\n}" % ("0.0" if matte else "0.15")
+			elif kind == "mixrot_fragalpha":
+				frag_text = "\n\nvoid fragment() {\n\tALPHA = 1.0;\n\tALPHA_SCISSOR_THRESHOLD = 0.0;\n\tALBEDO = COLOR.rgb;\n\tROUGHNESS = 0.95;\n\tSPECULAR = %s;\n\tMETALLIC = 0.0;\n}" % ("0.0" if matte else "0.15")
+			else:
+				frag_text = "\n\nvoid fragment() {\n}"
+			code = code.substr(0, vstart9) + vertex_text + frag_text
+		"rotateonly":
+			var vstart3 := code.find("void vertex() {")
+			code = code.substr(0, vstart3) + "void vertex() {\n\tVERTEX = HIP_ZPOS + rotate_z(VERTEX - HIP_ZPOS, walk_swing * 0.3);\n}"
+		"droponly":
+			var vstart4 := code.find("void vertex() {")
+			code = code.substr(0, vstart4) + "void vertex() {\n\tfloat leg_angle = LEG_AMPLITUDE * walk_swing;\n\tVERTEX.y -= (1.0 - cos(leg_angle)) * HIP_HEIGHT - FOOT_TOE_LEVER * abs(sin(leg_angle));\n}"
+		"condonly":
+			var vstart5 := code.find("void vertex() {")
+			code = code.substr(0, vstart5) + "void vertex() {\n\tfloat part = UV2.x;\n\tfloat w = clamp(UV2.y, 0.0, 1.0);\n\tif (w >= 0.0015 && part >= 0.5 && walk_swing != 0.0) {\n\t\tVERTEX.x += walk_swing * 0.0;\n\t}\n}"
+		"rotate_varpivot":
+			var vstart6 := code.find("void vertex() {")
+			code = code.substr(0, vstart6) + "void vertex() {\n\tfloat part = UV2.x;\n\tvec3 pivot = HIP_ZPOS * step(0.5, part) * (1.0 - step(1.5, part)) + HIP_ZNEG * step(1.5, part);\n\tVERTEX = pivot + rotate_z(VERTEX - pivot, walk_swing * 0.3);\n}"
+		"full_nodrop":
+			code = code.replace("\n\tVERTEX.y -= (1.0 - cos(leg_angle)) * HIP_HEIGHT - FOOT_TOE_LEVER * abs(sin(leg_angle));", "")
+		"full_noexpand":
+			code = code.replace("\t\tVERTEX = pivot + rotate_z(VERTEX - pivot, a);\n\t\tNORMAL = rotate_z(NORMAL, a);", "\t\tfloat ca = cos(a);\n\t\tfloat sa = sin(a);\n\t\tvec3 rel = VERTEX - pivot;\n\t\tVERTEX = pivot + vec3(rel.x * ca - rel.y * sa, rel.x * sa + rel.y * ca, rel.z);\n\t\tNORMAL = vec3(NORMAL.x * ca - NORMAL.y * sa, NORMAL.x * sa + NORMAL.y * ca, NORMAL.z);")
+		"mixrot":
+			var vstart7 := code.find("void vertex() {")
+			code = code.substr(0, vstart7) + "void vertex() {\n\tfloat leg_angle = LEG_AMPLITUDE * walk_swing;\n\tfloat part = UV2.x;\n\tfloat w = clamp(UV2.y, 0.0, 1.0);\n\tfloat leg = leg_angle * w;\n\tfloat arm = ARM_AMPLITUDE * walk_swing * w;\n\tvec3 r1 = HIP_ZPOS + rotate_z(VERTEX - HIP_ZPOS, leg);\n\tvec3 r2 = HIP_ZNEG + rotate_z(VERTEX - HIP_ZNEG, -leg);\n\tvec3 r3 = SHOULDER_ZPOS + rotate_z(VERTEX - SHOULDER_ZPOS, -arm);\n\tvec3 r4 = SHOULDER_ZNEG + rotate_z(VERTEX - SHOULDER_ZNEG, arm);\n\tvec3 n1 = rotate_z(NORMAL, leg);\n\tvec3 n2 = rotate_z(NORMAL, -leg);\n\tvec3 n3 = rotate_z(NORMAL, -arm);\n\tvec3 n4 = rotate_z(NORMAL, arm);\n\tfloat is1 = step(0.5, part) * (1.0 - step(1.5, part)) + step(4.5, part) * (1.0 - step(5.5, part));\n\tfloat is2 = step(1.5, part) * (1.0 - step(2.5, part)) + step(5.5, part);\n\tfloat is3 = step(2.5, part) * (1.0 - step(3.5, part));\n\tfloat is4 = step(3.5, part) * (1.0 - step(4.5, part));\n\tVERTEX = mix(VERTEX, r1 * is1 + r2 * is2 + r3 * is3 + r4 * is4, w);\n\tNORMAL = normalize(mix(NORMAL, n1 * is1 + n2 * is2 + n3 * is3 + n4 * is4, w));\n\tVERTEX.y -= (1.0 - cos(leg_angle)) * HIP_HEIGHT - FOOT_TOE_LEVER * abs(sin(leg_angle));\n}"
+		"angleonly":
+			var vstart8 := code.find("void vertex() {")
+			code = code.substr(0, vstart8) + "void vertex() {\n\tfloat part = UV2.x;\n\tfloat w = clamp(UV2.y, 0.0, 1.0);\n\tfloat angle = 0.0;\n\tif (part < 1.5) {\n\t\tangle = LEG_AMPLITUDE * walk_swing;\n\t} else if (part < 2.5) {\n\t\tangle = -LEG_AMPLITUDE * walk_swing;\n\t} else if (part < 3.5) {\n\t\tangle = -ARM_AMPLITUDE * walk_swing;\n\t} else if (part < 4.5) {\n\t\tangle = ARM_AMPLITUDE * walk_swing;\n\t} else if (part < 5.5) {\n\t\tangle = LEG_AMPLITUDE * walk_swing;\n\t} else {\n\t\tangle = -LEG_AMPLITUDE * walk_swing;\n\t}\n\tVERTEX = HIP_ZPOS + rotate_z(VERTEX - HIP_ZPOS, angle * w);\n}"
+		"arith":
+			var old_block := "\t\tfloat angle = 0.0;\n\t\tvec3 pivot = vec3(0.0);\n\t\tif (part < 1.5) {\n\t\t\tangle = LEG_AMPLITUDE * walk_swing;\n\t\t\tpivot = HIP_ZPOS;\n\t\t} else if (part < 2.5) {\n\t\t\tangle = -LEG_AMPLITUDE * walk_swing;\n\t\t\tpivot = HIP_ZNEG;\n\t\t} else if (part < 3.5) {\n\t\t\tangle = -ARM_AMPLITUDE * walk_swing;\n\t\t\tpivot = SHOULDER_ZPOS;\n\t\t} else if (part < 4.5) {\n\t\t\tangle = ARM_AMPLITUDE * walk_swing;\n\t\t\tpivot = SHOULDER_ZNEG;\n\t\t} else if (part < 5.5) {\n\t\t\tangle = LEG_AMPLITUDE * walk_swing;\n\t\t\tpivot = HIP_ZPOS;\n\t\t} else {\n\t\t\tangle = -LEG_AMPLITUDE * walk_swing;\n\t\t\tpivot = HIP_ZNEG;\n\t\t}"
+			var new_block := "\t\tfloat angle = LEG_AMPLITUDE * walk_swing * (step(0.5, part) * (1.0 - step(1.5, part)) - step(1.5, part) * (1.0 - step(2.5, part)) + step(4.5, part) * (1.0 - step(5.5, part)) - step(5.5, part)) - ARM_AMPLITUDE * walk_swing * (step(2.5, part) * (1.0 - step(3.5, part)) - step(3.5, part) * (1.0 - step(4.5, part)));\n\t\tvec3 pivot = HIP_ZPOS * (step(0.5, part) * (1.0 - step(1.5, part)) + step(4.5, part) * (1.0 - step(5.5, part))) + HIP_ZNEG * (step(1.5, part) * (1.0 - step(2.5, part)) + step(5.5, part)) + SHOULDER_ZPOS * step(2.5, part) * (1.0 - step(3.5, part)) + SHOULDER_ZNEG * step(3.5, part) * (1.0 - step(4.5, part));"
+			code = code.replace(old_block, new_block)
 	return code
 
 
@@ -255,18 +314,25 @@ func _shader_isolation() -> void:
 	if OS.get_name() != "Android":
 		return
 	var person_mesh: Mesh = _view.model_lod.mesh("person", Color("cf825b"), 0, 0).mesh
-	var variants := [["c_nodeform", true], ["b_noinstance", true], ["d_noalpha", true], ["f_depthopaque", true], ["e_noshadow", false], ["e_shadow", true]]
+	var variants := [["mixrot_fragplain", true], ["mixrot_fragalpha", true], ["mixrot_fragempty", true]]
 	for entry in variants:
 		var kind: String = entry[0]
 		var cast: bool = entry[1]
 		print("WALKSHADER_ISOLATION BEGIN ", kind, " cast_shadow=", cast)
-		var shader := Shader.new()
-		shader.code = _variant_code("full" if kind.begins_with("e_") else kind)
-		var mat := ShaderMaterial.new()
-		mat.shader = shader
+		var mat: Material
+		if kind.begins_with("prod_"):
+			mat = _view.person_walk_material()
+		else:
+			var shader := Shader.new()
+			shader.code = _variant_code("full" if kind.begins_with("e_") else kind)
+			var smat := ShaderMaterial.new()
+			smat.shader = shader
+			mat = smat
 		var inst := MeshInstance3D.new()
 		inst.mesh = person_mesh
 		inst.material_override = mat
+		if kind.ends_with("_param"):
+			inst.set_instance_shader_parameter("walk_swing", 0.7)
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		inst.position = _center + Vector3(0.0, -0.05, 0.0)
 		inst.scale = Vector3.ONE * 2.0

@@ -2730,7 +2730,7 @@ func _make_person_walk_material(specular: float) -> ShaderMaterial:
 	# render mode, not just SPECULAR = 0: the two take different shading
 	# paths in Compatibility (masked A/B diff in the pilot notes).
 	var specular_mode := "" if specular > 0.0 else ", specular_disabled"
-	shader.code = PersonWalk.SHADER_CODE.replace("%SPECULAR%", "0.15" if specular > 0.0 else "0.0").replace("%SPECULAR_MODE%", specular_mode).replace("%ALPHA_LINE%", alpha_line).replace("%LEG_AMP%", str(PersonWalk.LEG_AMPLITUDE)).replace("%HIP_H%", str(PersonWalk.HIP_HEIGHT)).replace("%TOE_X%", str(PersonWalk.FOOT_TOE_LEVER))
+	shader.code = PersonWalk.SHADER_CODE.replace("%SPECULAR%", "0.15" if specular > 0.0 else "0.0").replace("%SPECULAR_MODE%", specular_mode).replace("%ALPHA_LINE%", alpha_line).replace("%LEG_AMP%", str(PersonWalk.LEG_AMPLITUDE)).replace("%HIP_H%", str(PersonWalk.HIP_HEIGHT)).replace("%TOE_X%", str(PersonWalk.FOOT_TOE_LEVER)).replace("%DEFORM%", PersonWalk.DEFORM_MIX if _walk_powervr_variant() else PersonWalk.DEFORM_BRANCH)
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
 	return mat

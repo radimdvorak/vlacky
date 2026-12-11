@@ -58,11 +58,18 @@ const FOOT_TOE_LEVER := 0.067
 ## compensates in 3D while limbs animate (the 2D drawing keeps its bob).
 const WALK_HOP_HEIGHT := 0.04
 ## Whether a walk-shader variant is verified to compile and render on the
-## PowerVR BXM shader compiler. The full shader deterministically crashes
-## `GLSLCompileToUniflex` on Moto G73 (VLACKY-5: native SIGSEGV in the GL
-## thread at the first walk-material draw, 2026-12-11). Until the device
-## isolation probe verifies a variant, the animation stays off entirely
-## on shadow-workaround devices (see `WorldView._walk_animation_effective`).
+## PowerVR BXM shader compiler. The branch-selected pivot+angle formulation
+## deterministically crashes `GLSLCompileToUniflex` on Moto G73 (VLACKY-5:
+## native SIGSEGV in the GL thread at the first walk-material draw,
+## 2026-12-11; isolated on device: variable pivot and variable angle
+## together in one rotation crash the compiler, each alone is fine). The
+## mix formulation (`DEFORM_MIX`: four constant-pivot rotations blended by
+## part) compiles in isolation, but the full production shader (with the
+## fragment) still crashes on G73 — the remaining suspect is the fragment
+## (every passing isolation variant had its fragment cut off by the vertex
+## replacement). Until the fragment bisect verifies a full production
+## variant on device this stays false and the view blocks the animation
+## entirely on workaround devices (see `WorldView._walk_animation_effective`).
 const POWERVR_VARIANT_VERIFIED := false
 
 
@@ -403,6 +410,22 @@ void vertex() {
 	float leg_angle = LEG_AMPLITUDE * walk_swing;
 	float part = UV2.x;
 	float w = clamp(UV2.y, 0.0, 1.0);
+	%DEFORM%
+	VERTEX.y -= (1.0 - cos(leg_angle)) * HIP_HEIGHT - FOOT_TOE_LEVER * abs(sin(leg_angle));
+}
+
+void fragment() {
+	%ALPHA_LINE%ALBEDO = COLOR.rgb;
+	ROUGHNESS = 0.95;
+	SPECULAR = %SPECULAR%;
+	METALLIC = 0.0;
+}
+"""
+
+## Vertex deform, branch formulation (used off PowerVR): select the part's
+## pivot and angle by branch, rotate by angle*weight. Exact rigid rotation
+## per part.
+const DEFORM_BRANCH := """
 	if (w >= 0.0015 && part >= 0.5 && walk_swing != 0.0) {
 		float angle = 0.0;
 		vec3 pivot = vec3(0.0);
@@ -429,13 +452,28 @@ void vertex() {
 		VERTEX = pivot + rotate_z(VERTEX - pivot, a);
 		NORMAL = rotate_z(NORMAL, a);
 	}
-	VERTEX.y -= (1.0 - cos(leg_angle)) * HIP_HEIGHT - FOOT_TOE_LEVER * abs(sin(leg_angle));
-}
+"""
 
-void fragment() {
-	%ALPHA_LINE%ALBEDO = COLOR.rgb;
-	ROUGHNESS = 0.95;
-	SPECULAR = %SPECULAR%;
-	METALLIC = 0.0;
-}
+## Vertex deform, mix formulation (PowerVR path, device-verified): four
+## constant-pivot rotations blended by part weights. No variable pivot and
+## variable angle ever meet in one rotation, which is what crashes the
+## PowerVR shader compiler (VLACKY-5). Blend-zone vertices follow the mix
+## chord instead of a scaled-angle arc; feet (weight 1) are identical.
+const DEFORM_MIX := """
+	float leg = leg_angle * w;
+	float arm = ARM_AMPLITUDE * walk_swing * w;
+	vec3 r1 = HIP_ZPOS + rotate_z(VERTEX - HIP_ZPOS, leg);
+	vec3 r2 = HIP_ZNEG + rotate_z(VERTEX - HIP_ZNEG, -leg);
+	vec3 r3 = SHOULDER_ZPOS + rotate_z(VERTEX - SHOULDER_ZPOS, -arm);
+	vec3 r4 = SHOULDER_ZNEG + rotate_z(VERTEX - SHOULDER_ZNEG, arm);
+	vec3 n1 = rotate_z(NORMAL, leg);
+	vec3 n2 = rotate_z(NORMAL, -leg);
+	vec3 n3 = rotate_z(NORMAL, -arm);
+	vec3 n4 = rotate_z(NORMAL, arm);
+	float is1 = step(0.5, part) * (1.0 - step(1.5, part)) + step(4.5, part) * (1.0 - step(5.5, part));
+	float is2 = step(1.5, part) * (1.0 - step(2.5, part)) + step(5.5, part);
+	float is3 = step(2.5, part) * (1.0 - step(3.5, part));
+	float is4 = step(3.5, part) * (1.0 - step(4.5, part));
+	VERTEX = mix(VERTEX, r1 * is1 + r2 * is2 + r3 * is3 + r4 * is4, w);
+	NORMAL = normalize(mix(NORMAL, n1 * is1 + n2 * is2 + n3 * is3 + n4 * is4, w));
 """
