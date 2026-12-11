@@ -2411,6 +2411,12 @@ static func _shape_of(lod_cache, look: int, lod: int):
 	return null
 
 
+## Effective animated cap for a view's current options (the walk checks
+## run at the default limit unless a check changes it).
+static func _animated_cap(view) -> int:
+	return PersonWalk.normalize_animated_limit(int(view.options.person_walk_max_animated))
+
+
 static func _walk_pose(id: int, walking: bool, phase: float) -> WorldState.PayloadPose:
 	var pose := WorldState.PayloadPose.new()
 	pose.id = id
@@ -3182,7 +3188,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	view.camera.look_at(model.global_position, Vector3.UP)
 	view.model_lod.update(720.0, true)
 	var immediate_holders: int = helper.slot_count()
-	check.call(far_lod_holders == 0 and immediate_holders <= PersonWalk.MAX_ANIMATED,
+	check.call(far_lod_holders == 0 and immediate_holders <= _animated_cap(view),
 		"The animation cap holds immediately after LOD changes, before any sync")
 	# Exact accounting for the count below: stand the main figure down and
 	# pause the sim, so the extras are the only candidates.
@@ -3213,8 +3219,8 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 			animated_count += 1
 	var nearest_part: MeshInstance3D = view.payloads[nearest_extra.get_instance_id()].get_child(0)
 	var farthest_part: MeshInstance3D = view.payloads[farthest_extra.get_instance_id()].get_child(0)
-	check.call(animated_count == mini(PersonWalk.MAX_ANIMATED, extras.size())
-		and helper.slot_count() == mini(PersonWalk.MAX_ANIMATED, extras.size())
+	check.call(animated_count == mini(_animated_cap(view), extras.size())
+		and helper.slot_count() == mini(_animated_cap(view), extras.size())
 		and nearest_part.material_override == view.person_walk_material()
 		and farthest_part.material_override == view.vertex_material(),
 		"The simultaneous animation cap animates exactly the nearest walkers up to the maximum")
@@ -3392,7 +3398,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 		view.sync()
 	view.model_lod.update(720.0, true)
 	view.sync()
-	var churn_ok: bool = helper.slot_count() == PersonWalk.MAX_ANIMATED
+	var churn_ok: bool = helper.slot_count() == _animated_cap(view)
 	for cycle in 3:
 		var victim: Main.Cargo = null
 		var victim_d := INF
@@ -3424,7 +3430,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 		# Assert right after this first sync: a later selection would trim
 		# an over-assignment back to the cap and hide a stale-flag leak.
 		view.sync()
-		if helper.slot_count() != PersonWalk.MAX_ANIMATED or _count_walk_materials(view, churn_extras) != PersonWalk.MAX_ANIMATED:
+		if helper.slot_count() != _animated_cap(view) or _count_walk_materials(view, churn_extras) != _animated_cap(view):
 			churn_ok = false
 			break
 		for i in 3:
@@ -3432,7 +3438,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 			view.sync()
 			view.model_lod.update(720.0, true)
 		view.sync()
-		if helper.slot_count() != PersonWalk.MAX_ANIMATED or _count_walk_materials(view, churn_extras) != PersonWalk.MAX_ANIMATED:
+		if helper.slot_count() != _animated_cap(view) or _count_walk_materials(view, churn_extras) != _animated_cap(view):
 			churn_ok = false
 			break
 	check.call(churn_ok, "Replacing holders at a full cap keeps exactly the maximum animated")
@@ -3465,7 +3471,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	for inst in view.payload_root.find_children("*", "MeshInstance3D", true, false):
 		if (inst as MeshInstance3D).material_override == view.person_walk_material():
 			in_tree_walk += 1
-	check.call(in_tree_walk <= PersonWalk.MAX_ANIMATED and helper.slot_count() <= PersonWalk.MAX_ANIMATED,
+	check.call(in_tree_walk <= _animated_cap(view) and helper.slot_count() <= _animated_cap(view),
 		"Removing all holders and adding replacements in one sync never exceeds the cap, queued frees included")
 	for i in 3:
 		await tree.process_frame
@@ -3522,8 +3528,8 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	view.model_lod.update(720.0, true)
 	view.sync()
 	var ch_part: MeshInstance3D = _payload_part(view, ev_challenger.get_instance_id())
-	var ev_blocked: bool = helper.slot_count() == PersonWalk.MAX_ANIMATED \
-		and _count_walk_materials(view, ev_extras) == PersonWalk.MAX_ANIMATED \
+	var ev_blocked: bool = helper.slot_count() == _animated_cap(view) \
+		and _count_walk_materials(view, ev_extras) == _animated_cap(view) \
 		and ch_part != null and ch_part.material_override == view.vertex_material()
 	# Age the holders past the minimum hold (real sync time). The
 	# challenger keeps relaunching its short walk toward the camera
@@ -3544,7 +3550,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 				holders_now += 1
 				if helper.hold_time_of(extra2.get_instance_id()) < PersonWalk.MIN_HOLD_SECONDS:
 					all_aged = false
-		aged = all_aged and holders_now == PersonWalk.MAX_ANIMATED
+		aged = all_aged and holders_now == _animated_cap(view)
 	# Farthest current holder (the eviction target) by camera distance.
 	var ev_victim: Main.Cargo = null
 	var ev_victim_d := -1.0
@@ -3559,7 +3565,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	var ev_victim_part: MeshInstance3D = _payload_part(view, ev_victim.get_instance_id()) if ev_victim != null else null
 	var ch_part2: MeshInstance3D = _payload_part(view, ev_challenger.get_instance_id())
 	var ev_started: bool = ev_victim != null and helper.is_decaying(ev_victim.get_instance_id()) \
-		and helper.slot_count() == PersonWalk.MAX_ANIMATED \
+		and helper.slot_count() == _animated_cap(view) \
 		and ev_victim_part != null and ev_victim_part.material_override == view.person_walk_material() \
 		and ch_part2 != null and ch_part2.material_override == view.vertex_material()
 	var ev_released := false
@@ -3570,7 +3576,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 		if not ev_challenger.is_walking_route():
 			ev_challenger.place(world._cargo_layer, chat, false)
 			ev_challenger.walk_to(person.position, chat.distance_to(person.position) / 70.0)
-		if helper.slot_count() > PersonWalk.MAX_ANIMATED:
+		if helper.slot_count() > _animated_cap(view):
 			break
 		var ch_now: MeshInstance3D = _payload_part(view, ev_challenger.get_instance_id())
 		if ch_now != null and ch_now.material_override == view.person_walk_material():
@@ -3578,7 +3584,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 			break
 	var ev_victim_after: MeshInstance3D = _payload_part(view, ev_victim.get_instance_id()) if ev_victim != null else null
 	check.call(ev_blocked and aged and ev_started and ev_released \
-		and helper.slot_count() == PersonWalk.MAX_ANIMATED \
+		and helper.slot_count() == _animated_cap(view) \
 		and ev_victim_after != null and ev_victim_after.material_override == view.vertex_material(),
 		"A fresh challenger cannot evict young holders; the aged farthest holder decays first and only then hands over its slot")
 	for extra2 in ev_extras:
@@ -3615,7 +3621,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	view.camera.global_position = model.global_position + Vector3(0.0, 0.5, 2.4)
 	view.camera.look_at(model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
 	view.model_lod.update(720.0, true)
-	check.call(view.walk_refreshes - refreshes_before == 1 and helper.slot_count() <= PersonWalk.MAX_ANIMATED,
+	check.call(view.walk_refreshes - refreshes_before == 1 and helper.slot_count() <= _animated_cap(view),
 		"A camera jump across the LOD boundary runs one slot selection for the whole pass")
 	view.model_lod.sliced = true
 	for extra2 in batch_extras:
@@ -3682,6 +3688,104 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	check.call(reset_walked and not is_instance_valid(pre_reset_part)
 		and (helper == null or helper.slot_count() == 0),
 		"A world generation reset stops the running animation, destroys its instance and clears the helper")
+	# Configurable animated limit: normalization onto 0/8/16/32, the
+	# default, a live decrease to 8 (excess holders fade out through
+	# the existing eviction), limit 0 equivalent to off (no slots, no
+	# walk materials, technique NONE), and raising back to 32.
+	view.options.person_walk_request = "shader"
+	view.options.person_walk_max_animated = 32
+	var limit_norm_ok: bool = PersonWalk.normalize_animated_limit(-5) == 0 \
+		and PersonWalk.normalize_animated_limit(0) == 0 \
+		and PersonWalk.normalize_animated_limit(7) == 0 \
+		and PersonWalk.normalize_animated_limit(8) == 8 \
+		and PersonWalk.normalize_animated_limit(15) == 8 \
+		and PersonWalk.normalize_animated_limit(16) == 16 \
+		and PersonWalk.normalize_animated_limit(31) == 16 \
+		and PersonWalk.normalize_animated_limit(32) == 32 \
+		and PersonWalk.normalize_animated_limit(1000) == 32 \
+		and RenderOptions.gameplay().person_walk_max_animated == 32 \
+		and _animated_cap(view) == 32
+	var limit_crowd: Array = []
+	for i in 12:
+		var lim_extra := Main.Cargo.new()
+		lim_extra.character_kind = "person"
+		lim_extra.person_color = shirt_color(i)
+		lim_extra.look = i % 18
+		world._cargo_layer.add_child(lim_extra)
+		world._cargo.append(lim_extra)
+		var lim_at: Vector2 = person.position + Vector2(-120 + (i % 6) * 40, -30 + (i / 6) * 30)
+		lim_extra.place(world._cargo_layer, lim_at, false)
+		lim_extra.walk_to(lim_at + Vector2(2000, 0), 2000.0 / 70.0)
+		limit_crowd.append(lim_extra)
+	view.sync()
+	# The generation reset above left the camera at the overview
+	# distance (the crowd would sit in LOD 2); frame them again.
+	var lim_model: Node3D = view.payloads.get(person.get_instance_id())
+	if lim_model != null:
+		view.camera.global_position = lim_model.global_position + Vector3(0.0, 0.5, 2.2)
+		view.camera.look_at(lim_model.global_position + Vector3(0.0, 0.2, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+	deadline = Time.get_ticks_msec() + 6000
+	var limit_full_seen := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		helper = view.get("_person_walk")
+		if helper != null and helper.slot_count() >= 12:
+			limit_full_seen = true
+			break
+	view.options.person_walk_max_animated = 8
+	deadline = Time.get_ticks_msec() + 8000
+	var limit8_ok := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		helper = view.get("_person_walk")
+		if helper != null and helper.slot_count() == 8 \
+				and _count_walk_materials(view, limit_crowd) <= 8:
+			limit8_ok = true
+			break
+	view.options.person_walk_max_animated = 0
+	view.sync()
+	view.sync()
+	deadline = Time.get_ticks_msec() + 6000
+	var limit0_ok := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		helper = view.get("_person_walk")
+		if view._walk_mode_effective() == "" \
+				and (helper == null or helper.slot_count() == 0) \
+				and _count_walk_materials(view, limit_crowd) == 0:
+			limit0_ok = true
+			break
+	view.options.person_walk_max_animated = 32
+	deadline = Time.get_ticks_msec() + 8000
+	var limit32_ok := false
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		view.sync()
+		# The crowd walked out of the static camera's LOD range during
+		# the earlier phases; track it so figures stay candidates.
+		var lim_track: Node3D = view.payloads.get(limit_crowd[0].get_instance_id())
+		if lim_track != null:
+			view.camera.global_position = lim_track.global_position + Vector3(0.0, 0.5, 2.2)
+			view.camera.look_at(lim_track.global_position + Vector3(0.0, 0.2, 0.0), Vector3.UP)
+			view.model_lod.update(720.0, true)
+		helper = view.get("_person_walk")
+		if helper != null and helper.slot_count() >= 12:
+			limit32_ok = true
+			break
+	for lim_extra2 in limit_crowd:
+		world._cargo.erase(lim_extra2)
+		lim_extra2.queue_free()
+	view.sync()
+	view.sync()
+	print("LIMITPROBE norm=%s full=%s slots_full=%s limit8=%s limit0=%s limit32=%s slots_now=%s" % [
+		limit_norm_ok, limit_full_seen, int(helper.slot_count()) if helper != null else -1,
+		limit8_ok, limit0_ok, limit32_ok, int(helper.slot_count()) if helper != null else -1])
+	check.call(limit_norm_ok and limit_full_seen and limit8_ok and limit0_ok and limit32_ok,
+		"The configurable animated limit normalizes 0/8/16/32 (default 32), a live decrease fades excess holders to the new cap, limit 0 behaves exactly like off with no slots or walk materials, and raising it re-animates the nearest walkers")
 	view.options.person_walk_request = "off"
 	view.sync()
 	view.sync()

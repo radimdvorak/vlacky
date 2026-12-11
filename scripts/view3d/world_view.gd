@@ -2728,6 +2728,10 @@ func _walk_powervr_variant() -> bool:
 ## PowerVR compiler at first use (VLACKY-5, Moto G73); rigid parts need
 ## no shader and are safe there. No request -> TECHNIQUE_NONE (static).
 func _walk_technique() -> int:
+	if _walk_animated_limit() == 0:
+		# A zero animated limit disables the walk entirely (same as
+		# request off: no helper state, slots or pivots are created).
+		return PersonWalk.TECHNIQUE_NONE
 	var requested := String(options.person_walk_request)
 	var technique: int = PersonWalk.pick_technique(requested, shadow_compatibility)
 	if technique == PersonWalk.TECHNIQUE_RIGID and requested != PersonWalk.REQUEST_RIGID \
@@ -2778,6 +2782,14 @@ func _make_person_walk_material(specular: float) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
 	return mat
+
+
+## The effective animated-figure limit: the requested option normalized
+## onto the supported steps (0/8/16/32, hard ceiling 32).
+func _walk_animated_limit() -> int:
+	if options == null:
+		return PersonWalk.MAX_ANIMATED_LIMIT
+	return PersonWalk.normalize_animated_limit(int(options.person_walk_max_animated))
 
 
 func _walk_helper():
@@ -2834,7 +2846,7 @@ func _release_held_walk_instances() -> void:
 
 
 ## The one place that decides which walking figures hold a walk-animation
-## slot (at most `PersonWalk.MAX_ANIMATED`, decaying evictees included).
+## slot (at most the effective animated limit, decaying evictees included).
 ## Order inside one pass: non-candidates (LOD 2, hidden) release their
 ## material immediately and evicted holders decay toward neutral keeping
 ## theirs; only then are seats counted and new holders assigned, so the
@@ -2918,7 +2930,7 @@ func _refresh_walk_slots(dt: float) -> void:
 		if helper.is_holder(_wc_id[i]):
 			_wc_win[i] = 1
 			winner_count += 1
-	var cap := maxi(PersonWalk.MAX_ANIMATED - (helper.slot_count() - winner_count), 0)
+	var cap := maxi(_walk_animated_limit() - (helper.slot_count() - winner_count), 0)
 	# Defensive trim (a legacy over-cap state must converge, never assign;
 	# trimmed holders fade out through the loser pass below).
 	while winner_count > cap:

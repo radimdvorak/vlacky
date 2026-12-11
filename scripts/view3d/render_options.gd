@@ -61,6 +61,11 @@ var person_walk_request: String = "off"
 ## (default 0 = off; sway stays a documented art experiment).
 var person_gait_profile: String = "cubic"
 var person_torso_sway_deg: float = 0.0
+## Configurable cap on simultaneously animated figures (supported
+## 0/8/16/32, normalized by `PersonWalk.normalize_animated_limit`;
+## default 32 = the previous fixed behaviour, 0 = walk disabled).
+## Applies only while the walk request is on.
+var person_walk_max_animated: int = 32
 var painted_ground_auto: bool = true
 var compact_shadows_on_android: bool = true
 var force_compact_shadows: bool = false
@@ -158,6 +163,7 @@ func copy() -> RefCounted:
 	cloned.person_walk_request = person_walk_request
 	cloned.person_gait_profile = person_gait_profile
 	cloned.person_torso_sway_deg = person_torso_sway_deg
+	cloned.person_walk_max_animated = person_walk_max_animated
 	cloned.painted_ground_auto = painted_ground_auto
 	cloned.compact_shadows_on_android = compact_shadows_on_android
 	cloned.force_compact_shadows = force_compact_shadows

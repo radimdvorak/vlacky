@@ -334,6 +334,11 @@ func _walk_on() -> bool:
 		return false
 	var raw = opts.get("person_walk_request")
 	var requested := String(raw) if raw != null else ""
+	var raw_limit = opts.get("person_walk_max_animated")
+	if raw_limit != null and PersonWalk.normalize_animated_limit(int(raw_limit)) == 0:
+		# A zero animated limit disables the walk entirely: no UV2
+		# baking either (same as a pure off request).
+		return false
 	var powervr: bool = view != null and view.get("shadow_compatibility") == true
 	return PersonWalk.pick_technique(requested, powervr) != PersonWalk.TECHNIQUE_NONE
 

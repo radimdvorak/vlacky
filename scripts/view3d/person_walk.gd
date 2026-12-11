@@ -28,8 +28,9 @@ const Rig := preload("res://scripts/view3d/person_rig.gd")
 ## learn which technique drew a figure.
 ##
 ## The walk material is put on an instance only while it walks or settles
-## (and only in LOD 0/1, only for the nearest walkers up to
-## `MAX_ANIMATED`): in Compatibility every instance carrying instance
+## (and only in LOD 0/1, only for the nearest walkers up to the effective
+## animated limit, at most `MAX_ANIMATED_LIMIT`): in Compatibility every
+## instance carrying instance
 ## uniforms reserves a 16-slot block in a capped global uniform buffer, so a
 ## standing crowd must not hold walk materials. Templates always carry the
 ## plain vertex material; the helper restores it as soon as the swing
@@ -59,10 +60,25 @@ const Rig := preload("res://scripts/view3d/person_rig.gd")
 ## releasing a rigid figure just removes the pivots and restores the single
 ## template mesh — no instance swap is needed to free a uniform slot.
 
-## Hard cap on simultaneously walking instances (16 slots each against
+## Hard ceiling on simultaneously animated figures (16 slots each against
 ## ~1024 slots in a 16 KB mobile UBO leaves half the buffer for the scene
-## and any other instance-uniform users).
-const MAX_ANIMATED := 32
+## and any other instance-uniform users). The requested limit
+## (`RenderOptions.person_walk_max_animated`, default 32) is normalized
+## onto the supported steps; 0 disables the walk entirely (technique
+## NONE, equivalent to the request being off).
+const MAX_ANIMATED_LIMIT := 32
+const ANIMATED_LIMIT_STEPS := [0, 8, 16, 32]
+
+
+## Normalize a requested animated limit onto the supported steps:
+## unsupported values round down to the nearest smaller step, values
+## above the hard ceiling clamp to it, negatives clamp to 0.
+static func normalize_animated_limit(requested: int) -> int:
+	var normalized := 0
+	for step in ANIMATED_LIMIT_STEPS:
+		if requested >= int(step):
+			normalized = int(step)
+	return normalized
 ## The DTO route stride in metres (`cargo.WALK_STRIDE` 22 world units *
 ## `WorldScale.SCALE`): one phase step per this much ground travel. Kept for
 ## the capture tool's shorter-step variant scaling.
