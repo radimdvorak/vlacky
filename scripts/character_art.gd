@@ -324,6 +324,10 @@ static func _seasonal_2d_torso(canvas, tint: Color, outfit: Dictionary, clothes:
 		var mitten: Color = outfit.get("mitten_color", Color("8a6a9e"))
 		for side in [-1, 1]:
 			canvas.draw_circle(Vector2(13.5 * side, 12), 3, mitten)
+	if clothes == 3 and outfit.has("tights"):
+		var tights: Color = outfit.tights
+		for x in [-4, 4]:
+			_box(canvas, Rect2(x - 2, 13, 4, 8), tights, 2)
 	if String(outfit.get("boots", "low")) == "tall" and clothes == 3:
 		for x in [-4, 4]:
 			_box(canvas, Rect2(x - 2, 16, 4, 5), Color("6b4a33"), 2)
@@ -342,15 +346,24 @@ static func _seasonal_2d_scarf(canvas, outfit: Dictionary) -> void:
 ## an optional pom-pom circle.
 static func _knit_2d(canvas, outfit: Dictionary) -> void:
 	var knit: Color = outfit.get("knit_color", Color("9a7a5a"))
+	# The brim band sits high on the forehead, clear of the eyes and glasses.
+	if String(outfit.get("knit_style", "pom")) == "beanie":
+		var dome_b := PackedVector2Array()
+		for i in 13:
+			var angle_b := PI + i * PI / 12.0
+			dome_b.append(Vector2(0, -10) + Vector2(cos(angle_b) * 11.5, sin(angle_b) * 11.5))
+		canvas.draw_colored_polygon(dome_b, knit)
+		_box(canvas, Rect2(-12, -15.5, 24, 3.6), knit.darkened(0.22), 2)
+		return
 	var brim: Color = outfit.get("brim_color", knit.lightened(0.32))
 	var dome := PackedVector2Array()
 	for i in 13:
 		var angle := PI + i * PI / 12.0
-		dome.append(Vector2(0, -9) + Vector2(cos(angle) * 11.5, sin(angle) * 13.5))
+		dome.append(Vector2(0, -10.5) + Vector2(cos(angle) * 11.5, sin(angle) * 13.5))
 	canvas.draw_colored_polygon(dome, knit)
-	_box(canvas, Rect2(-12, -14.5, 24, 3.6), brim, 2)
+	_box(canvas, Rect2(-12, -16, 24, 3.4), brim, 2)
 	if bool(outfit.get("pom", false)):
-		canvas.draw_circle(Vector2(0, -23.5), 3.4, brim)
+		canvas.draw_circle(Vector2(0, -24), 3.4, brim)
 
 
 ## A red cap over the head (its dome covers the hair and stops above the eyes), with a

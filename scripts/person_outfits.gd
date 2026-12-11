@@ -60,7 +60,7 @@ const OUTFITS := {
 	6: {
 		STATE_SPRING: {"layer": "vest", "vest_color": Color("6e4453"), "sleeves": "short", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
 		STATE_AUTUMN: {"layer": "none", "sleeves": "short", "scarf": true, "scarf_color": Color("9a4a56"), "headwear": "keep", "mittens": true, "mitten_color": Color("6e4f82"), "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
-		STATE_WINTER: {"layer": "coat", "sleeves": "long", "scarf": true, "scarf_color": Color("7a5c8f"), "headwear": "knit", "knit_color": Color("96789a"), "mittens": true, "mitten_color": Color("7a5c8f"), "boots": "tall", "trim": true, "pom": true, "lod2_scarf": true},
+		STATE_WINTER: {"layer": "coat", "sleeves": "long", "scarf": true, "scarf_color": Color("7a5c8f"), "headwear": "knit", "knit_color": Color("96789a"), "mittens": true, "mitten_color": Color("7a5c8f"), "boots": "tall", "trim": true, "pom": true, "tights": Color("9a5a44"), "lod2_scarf": true},
 	},
 	7: {
 		STATE_SPRING: {"layer": "jacket", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "tall", "trim": false, "pom": false, "lod2_scarf": true},
@@ -79,6 +79,70 @@ const OUTFITS := {
 		STATE_SPRING: {"layer": "sweater", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": true, "pom": false, "lod2_scarf": true},
 		STATE_AUTUMN: {"layer": "coat", "sleeves": "long", "scarf": true, "scarf_color": Color("7a5c8f"), "headwear": "keep", "mittens": true, "mitten_color": Color("7a5c8f"), "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
 		STATE_WINTER: {"layer": "coat", "sleeves": "long", "scarf": true, "scarf_color": Color("7a5c8f"), "headwear": "knit", "knit_color": Color("8a6a9e"), "mittens": true, "mitten_color": Color("7a5c8f"), "boots": "tall", "trim": true, "pom": true, "lod2_scarf": true},
+	},
+	# The rest of the catalogue (V-B): hand-matched per look like the pilot six,
+	# varied on purpose (beanie vs pom kulich, coat vs jacket vs sweater vs vest).
+	# Looks without a spring entry keep their summer clothes in spring.
+	2: {
+		STATE_SPRING: {"layer": "sweater", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": true, "pom": false, "lod2_scarf": true},
+		STATE_AUTUMN: {"layer": "coat", "sleeves": "long", "scarf": true, "scarf_color": Color("d8a441"), "headwear": "keep", "mittens": true, "mitten_color": Color("d8a441"), "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_WINTER: {"layer": "coat", "sleeves": "long", "scarf": true, "scarf_color": Color("d8a441"), "headwear": "knit", "knit_color": Color("d8a441"), "mittens": true, "mitten_color": Color("d8a441"), "boots": "tall", "trim": true, "pom": true, "tights": Color("9a5a44"), "lod2_scarf": true},
+	},
+	3: {
+		STATE_SUMMER: {"layer": "none", "sleeves": "short", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_SPRING: {"layer": "none", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_AUTUMN: {"layer": "sweater", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_WINTER: {"layer": "jacket", "sleeves": "long", "scarf": false, "headwear": "knit", "knit_style": "beanie", "knit_color": Color("3f6f8a"), "mittens": true, "mitten_color": Color("3f6f8a"), "boots": "tall", "trim": true, "pom": false, "lod2_scarf": true},
+	},
+	4: {
+		STATE_SPRING: {"layer": "vest", "vest_color": Color("6e4453"), "sleeves": "short", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_AUTUMN: {"layer": "none", "sleeves": "short", "scarf": true, "scarf_color": Color("8e3b47"), "headwear": "keep", "mittens": true, "mitten_color": Color("6e4f82"), "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_WINTER: {"layer": "coat", "sleeves": "long", "scarf": true, "scarf_color": Color("7a5c8f"), "headwear": "knit", "knit_color": Color("7a5c8f"), "mittens": true, "mitten_color": Color("7a5c8f"), "boots": "tall", "trim": true, "pom": true, "tights": Color("9a5a44"), "lod2_scarf": true},
+	},
+	5: {
+		STATE_SPRING: {"layer": "sweater", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_AUTUMN: {"layer": "vest", "vest_color": Color("5b4636"), "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_WINTER: {"layer": "coat", "sleeves": "long", "scarf": true, "scarf_color": Color("c9584a"), "headwear": "knit", "knit_color": Color("c9584a"), "mittens": true, "mitten_color": Color("c9584a"), "boots": "tall", "trim": false, "pom": true, "lod2_scarf": true},
+	},
+	9: {
+		STATE_SUMMER: {"layer": "none", "sleeves": "short", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_SPRING: {"layer": "jacket", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": true, "pom": false, "lod2_scarf": true},
+		STATE_AUTUMN: {"layer": "sweater", "sleeves": "long", "scarf": true, "scarf_color": Color("b9754f"), "headwear": "keep", "mittens": true, "mitten_color": Color("b9754f"), "boots": "tall", "trim": true, "pom": false, "lod2_scarf": true},
+		STATE_WINTER: {"layer": "jacket", "sleeves": "long", "scarf": true, "scarf_color": Color("b9754f"), "headwear": "knit", "knit_color": Color("b9754f"), "mittens": true, "mitten_color": Color("b9754f"), "boots": "tall", "trim": true, "pom": true, "lod2_scarf": true},
+	},
+	11: {
+		STATE_SPRING: {"layer": "sweater", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": true, "pom": false, "lod2_scarf": true},
+		STATE_AUTUMN: {"layer": "vest", "vest_color": Color("5f6b42"), "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_WINTER: {"layer": "jacket", "sleeves": "long", "scarf": false, "headwear": "knit", "knit_color": Color("3f6f8a"), "mittens": true, "mitten_color": Color("3f6f8a"), "boots": "tall", "trim": true, "pom": true, "lod2_scarf": true},
+	},
+	12: {
+		STATE_SPRING: {"layer": "sweater", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": true, "pom": false, "lod2_scarf": true},
+		STATE_AUTUMN: {"layer": "coat", "sleeves": "long", "scarf": true, "scarf_color": Color("7a5c8f"), "headwear": "keep", "mittens": true, "mitten_color": Color("7a5c8f"), "boots": "low", "trim": false, "pom": false, "lod2_scarf": false},
+		STATE_WINTER: {"layer": "coat", "sleeves": "long", "scarf": false, "headwear": "knit", "knit_color": Color("7a5c8f"), "mittens": true, "mitten_color": Color("7a5c8f"), "boots": "tall", "trim": true, "pom": true, "tights": Color("9a5a44"), "lod2_scarf": true},
+	},
+	13: {
+		STATE_AUTUMN: {"layer": "none", "sleeves": "long", "scarf": true, "scarf_color": Color("5b4636"), "headwear": "keep", "mittens": true, "mitten_color": Color("5b4636"), "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_WINTER: {"layer": "jacket", "sleeves": "long", "scarf": false, "headwear": "knit", "knit_style": "beanie", "knit_color": Color("5b4636"), "mittens": true, "mitten_color": Color("5b4636"), "boots": "tall", "trim": false, "pom": false, "lod2_scarf": true},
+	},
+	14: {
+		STATE_AUTUMN: {"layer": "none", "sleeves": "long", "scarf": true, "scarf_color": Color("416b54"), "headwear": "keep", "mittens": true, "mitten_color": Color("4f7f64"), "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_WINTER: {"layer": "jacket", "sleeves": "long", "scarf": false, "headwear": "knit", "knit_color": Color("4f7f64"), "mittens": true, "mitten_color": Color("4f7f64"), "boots": "tall", "trim": true, "pom": true, "lod2_scarf": true},
+	},
+	15: {
+		STATE_SUMMER: {"layer": "none", "sleeves": "short", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_SPRING: {"layer": "jacket", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": true, "pom": false, "lod2_scarf": true},
+		STATE_AUTUMN: {"layer": "vest", "vest_color": Color("2f4f6f"), "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_WINTER: {"layer": "coat", "sleeves": "long", "scarf": true, "scarf_color": Color("2f4f6f"), "headwear": "knit", "knit_color": Color("2f4f6f"), "mittens": true, "mitten_color": Color("2f4f6f"), "boots": "tall", "trim": true, "pom": true, "lod2_scarf": true},
+	},
+	16: {
+		STATE_SPRING: {"layer": "sweater", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": true, "pom": false, "lod2_scarf": true},
+		STATE_AUTUMN: {"layer": "jacket", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": true, "mitten_color": Color("b9754f"), "boots": "tall", "trim": true, "pom": false, "lod2_scarf": true},
+		STATE_WINTER: {"layer": "coat", "sleeves": "long", "scarf": false, "headwear": "knit", "knit_color": Color("b9754f"), "mittens": true, "mitten_color": Color("b9754f"), "boots": "tall", "trim": false, "pom": true, "lod2_scarf": true},
+	},
+	17: {
+		STATE_SPRING: {"layer": "sweater", "sleeves": "long", "scarf": false, "headwear": "keep", "mittens": false, "boots": "low", "trim": false, "pom": false, "lod2_scarf": true},
+		STATE_AUTUMN: {"layer": "coat", "sleeves": "long", "scarf": true, "scarf_color": Color("5b4636"), "headwear": "keep", "mittens": true, "mitten_color": Color("5b4636"), "boots": "low", "trim": false, "pom": false, "lod2_scarf": false},
+		STATE_WINTER: {"layer": "coat", "sleeves": "long", "scarf": true, "scarf_color": Color("5b4636"), "headwear": "knit", "knit_color": Color("5b4636"), "mittens": true, "mitten_color": Color("5b4636"), "boots": "tall", "trim": true, "pom": true, "lod2_scarf": true},
 	},
 }
 
@@ -174,9 +238,10 @@ static func outfit(look: int, outfit_state: int) -> Dictionary:
 		var christmas := winter.duplicate(true)
 		christmas["headwear"] = "santa"
 		christmas["pom"] = false
-		# Look 10 at LOD 2 already spends its budget on pigtails plus the Santa cap
-		# (99 triangles), so its scarf band stays out of the far silhouette.
-		if look == 10:
+		# Looks 2, 4, 9 and 10 at LOD 2 already spend their budget (pigtails /
+		# long hair / backpack straps plus the Santa cap), so their scarf band
+		# stays out of the far silhouette at Christmas.
+		if look == 2 or look == 4 or look == 9 or look == 10:
 			christmas["lod2_scarf"] = false
 		return christmas
 	var found: Dictionary = by_state.get(outfit_state, {})

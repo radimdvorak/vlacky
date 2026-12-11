@@ -18,8 +18,10 @@ const Board := preload("res://tools/character_art_iv_board.gd")
 const CharacterModels := preload("res://scripts/view3d/character_models.gd")
 const VIEW_SIZE := Vector2i(800, 600)
 const SHIRT := Color("cf825b")
-## (State name, dress) columns of the pilot boards, in calendar order.
-const COLUMNS := [["spring", 2], ["summer", 0], ["autumn", 3], ["winter", 4], ["christmas", 5]]
+## (State name, dress) columns of the boards, in calendar order. The legacy
+## plain-Christmas dress 1 is measured too (18 looks x 6 dresses x 3 LODs).
+const COLUMNS := [["spring", 2], ["summer", 0], ["autumn", 3], ["winter", 4], ["christmas", 5], ["legacy_christmas", 1]]
+const BOARD_COLUMNS := [["spring", 2], ["summer", 0], ["autumn", 3], ["winter", 4], ["christmas", 5]]
 
 var _out := ""
 var _only: Array = []
@@ -72,7 +74,7 @@ func _measure() -> bool:
 	var budgets := [2500, 500, 100]
 	var rows: Array = []
 	var ok := true
-	for look in Outfits.PILOT_LOOKS:
+	for look in Looks.count():
 		for column in COLUMNS:
 			var state_name: String = column[0]
 			var dress: int = column[1]
@@ -199,7 +201,8 @@ func _make_view() -> void:
 ## boards show the variety of the pilot rows, not one brown for all.
 func _stage_one(look: int, dress: int, lod := 0) -> void:
 	_stage_clear()
-	var tint: Color = Main.TRAIN_COLORS[Outfits.PILOT_LOOKS.find(look) % Main.TRAIN_COLORS.size()]
+	var pilot_index := Outfits.PILOT_LOOKS.find(look)
+	var tint: Color = Main.TRAIN_COLORS[(pilot_index if pilot_index >= 0 else look) % Main.TRAIN_COLORS.size()]
 	var template: Dictionary = _view.model_lod.mesh("person", tint, lod, look, dress)
 	var node := MeshInstance3D.new()
 	node.mesh = template.mesh
@@ -214,14 +217,14 @@ func _stage_clear() -> void:
 		if child.has_meta("look_model"): child.queue_free()
 
 
-## The contact boards: every pilot look in every state, from the front and from
+## The contact boards: every look in every state, from the front and from
 ## three quarters, LOD 0 on the same board and light; plus labels.
 func _capture_boards() -> void:
 	_world.visible = false
-	for column in COLUMNS:
+	for column in BOARD_COLUMNS:
 		var state_name: String = column[0]
 		var dress: int = column[1]
-		for look in Outfits.PILOT_LOOKS:
+		for look in Looks.count():
 			_stage_one(look, dress)
 			await _shoot_stage("board-%s-look%02d-front" % [state_name, look], Vector3(0.95, 0.42, 0.0))
 			await _shoot_stage("board-%s-look%02d-tq" % [state_name, look], Vector3(0.68, 0.45, 0.68))
@@ -233,10 +236,10 @@ func _capture_boards() -> void:
 ## Close-ups of the winter and autumn headwear, scarf, trim and mittens.
 func _capture_details() -> void:
 	_world.visible = false
-	for column in [[4, "winter"], [3, "autumn"]]:
+	for column in [[4, "winter"], [3, "autumn"], [0, "summer"]]:
 		var dress: int = column[0]
 		var state_name: String = column[1]
-		for look in Outfits.PILOT_LOOKS:
+		for look in Looks.count():
 			_stage_one(look, dress)
 			await _shoot_stage("detail-%s-look%02d-head" % [state_name, look], Vector3(0.55, 0.62, 0.48), Vector3(0, 0.45, 0.0), 40.0)
 			await _shoot_stage("detail-%s-look%02d-torso" % [state_name, look], Vector3(0.55, 0.4, 0.45), Vector3(0, 0.24, 0.0), 44.0)
@@ -255,15 +258,15 @@ func _capture_details() -> void:
 func _compose_board(name: String, kind: String) -> void:
 	var cells: Array = []
 	if kind == "detail":
-		for column in [[3, "winter"], [2, "autumn"]]:
+		for column in [[3, "winter"], [2, "autumn"], [0, "summer"]]:
 			var dress: int = column[0]
-			for look in Outfits.PILOT_LOOKS:
+			for look in Looks.count():
 				for part in ["head", "torso"]:
 					var file_name := "detail-%s-look%02d-%s.png" % [column[1], look, part]
 					cells.append({"path": _out.path_join(file_name), "label": "%s %s %s" % [Looks.look(look).name, column[1], part]})
 	else:
-		for look in Outfits.PILOT_LOOKS:
-			for column in COLUMNS:
+		for look in Looks.count():
+			for column in BOARD_COLUMNS:
 				var file_name := "board-%s-look%02d-%s.png" % [column[0], look, kind]
 				cells.append({"path": _out.path_join(file_name), "label": "%s · %s" % [Looks.look(look).name, column[0]]})
 	var columns := 5 if kind != "detail" else 6
@@ -309,7 +312,7 @@ func _set_world_season(season: String, christmas: bool) -> void:
 func _capture_groups() -> void:
 	_world.visible = true
 	_stage_clear()
-	for row in [["summer", false, "group-summer"], ["winter", false, "group-winter"], ["winter", true, "group-christmas"]]:
+	for row in [["summer", false, "group-summer"], ["autumn", false, "group-autumn"], ["winter", false, "group-winter"], ["winter", true, "group-christmas"]]:
 		await _set_world_season(row[0], row[1])
 		var group := _centre(_group_ids, 0.3)
 		await _shoot(row[2], group + Vector3(2.6, 1.7, 4.6), group + Vector3(0, 0.02, 0), 58.0)
@@ -333,7 +336,7 @@ func _print_lods(name: String) -> void:
 
 func _capture_2d() -> void:
 	var viewport := SubViewport.new()
-	viewport.size = Vector2i(1700, 1180)
+	viewport.size = Vector2i(1700, 3260)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(viewport)
 	var grid: Node2D = load("res://tools/character_art_v_2d.gd").new()

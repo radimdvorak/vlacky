@@ -186,7 +186,7 @@ func build(owner, model, color: Color, lod: int, dress: int, look := 0) -> void:
 	_lod = lod
 	_look = look
 	_dress = dress
-	_outfit = Outfits.outfit(look, Outfits.dress_state(dress)) if dress >= 2 else {}
+	_outfit = _seasonal_outfit(look, dress)
 	# Look 0 is the approved C model: keep its original code path so every vertex stays
 	# exactly where the golden test measured it.
 	if look == 0:
@@ -210,7 +210,7 @@ func build_shape(owner, lod: int, dress: int, look: int) -> ShapeSink:
 	_lod = lod
 	_look = look
 	_dress = dress
-	_outfit = Outfits.outfit(look, Outfits.dress_state(dress)) if dress >= 2 else {}
+	_outfit = _seasonal_outfit(look, dress)
 	if look != 0:
 		_profile = Looks.look(look)
 		_skin = Looks.skin(_profile.skin)
@@ -227,6 +227,15 @@ func build_shape(owner, lod: int, dress: int, look: int) -> ShapeSink:
 	else:
 		_near_look(sink, main, dress)
 	return sink
+
+
+## The outfit for this build: the legacy Christmas dress never wears one, the
+## summer dress only while the pilot switch is on (so the disabled production
+## stays bit-identical to 0.34.0), and seasonal dresses always dress by request.
+func _seasonal_outfit(look: int, dress: int) -> Dictionary:
+	if dress == 1 or (dress < 2 and not Outfits.enabled):
+		return {}
+	return Outfits.outfit(look, Outfits.dress_state(dress))
 
 
 ## The red Christmas cap: legacy dress 1 and the seasonal Christmas dress 5.
@@ -341,8 +350,8 @@ const SEASON_COAT := [[0.098, 0.112, 0.128, true], [0.122, 0.108, 0.124, true], 
 	[0.32, 0.071, 0.085, true], [0.335, 0.056, 0.068], [0.345, 0.0, 0.0, true]]
 ## The open-front vest shell over the base torso (front gap of about ±32 degrees,
 ## so the shirt or sweater chest with the exact clothes colour stays visible).
-const SEASON_VEST := [[0.17, 0.108, 0.123, true], [0.199, 0.103, 0.118, true], [0.24, 0.096, 0.11], [0.275, 0.088, 0.102, true],
-	[0.3, 0.08, 0.094], [0.322, 0.07, 0.084, true], [0.338, 0.055, 0.067, true]]
+const SEASON_VEST := [[0.17, 0.108, 0.123, true], [0.199, 0.103, 0.118, true], [0.24, 0.096, 0.11], [0.275, 0.088, 0.102],
+	[0.3, 0.08, 0.094], [0.322, 0.07, 0.084], [0.338, 0.055, 0.067, true]]
 ## The sleeve profile shared by every look (shoulder at 0.032, hand at -0.16).
 const SLEEVE := [[-0.16, 0.0, 0.0, true], [-0.152, 0.02, 0.02], [-0.138, 0.03, 0.03, true], [-0.122, 0.026, 0.026], [-0.11, 0.032, 0.033, true],
 	[-0.097, 0.033, 0.034], [-0.045, 0.032, 0.033], [-0.005, 0.034, 0.035, true], [0.02, 0.027, 0.028], [0.032, 0.0, 0.0, true]]
@@ -368,7 +377,7 @@ func _near_look(model, color, dress: int) -> void:
 		return func(p: Vector3, base): return _shade(base, lerpf(dark, bright, clampf((p.y - low) / (high - low), 0.0, 1.0)))
 	var leg_colour = trousers
 	if clothes == 2: leg_colour = color.darkened(0.12)
-	elif clothes == 3: leg_colour = _skin
+	elif clothes == 3: leg_colour = _outfit.get("tights", _skin)
 	for z in [-0.054, 0.054]:
 		var shoe := [[0.0, 0.0, 0.0, true], [0.0, 0.047, 0.029, true], [0.011, 0.06, 0.037], [0.03, 0.064, 0.04, true], [0.05, 0.055, 0.035], [0.064, 0.034, 0.024], [0.07, 0.0, 0.0, true]]
 		_lathe(model, _banded(_coarse(shoe), [[-1.0, BOOT.darkened(0.38)], [0.011, BOOT]] if near else [[-1.0, BOOT]]), 8 if near else 5, _at(Vector3(0.02, 0.0, z)),
@@ -470,7 +479,7 @@ func _torso_look(model, color, trousers, near: bool, big: int) -> void:
 		# An open-front shell in the outfit's contrasting muted colour over the
 		# base torso (the clothes colour stays visible on sleeves and chest).
 		var vest_colour: Color = _outfit.get("vest_color", color.darkened(0.22))
-		_lathe(model, _banded(_coarse(SEASON_VEST), [[-1.0, vest_colour.darkened(0.18)], [0.188, vest_colour]]), 12 if near else 6, Transform3D.IDENTITY, _tunic_paint(color), 0.55, TAU - 1.1)
+		_lathe(model, _banded(_coarse(SEASON_VEST), [[-1.0, vest_colour.darkened(0.18)], [0.199, vest_colour]]), 12 if near else 6, Transform3D.IDENTITY, _tunic_paint(color), 0.55, TAU - 1.1)
 
 
 ## Sleeves of the catalogue clothes: ribbed sweater cuffs, short T-shirt sleeves under the
@@ -556,6 +565,11 @@ func _seasonal_sleeve_bands(base: Array, main_colour, near: bool) -> Array:
 				# the light cuff still reads from the game overhead view.
 				bands = [[-1.0, hand], [wrist, TRIM], [-0.11, main_colour]]
 		return bands
+	# Summer short sleeves (V-B): shorten a long base sleeve at the forearm band.
+	# Dress sleeves are already short (their skin edge sits above -0.08), so they
+	# keep their base bands untouched.
+	if String(_outfit.get("sleeves", "long")) == "short" and base.size() >= 2 and float(base[1][0]) < -0.09:
+		return [[-1.0, hand], [-0.08, main_colour]]
 	if bool(_outfit.get("mittens", false)):
 		var out: Array = base.duplicate()
 		out[0] = [-1.0, hand]
@@ -587,6 +601,20 @@ func _knit_cap(model, near: bool) -> void:
 	var knit: Color = _outfit.get("knit_color", _accent)
 	var brim: Color = _outfit.get("brim_color", knit.lightened(0.32))
 	var pom_on := bool(_outfit.get("pom", false))
+	if String(_outfit.get("knit_style", "pom")) == "beanie":
+		# The second winter cap shape: a lower, closer dome with a wide dark
+		# folded brim and no pom-pom.
+		var beanie_brim: Color = knit.darkened(0.22)
+		if near:
+			var dome_b := [[HEAD.y + 0.042, 0.122, 0.129], [HEAD.y + 0.075, 0.124, 0.131], [HEAD.y + 0.105, 0.112, 0.118], [HEAD.y + 0.128, 0.07, 0.074], [HEAD.y + 0.135, 0.0, 0.0]]
+			_lathe(model, _plain(dome_b, knit), 10)
+			var rib_b := func(p: Vector3, base):
+				return _shade(base, 0.88 + 0.12 * absf(sin(atan2(p.z, p.x) * 9.0)))
+			_lathe(model, _plain([[HEAD.y + 0.03, 0.127, 0.134], [HEAD.y + 0.066, 0.129, 0.136], [HEAD.y + 0.078, 0.125, 0.132]], beanie_brim), 10, Transform3D.IDENTITY, rib_b)
+		else:
+			var dome_b := [[HEAD.y + 0.04, 0.122, 0.129], [HEAD.y + 0.08, 0.123, 0.13], [HEAD.y + 0.115, 0.1, 0.105], [HEAD.y + 0.135, 0.0, 0.0]]
+			_lathe(model, _banded(dome_b, [[-1.0, beanie_brim], [HEAD.y + 0.08, knit]]), 6)
+		return
 	if near:
 		var dome := [[HEAD.y + 0.05, 0.119, 0.126], [HEAD.y + 0.085, 0.123, 0.13], [HEAD.y + 0.12, 0.11, 0.116], [HEAD.y + 0.148, 0.08, 0.085], [HEAD.y + 0.166, 0.041, 0.044], [HEAD.y + 0.172, 0.0, 0.0]]
 		_lathe(model, _plain(dome, knit), 10)
@@ -906,8 +934,13 @@ func _far_look(model, color, dress: int) -> void:
 	var waist := 0.205
 	var body: Array
 	if _layer() == "coat":
-		var leg = _skin if clothes == 3 else trousers
-		body = [[0.07, 0.0, 0.0, leg], [0.11, 0.102, 0.13, color], [waist, 0.1, 0.135, color], [waist, 0.1, 0.135, color], [top, 0.085, 0.135, color], [top + 0.03, 0.0, 0.0, color]]
+		var leg = _outfit.get("tights", _skin) if clothes == 3 else trousers
+		if clothes == 3:
+			# The dress body has no duplicated waist ring; the coat keeps that
+			# count so LOD 2 stays inside its budget with the scarf band.
+			body = [[0.07, 0.0, 0.0, leg], [0.11, 0.102, 0.13, color], [waist, 0.1, 0.135, color], [top, 0.085, 0.135, color], [top + 0.03, 0.0, 0.0, color]]
+		else:
+			body = [[0.07, 0.0, 0.0, leg], [0.11, 0.102, 0.13, color], [waist, 0.1, 0.135, color], [waist, 0.1, 0.135, color], [top, 0.085, 0.135, color], [top + 0.03, 0.0, 0.0, color]]
 	else:
 		match clothes:
 			2:
