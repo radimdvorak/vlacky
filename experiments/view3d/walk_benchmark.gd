@@ -44,6 +44,8 @@ var _dist_total := 0.0
 ## VI-A probe, "rigid" the VI-A2 static-vs-rigid-parts A/B (no shader
 ## segment runs at all, so it is safe on PowerVR devices).
 var _walk_mode := "shader"
+## Spawned walker count (WALKERS normally; 24 in the a7l realistic mode).
+var _walkers := WALKERS
 ## Baked animated limit (experiment/walk_limit, wrapper -WalkLimit);
 ## segment modes shader32/shader16 override it per segment.
 var _walk_limit := 32

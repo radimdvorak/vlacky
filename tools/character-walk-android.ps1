@@ -44,7 +44,7 @@ New-Item -ItemType Directory -Path $directory | Out-Null
 Write-Output "Měření chůze a sestavení: $directory"
 if (-not $Apk) {
     $Apk = Join-Path $directory 'walk.apk'
-    & "$PSScriptRoot\android.ps1" -Release -WalkProbe -WalkMode $WalkMode -Godot $tools.Godot -Jdk $tools.Jdk -Sdk $tools.Sdk -Output $Apk *> (Join-Path $directory 'build.log')
+    & "$PSScriptRoot\android.ps1" -Release -WalkProbe -WalkMode $WalkMode -WalkLimit $WalkLimit -Godot $tools.Godot -Jdk $tools.Jdk -Sdk $tools.Sdk -Output $Apk *> (Join-Path $directory 'build.log')
 }
 $package = 'cz.vlacky.hra.benchmark'
 $badging = & (Join-Path $tools.BuildTools 'aapt.exe') dump badging $Apk
