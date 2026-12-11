@@ -106,3 +106,44 @@ Do `tests/character_lod_checks.gd` (sada `view`) přibyly kontroly:
   Sedící postava ve vozidle cestu nechodí už z návrhu DTO
   (`walking` jen při skutečné chůzi po trase), proto v pevném režimu
   nedostává pivoty stejně jako ve shaderu; zvlášť se neotestovává.
+
+## Etapa E – vizuální výstupy a měření (PC)
+
+Vše v `C:\Users\drad\AppData\Local\Temp\vlacky-vi-b-people\` (ověřeno,
+soubory existují; mimo repozitář):
+
+- **Kontaktní tabule** `vi-b-boards\` – 3456 snímků: 18 vzhledů × všechny
+  normalizované oděvy (každé období, které daný vzhled skutečně nosí,
+  včetně vánočního 5 a letního sezónního 6) × LOD 0/1 × shader/rigid ×
+  pohled zepředu/zezadu/z boku/ze tří čtvrtin × fáze extrém kroku a míjení
+  (klidová póze má tentýž švih 0). `view.model_lod_enabled = true`,
+  herní světlo. Montáže: `sheet-front-rigid.png` (všech 18 vzhledů),
+  `sheet-side-shader-vs-rigid.png`, `sheet-seasons-rigid-side.png`,
+  `sheet-skirt-coat-detail.png`. Na tabuli je u všech vzhledů vidět
+  čistý krok bez protržení látky; u sukní a kabátů vycházejí nohy pod
+  lemem, u shaderu se lem lehce nese s nohou, u pevných částí zůstává
+  klidný. Vizuální shodu klidové pózy měří **diff po buňkách**:
+  shader vs. rigid při švihu 0 se liší průměrně v 3,0 % pixelů snímku,
+  nejhorší buňka 6,2 % (zadní pohled, vánoční oděvy; koncentrace na
+  bílém pásku vánoční čepice), maximální rozdíl 115/255. Jde o známé
+  omezení ručního shaderu proti standardnímu materiálu z VI-A
+  (pevné části mají v klidu přesně tentýž materiál i geometrii jako
+  vypnutý stav); na herní vzdálenost je páska malá, na kterou míru to
+  vadí v těsném přiblížení, posuzuje uživatel.
+- **Videa** `video\` (mp4, ~17,4 s, herní osvětlení, LOD zapnuté):
+  `vi-summer-shader/rigid`, `vi-skirt-shader/rigid`,
+  `vi-winter-shader/rigid`, `vi-christmas-shader/rigid`,
+  `vi-village-shader/rigid` (vesnice z nadhledu, 6 chodců se střídáním
+  vzhledů) a párové `vi-pair-summer/skirt/winter/christmas/village.mp4`
+  (shader vlevo, rigid vpravo; páry jsou dva po sobě jdoucí záznamy
+  téže trasy, ne synchronní záběr).
+- **Měření** (`--measure-vi-b`, PC, herní nadhled, 32 jdoucích se
+  střídáním všech 18 vzhledů a barev, segmenty static/shader/rigid
+  oběma směry): static P50 6,19–6,33 ms, shader 7,44–7,94 ms,
+  rigid 7,93–9,39 ms; `view.sync` P50 static 1,4 ms, shader 2,3–2,5 ms,
+  rigid 2,8–3,2 ms; draw calls static/shader ~725, rigid 1044 (+320,
+  tj. +10 na postavu); cache osob 6,23 MB static / 6,97 MB shader /
+  7,52 MB rigid, z toho odvozené pevné části 32 zdrojů = 548 900 B;
+  video paměť 98,4 / 98,9 / 99,2 MB. Směr rozdílů je konzistentní
+  s VI-A2 (rigid o něco dražší než shader, oba nad statickým během);
+  čísla jsou z jednoho běhu A/B/C/C/B/A na tomto PC, ne z mobilu.

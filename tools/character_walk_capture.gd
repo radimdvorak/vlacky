@@ -32,6 +32,9 @@ var _world
 var _view
 var _viewport: SubViewport
 var _failed := false
+## VI-B village videos: walk request forced at view build time ("" = the
+## setup's own default). Runtime switches between clips use `_set_walk_mode`.
+var _vi_b_request := ""
 
 
 func _initialize() -> void:
@@ -63,6 +66,33 @@ func _run() -> void:
 		return
 	if "--measure-rigid" in args:
 		await _measure_rigid()
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--measure-vi-b" in args:
+		await _measure_vi_b()
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--vi-b-videos" in args:
+		await _setup_plain()
+		await _vi_b_videos()
+		print("CAPTURE vi-b-videos done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--vi-b-village-rigid" in args:
+		_vi_b_request = "rigid"
+		await _setup_fixture()
+		await _clip_village_long()
+		print("CAPTURE vi-b-village-rigid done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--vi-b-village" in args:
+		await _setup_fixture()
+		await _clip_village_long()
+		print("CAPTURE vi-b-village done failed=", _failed)
 		_teardown()
 		quit(1 if _failed else 0)
 		return
@@ -269,7 +299,7 @@ func _make_view(walk_on: bool) -> void:
 	_viewport.own_world_3d = true
 	root.add_child(_viewport)
 	_view = View.new()
-	_view.options.person_walk_request = "shader" if walk_on else "off"
+	_view.options.person_walk_request = _vi_b_request if _vi_b_request != "" else ("shader" if walk_on else "off")
 	if "--ab-matte-off" in OS.get_cmdline_user_args():
 		_view.matte_lighting = false
 	_view.model_lod_enabled = true
@@ -1095,6 +1125,108 @@ func _a2_video() -> void:
 	_view.sync()
 	await _settle()
 	await _clip_walk("a2-side-winter", 0, Color("cf825b"), "side", 210.0, start)
+
+
+## VI-B detail videos on the plain ground line (game light, LOD on): the
+## same long side walk in summer (shader / rigid), the skirt look both
+## ways, the winter coat both ways and the Christmas coat on rigid parts.
+## Each clip walks 1200 world units at game speed (~17 s of frames); the
+## caller encodes MP4/GIF and stacks shader-vs-rigid pairs side by side.
+func _vi_b_videos() -> void:
+	var start := Vector2(600, 700)
+	var clips := [
+		["vi-summer-shader", "shader", 0, Color("cf825b")],
+		["vi-summer-rigid", "rigid", 0, Color("cf825b")],
+		["vi-skirt-rigid", "rigid", 2, Color("648fc0")],
+		["vi-skirt-shader", "shader", 2, Color("648fc0")],
+	]
+	for seg in clips:
+		_set_walk_mode(seg[1])
+		_view.sync()
+		await _settle(2)
+		await _clip_walk(seg[0], int(seg[2]), seg[3], "side", 1200.0, start)
+	_world._set_season("winter")
+	await _view.rebuild(_world.world_state)
+	_view.sync()
+	await _settle()
+	for seg in [["vi-winter-rigid", "rigid"], ["vi-winter-shader", "shader"]]:
+		_set_walk_mode(seg[1])
+		_view.sync()
+		await _settle(2)
+		await _clip_walk(seg[0], 0, Color("cf825b"), "side", 1200.0, start)
+	_world._set_christmas(true)
+	await _view.rebuild(_world.world_state)
+	_view.sync()
+	await _settle()
+	_set_walk_mode("rigid")
+	_view.sync()
+	await _settle(2)
+	await _clip_walk("vi-christmas-rigid", 0, Color("cf825b"), "side", 1200.0, start)
+	_set_walk_mode("shader")
+	_view.sync()
+	await _settle(2)
+	await _clip_walk("vi-christmas-shader", 0, Color("cf825b"), "side", 1200.0, start)
+
+
+## `--measure-vi-b`: short representative A/B/C/C/B/A (static / shader /
+## rigid) in the regular village overhead, 32 walking figures cycling all
+## 18 looks and the train colours (VI-B extension of `--measure-rigid`,
+## whose crowd was pilot looks only). Same crowd restart per segment;
+## adds per-frame `view.sync` timing and cache byte accounting.
+func _measure_vi_b() -> void:
+	await _setup_fixture()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	var focus: Vector3 = _view.point(Vector2(820, 520), 0.2)
+	_view.camera.global_position = focus + Vector3(0.0, 7.5, 5.0)
+	_view.camera.look_at(focus, Vector3.UP)
+	_view.camera.fov = 50.0
+	var people: Array = []
+	for i in 32:
+		var at := _rigid_home(i)
+		people.append(_person(i % 18, Main.TRAIN_COLORS[i % Main.TRAIN_COLORS.size()], at, at + Vector2(3000, 0)))
+	_view.sync()
+	_view.model_lod.update(720.0, true)
+	await _settle(4)
+	for mode in ["static", "shader", "rigid", "rigid", "shader", "static"]:
+		_set_walk_mode(mode)
+		_reset_rigid_people(people, 32)
+		_view.sync()
+		await _settle(3)
+		var times: Array = []
+		var sync_times: Array = []
+		var draws: Array = []
+		var prims: Array = []
+		var last := Time.get_ticks_usec()
+		for i in 180:
+			await RenderingServer.frame_post_draw
+			var now := Time.get_ticks_usec()
+			if i >= 10:
+				times.append((now - last) / 1000.0)
+				draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+				prims.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
+			last = now
+			var sync_start := Time.get_ticks_usec()
+			_view.sync()
+			if i >= 10:
+				sync_times.append((Time.get_ticks_usec() - sync_start) / 1000.0)
+			_view.model_lod.update(720.0)
+		times.sort()
+		draws.sort()
+		prims.sort()
+		sync_times.sort()
+		var helper = _view.get("_person_walk")
+		print("MEASURE_VI_B mode=%s slots=%d rigid_cache=%d rigid_bytes=%d person_cache_bytes=%d draws_med=%d prims_med=%d video_kb=%d ms_p50=%.3f ms_p95=%.3f ms_p99=%.3f sync_p50=%.3f sync_p95=%.3f" % [
+			mode,
+			int(helper.slot_count()) if helper != null else 0,
+			int(helper.rigid_cache_count()) if helper != null and helper.has_method("rigid_cache_count") else 0,
+			int(helper.rigid_cache_bytes()) if helper != null and helper.has_method("rigid_cache_bytes") else 0,
+			int(_view.model_lod.person_cache_bytes()),
+			int(draws[draws.size() / 2]), int(prims[prims.size() / 2]),
+			int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024,
+			_percentile(times, 0.5), _percentile(times, 0.95), _percentile(times, 0.99),
+			_percentile(sync_times, 0.5), _percentile(sync_times, 0.95)])
+	print("MEASURE_VI_B done")
 
 
 ## Repair round 1 (measurement only): 32 rigid walkers with leg shadows
