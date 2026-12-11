@@ -9,7 +9,7 @@ Experimentální větev `experiment/character-art-vi-animation` z `da2e435` (0.3
 - Človíček je **jeden sloučený `ArrayMesh` s vertex colors a jeden sdílený materiál** `view.vertex_material()` (`scripts/view3d/person_model.gd:6`), tedy jeden draw call. Barevné varianty jsou samostatné meshe v cache tvarů a variant (`look × LOD × dress`, LRU strop 540, `scripts/view3d/model_lod.gd:62`).
 - LOD jen vyměňuje `mesh` jediného `MeshInstance3D` (`model_lod.gd:563`); hranice postaviček `CHARACTER_MEDIUM` 25 a `CHARACTER_NEAR` 70 (`model_lod.gd:11`).
 - Polohu nastavuje `WorldView._sync_payloads()` (`scripts/view3d/world_view.gd:2134`). Postavičky s nezměněným `PayloadKey` se přeskočí (`world_view.gd:2264`), takže stojící postavičky dnes nestojí každý snímek nic.
-- Pohled z očí skrývá vlastní model přes vrstvu 2 (`_apply_subject`, `world_view.gd:2305`); kamera používá `figure_frame()` bez výskoku.
+- Pohled z očí skrývá vlastní model přes vrstvu 2 (`_apply_subject`, `world_view.gd:2314`); kamera používá `figure_frame()` bez výskoku.
 - Existující pohyby: výskok po ťuknutí (`PayloadPose.hop`, posun celého modelu), kolébání lodě (`world_view.gd:1654`), zakývání sněhuláka tweenem (`world_view.gd:441`), houpačka a kolotoč jako samostatné pivoty (`scripts/view3d/playground.gd`). Kostru ani shader pro animaci postav projekt zatím nemá.
 - Renderer: `gl_compatibility` na PC i mobilu (Godot 4.7).
 - Chůze: `WALK_SPEED` 70 jednotek/s (`scripts/figure_walks.gd:19`) × `SCALE` 0,02 = **1,4 jednotky 3D/s** při výšce človíčka ≈ 0,56, tedy ≈ 2,5 výšky postavy za sekundu. To je na hračku rychlé: krok bez klouzání vyžaduje buď dlouhý krok, nebo vysokou kadenci. Výtvarný kompromis je hlavní otázka pilotu; herní rychlost se neměnila.
