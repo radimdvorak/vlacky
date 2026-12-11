@@ -75,7 +75,7 @@ func _home(i: int) -> Vector2:
 
 func _run() -> void:
 	_walk_mode = String(ProjectSettings.get_setting("experiment/walk_mode", "shader"))
-	if _walk_mode != "rigid" and _walk_mode != "a7" and _walk_mode != "a7r" and _walk_mode != "a7s":
+	if _walk_mode != "rigid" and _walk_mode != "a7" and _walk_mode != "a7r" and _walk_mode != "a7s" and _walk_mode != "a7x":
 		_walk_mode = "shader"
 	var powervr: bool = ShadowCompatibility.required(OS.get_name(), RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name())
 	print("WALKBENCH ", JSON.stringify({
@@ -142,7 +142,18 @@ func _run() -> void:
 	# The VLACKY-5 shader isolation that used to run here is concluded
 	# (results in work/character-art-vi.md); this probe never creates a
 	# walk shader/material itself, on any device.
-	if _walk_mode == "a7r":
+	if _walk_mode == "a7x":
+		# Combined single run: confirmatory reverse-order chase
+		# (C/B/A/A/B/C) followed by the leg-shadow ABBA (overhead,
+		# rigid parts), so the tablet heats up only once.
+		for seg_mode in ["rigid", "shader", "static", "static", "shader", "rigid"]:
+			await _segment("chase-walk90", seg_mode, 25.0, "chase")
+		await _segment("shadow90", "rigid", 25.0, "overhead", true)
+		await _segment("shadow90", "rigid", 25.0, "overhead", false)
+		await _segment("shadow90", "rigid", 25.0, "overhead", false)
+		await _segment("shadow90", "rigid", 25.0, "overhead", true)
+		print("WALKPROBE_MEASURED")
+	elif _walk_mode == "a7r":
 		# Confirmatory reverse-order run (chase scene only, the scene
 		# with the largest steady P95 increment in the main run):
 		# C/B/A/A/B/A mirrored to C/B/A/A/B/C order.

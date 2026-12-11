@@ -7,7 +7,7 @@ param(
     [switch]$KeepInstalled,
     # Walk variant baked into the probe build: 'shader' (VI-A, never on
     # PowerVR) or 'rigid' (VI-A2 static-vs-rigid A/B, safe there).
-    [ValidateSet('shader','rigid','a7','a7r','a7s')][string]$WalkMode = 'shader',
+    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x')][string]$WalkMode = 'shader',
     [ValidateRange(60, 1200)][int]$TimeoutSeconds = 600
 )
 # Character Art VI-A walk benchmark on Android: 90 walking figures, A/B/B/A
