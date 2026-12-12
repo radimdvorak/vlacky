@@ -223,7 +223,7 @@ func _run() -> void:
 	if win_size.x <= 0 or win_size.y <= 0:
 		win_size = Vector2i(1280, 720)
 	_viewport.size = win_size
-	_viewport.msaa_3d = Viewport.MSAA_2X
+	_viewport.msaa_3d = ViewMode.android_msaa(RenderingServer.get_video_adapter_name()) if closure else Viewport.MSAA_2X
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_viewport.own_world_3d = true
 	_container.add_child(_viewport)
@@ -237,7 +237,25 @@ func _run() -> void:
 	get_viewport().canvas_cull_mask = ViewMode.OVERLAY_BIT
 	_view = View.new()
 	_view.model_lod_enabled = true
+	if closure:
+		if _view.options.uses_painted_ground(OS.get_name(), RenderingServer.get_video_adapter_name()):
+			_view.use_painted_shadows()
+		_view.shadows_enabled = _world.shadows_3d and _view.options.allows_shadows()
+		_view.compact_shadows = _view.options.uses_compact_shadows(OS.get_name())
 	_viewport.add_child(_view)
+	if closure:
+		# Use the game's landscape policy on the benchmark view without entering it.
+		var controller: ViewMode = _world.view_mode
+		var game_view := controller.view
+		var game_mode := controller.mode
+		controller.view = _view
+		controller.mode = ViewMode.LANDSCAPE
+		controller.apply_shadows()
+		controller.view = game_view
+		controller.mode = game_mode
+		print("WALKPROBE_CLOSURE_SHADOWS ", JSON.stringify({"sun": _view.sun.shadow_enabled,
+			"painted": _view.painted_shadows, "fake": _view.fake_shadows_visible,
+			"compact": _view.compact_shadows, "msaa": _viewport.msaa_3d}))
 	await get_tree().process_frame
 	# The window size can settle only after the first frame (notably on
 	# Android); adopt the real size once it is known.
