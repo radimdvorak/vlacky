@@ -51,6 +51,7 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 				if not inside: gaps += 1
 		check.call(gaps == 0, "Shoulder stroke has no open wedge around its bends: %s (%d uncovered probes)" % [name, gaps])
 	check.call(View.SurfaceDetails.painted_ground("Android", "Adreno (TM) 610") and View.SurfaceDetails.painted_ground("Android", "PowerVR B-Series BXM-8-256") and not View.SurfaceDetails.painted_ground("Windows", "Adreno (TM) 610") and not View.SurfaceDetails.painted_ground("Windows", "PowerVR B-Series BXM-8-256") and not View.SurfaceDetails.painted_ground("Android", "Adreno (TM) 620") and not View.SurfaceDetails.painted_ground("Android", "Mali-G57"), "Ground-mask defaults are limited to the measured tablet and phone GPUs")
+	check.call(View.SurfaceDetails.default_walk_limit("Android", "Adreno (TM) 610") == 16 and View.SurfaceDetails.default_walk_limit("Android", "Adreno 610") == 16 and View.SurfaceDetails.default_walk_limit("Android", "PowerVR B-Series BXM-8-256") == 32 and View.SurfaceDetails.default_walk_limit("Android", "Adreno (TM) 620") == 32 and View.SurfaceDetails.default_walk_limit("Android", "Mali-G57") == 32 and View.SurfaceDetails.default_walk_limit("Windows", "Adreno (TM) 610") == 32 and View.SurfaceDetails.default_walk_limit("Windows", "NVIDIA GeForce RTX 4060") == 32 and View.SurfaceDetails.default_walk_limit("Linux", "") == 32, "Default walk limit is 16 only on Galaxy Tab A7 (Adreno 610 on Android), 32 on G73, PC and every other GPU")
 	var policy := View.new()
 	tree.root.add_child(policy)
 	policy.use_painted_shadows()

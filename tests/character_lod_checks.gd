@@ -2112,11 +2112,13 @@ static func _animal_model_checks(view, world, check: Callable) -> void:
 ## LOD 0/1 gain the UV2 part attribute (LOD 2 stays plain) and the rig
 ## mapping keeps every vertex at or above the ground through the gait.
 static func _animal_walk_checks(view, world, tree, check: Callable) -> void:
-	check.call(RenderOptions.gameplay().animal_walk_request == "off"
+	check.call(RenderOptions.gameplay().animal_walk_request == "auto"
 		and RenderOptions.diagnostic(RenderOptions.PROFILE_LEGACY_TABLET).animal_walk_request == "off"
 		and RenderOptions.diagnostic(RenderOptions.PROFILE_ORIGINAL).animal_walk_request == "off"
-		and view.options.animal_walk_request == "off",
-		"The animal walk request defaults to off in every render profile")
+		and RenderOptions.diagnostic(RenderOptions.PROFILE_NO_MSAA).animal_walk_request == "off",
+		"The animal walk request defaults to auto in the game profile and off in diagnostic profiles")
+	# The legacy-template checks below opt back into the off path explicitly.
+	view.options.animal_walk_request = "off"
 	check.call(AnimalRig.pivot_for("dog", AnimalRig.PART_LEG_FRONT_ZPOS) == Vector3(0.085, 0.095, 0.062)
 		and absf(AnimalRig.limb_angle("dog", 1, 0.0, 1.0) - 0.16) < 0.0001
 		and absf(AnimalRig.limb_angle("dog", 4, 0.0, 1.0) - 0.16) < 0.0001
@@ -4356,11 +4358,37 @@ static func _vi_b_cache_churn_checks(walk_lod, check: Callable) -> void:
 
 static func _walk_checks(view, world, people, tree, check: Callable) -> void:
 	var shirt := Color("cf825b")
-	check.call(RenderOptions.gameplay().person_walk_request == "off"
+	check.call(RenderOptions.gameplay().person_walk_request == "auto"
+		and RenderOptions.gameplay().animal_walk_request == "auto"
 		and RenderOptions.diagnostic(RenderOptions.PROFILE_LEGACY_TABLET).person_walk_request == "off"
-		and RenderOptions.diagnostic(RenderOptions.PROFILE_ORIGINAL).person_walk_request == "off",
-		"The walk pilot switch defaults to off in every render profile")
-	check.call(view.options.person_walk_request == "off", "The game view keeps the walk request off by default")
+		and RenderOptions.diagnostic(RenderOptions.PROFILE_LEGACY_TABLET).animal_walk_request == "off"
+		and RenderOptions.diagnostic(RenderOptions.PROFILE_ORIGINAL).person_walk_request == "off"
+		and RenderOptions.diagnostic(RenderOptions.PROFILE_BALANCED).animal_walk_request == "off",
+		"Game defaults walk on with auto for both families; diagnostic profiles keep it off")
+	# This suite's view is fresh from the default game profile here (the
+	# checks before _walk_checks never touch the walk requests).
+	check.call(view.options.person_walk_request == "auto"
+		and view.options.animal_walk_request == "auto",
+		"A fresh game view defaults both walk requests to auto")
+	# The legacy-path checks below opt back into off explicitly.
+	view.options.person_walk_request = "off"
+	view.options.animal_walk_request = "off"
+	view.sync()
+	check.call(RenderOptions.gameplay("Android", "Adreno (TM) 610").person_walk_max_animated == 16
+		and RenderOptions.gameplay("Android", "Adreno 610").person_walk_max_animated == 16
+		and RenderOptions.gameplay("Android", "PowerVR B-Series BXM-8-256").person_walk_max_animated == 32
+		and RenderOptions.gameplay("Android", "Adreno (TM) 620").person_walk_max_animated == 32
+		and RenderOptions.gameplay("Windows", "Adreno (TM) 610").person_walk_max_animated == 32
+		and RenderOptions.gameplay("Windows", "NVIDIA GeForce RTX 4060").person_walk_max_animated == 32,
+		"The gameplay profile walk limit defaults to 16 on Galaxy Tab A7 and 32 elsewhere")
+	var explicit_opts = RenderOptions.gameplay("Android", "Adreno (TM) 610")
+	explicit_opts.person_walk_max_animated = 8
+	explicit_opts.person_walk_request = "rigid"
+	explicit_opts.animal_walk_request = "off"
+	check.call(explicit_opts.person_walk_max_animated == 8
+		and explicit_opts.person_walk_request == "rigid"
+		and explicit_opts.animal_walk_request == "off",
+		"Explicit limit and technique assignments override the gameplay device defaults")
 	check.call(PersonWalk.pick_technique("off", true) == PersonWalk.TECHNIQUE_NONE
 		and PersonWalk.pick_technique("rigid", true) == PersonWalk.TECHNIQUE_RIGID
 		and PersonWalk.pick_technique("shader", true) == PersonWalk.TECHNIQUE_RIGID

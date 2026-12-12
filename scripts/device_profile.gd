@@ -50,6 +50,17 @@ static func painted_ground(platform: String, adapter: String) -> bool:
 	return platform == "Android" and (gpu == ADRENO610 or gpu.contains(BXM8256))
 
 
+## Default shared cap of simultaneously animated walking figures: the
+## measured Galaxy Tab A7 (Adreno 610 on Android, same exact-name rule
+## as painted_ground) walks with 16; every other platform/GPU keeps
+## the full 32. Pure function; an explicitly configured limit always
+## overrides this default.
+static func default_walk_limit(platform: String, adapter: String) -> int:
+	if platform == "Android" and normalize_gpu(adapter) == ADRENO610:
+		return 16
+	return 32
+
+
 ## The PowerVR BXM opaque depth shader compiler crash (VLACKY-5) needs the
 ## compatible shadow materials on Android OpenGL.
 static func shadow_workaround_required(platform: String, renderer: String, adapter: String) -> bool:
