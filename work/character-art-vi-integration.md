@@ -97,12 +97,10 @@ Data: [benchmarks/character-art-vi-integration-pc-2026-12-12.json](benchmarks/ch
 
 ## Otevřená rizika
 
-- A7 nesplňuje 40 ms ani bez animace (statika P95 56–58 ms); animace tam přidá ~2 ms P50.
-- Na A7 trvalo úplně první přepnutí na shader ~8,5 s, v dalších dvou bězích ~1,5 s.
-  Pravděpodobně první překlad shaderů; příčina neověřená.
-- Sonda na Androidu kreslí 3D mimo obrazovku (displej ukazuje jen barvu pozadí), takže
-  časy neobsahují závěrečné složení na displej. Absolutní P95 je tím mírně optimistické.
-- Vzhled pevných částí na G73 není ověřen: snímek z PowerVR vyšel celý bílý.
+- A7 nesplňuje 40 ms ani s 8 postavami bez animace (P95 ~57 ms); příčina chvostu neurčena,
+  s počtem postav neroste.
+- Úplně první zapnutí shaderu na A7 (prázdná cache) zastaví obraz na ~8,5 s.
+- Vzhled pevných částí na G73 není ověřen: sonda tam na displej 3D nekreslí a readback je bílý.
 - Pevné části: téměř dvojnásobek draw calls v měřené scéně (G73 to zvládá) a jednorázové
   zaškubnutí, když se najednou dělí mnoho meshů (na G73 přepnutí celé scény kolem 0,8 s).
 - Změna limitu 0 ↔ nenula a změna techniky přestaví modely v jednom snímku. Hra pro to nemá
@@ -148,3 +146,46 @@ Spuštění (benchmark zůstává nainstalovaný, jen SDK `adb`):
 ```
 
 Výchozí zapnutí animace a limit podle zařízení zůstávají k rozhodnutí.
+
+## Škálování a limity na A7 (2026-12-12, na displeji)
+
+Jeden běh, jeden APK, 25 s na segment po 5 s zahřátí, stejná kamera a obnovený počáteční stav
+dopravy (13 vozidel). Sonda nově kreslí 3D na displej stejnou cestou jako hra, 2D mapa a lišta
+se nekreslí (ověřeno snímkem displeje). Revize sondy `441bc2b`, produkční kód `3288ace`.
+Data: [benchmarks/character-art-vi-integration-scaling-2026-12-12.json](benchmarks/character-art-vi-integration-scaling-2026-12-12.json).
+
+| Postavy (lidé+zvířata) | Animováno | P50 | P95 | P99 | `view.sync` | main_update | > 40 ms | draws | prims (tis.) |
+|---|---|---|---|---|---|---|---|---|---|
+| 8 (5+3) | 0 | 38,3 | 56,8 | 62,1 | 8,6 | 31,8 | 27 % | 426 | 495 |
+| 8 | 8 | 38,0 | 57,0 | 62,1 | 10,2 | 31,9 | 28 % | 419 | 484 |
+| 16 (11+5) | 0 | 40,1 | 56,8 | 59,2 | 9,7 | 33,3 | 44 % | 450 | 544 |
+| 16 | 16 | 40,6 | 54,9 | 58,8 | 11,1 | 33,9 | 51 % | 450 | 533 |
+| 24 (16+8) | 0 | 43,2 | 55,3 | 59,2 | 9,2 | 36,2 | 61 % | 486 | 634 |
+| 24 | 24 | 44,6 | 56,7 | 59,0 | 12,4 | 37,0 | 65 % | 495 | 622 |
+| 36 (24+12) | 0 | 47,1 | 56,3 | 65,1 | 9,4 | 39,9 | 71 % | 540 | 754 |
+| 36 | 8 | 48,2 | 55,4 | 57,5 | 12,0 | 40,4 | 74 % | 538 | 739 |
+| 36 | 16 | 48,8 | 56,6 | 60,2 | 12,6 | 40,8 | 74 % | 534 | 752 |
+| 36 | 32 | 49,6 | 58,1 | 62,0 | 13,7 | 41,5 | 75 % | 536 | 739 |
+
+Časy v ms. Video paměť 125,8–127,2 MB (animace ~+0,5 MB); statickou paměť release build nehlásí.
+
+- **Počet postav stojí víc než animace:** statika 8 → 36 postav +8,8 ms P50 (~0,3 ms na postavu),
+  animace 32 z 36 postav +2,5 ms.
+- **Cena animace (P50):** 8 postav ~0, 16 +0,5, 24 +1,4, 36 (32 animovaných) +2,5 ms.
+- **Limit ve scéně 36:** 8 +1,1, 16 +1,7, 32 +2,5 ms. Rozdíl 16 proti 32 je 0,8 ms.
+- **P95** (55–58 ms) s počtem postav ani s animací zřetelně neroste, rozdíly jsou v šumu.
+- **Omezení:** jeden běh bez ABBA; ujetá vzdálenost vozidel se mezi segmenty liší (283–347 m),
+  takže rozdíly kolem 1 ms jsou nejisté. Ve scéně 36 lidé částečně zakrývají některá zvířátka.
+- **První zapnutí:** příprava režimu 0 ms, první `view.sync` ~0,69 s se studenou i zahřátou cache.
+  Jeden snímek po přepnutí trval po `pm clear` 8 465 ms, se zahřátou cache 188 ms. Jde tedy
+  o práci při prvním kreslení s prázdnou cache, prakticky jistě překlad shaderů. Neoptimalizováno.
+- **G73:** výkon se neopakoval. Vzhled zvířátek v pevných částech ověřit nešel.
+
+### Doporučený výchozí limit
+
+- **Galaxy Tab A7: 16.** Do 16 postav se hýbou všechny za nejvýš ~0,5 ms; ve velkém světě
+  drží přírůstek kolem 1,7 ms. Limit 8 by ušetřil už jen 0,6 ms. Limit 32 stojí o 0,8 ms víc
+  a je obhajitelný také.
+- **Moto G73: 32** (změřeno dříve, P95 21–22 ms).
+- Hra má jeden společný limit (`person_walk_max_animated = 32`); rozdílná hodnota podle
+  zařízení by vyžadovala malou změnu produkčního kódu. Animace zůstávají výchozí vypnuté.
