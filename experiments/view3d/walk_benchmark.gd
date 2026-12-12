@@ -152,6 +152,8 @@ func _res_seconds() -> float:
 
 func _run() -> void:
 	_walk_mode = String(ProjectSettings.get_setting("experiment/walk_mode", "shader"))
+	var intermediate := _walk_mode == "a7res80"
+	if intermediate: _walk_mode = "a7res"
 	if _walk_mode not in ["rigid", "a7", "a7r", "a7s", "a7x", "a7l", "joint", "jointr", "scale", "closeup", "a7wish", "a7wish_live", "a7res"]:
 		_walk_mode = "shader"
 	# PC runs override the baked mode from the command line (the APK
@@ -174,7 +176,7 @@ func _run() -> void:
 	var powervr: bool = ShadowCompatibility.required(OS.get_name(), RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name())
 	print("WALKBENCH ", JSON.stringify({
 		"start": true, "os": OS.get_name(), "adapter": RenderingServer.get_video_adapter_name(),
-		"powervr_required": powervr, "walkers": _walkers, "walk_limit": _walk_limit, "walk_mode": _walk_mode,
+		"powervr_required": powervr, "walkers": _walkers, "walk_limit": _walk_limit, "walk_mode": "a7res80" if intermediate else _walk_mode,
 		"wish_live": _wish_live,
 		"walk_powervr_blocked": powervr and not PersonWalk.POWERVR_VARIANT_VERIFIED and not _walk_mode in ["rigid", "joint", "jointr", "a7wish"],
 	}))
@@ -338,6 +340,24 @@ func _run() -> void:
 			if total == 36:
 				await _segment("scale-36-shader8", "joint_shader8", scale_s, "joint", true, false, 5.0)
 				await _segment("scale-36-shader16", "joint_shader16", scale_s, "joint", true, false, 5.0)
+		print("WALKPROBE_MEASURED")
+	elif intermediate:
+		# Only the intermediate scale, plus a matching full-size proof shot.
+		_scale_persons = 5
+		_scale_animals = 3
+		await _window_shot("100")
+		_render_factor = 0.8
+		_resize_probe()
+		await _settle(4)
+		_wish_active = true
+		await _segment("a7res-80", "joint_static", _res_seconds(), "joint", true, false, 5.0)
+		_wish_active = false
+		await _window_shot("80")
+		_scale_persons = 24
+		_scale_animals = 12
+		_wish_active = true
+		await _segment("a7res-80-on16", "joint_shader16", _res_seconds() * 0.55, "joint", true, false, 3.0)
+		_wish_active = false
 		print("WALKPROBE_MEASURED")
 	elif _walk_mode == "a7res":
 		# VII-C render-resolution isolation in one APK: the a7wish_live

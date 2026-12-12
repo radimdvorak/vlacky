@@ -7,7 +7,7 @@ param(
     [switch]$KeepInstalled,
     # Walk variant baked into the probe build: 'shader' (VI-A, never on
     # PowerVR) or 'rigid' (VI-A2 static-vs-rigid A/B, safe there).
-    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr','scale','closeup','a7wish','a7wish_live','a7res')][string]$WalkMode = 'shader',
+    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr','scale','closeup','a7wish','a7wish_live','a7res','a7res80')][string]$WalkMode = 'shader',
     [ValidateSet('0','8','16','32')][string]$WalkLimit = '32',
     [ValidateRange(60, 1200)][int]$TimeoutSeconds = 600
 )
@@ -93,7 +93,7 @@ try {
         # benchmark package owns the focus (mCurrentFocus) and capture
         # the window byte-for-byte (no rescale, no sharpening); a focus
         # mismatch only skips the shot (the lead takes the ADB frame).
-        if ($WalkMode -eq 'a7res') {
+        if ($WalkMode -in 'a7res','a7res80') {
             foreach ($line in $log) {
                 if ($line -match 'WINDOW (\{.*\})') {
                     $mark = $Matches[1] | ConvertFrom-Json
@@ -161,7 +161,7 @@ try {
     # The variant is baked into the APK at build time: a reused -Apk built
     # for the other variant would silently measure the wrong thing.
     if ($WalkMode -eq 'rigid' -and ($startInfo -eq $null -or $startInfo.walk_mode -ne 'rigid')) { throw "Dodané APK neběží v rigid režimu (walk_mode=$($startInfo.walk_mode)); přebuilděte bez -Apk." }
-    if ($WalkMode -eq 'a7res' -and ($startInfo -eq $null -or $startInfo.walk_mode -ne 'a7res')) { throw "Dodané APK neběží v režimu a7res (walk_mode=$($startInfo.walk_mode)); přebuilděte bez -Apk." }
+    if ($WalkMode -in 'a7res','a7res80' -and ($null -eq $startInfo -or $startInfo.walk_mode -ne $WalkMode)) { throw "Dodané APK neběží v režimu $WalkMode (walk_mode=$($startInfo.walk_mode)); přebuilděte bez -Apk." }
     $walkFallback = $startInfo -ne $null -and $startInfo.walk_powervr_blocked -eq $true
     if ($walkFallback) { Write-Output "Chůze na tomto zařízení zablokována fallbackem (PowerVR, VLACKY-5): zapnuté segmenty běží staticky." }
     if ($deadSegments.Count -gt 0 -and -not $walkFallback) { throw "Zapnuté segmenty bez jediné animované postavičky: $($deadSegments.label -join ', '). Logy: $directory" }
@@ -281,6 +281,19 @@ try {
     # on-arm pins 16 animated (unless the PowerVR fallback blocks the
     # shader, as in the dead-segment gate above), traffic travelled
     # and wishes ran live in every arm. Results are already saved.
+    if ($WalkMode -eq 'a7res80') {
+        $base = $results | Where-Object { $_.label -eq 'a7res-80' } | Select-Object -First 1
+        $animated = $results | Where-Object { $_.label -eq 'a7res-80-on16' } | Select-Object -First 1
+        if ($null -eq $base -or $null -eq $animated) { throw "Chybí ramena 80 %. Logy: $directory" }
+        foreach ($arm in @($base, $animated)) {
+            if (-not $arm.scale_valid -or [math]::Abs([double]$arm.render_factor - 0.8) -gt 0.001 -or $arm.viewport_w -le 0 -or $arm.viewport_h -le 0 -or $arm.vehicles_tracked -ne 13 -or $arm.travelled_vehicles_m -le 0 -or $arm.wish_skip -or $arm.wish_calls -le 0) {
+                throw "Neplatné rameno 80 % $($arm.label). Logy: $directory"
+            }
+        }
+        if ($base.declared_figures -ne 8 -or $base.seconds -lt 13.5 -or $base.walkers_animated_max -ne 0 -or $animated.declared_figures -ne 36 -or $animated.walkers_animated_min -ne 16 -or $animated.animals_animated_now -lt 1 -or $animated.animals_animated_now -ge 16) {
+            throw "Neplatné obsazení nebo animace ramen 80 %. Logy: $directory"
+        }
+    }
     if ($WalkMode -eq 'a7res') {
         $resArms = @($results | Where-Object { $null -ne $_.PSObject.Properties['label'] -and $_.label -like 'a7res-*' })
         $resBad = @()
