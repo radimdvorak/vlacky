@@ -2915,8 +2915,23 @@ func _is_walk_hidden(id: int) -> bool:
 ## before the frame draws, so the cap holds in that same frame and a
 ## figure switched without a slot ends up plain. A switch inside
 ## `_sync_payloads` is consumed by that sync's own walk pass.
+## Whether a walk-mode change is still waiting for the next sync to
+## recreate its models (changed while this view was inactive, e.g. in
+## the 2D map). The LOD hooks must not select or attach under the new
+## settings on the stale models in that state: on return from the map
+## the preparation path runs a LOD pass before the first sync, and
+## attaching the new technique there would spawn shader instances for
+## every stale holder (decaying ones included) before the rebuild —
+## past a simultaneously lowered limit. The mode-change rebuild in
+## the next sync owns the switch instead.
+func _walk_mode_change_pending() -> bool:
+	return _walk_mode_effective() != _walk_mode_on or _animal_walk_mode_effective() != _animal_walk_mode_on
+
+
 func on_character_lod_switched(_model: Node3D) -> void:
 	if _person_walk == null or (_walk_mode_effective() == "" and _animal_walk_mode_effective() == ""):
+		return
+	if _walk_mode_change_pending():
 		return
 	_walk_refresh_needed = true
 
@@ -2928,6 +2943,8 @@ func on_character_lod_pass_finished() -> void:
 		return
 	_walk_refresh_needed = false
 	if _person_walk == null or (_walk_mode_effective() == "" and _animal_walk_mode_effective() == ""):
+		return
+	if _walk_mode_change_pending():
 		return
 	_refresh_walk_slots(0.0)
 

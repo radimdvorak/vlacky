@@ -267,6 +267,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	_cache_scenario_checks(view, check)
 	await _season_switch_checks(view, check)
 	await _inactive_season_checks(view, check)
+	await _inactive_return_walk_checks(view, world, tree, check)
 	await _steady_sync_checks(view, check)
 	_variant_checks(view, world, check)
 	await _still_person_checks(view, world, people, check)
@@ -1271,6 +1272,152 @@ static func _inactive_season_checks(view, check: Callable) -> void:
 	for i in 3:
 		await tree.process_frame
 	view.sync()
+
+## Scenario (i): technique and limit change while the 3D view is inactive
+## (2D map). On return, the preparation path runs a LOD pass BEFORE the
+## first sync; the LOD hook must not attach the new technique to the
+## stale holders (that would spawn shader instances past the lowered
+## limit before the mode-change rebuild). Driven through the real
+## Main.set_view_mode return path; only frame awaits drive the view
+## (no manual syncs that would mask the ordering).
+static func _inactive_return_walk_checks(view, world, tree: SceneTree, check: Callable) -> void:
+	var main = view.get_parent()
+	check.call(main != null and main.has_method("set_view_mode"), "The inactive-return scenario drives the real Main view-mode path")
+	if main == null or not main.has_method("set_view_mode"):
+		return
+	main.set_view_mode(1)
+	while main.view_mode != null and main.view_mode.preparing:
+		await tree.process_frame
+	var vm_view = main.view_mode.view
+	if vm_view == null:
+		main.set_view_mode(0)
+		return
+	var season_saved: String = vm_view.season
+	vm_view.options.person_walk_request = "rigid"
+	vm_view.options.animal_walk_request = "off"
+	vm_view.options.person_walk_max_animated = 32
+	vm_view.sync()
+	vm_view.sync()
+	var center2d := Vector2(1700, 500)
+	var walkers: Array = []
+	for i in 12:
+		var at := center2d + Vector2(-80.0 + float(i) * 15.0, -30.0 + float(i % 3) * 25.0)
+		var walker := _vi_person(world, shirt_color(i + 2), i % 18, at)
+		walker.walk_to(at + Vector2(2000, 0), 2000.0 / 70.0)
+		walkers.append(walker)
+	var helper = vm_view._walk_helper()
+	# Chase camera on the first walker (hidden as the cab subject; the
+	# other eleven walk beside it and stay near LOD 0/1).
+	main.view_mode.set_mode(2, walkers[0].get_instance_id())
+	var rigid_holders := 0
+	var deadline := Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		vm_view.model_lod.update(720.0, true)
+		vm_view.sync()
+		rigid_holders = 0
+		for walker2 in walkers:
+			var wnode: Node3D = vm_view.payloads.get(walker2.get_instance_id())
+			if wnode != null and _rigid_pivots_of(wnode).size() == 2:
+				rigid_holders += 1
+		if rigid_holders >= 10:
+			break
+	check.call(rigid_holders >= 10, "Inactive-return fixture: %d rigid holders before going to the map" % rigid_holders)
+	# Into the map; change technique rigid->shader and limit 32->8 there,
+	# plus a season change so the return takes the preparation path
+	# (LOD pass inside _prepare, before the first _process sync).
+	main.set_view_mode(0)
+	for i in 2:
+		await tree.process_frame
+	main._set_season("winter" if season_saved != "winter" else "summer")
+	main.set_calendar_month(1)
+	main._set_christmas(false)
+	vm_view.options.person_walk_request = "shader"
+	vm_view.options.person_walk_max_animated = 8
+	# Stale LOD 2 models on return: the preparation LOD pass switches
+	# them back near LOD 0/1, which is what arms the pass-finished hook
+	# before the first sync (the bug's exact ordering).
+	for walker_leaf in walkers:
+		var leaf_node: Node3D = vm_view.payloads.get(walker_leaf.get_instance_id())
+		if leaf_node != null:
+			vm_view.model_lod.set_character_lod(leaf_node, 2)
+	for i in 2:
+		await tree.process_frame
+	var applies_before: int = helper.material_applies
+	main.view_mode.set_mode(2, walkers[0].get_instance_id())
+	# The return's LOD pass before the first sync (the preparation
+	# path's ordering), driven synchronously here so no _process sync
+	# can recreate the models first and mask the hook's behaviour.
+	vm_view.model_lod.update(720.0, true)
+	var applies_at_return: int = helper.material_applies - applies_before
+	while main.view_mode != null and main.view_mode.preparing:
+		await tree.process_frame
+	var settled := false
+	var stable := 0
+	deadline = Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		if helper.slot_count() <= 8 and helper.physical_shader_instances() <= 8:
+			stable += 1
+			if stable >= 3:
+				settled = true
+				break
+		else:
+			stable = 0
+	var applies_delta: int = helper.material_applies - applies_before
+	var shader_present := false
+	for walker3 in walkers:
+		var snode: Node3D = vm_view.payloads.get(walker3.get_instance_id())
+		if snode != null and snode.get_child_count() > 0 \
+				and (snode.get_child(0) as MeshInstance3D).material_override is ShaderMaterial:
+			shader_present = true
+			break
+	check.call(settled and shader_present and helper.physical_shader_instances() <= 8 \
+		and applies_at_return <= 8 and applies_delta <= 16,
+		"Return from the map after rigid->shader and limit 32->8 in the map: no shader instances past the new limit (holders %d, physical %d, applies at return %d, total %d)" % [helper.slot_count(), helper.physical_shader_instances(), applies_at_return, applies_delta])
+	# Limit-only decrease in the map (same technique): no new physical
+	# instance may appear above the pre-return count on the way back.
+	vm_view.options.person_walk_max_animated = 32
+	deadline = Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		if helper.physical_shader_instances() >= 10:
+			break
+	var phys_before: int = helper.physical_shader_instances()
+	main.set_view_mode(0)
+	for i in 2:
+		await tree.process_frame
+	vm_view.options.person_walk_max_animated = 8
+	main.view_mode.set_mode(2, walkers[0].get_instance_id())
+	while main.view_mode != null and main.view_mode.preparing:
+		await tree.process_frame
+	var max_physical_return := 0
+	settled = false
+	stable = 0
+	deadline = Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		max_physical_return = maxi(max_physical_return, helper.physical_shader_instances())
+		if helper.slot_count() <= 8 and helper.physical_shader_instances() <= 8:
+			stable += 1
+			if stable >= 3:
+				settled = true
+				break
+		else:
+			stable = 0
+	check.call(phys_before >= 10 and settled and max_physical_return <= phys_before,
+		"Limit-only decrease 32->8 in the map creates no new shader instance on return (physical before %d, max during return %d)" % [phys_before, max_physical_return])
+	main.set_view_mode(0)
+	for walker4 in walkers:
+		world._cargo.erase(walker4)
+		walker4.queue_free()
+	vm_view.options.person_walk_request = "off"
+	vm_view.options.person_walk_max_animated = 32
+	main._set_season(season_saved)
+	for i in 3:
+		await tree.process_frame
+	view.sync()
+
 
 ## Steady state must be free of the displayed-dress scan: once every payload
 ## wears the current dress, syncs neither iterate the payload looks for
