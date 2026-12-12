@@ -22,6 +22,21 @@ Pravidla pro agenty (`-KeepInstalled`, `-Device`, P95 limity) jsou v [AGENTS.md]
 
 Chůze postaviček se měří sondou `experiments/view3d/walk_benchmark.gd` přes `tools/character-walk-android.ps1` (`-Device`, `-KeepInstalled`, `-Apk` pro už sestavené APK, `-WalkMode` peče variantu sondy, `-WalkLimit 0|8|16|32` peče výchozí limit animovaných pro segmenty bez vlastního limitu). Realistické limitní měření: `-WalkMode a7l` (24 chodců, scény overhead + chase, segmenty static/shader32/shader16/static po 25 s; výsledky a pasáž „Limit animovaných a realistické měření A7" v [work/character-art-vi.md](../../work/character-art-vi.md)).
 
+### Rychlá sonda A7: `hitch_gameplay` (regular, Maintenance VII-A)
+
+Profil běží v reálném čase na generované fixtuře `regular` (bez `-WorldFile`), jen aktivní 3D pohledy `near`/`cab`, statická kamera. Čistý baseline = recorder bez `CpuProbe` (`-HitchNoProbes`); běh se sondami slouží jen k atribuci, ne k plynulosti (režie sond na PC +2,4 ms `main_update`, viz [work/maintenance-vi-e5-results.md](../../work/maintenance-vi-e5-results.md)). Sondy (`frame` = index snímku včetně warmupu, `wall_ms` unix ms, `t` = konec snímku od začátku okna, `frame_ms` = interval předchozí konec → tento konec) a sloupce `update_ms`/`render_ms`/`before_ms`/`draw_wait_ms`, `traffic.advance`, `view.sync` viz `experiments/view3d/hitch_recorder.gd` a `experiments/view3d/comparison.gd`. GPU časy `viewport_cpu_ms`/`viewport_gpu_ms` jdou přes skutečné `RenderingServer.viewport_get_measured_render_time_*`; renderer bez měření hlásí -1.
+
+```powershell
+# čistý baseline, jeden pohled (rychlý), bez screenshotů
+tools/experiment-3d-android.ps1 -Fixture regular -Profile hitch_gameplay -Device <id> -KeepInstalled -NoScreenshots `
+  -FrameGuard off -MeasureSeconds 60 -HitchThreshold 45 -HitchViews near -HitchNoProbes -HitchWalkLimit 0
+# atribuce se sondami: stejný příkaz bez -HitchNoProbes
+# opakování bez sestavování: přidej -Apk <view3d.apk z prvního běhu> -ReuseInstalled
+tools/hitch-summary.ps1 -Path <hitch-near.json> -Out <summary.json>
+```
+
+Jednofaktorové přepínače: `-FrameGuard off` (pevný rozměr), `-HitchViewportScale 0.25–1.0` (fyzický rozměr 3D viewportu přes render factor; `-RenderScale` pro hitch zakázaný, `scaling_3d_scale` v Compatibility viewport fyzicky nemění), `-HitchShadows off|on` (v přehledovém pohledu na slabé GPU zůstává slunce vypnuté pravidlem krajiny; ověř v cab), `-HitchTrafficOff` (doprava stojí, harness pak nevyžaduje ujetou vzdálenost), `-HitchWalkLimit 0|8|16|32` (sdílený limit animace lidí i zvířat; 0 = bez chůzové animace, produkční výchozí je „off"). Výsledky a `hitch-*.json` končí v `%TEMP%\vlacky-tablet-3d-*`; balíček benchmarku zůstává nainstalovaný.
+
 ## Family Link a balíček
 
 - Benchmark `cz.vlacky.hra.benchmark` nech nainstalovaný a aktualizuj přes stávající instalaci. Opakované nové instalace mohou vyvolávat oznámení Family Linku.

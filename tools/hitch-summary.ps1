@@ -442,7 +442,7 @@ if ($Out) {
             median_traffic_delta_ms = $entry.median_traffic_delta_ms
             medians = $entry.medians
             worst = @($entry.rows | Sort-Object { Get-Field $_ 'frame_ms' } -Descending | Select-Object -First $Top | ForEach-Object {
-                @{ t = (Get-Field $_ 't'); frame_ms = (Get-Field $_ 'frame_ms'); class = $_['_class']; dominant = $_['_dominant'] }
+                @{ t = (Get-Field $_ 't'); frame_ms = (Get-Field $_ 'frame_ms'); class = $_['_class']; dominant = $_['_dominant']; frame = (Get-Field $_ 'frame'); wall_ms = (Get-Field $_ 'wall_ms'); viewport_cpu_ms = (Get-Field $_ 'viewport_cpu_ms'); viewport_gpu_ms = (Get-Field $_ 'viewport_gpu_ms') }
             })
         }
     }

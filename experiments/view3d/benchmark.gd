@@ -154,6 +154,17 @@ func run() -> void:
 			comparison.hitch_gameplay_cases = true
 			comparison.game_ui = true
 		if arg == "--hitch-no-probes": comparison.hitch_no_probes = true
+		if arg == "--hitch-traffic-off": comparison.hitch_traffic_paused = true
+		if arg.begins_with("--hitch-shadows="):
+			var shadow_value: String = arg.trim_prefix("--hitch-shadows=").to_lower()
+			if shadow_value not in ["off", "on"]:
+				push_error("Unknown --hitch-shadows; use off or on")
+				comparison.free()
+				quit(1)
+				return
+			comparison.hitch_shadows = 1 if shadow_value == "on" else 0
+		if arg.begins_with("--hitch-walk-limit="): comparison.hitch_walk_limit = int(arg.trim_prefix("--hitch-walk-limit="))
+		if arg.begins_with("--hitch-viewport-scale="): comparison.hitch_viewport_scale = clampf(float(arg.trim_prefix("--hitch-viewport-scale=")), 0.25, 1.0)
 		if arg.begins_with("--hitch-threshold="):
 			comparison.hitch_threshold = clampf(float(arg.trim_prefix("--hitch-threshold=")), 1.0, 1000.0)
 			comparison.hitch_minor_threshold = comparison.hitch_threshold
@@ -197,6 +208,11 @@ func run() -> void:
 			comparison.free()
 			quit(1)
 			return
+	elif comparison.hitch_shadows >= 0 or comparison.hitch_walk_limit >= 0 or comparison.hitch_traffic_paused or comparison.hitch_viewport_scale < 0.999:
+		push_error("--hitch-shadows/--hitch-walk-limit/--hitch-traffic-off/--hitch-viewport-scale require --hitch-gameplay")
+		comparison.free()
+		quit(1)
+		return
 	elif comparison.hitch_no_probes:
 		push_error("--hitch-no-probes requires --hitch-gameplay")
 		comparison.free()

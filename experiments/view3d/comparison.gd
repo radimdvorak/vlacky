@@ -158,6 +158,16 @@ var hitch_gameplay_cases := false
 var hitch_gameplay_views: Array = ["near", "cab"]
 ## E5 follow-up: attach the recorder but leave CpuProbe off; substeps are derived from the frame delta.
 var hitch_no_probes := false
+## VII-A one-factor switches for hitch_gameplay (benchmark only; production
+## defaults): sun shadows (-1 production, 0 off, 1 on), the shared people and
+## animal walk limit (-1 production, else 0/8/16/32), paused traffic, and the
+## physical 3D viewport scale through the controller render factor (1 =
+## production size). The scaling_3d_scale diagnostic does not resize the
+## Compatibility viewport, so resolution A/B uses the real viewport size.
+var hitch_shadows := -1
+var hitch_walk_limit := -1
+var hitch_traffic_paused := false
+var hitch_viewport_scale := 1.0
 ## A7's P95 is 41-52 ms, so 45 ms marks the slow frames there; a PC dry run uses 25 ms.
 var hitch_threshold := 45.0 if OS.get_name() == "Android" else 25.0
 var hitch_minor_threshold := 45.0 if OS.get_name() == "Android" else 25.0
@@ -240,6 +250,7 @@ func _ready() -> void:
 func spawn(snapshot: Dictionary, keep_fixed := false, start_in_2d := false):
 	var opts := RenderOptions.from_profile(profile)
 	opts.grove_chunk_cells = 16  # A case may change it afterwards; every world starts with the usual batches.
+	if hitch_walk_limit >= 0: opts.person_walk_max_animated = hitch_walk_limit
 	opts.hlod_distance = hlod_distance if hlod_groves else 0.0  # The far-forest cases set their own value after spawning.
 	if landscape_cost_cases or plain_groves: opts.far_thin = 0.0  # Thinning only where a case asks for it.
 	var experiment := Experiment.new()
@@ -725,6 +736,8 @@ func _run_inner() -> Dictionary:
 			# the plan asks for, each over the requested window.
 			cases = cases.filter(func(entry): return entry[0] in hitch_gameplay_views)
 			for entry in cases: entry[4]["seconds"] = hitch_seconds
+			if hitch_traffic_paused:
+				for entry in cases: entry[4]["paused"] = true
 	if scenario_cases:
 		# The full stress view set, so every scenario is measured in 2D, in the 3D
 		# overview, the cab, the driver's seat, the crowd and in fog. Two extra
@@ -1144,6 +1157,25 @@ func _run_inner() -> Dictionary:
 				push_error("Camera diagnostic did not apply its shadows or resolution")
 				await dispose(experiment)
 				return {}
+		if hitch_gameplay_cases:
+			# VII-A one-factor switches after set_mode, through the same controller
+			# APIs the camera diagnostics use. The viewport scale goes through the
+			# render factor, which physically resizes the 3D viewport on every
+			# renderer (scaling_3d_scale does not on Compatibility).
+			if hitch_shadows >= 0: experiment.controller.set_shadows_enabled(hitch_shadows == 1)
+			if hitch_viewport_scale < 0.999:
+				experiment.controller.render_factor = experiment.controller.current_render_factor() * hitch_viewport_scale
+				experiment.controller._refresh_factor()
+				var logical := root.get_visible_rect().size
+				var expected := Vector2i(maxi(2, roundi(logical.x * experiment.controller.render_factor)), maxi(2, roundi(logical.y * experiment.controller.render_factor)))
+				if experiment.viewport_3d != null and experiment.viewport_3d.size != expected:
+					push_error("Hitch viewport scale did not resize the 3D viewport: have %s want %s" % [experiment.viewport_3d.size, expected])
+					await dispose(experiment)
+					return {}
+		if hitch_gameplay_cases and experiment.viewport_3d != null:
+			# Real engine render times for the recorder rows; a renderer that
+			# cannot measure GPU time reports -1, which is recorded as-is.
+			RenderingServer.viewport_set_measure_render_time(experiment.viewport_3d.get_viewport_rid(), true)
 		var hidden_nodes := 0
 		if railside_cases or railside_zoom_cases:
 			Railside.style = {"s0": 0, "sB": 2, "sBL": 3}[config.variant]
@@ -1387,7 +1419,12 @@ func _run_inner() -> Dictionary:
 					var shown: Dictionary = samples[-1]
 					var traffic_delta_ms := 0.0
 					if world._traffic != null: traffic_delta_ms = world._traffic.get_process_delta_time() * 1000.0
-					recorder.record((now - measured_from) / 1000000.0, shown.frame_ms, shown.main_update_ms, shown.render_phase_ms, shown.before_step_ms, experiment.view.model_lod.changes, experiment.view.geometry_builds, experiment.controller.frame_guard.level, experiment.viewport_3d.size.x, experiment._focus, experiment._distance, experiment.controller._yaw, shown.get("draw_wait_ms", 0.0), traffic_delta_ms)
+					var viewport_cpu_ms := -1.0
+					var viewport_gpu_ms := -1.0
+					if hitch_gameplay_cases and experiment.viewport_3d != null:
+						viewport_cpu_ms = RenderingServer.viewport_get_measured_render_time_cpu(experiment.viewport_3d.get_viewport_rid())
+						viewport_gpu_ms = RenderingServer.viewport_get_measured_render_time_gpu(experiment.viewport_3d.get_viewport_rid())
+					recorder.record((now - measured_from) / 1000000.0, shown.frame_ms, shown.main_update_ms, shown.render_phase_ms, shown.before_step_ms, experiment.view.model_lod.changes, experiment.view.geometry_builds, experiment.controller.frame_guard.level, experiment.viewport_3d.size.x, experiment._focus, experiment._distance, experiment.controller._yaw, shown.get("draw_wait_ms", 0.0), traffic_delta_ms, i, Time.get_unix_time_from_system() * 1000.0, viewport_cpu_ms, viewport_gpu_ms)
 				if hitch_cases:
 					var sample: Dictionary = samples[-1]
 					sample.lod_changes = experiment.view.model_lod.changes - previous_lod_changes
@@ -1920,6 +1957,10 @@ func _run_inner() -> Dictionary:
 			report.hitch_threshold_ms = hitch_threshold
 			report.hitch_minor_threshold_ms = hitch_minor_threshold
 			report.hitch_no_probes = hitch_no_probes and hitch_gameplay_cases
+			report.hitch_shadows = hitch_shadows
+			report.hitch_walk_limit = hitch_walk_limit
+			report.hitch_traffic_paused = hitch_traffic_paused and hitch_gameplay_cases
+			report.hitch_viewport_scale = hitch_viewport_scale
 			report.hitch_views = hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios
 			report.viewport_3d = [experiment.viewport_3d.size.x, experiment.viewport_3d.size.y]
 			report.guard_level = experiment.controller.frame_guard.level
@@ -1999,7 +2040,7 @@ func _run_inner() -> Dictionary:
 		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
 	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "animal_model": "C", "animal_crowd": character_art_animals, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 	if hitch_gameplay_cases or hitch_world_cases:
-		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios}
+		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios, "shadows": hitch_shadows, "walk_limit": hitch_walk_limit, "traffic_paused": hitch_traffic_paused and hitch_gameplay_cases, "viewport_scale": hitch_viewport_scale}
 	if steady_from > 0.0: out["steady_from_s"] = steady_from
 	if not extra_report.is_empty(): out.merge(extra_report)
 	return out

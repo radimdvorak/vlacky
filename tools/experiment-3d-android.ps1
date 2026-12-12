@@ -47,6 +47,16 @@ param(
     [ValidateRange(1,1000)][double]$HitchMinorThreshold = 0,
     [ValidateSet('near','cab','both')][string]$HitchViews = 'both',
     [switch]$HitchNoProbes,
+    # VII-A one-factor hitch switches (hitch_gameplay only; defaults are production).
+    [ValidateSet('','off','on')][string]$HitchShadows = '',
+    [ValidateSet('','0','8','16','32')][string]$HitchWalkLimit = '',
+    [switch]$HitchTrafficOff,
+    # Physical 3D viewport scale via the render factor (1 = production size).
+    # -RenderScale only sets scaling_3d_scale, which does not resize the
+    # Compatibility viewport, so hitch runs must use this switch instead.
+    [ValidateRange(0.25,1.0)][double]$HitchViewportScale = 1.0,
+    # Skip the automatic MODEL_CAPTURE screencap pull (the in-app wait stays).
+    [switch]$NoScreenshots,
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300,
     # V-C: S5 season overrides (empty keeps the winter+Christmas defaults).
     [ValidateSet('spring','summer','autumn','winter')][string]$VcSeason = '',
@@ -72,6 +82,11 @@ if ($HitchThreshold -gt 0 -and -not ($RequestProfiles -contains 'hitch_gameplay'
 if ($HitchMinorThreshold -gt 0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchMinorThreshold applies only to -Profile hitch_gameplay.' }
 if ($HitchViews -ne 'both' -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchViews applies only to -Profile hitch_gameplay.' }
 if ($HitchNoProbes -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchNoProbes applies only to -Profile hitch_gameplay.' }
+if ($HitchShadows -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchShadows applies only to -Profile hitch_gameplay.' }
+if ($HitchWalkLimit -ne '' -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchWalkLimit applies only to -Profile hitch_gameplay.' }
+if ($HitchTrafficOff -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchTrafficOff applies only to -Profile hitch_gameplay.' }
+if ($HitchViewportScale -lt 1.0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchViewportScale applies only to -Profile hitch_gameplay.' }
+if (@($RequestProfiles | Where-Object { $_ -eq 'hitch_gameplay' }).Count -and $RenderScale -lt 1.0) { throw '-RenderScale does not resize the Compatibility viewport; use -HitchViewportScale for hitch_gameplay.' }
 if ($MeasureSeconds -gt 0 -and -not (@($RequestProfiles | Where-Object { $_ -eq 'hitch_gameplay' -or $_.StartsWith('gameplay') }).Count)) { throw '-MeasureSeconds applies to -Profile hitch_gameplay and to the gameplay profiles.' }
 # The pattern ignores case; the request and the variant check use upper case.
 if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
@@ -217,6 +232,10 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     if ($HitchMinorThreshold -gt 0) { $request.hitch_minor_threshold = $HitchMinorThreshold }
     if ($HitchViews -ne 'both') { $request.hitch_views = @($HitchViews) }
     if ($HitchNoProbes) { $request.hitch_no_probes = $true }
+    if ($HitchShadows) { $request.hitch_shadows = if ($HitchShadows -eq 'off') { 0 } else { 1 } }
+    if ($HitchWalkLimit -ne '') { $request.hitch_walk_limit = [int]$HitchWalkLimit }
+    if ($HitchTrafficOff) { $request.hitch_traffic_off = $true }
+    if ($HitchViewportScale -lt 1.0) { $request.hitch_viewport_scale = $HitchViewportScale }
     if ($SteadyFromSeconds -gt 0) { $request.steady_from = $SteadyFromSeconds }
     if ($VcSeason) { $request.vc_season = $VcSeason }
     if ($VcChristmas -ne '') { $request.vc_christmas = $VcChristmas }
@@ -295,7 +314,7 @@ try {
             if ($cases.Count -gt $seen_cases) { $cases | Select-Object -Skip $seen_cases | Write-Output; $seen_cases = $cases.Count }
             foreach ($capture in @($lines | Where-Object { $_ -match 'MODEL_CAPTURE (\w+)' })) {
                 $name = $capture -replace '^.*?MODEL_CAPTURE ', ''
-                if ($pictures.Add($name)) {
+                if ($pictures.Add($name) -and -not $NoScreenshots) {
                     # The app pauses outside the measured interval for this capture.
                     $remote = '/data/local/tmp/vlacky-model-study.png'
                     Adb @('shell','screencap','-p',$remote) | Out-Null
@@ -370,7 +389,13 @@ try {
             if ($HitchNoProbes -and $metadata.hitch.no_probes -ne $true) { throw "hitch_gameplay did not run the probe-free recorder: $directory" }
             if (-not $HitchNoProbes -and $metadata.hitch.no_probes -eq $true) { throw "hitch_gameplay unexpectedly ran the probe-free recorder: $directory" }
             if ($hitchFiles.Count -ne $expectedHitchCases) { throw "hitch_gameplay saved $($hitchFiles.Count) of $expectedHitchCases hitch JSON files: $directory" }
-            if (@($results | Where-Object { $_.car_distance_world -le 0 -or $_.train_distance_world -le 0 }).Count) { throw "hitch_gameplay did not move the vehicles: $directory" }
+            if (-not $HitchTrafficOff -and @($results | Where-Object { $_.car_distance_world -le 0 -or $_.train_distance_world -le 0 }).Count) { throw "hitch_gameplay did not move the vehicles: $directory" }
+            if ($HitchShadows -eq 'off' -and @($results | Where-Object { $_.shadows -ne $false }).Count) { throw "hitch_gameplay shadows were not off: $directory" }
+            if ($HitchShadows -eq 'on' -and -not @($results | Where-Object { $_.mode -eq 'cab' -and $_.shadows -eq $true }).Count) { throw "hitch_gameplay shadows were not on in the cab view: $directory" }
+            if (($HitchTrafficOff -or $HitchViewportScale -lt 1.0 -or $HitchWalkLimit -ne '') -and $null -eq $metadata.hitch.PSObject.Properties['traffic_paused']) { throw "Installed APK does not support the VII-A hitch switches; rebuild it: $directory" }
+            if ($HitchWalkLimit -ne '' -and $metadata.hitch.walk_limit -ne [int]$HitchWalkLimit) { throw "hitch_gameplay did not run walk limit $HitchWalkLimit`: $directory" }
+            if ($null -ne $metadata.hitch.PSObject.Properties['traffic_paused'] -and $metadata.hitch.traffic_paused -ne [bool]$HitchTrafficOff) { throw "hitch_gameplay traffic pause mismatch: $directory" }
+            if ($null -ne $metadata.hitch.PSObject.Properties['viewport_scale'] -and [Math]::Abs([double]$metadata.hitch.viewport_scale - $HitchViewportScale) -gt 0.001) { throw "hitch_gameplay did not run viewport scale $HitchViewportScale`: $directory" }
             if ($HitchThreshold -gt 0 -and [Math]::Abs([double]$metadata.hitch.threshold_ms - $HitchThreshold) -gt 0.001) { throw "hitch_gameplay used threshold $($metadata.hitch.threshold_ms), not $HitchThreshold`: $directory" }
         }
         $windows = @($lines | Where-Object { $_ -match 'BENCH_3D_WINDOW \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WINDOW ', '') | ConvertFrom-Json })
