@@ -1167,6 +1167,7 @@ func _run_inner() -> Dictionary:
 			for i in 4:
 				var item := Experiment.Main.Cargo.new()
 				item.character_kind = ["person", "person", "cat", "dog"][i]
+				world._cargo_layer.add_child(item)
 				var start := Vector2(1140 + i * 36, 920)
 				item.place(world._cargo_layer, start, false)
 				world._cargo.append(item)
