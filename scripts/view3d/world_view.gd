@@ -2349,11 +2349,8 @@ func _sync_payloads() -> void:
 			# No walk update here: `_refresh_walk_slots` after the loop drives
 			# every walker/settler exactly once. This only feeds next sync's
 			# skip counter (standing figures without helper state cost one
-			# dictionary probe here and nothing anywhere else). In rigid
-			# mode only the pilot looks count: the rest never animate, so
-			# they must not keep the slot selection alive either.
-			if walk_mode != "rigid" or _rigid_pilot_ok(payloads.get(pose.id)):
-				walked_this_sync += 1
+			# dictionary probe here and nothing anywhere else).
+			walked_this_sync += 1
 		# Ground-contact correction for the animated path, following the
 		# strength the instance actually renders (0 without the walk
 		# material: LOD 2, hidden, evicted-and-released, never a holder) and
@@ -2765,19 +2762,6 @@ func _walk_mode_effective() -> String:
 	return ""
 
 
-## Whether a person model may use the VI-A2 rigid parts: the pilot looks
-## only (`PersonWalk.rigid_pilot_ok`). A model without look metadata is
-## treated as a non-pilot (never eligible) — `character()` and
-## `still_character()` both stamp the normalized look/dress, so nothing
-## legitimate lacks them.
-func _rigid_pilot_ok(model: Node3D) -> bool:
-	if model == null or not model.has_meta("character_look"):
-		return false
-	return PersonWalk.rigid_pilot_ok(
-		int(model.get_meta("character_look", 0)),
-		int(model.get_meta("character_dress", 0)))
-
-
 ## GLSL `vec3(...)` literal for a rig pivot constant (shader placeholders).
 static func _glsl_vec3(v: Vector3) -> String:
 	return "vec3(%s,%s,%s)" % [v.x, v.y, v.z]
@@ -2898,11 +2882,6 @@ func _refresh_walk_slots(dt: float) -> void:
 		if mnode == null:
 			continue
 		if _is_walk_hidden(pose.id) or int(mnode.get_meta("lod_level", 0)) >= 2:
-			_wc_nc.append(pose.id)
-			continue
-		if rigid and not _rigid_pilot_ok(mnode):
-			# Non-pilot looks never take rigid parts (they stay static in
-			# this mode); a holder that lost pilot status releases at once.
 			_wc_nc.append(pose.id)
 			continue
 		if helper.is_decaying(pose.id):

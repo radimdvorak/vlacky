@@ -22,6 +22,7 @@ const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
 const Fixtures := preload("res://experiments/view3d/fixtures.gd")
+const Outfits := preload("res://scripts/person_outfits.gd")
 const ViewportSize := Vector2i(640, 400)
 const WALK_SPEED := 70.0
 const VARIANT_STEP := 0.28
@@ -31,6 +32,9 @@ var _world
 var _view
 var _viewport: SubViewport
 var _failed := false
+## VI-B village videos: walk request forced at view build time ("" = the
+## setup's own default). Runtime switches between clips use `_set_walk_mode`.
+var _vi_b_request := ""
 
 
 func _initialize() -> void:
@@ -62,6 +66,33 @@ func _run() -> void:
 		return
 	if "--measure-rigid" in args:
 		await _measure_rigid()
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--measure-vi-b" in args:
+		await _measure_vi_b()
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--vi-b-videos" in args:
+		await _setup_plain()
+		await _vi_b_videos()
+		print("CAPTURE vi-b-videos done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--vi-b-village-rigid" in args:
+		_vi_b_request = "rigid"
+		await _setup_fixture()
+		await _clip_village_long()
+		print("CAPTURE vi-b-village-rigid done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--vi-b-village" in args:
+		await _setup_fixture()
+		await _clip_village_long()
+		print("CAPTURE vi-b-village done failed=", _failed)
 		_teardown()
 		quit(1 if _failed else 0)
 		return
@@ -152,6 +183,22 @@ func _run() -> void:
 	if "--contact" in args:
 		await _capture_contact()
 		print("CAPTURE contact done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--vi-b-pierce" in args:
+		# Repair round: explicit narrow-hem / skirt / coat pairs (incl.
+		# look 17 and autumn dress 3), both stride extremes (phase 0 and
+		# 1.0) plus quarters 0.25/0.75 and passing 0.5, both techniques.
+		await _vi_b_boards("vi-b-pierce", [], [], [0], ["shader", "rigid"], [0.0, 0.25, 0.5, 0.75, 1.0],
+			[[0, 0], [0, 4], [1, 0], [1, 3], [7, 0], [8, 0], [9, 0], [9, 3], [17, 0], [17, 3], [2, 0], [2, 4], [6, 0]])
+		print("CAPTURE vi-b-pierce done failed=", _failed)
+		_teardown()
+		quit(1 if _failed else 0)
+		return
+	if "--vi-b-boards" in args:
+		await _vi_b_boards("vi-b-boards", range(18), [-1], [0, 1], ["shader", "rigid"], [0.0, 0.5])
+		print("CAPTURE vi-b-boards done failed=", _failed)
 		_teardown()
 		quit(1 if _failed else 0)
 		return
@@ -256,7 +303,7 @@ func _make_view(walk_on: bool) -> void:
 	_viewport.own_world_3d = true
 	root.add_child(_viewport)
 	_view = View.new()
-	_view.options.person_walk_request = "shader" if walk_on else "off"
+	_view.options.person_walk_request = _vi_b_request if _vi_b_request != "" else ("shader" if walk_on else "off")
 	if "--ab-matte-off" in OS.get_cmdline_user_args():
 		_view.matte_lighting = false
 	_view.model_lod_enabled = true
@@ -663,6 +710,125 @@ func _capture_contact() -> void:
 	instance.queue_free()
 
 
+## Pose stub for driving the production `PersonWalk` helper on a board
+## figure (rigid technique): the helper reads only kind/id/walking/walk_distance.
+class ViBPose extends RefCounted:
+	var kind := "person"
+	var id := 99001
+	var walking := true
+	var walk_distance := 0.0
+
+
+## VI-B boards: stills of every requested look x normalized dress x LOD x
+## technique (shader / rigid) x view (front/back/side/threequarter) x gait
+## phase (0 = stride extreme, 0.5 = passing), posed through the production
+## paths (shader uniform; rigid via the production helper). Dress -1 means
+## every normalized dress of the look. Figures stand at the viewport origin
+## on a plain ground disc; capture only, never in the game.
+func _vi_b_boards(dir_name: String, looks: Array, dresses: Array, lods: Array, techs: Array, phases: Array, combos: Array = []) -> void:
+	var dir := _out.path_join(dir_name)
+	DirAccess.make_dir_recursive_absolute(dir)
+	var ground := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(6.0, 6.0)
+	ground.mesh = plane
+	var ground_mat := StandardMaterial3D.new()
+	ground_mat.albedo_color = Color(0.55, 0.62, 0.5)
+	ground_mat.roughness = 1.0
+	ground.material_override = ground_mat
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ground.position = Vector3(0.0, -0.001, 0.0)
+	_viewport.add_child(ground)
+	var views := {
+		"front": Vector3(1.45, 0.36, 0.0),
+		"back": Vector3(-1.45, 0.36, 0.0),
+		"side": Vector3(0.12, 0.34, 1.45),
+		"threequarter": Vector3(1.1, 0.58, 1.1),
+	}
+	_view.camera.fov = 40.0
+	var saved := 0
+	var look_dress_pairs: Array = combos
+	if look_dress_pairs.is_empty():
+		for look in looks:
+			var dress_list: Array = dresses
+			if dresses.size() == 1 and int(dresses[0]) == -1:
+				var seen := {}
+				for d in [0, 1, 2, 3, 4, 5, 6]:
+					seen[_normalized_dress(int(look), d)] = true
+				dress_list = seen.keys()
+			for dress in dress_list:
+				look_dress_pairs.append([int(look), int(dress)])
+	for pair in look_dress_pairs:
+		var look: int = int(pair[0])
+		var dress: int = int(pair[1])
+		if true:
+			for lod in lods:
+				for tech in techs:
+					var built := _vi_b_build(int(look), int(dress), int(lod), String(tech))
+					if built.is_empty():
+						_failed = true
+						continue
+					for phase in phases:
+						_vi_b_pose(built, String(tech), float(phase))
+						for view_name in views.keys():
+							_view.camera.global_position = views[view_name]
+							_view.camera.look_at(Vector3(0.0, 0.27, 0.0), Vector3.UP)
+							await RenderingServer.frame_post_draw
+							await RenderingServer.frame_post_draw
+							var image: Image = _viewport.get_texture().get_image()
+							image.save_png(dir.path_join("look%02d-dress%d-lod%d-%s-%s-phase%.2f.png" % [
+								int(look), int(dress), int(lod), String(tech), String(view_name), float(phase)]))
+							saved += 1
+					built["model"].queue_free()
+					await process_frame
+	print("VI_B_BOARDS %s saved=%d failed=%s" % [dir_name, saved, str(_failed)])
+
+
+func _normalized_dress(look: int, dress: int) -> int:
+	return Outfits.normalize_dress(look, dress)
+
+
+## One board figure: shader = plain instance with the walk material forced
+## (desktop capture opt-in); rigid = model driven by a fresh production
+## `PersonWalk` helper at full strength. Returns {model, helper, pose, instance}.
+func _vi_b_build(look: int, dress: int, lod: int, tech: String) -> Dictionary:
+	var entry: Dictionary = _view.model_lod.mesh("person", Color("cf825b"), lod, look, dress)
+	var model := Node3D.new()
+	model.set_meta("lod_level", lod)
+	_viewport.add_child(model)
+	var instance := MeshInstance3D.new()
+	instance.mesh = entry.mesh
+	model.add_child(instance)
+	var helper = null
+	var pose = null
+	if tech == "rigid":
+		helper = PersonWalk.new()
+		pose = ViBPose.new()
+		instance.material_override = _view.vertex_material()
+		helper.update(pose, model, 1.0, true, null, _view.vertex_material(), false, PersonWalk.TECHNIQUE_RIGID)
+		if not helper.is_holder(pose.id):
+			push_error("VI-B board rigid attach failed look=%d dress=%d lod=%d" % [look, dress, lod])
+			model.queue_free()
+			return {}
+	else:
+		instance.material_override = _view.person_walk_material(true)
+	return {"model": model, "instance": instance, "helper": helper, "pose": pose}
+
+
+## Pose a board figure at a gait phase (in steps): distance = phase * stride,
+## so the shared `swing_for_distance` gives the production swing value.
+func _vi_b_pose(built: Dictionary, tech: String, phase: float) -> void:
+	var dist := phase * PersonWalk.STRIDE_3D
+	if tech == "rigid":
+		var pose = built["pose"]
+		pose.walk_distance = dist
+		built["helper"].update(pose, built["model"], 0.0, true, null, _view.vertex_material(), false, PersonWalk.TECHNIQUE_RIGID)
+	else:
+		var instance: MeshInstance3D = built["instance"]
+		instance.material_override = _view.person_walk_material(true)
+		instance.set_instance_shader_parameter("walk_swing", PersonWalk.swing_for_distance(dist, 1.0))
+
+
 ## `--measure`: cache bytes and sync cost with the switch off vs on, standing
 ## and walking, at 20 and 90 figures. Alternates off/on/on/off.
 func _measure() -> void:
@@ -970,6 +1136,147 @@ func _a2_video() -> void:
 	_view.sync()
 	await _settle()
 	await _clip_walk("a2-side-winter", 0, Color("cf825b"), "side", 210.0, start)
+
+
+## VI-B detail videos on the plain ground line (game light, LOD on): the
+## same long side walk in summer (shader / rigid), the skirt look both
+## ways, the winter coat both ways and the Christmas coat on rigid parts.
+## Each clip walks 1200 world units at game speed (~17 s of frames); the
+## caller encodes MP4/GIF and stacks shader-vs-rigid pairs side by side.
+func _vi_b_videos() -> void:
+	var start := Vector2(600, 700)
+	var clips := [
+		["vi-summer-shader", "shader", 0, Color("cf825b")],
+		["vi-summer-rigid", "rigid", 0, Color("cf825b")],
+		["vi-skirt-rigid", "rigid", 2, Color("648fc0")],
+		["vi-skirt-shader", "shader", 2, Color("648fc0")],
+	]
+	for seg in clips:
+		_set_walk_mode(seg[1])
+		_view.sync()
+		await _settle(2)
+		await _clip_walk(seg[0], int(seg[2]), seg[3], "side", 1200.0, start)
+	_world._set_season("winter")
+	await _view.rebuild(_world.world_state)
+	_view.sync()
+	await _settle()
+	for seg in [["vi-winter-rigid", "rigid"], ["vi-winter-shader", "shader"]]:
+		_set_walk_mode(seg[1])
+		_view.sync()
+		await _settle(2)
+		await _clip_walk(seg[0], 0, Color("cf825b"), "side", 1200.0, start)
+	_world._set_christmas(true)
+	await _view.rebuild(_world.world_state)
+	_view.sync()
+	await _settle()
+	_set_walk_mode("rigid")
+	_view.sync()
+	await _settle(2)
+	await _clip_walk("vi-christmas-rigid", 0, Color("cf825b"), "side", 1200.0, start)
+	_set_walk_mode("shader")
+	_view.sync()
+	await _settle(2)
+	await _clip_walk("vi-christmas-shader", 0, Color("cf825b"), "side", 1200.0, start)
+
+
+## `--measure-vi-b`: short representative A/B/C/C/B/A (static / shader /
+## rigid) in the regular village overhead, 32 walking figures cycling all
+## 18 looks and the train colours (VI-B extension of `--measure-rigid`,
+## whose crowd was pilot looks only). Same crowd restart per segment;
+## adds per-frame `view.sync` timing and cache byte accounting.
+## Repair round (Codex review): every timed sample also records the slot
+## holders, the effective walk technique and the LOD 0/1 counts, so the
+## per-figure draw-call delta is a scene-level recomputation over a
+## measured animated count, never a direct per-figure measurement.
+## Draw calls and primitives stay whole-frame counters; the frame time
+## includes `model_lod.update`, the sync timer wraps `view.sync` only.
+func _measure_vi_b() -> void:
+	await _setup_fixture()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	var focus: Vector3 = _view.point(Vector2(820, 520), 0.2)
+	_view.camera.global_position = focus + Vector3(0.0, 7.5, 5.0)
+	_view.camera.look_at(focus, Vector3.UP)
+	_view.camera.fov = 50.0
+	var people: Array = []
+	for i in 32:
+		var at := _rigid_home(i)
+		people.append(_person(i % 18, Main.TRAIN_COLORS[i % Main.TRAIN_COLORS.size()], at, at + Vector2(3000, 0)))
+	_view.sync()
+	_view.model_lod.update(720.0, true)
+	await _settle(4)
+	var seg_index := 0
+	for mode in ["static", "shader", "rigid", "rigid", "shader", "static"]:
+		_set_walk_mode(mode)
+		_reset_rigid_people(people, 32)
+		_view.sync()
+		await _settle(3)
+		var helper = _view.get("_person_walk")
+		var times: Array = []
+		var sync_times: Array = []
+		var draws: Array = []
+		var prims: Array = []
+		var slots_s: Array = []
+		var lod01_s: Array = []
+		var anim_s: Array = []
+		var eff_seen := {}
+		var expected_eff: String = mode if mode != "static" else ""
+		var last := Time.get_ticks_usec()
+		for i in 180:
+			await RenderingServer.frame_post_draw
+			var now := Time.get_ticks_usec()
+			if i >= 10:
+				times.append((now - last) / 1000.0)
+				draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+				prims.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
+				slots_s.append(int(helper.slot_count()) if helper != null else 0)
+				eff_seen[String(_view._walk_mode_effective())] = true
+				var lod01 := 0
+				var anim := 0
+				for pid in _view.payloads.keys():
+					var pmodel: Node3D = _view.payloads[pid]
+					if pmodel == null or int(pmodel.get_meta("lod_level", 2)) > 1:
+						continue
+					lod01 += 1
+					var ppose = _view.get("_live_payload_poses").get(pid)
+					if ppose != null and ppose.walking:
+						anim += 1
+				lod01_s.append(lod01)
+				anim_s.append(anim)
+			last = now
+			var sync_start := Time.get_ticks_usec()
+			_view.sync()
+			if i >= 10:
+				sync_times.append((Time.get_ticks_usec() - sync_start) / 1000.0)
+			_view.model_lod.update(720.0)
+		times.sort()
+		draws.sort()
+		prims.sort()
+		sync_times.sort()
+		var slots_sorted: Array = slots_s.duplicate()
+		slots_sorted.sort()
+		var anim_sorted: Array = anim_s.duplicate()
+		anim_sorted.sort()
+		var eff_list: Array = eff_seen.keys()
+		print("MEASURE_VI_B seg=%d mode=%s eff=%s eff_ok=%s slots_first=%d slots_last=%d slots_med=%d lod01_first=%d lod01_last=%d anim_first=%d anim_last=%d anim_med=%d rigid_cache=%d rigid_bytes=%d person_cache_bytes=%d draws_med=%d prims_med=%d video_kb=%d ms_p50=%.3f ms_p95=%.3f ms_p99=%.3f sync_p50=%.3f sync_p95=%.3f" % [
+			seg_index, mode, ",".join(eff_list), str(eff_list.size() == 1 and eff_list[0] == expected_eff),
+			int(slots_s[0]) if not slots_s.is_empty() else -1,
+			int(slots_s[slots_s.size() - 1]) if not slots_s.is_empty() else -1,
+			int(slots_sorted[slots_sorted.size() / 2]) if not slots_sorted.is_empty() else -1,
+			int(lod01_s[0]) if not lod01_s.is_empty() else -1,
+			int(lod01_s[lod01_s.size() - 1]) if not lod01_s.is_empty() else -1,
+			int(anim_s[0]) if not anim_s.is_empty() else -1,
+			int(anim_s[anim_s.size() - 1]) if not anim_s.is_empty() else -1,
+			int(anim_sorted[anim_sorted.size() / 2]) if not anim_sorted.is_empty() else -1,
+			int(helper.rigid_cache_count()) if helper != null and helper.has_method("rigid_cache_count") else 0,
+			int(helper.rigid_cache_bytes()) if helper != null and helper.has_method("rigid_cache_bytes") else 0,
+			int(_view.model_lod.person_cache_bytes()),
+			int(draws[draws.size() / 2]), int(prims[prims.size() / 2]),
+			int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1024,
+			_percentile(times, 0.5), _percentile(times, 0.95), _percentile(times, 0.99),
+			_percentile(sync_times, 0.5), _percentile(sync_times, 0.95)])
+		seg_index += 1
+	print("MEASURE_VI_B done")
 
 
 ## Repair round 1 (measurement only): 32 rigid walkers with leg shadows
