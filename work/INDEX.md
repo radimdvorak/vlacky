@@ -27,7 +27,7 @@ Soubory, které se čtou při práci a udržují se.
 - `character-art-vi-b-plan.md`: původní návrh VI-B (provedeno, skutečný výsledek je v `character-art-vi-b.md`)
 - `character-art-vi-b.md`: VI-B animace všech 18 vzhledů a sezónního oblečení, audit geometrie, PC A/B
 - `character-art-vi-c.md`: VI-C animace pěti dřevěných zvířátek shaderem a pevnými částmi
-- `character-art-vi-integration.md`: VI-Integration I — společný limit, cache a životnost instancí, review, měření na PC (`benchmarks/character-art-vi-integration-pc-2026-12-12.json`) a návrh mobilního ověření
+- `character-art-vi-integration.md`: VI-Integration I — společný limit, cache a životnost instancí, review, měření na PC, A7 a G73 (`benchmarks/character-art-vi-integration-{pc,mobile}-2026-12-12.json`)
 - `world-state.md`: čtecí API a vlastnictví stavu světa
 - `release-actions.md`: vydávání z GitHub Actions
 - `crash-reporting.md`: hlášení chyb přes Sentry

@@ -1,6 +1,7 @@
 # Character Art VI-Integration I — společná animace človíčků a zvířátek
 
-Stav k 2026-12-12: větev `experiment/character-art-vi-integration`, připravená na mobilní ověření.
+Stav k 2026-12-12: větev `experiment/character-art-vi-integration`, změřená na PC, Galaxy Tab A7
+a Moto G73. G73 limit splnil, A7 ne (nesplní ho ani se statickými postavami).
 Animace človíčků i zvířátek zůstávají **výchozí vypnuté**. Do `main` se nic neslučovalo,
 verze, tagy, CI ani `CHANGELOG.md` se neměnily. Hráč při výchozím nastavení změnu nepozná.
 
@@ -10,8 +11,8 @@ verze, tagy, CI ani `CHANGELOG.md` se neměnily. Hráč při výchozím nastaven
 - Merge `e7ab25d`: VI-B @ `03f9896` (textově čisté).
 - Merge `18ff978`: VI-C @ `8a05009`. Tento merge commit obsahuje vedle vyřešení konfliktu i
   integrační změny (limit, cache, ledger), protože se překrývaly na stejných místech.
-- Poslední změna produkčního kódu `3288ace`, poslední commit kódu a nástrojů `2d2445c`;
-  následující commit je jen dokumentace a výsledky.
+- Poslední změna produkčního kódu `3288ace`. Pozdější commity mění jen sondu, wrapper
+  (poslední `8ec1382`), dokumentaci a výsledky.
 - `origin/main` (`da2e435`) je předkem všech vstupů, z `main` nebylo co přebírat.
 
 ## Vyřešené konflikty
@@ -96,10 +97,14 @@ Data: [benchmarks/character-art-vi-integration-pc-2026-12-12.json](benchmarks/ch
 
 ## Otevřená rizika
 
-- Mobilní výkon společné scény není změřen. Mobilní shader zvířátek není ověřen vůbec,
-  PowerVR jen bránou na PC.
-- Pevné části na slabém zařízení: téměř dvojnásobek draw calls v měřené scéně a jednorázové
-  zaškubnutí, když se najednou dělí mnoho meshů (desítky ms na PC, na mobilu neměřeno).
+- A7 nesplňuje 40 ms ani bez animace (statika P95 56–58 ms); animace tam přidá ~2 ms P50.
+- Na A7 trvalo úplně první přepnutí na shader ~8,5 s, v dalších dvou bězích ~1,5 s.
+  Pravděpodobně první překlad shaderů; příčina neověřená.
+- Sonda na Androidu kreslí 3D mimo obrazovku (displej ukazuje jen barvu pozadí), takže
+  časy neobsahují závěrečné složení na displej. Absolutní P95 je tím mírně optimistické.
+- Vzhled pevných částí na G73 není ověřen: snímek z PowerVR vyšel celý bílý.
+- Pevné části: téměř dvojnásobek draw calls v měřené scéně (G73 to zvládá) a jednorázové
+  zaškubnutí, když se najednou dělí mnoho meshů (na G73 přepnutí celé scény kolem 0,8 s).
 - Změna limitu 0 ↔ nenula a změna techniky přestaví modely v jednom snímku. Hra pro to nemá
   ovládání; `_apply_subject` na každý nový model (už v `main`) tu cenu zvyšuje.
 - Materiál zvířete se hledá jednou za druh a průchod se složením řetězcového klíče
@@ -112,28 +117,34 @@ Data: [benchmarks/character-art-vi-integration-pc-2026-12-12.json](benchmarks/ch
 produkčním kódu `3288ace`), snímky `03-joint-scene.png` a `04-joint-scene-closeup.png` tamtéž.
 Scéna je z benchmarku: figury chodí rovně, i přes potok.
 
-## Závěrečné mobilní ověření (návrh, čeká na schválení)
+## Mobilní ověření (2026-12-12)
 
-Sonda sama přepíná statiku a animaci v pořadí A/B/B/A (segmenty 25 s), projde limity
-32/16/8/0/32 a uloží záběr zvířete zblízka. Wrapper selže, když dav opustí záběr nebo se
-poruší invariant instancí. Benchmark zůstává nainstalovaný (`-KeepInstalled`), jen SDK `adb`.
+Sonda, 24 človíčků a 12 zvířátek, všech 36 v záběru, limit 32, 25s segmenty A/B/B/A.
+Časy celého snímku v ms, dvě hodnoty jsou dva segmenty.
+Data: [benchmarks/character-art-vi-integration-mobile-2026-12-12.json](benchmarks/character-art-vi-integration-mobile-2026-12-12.json).
+
+| Zařízení, běh | Režim | P50 | P95 | Kritérium P95 |
+|---|---|---|---|---|
+| A7, 3 běhy | statika | 46,7–47,1 | 56,2–58,4 | ≤ 40: nesplněno |
+| A7, 3 běhy | shader | 48,7–49,1 | 53,4–54,5 | ≤ 40: nesplněno |
+| G73, 2 běhy | statika | 16,6–16,9 | 20,3–24,3 | ≤ 33,3: splněno |
+| G73, 2 běhy | pevné části | 19,3–19,4 | 21,2–21,6 | ≤ 33,3: splněno |
+
+- **Cena animace (P50):** A7 ~+2 ms, G73 ~+2,6 ms; `view.sync` A7 9,1 → 13,5 ms, G73 3,6 → 6,2 ms.
+  P95 statiky je v bězích rozkolísanější než P95 animace, rozdíl P95 proto nevypovídá o zrychlení.
+- **Limity 32/16/8/0/32:** ve všech bězích fyzické ≤ držitelé ≤ limit, po 0 žádné instance,
+  0 chyb alokace uniformů.
+- **G73 požadavek na shader:** `effective_mode=rigid`, žádné walk materiály ani shaderové
+  instance, bez chyby a pádu. Ochrana VLACKY-5 funguje na skutečném PowerVR.
+- **Zvířecí shader na A7:** na snímku zblízka má pes všechny díly, vzhled posoudí uživatel
+  (jeden statický snímek, pohyb tím ověřen není).
+
+Spuštění (benchmark zůstává nainstalovaný, jen SDK `adb`):
 
 ```powershell
-# Galaxy Tab A7: shader proti statice
 .\tools\character-walk-android.ps1 -Device R9TR30LB53J -KeepInstalled -WalkMode joint -WalkLimit 32 -TimeoutSeconds 900
-# Moto G73: pevné části proti statice
-.\tools\character-walk-android.ps1 -Device <id G73> -KeepInstalled -WalkMode jointr -WalkLimit 32 -TimeoutSeconds 900
-# Moto G73: požadavek shader musí spadnout na pevné části (VLACKY-5)
-.\tools\character-walk-android.ps1 -Device <id G73> -KeepInstalled -WalkMode joint -WalkLimit 32 -TimeoutSeconds 900
+.\tools\character-walk-android.ps1 -Device ZY22HCGNVX -KeepInstalled -WalkMode jointr -WalkLimit 32 -TimeoutSeconds 900
+.\tools\character-walk-android.ps1 -Device ZY22HCGNVX -KeepInstalled -WalkMode joint -WalkLimit 32 -TimeoutSeconds 900
 ```
 
-| Co | Kritérium |
-|---|---|
-| A7 P95 celého snímku | ≤ 40 ms; vždy uvést i přírůstek proti statice z téhož běhu |
-| G73 P95 celého snímku | ≤ 33,3 ms; vždy uvést i přírůstek proti statice |
-| Limity a uvolňování | 0 chyb alokace, fyzické ≤ držitelé ≤ limit v každém kroku, po 0 žádné instance |
-| Zvířecí shader na A7 | uživatel posoudí `closeup-animal.png`; chybějící nebo deformované díly = neprošlo |
-| G73 fallback | `effective_mode=rigid`, žádné walk materiály, bez pádu |
-
-Když G73 limit 32 nesplní, zopakovat `jointr` s `-WalkLimit 16`. Výchozí zapnutí animace a
-limit podle zařízení se rozhodnou až z těchto čísel.
+Výchozí zapnutí animace a limit podle zařízení zůstávají k rozhodnutí.
