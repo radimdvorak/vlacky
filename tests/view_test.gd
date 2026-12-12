@@ -2328,6 +2328,36 @@ func _guard_checks(view: ViewMode) -> void:
 	_check(is_equal_approx(view.current_render_factor(), maxf(0.5, base)), "A disabled guard leaves the render factor alone")
 	view.frame_guard.level = 0
 	view.frame_guard_enabled = true
+	_overview_share_checks(view, Guard)
+
+
+## Galaxy Tab A7 draws the landscape overview at 80 % and the cabs at 100 %; the
+## guard stops at 70 % of the original resolution instead of multiplying both.
+func _overview_share_checks(view, guard: GDScript) -> void:
+	var Profile := preload("res://scripts/device_profile.gd")
+	_check(is_equal_approx(Profile.overview_share("Android", "Adreno (TM) 610"), 0.8) and
+		is_equal_approx(Profile.overview_share("Android", "Adreno 610"), 0.8),
+		"Galaxy Tab A7 draws the landscape overview at 80 %")
+	_check(Profile.overview_share("Android", "PowerVR B-Series BXM-8-256") == 1.0 and
+		Profile.overview_share("Android", "Adreno (TM) 619") == 1.0 and
+		Profile.overview_share("Windows", "Adreno (TM) 610") == 1.0,
+		"Other devices keep the whole overview resolution")
+	var mode_before: int = view.mode
+	var level_before: int = view.frame_guard.level
+	view.overview_share_override = 0.8
+	var base: float = view._automatic_factor()
+	for case in [[view.LANDSCAPE, [0.8, 0.7, 0.7]], [view.CAB, guard.SCALES]]:
+		view.mode = case[0]
+		for level in 3:
+			view.frame_guard.level = level
+			var wanted: float = base * case[1][level]
+			_check(is_equal_approx(view.current_render_factor(), maxf(0.5, wanted)),
+				"View %d at guard step %d draws %.2f of the original" % [case[0], level, case[1][level]])
+			_check(is_equal_approx(view.original_render_factor(), maxf(0.5, base * guard.SCALES[level])),
+				"The original resolution ignores the overview share")
+	view.overview_share_override = 0.0
+	view.mode = mode_before
+	view.frame_guard.level = level_before
 
 
 func _grove_cache_checks() -> void:

@@ -1180,7 +1180,9 @@ func _run_inner() -> Dictionary:
 			# renderer (scaling_3d_scale does not on Compatibility).
 			if hitch_shadows >= 0: experiment.controller.set_shadows_enabled(hitch_shadows == 1)
 			if hitch_viewport_scale < 0.999:
-				experiment.controller.render_factor = experiment.controller.current_render_factor() * hitch_viewport_scale
+				# Relative to the original resolution, as in Maintenance VII; a scale of
+				# 1 (not requested) keeps the game's own share for the view.
+				experiment.controller.render_factor = experiment.controller.original_render_factor() * hitch_viewport_scale
 				experiment.controller._refresh_factor()
 				var logical := root.get_visible_rect().size
 				var expected := Vector2i(maxi(2, roundi(logical.x * experiment.controller.render_factor)), maxi(2, roundi(logical.y * experiment.controller.render_factor)))

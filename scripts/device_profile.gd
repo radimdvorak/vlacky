@@ -22,6 +22,10 @@ const ANDROID_GPU_FACTORS := {"BXM8256": 1.25}
 ## their base factor while it moves: sharpness costs 3-10 ms there (Galaxy Tab A7,
 ## Adreno 610: P95 47 ms in the zoom case at 1.25, which needs 40 ms or less).
 const ANDROID_GPU_STILL_FACTORS := {"ADRENO(TM)610": 1.25, "BXM8256": 1.5}
+## Share of that original resolution the landscape overview keeps on the measured
+## Galaxy Tab A7 (exact name): 1280x768 logical draws 1024x614 while the camera
+## moves. Cabs keep the whole resolution (work/maintenance-vii-summary.md).
+const A7_OVERVIEW_SHARE := 0.8
 
 
 ## Adapter name without case, "(TM)", hyphens and spaces.
@@ -70,6 +74,11 @@ static func shadow_workaround_required(platform: String, renderer: String, adapt
 ## Render factor for an Android GPU name; 1 for GPUs that were not measured.
 static func android_factor(adapter: String) -> float:
 	return _factor(ANDROID_GPU_FACTORS, adapter)
+
+
+## Share of the original 3D resolution for the landscape overview; 1 elsewhere.
+static func overview_share(platform: String, adapter: String) -> float:
+	return A7_OVERVIEW_SHARE if platform == "Android" and normalize_gpu(adapter) == ADRENO610 else 1.0
 
 
 ## Factor for an Android GPU while the camera stands still.

@@ -50,6 +50,9 @@ var _android_factor_set := false
 var _android_factor_adapter := ""
 var _android_factor := 1.0
 var _android_still_factor := 1.0
+var _android_overview_share := 1.0
+## Diagnostics and tests: replaces the device's overview share (0 = the device's own).
+var overview_share_override := 0.0
 ## Last camera transform written by the controller; a still view keeps it.
 var _camera_pose := Transform3D.IDENTITY
 var _camera_pose_set := false
@@ -970,8 +973,32 @@ func current_render_factor() -> float:
 	var cap: float = render_options.scale_cap()
 	if cap > 0.0: return cap
 	if render_factor > 0.0: return render_factor
-	var scale := frame_guard.scale() if frame_guard_enabled else 1.0
-	return maxf(0.5, _automatic_factor() * scale)
+	var base := _automatic_factor()
+	return scaled_factor(base, overview_share(), _guard_scale())
+
+
+## The automatic factor without the device's overview share: the "original"
+## resolution that benchmarks and the guard's lowest step are measured against.
+func original_render_factor() -> float:
+	return scaled_factor(_automatic_factor(), 1.0, _guard_scale())
+
+
+## Share of the original resolution the current view draws at: only the landscape
+## overview of a measured device draws below 1. Read after _automatic_factor().
+func overview_share() -> float:
+	if mode != LANDSCAPE: return 1.0
+	return overview_share_override if overview_share_override > 0.0 else _android_overview_share
+
+
+## The guard lowers a reduced view only down to its own lowest step of the
+## original resolution (0.8 and 0.7 give 0.7, never 0.56).
+static func scaled_factor(base: float, share: float, guard: float) -> float:
+	var lowest: float = FrameGuard.SCALES.back()
+	return maxf(0.5, base * clampf(share * guard, minf(lowest, share), share))
+
+
+func _guard_scale() -> float:
+	return frame_guard.scale() if frame_guard_enabled else 1.0
 
 
 ## Frame time the guard tries to stay within (P95): 33.3 ms (30 FPS), 40 ms (25 FPS)
@@ -993,6 +1020,7 @@ func _automatic_factor() -> float:
 			_android_factor_adapter = adapter
 			_android_factor = android_factor(adapter)
 			_android_still_factor = android_still_factor(adapter)
+			_android_overview_share = DeviceProfile.overview_share("Android", adapter)
 		var factor := _android_factor
 		if not is_moving() and _still_sharpening_allowed(): factor = maxf(factor, _android_still_factor)
 		if world.world_state.weather == "fog": factor *= FOG_FACTOR
