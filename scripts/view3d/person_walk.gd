@@ -398,6 +398,7 @@ class ShaderTechnique extends Technique:
 		# allocated for a model that is about to be freed anyway.
 		var instance: MeshInstance3D = helper._mesh_instance(model)
 		if instance != null:
+			helper._unregister_physical_shader_instance(instance)
 			instance.free()
 			helper.slot_releases += 1
 			helper.destroyed_instances += 1
@@ -645,8 +646,11 @@ var _rigid_pending_release := {}
 ## Physical shader-instance ledger (diagnostic): instance ids of every
 ## MeshInstance3D that ever received a walk ShaderMaterial (persons or
 ## animals), mapped to a weak reference so `physical_shader_instances()`
-## can count the still-living ones and prune the dead. Registration is
-## O(1) at attach; nothing here runs per frame. The uniform block of a
+## can count the still-living ones. Registration is O(1) at attach and
+## the ledger stays bounded during play (eager unregister on our free
+## paths plus an amortized dead sweep in registration past twice the
+## hard limit; see `_register_physical_shader_instance`); nothing here
+## runs per frame. The uniform block of a
 ## walk instance is freed only when the instance itself is destroyed —
 ## swapping its material back to plain does not free it — so this count
 ## (not the holder count) is what must stay within the animated limit.
@@ -740,20 +744,32 @@ func holder_ids() -> PackedInt64Array:
 
 ## Register one physical instance that just received a walk
 ## ShaderMaterial (either family), O(1) at attach time. Re-registering
-## the same instance (a restore after a LOD template swap) is a no-op.
+## the same instance (a restore after a LOD template swap) just
+## refreshes its weak reference (an instance id may be reused after
+## the original dies). The ledger stays bounded without per-frame
+## work: our own free paths unregister eagerly (see
+## `_unregister_physical_shader_instance`), and past twice the hard
+## animated limit a registration amortizes one dead-entry sweep —
+## production never calls `physical_shader_instances()`, so pruning
+## only there would grow the ledger without bound during play.
 func _register_physical_shader_instance(instance: MeshInstance3D) -> void:
 	if instance == null:
 		return
-	var id := instance.get_instance_id()
-	if not _physical_shader_ids.has(id):
-		_physical_shader_ids[id] = weakref(instance)
+	_physical_shader_ids[instance.get_instance_id()] = weakref(instance)
+	if _physical_shader_ids.size() > 2 * MAX_ANIMATED_LIMIT:
+		_prune_physical_shader_ids()
 
 
-## How many instances that ever carried a walk ShaderMaterial are still
-## alive (their uniform blocks still allocated), pruning the dead from
-## the ledger. Invariant at the end of every sync and LOD pass:
-## physical <= shader holders <= effective animated limit.
-func physical_shader_instances() -> int:
+## Drop one instance from the ledger (its uniform block is about to be
+## freed with it, so the id must be read before the free).
+func _unregister_physical_shader_instance(instance: MeshInstance3D) -> void:
+	if instance != null:
+		_physical_shader_ids.erase(instance.get_instance_id())
+
+
+## Prune dead entries from the ledger; returns how many registered
+## instances are still alive.
+func _prune_physical_shader_ids() -> int:
 	var alive := 0
 	for id in _physical_shader_ids.keys():
 		var ref = _physical_shader_ids[id]
@@ -763,6 +779,14 @@ func physical_shader_instances() -> int:
 		else:
 			_physical_shader_ids.erase(id)
 	return alive
+
+
+## How many instances that ever carried a walk ShaderMaterial are still
+## alive (their uniform blocks still allocated), pruning the dead from
+## the ledger. Invariant at the end of every sync and LOD pass:
+## physical <= shader holders <= effective animated limit.
+func physical_shader_instances() -> int:
+	return _prune_physical_shader_ids()
 
 
 ## Destroy the figure's held walk instance right now, freeing its uniform
@@ -782,6 +806,7 @@ func destroy_held_instance(id: int, model: Node3D) -> void:
 		return
 	var instance := _mesh_instance(model)
 	if instance != null:
+		_unregister_physical_shader_instance(instance)
 		instance.free()
 		slot_releases += 1
 		destroyed_instances += 1
@@ -1250,6 +1275,7 @@ func _swap_plain_instance(model: Node3D, old: MeshInstance3D, plain_material: Ma
 	model.remove_child(old)
 	model.add_child(fresh)
 	model.move_child(fresh, index)
+	_physical_shader_ids.erase(old.get_instance_id())
 	old.free()
 	slot_releases += 1
 	destroyed_instances += 1

@@ -3001,6 +3001,25 @@ static func _vi_integration_checks(tree: SceneTree, check: Callable) -> void:
 		lmodel.free()
 	check.call(led_ok and led_seen == 24,
 		"Ledger: every shader holder (person or animal) accounts exactly one living physical instance while held, and settling frees it (%d churn cycles)" % led_seen)
+	# Production never calls physical_shader_instances(): models freed
+	# outright (no settle swap, no destroy path) must not grow the
+	# ledger without bound — registration amortizes the sweep.
+	var led_abrupt_seen := 0
+	for i in 150:
+		var amodel := _walk_model(0)
+		var apart: MeshInstance3D = amodel.get_child(0)
+		apart.mesh = p_entry.mesh if i % 2 == 0 else a_entry.mesh
+		var apose := _walk_pose(882000 + i, true, 0.0)
+		if i % 2 == 1:
+			apose.kind = "dog"
+		led.update(apose, amodel, 0.5, true, led_mat, unit_plain, false, PersonWalk.TECHNIQUE_SHADER)
+		led_abrupt_seen += 1
+		amodel.free()
+	check.call(led_abrupt_seen == 150 \
+		and (led.get("_physical_shader_ids") as Dictionary).size() <= 2 * PersonWalk.MAX_ANIMATED_LIMIT,
+		"Ledger stays bounded (%d entries after %d abrupt model frees, no production pruning call)" % [(led.get("_physical_shader_ids") as Dictionary).size(), led_abrupt_seen])
+	check.call(led.physical_shader_instances() == 0,
+		"After the abrupt frees no physical shader instance is alive")
 	# --- Unit: limit 0 disables both families (technique and UV2). ---
 	view.options.person_walk_max_animated = 0
 	check.call(view._walk_technique() == PersonWalk.TECHNIQUE_NONE \

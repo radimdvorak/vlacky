@@ -216,6 +216,7 @@ class AnimalShaderTechnique extends RefCounted:
 	func destroy(st, model: Node3D) -> void:
 		var instance: MeshInstance3D = helper._mesh_instance(model)
 		if instance != null:
+			helper._unregister_physical_shader_instance(instance)
 			instance.free()
 			helper.slot_releases += 1
 			helper.destroyed_instances += 1
