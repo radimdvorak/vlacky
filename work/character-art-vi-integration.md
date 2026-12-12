@@ -101,7 +101,8 @@ Data: [benchmarks/character-art-vi-integration-pc-2026-12-12.json](benchmarks/ch
 - A7 nesplňuje 40 ms ani s 8 postavami bez animace (P95 ~57 ms); příčina chvostu neurčena,
   s počtem postav neroste.
 - Úplně první zapnutí shaderu na A7 (prázdná cache) zastaví obraz na ~8,5 s.
-- Vzhled pevných částí na G73 není ověřen: sonda tam na displej 3D nekreslí a readback je bílý.
+- Vzhled pevných částí na G73 ověřen skutečnou hrou na displeji (část D níže); sonda na
+  displej 3D nekreslí a readback je bílý, takže k dalšímu ověření nestačí.
 - Pevné části: téměř dvojnásobek draw calls v měřené scéně (G73 to zvládá) a jednorázové
   zaškubnutí, když se najednou dělí mnoho meshů (na G73 přepnutí celé scény kolem 0,8 s).
 - Změna limitu 0 ↔ nenula a změna techniky přestaví modely v jednom snímku. Hra pro to nemá
@@ -289,10 +290,20 @@ se nezaznamenala. Média v `%TEMP%\vlacky-character-art-vi-integration\g73\`:
   želva za ním), zastavení pauzou.
 - `g73-rigid-animals2.mp4` (27 s): jelen z kabiny vpřed a pohledem dozadu, želva
   jdoucí mezi jeleními nohami, pohledy po cestě.
+- `g73-rigid-animals-final.mp4` (29,6 s, pozdější běh): pes, králík a kočka z kabiny,
+  u každého pohled vpřed a pohledem dozadu, dál zastavení pauzou. Druh je v každém
+  segmentu potvrzen ikonou zvířete na tlačítku subjektu (barvy pickeru změřeny z
+  `g73-picker2.png`; řádek 1: osoba, osoba, kočka, pes; řádek 2: želva, jelen, králík).
+  Segment psa v dřívějším `g73-rigid-final.mp4` byl podle této evidence nejednoznačný
+  a tento běh ho nahrazuje.
 - Snímky: `g73-cab-person.png` (člověk kráčí, dům vpředu), `g73-cab-dog-back.png`
   (pes + želva za ním), `g73-cab-cat3-back.png` (ověřitelný rigidní švih paže člověka
   a druhý člověk na cestě vpředu), `g73-picker2.png` (všech 7 figur v pickeru),
-  `g73-3d-overview2.png` (přehled s chůzí na cestě).
+  `g73-3d-overview2.png` (přehled s chůzí na cestě), `g73-cab-dog-real-back.png`
+  (pes na cestě pohledem dozadu, ikona psa), `g73-cab-rabbit-real.png` (pohled vpřed
+  z výšky očí králíka nad cestou, ikona králíka), `g73-cab-cat-real-back.png`
+  (tvářička kočky pohledem dozadu, ikona kočky), `g73-cab-paused5.png` (zastavení
+  pauzou u kočky).
 
 Rozběh: figurky se rozcházejí hned po načtení (video začíná už za chůze); zastavení
 ukazují pauzové snímky (`g73-cab-paused.png`, `g73-cab-paused2.png`,
@@ -309,7 +320,11 @@ Nálezy a meze části D:
 - Kabina figurky drží stabilně, ale oko je těsně u hlavy: vlastní tělo vyplní většinu
   záběru a nohy jsou z velké části mimo. Rigidní švih paží je ve videu vidět
   pohybem světa a končetin nad tělem; nohy v ustáleném snímku dobře neposoudím.
-- Kočka a králík: přítomni v pickeru i v chumlu za postavičkou, ale samostatný
-  ustálený záběr z jejich kabiny se v této etapě nepodařil (výběr přes picker na
-  dotykové souřadnice se opakovaně netrefoval do správné buňky). Pes, želva, jelen
-  a lidé jsou ve videu/snímcích rozpoznatelní.
+- Všech pět druhů je doloženo: lidé, želva a jelen v dřívějších bězích, pes, králík
+  a kočka v ikonou ověřeném běhu výše (držitelé v logu `since_enter_ms=6167`,
+  nejdelší snímek prvního držitele 110,3 ms). Záběry nejsou ideální: kabina vpřed
+  u psa a kočky sedí uvnitř geometrie vlastní hlavy, takže použitelné jsou pohledy
+  dozadu; u králíka pohledem dozadu vyplní záběr většinou nohy držící osoby, ale
+  pohled vpřed z jeho výšky očí je čistý. Pohyb chůze je patrný ve videu (svět utíká
+  kolem a končetiny se střídají), v ustáleném snímku se bez sousedního snímku
+  neprokazuje.
