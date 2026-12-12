@@ -307,10 +307,11 @@ Výkon se neměřil. Snímky vznikly jen s ověřeným popředím testovací apl
   (ponechány obě položky, nový úvodní řádek). Jedna kontrola z VII-D měla práh naladěný na
   starou výšku mostu nad jezerem (1,20 → 1,14); upravena z 0,3 na 0,2, s přejezdem je
   v témže bodě pod 0,05, takže dál hlídá přepočet cache.
-- **Full** na sloučeném stromu s touto úpravou: 14 sad (dřívější údaj „13 sad“ byla chyba
-  v počítání, organizace testů se od VII neměnila), **11 013 kontrol, 0 selhání**, 125 s
-  (`%TEMP%\vlacky-tests-fe6959972f07437ca5a098c2aab1d02a\results.json`). Další commity mění
-  jen dokumentaci.
+- **Závěrečný Full** na `977aa22` (po zavedení rozlišení A7): 14 sad, **11 027 kontrol,
+  0 selhání**, 130 s (`%TEMP%\vlacky-tests-969153f3361a4be2aee6def7da1b58e0\results.json`).
+  Dřívější údaj „13 sad“ byla chyba v počítání, organizace testů se od VII neměnila.
+  Pokus na `5ca4320` spadl na časovém limitu sady `view` (90 s) při souběžném měření na
+  stejném PC; na volném počítači `view` trvá 73 s.
 - **Nezávislé review** produkčního diffu `874f81f..0b6e250` (Antigravity Claude Sonnet 5.5
   Medium, stejná modelová rodina jako vedoucí, jen čtení): 0 × P1, 0 × P2, 3 × P3 (zastaralé texty o limitu 32, komentář
   k apksigneru, `-GameBenchmark` s `-Release`), opraveno v `84a12ba`. Sloučení `main` po
