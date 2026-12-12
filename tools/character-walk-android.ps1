@@ -7,7 +7,7 @@ param(
     [switch]$KeepInstalled,
     # Walk variant baked into the probe build: 'shader' (VI-A, never on
     # PowerVR) or 'rigid' (VI-A2 static-vs-rigid A/B, safe there).
-    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr','scale','closeup')][string]$WalkMode = 'shader',
+    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr','scale','closeup','a7wish')][string]$WalkMode = 'shader',
     [ValidateSet('0','8','16','32')][string]$WalkLimit = '32',
     [ValidateRange(60, 1200)][int]$TimeoutSeconds = 600
 )
@@ -232,6 +232,19 @@ try {
                 throw "Scaling snímek scale-$n.png se nepodařilo stáhnout z Download (výsledky měření jsou uložené v results.json). Logy: $directory"
             }
             Write-Output "Scaling snímek: $shotLocal"
+        }
+    }
+    # VII-A a7wish: per-frame wish rows from the benchmark package's external
+    # files (written by the probe per segment, no screenshots in this mode).
+    if ($WalkMode -eq 'a7wish') {
+        $wishBad = @($results | Where-Object { $null -ne $_.PSObject.Properties['label'] -and ($_.label -like 'a7wish-*') -and $null -ne $_.PSObject.Properties['scale_valid'] -and $_.scale_valid -eq $false })
+        if ($wishBad.Count -gt 0) { throw "Neplatné a7wish segmenty: $($wishBad.label -join ', '). Logy: $directory" }
+        $wishMiss = @($results | Where-Object { $null -ne $_.PSObject.Properties['label'] -and ($_.label -like 'a7wish-*') -and $null -eq $_.PSObject.Properties['wish_calls'] })
+        if ($wishMiss.Count -gt 0) { throw "a7wish segmenty bez wish statistik (stará APK?): $($wishMiss.label -join ', '). Logy: $directory" }
+        $wishFiles = @(Read-WalkAdb @('shell','ls','/sdcard/Android/data/cz.vlacky.hra.benchmark/files') -Optional | Where-Object { $_ -match '^vlacky-a7wish-.*\.jsonl$' })
+        foreach ($wishName in $wishFiles) {
+            Read-WalkAdb @('pull', "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/$wishName", (Join-Path $directory $wishName)) -Optional | Out-Null
+            Write-Output "A7Wish per-frame: $(Join-Path $directory $wishName)"
         }
     }
 } finally {

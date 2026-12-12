@@ -25,6 +25,8 @@ const Fixtures := preload("res://experiments/view3d/fixtures.gd")
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const PersonWalk := preload("res://scripts/view3d/person_walk.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
+const WishProbeMain := preload("res://experiments/view3d/wish_probe_main.gd")
 const WALKERS := 90
 const SEGMENT_SECONDS := 4.0
 const WALK_SPEED := 70.0
@@ -67,6 +69,9 @@ var _scale_animals := 12
 ## scale mode so every segment starts from the same traffic state.
 var _traffic_snapshot := {}
 var _first_shader_done := false
+## VII-A a7wish mode: _segment records per-frame wish/traffic rows and the
+## conditional wish-frame statistics while this is set.
+var _wish_active := false
 
 
 func _ready() -> void:
@@ -120,18 +125,18 @@ func _joint_seconds() -> float:
 
 func _run() -> void:
 	_walk_mode = String(ProjectSettings.get_setting("experiment/walk_mode", "shader"))
-	if _walk_mode != "rigid" and _walk_mode != "a7" and _walk_mode != "a7r" and _walk_mode != "a7s" and _walk_mode != "a7x" and _walk_mode != "a7l" and _walk_mode != "joint" and _walk_mode != "jointr" and _walk_mode != "scale" and _walk_mode != "closeup":
+	if _walk_mode != "rigid" and _walk_mode != "a7" and _walk_mode != "a7r" and _walk_mode != "a7s" and _walk_mode != "a7x" and _walk_mode != "a7l" and _walk_mode != "joint" and _walk_mode != "jointr" and _walk_mode != "scale" and _walk_mode != "closeup" and _walk_mode != "a7wish":
 		_walk_mode = "shader"
 	# PC runs override the baked mode from the command line (the APK
 	# path never passes user args, so this cannot affect device runs).
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--walk-mode="):
 			var requested := arg.trim_prefix("--walk-mode=")
-			if requested in ["shader", "rigid", "joint", "jointr", "scale", "closeup"]:
+			if requested in ["shader", "rigid", "joint", "jointr", "scale", "closeup", "a7wish"]:
 				_walk_mode = requested
 	_walk_limit = PersonWalk.normalize_animated_limit(
 		int(ProjectSettings.get_setting("experiment/walk_limit", 32)))
-	if _walk_mode == "a7l" or _walk_mode == "joint" or _walk_mode == "jointr" or _walk_mode == "scale" or _walk_mode == "closeup":
+	if _walk_mode == "a7l" or _walk_mode == "joint" or _walk_mode == "jointr" or _walk_mode == "scale" or _walk_mode == "closeup" or _walk_mode == "a7wish":
 		# Realistic crowd size for the limit measurement (the other
 		# A7 modes spawn the 90-walker stress crowd).
 		_walkers = 24
@@ -139,9 +144,14 @@ func _run() -> void:
 	print("WALKBENCH ", JSON.stringify({
 		"start": true, "os": OS.get_name(), "adapter": RenderingServer.get_video_adapter_name(),
 		"powervr_required": powervr, "walkers": _walkers, "walk_limit": _walk_limit, "walk_mode": _walk_mode,
-		"walk_powervr_blocked": powervr and not PersonWalk.POWERVR_VARIANT_VERIFIED and not _walk_mode in ["rigid", "joint", "jointr"],
+		"walk_powervr_blocked": powervr and not PersonWalk.POWERVR_VARIANT_VERIFIED and not _walk_mode in ["rigid", "joint", "jointr", "a7wish"],
 	}))
 	_world = load("res://main.tscn").instantiate()
+	if _walk_mode == "a7wish":
+		# Derived Main (WishProbeMain) before add_child, only in this mode:
+		# setup calls already run the timing override, and both A/B arms
+		# share the class (arm B only sets wish_skip).
+		_world.set_script(WishProbeMain)
 	_world.persistence_enabled = false
 	add_child(_world)
 	_world._soundscape.set_enabled(false)
@@ -203,7 +213,7 @@ func _run() -> void:
 	_center = focus
 	for i in _walkers:
 		_people.append(_spawn(i))
-	if _walk_mode == "joint" or _walk_mode == "jointr" or _walk_mode == "scale" or _walk_mode == "closeup":
+	if _walk_mode == "joint" or _walk_mode == "jointr" or _walk_mode == "scale" or _walk_mode == "closeup" or _walk_mode == "a7wish":
 		for i in 12:
 			_animals.append(_spawn_animal(i))
 	_vehicles.append_array(_world._trains)
@@ -294,6 +304,26 @@ func _run() -> void:
 			if total == 36:
 				await _segment("scale-36-shader8", "joint_shader8", scale_s, "joint", true, false, 5.0)
 				await _segment("scale-36-shader16", "joint_shader16", scale_s, "joint", true, false, 5.0)
+		print("WALKPROBE_MEASURED")
+	elif _walk_mode == "a7wish":
+		# VII-A _refresh_wishes isolator on the exact scale-8 scene (5
+		# persons + 3 animals visible, joint_static, joint camera, probe
+		# VSync/size unchanged): A/B/B/A at the joint segment length, 5 s
+		# warm-up excluded. Arm A runs the production wishes body through
+		# the timing override; arm B skips it (wishes then freeze for the
+		# segment — that frozen state is the isolation, so read B as
+		# "wishes cost removed", not as a playable variant). No proof
+		# shots in this mode.
+		var wish_s := _joint_seconds()
+		_scale_persons = 5
+		_scale_animals = 3
+		var arm_no := 0
+		for arm in ["A", "B", "B", "A"]:
+			arm_no += 1
+			_world.wish_skip = arm == "B"
+			_wish_active = true
+			await _segment("a7wish-%s%d" % [arm, arm_no], "joint_static", wish_s, "joint", true, false, 5.0)
+			_wish_active = false
 		print("WALKPROBE_MEASURED")
 	elif _walk_mode == "closeup":
 		# Appearance-only shortcut (G73 rigid animal look): skip the
@@ -483,7 +513,7 @@ func _reset_scene() -> void:
 	_view.camera.global_position = _center + Vector3(0.0, 7.5, 5.0)
 	_view.camera.look_at(_center, Vector3.UP)
 	_view.camera.fov = 50.0
-	var joint_scene := _walk_mode == "joint" or _walk_mode == "jointr" or _walk_mode == "scale" or _walk_mode == "closeup"
+	var joint_scene := _walk_mode == "joint" or _walk_mode == "jointr" or _walk_mode == "scale" or _walk_mode == "closeup" or _walk_mode == "a7wish"
 	for i in _people.size():
 		var item: Main.Cargo = _people[i]
 		if joint_scene:
@@ -510,7 +540,7 @@ func _reset_scene() -> void:
 			var ahome := _animal_home(i)
 			animal.place(_world._cargo_layer, ahome, false)
 			animal.walk_to(ahome + Vector2(3000, 0), 3000.0 / WALK_SPEED)
-	if _walk_mode == "scale":
+	if _walk_mode == "scale" or _walk_mode == "a7wish":
 		_restore_traffic()
 	_view.sync()
 	_view.model_lod.update(720.0, true)
@@ -662,7 +692,7 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 	# Scale-mode validity (lead's gate): every declared figure rendered
 	# in frame for the whole segment, and the animated count pinned at
 	# 0 (static) or min(declared, limit) (enabled).
-	var is_scale := label.begins_with("scale-")
+	var is_scale := label.begins_with("scale-") or label.begins_with("a7wish-")
 	var declared_figures := (_scale_persons + _scale_animals) if is_scale else 0
 	var expected_animated := 0
 	if is_scale and walk_on:
@@ -718,7 +748,23 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 		"walkers_animated": animated, "walkers_animated_max": animated_max, "walkers_animated_min": animated_min,
 		"declared_figures": declared_figures, "expected_animated": expected_animated,
 		"frame_count_ok": frame_count_ok, "animated_count_ok": animated_count_ok, "scale_valid": scale_valid,
-		"joint_frame_ok": (rendered_min >= 30) if ((label.begins_with("joint") or mode.begins_with("joint_")) and label != "joint-closeup-animal") else true,
+		"joint_frame_ok": (rendered_min >= 30) if ((label.begins_with("joint") or mode.begins_with("joint_")) and label != "joint-closeup-animal" and not label.begins_with("a7wish-")) else true,
+		"wish_skip": bool((steady.get("wish_stats", {}) as Dictionary).get("wish_skip", false)),
+		"wish_calls": int((steady.get("wish_stats", {}) as Dictionary).get("wish_calls", 0)),
+		"wish_total_ms": float((steady.get("wish_stats", {}) as Dictionary).get("wish_total_ms", 0.0)),
+		"wish_ms_mean": float((steady.get("wish_stats", {}) as Dictionary).get("wish_ms_mean", 0.0)),
+		"wish_frames": int((steady.get("wish_stats", {}) as Dictionary).get("wish_frames", 0)),
+		"other_frames": int((steady.get("wish_stats", {}) as Dictionary).get("other_frames", 0)),
+		"wish_frame_ms_p50": float((steady.get("wish_stats", {}) as Dictionary).get("wish_frame_ms_p50", 0.0)),
+		"wish_frame_ms_p95": float((steady.get("wish_stats", {}) as Dictionary).get("wish_frame_ms_p95", 0.0)),
+		"other_frame_ms_p50": float((steady.get("wish_stats", {}) as Dictionary).get("other_frame_ms_p50", 0.0)),
+		"other_frame_ms_p95": float((steady.get("wish_stats", {}) as Dictionary).get("other_frame_ms_p95", 0.0)),
+		"wish_main_ms_p95": float((steady.get("wish_stats", {}) as Dictionary).get("wish_main_ms_p95", 0.0)),
+		"other_main_ms_p95": float((steady.get("wish_stats", {}) as Dictionary).get("other_main_ms_p95", 0.0)),
+		"wish_sync_ms_p95": float((steady.get("wish_stats", {}) as Dictionary).get("wish_sync_ms_p95", 0.0)),
+		"other_sync_ms_p95": float((steady.get("wish_stats", {}) as Dictionary).get("other_sync_ms_p95", 0.0)),
+		"wish_traf_advance_ms_p95": float((steady.get("wish_stats", {}) as Dictionary).get("wish_traf_advance_ms_p95", 0.0)),
+		"other_traf_advance_ms_p95": float((steady.get("wish_stats", {}) as Dictionary).get("other_traf_advance_ms_p95", 0.0)),
 		"limit_steps": steady.get("limit_steps", []),
 		"limit_invariant_ok": _limit_steps_ok(steady.get("limit_steps", [])),
 		"frames": frames, "seconds": elapsed_s,
@@ -739,7 +785,7 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 	# Loud failures for the joint scene: a crowd that left the frame, or a
 	# limit step that settled outside physical <= holders <= limit, must
 	# surface in the log (the wrapper also fails the run from the JSON).
-	if (label.begins_with("joint") or mode.begins_with("joint_")) and label != "joint-closeup-animal" and rendered_min < 30:
+	if (label.begins_with("joint") or mode.begins_with("joint_")) and label != "joint-closeup-animal" and not label.begins_with("a7wish-") and rendered_min < 30:
 		print("WALKPROBE_JOINT_FRAME_FAIL ", JSON.stringify({
 			"label": label, "mode": mode, "walkers_rendered_min": rendered_min,
 			"walkers_rendered_max": rendered, "walkers_animated_min": animated_min,
@@ -881,6 +927,25 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 	var step_slots_max := 0
 	var diag_done := false
 	var i := 0
+	# VII-A a7wish per-frame wish recording (inactive in every other mode).
+	var wish_rows_file: FileAccess = null
+	var wish_calls0 := 0
+	var wish_total0 := 0
+	var wish_skip_arm := false
+	var frame_wish_ms := 0.0
+	var frame_traf_process_ms := 0.0
+	var frame_traf_advance_ms := 0.0
+	var frame_probe_sync_ms := 0.0
+	var last_probe := {}
+	var wf_frame: Array = []
+	var wf_main: Array = []
+	var wf_sync: Array = []
+	var wf_traf: Array = []
+	var of_frame: Array = []
+	var of_main: Array = []
+	var of_sync: Array = []
+	var of_traf: Array = []
+	var wish_stats := {}
 	# Segments measure equal simulated time on every device, not an equal
 	# frame count: rendered/animated counts are tracked as min AND max
 	# over the whole segment, so a crowd drifting out of the frustum or a
@@ -903,10 +968,43 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 				switch_ms = Time.get_ticks_msec() - switch_msec0
 				print("WALKPROBE_SWITCH ", JSON.stringify({"label": label, "mode": mode,
 					"ms": switch_ms}))
+				if _wish_active:
+					# Probe totals restart with the measured window, so the first
+					# row holds only this frame (same pattern as hitch_recorder).
+					Probe.reset()
+					Probe.enabled = true
+					for probe_name in ["traffic.process", "traffic.advance", "view.sync"]:
+						last_probe[probe_name] = Probe.total_us(probe_name)
+					wish_calls0 = int(_world.wish_calls)
+					wish_total0 = int(_world.wish_total_us)
+					wish_skip_arm = bool(_world.wish_skip)
+					_world.wish_frame_us = 0
+					var wish_path := ("/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-a7wish-%s.jsonl" % label) if OS.get_name() == "Android" else ("user://vlacky-a7wish-%s.jsonl" % label)
+					wish_rows_file = FileAccess.open(wish_path, FileAccess.WRITE)
 			times.append((now - last) / 1000.0)
 			main_times.append((clampi(_pre_draw_usec, last, now) - last) / 1000.0)
 			draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 			prims.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
+			frame_wish_ms = 0.0
+			frame_traf_process_ms = 0.0
+			frame_traf_advance_ms = 0.0
+			frame_probe_sync_ms = 0.0
+			if _wish_active:
+				# This frame's _refresh_wishes() ran in _process before the
+				# pre-draw stamp; reading after frame_post_draw attributes it
+				# to the frame that just finished (no offset).
+				frame_wish_ms = float(_world.wish_frame_us) / 1000.0
+				_world.wish_frame_us = 0
+				for probe_name in ["traffic.process", "traffic.advance", "view.sync"]:
+					var probe_now := Probe.total_us(probe_name)
+					var probe_delta := float(probe_now - int(last_probe[probe_name])) / 1000.0
+					last_probe[probe_name] = probe_now
+					if probe_name == "traffic.advance":
+						frame_traf_advance_ms = probe_delta
+					elif probe_name == "traffic.process":
+						frame_traf_process_ms = probe_delta
+					else:
+						frame_probe_sync_ms = probe_delta
 			if Time.get_ticks_msec() - seg_msec0 >= 10000:
 				times_st.append(times[times.size() - 1])
 				mains_st.append(main_times[main_times.size() - 1])
@@ -972,6 +1070,24 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 		var sync0 := Time.get_ticks_usec()
 		_view.sync()
 		sync_times.append((Time.get_ticks_usec() - sync0) / 1000.0)
+		if _wish_active and seg_start > 0:
+			var frame_now_ms: float = times[times.size() - 1]
+			var main_now_ms: float = main_times[main_times.size() - 1]
+			var sync_now_ms: float = sync_times[sync_times.size() - 1]
+			if frame_wish_ms > 0.0:
+				wf_frame.append(frame_now_ms)
+				wf_main.append(main_now_ms)
+				wf_sync.append(sync_now_ms)
+				wf_traf.append(frame_traf_advance_ms)
+			else:
+				of_frame.append(frame_now_ms)
+				of_main.append(main_now_ms)
+				of_sync.append(sync_now_ms)
+				of_traf.append(frame_traf_advance_ms)
+			if wish_rows_file != null:
+				wish_rows_file.store_line(JSON.stringify({"label": label, "t": (now - seg_start) / 1000000.0, "frame_ms": frame_now_ms, "main_ms": main_now_ms, "wish_ms": frame_wish_ms, "sync_ms": sync_now_ms, "probe_sync_ms": frame_probe_sync_ms, "traffic_process_ms": frame_traf_process_ms, "traffic_advance_ms": frame_traf_advance_ms}))
+			if frame_wish_ms > 0.0:
+				print("WALKPROBE_WISH ", JSON.stringify({"label": label, "t": (now - seg_start) / 1000000.0, "frame_ms": frame_now_ms, "main_ms": main_now_ms, "wish_ms": frame_wish_ms, "sync_ms": sync_now_ms, "traffic_advance_ms": frame_traf_advance_ms}))
 		if Time.get_ticks_msec() - seg_msec0 >= 10000:
 			syncs_st.append(sync_times[sync_times.size() - 1])
 		var lod0 := Time.get_ticks_usec()
@@ -986,8 +1102,42 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 			"first_sync_ms": first_sync_ms, "switch_ms": switch_ms,
 			"first_frames_ms": first_frames}))
 	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
+	if _wish_active:
+		Probe.enabled = false
+		if wish_rows_file != null:
+			wish_rows_file.close()
+			wish_rows_file = null
+		var calls_window := int(_world.wish_calls) - wish_calls0
+		var total_window_ms := float(int(_world.wish_total_us) - wish_total0) / 1000.0
+		var wf_frame_sorted := wf_frame.duplicate()
+		wf_frame_sorted.sort()
+		var wf_main_sorted := wf_main.duplicate()
+		wf_main_sorted.sort()
+		var wf_sync_sorted := wf_sync.duplicate()
+		wf_sync_sorted.sort()
+		var wf_traf_sorted := wf_traf.duplicate()
+		wf_traf_sorted.sort()
+		var of_frame_sorted := of_frame.duplicate()
+		of_frame_sorted.sort()
+		var of_main_sorted := of_main.duplicate()
+		of_main_sorted.sort()
+		var of_sync_sorted := of_sync.duplicate()
+		of_sync_sorted.sort()
+		var of_traf_sorted := of_traf.duplicate()
+		of_traf_sorted.sort()
+		wish_stats = {
+			"wish_skip": wish_skip_arm, "wish_calls": calls_window,
+			"wish_total_ms": total_window_ms,
+			"wish_ms_mean": total_window_ms / maxf(1.0, float(calls_window)),
+			"wish_frames": wf_frame.size(), "other_frames": of_frame.size(),
+			"wish_frame_ms_p50": _percentile(wf_frame_sorted, 0.5), "wish_frame_ms_p95": _percentile(wf_frame_sorted, 0.95),
+			"other_frame_ms_p50": _percentile(of_frame_sorted, 0.5), "other_frame_ms_p95": _percentile(of_frame_sorted, 0.95),
+			"wish_main_ms_p95": _percentile(wf_main_sorted, 0.95), "other_main_ms_p95": _percentile(of_main_sorted, 0.95),
+			"wish_sync_ms_p95": _percentile(wf_sync_sorted, 0.95), "other_sync_ms_p95": _percentile(of_sync_sorted, 0.95),
+			"wish_traf_advance_ms_p95": _percentile(wf_traf_sorted, 0.95), "other_traf_advance_ms_p95": _percentile(of_traf_sorted, 0.95),
+		}
 	_report(label, walk_on, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, mode, {
-		"times": times_st, "syncs": syncs_st, "mains": mains_st, "draws": draws_st, "limit_steps": limit_steps})
+		"times": times_st, "syncs": syncs_st, "mains": mains_st, "draws": draws_st, "limit_steps": limit_steps, "wish_stats": wish_stats})
 
 
 ## Repeatedly starts and stops subsets of the crowd (walk on), syncing

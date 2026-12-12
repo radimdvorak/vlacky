@@ -20,7 +20,7 @@ Pravidla pro agenty (`-KeepInstalled`, `-Device`, P95 limity) jsou v [AGENTS.md]
 
 `-ReuseInstalled` existuje jen u 3D experimentu; `performance_android.ps1` opakuje běh přes `-Apk`.
 
-Chůze postaviček se měří sondou `experiments/view3d/walk_benchmark.gd` přes `tools/character-walk-android.ps1` (`-Device`, `-KeepInstalled`, `-Apk` pro už sestavené APK, `-WalkMode` peče variantu sondy, `-WalkLimit 0|8|16|32` peče výchozí limit animovaných pro segmenty bez vlastního limitu). Realistické limitní měření: `-WalkMode a7l` (24 chodců, scény overhead + chase, segmenty static/shader32/shader16/static po 25 s; výsledky a pasáž „Limit animovaných a realistické měření A7" v [work/character-art-vi.md](../../work/character-art-vi.md)).
+Chůze postaviček se měří sondou `experiments/view3d/walk_benchmark.gd` přes `tools/character-walk-android.ps1` (`-Device`, `-KeepInstalled`, `-Apk` pro už sestavené APK, `-WalkMode` peče variantu sondy, `-WalkLimit 0|8|16|32` peče výchozí limit animovaných pro segmenty bez vlastního limitu). Realistické limitní měření: `-WalkMode a7l` (24 chodců, scény overhead + chase, segmenty static/shader32/shader16/static po 25 s; výsledky a pasáž „Limit animovaných a realistické měření A7" v [work/character-art-vi.md](../../work/character-art-vi.md)). Izolátor rytmu `_refresh_wishes` (0,4 s): `-WalkMode a7wish` — přesná scéna scale 8 (5+3, `joint_static`), A/B/B/A po 25 s (5 s warmup), B vynechává tělo wishes přes odvozený benchmark Main (`experiments/view3d/wish_probe_main.gd`); per-frame řádky `vlacky-a7wish-*.jsonl` wrapper stáhne k výsledkům, bez screenshotů.
 
 ### Rychlá sonda A7: `hitch_gameplay` (regular, Maintenance VII-A)
 
