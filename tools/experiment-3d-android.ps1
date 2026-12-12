@@ -315,6 +315,11 @@ try {
             foreach ($capture in @($lines | Where-Object { $_ -match 'MODEL_CAPTURE (\w+)' })) {
                 $name = $capture -replace '^.*?MODEL_CAPTURE ', ''
                 if ($pictures.Add($name) -and -not $NoScreenshots) {
+                    $focus = Adb @('shell','dumpsys','window') -Optional
+                    if (-not ($focus -match ('mCurrentFocus=.*' + [regex]::Escape($package) + '/'))) {
+                        Write-Warning "Skipped $name capture because the benchmark is outside the foreground."
+                        continue
+                    }
                     # The app pauses outside the measured interval for this capture.
                     $remote = '/data/local/tmp/vlacky-model-study.png'
                     Adb @('shell','screencap','-p',$remote) | Out-Null
