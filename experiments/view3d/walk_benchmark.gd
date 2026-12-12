@@ -1071,6 +1071,10 @@ func _animal_closeup_segment(technique: String) -> void:
 	var captured := false
 	var armed := false
 	var i := 0
+	# Track furniture stands between the chase camera and the animal;
+	# a raised camera with a close near plane cuts it out of the shot.
+	var near_before: float = _view.camera.near
+	_view.camera.near = 1.1
 	while i < 900 and not captured:
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
@@ -1098,7 +1102,7 @@ func _animal_closeup_segment(technique: String) -> void:
 		var driver_node: Node3D = _view.payloads.get(driver_id)
 		if driver_node != null:
 			_view.camera.global_position = driver_node.global_position \
-				+ driver_node.global_basis * Vector3(-1.35, 0.85, 1.75)
+				+ driver_node.global_basis * Vector3(-0.8, 1.05, 1.0)
 			_view.camera.look_at(driver_node.global_position + Vector3(0.0, 0.22, 0.0), Vector3.UP)
 			_view.camera.fov = 48.0
 		var sync0 := Time.get_ticks_usec()
@@ -1122,6 +1126,7 @@ func _animal_closeup_segment(technique: String) -> void:
 				await _settle(3)
 			else:
 				print("WALKPROBE_CLOSEUP_ANIMAL_SAVE_FAILED error=", save_result)
+	_view.camera.near = near_before
 	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
 	_report("joint-closeup-animal", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, "joint_" + technique)
 	_reset_scene()
