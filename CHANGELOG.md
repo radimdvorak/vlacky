@@ -7,7 +7,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 Postavičky i zvířátka ve 3D chodí a na tabletu ubylo záseků při obnovování přání.
 
 - Postavičky i zvířátka ve 3D teď chodí: při chůzi se hýbou nohy a tlapky a při zastavení postava plynule dosedne zpět do klidu. V dálce zůstávají v klidu jako dosud, aby hra zůstala svižná.
-- Na Galaxy Tab A7 ubylo pravidelných záseků ve 3D při obnovování přání postaviček; hra je plynulejší i s více chodícími postavičkami a zvířátky.
+- Na Galaxy Tab A7 ubylo pravidelných záseků ve 3D při obnovování přání postaviček.
 
 ## [0.35.0] – 2026-12-11
 
