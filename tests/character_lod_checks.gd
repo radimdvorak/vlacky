@@ -3270,6 +3270,39 @@ static func _vi_integration_checks(tree: SceneTree, check: Callable) -> void:
 	check.call(helper.slot_count() == 0 and helper.physical_shader_instances() == 0,
 		"Removing the whole mixed crowd frees every slot and every physical shader instance")
 	view.options.person_walk_max_animated = 32
+	# --- Live (P3): non-candidate walkers create no walk materials. ---
+	# LOD 2 walkers only ever take the release/decay updates, which
+	# never dereference the walk material — the refresh must not even
+	# resolve (and thereby create) the factory caches for them.
+	(view.get("_person_walk_materials") as Dictionary).clear()
+	(view.get("_animal_walk_materials") as Dictionary).clear()
+	view.options.person_walk_request = "shader"
+	view.options.animal_walk_request = "shader"
+	view.sync()
+	view.sync()
+	var nc_person := _vi_person(world, shirt_color(21), 9, Vector2(1900, 700))
+	var nc_dog := _vi_animal(world, "turtle", Vector2(1960, 730))
+	var nc_cat := _vi_animal(world, "cat", Vector2(1990, 700))
+	nc_person.walk_to(nc_person.position + Vector2(900, 0), 900.0 / 35.0)
+	nc_dog.walk_to(nc_dog.position + Vector2(900, 0), 900.0 / 35.0)
+	nc_cat.walk_to(nc_cat.position + Vector2(900, 0), 900.0 / 35.0)
+	view.sync()
+	view.sync()
+	for nc_item in [nc_person, nc_dog, nc_cat]:
+		var nc_node: Node3D = view.payloads.get(nc_item.get_instance_id())
+		if nc_node != null:
+			view.model_lod.set_character_lod(nc_node, 2)
+	for i in 12:
+		await tree.process_frame
+		view.sync()
+	check.call((view.get("_person_walk_materials") as Dictionary).is_empty() \
+		and (view.get("_animal_walk_materials") as Dictionary).is_empty() \
+		and helper.slot_count() == 0,
+		"Refresh passes over LOD 2 non-candidates create no person or animal walk materials")
+	_vi_remove(view, world, [nc_person, nc_dog, nc_cat])
+	for i in 2:
+		await tree.process_frame
+		view.sync()
 	# --- Live: technique switch of one family preserves the other. ---
 	var tg_center := Vector2(1900, 330)
 	var tg_person := _vi_person(world, Color("cf825b"), 0, tg_center)
@@ -3447,6 +3480,11 @@ static func _vi_integration_checks(tree: SceneTree, check: Callable) -> void:
 	var car = world._cars[0]
 	check.call(bd_ready and car.seats.size() >= 2,
 		"Boarding fixture: walking person and dog hold shader slots beside the car")
+	# Park the car for the seat-height comparison: a moving car's
+	# per-frame placement would reset the frame every sync and hide
+	# any settle leftover.
+	world.request_road_vehicle_action(car.get_instance_id(), "toggle_stop")
+	check.call(car.stopped, "Boarding fixture: the car is stopped for the seat-height comparison")
 	var bd_seat = car.seats[1]
 	bd_dog.place(bd_seat, Vector2.ZERO, false)
 	bd_seat.load_item = bd_dog
@@ -3481,6 +3519,11 @@ static func _vi_integration_checks(tree: SceneTree, check: Callable) -> void:
 			var shader_on := await _vi_poll(view, tree, func() -> bool:
 				return helper.is_holder(bd_pid), 9000)
 			check.call(shader_on, "Boarding fixture: the person walks on the shader after alighting the dog")
+		# Seat only at full strength: the stored ground correction the
+		# bug leaves behind scales with the rendered strength.
+		var full_strength := await _vi_poll(view, tree, func() -> bool:
+			return helper.strength_of(bd_pid) > 0.9, 6000)
+		check.call(full_strength, "Boarding fixture: the person walks at full strength before seating (%s)" % tech_name)
 		var bd_seat0 = car.seats[1]
 		bd_person.place(bd_seat0, Vector2.ZERO, false)
 		bd_seat0.load_item = bd_person

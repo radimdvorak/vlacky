@@ -2986,6 +2986,11 @@ func _release_held_walk_instances() -> void:
 ## The walk material for one pose at its technique (null for rigid,
 ## which never creates a shader). Person poses keep the exact cached
 ## `person_walk_material()`; animals get their species material.
+## Resolved only for a winning shader attach/restore: the release,
+## decay and loser updates never dereference it (their helper paths
+## take the plain material), so looking it up per candidate per pass
+## would only build factory work (and the animal species key) for
+## nothing.
 func _pose_walk_material(pose, technique: int):
 	if technique == PersonWalk.TECHNIQUE_RIGID:
 		return null
@@ -3001,8 +3006,9 @@ func _refresh_walk_slots(dt: float) -> void:
 	var helper = _walk_helper()
 	# Rigid mode never creates the walk shader (not even the material):
 	# the helper drives node transforms with the plain material instead.
-	# Materials are resolved per candidate (`_pose_walk_material`), so a
-	# person-only or animal-only pass creates nothing for the other kind.
+	# Materials are resolved only for a winning shader attach
+	# (`_pose_walk_material`), so a person-only or animal-only pass
+	# creates nothing for the other kind.
 	var technique: int = _walk_technique()
 	var animal_technique: int = _animal_walk_technique()
 	var plain_mat := vertex_material()
@@ -3057,13 +3063,13 @@ func _refresh_walk_slots(dt: float) -> void:
 		var wmodel: Node3D = payloads.get(nid)
 		if wpose != null and wmodel != null:
 			var wtech: int = animal_technique if wpose.kind in ANIMAL_KINDS else technique
-			helper.update(wpose, wmodel, dt, false, _pose_walk_material(wpose, wtech), plain_mat, true, wtech)
+			helper.update(wpose, wmodel, dt, false, null, plain_mat, true, wtech)
 	for did in _wc_dec:
 		var dpose: State.PayloadPose = _live_payload_poses.get(did)
 		var dmodel: Node3D = payloads.get(did)
 		if dpose != null and dmodel != null:
 			var dtech: int = animal_technique if dpose.kind in ANIMAL_KINDS else technique
-			helper.update(dpose, dmodel, dt, false, _pose_walk_material(dpose, dtech), plain_mat, false, dtech)
+			helper.update(dpose, dmodel, dt, false, null, plain_mat, false, dtech)
 	# Seats: current holders among candidates keep theirs; everyone still
 	# holding (decaying evictees, phantom holders with lingering state)
 	# shrinks the seats left for winners.
@@ -3149,7 +3155,11 @@ func _refresh_walk_slots(dt: float) -> void:
 			if cpose == null or cmodel == null:
 				continue
 			var ctech: int = animal_technique if cpose.kind in ANIMAL_KINDS else technique
-			helper.update(cpose, cmodel, dt, pass_win == 1, _pose_walk_material(cpose, ctech), plain_mat, false, ctech)
+			# Only a winning shader attach/restore dereferences the walk
+			# material; losers and rigid winners pass null (the rigid
+			# lookup answered null anyway).
+			var cmaterial = _pose_walk_material(cpose, ctech) if pass_win == 1 and ctech == PersonWalk.TECHNIQUE_SHADER else null
+			helper.update(cpose, cmodel, dt, pass_win == 1, cmaterial, plain_mat, false, ctech)
 	# Same-pass height: the frame was placed before this selection (and
 	# before a LOD pass that may have swapped the material under us), so
 	# reconcile the ground-contact correction with the strength each
