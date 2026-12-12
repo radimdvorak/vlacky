@@ -3455,6 +3455,14 @@ static func _vi_integration_checks(tree: SceneTree, check: Callable) -> void:
 		"Seating a walking shader dog in the car releases its slot in the same sync")
 	bd_seat.load_item = null
 	bd_dog.place(world._cargo_layer, Vector2(320, 640), false)
+	# Control passenger: seated from the start and never walks, so its
+	# frame height is the pure seat height the walking passenger must
+	# settle back to exactly (P2-2: no leftover ground correction).
+	var bd_control := _vi_person(world, shirt_color(19), 8, Vector2(280, 640))
+	var bd_control_seat = car.seats[0]
+	bd_control.place(bd_control_seat, Vector2.ZERO, false)
+	bd_control_seat.load_item = bd_control
+	view.sync()
 	for tech_name in ["shader", "rigid"]:
 		view.options.person_walk_request = tech_name
 		view.sync()
@@ -3473,7 +3481,7 @@ static func _vi_integration_checks(tree: SceneTree, check: Callable) -> void:
 			var shader_on := await _vi_poll(view, tree, func() -> bool:
 				return helper.is_holder(bd_pid), 9000)
 			check.call(shader_on, "Boarding fixture: the person walks on the shader after alighting the dog")
-		var bd_seat0 = car.seats[0]
+		var bd_seat0 = car.seats[1]
 		bd_person.place(bd_seat0, Vector2.ZERO, false)
 		bd_seat0.load_item = bd_person
 		view.sync()
@@ -3485,13 +3493,18 @@ static func _vi_integration_checks(tree: SceneTree, check: Callable) -> void:
 			and seated_pose.owner_id == car.get_instance_id() and not seated_pose.walking \
 			and _rigid_pivots_of(seated_node).is_empty(),
 			"The walking person (%s) releases its slot after sitting in the car and rides without walk parts" % tech_name)
+		var control_node: Node3D = view.payloads.get(bd_control.get_instance_id())
+		check.call(control_node != null and seated_node != null \
+			and absf(seated_node.transform.origin.y - control_node.transform.origin.y) < 0.005,
+			"After the settle decay (%s) the formerly walking passenger sits at exactly the control passenger's seat height (delta %.4f m)" % [tech_name, absf(seated_node.transform.origin.y - control_node.transform.origin.y) if control_node != null and seated_node != null else -1.0])
 		bd_seat0.load_item = null
 		bd_person.place(world._cargo_layer, Vector2(250, 613), false)
 		bd_person.walk_to(Vector2(900, 613), 650.0 / 35.0)
 		var alighted := await _vi_poll(view, tree, func() -> bool:
 			return helper.is_holder(bd_pid), 9000)
 		check.call(alighted, "After alighting from the car the person (%s) walks and holds a slot again" % tech_name)
-	_vi_remove(view, world, [bd_person, bd_dog])
+	bd_control_seat.load_item = null
+	_vi_remove(view, world, [bd_person, bd_dog, bd_control])
 	# --- Live: footbridge deck and pier supports while walking. ---
 	var bridge_h := WalkwayCrossings.footbridge_height(world._walkways.crossings.bridges, Vector2(240, 300))
 	var br_person := _vi_person(world, shirt_color(7), 1, Vector2(150, 300))

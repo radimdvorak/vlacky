@@ -2394,7 +2394,12 @@ func _sync_payloads() -> void:
 		# decision so a pose that stopped changing while the strength kept
 		# settling still gets its exact standing height restored.
 		var walk_corr := 0.0
-		if _person_walk != null and ((pose.kind == "person" and walk_mode != "") \
+		# Only the ground placement below applies the correction (the
+		# boat/car passenger frames never lower by it), so passengers
+		# of both families store 0 here — otherwise the settle decay
+		# would raise a seated figure by a correction its frame never
+		# received. Ground supports (ownerless) keep it for persons.
+		if _person_walk != null and ((pose.kind == "person" and walk_mode != "" and pose.owner_id == 0) \
 				or (animal_walk_on and pose.owner_id == 0 and pose.support_kind.is_empty()
 				and AnimalRig.bob_compensated(pose.kind))):
 			# Persons sink by surface lift plus walking bob; animals
@@ -3167,7 +3172,12 @@ func _apply_walk_height_correction(id: int) -> void:
 	var model: Node3D = payloads.get(id)
 	if key == null or pose == null or model == null or _person_walk == null:
 		return
-	if pose.kind in ANIMAL_KINDS and (pose.owner_id != 0 or not pose.support_kind.is_empty()):
+	# Passengers never received the correction in their frame (see the
+	# placement pass), so there is nothing to reconcile for them —
+	# adjusting by the decay delta would lift a seated figure.
+	if pose.owner_id != 0:
+		return
+	if pose.kind in ANIMAL_KINDS and not pose.support_kind.is_empty():
 		return
 	var look = _payload_looks.get(id)
 	var lift: float = look.ground_lift if look != null else 0.0
