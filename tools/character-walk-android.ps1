@@ -51,6 +51,8 @@ $badging = & (Join-Path $tools.BuildTools 'aapt.exe') dump badging $Apk
 if ($LASTEXITCODE -or -not ($badging -match "^package: name='$([regex]::Escape($package))' ")) { throw 'Měření chůze přijímá pouze oddělené benchmark APK.' }
 Invoke-Checked $tools.Adb ($target + @('install', '--no-incremental', '-r', $Apk))
 Invoke-Checked $tools.Adb ($target + @('shell', 'am', 'force-stop', $package))
+# A close-up left by an earlier run must not pass for this one.
+Read-WalkAdb @('shell', 'rm', '-f', '/sdcard/Download/vlacky-joint-closeup-animal.png') -Optional | Out-Null
 Invoke-Checked $tools.Adb ($target + @('shell', 'am', 'start', '-n', "$package/com.godot.game.GodotAppLauncher"))
 $appProcessId = ''
 for ($attempt = 0; $attempt -lt 20; $attempt++) {
@@ -68,7 +70,6 @@ $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $seen = 0
 $measuredSaved = $false
 $closeupShot = $false
-$animalShot = $false
 try {
     do {
         $log = @(Read-WalkAdb @('logcat', '-d', "--pid=$appProcessId", '-v', 'brief', '-s', 'godot:I'))
@@ -96,13 +97,6 @@ try {
             Read-WalkAdb @('pull', $remoteShot, (Join-Path $directory 'closeup-screencap.png')) -Optional | Out-Null
             Read-WalkAdb @('shell', 'rm', $remoteShot) -Optional | Out-Null
             $closeupShot = $true
-        }
-        if (-not $animalShot -and ($log -match 'WALKPROBE_CLOSEUP_ANIMAL_SAVED')) {
-            $remoteShot = '/data/local/tmp/vlacky-walk-closeup-animal.png'
-            Read-WalkAdb @('shell', 'screencap', '-p', $remoteShot) -Optional | Out-Null
-            Read-WalkAdb @('pull', $remoteShot, (Join-Path $directory 'closeup-animal-screencap.png')) -Optional | Out-Null
-            Read-WalkAdb @('shell', 'rm', $remoteShot) -Optional | Out-Null
-            $animalShot = $true
         }
         if ($log -match 'SCRIPT ERROR:') { throw "Měření chůze ohlásilo chybu skriptu. Logy: $directory" }
         if ($log -match 'WALKPROBE_DONE') { break }
@@ -144,7 +138,7 @@ try {
     # and is excluded), and every shared-limit step must settle inside
     # physical <= holders <= limit. Results are already saved above.
     if ($WalkMode -eq 'joint' -or $WalkMode -eq 'jointr') {
-        $frameBad = @($results | Where-Object { $_.label -ne 'joint-closeup-animal' -and ($_.label -like 'joint*') -and $null -ne $_.PSObject.Properties['walkers_rendered_min'] -and $_.walkers_rendered_min -lt 30 })
+        $frameBad = @($results | Where-Object { $null -ne $_.PSObject.Properties['label'] -and $_.label -ne 'joint-closeup-animal' -and ($_.label -like 'joint*') -and $null -ne $_.PSObject.Properties['walkers_rendered_min'] -and $_.walkers_rendered_min -lt 30 })
         if ($frameBad.Count -gt 0) { throw "Joint segmenty s davem mimo záběr (walkers_rendered_min < 30 z 36): $($frameBad.label -join ', '). Logy: $directory" }
         $limitBad = @($results | Where-Object { $null -ne $_.PSObject.Properties['limit_invariant_ok'] -and $_.limit_invariant_ok -eq $false })
         if ($limitBad.Count -gt 0) { throw "Porušení invariantu physical <= holders <= limit v segmentu limitů: $($limitBad.label -join ', '). Logy: $directory" }
@@ -201,20 +195,17 @@ try {
         }
         $animalPath = Join-Path $directory 'closeup-animal.png'
         $animalUserShot = Join-Path $directory 'closeup-animal-user.png'
-        $pullAnimal = Start-Process -FilePath $tools.Adb -ArgumentList @('-s', $Device, 'exec-out', 'run-as', $package, 'cat', 'files/walk-closeup-animal.png') -RedirectStandardOutput $animalUserShot -NoNewWindow -Wait -PassThru
+        Read-WalkAdb @('pull', '/sdcard/Download/vlacky-joint-closeup-animal.png', $animalUserShot) -Optional | Out-Null
         $animalOk = $false
-        if ($pullAnimal.ExitCode -eq 0 -and (Test-Path -LiteralPath $animalUserShot)) {
+        if (Test-Path -LiteralPath $animalUserShot) {
             $headAnimal = [IO.File]::ReadAllBytes($animalUserShot)
             $animalOk = $headAnimal.Length -gt 4 -and $headAnimal[0] -eq 0x89 -and $headAnimal[1] -eq 0x50 -and $headAnimal[2] -eq 0x4E -and $headAnimal[3] -eq 0x47
         }
         if ($animalOk) {
             Copy-Item -LiteralPath $animalUserShot -Destination $animalPath
             Write-Output "Zvířecí close-up snímek: $animalPath"
-        } elseif (Test-Path -LiteralPath (Join-Path $directory 'closeup-animal-screencap.png')) {
-            Copy-Item -LiteralPath (Join-Path $directory 'closeup-animal-screencap.png') -Destination $animalPath
-            Write-Output "Zvířecí close-up snímek: run-as selhal (balíček není debuggovatelný), použit screencap okna při značce. $animalPath"
         } else {
-            throw "Zvířecí close-up snímek se nepodařilo stáhnout z user:// přes run-as ani zachytit screencapem (výsledky měření jsou uložené v results.json). Logy: $directory"
+            throw "Zvířecí close-up snímek se nepodařilo stáhnout z Download (výsledky měření jsou uložené v results.json). Logy: $directory"
         }
     }
     }

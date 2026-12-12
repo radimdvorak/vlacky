@@ -696,6 +696,7 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 			h0 = _helper()
 			if h0 != null:
 				h0.rigid_leg_shadow = leg_shadow
+	var switch_msec0 := Time.get_ticks_msec()
 	_apply_walk_mode(mode)
 	_view.sync()
 	await _settle(3)
@@ -737,6 +738,11 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 		if i >= 10:
 			if seg_start == 0:
 				seg_start = now
+				# Mode switch cost up to the first measured frame (model
+				# rebuild, first shader compile), which the frame
+				# statistics leave out as warm-up.
+				print("WALKPROBE_SWITCH ", JSON.stringify({"label": label, "mode": mode,
+					"ms": Time.get_ticks_msec() - switch_msec0}))
 			times.append((now - last) / 1000.0)
 			main_times.append((clampi(_pre_draw_usec, last, now) - last) / 1000.0)
 			draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
@@ -1107,6 +1113,10 @@ func _animal_closeup_segment(technique: String) -> void:
 			var save_result := image.save_png("user://walk-closeup-animal.png")
 			if save_result == OK:
 				captured = true
+				# A release package is not debuggable, so the wrapper
+				# cannot read user://; Download is pullable over ADB.
+				if OS.get_name() == "Android":
+					image.save_png("/storage/emulated/0/Download/vlacky-joint-closeup-animal.png")
 				print("WALKPROBE_CLOSEUP_ANIMAL_SAVED ", JSON.stringify({"pid": OS.get_process_id()}))
 				_save_pc_closeup("walk-closeup-animal.png")
 				await _settle(3)
