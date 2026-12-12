@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Když postavička sama přijde na kolotoč a sedne si, kolotoč se roztočí a pak zase pomalu sám zastaví, ve 2D i 3D.
+
 ## [0.36.0] – 2026-12-12
 
 Postavičky i zvířátka ve 3D chodí, mosty jsou nižší a na tabletu ubylo záseků.

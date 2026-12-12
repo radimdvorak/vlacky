@@ -283,3 +283,38 @@ static func run(t) -> void:
 	world = t._world
 	Main.WorldStore.restore(world, negative)
 	t._check(is_equal_approx(world._features[0].carousel_angle, TAU - 0.5), "Reloading normalizes the turn of the carousel")
+
+	# A figure that comes to the carousel by itself (the walk-arrival path:
+	# figure_walks._arrive -> request_figure_move -> attach) sets it turning
+	# clearly, rides the seat around, and it then slows down by itself.
+	await t._fresh()
+	world = t._world
+	t._tool(Action.PLAYGROUND)
+	t._stroke([Vector2(600, 350)])
+	var arriving_park = world._features[0]
+	var walker := Main.Cargo.new()
+	walker.character_kind = "person"
+	walker.person_color = Main.TRAIN_COLORS[world._cargo.size() % Main.TRAIN_COLORS.size()]
+	world._cargo_layer.add_child(walker)
+	world._cargo.append(walker)
+	walker.position = Vector2(200, 200)
+	var arriving_seat: String = arriving_park.Art.CAROUSEL_SLOT
+	t._check(world.request_figure_move(walker.get_instance_id(), arriving_park.get_instance_id(), arriving_seat) and walker.play_slot == arriving_seat and walker.get_parent() == arriving_park, "A figure arriving on foot takes the carousel seat")
+	t._check(absf(arriving_park.carousel_speed) > 1.0, "Coming to the carousel seat sets it turning clearly")
+	t._check(arriving_park.is_processing(), "The arrival wakes the playground process")
+	arriving_park.set_process(false)
+	var travelled := 0.0
+	var previous_angle: float = arriving_park.carousel_angle
+	var arrival_seat_before: Vector2 = walker.position
+	for i in 120:
+		arriving_park.step(1.0 / 60)
+		travelled += absf(angle_difference(previous_angle, arriving_park.carousel_angle))
+		previous_angle = arriving_park.carousel_angle
+	t._check(travelled > 1.5, "The carousel turns at least a quarter turn after the arrival")
+	t._check(walker.position != arrival_seat_before and walker.position.is_equal_approx(arriving_park.Art.project(arriving_park.slot_pose(arriving_seat))), "The arriving figure rides along with the seat")
+	for i in 400:
+		arriving_park.step(1.0 / 60)
+		travelled += absf(angle_difference(previous_angle, arriving_park.carousel_angle))
+		previous_angle = arriving_park.carousel_angle
+	t._check(is_zero_approx(arriving_park.carousel_speed) and travelled > 1.5, "After the arrival ride the carousel slows down by itself and stops")
+	t._check(walker.play_slot == arriving_seat and walker.get_parent() == arriving_park, "The figure stays seated after the carousel stops")
