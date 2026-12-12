@@ -269,7 +269,7 @@ func _rail_span(id: int, center: float, half: float) -> Dictionary:
 		# raised road/rail deck plus the full rail clearance; it never degrades
 		# to the bare meadow.
 		base_seen = maxf(base_seen, _max_known_base(id, center, half))
-		target = maxf(target, base_seen + BridgeProfile.RAIL_HEIGHT)
+		target = maxf(target, base_seen + BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL])
 		minimum = maxf(minimum, base_seen + BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.RAIL])
 		under = BridgeProfile.Under.RAIL
 	target = clampf(target, 0.0, MAX_BRIDGE_BASE + BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL])

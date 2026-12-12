@@ -406,7 +406,7 @@ static func _bridge_limits(world, surfaces: Dictionary, walkways: Array) -> Arra
 				minimum = maxf(minimum, BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.WALKWAY])
 			if not survey.complete:
 				base_seen = maxf(base_seen, _max_known_base(profiles, road_profiles, supports, feature.track, index))
-				target = maxf(target, base_seen + BridgeProfile.RAIL_HEIGHT)
+				target = maxf(target, base_seen + BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL])
 				minimum = maxf(minimum, base_seen + BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.RAIL])
 				under = BridgeProfile.Under.RAIL
 			var profile := BridgeProfile.rail_profile_for(target, minimum,
@@ -457,7 +457,7 @@ static func _feature_profile(surfaces: Dictionary, feature: Dictionary, crossing
 		target = maxf(target, BridgeProfile.RAIL_TARGET[BridgeProfile.Under.WALKWAY])
 		minimum = maxf(minimum, BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.WALKWAY])
 	if not survey.complete:
-		target = maxf(target, BridgeProfile.RAIL_HEIGHT)
+		target = maxf(target, BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL])
 		minimum = maxf(minimum, BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.RAIL])
 		under = BridgeProfile.Under.RAIL
 	var profile := BridgeProfile.rail_profile_for(target, minimum,
