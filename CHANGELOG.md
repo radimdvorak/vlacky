@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+## [0.36.0] – 2026-12-12
+
 Postavičky i zvířátka ve 3D chodí, mosty jsou nižší a na tabletu ubylo záseků.
 
 - Postavičky i zvířátka ve 3D teď chodí: při chůzi se hýbou nohy a tlapky a při zastavení postava plynule dosedne zpět do klidu. V dálce zůstávají v klidu jako dosud, aby hra zůstala svižná.

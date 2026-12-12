@@ -22,7 +22,7 @@ Klidná hra pro děti na volné stavění železnice, silnic a krajiny. Nejsou t
 - Kreslení kolejí a silnic prstem, výhybky, mosty, tunely a přejezdy. Volitelná Mřížka (pravoúhlá nebo i s úhlopříčkami po 45°) pomáhá s pravidelnými ulicemi, Magnet s domky u cest, Chodník u silnice přidá chodníky podél vozovky a v nástroji Chodník vznikne ťuknutím na silnici přechod pro chodce.
 - Vlaky s vagony, stanice, náklad a cestující; auta, autobusy a plachetnice.
 - Domečky, zahrady, hřiště, potoky a jezírka; roční období, počasí, den a večer.
-- 3D pohled na krajinu, z kabiny vozidla i za postavičkami.
+- 3D pohled na krajinu, z kabiny vozidla i za postavičkami; postavičky a zvířátka v něm chodí a hýbou nohama.
 - Zpět/Znovu u každé úpravy a automatické ukládání.
 - Nastavení pro rodiče (zvuk, aktualizace, hlášení chyb, posílání světů) je chráněné podržením tlačítka a odesílání je ve výchozím stavu vypnuté.
 
