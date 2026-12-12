@@ -14,6 +14,34 @@ Odečet po závěrečném měření 12. 12. 2026 na schválené revizi `0aa472b`
 
 Relay ukázal 29 % na začátku VII-D, 33 % na začátku závěrečného ověření a 37 % po jeho měření. Údaj je za sdílený účet Codex (Sol a Terra). **Změnu týdenní kvóty nelze připsat pouze tomuto vláknu.** Kumulativní tokeny místního vlákna a procenta sjednocené kvóty jsou dvě samostatné metriky.
 
+## Character Art VI – spotřeba agentů při závěrečné integraci
+
+12. 12. 2026, od zadání „závěrečná integrace před 0.36.0“ po předání rozlišení A7. Dřívější
+etapy VI (implementace, měření a škálování) v číslech nejsou.
+
+| Agent a role | Tokeny | Kvóta na začátku → na konci |
+|---|---|---|
+| Claude Sonnet 5.5, vedoucí (137+ požadavků) | vstup z cache 31,2 mil., zápis do cache 0,88 mil., výstup 124 tis. | Claude týdně 79 → 84 % |
+| Muse Ember 1.1 Max, pracovník | nezjištěno | Muse týdně 20 → 28 % |
+| Claude Sonnet 5.5 přes Antigravity, review produkčního diffu | nezjištěno | Claude a GPT týdně 9 → 36 % |
+| Codex Sol 6.2 Medium, cílené review | vstup 643 tis. (z toho 569 tis. z cache), výstup 3,9 tis. (reasoning 0,7 tis.) | Codex týdně 39 → 40 % |
+
+Meze údajů:
+
+- Procenta patří **celým účtům**, ne tomuto úkolu. Kvótu Codexu sdílejí Sol, Terra i další
+  modely a vlákna; kvótu Claude vedoucí i cokoli dalšího na účtu; kvótu modelů třetích
+  stran v Antigravity všechna jejich vlákna. Rozdíl nelze přičíst jednomu agentovi.
+- Relay uvádí celá procenta a krátká okna se mezitím obnovovala, proto porovnávám jen
+  týdenní okna.
+- Tokeny vedoucího jsou z místního záznamu vlákna k okamžiku odečtu (závěr v nich chybí),
+  tokeny Sola z místního záznamu jeho vlákna. Nejsou to údaje o fakturaci.
+- Týdenní kvóta Gemini byla 100 % mimo tento úkol; Gemini se tu nepoužilo.
+- Placené čerpání se nezapínalo.
+
+Poznámky k běhu: Muse dvakrát skončil chybou obsahového filtru (pomohlo až nové vlákno) a
+dvě jeho tvrzení o vzhledu na G73 neobstála při ověření vedoucím. Malou změnu rozlišení
+implementoval vedoucí sám (výjimka v `ai-workflow.md`), proto ji reviewoval jiný model.
+
 ## Benchmark vedoucích agentů (plán, po vydání 0.36.0)
 
 Zapsáno 12. 12. 2026. Jde jen o plán: benchmark se nespouští a pravidla v [ai-workflow.md](ai-workflow.md) se nemění.
