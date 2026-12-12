@@ -7,7 +7,7 @@ param(
     [switch]$KeepInstalled,
     # Walk variant baked into the probe build: 'shader' (VI-A, never on
     # PowerVR) or 'rigid' (VI-A2 static-vs-rigid A/B, safe there).
-    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr','scale','closeup','a7wish','a7wish_live','a7res','a7res80')][string]$WalkMode = 'shader',
+    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr','scale','closeup','a7wish','a7wish_live','a7res','a7res80','a7sync')][string]$WalkMode = 'shader',
     [ValidateSet('0','8','16','32')][string]$WalkLimit = '32',
     [ValidateRange(60, 1200)][int]$TimeoutSeconds = 600
 )
@@ -161,7 +161,7 @@ try {
     # The variant is baked into the APK at build time: a reused -Apk built
     # for the other variant would silently measure the wrong thing.
     if ($WalkMode -eq 'rigid' -and ($startInfo -eq $null -or $startInfo.walk_mode -ne 'rigid')) { throw "Dodané APK neběží v rigid režimu (walk_mode=$($startInfo.walk_mode)); přebuilděte bez -Apk." }
-    if ($WalkMode -in 'a7res','a7res80' -and ($null -eq $startInfo -or $startInfo.walk_mode -ne $WalkMode)) { throw "Dodané APK neběží v režimu $WalkMode (walk_mode=$($startInfo.walk_mode)); přebuilděte bez -Apk." }
+    if ($WalkMode -in 'a7res','a7res80','a7sync' -and ($null -eq $startInfo -or $startInfo.walk_mode -ne $WalkMode)) { throw "Dodané APK neběží v režimu $WalkMode (walk_mode=$($startInfo.walk_mode)); přebuilděte bez -Apk." }
     $walkFallback = $startInfo -ne $null -and $startInfo.walk_powervr_blocked -eq $true
     if ($walkFallback) { Write-Output "Chůze na tomto zařízení zablokována fallbackem (PowerVR, VLACKY-5): zapnuté segmenty běží staticky." }
     if ($deadSegments.Count -gt 0 -and -not $walkFallback) { throw "Zapnuté segmenty bez jediné animované postavičky: $($deadSegments.label -join ', '). Logy: $directory" }
@@ -281,6 +281,18 @@ try {
     # on-arm pins 16 animated (unless the PowerVR fallback blocks the
     # shader, as in the dead-segment gate above), traffic travelled
     # and wishes ran live in every arm. Results are already saved.
+    if ($WalkMode -eq 'a7sync') {
+        $arms = @($results | Where-Object { $_.label -in 'a7res-100','a7res-confirm-on16' })
+        $invalid = @($arms | Where-Object {
+            -not $_.scale_valid -or $_.guard_auto -or $_.render_factor -ne 1 -or
+            $_.vehicles_tracked -ne 13 -or $_.travelled_vehicles_m -le 0 -or $_.wish_skip -or $_.wish_calls -le 0 -or $_.seconds -lt 17
+        })
+        $static = @($arms | Where-Object { $_.label -eq 'a7res-100' -and $_.declared_figures -eq 8 -and $_.walkers_animated_max -eq 0 })
+        $animated = @($arms | Where-Object { $_.label -eq 'a7res-confirm-on16' -and $_.declared_figures -eq 36 -and $_.walkers_animated_min -eq 16 -and $_.animals_animated_now -gt 0 -and $_.animals_animated_now -lt 16 })
+        if ($arms.Count -ne 2 -or $invalid.Count -gt 0 -or $static.Count -ne 1 -or $animated.Count -ne 1) {
+            throw "Neplatné měření VII-D a7sync. Logy: $directory"
+        }
+    }
     if ($WalkMode -eq 'a7res80') {
         $base = $results | Where-Object { $_.label -eq 'a7res-80' } | Select-Object -First 1
         $animated = $results | Where-Object { $_.label -eq 'a7res-80-on16' } | Select-Object -First 1
