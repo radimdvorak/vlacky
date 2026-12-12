@@ -13,6 +13,14 @@ extends Node
 ## walker has actually been drawn.
 ## Prints one `WALKBENCH {...}` JSON per segment and `WALKPROBE_DONE` at the
 ## end; also runnable on PC: godot --path . res://experiments/view3d/walk_benchmark.tscn
+## VII-C mode "a7res" (single APK): the a7wish_live scene (5+3 figures
+## in frame, full spawned world, traffic restored per segment, wishes
+## live) with walking OFF, measuring only the physical SubViewport
+## render size at 100/85/70 % (view_mode.gd container-scale path, never
+## the root window or scaling_3d_scale), then a short 24+12 limit-16
+## confirmation (static vs joint_shader16). A WINDOW marker with a
+## held identical pose follows every resolution arm for the wrapper's
+## window screenshot.
 ## Per segment: frame P50/P95/P99, `view.sync`, `model_lod.update` and the
 ## real whole-frame `main_update` (previous post-draw to frame-pre-draw,
 ## the same definition as experiments/view3d/comparison.gd), draw calls,
@@ -26,6 +34,7 @@ const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const PersonWalk := preload("res://scripts/view3d/person_walk.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
+const FrameGuard := preload("res://scripts/view3d/frame_guard.gd")
 const WishProbeMain := preload("res://experiments/view3d/wish_probe_main.gd")
 const WALKERS := 90
 const SEGMENT_SECONDS := 4.0
@@ -60,6 +69,9 @@ var _walkers := WALKERS
 ## Baked animated limit (experiment/walk_limit, wrapper -WalkLimit);
 ## segment modes shader32/shader16 override it per segment.
 var _walk_limit := 32
+## VII-C a7res: physical SubViewport factor of the current arm
+## (1.0 / 0.85 / 0.70); applied by _resize_probe like view_mode.gd.
+var _render_factor := 1.0
 ## Scaling mode ("scale"): figures beyond these counts are parked out
 ## of frame for the segment (smaller crowds are a subset of the 36
 ## positions); defaults keep every other mode at the full crowd.
@@ -111,10 +123,15 @@ func _resize_probe() -> void:
 	var size := get_viewport().get_visible_rect().size
 	if size.x < 2.0 or size.y < 2.0:
 		size = Vector2(_viewport.size)
-	_viewport.size = Vector2i(maxi(2, roundi(size.x)), maxi(2, roundi(size.y)))
+	# Physical render size (VII-C a7res arms): the SubViewport itself
+	# renders at factor * window size and the container upscales it to
+	# the window, exactly like view_mode.gd _resize. The root window,
+	# UI canvas and scaling_3d_scale stay untouched; at factor 1.0
+	# this is the previous full-size behaviour.
+	_viewport.size = Vector2i(maxi(2, roundi(size.x * _render_factor)), maxi(2, roundi(size.y * _render_factor)))
 	_container.position = Vector2.ZERO
 	_container.size = Vector2(_viewport.size)
-	_container.scale = Vector2.ONE
+	_container.scale = Vector2(size.x / float(_viewport.size.x), size.y / float(_viewport.size.y))
 
 
 func _joint_seconds() -> float:
@@ -124,22 +141,33 @@ func _joint_seconds() -> float:
 	return 25.0 if OS.get_name() == "Android" else 8.0
 
 
+## VII-C a7res arm length (measured window, warm-up excluded by the
+## segment call): 18 s on Android, 8 s on PC; --walk-seconds overrides.
+func _res_seconds() -> float:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--walk-seconds="):
+			return maxf(2.0, float(arg.trim_prefix("--walk-seconds=")))
+	return 18.0 if OS.get_name() == "Android" else 8.0
+
+
 func _run() -> void:
 	_walk_mode = String(ProjectSettings.get_setting("experiment/walk_mode", "shader"))
-	if _walk_mode not in ["rigid", "a7", "a7r", "a7s", "a7x", "a7l", "joint", "jointr", "scale", "closeup", "a7wish", "a7wish_live"]:
+	if _walk_mode not in ["rigid", "a7", "a7r", "a7s", "a7x", "a7l", "joint", "jointr", "scale", "closeup", "a7wish", "a7wish_live", "a7res"]:
 		_walk_mode = "shader"
 	# PC runs override the baked mode from the command line (the APK
 	# path never passes user args, so this cannot affect device runs).
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--walk-mode="):
 			var requested := arg.trim_prefix("--walk-mode=")
-			if requested in ["shader", "rigid", "joint", "jointr", "scale", "closeup", "a7wish", "a7wish_live"]:
+			if requested in ["shader", "rigid", "joint", "jointr", "scale", "closeup", "a7wish", "a7wish_live", "a7res"]:
 				_walk_mode = requested
-	_wish_live = _walk_mode == "a7wish_live"
+	# a7res reuses the live-wishes recording path (counters without
+	# per-frame prints or jsonl rows), so its scene matches a7wish_live.
+	_wish_live = _walk_mode == "a7wish_live" or _walk_mode == "a7res"
 	if _wish_live: _walk_mode = "a7wish"
 	_walk_limit = PersonWalk.normalize_animated_limit(
 		int(ProjectSettings.get_setting("experiment/walk_limit", 32)))
-	if _walk_mode == "a7l" or _walk_mode == "joint" or _walk_mode == "jointr" or _walk_mode == "scale" or _walk_mode == "closeup" or _walk_mode == "a7wish":
+	if _walk_mode == "a7l" or _walk_mode == "joint" or _walk_mode == "jointr" or _walk_mode == "scale" or _walk_mode == "closeup" or _walk_mode == "a7wish" or _walk_mode == "a7res":
 		# Realistic crowd size for the limit measurement (the other
 		# A7 modes spawn the 90-walker stress crowd).
 		_walkers = 24
@@ -151,7 +179,7 @@ func _run() -> void:
 		"walk_powervr_blocked": powervr and not PersonWalk.POWERVR_VARIANT_VERIFIED and not _walk_mode in ["rigid", "joint", "jointr", "a7wish"],
 	}))
 	_world = load("res://main.tscn").instantiate()
-	if _walk_mode == "a7wish":
+	if _walk_mode == "a7wish" or _walk_mode == "a7res":
 		# Derived Main (WishProbeMain) before add_child, only in this mode:
 		# setup calls already run the timing override, and both A/B arms
 		# share the class (arm B only sets wish_skip).
@@ -217,7 +245,7 @@ func _run() -> void:
 	_center = focus
 	for i in _walkers:
 		_people.append(_spawn(i))
-	if _walk_mode == "joint" or _walk_mode == "jointr" or _walk_mode == "scale" or _walk_mode == "closeup" or _walk_mode == "a7wish":
+	if _walk_mode == "joint" or _walk_mode == "jointr" or _walk_mode == "scale" or _walk_mode == "closeup" or _walk_mode == "a7wish" or _walk_mode == "a7res":
 		for i in 12:
 			_animals.append(_spawn_animal(i))
 	_vehicles.append_array(_world._trains)
@@ -310,6 +338,56 @@ func _run() -> void:
 			if total == 36:
 				await _segment("scale-36-shader8", "joint_shader8", scale_s, "joint", true, false, 5.0)
 				await _segment("scale-36-shader16", "joint_shader16", scale_s, "joint", true, false, 5.0)
+		print("WALKPROBE_MEASURED")
+	elif _walk_mode == "a7res":
+		# VII-C render-resolution isolation in one APK: the a7wish_live
+		# scene exactly (5 persons + 3 animals visible of the full
+		# spawned world, joint camera, traffic restored per segment,
+		# wishes live), walking OFF in every resolution arm so the
+		# SubViewport size is the only variable (same view, shadows
+		# and MSAA). Arms run 100 -> 85 -> 70 % at 18 s measured after
+		# a 5 s warm-up; a WINDOW hold follows each arm. The run ends
+		# with a short 24+12 (scale-36) confirmation at 100 %: static
+		# vs both groups animated at the shared limit 16, so the
+		# limit-16 comparison sits at a crowd that can fill it (with
+		# 5+3 visible it never would). At 5+3 the resolution arms
+		# themselves state that limit 16 stays unfilled.
+		var res_s := _res_seconds()
+		_scale_persons = 5
+		_scale_animals = 3
+		for entry in [[1.0, "100"], [0.85, "85"], [0.7, "70"]]:
+			_render_factor = float(entry[0])
+			_resize_probe()
+			print("WALKPROBE_RESOLUTION ", JSON.stringify({
+				"label": "a7res-" + String(entry[1]), "factor": _render_factor,
+				"viewport": [_viewport.size.x, _viewport.size.y],
+				"window": [get_window().size.x, get_window().size.y]}))
+			await _settle(4)
+			_wish_active = true
+			await _segment("a7res-" + String(entry[1]), "joint_static", res_s, "joint", true, false, 5.0)
+			_wish_active = false
+			await _window_shot(String(entry[1]))
+		_render_factor = 1.0
+		_resize_probe()
+		_scale_persons = 24
+		_scale_animals = 12
+		var confirm_s := res_s * 0.55
+		_wish_active = true
+		await _segment("a7res-confirm-static", "joint_static", confirm_s, "joint", true, false, 3.0)
+		await _segment("a7res-confirm-on16", "joint_shader16", confirm_s, "joint", true, false, 3.0)
+		# Optional single guard-auto run in the heavier 24+12 scene
+		# (walking on, limit 16): the production FrameGuard is fed the
+		# measured frame times and its scale is applied as the physical
+		# SubViewport factor; switch times land in the segment report
+		# (guard_switches) and per-frame ms in vlacky-a7res-guard.jsonl.
+		# In the static arms above the guard would stay calm; here the
+		# heavier animated scene is what may push it over budget.
+		_render_factor = 1.0
+		_resize_probe()
+		await _segment("a7res-guard-auto", "joint_shader16", _joint_seconds(), "joint", true, false, 5.0, true)
+		_render_factor = 1.0
+		_resize_probe()
+		_wish_active = false
 		print("WALKPROBE_MEASURED")
 	elif _walk_mode == "a7wish":
 		# VII-A _refresh_wishes isolator on the exact scale-8 scene (5
@@ -521,7 +599,7 @@ func _reset_scene() -> void:
 	_view.camera.global_position = _center + Vector3(0.0, 7.5, 5.0)
 	_view.camera.look_at(_center, Vector3.UP)
 	_view.camera.fov = 50.0
-	var joint_scene := _walk_mode == "joint" or _walk_mode == "jointr" or _walk_mode == "scale" or _walk_mode == "closeup" or _walk_mode == "a7wish"
+	var joint_scene := _walk_mode == "joint" or _walk_mode == "jointr" or _walk_mode == "scale" or _walk_mode == "closeup" or _walk_mode == "a7wish" or _walk_mode == "a7res"
 	for i in _people.size():
 		var item: Main.Cargo = _people[i]
 		if joint_scene:
@@ -548,7 +626,7 @@ func _reset_scene() -> void:
 			var ahome := _animal_home(i)
 			animal.place(_world._cargo_layer, ahome, false)
 			animal.walk_to(ahome + Vector2(3000, 0), 3000.0 / WALK_SPEED)
-	if _walk_mode == "scale" or _walk_mode == "a7wish":
+	if _walk_mode == "scale" or _walk_mode == "a7wish" or _walk_mode == "a7res":
 		_restore_traffic()
 	_view.sync()
 	_view.model_lod.update(720.0, true)
@@ -700,7 +778,7 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 	# Scale-mode validity (lead's gate): every declared figure rendered
 	# in frame for the whole segment, and the animated count pinned at
 	# 0 (static) or min(declared, limit) (enabled).
-	var is_scale := label.begins_with("scale-") or label.begins_with("a7wish-")
+	var is_scale := label.begins_with("scale-") or label.begins_with("a7wish-") or label.begins_with("a7res-")
 	var declared_figures := (_scale_persons + _scale_animals) if is_scale else 0
 	var expected_animated := 0
 	if is_scale and walk_on:
@@ -756,7 +834,7 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 		"walkers_animated": animated, "walkers_animated_max": animated_max, "walkers_animated_min": animated_min,
 		"declared_figures": declared_figures, "expected_animated": expected_animated,
 		"frame_count_ok": frame_count_ok, "animated_count_ok": animated_count_ok, "scale_valid": scale_valid,
-		"joint_frame_ok": (rendered_min >= 30) if ((label.begins_with("joint") or mode.begins_with("joint_")) and label != "joint-closeup-animal" and not label.begins_with("a7wish-")) else true,
+		"joint_frame_ok": (rendered_min >= 30) if ((label.begins_with("joint") or mode.begins_with("joint_")) and label != "joint-closeup-animal" and not label.begins_with("a7wish-") and not label.begins_with("a7res-")) else true,
 		"wish_skip": bool((steady.get("wish_stats", {}) as Dictionary).get("wish_skip", false)),
 		"wish_calls": int((steady.get("wish_stats", {}) as Dictionary).get("wish_calls", 0)),
 		"wish_total_ms": float((steady.get("wish_stats", {}) as Dictionary).get("wish_total_ms", 0.0)),
@@ -774,6 +852,14 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 		"other_sync_ms_p95": float((steady.get("wish_stats", {}) as Dictionary).get("other_sync_ms_p95", 0.0)),
 		"wish_traf_advance_ms_p95": float((steady.get("wish_stats", {}) as Dictionary).get("wish_traf_advance_ms_p95", 0.0)),
 		"other_traf_advance_ms_p95": float((steady.get("wish_stats", {}) as Dictionary).get("other_traf_advance_ms_p95", 0.0)),
+		"guard_auto": not (steady.get("guard_stats", {}) as Dictionary).is_empty(),
+		"guard_switches": (steady.get("guard_stats", {}) as Dictionary).get("guard_switches", []),
+		"guard_frames_fed": int((steady.get("guard_stats", {}) as Dictionary).get("guard_frames_fed", 0)),
+		"guard_over_budget_frames": int((steady.get("guard_stats", {}) as Dictionary).get("guard_over_budget_frames", 0)),
+		"guard_final_level": int((steady.get("guard_stats", {}) as Dictionary).get("guard_final_level", 0)),
+		"guard_final_factor": float((steady.get("guard_stats", {}) as Dictionary).get("guard_final_factor", 0.0)),
+		"guard_budget_ms": float((steady.get("guard_stats", {}) as Dictionary).get("guard_budget_ms", 0.0)),
+		"guard_factor_matches": bool((steady.get("guard_stats", {}) as Dictionary).get("guard_factor_matches", false)),
 		"limit_steps": steady.get("limit_steps", []),
 		"limit_invariant_ok": _limit_steps_ok(steady.get("limit_steps", [])),
 		"frames": frames, "seconds": elapsed_s,
@@ -789,12 +875,21 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 		"over50_ms": over_count.call(times, 50.0), "over100_ms": over_count.call(times, 100.0),
 		"over33_steady_ms": over_count.call(st_times, 33.3), "over40_steady_ms": over_count.call(st_times, 40.0),
 		"over50_steady_ms": over_count.call(st_times, 50.0), "over100_steady_ms": over_count.call(st_times, 100.0),
+		"over33_pct": 100.0 * float(over_count.call(times, 33.3)) / maxf(1.0, float(times.size())),
+		"over40_pct": 100.0 * float(over_count.call(times, 40.0)) / maxf(1.0, float(times.size())),
+		"over50_pct": 100.0 * float(over_count.call(times, 50.0)) / maxf(1.0, float(times.size())),
+		"over33_steady_pct": 100.0 * float(over_count.call(st_times, 33.3)) / maxf(1.0, float(st_times.size())),
+		"over40_steady_pct": 100.0 * float(over_count.call(st_times, 40.0)) / maxf(1.0, float(st_times.size())),
+		"over50_steady_pct": 100.0 * float(over_count.call(st_times, 50.0)) / maxf(1.0, float(st_times.size())),
+		"render_factor": _render_factor,
+		"viewport_w": _viewport.size.x, "viewport_h": _viewport.size.y,
+		"window_w": get_window().size.x, "window_h": get_window().size.y,
 		"steady_frames": st_times.size(),
 	})
 	# Loud failures for the joint scene: a crowd that left the frame, or a
 	# limit step that settled outside physical <= holders <= limit, must
 	# surface in the log (the wrapper also fails the run from the JSON).
-	if (label.begins_with("joint") or mode.begins_with("joint_")) and label != "joint-closeup-animal" and not label.begins_with("a7wish-") and rendered_min < 30:
+	if (label.begins_with("joint") or mode.begins_with("joint_")) and label != "joint-closeup-animal" and not label.begins_with("a7wish-") and not label.begins_with("a7res-") and rendered_min < 30:
 		print("WALKPROBE_JOINT_FRAME_FAIL ", JSON.stringify({
 			"label": label, "mode": mode, "walkers_rendered_min": rendered_min,
 			"walkers_rendered_max": rendered, "walkers_animated_min": animated_min,
@@ -850,6 +945,30 @@ func _frame_joint_camera() -> void:
 	_view.model_lod.update(720.0, true)
 
 
+## VII-C WINDOW hold (a7res, after each resolution arm): reset to the
+## identical static pose (same joint camera, traffic restored, walking
+## off) at the arm's physical SubViewport size, print the WINDOW
+## marker and hold the drawn frame ~5 s so the wrapper (or the lead's
+## ADB screencap) photographs the benchmark window in the foreground.
+## The wrapper verifies mCurrentFocus and captures as-is: no rescale,
+## no sharpening on either side.
+func _window_shot(pct: String) -> void:
+	_reset_scene()
+	_frame_joint_camera()
+	_apply_walk_mode("joint_static")
+	_view.sync()
+	await _settle(3)
+	print("WINDOW ", JSON.stringify({
+		"label": "a7res-" + pct, "factor": _render_factor,
+		"viewport": [_viewport.size.x, _viewport.size.y],
+		"window": [get_window().size.x, get_window().size.y]}))
+	var msec0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - msec0 < 5000:
+		await RenderingServer.frame_post_draw
+		_view.sync()
+		_view.model_lod.update(720.0)
+
+
 ## One proof frame per crowd size (scale mode), taken outside the
 ## measured segments: the reset scene at this size, static, framed by
 ## the joint camera. Saved into user:// and, on Android, Download
@@ -877,7 +996,7 @@ func _scale_shot(total: int) -> void:
 ## the whole main-thread frame update (previous post-draw to this frame's
 ## pre-draw, as in comparison.gd); `model_lod_update` times only the
 ## `model_lod.update` call inside it.
-func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := "overhead", leg_shadow := true, limit_cycle := false, warmup_s := 0.0) -> void:
+func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := "overhead", leg_shadow := true, limit_cycle := false, warmup_s := 0.0, guard_auto := false) -> void:
 	var walk_on: bool = mode != "static" and mode != "joint_static"
 	_reset_scene()
 	if scene == "joint":
@@ -955,6 +1074,15 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 	var of_sync: Array = []
 	var of_traf: Array = []
 	var wish_stats := {}
+	# VII-C guard-auto (a7res only): the production FrameGuard fed with
+	# this segment's measured frame times; a level change applies the
+	# guard's scale as the physical SubViewport factor mid-segment.
+	var guard = null
+	var guard_budget_ms := 40.0 if _view.weak_gpu else 33.3
+	var guard_switches: Array = []
+	var guard_fed := 0
+	var guard_over := 0
+	var guard_rows_file: FileAccess = null
 	# Segments measure equal simulated time on every device, not an equal
 	# frame count: rendered/animated counts are tracked as min AND max
 	# over the whole segment, so a crowd drifting out of the frustum or a
@@ -993,10 +1121,29 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 					if not _wish_live:
 						var wish_path := ("/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-a7wish-%s.jsonl" % label) if OS.get_name() == "Android" else ("user://vlacky-a7wish-%s.jsonl" % label)
 						wish_rows_file = FileAccess.open(wish_path, FileAccess.WRITE)
+				if guard_auto:
+					guard = FrameGuard.new()
+					guard.budget_ms = guard_budget_ms
+					guard.restart(Time.get_ticks_msec())
+					var guard_path := ("/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-a7res-guard.jsonl") if OS.get_name() == "Android" else ("user://vlacky-a7res-guard.jsonl")
+					guard_rows_file = FileAccess.open(guard_path, FileAccess.WRITE)
 			times.append((now - last) / 1000.0)
 			main_times.append((clampi(_pre_draw_usec, last, now) - last) / 1000.0)
 			draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 			prims.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
+			if guard_auto and guard != null:
+				var frame_ms_now: float = times[times.size() - 1]
+				guard_fed += 1
+				if frame_ms_now > guard_budget_ms:
+					guard_over += 1
+				if guard.feed(frame_ms_now, Time.get_ticks_msec()):
+					_render_factor = guard.scale()
+					_resize_probe()
+					var switch_rec := {"t": (now - seg_start) / 1000000.0, "level": guard.level, "factor": _render_factor, "frame_ms": frame_ms_now}
+					guard_switches.append(switch_rec)
+					print("WALKPROBE_GUARD_SWITCH ", JSON.stringify(switch_rec))
+				if guard_rows_file != null:
+					guard_rows_file.store_line(JSON.stringify({"t": (now - seg_start) / 1000000.0, "frame_ms": frame_ms_now, "level": guard.level, "factor": _render_factor}))
 			frame_wish_ms = 0.0
 			frame_traf_process_ms = 0.0
 			frame_traf_advance_ms = 0.0
@@ -1150,8 +1297,20 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 			"wish_sync_ms_p95": _percentile(wf_sync_sorted, 0.95), "other_sync_ms_p95": _percentile(of_sync_sorted, 0.95),
 			"wish_traf_advance_ms_p95": _percentile(wf_traf_sorted, 0.95), "other_traf_advance_ms_p95": _percentile(of_traf_sorted, 0.95),
 		}
+	var guard_stats := {}
+	if guard_auto:
+		if guard_rows_file != null:
+			guard_rows_file.close()
+			guard_rows_file = null
+		guard_stats = {
+			"guard_switches": guard_switches, "guard_frames_fed": guard_fed,
+			"guard_over_budget_frames": guard_over, "guard_budget_ms": guard_budget_ms,
+			"guard_final_level": int(guard.level) if guard != null else 0,
+			"guard_final_factor": guard.scale() if guard != null else _render_factor,
+			"guard_factor_matches": guard != null and absf(_render_factor - guard.scale()) < 0.001,
+		}
 	_report(label, walk_on, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, mode, {
-		"times": times_st, "syncs": syncs_st, "mains": mains_st, "draws": draws_st, "limit_steps": limit_steps, "wish_stats": wish_stats})
+		"times": times_st, "syncs": syncs_st, "mains": mains_st, "draws": draws_st, "limit_steps": limit_steps, "wish_stats": wish_stats, "guard_stats": guard_stats})
 
 
 ## Repeatedly starts and stops subsets of the crowd (walk on), syncing

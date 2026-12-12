@@ -7,7 +7,7 @@ param(
     [switch]$KeepInstalled,
     # Walk variant baked into the probe build: 'shader' (VI-A, never on
     # PowerVR) or 'rigid' (VI-A2 static-vs-rigid A/B, safe there).
-    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr','scale','closeup','a7wish','a7wish_live')][string]$WalkMode = 'shader',
+    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr','scale','closeup','a7wish','a7wish_live','a7res')][string]$WalkMode = 'shader',
     [ValidateSet('0','8','16','32')][string]$WalkLimit = '32',
     [ValidateRange(60, 1200)][int]$TimeoutSeconds = 600
 )
@@ -68,6 +68,7 @@ if ($appProcessId -notmatch '^\d+$') { throw "Měřicí aplikace neběží. Logy
 Read-WalkAdb @('logcat', '-b', 'crash', '-c') -Optional | Out-Null
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $seen = 0
+$windowShots = @{}
 $measuredSaved = $false
 $closeupShot = $false
 try {
@@ -85,6 +86,36 @@ try {
                 $measuredResults | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
                 Write-Output "Průběžné výsledky po konci měření: $directory (segmentů $($measuredResults.Count))"
                 $measuredSaved = $true
+            }
+        }
+        # VII-C WINDOW holds (a7res): the probe holds an identical static
+        # pose ~5 s after its WINDOW marker. While it holds, verify the
+        # benchmark package owns the focus (mCurrentFocus) and capture
+        # the window byte-for-byte (no rescale, no sharpening); a focus
+        # mismatch only skips the shot (the lead takes the ADB frame).
+        if ($WalkMode -eq 'a7res') {
+            foreach ($line in $log) {
+                if ($line -match 'WINDOW (\{.*\})') {
+                    $mark = $Matches[1] | ConvertFrom-Json
+                    $shotName = "window-$($mark.label -replace 'a7res-', '').png"
+                    if (-not $windowShots.ContainsKey($shotName)) {
+                        $windowShots[$shotName] = $true
+                        $focus = (Read-WalkAdb @('shell', 'dumpsys', 'window', 'windows') -Optional) -join "`n"
+                        if ($focus -match "mCurrentFocus=.*$([regex]::Escape($package))") {
+                            $remoteShot = "/data/local/tmp/vlacky-$shotName"
+                            Read-WalkAdb @('shell', 'screencap', '-p', $remoteShot) -Optional | Out-Null
+                            Read-WalkAdb @('pull', $remoteShot, (Join-Path $directory $shotName)) -Optional | Out-Null
+                            Read-WalkAdb @('shell', 'rm', $remoteShot) -Optional | Out-Null
+                            if (Test-Path -LiteralPath (Join-Path $directory $shotName)) {
+                                Write-Output "WINDOW snímek (popředí ověřeno, bez rescale/ostření): $(Join-Path $directory $shotName)"
+                            } else {
+                                Write-Output "WINDOW snímek $shotName se nepodařilo stáhnout (výsledky měření nejsou ovlivněny)."
+                            }
+                        } else {
+                            Write-Output "WINDOW značka $shotName, ale benchmark není v popředí (mCurrentFocus neodpovídá); snímek přeskočen."
+                        }
+                    }
+                }
             }
         }
         # Screencap fallback for the close-up, taken the moment the probe
@@ -116,7 +147,7 @@ try {
     $results | ForEach-Object { $_ | Add-Member -NotePropertyName uniform_alloc_errors -NotePropertyValue $allocErrors -Force }
     $results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
     Write-Output "Výsledky a logy: $directory (segmentů $($results.Count), chyb alokace instance uniformů: $allocErrors)"
-    $results | Format-Table label, mode, walk_on, ms_p50, ms_p95, ms_p99, ms_p95_steady, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, physical_shader_instances, ledger_entries, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, travelled_vehicles_m, walkers_rendered, walkers_rendered_min, walkers_rendered_max, walkers_animated_min, walkers_animated_max, declared_figures, expected_animated, scale_valid -AutoSize | Out-String | Write-Output
+    $results | Format-Table label, mode, walk_on, render_factor, viewport_w, viewport_h, ms_p50, ms_p95, ms_p99, ms_p95_steady, over33_steady_pct, over40_steady_pct, over50_steady_pct, video_kb, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, physical_shader_instances, ledger_entries, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, travelled_vehicles_m, walkers_rendered, walkers_rendered_min, walkers_rendered_max, walkers_animated_min, walkers_animated_max, declared_figures, expected_animated, scale_valid -AutoSize | Out-String | Write-Output
     # A run with instance-uniform allocation errors, or with no figure
     # animated in an enabled segment, proves nothing — fail loudly instead
     # of reporting the numbers as a successful measurement.
@@ -130,6 +161,7 @@ try {
     # The variant is baked into the APK at build time: a reused -Apk built
     # for the other variant would silently measure the wrong thing.
     if ($WalkMode -eq 'rigid' -and ($startInfo -eq $null -or $startInfo.walk_mode -ne 'rigid')) { throw "Dodané APK neběží v rigid režimu (walk_mode=$($startInfo.walk_mode)); přebuilděte bez -Apk." }
+    if ($WalkMode -eq 'a7res' -and ($startInfo -eq $null -or $startInfo.walk_mode -ne 'a7res')) { throw "Dodané APK neběží v režimu a7res (walk_mode=$($startInfo.walk_mode)); přebuilděte bez -Apk." }
     $walkFallback = $startInfo -ne $null -and $startInfo.walk_powervr_blocked -eq $true
     if ($walkFallback) { Write-Output "Chůze na tomto zařízení zablokována fallbackem (PowerVR, VLACKY-5): zapnuté segmenty běží staticky." }
     if ($deadSegments.Count -gt 0 -and -not $walkFallback) { throw "Zapnuté segmenty bez jediné animované postavičky: $($deadSegments.label -join ', '). Logy: $directory" }
@@ -241,6 +273,78 @@ try {
         if ($liveArms.Count -ne 2 -or ($log -match 'WALKPROBE_WISH ') -or @($liveArms | Where-Object { -not $_.scale_valid -or $_.wish_skip -or $_.wish_max_ms -le 0 -or $_.wish_frames -le 0 -or $_.wish_calls -le 0 -or $_.vehicles_tracked -ne 13 -or $_.travelled_vehicles_m -le 0 }).Count) {
             throw "Neplatné měření se zapnutou obnovou přání: $directory"
         }
+    }
+    # VII-C a7res (single APK): physical SubViewport arms 100/85/70 %
+    # on the a7wish_live scene with walking off, plus the short 24+12
+    # limit-16 confirmation. Validity: declared figures rendered in
+    # frame all along (8, resp. 36), static arms animate nobody, the
+    # on-arm pins 16 animated (unless the PowerVR fallback blocks the
+    # shader, as in the dead-segment gate above), traffic travelled
+    # and wishes ran live in every arm. Results are already saved.
+    if ($WalkMode -eq 'a7res') {
+        $resArms = @($results | Where-Object { $null -ne $_.PSObject.Properties['label'] -and $_.label -like 'a7res-*' })
+        $resBad = @()
+        $armByLabel = @{}
+        foreach ($arm in $resArms) { $armByLabel[$arm.label] = $arm }
+        foreach ($expect in @(@{ Label = 'a7res-100'; Factor = 1.0 }, @{ Label = 'a7res-85'; Factor = 0.85 }, @{ Label = 'a7res-70'; Factor = 0.7 })) {
+            $arm = $armByLabel[$expect.Label]
+            if ($null -eq $arm) { $resBad += "$($expect.Label) chybí"; continue }
+            if ([math]::Abs([double]$arm.render_factor - $expect.Factor) -gt 0.001 -or $arm.viewport_w -le 0 -or $arm.viewport_h -le 0 -or $arm.window_w -le 0) { $resBad += "$($expect.Label) fyzický rozměr nesedí (factor=$($arm.render_factor), viewport=$($arm.viewport_w)x$($arm.viewport_h))" }
+            if (-not $arm.scale_valid -or $arm.walk_on -or $arm.walkers_animated_max -ne 0 -or $arm.declared_figures -ne 8) { $resBad += "$($expect.Label) statické rameno neplatné (scale_valid=$($arm.scale_valid), walk_on=$($arm.walk_on), animated_max=$($arm.walkers_animated_max), declared=$($arm.declared_figures))" }
+            if ($arm.seconds -lt 13.5) { $resBad += "$($expect.Label) měřené okno krátké: $($arm.seconds) s (má být 15-20 s po 5 s warm-upu)" }
+            if ($null -eq $arm.PSObject.Properties['over33_steady_pct'] -or $null -eq $arm.PSObject.Properties['video_kb']) { $resBad += "$($expect.Label) chybí podíly nad limitem nebo VRAM" }
+        }
+        $fullArm = $armByLabel['a7res-100']
+        if ($null -ne $fullArm) {
+            $fullArea = [double]$fullArm.viewport_w * [double]$fullArm.viewport_h
+            foreach ($expect in @(@{ Label = 'a7res-85'; Factor = 0.85 }, @{ Label = 'a7res-70'; Factor = 0.7 })) {
+                $arm = $armByLabel[$expect.Label]
+                if ($null -ne $arm -and $fullArea -gt 0) {
+                    $ratio = ([double]$arm.viewport_w * [double]$arm.viewport_h) / $fullArea
+                    if ([math]::Abs($ratio - $expect.Factor * $expect.Factor) -gt 0.03) { $resBad += "$($expect.Label) plocha viewportu neodpovídá faktoru (podíl $ratio, má být $($expect.Factor * $expect.Factor))" }
+                }
+            }
+        }
+        $activityBad = @($resArms | Where-Object { $_.vehicles_tracked -ne 13 -or $_.travelled_vehicles_m -le 0 -or $_.wish_skip -or $_.wish_calls -le 0 -or $_.wish_max_ms -le 0 })
+        if ($activityBad.Count -gt 0) { $resBad += "aktivita/doprava/wishes neplatné v ramenech: $($activityBad.label -join ', ')" }
+        $confirmStatic = $armByLabel['a7res-confirm-static']
+        $confirmOn = $armByLabel['a7res-confirm-on16']
+        if ($null -eq $confirmStatic -or $null -eq $confirmOn) {
+            $resBad += "chybí potvrzovací segment limitu 16 (24+12)"
+        } else {
+            if (-not $confirmStatic.scale_valid -or $confirmStatic.declared_figures -ne 36 -or $confirmStatic.walkers_animated_max -ne 0) { $resBad += "potvrzovací statika (24+12) neplatná (scale_valid=$($confirmStatic.scale_valid), declared=$($confirmStatic.declared_figures), animated_max=$($confirmStatic.walkers_animated_max))" }
+            if (-not $confirmOn.scale_valid -or $confirmOn.declared_figures -ne 36) { $resBad += "potvrzovací zapnuté rameno (24+12, limit 16) neplatné (scale_valid=$($confirmOn.scale_valid), declared=$($confirmOn.declared_figures))" }
+            if ($confirmOn.walkers_animated_min -ne 16) {
+                if ($startInfo -ne $null -and $startInfo.walk_powervr_blocked -eq $true) {
+                    Write-Output "Potvrzení limitu 16: animace zablokována PowerVR fallbackem (animated_min=$($confirmOn.walkers_animated_min)); na Adrenu má být 16."
+                } else {
+                    $resBad += "limit 16 nenaplněn v potvrzovacím ramenu (animated_min=$($confirmOn.walkers_animated_min), má být 16)"
+                }
+            }
+        }
+        $guardArm = $armByLabel['a7res-guard-auto']
+        if ($null -eq $guardArm) {
+            $resBad += "chybí guard-auto rameno (24+12, limit 16)"
+        } else {
+            if (-not $guardArm.scale_valid -or $guardArm.declared_figures -ne 36 -or -not $guardArm.guard_auto) { $resBad += "guard-auto rameno neplatné (scale_valid=$($guardArm.scale_valid), declared=$($guardArm.declared_figures), guard_auto=$($guardArm.guard_auto))" }
+            if ($guardArm.guard_frames_fed -lt 100 -or -not $guardArm.guard_factor_matches) { $resBad += "guard nebyl poháněn/aplikován jednoznačně (frames_fed=$($guardArm.guard_frames_fed), factor_matches=$($guardArm.guard_factor_matches))" }
+            $lastSwitchT = -1.0
+            foreach ($sw in @($guardArm.guard_switches)) {
+                $knownFactor = $false
+                foreach ($known in @(1.0, 0.85, 0.7)) { if ([math]::Abs([double]$sw.factor - $known) -lt 0.001) { $knownFactor = $true } }
+                if ([double]$sw.t -le $lastSwitchT -or [double]$sw.t -gt [double]$guardArm.seconds -or -not $knownFactor) { $resBad += "guard switch záznam neplatný (t=$($sw.t), factor=$($sw.factor))"; break }
+                $lastSwitchT = [double]$sw.t
+            }
+            if (@($guardArm.guard_switches).Count -eq 0) { Write-Output "Guard-auto nepřepnul (frames_fed=$($guardArm.guard_frames_fed), over_budget=$($guardArm.guard_over_budget_frames), budget=$($guardArm.guard_budget_ms) ms); přepínač je živený a aplikovaný, scéna v tomto běhu jen nedosáhla spouštěcího podílu oken guardu." }
+        }
+        $guardLocal = Join-Path $directory 'vlacky-a7res-guard.jsonl'
+        Read-WalkAdb @('pull', '/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-a7res-guard.jsonl', $guardLocal) -Optional | Out-Null
+        if (Test-Path -LiteralPath $guardLocal) {
+            Write-Output "Guard-auto per-frame ms: $guardLocal ($((Get-Item -LiteralPath $guardLocal).Length) B)"
+        } else {
+            Write-Output "Guard-auto per-frame řádky se nepodařilo stáhnout; časy přepnutí jsou v results.json (guard_switches)."
+        }
+        if ($resBad.Count -gt 0) { throw "Neplatné VII-C a7res měření: $($resBad -join '; '). Logy: $directory" }
     }
     if ($WalkMode -eq 'a7wish') {
         $wishBad = @($results | Where-Object { $null -ne $_.PSObject.Properties['label'] -and ($_.label -like 'a7wish-*') -and $null -ne $_.PSObject.Properties['scale_valid'] -and $_.scale_valid -eq $false })
