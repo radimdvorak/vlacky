@@ -1294,6 +1294,32 @@ static func _boat_wishes(t) -> void:
 	world._refresh_wishes()
 	t._check(person.wish == "boat", "A figure at a house door wishes for a free boat trip")
 	t._check(world.sailing_piers().has(west) and world.sailing_piers().has(east), "Both piers of the lake are ready for a crossing")
+	# Direct kind parity at real piers, at the door and on the home pier:
+	# _open_places (legacy and pass context) matches the play_spots oracle.
+	var boat_places: Array[String] = ["playground", "garden", "boat"]
+	var check_open := func(item) -> Array[String]:
+		var expected: Array[String] = []
+		for spot in world.play_spots(item, piers):
+			if not spot.free or spot.slot == "door": continue
+			var feat = null
+			for cand in world._features:
+				if cand.get_instance_id() == spot.feature:
+					feat = cand
+					break
+			if feat == null: continue
+			var kind: String = "boat" if feat.kind == "pier" else feat.kind
+			if kind not in boat_places or kind in expected: continue
+			expected.append(kind)
+		return expected
+	var door_expected: Array[String] = check_open.call(person)
+	t._check(door_expected == ["boat"], "The oracle offers the boat at the house door")
+	t._check(world._open_places(person, boat_places, piers) == door_expected, "Legacy open places match the oracle at real piers")
+	t._check(world._open_places(person, boat_places, piers, world._wish_pass_context()) == door_expected, "Pass-context open places match the oracle at real piers")
+	t._check(world._open_places(person, boat_places, []).is_empty(), "An explicitly empty pier list closes the boat kind")
+	person.place(west, west.to_local(west.waiting_points()[0]), false)
+	var pier_expected: Array[String] = check_open.call(person)
+	t._check(pier_expected == ["boat"], "The oracle keeps the boat open from the home pier via the far pier")
+	t._check(world._open_places(person, boat_places, piers, world._wish_pass_context()) == pier_expected, "Pass-context open places match the oracle on the home pier")
 	person.place(world._cargo_layer, world._cargo_layer.to_local(Vector2(330, 540)), false)
 	person.home = null
 	world._refresh_wishes()

@@ -1939,6 +1939,14 @@ func _wish_open_places_parity() -> void:
 	_world._refresh_wishes()
 	_check(person.wish == "garden", "A figure at the door wishes by feature order at turn 0")
 	_check(person.home == house, "A figure at the door takes the free house as its home")
+	var door_ctx: Dictionary = _world._wish_pass_context()
+	_check(_world._house_in_front_of(person, door_ctx["houses"]) == house and _world._house_in_front_of(person) == house, "Precomputed house list matches the live scan at the door")
+	var away := Main.Cargo.new()
+	away.character_kind = "person"
+	_world._cargo_layer.add_child(away)
+	_world._cargo.append(away)
+	away.place(_world._cargo_layer, Vector2(200, 600), false)
+	_check(_world._house_in_front_of(away, door_ctx["houses"]) == null and _world._house_in_front_of(away) == null, "Precomputed house list matches the live scan away from doors")
 	# Fill every garden slot: the garden drops out, the playground remains.
 	var occupants: Array = []
 	for spot in _world.play_spots(person).filter(func(entry): return entry.feature == garden.get_instance_id() and entry.slot != "door"):
@@ -1985,12 +1993,75 @@ func _wish_open_places_parity() -> void:
 	probe2.place(_world._cargo_layer, Vector2(200, 600), false)
 	_check(_world._open_places(probe2, places, []) == _expected_open_places(probe2, places, []), "After redo the open kinds match the oracle (playground back)")
 	_check("playground" in _world._open_places(probe2, places, []), "The restored playground is open again")
+	# The precomputed house list follows moves and rotation (fresh context per
+	# pass, to_local exact), and overlapping doors keep _features order.
+	var door_house = _world._features.filter(func(feature): return feature.is_house())[0]
+	var stand_at_door := func(target) -> void:
+		var spot_global: Vector2 = target.to_global(_world._door_area(target).get_center())
+		probe2.place(_world._cargo_layer, _world._cargo_layer.to_local(spot_global), false)
+	stand_at_door.call(door_house)
+	_check(_world._house_in_front_of(probe2, _world._wish_pass_context()["houses"]) == door_house and _world._house_in_front_of(probe2) == door_house, "House list matches the live scan after redo")
+	door_house.rotation = PI / 2.0
+	stand_at_door.call(door_house)
+	_check(_world._house_in_front_of(probe2, _world._wish_pass_context()["houses"]) == door_house and _world._house_in_front_of(probe2) == door_house, "House list matches the live scan for a rotated house")
+	door_house.rotation = 0.0
+	door_house.position += Vector2(37, 11)
+	stand_at_door.call(door_house)
+	_check(_world._house_in_front_of(probe2, _world._wish_pass_context()["houses"]) == door_house and _world._house_in_front_of(probe2) == door_house, "House list matches the live scan after moving the house")
+	_tool(Action.COTTAGE)
+	_stroke([Vector2(300, 700)])
+	var second_house = _world._features.filter(func(feature): return feature.is_house())[-1]
+	second_house.position = door_house.position + Vector2(10, 0)
+	stand_at_door.call(door_house)
+	_check(_world._house_in_front_of(probe2, _world._wish_pass_context()["houses"]) == door_house and _world._house_in_front_of(probe2) == door_house, "Overlapping doors keep _features order in both scans")
 	# A fresh world has no features or cargo, and a wish pass stays harmless.
 	_world._reset_world()
 	_check(_world._features.is_empty() and _world._cargo.is_empty(), "Reset clears features and cargo")
 	_world._refresh_wishes()
 	var person_valid := is_instance_valid(person)
 	_check(not person_valid or _world._open_places(person, places, []) == [], "A wish pass after reset finds no open places")
+	# A rebuilt world behaves again: a new playground and figure compare
+	# against the oracle, a preview yard never counts, and a slot held by
+	# two figures is blocked for both of them.
+	_tool(Action.PLAYGROUND)
+	_stroke([Vector2(900, 400)])
+	var fresh := Main.Cargo.new()
+	fresh.character_kind = "person"
+	_world._cargo_layer.add_child(fresh)
+	_world._cargo.append(fresh)
+	fresh.place(_world._cargo_layer, Vector2(200, 300), false)
+	var fresh_places: Array[String] = ["playground"]
+	_check(_world._open_places(fresh, fresh_places, []) == ["playground"], "A new playground after reset is open (legacy query)")
+	_check(_world._open_places(fresh, fresh_places, [], _world._wish_pass_context()) == ["playground"], "A new playground after reset is open (pass context)")
+	_world._refresh_wishes()
+	_check(fresh.wish == "playground", "A figure wishes for the new playground after reset")
+	var fresh_park = _world._features.filter(func(feature): return feature.kind == "playground")[0]
+	fresh_park.preview = true
+	_check(_world._open_places(fresh, fresh_places, []) == _expected_open_places(fresh, fresh_places, []), "A preview playground matches the oracle (legacy query)")
+	_check(_world._open_places(fresh, fresh_places, [], _world._wish_pass_context()) == [], "A preview playground is not open (pass context)")
+	fresh_park.preview = false
+	var holder := Main.Cargo.new()
+	holder.character_kind = "person"
+	_world._cargo_layer.add_child(holder)
+	_world._cargo.append(holder)
+	var twin := Main.Cargo.new()
+	twin.character_kind = "person"
+	_world._cargo_layer.add_child(twin)
+	_world._cargo.append(twin)
+	fresh_park.attach(holder, "tower")
+	fresh_park.attach(twin, "tower")
+	fresh_park.attach(fresh, "swing")
+	_check(_world._open_places(holder, fresh_places, [], _world._wish_pass_context()) == ["playground"], "A holder keeps the yard through a differently held slot")
+	for slot in fresh_park.Art.SLOTS:
+		if slot != "swing" and slot != "tower":
+			var filler := Main.Cargo.new()
+			filler.character_kind = "person"
+			_world._cargo_layer.add_child(filler)
+			_world._cargo.append(filler)
+			fresh_park.attach(filler, slot)
+	_check(_world._open_places(fresh, fresh_places, [], _world._wish_pass_context()) == ["playground"], "The sole holder of the last free slot keeps the yard (pass context)")
+	_check(_world._open_places(holder, fresh_places, [], _world._wish_pass_context()) == [], "A doubly held slot blocks even its first holder (pass context)")
+	_check(_world._open_places(holder, fresh_places, []) == _expected_open_places(holder, fresh_places, []), "Double occupancy matches the oracle (legacy query)")
 
 
 func _walk_saved() -> void:

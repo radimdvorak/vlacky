@@ -3236,7 +3236,7 @@ func _refresh_wishes() -> void:
 	for item in _cargo:
 		# A figure standing in front of a free house belongs to it from then on;
 		# a house that already has its resident is not taken over.
-		var house := _house_in_front_of(item)
+		var house := _house_in_front_of(item, ctx["houses"])
 		if house != null and house.resident() == null: item.home = house
 		ctx["house"] = house
 		item.set_wish(_wish_for(item, places, piers, ctx), size)
@@ -3344,9 +3344,17 @@ func _refresh_wish_crowding() -> void:
 
 ## The house whose door the figure stands at, or null. Only a figure standing
 ## on the ground can stand at a door; one walking past or riding in a wagon does not.
-func _house_in_front_of(item: Cargo) -> Node2D:
+## `houses` is the per-pass [[feature, door_area], ...] list from
+## _wish_pass_context() in _features order; without it (older callers, input)
+## the houses are scanned live, with the same typed to_local() test either way.
+func _house_in_front_of(item: Cargo, houses = null) -> Node2D:
 	if item.character_kind.is_empty() or item == _dragged_cargo or item.inside() or not item.visible or item.is_moving(): return null
 	if item.get_parent() != _cargo_layer: return null
+	if houses != null:
+		var at := item.global_position
+		for pair in houses:
+			if pair[1].has_point(pair[0].to_local(at)): return pair[0]
+		return null
 	for feature in _features:
 		if not feature.is_house(): continue
 		if _door_area(feature).has_point(feature.to_local(item.global_position)): return feature
@@ -3416,7 +3424,13 @@ func _wish_for(item: Cargo, places: Array[String], piers: Array, ctx = null) -> 
 	# already computed for this figure by _refresh_wishes() above; nothing on
 	# the reachable path here can change that answer (only trip_to/arrived are
 	# cleared, and _house_in_front_of reads neither), so reuse it when given.
-	var in_front = ctx["house"] if ctx != null and ctx.has("house") else _house_in_front_of(item)
+	var in_front = null
+	if ctx != null and ctx.has("house"):
+		in_front = ctx["house"]
+	elif ctx is Dictionary and ctx.has("houses"):
+		in_front = _house_in_front_of(item, ctx["houses"])
+	else:
+		in_front = _house_in_front_of(item)
 	if in_front != null:
 		var open := _open_places(item, places, piers, ctx)
 		if item.wish in ["trip", "bus"] and item.wish in places: return item.wish
@@ -3481,13 +3495,18 @@ func _secondary_places(places: Array[String]) -> Array[String]:
 
 ## Per-pass context for _refresh_wishes(), built fresh on every call and
 ## never cached across passes: for each playground/garden, the visible
-## occupants per play slot as {"count", "sole"}. Nothing in a wish pass moves
-## a figure or changes a play slot, so the counts stay exact for the pass;
-## the public play_spots() remains the live query for input and the 3D view.
+## occupants per play slot as {"count", "sole"}, plus every house in
+## _features order with its door area computed once. Nothing in a wish pass
+## moves a figure or changes a play slot, so the counts stay exact for the
+## pass; the public play_spots() remains the live query for input and 3D.
 func _wish_pass_context() -> Dictionary:
 	var occupancy := {}
+	var houses: Array = []
 	for feature in _features:
-		if not is_instance_valid(feature) or feature.preview: continue
+		if not is_instance_valid(feature): continue
+		# Preview houses stay listed, exactly as the live scan sees them.
+		if feature.is_house(): houses.append([feature, _door_area(feature)])
+		if feature.preview: continue
 		if feature.kind not in ["playground", "garden"]: continue
 		var by_slot := {}
 		for other in feature.get_children():
@@ -3500,7 +3519,7 @@ func _wish_pass_context() -> Dictionary:
 		occupancy[feature.get_instance_id()] = by_slot
 	# No "house" key yet: _refresh_wishes() sets it per figure before calling
 	# _wish_for(), so ctx.has("house") means a computed house is present.
-	return {"occupancy": occupancy}
+	return {"occupancy": occupancy, "houses": houses}
 
 
 ## Whether no other visible figure holds `slot` of `feature`. With a pass
