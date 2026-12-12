@@ -2449,7 +2449,7 @@ func stream_network() -> StreamNetwork:
 ## a stream there is no crossing to check, so nothing is computed.
 func deck_polylines() -> Array:
 	var decks: Array = []
-	if _streams.paths.is_empty() and _streams.lakes.is_empty(): return decks
+	if _streams.paths.is_empty(): return decks
 	var infrastructure := Infrastructure.new()
 	infrastructure.configure(null, world_state.read_geometry(), world_state.read_crossings())
 	for track in _tracks:
@@ -2864,8 +2864,8 @@ func _pond_crosses_deck(outline: PackedVector2Array) -> bool:
 		var curve: Curve2D = _roads.network.curves[bridge.road]
 		var length := curve.get_baked_length()
 		var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
-		# The longest ramp a road deck can have: the water bridge ramp.
-		var ramp := BridgeProfile.STREAM_ROAD_RAMP
+		# The longest ramp a road deck can have: the lake bridge.
+		var ramp := maxf(BridgeProfile.STREAM_ROAD_RAMP, BridgeProfile.ROAD_LAKE_HEIGHT * BridgeProfile.RAMP_PER_HEIGHT)
 		var low: float = bridge.interval.x - ramp
 		var high: float = bridge.interval.y + ramp
 		if not closed:
@@ -4748,7 +4748,7 @@ func in_stream_ramp(track: Node2D, low: float, high: float) -> bool:
 	return false
 
 
-## A deck over a lake follows the lake deck ramp (the stream ramp).
+## A deck over a lake keeps its taller profile and its longer ramp.
 func _bridge_over_lake(track: Node2D, bridge: Node2D) -> bool:
 	if not _streams.has_lakes(): return false
 	var steps := maxi(1, ceili(bridge.half_length * 2.0 / BridgeProfile.SAMPLE_STEP))

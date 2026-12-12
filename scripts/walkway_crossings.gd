@@ -404,9 +404,6 @@ static func _bridge_limits(world, surfaces: Dictionary, walkways: Array) -> Arra
 					target = need
 					under = BridgeProfile.Under.WALKWAY
 				minimum = maxf(minimum, BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.WALKWAY])
-			if survey.lake and under == BridgeProfile.Under.MEADOW and not survey.stream:
-				target = BridgeProfile.RAIL_TARGET[BridgeProfile.Under.LAKE]
-				under = BridgeProfile.Under.LAKE
 			if not survey.complete:
 				base_seen = maxf(base_seen, _max_known_base(profiles, road_profiles, supports, feature.track, index))
 				target = maxf(target, base_seen + BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL])
@@ -459,9 +456,6 @@ static func _feature_profile(surfaces: Dictionary, feature: Dictionary, crossing
 	if survey.walkway:
 		target = maxf(target, BridgeProfile.RAIL_TARGET[BridgeProfile.Under.WALKWAY])
 		minimum = maxf(minimum, BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.WALKWAY])
-	if survey.lake and under == BridgeProfile.Under.MEADOW and not survey.stream:
-		target = BridgeProfile.RAIL_TARGET[BridgeProfile.Under.LAKE]
-		under = BridgeProfile.Under.LAKE
 	if not survey.complete:
 		target = maxf(target, BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL])
 		minimum = maxf(minimum, BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.RAIL])
@@ -469,7 +463,7 @@ static func _feature_profile(surfaces: Dictionary, feature: Dictionary, crossing
 	var profile := BridgeProfile.rail_profile_for(target, minimum,
 		BridgeProfile.rail_available(feature.length, feature.closed, feature.center, feature.half, crossings,
 			feature.track.get_instance_id()), under, 0.0,
-		BridgeProfile.stream_rail_ramp(survey, under))
+		0.0 if survey.lake or survey.walkway else BridgeProfile.stream_rail_ramp(survey, under))
 	return {"track": feature.track, "center": feature.center, "half": feature.half,
 		"points": feature.points, "under": under, "height": profile.height, "ramp": profile.ramp,
 		"stream": profile.stream}
@@ -521,9 +515,9 @@ static func _road_bridge_profiles(world, paths: Array) -> Dictionary:
 			# zebra on an unknown ramp would be worse than an extra climb.
 			if not profiles.has(road): profiles[road] = []
 			profiles[road].append({"center": center, "half": half,
-				"height": BridgeProfile.STREAM_ROAD_HEIGHT,
-				"ramp": BridgeProfile.STREAM_ROAD_RAMP,
-				"lake": true, "stream": true, "points": PackedVector2Array(), "length": length, "closed": closed})
+				"height": BridgeProfile.ROAD_LAKE_HEIGHT,
+				"ramp": BridgeProfile.ROAD_LAKE_HEIGHT * BridgeProfile.RAMP_PER_HEIGHT,
+				"lake": true, "stream": false, "points": PackedVector2Array(), "length": length, "closed": closed})
 			continue
 		used += 1
 		var sampler := func(offset: float) -> Vector2: return curve.sample_baked(offset)

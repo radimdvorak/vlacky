@@ -33,9 +33,6 @@ const BOAT_TOP := 0.26
 ## (`RenderOptions.DEFAULT_WATER_LAYER_HEIGHTS[2]`, `WorldView.BOAT_BOB`).
 const BOAT_LIFT := 0.024
 const BOAT_REACH := BOAT_TOP + BOAT_LIFT
-## The raised mast top above the water (0.89 in BoatModels, foot 0.13 + 0.76),
-## plus the same lift as the bow.
-const MAST_REACH := 0.89 + BOAT_LIFT
 ## Clearance a boat keeps under a deck it passes.
 const DECK_CLEARANCE := 0.02
 ## Leave this margin beyond the hull radius where a low deck crosses the stream.
@@ -70,10 +67,6 @@ var pools: Array = []
 var deck_arcs: Dictionary = {}
 ## Decks that boats cannot pass under: {path, arc, low, high} (the stream is cut around them).
 var barriers: Array = []
-## Low decks over a lake that a boat passes only with its mast folded:
-## {a, b, half} centreline pieces, like the bridge beams over the water.
-var lake_deck_zones: Array = []
-var _lakes: Array = []
 var _segment_grid: Dictionary = {}
 
 
@@ -84,8 +77,6 @@ var _segment_grid: Dictionary = {}
 func build(stream_paths: Array, lakes: Array, transit: Callable, pool_centres: Array = [], decks: Array = [], crossings: Array = []) -> void:
 	pools = []
 	barriers = []
-	lake_deck_zones = []
-	_lakes = lakes.duplicate()
 	paths = []
 	arcs = []
 	path_segments = []
@@ -113,10 +104,9 @@ func build(stream_paths: Array, lakes: Array, transit: Callable, pool_centres: A
 	for p in paths.size():
 		arcs.append(_arc_lengths(paths[p]))
 	_index_segments()
-	if crossings.size() < 3: crossings = _deck_crossings(decks, lakes)
+	if crossings.size() != 2: crossings = _deck_crossings(decks)
 	deck_arcs = crossings[0]
 	barriers = crossings[1]
-	lake_deck_zones = crossings[2]
 	var anchors: Array = []
 	for p in paths.size():
 		var path: PackedVector2Array = paths[p]
@@ -548,11 +538,6 @@ static func deck_clears(kind: String, height: float) -> bool:
 	return height - float(DECK_BEAM.get(kind, 0.0)) - BOAT_REACH >= DECK_CLEARANCE
 
 
-## Whether a boat with its mast raised can pass under such a deck.
-static func deck_clears_raised(kind: String, height: float) -> bool:
-	return height - float(DECK_BEAM.get(kind, 0.0)) - MAST_REACH >= DECK_CLEARANCE
-
-
 ## Records where the decks cross each stream. `decks` are {points, kind, heights}: kind "rail",
 ## "road" or "walk", and heights the deck's height above the water at each point. A deck that
 ## a boat cannot pass under becomes a barrier at its crossing.
@@ -561,17 +546,14 @@ func same_deck_crossings(decks: Array) -> bool:
 
 
 func same_crossings(crossings: Array) -> bool:
-	if crossings.size() < 2: return false
-	if crossings[0] != deck_arcs or crossings[1] != barriers: return false
-	return crossings.size() < 3 or crossings[2] == lake_deck_zones
+	return crossings[0] == deck_arcs and crossings[1] == barriers
 
 
-func deck_crossings(decks: Array, lakes: Array = []) -> Array:
-	return _deck_crossings(decks, lakes if not lakes.is_empty() else _lakes)
+func deck_crossings(decks: Array) -> Array:
+	return _deck_crossings(decks)
 
 
-func _deck_crossings(decks: Array, lakes: Array = []) -> Array:
-	var zones := _lake_deck_zones(decks, lakes)
+func _deck_crossings(decks: Array) -> Array:
 	var clear_decks := {}
 	var blocked_decks: Array = []
 	# Decks far from every stream cannot cross one; most of a big world is skipped here.
@@ -582,7 +564,7 @@ func _deck_crossings(decks: Array, lakes: Array = []) -> Array:
 		var box := BridgeProfile.bounds(path)
 		water = water.merge(box) if found else box
 		found = true
-	if not found: return [clear_decks, blocked_decks, zones]
+	if not found: return [clear_decks, blocked_decks]
 	water = water.grow(BoatArt.HULL_RADIUS + BridgeProfile.STREAM_DECK_HALF.road + 1.0)
 	for deck in decks:
 		if deck.kind == "pond":
@@ -672,7 +654,7 @@ func _deck_crossings(decks: Array, lakes: Array = []) -> Array:
 			else:
 				merged.append(interval)
 		clear_decks[path] = merged
-	return [clear_decks, blocked_decks, zones]
+	return [clear_decks, blocked_decks]
 
 
 func _add_deck_barrier(result: Array, path: int, first: float, last: float, kind: String, height: float) -> void:
@@ -751,105 +733,6 @@ func deck_distance(p: int, u: float) -> float:
 	if low < values.size(): best = maxf(0.0, values[low].x - u)
 	if low > 0: best = minf(best, u - values[low - 1].y)
 	return best
-
-
-## Low deck pieces over a lake: a boat passes under them only with its mast
-## folded (a raised mast would hit, the folded rig clears). A tall deck over
-## the lake keeps the mast up, and a piece too low even folded is no zone:
-## lake routes stay in safe water and every water deck clears the folded rig.
-func _lake_deck_zones(decks: Array, lakes: Array) -> Array:
-	var zones: Array = []
-	if decks.is_empty() or lakes.is_empty(): return zones
-	var reach_max := float(BridgeProfile.STREAM_DECK_HALF.road) + BoatArt.HULL_RADIUS
-	var lake_bounds: Array = []
-	for lake in lakes:
-		var poly: PackedVector2Array = lake
-		if poly.size() >= 3: lake_bounds.append(BridgeProfile.bounds(poly).grow(reach_max))
-	if lake_bounds.is_empty(): return zones
-	for deck in decks:
-		if deck.kind == "pond": continue
-		var points: PackedVector2Array = deck.points
-		if points.size() < 2: continue
-		var kind: String = deck.kind
-		var heights: PackedFloat32Array = deck.heights
-		var raised_half: float = float(deck.get("half_width", BridgeProfile.STREAM_DECK_HALF.get(kind, 0.0)))
-		for i in points.size() - 1:
-			var a: Vector2 = points[i]
-			var b: Vector2 = points[i + 1]
-			if a.is_equal_approx(b): continue
-			var h0: float = heights[i] if heights.size() == points.size() else 0.0
-			var h1: float = heights[i + 1] if heights.size() == points.size() else 0.0
-			var hmin := minf(h0, h1)
-			if deck_clears_raised(kind, hmin) or not deck_clears(kind, hmin): continue
-			var box := Rect2(a, Vector2.ZERO).expand(b).grow(raised_half + BoatArt.HULL_RADIUS)
-			var near := false
-			for bounds in lake_bounds:
-				if box.intersects(bounds):
-					near = true
-					break
-			if not near: continue
-			var reach := raised_half + BoatArt.HULL_RADIUS
-			for lake in lakes:
-				var poly: PackedVector2Array = lake
-				if poly.size() >= 3 and _segment_near_polygon(a, b, poly, reach):
-					zones.append({"a": a, "b": b, "half": raised_half})
-					break
-	return zones
-
-
-static func _segment_near_polygon(a: Vector2, b: Vector2, polygon: PackedVector2Array, reach: float) -> bool:
-	if Geometry2D.is_point_in_polygon(a, polygon) or Geometry2D.is_point_in_polygon(b, polygon): return true
-	var squared := reach * reach
-	for j in polygon.size():
-		var c: Vector2 = polygon[j]
-		var d: Vector2 = polygon[(j + 1) % polygon.size()]
-		if Geometry2D.segment_intersects_segment(a, b, c, d) != null: return true
-		var closest := Geometry2D.get_closest_points_between_segments(a, b, c, d)
-		if closest[0].distance_squared_to(closest[1]) <= squared: return true
-	return false
-
-
-## Distance from `from` along the remaining `route` (from `waypoint` on) to
-## the first low deck over a lake, where any part of the hull can reach the
-## deck. Without a route ahead under a zone, the distance to the nearest zone.
-func lake_deck_distance(from: Vector2, route: PackedVector2Array, waypoint: int) -> float:
-	if lake_deck_zones.is_empty(): return INF
-	var points := PackedVector2Array([from])
-	if waypoint >= 0 and waypoint < route.size():
-		for i in range(waypoint, route.size()):
-			points.append(route[i])
-	var travelled := 0.0
-	for i in points.size() - 1:
-		var a: Vector2 = points[i]
-		var b: Vector2 = points[i + 1]
-		var seglen := a.distance_to(b)
-		if seglen < 0.001: continue
-		var entry := INF
-		for zone in lake_deck_zones:
-			var reach: float = float(zone.half) + BoatArt.HULL_RADIUS
-			var za: Vector2 = zone.a
-			var zb: Vector2 = zone.b
-			var at_a := Geometry2D.get_closest_point_to_segment(a, za, zb).distance_squared_to(a) <= reach * reach
-			if at_a:
-				entry = 0.0
-				break
-			if Geometry2D.get_closest_point_to_segment(b, za, zb).distance_squared_to(b) > reach * reach: continue
-			var lo := 0.0
-			var hi := 1.0
-			for step in 18:
-				var mid := (lo + hi) * 0.5
-				var p := a.lerp(b, mid)
-				if Geometry2D.get_closest_point_to_segment(p, za, zb).distance_to(p) <= reach: hi = mid
-				else: lo = mid
-			entry = minf(entry, hi * seglen)
-		if entry < INF: return travelled + entry
-		travelled += seglen
-	var nearest := INF
-	for zone in lake_deck_zones:
-		var reach: float = float(zone.half) + BoatArt.HULL_RADIUS
-		var d := Geometry2D.get_closest_point_to_segment(from, zone.a, zone.b).distance_to(from)
-		nearest = minf(nearest, maxf(0.0, d - reach))
-	return nearest
 
 
 ## Plans the way from `start` to `goal`. A start or goal is {"kind": "stream", "segment",

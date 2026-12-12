@@ -2251,7 +2251,7 @@ func _infrastructure_cache_checks(renderer) -> void:
 	infra.configure(renderer, base, [])
 	road_plain = infra.road_height(0, 350.0)
 	_cache_change_miss(infra, renderer, base, [], with_lake, [], "Adding a lake under the road bridge misses the cache")
-	_check(infra.road_height(0, 350.0) > road_plain + 0.1, "A lake under the road bridge raises the deck")
+	_check(infra.road_height(0, 350.0) > road_plain + 0.5, "A lake under the road bridge raises the deck")
 
 	base = _cache_geometry()
 	var with_walkway := _cache_geometry()

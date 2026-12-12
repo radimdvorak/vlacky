@@ -59,14 +59,18 @@ const LEGACY_LEVEL_RAMP := 60.0
 const LEVEL_ROAD_HALF := 28.0
 ## Platforms and engine sheds stay this far past a stream rail deck (its ramp).
 const STATION_RAMP_CLEAR := STREAM_RAIL_RAMP
-## The same clearance past a deck over a lake follows the lake deck ramp. A
-## lake deck over only water takes the stream profile, so this is its ramp.
-const LAKE_RAIL_RAMP := STREAM_RAIL_RAMP
+## A deck over a lake over only water keeps the full mast and the people in
+## the boat: its beam underside stays over the highest occupied boat (a seated
+## figure in winter dress, hopping, on the bobbing hull) and over the raised
+## mast with its pennant, each with reserve. No stream ramp, no thin beam.
+const LAKE_RAIL_HEIGHT := 1.19
+const ROAD_LAKE_HEIGHT := 1.14
+const ROAD_LAKE_MINIMUM := 1.14
 
-## A deck over only water (a stream, or a lake with nothing else below) takes
-## the stream heights: boats fold their mast under it like under a stream deck.
-const RAIL_TARGET := [0.55, 1.00, STREAM_RAIL_TARGET, 1.40, 1.60]
-const RAIL_MINIMUM := [0.35, 0.88, STREAM_RAIL_MINIMUM, 1.25, 1.55]
+const RAIL_TARGET := [0.55, 1.00, LAKE_RAIL_HEIGHT, 1.40, 1.60]
+const RAIL_MINIMUM := [0.35, 0.88, LAKE_RAIL_HEIGHT, 1.25, 1.55]
+## The same clearance past a deck over a lake follows the lake deck ramp.
+const LAKE_RAIL_RAMP := LAKE_RAIL_HEIGHT * RAMP_PER_HEIGHT
 
 ## Half widths in map units of what the 3D deck crosses. The rail deck is about
 ## 0.95 3D units wide (48 map units), a road 28, a footpath 20 and a rail bed 38.
@@ -122,12 +126,10 @@ static func meadow_rail_minimum(over_stream: bool) -> float:
 	return STREAM_RAIL_MINIMUM if over_stream else RAIL_MINIMUM[Under.MEADOW]
 
 
-## The gentle stream ramp applies only to a deck over nothing but water: a
-## road, a rail or a footpath below keeps its own taller profile.
+## The gentle stream ramp applies only to a deck over nothing but a stream: a
+## road, a rail, a footpath or a lake below keeps its own taller profile.
 static func stream_rail_ramp(survey: Dictionary, under: int) -> float:
-	if not bool(survey.complete): return 0.0
-	if under != Under.MEADOW and under != Under.LAKE: return 0.0
-	return STREAM_RAIL_RAMP if bool(survey.stream) or bool(survey.lake) else 0.0
+	return STREAM_RAIL_RAMP if bool(survey.stream) and under == Under.MEADOW and bool(survey.complete) else 0.0
 
 
 ## The shortened ramp of an older world's stream bridge toward a level crossing
@@ -161,14 +163,19 @@ static func grounded_key(before: bool) -> String:
 	return "grounded_before" if before else "grounded_after"
 
 
-## Water decks clear the folded rig: a lake road deck takes the stream road
-## profile, with the gentle stream ramp.
+## Streams clear the folded rig; a lake still clears the full mast and its
+## passengers (see LAKE_RAIL_HEIGHT).
 static func road_profile(over_lake: bool, available: float, over_stream := false) -> Dictionary:
-	if not over_lake and not over_stream:
-		return {"height": ROAD_HEIGHT, "ramp": ROAD_RAMP,
-			"target": ROAD_HEIGHT, "minimum": ROAD_HEIGHT, "lake": false, "stream": false}
-	return {"height": STREAM_ROAD_HEIGHT, "ramp": STREAM_ROAD_RAMP,
-		"target": STREAM_ROAD_HEIGHT, "minimum": STREAM_ROAD_HEIGHT, "lake": over_lake, "stream": true}
+	if not over_lake:
+		var deck := STREAM_ROAD_HEIGHT if over_stream else ROAD_HEIGHT
+		return {"height": deck, "ramp": STREAM_ROAD_RAMP if over_stream else ROAD_RAMP,
+			"target": deck, "minimum": deck, "lake": false, "stream": over_stream}
+	var height := ROAD_LAKE_HEIGHT
+	var ideal := ROAD_LAKE_HEIGHT * RAMP_PER_HEIGHT
+	if is_finite(available) and available < ideal:
+		height = clampf(available / RAMP_PER_HEIGHT, ROAD_LAKE_MINIMUM, ROAD_LAKE_HEIGHT)
+	return {"height": height, "ramp": height * RAMP_PER_HEIGHT,
+		"target": ROAD_LAKE_HEIGHT, "minimum": ROAD_LAKE_MINIMUM, "lake": true, "stream": false}
 
 
 ## Ramp room on the tighter side of a rail bridge. Open ends limit both sides;

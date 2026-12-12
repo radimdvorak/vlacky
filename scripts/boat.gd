@@ -1183,7 +1183,7 @@ func _in_pool(net: StreamNetwork) -> bool:
 	return net != null and _s_segment >= 0 and _s_segment < net.segments.size() and net.segments[_s_segment].pool
 
 
-## Fully fold the mast while the hull is within reach of a low deck over the water.
+## Fully fold the mast while the hull is within reach of a deck over the stream.
 func mast_fold_target() -> float:
 	return float(_mast_deck_distance() <= FOLD_APPROACH)
 
@@ -1191,20 +1191,10 @@ func mast_fold_target() -> float:
 func _mast_deck_distance() -> float:
 	if world == null or held: return INF
 	var net := _network()
-	if net == null: return INF
-	if on_stream and _s_path >= 0 and _stream_graph == net and not net.deck_arcs.is_empty():
+	if net == null or net.deck_arcs.is_empty(): return INF
+	if on_stream and _s_path >= 0 and _stream_graph == net:
 		return net.deck_distance(_s_path, _s_u)
-	if not on_stream:
-		# On a lake the next low deck over the water decides, along the
-		# route the boat is actually sailing.
-		var lake_d := net.lake_deck_distance(position, _path, _waypoint)
-		if lake_d < INF: return lake_d
-		if _water_revision >= 0: return INF
-	elif net.deck_arcs.is_empty():
-		# On a stream without charted decks a low lake deck over the mouth
-		# extension can still be ahead.
-		var mouth_d := net.lake_deck_distance(position, PackedVector2Array(), -1)
-		if mouth_d < INF: return mouth_d
+	if not on_stream and _water_revision >= 0: return INF
 	# The 3D view can be opened during the same frame as a deck edit.
 	var found := net.locate(position, POOL_LANE + 2.5 if on_stream else 2.5)
 	return INF if found.is_empty() else net.deck_distance(found.path, found.u)
