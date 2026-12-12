@@ -309,3 +309,125 @@ plný profil znovu nespouští; běží jen sada `view`).
   0,25/0,75 pro 13 párů vč. vzhledu 17 a podzimních oděvů 3 (520
   snímků); v zachycených pózách není viditelný průnik, závěr je na ně
   omezený výše.
+
+## Předávací záznam pro integračního agenta (schváleno uživatelem 2026-12-12)
+
+Uživatel schválil výtvarné i technické výsledky VI-B na `3f0a6cb` pro společnou
+experimentální integraci. Rozhodnutí: vertex shader zůstává hlavní technikou, pevné
+části kompatibilním fallbackem (bez pohyblivých rukou), profil `cubic`, krok 0,35 m,
+LOD 2 statický, stíny nohou zapnuté, animace ve výchozím stavu `off`. Žádný merge ani
+rebase se v rámci VI-B neprovedl.
+
+### Základ a finální commit
+
+- Větev `experiment/character-art-vi-b-people` (origin), vychází z `683ed67`
+  (VI-A4; `bd9fd61` je jeho předek). **Finální kódová revize `3f0a6cb`**; pozdější
+  commit(y) na větvi mění jen tento dokument.
+- Známý integrační základ: `experiment/character-art-vi-animation` @ `0ee8fc9`
+  (VI-A5: konfigurovatelný limit 0/8/16/32, opravená 3D sonda). Společný předek
+  s VI-B je `683ed67`.
+
+### Změněné produkční soubory (`scripts/`, vůči `683ed67`)
+
+Jen tři, a jen odstranění pilotní brány pevných částí:
+
+- `scripts/view3d/person_walk.gd` – smazáno `rigid_pilot_ok`.
+- `scripts/view3d/world_view.gd` – smazáno `_rigid_pilot_ok`, obě jeho použití
+  (počítadlo `walked_this_sync`, kandidáti slotů v `_refresh_walk_slots`).
+- `scripts/view3d/model_lod.gd` – jen komentář u `still_character`.
+
+Dále testy `tests/character_lod_checks.gd` (matice VI-B, cache churn, živé kontroly),
+nástroje `tools/character_walk_capture.gd`, `tools/vi_b_audit.gd` a tento dokument.
+Beze změny: simulace, DTO, ukládání (`world_store.VERSION`), 2D pohup, výchozí
+konfigurace, geometrie a rozpočty.
+
+### Předpokládané konflikty s VI-A5 (`0ee8fc9`)
+
+Zkušební sloučení v paměti (`git merge-tree`, bez zásahu do repozitáře) proběhlo
+**textově bez konfliktů**, i když oba přístupy mění tytéž čtyři soubory
+(`person_walk.gd`, `world_view.gd`, `model_lod.gd`, `tests/character_lod_checks.gd`).
+Sémanticky ale zbývá:
+
+1. **Přejmenování konstanty:** VI-A5 přejmenoval `PersonWalk.MAX_ANIMATED` na
+   `MAX_ANIMATED_LIMIT` (+ `ANIMATED_LIMIT_STEPS`, `normalize_animated_limit`,
+   `WorldView._walk_animated_limit()`, `RenderOptions.person_walk_max_animated`).
+   VI-B testy a komentáře používají starý název. Po zkušebním sloučení zůstal **jeden
+   zbylý odkaz `PersonWalk.MAX_ANIMATED` v `tests/character_lod_checks.gd:4720`**
+   (v testu by způsobil chybu parsování celé sady `view`); je nutné zkontrolovat i
+   zbylé komentáře a testy VI-B, které by měly číst efektivní limit
+   (`_walk_animated_limit()`), ne pevných 32 – zejména kontroly s `slot_count() ==`
+   a churnem 32 figur (VI-B testy je předpokládají při výchozím limitu 32).
+2. **Pilotní brána:** VI-A5 ji ještě obsahuje (`rigid_pilot_ok` v `person_walk.gd`,
+   `world_view.gd` ve dvou místech, test kolem `tests/character_lod_checks.gd:2384`).
+   Při sloučení musí zvítězit smazání z VI-B (včetně starého testu brány); ručně ověřit,
+   že žádný odkaz nezůstal (`git grep rigid_pilot_ok`).
+3. `work/character-art-vi-b-plan.md` (z VI-A5) je původní návrh se seznamem „ověřeným
+   místo odstranění brány“ a odhadem +2 draw calls na animovanou postavu; skutečný
+   výsledek VI-B je v tomto dokumentu (brána odstraněna, protože označení částí je
+   univerzální; změřeno +320 draw calls celé scény pro 32 figur, tj. přibližně +10
+   na figuru – rozdíl proti odhadu +2 nebyl zkoumán).
+4. Limit 0 (VI-A5) vypne animaci jako `off`; VI-B nový kód limit nečte, takže zde
+   žádný další konflikt nevzniká.
+
+### Společný animační rozpočet človíčků a zvířátek (VI-C)
+
+- Limit 32 (UBO GLES3, 16 slotů na instanci s `instance uniform`) je **společný pro
+  všechny instance se walk materiálem**, ne zvlášť pro človíčky. Zvířátka s týmž
+  mechanismem ho musí sdílet s človíčky z jednoho rozpočtu (jedna volba slotů nebo
+  jasně rozdělené kvóty součtem ≤ 32); jinak na mobilu přeteče UBO.
+- Pevné části zvířátek vyžadují vlastní označení částí ve zdroji geometrie
+  (společný `ShapeSink` je dnes v `person_model.gd`) – samostatné společné rozšíření,
+  v VI-B neřešeno.
+- Odvozená cache pevných částí (`RIGID_CACHE_LIMIT` 64, FIFO s připnutím živých)
+  by měla zůstat jedna společná pro oba druhy, jinak se limit 64 násobí.
+- Případný společný rozpočet je nutné odvodit z měření na zařízení (viz „nové měření
+  G73“ v poznámce VI-A5), ne z čísel VI-B (PC).
+
+### Otevřená rizika cache
+
+- Pevné části nově platí pro všech 18 vzhledů × oděvy × barvy. Limit 64 odvozených
+  zdrojů stačí pro 32 připnutých držitelů (nejvýš 32 připnuto), ale **cena přestaveb při
+  změně slotu, LOD nebo oděvu na slabém mobilu není změřena**; PC churn (100 variant)
+  jen potvrzuje omezený růst (≤ 64 položek).
+- Rigid 32 zdrojů = 548 900 B odvozené cache; cache osob 6,23 / 6,97 / 7,52 MB
+  (static / shader / rigid) na PC.
+- Se sníženým limitem (8/16) a s trimem držitelů z VI-A5 je nutné znovu ověřit
+  uvolňování odložených zdrojů a „falešnou připravenost“ po vyřazení z FIFO/LRU; VI-B
+  to ověřilo jen při limitu 32.
+
+### Co je nutné ověřit při integraci (neověřeno v VI-B)
+
+- **Nastupování, dosednutí a přeprava človíčků ve vozidlech.** Sedící/nastupující
+  postava nechodí už z návrhu DTO (`walking` jen při skutečné chůzi po trase), ale
+  VI-B to zvlášť neotestovalo; ověřit přechod chůze→nastupování→sedění→vystupování
+  u pevných částí i shaderu (uvolnění držitele, pivoty, skrytí v pohledu z očí).
+- **Skutečný GLSL na mobilních zařízeních.** VI-B běžel jen na PC. Shader je ověřen
+  na A7 v VI-A/A7; po rozšíření na 18 vzhledů ho nikdo na zařízení nespouštěl. G73
+  (PowerVR) jede přes pevné části – nové měření G73 je podle poznámky VI-A5 při
+  společné integraci nutné. Test kontaktu u shaderu je jen CPU přepočet referenční
+  deformace (nedokazuje GLSL znaménka ani posun pivotu).
+- **Vizuální rozdíl standardního a animačního materiálu při rozběhu a zastavení.**
+  Ruční shader není bitově shodný se standardním materiálem. V klidové póze se liší
+  v průměru v 3,0 % pixelů snímku, nejhorší buňka 6,2 % (bílý pásek vánoční čepice,
+  zadní pohled), maximální rozdíl 115/255. Při rozběhu (výměna materiálu) a
+  zastavení (návrat) může proto nastat drobná změna odstínu; u pevných částí je klid
+  přesný. Uživatel výsledek schválil, na zařízení nepřeměřeno.
+- Hřiště, mola, mosty, Zpět/Znovu, uložení/načtení a reset světa kryjí stávající
+  sady z VI-A beze změny; VI-B je nerozšiřoval.
+
+### Stav automatických testů a review
+
+- Sada `view` po opravném kole (`3f0a6cb`): PASS, 5547 kontrol. Nové kontroly jsou
+  reverzně ověřeny (s vrácenou branou a s odstraněným označením nohou padají).
+- **`Full` proběhl na `eaf252e` (10777 kontrol, 0 selhání), nikoli na posledním
+  commitu `3f0a6cb`.** Opravné kolo mezi nimi mění jen testy, nástroje a dokumentaci
+  (`git diff eaf252e 3f0a6cb -- scripts` je prázdný). Finální společný `Full` se provede
+  při integraci.
+- Nezávislé review (Codex Sol 6.2 Medium, jen čtení) proběhlo nad `eaf252e`: 0 × P1,
+  2 × P2, 2 × P3 (průkaznost měření a testů, ne produkční kód); opraveno v `3f0a6cb`.
+  Opravné kolo už znovu reviewováno nebylo (na pokyn uživatele se review neopakuje).
+- Měření na PC (A/B/B/A, 32 figur): rigid > shader > static v P50 snímku i `view.sync`;
+  pořadí shader × rigid je směr jednoho běhu (v prvním běhu se P50 snímku lišilo jen o
+  0,01 ms). Podrobně výše v etapě E. Mobil neměřen.
+- Média, tabule a surové logy: `C:\Users\drad\AppData\Local\Temp\vlacky-vi-b-people\`
+  (nemazat).
