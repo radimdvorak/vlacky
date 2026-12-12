@@ -5,7 +5,7 @@ a Moto G73. G73 limit splnil, A7 ne (nesplní ho ani se statickými postavami).
 Závěrečná integrace před 0.36.0 (části A–D níže): animace jsou ve hře výchozí zapnuté
 (`auto`, limit A7 16 / ostatní 32, commit `989c98f`) a `CHANGELOG.md` má položku v `[Nevydáno]`.
 Integrační větev obsahuje Maintenance VII (`b1a6e31`) a `main` po `b5e7fee` (nižší mosty).
-Stav před vydáním shrnuje část E. Do `main` se nic neslučovalo, verze, tagy ani CI se neměnily.
+Stav před vydáním shrnuje část E. Uživatel potvrdil obraz na A7 a schválil sloučení do `main` (12. 12. 2026). Verze a tagy se neměnily.
 Výsledky na `b2c9f29` uživatel 12. 12. 2026 předběžně schválil; rozlišení A7 (část C) zavedeno potom.
 
 ## Revize a vstupy
@@ -324,8 +324,8 @@ Výkon se neměřil. Snímky vznikly jen s ověřeným popředím testovací apl
   nezvedlo. Guard zůstal podle zadání beze změny.
 - **Odloženo do plánu:** příprava shaderů proti zamrznutí při prvním vstupu do 3D a
   pozastavení rozejitých postaviček a dalších pohybů řízených tweeny.
-- **Čeká na rozhodnutí:** potvrzení obrazu s novým rozlišením na A7, posouzení zvířátek na
-  G73 a A7 okem, merge a vydání.
+- **Schváleno uživatelem:** obraz na A7 s novým rozlišením a sloučení do `main`.
+- **Čeká na rozhodnutí:** vydání 0.36.0.
 
 #### Výkon A7: závěrečné hodnocení
 
