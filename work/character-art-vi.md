@@ -182,7 +182,7 @@ Shrnutí: rychlý a samostatný, dobře měří a dokumentuje. Znovu se potvrdil
 - **Review Codex Sol (jen čtení):**
   - nad `28969eb`: 1 × P1 (close-up sonda nic neukázala), 3 × P2 (výška podle síly z minulého syncu, okamžité vyřazení ze stropu, nesrovnatelné segmenty), 1 × P3;
   - nad `2a1e0fa`: 1 × P1 (továrna walk materiálu obcházela zákaz VLACKY-5), 2 × P2 (výška a materiál v různých fázích snímku, sonda po pevném počtu snímků).
-  
+
   Vše opraveno v `ee81737` a `fed73a5`. Poslední opravy vedoucí ověřil čtením (zákaz v továrně `world_view.gd`, výchozí `person_walk_animation = false`, SHA-256 APK); další review neproběhlo.
 - **Muse (naměřeno):** doladění ~35 min; opravy D1 ~23 min; G73 měření a izolace 13:00–14:30 (opakovaně přerušeno výpadky bezdrátového ladění, pokaždé korektní zastavení a uložení stavu); dokončení 8 min; poslední opravy 8 min.
 - **Otevřené:** ověření na Galaxy Tab A7 (Adreno: funkčnost shaderu, strop 32, A/B/B/A s 90 chodci) podle příkazů výše s APK `%TEMP%\vlacky-cha6-a7\walk-a7.apk` (SHA-256 `b44a3d30…8c2d`). Close-up přes `run-as` předpokládá debugovatelný benchmarkový balíček; při selhání skončí wrapper chybou.

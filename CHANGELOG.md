@@ -4,10 +4,11 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-Postavičky i zvířátka ve 3D chodí a na tabletu ubylo záseků při obnovování přání.
+Postavičky i zvířátka ve 3D chodí, mosty jsou nižší a na tabletu ubylo záseků.
 
 - Postavičky i zvířátka ve 3D teď chodí: při chůzi se hýbou nohy a tlapky a při zastavení postava plynule dosedne zpět do klidu. V dálce zůstávají v klidu jako dosud, aby hra zůstala svižná.
 - Na Galaxy Tab A7 ubylo pravidelných záseků ve 3D při obnovování přání postaviček.
+- Mosty ve 3D jsou nižší a nájezdy kratší: vlak nad jinou tratí už nemusí tak vysoko a silnice s tratí nad jezerem vedou níž, stále dost vysoko nad loďkou s cestujícími i vztyčeným stěžněm.
 
 ## [0.35.0] – 2026-12-11
 

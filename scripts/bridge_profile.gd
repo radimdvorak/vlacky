@@ -59,13 +59,18 @@ const LEGACY_LEVEL_RAMP := 60.0
 const LEVEL_ROAD_HALF := 28.0
 ## Platforms and engine sheds stay this far past a stream rail deck (its ramp).
 const STATION_RAMP_CLEAR := STREAM_RAIL_RAMP
-## The same clearance past a deck over a lake follows the lake deck ramp.
-const LAKE_RAIL_RAMP := 1.25 * RAMP_PER_HEIGHT
+## A deck over a lake over only water keeps the full mast and the people in
+## the boat: its beam underside stays over the highest occupied boat (a seated
+## figure in winter dress, hopping, on the bobbing hull) and over the raised
+## mast with its pennant, each with reserve. No stream ramp, no thin beam.
+const LAKE_RAIL_HEIGHT := 1.19
+const ROAD_LAKE_HEIGHT := 1.14
+const ROAD_LAKE_MINIMUM := 1.14
 
-const RAIL_TARGET := [0.55, 1.00, 1.25, 1.40, 2.10]
-const RAIL_MINIMUM := [0.35, 0.88, 1.12, 1.25, 1.95]
-const ROAD_LAKE_HEIGHT := 1.20
-const ROAD_LAKE_MINIMUM := 1.10
+const RAIL_TARGET := [0.55, 1.00, LAKE_RAIL_HEIGHT, 1.40, 1.60]
+const RAIL_MINIMUM := [0.35, 0.88, LAKE_RAIL_HEIGHT, 1.25, 1.55]
+## The same clearance past a deck over a lake follows the lake deck ramp.
+const LAKE_RAIL_RAMP := LAKE_RAIL_HEIGHT * RAMP_PER_HEIGHT
 
 ## Half widths in map units of what the 3D deck crosses. The rail deck is about
 ## 0.95 3D units wide (48 map units), a road 28, a footpath 20 and a rail bed 38.
@@ -158,7 +163,8 @@ static func grounded_key(before: bool) -> String:
 	return "grounded_before" if before else "grounded_after"
 
 
-## Streams clear the folded rig; a lake still clears the full mast.
+## Streams clear the folded rig; a lake still clears the full mast and its
+## passengers (see LAKE_RAIL_HEIGHT).
 static func road_profile(over_lake: bool, available: float, over_stream := false) -> Dictionary:
 	if not over_lake:
 		var deck := STREAM_ROAD_HEIGHT if over_stream else ROAD_HEIGHT

@@ -12,6 +12,8 @@ const View3D := preload("res://scripts/view3d/world_view.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const StreamNetwork := preload("res://scripts/stream_network.gd")
 const BoatModels := preload("res://scripts/view3d/boat_models.gd")
+const Boat := preload("res://scripts/boat.gd")
+const Cargo := preload("res://scripts/cargo.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const Action := Main.Toolbar.Action
 
@@ -21,6 +23,7 @@ static func run_quick(t) -> void:
 	_combined_surfaces(t)
 	_short_open_track(t)
 	_road_lake(t)
+	_lake_decks(t)
 	_stream_rail_ramps(t)
 	_stream_road_ramps(t)
 	_axles_on_ramp(t)
@@ -67,7 +70,7 @@ static func _rail_categories(t) -> void:
 	_expect_span(t, spans[4], BridgeProfile.Under.RAIL, "rail", "another rail")
 	t._check(is_equal_approx(infrastructure.rail_height(track.id, 1800.0), BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL]), "The deck itself takes the target height of the highest surface")
 	t._check(infrastructure.rail_height(track.id, 200.0 + 60.0 + 69.0) < 0.001, "A low bridge over a meadow ends its ramp in about 68 map units")
-	t._check(infrastructure.rail_height(track.id, 1800.0 + 60.0 + 130.0) > 0.5, "A rail bridge keeps the full 260-unit ramp")
+	t._check(infrastructure.rail_height(track.id, 1800.0 + 60.0 + 90.0) > 0.5, "A rail bridge keeps its long proportional ramp")
 
 
 static func _combined_surfaces(t) -> void:
@@ -178,7 +181,28 @@ static func _road_lake(t) -> void:
 	tight_view.configure(null, tight, [])
 	var tight_span: Dictionary = tight_view.road_spans[0][0]
 	t._check(is_equal_approx(tight_span.height, BridgeProfile.ROAD_LAKE_MINIMUM),
-		"A lake bridge with only 90 units of ramp drops exactly to the safe 1.10")
+		"A lake bridge with only 90 units of ramp drops exactly to its safe minimum (%.2f)" % tight_span.height)
+
+
+## A deck over only a lake keeps the full mast and its passengers: the lake
+## height with the ordinary beam and ramp slope. Any land surface below
+## keeps its own taller profile.
+static func _lake_decks(t) -> void:
+	var made := _geometry(1000.0)
+	var geometry: State.Geometry = made.geometry
+	var track: State.TrackData = made.track
+	geometry.lakes.append(PackedVector2Array([Vector2(440, -60), Vector2(560, -60), Vector2(560, 60), Vector2(440, 60)]))
+	_bridge(geometry, track.id, 500.0, 60.0)
+	var view := Infrastructure.new()
+	view.configure(null, geometry, [])
+	var span: Dictionary = view.rail_spans[track.id][0]
+	t._check(span.under == BridgeProfile.Under.LAKE and not span.stream and is_equal_approx(span.height, BridgeProfile.RAIL_TARGET[BridgeProfile.Under.LAKE]) and absf(span.ramp - span.height * BridgeProfile.RAMP_PER_HEIGHT) < 0.5,
+		"A rail deck over only a lake keeps the full lake height and slope (%.2f)" % span.height)
+	geometry.walkways.append(PackedVector2Array([Vector2(500, -120), Vector2(500, 120)]))
+	view.configure(null, geometry, [])
+	var walk_span: Dictionary = view.rail_spans[track.id][0]
+	t._check(walk_span.under == BridgeProfile.Under.LAKE and not walk_span.stream and is_equal_approx(walk_span.height, BridgeProfile.RAIL_TARGET[BridgeProfile.Under.LAKE]),
+		"The lake is the highest surface under the same deck (%.2f)" % walk_span.height)
 
 
 ## Steepest ramp of a rail or road profile in degrees, sampled every map unit.
@@ -386,6 +410,7 @@ static func _wheelbases(t) -> void:
 	var bus_half := _cylinder_half_spacing(bus, 0.13) / View3D.SCALE
 	t._check(absf(bus_half - Infrastructure.ROAD_AXLE_HALF.bus) < 0.75,
 		"The bus pose uses the wheel spacing of its model (%.2f, model %.2f)" % [Infrastructure.ROAD_AXLE_HALF.bus, bus_half])
+	var bus_top := _model_top(bus, Transform3D.IDENTITY)
 	bus.queue_free()
 	var look := State.VehiclePose.new()
 	look.kind = "locomotive"
@@ -393,8 +418,49 @@ static func _wheelbases(t) -> void:
 	var engine_half := _cylinder_half_spacing(engine, 0.28) / View3D.SCALE
 	t._check(absf(engine_half - Infrastructure.RAIL_AXLE_HALF.locomotive) < 0.75,
 		"The locomotive pose uses the wheel spacing of its model (%.2f, model %.2f)" % [Infrastructure.RAIL_AXLE_HALF.locomotive, engine_half])
+	var engine_top := _model_top(engine, Transform3D.IDENTITY)
 	engine.queue_free()
+	t._check(BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.ROAD] - BridgeProfile.RAIL_BEAM > bus_top,
+		"The lowest rail beam over a road stays above the bus roof (%.2f under %.2f)" % [BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.ROAD] - BridgeProfile.RAIL_BEAM, bus_top])
+	t._check(BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.RAIL] - BridgeProfile.RAIL_BEAM > engine_top,
+		"The lowest rail beam over a rail stays above the locomotive (%.2f under %.2f)" % [BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.RAIL] - BridgeProfile.RAIL_BEAM, engine_top])
+	# The highest occupied boat on a lake: a seated figure (winter dress is
+	# the tallest) hopping on the bobbing, rolling hull, or the tallest
+	# seated animal. Lake decks also clear the raised mast with its pennant.
+	var lift: float = float(RenderOptions.DEFAULT_WATER_LAYER_HEIGHTS[2]) + View3D.BOAT_BOB
+	var roll_rise := absf(BoatModels.PASSENGER_SEATS[0].z) * sin(View3D.BOAT_ROLL)
+	var person_top := 0.0
+	for style in 18:
+		for dress in [0, 1]:
+			person_top = maxf(person_top, view.model_lod.mesh("person", Color.WHITE, 0, style, dress).mesh.get_aabb().end.y)
+	var occupied := lift + roll_rise + BoatModels.PASSENGER_SEATS[0].y + person_top + Cargo.HOP_HEIGHT
+	for kind in ["rabbit", "cat", "dog", "turtle", "deer"]:
+		var animal_top: float = view.model_lod.mesh(kind, Color.WHITE, 0).mesh.get_aabb().end.y
+		occupied = maxf(occupied, lift + roll_rise + BoatModels.BENCH_TOP + animal_top * Boat.SEAT_FIGURE_SCALE + Cargo.HOP_HEIGHT)
+	var raised := lift + maxf(BoatModels.new().rig(0, 0).get_aabb().end.y, BoatModels.new().service_flag(0).get_aabb().end.y)
+	var rail_under := BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.LAKE] - BridgeProfile.RAIL_BEAM
+	var road_under := BridgeProfile.ROAD_LAKE_MINIMUM - BridgeProfile.DECK_BEAM.road
+	t._check(rail_under > occupied + 0.015 and road_under > occupied + 0.015,
+		"The lowest lake beams stay above the occupied boat (%.3f)" % occupied)
+	t._check(rail_under > raised + 0.015 and road_under > raised + 0.015,
+		"The lowest lake beams stay above the raised mast and pennant (%.3f)" % raised)
 	view.queue_free()
+
+
+## The highest point of a model in its own space, over every mesh part.
+static func _model_top(node: Node, xf: Transform3D) -> float:
+	var top := -INF
+	if node is MeshInstance3D and node.mesh != null:
+		var box: AABB = node.mesh.get_aabb()
+		var corners := [box.position, box.end,
+			box.position + Vector3(box.size.x, 0, 0), box.position + Vector3(0, box.size.y, 0),
+			box.position + Vector3(0, 0, box.size.z), box.position + Vector3(box.size.x, box.size.y, 0),
+			box.position + Vector3(box.size.x, 0, box.size.z), box.position + Vector3(0, box.size.y, box.size.z)]
+		for corner in corners:
+			top = maxf(top, (xf * corner).y)
+	for child in node.get_children():
+		top = maxf(top, _model_top(child, xf * child.transform))
+	return top
 
 
 ## Distance from the middle to a wheel centre in a baked mesh, from the wheel paint.
@@ -500,7 +566,7 @@ static func _crossing_room(t) -> void:
 	var road_room := BridgeProfile.road_available(1000.0, false, 500.0, 60.0, [{"offset": 700.0, "half": 34.0}])
 	t._check(absf(road_room - 86.0) < 0.1, "A road bridge before a level crossing keeps its own safety margin (%.1f)" % road_room)
 	t._check(is_equal_approx(BridgeProfile.road_profile(true, road_room).height, BridgeProfile.ROAD_LAKE_MINIMUM),
-		"The lake road bridge stops at the safe 1.10 before a crossing")
+		"The lake road bridge stops at its safe minimum before a crossing")
 	var both := BridgeProfile.rail_available(1000.0, false, 500.0, 60.0,
 		[{"track_id": 1, "offset": 700.0}, {"track_id": 1, "offset": 300.0}], 1)
 	t._check(absf(both - 120.0) < 0.1, "Both sides are measured; the tighter one sets the ramp")
@@ -666,8 +732,8 @@ static func _reconfigure_road_heights(t) -> void:
 
 
 static func _road_and_ground_rail(t) -> void:
-	# A ground rail under one part of the deck and a 1.20 lake road bridge under
-	# another part. The category alone used to pick the rail and lose 1.20.
+	# A ground rail under one part of the deck and a low lake road bridge under
+	# another part. The category alone used to pick the rail and lose the road.
 	var geometry := State.Geometry.new()
 	var main := _track(2100, 1000.0, Vector2(500, 0), Vector2(0, 0), Vector2(0, 1000))
 	geometry.tracks.append(main)
@@ -691,7 +757,7 @@ static func _road_and_ground_rail(t) -> void:
 
 
 static func _elevated_surfaces(t) -> void:
-	# A rail bridge over a lake road bridge must clear the 1.20 deck plus the
+	# A rail bridge over a lake road bridge must clear the road deck plus the
 	# 1.40 bus envelope, not the bare meadow height.
 	var made := _geometry(1000.0)
 	var geometry: State.Geometry = made.geometry
@@ -741,7 +807,7 @@ static func _elevated_surfaces(t) -> void:
 	var bottom := minf(low_span.height, high_span.height)
 	t._check(top <= BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL] + BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL] + 0.01,
 		"The crossing rail decks stay under their clear base cap (%.2f)" % top)
-	t._check(top - bottom >= 1.9,
+	t._check(top - bottom >= BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.RAIL] - 0.01,
 		"One crossing rail deck clears the other by a train (%.2f above %.2f)" % [top, bottom])
 
 
