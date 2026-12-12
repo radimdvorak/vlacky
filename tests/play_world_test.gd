@@ -12,7 +12,7 @@ func _run() -> void:
 		_roads_and_junctions, _road_crossings, _road_protection, _gardens, _playgrounds, _house_doors, _walkways, _walkway_anchors, _walkway_geometry,
 		_walkway_graph_regressions, _walkway_limits, _walkway_cell_walks, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings,
 		_walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips,
-		_transit_journeys, _walking_figures, _play_waits_for_footpath_home, _walking_arrival_safety, _undo_home_link, _walk_saved, _produce_takers,
+		_transit_journeys, _walking_figures, _play_waits_for_footpath_home, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _produce_takers,
 		_platform_to_garden, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions,
 		_crossing_cache_regressions, _building_under_vehicles, _environment_and_appearance, _structures_and_houses, _rotating_houses, _rock_clusters,
 		_tunnel_resize_input
@@ -1891,6 +1891,106 @@ func _undo_home_link() -> void:
 	await process_frame
 	_check(_world._features.is_empty(), "Undo takes the new house away")
 	_check(person.home == null, "After Undo the figure does not keep the house it took for home")
+
+
+## Reference oracle for _open_places(): the original play_spots()-based
+## filtering, kept only here in the test. The production query must return
+## the same kinds in the same (_features) order, with and without a pass
+## context, including full yards, own-slot relief, undo/redo and reset.
+func _expected_open_places(item, places: Array[String], piers: Array) -> Array[String]:
+	var open: Array[String] = []
+	for spot in _world.play_spots(item, piers):
+		if not spot.free or spot.slot == "door": continue
+		var feature = instance_from_id(spot.feature)
+		if feature == null: continue
+		var kind: String = "boat" if feature.kind == "pier" else feature.kind
+		if kind not in places or kind in open: continue
+		open.append(kind)
+	return open
+
+
+func _wish_open_places_parity() -> void:
+	await _fresh()
+	# Garden placed before the playground: open kinds follow _features order,
+	# not the fixed ["playground", "garden"] order of the places list. The
+	# playground is placed last so one Undo below removes exactly it.
+	_tool(Action.GARDEN)
+	_stroke([Vector2(560, 270)])
+	_tool(Action.COTTAGE)
+	_stroke([Vector2(300, 400)])
+	_tool(Action.PLAYGROUND)
+	_stroke([Vector2(900, 400)])
+	var gardens: Array = _world._features.filter(func(feature): return feature.kind == "garden")
+	var park = _world._features.filter(func(feature): return feature.kind == "playground")[0]
+	var house = _world._features.filter(func(feature): return feature.is_house())[0]
+	_check(gardens.size() == 1, "Parity fixture places one garden")
+	var garden = gardens[0]
+	var person := Main.Cargo.new()
+	person.character_kind = "person"
+	_world._cargo_layer.add_child(person)
+	_world._cargo.append(person)
+	person.place(_world._cargo_layer, _world._cargo_layer.to_local(house.door_global() + Vector2(0, 40)), false)
+	var places: Array[String] = ["playground", "garden"]
+	var expected := _expected_open_places(person, places, [])
+	_check(expected == ["garden", "playground"], "Oracle order follows _features (garden first)")
+	_check(_world._open_places(person, places, []) == expected, "Legacy open places without a pass context match the oracle")
+	_check(_world._open_places(person, places, [], _world._wish_pass_context()) == expected, "Open places with a pass context match the oracle")
+	person.wish_turn = 0
+	_world._refresh_wishes()
+	_check(person.wish == "garden", "A figure at the door wishes by feature order at turn 0")
+	_check(person.home == house, "A figure at the door takes the free house as its home")
+	# Fill every garden slot: the garden drops out, the playground remains.
+	var occupants: Array = []
+	for spot in _world.play_spots(person).filter(func(entry): return entry.feature == garden.get_instance_id() and entry.slot != "door"):
+		var occ := Main.Cargo.new()
+		occ.character_kind = "person"
+		_world._cargo_layer.add_child(occ)
+		_world._cargo.append(occ)
+		garden.attach(occ, spot.slot)
+		occupants.append(occ)
+	_check(_world._open_places(person, places, []) == ["playground"], "A full garden drops out (legacy query)")
+	_check(_world._open_places(person, places, [], _world._wish_pass_context()) == ["playground"], "A full garden drops out (pass context)")
+	# The figure never blocks its own slot, but blocks it for everyone else.
+	var own_slot: String = occupants[0].play_slot
+	occupants[0].place(_world._cargo_layer, Vector2(200, 600), false)
+	garden.attach(person, own_slot)
+	_check(_world._open_places(person, places, [], _world._wish_pass_context()) == expected, "Own yard slot stays free for its holder (pass context)")
+	_check(_world._open_places(person, places, []) == expected, "Own yard slot stays free for its holder (legacy query)")
+	var bystander := Main.Cargo.new()
+	bystander.character_kind = "person"
+	_world._cargo_layer.add_child(bystander)
+	_world._cargo.append(bystander)
+	bystander.place(_world._cargo_layer, _world._cargo_layer.to_local(house.door_global() + Vector2(0, 40)), false)
+	_check(_world._open_places(bystander, places, [], _world._wish_pass_context()) == ["playground"], "A slot held by another figure is not free (pass context)")
+	_check(_world._open_places(bystander, places, []) == _expected_open_places(bystander, places, []), "Legacy query matches the oracle for a bystander")
+	# Undoing the playground placement closes it; redo brings it back. The
+	# probe figures above were created after that placement and are not part
+	# of either history snapshot, so each check uses a fresh probe figure.
+	_world._undo_last_track()
+	_world._refresh_wishes()
+	_check(_world._features.filter(func(feature): return feature.kind == "playground").is_empty(), "Undo removes the playground")
+	var probe := Main.Cargo.new()
+	probe.character_kind = "person"
+	_world._cargo_layer.add_child(probe)
+	_world._cargo.append(probe)
+	probe.place(_world._cargo_layer, Vector2(200, 600), false)
+	_check(_world._open_places(probe, places, []) == _expected_open_places(probe, places, []), "After undo the open kinds match the oracle (no playground)")
+	_world._redo_last_action()
+	_world._refresh_wishes()
+	_check(not _world._features.filter(func(feature): return feature.kind == "playground").is_empty(), "Redo brings the playground back")
+	var probe2 := Main.Cargo.new()
+	probe2.character_kind = "person"
+	_world._cargo_layer.add_child(probe2)
+	_world._cargo.append(probe2)
+	probe2.place(_world._cargo_layer, Vector2(200, 600), false)
+	_check(_world._open_places(probe2, places, []) == _expected_open_places(probe2, places, []), "After redo the open kinds match the oracle (playground back)")
+	_check("playground" in _world._open_places(probe2, places, []), "The restored playground is open again")
+	# A fresh world has no features or cargo, and a wish pass stays harmless.
+	_world._reset_world()
+	_check(_world._features.is_empty() and _world._cargo.is_empty(), "Reset clears features and cargo")
+	_world._refresh_wishes()
+	var person_valid := is_instance_valid(person)
+	_check(not person_valid or _world._open_places(person, places, []) == [], "A wish pass after reset finds no open places")
 
 
 func _walk_saved() -> void:
