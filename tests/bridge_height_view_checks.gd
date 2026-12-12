@@ -603,6 +603,30 @@ static func _level_crossing_at_deck_edge(t) -> void:
 	t._check(found_crossing, "The rendered road strip has a zero-height vertex at 565")
 
 
+## The precomputed road table must reproduce the per-call computation
+## exactly: toggling `_road_calc_ready` switches between the two paths over
+## the same offsets, including past both road ends (closed-road wrap).
+static func _calc_parity(t, view: Infrastructure) -> void:
+	var length: float = view._road_lengths[0]
+	t._check(view._road_calc_ready, "The road calculation table is ready after configure")
+	var legacy: Array = []
+	var at := -25.0
+	view._road_calc_ready = false
+	while at <= length + 25.0:
+		legacy.append(view.road_height(0, at))
+		at += 0.37
+	view._road_calc_ready = true
+	var max_diff := 0.0
+	at = -25.0
+	var compared := 0
+	while at <= length + 25.0:
+		max_diff = maxf(max_diff, absf(view.road_height(0, at) - float(legacy[compared])))
+		compared += 1
+		at += 0.37
+	t._check(compared > 1000 and compared == legacy.size() and max_diff == 0.0,
+		"Fast and legacy road heights match exactly (%d comparisons, max diff %s)" % [compared, str(max_diff)])
+
+
 ## Changing only the crossing set must miss the configure cache and rebuild
 ## the derived road heights in both directions: stale derived data would
 ## keep easing the road to the crossing level after the crossing is gone
@@ -623,6 +647,22 @@ static func _reconfigure_road_heights(t) -> void:
 	view.configure(null, road, [crossing])
 	t._check(view.configure_cache_misses == misses + 1 and view.road_height(0, 660.0) < 0.05,
 		"Restoring the crossing misses the cache and grounds the road again (%.2f)" % view.road_height(0, 660.0))
+	# Parity over the covered crossing fixture (deck edge at 560, crossing
+	# footprint near 690), then over a stream span and a closed loop road.
+	_calc_parity(t, view)
+	var stream := _road_geometry(1000.0, Vector2(440, 560))
+	stream.streams.append(PackedVector2Array([Vector2(500, -70), Vector2(500, 70)]))
+	var stream_view := Infrastructure.new()
+	stream_view.configure(null, stream, [_level_crossing(0, 640.0, PI * 0.5, Vector2(640, 0))])
+	_calc_parity(t, stream_view)
+	var loop := State.Geometry.new()
+	loop.roads.append(PackedVector2Array([Vector2(0, 0), Vector2(800, 0), Vector2(800, 400), Vector2(0, 400), Vector2(0, 0)]))
+	loop.road_bridges.append({"road": 0, "interval": Vector2(300, 500)})
+	loop.lakes.append(PackedVector2Array([Vector2(350, -30), Vector2(450, -30), Vector2(450, 30), Vector2(350, 30)]))
+	var loop_view := Infrastructure.new()
+	loop_view.configure(null, loop, [_level_crossing(0, 700.0, PI * 0.5, Vector2(700, 0))])
+	t._check(loop_view._road_closed(0), "The loop road is closed")
+	_calc_parity(t, loop_view)
 
 
 static func _road_and_ground_rail(t) -> void:

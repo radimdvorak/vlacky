@@ -5701,7 +5701,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	world._cargo.append(unseen)
 	var unseen_at: Vector2 = person.position + Vector2(2200, 900)
 	unseen.place(world._cargo_layer, unseen_at, false)
-	unseen.walk_to(unseen_at + Vector2(180, 0), 180.0 / 70.0)
+	unseen.walk_to(unseen_at + Vector2(400, 0), 400.0 / 70.0)
 	var saved_camera: Transform3D = view.camera.global_transform
 	var unseen_deadline := Time.get_ticks_msec() + 4000
 	while Time.get_ticks_msec() < unseen_deadline and unseen.position.distance_to(unseen_at) < 60.0:
@@ -5725,6 +5725,17 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	check.call(unseen_moved and unseen_far_lod == 2 and unseen_model != null
 		and int(unseen_model.get_meta("lod_level", -1)) <= 1 and unseen_ok and unseen_model.visible,
 		"A figure changed unseen far away shows at its new pose near after a camera jump (far LOD %d)" % unseen_far_lod)
+	# First animation pose after the return: still walking, the figure takes
+	# a slot within a few syncs and renders at its tracked strength.
+	var unseen_holder := false
+	var unseen_deadline2 := Time.get_ticks_msec() + 1500
+	while Time.get_ticks_msec() < unseen_deadline2 and not unseen_holder:
+		await tree.process_frame
+		view.sync()
+		unseen_holder = helper.is_holder(unseen.get_instance_id())
+	var unseen_rendered: float = helper.rendered_strength(unseen.get_instance_id(), unseen_model) if unseen_model != null else 0.0
+	check.call(unseen_holder and unseen_rendered > 0.0 and is_equal_approx(unseen_rendered, helper.strength_of(unseen.get_instance_id())),
+		"The returned figure holds a walk slot at its tracked strength (rendered %.3f)" % unseen_rendered)
 	world._cargo.erase(unseen)
 	unseen.queue_free()
 	view.camera.global_transform = saved_camera
