@@ -28,6 +28,7 @@ static func run_quick(t) -> void:
 	_crossing_room(t)
 	_level_crossing_deck(t)
 	_level_crossing_at_deck_edge(t)
+	_reconfigure_road_heights(t)
 	_elevated_surfaces(t)
 	_road_and_ground_rail(t)
 	_closed_road_seam(t)
@@ -600,6 +601,28 @@ static func _level_crossing_at_deck_edge(t) -> void:
 			found_crossing = true
 			break
 	t._check(found_crossing, "The rendered road strip has a zero-height vertex at 565")
+
+
+## Changing only the crossing set must miss the configure cache and rebuild
+## the derived road heights in both directions: stale derived data would
+## keep easing the road to the crossing level after the crossing is gone
+## (or keep the ramp height after it appears).
+static func _reconfigure_road_heights(t) -> void:
+	var road := _road_geometry(1000.0, Vector2(440, 560))
+	road.lakes.append(PackedVector2Array([Vector2(450, -30), Vector2(550, -30), Vector2(550, 30), Vector2(450, 30)]))
+	var view := Infrastructure.new()
+	var crossing := _level_crossing(0, 690.0, PI * 0.5, Vector2(690, 0))
+	view.configure(null, road, [crossing])
+	var misses: int = view.configure_cache_misses
+	t._check(view.road_height(0, 500.0) > 0.5 and view.road_height(0, 660.0) < 0.05,
+		"The crossing fixture reaches ground at its footprint (centre %.2f, at crossing %.2f)" % [view.road_height(0, 500.0), view.road_height(0, 660.0)])
+	view.configure(null, road, [])
+	t._check(view.configure_cache_misses == misses + 1 and view.road_height(0, 660.0) > 0.3,
+		"Removing the crossing misses the cache and frees the ramp (%.2f)" % view.road_height(0, 660.0))
+	misses = view.configure_cache_misses
+	view.configure(null, road, [crossing])
+	t._check(view.configure_cache_misses == misses + 1 and view.road_height(0, 660.0) < 0.05,
+		"Restoring the crossing misses the cache and grounds the road again (%.2f)" % view.road_height(0, 660.0))
 
 
 static func _road_and_ground_rail(t) -> void:

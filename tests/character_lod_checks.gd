@@ -5691,6 +5691,46 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	for i in 4:
 		await tree.process_frame
 		view.sync()
+	# A figure that changes position unseen, far outside the camera view,
+	# must show at its new pose in a near LOD after one camera jump to it.
+	var unseen := Main.Cargo.new()
+	unseen.character_kind = "person"
+	unseen.person_color = shirt_color(3)
+	unseen.look = 2
+	world._cargo_layer.add_child(unseen)
+	world._cargo.append(unseen)
+	var unseen_at: Vector2 = person.position + Vector2(2200, 900)
+	unseen.place(world._cargo_layer, unseen_at, false)
+	unseen.walk_to(unseen_at + Vector2(180, 0), 180.0 / 70.0)
+	var saved_camera: Transform3D = view.camera.global_transform
+	var unseen_deadline := Time.get_ticks_msec() + 4000
+	while Time.get_ticks_msec() < unseen_deadline and unseen.position.distance_to(unseen_at) < 60.0:
+		await tree.process_frame
+		view.sync()
+	var unseen_model: Node3D = view.payloads.get(unseen.get_instance_id())
+	view.model_lod.update(720.0, true)
+	var unseen_far_lod: int = int(unseen_model.get_meta("lod_level", -1)) if unseen_model != null else -1
+	var unseen_moved: bool = unseen_model != null and unseen.position.distance_to(unseen_at) > 60.0
+	if unseen_model != null:
+		view.camera.global_position = unseen_model.global_position + Vector3(0.0, 0.6, 2.2)
+		view.camera.look_at(unseen_model.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
+		view.model_lod.update(720.0, true)
+		view.sync()
+	var unseen_pose = view.get("_live_payload_poses").get(unseen.get_instance_id())
+	var unseen_ok := false
+	if unseen_model != null and unseen_pose != null:
+		var frame: Transform3D = view.figure_frame(unseen_pose)
+		var flat := Vector2(unseen_model.global_position.x - frame.origin.x, unseen_model.global_position.z - frame.origin.z)
+		unseen_ok = flat.length() < 0.03 and absf(unseen_model.global_position.y - frame.origin.y) < 0.12
+	check.call(unseen_moved and unseen_far_lod == 2 and unseen_model != null
+		and int(unseen_model.get_meta("lod_level", -1)) <= 1 and unseen_ok and unseen_model.visible,
+		"A figure changed unseen far away shows at its new pose near after a camera jump (far LOD %d)" % unseen_far_lod)
+	world._cargo.erase(unseen)
+	unseen.queue_free()
+	view.camera.global_transform = saved_camera
+	for i in 3:
+		await tree.process_frame
+		view.sync()
 	# Fixed-LOD still path (model_lod off) still animates walkers.
 	view.model_lod_enabled = false
 	view.sync()
