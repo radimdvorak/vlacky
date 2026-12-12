@@ -122,7 +122,7 @@ try {
     $results | ForEach-Object { $_ | Add-Member -NotePropertyName uniform_alloc_errors -NotePropertyValue $allocErrors -Force }
     $results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
     Write-Output "Výsledky a logy: $directory (segmentů $($results.Count), chyb alokace instance uniformů: $allocErrors)"
-    $results | Format-Table label, mode, walk_on, ms_p50, ms_p95, ms_p99, ms_p95_steady, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, physical_shader_instances, ledger_entries, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, travelled_vehicles_m, walkers_rendered, walkers_animated_max -AutoSize | Out-String | Write-Output
+    $results | Format-Table label, mode, walk_on, ms_p50, ms_p95, ms_p99, ms_p95_steady, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, physical_shader_instances, ledger_entries, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, travelled_vehicles_m, walkers_rendered, walkers_rendered_min, walkers_rendered_max, walkers_animated_min, walkers_animated_max -AutoSize | Out-String | Write-Output
     # A run with instance-uniform allocation errors, or with no figure
     # animated in an enabled segment, proves nothing — fail loudly instead
     # of reporting the numbers as a successful measurement.
@@ -139,6 +139,16 @@ try {
     $walkFallback = $startInfo -ne $null -and $startInfo.walk_powervr_blocked -eq $true
     if ($walkFallback) { Write-Output "Chůze na tomto zařízení zablokována fallbackem (PowerVR, VLACKY-5): zapnuté segmenty běží staticky." }
     if ($deadSegments.Count -gt 0 -and -not $walkFallback) { throw "Zapnuté segmenty bez jediné animované postavičky: $($deadSegments.label -join ', '). Logy: $directory" }
+    # Joint scene gates (VI integration): the crowd must stay in frame for
+    # the whole segment (the close-up segment frames one animal by design
+    # and is excluded), and every shared-limit step must settle inside
+    # physical <= holders <= limit. Results are already saved above.
+    if ($WalkMode -eq 'joint' -or $WalkMode -eq 'jointr') {
+        $frameBad = @($results | Where-Object { $_.label -ne 'joint-closeup-animal' -and ($_.label -like 'joint*') -and $null -ne $_.PSObject.Properties['walkers_rendered_min'] -and $_.walkers_rendered_min -lt 30 })
+        if ($frameBad.Count -gt 0) { throw "Joint segmenty s davem mimo záběr (walkers_rendered_min < 30 z 36): $($frameBad.label -join ', '). Logy: $directory" }
+        $limitBad = @($results | Where-Object { $null -ne $_.PSObject.Properties['limit_invariant_ok'] -and $_.limit_invariant_ok -eq $false })
+        if ($limitBad.Count -gt 0) { throw "Porušení invariantu physical <= holders <= limit v segmentu limitů: $($limitBad.label -join ', '). Logy: $directory" }
+    }
     # Close-up last: the probe saved the verified-stride frame directly
     # into user:// (files/walk-closeup.png); pull it out via run-as. The
     # measurement above is already saved, so a missing or empty file

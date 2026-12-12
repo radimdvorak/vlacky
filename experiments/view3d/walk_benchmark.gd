@@ -328,6 +328,43 @@ func _animal_home(i: int) -> Vector2:
 	return Vector2(712 + (i % 6) * 52, 565 + (i / 6) * 52)
 
 
+## Joint-scene homes (VI integration): a compact crowd around the joint
+## camera centre (868, 623) so every figure stays inside the overhead
+## frustum for the whole segment — on the first joint runs the crowd
+## simply walked east out of frame (walkers_rendered_min fell to 0).
+func _joint_person_home(i: int) -> Vector2:
+	return Vector2(868.0 + (float(i % 8) - 3.5) * 30.0, 623.0 + float(i / 8 - 1) * 46.0)
+
+
+func _joint_animal_home(i: int) -> Vector2:
+	return Vector2(868.0 + (float(i % 6) - 2.5) * 34.0, 660.0 + float(i / 6) * 36.0)
+
+
+## Pacing for the joint crowd: each walker strolls back and forth along
+## its own east-west lane inside the framed area and turns around at the
+## lane ends (the Cargo arrival callback starts the return leg — real
+## walking there and back, no teleports). Lane ends are clamped to the
+## framed span around the camera centre, so nobody leaves the frustum
+## or drops to LOD 2 mid-segment; travelled distance keeps accumulating
+## across the turns.
+func _pace_start(item: Main.Cargo, home: Vector2) -> void:
+	var lo := maxf(730.0, home.x - 60.0)
+	var hi := minf(1006.0, home.x + 60.0)
+	_pace_leg(item, lo, hi, item.get_instance_id() % 2 == 0)
+
+
+func _pace_leg(item: Main.Cargo, lo: float, hi: float, to_hi: bool) -> void:
+	if not is_instance_valid(item):
+		return
+	var dst := Vector2(hi if to_hi else lo, item.position.y)
+	var dur := item.position.distance_to(dst) / WALK_SPEED
+	item.walk_to(dst, dur, Callable(self, "_pace_turn").bind(item, lo, hi, not to_hi))
+
+
+func _pace_turn(item: Main.Cargo, lo: float, hi: float, to_hi: bool) -> void:
+	_pace_leg(item, lo, hi, to_hi)
+
+
 func _spawn_animal(i: int) -> Main.Cargo:
 	var kinds := ["dog", "cat", "rabbit", "turtle", "deer"]
 	var item := Main.Cargo.new()
@@ -360,16 +397,27 @@ func _reset_scene() -> void:
 	_view.camera.global_position = _center + Vector3(0.0, 7.5, 5.0)
 	_view.camera.look_at(_center, Vector3.UP)
 	_view.camera.fov = 50.0
+	var joint_scene := _walk_mode == "joint" or _walk_mode == "jointr"
 	for i in _people.size():
 		var item: Main.Cargo = _people[i]
-		var home := _home(i)
-		item.place(_world._cargo_layer, home, false)
-		item.walk_to(home + Vector2(3000, 0), 3000.0 / WALK_SPEED)
+		if joint_scene:
+			var jhome := _joint_person_home(i)
+			item.place(_world._cargo_layer, jhome, false)
+			_pace_start(item, jhome)
+		else:
+			var home := _home(i)
+			item.place(_world._cargo_layer, home, false)
+			item.walk_to(home + Vector2(3000, 0), 3000.0 / WALK_SPEED)
 	for i in _animals.size():
 		var animal: Main.Cargo = _animals[i]
-		var ahome := _animal_home(i)
-		animal.place(_world._cargo_layer, ahome, false)
-		animal.walk_to(ahome + Vector2(3000, 0), 3000.0 / WALK_SPEED)
+		if joint_scene:
+			var jahome := _joint_animal_home(i)
+			animal.place(_world._cargo_layer, jahome, false)
+			_pace_start(animal, jahome)
+		else:
+			var ahome := _animal_home(i)
+			animal.place(_world._cargo_layer, ahome, false)
+			animal.walk_to(ahome + Vector2(3000, 0), 3000.0 / WALK_SPEED)
 	_view.sync()
 	_view.model_lod.update(720.0, true)
 	_dist_begin()
@@ -470,6 +518,25 @@ func _counts_of(items: Array) -> Array:
 	return [rendered, animated]
 
 
+## End-of-step state for one shared-limit cycle step, sampled after the
+## step's decay window: the invariant is physical <= holders <= limit.
+func _limit_step_record(limit: int, slots_max: int) -> Dictionary:
+	var helper = _helper()
+	var holders := int(helper.slot_count()) if helper != null else 0
+	var physical := int(helper.physical_shader_instances()) if helper != null else 0
+	var ok := physical <= holders and holders <= limit
+	var rec := {
+		"limit": limit, "slots_max": slots_max, "slots_final": holders,
+		"physical_shader_instances": physical,
+		"ledger_entries": (helper.get("_physical_shader_ids") as Dictionary).size() if helper != null else 0,
+		"rigid_cache_entries": int(helper.rigid_cache_count()) if helper != null else 0,
+		"rigid_cache_bytes": int(helper.rigid_cache_bytes()) if helper != null else 0,
+		"invariant_ok": ok,
+	}
+	print("WALKPROBE_LIMIT_STEP ", JSON.stringify(rec))
+	return rec
+
+
 func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_times: Array, main_times: Array, draws: Array, prims: Array, snap0: Array, elapsed_s: float, slots_max: int, rendered: int, rendered_min: int, animated: int, animated_max: int, animated_min: int, frames: int, mode := "", steady := {}) -> void:
 	# Minima stay at the sentinel when a segment never sampled; report 0.
 	if rendered_min >= 1073741824:
@@ -540,8 +607,11 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 		"canvas_cull_mask": get_viewport().canvas_cull_mask,
 		"overlay_bit": ViewMode.OVERLAY_BIT,
 		"map_and_toolbar_culled": get_viewport().canvas_cull_mask == ViewMode.OVERLAY_BIT,
-		"walkers_rendered": rendered, "walkers_rendered_min": rendered_min,
+		"walkers_rendered": rendered, "walkers_rendered_min": rendered_min, "walkers_rendered_max": rendered,
 		"walkers_animated": animated, "walkers_animated_max": animated_max, "walkers_animated_min": animated_min,
+		"joint_frame_ok": (rendered_min >= 30) if ((label.begins_with("joint") or mode.begins_with("joint_")) and label != "joint-closeup-animal") else true,
+		"limit_steps": steady.get("limit_steps", []),
+		"limit_invariant_ok": _limit_steps_ok(steady.get("limit_steps", [])),
 		"frames": frames, "seconds": elapsed_s,
 		"requested": String(_view.options.person_walk_request),
 		"animated_limit": _view._walk_animated_limit(),
@@ -557,7 +627,25 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 		"over50_steady_ms": over_count.call(st_times, 50.0), "over100_steady_ms": over_count.call(st_times, 100.0),
 		"steady_frames": st_times.size(),
 	})
+	# Loud failures for the joint scene: a crowd that left the frame, or a
+	# limit step that settled outside physical <= holders <= limit, must
+	# surface in the log (the wrapper also fails the run from the JSON).
+	if (label.begins_with("joint") or mode.begins_with("joint_")) and label != "joint-closeup-animal" and rendered_min < 30:
+		print("WALKPROBE_JOINT_FRAME_FAIL ", JSON.stringify({
+			"label": label, "mode": mode, "walkers_rendered_min": rendered_min,
+			"walkers_rendered_max": rendered, "walkers_animated_min": animated_min,
+			"walkers_animated_max": animated_max}))
+	for step in (steady.get("limit_steps", []) as Array):
+		if not bool((step as Dictionary).get("invariant_ok", true)):
+			print("WALKPROBE_LIMIT_VIOLATION ", JSON.stringify(step))
 	_print_bench(bench_json)
+
+
+func _limit_steps_ok(steps: Array) -> bool:
+	for step in steps:
+		if not bool((step as Dictionary).get("invariant_ok", true)):
+			return false
+	return true
 
 
 ## Android logcat truncates long lines (~1024 chars): print the segment
@@ -585,7 +673,14 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 		# families reach LOD 0/1 in numbers (the wide overhead leaves
 		# most figures at LOD 2, where neither technique runs).
 		var joint_center: Vector3 = _view.point(Vector2(868, 623), 0.2)
-		_view.camera.global_position = joint_center + Vector3(0.0, 3.5, 2.8)
+		# Pull the camera back on narrow viewports so the framed crowd
+		# span (about ±2.8 m around the centre) stays inside the
+		# horizontal frustum; landscape viewports keep the base offset.
+		var joint_aspect := float(_viewport.size.x) / maxf(1.0, float(_viewport.size.y))
+		var joint_off := Vector3(0.0, 3.5, 2.8)
+		var need_dist := 3.6 / (tan(deg_to_rad(27.5)) * joint_aspect)
+		joint_off *= clampf(need_dist / joint_off.length(), 1.0, 2.2)
+		_view.camera.global_position = joint_center + joint_off
 		_view.camera.look_at(joint_center, Vector3.UP)
 		_view.camera.fov = 55.0
 		_view.model_lod.update(720.0, true)
@@ -626,6 +721,8 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 	var seg_start := 0
 	var seg_msec0 := Time.get_ticks_msec()
 	var cycle_limit := -1
+	var limit_steps: Array = []
+	var step_slots_max := 0
 	var diag_done := false
 	var i := 0
 	# Segments measure equal simulated time on every device, not an equal
@@ -651,6 +748,8 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 			var h = _helper()
 			if h != null:
 				slots_max = maxi(slots_max, h.slot_count())
+				if limit_cycle:
+					step_slots_max = maxi(step_slots_max, h.slot_count())
 			var counts := _counts(walk_on)
 			rendered_last = maxi(rendered_last, int(counts[0]))
 			rendered_min = mini(rendered_min, int(counts[0]))
@@ -693,9 +792,15 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 			# decay, slot release and re-acquisition all land in the
 			# measured window (end-of-segment ledger/cache fields in
 			# the report show the long-term release state).
-			var step_idx := mini(4, int(float(Time.get_ticks_msec() - seg_msec0) / maxf(seconds, 0.1) * 5.0))
+			var step_idx := mini(4, int(float(Time.get_ticks_msec() - seg_msec0) / (maxf(seconds, 0.1) * 1000.0) * 5.0))
 			var want_limit: int = [32, 16, 8, 0, 32][step_idx]
 			if want_limit != cycle_limit:
+				if cycle_limit >= 0:
+					# End of the previous step, after its decay window:
+					# record the state the step settled into before the
+					# next limit is applied.
+					limit_steps.append(_limit_step_record(cycle_limit, step_slots_max))
+					step_slots_max = 0
 				cycle_limit = want_limit
 				_view.options.person_walk_max_animated = want_limit
 		var sync0 := Time.get_ticks_usec()
@@ -706,9 +811,11 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 		var lod0 := Time.get_ticks_usec()
 		_view.model_lod.update(720.0)
 		lod_times.append((Time.get_ticks_usec() - lod0) / 1000.0)
+	if limit_cycle and cycle_limit >= 0:
+		limit_steps.append(_limit_step_record(cycle_limit, step_slots_max))
 	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
 	_report(label, walk_on, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, mode, {
-		"times": times_st, "syncs": syncs_st, "mains": mains_st, "draws": draws_st})
+		"times": times_st, "syncs": syncs_st, "mains": mains_st, "draws": draws_st, "limit_steps": limit_steps})
 
 
 ## Repeatedly starts and stops subsets of the crowd (walk on), syncing
