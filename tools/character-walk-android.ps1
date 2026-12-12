@@ -142,6 +142,12 @@ try {
     # Use the PID captured at app start: the probe calls quit() right
     # after WALKPROBE_DONE, so re-detecting the PID here would often
     # find nothing and reject a close-up this run actually saved.
+    # Modes a7l/a7r/a7s/a7x have no close-up segment by design; only the
+    # plain shader/rigid runs and the a7 joint mode save a proof frame.
+    $needCloseup = @('shader', 'rigid', 'a7') -contains $WalkMode
+    if (-not $needCloseup) {
+        Write-Output "Režim $WalkMode nemá close-up segment; close-up se přeskočí (výsledky jsou uložené v results.json)."
+    } else {
     $closeupSaved = @($log | Where-Object { $_ -match 'WALKPROBE_CLOSEUP_SAVED' -and $_ -match ('"pid":\s*' + [regex]::Escape([string]$appProcessId) + '\b') })
     if ($closeupSaved.Count -eq 0) {
         throw "Close-up nebyl v tomto běhu uložen (žádný WALKPROBE_CLOSEUP_SAVED od PID $appProcessId v logu; výsledky měření jsou uložené v results.json). Logy: $directory"
@@ -165,6 +171,7 @@ try {
         Write-Output "Close-up snímek: run-as selhal (balíček není debuggovatelný), použit screencap okna při značce. $closeupPath"
     } else {
         throw "Close-up snímek se nepodařilo stáhnout z user:// přes run-as ani zachytit screencapem (výsledky měření jsou uložené v results.json). Logy: $directory"
+    }
     }
 } finally {
     Invoke-Checked $tools.Adb ($target + @('shell', 'am', 'force-stop', $package)) -ErrorAction SilentlyContinue
