@@ -707,7 +707,7 @@ static func _reconfigure_road_heights(t) -> void:
 	t._check(view.road_height(0, 500.0) > 0.5 and view.road_height(0, 660.0) < 0.05,
 		"The crossing fixture reaches ground at its footprint (centre %.2f, at crossing %.2f)" % [view.road_height(0, 500.0), view.road_height(0, 660.0)])
 	view.configure(null, road, [])
-	t._check(view.configure_cache_misses == misses + 1 and view.road_height(0, 660.0) > 0.3,
+	t._check(view.configure_cache_misses == misses + 1 and view.road_height(0, 660.0) > 0.2,
 		"Removing the crossing misses the cache and frees the ramp (%.2f)" % view.road_height(0, 660.0))
 	misses = view.configure_cache_misses
 	view.configure(null, road, [crossing])

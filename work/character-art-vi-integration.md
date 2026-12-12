@@ -4,7 +4,8 @@ Stav k 2026-12-12: větev `experiment/character-art-vi-integration`, změřená 
 a Moto G73. G73 limit splnil, A7 ne (nesplní ho ani se statickými postavami).
 Závěrečná integrace před 0.36.0 (části A–D níže): animace jsou ve hře výchozí zapnuté
 (`auto`, limit A7 16 / ostatní 32, commit `989c98f`) a `CHANGELOG.md` má položku v `[Nevydáno]`.
-Do `main` se nic neslučovalo, verze, tagy ani CI se neměnily.
+Integrační větev obsahuje Maintenance VII (`b1a6e31`) a `main` po `b5e7fee` (nižší mosty).
+Stav před vydáním shrnuje část E. Do `main` se nic neslučovalo, verze, tagy ani CI se neměnily.
 
 ## Revize a vstupy
 
@@ -101,8 +102,8 @@ Data: [benchmarks/character-art-vi-integration-pc-2026-12-12.json](benchmarks/ch
 - A7 nesplňuje 40 ms ani s 8 postavami bez animace (P95 ~57 ms); příčina chvostu neurčena,
   s počtem postav neroste.
 - Úplně první zapnutí shaderu na A7 (prázdná cache) zastaví obraz na ~8,5 s.
-- Vzhled pevných částí na G73 ověřen skutečnou hrou na displeji (část D níže); sonda na
-  displej 3D nekreslí a readback je bílý, takže k dalšímu ověření nestačí.
+- Na G73 je ve skutečné hře ověřeno, že se všech pět zvířat v pevných částech kreslí a jde;
+  pohyb nohou a dosednutí při zastavení ověřeny nejsou (část D).
 - Pevné části: téměř dvojnásobek draw calls v měřené scéně (G73 to zvládá) a jednorázové
   zaškubnutí, když se najednou dělí mnoho meshů (na G73 přepnutí celé scény kolem 0,8 s).
 - Změna limitu 0 ↔ nenula a změna techniky přestaví modely v jednom snímku. Hra pro to nemá
@@ -278,53 +279,40 @@ stejný, ostrost kolejnic a pole jde porovnat, polohy figur ne.
 
 ### D Vzhled na G73 (pevné části, jen vzhled)
 
-Skutečná hra (benchmark balíček) na Moto G73 `ZY22HCGNVX`, seed svět s 2 lidmi a všemi
-pěti zvířaty (kočka, pes, želva, jelen, králík) chodícími stejnou trasu; žádné měření
-výkonu. Držitelé pevných částí se potvrdili v každém běhu (`WALKLOAD_FIRST_PERSON` /
-`WALKLOAD_FIRST_ANIMAL`, log `%TEMP%\vlacky-character-art-vi-integration\g73\g73-godot.log`).
-Každý snímek i video jen s ověřeným popředím benchmarku před i po; domovská obrazovka
-se nezaznamenala. Média v `%TEMP%\vlacky-character-art-vi-integration\g73\`:
+Skutečná hra v balíčku `cz.vlacky.hra.benchmark` na Moto G73 `ZY22HCGNVX`, normální herní
+kamera, svět se všemi pěti zvířaty (kočka, pes, želva, jelen, králík) jdoucími po cestách
+k domům. Sestavení z `989c98f`, tedy před sloučením nižších mostů (svět mosty nemá).
+Výkon se neměřil. Snímky vznikly jen s ověřeným popředím testovací aplikace, v
+`%TEMP%\vlacky-character-art-vi-integration\check\`.
 
-- `g73-rigid-final.mp4` (25 s): člověk z kabiny zezadu při chůzi (svět utíká kolem,
-  ruce/trup se hýbou pevně), pes z kabiny pohledem dozadu (hlava a hřbet psa,
-  želva za ním), zastavení pauzou.
-- `g73-rigid-animals2.mp4` (27 s): jelen z kabiny vpřed a pohledem dozadu, želva
-  jdoucí mezi jeleními nohami, pohledy po cestě.
-- `g73-rigid-animals-final.mp4` (29,6 s, pozdější běh): pes, králík a kočka z kabiny,
-  u každého pohled vpřed a pohledem dozadu, dál zastavení pauzou. Druh je v každém
-  segmentu potvrzen ikonou zvířete na tlačítku subjektu (barvy pickeru změřeny z
-  `g73-picker2.png`; řádek 1: osoba, osoba, kočka, pes; řádek 2: želva, jelen, králík).
-  Segment psa v dřívějším `g73-rigid-final.mp4` byl podle této evidence nejednoznačný
-  a tento běh ho nahrazuje.
-- Snímky: `g73-cab-person.png` (člověk kráčí, dům vpředu), `g73-cab-dog-back.png`
-  (pes + želva za ním), `g73-cab-cat3-back.png` (ověřitelný rigidní švih paže člověka
-  a druhý člověk na cestě vpředu), `g73-picker2.png` (všech 7 figur v pickeru),
-  `g73-3d-overview2.png` (přehled s chůzí na cestě), `g73-cab-dog-real-back.png`
-  (pes na cestě pohledem dozadu, ikona psa), `g73-cab-rabbit-real.png` (pohled vpřed
-  z výšky očí králíka nad cestou, ikona králíka), `g73-cab-cat-real-back.png`
-  (tvářička kočky pohledem dozadu, ikona kočky), `g73-cab-paused5.png` (zastavení
-  pauzou u kočky).
+- **Ověřeno:** ve 3D přehledu se kreslí všech pět druhů a mezi snímky se posouvají po cestě
+  (`n3d-a.png`, `z1.png`, souhrn `g73-walk-stop.png`). Po dojití vejdou do domů (`e1.png`).
+- **Neověřeno na G73:** figurky jsou v přehledu jen několik pixelů, takže pohyb nohou a
+  tlapek ani dosednutí do klidu posoudit nejde. Dosednutí kryjí testy v
+  `character_lod_checks`, pohyb po druzích ukazuje PC náhled vynucených pevných částí
+  `..\g73\pc-preview-rigid.mp4` (1200×540, není to zařízení).
+- Starší videa z kabiny figurky (`..\g73\g73-rigid-*.mp4`) chůzi nedokládají: oko je uvnitř
+  nebo těsně u hlavy a nohy jsou mimo záběr.
+- **Kamera za figurkou** se vrací do nadhledu, když figurka vejde do domu
+  (`scripts/rail_feature.gd` nastaví `play_slot = "home"`, `world_state.gd` vnitřní figurky
+  do 3D neposílá). Není to chyba animace, chová se stejně se zapnutou i vypnutou.
+- **Pauza rozejitou figurku nezastaví:** chůze po trase běží přes tween v
+  `scripts/cargo.gd`, takže figurka po pozastavení dojde (na G73 potvrzeno). Nové vycházky
+  se při pauze nezahajují. Stejné chování má `main`; s animací nohou je nápadnější.
 
-Rozběh: figurky se rozcházejí hned po načtení (video začíná už za chůze); zastavení
-ukazují pauzové snímky (`g73-cab-paused.png`, `g73-cab-paused2.png`,
-`g73-cab-paused3.png`) a dorazivší figurky u domu v přehledu.
+### E Stav před vydáním 0.36.0
 
-Nálezy a meze části D:
-
-- **Chase kamera na figurce** (tlačítko volantu „pohled za postavičkou“) se na obou
-  zařízeních do ~2 s vrací do nadhledu; držitelé v tom okně stihnou vzniknout
-  (proto `FIRST_*` v logu), ale ustálený záběr z ní není. Pravděpodobné místo je
-  fallback v `ViewMode._update_camera()` pro CAB při `current_vehicle() == null`
-  po `apply_chase()`. V této etapě neopravováno (jen vzhled); je to kandidát na
-  opravu před 0.36.0, protože hráč chase na postavičce jinak nepoužije.
-- Kabina figurky drží stabilně, ale oko je těsně u hlavy: vlastní tělo vyplní většinu
-  záběru a nohy jsou z velké části mimo. Rigidní švih paží je ve videu vidět
-  pohybem světa a končetin nad tělem; nohy v ustáleném snímku dobře neposoudím.
-- Všech pět druhů je doloženo: lidé, želva a jelen v dřívějších bězích, pes, králík
-  a kočka v ikonou ověřeném běhu výše (držitelé v logu `since_enter_ms=6167`,
-  nejdelší snímek prvního držitele 110,3 ms). Záběry nejsou ideální: kabina vpřed
-  u psa a kočky sedí uvnitř geometrie vlastní hlavy, takže použitelné jsou pohledy
-  dozadu; u králíka pohledem dozadu vyplní záběr většinou nohy držící osoby, ale
-  pohled vpřed z jeho výšky očí je čistý. Pohyb chůze je patrný ve videu (svět utíká
-  kolem a končetiny se střídají), v ustáleném snímku se bez sousedního snímku
-  neprokazuje.
+- **Návaznost na `main`:** `b5e7fee` sloučen (`a476a57`). Konflikt jen v `CHANGELOG.md`
+  (ponechány obě položky, nový úvodní řádek). Jedna kontrola z VII-D měla práh naladěný na
+  starou výšku mostu nad jezerem (1,20 → 1,14); upravena z 0,3 na 0,2, s přejezdem je
+  v témže bodě pod 0,05, takže dál hlídá přepočet cache.
+- **Full** na sloučeném stromu s touto úpravou: 13 sad, **11 013 kontrol, 0 selhání**, 125 s
+  (`%TEMP%\vlacky-tests-fe6959972f07437ca5a098c2aab1d02a\results.json`). Další commity mění
+  jen dokumentaci.
+- **Nezávislé review** produkčního diffu `874f81f..0b6e250` (Antigravity Claude Sonnet 5.5
+  Medium, jen čtení): 0 × P1, 0 × P2, 3 × P3 (zastaralé texty o limitu 32, komentář
+  k apksigneru, `-GameBenchmark` s `-Release`), opraveno v `84a12ba`. Sloučení `main` po
+  review nezávisle posouzeno nebylo, kryje ho jen Full.
+- **Výchozí profily:** A7 (`ADRENO610`) 16, G73, PC a neznámá zařízení 32; technika `auto`.
+- **Čeká na rozhodnutí:** vzhled a návrh rozlišení A7 (část C), příprava shaderů (část B),
+  posouzení zvířátek na G73 a A7 okem, pauza rozejité figurky, merge a vydání.
