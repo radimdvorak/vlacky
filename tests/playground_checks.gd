@@ -329,22 +329,50 @@ static func run(t) -> void:
 	t._check(absf(walker.global_rotation) < 0.001 and walker.position.is_equal_approx(walk_park.Art.project(walk_park.slot_pose(walk_park.Art.CAROUSEL_SLOT))), "Turning the yard keeps the carousel rider upright at its seat")
 	walk_park.rotation = 0.0
 	walk_park.refresh()
-	# Reloading with the rider seated starts the carousel again.
-	var walk_saved := Main.WorldStore.capture(world)
-	t._check(Main.WorldStore.validate(walk_saved), "A save with a walking carousel rider validates")
-	await t._fresh()
-	world = t._world
-	Main.WorldStore.restore(world, walk_saved)
-	walk_park = world._features.filter(func(feature): return feature.kind == "playground")[0]
-	walker = world._cargo.filter(func(item): return item.play_slot == walk_park.Art.CAROUSEL_SLOT)[0]
-	walk_park.set_process(false)
-	var reload_angle: float = walk_park.carousel_angle
+	# Sitting down on a fast carousel does not brake it harder than the brake.
+	walk_park.carousel_speed = 1.6
+	walk_park.attach(walker, walk_park.Art.CAROUSEL_SLOT)
+	t._check(walk_park.carousel_drive > 4.9, "Sitting down starts the gentle drive")
 	for i in 10: walk_park.step(0.1)
-	t._check(absf(angle_difference(reload_angle, walk_park.carousel_angle)) > 0.3, "Reloading with a seated rider sets the carousel turning again")
-	# Carrying the rider away leaves it on the ground; the carousel slows down.
-	t._tool(Action.HAND)
-	t._stroke([walker.global_position, Vector2(480, 300)])
-	Support.settle_animations(t)
-	t._check(walker.get_parent() == world._cargo_layer and walker.play_slot.is_empty() and walker.global_position.distance_to(Vector2(480, 300)) < 2.0, "Carrying the rider away puts it on the ground where it was dropped")
-	for i in 200: walk_park.step(0.1)
+	t._check(absf(walk_park.carousel_speed - (1.6 - walk_park.CAROUSEL_BRAKE)) < 0.002, "The drive never brakes: a fast carousel keeps slowing at the brake rate")
+	# Once the drive runs out, the carousel brakes at the usual rate and
+	# stops even though the rider stays seated.
+	for i in 300:
+		if walk_park.carousel_drive <= 0.0: break
+		walk_park.step(0.05)
+	t._check(walk_park.carousel_drive == 0.0, "The gentle drive runs out after a while")
+	var brake_from: float = walk_park.carousel_speed
+	for i in 20: walk_park.step(0.05)
+	t._check(absf(walk_park.carousel_speed - maxf(0.0, brake_from - walk_park.CAROUSEL_BRAKE)) < 0.002, "After the drive the carousel slows at the brake rate")
+	for i in 200:
+		if is_zero_approx(walk_park.carousel_speed): break
+		walk_park.step(0.1)
+	t._check(is_zero_approx(walk_park.carousel_speed) and walker.play_slot == walk_park.Art.CAROUSEL_SLOT, "The carousel stops on its own while the rider stays seated")
+	# Grabbing, dragging or tapping the carousel cancels the rider's drive.
+	walk_park.attach(walker, walk_park.Art.CAROUSEL_SLOT)
+	walk_park.begin_carousel()
+	t._check(walk_park.carousel_drive == 0.0, "Grabbing the carousel takes over from the rider's drive")
+	walk_park.drag_carousel(walk_park.to_global(walk_park.Art.CAROUSEL) + Vector2(20, -14))
+	walk_park.step(0.05)
+	walk_park.finish_carousel(false)
+	t._check(walk_park.carousel_drive == 0.0, "Dragging the carousel with a rider leaves the drive off")
+	walk_park.attach(walker, walk_park.Art.CAROUSEL_SLOT)
+	walk_park.begin_carousel()
+	walk_park.finish_carousel(true)
+	for i in 30: walk_park.step(0.1)
+	t._check(walk_park.carousel_speed > 0.0 and walk_park.carousel_speed < 0.7, "A tap with a rider just brakes, without the drive topping it up")
+	# Taking the rider off the seat ends the drive at once; the carousel
+	# then just brakes. (place() on the ground layer is how lifting and
+	# walking off remove a rider.)
+	walk_park.attach(walker, walk_park.Art.CAROUSEL_SLOT)
+	for i in 5: walk_park.step(0.1)
+	t._check(walk_park.carousel_drive > 0.0, "The drive is running with the rider aboard")
+	var seat_global: Vector2 = walker.global_position
+	walker.place(world._cargo_layer, world._cargo_layer.to_local(seat_global), false)
+	t._check(walker.get_parent() == world._cargo_layer and walker.play_slot.is_empty() and walker.global_position.is_equal_approx(seat_global), "Taking the rider off puts it on the ground at the seat")
+	walk_park.step(0.1)
+	t._check(walk_park.carousel_drive == 0.0, "Leaving the seat ends the drive at once")
+	for i in 200:
+		if is_zero_approx(walk_park.carousel_speed): break
+		walk_park.step(0.1)
 	t._check(is_zero_approx(walk_park.carousel_speed), "Without a rider the carousel slows to a stop on its own")

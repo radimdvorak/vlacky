@@ -20,7 +20,6 @@ const CAROUSEL_BRAKE := 0.35
 ## A rider seated on the carousel keeps it turning gently for a while, like
 ## the swing drive above, then lets it brake to a stop.
 const CAROUSEL_DRIVE_TIME := 5.0
-const CAROUSEL_DRIVE_FADE := 1.5
 const CAROUSEL_CRUISE := 0.9
 var swing_drive := 0.0
 var swing_assisted := false
@@ -186,12 +185,16 @@ func step(delta: float) -> void:
 		carousel_speed = clampf(angle_difference(_carousel_drag_angle, carousel_angle) / maxf(delta, 0.001), -2.5, 2.5)
 		_carousel_drag_angle = carousel_angle
 	else:
+		# The drive only pushes: below the cruise speed it tops up, at or
+		# above it the brake works exactly as without a rider.
+		var pushed := false
 		if carousel_seated and carousel_drive > 0.0:
 			carousel_drive = maxf(0.0, carousel_drive - delta)
-			var cruise := CAROUSEL_CRUISE * clampf(carousel_drive / CAROUSEL_DRIVE_FADE, 0.0, 1.0)
-			var dir := 1.0 if carousel_speed >= 0.0 else -1.0
-			carousel_speed = move_toward(carousel_speed, dir * cruise, DRIVE_PUSH * delta)
-		else:
+			if absf(carousel_speed) < CAROUSEL_CRUISE:
+				var dir := 1.0 if carousel_speed >= 0.0 else -1.0
+				carousel_speed = move_toward(carousel_speed, dir * CAROUSEL_CRUISE, DRIVE_PUSH * delta)
+				pushed = true
+		if not pushed:
 			carousel_speed = move_toward(carousel_speed, 0.0, delta * CAROUSEL_BRAKE)
 			if absf(carousel_speed) < 0.01: carousel_speed = 0.0
 		if carousel_speed != 0.0:
@@ -216,18 +219,6 @@ func begin_swing() -> void:
 	swing_assisted = false
 	swing_held = true
 	refresh()
-
-
-## After loading, a rider already seated starts the carousel again: the
-## saved world keeps only its angle, not its speed.
-func kick_carousel() -> void:
-	if carousel_held or absf(carousel_speed) > 0.001: return
-	for item in get_children():
-		if "play_slot" in item and item.visible and item.play_slot == Art.CAROUSEL_SLOT:
-			carousel_drive = CAROUSEL_DRIVE_TIME
-			carousel_speed = 0.4
-			refresh()
-			return
 
 
 ## The child takes hold of the carousel and turns it by hand.

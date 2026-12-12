@@ -46,6 +46,7 @@ static func run(t) -> void:
 	house.enter(rider)
 	house.release_resident()
 	park.attach(rider, park.Art.CAROUSEL_SLOT)
+	rider.show()
 	for socket in park.Art.LAMP_SOCKETS.size():
 		world._select_tool(Main.Toolbar.Action.LAMP)
 		world._begin_feature(park.socket_transform(socket).origin)
@@ -91,6 +92,11 @@ static func run(t) -> void:
 		park.carousel_angle = 0.8
 		view.sync()
 		t._check(is_equal_approx(carousel.rotation.y, -park.carousel_angle) and view.geometry_builds == builds, "The carousel turns in 3D without a rebuild")
+		if rider.play_slot == park.Art.CAROUSEL_SLOT:
+			var rider_pose: Vector3 = park.payload_pose(rider)
+			var rider_expected: Vector3 = view.point(park.to_global(Vector2(rider_pose.x, rider_pose.y)), rider_pose.z * view.SCALE + 0.04)
+			var rider_model = view.payloads.get(rider.get_instance_id())
+			t._check(rider_model != null and rider_model.position.distance_to(rider_expected) < 0.01, "The carousel rider sits on the turning seat in 3D")
 		for i in 3: view.sync()
 		# Unchanged live angles must not rewrite the turning meshes. Nudge the
 		# swing and the carousel off their targets and sync idle: a rewrite would
