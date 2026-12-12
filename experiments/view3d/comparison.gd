@@ -1172,7 +1172,7 @@ func _run_inner() -> Dictionary:
 					push_error("Hitch viewport scale did not resize the 3D viewport: have %s want %s" % [experiment.viewport_3d.size, expected])
 					await dispose(experiment)
 					return {}
-		if hitch_gameplay_cases and experiment.viewport_3d != null:
+		if hitch_gameplay_cases and not hitch_no_probes and experiment.viewport_3d != null:
 			# Real engine render times for the recorder rows; a renderer that
 			# cannot measure GPU time reports -1, which is recorded as-is.
 			RenderingServer.viewport_set_measure_render_time(experiment.viewport_3d.get_viewport_rid(), true)
@@ -1421,7 +1421,7 @@ func _run_inner() -> Dictionary:
 					if world._traffic != null: traffic_delta_ms = world._traffic.get_process_delta_time() * 1000.0
 					var viewport_cpu_ms := -1.0
 					var viewport_gpu_ms := -1.0
-					if hitch_gameplay_cases and experiment.viewport_3d != null:
+					if hitch_gameplay_cases and not hitch_no_probes and experiment.viewport_3d != null:
 						viewport_cpu_ms = RenderingServer.viewport_get_measured_render_time_cpu(experiment.viewport_3d.get_viewport_rid())
 						viewport_gpu_ms = RenderingServer.viewport_get_measured_render_time_gpu(experiment.viewport_3d.get_viewport_rid())
 					recorder.record((now - measured_from) / 1000000.0, shown.frame_ms, shown.main_update_ms, shown.render_phase_ms, shown.before_step_ms, experiment.view.model_lod.changes, experiment.view.geometry_builds, experiment.controller.frame_guard.level, experiment.viewport_3d.size.x, experiment._focus, experiment._distance, experiment.controller._yaw, shown.get("draw_wait_ms", 0.0), traffic_delta_ms, i, Time.get_unix_time_from_system() * 1000.0, viewport_cpu_ms, viewport_gpu_ms)
