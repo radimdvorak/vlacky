@@ -35,11 +35,19 @@ var _view
 var _container: SubViewportContainer
 var _viewport: SubViewport
 var _people: Array = []
+## Joint modes (VI integration): the animal half of the crowd and the
+## fixture vehicles whose travelled distance is reported per segment.
+var _animals: Array = []
+var _vehicles: Array = []
 var _chase_counts := {}
 var _center := Vector3.ZERO
 var _pre_draw_usec := 0
 var _dist_prev := PackedVector2Array()
+var _dist_animal_prev := PackedVector2Array()
+var _dist_vehicle_prev := PackedVector2Array()
 var _dist_total := 0.0
+var _dist_animals := 0.0
+var _dist_vehicles := 0.0
 ## Walk variant baked into the probe build via ProjectSettings
 ## `experiment/walk_mode` (tools/android.ps1 -WalkMode): "shader" is the
 ## VI-A probe, "rigid" the VI-A2 static-vs-rigid-parts A/B (no shader
@@ -79,13 +87,29 @@ func _home(i: int) -> Vector2:
 	return Vector2(700 + (i % 14) * 24, 545 + (i / 14) * 26)
 
 
+## Joint-mode segment length: the baked Android builds measure long
+## (25 s); a PC run may override with --walk-seconds=<n> user arg.
+func _joint_seconds() -> float:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--walk-seconds="):
+			return maxf(2.0, float(arg.trim_prefix("--walk-seconds=")))
+	return 25.0 if OS.get_name() == "Android" else 8.0
+
+
 func _run() -> void:
 	_walk_mode = String(ProjectSettings.get_setting("experiment/walk_mode", "shader"))
-	if _walk_mode != "rigid" and _walk_mode != "a7" and _walk_mode != "a7r" and _walk_mode != "a7s" and _walk_mode != "a7x" and _walk_mode != "a7l":
+	if _walk_mode != "rigid" and _walk_mode != "a7" and _walk_mode != "a7r" and _walk_mode != "a7s" and _walk_mode != "a7x" and _walk_mode != "a7l" and _walk_mode != "joint" and _walk_mode != "jointr":
 		_walk_mode = "shader"
+	# PC runs override the baked mode from the command line (the APK
+	# path never passes user args, so this cannot affect device runs).
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--walk-mode="):
+			var requested := arg.trim_prefix("--walk-mode=")
+			if requested in ["shader", "rigid", "joint", "jointr"]:
+				_walk_mode = requested
 	_walk_limit = PersonWalk.normalize_animated_limit(
 		int(ProjectSettings.get_setting("experiment/walk_limit", 32)))
-	if _walk_mode == "a7l":
+	if _walk_mode == "a7l" or _walk_mode == "joint" or _walk_mode == "jointr":
 		# Realistic crowd size for the limit measurement (the other
 		# A7 modes spawn the 90-walker stress crowd).
 		_walkers = 24
@@ -152,12 +176,21 @@ func _run() -> void:
 	_center = focus
 	for i in _walkers:
 		_people.append(_spawn(i))
+	if _walk_mode == "joint" or _walk_mode == "jointr":
+		for i in 12:
+			_animals.append(_spawn_animal(i))
+	_vehicles.append_array(_world._trains)
+	_vehicles.append_array(_world._cars)
 	_reset_scene()
 	await _settle(4)
 	print("WALKPROBE_DIAG ", JSON.stringify({
 		"viewport": [_viewport.size.x, _viewport.size.y],
 		"window": [get_window().size.x, get_window().size.y],
 		"payloads": _view.payloads.size(), "counts": _counts(false),
+		"animals": _animals.size(), "vehicles": _vehicles.size(),
+		"canvas_cull_mask": get_viewport().canvas_cull_mask,
+		"overlay_bit": ViewMode.OVERLAY_BIT,
+		"map_and_toolbar_culled": get_viewport().canvas_cull_mask == ViewMode.OVERLAY_BIT,
 	}))
 	# The VLACKY-5 shader isolation that used to run here is concluded
 	# (results in work/character-art-vi.md); this probe never creates a
@@ -216,6 +249,19 @@ func _run() -> void:
 			print("WALKPROBE_SCENE_DONE ", scene)
 		print("WALKPROBE_MEASURED")
 		await _visual_segment(true)
+	elif _walk_mode == "joint" or _walk_mode == "jointr":
+		# VI integration joint scene: 24 persons + 12 animals (all five
+		# species) over the moving fixture traffic. A/B/B/A static vs
+		# the joint technique (shader in "joint" for A7, rigid parts in
+		# "jointr" for G73), then the shared-limit cycle segment
+		# (32/16/8/0/32) and an animal close-up proof frame.
+		var joint_tech := "shader" if _walk_mode == "joint" else "rigid"
+		var joint_s := _joint_seconds()
+		for seg_mode in ["joint_static", "joint_" + joint_tech, "joint_" + joint_tech, "joint_static"]:
+			await _segment("joint-overhead", seg_mode, joint_s, "joint")
+		await _segment("joint-limits", "joint_" + joint_tech, joint_s * 1.2, "joint", true, true)
+		await _animal_closeup_segment(joint_tech)
+		print("WALKPROBE_MEASURED")
 	elif _walk_mode == "rigid":
 		# VI-A2 targeted A/B (original sequence, leg shadows on
 		# throughout, close-up in the same configuration), then the
@@ -267,8 +313,29 @@ func _apply_walk_mode(mode: String) -> void:
 	elif mode == "shader16":
 		base_mode = "shader"
 		limit_req = 16
+	elif mode.begins_with("joint_"):
+		base_mode = mode.trim_prefix("joint_")
 	_view.options.person_walk_request = "off" if base_mode == "static" else base_mode
 	_view.options.person_walk_max_animated = PersonWalk.normalize_animated_limit(limit_req)
+	if mode.begins_with("joint_"):
+		# Joint scene: the animal request follows the person request
+		# (joint_static / joint_shader / joint_rigid).
+		var joint_base := mode.trim_prefix("joint_")
+		_view.options.animal_walk_request = "off" if joint_base == "static" else joint_base
+
+
+func _animal_home(i: int) -> Vector2:
+	return Vector2(712 + (i % 6) * 52, 565 + (i / 6) * 52)
+
+
+func _spawn_animal(i: int) -> Main.Cargo:
+	var kinds := ["dog", "cat", "rabbit", "turtle", "deer"]
+	var item := Main.Cargo.new()
+	item.character_kind = kinds[i % kinds.size()]
+	_world._cargo_layer.add_child(item)
+	_world._cargo.append(item)
+	item.place(_world._cargo_layer, _animal_home(i), false)
+	return item
 
 
 func _spawn(i: int) -> Main.Cargo:
@@ -298,6 +365,11 @@ func _reset_scene() -> void:
 		var home := _home(i)
 		item.place(_world._cargo_layer, home, false)
 		item.walk_to(home + Vector2(3000, 0), 3000.0 / WALK_SPEED)
+	for i in _animals.size():
+		var animal: Main.Cargo = _animals[i]
+		var ahome := _animal_home(i)
+		animal.place(_world._cargo_layer, ahome, false)
+		animal.walk_to(ahome + Vector2(3000, 0), 3000.0 / WALK_SPEED)
 	_view.sync()
 	_view.model_lod.update(720.0, true)
 	_dist_begin()
@@ -325,6 +397,14 @@ func _dist_begin() -> void:
 	for i in _people.size():
 		_dist_prev[i] = (_people[i] as Main.Cargo).global_position
 	_dist_total = 0.0
+	_dist_animal_prev.resize(_animals.size())
+	for i in _animals.size():
+		_dist_animal_prev[i] = (_animals[i] as Main.Cargo).global_position
+	_dist_animals = 0.0
+	_dist_vehicle_prev.resize(_vehicles.size())
+	for i in _vehicles.size():
+		_dist_vehicle_prev[i] = (_vehicles[i] as Node2D).global_position
+	_dist_vehicles = 0.0
 
 
 func _dist_step() -> void:
@@ -332,6 +412,14 @@ func _dist_step() -> void:
 		var now: Vector2 = (_people[i] as Main.Cargo).global_position
 		_dist_total += now.distance_to(_dist_prev[i])
 		_dist_prev[i] = now
+	for i in _animals.size():
+		var anow: Vector2 = (_animals[i] as Main.Cargo).global_position
+		_dist_animals += anow.distance_to(_dist_animal_prev[i])
+		_dist_animal_prev[i] = anow
+	for i in _vehicles.size():
+		var vnow: Vector2 = (_vehicles[i] as Node2D).global_position
+		_dist_vehicles += vnow.distance_to(_dist_vehicle_prev[i])
+		_dist_vehicle_prev[i] = vnow
 
 
 ## [rendered, animated] walkers this frame: payload present, visible and
@@ -342,6 +430,12 @@ func _dist_step() -> void:
 ## scene drew the same ~842k primitives as on PC), which would have made
 ## the A/B counts meaningless there.
 func _counts(walk_on: bool) -> Array:
+	var people_counts := _counts_of(_people)
+	var animal_counts := _counts_of(_animals)
+	return [people_counts[0] + animal_counts[0], people_counts[1] + animal_counts[1], animal_counts[0], animal_counts[1]]
+
+
+func _counts_of(items: Array) -> Array:
 	# Animated carriers are counted by material type only: this probe must
 	# never create the walk shader/material itself (on shadow-workaround
 	# devices it must not exist at all, VI-A closing audit). Templates use
@@ -352,7 +446,7 @@ func _counts(walk_on: bool) -> Array:
 	var cam_inv := cam.global_transform.affine_inverse()
 	var aspect := float(_viewport.size.x) / maxf(1.0, float(_viewport.size.y))
 	var tan_half := tan(deg_to_rad(cam.fov * 0.5))
-	for item in _people:
+	for item in items:
 		var node: Node3D = _view.payloads.get(item.get_instance_id())
 		if node == null or not node.visible:
 			continue
@@ -430,6 +524,22 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 		"destroyed_per_sec": per_sec.call(destroyed_delta),
 		"refreshes_delta": snap1[5] - int(snap0[5]),
 		"travelled_m": _dist_total * METRES_PER_UNIT,
+		"travelled_persons_m": _dist_total * METRES_PER_UNIT,
+		"travelled_animals_m": _dist_animals * METRES_PER_UNIT,
+		"travelled_vehicles_m": _dist_vehicles * METRES_PER_UNIT,
+		"vehicles_tracked": _vehicles.size(),
+		"animals_rendered_now": _counts(false)[2], "animals_animated_now": _counts(false)[3],
+		"physical_shader_instances": int(helper.physical_shader_instances()) if helper != null else 0,
+		"ledger_entries": (helper.get("_physical_shader_ids") as Dictionary).size() if helper != null else 0,
+		"rigid_cache_entries": int(helper.rigid_cache_count()) if helper != null else 0,
+		"rigid_cache_bytes": int(helper.rigid_cache_bytes()) if helper != null else 0,
+		"person_rigid_builds": int(helper.rigid_mesh_builds) if helper != null else 0,
+		"animal_rigid_builds": int(helper.animal_rigid_builds) if helper != null else 0,
+		"person_walk_materials": (_view.get("_person_walk_materials") as Dictionary).size(),
+		"animal_walk_materials": (_view.get("_animal_walk_materials") as Dictionary).size(),
+		"canvas_cull_mask": get_viewport().canvas_cull_mask,
+		"overlay_bit": ViewMode.OVERLAY_BIT,
+		"map_and_toolbar_culled": get_viewport().canvas_cull_mask == ViewMode.OVERLAY_BIT,
 		"walkers_rendered": rendered, "walkers_rendered_min": rendered_min,
 		"walkers_animated": animated, "walkers_animated_max": animated_max, "walkers_animated_min": animated_min,
 		"frames": frames, "seconds": elapsed_s,
@@ -467,9 +577,18 @@ func _print_bench(json_str: String) -> void:
 ## the whole main-thread frame update (previous post-draw to this frame's
 ## pre-draw, as in comparison.gd); `model_lod_update` times only the
 ## `model_lod.update` call inside it.
-func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := "overhead", leg_shadow := true) -> void:
-	var walk_on: bool = mode != "static"
+func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := "overhead", leg_shadow := true, limit_cycle := false) -> void:
+	var walk_on: bool = mode != "static" and mode != "joint_static"
 	_reset_scene()
+	if scene == "joint":
+		# Joint-scene framing: closer than the wide overhead so both
+		# families reach LOD 0/1 in numbers (the wide overhead leaves
+		# most figures at LOD 2, where neither technique runs).
+		var joint_center: Vector3 = _view.point(Vector2(868, 623), 0.2)
+		_view.camera.global_position = joint_center + Vector3(0.0, 3.5, 2.8)
+		_view.camera.look_at(joint_center, Vector3.UP)
+		_view.camera.fov = 55.0
+		_view.model_lod.update(720.0, true)
 	if mode == "rigid":
 		# Leg-shadow A/B (rigid only): switching the helper flag alone
 		# would leave already-attached pivots untouched, so release the
@@ -506,6 +625,7 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 	var last := Time.get_ticks_usec()
 	var seg_start := 0
 	var seg_msec0 := Time.get_ticks_msec()
+	var cycle_limit := -1
 	var diag_done := false
 	var i := 0
 	# Segments measure equal simulated time on every device, not an equal
@@ -567,6 +687,17 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 					+ chase_node.global_basis * Vector3(-1.35, 0.85, 1.75)
 				_view.camera.look_at(chase_node.global_position + Vector3(0.0, 0.22, 0.0), Vector3.UP)
 				_view.camera.fov = 48.0
+		if limit_cycle:
+			# Joint limit segment: cycle the one shared limit through
+			# 32/16/8/0/32 in equal fifths of the segment, so holder
+			# decay, slot release and re-acquisition all land in the
+			# measured window (end-of-segment ledger/cache fields in
+			# the report show the long-term release state).
+			var step_idx := mini(4, int(float(Time.get_ticks_msec() - seg_msec0) / maxf(seconds, 0.1) * 5.0))
+			var want_limit: int = [32, 16, 8, 0, 32][step_idx]
+			if want_limit != cycle_limit:
+				cycle_limit = want_limit
+				_view.options.person_walk_max_animated = want_limit
 		var sync0 := Time.get_ticks_usec()
 		_view.sync()
 		sync_times.append((Time.get_ticks_usec() - sync0) / 1000.0)
@@ -789,6 +920,95 @@ func _closeup_segment_mode(mode_param: String) -> void:
 		i += 1
 	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
 	_report("closeup", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, closeup_mode)
+
+
+## Joint close-up proof frame of a real animal (VI integration): the
+## first animal (a dog) walks alone past a chase camera while every
+## other figure is parked; the frame is saved once the animal holds a
+## slot at (near-)full strength, in the joint technique of the run
+## (shader, or rigid parts on jointr/PowerVR fallback).
+func _animal_closeup_segment(technique: String) -> void:
+	_apply_walk_mode("joint_" + technique)
+	_reset_scene()
+	var driver: Main.Cargo = _animals[0]
+	var driver_id: int = driver.get_instance_id()
+	driver.place(_world._cargo_layer, Vector2(700, 545), false)
+	driver.walk_to(Vector2(1500, 545), 800.0 / WALK_SPEED)
+	for i in _people.size():
+		(_people[i] as Main.Cargo).place(_world._cargo_layer, _home(i) + Vector2(0, -3000), false)
+	for i in range(1, _animals.size()):
+		(_animals[i] as Main.Cargo).place(_world._cargo_layer, _animal_home(i) + Vector2(0, -3000), false)
+	await _settle(3)
+	_dist_begin()
+	var snap0 := _snapshot()
+	var times: Array = []
+	var sync_times: Array = []
+	var lod_times: Array = []
+	var main_times: Array = []
+	var draws: Array = []
+	var prims: Array = []
+	var slots_max := 0
+	var rendered_last := 0
+	var rendered_min := 1073741824
+	var animated_last := 0
+	var animated_max := 0
+	var animated_min := 1073741824
+	var last := Time.get_ticks_usec()
+	var seg_start := 0
+	var captured := false
+	var armed := false
+	var i := 0
+	while i < 900 and not captured:
+		await RenderingServer.frame_post_draw
+		var now := Time.get_ticks_usec()
+		_dist_step()
+		if i >= 10:
+			if seg_start == 0:
+				seg_start = now
+			times.append((now - last) / 1000.0)
+			main_times.append((clampi(_pre_draw_usec, last, now) - last) / 1000.0)
+			draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+			prims.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
+			var helper = _helper()
+			if helper != null:
+				slots_max = maxi(slots_max, helper.slot_count())
+				if helper.is_holder(driver_id) and helper.strength_of(driver_id) > 0.8:
+					armed = true
+			var counts := _counts(true)
+			rendered_last = maxi(rendered_last, int(counts[0]))
+			rendered_min = mini(rendered_min, int(counts[0]))
+			animated_last = int(counts[1])
+			animated_max = maxi(animated_max, animated_last)
+			animated_min = mini(animated_min, animated_last)
+		last = now
+		i += 1
+		var driver_node: Node3D = _view.payloads.get(driver_id)
+		if driver_node != null:
+			_view.camera.global_position = driver_node.global_position \
+				+ driver_node.global_basis * Vector3(-1.35, 0.85, 1.75)
+			_view.camera.look_at(driver_node.global_position + Vector3(0.0, 0.22, 0.0), Vector3.UP)
+			_view.camera.fov = 48.0
+		var sync0 := Time.get_ticks_usec()
+		_view.sync()
+		sync_times.append((Time.get_ticks_usec() - sync0) / 1000.0)
+		var lod0 := Time.get_ticks_usec()
+		_view.model_lod.update(720.0)
+		lod_times.append((Time.get_ticks_usec() - lod0) / 1000.0)
+		if armed and not captured:
+			await RenderingServer.frame_post_draw
+			var image: Image = _viewport.get_texture().get_image()
+			var save_result := image.save_png("user://walk-closeup-animal.png")
+			if save_result == OK:
+				captured = true
+				print("WALKPROBE_CLOSEUP_ANIMAL_SAVED ", JSON.stringify({"pid": OS.get_process_id()}))
+				_save_pc_closeup("walk-closeup-animal.png")
+				await _settle(3)
+			else:
+				print("WALKPROBE_CLOSEUP_ANIMAL_SAVE_FAILED error=", save_result)
+	var elapsed_s := float(Time.get_ticks_usec() - seg_start) / 1000000.0 if seg_start > 0 else 0.0
+	_report("joint-closeup-animal", true, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, "joint_" + technique)
+	_reset_scene()
+	_apply_walk_mode("static")
 
 
 ## Visual proof on the real window (VI-A2 closing, rigid builds only).
@@ -1079,13 +1299,13 @@ func _save_visual_marker(marker: String) -> void:
 		image.save_png(path)
 
 
-func _save_pc_closeup() -> void:
+func _save_pc_closeup(file_name := "vlacky-walk-closeup.png") -> void:
 	if OS.get_name() == "Android":
 		return
 	var tmp := OS.get_environment("TEMP")
 	if tmp.is_empty():
 		return
-	var path := tmp.path_join("vlacky-walk-closeup.png")
+	var path := tmp.path_join(file_name)
 	var image := get_tree().root.get_texture().get_image()
 	if image != null and image.save_png(path) == OK:
 		print("WALKPROBE_CLOSEUP_PC ", path)

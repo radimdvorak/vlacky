@@ -7,7 +7,7 @@ param(
     [switch]$KeepInstalled,
     # Walk variant baked into the probe build: 'shader' (VI-A, never on
     # PowerVR) or 'rigid' (VI-A2 static-vs-rigid A/B, safe there).
-    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l')][string]$WalkMode = 'shader',
+    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr')][string]$WalkMode = 'shader',
     [ValidateSet('0','8','16','32')][string]$WalkLimit = '32',
     [ValidateRange(60, 1200)][int]$TimeoutSeconds = 600
 )
@@ -68,6 +68,7 @@ $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $seen = 0
 $measuredSaved = $false
 $closeupShot = $false
+$animalShot = $false
 try {
     do {
         $log = @(Read-WalkAdb @('logcat', '-d', "--pid=$appProcessId", '-v', 'brief', '-s', 'godot:I'))
@@ -96,6 +97,13 @@ try {
             Read-WalkAdb @('shell', 'rm', $remoteShot) -Optional | Out-Null
             $closeupShot = $true
         }
+        if (-not $animalShot -and ($log -match 'WALKPROBE_CLOSEUP_ANIMAL_SAVED')) {
+            $remoteShot = '/data/local/tmp/vlacky-walk-closeup-animal.png'
+            Read-WalkAdb @('shell', 'screencap', '-p', $remoteShot) -Optional | Out-Null
+            Read-WalkAdb @('pull', $remoteShot, (Join-Path $directory 'closeup-animal-screencap.png')) -Optional | Out-Null
+            Read-WalkAdb @('shell', 'rm', $remoteShot) -Optional | Out-Null
+            $animalShot = $true
+        }
         if ($log -match 'SCRIPT ERROR:') { throw "Měření chůze ohlásilo chybu skriptu. Logy: $directory" }
         if ($log -match 'WALKPROBE_DONE') { break }
         $crashLog = @(Read-WalkAdb @('logcat', '-d', '-b', 'crash', '-v', 'brief') -Optional)
@@ -111,9 +119,10 @@ try {
     $results = @(Join-WalkBench $log | ForEach-Object { $_ | ConvertFrom-Json })
     if ($results.Count -eq 0) { throw "Měření chůze nevrátilo žádné segmenty. Logy: $directory" }
     $allocErrors = @($log | Where-Object { $_ -match 'Too many instances|instance uniform|global_shader_parameters_instance_allocate' }).Count
+    $results | ForEach-Object { $_ | Add-Member -NotePropertyName uniform_alloc_errors -NotePropertyValue $allocErrors -Force }
     $results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
     Write-Output "Výsledky a logy: $directory (segmentů $($results.Count), chyb alokace instance uniformů: $allocErrors)"
-    $results | Format-Table label, mode, walk_on, ms_p50, ms_p95, ms_p99, ms_p95_steady, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, walkers_rendered, walkers_animated_max -AutoSize | Out-String | Write-Output
+    $results | Format-Table label, mode, walk_on, ms_p50, ms_p95, ms_p99, ms_p95_steady, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, physical_shader_instances, ledger_entries, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, travelled_vehicles_m, walkers_rendered, walkers_animated_max -AutoSize | Out-String | Write-Output
     # A run with instance-uniform allocation errors, or with no figure
     # animated in an enabled segment, proves nothing — fail loudly instead
     # of reporting the numbers as a successful measurement.
@@ -145,9 +154,11 @@ try {
     # Modes a7l/a7r/a7s/a7x have no close-up segment by design; only the
     # plain shader/rigid runs and the a7 joint mode save a proof frame.
     $needCloseup = @('shader', 'rigid', 'a7') -contains $WalkMode
-    if (-not $needCloseup) {
+    $needAnimalCloseup = @('joint', 'jointr') -contains $WalkMode
+    if (-not $needCloseup -and -not $needAnimalCloseup) {
         Write-Output "Režim $WalkMode nemá close-up segment; close-up se přeskočí (výsledky jsou uložené v results.json)."
     } else {
+    if ($needCloseup) {
     $closeupSaved = @($log | Where-Object { $_ -match 'WALKPROBE_CLOSEUP_SAVED' -and $_ -match ('"pid":\s*' + [regex]::Escape([string]$appProcessId) + '\b') })
     if ($closeupSaved.Count -eq 0) {
         throw "Close-up nebyl v tomto běhu uložen (žádný WALKPROBE_CLOSEUP_SAVED od PID $appProcessId v logu; výsledky měření jsou uložené v results.json). Logy: $directory"
@@ -171,6 +182,30 @@ try {
         Write-Output "Close-up snímek: run-as selhal (balíček není debuggovatelný), použit screencap okna při značce. $closeupPath"
     } else {
         throw "Close-up snímek se nepodařilo stáhnout z user:// přes run-as ani zachytit screencapem (výsledky měření jsou uložené v results.json). Logy: $directory"
+    }
+    }
+    if ($needAnimalCloseup) {
+        $animalSaved = @($log | Where-Object { $_ -match 'WALKPROBE_CLOSEUP_ANIMAL_SAVED' -and $_ -match ('"pid":\s*' + [regex]::Escape([string]$appProcessId) + '\b') })
+        if ($animalSaved.Count -eq 0) {
+            throw "Zvířecí close-up nebyl v tomto běhu uložen (žádný WALKPROBE_CLOSEUP_ANIMAL_SAVED od PID $appProcessId v logu; výsledky měření jsou uložené v results.json). Logy: $directory"
+        }
+        $animalPath = Join-Path $directory 'closeup-animal.png'
+        $animalUserShot = Join-Path $directory 'closeup-animal-user.png'
+        $pullAnimal = Start-Process -FilePath $tools.Adb -ArgumentList @('-s', $Device, 'exec-out', 'run-as', $package, 'cat', 'files/walk-closeup-animal.png') -RedirectStandardOutput $animalUserShot -NoNewWindow -Wait -PassThru
+        $animalOk = $false
+        if ($pullAnimal.ExitCode -eq 0 -and (Test-Path -LiteralPath $animalUserShot)) {
+            $headAnimal = [IO.File]::ReadAllBytes($animalUserShot)
+            $animalOk = $headAnimal.Length -gt 4 -and $headAnimal[0] -eq 0x89 -and $headAnimal[1] -eq 0x50 -and $headAnimal[2] -eq 0x4E -and $headAnimal[3] -eq 0x47
+        }
+        if ($animalOk) {
+            Copy-Item -LiteralPath $animalUserShot -Destination $animalPath
+            Write-Output "Zvířecí close-up snímek: $animalPath"
+        } elseif (Test-Path -LiteralPath (Join-Path $directory 'closeup-animal-screencap.png')) {
+            Copy-Item -LiteralPath (Join-Path $directory 'closeup-animal-screencap.png') -Destination $animalPath
+            Write-Output "Zvířecí close-up snímek: run-as selhal (balíček není debuggovatelný), použit screencap okna při značce. $animalPath"
+        } else {
+            throw "Zvířecí close-up snímek se nepodařilo stáhnout z user:// přes run-as ani zachytit screencapem (výsledky měření jsou uložené v results.json). Logy: $directory"
+        }
     }
     }
 } finally {

@@ -5,7 +5,7 @@ param(
     [ValidateSet('arm64','x86_64')][string]$Architecture = 'arm64',
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
-    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l')][string]$WalkMode = '',
+    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr')][string]$WalkMode = '',
     [ValidateSet('0','8','16','32')][string]$WalkLimit = '',
     [string]$Godot = $env:GODOT_CONSOLE, [string]$Device, [string]$Jdk, [string]$Sdk,
     [string]$Version, [string]$SentryDsn = $env:SENTRY_DSN,
