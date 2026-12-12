@@ -322,6 +322,21 @@ try {
                 }
             }
         }
+        $candidateFactor = 0.70
+        foreach ($scaleLabel in @('a7res-100', 'a7res-85', 'a7res-70')) {
+            $fixed = $armByLabel[$scaleLabel]
+            if ($null -ne $fixed -and $fixed.ms_p95 -gt 0 -and $fixed.ms_p95 -le 40) {
+                $candidateFactor = [double]$fixed.render_factor
+                break
+            }
+        }
+        $candidateArm = $confirmOn
+        if ($candidateFactor -lt 1.0) { $candidateArm = $armByLabel['a7res-confirm-candidate16'] }
+        if ($null -eq $candidateArm -or [math]::Abs([double]$candidateArm.render_factor - $candidateFactor) -gt 0.001) {
+            $resBad += "chybí animované potvrzení vybraného fyzického měřítka $candidateFactor"
+        } elseif (-not $candidateArm.scale_valid -or $candidateArm.declared_figures -ne 36 -or $candidateArm.walkers_animated_min -ne 16 -or $candidateArm.animals_animated_now -lt 1 -or $candidateArm.animals_animated_now -ge 16) {
+            $resBad += "animované potvrzení musí mít 36 viditelných, limit 16 a animované obě skupiny (animated_min=$($candidateArm.walkers_animated_min), animals_animated_now=$($candidateArm.animals_animated_now))"
+        }
         $guardArm = $armByLabel['a7res-guard-auto']
         if ($null -eq $guardArm) {
             $resBad += "chybí guard-auto rameno (24+12, limit 16)"

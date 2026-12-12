@@ -164,7 +164,7 @@ func _run() -> void:
 	# a7res reuses the live-wishes recording path (counters without
 	# per-frame prints or jsonl rows), so its scene matches a7wish_live.
 	_wish_live = _walk_mode == "a7wish_live" or _walk_mode == "a7res"
-	if _wish_live: _walk_mode = "a7wish"
+	if _walk_mode == "a7wish_live": _walk_mode = "a7wish"
 	_walk_limit = PersonWalk.normalize_animated_limit(
 		int(ProjectSettings.get_setting("experiment/walk_limit", 32)))
 	if _walk_mode == "a7l" or _walk_mode == "joint" or _walk_mode == "jointr" or _walk_mode == "scale" or _walk_mode == "closeup" or _walk_mode == "a7wish" or _walk_mode == "a7res":
@@ -347,14 +347,15 @@ func _run() -> void:
 		# SubViewport size is the only variable (same view, shadows
 		# and MSAA). Arms run 100 -> 85 -> 70 % at 18 s measured after
 		# a 5 s warm-up; a WINDOW hold follows each arm. The run ends
-		# with a short 24+12 (scale-36) confirmation at 100 %: static
-		# vs both groups animated at the shared limit 16, so the
-		# limit-16 comparison sits at a crowd that can fill it (with
-		# 5+3 visible it never would). At 5+3 the resolution arms
-		# themselves state that limit 16 stays unfilled.
+		# with 24+12 visible so both groups can exercise a shared limit 16.
+		# Compare animated 100% against the highest fixed scale that
+		# meets the 40 ms P95 target in the resolution arms, or 70%
+		# if all three miss it.
 		var res_s := _res_seconds()
 		_scale_persons = 5
 		_scale_animals = 3
+		var candidate := 0.7
+		var candidate_found := false
 		for entry in [[1.0, "100"], [0.85, "85"], [0.7, "70"]]:
 			_render_factor = float(entry[0])
 			_resize_probe()
@@ -364,7 +365,10 @@ func _run() -> void:
 				"window": [get_window().size.x, get_window().size.y]}))
 			await _settle(4)
 			_wish_active = true
-			await _segment("a7res-" + String(entry[1]), "joint_static", res_s, "joint", true, false, 5.0)
+			var p95 := await _segment("a7res-" + String(entry[1]), "joint_static", res_s, "joint", true, false, 5.0)
+			if not candidate_found and p95 > 0.0 and p95 <= 40.0:
+				candidate = _render_factor
+				candidate_found = true
 			_wish_active = false
 			await _window_shot(String(entry[1]))
 		_render_factor = 1.0
@@ -375,6 +379,10 @@ func _run() -> void:
 		_wish_active = true
 		await _segment("a7res-confirm-static", "joint_static", confirm_s, "joint", true, false, 3.0)
 		await _segment("a7res-confirm-on16", "joint_shader16", confirm_s, "joint", true, false, 3.0)
+		if candidate < 1.0:
+			_render_factor = candidate
+			_resize_probe()
+			await _segment("a7res-confirm-candidate16", "joint_shader16", confirm_s, "joint", true, false, 3.0)
 		# Optional single guard-auto run in the heavier 24+12 scene
 		# (walking on, limit 16): the production FrameGuard is fed the
 		# measured frame times and its scale is applied as the physical
@@ -747,7 +755,7 @@ func _limit_step_record(limit: int, slots_max: int) -> Dictionary:
 	return rec
 
 
-func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_times: Array, main_times: Array, draws: Array, prims: Array, snap0: Array, elapsed_s: float, slots_max: int, rendered: int, rendered_min: int, animated: int, animated_max: int, animated_min: int, frames: int, mode := "", steady := {}) -> void:
+func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_times: Array, main_times: Array, draws: Array, prims: Array, snap0: Array, elapsed_s: float, slots_max: int, rendered: int, rendered_min: int, animated: int, animated_max: int, animated_min: int, frames: int, mode := "", steady := {}) -> float:
 	# Minima stay at the sentinel when a segment never sampled; report 0.
 	if rendered_min >= 1073741824:
 		rendered_min = 0
@@ -794,9 +802,10 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 	var restores_delta: int = snap1[3] - int(snap0[3])
 	var destroyed_delta: int = snap1[4] - int(snap0[4])
 	var per_sec := func(delta: int) -> float: return float(delta) / elapsed_s if elapsed_s > 0.0 else 0.0
+	var p95 := _percentile(times, 0.95)
 	var bench_json: String = JSON.stringify({
 		"label": label, "walk_on": walk_on, "mode": mode if mode != "" else ("shader" if walk_on else "static"),
-		"ms_p50": _percentile(times, 0.5), "ms_p95": _percentile(times, 0.95), "ms_p99": _percentile(times, 0.99),
+		"ms_p50": _percentile(times, 0.5), "ms_p95": p95, "ms_p99": _percentile(times, 0.99),
 		"view_sync_ms_p50": _percentile(sync_times, 0.5),
 		"model_lod_update_ms_p50": _percentile(lod_times, 0.5),
 		"main_update_ms_p50": _percentile(main_times, 0.5), "main_update_ms_mean": _mean(main_times),
@@ -904,6 +913,7 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 			"rendered_min": rendered_min, "rendered_max": rendered,
 			"animated_min": animated_min, "animated_max": animated_max}))
 	_print_bench(bench_json)
+	return p95
 
 
 func _limit_steps_ok(steps: Array) -> bool:
@@ -996,7 +1006,7 @@ func _scale_shot(total: int) -> void:
 ## the whole main-thread frame update (previous post-draw to this frame's
 ## pre-draw, as in comparison.gd); `model_lod_update` times only the
 ## `model_lod.update` call inside it.
-func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := "overhead", leg_shadow := true, limit_cycle := false, warmup_s := 0.0, guard_auto := false) -> void:
+func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := "overhead", leg_shadow := true, limit_cycle := false, warmup_s := 0.0, guard_auto := false) -> float:
 	var walk_on: bool = mode != "static" and mode != "joint_static"
 	_reset_scene()
 	if scene == "joint":
@@ -1309,7 +1319,7 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 			"guard_final_factor": guard.scale() if guard != null else _render_factor,
 			"guard_factor_matches": guard != null and absf(_render_factor - guard.scale()) < 0.001,
 		}
-	_report(label, walk_on, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, mode, {
+	return _report(label, walk_on, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, mode, {
 		"times": times_st, "syncs": syncs_st, "mains": mains_st, "draws": draws_st, "limit_steps": limit_steps, "wish_stats": wish_stats, "guard_stats": guard_stats})
 
 
