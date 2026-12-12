@@ -438,3 +438,7 @@ Příkazy (skupina): build `-WalkMode a7l -WalkLimit 32` přes `tools/android.ps
 - Cíl P95 ≤ 40 ms: v `a7l` chase jej statika i animace plní (37,6–39,7 ms ustáleně), v overhead (24 chodců) ani `a7x` chase při stropu 90 chodců v simulaci (38–40 ms ustáleně, na hraně) — absolutní úroveň je dána scénou a dopravou světa, ne animací.
 
 Příkazy: `tools\character-walk-android.ps1 -Device R9TR30LB53J -KeepInstalled -WalkMode a7l -WalkLimit 32 -TimeoutSeconds 900` a obdobně `-WalkMode a7x`.
+
+## Otevřený bod pro společnou integraci: nové měření G73 (2026-12-12)
+
+Všechna dřívější měření na Moto G73 (VI-A, VI-A2 vč. stínů a chase) vznikla sondou bez cull masky, takže jsou neplatná v absolutních hodnotách (2D mapa a lišta pod 3D). Po opravě sondy (`1bbad48`) byla přeměřena jen Galaxy Tab A7; G73 nebyl při opravě dostupný. **Při společné integraci větví VI-A2 až VI-A5 je nutné nové korektní měření na G73** (opravená sonda, `-Device <id>`, `-KeepInstalled`), včetně ověření statického fallbacku VLACKY-5 (`POWERVR_VARIANT_VERIFIED = false`). Do té doby nelze z G73 čísel dělat závěry o výkonu ani o PowerVR variantě.
