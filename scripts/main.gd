@@ -3248,6 +3248,9 @@ var _wish_near_pairs: Dictionary = {}
 
 func _refresh_wish_crowding() -> void:
 	var active: Array = []
+	var positions: Array[Vector2] = []
+	var badges: Array[String] = []
+	var index_of := {}
 	for item in _cargo:
 		if not is_instance_valid(item): continue
 		if item.wish.is_empty() or not item.visible or item.inside():
@@ -3256,22 +3259,36 @@ func _refresh_wish_crowding() -> void:
 			item.wish_hidden = false
 			item.wish_neighbor_id = 0
 			continue
+		# Positions and badges are read once per pass: neither changes while
+		# crowding runs (wish_badge() is pure in wish/journey_wish).
+		index_of[item] = active.size()
 		active.append(item)
+		positions.append(item.global_position)
+		badges.append(item.wish_badge())
 	var pairs := {}
 	var neighbors := {}
 	for item in active: neighbors[item] = []
+	# Same i/j order and neighbor append order as before; only the work per
+	# pair drops: positions are cached, and the pair key (full 64-bit ids)
+	# is allocated only for pairs that can be near. Below 86 the pair always
+	# counts; in the 86-108 band the previous pass decides (hysteresis).
+	var enter_sq := 86.0 * 86.0
+	var exit_sq := 108.0 * 108.0
 	for i in active.size():
+		var a: Cargo = active[i]
 		for j in range(i + 1, active.size()):
-			var a: Cargo = active[i]
+			var distance_sq := positions[i].distance_squared_to(positions[j])
+			# Strict predicates as in the original distance < limit*limit, so
+			# a NaN distance (should one ever occur) is excluded, not paired.
+			if not (distance_sq < exit_sq): continue
 			var b: Cargo = active[j]
-			var ids := [a.get_instance_id(), b.get_instance_id()]
-			ids.sort()
-			var key := "%s:%s" % ids
-			var limit := 108.0 if _wish_near_pairs.has(key) else 86.0
-			if a.global_position.distance_squared_to(b.global_position) < limit * limit:
-				pairs[key] = true
-				neighbors[a].append(b)
-				neighbors[b].append(a)
+			var id_a := a.get_instance_id()
+			var id_b := b.get_instance_id()
+			var key := "%s:%s" % [mini(id_a, id_b), maxi(id_a, id_b)]
+			if not (distance_sq < enter_sq) and not _wish_near_pairs.has(key): continue
+			pairs[key] = true
+			neighbors[a].append(b)
+			neighbors[b].append(a)
 	_wish_near_pairs = pairs
 	# Connected components of equal wishes use the first cargo as stable owner.
 	var visited := {}
@@ -3284,7 +3301,7 @@ func _refresh_wish_crowding() -> void:
 		while not pending.is_empty():
 			var current: Cargo = pending.pop_back()
 			for other: Cargo in neighbors[current]:
-				if visited.has(other) or other.wish != item.wish or other.wish_badge() != item.wish_badge(): continue
+				if visited.has(other) or other.wish != item.wish or badges[index_of[other]] != badges[index_of[item]]: continue
 				visited[other] = true
 				other.wish_hidden = true
 				pending.append(other)
@@ -3299,7 +3316,7 @@ func _refresh_wish_crowding() -> void:
 		var nearest_sq := INF
 		for other: Cargo in neighbors[item]:
 			if other.wish_hidden: continue
-			var distance := item.global_position.distance_squared_to(other.global_position)
+			var distance := positions[index_of[item]].distance_squared_to(positions[index_of[other]])
 			if distance < nearest_sq:
 				nearest = other
 				nearest_sq = distance
@@ -3308,7 +3325,7 @@ func _refresh_wish_crowding() -> void:
 			item.wish_side = ""
 			item.wish_neighbor_id = 0
 			continue
-		var delta := nearest.global_position - item.global_position
+		var delta := positions[index_of[nearest]] - positions[index_of[item]]
 		var same_neighbor := item.wish_neighbor_id == nearest.get_instance_id()
 		var horizontal := absf(delta.x) >= absf(delta.y)
 		if same_neighbor and item.wish_compact:

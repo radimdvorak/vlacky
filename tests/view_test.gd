@@ -596,6 +596,213 @@ func _crossing_gate_checks() -> void:
 			root.get_texture().get_image().save_png(arg.trim_prefix("--gate-screenshot="))
 
 
+## Parity oracle for _refresh_wish_crowding(): the original O(N^2) algorithm
+## (86/108 hysteresis, first-cargo component owners, first-nearest wins)
+## recomputed from a snapshot here in the test. Production must match it
+## field for field over the whole _cargo list, for two consecutive passes.
+func _crowding_parity_checks() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261212
+	var added: Array = []
+	var base := Vector2(1500, 1500)
+	var wishes := ["playground", "garden", "house", "trip", "bus1", "boat2", "playground", "garden", "house", "trip", "bus1", "garden"]
+	for i in 12:
+		var fig := Main.Cargo.new()
+		fig.character_kind = "person"
+		_world._cargo_layer.add_child(fig)
+		_world._cargo.append(fig)
+		var pos := base + Vector2(rng.randf_range(-260.0, 260.0), rng.randf_range(-260.0, 260.0))
+		fig.place(_world._cargo_layer, _world._cargo_layer.to_local(pos), false)
+		fig.set_wish(wishes[i])
+		if fig.wish == "bus1": fig.journey_wish = "garden"
+		if fig.wish == "boat2": fig.journey_wish = "house"
+		added.append(fig)
+	# Exact hysteresis boundaries: 86 enters only from above, 108 always exits.
+	var spot := base + Vector2(1000, 0)
+	added[0].place(_world._cargo_layer, _world._cargo_layer.to_local(spot), false)
+	added[1].place(_world._cargo_layer, _world._cargo_layer.to_local(spot + Vector2(86, 0)), false)
+	added[2].place(_world._cargo_layer, _world._cargo_layer.to_local(spot + Vector2(186, 0)), false)
+	added[3].place(_world._cargo_layer, _world._cargo_layer.to_local(spot + Vector2(294, 0)), false)
+	# Equidistant neighbors for the first-nearest tie-break, different wishes
+	# so neither is hidden; prior compact/side state feeds the hysteresis.
+	var center := base + Vector2(1000, 500)
+	added[4].place(_world._cargo_layer, _world._cargo_layer.to_local(center), false)
+	added[5].place(_world._cargo_layer, _world._cargo_layer.to_local(center + Vector2(40, 0)), false)
+	added[6].place(_world._cargo_layer, _world._cargo_layer.to_local(center + Vector2(-40, 0)), false)
+	added[4].set_wish("house")
+	added[5].set_wish("garden")
+	added[6].set_wish("playground")
+	added[5].wish_compact = true
+	added[5].wish_neighbor_id = added[4].get_instance_id()
+	added[6].wish_side = "r"
+	added[6].wish_neighbor_id = added[4].get_instance_id()
+	# Inactive figures must reset: no wish, invisible, and indoors.
+	added[7].set_wish("")
+	added[7].wish_compact = true
+	added[7].wish_side = "l"
+	added[7].wish_hidden = true
+	added[7].wish_neighbor_id = 12345
+	added[8].visible = false
+	added[8].wish_compact = true
+	added[9].play_slot = "home"
+	added[9].wish_hidden = true
+	# A non-finite position never pairs, exactly as with distance < limit.
+	added[10].position = Vector2(NAN, 0)
+	# Preseed the retained band pair (100 px) and the exited pair (108 px).
+	for pair in [[1, 2], [2, 3]]:
+		var ids := [added[pair[0]].get_instance_id(), added[pair[1]].get_instance_id()]
+		ids.sort()
+		_world._wish_near_pairs["%s:%s" % ids] = true
+	# A chain of three with one wish: the middle links the ends (100 px apart,
+	# never paired directly), so both ends but the first are hidden together.
+	var chain_base := base + Vector2(-1000, 800)
+	var chain: Array = []
+	for i in 3:
+		var link := Main.Cargo.new()
+		link.character_kind = "person"
+		_world._cargo_layer.add_child(link)
+		_world._cargo.append(link)
+		link.place(_world._cargo_layer, _world._cargo_layer.to_local(chain_base + Vector2(i * 50, 0)), false)
+		link.set_wish("garden")
+		chain.append(link)
+		added.append(link)
+	# Close bus1 figures: different journey badges never hide each other;
+	# the third repeats the first badge and is hidden by it.
+	var badge_base := base + Vector2(-1000, 1000)
+	var badge_journeys := ["garden", "house", "garden"]
+	var badge_figs: Array = []
+	for i in 3:
+		var rider := Main.Cargo.new()
+		rider.character_kind = "person"
+		_world._cargo_layer.add_child(rider)
+		_world._cargo.append(rider)
+		rider.place(_world._cargo_layer, _world._cargo_layer.to_local(badge_base + Vector2(i * 40, 0)), false)
+		rider.set_wish("bus1")
+		rider.journey_wish = badge_journeys[i]
+		badge_figs.append(rider)
+		added.append(rider)
+	# A vertical pair with different wishes: representatives lean sideways.
+	var vert_base := base + Vector2(-1000, 1200)
+	var vert: Array = []
+	for i in 2:
+		var stander := Main.Cargo.new()
+		stander.character_kind = "person"
+		_world._cargo_layer.add_child(stander)
+		_world._cargo.append(stander)
+		stander.place(_world._cargo_layer, _world._cargo_layer.to_local(vert_base + Vector2(0, i * 40)), false)
+		stander.set_wish("house" if i == 0 else "garden")
+		vert.append(stander)
+		added.append(stander)
+	for round_no in 2:
+		var items: Array = _world._cargo.duplicate()
+		var snap_pos: Array = []
+		var snap_wish: Array = []
+		var snap_badge: Array = []
+		var snap_active: Array = []
+		var snap_before: Array = []
+		var snap_ids: Array = []
+		for it in items:
+			var valid := is_instance_valid(it)
+			snap_ids.append(it.get_instance_id() if valid else 0)
+			snap_pos.append(it.global_position if valid else Vector2.ZERO)
+			snap_wish.append(String(it.wish) if valid else "")
+			snap_badge.append(it.wish_badge() if valid else "")
+			snap_active.append(valid and not it.wish.is_empty() and it.visible and not it.inside())
+			snap_before.append([it.wish_compact, it.wish_side, it.wish_neighbor_id] if valid else [false, "", 0])
+		var before_pairs: Dictionary = _world._wish_near_pairs.duplicate()
+		var exp_hidden: Array = []
+		var exp_compact: Array = []
+		var exp_side: Array = []
+		var exp_neighbor: Array = []
+		for k in items.size():
+			exp_hidden.append(false)
+			exp_compact.append(false)
+			exp_side.append("")
+			exp_neighbor.append(0)
+		var neighbors := {}
+		var active_idx: Array = []
+		for k in items.size():
+			if snap_active[k]:
+				active_idx.append(k)
+				neighbors[k] = []
+		var exp_pairs := {}
+		for ii in active_idx.size():
+			for jj in range(ii + 1, active_idx.size()):
+				var a_idx: int = active_idx[ii]
+				var b_idx: int = active_idx[jj]
+				var pair_ids := [snap_ids[a_idx], snap_ids[b_idx]]
+				pair_ids.sort()
+				var key := "%s:%s" % pair_ids
+				var limit := 108.0 if before_pairs.has(key) else 86.0
+				if snap_pos[a_idx].distance_squared_to(snap_pos[b_idx]) < limit * limit:
+					exp_pairs[key] = true
+					neighbors[a_idx].append(b_idx)
+					neighbors[b_idx].append(a_idx)
+		var visited := {}
+		for root in active_idx:
+			if visited.has(root): continue
+			var pending := [root]
+			visited[root] = true
+			while not pending.is_empty():
+				var current: int = pending.pop_back()
+				for other in neighbors[current]:
+					if visited.has(other) or snap_wish[other] != snap_wish[root] or snap_badge[other] != snap_badge[root]: continue
+					visited[other] = true
+					exp_hidden[other] = true
+					pending.append(other)
+		for root in active_idx:
+			if exp_hidden[root]: continue
+			var nearest := -1
+			var nearest_sq := INF
+			for other in neighbors[root]:
+				if exp_hidden[other]: continue
+				var distance: float = snap_pos[root].distance_squared_to(snap_pos[other])
+				if distance < nearest_sq:
+					nearest = other
+					nearest_sq = distance
+			if nearest < 0: continue
+			var delta: Vector2 = snap_pos[nearest] - snap_pos[root]
+			var before: Array = snap_before[root]
+			var same_neighbor: bool = int(before[2]) == int(snap_ids[nearest])
+			var horizontal := absf(delta.x) >= absf(delta.y)
+			if same_neighbor and bool(before[0]):
+				horizontal = absf(delta.y) <= 1.3 * absf(delta.x)
+			elif same_neighbor and not String(before[1]).is_empty():
+				horizontal = absf(delta.x) > 1.3 * absf(delta.y)
+			if horizontal:
+				exp_side[root] = ""
+				exp_compact[root] = true
+			else:
+				exp_side[root] = String(before[1]) if same_neighbor and not String(before[1]).is_empty() else ("l" if delta.y > 0 else "r")
+				exp_compact[root] = false
+			exp_neighbor[root] = int(snap_ids[nearest])
+		_world._refresh_wish_crowding()
+		var fields_ok := _world._wish_near_pairs == exp_pairs
+		var mismatch := ""
+		for k in items.size():
+			var it = items[k]
+			if not is_instance_valid(it): continue
+			if it.wish_hidden != exp_hidden[k] or it.wish_compact != exp_compact[k] or it.wish_side != exp_side[k] or it.wish_neighbor_id != exp_neighbor[k]:
+				fields_ok = false
+				mismatch = " item %d id=%s got hidden=%s compact=%s side=%s neighbor=%s want hidden=%s compact=%s side=%s neighbor=%s" % [k, snap_ids[k], it.wish_hidden, it.wish_compact, it.wish_side, it.wish_neighbor_id, exp_hidden[k], exp_compact[k], exp_side[k], exp_neighbor[k]]
+				break
+		_check(fields_ok, "Crowding matches the reference oracle in pass %d%s" % [round_no + 1, mismatch])
+		if round_no == 0:
+			# Real moves between passes: 86 entry (1 joins 0), beyond-108 exit
+			# (2 leaves 1's band), and a horizontal-to-vertical swing past the
+			# 1.3 directional hysteresis (6 under 4). Pass 2 snapshots all of it.
+			added[1].place(_world._cargo_layer, _world._cargo_layer.to_local(spot + Vector2(50, 0)), false)
+			added[2].place(_world._cargo_layer, _world._cargo_layer.to_local(spot + Vector2(170, 0)), false)
+			added[6].place(_world._cargo_layer, _world._cargo_layer.to_local(center + Vector2(0, 40)), false)
+	_check(not chain[0].wish_hidden and chain[1].wish_hidden and chain[2].wish_hidden, "A three-chain hides both followers behind the first figure")
+	_check(not badge_figs[0].wish_hidden and not badge_figs[1].wish_hidden and badge_figs[2].wish_hidden, "Close bus1 figures hide only behind an equal journey badge")
+	_check(vert[0].wish_side == "l" and vert[1].wish_side == "r" and not vert[0].wish_compact and not vert[1].wish_compact, "A vertical pair leans sideways in opposite directions")
+	for fig in added:
+		_world._cargo.erase(fig)
+		fig.queue_free()
+	_world._refresh_wish_crowding()
+
+
 func _sync_cache_checks(view: ViewMode) -> void:
 	var world_view = view.view
 	var car = _world._cars[0]
@@ -733,6 +940,7 @@ func _sync_cache_checks(view: ViewMode) -> void:
 	walker.journey_wish = ""
 	walker.set_wish("")
 	world_view.sync()
+	_crowding_parity_checks()
 	var train = _world._trains[0]
 	train.set_stopped(true)
 	var locomotive = train.cars[0]
