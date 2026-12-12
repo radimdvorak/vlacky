@@ -3498,7 +3498,9 @@ func _wish_pass_context() -> Dictionary:
 			if int(entry["count"]) == 1: entry["sole"] = other
 			by_slot[slot] = entry
 		occupancy[feature.get_instance_id()] = by_slot
-	return {"occupancy": occupancy, "house": null}
+	# No "house" key yet: _refresh_wishes() sets it per figure before calling
+	# _wish_for(), so ctx.has("house") means a computed house is present.
+	return {"occupancy": occupancy}
 
 
 ## Whether no other visible figure holds `slot` of `feature`. With a pass
