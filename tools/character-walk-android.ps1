@@ -100,7 +100,7 @@ try {
                     $shotName = "window-$($mark.label -replace 'a7res-', '').png"
                     if (-not $windowShots.ContainsKey($shotName)) {
                         $windowShots[$shotName] = $true
-                        $focus = (Read-WalkAdb @('shell', 'dumpsys', 'window', 'windows') -Optional) -join "`n"
+                        $focus = (Read-WalkAdb @('shell', 'dumpsys', 'window') -Optional) -join "`n"
                         if ($focus -match "mCurrentFocus=.*$([regex]::Escape($package))") {
                             $remoteShot = "/data/local/tmp/vlacky-$shotName"
                             Read-WalkAdb @('shell', 'screencap', '-p', $remoteShot) -Optional | Out-Null
