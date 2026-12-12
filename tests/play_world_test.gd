@@ -2011,8 +2011,10 @@ func _wish_open_places_parity() -> void:
 	_tool(Action.COTTAGE)
 	_stroke([Vector2(300, 700)])
 	var second_house = _world._features.filter(func(feature): return feature.is_house())[-1]
+	_check(second_house != door_house, "A second house was placed for the overlap check")
 	second_house.position = door_house.position + Vector2(10, 0)
 	stand_at_door.call(door_house)
+	_check(_world._door_area(second_house).has_point(second_house.to_local(probe2.global_position)), "Both door areas contain the figure")
 	_check(_world._house_in_front_of(probe2, _world._wish_pass_context()["houses"]) == door_house and _world._house_in_front_of(probe2) == door_house, "Overlapping doors keep _features order in both scans")
 	# A fresh world has no features or cargo, and a wish pass stays harmless.
 	_world._reset_world()
