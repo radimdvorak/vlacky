@@ -7,6 +7,7 @@ Složka obsahuje pracovní studie, benchmarky a návrhy. Nečti ji celou. Nejdř
 Soubory, které se čtou při práci a udržují se.
 
 - `ai-workflow.md`: role agentů, delegování, Relay a kvóty
+- `ai-workflow-evidence.md`: naměřená spotřeba a kvóty při použití AI workflow
 - `maintenance-audit.md`: audit architektury a efektivity AI (Maintenance I)
 - `maintenance-benchmarks.md`: zmrazené úlohy T1–T4 a protokol měření (Maintenance II)
 - `maintenance-ii.md`: výsledky Maintenance II (izolace sondy, AI kontext, rozdělení testů)
