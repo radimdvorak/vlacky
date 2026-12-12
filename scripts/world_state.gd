@@ -134,6 +134,10 @@ class PayloadPose extends RefCounted:
 	var produce := ""  # What a crate carries: "" or "carrot".
 	var wish := ""  # What the figure thinks about: "" , "house", "playground", "garden" or "trip<flag>".
 	var moving := false  # Walking to the wish right now (the 3D bubble is fainter).
+	var walking := false  # On a route walk on the ground right now (not settling, carried or hopping); read-only for the view's limb animation.
+	var walk_phase := 0.0  # Route-walk phase in steps (0..2) from travelled distance; read-only for the view.
+	var walk_bob := 0.0  # Walking-bob component of `hop` in metres (incl. stop fade); read-only for the view.
+	var walk_distance := 0.0  # Travelled route distance in metres (continuous); read-only for the view's 3D limb gait.
 	var heading := NAN  # Direction of the last walk in world radians; NAN uses the resting rotation.
 
 
@@ -565,5 +569,19 @@ func read_payloads_run() -> Array[PayloadPose]:
 			pose.support_kind = "boat"
 		elif parent is Train.Car: pose.owner_id = parent.get_instance_id()
 		elif "load_item" in parent and parent.get_parent() in road_cars: pose.owner_id = parent.get_parent().get_instance_id()
+		# Ground route walk only: passengers and supported figures keep the
+		# static pose in the view even while their tween runs.
+		pose.walking = item.is_walking_route() and pose.owner_id == 0 and pose.support_kind.is_empty()
+		pose.walk_phase = item.walk_phase_now()
+		# Walking-bob component for persons and the five toy animals
+		# (mirrors `AnimalRig.KINDS`; the view layer stays out of this
+		# simulation-side file): the 3D view compensates it only while
+		# the walk actually renders, the rabbit keeps its bounce.
+		pose.walk_bob = item.walk_bob_height() \
+			if pose.kind == "person" or pose.kind in ["rabbit", "cat", "dog", "turtle", "deer"] else 0.0
+		# Route distance for every figure kind (VI-C): the animal gait
+		# derives its phase from the same continuous travelled metres
+		# the person gait uses; read-only, no simulation change.
+		pose.walk_distance = item.walk_distance_now()
 		result.append(pose)
 	return result

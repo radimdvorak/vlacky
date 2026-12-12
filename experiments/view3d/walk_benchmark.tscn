@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://experiments/view3d/walk_benchmark.gd" id="1"]
+
+[node name="WalkBenchmark" type="Node"]
+script = ExtResource("1")

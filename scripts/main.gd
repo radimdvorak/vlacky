@@ -3229,12 +3229,17 @@ func _refresh_wishes() -> void:
 	if not riding_bus_stops().is_empty(): places.append("bus")
 	_wish_zoom = _camera.zoom.x
 	var size := maxf(1.0, 1.0 / _wish_zoom)
+	# One context for this pass only: yard occupancy counted once, and each
+	# figure's house is computed once here (the assignment below cannot change
+	# _house_in_front_of() inside _wish_for, which reads no wish/home state).
+	var ctx := _wish_pass_context()
 	for item in _cargo:
 		# A figure standing in front of a free house belongs to it from then on;
 		# a house that already has its resident is not taken over.
-		var house := _house_in_front_of(item)
+		var house := _house_in_front_of(item, ctx["houses"])
 		if house != null and house.resident() == null: item.home = house
-		item.set_wish(_wish_for(item, places, piers), size)
+		ctx["house"] = house
+		item.set_wish(_wish_for(item, places, piers, ctx), size)
 	_refresh_wish_crowding()
 
 
@@ -3243,6 +3248,9 @@ var _wish_near_pairs: Dictionary = {}
 
 func _refresh_wish_crowding() -> void:
 	var active: Array = []
+	var positions: Array[Vector2] = []
+	var badges: Array[String] = []
+	var index_of := {}
 	for item in _cargo:
 		if not is_instance_valid(item): continue
 		if item.wish.is_empty() or not item.visible or item.inside():
@@ -3251,22 +3259,36 @@ func _refresh_wish_crowding() -> void:
 			item.wish_hidden = false
 			item.wish_neighbor_id = 0
 			continue
+		# Positions and badges are read once per pass: neither changes while
+		# crowding runs (wish_badge() is pure in wish/journey_wish).
+		index_of[item] = active.size()
 		active.append(item)
+		positions.append(item.global_position)
+		badges.append(item.wish_badge())
 	var pairs := {}
 	var neighbors := {}
 	for item in active: neighbors[item] = []
+	# Same i/j order and neighbor append order as before; only the work per
+	# pair drops: positions are cached, and the pair key (full 64-bit ids)
+	# is allocated only for pairs that can be near. Below 86 the pair always
+	# counts; in the 86-108 band the previous pass decides (hysteresis).
+	var enter_sq := 86.0 * 86.0
+	var exit_sq := 108.0 * 108.0
 	for i in active.size():
+		var a: Cargo = active[i]
 		for j in range(i + 1, active.size()):
-			var a: Cargo = active[i]
+			var distance_sq := positions[i].distance_squared_to(positions[j])
+			# Strict predicates as in the original distance < limit*limit, so
+			# a NaN distance (should one ever occur) is excluded, not paired.
+			if not (distance_sq < exit_sq): continue
 			var b: Cargo = active[j]
-			var ids := [a.get_instance_id(), b.get_instance_id()]
-			ids.sort()
-			var key := "%s:%s" % ids
-			var limit := 108.0 if _wish_near_pairs.has(key) else 86.0
-			if a.global_position.distance_squared_to(b.global_position) < limit * limit:
-				pairs[key] = true
-				neighbors[a].append(b)
-				neighbors[b].append(a)
+			var id_a := a.get_instance_id()
+			var id_b := b.get_instance_id()
+			var key := "%s:%s" % [mini(id_a, id_b), maxi(id_a, id_b)]
+			if not (distance_sq < enter_sq) and not _wish_near_pairs.has(key): continue
+			pairs[key] = true
+			neighbors[a].append(b)
+			neighbors[b].append(a)
 	_wish_near_pairs = pairs
 	# Connected components of equal wishes use the first cargo as stable owner.
 	var visited := {}
@@ -3279,7 +3301,7 @@ func _refresh_wish_crowding() -> void:
 		while not pending.is_empty():
 			var current: Cargo = pending.pop_back()
 			for other: Cargo in neighbors[current]:
-				if visited.has(other) or other.wish != item.wish or other.wish_badge() != item.wish_badge(): continue
+				if visited.has(other) or other.wish != item.wish or badges[index_of[other]] != badges[index_of[item]]: continue
 				visited[other] = true
 				other.wish_hidden = true
 				pending.append(other)
@@ -3294,7 +3316,7 @@ func _refresh_wish_crowding() -> void:
 		var nearest_sq := INF
 		for other: Cargo in neighbors[item]:
 			if other.wish_hidden: continue
-			var distance := item.global_position.distance_squared_to(other.global_position)
+			var distance := positions[index_of[item]].distance_squared_to(positions[index_of[other]])
 			if distance < nearest_sq:
 				nearest = other
 				nearest_sq = distance
@@ -3303,7 +3325,7 @@ func _refresh_wish_crowding() -> void:
 			item.wish_side = ""
 			item.wish_neighbor_id = 0
 			continue
-		var delta := nearest.global_position - item.global_position
+		var delta := positions[index_of[nearest]] - positions[index_of[item]]
 		var same_neighbor := item.wish_neighbor_id == nearest.get_instance_id()
 		var horizontal := absf(delta.x) >= absf(delta.y)
 		if same_neighbor and item.wish_compact:
@@ -3322,9 +3344,17 @@ func _refresh_wish_crowding() -> void:
 
 ## The house whose door the figure stands at, or null. Only a figure standing
 ## on the ground can stand at a door; one walking past or riding in a wagon does not.
-func _house_in_front_of(item: Cargo) -> Node2D:
+## `houses` is the per-pass [[feature, door_area], ...] list from
+## _wish_pass_context() in _features order; without it (older callers, input)
+## the houses are scanned live, with the same typed to_local() test either way.
+func _house_in_front_of(item: Cargo, houses = null) -> Node2D:
 	if item.character_kind.is_empty() or item == _dragged_cargo or item.inside() or not item.visible or item.is_moving(): return null
 	if item.get_parent() != _cargo_layer: return null
+	if houses != null:
+		var at := item.global_position
+		for pair in houses:
+			if pair[1].has_point(pair[0].to_local(at)): return pair[0]
+		return null
 	for feature in _features:
 		if not feature.is_house(): continue
 		if _door_area(feature).has_point(feature.to_local(item.global_position)): return feature
@@ -3364,18 +3394,21 @@ func _nearest_free_house(item: Cargo) -> RailFeature:
 	return best
 
 
-func _wish_for(item: Cargo, places: Array[String], piers: Array) -> String:
+## `ctx` is the per-pass context from _refresh_wishes() (null for older
+## callers without a precomputed pass: the house and yard occupancy are then
+## read live, exactly as before).
+func _wish_for(item: Cargo, places: Array[String], piers: Array, ctx = null) -> String:
 	if item.character_kind.is_empty() or item == _dragged_cargo or item.inside() or not item.visible: return ""
 	# A passenger on a pier wishes for a boat to the other pier; one already
 	# aboard keeps its destination quietly.
 	if item.get_parent() is Boat: return ""
-	if item.get_parent() is Pier: return _pier_wish(item, places, piers)
+	if item.get_parent() is Pier: return _pier_wish(item, places, piers, ctx)
 	# A figure already walking to its wish keeps it in view, only fainter (see Cargo).
 	if item.is_moving() and not item.wish.is_empty(): return item.wish
 	# On a platform the figure wishes for a trip to another station; in a wagon it keeps
 	# its goal quietly. A figure walking keeps the wish it set off with; one standing
 	# on the ground gets a fresh wish below.
-	if item.get_parent() is Station or _is_bus_stop(item.get_parent()): return _trip_wish(item, places, piers)
+	if item.get_parent() is Station or _is_bus_stop(item.get_parent()): return _trip_wish(item, places, piers, ctx)
 	if not (item.get_parent() is Train.Car or item.get_parent() is RoadCar.Seat):
 		item.trip_to = null
 		item.arrived = false
@@ -3387,9 +3420,19 @@ func _wish_for(item: Cargo, places: Array[String], piers: Array) -> String:
 		if item.play_time >= PLAY_WISH_SECONDS and _home_is_free(item): return "house"
 		return ""
 	# Standing in front of a house: it wishes for a playground or a garden that
-	# still has a free place; a full yard is not worth a bubble.
-	if _house_in_front_of(item) != null:
-		var open := _open_places(item, places, piers)
+	# still has a free place; a full yard is not worth a bubble. The house was
+	# already computed for this figure by _refresh_wishes() above; nothing on
+	# the reachable path here can change that answer (only trip_to/arrived are
+	# cleared, and _house_in_front_of reads neither), so reuse it when given.
+	var in_front = null
+	if ctx != null and ctx.has("house"):
+		in_front = ctx["house"]
+	elif ctx is Dictionary and ctx.has("houses"):
+		in_front = _house_in_front_of(item, ctx["houses"])
+	else:
+		in_front = _house_in_front_of(item)
+	if in_front != null:
+		var open := _open_places(item, places, piers, ctx)
 		if item.wish in ["trip", "bus"] and item.wish in places: return item.wish
 		if open.is_empty(): open = _secondary_places(places)
 		if open.is_empty(): return ""
@@ -3398,7 +3441,7 @@ func _wish_for(item: Cargo, places: Array[String], piers: Array) -> String:
 	# somewhere. It only names a place that is actually free, so a full playground
 	# or house does not keep it retrying, and falls back to its own free home.
 	if item.get_parent() == _cargo_layer and not item.is_moving():
-		var open := _open_places(item, places, piers)
+		var open := _open_places(item, places, piers, ctx)
 		if item.wish in ["trip", "bus"] and item.wish in places: return item.wish
 		if not open.is_empty(): return _next_place_wish(item, open)
 		var secondary := _secondary_places(places)
@@ -3450,15 +3493,81 @@ func _secondary_places(places: Array[String]) -> Array[String]:
 	return result
 
 
-## The places from `places` that still have a free spot for this figure.
-func _open_places(item: Cargo, places: Array[String], piers: Array) -> Array[String]:
+## Per-pass context for _refresh_wishes(), built fresh on every call and
+## never cached across passes: for each playground/garden, the visible
+## occupants per play slot as {"count", "sole"}, plus every house in
+## _features order with its door area computed once. Nothing in a wish pass
+## moves a figure or changes a play slot, so the counts stay exact for the
+## pass; the public play_spots() remains the live query for input and 3D.
+func _wish_pass_context() -> Dictionary:
+	var occupancy := {}
+	var houses: Array = []
+	for feature in _features:
+		if not is_instance_valid(feature): continue
+		# Preview houses stay listed, exactly as the live scan sees them.
+		if feature.is_house(): houses.append([feature, _door_area(feature)])
+		if feature.preview: continue
+		if feature.kind not in ["playground", "garden"]: continue
+		var by_slot := {}
+		for other in feature.get_children():
+			if not ("play_slot" in other) or not other.visible: continue
+			var slot: String = other.play_slot
+			var entry: Dictionary = by_slot.get(slot, {"count": 0, "sole": null})
+			entry["count"] = int(entry["count"]) + 1
+			if int(entry["count"]) == 1: entry["sole"] = other
+			by_slot[slot] = entry
+		occupancy[feature.get_instance_id()] = by_slot
+	# No "house" key yet: _refresh_wishes() sets it per figure before calling
+	# _wish_for(), so ctx.has("house") means a computed house is present.
+	return {"occupancy": occupancy, "houses": houses}
+
+
+## Whether no other visible figure holds `slot` of `feature`. With a pass
+## context the counts decide in O(1) (the figure never blocks its own slot);
+## without one (ctx == null, older callers) the children are scanned live,
+## exactly as play_spots() did.
+func _play_slot_free(feature: Node2D, slot: String, item: Cargo, by_slot: Dictionary, live: bool) -> bool:
+	if live:
+		for other in feature.get_children():
+			if other != item and "play_slot" in other and other.visible and other.play_slot == slot: return false
+		return true
+	var entry: Dictionary = by_slot.get(slot, {})
+	if entry.is_empty(): return true
+	var count := int(entry.get("count", 0))
+	return count == 0 or (count == 1 and entry.get("sole") == item)
+
+
+## The kinds from `places` that still have a free spot for this figure, in
+## feature order (playgrounds/gardens as in _features, then piers) — the same
+## order the old play_spots()-based query produced, without materializing
+## every spot dict, pose and house door only to discard them. `ctx` is the
+## per-pass context from _wish_pass_context(); null (older callers) reads
+## occupancy live. An empty `piers` array still means "no piers", never
+## "recompute the sailing piers" (that remains play_spots()'s null rule).
+func _open_places(item: Cargo, places: Array[String], piers: Array, ctx = null) -> Array[String]:
 	var open: Array[String] = []
-	for spot in play_spots(item, piers):
-		if not spot.free or spot.slot == "door": continue
-		var feature = instance_from_id(spot.feature)
-		if feature == null: continue
+	# A context without counted occupancy (like null) means: read live.
+	var occupancy: Dictionary = {}
+	var live: bool = true
+	if ctx is Dictionary and ctx.has("occupancy"):
+		occupancy = ctx["occupancy"]
+		live = false
+	for feature in _features:
+		if not is_instance_valid(feature) or feature.preview: continue
+		if feature.kind not in ["playground", "garden"]: continue
+		var kind: String = feature.kind
+		if kind not in places or kind in open: continue
+		var by_slot: Dictionary = occupancy.get(feature.get_instance_id(), {})
+		for slot in feature.Art.SLOTS:
+			if _play_slot_free(feature, slot, item, by_slot, live):
+				open.append(kind)
+				break
+	for feature in piers:
+		if not is_instance_valid(feature) or feature.preview or feature not in _features: continue
+		if feature == item.get_parent(): continue
 		var kind: String = "boat" if feature.kind == "pier" else feature.kind
 		if kind not in places or kind in open: continue
+		if feature.free_waiting_spot(item) == Vector2.INF: continue
 		open.append(kind)
 	return open
 
@@ -3497,13 +3606,13 @@ func _is_bus_stop(node) -> bool:
 
 ## Resolves the next wish for a figure standing on a transit hub while it is
 ## on a multi-hop journey towards `item.journey_wish`.
-func _journey_wish_for(item: Cargo, places: Array[String], piers: Array, mode: String) -> String:
+func _journey_wish_for(item: Cargo, places: Array[String], piers: Array, mode: String, ctx = null) -> String:
 	if item.journey_wish.is_empty(): return ""
 	var valid := false
 	if item.journey_wish == "house":
 		valid = _home_is_free(item)
 	else:
-		valid = item.journey_wish in _open_places(item, places, piers)
+		valid = item.journey_wish in _open_places(item, places, piers, ctx)
 	if not valid:
 		item.journey_wish = ""
 		return ""
@@ -3525,7 +3634,7 @@ func _journey_wish_for(item: Cargo, places: Array[String], piers: Array, mode: S
 
 ## A figure standing on a platform wishes to ride to another station that a train
 ## serving this one also serves. The goal holds while it stays possible.
-func _trip_wish(item: Cargo, places: Array[String], piers: Array) -> String:
+func _trip_wish(item: Cargo, places: Array[String], piers: Array, ctx = null) -> String:
 	var here = item.get_parent()
 	if not item.play_slot.is_empty() or here.flag < 0:
 		item.trip_to = null
@@ -3533,14 +3642,14 @@ func _trip_wish(item: Cargo, places: Array[String], piers: Array) -> String:
 		return ""
 	var bus := _is_bus_stop(here)
 	if not item.journey_wish.is_empty():
-		var planned := _journey_wish_for(item, places, piers, "bus" if bus else "train")
+		var planned := _journey_wish_for(item, places, piers, "bus" if bus else "train", ctx)
 		if not planned.is_empty(): return planned
 	# Just arrived: now it would like to play (or go home), so the child can carry
 	# it there or it can walk / transfer on. Only a place with room counts; with
 	# nowhere to go it rests instead of wishing to ride straight back.
 	if item.arrived:
 		item.trip_to = null
-		var open := _open_places(item, places, piers)
+		var open := _open_places(item, places, piers, ctx)
 		if not open.is_empty(): return _next_place_wish(item, open)
 		if _home_is_free(item): return "house"
 		return ""
@@ -3564,20 +3673,20 @@ func _trip_wish(item: Cargo, places: Array[String], piers: Array) -> String:
 ## chosen destination stays until it stops being possible; after leaving the
 ## boat the figure does not ask to go straight back, but goes on to a free
 ## playground, garden or its own free home.
-func _pier_wish(item: Cargo, places: Array[String], piers: Array) -> String:
+func _pier_wish(item: Cargo, places: Array[String], piers: Array, ctx = null) -> String:
 	var here = item.get_parent()
 	if not here is Pier or here.lake_index() < 0:
 		item.trip_to = null
 		item.journey_wish = ""
 		return ""
 	if not item.journey_wish.is_empty():
-		var planned := _journey_wish_for(item, places, piers, "boat")
+		var planned := _journey_wish_for(item, places, piers, "boat", ctx)
 		if not planned.is_empty(): return planned
 	if item.arrived:
 		item.trip_to = null
 		# Never a boat straight back: the crossing has just ended.
 		var open: Array[String] = []
-		for kind in _open_places(item, places, piers):
+		for kind in _open_places(item, places, piers, ctx):
 			if kind != "boat": open.append(kind)
 		if not open.is_empty(): return _next_place_wish(item, open)
 		if _home_is_free(item): return "house"

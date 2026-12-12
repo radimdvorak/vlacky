@@ -63,6 +63,14 @@ var _profiles: Dictionary = {}
 # Roads with a level crossing are evaluated exactly; a uniform cached profile
 # cannot represent the tight step at a deck edge.
 var _road_exact: Dictionary = {}
+# Per-road values road_height() recomputes identically on every call: the
+# curve length and closed flag, and per level crossing the span relations
+# that do not depend on the sampled offset. Built at the end of configure(),
+# when spans, levels and supports are final; cleared with them.
+var _road_lengths: PackedFloat32Array = []
+var _road_closed_flags: Array[bool] = []
+var _road_calc: Dictionary = {}
+var _road_calc_ready := false
 # Segment indexes of every rail, road and footpath, shared by track ends, piers,
 # road contacts and the surfaces under a bridge. Rebuilt with the world; never
 # stored or simulated.
@@ -144,6 +152,10 @@ func configure(renderer, data, active_crossings: Array) -> void:
 	road_junctions.clear()
 	_profiles.clear()
 	_road_exact.clear()
+	_road_lengths.clear()
+	_road_closed_flags.clear()
+	_road_calc.clear()
+	_road_calc_ready = false
 	crossings = active_crossings
 	for track in data.tracks: tracks[track.id] = track
 	for path in data.roads:
@@ -198,6 +210,7 @@ func configure(renderer, data, active_crossings: Array) -> void:
 		_build_rail_spans()
 		supports.clear()
 		_connect_ends()
+	_build_road_calc()
 	_configure_signature = sig
 
 func _build_rail_spans() -> void:
@@ -663,11 +676,62 @@ func rail_height(id: int, offset: float) -> float:
 			lifted *= smoothstep(minf(20.0, support_edge - 0.001), support_edge, d)
 	return maxf(deck, lifted)
 
+## The offset-independent part of road_height(): curve length and closed
+## flag, support reach, and per level crossing the span relations (nearest
+## deck edge, deck edge distance, deck coverage, eased support radius).
+## This runs once per configure(), after spans, levels and supports settle,
+## so every later road_height() call reuses the identical values.
+func _build_road_calc() -> void:
+	_road_lengths.resize(road_curves.size())
+	_road_closed_flags.resize(road_curves.size())
+	_road_calc.clear()
+	for id in road_curves.size():
+		var curve := road_curves[id]
+		var closed := curve.point_count > 0 and curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
+		var length := curve.get_baked_length() if curve.point_count > 0 else 0.0
+		_road_closed_flags[id] = closed
+		_road_lengths[id] = length
+		var reach := ROAD_RAMP
+		for support in road_supports.get(id, []):
+			reach = maxf(reach, support.get("ramp", ROAD_RAMP))
+		var entries: Array = []
+		for crossing in road_levels.get(id, []):
+			var deck_edge := INF
+			var nearest := INF
+			var covered := false
+			for span in road_spans.get(id, []):
+				var d_center := _distance(span.center, crossing.offset, length, closed)
+				if d_center <= span.half:
+					covered = true
+					break
+				var edge: float = d_center - span.half
+				nearest = minf(nearest, edge)
+				var delta := float(crossing.offset) - float(span.center)
+				if closed: delta = wrapf(delta, -length * 0.5, length * 0.5)
+				var before := delta < 0.0
+				var side := "ramp_before" if before else "ramp_after"
+				var clear: float = edge - float(crossing.half)
+				if span.has(side) and clear > 0.0 and clear < float(span.ramp) + BridgeProfile.LEVEL_MARGIN: continue
+				if clear >= BridgeProfile.side_ramp(span, before) + BridgeProfile.LEVEL_MARGIN and \
+						not BridgeProfile.flat_end(span, before, length, closed): continue
+				deck_edge = minf(deck_edge, edge)
+			var support_radius := reach if not is_finite(nearest) else clampf(nearest - float(crossing.half), 0.0, reach)
+			entries.append({"offset": float(crossing.offset), "half": float(crossing.half), "nearest": nearest, "deck_edge": deck_edge, "covered": covered, "support_radius": support_radius})
+		if not entries.is_empty(): _road_calc[id] = entries
+	_road_calc_ready = true
+
+
 func road_height(id: int, offset: float) -> float:
 	if id < 0 or id >= road_curves.size(): return 0
-	var curve := road_curves[id]
-	var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
-	var length := curve.get_baked_length()
+	var length: float
+	var closed: bool
+	if _road_calc_ready:
+		length = _road_lengths[id]
+		closed = _road_closed_flags[id]
+	else:
+		var curve := road_curves[id]
+		closed = curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
+		length = curve.get_baked_length()
 	var deck := _envelope(offset, road_spans.get(id, []), length, closed)
 	var lifted := 0.0
 	var support_reach := ROAD_RAMP
@@ -675,6 +739,25 @@ func road_height(id: int, offset: float) -> float:
 		var support_ramp: float = support.get("ramp", ROAD_RAMP)
 		support_reach = maxf(support_reach, support_ramp)
 		lifted = maxf(lifted, support.height * (1 - smoothstep(0, support_ramp, _distance(offset, support.offset, length, closed))))
+	if _road_calc_ready:
+		for crossing in _road_calc.get(id, []):
+			if crossing.covered: continue
+			var d := _distance(offset, crossing.offset, length, closed)
+			var support_radius: float = crossing.support_radius
+			if support_radius > 0.0 and d < crossing.half + support_radius:
+				lifted *= smoothstep(crossing.half, crossing.half + support_radius, d)
+			elif support_radius <= 0.0 and d < crossing.nearest:
+				lifted = 0.0
+			if not is_finite(crossing.deck_edge): continue
+			var room: float = crossing.deck_edge - crossing.half
+			if room <= 0.0:
+				if d < crossing.deck_edge:
+					deck = 0.0
+				continue
+			var radius := minf(ROAD_RAMP, room)
+			if d >= crossing.half + radius: continue
+			deck *= smoothstep(crossing.half, crossing.half + radius, d)
+		return maxf(deck, lifted)
 	for crossing in road_levels.get(id, []):
 		# The deck keeps its full height to its edge. Outside the deck the road
 		# eases down over the real free room; if the crossing footprint reaches
@@ -834,7 +917,8 @@ func pose_frame(pose) -> Transform3D:
 		var at: Transform2D = road_curves[pose.road].sample_baked_with_rotation(pose.road_offset)
 		var sign := 1.0 if at.x.dot(direction) >= 0 else -1.0
 		var axle: float = ROAD_AXLE_HALF.get(pose.kind, ROAD_AXLE_HALF.car)
-		var frame := _axle_frame(false, pose.road, pose.road_offset, sign * axle, road_curves[pose.road].get_baked_length(), _road_closed(pose.road))
+		var road_length := _road_lengths[pose.road] if _road_calc_ready else road_curves[pose.road].get_baked_length()
+		var frame := _axle_frame(false, pose.road, pose.road_offset, sign * axle, road_length, _road_closed(pose.road))
 		y = frame.x
 		slope = frame.y
 	var forward := Vector3(direction.x, slope, direction.y).normalized()
@@ -1056,6 +1140,7 @@ func _segment_local(start: float, length: float, offset: float, total: float, cl
 	return _distance(middle, offset, total, closed) <= length * 0.5 + PIER_LOCAL_CLEAR
 
 func _road_closed(id: int) -> bool:
+	if _road_calc_ready: return _road_closed_flags[id]
 	var curve := road_curves[id]
 	return curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
 

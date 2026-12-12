@@ -1,0 +1,940 @@
+{
+  "tablet": "Samsung Galaxy Tab A7 SM-T500 / Android 12 / Adreno 610",
+  "mode": "a7wish_live",
+  "original_production_ref": "1999e29",
+  "baseline": {
+    "revision": "8e84084",
+    "apk_sha256": "7b5ecaf5beb20df5857cf8b9b48c1e8799eecb1793c2a753de3dddd9fb060bd1",
+    "scene": {
+      "animals": 12,
+      "canvas_cull_mask": 2,
+      "counts": [
+        36,
+        0,
+        12,
+        0
+      ],
+      "map_and_toolbar_culled": true,
+      "overlay_bit": 2,
+      "payloads": 56,
+      "vehicles": 13,
+      "viewport": [
+        1280,
+        768
+      ],
+      "window": [
+        2000,
+        1200
+      ],
+      "world_cargo": 56,
+      "world_characters": 48
+    },
+    "thermal": {
+      "start": {
+        "battery_c": 26.5,
+        "thermal_status": 0
+      },
+      "end": {
+        "battery_c": 28.0,
+        "thermal_status": 0
+      }
+    },
+    "segments": [
+      {
+        "label": "a7wish-A1",
+        "seconds": 24.994756,
+        "ms_p50": 38.057,
+        "ms_p95": 59.005,
+        "ms_p99": 63.491,
+        "ms_p95_steady": 59.014,
+        "wish_calls": 60,
+        "wish_frames": 60,
+        "other_frames": 592,
+        "wish_ms_mean": 21.4075833333333,
+        "wish_total_ms": 1284.455,
+        "wish_max_ms": 29.341,
+        "over40_ms": 210,
+        "over50_ms": 59,
+        "main_update_ms_p50": 31.84,
+        "view_sync_ms_p50": 8.456,
+        "walkers_rendered_min": 8,
+        "walkers_rendered_max": 8,
+        "walkers_animated_max": 0,
+        "video_kb": 124767,
+        "static_mem_kb": 0,
+        "draws_med": 426,
+        "prims_med": 489032,
+        "vehicles_tracked": 13,
+        "travelled_vehicles_m": 314.850670963461,
+        "measured_frames": 652,
+        "wish_ms_per_s": 51.389
+      },
+      {
+        "label": "a7wish-A2",
+        "seconds": 25.020702,
+        "ms_p50": 37.8,
+        "ms_p95": 59.305,
+        "ms_p99": 63.24,
+        "ms_p95_steady": 58.314,
+        "wish_calls": 59,
+        "wish_frames": 59,
+        "other_frames": 597,
+        "wish_ms_mean": 21.5010338983051,
+        "wish_total_ms": 1268.561,
+        "wish_max_ms": 24.692,
+        "over40_ms": 198,
+        "over50_ms": 58,
+        "main_update_ms_p50": 31.716,
+        "view_sync_ms_p50": 8.797,
+        "walkers_rendered_min": 8,
+        "walkers_rendered_max": 8,
+        "walkers_animated_max": 0,
+        "video_kb": 124894,
+        "static_mem_kb": 0,
+        "draws_med": 419,
+        "prims_med": 490104,
+        "vehicles_tracked": 13,
+        "travelled_vehicles_m": 328.120046457946,
+        "measured_frames": 656,
+        "wish_ms_per_s": 50.7
+      }
+    ],
+    "mean_of_segment_p95_ms": 59.155,
+    "wish_ms_per_s": 51.04453907030102,
+    "frames_over_40": 408,
+    "frames_over_50": 117
+  },
+  "intermediate": {
+    "revision": "73629c0",
+    "apk_sha256": "657f49a870627b4dbb060714aa1cd8b59986fc3a327dc55a8be26bc02f58c136",
+    "scene": {
+      "animals": 12,
+      "canvas_cull_mask": 2,
+      "counts": [
+        36,
+        0,
+        12,
+        0
+      ],
+      "map_and_toolbar_culled": true,
+      "overlay_bit": 2,
+      "payloads": 56,
+      "vehicles": 13,
+      "viewport": [
+        1280,
+        768
+      ],
+      "window": [
+        2000,
+        1200
+      ],
+      "world_cargo": 56,
+      "world_characters": 48
+    },
+    "thermal": {
+      "start": {
+        "battery_c": 26.5,
+        "thermal_status": 0
+      },
+      "end": {
+        "battery_c": 28.0,
+        "thermal_status": 0
+      }
+    },
+    "segments": [
+      {
+        "label": "a7wish-A1",
+        "seconds": 25.007811,
+        "ms_p50": 38.304,
+        "ms_p95": 48.217,
+        "ms_p99": 53.4,
+        "ms_p95_steady": 47.671,
+        "wish_calls": 59,
+        "wish_frames": 59,
+        "other_frames": 594,
+        "wish_ms_mean": 9.88552542372881,
+        "wish_total_ms": 583.246,
+        "wish_max_ms": 17.442,
+        "over40_ms": 208,
+        "over50_ms": 20,
+        "main_update_ms_p50": 32.078,
+        "view_sync_ms_p50": 8.599,
+        "walkers_rendered_min": 8,
+        "walkers_rendered_max": 8,
+        "walkers_animated_max": 0,
+        "video_kb": 124767,
+        "static_mem_kb": 0,
+        "draws_med": 426,
+        "prims_med": 497490,
+        "vehicles_tracked": 13,
+        "travelled_vehicles_m": 315.016927301027,
+        "measured_frames": 653,
+        "wish_ms_per_s": 23.323
+      },
+      {
+        "label": "a7wish-A2",
+        "seconds": 25.009981,
+        "ms_p50": 37.884,
+        "ms_p95": 47.859,
+        "ms_p99": 52.219,
+        "ms_p95_steady": 47.671,
+        "wish_calls": 60,
+        "wish_frames": 60,
+        "other_frames": 599,
+        "wish_ms_mean": 9.4198,
+        "wish_total_ms": 565.188,
+        "wish_max_ms": 11.51,
+        "over40_ms": 196,
+        "over50_ms": 16,
+        "main_update_ms_p50": 31.761,
+        "view_sync_ms_p50": 8.86,
+        "walkers_rendered_min": 8,
+        "walkers_rendered_max": 8,
+        "walkers_animated_max": 0,
+        "video_kb": 124894,
+        "static_mem_kb": 0,
+        "draws_med": 419,
+        "prims_med": 484172,
+        "vehicles_tracked": 13,
+        "travelled_vehicles_m": 321.98981089741,
+        "measured_frames": 659,
+        "wish_ms_per_s": 22.598
+      }
+    ],
+    "mean_of_segment_p95_ms": 48.038,
+    "wish_ms_per_s": 22.960509732216888,
+    "frames_over_40": 404,
+    "frames_over_50": 36
+  },
+  "optimized": {
+    "revision": "ff4396c5e334c1c9ffee3e414c4ed02f389e9114",
+    "apk_sha256": "8763b2ce2d4f57291f536817d638be6230b73c84b2a951c9e5e15350b803c9d8",
+    "scene": {
+      "animals": 12,
+      "canvas_cull_mask": 2,
+      "counts": [
+        36,
+        0,
+        12,
+        0
+      ],
+      "map_and_toolbar_culled": true,
+      "overlay_bit": 2,
+      "payloads": 56,
+      "vehicles": 13,
+      "viewport": [
+        1280,
+        768
+      ],
+      "window": [
+        2000,
+        1200
+      ],
+      "world_cargo": 56,
+      "world_characters": 48
+    },
+    "thermal": {
+      "start": {
+        "battery_c": 26.5,
+        "thermal_status": 0
+      },
+      "end": {
+        "battery_c": 27.5,
+        "thermal_status": 0
+      }
+    },
+    "segments": [
+      {
+        "label": "a7wish-A1",
+        "seconds": 25.007105,
+        "ms_p50": 38.387,
+        "ms_p95": 46.663,
+        "ms_p99": 50.39,
+        "ms_p95_steady": 46.33,
+        "wish_calls": 59,
+        "wish_frames": 59,
+        "other_frames": 594,
+        "wish_ms_mean": 7.82659322033898,
+        "wish_total_ms": 461.769,
+        "wish_max_ms": 9.655,
+        "over40_ms": 228,
+        "over50_ms": 8,
+        "main_update_ms_p50": 32.27,
+        "view_sync_ms_p50": 8.57,
+        "walkers_rendered_min": 8,
+        "walkers_rendered_max": 8,
+        "walkers_animated_max": 0,
+        "video_kb": 124820,
+        "static_mem_kb": 0,
+        "draws_med": 426,
+        "prims_med": 497490,
+        "vehicles_tracked": 13,
+        "travelled_vehicles_m": 314.983159833252,
+        "measured_frames": 653,
+        "wish_ms_per_s": 18.466
+      },
+      {
+        "label": "a7wish-A2",
+        "seconds": 25.016837,
+        "ms_p50": 37.937,
+        "ms_p95": 46.885,
+        "ms_p99": 51.231,
+        "ms_p95_steady": 46.979,
+        "wish_calls": 60,
+        "wish_frames": 60,
+        "other_frames": 598,
+        "wish_ms_mean": 7.78381666666667,
+        "wish_total_ms": 467.029,
+        "wish_max_ms": 9.38,
+        "over40_ms": 211,
+        "over50_ms": 9,
+        "main_update_ms_p50": 31.955,
+        "view_sync_ms_p50": 8.83,
+        "walkers_rendered_min": 8,
+        "walkers_rendered_max": 8,
+        "walkers_animated_max": 0,
+        "video_kb": 124894,
+        "static_mem_kb": 0,
+        "draws_med": 419,
+        "prims_med": 484172,
+        "vehicles_tracked": 13,
+        "travelled_vehicles_m": 327.481791160554,
+        "measured_frames": 658,
+        "wish_ms_per_s": 18.669
+      }
+    ],
+    "mean_of_segment_p95_ms": 46.774,
+    "wish_ms_per_s": 18.567069344515073,
+    "frames_over_40": 439,
+    "frames_over_50": 17
+  },
+  "pc_independent": {
+    "pc-a": {
+      "fixture": {
+        "boats": 0,
+        "cargo": 56,
+        "cars": 10,
+        "characters": 48,
+        "features": 24,
+        "houses": 12,
+        "trains": 3
+      },
+      "phases": {
+        "assign_flags": {
+          "max_ms": 0.01495,
+          "median_ms": 0.01485,
+          "min_ms": 0.0143
+        },
+        "cargo_iteration": {
+          "max_ms": 0.00835,
+          "median_ms": 0.00785,
+          "min_ms": 0.0078
+        },
+        "crowding": {
+          "max_ms": 2.20245,
+          "median_ms": 2.1362,
+          "min_ms": 2.1134
+        },
+        "house_at_door_all": {
+          "max_ms": 1.0067,
+          "median_ms": 0.8513,
+          "min_ms": 0.8172
+        },
+        "riding_bus_stops": {
+          "max_ms": 0.0515,
+          "median_ms": 0.04645,
+          "min_ms": 0.0417
+        },
+        "riding_stations": {
+          "max_ms": 0.03355,
+          "median_ms": 0.02805,
+          "min_ms": 0.0277
+        },
+        "sailing_piers": {
+          "max_ms": 0.00065,
+          "median_ms": 0.0006,
+          "min_ms": 0.0006
+        },
+        "stable_set_wish_all": {
+          "max_ms": 0.02235,
+          "median_ms": 0.02195,
+          "min_ms": 0.02185
+        },
+        "whole_refresh": {
+          "max_ms": 7.29865,
+          "median_ms": 6.70345,
+          "min_ms": 6.5355
+        },
+        "wish_body_all": {
+          "max_ms": 5.517,
+          "median_ms": 4.80445,
+          "min_ms": 4.11055
+        }
+      },
+      "places": [
+        "trip",
+        "bus"
+      ],
+      "scaling": [
+        {
+          "active": 46,
+          "cargo": 56,
+          "characters": 48,
+          "crowding_ms": {
+            "max_ms": 2.15828571428571,
+            "median_ms": 2.08028571428571,
+            "min_ms": 2.06214285714286
+          },
+          "pairs": 206,
+          "refresh_ms": {
+            "max_ms": 6.21,
+            "median_ms": 6.126,
+            "min_ms": 6.04085714285714
+          },
+          "static_bytes": 79274035.0
+        },
+        {
+          "active": 94,
+          "cargo": 104,
+          "characters": 96,
+          "crowding_ms": {
+            "max_ms": 9.32857142857143,
+            "median_ms": 8.55028571428571,
+            "min_ms": 7.38414285714286
+          },
+          "pairs": 210,
+          "refresh_ms": {
+            "max_ms": 17.926,
+            "median_ms": 16.4341428571429,
+            "min_ms": 15.8704285714286
+          },
+          "static_bytes": 79622707.0
+        },
+        {
+          "active": 190,
+          "cargo": 200,
+          "characters": 192,
+          "crowding_ms": {
+            "max_ms": 26.0131428571429,
+            "median_ms": 25.5082857142857,
+            "min_ms": 25.048
+          },
+          "pairs": 276,
+          "refresh_ms": {
+            "max_ms": 52.7087142857143,
+            "median_ms": 48.6002857142857,
+            "min_ms": 44.2741428571429
+          },
+          "static_bytes": 80262011.0
+        },
+        {
+          "active": 390,
+          "cargo": 400,
+          "characters": 392,
+          "crowding_ms": {
+            "max_ms": 155.141666666667,
+            "median_ms": 117.511,
+            "min_ms": 103.290333333333
+          },
+          "pairs": 446,
+          "refresh_ms": {
+            "max_ms": 172.302,
+            "median_ms": 135.321333333333,
+            "min_ms": 134.737666666667
+          },
+          "static_bytes": 81600711.0
+        }
+      ],
+      "revision": "1999e29"
+    },
+    "pc-places": {
+      "fixture": {
+        "boats": 0,
+        "cargo": 56,
+        "cars": 10,
+        "characters": 48,
+        "features": 24,
+        "houses": 12,
+        "trains": 3
+      },
+      "phases": {
+        "assign_flags": {
+          "max_ms": 0.01205,
+          "median_ms": 0.01145,
+          "min_ms": 0.01135
+        },
+        "cargo_iteration": {
+          "max_ms": 0.00895,
+          "median_ms": 0.00625,
+          "min_ms": 0.00625
+        },
+        "crowding": {
+          "max_ms": 1.7948,
+          "median_ms": 1.7637,
+          "min_ms": 1.7435
+        },
+        "house_at_door_all": {
+          "max_ms": 0.62325,
+          "median_ms": 0.61945,
+          "min_ms": 0.6173
+        },
+        "riding_bus_stops": {
+          "max_ms": 0.03365,
+          "median_ms": 0.0334,
+          "min_ms": 0.03315
+        },
+        "riding_stations": {
+          "max_ms": 0.02275,
+          "median_ms": 0.0222,
+          "min_ms": 0.0221
+        },
+        "sailing_piers": {
+          "max_ms": 0.0005,
+          "median_ms": 0.00045,
+          "min_ms": 0.00045
+        },
+        "stable_set_wish_all": {
+          "max_ms": 0.021,
+          "median_ms": 0.0185,
+          "min_ms": 0.0183
+        },
+        "whole_refresh": {
+          "max_ms": 3.3192,
+          "median_ms": 3.27915,
+          "min_ms": 3.18615
+        },
+        "wish_body_all": {
+          "max_ms": 1.35095,
+          "median_ms": 1.33465,
+          "min_ms": 1.3237
+        }
+      },
+      "places": [
+        "trip",
+        "bus"
+      ],
+      "scaling": [
+        {
+          "active": 46,
+          "cargo": 56,
+          "characters": 48,
+          "crowding_ms": {
+            "max_ms": 1.73871428571429,
+            "median_ms": 1.73671428571429,
+            "min_ms": 1.73328571428571
+          },
+          "pairs": 206,
+          "refresh_ms": {
+            "max_ms": 3.23842857142857,
+            "median_ms": 3.18271428571429,
+            "min_ms": 3.17028571428571
+          },
+          "static_bytes": 79310806.0
+        },
+        {
+          "active": 94,
+          "cargo": 104,
+          "characters": 96,
+          "crowding_ms": {
+            "max_ms": 6.60042857142857,
+            "median_ms": 6.54557142857143,
+            "min_ms": 6.46414285714286
+          },
+          "pairs": 210,
+          "refresh_ms": {
+            "max_ms": 9.98114285714286,
+            "median_ms": 9.71457142857143,
+            "min_ms": 9.61928571428571
+          },
+          "static_bytes": 79659478.0
+        },
+        {
+          "active": 190,
+          "cargo": 200,
+          "characters": 192,
+          "crowding_ms": {
+            "max_ms": 33.9981428571429,
+            "median_ms": 30.7264285714286,
+            "min_ms": 26.0481428571429
+          },
+          "pairs": 276,
+          "refresh_ms": {
+            "max_ms": 34.47,
+            "median_ms": 32.7532857142857,
+            "min_ms": 31.8067142857143
+          },
+          "static_bytes": 80298782.0
+        },
+        {
+          "active": 390,
+          "cargo": 400,
+          "characters": 392,
+          "crowding_ms": {
+            "max_ms": 158.850666666667,
+            "median_ms": 135.416666666667,
+            "min_ms": 130.145
+          },
+          "pairs": 446,
+          "refresh_ms": {
+            "max_ms": 152.531333333333,
+            "median_ms": 146.824,
+            "min_ms": 141.164666666667
+          },
+          "static_bytes": 81637482.0
+        }
+      ],
+      "revision": "382d974"
+    },
+    "pc-crowding": {
+      "fixture": {
+        "boats": 0,
+        "cargo": 56,
+        "cars": 10,
+        "characters": 48,
+        "features": 24,
+        "houses": 12,
+        "trains": 3
+      },
+      "phases": {
+        "assign_flags": {
+          "max_ms": 0.01175,
+          "median_ms": 0.01175,
+          "min_ms": 0.0117
+        },
+        "cargo_iteration": {
+          "max_ms": 0.0094,
+          "median_ms": 0.0067,
+          "min_ms": 0.00655
+        },
+        "crowding": {
+          "max_ms": 0.69745,
+          "median_ms": 0.6825,
+          "min_ms": 0.66375
+        },
+        "house_at_door_all": {
+          "max_ms": 0.64635,
+          "median_ms": 0.6429,
+          "min_ms": 0.6371
+        },
+        "riding_bus_stops": {
+          "max_ms": 0.0387,
+          "median_ms": 0.03415,
+          "min_ms": 0.03385
+        },
+        "riding_stations": {
+          "max_ms": 0.03055,
+          "median_ms": 0.0227,
+          "min_ms": 0.02255
+        },
+        "sailing_piers": {
+          "max_ms": 0.0005,
+          "median_ms": 0.0005,
+          "min_ms": 0.0005
+        },
+        "stable_set_wish_all": {
+          "max_ms": 0.01905,
+          "median_ms": 0.01865,
+          "min_ms": 0.0186
+        },
+        "whole_refresh": {
+          "max_ms": 2.1671,
+          "median_ms": 2.14335,
+          "min_ms": 2.1315
+        },
+        "wish_body_all": {
+          "max_ms": 1.443,
+          "median_ms": 1.3976,
+          "min_ms": 1.35885
+        }
+      },
+      "places": [
+        "trip",
+        "bus"
+      ],
+      "scaling": [
+        {
+          "active": 46,
+          "cargo": 56,
+          "characters": 48,
+          "crowding_ms": {
+            "max_ms": 0.670714285714286,
+            "median_ms": 0.662285714285714,
+            "min_ms": 0.661285714285714
+          },
+          "pairs": 206,
+          "refresh_ms": {
+            "max_ms": 2.24585714285714,
+            "median_ms": 2.20585714285714,
+            "min_ms": 2.19357142857143
+          },
+          "static_bytes": 79315022.0
+        },
+        {
+          "active": 94,
+          "cargo": 104,
+          "characters": 96,
+          "crowding_ms": {
+            "max_ms": 1.06471428571429,
+            "median_ms": 1.045,
+            "min_ms": 1.00742857142857
+          },
+          "pairs": 210,
+          "refresh_ms": {
+            "max_ms": 4.30985714285714,
+            "median_ms": 4.16314285714286,
+            "min_ms": 4.10942857142857
+          },
+          "static_bytes": 79663694.0
+        },
+        {
+          "active": 190,
+          "cargo": 200,
+          "characters": 192,
+          "crowding_ms": {
+            "max_ms": 2.30971428571429,
+            "median_ms": 2.29671428571429,
+            "min_ms": 2.26685714285714
+          },
+          "pairs": 276,
+          "refresh_ms": {
+            "max_ms": 8.81771428571429,
+            "median_ms": 8.673,
+            "min_ms": 8.57557142857143
+          },
+          "static_bytes": 80302998.0
+        },
+        {
+          "active": 390,
+          "cargo": 400,
+          "characters": 392,
+          "crowding_ms": {
+            "max_ms": 6.73066666666667,
+            "median_ms": 6.558,
+            "min_ms": 6.31933333333333
+          },
+          "pairs": 446,
+          "refresh_ms": {
+            "max_ms": 19.5853333333333,
+            "median_ms": 19.4563333333333,
+            "min_ms": 19.27
+          },
+          "static_bytes": 81641698.0
+        }
+      ],
+      "revision": "48cb9ad"
+    },
+    "pc-final": {
+      "fixture": {
+        "boats": 0,
+        "cargo": 56,
+        "cars": 10,
+        "characters": 48,
+        "features": 24,
+        "houses": 12,
+        "trains": 3
+      },
+      "phases": {
+        "assign_flags": {
+          "max_ms": 0.00885,
+          "median_ms": 0.00825,
+          "min_ms": 0.0081
+        },
+        "cargo_iteration": {
+          "max_ms": 0.0048,
+          "median_ms": 0.0048,
+          "min_ms": 0.00475
+        },
+        "crowding": {
+          "max_ms": 0.57215,
+          "median_ms": 0.5545,
+          "min_ms": 0.5512
+        },
+        "house_at_door_all": {
+          "max_ms": 0.1911,
+          "median_ms": 0.1831,
+          "min_ms": 0.1759
+        },
+        "riding_bus_stops": {
+          "max_ms": 0.02455,
+          "median_ms": 0.02435,
+          "min_ms": 0.02395
+        },
+        "riding_stations": {
+          "max_ms": 0.016,
+          "median_ms": 0.0156,
+          "min_ms": 0.01555
+        },
+        "sailing_piers": {
+          "max_ms": 0.0004,
+          "median_ms": 0.0004,
+          "min_ms": 0.00035
+        },
+        "stable_set_wish_all": {
+          "max_ms": 0.0165,
+          "median_ms": 0.01615,
+          "min_ms": 0.0154
+        },
+        "whole_refresh": {
+          "max_ms": 1.4018,
+          "median_ms": 1.3658,
+          "min_ms": 1.3221
+        },
+        "wish_body_all": {
+          "max_ms": 0.7728,
+          "median_ms": 0.75445,
+          "min_ms": 0.7514
+        }
+      },
+      "places": [
+        "trip",
+        "bus"
+      ],
+      "scaling": [
+        {
+          "active": 46,
+          "cargo": 56,
+          "characters": 48,
+          "crowding_ms": {
+            "max_ms": 0.572142857142857,
+            "median_ms": 0.540571428571429,
+            "min_ms": 0.514857142857143
+          },
+          "pairs": 206,
+          "refresh_ms": {
+            "max_ms": 1.40814285714286,
+            "median_ms": 1.40071428571429,
+            "min_ms": 1.39671428571429
+          },
+          "static_bytes": 79323619.0
+        },
+        {
+          "active": 94,
+          "cargo": 104,
+          "characters": 96,
+          "crowding_ms": {
+            "max_ms": 0.869571428571429,
+            "median_ms": 0.854428571428571,
+            "min_ms": 0.835571428571429
+          },
+          "pairs": 210,
+          "refresh_ms": {
+            "max_ms": 2.516,
+            "median_ms": 2.50471428571429,
+            "min_ms": 2.46985714285714
+          },
+          "static_bytes": 79672291.0
+        },
+        {
+          "active": 190,
+          "cargo": 200,
+          "characters": 192,
+          "crowding_ms": {
+            "max_ms": 1.96828571428571,
+            "median_ms": 1.83785714285714,
+            "min_ms": 1.69314285714286
+          },
+          "pairs": 276,
+          "refresh_ms": {
+            "max_ms": 5.28585714285714,
+            "median_ms": 5.11928571428571,
+            "min_ms": 5.035
+          },
+          "static_bytes": 80311595.0
+        },
+        {
+          "active": 390,
+          "cargo": 400,
+          "characters": 392,
+          "crowding_ms": {
+            "max_ms": 5.41,
+            "median_ms": 5.185,
+            "min_ms": 4.866
+          },
+          "pairs": 446,
+          "refresh_ms": {
+            "max_ms": 11.842,
+            "median_ms": 11.7736666666667,
+            "min_ms": 11.1753333333333
+          },
+          "static_bytes": 81650295.0
+        }
+      ],
+      "revision": "ff4396c"
+    }
+  },
+  "pc_house_prototype": {
+    "fixture": {
+      "boats": 0,
+      "cargo": 56,
+      "cars": 10,
+      "characters": 48,
+      "features": 24,
+      "houses": 12,
+      "trains": 3
+    },
+    "house_trial_live": {
+      "max_ms": 0.53068,
+      "median_ms": 0.522266666666667,
+      "min_ms": 0.512446666666667
+    },
+    "house_trial_shared": {
+      "max_ms": 0.1044,
+      "median_ms": 0.103093333333333,
+      "min_ms": 0.0907333333333333
+    }
+  },
+  "pc_muse_yards": {
+    "cargo": 37,
+    "features": 6,
+    "active": 36,
+    "repetitions": 20,
+    "mean_ms_before_after": {
+      "refresh_wishes": [
+        3.897,
+        0.864
+      ],
+      "wish_for_direct": [
+        2.727,
+        0.561
+      ],
+      "open_places_direct": [
+        2.458,
+        0.295
+      ],
+      "play_spots": [
+        2.06,
+        1.967
+      ],
+      "crowding": [
+        0.973,
+        0.281
+      ],
+      "home_is_free": [
+        0.26,
+        0.268
+      ]
+    },
+    "crowding_scaling_mean_ms": {
+      "100": [
+        6.721,
+        1.476
+      ],
+      "200": [
+        26.613,
+        4.737
+      ],
+      "400": [
+        101.718,
+        13.303
+      ]
+    }
+  },
+  "verification": {
+    "full_revision": "742a846cde3a4675308cdd42415bcc0677d673ef",
+    "full_suites": 14,
+    "full_checks": 10992,
+    "full_failed_suites": 0,
+    "parity_snapshots": 11,
+    "parity_sha256": "b0fd48c852431d70b9555eb510f6074ee33ea7f6c74fb48f846131e7a22ec648"
+  }
+}

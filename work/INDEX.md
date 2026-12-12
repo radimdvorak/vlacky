@@ -7,6 +7,7 @@ Složka obsahuje pracovní studie, benchmarky a návrhy. Nečti ji celou. Nejdř
 Soubory, které se čtou při práci a udržují se.
 
 - `ai-workflow.md`: role agentů, delegování, Relay a kvóty
+- `ai-workflow-evidence.md`: naměřená spotřeba a kvóty při použití AI workflow
 - `maintenance-audit.md`: audit architektury a efektivity AI (Maintenance I)
 - `maintenance-benchmarks.md`: zmrazené úlohy T1–T4 a protokol měření (Maintenance II)
 - `maintenance-ii.md`: výsledky Maintenance II (izolace sondy, AI kontext, rozdělení testů)
@@ -23,6 +24,16 @@ Soubory, které se čtou při práci a udržují se.
 - `maintenance-vi-e5-plan.md`: návrh E5, diagnostika pomalých snímků na A7 (P50 vs P95), minimální měřicí sada; provedeno, viz výsledky
 - `maintenance-vi-e-results.md`: VI-E závěrečné zkrácené A/B 0.32.0 (`O1+O2`) vs produkce VI (`stress`, S2, S3 na A7, okno 30 s + ustálená část), bez regrese; Moto G73 nezměřen
 - `maintenance-vi-e5-results.md`: E5 výsledky, harness `hitch_gameplay` (sondy i `-HitchNoProbes`), M0 režie sond a M1 atribuce pomalých snímků na A7 (primární vs následné, H1–H5, čistý běh bez sond); volitelné `-SteadyFromSeconds` v běžném benchmarku
+- `maintenance-vii-a.md`: Galaxy Tab A7, diagnostika pomalých snímků ve scéně Character Art VI, izolace zátěže v `regular` a párové srovnání se zdrojem 0.35.0
+- `maintenance-vii-b.md`: optimalizace obnovy přání, funkční parita, rozpad CPU na PC a srovnání plynulosti na Galaxy Tab A7
+- `maintenance-vii-c.md`: Galaxy Tab A7, srovnání fyzického 3D bufferu, frame guard a snímky z displeje
+- `maintenance-vii-d.md`: rozpad synchronizace 3D, předpočet silniční výšky a potvrzení CPU úspory na Galaxy Tab A7
+- `maintenance-vii-summary.md`: závěrečné společné měření na Galaxy Tab A7 a předání Maintenance VII pro integraci
+- `character-art-vi.md`: Character Art VI — VI-A animace chůze vertex shaderem, VI-A2 pevné části bez vlastního shaderu (dlouhodobý kompatibilní fallback, funkčně ověřeno na Moto G73), VI-A3 gait (profil `cubic` přijat uživatelem jako výchozí při zapnuté animaci; naklánění trupu jen dokumentovaný experiment), A7 společné ověření shaderu a pevných částí na Galaxy Tab A7, limit animovaných a realistické A7 měření (24 chodců, limity 32/16)
+- `character-art-vi-b-plan.md`: původní návrh VI-B (provedeno, skutečný výsledek je v `character-art-vi-b.md`)
+- `character-art-vi-b.md`: VI-B animace všech 18 vzhledů a sezónního oblečení, audit geometrie, PC A/B
+- `character-art-vi-c.md`: VI-C animace pěti dřevěných zvířátek shaderem a pevnými částmi
+- `character-art-vi-integration.md`: VI-Integration I — společný limit, cache a životnost instancí, review, měření na PC, A7 a G73 (`benchmarks/character-art-vi-integration-{pc,mobile,scaling}-2026-12-12.json`)
 - `world-state.md`: čtecí API a vlastnictví stavu světa
 - `release-actions.md`: vydávání z GitHub Actions
 - `crash-reporting.md`: hlášení chyb přes Sentry

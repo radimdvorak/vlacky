@@ -1,10 +1,12 @@
 ﻿[CmdletBinding()]
 param(
     [switch]$Install, [switch]$Check, [switch]$InstallTemplates,
-    [switch]$Release, [switch]$InitializeSigning, [switch]$PerformanceProbe, [switch]$View3DProbe, [switch]$CrashProbe, [switch]$ShadowProbe, [switch]$UploadProbe,
+    [switch]$Release, [switch]$InitializeSigning, [switch]$PerformanceProbe, [switch]$View3DProbe, [switch]$WalkProbe, [switch]$CrashProbe, [switch]$ShadowProbe, [switch]$UploadProbe, [switch]$GameBenchmark,
     [ValidateSet('arm64','x86_64')][string]$Architecture = 'arm64',
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
+    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr','scale','closeup','a7wish','a7wish_live','a7res','a7res80','a7sync','a7final')][string]$WalkMode = '',
+    [ValidateSet('0','8','16','32')][string]$WalkLimit = '',
     [string]$Godot = $env:GODOT_CONSOLE, [string]$Device, [string]$Jdk, [string]$Sdk,
     [string]$Version, [string]$SentryDsn = $env:SENTRY_DSN,
     # CI builds the release APK without any key; apksigner signs it afterwards.
@@ -14,7 +16,13 @@ param(
     [string]$Output = (Join-Path ([IO.Path]::GetTempPath()) 'vlacky-android\vlacky.apk')
 )
 . "$PSScriptRoot\android-common.ps1"
+if ($GameBenchmark) {
+    if ($PerformanceProbe -or $WalkProbe -or $View3DProbe -or $CrashProbe -or $ShadowProbe -or $UploadProbe) { throw 'GameBenchmark nelze kombinovat s jinými sondami.' }
+    if ($Release) { throw 'GameBenchmark je ladicí balíček; nekombinujte s -Release.' }
+}
 if ($View3DProbe) { $PerformanceProbe = $true }
+if ($WalkProbe) { $PerformanceProbe = $true }
+if ($WalkProbe -and ($CrashProbe -or $ShadowProbe -or $UploadProbe -or $View3DProbe -or $Install)) { throw 'WalkProbe je samostatné měřicí APK; nekombinujte s ostatními sondami.' }
 if ($Unsigned -and (-not $Release -or $Install -or $PerformanceProbe -or $ShadowProbe)) { throw 'Unsigned je jen pro samostatné release APK; použijte s -Release, bez Install a sond.' }
 if ($ShadowProbe -and ($CrashProbe -or $PerformanceProbe -or $Install)) { throw 'ShadowProbe je samostatné APK; nekombinujte s CrashProbe, PerformanceProbe ani Install.' }
 if ($UploadProbe -and ($CrashProbe -or $PerformanceProbe -or $ShadowProbe -or $Install -or $Release)) { throw 'UploadProbe je samostatné ladicí APK; nekombinujte s ostatními volbami.' }
@@ -125,6 +133,12 @@ if ($PerformanceProbe) {
         Copy-Item -LiteralPath (Join-Path $projectRoot 'experiments\view3d\tablet_entry.tscn') -Destination (Join-Path $stage 'performance_probe.tscn')
         $preset = $preset -replace ', experiments/\*', ''
     }
+    if ($WalkProbe) {
+        # Character Art VI-A walk benchmark: committed scene under experiments/,
+        # so the export exclusion for experiments/ must go like View3DProbe.
+        Copy-Item -LiteralPath (Join-Path $projectRoot 'experiments\view3d\walk_benchmark.tscn') -Destination (Join-Path $stage 'performance_probe.tscn')
+        $preset = $preset -replace ', experiments/\*', ''
+    }
     $preset = $preset.Replace('package/unique_name="cz.vlacky.hra"', 'package/unique_name="cz.vlacky.hra.benchmark"')
     $preset = $preset.Replace('package/name="Vláčky"', 'package/name="Vláčky – měření"')
     # Sentry's Android backend requires Gradle, including in 3D experiments.
@@ -150,6 +164,18 @@ if ($UploadProbe) {
 }
 $stageProject = Join-Path $stage 'project.godot'
 $projectText = Get-Content -LiteralPath $stageProject -Raw -Encoding UTF8
+if ($GameBenchmark) {
+    # Real game (main scene unchanged) in the benchmark package/data
+    # directory, for production-default first-run measurements.
+    $preset = $preset.Replace('package/unique_name="cz.vlacky.hra"', 'package/unique_name="cz.vlacky.hra.benchmark"')
+    $preset = $preset.Replace('package/name="Vláčky"', 'package/name="Vláčky – měření"')
+    # export-debug APK, so a seeded test world can be copied in with run-as.
+    # The script signs it with the debug key; installing over a release-signed
+    # benchmark package needs a manual re-sign (apksigner).
+    $preset = $preset.Replace('package/unique_name="cz.vlacky.hra.benchmark"', "package/unique_name=`"cz.vlacky.hra.benchmark`"`npackage/debuggable=true")
+    Write-Utf8 $presetPath $preset
+    $projectText = $projectText.Replace('enabled=PackedStringArray("res://addons/android_updates/plugin.cfg")', 'enabled=PackedStringArray()')
+}
 if ($CrashProbe) { $projectText = $projectText.Replace('run/main_scene="res://main.tscn"', 'run/main_scene="res://crash_probe.tscn"') }
 if ($UploadProbe) { $projectText = $projectText.Replace('run/main_scene="res://main.tscn"', 'run/main_scene="res://upload_probe.tscn"') }
 if ($ShadowProbe) { $projectText = $projectText.Replace('run/main_scene="res://main.tscn"', 'run/main_scene="res://shadow_probe.tscn"') }
@@ -164,6 +190,14 @@ if ($RenderingMethod) {
     $projectText = $projectText.Replace('renderer/rendering_method.mobile="gl_compatibility"', "renderer/rendering_method.mobile=`"$RenderingMethod`"")
     $projectText = $projectText.Replace('config/features=PackedStringArray("4.7", "GL Compatibility")', "config/features=PackedStringArray(`"4.7`", `"$feature`")")
     Write-Output "Renderer in this build: $RenderingMethod"
+}
+if ($WalkProbe -and $WalkMode) {
+    # VI-A2: bake the walk variant (shader vs rigid parts) into the probe.
+    $projectText += "`n[experiment]`n`nwalk_mode=`"$WalkMode`"`n"
+}
+if ($WalkProbe -and $WalkLimit) {
+    # VI-A3 limit: bake the requested animated limit into the probe.
+    $projectText += "`n[experiment]`n`nwalk_limit=$WalkLimit`n"
 }
 if ($PictureFactor -gt 0) {
     # One picture size for every build, so two renderers draw the same pixels.

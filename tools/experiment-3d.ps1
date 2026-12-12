@@ -59,7 +59,12 @@ param(
     [ValidateRange(1,1000)][double]$HitchThreshold = 0,
     [ValidateRange(1,1000)][double]$HitchMinorThreshold = 0,
     [ValidateRange(1,600)][double]$HitchSeconds = 0,
-    [ValidateSet('near','cab','both')][string]$HitchViews = 'both'
+    [ValidateSet('near','cab','both')][string]$HitchViews = 'both',
+    # VII-A one-factor hitch switches (defaults are production).
+    [ValidateSet('','off','on')][string]$HitchShadows = '',
+    [ValidateSet('','0','8','16','32')][string]$HitchWalkLimit = '',
+    [switch]$HitchTrafficOff,
+    [ValidateRange(0.25,1.0)][double]$HitchViewportScale = 1.0
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
@@ -102,6 +107,8 @@ if ($HitchGameplay -and ($Gameplay -or $PeopleOnly -or $Scenario -or $GameplayGa
 if ($HitchGameplay -and $Fixture -eq 'demo') { throw 'hitch_gameplay vyžaduje -Fixture regular nebo stress.' }
 if ($HitchNoProbes -and -not $HitchGameplay) { throw '-HitchNoProbes platí jen s -HitchGameplay.' }
 if (-not $HitchGameplay -and ($HitchThreshold -gt 0 -or $HitchMinorThreshold -gt 0 -or $HitchSeconds -gt 0 -or $HitchViews -ne 'both')) { throw 'Hitch parametry platí jen s -HitchGameplay.' }
+if (-not $HitchGameplay -and ($HitchShadows -or $HitchWalkLimit -ne '' -or $HitchTrafficOff -or $HitchViewportScale -lt 1.0)) { throw 'Hitch přepínače platí jen s -HitchGameplay.' }
+if ($HitchGameplay -and $RenderScale -lt 1.0) { throw '-RenderScale pro hitch_gameplay nepoužívejte; použijte -HitchViewportScale (fyzický rozměr viewportu).' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople je alias varianty C; nekombinujte ho s variantou D.' }
 if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 if ($CpuCost -and $FixedStep) { throw '-CpuCost měří skutečný čas a nelze ho kombinovat s -FixedStep.' }
@@ -152,6 +159,10 @@ if ($HitchGameplay) {
     if ($HitchMinorThreshold -gt 0) { $userArguments += ('"--hitch-minor-threshold={0}"' -f $HitchMinorThreshold.ToString([Globalization.CultureInfo]::InvariantCulture)) }
     if ($HitchSeconds -gt 0) { $userArguments += ('"--hitch-seconds={0}"' -f $HitchSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)) }
     if ($HitchViews -ne 'both') { $userArguments += ('"--hitch-views={0}"' -f $HitchViews) }
+    if ($HitchShadows) { $userArguments += ('"--hitch-shadows={0}"' -f $HitchShadows) }
+    if ($HitchWalkLimit -ne '') { $userArguments += ('"--hitch-walk-limit={0}"' -f $HitchWalkLimit) }
+    if ($HitchTrafficOff) { $userArguments += '--hitch-traffic-off' }
+    if ($HitchViewportScale -lt 1.0) { $userArguments += ('"--hitch-viewport-scale={0}"' -f $HitchViewportScale.ToString([Globalization.CultureInfo]::InvariantCulture)) }
     $userArguments += ('"--hitch-dir={0}"' -f $directory)
 }
 if ($GameplayGarden) { $userArguments += "--gameplay-garden" }
@@ -196,6 +207,12 @@ if ($Test -or $Benchmark -or $Wait) {
             if ($guarded.Count) { throw "Frame guard nebyl vypnutý ve všech případech: $directory" }
             $wrongScale = @($report.results | Where-Object { [Math]::Abs([double]$_.render_scale - $RenderScale) -gt 0.001 })
             if ($wrongScale.Count) { throw "Měření neběželo na render scale $RenderScale`: $directory" }
+        }
+        if ($HitchGameplay) {
+            if ($report.hitch.traffic_paused -ne [bool]$HitchTrafficOff) { throw "Hitch traffic pause mismatch: $directory" }
+            if ([Math]::Abs([double]$report.hitch.viewport_scale - $HitchViewportScale) -gt 0.001) { throw "Hitch neběžel s viewport scale $HitchViewportScale`: $directory" }
+            if ($HitchWalkLimit -ne '' -and $report.hitch.walk_limit -ne [int]$HitchWalkLimit) { throw "Hitch neběžel s walk limitem $HitchWalkLimit`: $directory" }
+            if ($HitchShadows -eq 'off' -and @($report.results | Where-Object { $_.shadows -ne $false }).Count) { throw "Hitch stíny nebyly vypnuté: $directory" }
         }
     }
     if ($Benchmark -and $stdout -notmatch 'PC frame comparison complete') { throw 'Chybí úspěšný výsledek měření.' }

@@ -8,6 +8,7 @@ const PersonLooks := preload("res://scripts/person_looks.gd")
 const PersonOutfits := preload("res://scripts/person_outfits.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
+const PersonWalk := preload("res://scripts/view3d/person_walk.gd")
 const CHARACTER_NEAR := 70.0
 const CHARACTER_MEDIUM := 25.0
 var view
@@ -68,6 +69,14 @@ var world_cache_releases := 0
 var shapes_built := 0
 ## The C/D display mode the cached person templates were built for.
 var _built_variant_serial := 0
+## The walk-pilot switch the cached shapes were built for: the UV2 attribute
+## is baked into a shape only while the switch is on, so toggling it drops
+## the shapes (rebuilt lazily) together with the colour variants.
+var _built_walk := false
+## The VI-C animal walk switch the cached animal templates were built
+## for (UV2 part attribute on LOD 0/1 while on); a toggle drops the
+## animal templates like the person walk toggle drops person shapes.
+var _built_animal_walk := false
 var variants_built := 0
 var shape_ms := 0.0
 var variant_ms := 0.0
@@ -210,12 +219,25 @@ func mesh(kind: String, color: Color, lod: int, look := 0, dress := -1) -> Dicti
 
 
 func _animal_mesh(kind: String, lod: int) -> Dictionary:
+	_sync_animal_walk()
 	var key := [kind, lod]
 	if not animal_templates.has(key):
-		var part := AnimalModel.new().build(view, kind, lod)
+		var part := AnimalModel.new().build(view, kind, lod, _built_animal_walk)
 		animal_templates[key] = {"mesh": part.mesh, "material": part.material_override}
 		part.free()
 	return animal_templates[key]
+
+
+## Drops the animal templates (and their rigid derived entries) when
+## the animal walk switch changed since they were built, so the next
+## build matches the switch exactly like the person walk toggle.
+func _sync_animal_walk() -> void:
+	var walk_now := _animal_walk_on()
+	if walk_now != _built_animal_walk:
+		_built_animal_walk = walk_now
+		for key in animal_templates.keys():
+			_release_rigid_for_mesh(animal_templates[key].mesh)
+		animal_templates.clear()
 
 
 ## The view's season for the dress derivation; views without the new field (older
@@ -263,7 +285,13 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 					shapes_built += 1
 				_mark_shape(person_look, lod, person_dress)
 				var variant_started := Time.get_ticks_usec()
-				var built: ArrayMesh = shape.variant(color)
+				# The template always carries the plain vertex material; the
+				# walk material (with its per-instance uniform slots) is only
+				# put on instances actually walking, by the view's helper, so a
+				# standing crowd reserves no instance-uniform slots. The mesh
+				# gains the UV2 walk attribute while the pilot switch is on.
+				var walk_on := _walk_on() and lod < 2
+				var built: ArrayMesh = shape.variant(color, walk_on)
 				var entry := {"mesh": built, "material": view.vertex_material()}
 				templates[key] = entry
 				variant_ms += (Time.get_ticks_usec() - variant_started) / 1000.0
@@ -312,9 +340,50 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 		templates[key] = {"mesh": result, "material": atlas_material}
 	return templates[key]
 
+func _walk_on() -> bool:
+	return _walk_request_on("person_walk_request")
+
+
+## The animal twin of `_walk_on`: UV2 is baked into animal templates
+## (LOD 0/1) while any animal walk technique will run, decided by the
+## same single `pick_technique` on the animal request.
+func _animal_walk_on() -> bool:
+	return _walk_request_on("animal_walk_request")
+
+
+## The one normalization shared by both families: UV2 is baked into
+## templates while any walk technique will run for the given request
+## field (shader deform and the rigid split both read the part codes
+## from it). The decision is the same single `pick_technique` the view
+## uses: a rigid request (or the rigid fallback on a PowerVR device)
+## bakes UV2 with no shader involved; only a pure off request skips
+## it, and the one shared animated limit applies to both families —
+## at a normalized 0 neither family bakes UV2 (same as pure off).
+func _walk_request_on(request_field: String) -> bool:
+	var opts = _options()
+	if opts == null:
+		return false
+	var raw = opts.get(request_field)
+	var requested := String(raw) if raw != null else ""
+	if requested == "off" or requested.is_empty():
+		return false
+	var raw_limit = opts.get("person_walk_max_animated")
+	if raw_limit != null and PersonWalk.normalize_animated_limit(int(raw_limit)) == 0:
+		# A zero animated limit disables the walk entirely: no UV2
+		# baking either (same as a pure off request).
+		return false
+	var powervr: bool = view != null and view.get("shadow_compatibility") == true
+	return PersonWalk.pick_technique(requested, powervr) != PersonWalk.TECHNIQUE_NONE
+
+
 ## A C/D display mode change drops the person templates built for the previous one.
 func _sync_variant() -> void:
 	if PersonLookAssign.variant_serial != _built_variant_serial: _drop_person_templates()
+	var walk_now := _walk_on()
+	if walk_now != _built_walk:
+		_built_walk = walk_now
+		shapes.clear()
+		_drop_person_templates()
 
 
 ## The 8-bit quantised colour used in a person key: the same value as
@@ -324,11 +393,25 @@ static func _person_key_colour(color: Color) -> Color:
 	return Color8(clampi(color.r8, 0, 255), clampi(color.g8, 0, 255), clampi(color.b8, 0, 255), clampi(color.a8, 0, 255))
 
 
+## Releases the rigid derived entry split from one template mesh when the
+## variant goes away (LRU eviction, template drop, seasonal prune, animal
+## template drop). The one shared helper keeps it pinned while a live
+## figure of either family still draws from it.
+func _release_rigid_for_mesh(mesh: Mesh) -> void:
+	if mesh == null or view == null:
+		return
+	var helper = view.get("_person_walk")
+	if helper != null and helper.has_method("release_rigid_source"):
+		helper.call("release_rigid_source", mesh)
+
+
 ## Remembers a variant use for the LRU bound. Removing an evicted mesh is safe:
 ## a live MeshInstance keeps its own reference, only the cache entry is dropped.
 func _touch_variant(key: Array) -> void:
 	if person_variant_limit <= 0:
 		# No retained cache: the caller already holds the freshly built entry.
+		var no_cache_entry = templates.get(key)
+		if no_cache_entry != null: _release_rigid_for_mesh(no_cache_entry.mesh)
 		templates.erase(key)
 		_variant_uses.erase(key)
 		return
@@ -343,6 +426,8 @@ func _touch_variant(key: Array) -> void:
 				oldest = used
 				oldest_key = candidate
 		if oldest_key.is_empty(): break
+		var evicted_entry = templates.get(oldest_key)
+		if evicted_entry != null: _release_rigid_for_mesh(evicted_entry.mesh)
 		templates.erase(oldest_key)
 		_variant_uses.erase(oldest_key)
 		cache_evictions += 1
@@ -363,6 +448,8 @@ func release_world_cache() -> void:
 	shape_ms = 0.0
 	variant_ms = 0.0
 	_drop_person_templates()
+	for key in animal_templates.keys():
+		_release_rigid_for_mesh(animal_templates[key].mesh)
 	animal_templates.clear()
 
 
@@ -375,8 +462,13 @@ func _drop_person_templates() -> void:
 	_ready_masks = _fresh_masks()
 	_variant_clock = 0
 	_variant_uses.clear()
+	var dropped_meshes: Array = []
 	for key in templates.keys():
-		if key is Array and key.size() > 0 and key[0] == "person": templates.erase(key)
+		if key is Array and key.size() > 0 and key[0] == "person":
+			dropped_meshes.append(templates[key].mesh)
+			templates.erase(key)
+	for mesh in dropped_meshes:
+		_release_rigid_for_mesh(mesh)
 
 
 ## Marks a shape ready. The dress index comes from the normalized cache entrance
@@ -435,6 +527,8 @@ func _prune_seasonal_shapes() -> void:
 			if key[3] != PersonOutfits.normalize_dress(variant_look, _current_dress) and key[3] != PersonOutfits.normalize_dress(variant_look, _previous_dress) and key[3] != int(_displayed_by_look.get(variant_look, -1)):
 				dropped.append(key)
 	for key in dropped:
+		var pruned_entry = templates.get(key)
+		if pruned_entry != null: _release_rigid_for_mesh(pruned_entry.mesh)
 		templates.erase(key)
 		_variant_uses.erase(key)
 
@@ -521,6 +615,18 @@ func person_cache_bytes() -> int:
 		seen[mesh] = true
 		total += mesh_bytes(mesh)
 	for shape in shapes.values(): total += shape.bytes()
+	# VI-A2: the cached rigid submeshes split from those templates count
+	# too, plus any source mesh only the derived cache still retains (its
+	# variant already left the template cache, e.g. pinned by a live
+	# figure) — those bytes are held nowhere else in this accounting.
+	if view != null:
+		var helper = view.get("_person_walk")
+		if helper != null and helper.has_method("rigid_cache_bytes"):
+			total += int(helper.call("rigid_cache_bytes"))
+			if helper.has_method("rigid_cached_sources"):
+				for source in helper.call("rigid_cached_sources"):
+					if source != null and not seen.has(source):
+						total += mesh_bytes(source)
 	return total
 
 
@@ -532,6 +638,7 @@ static func mesh_bytes(mesh: Mesh) -> int:
 		if arrays[Mesh.ARRAY_NORMAL] != null: total += arrays[Mesh.ARRAY_NORMAL].size() * 12
 		if arrays[Mesh.ARRAY_COLOR] != null: total += arrays[Mesh.ARRAY_COLOR].size() * 16
 		if arrays[Mesh.ARRAY_INDEX] != null: total += arrays[Mesh.ARRAY_INDEX].size() * 4
+		if arrays[Mesh.ARRAY_TEX_UV2] != null: total += arrays[Mesh.ARRAY_TEX_UV2].size() * 8
 	return total
 
 
@@ -569,20 +676,38 @@ func set_character_lod(model: Node3D, lod: int) -> void:
 		var template: Dictionary = model.animal_levels[level]
 		part.mesh = template.mesh
 		part.material_override = template.material
+		# Same assignment-time hook as persons: a walk material must
+		# follow the level switch at once (re-applied below LOD 2,
+		# dropped at LOD 2), batched by the view.
+		if view != null and view.has_method("on_character_lod_switched"):
+			view.on_character_lod_switched(model)
 		return
 	_set_mesh(part, model.get_meta("character_kind"), model.get_meta("character_color"), level,
 		model.get_meta("character_look"), int(model.get_meta("character_dress", 1 if model.get_meta("character_christmas", false) else 0)))
+	# A walk material on this instance must follow the level switch at once
+	# (re-applied below LOD 2, dropped at LOD 2), not wait for the next sync.
+	if view != null and view.has_method("on_character_lod_switched"):
+		view.on_character_lod_switched(model)
 
 
 ## A fixed LOD 0 character using the same template as the camera-driven LODs.
+## Carries the same normalized look/dress metadata as `character()` for
+## diagnostics and future per-look decisions; rigid eligibility itself is
+## decided by the mesh's UV2 part codes, not by metadata (VI-B).
 func still_character(kind: String, color: Color, look := 0) -> Node3D:
+	var person_look: int = PersonLooks.normalize(look) if kind == "person" else 0
+	var person_dress: int = PersonOutfits.normalize_dress(person_look, PersonOutfits.dress_for(_view_season(), view.christmas if view != null else false)) if kind == "person" else 0
 	var model := Node3D.new()
 	view.payload_root.add_child(model)
 	var part := MeshInstance3D.new()
 	model.add_child(part)
-	var template := mesh(kind, color, 0, look)
+	var template := mesh(kind, color, 0, person_look, person_dress)
 	part.mesh = template.mesh
 	part.material_override = template.material
+	# Only the look/dress pair: the still path's contract (no character_kind
+	# or lod_level metadata) stays as it was for the non-LOD payloads.
+	model.set_meta("character_look", person_look)
+	model.set_meta("character_dress", person_dress)
 	return model
 
 
@@ -855,7 +980,16 @@ static func level(camera: Camera3D, logical_height: float, center: Vector3, exte
 	if previous == 2 and pixels <= medium_limit * 1.15: return 2
 	return 0 if pixels > near_limit else (1 if pixels > medium_limit else 2)
 
+## One LOD pass (possibly one slice of a sliced pass). Afterwards the view
+## gets a single finish call so batched reactions to LOD switches (the
+## walk-animation slot selection) run once per pass, not per figure.
 func update(logical_height: float, force := false) -> void:
+	_update_pass(logical_height, force)
+	if view != null and view.has_method("on_character_lod_pass_finished"):
+		view.on_character_lod_pass_finished()
+
+
+func _update_pass(logical_height: float, force := false) -> void:
 	var now := Time.get_ticks_msec()
 	var camera: Camera3D = view.camera
 	var pixel_scale := logical_height / (2.0 * tan(deg_to_rad(camera.fov) * 0.5))

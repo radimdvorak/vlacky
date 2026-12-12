@@ -18,7 +18,8 @@ const MAX_SLOW := 2000
 const BASELINE_CAP := 6000
 const COLUMNS := ["t", "frame_ms", "update_ms", "render_ms", "before_ms", "draw_wait_ms", "camera_ms", "lod_ms", "sync_ms", "traffic_ms", "train_ms", "lod_changes", "builds", "guard", "viewport_w", "distance", "speed", "prims", "draws", "mem_mb",
 	"guard_delta", "view_environment_ms", "view_boats_ms", "view_payloads_ms", "view_gates_ms", "view_depots_ms", "view_playgrounds_ms", "view_gardens_ms", "view_switches_ms", "grid_build_ms", "advance_ms",
-	"traffic_substeps", "traffic_delta_ms", "objects", "nodes", "objects_delta", "nodes_delta", "rest_ms", "prev_slow", "prev_substeps"]
+	"traffic_substeps", "traffic_delta_ms", "objects", "nodes", "objects_delta", "nodes_delta", "rest_ms", "prev_slow", "prev_substeps",
+	"frame", "wall_ms", "viewport_cpu_ms", "viewport_gpu_ms"]
 ## The first five are the top-level systems; their sum is subtracted from the frame update. The rest
 ## are children of `view.sync` and `traffic.process` and are for attribution, never added to it.
 const PROBES := ["controller.camera", "controller.model_lod", "view.sync", "traffic.process", "train.process",
@@ -110,7 +111,7 @@ func start(lod_changes: int, builds: int, guard := 0) -> void:
 ## One finished frame. `focus` is the camera focus on the map plane (x, z), `distance` its distance
 ## and `yaw` its heading; the speed is the movement of those since the last frame. `traffic_delta_ms`
 ## is the frame delta the road traffic actually received.
-func record(t: float, frame_ms: float, update_ms: float, render_ms: float, before_ms: float, lod_changes: int, builds: int, guard: int, viewport_w: int, focus: Vector3, distance: float, yaw: float, draw_wait_ms := 0.0, traffic_delta_ms := 0.0) -> void:
+func record(t: float, frame_ms: float, update_ms: float, render_ms: float, before_ms: float, lod_changes: int, builds: int, guard: int, viewport_w: int, focus: Vector3, distance: float, yaw: float, draw_wait_ms := 0.0, traffic_delta_ms := 0.0, frame_index := -1, wall_unix_ms := 0.0, viewport_cpu_ms := -1.0, viewport_gpu_ms := -1.0) -> void:
 	var started := Time.get_ticks_usec()
 	var slot := _head
 	var column := 0
@@ -149,7 +150,8 @@ func record(t: float, frame_ms: float, update_ms: float, render_ms: float, befor
 	var guard_delta := guard - _last_guard
 	var row := [t, frame_ms, update_ms, render_ms, before_ms, draw_wait_ms, _probes[0], _probes[1], _probes[2], _probes[3], _probes[4], lod_changes - _last_lod_changes, builds - _last_builds, guard, viewport_w, distance, speed, Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), _mem,
 		guard_delta, _probes[5], _probes[6], _probes[7], _probes[8], _probes[9], _probes[10], _probes[11], _probes[12], _probes[13], _probes[14],
-		substeps, traffic_delta, objects, nodes, objects_delta, nodes_delta, rest, 1.0 if _previous_slow else 0.0, _previous_substeps]
+		substeps, traffic_delta, objects, nodes, objects_delta, nodes_delta, rest, 1.0 if _previous_slow else 0.0, _previous_substeps,
+		float(frame_index), wall_unix_ms, viewport_cpu_ms, viewport_gpu_ms]
 	_last_lod_changes = lod_changes
 	_last_builds = builds
 	_last_guard = guard

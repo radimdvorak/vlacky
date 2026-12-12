@@ -89,6 +89,11 @@ var arrived := false
 ## or "platform"}. Saved, so that a walk interrupted by saving goes on after loading; any
 ## other move of the figure (lifting, placing) ends it.
 var walk_goal: Dictionary = {}
+## Presentation-only mirror of "the current tween is a route walk" for the
+## 3D view's limb animation: set by `walk_to()`, cleared by `place()`/`lift()`.
+## Never saved and never read by the simulation; `walk_goal` above stays the
+## saved route state.
+var _route_walk := false
 var _walk_done: Callable
 ## "playground" or "garden": the thought bubble of a character standing in front of
 ## its house, shown only while such a place exists. Never saved; main recomputes it.
@@ -142,6 +147,9 @@ const WALK_HOP_HEIGHT := 0.04
 ## World units of one walking step; the bounce keeps this rhythm across the short
 ## route segments, so a bend does not make the figure vibrate.
 const WALK_STRIDE := 22.0
+## Metres per world unit (`WorldScale.SCALE`), for the read-only travelled
+## route distance the 3D limb gait derives its own 0.35 m stride from.
+const METRES_PER_UNIT := 0.02
 ## A tiny change of the visible bob does not need a redraw; the map position is
 ## moved by the node transform anyway.
 const BOB_REDRAW_STEP := 0.05
@@ -150,6 +158,12 @@ var _walk_progress := 0.0
 var _walk_phase := 0.0
 var _walk_phase_start := 0.0
 var _walk_phase_step := 0.0
+## Travelled route distance in metres (continuous across segments, like
+## `_walk_phase` but unbounded): read-only source for the view's 3D limb
+## gait, which uses its own 0.35 m stride independent of the 2D bounce.
+var _walk_distance := 0.0
+var _walk_distance_start := 0.0
+var _walk_distance_step := 0.0
 var _walk_generation := 0
 var _last_bob := 0.0
 ## Look and colour of the last drawn figure (tests check that 3D never left it stale).
@@ -291,6 +305,34 @@ func is_moving() -> bool:
 	return _settle != null and _settle.is_valid() and _settle.is_running()
 
 
+## Read-only route-walk flag for the 3D view (Character Art VI-A): true only
+## while a route walk runs — not while settling after `place()` (which also
+## tweens `_settle`), not while lifted by the finger, and not during a tap
+## hop carried into the middle of a walk. Never feeds back into the
+## simulation.
+func is_walking_route() -> bool:
+	return is_moving() and _route_walk and not _lifted and hop_left <= 0.0
+
+
+## The route-walk phase in steps (0..2, from travel along the route), the
+## same value the 2D/3D step bounce is drawn from. Read-only for the view.
+func walk_phase_now() -> float:
+	return _walk_phase
+
+
+## Travelled route distance in metres, continuous across route segments.
+## Read-only for the view (3D limb gait); does not affect the simulation.
+func walk_distance_now() -> float:
+	return _walk_distance
+
+
+## The walking-bob part of `hop_height()` in 3D metres (including its fade
+## after stopping), separate from the tap hop. Read-only for the view's
+## ground-contact compensation (Character Art VI-A D1).
+func walk_bob_height() -> float:
+	return _walk_bob() * (WALK_HOP_HEIGHT / WALK_BOB)
+
+
 ## Opacity of the wish bubble: full while the figure stands, softer while it walks.
 func wish_alpha() -> float:
 	return WISH_WALK_ALPHA if is_moving() else 1.0
@@ -305,6 +347,10 @@ func inside() -> bool:
 ## the goal. The position moves smoothly; the step bounce is only in hop_height()
 ## and in _draw(). `done` runs on arrival.
 func walk_to(target: Vector2, duration: float, done := Callable()) -> void:
+	# Only a segment with real travel counts as walking for the view: a
+	# zero-length wait (e.g. pausing before a crossing) must not read as a
+	# stride. Read-only flag; the route itself is unchanged.
+	_route_walk = position.distance_squared_to(target) > 0.0001
 	var continuing := is_moving()
 	if _walk_stop_tween != null:
 		_walk_stop_tween.kill()
@@ -319,6 +365,7 @@ func walk_to(target: Vector2, duration: float, done := Callable()) -> void:
 	if delta.length_squared() > 0.0001: _walk_heading = delta.angle()
 	if not continuing:
 		_walk_phase = 0.0
+		_walk_distance = 0.0
 		_last_bob = 0.0
 		if _last_drawn_bob != 0.0:
 			_last_drawn_bob = 0.0
@@ -326,6 +373,8 @@ func walk_to(target: Vector2, duration: float, done := Callable()) -> void:
 	_walk_progress = 0.0
 	_walk_phase_start = _walk_phase
 	_walk_phase_step = from.distance_to(target) / WALK_STRIDE
+	_walk_distance_start = _walk_distance
+	_walk_distance_step = from.distance_to(target) * METRES_PER_UNIT
 	_settle = create_tween()
 	_settle.tween_method(_walk_at.bind(from, target), 0.0, 1.0, duration)
 	_settle.tween_callback(func() -> void:
@@ -334,10 +383,12 @@ func walk_to(target: Vector2, duration: float, done := Callable()) -> void:
 		position = target
 		_walk_progress = 1.0
 		_walk_phase = fposmod(_walk_phase_start + _walk_phase_step, 2.0)
+		_walk_distance = _walk_distance_start + _walk_distance_step
 		var stopped_bob := _last_bob
 		if _walk_done.is_valid(): _walk_done.call()
 		# A next route segment or place() started another walk; keep its phase.
 		if generation != _walk_generation or _settle != tween: return
+		_route_walk = false
 		_walk_heading = NAN
 		_start_stop_bob(stopped_bob))
 
@@ -346,6 +397,7 @@ func _walk_at(t: float, from: Vector2, target: Vector2) -> void:
 	position = from.lerp(target, t)
 	_walk_progress = t
 	_walk_phase = fposmod(_walk_phase_start + t * _walk_phase_step, 2.0)
+	_walk_distance = _walk_distance_start + t * _walk_distance_step
 	_last_bob = absf(sin((_walk_phase_start + t * _walk_phase_step) * PI)) * WALK_BOB
 	if absf(_last_bob - _last_drawn_bob) >= BOB_REDRAW_STEP:
 		_last_drawn_bob = _last_bob
@@ -384,10 +436,14 @@ func lift() -> void:
 	_walk_generation += 1
 	_lifted = true
 	walk_goal = {}
+	_route_walk = false
 	_walk_progress = 0.0
 	_walk_phase = 0.0
 	_walk_phase_start = 0.0
 	_walk_phase_step = 0.0
+	_walk_distance = 0.0
+	_walk_distance_start = 0.0
+	_walk_distance_step = 0.0
 	_last_bob = 0.0
 	_last_drawn_bob = 0.0
 	_walk_stop_bob = 0.0
@@ -401,6 +457,7 @@ func lift() -> void:
 
 func place(parent: Node2D, local_pos: Vector2, animate := true) -> void:
 	walk_goal = {}
+	_route_walk = false
 	_walk_generation += 1
 	if _walk_stop_tween != null:
 		_walk_stop_tween.kill()
@@ -409,6 +466,9 @@ func place(parent: Node2D, local_pos: Vector2, animate := true) -> void:
 	_walk_phase = 0.0
 	_walk_phase_start = 0.0
 	_walk_phase_step = 0.0
+	_walk_distance = 0.0
+	_walk_distance_start = 0.0
+	_walk_distance_step = 0.0
 	_last_bob = 0.0
 	_last_drawn_bob = 0.0
 	_walk_stop_bob = 0.0

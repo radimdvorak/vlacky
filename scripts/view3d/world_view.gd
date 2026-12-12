@@ -62,6 +62,8 @@ const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 ## Per-view rendering configuration (LOD, foliage, road/gravel/water styles).
 var options: RenderOptions = RenderOptions.gameplay()
 const ModelLOD := preload("res://scripts/view3d/model_lod.gd")
+const PersonWalk := preload("res://scripts/view3d/person_walk.gd")
+const AnimalRig := preload("res://scripts/view3d/animal_rig.gd")
 const BoatModels := preload("res://scripts/view3d/boat_models.gd")
 const Boat := preload("res://scripts/boat.gd")
 const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
@@ -237,6 +239,12 @@ class PayloadKey extends RefCounted:
 	var heading := NAN
 	var height := 0.0
 	var hop := 0.0
+	## Walking-bob component of `hop` (metres) and the walk ground-contact
+	## correction last applied to the frame: both must match for the
+	## unchanged-pose skip, so a settling strength that reaches zero with a
+	## static pose still restores the exact standing height (D1).
+	var walk_bob := 0.0
+	var walk_corr := 0.0
 	var support_kind := ""
 	var owner_id := 0
 	var moving := false
@@ -303,6 +311,49 @@ const WISH_WALK_TRANSPARENCY := 0.35
 var bounds := Rect2(Vector2.ZERO, Vector2(1280, 720))
 var _materials: Dictionary = {}
 var _vertex_material: StandardMaterial3D
+var _person_walk_materials: Dictionary = {}
+## VI-C per-species animal walk materials (key: kind | variant bits).
+var _animal_walk_materials: Dictionary = {}
+## The effective animal walk mode the live animal models were built
+## for ("", "shader" or "rigid"); a runtime change recreates only the
+## animal models (see `_sync_payloads`).
+var _animal_walk_mode_on := ""
+var _animal_fallback_logged := false
+## Walk-pilot helper (phase/strength per walking person), created lazily on
+## the first animated figure so the off state allocates nothing at all.
+var _person_walk = null
+## The effective walk mode the live person models were built for ("",
+## "shader" or "rigid"); a runtime change recreates only the person
+## models (see `_sync_payloads`).
+var _walk_mode_on := ""
+## Set once the PowerVR fallback (below) has logged its one line.
+var _walk_fallback_logged := false
+var _walk_last_msec := 0
+## Walking-or-settling persons counted by the previous sync's payload loop;
+## zero means the slot selection scan is skipped entirely (standing crowd
+## stays free), and the loop recounts for the next sync.
+var _walk_active_count := 0
+## Reused candidate buffers for the slot selection (no per-sync allocation
+## while walking): squared camera distances, pose ids, winner flags.
+var _wc_dist := PackedFloat32Array()
+## Instance ids exceed int32, hence int64 buffers.
+var _wc_id := PackedInt64Array()
+var _wc_win := PackedByteArray()
+## Walking/settling non-candidates (LOD 2 or hidden) from the same pass.
+var _wc_nc := PackedInt64Array()
+## Evicted holders fading to neutral (they still occupy their slots).
+var _wc_dec := PackedInt64Array()
+## Per-pass walk-material cache by pose kind, emptied at the start of
+## every slot-selection pass and filled lazily: at most one factory
+## lookup per kind per pass (persons + the animal kinds), and only
+## for figures that may need the material (winning shader attaches
+## and existing/decaying holders whose fade keeps sending params).
+var _wc_materials := {}
+## Set by the LOD hook; the slot selection then runs once when the LOD
+## pass finishes (`on_character_lod_pass_finished`), not once per figure.
+var _walk_refresh_needed := false
+## Diagnostic: slot selections run (tests count LOD-pass batching with it).
+var walk_refreshes := 0
 ## Static meshes merge per square region of this many 3D units (~600 world units).
 const MERGE_REGION := 12.0
 var _switches: Dictionary = {}
@@ -500,6 +551,10 @@ func rebuild(state: State, cold := false) -> void:
 	_built_generation = state.generation
 	if world_changed:
 		model_lod.release_world_cache()
+		if _person_walk != null:
+			_release_held_walk_instances()
+			_person_walk.clear()
+		_walk_active_count = 0
 		for model in payloads.values():
 			if is_instance_valid(model): model.queue_free()
 		payloads.clear()
@@ -2157,12 +2212,72 @@ func _sync_payloads() -> void:
 	# Missing shapes of this dress are built in small slices; a person keeps the
 	# previous mesh until all three LODs of its look are ready.
 	if model_lod_enabled: model_lod.prepare_person_shapes(poses, current_dress)
+	# Walk pilots: a runtime switch change recreates only the models of
+	# the family whose effective mode changed (like a style change) and
+	# releases only that family's helper state, so no frozen limbs or
+	# stray walk materials survive a toggle of either switch. The other
+	# family keeps its models, holders and gait state untouched (the
+	# cap stays the one shared effective limit); a toggle must never
+	# restart a walk it does not concern. The sync delta is taken once
+	# per sync here, never per figure.
+	var walk_mode: String = _walk_mode_effective()
+	var animal_walk_mode: String = _animal_walk_mode_effective()
+	var animal_walk_on: bool = animal_walk_mode != ""
+	var walk_on: bool = walk_mode != "" or animal_walk_on
+	var person_mode_changed := walk_mode != _walk_mode_on
+	var animal_mode_changed := animal_walk_mode != _animal_walk_mode_on
+	# One shared LOD-preservation map for both families (VI integration):
+	# captured for whichever family is being recreated below and
+	# consumed or discarded within this same sync pass.
+	var walk_mode_levels := {}
+	if person_mode_changed or animal_mode_changed:
+		_walk_mode_on = walk_mode
+		_animal_walk_mode_on = animal_walk_mode
+		var affected_ids: Array = []
+		for pid in payloads.keys():
+			var known: PayloadLook = _payload_looks.get(pid)
+			if known == null:
+				continue
+			if person_mode_changed and known.kind == "person":
+				affected_ids.append(pid)
+			elif animal_mode_changed and known.kind in ANIMAL_KINDS:
+				affected_ids.append(pid)
+		for pid in affected_ids:
+			# Remember each figure's LOD before the recreate: fresh
+			# models start at LOD 2, and without this a near figure
+			# visibly pops to the coarse model for a frame (the
+			# style-change path below restores it the same way).
+			var dying_level := int(payloads[pid].get_meta("lod_level", -1))
+			if dying_level >= 0:
+				walk_mode_levels[pid] = dying_level
+			if _person_walk != null:
+				_person_walk.destroy_held_instance(pid, payloads[pid])
+				_person_walk.forget(pid)
+			payloads[pid].queue_free()
+			payloads.erase(pid)
+			_payload_styles.erase(pid)
+			_payload_keys.erase(pid)
+			_payload_looks.erase(pid)
+			_payload_owners.erase(pid)
+		if person_mode_changed and _person_walk != null:
+			_person_walk.clear_person_rigid_cache()
+	var walk_dt := 0.0
+	if walk_on:
+		var now_msec := Time.get_ticks_msec()
+		if _walk_last_msec > 0:
+			walk_dt = clampf((now_msec - _walk_last_msec) / 1000.0, 0.0, 0.1)
+		_walk_last_msec = now_msec
+	# The animated-instance cap is decided in `_refresh_walk_slots` at the
+	# end of this sync (and at once on a LOD switch): the nearest walkers in
+	# LOD 0/1 win a slot, the rest stay plain. The payload loop below only
+	# counts walkers/settlers for the next sync's skip decision.
 	# Swapping a figure builds its colour variants for all three LODs, so dress
 	# swaps share the preparation budget instead of landing in a single frame.
 	# The first swap of a sync always goes through (see the gate below), so a
 	# slow pass over earlier poses can defer the rest but never every swap.
 	var swap_started := Time.get_ticks_usec()
 	var swaps_this_sync := 0
+	var walked_this_sync := 0
 	for pose in poses:
 		live[pose.id] = true
 		_live_payload_poses[pose.id] = pose
@@ -2198,7 +2313,14 @@ func _sync_payloads() -> void:
 			var previous_level := -1
 			if lod_on and lod_character and payloads.has(pose.id):
 				previous_level = int(payloads[pose.id].get_meta("lod_level", -1))
+			elif walk_mode_levels.has(pose.id):
+				# A walk-mode switch just recreated this family: the
+				# dying model's level was captured before the erase.
+				previous_level = int(walk_mode_levels[pose.id])
 			if payloads.has(pose.id) and _payload_styles.get(pose.id) != style:
+				if _person_walk != null:
+					_person_walk.destroy_held_instance(pose.id, payloads[pose.id])
+					_person_walk.forget(pose.id)
 				payloads[pose.id].queue_free()
 				payloads.erase(pose.id)
 				_payload_keys.erase(pose.id)
@@ -2221,6 +2343,7 @@ func _sync_payloads() -> void:
 					if previous_level >= 0 and lod_on and lod_character:
 						# Replacing a figure must not drop it to LOD 2 for 250 ms.
 						model_lod.set_character_lod(payloads[pose.id], previous_level)
+						walk_mode_levels.erase(pose.id)
 				if not pose.wish.is_empty(): _add_wish_bubble(payloads[pose.id], pose.wish)
 				_payload_styles[pose.id] = style
 				_payload_owners[pose.id] = pose.owner_id
@@ -2259,9 +2382,42 @@ func _sync_payloads() -> void:
 			var boat_pivot: Node3D = boat_owner.get_meta("pivot")
 			boat_transform = boat_pivot.global_transform
 			boat_visible = boat_owner.visible
+		if walk_mode != "" and pose.kind == "person" and (pose.walking or (_person_walk != null and _person_walk.has_state(pose.id))):
+			# No walk update here: `_refresh_walk_slots` after the loop drives
+			# every walker/settler exactly once. This only feeds next sync's
+			# skip counter (standing figures without helper state cost one
+			# dictionary probe here and nothing anywhere else).
+			walked_this_sync += 1
+		if animal_walk_on and pose.kind in ANIMAL_KINDS and (pose.walking or (_person_walk != null and _person_walk.has_state(pose.id))):
+			# Same skip-counter role for animals (VI-C); every species
+			# animates in both techniques, so all walkers count.
+			walked_this_sync += 1
+		# Ground-contact correction for the animated path, following the
+		# strength the instance actually renders (0 without the walk
+		# material: LOD 2, hidden, evicted-and-released, never a holder) and
+		# the real walking-bob component from the DTO (with its stop fade),
+		# not a recomputed `abs(sin(phase))`. Computed before the skip
+		# decision so a pose that stopped changing while the strength kept
+		# settling still gets its exact standing height restored.
+		var walk_corr := 0.0
+		# Only the ground placement below applies the correction (the
+		# boat/car passenger frames never lower by it), so passengers
+		# of both families store 0 here — otherwise the settle decay
+		# would raise a seated figure by a correction its frame never
+		# received. Ground supports (ownerless) keep it for persons.
+		if _person_walk != null and ((pose.kind == "person" and walk_mode != "" and pose.owner_id == 0) \
+				or (animal_walk_on and pose.owner_id == 0 and pose.support_kind.is_empty()
+				and AnimalRig.bob_compensated(pose.kind))):
+			# Persons sink by surface lift plus walking bob; animals
+			# stand on y = 0 (`look.ground_lift` 0) and only their
+			# walking bob is compensated — the rabbit is excluded
+			# above and keeps its bounce. The tap hop stays in `hop`.
+			var rendered: float = _person_walk.rendered_strength(pose.id, payloads.get(pose.id))
+			if rendered > 0.0:
+				walk_corr = (look.ground_lift + pose.walk_bob) * rendered
 		var key: PayloadKey = _payload_keys.get(pose.id)
 		var heading_changed: bool = key == null or is_nan(key.heading) != is_nan(pose.heading) or (not is_nan(pose.heading) and key.heading != pose.heading)
-		if key != null and not heading_changed and key.transform == pose.transform and key.height == pose.height and key.hop == pose.hop and key.support_kind == pose.support_kind and key.owner_id == pose.owner_id and key.moving == pose.moving and key.owner_transform == owner_transform and key.owner_glass == owner_glass and key.boat_transform == boat_transform and key.boat_visible == boat_visible and key.seat == pose.seat:
+		if key != null and not heading_changed and key.transform == pose.transform and key.height == pose.height and key.hop == pose.hop and key.walk_bob == pose.walk_bob and key.walk_corr == walk_corr and key.support_kind == pose.support_kind and key.owner_id == pose.owner_id and key.moving == pose.moving and key.owner_transform == owner_transform and key.owner_glass == owner_glass and key.boat_transform == boat_transform and key.boat_visible == boat_visible and key.seat == pose.seat:
 			continue
 		if key == null:
 			key = PayloadKey.new()
@@ -2270,6 +2426,8 @@ func _sync_payloads() -> void:
 		key.heading = pose.heading
 		key.height = pose.height
 		key.hop = pose.hop
+		key.walk_bob = pose.walk_bob
+		key.walk_corr = walk_corr
 		key.support_kind = pose.support_kind
 		key.owner_id = pose.owner_id
 		key.moving = pose.moving
@@ -2289,7 +2447,21 @@ func _sync_payloads() -> void:
 		else:
 			var in_car: bool = owner != null and owner.get_meta("kind") == "car"
 			var frame := _vehicle_passenger_frame(pose, owner, facing, in_car) if owner != null else _ground_payload_frame(pose, facing, look.ground_lift)
-			if owner == null: frame.origin.y += pose.hop
+			if owner == null:
+				frame.origin.y += pose.hop
+				# Ground contact for the animated path only: sink the frame
+				# by `walk_corr` (surface lift plus the DTO's real walking
+				# bob, scaled by the strength actually rendered; both fully
+				# compensated at strength 1, untouched at 0), so a foot
+				# touches at stride extremes and at the passing point
+				# instead of hovering through the gait. The correction can
+				# never sink the frame below the surface height — a plain
+				# material figure (LOD 2, hidden) renders with correction
+				# 0 and stands at the full lift. The shader adds the
+				# rigid-rotation drop; the tap hop and the 2D bob are not
+				# touched.
+				if walk_corr > 0.0:
+					frame.origin.y = maxf(frame.origin.y - walk_corr, pose.height)
 			var factor: float = absf(pose.transform.get_scale().x) * (look.car_scale if in_car else 1.0)
 			model.transform = frame.scaled_local(Vector3.ONE * factor)
 			# Passengers in a car are seen through its transparent windows, near enough for the glass.
@@ -2298,12 +2470,24 @@ func _sync_payloads() -> void:
 			_set_wish_bubble_transparency(payloads[pose.id], WISH_WALK_TRANSPARENCY if pose.moving else 0.0)
 	for id in payloads.keys():
 		if not live.has(id):
+			if _person_walk != null:
+				_person_walk.destroy_held_instance(id, payloads[id])
+				_person_walk.forget(id)
 			payloads[id].queue_free()
 			payloads.erase(id)
 			_payload_styles.erase(id)
 			_payload_owners.erase(id)
 			_payload_looks.erase(id)
 			_payload_keys.erase(id)
+	# One walk pass per sync, after every model is rebuilt and placed: cap
+	# selection (release first, then assign), strength ramps and swing
+	# writes for all walkers/settlers. Skipped entirely when the previous
+	# sync counted nobody walking or settling, so a standing crowd works
+	# exactly as with the switch off.
+	if walk_on and (_walk_active_count > 0 or _walk_refresh_needed):
+		_refresh_walk_slots(walk_dt)
+		_walk_refresh_needed = false
+	_walk_active_count = walked_this_sync if walk_on else 0
 
 
 func set_cab_subject(subject: int) -> void:
@@ -2557,6 +2741,496 @@ func vertex_material() -> StandardMaterial3D:
 	var specular := BaseMaterial3D.SPECULAR_DISABLED if matte_lighting else BaseMaterial3D.SPECULAR_SCHLICK_GGX
 	if _vertex_material.specular_mode != specular: _vertex_material.specular_mode = specular
 	return _vertex_material
+
+
+## Shared walk-pilot material, put on a person instance only while it walks
+## or settles (see `person_walk.gd`); cached variants follow
+## `matte_lighting` exactly like `vertex_material()` specular mode, and the
+## PowerVR shadow-workaround flag `vertex_material()` checks.
+## The factory itself enforces the VLACKY-5 device gate: on a
+## shadow-workaround device without a verified variant it returns null and
+## never creates a `Shader`/`ShaderMaterial`, no matter which caller asks
+## (the animated path is additionally gated by `_walk_technique`).
+## `force` is the explicit opt-in for desktop capture/test tooling that
+## needs the variant material on a non-device GPU; game code never passes it.
+func person_walk_material(force := false) -> ShaderMaterial:
+	if not force and shadow_compatibility and not PersonWalk.POWERVR_VARIANT_VERIFIED:
+		return null
+	# Integer variant key (matte = 1, PowerVR = 2): this runs per walking
+	# figure per sync, so it must not allocate a string.
+	var key := (1 if matte_lighting else 0) | (2 if _walk_powervr_variant() else 0)
+	if _person_walk_materials.has(key):
+		return _person_walk_materials[key]
+	var material := _make_person_walk_material(0.0 if matte_lighting else 0.15)
+	_person_walk_materials[key] = material
+	return material
+
+
+## True when the walk shader needs the PowerVR alpha-scissor variant: the
+## same `shadow_compatibility` flag `vertex_material()` applies through
+## `ShadowCompatibility.configure_opaque`, so both materials always pick
+## the same compiler path. Tests and the capture tool force the variant on
+## a desktop GPU by setting `view.shadow_compatibility = true` before the
+## first walk material is created.
+func _walk_powervr_variant() -> bool:
+	return shadow_compatibility
+
+
+## The technique that actually draws the walk right now: the single
+## capability decision (`PersonWalk.pick_technique`) fed with the
+## requested technique from the options and this device's PowerVR flag
+## (the same flag `vertex_material()`/`ShadowCompatibility` use). On
+## workaround devices a shader/auto request falls back to rigid parts
+## (logged once) because the full shader deterministically crashes the
+## PowerVR compiler at first use (VLACKY-5, Moto G73); rigid parts need
+## no shader and are safe there. No request -> TECHNIQUE_NONE (static).
+func _walk_technique() -> int:
+	var requested := String(options.person_walk_request)
+	if requested == "off" or requested.is_empty():
+		# Cheapest answer first: an off request stays off without
+		# normalizing the animated limit on this per-sync hot path.
+		return PersonWalk.TECHNIQUE_NONE
+	if _walk_animated_limit() == 0:
+		# A zero animated limit disables the walk entirely (same as
+		# request off: no helper state, slots or pivots are created).
+		return PersonWalk.TECHNIQUE_NONE
+	var technique: int = PersonWalk.pick_technique(requested, shadow_compatibility)
+	if technique == PersonWalk.TECHNIQUE_RIGID and requested != PersonWalk.REQUEST_RIGID \
+			and shadow_compatibility and not PersonWalk.POWERVR_VARIANT_VERIFIED \
+			and not _walk_fallback_logged:
+		_walk_fallback_logged = true
+		print("Character walk shader blocked on this device: PowerVR shader compiler crash (VLACKY-5), falling back to rigid parts.")
+	return technique
+
+
+## The effective walk mode name driving figures right now: "" (off),
+## "shader" or "rigid" (see `_walk_technique`).
+func _walk_mode_effective() -> String:
+	match _walk_technique():
+		PersonWalk.TECHNIQUE_SHADER:
+			return "shader"
+		PersonWalk.TECHNIQUE_RIGID:
+			return "rigid"
+	return ""
+
+
+## The animal twin of `_walk_technique` (VI-C): the same single
+## `PersonWalk.pick_technique` fed with `animal_walk_request`, so an
+## animal shader/auto request falls back to rigid parts on the same
+## workaround devices (logged once). The shared animated limit applies
+## here too: at 0 the animals stay static exactly like the persons.
+func _animal_walk_technique() -> int:
+	var requested := String(options.animal_walk_request)
+	if requested == "off" or requested.is_empty():
+		# Cheapest answer first, like `_walk_technique`.
+		return PersonWalk.TECHNIQUE_NONE
+	if _walk_animated_limit() == 0:
+		return PersonWalk.TECHNIQUE_NONE
+	var technique: int = PersonWalk.pick_technique(requested, shadow_compatibility)
+	if technique == PersonWalk.TECHNIQUE_RIGID and requested != PersonWalk.REQUEST_RIGID \
+			and shadow_compatibility and not PersonWalk.POWERVR_VARIANT_VERIFIED \
+			and not _animal_fallback_logged:
+		_animal_fallback_logged = true
+		print("Animal walk shader blocked on this device: PowerVR shader compiler crash (VLACKY-5), falling back to rigid parts.")
+	return technique
+
+
+## The effective animal walk mode name: "" (off), "shader" or "rigid".
+func _animal_walk_mode_effective() -> String:
+	match _animal_walk_technique():
+		PersonWalk.TECHNIQUE_SHADER:
+			return "shader"
+		PersonWalk.TECHNIQUE_RIGID:
+			return "rigid"
+	return ""
+
+
+## Shared VI-C animal walk material for one species, put on a walking
+## animal instance only while it holds a slot (see `person_walk.gd` /
+## `animal_walk.gd`). The factory enforces the same VLACKY-5 device
+## gate as `person_walk_material()`: on a shadow-workaround device
+## without a verified variant it returns null and creates nothing.
+func animal_walk_material(kind: String, force := false) -> ShaderMaterial:
+	if not force and shadow_compatibility and not PersonWalk.POWERVR_VARIANT_VERIFIED:
+		return null
+	var key := kind + "|" + str((1 if matte_lighting else 0) | (2 if _walk_powervr_variant() else 0))
+	if _animal_walk_materials.has(key):
+		return _animal_walk_materials[key]
+	var material := _make_animal_walk_material(kind, 0.0 if matte_lighting else 0.15)
+	_animal_walk_materials[key] = material
+	return material
+
+
+func _make_animal_walk_material(kind: String, specular: float) -> ShaderMaterial:
+	var shader := Shader.new()
+	var alpha_line := "ALPHA = 1.0;\n\tALPHA_SCISSOR_THRESHOLD = 0.0;\n\t" if _walk_powervr_variant() else ""
+	var specular_mode := "" if specular > 0.0 else ", specular_disabled"
+	shader.code = AnimalRig.shader_code(kind, _walk_powervr_variant()) \
+		.replace("%SPECULAR%", "0.15" if specular > 0.0 else "0.0") \
+		.replace("%SPECULAR_MODE%", specular_mode) \
+		.replace("%ALPHA_LINE%", alpha_line)
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	return mat
+
+
+## GLSL `vec3(...)` literal for a rig pivot constant (shader placeholders).
+static func _glsl_vec3(v: Vector3) -> String:
+	return "vec3(%s,%s,%s)" % [v.x, v.y, v.z]
+
+
+func _make_person_walk_material(specular: float) -> ShaderMaterial:
+	var shader := Shader.new()
+	var alpha_line := "ALPHA = 1.0;\n\tALPHA_SCISSOR_THRESHOLD = 0.0;\n\t" if _walk_powervr_variant() else ""
+	# Matte mirrors `SPECULAR_DISABLED` of the standard material with the
+	# render mode, not just SPECULAR = 0: the two take different shading
+	# paths in Compatibility (masked A/B diff in the pilot notes).
+	var specular_mode := "" if specular > 0.0 else ", specular_disabled"
+	shader.code = PersonWalk.SHADER_CODE.replace("%SPECULAR%", "0.15" if specular > 0.0 else "0.0").replace("%SPECULAR_MODE%", specular_mode).replace("%ALPHA_LINE%", alpha_line).replace("%LEG_AMP%", str(PersonWalk.LEG_AMPLITUDE)).replace("%ARM_AMP%", str(PersonWalk.Rig.ARM_AMPLITUDE)).replace("%HIP_H%", str(PersonWalk.HIP_HEIGHT)).replace("%HIP_PIVOT_ZPOS%", _glsl_vec3(PersonWalk.Rig.HIP_PIVOT_ZPOS)).replace("%HIP_PIVOT_ZNEG%", _glsl_vec3(PersonWalk.Rig.HIP_PIVOT_ZNEG)).replace("%SHOULDER_PIVOT_ZPOS%", _glsl_vec3(PersonWalk.Rig.SHOULDER_PIVOT_ZPOS)).replace("%SHOULDER_PIVOT_ZNEG%", _glsl_vec3(PersonWalk.Rig.SHOULDER_PIVOT_ZNEG)).replace("%TOE_X%", str(PersonWalk.FOOT_TOE_LEVER)).replace("%DEFORM%", PersonWalk.DEFORM_MIX if _walk_powervr_variant() else PersonWalk.DEFORM_BRANCH)
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	return mat
+
+
+## The effective animated-figure limit: the requested option normalized
+## onto the supported steps (0/8/16/32, hard ceiling 32).
+func _walk_animated_limit() -> int:
+	if options == null:
+		return PersonWalk.MAX_ANIMATED_LIMIT
+	return PersonWalk.normalize_animated_limit(int(options.person_walk_max_animated))
+
+
+func _walk_helper():
+	if _person_walk == null:
+		_person_walk = PersonWalk.new()
+	if options != null:
+		# VI-A3 gait switches (defaults: cubic profile, no sway).
+		# Debug/art choices: a profile change applies immediately
+		# (the swing value jumps; deliberately not smoothed), a sway
+		# change forces a pose write past the swing epsilon.
+		_person_walk.gait_profile = String(options.person_gait_profile)
+		_person_walk.torso_sway_deg = float(options.person_torso_sway_deg)
+	return _person_walk
+
+
+func _is_walk_hidden(id: int) -> bool:
+	return _cab_subject != 0 and (id == _cab_subject or _payload_owners.get(id, 0) == _cab_subject)
+
+
+## Called by `ModelLOD.set_character_lod` right after a person mesh/material
+## swap. Only marks the slot selection as needed: a camera jump across a
+## LOD boundary switches dozens of figures in one pass, and selecting per
+## figure would churn materials dozens of times in a single frame. The
+## selection runs once when the pass finishes
+## (`on_character_lod_pass_finished`, called by `ModelLOD.update`), still
+## before the frame draws, so the cap holds in that same frame and a
+## figure switched without a slot ends up plain. A switch inside
+## `_sync_payloads` is consumed by that sync's own walk pass.
+## Whether a walk-mode change is still waiting for the next sync to
+## recreate its models (changed while this view was inactive, e.g. in
+## the 2D map). The LOD hooks must not select or attach under the new
+## settings on the stale models in that state: on return from the map
+## the preparation path runs a LOD pass before the first sync, and
+## attaching the new technique there would spawn shader instances for
+## every stale holder (decaying ones included) before the rebuild —
+## past a simultaneously lowered limit. The mode-change rebuild in
+## the next sync owns the switch instead.
+func _walk_mode_change_pending() -> bool:
+	return _walk_mode_effective() != _walk_mode_on or _animal_walk_mode_effective() != _animal_walk_mode_on
+
+
+func on_character_lod_switched(_model: Node3D) -> void:
+	if _person_walk == null or (_walk_mode_effective() == "" and _animal_walk_mode_effective() == ""):
+		return
+	if _walk_mode_change_pending():
+		return
+	_walk_refresh_needed = true
+
+
+## Called once by `ModelLOD.update` after a LOD pass (any slice of it):
+## runs the pending slot selection a single time.
+func on_character_lod_pass_finished() -> void:
+	if not _walk_refresh_needed:
+		return
+	_walk_refresh_needed = false
+	if _person_walk == null or (_walk_mode_effective() == "" and _animal_walk_mode_effective() == ""):
+		return
+	if _walk_mode_change_pending():
+		return
+	_refresh_walk_slots(0.0)
+
+
+## Destroy every held walk instance immediately (freeing its uniform slot)
+## before bulk model teardown drops the helper bookkeeping, so queued-free
+## instances cannot double-book slots against same-frame assignments.
+func _release_held_walk_instances() -> void:
+	if _person_walk == null:
+		return
+	for hid in _person_walk.holder_ids():
+		_person_walk.destroy_held_instance(hid, payloads.get(hid))
+
+
+## The one place that decides which walking figures hold a walk-animation
+## slot (at most the effective animated limit, decaying evictees included).
+## Order inside one pass: non-candidates (LOD 2, hidden) release their
+## material immediately and evicted holders decay toward neutral keeping
+## theirs; only then are seats counted and new holders assigned, so the
+## cap never breaks mid-pass and a replacement gets its slot only after
+## the evictee's decay released it. Candidates are walking/settling
+## persons (person request) and animals (VI-C animal request) in
+## LOD 0/1, not hidden in first person; current holders keep
+## their seat unless a challenger is closer by more than 15% of distance
+## (hysteresis) AND the farthest holder has held its slot for at least
+## `PersonWalk.MIN_HOLD_SECONDS` (an orbit must not flap slots). Holders
+## whose models already vanished (pending free after a rebuild) still
+## count against the cap until forgotten, so assignments stay within the
+## bound. Distance-collecting buffers are reused members; with at most
+## cap candidates no ordering work happens at all, and above the cap each
+## fill/displacement step is a linear scan, never a full sort.
+## Drives one `PersonWalk.update` per candidate: releases and losers
+## first, then winners (assign/swing).
+## The walk material for one pose at its technique (null for rigid,
+## which never creates a shader). Person poses keep the exact cached
+## `person_walk_material()`; animals get their species material.
+## Resolved through `_wc_material_for`'s per-pass kind cache, only
+## for figures that may need it (winning shader attaches and
+## existing/decaying holders); lookups per candidate per pass would
+## only build factory work (and the animal species key) for nothing.
+func _pose_walk_material(pose, technique: int):
+	if technique == PersonWalk.TECHNIQUE_RIGID:
+		return null
+	if pose.kind in ANIMAL_KINDS:
+		return animal_walk_material(pose.kind)
+	return person_walk_material()
+
+
+## The walk material for one pose through this pass's kind cache:
+## resolved lazily on first need (a winning shader attach/restore or
+## an existing/decaying holder whose fade keeps sending shader
+## parameters), then reused for every other figure of the same kind
+## in the pass — at most one factory lookup per kind per pass, keyed
+## by the pose's own kind string (no per-candidate key building).
+## Rigid techniques resolve to null without touching the factories.
+func _wc_material_for(pose, technique: int):
+	if technique != PersonWalk.TECHNIQUE_SHADER:
+		return null
+	if _wc_materials.has(pose.kind):
+		return _wc_materials[pose.kind]
+	var material = _pose_walk_material(pose, technique)
+	_wc_materials[pose.kind] = material
+	return material
+
+
+## Resolves the capability decision once for each family and applies
+## the resulting techniques through the same selection and cap.
+func _refresh_walk_slots(dt: float) -> void:
+	walk_refreshes += 1
+	var helper = _walk_helper()
+	# Rigid mode never creates the walk shader (not even the material):
+	# the helper drives node transforms with the plain material instead.
+	# Materials are resolved only for a winning shader attach
+	# (`_pose_walk_material`), so a person-only or animal-only pass
+	# creates nothing for the other kind.
+	var technique: int = _walk_technique()
+	var animal_technique: int = _animal_walk_technique()
+	var plain_mat := vertex_material()
+	_wc_dist.resize(0)
+	_wc_id.resize(0)
+	_wc_nc.resize(0)
+	_wc_dec.resize(0)
+	_wc_materials.clear()
+	for id in _live_payload_poses:
+		var pose: State.PayloadPose = _live_payload_poses[id]
+		# Persons and animals (VI-C) are candidates of the one joint
+		# selection (one shared effective limit in `helper.slot_count()`):
+		# each kind only while its own request resolves to a technique.
+		var is_animal_pose := pose.kind in ANIMAL_KINDS
+		if pose.kind == "person":
+			if technique == PersonWalk.TECHNIQUE_NONE:
+				continue
+		elif is_animal_pose:
+			if animal_technique == PersonWalk.TECHNIQUE_NONE:
+				continue
+		else:
+			continue
+		if not (pose.walking or helper.has_state(pose.id)):
+			continue
+		var mnode: Node3D = payloads.get(pose.id)
+		if mnode == null:
+			continue
+		var supported_animal := is_animal_pose and (pose.owner_id != 0 or not pose.support_kind.is_empty())
+		if supported_animal or _is_walk_hidden(pose.id) or int(mnode.get_meta("lod_level", 0)) >= 2:
+			_wc_nc.append(pose.id)
+			continue
+		if helper.is_decaying(pose.id):
+			# Fading evictee: not a candidate this pass; it keeps occupying
+			# its slot in the seat count below until the fade releases it.
+			_wc_dec.append(pose.id)
+			continue
+		_wc_id.append(pose.id)
+		_wc_dist.append(mnode.global_position.distance_squared_to(camera.global_position))
+	var count := _wc_id.size()
+	_wc_win.resize(count)
+	# Surviving bytes from a larger previous candidate set must not leak:
+	# a stale 1 would hand its seat to whichever candidate now sits at
+	# that index and break the cap in the apply pass below.
+	_wc_win.fill(0)
+	# Release pass, before any assignment: non-candidates that still walk
+	# or settle (LOD 2, hidden in first person) release immediately (their
+	# strength keeps tracking, so the dt-0 assignment hook can hand the
+	# material straight back when they re-enter candidacy), and decaying
+	# evictees fade one step — a fade that reaches zero here frees its
+	# seat for this very pass.
+	for nid in _wc_nc:
+		var wpose: State.PayloadPose = _live_payload_poses.get(nid)
+		var wmodel: Node3D = payloads.get(nid)
+		if wpose != null and wmodel != null:
+			var wtech: int = animal_technique if wpose.kind in ANIMAL_KINDS else technique
+			helper.update(wpose, wmodel, dt, false, null, plain_mat, true, wtech)
+	for did in _wc_dec:
+		var dpose: State.PayloadPose = _live_payload_poses.get(did)
+		var dmodel: Node3D = payloads.get(did)
+		if dpose != null and dmodel != null:
+			var dtech: int = animal_technique if dpose.kind in ANIMAL_KINDS else technique
+			# A decaying holder keeps fading its shader parameters, so
+			# it still needs its material (through the pass cache).
+			helper.update(dpose, dmodel, dt, false, _wc_material_for(dpose, dtech), plain_mat, false, dtech)
+	# Seats: current holders among candidates keep theirs; everyone still
+	# holding (decaying evictees, phantom holders with lingering state)
+	# shrinks the seats left for winners.
+	var winner_count := 0
+	for i in count:
+		if helper.is_holder(_wc_id[i]):
+			_wc_win[i] = 1
+			winner_count += 1
+	var limit := _walk_animated_limit()
+	var cap := maxi(limit - (helper.slot_count() - winner_count), 0)
+	# Defensive trim (a legacy over-cap state must converge, never assign;
+	# trimmed holders fade out through the loser pass below). The trim
+	# threshold is the limit itself, not the seat count: decaying
+	# evictees still occupy slots, and trimming retained holders down
+	# to the seat count would evict figures that must stay (and hand
+	# their seats back a pass later). Seats for NEW winners are the
+	# separate `cap` above, counted from all occupied slots.
+	while winner_count > limit:
+		var far_i := -1
+		var far_d := -1.0
+		for i in count:
+			if _wc_win[i] == 1 and _wc_dist[i] > far_d:
+				far_d = _wc_dist[i]
+				far_i = i
+		if far_i < 0:
+			break
+		_wc_win[far_i] = 0
+		winner_count -= 1
+	# Fill free seats with the nearest challengers (linear scans).
+	while winner_count < cap:
+		var near_i := -1
+		var near_d := INF
+		for i in count:
+			if _wc_win[i] == 0 and _wc_dist[i] < near_d:
+				near_d = _wc_dist[i]
+				near_i = i
+		if near_i < 0:
+			break
+		_wc_win[near_i] = 1
+		winner_count += 1
+	# Hysteresis + minimum hold: a challenger displaces the farthest
+	# *eligible* holder only when it is closer by more than 15% of linear
+	# distance (factor 0.85^2 = 0.7225 on squared distances) and that
+	# holder has held its slot for at least the minimum hold time. The
+	# challenger is only marked pending (win = 2): the evicted holder
+	# fades out in the loser pass still occupying its slot, and the fill
+	# above hands the freed seat to the nearest challenger in the pass
+	# where the fade released it — never in this one.
+	while true:
+		var far_i := -1
+		var far_d := -1.0
+		for i in count:
+			if _wc_win[i] != 1 or not helper.is_holder(_wc_id[i]) or _wc_dist[i] <= far_d:
+				continue
+			var hpose: State.PayloadPose = _live_payload_poses.get(_wc_id[i])
+			if hpose == null or not hpose.walking:
+				continue
+			if helper.hold_time_of(_wc_id[i]) < PersonWalk.MIN_HOLD_SECONDS:
+				continue
+			far_d = _wc_dist[i]
+			far_i = i
+		if far_i < 0:
+			break
+		var near_i := -1
+		var near_d := INF
+		for i in count:
+			if _wc_win[i] == 0 and _wc_dist[i] < near_d:
+				near_d = _wc_dist[i]
+				near_i = i
+		if near_i < 0 or near_d >= far_d * 0.7225:
+			break
+		_wc_win[far_i] = 0
+		_wc_win[near_i] = 2
+	# Apply: losers first (evicted holders start fading, pending
+	# challengers and other non-holders track strength only), then
+	# winners assign and swing.
+	for pass_win in [0, 1]:
+		for i in count:
+			if (int(_wc_win[i]) == 1) != (pass_win == 1):
+				continue
+			var cpose: State.PayloadPose = _live_payload_poses.get(_wc_id[i])
+			var cmodel: Node3D = payloads.get(_wc_id[i])
+			if cpose == null or cmodel == null:
+				continue
+			var ctech: int = animal_technique if cpose.kind in ANIMAL_KINDS else technique
+			# The walk material is dereferenced only by a winning
+			# shader attach/restore and by an existing holder fading
+			# through the loser pass; both resolve lazily through the
+			# per-kind pass cache. Losers without a slot (and every
+			# rigid figure) pass null and create nothing.
+			var cmaterial = null
+			if pass_win == 1 or helper.is_holder(cpose.id):
+				cmaterial = _wc_material_for(cpose, ctech)
+			helper.update(cpose, cmodel, dt, pass_win == 1, cmaterial, plain_mat, false, ctech)
+	# Same-pass height: the frame was placed before this selection (and
+	# before a LOD pass that may have swapped the material under us), so
+	# reconcile the ground-contact correction with the strength each
+	# figure now actually renders — otherwise one frame draws the plain
+	# LOD 2 model sunken by the old correction (and vice versa on assign).
+	for wid in _wc_id:
+		_apply_walk_height_correction(wid)
+	for wid in _wc_nc:
+		_apply_walk_height_correction(wid)
+	for wid in _wc_dec:
+		_apply_walk_height_correction(wid)
+
+
+## Reconcile one payload frame's vertical origin with the walk strength it
+## now renders: adjust by the correction delta since the frame was placed
+## (`PayloadKey.walk_corr`), never below the surface height.
+func _apply_walk_height_correction(id: int) -> void:
+	var key: PayloadKey = _payload_keys.get(id)
+	var pose: State.PayloadPose = _live_payload_poses.get(id)
+	var model: Node3D = payloads.get(id)
+	if key == null or pose == null or model == null or _person_walk == null:
+		return
+	# Passengers never received the correction in their frame (see the
+	# placement pass), so there is nothing to reconcile for them —
+	# adjusting by the decay delta would lift a seated figure.
+	if pose.owner_id != 0:
+		return
+	if pose.kind in ANIMAL_KINDS and not pose.support_kind.is_empty():
+		return
+	var look = _payload_looks.get(id)
+	var lift: float = look.ground_lift if look != null else 0.0
+	# Same compensation as the placement pass: the rabbit keeps its
+	# bob (its stored correction stays 0), every other animated kind
+	# follows the strength it actually renders.
+	var bob: float = pose.walk_bob
+	if pose.kind in ANIMAL_KINDS and not AnimalRig.bob_compensated(pose.kind):
+		bob = 0.0
+	var new_corr: float = (lift + bob) * _person_walk.rendered_strength(id, model)
+	if new_corr == key.walk_corr:
+		return
+	model.transform.origin.y = maxf(model.transform.origin.y + (key.walk_corr - new_corr), pose.height)
+	key.walk_corr = new_corr
 
 
 ## After a rebuild: merge every rigid static mesh into a few meshes per

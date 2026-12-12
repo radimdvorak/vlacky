@@ -32,6 +32,12 @@ var request_hitch_minor_threshold := 0.0
 var request_hitch_seconds := 0.0
 var request_hitch_views: PackedStringArray = []
 var request_hitch_no_probes := false
+## VII-A one-factor hitch switches from the request JSON (defaults: production).
+var request_hitch_shadows := -1
+var request_hitch_walk_limit := -1
+var request_hitch_walk_shader := false
+var request_hitch_traffic_off := false
+var request_hitch_viewport_scale := 1.0
 const REQUEST_PATH := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-request.json"
 
 func _ready() -> void:
@@ -492,6 +498,11 @@ func _maybe_run_request() -> void:
 		for view_name in hitch_views: request_hitch_views.append(str(view_name))
 	elif hitch_views is String and hitch_views != "": request_hitch_views.append(hitch_views)
 	request_hitch_no_probes = bool(parsed.get("hitch_no_probes", false))
+	request_hitch_shadows = int(parsed.get("hitch_shadows", -1))
+	request_hitch_walk_limit = int(parsed.get("hitch_walk_limit", -1))
+	request_hitch_walk_shader = bool(parsed.get("hitch_walk_shader", false))
+	request_hitch_traffic_off = bool(parsed.get("hitch_traffic_off", false))
+	request_hitch_viewport_scale = clampf(float(parsed.get("hitch_viewport_scale", 1.0)), 0.25, 1.0)
 	request_steady_from = float(parsed.get("steady_from", 0.0))
 	request_vc_season = str(parsed.get("vc_season", ""))
 	request_vc_christmas = str(parsed.get("vc_christmas", ""))
@@ -654,6 +665,11 @@ func start(action: String) -> void:
 		if request_hitch_minor_threshold > 0.0: comparison.hitch_minor_threshold = request_hitch_minor_threshold
 		else: comparison.hitch_minor_threshold = comparison.hitch_threshold
 		if not request_hitch_views.is_empty(): comparison.hitch_gameplay_views = Array(request_hitch_views)
+		comparison.hitch_shadows = request_hitch_shadows
+		comparison.hitch_walk_limit = request_hitch_walk_limit
+		comparison.hitch_walk_shader = request_hitch_walk_shader
+		comparison.hitch_traffic_paused = request_hitch_traffic_off
+		comparison.hitch_viewport_scale = request_hitch_viewport_scale
 	if action == "breakdown":
 		comparison.profile = "tablet"
 		comparison.profile_label = "breakdown"

@@ -27,6 +27,7 @@ static func weak(platform: String, adapter: String) -> bool:
 static func painted_ground(platform: String, adapter: String) -> bool:
 	return DeviceProfile.painted_ground(platform, adapter)
 
+
 static func uv(style: String, at: Vector2) -> Vector2:
 	# Inset each quadrant to keep neighbouring atlas tiles out of the filter.
 	return Vector2(TILES[style]) * 0.5 + Vector2.ONE * 0.03125 + at.clamp(Vector2.ZERO, Vector2.ONE) * 0.4375

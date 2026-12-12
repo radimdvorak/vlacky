@@ -45,6 +45,39 @@ const DEFAULT_GRAVEL_STYLE := 1
 const DEFAULT_ROAD_STYLE := 1
 var profile: String = PROFILE_GAMEPLAY
 var model_lod_enabled: bool = true
+## Character walk request (VI-A/VI-A2 pilot; bare defaults off, the
+## gameplay profile turns it auto, diagnostic profiles keep it off):
+## person templates gain the UV2 limb attribute while a request is on, and
+## `PersonWalk.pick_technique` maps the request plus device capability to
+## the technique that actually draws the walk: "off" (default, exactly the
+## legacy path: same material, no UV2, no extra work), "auto" (shader,
+## falling back to rigid parts where the shader is unsafe), "shader", or
+## "rigid" (rigid body/leg parts by node transforms, no shader at all).
+## The option holds only the request; simulation and DTOs never see it.
+var person_walk_request: String = "off"
+## VI-C animal walk request, same shape as `person_walk_request` but
+## for the five toy animals: "off" (default, legacy static animals),
+## "auto" / "shader" / "rigid" mapped by the same
+## `PersonWalk.pick_technique`. Animal templates gain the UV2 part
+## attribute only while a request is on; persons and animals share the
+## one animated cap (device default 16 or 32) in the view.
+var animal_walk_request: String = "off"
+## VI-A3 gait switches: swing-shape profile fed through
+## `PersonWalk.swing_for` (shared by shader and rigid parts; default
+## "cubic", user-approved, applies only while the walk request is on)
+## and a rigid-only whole-body pitch sway in degrees at full swing
+## (default 0 = off; sway stays a documented art experiment).
+var person_gait_profile: String = "cubic"
+var person_torso_sway_deg: float = 0.0
+## Configurable cap on simultaneously animated figures (supported
+## 0/8/16/32, normalized by `PersonWalk.normalize_animated_limit`;
+## bare default 32, the gameplay profile takes the device default via
+## `DeviceProfile.default_walk_limit`, 0 = walk disabled).
+## Despite the historical name this one limit is shared by persons and
+## animals alike (single joint nearest-walker selection in the view);
+## at 0 neither family bakes UV2 or animates. Applies only while a
+## walk request is on.
+var person_walk_max_animated: int = 32
 var painted_ground_auto: bool = true
 var compact_shadows_on_android: bool = true
 var force_compact_shadows: bool = false
@@ -74,9 +107,25 @@ var lake_style: int = DEFAULT_LAKE_STYLE
 var gravel_style: int = DEFAULT_GRAVEL_STYLE
 var road_style: int = DEFAULT_ROAD_STYLE
 
-## Returns the real in-game renderer configuration.
-static func gameplay() -> RefCounted:
-	return new()
+## Returns the real in-game renderer configuration: character walk
+## animations on with the automatic technique for both families
+## (PersonWalk.pick_technique resolves "auto" to the shader, falling
+## back to rigid parts where the shader is unsafe, e.g. PowerVR), and
+## the device default shared animation limit (Galaxy Tab A7: 16,
+## everything else: 32; DeviceProfile.default_walk_limit). Explicit
+## assignments after creation (tests, probes) always win over these
+## defaults. Platform/adapter default to the running device; tests
+## pass them explicitly.
+static func gameplay(platform := "", adapter := "") -> RefCounted:
+	var opts := new()
+	opts.person_walk_request = "auto"
+	opts.animal_walk_request = "auto"
+	if platform.is_empty():
+		platform = OS.get_name()
+	if adapter.is_empty():
+		adapter = RenderingServer.get_video_adapter_name()
+	opts.person_walk_max_animated = DeviceProfile.default_walk_limit(platform, adapter)
+	return opts
 
 
 ## Returns a historical/diagnostic profile configuration (never enables gameplay LOD
@@ -84,6 +133,9 @@ static func gameplay() -> RefCounted:
 static func diagnostic(name: String) -> RefCounted:
 	var opts := new()
 	opts.profile = name
+	# Diagnostic profiles keep the historical no-animation behaviour.
+	opts.person_walk_request = "off"
+	opts.animal_walk_request = "off"
 	opts.model_lod_enabled = false
 	opts.painted_ground_auto = false
 	opts.compact_shadows_on_android = false
@@ -139,6 +191,11 @@ func copy() -> RefCounted:
 	var cloned := new()
 	cloned.profile = profile
 	cloned.model_lod_enabled = model_lod_enabled
+	cloned.person_walk_request = person_walk_request
+	cloned.animal_walk_request = animal_walk_request
+	cloned.person_gait_profile = person_gait_profile
+	cloned.person_torso_sway_deg = person_torso_sway_deg
+	cloned.person_walk_max_animated = person_walk_max_animated
 	cloned.painted_ground_auto = painted_ground_auto
 	cloned.compact_shadows_on_android = compact_shadows_on_android
 	cloned.force_compact_shadows = force_compact_shadows
