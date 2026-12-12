@@ -16,6 +16,10 @@ param(
     [string]$Output = (Join-Path ([IO.Path]::GetTempPath()) 'vlacky-android\vlacky.apk')
 )
 . "$PSScriptRoot\android-common.ps1"
+if ($GameBenchmark) {
+    if ($PerformanceProbe -or $WalkProbe -or $View3DProbe -or $CrashProbe -or $ShadowProbe -or $UploadProbe) { throw 'GameBenchmark nelze kombinovat s jinými sondami.' }
+    if ($Release) { throw 'GameBenchmark je ladicí balíček; nekombinujte s -Release.' }
+}
 if ($View3DProbe) { $PerformanceProbe = $true }
 if ($WalkProbe) { $PerformanceProbe = $true }
 if ($WalkProbe -and ($CrashProbe -or $ShadowProbe -or $UploadProbe -or $View3DProbe -or $Install)) { throw 'WalkProbe je samostatné měřicí APK; nekombinujte s ostatními sondami.' }
@@ -163,8 +167,6 @@ $projectText = Get-Content -LiteralPath $stageProject -Raw -Encoding UTF8
 if ($GameBenchmark) {
     # Real game (main scene unchanged) in the benchmark package/data
     # directory, for production-default first-run measurements.
-    if ($PerformanceProbe -or $WalkProbe -or $View3DProbe -or $CrashProbe -or $ShadowProbe -or $UploadProbe) { throw 'GameBenchmark nelze kombinovat s jinými sondami.' }
-    if ($Release) { throw 'GameBenchmark je ladicí balíček; nekombinujte s -Release.' }
     $preset = $preset.Replace('package/unique_name="cz.vlacky.hra"', 'package/unique_name="cz.vlacky.hra.benchmark"')
     $preset = $preset.Replace('package/name="Vláčky"', 'package/name="Vláčky – měření"')
     # export-debug APK, so a seeded test world can be copied in with run-as.

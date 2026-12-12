@@ -55,7 +55,7 @@ Reprodukce používá u regular `tools/experiment-3d-android.ps1 -Profile hitch_
 
 Produkční diff vůči Character Art VI Integration je omezený na `scripts/main.gd` (VII-B) a `scripts/view3d/infrastructure.gd` (VII-D). Současná nastavení jsou v `scripts/view3d/view_mode.gd`, `render_options.gd` a `frame_guard.gd`. Nejdřív se uplatní pevný cap profilu, pak pevný render faktor, potom automatika s guardem. Pro Compatibility musí benchmark kontrolovat fyzickou velikost SubViewportu.
 
-Po schválení obrazu je doporučený **80% nadhled, 100% kabina a 70% nouzové minimum vůči původnímu 100% základu**. Příklad pro základ 1280 × 768 znamená minimum přibližně 896 × 538. Násobení 80 % × 70 % by dalo nežádoucích 56 % původní kvality. Ponechat stávající politiku stínů a guard využít při delší zátěži. Přechody mezi stupni v VII-C samy vytvořily krátký zásek. Produkční nastavení obrazu ani výchozí animace nejsou součástí tohoto předání.
+Po schválení obrazu je doporučený **80% nadhled, 100% kabina a 70% nouzové minimum vůči původnímu 100% základu**. Příklad pro základ 1280 × 768 znamená minimum přibližně 896 × 538. Násobení 80 % × 70 % by dalo nežádoucích 56 % původní kvality. Ponechat stávající politiku stínů a guard využít při delší zátěži. Přechody mezi stupni v VII-C samy vytvořily krátký zásek. Produkční nastavení obrazu ani výchozí animace nejsou součástí tohoto předání. Doplnění 12. 12. 2026: animace i toto rozlišení zavedla integrace VI ([zpráva](character-art-vi-integration.md), rozlišení `dad0aac`).
 
 ## Uchování výsledků
 

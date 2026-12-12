@@ -6,6 +6,7 @@ Závěrečná integrace před 0.36.0 (části A–D níže): animace jsou ve hř
 (`auto`, limit A7 16 / ostatní 32, commit `989c98f`) a `CHANGELOG.md` má položku v `[Nevydáno]`.
 Integrační větev obsahuje Maintenance VII (`b1a6e31`) a `main` po `b5e7fee` (nižší mosty).
 Stav před vydáním shrnuje část E. Do `main` se nic neslučovalo, verze, tagy ani CI se neměnily.
+Výsledky na `b2c9f29` uživatel 12. 12. 2026 předběžně schválil; rozlišení A7 (část C) zavedeno potom.
 
 ## Revize a vstupy
 
@@ -99,8 +100,8 @@ Data: [benchmarks/character-art-vi-integration-pc-2026-12-12.json](benchmarks/ch
 
 ## Otevřená rizika
 
-- A7 nesplňuje 40 ms ani s 8 postavami bez animace (P95 ~57 ms); příčina chvostu neurčena,
-  s počtem postav neroste.
+- P95 53–58 ms na A7 v částech výše jsou sondy před Maintenance VII, ne aktuální doporučená
+  konfigurace; závěrečné hodnocení je v části E.
 - Úplně první zapnutí shaderu na A7 (prázdná cache) zastaví obraz na ~8,5 s.
 - Na G73 je ve skutečné hře ověřeno, že se všech pět zvířat v pevných částech kreslí a jde;
   pohyb nohou a dosednutí při zastavení ověřeny nejsou (část D).
@@ -245,29 +246,29 @@ zamrznutí. Ověření: toto měření zopakovat; očekáván max. snímek fáze
 hodnot (<200 ms) a load_ms vyšší zhruba o ušetřený čas. Žádná nová infrastruktura
 nad jeden úsek v načítání.
 
-### C Návrh rozlišení A7 (jen návrh, výchozí rozlišení se nemění)
+### C Rozlišení A7 (zavedeno `dad0aac`)
 
-Dnes (`scripts/view3d/view_mode.gd`, `current_render_factor()`): `scale_cap` →
-`render_factor` → `max(0.5, automatic × frame_guard.scale())`, kde automatic je pro A7
-(Adreno 610) za pohybu 1,0 a v klidu 1,25 (plus faktor mlhy 0,85), strop je pixel ratio.
-Logické plátno na A7 je 1280×768 (`expand`), okno 2000×1200.
+Nadhled 80 % původního základu, kabina beze změny, frame guard zůstává a zmenšený nadhled
+stáhne nejníž na 70 % původního základu (kroky 0,8 → 0,7 → 0,7, nikdy 0,56). Ostatní
+zařízení, UI a 2D mapa beze změny. Pravidlo je v `scripts/device_profile.gd`
+(`overview_share`, jen přesný název `ADRENO610`), výpočet v `ViewMode.scaled_factor()`.
 
-Návrh pro A7 (`ADRENO610`) odděleně podle režimu pohledu, jinak beze změny:
+| A7, logické plátno 1280×768 | dřív | teď | údaj ve hře |
+|---|---|---|---|
+| nadhled v pohybu a zblízka | 1280×768 | 1024×614 | 51 % |
+| vzdálený nadhled v klidu | 1600×960 | 1280×768 | 64 % |
+| kabina postavičky | 1280×768 | 1280×768 | 64 % |
+| kabina lokomotivy v klidu | 1600×960 | 1600×960 | (80 %, na tabletu neprošlo) |
 
-- Nadhled (LANDSCAPE): faktor 0,8 vůči pohyblivému základu 1,0 → fyzicky 1024×614
-  (v klidu 1,25 × 0,8 = 1,0 → 1280×768).
-- Kabina (CAB): základ beze změny (pohyb 1,0 → 1280×768; klid lokomotivy 1,25 →
-  1600×960, tedy „100 % kabina“ tak, jak je dnes).
-- Frame guard zůstává funkční (stejné kroky `frame_guard.scale()`); jeho nouzové
-  minimum 70 % se nově vztahuje k příslušnému původnímu základu režimu, ne jako
-  násobek 80 %: účinný faktor = `clamp(base × mode_factor × guard_scale, 0.7 × base,
-  base × mode_factor)`. V nadhledu tedy nikdy nevznikne 0,8 × 0,7 = 0,56 (717×430);
-  minimum je 0,7 × základ (896×538 za pohybu, 1120×672 v klidu). Pro ostatní zařízení
-  se guard i faktor nemění (minimum zůstává absolutních 0,5 jako dnes).
-- UI a 2D mapa se škálováním 3D `SubViewport` nemění (plné rozlišení dál); jiná
-  zařízení beze změny. Implementace později: tabulka v `scripts/device_profile.gd`
-  (faktor nadhledu pro `ADRENO610`) + větev v `current_render_factor()` + testy
-  v sadě view. Teď se nic z toho nezavádí.
+„Údaj ve hře“ je podíl z 2000 px šířky displeje (přepínač „FPS · 3D %“). První tři řádky
+ověřeny na tabletu v testovacím balíčku z `dad0aac`
+(`%TEMP%\vlacky-character-art-vi-integration\res\a7-*.png`), lokomotivu kryje jen test
+`view` (v testovacím světě není vlak).
+
+- Nejhlubší krok guardu v nadhledu už rozlišení nemění, takže návrat z něj trvá o jedno
+  klidné okno (nejméně 15 s) déle.
+- `-HitchViewportScale` dál násobí původní rozlišení jako ve Maintenance VII; hodnota 1
+  znamená nezadáno, tedy herní nastavení (v nadhledu A7 80 %).
 
 Porovnání ze snímků VII-C (archiv `%TEMP%\vlacky-vii-summary-data\maintenance-vii-a7-artifacts.zip`
 rozbalen do prázdného `%TEMP%\vlacky-character-art-vi-vii-c\extract\`): stejné výřezy
@@ -306,13 +307,37 @@ Výkon se neměřil. Snímky vznikly jen s ověřeným popředím testovací apl
   (ponechány obě položky, nový úvodní řádek). Jedna kontrola z VII-D měla práh naladěný na
   starou výšku mostu nad jezerem (1,20 → 1,14); upravena z 0,3 na 0,2, s přejezdem je
   v témže bodě pod 0,05, takže dál hlídá přepočet cache.
-- **Full** na sloučeném stromu s touto úpravou: 13 sad, **11 013 kontrol, 0 selhání**, 125 s
+- **Full** na sloučeném stromu s touto úpravou: 14 sad (dřívější údaj „13 sad“ byla chyba
+  v počítání, organizace testů se od VII neměnila), **11 013 kontrol, 0 selhání**, 125 s
   (`%TEMP%\vlacky-tests-fe6959972f07437ca5a098c2aab1d02a\results.json`). Další commity mění
   jen dokumentaci.
 - **Nezávislé review** produkčního diffu `874f81f..0b6e250` (Antigravity Claude Sonnet 5.5
-  Medium, jen čtení): 0 × P1, 0 × P2, 3 × P3 (zastaralé texty o limitu 32, komentář
+  Medium, stejná modelová rodina jako vedoucí, jen čtení): 0 × P1, 0 × P2, 3 × P3 (zastaralé texty o limitu 32, komentář
   k apksigneru, `-GameBenchmark` s `-Release`), opraveno v `84a12ba`. Sloučení `main` po
   review nezávisle posouzeno nebylo, kryje ho jen Full.
 - **Výchozí profily:** A7 (`ADRENO610`) 16, G73, PC a neznámá zařízení 32; technika `auto`.
-- **Čeká na rozhodnutí:** vzhled a návrh rozlišení A7 (část C), příprava shaderů (část B),
-  posouzení zvířátek na G73 a A7 okem, pauza rozejité figurky, merge a vydání.
+- **Cílené review** posledních produkčních změn a sloučení `main` (Codex Sol 6.2 Medium,
+  jen čtení, na `dad0aac`): 0 × P1, 0 × P2, 2 × P3. Pozdní odmítnutí `-GameBenchmark
+  -Release` opraveno. Pomalejší návrat ostrosti v nadhledu A7 po hlubokém kroku guardu je
+  známé omezení: guard navíc může delší čekání zdvojnásobit, i když se rozlišení mezitím
+  nezvedlo. Guard zůstal podle zadání beze změny.
+- **Odloženo do plánu:** příprava shaderů proti zamrznutí při prvním vstupu do 3D a
+  pozastavení rozejitých postaviček a dalších pohybů řízených tweeny.
+- **Čeká na rozhodnutí:** potvrzení obrazu s novým rozlišením na A7, posouzení zvířátek na
+  G73 a A7 okem, merge a vydání.
+
+#### Výkon A7: závěrečné hodnocení
+
+Platí závěrečné společné měření [Maintenance VII](maintenance-vii-summary.md): testovací
+balíček, produkční stíny a MSAA, vypnutý frame guard, limit 16 se shadery.
+
+| Pohled | 3D buffer | P95 / P99 |
+|---|---|---|
+| nadhled (běžná scéna) | 1024×614 | 25,6 / 26,9 ms |
+| kabina lokomotivy | 1600×960 | 31,5 / 34,5 ms |
+| hustý animovaný dav (24 lidí, 12 zvířat) | 1024×614 | 26,4 / 27,9–28,0 ms |
+
+Všechny tři jsou pod cílem 40 ms. **Jde o benchmarkovou konfiguraci, ne o změření produkčního
+sestavení:** hra má guard zapnutý; vzdálený nadhled v klidu kreslí 1280×768, což v této
+konfiguraci měřeno nebylo; rozlišení se tehdy zadávalo diagnostickým faktorem a od měření
+přibyly nižší mosty a `dad0aac`. Po zavedení se výkon znovu neměřil.

@@ -8,6 +8,7 @@ Postavičky i zvířátka ve 3D chodí, mosty jsou nižší a na tabletu ubylo z
 
 - Postavičky i zvířátka ve 3D teď chodí: při chůzi se hýbou nohy a tlapky a při zastavení postava plynule dosedne zpět do klidu. V dálce zůstávají v klidu jako dosud, aby hra zůstala svižná.
 - Na Galaxy Tab A7 ubylo pravidelných záseků ve 3D při obnovování přání postaviček.
+- Na Galaxy Tab A7 je 3D pohled shora plynulejší: kreslí se o něco měkčeji, kabina zůstává ostrá jako dosud.
 - Mosty ve 3D jsou nižší a nájezdy kratší: vlak nad jinou tratí už nemusí tak vysoko a silnice s tratí nad jezerem vedou níž, stále dost vysoko nad loďkou s cestujícími i vztyčeným stěžněm.
 
 ## [0.35.0] – 2026-12-11

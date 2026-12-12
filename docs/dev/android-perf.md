@@ -37,7 +37,7 @@ tools/experiment-3d-android.ps1 -Fixture regular -Profile hitch_gameplay -Device
 tools/hitch-summary.ps1 -Path <hitch-near.json> -Out <summary.json>
 ```
 
-Jednofaktorové přepínače: `-FrameGuard off` (pevný rozměr), `-HitchViewportScale 0.25–1.0` (fyzický rozměr 3D viewportu přes render factor; `-RenderScale` pro hitch zakázaný, `scaling_3d_scale` v Compatibility viewport fyzicky nemění), `-HitchShadows off|on` (v přehledovém pohledu na slabé GPU zůstává slunce vypnuté pravidlem krajiny; ověř v cab), `-HitchTrafficOff` (doprava stojí, harness pak nevyžaduje ujetou vzdálenost), `-HitchWalkLimit 0|8|16|32` (sdílený limit animace lidí i zvířat; 0 = bez chůzové animace, produkční výchozí je „off"). Výsledky a `hitch-*.json` končí v `%TEMP%\vlacky-tablet-3d-*`; balíček benchmarku zůstává nainstalovaný.
+Jednofaktorové přepínače: `-FrameGuard off` (pevný rozměr), `-HitchViewportScale 0.25–1.0` (fyzický rozměr 3D viewportu přes render factor, násobek původního rozlišení bez herního podílu nadhledu; 1 = herní nastavení, na A7 v nadhledu 80 %; `-RenderScale` pro hitch zakázaný, `scaling_3d_scale` v Compatibility viewport fyzicky nemění), `-HitchShadows off|on` (v přehledovém pohledu na slabé GPU zůstává slunce vypnuté pravidlem krajiny; ověř v cab), `-HitchTrafficOff` (doprava stojí, harness pak nevyžaduje ujetou vzdálenost), `-HitchWalkLimit 0|8|16|32` (sdílený limit animace lidí i zvířat; 0 = bez chůzové animace, produkční výchozí je „off"). Výsledky a `hitch-*.json` končí v `%TEMP%\vlacky-tablet-3d-*`; balíček benchmarku zůstává nainstalovaný.
 
 ## Family Link a balíček
 
