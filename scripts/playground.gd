@@ -80,8 +80,10 @@ func attach(item, slot: String) -> void:
 		swing_assisted = true
 		if absf(swing_speed) < 0.5: swing_speed = 0.5
 	elif slot == Art.CAROUSEL_SLOT:
-		# A child on a seat gives the carousel a gentle turn.
-		if absf(carousel_speed) < 0.4: carousel_speed = 0.4
+		# A child on a seat sets a resting carousel turning like a tap does; it
+		# then slows down on its own in step(). A carousel already turning, or
+		# held by hand, keeps the motion it has.
+		if carousel_speed == 0.0 and not carousel_held: carousel_speed = 1.6
 	refresh()
 
 func payload_pose(item) -> Vector3:
