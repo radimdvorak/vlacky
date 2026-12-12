@@ -2893,9 +2893,14 @@ static func _vi_integration_checks(tree: SceneTree, check: Callable) -> void:
 	pier.position = Vector2(360, 880)
 	world.add_child(pier)
 	world._features.append(pier)
+	world._select_tool(Main.Toolbar.Action.PLAYGROUND)
+	world._begin_feature(Vector2(1250, 180))
+	world._finish_feature()
+	world._clear_press()
 	Support.settle_animations(tree)
-	check.call(world._cars.size() >= 1 and is_instance_valid(world._station),
-		"VI integration fixture has a car, a station and a pier")
+	check.call(world._cars.size() >= 1 and is_instance_valid(world._station)
+		and world._features.any(func(feature): return feature.kind == "playground"),
+		"VI integration fixture has a car, a station, a pier and a playground")
 	if world._cars.is_empty():
 		world.queue_free()
 		return
@@ -3378,6 +3383,56 @@ static func _vi_integration_checks(tree: SceneTree, check: Callable) -> void:
 	check.call(pier_released and pier_ppose != null and pier_ppose.support_kind == "pier",
 		"Placing the walking person on the pier releases its slot as it settles")
 	_vi_remove(view, world, [br_person, br_dog])
+	# --- Live: playground support while walking (person tower, dog bench). ---
+	var pg_parks: Array = world._features.filter(func(feature): return feature.kind == "playground")
+	var park: Node2D = pg_parks[0] if not pg_parks.is_empty() else null
+	if park != null:
+		var pg_person := _vi_person(world, shirt_color(17), 6, park.position + Vector2(-95, 55))
+		var pg_dog := _vi_animal(world, "cat", park.position + Vector2(-70, 85))
+		view.options.person_walk_request = "shader"
+		view.options.animal_walk_request = "shader"
+		view.options.person_walk_max_animated = 32
+		view.sync()
+		view.sync()
+		_vi_frame(view, park.position)
+		pg_person.walk_to(pg_person.position + Vector2(500, 0), 500.0 / 35.0)
+		pg_dog.walk_to(pg_dog.position + Vector2(500, 0), 500.0 / 35.0)
+		var pg_pid: int = pg_person.get_instance_id()
+		var pg_did: int = pg_dog.get_instance_id()
+		var pg_ready := await _vi_poll(view, tree, func() -> bool:
+			return helper.is_holder(pg_pid) and helper.is_holder(pg_did), 9000)
+		check.call(pg_ready, "VI playground fixture: walking person and cat hold shader slots beside the playground")
+		park.attach(pg_person, "tower")
+		park.attach(pg_dog, "bench")
+		view.sync()
+		var pg_pose_p = view.pose_for(pg_pid)
+		var pg_pose_d = view.pose_for(pg_did)
+		var pg_origin_ok: bool = pg_pose_p != null \
+			and pg_pose_p.transform.origin.distance_to(park.to_global(Vector2(55, 0))) < 0.01
+		check.call(pg_pose_p != null and pg_pose_d != null \
+			and is_equal_approx(pg_pose_p.height, 0.6) and is_equal_approx(pg_pose_d.height, 0.48) \
+			and not pg_pose_p.walking and not pg_pose_d.walking and pg_origin_ok \
+			and pg_person.get_parent() == park and pg_person.play_slot == "tower" \
+			and pg_dog.get_parent() == park and pg_dog.play_slot == "bench",
+			"Attaching the walking figures to the playground slots reaches the DTO: tower height 0.6 m and bench height 0.48 m at the slot origins, both no longer walking")
+		var pg_released := await _vi_poll(view, tree, func() -> bool:
+			return not helper.is_holder(pg_pid) and not helper.is_holder(pg_did), 6000)
+		var pg_pose_p2 = view.pose_for(pg_pid)
+		var pg_pose_d2 = view.pose_for(pg_did)
+		check.call(pg_released and pg_pose_p2 != null and pg_pose_d2 != null \
+			and is_equal_approx(pg_pose_p2.height, 0.6) and is_equal_approx(pg_pose_d2.height, 0.48),
+			"While supported by the playground both figures release their walk slots and keep the slot heights")
+		pg_person.place(world._cargo_layer, park.position + Vector2(-95, 125), false)
+		pg_dog.place(world._cargo_layer, park.position + Vector2(-70, 150), false)
+		pg_person.walk_to(pg_person.position + Vector2(600, 0), 600.0 / 35.0)
+		pg_dog.walk_to(pg_dog.position + Vector2(600, 0), 600.0 / 35.0)
+		var pg_resumed := await _vi_poll(view, tree, func() -> bool:
+			return helper.is_holder(pg_pid) and helper.is_holder(pg_did), 9000)
+		check.call(pg_resumed and pg_person.play_slot.is_empty() and pg_dog.play_slot.is_empty(),
+			"After leaving the playground both figures walk on the ground and hold shader slots again")
+		_vi_remove(view, world, [pg_person, pg_dog])
+	else:
+		check.call(false, "VI playground fixture: the playground feature exists")
 	# --- Live: inactive view applies pending changes only on return. ---
 	var in_person := _vi_person(world, shirt_color(11), 4, Vector2(1700, 800))
 	var in_dog := _vi_animal(world, "turtle", Vector2(1770, 820))
