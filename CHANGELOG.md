@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Mosty ve 3D jsou nižší a nájezdy kratší: vlak nad jinou tratí už nemusí tak vysoko a silnice i trať nad jezerem vedou nízko těsně nad hladinou. Loďka na jezeře pod nízkým mostem složí stěžeň stejně jako na potoce.
+
 ## [0.35.0] – 2026-12-11
 
 Všech 18 človíčků se obléká podle ročního období ve 2D i 3D, se zimními a vánočními doplňky. Vlak už nezajede za konec krátké větve.

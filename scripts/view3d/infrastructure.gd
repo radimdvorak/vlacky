@@ -183,12 +183,12 @@ func configure(renderer, data, active_crossings: Array) -> void:
 			road_profiles += 1
 			road_spans[span.road].append(_road_span(span))
 		else:
-			# Beyond the profile budget a road bridge stays at the safe lake
-			# height; missing a mast clearance would be worse than a tall ramp.
+			# Beyond the profile budget a road bridge stays at the water deck
+			# height; boats fold their mast under it like under a stream deck.
 			road_spans[span.road].append({"center": (span.interval.x + span.interval.y) * 0.5,
 				"half": (span.interval.y - span.interval.x) * 0.5,
-				"height": BridgeProfile.ROAD_LAKE_HEIGHT,
-				"ramp": BridgeProfile.ROAD_LAKE_HEIGHT * BridgeProfile.RAMP_PER_HEIGHT, "lake": true})
+				"height": BridgeProfile.STREAM_ROAD_HEIGHT,
+				"ramp": BridgeProfile.STREAM_ROAD_RAMP, "lake": true, "stream": true})
 	for id in road_curves.size():
 		if not road_levels.get(id, []).is_empty(): _road_exact[id] = true
 	# Road supports and junctions settle first, then the rail decks can clear an
@@ -264,12 +264,17 @@ func _rail_span(id: int, center: float, half: float) -> Dictionary:
 			target = need
 			under = BridgeProfile.Under.WALKWAY
 		minimum = maxf(minimum, BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.WALKWAY])
+	if survey.lake and under == BridgeProfile.Under.MEADOW and not survey.stream:
+		# Only water below: the deck takes the low stream profile, like a
+		# stream deck, and boats fold their mast under it.
+		target = BridgeProfile.RAIL_TARGET[BridgeProfile.Under.LAKE]
+		under = BridgeProfile.Under.LAKE
 	if not survey.complete:
 		# A truncated scan keeps the highest base found and every already known
 		# raised road/rail deck plus the full rail clearance; it never degrades
 		# to the bare meadow.
 		base_seen = maxf(base_seen, _max_known_base(id, center, half))
-		target = maxf(target, base_seen + BridgeProfile.RAIL_HEIGHT)
+		target = maxf(target, base_seen + BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL])
 		minimum = maxf(minimum, base_seen + BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.RAIL])
 		under = BridgeProfile.Under.RAIL
 	target = clampf(target, 0.0, MAX_BRIDGE_BASE + BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL])

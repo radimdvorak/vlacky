@@ -21,6 +21,7 @@ const TURN_TOLERANCE := 0.011
 
 static func run(t) -> void:
 	await _decks(t)
+	await _lake_deck(t)
 	await _skew_deck(t)
 	await _nearby_footbridges(t)
 	await _ground_walkway_at_mouth(t)
@@ -1049,6 +1050,40 @@ static func _decks(t) -> void:
 			restored._process(0.0)
 			t._check(restored.mast_fold() == 1.0 and t._world.stream_network().barriers.is_empty(),
 				"A version 36 world derives the raised rail deck on load")
+
+
+## A low rail deck over a lake folds the rig of a boat sailing on the lake,
+## in time and throughout the passage, like a stream deck does.
+static func _lake_deck(t) -> void:
+	await t._fresh()
+	await BoatSupport.lake(t)
+	var boat := _place(t, Vector2(640, 380), 0.0)
+	t._tool(Action.TRACK)
+	t._stroke([Vector2(640, 190), Vector2(640, 570)])
+	var world = t._world
+	var net: StreamNetwork = world.stream_network()
+	t._check(not net.lake_deck_zones.is_empty() and net.barriers.is_empty(),
+		"The low rail deck over the lake is a fold zone without a barrier")
+	t._check(boat.mast_fold() == 1.0, "Building the lake deck immediately folds the moored rig")
+	boat.teleport(Vector2(500, 380))
+	if not boat.sailing(): boat.toggle_mode()
+	boat._target = Vector2(790, 380)
+	boat._path = PackedVector2Array()
+	boat._waypoint = 0
+	var folded := false
+	var unsafe := false
+	var raised := false
+	var furthest := 0.0
+	for _step in 300:
+		boat._process(STEP)
+		furthest = maxf(furthest, boat.position.x)
+		if absf(boat.position.x - 640.0) < 24.0:
+			folded = folded or boat.mast_fold() == 1.0
+			unsafe = unsafe or boat.mast_fold() < 1.0
+		if boat.position.x > 730.0 and boat.mast_fold() < 0.001: raised = true
+		if raised or boat.position.x > 790.0: break
+	t._check(folded and not unsafe and raised and furthest > 700.0,
+		"A boat sails under the lake deck with its mast down throughout, then raises it (furthest %.1f)" % furthest)
 
 
 static func _skew_deck(t) -> void:

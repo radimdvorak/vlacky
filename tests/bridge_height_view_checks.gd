@@ -21,6 +21,7 @@ static func run_quick(t) -> void:
 	_combined_surfaces(t)
 	_short_open_track(t)
 	_road_lake(t)
+	_lake_decks(t)
 	_stream_rail_ramps(t)
 	_stream_road_ramps(t)
 	_axles_on_ramp(t)
@@ -66,7 +67,7 @@ static func _rail_categories(t) -> void:
 	_expect_span(t, spans[4], BridgeProfile.Under.RAIL, "rail", "another rail")
 	t._check(is_equal_approx(infrastructure.rail_height(track.id, 1800.0), BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL]), "The deck itself takes the target height of the highest surface")
 	t._check(infrastructure.rail_height(track.id, 200.0 + 60.0 + 69.0) < 0.001, "A low bridge over a meadow ends its ramp in about 68 map units")
-	t._check(infrastructure.rail_height(track.id, 1800.0 + 60.0 + 130.0) > 0.5, "A rail bridge keeps the full 260-unit ramp")
+	t._check(infrastructure.rail_height(track.id, 1800.0 + 60.0 + 90.0) > 0.5, "A rail bridge keeps its long proportional ramp")
 
 
 static func _combined_surfaces(t) -> void:
@@ -164,20 +165,56 @@ static func _road_lake(t) -> void:
 	var lake_view := Infrastructure.new()
 	lake_view.configure(null, lake, [])
 	var lake_span: Dictionary = lake_view.road_spans[0][0]
-	t._check(is_equal_approx(lake_span.height, BridgeProfile.ROAD_LAKE_HEIGHT),
-		"A road bridge over a lake rises to the sailboat mast clearance (%.2f)" % lake_span.height)
-	t._check(lake_span.height > 0.89 and absf(lake_span.ramp - BridgeProfile.ROAD_LAKE_HEIGHT * BridgeProfile.RAMP_PER_HEIGHT) < 0.5,
-		"The lake bridge ramp follows the same gentle slope as a rail bridge")
-	t._check(is_equal_approx(lake_view.road_height(0, 500.0), BridgeProfile.ROAD_LAKE_HEIGHT), "The lake deck itself reaches the raised height")
-	t._check(lake_view.road_height(0, 500.0 + 60.0 + 74.0) > 0.4 and lake_view.road_height(0, 500.0 + 60.0 + 148.0) < 0.05,
+	t._check(is_equal_approx(lake_span.height, BridgeProfile.STREAM_ROAD_HEIGHT) and is_equal_approx(lake_span.ramp, BridgeProfile.STREAM_ROAD_RAMP) and lake_span.stream,
+		"A road bridge over a lake takes the stream deck like a stream bridge (%.2f)" % lake_span.height)
+	t._check(is_equal_approx(lake_view.road_height(0, 500.0), BridgeProfile.STREAM_ROAD_HEIGHT), "The lake deck itself reaches the water height")
+	t._check(lake_view.road_height(0, 500.0 + 60.0) > 0.4 and lake_view.road_height(0, 500.0 + 60.0 + BridgeProfile.STREAM_ROAD_RAMP + 1.0) < 0.05,
 		"The raised road eases down over its full ramp")
 	var tight := _road_geometry(300.0, Vector2(90, 210))
 	tight.lakes.append(PackedVector2Array([Vector2(110, -30), Vector2(190, -30), Vector2(190, 30), Vector2(110, 30)]))
 	var tight_view := Infrastructure.new()
 	tight_view.configure(null, tight, [])
 	var tight_span: Dictionary = tight_view.road_spans[0][0]
-	t._check(is_equal_approx(tight_span.height, BridgeProfile.ROAD_LAKE_MINIMUM),
-		"A lake bridge with only 90 units of ramp drops exactly to the safe 1.10")
+	t._check(is_equal_approx(tight_span.height, BridgeProfile.STREAM_ROAD_HEIGHT),
+		"A tight lake bridge keeps the stream road height (%.2f)" % tight_span.height)
+
+
+## A deck over only a lake takes the low stream profile; any land surface
+## below keeps its own taller profile. Boats fold under the low decks.
+static func _lake_decks(t) -> void:
+	var made := _geometry(1000.0)
+	var geometry: State.Geometry = made.geometry
+	var track: State.TrackData = made.track
+	geometry.lakes.append(PackedVector2Array([Vector2(440, -60), Vector2(560, -60), Vector2(560, 60), Vector2(440, 60)]))
+	_bridge(geometry, track.id, 500.0, 60.0)
+	var view := Infrastructure.new()
+	view.configure(null, geometry, [])
+	var span: Dictionary = view.rail_spans[track.id][0]
+	t._check(span.under == BridgeProfile.Under.LAKE and span.stream and is_equal_approx(span.height, BridgeProfile.STREAM_RAIL_TARGET) and is_equal_approx(span.ramp, BridgeProfile.STREAM_RAIL_RAMP),
+		"A rail deck over only a lake takes the stream profile (%.2f)" % span.height)
+	geometry.walkways.append(PackedVector2Array([Vector2(500, -120), Vector2(500, 120)]))
+	view.configure(null, geometry, [])
+	var walk_span: Dictionary = view.rail_spans[track.id][0]
+	t._check(walk_span.under == BridgeProfile.Under.WALKWAY and not walk_span.stream and is_equal_approx(walk_span.height, BridgeProfile.RAIL_TARGET[BridgeProfile.Under.WALKWAY]),
+		"A footpath under the same deck keeps its taller profile (%.2f)" % walk_span.height)
+	t._check(StreamNetwork.deck_clears("rail", BridgeProfile.STREAM_RAIL_MINIMUM) and StreamNetwork.deck_clears("road", BridgeProfile.STREAM_ROAD_HEIGHT)
+		and not StreamNetwork.deck_clears_raised("rail", BridgeProfile.STREAM_RAIL_MINIMUM) and not StreamNetwork.deck_clears_raised("road", BridgeProfile.STREAM_ROAD_HEIGHT),
+		"Folded boats pass the low water decks with the clearance kept, raised masts do not")
+	var lake_poly := PackedVector2Array([Vector2(400, -100), Vector2(600, -100), Vector2(600, 100), Vector2(400, 100)])
+	var decks := [
+		{"points": PackedVector2Array([Vector2(500, -120), Vector2(500, 120)]), "kind": "rail", "heights": PackedFloat32Array([BridgeProfile.STREAM_RAIL_TARGET, BridgeProfile.STREAM_RAIL_TARGET])},
+		{"points": PackedVector2Array([Vector2(450, -120), Vector2(450, 120)]), "kind": "road", "heights": PackedFloat32Array([BridgeProfile.STREAM_ROAD_HEIGHT, BridgeProfile.STREAM_ROAD_HEIGHT])},
+		{"points": PackedVector2Array([Vector2(550, -120), Vector2(550, 120)]), "kind": "rail", "heights": PackedFloat32Array([BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL], BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL]])}]
+	var net := StreamNetwork.new()
+	var crossings := net.deck_crossings(decks, [lake_poly])
+	var zones: Array = crossings[2]
+	net.lake_deck_zones = zones
+	t._check(not zones.is_empty() and zones.all(func(zone): return absf(float(zone.a.x) - 550.0) > 0.01),
+		"Only the low decks over the lake become fold zones")
+	var near: float = net.lake_deck_distance(Vector2(350, 0), PackedVector2Array([Vector2(350, 0), Vector2(580, 0)]), 1)
+	t._check(near > 15.0 and near < 40.0, "A boat sailing at the low deck gets its fold distance in time (%.1f)" % near)
+	t._check(net.lake_deck_distance(Vector2(430, 300), PackedVector2Array(), -1) > 100.0,
+		"Far from every low deck the mast stays up")
 
 
 ## Steepest ramp of a rail or road profile in degrees, sampled every map unit.
@@ -385,6 +422,7 @@ static func _wheelbases(t) -> void:
 	var bus_half := _cylinder_half_spacing(bus, 0.13) / View3D.SCALE
 	t._check(absf(bus_half - Infrastructure.ROAD_AXLE_HALF.bus) < 0.75,
 		"The bus pose uses the wheel spacing of its model (%.2f, model %.2f)" % [Infrastructure.ROAD_AXLE_HALF.bus, bus_half])
+	var bus_top := _model_top(bus, Transform3D.IDENTITY)
 	bus.queue_free()
 	var look := State.VehiclePose.new()
 	look.kind = "locomotive"
@@ -392,8 +430,29 @@ static func _wheelbases(t) -> void:
 	var engine_half := _cylinder_half_spacing(engine, 0.28) / View3D.SCALE
 	t._check(absf(engine_half - Infrastructure.RAIL_AXLE_HALF.locomotive) < 0.75,
 		"The locomotive pose uses the wheel spacing of its model (%.2f, model %.2f)" % [Infrastructure.RAIL_AXLE_HALF.locomotive, engine_half])
+	var engine_top := _model_top(engine, Transform3D.IDENTITY)
 	engine.queue_free()
+	t._check(BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.ROAD] - BridgeProfile.RAIL_BEAM > bus_top,
+		"The lowest rail beam over a road stays above the bus roof (%.2f under %.2f)" % [BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.ROAD] - BridgeProfile.RAIL_BEAM, bus_top])
+	t._check(BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.RAIL] - BridgeProfile.RAIL_BEAM > engine_top,
+		"The lowest rail beam over a rail stays above the locomotive (%.2f under %.2f)" % [BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.RAIL] - BridgeProfile.RAIL_BEAM, engine_top])
 	view.queue_free()
+
+
+## The highest point of a model in its own space, over every mesh part.
+static func _model_top(node: Node, xf: Transform3D) -> float:
+	var top := -INF
+	if node is MeshInstance3D and node.mesh != null:
+		var box: AABB = node.mesh.get_aabb()
+		var corners := [box.position, box.end,
+			box.position + Vector3(box.size.x, 0, 0), box.position + Vector3(0, box.size.y, 0),
+			box.position + Vector3(0, 0, box.size.z), box.position + Vector3(box.size.x, box.size.y, 0),
+			box.position + Vector3(box.size.x, 0, box.size.z), box.position + Vector3(0, box.size.y, box.size.z)]
+		for corner in corners:
+			top = maxf(top, (xf * corner).y)
+	for child in node.get_children():
+		top = maxf(top, _model_top(child, xf * child.transform))
+	return top
 
 
 ## Distance from the middle to a wheel centre in a baked mesh, from the wheel paint.
@@ -498,8 +557,8 @@ static func _crossing_room(t) -> void:
 		"The footpath deck eases down to fit the room before a level crossing")
 	var road_room := BridgeProfile.road_available(1000.0, false, 500.0, 60.0, [{"offset": 700.0, "half": 34.0}])
 	t._check(absf(road_room - 86.0) < 0.1, "A road bridge before a level crossing keeps its own safety margin (%.1f)" % road_room)
-	t._check(is_equal_approx(BridgeProfile.road_profile(true, road_room).height, BridgeProfile.ROAD_LAKE_MINIMUM),
-		"The lake road bridge stops at the safe 1.10 before a crossing")
+	t._check(is_equal_approx(BridgeProfile.road_profile(true, road_room).height, BridgeProfile.STREAM_ROAD_HEIGHT),
+		"The lake road bridge keeps the stream height before a crossing")
 	var both := BridgeProfile.rail_available(1000.0, false, 500.0, 60.0,
 		[{"track_id": 1, "offset": 700.0}, {"track_id": 1, "offset": 300.0}], 1)
 	t._check(absf(both - 120.0) < 0.1, "Both sides are measured; the tighter one sets the ramp")
@@ -603,8 +662,8 @@ static func _level_crossing_at_deck_edge(t) -> void:
 
 
 static func _road_and_ground_rail(t) -> void:
-	# A ground rail under one part of the deck and a 1.20 lake road bridge under
-	# another part. The category alone used to pick the rail and lose 1.20.
+	# A ground rail under one part of the deck and a low lake road bridge under
+	# another part. The category alone used to pick the rail and lose the road.
 	var geometry := State.Geometry.new()
 	var main := _track(2100, 1000.0, Vector2(500, 0), Vector2(0, 0), Vector2(0, 1000))
 	geometry.tracks.append(main)
@@ -618,7 +677,7 @@ static func _road_and_ground_rail(t) -> void:
 	view.configure(null, geometry, [])
 	var road_span: Dictionary = view.road_spans[0][0]
 	var main_span: Dictionary = view.rail_spans[main.id][0]
-	t._check(is_equal_approx(road_span.height, BridgeProfile.ROAD_LAKE_HEIGHT),
+	t._check(is_equal_approx(road_span.height, BridgeProfile.STREAM_ROAD_HEIGHT),
 		"The lake road bridge under the deck is raised")
 	t._check(main_span.height >= road_span.height + BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.ROAD] - 0.01 and
 		main_span.height <= road_span.height + BridgeProfile.RAIL_TARGET[BridgeProfile.Under.ROAD] + 0.01,
@@ -628,7 +687,7 @@ static func _road_and_ground_rail(t) -> void:
 
 
 static func _elevated_surfaces(t) -> void:
-	# A rail bridge over a lake road bridge must clear the 1.20 deck plus the
+	# A rail bridge over a lake road bridge must clear the road deck plus the
 	# 1.40 bus envelope, not the bare meadow height.
 	var made := _geometry(1000.0)
 	var geometry: State.Geometry = made.geometry
@@ -648,7 +707,7 @@ static func _elevated_surfaces(t) -> void:
 	view.configure(null, geometry, [])
 	var road_span: Dictionary = view.road_spans[0][0]
 	var rail_span: Dictionary = view.rail_spans[rail.id][0]
-	t._check(is_equal_approx(road_span.height, BridgeProfile.ROAD_LAKE_HEIGHT),
+	t._check(is_equal_approx(road_span.height, BridgeProfile.STREAM_ROAD_HEIGHT),
 		"The lake road bridge is raised before the rail deck is planned")
 	t._check(rail_span.under == BridgeProfile.Under.ROAD and
 		is_equal_approx(rail_span.height, road_span.height + BridgeProfile.RAIL_TARGET[BridgeProfile.Under.ROAD]),
@@ -678,7 +737,7 @@ static func _elevated_surfaces(t) -> void:
 	var bottom := minf(low_span.height, high_span.height)
 	t._check(top <= BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL] + BridgeProfile.RAIL_TARGET[BridgeProfile.Under.RAIL] + 0.01,
 		"The crossing rail decks stay under their clear base cap (%.2f)" % top)
-	t._check(top - bottom >= 1.9,
+	t._check(top - bottom >= BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.RAIL] - 0.01,
 		"One crossing rail deck clears the other by a train (%.2f above %.2f)" % [top, bottom])
 
 
@@ -691,8 +750,8 @@ static func _closed_road_seam(t) -> void:
 	view.configure(null, geometry, [])
 	var length: float = view.road_curves[0].get_baked_length()
 	t._check(absf(length - 1200.0) < 1.0, "The closed road loop has its expected length")
-	t._check(is_equal_approx(view.road_height(0, 0.0), BridgeProfile.ROAD_LAKE_HEIGHT) and
-		is_equal_approx(view.road_height(0, 100.0), BridgeProfile.ROAD_LAKE_HEIGHT),
+	t._check(is_equal_approx(view.road_height(0, 0.0), BridgeProfile.STREAM_ROAD_HEIGHT) and
+		is_equal_approx(view.road_height(0, 100.0), BridgeProfile.STREAM_ROAD_HEIGHT),
 		"A bridge crossing the loop seam covers both sides of offset zero")
 	t._check(view.road_height(0, 200.0) < 0.7,
 		"The seam bridge eases down normally outside the deck")
@@ -780,7 +839,7 @@ static func _budget_conservative(t) -> void:
 	var fallback_view := Infrastructure.new()
 	fallback_view.configure(null, fallback.geometry, [])
 	var fallback_span: Dictionary = fallback_view.rail_spans[fallback.track.id][0]
-	t._check(fallback_span.height >= BridgeProfile.ROAD_LAKE_HEIGHT + BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.ROAD] - 0.01,
+	t._check(fallback_span.height >= BridgeProfile.STREAM_ROAD_HEIGHT + BridgeProfile.RAIL_MINIMUM[BridgeProfile.Under.ROAD] - 0.01,
 		"A truncated survey includes the known raised road base (%.2f)" % fallback_span.height)
 
 
@@ -981,7 +1040,7 @@ static func run(t, renders := "") -> void:
 	var mode = world.view_mode
 	var view = mode.view
 	mode.set_mode(1)
-	t._check(_bridge_heights(view) >= 6, "The render world carries every bridge height category")
+	t._check(_bridge_heights(view) >= 5, "The render world carries every bridge height category")
 	t._check(view.infrastructure.road_pier_count >= 1,
 		"The raised lake road bridge carries at least one pier (%d)" % view.infrastructure.road_pier_count)
 	await _render_overview(t, mode, renders, "summer")
@@ -1237,7 +1296,8 @@ static func _expect_span(t, span: Dictionary, under: int, name: String, descript
 	var minimum: float = BridgeProfile.RAIL_MINIMUM[under]
 	t._check(span.under == under and is_equal_approx(span.height, target),
 		"A rail bridge over %s takes the target height %.2f" % [description, target])
-	t._check(span.height >= minimum and absf(span.ramp - target * BridgeProfile.RAMP_PER_HEIGHT) < 0.5,
+	var ramp := BridgeProfile.STREAM_RAIL_RAMP if under == BridgeProfile.Under.LAKE else target * BridgeProfile.RAMP_PER_HEIGHT
+	t._check(span.height >= minimum and absf(span.ramp - ramp) < 0.5,
 		"The %s bridge keeps the gentle proportional ramp" % name)
 
 
