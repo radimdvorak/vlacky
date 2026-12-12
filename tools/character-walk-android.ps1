@@ -7,7 +7,7 @@ param(
     [switch]$KeepInstalled,
     # Walk variant baked into the probe build: 'shader' (VI-A, never on
     # PowerVR) or 'rigid' (VI-A2 static-vs-rigid A/B, safe there).
-    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr','scale','closeup','a7wish')][string]$WalkMode = 'shader',
+    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr','scale','closeup','a7wish','a7wish_live')][string]$WalkMode = 'shader',
     [ValidateSet('0','8','16','32')][string]$WalkLimit = '32',
     [ValidateRange(60, 1200)][int]$TimeoutSeconds = 600
 )
@@ -236,6 +236,12 @@ try {
     }
     # VII-A a7wish: per-frame wish rows from the benchmark package's external
     # files (written by the probe per segment, no screenshots in this mode).
+    if ($WalkMode -eq 'a7wish_live') {
+        $liveArms = @($results | Where-Object { $null -ne $_.PSObject.Properties['label'] -and $_.label -like 'a7wish-*' })
+        if ($liveArms.Count -ne 2 -or ($log -match 'WALKPROBE_WISH ') -or @($liveArms | Where-Object { -not $_.scale_valid -or $_.wish_skip -or $_.wish_max_ms -le 0 -or $_.wish_frames -le 0 -or $_.wish_calls -le 0 -or $_.vehicles_tracked -ne 13 -or $_.travelled_vehicles_m -le 0 }).Count) {
+            throw "Neplatné měření se zapnutou obnovou přání: $directory"
+        }
+    }
     if ($WalkMode -eq 'a7wish') {
         $wishBad = @($results | Where-Object { $null -ne $_.PSObject.Properties['label'] -and ($_.label -like 'a7wish-*') -and $null -ne $_.PSObject.Properties['scale_valid'] -and $_.scale_valid -eq $false })
         if ($wishBad.Count -gt 0) { throw "Neplatné a7wish segmenty: $($wishBad.label -join ', '). Logy: $directory" }

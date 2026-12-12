@@ -72,6 +72,7 @@ var _first_shader_done := false
 ## VII-A a7wish mode: _segment records per-frame wish/traffic rows and the
 ## conditional wish-frame statistics while this is set.
 var _wish_active := false
+var _wish_live := false
 
 
 func _ready() -> void:
@@ -125,15 +126,17 @@ func _joint_seconds() -> float:
 
 func _run() -> void:
 	_walk_mode = String(ProjectSettings.get_setting("experiment/walk_mode", "shader"))
-	if _walk_mode != "rigid" and _walk_mode != "a7" and _walk_mode != "a7r" and _walk_mode != "a7s" and _walk_mode != "a7x" and _walk_mode != "a7l" and _walk_mode != "joint" and _walk_mode != "jointr" and _walk_mode != "scale" and _walk_mode != "closeup" and _walk_mode != "a7wish":
+	if _walk_mode not in ["rigid", "a7", "a7r", "a7s", "a7x", "a7l", "joint", "jointr", "scale", "closeup", "a7wish", "a7wish_live"]:
 		_walk_mode = "shader"
 	# PC runs override the baked mode from the command line (the APK
 	# path never passes user args, so this cannot affect device runs).
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--walk-mode="):
 			var requested := arg.trim_prefix("--walk-mode=")
-			if requested in ["shader", "rigid", "joint", "jointr", "scale", "closeup", "a7wish"]:
+			if requested in ["shader", "rigid", "joint", "jointr", "scale", "closeup", "a7wish", "a7wish_live"]:
 				_walk_mode = requested
+	_wish_live = _walk_mode == "a7wish_live"
+	if _wish_live: _walk_mode = "a7wish"
 	_walk_limit = PersonWalk.normalize_animated_limit(
 		int(ProjectSettings.get_setting("experiment/walk_limit", 32)))
 	if _walk_mode == "a7l" or _walk_mode == "joint" or _walk_mode == "jointr" or _walk_mode == "scale" or _walk_mode == "closeup" or _walk_mode == "a7wish":
@@ -144,6 +147,7 @@ func _run() -> void:
 	print("WALKBENCH ", JSON.stringify({
 		"start": true, "os": OS.get_name(), "adapter": RenderingServer.get_video_adapter_name(),
 		"powervr_required": powervr, "walkers": _walkers, "walk_limit": _walk_limit, "walk_mode": _walk_mode,
+		"wish_live": _wish_live,
 		"walk_powervr_blocked": powervr and not PersonWalk.POWERVR_VARIANT_VERIFIED and not _walk_mode in ["rigid", "joint", "jointr", "a7wish"],
 	}))
 	_world = load("res://main.tscn").instantiate()
@@ -226,6 +230,8 @@ func _run() -> void:
 		"window": [get_window().size.x, get_window().size.y],
 		"payloads": _view.payloads.size(), "counts": _counts(false),
 		"animals": _animals.size(), "vehicles": _vehicles.size(),
+		"world_cargo": _world._cargo.size(),
+		"world_characters": _world._cargo.filter(func(item): return not item.character_kind.is_empty()).size(),
 		"canvas_cull_mask": get_viewport().canvas_cull_mask,
 		"overlay_bit": ViewMode.OVERLAY_BIT,
 		"map_and_toolbar_culled": get_viewport().canvas_cull_mask == ViewMode.OVERLAY_BIT,
@@ -318,7 +324,9 @@ func _run() -> void:
 		_scale_persons = 5
 		_scale_animals = 3
 		var arm_no := 0
-		for arm in ["A", "B", "B", "A"]:
+		# Compare two revisions with wishes running and without detailed probes.
+		var arms := ["A", "A"] if _wish_live else ["A", "B", "B", "A"]
+		for arm in arms:
 			arm_no += 1
 			_world.wish_skip = arm == "B"
 			_wish_active = true
@@ -752,6 +760,7 @@ func _report(label: String, walk_on: bool, times: Array, sync_times: Array, lod_
 		"wish_skip": bool((steady.get("wish_stats", {}) as Dictionary).get("wish_skip", false)),
 		"wish_calls": int((steady.get("wish_stats", {}) as Dictionary).get("wish_calls", 0)),
 		"wish_total_ms": float((steady.get("wish_stats", {}) as Dictionary).get("wish_total_ms", 0.0)),
+		"wish_max_ms": float((steady.get("wish_stats", {}) as Dictionary).get("wish_max_ms", 0.0)),
 		"wish_ms_mean": float((steady.get("wish_stats", {}) as Dictionary).get("wish_ms_mean", 0.0)),
 		"wish_frames": int((steady.get("wish_stats", {}) as Dictionary).get("wish_frames", 0)),
 		"other_frames": int((steady.get("wish_stats", {}) as Dictionary).get("other_frames", 0)),
@@ -971,16 +980,19 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 				if _wish_active:
 					# Probe totals restart with the measured window, so the first
 					# row holds only this frame (same pattern as hitch_recorder).
-					Probe.reset()
-					Probe.enabled = true
-					for probe_name in ["traffic.process", "traffic.advance", "view.sync"]:
-						last_probe[probe_name] = Probe.total_us(probe_name)
+					if not _wish_live:
+						Probe.reset()
+						Probe.enabled = true
+						for probe_name in ["traffic.process", "traffic.advance", "view.sync"]:
+							last_probe[probe_name] = Probe.total_us(probe_name)
 					wish_calls0 = int(_world.wish_calls)
 					wish_total0 = int(_world.wish_total_us)
 					wish_skip_arm = bool(_world.wish_skip)
 					_world.wish_frame_us = 0
-					var wish_path := ("/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-a7wish-%s.jsonl" % label) if OS.get_name() == "Android" else ("user://vlacky-a7wish-%s.jsonl" % label)
-					wish_rows_file = FileAccess.open(wish_path, FileAccess.WRITE)
+					_world.wish_max_us = 0
+					if not _wish_live:
+						var wish_path := ("/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-a7wish-%s.jsonl" % label) if OS.get_name() == "Android" else ("user://vlacky-a7wish-%s.jsonl" % label)
+						wish_rows_file = FileAccess.open(wish_path, FileAccess.WRITE)
 			times.append((now - last) / 1000.0)
 			main_times.append((clampi(_pre_draw_usec, last, now) - last) / 1000.0)
 			draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
@@ -995,16 +1007,17 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 				# to the frame that just finished (no offset).
 				frame_wish_ms = float(_world.wish_frame_us) / 1000.0
 				_world.wish_frame_us = 0
-				for probe_name in ["traffic.process", "traffic.advance", "view.sync"]:
-					var probe_now := Probe.total_us(probe_name)
-					var probe_delta := float(probe_now - int(last_probe[probe_name])) / 1000.0
-					last_probe[probe_name] = probe_now
-					if probe_name == "traffic.advance":
-						frame_traf_advance_ms = probe_delta
-					elif probe_name == "traffic.process":
-						frame_traf_process_ms = probe_delta
-					else:
-						frame_probe_sync_ms = probe_delta
+				if not _wish_live:
+					for probe_name in ["traffic.process", "traffic.advance", "view.sync"]:
+						var probe_now := Probe.total_us(probe_name)
+						var probe_delta := float(probe_now - int(last_probe[probe_name])) / 1000.0
+						last_probe[probe_name] = probe_now
+						if probe_name == "traffic.advance":
+							frame_traf_advance_ms = probe_delta
+						elif probe_name == "traffic.process":
+							frame_traf_process_ms = probe_delta
+						else:
+							frame_probe_sync_ms = probe_delta
 			if Time.get_ticks_msec() - seg_msec0 >= 10000:
 				times_st.append(times[times.size() - 1])
 				mains_st.append(main_times[main_times.size() - 1])
@@ -1086,7 +1099,7 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 				of_traf.append(frame_traf_advance_ms)
 			if wish_rows_file != null:
 				wish_rows_file.store_line(JSON.stringify({"label": label, "t": (now - seg_start) / 1000000.0, "frame_ms": frame_now_ms, "main_ms": main_now_ms, "wish_ms": frame_wish_ms, "sync_ms": sync_now_ms, "probe_sync_ms": frame_probe_sync_ms, "traffic_process_ms": frame_traf_process_ms, "traffic_advance_ms": frame_traf_advance_ms}))
-			if frame_wish_ms > 0.0:
+			if not _wish_live and frame_wish_ms > 0.0:
 				print("WALKPROBE_WISH ", JSON.stringify({"label": label, "t": (now - seg_start) / 1000000.0, "frame_ms": frame_now_ms, "main_ms": main_now_ms, "wish_ms": frame_wish_ms, "sync_ms": sync_now_ms, "traffic_advance_ms": frame_traf_advance_ms}))
 		if Time.get_ticks_msec() - seg_msec0 >= 10000:
 			syncs_st.append(sync_times[sync_times.size() - 1])
@@ -1127,6 +1140,7 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 		of_traf_sorted.sort()
 		wish_stats = {
 			"wish_skip": wish_skip_arm, "wish_calls": calls_window,
+			"wish_max_ms": float(_world.wish_max_us) / 1000.0,
 			"wish_total_ms": total_window_ms,
 			"wish_ms_mean": total_window_ms / maxf(1.0, float(calls_window)),
 			"wish_frames": wf_frame.size(), "other_frames": of_frame.size(),

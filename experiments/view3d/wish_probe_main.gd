@@ -9,6 +9,7 @@ var wish_skip := false
 var wish_calls := 0
 var wish_total_us := 0
 var wish_last_us := 0
+var wish_max_us := 0
 ## Time spent in `_refresh_wishes()` since the probe last read and reset it
 ## (one frame bucket, reset by walk_benchmark.gd after frame_post_draw).
 var wish_frame_us := 0
@@ -22,4 +23,5 @@ func _refresh_wishes() -> void:
 	var spent := Time.get_ticks_usec() - started
 	wish_total_us += spent
 	wish_last_us = spent
+	wish_max_us = maxi(wish_max_us, spent)
 	wish_frame_us += spent
