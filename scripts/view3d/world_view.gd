@@ -343,6 +343,12 @@ var _wc_win := PackedByteArray()
 var _wc_nc := PackedInt64Array()
 ## Evicted holders fading to neutral (they still occupy their slots).
 var _wc_dec := PackedInt64Array()
+## Per-pass walk-material cache by pose kind, emptied at the start of
+## every slot-selection pass and filled lazily: at most one factory
+## lookup per kind per pass (persons + the animal kinds), and only
+## for figures that may need the material (winning shader attaches
+## and existing/decaying holders whose fade keeps sending params).
+var _wc_materials := {}
 ## Set by the LOD hook; the slot selection then runs once when the LOD
 ## pass finishes (`on_character_lod_pass_finished`), not once per figure.
 var _walk_refresh_needed := false
@@ -2986,17 +2992,33 @@ func _release_held_walk_instances() -> void:
 ## The walk material for one pose at its technique (null for rigid,
 ## which never creates a shader). Person poses keep the exact cached
 ## `person_walk_material()`; animals get their species material.
-## Resolved only for a winning shader attach/restore: the release,
-## decay and loser updates never dereference it (their helper paths
-## take the plain material), so looking it up per candidate per pass
-## would only build factory work (and the animal species key) for
-## nothing.
+## Resolved through `_wc_material_for`'s per-pass kind cache, only
+## for figures that may need it (winning shader attaches and
+## existing/decaying holders); lookups per candidate per pass would
+## only build factory work (and the animal species key) for nothing.
 func _pose_walk_material(pose, technique: int):
 	if technique == PersonWalk.TECHNIQUE_RIGID:
 		return null
 	if pose.kind in ANIMAL_KINDS:
 		return animal_walk_material(pose.kind)
 	return person_walk_material()
+
+
+## The walk material for one pose through this pass's kind cache:
+## resolved lazily on first need (a winning shader attach/restore or
+## an existing/decaying holder whose fade keeps sending shader
+## parameters), then reused for every other figure of the same kind
+## in the pass — at most one factory lookup per kind per pass, keyed
+## by the pose's own kind string (no per-candidate key building).
+## Rigid techniques resolve to null without touching the factories.
+func _wc_material_for(pose, technique: int):
+	if technique != PersonWalk.TECHNIQUE_SHADER:
+		return null
+	if _wc_materials.has(pose.kind):
+		return _wc_materials[pose.kind]
+	var material = _pose_walk_material(pose, technique)
+	_wc_materials[pose.kind] = material
+	return material
 
 
 ## Resolves the capability decision once for each family and applies
@@ -3016,6 +3038,7 @@ func _refresh_walk_slots(dt: float) -> void:
 	_wc_id.resize(0)
 	_wc_nc.resize(0)
 	_wc_dec.resize(0)
+	_wc_materials.clear()
 	for id in _live_payload_poses:
 		var pose: State.PayloadPose = _live_payload_poses[id]
 		# Persons and animals (VI-C) are candidates of the one joint
@@ -3069,7 +3092,9 @@ func _refresh_walk_slots(dt: float) -> void:
 		var dmodel: Node3D = payloads.get(did)
 		if dpose != null and dmodel != null:
 			var dtech: int = animal_technique if dpose.kind in ANIMAL_KINDS else technique
-			helper.update(dpose, dmodel, dt, false, null, plain_mat, false, dtech)
+			# A decaying holder keeps fading its shader parameters, so
+			# it still needs its material (through the pass cache).
+			helper.update(dpose, dmodel, dt, false, _wc_material_for(dpose, dtech), plain_mat, false, dtech)
 	# Seats: current holders among candidates keep theirs; everyone still
 	# holding (decaying evictees, phantom holders with lingering state)
 	# shrinks the seats left for winners.
@@ -3155,10 +3180,14 @@ func _refresh_walk_slots(dt: float) -> void:
 			if cpose == null or cmodel == null:
 				continue
 			var ctech: int = animal_technique if cpose.kind in ANIMAL_KINDS else technique
-			# Only a winning shader attach/restore dereferences the walk
-			# material; losers and rigid winners pass null (the rigid
-			# lookup answered null anyway).
-			var cmaterial = _pose_walk_material(cpose, ctech) if pass_win == 1 and ctech == PersonWalk.TECHNIQUE_SHADER else null
+			# The walk material is dereferenced only by a winning
+			# shader attach/restore and by an existing holder fading
+			# through the loser pass; both resolve lazily through the
+			# per-kind pass cache. Losers without a slot (and every
+			# rigid figure) pass null and create nothing.
+			var cmaterial = null
+			if pass_win == 1 or helper.is_holder(cpose.id):
+				cmaterial = _wc_material_for(cpose, ctech)
 			helper.update(cpose, cmodel, dt, pass_win == 1, cmaterial, plain_mat, false, ctech)
 	# Same-pass height: the frame was placed before this selection (and
 	# before a LOD pass that may have swapped the material under us), so

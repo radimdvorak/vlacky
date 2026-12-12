@@ -1344,12 +1344,20 @@ static func _inactive_return_walk_checks(view, world, tree: SceneTree, check: Ca
 	for i in 2:
 		await tree.process_frame
 	var applies_before: int = helper.material_applies
+	var physical_before_return: int = helper.physical_shader_instances()
 	main.view_mode.set_mode(2, walkers[0].get_instance_id())
 	# The return's LOD pass before the first sync (the preparation
 	# path's ordering), driven synchronously here so no _process sync
 	# can recreate the models first and mask the hook's behaviour.
 	vm_view.model_lod.update(720.0, true)
 	var applies_at_return: int = helper.material_applies - applies_before
+	var lod_restored := 0
+	for walker_lod in walkers:
+		var lod_node: Node3D = vm_view.payloads.get(walker_lod.get_instance_id())
+		if lod_node != null and int(lod_node.get_meta("lod_level", 2)) < 2:
+			lod_restored += 1
+	check.call(helper.physical_shader_instances() == physical_before_return and lod_restored >= 8,
+		"LOD pass before the first sync on map return created no shader instances (%d -> %d) after real LOD switches (%d walkers back below LOD 2)" % [physical_before_return, helper.physical_shader_instances(), lod_restored])
 	while main.view_mode != null and main.view_mode.preparing:
 		await tree.process_frame
 	var settled := false
@@ -3270,6 +3278,77 @@ static func _vi_integration_checks(tree: SceneTree, check: Callable) -> void:
 	check.call(helper.slot_count() == 0 and helper.physical_shader_instances() == 0,
 		"Removing the whole mixed crowd frees every slot and every physical shader instance")
 	view.options.person_walk_max_animated = 32
+	# --- Live: decaying shader holder keeps params + LOD restore (P3 regression). ---
+	view.options.person_walk_request = "shader"
+	view.options.animal_walk_request = "off"
+	view.options.person_walk_max_animated = 32
+	view.sync()
+	view.sync()
+	var dec_persons: Array = []
+	for i in 12:
+		var dec_at := Vector2(1900, 900) + Vector2(-85.0 + float(i) * 15.0, -25.0 + float(i % 3) * 22.0)
+		var dec_p := _vi_person(world, shirt_color(23 + i), 10 + i, dec_at)
+		dec_persons.append(dec_p)
+	view.sync()
+	view.sync()
+	_vi_frame(view, Vector2(1900, 900))
+	for i in 12:
+		var dec_item: Main.Cargo = dec_persons[i]
+		dec_item.walk_to(dec_item.position + Vector2(900, 0), 900.0 / 35.0)
+	var dec_ready := false
+	var dec_deadline := Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < dec_deadline:
+		view.sync()
+		dec_ready = true
+		for dec_i in dec_persons:
+			if not helper.is_holder(dec_i.get_instance_id()) or helper.strength_of(dec_i.get_instance_id()) <= 0.9:
+				dec_ready = false
+		if dec_ready:
+			break
+		await tree.process_frame
+	check.call(dec_ready, "Decay fixture: twelve shader holders at full strength before the limit cut")
+	view.options.person_walk_max_animated = 8
+	view.sync()
+	var dec_id := -1
+	for dec_j in dec_persons:
+		if helper.is_decaying(dec_j.get_instance_id()):
+			dec_id = dec_j.get_instance_id()
+			break
+	var dec_node: Node3D = view.payloads.get(dec_id) if dec_id >= 0 else null
+	var dec_part: MeshInstance3D = dec_node.get_child(0) if dec_node != null and dec_node.get_child_count() > 0 else null
+	var dec_swing0_v = dec_part.get_instance_shader_parameter("walk_swing") if dec_part != null else null
+	var dec_prev_swing := float(dec_swing0_v) if dec_swing0_v != null else 0.0
+	var dec_lod_now := int(dec_node.get_meta("lod_level", 0)) if dec_node != null else 2
+	if dec_node != null and dec_lod_now < 2:
+		view.model_lod.set_character_lod(dec_node, 1 - dec_lod_now)
+	view.sync()
+	var dec_node2: Node3D = view.payloads.get(dec_id) if dec_id >= 0 else null
+	var dec_part2: MeshInstance3D = dec_node2.get_child(0) if dec_node2 != null and dec_node2.get_child_count() > 0 else null
+	var dec_restored: bool = dec_part2 != null and dec_part2 == dec_part \
+		and dec_part2.material_override is ShaderMaterial
+	var dec_swing_changed := false
+	var dec_samples := 0
+	for i in 14:
+		await tree.process_frame
+		view.sync()
+		if dec_id < 0 or not helper.is_holder(dec_id):
+			break
+		var sample_node: Node3D = view.payloads.get(dec_id)
+		if sample_node == null or sample_node.get_child_count() == 0:
+			break
+		var sample_v = (sample_node.get_child(0) as MeshInstance3D).get_instance_shader_parameter("walk_swing")
+		dec_samples += 1
+		if sample_v != null and not is_equal_approx(float(sample_v), dec_prev_swing):
+			dec_swing_changed = true
+		if sample_v != null:
+			dec_prev_swing = float(sample_v)
+	check.call(dec_id >= 0 and dec_ready and dec_restored and dec_swing_changed and dec_samples >= 3,
+		"Decaying holder after the limit cut: LOD swap restores the walk material on the same instance and its swing parameter keeps changing during the fade (samples %d)" % dec_samples)
+	view.options.person_walk_max_animated = 32
+	_vi_remove(view, world, dec_persons)
+	for i in 2:
+		await tree.process_frame
+		view.sync()
 	# --- Live (P3): non-candidate walkers create no walk materials. ---
 	# LOD 2 walkers only ever take the release/decay updates, which
 	# never dereference the walk material — the refresh must not even
