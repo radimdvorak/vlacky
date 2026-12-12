@@ -244,15 +244,12 @@ func _run() -> void:
 		_view.compact_shadows = _view.options.uses_compact_shadows(OS.get_name())
 	_viewport.add_child(_view)
 	if closure:
-		# Use the game's landscape policy on the benchmark view without entering it.
-		var controller: ViewMode = _world.view_mode
-		var game_view := controller.view
-		var game_mode := controller.mode
-		controller.view = _view
-		controller.mode = ViewMode.LANDSCAPE
-		controller.apply_shadows()
-		controller.view = game_view
-		controller.mode = game_mode
+		# Same landscape branch as ViewMode.apply_shadows(), without starting
+		# the production controller or its second viewport in this probe.
+		_view.landscape_shadows_active = true
+		_view.sun.shadow_enabled = _view.shadows_enabled and _view.shadows_in_landscape
+		_view.refresh_sun()
+		_view.set_fake_shadows_visible(_view.fake_shadows and not _view.painted_shadows and not _view.sun.shadow_enabled)
 		print("WALKPROBE_CLOSURE_SHADOWS ", JSON.stringify({"sun": _view.sun.shadow_enabled,
 			"painted": _view.painted_shadows, "fake": _view.fake_shadows_visible,
 			"compact": _view.compact_shadows, "msaa": _viewport.msaa_3d}))
