@@ -17,11 +17,17 @@ const DRIVE_LIMIT := 0.45
 const FADE_DAMPING := 1.0
 ## How fast the carousel loses its speed; it stops slowly.
 const CAROUSEL_BRAKE := 0.35
+## A rider seated on the carousel keeps it turning gently for a while, like
+## the swing drive above, then lets it brake to a stop.
+const CAROUSEL_DRIVE_TIME := 5.0
+const CAROUSEL_DRIVE_FADE := 1.5
+const CAROUSEL_CRUISE := 0.9
 var swing_drive := 0.0
 var swing_assisted := false
 ## A small carousel that turns when the child drags it and slows down on its own.
 var carousel_angle := 0.0
 var carousel_speed := 0.0
+var carousel_drive := 0.0
 var carousel_held := false
 ## Which part of the yard the child holds at the moment.
 var held_part := ""
@@ -80,7 +86,9 @@ func attach(item, slot: String) -> void:
 		swing_assisted = true
 		if absf(swing_speed) < 0.5: swing_speed = 0.5
 	elif slot == Art.CAROUSEL_SLOT:
-		# A child on a seat gives the carousel a gentle turn.
+		# A child on a seat gives the carousel a gentle turn and keeps it
+		# turning gently for a while.
+		carousel_drive = CAROUSEL_DRIVE_TIME
 		if absf(carousel_speed) < 0.4: carousel_speed = 0.4
 	refresh()
 
@@ -124,7 +132,7 @@ func refresh() -> void:
 	sync_lamps()
 	pose_children()
 	var active := absf(swing_angle) + absf(swing_speed) > 0.001 or swing_held
-	var turning := absf(carousel_speed) > 0.001 or carousel_held
+	var turning := absf(carousel_speed) > 0.001 or carousel_held or carousel_drive > 0.0
 	for item in get_children():
 		if "play_slot" in item and item.visible and item.play_slot == "slide": active = true
 	set_process((active or turning) and not preview)
@@ -167,14 +175,25 @@ func step(delta: float) -> void:
 			# Others may come down after it: step aside instead of standing in the exit.
 			world._walks._step_aside(item)
 			world._request_save()
-	# The carousel turns on and slows down on its own.
+	# The carousel turns on and slows down on its own. A seated rider keeps
+	# it at a gentle cruise for a while, then the brake takes over.
+	var carousel_seated := false
+	for item in get_children():
+		if "play_slot" in item and item.visible and item.play_slot == Art.CAROUSEL_SLOT: carousel_seated = true
+	if not carousel_seated: carousel_drive = 0.0
 	if carousel_held:
 		# The speed follows the hand: how far it turned in the last moment.
 		carousel_speed = clampf(angle_difference(_carousel_drag_angle, carousel_angle) / maxf(delta, 0.001), -2.5, 2.5)
 		_carousel_drag_angle = carousel_angle
 	else:
-		carousel_speed = move_toward(carousel_speed, 0.0, delta * CAROUSEL_BRAKE)
-		if absf(carousel_speed) < 0.01: carousel_speed = 0.0
+		if carousel_seated and carousel_drive > 0.0:
+			carousel_drive = maxf(0.0, carousel_drive - delta)
+			var cruise := CAROUSEL_CRUISE * clampf(carousel_drive / CAROUSEL_DRIVE_FADE, 0.0, 1.0)
+			var dir := 1.0 if carousel_speed >= 0.0 else -1.0
+			carousel_speed = move_toward(carousel_speed, dir * cruise, DRIVE_PUSH * delta)
+		else:
+			carousel_speed = move_toward(carousel_speed, 0.0, delta * CAROUSEL_BRAKE)
+			if absf(carousel_speed) < 0.01: carousel_speed = 0.0
 		if carousel_speed != 0.0:
 			carousel_angle = fposmod(carousel_angle + carousel_speed * delta, TAU)
 	refresh()
@@ -199,8 +218,22 @@ func begin_swing() -> void:
 	refresh()
 
 
+## After loading, a rider already seated starts the carousel again: the
+## saved world keeps only its angle, not its speed.
+func kick_carousel() -> void:
+	if carousel_held or absf(carousel_speed) > 0.001: return
+	for item in get_children():
+		if "play_slot" in item and item.visible and item.play_slot == Art.CAROUSEL_SLOT:
+			carousel_drive = CAROUSEL_DRIVE_TIME
+			carousel_speed = 0.4
+			refresh()
+			return
+
+
 ## The child takes hold of the carousel and turns it by hand.
 func begin_carousel() -> void:
+	# The child takes over from the rider's gentle drive.
+	carousel_drive = 0.0
 	_carousel_before = Vector2(carousel_angle, carousel_speed)
 	_carousel_drag_angle = carousel_angle
 	_carousel_offset_set = false

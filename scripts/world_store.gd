@@ -395,6 +395,7 @@ static func restore(world, data: Dictionary) -> void:
 	world._parking.adopt()
 	for feature in world._features:
 		if feature.kind in ["playground", "garden"]: feature.refresh()
+		if feature.kind == "playground": feature.kick_carousel()
 	world._toolbar.set_can_undo(false)
 	world.world_state.notify_edited()
 	world.queue_redraw()

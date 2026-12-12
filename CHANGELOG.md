@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Na hřišti se kolotoč po příchodu postavičky sám pomalu roztočí a pak zase zastaví, stejně jako houpačka.
+
 ## [0.36.0] – 2026-12-12
 
 Postavičky i zvířátka ve 3D chodí, mosty jsou nižší a na tabletu ubylo záseků.

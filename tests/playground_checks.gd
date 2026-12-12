@@ -283,3 +283,68 @@ static func run(t) -> void:
 	world = t._world
 	Main.WorldStore.restore(world, negative)
 	t._check(is_equal_approx(world._features[0].carousel_angle, TAU - 0.5), "Reloading normalizes the turn of the carousel")
+
+	# A figure that walks to the carousel by itself sets it turning and rides
+	# along, like on the swing, instead of sitting on a carousel that barely
+	# creeps and stops at once.
+	await t._fresh()
+	world = t._world
+	t._tool(Action.PLAYGROUND)
+	t._stroke([Vector2(900, 400)])
+	t._tool(Action.COTTAGE)
+	t._stroke([Vector2(300, 400)])
+	var walk_park = world._features.filter(func(feature): return feature.kind == "playground")[0]
+	var walk_house = world._features.filter(func(feature): return feature.is_house())[0]
+	# Every other place taken, so the walking figure's goal is the carousel seat.
+	for slot in ["tower", "bridge", "slide", "swing", "bench"]:
+		var dummy := Main.Cargo.new()
+		dummy.character_kind = "person"
+		world._cargo_layer.add_child(dummy)
+		world._cargo.append(dummy)
+		walk_park.attach(dummy, slot)
+	walk_park.set_process(false)
+	var walker := Main.Cargo.new()
+	walker.character_kind = "person"
+	world._cargo_layer.add_child(walker)
+	world._cargo.append(walker)
+	var stand: Vector2 = walk_house.door_global() + Vector2(0, 40)
+	walker.place(world._cargo_layer, world._cargo_layer.to_local(stand), false)
+	walker.set_wish("playground")
+	world._walks.set_process(false)
+	var seat_point: Vector2 = walk_park.to_global(walk_park.Art.project(walk_park.slot_pose(walk_park.Art.CAROUSEL_SLOT)))
+	world._walkways.paths.append(PackedVector2Array([stand + Vector2(-20, 0), Vector2(stand.x + 250, stand.y), Vector2(seat_point.x - 180, seat_point.y), seat_point]))
+	world._walkways.refresh()
+	t._check(world._walks.start(walker) and walker.walk_goal.get("node") == walk_park, "A figure with a wish sets off along the footpath to the playground")
+	for i in 80:
+		Support.advance_animations(t, 0.5)
+		if walker.play_slot == walk_park.Art.CAROUSEL_SLOT: break
+	t._check(walker.get_parent() == walk_park and walker.play_slot == walk_park.Art.CAROUSEL_SLOT, "The walking figure reaches the carousel seat")
+	walk_park.set_process(false)
+	var walk_start_angle: float = walk_park.carousel_angle
+	for i in 24: walk_park.step(0.1)
+	t._check(absf(angle_difference(walk_start_angle, walk_park.carousel_angle)) > 0.8, "The carousel turns clearly after the figure walked to it")
+	t._check(walker.position.is_equal_approx(walk_park.Art.project(walk_park.slot_pose(walk_park.Art.CAROUSEL_SLOT))), "The walking rider rides along with the seat")
+	walk_park.rotation = PI / 2
+	walk_park.refresh()
+	t._check(absf(walker.global_rotation) < 0.001 and walker.position.is_equal_approx(walk_park.Art.project(walk_park.slot_pose(walk_park.Art.CAROUSEL_SLOT))), "Turning the yard keeps the carousel rider upright at its seat")
+	walk_park.rotation = 0.0
+	walk_park.refresh()
+	# Reloading with the rider seated starts the carousel again.
+	var walk_saved := Main.WorldStore.capture(world)
+	t._check(Main.WorldStore.validate(walk_saved), "A save with a walking carousel rider validates")
+	await t._fresh()
+	world = t._world
+	Main.WorldStore.restore(world, walk_saved)
+	walk_park = world._features.filter(func(feature): return feature.kind == "playground")[0]
+	walker = world._cargo.filter(func(item): return item.play_slot == walk_park.Art.CAROUSEL_SLOT)[0]
+	walk_park.set_process(false)
+	var reload_angle: float = walk_park.carousel_angle
+	for i in 10: walk_park.step(0.1)
+	t._check(absf(angle_difference(reload_angle, walk_park.carousel_angle)) > 0.3, "Reloading with a seated rider sets the carousel turning again")
+	# Carrying the rider away leaves it on the ground; the carousel slows down.
+	t._tool(Action.HAND)
+	t._stroke([walker.global_position, Vector2(480, 300)])
+	Support.settle_animations(t)
+	t._check(walker.get_parent() == world._cargo_layer and walker.play_slot.is_empty() and walker.global_position.distance_to(Vector2(480, 300)) < 2.0, "Carrying the rider away puts it on the ground where it was dropped")
+	for i in 200: walk_park.step(0.1)
+	t._check(is_zero_approx(walk_park.carousel_speed), "Without a rider the carousel slows to a stop on its own")
