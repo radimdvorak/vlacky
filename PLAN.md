@@ -65,6 +65,7 @@ Benchmark nesmí instalovat/přepsat běžnou hru, její uživatelské kolejišt
 
 Maintenance VI (oddělení 2D a 3D vykreslování) je **dokončená** ([work/maintenance-vi.md](work/maintenance-vi.md#15-závěrečné-shrnutí)). Jediná produkční změna je VI-B1; na A7 zrychlila 3D světy s hřišti (S2 `near` P95 82 → 49 ms) a loďkami (S3 57 → 43 ms), obyčejný `stress` jen málo. Navazující úkoly, každý samostatně a se schválením (nezačaté):
 
+- **Rozlišení 3D na A7:** po zlevnění obnovy přání dává těžší scéna z VII-A P95 46,8 ms. Ověřit na ní přínos menšího 3D bufferu i vliv produkčního frame guardu při stejné kameře a dopravě. V lehčí scéně `regular/near` zmenšení bufferu pomohlo o 11,2 ms P95. [VII-A](work/maintenance-vii-a.md) · [VII-B](work/maintenance-vii-b.md)
 - **`traffic.advance`:** největší položka simulace v 3D `stress` na A7 (P95 `near` 42, `cab` 44 ms při limitu 40); nejdřív změřit na A7, pak cíleně ušetřit.
 - **`view.sync`:** přenos stavu světa do 3D každý snímek; zvážit přenos jen změněných vozidel.
 - **Hystereze podkroků dopravy:** po jednom snímku > 50 ms přejde doprava na 2 podkroky a vznikne řetěz pomalých snímků (E5); malá změna simulace, zisk hlavně v úvodním transientu.

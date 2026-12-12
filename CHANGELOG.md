@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+Na Galaxy Tab A7 ubylo pravidelných záseků ve 3D při obnovování přání postaviček.
+
 ## [0.35.0] – 2026-12-11
 
 Všech 18 človíčků se obléká podle ročního období ve 2D i 3D, se zimními a vánočními doplňky. Vlak už nezajede za konec krátké větve.
