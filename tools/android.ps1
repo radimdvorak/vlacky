@@ -164,13 +164,12 @@ if ($GameBenchmark) {
     # Real game (main scene unchanged) in the benchmark package/data
     # directory, for production-default first-run measurements.
     if ($PerformanceProbe -or $WalkProbe -or $View3DProbe -or $CrashProbe -or $ShadowProbe -or $UploadProbe) { throw 'GameBenchmark nelze kombinovat s jinými sondami.' }
+    if ($Release) { throw 'GameBenchmark je ladicí balíček; nekombinujte s -Release.' }
     $preset = $preset.Replace('package/unique_name="cz.vlacky.hra"', 'package/unique_name="cz.vlacky.hra.benchmark"')
     $preset = $preset.Replace('package/name="Vláčky"', 'package/name="Vláčky – měření"')
-    # Debuggable (export-debug) so a seeded test world can be copied in
-    # with run-as. The debug export is re-signed with the release key
-    # afterwards (apksigner), so it installs over the release-signed
-    # benchmark package; the shipped game stays non-debuggable and
-    # release-signed.
+    # export-debug APK, so a seeded test world can be copied in with run-as.
+    # The script signs it with the debug key; installing over a release-signed
+    # benchmark package needs a manual re-sign (apksigner).
     $preset = $preset.Replace('package/unique_name="cz.vlacky.hra.benchmark"', "package/unique_name=`"cz.vlacky.hra.benchmark`"`npackage/debuggable=true")
     Write-Utf8 $presetPath $preset
     $projectText = $projectText.Replace('enabled=PackedStringArray("res://addons/android_updates/plugin.cfg")', 'enabled=PackedStringArray()')

@@ -60,7 +60,7 @@ var person_walk_request: String = "off"
 ## "auto" / "shader" / "rigid" mapped by the same
 ## `PersonWalk.pick_technique`. Animal templates gain the UV2 part
 ## attribute only while a request is on; persons and animals share the
-## one animated cap of 32 in the view.
+## one animated cap (device default 16 or 32) in the view.
 var animal_walk_request: String = "off"
 ## VI-A3 gait switches: swing-shape profile fed through
 ## `PersonWalk.swing_for` (shared by shader and rigid parts; default
