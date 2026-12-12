@@ -117,7 +117,7 @@ func _run() -> void:
 	print("WALKBENCH ", JSON.stringify({
 		"start": true, "os": OS.get_name(), "adapter": RenderingServer.get_video_adapter_name(),
 		"powervr_required": powervr, "walkers": _walkers, "walk_limit": _walk_limit, "walk_mode": _walk_mode,
-		"walk_powervr_blocked": powervr and not PersonWalk.POWERVR_VARIANT_VERIFIED and _walk_mode != "rigid",
+		"walk_powervr_blocked": powervr and not PersonWalk.POWERVR_VARIANT_VERIFIED and not _walk_mode in ["rigid", "joint", "jointr"],
 	}))
 	_world = load("res://main.tscn").instantiate()
 	_world.persistence_enabled = false
