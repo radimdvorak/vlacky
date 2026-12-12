@@ -273,6 +273,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	_animal_model_checks(view, world, check)
 	await _animal_walk_checks(view, world, tree, check)
 	await _animal_seating_checks(tree, check)
+	await _vi_integration_checks(tree, check)
 	# Reset drops the old payload nodes and cache; Undo rebuilds them from the restored
 	# world without keeping a stale ArrayMesh from before the reset.
 	var old_person_model = view.payloads.get(people[0].get_instance_id())
@@ -2792,6 +2793,760 @@ static func _animal_support_checks(view, world, pier, check: Callable) -> void:
 			[row[0].character_kind, expected, row[2], feet, frame.origin.y])
 
 
+## VI integration (persons + animals together): the one shared limit,
+## joint nearest selection with decay on decrease, per-family technique
+## switches preserving the other family's instances/phase, one LOD
+## preservation map for the 0<->nonzero crossing, the one shared rigid
+## cache (limit 64, pinning, deferred release, family independence),
+## the physical shader-instance ledger, PowerVR fallback for both
+## families, boarding/seating, bridge and pier supports, the inactive
+## view, cab hiding, and save/reset/undo/redo with animation live.
+## Runs on its own fixture world and view; ends with both requests off.
+static func _vi_poll(view, tree, cond: Callable, timeout_ms: int) -> bool:
+	var deadline := Time.get_ticks_msec() + timeout_ms
+	while Time.get_ticks_msec() < deadline:
+		view.sync()
+		if cond.call():
+			return true
+		await tree.process_frame
+	view.sync()
+	return cond.call()
+
+
+static func _vi_frame(view, at: Vector2) -> void:
+	var center3d := Vector3(at.x * 0.02, 0.0, at.y * 0.02)
+	view.camera.global_position = center3d + Vector3(0.0, 0.5, 2.2)
+	view.camera.look_at(center3d + Vector3(0.0, 0.2, 0.0), Vector3.UP)
+	view.model_lod.update(720.0, true)
+
+
+static func _vi_person(world, color: Color, look: int, at: Vector2) -> Main.Cargo:
+	var item := Main.Cargo.new()
+	item.character_kind = "person"
+	item.person_color = color
+	item.look = look
+	world._cargo_layer.add_child(item)
+	world._cargo.append(item)
+	item.place(world._cargo_layer, at, false)
+	return item
+
+
+static func _vi_animal(world, kind: String, at: Vector2) -> Main.Cargo:
+	var item := Main.Cargo.new()
+	item.character_kind = kind
+	world._cargo_layer.add_child(item)
+	world._cargo.append(item)
+	item.place(world._cargo_layer, at, false)
+	return item
+
+
+static func _vi_remove(view, world, items: Array) -> void:
+	for item in items:
+		world._cargo.erase(item)
+		item.queue_free()
+	view.sync()
+	view.sync()
+
+
+static func _vi_shader_holders(view, helper) -> int:
+	var count := 0
+	if helper == null:
+		return 0
+	for hid in helper.holder_ids():
+		var hmodel: Node3D = view.payloads.get(hid)
+		if hmodel != null and hmodel.get_child_count() > 0 \
+				and (hmodel.get_child(0) as MeshInstance3D).material_override is ShaderMaterial:
+			count += 1
+	return count
+
+
+static func _vi_integration_checks(tree: SceneTree, check: Callable) -> void:
+	var world = await Support.fresh_world(tree, null)
+	world._roads.replace([PackedVector2Array([Vector2(100, 600), Vector2(1100, 600)])])
+	world._select_tool(Main.Toolbar.Action.CAR)
+	world._place_car(Vector2(400, 613))
+	world._select_tool(Main.Toolbar.Action.BUS)
+	world._place_car(Vector2(620, 613))
+	var track := Main.Track.new()
+	var curve := Curve2D.new()
+	curve.add_point(Vector2(100, 400))
+	curve.add_point(Vector2(1100, 400))
+	track.use_curve(curve, false)
+	world._track_layer.add_child(track)
+	world._tracks.append(track)
+	world._network.refresh()
+	world._place_train(Vector2(800, 400))
+	world._streams.replace([PackedVector2Array([Vector2(240, 200), Vector2(240, 355)])])
+	world._streams.lakes.append(PackedVector2Array([
+		Vector2(360, 730), Vector2(760, 730), Vector2(760, 1050), Vector2(360, 1050)]))
+	world._streams.refresh()
+	world._place_boat(Vector2(560, 880))
+	world._walkways.replace([
+		PackedVector2Array([Vector2(140, 300), Vector2(340, 300)]),
+		PackedVector2Array([Vector2(440, 350), Vector2(440, 500)]),
+	])
+	world._select_tool(Main.Toolbar.Action.STATION)
+	world._begin_station_placement(Vector2(580, 400))
+	world._finish_station_placement()
+	var pier := Main.Pier.new()
+	pier.world = world
+	pier.position = Vector2(360, 880)
+	world.add_child(pier)
+	world._features.append(pier)
+	Support.settle_animations(tree)
+	check.call(world._cars.size() >= 1 and is_instance_valid(world._station),
+		"VI integration fixture has a car, a station and a pier")
+	if world._cars.is_empty():
+		world.queue_free()
+		return
+	var view := View.new()
+	view.model_lod_enabled = true
+	world.add_child(view)
+	await view.rebuild(world.world_state)
+	# --- Unit: one shared rigid cache, pinning, deferred release. ---
+	view.options.person_walk_request = "shader"
+	view.options.animal_walk_request = "shader"
+	view.options.person_walk_max_animated = 32
+	var unit_lod := ModelLOD.new()
+	unit_lod.configure(view)
+	var p_entry: Dictionary = unit_lod.mesh("person", Color("cf825b"), 0, 0)
+	var a_entry: Dictionary = unit_lod.mesh("dog", Color.WHITE, 0)
+	var unit := PersonWalk.new()
+	var unit_plain := StandardMaterial3D.new()
+	unit.rigid_parts_for(p_entry.mesh)
+	var bytes_person: int = unit.rigid_cache_bytes()
+	unit.animal_parts_for(a_entry.mesh, "dog")
+	var bytes_both: int = unit.rigid_cache_bytes()
+	var unit_b := PersonWalk.new()
+	unit_b.animal_parts_for(a_entry.mesh, "dog")
+	check.call(unit.rigid_cache_count() == 2 and unit.animal_cache_count() == 1 \
+		and bytes_both > bytes_person and bytes_both == bytes_person + unit_b.rigid_cache_bytes(),
+		"The one cache holds person and animal entries together and rigid_cache_bytes counts both shapes exactly once (%d = %d + %d)" % [bytes_both, bytes_person, unit_b.rigid_cache_bytes()])
+	var up_model := _walk_model(0)
+	(up_model.get_child(0) as MeshInstance3D).mesh = p_entry.mesh
+	var ud_model := _walk_model(0)
+	(ud_model.get_child(0) as MeshInstance3D).mesh = a_entry.mesh
+	unit.update(_walk_pose(880001, true, 0.0), up_model, 0.5, true, null, unit_plain, false, PersonWalk.TECHNIQUE_RIGID)
+	var ud_pose := _walk_pose(880002, true, 0.0)
+	ud_pose.kind = "dog"
+	unit.update(ud_pose, ud_model, 0.5, true, null, unit_plain, false, PersonWalk.TECHNIQUE_RIGID)
+	check.call(unit.is_holder(880001) and unit.is_holder(880002)
+		and not unit.release_rigid_source(p_entry.mesh) and not unit.release_rigid_source(a_entry.mesh)
+		and unit.rigid_cached_sources().has(p_entry.mesh) and unit.rigid_cached_sources().has(a_entry.mesh),
+		"Live person and animal holders pin their cache entries against explicit release")
+	var ud_stop := _walk_pose(880002, false, 0.0)
+	ud_stop.kind = "dog"
+	for i in 12:
+		unit.update(_walk_pose(880001, false, 0.0), up_model, 0.05, true, null, unit_plain, false, PersonWalk.TECHNIQUE_RIGID)
+		unit.update(ud_stop, ud_model, 0.05, true, null, unit_plain, false, PersonWalk.TECHNIQUE_RIGID)
+	check.call(not unit.rigid_cached_sources().has(p_entry.mesh) and not unit.rigid_cached_sources().has(a_entry.mesh),
+		"Deferred releases complete on the last detach of each family (person and animal)")
+	unit.rigid_parts_for(p_entry.mesh)
+	unit.animal_parts_for(a_entry.mesh, "dog")
+	unit.clear_person_rigid_cache()
+	check.call(not unit.rigid_cached_sources().has(p_entry.mesh) and unit.rigid_cached_sources().has(a_entry.mesh)
+		and unit.animal_cache_count() == 1 and unit.rigid_cache_count() == 1,
+		"Clearing the person cache drops only person entries; the animal entry survives")
+	up_model.free()
+	ud_model.free()
+	# --- Unit: FIFO bound across families, no stale hit after eviction. ---
+	var flood := PersonWalk.new()
+	var flood_sources: Array = []
+	for i in 40:
+		var fsrc: Mesh = _rigid_test_mesh(true)
+		flood_sources.append(fsrc)
+		flood.rigid_parts_for(fsrc)
+	for kind in AnimalRig.KINDS:
+		flood.animal_parts_for(unit_lod.mesh(kind, Color.WHITE, 0).mesh, kind)
+	for i in 40:
+		var fsrc2: Mesh = _rigid_test_mesh(true)
+		flood_sources.append(fsrc2)
+		flood.rigid_parts_for(fsrc2)
+	var evicted_src: Mesh = flood_sources[0]
+	var flood_builds0: int = flood.rigid_mesh_builds
+	var rebuilt: Dictionary = flood.rigid_parts_for(evicted_src)
+	check.call(flood.rigid_cache_count() <= PersonWalk.RIGID_CACHE_LIMIT \
+		and not rebuilt.is_empty() and flood.rigid_mesh_builds == flood_builds0 + 1,
+		"The shared cache stays within %d across both families and an evicted source rebuilds exactly once (no stale ready state)" % PersonWalk.RIGID_CACHE_LIMIT)
+	flood.clear()
+	check.call(flood.rigid_cache_count() == 0 and flood.rigid_cache_bytes() == 0,
+		"Clearing the shared cache drops every entry and its byte account")
+	# --- Unit: physical shader-instance ledger across both families. ---
+	var led := PersonWalk.new()
+	var led_mat := ShaderMaterial.new()
+	var led_ok := true
+	var led_seen := 0
+	for i in 24:
+		var lmodel := _walk_model(0)
+		var lpart: MeshInstance3D = lmodel.get_child(0)
+		lpart.mesh = p_entry.mesh if i % 2 == 0 else a_entry.mesh
+		var lpose := _walk_pose(881000 + i, true, 0.0)
+		if i % 2 == 1:
+			lpose.kind = "dog"
+		led.update(lpose, lmodel, 0.5, true, led_mat, unit_plain, false, PersonWalk.TECHNIQUE_SHADER)
+		led_seen += 1
+		if not led.is_holder(lpose.id) or led.physical_shader_instances() != 1:
+			led_ok = false
+		var lpose_stop := _walk_pose(881000 + i, false, 0.0)
+		lpose_stop.kind = lpose.kind
+		for j in 12:
+			led.update(lpose_stop, lmodel, 0.05, true, led_mat, unit_plain, false, PersonWalk.TECHNIQUE_SHADER)
+		if led.has_state(lpose.id) or led.physical_shader_instances() != 0:
+			led_ok = false
+		lmodel.free()
+	check.call(led_ok and led_seen == 24,
+		"Ledger: every shader holder (person or animal) accounts exactly one living physical instance while held, and settling frees it (%d churn cycles)" % led_seen)
+	# --- Unit: limit 0 disables both families (technique and UV2). ---
+	view.options.person_walk_max_animated = 0
+	check.call(view._walk_technique() == PersonWalk.TECHNIQUE_NONE \
+		and view._animal_walk_technique() == PersonWalk.TECHNIQUE_NONE,
+		"At limit 0 both _walk_technique and _animal_walk_technique return NONE")
+	var zero_lod := ModelLOD.new()
+	zero_lod.configure(view)
+	var zp: Dictionary = zero_lod.mesh("person", Color("cf825b"), 0, 0)
+	var za: Dictionary = zero_lod.mesh("dog", Color.WHITE, 0)
+	check.call(zp.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] == null \
+		and za.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] == null,
+		"At limit 0 neither family bakes its UV2 walk attribute")
+	view.options.person_walk_max_animated = 32
+	var zp2: Dictionary = zero_lod.mesh("person", Color("cf825b"), 0, 0)
+	var za2: Dictionary = zero_lod.mesh("dog", Color.WHITE, 0)
+	check.call(zp2.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] != null \
+		and za2.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] != null,
+		"Raising the limit from 0 rebuilds both templates with UV2")
+	# --- Live: mixed crowd under the one limit, decrease with decay. ---
+	var crowd_center := Vector2(1700, 500)
+	var crowd: Array = []
+	var crowd_persons: Array = []
+	var crowd_dogs: Array = []
+	for i in 10:
+		var ring := 0.0 if i < 4 else 55.0
+		var at := crowd_center + Vector2(-100.0 + float(i) * 20.0 + ring, -35.0 + ring * 0.4)
+		var cp := _vi_person(world, shirt_color(i + 3), i % 18, at)
+		cp.walk_to(at + Vector2(600, 0), 600.0 / 70.0)
+		crowd.append(cp)
+		crowd_persons.append(cp)
+	for i in 10:
+		var ring2 := 0.0 if i < 4 else 55.0
+		var at2 := crowd_center + Vector2(-100.0 + float(i) * 20.0 + ring2, 45.0 + ring2 * 0.4)
+		var cd := _vi_animal(world, "dog", at2)
+		cd.walk_to(at2 + Vector2(600, 0), 600.0 / 70.0)
+		crowd.append(cd)
+		crowd_dogs.append(cd)
+	view.sync()
+	view.sync()
+	_vi_frame(view, crowd_center)
+	var helper = view._walk_helper()
+	var saw_all := false
+	var crowd_deadline := Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < crowd_deadline:
+		view.sync()
+		var full := true
+		for c in crowd:
+			if not helper.is_holder(c.get_instance_id()):
+				full = false
+		if full:
+			saw_all = true
+			break
+		await tree.process_frame
+	var persons_holders := 0
+	var dogs_holders := 0
+	for cp2 in crowd_persons:
+		if helper.is_holder(cp2.get_instance_id()):
+			persons_holders += 1
+	for cd2 in crowd_dogs:
+		if helper.is_holder(cd2.get_instance_id()):
+			dogs_holders += 1
+	check.call(saw_all and persons_holders == 10 and dogs_holders == 10 \
+		and helper.slot_count() == 20 and helper.physical_shader_instances() == 20 \
+		and _vi_shader_holders(view, helper) == 20,
+		"Mixed crowd of 10 persons and 10 dogs all hold shader slots under the one limit, physical instances included (%d persons, %d dogs, %d slots, %d physical)" % [persons_holders, dogs_holders, helper.slot_count(), helper.physical_shader_instances()])
+	var holders_before: Dictionary = {}
+	for hid0 in helper.holder_ids():
+		holders_before[hid0] = true
+	view.options.person_walk_max_animated = 8
+	var max_slots_seen := 0
+	var settled8 := false
+	var stable8 := 0
+	var decrease_deadline := Time.get_ticks_msec() + 10000
+	while Time.get_ticks_msec() < decrease_deadline:
+		await tree.process_frame
+		view.sync()
+		max_slots_seen = maxi(max_slots_seen, helper.slot_count())
+		if helper.slot_count() == 8 and helper.physical_shader_instances() == 8:
+			stable8 += 1
+			if stable8 >= 3:
+				settled8 = true
+				break
+		else:
+			stable8 = 0
+	var subset_ok := true
+	var kept8 := 0
+	for hid1 in helper.holder_ids():
+		kept8 += 1
+		if not holders_before.has(hid1):
+			subset_ok = false
+	check.call(settled8 and max_slots_seen <= 20 and kept8 == 8 and subset_ok,
+		"Live decrease 32->8 on the mixed crowd: decaying holders keep their slots until release, nobody new is assigned above the limit, and the settled eight are a subset of the previous holders (max slots seen %d)" % max_slots_seen)
+	view.options.person_walk_max_animated = 16
+	var raised16 := await _vi_poll(view, tree, func() -> bool: return helper.slot_count() == 16, 9000)
+	check.call(raised16 and helper.physical_shader_instances() == 16,
+		"Live raise 8->16 on the mixed crowd settles at sixteen holders and sixteen physical instances (%d slots)" % helper.slot_count())
+	_vi_remove(view, world, crowd)
+	for i in 3:
+		await tree.process_frame
+		view.sync()
+	check.call(helper.slot_count() == 0 and helper.physical_shader_instances() == 0,
+		"Removing the whole mixed crowd frees every slot and every physical shader instance")
+	view.options.person_walk_max_animated = 32
+	# --- Live: technique switch of one family preserves the other. ---
+	var tg_center := Vector2(1900, 330)
+	var tg_person := _vi_person(world, Color("cf825b"), 0, tg_center)
+	var tg_dog := _vi_animal(world, "dog", tg_center + Vector2(70, 20))
+	view.options.person_walk_request = "shader"
+	view.options.animal_walk_request = "shader"
+	view.sync()
+	view.sync()
+	_vi_frame(view, tg_center + Vector2(35, 10))
+	tg_person.walk_to(tg_person.position + Vector2(900, 0), 900.0 / 35.0)
+	tg_dog.walk_to(tg_dog.position + Vector2(900, 0), 900.0 / 35.0)
+	var tg_id: int = tg_person.get_instance_id()
+	var td_id: int = tg_dog.get_instance_id()
+	var tg_ready := false
+	var tg_deadline := Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < tg_deadline:
+		view.sync()
+		if helper.is_holder(tg_id) and helper.is_holder(td_id) \
+				and helper.strength_of(tg_id) > 0.9 and helper.strength_of(td_id) > 0.9:
+			tg_ready = true
+			break
+		await tree.process_frame
+	var tg_person_node: Node3D = view.payloads.get(tg_id)
+	var tg_person_part: MeshInstance3D = tg_person_node.get_child(0) if tg_person_node != null and tg_person_node.get_child_count() > 0 else null
+	check.call(tg_ready and tg_person_node != null and tg_person_part != null,
+		"VI toggle fixture: walking person and dog both hold slots at full strength")
+	# Animal shader -> rigid: person node, mesh instance and ramp survive.
+	view.options.animal_walk_request = "rigid"
+	view.sync()
+	var tg_person_kept: bool = view.payloads.get(tg_id) == tg_person_node \
+		and tg_person_node != null and tg_person_node.get_child_count() > 0 \
+		and tg_person_node.get_child(0) == tg_person_part \
+		and helper.is_holder(tg_id) and helper.strength_of(tg_id) > 0.9
+	var tg_dog_pivots_ready := false
+	tg_deadline = Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < tg_deadline:
+		view.sync()
+		var dn: Node3D = view.payloads.get(td_id)
+		if dn != null and _animal_pivots_of(dn).size() == 5 \
+				and view.payloads.get(tg_id) == tg_person_node \
+				and tg_person_node.get_child(0) == tg_person_part \
+				and helper.is_holder(tg_id) and helper.strength_of(tg_id) > 0.9 \
+				and helper.strength_of(td_id) > 0.9:
+			tg_dog_pivots_ready = true
+			break
+		await tree.process_frame
+	var tg_dog_node: Node3D = view.payloads.get(td_id)
+	var tg_dog_pivots: Array = _animal_pivots_of(tg_dog_node)
+	check.call(tg_person_kept and tg_dog_pivots_ready and tg_dog_pivots.size() == 5,
+		"Switching only the animal technique keeps the person model, mesh instance, slot and strength while the rigid dog walks")
+	# Person shader -> rigid: dog node and its pivot instances survive.
+	view.options.person_walk_request = "rigid"
+	view.sync()
+	var tg_dog_kept: bool = view.payloads.get(td_id) == tg_dog_node \
+		and _animal_pivots_of(view.payloads.get(td_id)) == tg_dog_pivots \
+		and helper.is_holder(td_id) and helper.strength_of(td_id) > 0.9
+	var tg_person_rigid := false
+	tg_deadline = Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < tg_deadline:
+		view.sync()
+		var pn: Node3D = view.payloads.get(tg_id)
+		if pn != null and _rigid_pivots_of(pn).size() == 2 \
+				and view.payloads.get(td_id) == tg_dog_node \
+				and _animal_pivots_of(view.payloads.get(td_id)) == tg_dog_pivots \
+				and helper.is_holder(td_id) and helper.strength_of(td_id) > 0.9:
+			tg_person_rigid = true
+			break
+		await tree.process_frame
+	check.call(tg_dog_kept and tg_person_rigid,
+		"Switching only the person technique keeps the dog model, its pivot instances, slot and strength")
+	# Back to shader for both: the other family still does not restart.
+	view.options.person_walk_request = "shader"
+	view.options.animal_walk_request = "shader"
+	view.sync()
+	var tg_back := false
+	tg_deadline = Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < tg_deadline:
+		view.sync()
+		var pn2: Node3D = view.payloads.get(tg_id)
+		var dn2: Node3D = view.payloads.get(td_id)
+		if pn2 != null and dn2 != null and helper.is_holder(tg_id) and helper.is_holder(td_id) \
+				and pn2.get_child_count() > 0 \
+				and (pn2.get_child(0) as MeshInstance3D).material_override is ShaderMaterial:
+			tg_back = true
+			break
+		await tree.process_frame
+	check.call(tg_back and helper.physical_shader_instances() == _vi_shader_holders(view, helper),
+		"Switching both back to shader re-acquires cleanly and the ledger matches the shader holders exactly (%d physical)" % helper.physical_shader_instances())
+	# --- Live: limit 0 crossing recreates both families at kept LOD. ---
+	var tg_person_node2: Node3D = view.payloads.get(tg_id)
+	var tg_dog_node2: Node3D = view.payloads.get(td_id)
+	if tg_person_node2 != null:
+		view.model_lod.set_character_lod(tg_person_node2, 1)
+	if tg_dog_node2 != null:
+		view.model_lod.set_character_lod(tg_dog_node2, 1)
+	view.sync()
+	var lod_keep := -1
+	var lod_pa: Node3D = view.payloads.get(tg_id)
+	if lod_pa != null:
+		lod_keep = int(lod_pa.get_meta("lod_level", -1))
+	var lod_dog_before := -1
+	var lod_da: Node3D = view.payloads.get(td_id)
+	if lod_da != null:
+		lod_dog_before = int(lod_da.get_meta("lod_level", -1))
+	view.options.person_walk_max_animated = 0
+	view.sync()
+	await tree.process_frame
+	view.sync()
+	var lod_p2: Node3D = view.payloads.get(tg_id)
+	var lod_d2: Node3D = view.payloads.get(td_id)
+	check.call(lod_keep == 1 and lod_dog_before == 1 \
+		and lod_p2 != null and lod_p2 != tg_person_node2 and int(lod_p2.get_meta("lod_level", -1)) == 1 \
+		and lod_d2 != null and lod_d2 != tg_dog_node2 and int(lod_d2.get_meta("lod_level", -1)) == 1 \
+		and not helper.is_holder(tg_id) and not helper.is_holder(td_id) \
+		and helper.physical_shader_instances() == 0,
+		"Limit 0 crossing recreates person and dog in the same pass, each keeping its LOD level, with no holders or physical instances left")
+	view.options.person_walk_max_animated = 32
+	var lod_back := await _vi_poll(view, tree, func() -> bool:
+		return helper.is_holder(tg_id) and helper.is_holder(td_id), 9000)
+	check.call(lod_back, "Raising the limit from 0 re-acquires slots for both families")
+	# --- Live: seasonal dress change while both walk. ---
+	var season_before: String = view.season
+	var tg_dog_node3: Node3D = view.payloads.get(td_id)
+	view.season = "summer" if season_before == "winter" else "winter"
+	var season_deadline := Time.get_ticks_msec() + 12000
+	var season_swapped := false
+	var season_dog_kept := true
+	while Time.get_ticks_msec() < season_deadline:
+		await tree.process_frame
+		view.sync()
+		if view.payloads.get(td_id) != tg_dog_node3:
+			season_dog_kept = false
+		var smod: Node3D = view.payloads.get(tg_id)
+		if smod != null and smod != tg_person_node \
+				and int(smod.get_meta("character_dress", -1)) == (0 if season_before == "winter" else 4) \
+				and helper.is_holder(tg_id):
+			season_swapped = true
+			break
+	check.call(season_swapped and season_dog_kept and helper.is_holder(td_id),
+		"Seasonal dress change while walking swaps the person dress and re-acquires its slot without touching the walking dog")
+	view.season = season_before
+	# --- Live: cab (first person) hiding releases only its subject. ---
+	view.set_cab_subject(tg_id)
+	view.sync()
+	check.call(not helper.is_holder(tg_id) and helper.is_holder(td_id),
+		"Hiding the person in first person releases its slot at once while the dog keeps walking animated")
+	view.set_cab_subject(0)
+	var cab_back := await _vi_poll(view, tree, func() -> bool: return helper.is_holder(tg_id), 6000)
+	check.call(cab_back, "Clearing the cab subject re-acquires the person's slot")
+	_vi_remove(view, world, [tg_person, tg_dog])
+	for i in 2:
+		await tree.process_frame
+		view.sync()
+	# --- Live: boarding, seating, riding and alighting (both techniques). ---
+	var bd_person := _vi_person(world, shirt_color(9), 2, Vector2(250, 613))
+	var bd_dog := _vi_animal(world, "dog", Vector2(320, 640))
+	view.options.person_walk_request = "shader"
+	view.options.animal_walk_request = "shader"
+	view.options.person_walk_max_animated = 32
+	view.sync()
+	view.sync()
+	_vi_frame(view, Vector2(350, 620))
+	bd_person.walk_to(Vector2(900, 613), 650.0 / 35.0)
+	bd_dog.walk_to(bd_dog.position + Vector2(650, 0), 650.0 / 35.0)
+	var bd_pid: int = bd_person.get_instance_id()
+	var bd_did: int = bd_dog.get_instance_id()
+	var bd_ready := false
+	var bd_deadline := Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < bd_deadline:
+		view.sync()
+		if helper.is_holder(bd_pid) and helper.is_holder(bd_did):
+			bd_ready = true
+			break
+		await tree.process_frame
+	var car = world._cars[0]
+	check.call(bd_ready and car.seats.size() >= 2,
+		"Boarding fixture: walking person and dog hold shader slots beside the car")
+	var bd_seat = car.seats[1]
+	bd_dog.place(bd_seat, Vector2.ZERO, false)
+	bd_seat.load_item = bd_dog
+	view.sync()
+	check.call(not helper.is_holder(bd_did),
+		"Seating a walking shader dog in the car releases its slot in the same sync")
+	bd_seat.load_item = null
+	bd_dog.place(world._cargo_layer, Vector2(320, 640), false)
+	for tech_name in ["shader", "rigid"]:
+		view.options.person_walk_request = tech_name
+		view.sync()
+		if tech_name == "rigid":
+			var rigid_on := false
+			bd_deadline = Time.get_ticks_msec() + 9000
+			while Time.get_ticks_msec() < bd_deadline:
+				view.sync()
+				var pn3: Node3D = view.payloads.get(bd_pid)
+				if pn3 != null and _rigid_pivots_of(pn3).size() == 2 and helper.is_holder(bd_pid):
+					rigid_on = true
+					break
+				await tree.process_frame
+			check.call(rigid_on, "Boarding fixture: the person walks on rigid parts after the technique switch")
+		else:
+			var shader_on := await _vi_poll(view, tree, func() -> bool:
+				return helper.is_holder(bd_pid), 9000)
+			check.call(shader_on, "Boarding fixture: the person walks on the shader after alighting the dog")
+		var bd_seat0 = car.seats[0]
+		bd_person.place(bd_seat0, Vector2.ZERO, false)
+		bd_seat0.load_item = bd_person
+		view.sync()
+		var seated_pose = view.pose_for(bd_pid)
+		var seated_released := await _vi_poll(view, tree, func() -> bool:
+			return not helper.is_holder(bd_pid), 6000)
+		var seated_node: Node3D = view.payloads.get(bd_pid)
+		check.call(seated_released and seated_node != null and seated_pose != null \
+			and seated_pose.owner_id == car.get_instance_id() and not seated_pose.walking \
+			and _rigid_pivots_of(seated_node).is_empty(),
+			"The walking person (%s) releases its slot after sitting in the car and rides without walk parts" % tech_name)
+		bd_seat0.load_item = null
+		bd_person.place(world._cargo_layer, Vector2(250, 613), false)
+		bd_person.walk_to(Vector2(900, 613), 650.0 / 35.0)
+		var alighted := await _vi_poll(view, tree, func() -> bool:
+			return helper.is_holder(bd_pid), 9000)
+		check.call(alighted, "After alighting from the car the person (%s) walks and holds a slot again" % tech_name)
+	_vi_remove(view, world, [bd_person, bd_dog])
+	# --- Live: footbridge deck and pier supports while walking. ---
+	var bridge_h := WalkwayCrossings.footbridge_height(world._walkways.crossings.bridges, Vector2(240, 300))
+	var br_person := _vi_person(world, shirt_color(7), 1, Vector2(150, 300))
+	var br_dog := _vi_animal(world, "cat", Vector2(132, 300))
+	view.options.person_walk_request = "shader"
+	view.options.animal_walk_request = "shader"
+	view.sync()
+	view.sync()
+	_vi_frame(view, Vector2(240, 300))
+	br_person.walk_to(Vector2(330, 300), 180.0 / 35.0)
+	br_dog.walk_to(Vector2(330, 300), 198.0 / 35.0)
+	var br_pid: int = br_person.get_instance_id()
+	var br_did: int = br_dog.get_instance_id()
+	var saw_deck := false
+	var deck_height_ok := false
+	var dog_released_on_deck := false
+	var dog_holder_after_deck := false
+	var br_deadline := Time.get_ticks_msec() + 12000
+	while Time.get_ticks_msec() < br_deadline:
+		await tree.process_frame
+		view.sync()
+		var ppose = view.pose_for(br_pid)
+		var dpose = view.pose_for(br_did)
+		if ppose != null and ppose.support_kind == "deck":
+			saw_deck = true
+			var want_h := WalkwayCrossings.footbridge_height(world._walkways.crossings.bridges, br_person.position)
+			if is_equal_approx(ppose.height, want_h):
+				deck_height_ok = true
+		if dpose != null and dpose.support_kind == "deck" and not helper.is_holder(br_did):
+			dog_released_on_deck = true
+		if saw_deck and dpose != null and dpose.support_kind.is_empty() and helper.is_holder(br_did):
+			dog_holder_after_deck = true
+		if br_person.position.x >= 328.0:
+			break
+	check.call(bridge_h > 0.04 and saw_deck and deck_height_ok and dog_released_on_deck and dog_holder_after_deck,
+		"Walking over the footbridge: the deck height reaches the person DTO, the cat releases on the deck and walks again after it (deck %s, height %s, released %s, after %s)" % [str(saw_deck), str(deck_height_ok), str(dog_released_on_deck), str(dog_holder_after_deck)])
+	br_dog.walk_to(Vector2(900, 318), 570.0 / 35.0)
+	br_person.walk_to(Vector2(900, 300), 570.0 / 35.0)
+	var pier_ready := await _vi_poll(view, tree, func() -> bool:
+		return helper.is_holder(br_pid) and helper.is_holder(br_did), 9000)
+	check.call(pier_ready, "VI pier fixture: both figures walk again after the bridge before the pier placement")
+	_vi_frame(view, Vector2(360, 880))
+	view.sync()
+	br_dog.place(pier, Vector2.ZERO, false)
+	view.sync()
+	var pier_pose = view.pose_for(br_did)
+	check.call(not helper.is_holder(br_did) and pier_pose != null and pier_pose.support_kind == "pier" \
+		and is_equal_approx(pier_pose.height, 0.198),
+		"Placing the walking cat on the pier releases its slot in the same sync at pier height")
+	br_person.place(pier, Vector2.ZERO, false)
+	view.sync()
+	var pier_released := await _vi_poll(view, tree, func() -> bool:
+		return not helper.is_holder(br_pid), 6000)
+	var pier_ppose = view.pose_for(br_pid)
+	check.call(pier_released and pier_ppose != null and pier_ppose.support_kind == "pier",
+		"Placing the walking person on the pier releases its slot as it settles")
+	_vi_remove(view, world, [br_person, br_dog])
+	# --- Live: inactive view applies pending changes only on return. ---
+	var in_person := _vi_person(world, shirt_color(11), 4, Vector2(1700, 800))
+	var in_dog := _vi_animal(world, "turtle", Vector2(1770, 820))
+	view.options.person_walk_request = "shader"
+	view.options.animal_walk_request = "shader"
+	view.options.person_walk_max_animated = 32
+	view.sync()
+	view.sync()
+	_vi_frame(view, Vector2(1735, 810))
+	in_person.walk_to(in_person.position + Vector2(900, 0), 900.0 / 35.0)
+	in_dog.walk_to(in_dog.position + Vector2(900, 0), 900.0 / 35.0)
+	var in_pid: int = in_person.get_instance_id()
+	var in_did: int = in_dog.get_instance_id()
+	var in_ready := false
+	var in_deadline := Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < in_deadline:
+		view.sync()
+		if helper.is_holder(in_pid) and helper.is_holder(in_did):
+			in_ready = true
+			break
+		await tree.process_frame
+	var in_slots_before: int = helper.slot_count()
+	var in_physical_before: int = helper.physical_shader_instances()
+	var in_part: MeshInstance3D = _payload_part(view, in_pid)
+	view.options.person_walk_max_animated = 8
+	view.options.person_walk_request = "rigid"
+	view.options.animal_walk_request = "rigid"
+	for i in 5:
+		await tree.process_frame
+	check.call(in_ready and in_slots_before >= 2 and helper.slot_count() == in_slots_before \
+		and helper.physical_shader_instances() == in_physical_before \
+		and in_part != null and in_part.material_override is ShaderMaterial,
+		"While the 3D view is inactive (no syncs) the pending limit and technique changes apply nothing: holders and physical instances stay as they were (%d slots, %d physical)" % [in_slots_before, in_physical_before])
+	var in_applied := false
+	in_deadline = Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < in_deadline:
+		view.sync()
+		var pn4: Node3D = view.payloads.get(in_pid)
+		var dn4: Node3D = view.payloads.get(in_did)
+		if pn4 != null and dn4 != null and _rigid_pivots_of(pn4).size() == 2 \
+				and _animal_pivots_of(dn4).size() == 4 and helper.slot_count() <= 8:
+			in_applied = true
+			break
+		await tree.process_frame
+	for i in 3:
+		await tree.process_frame
+		view.sync()
+	check.call(in_applied and helper.physical_shader_instances() == 0,
+		"On return the inactive view applies the pending rigid techniques under the new limit and the old shader instances are gone")
+	view.options.person_walk_request = "shader"
+	view.options.animal_walk_request = "shader"
+	view.options.person_walk_max_animated = 32
+	_vi_remove(view, world, [in_person, in_dog])
+	# --- Live: PowerVR gate for both families (VLACKY-5). ---
+	var pv_person := _vi_person(world, shirt_color(13), 5, Vector2(1500, 300))
+	var pv_dog := _vi_animal(world, "dog", Vector2(1570, 320))
+	view.options.person_walk_request = "shader"
+	view.options.animal_walk_request = "shader"
+	view.sync()
+	view.sync()
+	_vi_frame(view, Vector2(1535, 310))
+	var pv_persons_before: int = (view.get("_person_walk_materials") as Dictionary).size()
+	var pv_animals_before: int = (view.get("_animal_walk_materials") as Dictionary).size()
+	var compat_before: bool = view.shadow_compatibility
+	view.shadow_compatibility = true
+	check.call(view.person_walk_material() == null and view.animal_walk_material("dog") == null \
+		and (view.get("_person_walk_materials") as Dictionary).size() == pv_persons_before \
+		and (view.get("_animal_walk_materials") as Dictionary).size() == pv_animals_before \
+		and view._walk_technique() == PersonWalk.TECHNIQUE_RIGID \
+		and view._animal_walk_technique() == PersonWalk.TECHNIQUE_RIGID,
+		"PowerVR: neither factory creates a walk ShaderMaterial and both families fall back to rigid parts")
+	pv_person.walk_to(pv_person.position + Vector2(900, 0), 900.0 / 35.0)
+	pv_dog.walk_to(pv_dog.position + Vector2(900, 0), 900.0 / 35.0)
+	var pv_pid: int = pv_person.get_instance_id()
+	var pv_did: int = pv_dog.get_instance_id()
+	var pv_rigid := false
+	var pv_deadline := Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < pv_deadline:
+		view.sync()
+		var ppn: Node3D = view.payloads.get(pv_pid)
+		var pdn: Node3D = view.payloads.get(pv_did)
+		if ppn != null and pdn != null and _rigid_pivots_of(ppn).size() == 2 \
+				and _animal_pivots_of(pdn).size() == 5 \
+				and not ((ppn.get_child(0) as MeshInstance3D).material_override is ShaderMaterial) \
+				and not ((pdn.get_child(0) as MeshInstance3D).material_override is ShaderMaterial):
+			pv_rigid = true
+			break
+		await tree.process_frame
+	check.call(pv_rigid, "PowerVR: both walking figures draw with rigid parts and no shader material on the device")
+	view.shadow_compatibility = compat_before
+	view.options.person_walk_request = "off"
+	view.options.animal_walk_request = "off"
+	view.sync()
+	view.sync()
+	_vi_remove(view, world, [pv_person, pv_dog])
+	# --- Live: saved state identical with animation on or off; reset/undo/redo. ---
+	var sv_person := _vi_person(world, shirt_color(15), 3, Vector2(1000, 950))
+	var sv_dog := _vi_animal(world, "rabbit", Vector2(1070, 950))
+	view.options.person_walk_request = "off"
+	view.options.animal_walk_request = "off"
+	view.sync()
+	view.sync()
+	var saved_off := JSON.stringify(Main.WorldStore.capture(world))
+	view.options.person_walk_request = "shader"
+	view.options.animal_walk_request = "shader"
+	# No frames between the captures: the fixture vehicles drive on
+	# their own in _process, which must not leak into this comparison —
+	# only view syncs (the animation's whole reach) may not change it.
+	view.sync()
+	view.sync()
+	var saved_on := JSON.stringify(Main.WorldStore.capture(world))
+	check.call(saved_on == saved_off,
+		"The saved world is byte-identical with the walk animation on and off")
+	_vi_frame(view, Vector2(1035, 950))
+	sv_person.walk_to(sv_person.position + Vector2(900, 0), 900.0 / 35.0)
+	sv_dog.walk_to(sv_dog.position + Vector2(900, 0), 900.0 / 35.0)
+	var sv_pid: int = sv_person.get_instance_id()
+	var sv_did: int = sv_dog.get_instance_id()
+	var sv_ready := false
+	var sv_deadline := Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < sv_deadline:
+		view.sync()
+		if helper.is_holder(sv_pid) and helper.is_holder(sv_did):
+			sv_ready = true
+			break
+		await tree.process_frame
+	world.record_object_history = true
+	world._reset_world()
+	await view.ensure_built(world.world_state, true)
+	view.sync()
+	await tree.process_frame
+	view.sync()
+	check.call(sv_ready and helper.slot_count() == 0 and helper.physical_shader_instances() == 0,
+		"World reset with live holders destroys every walk instance and clears every slot")
+	world._undo_last_track()
+	await view.ensure_built(world.world_state, true)
+	view.sync()
+	var undo_persons := 0
+	var undo_animals := 0
+	for c in world._cargo:
+		if c.character_kind == "person":
+			undo_persons += 1
+		elif c.character_kind == "rabbit":
+			undo_animals += 1
+	check.call(undo_persons >= 1 and undo_animals >= 1,
+		"Undo after the reset brings the person and the rabbit back (%d persons, %d rabbits)" % [undo_persons, undo_animals])
+	# A first redo press only cancels any interaction; the second applies.
+	world._redo_last_action()
+	world._redo_last_action()
+	await view.ensure_built(world.world_state, true)
+	view.sync()
+	var redo_persons := 0
+	var redo_animals := 0
+	for c2 in world._cargo:
+		if c2.character_kind == "person":
+			redo_persons += 1
+		elif c2.character_kind == "rabbit":
+			redo_animals += 1
+	check.call(redo_persons == 0 and redo_animals == 0 and helper.slot_count() == 0,
+		"Redo returns to the reset world with no figures, slots or physical instances left")
+	view.options.person_walk_request = "off"
+	view.options.animal_walk_request = "off"
+	view.options.person_walk_max_animated = 32
+	view.sync()
+	view.sync()
+	world.queue_free()
+	await tree.process_frame
+
+
 static func _animal_coat(kind: String) -> Color:
 	return {"rabbit": Color("eee0c5"), "cat": Color("c89462"), "dog": Color("d4b184"),
 		"turtle": Color("9cbf75"), "deer": Color("ba8b61")}[kind]
@@ -4665,7 +5420,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 		world._cargo.append(lim_extra)
 		var lim_at: Vector2 = person.position + Vector2(-160 + (i % 8) * 40, -60 + (i / 8) * 30)
 		lim_extra.place(world._cargo_layer, lim_at, false)
-		lim_extra.walk_to(lim_at + Vector2(3000, 0), 3000.0 / 70.0)
+		lim_extra.walk_to(lim_at + Vector2(6000, 0), 6000.0 / 70.0)
 		limit_crowd.append(lim_extra)
 	view.sync()
 	# The generation reset above left the camera at the overview
@@ -4779,7 +5534,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	while Time.get_ticks_msec() < deadline:
 		await tree.process_frame
 		view.sync()
-		var lim_track_r: Node3D = view.payloads.get(limit_crowd[20].get_instance_id())
+		var lim_track_r: Node3D = view.payloads.get(lim_pilot.get_instance_id())
 		if lim_track_r != null:
 			view.camera.global_position = lim_track_r.global_position + Vector3(0.0, 0.5, 2.2)
 			view.camera.look_at(lim_track_r.global_position + Vector3(0.0, 0.2, 0.0), Vector3.UP)
