@@ -282,7 +282,7 @@ try {
     # shader, as in the dead-segment gate above), traffic travelled
     # and wishes ran live in every arm. Results are already saved.
     if ($WalkMode -eq 'a7sync') {
-        $arms = @($results | Where-Object { $_.label -in 'a7res-100','a7res-confirm-on16' })
+        $arms = @($results | Where-Object { $null -ne $_.PSObject.Properties['label'] -and $_.label -in 'a7res-100','a7res-confirm-on16' })
         $invalid = @($arms | Where-Object {
             -not $_.scale_valid -or $_.guard_auto -or $_.render_factor -ne 1 -or
             $_.vehicles_tracked -ne 13 -or $_.travelled_vehicles_m -le 0 -or $_.wish_skip -or $_.wish_calls -le 0 -or $_.seconds -lt 17
