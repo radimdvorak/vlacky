@@ -154,7 +154,8 @@ func _run() -> void:
 	_walk_mode = String(ProjectSettings.get_setting("experiment/walk_mode", "shader"))
 	var intermediate := _walk_mode == "a7res80"
 	var sync_comparison := _walk_mode == "a7sync"
-	if intermediate or sync_comparison: _walk_mode = "a7res"
+	var closure := _walk_mode == "a7final"
+	if intermediate or sync_comparison or closure: _walk_mode = "a7res"
 	if _walk_mode not in ["rigid", "a7", "a7r", "a7s", "a7x", "a7l", "joint", "jointr", "scale", "closeup", "a7wish", "a7wish_live", "a7res"]:
 		_walk_mode = "shader"
 	# PC runs override the baked mode from the command line (the APK
@@ -177,7 +178,7 @@ func _run() -> void:
 	var powervr: bool = ShadowCompatibility.required(OS.get_name(), RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name())
 	print("WALKBENCH ", JSON.stringify({
 		"start": true, "os": OS.get_name(), "adapter": RenderingServer.get_video_adapter_name(),
-		"powervr_required": powervr, "walkers": _walkers, "walk_limit": _walk_limit, "walk_mode": "a7sync" if sync_comparison else ("a7res80" if intermediate else _walk_mode),
+		"powervr_required": powervr, "walkers": _walkers, "walk_limit": _walk_limit, "walk_mode": ProjectSettings.get_setting("experiment/walk_mode") if closure or sync_comparison or intermediate else _walk_mode,
 		"wish_live": _wish_live,
 		"walk_powervr_blocked": powervr and not PersonWalk.POWERVR_VARIANT_VERIFIED and not _walk_mode in ["rigid", "joint", "jointr", "a7wish"],
 	}))
@@ -341,6 +342,15 @@ func _run() -> void:
 			if total == 36:
 				await _segment("scale-36-shader8", "joint_shader8", scale_s, "joint", true, false, 5.0)
 				await _segment("scale-36-shader16", "joint_shader16", scale_s, "joint", true, false, 5.0)
+		print("WALKPROBE_MEASURED")
+	elif closure:
+		_wish_active = true
+		_scale_persons = 24
+		_scale_animals = 12
+		_render_factor = 0.8
+		_resize_probe()
+		await _segment("a7res-final-on16", "joint_shader16", 25.0, "joint", true, false, 5.0)
+		_wish_active = false
 		print("WALKPROBE_MEASURED")
 	elif sync_comparison:
 		# VII-D uses the VII-C scenes at their unchanged default buffer size.
@@ -1351,6 +1361,12 @@ func _segment(label: String, mode: String, seconds := SEGMENT_SECONDS, scene := 
 			"guard_final_factor": guard.scale() if guard != null else _render_factor,
 			"guard_factor_matches": guard != null and absf(_render_factor - guard.scale()) < 0.001,
 		}
+	if label == "a7res-final-on16":
+		var path := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-a7final-frames.json" if OS.get_name() == "Android" else "user://vlacky-a7final-frames.json"
+		var out := FileAccess.open(path, FileAccess.WRITE)
+		if out != null:
+			out.store_string(JSON.stringify({"frame_ms": times, "sync_ms": sync_times, "main_update_ms": main_times}))
+			out.close()
 	return _report(label, walk_on, times, sync_times, lod_times, main_times, draws, prims, snap0, elapsed_s, slots_max, rendered_last, rendered_min, animated_last, animated_max, animated_min, i, mode, {
 		"times": times_st, "syncs": syncs_st, "mains": mains_st, "draws": draws_st, "limit_steps": limit_steps, "wish_stats": wish_stats, "guard_stats": guard_stats})
 

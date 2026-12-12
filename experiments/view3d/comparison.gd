@@ -166,6 +166,7 @@ var hitch_no_probes := false
 ## Compatibility viewport, so resolution A/B uses the real viewport size.
 var hitch_shadows := -1
 var hitch_walk_limit := -1
+var hitch_walk_shader := false
 var hitch_traffic_paused := false
 var hitch_viewport_scale := 1.0
 ## A7's P95 is 41-52 ms, so 45 ms marks the slow frames there; a PC dry run uses 25 ms.
@@ -251,6 +252,9 @@ func spawn(snapshot: Dictionary, keep_fixed := false, start_in_2d := false):
 	var opts := RenderOptions.from_profile(profile)
 	opts.grove_chunk_cells = 16  # A case may change it afterwards; every world starts with the usual batches.
 	if hitch_walk_limit >= 0: opts.person_walk_max_animated = hitch_walk_limit
+	if hitch_walk_shader:
+		opts.person_walk_request = "shader"
+		opts.animal_walk_request = "shader"
 	opts.hlod_distance = hlod_distance if hlod_groves else 0.0  # The far-forest cases set their own value after spawning.
 	if landscape_cost_cases or plain_groves: opts.far_thin = 0.0  # Thinning only where a case asks for it.
 	var experiment := Experiment.new()
@@ -1157,6 +1161,17 @@ func _run_inner() -> Dictionary:
 				push_error("Camera diagnostic did not apply its shadows or resolution")
 				await dispose(experiment)
 				return {}
+		var closure_walkers: Array = []
+		if hitch_walk_shader and hitch_gameplay_cases:
+			# Two short rows of walkers exercise both shaders in the regular world.
+			for i in 4:
+				var item := Experiment.Main.Cargo.new()
+				item.character_kind = ["person", "person", "cat", "dog"][i]
+				var start := Vector2(1140 + i * 36, 920)
+				item.place(world._cargo_layer, start, false)
+				world._cargo.append(item)
+				item.walk_to(start + Vector2(260, 20), 45.0)
+				closure_walkers.append([item, start])
 		if hitch_gameplay_cases:
 			# VII-A one-factor switches after set_mode, through the same controller
 			# APIs the camera diagnostics use. The viewport scale goes through the
@@ -1752,6 +1767,15 @@ func _run_inner() -> Dictionary:
 			steady.memory_static_start_bytes = steady_static_start
 			steady.video_memory_end_bytes = video_memory_end
 			steady.memory_static_end_bytes = memory_static_end
+		if hitch_walk_shader and hitch_gameplay_cases:
+			var travelled := {}
+			for walker in closure_walkers:
+				var kind: String = walker[0].character_kind
+				travelled[kind] = float(travelled.get(kind, 0.0)) + walker[0].position.distance_to(walker[1])
+			result.walk_closure = {"person_mode": experiment.view._walk_mode_effective(),
+				"animal_mode": experiment.view._animal_walk_mode_effective(),
+				"cap": experiment.view._walk_animated_limit(), "travel": travelled}
+			print("BENCH_3D_WALK ", JSON.stringify(result.walk_closure))
 		if gameplay_cases:
 			# Whole-window and steady-window memory travel on their own short line,
 			# so the compact BENCH_3D summary stays under the Android log limit.

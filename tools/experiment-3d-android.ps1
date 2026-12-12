@@ -50,6 +50,7 @@ param(
     # VII-A one-factor hitch switches (hitch_gameplay only; defaults are production).
     [ValidateSet('','off','on')][string]$HitchShadows = '',
     [ValidateSet('','0','8','16','32')][string]$HitchWalkLimit = '',
+    [switch]$HitchWalkShader,
     [switch]$HitchTrafficOff,
     # Physical 3D viewport scale via the render factor (1 = production size).
     # -RenderScale only sets scaling_3d_scale, which does not resize the
@@ -83,6 +84,7 @@ if ($HitchMinorThreshold -gt 0 -and -not ($RequestProfiles -contains 'hitch_game
 if ($HitchViews -ne 'both' -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchViews applies only to -Profile hitch_gameplay.' }
 if ($HitchNoProbes -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchNoProbes applies only to -Profile hitch_gameplay.' }
 if ($HitchShadows -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchShadows applies only to -Profile hitch_gameplay.' }
+if ($HitchWalkShader -and ($HitchWalkLimit -ne '16' -or -not ($RequestProfiles -contains 'hitch_gameplay'))) { throw '-HitchWalkShader requires hitch_gameplay and -HitchWalkLimit 16.' }
 if ($HitchWalkLimit -ne '' -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchWalkLimit applies only to -Profile hitch_gameplay.' }
 if ($HitchTrafficOff -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchTrafficOff applies only to -Profile hitch_gameplay.' }
 if ($HitchViewportScale -lt 1.0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchViewportScale applies only to -Profile hitch_gameplay.' }
@@ -234,6 +236,7 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     if ($HitchNoProbes) { $request.hitch_no_probes = $true }
     if ($HitchShadows) { $request.hitch_shadows = if ($HitchShadows -eq 'off') { 0 } else { 1 } }
     if ($HitchWalkLimit -ne '') { $request.hitch_walk_limit = [int]$HitchWalkLimit }
+    if ($HitchWalkShader) { $request.hitch_walk_shader = $true }
     if ($HitchTrafficOff) { $request.hitch_traffic_off = $true }
     if ($HitchViewportScale -lt 1.0) { $request.hitch_viewport_scale = $HitchViewportScale }
     if ($SteadyFromSeconds -gt 0) { $request.steady_from = $SteadyFromSeconds }

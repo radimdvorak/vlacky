@@ -7,7 +7,7 @@ param(
     [switch]$KeepInstalled,
     # Walk variant baked into the probe build: 'shader' (VI-A, never on
     # PowerVR) or 'rigid' (VI-A2 static-vs-rigid A/B, safe there).
-    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr','scale','closeup','a7wish','a7wish_live','a7res','a7res80','a7sync')][string]$WalkMode = 'shader',
+    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr','scale','closeup','a7wish','a7wish_live','a7res','a7res80','a7sync','a7final')][string]$WalkMode = 'shader',
     [ValidateSet('0','8','16','32')][string]$WalkLimit = '32',
     [ValidateRange(60, 1200)][int]$TimeoutSeconds = 600
 )
@@ -161,7 +161,7 @@ try {
     # The variant is baked into the APK at build time: a reused -Apk built
     # for the other variant would silently measure the wrong thing.
     if ($WalkMode -eq 'rigid' -and ($startInfo -eq $null -or $startInfo.walk_mode -ne 'rigid')) { throw "Dodané APK neběží v rigid režimu (walk_mode=$($startInfo.walk_mode)); přebuilděte bez -Apk." }
-    if ($WalkMode -in 'a7res','a7res80','a7sync' -and ($null -eq $startInfo -or $startInfo.walk_mode -ne $WalkMode)) { throw "Dodané APK neběží v režimu $WalkMode (walk_mode=$($startInfo.walk_mode)); přebuilděte bez -Apk." }
+    if ($WalkMode -in 'a7res','a7res80','a7sync','a7final' -and ($null -eq $startInfo -or $startInfo.walk_mode -ne $WalkMode)) { throw "Dodané APK neběží v režimu $WalkMode (walk_mode=$($startInfo.walk_mode)); přebuilděte bez -Apk." }
     $walkFallback = $startInfo -ne $null -and $startInfo.walk_powervr_blocked -eq $true
     if ($walkFallback) { Write-Output "Chůze na tomto zařízení zablokována fallbackem (PowerVR, VLACKY-5): zapnuté segmenty běží staticky." }
     if ($deadSegments.Count -gt 0 -and -not $walkFallback) { throw "Zapnuté segmenty bez jediné animované postavičky: $($deadSegments.label -join ', '). Logy: $directory" }
@@ -281,6 +281,17 @@ try {
     # on-arm pins 16 animated (unless the PowerVR fallback blocks the
     # shader, as in the dead-segment gate above), traffic travelled
     # and wishes ran live in every arm. Results are already saved.
+    if ($WalkMode -eq 'a7final') {
+        $arm = $results | Where-Object { $null -ne $_.PSObject.Properties['label'] -and $_.label -eq 'a7res-final-on16' } | Select-Object -First 1
+        if ($null -eq $arm -or -not $arm.scale_valid -or $arm.guard_auto -or $arm.render_factor -ne 0.8 -or
+            $arm.declared_figures -ne 36 -or $arm.walkers_animated_min -ne 16 -or $arm.animals_animated_now -lt 1 -or $arm.animals_animated_now -ge 16 -or
+            $arm.effective_mode -ne 'shader' -or $arm.vehicles_tracked -ne 13 -or $arm.travelled_vehicles_m -le 0 -or $arm.wish_skip -or $arm.wish_calls -le 0 -or $arm.seconds -lt 24) {
+            throw "Neplatné měření Maintenance VII v hustém davu. Logy: $directory"
+        }
+        $rawFrames = Join-Path $directory 'vlacky-a7final-frames.json'
+        Read-WalkAdb @('pull', '/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-a7final-frames.json', $rawFrames) | Out-Null
+        if (-not (Test-Path -LiteralPath $rawFrames)) { throw "Chybí surové snímky. Logy: $directory" }
+    }
     if ($WalkMode -eq 'a7sync') {
         $arms = @($results | Where-Object { $null -ne $_.PSObject.Properties['label'] -and $_.label -in 'a7res-100','a7res-confirm-on16' })
         $invalid = @($arms | Where-Object {
