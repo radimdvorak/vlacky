@@ -27,6 +27,7 @@ Soubory, které se čtou při práci a udržují se.
 - `maintenance-vii-b.md`: optimalizace obnovy přání, funkční parita, rozpad CPU na PC a srovnání plynulosti na Galaxy Tab A7
 - `maintenance-vii-c.md`: Galaxy Tab A7, srovnání fyzického 3D bufferu, frame guard a snímky z displeje
 - `maintenance-vii-d.md`: rozpad synchronizace 3D, předpočet silniční výšky a potvrzení CPU úspory na Galaxy Tab A7
+- `maintenance-vii-summary.md`: závěrečné společné měření na Galaxy Tab A7 a předání Maintenance VII pro integraci
 - `character-art-vi.md`: Character Art VI — VI-A animace chůze vertex shaderem, VI-A2 pevné části bez vlastního shaderu (dlouhodobý kompatibilní fallback, funkčně ověřeno na Moto G73), VI-A3 gait (profil `cubic` přijat uživatelem jako výchozí při zapnuté animaci; naklánění trupu jen dokumentovaný experiment), A7 společné ověření shaderu a pevných částí na Galaxy Tab A7, limit animovaných a realistické A7 měření (24 chodců, limity 32/16)
 - `character-art-vi-b-plan.md`: původní návrh VI-B (provedeno, skutečný výsledek je v `character-art-vi-b.md`)
 - `character-art-vi-b.md`: VI-B animace všech 18 vzhledů a sezónního oblečení, audit geometrie, PC A/B
