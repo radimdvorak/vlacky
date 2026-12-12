@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
     [switch]$Install, [switch]$Check, [switch]$InstallTemplates,
-    [switch]$Release, [switch]$InitializeSigning, [switch]$PerformanceProbe, [switch]$View3DProbe, [switch]$WalkProbe, [switch]$CrashProbe, [switch]$ShadowProbe, [switch]$UploadProbe,
+    [switch]$Release, [switch]$InitializeSigning, [switch]$PerformanceProbe, [switch]$View3DProbe, [switch]$WalkProbe, [switch]$CrashProbe, [switch]$ShadowProbe, [switch]$UploadProbe, [switch]$GameBenchmark,
     [ValidateSet('arm64','x86_64')][string]$Architecture = 'arm64',
     [ValidateSet('gl_compatibility','mobile','forward_plus')][string]$RenderingMethod = '',
     [ValidateRange(0,4)][double]$PictureFactor = 0,
@@ -160,6 +160,21 @@ if ($UploadProbe) {
 }
 $stageProject = Join-Path $stage 'project.godot'
 $projectText = Get-Content -LiteralPath $stageProject -Raw -Encoding UTF8
+if ($GameBenchmark) {
+    # Real game (main scene unchanged) in the benchmark package/data
+    # directory, for production-default first-run measurements.
+    if ($PerformanceProbe -or $WalkProbe -or $View3DProbe -or $CrashProbe -or $ShadowProbe -or $UploadProbe) { throw 'GameBenchmark nelze kombinovat s jinými sondami.' }
+    $preset = $preset.Replace('package/unique_name="cz.vlacky.hra"', 'package/unique_name="cz.vlacky.hra.benchmark"')
+    $preset = $preset.Replace('package/name="Vláčky"', 'package/name="Vláčky – měření"')
+    # Debuggable (export-debug) so a seeded test world can be copied in
+    # with run-as. The debug export is re-signed with the release key
+    # afterwards (apksigner), so it installs over the release-signed
+    # benchmark package; the shipped game stays non-debuggable and
+    # release-signed.
+    $preset = $preset.Replace('package/unique_name="cz.vlacky.hra.benchmark"', "package/unique_name=`"cz.vlacky.hra.benchmark`"`npackage/debuggable=true")
+    Write-Utf8 $presetPath $preset
+    $projectText = $projectText.Replace('enabled=PackedStringArray("res://addons/android_updates/plugin.cfg")', 'enabled=PackedStringArray()')
+}
 if ($CrashProbe) { $projectText = $projectText.Replace('run/main_scene="res://main.tscn"', 'run/main_scene="res://crash_probe.tscn"') }
 if ($UploadProbe) { $projectText = $projectText.Replace('run/main_scene="res://main.tscn"', 'run/main_scene="res://upload_probe.tscn"') }
 if ($ShadowProbe) { $projectText = $projectText.Replace('run/main_scene="res://main.tscn"', 'run/main_scene="res://shadow_probe.tscn"') }
