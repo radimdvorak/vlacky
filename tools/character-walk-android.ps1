@@ -7,7 +7,7 @@ param(
     [switch]$KeepInstalled,
     # Walk variant baked into the probe build: 'shader' (VI-A, never on
     # PowerVR) or 'rigid' (VI-A2 static-vs-rigid A/B, safe there).
-    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr')][string]$WalkMode = 'shader',
+    [ValidateSet('shader','rigid','a7','a7r','a7s','a7x','a7l','joint','jointr','scale','closeup')][string]$WalkMode = 'shader',
     [ValidateSet('0','8','16','32')][string]$WalkLimit = '32',
     [ValidateRange(60, 1200)][int]$TimeoutSeconds = 600
 )
@@ -116,7 +116,7 @@ try {
     $results | ForEach-Object { $_ | Add-Member -NotePropertyName uniform_alloc_errors -NotePropertyValue $allocErrors -Force }
     $results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
     Write-Output "Výsledky a logy: $directory (segmentů $($results.Count), chyb alokace instance uniformů: $allocErrors)"
-    $results | Format-Table label, mode, walk_on, ms_p50, ms_p95, ms_p99, ms_p95_steady, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, physical_shader_instances, ledger_entries, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, travelled_vehicles_m, walkers_rendered, walkers_rendered_min, walkers_rendered_max, walkers_animated_min, walkers_animated_max -AutoSize | Out-String | Write-Output
+    $results | Format-Table label, mode, walk_on, ms_p50, ms_p95, ms_p99, ms_p95_steady, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, physical_shader_instances, ledger_entries, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, travelled_vehicles_m, walkers_rendered, walkers_rendered_min, walkers_rendered_max, walkers_animated_min, walkers_animated_max, declared_figures, expected_animated, scale_valid -AutoSize | Out-String | Write-Output
     # A run with instance-uniform allocation errors, or with no figure
     # animated in an enabled segment, proves nothing — fail loudly instead
     # of reporting the numbers as a successful measurement.
@@ -142,6 +142,14 @@ try {
         if ($frameBad.Count -gt 0) { throw "Joint segmenty s davem mimo záběr (walkers_rendered_min < 30 z 36): $($frameBad.label -join ', '). Logy: $directory" }
         $limitBad = @($results | Where-Object { $null -ne $_.PSObject.Properties['limit_invariant_ok'] -and $_.limit_invariant_ok -eq $false })
         if ($limitBad.Count -gt 0) { throw "Porušení invariantu physical <= holders <= limit v segmentu limitů: $($limitBad.label -join ', '). Logy: $directory" }
+    }
+    # Scale-mode validity (A7 scaling): every declared figure must be
+    # rendered in frame for the whole segment and the animated count
+    # must be pinned at the expected value; anything else is not a
+    # measurement of the declared crowd. Results are already saved.
+    if ($WalkMode -eq 'scale') {
+        $scaleBad = @($results | Where-Object { $null -ne $_.PSObject.Properties['label'] -and ($_.label -like 'scale-*') -and $null -ne $_.PSObject.Properties['scale_valid'] -and $_.scale_valid -eq $false })
+        if ($scaleBad.Count -gt 0) { throw "Neplatné scaling segmenty (v záběru/animováno neodpovídá deklaraci): $($scaleBad.label -join ', '). Logy: $directory" }
     }
     # Close-up last: the probe saved the verified-stride frame directly
     # into user:// (files/walk-closeup.png); pull it out via run-as. The
@@ -208,6 +216,23 @@ try {
             throw "Zvířecí close-up snímek se nepodařilo stáhnout z Download (výsledky měření jsou uložené v results.json). Logy: $directory"
         }
     }
+    }
+    # Scale-mode proof frames: one per crowd size, saved by the probe
+    # into Download during the run (outside the measured segments).
+    if ($WalkMode -eq 'scale') {
+        foreach ($n in @(8, 16, 24, 36)) {
+            $shotLocal = Join-Path $directory "scale-$n.png"
+            Read-WalkAdb @('pull', "/sdcard/Download/vlacky-scale-$n.png", $shotLocal) -Optional | Out-Null
+            $shotOk = $false
+            if (Test-Path -LiteralPath $shotLocal) {
+                $headShot = [IO.File]::ReadAllBytes($shotLocal)
+                $shotOk = $headShot.Length -gt 4 -and $headShot[0] -eq 0x89 -and $headShot[1] -eq 0x50 -and $headShot[2] -eq 0x4E -and $headShot[3] -eq 0x47
+            }
+            if (-not $shotOk) {
+                throw "Scaling snímek scale-$n.png se nepodařilo stáhnout z Download (výsledky měření jsou uložené v results.json). Logy: $directory"
+            }
+            Write-Output "Scaling snímek: $shotLocal"
+        }
     }
 } finally {
     Invoke-Checked $tools.Adb ($target + @('shell', 'am', 'force-stop', $package)) -ErrorAction SilentlyContinue
