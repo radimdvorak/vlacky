@@ -1,5 +1,7 @@
 extends RefCounted
 const Rig := preload("res://scripts/view3d/person_rig.gd")
+const AnimalRig := preload("res://scripts/view3d/animal_rig.gd")
+const AnimalWalk := preload("res://scripts/view3d/animal_walk.gd")
 ## Character Art VI-A (pilot, default off): view-only walk cycle for person
 ## payloads. The gait phase comes from the pose DTO (`PayloadPose.walk_phase`,
 ## the cargo route phase in steps, itself derived from travelled distance),
@@ -59,6 +61,15 @@ const Rig := preload("res://scripts/view3d/person_rig.gd")
 ## (draw calls now, not uniform slots: +2 per animated figure), and
 ## releasing a rigid figure just removes the pivots and restores the single
 ## template mesh — no instance swap is needed to free a uniform slot.
+##
+## VI-C animals: the same state machine (ramps, slots, cap, LOD gate)
+## also drives the five toy animals when `RenderOptions.animal_walk_request`
+## is on (default off, decided by the same `pick_technique`). Only the
+## application diverges: animals get phase + strength (their four legs
+## run at different offsets, `animal_rig.gd`) and their own shader /
+## rigid drivers (`animal_walk.gd`), jointly capped with the persons at
+## the one shared effective limit — there is no second pool. Person poses never reach
+## the animal drivers and vice versa.
 
 ## Hard ceiling on simultaneously animated figures (16 slots each against
 ## ~1024 slots in a 16 KB mobile UBO leaves half the buffer for the scene
@@ -121,9 +132,12 @@ static func pick_technique(requested: String, powervr_required: bool) -> int:
 				return TECHNIQUE_RIGID
 			return TECHNIQUE_SHADER
 	return TECHNIQUE_NONE
-## Bounded rigid-submesh cache: one entry (body + two legs) per source
-## template mesh, shared by all instances of that variant. FIFO eviction
-## keeps the bound; `clear()` drops the whole cache (world reset, toggle).
+## Bounded rigid-submesh cache: one entry per source template mesh
+## (persons: body + two legs; animals: body + part codes), shared by all
+## instances of that variant and by both families together in the one
+## cache, entries tagged with their family so a one-family reset never
+## drops the other's entries. FIFO eviction of unpinned entries keeps
+## the bound; `clear()` drops the whole cache (world reset).
 const RIGID_CACHE_LIMIT := 64
 
 
@@ -237,6 +251,19 @@ class State extends RefCounted:
 	var rigid_source_mesh: Mesh = null
 	var rigid_parts := {}
 	var rigid_pivots: Array = []
+	## Animal path (VI-C): same state machine and slot bookkeeping, own
+	## application fields. `animal_kind` is restamped from the pose on
+	## every apply (the still-character path carries no kind metadata).
+	var animal_kind := ""
+	var animal_applied := false
+	var animal_source_mesh: Mesh = null
+	var animal_parts := {}
+	var animal_pivots: Array = []
+	var animal_pivot_count := 0
+	var animal_body_base := Transform3D()
+	var animal_body_base_valid := false
+	var animal_sent_phase := INF
+	var animal_sent_strength := -1.0
 	## Body instance local transform captured at attach; the VI-A3
 	## torso sway composes onto this base every apply (never onto the
 	## previous frame's pitched transform, which would accumulate).
@@ -286,6 +313,11 @@ class Technique extends RefCounted:
 	func apply(_st, _model: Node3D, _swing: float) -> void:
 		pass
 
+	## Animal path (VI-C): pose from gait phase + strength instead of a
+	## single swing (the four legs run at different phase offsets).
+	func apply_animal(_st, _model: Node3D, _phase_steps: float, _strength: float) -> void:
+		pass
+
 	func release(_st, _model: Node3D, _plain_material: Material) -> void:
 		pass
 
@@ -321,6 +353,7 @@ class ShaderTechnique extends Technique:
 			return false
 		if not st.has_walk_material:
 			instance.material_override = walk_material
+			helper._register_physical_shader_instance(instance)
 			st.has_walk_material = true
 			st.held_time = 0.0
 			helper.new_holders += 1
@@ -332,6 +365,7 @@ class ShaderTechnique extends Technique:
 			# instance does not currently carry it — on the same instance
 			# (no new slot).
 			instance.material_override = walk_material
+			helper._register_physical_shader_instance(instance)
 			helper.material_restores += 1
 			helper.material_applies += 1
 			st.sent_swing = INF
@@ -582,6 +616,12 @@ var rigid_mesh_builds := 0
 var rigid_applies := 0
 var rigid_releases := 0
 var rigid_writes := 0
+## Animal rigid-path diagnostics (VI-C), counted separately so person
+## benchmark snapshots stay comparable when animals are off.
+var animal_rigid_builds := 0
+var animal_rigid_applies := 0
+var animal_rigid_releases := 0
+var animal_rigid_writes := 0
 ## Whether rigid leg pivots cast shadows. Default true (unchanged
 ## appearance); a measurement-only switch (`false` saves the legs' shadow
 ## draw calls) — the appearance call stays with the user.
@@ -593,14 +633,37 @@ var rigid_leg_shadow := true
 var gait_profile: String = GAIT_CUBIC
 var torso_sway_deg := 0.0
 var _rigid_cache := {}
+## Family tag per cached source ("person" / "animal"): the one shared
+## cache holds both families under the single `RIGID_CACHE_LIMIT`, and
+## a one-family reset (`clear_person_rigid_cache`, the animal template
+## drop) removes only its own family's entries.
+var _rigid_cache_group := {}
 ## Sources whose variant lifetime ended while a live figure still drew
 ## from them (`release_rigid_source` refused): released automatically when
 ## the last holder detaches (release, destroy, forget, or LOD source swap).
 var _rigid_pending_release := {}
+## Physical shader-instance ledger (diagnostic): instance ids of every
+## MeshInstance3D that ever received a walk ShaderMaterial (persons or
+## animals), mapped to a weak reference so `physical_shader_instances()`
+## can count the still-living ones and prune the dead. Registration is
+## O(1) at attach; nothing here runs per frame. The uniform block of a
+## walk instance is freed only when the instance itself is destroyed —
+## swapping its material back to plain does not free it — so this count
+## (not the holder count) is what must stay within the animated limit.
+var _physical_shader_ids := {}
 ## Technique instances: one rigid driver, one shader driver per walk
 ## material (matte/PowerVR variants are distinct materials).
 var _rigid_technique = null
 var _shader_techniques := {}
+## Animal techniques (VI-C): one rigid driver plus one shader driver
+## per species material. Their derived submeshes live in the one shared
+## `_rigid_cache` above (family-tagged "animal", same bound and pinning
+## as the persons); live states hold their parts directly, so a cache
+## drop can never strand a live animal, and a detach only completes a
+## deferred (pending) release — entries otherwise leave at template
+## invalidation, FIFO eviction or reset, never at the last detach.
+var _animal_rigid_technique = null
+var _animal_shader_techniques := {}
 
 
 func state_count() -> int:
@@ -675,6 +738,33 @@ func holder_ids() -> PackedInt64Array:
 	return ids
 
 
+## Register one physical instance that just received a walk
+## ShaderMaterial (either family), O(1) at attach time. Re-registering
+## the same instance (a restore after a LOD template swap) is a no-op.
+func _register_physical_shader_instance(instance: MeshInstance3D) -> void:
+	if instance == null:
+		return
+	var id := instance.get_instance_id()
+	if not _physical_shader_ids.has(id):
+		_physical_shader_ids[id] = weakref(instance)
+
+
+## How many instances that ever carried a walk ShaderMaterial are still
+## alive (their uniform blocks still allocated), pruning the dead from
+## the ledger. Invariant at the end of every sync and LOD pass:
+## physical <= shader holders <= effective animated limit.
+func physical_shader_instances() -> int:
+	var alive := 0
+	for id in _physical_shader_ids.keys():
+		var ref = _physical_shader_ids[id]
+		var obj = ref.get_ref() if ref != null else null
+		if obj != null and is_instance_valid(obj):
+			alive += 1
+		else:
+			_physical_shader_ids.erase(id)
+	return alive
+
+
 ## Destroy the figure's held walk instance right now, freeing its uniform
 ## slot with it. For models about to be freed themselves (removal, style
 ## swap, toggle, rebuild): `forget()` alone would drop the bookkeeping
@@ -702,15 +792,32 @@ func destroy_held_instance(id: int, model: Node3D) -> void:
 func forget(id: int) -> void:
 	var st: State = _states.get(id)
 	_states.erase(id)
+	# Detaching the last holder never drops a derived entry by itself
+	# (that would re-split the same mesh on the next walk): it only
+	# completes a deferred release when the template already ended.
+	# Entries otherwise leave at template invalidation, FIFO eviction
+	# or reset.
 	if st != null and st.rigid_source_mesh != null:
-		# The figure is gone: its derived entry may go with it when no
-		# other live figure uses the same source.
-		release_rigid_source(st.rigid_source_mesh)
+		_rigid_maybe_release_pending(st.rigid_source_mesh)
+	if st != null and st.animal_source_mesh != null:
+		_rigid_maybe_release_pending(st.animal_source_mesh)
+
+
+## Keep the original rigid cache reset when the person request
+## changes, independently of any active animal models or templates:
+## only the person-tagged entries of the shared cache go.
+func clear_person_rigid_cache() -> void:
+	for source in _rigid_cache.keys():
+		if _rigid_cache_group.get(source, "person") == "person":
+			_rigid_cache.erase(source)
+			_rigid_cache_group.erase(source)
+			_rigid_pending_release.erase(source)
 
 
 func clear() -> void:
 	_states.clear()
 	_rigid_cache.clear()
+	_rigid_cache_group.clear()
 	_rigid_pending_release.clear()
 
 
@@ -736,7 +843,11 @@ func clear() -> void:
 ## `walk_material` may be null for rigid parts (no shader is created for
 ## it, e.g. on PowerVR).
 func update(pose, model: Node3D, dt: float, animate_ok: bool, walk_material: Material, plain_material: Material, immediate := false, technique := TECHNIQUE_SHADER) -> void:
-	if model == null or not is_instance_valid(model) or pose.kind != "person":
+	# Persons keep the exact path below; animals (VI-C) share the same
+	# strength/slot/LOD state machine and only diverge in `_apply_holder`
+	# (phase + strength to the animal techniques instead of one swing).
+	if model == null or not is_instance_valid(model) \
+			or not (pose.kind == "person" or AnimalRig.is_animal_kind(pose.kind)):
 		return
 	var walking: bool = pose.walking
 	var st: State = _states.get(pose.id)
@@ -791,7 +902,19 @@ func update(pose, model: Node3D, dt: float, animate_ok: bool, walk_material: Mat
 
 ## The technique instance for one technique id (shader drivers are cached
 ## per walk material, so the matte/PowerVR variants stay distinct).
-func _technique_for(technique: int, walk_material: Material):
+## Animals (VI-C) get their own drivers from `animal_walk.gd`: one
+## rigid driver plus one shader driver per species material.
+func _technique_for(technique: int, walk_material: Material, is_animal := false):
+	if is_animal:
+		if technique == TECHNIQUE_RIGID:
+			if _animal_rigid_technique == null:
+				_animal_rigid_technique = AnimalWalk.AnimalRigidTechnique.new(self)
+			return _animal_rigid_technique
+		if walk_material == null:
+			return null
+		if not _animal_shader_techniques.has(walk_material):
+			_animal_shader_techniques[walk_material] = AnimalWalk.AnimalShaderTechnique.new(self, walk_material)
+		return _animal_shader_techniques[walk_material]
 	if technique == TECHNIQUE_RIGID:
 		if _rigid_technique == null:
 			_rigid_technique = RigidTechnique.new(self)
@@ -809,16 +932,22 @@ func _technique_for(technique: int, walk_material: Material):
 ## then hand over only the swing. Hold time accumulates here, shared by
 ## both techniques.
 func _apply_holder(st: State, pose, model: Node3D, walk_material: Material, plain_material: Material, step: float, technique: int) -> void:
-	var tech = _technique_for(technique, walk_material)
+	var is_animal := AnimalRig.is_animal_kind(pose.kind)
+	var tech = _technique_for(technique, walk_material, is_animal)
 	if tech == null:
 		return
 	if st.technique != null and st.technique.kind != tech.kind:
 		st.technique.release(st, model, plain_material)
+	if is_animal:
+		st.animal_kind = pose.kind
 	if not tech.attach(st, model, plain_material):
 		return
 	st.technique = tech
 	st.applied_mode = tech.kind
-	tech.apply(st, model, swing_for_distance(pose.walk_distance, st.strength, gait_profile))
+	if is_animal:
+		tech.apply_animal(st, model, AnimalRig.phase_steps_for(pose.kind, pose.walk_distance), st.strength)
+	else:
+		tech.apply(st, model, swing_for_distance(pose.walk_distance, st.strength, gait_profile))
 	st.held_time += step
 
 
@@ -850,11 +979,20 @@ func rigid_parts_for(source: Mesh) -> Dictionary:
 	var parts := split_rigid_mesh(source)
 	if parts.is_empty():
 		return {}
+	_cache_insert(source, parts, "person")
+	rigid_mesh_builds += 1
+	return parts
+
+
+## Insert one derived entry into the one shared cache (either family,
+## tagged in `_rigid_cache_group`), evicting oldest unpinned entries
+## FIFO until the shared bound has room. Never evicts a source a live
+## figure of either family is drawn from: its state holds the parts
+## directly, but the shared entry stays for the next instance of the
+## variant (and the bound is only exceeded transiently if literally
+## every entry is pinned).
+func _cache_insert(source: Mesh, parts: Dictionary, group: String) -> void:
 	while _rigid_cache.size() >= RIGID_CACHE_LIMIT:
-		# Never evict a source a live figure is drawn from: its state
-		# holds the parts directly, but the shared entry stays for the
-		# next instance of the variant (and the bound is only exceeded
-		# transiently if literally every entry is pinned).
 		var victim = null
 		for key in _rigid_cache:
 			if not _rigid_source_in_use(key):
@@ -862,17 +1000,26 @@ func rigid_parts_for(source: Mesh) -> Dictionary:
 				break
 		if victim == null:
 			break
-		_rigid_cache.erase(victim)
+		_drop_cache_entry(victim)
 	_rigid_cache[source] = parts
-	rigid_mesh_builds += 1
-	return parts
+	_rigid_cache_group[source] = group
 
 
-## Whether any live state currently draws from this source mesh.
+## Drop one cache entry (and its family tag and any pending release).
+func _drop_cache_entry(source: Mesh) -> void:
+	_rigid_cache.erase(source)
+	_rigid_cache_group.erase(source)
+	_rigid_pending_release.erase(source)
+
+
+## Whether any live state of either family currently draws rigid parts
+## from this source mesh.
 func _rigid_source_in_use(source: Mesh) -> bool:
 	for id in _states:
 		var st: State = _states[id]
 		if st.rigid_applied and st.rigid_source_mesh == source:
+			return true
+		if st.animal_applied and st.animal_source_mesh == source:
 			return true
 	return false
 
@@ -891,8 +1038,7 @@ func release_rigid_source(source: Mesh) -> bool:
 	if _rigid_source_in_use(source):
 		_rigid_pending_release[source] = true
 		return false
-	_rigid_pending_release.erase(source)
-	_rigid_cache.erase(source)
+	_drop_cache_entry(source)
 	return true
 
 
@@ -905,8 +1051,7 @@ func _rigid_maybe_release_pending(source: Mesh) -> void:
 		return
 	if _rigid_source_in_use(source):
 		return
-	_rigid_pending_release.erase(source)
-	_rigid_cache.erase(source)
+	_drop_cache_entry(source)
 
 
 ## Source meshes the derived cache currently retains (diagnostics: the
@@ -922,14 +1067,46 @@ func rigid_cache_count() -> int:
 	return _rigid_cache.size()
 
 
-## Bytes of the cached rigid submeshes (body + legs, no UV2).
+## The split submeshes for one animal template mesh (body + one entry
+## per rigid part code), from the one shared bounded cache (tagged
+## "animal"). Built once per source mesh and shared by every instance
+## of that template; returns {} when the mesh cannot be split (no
+## UV2) — the animal then stays on its single static mesh.
+func animal_parts_for(source: Mesh, kind: String) -> Dictionary:
+	if source == null or not AnimalRig.is_animal_kind(kind):
+		return {}
+	if _rigid_cache.has(source):
+		return _rigid_cache[source]
+	var parts := AnimalWalk.split_animal_mesh(source, AnimalRig.rigid_codes(kind))
+	if parts.is_empty():
+		return {}
+	_cache_insert(source, parts, "animal")
+	animal_rigid_builds += 1
+	return parts
+
+
+## Entries of the shared cache belonging to the animal family.
+func animal_cache_count() -> int:
+	var count := 0
+	for source in _rigid_cache:
+		if _rigid_cache_group.get(source) == "animal":
+			count += 1
+	return count
+
+
+## Bytes of the cached rigid submeshes (no UV2), counting both entry
+## shapes once: person entries (body + leg_pos + leg_neg) and animal
+## entries (body + one mesh per part code) are both just their mesh
+## values, and each distinct submesh is counted a single time.
 func rigid_cache_bytes() -> int:
 	var total := 0
+	var counted := {}
 	for parts in _rigid_cache.values():
-		for key in ["body", "leg_pos", "leg_neg"]:
-			var mesh: Mesh = parts.get(key)
-			if mesh == null:
+		for key in parts:
+			var mesh: Mesh = parts[key]
+			if mesh == null or counted.has(mesh):
 				continue
+			counted[mesh] = true
 			for surface in mesh.get_surface_count():
 				var arrays: Array = mesh.surface_get_arrays(surface)
 				total += arrays[Mesh.ARRAY_VERTEX].size() * 12

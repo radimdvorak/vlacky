@@ -73,6 +73,10 @@ var _built_variant_serial := 0
 ## is baked into a shape only while the switch is on, so toggling it drops
 ## the shapes (rebuilt lazily) together with the colour variants.
 var _built_walk := false
+## The VI-C animal walk switch the cached animal templates were built
+## for (UV2 part attribute on LOD 0/1 while on); a toggle drops the
+## animal templates like the person walk toggle drops person shapes.
+var _built_animal_walk := false
 var variants_built := 0
 var shape_ms := 0.0
 var variant_ms := 0.0
@@ -215,12 +219,25 @@ func mesh(kind: String, color: Color, lod: int, look := 0, dress := -1) -> Dicti
 
 
 func _animal_mesh(kind: String, lod: int) -> Dictionary:
+	_sync_animal_walk()
 	var key := [kind, lod]
 	if not animal_templates.has(key):
-		var part := AnimalModel.new().build(view, kind, lod)
+		var part := AnimalModel.new().build(view, kind, lod, _built_animal_walk)
 		animal_templates[key] = {"mesh": part.mesh, "material": part.material_override}
 		part.free()
 	return animal_templates[key]
+
+
+## Drops the animal templates (and their rigid derived entries) when
+## the animal walk switch changed since they were built, so the next
+## build matches the switch exactly like the person walk toggle.
+func _sync_animal_walk() -> void:
+	var walk_now := _animal_walk_on()
+	if walk_now != _built_animal_walk:
+		_built_animal_walk = walk_now
+		for key in animal_templates.keys():
+			_release_rigid_for_mesh(animal_templates[key].mesh)
+		animal_templates.clear()
 
 
 ## The view's season for the dress derivation; views without the new field (older
@@ -324,15 +341,29 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 	return templates[key]
 
 func _walk_on() -> bool:
-	# UV2 is baked while any walk technique will run (shader deform and
-	# the rigid split both read the part codes from it). The decision is
-	# the same single `pick_technique` the view uses: a rigid request (or
-	# the rigid fallback on a PowerVR device) bakes UV2 with no shader
-	# involved; only a pure off request skips it.
+	return _walk_request_on("person_walk_request")
+
+
+## The animal twin of `_walk_on`: UV2 is baked into animal templates
+## (LOD 0/1) while any animal walk technique will run, decided by the
+## same single `pick_technique` on the animal request.
+func _animal_walk_on() -> bool:
+	return _walk_request_on("animal_walk_request")
+
+
+## The one normalization shared by both families: UV2 is baked into
+## templates while any walk technique will run for the given request
+## field (shader deform and the rigid split both read the part codes
+## from it). The decision is the same single `pick_technique` the view
+## uses: a rigid request (or the rigid fallback on a PowerVR device)
+## bakes UV2 with no shader involved; only a pure off request skips
+## it, and the one shared animated limit applies to both families —
+## at a normalized 0 neither family bakes UV2 (same as pure off).
+func _walk_request_on(request_field: String) -> bool:
 	var opts = _options()
 	if opts == null:
 		return false
-	var raw = opts.get("person_walk_request")
+	var raw = opts.get(request_field)
 	var requested := String(raw) if raw != null else ""
 	if requested == "off" or requested.is_empty():
 		return false
@@ -363,8 +394,9 @@ static func _person_key_colour(color: Color) -> Color:
 
 
 ## Releases the rigid derived entry split from one template mesh when the
-## variant goes away (LRU eviction, template drop, seasonal prune). The
-## helper keeps it pinned while a live figure still draws from it.
+## variant goes away (LRU eviction, template drop, seasonal prune, animal
+## template drop). The one shared helper keeps it pinned while a live
+## figure of either family still draws from it.
 func _release_rigid_for_mesh(mesh: Mesh) -> void:
 	if mesh == null or view == null:
 		return
@@ -416,6 +448,8 @@ func release_world_cache() -> void:
 	shape_ms = 0.0
 	variant_ms = 0.0
 	_drop_person_templates()
+	for key in animal_templates.keys():
+		_release_rigid_for_mesh(animal_templates[key].mesh)
 	animal_templates.clear()
 
 
@@ -642,6 +676,11 @@ func set_character_lod(model: Node3D, lod: int) -> void:
 		var template: Dictionary = model.animal_levels[level]
 		part.mesh = template.mesh
 		part.material_override = template.material
+		# Same assignment-time hook as persons: a walk material must
+		# follow the level switch at once (re-applied below LOD 2,
+		# dropped at LOD 2), batched by the view.
+		if view != null and view.has_method("on_character_lod_switched"):
+			view.on_character_lod_switched(model)
 		return
 	_set_mesh(part, model.get_meta("character_kind"), model.get_meta("character_color"), level,
 		model.get_meta("character_look"), int(model.get_meta("character_dress", 1 if model.get_meta("character_christmas", false) else 0)))

@@ -37,6 +37,10 @@ Chůze postaviček ve 3D pohledu má jeden společný animační stav a tři př
 
 Vstupní body: stav a techniky `scripts/view3d/person_walk.gd`, rig `scripts/view3d/person_rig.gd`, pečení UV2 `scripts/view3d/person_model.gd` + `scripts/view3d/model_lod.gd`, požadavek `scripts/view3d/render_options.gd`, výběr slotů a materiál `scripts/view3d/world_view.gd`. Kontroly: `tests/character_lod_checks.gd` (sada `view`).
 
+**Zvířata (VI-C)** využívají stávající `PersonWalk` v LOD 0/1 a sdílejí s človíčky jeden strop 32 instancí. `RenderOptions.animal_walk_request` má výchozí hodnotu `off` a pro volbu techniky používá `PersonWalk.pick_technique`. Změna režimu obnoví pouze modely dotčené skupiny. Při změně režimu zvířátek se zachová jejich úroveň LOD.
+
+`animal_model.gd` zapisuje do UV2 značky dílků. `animal_rig.gd` určuje pivoty a pohyb a `animal_walk.gd` jej kreslí vertex shaderem nebo pevnými částmi z cache. Fáze vychází z `PayloadPose.walk_distance`. Čtyři druhy při animované chůzi na volném terénu kompenzují původní pohup podle vykreslené síly. Králíček si zachovává odskok. Cestující a zvířátka na podložkách uvolňují slot ihned. Podrobnosti jsou v [Character Art VI-C](work/character-art-vi-c.md).
+
 ## Mapa `scripts/main.gd` (6 506 řádků)
 
 | Řádky | Odpovědnost |

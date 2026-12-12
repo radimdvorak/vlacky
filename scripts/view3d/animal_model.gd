@@ -10,6 +10,12 @@ extends RefCounted
 ## budget LOD 0 <= 2500, LOD 1 <= 500, LOD 2 <= 100. LOD 0 uses enough segments and smooth
 ## normals to stay round in a close-up; LOD 1 keeps the rounded silhouette; LOD 2 keeps the
 ## species marks (long or pointed or floppy ears, the tail) at a low segment count.
+##
+## VI-C: `build(..., with_walk)` additionally bakes one UV2 per vertex
+## (part code in UV2.x, weight 1 on moving parts / 0 on the body, see
+## `animal_rig.gd`), tagged at construction time by the part builders
+## below. Only LOD 0/1 carry it and only while the animal walk request
+## is on; the default build is exactly the legacy mesh (no UV2).
 
 const PALETTES := {
 	"rabbit": {"coat": "eee0c5", "paw": "faf1df", "muzzle": "faf1df", "inner": "e6b6ae",
@@ -50,6 +56,12 @@ var _vertices := PackedVector3Array()
 var _normals := PackedVector3Array()
 var _colours := PackedColorArray()
 var _indices := PackedInt32Array()
+## VI-C walk tagging (see the header): while `_walk_uv2` is on, every
+## committed vertex also appends `Vector2(_tag_code, weight)`; builders
+## set `_tag_code` for the geometry they emit and reset it to 0 (body).
+var _walk_uv2 := false
+var _uv2 := PackedVector2Array()
+var _tag_code := 0
 
 ## Shared layout (metres) filled by `_layout` for the requested species.
 var _body_center := Vector3.ZERO
@@ -75,15 +87,19 @@ var _paw_size := Vector3.ONE
 
 
 ## Builds the animal at `lod` 0..2 and returns its single MeshInstance.
-func build(renderer, kind: String, lod: int) -> MeshInstance3D:
+## `with_walk` bakes the VI-C UV2 part attribute (LOD 0/1 only).
+func build(renderer, kind: String, lod: int, with_walk := false) -> MeshInstance3D:
 	view = renderer
 	_kind = kind if kind in PALETTES else "rabbit"
 	_lod = clampi(lod, 0, 2)
+	_walk_uv2 = with_walk and _lod < 2
+	_tag_code = 0
 	_load_palette()
 	_layout()
 	_vertices = PackedVector3Array()
 	_normals = PackedVector3Array()
 	_colours = PackedColorArray()
+	_uv2 = PackedVector2Array()
 	_indices = PackedInt32Array()
 	_body()
 	_legs()
@@ -244,7 +260,9 @@ func _turtle_legs() -> void:
 	var rings: int = [4, 3, 2][_lod]
 	for x in [-_leg_front, _leg_front]:
 		for z in [-_leg_z, _leg_z]:
+			_tag_code = _leg_tag(x, z)
 			_ball(Vector3(x, 0.0325, z), Vector3(0.13, 0.065, 0.08), _coat, segments, rings)
+			_tag_code = 0
 
 
 func _turtle_head() -> void:
@@ -288,7 +306,9 @@ func _deer_legs() -> void:
 			[0.11, 0.017, 0.017, _coat], [0.235, 0.034, 0.034, _coat]]
 	for x in [-_leg_front, _leg_front]:
 		for z in [-_leg_z, _leg_z]:
+			_tag_code = _leg_tag(x, z)
 			_lathe(profile, segments, _at(Vector3(x, 0.0, z)), _coat_paint())
+			_tag_code = 0
 
 
 ## Cream fawn spots painted flush on the curved back; the flat discs take their
@@ -329,7 +349,9 @@ func _deer_ears() -> void:
 	for side in [-1.0, 1.0]:
 		var mirrored: Array = []
 		for point in points: mirrored.append(Vector3(point.x, point.y, side * point.z))
+		_tag_code = 6 if side > 0.0 else 7
 		_ear_sweep(mirrored, widths, depths, sides, inner)
+		_tag_code = 0
 
 
 ## A sitting rabbit: a pear-shaped rump/chest, two large rounded haunches, hind feet and
@@ -364,10 +386,12 @@ func _rabbit_body() -> void:
 	var paw_profile := [[0.0, 0.0, 0.0, _coat], [0.008, 0.02, 0.02, _paw],
 		[_paw_size.y * 0.45, 0.026, 0.026, _coat], [_paw_size.y, 0.023, 0.023, _coat]]
 	for z in [-1.0, 1.0]:
+		_tag_code = 1 if z > 0.0 else 2
 		_lathe(paw_profile, paw_segments, _at(Vector3(_paw_center.x, 0.0, z * _paw_center.z)),
 			_coat_paint())
 		if _lod == 0:
 			_paw_pad(Vector3(_paw_center.x + 0.018, 0.015, z * _paw_center.z), 1.0)
+		_tag_code = 0
 
 
 ## A standing cat or dog: one smooth body ellipsoid; the cat carries flush tabby bands on
@@ -392,6 +416,14 @@ func _cat_back_stripes() -> void:
 		var rz: float = _body_size.z * 0.5 * spread + 0.0004
 		_lathe(_plain([[offset - 0.0016, rx, rz], [offset + 0.0016, rx, rz]], _stripe), 12,
 			_at(_body_center), Callable(), PI * 0.55, PI * 0.9)
+
+
+## VI-C walk part code of the leg at model (x, z): 1/2 front z+/z-,
+## 3/4 back z+/z- (see `animal_rig.gd`).
+func _leg_tag(x: float, z: float) -> int:
+	if x > 0.0:
+		return 1 if z > 0.0 else 2
+	return 3 if z > 0.0 else 4
 
 
 func _legs() -> void:
@@ -423,9 +455,11 @@ func _legs() -> void:
 			[_leg_height, _leg_radius, _leg_radius, _coat]]
 	for x in [_leg_front, _leg_back]:
 		for z in [-_leg_z, _leg_z]:
+			_tag_code = _leg_tag(x, z)
 			_lathe(profile, segments, _at(Vector3(x, 0.0, z)), _coat_paint())
 			if _lod == 0:
 				_paw_pad(Vector3(x + _leg_radius * 0.72, 0.014, z), 1.0)
+			_tag_code = 0
 
 
 func _paw_pad(at: Vector3, scale: float) -> void:
@@ -434,10 +468,14 @@ func _paw_pad(at: Vector3, scale: float) -> void:
 
 func _head() -> void:
 	if _kind == "turtle":
+		_tag_code = 5
 		_turtle_head()
+		_tag_code = 0
 		return
 	if _kind == "deer":
+		_tag_code = 5
 		_deer_head()
+		_tag_code = 0
 		return
 	var segments: int = [36, 12, 4][_lod]
 	var divisions: int = [11, 4, 4][_lod]
@@ -472,7 +510,9 @@ func _rabbit_ears() -> void:
 	for side in [-1.0, 1.0]:
 		var mirrored: Array = []
 		for point in points: mirrored.append(Vector3(point.x, point.y, side * point.z))
+		_tag_code = 6 if side > 0.0 else 7
 		_ear_sweep(mirrored, widths, depths, 10 if _lod == 0 else 4)
+		_tag_code = 0
 
 
 func _cat_ears() -> void:
@@ -511,6 +551,10 @@ func _dog_ears() -> void:
 
 
 func _face() -> void:
+	# The turtle and deer heads move with the walk (VI-C): every face
+	# mark sits on the head, so it carries the head part code.
+	if _kind in ["turtle", "deer"]:
+		_tag_code = 5
 	# Painted eyes with a highlight.
 	for side in [-1.0, 1.0]:
 		var normal := _surface_normal(_head_center, _head_radius, _eye_at_local.y, side * _eye_z)
@@ -536,6 +580,7 @@ func _face() -> void:
 	if _kind == "cat": _whiskers()
 	if _kind == "cat" and _lod == 0: _forehead_m()
 	if _kind == "dog" and _lod == 0: _brows()
+	_tag_code = 0
 
 
 func _smile() -> void:
@@ -594,8 +639,10 @@ func _tail() -> void:
 				radii = [radii[0], radii[2], radii[4], 0.008]
 			var colours := [_coat, _stripe, _coat, _stripe, _coat, _coat]
 			if _lod == 2: colours = [_coat, _coat, _coat, _coat]
+			_tag_code = 8
 			_sweep(points, radii, [12, 6, 2][_lod], colours)
 			if _lod < 2: _ball(points[points.size() - 1], Vector3.ONE * (0.022 if _lod == 0 else 0.016), _stripe, 6 if _lod == 0 else 4, 2)
+			_tag_code = 0
 		_:
 			var points := [Vector3(-0.13, 0.19, 0.0), Vector3(-0.16, 0.22, 0.0), Vector3(-0.18, 0.25, 0.0),
 				Vector3(-0.18, 0.29, 0.0), Vector3(-0.16, 0.32, 0.0), Vector3(-0.14, 0.33, 0.0)]
@@ -603,8 +650,10 @@ func _tail() -> void:
 			if _lod == 2:
 				points = [points[0], points[2], points[5]]
 				radii = [radii[0], radii[2], 0.008]
+			_tag_code = 8
 			_sweep(points, radii, [10, 6, 2][_lod], [_coat])
 			if _lod < 2: _ball(points[points.size() - 1], Vector3.ONE * (0.028 if _lod == 0 else 0.02), _coat, 6 if _lod == 0 else 4, 2)
+			_tag_code = 0
 
 
 # --- Painting ---------------------------------------------------------------------------
@@ -883,6 +932,10 @@ func _mesh() -> ArrayMesh:
 	arrays[Mesh.ARRAY_VERTEX] = _vertices
 	arrays[Mesh.ARRAY_NORMAL] = _normals
 	arrays[Mesh.ARRAY_COLOR] = _colours
+	# The walk attribute ships only when it is complete; any mismatch
+	# falls back to the exact legacy mesh (static safe fallback).
+	if _walk_uv2 and _uv2.size() == _vertices.size():
+		arrays[Mesh.ARRAY_TEX_UV2] = _uv2
 	arrays[Mesh.ARRAY_INDEX] = _indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -896,6 +949,9 @@ func _commit(vertices: PackedVector3Array, normals: PackedVector3Array, colours:
 	for point in vertices: _vertices.append(xform * point)
 	for normal in normals: _normals.append((normal_basis * normal).normalized())
 	for colour in colours: _colours.append(colour)
+	if _walk_uv2:
+		var tag := Vector2(float(_tag_code), 1.0 if _tag_code > 0 else 0.0)
+		for point in vertices: _uv2.append(tag)
 	for index in indices: _indices.append(base + index)
 
 

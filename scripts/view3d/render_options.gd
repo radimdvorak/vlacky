@@ -54,6 +54,13 @@ var model_lod_enabled: bool = true
 ## "rigid" (rigid body/leg parts by node transforms, no shader at all).
 ## The option holds only the request; simulation and DTOs never see it.
 var person_walk_request: String = "off"
+## VI-C animal walk request, same shape as `person_walk_request` but
+## for the five toy animals: "off" (default, legacy static animals),
+## "auto" / "shader" / "rigid" mapped by the same
+## `PersonWalk.pick_technique`. Animal templates gain the UV2 part
+## attribute only while a request is on; persons and animals share the
+## one animated cap of 32 in the view.
+var animal_walk_request: String = "off"
 ## VI-A3 gait switches: swing-shape profile fed through
 ## `PersonWalk.swing_for` (shared by shader and rigid parts; default
 ## "cubic", user-approved, applies only while the walk request is on)
@@ -64,7 +71,10 @@ var person_torso_sway_deg: float = 0.0
 ## Configurable cap on simultaneously animated figures (supported
 ## 0/8/16/32, normalized by `PersonWalk.normalize_animated_limit`;
 ## default 32 = the previous fixed behaviour, 0 = walk disabled).
-## Applies only while the walk request is on.
+## Despite the historical name this one limit is shared by persons and
+## animals alike (single joint nearest-walker selection in the view);
+## at 0 neither family bakes UV2 or animates. Applies only while a
+## walk request is on.
 var person_walk_max_animated: int = 32
 var painted_ground_auto: bool = true
 var compact_shadows_on_android: bool = true
@@ -161,6 +171,7 @@ func copy() -> RefCounted:
 	cloned.profile = profile
 	cloned.model_lod_enabled = model_lod_enabled
 	cloned.person_walk_request = person_walk_request
+	cloned.animal_walk_request = animal_walk_request
 	cloned.person_gait_profile = person_gait_profile
 	cloned.person_torso_sway_deg = person_torso_sway_deg
 	cloned.person_walk_max_animated = person_walk_max_animated
