@@ -41,6 +41,7 @@ Klidná dětská hra inspirovaná Pok Pok: volné stavění a objevování. Žá
 
 ## Ověřování
 
+- GitHub CI automaticky vynechává vybrané čistě dokumentační změny při pushi do `main` (`paths-ignore` ve `tests.yml`). Agenti standardně nepoužívají `[skip ci]` ani jiné značky potlačující CI. Produkční změny, testy, nástroje a konfigurace musí projít odpovídajícím ověřením. Ruční, vydávací a noční testování zůstává zachováno. Při čistě dokumentačních změnách bez funkčního dopadu není nutné spouštět lokální herní testy.
 - Po malé změně spusť jen profil dotčené oblasti přes `tests/run.ps1` (`UI`, `Navigation`, `Railway`, `Cargo`, `Saving`, `Play`, nebo `-Suite`). `Full` před předáním větší změny herního stavu, po úpravě společných pomocníků nebo tam, kde cílená sada nepokrývá dopad. Nepouštěj `Quick` před `Full`, je-li `Full` potřeba.
 - Úspěšný běh neopakuj bez nové změny, selhání nebo pochybnosti. Drobný vizuální detail ověř jedním renderem bez nové sady. Nové kontroly přidávej do existující tematické sady a jen pro nové chování nebo opravenou regresi; pokrytí nekopíruj mezi sadami.
 - Testy nikdy nenačítají ani nepřepisují `user://world.json`. Běžné sady mají `persistence_enabled = false`; test ukládání používá vlastní dočasný adresář.

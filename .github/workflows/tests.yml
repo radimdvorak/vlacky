@@ -3,6 +3,20 @@ name: Testy
 on:
   push:
     branches: [main]
+    # Documentation-only pushes skip this workflow. Any other file in the push
+    # (code, assets, tests, tools, workflows) still runs it. Pull requests,
+    # manual runs and release calls (workflow_call) are unaffected.
+    paths-ignore:
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - 'PLAN.md'
+      - 'AGENTS.md'
+      - 'ARCHITECTURE.md'
+      - 'PRIVACY.md'
+      - 'CLAUDE.md'
+      - 'CONTRIBUTING.md'
+      - 'docs/**/*.md'
+      - 'work/**/*.md'
   pull_request:
   workflow_dispatch:
   # release.yml runs the same tests before it builds anything.
