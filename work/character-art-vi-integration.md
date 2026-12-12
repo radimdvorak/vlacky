@@ -2,8 +2,9 @@
 
 Stav k 2026-12-12: větev `experiment/character-art-vi-integration`, změřená na PC, Galaxy Tab A7
 a Moto G73. G73 limit splnil, A7 ne (nesplní ho ani se statickými postavami).
-Animace človíčků i zvířátek zůstávají **výchozí vypnuté**. Do `main` se nic neslučovalo,
-verze, tagy, CI ani `CHANGELOG.md` se neměnily. Hráč při výchozím nastavení změnu nepozná.
+Závěrečná integrace před 0.36.0 (části A–D níže): animace jsou ve hře výchozí zapnuté
+(`auto`, limit A7 16 / ostatní 32, commit `989c98f`) a `CHANGELOG.md` má položku v `[Nevydáno]`.
+Do `main` se nic neslučovalo, verze, tagy ani CI se neměnily.
 
 ## Revize a vstupy
 
@@ -145,7 +146,8 @@ Spuštění (benchmark zůstává nainstalovaný, jen SDK `adb`):
 .\tools\character-walk-android.ps1 -Device ZY22HCGNVX -KeepInstalled -WalkMode joint -WalkLimit 32 -TimeoutSeconds 900
 ```
 
-Výchozí zapnutí animace a limit podle zařízení zůstávají k rozhodnutí.
+Výchozí zapnutí animace a limit podle zařízení tehdy zůstávaly k rozhodnutí; zavádí je
+část A závěrečné integrace níže (`989c98f`).
 
 ## Škálování a limity na A7 (2026-12-12, na displeji)
 
@@ -179,7 +181,8 @@ Data: [benchmarks/character-art-vi-integration-scaling-2026-12-12.json](benchmar
 - **První zapnutí:** příprava režimu 0 ms, první `view.sync` ~0,69 s se studenou i zahřátou cache.
   Jeden snímek po přepnutí trval po `pm clear` 8 465 ms, se zahřátou cache 188 ms. Jde tedy
   o práci při prvním kreslení s prázdnou cache, prakticky jistě překlad shaderů. Neoptimalizováno.
-- **G73:** výkon se neopakoval. Vzhled zvířátek v pevných částech ověřit nešel.
+- **G73:** výkon se neopakoval. Vzhled zvířátek v pevných částech tehdy ověřit nešel;
+  doplňuje ho část D níže.
 
 ### Doporučený výchozí limit
 
@@ -188,4 +191,125 @@ Data: [benchmarks/character-art-vi-integration-scaling-2026-12-12.json](benchmar
   a je obhajitelný také.
 - **Moto G73: 32** (změřeno dříve, P95 21–22 ms).
 - Hra má jeden společný limit (`person_walk_max_animated = 32`); rozdílná hodnota podle
-  zařízení by vyžadovala malou změnu produkčního kódu. Animace zůstávají výchozí vypnuté.
+  zařízení by vyžadovala malou změnu produkčního kódu. Animace tehdy zůstávaly výchozí
+  vypnuté; výchozí zapnutí zavádí část A níže.
+
+## Závěrečná integrace před 0.36.0 (A–D, 2026-12-12)
+
+### A Produkční konfigurace (`989c98f`)
+
+- `RenderOptions.gameplay()` (výchozí herní profil) zapíná obě skupiny s technikou `auto`;
+  holé `new()` a `diagnostic()` zůstávají vypnuté. Explicitní nastavení má přednost.
+- Výchozí limit podle zařízení přes `DeviceProfile.default_walk_limit()`: Android +
+  přesné `ADRENO610` → 16, jinak 32 (G73, PC, neznámá zařízení).
+- Testy v `character_lod_checks`/`painted_view_checks`; sada `view` PASS, 5735 kontrol
+  (`%TEMP%\vlacky-tests-4d5af38e0daf49d28536aa957a2fa9ea\results.json`). Full neběžel.
+
+### B První spuštění shaderů na A7 ve skutečné hře
+
+Skutečná hra v benchmarkovém balíčku `cz.vlacky.hra.benchmark` (debuggable export
+release klíčem podepsaný přes apksigner; nástroj: `tools/android.ps1 -GameBenchmark`),
+seed svět přes `run-as` do `files/world.json`: minimální svět se dvěma domy a klikatou
+pěšinou 7221 jednotek (~103 s chůze), 2 lidé + pes + králík s obnovenou chůzí po načtení.
+Dočasná instrumentace `WALKLOAD_*` v `scripts/main.gd` (po měření revertována; strom
+produkčního kódu je od `989c98f` beze změny). Vstup do 3D a chase kamera na psovi přes
+picker. Surové logy: `%TEMP%\vlacky-character-art-vi-integration\first-enable\cold-godot.log`
+a `warm-godot.log`, semínko `seed-world.json`, snímky `cold-picker.png` a `cold-chase-dog.png`.
+
+| Fáze | Cold (`pm clear`) | Warm (cache zůstává) |
+|---|---|---|
+| spuštění procesu → `WALKLOAD_READY` (host, vč. detekce v logu) | 9,2 s | 7,8 s |
+| načtení v aplikaci (`load_ms`) | 226 ms | 222 ms |
+| vstup do 3D (ťuknutí → `ENTER3D`, host) | ~0,3 s | ~0,3 s |
+| první držitelé (max. snímek fáze do prvního člověka + zvířátka) | 3930 ms | 86 ms |
+| celá první 3D fáze (max. snímek do návratu na mapu) | 4927 ms | 86 ms |
+| opakovaný vstup do 3D (max. snímek) | 33 ms | 35 ms |
+
+`since_enter_ms` u prvních držitelů byl cold 39,4 s a warm 4,0 s; cold hodnota zahrnuje
+prodlevy asistovaného měření (picker, snímky), teplý běh stejné kroky automatizovaně
+udělal za 4 s. Rozhodující je max. snímek: studený běh zamrzne na ~3,9 s už před prvním
+držitelem a nejdelší snímek fáze je 4927 ms; teplý běh má ve všech fázích nejvýš 86 ms.
+Jde tedy o studenou kompilaci shaderů při prvním kreslení 3D a při prvním nasazení
+držitelů, ne o samotnou animaci. Ve fixture světě dříve naměřeno ~8,5 s; číslo závisí
+na velikosti světa a není s minimálním světem přímo srovnatelné.
+
+**Návrh přípravy shaderů (neimplementováno):** během načítání hry (po aplikování světa,
+před prvním zobrazením) postavit 3D pohled a v odlehlém `SubViewport` vykreslit
+walk materiály obou skupin na figurínu (shader človíčka + zvířátka), pár snímků.
+Místo: načítací větev v `scripts/main.gd` těsně před hlášením připravenosti, reuse
+`ViewMode._prepare` cest. Cena: načítání delší asi o 4–5 s na A7 (jen studeně; teplý
+běh bez kompilace). Přínos: vstup do 3D a první držitelé bez několikasekundového
+zamrznutí. Ověření: toto měření zopakovat; očekáván max. snímek fáze vstupu řádu warm
+hodnot (<200 ms) a load_ms vyšší zhruba o ušetřený čas. Žádná nová infrastruktura
+nad jeden úsek v načítání.
+
+### C Návrh rozlišení A7 (jen návrh, výchozí rozlišení se nemění)
+
+Dnes (`scripts/view3d/view_mode.gd`, `current_render_factor()`): `scale_cap` →
+`render_factor` → `max(0.5, automatic × frame_guard.scale())`, kde automatic je pro A7
+(Adreno 610) za pohybu 1,0 a v klidu 1,25 (plus faktor mlhy 0,85), strop je pixel ratio.
+Logické plátno na A7 je 1280×768 (`expand`), okno 2000×1200.
+
+Návrh pro A7 (`ADRENO610`) odděleně podle režimu pohledu, jinak beze změny:
+
+- Nadhled (LANDSCAPE): faktor 0,8 vůči pohyblivému základu 1,0 → fyzicky 1024×614
+  (v klidu 1,25 × 0,8 = 1,0 → 1280×768).
+- Kabina (CAB): základ beze změny (pohyb 1,0 → 1280×768; klid lokomotivy 1,25 →
+  1600×960, tedy „100 % kabina“ tak, jak je dnes).
+- Frame guard zůstává funkční (stejné kroky `frame_guard.scale()`); jeho nouzové
+  minimum 70 % se nově vztahuje k příslušnému původnímu základu režimu, ne jako
+  násobek 80 %: účinný faktor = `clamp(base × mode_factor × guard_scale, 0.7 × base,
+  base × mode_factor)`. V nadhledu tedy nikdy nevznikne 0,8 × 0,7 = 0,56 (717×430);
+  minimum je 0,7 × základ (896×538 za pohybu, 1120×672 v klidu). Pro ostatní zařízení
+  se guard i faktor nemění (minimum zůstává absolutních 0,5 jako dnes).
+- UI a 2D mapa se škálováním 3D `SubViewport` nemění (plné rozlišení dál); jiná
+  zařízení beze změny. Implementace později: tabulka v `scripts/device_profile.gd`
+  (faktor nadhledu pro `ADRENO610`) + větev v `current_render_factor()` + testy
+  v sadě view. Teď se nic z toho nezavádí.
+
+Porovnání ze snímků VII-C (archiv `%TEMP%\vlacky-vii-summary-data\maintenance-vii-a7-artifacts.zip`
+rozbalen do prázdného `%TEMP%\vlacky-character-art-vi-vii-c\extract\`): stejné výřezy
+v nativních pixelech 100/80/70 % v `%TEMP%\vlacky-character-art-vi-vii-c\porovnani\detail-100-80-70.png`
+(nadhled/detail, lidé a zvířátka u trati) a `cab-100-80-70.png` (kabina lokomotivy).
+Kabina: stejná scéna, v 70 % hrany měkčí, ale trať i okolí zůstávají čitelné. Detail:
+ramena VII-C vznikla v oddělených bězích, postavy se mezi snímky pohnuly; výřez je
+stejný, ostrost kolejnic a pole jde porovnat, polohy figur ne.
+
+### D Vzhled na G73 (pevné části, jen vzhled)
+
+Skutečná hra (benchmark balíček) na Moto G73 `ZY22HCGNVX`, seed svět s 2 lidmi a všemi
+pěti zvířaty (kočka, pes, želva, jelen, králík) chodícími stejnou trasu; žádné měření
+výkonu. Držitelé pevných částí se potvrdili v každém běhu (`WALKLOAD_FIRST_PERSON` /
+`WALKLOAD_FIRST_ANIMAL`, log `%TEMP%\vlacky-character-art-vi-integration\g73\g73-godot.log`).
+Každý snímek i video jen s ověřeným popředím benchmarku před i po; domovská obrazovka
+se nezaznamenala. Média v `%TEMP%\vlacky-character-art-vi-integration\g73\`:
+
+- `g73-rigid-final.mp4` (25 s): člověk z kabiny zezadu při chůzi (svět utíká kolem,
+  ruce/trup se hýbou pevně), pes z kabiny pohledem dozadu (hlava a hřbet psa,
+  želva za ním), zastavení pauzou.
+- `g73-rigid-animals2.mp4` (27 s): jelen z kabiny vpřed a pohledem dozadu, želva
+  jdoucí mezi jeleními nohami, pohledy po cestě.
+- Snímky: `g73-cab-person.png` (člověk kráčí, dům vpředu), `g73-cab-dog-back.png`
+  (pes + želva za ním), `g73-cab-cat3-back.png` (ověřitelný rigidní švih paže člověka
+  a druhý člověk na cestě vpředu), `g73-picker2.png` (všech 7 figur v pickeru),
+  `g73-3d-overview2.png` (přehled s chůzí na cestě).
+
+Rozběh: figurky se rozcházejí hned po načtení (video začíná už za chůze); zastavení
+ukazují pauzové snímky (`g73-cab-paused.png`, `g73-cab-paused2.png`,
+`g73-cab-paused3.png`) a dorazivší figurky u domu v přehledu.
+
+Nálezy a meze části D:
+
+- **Chase kamera na figurce** (tlačítko volantu „pohled za postavičkou“) se na obou
+  zařízeních do ~2 s vrací do nadhledu; držitelé v tom okně stihnou vzniknout
+  (proto `FIRST_*` v logu), ale ustálený záběr z ní není. Pravděpodobné místo je
+  fallback v `ViewMode._update_camera()` pro CAB při `current_vehicle() == null`
+  po `apply_chase()`. V této etapě neopravováno (jen vzhled); je to kandidát na
+  opravu před 0.36.0, protože hráč chase na postavičce jinak nepoužije.
+- Kabina figurky drží stabilně, ale oko je těsně u hlavy: vlastní tělo vyplní většinu
+  záběru a nohy jsou z velké části mimo. Rigidní švih paží je ve videu vidět
+  pohybem světa a končetin nad tělem; nohy v ustáleném snímku dobře neposoudím.
+- Kočka a králík: přítomni v pickeru i v chumlu za postavičkou, ale samostatný
+  ustálený záběr z jejich kabiny se v této etapě nepodařil (výběr přes picker na
+  dotykové souřadnice se opakovaně netrefoval do správné buňky). Pes, želva, jelen
+  a lidé jsou ve videu/snímcích rozpoznatelní.
