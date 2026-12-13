@@ -9,9 +9,24 @@ Usage:
   python tools/asky2_final_images.py --raw <raw-dir> --out <final-dir>
       [--modes-ii <dir>] [--old038 <dir>] [--probe-log <file>]
       [--video <mp4>] [--gif <gif>] [--require-newer-than <unix-seconds>]
+      [--expected-list <file>] [--verify-only]
 Raw captures come from tools/asky2_final_capture.gd; --modes-ii is
 tools/astronomical_sky_capture.gd --only=modes in this branch and
 --old038 the same tool run unmodified at a514c18 (0.38.0).
+
+--expected-list names the EXACT inputs of this run, one
+`<kind>:<name>` per line (kind = raw|modes|old038; names are source
+file names, modes/old038 names are the mode_*.png pair frames). Only
+those inputs are required, so a partial run (-OnlyGroup / -SkipOld
+in the .ps1 runner) verifies the groups it actually shot instead of
+demanding the whole set. Verification is source-based (existence +
+optional freshness in the source folders) and never consults a
+previous run's images/ copies, which could mask missing inputs.
+--verify-only stops after that verification: the runner builds the
+video and only then runs the full build, so neither the video nor
+index.html is ever produced from unverified inputs. Without an
+expected list a manual run falls back to requiring every GROUPS
+input (plus any extra raw g*.png frames such as the G5 sequence).
 """
 import argparse
 import html
@@ -114,46 +129,116 @@ def get_font(size: int) -> ImageFont.ImageFont:
     return ImageFont.load_default()
 
 
-def copy_inputs(raw: Path, modes_ii: Path | None, old038: Path | None, images: Path,
-                require_newer_than: float | None = None) -> list[str]:
-    missing = []
-    stale = []
-    images.mkdir(parents=True, exist_ok=True)
+# Images built by this script itself from verified inputs; they are
+# never required as inputs.
+GENERATED_NAMES = {"g4_path_summer_composite.png", "g4_path_winter_composite.png", "g4_arc_chart.png"}
 
-    def fresh(src: Path) -> bool:
-        # A file older than the run start is a leftover from an earlier
-        # run: report it missing instead of indexing it as fresh (P2).
-        if require_newer_than is None or src.stat().st_mtime >= require_newer_than:
-            return True
-        stale.append(src.name)
-        return False
 
-    def copy_if_fresh(src: Path, dst: Path) -> None:
-        if fresh(src):
-            shutil.copy2(src, dst)
-        elif dst.exists():
-            # Never leave a previous run's copy to be indexed as fresh.
-            dst.unlink()
+def dest_for(kind: str, name: str) -> str:
+    """Image name under images/ for one expected source input."""
+    if kind == "modes":
+        return "g3_ii_" + name.removeprefix("mode_")
+    if kind == "old038":
+        return "g3_legacy038_" + name.removeprefix("mode_")
+    return name
 
-    for src in sorted(raw.glob("g*.png")):
-        if src.name.startswith("_"):
+
+def source_for(kind: str, name: str, raw: Path, modes_ii: Path | None,
+               old038: Path | None) -> Path | None:
+    folder = {"raw": raw, "modes": modes_ii, "old038": old038}[kind]
+    return None if folder is None else folder / name
+
+
+def load_expected_list(path: str | None) -> list[tuple[str, str]] | None:
+    if path is None:
+        return None
+    list_path = Path(path)
+    if not list_path.exists():
+        raise SystemExit(f"expected-inputs list not found: {list_path}")
+    out = []
+    # utf-8-sig: the PowerShell runner writes the list with a BOM.
+    for line in list_path.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
             continue
-        copy_if_fresh(src, images / src.name)
-    for prefix, folder in (("g3_ii", modes_ii), ("g3_legacy038", old038)):
-        if folder is None:
-            continue
-        for phase in ("day_3d", "evening_3d", "night_3d", "day_2d", "evening_2d", "night_2d"):
-            src = folder / f"mode_{phase}.png"
-            if src.exists():
-                copy_if_fresh(src, images / f"{prefix}_{phase}.png")
-    if stale:
-        print("STALE (older than run start, treated as missing):", ", ".join(sorted(stale)))
-        missing.extend(sorted(set(stale)))
+        kind, sep, name = line.partition(":")
+        if not sep or kind not in ("raw", "modes", "old038") or not name:
+            raise SystemExit(f"bad expected-inputs line {line!r} (want raw|modes|old038:<name>)")
+        out.append((kind, name))
+    return out
+
+
+def expected_inputs(raw: Path, modes_ii: Path | None, old038: Path | None,
+                    expected: list[tuple[str, str]] | None) -> list[tuple[str, str]]:
+    """The exact inputs this run must provide. With no list (manual
+    runs) fall back to every GROUPS input plus any extra raw frames
+    (the G5 sequence), mapped back to their source folders."""
+    if expected is not None:
+        return expected
+    out: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(kind: str, name: str) -> None:
+        if (kind, name) not in seen:
+            seen.add((kind, name))
+            out.append((kind, name))
+
     for entries in GROUPS.values():
         for name, _ in entries[1]:
-            if not (images / name).exists():
-                missing.append(name)
-    return missing
+            if name in GENERATED_NAMES:
+                continue
+            if name.startswith("g3_ii_"):
+                add("modes", "mode_" + name.removeprefix("g3_ii_"))
+            elif name.startswith("g3_legacy038_"):
+                add("old038", "mode_" + name.removeprefix("g3_legacy038_"))
+            else:
+                add("raw", name)
+    for src in sorted(raw.glob("g*.png")):
+        if not src.name.startswith("_"):
+            add("raw", src.name)
+    return out
+
+
+def verify_inputs(raw: Path, modes_ii: Path | None, old038: Path | None,
+                  inputs: list[tuple[str, str]],
+                  require_newer_than: float | None) -> tuple[list[str], list[str]]:
+    """Source-based verification of the exact inputs, returning
+    (missing, stale) destination names. images/ is never consulted:
+    a previous run's copies there must not mask a missing or stale
+    source (review fix3 P2). A file older than the run start is a
+    leftover from an earlier run and counts as stale."""
+    missing = []
+    stale = []
+    for kind, name in inputs:
+        src = source_for(kind, name, raw, modes_ii, old038)
+        if src is None or not src.exists():
+            missing.append(dest_for(kind, name))
+        elif require_newer_than is not None and src.stat().st_mtime < require_newer_than:
+            stale.append(dest_for(kind, name))
+    return missing, stale
+
+
+def copy_inputs(raw: Path, modes_ii: Path | None, old038: Path | None, images: Path,
+                inputs: list[tuple[str, str]]) -> None:
+    """Copy exactly the verified inputs into images/. Runs only after
+    verify_inputs passed, so every source exists; the unlink guard
+    keeps a stale destination from surviving if that ever changes."""
+    images.mkdir(parents=True, exist_ok=True)
+    for kind, name in inputs:
+        src = source_for(kind, name, raw, modes_ii, old038)
+        dst = images / dest_for(kind, name)
+        if src is not None and src.exists():
+            shutil.copy2(src, dst)
+        elif dst.exists():
+            dst.unlink()
+
+
+def active_groups(inputs: list[tuple[str, str]]) -> set[str]:
+    """GROUPS keys that have at least one expected input (a partial
+    run builds sheets/index sections only for those groups)."""
+    dests = {dest_for(kind, name) for kind, name in inputs}
+    return {group for group, (_, entries) in GROUPS.items()
+            if any(name in dests for name, _ in entries)}
 
 
 def composite_paths(images: Path) -> list[str]:
@@ -313,7 +398,8 @@ def strip(images: Path, pattern: str, out: Path, every: int = 1) -> str:
 
 
 def write_index(out: Path, images: Path, sheets: Path, rows: list[dict],
-                missing: list[str], video: Path | None, gif: Path | None) -> Path:
+                missing: list[str], video: Path | None, gif: Path | None,
+                only_groups: set[str] | None = None) -> Path:
     parts = [
         "<!DOCTYPE html><html lang=\"cs\"><head><meta charset=\"utf-8\">",
         "<title>Astronomical Sky II — finální sada snímků</title><style>",
@@ -348,6 +434,8 @@ def write_index(out: Path, images: Path, sheets: Path, rows: list[dict],
                 f"{r['sunset_az']:.0f}" if "sunset_az" in r else "—"))
         parts.append("</table>")
     for group, (title, entries) in GROUPS.items():
+        if only_groups is not None and group not in only_groups:
+            continue
         parts.append(f"<h2>{html.escape(title)}</h2>")
         sheet = sheets / f"sheet_{group}.png"
         if sheet.exists():
@@ -409,21 +497,44 @@ def main() -> int:
     ap.add_argument("--gif")
     ap.add_argument("--require-newer-than", type=float, default=None,
                     help="unix seconds; inputs older than this count as missing")
+    ap.add_argument("--expected-list",
+                    help="file with one raw|modes|old038:<name> input per line; only these inputs are required")
+    ap.add_argument("--verify-only", action="store_true",
+                    help="verify the expected inputs and exit without copying or writing the index")
     args = ap.parse_args()
     out = Path(args.out)
     images = out / "images"
     sheets = out / "sheets"
     raw = Path(args.raw)
-    missing = copy_inputs(raw, Path(args.modes_ii) if args.modes_ii else None,
-                          Path(args.old038) if args.old038 else None, images,
-                          args.require_newer_than)
+    modes_ii = Path(args.modes_ii) if args.modes_ii else None
+    old038 = Path(args.old038) if args.old038 else None
+    # Verification first (review fix3 P2): the exact expected inputs
+    # must exist (and be fresh when required) in their SOURCE folders
+    # before anything is copied, composited, filmed or indexed. A
+    # previous run's images/ copies never count here.
+    inputs = expected_inputs(raw, modes_ii, old038, load_expected_list(args.expected_list))
+    missing, stale = verify_inputs(raw, modes_ii, old038, inputs, args.require_newer_than)
+    if stale:
+        print("STALE (older than run start, treated as missing):", ", ".join(sorted(set(stale))))
+    missing = sorted(set(missing + stale))
+    if missing:
+        print("MISSING:", ", ".join(missing))
+        return 1
+    print(f"verified {len(inputs)} expected inputs")
+    if args.verify_only:
+        return 0
+    copy_inputs(raw, modes_ii, old038, images, inputs)
+    groups = active_groups(inputs)
     made = composite_paths(images)
     crops = make_crops(images)
     print("crops:", ", ".join(crops) if crops else "none")
     arc = make_arc_chart(images, Path(args.probe_log) if args.probe_log else None)
     print("arc chart:", arc if arc else "none")
-    missing = [m for m in missing if not (images / m).exists()]
+    missing = [dest_for(kind, name) for kind, name in inputs
+               if not (images / dest_for(kind, name)).exists()]
     for group, (_, entries) in GROUPS.items():
+        if group not in groups:
+            continue
         sheet = make_sheet(group, entries, images, sheets)
         print(f"sheet {group}: {sheet.name if sheet else 'SKIP'}")
     print("composites:", ", ".join(made) if made else "none")
@@ -431,7 +542,7 @@ def main() -> int:
     print("day-length rows:", len(rows))
     video = Path(args.video) if args.video else None
     gif = Path(args.gif) if args.gif else None
-    index = write_index(out, images, sheets, rows, missing, video, gif)
+    index = write_index(out, images, sheets, rows, missing, video, gif, groups)
     print("index:", index)
     if missing:
         print("MISSING:", ", ".join(missing))
