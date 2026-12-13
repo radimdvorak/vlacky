@@ -1,7 +1,8 @@
 extends SceneTree
 ## Visual renders of the astronomical sky (Etapa I) from the real game.
 ## Needs a real renderer (not --headless):
-##   godot --path <project> --resolution 1600x900 --script res://tools/astronomical_sky_capture.gd -- --output=<folder>
+##   godot --path <project> --resolution 1600x900 --script res://tools/astronomical_sky_capture.gd -- --output=<folder> [--only=modes]
+## --only=modes runs just the Day/Evening/Night section (legacy runs).
 ## Default output: %TEMP%\vlacky-astronomical-sky-renders. The world runs
 ## with persistence off (as in tests), the simulation is paused, every 3D
 ## shot uses model_lod_enabled = true, and the sky state is deterministic
@@ -16,6 +17,7 @@ const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 
 var destination := ""
+var only_filter := ""
 var world
 var sky_state
 
@@ -36,6 +38,8 @@ func run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--output="):
 			destination = arg.trim_prefix("--output=")
+		elif arg.begins_with("--only="):
+			only_filter = arg.trim_prefix("--only=")
 	if destination.is_empty():
 		destination = OS.get_environment("TEMP").path_join("vlacky-astronomical-sky-renders")
 	DirAccess.make_dir_recursive_absolute(destination)
@@ -48,6 +52,37 @@ func run() -> void:
 	world.set_simulation_paused(true)
 	world._set_weather("clear")
 	print("World: %d tracks, %d trains, %d features" % [world._tracks.size(), world._trains.size(), world._features.size()])
+
+	# --only=modes fast path for the 0.38.0-vs-II legacy comparison
+	# (tools/asky2_final_set.ps1): the Day/Evening/Night section below,
+	# run standalone at its unchanged camera and summer 22:30 sky.
+	if only_filter == "modes":
+		world._set_season("summer")
+		world.world_state.notify_edited()
+		await _frames(10)
+		world.set_view_mode(1)
+		await _ready_3d()
+		_enter_3d()
+		_setup_sky("summer", "astronomical")
+		_frame_landscape(-2.97, 22.0, 0.02)
+		for phase in ["day", "evening", "night"]:
+			world._set_day_phase(phase)
+			_snap_sky()
+			await _frames(6)
+			await _shot("mode_" + phase + "_3d")
+		world._toolbar.visible = true
+		world.view_mode.set_mode(0)
+		for phase in ["day", "evening", "night"]:
+			world._set_day_phase(phase)
+			await _frames(6)
+			await _shot("mode_" + phase + "_2d")
+		for player in world.find_children("*", "AudioStreamPlayer", true, false):
+			player.stop()
+		world.queue_free()
+		await process_frame
+		print("Astronomical sky renders written to ", destination)
+		quit()
+		return
 
 	# Four seasons at Night, same camera (3D overview looking south-east:
 	# winter shows Orion+Sirius, spring Leo/Arcturus, summer the Summer
