@@ -752,6 +752,12 @@ func _day_clock_checks(toolbar) -> void:
 			break
 		await process_frame
 	_check(prefetch_done and prefetched_key != "", "Next civil date events prefetch completes in the background")
+	# The captured key can still name the just-finished prefetch when
+	# its task was running at capture time (`_start_next_day_prefetch`
+	# keeps a running task's key): re-ensure now that it completed so
+	# the rollover below compares against the NEXT date's prefetch.
+	_world._ensure_day_events()
+	prefetched_key = _world._day_prefetch_key
 	_world.sky_state.time.set_clock_progress(0.999)
 	_world._day_progress = 0.999
 	_world._day_events_key = ""
