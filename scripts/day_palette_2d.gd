@@ -18,6 +18,11 @@ extends RefCounted
 ## (night) or warm gold (dawn) instead of being washed toward a flat colour,
 ## plus a faint additive `lift` rect so shadows never crush to black. The
 ## caller draws mul/lift/glow on separate blended nodes (see Atmosphere).
+## Blends across the mode boundary stay continuous: both layers are always
+## returned weighted (`veil_mix` with alpha carried by the mix phase
+## weights, `veil_mul` lerped toward white identity by the mul weights), so
+## no 50 % switch ever jumps the picture. `veil`/`veil_mode` remain as the
+## dominant-mode view for single-phase callers.
 
 const PHASES := ["morning", "day", "evening", "night"]
 const VARIANTS := ["subtle", "storybook", "vivid", "moonlit"]
@@ -216,15 +221,25 @@ static func sample(phase_blend: Dictionary, moon_light: float, lights_on: float,
 		station_glow = _add_scaled(station_glow, frame["station_glow"], weight)
 		car_lights += weight * float(frame["car_lights"])
 	var lights := clampf(lights_on, 0.0, 1.0) * lights_factor
-	# Blends across the mode boundary take the dominant mode's veil
-	# (renormalised within that mode); today's callers use single-phase
-	# blends, so this only matters for II-C's continuous cycle.
+	# Both veil layers return weighted at once (review P1): the mix sum
+	# keeps its alpha scaled by the mix weights, and the mul tint lerps
+	# from white identity (mul_weight 0) to the full tint (mul_weight 1),
+	# so every neighbouring blend composes to a neighbouring picture.
+	var veil_mix_final := _season_and_weather(veil_mix, "mix", night_weight, season, cloudy)
+	var veil_mul_final := Color(1, 1, 1, 1)
+	if mul_weight > 0.0:
+		var tint_avg := Color(veil_mul.r / mul_weight, veil_mul.g / mul_weight, veil_mul.b / mul_weight, 1.0)
+		tint_avg = _season_and_weather(tint_avg, "mul", night_weight, season, cloudy)
+		veil_mul_final = Color(1, 1, 1, 1).lerp(tint_avg, mul_weight)
 	var veil_mode := "mul" if mul_weight >= mix_weight and mul_weight > 0.0 else "mix"
-	var veil := Color(veil_mul.r / mul_weight, veil_mul.g / mul_weight, veil_mul.b / mul_weight, 1.0) if veil_mode == "mul" else Color(veil_mix.r / maxf(mix_weight, 0.0001), veil_mix.g / maxf(mix_weight, 0.0001), veil_mix.b / maxf(mix_weight, 0.0001), veil_mix.a / maxf(mix_weight, 0.0001)) if mix_weight > 0.0 else Color(0, 0, 0, 0)
-	veil = _season_and_weather(veil, veil_mode, night_weight, season, cloudy)
+	var veil := veil_mul_final if veil_mode == "mul" else veil_mix_final
 	return {
 		"veil": veil,
 		"veil_mode": veil_mode,
+		"veil_mix": veil_mix_final,
+		"veil_mul": veil_mul_final,
+		"mix_weight": mix_weight,
+		"mul_weight": mul_weight,
 		"lift": lift,
 		"lights": lights,
 		"lamp_pool": Color(lamp_pool, lamp_pool.a * lights),
