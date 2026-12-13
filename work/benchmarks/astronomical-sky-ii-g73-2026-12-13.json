@@ -1,0 +1,1382 @@
+﻿{
+    "title":  "Astronomical Sky II na Moto G73 (PowerVR BXM-8-256): kompatibilita shader-free fallbacku + ABBA A/B + automatickĂ˝ cyklus",
+    "date":  "2026-12-13",
+    "device":  {
+                   "model":  "Moto G73 5G (ZY22HCGNVX)",
+                   "gpu":  "PowerVR B-Series BXM-8-256 (gl_compatibility)",
+                   "limit_p95_ms":  33.3,
+                   "battery_c_range":  "28 aĹľ 31",
+                   "note":  "PĹ™ipojeno pĹ™es SDK adb; soubÄ›ĹľnĂ© mÄ›Ĺ™enĂ­ A7 na stejnĂ©m adb serveru provĂˇzely ojedinÄ›lĂ© infra vĂ˝padky adb (1 opakovanĂ˝ bÄ›h C3), server nikdy nebyl restartovĂˇn."
+               },
+    "method":  "hitch_gameplay, fixture regular, reĂˇlnĂ˝ ÄŤas, FrameGuard off, HitchNoProbes, HitchWalkLimit 0, HitchThreshold 45 ms, 25 s na pohled (auto cyklus 75 s), rozjetĂˇ vozidla ovÄ›Ĺ™enĂˇ ujetou vzdĂˇlenostĂ­ ve vĹˇech bÄ›zĂ­ch. Statistiky celĂ©ho okna z recorderu (hitch-summary frame_summary); navĂ­c ustĂˇlenĂ© okno od 5 s (steady_from_5s). A = a514c18 (0.38.0) + benchmark patch (request sky_datetime/sky_weather), B = aae78df (Etapa II) + benchmark patch (request sky_weather); produkÄŤnĂ­ kĂłd v APK beze zmÄ›ny dle .ready. BÄ›hy pĹ™es -Apk, instalace pĹ™i stĹ™Ă­dĂˇnĂ­ APK v ABBA, jinak -ReuseInstalled; -KeepInstalled a -Device ZY22HCGNVX vĹľdy, benchmark cz.vlacky.hra.benchmark zĹŻstal nainstalovanĂ˝ (nakonec B), bÄ›ĹľnĂˇ hra nedotÄŤena.",
+    "revisions":  {
+                      "A_baseline_0_38_0":  "a514c180cec5d075bdaadc0ddcaa4ca6ff943198",
+                      "B_ETAPA_II":  "aae78df7b539d8044a10ab4bbc53a71f1ea06da6"
+                  },
+    "apk":  {
+                "A":  {
+                          "file":  "A-a514c18.apk",
+                          "size_bytes":  104641444,
+                          "sha256":  "081a223d162b93defac2069f0008b3356d3d0eed5883e645c7cc23076b414602",
+                          "sha256_matches_ready":  true
+                      },
+                "B":  {
+                          "file":  "B-aae78df.apk",
+                          "size_bytes":  104825931,
+                          "sha256":  "81e06519f11634d4e93f83ed0e7bcbd9f97b0afc07d39e02fdbc3b32b3c9e30f",
+                          "sha256_matches_ready":  true,
+                          "B_minus_A_bytes":  184487
+                      }
+            },
+    "compatibility_B":  {
+                            "renderer_resolution":  "auto se na PowerVR vyĹ™eĹˇil na standard ve vĹˇech bÄ›zĂ­ch B s rendererem auto (metadata sky_renderer_resolved=standard): noÄŤnĂ­ ABBA, kompatibilnĂ­ screenshot bÄ›hy i auto cyklus. StejnĂ˝ vĂ˝sledek i u A (Etapa I pick_renderer). Ĺ˝ĂˇdnĂ˝ vlastnĂ­ shader oblohy se na G73 nekompiluje.",
+                            "shader_and_vlacky5":  "NulovĂ© chyby: logy vĹˇech bÄ›hĹŻ (godot stream) bez SCRIPT ERROR/ERROR/VIEW3D_FAILED; samostatnĂ˝ grep systĂ©movĂ©ho logcatu zaĹ™Ă­zenĂ­ (13660 Ĺ™ĂˇdkĹŻ v bufferu) bez libufwriter/GLSLCompileToUniflex/SIGSEGV/FATAL/shader error (0 zĂˇsahĹŻ). Aplikace nespadla v ĹľĂˇdnĂ©m bÄ›hu. JedinĂ© selhĂˇnĂ­: prvnĂ­ pokus C3 skonÄŤil chybou adb logcat (255) pĹ™i startu bez diagnostiky pĂˇdu; opakovĂˇnĂ­ proĹˇlo ÄŤistÄ› (infra vĂ˝padek pod soubÄ›hem s A7 vlĂˇknem, ne pĂˇd aplikace).",
+                            "stars":  "VizuĂˇlnÄ› ovÄ›Ĺ™eno: hustĂ© hvÄ›zdnĂ© pole standard fallbacku v celĂ© obloze na snĂ­mcĂ­ch kabiny v noci (shot-night-cab-fullmoon.png, shot-night-cab-summer-fullmoon.png). V nadhledu je pĂˇs oblohy ĂşzkĂ˝ a hvÄ›zdy u horizontu pohaslĂ© extinkcĂ­ (ÄŤekanĂ©).",
+                            "sun_disc":  "VizuĂˇlnÄ› nezachycen: dennĂ­ nadhled mĂ­Ĺ™Ă­ dolĹŻ, Slunce je vysoko mimo zĂˇbÄ›r. Standard cesta Slunce bÄ›ĹľĂ­ bez chyb (0 chyb v logu, dennĂ­ bÄ›hy i screenshot kompletnĂ­).",
+                            "moon_disc":  "VizuĂˇlnÄ› nezachycen pĹ™es 5 pokusĹŻ (C1 zimnĂ­ ĂşplnÄ›k nadhled, C2 zimnĂ­ ĂşplnÄ›k kabina, C4 letnĂ­ ĂşplnÄ›k kabina, C5 letnĂ­ ĂşplnÄ›k nadhled, C6 letnĂ­ ĂşplnÄ›k kabina 45 s): kotouÄŤ nebyl ani v jednom pevnĂ©m rĂˇmovĂˇnĂ­ harnessu (kabina mĂ­Ĺ™Ă­ po smyÄŤce jĂ­zdy mimo jih; nadhled dolĹŻ). CPU-texturovanĂ˝ fallback MÄ›sĂ­ce bÄ›ĹľĂ­ bez chyb a bez artefaktĹŻ v logu; pĹ™Ă­mĂ© vizuĂˇlnĂ­ potvrzenĂ­ kotouÄŤe na zaĹ™Ă­zenĂ­ zĹŻstĂˇvĂˇ otevĹ™enĂ© (doporuÄŤenĂ­: ruÄŤnĂ­ pohled nahoru v kabinÄ› ve volnĂ© hĹ™e).",
+                            "palette_2d":  "VizuĂˇlnÄ› ovÄ›Ĺ™eno na 2D mapÄ› v noci (shot-night-map-2d.png, bÄ›h B1-map): noÄŤnĂ­ paleta s teplĂ˝mi ostrĹŻvky svÄ›tel, ÄŤitelnĂˇ mapa, bez artefaktĹŻ.",
+                            "runs":  [
+                                         {
+                                             "label":  "C1-night-near-shot",
+                                             "battery_after_c":  29,
+                                             "metadata_hitch":  {
+                                                                    "day_auto":  false,
+                                                                    "day_auto_minutes":  0,
+                                                                    "day_progress":  -1.0,
+                                                                    "gameplay":  true,
+                                                                    "minor_threshold_ms":  45.0,
+                                                                    "no_probes":  true,
+                                                                    "probe_mode":  false,
+                                                                    "seconds":  15.0,
+                                                                    "shadows":  -1,
+                                                                    "sky_datetime":  "2026-12-24T23:30:00",
+                                                                    "sky_mode":  "astronomical",
+                                                                    "sky_phase":  "night",
+                                                                    "sky_renderer":  "auto",
+                                                                    "sky_renderer_resolved":  "standard",
+                                                                    "sky_weather":  "",
+                                                                    "threshold_ms":  45.0,
+                                                                    "traffic_paused":  false,
+                                                                    "viewport_scale":  1.0,
+                                                                    "views":  [
+                                                                                  "near"
+                                                                              ],
+                                                                    "walk_limit":  0
+                                                                },
+                                             "cases":  [
+                                                           {
+                                                               "mode":  "near",
+                                                               "mean_ms":  16.84,
+                                                               "p95_ms":  19.31,
+                                                               "max_ms":  39.24,
+                                                               "draw_calls_mean":  269.13468013468
+                                                           }
+                                                       ],
+                                             "logcat_error_lines":  [
+
+                                                                    ]
+                                         },
+                                         {
+                                             "label":  "C2-night-cab-shot",
+                                             "battery_after_c":  29,
+                                             "metadata_hitch":  {
+                                                                    "day_auto":  false,
+                                                                    "day_auto_minutes":  0,
+                                                                    "day_progress":  -1.0,
+                                                                    "gameplay":  true,
+                                                                    "minor_threshold_ms":  45.0,
+                                                                    "no_probes":  true,
+                                                                    "probe_mode":  false,
+                                                                    "seconds":  15.0,
+                                                                    "shadows":  -1,
+                                                                    "sky_datetime":  "2026-12-24T23:30:00",
+                                                                    "sky_mode":  "astronomical",
+                                                                    "sky_phase":  "night",
+                                                                    "sky_renderer":  "auto",
+                                                                    "sky_renderer_resolved":  "standard",
+                                                                    "sky_weather":  "",
+                                                                    "threshold_ms":  45.0,
+                                                                    "traffic_paused":  false,
+                                                                    "viewport_scale":  1.0,
+                                                                    "views":  [
+                                                                                  "cab"
+                                                                              ],
+                                                                    "walk_limit":  0
+                                                                },
+                                             "cases":  [
+                                                           {
+                                                               "mode":  "cab",
+                                                               "mean_ms":  23.64,
+                                                               "p95_ms":  36.64,
+                                                               "max_ms":  77.48,
+                                                               "draw_calls_mean":  245.066141732283
+                                                           }
+                                                       ],
+                                             "logcat_error_lines":  [
+
+                                                                    ]
+                                         },
+                                         {
+                                             "label":  "C3-day-near-shot",
+                                             "battery_after_c":  30,
+                                             "metadata_hitch":  {
+                                                                    "day_auto":  false,
+                                                                    "day_auto_minutes":  0,
+                                                                    "day_progress":  -1.0,
+                                                                    "gameplay":  true,
+                                                                    "minor_threshold_ms":  45.0,
+                                                                    "no_probes":  true,
+                                                                    "probe_mode":  false,
+                                                                    "seconds":  15.0,
+                                                                    "shadows":  -1,
+                                                                    "sky_datetime":  "",
+                                                                    "sky_mode":  "astronomical",
+                                                                    "sky_phase":  "day",
+                                                                    "sky_renderer":  "auto",
+                                                                    "sky_renderer_resolved":  "standard",
+                                                                    "sky_weather":  "",
+                                                                    "threshold_ms":  45.0,
+                                                                    "traffic_paused":  false,
+                                                                    "viewport_scale":  1.0,
+                                                                    "views":  [
+                                                                                  "near"
+                                                                              ],
+                                                                    "walk_limit":  0
+                                                                },
+                                             "cases":  [
+                                                           {
+                                                               "mode":  "near",
+                                                               "mean_ms":  16.92,
+                                                               "p95_ms":  19.57,
+                                                               "max_ms":  46.22,
+                                                               "draw_calls_mean":  267.049605411499
+                                                           }
+                                                       ],
+                                             "logcat_error_lines":  [
+
+                                                                    ]
+                                         },
+                                         {
+                                             "label":  "C4-summer-fullmoon-cab-shot",
+                                             "battery_after_c":  30,
+                                             "metadata_hitch":  {
+                                                                    "day_auto":  false,
+                                                                    "day_auto_minutes":  0,
+                                                                    "day_progress":  -1.0,
+                                                                    "gameplay":  true,
+                                                                    "minor_threshold_ms":  45.0,
+                                                                    "no_probes":  true,
+                                                                    "probe_mode":  false,
+                                                                    "seconds":  15.0,
+                                                                    "shadows":  -1,
+                                                                    "sky_datetime":  "2026-06-29T23:30:00",
+                                                                    "sky_mode":  "astronomical",
+                                                                    "sky_phase":  "night",
+                                                                    "sky_renderer":  "auto",
+                                                                    "sky_renderer_resolved":  "standard",
+                                                                    "sky_weather":  "",
+                                                                    "threshold_ms":  45.0,
+                                                                    "traffic_paused":  false,
+                                                                    "viewport_scale":  1.0,
+                                                                    "views":  [
+                                                                                  "cab"
+                                                                              ],
+                                                                    "walk_limit":  0
+                                                                },
+                                             "cases":  [
+                                                           {
+                                                               "mode":  "cab",
+                                                               "mean_ms":  23.67,
+                                                               "p95_ms":  36.88,
+                                                               "max_ms":  90.84,
+                                                               "draw_calls_mean":  244.889589905363
+                                                           }
+                                                       ],
+                                             "logcat_error_lines":  [
+
+                                                                    ]
+                                         },
+                                         {
+                                             "label":  "C5-summer-fullmoon-near-shot",
+                                             "battery_after_c":  30,
+                                             "metadata_hitch":  {
+                                                                    "day_auto":  false,
+                                                                    "day_auto_minutes":  0,
+                                                                    "day_progress":  -1.0,
+                                                                    "gameplay":  true,
+                                                                    "minor_threshold_ms":  45.0,
+                                                                    "no_probes":  true,
+                                                                    "probe_mode":  false,
+                                                                    "seconds":  15.0,
+                                                                    "shadows":  -1,
+                                                                    "sky_datetime":  "2026-06-29T23:30:00",
+                                                                    "sky_mode":  "astronomical",
+                                                                    "sky_phase":  "night",
+                                                                    "sky_renderer":  "auto",
+                                                                    "sky_renderer_resolved":  "standard",
+                                                                    "sky_weather":  "",
+                                                                    "threshold_ms":  45.0,
+                                                                    "traffic_paused":  false,
+                                                                    "viewport_scale":  1.0,
+                                                                    "views":  [
+                                                                                  "near"
+                                                                              ],
+                                                                    "walk_limit":  0
+                                                                },
+                                             "cases":  [
+                                                           {
+                                                               "mode":  "near",
+                                                               "mean_ms":  16.8,
+                                                               "p95_ms":  19.88,
+                                                               "max_ms":  41.4,
+                                                               "draw_calls_mean":  269.127659574468
+                                                           }
+                                                       ],
+                                             "logcat_error_lines":  [
+
+                                                                    ]
+                                         },
+                                         {
+                                             "label":  "C6-summer-fullmoon-cab45-shot",
+                                             "battery_after_c":  30,
+                                             "metadata_hitch":  {
+                                                                    "day_auto":  false,
+                                                                    "day_auto_minutes":  0,
+                                                                    "day_progress":  -1.0,
+                                                                    "gameplay":  true,
+                                                                    "minor_threshold_ms":  45.0,
+                                                                    "no_probes":  true,
+                                                                    "probe_mode":  false,
+                                                                    "seconds":  45.0,
+                                                                    "shadows":  -1,
+                                                                    "sky_datetime":  "2026-06-29T23:30:00",
+                                                                    "sky_mode":  "astronomical",
+                                                                    "sky_phase":  "night",
+                                                                    "sky_renderer":  "auto",
+                                                                    "sky_renderer_resolved":  "standard",
+                                                                    "sky_weather":  "",
+                                                                    "threshold_ms":  45.0,
+                                                                    "traffic_paused":  false,
+                                                                    "viewport_scale":  1.0,
+                                                                    "views":  [
+                                                                                  "cab"
+                                                                              ],
+                                                                    "walk_limit":  0
+                                                                },
+                                             "cases":  [
+                                                           {
+                                                               "mode":  "cab",
+                                                               "mean_ms":  24.32,
+                                                               "p95_ms":  34.94,
+                                                               "max_ms":  458.77,
+                                                               "draw_calls_mean":  241.837925445705
+                                                           }
+                                                       ],
+                                             "logcat_error_lines":  [
+
+                                                                    ]
+                                         }
+                                     ]
+                        },
+    "abba_night_fullmoon":  {
+                                "params":  "-SkyBenchPhase night -SkyBenchMode astronomical -SkyBenchRenderer auto -SkyBenchDatetime 2026-12-24T23:30:00, -HitchViews both, 25 s/pohled",
+                                "near":  {
+                                             "A1":  {
+                                                        "mode":  "near",
+                                                        "mean_ms":  17.08,
+                                                        "p50_ms":  16.59,
+                                                        "p95_ms":  19.13,
+                                                        "p99_ms":  21.82,
+                                                        "max_ms":  479.23,
+                                                        "frames":  1465,
+                                                        "draw_calls_mean":  267.961092150171,
+                                                        "car_distance":  11352.5155284507,
+                                                        "train_distance":  3510.3963037841,
+                                                        "viewport_3d":  [
+                                                                            2000,
+                                                                            900
+                                                                        ],
+                                                        "over_50":  1,
+                                                        "slow_frames_ge_threshold":  2,
+                                                        "steady_from_5s":  {
+                                                                               "from_seconds":  5,
+                                                                               "mean_ms":  16.75,
+                                                                               "p95_ms":  19.05,
+                                                                               "p99_ms":  21.37,
+                                                                               "p50_ms":  16.59,
+                                                                               "max_ms":  48.14,
+                                                                               "frames":  1196
+                                                                           },
+                                                        "worst_top1":  {
+                                                                           "class":  "H4",
+                                                                           "wall_ms":  1797181702922.7,
+                                                                           "frame":  66,
+                                                                           "viewport_gpu_ms":  -1,
+                                                                           "viewport_cpu_ms":  -1,
+                                                                           "frame_ms":  479.23,
+                                                                           "t":  1.566,
+                                                                           "dominant":  ""
+                                                                       }
+                                                    },
+                                             "B1":  {
+                                                        "mode":  "near",
+                                                        "mean_ms":  16.85,
+                                                        "p50_ms":  16.68,
+                                                        "p95_ms":  19.98,
+                                                        "p99_ms":  22.21,
+                                                        "max_ms":  39.12,
+                                                        "frames":  1484,
+                                                        "draw_calls_mean":  269.119272237197,
+                                                        "car_distance":  11497.6538229669,
+                                                        "train_distance":  3590.66843703203,
+                                                        "viewport_3d":  [
+                                                                            2000,
+                                                                            900
+                                                                        ],
+                                                        "over_50":  0,
+                                                        "slow_frames_ge_threshold":  0,
+                                                        "steady_from_5s":  {
+                                                                               "from_seconds":  5,
+                                                                               "mean_ms":  16.81,
+                                                                               "p95_ms":  19.91,
+                                                                               "p99_ms":  22.1,
+                                                                               "p50_ms":  16.66,
+                                                                               "max_ms":  37.04,
+                                                                               "frames":  1191
+                                                                           },
+                                                        "worst_top1":  null
+                                                    },
+                                             "B2":  {
+                                                        "mode":  "near",
+                                                        "mean_ms":  16.8,
+                                                        "p50_ms":  16.61,
+                                                        "p95_ms":  19.72,
+                                                        "p99_ms":  21.66,
+                                                        "max_ms":  36.48,
+                                                        "frames":  1488,
+                                                        "draw_calls_mean":  269.128360215054,
+                                                        "car_distance":  11469.4323420804,
+                                                        "train_distance":  3591.53044909798,
+                                                        "viewport_3d":  [
+                                                                            2000,
+                                                                            900
+                                                                        ],
+                                                        "over_50":  0,
+                                                        "slow_frames_ge_threshold":  0,
+                                                        "steady_from_5s":  {
+                                                                               "from_seconds":  5,
+                                                                               "mean_ms":  16.79,
+                                                                               "p95_ms":  19.68,
+                                                                               "p99_ms":  21.36,
+                                                                               "p50_ms":  16.61,
+                                                                               "max_ms":  36.02,
+                                                                               "frames":  1192
+                                                                           },
+                                                        "worst_top1":  null
+                                                    },
+                                             "A2":  {
+                                                        "mode":  "near",
+                                                        "mean_ms":  16.88,
+                                                        "p50_ms":  16.62,
+                                                        "p95_ms":  19.55,
+                                                        "p99_ms":  22.68,
+                                                        "max_ms":  54.18,
+                                                        "frames":  1481,
+                                                        "draw_calls_mean":  268.111411208643,
+                                                        "car_distance":  11477.7727252897,
+                                                        "train_distance":  3597.27459315397,
+                                                        "viewport_3d":  [
+                                                                            2000,
+                                                                            900
+                                                                        ],
+                                                        "over_50":  1,
+                                                        "slow_frames_ge_threshold":  1,
+                                                        "steady_from_5s":  {
+                                                                               "from_seconds":  5,
+                                                                               "mean_ms":  16.81,
+                                                                               "p95_ms":  19.43,
+                                                                               "p99_ms":  21.82,
+                                                                               "p50_ms":  16.61,
+                                                                               "max_ms":  38.98,
+                                                                               "frames":  1190
+                                                                           },
+                                                        "worst_top1":  {
+                                                                           "class":  "H5",
+                                                                           "wall_ms":  1797182043115.34,
+                                                                           "frame":  141,
+                                                                           "viewport_gpu_ms":  -1,
+                                                                           "viewport_cpu_ms":  -1,
+                                                                           "frame_ms":  54.18,
+                                                                           "t":  1.167,
+                                                                           "dominant":  ""
+                                                                       }
+                                                    }
+                                         },
+                                "cab":  {
+                                            "A1":  {
+                                                       "mode":  "cab",
+                                                       "mean_ms":  25.07,
+                                                       "p50_ms":  22.9,
+                                                       "p95_ms":  36.89,
+                                                       "p99_ms":  49.14,
+                                                       "max_ms":  172.7,
+                                                       "frames":  998,
+                                                       "draw_calls_mean":  245.555110220441,
+                                                       "car_distance":  12382.192730397,
+                                                       "train_distance":  3567.48236499727,
+                                                       "viewport_3d":  [
+                                                                           2400,
+                                                                           1080
+                                                                       ],
+                                                       "over_50":  9,
+                                                       "slow_frames_ge_threshold":  11,
+                                                       "steady_from_5s":  {
+                                                                              "from_seconds":  5,
+                                                                              "mean_ms":  23.71,
+                                                                              "p95_ms":  32.43,
+                                                                              "p99_ms":  41.46,
+                                                                              "p50_ms":  22.71,
+                                                                              "max_ms":  50.41,
+                                                                              "frames":  845
+                                                                          },
+                                                       "worst_top1":  {
+                                                                          "class":  "H4",
+                                                                          "wall_ms":  1797181742129.15,
+                                                                          "frame":  86,
+                                                                          "viewport_gpu_ms":  -1,
+                                                                          "viewport_cpu_ms":  -1,
+                                                                          "frame_ms":  172.701,
+                                                                          "t":  3.343,
+                                                                          "dominant":  ""
+                                                                      }
+                                                   },
+                                            "B1":  {
+                                                       "mode":  "cab",
+                                                       "mean_ms":  23.89,
+                                                       "p50_ms":  22.87,
+                                                       "p95_ms":  35.67,
+                                                       "p99_ms":  43.54,
+                                                       "max_ms":  67.48,
+                                                       "frames":  1047,
+                                                       "draw_calls_mean":  242.969436485196,
+                                                       "car_distance":  12524.995379582,
+                                                       "train_distance":  3598.46579451486,
+                                                       "viewport_3d":  [
+                                                                           2400,
+                                                                           1080
+                                                                       ],
+                                                       "over_50":  3,
+                                                       "slow_frames_ge_threshold":  7,
+                                                       "steady_from_5s":  {
+                                                                              "from_seconds":  5,
+                                                                              "mean_ms":  23.36,
+                                                                              "p95_ms":  32.83,
+                                                                              "p99_ms":  40.68,
+                                                                              "p50_ms":  22.77,
+                                                                              "max_ms":  48.78,
+                                                                              "frames":  857
+                                                                          },
+                                                       "worst_top1":  {
+                                                                          "class":  "H5",
+                                                                          "wall_ms":  1797181871825.44,
+                                                                          "frame":  30,
+                                                                          "viewport_gpu_ms":  -1,
+                                                                          "viewport_cpu_ms":  -1,
+                                                                          "frame_ms":  67.482,
+                                                                          "t":  0.067,
+                                                                          "dominant":  ""
+                                                                      }
+                                                   },
+                                            "B2":  {
+                                                       "mode":  "cab",
+                                                       "mean_ms":  24.01,
+                                                       "p50_ms":  22.96,
+                                                       "p95_ms":  36.29,
+                                                       "p99_ms":  44.48,
+                                                       "max_ms":  78.09,
+                                                       "frames":  1042,
+                                                       "draw_calls_mean":  243.146833013436,
+                                                       "car_distance":  12529.5587583557,
+                                                       "train_distance":  3593.2122304365,
+                                                       "viewport_3d":  [
+                                                                           2400,
+                                                                           1080
+                                                                       ],
+                                                       "over_50":  3,
+                                                       "slow_frames_ge_threshold":  10,
+                                                       "steady_from_5s":  {
+                                                                              "from_seconds":  5,
+                                                                              "mean_ms":  23.46,
+                                                                              "p95_ms":  32.11,
+                                                                              "p99_ms":  41.17,
+                                                                              "p50_ms":  22.83,
+                                                                              "max_ms":  47.63,
+                                                                              "frames":  854
+                                                                          },
+                                                       "worst_top1":  {
+                                                                          "class":  "H5",
+                                                                          "wall_ms":  1797181989452.9,
+                                                                          "frame":  35,
+                                                                          "viewport_gpu_ms":  -1,
+                                                                          "viewport_cpu_ms":  -1,
+                                                                          "frame_ms":  78.086,
+                                                                          "t":  0.078,
+                                                                          "dominant":  ""
+                                                                      }
+                                                   },
+                                            "A2":  {
+                                                       "mode":  "cab",
+                                                       "mean_ms":  24.15,
+                                                       "p50_ms":  22.91,
+                                                       "p95_ms":  36.18,
+                                                       "p99_ms":  42.7,
+                                                       "max_ms":  57.75,
+                                                       "frames":  1036,
+                                                       "draw_calls_mean":  242.780888030888,
+                                                       "car_distance":  12532.6193668395,
+                                                       "train_distance":  3591.45365528762,
+                                                       "viewport_3d":  [
+                                                                           2400,
+                                                                           1080
+                                                                       ],
+                                                       "over_50":  2,
+                                                       "slow_frames_ge_threshold":  4,
+                                                       "steady_from_5s":  {
+                                                                              "from_seconds":  5,
+                                                                              "mean_ms":  23.66,
+                                                                              "p95_ms":  32.49,
+                                                                              "p99_ms":  40.05,
+                                                                              "p50_ms":  22.75,
+                                                                              "max_ms":  49.87,
+                                                                              "frames":  847
+                                                                          },
+                                                       "worst_top1":  {
+                                                                          "class":  "H4",
+                                                                          "wall_ms":  1797182078637.74,
+                                                                          "frame":  35,
+                                                                          "viewport_gpu_ms":  -1,
+                                                                          "viewport_cpu_ms":  -1,
+                                                                          "frame_ms":  57.749,
+                                                                          "t":  0.058,
+                                                                          "dominant":  ""
+                                                                      }
+                                                   }
+                                        },
+                                "direction":  "near: B prakticky shodnĂ© s A (mean A 17,08/16,88 vs B 16,85/16,80 ms; P95 A 19,13/19,55 vs B 19,98/19,72 ms) - v mezĂ­ch variability bÄ›hĹŻ. cab: B mĂ­rnÄ› rychlejĹˇĂ­ v mean (A 25,07/24,15 vs B 23,89/24,01 ms), P95 celĂ©ho okna obÄ› ramena nad limitem (A 36,89/36,18, B 35,67/36,29 ms) kvĹŻli teplĂ© shluku pĹ™i vstupu do kabiny (nejhorĹˇĂ­ snĂ­mky t \u003c 3,4 s ve vĹˇech ramenech vÄŤ. A); ustĂˇlenĂ© okno od 5 s mĂˇ P95 A 32,43/32,49 a B 32,83/32,11 ms, tedy pod limitem 33,3 ms a bez rozdĂ­lu A/B. Draw cally cab shodnĂ© (A 245,6/242,8, B 243,0/243,1).",
+                                "metas":  [
+                                              {
+                                                  "label":  "A1-night",
+                                                  "battery_before_c":  28,
+                                                  "battery_after_c":  28,
+                                                  "finished":  "2026-12-13T18:09:34.2331751+01:00",
+                                                  "metadata_hitch":  {
+                                                                         "gameplay":  true,
+                                                                         "minor_threshold_ms":  45.0,
+                                                                         "no_probes":  true,
+                                                                         "probe_mode":  false,
+                                                                         "seconds":  25.0,
+                                                                         "shadows":  -1,
+                                                                         "sky_datetime":  "2026-12-24T23:30:00",
+                                                                         "sky_mode":  "astronomical",
+                                                                         "sky_phase":  "night",
+                                                                         "sky_renderer":  "auto",
+                                                                         "sky_renderer_resolved":  "standard",
+                                                                         "sky_weather":  "",
+                                                                         "threshold_ms":  45.0,
+                                                                         "traffic_paused":  false,
+                                                                         "viewport_scale":  1.0,
+                                                                         "views":  [
+                                                                                       "near",
+                                                                                       "cab"
+                                                                                   ],
+                                                                         "walk_limit":  0
+                                                                     },
+                                                  "logcat_error_lines":  [
+
+                                                                         ],
+                                                  "day_phase_events":  [
+
+                                                                       ]
+                                              },
+                                              {
+                                                  "label":  "B1-night",
+                                                  "battery_before_c":  28,
+                                                  "battery_after_c":  28,
+                                                  "finished":  "2026-12-13T18:11:47.6047300+01:00",
+                                                  "metadata_hitch":  {
+                                                                         "day_auto":  false,
+                                                                         "day_auto_minutes":  0,
+                                                                         "day_progress":  -1.0,
+                                                                         "gameplay":  true,
+                                                                         "minor_threshold_ms":  45.0,
+                                                                         "no_probes":  true,
+                                                                         "probe_mode":  false,
+                                                                         "seconds":  25.0,
+                                                                         "shadows":  -1,
+                                                                         "sky_datetime":  "2026-12-24T23:30:00",
+                                                                         "sky_mode":  "astronomical",
+                                                                         "sky_phase":  "night",
+                                                                         "sky_renderer":  "auto",
+                                                                         "sky_renderer_resolved":  "standard",
+                                                                         "sky_weather":  "",
+                                                                         "threshold_ms":  45.0,
+                                                                         "traffic_paused":  false,
+                                                                         "viewport_scale":  1.0,
+                                                                         "views":  [
+                                                                                       "near",
+                                                                                       "cab"
+                                                                                   ],
+                                                                         "walk_limit":  0
+                                                                     },
+                                                  "logcat_error_lines":  [
+
+                                                                         ],
+                                                  "day_phase_events":  [
+                                                                           {
+                                                                               "mode":  "near",
+                                                                               "phase":  "night",
+                                                                               "progress":  0.0,
+                                                                               "t":  0.03
+                                                                           },
+                                                                           {
+                                                                               "mode":  "cab",
+                                                                               "phase":  "night",
+                                                                               "progress":  0.0,
+                                                                               "t":  0.07
+                                                                           }
+                                                                       ]
+                                              },
+                                              {
+                                                  "label":  "B2-night",
+                                                  "battery_before_c":  28,
+                                                  "battery_after_c":  28,
+                                                  "finished":  "2026-12-13T18:13:44.6984956+01:00",
+                                                  "metadata_hitch":  {
+                                                                         "day_auto":  false,
+                                                                         "day_auto_minutes":  0,
+                                                                         "day_progress":  -1.0,
+                                                                         "gameplay":  true,
+                                                                         "minor_threshold_ms":  45.0,
+                                                                         "no_probes":  true,
+                                                                         "probe_mode":  false,
+                                                                         "seconds":  25.0,
+                                                                         "shadows":  -1,
+                                                                         "sky_datetime":  "2026-12-24T23:30:00",
+                                                                         "sky_mode":  "astronomical",
+                                                                         "sky_phase":  "night",
+                                                                         "sky_renderer":  "auto",
+                                                                         "sky_renderer_resolved":  "standard",
+                                                                         "sky_weather":  "",
+                                                                         "threshold_ms":  45.0,
+                                                                         "traffic_paused":  false,
+                                                                         "viewport_scale":  1.0,
+                                                                         "views":  [
+                                                                                       "near",
+                                                                                       "cab"
+                                                                                   ],
+                                                                         "walk_limit":  0
+                                                                     },
+                                                  "logcat_error_lines":  [
+
+                                                                         ],
+                                                  "day_phase_events":  [
+                                                                           {
+                                                                               "mode":  "near",
+                                                                               "phase":  "night",
+                                                                               "progress":  0.0,
+                                                                               "t":  0.03
+                                                                           },
+                                                                           {
+                                                                               "mode":  "cab",
+                                                                               "phase":  "night",
+                                                                               "progress":  0.0,
+                                                                               "t":  0.08
+                                                                           }
+                                                                       ]
+                                              },
+                                              {
+                                                  "label":  "A2-night",
+                                                  "battery_before_c":  28,
+                                                  "battery_after_c":  29,
+                                                  "finished":  "2026-12-13T18:15:13.8236506+01:00",
+                                                  "metadata_hitch":  {
+                                                                         "gameplay":  true,
+                                                                         "minor_threshold_ms":  45.0,
+                                                                         "no_probes":  true,
+                                                                         "probe_mode":  false,
+                                                                         "seconds":  25.0,
+                                                                         "shadows":  -1,
+                                                                         "sky_datetime":  "2026-12-24T23:30:00",
+                                                                         "sky_mode":  "astronomical",
+                                                                         "sky_phase":  "night",
+                                                                         "sky_renderer":  "auto",
+                                                                         "sky_renderer_resolved":  "standard",
+                                                                         "sky_weather":  "",
+                                                                         "threshold_ms":  45.0,
+                                                                         "traffic_paused":  false,
+                                                                         "viewport_scale":  1.0,
+                                                                         "views":  [
+                                                                                       "near",
+                                                                                       "cab"
+                                                                                   ],
+                                                                         "walk_limit":  0
+                                                                     },
+                                                  "logcat_error_lines":  [
+
+                                                                         ],
+                                                  "day_phase_events":  [
+
+                                                                       ]
+                                              }
+                                          ]
+                            },
+    "abba_day_near":  {
+                          "params":  "-SkyBenchPhase day, -HitchViews near, 25 s",
+                          "legs":  {
+                                       "A1":  {
+                                                  "mode":  "near",
+                                                  "mean_ms":  16.83,
+                                                  "p50_ms":  16.58,
+                                                  "p95_ms":  19.41,
+                                                  "p99_ms":  21.63,
+                                                  "max_ms":  50.74,
+                                                  "frames":  1486,
+                                                  "draw_calls_mean":  264.058546433378,
+                                                  "car_distance":  11577.4639697969,
+                                                  "train_distance":  3666.68961285241,
+                                                  "viewport_3d":  [
+                                                                      2000,
+                                                                      900
+                                                                  ],
+                                                  "over_50":  1,
+                                                  "slow_frames_ge_threshold":  1,
+                                                  "steady_from_5s":  {
+                                                                         "from_seconds":  5,
+                                                                         "mean_ms":  16.74,
+                                                                         "p95_ms":  19.01,
+                                                                         "p99_ms":  21.1,
+                                                                         "p50_ms":  16.54,
+                                                                         "max_ms":  40.44,
+                                                                         "frames":  1196
+                                                                     },
+                                                  "worst_top1":  {
+                                                                     "class":  "H4",
+                                                                     "wall_ms":  1797182623275.28,
+                                                                     "frame":  141,
+                                                                     "viewport_gpu_ms":  -1,
+                                                                     "viewport_cpu_ms":  -1,
+                                                                     "frame_ms":  50.74,
+                                                                     "t":  1.157,
+                                                                     "dominant":  ""
+                                                                 }
+                                              },
+                                       "B1":  {
+                                                  "mode":  "near",
+                                                  "mean_ms":  16.71,
+                                                  "p50_ms":  16.59,
+                                                  "p95_ms":  18.98,
+                                                  "p99_ms":  21.01,
+                                                  "max_ms":  45.22,
+                                                  "frames":  1497,
+                                                  "draw_calls_mean":  267.053440213761,
+                                                  "car_distance":  11465.2183560608,
+                                                  "train_distance":  3590.31852504797,
+                                                  "viewport_3d":  [
+                                                                      2000,
+                                                                      900
+                                                                  ],
+                                                  "over_50":  0,
+                                                  "slow_frames_ge_threshold":  1,
+                                                  "steady_from_5s":  {
+                                                                         "from_seconds":  5,
+                                                                         "mean_ms":  16.67,
+                                                                         "p95_ms":  18.76,
+                                                                         "p99_ms":  20.82,
+                                                                         "p50_ms":  16.59,
+                                                                         "max_ms":  45.22,
+                                                                         "frames":  1201
+                                                                     },
+                                                  "worst_top1":  {
+                                                                     "class":  "H5",
+                                                                     "wall_ms":  1797182692793.84,
+                                                                     "frame":  1119,
+                                                                     "viewport_gpu_ms":  -1,
+                                                                     "viewport_cpu_ms":  -1,
+                                                                     "frame_ms":  45.225,
+                                                                     "t":  17.458,
+                                                                     "dominant":  ""
+                                                                 }
+                                              },
+                                       "B2":  {
+                                                  "mode":  "near",
+                                                  "mean_ms":  16.81,
+                                                  "p50_ms":  16.67,
+                                                  "p95_ms":  19.5,
+                                                  "p99_ms":  21.49,
+                                                  "max_ms":  41.08,
+                                                  "frames":  1488,
+                                                  "draw_calls_mean":  267.053091397849,
+                                                  "car_distance":  12526.1291899607,
+                                                  "train_distance":  3589.69400493614,
+                                                  "viewport_3d":  [
+                                                                      2000,
+                                                                      900
+                                                                  ],
+                                                  "over_50":  0,
+                                                  "slow_frames_ge_threshold":  0,
+                                                  "steady_from_5s":  {
+                                                                         "from_seconds":  5,
+                                                                         "mean_ms":  16.79,
+                                                                         "p95_ms":  19.56,
+                                                                         "p99_ms":  21.17,
+                                                                         "p50_ms":  16.68,
+                                                                         "max_ms":  41.08,
+                                                                         "frames":  1192
+                                                                     },
+                                                  "worst_top1":  null
+                                              },
+                                       "A2":  {
+                                                  "mode":  "near",
+                                                  "mean_ms":  16.73,
+                                                  "p50_ms":  16.58,
+                                                  "p95_ms":  19.02,
+                                                  "p99_ms":  21.32,
+                                                  "max_ms":  43.35,
+                                                  "frames":  1495,
+                                                  "draw_calls_mean":  264.053511705686,
+                                                  "car_distance":  11503.8336879835,
+                                                  "train_distance":  3587.65416559577,
+                                                  "viewport_3d":  [
+                                                                      2000,
+                                                                      900
+                                                                  ],
+                                                  "over_50":  0,
+                                                  "slow_frames_ge_threshold":  0,
+                                                  "steady_from_5s":  {
+                                                                         "from_seconds":  5,
+                                                                         "mean_ms":  16.66,
+                                                                         "p95_ms":  18.83,
+                                                                         "p99_ms":  21.02,
+                                                                         "p50_ms":  16.56,
+                                                                         "max_ms":  36.21,
+                                                                         "frames":  1201
+                                                                     },
+                                                  "worst_top1":  null
+                                              }
+                                   },
+                          "direction":  "Bez konzistentnĂ­ho rozdĂ­lu: mean A 16,83/16,73 vs B 16,71/16,81 ms, P95 A 19,41/19,02 vs B 18,98/19,50 ms. Etapa II nemĂˇ ve Dni mÄ›Ĺ™itelnĂ˝ dopad.",
+                          "metas":  [
+                                        {
+                                            "label":  "A1-day",
+                                            "battery_before_c":  30,
+                                            "battery_after_c":  30,
+                                            "finished":  "2026-12-13T18:24:17.8660932+01:00",
+                                            "metadata_hitch":  {
+                                                                   "gameplay":  true,
+                                                                   "minor_threshold_ms":  45.0,
+                                                                   "no_probes":  true,
+                                                                   "probe_mode":  false,
+                                                                   "seconds":  25.0,
+                                                                   "shadows":  -1,
+                                                                   "sky_datetime":  "",
+                                                                   "sky_mode":  "",
+                                                                   "sky_phase":  "day",
+                                                                   "sky_renderer":  "",
+                                                                   "sky_renderer_resolved":  "",
+                                                                   "sky_weather":  "",
+                                                                   "threshold_ms":  45.0,
+                                                                   "traffic_paused":  false,
+                                                                   "viewport_scale":  1.0,
+                                                                   "views":  [
+                                                                                 "near"
+                                                                             ],
+                                                                   "walk_limit":  0
+                                                               },
+                                            "logcat_error_lines":  [
+
+                                                                   ],
+                                            "day_phase_events":  [
+
+                                                                 ]
+                                        },
+                                        {
+                                            "label":  "B1-day",
+                                            "battery_before_c":  30,
+                                            "battery_after_c":  30,
+                                            "finished":  "2026-12-13T18:25:11.8769882+01:00",
+                                            "metadata_hitch":  {
+                                                                   "day_auto":  false,
+                                                                   "day_auto_minutes":  0,
+                                                                   "day_progress":  -1.0,
+                                                                   "gameplay":  true,
+                                                                   "minor_threshold_ms":  45.0,
+                                                                   "no_probes":  true,
+                                                                   "probe_mode":  false,
+                                                                   "seconds":  25.0,
+                                                                   "shadows":  -1,
+                                                                   "sky_datetime":  "",
+                                                                   "sky_mode":  "",
+                                                                   "sky_phase":  "day",
+                                                                   "sky_renderer":  "",
+                                                                   "sky_renderer_resolved":  "",
+                                                                   "sky_weather":  "",
+                                                                   "threshold_ms":  45.0,
+                                                                   "traffic_paused":  false,
+                                                                   "viewport_scale":  1.0,
+                                                                   "views":  [
+                                                                                 "near"
+                                                                             ],
+                                                                   "walk_limit":  0
+                                                               },
+                                            "logcat_error_lines":  [
+
+                                                                   ],
+                                            "day_phase_events":  [
+                                                                     {
+                                                                         "mode":  "near",
+                                                                         "phase":  "day",
+                                                                         "progress":  0.0,
+                                                                         "t":  0.03
+                                                                     }
+                                                                 ]
+                                        },
+                                        {
+                                            "label":  "B2-day",
+                                            "battery_before_c":  30,
+                                            "battery_after_c":  30,
+                                            "finished":  "2026-12-13T18:26:09.1483147+01:00",
+                                            "metadata_hitch":  {
+                                                                   "day_auto":  false,
+                                                                   "day_auto_minutes":  0,
+                                                                   "day_progress":  -1.0,
+                                                                   "gameplay":  true,
+                                                                   "minor_threshold_ms":  45.0,
+                                                                   "no_probes":  true,
+                                                                   "probe_mode":  false,
+                                                                   "seconds":  25.0,
+                                                                   "shadows":  -1,
+                                                                   "sky_datetime":  "",
+                                                                   "sky_mode":  "",
+                                                                   "sky_phase":  "day",
+                                                                   "sky_renderer":  "",
+                                                                   "sky_renderer_resolved":  "",
+                                                                   "sky_weather":  "",
+                                                                   "threshold_ms":  45.0,
+                                                                   "traffic_paused":  false,
+                                                                   "viewport_scale":  1.0,
+                                                                   "views":  [
+                                                                                 "near"
+                                                                             ],
+                                                                   "walk_limit":  0
+                                                               },
+                                            "logcat_error_lines":  [
+
+                                                                   ],
+                                            "day_phase_events":  [
+                                                                     {
+                                                                         "mode":  "near",
+                                                                         "phase":  "day",
+                                                                         "progress":  0.0,
+                                                                         "t":  0.03
+                                                                     }
+                                                                 ]
+                                        },
+                                        {
+                                            "label":  "A2-day",
+                                            "battery_before_c":  30,
+                                            "battery_after_c":  31,
+                                            "finished":  "2026-12-13T18:27:02.4924545+01:00",
+                                            "metadata_hitch":  {
+                                                                   "gameplay":  true,
+                                                                   "minor_threshold_ms":  45.0,
+                                                                   "no_probes":  true,
+                                                                   "probe_mode":  false,
+                                                                   "seconds":  25.0,
+                                                                   "shadows":  -1,
+                                                                   "sky_datetime":  "",
+                                                                   "sky_mode":  "",
+                                                                   "sky_phase":  "day",
+                                                                   "sky_renderer":  "",
+                                                                   "sky_renderer_resolved":  "",
+                                                                   "sky_weather":  "",
+                                                                   "threshold_ms":  45.0,
+                                                                   "traffic_paused":  false,
+                                                                   "viewport_scale":  1.0,
+                                                                   "views":  [
+                                                                                 "near"
+                                                                             ],
+                                                                   "walk_limit":  0
+                                                               },
+                                            "logcat_error_lines":  [
+
+                                                                   ],
+                                            "day_phase_events":  [
+
+                                                                 ]
+                                        }
+                                    ]
+                      },
+    "abba_2d_night_map":  {
+                              "params":  "-SkyBenchPhase night, -HitchViews map, 25 s; B1 se screenshoty (kontrola palety)",
+                              "legs":  {
+                                           "A1":  {
+                                                      "mode":  "map",
+                                                      "mean_ms":  17.92,
+                                                      "p50_ms":  17.17,
+                                                      "p95_ms":  24.39,
+                                                      "p99_ms":  31.77,
+                                                      "max_ms":  83.38,
+                                                      "frames":  1395,
+                                                      "draw_calls_mean":  550.387813620072,
+                                                      "car_distance":  12517.5510116424,
+                                                      "train_distance":  3591.46573966742,
+                                                      "viewport_3d":  [
+                                                                          2000,
+                                                                          900
+                                                                      ],
+                                                      "over_50":  2,
+                                                      "slow_frames_ge_threshold":  2,
+                                                      "steady_from_5s":  {
+                                                                             "from_seconds":  5,
+                                                                             "mean_ms":  17.95,
+                                                                             "p95_ms":  24.65,
+                                                                             "p99_ms":  31.68,
+                                                                             "p50_ms":  17.15,
+                                                                             "max_ms":  54.63,
+                                                                             "frames":  1115
+                                                                         },
+                                                      "worst_top1":  {
+                                                                         "class":  "H5",
+                                                                         "wall_ms":  1797182849812.01,
+                                                                         "frame":  154,
+                                                                         "viewport_gpu_ms":  -1,
+                                                                         "viewport_cpu_ms":  -1,
+                                                                         "frame_ms":  83.384,
+                                                                         "t":  1.314,
+                                                                         "dominant":  ""
+                                                                     }
+                                                  },
+                                           "B1":  {
+                                                      "mode":  "map",
+                                                      "mean_ms":  17.59,
+                                                      "p50_ms":  16.84,
+                                                      "p95_ms":  22,
+                                                      "p99_ms":  27.51,
+                                                      "max_ms":  81.35,
+                                                      "frames":  1422,
+                                                      "draw_calls_mean":  552.037271448664,
+                                                      "car_distance":  12517.4715257883,
+                                                      "train_distance":  3593.30546016805,
+                                                      "viewport_3d":  [
+                                                                          2000,
+                                                                          900
+                                                                      ],
+                                                      "over_50":  1,
+                                                      "slow_frames_ge_threshold":  1,
+                                                      "steady_from_5s":  {
+                                                                             "from_seconds":  5,
+                                                                             "mean_ms":  17.6,
+                                                                             "p95_ms":  22.1,
+                                                                             "p99_ms":  26.63,
+                                                                             "p50_ms":  16.85,
+                                                                             "max_ms":  41.18,
+                                                                             "frames":  1138
+                                                                         },
+                                                      "worst_top1":  {
+                                                                         "class":  "H5",
+                                                                         "wall_ms":  1797182902619.74,
+                                                                         "frame":  154,
+                                                                         "viewport_gpu_ms":  -1,
+                                                                         "viewport_cpu_ms":  -1,
+                                                                         "frame_ms":  81.348,
+                                                                         "t":  1.323,
+                                                                         "dominant":  ""
+                                                                     }
+                                                  },
+                                           "B2":  {
+                                                      "mode":  "map",
+                                                      "mean_ms":  18.14,
+                                                      "p50_ms":  17.12,
+                                                      "p95_ms":  26.66,
+                                                      "p99_ms":  34.81,
+                                                      "max_ms":  79.71,
+                                                      "frames":  1378,
+                                                      "draw_calls_mean":  553.010885341074,
+                                                      "car_distance":  12505.7633092497,
+                                                      "train_distance":  3586.74293840118,
+                                                      "viewport_3d":  [
+                                                                          2000,
+                                                                          900
+                                                                      ],
+                                                      "over_50":  1,
+                                                      "slow_frames_ge_threshold":  1,
+                                                      "steady_from_5s":  {
+                                                                             "from_seconds":  5,
+                                                                             "mean_ms":  18.27,
+                                                                             "p95_ms":  27.32,
+                                                                             "p99_ms":  34.81,
+                                                                             "p50_ms":  17.14,
+                                                                             "max_ms":  43.17,
+                                                                             "frames":  1096
+                                                                         },
+                                                      "worst_top1":  {
+                                                                         "class":  "H5",
+                                                                         "wall_ms":  1797182957445.69,
+                                                                         "frame":  159,
+                                                                         "viewport_gpu_ms":  -1,
+                                                                         "viewport_cpu_ms":  -1,
+                                                                         "frame_ms":  79.711,
+                                                                         "t":  1.318,
+                                                                         "dominant":  ""
+                                                                     }
+                                                  },
+                                           "A2":  {
+                                                      "mode":  "map",
+                                                      "mean_ms":  18.18,
+                                                      "p50_ms":  17.36,
+                                                      "p95_ms":  25.78,
+                                                      "p99_ms":  34.27,
+                                                      "max_ms":  80.51,
+                                                      "frames":  1376,
+                                                      "draw_calls_mean":  550.99636627907,
+                                                      "car_distance":  12515.7662487477,
+                                                      "train_distance":  3590.44803702179,
+                                                      "viewport_3d":  [
+                                                                          2000,
+                                                                          900
+                                                                      ],
+                                                      "over_50":  1,
+                                                      "slow_frames_ge_threshold":  1,
+                                                      "steady_from_5s":  {
+                                                                             "from_seconds":  5,
+                                                                             "mean_ms":  18.33,
+                                                                             "p95_ms":  26.86,
+                                                                             "p99_ms":  34.27,
+                                                                             "p50_ms":  17.6,
+                                                                             "max_ms":  41.41,
+                                                                             "frames":  1092
+                                                                         },
+                                                      "worst_top1":  {
+                                                                         "class":  "H5",
+                                                                         "wall_ms":  1797183011873.75,
+                                                                         "frame":  158,
+                                                                         "viewport_gpu_ms":  -1,
+                                                                         "viewport_cpu_ms":  -1,
+                                                                         "frame_ms":  80.506,
+                                                                         "t":  1.317,
+                                                                         "dominant":  ""
+                                                                     }
+                                                  }
+                                       },
+                              "direction":  "Ĺ um mezi bÄ›hy pĹ™evyĹˇuje pĹ™Ă­padnĂ˝ rozdĂ­l: mean A 17,92/18,18 vs B 17,59/18,14 ms, P95 A 24,39/25,78 vs B 22,00/26,66 ms. KonzistentnĂ­ zpomalenĂ­ B, kterĂ© interim A7 namÄ›Ĺ™il (+1,2-1,5 ms), se na G73 nereprodukuje; vĹˇechna P95 s rezervou pod limitem 33,3 ms.",
+                              "metas":  [
+                                            {
+                                                "label":  "A1-map",
+                                                "battery_before_c":  31,
+                                                "battery_after_c":  31,
+                                                "finished":  "2026-12-13T18:28:03.3919841+01:00",
+                                                "metadata_hitch":  {
+                                                                       "gameplay":  true,
+                                                                       "minor_threshold_ms":  45.0,
+                                                                       "no_probes":  true,
+                                                                       "probe_mode":  false,
+                                                                       "seconds":  25.0,
+                                                                       "shadows":  -1,
+                                                                       "sky_datetime":  "",
+                                                                       "sky_mode":  "",
+                                                                       "sky_phase":  "night",
+                                                                       "sky_renderer":  "",
+                                                                       "sky_renderer_resolved":  "",
+                                                                       "sky_weather":  "",
+                                                                       "threshold_ms":  45.0,
+                                                                       "traffic_paused":  false,
+                                                                       "viewport_scale":  1.0,
+                                                                       "views":  [
+                                                                                     "map"
+                                                                                 ],
+                                                                       "walk_limit":  0
+                                                                   },
+                                                "logcat_error_lines":  [
+
+                                                                       ],
+                                                "day_phase_events":  [
+
+                                                                     ]
+                                            },
+                                            {
+                                                "label":  "B1-map",
+                                                "battery_before_c":  31,
+                                                "battery_after_c":  31,
+                                                "finished":  "2026-12-13T18:28:56.0297291+01:00",
+                                                "metadata_hitch":  {
+                                                                       "day_auto":  false,
+                                                                       "day_auto_minutes":  0,
+                                                                       "day_progress":  -1.0,
+                                                                       "gameplay":  true,
+                                                                       "minor_threshold_ms":  45.0,
+                                                                       "no_probes":  true,
+                                                                       "probe_mode":  false,
+                                                                       "seconds":  25.0,
+                                                                       "shadows":  -1,
+                                                                       "sky_datetime":  "",
+                                                                       "sky_mode":  "",
+                                                                       "sky_phase":  "night",
+                                                                       "sky_renderer":  "",
+                                                                       "sky_renderer_resolved":  "",
+                                                                       "sky_weather":  "",
+                                                                       "threshold_ms":  45.0,
+                                                                       "traffic_paused":  false,
+                                                                       "viewport_scale":  1.0,
+                                                                       "views":  [
+                                                                                     "map"
+                                                                                 ],
+                                                                       "walk_limit":  0
+                                                                   },
+                                                "logcat_error_lines":  [
+
+                                                                       ],
+                                                "day_phase_events":  [
+                                                                         {
+                                                                             "mode":  "map",
+                                                                             "phase":  "night",
+                                                                             "progress":  0.0,
+                                                                             "t":  0.03
+                                                                         }
+                                                                     ]
+                                            },
+                                            {
+                                                "label":  "B2-map",
+                                                "battery_before_c":  31,
+                                                "battery_after_c":  31,
+                                                "finished":  "2026-12-13T18:29:52.9178971+01:00",
+                                                "metadata_hitch":  {
+                                                                       "day_auto":  false,
+                                                                       "day_auto_minutes":  0,
+                                                                       "day_progress":  -1.0,
+                                                                       "gameplay":  true,
+                                                                       "minor_threshold_ms":  45.0,
+                                                                       "no_probes":  true,
+                                                                       "probe_mode":  false,
+                                                                       "seconds":  25.0,
+                                                                       "shadows":  -1,
+                                                                       "sky_datetime":  "",
+                                                                       "sky_mode":  "",
+                                                                       "sky_phase":  "night",
+                                                                       "sky_renderer":  "",
+                                                                       "sky_renderer_resolved":  "",
+                                                                       "sky_weather":  "",
+                                                                       "threshold_ms":  45.0,
+                                                                       "traffic_paused":  false,
+                                                                       "viewport_scale":  1.0,
+                                                                       "views":  [
+                                                                                     "map"
+                                                                                 ],
+                                                                       "walk_limit":  0
+                                                                   },
+                                                "logcat_error_lines":  [
+
+                                                                       ],
+                                                "day_phase_events":  [
+                                                                         {
+                                                                             "mode":  "map",
+                                                                             "phase":  "night",
+                                                                             "progress":  0.0,
+                                                                             "t":  0.04
+                                                                         }
+                                                                     ]
+                                            },
+                                            {
+                                                "label":  "A2-map",
+                                                "battery_before_c":  31,
+                                                "battery_after_c":  31,
+                                                "finished":  "2026-12-13T18:30:45.3746921+01:00",
+                                                "metadata_hitch":  {
+                                                                       "gameplay":  true,
+                                                                       "minor_threshold_ms":  45.0,
+                                                                       "no_probes":  true,
+                                                                       "probe_mode":  false,
+                                                                       "seconds":  25.0,
+                                                                       "shadows":  -1,
+                                                                       "sky_datetime":  "",
+                                                                       "sky_mode":  "",
+                                                                       "sky_phase":  "night",
+                                                                       "sky_renderer":  "",
+                                                                       "sky_renderer_resolved":  "",
+                                                                       "sky_weather":  "",
+                                                                       "threshold_ms":  45.0,
+                                                                       "traffic_paused":  false,
+                                                                       "viewport_scale":  1.0,
+                                                                       "views":  [
+                                                                                     "map"
+                                                                                 ],
+                                                                       "walk_limit":  0
+                                                                   },
+                                                "logcat_error_lines":  [
+
+                                                                       ],
+                                                "day_phase_events":  [
+
+                                                                     ]
+                                            }
+                                        ]
+                          },
+    "automatic_cycle_B":  {
+                              "params":  "B, -DayAuto 1 -DayAutoMinutes 10 -DayProgress 0,76, -HitchViews near, 75 s, astronomickĂˇ obloha, renderer auto (resolved standard)",
+                              "case":  {
+                                           "mode":  "near",
+                                           "mean_ms":  16.91,
+                                           "p50_ms":  16.49,
+                                           "p95_ms":  20.89,
+                                           "p99_ms":  32.6,
+                                           "max_ms":  44.4,
+                                           "frames":  4436,
+                                           "draw_calls_mean":  257.333408476105,
+                                           "car_distance":  37390.582785144,
+                                           "train_distance":  11758.9944467656,
+                                           "over_50":  0,
+                                           "slow_frames_ge_threshold":  0,
+                                           "steady_from_5s":  {
+                                                                  "from_seconds":  5,
+                                                                  "mean_ms":  16.88,
+                                                                  "p95_ms":  20.89,
+                                                                  "p99_ms":  32.47,
+                                                                  "p50_ms":  16.46,
+                                                                  "max_ms":  44.4,
+                                                                  "frames":  4147
+                                                              }
+                                       },
+                              "transition":  "PĹ™echod VeÄŤer-\u003eNoc zaznamenĂˇn BENCH_DAY_PHASE v t=51,06 s (progress 0,845). NejhorĹˇĂ­ snĂ­mek celĂ©ho bÄ›hu 44,4 ms, ĹľĂˇdnĂ˝ snĂ­mek \u003e= 45 ms (slow=0, over_50=0, 4436 snĂ­mkĹŻ). Ĺ piÄŤka 133 ms z interim A7 (sestavenĂ­ pĹ™ed opravou lehkĂ© cesty pĹ™echodu) se na G73 s B neprojevila.",
+                              "day_phase_events":  [
+                                                       {
+                                                           "mode":  "near",
+                                                           "phase":  "evening",
+                                                           "progress":  0.760031167407407,
+                                                           "t":  0.04
+                                                       },
+                                                       {
+                                                           "mode":  "near",
+                                                           "phase":  "night",
+                                                           "progress":  0.845142933703615,
+                                                           "t":  51.06
+                                                       }
+                                                   ]
+                          },
+    "logcat":  "SouhrnnÄ› bez chyb: vĹˇech 16 ĂşspÄ›ĹˇnĂ˝ch bÄ›hĹŻ mĂˇ prĂˇzdnĂ© logcat_error_lines (godot stream bez SCRIPT ERROR/ERROR/VIEW3D_FAILED); pĹ™Ă­mĂ˝ grep zaĹ™Ă­zenĂ­ bez VLACKY-5 podpisĹŻ (viz compatibility_B.shader_and_vlacky5).",
+    "commands":  [
+                     "tools/experiment-3d-android.ps1 -Fixture regular -Profile hitch_gameplay -Device ZY22HCGNVX -KeepInstalled -FrameGuard off -HitchNoProbes -HitchWalkLimit 0 -HitchThreshold 45 -MeasureSeconds 25 -HitchViews both -SkyBenchPhase night -SkyBenchMode astronomical -SkyBenchRenderer auto -SkyBenchDatetime 2026-12-24T23:30:00 [-Apk \u003cA|B\u003e] (ABBA noc A1,B1,B2,A2)",
+                     "-HitchViews near -SkyBenchPhase day (ABBA den; screenshot C3 navĂ­c s mÄ›sĂ­ÄŤnĂ­m datem ne)",
+                     "-HitchViews map -SkyBenchPhase night (ABBA 2D mapa; B1 se screenshoty)",
+                     "-MeasureSeconds 75 -HitchViews near -DayAuto 1 -DayAutoMinutes 10 -DayProgress 0.76 -SkyBenchMode astronomical -SkyBenchRenderer auto -TimeoutSeconds 300 (jen B)",
+                     "Kompatibilita: B -Screenshots -MeasureSeconds 15 -SkyBenchPhase night|day -SkyBenchMode astronomical -SkyBenchRenderer auto [-SkyBenchDatetime 2026-12-24T23:30:00 | 2026-06-29T23:30:00]"
+                 ],
+    "screenshots_dir":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-asky2-bench-g73\\ (shot-*.png nahoĹ™e; surovĂ© bÄ›hy v podadresĂˇĹ™Ă­ch \u003clabel\u003e)",
+    "raw_data_dir":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-asky2-bench-g73\\",
+    "conclusion":  "Fallback standard na skuteÄŤnĂ©m PowerVR Moto G73 je funkÄŤnĂ­: auto volĂ­ standard, ĹľĂˇdnĂ© shader chyby ani VLACKY-5 pĂˇd v 16 bÄ›zĂ­ch, hvÄ›zdy a 2D noÄŤnĂ­ paleta vizuĂˇlnÄ› ovÄ›Ĺ™eny, dennĂ­ scĂ©na ÄŤistĂˇ. VĂ˝konnostnÄ› je B na G73 vĹŻÄŤi A v noci, dni i 2D mapÄ› bez mÄ›Ĺ™itelnĂ©ho rozdĂ­lu (ABBA); automatickĂ˝ pĹ™echod VeÄŤer-\u003eNoc nestojĂ­ ĹľĂˇdnĂ˝ snĂ­mek nad 45 ms. JedinĂ˝ limitnĂ­ nĂˇlez je spoleÄŤnĂ˝ obÄ›ma ramenĹŻm: celĂ©-okno P95 kabiny v noci 35,7-36,9 ms nad limitem 33,3 ms kvĹŻli teplĂ˝m snĂ­mkĹŻm pĹ™i vstupu do kabiny (t \u003c 3,4 s); ustĂˇlenĂ© P95 od 5 s je 32,1-32,8 ms. MÄ›sĂ­ÄŤnĂ­ a sluneÄŤnĂ­ kotouÄŤ nebyly pevnĂ˝mi kamerami harnessu zachyceny do zĂˇbÄ›ru (5 pokusĹŻ), jejich bezchybnĂ˝ bÄ›h na standard cestÄ› doklĂˇdajĂ­ ÄŤistĂ© logy a draw cally; vizuĂˇlnĂ­ potvrzenĂ­ kotouÄŤe na zaĹ™Ă­zenĂ­ zĹŻstĂˇvĂˇ jako otevĹ™enĂ˝ bod.",
+    "risks":  [
+                  "MÄ›sĂ­ÄŤnĂ­ kotouÄŤ (CPU textura fallbacku) vizuĂˇlnÄ› neovÄ›Ĺ™en na zaĹ™Ă­zenĂ­: pevnĂ© kamery harnessu (nadhled dolĹŻ, kabina po smyÄŤce) jej pĹ™i testovanĂ˝ch datech nedostaly do zĂˇbÄ›ru. DoporuÄŤenĂ­: krĂˇtkĂ© ruÄŤnĂ­ ovÄ›Ĺ™enĂ­ pohledem nahoru z kabiny ve volnĂ© hĹ™e (benchmark nainstalovanĂ˝ ponechĂˇn).",
+                  "Kabina v noci: teplĂˇ shlukovĂˇ ĹˇpiÄŤka pĹ™i vstupu do pohledu (snĂ­mky 50-170 ms v t \u003c 3,4 s, vĹˇechna ramena vÄŤ. baseline A) zvedĂˇ celooknovĂ© P95 nad limit; ustĂˇlenĂ© P95 limit plnĂ­. Jde o pĹ™edexistujĂ­cĂ­ vlastnost vstupu do kabiny, ne regresi Etapy II; pĹ™i ladÄ›nĂ­ kabiny na G73 sledovat samostatnÄ›.",
+                  "JednorĂˇzovĂ© extrĂ©mnĂ­ snĂ­mky: A1-night near max 479 ms (1 snĂ­mek \u003e 50 ms z 1465, prvnĂ­ bÄ›h po instalaci A) a C6 cab max 459 ms; nereprodukovanĂ© v opakovĂˇnĂ­ch, P95/dotÄŤenĂ© statistiky robustnĂ­. Sledovat pĹ™i soubÄ›hu s jinĂ˝m vlĂˇknem pĹ™es adb.",
+                  "2D mapa: rozptyl P95 mezi bÄ›hy 22,0-26,7 ms je vÄ›tĹˇĂ­ neĹľ rozdĂ­l A/B; zĂˇvÄ›r o 2D cenÄ› Etapy II na G73 je limitovanĂ˝ Ĺˇumem (na rozdĂ­l od ÄŤistĹˇĂ­ho A7 ABBA).",
+                  "MÄ›Ĺ™enĂ­ probĂ­halo pĹ™i soubÄ›ĹľnĂ©m mÄ›Ĺ™enĂ­ A7 pĹ™es stejnĂ˝ adb server; jeden bÄ›h (C3 prvnĂ­ pokus) selhal na infra chybÄ› adb a byl opakovĂˇn. Teploty baterie 28-31 Â°C, tepelnĂ© omezenĂ­ nepozorovĂˇno."
+              ]
+}
