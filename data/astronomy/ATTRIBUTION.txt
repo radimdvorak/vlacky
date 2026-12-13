@@ -1,14 +1,13 @@
-Yale Bright Star Catalogue, 5th Revised Edition
-CDS VizieR V/50 -- Hoffleit, D. & Warren, W. H. Jr. (1991)
+HYG Database v4.1 -- David Nash / Astronomy Nexus
+https://github.com/astronexus/HYG-Database
 
-The star positions, magnitudes and colours in data/astronomy/bsc5_stars.bin
-were derived from the Bright Star Catalogue, 5th Revised Ed. (Hoffleit &
-Warren 1991), distributed by the NASA Astronomical Data Center (ADC) and
-the Centre de Donnees astronomiques de Strasbourg (CDS) as VizieR V/50.
+The star positions, magnitudes and colours in data/astronomy/hyg_stars.bin
+were derived from the HYG Database v4.1 (hygdata_v41.csv), a curated
+compilation based on the Hipparcos, Yale Bright Star, Gliese and other
+catalogues. HYG v4.1 and this derived data file are licensed under the
+Creative Commons Attribution-ShareAlike 4.0 International License
+(CC BY-SA 4.0); see data/astronomy/LICENSE for the full license text and
+the scope note (the game code itself remains MIT-licensed).
 
-The source catalogue is a United States Government work (NASA/GSFC ADC)
-in the public domain. This derived binary catalog may be redistributed
-under the MIT License of this project with this attribution retained.
-
-Suggested scientific citation: Hoffleit, D. & Warren, W. H. Jr. 1991,
-The Bright Star Catalogue, 5th Revised Ed. (Yale University Observatory).
+Suggested citation: Nash, D. (Astronomy Nexus), HYG Database v4.1,
+https://github.com/astronexus/HYG-Database (CC BY-SA 4.0).

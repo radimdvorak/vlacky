@@ -1,5 +1,5 @@
 extends RefCounted
-## Loader for the compact BSC5 runtime catalog (data/astronomy/bsc5_stars.bin,
+## Loader for the compact HYG v4.1 runtime catalog (data/astronomy/hyg_stars.bin,
 ## AST1 format built by tools/astronomy/build_star_catalog.py). Pure data:
 ## J2000 unit vectors plus magnitudes, B-V colours and HR ids, sorted by
 ## Vmag ascending so any magnitude limit is a simple prefix. No Node and
@@ -8,7 +8,7 @@ extends RefCounted
 const MAGIC := "AST1"
 const HEADER_BYTES := 16
 const RECORD_BYTES := 16
-const DEFAULT_PATH := "res://data/astronomy/bsc5_stars.bin"
+const DEFAULT_PATH := "res://data/astronomy/hyg_stars.bin"
 const FALLBACK_BV := 0.45
 
 var vectors := PackedVector3Array()
@@ -21,7 +21,7 @@ var loaded := false
 var load_error := OK
 
 
-## Loads `path` (default: the shipped BSC5 catalog). Returns true on success;
+## Loads `path` (default: the shipped HYG catalog). Returns true on success;
 ## on failure `load_error` holds the Godot Error and the arrays stay empty.
 func load_catalog(path := DEFAULT_PATH) -> bool:
 	vectors.clear()

@@ -43,7 +43,7 @@ const REFERENCES := [
 static func run(check: Callable) -> void:
 	_jd_checks(check)
 	var catalog = StarCatalog.new()
-	check.call(catalog.load_catalog(), "BSC5 catalog loads from res:// (offline)")
+	check.call(catalog.load_catalog(), "HYG catalog loads from res:// (offline)")
 	_catalog_checks(check, catalog)
 	_reference_checks(check, catalog)
 	_orientation_checks(check, catalog)
@@ -92,17 +92,20 @@ static func _jd_checks(check: Callable) -> void:
 
 
 static func _catalog_checks(check: Callable, catalog) -> void:
-	check.call(catalog.star_count() == 5080, "Catalog holds 5080 stars with Vmag <= 6.0 (got %d)" % catalog.star_count())
-	check.call(catalog.count_below(5.505) == 2887, "Stars with Vmag <= 5.5 form a 2887-star prefix")
-	check.call(catalog.count_below(4.805) == 1267, "Stars with Vmag <= 4.8 form a 1267-star prefix")
+	check.call(catalog.star_count() == 5070, "Catalog holds 5070 stars with Vmag <= 6.0 (got %d)" % catalog.star_count())
+	check.call(catalog.count_below(5.505) == 2865, "Stars with Vmag <= 5.5 form a 2865-star prefix")
+	check.call(catalog.count_below(4.805) == 1295, "Stars with Vmag <= 4.8 form a 1295-star prefix")
 	var sorted := true
 	for i in range(0, catalog.star_count() - 1, 137):
 		sorted = sorted and catalog.magnitudes[i] <= catalog.magnitudes[i + 1]
-	check.call(sorted and absf(catalog.magnitudes[0] + 1.46) < 0.001, "Catalog is sorted by Vmag ascending, brightest first")
+	check.call(sorted and absf(catalog.magnitudes[0] + 1.44) < 0.001, "Catalog is sorted by Vmag ascending, brightest first")
 	var sirius: int = catalog.find_by_hr(2491)
-	check.call(sirius == 0 and absf(catalog.magnitudes[sirius] + 1.46) < 0.001 and absf(catalog.bv_values[sirius]) < 0.001, "HR 2491 is Sirius, the brightest star")
-	for hr_id in [424, 7001, 2061, 1713, 7924, 7557, 5340, 4301, 5191, 1708, 3982, 1457]:
+	check.call(sirius == 0 and absf(catalog.magnitudes[sirius] + 1.44) < 0.001 and absf(catalog.bv_values[sirius] - 0.009) < 0.002, "HR 2491 is Sirius, the brightest star")
+	for hr_id in [424, 7001, 2061, 1713, 7924, 7557, 5340, 4301, 5191, 1708, 3982, 1457, 1852]:
 		check.call(catalog.find_by_hr(hr_id) >= 0, "Control star HR %d is in the catalog" % hr_id)
+	# Mintaka (HR 1852, delta Ori) sits just south of the equator: dec -0.299 deg.
+	var mintaka_vec: Vector3 = catalog.vectors[catalog.find_by_hr(1852)]
+	check.call(absf(rad_to_deg(asin(clampf(mintaka_vec.z, -1.0, 1.0))) + 0.2991) < 0.001, "Mintaka J2000 declination is -00 17 57")
 	check.call(catalog.find_by_hr(99999) == -1, "Unknown HR id is not found")
 	var polaris_vec: Vector3 = catalog.vectors[catalog.find_by_hr(424)]
 	check.call(absf(rad_to_deg(asin(clampf(polaris_vec.z, -1.0, 1.0))) - 89.2642) < 0.01, "Polaris J2000 declination is +89.26 deg")

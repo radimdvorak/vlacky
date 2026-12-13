@@ -19,7 +19,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 ## Nápady s prioritou (po postavičkách)
 
 - **Astronomical Sky (skutečná noční obloha a nebeské jevy ve 3D):** pětietapová koncepce ([work/astronomical-sky.md](work/astronomical-sky.md)):
-  1. **Etapa I – Starfield** *(experimentální větev `experiment/astronomical-sky`)*: skutečný offline katalog hvězd (Yale BSC5), rotace podle data/času/polohy, plynulý přechod den/noc, vizuální stylizace a výkonové A/B ověření na Galaxy Tab A7.
+  1. **Etapa I – Starfield** *(experimentální větev `experiment/astronomical-sky`)*: skutečný offline katalog hvězd (HYG Database v4.1, CC BY-SA 4.0 datový soubor), rotace podle data/času/polohy, plynulý přechod den/noc, vizuální stylizace a výkonové A/B ověření na Galaxy Tab A7.
   2. **Etapa II – Moon & Sun:** skutečná poloha a fáze Měsíce, poloha Slunce a soumrak, volitelná sezónní délka dne a noci při zachování nezávislého herního cyklu.
   3. **Etapa III – Deep Sky:** Mléčná dráha ve skutečné orientaci (NASA SVS 4851), viditelné planety (Venuše jako Jitřenka/Večernice), vliv měsíčního svitu, mlhy a oblačnosti.
   4. **Etapa IV – Planetarium:** spojnice a lokalizované názvy souhvězdí, režim pozorování oblohy, identifikace hvězd/planet a jednoduché dětské popisky.

@@ -2,7 +2,7 @@ extends SceneTree
 ## Practical comparison of the three starfield renderers for Etapa I on one
 ## world, one camera and one summer night (custom 2026-07-15 22:30 CEST):
 ##   A  catalog ArrayMesh + starfield.gdshader (the shipped renderer)
-##   B  2048x1024 equirect texture dome generated in temp from the same BSC5
+##   B  2048x1024 equirect texture dome generated in temp from the same HYG
 ##   C  1024x512 texture dome + the bright-star mesh of A (Vmag <= 3.0)
 ## Measures on this PC: frame time (mean/P95 over a slow camera orbit),
 ## draw calls added over the sky-less baseline, and asset/VRAM estimates.

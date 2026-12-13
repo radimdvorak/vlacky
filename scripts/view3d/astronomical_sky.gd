@@ -1,6 +1,6 @@
 extends Node3D
 ## The astronomical star sphere of the 3D view: one MeshInstance3D holding a
-## single ArrayMesh built once from the BSC5 catalog (no node per star, no
+## single ArrayMesh built once from the HYG catalog (no node per star, no
 ## per-frame allocation). Each frame only the node Basis (sidereal rotation
 ## with precession) and a few shader parameters change: star visibility by
 ## light phase (first bright stars in the Evening twilight, full sky at
