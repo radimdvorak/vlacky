@@ -189,6 +189,8 @@ Měřeno přes `hitch_gameplay` (fixture `regular`, reálný čas, `FrameGuard o
 
 Večer classic vs shader: Tab A7 near 23,84/25,79 vs 23,92/26,01 ms, cab 25,78/32,12 vs 25,94/32,84 ms; PC near 5,83/6,31 vs 4,57/5,25 ms, cab 5,80/6,89 vs 5,68/6,80 ms. Draw calls: hvězdné pole přidává +1 až +3 (Tab) resp. +3 až +5 (PC). Na Tab A7 je dopad v mezích variability běhů (opakovaný běh shaderu: near 23,94/25,90, cab 25,93/32,91 ms); logcat bez chyb kompilace `starfield.gdshader` na Adreno 610. Velikost APK 104 629 374 B, přidaná data katalogu ~86 KB (0,08 %). Během měření odhalen a opraven limit logcatu ~1 KB u `VIEW3D_META` (pole `hitch` nově jezdí v `VIEW3D_META_TEXT`).
 
+**Potvrzení po nezávislém review (11 nálezů zapracováno, nové APK s HYG v4.1, 20 s běhy):** Tab A7 Noc classic near/cab mean/P95 23,90/26,11 a 25,50/30,35 ms; Noc shader 23,99/25,87 a 25,67/30,64 ms; Noc standard 23,83/25,98 a 25,65/30,33 ms — beze změny závěru (dopad v mezích variability běhů, logcat čistý). Velikost APK 104 640 328 B. Regrese `Full`: 11 355 kontrol, 0 selhaných sad.
+
 ### 5.4 Otevřená rizika (Etapa I)
 
 - Ověření fallbacku `standard` na skutečném PowerVR zařízení (Moto G73) zatím chybí — na Tab A7 (Adreno) běží stejně rychle jako shader; na PowerVR je určen právě jako bezpečná cesta bez vlastního shaderu.

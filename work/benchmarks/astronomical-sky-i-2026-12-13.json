@@ -2,7 +2,7 @@
   "title": "Astronomical Sky I: rychlé A/B hvězdného pole (PC + Galaxy Tab A7)",
   "date": "2026-12-13",
   "method": "hitch_gameplay, fixture regular, realtime, FrameGuard off, HitchNoProbes; stejny svet, rozjeta vozidla (ujeta vzdalenost verifikovana). PC: RTX 4060 Laptop, 15 s pohled near+cab, uncapped (bez 120Hz vsync stropu). Tab A7 (SM-T500, Adreno 610, R9TR30LB53J): 25 s near+cab, jedno APK, behy pres -ReuseInstalled. Prepinace: -SkyBenchPhase/-SkyBenchMode/-SkyBenchRenderer (PC) a request JSON sky_phase/sky_mode/sky_renderer (Android).",
-  "apk": {"view3d_apk_bytes": 104629374, "catalog_bin_bytes": 81296, "manifest_bytes": 3672, "attribution_bytes": 775, "note": "Pridana data katalogu ~85,7 KB = 0,08 % APK."},
+  "apk": {"view3d_apk_bytes": 104640328, "catalog_bin_bytes": 81136, "manifest_bytes": 3672, "attribution_bytes": 775, "note": "HYG v4.1 katalog 81 136 B + manifest + atribuce ~85,6 KB = 0,08 % APK (velikost APK po prechodu BSC5->HYG a opravach review)."},
   "logcat": "Bez chyb kompilace starfield.gdshader na Adreno 610 (OpenGL ES 3.0) v behu shader; fallback standard bez vlastniho shaderu.",
   "pc": {
     "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
@@ -37,6 +37,17 @@
       {"phase": "evening", "mode": "astronomical", "renderer": "shader", "view": "cab", "mean_ms": 25.94, "p50_ms": 25.30, "p95_ms": 32.84, "draw_calls_mean": 222.0, "car_distance_world": 11479, "train_distance_world": 3591, "viewport_3d": [1600, 960]},
       {"phase": "night", "mode": "astronomical", "renderer": "shader", "view": "near", "mean_ms": 23.94, "p50_ms": 23.82, "p95_ms": 25.90, "draw_calls_mean": 265.2, "note": "opakovaný běh po opravě wrapperu (přesun hitch z VIEW3D_META do VIEW3D_META_TEXT), reprodukovatelnost"},
       {"phase": "night", "mode": "astronomical", "renderer": "shader", "view": "cab", "mean_ms": 25.93, "p50_ms": 25.51, "p95_ms": 32.91, "draw_calls_mean": 205.4, "note": "opakovaný běh"}
+    ]
+  },
+  "confirmation_after_review_fixes": {
+    "note": "Potvrzovaci behy po zapracovani 11 nalezu nezavisleho review (HYG v4.1, throttling fallbeck prestaveb, 64bit JD): nove APK, 20 s, hitch_gameplay regular, FrameGuard off, HitchNoProbes, jedno APK pres -ReuseInstalled; logcat bez chyb shaderu na Adreno 610.",
+    "runs": [
+      {"phase": "night", "mode": "classic", "renderer": "-", "view": "near", "mean_ms": 23.90, "p50_ms": 23.725, "p95_ms": 26.107, "draw_calls_mean": 262.2, "car_distance_world": 9486, "train_distance_world": 2094},
+      {"phase": "night", "mode": "classic", "renderer": "-", "view": "cab", "mean_ms": 25.50, "p50_ms": 25.165, "p95_ms": 30.351, "draw_calls_mean": 228.1, "car_distance_world": 10121, "train_distance_world": 2099},
+      {"phase": "night", "mode": "astronomical", "renderer": "shader", "view": "near", "mean_ms": 23.99, "p50_ms": 23.814, "p95_ms": 25.873, "draw_calls_mean": 265.2, "car_distance_world": 10126, "train_distance_world": 2095},
+      {"phase": "night", "mode": "astronomical", "renderer": "shader", "view": "cab", "mean_ms": 25.67, "p50_ms": 25.368, "p95_ms": 30.643, "draw_calls_mean": 229.4, "car_distance_world": 9480, "train_distance_world": 2096},
+      {"phase": "night", "mode": "astronomical", "renderer": "standard", "view": "near", "mean_ms": 23.83, "p50_ms": 23.706, "p95_ms": 25.975, "draw_calls_mean": 265.2, "car_distance_world": 9488, "train_distance_world": 2095},
+      {"phase": "night", "mode": "astronomical", "renderer": "standard", "view": "cab", "mean_ms": 25.65, "p50_ms": 25.296, "p95_ms": 30.332, "draw_calls_mean": 229.7, "car_distance_world": 9473, "train_distance_world": 2093}
     ]
   },
   "conclusion": "Na Tab A7 je dopad hvězdného pole v mezích variability běhů (mean/P95 classic vs shader vs standard se liší do ~0,5 ms, draw calls +1 až +3). Na PC uncapped je cena viditelná (~+0,8 až +1,4 ms P95, draw calls +3 až +5), ale absolutní časy zůstávají hluboko pod limity. Shader i standard fallback jsou na obou zařízeních zhruba stejně rychle; fallback je navíc bezpečný pro PowerVR."
