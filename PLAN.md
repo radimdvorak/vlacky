@@ -18,12 +18,11 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 
 ## Nápady s prioritou (po postavičkách)
 
-- **Astronomical Sky (skutečná noční obloha a nebeské jevy ve 3D):** pětietapová koncepce ([work/astronomical-sky.md](work/astronomical-sky.md)):
-  1. **Etapa I – Starfield** *(experimentální větev `experiment/astronomical-sky`)*: skutečný offline katalog hvězd (HYG Database v4.1, CC BY-SA 4.0 datový soubor), rotace podle data/času/polohy, plynulý přechod den/noc, vizuální stylizace a výkonové A/B ověření na Galaxy Tab A7.
-  2. **Etapa II – Moon & Sun:** skutečná poloha a fáze Měsíce, poloha Slunce a soumrak, volitelná sezónní délka dne a noci při zachování nezávislého herního cyklu.
-  3. **Etapa III – Deep Sky:** Mléčná dráha ve skutečné orientaci (NASA SVS 4851), viditelné planety (Venuše jako Jitřenka/Večernice), vliv měsíčního svitu, mlhy a oblačnosti.
-  4. **Etapa IV – Planetarium:** spojnice a lokalizované názvy souhvězdí, režim pozorování oblohy, identifikace hvězd/planet a jednoduché dětské popisky.
-  5. **Etapa V – Sky Events:** padající hvězdy a meteorické roje se skutečnými radianty, konjunkce planet, zatmění Měsíce/Slunce a jemná volitelná upozornění.
+- **Astronomical Sky (skutečná noční obloha a nebeské jevy ve 3D):** pětietapová koncepce ([work/astronomical-sky.md](work/astronomical-sky.md)). **Etapa I – Starfield + režim Noc** je dokončená a vydaná ve `0.38.0`; zbývají otevřené etapy II–V:
+  1. **Etapa II – Moon & Sun:** skutečná poloha a fáze Měsíce, jemné stříbrné odlesky Měsíce na vodní hladině, poloha Slunce a soumrak, volitelná sezónní délka dne a noci a plynulý cyklus `ráno → den → večer → noc → ráno` při zachování nezávislého herního přepínače. Navazuje na podněty z vizuálního hodnocení Etapy I (vše v rámci výkonnostního rozpočtu Galaxy Tab A7 bez plošného přidávání nákladných dynamických světel): doladit 2D noční atmosféru (méně „potemnělý den“), posílit ve 3D kontrast mezi studenou modrou nocí a teplým světlem oken/lamp/stanic/vláčků při zachování čitelnosti krajiny, kolejí, silnic a náhledů stavění, prověřit noční stíny podle polohy a fáze Měsíce, ověřit noc v mlze/dešti/sněžení a jízdu z kabiny v husté zástavbě, oddělit jednoduché dětské ovládání od pokročilého astronomického nastavení, ověřit PowerVR fallback na Moto G73 a provést delší živé ověření `season_auto` a dotykového ovládání na Androidu.
+  2. **Etapa III – Deep Sky:** Mléčná dráha ve skutečné orientaci (NASA SVS 4851), viditelné planety (Venuše jako Jitřenka/Večernice), vliv měsíčního svitu, mlhy a oblačnosti.
+  3. **Etapa IV – Planetarium:** spojnice a lokalizované názvy souhvězdí, režim pozorování oblohy, identifikace hvězd/planet a jednoduché dětské popisky.
+  4. **Etapa V – Sky Events:** padající hvězdy a meteorické roje se skutečnými radianty, konjunkce planet, zatmění Měsíce/Slunce a jemná volitelná upozornění.
 - **Intenzita srážek:** možnost nastavit intenzitu deště / sněžení.
 
 ## Známé chyby ze scénářů příběhů

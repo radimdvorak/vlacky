@@ -4,11 +4,14 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-Přibylo třetí světlo Noc s opravdovými hvězdami na obloze.
+## [0.38.0] – 2026-12-13
 
-- V nabídce Prostředí je teď vedle Dne a Večera i Noc: tmavě modrá malebná noc, ve které dál svítí lampy, okna domů i světla vlaků a aut. Ve 2D i 3D zůstává krajina i stavění dobře čitelné.
-- Ve 3D večer i noc ukazují skutečné hvězdy na správných místech podle ročního období a denní doby: za soumraku se nejdřív objeví ty nejjasnější a v noci nad krajinou zazáří celá obloha včetně Velkého vozu a Polárky. V nabídce Prostředí jde obloha přepnout zpět na klasickou.
-- Nad hvězdami se při zapnutém Večeru nebo Noci objeví malé tlačítko s hvězdou: otevře nenápadný panel pro hraní si s oblohou (roční období, noční hodina, pauza běhu oblohy, stylizace hvězd a datum s časem).
+Přibyl režim Noc a skutečná noční obloha s více než 5 000 hvězdami, které se mění podle ročního období a času.
+
+- V nabídce Prostředí je teď vedle Dne a Večera i nový režim Noc: malebná tmavě modrá noční krajina ve 2D i 3D, kde dál svítí lampy, okna domků i světla vlaků a aut a krajina i stavění zůstávají dobře čitelné.
+- Ve 3D ukazuje noční obloha přes 5 000 skutečných hvězd s různou jasností a přirozenými barevnými odstíny, proměnlivých podle ročního období, data a noční hodiny; první nejjasnější hvězdy se objevují už za večerního soumraku.
+- V nabídce Prostředí lze kdykoli přepínat mezi astronomickou a klasickou oblohou; ve 3D je k dispozici i nenápadný sbalitelný panel pro vyzkoušení období, noční hodiny a stylizace hvězd.
+- Hvězdná obloha funguje zcela offline bez přístupu k internetu a je optimalizovaná pro plynulý chod i na slabších tabletech a zařízeních bez podpory vlastních shaderů.
 
 ## [0.37.0] – 2026-12-13
 

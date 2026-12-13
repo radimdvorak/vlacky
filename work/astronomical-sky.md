@@ -108,16 +108,27 @@ Projekt Vláčky je licencován pod **MIT License** (`LICENSE`). Veškerá runti
 
 ## 4. Dlouhodobý plán etap (Astronomical Sky I–V)
 
-### Etapa I – Starfield *(implementuje se v této větvi)*
-- **Rozsah:** Reprodukovatelný offline import Yale BSC5 (`data/astronomy/bsc5_stars.bin` + manifest); čistý astronomický model (`SkyTime`, `SkyMath`, `StarCatalog`, `SkyState`); praktické srovnání variant A/B/C; integrace vybrané varianty do 3D pohledu; plynulý přechod den ↔ večer/noc; jemné rozdíly jasu a barvy hvězd; 3 úrovně výtvarné stylizace (`subtle`, `storybook` výchozí, `vivid`); prověření volitelného jemného blikání hvězd; zachování klasické oblohy a přepínač; jednoduché experimentální ovládání pro porovnání 4 období a nočních hodin; deterministické CLI přepisy; nezávislé referenční testy; vizuální rendery všech 4 období, kabiny a horizontu; A/B výkonnostní měření (PC + Galaxy Tab A7).
+### Etapa I – Starfield + režim Noc *(dokončeno, sloučeno do `main`, vydání `0.38.0`)*
+- **Rozsah (hotovo):** Reprodukovatelný offline import HYG Database v4.1 (`data/astronomy/hyg_stars.bin`, 5 070 hvězd, 81 136 B, CC BY-SA 4.0 datový soubor + `LICENSE`, `ATTRIBUTION.txt`, `MANIFEST.json`); čistý astronomický model (`SkyTime`, `SkyMath`, `StarCatalog`, `SkyState`); praktické srovnání variant A/B/C; samostatný 2D/3D noční režim (`day_phase`, `WorldStore.VERSION := 42` s migrací v41→v42) při zachování Dne a Večera (se soumrakovým objevováním nejjasnějších hvězd); integrace Varianty A (`1× ArrayMesh` + `starfield.gdshader`) a shader-free fallbacku `standard` (`StandardMaterial3D` s tangentními quady, 250ms throttlem a horizontálním guardem ≤ 0,30°); 3 úrovně výtvarné stylizace (`subtle`, `storybook` výchozí, `vivid`) + volitelné jemné blikání; zachování klasické oblohy a přepínač; experimentální ovládání ve 3D; deterministické CLI přepisy; nezávislé referenční testy; vizuální rendery všech 4 období, Den/Večer/Noc (2D i 3D), kabiny a horizontu; A/B výkonnostní měření na PC a Galaxy Tab A7; 3 kola nezávislého review (Sol 6.2 Medium).
 - **Závislosti:** Stávající `WorldState`, `WorldView`, `ViewMode`, `GraphicsSettings`, `export_presets.cfg`.
 - **Akceptační kritéria:** Rozpoznatelná souhvězdí (Velký vůz, Kasiopeja, Orion v zimě, Letní trojúhelník v létě, Pegas na podzim, Lev na jaře), Polárka v ~49° výšky na severu (`-Z`), správná rotace bez zrcadlení, rozdíl mezi 4 obdobími, plynulý pohyb v noci, přirozený přechod den/noc, 100 % offline, nezávislé testy v přesnosti < 0,1°, výkonnostní režie ≤ 0,5–1,0 ms na Tab A7, čisté nezávislé review (Sol 6.2 Medium).
 - **Rizika:** `gl_compatibility` OpenGL ES 3.0 chování hloubky/shaderu na Adreno 610 (nutno ověřit přímo na Tab A7); čitelnost hvězd vs. noční krajina (nesmí přehlušit vláčky a osvětlené domky); zahrnutí `.bin` v `export_presets.cfg`.
 - **Výkonový dopad:** Cíl ≤ 0,5–1,0 ms na snímek na Tab A7, 1 draw call, ~80 KB v APK.
 - **Testování:** Nová tematická sada / kontroly astronomie + `world_store` + `view` + `UI` + plná regrese `Full` a `Play` + A/B benchmark PC/Tab A7.
 
-### Etapa II – Moon & Sun
-- **Rozsah:** Skutečná poloha Slunce a Měsíce (algoritmy MIT `cosinekitty/astronomy` v čistém GDScriptu); fáze Měsíce (osvětlený srpek/úplněk s realistickou orientací vůči Slunci — shader na 1 quadu); východ a západ Slunce i Měsíce; přirozený soumrak (občanský/nautický/astronomický) a plynulé rozsvěcení hvězd podle výšky Slunce; přiměřené jemné měsíční osvětlení scény; volitelná sezónní délka dne a noci (dlouhé letní večery, dlouhé zimní noci) při plném zachování nezávislého herního přepínače Den/Večer/Noc.
+### Etapa II – Moon & Sun *(připravováno; neimplementovat před praktickým vyzkoušením Etapy I)*
+- **Rozsah:** Skutečná poloha Slunce a Měsíce (algoritmy MIT `cosinekitty/astronomy` v čistém GDScriptu); fáze Měsíce (osvětlený srpek/úplněk s realistickou orientací vůči Slunci — shader na 1 quadu); východ a západ Slunce i Měsíce; přirozený soumrak (občanský/nautický/astronomický) a plynulé rozsvěcení hvězd podle výšky Slunce; přiměřené jemné měsíční osvětlení scény; volitelná sezónní délka dne a noci (dlouhé letní večery, dlouhé zimní noci) a plynulý cyklus `ráno → den → večer → noc → ráno` při plném zachování nezávislého herního přepínače Den/Večer/Noc.
+- **Podněty z vizuálního hodnocení Etapy I (k řešení v Etapě II, v rámci výkonnostního rozpočtu Galaxy Tab A7 bez plošného přidávání nákladných dynamických světel):**
+  1. Doladit noční atmosféru ve 2D, která nyní působí spíše jako potemnělý den.
+  2. Ve 3D posílit kontrast mezi studeným modrým nočním prostředím a teplým světlem oken, lamp, stanic a vláčků.
+  3. Zachovat dobrou čitelnost krajiny, kolejí, silnic a stavebních náhledů.
+  4. Prověřit přirozenost nočních stínů v návaznosti na skutečnou polohu a fázi Měsíce.
+  5. Přidat jemné stříbrné odlesky Měsíce na vodní hladině.
+  6. Prověřit noční atmosféru při mlze, dešti a sněžení.
+  7. Posoudit vzhled při jízdě z kabiny v hustě zastavěné krajině.
+  8. Doladit finální podobu jednoduchého dětského ovládání a oddělit jej od pokročilého astronomického nastavení.
+  9. Ověřit skutečný PowerVR fallback na Moto G73, jakmile bude zařízení dostupné.
+  10. Provést delší živé ověření automatického střídání ročních období a dotykového ovládání na Androidu.
 - **Závislosti:** Etapa I (`SkyTime`, `SkyMath`, `AstronomicalSky`).
 - **Akceptační kritéria:** Poloha Slunce a Měsíce v přesnosti ≤ 0,2° oproti JPL Horizons / Astronomy Engine; správná fáze a natočení srpku Měsíce; plynulý přechod soumraku bez skokových změn osvětlení ani přestaveb 3D světa; přepínač zachovávající jednoduché dětské Den/Večer ovládání.
 - **Rizika:** Změna směru `DirectionalLight3D` a stínových masek (`ground_shadows.gd` peče stíny pro pevný směr slunce!) — v Etapě II je nutné oddělit vizuální kotouč Slunce/Měsíce od drahého přepékání statických masek stínů (nebo aktualizovat jen barvu/energii světla a stíny nechat na pevných krocích / kabině).
