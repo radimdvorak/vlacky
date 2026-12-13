@@ -401,7 +401,7 @@ func _run() -> void:
 	await preload("res://tests/christmas_view_checks.gd").run(self)
 	await preload("res://tests/smoke_variants_checks.gd").run(self)
 	await _render_options_checks()
-	_time_sky_fix_checks()
+	await _time_sky_fix_checks()
 	await _finish()
 
 
@@ -3678,6 +3678,68 @@ func _time_sky_fix_checks() -> void:
 	# -> spring pick there would advance the cycle year).
 	_world._set_season("summer")
 	_world._set_season_auto_minutes(10)
+	# (1d) Review fix3 point 1: the cycle floor governs only the game
+	# source. A winter floor far in the future (2027-02-27)
+	# must not pull a custom summer date back to winter events —
+	# neither directly after switching the source fields, nor after
+	# the preference funnel resets the floor.
+	_world._set_season("winter")
+	_world._set_day_phase("day")
+	time.day_date_offset = 0
+	time._cycle_floor = [2027, 2, 27]
+	_world.sky_state.set_custom_datetime(2026, 6, 21, 12, 0, 0, 120)
+	_world._day_events_key = ""
+	# Through Morning and back: re-picking the same "day" phase alone
+	# would not recompute the manual anchor.
+	_world._set_day_phase("morning")
+	_world._set_day_phase("day")
+	var summer_events: Dictionary = SunMoon.sun_events(2026, 6, 21, 49.0, 16.0, 120, true)
+	var custom_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((custom_jd - float(summer_events["transit_jd_utc"])) * 86400.0 + 7200.0) < 3.0, "Custom summer date anchors Day at summer transit despite winter floor")
+	_world._apply_sky_preference()
+	_world._set_day_phase("day")
+	custom_jd = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((custom_jd - float(summer_events["transit_jd_utc"])) * 86400.0 + 7200.0) < 3.0, "Preference funnel keeps Day anchored at custom summer transit")
+	_world.sky_state.time_mode = "game"
+	_world._apply_sky_preference()
+	var game_date1: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var game_base1: Array = time._base_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(game_date1 == game_base1, "Returning to game source starts from its seasonal date (floor reset at source change)")
+	# (2d) Review fix3 point 2: undo that re-enables season_auto must
+	# publish the FINAL state's Sun events before the first normal
+	# frame. EntityState samples during apply with the pre-restart
+	# countdown; the forced ensure+resample after the final floor
+	# reset makes the stored events key match the final used date
+	# immediately on undo return, and the next `_process` frame
+	# across a wrap steps only minutes.
+	var world2 = await TestSupport.fresh_world(self, null, true)
+	world2.sky_state.time_mode = "game"
+	world2.sky_state.latitude_deg = 49.0
+	world2.sky_state.longitude_deg = 16.0
+	world2._set_season("summer")
+	world2._set_season_auto(true)
+	world2._set_season_auto_minutes(20)
+	world2._season_auto_remaining = 300.0
+	world2.set_day_auto(true, 10)
+	world2._refresh_day_light(true)
+	world2._set_season_auto(false)
+	var undo_pre_ok: bool = world2._season_auto == false
+	world2._undo_last_track()
+	var undo_date: Array = world2.sky_state.time.clock_civil_date(world2._season, world2._season_auto, world2._season_progress_for_sky())
+	var undo_key: String = world2._day_key_for_date(undo_date)
+	_check(undo_pre_ok and world2._season_auto and world2._day_events_key == undo_key, "Undo re-enabling season_auto publishes final events immediately (key %s vs %s, date %s)" % [world2._day_events_key, undo_key, str(undo_date)])
+	world2._day_progress = 0.9999
+	world2.sky_state.time.set_clock_progress(0.9999)
+	var undo_jd_before: float = world2.sky_state.resolve_jd_utc(world2._season, world2._season_auto, world2._season_progress_for_sky())
+	world2._day_sample_timer = 0.0
+	world2._day_snap = false
+	world2._process(0.1)
+	var undo_jd_after: float = world2.sky_state.resolve_jd_utc(world2._season, world2._season_auto, world2._season_progress_for_sky())
+	_check(undo_jd_after > undo_jd_before and (undo_jd_after - undo_jd_before) * 86400.0 < 600.0, "First normal frame after undo uses the new boundaries (step %.1f s)" % ((undo_jd_after - undo_jd_before) * 86400.0))
+	world2.queue_free()
+	await process_frame
+	await process_frame
+	_world._set_season("summer")
 	# (2) Panel DST formatting: spring-forward morning (displayed CET,
 	# sunrise already CEST) and fall-back day (displayed early CEST,
 	# sunset already CET). Expected texts are computed independently
