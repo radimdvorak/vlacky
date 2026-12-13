@@ -37,6 +37,20 @@ var _veil_mul: Node2D
 var _lift_paint: Node2D
 var _params: Dictionary = {}
 var _params_key: Array = []
+## Scalar cache of the palette inputs (review P2: the hidden 3D path
+## used to assign a fresh `[]` key every frame, and the visible path
+## built a fresh key array per frame): `_params_key_ok` drops to false
+## while hidden so the first 2D frame recomputes exactly once, with
+## no per-frame allocation on either path. `_params_key` is kept in
+## sync on recomputes for any reader of the packed key.
+var _params_key_ok := false
+var _pk_phase := ""
+var _pk_moon_key := -999999
+var _pk_lights_dimmer := -1.0
+var _pk_blend: Dictionary = {}
+var _pk_variant := ""
+var _pk_season := ""
+var _pk_weather := ""
 var _halo_texture: Texture2D
 # Typed unpack of _params, refreshed only when the palette inputs change;
 # the paint nodes read these instead of the dictionary every draw.
@@ -109,7 +123,7 @@ func _process(_delta: float) -> void:
 	# recomputes exactly once.
 	if world.in_3d():
 		visible = false
-		_params_key = []
+		_params_key_ok = false
 		return
 	params()
 	visible = mul_weight > 0.001 or veil_mix_color.a > 0.002
@@ -143,9 +157,21 @@ func params() -> Dictionary:
 	if not preview_blend.is_empty():
 		blend = preview_blend
 	var moon_key := roundi(moon * 32.0)
-	var key: Array = [phase, moon_key, lights_dimmer, blend, preview_variant, world.world_state.season, world.world_state.weather]
-	if key != _params_key:
-		_params_key = key
+	# Scalar input comparison (no fresh key array per frame); a changed
+	# blend dictionary still compares by content, as the packed key did.
+	if not _params_key_ok or phase != _pk_phase or moon_key != _pk_moon_key \
+			or lights_dimmer != _pk_lights_dimmer or blend != _pk_blend \
+			or preview_variant != _pk_variant or world.world_state.season != _pk_season \
+			or world.world_state.weather != _pk_weather:
+		_params_key_ok = true
+		_pk_phase = phase
+		_pk_moon_key = moon_key
+		_pk_lights_dimmer = lights_dimmer
+		_pk_blend = blend
+		_pk_variant = preview_variant
+		_pk_season = world.world_state.season
+		_pk_weather = world.world_state.weather
+		_params_key = [phase, moon_key, lights_dimmer, blend, preview_variant, world.world_state.season, world.world_state.weather]
 		_params = Palette.sample(blend, moon, lights_dimmer, world.world_state.season, world.world_state.weather, preview_variant)
 		_unpack_params()
 	return _params
