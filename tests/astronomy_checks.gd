@@ -18,7 +18,6 @@ const StaticLampLight := preload("res://scripts/view3d/static_lamp_light.gd")
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const WorldState := preload("res://scripts/world_state.gd")
 const DayPalette2D := preload("res://scripts/day_palette_2d.gd")
-const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 const DayLight := preload("res://scripts/astronomy/day_light.gd")
 
 const TOL_DEG := 0.1
@@ -512,7 +511,7 @@ static func _body_checks(check: Callable) -> void:
 	const LAT := 49.0
 	const LON := 16.0
 	# Phase feed mapping (until II-C DayLight): day 1.0, evening 0.5, night 0.
-	check.call(AstronomicalSky.sky_brightness_for_phase("day") == 1.0 and AstronomicalSky.sky_brightness_for_phase("evening") == 0.5 and AstronomicalSky.sky_brightness_for_phase("night") == 0.0 and AstronomicalSky.sky_brightness_for_phase("morning") == 0.5, "Body sky brightness maps day/evening/night phases to 1.0/0.5/0.0")
+	check.call(AstronomicalSky.sky_brightness_for_phase("day") == 1.0 and AstronomicalSky.sky_brightness_for_phase("evening") == 0.5 and AstronomicalSky.sky_brightness_for_phase("night") == 0.0 and AstronomicalSky.sky_brightness_for_phase("morning") == 0.75, "Fallback body sky brightness maps the phases to 1.0/0.75/0.5/0.0")
 	# Moon style preference: default B (~2x), CLI and dict round-trip.
 	var style_state = SkyState.new()
 	check.call(style_state.moon_style == "B" and AstronomicalSky.moon_style_scale("A") == 1.0 and AstronomicalSky.moon_style_scale("B") == 2.0 and AstronomicalSky.moon_style_scale("C") == 3.5, "Moon style defaults to B with A/B/C scales 1/2/3.5")
@@ -616,6 +615,25 @@ static func _body_checks(check: Callable) -> void:
 	light_sky.set_moon_light(2.0)
 	check.call(is_equal_approx(light_sky.effective_moon_light(), 1.0), "set_moon_light clamps to 1")
 	light_sky.free()
+	# II-C integration: refresh feeds brightness + moonlight from the
+	# DayLight sample (no phase mapping), and a steady second refresh at
+	# the same revision/JD/camera samples nothing new.
+	var feed_sky = AstronomicalSky.new()
+	feed_sky.state = SkyState.new()
+	var feed_source = WorldState.new()
+	feed_source.set_day_phase("night")
+	feed_source.day_light_sample = {"phase": "night", "twilight_factor": 1.0, "moon_light": 0.8}
+	feed_source.day_light_revision = 7
+	feed_sky.refresh(feed_source, 0.0, true)
+	check.call(feed_sky._body_sky_brightness == 0.0 and is_equal_approx(feed_sky.effective_moon_light(), 0.8) and feed_sky._last_body_revision == 7, "Refresh feeds bodies the DayLight sample twilight and moonlight (brightness %.2f, moonlight %.2f)" % [feed_sky._body_sky_brightness, feed_sky.effective_moon_light()])
+	var feed_samples: int = feed_sky.body_samples
+	feed_sky.refresh(feed_source, 0.0, false)
+	check.call(feed_sky.body_samples == feed_samples, "A steady refresh at the same revision samples no new ephemeris (got %d)" % feed_sky.body_samples)
+	feed_source.day_light_sample = {"phase": "evening", "twilight_factor": 0.5, "moon_light": 0.4}
+	feed_source.day_light_revision = 8
+	feed_sky.refresh(feed_source, 0.0, false)
+	check.call(is_equal_approx(feed_sky._body_sky_brightness, 0.5), "A new DayLight revision feeds the new twilight brightness to the bodies")
+	feed_sky.free()
 	# Fallback phase texture: opaque disc (no star show-through), bright
 	# side toward the production bright-limb angle, regenerated only when
 	# the geometry moves beyond 1 degree / 0.5%.

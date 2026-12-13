@@ -15,10 +15,12 @@ const MoonGlintShader := preload("res://scripts/view3d/moon_glint.gdshader")
 var chimney_smoke := ChimneySmoke.new()
 var chimney_tops := {}  # House instance id -> 3D point of its chimney top. Set by the scenery; cached chunks keep it, so it is not cleared on rebuild (ids are unique).
 var _smoke_chimneys: Array = []
-## Moon-glint overlays on the glossy water surfaces (II-E): one shared
-## shader material, nodes hidden unless the Moon is up at night.
+## Moon-glint mesh on the glossy water surfaces (II-E): every glossy
+## surface's arrays are merged into ONE mesh (one draw call when on,
+## hidden otherwise), built after the scenery pass.
 var _moon_glint_material: ShaderMaterial
-var _glint_overlays: Array = []
+var _glint_arrays: Array = []
+var _glint_instance: MeshInstance3D
 var _glint_last_strength := -1.0
 var _glint_last_moon_dir := Vector3.ZERO
 var _glint_last_ice := -1.0
@@ -657,7 +659,8 @@ func rebuild(state: State, cold := false) -> void:
 		static_root.remove_child(child)
 		child.queue_free()
 	_switches.clear()
-	_glint_overlays.clear()
+	_glint_arrays.clear()
+	_glint_instance = null
 	var paths: Array = []
 	var elevations: Array = []
 	var first := true
@@ -803,6 +806,7 @@ func rebuild(state: State, cold := false) -> void:
 	_merge_static()
 	await _phase("merge")
 	_build_window_batch()
+	_build_glint_mesh()
 	var lamps: Array = []
 	for feature in geometry.features:
 		if feature.kind == "lamp": lamps.append({"position": feature.transform.origin, "outward": -feature.transform.x.normalized(), "height": 0.0})
@@ -1592,18 +1596,10 @@ func _surface_water(surface: SurfaceTool, color: Color) -> void:
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.set_meta("unmerged", true)
 	static_root.add_child(node)
-	# II-E: a glint twin of the glossy surface, lifted 1.5 mm so the two
-	# never z-fight; boats and piers still occlude it by depth. Hidden
-	# (zero draw calls) until _sync_moon_glint turns the Moon path on.
-	var overlay := MeshInstance3D.new()
-	overlay.mesh = node.mesh
-	overlay.material_override = _moon_glint_shader_material()
-	overlay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	overlay.position = Vector3(0, 0.0015, 0)
-	overlay.visible = false
-	overlay.set_meta("unmerged", true)
-	static_root.add_child(overlay)
-	_glint_overlays.append(overlay)
+	# II-E: this surface's arrays join the single merged glint mesh
+	# (_build_glint_mesh after the scenery pass); boats and piers still
+	# occlude it by depth. Hidden (zero draw calls) until night.
+	_glint_arrays.append(arrays)
 
 
 func _flush_surfaces() -> void:
@@ -2771,13 +2767,70 @@ func _moon_glint_shader_material() -> ShaderMaterial:
 	return _moon_glint_material
 
 
+## Merges every glossy water surface's arrays into ONE glint mesh (one
+## draw call in total, not one per lake/stream). Vertices are world
+## coordinates; the instance sits 1.5 mm above the water so the twins
+## never z-fight, and boats/piers still occlude by depth.
+func _build_glint_mesh() -> void:
+	_glint_instance = null
+	if _glint_arrays.is_empty():
+		return
+	var merged: Array = []
+	merged.resize(Mesh.ARRAY_MAX)
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var offset := 0
+	for arrays in _glint_arrays:
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		if verts.is_empty():
+			continue
+		for v in verts:
+			vertices.append(v + Vector3(0, 0.0015, 0))
+		var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		for i in verts.size():
+			normals.append(norms[i] if i < norms.size() else Vector3.UP)
+		var cols_raw = arrays[Mesh.ARRAY_COLOR] if arrays.size() > Mesh.ARRAY_COLOR else null
+		var cols: PackedColorArray = cols_raw if cols_raw is PackedColorArray else PackedColorArray()
+		for i in verts.size():
+			colors.append(cols[i] if i < cols.size() else Color.WHITE)
+		var idx_raw = arrays[Mesh.ARRAY_INDEX] if arrays.size() > Mesh.ARRAY_INDEX else null
+		var idx: PackedInt32Array = idx_raw if idx_raw is PackedInt32Array else PackedInt32Array()
+		if idx.is_empty():
+			for i in verts.size():
+				indices.append(offset + i)
+		else:
+			for i in idx:
+				indices.append(offset + i)
+		offset += verts.size()
+	_glint_arrays.clear()
+	if vertices.is_empty():
+		return
+	merged[Mesh.ARRAY_VERTEX] = vertices
+	merged[Mesh.ARRAY_NORMAL] = normals
+	merged[Mesh.ARRAY_COLOR] = colors
+	merged[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, merged)
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.material_override = _moon_glint_shader_material()
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	instance.visible = false
+	instance.set_meta("unmerged", true)
+	static_root.add_child(instance)
+	_glint_instance = instance
+
+
 ## II-E per-frame glint drive: reads the live Moon state from the
-## astronomical sky (strength law there) and shows/hides the water
-## overlays. Off (day, Moon down, thick weather, classic sky, shader-free
-## renderer) means hidden nodes — no draw calls, no shader cost. Uniforms
-## upload only when the state actually moves.
+## astronomical sky (strength law there; brightness and moonlight now
+## fed by the DayLight sample) and shows/hides the single glint mesh.
+## Off (day, Moon down, thick weather, classic sky, shader-free
+## renderer) means a hidden node — no draw calls, no shader cost.
+## Uniforms upload only when the state actually moves.
 func _sync_moon_glint() -> void:
-	if _glint_overlays.is_empty() or not is_instance_valid(astronomical_sky) or source == null:
+	if not is_instance_valid(_glint_instance) or not is_instance_valid(astronomical_sky) or source == null:
 		return
 	var frozen := source.season == "winter"
 	var glint: Dictionary = astronomical_sky.moon_glint_state(frozen)
@@ -2785,9 +2838,8 @@ func _sync_moon_glint() -> void:
 	var moon_dir: Vector3 = glint.get("moon_dir", Vector3.UP)
 	var ice: float = glint.get("ice", 0.0)
 	var show := strength > 0.01
-	for overlay in _glint_overlays:
-		if is_instance_valid(overlay) and overlay.visible != show:
-			overlay.visible = show
+	if _glint_instance.visible != show:
+		_glint_instance.visible = show
 	if not show:
 		_glint_last_strength = 0.0
 		return
@@ -2836,22 +2888,35 @@ func _build_window_batch() -> void:
 	var batch := MultiMeshInstance3D.new()
 	batch.multimesh = multi
 	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_windows_night_cached = source != null and source.day_phase == "night"
+	_windows_night_cached = _windows_warm()
 	batch.material_override = _window_night_material() if _windows_night_cached else _window_day_material()
 	static_root.add_child(batch)
 	_night_windows = batch
 
 
-## Night-only window swap (II-D3D): fires once per phase crossing;
-## day and evening keep the legacy glass untouched.
+## Warm-window phase (II-D3D + II-C): windows glow amber in Morning and
+## Night (the DayLight sample phase when present, else the source phase);
+## Day and Evening keep the legacy glass untouched.
+func _windows_warm() -> bool:
+	if source == null:
+		return false
+	var phase := source.day_phase
+	if "day_light_sample" in source:
+		var live = source.get("day_light_sample")
+		if live is Dictionary and live.has("phase"):
+			phase = str(live["phase"])
+	return phase == "night" or phase == "morning"
+
+
+## Warm-window swap: fires once per phase crossing.
 func _sync_night_windows() -> void:
 	if not is_instance_valid(_night_windows) or source == null:
 		return
-	var night := source.day_phase == "night"
-	if night == _windows_night_cached:
+	var warm := _windows_warm()
+	if warm == _windows_night_cached:
 		return
-	_windows_night_cached = night
-	_night_windows.material_override = _window_night_material() if night else _window_day_material()
+	_windows_night_cached = warm
+	_night_windows.material_override = _window_night_material() if warm else _window_day_material()
 
 
 func _sync_christmas_lights(evening: bool) -> void:

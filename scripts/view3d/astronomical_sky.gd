@@ -138,6 +138,13 @@ var _fb_last_k := -1.0
 var _fb_last_elong := -1.0
 var _fb_last_screen := 0.0
 var _fb_last_msec := 0
+## Last DayLight revision / camera centre the bodies were placed at;
+## refresh skips the body update entirely while neither moved (and the
+## JD stayed inside the sampled bracket), so steady frames allocate
+## nothing for the discs.
+var _last_body_revision := -999
+var _last_body_center := Vector3(1e9, 0, 0)
+var _last_body_weather := ""
 
 
 ## Maps a renderer request plus device capability to the renderer that
@@ -454,13 +461,35 @@ func refresh(source: State, delta: float, snap := false) -> void:
 	state.night_factor = _visibility
 	var style: Dictionary = STYLE_PARAMS.get(state.style_preset, STYLE_PARAMS["storybook"])
 	# Sun/Moon discs (II-B) ride on the same JD and camera sphere as the
-	# stars. Until II-C DayLight lands, sky brightness is fed from the
-	# current phase (day 1.0, evening 0.5, night 0.0). Classic mode and
-	# renderer "off" build and sample nothing.
+	# stars. Brightness and moonlight come from the II-C DayLight sample
+	# when Main has one (continuous twilight inversion + explicit
+	# moon_light); bare sources keep the discrete phase fallback. The
+	# update itself is gated: a new sample revision, a JD outside the
+	# sampled bracket, a weather change or a moved camera — otherwise
+	# steady frames skip it entirely. Classic/off build nothing.
 	if state.is_astronomical() and renderer_kind != "off":
-		_bodies_center = center
-		_bodies_radius = radius
-		update_bodies(jd, state.latitude_deg, state.longitude_deg, sky_brightness_for_phase(source.day_phase), source.weather, snap)
+		var body_brightness := sky_brightness_for_phase(source.day_phase)
+		var revision := -999
+		if "day_light_sample" in source:
+			var live = source.get("day_light_sample")
+			if live is Dictionary and not live.is_empty():
+				body_brightness = clampf(1.0 - float(live.get("twilight_factor", 0.0)), 0.0, 1.0)
+				if live.has("moon_light"):
+					set_moon_light(float(live["moon_light"]))
+				if "day_light_revision" in source:
+					revision = int(source.get("day_light_revision"))
+		var need_bodies := snap or revision != _last_body_revision or _prev_body.is_empty() \
+			or jd < float(_prev_body.get("jd", jd)) or jd > float(_next_body.get("jd", jd)) \
+			or center.distance_squared_to(_last_body_center) > 0.0001 \
+			or source.weather != _last_body_weather \
+			or absf(body_brightness - _body_sky_brightness) > 0.001
+		if need_bodies:
+			_last_body_revision = revision
+			_last_body_center = center
+			_last_body_weather = source.weather
+			_bodies_center = center
+			_bodies_radius = radius
+			update_bodies(jd, state.latitude_deg, state.longitude_deg, body_brightness, source.weather, snap)
 	else:
 		_hide_bodies()
 	if renderer_kind == "off":
@@ -568,13 +597,16 @@ func _standard_needs_rebuild(jd: float, weather: String, radius: float) -> bool:
 	return absf(jd - _std_built_jd) * 360.9856 >= 0.25
 
 
-## Sky brightness fed to the bodies until II-C DayLight exists: the
-## current phase maps day 1.0, evening 0.5, night 0.0 (a future morning
-## phase reads as a half-dark twilight, like evening).
+## Fallback sky brightness for sources without a DayLight sample (bare
+## WorldState tests): discrete phase mapping matching the II-C keyframe
+## twilight factors inverted (day 1.0, morning 0.75, evening 0.5,
+## night 0.0). Live play always feeds the continuous sample instead.
 static func sky_brightness_for_phase(phase: String) -> float:
 	match phase:
 		"day":
 			return 1.0
+		"morning":
+			return 0.75
 		"night":
 			return 0.0
 		_:
