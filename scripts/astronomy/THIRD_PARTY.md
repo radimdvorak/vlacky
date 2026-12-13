@@ -31,6 +31,22 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## NASA SVS CGI Moon Kit – povrchová mapa Měsíce (`data/astronomy/moon_surface_512.png`)
+
+Zmenšená odvozenina (512×256 px, Lanczos z 1024×512) barevné mapy
+`lroc_color_poles_1k.jpg` ze sady [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720)
+(NASA Scientific Visualization Studio, Ernie Wright; data Lunar
+Reconnaissance Orbiter Camera / LOLA, NASA/GSFC). Práce vlády USA –
+**public domain**; uvádět se má kredit „NASA/GSFC Scientific
+Visualization Studio“. Původní SHA-256 staženého JPEG:
+`b246064f217f8d799df78c49c7c8595a8f5fbda008a72fd539978d2e121e0109`;
+odvozený PNG: `46ef8d026f46650a48e11c91155ade867efead9a735a617ec4e26b4d69796d7f`.
+Mapa je centrovaná na 0° zeměpisné délky; hra ji používá jen jako
+povrchové albedo kotouče Měsíce (Etapa II-B) ve shaderu i v CPU fallback
+textuře. Licenční podstata je zachycena i v přiloženém
+`data/astronomy/` – soubor je Godot zdroj (importovaná textura) a je
+výslovně v `include_filter` exportních presetů.
+
 ## Vědecké formulace (bez přejímaného kódu)
 
 - Slunce a střední šikmost ekliptiky: Jean Meeus, *Astronomical Algorithms*,

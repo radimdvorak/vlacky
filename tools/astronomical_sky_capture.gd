@@ -12,6 +12,8 @@ extends SceneTree
 
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
+const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 
 var destination := ""
 var world
@@ -126,12 +128,99 @@ func run() -> void:
 		await _frames(6)
 		await _shot("mode_" + phase + "_2d")
 
+	# II-B Sun/Moon discs: six phases, styles A/B/C, day Moon, sunrise and
+	# sunset, the shader-free fallback and weather attenuation, all framed
+	# from the cab toward the true SunMoon azimuth/altitude of the instant.
+	await _body_shots()
+
 	for player in world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	world.queue_free()
 	await process_frame
 	print("Astronomical sky renders written to ", destination)
 	quit()
+
+
+## II-B body shots from the cab. Instants were found with SunMoon (the
+## probe scan in the II-B report): moon above the horizon, sun below it
+## (except the intentional day/new-moon shots). Each shot prints the true
+## alt/az/k it framed, so the log is the evidence for the framing.
+func _body_shots() -> void:
+	if world._trains.size() == 0:
+		print("SKIP body shots: the world has no train")
+		return
+	world._set_season("summer")
+	world.world_state.notify_edited()
+	world._select_tool(Main.Toolbar.Action.HAND)
+	world.set_view_mode(1)
+	await _ready_3d()
+	_enter_3d()
+	var train_id: int = world._trains[0].cars[0].get_instance_id()
+	world.view_mode.set_mode(2, train_id)
+	await _frames(10)
+	# [name, year, month, day, hour, minute, offset, phase, target, pitch]
+	var shots := [
+		["moon_new_day", 2026, 2, 17, 10, 15, 60, "day", "moon", -6.0],
+		["moon_wax_crescent", 2026, 1, 21, 18, 0, 60, "night", "moon", -6.0],
+		["moon_first_quarter", 2026, 3, 25, 18, 30, 60, "night", "moon", -12.0],
+		["moon_full", 2026, 2, 1, 19, 15, 60, "night", "moon", -7.0],
+		["moon_last_quarter", 2026, 3, 11, 6, 0, 60, "night", "moon", -5.0],
+		["moon_wane_crescent", 2026, 5, 14, 4, 45, 120, "night", "moon", -4.0],
+		["moon_day", 2026, 2, 24, 12, 30, 60, "day", "moon", -6.0],
+	]
+	for spec in shots:
+		await _body_shot(spec[0], spec[1], spec[2], spec[3], spec[4], spec[5], spec[6], spec[7], spec[8], spec[9])
+	# Style variants A/B/C at the same full-moon instant (default B again).
+	sky_state.moon_style = "A"
+	await _body_shot("moon_full_style_a", 2026, 2, 1, 19, 15, 60, "night", "moon", -7.0)
+	sky_state.moon_style = "C"
+	await _body_shot("moon_full_style_c", 2026, 2, 1, 19, 15, 60, "night", "moon", -7.0)
+	sky_state.moon_style = "B"
+	await _body_shot("moon_full_style_b", 2026, 2, 1, 19, 15, 60, "night", "moon", -7.0)
+	sky_state.moon_style = "C"
+	await _body_shot("moon_wax_crescent_c", 2026, 1, 21, 18, 0, 60, "night", "moon", -6.0)
+	sky_state.moon_style = "B"
+	# Shader-free fallback at the same instant.
+	var sky_node = world.view_mode.view.astronomical_sky
+	sky_node.set_renderer_kind("standard")
+	await _body_shot("moon_full_fallback", 2026, 2, 1, 19, 15, 60, "night", "moon", -7.0)
+	sky_node.set_renderer_kind("shader")
+	# Sunrise and sunset from SunMoon.sun_events (disc just clear of / on
+	# the horizon), framed on the Sun itself.
+	var events = SunMoon.sun_events(2026, 7, 15, 49.0, 16.0, 120, true)
+	await _sun_event_shot("sun_sunrise", float(events["sunrise_jd_utc"]) + 6.0 / 1440.0, "day")
+	await _sun_event_shot("sun_sunset", float(events["sunset_jd_utc"]) - 4.0 / 1440.0, "evening")
+	# Weather attenuation of the discs at the full-moon instant.
+	for weather in ["rain", "fog", "snow"]:
+		world._set_weather(weather)
+		await _body_shot("moon_full_" + weather, 2026, 2, 1, 19, 15, 60, "night", "moon", -7.0)
+	world._set_weather("clear")
+	_snap_sky()
+
+
+func _body_shot(name: String, year: int, month: int, day: int, hour: int, minute: int, offset: int, phase: String, target: String, pitch_offset: float) -> void:
+	world._set_day_phase(phase)
+	sky_state.sky_mode = "astronomical"
+	sky_state.set_custom_datetime(year, month, day, hour, minute, 0.0, offset)
+	_snap_sky()
+	var jd: float = sky_state.resolve_jd_utc()
+	var moon_state = SunMoon.moon_state(jd, 49.0, 16.0)
+	var sun_state = SunMoon.sun_state(jd, 49.0, 16.0)
+	var focus: Dictionary = moon_state if target == "moon" else sun_state
+	print("BODY %s jd=%.5f malt=%.1f maz=%.1f k=%.3f salt=%.1f saz=%.1f" % [name, jd, float(moon_state["alt_deg"]), float(moon_state["az_deg"]), float(moon_state["k"]), float(sun_state["alt_deg"]), float(sun_state["az_deg"])])
+	world.view_mode._look_yaw = deg_to_rad(float(focus["az_deg"])) - PI / 2.0 - world.view_mode._cab_angle
+	world.view_mode._look_pitch = deg_to_rad(clampf(float(focus["alt_deg"]) + pitch_offset, -60.0, 78.0)) - world.view_mode._cab_pitch
+	world.view_mode._update_camera(0.0)
+	await _frames(6)
+	await _shot(name)
+
+
+## Sun disc shot at a UTC JD: converts to the civil custom fields at
+## CEST (+120) and frames the Sun a few degrees below its exact height so
+## the horizon sits in the lower frame.
+func _sun_event_shot(name: String, jd_utc: float, phase: String) -> void:
+	var fields := SkyMath.calendar_from_julian_date(jd_utc + 120.0 / 1440.0)
+	await _body_shot(name, int(fields["year"]), int(fields["month"]), int(fields["day"]), int(fields["hour"]), int(fields["minute"]), 120, phase, "sun", -3.0)
 
 
 ## A small lit settlement on the empty fresh world: one straight track with

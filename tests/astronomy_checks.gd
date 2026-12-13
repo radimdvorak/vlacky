@@ -11,6 +11,7 @@ const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
 const SkyState := preload("res://scripts/astronomy/sky_state.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
+const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 const WorldState := preload("res://scripts/world_state.gd")
 const DayPalette2D := preload("res://scripts/day_palette_2d.gd")
 
@@ -52,6 +53,7 @@ static func run(check: Callable) -> void:
 	_orientation_checks(check, catalog)
 	_time_checks(check)
 	_renderer_checks(check, catalog)
+	_body_checks(check)
 	_preference_checks(check)
 	_palette_checks(check)
 
@@ -490,6 +492,160 @@ static func _renderer_checks(check: Callable, catalog) -> void:
 		fast_sky.mesh_instance.mesh = null
 		fast_sky.mesh_instance.free()
 		fast_sky.free()
+
+
+## II-B Sun/Moon discs: directions and phase geometry follow SunMoon at
+## six phase instants (lit fraction sampled from the production
+## illumination function, bright-limb screen angle pinned against chi-q),
+## the fallback texture bakes once per geometry change, below-horizon and
+## classic skies build nothing, and the A/B/C style scales are exact.
+static func _body_checks(check: Callable) -> void:
+	const LAT := 49.0
+	const LON := 16.0
+	# Phase feed mapping (until II-C DayLight): day 1.0, evening 0.5, night 0.
+	check.call(AstronomicalSky.sky_brightness_for_phase("day") == 1.0 and AstronomicalSky.sky_brightness_for_phase("evening") == 0.5 and AstronomicalSky.sky_brightness_for_phase("night") == 0.0 and AstronomicalSky.sky_brightness_for_phase("morning") == 0.5, "Body sky brightness maps day/evening/night phases to 1.0/0.5/0.0")
+	# Moon style preference: default B (~2x), CLI and dict round-trip.
+	var style_state = SkyState.new()
+	check.call(style_state.moon_style == "B" and AstronomicalSky.moon_style_scale("A") == 1.0 and AstronomicalSky.moon_style_scale("B") == 2.0 and AstronomicalSky.moon_style_scale("C") == 3.5, "Moon style defaults to B with A/B/C scales 1/2/3.5")
+	style_state.apply_cli_arguments(PackedStringArray(["--moon-style=C"]))
+	check.call(style_state.moon_style == "C", "CLI --moon-style=C applies")
+	style_state.apply_cli_arguments(PackedStringArray(["--moon-style=x"]))
+	check.call(style_state.moon_style == "C", "An unknown --moon-style value is ignored")
+	var style_copy = SkyState.new()
+	style_copy.from_dict(style_state.to_dict())
+	check.call(style_copy.moon_style == "C" and GraphicsSettings.sky_defaults().get("moon_style") == "B", "Moon style round-trips through the preference dict; the file default is B")
+	# Exact style scales keep position/phase and change only size.
+	var style_sky = AstronomicalSky.new()
+	style_sky.state = SkyState.new()
+	var diameters := {}
+	for style in ["A", "B", "C"]:
+		style_sky.state.moon_style = style
+		diameters[style] = rad_to_deg(style_sky.moon_angular_radius_rad() * 2.0)
+	check.call(absf(diameters["A"] - 0.52) < 0.02 and absf(diameters["B"] - 1.04) < 0.04 and absf(diameters["C"] - 1.82) < 0.07, "Moon styles give apparent diameters about 0.52/1.04/1.82 degrees (got %s)" % diameters)
+	style_sky.free()
+	# Six phase instants (JD UTC, from the SunMoon probe scan): the live
+	# state must equal a direct SunMoon evaluation, the lit fraction
+	# sampled from the production illumination function must equal k, and
+	# the bright-limb screen angle must satisfy screen = -(chi - q).
+	var instants := [
+		["new", 2461088.88542], ["waxing crescent", 2461062.90625], ["first quarter", 2461095.92708],
+		["full", 2461073.32292], ["last quarter", 2461140.66667], ["waning crescent", 2461114.94792],
+	]
+	var sky = AstronomicalSky.new()
+	sky.state = SkyState.new()
+	for item in instants:
+		var jd: float = item[1]
+		sky.update_bodies(jd, LAT, LON, 0.0, "clear", true)
+		var moon_ref = SunMoon.moon_state(jd, LAT, LON)
+		var sun_ref = SunMoon.sun_state(jd, LAT, LON)
+		check.call(rad_to_deg(sky.moon_dir.angle_to(moon_ref["dir"])) < 0.01 and rad_to_deg(sky.sun_dir.angle_to(sun_ref["dir"])) < 0.01, "%s disc directions match SunMoon (moon %.4f deg, sun %.4f deg)" % [item[0], rad_to_deg(sky.moon_dir.angle_to(moon_ref["dir"])), rad_to_deg(sky.sun_dir.angle_to(sun_ref["dir"]))])
+		check.call(absf(sky.moon_k - float(moon_ref["k"])) < 0.002 and absf(_wrap180(sky.moon_bright_limb_screen_deg + float(moon_ref["bright_limb_rel_vertical_deg"]))) < 0.5, "%s k and bright-limb screen angle match SunMoon k and chi-q (screen %.1f, chi-q %.1f)" % [item[0], sky.moon_bright_limb_screen_deg, float(moon_ref["bright_limb_rel_vertical_deg"])])
+		var lit := 0
+		var total := 0
+		var grid := 64
+		for gy in grid:
+			for gx in grid:
+				var p := Vector2((float(gx) + 0.5) / float(grid) * 2.0 - 1.0, (float(gy) + 0.5) / float(grid) * 2.0 - 1.0)
+				if p.length() > 1.0:
+					continue
+				total += 1
+				# 0.07 is the production curve's terminator level (nd == 0).
+				if AstronomicalSky.moon_illumination_at(p, sky.moon_sun_local) > 0.07:
+					lit += 1
+		var frac := float(lit) / float(maxi(total, 1))
+		check.call(absf(frac - sky.moon_k) < 0.02, "%s lit fraction sampled from moon_illumination_at equals k (%.3f vs %.3f)" % [item[0], frac, sky.moon_k])
+	sky.free()
+	# Ephemeris throttle: one lookahead pair, then silence inside the
+	# bracket, then a fresh pair past it (snap samples exactly once).
+	var throttle = AstronomicalSky.new()
+	throttle.state = SkyState.new()
+	var jd0 := 2461062.90625
+	throttle.update_bodies(jd0, LAT, LON, 0.0, "clear", false)
+	var after_first: int = throttle.body_samples
+	check.call(after_first == 2, "First body update samples one lookahead pair (got %d)" % after_first)
+	for i in 30:
+		throttle.update_bodies(jd0 + float(i) * 0.005 / 86400.0, LAT, LON, 0.0, "clear", false)
+	check.call(throttle.body_samples == after_first, "Thirty updates inside the sample bracket evaluate no new ephemeris (got %d)" % throttle.body_samples)
+	throttle.update_bodies(jd0 + 2.0 / 86400.0, LAT, LON, 0.0, "clear", false)
+	check.call(throttle.body_samples == after_first + 2, "Passing the bracket samples the next pair (got %d)" % throttle.body_samples)
+	throttle.free()
+	# Below the horizon both discs hide; by day both show (2 draw calls max).
+	var day_sky = AstronomicalSky.new()
+	day_sky.state = SkyState.new()
+	day_sky.update_bodies(2461095.97917, LAT, LON, 1.0, "clear", true)
+	check.call(day_sky.visible_body_count() == 2, "Daytime first-quarter instant shows Sun and Moon (got %d)" % day_sky.visible_body_count())
+	day_sky.update_bodies(SkyMath.julian_date(2026, 1, 15, 22, 30, 0.0, 60), LAT, LON, 0.0, "clear", true)
+	check.call(day_sky.moon_alt_deg < -10.0 and day_sky.visible_body_count() == 0, "Below-horizon Moon and Sun stay hidden (got %d)" % day_sky.visible_body_count())
+	day_sky.state.sky_mode = "classic"
+	day_sky.update_bodies(2461095.97917, LAT, LON, 1.0, "clear", true)
+	check.call(day_sky.visible_body_count() == 0, "Classic sky keeps the body discs hidden")
+	day_sky.free()
+	# Classic mode through refresh builds nothing at all.
+	var classic_sky = AstronomicalSky.new()
+	classic_sky.state = SkyState.new()
+	classic_sky.state.sky_mode = "classic"
+	var classic_source = WorldState.new()
+	classic_source.set_day_phase("night")
+	classic_sky.refresh(classic_source, 0.0, true)
+	check.call(not classic_sky._bodies_built and classic_sky.moon_instance == null and classic_sky.body_samples == 0, "Classic refresh is lazy: no body nodes, no ephemeris")
+	classic_sky.free()
+	# Sun swell: real size high up, 1.5x at the horizon line.
+	var swell_sky = AstronomicalSky.new()
+	swell_sky.state = SkyState.new()
+	swell_sky.sun_alt_deg = 40.0
+	var high_radius := swell_sky.sun_angular_radius_rad()
+	swell_sky.sun_alt_deg = 0.0
+	check.call(is_equal_approx(high_radius, AstronomicalSky.SUN_REAL_RADIUS_RAD) and is_equal_approx(swell_sky.sun_angular_radius_rad(), AstronomicalSky.SUN_REAL_RADIUS_RAD * 1.5), "Sun disc swells by 1.5x at the horizon only")
+	swell_sky.free()
+	# Moonlight hook: automatic law (k scaled by darkness), explicit set wins and clamps.
+	var light_sky = AstronomicalSky.new()
+	light_sky.state = SkyState.new()
+	light_sky.update_bodies(2461073.32292, LAT, LON, 0.0, "clear", true)
+	check.call(light_sky.effective_moon_light() > 0.95, "Full moon at night gives near-full automatic moonlight (got %.2f)" % light_sky.effective_moon_light())
+	light_sky.set_moon_light(0.3)
+	check.call(is_equal_approx(light_sky.effective_moon_light(), 0.3), "set_moon_light overrides the automatic law")
+	light_sky.set_moon_light(2.0)
+	check.call(is_equal_approx(light_sky.effective_moon_light(), 1.0), "set_moon_light clamps to 1")
+	light_sky.free()
+	# Fallback phase texture: opaque disc (no star show-through), bright
+	# side toward the production bright-limb angle, regenerated only when
+	# the geometry moves beyond 1 degree / 0.5%.
+	var fb_sky = AstronomicalSky.new()
+	fb_sky.state = SkyState.new()
+	fb_sky.set_renderer_kind("standard")
+	var fb_jd := 2461062.90625
+	fb_sky.update_bodies(fb_jd, LAT, LON, 0.0, "clear", true)
+	check.call(fb_sky.fallback_moon_regens == 1, "Fallback Moon texture bakes on first placement (got %d)" % fb_sky.fallback_moon_regens)
+	var fb_image: Image = fb_sky.build_fallback_moon_image(fb_sky.moon_sun_local, fb_sky.moon_q_deg, 1.0)
+	var fb_size := fb_image.get_width()
+	check.call(fb_image.get_pixel(fb_size / 2, fb_size / 2).a > 0.99 and fb_image.get_pixel(0, 0).a == 0.0, "Fallback Moon texture alpha is 1 inside the disc and 0 outside it")
+	var weighted := Vector2.ZERO
+	var weight_sum := 0.0
+	for yy in fb_size:
+		for xx in fb_size:
+			var pp := Vector2((float(xx) + 0.5) / float(fb_size) * 2.0 - 1.0, 1.0 - (float(yy) + 0.5) / float(fb_size) * 2.0)
+			if pp.length() > 1.0:
+				continue
+			var pixel := fb_image.get_pixel(xx, yy)
+			var w := maxf(0.0, (pixel.r + pixel.g + pixel.b) / 3.0 - 0.10)
+			weighted += pp * w
+			weight_sum += w
+	var centroid_deg := rad_to_deg(atan2(weighted.x, weighted.y)) if weight_sum > 0.0 else 0.0
+	check.call(absf(_wrap180(centroid_deg - fb_sky.moon_bright_limb_screen_deg)) < 15.0, "Fallback texture bright side points along the bright limb (centroid %.1f deg vs screen %.1f deg)" % [centroid_deg, fb_sky.moon_bright_limb_screen_deg])
+	fb_sky.update_bodies(fb_jd, LAT, LON, 0.0, "clear", true)
+	fb_sky.update_bodies(fb_jd + 20.0 / 86400.0, LAT, LON, 0.0, "clear", true)
+	check.call(fb_sky.fallback_moon_regens == 1, "Fallback Moon texture does not rebake for a 20-minute step (got %d)" % fb_sky.fallback_moon_regens)
+	fb_sky._fb_last_msec -= 300
+	fb_sky.update_bodies(fb_jd + 3.0 / 24.0, LAT, LON, 0.0, "clear", true)
+	check.call(fb_sky.fallback_moon_regens == 2, "Fallback Moon texture rebakes after a 3-hour phase step once the 250 ms throttle opens (got %d)" % fb_sky.fallback_moon_regens)
+	var fb_material: StandardMaterial3D = fb_sky._make_moon_std_material()
+	check.call(fb_material.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and fb_material.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_ALWAYS and fb_material.cull_mode == BaseMaterial3D.CULL_DISABLED, "Fallback Moon material is unshaded, depth-writing and double-sided")
+	fb_sky.free()
+
+
+static func _wrap180(angle_deg: float) -> float:
+	var wrapped := fposmod(angle_deg + 180.0, 360.0) - 180.0
+	return 180.0 if wrapped == -180.0 else wrapped
 
 
 ## II-D2D 2D palette: Day stays veil-free and Evening is pixel-identical to

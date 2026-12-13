@@ -15,6 +15,15 @@ extends Node3D
 ## built-in-material fallback for shader-unsafe PowerVR devices, one
 ## merged above-horizon mesh whose tangent quads need no rebuild when the
 ## camera turns) or "off".
+##
+## Sun and Moon discs (II-B) are two extra top_level quads placed just
+## inside the star sphere, so terrain occludes them by natural depth and
+## the Moon (depth-writing, drawn over the additive stars) never lets a
+## star through its dark limb. Ephemerides come from SunMoon (II-A) at
+## most ~4x per game-second with direction interpolation between samples;
+## the Moon shader shades a sphere by the true Sun direction, and the
+## shader-free fallback bakes the same geometry into a small CPU phase
+## texture regenerated only on >1 degree / 0.5% changes.
 
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const StarCatalog := preload("res://scripts/astronomy/star_catalog.gd")
@@ -22,6 +31,12 @@ const SkyState := preload("res://scripts/astronomy/sky_state.gd")
 const State := preload("res://scripts/world_state.gd")
 const StarfieldShader := preload("res://scripts/view3d/starfield.gdshader")
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
+const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+const MoonDiscShader := preload("res://scripts/view3d/moon_disc.gdshader")
+const SunDiscShader := preload("res://scripts/view3d/sun_disc.gdshader")
+## NASA SVS CGI Moon Kit colour map, downscaled to 512x256 (public domain;
+## see scripts/astronomy/THIRD_PARTY.md).
+const MoonSurfaceTexture := preload("res://data/astronomy/moon_surface_512.png")
 
 ## Catalog prefix drawn by the mesh (Vmag <= 5.5, about 2 900 stars).
 const MESH_MAX_MAG := 5.5
@@ -67,6 +82,62 @@ var _std_last_rebuild_msec := 0
 ## How many times the standard fallback mesh was actually rebuilt (tests
 ## and the benchmark report read this; smooth flow must keep it near 1/s).
 var standard_rebuilds := 0
+
+## --- Sun and Moon discs (II-B) ---
+## Mean apparent semidiameters in radians (Moon diameter ~0.52 deg).
+const MOON_REAL_RADIUS_RAD := 0.00454
+const SUN_REAL_RADIUS_RAD := 0.00463
+## The Moon style scales (A realistic, B ~2x storybook, C ~3.5x bold).
+const MOON_STYLE_SCALE := {"A": 1.0, "B": 2.0, "C": 3.5}
+const MOON_STYLE_CONTRAST := {"A": 1.0, "B": 1.08, "C": 1.22}
+## Sun glow quad half-angle as a multiple of the disc radius.
+const SUN_GLOW_EXTENT := 4.0
+## Ephemeris sample spacing in JD (0.25 s of game time, ~4x per second).
+const BODY_SAMPLE_INTERVAL_JD := 0.25 / 86400.0
+## Fallback Moon phase texture edge in pixels (64-128 budget).
+const FALLBACK_MOON_SIZE := 96
+
+var moon_instance: MeshInstance3D
+var sun_instance: MeshInstance3D
+var moon_material: ShaderMaterial
+var sun_material: ShaderMaterial
+var _body_quad: QuadMesh
+var _bodies_built := false
+var _bodies_center := Vector3.ZERO
+var _bodies_radius := 0.0
+var _prev_body: Dictionary = {}
+var _next_body: Dictionary = {}
+var _body_sky_brightness := 0.0
+var _body_weather := "clear"
+## -1 = automatic (from phase + illuminated fraction); set_moon_light sets
+## an explicit 0..1 multiplier (the II-C DayLight hook, fed locally until
+## then). Read by the moon-disc brightness and the water glint (II-E).
+var _moon_light_input := -1.0
+## Live interpolated body state (tests and the capture script read these).
+var sun_dir := Vector3.UP
+var moon_dir := Vector3.UP
+var sun_alt_deg := -90.0
+var moon_alt_deg := -90.0
+var sun_az_deg := 0.0
+var moon_az_deg := 0.0
+var moon_k := 0.0
+var moon_elong_deg := 0.0
+var moon_chi_minus_q := 0.0
+var moon_q_deg := 0.0
+var moon_sun_local := Vector3(0, 0, 1)
+var moon_bright_limb_screen_deg := 0.0
+## How many SunMoon sample pairs were evaluated (throttle evidence).
+var body_samples := 0
+## How many times the fallback Moon phase texture was regenerated.
+var fallback_moon_regens := 0
+var _moon_std_material: StandardMaterial3D
+var _sun_std_material: StandardMaterial3D
+var _sun_std_texture: ImageTexture
+var _surface_small: Image
+var _fb_last_k := -1.0
+var _fb_last_elong := -1.0
+var _fb_last_screen := 0.0
+var _fb_last_msec := 0
 
 
 ## Maps a renderer request plus device capability to the renderer that
@@ -154,6 +225,8 @@ func set_renderer_kind(kind: String) -> void:
 	_std_was_visible = false
 	_std_last_frame_jd = 0.0
 	if mesh_instance == null:
+		if _bodies_built:
+			_apply_body_renderer()
 		return
 	mesh_instance.transform = Transform3D.IDENTITY
 	if renderer_kind == "shader":
@@ -164,6 +237,8 @@ func set_renderer_kind(kind: String) -> void:
 		_ensure_standard()
 		mesh_instance.material_override = standard_material
 		mesh_instance.mesh = null
+	if _bodies_built:
+		_apply_body_renderer()
 
 
 ## Shader-free fallback material: unshaded additive vertex colours over a
@@ -372,6 +447,16 @@ func refresh(source: State, delta: float, snap := false) -> void:
 		_visibility = move_toward(_visibility, target, delta * FADE_PER_SECOND)
 	state.night_factor = _visibility
 	var style: Dictionary = STYLE_PARAMS.get(state.style_preset, STYLE_PARAMS["storybook"])
+	# Sun/Moon discs (II-B) ride on the same JD and camera sphere as the
+	# stars. Until II-C DayLight lands, sky brightness is fed from the
+	# current phase (day 1.0, evening 0.5, night 0.0). Classic mode and
+	# renderer "off" build and sample nothing.
+	if state.is_astronomical() and renderer_kind != "off":
+		_bodies_center = center
+		_bodies_radius = radius
+		update_bodies(jd, state.latitude_deg, state.longitude_deg, sky_brightness_for_phase(source.day_phase), source.weather, snap)
+	else:
+		_hide_bodies()
 	if renderer_kind == "off":
 		visible = false
 		return
@@ -475,6 +560,416 @@ func _standard_needs_rebuild(jd: float, weather: String, radius: float) -> bool:
 	# Only the sidereal turn of the sphere itself counts (0.25 degrees);
 	# camera orientation is irrelevant thanks to the tangent quads.
 	return absf(jd - _std_built_jd) * 360.9856 >= 0.25
+
+
+## Sky brightness fed to the bodies until II-C DayLight exists: the
+## current phase maps day 1.0, evening 0.5, night 0.0 (a future morning
+## phase reads as a half-dark twilight, like evening).
+static func sky_brightness_for_phase(phase: String) -> float:
+	match phase:
+		"day":
+			return 1.0
+		"night":
+			return 0.0
+		_:
+			return 0.5
+
+
+static func moon_style_scale(style: String) -> float:
+	return MOON_STYLE_SCALE.get(style.to_upper(), 1.0)
+
+
+static func moon_style_contrast(style: String) -> float:
+	return MOON_STYLE_CONTRAST.get(style.to_upper(), 1.0)
+
+
+## Apparent Moon semidiameter in radians for the configured style (the
+## mean real semidiameter, scaled by the A/B/C variant).
+func moon_angular_radius_rad() -> float:
+	var style := state.moon_style if state != null else "B"
+	return MOON_REAL_RADIUS_RAD * moon_style_scale(style)
+
+
+## Apparent Sun semidiameter in radians: real size by day, swelling up to
+## 1.5x and warming as it nears the horizon.
+func sun_angular_radius_rad() -> float:
+	var swell := clampf(1.0 - smoothstep(0.0, 15.0, sun_alt_deg), 0.0, 1.0)
+	return SUN_REAL_RADIUS_RAD * (1.0 + 0.5 * swell)
+
+
+## Orthonormal tangent-frame Basis for a sky direction: local +X screen
+## right, +Y the projected world up, +Z toward the observer (the camera).
+## A QuadMesh in this frame faces the camera at any pitch (the zenith
+## itself is the only degenerate case, answered with +X as right).
+static func body_basis(dir: Vector3) -> Basis:
+	var toward := -dir.normalized()
+	var right := Vector3.UP.cross(toward)
+	if right.length() < 1e-6:
+		right = Vector3.RIGHT
+	else:
+		right = right.normalized()
+	var up := toward.cross(right).normalized()
+	return Basis(right, up, toward)
+
+
+## Direction to the Sun in the Moon quad frame (x right, y up, z toward
+## the observer). All phase geometry (terminator, crescent orientation)
+## follows from this one vector.
+static func moon_sun_local_for(moon_dir_value: Vector3, sun_dir_value: Vector3) -> Vector3:
+	var frame := body_basis(moon_dir_value)
+	return Vector3(frame.x.dot(sun_dir_value), frame.y.dot(sun_dir_value), frame.z.dot(sun_dir_value)).normalized()
+
+
+static func _wrap180_deg(angle_deg: float) -> float:
+	var wrapped := fposmod(angle_deg + 180.0, 360.0) - 180.0
+	return 180.0 if wrapped == -180.0 else wrapped
+
+
+static func _angle_lerp_deg(a: float, b: float, t: float) -> float:
+	return a + _wrap180_deg(b - a) * t
+
+
+## Explicit moonlight multiplier for the II-C DayLight hook (0..1; the
+## glint and disc brightness read it through effective_moon_light()).
+func set_moon_light(strength: float) -> void:
+	_moon_light_input = clampf(strength, 0.0, 1.0)
+
+
+## Moonlight strength in effect: the explicit DayLight input when set,
+## otherwise the local law — illuminated fraction scaled by darkness.
+func effective_moon_light() -> float:
+	if _moon_light_input >= 0.0:
+		return _moon_light_input
+	return clampf(moon_k, 0.0, 1.0) * clampf(1.0 - _body_sky_brightness, 0.0, 1.0)
+
+
+## One SunMoon evaluation pair for the interpolation bracket.
+func _sample_bodies(jd_value: float, lat: float, lon: float) -> Dictionary:
+	body_samples += 1
+	var sun = SunMoon.sun_state(jd_value, lat, lon)
+	var moon = SunMoon.moon_state(jd_value, lat, lon)
+	return {
+		"jd": jd_value,
+		"sun_dir": sun["dir"], "moon_dir": moon["dir"],
+		"sun_alt": float(sun["alt_apparent_deg"]), "moon_alt": float(moon["alt_apparent_deg"]),
+		"sun_az": float(sun["az_deg"]), "moon_az": float(moon["az_deg"]),
+		"k": float(moon["k"]), "elong": float(moon["elongation_deg"]),
+		"chiq": float(moon["bright_limb_rel_vertical_deg"]), "q": float(moon["q_deg"]),
+	}
+
+
+## Interpolates one bracket of body samples into the live state. The
+## bright-limb screen angle is atan2 of the Sun direction in the quad
+## frame; against SunMoon it satisfies screen = -(chi - q) (the probe in
+## tests/astronomy_checks.gd pins this relation at several instants).
+func _interp_bodies(a: Dictionary, b: Dictionary, t: float) -> void:
+	sun_dir = (a["sun_dir"] as Vector3).slerp(b["sun_dir"], t).normalized()
+	moon_dir = (a["moon_dir"] as Vector3).slerp(b["moon_dir"], t).normalized()
+	sun_alt_deg = lerpf(float(a["sun_alt"]), float(b["sun_alt"]), t)
+	moon_alt_deg = lerpf(float(a["moon_alt"]), float(b["moon_alt"]), t)
+	sun_az_deg = fposmod(_angle_lerp_deg(float(a["sun_az"]), float(b["sun_az"]), t), 360.0)
+	moon_az_deg = fposmod(_angle_lerp_deg(float(a["moon_az"]), float(b["moon_az"]), t), 360.0)
+	moon_k = clampf(lerpf(float(a["k"]), float(b["k"]), t), 0.0, 1.0)
+	moon_elong_deg = lerpf(float(a["elong"]), float(b["elong"]), t)
+	moon_chi_minus_q = _wrap180_deg(_angle_lerp_deg(float(a["chiq"]), float(b["chiq"]), t))
+	moon_q_deg = fposmod(_angle_lerp_deg(float(a["q"]), float(b["q"]), t), 360.0)
+	moon_sun_local = moon_sun_local_for(moon_dir, sun_dir)
+	moon_bright_limb_screen_deg = rad_to_deg(atan2(moon_sun_local.x, moon_sun_local.y))
+
+
+## Advances the Sun/Moon state to an instant. Ephemerides are sampled at
+## most once per BODY_SAMPLE_INTERVAL_JD of game time (a lookahead pair);
+## between samples the directions slerp, so no per-frame ephemeris runs.
+## `snap` (tests/captures) samples exactly at the instant. Placement runs
+## when the body nodes exist (refresh supplies center/radius first).
+func update_bodies(jd_utc: float, lat: float, lon: float, sky_brightness: float, weather: String, snap := false) -> void:
+	_body_sky_brightness = clampf(sky_brightness, 0.0, 1.0)
+	_body_weather = weather
+	if snap or _prev_body.is_empty() or _next_body.is_empty() \
+			or jd_utc < float(_prev_body.get("jd", jd_utc)) or jd_utc > float(_next_body.get("jd", jd_utc)):
+		_prev_body = _sample_bodies(jd_utc, lat, lon)
+		_next_body = _prev_body if snap else _sample_bodies(jd_utc + BODY_SAMPLE_INTERVAL_JD, lat, lon)
+	var span := float(_next_body["jd"]) - float(_prev_body["jd"])
+	var t := clampf((jd_utc - float(_prev_body["jd"])) / span, 0.0, 1.0) if span > 0.0 else 0.0
+	_interp_bodies(_prev_body, _next_body, t)
+	if state != null and state.is_astronomical() and renderer_kind != "off":
+		_ensure_bodies()
+		_place_bodies()
+
+
+## Creates the two body quads on first use (lazy: classic mode and the
+## "off" renderer never reach this). They are top_level (placement in
+## world space regardless of the star sphere's rotating/scaled parent)
+## and parented to this node's parent when there is one: the star
+## sphere node hides itself by day, and a hidden parent would hide the
+## discs too even though the daytime Moon (and Sun) must stay visible.
+func _ensure_bodies() -> void:
+	if _bodies_built:
+		return
+	if _body_quad == null:
+		_body_quad = QuadMesh.new()
+		_body_quad.size = Vector2(2, 2)
+	var host: Node = get_parent() if get_parent() != null else self
+	moon_instance = MeshInstance3D.new()
+	moon_instance.mesh = _body_quad
+	moon_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	moon_instance.top_level = true
+	host.add_child(moon_instance)
+	sun_instance = MeshInstance3D.new()
+	sun_instance.mesh = _body_quad
+	sun_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sun_instance.top_level = true
+	host.add_child(sun_instance)
+	_bodies_built = true
+	_apply_body_renderer()
+
+
+## Applies the material of the active renderer kind to the body quads,
+## creating that kind's materials on first use only.
+func _apply_body_renderer() -> void:
+	if moon_instance == null or sun_instance == null:
+		return
+	if renderer_kind == "shader":
+		if moon_material == null:
+			moon_material = ShaderMaterial.new()
+			moon_material.shader = MoonDiscShader
+			moon_material.set_shader_parameter("surface_texture", MoonSurfaceTexture)
+			moon_material.render_priority = 2
+		if sun_material == null:
+			sun_material = ShaderMaterial.new()
+			sun_material.shader = SunDiscShader
+			sun_material.render_priority = 2
+		moon_instance.material_override = moon_material
+		sun_instance.material_override = sun_material
+	elif renderer_kind == "standard":
+		if _moon_std_material == null:
+			_moon_std_material = _make_moon_std_material()
+		if _sun_std_material == null:
+			_sun_std_material = _make_sun_std_material()
+		moon_instance.material_override = _moon_std_material
+		sun_instance.material_override = _sun_std_material
+	else:
+		moon_instance.material_override = null
+		sun_instance.material_override = null
+
+
+func _hide_bodies() -> void:
+	if is_instance_valid(moon_instance):
+		moon_instance.visible = false
+	if is_instance_valid(sun_instance):
+		sun_instance.visible = false
+
+
+## Visible body quads right now (0, 1 or 2; the +2 draw-call budget).
+func visible_body_count() -> int:
+	var count := 0
+	if is_instance_valid(moon_instance) and moon_instance.visible:
+		count += 1
+	if is_instance_valid(sun_instance) and sun_instance.visible:
+		count += 1
+	return count
+
+
+## Lambert-style sphere shading shared by the fallback texture builder
+## (the moon shader carries the same curve). p is a quad point in
+## [-1, 1]^2 inside the disc; sun_local is the Sun direction in the quad
+## frame. The lit fraction over the disc equals SunMoon's k exactly.
+static func moon_illumination_at(p: Vector2, sun_local: Vector3) -> float:
+	var r2 := p.dot(p)
+	if r2 > 1.0:
+		return 0.0
+	var n := Vector3(p.x, p.y, sqrt(1.0 - r2))
+	return clampf(n.dot(sun_local) * 1.18 + 0.07, 0.0, 1.25)
+
+
+## Places both discs on the camera-centred sky sphere (just inside the
+## star radius, so terrain occludes them and the Moon still covers the
+## stars), applies horizon extinction/warmth and the day fade, and feeds
+## the fallback texture only when the phase geometry actually moved.
+func _place_bodies() -> void:
+	if moon_instance == null or sun_instance == null:
+		return
+	var astronomical := state != null and state.is_astronomical() and renderer_kind != "off"
+	var radius := _bodies_radius if _bodies_radius > 0.0 else 180.0
+	var center := _bodies_center
+	var weather_factor := clampf(0.10 + 0.90 * weather_attenuation(_body_weather), 0.0, 1.0)
+	# Moon: faint by day (sky brightness), gone below the horizon, hazed
+	# by weather, warming and dimming toward the horizon line.
+	var moon_fade := smoothstep(-1.5, 6.0, moon_alt_deg)
+	var day_factor := clampf(1.25 - _body_sky_brightness * 0.9, 0.35, 1.0)
+	var moon_alpha := moon_fade * weather_factor * day_factor
+	var moon_warm := clampf(1.0 - smoothstep(0.0, 16.0, moon_alt_deg), 0.0, 1.0)
+	moon_instance.visible = astronomical and moon_alpha > 0.015
+	if moon_instance.visible:
+		var dist := radius * 0.98
+		var half := tan(moon_angular_radius_rad()) * dist
+		var basis := body_basis(moon_dir).scaled(Vector3.ONE * half)
+		moon_instance.global_transform = Transform3D(basis, center + moon_dir * dist)
+		if renderer_kind == "shader" and moon_material != null:
+			moon_material.set_shader_parameter("sun_dir_local", moon_sun_local)
+			moon_material.set_shader_parameter("north_roll", deg_to_rad(moon_q_deg))
+			moon_material.set_shader_parameter("alpha_factor", moon_alpha)
+			moon_material.set_shader_parameter("day_mix", _body_sky_brightness * 0.85)
+			moon_material.set_shader_parameter("horizon_warm", moon_warm)
+			moon_material.set_shader_parameter("contrast", moon_style_contrast(state.moon_style if state != null else "B"))
+		elif renderer_kind == "standard" and _moon_std_material != null:
+			_refresh_fallback_moon()
+			var tint := Color(1.0, 1.0, 1.0).lerp(Color(1.15, 0.85, 0.62), moon_warm * 0.7)
+			_moon_std_material.albedo_color = Color(tint.r, tint.g, tint.b, moon_alpha)
+	# Sun: a cheap disc with a soft glow, warmer and larger at the horizon,
+	# hidden below it and under cloudy weather. It lights nothing.
+	var sun_fade := smoothstep(-2.0, -0.2, sun_alt_deg)
+	var sun_warm := clampf(1.0 - smoothstep(2.0, 18.0, sun_alt_deg), 0.0, 1.0)
+	var sun_strength := sun_fade * weather_factor * clampf(1.05 - _body_sky_brightness * 0.35, 0.6, 1.0)
+	sun_instance.visible = astronomical and sun_strength > 0.015
+	if sun_instance.visible:
+		var sdist := radius * 0.985
+		var shalf := tan(sun_angular_radius_rad() * SUN_GLOW_EXTENT) * sdist
+		var sbasis := body_basis(sun_dir).scaled(Vector3.ONE * shalf)
+		sun_instance.global_transform = Transform3D(sbasis, center + sun_dir * sdist)
+		if renderer_kind == "shader" and sun_material != null:
+			sun_material.set_shader_parameter("strength", sun_strength)
+			sun_material.set_shader_parameter("horizon_warm", sun_warm)
+		elif renderer_kind == "standard" and _sun_std_material != null:
+			var stint := Color(1.0, 0.95, 0.85).lerp(Color(1.2, 0.8, 0.5), sun_warm)
+			_sun_std_material.albedo_color = Color(stint.r, stint.g, stint.b, sun_strength)
+
+
+## Shader-free Moon material: unshaded, alpha-blended over a CPU phase
+## texture, render priority above the stars so the (nearer) disc always
+## paints over them; its texture alpha is 1 across the whole disc.
+func _make_moon_std_material() -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.render_priority = 2
+	return mat
+
+
+## Shader-free Sun material over a static radial disc+glow texture; the
+## horizon warmth rides on the albedo tint, so nothing regenerates.
+func _make_sun_std_material() -> StandardMaterial3D:
+	if _sun_std_texture == null:
+		_sun_std_texture = ImageTexture.create_from_image(_build_fallback_sun_image())
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.render_priority = 2
+	mat.albedo_texture = _sun_std_texture
+	return mat
+
+
+func _build_fallback_sun_image() -> Image:
+	var size := 128
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		for x in size:
+			var p := Vector2((float(x) + 0.5) / float(size) * 2.0 - 1.0, (float(y) + 0.5) / float(size) * 2.0 - 1.0)
+			var d := p.length()
+			var core := 1.0 - smoothstep(0.235, 0.26, d)
+			var glow := pow(clampf(1.0 - d, 0.0, 1.0), 2.4) * 0.35
+			var a := clampf(core + glow * (1.0 - core), 0.0, 1.0)
+			image.set_pixel(x, y, Color(1.15, 1.05, 0.85, a))
+	return image
+
+
+## Whether the baked fallback Moon texture is stale: phase geometry moved
+## more than 1 degree (elongation or bright-limb angle) or the lit
+## fraction moved more than 0.5% since the last bake.
+func _fallback_moon_needs_regen() -> bool:
+	if _fb_last_k < 0.0:
+		return true
+	if absf(moon_k - _fb_last_k) > 0.005:
+		return true
+	if absf(_wrap180_deg(moon_elong_deg - _fb_last_elong)) > 1.0:
+		return true
+	return absf(_wrap180_deg(moon_bright_limb_screen_deg - _fb_last_screen)) > 1.0
+
+
+func _refresh_fallback_moon() -> void:
+	if _moon_std_material == null or not _fallback_moon_needs_regen():
+		return
+	# Same 250 ms real-time throttle as the star fallback mesh: under a
+	# fast season_auto timelapse the phase geometry crosses the 1-degree
+	# threshold every frame, and rebaking per frame would hitch.
+	var now := Time.get_ticks_msec()
+	if fallback_moon_regens > 0 and now - _fb_last_msec < 250:
+		return
+	_fb_last_msec = now
+	var image := build_fallback_moon_image(moon_sun_local, moon_q_deg, moon_style_contrast(state.moon_style if state != null else "B"))
+	_moon_std_material.albedo_texture = ImageTexture.create_from_image(image)
+	fallback_moon_regens += 1
+	_fb_last_k = moon_k
+	_fb_last_elong = moon_elong_deg
+	_fb_last_screen = moon_bright_limb_screen_deg
+
+
+## Half-size copy of the surface map for fast nearest sampling while
+## baking the fallback phase texture (built once per sky node).
+func _moon_surface_small() -> Image:
+	if _surface_small == null:
+		_surface_small = MoonSurfaceTexture.get_image()
+		# The shipped texture is VRAM-compressed (ETC2): get_pixel on a
+		# compressed image decompresses per call, so expand once here.
+		if _surface_small.is_compressed():
+			_surface_small.decompress()
+		_surface_small.convert(Image.FORMAT_RGBA8)
+		_surface_small.resize(256, 128)
+	return _surface_small
+
+
+func _sample_surface_small(uv: Vector2) -> Color:
+	var image := _moon_surface_small()
+	var px := clampi(int(fposmod(uv.x, 1.0) * float(image.get_width())), 0, image.get_width() - 1)
+	var py := clampi(int(clampf(uv.y, 0.0, 1.0) * float(image.get_height())), 0, image.get_height() - 1)
+	return image.get_pixel(px, py)
+
+
+## Bakes one fallback Moon phase texture: the same sphere shading as the
+## shader (moon_illumination_at + earthshine), the surface sampled in the
+## celestial-north-aligned frame (north_roll q), disc alpha 1 everywhere
+## inside the limb so no star shows through the dark side. The quad node
+## orients itself to the zenith-projected frame, so camera moves never
+## rebake — only phase geometry changes do (see _fallback_moon_needs_regen).
+func build_fallback_moon_image(sun_local: Vector3, q_deg: float, contrast := 1.0) -> Image:
+	var size := FALLBACK_MOON_SIZE
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var q := deg_to_rad(q_deg)
+	var cq := cos(q)
+	var sq := sin(q)
+	for y in size:
+		for x in size:
+			var p := Vector2((float(x) + 0.5) / float(size) * 2.0 - 1.0, 1.0 - (float(y) + 0.5) / float(size) * 2.0)
+			var r2 := p.dot(p)
+			if r2 > 1.0:
+				image.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			var n := Vector3(p.x, p.y, sqrt(1.0 - r2))
+			var cel := Vector2(n.y * sq - n.x * cq, n.x * sq + n.y * cq)
+			var nc := Vector3(-cel.x, cel.y, n.z)
+			var uv := Vector2(0.5 + atan2(nc.x, nc.z) / TAU, 0.5 - asin(clampf(nc.y, -1.0, 1.0)) / PI)
+			var surf := _sample_surface_small(uv)
+			var lum := surf.r * 0.2126 + surf.g * 0.7152 + surf.b * 0.0722
+			surf = Color(lum, lum, lum).lerp(surf, 0.72)
+			surf = Color(
+				clampf((surf.r - 0.42) * contrast + 0.42, 0.0, 1.4),
+				clampf((surf.g - 0.42) * contrast + 0.42, 0.0, 1.4),
+				clampf((surf.b - 0.42) * contrast + 0.42, 0.0, 1.4))
+			var diffuse := moon_illumination_at(p, sun_local)
+			var lit := smoothstep(-0.055, 0.055, n.dot(sun_local))
+			var col := Color(
+				surf.r * diffuse * 1.02 * 1.9 + (surf.r * 0.32 + 0.020) * (1.0 - lit) * 0.55,
+				surf.g * diffuse * 1.9 + (surf.g * 0.40 + 0.025) * (1.0 - lit) * 0.55,
+				surf.b * diffuse * 0.96 * 1.9 + (surf.b * 0.55 + 0.040) * (1.0 - lit) * 0.55)
+			var limb := 0.82 + 0.18 * n.z
+			image.set_pixel(x, y, Color(col.r * limb, col.g * limb, col.b * limb, 1.0))
+	return image
 
 
 ## Instant deterministic update for tests and captures.
