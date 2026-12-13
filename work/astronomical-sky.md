@@ -1,0 +1,153 @@
+# Astronomical Sky – Koncepce a dlouhodobý plán
+
+Skutečná, výtvarně stylizovaná noční obloha pro Vláčky založená na reálných astronomických datech a výpočtech. Cíl není profesionální planetárium, ale přirozené, klidné a objevitelské obohacení herního světa v duchu Vláčků (bez bodů, časového tlaku a povinných úkolů), plně funkční offline a plynulé i na Samsung Galaxy Tab A7 (cíl dodatečné režie **≤ 0,5–1,0 ms/snímek**, celkový limit P95 ≤ 40 ms).
+
+---
+
+## 1. Analýza současného stavu (`main` `72434c1`)
+
+| Oblast | Současný stav v kódu | Dopad na návrh Astronomical Sky |
+|---|---|---|
+| **2D obloha a večer** | `scripts/atmosphere.gd:1-66`: 2D mapa nemá oblohu; při `world._evening` kreslí poloprůhledný modrý závoj (`Color(0.08, 0.13, 0.25, 0.38)`) a teplé kužely lamp/světel. Při vstupu do 3D se skrývá. | Astronomická obloha patří primárně do 3D (nadhled, horizont, kabina, pohled z očí postavičky). 2D večer zůstává beze změny. |
+| **3D obloha a prostředí** | `scripts/view3d/world_view.gd:120-143, 375-395, 1918-1988`: `WorldEnvironment` používá `Environment.BG_SKY` + `ProceduralSkyMaterial` (`_sky_material`). **Zásadní existující optimalizace:** `reflected_light_source = REFLECTION_SOURCE_DISABLED`, `ambient_light_source = AMBIENT_SOURCE_COLOR`, `sun.sky_mode = SKY_MODE_LIGHT_ONLY`. | Protože osvětlení scény nepoužívá sky radiance cubemapu, nesmíme ji nechtěně invalidovat. `ProceduralSkyMaterial` zůstává jen pro gradient oblohy měněný při přechodu den/noc/počasí; samotné hvězdy a budoucí tělesa mohou žít jako samostatná levná vrstva bez invalidace sky radiance. |
+| **Horizont a kamera** | `world_view.gd:129-143, 1992-2058`: horizontální prstenec `_horizon_ring` sahá až 280 jednotek za `bounds` a přechází do `_horizon_color`. `view_mode.gd:642, 659-707`: kamera má v kabině `far = 250.0` a rozhled `_look_pitch` až **±80°** (hráč se z kabiny může dívat vysoko na oblohu!); v nadhledu `far = max(250, _distance * 3)`. | Hvězdná sféra musí být za veškerou 3D geometrií světa a nesmí být oříznuta `camera.far = 250`, ale přitom musí respektovat depth test (stromy, domky, mosty a střecha kabiny hvězdy zakrývají) a nad horizontem přirozeně pohasínat (extinkce u obzoru, pod horizontem 0). |
+| **Orientace 3D světa** | `world_view.gd:364`: `point(p, height) = Vector3(p.x * SCALE, height, p.y * SCALE)`. Na 2D mapě je nahoru `−Y`, doprava `+X`. | Jednoznačná mapová konvence ve 3D: **Sever (N) = `−Z`**, **Východ (E) = `+X`**, **Jih (S) = `+Z`**, **Západ (W) = `−X`**, **Zenit (Up) = `+Y`**. Pravotočivý systém bez zrcadlení: při pohledu na sever je východ vpravo a hvězdy se kolem Polárky otáčejí proti směru hodinových ručiček. |
+| **Den / Večer** | `world_state.gd:63`: binární `evening: bool`. `world_view.gd:1934-1971`: `dusk` nastaví fialovomodrou oblohu (`#46598c` → `#c99f9d`), nízké teplé slunce (`-22°`), lampy (`lamp_lighting.gd`), vánoční světýlka a noční kouř. | V Etapě I rozšiřujeme `evening` o plynulý přechod do stylizované noční oblohy s hvězdami, při zachování možnosti přepnout na klasickou původní večerní oblohu. Plný 24h cyklus Slunce a soumraků přijde až v Etapě II. |
+| **Roční období a kalendář** | `world_state.gd:55-68`, `main.gd:3993-4069`: `season` (`spring`/`summer`/`autumn`/`winter`), `season_auto` (5/10/20 min), `season_auto_remaining`, `calendar_month` (pro prosincové Vánoce), CLI `--season-cycle-seconds=`. | Nevytváříme paralelní sezónní systém. V herním režimu astronomické datum přímo vychází ze `season` (a při `season_auto` plynule postupuje kalendářem podle `season_auto_remaining` uvnitř daného období). |
+| **Počasí a mlha** | `weather.gd:4-6`, `world_view.gd:1982-1987`, `view_mode.gd:74`: `clear`, `rain`, `snow`, `fog` (`CLOUDY_KINDS` = `rain`/`snow`/`fog`). Při mlze se zapíná exponenciální `environment.fog_enabled` (`fog_sky_affect = 1.0`) a 3D viewport přechází na 85 % rozlišení (`FOG_FACTOR`). | Viditelnost hvězd přirozeně reaguje na `weather` (při dešti/sněžení/mlze silný útlum nebo skrytí, při jasnu plná viditelnost). Žádná dodatečná celoobrazovková mlha navíc. |
+| **Ukládání a nastavení** | `world_store.gd` (`VERSION := 41`), `entity_state.gd`, `history_state.gd` ukládají svět; `scripts/view3d/graphics_settings.gd` ukládá uživatelské/zařízenové předvolby (`shadows_3d`, `chase_camera`, `performance_info`, `building_aids`) mimo svět. | V Etapě I ukládáme volby astronomické oblohy (`sky_mode`, `sky_time_mode`, `sky_style`, `sky_twinkle`) přes `GraphicsSettings` jako bezpečnou uživatelskou preferenci — bez změny `WorldStore.VERSION` a bez rizika pro stávající světy. V budoucích etapách (vlastní poloha/čas konkrétního světa) lze čistě přidat volitelnou migraci do `WorldStore`. |
+| **Grafické profily a export** | `render_options.gd`, `device_profile.gd` (Galaxy Tab A7 = `ADRENO610`, Moto G73 = `BXM8256`, `gl_compatibility`). `export_presets.cfg:10,62,90` má explicitní `include_filter` pro ne-Godot soubory! | Runtime binární katalog (`data/astronomy/*.bin`, `data/astronomy/*.json`) **musí** být zařazen do `include_filter` ve všech exportních profilech (Android, Windows, Linux), aby byl distribuován offline uvnitř APK/PCK. |
+| **UI a testy** | `toolbar.gd:941-996`, `tests/advanced_play_test.gd:1410` ověřuje přesně 3 řádky v panelu Prostředí (`_environment_rows.size() == 3`) a těsné umístění na úzkém displeji. | Přepínač klasické/astronomické oblohy lze umístit do 3. řádku („Světlo ve scéně“) bez přidání 4. řádku; experimentální ovládání pro porovnání období a nočních hodin žije jako samostatný sbalitelný proužek ve 3D pohledu (`view_mode.gd`). |
+
+---
+
+## 2. Průzkum astronomických datových zdrojů
+
+Projekt Vláčky je licencován pod **MIT License** (`LICENSE`). Veškerá runtime data musí fungovat 100 % offline bez API, internetu a GPS a jejich licence musí být čistě slučitelná s MIT a redistribucí v APK/MSI/ZIP.
+
+| Zdroj | Kvalita a přesnost | Licence a kompatibilita s MIT | Redistribuce a atribuce | Velikost dat / assetu | Kompatibilita Godot 4.7 (`gl_compatibility`) | Výpočetní náročnost & závislosti | Rozhodnutí |
+|---|---|---|---|---|---|---|---|
+| **Yale Bright Star Catalogue, 5th Revised Ed. (`CDS VizieR V/50`, `catalog.gz`)** *(doporučený náhradní zdroj za HYG)* | Vysoká: ~9 110 hvězd do ~6,5 mag (všechny hvězdy viditelné pouhým okem), J2000 RA/Dec, `Vmag`, `B-V`, HR ID, Bayer/Flamsteed, zkratka souhvězdí, vlastní pohyb. | **Public Domain** (U.S. Gov work, NASA/GSFC ADC, Hoffleit & Warren 1991; CDS Strasbourg). **100 % kompatibilní s MIT.** | Volná redistribuce; standardní vědecká citace (Hoffleit & Warren 1991, CDS V/50). | Zdroj `catalog.gz` ~580 KB; náš binární katalog (`Vmag ≤ 6.0`, ~5 000 hvězd, 16 B/hvězda) **~80 KB**! | Plná (čistý `FileAccess` + `PackedByteArray`, 0 pluginů). | Nulová za běhu (načtení 1× < 2 ms, rotace celé sféry 1 maticí). Žádné externí závislosti. | **VYBRÁNO jako primární zdroj pro Etapu I (a základ Etapy IV).** |
+| **HYG Star Database v4.x** (`astronexus/HYG-Database`) | Velmi vysoká (~119 626 hvězd do ~14 mag, sloučení Hipparcos + BSC5 + Gliese). | **CC BY-SA 4.0**. ShareAlike vyžaduje šířit odvozená binární data pod CC BY-SA 4.0 — zbytečná licenční komplikace v čistě MIT projektu. | Atribuce + ShareAlike na odvozený katalog. | ~14 MB CSV (zbytečně rozsáhlé pro oblohu pouhým okem). | Plná (přes offline import). | Stejná po filtraci, ale nevyužitých 95 % slabých hvězd. | **Zamítnuto** pro runtime katalog (v důsledku CC BY-SA 4.0 oproti Public Domain BSC5). |
+| **NASA Deep Star Maps 2020 (`SVS 4851`)** | Špičková fotografická/vědecká mapa (1,7 mld. hvězd z ESA Gaia DR2 + Hipparcos-2 + Tycho-2 + BSC5), equirectangular v ICRF i galaktických souřadnicích. | **Public Domain** (NASA/GSFC SVS). **Kompatibilní s MIT.** | Atribuce *NASA/GSFC Scientific Visualization Studio* + *ESA/Gaia/DPAC*. | Zdroj 4K EXR 34 MB (8K 124 MB). Komprimovaná 2K textura pro hru ~0,5–2 MB APK, 4–8 MB VRAM. | Vyžaduje správné sRGB/linear a ETC2/ASTC kompresi; v 2K/4K ale bodové hvězdy při 65° FOV aliují. | Celoobrazovkový sky shader (trig `atan`/`asin` + texture fetch na každý pixel oblohy). | **Odloženo pro Etapu III** jako zdroj pro stylizovanou, nízkofrekvenční vrstvu **Mléčné dráhy** (~150–400 KB); pro ostré hvězdy v Etapě I vyhodnoceno v prototypu B/C. |
+| **Astronomy Engine** (`cosinekitty/astronomy`) | Výborná: ~1 úhlová minuta oproti USNO NOVAS / JPL (Slunce, Měsíc, planety, fáze, východy/západy, soumraky, konjunkce, zatmění). | **MIT License**. **100 % kompatibilní s MIT.** | Zachování copyright/MIT oznámení při převzetí algoritmů. | Malá knihovna (C/JS/Python; bez velkého katalogu hvězd). | Algoritmy snadno přenositelné do čistého GDScriptu. | Nízká (ephemeris Slunce/Měsíce/planet 1× za sekundu nebo za několik snímků). | **Vybráno pro vývojové ověření a jako hlavní zdroj algoritmů pro Etapy II, III a V.** |
+| **Godot Astronomy** (`roboking123/godot-astronomy`) | Přímý GDScript port `cosinekitty/astronomy` (~1 arcmin). | **MIT License** (zděděno z `cosinekitty/astronomy`; před případným převzetím kódu vždy ověřit aktuální soubor `LICENSE` v repozitáři). | Dle MIT. | GDScript soubory (~stovky KB). | Navrženo pro Godot 4.6+ (kompatibilní s 4.7.2). | Čistý GDScript; pro Etapu I zbytečně obsáhlé (hvězdná sféra potřebuje jen JD + GMST/LST + precesi). | **Referenční / budoucí základ pro Etapy II–V** (preferujeme vlastní štíhlý výběr potřebných funkcí bez těžké závislosti). |
+| **Stellarium** (`Stellarium/stellarium`) | Referenční planetárium, vysoká přesnost. | Kód **GPL-2.0** (nekompatibilní s MIT!). Skycultures většinou **CC BY-SA / CC BY-ND** (často i Free Art License u ilustrací). | Kód ani CC BY-SA/ND skycultures **nelze** přebírat do MIT repozitáře. | Velké (desítky MB). | N/A (C++/Qt). | N/A. | **Pouze jako nezávislá referenční aplikace při vývoji/testování**, nulový přenos kódu či dat. |
+| **NASA JPL Horizons API** (`ssd-api.jpl.nasa.gov`) | Špičková referenční přesnost efemerid. | **Public Domain** (U.S. Gov, Fair Use pro API). | Citace NASA/JPL. | Online služba (nepoužívá se v runtime!). | N/A (pouze offline/vývojové dotazy). | Nulová v runtime. | **Vývojový a ověřovací zdroj** referenčních hodnot pro nezávislé testy (zejména Etapy II–V a křížová kontrola Etapy I). |
+
+### Reprodukovatelný offline import katalogu hvězd
+- Skript `tools/astronomy/build_star_catalog.py` (čistý Python 3, 0 externích balíčků) stáhne oficiální `https://cdsarc.cds.unistra.fr/ftp/V/50/catalog.gz` (nebo použije lokální kopii), ověří SHA-256 vstupního souboru, vyfiltruje platné záznamy `Vmag <= 6.0`, seřadí je vzestupně podle magnitudy a vygeneruje:
+  - `data/astronomy/bsc5_stars.bin` — kompaktní binární formát (`AST1` hlavička, 16 B/hvězda: `float32 ra_rad`, `float32 dec_rad`, `int16 vmag_milli`, `int16 bv_milli`, `uint16 hr_id`, `uint16 flags`). Díky seřazení podle magnitudy může hra v runtime číst libovolný prefix podle limitní magnitudy (např. `5.5` ≈ 2 850 hvězd, `4.8` ≈ 1 200 hvězd, `6.0` ≈ 5 000 hvězd) bez přegenerování souboru.
+  - `data/astronomy/MANIFEST.json` — zdrojová URL, verze (`CDS VizieR V/50`), licence, atribuce, SHA-256 vstupu i výstupu, počet hvězd a rozsah magnitud.
+  - `data/astronomy/ATTRIBUTION.txt` — čitelná atribuce přibalitelná do buildu.
+
+---
+
+## 3. Architektura Astronomical Sky
+
+Čisté vrstvení s nulovými cykly `preload` a úplným oddělením astronomického modelu od 3D rendereru:
+
+```
+[GraphicsSettings / CLI / UI] ──► SkyState (nastavení + živý stav)
+                                       │
+[WorldState: season, evening,          ▼
+ season_auto_remaining, weather] ──► SkyTime (zdroj data/času + poloha)
+                                       │ (jd_utc, lat, lon, night_factor)
+                                       ▼
+[data/astronomy/bsc5_stars.bin] ──► StarCatalog (čistá data J2000)
+                                       │
+                                       ▼
+                                    SkyMath (čistá matematika: JD, GMST/LST,
+                                             precese J2000→date, Basis, B-V barvy)
+                                       │ (celestial_to_world_basis: Basis)
+                                       ▼
+                                 AstronomicalSky (scripts/view3d/)
+                                  + starfield.gdshader (1 ArrayMesh, 1 draw call)
+```
+
+### 3.1 Zdroj data, času a polohy (`scripts/astronomy/sky_time.gd`)
+- **Výchozí poloha virtuálního světa:** střední Evropa — **49,0° s. š. (`latitude_deg = 49.0`), 16,0° v. d. (`longitude_deg = 16.0`)**. Jde o virtuální polohu herního kolejiště, nikoli o polohu uživatele (žádné GPS ani síťové dotazy).
+- **Časová pásma a UTC:** interní kanonická reprezentace je **UTC** (`unix_utc: float` / `jd_utc: float` v 64bitovém GDScript `float`). Převod civilního místního času používá explicitní `utc_offset_minutes` (výchozí středoevropský standardní čas `+60` min = CET, v létě `+120` min = CEST nebo automatický přepočet podle EU pravidla letního času u režimu `game`, resp. systémový `Time.get_time_zone_from_system()` v režimu `real`). Přechody přes půlnoc, konec měsíce, konec roku a přestupné roky řeší přímo kalendářní/JD matematika.
+- **Podporované časové režimy (`SkyState` / `SkyTime`):**
+  1. `game` *(výchozí pro astronomickou oblohu)*: datum z herního `season` (`spring` → 15. 4., `summer` → 15. 7., `autumn` → 15. 10., `winter` → 15. 1.; při zapnutém `season_auto` plynulý průchod 91denním oknem daného ročního období podle `season_auto_remaining`!), místní hodina plynule plyne nočním časem (výchozí start 22:00 místního času, nastavitelná rychlost plynutí, respektuje `simulation_paused`).
+  2. `real`: aktuální reálné datum a čas zařízení převedené na UTC.
+  3. `custom`: uživatelsky nebo deterministicky nastavené datum, čas a `utc_offset_minutes` (hlavní režim pro testy, rendery, porovnání variant a experimentální prohlídku).
+  4. `real_date_game_time`: skutečné kalendářní datum zařízení kombinované s herní noční hodinou.
+  5. `classic` *(na úrovni `sky_mode`)*: klasická původní herní obloha (beze změny chování oproti `main`).
+
+### 3.2 Astronomické výpočty (`scripts/astronomy/sky_math.gd`)
+- **Nezávislé na rendereru a uzlech** (`extends RefCounted`, testovatelné v headless Godotu).
+- **Juliánské datum (`julian_date`):** přesný proleptický gregoriánský převod z UTC.
+- **Hvězdný čas (`gmst_rad`, `lst_rad`):** IAU 2006 / Capitaine (2003) polynom pro GMST v radiánech (přesnost < 0,1″ pro staletí kolem J2000), `LST = fposmod(GMST + deg_to_rad(longitude_deg), TAU)`.
+- **Precese J2000 → epocha data (`precession_matrix_j2000_to_date`):** standardní IAU 1976 Lieske matice (`ζ, z, θ`) — 3×3 matice počítaná 1× za aktualizaci sféry; odstraňuje chybu ~0,36° (u Polárky ~0,11° v deklinaci) mezi epochou katalogu J2000.0 a rokem 2026+.
+- **Jednotná orientace hvězdné sféry (`celestial_to_world_basis`):** jediná 3×3 pravotočivá ortonormální matice (`det = +1`), která převádí libovolný jednotkový J2000 vektor hvězdy na Godot 3D směr `(E = +X, Up = +Y, N = -Z)`.
+  - Pro Polárku (`Dec ≈ +89,26°` v J2000, `+89,37°` v 2026) na 49° s. š. leží severní nebeský pól přesně na `Az = 0°` (`-Z`), `Alt = +49°`.
+  - Hvězdy vycházejí na východě (`+X`), kulminují na jihu (`+Z`), zapadají na západě (`-X`) a kolem Polárky se otáčejí proti směru hodinových ručiček.
+- **Barva hvězd (`bv_to_color`):** aproximace černého tělesa podle indexu `B-V` (Ballesteros) s jemnou desaturací odpovídající malebnému výtvarnému stylu Vláčků (teplá krémová/jantarová pro Betelgeuze, Aldebaran, Arcturus; chladná modrobílá pro Sirius, Rigel, Vegu).
+
+### 3.3 Srovnání 3 technických variant vykreslování (Etapa I)
+
+| Kritérium | Varianta A: Katalog hvězd (`1× ArrayMesh` + spatial shader) | Varianta B: Textura oblohy (equirectangular `Sky` / dome) | Varianta C: Hybrid (textura pozadí + `1× ArrayMesh` jasných hvězd) |
+|---|---|---|---|
+| **Draw calls** | **1** (jediný sloučený `ArrayMesh`, 0 uzlů na hvězdu) | 1 (součást `Sky` passu nebo dome) | 2 (pozadí + `ArrayMesh` hvězd) |
+| **GPU fill-rate na Tab A7** | **Minimální (< 1 % obrazovky):** kreslí se jen ~350–600 malých quadů v zorném poli (pod horizontem 0) | **Vysoký (100 % pixelů oblohy):** `atan` + `asin` + texture sample na každý pixel oblohy | Střední–vyšší (nízkorozlišovací textura na pozadí + quady) |
+| **Sky radiance invalidace** | **Žádná** (nezasahuje do `Sky` shaderu při rotaci) | Riziko invalidace při rotaci v `Sky` shaderu (nutno řešit dome meshem nebo `PROCESS_MODE`) | Stejné riziko u `Sky` vrstvy, pokud není samostatný dome |
+| **Ostrost a malebnost** | **Výborná:** měkké kruhové hvězdy s plynulou velikostí dle magnitudy, bez pixelace i na 80 % rozlišení Tab A7, čistá změna stylizace a volitelné blikání | Horší: v 2K rozmazané body (~0,18°/px), v 4K aliasing/problikávání slabých hvězd při pohybu kamery | Dobrá pro jasné hvězdy, ale pozadí bez Mléčné dráhy v Etapě I jen zbytečně přidává paměť a fill-rate |
+| **Velikost v APK / VRAM** | **~80 KB v APK**, ~0,5 MB vertex buffer ve VRAM | ~0,5–2,5 MB v APK, 4–16 MB VRAM | ~0,3–1,0 MB v APK, 2–6 MB VRAM |
+| **Přesnost & Etapa IV (Planetarium)** | **Přímá:** každá hvězda má přesné J2000 + HR ID pro výběr a spojnice souhvězdí | Nedostatečná (textura nemá identitu hvězd) | Přímá pro jasné hvězdy |
+
+**Předpokládaná preferovaná architektura (ověří se praktickými prototypy A, B, C):**
+- **Etapa I:** **Varianta A** (1 statický `ArrayMesh` hvězd z BSC5, rotovaný 1 maticí `Basis` mimo kritickou smyčku, s hloubkou na nekonečnu a plynulou atmosférickou extinkcí u horizontu) jako nejrychlejší, nejostřejší a nejúspornější řešení pro Galaxy Tab A7.
+- **Připravenost na Etapu III:** rozhraní `AstronomicalSky` umožňuje v Etapě III bez přepisování doplnit samostatnou volitelnou vrstvu Mléčné dráhy (hybridní model **Varianty C**, kde pozadí nese jen nízkofrekvenční stylizovanou Mléčnou dráhu z NASA SVS 4851 a hvězdy zůstávají z Varianty A).
+
+*(Naměřené výsledky praktických prototypů A/B/C budou doplněny v oddílu 5 po dokončení experimentu.)*
+
+---
+
+## 4. Dlouhodobý plán etap (Astronomical Sky I–V)
+
+### Etapa I – Starfield *(implementuje se v této větvi)*
+- **Rozsah:** Reprodukovatelný offline import Yale BSC5 (`data/astronomy/bsc5_stars.bin` + manifest); čistý astronomický model (`SkyTime`, `SkyMath`, `StarCatalog`, `SkyState`); praktické srovnání variant A/B/C; integrace vybrané varianty do 3D pohledu; plynulý přechod den ↔ večer/noc; jemné rozdíly jasu a barvy hvězd; 3 úrovně výtvarné stylizace (`subtle`, `storybook` výchozí, `vivid`); prověření volitelného jemného blikání hvězd; zachování klasické oblohy a přepínač; jednoduché experimentální ovládání pro porovnání 4 období a nočních hodin; deterministické CLI přepisy; nezávislé referenční testy; vizuální rendery všech 4 období, kabiny a horizontu; A/B výkonnostní měření (PC + Galaxy Tab A7).
+- **Závislosti:** Stávající `WorldState`, `WorldView`, `ViewMode`, `GraphicsSettings`, `export_presets.cfg`.
+- **Akceptační kritéria:** Rozpoznatelná souhvězdí (Velký vůz, Kasiopeja, Orion v zimě, Letní trojúhelník v létě, Pegas na podzim, Lev na jaře), Polárka v ~49° výšky na severu (`-Z`), správná rotace bez zrcadlení, rozdíl mezi 4 obdobími, plynulý pohyb v noci, přirozený přechod den/noc, 100 % offline, nezávislé testy v přesnosti < 0,1°, výkonnostní režie ≤ 0,5–1,0 ms na Tab A7, čisté nezávislé review (Sol 6.2 Medium).
+- **Rizika:** `gl_compatibility` OpenGL ES 3.0 chování hloubky/shaderu na Adreno 610 (nutno ověřit přímo na Tab A7); čitelnost hvězd vs. noční krajina (nesmí přehlušit vláčky a osvětlené domky); zahrnutí `.bin` v `export_presets.cfg`.
+- **Výkonový dopad:** Cíl ≤ 0,5–1,0 ms na snímek na Tab A7, 1 draw call, ~80 KB v APK.
+- **Testování:** Nová tematická sada / kontroly astronomie + `world_store` + `view` + `UI` + plná regrese `Full` a `Play` + A/B benchmark PC/Tab A7.
+
+### Etapa II – Moon & Sun
+- **Rozsah:** Skutečná poloha Slunce a Měsíce (algoritmy MIT `cosinekitty/astronomy` v čistém GDScriptu); fáze Měsíce (osvětlený srpek/úplněk s realistickou orientací vůči Slunci — shader na 1 quadu); východ a západ Slunce i Měsíce; přirozený soumrak (občanský/nautický/astronomický) a plynulé rozsvěcení hvězd podle výšky Slunce; přiměřené jemné měsíční osvětlení scény; volitelná sezónní délka dne a noci (dlouhé letní večery, dlouhé zimní noci) při plném zachování nezávislého herního přepínače Den/Večer/Noc.
+- **Závislosti:** Etapa I (`SkyTime`, `SkyMath`, `AstronomicalSky`).
+- **Akceptační kritéria:** Poloha Slunce a Měsíce v přesnosti ≤ 0,2° oproti JPL Horizons / Astronomy Engine; správná fáze a natočení srpku Měsíce; plynulý přechod soumraku bez skokových změn osvětlení ani přestaveb 3D světa; přepínač zachovávající jednoduché dětské Den/Večer ovládání.
+- **Rizika:** Změna směru `DirectionalLight3D` a stínových masek (`ground_shadows.gd` peče stíny pro pevný směr slunce!) — v Etapě II je nutné oddělit vizuální kotouč Slunce/Měsíce od drahého přepékání statických masek stínů (nebo aktualizovat jen barvu/energii světla a stíny nechat na pevných krocích / kabině).
+- **Výkonový dopad:** +1–2 draw cally (Slunce + Měsíc), výpočet efemerid 1× za ~0,5–1 s (< 0,05 ms CPU), bez přepékání `ground_shadows` každý snímek.
+- **Testování:** Referenční testy proti JPL Horizons / Astronomy Engine (rovnodennosti, slunovraty, nov/úplněk/čtvrtě, východ/západ ve 49°N 16°E), vizuální kontrola soumraku a měsíčního srpku, A/B benchmark na Tab A7.
+
+### Etapa III – Deep Sky
+- **Rozsah:** Mléčná dráha ve skutečné galaktické orientaci (stylizovaná nízkofrekvenční vrstva z NASA Deep Star Maps 2020 `SVS 4851`, ~150–400 KB); 5 pouhým okem viditelných planet (Merkur, Venuše, Mars, Jupiter, Saturn) s realistickou jasností a jemnou barvou (Venuše jako Jitřenka a Večernice, narudlý Mars, zářivý Jupiter); přirozená viditelnost objektů podle výšky Slunce, fáze a blízkosti Měsíce (měsíční svit tlumí slabší hvězdy a Mléčnou dráhu), oblačnosti a mlhy; výtvarná stylizace sladěná s malovaným stylem Vláčků.
+- **Závislosti:** Etapa I + Etapa II (Slunce a Měsíc pro jas oblohy a planetární efemeridy).
+- **Akceptační kritéria:** Orientace pásu Mléčné dráhy shodná s galaktickým rovníkem (Labuť/Střelec v létě vysoko, zimní rameno přes Kasiopeju/Oriona); polohy 5 planet v přesnosti ≤ 0,2° vůči JPL Horizons; přirozené pohasínání Mléčné dráhy za úplňku a soumraku.
+- **Rizika:** GPU fill-rate vrstvy Mléčné dráhy na Adreno 610 (nutno měřit jako A/B a případně omezit rozlišení/vypínat na slabé GPU v nadhledu).
+- **Výkonový dopad:** Cíl +≤ 0,5 ms na Tab A7 (1 nízko-polygonová sféra s malou ETC2/ASTC texturou, renderovaná jen v hluboké jasné noci).
+- **Testování:** Referenční testy planet proti JPL Horizons (včetně elongace Venuše — Jitřenka vs. Večernice), A/B GPU měření vrstvy Mléčné dráhy na Tab A7, vizuální porovnání úplňku vs. novu.
+
+### Etapa IV – Planetarium
+- **Rozsah:** Jemné spojnice souhvězdí (vlastní čistý MIT dataset nad HR čísly z BSC5); lokalizované české a anglické názvy souhvězdí a nejjasnějších hvězd/planet; volitelné informační popisky; klidný pozorovací režim oblohy (pohled nahoru bez překážejících prvků); identifikace vybrané hvězdy nebo planety ťuknutím (raycast na katalog v `SkyMath` bez kolizních uzlů!); krátké, srozumitelné vzdělávací informace vhodné i pro děti a rodiče.
+- **Závislosti:** Etapa I (HR ID v katalogu), Etapa III (planety), připravenost na překlady z `PLAN.md`.
+- **Akceptační kritéria:** Přesné napojení spojnic na polohy hvězd bez odchylek při rotaci; čistá lokalizace CZ/EN; ťuknutí spolehlivě identifikuje nejbližší jasný objekt v úhlové toleranci; nulový výkonový dopad při vypnutém režimu planetária.
+- **Rizika:** Přehlcení obrazovky popisky na malém telefonu/tabletu; zhoršení čitelnosti dětského UI (režim musí být striktně volitelný a jedním ťuknutím vypnutelný).
+- **Výkonový dopad:** Při vypnutí 0 ms; při zapnutí 1 `ArrayMesh` čar (`PRIMITIVE_LINES`, 1 draw call) + omezený počet viditelných popisků.
+- **Testování:** Jednotkové testy spojnic (všechna HR ID v katalogu) a úhlového výběru hvězdy/planety, UI testy čitelnosti na rozlišení tabletu i telefonu.
+
+### Etapa V – Sky Events
+- **Rozsah:** Padající hvězdy; hlavní meteorické roje podle data (Kvadrantidy, Lyridy, Perseidy, Orionidy, Leonidy, Geminidy) vylétající ze svých skutečných radiantů (RA/Dec); detekce zajímavých konjunkcí jasných planet a Měsíce; zatmění Měsíce (zrudnutí v zemském stínu) a případně Slunce; jemné, nepovinné upozornění (malá ikona bez časového tlaku nebo povinných úkolů).
+- **Závislosti:** Etapy I–III (kalendář, efemeridy Slunce, Měsíce a planet).
+- **Akceptační kritéria:** Meteory roje mají skutečné radianty správně transformované přes `celestial_to_world_basis`; detekce známých historických/budoucích zatmění a konjunkcí souhlasí s Astronomy Engine / JPL; nenarušuje klidnou atmosféru hry.
+- **Rizika:** Příliš časté nebo křiklavé efekty (meteory musí zůstat vzácnou, poetickou drobností); falešné spouštění událostí při rychlém přetáčení času.
+- **Výkonový dopad:** Zanedbatelný (pár billboardových/čárových stop při průletu meteoru, vyhodnocení událostí 1× při změně data).
+- **Testování:** Deterministické testy radiantů a časů známých zatmění/konjunkcí (např. Perseidy 12.–13. 8., Geminidy 13.–14. 12., konkrétní zatmění Měsíce), bez vlivu na běžný benchmark.
+
+---
+
+## 5. Výsledky prototypů, měření a review (Etapa I)
+
+*(Tato sekce bude doplněna o skutečně naměřená data z prototypů A/B/C, nezávislých referenčních testů, vizuálních renderů, PC/Tab A7 A/B benchmarků a nálezů review Sol 6.2 Medium.)*
