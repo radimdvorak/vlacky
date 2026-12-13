@@ -1858,6 +1858,8 @@ func _remove_carried() -> void:
 		_stations.erase(target)
 		if _station == target: _station = _stations.back() if not _stations.is_empty() else null
 		target.hide()
+		# Figures walking to the removed station stop where they stand.
+		if _walks != null: _walks.reroute_feature(target)
 		_cancel_station_placement()
 	_refresh_station_stops()
 	_commit_object_action()
