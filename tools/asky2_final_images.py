@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Final-set images for the Astronomical Sky II review: copies the raw
-capture PNGs into <out>/images, builds the Sun-path composites (per-pixel
+capture PNGs into a fresh <out>/images-<run-stamp> folder created by
+this run, builds the Sun-path composites (per-pixel
 lighter blend of the hourly fixed-camera frames), contact sheets with
 Czech labels (<out>/sheets/*.png) and <out>/index.html with previews and
 the solstice day-length table parsed from the SunMoon probe log.
@@ -33,6 +34,7 @@ import html
 import re
 import shutil
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -221,17 +223,11 @@ def verify_inputs(raw: Path, modes_ii: Path | None, old038: Path | None,
 def copy_inputs(raw: Path, modes_ii: Path | None, old038: Path | None, images: Path,
                 inputs: list[tuple[str, str]]) -> None:
     """Copy exactly the verified inputs into images/. Runs only after
-    verify_inputs passed, so every source exists. images/ is emptied
-    first (review fix3 point 3): in a reused output folder a partial
-    run (-OnlyGroup / -SkipOld) must not publish a previous run's
-    files through the gallery globbing, sheets or strips — only
-    this run's verified inputs and outputs may appear."""
-    if images.exists():
-        for child in sorted(images.iterdir(), reverse=True):
-            if child.is_dir() and not child.is_symlink():
-                shutil.rmtree(child)
-            else:
-                child.unlink()
+    verify_inputs passed, so every source exists. The gallery folder
+    is created fresh by this run (main refuses an existing one), so
+    nothing here is ever deleted and a partial run (-OnlyGroup /
+    -SkipOld) in a reused output folder cannot publish a previous
+    run's files through the gallery globbing, sheets or strips."""
     images.mkdir(parents=True, exist_ok=True)
     for kind, name in inputs:
         src = source_for(kind, name, raw, modes_ii, old038)
@@ -512,7 +508,12 @@ def main() -> int:
                     help="verify the expected inputs and exit without copying or writing the index")
     args = ap.parse_args()
     out = Path(args.out)
-    images = out / "images"
+    # Fresh gallery folder per run (review fix3 point 3): the run
+    # creates it below and refuses to reuse or empty an existing one,
+    # so files this run did not create are never deleted, followed
+    # through a symlink/junction, or published as this run's gallery.
+    # index.html references it by relative path like any images/ dir.
+    images = out / f"images-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
     sheets = out / "sheets"
     raw = Path(args.raw)
     modes_ii = Path(args.modes_ii) if args.modes_ii else None
@@ -532,6 +533,11 @@ def main() -> int:
     print(f"verified {len(inputs)} expected inputs")
     if args.verify_only:
         return 0
+    if images.exists() or images.is_symlink():
+        print(f"ERROR: gallery folder {images} already exists; refusing to reuse or delete it "
+              "(choose a fresh output folder, or remove it yourself)")
+        return 1
+    images.mkdir(parents=True)
     copy_inputs(raw, modes_ii, old038, images, inputs)
     groups = active_groups(inputs)
     made = composite_paths(images)

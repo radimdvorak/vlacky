@@ -258,6 +258,10 @@ var _day_progress: float:
 var _day_sample_timer := 0.0
 var _day_events_key := ""
 var _day_last_season := ""
+## Last time-source identity applied through `_apply_sky_preference`
+## (mode + custom datetime): a change resets the day-clock floor
+## (review fix3 point 1), an unrelated preference does not.
+var _sky_pref_source_key := ""
 var _sun_alt_prev := NAN
 var _sun_rising_prev := true
 var _day_refreshing := false
@@ -4029,6 +4033,15 @@ func _open_sky_settings() -> void:
 func _apply_sky_preference() -> void:
 	if persistence_enabled:
 		GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
+	# Time-source change (the panel's mode buttons and custom-date
+	# steppers both land here): reset the day-clock floor to the new
+	# source's date before sampling, so no floor from the previous
+	# source can anchor a manual phase to the wrong season's events
+	# (review fix3 point 1). Place/style changes keep the floor.
+	var source_key := "%s|%d-%02d-%02d %02d:%02d" % [sky_state.time_mode, sky_state.custom_year, sky_state.custom_month, sky_state.custom_day, sky_state.custom_hour, sky_state.custom_minute]
+	if source_key != _sky_pref_source_key:
+		_sky_pref_source_key = source_key
+		sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	_day_events_key = ""
 	_apply_environment()
 	if view_mode != null and is_instance_valid(view_mode) and view_mode.has_method("apply_sky_mode"):
@@ -5542,6 +5555,15 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 	# day-clock floor once more with the final state (fix3 point 2).
 	if full or _season != was_season or _season_auto != was_auto or _season_auto_minutes != was_minutes:
 		sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
+		# EntityState.apply_environment already sampled above with
+		# the pre-restart countdown/floor, so the stored Sun events
+		# can belong to the previous source state. Publish the final
+		# state's events and resample NOW, in the same step, so the
+		# first normal frame after undo/redo resolves against the
+		# new boundaries instead of the stale ones (fix3 point 2).
+		_ensure_day_events()
+		if _refresh_day_light(true):
+			_apply_light_change()
 
 
 func _redo_last_action() -> void:
