@@ -203,4 +203,3 @@ static func bv_to_color(bv: float, saturation := 0.52) -> Color:
 	var luminance := blackbody.r * 0.2126 + blackbody.g * 0.7152 + blackbody.b * 0.0722
 	var grey := Color(luminance, luminance, luminance)
 	return grey.lerp(blackbody, clampf(saturation, 0.0, 1.0))
-

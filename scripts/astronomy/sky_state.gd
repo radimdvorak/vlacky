@@ -263,4 +263,3 @@ func status_text(season := "summer", season_auto := false, season_progress := 0.
 		int(fields["day"]), int(fields["month"]), int(fields["year"]),
 		int(fields["hour"]), int(fields["minute"]), zone_sign, absi(offset) / 60,
 		lat_text, lon_text]
-

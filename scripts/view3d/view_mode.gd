@@ -539,9 +539,11 @@ func _build_sky_panel() -> void:
 	_sky_toggle.custom_minimum_size = Vector2(52, 52)
 	_sky_toggle.pressed.connect(func(): _sky_open = not _sky_open)
 	_sky_toggle.mouse_filter = Control.MOUSE_FILTER_STOP
+	_sky_toggle.mouse_force_pass_scroll_events = false
 	_controls.add_child(_sky_toggle)
 	_sky_toggle.hide()
 	_sky_panel = PanelContainer.new()
+	_sky_panel.mouse_force_pass_scroll_events = false
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.09, 0.14, 0.22, 0.94)
 	style.set_corner_radius_all(14)
@@ -1048,9 +1050,10 @@ func _gesture(event: InputEvent) -> bool:
 		return true
 	if event is InputEventMouseButton:
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			# Wheel over an overlay (e.g. the sky experiment panel) belongs
-			# to the overlay, not to the landscape zoom.
-			if _blocked(event.position): return false
+			# Wheel over an overlay (e.g. the sky experiment panel) is
+			# consumed here: consumed means set_input_as_handled() upstream,
+			# so the wheel never falls through to the 2D zoom either.
+			if _blocked(event.position): return true
 			_tap_possible = false
 			_tap_snapshot.clear()
 			if mode == LANDSCAPE:

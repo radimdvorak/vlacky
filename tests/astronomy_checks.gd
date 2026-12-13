@@ -289,6 +289,43 @@ static func _time_checks(check: Callable) -> void:
 		var frozen_a: float = frozen_time.resolve_jd_utc("summer", true, 0.1)
 		var frozen_b: float = frozen_time.resolve_jd_utc("winter", true, 0.9)
 		check.call(frozen_a == frozen_b, "Paused sky time freezes the JD in mode %s" % mode)
+	# DST edges through the real game conversion: the spring gap hour maps
+	# monotonically onto the 01:00 UTC transition; the autumn fold hour
+	# deterministically picks CET. Civil cases are reached via season_auto
+	# progress 0 plus elapsed seconds from the season window start.
+	var dst_cases := [
+		["spring", 2026, 3, 29, 1, 30, 2026, 3, 29, 0, 30],
+		["spring", 2026, 3, 29, 2, 30, 2026, 3, 29, 1, 0],
+		["spring", 2026, 3, 29, 3, 0, 2026, 3, 29, 1, 0],
+		["spring", 2026, 3, 29, 3, 30, 2026, 3, 29, 1, 30],
+		["autumn", 2026, 10, 25, 1, 30, 2026, 10, 24, 23, 30],
+		["autumn", 2026, 10, 25, 2, 30, 2026, 10, 25, 1, 30],
+		["autumn", 2026, 10, 25, 3, 30, 2026, 10, 25, 2, 30],
+	]
+	var season_starts := {"spring": [2026, 3, 1], "autumn": [2026, 9, 1]}
+	var previous_by_season := {}
+	for case in dst_cases:
+		var start_fields: Array = season_starts[case[0]]
+		var window_start := SkyMath.julian_date(int(start_fields[0]), int(start_fields[1]), int(start_fields[2]), 0, 0, 0.0, 0)
+		var civil_target := SkyMath.julian_date(int(case[1]), int(case[2]), int(case[3]), int(case[4]), int(case[5]), 0.0, 0)
+		var dst_time = SkyTime.new()
+		dst_time.night_hour = 0.0
+		dst_time.game_elapsed_seconds = (civil_target - window_start) * 86400.0
+		var resolved: float = dst_time.resolve_jd_utc(case[0], true, 0.0)
+		var expected := SkyMath.julian_date(int(case[6]), int(case[7]), int(case[8]), int(case[9]), int(case[10]), 0.0, 0)
+		check.call(absf(resolved - expected) < 1e-9, "DST edge %s %02d:%02d civil resolves to the expected UTC instant" % [case[0], int(case[4]), int(case[5])])
+		if previous_by_season.has(case[0]):
+			check.call(resolved >= float(previous_by_season[case[0]]), "DST edge sequence for %s never jumps back" % case[0])
+		previous_by_season[case[0]] = resolved
+	# While paused, the panel text and its zone offset come from the same
+	# frozen JD even as season_auto progress keeps changing underneath.
+	var paused_panel = SkyState.new()
+	paused_panel.time_paused = true
+	var panel_text_a: String = paused_panel.status_text("summer", true, 0.10)
+	var panel_jd: float = paused_panel.resolve_jd_utc("summer", true, 0.10)
+	var panel_text_b: String = paused_panel.status_text("winter", true, 0.90)
+	check.call(panel_text_a == panel_text_b, "Paused panel text stays frozen under season_auto")
+	check.call(paused_panel.time.effective_offset_minutes("winter", true, 0.90) == SkyTime.eu_dst_offset_minutes_at_jd(panel_jd), "Paused panel offset comes from the frozen JD")
 	# CLI overrides: applied when valid, ignored when not, never fatal.
 	var cli = SkyState.new()
 	check.call(cli.apply_cli_arguments(PackedStringArray(["--sky-datetime=2026-07-15T22:30:00", "--sky-tz=120", "--sky-style=vivid", "--sky-lat=49.5", "--sky-lon=16.5", "--sky-twinkle=0", "--sky-time-scale=60"])), "Valid --sky-* CLI overrides apply")
@@ -405,6 +442,35 @@ static func _renderer_checks(check: Callable, catalog) -> void:
 	throttle_sky.mesh_instance.mesh = null
 	throttle_sky.mesh_instance.free()
 	throttle_sky.free()
+	# Fast 5-minute season_auto at 25 ms and 40 ms frames: the sphere moves
+	# ~2.8-4.3 degrees per frame, yet rebuilds stay throttled to ~4/s (never
+	# per frame), and once the drift passes 1.5 degrees the mesh instance
+	# holds Basis.IDENTITY so no baked star rotates below the horizon.
+	# The rebuild stamp is aged by the frame duration to simulate wall time.
+	for frame_ms in [25, 40]:
+		var fast_source = WorldState.new()
+		fast_source.set_day_phase("night")
+		fast_source.season = "summer"
+		fast_source.season_auto = true
+		fast_source.season_auto_minutes = 5
+		fast_source.weather = "clear"
+		var fast_sky = AstronomicalSky.new()
+		fast_sky.catalog = catalog
+		fast_sky.state = SkyState.new()
+		fast_sky.mesh_instance = MeshInstance3D.new()
+		fast_sky.set_renderer_kind("standard")
+		var held_identity := false
+		for step in 40:
+			fast_sky._std_last_rebuild_msec -= frame_ms
+			fast_source.season_auto_remaining = 300.0 - float(step * frame_ms) / 1000.0
+			fast_sky.refresh(fast_source, float(frame_ms) / 1000.0, false)
+			if step == 1:
+				held_identity = fast_sky.mesh_instance.transform.basis == Basis.IDENTITY
+		check.call(fast_sky.standard_rebuilds <= 6 and fast_sky.standard_rebuilds < 40, "5-minute season_auto at %d ms frames rebuilds %d times in 40 steps (never per frame)" % [frame_ms, fast_sky.standard_rebuilds])
+		check.call(held_identity, "Standard fallback holds identity basis beyond 1.5 degrees of drift (%d ms frames)" % frame_ms)
+		fast_sky.mesh_instance.mesh = null
+		fast_sky.mesh_instance.free()
+		fast_sky.free()
 
 
 static func _preference_checks(check: Callable) -> void:

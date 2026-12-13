@@ -176,24 +176,32 @@ func _game_jd(season: String, season_auto: bool, season_progress: float) -> floa
 	var civil_jd := _game_civil_jd(season, season_auto, season_progress)
 	if not game_dst_eu:
 		return civil_jd - float(utc_offset_minutes) / 1440.0
-	# Evaluate EU DST at the resulting UTC instant (not the pre-shift
-	# date): guess from the civil date, then settle at the fixed point.
-	var fields := SkyMath.calendar_from_julian_date(civil_jd)
-	var offset := eu_dst_offset_minutes(int(fields["year"]), int(fields["month"]), int(fields["day"]))
-	for _step in 3:
-		var at_utc := civil_jd - float(offset) / 1440.0
-		var settled := eu_dst_offset_minutes_at_jd(at_utc)
-		if settled == offset:
-			break
-		offset = settled
-	return civil_jd - float(offset) / 1440.0
+	# DST edge rules, evaluated at the resulting UTC instant:
+	# both candidate instants agree -> unambiguous, use that offset.
+	# Spring gap (civil 02:00-02:59 does not exist): map monotonically
+	# onto the transition instant itself (01:00 UTC, CEST +120), so the
+	# civil sequence 01:59 -> 02:30 -> 03:00 -> 03:30 never jumps back.
+	# Autumn fold (civil 02:00-02:59 occurs twice): deterministically
+	# pick standard time CET (+60).
+	var jd_cet := civil_jd - 60.0 / 1440.0
+	var jd_cest := civil_jd - 120.0 / 1440.0
+	var offset_cet := eu_dst_offset_minutes_at_jd(jd_cet)
+	var offset_cest := eu_dst_offset_minutes_at_jd(jd_cest)
+	if offset_cet == 120 and offset_cest == 60:
+		var fields := SkyMath.calendar_from_julian_date(jd_cet)
+		var year := int(fields["year"])
+		return SkyMath.julian_date(year, 3, _last_sunday_of_month(year, 3), 1, 0, 0.0, 0)
+	if offset_cest == 120 and offset_cet == 60:
+		return jd_cet
+	return civil_jd - float(offset_cet) / 1440.0
 
 
 ## Effective civil offset (minutes) for a game-mode date, honouring the
 ## EU DST helper; used for status labels and custom-mode conversions.
+## Derived from the RESOLVED instant itself, so while paused it comes
+## from the same frozen JD the panel shows (never from the live,
+## still-flowing civil clock).
 func effective_offset_minutes(season := "summer", season_auto := false, season_progress := 0.0) -> int:
 	if time_mode == "game" and game_dst_eu:
-		var jd := resolve_jd_utc(season, season_auto, season_progress)
-		var civil_jd := _game_civil_jd(season, season_auto, season_progress)
-		return int(roundi((civil_jd - jd) * 1440.0))
+		return eu_dst_offset_minutes_at_jd(resolve_jd_utc(season, season_auto, season_progress))
 	return utc_offset_minutes
