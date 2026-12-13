@@ -1,0 +1,399 @@
+{
+  "site": {
+    "latitude_deg": 49.0,
+    "longitude_deg": 16.0
+  },
+  "instants": {
+    "spring-2026-04-15-2230": {
+      "jd_utc": 2461146.3541666665,
+      "local": "2026-04-15T22:30",
+      "utc_offset_minutes": 120,
+      "stars": {
+        "Polaris": {
+          "hr_id": 424,
+          "ra_deg_date": 46.570592,
+          "dec_deg_date": 89.372758,
+          "alt_deg": 48.6746,
+          "az_deg": 359.1853
+        },
+        "Sirius": {
+          "hr_id": 2491,
+          "ra_deg_date": 101.58079,
+          "dec_deg_date": -16.745122,
+          "alt_deg": 2.2232,
+          "az_deg": 241.0432
+        },
+        "Vega": {
+          "hr_id": 7001,
+          "ra_deg_date": 279.455324,
+          "dec_deg_date": 38.807374,
+          "alt_deg": 16.3748,
+          "az_deg": 48.8815
+        },
+        "Betelgeuse": {
+          "hr_id": 2061,
+          "ra_deg_date": 89.148768,
+          "dec_deg_date": 7.409573,
+          "alt_deg": 13.2132,
+          "az_deg": 266.0904
+        },
+        "Deneb": {
+          "hr_id": 7924,
+          "ra_deg_date": 310.582129,
+          "dec_deg_date": 45.375264,
+          "alt_deg": 9.7146,
+          "az_deg": 25.3525
+        },
+        "Altair": {
+          "hr_id": 7557,
+          "ra_deg_date": 298.012391,
+          "dec_deg_date": 8.936709,
+          "alt_deg": -17.679,
+          "az_deg": 52.0346
+        },
+        "Arcturus": {
+          "hr_id": 5340,
+          "ra_deg_date": 214.223818,
+          "dec_deg_date": 19.061273,
+          "alt_deg": 42.1931,
+          "az_deg": 111.7745
+        },
+        "Dubhe": {
+          "hr_id": 4301,
+          "ra_deg_date": 166.333994,
+          "dec_deg_date": 61.608753,
+          "alt_deg": 77.374,
+          "az_deg": 357.441
+        }
+      }
+    },
+    "summer-2026-07-15-2230": {
+      "jd_utc": 2461237.3541666665,
+      "local": "2026-07-15T22:30",
+      "utc_offset_minutes": 120,
+      "stars": {
+        "Polaris": {
+          "hr_id": 424,
+          "ra_deg_date": 46.665931,
+          "dec_deg_date": 89.373711,
+          "alt_deg": 48.4596,
+          "az_deg": 0.4799
+        },
+        "Sirius": {
+          "hr_id": 2491,
+          "ra_deg_date": 101.583574,
+          "dec_deg_date": -16.745401,
+          "alt_deg": -52.1543,
+          "az_deg": 319.89
+        },
+        "Vega": {
+          "hr_id": 7001,
+          "ra_deg_date": 279.457416,
+          "dec_deg_date": 38.807602,
+          "alt_deg": 71.1099,
+          "az_deg": 114.2846
+        },
+        "Betelgeuse": {
+          "hr_id": 2061,
+          "ra_deg_date": 89.152141,
+          "dec_deg_date": 7.409593,
+          "alt_deg": -32.6263,
+          "az_deg": 345.8913
+        },
+        "Deneb": {
+          "hr_id": 7924,
+          "ra_deg_date": 310.584255,
+          "dec_deg_date": 45.376166,
+          "alt_deg": 54.2966,
+          "az_deg": 75.0342
+        },
+        "Altair": {
+          "hr_id": 7557,
+          "ra_deg_date": 298.015391,
+          "dec_deg_date": 8.93736,
+          "alt_deg": 37.4282,
+          "az_deg": 125.6074
+        },
+        "Arcturus": {
+          "hr_id": 5340,
+          "ra_deg_date": 214.226741,
+          "dec_deg_date": 19.060127,
+          "alt_deg": 44.4376,
+          "az_deg": 244.477
+        },
+        "Dubhe": {
+          "hr_id": 4301,
+          "ra_deg_date": 166.337792,
+          "dec_deg_date": 61.607405,
+          "alt_deg": 41.2396,
+          "az_deg": 320.7807
+        }
+      }
+    },
+    "autumn-2026-10-15-2230": {
+      "jd_utc": 2461329.3541666665,
+      "local": "2026-10-15T22:30",
+      "utc_offset_minutes": 120,
+      "stars": {
+        "Polaris": {
+          "hr_id": 424,
+          "ra_deg_date": 46.762607,
+          "dec_deg_date": 89.374672,
+          "alt_deg": 49.3203,
+          "az_deg": 0.8213
+        },
+        "Sirius": {
+          "hr_id": 2491,
+          "ra_deg_date": 101.586389,
+          "dec_deg_date": -16.745682,
+          "alt_deg": -28.0341,
+          "az_deg": 83.3971
+        },
+        "Vega": {
+          "hr_id": 7001,
+          "ra_deg_date": 279.459531,
+          "dec_deg_date": 38.807833,
+          "alt_deg": 41.3749,
+          "az_deg": 285.0532
+        },
+        "Betelgeuse": {
+          "hr_id": 2061,
+          "ra_deg_date": 89.155551,
+          "dec_deg_date": 7.409614,
+          "alt_deg": -1.7098,
+          "az_deg": 76.6441
+        },
+        "Deneb": {
+          "hr_id": 7924,
+          "ra_deg_date": 310.586403,
+          "dec_deg_date": 45.377078,
+          "alt_deg": 64.657,
+          "az_deg": 276.0645
+        },
+        "Altair": {
+          "hr_id": 7557,
+          "ra_deg_date": 298.018424,
+          "dec_deg_date": 8.938019,
+          "alt_deg": 32.3445,
+          "az_deg": 243.3732
+        },
+        "Arcturus": {
+          "hr_id": 5340,
+          "ra_deg_date": 214.229696,
+          "dec_deg_date": 19.058967,
+          "alt_deg": -10.4635,
+          "az_deg": 315.9388
+        },
+        "Dubhe": {
+          "hr_id": 4301,
+          "ra_deg_date": 166.341633,
+          "dec_deg_date": 61.606042,
+          "alt_deg": 20.613,
+          "az_deg": 0.7833
+        }
+      }
+    },
+    "winter-2026-01-15-2230": {
+      "jd_utc": 2461056.3958333335,
+      "local": "2026-01-15T22:30",
+      "utc_offset_minutes": 60,
+      "stars": {
+        "Polaris": {
+          "hr_id": 424,
+          "ra_deg_date": 46.476625,
+          "dec_deg_date": 89.371815,
+          "alt_deg": 49.4233,
+          "az_deg": 359.2895
+        },
+        "Sirius": {
+          "hr_id": 2491,
+          "ra_deg_date": 101.578038,
+          "dec_deg_date": -16.744847,
+          "alt_deg": 23.8964,
+          "az_deg": 171.896
+        },
+        "Vega": {
+          "hr_id": 7001,
+          "ra_deg_date": 279.453255,
+          "dec_deg_date": 38.807149,
+          "alt_deg": -2.0524,
+          "az_deg": 355.628
+        },
+        "Betelgeuse": {
+          "hr_id": 2061,
+          "ra_deg_date": 89.145433,
+          "dec_deg_date": 7.409552,
+          "alt_deg": 48.2213,
+          "az_deg": 187.0012
+        },
+        "Deneb": {
+          "hr_id": 7924,
+          "ra_deg_date": 310.580028,
+          "dec_deg_date": 45.374372,
+          "alt_deg": 9.6603,
+          "az_deg": 334.7719
+        },
+        "Altair": {
+          "hr_id": 7557,
+          "ra_deg_date": 298.009425,
+          "dec_deg_date": 8.936065,
+          "alt_deg": -28.2985,
+          "az_deg": 332.6572
+        },
+        "Arcturus": {
+          "hr_id": 5340,
+          "ra_deg_date": 214.220929,
+          "dec_deg_date": 19.062407,
+          "alt_deg": -3.8469,
+          "az_deg": 54.8096
+        },
+        "Dubhe": {
+          "hr_id": 4301,
+          "ra_deg_date": 166.330238,
+          "dec_deg_date": 61.610085,
+          "alt_deg": 49.2714,
+          "az_deg": 44.0224
+        }
+      }
+    },
+    "summer-2026-07-15-2030": {
+      "jd_utc": 2461237.2708333335,
+      "local": "2026-07-15T20:30",
+      "utc_offset_minutes": 120,
+      "stars": {
+        "Polaris": {
+          "hr_id": 424,
+          "ra_deg_date": 46.665843,
+          "dec_deg_date": 89.37371,
+          "alt_deg": 48.3737,
+          "az_deg": 0.0075
+        },
+        "Sirius": {
+          "hr_id": 2491,
+          "ra_deg_date": 101.583572,
+          "dec_deg_date": -16.7454,
+          "alt_deg": -35.6342,
+          "az_deg": 286.5156
+        },
+        "Vega": {
+          "hr_id": 7001,
+          "ra_deg_date": 279.457414,
+          "dec_deg_date": 38.807602,
+          "alt_deg": 51.7546,
+          "az_deg": 85.1999
+        },
+        "Betelgeuse": {
+          "hr_id": 2061,
+          "ra_deg_date": 89.152138,
+          "dec_deg_date": 7.409593,
+          "alt_deg": -22.7007,
+          "az_deg": 313.9716
+        },
+        "Deneb": {
+          "hr_id": 7924,
+          "ra_deg_date": 310.584253,
+          "dec_deg_date": 45.376165,
+          "alt_deg": 36.1302,
+          "az_deg": 59.7753
+        },
+        "Altair": {
+          "hr_id": 7557,
+          "ra_deg_date": 298.015388,
+          "dec_deg_date": 8.93736,
+          "alt_deg": 19.2314,
+          "az_deg": 98.6567
+        },
+        "Arcturus": {
+          "hr_id": 5340,
+          "ra_deg_date": 214.226739,
+          "dec_deg_date": 19.060128,
+          "alt_deg": 58.3109,
+          "az_deg": 203.6744
+        },
+        "Dubhe": {
+          "hr_id": 4301,
+          "ra_deg_date": 166.337789,
+          "dec_deg_date": 61.607406,
+          "alt_deg": 54.7057,
+          "az_deg": 314.0853
+        }
+      }
+    },
+    "winter-solstice-2026-12-21-2230": {
+      "jd_utc": 2461396.3958333335,
+      "local": "2026-12-21T22:30",
+      "utc_offset_minutes": 60,
+      "stars": {
+        "Polaris": {
+          "hr_id": 424,
+          "ra_deg_date": 46.83324,
+          "dec_deg_date": 89.375372,
+          "alt_deg": 49.578,
+          "az_deg": 359.6371
+        },
+        "Sirius": {
+          "hr_id": 2491,
+          "ra_deg_date": 101.588439,
+          "dec_deg_date": -16.745888,
+          "alt_deg": 18.1591,
+          "az_deg": 147.0886
+        },
+        "Vega": {
+          "hr_id": 7001,
+          "ra_deg_date": 279.461073,
+          "dec_deg_date": 38.808001,
+          "alt_deg": 1.8615,
+          "az_deg": 336.6913
+        },
+        "Betelgeuse": {
+          "hr_id": 2061,
+          "ra_deg_date": 89.158036,
+          "dec_deg_date": 7.409629,
+          "alt_deg": 45.0654,
+          "az_deg": 151.008
+        },
+        "Deneb": {
+          "hr_id": 7924,
+          "ra_deg_date": 310.587969,
+          "dec_deg_date": 45.377743,
+          "alt_deg": 18.5516,
+          "az_deg": 319.3141
+        },
+        "Altair": {
+          "hr_id": 7557,
+          "ra_deg_date": 298.020634,
+          "dec_deg_date": 8.938499,
+          "alt_deg": -17.9045,
+          "az_deg": 308.3557
+        },
+        "Arcturus": {
+          "hr_id": 5340,
+          "ra_deg_date": 214.23185,
+          "dec_deg_date": 19.058122,
+          "alt_deg": -15.2592,
+          "az_deg": 33.9298
+        },
+        "Dubhe": {
+          "hr_id": 4301,
+          "ra_deg_date": 166.344431,
+          "dec_deg_date": 61.605049,
+          "alt_deg": 38.5963,
+          "az_deg": 37.1149
+        }
+      }
+    }
+  },
+  "source": "Independent Python implementation of Meeus, Astronomical Algorithms 2nd ed. (JD ch.7, sidereal time ch.12, horizontal coordinates ch.13) with IAU 1976 Lieske precession via passive rotation matrices; star J2000 coords from data/astronomy/MANIFEST.json (CDS VizieR V/50).",
+  "horizons_sun_check": {
+    "status": "ok",
+    "instant_utc": "2026-07-15 10:00",
+    "meeus_low_precision_alt_deg": 59.8457,
+    "meeus_low_precision_az_deg": 150.3176,
+    "horizons_raw": {
+      "az_deg": 150.324624,
+      "el_deg": 59.846098,
+      "raw_line": " 2026-Jul-15 10:00,*,m, 07 37 32.81, +21 32 36.8,  150.324624,    59.846098,    784.89,    291.94,"
+    },
+    "source": "NASA JPL Horizons API (ssd.jpl.nasa.gov/api/horizons.api), observer table, site 49N 16E"
+  }
+}
