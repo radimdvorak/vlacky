@@ -123,6 +123,18 @@ var _environment_phase := "day"
 var _environment_weather := ""
 var _environment_soft := false
 var _environment_set := false
+## II-C DayLight sample application: quantized key of the last applied
+## sample and its wall-clock stamp (automatic updates at most ~4x/s;
+## manual phase changes apply at once). `horizon_builds` counts ring
+## rebuilds so tests/benchmarks can prove the ring is not rebuilt per
+## sample.
+var _env_last_key: Array = []
+var _env_last_apply_msec := 0
+var horizon_builds := 0
+var _horizon_built_valid := false
+var _horizon_built_color := Color(0, 0, 0)
+var _horizon_built_lit := Color(0, 0, 0)
+var _horizon_built_far := Color(0, 0, 0)
 # Gradient sky; its colours follow time of day and weather (see _sync_environment).
 var _sky_material := ProceduralSkyMaterial.new()
 ## Shared sky state (owned by Main, passed by ViewMode before _ready) and
@@ -1926,7 +1938,79 @@ func set_sky(enabled: bool) -> void:
 	environment.background_mode = Environment.BG_SKY if enabled else Environment.BG_COLOR
 
 
+## Quantized identity of a DayLight sample (1/64 color steps, 0.01
+## energy steps): unchanged key = no work at all.
+func _env_sample_key(sample: Dictionary) -> Array:
+	var quantize := func(c: Color) -> Array: return [roundi(c.r * 64.0), roundi(c.g * 64.0), roundi(c.b * 64.0)]
+	return [source.day_phase, source.weather, bool(sample.get("shadow_low", false)),
+		quantize.call(sample.get("sky_top", Color(0, 0, 0))), quantize.call(sample.get("sky_horizon", Color(0, 0, 0))),
+		quantize.call(sample.get("ground_lit", Color(0, 0, 0))), quantize.call(sample.get("ground_far_lit", Color(0, 0, 0))),
+		quantize.call(sample.get("ambient_color", Color(0, 0, 0))),
+		roundi(float(sample.get("ambient_energy", 0.0)) * 100.0), roundi(float(sample.get("sun_energy", 0.0)) * 100.0),
+		roundi(float(sample.get("shadow_strength", 0.0)) * 100.0)]
+
+
+static func _color_far(a: Color, b: Color) -> bool:
+	return absf(a.r - b.r) > 0.03 or absf(a.g - b.g) > 0.03 or absf(a.b - b.b) > 0.03
+
+
 func _sync_environment() -> void:
+	# II-C sample path: Main's DayLight sample drives every parameter.
+	# The legacy phase branches below remain the fallback for sources
+	# without a sample (bare WorldState tests) and for the hard-daylight
+	# diagnostic (`soft_daylight` off), whose reference must stay exact.
+	var sample: Dictionary = {}
+	if source != null and "day_light_sample" in source:
+		var value = source.get("day_light_sample")
+		if value is Dictionary:
+			sample = value
+	if not sample.is_empty() and soft_daylight:
+		var automatic := "day_auto" in source and bool(source.get("day_auto"))
+		var key := _env_sample_key(sample)
+		var now := Time.get_ticks_msec()
+		if _environment_set and key == _env_last_key:
+			return
+		if automatic and _environment_set and source.day_phase == _environment_phase and now - _env_last_apply_msec < 250:
+			return
+		_environment_set = true
+		_environment_phase = source.day_phase
+		_sync_christmas_lights(source.evening)
+		chimney_smoke.set_day_phase(source.day_phase)
+		_environment_weather = source.weather
+		_environment_soft = soft_daylight
+		_env_last_key = key
+		_env_last_apply_msec = now
+		environment.ambient_light_color = sample.get("ambient_color", Color(0, 0, 0))
+		environment.ambient_light_energy = float(sample.get("ambient_energy", 0.0))
+		sun.light_color = sample.get("sun_color", Color(1, 1, 1))
+		_sun_energy = float(sample.get("sun_energy", 0.0))
+		sun.rotation_degrees.x = -22 if bool(sample.get("shadow_low", false)) else -55
+		refresh_sun()
+		if painted_shadows or hybrid_shadows: ground_shadows.refresh(self)
+		var horizon: Color = sample.get("sky_horizon", Color(0, 0, 0))
+		_sky_material.sky_top_color = sample.get("sky_top", Color(0, 0, 0))
+		_sky_material.sky_horizon_color = horizon
+		_sky_material.ground_horizon_color = horizon
+		_sky_material.ground_bottom_color = horizon
+		environment.background_color = horizon
+		_horizon_color = horizon
+		_ground_lit = sample.get("ground_lit", _ground_lit)
+		_ground_far_lit = sample.get("ground_far_lit", _ground_far_lit)
+		# The ring bakes its vertex colours from these three colours;
+		# rebuild only on a visible change, not on every 4 Hz sample.
+		if not _horizon_built_valid or _color_far(_horizon_color, _horizon_built_color) or _color_far(_ground_lit, _horizon_built_lit) or _color_far(_ground_far_lit, _horizon_built_far):
+			_build_horizon()
+			_horizon_built_valid = true
+			_horizon_built_color = _horizon_color
+			_horizon_built_lit = _ground_lit
+			_horizon_built_far = _ground_far_lit
+		environment.fog_enabled = source.weather == "fog"
+		environment.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+		environment.fog_light_color = horizon
+		environment.fog_light_energy = 0.65 if source.day_phase == "night" else 0.85
+		environment.fog_density = 0.025
+		environment.fog_sky_affect = 1.0
+		return
 	if _environment_set and _environment_phase == source.day_phase and _environment_weather == source.weather and _environment_soft == soft_daylight: return
 	_environment_set = true
 	_environment_phase = source.day_phase
@@ -2017,6 +2101,7 @@ func _sync_environment() -> void:
 ## horizon colour, so the plate has no visible edge. It casts no shadow.
 func _build_horizon() -> void:
 	if not _ground_plate.has_area(): return
+	horizon_builds += 1
 	if _horizon_material == null:
 		_horizon_material = StandardMaterial3D.new()
 		# The ring is lit like the plate, so at the plate edge it shows exactly the
