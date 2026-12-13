@@ -1830,6 +1830,8 @@ func _remove_carried() -> void:
 		_feature_original.modulate = Color.WHITE
 		_feature_original.hide()
 		_features.erase(_feature_original)
+		# Figures walking to the removed object stop where they stand.
+		if _walks != null: _walks.reroute_feature(_feature_original)
 		# A removed bridge, tunnel or level crossing changes what a footpath may
 		# cross; the derived crossings are rebuilt from the remaining world.
 		if target.kind in ["bridge", "tunnel", "crossing"]: _streams.refresh()
@@ -4566,6 +4568,9 @@ func _finish_feature_placement() -> void:
 			walkways_changed = true
 		if walkways_changed: _walkways.refresh()
 	_commit_object_action()
+	# Figures walking to the moved object keep stale world points; send them anew.
+	if not was_new and not old_xform.is_equal_approx(_feature_original.transform) and _walks != null:
+		_walks.reroute_feature(_feature_original)
 	_landscape.invalidate_clearance()
 	_return_to_hand()
 	_streams.refresh()

@@ -17,8 +17,8 @@ const REACH_PLATFORM := 140.0
 const REACH_GROUNDS := 240.0
 ## A footpath drawn into a yard may end this far from the place itself.
 const REACH_GROUNDS_PLACE := 150.0
-## Half the width of the gate gap in a yard's front fence, in the yard's frame.
-const GATE_HALF := 30.0
+## No fence point of a garden or playground lies farther than this from its centre.
+const YARD_REACH := 240.0
 const REACH_APPROACH := 240.0
 const WALK_SPEED := 70.0
 const Boat := preload("res://scripts/boat.gd")
@@ -187,16 +187,12 @@ func _start_wish(item) -> bool:
 	# A figure on a pier first comes down its planks to the dry entry.
 	var parent = item.get_parent()
 	var from: Vector2 = parent.entry_point() if _is_pier(parent) else item.global_position
+	var gate_routes := {}
 	for spot in _goals(item):
 		var destination = instance_from_id(spot.feature)
-		var via := _route_to_yard_place(item, spot, from, REACH_APPROACH, destination, approaches)
-		if not via.is_empty():
-			_set_off(item, via.spot, via.route)
-			return true
-		var route: PackedVector2Array = world._walkways.route(from, spot.get("approach", spot.point), REACH_APPROACH, _reach_goal(spot), _cached_approach.bind(item, approaches, destination))
-		if route.is_empty(): continue
-		if not _approach_clear(route[route.size() - 1], spot.get("approach", spot.point), item, destination): continue
-		_set_off(item, spot, route)
+		var planned := _plan_route(item, spot, from, REACH_APPROACH, destination, approaches, gate_routes)
+		if planned.is_empty(): continue
+		_set_off(item, planned.spot, planned.route)
 		return true
 	if _is_trip(item) or item.wish not in WISHES: return false
 	var plan := plan_transit(item, item.wish)
@@ -214,11 +210,10 @@ func _start_wish(item) -> bool:
 	if plan.action == "walk_hub":
 		var hub_spot := _hub_walk_spot(item, plan.hub, plan.get("next_hub"))
 		if hub_spot.is_empty(): return false
-		var hub_route: PackedVector2Array = world._walkways.route(from, hub_spot.get("approach", hub_spot.point), REACH_APPROACH, _reach_goal(hub_spot), _cached_approach.bind(item, approaches, plan.hub))
-		if hub_route.is_empty(): return false
-		if not _approach_clear(hub_route[hub_route.size() - 1], hub_spot.get("approach", hub_spot.point), item, plan.hub): return false
+		var hub_plan := _plan_route(item, hub_spot, from, REACH_APPROACH, plan.hub, approaches, gate_routes)
+		if hub_plan.is_empty(): return false
 		item.journey_wish = item.wish
-		_set_off(item, hub_spot, hub_route)
+		_set_off(item, hub_plan.spot, hub_plan.route)
 		return true
 	return false
 
@@ -247,7 +242,7 @@ func plan_transit(item, goal_wish: String, piers = null) -> Dictionary:
 		for i in hubs.size():
 			if target_indices.has(i): continue
 			if _shares_component(hub_comps[i], spot_comps):
-				if not world._walkways.route(hub_points[i], spot_pt, _hub_reach(hubs[i]), spot_reach).is_empty():
+				if not world._walkways.route(hub_points[i], spot_pt, _hub_reach(hubs[i]), spot_reach, Callable(), Callable(self, "_segment_fence_clear"), Callable(self, "_goal_fence_clear").bind(spot_pt)).is_empty():
 					target_indices[i] = true
 	if target_indices.is_empty(): return {}
 	var parent = item.get_parent()
@@ -265,7 +260,7 @@ func plan_transit(item, goal_wish: String, piers = null) -> Dictionary:
 			if not _shares_component(from_comps, hub_comps[i]): continue
 			var hub_spot := _hub_walk_spot(item, hubs[i], null)
 			if hub_spot.is_empty(): continue
-			var route: PackedVector2Array = world._walkways.route(from, hub_spot.get("approach", hub_spot.point), REACH_APPROACH, _reach_goal(hub_spot), _cached_approach.bind(item, approaches, hubs[i]))
+			var route: PackedVector2Array = world._walkways.route(from, hub_spot.get("approach", hub_spot.point), REACH_APPROACH, _reach_goal(hub_spot), _cached_approach.bind(item, approaches, hubs[i]), Callable(self, "_segment_fence_clear"), Callable(self, "_goal_fence_clear").bind(hub_spot.get("approach", hub_spot.point)))
 			if route.is_empty(): continue
 			if not _approach_clear(route[route.size() - 1], hub_spot.get("approach", hub_spot.point), item, hubs[i]): continue
 			start_indices.append(i)
@@ -395,8 +390,12 @@ func _approach_clear(from: Vector2, to: Vector2, item, destination = null) -> bo
 	var parent = item.get_parent()
 	# A garden or playground can be entered or left only through the gate in its
 	# front fence, whether the yard is where the figure stands or where it goes.
+	# Where it stands is judged by its position too: after a reroute it already
+	# stands in the cargo layer, still inside the yard it has to leave.
+	var start_yard = _yard_at(from)
 	if _crosses_yard_fence(from, to, parent): return false
 	if destination != parent and _crosses_yard_fence(from, to, destination): return false
+	if start_yard != null and start_yard != parent and start_yard != destination and _crosses_yard_fence(from, to, start_yard): return false
 	var over_pier: bool = _is_pier(parent) or _is_pier(destination)
 	if distance <= 4.0: return true
 	if not over_pier and distance <= _reach_start(item):
@@ -413,7 +412,7 @@ func _approach_clear(from: Vector2, to: Vector2, item, destination = null) -> bo
 		if world._roads.near_road(point): return false
 		if landscape.near_rail(point, world.Track.BED_HALF): return false
 		for feature in world._features:
-			if feature == parent: continue
+			if feature == parent or feature == start_yard: continue
 			var bounds := Rect2()
 			if feature.is_house(): bounds = feature.HouseArt.footprint(feature.kind)
 			elif feature.kind in ["bus_stop", "bus_terminal", "parking", "fuel", "depot", "garden", "playground", "pier"]: bounds = feature.BOUNDS
@@ -435,47 +434,138 @@ func _segment_wet(from: Vector2, to: Vector2) -> bool:
 	return false
 
 
+## The fence polyline of a garden or playground in its own frame, from one gate
+## post around the yard to the other; empty for anything else.
+func _yard_fence(yard) -> Array:
+	if yard == null or not is_instance_valid(yard): return []
+	if not "kind" in yard or not yard.kind in ["garden", "playground"]: return []
+	return yard.Art.FENCE
+
+
+## The yard whose fenced plot contains `point`, judged by position alone (a
+## figure halted mid-walk stands in the cargo layer, still inside its yard).
+func _yard_at(point: Vector2):
+	for feature in world._features:
+		if not is_instance_valid(feature) or not "kind" in feature or not feature.kind in ["garden", "playground"]: continue
+		if point.distance_squared_to(feature.global_position) > YARD_REACH * YARD_REACH: continue
+		var fence: Array = feature.Art.FENCE
+		if Geometry2D.is_point_in_polygon(feature.to_local(point), PackedVector2Array(fence)): return feature
+	return null
+
+
+## The gate of a yard in world space: the middle of the opening between its fence posts.
+func _yard_gate(yard) -> Vector2:
+	var fence: Array = _yard_fence(yard)
+	if fence.is_empty(): return yard.global_position
+	return yard.to_global((fence[0] + fence[fence.size() - 1]) * 0.5)
+
+
+## Whether segments `a`-`b` and `c`-`d` meet, including a collinear overlap
+## along the fence (which `segment_intersects_segment` reports as no hit).
+func _segments_cross(a: Vector2, b: Vector2, c: Vector2, d: Vector2) -> bool:
+	if Geometry2D.segment_intersects_segment(a, b, c, d) != null: return true
+	var axis := d - c
+	var span := axis.length_squared()
+	if span < 0.000001: return false
+	var length := sqrt(span)
+	if absf(axis.cross(a - c)) / length > 0.01 or absf(axis.cross(b - c)) / length > 0.01: return false
+	var t0 := (a - c).dot(axis) / span
+	var t1 := (b - c).dot(axis) / span
+	return minf(1.0, maxf(t0, t1)) - maxf(0.0, minf(t0, t1)) > 0.001
+
+
 ## Whether the straight walk from `from` to `to` crosses the fence of `yard`
-## anywhere but the gate in its front (+y) edge. The yard boundary is its
-## placement footprint and the gate sits in the middle of that edge, so the
-## check reads the same in the yard's own frame at any rotation.
+## anywhere but through the gate opening in its front edge. Exact segment
+## intersections against the fence pieces, in the yard's own frame.
 func _crosses_yard_fence(from: Vector2, to: Vector2, yard) -> bool:
-	if yard == null or not is_instance_valid(yard): return false
-	if not "kind" in yard or not yard.kind in ["garden", "playground"]: return false
-	var rect: Rect2 = yard.placement_footprint()
+	var fence: Array = _yard_fence(yard)
+	if fence.is_empty(): return false
 	var a: Vector2 = yard.to_local(from)
 	var b: Vector2 = yard.to_local(to)
-	if rect.has_point(a) and rect.has_point(b): return false
-	var steps := maxi(1, ceili(a.distance_to(b) / 8.0))
-	var prev: Vector2 = a
-	var prev_inside := rect.has_point(a)
-	var corners: Array[Vector2] = [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]
-	for i in range(1, steps + 1):
-		var point: Vector2 = a.lerp(b, float(i) / steps)
-		var inside := rect.has_point(point)
-		if inside != prev_inside:
-			for e in corners.size():
-				var hit = Geometry2D.segment_intersects_segment(prev, point, corners[e], corners[(e + 1) % corners.size()])
-				if hit == null: continue
-				if absf(hit.y - rect.end.y) > 1.0 or absf(hit.x) > GATE_HALF: return true
-		prev = point
-		prev_inside = inside
+	var low := Vector2(INF, INF)
+	var high := Vector2(-INF, -INF)
+	for point in fence:
+		low = low.min(point)
+		high = high.max(point)
+	if not Rect2(low, high - low).intersects(Rect2(a, b - a).abs().grow(0.5)): return false
+	for i in fence.size() - 1:
+		if _segments_cross(a, b, fence[i], fence[i + 1]): return true
 	return false
 
 
-## A route straight to a yard place along a footpath drawn into the yard, or
-## ending at its gate, when the short final walk off the footpath stays inside
-## the fence. The returned spot carries no gate approach, so the figure walks
-## the route and then straight to its place. Empty when no such route leads there;
-## the caller then routes in through the gate instead.
-func _route_to_yard_place(item, spot: Dictionary, from: Vector2, reach_from: float, destination, approaches: Dictionary) -> Dictionary:
-	if not spot.has("approach") or destination == null or not is_instance_valid(destination): return {}
-	if not "kind" in destination or not destination.kind in ["garden", "playground"]: return {}
-	var direct: PackedVector2Array = world._walkways.route(from, spot.point, reach_from, REACH_GROUNDS_PLACE, _cached_approach.bind(item, approaches, destination))
-	if direct.is_empty() or not _approach_clear(direct[direct.size() - 1], spot.point, item, destination): return {}
-	var placed: Dictionary = spot.duplicate()
-	placed.erase("approach")
-	return {"route": direct, "spot": placed}
+## Whether the straight walk from `from` to `to` stays clear of every yard fence.
+func _segment_fence_clear(from: Vector2, to: Vector2) -> bool:
+	for feature in world._features:
+		if not is_instance_valid(feature) or not "kind" in feature or not feature.kind in ["garden", "playground"]: continue
+		if Geometry2D.get_closest_point_to_segment(feature.global_position, from, to).distance_squared_to(feature.global_position) > YARD_REACH * YARD_REACH: continue
+		if _crosses_yard_fence(from, to, feature): return false
+	return true
+
+
+## Whether a goal node at `node` links to `target` without crossing any fence.
+func _goal_fence_clear(node: Vector2, target: Vector2) -> bool:
+	return _segment_fence_clear(node, target)
+
+
+## The graph route to `spot`'s approach (or place), with every edge and the
+## final link kept clear of yard fences. Identical searches within one planning
+## attempt (the spots of one yard share its gate) are served from `cache`.
+func _normal_route(item, spot: Dictionary, from: Vector2, reach_from: float, destination, approaches: Dictionary, cache: Dictionary) -> Dictionary:
+	var target: Vector2 = spot.get("approach", spot.point)
+	var key := [destination.get_instance_id() if is_instance_valid(destination) else 0, target, from]
+	if cache.has(key):
+		var hit: PackedVector2Array = cache[key]
+		return {"route": hit, "spot": spot} if not hit.is_empty() else {}
+	var route: PackedVector2Array = world._walkways.route(from, target, reach_from, _reach_goal(spot), _cached_approach.bind(item, approaches, destination), Callable(self, "_segment_fence_clear"), Callable(self, "_goal_fence_clear").bind(target))
+	if route.is_empty() or not _approach_clear(route[route.size() - 1], target, item, destination):
+		cache[key] = PackedVector2Array()
+		return {}
+	cache[key] = route
+	return {"route": route, "spot": spot}
+
+
+## The route to `spot` from `from`, or {} when none leads there. A figure
+## already inside the destination yard walks straight to its place. Otherwise a
+## footpath drawn into the yard (or ending at its gate) leads straight there
+## when the final walk off it stays inside the fence; failing that, the figure
+## enters through the gate. A figure leaving a yard whose direct link out would
+## cross the fence goes via the gate instead. The returned spot loses its
+## approach point on a straight yard route.
+func _plan_route(item, spot: Dictionary, from: Vector2, reach_from: float, destination, approaches: Dictionary, cache := {}) -> Dictionary:
+	if world._walkways == null: return {}
+	var start_yard = _yard_at(from)
+	var dest_yard = destination if is_instance_valid(destination) and "kind" in destination and destination.kind in ["garden", "playground"] else null
+	if start_yard != null and start_yard == dest_yard and spot.has("approach") and _approach_clear(from, spot.point, item, destination):
+		var placed: Dictionary = spot.duplicate()
+		placed.erase("approach")
+		return {"route": PackedVector2Array(), "spot": placed}
+	var checker := _cached_approach.bind(item, approaches, destination)
+	var direct := {}
+	if dest_yard != null and spot.has("approach"):
+		var direct_route: PackedVector2Array = world._walkways.route(from, spot.point, reach_from, REACH_GROUNDS_PLACE, checker, Callable(self, "_segment_fence_clear"), Callable(self, "_goal_fence_clear").bind(spot.point))
+		if not direct_route.is_empty() and _approach_clear(direct_route[direct_route.size() - 1], spot.point, item, destination):
+			var straight: Dictionary = spot.duplicate()
+			straight.erase("approach")
+			direct = {"route": direct_route, "spot": straight}
+	if not direct.is_empty():
+		# Standing on a footpath already, a route that first jumps a gap to
+		# another path is only a fallback: this path's own way in through the
+		# gate (below) comes first.
+		var starts_near: bool = direct.route.is_empty() or from.distance_to(direct.route[0]) <= REACH_START
+		if starts_near or world._walkways.nearest_node(from, REACH_START) < 0:
+			return direct
+	var normal := _normal_route(item, spot, from, reach_from, destination, approaches, cache)
+	if not normal.is_empty(): return normal
+	if not direct.is_empty(): return direct
+	if start_yard != null and dest_yard != start_yard:
+		var gate := _yard_gate(start_yard)
+		if _approach_clear(from, gate, item, destination):
+			var outward := _normal_route(item, spot, gate, REACH_APPROACH, destination, {}, cache)
+			if not outward.is_empty():
+				var combined := PackedVector2Array([gate])
+				combined.append_array(outward.route)
+				return {"route": combined, "spot": spot}
+	return {}
 
 
 func _reach_goal(spot: Dictionary) -> float:
@@ -510,6 +600,13 @@ func _set_off(item, spot: Dictionary, route: PackedVector2Array) -> void:
 
 func _step(item, spot: Dictionary, points: Array, index: int) -> void:
 	if not is_instance_valid(item) or item.get_parent() != world._cargo_layer: return
+	# The destination vanished under the walk (removed feature): stop where the
+	# figure stands instead of following stale points to a cancelled place.
+	var goal_node = item.walk_goal.get("node")
+	if goal_node != null and not is_instance_valid(goal_node):
+		_walkers.erase(item)
+		_halt(item)
+		return
 	if index >= points.size():
 		_arrive(item, spot)
 		return
@@ -620,15 +717,10 @@ func resume_all() -> void:
 		if not is_instance_valid(item) or item.get_parent() != world._cargo_layer or not is_instance_valid(goal.node): continue
 		var spot := _spot_of(item, goal)
 		if spot.is_empty(): continue
-		if world._walkways != null:
-			var via := _route_to_yard_place(item, spot, item.global_position, REACH_APPROACH, goal.node, {})
-			if not via.is_empty():
-				_set_off(item, via.spot, via.route)
-				continue
-		var route: PackedVector2Array = world._walkways.route(item.global_position, spot.get("approach", spot.point), REACH_APPROACH, _reach_goal(spot), _approach_clear.bind(item, goal.node)) if world._walkways != null else PackedVector2Array()
-		if route.is_empty(): continue
-		if not _approach_clear(route[route.size() - 1], spot.get("approach", spot.point), item, goal.node): continue
-		_set_off(item, spot, route)
+		if world._walkways == null: continue
+		var planned := _plan_route(item, spot, item.global_position, REACH_APPROACH, goal.node, {})
+		if planned.is_empty(): continue
+		_set_off(item, planned.spot, planned.route)
 
 
 ## A lake, another water edit or an erased footpath changed the walk graph under active routes. Every
@@ -647,15 +739,31 @@ func reroute_all() -> void:
 		if spot.is_empty() or world._walkways == null:
 			_halt(item)
 			continue
-		var via := _route_to_yard_place(item, spot, item.global_position, REACH_START, goal.node, {})
-		if not via.is_empty():
-			_set_off(item, via.spot, via.route)
-			continue
-		var route: PackedVector2Array = world._walkways.route(item.global_position, spot.get("approach", spot.point), REACH_START, _reach_goal(spot), _approach_clear.bind(item, goal.node))
-		if route.is_empty() or not _approach_clear(route[route.size() - 1], spot.get("approach", spot.point), item, goal.node):
+		var planned := _plan_route(item, spot, item.global_position, REACH_START, goal.node, {})
+		if planned.is_empty():
 			_halt(item)
 			continue
-		_set_off(item, spot, route)
+		_set_off(item, planned.spot, planned.route)
+
+
+## A feature was moved, turned or removed under active walks (the child carried
+## it, turned it by the handle or dropped it in the trash). Walkers bound for it
+## get a fresh route from where they stand: to its new gate and place, or, when
+## the place no longer exists, a clean stop where they are.
+func reroute_feature(feature) -> void:
+	if _walkers.is_empty() or feature == null: return
+	for item in _walkers.duplicate():
+		if not is_instance_valid(item) or item.walk_goal.is_empty(): continue
+		if item.walk_goal.get("node") != feature: continue
+		var goal: Dictionary = item.walk_goal
+		item.walk_goal = {}
+		_walkers.erase(item)
+		var spot := _spot_of(item, goal)
+		var planned := _plan_route(item, spot, item.global_position, REACH_APPROACH, feature, {}) if not spot.is_empty() else {}
+		if planned.is_empty():
+			_halt(item)
+			continue
+		_set_off(item, planned.spot, planned.route)
 
 
 func _halt(item) -> void:

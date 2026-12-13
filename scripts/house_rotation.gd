@@ -98,6 +98,9 @@ func finish(point: Vector2) -> void:
 	_remaining = SELECTION_SECONDS
 	world._landscape.invalidate_clearance()
 	world._commit_object_action()
+	# Figures walking to the turned object keep stale world points; send them anew.
+	if world._walks != null and absf(angle_difference(house.rotation, _before)) > 0.001:
+		world._walks.reroute_feature(house)
 	queue_redraw()
 
 

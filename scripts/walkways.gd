@@ -872,15 +872,21 @@ func nearest_node(point: Vector2, reach: float) -> int:
 
 
 ## The way along the footpaths from near `from` to near `to` (the points to walk
-## through, in order), or an empty array when they do not meet.
-func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, approach := Callable()) -> PackedVector2Array:
+## through, in order), or an empty array when they do not meet. The optional
+## predicates filter the start link (`approach`), the graph edges (`edge_ok`,
+## called with both node points) and the goal nodes (`goal_ok`, called with the
+## node point): a goal node whose link to `to` is refused falls back to the next
+## nearest node of its component.
+func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, approach := Callable(), edge_ok := Callable(), goal_ok := Callable()) -> PackedVector2Array:
 	var goals := {}
 	for i in _nodes.size():
 		var gap := to.distance_to(_nodes[i])
 		var component: int = _components[i]
 		if gap > reach_to: continue
-		if not goals.has(component) or gap < goals[component].distance:
-			goals[component] = {"node": i, "distance": gap}
+		if not goals.has(component): goals[component] = []
+		goals[component].append({"node": i, "distance": gap})
+	for component in goals:
+		goals[component].sort_custom(func(a, b): return a.distance < b.distance)
 	var start := -1
 	var goal := -1
 	var candidates: Array = []
@@ -894,8 +900,15 @@ func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, appro
 	for candidate in candidates:
 		var i: int = candidate.node
 		if approach.is_valid() and not approach.call(from, _nodes[i]): continue
+		var picked := -1
+		for entry in goals[_components[i]]:
+			var node_at: int = entry.node
+			if goal_ok.is_valid() and not goal_ok.call(_nodes[node_at]): continue
+			picked = node_at
+			break
+		if picked < 0: continue
 		start = i
-		goal = goals[_components[i]].node
+		goal = picked
 		break
 	if start < 0: return PackedVector2Array()
 	var cost: Dictionary = {start: 0.0}
@@ -911,6 +924,7 @@ func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, appro
 		done[current] = true
 		for next in _links[current]:
 			if done.has(next): continue
+			if edge_ok.is_valid() and not edge_ok.call(_nodes[current], _nodes[next]): continue
 			var through: float = cost[current] + _nodes[current].distance_to(_nodes[next])
 			if not cost.has(next) or through < cost[next]:
 				cost[next] = through

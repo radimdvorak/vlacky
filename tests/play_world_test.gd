@@ -1646,7 +1646,8 @@ func _walking_figures() -> void:
 	var spot: Dictionary = _world.play_spots(person).filter(func(entry): return entry.feature == park.get_instance_id() and entry.slot != "door" and entry.free)[0]
 	_check(spot.point.distance_to(park.to_global(park.Art.project(park.slot_pose(spot.slot)))) < 0.01, "The place of a slot is where the figure really stands")
 	var from: Vector2 = person.global_position
-	_world._walkways.paths.append(PackedVector2Array([from + Vector2(-20, 0), Vector2(from.x + 200, from.y), Vector2(spot.point.x - 150, spot.point.y), spot.point + Vector2(20, 0)]))
+	var gate: Vector2 = park.to_global(Vector2(0, 115.0))
+	_world._walkways.paths.append(PackedVector2Array([from + Vector2(-20, 0), Vector2(from.x + 200, from.y), gate + Vector2(-260, 140), gate]))
 	_world._walkways.refresh()
 	_walk_clock(walks, 1.0)
 	_check(not person.is_moving() and person.play_slot.is_empty(), "The figure waits a little before it sets off")
@@ -1681,7 +1682,7 @@ func _walking_figures() -> void:
 	var goals: Array = walks._goals(person)
 	_check(goals.size() > 4 and goals[3].feature == gardens[0].get_instance_id(), "The nearer garden has at least four places")
 	var distant: Dictionary = goals.filter(func(entry): return entry.feature == gardens[1].get_instance_id())[0]
-	_world._walkways.paths.append(PackedVector2Array([person.global_position, Vector2(200, 650), Vector2(1040, 650), distant.point]))
+	_world._walkways.paths.append(PackedVector2Array([person.global_position, Vector2(200, 650), Vector2(1040, 650), gardens[1].to_global(Vector2(0, 104.0))]))
 	_world._walkways.refresh()
 	_check(walks.start(person) and person.walk_goal.get("node") == gardens[1], "The figure finds a connected garden after all places in a disconnected garden")
 	for i in 180:
@@ -1707,9 +1708,9 @@ func _walking_figures() -> void:
 	person.set_wish("playground")
 	walks = _world._walks
 	walks.set_process(false)
-	spot = _world.play_spots(person).filter(func(entry): return entry.feature == park.get_instance_id() and entry.free)[0]
+	gate = park.to_global(Vector2(0, 115.0))
 	_world._walkways.paths.append(PackedVector2Array([Vector2(220, 330), Vector2(310, 330)]))
-	_world._walkways.paths.append(PackedVector2Array([Vector2(200, 500), Vector2(800, 500), spot.point]))
+	_world._walkways.paths.append(PackedVector2Array([Vector2(200, 500), Vector2(800, 500), Vector2(700, 675), gate]))
 	_world._walkways.refresh()
 	_check(walks.start(person) and person.walk_goal.get("node") == park, "A figure finds a connected footpath beyond a closer disconnected path")
 	var walking_save := Main.WorldStore.capture(_world)
@@ -1779,8 +1780,8 @@ func _play_waits_for_footpath_home() -> void:
 	_check(person.wish == "playground", "A figure at the door wishes for the playground")
 	var walks = _world._walks
 	walks.set_process(false)
-	var bench: Dictionary = _world.play_spots(person).filter(func(entry): return entry.feature == park.get_instance_id() and entry.slot == "bench" and entry.free)[0]
-	_world._walkways.paths.append(PackedVector2Array([door + Vector2(0, 40), Vector2(600, 340), bench.point + Vector2(-40, 0), bench.point]))
+	var gate: Vector2 = park.to_global(Vector2(0, 115.0))
+	_world._walkways.paths.append(PackedVector2Array([door + Vector2(0, 40), Vector2(600, 340), gate + Vector2(-260, 140), gate]))
 	_world._walkways.refresh()
 	_walk_clock(walks, 5.0)
 	for i in 80:
@@ -1798,7 +1799,7 @@ func _play_waits_for_footpath_home() -> void:
 	_world._walkways.refresh()
 	_check(not walks.start(person), "Without a footpath home the playing figure does not set off for another place in the playground")
 	_check(person.wish == "house" and person.get_parent() == park and not person.play_slot.is_empty() and not person.is_moving(), "It keeps its bench and its wish to go home")
-	_world._walkways.paths.append(PackedVector2Array([person.global_position, Vector2(600, 320), door + Vector2(0, 40), door]))
+	_world._walkways.paths.append(PackedVector2Array([person.global_position, gate, gate + Vector2(-260, 140), Vector2(600, 320), door + Vector2(0, 40), door]))
 	_world._walkways.refresh()
 	_check(walks.start(person) and person.wish == "house", "With a footpath home the playing figure sets off for its house")
 	for i in 120:
@@ -1826,18 +1827,29 @@ func _walk_samples(person, done: Callable, limit := 400) -> Array:
 	return samples
 
 
-## Whether every crossing of the yard footprint in `samples` happens at the gate in the front (+y) edge.
+## Whether the walked segments between `samples` ever meet fence piece `c`-`d`,
+## including a collinear run along the fence.
+func _fence_crossed(a: Vector2, b: Vector2, c: Vector2, d: Vector2) -> bool:
+	if Geometry2D.segment_intersects_segment(a, b, c, d) != null: return true
+	var axis := d - c
+	var span := axis.length_squared()
+	if span < 0.000001: return false
+	var length := sqrt(span)
+	if absf(axis.cross(a - c)) / length > 0.01 or absf(axis.cross(b - c)) / length > 0.01: return false
+	var t0 := (a - c).dot(axis) / span
+	var t1 := (b - c).dot(axis) / span
+	return minf(1.0, maxf(t0, t1)) - maxf(0.0, minf(t0, t1)) > 0.001
+
+
+## Whether every crossing of the yard fence in `samples` happens through the
+## gate opening, checked against the fence pieces themselves.
 func _yard_crossings_at_gate(yard, samples: Array) -> bool:
-	var rect: Rect2 = yard.placement_footprint()
-	var corners := [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]
+	var fence: Array = yard.Art.FENCE
 	for i in range(1, samples.size()):
 		var a: Vector2 = yard.to_local(samples[i - 1])
 		var b: Vector2 = yard.to_local(samples[i])
-		if rect.has_point(a) == rect.has_point(b): continue
-		for e in corners.size():
-			var hit = Geometry2D.segment_intersects_segment(a, b, corners[e], corners[(e + 1) % corners.size()])
-			if hit == null: continue
-			if absf(hit.y - rect.end.y) > 2.0 or absf(hit.x) > 34.0: return false
+		for e in fence.size() - 1:
+			if _fence_crossed(a, b, fence[e], fence[e + 1]): return false
 	return true
 
 
@@ -1948,6 +1960,134 @@ func _yard_entrance_walks() -> void:
 	var mover = _walker_at(target.position + Vector2(-300, 170))
 	target.attach(mover, "bench")
 	_check(_world.request_figure_move(mover.get_instance_id(), target.get_instance_id(), "bed_a") and mover.get_parent() == target and mover.play_slot == "bed_a", "A figure inside the garden moves to another place inside")
+	# A footpath drawn through the side fence does not lead through it: with no
+	# other way in, the figure stays outside.
+	await _fresh()
+	_tool(Action.GARDEN)
+	_stroke([Vector2(600, 350)])
+	var fenced = _world._features.filter(func(feature): return feature.kind == "garden")[0]
+	_world._walkways.paths.append(PackedVector2Array([fenced.position + Vector2(-320, 0), fenced.position + Vector2(280, 0)]))
+	_world._walkways.refresh()
+	var through = _walker_at(fenced.position + Vector2(-300, 0))
+	through.set_wish("garden")
+	_world._walks.set_process(false)
+	_check(not _world._walks.start(through) and not through.is_moving() and through.get_parent() == _world._cargo_layer, "A footpath drawn through the garden fence does not send the figure through it")
+	# Leaving from inside, off the gate axis, to a path past the gate: the figure
+	# goes out through the gate opening.
+	await _fresh()
+	_tool(Action.COTTAGE)
+	_stroke([Vector2(220, 520)])
+	_tool(Action.GARDEN)
+	_stroke([Vector2(600, 350)])
+	var home2 = _world._features.filter(func(feature): return feature.is_house())[0]
+	var plot2 = _world._features.filter(func(feature): return feature.kind == "garden")[0]
+	var door2: Vector2 = home2.door_global()
+	_world._walkways.paths.append(PackedVector2Array([plot2.position + Vector2(360, 170), plot2.position + Vector2(160, 170), Vector2(450, 540), door2 + Vector2(0, 40)]))
+	_world._walkways.refresh()
+	var leaver2 = _walker_at(plot2.position + Vector2(0, 40))
+	leaver2.place(plot2, plot2.to_local(plot2.position + Vector2(0, 40)), false)
+	leaver2.home = home2
+	leaver2.set_wish("house")
+	_world._walks.set_process(false)
+	_check(_world._walks.start(leaver2), "A figure inside the garden sets off home via the gate to the offset path")
+	var out_samples := _walk_samples(leaver2, func() -> bool: return leaver2.inside())
+	_check(leaver2.inside() and leaver2.get_parent() == home2, "The figure leaves through the gate and goes inside its house")
+	_check(_passed_near(plot2.to_global(Vector2(0, 104.0)), out_samples, 30.0), "The figure leaves the garden through its gate")
+	_check(_yard_crossings_at_gate(plot2, out_samples), "The figure does not leave the garden through its fence")
+	# The same arrival at 45 degrees: the gate faces the diagonal.
+	await _fresh()
+	_tool(Action.GARDEN)
+	_stroke([Vector2(600, 350)])
+	var tilted = _world._features.filter(func(feature): return feature.kind == "garden")[0]
+	tilted.rotation = PI / 4.0
+	tilted.refresh()
+	var tilt_gate: Vector2 = tilted.to_global(Vector2(0, 104.0))
+	var tilt_front: Vector2 = (tilt_gate - tilted.position).normalized()
+	var tilt_side: Vector2 = tilt_front.orthogonal()
+	_world._walkways.paths.append(PackedVector2Array([tilt_gate + tilt_front * 90.0 - tilt_side * 300.0, tilt_gate + tilt_front * 90.0 + tilt_side * 300.0]))
+	_world._walkways.refresh()
+	var diag = _walker_at(tilt_gate + tilt_front * 90.0 - tilt_side * 280.0)
+	diag.set_wish("garden")
+	_world._walks.set_process(false)
+	_check(_world._walks.start(diag), "A figure sets off along the diagonal front path")
+	var diag_samples := _walk_samples(diag, func() -> bool: return diag.get_parent() == tilted)
+	_check(diag.get_parent() == tilted, "The figure reaches the tilted garden")
+	_check(_passed_near(tilt_gate, diag_samples, 20.0), "The figure walks through the tilted garden gate")
+	_check(_yard_crossings_at_gate(tilted, diag_samples), "The figure does not cross the tilted fence")
+	# A figure standing inside the garden in the cargo layer (as after a halted
+	# walk) goes straight to its place inside, without going out and back in.
+	await _fresh()
+	_tool(Action.GARDEN)
+	_stroke([Vector2(600, 350)])
+	var inner = _world._features.filter(func(feature): return feature.kind == "garden")[0]
+	_world._walkways.paths.append(PackedVector2Array([inner.position + Vector2(-320, 170), inner.position + Vector2(280, 170)]))
+	_world._walkways.refresh()
+	var inside_fig = _walker_at(inner.position + Vector2(0, 40))
+	inside_fig.set_wish("garden")
+	_world._walks.set_process(false)
+	_check(_world._walks.start(inside_fig), "A figure inside the garden sets off to a place inside")
+	var inside_samples := _walk_samples(inside_fig, func() -> bool: return inside_fig.get_parent() == inner)
+	_check(inside_fig.get_parent() == inner and not inside_fig.play_slot.is_empty(), "The figure reaches its place inside the garden")
+	var stayed_inside := true
+	for at in inside_samples:
+		if not Geometry2D.is_point_in_polygon(inner.to_local(at), PackedVector2Array(inner.Art.FENCE)): stayed_inside = false
+	_check(stayed_inside, "The figure never leaves the garden on its way to the place inside")
+	# The garden is carried elsewhere mid-walk: the figure is sent anew to its
+	# new gate instead of following stale points.
+	await _fresh()
+	_tool(Action.GARDEN)
+	_stroke([Vector2(600, 350)])
+	var carried = _world._features.filter(func(feature): return feature.kind == "garden")[0]
+	_world._walkways.paths.append(PackedVector2Array([carried.position + Vector2(-320, 170), carried.position + Vector2(280, 170)]))
+	_world._walkways.refresh()
+	var mover2 = _walker_at(carried.position + Vector2(-300, 170))
+	mover2.set_wish("garden")
+	_world._walks.set_process(false)
+	_check(_world._walks.start(mover2), "The figure sets off to the garden before it is carried away")
+	Support.advance_animations(self, 1.5)
+	_stroke([carried.to_global(Vector2(-105, 59)), carried.to_global(Vector2(-105, 59)) + Vector2(180, -60)])
+	Support.settle_animations(self)
+	var moved_gate: Vector2 = carried.to_global(Vector2(0, 104.0))
+	var carried_samples := _walk_samples(mover2, func() -> bool: return mover2.get_parent() == carried)
+	_check(mover2.get_parent() == carried and not mover2.play_slot.is_empty(), "The figure reaches the carried garden at its new place")
+	_check(_passed_near(moved_gate, carried_samples, 25.0), "The figure walks through the new gate after the move")
+	_check(_yard_crossings_at_gate(carried, carried_samples), "The figure does not cross the moved fence")
+	# The garden is turned mid-walk: the figure is sent anew through the turned gate.
+	await _fresh()
+	_tool(Action.GARDEN)
+	_stroke([Vector2(600, 350)])
+	var rotated = _world._features.filter(func(feature): return feature.kind == "garden")[0]
+	_world._walkways.paths.append(PackedVector2Array([rotated.position + Vector2(-320, 170), rotated.position + Vector2(280, 170)]))
+	_world._walkways.refresh()
+	var turner = _walker_at(rotated.position + Vector2(-300, 170))
+	turner.set_wish("garden")
+	_world._walks.set_process(false)
+	_check(_world._walks.start(turner), "The figure sets off to the garden before it is turned")
+	Support.advance_animations(self, 1.0)
+	_world._house_rotation.select_house(rotated)
+	_stroke([_world._house_rotation.handle_position()])
+	Support.settle_animations(self)
+	var turned_gate: Vector2 = rotated.to_global(Vector2(0, 104.0))
+	var turned_samples := _walk_samples(turner, func() -> bool: return turner.get_parent() == rotated)
+	_check(turner.get_parent() == rotated and not turner.play_slot.is_empty(), "The figure reaches the turned garden")
+	_check(_passed_near(turned_gate, turned_samples, 25.0), "The figure walks through the turned gate")
+	_check(_yard_crossings_at_gate(rotated, turned_samples), "The figure does not cross the turned fence")
+	# The garden is deleted mid-walk: the figure stops where it stands.
+	await _fresh()
+	_tool(Action.GARDEN)
+	_stroke([Vector2(600, 350)])
+	var doomed = _world._features.filter(func(feature): return feature.kind == "garden")[0]
+	_world._walkways.paths.append(PackedVector2Array([doomed.position + Vector2(-320, 170), doomed.position + Vector2(280, 170)]))
+	_world._walkways.refresh()
+	var walker2 = _walker_at(doomed.position + Vector2(-300, 170))
+	walker2.set_wish("garden")
+	_world._walks.set_process(false)
+	_check(_world._walks.start(walker2), "The figure sets off to the garden before it is deleted")
+	Support.advance_animations(self, 1.0)
+	var bin: Vector2 = _world._screen_to_world(_world._toolbar._remove.get_global_rect().get_center())
+	_stroke([doomed.to_global(Vector2(-105, -60)), bin])
+	Support.settle_animations(self)
+	_check(not walker2.is_moving() and walker2.get_parent() == _world._cargo_layer and walker2.walk_goal.is_empty(), "Deleting the garden stops the walking figure where it stands")
 
 
 func _walking_arrival_safety() -> void:
@@ -2227,8 +2367,8 @@ func _walk_saved() -> void:
 	_world._refresh_wishes()
 	var walks = _world._walks
 	walks.set_process(false)
-	var spot: Dictionary = _world.play_spots(person).filter(func(entry): return entry.feature == park.get_instance_id() and entry.slot != "door" and entry.free)[0]
-	_world._walkways.paths.append(PackedVector2Array([start + Vector2(-20, 0), Vector2(start.x + 200, start.y), Vector2(spot.point.x - 150, spot.point.y), spot.point + Vector2(20, 0)]))
+	var gate: Vector2 = park.to_global(Vector2(0, 115.0))
+	_world._walkways.paths.append(PackedVector2Array([start + Vector2(-20, 0), Vector2(start.x + 200, start.y), gate + Vector2(-260, 140), gate]))
 	_world._walkways.refresh()
 	_check(walks.start(person) and person.is_moving() and not person.walk_goal.is_empty(), "A walking figure knows where it goes")
 	Support.advance_animations(self, 1.0)
@@ -2372,10 +2512,9 @@ func _transit_journeys() -> void:
 	# Two separate footpath islands: house <-> stop 0, and stop 1 <-> garden.
 	var stop0_pt: Vector2 = stops[0].to_global(stops[0].helper_spots()[0])
 	var stop1_pt: Vector2 = stops[1].to_global(stops[1].helper_spots()[0])
-	var garden_slot: String = garden.Art.SLOTS.keys()[0] if garden.Art.SLOTS is Dictionary else garden.Art.SLOTS[0]
-	var garden_pt: Vector2 = garden.to_global(garden.Art.project(garden.Art.slot_pose(garden_slot)))
+	var garden_gate: Vector2 = garden.to_global(Vector2(0, 104.0))
 	_world._walkways.paths.append(PackedVector2Array([house.door_global() + Vector2(0, 30), Vector2(310, 520), stop0_pt + Vector2(0, 10)]))
-	_world._walkways.paths.append(PackedVector2Array([stop1_pt + Vector2(0, 10), Vector2(970, 520), garden_pt]))
+	_world._walkways.paths.append(PackedVector2Array([stop1_pt + Vector2(0, 10), Vector2(880, 700), garden_gate]))
 	_world._walkways.refresh()
 	var person := Main.Cargo.new()
 	person.character_kind = "person"
@@ -2488,12 +2627,11 @@ func _transit_journeys() -> void:
 	var s1_pt: Vector2 = m_stops[1].to_global(m_stops[1].helper_spots()[0])
 	var st0_pt: Vector2 = m_stations[0].to_global(m_stations[0].helper_spots()[0])
 	var st1_pt: Vector2 = m_stations[1].to_global(m_stations[1].helper_spots()[0])
-	var park_slot: String = m_park.Art.SLOTS.keys()[0] if m_park.Art.SLOTS is Dictionary else m_park.Art.SLOTS[0]
-	var park_pt: Vector2 = m_park.to_global(m_park.Art.project(m_park.slot_pose(park_slot)))
+	var m_gate: Vector2 = m_park.to_global(Vector2(0, 115.0))
 	# Three islands: (house + bus stop 0), (bus stop 1 + train station 0), (train station 1 + playground).
 	_world._walkways.paths.append(PackedVector2Array([m_house.door_global() + Vector2(0, 30), s0_pt + Vector2(0, 10)]))
 	_world._walkways.paths.append(PackedVector2Array([s1_pt + Vector2(0, 10), st0_pt + Vector2(0, 10)]))
-	_world._walkways.paths.append(PackedVector2Array([st1_pt + Vector2(0, 10), park_pt]))
+	_world._walkways.paths.append(PackedVector2Array([st1_pt + Vector2(0, 10), Vector2(1150, 500), m_gate + Vector2(260, 180), m_gate]))
 	_world._walkways.refresh()
 	var hopper := Main.Cargo.new()
 	hopper.character_kind = "person"
@@ -2603,7 +2741,7 @@ func _platform_to_garden() -> void:
 	walks.set_process(false)
 	var gate: Vector2 = garden.to_global(Vector2(0, 118))
 	var end: Vector2 = station.to_global(Vector2(150, 40))
-	_world._walkways.paths.append(PackedVector2Array([end, Vector2(end.x + 30, (end.y + gate.y) * 0.5), gate + Vector2(0, 20), gate]))
+	_world._walkways.paths.append(PackedVector2Array([end, gate + Vector2(-300, 180), gate]))
 	_world._walkways.refresh()
 	_check(person.global_position.distance_to(end) > 60.0, "The footpath starts a good way from the figure, at the end of the platform")
 	_check(walks.start(person), "A footpath from the platform to the gate is enough for the figure to set off")
@@ -2622,8 +2760,9 @@ func _platform_to_garden() -> void:
 			break
 	_check(approach != Vector2.INF, "There is open ground beside the platform")
 	if approach != Vector2.INF:
-		_world._walkways.replace([PackedVector2Array([approach, gate])])
-		_check(walks.start(person), "A figure on a platform can reach a nearby footpath across open ground")
+		_world._walkways.replace([PackedVector2Array([approach, Vector2(180, 760), gate])])
+		var started: bool = walks.start(person)
+		_check(started, "A figure on a platform can reach a nearby footpath across open ground")
 
 
 func _walkway_anchors() -> void:
@@ -3135,11 +3274,11 @@ func _walkway_lake_guard() -> void:
 	person.place(_world._cargo_layer, Vector2(300, 400), false)
 	_world._cargo.append(person)
 	person.wish = "playground"
-	_world._walkways.replace([PackedVector2Array([Vector2(300, 400), Vector2(900, 400)])])
+	_world._walkways.replace([PackedVector2Array([Vector2(300, 400), Vector2(620, 600), park[0].to_global(Vector2(0, 115.0))])])
 	var walks = _world._walks
 	walks.set_process(false)
 	_check(walks.start(person), "The figure sets off across the dry footpath")
-	var new_lake := PackedVector2Array([Vector2(560, 350), Vector2(680, 350), Vector2(680, 450), Vector2(560, 450)])
+	var new_lake := PackedVector2Array([Vector2(400, 460), Vector2(520, 460), Vector2(520, 580), Vector2(400, 580)])
 	_world._streams.lakes = [new_lake]
 	_world._streams.refresh()
 	_world._walkways.refresh()
@@ -3158,13 +3297,13 @@ func _walkway_lake_guard() -> void:
 	cancelled_walker.place(_world._cargo_layer, Vector2(300, 400), false)
 	_world._cargo.append(cancelled_walker)
 	cancelled_walker.wish = "playground"
-	_world._walkways.replace([PackedVector2Array([Vector2(300, 400), Vector2(900, 400)])])
+	_world._walkways.replace([PackedVector2Array([Vector2(300, 400), Vector2(620, 600), park2[0].to_global(Vector2(0, 115.0))])])
 	var cancel_walks = _world._walks
 	cancel_walks.set_process(false)
 	_check(cancel_walks.start(cancelled_walker), "The figure sets off before the water eraser is cancelled")
 	_world._streaming = true
 	_world._streams_before = _world._streams.paths.duplicate()
-	_world._lakes_before = [PackedVector2Array([Vector2(560, 350), Vector2(680, 350), Vector2(680, 450), Vector2(560, 450)])]
+	_world._lakes_before = [PackedVector2Array([Vector2(400, 460), Vector2(520, 460), Vector2(520, 580), Vector2(400, 580)])]
 	_world._streams.lakes = []
 	_world._streams.refresh()
 	_world._walkways.refresh()
@@ -3172,22 +3311,23 @@ func _walkway_lake_guard() -> void:
 	_check(_world._streams.lakes.size() == 1, "Cancelling the water eraser restores the erased lake")
 	_check(cancelled_walker.walk_goal.is_empty() and not cancelled_walker.is_moving(), "Cancelling the water eraser reroutes the figure away from the restored water")
 	# Erasing the footpath under a walking figure: the figure stops at the gap and does not walk across the erased place
-	# over the grass (the far footpath lies 136 px away, beyond REACH_START).
+	# over the grass (the far footpath lies beyond REACH_START).
 	await _fresh()
 	_tool(Action.PLAYGROUND)
 	_stroke([Vector2(900, 400)])
+	var park3 = _world._features.filter(func(feature): return feature.kind == "playground")[0]
 	var erased_walker := Main.Cargo.new()
 	erased_walker.character_kind = "person"
 	_world._cargo_layer.add_child(erased_walker)
-	erased_walker.place(_world._cargo_layer, Vector2(480, 400), false)
+	erased_walker.place(_world._cargo_layer, Vector2(430, 481), false)
 	_world._cargo.append(erased_walker)
 	erased_walker.wish = "playground"
-	_world._walkways.replace([PackedVector2Array([Vector2(300, 400), Vector2(900, 400)])])
+	_world._walkways.replace([PackedVector2Array([Vector2(300, 400), Vector2(620, 600), park3.to_global(Vector2(0, 115.0))])])
 	var erase_walks = _world._walks
 	erase_walks.set_process(false)
 	_check(erase_walks.start(erased_walker), "The figure sets off along the footpath before it is erased")
 	_tool(Action.WALKWAY_ERASE)
-	_stroke([Vector2(600, 360), Vector2(600, 440)])
+	_stroke([Vector2(440, 480), Vector2(480, 520)])
 	_check(_world._walkways.paths.size() == 2, "The eraser cuts the footpath in two")
 	_check(erased_walker.walk_goal.is_empty() and not erased_walker.is_moving(), "Erasing the footpath under a walking figure stops it at the gap")
 
