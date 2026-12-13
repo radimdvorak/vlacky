@@ -3,7 +3,8 @@
 
 Independent source (stated exactly, as required): Jean Meeus,
 "Astronomical Algorithms", 2nd edition -- Julian Date (ch. 7),
-sidereal time (ch. 12) and horizontal coordinates (ch. 13), with the
+sidereal time (ch. 12; the IAU 1982 GMST polynomial, as in ERFA's
+gmst82) and horizontal coordinates (ch. 13), with the
 IAU 1976 Lieske precession angles applied through explicit passive
 rotation matrices (Murray, "Vectorial Astrodynamics"). This Python
 implementation is written independently of scripts/astronomy/sky_math.gd
@@ -49,6 +50,9 @@ REFERENCE_STARS = {
     7557: "Altair",
     5340: "Arcturus",
     4301: "Dubhe",
+    # Mintaka (delta Ori): declination -00 17 57, exercises negative
+    # decimal degrees just south of the celestial equator.
+    1852: "Mintaka",
 }
 ARCSEC = math.pi / (180.0 * 3600.0)
 
@@ -67,7 +71,7 @@ def julian_date_utc(year, month, day, hour, minute, second, offset_minutes):
 
 
 def gmst_degrees(jd_ut1):
-    """Meeus ch. 12 polynomial (IAU 2006/Capitaine-compatible)."""
+    """IAU 1982 GMST polynomial (Meeus ch. 12; ERFA gmst82 form)."""
     t = (jd_ut1 - 2451545.0) / 36525.0
     gmst = 280.46061837 + 360.98564736629 * (jd_ut1 - 2451545.0) + 0.000387933 * t * t - t ** 3 / 38710000.0
     return gmst % 360.0
@@ -188,7 +192,9 @@ def main(argv=None):
         entry = {"jd_utc": jd_utc, "local": f"{year:04d}-{month:02d}-{day:02d}T{hour:02d}:{minute:02d}", "utc_offset_minutes": offset, "stars": {}}
         for hr_id, name in REFERENCE_STARS.items():
             star = control[hr_id]
-            ra_date, dec_date = precess_j2000_to_date(star["ra_deg"], star["dec_deg"], jd_tt)
+            # MANIFEST stores HYG units: ra in hours, dec in degrees.
+            ra_deg_j2000 = star["ra_hours"] * 15.0 if "ra_hours" in star else star["ra_deg"]
+            ra_date, dec_date = precess_j2000_to_date(ra_deg_j2000, star["dec_deg"], jd_tt)
             alt, az = horizontal(ra_date, dec_date, jd_utc)
             entry["stars"][name] = {
                 "hr_id": hr_id,
@@ -202,7 +208,7 @@ def main(argv=None):
         for name, values in entry["stars"].items():
             print(f"  {name:<12} alt {values['alt_deg']:>8} az {values['az_deg']:>8}")
 
-    results["source"] = "Independent Python implementation of Meeus, Astronomical Algorithms 2nd ed. (JD ch.7, sidereal time ch.12, horizontal coordinates ch.13) with IAU 1976 Lieske precession via passive rotation matrices; star J2000 coords from data/astronomy/MANIFEST.json (CDS VizieR V/50)."
+    results["source"] = "Independent Python implementation of Meeus, Astronomical Algorithms 2nd ed. (JD ch.7, IAU 1982 GMST ch.12, horizontal coordinates ch.13) with IAU 1976 Lieske precession via passive rotation matrices; star J2000 coords from data/astronomy/MANIFEST.json (HYG Database v4.1)."
     results["horizons_sun_check"] = {"status": "skipped"}
     if not args.skip_horizons:
         try:

@@ -70,10 +70,11 @@ static func calendar_from_julian_date(jd_ut1: float) -> Dictionary:
 	}
 
 
-## Greenwich mean sidereal time in [0, TAU). IAU 2006 / Capitaine (2003)
-## polynomial as tabulated by Meeus, "Astronomical Algorithms" ch. 12;
-## accurate to a small fraction of an arcsecond for centuries around J2000.
-## UT1 is approximated by UTC, which is < 1 s of time (< 15 arcsec) off.
+## Greenwich mean sidereal time in [0, TAU). This is the IAU 1982 GMST
+## polynomial (the form tabulated by Meeus, "Astronomical Algorithms"
+## ch. 12, and used by ERFA's gmst82), paired here with the IAU 1976
+## Lieske precession below; accurate to a small fraction of an arcsecond
+## for centuries around J2000. UT1 is approximated by UTC (< 1 s, < 15").
 static func gmst_rad(jd_ut1: float) -> float:
 	var t := (jd_ut1 - 2451545.0) / 36525.0
 	var degrees := 280.46061837 + 360.98564736629 * (jd_ut1 - 2451545.0) + 0.000387933 * t * t - t * t * t / 38710000.0
