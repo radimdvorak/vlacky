@@ -126,11 +126,6 @@ const ICON_ACTIONS := {
 var _evening := false
 var _day_phase := "day"
 var _day_auto := false
-## II-F simple day controls, development variants: "a" = one row of five
-## (Ráno, Den, Večer, Noc, Automaticky — like the season row with its Auto),
-## "b" = four phases plus a separate wide Automaticky toggle below them.
-## Chosen with `--day-controls=a|b`; the user picks the winner from renders.
-var _day_controls_variant := "a"
 var _sky_astronomical := true
 var _season := "summer"
 var _season_auto := false
@@ -220,9 +215,8 @@ var _environment_panel: PanelContainer
 var _environment_rows: Array[GridContainer] = []
 ## Speed choices under the season row, shown only while automatic cycling runs.
 var _season_speed_row: HBoxContainer
-## II-F day row: the phase grid and (variant B only) the wide auto toggle row.
+## II-F day row grid (Ráno, Den, Večer, Noc, Automaticky in one row).
 var _day_phase_grid: GridContainer
-var _day_auto_row: HBoxContainer
 var _environment_labels: Array[Label] = []
 var _group_panels: Dictionary = {}
 var _hand_panel: PanelContainer
@@ -492,7 +486,6 @@ func _layout() -> void:
 		if group_of(action) != Action.NONE or HAND_MENU_ACTIONS.has(action): target = Vector2(option_width, 52.0 if compact else button_size.y)
 		if compact and CHARACTER_ACTIONS.has(action): target = Vector2(minf(44.0, option_width), 52)
 		if _environment_action(action): target = Vector2(48, 44) if env_compact else Vector2(68, 80)
-		if action == Action.DAY_AUTO and _day_controls_variant == "b": target = Vector2(150, 44) if env_compact else Vector2(190, 80)
 		if APPEARANCE_ACTIONS.has(action) or action in [Action.RESET, Action.GENERATE, Action.UPDATE, Action.AUDIO, Action.BATTERY, Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS, Action.CONFIRM_RESET, Action.CANCEL_RESET]:
 			target.x = 92.0 if compact else 136.0
 		if button.icon_only: target = Vector2.ONE * (48 if compact else 60)
@@ -592,7 +585,6 @@ func _layout() -> void:
 	_environment_panel.get_theme_stylebox("panel").set_content_margin_all(8 * scale)
 	for row in _environment_rows: row.add_theme_constant_override("h_separation", roundi(6 * scale))
 	if _season_speed_row != null: _season_speed_row.add_theme_constant_override("separation", roundi(6 * scale))
-	if _day_auto_row != null: _day_auto_row.add_theme_constant_override("separation", roundi(6 * scale))
 	for label in _environment_labels: label.add_theme_font_size_override("font_size", roundi((12 if env_compact else 16) * scale))
 	_environment_panel.get_child(0).add_theme_constant_override("separation", roundi((2 if env_compact else 4) * scale))
 	var environment_size := _environment_panel.get_combined_minimum_size()
@@ -985,7 +977,6 @@ func _build_environment_menu(root: Control) -> void:
 	var box := VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_environment_panel.add_child(box)
-	_day_controls_variant = "b" if OS.get_cmdline_user_args().has("--day-controls=b") else "a"
 	var titles := ["Roční období", "Počasí", "Světlo ve scéně"]
 	var groups := [SEASON_ACTIONS.keys(), WEATHER_ACTIONS.keys()]
 	for i in groups.size():
@@ -1024,72 +1015,28 @@ func _build_environment_menu(root: Control) -> void:
 				speed_button.visible = _season_auto
 				_season_speed_row.add_child(speed_button)
 				_buttons[action] = speed_button
-	# II-F day row: Ráno, Den, Večer, Noc. The classic/astronomical Obloha
-	# switch moved to the advanced sky panel (☰ → Obloha); variant A keeps
-	# Automaticky as the row's fifth button, variant B puts it on its own
-	# wide toggle row below the phases.
+	# II-F day row: Ráno, Den, Večer, Noc, Automaticky in one row of five
+	# (like the season row with its Auto). The classic/astronomical Obloha
+	# switch moved to the advanced sky panel (☰ → Obloha).
 	var day_label := Label.new()
 	day_label.text = titles[2]
 	day_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(day_label)
 	_environment_labels.append(day_label)
 	_day_phase_grid = GridContainer.new()
-	_day_phase_grid.columns = 4
+	_day_phase_grid.columns = 5
 	_day_phase_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(_day_phase_grid)
 	_environment_rows.append(_day_phase_grid)
-	for action in [Action.MORNING, Action.DAY, Action.EVENING, Action.NIGHT]:
+	for action in [Action.MORNING, Action.DAY, Action.EVENING, Action.NIGHT, Action.DAY_AUTO]:
 		var day_button := ToolButton.new()
 		day_button.action = action
 		day_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		day_button.focus_mode = Control.FOCUS_NONE
+		if action == Action.DAY_AUTO: day_button.tooltip_text = "Automaticky"
 		_day_phase_grid.add_child(day_button)
 		_buttons[action] = day_button
-	_day_auto_row = HBoxContainer.new()
-	_day_auto_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_day_auto_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(_day_auto_row)
-	var auto_button := ToolButton.new()
-	auto_button.action = Action.DAY_AUTO
-	auto_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	auto_button.focus_mode = Control.FOCUS_NONE
-	auto_button.tooltip_text = "Automaticky"
-	_day_auto_row.add_child(auto_button)
-	_buttons[Action.DAY_AUTO] = auto_button
-	_apply_day_controls_variant()
 	_environment_overlay.hide()
-
-
-## Puts the Automaticky button into the phase row (variant A) or onto its
-## own wide toggle row (variant B) and re-lays the panel out.
-func _apply_day_controls_variant() -> void:
-	if _day_phase_grid == null or _day_auto_row == null: return
-	var auto_button: ToolButton = _buttons[Action.DAY_AUTO]
-	if _day_controls_variant == "b":
-		_day_phase_grid.columns = 4
-		if auto_button.get_parent() != _day_auto_row: auto_button.reparent(_day_auto_row, false)
-		_day_auto_row.visible = true
-		auto_button.label_override = "Automaticky"
-	else:
-		_day_controls_variant = "a"
-		_day_phase_grid.columns = 5
-		if auto_button.get_parent() != _day_phase_grid: auto_button.reparent(_day_phase_grid, false)
-		_day_auto_row.visible = false
-		auto_button.label_override = ""
-
-
-func day_controls_variant() -> String:
-	return _day_controls_variant
-
-
-## Development comparison switch (`--day-controls=a|b` at start); tests and
-## renders may flip it live. The shipped default is variant A.
-func set_day_controls_variant(value: String) -> void:
-	if value not in ["a", "b"] or value == _day_controls_variant: return
-	_day_controls_variant = value
-	_apply_day_controls_variant()
-	_layout()
-	set_tool(_tool)
 
 
 ## Toolbar-side mirror of the world's automatic day (Main is the owner).
@@ -1496,8 +1443,6 @@ class ToolButton extends Button:
 	## Gentle highlight: the current day phase while automatic mode runs
 	## (the Automaticky button itself carries the full selection).
 	var soft_selected := false
-	## Optional drawn-label replacement (variant B's wide Automaticky toggle).
-	var label_override := ""
 	## Footpath state drawn by the sidewalk aid (see Toolbar.sidewalk_mode).
 	var sidewalk_mode := 0
 	## Grid state drawn by the grid aid (see Toolbar.grid_mode): 0 faint grid, 1 right angles, 2 with diagonals.
@@ -1745,7 +1690,6 @@ class ToolButton extends Button:
 			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE * ui_scale)
 			Icons.draw_icon(self, Icons.CHEVRON, Rect2(bounds.x - 23, 1, 20, 16), ink)
 		var label: String = {Action.GRID_AID: "Grid", Action.MAGNET_AID: "Magnet", Action.SIDEWALK_AID: "Chodník", Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.SNOWMAN_CHARACTER: "Sněhošlápek", Action.EVENING: "Večer", Action.NIGHT: "Noc", Action.SKY_MODE: "Obloha", Action.MORNING: "Ráno", Action.DAY_AUTO: "Auto", Action.SKY_SETTINGS: "Obloha", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.UPDATE: "Aktualizace", Action.AUDIO: "Zvuk",Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.SNOWMAN: "Sněhulák", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.SEASON_AUTO: "Auto", Action.SEASON_FAST: "Rychle", Action.SEASON_NORMAL: "Normálně", Action.SEASON_SLOW: "Pomalu", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka", Action.CHRISTMAS: "Vánoce"}[drawn_action if action == Action.PAUSE else action]
-		if not label_override.is_empty(): label = label_override
 		if action == Action.SHADOWS_3D: label = "3D stíny: ano" if selected else "3D stíny: ne"
 		if action == Action.PERFORMANCE_INFO: label = "FPS: ano" if selected else "FPS: ne"
 		if action == Action.UPLOAD: label = "Posílání: ano" if selected else "Posílání: ne"

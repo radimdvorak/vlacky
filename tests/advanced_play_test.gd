@@ -292,19 +292,18 @@ func _run() -> void:
 			root.get_texture().get_image().save_png(arg.trim_prefix("--tunnel-screenshot="))
 	await _finish()
 
-## II-F simple day controls: variant A (five-button row, the default) and
-## variant B (phases + wide Automaticky toggle) by real touch taps, manual
-## highlight vs. soft automatic glow, Zpět/Znovu around the auto switch,
-## no history from the automatic flow itself, and the tight narrow fit.
+## II-F simple day controls: the five-button row (Ráno, Den, Večer, Noc,
+## Automaticky) by real touch taps, manual highlight vs. soft automatic
+## glow, Zpět/Znovu around the auto switch, no history from the automatic
+## flow itself, and the tight narrow fit.
 func _day_controls() -> void:
 	await _fresh()
 	var toolbar = _world._toolbar
-	_check(toolbar.day_controls_variant() == "a", "Day controls default to variant A")
 	_control_tap(Action.ENVIRONMENT, true)
 	await process_frame
-	_check(toolbar.environment_menu_open() and toolbar._environment_rows.size() == 3, "Environment opens with three rows in variant A")
+	_check(toolbar.environment_menu_open() and toolbar._environment_rows.size() == 3, "Environment opens with three rows")
 	_check(toolbar._buttons[Action.MORNING].is_visible_in_tree() and toolbar._buttons[Action.DAY_AUTO].is_visible_in_tree(), "Morning and Automaticky buttons are visible")
-	_check(toolbar._day_phase_grid.columns == 5, "Variant A day row holds five buttons")
+	_check(toolbar._day_phase_grid.columns == 5, "Day row holds five buttons")
 	for pair in [[Action.MORNING, "morning"], [Action.DAY, "day"], [Action.EVENING, "evening"], [Action.NIGHT, "night"]]:
 		_control_tap(pair[0], true)
 		await process_frame
@@ -328,25 +327,6 @@ func _day_controls() -> void:
 	var history_size := _world._history.size()
 	_world.advance_day_clock(5000.0)
 	_check(_world._history.size() == history_size, "Automatic flow adds no history steps")
-	# Zpět/Znovu close the open menu (existing behaviour): reopen it for B.
-	_control_tap(Action.ENVIRONMENT, true)
-	await process_frame
-	_check(toolbar.environment_menu_open(), "Environment reopens for variant B")
-	toolbar.set_day_controls_variant("b")
-	await process_frame
-	await process_frame
-	_check(toolbar.day_controls_variant() == "b" and toolbar._day_phase_grid.columns == 4 and toolbar._day_auto_row.visible, "Variant B splits Automaticky onto its own row")
-	_check(toolbar._buttons[Action.DAY_AUTO].is_visible_in_tree(), "Variant B auto toggle is visible")
-	_control_tap(Action.DAY_AUTO, true)
-	await process_frame
-	_check(not _world._day_auto, "Variant B wide toggle switches the cycle off")
-	_control_tap(Action.MORNING, true)
-	await process_frame
-	_check(_world._day_phase == "morning", "Variant B phase tap still sets the phase")
-	toolbar.set_day_controls_variant("a")
-	await process_frame
-	await process_frame
-	_check(toolbar._day_phase_grid.columns == 5 and not toolbar._day_auto_row.visible, "Variant A restores the five-button row")
 	root.size = Vector2i(320, 360)
 	await process_frame
 	await process_frame
@@ -354,7 +334,7 @@ func _day_controls() -> void:
 	await process_frame
 	var panel: Rect2 = toolbar._environment_panel.get_global_rect()
 	var gap: float = panel.end.y - toolbar._buttons[Action.DAY].get_global_rect().end.y
-	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel) and toolbar._environment_rows.size() == 3 and gap >= 0.0 and gap <= 12.0 * toolbar._ui_scale, "Variant A environment fits the narrow viewport tightly")
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel) and toolbar._environment_rows.size() == 3 and gap >= 0.0 and gap <= 12.0 * toolbar._ui_scale, "Environment fits the narrow viewport tightly")
 	toolbar.close_menus()
 	await _fresh()
 
@@ -376,6 +356,7 @@ func _sky_panel_checks() -> void:
 	_check(panel.opened and not toolbar.picker_open(), "Obloha button opens the advanced sky panel")
 	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel._panel), "Sky panel fits the viewport")
 	_check(panel.target_names().has("sky_mode") and panel.target_names().has("preset_norway") and panel.target_names().has("custom_day_plus") and panel.target_names().has("moon_style"), "Sky panel exposes sky, place, custom-time and Moon targets")
+	_check(not panel.target_names().has("phase_morning") and not panel.target_names().has("night_hour_21") and not panel.target_names().has("night_plus"), "Sky panel has no phase or night-hour controls")
 	var status: Dictionary = _world.sky_panel_status()
 	_check(str(status["date"]).contains(".") and str(status["time"]).contains(":") and str(status["sunrise"]).contains(":") and int(status["moon_percent"]) >= 0 and int(status["moon_percent"]) <= 100, "Sky status reports date, sunrise and Moon percent (%s)" % str(status))
 	var sky_point: Vector2 = panel.target_rect("sky_mode").get_center()
@@ -388,8 +369,6 @@ func _sky_panel_checks() -> void:
 	_check(state.style_preset == "subtle", "Panel sets the subtle star style")
 	panel.press("twinkle")
 	_check(not state.twinkle_enabled, "Panel switches twinkle off")
-	panel.press("phase_morning")
-	_check(_world._day_phase == "morning" and not _world._day_auto, "Panel phase row sets Morning by hand")
 	panel.press("time_real")
 	_check(state.time_mode == "real", "Panel selects the real time source")
 	state.set_custom_datetime(2026, 7, 15, 22, 30, 0.0, 60)
@@ -425,10 +404,6 @@ func _sky_panel_checks() -> void:
 	_check(is_equal_approx(state.latitude_deg, 49.0) and is_equal_approx(state.longitude_deg, 16.0), "Panel preset restores central Europe")
 	panel.press("season_winter")
 	_check(_world._season == "winter", "Panel season comparison changes the world season")
-	panel.press("night_hour_23")
-	_check(is_equal_approx(state.night_hour, 23.0), "Panel sets the legacy night hour")
-	panel.press("night_plus")
-	_check(is_equal_approx(state.night_hour, 0.0), "Night hour step wraps past midnight")
 	panel.press("sky_pause")
 	_check(state.time_paused, "Panel pauses the sky time")
 	var progress_before := _world._day_progress
@@ -458,10 +433,10 @@ func _sky_panel_checks() -> void:
 	await _fresh()
 
 
-## II-F render captures (windowed run, not headless): both day-control
-## variants with the Environment menu open in Day, Night and automatic
-## mode, plus the advanced panel, at the `--sky-shot-size=WxH` size.
-## Files land next to the base name as `<base>-a-day.png` and siblings.
+## II-F render captures (windowed run, not headless): the Environment
+## menu open in Day, Night and automatic mode, plus the advanced panel,
+## at the `--sky-shot-size=WxH` size. Files land next to the base name as
+## `<base>-a-day.png` and siblings.
 func _sky_ui_screenshots(base: String) -> void:
 	var size := Vector2i(2400, 1080)
 	for arg in OS.get_cmdline_user_args():
@@ -472,25 +447,22 @@ func _sky_ui_screenshots(base: String) -> void:
 	await process_frame
 	await process_frame
 	var toolbar = _world._toolbar
-	for variant in ["a", "b"]:
-		toolbar.set_day_controls_variant(variant)
-		_world._set_day_phase("day")
-		if not toolbar.environment_menu_open(): _control_tap(Action.ENVIRONMENT, true)
-		await process_frame
-		var env_rect: Rect2 = toolbar._environment_panel.get_global_rect()
-		_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(env_rect), "Environment menu fits variant %s at %s" % [variant, str(size)])
-		await RenderingServer.frame_post_draw
-		root.get_texture().get_image().save_png(base.replace(".png", "-%s-day.png" % variant))
-		_world._set_day_phase("night")
-		await process_frame
-		await RenderingServer.frame_post_draw
-		root.get_texture().get_image().save_png(base.replace(".png", "-%s-night.png" % variant))
-		_world.set_day_auto(true, 20)
-		_world.advance_day_clock(840.0)
-		await process_frame
-		await RenderingServer.frame_post_draw
-		root.get_texture().get_image().save_png(base.replace(".png", "-%s-auto.png" % variant))
-	toolbar.set_day_controls_variant("a")
+	_world._set_day_phase("day")
+	if not toolbar.environment_menu_open(): _control_tap(Action.ENVIRONMENT, true)
+	await process_frame
+	var env_rect: Rect2 = toolbar._environment_panel.get_global_rect()
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(env_rect), "Environment menu fits at %s" % str(size))
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(base.replace(".png", "-a-day.png"))
+	_world._set_day_phase("night")
+	await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(base.replace(".png", "-a-night.png"))
+	_world.set_day_auto(true, 20)
+	_world.advance_day_clock(840.0)
+	await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(base.replace(".png", "-a-auto.png"))
 	toolbar.close_menus()
 	_world._set_day_phase("night")
 	_world._open_sky_settings()
