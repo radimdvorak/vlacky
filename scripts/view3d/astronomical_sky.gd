@@ -463,12 +463,15 @@ func refresh(source: State, delta: float, snap := false) -> void:
 	var basis := SkyMath.j2000_to_world_basis(jd, state.latitude_deg, state.longitude_deg, true)
 	var target := target_visibility(source.day_phase)
 	# II-C: the DayLight sample (continuous twilight / moon dimming) wins
-	# over the discrete phase target when Main has sampled it.
+	# over the discrete phase target when Main has sampled it. A sample
+	# time jump (review P2.6) snaps the fade, like an explicit snap.
+	var sample_jump := false
 	if state.is_astronomical() and "day_light_sample" in source:
 		var live_sample = source.get("day_light_sample")
 		if live_sample is Dictionary and live_sample.has("star_visibility"):
 			target = clampf(float(live_sample["star_visibility"]), 0.0, 1.0)
-	if snap or not smooth:
+			sample_jump = bool(live_sample.get("time_jump", false))
+	if snap or not smooth or sample_jump:
 		_visibility = target
 	elif delta > 0.0:
 		_visibility = move_toward(_visibility, target, delta * FADE_PER_SECOND)
@@ -500,7 +503,8 @@ func refresh(source: State, delta: float, snap := false) -> void:
 		# they only re-place and re-tint from the current bracket.
 		var prev_jd := float(_prev_body.get("jd", jd))
 		var jd_jump := _prev_body.is_empty() or jd < prev_jd \
-			or not is_finite(_body_last_sample_jd) or absf(jd - _body_last_sample_jd) > BODY_JUMP_JD
+			or not is_finite(_body_last_sample_jd) or absf(jd - _body_last_sample_jd) > BODY_JUMP_JD \
+			or sample_jump
 		var real_due := Time.get_ticks_msec() - _body_last_sample_msec >= BODY_MIN_INTERVAL_MSEC
 		var outside_bracket := jd < prev_jd or jd > float(_next_body.get("jd", jd))
 		var need_bodies := snap or revision != _last_body_revision or jd_jump \

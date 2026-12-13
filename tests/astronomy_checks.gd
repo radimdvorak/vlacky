@@ -64,6 +64,7 @@ static func run(check: Callable) -> void:
 	_preference_checks(check)
 	_palette_checks(check)
 	_daylight_checks(check)
+	_review_checks(check)
 
 
 static func _altaz_deg(jd_utc: float, ref: Array, catalog, lat := 49.0, lon := 16.0) -> Vector2:
@@ -911,21 +912,28 @@ static func _daylight_checks(check: Callable) -> void:
 		and bool(dawn_blend["lights_on"]), "Automatic dawn blends Morning into Day with lamps on")
 	var noon_auto: Dictionary = DayLight.sample(35.0, true, 30.0, 0.5, true, "night", "clear", true)
 	check.call(noon_auto["phase_blend"] == {"day": 1.0} and not noon_auto["lights_on"] and not noon_auto["shadow_low"], "Automatic noon is the pure Day keyframe with lamps off and the high shadow set")
-	# SkyTime day clock on the summer clock date.
+	# SkyTime day clock on the summer clock date (neighbours included:
+	# the balanced boundaries are built around today's noon from them).
 	var time = SkyTime.new()
 	var date: Array = time.clock_civil_date("summer", false, 0.0)
-	var events: Dictionary = SunMoon.sun_events(int(date[0]), int(date[1]), int(date[2]), 49.0, 16.0, time.clock_offset_minutes("summer", false, 0.0), time.clock_use_eu_dst())
-	var minute := 1.0 / 1440.0
-	time.set_clock_events(time.clock_date_key("summer", false, 0.0), events)
+	var date_offset := time.clock_offset_minutes("summer", false, 0.0)
+	var events: Dictionary = SunMoon.sun_events(int(date[0]), int(date[1]), int(date[2]), 49.0, 16.0, date_offset, time.clock_use_eu_dst())
+	var prev_fields := SkyMath.calendar_from_julian_date(SkyMath.julian_date(int(date[0]), int(date[1]), int(date[2]), 12, 0, 0.0, 0) - 1.0)
+	var next_fields := SkyMath.calendar_from_julian_date(SkyMath.julian_date(int(date[0]), int(date[1]), int(date[2]), 12, 0, 0.0, 0) + 1.0)
+	var events_prev: Dictionary = SunMoon.sun_events(int(prev_fields["year"]), int(prev_fields["month"]), int(prev_fields["day"]), 49.0, 16.0, date_offset, time.clock_use_eu_dst())
+	var events_next: Dictionary = SunMoon.sun_events(int(next_fields["year"]), int(next_fields["month"]), int(next_fields["day"]), 49.0, 16.0, date_offset, time.clock_use_eu_dst())
+	var bounds: Array = SkyTime.cycle_boundaries(events_prev, events, events_next)
+	check.call(not bounds.is_empty(), "Cycle boundaries build around the summer noon")
+	time.set_clock_events(time.clock_date_key("summer", false, 0.0), events, events_prev, events_next)
 	time.clock_mode = "manual"
 	time.set_manual_phase("morning")
-	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(events["sunrise_jd_utc"])) * 86400.0 + 600.0) < 2.0, "Manual Morning anchors at sunrise minus ten minutes")
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(bounds[2])) * 86400.0 + 600.0) < 2.0, "Manual Morning anchors at sunrise minus ten minutes")
 	time.set_manual_phase("evening")
-	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(events["sunset_jd_utc"])) * 86400.0 - 900.0) < 2.0, "Manual Evening anchors at sunset plus fifteen minutes")
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(bounds[4])) * 86400.0 - 900.0) < 2.0, "Manual Evening anchors at sunset plus fifteen minutes")
 	time.set_manual_phase("night")
-	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(events["solar_midnight_jd_utc"])) * 86400.0 + 5400.0) < 2.0, "Manual Night anchors at solar midnight minus ninety minutes")
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(bounds[0])) * 86400.0 + 5400.0) < 2.0, "Manual Night anchors at solar midnight minus ninety minutes")
 	time.set_manual_phase("day")
-	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(events["transit_jd_utc"])) * 86400.0 + 7200.0) < 2.0, "Manual Day anchors two hours before solar noon")
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(bounds[3])) * 86400.0 + 7200.0) < 2.0, "Manual Day anchors two hours before solar noon")
 	time.set_manual_phase("morning")
 	var window: float = time.manual_window_seconds()
 	time.advance_manual_clock(1000000.0, false)
@@ -937,9 +945,12 @@ static func _daylight_checks(check: Callable) -> void:
 	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(events["sunset_jd_utc"])) * 86400.0) < 2.0, "Balanced progress at the sunset boundary lands on sunset")
 	time.seasonal_day_length = true
 	time.set_clock_progress(0.25)
-	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(events["solar_midnight_jd_utc"])) * 86400.0 - 21600.0) < 2.0, "Seasonal mapping runs uniformly from solar midnight")
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(bounds[0])) * 86400.0 - 21600.0) < 2.0, "Seasonal mapping runs uniformly from solar midnight")
 	time.seasonal_day_length = false
 	check.call(absf(time.progress_for_jd(float(events["sunrise_jd_utc"])) - SkyTime.BALANCED_BOUNDARIES[2]) < 0.001, "Progress inverse lands sunrise on its boundary")
+	time.set_manual_phase("night")
+	var night_anchor_progress := time.progress_for_jd(time.manual_anchor_jd())
+	check.call(night_anchor_progress > 0.85 and night_anchor_progress < 1.0, "Manual Night anchor inverts into the previous cycle (progress %f), not clipped to 0" % night_anchor_progress)
 	# Polar dates: anchors and automatic resolution stay finite.
 	for polar_date in [[2026, 6, 21], [2026, 12, 21]]:
 		var polar_time = SkyTime.new()
@@ -975,3 +986,76 @@ static func _daylight_checks(check: Callable) -> void:
 	if absf(clock.clock_progress - analytic) > 0.5:
 		error_seconds = (1.0 - absf(clock.clock_progress - analytic)) * 1200.0
 	check.call(error_seconds < 1.0 and clock.day_date_offset == 10, "Ten variable-delta days stay deterministic (error %.4f s, offset %d)" % [error_seconds, clock.day_date_offset])
+
+
+## Independent-review regressions (Codex Sol, aae78df): balanced-day
+## monotonicity across DST/polar/equator dates from neighbour event
+## lists, DayLight continuity through a below-horizon culmination,
+## the warm-window threshold and the time-jump passthrough.
+static func _review_checks(check: Callable) -> void:
+	var cases: Array = [
+		[[2026, 10, 24], [2026, 10, 25], [2026, 10, 26], 49.0, 16.0, 120, true, false, "DST fall-back day 2026-10-25"],
+		[[2026, 3, 28], [2026, 3, 29], [2026, 3, 30], 49.0, 16.0, 120, true, false, "DST spring-forward day 2026-03-29"],
+		[[2026, 6, 20], [2026, 6, 21], [2026, 6, 22], 0.0, 0.0, 0, false, false, "equator summer day in UTC"],
+		[[2026, 6, 20], [2026, 6, 21], [2026, 6, 22], 78.0, 16.0, 120, true, true, "polar day"],
+		[[2026, 12, 20], [2026, 12, 21], [2026, 12, 22], 78.0, 16.0, 120, true, true, "polar night"],
+		[[2026, 12, 20], [2026, 12, 21], [2026, 12, 22], 49.0, 16.0, 120, true, false, "midwinter day"],
+	]
+	for case in cases:
+		var ev_prev: Dictionary = SunMoon.sun_events(case[0][0], case[0][1], case[0][2], case[3], case[4], case[5], case[6])
+		var ev_cur: Dictionary = SunMoon.sun_events(case[1][0], case[1][1], case[1][2], case[3], case[4], case[5], case[6])
+		var ev_next: Dictionary = SunMoon.sun_events(case[2][0], case[2][1], case[2][2], case[3], case[4], case[5], case[6])
+		var bounds: Array = SkyTime.cycle_boundaries(ev_prev, ev_cur, ev_next)
+		if not case[7]:
+			var ascending := not bounds.is_empty()
+			for i in bounds.size() - 1:
+				ascending = ascending and float(bounds[i]) < float(bounds[i + 1])
+			check.call(ascending, "Cycle boundaries ascend for %s" % case[8])
+		var sweep_time = SkyTime.new()
+		sweep_time.set_clock_events("case", ev_cur, ev_prev, ev_next)
+		sweep_time.clock_mode = "auto"
+		var monotonic := true
+		var prev_jd := -INF
+		for step in 720:
+			sweep_time.set_clock_progress(float(step) / 720.0)
+			var jd_now: float = sweep_time.resolve_jd_utc("summer", false, 0.0)
+			if jd_now < prev_jd - 1e-9 or not is_finite(jd_now):
+				monotonic = false
+				break
+			prev_jd = jd_now
+		check.call(monotonic, "Balanced JD never runs backwards over a full cycle (%s)" % case[8])
+	# Culmination below the horizon (polar night, max ~-3.04 deg): the
+	# rising and setting branches cross-fade at the culmination, so
+	# consecutive samples through the flip differ by a small step only.
+	var culmination := -3.04
+	var rise_at_top: Dictionary = DayLight.sample(culmination, true, -20.0, 0.0, true, "night", "clear", true, false, 0.0, culmination)
+	var set_at_top: Dictionary = DayLight.sample(culmination, false, -20.0, 0.0, true, "night", "clear", true, false, 0.0, culmination)
+	var top_gap := absf((rise_at_top["sky_top"] as Color).r - (set_at_top["sky_top"] as Color).r) \
+		+ absf(rise_at_top["ambient_energy"] - set_at_top["ambient_energy"])
+	check.call(top_gap < 0.02, "DayLight is continuous at a below-horizon culmination (gap %f)" % top_gap)
+	var raw_rise: Dictionary = DayLight.sample(culmination, true, -20.0, 0.0, true, "night", "clear", true)
+	var raw_set: Dictionary = DayLight.sample(culmination, false, -20.0, 0.0, true, "night", "clear", true)
+	var raw_gap := absf((raw_rise["sky_top"] as Color).r - (raw_set["sky_top"] as Color).r)
+	check.call(raw_gap > 0.02, "Without culmination data the branches still differ at the top (gap %f, documents the fixed jump)" % raw_gap)
+	var worst_step := 0.0
+	var prev_sample: Dictionary = {}
+	for step in 161:
+		var alt := -14.0 + float(step) * 0.14 if step <= 80 else -2.8 - float(step - 80) * 0.14
+		var sampled: Dictionary = DayLight.sample(alt, step <= 80, -20.0, 0.0, true, "night", "clear", true, false, 0.0, culmination)
+		if not prev_sample.is_empty():
+			var c: Color = sampled["sky_top"]
+			var p: Color = prev_sample["sky_top"]
+			worst_step = maxf(worst_step, absf(c.r - p.r) + absf(c.g - p.g) + absf(c.b - p.b))
+		prev_sample = sampled
+	check.call(worst_step < 0.05, "DayLight steps through the low culmination stay small (worst %f)" % worst_step)
+	# Warm windows follow the lamp threshold continuously (auto Morning
+	# at +1.5 deg: lamps off and windows fully cold; below, warming).
+	check.call(is_equal_approx(DayLight.sample(5.0, true, 30.0, 0.5, true, "morning", "clear", true)["window_warmth"], 0.0)
+		and is_equal_approx(DayLight.sample(1.5, true, 30.0, 0.5, true, "morning", "clear", true)["window_warmth"], 0.0)
+		and float(DayLight.sample(0.0, true, 30.0, 0.5, true, "morning", "clear", true)["window_warmth"]) > 0.2
+		and is_equal_approx(DayLight.sample(-3.0, true, 30.0, 0.5, true, "morning", "clear", true)["window_warmth"], 1.0), "Automatic window warmth fades out at the +1.5 deg lamp threshold")
+	check.call(is_equal_approx(DayLight.sample(40.0, true, 30.0, 0.5, false, "day", "clear", true)["window_warmth"], 0.0)
+		and is_equal_approx(DayLight.sample(-4.0, false, 30.0, 0.5, false, "evening", "clear", true)["window_warmth"], 1.0), "Manual window warmth follows the keyframe lamp state")
+	# The time-jump flag rides on the sample for light, stars and discs.
+	var jumped: Dictionary = DayLight.sample(0.0, false, 10.0, 0.5, true, "evening", "clear", true, false, 0.0, NAN, true)
+	check.call(bool(jumped.get("time_jump", false)), "DayLight sample carries the time-jump flag")

@@ -59,10 +59,28 @@ static func _ramp(value: float, from: float, to: float) -> float:
 	return t * t * (3.0 - 2.0 * t)
 
 
-## Continuous phase weights for the automatic cycle.
-static func auto_blend(sun_alt_deg: float, sun_rising: bool) -> Dictionary:
+## Continuous phase weights for the automatic cycle. Near the day's
+## culmination the rising/setting branches cross-fade into each other
+## (50/50 at the culmination altitude itself), so the light curve
+## stays continuous even when the Sun culminates below the horizon or
+## under the day threshold (polar twilight), where the two branches
+## alone would jump between morning and evening colors at the flip.
+static func auto_blend(sun_alt_deg: float, sun_rising: bool, culmination_alt_deg := NAN) -> Dictionary:
 	if not is_finite(sun_alt_deg):
 		return {"day": 1.0}
+	var branch := _branch_blend(sun_alt_deg, sun_rising)
+	if is_finite(culmination_alt_deg):
+		var near := clampf(1.0 - (culmination_alt_deg - sun_alt_deg) / 4.0, 0.0, 1.0)
+		if near > 0.0:
+			var other := _branch_blend(sun_alt_deg, not sun_rising)
+			var mixed: Dictionary = {}
+			for phase in PHASES:
+				mixed[phase] = (1.0 - 0.5 * near) * float(branch.get(phase, 0.0)) + 0.5 * near * float(other.get(phase, 0.0))
+			return mixed
+	return branch
+
+
+static func _branch_blend(sun_alt_deg: float, sun_rising: bool) -> Dictionary:
 	if sun_rising:
 		if sun_alt_deg <= -18.0:
 			return {"night": 1.0}
@@ -144,7 +162,8 @@ static func _frame(ambient_color: Color, ambient_energy: float, sun_color: Color
 ## of the II-C input contract but unused for now: the key-light
 ## direction stays in the two S1 shadow steps (see ground_shadows).
 static func sample(sun_alt_deg: float, sun_rising: bool, moon_alt_deg: float, moon_illuminated: float,
-		automatic: bool, manual_phase: String, weather: String, soft_daylight: bool, shadow_low_prev := false, _sun_az_deg := 0.0) -> Dictionary:
+		automatic: bool, manual_phase: String, weather: String, soft_daylight: bool, shadow_low_prev := false, _sun_az_deg := 0.0,
+		culmination_alt_deg := NAN, time_jump := false) -> Dictionary:
 	var eff := moonlight(moon_alt_deg, moon_illuminated, weather)
 	if not automatic:
 		var phase := manual_phase if manual_phase in PHASES else "day"
@@ -152,8 +171,10 @@ static func sample(sun_alt_deg: float, sun_rising: bool, moon_alt_deg: float, mo
 		frame["phase"] = phase
 		frame["phase_blend"] = {phase: 1.0}
 		frame["moon_light"] = eff
+		frame["time_jump"] = time_jump
+		frame["window_warmth"] = 1.0 if bool(frame["lights_on"]) else 0.0
 		return frame
-	var blend := auto_blend(sun_alt_deg, sun_rising)
+	var blend := auto_blend(sun_alt_deg, sun_rising, culmination_alt_deg)
 	var frames := {}
 	for phase in PHASES:
 		frames[phase] = keyframe(phase, weather, soft_daylight, moon_alt_deg, moon_illuminated)
@@ -171,7 +192,13 @@ static func sample(sun_alt_deg: float, sun_rising: bool, moon_alt_deg: float, mo
 		result[key] = value
 	result["phase_blend"] = blend
 	result["moon_light"] = eff
+	result["time_jump"] = time_jump
 	result["lights_on"] = is_finite(sun_alt_deg) and sun_alt_deg < LIGHTS_ON_ALT_DEG
+	# Warm-window intensity for the 3D window glow (II-B wires the
+	# material): follows the lamp threshold continuously — fully warm
+	# in twilight/night, fading out as the Sun climbs past +1.5 deg in
+	# automatic Morning, so windows never stay amber after lamps off.
+	result["window_warmth"] = _ramp(sun_alt_deg, LIGHTS_ON_ALT_DEG, LIGHTS_ON_ALT_DEG - 4.0) if is_finite(sun_alt_deg) else 0.0
 	if is_finite(sun_alt_deg):
 		result["shadow_low"] = sun_alt_deg < SHADOW_LOW_EXIT_DEG if shadow_low_prev else sun_alt_deg < SHADOW_LOW_ENTER_DEG
 	var dominant := "day"
@@ -205,6 +232,8 @@ static func sample_changed(previous: Dictionary, current: Dictionary) -> bool:
 		if roundi(float(current.get(key, 0.0)) * 100.0) != roundi(float(previous.get(key, 0.0)) * 100.0):
 			return true
 	if roundi(float(current.get("moon_light", 0.0)) * 32.0) != roundi(float(previous.get("moon_light", 0.0)) * 32.0):
+		return true
+	if roundi(float(current.get("window_warmth", 0.0)) * 32.0) != roundi(float(previous.get("window_warmth", 0.0)) * 32.0):
 		return true
 	if bool(current.get("shadow_low", false)) != bool(previous.get("shadow_low", false)):
 		return true

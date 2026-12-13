@@ -51,6 +51,7 @@ var time_paused := false
 ## sky never drifts even in "real" mode across device midnight).
 var _frozen_jd_utc := 0.0
 var _frozen_valid := false
+var _last_jd_utc := NAN
 ## Continuous season cycle: after a winter -> spring wrap under
 ## season_auto the spring window anchors one year later, so the flowing
 ## JD never jumps back a year at the turn of the cycle.
@@ -79,7 +80,16 @@ var clock_mode := ""
 var clock_phase := "day"
 var clock_progress := 0.0
 var clock_events: Dictionary = {}
+var clock_events_prev: Dictionary = {}
+var clock_events_next: Dictionary = {}
 var clock_events_key := ""
+## External simulation pause mirrored by Main: freezes the resolved JD
+## exactly like `time_paused` (the automatic `real` source included, so
+## a paused game never samples ahead into changing phases/lamps).
+var clock_paused := false
+## Injectable system-time source for tests (unix seconds); empty means
+## the real Time.get_unix_time_from_system().
+var real_now_provider: Callable = Callable()
 ## Whole game days rolled over from clock_progress wraps, added to the
 ## source civil date (session state; the saved world keeps only the
 ## fractional progress).
@@ -156,10 +166,27 @@ func advance(delta: float, simulation_paused: bool) -> void:
 ## 1 = next season); it only matters in "game" mode with an active cycle.
 ## While time_paused is set the result is frozen at the pause instant in
 ## every mode (game incl. season_auto flow, real, real_date_game_time).
+func _is_frozen() -> bool:
+	return time_paused or clock_paused
+
+
+## Current system time in unix seconds (injectable for tests).
+func now_unix() -> float:
+	if real_now_provider.is_valid():
+		var value: float = float(real_now_provider.call())
+		if is_finite(value):
+			return value
+	return Time.get_unix_time_from_system()
+
+
 func resolve_jd_utc(season := "summer", season_auto := false, season_progress := 0.0) -> float:
-	if time_paused:
+	if _is_frozen():
 		if not _frozen_valid:
-			_frozen_jd_utc = _resolve_jd_utc_unfrozen(season, season_auto, season_progress)
+			# Freeze at the last unfrozen instant, not at whatever the
+			# source has meanwhile moved to (a `real` source keeps
+			# running behind the pause): the caller resolved moments
+			# ago, so that instant is the pause point.
+			_frozen_jd_utc = _last_jd_utc if is_finite(_last_jd_utc) else _resolve_jd_utc_unfrozen(season, season_auto, season_progress)
 			_frozen_valid = true
 		elif time_mode == "game":
 			# Keep the season cycle tracking current even while frozen, so
@@ -168,7 +195,8 @@ func resolve_jd_utc(season := "summer", season_auto := false, season_progress :=
 			_track_season(season, season_auto)
 		return _frozen_jd_utc
 	_frozen_valid = false
-	return _resolve_jd_utc_unfrozen(season, season_auto, season_progress)
+	_last_jd_utc = _resolve_jd_utc_unfrozen(season, season_auto, season_progress)
+	return _last_jd_utc
 
 
 func _resolve_jd_utc_unfrozen(season: String, season_auto: bool, season_progress: float) -> float:
@@ -177,18 +205,18 @@ func _resolve_jd_utc_unfrozen(season: String, season_auto: bool, season_progress
 	if clock_mode == "auto":
 		match time_mode:
 			"real":
-				return SkyMath.julian_date_from_unix(Time.get_unix_time_from_system())
+				return SkyMath.julian_date_from_unix(now_unix())
 			"custom":
 				return SkyMath.julian_date(custom_year, custom_month, custom_day, custom_hour, custom_minute, custom_second, utc_offset_minutes)
 			_:
 				return _auto_day_jd(season, season_auto, season_progress)
 	match time_mode:
 		"real":
-			return SkyMath.julian_date_from_unix(Time.get_unix_time_from_system())
+			return SkyMath.julian_date_from_unix(now_unix())
 		"custom":
 			return SkyMath.julian_date(custom_year, custom_month, custom_day, custom_hour, custom_minute, custom_second, utc_offset_minutes)
 		"real_date_game_time":
-			var today := Time.get_datetime_dict_from_system()
+			var today := Time.get_datetime_dict_from_unix_time(int(now_unix()))
 			var base := SkyMath.julian_date(int(today["year"]), int(today["month"]), int(today["day"]), 0, 0, 0.0, utc_offset_minutes)
 			return base + night_hour / 24.0 + game_elapsed_seconds / 86400.0
 		_:
@@ -277,6 +305,14 @@ func set_clock_progress(value: float) -> void:
 	clock_progress = fposmod(value, 1.0) if is_finite(value) else 0.0
 
 
+## Advances progress by a delta without touching the date rollover
+## offset (Main uses this under `season_auto`, where the season
+## fraction alone drives the civil date — review P2.5).
+func add_clock_progress_unoffset(delta: float) -> void:
+	if is_finite(delta):
+		clock_progress = fposmod(clock_progress + delta, 1.0)
+
+
 ## Advances the automatic clock by a progress delta (Main computes
 ## delta / (day_auto_minutes * 60)); whole-day wraps roll the civil date
 ## forward inside the season window. Returns the wrap count.
@@ -292,9 +328,14 @@ func add_clock_progress(delta: float) -> int:
 	return wraps
 
 
-func set_clock_events(key: String, events: Dictionary) -> void:
+## Stores the Sun events of the current civil date plus its neighbours
+## (prev/next default empty for bare callers; the balanced boundaries
+## then fall back to the uniform mapping). Main caches all three.
+func set_clock_events(key: String, events: Dictionary, events_prev: Dictionary = {}, events_next: Dictionary = {}) -> void:
 	clock_events_key = key
 	clock_events = events
+	clock_events_prev = events_prev
+	clock_events_next = events_next
 	if clock_mode == "manual":
 		_recompute_manual_anchor()
 
@@ -313,7 +354,7 @@ func reset_manual_clock() -> void:
 
 ## Advances manual time 1x, stopping at the phase window edge.
 func advance_manual_clock(seconds: float, simulation_paused: bool) -> void:
-	if clock_mode != "manual" or time_paused or simulation_paused:
+	if clock_mode != "manual" or _is_frozen() or simulation_paused:
 		return
 	if not is_finite(seconds) or seconds <= 0.0:
 		return
@@ -330,13 +371,18 @@ func manual_window_seconds() -> float:
 
 ## Civil date [year, month, day] the day clock currently sits on: the
 ## source date (season window / today / custom) plus whole-day rollovers.
+## Under `season_auto` Main advances progress without rollover offset
+## increments (see `add_clock_progress` callers), so the season
+## fraction stays the single calendar authority and the date stays
+## continuous across the season transition; the offset then only ever
+## carries a mode-toggle cycle adjustment.
 func clock_civil_date(season := "summer", season_auto := false, season_progress := 0.0) -> Array:
 	var base: Array
 	match time_mode:
 		"custom":
 			base = [custom_year, custom_month, custom_day]
 		"real", "real_date_game_time":
-			var today := Time.get_datetime_dict_from_system()
+			var today := Time.get_datetime_dict_from_unix_time(int(now_unix()))
 			base = [int(today["year"]), int(today["month"]), int(today["day"])]
 		_:
 			_track_season(season, season_auto)
@@ -400,30 +446,118 @@ func _event_jd(key: String) -> float:
 	return float(value) if (value is float or value is int) and is_finite(float(value)) else NAN
 
 
-## Boundary UTC JDs of the balanced mapping, or an empty array when any
-## event is missing (polar day/night): solar midnight, civil dawn,
-## sunrise, solar noon (transit), sunset, civil dusk, next midnight.
-func _balanced_boundaries_jd() -> Array:
-	var midnight := _event_jd("solar_midnight_jd_utc")
-	var out := [midnight, _event_jd("civil_dawn_jd_utc"), _event_jd("sunrise_jd_utc"),
-		_event_jd("transit_jd_utc"), _event_jd("sunset_jd_utc"), _event_jd("civil_dusk_jd_utc"),
-		midnight + 1.0]
-	for value in out:
-		if not is_finite(float(value)):
+static func _dict_jd(dict: Dictionary, key: String) -> float:
+	var value = dict.get(key)
+	return float(value) if (value is float or value is int) and is_finite(float(value)) else NAN
+
+
+static func _all_event_jds(dicts: Array, key: String) -> Array:
+	var out: Array = []
+	for dict in dicts:
+		var list: Array = dict.get(key, [])
+		for value in list:
+			if (value is float or value is int) and is_finite(float(value)):
+				out.append(float(value))
+	out.sort()
+	return out
+
+
+static func _last_le(values: Array, limit: float) -> float:
+	var found := NAN
+	for value in values:
+		if float(value) <= limit:
+			found = float(value)
+	return found
+
+
+static func _first_ge(values: Array, limit: float) -> float:
+	for value in values:
+		if float(value) >= limit:
+			return float(value)
+	return NAN
+
+
+## Ascending cycle boundaries around one solar noon, built from the
+## neighbouring dates' event lists (never from the summary fields,
+## whose "first event of the day" pairing can sit in the wrong half of
+## a DST/polar day and run the mapping backwards): [solar midnight
+## before noon, civil dawn, sunrise, transit, sunset, civil dusk,
+## solar midnight after noon]. The midnights are the midpoints of the
+## surrounding sunset/sunrise pair (the lower culmination). Empty when
+## any event is missing (polar) or the result is not ascending.
+static func cycle_boundaries(before: Dictionary, center: Dictionary, after: Dictionary) -> Array:
+	var transit := _dict_jd(center, "transit_jd_utc")
+	if not is_finite(transit):
+		return []
+	var dicts := [before, center, after]
+	var rises := _all_event_jds(dicts, "rises_jd_utc")
+	var sets := _all_event_jds(dicts, "sets_jd_utc")
+	var sunrise_before := _last_le(rises, transit)
+	var sunrise_after := _first_ge(rises, transit)
+	var sunset_before := _last_le(sets, transit)
+	var sunset_after := _first_ge(sets, transit)
+	var dawn := _dict_jd(center, "civil_dawn_jd_utc")
+	var dusk := _dict_jd(center, "civil_dusk_jd_utc")
+	if not (is_finite(sunrise_before) and is_finite(sunrise_after) and is_finite(sunset_before)
+			and is_finite(sunset_after) and is_finite(dawn) and is_finite(dusk)):
+		return []
+	if dawn > transit or dusk < transit:
+		return []
+	var out := [(sunset_before + sunrise_before) * 0.5, dawn, sunrise_before, transit,
+		sunset_after, dusk, (sunset_after + sunrise_after) * 0.5]
+	for i in out.size() - 1:
+		if not float(out[i]) < float(out[i + 1]):
 			return []
 	return out
+
+
+func _current_boundaries() -> Array:
+	return cycle_boundaries(clock_events_prev, clock_events, clock_events_next)
+
+
+## Tail of the previous cycle (for instants before the current
+## midnight, e.g. the manual Night anchor 90 min ahead of it): only
+## the dusk -> midnight segment is needed there, and it builds from
+## the previous date's dusk plus the sunset/sunrise pair around its
+## noon — indices 0..4 stay NAN and the inverse skips those segments.
+func _prev_boundaries() -> Array:
+	if clock_events_prev.is_empty() or clock_events.is_empty():
+		return []
+	var transit := _dict_jd(clock_events_prev, "transit_jd_utc")
+	var dusk := _dict_jd(clock_events_prev, "civil_dusk_jd_utc")
+	if not (is_finite(transit) and is_finite(dusk)):
+		return []
+	var sets := _all_event_jds([clock_events_prev, clock_events], "sets_jd_utc")
+	var rises := _all_event_jds([clock_events_prev, clock_events], "rises_jd_utc")
+	var sunset_after := _first_ge(sets, transit)
+	var sunrise_after := _first_ge(rises, transit)
+	if not (is_finite(sunset_after) and is_finite(sunrise_after)):
+		return []
+	var midnight_after := (sunset_after + sunrise_after) * 0.5
+	if not dusk < midnight_after:
+		return []
+	return [NAN, NAN, NAN, NAN, NAN, dusk, midnight_after]
+
+
+## Solar midnight opening the current cycle (uniform mapping origin),
+## falling back to the summary field when lists are unavailable.
+func _cycle_midnight_jd() -> float:
+	var bounds := _current_boundaries()
+	if not bounds.is_empty():
+		return float(bounds[0])
+	return _event_jd("solar_midnight_jd_utc")
 
 
 func _auto_day_jd(season: String, season_auto: bool, season_progress: float) -> float:
 	var date := clock_civil_date(season, season_auto, season_progress)
 	var offset := _offset_for_date(date)
 	var window := _civil_window_jd_at(int(date[0]), int(date[1]), int(date[2]), offset, clock_use_eu_dst())
-	var midnight := _event_jd("solar_midnight_jd_utc")
+	var midnight := _cycle_midnight_jd()
 	if seasonal_day_length:
 		if is_finite(midnight):
 			return midnight + clock_progress
 		return lerpf(float(window["start_jd_utc"]), float(window["end_jd_utc"]), clock_progress)
-	var bounds := _balanced_boundaries_jd()
+	var bounds := _current_boundaries()
 	if bounds.is_empty():
 		if is_finite(midnight):
 			return midnight + clock_progress
@@ -432,31 +566,58 @@ func _auto_day_jd(season: String, season_auto: bool, season_progress: float) -> 
 		var p0: float = BALANCED_BOUNDARIES[i]
 		var p1: float = BALANCED_BOUNDARIES[i + 1]
 		if clock_progress <= p1 or i == BALANCED_BOUNDARIES.size() - 2:
-			var t := clampf((clock_progress - p0) / maxf(p1 - p0, 0.000001), 0.0, 1.0)
+			var t := clampf((clock_progress - p0) / maxf(p1 - p0, 0.0) if p1 > p0 else 0.0, 0.0, 1.0)
 			return lerpf(float(bounds[i]), float(bounds[i + 1]), t)
 	return float(bounds[0])
 
 
 ## Inverse of the automatic mapping for the stored events (mode switches
 ## without a time jump, and progress derivation in real/custom sources).
+## The cycle containing the instant is located first, so an anchor
+## before the current cycle's midnight maps into the previous cycle
+## (progress near 1) instead of clipping to 0 and jumping ~90 minutes.
 func progress_for_jd(jd_utc: float) -> float:
 	if not is_finite(jd_utc):
 		return clock_progress
-	var midnight := _event_jd("solar_midnight_jd_utc")
 	if seasonal_day_length or clock_events.is_empty():
-		return fposmod(jd_utc - midnight, 1.0) if is_finite(midnight) else clock_progress
-	var bounds := _balanced_boundaries_jd()
+		var m := _cycle_midnight_jd()
+		return fposmod(jd_utc - m, 1.0) if is_finite(m) else clock_progress
+	var bounds := _current_boundaries()
 	if bounds.is_empty():
-		return fposmod(jd_utc - midnight, 1.0) if is_finite(midnight) else clock_progress
-	if jd_utc <= float(bounds[0]):
-		return 0.0
-	for i in bounds.size() - 1:
-		var j0: float = bounds[i]
-		var j1: float = bounds[i + 1]
-		if jd_utc <= j1 or i == bounds.size() - 2:
+		var m2 := _cycle_midnight_jd()
+		return fposmod(jd_utc - m2, 1.0) if is_finite(m2) else clock_progress
+	var cycle := bounds
+	if jd_utc < float(bounds[0]):
+		var prev := _prev_boundaries()
+		if not prev.is_empty():
+			cycle = prev
+	elif jd_utc >= float(bounds[bounds.size() - 1]):
+		var span: float = float(bounds[bounds.size() - 1]) - float(bounds[0])
+		cycle = []
+		for value in bounds:
+			cycle.append(float(value) + span)
+	for i in cycle.size() - 1:
+		var j0: float = cycle[i]
+		var j1: float = cycle[i + 1]
+		if not (is_finite(j0) and is_finite(j1)):
+			continue
+		if jd_utc <= j1 or i == cycle.size() - 2:
 			var t := clampf((jd_utc - j0) / maxf(j1 - j0, 0.000001), 0.0, 1.0)
 			return lerpf(float(BALANCED_BOUNDARIES[i]), float(BALANCED_BOUNDARIES[i + 1]), t)
 	return 0.0
+
+
+## Civil offset (minutes) in force at a UTC instant — EU DST evaluated
+## at the instant itself; the panel status derives its displayed date
+## and offset from the resolved (possibly frozen) JD through this.
+func offset_at_jd(jd_utc: float) -> int:
+	if clock_use_eu_dst():
+		return eu_dst_offset_minutes_at_jd(jd_utc)
+	if time_mode == "real":
+		var zone := Time.get_time_zone_from_system()
+		if zone.has("bias"):
+			return clampi(int(zone["bias"]), -720, 840)
+	return utc_offset_minutes
 
 
 func anchor_progress(phase: String) -> float:
@@ -465,18 +626,22 @@ func anchor_progress(phase: String) -> float:
 
 ## Manual phase anchors of the contract, as UTC JD arithmetic on the
 ## stored events: Morning = sunrise - 10 min, Day = solar noon - 2 h,
-## Evening = sunset + 15 min, Night = solar midnight - 1.5 h; polar
-## substitutes use transit/midnight (the visual keyframe stays artistic).
+## Evening = sunset + 15 min, Night = solar midnight - 1.5 h. Where the
+## ascending cycle boundaries are available they supply the events
+## (summary fields can pair the wrong rise/set on DST/polar days);
+## polar substitutes use transit/midnight (the visual keyframe stays
+## artistic).
 func _recompute_manual_anchor() -> void:
 	_manual_anchor_jd = 0.0
 	_manual_window_seconds = 0.0
 	if clock_events.is_empty():
 		return
-	var midnight := _event_jd("solar_midnight_jd_utc")
-	var sunrise := _event_jd("sunrise_jd_utc")
-	var sunset := _event_jd("sunset_jd_utc")
-	var transit := _event_jd("transit_jd_utc")
-	var dusk := _event_jd("civil_dusk_jd_utc")
+	var bounds := _current_boundaries()
+	var midnight := float(bounds[0]) if not bounds.is_empty() else _event_jd("solar_midnight_jd_utc")
+	var sunrise := float(bounds[2]) if not bounds.is_empty() else _event_jd("sunrise_jd_utc")
+	var sunset := float(bounds[4]) if not bounds.is_empty() else _event_jd("sunset_jd_utc")
+	var transit := float(bounds[3]) if not bounds.is_empty() else _event_jd("transit_jd_utc")
+	var dusk := float(bounds[5]) if not bounds.is_empty() else _event_jd("civil_dusk_jd_utc")
 	if not is_finite(midnight) and not is_finite(transit):
 		return
 	var minute := 1.0 / 1440.0
