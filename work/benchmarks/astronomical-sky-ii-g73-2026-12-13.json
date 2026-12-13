@@ -32,8 +32,8 @@
                             "renderer_resolution":  "auto se na PowerVR vyĹ™eĹˇil na standard ve vĹˇech bÄ›zĂ­ch B s rendererem auto (metadata sky_renderer_resolved=standard): noÄŤnĂ­ ABBA, kompatibilnĂ­ screenshot bÄ›hy i auto cyklus. StejnĂ˝ vĂ˝sledek i u A (Etapa I pick_renderer). Ĺ˝ĂˇdnĂ˝ vlastnĂ­ shader oblohy se na G73 nekompiluje.",
                             "shader_and_vlacky5":  "NulovĂ© chyby: logy vĹˇech bÄ›hĹŻ (godot stream) bez SCRIPT ERROR/ERROR/VIEW3D_FAILED; samostatnĂ˝ grep systĂ©movĂ©ho logcatu zaĹ™Ă­zenĂ­ (13660 Ĺ™ĂˇdkĹŻ v bufferu) bez libufwriter/GLSLCompileToUniflex/SIGSEGV/FATAL/shader error (0 zĂˇsahĹŻ). Aplikace nespadla v ĹľĂˇdnĂ©m bÄ›hu. JedinĂ© selhĂˇnĂ­: prvnĂ­ pokus C3 skonÄŤil chybou adb logcat (255) pĹ™i startu bez diagnostiky pĂˇdu; opakovĂˇnĂ­ proĹˇlo ÄŤistÄ› (infra vĂ˝padek pod soubÄ›hem s A7 vlĂˇknem, ne pĂˇd aplikace).",
                             "stars":  "VizuĂˇlnÄ› ovÄ›Ĺ™eno: hustĂ© hvÄ›zdnĂ© pole standard fallbacku v celĂ© obloze na snĂ­mcĂ­ch kabiny v noci (shot-night-cab-fullmoon.png, shot-night-cab-summer-fullmoon.png). V nadhledu je pĂˇs oblohy ĂşzkĂ˝ a hvÄ›zdy u horizontu pohaslĂ© extinkcĂ­ (ÄŤekanĂ©).",
-                            "sun_disc":  "VizuĂˇlnÄ› nezachycen: dennĂ­ nadhled mĂ­Ĺ™Ă­ dolĹŻ, Slunce je vysoko mimo zĂˇbÄ›r. Standard cesta Slunce bÄ›ĹľĂ­ bez chyb (0 chyb v logu, dennĂ­ bÄ›hy i screenshot kompletnĂ­).",
-                            "moon_disc":  "VizuĂˇlnÄ› nezachycen pĹ™es 5 pokusĹŻ (C1 zimnĂ­ ĂşplnÄ›k nadhled, C2 zimnĂ­ ĂşplnÄ›k kabina, C4 letnĂ­ ĂşplnÄ›k kabina, C5 letnĂ­ ĂşplnÄ›k nadhled, C6 letnĂ­ ĂşplnÄ›k kabina 45 s): kotouÄŤ nebyl ani v jednom pevnĂ©m rĂˇmovĂˇnĂ­ harnessu (kabina mĂ­Ĺ™Ă­ po smyÄŤce jĂ­zdy mimo jih; nadhled dolĹŻ). CPU-texturovanĂ˝ fallback MÄ›sĂ­ce bÄ›ĹľĂ­ bez chyb a bez artefaktĹŻ v logu; pĹ™Ă­mĂ© vizuĂˇlnĂ­ potvrzenĂ­ kotouÄŤe na zaĹ™Ă­zenĂ­ zĹŻstĂˇvĂˇ otevĹ™enĂ© (doporuÄŤenĂ­: ruÄŤnĂ­ pohled nahoru v kabinÄ› ve volnĂ© hĹ™e).",
+                            "sun_disc":  "VizuĂˇlnÄ› ovÄ›Ĺ™en na zaĹ™Ă­zenĂ­ (doplnÄ›no): bÄ›h S1-cab22-wintersun-shot (kabina 22 s, zimnĂ­ datum 2026-12-24T10:00:00, fĂˇze den, stejnĂ˝ smÄ›r jĂ­zdy jako M4) zachytil bledĂ˝ sluneÄŤnĂ­ kotouÄŤ v dennĂ­ obloze (zĂˇmÄ›rnÄ› bledĂ© ve dne; fallback = statickĂˇ radiĂˇlnĂ­ textura s albedo tint) - shot-day-cab22-wintersun.png, vĂ˝Ĺ™ez shot-sun-cab22-winter-crop.png. Bez chyb v logu.",
+                            "moon_disc":  "VizuĂˇlnÄ› ovÄ›Ĺ™en na zaĹ™Ă­zenĂ­ (doplnÄ›no): bÄ›h M4-cab22-fullmoon-shot (kabina, letnĂ­ ĂşplnÄ›k 2026-06-29T23:30:00, zachycenĂ­ po 22 s mÄ›Ĺ™enĂ­, kdy vlak na viaduktu mĂ­Ĺ™Ă­ k jihu) zachytil plnĂ˝ mÄ›sĂ­ÄŤnĂ­ kotouÄŤ s povrchovou kresbou (CPU textura fallbacku, renderer standard) mezi hvÄ›zdami - shot-night-cab22-fullmoon.png, vĂ˝Ĺ™ez shot-moon-cab22-fullmoon-crop.png. Perioda smyÄŤky vlaku ~22 s (15 s a 37 s dĂˇvajĂ­ stejnĂ˝ smÄ›r, 22 s opaÄŤnĂ˝). PĹ™edchozĂ­ pokusy C1/C2/C4/C5/C6 a M1 (30 s), M2 (60 s), M3 (75 s), M5 (37 s) kotouÄŤ do zĂˇbÄ›ru nedostaly (smÄ›r jĂ­zdy mimo azimut MÄ›sĂ­ce v okamĹľiku zachycenĂ­).",
                             "palette_2d":  "VizuĂˇlnÄ› ovÄ›Ĺ™eno na 2D mapÄ› v noci (shot-night-map-2d.png, bÄ›h B1-map): noÄŤnĂ­ paleta s teplĂ˝mi ostrĹŻvky svÄ›tel, ÄŤitelnĂˇ mapa, bez artefaktĹŻ.",
                             "runs":  [
                                          {
@@ -276,7 +276,228 @@
 
                                                                     ]
                                          }
-                                     ]
+                                     ],
+                            "bodies_visual_supplement":  {
+                                                             "note":  "DoplĹujĂ­cĂ­ bÄ›hy po zadĂˇnĂ­ vedoucĂ­ho: sweep zachycenĂ­ v kabinÄ› (perioda smyÄŤky ~22 s) naĹˇel smÄ›r k jihu (22 s); M4 = MÄ›sĂ­c, S1 = Slunce. VĹˇechny bÄ›hy resolved=standard, bez log chyb.",
+                                                             "runs":  [
+                                                                          {
+                                                                              "label":  "M1-cab30-fullmoon-shot",
+                                                                              "battery_after_c":  31,
+                                                                              "metadata_hitch":  {
+                                                                                                     "day_auto":  false,
+                                                                                                     "day_auto_minutes":  0,
+                                                                                                     "day_progress":  -1.0,
+                                                                                                     "gameplay":  true,
+                                                                                                     "minor_threshold_ms":  45.0,
+                                                                                                     "no_probes":  true,
+                                                                                                     "probe_mode":  false,
+                                                                                                     "seconds":  30.0,
+                                                                                                     "shadows":  -1,
+                                                                                                     "sky_datetime":  "2026-06-29T23:30:00",
+                                                                                                     "sky_mode":  "astronomical",
+                                                                                                     "sky_phase":  "night",
+                                                                                                     "sky_renderer":  "auto",
+                                                                                                     "sky_renderer_resolved":  "standard",
+                                                                                                     "sky_weather":  "",
+                                                                                                     "threshold_ms":  45.0,
+                                                                                                     "traffic_paused":  false,
+                                                                                                     "viewport_scale":  1.0,
+                                                                                                     "views":  [
+                                                                                                                   "cab"
+                                                                                                               ],
+                                                                                                     "walk_limit":  0
+                                                                                                 },
+                                                                              "mean_ms":  24.89,
+                                                                              "p95_ms":  38.34,
+                                                                              "max_ms":  75.95,
+                                                                              "draw_calls_mean":  225.944444444444,
+                                                                              "logcat_error_lines":  [
+
+                                                                                                     ]
+                                                                          },
+                                                                          {
+                                                                              "label":  "M2-cab60-fullmoon-shot",
+                                                                              "battery_after_c":  31,
+                                                                              "metadata_hitch":  {
+                                                                                                     "day_auto":  false,
+                                                                                                     "day_auto_minutes":  0,
+                                                                                                     "day_progress":  -1.0,
+                                                                                                     "gameplay":  true,
+                                                                                                     "minor_threshold_ms":  45.0,
+                                                                                                     "no_probes":  true,
+                                                                                                     "probe_mode":  false,
+                                                                                                     "seconds":  60.0,
+                                                                                                     "shadows":  -1,
+                                                                                                     "sky_datetime":  "2026-06-29T23:30:00",
+                                                                                                     "sky_mode":  "astronomical",
+                                                                                                     "sky_phase":  "night",
+                                                                                                     "sky_renderer":  "auto",
+                                                                                                     "sky_renderer_resolved":  "standard",
+                                                                                                     "sky_weather":  "",
+                                                                                                     "threshold_ms":  45.0,
+                                                                                                     "traffic_paused":  false,
+                                                                                                     "viewport_scale":  1.0,
+                                                                                                     "views":  [
+                                                                                                                   "cab"
+                                                                                                               ],
+                                                                                                     "walk_limit":  0
+                                                                                                 },
+                                                                              "mean_ms":  24.21,
+                                                                              "p95_ms":  35.95,
+                                                                              "max_ms":  76.25,
+                                                                              "draw_calls_mean":  232.585316659944,
+                                                                              "logcat_error_lines":  [
+
+                                                                                                     ]
+                                                                          },
+                                                                          {
+                                                                              "label":  "M3-cab75-fullmoon-shot",
+                                                                              "battery_after_c":  31,
+                                                                              "metadata_hitch":  {
+                                                                                                     "day_auto":  false,
+                                                                                                     "day_auto_minutes":  0,
+                                                                                                     "day_progress":  -1.0,
+                                                                                                     "gameplay":  true,
+                                                                                                     "minor_threshold_ms":  45.0,
+                                                                                                     "no_probes":  true,
+                                                                                                     "probe_mode":  false,
+                                                                                                     "seconds":  75.0,
+                                                                                                     "shadows":  -1,
+                                                                                                     "sky_datetime":  "2026-06-29T23:30:00",
+                                                                                                     "sky_mode":  "astronomical",
+                                                                                                     "sky_phase":  "night",
+                                                                                                     "sky_renderer":  "auto",
+                                                                                                     "sky_renderer_resolved":  "standard",
+                                                                                                     "sky_weather":  "",
+                                                                                                     "threshold_ms":  45.0,
+                                                                                                     "traffic_paused":  false,
+                                                                                                     "viewport_scale":  1.0,
+                                                                                                     "views":  [
+                                                                                                                   "cab"
+                                                                                                               ],
+                                                                                                     "walk_limit":  0
+                                                                                                 },
+                                                                              "mean_ms":  24.39,
+                                                                              "p95_ms":  36,
+                                                                              "max_ms":  74.05,
+                                                                              "draw_calls_mean":  235.947659297789,
+                                                                              "logcat_error_lines":  [
+
+                                                                                                     ]
+                                                                          },
+                                                                          {
+                                                                              "label":  "M4-cab22-fullmoon-shot",
+                                                                              "battery_after_c":  31,
+                                                                              "metadata_hitch":  {
+                                                                                                     "day_auto":  false,
+                                                                                                     "day_auto_minutes":  0,
+                                                                                                     "day_progress":  -1.0,
+                                                                                                     "gameplay":  true,
+                                                                                                     "minor_threshold_ms":  45.0,
+                                                                                                     "no_probes":  true,
+                                                                                                     "probe_mode":  false,
+                                                                                                     "seconds":  22.0,
+                                                                                                     "shadows":  -1,
+                                                                                                     "sky_datetime":  "2026-06-29T23:30:00",
+                                                                                                     "sky_mode":  "astronomical",
+                                                                                                     "sky_phase":  "night",
+                                                                                                     "sky_renderer":  "auto",
+                                                                                                     "sky_renderer_resolved":  "standard",
+                                                                                                     "sky_weather":  "",
+                                                                                                     "threshold_ms":  45.0,
+                                                                                                     "traffic_paused":  false,
+                                                                                                     "viewport_scale":  1.0,
+                                                                                                     "views":  [
+                                                                                                                   "cab"
+                                                                                                               ],
+                                                                                                     "walk_limit":  0
+                                                                                                 },
+                                                                              "mean_ms":  23.34,
+                                                                              "p95_ms":  33.44,
+                                                                              "max_ms":  83.53,
+                                                                              "draw_calls_mean":  246.244962884411,
+                                                                              "logcat_error_lines":  [
+
+                                                                                                     ]
+                                                                          },
+                                                                          {
+                                                                              "label":  "M5-cab37-fullmoon-shot",
+                                                                              "battery_after_c":  32,
+                                                                              "metadata_hitch":  {
+                                                                                                     "day_auto":  false,
+                                                                                                     "day_auto_minutes":  0,
+                                                                                                     "day_progress":  -1.0,
+                                                                                                     "gameplay":  true,
+                                                                                                     "minor_threshold_ms":  45.0,
+                                                                                                     "no_probes":  true,
+                                                                                                     "probe_mode":  false,
+                                                                                                     "seconds":  37.0,
+                                                                                                     "shadows":  -1,
+                                                                                                     "sky_datetime":  "2026-06-29T23:30:00",
+                                                                                                     "sky_mode":  "astronomical",
+                                                                                                     "sky_phase":  "night",
+                                                                                                     "sky_renderer":  "auto",
+                                                                                                     "sky_renderer_resolved":  "standard",
+                                                                                                     "sky_weather":  "",
+                                                                                                     "threshold_ms":  45.0,
+                                                                                                     "traffic_paused":  false,
+                                                                                                     "viewport_scale":  1.0,
+                                                                                                     "views":  [
+                                                                                                                   "cab"
+                                                                                                               ],
+                                                                                                     "walk_limit":  0
+                                                                                                 },
+                                                                              "mean_ms":  24.14,
+                                                                              "p95_ms":  36.49,
+                                                                              "max_ms":  81.74,
+                                                                              "draw_calls_mean":  235.09654272668,
+                                                                              "logcat_error_lines":  [
+
+                                                                                                     ]
+                                                                          },
+                                                                          {
+                                                                              "label":  "S1-cab22-wintersun-shot",
+                                                                              "battery_after_c":  32,
+                                                                              "metadata_hitch":  {
+                                                                                                     "day_auto":  false,
+                                                                                                     "day_auto_minutes":  0,
+                                                                                                     "day_progress":  -1.0,
+                                                                                                     "gameplay":  true,
+                                                                                                     "minor_threshold_ms":  45.0,
+                                                                                                     "no_probes":  true,
+                                                                                                     "probe_mode":  false,
+                                                                                                     "seconds":  22.0,
+                                                                                                     "shadows":  -1,
+                                                                                                     "sky_datetime":  "2026-12-24T10:00:00",
+                                                                                                     "sky_mode":  "astronomical",
+                                                                                                     "sky_phase":  "day",
+                                                                                                     "sky_renderer":  "auto",
+                                                                                                     "sky_renderer_resolved":  "standard",
+                                                                                                     "sky_weather":  "",
+                                                                                                     "threshold_ms":  45.0,
+                                                                                                     "traffic_paused":  false,
+                                                                                                     "viewport_scale":  1.0,
+                                                                                                     "views":  [
+                                                                                                                   "cab"
+                                                                                                               ],
+                                                                                                     "walk_limit":  0
+                                                                                                 },
+                                                                              "mean_ms":  23.45,
+                                                                              "p95_ms":  34.11,
+                                                                              "max_ms":  64.15,
+                                                                              "draw_calls_mean":  221.096911608094,
+                                                                              "logcat_error_lines":  [
+
+                                                                                                     ]
+                                                                          }
+                                                                      ],
+                                                             "screenshots":  [
+                                                                                 "shot-night-cab22-fullmoon.png (M4 plnĂ˝ snĂ­mek, kotouÄŤ vpravo od stĹ™edu oblohy)",
+                                                                                 "shot-moon-cab22-fullmoon-crop.png (vĂ˝Ĺ™ez M4, plnĂ˝ kotouÄŤ s povrchovou kresbou)",
+                                                                                 "shot-day-cab22-wintersun.png (S1 plnĂ˝ snĂ­mek, bledĂ˝ kotouÄŤ Slunce v dennĂ­ obloze)",
+                                                                                 "shot-sun-cab22-winter-crop.png (vĂ˝Ĺ™ez S1, bledĂ˝ sluneÄŤnĂ­ kotouÄŤ)"
+                                                                             ]
+                                                         }
                         },
     "abba_night_fullmoon":  {
                                 "params":  "-SkyBenchPhase night -SkyBenchMode astronomical -SkyBenchRenderer auto -SkyBenchDatetime 2026-12-24T23:30:00, -HitchViews both, 25 s/pohled",
@@ -1371,9 +1592,9 @@
                  ],
     "screenshots_dir":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-asky2-bench-g73\\ (shot-*.png nahoĹ™e; surovĂ© bÄ›hy v podadresĂˇĹ™Ă­ch \u003clabel\u003e)",
     "raw_data_dir":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-asky2-bench-g73\\",
-    "conclusion":  "Fallback standard na skuteÄŤnĂ©m PowerVR Moto G73 je funkÄŤnĂ­: auto volĂ­ standard, ĹľĂˇdnĂ© shader chyby ani VLACKY-5 pĂˇd v 16 bÄ›zĂ­ch, hvÄ›zdy a 2D noÄŤnĂ­ paleta vizuĂˇlnÄ› ovÄ›Ĺ™eny, dennĂ­ scĂ©na ÄŤistĂˇ. VĂ˝konnostnÄ› je B na G73 vĹŻÄŤi A v noci, dni i 2D mapÄ› bez mÄ›Ĺ™itelnĂ©ho rozdĂ­lu (ABBA); automatickĂ˝ pĹ™echod VeÄŤer-\u003eNoc nestojĂ­ ĹľĂˇdnĂ˝ snĂ­mek nad 45 ms. JedinĂ˝ limitnĂ­ nĂˇlez je spoleÄŤnĂ˝ obÄ›ma ramenĹŻm: celĂ©-okno P95 kabiny v noci 35,7-36,9 ms nad limitem 33,3 ms kvĹŻli teplĂ˝m snĂ­mkĹŻm pĹ™i vstupu do kabiny (t \u003c 3,4 s); ustĂˇlenĂ© P95 od 5 s je 32,1-32,8 ms. MÄ›sĂ­ÄŤnĂ­ a sluneÄŤnĂ­ kotouÄŤ nebyly pevnĂ˝mi kamerami harnessu zachyceny do zĂˇbÄ›ru (5 pokusĹŻ), jejich bezchybnĂ˝ bÄ›h na standard cestÄ› doklĂˇdajĂ­ ÄŤistĂ© logy a draw cally; vizuĂˇlnĂ­ potvrzenĂ­ kotouÄŤe na zaĹ™Ă­zenĂ­ zĹŻstĂˇvĂˇ jako otevĹ™enĂ˝ bod.",
+    "conclusion":  "Fallback standard na skuteÄŤnĂ©m PowerVR Moto G73 je funkÄŤnĂ­: auto volĂ­ standard, ĹľĂˇdnĂ© shader chyby ani VLACKY-5 pĂˇd v 16 bÄ›zĂ­ch, hvÄ›zdy a 2D noÄŤnĂ­ paleta vizuĂˇlnÄ› ovÄ›Ĺ™eny, dennĂ­ scĂ©na ÄŤistĂˇ. VĂ˝konnostnÄ› je B na G73 vĹŻÄŤi A v noci, dni i 2D mapÄ› bez mÄ›Ĺ™itelnĂ©ho rozdĂ­lu (ABBA); automatickĂ˝ pĹ™echod VeÄŤer-\u003eNoc nestojĂ­ ĹľĂˇdnĂ˝ snĂ­mek nad 45 ms. JedinĂ˝ limitnĂ­ nĂˇlez je spoleÄŤnĂ˝ obÄ›ma ramenĹŻm: celĂ©-okno P95 kabiny v noci 35,7-36,9 ms nad limitem 33,3 ms kvĹŻli teplĂ˝m snĂ­mkĹŻm pĹ™i vstupu do kabiny (t \u003c 3,4 s); ustĂˇlenĂ© P95 od 5 s je 32,1-32,8 ms. MÄ›sĂ­ÄŤnĂ­ kotouÄŤ (plnĂ˝, s povrchovou kresbou) i bledĂ˝ sluneÄŤnĂ­ kotouÄŤ byly dodateÄŤnÄ› zachyceny z kabiny na zaĹ™Ă­zenĂ­ (doplnÄ›nĂ© bÄ›hy M4/S1, sweep podle periody smyÄŤky vlaku ~22 s) - vizuĂˇlnĂ­ ovÄ›Ĺ™enĂ­ standard fallbacku je tĂ­m kompletnĂ­ pro hvÄ›zdy, MÄ›sĂ­c, Slunce i 2D paletu.",
     "risks":  [
-                  "MÄ›sĂ­ÄŤnĂ­ kotouÄŤ (CPU textura fallbacku) vizuĂˇlnÄ› neovÄ›Ĺ™en na zaĹ™Ă­zenĂ­: pevnĂ© kamery harnessu (nadhled dolĹŻ, kabina po smyÄŤce) jej pĹ™i testovanĂ˝ch datech nedostaly do zĂˇbÄ›ru. DoporuÄŤenĂ­: krĂˇtkĂ© ruÄŤnĂ­ ovÄ›Ĺ™enĂ­ pohledem nahoru z kabiny ve volnĂ© hĹ™e (benchmark nainstalovanĂ˝ ponechĂˇn).",
+                  "MÄ›sĂ­ÄŤnĂ­ kotouÄŤ ve stylu B (~1Â°, v zĂˇbÄ›ru kabiny ~9-14 px nativnÄ›) je funkÄŤnÄ› ovÄ›Ĺ™en, ale srpek/waxing na telefonu zĹŻstĂˇvĂˇ otĂˇzkou ÄŤitelnosti (jako na PC); volba stylu B/C je uĹľivatelskĂ© rozhodnutĂ­ z PC renderĹŻ Etapy II, ne otĂˇzka fallbacku na PowerVR.",
                   "Kabina v noci: teplĂˇ shlukovĂˇ ĹˇpiÄŤka pĹ™i vstupu do pohledu (snĂ­mky 50-170 ms v t \u003c 3,4 s, vĹˇechna ramena vÄŤ. baseline A) zvedĂˇ celooknovĂ© P95 nad limit; ustĂˇlenĂ© P95 limit plnĂ­. Jde o pĹ™edexistujĂ­cĂ­ vlastnost vstupu do kabiny, ne regresi Etapy II; pĹ™i ladÄ›nĂ­ kabiny na G73 sledovat samostatnÄ›.",
                   "JednorĂˇzovĂ© extrĂ©mnĂ­ snĂ­mky: A1-night near max 479 ms (1 snĂ­mek \u003e 50 ms z 1465, prvnĂ­ bÄ›h po instalaci A) a C6 cab max 459 ms; nereprodukovanĂ© v opakovĂˇnĂ­ch, P95/dotÄŤenĂ© statistiky robustnĂ­. Sledovat pĹ™i soubÄ›hu s jinĂ˝m vlĂˇknem pĹ™es adb.",
                   "2D mapa: rozptyl P95 mezi bÄ›hy 22,0-26,7 ms je vÄ›tĹˇĂ­ neĹľ rozdĂ­l A/B; zĂˇvÄ›r o 2D cenÄ› Etapy II na G73 je limitovanĂ˝ Ĺˇumem (na rozdĂ­l od ÄŤistĹˇĂ­ho A7 ABBA).",
