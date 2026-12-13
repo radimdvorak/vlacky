@@ -1517,7 +1517,7 @@ func _season_auto_save() -> void:
 	old.erase("season_auto_minutes")
 	old.erase("season_auto_remaining")
 	old = Store._upgrade(old)
-	_check(Store.validate(old) and old.version == 42 and old.season == "spring" and old.season_auto == false and int(old.season_auto_minutes) == 10 and is_equal_approx(float(old.season_auto_remaining), 600.0), "Version 40 worlds migrate to the cycle off at ten minutes and keep their season")
+	_check(Store.validate(old) and old.version == 43 and old.season == "spring" and old.season_auto == false and int(old.season_auto_minutes) == 10 and is_equal_approx(float(old.season_auto_remaining), 600.0), "Version 40 worlds migrate to the cycle off at ten minutes and keep their season")
 
 
 ## A figure walking to a playground or to a station is saved with its goal. The station list is typed,
