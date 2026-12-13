@@ -4932,7 +4932,14 @@ func _redo_last_action() -> void:
 	elif frame.kind == "state":
 		_apply_history_state(frame, frame.after)
 	else:
-		HistoryState.apply(self, frame.redo_state)
+		# Draw/erase/join steps never change the season fields, so their redo
+		# keeps the live season and countdown instead of rewinding an
+		# automatic switch that landed between undo and redo.
+		var merged: Dictionary = frame.redo_state.duplicate()
+		merged["season"] = _season
+		merged["season_auto"] = _season_auto
+		merged["season_auto_minutes"] = _season_auto_minutes
+		HistoryState.apply(self, merged)
 	_history.append(frame)
 	_update_history_buttons()
 	_request_save()
