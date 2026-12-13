@@ -20,7 +20,9 @@ extends Node3D
 ## inside the star sphere, so terrain occludes them by natural depth and
 ## the Moon (depth-writing, drawn over the additive stars) never lets a
 ## star through its dark limb. Ephemerides come from SunMoon (II-A) at
-## most ~4x per game-second with direction interpolation between samples;
+## most ~4x per real second (Time.get_ticks_msec throttle, independent
+## of clock speed; a time jump resamples at once) with direction
+## interpolation between samples;
 ## the Moon shader shades a sphere by the true Sun direction, and the
 ## shader-free fallback bakes the same geometry into a small CPU phase
 ## texture regenerated only on >1 degree / 0.5% changes.
@@ -92,8 +94,15 @@ const MOON_STYLE_SCALE := {"A": 1.0, "B": 2.0, "C": 3.5}
 const MOON_STYLE_CONTRAST := {"A": 1.0, "B": 1.08, "C": 1.22}
 ## Sun glow quad half-angle as a multiple of the disc radius.
 const SUN_GLOW_EXTENT := 4.0
-## Ephemeris sample spacing in JD (0.25 s of game time, ~4x per second).
+## Minimum lookahead bracket in JD (0.25 s of game time); under fast
+## clock speeds the bracket widens to cover one real throttle interval.
 const BODY_SAMPLE_INTERVAL_JD := 0.25 / 86400.0
+## Real-time ephemeris throttle: at most ~4 samples per real second,
+## whatever the clock speed (auto timelapse, --sky-time-scale).
+const BODY_MIN_INTERVAL_MSEC := 250
+## A JD discontinuity beyond this many game seconds counts as a time
+## jump (manual phase, date change, real-clock jump) and resamples now.
+const BODY_JUMP_JD := 3600.0 / 86400.0
 ## Fallback Moon phase texture edge in pixels (64-128 budget).
 const FALLBACK_MOON_SIZE := 96
 
@@ -128,6 +137,11 @@ var moon_sun_local := Vector3(0, 0, 1)
 var moon_bright_limb_screen_deg := 0.0
 ## How many SunMoon sample pairs were evaluated (throttle evidence).
 var body_samples := 0
+## How many body updates ran (placement + uniform writes included);
+## steady frames must not move it (idle evidence for tests).
+var body_updates := 0
+var _body_last_sample_msec := -1000000
+var _body_last_sample_jd := NAN
 ## How many times the fallback Moon phase texture was regenerated.
 var fallback_moon_regens := 0
 var _moon_std_material: StandardMaterial3D
@@ -478,8 +492,19 @@ func refresh(source: State, delta: float, snap := false) -> void:
 					set_moon_light(float(live["moon_light"]))
 				if "day_light_revision" in source:
 					revision = int(source.get("day_light_revision"))
-		var need_bodies := snap or revision != _last_body_revision or _prev_body.is_empty() \
-			or jd < float(_prev_body.get("jd", jd)) or jd > float(_next_body.get("jd", jd)) \
+		# Real-time throttle: leaving the bracket only wakes the bodies
+		# ~4x per real second (fast auto timelapse included); a time jump
+		# (backwards JD, >1h from the last sample) or a new DayLight
+		# revision (manual phase / date change resamples in Main) wakes
+		# them at once. Weather/camera/brightness stay immediate because
+		# they only re-place and re-tint from the current bracket.
+		var prev_jd := float(_prev_body.get("jd", jd))
+		var jd_jump := _prev_body.is_empty() or jd < prev_jd \
+			or not is_finite(_body_last_sample_jd) or absf(jd - _body_last_sample_jd) > BODY_JUMP_JD
+		var real_due := Time.get_ticks_msec() - _body_last_sample_msec >= BODY_MIN_INTERVAL_MSEC
+		var outside_bracket := jd < prev_jd or jd > float(_next_body.get("jd", jd))
+		var need_bodies := snap or revision != _last_body_revision or jd_jump \
+			or (outside_bracket and real_due) \
 			or center.distance_squared_to(_last_body_center) > 0.0001 \
 			or source.weather != _last_body_weather \
 			or absf(body_brightness - _body_sky_brightness) > 0.001
@@ -752,21 +777,33 @@ func _interp_bodies(a: Dictionary, b: Dictionary, t: float) -> void:
 	moon_bright_limb_screen_deg = rad_to_deg(atan2(moon_sun_local.x, moon_sun_local.y))
 
 
-## Advances the Sun/Moon state to an instant. Ephemerides are sampled at
-## most once per BODY_SAMPLE_INTERVAL_JD of game time (a lookahead pair);
-## between samples the directions slerp, so no per-frame ephemeris runs.
-## `snap` (tests/captures) samples exactly at the instant. Placement runs
-## when the body nodes exist (refresh supplies center/radius first).
+## Advances the Sun/Moon state to an instant. Ephemerides are sampled
+## at most once per BODY_MIN_INTERVAL_MSEC of real time (a lookahead
+## pair whose bracket widens to cover one real interval under fast
+## clocks); between samples the directions slerp, so no per-frame
+## ephemeris runs. `snap` (tests/captures) and time jumps (backwards
+## JD, >1h from the last sample) sample exactly at the instant.
+## Placement runs when the body nodes exist (refresh supplies
+## center/radius first).
 func update_bodies(jd_utc: float, lat: float, lon: float, sky_brightness: float, weather: String, snap := false) -> void:
 	_body_sky_brightness = clampf(sky_brightness, 0.0, 1.0)
 	_body_weather = weather
-	if snap or _prev_body.is_empty() or _next_body.is_empty() \
-			or jd_utc < float(_prev_body.get("jd", jd_utc)) or jd_utc > float(_next_body.get("jd", jd_utc)):
+	var prev_jd := float(_prev_body.get("jd", jd_utc))
+	var jump := snap or _prev_body.is_empty() or _next_body.is_empty() or jd_utc < prev_jd \
+		or not is_finite(_body_last_sample_jd) or absf(jd_utc - _body_last_sample_jd) > BODY_JUMP_JD
+	var due := Time.get_ticks_msec() - _body_last_sample_msec >= BODY_MIN_INTERVAL_MSEC
+	if jump or due:
+		var span_jd := BODY_SAMPLE_INTERVAL_JD
+		if not jump and is_finite(_body_last_sample_jd):
+			span_jd = maxf(span_jd, absf(jd_utc - _body_last_sample_jd) + BODY_SAMPLE_INTERVAL_JD)
 		_prev_body = _sample_bodies(jd_utc, lat, lon)
-		_next_body = _prev_body if snap else _sample_bodies(jd_utc + BODY_SAMPLE_INTERVAL_JD, lat, lon)
+		_next_body = _prev_body if snap else _sample_bodies(jd_utc + span_jd, lat, lon)
+		_body_last_sample_msec = Time.get_ticks_msec()
+		_body_last_sample_jd = jd_utc
 	var span := float(_next_body["jd"]) - float(_prev_body["jd"])
 	var t := clampf((jd_utc - float(_prev_body["jd"])) / span, 0.0, 1.0) if span > 0.0 else 0.0
 	_interp_bodies(_prev_body, _next_body, t)
+	body_updates += 1
 	if state != null and state.is_astronomical() and renderer_kind != "off":
 		_ensure_bodies()
 		_place_bodies()

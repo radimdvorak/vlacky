@@ -563,8 +563,10 @@ static func _body_checks(check: Callable) -> void:
 		var frac := float(lit) / float(maxi(total, 1))
 		check.call(absf(frac - sky.moon_k) < 0.02, "%s lit fraction sampled from moon_illumination_at equals k (%.3f vs %.3f)" % [item[0], frac, sky.moon_k])
 	sky.free()
-	# Ephemeris throttle: one lookahead pair, then silence inside the
-	# bracket, then a fresh pair past it (snap samples exactly once).
+	# Ephemeris throttle (real time): one lookahead pair, then silence
+	# inside the bracket; leaving the bracket inside the 250 ms real
+	# window still samples nothing, a >1h JD jump resamples at once and
+	# ageing the stamp past 250 ms real lets the next pair through.
 	var throttle = AstronomicalSky.new()
 	throttle.state = SkyState.new()
 	var jd0 := 2461062.90625
@@ -575,7 +577,15 @@ static func _body_checks(check: Callable) -> void:
 		throttle.update_bodies(jd0 + float(i) * 0.005 / 86400.0, LAT, LON, 0.0, "clear", false)
 	check.call(throttle.body_samples == after_first, "Thirty updates inside the sample bracket evaluate no new ephemeris (got %d)" % throttle.body_samples)
 	throttle.update_bodies(jd0 + 2.0 / 86400.0, LAT, LON, 0.0, "clear", false)
-	check.call(throttle.body_samples == after_first + 2, "Passing the bracket samples the next pair (got %d)" % throttle.body_samples)
+	check.call(throttle.body_samples == after_first, "Leaving the bracket inside the 250 ms real window still evaluates no ephemeris (got %d)" % throttle.body_samples)
+	throttle.update_bodies(jd0 + 7202.0 / 86400.0, LAT, LON, 0.0, "clear", false)
+	check.call(throttle.body_samples == after_first + 2, "A >1h JD jump resamples at once inside the real window (got %d)" % throttle.body_samples)
+	var after_jump: int = throttle.body_samples
+	throttle.update_bodies(jd0 + 7204.0 / 86400.0, LAT, LON, 0.0, "clear", false)
+	check.call(throttle.body_samples == after_jump, "Bracket exit right after a jump stays throttled (got %d)" % throttle.body_samples)
+	throttle._body_last_sample_msec -= 300
+	throttle.update_bodies(jd0 + 7204.0 / 86400.0, LAT, LON, 0.0, "clear", false)
+	check.call(throttle.body_samples == after_jump + 2, "Ageing the sample stamp past 250 ms real samples the next pair (got %d)" % throttle.body_samples)
 	throttle.free()
 	# Below the horizon both discs hide; by day both show (2 draw calls max).
 	var day_sky = AstronomicalSky.new()
@@ -627,13 +637,37 @@ static func _body_checks(check: Callable) -> void:
 	feed_sky.refresh(feed_source, 0.0, true)
 	check.call(feed_sky._body_sky_brightness == 0.0 and is_equal_approx(feed_sky.effective_moon_light(), 0.8) and feed_sky._last_body_revision == 7, "Refresh feeds bodies the DayLight sample twilight and moonlight (brightness %.2f, moonlight %.2f)" % [feed_sky._body_sky_brightness, feed_sky.effective_moon_light()])
 	var feed_samples: int = feed_sky.body_samples
+	var feed_updates: int = feed_sky.body_updates
 	feed_sky.refresh(feed_source, 0.0, false)
 	check.call(feed_sky.body_samples == feed_samples, "A steady refresh at the same revision samples no new ephemeris (got %d)" % feed_sky.body_samples)
+	check.call(feed_sky.body_updates == feed_updates, "A steady refresh runs no body update at all, so nothing is placed or written (got %d)" % feed_sky.body_updates)
 	feed_source.day_light_sample = {"phase": "evening", "twilight_factor": 0.5, "moon_light": 0.4}
 	feed_source.day_light_revision = 8
 	feed_sky.refresh(feed_source, 0.0, false)
 	check.call(is_equal_approx(feed_sky._body_sky_brightness, 0.5), "A new DayLight revision feeds the new twilight brightness to the bodies")
 	feed_sky.free()
+	# Real-time throttle at a fast clock (--sky-time-scale=100, the pace
+	# of a 10-minute auto day): 60 refresh frames advance game time by
+	# ~100 s, yet ephemeris evaluations stay within ~4 pairs per real
+	# second instead of running per frame.
+	var fast_clock_sky = AstronomicalSky.new()
+	fast_clock_sky.state = SkyState.new()
+	fast_clock_sky.state.time_scale = 100.0
+	var fast_clock_source = WorldState.new()
+	fast_clock_source.set_day_phase("night")
+	fast_clock_source.season = "summer"
+	fast_clock_source.weather = "clear"
+	var jd_before: float = fast_clock_sky.state.resolve_jd_utc("summer", false, 0.0)
+	var clock_start := Time.get_ticks_msec()
+	for step in 60:
+		fast_clock_sky.refresh(fast_clock_source, 1.0 / 60.0, false)
+	var clock_elapsed_sec := float(Time.get_ticks_msec() - clock_start) / 1000.0
+	var jd_after: float = fast_clock_sky.state.resolve_jd_utc("summer", false, 0.0)
+	var allowed_samples := 2 + 2 * (int(clock_elapsed_sec * 4.0) + 1)
+	check.call(jd_after - jd_before > 90.0 / 86400.0, "Fast-clock harness really advanced game time (%.1f s)" % ((jd_after - jd_before) * 86400.0))
+	check.call(fast_clock_sky.body_samples >= 2 and fast_clock_sky.body_samples <= allowed_samples, "x100 clock over 60 frames evaluates %d ephemeris samples in %.2f s real (bound %d, about 4 pairs/s)" % [fast_clock_sky.body_samples, clock_elapsed_sec, allowed_samples])
+	check.call(fast_clock_sky.body_updates <= allowed_samples, "x100 clock runs %d body updates in 60 frames (never per frame)" % fast_clock_sky.body_updates)
+	fast_clock_sky.free()
 	# Fallback phase texture: opaque disc (no star show-through), bright
 	# side toward the production bright-limb angle, regenerated only when
 	# the geometry moves beyond 1 degree / 0.5%.

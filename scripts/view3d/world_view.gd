@@ -24,6 +24,12 @@ var _glint_instance: MeshInstance3D
 var _glint_last_strength := -1.0
 var _glint_last_moon_dir := Vector3.ZERO
 var _glint_last_ice := -1.0
+## Idle cache: the glint state can only move when the bodies update
+## (or season/renderer flip), so steady frames skip even the
+## moon_glint_state dictionary allocation.
+var _glint_last_body_updates := -1
+var _glint_last_frozen := false
+var _glint_last_renderer := ""
 ## Batched house windows (II-D3D): one MultiMesh for the whole built
 ## world; its material swaps to warm amber at night only.
 var _night_windows: MultiMeshInstance3D
@@ -2821,6 +2827,7 @@ func _build_glint_mesh() -> void:
 	instance.set_meta("unmerged", true)
 	static_root.add_child(instance)
 	_glint_instance = instance
+	_glint_last_body_updates = -1
 
 
 ## II-E per-frame glint drive: reads the live Moon state from the
@@ -2833,6 +2840,13 @@ func _sync_moon_glint() -> void:
 	if not is_instance_valid(_glint_instance) or not is_instance_valid(astronomical_sky) or source == null:
 		return
 	var frozen := source.season == "winter"
+	var updates: int = astronomical_sky.body_updates
+	var renderer: String = astronomical_sky.renderer_kind
+	if updates == _glint_last_body_updates and frozen == _glint_last_frozen and renderer == _glint_last_renderer:
+		return
+	_glint_last_body_updates = updates
+	_glint_last_frozen = frozen
+	_glint_last_renderer = renderer
 	var glint: Dictionary = astronomical_sky.moon_glint_state(frozen)
 	var strength: float = glint.get("strength", 0.0)
 	var moon_dir: Vector3 = glint.get("moon_dir", Vector3.UP)
