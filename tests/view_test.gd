@@ -1050,6 +1050,26 @@ func _day_clock_3d_checks(toolbar) -> void:
 	_check(is_equal_approx(view._windows_intensity(), 0.5), "Morning windows follow the sample window_warmth (got %.2f)" % view._windows_intensity())
 	_world._set_day_phase("evening")
 	_check(_world.world_state.day_light_sample.has("window_warmth") and view._windows_intensity() == 0.0, "Manual Evening keeps the legacy window glass despite lit lamps (got %.2f)" % view._windows_intensity())
+	# Warm-window continuity (review P3): the exact legacy materials stay
+	# at both ends; every intermediate step uses the shaded day glass
+	# with a growing warm emission, so no step jumps in brightness.
+	_check(view._window_material_for(0.0) == view._window_day_material() and view._window_material_for(0.02) == view._window_day_material(), "Zero warm intensity keeps the exact day glass")
+	_check(view._window_material_for(1.0) == view._window_night_material() and view._window_material_for(0.98) == view._window_night_material(), "Full warm intensity keeps the exact night amber")
+	var warmth_steps_ok := true
+	var warmth_prev_energy := 0.0
+	var warmth_prev_lum := -1.0
+	for step in range(1, 20):
+		var t := float(step) / 20.0
+		var blend: StandardMaterial3D = view._window_material_for(t)
+		var lum := 0.2126 * blend.albedo_color.r + 0.7152 * blend.albedo_color.g + 0.0722 * blend.albedo_color.b
+		var energy: float = blend.emission_energy_multiplier if blend.emission_enabled else 0.0
+		warmth_steps_ok = warmth_steps_ok and blend.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED and blend.emission_enabled \
+			and blend.albedo_color == view._window_day_material().albedo_color \
+			and is_equal_approx(energy, t) and energy >= warmth_prev_energy \
+			and (warmth_prev_lum < 0.0 or is_equal_approx(lum, warmth_prev_lum))
+		warmth_prev_energy = energy
+		warmth_prev_lum = lum
+	_check(warmth_steps_ok, "Intermediate warm windows stay shaded day glass with emission growing in 1/20 steps")
 	view.painted_shadows = was_painted
 	_world._set_day_phase("day")
 	_world.set_day_auto(false)

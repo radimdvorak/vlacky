@@ -3059,8 +3059,10 @@ func _window_material_for(intensity: float) -> Material:
 		return _window_night_material()
 	if _window_blend_mat == null:
 		_window_blend_mat = StandardMaterial3D.new()
-		_window_blend_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_window_blend_mat.albedo_color = _window_day_material().albedo_color.lerp(_window_night_material().albedo_color, intensity)
+		_window_blend_mat.albedo_color = _window_day_material().albedo_color
+		_window_blend_mat.emission_enabled = true
+		_window_blend_mat.emission = _window_night_material().albedo_color
+	_window_blend_mat.emission_energy_multiplier = intensity
 	return _window_blend_mat
 
 
