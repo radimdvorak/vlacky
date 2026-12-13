@@ -221,8 +221,17 @@ def verify_inputs(raw: Path, modes_ii: Path | None, old038: Path | None,
 def copy_inputs(raw: Path, modes_ii: Path | None, old038: Path | None, images: Path,
                 inputs: list[tuple[str, str]]) -> None:
     """Copy exactly the verified inputs into images/. Runs only after
-    verify_inputs passed, so every source exists; the unlink guard
-    keeps a stale destination from surviving if that ever changes."""
+    verify_inputs passed, so every source exists. images/ is emptied
+    first (review fix3 point 3): in a reused output folder a partial
+    run (-OnlyGroup / -SkipOld) must not publish a previous run's
+    files through the gallery globbing, sheets or strips — only
+    this run's verified inputs and outputs may appear."""
+    if images.exists():
+        for child in sorted(images.iterdir(), reverse=True):
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
     images.mkdir(parents=True, exist_ok=True)
     for kind, name in inputs:
         src = source_for(kind, name, raw, modes_ii, old038)

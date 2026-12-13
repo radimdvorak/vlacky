@@ -111,25 +111,26 @@ var real_offset_provider: Callable = Callable()
 var _frozen_offset_minutes := 0
 var _last_real_offset_minutes := 0
 var _last_real_offset_valid := false
-## Whole days between the seasonal base date and the current cycle
-## date (session state; the saved world keeps only the fractional
-## progress). At a day wrap the new cycle date is
-## `max(seasonal date, previous cycle date + 1 day)` and no cumulative
-## offset is kept beyond that (review fix3 P1): when the seasonal base
-## runs faster than one day per cycle (in production always — see
-## `_roll_day_date`) the date returns to the seasonal date at every
-## wrap, so the deviation stays within a day instead of piling up
-## across season transitions. `_prev_cycle_date` pins the date the
-## last wrap assigned; an outside write to this offset (manual season
-## reset in Main, the Night-anchor shift in `set_day_auto`, test
-## setups) drops the pin so the next wrap re-derives the previous
-## cycle date from the live date instead of a stale one.
+## Signed whole-day shift of the used civil date below the seasonal
+## base (session state; the saved world keeps only the fractional
+## progress). Normally 0: the used date is
+## `max(seasonal date now, cycle_floor)` (see `_used_civil_date`).
+## The one nonzero case is Main shifting the date back a day when
+## automatic mode starts from the pre-midnight Night anchor
+## (`set_day_auto`), so the first automatic cycle is the previous
+## civil date. At every day wrap the shift resets to 0 and
+## `cycle_floor` takes over (review fix3 correction): the floor is
+## the smallest date the current cycle may use, set at a wrap to
+## `used at the end of the ending cycle + 1 day`. An outside write
+## to this shift (test setups) drops the floor so the used date
+## derives from the seasonal base again; source changes in Main use
+## `reset_cycle_floor` instead of writing the shift.
 var day_date_offset := 0:
 	set(value):
 		day_date_offset = value
 		if not _offset_internal_write:
-			_prev_cycle_date = []
-var _prev_cycle_date: Array = []
+			_cycle_floor = []
+var _cycle_floor: Array = []
 var _offset_internal_write := false
 var manual_elapsed_seconds := 0.0
 var _manual_anchor_jd := 0.0
@@ -385,7 +386,7 @@ func add_clock_progress(delta: float, season := "summer", season_auto := false, 
 		_offset_internal_write = true
 		day_date_offset += wraps
 		_offset_internal_write = false
-		_prev_cycle_date = []
+		_cycle_floor = []
 	if wraps != 0:
 		_manual_anchor_jd = 0.0
 	return wraps
@@ -400,33 +401,27 @@ static func _date_from_noon_jd(jd: float) -> Array:
 	return [int(fields["year"]), int(fields["month"]), int(fields["day"])]
 
 
-## Rollover rule (review fix3 P1), applied once per wrap inside
-## `add_clock_progress` so progress, cycle date and offset change in
-## the same step: the new cycle date is
-## `max(seasonal date at the wrap, previous cycle date + 1 day)`.
-## In production the seasonal base always wins: the slowest season
-## tempo is 20 min per ~90-day window against the fastest day cycle
-## of 10 min, so the seasonal date advances ~45 days per day cycle —
-## far more than the one day a wrap must add. The offset therefore
-## resets to 0 at (almost) every wrap instead of accumulating, the
-## date stays within a day of the season window, and only a held
-## seasonal fraction (tests/renders) lets the +1 branch walk the date
-## forward day by day, which monotonicity needs there.
+## Rollover rule (review fix3 correction), applied once per wrap
+## inside `add_clock_progress` so progress and the cycle floor change
+## in the same step: the floor becomes `used at the end of the ending
+## cycle + 1 day`, where `used` is `_used_civil_date` evaluated at
+## the wrap moment, before the overflow — the SAME function that
+## answers between wraps, so a seasonal date that advanced during
+## the ending cycle is honoured instead of rewound to the date the
+## previous wrap assigned (the former pin rule sent the sky back
+## almost two days at the second wrap under a running
+## `season_auto`). The new cycle then uses
+## `max(seasonal date now, cycle_floor)`: deviation from the seasonal
+## date is at most the one day the floor adds (zero once the seasonal
+## date overtakes it), nothing accumulates across wraps or season
+## transitions, and the JD stays monotonic — a mid-cycle seasonal
+## crossing only ever pushes `used` forward.
 func _roll_day_date(wraps: int, season: String, season_auto: bool, season_progress: float) -> void:
-	var seasonal_jd := _date_noon_jd(_base_civil_date(season, season_auto, season_progress))
 	for i in wraps:
-		var prev_jd: float
-		if _prev_cycle_date.is_empty():
-			# No wrap-assigned date yet (session start or an outside
-			# offset write dropped the pin): the previous cycle is
-			# the live date just before this wrap.
-			prev_jd = seasonal_jd + float(day_date_offset)
-		else:
-			prev_jd = _date_noon_jd(_prev_cycle_date)
-		var new_jd := maxf(seasonal_jd, prev_jd + 1.0)
-		_prev_cycle_date = _date_from_noon_jd(new_jd)
+		var used_end_jd := _date_noon_jd(_used_civil_date(season, season_auto, season_progress))
+		_cycle_floor = _date_from_noon_jd(used_end_jd + 1.0)
 		_offset_internal_write = true
-		day_date_offset = int(round(new_jd - seasonal_jd))
+		day_date_offset = 0
 		_offset_internal_write = false
 
 
@@ -516,20 +511,41 @@ func _base_civil_date(season: String, season_auto: bool, season_progress: float)
 			return [int(fields["year"]), int(fields["month"]), int(fields["day"])]
 
 
-## Civil date [year, month, day] the day clock currently sits on: the
-## seasonal base date (continuous under `season_auto`, including
-## across a season transition, where the next window starts exactly
-## at the previous window's end) plus `day_date_offset`. The offset
-## is NOT a cumulative wrap counter any more: `_roll_day_date`
-## recomputes it at every wrap as `max(0, previous cycle date + 1 -
-## seasonal date)`, so under a running `season_auto` it is 0 or 1 and
-## the date never drifts out of the season window; only a held
-## seasonal fraction lets it grow, day by day, as monotonicity needs.
+## The single civil-date authority for the day clock (review fix3
+## correction): `used = max(seasonal base date now + signed shift,
+## cycle_floor)`. The seasonal base is continuous under
+## `season_auto`, including across a season transition, where the
+## next window starts exactly at the previous window's end; the
+## floor only holds the date one day past a still date, and the
+## signed shift is the pre-midnight Night-anchor case in Main.
+## `_roll_day_date` evaluates this same function at a wrap, so the
+## date between wraps and the date a wrap carries forward can never
+## disagree.
+func _used_civil_date(season: String, season_auto: bool, season_progress: float) -> Array:
+	var used_jd := _date_noon_jd(_base_civil_date(season, season_auto, season_progress)) + float(day_date_offset)
+	if not _cycle_floor.is_empty():
+		used_jd = maxf(used_jd, _date_noon_jd(_cycle_floor))
+	return _date_from_noon_jd(used_jd)
+
+
+## Civil date [year, month, day] the day clock currently sits on.
 func clock_civil_date(season := "summer", season_auto := false, season_progress := 0.0) -> Array:
-	var base := _base_civil_date(season, season_auto, season_progress)
-	if day_date_offset != 0:
-		return _date_from_noon_jd(_date_noon_jd(base) + float(day_date_offset))
-	return base
+	return _used_civil_date(season, season_auto, season_progress)
+
+
+## Conscious reset of the cycle floor to the CURRENT seasonal base
+## date (review fix3 point 2): Main calls this at every change of
+## the season-date source — `season_auto` on/off, manual season
+## pick, undo/redo, world load/reset — with the NEW source state as
+## arguments. The used date may jump at a reset (e.g. turning
+## `season_auto` off returns the date to mid-season); what it must
+## never do is keep a floor from the old source and land weeks
+## ahead of the new seasonal date at the next wrap.
+func reset_cycle_floor(season := "summer", season_auto := false, season_progress := 0.0) -> void:
+	_cycle_floor = _base_civil_date(season, season_auto, season_progress)
+	_offset_internal_write = true
+	day_date_offset = 0
+	_offset_internal_write = false
 
 
 func clock_use_eu_dst() -> bool:

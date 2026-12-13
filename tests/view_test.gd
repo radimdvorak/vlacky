@@ -532,6 +532,7 @@ func _culled_figure_checks(toolbar) -> void:
 ## latitudes stay finite and CLI overrides parse session-only.
 func _day_clock_checks(toolbar) -> void:
 	var SunMoon = preload("res://scripts/astronomy/sun_moon.gd")
+	var SkyMath = preload("res://scripts/astronomy/sky_math.gd")
 	var time = _world.sky_state.time
 	_world.sky_state.time_mode = "game"
 	_world.sky_state.latitude_deg = 49.0
@@ -732,9 +733,13 @@ func _day_clock_checks(toolbar) -> void:
 		var w := 5.0 + float((i * 37) % 23)
 		steps.append(w)
 		step_total += w
+	var ten_base: Array = time._base_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var ten_base_noon := SkyMath.julian_date(int(ten_base[0]), int(ten_base[1]), int(ten_base[2]), 12, 0, 0.0, 0)
+	var ten_expect_fields := SkyMath.calendar_from_julian_date(ten_base_noon + 10.0)
+	var ten_expect := [int(ten_expect_fields["year"]), int(ten_expect_fields["month"]), int(ten_expect_fields["day"])]
 	for w in steps:
 		_world.advance_day_clock(float(w) / step_total * 12000.0)
-	_check(absf(_world._day_progress - 0.37) < 0.001 and time.day_date_offset == 10, "Main automatic clock over ten variable days ends where it started (progress %f, offset %d)" % [_world._day_progress, time.day_date_offset])
+	_check(absf(_world._day_progress - 0.37) < 0.001 and time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky()) == ten_expect, "Main automatic clock over ten variable days ends where it started (progress %f, date %s)" % [_world._day_progress, str(time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky()))])
 	# Next-date Sun events prefetch in the background (midnight rollover
 	# must not pay the computation inside the frame).
 	_world._ensure_day_events()
@@ -750,9 +755,11 @@ func _day_clock_checks(toolbar) -> void:
 	_world._day_progress = 0.999
 	_world._day_events_key = ""
 	_world._refresh_day_light()
-	var offset_before: int = _world.sky_state.time.day_date_offset
+	var date_before_roll: Array = _world.sky_state.time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var roll_shifted := SkyMath.calendar_from_julian_date(SkyMath.julian_date(int(date_before_roll[0]), int(date_before_roll[1]), int(date_before_roll[2]), 12, 0, 0.0, 0) + 1.0)
+	var expect_roll_date := [int(roll_shifted["year"]), int(roll_shifted["month"]), int(roll_shifted["day"])]
 	_world.advance_day_clock(120.0)
-	_check(_world.sky_state.time.day_date_offset == offset_before + 1 and _world._day_events_key == prefetched_key, "Midnight rollover lands on the prefetched date events")
+	_check(_world.sky_state.time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky()) == expect_roll_date and _world._day_events_key == prefetched_key, "Midnight rollover lands on the prefetched date events")
 	# Session-only CLI overrides apply and reject garbage quietly.
 	_world._apply_day_cli(PackedStringArray(["--day-phase=morning", "--day-auto-minutes=40", "--day-progress=0.5", "--seasonal-day-length=1"]))
 	_check(_world._day_phase == "morning" and not _world._day_auto and _world._day_auto_minutes == 40 and is_equal_approx(_world._day_progress, 0.5) and _world.sky_state.seasonal_day_length, "Day CLI overrides apply to the session")
@@ -3498,7 +3505,7 @@ func _time_sky_fix_checks() -> void:
 	var date_after: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
 	var shifted_fields := SkyMath.calendar_from_julian_date(SkyMath.julian_date(int(date_before[0]), int(date_before[1]), int(date_before[2]), 12, 0, 0.0, 0) + 1.0)
 	var expect_next := [int(shifted_fields["year"]), int(shifted_fields["month"]), int(shifted_fields["day"])]
-	_check(jd_after > jd_before and (jd_after - jd_before) * 86400.0 < 7200.0 and date_after == expect_next and time.day_date_offset == 1,
+	_check(jd_after > jd_before and (jd_after - jd_before) * 86400.0 < 7200.0 and date_after == expect_next and time.day_date_offset == 0,
 		"Day wrap under held season_auto rolls the date and keeps the JD monotonic (step %.1f s, offset %d)" % [(jd_after - jd_before) * 86400.0, time.day_date_offset])
 	# Same wrap without season_auto (the control case of the same rule).
 	_world._set_season_auto(false)
@@ -3510,7 +3517,7 @@ func _time_sky_fix_checks() -> void:
 	jd_before = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
 	_world.advance_day_clock(6.0)
 	jd_after = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
-	_check(jd_after > jd_before and (jd_after - jd_before) * 86400.0 < 7200.0 and time.day_date_offset == 1,
+	_check(jd_after > jd_before and (jd_after - jd_before) * 86400.0 < 7200.0 and time.day_date_offset == 0,
 		"Day wrap without season_auto rolls the date and keeps the JD monotonic (step %.1f s)" % ((jd_after - jd_before) * 86400.0))
 	# (1b) Review fix3 P1: the FIRST NORMAL frame (`_process`, not the
 	# forced `advance_day_clock`) after a wrap must already resolve
@@ -3533,7 +3540,7 @@ func _time_sky_fix_checks() -> void:
 	_world._day_snap = false
 	_world._process(0.1)
 	var frame_after: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
-	_check(frame_after > frame_before and (frame_after - frame_before) * 86400.0 < 600.0 and time.day_date_offset == 1,
+	_check(frame_after > frame_before and (frame_after - frame_before) * 86400.0 < 600.0 and time.day_date_offset == 0,
 		"First normal _process frame after the wrap publishes new events atomically (step %.1f s, offset %d)" % [(frame_after - frame_before) * 86400.0, time.day_date_offset])
 	# (2b) Review fix3 P1: several whole seasons with the automatic
 	# day at 10 min — the JD never runs backwards and the civil date
@@ -3563,10 +3570,6 @@ func _time_sky_fix_checks() -> void:
 	for step in 60:
 		_world.advance_season_cycle(60.0)
 		_world.advance_day_clock(60.0)
-		if time.day_date_offset > 1 or time.day_date_offset < 0:
-			drift_ok = false
-			drift_detail = "offset %d at step %d (cumulative drift)" % [time.day_date_offset, step]
-			break
 		if _world._day_progress < drift_prev_progress - 0.5:
 			drift_wraps += 1
 		drift_prev_progress = _world._day_progress
@@ -3580,6 +3583,12 @@ func _time_sky_fix_checks() -> void:
 		var drift_window: Dictionary = time._season_window_jd(_world._season, time.anchor_year + time._cycle_year)
 		var drift_date: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
 		var drift_noon := SkyMath.julian_date(int(drift_date[0]), int(drift_date[1]), int(drift_date[2]), 12, 0, 0.0, 0)
+		var drift_base: Array = time._base_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		var drift_dev := drift_noon - SkyMath.julian_date(int(drift_base[0]), int(drift_base[1]), int(drift_base[2]), 12, 0, 0.0, 0)
+		if drift_dev > 1.0 + 1e-6 or drift_dev < -1e-6:
+			drift_ok = false
+			drift_detail = "used date %.1f days from seasonal date at step %d (drift)" % [drift_dev, step]
+			break
 		if drift_noon < float(drift_window["start"]) - 1.0 or drift_noon > float(drift_window["end"]) + 1.0:
 			drift_ok = false
 			drift_detail = "date %s outside %s window +/-1 day at step %d" % [str(drift_date), _world._season, step]
@@ -3593,6 +3602,82 @@ func _time_sky_fix_checks() -> void:
 	# panel cases below stay in 2026 as they set up to be.
 	time._cycle_year = saved_cycle_year
 	time._last_season = saved_last_season
+	# (1c) Review fix3 corrected rule at Main level: the SECOND and
+	# THIRD wraps under season_auto (20-min summer, 10-min day) on
+	# adjacent NORMAL `_process` frames (sample timer held below the
+	# sampling gate). Between stages the seasonal remaining jumps
+	# forward to simulate the seasonal date advancing during the
+	# cycle; the former wrap-assigned pin rewound the used date at
+	# wrap 2 and sent the JD back almost a day. Each stage: remaining
+	# -> seasonal date, expected used date after the wrap frame.
+	_world._set_season("summer")
+	_world._set_season_auto(true)
+	_world._set_season_auto_minutes(20)
+	_world.set_day_auto(true, 10)
+	time.day_date_offset = 0
+	_world._day_events_key = ""
+	var floor_ok := true
+	var floor_detail := ""
+	var floor_stages := [
+		[900.0, [2026, 6, 25]],
+		[285.0, [2026, 8, 11]],
+		[156.0, [2026, 8, 21]],
+	]
+	for stage in floor_stages:
+		_world._season_auto_remaining = float(stage[0])
+		_world._day_progress = 0.9999
+		time.set_clock_progress(0.9999)
+		_world._day_events_key = ""
+		_world._refresh_day_light(true)
+		var floor_jd_before: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_world._day_sample_timer = 0.0
+		_world._day_snap = false
+		_world._process(0.1)
+		var floor_jd_after: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		var floor_date_now: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		if not (floor_jd_after > floor_jd_before and (floor_jd_after - floor_jd_before) * 86400.0 < 600.0 and floor_date_now == stage[1]):
+			floor_ok = false
+			floor_detail = "remaining %s: step %.1f s, date %s (want %s)" % [str(stage[0]), (floor_jd_after - floor_jd_before) * 86400.0, str(floor_date_now), str(stage[1])]
+			break
+	_check(floor_ok, "Second/third wraps under season_auto stay monotonic on normal frames (20-min summer, 10-min day; %s)" % floor_detail)
+	# (2c) Turning season_auto OFF mid-summer is a season-date source
+	# change: the cycle floor resets to the new (mid-season) date, so
+	# the next wrap lands one day past mid-season instead of jumping
+	# weeks forward from the flowing seasonal date. A manual season
+	# pick resets the same way (used date = new seasonal base).
+	_world._set_season("summer")
+	_world._set_season_auto(true)
+	_world._season_auto_remaining = 240.0
+	_world._day_events_key = ""
+	_world._day_progress = 0.9999
+	time.set_clock_progress(0.9999)
+	_world._refresh_day_light(true)
+	_world._day_sample_timer = 0.0
+	_world._day_snap = false
+	_world._process(0.1)
+	var reset_date_auto: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world._set_season_auto(false)
+	_world._day_events_key = ""
+	_world._day_progress = 0.9999
+	time.set_clock_progress(0.9999)
+	_world._refresh_day_light(true)
+	var reset_jd_before: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world._day_sample_timer = 0.0
+	_world._day_snap = false
+	_world._process(0.1)
+	var reset_jd_after: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var reset_date: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(reset_date_auto == [2026, 8, 14] and reset_date == [2026, 7, 18] and reset_jd_after > reset_jd_before and (reset_jd_after - reset_jd_before) * 86400.0 < 600.0,
+		"Turning season_auto off resets the cycle floor (auto date %s, after off+wrap %s, step %.1f s)" % [str(reset_date_auto), str(reset_date), (reset_jd_after - reset_jd_before) * 86400.0])
+	_world._set_season("winter")
+	var pick_base: Array = time._base_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var pick_date: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(pick_date == pick_base, "Manual season pick resets the used date to the new seasonal base (%s vs %s)" % [str(pick_date), str(pick_base)])
+	# Back to summer so the season-cycle tracking state matches the
+	# pre-block state the DST panel cases below set up from (a winter
+	# -> spring pick there would advance the cycle year).
+	_world._set_season("summer")
+	_world._set_season_auto_minutes(10)
 	# (2) Panel DST formatting: spring-forward morning (displayed CET,
 	# sunrise already CEST) and fall-back day (displayed early CEST,
 	# sunset already CET). Expected texts are computed independently
