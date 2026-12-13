@@ -7,6 +7,7 @@ const Icons := preload("res://scripts/ui/icons.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
 const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
 const CabPicker := preload("res://scripts/view3d/cab_picker.gd")
+const ToolbarScript := preload("res://scripts/toolbar.gd")
 const Train := preload("res://scripts/train.gd")
 const FigureMove := preload("res://scripts/view3d/figure_move.gd")
 const MAP := 0
@@ -104,18 +105,19 @@ var _auto_button: Button
 ## Quick switch between the bird's-eye view and the cab, big and always at the bottom.
 var _bird_button: Button
 var _cab_button: Button
-## Collapsed-by-default experiment panel for the astronomical sky (3D only,
-## Evening/Night only); the toggle stays out of the children's way.
-var _sky_toggle: Button
-var _sky_panel: PanelContainer
-var _sky_status: Label
-var _sky_open := false
-var _sky_clock := 0.0
-var _sky_season_buttons: Array[Button] = []
-var _sky_style_buttons: Array[Button] = []
-var _sky_pause_button: Button
-var _sky_twinkle_button: Button
-var _sky_mode_button: Button
+## Quick Environment popover in 3D (II-F follow-up): one always-visible
+## sun/moon button and a compact panel with the same day-phase and season
+## rows as the 2D Environment menu. Replaces the Etapa I star panel.
+var _env_button: Button
+var _env_panel: PanelContainer
+var _env_plate: StyleBoxFlat
+var _env_captions: Array[Label] = []
+var _env_open := false
+var _env_clock := 0.0
+var _env_shown_state := ""
+var _env_dark_cached := false
+var _env_phase_buttons: Dictionary = {}
+var _env_season_buttons: Dictionary = {}
 const CHASE_DISTANCE := {"car": 2.1, "bus": 3.2, "locomotive": 4.4, "boat": 2.3}
 const CHASE_HEIGHT := {"car": 0.5, "bus": 0.9, "locomotive": 1.1, "boat": 0.85}
 ## A figure is smaller than a vehicle: the camera stands closer and lower behind it.
@@ -271,7 +273,7 @@ func _ready() -> void:
 	_notice.add_child(notice_box)
 	_controls.add_child(_notice)
 	_notice.hide()
-	_build_sky_panel()
+	_build_env_panel()
 	view.build_progress_changed.connect(_set_notice_progress)
 	container.hide()
 	_look_reset.hide()
@@ -334,6 +336,7 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 		_distance_limit = 150.0
 	mode = value
 	_cab_picker.close()
+	_close_env_panel()
 	_touches.clear()
 	_tap_possible = false
 	reset_look()
@@ -508,6 +511,7 @@ func _toggle_cab_picker() -> void:
 		_cab_picker.close()
 		return
 	world._toolbar.close_menus()
+	_close_env_panel()
 	_refresh_cab_picker()
 	_cab_picker.open()
 
@@ -525,115 +529,111 @@ func _toy_button(icon: String, tip: String, action: Callable) -> Button:
 	return button
 
 
-## Compact experiment panel for the astronomical sky. Collapsed behind one
-## star toggle (top right, 3D Evening/Night with the astronomical sky on);
-## it only drives the shared SkyState and world season, so the children's
-## toolbar keeps its exact shape. II-F: the day phases live only in the
-## Environment menu, and the Etapa I night hour is gone from here too —
-## after II-C the phase anchors override `night_hour`, so it moved nothing.
-func _build_sky_panel() -> void:
-	_sky_toggle = CabPicker.ToyButton.new()
-	_sky_toggle.icon_name = Icons.STAR
-	_sky_toggle.tooltip_text = "Obloha"
-	_sky_toggle.focus_mode = Control.FOCUS_NONE
-	_sky_toggle.custom_minimum_size = Vector2(52, 52)
-	_sky_toggle.pressed.connect(func(): _sky_open = not _sky_open)
-	_sky_toggle.mouse_filter = Control.MOUSE_FILTER_STOP
-	_sky_toggle.mouse_force_pass_scroll_events = false
-	_controls.add_child(_sky_toggle)
-	_sky_toggle.hide()
-	_sky_panel = PanelContainer.new()
-	_sky_panel.mouse_force_pass_scroll_events = false
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.09, 0.14, 0.22, 0.94)
-	style.set_corner_radius_all(14)
-	style.set_content_margin_all(12)
-	_sky_panel.add_theme_stylebox_override("panel", style)
-	_controls.add_child(_sky_panel)
+## Quick Environment popover for 3D: an always-visible sun/moon button
+## (top right, under the game toolbar) opening the same two rows as the
+## 2D Environment menu — day phases with Automaticky, then seasons with
+## Auto — drawn with the toolbar's own ToolButtons so icons and the
+## full/soft highlights match 2D exactly. Every tap goes through the
+## same Main API as 2D, so Zpět/Znovu steps are identical. This replaces
+## the Etapa I star panel (its pause/star-style/sky-mode choices live in
+## the advanced Obloha panel).
+func _build_env_panel() -> void:
+	_env_button = CabPicker.ToyButton.new()
+	_env_button.icon_name = Icons.ENVIRONMENT
+	_env_button.tooltip_text = "Prostředí"
+	_env_button.focus_mode = Control.FOCUS_NONE
+	_env_button.custom_minimum_size = Vector2(52, 52)
+	_env_button.pressed.connect(_toggle_env_panel)
+	_env_button.mouse_force_pass_scroll_events = false
+	_controls.add_child(_env_button)
+	# ToyButton._ready sets IGNORE; the toggle must take real GUI presses.
+	_env_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	_env_button.hide()
+	_env_panel = PanelContainer.new()
+	_env_panel.mouse_force_pass_scroll_events = false
+	_env_plate = StyleBoxFlat.new()
+	_env_plate.set_corner_radius_all(14)
+	_env_plate.set_content_margin_all(12)
+	_env_panel.add_theme_stylebox_override("panel", _env_plate)
+	_controls.add_child(_env_panel)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 7)
-	_sky_panel.add_child(box)
-	var title := Label.new()
-	title.text = "Noční obloha"
-	title.add_theme_font_size_override("font_size", 15)
-	title.add_theme_color_override("font_color", Color("eef2e6"))
-	box.add_child(title)
-	_sky_status = Label.new()
-	_sky_status.add_theme_font_size_override("font_size", 13)
-	_sky_status.add_theme_color_override("font_color", Color("b9c9e6"))
-	box.add_child(_sky_status)
-	_sky_season_buttons = _sky_row(box, ["Jaro", "Léto", "Podzim", "Zima"], func(index: int): _sky_set_season(index))
-	_sky_pause_button = _sky_button(box, "Pauza", func(): _sky_toggle_pause())
-	_sky_style_buttons = _sky_row(box, ["Jemná", "Malebná", "Výrazná"], func(index: int): _sky_set_style(index))
-	_sky_twinkle_button = _sky_button(box, "Blikání", func(): _sky_toggle_twinkle())
-	_sky_mode_button = _sky_button(box, "Astronomická obloha", func(): _sky_toggle_mode())
-	_sky_panel.hide()
+	box.add_theme_constant_override("separation", 6)
+	_env_panel.add_child(box)
+	_env_phase_buttons = _env_row(box, "Světlo ve scéně", [ToolbarScript.Action.MORNING, ToolbarScript.Action.DAY, ToolbarScript.Action.EVENING, ToolbarScript.Action.NIGHT, ToolbarScript.Action.DAY_AUTO])
+	_env_season_buttons = _env_row(box, "Roční období", [ToolbarScript.Action.SPRING, ToolbarScript.Action.SUMMER, ToolbarScript.Action.AUTUMN, ToolbarScript.Action.WINTER, ToolbarScript.Action.SEASON_AUTO])
+	_env_panel.hide()
+	_apply_env_appearance()
 
 
-func _sky_row(parent: Container, texts: Array, action: Callable) -> Array[Button]:
+func _env_row(parent: Container, caption: String, actions: Array) -> Dictionary:
+	var label := Label.new()
+	label.text = caption
+	label.add_theme_font_size_override("font_size", 14)
+	parent.add_child(label)
+	_env_captions.append(label)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	parent.add_child(row)
-	var buttons: Array[Button] = []
-	for index in texts.size():
-		var button := Button.new()
-		button.text = texts[index]
-		button.toggle_mode = true
+	var buttons: Dictionary = {}
+	for action in actions:
+		var button := ToolbarScript.ToolButton.new()
+		button.action = action
 		button.focus_mode = Control.FOCUS_NONE
-		button.custom_minimum_size = Vector2(0, 36)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.add_theme_font_size_override("font_size", 13)
-		button.pressed.connect(action.bind(index))
+		button.custom_minimum_size = Vector2(62, 58)
+		button.pressed.connect(_env_action.bind(action))
 		row.add_child(button)
-		buttons.append(button)
+		buttons[action] = button
 	return buttons
 
 
-func _sky_button(parent: Container, text: String, action: Callable) -> Button:
-	var button := Button.new()
-	button.text = text
-	button.toggle_mode = true
-	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(0, 36)
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.add_theme_font_size_override("font_size", 13)
-	button.pressed.connect(action)
-	parent.add_child(button)
-	return button
+func _apply_env_appearance() -> void:
+	var dark: bool = world._appearance.dark if world != null else false
+	_env_dark_cached = dark
+	if _env_plate != null:
+		_env_plate.bg_color = Color("303d3d") if dark else Color("fff6df")
+	for label in _env_captions:
+		label.add_theme_color_override("font_color", Color("dce5d2") if dark else Color("4d6343"))
+	_env_button.dark = dark
+	_env_button.queue_redraw()
+	for buttons in [_env_phase_buttons, _env_season_buttons]:
+		for button in buttons.values():
+			button.dark = dark
+			button.queue_redraw()
 
 
-func _sky_state():
-	return world.get("sky_state") if world != null else null
+func _toggle_env_panel() -> void:
+	if not active() or preparing: return
+	_env_open = not _env_open
+	if _env_open:
+		_cab_picker.close()
+		_env_clock = 1.0
+		_update_env_panel(0.0)
+	else:
+		_env_panel.hide()
 
 
-func _sky_set_season(index: int) -> void:
-	var seasons := ["spring", "summer", "autumn", "winter"]
-	if world.has_method("_set_season"):
-		world._set_season(seasons[index])
+func _close_env_panel() -> void:
+	if not _env_open: return
+	_env_open = false
+	_env_panel.hide()
+	_env_button.chosen = false
+	_env_button.queue_redraw()
 
 
-func _sky_toggle_pause() -> void:
-	var state = _sky_state()
-	if state != null:
-		state.time_paused = not state.time_paused
-
-
-func _sky_set_style(index: int) -> void:
-	var state = _sky_state()
-	if state != null:
-		state.style_preset = ["subtle", "storybook", "vivid"][index]
-
-
-func _sky_toggle_twinkle() -> void:
-	var state = _sky_state()
-	if state != null:
-		state.twinkle_enabled = not state.twinkle_enabled
-
-
-func _sky_toggle_mode() -> void:
-	var state = _sky_state()
-	if state != null and world.has_method("_set_sky_astronomical"):
-		world._set_sky_astronomical(not state.is_astronomical())
+func _env_action(action: int) -> void:
+	if world == null: return
+	var phase_of := {ToolbarScript.Action.MORNING: "morning", ToolbarScript.Action.DAY: "day", ToolbarScript.Action.EVENING: "evening", ToolbarScript.Action.NIGHT: "night"}
+	var season_of := {ToolbarScript.Action.SPRING: "spring", ToolbarScript.Action.SUMMER: "summer", ToolbarScript.Action.AUTUMN: "autumn", ToolbarScript.Action.WINTER: "winter"}
+	if phase_of.has(action):
+		if world.has_method("_set_day_phase"): world._set_day_phase(phase_of[action])
+	elif action == ToolbarScript.Action.DAY_AUTO:
+		if world.has_method("set_day_auto"): world.set_day_auto(not world._day_auto)
+	elif season_of.has(action):
+		if world.has_method("_set_season"): world._set_season(season_of[action])
+	elif action == ToolbarScript.Action.SEASON_AUTO:
+		if world.has_method("_set_season_auto"): world._set_season_auto(not world._season_auto)
+	_env_clock = 1.0
+	_update_env_panel(0.0)
 
 
 ## Main calls this after the Obloha switch flips: snap the sphere now.
@@ -642,30 +642,48 @@ func apply_sky_mode() -> void:
 	view.astronomical_sky.snap_to(view.source)
 
 
-func _update_sky_panel(delta: float) -> void:
-	var state = _sky_state()
-	var show: bool = mode != MAP and not preparing and state != null and state.is_astronomical() and world._day_phase != "day"
-	_sky_toggle.visible = show
-	_sky_panel.visible = show and _sky_open
-	if not _sky_panel.visible:
+func _update_env_panel(delta: float) -> void:
+	var show: bool = active() and not preparing
+	_env_button.visible = show
+	if not show:
+		_env_open = false
+		_env_panel.visible = false
 		return
-	_sky_clock += delta
-	if _sky_clock < 0.25:
+	if _env_button.chosen != _env_open:
+		_env_button.chosen = _env_open
+		_env_button.queue_redraw()
+	_env_panel.visible = _env_open
+	if bool(world._appearance.dark) != _env_dark_cached:
+		_apply_env_appearance()
+	if not _env_panel.visible:
 		return
-	_sky_clock = 0.0
-	var seasons := ["spring", "summer", "autumn", "winter"]
-	for index in _sky_season_buttons.size():
-		_sky_season_buttons[index].button_pressed = world._season == seasons[index]
-	_sky_pause_button.button_pressed = state.time_paused
-	_sky_pause_button.text = "Pauza běhu oblohy" if state.time_paused else "Pauza"
-	for index in _sky_style_buttons.size():
-		_sky_style_buttons[index].button_pressed = state.style_preset == ["subtle", "storybook", "vivid"][index]
-	_sky_twinkle_button.button_pressed = state.twinkle_enabled
-	_sky_mode_button.button_pressed = state.is_astronomical()
-	_sky_mode_button.text = "Astronomická obloha" if state.is_astronomical() else "Klasická obloha"
-	var interval: float = float(world._season_auto_minutes) * 60.0 if world._season_auto_minutes in [5, 10, 20] else 600.0
-	var progress: float = clampf(1.0 - world._season_auto_remaining / interval, 0.0, 1.0) if world._season_auto and interval > 0.0 else 0.0
-	_sky_status.text = state.status_text(world._season, world._season_auto, progress)
+	_env_clock += delta
+	# Refresh at once when the shown state changed (same instant feel as
+	# the 2D menu); the throttle only guards unchanged idle frames.
+	var shown_state := "%s|%s|%s|%s" % [world._day_phase, world._day_auto, world._season, world._season_auto]
+	if _env_clock < 0.25 and shown_state == _env_shown_state:
+		return
+	_env_clock = 0.0
+	_env_shown_state = shown_state
+	# Same highlights as the 2D Environment menu: a manual phase/season is
+	# fully selected; in automatic day the current phase only glows softly.
+	var phase_of := {ToolbarScript.Action.MORNING: "morning", ToolbarScript.Action.DAY: "day", ToolbarScript.Action.EVENING: "evening", ToolbarScript.Action.NIGHT: "night"}
+	for action in _env_phase_buttons:
+		var button = _env_phase_buttons[action]
+		if phase_of.has(action):
+			button.selected = not world._day_auto and world._day_phase == phase_of[action]
+			button.soft_selected = world._day_auto and world._day_phase == phase_of[action]
+		elif action == ToolbarScript.Action.DAY_AUTO:
+			button.selected = world._day_auto
+		button.queue_redraw()
+	var season_of := {ToolbarScript.Action.SPRING: "spring", ToolbarScript.Action.SUMMER: "summer", ToolbarScript.Action.AUTUMN: "autumn", ToolbarScript.Action.WINTER: "winter"}
+	for action in _env_season_buttons:
+		var button = _env_season_buttons[action]
+		if season_of.has(action):
+			button.selected = world._season == season_of[action] and not world._season_auto
+		elif action == ToolbarScript.Action.SEASON_AUTO:
+			button.selected = world._season_auto
+		button.queue_redraw()
 
 
 ## Third person (behind the vehicle) or from inside the cab; the choice is remembered.
@@ -730,7 +748,7 @@ func _drive_vehicle(vehicle_id: int, action: String) -> void:
 
 
 func _process(delta: float) -> void:
-	_update_sky_panel(delta)
+	_update_env_panel(delta)
 	if mode == MAP or preparing: return
 	# Season changes can also need new masks. Keep the old picture under the
 	# preparation notice while that work is spread over frames.
@@ -953,6 +971,7 @@ func _input(event: InputEvent) -> void:
 	# Pausing and resuming, the toolbar and its menus stay with the game.
 	if not allow_paused_navigation and (world.simulation_paused or not world._resume_pointers.is_empty()):
 		_cab_picker.close()
+		_close_env_panel()
 		return
 	# The always-available game controls keep their ordinary pointer owner.
 	if _cab_picker.opened and (event is InputEventScreenTouch or event is InputEventMouseButton) and event.pressed and world._toolbar.contains(event.position):
@@ -966,6 +985,21 @@ func _input(event: InputEvent) -> void:
 			_cab_picker.close()
 			get_viewport().set_input_as_handled()
 		return
+	# Environment popover: Escape or a press outside it closes it whole, so
+	# the tap never reaches the camera; presses inside fall through to its
+	# buttons (_blocked keeps them off the camera). A press on the game
+	# toolbar only closes the popover and stays with the toolbar.
+	if _env_open and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
+		_close_env_panel()
+		get_viewport().set_input_as_handled()
+		return
+	if _env_open and (event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT)) and event.pressed:
+		var point: Vector2 = event.position
+		if not _env_panel.get_global_rect().has_point(point) and not (_env_button.visible and _env_button.get_global_rect().has_point(point)):
+			_close_env_panel()
+			if not world._toolbar.contains(point):
+				get_viewport().set_input_as_handled()
+				return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
 		set_mode(MAP)
 		get_viewport().set_input_as_handled()
@@ -1020,7 +1054,7 @@ func _gesture(event: InputEvent) -> bool:
 		return true
 	if event is InputEventMouseButton:
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			# Wheel over an overlay (e.g. the sky experiment panel) is
+			# Wheel over an overlay (e.g. the environment popover) is
 			# consumed here: consumed means set_input_as_handled() upstream,
 			# so the wheel never falls through to the 2D zoom either.
 			if _blocked(event.position): return true
@@ -1095,9 +1129,9 @@ func _pick_cab(position: Vector2) -> void:
 
 func _blocked(position: Vector2) -> bool:
 	if input_blocker.is_valid() and input_blocker.call(position): return true
-	if _sky_toggle != null and _sky_toggle.visible and _sky_toggle.get_global_rect().has_point(position): return true
-	if _sky_panel != null and _sky_panel.visible and _sky_panel.get_global_rect().has_point(position): return true
-	return world._toolbar.contains(position) or world._toolbar.picker_open() or _cab_picker.hit_test(position) or [_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _bird_button, _cab_button].any(func(button): return button.visible and button.get_global_rect().has_point(position))
+	if _env_button != null and _env_button.visible and _env_button.get_global_rect().has_point(position): return true
+	if _env_panel != null and _env_panel.visible and _env_panel.get_global_rect().has_point(position): return true
+	return world._toolbar.contains(position) or world._toolbar.picker_open() or _cab_picker.hit_test(position) or [_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _bird_button, _cab_button, _env_button].any(func(button): return button.visible and button.get_global_rect().has_point(position))
 
 
 func _pan(movement: Vector2) -> void:
@@ -1298,18 +1332,22 @@ func _resize() -> void:
 	_bird_button.position = Vector2(mode_left, mode_bottom)
 	_cab_button.position = Vector2(mode_left + wide.x + gap, mode_bottom)
 	if _notice != null: _notice.position = (size - _notice.get_combined_minimum_size()) * 0.5
-	if _sky_toggle != null:
-		var sky_unit := 52.0 * scale
-		_sky_toggle.custom_minimum_size = Vector2(sky_unit, sky_unit)
-		_sky_toggle.size = Vector2(sky_unit, sky_unit)
-		var sky_top: float = world._toolbar.home_rect().end.y + 12.0 * scale if show_game_toolbar else 12.0 * scale
-		_sky_toggle.position = Vector2(size.x - sky_unit - 12.0 * scale, sky_top)
-		if _sky_panel != null:
-			var panel_size := _sky_panel.get_combined_minimum_size()
-			_sky_panel.size = panel_size
-			_sky_panel.position = Vector2(
+	if _env_button != null:
+		var env_unit := 52.0 * scale
+		_env_button.custom_minimum_size = Vector2(env_unit, env_unit)
+		_env_button.size = Vector2(env_unit, env_unit)
+		var env_top: float = world._toolbar.home_rect().end.y + 12.0 * scale if show_game_toolbar else 12.0 * scale
+		_env_button.position = Vector2(size.x - env_unit - 12.0 * scale, env_top)
+		var env_button_w := minf(62.0 * scale, maxf(44.0 * scale, (size.x - 48.0 * scale) / 5.0))
+		for buttons in [_env_phase_buttons, _env_season_buttons]:
+			for button in buttons.values():
+				button.custom_minimum_size = Vector2(env_button_w, 58.0 * scale)
+		if _env_panel != null:
+			var panel_size := _env_panel.get_combined_minimum_size()
+			_env_panel.size = panel_size
+			_env_panel.position = Vector2(
 				clampf(size.x - panel_size.x - 12.0 * scale, 8.0 * scale, maxf(8.0 * scale, size.x - panel_size.x - 8.0 * scale)),
-				clampf(sky_top + sky_unit + 8.0 * scale, 8.0 * scale, maxf(8.0 * scale, size.y - panel_size.y - 8.0 * scale)))
+				clampf(env_top + env_unit + 8.0 * scale, 8.0 * scale, maxf(8.0 * scale, size.y - panel_size.y - 8.0 * scale)))
 
 
 func _mark_overlay(node: Node) -> void:

@@ -7,6 +7,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 - Noční krajina ve 2D pohledu je teď malebnější: studenější modré odstíny, výrazněji svítící lampy, okna domků a světla vlaků i aut, zatímco Den a Večer zůstávají beze změny. Stavební náhledy při stavbě v noci navíc už nejsou potemnělé závojem jako zbytek krajiny.
 - Přibyla ranní fáze dne a světlo teď dokáže plynule přecházet mezi ránem, dnem, večerem a nocí podle skutečné polohy Slunce a Měsíce, takže krajina v noci příjemněji dýchá měsíčním světlem a za úsvitu se barví do růžova.
 - V nabídce Prostředí přibylo tlačítko Ráno a Automaticky vedle Dne, Večera a Noci: dítě si samo přepne světlo krajiny a v automatu den pomalu plyne od rána přes den a večer do noci. Podrobné nastavení oblohy — zdroj času, délka dne, poloha na Zemi a styl hvězd — najde rodič v nabídce ☰ → Obloha.
+- Ve 3D pohledu přibylo vpravo nahoře tlačítko Prostředí: i v nadhledu a v kabině jdou rovnou přepnout denní fázi (i automatický běh dne) a roční období stejnými obrázky jako na mapě.
 
 ## [0.38.0] – 2026-12-13
 

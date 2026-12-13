@@ -97,6 +97,15 @@ func _run() -> void:
 		await preload("res://tests/bridge_height_view_checks.gd").run(self, output)
 		await _finish()
 		return
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--sky-ui-3d-screenshot="):
+			if DisplayServer.get_name() == "headless":
+				push_error("The 3D sky UI captures need a real window (run without --headless).")
+				quit(1)
+				return
+			await _env_3d_screenshots(arg.trim_prefix("--sky-ui-3d-screenshot="))
+			await _finish()
+			return
 	await preload("res://tests/bridge_height_view_checks.gd").run_quick(self)
 	_world = await TestSupport.fresh_world(self, _world)
 	var Action = Main.Toolbar.Action
@@ -306,6 +315,7 @@ func _run() -> void:
 	_check(view.mode == ViewMode.LANDSCAPE and view._bird_button.chosen and not view._cab_button.chosen, "The bottom bird's-eye button leaves the cab")
 	view._cab_button.pressed.emit()
 	_check(view.mode == ViewMode.CAB and view._cab_button.chosen, "The bottom cab button returns to the cab")
+	await _env_panel_3d_checks()
 	toolbar.activate(Action.VIEW_MAP)
 	toolbar.activate(Action.VIEW_3D)
 	_check(view.mode == ViewMode.CAB and toolbar._view_3d.selected, "The 3D button reopens the last used 3D view")
@@ -691,6 +701,116 @@ func _sky_panel_3d_checks() -> void:
 	state.longitude_deg = lon_before
 	state.time_mode = mode_before
 	_world._apply_sky_preference()
+
+
+## II-F follow-up: the always-visible 3D Environment button and its
+## popover (day phases + seasons, the toolbar's own ToolButtons). Taps go
+## through the same Main API as 2D (history steps included), a tap outside
+## closes the popover without reaching the camera, and the state reads
+## back the same in the 2D Environment menu after returning to the map.
+func _env_panel_3d_checks() -> void:
+	var view = _world.view_mode
+	var toolbar = _world._toolbar
+	var recording: bool = _world.record_object_history
+	_world.record_object_history = true
+	await _settle()
+	_check(view.mode == ViewMode.CAB and view._env_button.visible and view._env_phase_buttons.size() == 5 and view._env_season_buttons.size() == 5, "3D Environment button is visible in the cab with both rows ready")
+	_check(view.get_property_list().filter(func(prop): return prop.get("name") == "_sky_toggle").is_empty(), "The Etapa I star panel is gone")
+	var yaw_before: float = view._look_yaw
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(view._env_open and view._env_panel.visible and Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(view._env_panel.get_global_rect()), "Environment button opens a popover inside the viewport")
+	var day_button = view._env_phase_buttons[Main.Toolbar.Action.DAY]
+	var summer_button = view._env_season_buttons[Main.Toolbar.Action.SUMMER]
+	_check(day_button.selected and summer_button.selected, "Popover highlights match the current day phase and season")
+	_tap(view._env_phase_buttons[Main.Toolbar.Action.NIGHT].get_global_rect().get_center())
+	await process_frame
+	_check(_world._day_phase == "night" and view.mode == ViewMode.CAB and is_equal_approx(view._look_yaw, yaw_before), "Night tap in 3D sets the phase without moving the camera")
+	_check(view._env_phase_buttons[Main.Toolbar.Action.NIGHT].selected and view._env_open, "Night stays highlighted and the popover stays open")
+	var distance_before: float = view._distance
+	_mouse(MOUSE_BUTTON_WHEEL_UP, true, view._env_panel.get_global_rect().get_center())
+	_check(is_equal_approx(view._distance, distance_before), "Wheel over the popover does not zoom the camera")
+	_tap(Vector2(80, 120))
+	await process_frame
+	_check(not view._env_open and not view._env_panel.visible and view.mode == ViewMode.CAB and is_equal_approx(view._look_yaw, yaw_before), "Tap outside closes the popover and never reaches the camera")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_tap(view._env_phase_buttons[Main.Toolbar.Action.MORNING].get_global_rect().get_center())
+	await process_frame
+	_check(_world._day_phase == "morning" and not _world._day_auto, "Morning tap in 3D sets the phase by hand")
+	_tap(view._env_phase_buttons[Main.Toolbar.Action.EVENING].get_global_rect().get_center())
+	await process_frame
+	_check(_world._day_phase == "evening" and not _world._day_auto, "Evening tap in 3D sets the phase by hand")
+	_tap(view._env_phase_buttons[Main.Toolbar.Action.DAY_AUTO].get_global_rect().get_center())
+	await process_frame
+	_check(_world._day_auto and view._env_phase_buttons[Main.Toolbar.Action.DAY_AUTO].selected, "Automaticky tap in 3D enables the day cycle")
+	_world.advance_day_clock(600.0)
+	await process_frame
+	var soft_button = view._env_phase_buttons[{Main.Toolbar.Action.MORNING: Main.Toolbar.Action.MORNING, "morning": Main.Toolbar.Action.MORNING, "day": Main.Toolbar.Action.DAY, "evening": Main.Toolbar.Action.EVENING, "night": Main.Toolbar.Action.NIGHT}[_world._day_phase]]
+	_check(soft_button.soft_selected and not soft_button.selected, "In automatic mode the current 3D phase (%s) glows softly" % _world._day_phase)
+	_tap(view._env_season_buttons[Main.Toolbar.Action.WINTER].get_global_rect().get_center())
+	for i in 600:
+		await process_frame
+		if _world._season == "winter" and not view.preparing and not view.view.needs_build(_world.world_state): break
+	_check(_world._season == "winter", "Winter tap in 3D changes the season")
+	# The rebuild after the season change closes the popover (mode switch).
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_tap(view._env_season_buttons[Main.Toolbar.Action.SEASON_AUTO].get_global_rect().get_center())
+	await process_frame
+	_check(_world._season_auto and view._env_season_buttons[Main.Toolbar.Action.SEASON_AUTO].selected, "Season Auto tap in 3D enables the season cycle")
+	if _world._season_auto:
+		_world._undo_last_track()
+		_check(not _world._season_auto, "Undo reverses the 3D season-auto tap")
+		_world._redo_last_action()
+		_check(_world._season_auto, "Redo restores the 3D season-auto tap")
+	else:
+		_check(false, "Undo reverses the 3D season-auto tap")
+		_check(false, "Redo restores the 3D season-auto tap")
+	view._bird_button.pressed.emit()
+	await _settle()
+	_check(view.mode == ViewMode.LANDSCAPE and view._env_button.visible, "Environment button stays visible in the bird's-eye view")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_tap(view._env_phase_buttons[Main.Toolbar.Action.DAY].get_global_rect().get_center())
+	await process_frame
+	_check(_world._day_phase == "day" and not _world._day_auto and view._env_phase_buttons[Main.Toolbar.Action.DAY].selected, "Day tap in the bird's-eye view sets the phase by hand")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(not view._env_open, "Re-tapping the Environment button closes the popover")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_tap(view._env_season_buttons[Main.Toolbar.Action.SPRING].get_global_rect().get_center())
+	for i in 600:
+		await process_frame
+		if _world._season == "spring" and not view.preparing and not view.view.needs_build(_world.world_state): break
+	_check(_world._season == "spring", "Spring tap in 3D changes the season")
+	for shot_size in [Vector2i(2400, 1080), Vector2i(2000, 1200), Vector2i(1280, 720)]:
+		root.size = shot_size
+		await process_frame
+		await process_frame
+		_check(view._env_button.visible and view._env_panel.get_global_rect().end.x <= float(shot_size.x) and view._env_panel.get_global_rect().position.x >= 0.0, "3D Environment popover fits %s" % str(shot_size))
+	toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
+	for i in 600:
+		await process_frame
+		if not _world.in_3d(): break
+	await process_frame
+	_check(not view._env_button.visible and _world._day_phase == "day" and _world._season == "spring", "Back in 2D the button hides and the phase/season choices remain")
+	_tap(toolbar._buttons[Main.Toolbar.Action.ENVIRONMENT].get_global_rect().get_center())
+	await process_frame
+	_check(toolbar._buttons[Main.Toolbar.Action.DAY].selected and toolbar._buttons[Main.Toolbar.Action.SPRING].selected, "2D Environment menu highlights the phase and season chosen in 3D")
+	toolbar.close_menus()
+	# Restore the state the following checks expect: summer, no season
+	# cycle, and the cab as the last used 3D view.
+	_world._set_season_auto(false)
+	_world._set_season("summer")
+	toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	view._cab_button.pressed.emit()
+	await _settle()
+	_check(view.mode == ViewMode.CAB, "Back in the cab for the following checks")
+	_world.record_object_history = recording
 
 
 ## II-C: the automatic clock keeps flowing while the 3D view shows (it
@@ -1566,6 +1686,58 @@ func _chase_bridge_checks(view: ViewMode) -> void:
 
 
 ## Render-only path for the figure camera: three real pictures into a temp folder.
+## Windowed captures of the 3D Environment popover: bird's-eye and cab,
+## open in Night and in Day, at the `--sky-shot-size=WxH` size. Files land
+## next to the base name as `<base>-landscape-night.png` and siblings.
+func _env_3d_screenshots(base: String) -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	var Action = Main.Toolbar.Action
+	_world._roads.replace([PackedVector2Array([Vector2(70, 620), Vector2(1210, 620)])])
+	_world._select_tool(Action.TRACK)
+	var loop := PackedVector2Array()
+	for i in 33: loop.append(Vector2(640, 360) + Vector2.from_angle(TAU * i / 32) * Vector2(360, 190))
+	_stroke(loop)
+	_world._select_tool(Action.TRAIN)
+	_tap(Vector2(1000, 360))
+	var size := Vector2i(2400, 1080)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--sky-shot-size="):
+			var parts := arg.trim_prefix("--sky-shot-size=").split("x")
+			size = Vector2i(parts[0].to_int(), parts[1].to_int())
+	root.size = size
+	await process_frame
+	await process_frame
+	_world._toolbar.activate(Action.VIEW_3D)
+	await _settle()
+	var view: ViewMode = _world.view_mode
+	view.set_mode(ViewMode.LANDSCAPE)
+	await _settle()
+	_world._set_day_phase("night")
+	for i in 3: await process_frame
+	_tap(view._env_button.get_global_rect().get_center())
+	for i in 3: await process_frame
+	_check(view._env_open and Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(view._env_panel.get_global_rect()), "3D Environment popover fits %s" % str(size))
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(base.replace(".png", "-landscape-night.png"))
+	_tap(view._env_phase_buttons[Action.DAY].get_global_rect().get_center())
+	for i in 3: await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(base.replace(".png", "-landscape-day.png"))
+	view._cab_button.pressed.emit()
+	await _settle()
+	_check(view.mode == ViewMode.CAB and view._env_button.visible, "3D screenshot cab entered")
+	_tap(view._env_button.get_global_rect().get_center())
+	for i in 3: await process_frame
+	_tap(view._env_phase_buttons[Action.NIGHT].get_global_rect().get_center())
+	await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(base.replace(".png", "-cab-night.png"))
+	_tap(view._env_phase_buttons[Action.DAY].get_global_rect().get_center())
+	await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(base.replace(".png", "-cab-day.png"))
+
+
 func _figure_render_only(output: String) -> void:
 	_world = await TestSupport.fresh_world(self, _world)
 	var Action = Main.Toolbar.Action
