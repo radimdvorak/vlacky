@@ -78,6 +78,13 @@ var person_torso_sway_deg: float = 0.0
 ## at 0 neither family bakes UV2 or animates. Applies only while a
 ## walk request is on.
 var person_walk_max_animated: int = 32
+## Astronomical-sky renderer request: "auto" (default; the custom
+## starfield shader where it is safe, the shader-free StandardMaterial
+## fallback on PowerVR BXM devices whose shader compiler is unsafe),
+## "shader", "standard" or "off". `AstronomicalSky.pick_renderer` maps the
+## request plus device capability to the renderer that actually draws.
+## The --sky-renderer CLI flag (SkyState) overrides this per launch.
+var sky_renderer_request: String = "auto"
 var painted_ground_auto: bool = true
 var compact_shadows_on_android: bool = true
 var force_compact_shadows: bool = false
@@ -196,6 +203,7 @@ func copy() -> RefCounted:
 	cloned.person_gait_profile = person_gait_profile
 	cloned.person_torso_sway_deg = person_torso_sway_deg
 	cloned.person_walk_max_animated = person_walk_max_animated
+	cloned.sky_renderer_request = sky_renderer_request
 	cloned.painted_ground_auto = painted_ground_auto
 	cloned.compact_shadows_on_android = compact_shadows_on_android
 	cloned.force_compact_shadows = force_compact_shadows

@@ -20,6 +20,10 @@ var time := SkyTime.new()
 var sky_mode := "astronomical"
 var style_preset := "storybook"
 var twinkle_enabled := true
+## Renderer request for the star sphere ("auto" default): forced by
+## --sky-renderer= for tests and fallback verification; RenderOptions and
+## the device capability decide the outcome of "auto".
+var sky_renderer_request := "auto"
 ## Live 0 (day/classic) .. 1 (full night) blend, owned by the renderer.
 var night_factor := 0.0
 
@@ -159,7 +163,8 @@ static func parse_sky_datetime(text: String) -> Dictionary:
 ## Applies `--sky-*=` command-line overrides. Unknown or invalid values are
 ## ignored (never fatal). Returns true when at least one override applied.
 ## Supported: --sky-mode=, --sky-time-mode=, --sky-datetime=, --sky-tz=,
-## --sky-lat=, --sky-lon=, --sky-style=, --sky-twinkle=, --sky-time-scale=.
+## --sky-lat=, --sky-lon=, --sky-style=, --sky-twinkle=, --sky-time-scale=,
+## --sky-renderer=auto|shader|standard|off.
 func apply_cli_arguments(arguments: PackedStringArray) -> bool:
 	var applied := false
 	for argument in arguments:
@@ -205,6 +210,11 @@ func apply_cli_arguments(arguments: PackedStringArray) -> bool:
 				applied = true
 			elif value in ["0", "false", "no"]:
 				twinkle_enabled = false
+				applied = true
+		elif argument.begins_with("--sky-renderer="):
+			var value := argument.trim_prefix("--sky-renderer=")
+			if value in ["auto", "shader", "standard", "off"]:
+				sky_renderer_request = value
 				applied = true
 		elif argument.begins_with("--sky-time-scale="):
 			var value := argument.trim_prefix("--sky-time-scale=")

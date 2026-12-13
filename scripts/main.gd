@@ -57,6 +57,7 @@ const AudioSettingsPanel := preload("res://scripts/audio_settings_panel.gd")
 const WorldGenerator := preload("res://scripts/world_generator.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
+const SkyState := preload("res://scripts/astronomy/sky_state.gd")
 const RoadSidewalks := preload("res://scripts/road_sidewalks.gd")
 const Updater := preload("res://scripts/updates/updater.gd")
 var _updater: Node
@@ -582,8 +583,8 @@ func _ready() -> void:
 	if persistence_enabled: set_performance_info(GraphicsSettings.load_performance_info(graphics_settings_path), false)
 	if persistence_enabled: chase_camera = GraphicsSettings.load_chase(graphics_settings_path)
 	if persistence_enabled:
-		var sky_prefs := GraphicsSettings.load_sky(graphics_settings_path)
-		sky_astronomical = sky_prefs.get("sky_mode", "astronomical") != "classic"
+		sky_state.load_preferences(graphics_settings_path)
+	sky_state.apply_cli_arguments(OS.get_cmdline_user_args())
 	_toolbar.set_sky_astronomical(sky_astronomical)
 	if persistence_enabled:
 		var aids := GraphicsSettings.load_building_aids(graphics_settings_path)
@@ -3929,9 +3930,7 @@ func _set_sky_astronomical(value: bool) -> void:
 	sky_astronomical = value
 	_toolbar.set_sky_astronomical(value)
 	if persistence_enabled:
-		var values := GraphicsSettings.load_sky(graphics_settings_path)
-		values["sky_mode"] = "astronomical" if value else "classic"
-		GraphicsSettings.save_sky(graphics_settings_path, values)
+		sky_state.save_preferences(graphics_settings_path)
 	if view_mode != null and is_instance_valid(view_mode) and view_mode.has_method("apply_sky_mode"):
 		view_mode.apply_sky_mode()
 
@@ -4118,11 +4117,14 @@ var chase_camera := false
 var graphics_settings_path := "user://graphics.cfg"
 ## The FPS and picture size readout in the top left corner (a device setting).
 var performance_info := false
-## Astronomical (real star positions) vs classic evening sky; a device
-## preference in GraphicsSettings [sky], applied to the 3D view when built.
-## The full sky state (time modes, styles) lives in SkyState from Etapa I
-## onward; this mirrors its sky_mode for the toolbar switch.
-var sky_astronomical := true
+## Astronomical-sky state (mode, time source, place, style): a device
+## preference in GraphicsSettings [sky], never part of the world save.
+## Shared with WorldView/ViewMode when the 3D view is built; the bool below
+## is its toolbar-facing mirror.
+var sky_state: SkyState = SkyState.new()
+var sky_astronomical: bool:
+	get: return sky_state.is_astronomical()
+	set(value): sky_state.sky_mode = "astronomical" if value else "classic"
 var _performance_clock := 0.0
 
 

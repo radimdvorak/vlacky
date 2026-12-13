@@ -10,6 +10,7 @@ const StarCatalog := preload("res://scripts/astronomy/star_catalog.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
 const SkyState := preload("res://scripts/astronomy/sky_state.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
+const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
 
 const TOL_DEG := 0.1
 # Independent references (tools/astronomy/verify_references.py output):
@@ -47,6 +48,7 @@ static func run(check: Callable) -> void:
 	_reference_checks(check, catalog)
 	_orientation_checks(check, catalog)
 	_time_checks(check)
+	_renderer_checks(check, catalog)
 	_preference_checks(check)
 
 
@@ -245,11 +247,63 @@ static func _time_checks(check: Callable) -> void:
 	check.call(cli.apply_cli_arguments(PackedStringArray(["--sky-datetime=2026-07-15T22:30:00", "--sky-tz=120", "--sky-style=vivid", "--sky-lat=49.5", "--sky-lon=16.5", "--sky-twinkle=0", "--sky-time-scale=60"])), "Valid --sky-* CLI overrides apply")
 	check.call(cli.time_mode == "custom" and cli.custom_month == 7 and cli.utc_offset_minutes == 120 and cli.style_preset == "vivid" and not cli.twinkle_enabled and absf(cli.time_scale - 60.0) < 1e-9, "CLI datetime, zone, style, twinkle and scale land in the state")
 	check.call(absf(cli.resolve_jd_utc() - SkyMath.julian_date(2026, 7, 15, 22, 30, 0.0, 120)) < 1e-9, "CLI custom instant resolves to the requested JD")
+	cli.apply_cli_arguments(PackedStringArray(["--sky-renderer=standard"]))
+	check.call(cli.sky_renderer_request == "standard", "CLI --sky-renderer forces the standard fallback")
+	cli.apply_cli_arguments(PackedStringArray(["--sky-renderer=warp"]))
+	check.call(cli.sky_renderer_request == "standard", "An unknown --sky-renderer value is ignored")
 	var untouched: String = cli.style_preset
 	cli.apply_cli_arguments(PackedStringArray(["--sky-datetime=2026-13-40T99:99:99", "--sky-style=neon", "--sky-lat=abc"]))
 	check.call(cli.style_preset == untouched and cli.custom_month == 7, "Invalid CLI overrides are ignored")
 	check.call(SkyState.parse_sky_datetime("2028-02-29T23:59:58").get("day", 0) == 29, "CLI datetime accepts a leap day")
 	check.call(SkyState.parse_sky_datetime("2026-02-29T00:00:00").is_empty(), "CLI datetime rejects 29 February in a common year")
+
+
+static func _renderer_checks(check: Callable, catalog) -> void:
+	# pick_renderer matrix, including the PowerVR shader-unsafe device.
+	check.call(AstronomicalSky.pick_renderer("off", true) == "off", "Renderer request off always wins")
+	check.call(AstronomicalSky.pick_renderer("standard", false) == "standard", "Renderer request standard always wins")
+	check.call(AstronomicalSky.pick_renderer("shader", true) == "shader", "An explicit shader request is honoured when the shader loads")
+	check.call(AstronomicalSky.pick_renderer("shader", true, false) == "standard", "A missing shader falls back to standard")
+	check.call(AstronomicalSky.pick_renderer("auto", true) == "standard", "Auto on a shader-unsafe (PowerVR) device picks standard")
+	check.call(AstronomicalSky.pick_renderer("auto", false) == "shader", "Auto on a safe device picks the shader")
+	check.call(AstronomicalSky.pick_renderer("auto", false, false) == "standard", "Auto with a missing shader picks standard")
+	check.call(AstronomicalSky.pick_renderer("nonsense", true) == "standard", "An unknown request follows the auto rule")
+	# The shader-free fallback mesh: one merged mesh, nothing below horizon.
+	var sky = AstronomicalSky.new()
+	sky.catalog = catalog
+	sky.state = SkyState.new()
+	sky.state.set_custom_datetime(2026, 7, 15, 22, 30, 0.0, 120)
+	var jd: float = sky.state.resolve_jd_utc()
+	var basis := SkyMath.j2000_to_world_basis(jd, 49.0, 16.0, true)
+	var radius := 180.0
+	var mesh: ArrayMesh = sky.build_standard_mesh(basis, radius, Vector3.RIGHT, Vector3.UP, 1.0, 6.5, 1.0, 1.0)
+	check.call(mesh.get_surface_count() == 1, "Standard fallback is a single merged mesh (one draw call)")
+	var arrays: Array = mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	check.call(vertices.size() > 0 and vertices.size() % 4 == 0 and indices.size() == vertices.size() / 4 * 6, "Standard fallback carries only star quads")
+	var expected_quads := 0
+	var count: int = catalog.count_below(AstronomicalSky.MESH_MAX_MAG)
+	for i in count:
+		var dir: Vector3 = basis * catalog.vectors[i]
+		var mag_fade: float = 1.0 - smoothstep(6.25, 6.95, float(catalog.magnitudes[i]))
+		var extinction: float = smoothstep(0.015, 0.14, dir.y)
+		if dir.y > 0.015 and extinction * mag_fade > 0.004:
+			expected_quads += 1
+	check.call(vertices.size() / 4 == expected_quads, "Standard fallback includes exactly the above-horizon stars (%d vs %d)" % [vertices.size() / 4, expected_quads])
+	var below := false
+	for q in vertices.size() / 4:
+		var centroid: Vector3 = (vertices[q * 4] + vertices[q * 4 + 1] + vertices[q * 4 + 2] + vertices[q * 4 + 3]) * 0.25
+		if centroid.normalized().y <= 0.015:
+			below = true
+	check.call(not below, "No standard-fallback star sits at or below the horizon")
+	var evening_mesh: ArrayMesh = sky.build_standard_mesh(basis, radius, Vector3.RIGHT, Vector3.UP, 0.28, 2.0, 1.0, 1.0)
+	var evening_arrays: Array = evening_mesh.surface_get_arrays(0)
+	var evening_vertices: PackedVector3Array = evening_arrays[Mesh.ARRAY_VERTEX]
+	check.call(evening_vertices.size() > 0 and evening_vertices.size() < vertices.size(), "Evening twilight fallback shows only the bright stars")
+	var material: StandardMaterial3D = sky._make_standard_material()
+	check.call(material.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and material.blend_mode == BaseMaterial3D.BLEND_MODE_ADD and material.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_DISABLED and material.cull_mode == BaseMaterial3D.CULL_DISABLED and material.vertex_color_use_as_albedo and material.albedo_texture != null, "Standard fallback material is unshaded additive with vertex colours and a soft-dot texture")
+	sky.free()
 
 
 static func _preference_checks(check: Callable) -> void:

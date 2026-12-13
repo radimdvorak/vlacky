@@ -110,6 +110,7 @@ const HouseArt := preload("res://scripts/house_art.gd")
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
 const SurfaceDetails := preload("res://scripts/view3d/surface_details.gd")
 const SignModels := preload("res://scripts/view3d/sign_models.gd")
+const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
 var distance_details := SurfaceDetails.supported(OS.get_name(), RenderingServer.get_video_adapter_name())
 var textured_details := distance_details
 var _detail_material: StandardMaterial3D
@@ -124,6 +125,10 @@ var _environment_soft := false
 var _environment_set := false
 # Gradient sky; its colours follow time of day and weather (see _sync_environment).
 var _sky_material := ProceduralSkyMaterial.new()
+## Shared sky state (owned by Main, passed by ViewMode before _ready) and
+## the star sphere node built from it; null state gets a default in the sky.
+var sky_state = null
+var astronomical_sky = null
 # The ground fades into the horizon colour beyond the scenery with vertex
 # colours only: screen-space fog cost several ms on the phone GPU.
 const HORIZON_OFFSETS := [0.0, 8.0, 20.0, 45.0, 90.0, 160.0, 280.0]
@@ -372,6 +377,10 @@ func _ready() -> void:
 	add_child(boat_root)
 	_horizon_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_horizon_ring)
+	astronomical_sky = AstronomicalSky.new()
+	astronomical_sky.state = sky_state
+	add_child(astronomical_sky)
+	sky_state = astronomical_sky.state
 	var env := WorldEnvironment.new()
 	var settings := environment
 	settings.background_mode = Environment.BG_SKY
@@ -1787,12 +1796,14 @@ func pose_for(id: int):
 	return pose if pose != null else _live_payload_poses.get(id)
 
 
-func sync() -> void:
+func sync(delta := 0.0) -> void:
 	if source == null or build_running: return
 	Probe.begin("view.sync")
 	Probe.begin("view.environment")
 	_sync_environment()
 	Probe.end()
+	if astronomical_sky != null:
+		astronomical_sky.refresh(source, delta, delta <= 0.0)
 	if _geometry_dirty:
 		var builds := geometry_builds
 		ensure_built(source)
