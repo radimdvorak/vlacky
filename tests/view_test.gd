@@ -153,7 +153,7 @@ func _run() -> void:
 	toolbar.activate(Action.HOME)
 	_check(_world.in_3d() and _world.view_mode._focus.is_finite() and is_finite(_world.view_mode._distance), "Focusing an empty landscape stays in 3D with a usable camera")
 	_check(not _world.view_mode.view.sun.shadow_enabled, "First 3D entry respects disabled shadows before its warm-up frames")
-	await _day_clock_3d_checks()
+	await _day_clock_3d_checks(toolbar)
 	await _sky_panel_3d_checks()
 	toolbar.activate(Action.VIEW_MAP)
 	_check(not _world.in_3d() and root.canvas_cull_mask == ViewMode.ALL_LAYERS and toolbar._panel.visible, "Map restores 2D drawing and the building tools")
@@ -665,6 +665,24 @@ func _day_clock_checks(toolbar) -> void:
 	for w in steps:
 		_world.advance_day_clock(float(w) / step_total * 12000.0)
 	_check(absf(_world._day_progress - 0.37) < 0.001 and time.day_date_offset == 10, "Main automatic clock over ten variable days ends where it started (progress %f, offset %d)" % [_world._day_progress, time.day_date_offset])
+	# Next-date Sun events prefetch in the background (midnight rollover
+	# must not pay the computation inside the frame).
+	_world._ensure_day_events()
+	var prefetched_key: String = _world._day_prefetch_key
+	var prefetch_done := false
+	for i in 300:
+		if _world._day_prefetch_task != 0 and WorkerThreadPool.is_task_completed(_world._day_prefetch_task):
+			prefetch_done = true
+			break
+		await process_frame
+	_check(prefetch_done and prefetched_key != "", "Next civil date events prefetch completes in the background")
+	_world.sky_state.time.set_clock_progress(0.999)
+	_world._day_progress = 0.999
+	_world._day_events_key = ""
+	_world._refresh_day_light()
+	var offset_before: int = _world.sky_state.time.day_date_offset
+	_world.advance_day_clock(120.0)
+	_check(_world.sky_state.time.day_date_offset == offset_before + 1 and _world._day_events_key == prefetched_key, "Midnight rollover lands on the prefetched date events")
 	# Session-only CLI overrides apply and reject garbage quietly.
 	_world._apply_day_cli(PackedStringArray(["--day-phase=morning", "--day-auto-minutes=40", "--day-progress=0.5", "--seasonal-day-length=1"]))
 	_check(_world._day_phase == "morning" and not _world._day_auto and _world._day_auto_minutes == 40 and is_equal_approx(_world._day_progress, 0.5) and _world.sky_state.seasonal_day_length, "Day CLI overrides apply to the session")
@@ -816,7 +834,7 @@ func _env_panel_3d_checks() -> void:
 ## II-C: the automatic clock keeps flowing while the 3D view shows (it
 ## lives in Main, not in a view), and the horizon ring is not rebuilt
 ## for every sampled light change.
-func _day_clock_3d_checks() -> void:
+func _day_clock_3d_checks(toolbar) -> void:
 	_world.set_day_auto(true, 10)
 	var before := _world._day_progress
 	for i in 20:
@@ -838,11 +856,18 @@ func _day_clock_3d_checks() -> void:
 	_world._day_progress = 0.0
 	_world._refresh_day_light()
 	var builds_before: int = view.horizon_builds
+	var full_before: int = _world.full_environment_applies
 	for i in 240:
 		_world.advance_day_clock(5.0)
 		view._env_last_apply_msec = 0
 		view._sync_environment()
 	_check(view.horizon_builds - builds_before <= 2, "Horizon ring geometry builds at most twice per automatic day (%d)" % (view.horizon_builds - builds_before))
+	_check(_world.full_environment_applies == full_before, "Automatic day in 3D never runs the full environment apply (%d extra)" % (_world.full_environment_applies - full_before))
+	_check(_world._light_dirty_2d, "Automatic transitions in 3D defer the 2D redraws behind the dirty flag")
+	# A manual player choice still takes the full apply (and clears the deferral).
+	_world._set_day_phase("evening")
+	_check(_world.full_environment_applies == full_before + 1 and not _world._light_dirty_2d, "Manual phase choice in 3D runs one full apply")
+	_world.set_day_auto(true, 20)
 	var revision_before: int = _world.world_state.day_light_revision
 	_world.advance_day_clock(300.0)
 	_check(_world.world_state.day_light_revision > revision_before, "Automatic progress bumps the sample revision on real light change")
@@ -873,6 +898,22 @@ func _day_clock_3d_checks() -> void:
 	_check(view.env_shadow_refreshes > refreshes_before, "Switching to the low shadow set restyles the masks once")
 	view.painted_shadows = was_painted
 	view.ground_shadows._built = was_built
+	_world._set_day_phase("day")
+	_world.set_day_auto(false)
+	# Deferred 2D redraws flush exactly once on the way back to the map.
+	_world.set_day_auto(true, 20)
+	_world.advance_day_clock(600.0)
+	_check(_world._light_dirty_2d, "Automatic advance in 3D leaves the 2D redraws deferred")
+	var full_at_leave: int = _world.full_environment_applies
+	await _leave_to_map(toolbar)
+	await process_frame
+	await process_frame
+	_check(not _world._light_dirty_2d and _world.full_environment_applies == full_at_leave + 1, "Returning to the 2D map flushes the deferred redraws with one full apply")
+	var atmosphere = _world.get_children().filter(func(node): return node.get_script() == Main.Atmosphere)[0]
+	var params: Dictionary = atmosphere.params()
+	_check(float(params.get("lights", 0.0)) > 0.01, "2D lamp glow follows the flushed light state")
+	# Restore the manual day the function found (the sky-panel checks
+	# after this one run fine from the map, as they did before II-C).
 	_world._set_day_phase("day")
 	_world.set_day_auto(false)
 

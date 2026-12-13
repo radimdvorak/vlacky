@@ -262,6 +262,21 @@ var _sun_rising_prev := true
 var _day_refreshing := false
 var _day_snap := false
 var _day_last_real_unix := 0.0
+## Tab A7 follow-up: automatic phase/lamp changes take the light path
+## (`_apply_light_change`) instead of the full `_apply_environment`
+## (measured 132,9 ms hitch at the Evening->Night transition there).
+## In 3D the 2D layers are deferred behind `_light_dirty_2d` and flushed
+## with one full apply on the first 2D frame back. The counter lets
+## tests/benchmarks prove a full automatic day in 3D applies zero times.
+var full_environment_applies := 0
+var _light_dirty_2d := false
+var _was_3d := false
+## Background prefetch of the next civil date's Sun events (pure static
+## math, safe on a worker): the midnight rollover then never pays the
+## ~5 ms computation inside a frame.
+var _day_prefetch_task := 0
+var _day_prefetch_key := ""
+var _day_prefetch_holder: Dictionary = {}
 ## The child's Christmas choice; see `christmas_active` for what is shown.
 var _christmas: bool:
 	get: return world_state.christmas
@@ -852,6 +867,11 @@ func _exit_tree() -> void:
 	DisplayServer.screen_set_keep_on(false)
 	# The worker owns only plain data; join it before releasing the script.
 	if _save_job.active(): _save_job.finish(true)
+	# Same for the Sun-events prefetch worker (a crash at quit was
+	# observed with it still running); its result is plain data.
+	if _day_prefetch_task != 0:
+		WorkerThreadPool.wait_for_task_completion(_day_prefetch_task)
+		_day_prefetch_task = 0
 
 
 func _close_and_save() -> void:
@@ -886,7 +906,13 @@ func _process(delta: float) -> void:
 		var snap := _day_snap
 		_day_snap = false
 		if _refresh_day_light() or snap:
-			_apply_environment()
+			_apply_light_change()
+	# Back on the 2D map after light changes deferred in 3D: one full
+	# apply (outside the automatic transition frame itself).
+	var now_3d := in_3d()
+	if _was_3d and not now_3d and _light_dirty_2d:
+		_apply_environment()
+	_was_3d = now_3d
 	_wish_clock += delta
 	# A figure that plays for a while starts to wish for its home.
 	if not simulation_paused:
@@ -4113,7 +4139,7 @@ func _advance_day_clock(seconds: float, force_sample: bool) -> void:
 			sky_state.time.set_manual_phase(_day_phase, true)
 		sky_state.time.advance_manual_clock(seconds, simulation_paused)
 	if force_sample and _refresh_day_light():
-		_apply_environment()
+		_apply_light_change()
 
 
 func _season_progress_for_sky() -> float:
@@ -4124,8 +4150,12 @@ func _season_progress_for_sky() -> float:
 
 
 ## Sun events of the current civil date, cached by date + place + zone
-## (one ~13 ms computation per date change; the mapping itself is free).
-## A season change restarts the whole-day rollover counter.
+## (one ~5 ms computation per date change; the mapping itself is free).
+## The next date's events are prefetched on a worker thread right after
+## a date lands, so the midnight rollover never pays the computation
+## inside a frame (Tab A7 measured the rollover step in the same class
+## of hitch as the phase transition). A season change restarts the
+## whole-day rollover counter.
 func _ensure_day_events() -> String:
 	var time := sky_state.time
 	if _season != _day_last_season:
@@ -4135,11 +4165,55 @@ func _ensure_day_events() -> String:
 	var key := time.clock_date_key(_season, _season_auto, progress) + "|%.4f|%.4f" % [sky_state.latitude_deg, sky_state.longitude_deg]
 	if key != _day_events_key:
 		var date := time.clock_civil_date(_season, _season_auto, progress)
-		var events := SunMoon.sun_events(int(date[0]), int(date[1]), int(date[2]), sky_state.latitude_deg, sky_state.longitude_deg,
-			time.clock_offset_minutes(_season, _season_auto, progress), time.clock_use_eu_dst())
+		var events := _take_day_prefetch(key)
+		if events.is_empty():
+			events = SunMoon.sun_events(int(date[0]), int(date[1]), int(date[2]), sky_state.latitude_deg, sky_state.longitude_deg,
+				time.clock_offset_minutes(_season, _season_auto, progress), time.clock_use_eu_dst())
 		_day_events_key = key
 		time.set_clock_events(key, events)
+		_start_next_day_prefetch(date)
+	else:
+		_start_next_day_prefetch(time.clock_civil_date(_season, _season_auto, progress))
 	return key
+
+
+## Consumes a finished prefetch for exactly this cache key, if ready.
+func _take_day_prefetch(key: String) -> Dictionary:
+	if key != _day_prefetch_key or _day_prefetch_task == 0:
+		return {}
+	if not WorkerThreadPool.is_task_completed(_day_prefetch_task):
+		return {}
+	var raw = _day_prefetch_holder.get("events", {})
+	_day_prefetch_task = 0
+	_day_prefetch_key = ""
+	_day_prefetch_holder = {}
+	return raw if raw is Dictionary else {}
+
+
+## Starts the worker computation of the following civil date's events
+## (one at a time; SunMoon events are pure static math). The result is
+## picked up by `_take_day_prefetch` when the rollover reaches it; a
+## stale result for another date is simply never consumed.
+func _start_next_day_prefetch(date: Array) -> void:
+	if _day_prefetch_task != 0 and not WorkerThreadPool.is_task_completed(_day_prefetch_task):
+		return
+	var time := sky_state.time
+	var noon := SkyMath.julian_date(int(date[0]), int(date[1]), int(date[2]), 12, 0, 0.0, 0) + 1.0
+	var fields := SkyMath.calendar_from_julian_date(noon)
+	var y := int(fields["year"])
+	var m := int(fields["month"])
+	var d := int(fields["day"])
+	var offset := time.eu_dst_offset_minutes(y, m, d) if time.clock_use_eu_dst() else time.clock_offset_minutes(_season, _season_auto, _season_progress_for_sky())
+	var key := "%d-%02d-%02d|%d|%.4f|%.4f" % [y, m, d, offset, sky_state.latitude_deg, sky_state.longitude_deg]
+	if key == _day_prefetch_key and _day_prefetch_task != 0:
+		return
+	var holder: Dictionary = {"events": null}
+	_day_prefetch_holder = holder
+	_day_prefetch_key = key
+	# Static bound callable, never a lambda: a lambda created here binds
+	# this Main instance, and executing it on the worker after the
+	# instance is freed crashed the process at quit (0xC0000005).
+	_day_prefetch_task = WorkerThreadPool.add_task(Callable(SunMoon, "prefetch_events_into").bind(holder, y, m, d, sky_state.latitude_deg, sky_state.longitude_deg, offset, time.clock_use_eu_dst()))
 
 
 ## Samples Sun/Moon and DayLight at the current clock instant. In manual
@@ -4579,6 +4653,8 @@ func _apply_appearance() -> void:
 
 
 func _apply_environment() -> void:
+	full_environment_applies += 1
+	_light_dirty_2d = false
 	# Keep the live twilight/star derivations in step with the phase, also
 	# when the phase was assigned directly (tests, restore, reset).
 	world_state.set_day_phase(world_state.day_phase)
@@ -4607,6 +4683,35 @@ func _apply_environment() -> void:
 	_toolbar.set_weather(_weather)
 	_weather_effects.set_weather(_weather)
 	_apply_appearance()
+
+
+## Light-only environment change (automatic phase or lamp state; the
+## caller has just refreshed the DayLight sample): redraws only what
+## actually depends on the light. In 3D the 2D layers are not even
+## touched — their redraws wait behind `_light_dirty_2d` for the first
+## 2D frame back, where one full apply flushes them. The 3D side needs
+## nothing here: WorldView reads the sample (and `evening`) live.
+## Manual player choices keep the full `_apply_environment` above.
+func _apply_light_change() -> void:
+	if in_3d():
+		_light_dirty_2d = true
+		return
+	_refresh_light_layers()
+	_toolbar.set_day_phase_light(_day_phase, _day_auto)
+
+
+## The 2D layers whose drawing depends on the light state: every
+## feature (lamps, house windows, bus/depot/fuel/playground christmas
+## lights read `_evening` in their art), station christmas lights and
+## road cars (headlights). Landscape, streams, walkways, roads and
+## cargo draw no light-dependent art (the Atmosphere veil tints them).
+func _refresh_light_layers() -> void:
+	for feature in _features: feature.refresh()
+	for station in _all_stations():
+		station.set_christmas(christmas_active(), _evening)
+	if _station_preview != null:
+		_station_preview.set_christmas(christmas_active(), _evening)
+	for car in _cars: car.queue_redraw()
 
 
 # --- Stavby na trati, vagony a postavičky -------------------------------------
