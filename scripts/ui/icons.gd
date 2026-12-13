@@ -124,3 +124,41 @@ const TEXTURES := {
 
 static func draw_icon(canvas: CanvasItem, name: String, rect: Rect2, color: Color) -> void:
 	canvas.draw_texture_rect(TEXTURES[name], rect, false, color)
+
+
+## Morning: a golden semicircle rising over a horizon line, rays above and a
+## small up-chevron (the sun climbs). Coordinates are canvas-local; the caller
+## owns the transform, as with the other code-drawn toolbar icons.
+static func draw_morning(canvas: CanvasItem, center: Vector2, ink: Color) -> void:
+	var horizon := center.y + 9.0
+	var sun := PackedVector2Array()
+	for i in 13:
+		var angle := PI + PI * float(i) / 12.0
+		sun.append(Vector2(center.x + cos(angle) * 11.0, horizon + sin(angle) * 11.0))
+	canvas.draw_colored_polygon(sun, Color("f0b95a"))
+	for step in [-1.0, 0.0, 1.0]:
+		var dir := Vector2(step * 0.55, -1.0).normalized()
+		var base := Vector2(center.x, horizon - 11.0).lerp(center + Vector2(step * 14.0, -4.0), 0.55)
+		canvas.draw_line(base + dir * 3.0, base + dir * 8.0, ink, 2.4, true)
+	canvas.draw_line(Vector2(center.x - 20.0, horizon), Vector2(center.x + 20.0, horizon), ink, 3.0, true)
+	var tip := center + Vector2(15.0, -19.0)
+	canvas.draw_polyline(PackedVector2Array([tip + Vector2(-5.0, 4.0), tip, tip + Vector2(5.0, 4.0)]), ink, 2.6, true)
+
+
+## Automatic day: a small golden sun (with a slate right half, hinting at
+## night) wrapped by a circular arrow that keeps turning.
+static func draw_day_auto(canvas: CanvasItem, center: Vector2, ink: Color) -> void:
+	var night_half := PackedVector2Array()
+	for i in 9:
+		var angle := -PI * 0.5 + PI * float(i) / 8.0
+		night_half.append(center + Vector2(cos(angle), sin(angle)) * 8.0)
+	night_half.append(center)
+	canvas.draw_circle(center, 8.0, Color("f0b95a"))
+	canvas.draw_colored_polygon(night_half, Color("7d8aa5"))
+	canvas.draw_arc(center, 15.0, -0.35 * PI, 1.45 * PI, 24, ink, 2.6, true)
+	var head := center + Vector2(cos(1.45 * PI), sin(1.45 * PI)) * 15.0
+	var tangent := Vector2(-sin(1.45 * PI), cos(1.45 * PI))
+	canvas.draw_colored_polygon(PackedVector2Array([
+		head + tangent * 6.0,
+		head - tangent * 3.0 + Vector2(cos(1.45 * PI), sin(1.45 * PI)) * 5.0,
+		head - tangent * 3.0 - Vector2(cos(1.45 * PI), sin(1.45 * PI)) * 5.0]), ink)

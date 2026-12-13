@@ -145,6 +145,7 @@ func _run() -> void:
 	_check(_world.in_3d() and _world.view_mode._focus.is_finite() and is_finite(_world.view_mode._distance), "Focusing an empty landscape stays in 3D with a usable camera")
 	_check(not _world.view_mode.view.sun.shadow_enabled, "First 3D entry respects disabled shadows before its warm-up frames")
 	await _day_clock_3d_checks()
+	await _sky_panel_3d_checks()
 	toolbar.activate(Action.VIEW_MAP)
 	_check(not _world.in_3d() and root.canvas_cull_mask == ViewMode.ALL_LAYERS and toolbar._panel.visible, "Map restores 2D drawing and the building tools")
 
@@ -587,6 +588,21 @@ func _day_clock_checks(toolbar) -> void:
 	_check(is_equal_approx(_world._day_progress, speed_progress), "Changing automatic speed keeps day_progress")
 	_world.advance_day_clock(120.0)
 	_check(absf(_world._day_progress - fposmod(speed_progress + 0.1, 1.0)) < 0.000001, "New automatic speed advances at the new rate")
+	# II-F: the sky pause (Etapa I) freezes the automatic progress too, not
+	# only the resolved JD — otherwise unpausing jumps the clock forward.
+	var sky_progress := _world._day_progress
+	_world.sky_state.time_paused = true
+	_world.advance_day_clock(600.0)
+	_check(is_equal_approx(_world._day_progress, sky_progress), "Paused sky time freezes the automatic clock")
+	_world.sky_state.time_paused = false
+	_world._set_day_phase("day")
+	var manual_jd_paused: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.sky_state.time_paused = true
+	_world.advance_day_clock(600.0)
+	var manual_jd_after: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(is_equal_approx(manual_jd_paused, manual_jd_after), "Paused sky time freezes manual flow too")
+	_world.sky_state.time_paused = false
+	_world.set_day_auto(true, 20)
 	# Season auto runs beside the day clock.
 	_world._set_season_auto(true)
 	var season_progress_before := _world._day_progress
@@ -649,6 +665,32 @@ func _day_clock_checks(toolbar) -> void:
 	time.day_date_offset = 0
 	_world._set_day_phase("day")
 	_world._set_season("summer")
+
+
+## II-F: the advanced sky panel opens over the 3D view, fits the viewport
+## and drives the same SkyState preferences there (presets, custom time).
+func _sky_panel_3d_checks() -> void:
+	var panel = _world._sky_panel
+	var state = _world.sky_state
+	var lat_before: float = state.latitude_deg
+	var lon_before: float = state.longitude_deg
+	var mode_before: String = state.time_mode
+	_world._open_sky_settings()
+	await process_frame
+	_check(panel.opened, "Advanced sky panel opens in 3D")
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel._panel), "Sky panel fits the 3D viewport")
+	panel.press("preset_south")
+	_check(is_equal_approx(state.latitude_deg, -35.0) and is_equal_approx(state.longitude_deg, 16.0), "Sky panel preset works in 3D")
+	panel.press("time_custom")
+	var hour_before: int = state.custom_hour
+	panel.press("custom_hour_plus")
+	_check(state.time_mode == "custom" and state.custom_hour == posmod(hour_before + 1, 24), "Sky panel custom hour step works in 3D")
+	panel.press("close")
+	_check(not panel.opened, "Sky panel closes in 3D")
+	state.latitude_deg = lat_before
+	state.longitude_deg = lon_before
+	state.time_mode = mode_before
+	_world._apply_sky_preference()
 
 
 ## II-C: the automatic clock keeps flowing while the 3D view shows (it
