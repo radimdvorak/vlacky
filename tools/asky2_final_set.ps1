@@ -43,20 +43,30 @@ function Invoke-Godot([string[]]$GodotArgs, [string]$LogPath, [int]$TimeoutSec =
     # Every Godot run carries a timeout and is killed when it overruns,
     # so a hung capture fails the set instead of hanging it. A nonzero
     # exit throws: a failed capture must never reach the index (P2).
-    $outLog = "$LogPath.out"
-    $errLog = "$LogPath.err"
     $argLine = ($GodotArgs | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
-    $proc = Start-Process -FilePath $Godot -ArgumentList $argLine -NoNewWindow -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+    # Diagnostics.Process, not Start-Process: on this PowerShell its
+    # ExitCode stays empty after exit, which would mask every failure.
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $Godot
+    $psi.Arguments = $argLine
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoNewWindow = $true
+    $proc = New-Object Diagnostics.Process
+    $proc.StartInfo = $psi
+    [void]$proc.Start()
+    $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+    $stderrTask = $proc.StandardError.ReadToEndAsync()
     if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
         $proc.Kill()
         $proc.WaitForExit()
-        Get-Content $outLog, $errLog -ErrorAction SilentlyContinue | Set-Content $LogPath -Encoding UTF8
+        (@($stdoutTask.Result, $stderrTask.Result) | Set-Content $LogPath -Encoding UTF8)
         throw "Godot timed out after ${TimeoutSec}s (log $LogPath): $($GodotArgs -join ' ')"
     }
-    $proc.Refresh()
+    $proc.WaitForExit()
     $exit = $proc.ExitCode
-    Get-Content $outLog, $errLog -ErrorAction SilentlyContinue | Set-Content $LogPath -Encoding UTF8
-    Remove-Item $outLog, $errLog -ErrorAction SilentlyContinue
+    (@($stdoutTask.Result, $stderrTask.Result) | Set-Content $LogPath -Encoding UTF8)
     if ($exit -ne 0) { throw "Godot exit=$exit (see $LogPath): $($GodotArgs -join ' ')" }
 }
 function Assert-FreshFile([string]$Path) {
