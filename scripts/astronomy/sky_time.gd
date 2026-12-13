@@ -83,6 +83,18 @@ var clock_events: Dictionary = {}
 var clock_events_prev: Dictionary = {}
 var clock_events_next: Dictionary = {}
 var clock_events_key := ""
+## Cached cycle boundaries for the stored events (built once in
+## `set_clock_events`; the per-frame resolution used to rebuild them
+## twice per call — sorting the neighbours' event lists each time).
+## The scalar signature guards against direct `clock_events`
+## assignment bypassing `set_clock_events`.
+var _cached_boundaries: Array = []
+var _cached_prev_boundaries: Array = []
+var _bc_key := ""
+var _bc_start_cur := NAN
+var _bc_start_prev := NAN
+var _bc_start_next := NAN
+var _bc_transit_cur := NAN
 ## External simulation pause mirrored by Main: freezes the resolved JD
 ## exactly like `time_paused` (the automatic `real` source included, so
 ## a paused game never samples ahead into changing phases/lamps).
@@ -90,9 +102,21 @@ var clock_paused := false
 ## Injectable system-time source for tests (unix seconds); empty means
 ## the real Time.get_unix_time_from_system().
 var real_now_provider: Callable = Callable()
+## Injectable system-zone offset source for tests (unix seconds ->
+## minutes east of UTC); empty means the OS bias right now. A historical
+## or frozen instant in "real" mode resolves through this provider (or
+## the frozen capture below), never through the live bias alone, so a
+## pause spanning a DST change keeps the offset of the frozen instant.
+var real_offset_provider: Callable = Callable()
+var _frozen_offset_minutes := 0
+var _last_real_offset_minutes := 0
+var _last_real_offset_valid := false
 ## Whole game days rolled over from clock_progress wraps, added to the
 ## source civil date (session state; the saved world keeps only the
-## fractional progress).
+## fractional progress). A day wrap ALWAYS rolls the date by one day —
+## under `season_auto` too (the season fraction is a continuous base,
+## the wrap adds its whole day on top), so the resolved JD never jumps
+## back to the start of the same cycle at the wrap (review P1/P2).
 var day_date_offset := 0
 var manual_elapsed_seconds := 0.0
 var _manual_anchor_jd := 0.0
@@ -179,6 +203,21 @@ func now_unix() -> float:
 	return Time.get_unix_time_from_system()
 
 
+## System zone offset (minutes east of UTC) at a unix instant: the
+## injectable provider when set (tests evaluate the EU rule at the
+## instant itself), otherwise the OS bias right now — the only answer
+## the OS gives without a zone database, used for live instants only.
+func _system_offset_minutes_at_unix(unix_sec: float) -> int:
+	if real_offset_provider.is_valid():
+		var value: float = float(real_offset_provider.call(unix_sec))
+		if is_finite(value):
+			return clampi(int(round(value)), -720, 840)
+	var zone := Time.get_time_zone_from_system()
+	if zone.has("bias"):
+		return clampi(int(zone["bias"]), -720, 840)
+	return utc_offset_minutes
+
+
 func resolve_jd_utc(season := "summer", season_auto := false, season_progress := 0.0) -> float:
 	if _is_frozen():
 		if not _frozen_valid:
@@ -187,6 +226,11 @@ func resolve_jd_utc(season := "summer", season_auto := false, season_progress :=
 			# running behind the pause): the caller resolved moments
 			# ago, so that instant is the pause point.
 			_frozen_jd_utc = _last_jd_utc if is_finite(_last_jd_utc) else _resolve_jd_utc_unfrozen(season, season_auto, season_progress)
+			# Capture the zone offset of the frozen instant with it: after
+			# a DST change the live OS bias no longer describes the
+			# paused moment (review P1, panel status while paused).
+			if time_mode == "real":
+				_frozen_offset_minutes = _last_real_offset_minutes if _last_real_offset_valid else _system_offset_minutes_at_unix(now_unix())
 			_frozen_valid = true
 		elif time_mode == "game":
 			# Keep the season cycle tracking current even while frozen, so
@@ -196,6 +240,9 @@ func resolve_jd_utc(season := "summer", season_auto := false, season_progress :=
 		return _frozen_jd_utc
 	_frozen_valid = false
 	_last_jd_utc = _resolve_jd_utc_unfrozen(season, season_auto, season_progress)
+	if time_mode == "real":
+		_last_real_offset_minutes = _system_offset_minutes_at_unix(now_unix())
+		_last_real_offset_valid = true
 	return _last_jd_utc
 
 
@@ -286,8 +333,8 @@ func _game_jd(season: String, season_auto: bool, season_progress: float) -> floa
 ## from the same frozen JD the panel shows (never from the live,
 ## still-flowing civil clock).
 func effective_offset_minutes(season := "summer", season_auto := false, season_progress := 0.0) -> int:
-	if time_mode == "game" and game_dst_eu:
-		return eu_dst_offset_minutes_at_jd(resolve_jd_utc(season, season_auto, season_progress))
+	if (time_mode == "game" and game_dst_eu) or time_mode == "real":
+		return offset_at_jd(resolve_jd_utc(season, season_auto, season_progress))
 	return utc_offset_minutes
 
 
@@ -305,17 +352,14 @@ func set_clock_progress(value: float) -> void:
 	clock_progress = fposmod(value, 1.0) if is_finite(value) else 0.0
 
 
-## Advances progress by a delta without touching the date rollover
-## offset (Main uses this under `season_auto`, where the season
-## fraction alone drives the civil date — review P2.5).
-func add_clock_progress_unoffset(delta: float) -> void:
-	if is_finite(delta):
-		clock_progress = fposmod(clock_progress + delta, 1.0)
-
-
 ## Advances the automatic clock by a progress delta (Main computes
-## delta / (day_auto_minutes * 60)); whole-day wraps roll the civil date
-## forward inside the season window. Returns the wrap count.
+## delta / (day_auto_minutes * 60)); whole-day wraps ALWAYS roll the
+## civil date forward by the wrap count — under `season_auto` too,
+## where the season fraction is a continuous base instant and each
+## wrap adds its whole day on top. Wrapping without the rollover
+## (the former unoffset path) returned the JD to the start of the
+## same cycle whenever the seasonal date stayed put, breaking
+## monotonicity (review P1/P2). Returns the wrap count.
 func add_clock_progress(delta: float) -> int:
 	if not is_finite(delta) or delta == 0.0:
 		return 0
@@ -336,8 +380,34 @@ func set_clock_events(key: String, events: Dictionary, events_prev: Dictionary =
 	clock_events = events
 	clock_events_prev = events_prev
 	clock_events_next = events_next
+	# Build the cycle boundaries once with the events; steady frames
+	# then resolve against the cache instead of rebuilding (and
+	# re-sorting) the neighbours' event lists per call.
+	_cached_boundaries = cycle_boundaries(clock_events_prev, clock_events, clock_events_next)
+	_cached_prev_boundaries = _compute_prev_boundaries()
+	_capture_boundaries_signature()
 	if clock_mode == "manual":
 		_recompute_manual_anchor()
+
+
+func _capture_boundaries_signature() -> void:
+	_bc_key = clock_events_key
+	_bc_start_cur = _dict_jd(clock_events, "day_start_jd_utc")
+	_bc_start_prev = _dict_jd(clock_events_prev, "day_start_jd_utc")
+	_bc_start_next = _dict_jd(clock_events_next, "day_start_jd_utc")
+	_bc_transit_cur = _dict_jd(clock_events, "transit_jd_utc")
+
+
+static func _sig_eq(a: float, b: float) -> bool:
+	return a == b or (is_nan(a) and is_nan(b))
+
+
+func _boundaries_cache_valid() -> bool:
+	return _bc_key == clock_events_key \
+		and _sig_eq(_bc_start_cur, _dict_jd(clock_events, "day_start_jd_utc")) \
+		and _sig_eq(_bc_start_prev, _dict_jd(clock_events_prev, "day_start_jd_utc")) \
+		and _sig_eq(_bc_start_next, _dict_jd(clock_events_next, "day_start_jd_utc")) \
+		and _sig_eq(_bc_transit_cur, _dict_jd(clock_events, "transit_jd_utc"))
 
 
 func set_manual_phase(phase: String, keep_elapsed := false) -> void:
@@ -370,12 +440,13 @@ func manual_window_seconds() -> float:
 
 
 ## Civil date [year, month, day] the day clock currently sits on: the
-## source date (season window / today / custom) plus whole-day rollovers.
-## Under `season_auto` Main advances progress without rollover offset
-## increments (see `add_clock_progress` callers), so the season
-## fraction stays the single calendar authority and the date stays
-## continuous across the season transition; the offset then only ever
-## carries a mode-toggle cycle adjustment.
+## source date (season window / today / custom) plus whole-day rollovers
+## from day-clock wraps. One rule everywhere: every wrap adds its day
+## to `day_date_offset`, also under `season_auto` — the season fraction
+## stays a continuous base (continuous across the season transition,
+## where the next window starts exactly at the previous window's end)
+## and the wrap days stack on top of it, so a wrap inside one seasonal
+## date still lands on the next civil date and the JD never rewinds.
 func clock_civil_date(season := "summer", season_auto := false, season_progress := 0.0) -> Array:
 	var base: Array
 	match time_mode:
@@ -407,9 +478,7 @@ func clock_offset_minutes(season := "summer", season_auto := false, season_progr
 	if clock_use_eu_dst():
 		return _offset_for_date(clock_civil_date(season, season_auto, season_progress))
 	if time_mode == "real":
-		var zone := Time.get_time_zone_from_system()
-		if zone.has("bias"):
-			return clampi(int(zone["bias"]), -720, 840)
+		return _system_offset_minutes_at_unix(now_unix())
 	return utc_offset_minutes
 
 
@@ -417,9 +486,7 @@ func _offset_for_date(date: Array) -> int:
 	if clock_use_eu_dst():
 		return eu_dst_offset_minutes(int(date[0]), int(date[1]), int(date[2]))
 	if time_mode == "real":
-		var zone := Time.get_time_zone_from_system()
-		if zone.has("bias"):
-			return clampi(int(zone["bias"]), -720, 840)
+		return _system_offset_minutes_at_unix(now_unix())
 	return utc_offset_minutes
 
 
@@ -512,6 +579,8 @@ static func cycle_boundaries(before: Dictionary, center: Dictionary, after: Dict
 
 
 func _current_boundaries() -> Array:
+	if _boundaries_cache_valid():
+		return _cached_boundaries
 	return cycle_boundaries(clock_events_prev, clock_events, clock_events_next)
 
 
@@ -521,6 +590,12 @@ func _current_boundaries() -> Array:
 ## the previous date's dusk plus the sunset/sunrise pair around its
 ## noon — indices 0..4 stay NAN and the inverse skips those segments.
 func _prev_boundaries() -> Array:
+	if _boundaries_cache_valid():
+		return _cached_prev_boundaries
+	return _compute_prev_boundaries()
+
+
+func _compute_prev_boundaries() -> Array:
 	if clock_events_prev.is_empty() or clock_events.is_empty():
 		return []
 	var transit := _dict_jd(clock_events_prev, "transit_jd_utc")
@@ -552,12 +627,14 @@ func _auto_day_jd(season: String, season_auto: bool, season_progress: float) -> 
 	var date := clock_civil_date(season, season_auto, season_progress)
 	var offset := _offset_for_date(date)
 	var window := _civil_window_jd_at(int(date[0]), int(date[1]), int(date[2]), offset, clock_use_eu_dst())
-	var midnight := _cycle_midnight_jd()
+	# One boundaries fetch per resolution (cached with the events):
+	# the cycle midnight is bounds[0], never a second rebuild.
+	var bounds := _current_boundaries()
+	var midnight := float(bounds[0]) if not bounds.is_empty() else _event_jd("solar_midnight_jd_utc")
 	if seasonal_day_length:
 		if is_finite(midnight):
 			return midnight + clock_progress
 		return lerpf(float(window["start_jd_utc"]), float(window["end_jd_utc"]), clock_progress)
-	var bounds := _current_boundaries()
 	if bounds.is_empty():
 		if is_finite(midnight):
 			return midnight + clock_progress
@@ -609,14 +686,23 @@ func progress_for_jd(jd_utc: float) -> float:
 
 ## Civil offset (minutes) in force at a UTC instant — EU DST evaluated
 ## at the instant itself; the panel status derives its displayed date
-## and offset from the resolved (possibly frozen) JD through this.
+## and offset from the resolved (possibly frozen) JD through this, and
+## formats every displayed event with the offset of ITS OWN instant
+## (a sunrise after the spring transition keeps CEST even when the
+## displayed hour is still CET). In "real" mode an injectable provider
+## answers per instant; without one, a frozen sky keeps the offset
+## captured at the freeze (the live OS bias after a DST change would
+## rewrite the paused morning by an hour) and a live sky reads the
+## current OS bias.
 func offset_at_jd(jd_utc: float) -> int:
 	if clock_use_eu_dst():
 		return eu_dst_offset_minutes_at_jd(jd_utc)
 	if time_mode == "real":
-		var zone := Time.get_time_zone_from_system()
-		if zone.has("bias"):
-			return clampi(int(zone["bias"]), -720, 840)
+		if real_offset_provider.is_valid():
+			return _system_offset_minutes_at_unix((jd_utc - SkyMath.UNIX_EPOCH_JD) * 86400.0)
+		if _is_frozen() and _frozen_valid:
+			return _frozen_offset_minutes
+		return _system_offset_minutes_at_unix(now_unix())
 	return utc_offset_minutes
 
 

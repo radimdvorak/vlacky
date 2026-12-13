@@ -263,6 +263,14 @@ var _sun_rising_prev := true
 var _day_refreshing := false
 var _day_snap := false
 var _day_last_real_unix := 0.0
+## One unified discontinuity threshold (seconds) for the day clock: a
+## real-clock leap beyond the expected step OR a resolved-JD jump past
+## this counts as the same time jump (formerly 120 s in one place and
+## 180 s in the other, so a 3-minute leap snapped the sampling but
+## never reached the discs — review P2). The jump is stamped on the
+## sample with a fresh `_day_jump_id` so the sky consumes it once.
+const DAY_JUMP_THRESHOLD_SECONDS := 120.0
+var _day_jump_id := 0
 ## Tab A7 follow-up: automatic phase/lamp changes take the light path
 ## (`_apply_light_change`) instead of the full `_apply_environment`
 ## (measured 132,9 ms hitch at the Evening->Night transition there).
@@ -913,9 +921,12 @@ func _process(delta: float) -> void:
 	if _day_sample_timer >= 0.25 or _day_snap:
 		_day_sample_timer = 0.0
 		var snap := _day_snap
-		_day_snap = false
+		# `_refresh_day_light` consumes `_day_snap` into the sample's
+		# time-jump stamp; clear it only after the call so the jump
+		# reaches the sample (and the discs) exactly once.
 		if _refresh_day_light() or snap:
 			_apply_light_change()
+		_day_snap = false
 	# Back on the 2D map after light changes deferred in 3D: one full
 	# apply (outside the automatic transition frame itself).
 	var now_3d := in_3d()
@@ -4040,11 +4051,14 @@ func sky_panel_status() -> Dictionary:
 	var shown_date := [int(fields["year"]), int(fields["month"]), int(fields["day"])]
 	var events := _events_for_display_date(shown_date, jd)
 	var moon: Dictionary = SunMoon.moon_state(jd, sky_state.latitude_deg, sky_state.longitude_deg)
+	# Each event is formatted with the offset in force at ITS instant
+	# (review P1): on a DST day the displayed hour can still be CET
+	# while sunrise is already CEST (and vice versa in autumn).
 	return {
 		"date": "%d. %d. %d" % [int(fields["day"]), int(fields["month"]), int(fields["year"])],
 		"time": "%02d:%02d" % [int(fields["hour"]), int(fields["minute"])],
-		"sunrise": _local_time_text(_event_on_date(events.get("rises_jd_utc", []), shown_date, offset), offset),
-		"sunset": _local_time_text(_event_on_date(events.get("sets_jd_utc", []), shown_date, offset), offset),
+		"sunrise": _local_time_text(_event_on_date(events.get("rises_jd_utc", []), shown_date, time), time),
+		"sunset": _local_time_text(_event_on_date(events.get("sets_jd_utc", []), shown_date, time), time),
 		"moon_percent": roundi(clampf(float(moon.get("illuminated_fraction", 0.0)), 0.0, 1.0) * 100.0),
 	}
 
@@ -4065,19 +4079,23 @@ func _events_for_display_date(shown_date: Array, jd: float) -> Dictionary:
 	return {}
 
 
-## First event of a rises/sets list falling on the shown civil date.
-static func _event_on_date(list: Array, shown_date: Array, offset_minutes: int) -> Variant:
+## First event of a rises/sets list falling on the shown civil date
+## (in the event's own offset — a DST-day sunrise belongs to the date
+## its CEST wall clock shows, not to the CET reading before the jump).
+static func _event_on_date(list: Array, shown_date: Array, sky_time) -> Variant:
 	for value in list:
 		if not (value is float or value is int) or not is_finite(float(value)):
 			continue
+		var offset_minutes: int = sky_time.offset_at_jd(float(value)) if sky_time != null else 0
 		var fields := SkyMath.calendar_from_julian_date(float(value) + float(offset_minutes) / 1440.0)
 		if int(fields["year"]) == int(shown_date[0]) and int(fields["month"]) == int(shown_date[1]) and int(fields["day"]) == int(shown_date[2]):
 			return float(value)
 	return null
 
 
-func _local_time_text(jd_value, offset_minutes: int) -> String:
+func _local_time_text(jd_value, sky_time) -> String:
 	if not (jd_value is float or jd_value is int) or not is_finite(float(jd_value)): return "—"
+	var offset_minutes: int = sky_time.offset_at_jd(float(jd_value)) if sky_time != null else 0
 	var fields := SkyMath.calendar_from_julian_date(float(jd_value) + float(offset_minutes) / 1440.0)
 	return "%02d:%02d" % [int(fields["hour"]), int(fields["minute"])]
 
@@ -4172,21 +4190,20 @@ func _advance_day_clock(seconds: float, force_sample: bool) -> void:
 		match sky_state.time_mode:
 			"real":
 				var now_unix := sky_state.time.now_unix()
-				if _day_last_real_unix > 0.0 and absf(now_unix - _day_last_real_unix) > seconds + 120.0:
+				if _day_last_real_unix > 0.0 and absf(now_unix - _day_last_real_unix) > seconds + DAY_JUMP_THRESHOLD_SECONDS:
 					_day_snap = true
 				_day_last_real_unix = now_unix
 			"custom":
 				pass  # Fixed moment: renders/tests keep their instant.
 			_:
 				var minutes := _day_auto_minutes if _day_auto_minutes in WorldState.DAY_AUTO_INTERVALS else WorldState.DAY_AUTO_DEFAULT_MINUTES
-				# Under season_auto the season fraction is the single
-				# calendar authority (review P2.5): progress wraps
-				# without a rollover offset, so the two automatic
-				# calendars never add up to a rewinding date jump.
-				if _season_auto:
-					sky_state.time.add_clock_progress_unoffset(seconds / (float(minutes) * 60.0))
-				else:
-					sky_state.time.add_clock_progress(seconds / (float(minutes) * 60.0))
+				# One rollover rule (review P1/P2): a day wrap ALWAYS
+				# rolls the civil date by a day, also under
+				# season_auto — the season fraction is the continuous
+				# base and the wrap adds its day on top, so the JD
+				# stays monotonic across 0.999 -> 0.001 even while the
+				# seasonal date itself does not move.
+				sky_state.time.add_clock_progress(seconds / (float(minutes) * 60.0))
 				_day_progress = sky_state.time.clock_progress
 	else:
 		sky_state.time.clock_mode = "manual"
@@ -4210,15 +4227,14 @@ func _season_progress_for_sky() -> float:
 ## boundaries around today's noon from the neighbours' event lists).
 ## The next date's events are prefetched on a worker thread right
 ## after a date lands, so the midnight rollover never pays the
-## computation inside a frame. A season change restarts the
-## whole-day rollover counter (manual-season mode only; under
-## season_auto the fraction alone drives the date).
+## computation inside a frame. A manual season change restarts the
+## whole-day rollover counter (the rollovers belong to the old
+## season's date); under `season_auto` the season transition is
+## continuous (the next window starts where the previous ended), so
+## the wrap counter stays and the date never jumps.
 func _ensure_day_events() -> String:
 	var time := sky_state.time
 	if _season != _day_last_season:
-		# Manual-season rollovers belong to the old season's date; under
-		# season_auto the offset only carries a toggle adjustment and
-		# stays (resetting it there would jump the date by a day).
 		if not _season_auto:
 			time.day_date_offset = 0
 		_day_last_season = _season
@@ -4354,7 +4370,16 @@ func _refresh_day_light(force := false) -> bool:
 	# altitude a few minutes either side, never from a stale previous
 	# sample; steady sampling keeps the comparison (an unchanged
 	# instant keeps the last direction instead of reading as rising).
-	var time_jump := not is_finite(_day_last_jd) or absf(jd - _day_last_jd) * 86400.0 > 180.0
+	# Unified jump detection (review P2): the JD discontinuity past the
+	# shared threshold OR a pending real-clock snap from
+	# `_advance_day_clock` — one flag, consumed here exactly once and
+	# stamped with a fresh id so the sky snaps fade/discs on that one
+	# sample instead of re-delivering the flag every frame until the
+	# next sample overwrites it.
+	var time_jump := not is_finite(_day_last_jd) or absf(jd - _day_last_jd) * 86400.0 > DAY_JUMP_THRESHOLD_SECONDS or _day_snap
+	_day_snap = false
+	if time_jump:
+		_day_jump_id += 1
 	var rising := false
 	if time_jump:
 		var ahead: Dictionary = SunMoon.sun_state(jd + 240.0 / 86400.0, sky_state.latitude_deg, sky_state.longitude_deg)
@@ -4369,6 +4394,7 @@ func _refresh_day_light(force := false) -> bool:
 	var shadow_prev := bool(previous.get("shadow_low", false)) if not previous.is_empty() else _day_phase != "day"
 	var sample := DayLight.sample(sun_alt, rising, float(moon["alt_deg"]), float(moon["illuminated_fraction"]),
 		_day_auto, _day_phase, _weather, true, shadow_prev, 0.0, _day_transit_alt, time_jump)
+	sample["time_jump_id"] = _day_jump_id
 	if DayLight.sample_changed(previous, sample):
 		world_state.day_light_revision += 1
 	world_state.day_light_sample = sample
