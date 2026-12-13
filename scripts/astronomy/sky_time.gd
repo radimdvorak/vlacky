@@ -11,7 +11,10 @@ extends RefCounted
 ##   local `night_hour`, plus elapsed simulated seconds. The UTC offset
 ##   follows the EU daylight-saving rule (CET +60, CEST +120) unless
 ##   `game_dst_eu` is off, in which case `utc_offset_minutes` applies.
-## - "real": the device's current UTC instant.
+## - "real": the device's current UTC instant. Civil formatting
+##   follows the EU DST rule at the asked instant when the device
+##   zone is central-European; other zones keep the current OS bias
+##   (Godot 4.7 has no per-instant zone API — see `offset_at_jd`).
 ## - "custom": a fully deterministic civil date/time + offset (tests,
 ##   renders, variant comparisons).
 ## - "real_date_game_time": today's real calendar date at the game
@@ -108,6 +111,14 @@ var real_now_provider: Callable = Callable()
 ## the frozen capture below), never through the live bias alone, so a
 ## pause spanning a DST change keeps the offset of the frozen instant.
 var real_offset_provider: Callable = Callable()
+## Injectable system-zone description for tests: Callable returning
+## a Dictionary like `Time.get_time_zone_from_system()` (keys
+## "bias" in minutes and "name"); empty means the real OS answer.
+## Godot 4.7 exposes only the CURRENT bias/name — the getter takes
+## no instant and `get_datetime_dict_from_unix_time` is UTC — so a
+## central-European device zone is recognised from this pair and
+## its DST answered with the EU rule at the asked instant.
+var system_zone_provider: Callable = Callable()
 var _frozen_offset_minutes := 0
 var _last_real_offset_minutes := 0
 var _last_real_offset_valid := false
@@ -217,16 +228,28 @@ func now_unix() -> float:
 	return Time.get_unix_time_from_system()
 
 
+## System zone description like `Time.get_time_zone_from_system()`
+## ({"bias": minutes, "name": String}): the injectable provider when
+## set (tests), otherwise the OS answer right now.
+func _system_zone_dict() -> Dictionary:
+	if system_zone_provider.is_valid():
+		var value = system_zone_provider.call()
+		if value is Dictionary:
+			return value
+	return Time.get_time_zone_from_system()
+
+
 ## System zone offset (minutes east of UTC) at a unix instant: the
-## injectable provider when set (tests evaluate the EU rule at the
-## instant itself), otherwise the OS bias right now — the only answer
-## the OS gives without a zone database, used for live instants only.
+## injectable per-instant provider when set (tests evaluate the EU
+## rule at the instant itself), otherwise the current OS bias —
+## the only answer the OS gives without a zone database, used for
+## live instants only.
 func _system_offset_minutes_at_unix(unix_sec: float) -> int:
 	if real_offset_provider.is_valid():
 		var value: float = float(real_offset_provider.call(unix_sec))
 		if is_finite(value):
 			return clampi(int(round(value)), -720, 840)
-	var zone := Time.get_time_zone_from_system()
+	var zone := _system_zone_dict()
 	if zone.has("bias"):
 		return clampi(int(zone["bias"]), -720, 840)
 	return utc_offset_minutes
@@ -341,15 +364,13 @@ func _game_jd(season: String, season_auto: bool, season_progress: float) -> floa
 	return civil_jd - float(offset_cet) / 1440.0
 
 
-## Effective civil offset (minutes) for a game-mode date, honouring the
-## EU DST helper; used for status labels and custom-mode conversions.
-## Derived from the RESOLVED instant itself, so while paused it comes
-## from the same frozen JD the panel shows (never from the live,
-## still-flowing civil clock).
+## Effective civil offset (minutes) at the resolved instant, for
+## status labels. Derived from the RESOLVED instant itself, so
+## while paused it comes from the same frozen JD the panel shows
+## (never from the live, still-flowing civil clock); every source
+## goes through `offset_at_jd`, so the status and the panel agree.
 func effective_offset_minutes(season := "summer", season_auto := false, season_progress := 0.0) -> int:
-	if (time_mode == "game" and game_dst_eu) or time_mode == "real":
-		return offset_at_jd(resolve_jd_utc(season, season_auto, season_progress))
-	return utc_offset_minutes
+	return offset_at_jd(resolve_jd_utc(season, season_auto, season_progress))
 
 
 # --- II-C day clock -------------------------------------------------------
@@ -470,6 +491,18 @@ func set_manual_phase(phase: String, keep_elapsed := false) -> void:
 	_recompute_manual_anchor()
 
 
+## Re-anchors manual elapsed so the resolved instant stays at
+## `jd_utc` (automatic -> manual switch without a time jump):
+## elapsed = jd - anchor, clamped to the phase window. Negative
+## inside the window when the instant sits before the anchor (the
+## Night anchor is 90 minutes before solar midnight, the derived
+## Night phase starts earlier).
+func set_manual_elapsed_for_jd(jd_utc: float) -> void:
+	if _manual_anchor_jd <= 0.0 or not is_finite(jd_utc):
+		return
+	manual_elapsed_seconds = clampf((jd_utc - _manual_anchor_jd) * 86400.0, -_manual_window_seconds, _manual_window_seconds)
+
+
 func reset_manual_clock() -> void:
 	manual_elapsed_seconds = 0.0
 	_recompute_manual_anchor()
@@ -555,6 +588,21 @@ func clock_civil_date(season := "summer", season_auto := false, season_progress 
 ## ahead of the new seasonal date at the next wrap.
 func reset_cycle_floor(season := "summer", season_auto := false, season_progress := 0.0) -> void:
 	_cycle_floor = _base_civil_date(season, season_auto, season_progress)
+	_offset_internal_write = true
+	day_date_offset = 0
+	_offset_internal_write = false
+
+
+## Rolls the cycle date one day past the currently used date (the
+## floor becomes `used + 1 day`, the signed shift clears). Used
+## when the resolved instant sits in the previous cycle's tail
+## (e.g. the Night anchor 90 minutes before solar midnight while
+## the clock date still labels the ending cycle): the coming
+## cycle's events must become current so the manual anchor lands
+## on the coming night instead of the previous one.
+func roll_cycle_date_forward(season := "summer", season_auto := false, season_progress := 0.0) -> void:
+	var used := _used_civil_date(season, season_auto, season_progress)
+	_cycle_floor = _date_from_noon_jd(_date_noon_jd(used) + 1.0)
 	_offset_internal_write = true
 	day_date_offset = 0
 	_offset_internal_write = false
@@ -790,22 +838,64 @@ func progress_for_jd(jd_utc: float) -> float:
 	return 0.0
 
 
+## Central-European zone (the CET/CEST pair following the EU DST
+## rule), recognised from the system zone description: a reported
+## name decides alone ("Central Europe Standard Time" on Windows,
+## "Europe/Prague"/"CET"/"CEST" elsewhere — a +60 bias under any
+## other name, e.g. West Africa, has no DST); only a missing name
+## falls back to the +60/+120 bias pair.
+static func _is_eu_central_zone(info: Dictionary) -> bool:
+	var zone_name := str(info.get("name", "")).strip_edges().to_lower()
+	if zone_name != "":
+		return zone_name.contains("central europe") or zone_name.contains("europe/prague") \
+			or zone_name.contains("mitteleurop") or zone_name in ["cet", "cest"]
+	var bias_value = info.get("bias")
+	if bias_value is int or bias_value is float:
+		return int(bias_value) in [60, 120]
+	return false
+
+
+## Whether civil formatting follows the EU DST rule at the asked
+## instant: the game source with `game_dst_eu`, the real and hybrid
+## sources on a central-European system zone, and the custom source
+## when its explicit offset is the CET/CEST pair on such a zone
+## (any other explicit custom offset stays verbatim).
+func _panel_dst_uses_eu_rule() -> bool:
+	match time_mode:
+		"game":
+			return game_dst_eu
+		"real", "real_date_game_time":
+			return _is_eu_central_zone(_system_zone_dict())
+		"custom":
+			return utc_offset_minutes in [60, 120] and _is_eu_central_zone(_system_zone_dict())
+	return false
+
+
 ## Civil offset (minutes) in force at a UTC instant — EU DST evaluated
 ## at the instant itself; the panel status derives its displayed date
 ## and offset from the resolved (possibly frozen) JD through this, and
 ## formats every displayed event with the offset of ITS OWN instant
 ## (a sunrise after the spring transition keeps CEST even when the
-## displayed hour is still CET). In "real" mode an injectable provider
-## answers per instant; without one, a frozen sky keeps the offset
-## captured at the freeze (the live OS bias after a DST change would
-## rewrite the paused morning by an hour) and a live sky reads the
-## current OS bias.
+## displayed hour is still CET, in every time source).
+##
+## Limitation for non-central-European system zones: Godot 4.7
+## exposes only the CURRENT bias (`Time.get_time_zone_from_system()`
+## takes no instant; on 4.7.2 `get_datetime_dict_from_unix_time` is
+## UTC), so an event across a DST transition in such a zone cannot
+## be answered — the "real" source keeps the current bias (the
+## frozen capture while paused) and the hybrid/custom sources their
+## configured offset. Central-European zones are recognised by
+## `_is_eu_central_zone` and answered with the EU rule everywhere.
+## An injectable per-instant provider (tests) outranks the zone
+## detection in the real, hybrid and custom sources.
 func offset_at_jd(jd_utc: float) -> int:
 	if clock_use_eu_dst():
 		return eu_dst_offset_minutes_at_jd(jd_utc)
+	if time_mode != "game" and real_offset_provider.is_valid():
+		return _system_offset_minutes_at_unix((jd_utc - SkyMath.UNIX_EPOCH_JD) * 86400.0)
+	if _panel_dst_uses_eu_rule():
+		return eu_dst_offset_minutes_at_jd(jd_utc)
 	if time_mode == "real":
-		if real_offset_provider.is_valid():
-			return _system_offset_minutes_at_unix((jd_utc - SkyMath.UNIX_EPOCH_JD) * 86400.0)
 		if _is_frozen() and _frozen_valid:
 			return _frozen_offset_minutes
 		return _system_offset_minutes_at_unix(now_unix())
