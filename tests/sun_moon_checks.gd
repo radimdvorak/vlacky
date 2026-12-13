@@ -1,0 +1,376 @@
+extends RefCounted
+## Sun/Moon model checks (Etapa II-A): positions, lunar phase geometry and
+## civil-day events against independent NASA JPL Horizons references in
+## tools/astronomy/sun_moon_references.json (fetched by
+## tools/astronomy/fetch_sun_moon_references.py; DE441 observer tables at
+## virtual places, never used at runtime). Angular tolerances are true
+## separations on the sphere, not raw azimuth differences: Sun <= 0.05 deg,
+## Moon topocentric <= 0.1 deg, illuminated fraction <= 0.005, chi <= 2 deg;
+## event times Sun <= 2 min, Moon <= 3 min.
+
+const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+
+const SUN_TOL_DEG := 0.05
+const MOON_TOL_DEG := 0.1
+const K_TOL := 0.005
+const CHI_TOL_DEG := 2.0
+const SUN_EVENT_TOL_MIN := 2.0
+const MOON_EVENT_TOL_MIN := 3.0
+
+
+static func run(check: Callable) -> void:
+	_delta_t_checks(check)
+	_refraction_checks(check)
+	var references := _load_references(check)
+	if not references.is_empty():
+		_position_checks(check, references["positions"])
+		_event_checks(check, references["events"])
+		_season_shape_checks(check, references["positions"])
+	_geometry_checks(check, references)
+	_civil_day_checks(check)
+	_timing_checks(check)
+
+
+static func _load_references(check: Callable) -> Dictionary:
+	var file := FileAccess.open("res://tools/astronomy/sun_moon_references.json", FileAccess.READ)
+	check.call(file != null, "Sun/Moon Horizons references file is present")
+	if file == null:
+		return {}
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	check.call(parsed is Dictionary and not (parsed as Dictionary).is_empty(), "Sun/Moon references JSON parses")
+	return parsed if parsed is Dictionary else {}
+
+
+static func _angle_diff_deg(a: float, b: float) -> float:
+	return absf(fposmod(a - b + 180.0, 360.0) - 180.0)
+
+
+static func _phase_diff(a: float, b: float) -> float:
+	var direct := absf(a - b)
+	return minf(direct, 1.0 - direct)
+
+
+static func _unit_from_ra_dec_deg(ra_deg: float, dec_deg: float) -> Vector3:
+	return SkyMath.j2000_unit_vector(deg_to_rad(ra_deg), deg_to_rad(dec_deg))
+
+
+static func _reference_world_dir(body: Dictionary, jd_utc: float, lat_deg: float, lon_deg: float) -> Vector3:
+	if body["az_deg"] != null and body["el_deg"] != null:
+		return SkyMath.horizontal_to_world_dir(deg_to_rad(float(body["el_deg"])), deg_to_rad(float(body["az_deg"])))
+	var lst := SkyMath.lst_rad(jd_utc, lon_deg)
+	var basis := SkyMath.celestial_to_world_basis(lst, deg_to_rad(lat_deg))
+	return basis * _unit_from_ra_dec_deg(float(body["ra_app_deg"]), float(body["dec_app_deg"]))
+
+
+static func _position_checks(check: Callable, positions: Array) -> void:
+	check.call(positions.size() >= 20, "Horizons references cover at least 20 instants (got %d)" % positions.size())
+	var max_sun := 0.0
+	var max_moon := 0.0
+	for pos in positions:
+		var entry: Dictionary = pos
+		var jd := float(entry["jd_utc"])
+		var lat := float(entry["lat_deg"])
+		var lon := float(entry["lon_deg"])
+		var label := String(entry["label"])
+		var sun_ref: Dictionary = entry["sun"]
+		var moon_ref: Dictionary = entry["moon"]
+		var sun: Dictionary = SunMoon.sun_state(jd, lat, lon)
+		var moon: Dictionary = SunMoon.moon_state(jd, lat, lon)
+		var sun_err := rad_to_deg((sun["dir"] as Vector3).angle_to(_reference_world_dir(sun_ref, jd, lat, lon)))
+		var moon_err := rad_to_deg((moon["dir"] as Vector3).angle_to(_reference_world_dir(moon_ref, jd, lat, lon)))
+		max_sun = maxf(max_sun, sun_err)
+		max_moon = maxf(max_moon, moon_err)
+		check.call(sun_err <= SUN_TOL_DEG, "%s Sun direction within %.3f deg of Horizons (err %.4f)" % [label, SUN_TOL_DEG, sun_err])
+		check.call(moon_err <= MOON_TOL_DEG, "%s Moon topocentric direction within %.3f deg of Horizons (err %.4f)" % [label, MOON_TOL_DEG, moon_err])
+		# RA/Dec (apparent, topocentric) against Horizons as a second route.
+		var sun_radec_err := rad_to_deg(_unit_from_ra_dec_deg(float(sun["ra_deg"]), float(sun["dec_deg"])).angle_to(
+			_unit_from_ra_dec_deg(float(sun_ref["ra_app_deg"]), float(sun_ref["dec_app_deg"]))))
+		var moon_radec_err := rad_to_deg(_unit_from_ra_dec_deg(float(moon["ra_deg"]), float(moon["dec_deg"])).angle_to(
+			_unit_from_ra_dec_deg(float(moon_ref["ra_app_deg"]), float(moon_ref["dec_app_deg"]))))
+		check.call(sun_radec_err <= SUN_TOL_DEG, "%s Sun RA/Dec within %.3f deg of Horizons apparent (err %.4f)" % [label, SUN_TOL_DEG, sun_radec_err])
+		check.call(moon_radec_err <= MOON_TOL_DEG, "%s Moon RA/Dec within %.3f deg of Horizons apparent (err %.4f)" % [label, MOON_TOL_DEG, moon_radec_err])
+		if entry.has("derived"):
+			var derived: Dictionary = entry["derived"]
+			check.call(absf(float(moon["illuminated_fraction"]) - float(derived["illuminated_fraction"])) <= K_TOL,
+				"%s illuminated fraction within %.3f (got %.4f, want %.4f)" % [label, K_TOL, float(moon["illuminated_fraction"]), float(derived["illuminated_fraction"])])
+			check.call(absf(float(moon["phase_angle_deg"]) - float(derived["phase_angle_deg"])) <= 0.5,
+				"%s phase angle within 0.5 deg (got %.3f, want %.3f)" % [label, float(moon["phase_angle_deg"]), float(derived["phase_angle_deg"])])
+			check.call(absf(float(moon["elongation_deg"]) - float(derived["elongation_deg"])) <= 0.1,
+				"%s elongation within 0.1 deg (got %.3f, want %.3f)" % [label, float(moon["elongation_deg"]), float(derived["elongation_deg"])])
+			check.call(_phase_diff(float(moon["phase"]), float(derived["phase"])) <= 0.01,
+				"%s phase within 0.01 (got %.4f, want %.4f)" % [label, float(moon["phase"]), float(derived["phase"])])
+			check.call(_angle_diff_deg(float(moon["chi_deg"]), float(derived["position_angle_bright_limb_deg"])) <= CHI_TOL_DEG,
+				"%s bright-limb position angle chi within %.1f deg (got %.2f, want %.2f)" % [label, CHI_TOL_DEG, float(moon["chi_deg"]), float(derived["position_angle_bright_limb_deg"])])
+			check.call(_angle_diff_deg(float(moon["q_deg"]), float(derived["parallactic_angle_deg"])) <= CHI_TOL_DEG,
+				"%s parallactic angle q within %.1f deg (got %.2f, want %.2f)" % [label, CHI_TOL_DEG, float(moon["q_deg"]), float(derived["parallactic_angle_deg"])])
+			# Waxing flips exactly at new/full; within 0.003 of the boundary
+			# phase the two ephemerides may legitimately disagree on the side.
+			var ref_phase := float(derived["phase"])
+			var near_boundary := ref_phase < 0.003 or ref_phase > 0.997 or absf(ref_phase - 0.5) < 0.003
+			check.call(near_boundary or bool(moon["waxing"]) == bool(derived["waxing"]),
+				"%s waxing flag matches (got %s, want %s)" % [label, str(moon["waxing"]), str(derived["waxing"])])
+		if label == "below_horizon":
+			check.call(float(sun["alt_deg"]) < 0.0 and float(moon["alt_deg"]) < 0.0,
+				"below_horizon instant has both bodies under the horizon (Sun %.1f, Moon %.1f)" % [float(sun["alt_deg"]), float(moon["alt_deg"])])
+	print("SunMoon positions: max Sun err %.4f deg, max Moon err %.4f deg over %d instants" % [max_sun, max_moon, positions.size()])
+
+
+static func _delta_t_checks(check: Callable) -> void:
+	var jd_2026 := SkyMath.julian_date(2026, 7, 15, 12, 0, 0.0, 0)
+	var dt_2026 := SunMoon.delta_t_seconds(jd_2026)
+	check.call(dt_2026 > 65.0 and dt_2026 < 80.0, "Delta-T in 2026 is about 69 s (got %.2f)" % dt_2026)
+	check.call(absf((SunMoon.jd_tt_from_utc(jd_2026) - jd_2026) * 86400.0 - dt_2026) < 0.001, "TT = UTC + Delta-T")
+	var dt_1900 := SunMoon.delta_t_seconds(SkyMath.julian_date(1900, 6, 15, 12, 0, 0.0, 0))
+	check.call(dt_1900 > -5.0 and dt_1900 < 1.0, "Delta-T in 1900 is about -2 s (got %.2f)" % dt_1900)
+	var dt_2100 := SunMoon.delta_t_seconds(SkyMath.julian_date(2100, 6, 15, 12, 0, 0.0, 0))
+	check.call(dt_2100 > 190.0 and dt_2100 < 215.0, "Delta-T in 2100 is about 203 s (got %.2f)" % dt_2100)
+	check.call(SunMoon.delta_t_seconds(jd_2026 + 30.0) > SunMoon.delta_t_seconds(jd_2026), "Delta-T grows slowly with the years")
+
+
+static func _refraction_checks(check: Callable) -> void:
+	var r0 := SunMoon.refraction_deg(0.0)
+	check.call(r0 > 0.44 and r0 < 0.52, "Refraction at the horizon is about 29 arcmin (got %.3f deg)" % r0)
+	var r10 := SunMoon.refraction_deg(10.0)
+	check.call(r10 > 0.07 and r10 < 0.11, "Refraction at 10 deg is about 5.4 arcmin (got %.3f deg)" % r10)
+	check.call(SunMoon.refraction_deg(45.0) < 0.02, "Refraction at 45 deg is below 0.02 deg")
+	check.call(SunMoon.refraction_deg(90.0) >= 0.0, "Refraction at the zenith is ~0")
+	check.call(r0 > r10 and r10 > SunMoon.refraction_deg(45.0), "Refraction decreases with altitude")
+	check.call(absf(SunMoon.apparent_altitude_deg(0.0) - r0) < 1e-12, "Apparent altitude = true + refraction")
+	# Upper limb at the apparent horizon: Sun centre true alt about -0.58 deg
+	# raises to apparent ~0; model refraction agrees within 0.05 deg there.
+	check.call(absf(SunMoon.apparent_altitude_deg(-0.583) - 0.0) < 0.05,
+		"True alt -0.583 deg appears on the horizon (got %.3f)" % SunMoon.apparent_altitude_deg(-0.583))
+
+
+static func _jd_minutes_diff(a: Variant, b: Variant) -> float:
+	if a == null or b == null:
+		return INF
+	return absf(float(a) - float(b)) * 1440.0
+
+
+static func _event_time_check(check: Callable, label: String, key: String, actual: Dictionary, expected: Dictionary, tol_min: float) -> void:
+	var got: Variant = actual.get(key)
+	var want: Variant = expected.get(key)
+	check.call((got == null) == (want == null),
+		"%s %s presence matches Horizons (got %s, want %s)" % [label, key, str(got), str(want)])
+	if got != null and want != null:
+		var minutes := _jd_minutes_diff(got, want)
+		check.call(minutes <= tol_min, "%s %s within %.1f min (err %.2f min)" % [label, key, tol_min, minutes])
+
+
+static func _event_checks(check: Callable, events: Array) -> void:
+	check.call(events.size() >= 12, "Horizons references cover at least 12 event days (got %d)" % events.size())
+	var max_sun_min := 0.0
+	for case in events:
+		var entry: Dictionary = case
+		var label := String(entry["label"])
+		var year := int(entry["year"])
+		var month := int(entry["month"])
+		var day := int(entry["day"])
+		var lat := float(entry["lat_deg"])
+		var lon := float(entry["lon_deg"])
+		var use_dst := bool(entry["use_eu_dst"])
+		var offset := 60 if entry["utc_offset_minutes"] == null else int(entry["utc_offset_minutes"])
+		var sun: Dictionary = SunMoon.sun_events(year, month, day, lat, lon, offset, use_dst)
+		var moon: Dictionary = SunMoon.moon_events(year, month, day, lat, lon, offset, use_dst)
+		# Map the JSON reference keys (rise/set, nested twilight) onto the
+		# model's flat event keys before comparing.
+		var ref_sun_raw: Dictionary = entry["sun"]
+		var ref_sun: Dictionary = {
+			"sunrise_jd_utc": ref_sun_raw.get("rise_jd_utc"),
+			"sunset_jd_utc": ref_sun_raw.get("set_jd_utc"),
+			"transit_jd_utc": ref_sun_raw.get("transit_jd_utc"),
+			"solar_midnight_jd_utc": ref_sun_raw.get("solar_midnight_jd_utc"),
+			"transit_alt_deg": ref_sun_raw.get("transit_alt_deg"),
+			"always_up": ref_sun_raw.get("always_up"),
+			"always_down": ref_sun_raw.get("always_down"),
+			"day_length_hours": ref_sun_raw.get("day_length_hours"),
+			"civil_dawn_jd_utc": (ref_sun_raw.get("civil", {}) as Dictionary).get("dawn_jd_utc"),
+			"civil_dusk_jd_utc": (ref_sun_raw.get("civil", {}) as Dictionary).get("dusk_jd_utc"),
+			"nautical_dawn_jd_utc": (ref_sun_raw.get("nautical", {}) as Dictionary).get("dawn_jd_utc"),
+			"nautical_dusk_jd_utc": (ref_sun_raw.get("nautical", {}) as Dictionary).get("dusk_jd_utc"),
+			"astronomical_dawn_jd_utc": (ref_sun_raw.get("astronomical", {}) as Dictionary).get("dawn_jd_utc"),
+			"astronomical_dusk_jd_utc": (ref_sun_raw.get("astronomical", {}) as Dictionary).get("dusk_jd_utc"),
+		}
+		var ref_moon_raw: Dictionary = entry["moon"]
+		var ref_moon: Dictionary = {
+			"moonrise_jd_utc": ref_moon_raw.get("rise_jd_utc"),
+			"moonset_jd_utc": ref_moon_raw.get("set_jd_utc"),
+			"transit_jd_utc": ref_moon_raw.get("transit_jd_utc"),
+			"transit_alt_deg": ref_moon_raw.get("transit_alt_deg"),
+			"always_up": ref_moon_raw.get("always_up"),
+			"always_down": ref_moon_raw.get("always_down"),
+		}
+		for key in ["sunrise_jd_utc", "sunset_jd_utc", "transit_jd_utc", "solar_midnight_jd_utc",
+				"civil_dawn_jd_utc", "civil_dusk_jd_utc", "nautical_dawn_jd_utc", "nautical_dusk_jd_utc",
+				"astronomical_dawn_jd_utc", "astronomical_dusk_jd_utc"]:
+			_event_time_check(check, label + " Sun", key, sun, ref_sun, SUN_EVENT_TOL_MIN)
+			if sun.get(key) != null and ref_sun.get(key) != null:
+				max_sun_min = maxf(max_sun_min, _jd_minutes_diff(sun[key], ref_sun[key]))
+		check.call(bool(sun["always_up"]) == bool(ref_sun["always_up"]) and bool(sun["always_down"]) == bool(ref_sun["always_down"]),
+			"%s Sun polar flags match (up %s/%s, down %s/%s)" % [label, str(sun["always_up"]), str(ref_sun["always_up"]), str(sun["always_down"]), str(ref_sun["always_down"])])
+		check.call(absf(float(sun["transit_alt_deg"]) - float(ref_sun["transit_alt_deg"])) <= 0.1,
+			"%s Sun transit altitude within 0.1 deg (got %.3f, want %.3f)" % [label, float(sun["transit_alt_deg"]), float(ref_sun["transit_alt_deg"])])
+		if ref_sun["day_length_hours"] != null and sun["day_length_hours"] != null:
+			check.call(absf(float(sun["day_length_hours"]) - float(ref_sun["day_length_hours"])) <= 0.05,
+				"%s day length within 0.05 h (got %.3f, want %.3f)" % [label, float(sun["day_length_hours"]), float(ref_sun["day_length_hours"])])
+		else:
+			check.call((sun["day_length_hours"] == null) == (ref_sun["day_length_hours"] == null),
+				"%s day length presence matches" % label)
+		for key in ["moonrise_jd_utc", "moonset_jd_utc", "transit_jd_utc"]:
+			_event_time_check(check, label + " Moon", key, moon, ref_moon, MOON_EVENT_TOL_MIN)
+		check.call(bool(moon["always_up"]) == bool(ref_moon["always_up"]) and bool(moon["always_down"]) == bool(ref_moon["always_down"]),
+			"%s Moon polar flags match (up %s/%s, down %s/%s)" % [label, str(moon["always_up"]), str(ref_moon["always_up"]), str(moon["always_down"]), str(ref_moon["always_down"])])
+		check.call(absf(float(moon["transit_alt_deg"]) - float(ref_moon["transit_alt_deg"])) <= 0.15,
+			"%s Moon transit altitude within 0.15 deg (got %.3f, want %.3f)" % [label, float(moon["transit_alt_deg"]), float(ref_moon["transit_alt_deg"])])
+		check.call(_jd_minutes_diff(sun["day_start_jd_utc"], entry["day_start_jd_utc"]) <= 1.5
+			and _jd_minutes_diff(sun["day_end_jd_utc"], entry["day_end_jd_utc"]) <= 1.5,
+			"%s civil day window matches the reference window" % label)
+	print("SunMoon events: max Sun event err %.2f min over %d days" % [max_sun_min, events.size()])
+
+
+static func _season_shape_checks(check: Callable, positions: Array) -> void:
+	var by_label := {}
+	for pos in positions:
+		by_label[String(pos["label"])] = pos
+	var june: Dictionary = by_label.get("season_june_solstice", {})
+	var dec: Dictionary = by_label.get("season_december_solstice", {})
+	var march: Dictionary = by_label.get("season_march_equinox", {})
+	var sept: Dictionary = by_label.get("season_september_equinox", {})
+	check.call(not june.is_empty() and float(SunMoon.sun_geocentric(float(june["jd_utc"]))["dec_deg"]) > 23.3,
+		"June solstice Sun declination is about +23.44 deg")
+	check.call(not dec.is_empty() and float(SunMoon.sun_geocentric(float(dec["jd_utc"]))["dec_deg"]) < -23.3,
+		"December solstice Sun declination is about -23.44 deg")
+	check.call(not march.is_empty() and absf(float(SunMoon.sun_geocentric(float(march["jd_utc"]))["dec_deg"])) < 0.15,
+		"March equinox Sun declination is about 0")
+	check.call(not sept.is_empty() and absf(float(SunMoon.sun_geocentric(float(sept["jd_utc"]))["dec_deg"])) < 0.15,
+		"September equinox Sun declination is about 0")
+	var phase_new: Dictionary = by_label.get("phase_new", {})
+	var phase_full: Dictionary = by_label.get("phase_full", {})
+	check.call(not phase_new.is_empty() and float(SunMoon.moon_state(float(phase_new["jd_utc"]), 49.0, 16.0)["illuminated_fraction"]) < 0.01,
+		"At the 2026 new moon the illuminated fraction is near zero")
+	check.call(not phase_full.is_empty() and float(SunMoon.moon_state(float(phase_full["jd_utc"]), 49.0, 16.0)["illuminated_fraction"]) > 0.99,
+		"At the 2026 full moon the illuminated fraction is near one")
+
+
+static func _geometry_checks(check: Callable, references: Dictionary) -> void:
+	var jd := SkyMath.julian_date(2026, 7, 15, 17, 0, 0.0, 0)
+	for lat in [49.0, 0.0, -35.0, 69.6]:
+		var sun: Dictionary = SunMoon.sun_state(jd, lat, 16.0)
+		var moon: Dictionary = SunMoon.moon_state(jd, lat, 16.0)
+		var lst := SkyMath.lst_rad(jd, 16.0)
+		var basis := SkyMath.celestial_to_world_basis(lst, deg_to_rad(lat))
+		var sun_via_basis: Vector3 = basis * _unit_from_ra_dec_deg(float(sun["ra_deg"]), float(sun["dec_deg"]))
+		var moon_via_basis: Vector3 = basis * _unit_from_ra_dec_deg(float(moon["ra_deg"]), float(moon["dec_deg"]))
+		check.call(rad_to_deg((sun["dir"] as Vector3).angle_to(sun_via_basis)) < 1e-4,
+			"Sun world dir matches SkyMath basis route at lat %.1f" % lat)
+		check.call(rad_to_deg((moon["dir"] as Vector3).angle_to(moon_via_basis)) < 1e-4,
+			"Moon world dir matches SkyMath basis route at lat %.1f" % lat)
+		var sun_altaz := SkyMath.world_dir_to_alt_az(sun["dir"])
+		check.call(absf(rad_to_deg(sun_altaz.x) - float(sun["alt_deg"])) < 1e-4
+			and _angle_diff_deg(rad_to_deg(sun_altaz.y), float(sun["az_deg"])) < 1e-3,
+			"Sun alt/az round-trips through the world dir at lat %.1f" % lat)
+	# Topocentric parallax is real and large for the Moon: removing it
+	# (geocentric direction instead) must differ measurably, ~1 deg low.
+	var moon_state: Dictionary = SunMoon.moon_state(jd, 49.0, 16.0)
+	var geo_alt := SunMoon.moon_geocentric_altitude_deg(jd, 49.0, 16.0).x
+	var topo_alt := float(moon_state["alt_deg"])
+	check.call(absf(topo_alt - geo_alt) > 0.1,
+		"Moon topocentric altitude differs from geocentric by parallax (topo %.3f vs geo %.3f)" % [topo_alt, geo_alt])
+	check.call(float(moon_state["horizontal_parallax_deg"]) > 0.85 and float(moon_state["horizontal_parallax_deg"]) < 1.05,
+		"Moon horizontal parallax is about 0.95 deg (got %.3f)" % float(moon_state["horizontal_parallax_deg"]))
+	check.call(float(moon_state["distance_km"]) > 340000.0 and float(moon_state["distance_km"]) < 420000.0,
+		"Moon distance is in the normal perigee-apogee range (got %.0f km)" % float(moon_state["distance_km"]))
+	# Phase advances monotonically through a lunation starting at the
+	# referenced 2026 new moon; waxing holds until just past full.
+	var positions: Array = references.get("positions", [])
+	var new_jd := 0.0
+	for pos in positions:
+		if String(pos["label"]) == "phase_new":
+			new_jd = float(pos["jd_utc"])
+	if new_jd > 0.0:
+		var previous := -1.0
+		var monotonic := true
+		var saw_waxing := false
+		var saw_waning := false
+		for step in 41:
+			var m: Dictionary = SunMoon.moon_state(new_jd + float(step) * 18.0 / 24.0, 49.0, 16.0)
+			var phase := float(m["phase"])
+			if previous >= 0.0:
+				var step_up := fposmod(phase - previous, 1.0)
+				monotonic = monotonic and step_up > 0.0 and step_up < 0.1
+			previous = phase
+			saw_waxing = saw_waxing or bool(m["waxing"])
+			saw_waning = saw_waning or not bool(m["waxing"])
+		check.call(monotonic, "Lunar phase advances monotonically over a lunation")
+		check.call(saw_waxing and saw_waning, "Lunation contains both waxing and waning halves")
+	# Both bodies below the horizon still return valid unit world dirs.
+	var night_jd := SkyMath.julian_date(2026, 1, 15, 20, 0, 0.0, 0)
+	var night_moon: Dictionary = SunMoon.moon_state(night_jd, 49.0, 16.0)
+	var night_sun: Dictionary = SunMoon.sun_state(night_jd, 49.0, 16.0)
+	check.call(absf((night_moon["dir"] as Vector3).length() - 1.0) < 1e-6
+		and absf((night_sun["dir"] as Vector3).length() - 1.0) < 1e-6,
+		"World dirs stay unit length below the horizon")
+
+
+static func _civil_day_checks(check: Callable) -> void:
+	var spring: Dictionary = SunMoon.civil_day_window_jd(2026, 3, 29, 0, true)
+	check.call(absf((float(spring["end_jd_utc"]) - float(spring["start_jd_utc"])) * 24.0 - 23.0) < 1e-6,
+		"EU DST spring day 2026-03-29 is 23 hours long")
+	var autumn: Dictionary = SunMoon.civil_day_window_jd(2026, 10, 25, 0, true)
+	check.call(absf((float(autumn["end_jd_utc"]) - float(autumn["start_jd_utc"])) * 24.0 - 25.0) < 1e-6,
+		"EU DST autumn day 2026-10-25 is 25 hours long")
+	var fixed: Dictionary = SunMoon.civil_day_window_jd(2026, 3, 29, 60, false)
+	check.call(absf((float(fixed["end_jd_utc"]) - float(fixed["start_jd_utc"])) * 24.0 - 24.0) < 1e-9,
+		"Fixed-offset day is 24 hours long")
+	var year_end: Dictionary = SunMoon.civil_day_window_jd(2026, 12, 31, 60, false)
+	var new_year: Dictionary = SunMoon.civil_day_window_jd(2027, 1, 1, 60, false)
+	check.call(absf(float(year_end["end_jd_utc"]) - float(new_year["start_jd_utc"])) < 1e-9,
+		"Civil days join seamlessly across 31.12.2026 -> 1.1.2027")
+	# Events stay inside their civil window on a normal day.
+	var sun: Dictionary = SunMoon.sun_events(2026, 7, 15, 49.0, 16.0, 120, false)
+	check.call(float(sun["sunrise_jd_utc"]) > float(sun["day_start_jd_utc"])
+		and float(sun["sunset_jd_utc"]) < float(sun["day_end_jd_utc"])
+		and float(sun["sunrise_jd_utc"]) < float(sun["transit_jd_utc"])
+		and float(sun["transit_jd_utc"]) < float(sun["sunset_jd_utc"]),
+		"Summer sunrise < transit < sunset inside the civil day")
+	check.call(float(sun["civil_dawn_jd_utc"]) < float(sun["sunrise_jd_utc"])
+		and float(sun["sunset_jd_utc"]) < float(sun["civil_dusk_jd_utc"]),
+		"Civil twilight brackets sunrise/sunset")
+	check.call(float(sun["astronomical_dawn_jd_utc"]) < float(sun["civil_dawn_jd_utc"])
+		and float(sun["civil_dusk_jd_utc"]) < float(sun["astronomical_dusk_jd_utc"]),
+		"Twilight stages nest in the right order")
+	# Midnight sun at 69.6N on the solstice: minimum solar altitude is
+	# about +3 deg, so there is no rise/set and no twilight crossing.
+	var polar: Dictionary = SunMoon.sun_events(2026, 6, 21, 69.6, 16.0, 120, false)
+	check.call(bool(polar["always_up"]) and polar["sunrise_jd_utc"] == null
+		and float(polar["day_length_hours"]) == 24.0
+		and polar["civil_dawn_jd_utc"] == null and polar["astronomical_dawn_jd_utc"] == null,
+		"Midnight sun day: always up, 24 h, no twilight crossings")
+
+
+static func _timing_checks(check: Callable) -> void:
+	var jd0 := SkyMath.julian_date(2026, 7, 15, 17, 0, 0.0, 0)
+	# Warm up once so first-call costs do not dominate the average.
+	var _warm_sun: Dictionary = SunMoon.sun_state(jd0, 49.0, 16.0)
+	var _warm_moon: Dictionary = SunMoon.moon_state(jd0, 49.0, 16.0)
+	var iterations := 3000
+	var started := Time.get_ticks_usec()
+	var sink := 0.0
+	for i in iterations:
+		var jd := jd0 + float(i % 97) * 0.01
+		sink += float(SunMoon.sun_state(jd, 49.0, 16.0)["alt_deg"])
+		sink += float(SunMoon.moon_state(jd, 49.0, 16.0)["alt_deg"])
+	var elapsed_us := float(Time.get_ticks_usec() - started)
+	var pair_us := elapsed_us / float(iterations)
+	print("SunMoon timing: sun_state+moon_state avg %.1f us over %d pairs (sink %.1f)" % [pair_us, iterations, sink])
+	# Contract target is < 50 us on a PC; headless debug GDScript is slower,
+	# so this guard allows debug overhead while still catching regressions.
+	check.call(pair_us < 250.0, "sun+moon state pair stays fast (avg %.1f us, target < 50 us in release)" % pair_us)
+	var ev_started := Time.get_ticks_usec()
+	var _ev_sun: Dictionary = SunMoon.sun_events(2026, 7, 15, 49.0, 16.0, 120, false)
+	var _ev_moon: Dictionary = SunMoon.moon_events(2026, 7, 15, 49.0, 16.0, 120, false)
+	var ev_ms := float(Time.get_ticks_usec() - ev_started) / 1000.0
+	print("SunMoon timing: sun_events+moon_events one day %.2f ms" % ev_ms)
+	check.call(ev_ms < 120.0, "One civil day of sun+moon events stays under 120 ms (got %.2f ms)" % ev_ms)
