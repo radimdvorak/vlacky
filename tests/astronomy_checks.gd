@@ -1312,6 +1312,58 @@ static func _dst_offset_checks(check: Callable) -> void:
 	var live_jd: float = real_time.resolve_jd_utc()
 	check.call(absf((live_jd - real_jd0) * 86400.0 - 7200.0) < 1.0 and real_time.offset_at_jd(live_jd) == 120,
 		"Unfrozen real source follows the injected clock into CEST")
+	# Production zone detection (no per-instant offset provider): a
+	# central-European system zone answers the EU rule at the EVENT
+	# instant in the real, hybrid and custom (CET/CEST offset) sources,
+	# whichever side of the transition "now" sits on. Godot 4.7 exposes
+	# only the current bias/name, so tests inject the zone description.
+	var eu_zone := func() -> Dictionary: return {"bias": 60, "name": "Central Europe Standard Time"}
+	for mode in ["real", "real_date_game_time", "custom"]:
+		var zoned = SkyTime.new()
+		zoned.time_mode = mode
+		zoned.utc_offset_minutes = 60
+		zoned.system_zone_provider = eu_zone
+		check.call(zoned.offset_at_jd(spring_early) == 60 and zoned.offset_at_jd(spring_rise) == 120
+			and zoned.offset_at_jd(autumn_early) == 120 and zoned.offset_at_jd(autumn_set) == 60,
+			"EU system zone answers per-instant offsets in the %s source (spring rise %d, autumn set %d)" % [mode, zoned.offset_at_jd(spring_rise), zoned.offset_at_jd(autumn_set)])
+	# "Now" after the spring transition must not rewrite the CET moment
+	# before it (and vice versa in autumn): the EU rule follows the
+	# asked instant, never the live bias.
+	var eu_real = SkyTime.new()
+	eu_real.time_mode = "real"
+	eu_real.system_zone_provider = eu_zone
+	eu_real.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 3, 29, 0, 30, 0.0, 0)
+	check.call(eu_real.offset_at_jd(spring_rise) == 120, "Real source displayed before the spring transition formats its sunrise as CEST")
+	eu_real.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 7, 15, 12, 0, 0.0, 0)
+	check.call(eu_real.offset_at_jd(spring_early) == 60 and eu_real.offset_at_jd(autumn_set) == 60,
+		"Real source displayed in summer formats the spring morning and autumn sunset as CET")
+	eu_real.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 10, 25, 0, 30, 0.0, 0)
+	check.call(eu_real.offset_at_jd(autumn_early) == 120, "Real source displayed before the autumn transition formats the early morning as CEST")
+	# Frozen on an EU zone: the displayed instant keeps CET while an
+	# event after the transition still answers with its own CEST.
+	eu_real.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 3, 29, 0, 30, 0.0, 0)
+	var eu_frozen_jd: float = eu_real.resolve_jd_utc()
+	eu_real.time_paused = true
+	eu_real.resolve_jd_utc()
+	eu_real.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 7, 15, 12, 0, 0.0, 0)
+	check.call(eu_real.offset_at_jd(eu_frozen_jd) == 60 and eu_real.offset_at_jd(spring_rise) == 120,
+		"Frozen EU real sky keeps CET at the frozen instant and CEST at the later event")
+	# Custom keeps an explicit non-CET offset even on an EU host zone.
+	var custom_other = SkyTime.new()
+	custom_other.time_mode = "custom"
+	custom_other.utc_offset_minutes = -300
+	custom_other.system_zone_provider = eu_zone
+	check.call(custom_other.offset_at_jd(spring_rise) == -300 and custom_other.offset_at_jd(autumn_set) == -300,
+		"Custom source keeps its explicit -300 offset on an EU host zone")
+	# A named non-EU zone at the same +60 bias is not EU-central: the
+	# current bias answers (documented limitation, Godot has no
+	# per-instant zone API).
+	var west_real = SkyTime.new()
+	west_real.time_mode = "real"
+	west_real.utc_offset_minutes = 60
+	west_real.system_zone_provider = func() -> Dictionary: return {"bias": 60, "name": "West Africa Standard Time"}
+	west_real.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 3, 29, 0, 30, 0.0, 0)
+	check.call(west_real.offset_at_jd(spring_rise) == 60, "Named non-EU zone keeps the current bias (no DST rule applied)")
 
 
 ## Review P2 (jump delivery): a DayLight time jump is consumed by the

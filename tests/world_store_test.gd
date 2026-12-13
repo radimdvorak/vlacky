@@ -179,6 +179,24 @@ func _run() -> void:
 	v42_night.erase("day_progress")
 	v42_night = Store._upgrade(v42_night)
 	_check(Store.validate(v42_night) and is_equal_approx(float(v42_night.day_progress), 0.943), "Version-42 Night migrates with the night anchor progress")
+	var v42_day := morning_saved.duplicate(true)
+	v42_day.version = 42
+	v42_day.day_phase = "day"
+	v42_day.evening = false
+	v42_day.erase("day_auto")
+	v42_day.erase("day_auto_minutes")
+	v42_day.erase("day_progress")
+	v42_day = Store._upgrade(v42_day)
+	_check(Store.validate(v42_day) and is_equal_approx(float(v42_day.day_progress), 0.36), "Version-42 Day migrates with the day anchor progress")
+	var v42_evening := morning_saved.duplicate(true)
+	v42_evening.version = 42
+	v42_evening.day_phase = "evening"
+	v42_evening.evening = true
+	v42_evening.erase("day_auto")
+	v42_evening.erase("day_auto_minutes")
+	v42_evening.erase("day_progress")
+	v42_evening = Store._upgrade(v42_evening)
+	_check(Store.validate(v42_evening) and is_equal_approx(float(v42_evening.day_progress), 0.716), "Version-42 Evening migrates with the evening anchor progress")
 	for change in [["day_auto", "yes"], ["day_auto_minutes", 15], ["day_auto_minutes", 20.5], ["day_progress", 1.0], ["day_progress", -0.1], ["day_progress", "soon"], ["day_progress", NAN]]:
 		var broken_day: Dictionary = morning_saved.duplicate(true)
 		broken_day[change[0]] = change[1]
@@ -216,9 +234,14 @@ func _run() -> void:
 	_world.set_day_auto(true, 40)
 	_world.advance_day_clock(120.0)
 	var auto_progress := _world._day_progress
+	var auto_phase := _world._day_phase
 	_check(_world._save_world() == OK, "Automatic day world saves to disk")
 	await _fresh_world(path)
 	_check(_world._day_auto and _world._day_auto_minutes == 40 and absf(_world._day_progress - auto_progress) < 0.01, "Reloaded world keeps automatic mode, speed and day_progress (live clock may drift a frame or two)")
+	_world._refresh_day_light(true)
+	var reload_floor: Array = _world.sky_state.time._cycle_floor
+	var reload_base: Array = _world.sky_state.time._base_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(_world._day_phase == auto_phase and reload_floor == reload_base, "Reloaded automatic world keeps its phase and re-derives the cycle floor from the seasonal date (%s vs %s, floor %s)" % [_world._day_phase, auto_phase, str(reload_floor)])
 	_world.record_object_history = true
 	_world._set_day_phase("evening")
 	_check(_world._save_world() == OK, "Manual evening after the automatic checks saves again")

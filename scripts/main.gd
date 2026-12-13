@@ -4126,25 +4126,65 @@ func _set_sky_astronomical(value: bool) -> void:
 
 
 ## Morning / Day / Evening / Night: one undoable, savable environment
-## change. Picking a phase by hand always leaves automatic mode (the
-## current derived phase and its anchor stay, the clock restarts at the
-## phase anchor so re-enabling Auto later continues without a jump).
+## change. Picking a phase by hand always leaves automatic mode: a
+## different phase restarts the clock at that phase's anchor (so
+## re-enabling Auto later continues without a jump), while picking
+## the currently derived phase only leaves automatic mode and keeps
+## the instant.
 ## Lamps and windows follow the live `lights_on` through the `evening`
 ## view: manual Morning burns like Evening and Night.
 func _set_day_phase(phase: String) -> void:
 	if phase not in WorldState.DAY_PHASES: return
 	if not _day_auto and _day_phase == phase: return
 	var before := HistoryState.capture(self)
+	# Picking the phase the automatic clock currently shows only
+	# leaves automatic mode: the instant stays (anchor + elapsed
+	# inside its window), unlike picking another phase, which
+	# restarts at that phase's anchor by design.
+	var keep_instant := _day_auto and phase == _day_phase
+	var jd_before := 0.0
+	if keep_instant:
+		var sky_time := sky_state.time
+		sky_time.clock_mode = "auto"
+		sky_time.clock_phase = _day_phase
+		sky_time.set_clock_progress(_day_progress)
+		_ensure_day_events()
+		jd_before = sky_state.resolve_jd_utc(_season, _season_auto, _season_progress_for_sky())
 	_day_auto = false
 	world_state.set_day_phase(phase)
 	_ensure_day_events()
-	sky_state.time.set_manual_phase(phase)
+	if keep_instant:
+		_land_manual_on_jd(jd_before)
+	else:
+		sky_state.time.set_manual_phase(phase)
 	_day_progress = sky_state.time.progress_for_jd(sky_state.time.manual_anchor_jd()) if sky_state.time.manual_anchor_jd() > 0.0 else sky_state.time.anchor_progress(phase)
 	sky_state.time.set_clock_progress(_day_progress)
 	_apply_environment()
 	if record_object_history:
 		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
 	_request_save()
+
+
+## Lands the manual clock on `jd_before` after leaving automatic
+## mode (cycle toggle off, or picking the derived phase): the
+## derived phase's anchor plus the elapsed part inside its window.
+## When the instant sits in the previous cycle's tail past the
+## window end (the Night before solar midnight, while the clock
+## date still labels the ending cycle), the cycle date rolls
+## forward first so the anchor comes from the coming cycle
+## instead of landing almost a day in the past.
+func _land_manual_on_jd(jd_before: float) -> void:
+	var sky_time := sky_state.time
+	sky_time.set_manual_phase(_day_phase, true)
+	var bounds := sky_time._current_boundaries()
+	if not bounds.is_empty() and is_finite(jd_before) and sky_time.manual_anchor_jd() > 0.0 \
+			and jd_before < float(bounds[bounds.size() - 1]) \
+			and (jd_before - sky_time.manual_anchor_jd()) * 86400.0 > sky_time.manual_window_seconds():
+		sky_time.roll_cycle_date_forward(_season, _season_auto, _season_progress_for_sky())
+		_day_events_key = ""
+		_ensure_day_events()
+		sky_time.set_manual_phase(_day_phase, true)
+	sky_time.set_manual_elapsed_for_jd(jd_before)
 
 
 ## Automatic day/night cycle (II-C): one undoable, savable choice like
@@ -4175,8 +4215,26 @@ func set_day_auto(enabled: bool, minutes := -1) -> void:
 		_day_progress = sky_state.time.progress_for_jd(jd)
 		sky_state.time.set_clock_progress(_day_progress)
 	else:
+		var was_auto := _day_auto
+		var jd_before := 0.0
+		if was_auto and not enabled:
+			# Automatic -> manual without a time jump: capture the
+			# automatic instant first, then land the manual clock
+			# on it (the derived phase's anchor plus the elapsed
+			# part inside its window) instead of restarting at the
+			# anchor. Picking a phase by hand (`_set_day_phase`)
+			# still restarts at that phase's anchor by design.
+			var sky_time := sky_state.time
+			sky_time.clock_mode = "auto"
+			sky_time.clock_phase = _day_phase
+			sky_time.set_clock_progress(_day_progress)
+			_ensure_day_events()
+			jd_before = sky_state.resolve_jd_utc(_season, _season_auto, _season_progress_for_sky())
 		_day_auto = enabled
 		if minutes >= 0: _day_auto_minutes = minutes
+		if was_auto and not enabled:
+			_ensure_day_events()
+			_land_manual_on_jd(jd_before)
 	_apply_environment()
 	if record_object_history:
 		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
