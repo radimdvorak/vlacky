@@ -7,6 +7,11 @@ extends CanvasLayer
 ## only the world itself is ever tinted. Palette inputs today come from
 ## world._day_phase with moon_light 0.5; II-C will feed real astronomy
 ## values through the same sample() call.
+##
+## Drawing order inside the layer: the veil rect (plain mix, or multiply
+## via a CanvasItemMaterial for the moonlit variant — no shader), then the
+## faint additive `lift` rect, then the warm glows in normal blending, so
+## lamp pools and window halos shine over the tinted ground.
 const Palette := preload("res://scripts/day_palette_2d.gd")
 const CAR_REAR_LIGHTS: Array[Vector2] = [Vector2(-15, -5), Vector2(-15, 3)]
 const BUS_REAR_LIGHTS: Array[Vector2] = [Vector2(-28.5, -8), Vector2(-28.5, 8)]
@@ -19,6 +24,9 @@ var preview_phase := ""
 var preview_moon_light := -1.0
 var preview_variant := Palette.DEFAULT_VARIANT
 var _paint: Node2D
+var _veil_mix: Node2D
+var _veil_mul: Node2D
+var _lift_paint: Node2D
 var _params: Dictionary = {}
 var _params_key: Array = []
 
@@ -32,17 +40,40 @@ func _ready() -> void:
 	preview_phase = Palette.cli_preview_phase()
 	preview_moon_light = Palette.cli_preview_moon_light()
 	preview_variant = Palette.cli_preview_variant()
+	var mul_material := CanvasItemMaterial.new()
+	mul_material.blend_mode = CanvasItemMaterial.BLEND_MODE_MUL
+	var add_material := CanvasItemMaterial.new()
+	add_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_veil_mix = RectPaint.new()
+	_veil_mix.source = "veil"
+	_veil_mul = RectPaint.new()
+	_veil_mul.source = "veil"
+	_veil_mul.material = mul_material
+	_lift_paint = RectPaint.new()
+	_lift_paint.source = "lift"
+	_lift_paint.material = add_material
 	_paint = EveningPaint.new()
-	_paint.world = world
-	_paint.atmosphere = self
-	add_child(_paint)
+	for node in [_veil_mix, _veil_mul, _lift_paint, _paint]:
+		node.world = world
+		node.atmosphere = self
+		node.visible = false
+		add_child(node)
 
 
 func _process(_delta: float) -> void:
 	# 3D supplies its own light. Culling a canvas stops its rendering, but
 	# queue_redraw would still run all the hidden lamp/occlusion work on CPU.
-	visible = not world.in_3d() and float(params()["veil"].a) > 0.002
-	if visible: _paint.queue_redraw()
+	var palette := params()
+	var veil: Color = palette["veil"]
+	var mode: String = palette["veil_mode"]
+	visible = not world.in_3d() and (mode == "mul" or veil.a > 0.002)
+	if visible:
+		_veil_mix.visible = mode == "mix"
+		_veil_mul.visible = mode == "mul"
+		_lift_paint.visible = float(palette["lift"].a) > 0.002
+		_paint.visible = float(palette["lights"]) > 0.001
+		for node in [_veil_mix, _veil_mul, _lift_paint, _paint]:
+			if node.visible: node.queue_redraw()
 
 
 ## Live palette for the current world state (tool/preview overrides win over
@@ -58,6 +89,20 @@ func params() -> Dictionary:
 	return _params
 
 
+## One full-screen palette rect (`veil` or `lift`); the blend comes from
+## the node's CanvasItemMaterial (plain, multiply or add).
+class RectPaint extends Node2D:
+	var world: Node2D
+	var atmosphere  # The Atmosphere CanvasLayer (untyped: params() is its own).
+	var source := "veil"
+
+
+	func _draw() -> void:
+		if world.in_3d(): return  # A redraw queued just before switching views.
+		var color: Color = atmosphere.params()[source]
+		if color.a > 0.002: draw_rect(get_viewport_rect(), color)
+
+
 class EveningPaint extends Node2D:
 	var world: Node2D
 	var atmosphere  # The Atmosphere CanvasLayer (untyped: params() is its own).
@@ -66,8 +111,6 @@ class EveningPaint extends Node2D:
 	func _draw() -> void:
 		if world.in_3d(): return  # A redraw queued just before switching views.
 		var palette: Dictionary = atmosphere.params()
-		var veil: Color = palette["veil"]
-		if veil.a > 0.002: draw_rect(get_viewport_rect(), veil)
 		var lights: float = palette["lights"]
 		if lights <= 0.001: return
 		var zoom: float = world.get_canvas_transform().get_scale().x

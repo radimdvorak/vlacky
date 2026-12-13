@@ -90,6 +90,20 @@ func run() -> void:
 		await _frames(6)
 		await _shot("night_" + variant)
 
+	for spec in [["night_moonlit", 0.5], ["night_moonlit_newmoon", 0.0], ["night_moonlit_fullmoon", 1.0]]:
+		if not _wanted(spec[0]):
+			continue
+		_set_preview("night", float(spec[1]), "moonlit")
+		world._set_day_phase("night")
+		await _frames(6)
+		await _shot(spec[0])
+
+	if _wanted("phase_morning_moonlit"):
+		_set_preview("morning", 0.5, "moonlit")
+		world._set_day_phase("evening")
+		await _frames(6)
+		await _shot("phase_morning_moonlit")
+
 	if _wanted("winter_night"):
 		_set_preview("night", 0.5, "storybook")
 		world._set_season("winter")
@@ -97,6 +111,15 @@ func run() -> void:
 		world._set_day_phase("night")
 		await _frames(6)
 		await _shot("winter_night")
+		world._set_season("summer")
+
+	if _wanted("winter_night_moonlit"):
+		_set_preview("night", 0.5, "moonlit")
+		world._set_season("winter")
+		world._set_weather("clear")
+		world._set_day_phase("night")
+		await _frames(6)
+		await _shot("winter_night_moonlit")
 		world._set_season("summer")
 
 	for spec in [["night_fog", "fog", "summer"], ["night_rain", "rain", "summer"], ["night_snowfall", "snow", "winter"]]:

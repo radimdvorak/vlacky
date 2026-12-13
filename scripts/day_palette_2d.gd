@@ -7,13 +7,21 @@ extends RefCounted
 ## redesign. Atmosphere is the only consumer today.
 ##
 ## Day and Evening keyframes reproduce the 0.38.0 look exactly (veil colours
-## and glow alphas below are the legacy values, pinned by tests). The three
-## night variants (subtle/storybook/vivid, mirroring the Etapa I sky style
-## names) differ only at Night; Morning is variant-independent.
+## and glow alphas below are the legacy values, pinned by tests). The night
+## variants (subtle/storybook/vivid, mirroring the Etapa I sky style names,
+## plus moonlit) differ only at Night; Morning is variant-independent except
+## for moonlit, which also recolours the dawn.
+##
+## Two veil modes: "mix" is the classic translucent rect (all legacy and
+## subtle/storybook/vivid frames); "mul" (moonlit night and dawn) is a
+## multiplicative tint — the ground keeps its own values scaled toward blue
+## (night) or warm gold (dawn) instead of being washed toward a flat colour,
+## plus a faint additive `lift` rect so shadows never crush to black. The
+## caller draws mul/lift/glow on separate blended nodes (see Atmosphere).
 
 const PHASES := ["morning", "day", "evening", "night"]
-const VARIANTS := ["subtle", "storybook", "vivid"]
-const DEFAULT_VARIANT := "storybook"
+const VARIANTS := ["subtle", "storybook", "vivid", "moonlit"]
+const DEFAULT_VARIANT := "moonlit"
 const DEFAULT_MOON_LIGHT := 0.5
 const CLOUDY_WEATHER := ["rain", "snow", "fog"]
 ## Hard readability ceiling for the night veil alpha in every variant and at
@@ -70,7 +78,7 @@ static func normalize_blend(blend: Dictionary) -> Dictionary:
 static func keyframes(variant: String) -> Dictionary:
 	var night := _night_keyframe(variant)
 	return {
-		"morning": _morning_keyframe(),
+		"morning": _morning_keyframe(variant == "moonlit"),
 		"day": _day_keyframe(),
 		"evening": _evening_keyframe(),
 		"night": night,
@@ -89,6 +97,8 @@ static func _glow_set(pool: Color, core: Color, radius: float, window_glow: floa
 static func _day_keyframe() -> Dictionary:
 	var frame := _glow_set(LEGACY_LAMP_POOL, LEGACY_LAMP_CORE, 1.0, 0.0, LEGACY_TRAIN_GLOW, LEGACY_TRAIN_CORE, LEGACY_STATION_GLOW, 1.0)
 	frame["veil"] = Color(0, 0, 0, 0)
+	frame["veil_mode"] = "mix"
+	frame["lift"] = Color(0, 0, 0, 0)
 	frame["lights"] = 0.0
 	return frame
 
@@ -96,16 +106,27 @@ static func _day_keyframe() -> Dictionary:
 static func _evening_keyframe() -> Dictionary:
 	var frame := _glow_set(LEGACY_LAMP_POOL, LEGACY_LAMP_CORE, 1.0, 0.0, LEGACY_TRAIN_GLOW, LEGACY_TRAIN_CORE, LEGACY_STATION_GLOW, 1.0)
 	frame["veil"] = LEGACY_EVENING_VEIL
+	frame["veil_mode"] = "mix"
+	frame["lift"] = Color(0, 0, 0, 0)
 	frame["lights"] = 1.0
 	return frame
 
 
-static func _morning_keyframe() -> Dictionary:
+static func _morning_keyframe(moonlit := false) -> Dictionary:
 	# Rose-gold dawn wash over the day art (not the reversed evening: pale
 	# and warm, low alpha), cooler blue deepening comes from the art itself
-	# looking pale under it. Lamps still burn at 55 % and fade out.
+	# looking pale under it. Lamps still burn at 55 % and fade out. The
+	# moonlit dawn multiplies a warm gold tint instead and lifts with a
+	# whisper of additive gold, so the art keeps its sparkle.
 	var frame := _glow_set(Color(1, 0.82, 0.48, 0.09), LEGACY_LAMP_CORE, 1.0, 0.35, LEGACY_TRAIN_GLOW, LEGACY_TRAIN_CORE, LEGACY_STATION_GLOW, 1.0)
-	frame["veil"] = Color(0.52, 0.31, 0.26, 0.34)
+	if moonlit:
+		frame["veil"] = Color(1.0, 0.82, 0.62, 1.0)
+		frame["veil_mode"] = "mul"
+		frame["lift"] = Color(1.0, 0.82, 0.52, 0.06)
+	else:
+		frame["veil"] = Color(0.52, 0.31, 0.26, 0.34)
+		frame["veil_mode"] = "mix"
+		frame["lift"] = Color(0, 0, 0, 0)
 	frame["lights"] = 0.55
 	return frame
 
@@ -113,6 +134,16 @@ static func _morning_keyframe() -> Dictionary:
 static func _night_keyframe(variant: String) -> Dictionary:
 	var frame: Dictionary
 	match variant:
+		"moonlit":
+			# Multiplicative moonlight: the art is scaled toward blue, so
+			# grass goes dark blue-green and contrast survives; a faint
+			# additive lift (stronger at full moon) keeps new moon off black.
+			frame = _glow_set(Color(1, 0.81, 0.46, 0.08), Color(1, 0.95, 0.70, 0.95), 1.25, 0.7, Color(1, 0.84, 0.39, 0.27), Color(1, 0.94, 0.65, 0.54), Color(1, 0.80, 0.40, 0.23), 1.4)
+			frame["veil_new"] = Color(0.34, 0.42, 0.68, 1.0)
+			frame["veil_full"] = Color(0.46, 0.55, 0.80, 1.0)
+			frame["veil_mode"] = "mul"
+			frame["lift_new"] = Color(0.10, 0.14, 0.24, 0.10)
+			frame["lift_full"] = Color(0.14, 0.18, 0.30, 0.12)
 		"subtle":
 			frame = _glow_set(Color(1, 0.83, 0.50, 0.055), LEGACY_LAMP_CORE, 1.05, 0.35, LEGACY_TRAIN_GLOW, LEGACY_TRAIN_CORE, LEGACY_STATION_GLOW, 1.0)
 			frame["veil_new"] = Color(0.05, 0.10, 0.29, 0.50)
@@ -125,6 +156,10 @@ static func _night_keyframe(variant: String) -> Dictionary:
 			frame = _glow_set(Color(1, 0.81, 0.46, 0.07), Color(1, 0.95, 0.70, 0.95), 1.18, 0.6, Color(1, 0.84, 0.39, 0.24), Color(1, 0.94, 0.65, 0.50), Color(1, 0.80, 0.40, 0.20), 1.25)
 			frame["veil_new"] = Color(0.02, 0.06, 0.27, 0.60)
 			frame["veil_full"] = Color(0.08, 0.14, 0.38, 0.52)
+	if not frame.has("veil_mode"):
+		frame["veil_mode"] = "mix"
+		frame["lift_new"] = Color(0, 0, 0, 0)
+		frame["lift_full"] = Color(0, 0, 0, 0)
 	frame["lights"] = 1.0
 	return frame
 
@@ -143,7 +178,11 @@ static func sample(phase_blend: Dictionary, moon_light: float, lights_on: float,
 	var cloudy := weather in CLOUDY_WEATHER
 	var moon_eff := moon * (0.35 if cloudy else 1.0)
 	var night_weight := float(weights.get("night", 0.0))
-	var veil := Color(0, 0, 0, 0)
+	var veil_mix := Color(0, 0, 0, 0)
+	var veil_mul := Color(0, 0, 0, 0)
+	var mix_weight := 0.0
+	var mul_weight := 0.0
+	var lift := Color(0, 0, 0, 0)
 	var lights_factor := 0.0
 	var lamp_pool := Color(0, 0, 0, 0)
 	var lamp_core := Color(0, 0, 0, 0)
@@ -159,7 +198,14 @@ static func sample(phase_blend: Dictionary, moon_light: float, lights_on: float,
 			continue
 		var frame: Dictionary = frames[phase]
 		var frame_veil: Color = frame["veil_new"].lerp(frame["veil_full"], moon_eff) if phase == "night" else frame["veil"]
-		veil = _add_scaled(veil, frame_veil, weight)
+		var frame_lift: Color = frame["lift_new"].lerp(frame["lift_full"], moon_eff) if phase == "night" else frame["lift"]
+		lift = _add_scaled(lift, frame_lift, weight)
+		if frame["veil_mode"] == "mul":
+			veil_mul = _add_scaled(veil_mul, frame_veil, weight)
+			mul_weight += weight
+		else:
+			veil_mix = _add_scaled(veil_mix, frame_veil, weight)
+			mix_weight += weight
 		lights_factor += weight * float(frame["lights"])
 		lamp_pool = _add_scaled(lamp_pool, frame["lamp_pool"], weight)
 		lamp_core = _add_scaled(lamp_core, frame["lamp_core"], weight)
@@ -170,9 +216,16 @@ static func sample(phase_blend: Dictionary, moon_light: float, lights_on: float,
 		station_glow = _add_scaled(station_glow, frame["station_glow"], weight)
 		car_lights += weight * float(frame["car_lights"])
 	var lights := clampf(lights_on, 0.0, 1.0) * lights_factor
-	veil = _season_and_weather(veil, night_weight, season, cloudy)
+	# Blends across the mode boundary take the dominant mode's veil
+	# (renormalised within that mode); today's callers use single-phase
+	# blends, so this only matters for II-C's continuous cycle.
+	var veil_mode := "mul" if mul_weight >= mix_weight and mul_weight > 0.0 else "mix"
+	var veil := Color(veil_mul.r / mul_weight, veil_mul.g / mul_weight, veil_mul.b / mul_weight, 1.0) if veil_mode == "mul" else Color(veil_mix.r / maxf(mix_weight, 0.0001), veil_mix.g / maxf(mix_weight, 0.0001), veil_mix.b / maxf(mix_weight, 0.0001), veil_mix.a / maxf(mix_weight, 0.0001)) if mix_weight > 0.0 else Color(0, 0, 0, 0)
+	veil = _season_and_weather(veil, veil_mode, night_weight, season, cloudy)
 	return {
 		"veil": veil,
+		"veil_mode": veil_mode,
+		"lift": lift,
 		"lights": lights,
 		"lamp_pool": Color(lamp_pool, lamp_pool.a * lights),
 		"lamp_core": Color(lamp_core, lamp_core.a * lights),
@@ -199,10 +252,22 @@ static func _add_scaled(base: Color, add: Color, weight: float) -> Color:
 ## Winter snow at night must stay blue, neither day-bright nor grey: a touch
 ## more veil alpha and blue, scaled by the night weight so Evening keeps its
 ## exact legacy veil in every season. Cloudy weather hides the moon and
-## greys the veil slightly (and lifts it, so fog/rain stay readable).
-static func _season_and_weather(veil: Color, night_weight: float, season: String, cloudy: bool) -> Color:
+## greys the veil slightly (and lifts it, so fog/rain stay readable). The
+## multiplicative veil instead deepens slightly in winter and greys under
+## cloud (its alpha is always 1; the tint itself carries the strength).
+static func _season_and_weather(veil: Color, veil_mode: String, night_weight: float, season: String, cloudy: bool) -> Color:
 	if veil.a <= 0.0 or night_weight <= 0.0:
 		return veil
+	if veil_mode == "mul":
+		var tint := veil
+		if season == "winter":
+			var deepen := 1.0 - 0.10 * night_weight
+			tint = Color(tint.r * deepen, tint.g * deepen, minf(tint.b * (1.0 + 0.02 * night_weight), 1.0), 1.0)
+		if cloudy:
+			var lum := tint.get_luminance()
+			var mix := 0.12 * night_weight
+			tint = Color(lerpf(tint.r, lum, mix), lerpf(tint.g, lum, mix), lerpf(tint.b, lum, mix), 1.0)
+		return tint
 	var alpha := veil.a
 	var blue := veil.b
 	if season == "winter":
@@ -218,7 +283,7 @@ static func _season_and_weather(veil: Color, night_weight: float, season: String
 
 # --- CLI preview overrides (render/tool use only; never saved) -------------
 # `--day-phase-preview=morning|day|evening|night`, `--moon-light=0..1`,
-# `--day-palette-variant=subtle|storybook|vivid`.
+# `--day-palette-variant=subtle|storybook|vivid|moonlit`.
 
 static func cli_preview_phase() -> String:
 	return preview_phase_from_args(OS.get_cmdline_user_args())
