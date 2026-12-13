@@ -669,6 +669,36 @@ static func _body_checks(check: Callable) -> void:
 	check.call(fast_clock_sky.body_samples >= 2 and fast_clock_sky.body_samples <= allowed_samples, "x100 clock over 60 frames evaluates %d ephemeris samples in %.2f s real (bound %d, about 4 pairs/s)" % [fast_clock_sky.body_samples, clock_elapsed_sec, allowed_samples])
 	check.call(fast_clock_sky.body_updates <= allowed_samples, "x100 clock runs %d body updates in 60 frames (never per frame)" % fast_clock_sky.body_updates)
 	fast_clock_sky.free()
+	# Uniform writes separate from transforms (review P3): camera-only
+	# movement re-places the discs every update but writes no uniform
+	# twice, and steady star refreshes stop writing once values settle.
+	var write_sky = AstronomicalSky.new()
+	write_sky.state = SkyState.new()
+	write_sky.update_bodies(2461073.26042, LAT, LON, 0.0, "clear", true)
+	check.call(write_sky.uniform_writes > 0, "First body placement writes disc uniforms (got %d)" % write_sky.uniform_writes)
+	var writes_after_place: int = write_sky.uniform_writes
+	var updates_after_place: int = write_sky.body_updates
+	write_sky._bodies_center = Vector3(5.0, 0, 0)
+	for i in 30:
+		write_sky._bodies_center = Vector3(5.0 + float(i), 0, 0)
+		write_sky.update_bodies(2461073.26042, LAT, LON, 0.0, "clear", false)
+	check.call(write_sky.body_updates == updates_after_place + 30, "Camera-only movement still re-places bodies every update (got %d)" % write_sky.body_updates)
+	check.call(write_sky.uniform_writes == writes_after_place, "Camera-only movement writes no uniform twice (%d extra)" % (write_sky.uniform_writes - writes_after_place))
+	var write_source = WorldState.new()
+	write_source.set_day_phase("night")
+	write_source.season = "summer"
+	write_source.weather = "clear"
+	write_sky.material = ShaderMaterial.new()
+	write_sky.material.shader = preload("res://scripts/view3d/starfield.gdshader")
+	write_sky._built = true
+	write_sky.refresh(write_source, 0.0, true)
+	for step in 30:
+		write_sky.refresh(write_source, 1.0 / 60.0, false)
+	var star_writes: int = write_sky.uniform_writes
+	for step in 60:
+		write_sky.refresh(write_source, 1.0 / 60.0, false)
+	check.call(write_sky.uniform_writes == star_writes, "Settled star refreshes write no uniform (%d extra in 60 frames)" % (write_sky.uniform_writes - star_writes))
+	write_sky.free()
 	# Fallback phase texture: opaque disc (no star show-through), bright
 	# side toward the production bright-limb angle, regenerated only when
 	# the geometry moves beyond 1 degree / 0.5%.
@@ -700,6 +730,15 @@ static func _body_checks(check: Callable) -> void:
 	fb_sky._fb_last_msec -= 300
 	fb_sky.update_bodies(fb_jd + 3.0 / 24.0, LAT, LON, 0.0, "clear", true)
 	check.call(fb_sky.fallback_moon_regens == 2, "Fallback Moon texture rebakes after a 3-hour phase step once the 250 ms throttle opens (got %d)" % fb_sky.fallback_moon_regens)
+	# Style switch at a frozen instant: B -> C changes the baked contrast,
+	# so the texture assigned to the material must be regenerated even
+	# though the phase geometry did not move (review P2).
+	var fb_tex_before = fb_sky._moon_std_material.albedo_texture
+	fb_sky.state.moon_style = "C"
+	fb_sky._fb_last_msec -= 300
+	fb_sky.update_bodies(fb_jd + 3.0 / 24.0, LAT, LON, 0.0, "clear", true)
+	check.call(fb_sky.fallback_moon_regens == 3 and fb_sky._moon_std_material.albedo_texture != fb_tex_before, "Fallback Moon texture rebakes on style switch at frozen time (regens %d)" % fb_sky.fallback_moon_regens)
+	fb_sky.state.moon_style = "B"
 	var fb_material: StandardMaterial3D = fb_sky._make_moon_std_material()
 	check.call(fb_material.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and fb_material.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_ALWAYS and fb_material.cull_mode == BaseMaterial3D.CULL_DISABLED, "Fallback Moon material is unshaded, depth-writing and double-sided")
 	fb_sky.free()

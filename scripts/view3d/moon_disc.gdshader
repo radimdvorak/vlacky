@@ -42,6 +42,11 @@ void fragment() {
 	// north_c points along celestial north in screen space. The texture's
 	// selenographic east runs opposite to celestial east in the observer's
 	// view, hence the sign flip on the longitude component.
+	// NOTE (review P3): the crescent geometry is exact, but the surface
+	// map axis is stylized — it follows celestial north (q), not the true
+	// selenographic position angle of the Moon's axis. No position-angle
+	// correction is applied; at game disc sizes the maria orientation is
+	// decorative. Documented in work/astronomical-sky.md §9.
 	float cq = cos(north_roll);
 	float sq = sin(north_roll);
 	vec2 cel = vec2(n.y * sq - n.x * cq, n.x * sq + n.y * cq);

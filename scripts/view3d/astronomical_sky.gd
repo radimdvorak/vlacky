@@ -65,6 +65,14 @@ var smooth := true
 ## "standard" (built-in material fallback for shader-unsafe devices) or
 ## "off". Tests and the capture script may switch it via set_renderer_kind.
 var renderer_kind := "shader"
+## True once _ready (or a runtime switch) resolved the kind; consumers
+## that must decide before this node is ready (horizon, glint build)
+## fall back to pick_renderer with the same inputs.
+var renderer_resolved := false
+## Shader/standard uniform writes actually issued (cache evidence):
+## steady frames and camera-only movement must not move this counter.
+var uniform_writes := 0
+var _uniform_cache := {}
 var standard_material: StandardMaterial3D
 var _visibility := 0.0
 var _built := false
@@ -152,6 +160,8 @@ var _fb_last_k := -1.0
 var _fb_last_elong := -1.0
 var _fb_last_screen := 0.0
 var _fb_last_msec := 0
+var _fb_last_style := ""
+var _fb_last_q := -999.0
 ## Last DayLight revision / camera centre the bodies were placed at;
 ## refresh skips the body update entirely while neither moved (and the
 ## JD stayed inside the sampled bracket), so steady frames allocate
@@ -187,6 +197,7 @@ func _ready() -> void:
 	if state == null:
 		state = SkyState.new()
 	renderer_kind = pick_renderer(_requested_renderer(), ShadowCompatibility.detect(), StarfieldShader != null)
+	renderer_resolved = true
 	catalog = StarCatalog.new()
 	catalog.load_catalog()
 	mesh_instance = MeshInstance3D.new()
@@ -241,6 +252,7 @@ func _requested_renderer() -> String:
 ## standard mesh rebuilds on the next refresh.
 func set_renderer_kind(kind: String) -> void:
 	renderer_kind = kind if kind in ["shader", "standard", "off"] else "shader"
+	renderer_resolved = true
 	_std_built = false
 	_std_has_surface = false
 	_std_was_visible = false
@@ -436,6 +448,22 @@ func build_standard_mesh(basis: Basis, radius: float, visibility: float, mag_lim
 	return mesh
 
 
+## Writes one shader parameter (or a StandardMaterial albedo_color)
+## only when the value actually changed since the last write to this
+## material; camera-only movement re-places transforms every frame but
+## must not rewrite uniforms. `uniform_writes` counts real writes.
+func _write_uniform(mat: Material, key: String, value: Variant) -> void:
+	var cache_key := "%d:%s" % [mat.get_instance_id(), key]
+	if _uniform_cache.has(cache_key) and _uniform_cache[cache_key] == value:
+		return
+	_uniform_cache[cache_key] = value
+	uniform_writes += 1
+	if mat is ShaderMaterial:
+		(mat as ShaderMaterial).set_shader_parameter(key, value)
+	elif mat is StandardMaterial3D and key == "albedo_color":
+		(mat as StandardMaterial3D).albedo_color = value
+
+
 ## One frame of the sky: advance game time (unless paused), rotate the
 ## sphere by the precessed sidereal Basis and fade the stars toward the
 ## phase target. `snap` (tests, captures, deterministic CLI) jumps straight
@@ -531,13 +559,13 @@ func refresh(source: State, delta: float, snap := false) -> void:
 	visible = _built and _visibility > 0.002
 	if not _built:
 		return
-	material.set_shader_parameter("visibility", _visibility)
-	material.set_shader_parameter("cloud_attenuation", weather_attenuation(source.weather))
-	material.set_shader_parameter("mag_limit", mag_limit_for(_visibility) + float(style.get("mag_bias", 0.0)))
-	material.set_shader_parameter("twinkle", state.twinkle_enabled)
-	material.set_shader_parameter("brightness_scale", float(style["brightness"]))
-	material.set_shader_parameter("size_scale", float(style["size"]))
-	material.set_shader_parameter("saturation", float(style["saturation"]))
+	_write_uniform(material, "visibility", _visibility)
+	_write_uniform(material, "cloud_attenuation", weather_attenuation(source.weather))
+	_write_uniform(material, "mag_limit", mag_limit_for(_visibility) + float(style.get("mag_bias", 0.0)))
+	_write_uniform(material, "twinkle", state.twinkle_enabled)
+	_write_uniform(material, "brightness_scale", float(style["brightness"]))
+	_write_uniform(material, "size_scale", float(style["size"]))
+	_write_uniform(material, "saturation", float(style["saturation"]))
 
 
 ## The standard-material fallback frame: the merged mesh sits on the
@@ -640,6 +668,10 @@ static func sky_brightness_for_phase(phase: String) -> float:
 			return 0.0
 		_:
 			return 0.5
+
+
+func _current_moon_style() -> String:
+	return str(state.moon_style) if state != null else "B"
 
 
 static func moon_style_scale(style: String) -> float:
@@ -922,16 +954,16 @@ func _place_bodies() -> void:
 		var basis := body_basis(moon_dir).scaled(Vector3.ONE * half)
 		moon_instance.global_transform = Transform3D(basis, center + moon_dir * dist)
 		if renderer_kind == "shader" and moon_material != null:
-			moon_material.set_shader_parameter("sun_dir_local", moon_sun_local)
-			moon_material.set_shader_parameter("north_roll", deg_to_rad(moon_q_deg))
-			moon_material.set_shader_parameter("alpha_factor", moon_alpha)
-			moon_material.set_shader_parameter("day_mix", _body_sky_brightness * 0.85)
-			moon_material.set_shader_parameter("horizon_warm", moon_warm)
-			moon_material.set_shader_parameter("contrast", moon_style_contrast(state.moon_style if state != null else "B"))
+			_write_uniform(moon_material, "sun_dir_local", moon_sun_local)
+			_write_uniform(moon_material, "north_roll", deg_to_rad(moon_q_deg))
+			_write_uniform(moon_material, "alpha_factor", moon_alpha)
+			_write_uniform(moon_material, "day_mix", _body_sky_brightness * 0.85)
+			_write_uniform(moon_material, "horizon_warm", moon_warm)
+			_write_uniform(moon_material, "contrast", moon_style_contrast(_current_moon_style()))
 		elif renderer_kind == "standard" and _moon_std_material != null:
 			_refresh_fallback_moon()
 			var tint := Color(1.0, 1.0, 1.0).lerp(Color(1.15, 0.85, 0.62), moon_warm * 0.7)
-			_moon_std_material.albedo_color = Color(tint.r, tint.g, tint.b, moon_alpha)
+			_write_uniform(_moon_std_material, "albedo_color", Color(tint.r, tint.g, tint.b, moon_alpha))
 	# Sun: a cheap disc with a soft glow, warmer and larger at the horizon,
 	# hidden below it and under cloudy weather. It lights nothing.
 	var sun_fade := smoothstep(-2.0, -0.2, sun_alt_deg)
@@ -944,11 +976,11 @@ func _place_bodies() -> void:
 		var sbasis := body_basis(sun_dir).scaled(Vector3.ONE * shalf)
 		sun_instance.global_transform = Transform3D(sbasis, center + sun_dir * sdist)
 		if renderer_kind == "shader" and sun_material != null:
-			sun_material.set_shader_parameter("strength", sun_strength)
-			sun_material.set_shader_parameter("horizon_warm", sun_warm)
+			_write_uniform(sun_material, "strength", sun_strength)
+			_write_uniform(sun_material, "horizon_warm", sun_warm)
 		elif renderer_kind == "standard" and _sun_std_material != null:
 			var stint := Color(1.0, 0.95, 0.85).lerp(Color(1.2, 0.8, 0.5), sun_warm)
-			_sun_std_material.albedo_color = Color(stint.r, stint.g, stint.b, sun_strength)
+			_write_uniform(_sun_std_material, "albedo_color", Color(stint.r, stint.g, stint.b, sun_strength))
 
 
 ## Shader-free Moon material: unshaded, alpha-blended over a CPU phase
@@ -996,10 +1028,15 @@ func _build_fallback_sun_image() -> Image:
 
 
 ## Whether the baked fallback Moon texture is stale: phase geometry moved
-## more than 1 degree (elongation or bright-limb angle) or the lit
-## fraction moved more than 0.5% since the last bake.
+## more than 1 degree (elongation or bright-limb angle), the lit fraction
+## moved more than 0.5%, the Moon style (contrast) changed, or the surface
+## map rotation (q) moved more than 1 degree since the last bake.
 func _fallback_moon_needs_regen() -> bool:
 	if _fb_last_k < 0.0:
+		return true
+	if _current_moon_style() != _fb_last_style:
+		return true
+	if absf(_wrap180_deg(moon_q_deg - _fb_last_q)) > 1.0:
 		return true
 	if absf(moon_k - _fb_last_k) > 0.005:
 		return true
@@ -1018,12 +1055,14 @@ func _refresh_fallback_moon() -> void:
 	if fallback_moon_regens > 0 and now - _fb_last_msec < 250:
 		return
 	_fb_last_msec = now
-	var image := build_fallback_moon_image(moon_sun_local, moon_q_deg, moon_style_contrast(state.moon_style if state != null else "B"))
+	var image := build_fallback_moon_image(moon_sun_local, moon_q_deg, moon_style_contrast(_current_moon_style()))
 	_moon_std_material.albedo_texture = ImageTexture.create_from_image(image)
 	fallback_moon_regens += 1
 	_fb_last_k = moon_k
 	_fb_last_elong = moon_elong_deg
 	_fb_last_screen = moon_bright_limb_screen_deg
+	_fb_last_style = _current_moon_style()
+	_fb_last_q = moon_q_deg
 
 
 ## Half-size copy of the surface map for fast nearest sampling while
@@ -1049,7 +1088,8 @@ func _sample_surface_small(uv: Vector2) -> Color:
 
 ## Bakes one fallback Moon phase texture: the same sphere shading as the
 ## shader (moon_illumination_at + earthshine), the surface sampled in the
-## celestial-north-aligned frame (north_roll q), disc alpha 1 everywhere
+## celestial-north-aligned frame (north_roll q; stylized map axis, see
+## moon_disc.gdshader), disc alpha 1 everywhere
 ## inside the limb so no star shows through the dark side. The quad node
 ## orients itself to the zenith-projected frame, so camera moves never
 ## rebake — only phase geometry changes do (see _fallback_moon_needs_regen).

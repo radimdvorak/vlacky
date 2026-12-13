@@ -27,9 +27,9 @@ var _generation := 0
 ## Every build start supersedes the previous one; a superseded background build stops
 ## without touching the tiles of the newer build.
 var _serial := 0
-## Masks are drawn only for the light of the build (high set by day,
-## low set at dawn/dusk/night); the other set is drawn in the background
-## when the set switches. II-C: the set follows DayLight `shadow_low`
+## Both mask sets (high by day, low at dawn/dusk/night) are built once
+## and kept; switching only restyles visibility (review P2). II-C: the
+## set follows DayLight `shadow_low`
 ## (hysteresis in DayLight.sample), falling back to `source.evening`
 ## for sources without a sample. `built_dusk` keeps its historic name
 ## and now means "the low set was built".
@@ -37,6 +37,16 @@ var built_dusk := false
 ## Background rebuilds triggered by mask-set switches (never by smooth
 ## light movement; benchmarks/tests read this).
 var shadow_set_switches := 0
+## Review counters (tests read these): tile nodes created, tile
+## rasterizations, texture uploads and shader-parameter writes.
+var tiles_created := 0
+var rasterizations := 0
+var texture_uploads := 0
+var material_writes := 0
+## Both mask sets are built once and kept; a switch only restyles
+## visibility (review P2). Flags track which sets exist.
+var _built_high := false
+var _built_low := false
 var _built := false
 ## True while a background build attaches its tiles over several frames.
 var pending := false
@@ -173,7 +183,9 @@ func build(view, sliced := false) -> void:
 			sources[job[0]] = {"key": job[1], "by_cell": by_cell, "hashes": projected[i][1]}
 	shapes.resize(total_shapes)
 	var tiles: Array = []
-	for dusk in [dusk_now]:
+	_built_high = false
+	_built_low = false
+	for dusk in [false, true]:
 		var index := 1 if dusk else 0
 		# Collect the contributing sources first. A cached tile never builds the polygon
 		# list; only a miss joins the stored per-cell polygons for the rasterizer.
@@ -194,10 +206,10 @@ func build(view, sliced := false) -> void:
 			var key := [dusk, cell, contributor_hashes]
 			used[key] = true
 			tiles.append({"dusk": dusk, "cell": cell, "contributors": contributors, "key": key})
-	# Release the masks this build no longer uses before its new textures are made.
-	# The other time of day keeps its masks for a quick switch back.
+	# Release masks from whole scenery rebuilds that no tile uses
+	# anymore; both sets of the current build stay cached.
 	for key in cache.keys():
-		if key[0] == dusk_now and not used.has(key): cache.erase(key)
+		if not used.has(key): cache.erase(key)
 	# A background build rasterizes its missing tiles on worker threads, so the frames
 	# keep their pace; the main thread only uploads the textures and adds the tiles.
 	var images := {}
@@ -219,6 +231,7 @@ func build(view, sliced := false) -> void:
 			# A few threads only: the rest of the cores stay free for the renderer and the driver.
 			var task := WorkerThreadPool.add_group_task(func(i: int): results[i] = rasterize(cells[i], lists[i]), cells.size(), RASTER_THREADS)
 			await _wait_for(task)
+			rasterizations += cells.size()
 			if _stopped(generation, serial): return
 			for i in keys.size(): images[keys[i]] = results[i]
 	for tile in tiles:
@@ -235,8 +248,10 @@ func build(view, sliced := false) -> void:
 				for contributor in tile.contributors:
 					polygons.append_array(contributor[2])
 				image = rasterize(tile.cell, polygons)
+				rasterizations += 1
 			var upload_started := Time.get_ticks_usec()
 			texture = ImageTexture.create_from_image(image)
+			texture_uploads += 1
 			_upload_usec += Time.get_ticks_usec() - upload_started
 			cache[key] = texture
 			misses += 1
@@ -244,6 +259,7 @@ func build(view, sliced := false) -> void:
 		material.shader = SHADER
 		material.set_shader_parameter("mask", texture)
 		material.set_shader_parameter("pixels", float(PIXELS))
+		material_writes += 2
 		var node := MeshInstance3D.new()
 		node.mesh = _plane_mesh
 		node.material_override = material
@@ -255,6 +271,7 @@ func build(view, sliced := false) -> void:
 		_style(view, node)
 		view.static_root.add_child(node)
 		nodes.append(node)
+		tiles_created += 1
 		if not await _yield(view, generation, serial): return
 	for key in _batch_cache.keys():
 		if not used_batches.has(key): _batch_cache.erase(key)
@@ -263,6 +280,8 @@ func build(view, sliced := false) -> void:
 	if _sliced: _work_usec += Time.get_ticks_usec() - _slice_started
 	work_ms = _work_usec / 1000.0
 	upload_ms = _upload_usec / 1000.0
+	_built_high = true
+	_built_low = true
 	pending = false
 	_sliced = false
 	refresh(view)
@@ -482,15 +501,30 @@ static func _shadow_low_now(view) -> bool:
 
 func refresh(view) -> void:
 	var dusk: bool = _shadow_low_now(view)
-	# The mask set switched: draw its masks in the background. A 3D build in
-	# progress draws them itself. Smooth light movement never reaches
-	# this branch (DayLight hysteresis bounds switches to ~2 per day).
+	# The mask set switched. Both sets are built once and kept, so a
+	# switch now only restyles visibility; the background rebuild only
+	# fires if the wanted set was never built (legacy single-set state).
+	# Smooth light movement never reaches this branch (DayLight
+	# hysteresis bounds switches to ~2 per day).
 	if _built and dusk != built_dusk and not view.get("build_running"):
 		shadow_set_switches += 1
-		build_later(view)
-		return
+		built_dusk = dusk
+		if not (_built_low if dusk else _built_high):
+			build_later(view)
+			return
 	for node in nodes:
 		_style(view, node)
+
+
+## Writes one shadow uniform only when its value actually moved for
+## this node (meta cache); restyles in steady light write nothing.
+func _set_param(node: MeshInstance3D, material: ShaderMaterial, key: String, value: Variant) -> void:
+	var meta_key := "w_" + key
+	if node.has_meta(meta_key) and node.get_meta(meta_key) == value:
+		return
+	node.set_meta(meta_key, value)
+	material.set_shader_parameter(key, value)
+	material_writes += 1
 
 func _style(view, node) -> void:
 	if not is_instance_valid(node): return
@@ -499,12 +533,12 @@ func _style(view, node) -> void:
 	node.visible = view.shadows_enabled and node.get_meta("shadow_dusk") == dusk and (not view.hybrid_shadows or view.landscape_shadows_active)
 	if view.hybrid_shadows:
 		var reach: float = view.sun.directional_shadow_max_distance
-		node.material_override.set_shader_parameter("depth_fade", Vector2(reach * view.sun.directional_shadow_fade_start, reach))
+		_set_param(node, node.material_override, "depth_fade", Vector2(reach * view.sun.directional_shadow_fade_start, reach))
 	var strength := 0.13 if cloudy else (0.25 if dusk else 0.3)
 	if view.get("source") != null and "day_light_sample" in view.source:
 		var sample = view.source.get("day_light_sample")
 		if sample is Dictionary and sample.has("shadow_strength"):
 			strength = float(sample["shadow_strength"])
 	node.visible = node.visible and strength > 0.001
-	node.material_override.set_shader_parameter("strength", strength)
-	node.material_override.set_shader_parameter("fog_density", 0.025 if view.source != null and view.source.weather == "fog" else 0.0)
+	_set_param(node, node.material_override, "strength", strength)
+	_set_param(node, node.material_override, "fog_density", 0.025 if view.source != null and view.source.weather == "fog" else 0.0)
