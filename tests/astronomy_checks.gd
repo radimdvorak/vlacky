@@ -921,6 +921,12 @@ static func _preference_checks(check: Callable) -> void:
 ## balanced/seasonal progress mappings land on the events, polar dates
 ## stay finite and progress accumulation is deterministic over 10 days.
 static func _daylight_checks(check: Callable) -> void:
+	for alt in [-20.0, -4.0, 0.0, 6.0, 30.0]:
+		var auto_sample: Dictionary = DayLight.sample(alt, true, 20.0, 0.5, true, "", "clear", true)
+		var opaque := true
+		for key in ["ambient_color", "sun_color", "sky_top", "sky_horizon", "ground_lit", "ground_far_lit"]:
+			opaque = opaque and is_equal_approx(Color(auto_sample[key]).a, 1.0)
+		check.call(opaque, "Automatic DayLight colors stay opaque (alpha 1) at Sun altitude %.0f" % alt)
 	var day: Dictionary = DayLight.sample(40.0, true, 30.0, 0.5, false, "day", "clear", false)
 	check.call(day["ambient_color"] == Color("b9c9e6") and is_equal_approx(day["ambient_energy"], 0.41)
 		and day["sun_color"] == Color("ffeccc") and is_equal_approx(day["sun_energy"], 0.36)

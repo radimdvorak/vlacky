@@ -181,7 +181,9 @@ static func sample(sun_alt_deg: float, sun_rising: bool, moon_alt_deg: float, mo
 	var result := _frame(Color(0, 0, 0), 0.0, Color(0, 0, 0), 0.0, Color(0, 0, 0), Color(0, 0, 0),
 		Color(0, 0, 0), Color(0, 0, 0), false, 0.0, 0.0, false, 0.0)
 	for key in ["ambient_color", "sun_color", "sky_top", "sky_horizon", "ground_lit", "ground_far_lit"]:
-		var blended := Color(0, 0, 0)
+		# Alpha starts at 0: the weights sum to 1, so an opaque Color()
+		# start would leave the blended alpha at 2.
+		var blended := Color(0, 0, 0, 0)
 		for phase in PHASES:
 			blended += _scaled(frames[phase][key], float(blend.get(phase, 0.0)))
 		result[key] = blended
