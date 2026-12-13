@@ -134,6 +134,7 @@ func run() -> void:
 	await _body_shots()
 	await _glint_shots()
 	await _village_shots()
+	await _auto_shots()
 
 	for player in world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
@@ -192,6 +193,10 @@ func _body_shots() -> void:
 	var events = SunMoon.sun_events(2026, 7, 15, 49.0, 16.0, 120, true)
 	await _sun_event_shot("sun_sunrise", float(events["sunrise_jd_utc"]) + 6.0 / 1440.0, "day")
 	await _sun_event_shot("sun_sunset", float(events["sunset_jd_utc"]) - 4.0 / 1440.0, "evening")
+	# Morning (II-C phase): the sunrise disc and a waning crescent just
+	# before sunrise, framed from the cab like the night shots.
+	await _sun_event_shot("morning_sun", float(events["sunrise_jd_utc"]) + 6.0 / 1440.0, "morning")
+	await _body_shot("morning_moon", 2026, 5, 14, 4, 45, 120, "morning", "moon", -4.0)
 	# Weather attenuation of the discs at the full-moon instant.
 	for weather in ["rain", "fog", "snow"]:
 		world._set_weather(weather)
@@ -202,6 +207,10 @@ func _body_shots() -> void:
 
 func _body_shot(name: String, year: int, month: int, day: int, hour: int, minute: int, offset: int, phase: String, target: String, pitch_offset: float) -> void:
 	world._set_day_phase(phase)
+	# The manual day/night samples would carry the game-date anchor's
+	# Moon; clear the sample so the bodies use the phase fallback at the
+	# pinned custom instant instead.
+	world.world_state.day_light_sample = {}
 	sky_state.sky_mode = "astronomical"
 	sky_state.set_custom_datetime(year, month, day, hour, minute, 0.0, offset)
 	_snap_sky()
@@ -340,6 +349,36 @@ func _village_shots() -> void:
 	world.view_mode.set_mode(0)
 
 
+## II-C automatic cycle shots: day_auto derives the phase from the sky
+## instant (summer evening dusk, then deep night) with no manual phase
+## set; the log prints each derived sample phase/twilight as evidence.
+func _auto_shots() -> void:
+	world.set_day_auto(true)
+	world._set_weather("clear")
+	world._set_season("summer")
+	world.world_state.notify_edited()
+	sky_state.sky_mode = "astronomical"
+	world.set_view_mode(1)
+	await _ready_3d()
+	_enter_3d()
+	_frame_landscape(-2.97, 26.0, 0.55)
+	# Resume Main's DayLight sampler (held off by _snap_sky) and prime the
+	# travel direction with a dusk instant before the evening still, so
+	# the derived phase reads falling, not the previous shot's rising.
+	world._day_sample_timer = 0.0
+	sky_state.set_custom_datetime(2026, 7, 15, 21, 0, 0.0, 120)
+	await _frames(10)
+	sky_state.set_custom_datetime(2026, 7, 15, 22, 15, 0.0, 120)
+	await _frames(14)
+	print("AUTO evening sample phase=%s twilight=%.2f lights_on=%s" % [str(world.world_state.day_light_sample.get("phase", "?")), float(world.world_state.day_light_sample.get("twilight_factor", -1.0)), str(world.world_state.lights_on)])
+	await _shot("auto_evening")
+	sky_state.set_custom_datetime(2026, 7, 15, 23, 30, 0.0, 120)
+	await _frames(14)
+	print("AUTO night sample phase=%s twilight=%.2f lights_on=%s" % [str(world.world_state.day_light_sample.get("phase", "?")), float(world.world_state.day_light_sample.get("twilight_factor", -1.0)), str(world.world_state.lights_on)])
+	await _shot("auto_night")
+	world.set_day_auto(false)
+
+
 ## A small lit settlement on the empty fresh world: one straight track with
 ## a train, houses and a lamp, built through the game's own placement APIs
 ## (the benchmark fixture assumes a populated saved world instead).
@@ -405,6 +444,14 @@ func _enter_3d() -> void:
 func _snap_sky() -> void:
 	if world.view_mode == null or world.view_mode.view == null:
 		return
+	# II-C manual phases anchor the clock to the game date's phase window,
+	# which would override the capture's custom instants. Clear the
+	# anchor (custom JD wins again) and hold Main's 0.25 s DayLight
+	# sampler off so it cannot re-anchor mid-still; the auto section
+	# re-enables it explicitly.
+	sky_state.time.set_clock_events("", {})
+	sky_state.time._manual_anchor_jd = 0.0
+	world._day_sample_timer = -9999.0
 	var sky = world.view_mode.view.astronomical_sky
 	if sky != null:
 		sky.snap_to(world.world_state)
