@@ -4,6 +4,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Ve 3D pohledu přibylo Slunce a Měsíc na skutečných místech oblohy (včetně fází Měsíce), měsíční odlesk na vodě a teplé svítící domy a lampy v noci.
 - Noční krajina ve 2D pohledu je teď malebnější: studenější modré odstíny, výrazněji svítící lampy, okna domků a světla vlaků i aut, zatímco Den a Večer zůstávají beze změny. Stavební náhledy při stavbě v noci navíc už nejsou potemnělé závojem jako zbytek krajiny.
 
 ## [0.38.0] – 2026-12-13
