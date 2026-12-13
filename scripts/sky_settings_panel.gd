@@ -15,11 +15,11 @@ const TAP_DISTANCE := 16.0
 ## stejném poledníku 16° v. d., aby se měnila jen šířka.
 const PRESETS := {"europe": [49.0, 16.0], "equator": [0.0, 16.0], "norway": [69.6, 16.0], "south": [-35.0, 16.0]}
 const PRESET_LABELS := {"europe": "Střední Evropa", "equator": "Rovník", "norway": "Severní Norsko", "south": "Jižní polokoule"}
-## II-B připojení stylu Měsíce: až `sky_state.gd` dostane pole `moon_style`
-## (a seznam stylů), nahraď tenhle seznam skutečnými hodnotami II-B.
-## Do té doby je tlačítko bezpečně nečinné (pole se jen hledá přes
-## get_property_list, nic se nenastavuje a nic nespadne).
-const MOON_STYLE_CANDIDATES := ["storybook", "realistic", "simple"]
+## Styl Měsíce (II-B): hodnoty pole `moon_style` v `sky_state.gd`
+## (`SkyState.MOON_STYLES`); výchozí B viz `GraphicsSettings.sky_defaults`.
+## Volba jde přes `preference_changed` do `to_dict` a přežije restart.
+const MOON_STYLE_CANDIDATES := ["A", "B", "C"]
+const MOON_STYLE_LABELS := {"A": "realistická", "B": "stylizovaná", "C": "výrazná"}
 signal preference_changed
 signal closed
 
@@ -345,13 +345,13 @@ func _has_moon_style(state) -> bool:
 	return _moon_present
 
 
-## Bez pole `moon_style` (stav před sloučením II-B) tlačítko jen vysvětlí,
-## že styl přijde později; s polem cyklicky přepíná kandidátní hodnoty.
+## Bez pole `moon_style` tlačítko jen ukáže hlášku; s polem cyklicky
+## přepíná A → B → C a hlásí změnu preference (uložení přes Main).
 func _cycle_moon_style() -> void:
 	var state = _state()
 	if state == null: return
 	if not _has_moon_style(state):
-		_notice = "Styl Měsíce zatím není k dispozici (přidá II-B)."
+		_notice = "Styl Měsíce není v této verzi k dispozici."
 		_surface.queue_redraw()
 		return
 	var current := str(state.get("moon_style"))
@@ -362,8 +362,9 @@ func _cycle_moon_style() -> void:
 
 func _moon_style_label(state) -> String:
 	if state != null and _has_moon_style(state):
-		return "Styl Měsíce: %s" % str(state.get("moon_style"))
-	return "Styl Měsíce (zatím bez II-B)"
+		var style := str(state.get("moon_style"))
+		return "Styl Měsíce: %s (%s)" % [style, str(MOON_STYLE_LABELS.get(style, ""))]
+	return "Styl Měsíce (nedostupný)"
 
 
 func _lat_text(value: float) -> String:

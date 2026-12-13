@@ -69,7 +69,10 @@ param(
     # light phase, sky mode and star renderer, one run per combination.
     [ValidateSet('','day','evening','night')][string]$SkyBenchPhase = '',
     [ValidateSet('','classic','astronomical')][string]$SkyBenchMode = '',
-    [ValidateSet('','auto','shader','standard')][string]$SkyBenchRenderer = ''
+    [ValidateSet('','auto','shader','standard')][string]$SkyBenchRenderer = '',
+    # Optional fixed sky instant (YYYY-MM-DDTHH:MM[:SS]) for the A/B, e.g.
+    # placing the Moon above or below the horizon at night.
+    [string]$SkyBenchDatetime = ''
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
@@ -113,7 +116,7 @@ if ($HitchGameplay -and $Fixture -eq 'demo') { throw 'hitch_gameplay vyžaduje -
 if ($HitchNoProbes -and -not $HitchGameplay) { throw '-HitchNoProbes platí jen s -HitchGameplay.' }
 if (-not $HitchGameplay -and ($HitchThreshold -gt 0 -or $HitchMinorThreshold -gt 0 -or $HitchSeconds -gt 0 -or $HitchViews -ne 'both')) { throw 'Hitch parametry platí jen s -HitchGameplay.' }
 if (-not $HitchGameplay -and ($HitchShadows -or $HitchWalkLimit -ne '' -or $HitchTrafficOff -or $HitchViewportScale -lt 1.0)) { throw 'Hitch přepínače platí jen s -HitchGameplay.' }
-if (-not $HitchGameplay -and ($SkyBenchPhase -or $SkyBenchMode -or $SkyBenchRenderer)) { throw '-SkyBenchPhase/-SkyBenchMode/-SkyBenchRenderer platí jen s -HitchGameplay.' }
+if (-not $HitchGameplay -and ($SkyBenchPhase -or $SkyBenchMode -or $SkyBenchRenderer -or $SkyBenchDatetime)) { throw '-SkyBenchPhase/-SkyBenchMode/-SkyBenchRenderer/-SkyBenchDatetime platí jen s -HitchGameplay.' }
 $SkyBenchPhase = $SkyBenchPhase.ToLowerInvariant()
 $SkyBenchMode = $SkyBenchMode.ToLowerInvariant()
 $SkyBenchRenderer = $SkyBenchRenderer.ToLowerInvariant()
@@ -171,6 +174,7 @@ if ($HitchGameplay) {
     if ($SkyBenchPhase) { $userArguments += ('"--sky-bench-phase={0}"' -f $SkyBenchPhase) }
     if ($SkyBenchMode) { $userArguments += ('"--sky-bench-mode={0}"' -f $SkyBenchMode) }
     if ($SkyBenchRenderer) { $userArguments += ('"--sky-bench-renderer={0}"' -f $SkyBenchRenderer) }
+    if ($SkyBenchDatetime) { $userArguments += ('"--sky-bench-datetime={0}"' -f $SkyBenchDatetime) }
     if ($HitchShadows) { $userArguments += ('"--hitch-shadows={0}"' -f $HitchShadows) }
     if ($HitchWalkLimit -ne '') { $userArguments += ('"--hitch-walk-limit={0}"' -f $HitchWalkLimit) }
     if ($HitchTrafficOff) { $userArguments += '--hitch-traffic-off' }

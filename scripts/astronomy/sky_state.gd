@@ -14,6 +14,10 @@ const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
 
 const SKY_MODES := ["astronomical", "classic"]
 const STYLE_PRESETS := ["subtle", "storybook", "vivid"]
+## Moon disc size variants (II-B): A realistic apparent size, B a gentle
+## storybook enlargement, C a bolder picturesque disc. Position and phase
+## are identical in every variant; only apparent size/contrast change.
+const MOON_STYLES := ["A", "B", "C"]
 const DEFAULT_LATITUDE_DEG := 49.0
 const DEFAULT_LONGITUDE_DEG := 16.0
 const DEFAULT_UTC_OFFSET_MINUTES := 60
@@ -22,6 +26,8 @@ var time := SkyTime.new()
 var sky_mode := "astronomical"
 var style_preset := "storybook"
 var twinkle_enabled := true
+## Moon size variant "A"/"B"/"C" (see MOON_STYLES); "B" is the default.
+var moon_style := "B"
 ## Renderer request for the star sphere ("auto" default): forced by
 ## --sky-renderer= for tests and fallback verification; RenderOptions and
 ## the device capability decide the outcome of "auto".
@@ -107,6 +113,7 @@ func to_dict() -> Dictionary:
 		"sky_mode": sky_mode,
 		"sky_time_mode": time_mode,
 		"style_preset": style_preset,
+		"moon_style": moon_style,
 		"twinkle_enabled": twinkle_enabled,
 		"latitude_deg": latitude_deg,
 		"longitude_deg": longitude_deg,
@@ -129,6 +136,8 @@ func from_dict(values: Dictionary) -> void:
 		time_mode = values["sky_time_mode"]
 	if values.get("style_preset", "") in STYLE_PRESETS:
 		style_preset = values["style_preset"]
+	if values.get("moon_style", "") in MOON_STYLES:
+		moon_style = values["moon_style"]
 	if values.get("twinkle_enabled") is bool:
 		twinkle_enabled = values["twinkle_enabled"]
 	if values.get("latitude_deg") is float or values.get("latitude_deg") is int:
@@ -197,8 +206,8 @@ static func parse_sky_datetime(text: String) -> Dictionary:
 ## ignored (never fatal). Returns true when at least one override applied.
 ## Supported: --sky-mode=, --sky-time-mode=, --sky-datetime=, --sky-tz=,
 ## --sky-lat=, --sky-lon=, --sky-style=, --sky-twinkle=, --sky-time-scale=,
-## --sky-renderer=auto|shader|standard|off, --seasonal-day-length=,
-## --sky-seasonal-day-length=.
+## --sky-renderer=auto|shader|standard|off, --moon-style=A|B|C,
+## --seasonal-day-length=, --sky-seasonal-day-length=.
 func apply_cli_arguments(arguments: PackedStringArray) -> bool:
 	var applied := false
 	for argument in arguments:
@@ -244,6 +253,11 @@ func apply_cli_arguments(arguments: PackedStringArray) -> bool:
 				applied = true
 			elif value in ["0", "false", "no"]:
 				twinkle_enabled = false
+				applied = true
+		elif argument.begins_with("--moon-style="):
+			var value := argument.trim_prefix("--moon-style=").to_upper()
+			if value in MOON_STYLES:
+				moon_style = value
 				applied = true
 		elif argument.begins_with("--sky-renderer="):
 			var value := argument.trim_prefix("--sky-renderer=")

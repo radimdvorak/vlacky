@@ -139,7 +139,7 @@ func bake(view, entries: Array) -> void:
 	_visit(view.static_root)
 	view.camera.cull_mask |= STATIC_LAYER
 	build_ms = (Time.get_ticks_usec() - start) / 1000.0
-	set_lit(view.source.evening)
+	set_lit(view.source.evening, str(view.source.get("day_phase")) == "night")
 
 static func contribution(at: Vector3, normal: Vector3, light: Vector3) -> float:
 	var rx := light.x - at.x
@@ -334,9 +334,17 @@ func _visit(node: Node) -> void:
 			node.layers = STATIC_LAYER
 	for child in node.get_children(): _visit(child)
 
-func set_lit(enabled: bool) -> void:
-	for material in materials: material.emission_energy_multiplier = 1.0 if enabled else 0.0
-	for material in ground_materials: material.emission_energy_multiplier = 1.0 if enabled else 0.0
+## II-D3D: the baked lamp field burns a step brighter at night; evening
+## and day keep the legacy 1.0 (the night key is the phase, so a future
+## morning phase can take its own level later).
+static func lit_energy(night: bool) -> float:
+	return 1.3 if night else 1.0
+
+
+func set_lit(enabled: bool, night := false) -> void:
+	var energy := lit_energy(night) if enabled else 0.0
+	for material in materials: material.emission_energy_multiplier = energy
+	for material in ground_materials: material.emission_energy_multiplier = energy
 
 func _process(_delta: float) -> void:
 	if is_instance_valid(_view): _view.camera.cull_mask |= STATIC_LAYER

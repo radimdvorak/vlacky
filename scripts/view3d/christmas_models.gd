@@ -33,9 +33,11 @@ static func solid(color: Color) -> StandardMaterial3D:
 	return _materials[key]
 
 
-## Warm light: bright in the evening, plain by day (one shared material per colour and time of day).
-static func light(color: Color, evening := false) -> StandardMaterial3D:
-	var key := "light:%s:%s" % [color.to_html(), "evening" if evening else "day"]
+## Warm light: bright in the evening, plain by day (one shared material per
+## colour and time of day). `night_boost` (II-D3D) deepens the same warm
+## emission at night only; evening keeps the legacy 1.6 exactly.
+static func light(color: Color, evening := false, night_boost := false) -> StandardMaterial3D:
+	var key := "light:%s:%s" % [color.to_html(), "night" if (evening and night_boost) else ("evening" if evening else "day")]
 	if not _materials.has(key):
 		var made := StandardMaterial3D.new()
 		made.albedo_color = color
@@ -43,7 +45,7 @@ static func light(color: Color, evening := false) -> StandardMaterial3D:
 		made.cull_mode = BaseMaterial3D.CULL_DISABLED
 		made.emission_enabled = true
 		made.emission = color
-		made.emission_energy_multiplier = 1.6 if evening else 0.0
+		made.emission_energy_multiplier = (2.0 if night_boost else 1.6) if evening else 0.0
 		if ShadowCompatibility.detect(): ShadowCompatibility.configure_opaque(made)
 		_materials[key] = made
 	return _materials[key]

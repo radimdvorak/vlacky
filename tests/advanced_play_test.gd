@@ -410,8 +410,9 @@ func _sky_panel_checks() -> void:
 	_world.advance_day_clock(600.0)
 	_check(is_equal_approx(_world._day_progress, progress_before), "Paused sky time freezes the day clock")
 	panel.press("sky_pause")
+	var moon_before := str(state.moon_style)
 	panel.press("moon_style")
-	_check(panel.opened, "Moon style button is harmless without the II-B field")
+	_check(panel.opened and str(state.moon_style) != moon_before and str(state.moon_style) in ["A", "B", "C"], "Moon style button cycles the II-B moon_style field (%s -> %s)" % [moon_before, str(state.moon_style)])
 	var directory := OS.get_cache_dir().path_join("vlacky-ii-f-checks")
 	DirAccess.make_dir_recursive_absolute(directory)
 	var path := directory.path_join("graphics.cfg")
@@ -422,11 +423,13 @@ func _sky_panel_checks() -> void:
 	_world.persistence_enabled = true
 	panel.press("style_vivid")
 	panel.press("preset_south")
+	panel.press("moon_style")
 	_world.persistence_enabled = false
 	_world.graphics_settings_path = old_path
 	_world.save_path = old_save
 	var stored := Main.GraphicsSettings.load_sky(path)
 	_check(stored.get("style_preset") == "vivid" and is_equal_approx(float(stored.get("latitude_deg", 0.0)), -35.0), "Panel preferences persist to a temp GraphicsSettings file")
+	_check(str(stored.get("moon_style", "")) == str(state.moon_style) and str(state.moon_style) in ["A", "B", "C"], "Moon style choice survives the GraphicsSettings round-trip (%s)" % str(stored.get("moon_style", "?")))
 	DirAccess.remove_absolute(path)
 	panel.press("close")
 	_check(not panel.opened, "Close button closes the sky panel")

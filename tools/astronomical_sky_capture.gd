@@ -12,6 +12,8 @@ extends SceneTree
 
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
+const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 
 var destination := ""
 var world
@@ -126,12 +128,298 @@ func run() -> void:
 		await _frames(6)
 		await _shot("mode_" + phase + "_2d")
 
+	# II-B Sun/Moon discs: six phases, styles A/B/C, day Moon, sunrise and
+	# sunset, the shader-free fallback and weather attenuation, all framed
+	# from the cab toward the true SunMoon azimuth/altitude of the instant.
+	await _body_shots()
+	await _glint_shots()
+	await _village_shots()
+	await _auto_shots()
+
 	for player in world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	world.queue_free()
 	await process_frame
 	print("Astronomical sky renders written to ", destination)
 	quit()
+
+
+## II-B body shots from the cab. Instants were found with SunMoon (the
+## probe scan in the II-B report): moon above the horizon, sun below it
+## (except the intentional day/new-moon shots). Each shot prints the true
+## alt/az/k it framed, so the log is the evidence for the framing.
+func _body_shots() -> void:
+	if world._trains.size() == 0:
+		print("SKIP body shots: the world has no train")
+		return
+	world._set_season("summer")
+	world.world_state.notify_edited()
+	world._select_tool(Main.Toolbar.Action.HAND)
+	world.set_view_mode(1)
+	await _ready_3d()
+	_enter_3d()
+	var train_id: int = world._trains[0].cars[0].get_instance_id()
+	world.view_mode.set_mode(2, train_id)
+	await _frames(10)
+	# [name, year, month, day, hour, minute, offset, phase, target, pitch]
+	var shots := [
+		["moon_new_day", 2026, 2, 17, 10, 15, 60, "day", "moon", -6.0],
+		["moon_wax_crescent", 2026, 1, 21, 18, 0, 60, "night", "moon", -6.0],
+		["moon_first_quarter", 2026, 3, 25, 18, 30, 60, "night", "moon", -12.0],
+		["moon_full", 2026, 2, 1, 19, 15, 60, "night", "moon", -7.0],
+		["moon_last_quarter", 2026, 3, 11, 6, 0, 60, "night", "moon", -5.0],
+		["moon_wane_crescent", 2026, 5, 14, 4, 45, 120, "night", "moon", -4.0],
+		["moon_day", 2026, 2, 24, 12, 30, 60, "day", "moon", -6.0],
+	]
+	for spec in shots:
+		await _body_shot(spec[0], spec[1], spec[2], spec[3], spec[4], spec[5], spec[6], spec[7], spec[8], spec[9])
+	# Style variants A/B/C at the same full-moon instant (default B again).
+	sky_state.moon_style = "A"
+	await _body_shot("moon_full_style_a", 2026, 2, 1, 19, 15, 60, "night", "moon", -7.0)
+	sky_state.moon_style = "C"
+	await _body_shot("moon_full_style_c", 2026, 2, 1, 19, 15, 60, "night", "moon", -7.0)
+	sky_state.moon_style = "B"
+	await _body_shot("moon_full_style_b", 2026, 2, 1, 19, 15, 60, "night", "moon", -7.0)
+	sky_state.moon_style = "C"
+	await _body_shot("moon_wax_crescent_c", 2026, 1, 21, 18, 0, 60, "night", "moon", -6.0)
+	sky_state.moon_style = "B"
+	# Shader-free fallback at the same instant.
+	var sky_node = world.view_mode.view.astronomical_sky
+	sky_node.set_renderer_kind("standard")
+	await _body_shot("moon_full_fallback", 2026, 2, 1, 19, 15, 60, "night", "moon", -7.0)
+	sky_node.set_renderer_kind("shader")
+	# Sunrise and sunset from SunMoon.sun_events (disc just clear of / on
+	# the horizon), framed on the Sun itself.
+	var events = SunMoon.sun_events(2026, 7, 15, 49.0, 16.0, 120, true)
+	await _sun_event_shot("sun_sunrise", float(events["sunrise_jd_utc"]) + 6.0 / 1440.0, "day")
+	await _sun_event_shot("sun_sunset", float(events["sunset_jd_utc"]) - 4.0 / 1440.0, "evening")
+	# Morning (II-C phase): the sunrise disc and a waning crescent just
+	# before sunrise, framed from the cab like the night shots. These go
+	# through day_auto so the derived sample (phase, twilight, moonlight)
+	# comes from the true Sun altitude at the pinned instant instead of
+	# the manual-phase fallback.
+	await _auto_sun_event_shot("morning_sun", float(events["sunrise_jd_utc"]) + 6.0 / 1440.0)
+	await _auto_body_shot("morning_moon", 2026, 5, 14, 4, 45, 120, 2026, 5, 14, 3, 15, 120, "moon", -4.0)
+	# Weather attenuation of the discs at the full-moon instant.
+	for weather in ["rain", "fog", "snow"]:
+		world._set_weather(weather)
+		await _body_shot("moon_full_" + weather, 2026, 2, 1, 19, 15, 60, "night", "moon", -7.0)
+	world._set_weather("clear")
+	_snap_sky()
+
+
+func _body_shot(name: String, year: int, month: int, day: int, hour: int, minute: int, offset: int, phase: String, target: String, pitch_offset: float) -> void:
+	world._set_day_phase(phase)
+	# The manual day/night samples would carry the game-date anchor's
+	# Moon; clear the sample so the bodies use the phase fallback at the
+	# pinned custom instant instead.
+	world.world_state.day_light_sample = {}
+	sky_state.sky_mode = "astronomical"
+	sky_state.set_custom_datetime(year, month, day, hour, minute, 0.0, offset)
+	_snap_sky()
+	var jd: float = sky_state.resolve_jd_utc()
+	var moon_state = SunMoon.moon_state(jd, 49.0, 16.0)
+	var sun_state = SunMoon.sun_state(jd, 49.0, 16.0)
+	var focus: Dictionary = moon_state if target == "moon" else sun_state
+	print("BODY %s jd=%.5f malt=%.1f maz=%.1f k=%.3f salt=%.1f saz=%.1f" % [name, jd, float(moon_state["alt_deg"]), float(moon_state["az_deg"]), float(moon_state["k"]), float(sun_state["alt_deg"]), float(sun_state["az_deg"])])
+	world.view_mode._look_yaw = deg_to_rad(float(focus["az_deg"])) - PI / 2.0 - world.view_mode._cab_angle
+	world.view_mode._look_pitch = deg_to_rad(clampf(float(focus["alt_deg"]) + pitch_offset, -60.0, 78.0)) - world.view_mode._cab_pitch
+	world.view_mode._update_camera(0.0)
+	await _frames(6)
+	await _shot(name)
+
+
+## Sun disc shot at a UTC JD: converts to the civil custom fields at
+## CEST (+120) and frames the Sun a few degrees below its exact height so
+## the horizon sits in the lower frame.
+func _sun_event_shot(name: String, jd_utc: float, phase: String) -> void:
+	var fields := SkyMath.calendar_from_julian_date(jd_utc + 120.0 / 1440.0)
+	await _body_shot(name, int(fields["year"]), int(fields["month"]), int(fields["day"]), int(fields["hour"]), int(fields["minute"]), 120, phase, "sun", -3.0)
+
+
+## Body shot driven by day_auto (II-C): prime the sampler 90 minutes
+## earlier (lower Sun) so the derived travel direction reads rising,
+## then pin the target instant; the sample phase/twilight/moonlight at
+## the target is printed as evidence. Manual phase shots cannot do
+## this: their sample is anchored to the game date, not the instant.
+func _auto_body_shot(name: String, year: int, month: int, day: int, hour: int, minute: int, offset: int, p_year: int, p_month: int, p_day: int, p_hour: int, p_minute: int, p_offset: int, target: String, pitch_offset: float) -> void:
+	world.set_day_auto(true)
+	sky_state.sky_mode = "astronomical"
+	sky_state.set_custom_datetime(p_year, p_month, p_day, p_hour, p_minute, 0.0, p_offset)
+	world._day_sample_timer = 999.0
+	await _frames(10)
+	sky_state.set_custom_datetime(year, month, day, hour, minute, 0.0, offset)
+	world._day_sample_timer = 999.0
+	await _frames(12)
+	print("AUTO-BODY %s sample phase=%s twilight=%.2f lights_on=%s moon_light=%.3f" % [name, str(world.world_state.day_light_sample.get("phase", "?")), float(world.world_state.day_light_sample.get("twilight_factor", -1.0)), str(world.world_state.lights_on), float(world.world_state.day_light_sample.get("moon_light", -1.0))])
+	var sky = world.view_mode.view.astronomical_sky
+	if sky != null:
+		sky.snap_to(world.world_state)
+	var jd: float = sky_state.resolve_jd_utc()
+	var moon_state = SunMoon.moon_state(jd, 49.0, 16.0)
+	var sun_state = SunMoon.sun_state(jd, 49.0, 16.0)
+	var focus: Dictionary = moon_state if target == "moon" else sun_state
+	print("BODY %s jd=%.5f malt=%.1f maz=%.1f k=%.3f salt=%.1f saz=%.1f" % [name, jd, float(moon_state["alt_deg"]), float(moon_state["az_deg"]), float(moon_state["k"]), float(sun_state["alt_deg"]), float(sun_state["az_deg"])])
+	world.view_mode._look_yaw = deg_to_rad(float(focus["az_deg"])) - PI / 2.0 - world.view_mode._cab_angle
+	world.view_mode._look_pitch = deg_to_rad(clampf(float(focus["alt_deg"]) + pitch_offset, -60.0, 78.0)) - world.view_mode._cab_pitch
+	world.view_mode._update_camera(0.0)
+	await _frames(6)
+	await _shot(name)
+	world.set_day_auto(false)
+
+
+func _auto_sun_event_shot(name: String, jd_utc: float) -> void:
+	var fields := SkyMath.calendar_from_julian_date(jd_utc + 120.0 / 1440.0)
+	var prime := SkyMath.calendar_from_julian_date(jd_utc - 90.0 / 1440.0 + 120.0 / 1440.0)
+	await _auto_body_shot(name, int(fields["year"]), int(fields["month"]), int(fields["day"]), int(fields["hour"]), int(fields["minute"]), 120, int(prime["year"]), int(prime["month"]), int(prime["day"]), int(prime["hour"]), int(prime["minute"]), 120, "sun", -3.0)
+
+
+## II-E lake shots: a real lake (plus a boat for the occlusion check) on
+## the capture world, the February full Moon over it in summer, then the
+## same instant frozen in winter. The camera sits west of the lake looking
+## east across the water toward the Moon's azimuth, where the analytic
+## glitter path falls.
+func _glint_shots() -> void:
+	var lake := PackedVector2Array()
+	for i in 28:
+		var angle := TAU * float(i) / 28.0
+		lake.append(Vector2(1050, 430) + Vector2(cos(angle) * 95.0, sin(angle) * 58.0))
+	world._streams.lakes.append(lake)
+	world._streams.refresh()
+	world._place_boat(Vector2(1050, 430))
+	print("GLINT lake added, boats=", world._boats.size())
+	world.world_state.notify_edited()
+	world._set_weather("clear")
+	world._set_season("summer")
+	world.set_view_mode(1)
+	await _ready_3d()
+	_enter_3d()
+	await _frames(30)
+	world._set_day_phase("night")
+	sky_state.sky_mode = "astronomical"
+	sky_state.set_custom_datetime(2026, 2, 1, 19, 15, 0.0, 60)
+	_snap_sky()
+	await _frame_glint_lake()
+	await _frames(8)
+	await _shot("lake_glint_full")
+	world._set_season("winter")
+	world.world_state.notify_edited()
+	await _frames(40)
+	_snap_sky()
+	await _frame_glint_lake()
+	await _frames(8)
+	await _shot("lake_glint_frozen")
+	world._set_season("summer")
+	world.world_state.notify_edited()
+	await _frames(20)
+
+
+func _frame_glint_lake() -> void:
+	var jd: float = sky_state.resolve_jd_utc()
+	var moon_state = SunMoon.moon_state(jd, 49.0, 16.0)
+	print("GLINT frame malt=%.1f maz=%.1f k=%.3f" % [float(moon_state["alt_deg"]), float(moon_state["az_deg"]), float(moon_state["k"])])
+	var mode = world.view_mode
+	mode._yaw = -deg_to_rad(float(moon_state["az_deg"]))
+	mode.landscape_lift = 0.07
+	mode._focus = mode.View.point(Vector2(1020, 430), 0.4)
+	mode._distance = 9.0
+	mode._update_camera(0.0)
+
+
+## A dense village along the straight track for the II-D3D night shots:
+## two rows of houses with lamps between them, built only for the last
+## section so earlier shots keep their baselines.
+func _populate_dense_village() -> void:
+	for i in 13:
+		var x := 700.0 + float(i) * 62.0
+		_village_place(Main.Toolbar.Action.TOWNHOUSE if i % 2 == 0 else Main.Toolbar.Action.COTTAGE, Vector2(x, 585))
+		_village_place(Main.Toolbar.Action.COTTAGE if i % 2 == 0 else Main.Toolbar.Action.TOWNHOUSE, Vector2(x + 30.0, 695))
+		if i % 2 == 0:
+			_village_place(Main.Toolbar.Action.LAMP, Vector2(x + 18.0, 618))
+			_village_place(Main.Toolbar.Action.LAMP, Vector2(x + 48.0, 662))
+	world._select_tool(Main.Toolbar.Action.HAND)
+	world.world_state.notify_edited()
+	print("VILLAGE features=", world._features.size())
+
+
+func _village_place(action: int, at: Vector2) -> void:
+	world._select_tool(action)
+	world._begin_feature(at)
+	world._finish_feature()
+
+
+## II-D3D shots: the dense village by night (overview + cab), with the
+## same overview at evening and day so the preserved phases can be
+## compared pixel-wise against the night change.
+func _village_shots() -> void:
+	_populate_dense_village()
+	world._set_weather("clear")
+	world._set_season("summer")
+	world.world_state.notify_edited()
+	world.set_view_mode(1)
+	await _ready_3d()
+	_enter_3d()
+	await _frames(30)
+	_frame_landscape(0.0, 13.0, 0.38)
+	sky_state.sky_mode = "astronomical"
+	sky_state.set_custom_datetime(2026, 2, 1, 19, 15, 0.0, 60)
+	world._set_day_phase("night")
+	_snap_sky()
+	await _frames(6)
+	await _shot("village_night")
+	world._set_day_phase("evening")
+	_snap_sky()
+	await _frames(6)
+	await _shot("village_evening")
+	world._set_day_phase("day")
+	_snap_sky()
+	await _frames(6)
+	await _shot("village_day")
+	world._set_day_phase("night")
+	_snap_sky()
+	await _frames(4)
+	var train_id: int = world._trains[0].cars[0].get_instance_id()
+	world.view_mode.set_mode(2, train_id)
+	await _frames(10)
+	world.view_mode._look_yaw = deg_to_rad(270.0) - PI / 2.0 - world.view_mode._cab_angle
+	world.view_mode._look_pitch = deg_to_rad(-8.0) - world.view_mode._cab_pitch
+	world.view_mode._update_camera(0.0)
+	await _frames(6)
+	await _shot("village_cab_night")
+	world.view_mode.set_mode(0)
+
+
+## II-C automatic cycle shots: day_auto derives the phase from the sky
+## instant (summer evening dusk, then deep night) with no manual phase
+## set; the log prints each derived sample phase/twilight as evidence.
+func _auto_shots() -> void:
+	world.set_day_auto(true)
+	world._set_weather("clear")
+	world._set_season("summer")
+	world.world_state.notify_edited()
+	sky_state.sky_mode = "astronomical"
+	world.set_view_mode(1)
+	await _ready_3d()
+	_enter_3d()
+	_frame_landscape(-2.97, 26.0, 0.55)
+	# Resume Main's DayLight sampler (held off by _snap_sky) and prime the
+	# travel direction with a dusk instant before the evening still, so
+	# the derived phase reads falling, not the previous shot's rising.
+	# Timer 999 forces a sample on the next frame (0.25 s throttle).
+	world._day_sample_timer = 999.0
+	sky_state.set_custom_datetime(2026, 7, 15, 20, 30, 0.0, 120)
+	await _frames(10)
+	sky_state.set_custom_datetime(2026, 7, 15, 21, 15, 0.0, 120)
+	world._day_sample_timer = 999.0
+	await _frames(12)
+	print("AUTO evening sample phase=%s blend=%s twilight=%.2f lights_on=%s salt=%.1f rising=%s day_phase=%s" % [str(world.world_state.day_light_sample.get("phase", "?")), str(world.world_state.day_light_sample.get("phase_blend", {})), float(world.world_state.day_light_sample.get("twilight_factor", -1.0)), str(world.world_state.lights_on), float(SunMoon.sun_state(sky_state.resolve_jd_utc(), 49.0, 16.0)["alt_deg"]), str(world._sun_rising_prev), world.world_state.day_phase])
+	await _shot("auto_evening")
+	sky_state.set_custom_datetime(2026, 7, 15, 23, 30, 0.0, 120)
+	world._day_sample_timer = 999.0
+	await _frames(12)
+	print("AUTO night sample phase=%s twilight=%.2f lights_on=%s" % [str(world.world_state.day_light_sample.get("phase", "?")), float(world.world_state.day_light_sample.get("twilight_factor", -1.0)), str(world.world_state.lights_on)])
+	await _shot("auto_night")
+	world.set_day_auto(false)
 
 
 ## A small lit settlement on the empty fresh world: one straight track with
@@ -199,6 +487,14 @@ func _enter_3d() -> void:
 func _snap_sky() -> void:
 	if world.view_mode == null or world.view_mode.view == null:
 		return
+	# II-C manual phases anchor the clock to the game date's phase window,
+	# which would override the capture's custom instants. Clear the
+	# anchor (custom JD wins again) and hold Main's 0.25 s DayLight
+	# sampler off so it cannot re-anchor mid-still; the auto section
+	# re-enables it explicitly.
+	sky_state.time.set_clock_events("", {})
+	sky_state.time._manual_anchor_jd = 0.0
+	world._day_sample_timer = -9999.0
 	var sky = world.view_mode.view.astronomical_sky
 	if sky != null:
 		sky.snap_to(world.world_state)

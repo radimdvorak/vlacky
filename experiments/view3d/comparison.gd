@@ -1231,7 +1231,7 @@ func _run_inner() -> Dictionary:
 				# the resolved kind is what the report records.
 				sky_renderer_resolved = AstronomicalSky.pick_renderer(sky_bench_renderer, ShadowCompatibility.detect())
 				experiment.view.astronomical_sky.set_renderer_kind(sky_renderer_resolved)
-			if (not sky_bench_phase.is_empty() or not sky_bench_mode.is_empty()) and experiment.view.astronomical_sky != null:
+			if (not sky_bench_phase.is_empty() or not sky_bench_mode.is_empty() or not sky_bench_datetime.is_empty()) and experiment.view.astronomical_sky != null:
 				experiment.view.astronomical_sky.snap_to(world.world_state)
 			# II-C automatic cycle (II-C+ production API only): enabling the
 			# cycle keeps the manual anchor's progress, then an explicit

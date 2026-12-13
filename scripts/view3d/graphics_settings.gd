@@ -84,6 +84,7 @@ static func sky_defaults() -> Dictionary:
 		"sky_mode": "astronomical",
 		"sky_time_mode": "game",
 		"style_preset": "storybook",
+		"moon_style": "B",
 		"twinkle_enabled": true,
 		"latitude_deg": 49.0,
 		"longitude_deg": 16.0,

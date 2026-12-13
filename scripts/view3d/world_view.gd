@@ -11,9 +11,25 @@ const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const PersonOutfits := preload("res://scripts/person_outfits.gd")
 const ChimneySmoke := preload("res://scripts/view3d/chimney_smoke.gd")
 const SmokeVariants := preload("res://scripts/smoke_variants.gd")
+const MoonGlintShader := preload("res://scripts/view3d/moon_glint.gdshader")
 var chimney_smoke := ChimneySmoke.new()
 var chimney_tops := {}  # House instance id -> 3D point of its chimney top. Set by the scenery; cached chunks keep it, so it is not cleared on rebuild (ids are unique).
 var _smoke_chimneys: Array = []
+## Moon-glint mesh on the glossy water surfaces (II-E): every glossy
+## surface's arrays are merged into ONE mesh (one draw call when on,
+## hidden otherwise), built after the scenery pass.
+var _moon_glint_material: ShaderMaterial
+var _glint_arrays: Array = []
+var _glint_instance: MeshInstance3D
+var _glint_last_strength := -1.0
+var _glint_last_moon_dir := Vector3.ZERO
+var _glint_last_ice := -1.0
+## Batched house windows (II-D3D): one MultiMesh for the whole built
+## world; its material swaps to warm amber at night only.
+var _night_windows: MultiMeshInstance3D
+var _windows_night_cached := false
+var _window_day_mat: StandardMaterial3D
+var _window_night_mat: StandardMaterial3D
 var _smoke_locomotives: Array = []
 ## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
 var christmas := false
@@ -643,6 +659,8 @@ func rebuild(state: State, cold := false) -> void:
 		static_root.remove_child(child)
 		child.queue_free()
 	_switches.clear()
+	_glint_arrays.clear()
+	_glint_instance = null
 	var paths: Array = []
 	var elevations: Array = []
 	var first := true
@@ -787,6 +805,8 @@ func rebuild(state: State, cold := false) -> void:
 	_flush_surfaces()
 	_merge_static()
 	await _phase("merge")
+	_build_window_batch()
+	_build_glint_mesh()
 	var lamps: Array = []
 	for feature in geometry.features:
 		if feature.kind == "lamp": lamps.append({"position": feature.transform.origin, "outward": -feature.transform.x.normalized(), "height": 0.0})
@@ -1576,6 +1596,10 @@ func _surface_water(surface: SurfaceTool, color: Color) -> void:
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.set_meta("unmerged", true)
 	static_root.add_child(node)
+	# II-E: this surface's arrays join the single merged glint mesh
+	# (_build_glint_mesh after the scenery pass); boats and piers still
+	# occlude it by depth. Hidden (zero draw calls) until night.
+	_glint_arrays.append(arrays)
 
 
 func _flush_surfaces() -> void:
@@ -1833,6 +1857,8 @@ func sync(delta := 0.0) -> void:
 	Probe.end()
 	if astronomical_sky != null:
 		astronomical_sky.refresh(source, delta, delta <= 0.0)
+	_sync_moon_glint()
+	_sync_night_windows()
 	if _geometry_dirty:
 		var builds := geometry_builds
 		ensure_built(source)
@@ -2732,13 +2758,177 @@ func boat_frame(transform: Transform2D) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, -transform.get_rotation()), point(transform.origin, options.water_layer_heights[2]))
 
 
+## Shared glint material for the water overlays (created on first water).
+func _moon_glint_shader_material() -> ShaderMaterial:
+	if _moon_glint_material == null:
+		_moon_glint_material = ShaderMaterial.new()
+		_moon_glint_material.shader = MoonGlintShader
+		_moon_glint_material.render_priority = 1
+	return _moon_glint_material
+
+
+## Merges every glossy water surface's arrays into ONE glint mesh (one
+## draw call in total, not one per lake/stream). Vertices are world
+## coordinates; the instance sits 1.5 mm above the water so the twins
+## never z-fight, and boats/piers still occlude by depth.
+func _build_glint_mesh() -> void:
+	_glint_instance = null
+	if _glint_arrays.is_empty():
+		return
+	var merged: Array = []
+	merged.resize(Mesh.ARRAY_MAX)
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var offset := 0
+	for arrays in _glint_arrays:
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		if verts.is_empty():
+			continue
+		for v in verts:
+			vertices.append(v + Vector3(0, 0.0015, 0))
+		var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		for i in verts.size():
+			normals.append(norms[i] if i < norms.size() else Vector3.UP)
+		var cols_raw = arrays[Mesh.ARRAY_COLOR] if arrays.size() > Mesh.ARRAY_COLOR else null
+		var cols: PackedColorArray = cols_raw if cols_raw is PackedColorArray else PackedColorArray()
+		for i in verts.size():
+			colors.append(cols[i] if i < cols.size() else Color.WHITE)
+		var idx_raw = arrays[Mesh.ARRAY_INDEX] if arrays.size() > Mesh.ARRAY_INDEX else null
+		var idx: PackedInt32Array = idx_raw if idx_raw is PackedInt32Array else PackedInt32Array()
+		if idx.is_empty():
+			for i in verts.size():
+				indices.append(offset + i)
+		else:
+			for i in idx:
+				indices.append(offset + i)
+		offset += verts.size()
+	_glint_arrays.clear()
+	if vertices.is_empty():
+		return
+	merged[Mesh.ARRAY_VERTEX] = vertices
+	merged[Mesh.ARRAY_NORMAL] = normals
+	merged[Mesh.ARRAY_COLOR] = colors
+	merged[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, merged)
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.material_override = _moon_glint_shader_material()
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	instance.visible = false
+	instance.set_meta("unmerged", true)
+	static_root.add_child(instance)
+	_glint_instance = instance
+
+
+## II-E per-frame glint drive: reads the live Moon state from the
+## astronomical sky (strength law there; brightness and moonlight now
+## fed by the DayLight sample) and shows/hides the single glint mesh.
+## Off (day, Moon down, thick weather, classic sky, shader-free
+## renderer) means a hidden node — no draw calls, no shader cost.
+## Uniforms upload only when the state actually moves.
+func _sync_moon_glint() -> void:
+	if not is_instance_valid(_glint_instance) or not is_instance_valid(astronomical_sky) or source == null:
+		return
+	var frozen := source.season == "winter"
+	var glint: Dictionary = astronomical_sky.moon_glint_state(frozen)
+	var strength: float = glint.get("strength", 0.0)
+	var moon_dir: Vector3 = glint.get("moon_dir", Vector3.UP)
+	var ice: float = glint.get("ice", 0.0)
+	var show := strength > 0.01
+	if _glint_instance.visible != show:
+		_glint_instance.visible = show
+	if not show:
+		_glint_last_strength = 0.0
+		return
+	if absf(strength - _glint_last_strength) > 0.002 or moon_dir.distance_squared_to(_glint_last_moon_dir) > 1e-6 or absf(ice - _glint_last_ice) > 0.001:
+		var material := _moon_glint_shader_material()
+		material.set_shader_parameter("moon_dir", moon_dir)
+		material.set_shader_parameter("strength", strength)
+		material.set_shader_parameter("ice_factor", ice)
+		_glint_last_strength = strength
+		_glint_last_moon_dir = moon_dir
+		_glint_last_ice = ice
+
+
+## Day/evening window glass: the legacy pale colour, normally shaded.
+func _window_day_material() -> StandardMaterial3D:
+	if _window_day_mat == null:
+		_window_day_mat = StandardMaterial3D.new()
+		_window_day_mat.albedo_color = scenery.window_day_color()
+	return _window_day_mat
+
+
+## Night window amber: unshaded and HDR so lit windows read against the
+## cold dark while the walls stay with the (II-C owned) ambient.
+func _window_night_material() -> StandardMaterial3D:
+	if _window_night_mat == null:
+		_window_night_mat = StandardMaterial3D.new()
+		_window_night_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_window_night_mat.albedo_color = scenery.window_night_color()
+	return _window_night_mat
+
+
+## One MultiMesh of every house window from the finished build (II-D3D).
+## Rebuilt with the static world; the lamp bake only re-layers it.
+func _build_window_batch() -> void:
+	_night_windows = null
+	if scenery == null or scenery._window_transforms.is_empty():
+		return
+	var window_mesh := BoxMesh.new()
+	window_mesh.size = Vector3(0.22, 0.25, 0.04)
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.mesh = window_mesh
+	multi.instance_count = scenery._window_transforms.size()
+	for i in scenery._window_transforms.size():
+		multi.set_instance_transform(i, scenery._window_transforms[i])
+	var batch := MultiMeshInstance3D.new()
+	batch.multimesh = multi
+	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_windows_night_cached = _windows_warm()
+	batch.material_override = _window_night_material() if _windows_night_cached else _window_day_material()
+	static_root.add_child(batch)
+	_night_windows = batch
+
+
+## Warm-window phase (II-D3D + II-C): windows glow amber in Morning and
+## Night (the DayLight sample phase when present, else the source phase);
+## Day and Evening keep the legacy glass untouched.
+func _windows_warm() -> bool:
+	if source == null:
+		return false
+	var phase := source.day_phase
+	if "day_light_sample" in source:
+		var live = source.get("day_light_sample")
+		if live is Dictionary and live.has("phase"):
+			phase = str(live["phase"])
+	return phase == "night" or phase == "morning"
+
+
+## Warm-window swap: fires once per phase crossing.
+func _sync_night_windows() -> void:
+	if not is_instance_valid(_night_windows) or source == null:
+		return
+	var warm := _windows_warm()
+	if warm == _windows_night_cached:
+		return
+	_windows_night_cached = warm
+	_night_windows.material_override = _window_night_material() if warm else _window_day_material()
+
+
 func _sync_christmas_lights(evening: bool) -> void:
+	# II-D3D: deep night burns the decorations a step brighter; evening
+	# (and day) keep the exact legacy materials via the night_boost key.
+	var night_boost := source != null and source.day_phase == "night"
 	for child in static_root.get_children():
 		if not child.has_meta("christmas") or not (child is MeshInstance3D) or child.mesh == null: continue
 		for surface in child.mesh.get_surface_count():
 			var mat := child.mesh.surface_get_material(surface) as StandardMaterial3D
 			if mat != null and mat.emission_enabled and not mat.emission_on_uv2:
-				child.mesh.surface_set_material(surface, ChristmasModels.light(mat.albedo_color, evening))
+				child.mesh.surface_set_material(surface, ChristmasModels.light(mat.albedo_color, evening, night_boost))
 
 
 func _road_markings(geometry: State.Geometry) -> void:
