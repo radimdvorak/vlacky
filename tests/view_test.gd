@@ -998,8 +998,32 @@ func _day_clock_3d_checks(toolbar) -> void:
 	# sets are built with the view (review P2), so refresh() is a pure
 	# restyle even on a switch — no _built=false cheat needed.
 	var was_painted: bool = view.painted_shadows
-	var masks_built: bool = view.ground_shadows._built
 	view.painted_shadows = true
+	# Force a non-empty scene with both mask sets built (review P2): the
+	# checks below must never skip silently when no masks were built.
+	_world.world_state.landscape_cells[Vector2i(18, 12)] = "forest"
+	_world.world_state.landscape_cells[Vector2i(19, 12)] = "forest"
+	_world.world_state.landscape_cells[Vector2i(18, 13)] = "forest"
+	_world._select_tool(Main.Toolbar.Action.COTTAGE)
+	_world._begin_feature(Vector2(100, 180))
+	_world._finish_feature()
+	_world.world_state.notify_edited()
+	await view.rebuild(_world.world_state)
+	for i in 900:
+		if not view.ground_shadows_deferred and not view.ground_shadows.pending:
+			break
+		await process_frame
+	var gs_built = view.ground_shadows
+	if not (gs_built._built_high and gs_built._built_low and not gs_built.nodes.is_empty()):
+		await gs_built.build(view)
+	_check(gs_built._built_high and gs_built._built_low and not gs_built.nodes.is_empty(), "Both painted shadow mask sets are built for the counter checks")
+	var has_high_set := false
+	var has_low_set := false
+	for node in gs_built.nodes:
+		has_high_set = has_high_set or not bool(node.get_meta("shadow_dusk"))
+		has_low_set = has_low_set or bool(node.get_meta("shadow_dusk"))
+	_check(has_high_set and has_low_set, "Both shadow mask sets have tiles (%d nodes)" % gs_built.nodes.size())
+	gs_built.refresh(view)
 	_world._set_day_phase("day")
 	view._env_last_apply_msec = 0
 	view._sync_environment()
@@ -1017,20 +1041,56 @@ func _day_clock_3d_checks(toolbar) -> void:
 	# restyle visibility only — no tile is created or rasterized again,
 	# and steady restyles write no uniform twice.
 	var gs = view.ground_shadows
+	# A pure set switch (only shadow_low flips in the sample) may change
+	# tile visibility and nothing else: no tile creation, rasterization,
+	# texture upload or shader-parameter write (review P2). The fixture
+	# left 3D shadows off, which would hide both sets at once, so the
+	# switch checks run with shadows enabled and restore after.
+	var pure_shadows_before: bool = view.shadows_enabled
+	view.shadows_enabled = true
+	_world._set_day_phase("day")
+	view._env_last_apply_msec = 0
+	view._sync_environment()
+	gs.refresh(view)
+	var pure_counters := [gs.tiles_created, gs.rasterizations, gs.texture_uploads, gs.material_writes]
+	var pure_visible := {}
+	for node in gs.nodes:
+		pure_visible[node.get_instance_id()] = node.visible
+	var pure_sample: Dictionary = _world.world_state.day_light_sample.duplicate()
+	pure_sample["shadow_low"] = true
+	_world.world_state.day_light_sample = pure_sample
+	gs.refresh(view)
+	_check([gs.tiles_created, gs.rasterizations, gs.texture_uploads, gs.material_writes] == pure_counters, "Switching the built shadow set writes no tile, raster, upload or uniform (%s -> %s)" % [pure_counters, [gs.tiles_created, gs.rasterizations, gs.texture_uploads, gs.material_writes]])
+	var pure_flipped: bool = not gs.nodes.is_empty()
+	for node in gs.nodes:
+		pure_flipped = pure_flipped and node.visible != bool(pure_visible[node.get_instance_id()])
+	_world.world_state.day_light_sample = _world.world_state.day_light_sample.duplicate()
+	_world.world_state.day_light_sample["shadow_low"] = false
+	gs.refresh(view)
+	var pure_restored := true
+	for node in gs.nodes:
+		pure_restored = pure_restored and node.visible == pure_visible[node.get_instance_id()]
+	_check(pure_flipped and pure_restored, "Switching the shadow set changes only tile visibility")
 	_world.set_day_auto(true, 10)
 	var gs_switches_before: int = gs.shadow_set_switches
 	var gs_tiles_before: int = gs.tiles_created
 	var gs_raster_before: int = gs.rasterizations
+	var gs_uploads_before: int = gs.texture_uploads
 	var gs_writes_before: int = gs.material_writes
 	for i in 200:
 		_world.advance_day_clock(3.0)
 		view._env_last_apply_msec = 0
 		view._sync_environment()
 	_check(gs.shadow_set_switches - gs_switches_before <= 2, "Real automatic day switches shadow sets at most twice (%d)" % (gs.shadow_set_switches - gs_switches_before))
-	if masks_built:
-		_check(gs.tiles_created == gs_tiles_before, "Shadow set switches create no tiles over a real day (%d extra)" % (gs.tiles_created - gs_tiles_before))
-		_check(gs.rasterizations == gs_raster_before, "Shadow set switches rasterize nothing over a real day (%d extra)" % (gs.rasterizations - gs_raster_before))
-	_check(gs.material_writes - gs_writes_before <= 4 * maxi(gs.nodes.size(), 1), "Real-day shadow restyles stay bounded (%d writes for %d nodes)" % [gs.material_writes - gs_writes_before, gs.nodes.size()])
+	_check(gs.tiles_created == gs_tiles_before, "Shadow set switches create no tiles over a real day (%d extra)" % (gs.tiles_created - gs_tiles_before))
+	_check(gs.rasterizations == gs_raster_before, "Shadow set switches rasterize nothing over a real day (%d extra)" % (gs.rasterizations - gs_raster_before))
+	_check(gs.texture_uploads == gs_uploads_before, "Shadow set switches upload no textures over a real day (%d extra)" % (gs.texture_uploads - gs_uploads_before))
+	# Strength follows the sample in 0.02 quanta across the whole day
+	# (about 17 writes per node observed), so the bound is per strength
+	# step, not per restyle; duplicate writes stay impossible via metas.
+	_check(gs.material_writes - gs_writes_before <= 40 * maxi(gs.nodes.size(), 1), "Real-day shadow restyles stay bounded (%d writes for %d nodes)" % [gs.material_writes - gs_writes_before, gs.nodes.size()])
+	view.shadows_enabled = pure_shadows_before
+	gs.refresh(view)
 	# Windows follow the sample lights_on, not the phase weight (review
 	# P2): a morning sample with lamps already off keeps day glass.
 	_world._set_day_phase("morning")
@@ -1101,6 +1161,15 @@ func _day_clock_3d_checks(toolbar) -> void:
 		["evening", true, Color("b6bfd7"), 0.32, Color("efbb94"), 0.28, Color("46598c"), Color("c99f9d"), Color(0.59, 0.48, 0.47), Color(0.80, 0.70, 0.59), -22.0],
 		["evening", false, Color("b6bfd7"), 0.32, Color("efbb94"), 0.28, Color("46598c"), Color("c99f9d"), Color(0.59, 0.48, 0.47), Color(0.80, 0.70, 0.59), -22.0],
 	]
+	# Force one clean apply of the manual sample before the anchor: the
+	# quantized env key ignores alpha, and an automatic sample's colors
+	# carry alpha 2 (DayLight blends onto an alpha-1 base color), so a
+	# hot-path skip could leave those alphas in the environment.
+	view._environment_set = false
+	view._env_last_key = []
+	view._env_last_revision = -1
+	view._env_pending_key = []
+	view._sync_environment()
 	for ac in anchor_cases:
 		view.soft_daylight = bool(ac[1])
 		_world._set_day_phase(ac[0])
