@@ -37,7 +37,8 @@ const REFERENCES := [
 		"Polaris": [424, 49.4233, 359.2895], "Sirius": [2491, 23.8964, 171.896],
 		"Vega": [7001, -2.0524, 355.628], "Betelgeuse": [2061, 48.2213, 187.0012],
 		"Deneb": [7924, 9.6603, 334.7719], "Altair": [7557, -28.2985, 332.6572],
-		"Arcturus": [5340, -3.8469, 54.8096], "Dubhe": [4301, 49.2714, 44.0224]}],
+		"Arcturus": [5340, -3.8469, 54.8096], "Dubhe": [4301, 49.2714, 44.0224],
+		"Mintaka": [1852, 39.8915, 193.7507]}],
 ]
 
 
@@ -73,6 +74,12 @@ static func _jd_checks(check: Callable) -> void:
 	check.call(absf(SkyMath.julian_date(1970, 1, 1, 0, 0, 0.0, 0) - 2440587.5) < 1e-9, "JD of the Unix epoch is 2440587.5")
 	check.call(absf(SkyMath.unix_from_calendar(2000, 1, 1, 12, 0, 0.0, 0) - 946728000.0) < 0.001, "Unix time of J2000 noon")
 	check.call(absf(rad_to_deg(SkyMath.gmst_rad(2451545.0)) - 280.46061837) < 1e-6, "GMST at J2000.0 matches the tabulated value")
+	# Fixed IAU 1982 GMST (ERFA gmst82 form) values away from J2000, from
+	# the independent Meeus ch. 12 evaluation in verify_references.py
+	# (whose whole JD/GMST/horizontal chain the JPL Horizons Sun check
+	# confirms to 0.007 deg): JD 2460000.5 -> 154.60194482 deg.
+	check.call(absf(rad_to_deg(SkyMath.gmst_rad(2460000.5)) - 154.60194482) < 1e-6, "GMST82 at JD 2460000.5 matches the independent value")
+	check.call(absf(rad_to_deg(SkyMath.gmst_rad(2461237.3541666665)) - 241.20400316) < 1e-6, "GMST82 at the summer capture instant matches the independent value")
 	# The same instant in CET, CEST, UTC and a negative zone is one JD.
 	var cest := SkyMath.julian_date(2026, 7, 15, 22, 30, 0.0, 120)
 	check.call(absf(cest - SkyMath.julian_date(2026, 7, 15, 20, 30, 0.0, 0)) < 1e-9, "CEST and UTC spellings give the same JD")
@@ -413,12 +420,14 @@ static func _preference_checks(check: Callable) -> void:
 	state.longitude_deg = 17.25
 	state.utc_offset_minutes = 120
 	state.night_hour = 21.5
-	check.call(state.save_preferences(path) == OK, "Sky preferences save through GraphicsSettings (temp dir)")
+	state.set_custom_datetime(2028, 2, 29, 23, 59, 58.5, -300)
+	check.call(GraphicsSettings.save_sky(path, state.to_dict()) == OK, "Sky preferences save through GraphicsSettings (temp dir)")
 	var stored := GraphicsSettings.load_sky(path)
 	check.call(stored.get("sky_mode") == "classic" and stored.get("style_preset") == "vivid" and stored.get("twinkle_enabled") == false, "GraphicsSettings [sky] section holds the saved keys")
 	var reloaded = SkyState.new()
-	reloaded.load_preferences(path)
-	check.call(reloaded.sky_mode == "classic" and reloaded.style_preset == "vivid" and reloaded.time_mode == "custom" and absf(reloaded.latitude_deg - 48.5) < 1e-9 and reloaded.utc_offset_minutes == 120 and absf(reloaded.night_hour - 21.5) < 1e-9, "Sky preferences reload into a fresh state")
+	reloaded.from_dict(GraphicsSettings.load_sky(path))
+	check.call(reloaded.sky_mode == "classic" and reloaded.style_preset == "vivid" and reloaded.time_mode == "custom" and absf(reloaded.latitude_deg - 48.5) < 1e-9 and reloaded.utc_offset_minutes == -300 and absf(reloaded.night_hour - 21.5) < 1e-9, "Sky preferences reload into a fresh state")
+	check.call(reloaded.custom_year == 2028 and reloaded.custom_month == 2 and reloaded.custom_day == 29 and reloaded.custom_hour == 23 and reloaded.custom_minute == 59 and absf(reloaded.custom_second - 58.5) < 1e-9, "Custom datetime and its zone persist through the preference dict")
 	var defaults := GraphicsSettings.load_sky(directory.path_join("missing.cfg"))
 	check.call(defaults.get("sky_mode") == "astronomical" and defaults.get("style_preset") == "storybook", "A missing preferences file yields the astronomical defaults")
 	DirAccess.remove_absolute(path)

@@ -89,6 +89,12 @@ static func sky_defaults() -> Dictionary:
 		"longitude_deg": 16.0,
 		"utc_offset_minutes": 60,
 		"night_hour": 22.0,
+		"custom_year": 2026,
+		"custom_month": 7,
+		"custom_day": 15,
+		"custom_hour": 22,
+		"custom_minute": 30,
+		"custom_second": 0.0,
 	}
 
 

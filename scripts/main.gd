@@ -583,7 +583,7 @@ func _ready() -> void:
 	if persistence_enabled: set_performance_info(GraphicsSettings.load_performance_info(graphics_settings_path), false)
 	if persistence_enabled: chase_camera = GraphicsSettings.load_chase(graphics_settings_path)
 	if persistence_enabled:
-		sky_state.load_preferences(graphics_settings_path)
+		sky_state.from_dict(GraphicsSettings.load_sky(graphics_settings_path))
 	sky_state.apply_cli_arguments(OS.get_cmdline_user_args())
 	_toolbar.set_sky_astronomical(sky_astronomical)
 	if persistence_enabled:
@@ -3930,7 +3930,7 @@ func _set_sky_astronomical(value: bool) -> void:
 	sky_astronomical = value
 	_toolbar.set_sky_astronomical(value)
 	if persistence_enabled:
-		sky_state.save_preferences(graphics_settings_path)
+		GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
 	if view_mode != null and is_instance_valid(view_mode) and view_mode.has_method("apply_sky_mode"):
 		view_mode.apply_sky_mode()
 

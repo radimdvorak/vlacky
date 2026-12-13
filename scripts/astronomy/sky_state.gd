@@ -1,14 +1,16 @@
 extends RefCounted
 ## Configuration and live state of the astronomical sky: mode, style,
 ## twinkle, place and time source. Time/place fields delegate to `time`
-## (SkyTime); this class adds validation, command-line overrides and
-## device-preference persistence through GraphicsSettings section [sky]
-## (atomic write, independent of saved worlds; WorldStore.VERSION is not
-## involved). Pure RefCounted: no Node, no renderer.
+## (SkyTime); this class adds validation and command-line overrides.
+## Device-preference persistence goes through the pure to_dict/from_dict
+## pair below — the actual GraphicsSettings [sky] file IO is called by
+## Main (and tests), keeping this astronomy layer free of any view3d
+## dependency. Preferences are independent of saved worlds;
+## WorldStore.VERSION is not involved. Pure RefCounted: no Node, no
+## renderer, zero preloads outside scripts/astronomy/.
 
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
-const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 
 const SKY_MODES := ["astronomical", "classic"]
 const STYLE_PRESETS := ["subtle", "storybook", "vivid"]
@@ -91,7 +93,10 @@ func set_custom_datetime(year: int, month: int, day: int, hour: int, minute: int
 	utc_offset_minutes = offset_minutes
 
 
-func to_preferences() -> Dictionary:
+## Pure preference snapshot (Main persists it through
+## GraphicsSettings.save_sky). Includes the custom-mode civil datetime so
+## a chosen deterministic sky moment survives restarts.
+func to_dict() -> Dictionary:
 	return {
 		"sky_mode": sky_mode,
 		"sky_time_mode": time_mode,
@@ -101,10 +106,16 @@ func to_preferences() -> Dictionary:
 		"longitude_deg": longitude_deg,
 		"utc_offset_minutes": utc_offset_minutes,
 		"night_hour": night_hour,
+		"custom_year": custom_year,
+		"custom_month": custom_month,
+		"custom_day": custom_day,
+		"custom_hour": custom_hour,
+		"custom_minute": custom_minute,
+		"custom_second": custom_second,
 	}
 
 
-func apply_preferences(values: Dictionary) -> void:
+func from_dict(values: Dictionary) -> void:
 	if values.get("sky_mode", "") in SKY_MODES:
 		sky_mode = values["sky_mode"]
 	if values.get("sky_time_mode", "") in SkyTime.TIME_MODES:
@@ -121,14 +132,27 @@ func apply_preferences(values: Dictionary) -> void:
 		utc_offset_minutes = clampi(values["utc_offset_minutes"], -720, 840)
 	if values.get("night_hour") is float or values.get("night_hour") is int:
 		night_hour = clampf(float(values["night_hour"]), 0.0, 24.0)
-
-
-func save_preferences(path: String) -> Error:
-	return GraphicsSettings.save_sky(path, to_preferences())
-
-
-func load_preferences(path: String) -> void:
-	apply_preferences(GraphicsSettings.load_sky(path))
+	# Custom-mode civil datetime (validated as a real calendar moment).
+	var year_value = values.get("custom_year")
+	var month_value = values.get("custom_month")
+	var day_value = values.get("custom_day")
+	var hour_value = values.get("custom_hour")
+	var minute_value = values.get("custom_minute")
+	var second_value = values.get("custom_second")
+	if year_value is int and month_value is int and day_value is int and hour_value is int and minute_value is int and (second_value is float or second_value is int):
+		var y := year_value as int
+		var mo := month_value as int
+		var d := day_value as int
+		var h := hour_value as int
+		var mi := minute_value as int
+		var s := float(second_value)
+		if mo >= 1 and mo <= 12 and d >= 1 and d <= SkyTime.days_in_month(y, mo) and h >= 0 and h <= 23 and mi >= 0 and mi <= 59 and s >= 0.0 and s < 60.0:
+			custom_year = y
+			custom_month = mo
+			custom_day = d
+			custom_hour = h
+			custom_minute = mi
+			custom_second = s
 
 
 ## Parses one `--sky-datetime=YYYY-MM-DDTHH:MM:SS` value into civil fields,
