@@ -135,6 +135,17 @@ func run() -> void:
 		world._set_season("summer")
 		await _frames(55)
 
+	for spec in [["transition_45", 0.45], ["transition_50", 0.5], ["transition_55", 0.55]]:
+		if not _wanted(spec[0]):
+			continue
+		_set_preview("evening", 0.3, "moonlit")
+		atmosphere.set("preview_blend", {"evening": 1.0 - float(spec[1]), "night": float(spec[1])})
+		world._set_season("summer")
+		world._set_weather("clear")
+		world._set_day_phase("evening")
+		await _frames(6)
+		await _shot(spec[0])
+
 	if _wanted("night_building_preview"):
 		_set_preview("night", 0.5, "storybook")
 		world._set_season("summer")
@@ -169,6 +180,7 @@ func _set_preview(phase: String, moon_light: float, variant: String) -> void:
 	if atmosphere == null:
 		return
 	atmosphere.set("preview_phase", phase)
+	atmosphere.set("preview_blend", {})
 	atmosphere.set("preview_moon_light", moon_light)
 	atmosphere.set("preview_variant", variant)
 

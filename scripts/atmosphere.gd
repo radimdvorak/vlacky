@@ -29,6 +29,7 @@ var world: Node2D
 ## --moon-light=, --day-palette-variant=, set in _ready; tools may set them
 ## directly too). Empty phase / moon < 0 follow the world / the default.
 var preview_phase := ""
+var preview_blend: Dictionary = {}
 var preview_moon_light := -1.0
 var preview_variant := Palette.DEFAULT_VARIANT
 var _paint: Node2D
@@ -41,6 +42,9 @@ var _halo_texture: Texture2D
 # the paint nodes read these instead of the dictionary every draw.
 var veil_color := Color(0, 0, 0, 0)
 var veil_mode := "mix"
+var veil_mix_color := Color(0, 0, 0, 0)
+var mul_tint_color := Color(1, 1, 1, 1)
+var mul_weight := 0.0
 var lift_color := Color(0, 0, 0, 0)
 var lights_strength := 0.0
 var lamp_pool_color := Color(0, 0, 0, 0)
@@ -70,7 +74,7 @@ func _ready() -> void:
 	add_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_halo_texture = _make_halo_texture()
 	_veil_mul = RectPaint.new()
-	_veil_mul.source = "veil"
+	_veil_mul.source = "mul"
 	_veil_mul.material = mul_material
 	_lift_paint = RectPaint.new()
 	_lift_paint.source = "lift"
@@ -100,12 +104,19 @@ static func _make_halo_texture() -> Texture2D:
 func _process(_delta: float) -> void:
 	# 3D supplies its own light. Culling a canvas stops its rendering, but
 	# queue_redraw would still run all the hidden lamp/occlusion work on CPU.
+	# While 3D is up the 2D palette is not even sampled (review P2): the
+	# cache key is dropped so the first 2D frame after the switch below
+	# recomputes exactly once.
+	if world.in_3d():
+		visible = false
+		_params_key = []
+		return
 	params()
-	visible = not world.in_3d() and (veil_mode == "mul" or veil_color.a > 0.002)
+	visible = mul_weight > 0.001 or veil_mix_color.a > 0.002
 	if visible:
-		_veil_mul.visible = veil_mode == "mul"
+		_veil_mul.visible = mul_weight > 0.001
 		_lift_paint.visible = lift_color.a > 0.002
-		_paint.visible = veil_mode == "mix" or lights_strength > 0.001
+		_paint.visible = veil_mix_color.a > 0.002 or lights_strength > 0.001
 		for node in [_veil_mul, _lift_paint, _paint]:
 			if node.visible: node.queue_redraw()
 
@@ -129,6 +140,8 @@ func params() -> Dictionary:
 	if has_sample and sample.has("lights_on"):
 		lights_dimmer = 1.0 if bool(sample["lights_on"]) else 0.0
 	var blend: Dictionary = sample.get("phase_blend", {}) if has_sample and sample.get("phase_blend") is Dictionary else Palette.blend_for(phase)
+	if not preview_blend.is_empty():
+		blend = preview_blend
 	var moon_key := roundi(moon * 32.0)
 	var key: Array = [phase, moon_key, lights_dimmer, blend, preview_variant, world.world_state.season, world.world_state.weather]
 	if key != _params_key:
@@ -143,6 +156,9 @@ func params() -> Dictionary:
 func _unpack_params() -> void:
 	veil_color = _params["veil"]
 	veil_mode = _params["veil_mode"]
+	veil_mix_color = _params["veil_mix"]
+	mul_tint_color = _params["veil_mul"]
+	mul_weight = _params["mul_weight"]
 	lift_color = _params["lift"]
 	lights_strength = _params["lights"]
 	lamp_pool_color = _params["lamp_pool"]
@@ -167,7 +183,7 @@ class RectPaint extends Node2D:
 
 	func _draw() -> void:
 		if world.in_3d(): return  # A redraw queued just before switching views.
-		var color: Color = atmosphere.lift_color if source == "lift" else atmosphere.veil_color
+		var color: Color = atmosphere.lift_color if source == "lift" else atmosphere.mul_tint_color
 		if color.a > 0.002: draw_rect(get_viewport_rect(), color)
 
 
@@ -178,11 +194,12 @@ class EveningPaint extends Node2D:
 
 	func _draw() -> void:
 		if world.in_3d(): return  # A redraw queued just before switching views.
-		if atmosphere.lights_strength <= 0.001 and atmosphere.veil_mode != "mix": return
-		# Mix-mode veil rides in this node (legacy single-item path, one
-		# batch); multiply/lift live on their own blended nodes below.
-		if atmosphere.veil_mode == "mix" and atmosphere.veil_color.a > 0.002:
-			draw_rect(get_viewport_rect(), atmosphere.veil_color)
+		# The mix veil rides in this node (legacy single-item path, one
+		# batch) weighted by the mix phase share; the multiply tint and
+		# additive lift live on their own blended nodes below it, so
+		# cross-mode blends stay continuous (review P1).
+		if atmosphere.veil_mix_color.a > 0.002:
+			draw_rect(get_viewport_rect(), atmosphere.veil_mix_color)
 		if atmosphere.lights_strength <= 0.001: return
 		var zoom: float = world.get_canvas_transform().get_scale().x
 		var view := get_viewport_rect().grow(120.0 * zoom)

@@ -764,6 +764,17 @@ static func _night_lights_checks(check: Callable) -> void:
 	check.call(ChristmasModels.light(Color("ff8040"), false, true).emission_energy_multiplier == 0.0, "Christmas night boost stays off outside evening/night")
 
 
+## Compose one ground pixel through the production layers (multiply tint,
+## then mix veil, then additive lift) exactly as Atmosphere draws them.
+static func _composite_pixel(ground: Color, sample: Dictionary) -> Color:
+	var mul: Color = sample["veil_mul"]
+	var tinted := Color(ground.r * mul.r, ground.g * mul.g, ground.b * mul.b)
+	var mix: Color = sample["veil_mix"]
+	var mixed := tinted.lerp(mix, mix.a)
+	var lift: Color = sample["lift"]
+	return Color(minf(mixed.r + lift.r * lift.a, 1.0), minf(mixed.g + lift.g * lift.a, 1.0), minf(mixed.b + lift.b * lift.a, 1.0))
+
+
 ## II-D2D 2D palette: Day stays veil-free and Evening is pixel-identical to
 ## the 0.38.0 legacy values in every variant/season/weather; Night stays
 ## readable (veil alpha and blended luminance floors) at both moon extremes
@@ -804,6 +815,23 @@ static func _palette_checks(check: Callable) -> void:
 	var blend: Dictionary = DayPalette2D.sample(DayPalette2D.blend_between("morning", "day", 0.5), 0.5, 1.0, "summer", "clear", "storybook")
 	var dawn_mul: Dictionary = DayPalette2D.sample(DayPalette2D.blend_for("morning"), 0.5, 1.0, "summer", "clear", "moonlit")
 	check.call(dawn_mul["veil_mode"] == "mul" and dawn_mul["veil"].r > dawn_mul["veil"].g and dawn_mul["veil"].g > dawn_mul["veil"].b and float(dawn_mul["lift"].a) > 0.0 and is_equal_approx(dawn_mul["lights"], 0.55), "Palette moonlit Morning multiplies warm gold with an additive lift")
+	# Review P1: cross-mode blends must compose continuously — neighbouring
+	# samples either side of the old 50 % switch (Evening mix -> Night mul,
+	# Morning mul -> Day mix) may only move the composed pixel a little.
+	for pair in [["evening", "night"], ["morning", "day"]]:
+		var grounds := [Color(0.45, 0.55, 0.35), Color(0.75, 0.72, 0.68)]
+		var per_t: Array = []
+		for t in [0.47, 0.5, 0.53]:
+			var blended: Dictionary = DayPalette2D.sample(DayPalette2D.blend_between(pair[0], pair[1], t), 0.3, 1.0, "summer", "clear", "moonlit")
+			per_t.append([_composite_pixel(grounds[0], blended), _composite_pixel(grounds[1], blended)])
+		for ground_index in 2:
+			for step in 2:
+				var a_color: Color = per_t[step][ground_index]
+				var b_color: Color = per_t[step + 1][ground_index]
+				var delta := Vector3(a_color.r, a_color.g, a_color.b).distance_to(Vector3(b_color.r, b_color.g, b_color.b))
+				check.call(delta <= 0.06, "Palette %s->%s blend is continuous at the 50%% boundary (step %d delta %.3f)" % [pair[0], pair[1], step, delta])
+	var halfway: Dictionary = DayPalette2D.sample(DayPalette2D.blend_between("evening", "night", 0.5), 0.3, 1.0, "summer", "clear", "moonlit")
+	check.call(is_equal_approx(halfway["mix_weight"], 0.5) and is_equal_approx(halfway["mul_weight"], 0.5) and halfway["veil_mix"].a > 0.1 and halfway["veil_mul"].r < 1.0 and halfway["veil_mul"].r > 0.6, "Palette halfway Evening->Night carries both weighted layers at once")
 	check.call(is_equal_approx(blend["veil"].a, morning["veil"].a * 0.5) and is_equal_approx(blend["lights"], 0.275), "Palette blend interpolates continuously between neighbouring phases")
 	check.call(DayPalette2D.normalize_blend({"bogus": 2.0}) == {"day": 1.0}, "Palette blend falls back to day on garbage weights")
 	check.call(DayPalette2D.preview_phase_from_args(PackedStringArray(["--day-phase-preview=morning"])) == "morning" and DayPalette2D.preview_phase_from_args(PackedStringArray(["--day-phase-preview=bogus"])) == "" and DayPalette2D.preview_phase_from_args(PackedStringArray([])) == "", "Palette CLI phase preview parses and rejects unknown phases")
