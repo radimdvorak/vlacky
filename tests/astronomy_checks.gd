@@ -12,6 +12,7 @@ const SkyState := preload("res://scripts/astronomy/sky_state.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
 const WorldState := preload("res://scripts/world_state.gd")
+const DayPalette2D := preload("res://scripts/day_palette_2d.gd")
 
 const TOL_DEG := 0.1
 # Independent references (tools/astronomy/verify_references.py output):
@@ -52,6 +53,7 @@ static func run(check: Callable) -> void:
 	_time_checks(check)
 	_renderer_checks(check, catalog)
 	_preference_checks(check)
+	_palette_checks(check)
 
 
 static func _altaz_deg(jd_utc: float, ref: Array, catalog, lat := 49.0, lon := 16.0) -> Vector2:
@@ -488,6 +490,53 @@ static func _renderer_checks(check: Callable, catalog) -> void:
 		fast_sky.mesh_instance.mesh = null
 		fast_sky.mesh_instance.free()
 		fast_sky.free()
+
+
+## II-D2D 2D palette: Day stays veil-free and Evening is pixel-identical to
+## the 0.38.0 legacy values in every variant/season/weather; Night stays
+## readable (veil alpha and blended luminance floors) at both moon extremes
+## while full moon is brighter than new moon; Morning is a pale rose wash
+## with lamps at 55 %; blends and CLI preview parsing behave.
+static func _palette_checks(check: Callable) -> void:
+	for variant in DayPalette2D.VARIANTS:
+		for season in ["summer", "winter"]:
+			for weather in ["clear", "fog"]:
+				var day: Dictionary = DayPalette2D.sample(DayPalette2D.blend_for("day"), 0.5, 1.0, season, weather, variant)
+				check.call(day["veil"].a == 0.0 and day["lights"] == 0.0, "Palette Day has no veil and no lamp light (%s/%s/%s)" % [variant, season, weather])
+				var evening: Dictionary = DayPalette2D.sample(DayPalette2D.blend_for("evening"), 1.0, 1.0, season, weather, variant)
+				check.call(evening["veil"] == DayPalette2D.LEGACY_EVENING_VEIL and evening["veil_mode"] == "mix" and evening["lift"].a == 0.0 and evening["lamp_pool"] == DayPalette2D.LEGACY_LAMP_POOL and evening["lamp_core"] == DayPalette2D.LEGACY_LAMP_CORE and evening["train_glow"] == DayPalette2D.LEGACY_TRAIN_GLOW and evening["train_core"] == DayPalette2D.LEGACY_TRAIN_CORE and evening["station_glow"] == DayPalette2D.LEGACY_STATION_GLOW and is_equal_approx(evening["car_glow"].a, DayPalette2D.LEGACY_CAR_GLOW_ALPHA) and evening["car_core"] == DayPalette2D.LEGACY_CAR_CORE and evening["window_glow"] == 0.0 and evening["lamp_radius"] == 1.0 and evening["lights"] == 1.0, "Palette Evening keeps the exact 0.38.0 legacy look (%s/%s/%s)" % [variant, season, weather])
+	var night_lums := {}
+	for variant in DayPalette2D.VARIANTS:
+		for moon in [0.0, 0.5, 1.0]:
+			for season in ["summer", "winter"]:
+				for weather in ["clear", "rain", "fog"]:
+					var night: Dictionary = DayPalette2D.sample(DayPalette2D.blend_for("night"), moon, 1.0, season, weather, variant)
+					var veil: Color = night["veil"]
+					if night["veil_mode"] == "mul":
+						# Multiplicative tint: white ground shows the tint
+						# itself, so its luminance is the readability floor.
+						check.call(variant == "moonlit" and veil.get_luminance() >= 0.30 and float(night["lift"].a) >= 0.05 and float(night["lift"].a) <= 0.2, "Palette moonlit Night stays readable at moon %s (%s/%s, lum %.2f)" % [moon, season, weather, veil.get_luminance()])
+					else:
+						var blended_white := (1.0 - veil.a) + veil.a * veil.get_luminance()
+						check.call(veil.a >= 0.34 and veil.a <= DayPalette2D.MAX_NIGHT_ALPHA + 0.001 and blended_white >= 0.28, "Palette Night stays readable at moon %s (%s/%s/%s, alpha %.2f)" % [moon, variant, season, weather, veil.a])
+					check.call(night["lights"] == 1.0 and night["lamp_pool"].a > DayPalette2D.LEGACY_LAMP_POOL.a - 0.001, "Palette Night lamps burn at full strength (%s moon %s)" % [variant, moon])
+					if season == "summer" and weather == "clear":
+						night_lums[[variant, moon]] = veil.get_luminance()
+		check.call(night_lums[[variant, 1.0]] > night_lums[[variant, 0.0]], "Palette full moon veil is brighter than new moon (%s)" % variant)
+	var pools := {}
+	for variant in DayPalette2D.VARIANTS:
+		pools[variant] = DayPalette2D.sample(DayPalette2D.blend_for("night"), 0.5, 1.0, "summer", "clear", variant)["lamp_pool"].a
+	check.call(pools["vivid"] > pools["moonlit"] and pools["moonlit"] > pools["storybook"] and pools["storybook"] > pools["subtle"], "Palette night variants order lamp pools subtle < storybook < moonlit < vivid")
+	var morning: Dictionary = DayPalette2D.sample(DayPalette2D.blend_for("morning"), 0.5, 1.0, "summer", "clear", "storybook")
+	check.call(morning["veil"].a > 0.1 and morning["veil"].a < DayPalette2D.LEGACY_EVENING_VEIL.a and morning["veil"].r > morning["veil"].b and is_equal_approx(morning["lights"], 0.55), "Palette Morning is a pale rose wash with lamps fading at 55 %")
+	var blend: Dictionary = DayPalette2D.sample(DayPalette2D.blend_between("morning", "day", 0.5), 0.5, 1.0, "summer", "clear", "storybook")
+	var dawn_mul: Dictionary = DayPalette2D.sample(DayPalette2D.blend_for("morning"), 0.5, 1.0, "summer", "clear", "moonlit")
+	check.call(dawn_mul["veil_mode"] == "mul" and dawn_mul["veil"].r > dawn_mul["veil"].g and dawn_mul["veil"].g > dawn_mul["veil"].b and float(dawn_mul["lift"].a) > 0.0 and is_equal_approx(dawn_mul["lights"], 0.55), "Palette moonlit Morning multiplies warm gold with an additive lift")
+	check.call(is_equal_approx(blend["veil"].a, morning["veil"].a * 0.5) and is_equal_approx(blend["lights"], 0.275), "Palette blend interpolates continuously between neighbouring phases")
+	check.call(DayPalette2D.normalize_blend({"bogus": 2.0}) == {"day": 1.0}, "Palette blend falls back to day on garbage weights")
+	check.call(DayPalette2D.preview_phase_from_args(PackedStringArray(["--day-phase-preview=morning"])) == "morning" and DayPalette2D.preview_phase_from_args(PackedStringArray(["--day-phase-preview=bogus"])) == "" and DayPalette2D.preview_phase_from_args(PackedStringArray([])) == "", "Palette CLI phase preview parses and rejects unknown phases")
+	check.call(DayPalette2D.preview_moon_light_from_args(PackedStringArray([])) == -1.0 and is_equal_approx(DayPalette2D.preview_moon_light_from_args(PackedStringArray(["--moon-light=0.25"])), 0.25) and DayPalette2D.preview_moon_light_from_args(PackedStringArray(["--moon-light=2"])) == 1.0 and DayPalette2D.preview_moon_light_from_args(PackedStringArray(["--moon-light=abc"])) == -1.0, "Palette CLI moon light parses, clamps and reports absence")
+	check.call(DayPalette2D.preview_variant_from_args(PackedStringArray(["--day-palette-variant=vivid"])) == "vivid" and DayPalette2D.preview_variant_from_args(PackedStringArray(["--day-palette-variant=bogus"])) == DayPalette2D.DEFAULT_VARIANT, "Palette CLI variant preview parses and falls back to the default")
 
 
 static func _preference_checks(check: Callable) -> void:
