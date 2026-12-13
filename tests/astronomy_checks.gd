@@ -1174,6 +1174,19 @@ static func _daylight_checks(check: Callable) -> void:
 	rule_time.add_clock_progress(0.02, "summer", true, 0.50)
 	var rule_date6: Array = rule_time.clock_civil_date("summer", true, 0.50)
 	check.call(rule_date6 == [2026, 7, 18], "Wrap after reset adds exactly one day (got %s)" % str(rule_date6))
+	# Hybrid real date + game clock: the real date stands still, so a
+	# wrap must still roll the used date forward (review round 5).
+	var hybrid_time = SkyTime.new()
+	hybrid_time.time_mode = "real_date_game_time"
+	hybrid_time.clock_mode = "auto"
+	hybrid_time.real_now_provider = func() -> float: return 1781870400.0
+	var hybrid_before: Array = hybrid_time.clock_civil_date("summer", false, 0.5)
+	hybrid_time.set_clock_progress(0.99)
+	hybrid_time.add_clock_progress(0.02, "summer", false, 0.5)
+	var hybrid_after: Array = hybrid_time.clock_civil_date("summer", false, 0.5)
+	var hybrid_next := Time.get_datetime_dict_from_unix_time(int(1781870400.0 + 86400.0))
+	check.call(hybrid_after == [int(hybrid_next["year"]), int(hybrid_next["month"]), int(hybrid_next["day"])],
+		"Hybrid real date + game clock rolls the date at a day wrap (before %s, after %s)" % [str(hybrid_before), str(hybrid_after)])
 
 
 ## Independent-review regressions (Codex Sol, aae78df): balanced-day

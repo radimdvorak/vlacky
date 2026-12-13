@@ -523,14 +523,16 @@ func _base_civil_date(season: String, season_auto: bool, season_progress: float)
 ## disagree.
 func _used_civil_date(season: String, season_auto: bool, season_progress: float) -> Array:
 	var base := _base_civil_date(season, season_auto, season_progress)
-	# The floor (and the signed shift) govern ONLY the game source —
-	# the seasonal calendar. Real/custom sources answer their own
+	# The floor (and the signed shift) govern ONLY the game clock
+	# sources — the seasonal calendar and the hybrid real date. Real/custom sources answer their own
 	# date verbatim: a floor left over from a winter game session
 	# must never pull a custom summer date back to winter events
 	# (review fix3 point 1). Main also resets the floor at every
 	# time-mode/custom-date change, so returning to the game source
 	# starts clean.
-	if time_mode != "game":
+	# The hybrid "real_date_game_time" keeps the game clock flowing
+	# over a still real date, so it needs the floor like "game".
+	if time_mode == "real" or time_mode == "custom":
 		return base
 	var used_jd := _date_noon_jd(base) + float(day_date_offset)
 	if not _cycle_floor.is_empty():
