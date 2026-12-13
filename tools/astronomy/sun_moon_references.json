@@ -1,0 +1,2624 @@
+{
+  "source": {
+    "description": "NASA JPL Horizons API observer ephemeris (DE441), topocentric at virtual SITE_COORD places (sea level); phase/season instants and rise/set/twilight crossings derived in this script from Horizons ecliptic longitudes and geocentric altitudes reconstructed from Horizons apparent RA/Dec and range.",
+    "api": "https://ssd.jpl.nasa.gov/api/horizons.api",
+    "commands": {
+      "sun": "10",
+      "moon": "301"
+    },
+    "quantities_instant": "1,2,4,20,31 (astrometric RA/Dec, apparent RA/Dec, Az/El, range, observer ecliptic lon/lat)",
+    "quantities_events": "1,2,4,20 at 2-minute steps",
+    "center": "coord@399, SITE_COORD lon,lat,alt_m",
+    "thresholds_deg": {
+      "sun_rise_set_geocentric": -0.833,
+      "moon_rise_set_geocentric": "0.7275*pi + (-0.5667)",
+      "twilight": [
+        -6.0,
+        -12.0,
+        -18.0
+      ]
+    },
+    "fetched_with": "tools/astronomy/fetch_sun_moon_references.py (development only; never used at runtime)",
+    "discovered_phases_jd_utc": {
+      "full": 2461073.3901295788,
+      "last_quarter": 2461081.055729938,
+      "new": 2461089.045086402,
+      "first_quarter": 2461095.981559361
+    },
+    "discovered_seasons_jd_utc": {
+      "march_equinox": 2461120.1171900784,
+      "june_solstice": 2461212.8493449287,
+      "september_equinox": 2461306.502468597,
+      "december_solstice": 2461396.3690844127
+    }
+  },
+  "positions": [
+    {
+      "label": "phase_new",
+      "jd_utc": 2461089.044444445,
+      "utc": "2026-02-17 13:04",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 330.663667,
+        "dec_ast_deg": -11.992361,
+        "ra_app_deg": 331.010375,
+        "dec_app_deg": -11.867833,
+        "az_deg": 210.793529,
+        "el_deg": 24.138461,
+        "delta_au": 0.988193964,
+        "ecl_lon_deg": 328.871523,
+        "ecl_lat_deg": -0.001749
+      },
+      "moon": {
+        "ra_ast_deg": 331.184292,
+        "dec_ast_deg": -13.4485,
+        "ra_app_deg": 331.532625,
+        "dec_app_deg": -13.323333,
+        "az_deg": 209.732575,
+        "el_deg": 22.941684,
+        "delta_au": 0.002552041,
+        "ecl_lon_deg": 328.841441,
+        "ecl_lat_deg": -1.543625
+      },
+      "derived": {
+        "illuminated_fraction": 0.000182,
+        "phase_angle_deg": 178.4539,
+        "elongation_deg": 1.5422,
+        "phase": 0.999916,
+        "waxing": false,
+        "position_angle_bright_limb_deg": 340.6434,
+        "parallactic_angle_deg": 19.5331
+      }
+    },
+    {
+      "label": "phase_first_quarter",
+      "jd_utc": 2461095.98125,
+      "utc": "2026-02-24 11:33",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 337.311792,
+        "dec_ast_deg": -9.494278,
+        "ra_app_deg": 337.652875,
+        "dec_app_deg": -9.362139,
+        "az_deg": 186.893291,
+        "el_deg": 31.402723,
+        "delta_au": 0.989659725,
+        "ecl_lon_deg": 335.864022,
+        "ecl_lat_deg": -0.001739
+      },
+      "moon": {
+        "ra_ast_deg": 62.711,
+        "dec_ast_deg": 25.695889,
+        "ra_app_deg": 63.110042,
+        "dec_app_deg": 25.765139,
+        "az_deg": 79.676962,
+        "el_deg": 25.833265,
+        "delta_au": 0.002456,
+        "ecl_lon_deg": 65.882925,
+        "ecl_lat_deg": 4.550098
+      },
+      "derived": {
+        "illuminated_fraction": 0.501407,
+        "phase_angle_deg": 89.8388,
+        "elongation_deg": 90.019,
+        "phase": 0.250053,
+        "waxing": true,
+        "position_angle_bright_limb_deg": 259.6028,
+        "parallactic_angle_deg": 314.2184
+      }
+    },
+    {
+      "label": "phase_full",
+      "jd_utc": 2461073.389583333,
+      "utc": "2026-02-01 21:21",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 315.129708,
+        "dec_ast_deg": -17.006139,
+        "ra_app_deg": 315.491792,
+        "dec_app_deg": -16.905639,
+        "az_deg": 315.981292,
+        "el_deg": -51.080203,
+        "delta_au": 0.985451426,
+        "ecl_lon_deg": 313.026093,
+        "ecl_lat_deg": -0.000991
+      },
+      "moon": {
+        "ra_ast_deg": 135.689542,
+        "dec_ast_deg": 18.855583,
+        "ra_app_deg": 136.06675,
+        "dec_app_deg": 18.75075,
+        "az_deg": 133.753786,
+        "el_deg": 52.422981,
+        "delta_au": 0.002447837,
+        "ecl_lon_deg": 133.024642,
+        "ecl_lat_deg": 1.925568
+      },
+      "derived": {
+        "illuminated_fraction": 0.999719,
+        "phase_angle_deg": 1.9198,
+        "elongation_deg": 178.0754,
+        "phase": 0.499996,
+        "waxing": true,
+        "position_angle_bright_limb_deg": 16.6117,
+        "parallactic_angle_deg": 329.9689
+      }
+    },
+    {
+      "label": "phase_last_quarter",
+      "jd_utc": 2461081.055555556,
+      "utc": "2026-02-09 13:20",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 322.833833,
+        "dec_ast_deg": -14.677306,
+        "ra_app_deg": 323.187917,
+        "dec_app_deg": -14.563889,
+        "az_deg": 213.621328,
+        "el_deg": 20.241478,
+        "delta_au": 0.986648547,
+        "ecl_lon_deg": 320.794142,
+        "ecl_lat_deg": -0.001927
+      },
+      "moon": {
+        "ra_ast_deg": 226.336375,
+        "dec_ast_deg": -23.218722,
+        "ra_app_deg": 226.717583,
+        "dec_app_deg": -23.320472,
+        "az_deg": 283.82663,
+        "el_deg": -42.63811,
+        "delta_au": 0.002727048,
+        "ecl_lon_deg": 230.758766,
+        "ecl_lat_deg": -5.583818
+      },
+      "derived": {
+        "illuminated_fraction": 0.501688,
+        "phase_angle_deg": 89.8066,
+        "elongation_deg": 90.035,
+        "phase": 0.749902,
+        "waxing": false,
+        "position_angle_bright_limb_deg": 105.908,
+        "parallactic_angle_deg": 43.9259
+      }
+    },
+    {
+      "label": "crescent_waxing",
+      "jd_utc": 2461092.083333333,
+      "utc": "2026-02-20 14:00",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 333.591875,
+        "dec_ast_deg": -10.914361,
+        "ra_app_deg": 333.935958,
+        "dec_app_deg": -10.786306,
+        "az_deg": 224.831548,
+        "el_deg": 19.467277,
+        "delta_au": 0.988827885,
+        "ecl_lon_deg": 331.937163,
+        "ecl_lat_deg": -0.001447
+      },
+      "moon": {
+        "ra_ast_deg": 8.159667,
+        "dec_ast_deg": 5.91075,
+        "ra_app_deg": 8.494167,
+        "dec_app_deg": 6.054222,
+        "az_deg": 191.641099,
+        "el_deg": 46.519464,
+        "delta_au": 0.002474487,
+        "ecl_lon_deg": 10.186156,
+        "ecl_lat_deg": 2.19737
+      },
+      "derived": {
+        "illuminated_fraction": 0.108107,
+        "phase_angle_deg": 141.6085,
+        "elongation_deg": 38.3025,
+        "phase": 0.106247,
+        "waxing": true,
+        "position_angle_bright_limb_deg": 244.0289,
+        "parallactic_angle_deg": 7.648
+      }
+    },
+    {
+      "label": "crescent_waning",
+      "jd_utc": 2461085.875,
+      "utc": "2026-02-14 09:00",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 327.582333,
+        "dec_ast_deg": -13.085278,
+        "ra_app_deg": 327.931875,
+        "dec_app_deg": -12.964806,
+        "az_deg": 145.666937,
+        "el_deg": 21.697385,
+        "delta_au": 0.98755952,
+        "ecl_lon_deg": 325.671212,
+        "ecl_lat_deg": -0.002417
+      },
+      "moon": {
+        "ra_ast_deg": 290.684667,
+        "dec_ast_deg": -27.036806,
+        "ra_app_deg": 291.086125,
+        "dec_app_deg": -26.987306,
+        "az_deg": 183.960846,
+        "el_deg": 13.914846,
+        "delta_au": 0.002642918,
+        "ecl_lon_deg": 288.770393,
+        "ecl_lat_deg": -4.912589
+      },
+      "derived": {
+        "illuminated_fraction": 0.102119,
+        "phase_angle_deg": 142.7272,
+        "elongation_deg": 37.1799,
+        "phase": 0.897498,
+        "waxing": false,
+        "position_angle_bright_limb_deg": 75.2393,
+        "parallactic_angle_deg": 2.9135
+      }
+    },
+    {
+      "label": "below_horizon",
+      "jd_utc": 2461236.5,
+      "utc": "2026-07-15 00:00",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 113.964792,
+        "dec_ast_deg": 21.607222,
+        "ra_app_deg": 114.355083,
+        "dec_app_deg": 21.549194,
+        "az_deg": 14.20561,
+        "el_deg": -18.272449,
+        "delta_au": 1.016477259,
+        "ecl_lon_deg": 112.554707,
+        "ecl_lat_deg": -0.002066
+      },
+      "moon": {
+        "ra_ast_deg": 123.367708,
+        "dec_ast_deg": 21.573806,
+        "ra_app_deg": 123.7535,
+        "dec_app_deg": 21.494583,
+        "az_deg": 5.040391,
+        "el_deg": -19.35795,
+        "delta_au": 0.002431091,
+        "ecl_lon_deg": 121.143847,
+        "ecl_lat_deg": 1.63159
+      },
+      "derived": {
+        "illuminated_fraction": 0.005836,
+        "phase_angle_deg": 171.2371,
+        "elongation_deg": 8.742,
+        "phase": 0.023859,
+        "waxing": true,
+        "position_angle_bright_limb_deg": 272.0844,
+        "parallactic_angle_deg": 356.4501
+      }
+    },
+    {
+      "label": "season_march_equinox",
+      "jd_utc": 2461120.116666667,
+      "utc": "2026-03-20 14:48",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 359.667708,
+        "dec_ast_deg": -0.145556,
+        "ra_app_deg": 359.999917,
+        "dec_app_deg": -0.001194,
+        "az_deg": 243.15225,
+        "el_deg": 21.432916,
+        "delta_au": 0.995902321,
+        "ecl_lon_deg": 359.999465,
+        "ecl_lat_deg": -0.001075
+      },
+      "moon": {
+        "ra_ast_deg": 16.874,
+        "dec_ast_deg": 10.470056,
+        "ra_app_deg": 17.213958,
+        "dec_app_deg": 10.609056,
+        "az_deg": 233.552251,
+        "el_deg": 39.8314,
+        "delta_au": 0.002437503,
+        "ecl_lon_deg": 19.913102,
+        "ecl_lat_deg": 3.05036
+      },
+      "derived": {
+        "illuminated_fraction": 0.030709,
+        "phase_angle_deg": 159.8149,
+        "elongation_deg": 20.1367,
+        "phase": 0.055316,
+        "waxing": true,
+        "position_angle_bright_limb_deg": 239.2767,
+        "parallactic_angle_deg": 32.4726
+      }
+    },
+    {
+      "label": "season_june_solstice",
+      "jd_utc": 2461212.849305556,
+      "utc": "2026-06-21 08:23",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 89.600708,
+        "dec_ast_deg": 23.434111,
+        "ra_app_deg": 90.000042,
+        "dec_app_deg": 23.43675,
+        "az_deg": 115.977,
+        "el_deg": 50.350532,
+        "delta_au": 1.016161,
+        "ecl_lon_deg": 90.000023,
+        "ecl_lat_deg": -0.001233
+      },
+      "moon": {
+        "ra_ast_deg": 173.266292,
+        "dec_ast_deg": 0.402861,
+        "ra_app_deg": 173.606875,
+        "dec_app_deg": 0.255889,
+        "az_deg": 64.328935,
+        "el_deg": -20.317985,
+        "delta_au": 0.002589578,
+        "ecl_lon_deg": 174.029181,
+        "ecl_lat_deg": -2.303451
+      },
+      "derived": {
+        "illuminated_fraction": 0.449291,
+        "phase_angle_deg": 95.8208,
+        "elongation_deg": 84.0339,
+        "phase": 0.233414,
+        "waxing": true,
+        "position_angle_bright_limb_deg": 293.5432,
+        "parallactic_angle_deg": 323.7507
+      }
+    },
+    {
+      "label": "season_september_equinox",
+      "jd_utc": 2461306.502083333,
+      "utc": "2026-09-23 00:03",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 179.659625,
+        "dec_ast_deg": 0.146278,
+        "ra_app_deg": 179.999042,
+        "dec_app_deg": -0.001222,
+        "az_deg": 24.048932,
+        "el_deg": -38.444903,
+        "delta_au": 1.003603839,
+        "ecl_lon_deg": 179.999624,
+        "ecl_lat_deg": -0.001505
+      },
+      "moon": {
+        "ra_ast_deg": 317.616292,
+        "dec_ast_deg": -18.191833,
+        "ra_app_deg": 317.9985,
+        "dec_app_deg": -18.081417,
+        "az_deg": 236.144082,
+        "el_deg": 4.117014,
+        "delta_au": 0.002640319,
+        "ecl_lon_deg": 314.973957,
+        "ecl_lat_deg": -1.819072
+      },
+      "derived": {
+        "illuminated_fraction": 0.853874,
+        "phase_angle_deg": 44.9481,
+        "elongation_deg": 134.9454,
+        "phase": 0.374929,
+        "waxing": true,
+        "position_angle_bright_limb_deg": 250.9798,
+        "parallactic_angle_deg": 34.9673
+      }
+    },
+    {
+      "label": "season_december_solstice",
+      "jd_utc": 2461396.36875,
+      "utc": "2026-12-21 20:51",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 269.592375,
+        "dec_ast_deg": -23.436167,
+        "ra_app_deg": 269.999625,
+        "dec_app_deg": -23.438583,
+        "az_deg": 305.381685,
+        "el_deg": -54.80223,
+        "delta_au": 0.983766135,
+        "ecl_lon_deg": 269.99964,
+        "ecl_lat_deg": -0.000934
+      },
+      "moon": {
+        "ra_ast_deg": 55.115917,
+        "dec_ast_deg": 24.375806,
+        "ra_app_deg": 55.52525,
+        "dec_app_deg": 24.46475,
+        "az_deg": 187.998859,
+        "el_deg": 65.29695,
+        "delta_au": 0.002385275,
+        "ecl_lon_deg": 58.872672,
+        "ecl_lat_deg": 4.675269
+      },
+      "derived": {
+        "illuminated_fraction": 0.926917,
+        "phase_angle_deg": 31.3688,
+        "elongation_deg": 148.5589,
+        "phase": 0.413536,
+        "waxing": true,
+        "position_angle_bright_limb_deg": 264.6297,
+        "parallactic_angle_deg": 5.7531
+      }
+    },
+    {
+      "label": "general_day",
+      "jd_utc": 2461236.916666667,
+      "utc": "2026-07-15 10:00",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 114.386708,
+        "dec_ast_deg": 21.543556,
+        "ra_app_deg": 114.776792,
+        "dec_app_deg": 21.484528,
+        "az_deg": 150.324624,
+        "el_deg": 59.846098,
+        "delta_au": 1.01640701,
+        "ecl_lon_deg": 112.95231,
+        "ecl_lat_deg": -0.000952
+      },
+      "moon": {
+        "ra_ast_deg": 129.9835,
+        "dec_ast_deg": 20.061889,
+        "ra_app_deg": 130.362167,
+        "dec_app_deg": 19.968972,
+        "az_deg": 128.310874,
+        "el_deg": 51.79491,
+        "delta_au": 0.00239268,
+        "ecl_lon_deg": 127.512022,
+        "ecl_lat_deg": 1.631949
+      },
+      "derived": {
+        "illuminated_fraction": 0.016329,
+        "phase_angle_deg": 165.3168,
+        "elongation_deg": 14.649,
+        "phase": 0.040444,
+        "waxing": true,
+        "position_angle_bright_limb_deg": 278.6724,
+        "parallactic_angle_deg": 326.7882
+      }
+    },
+    {
+      "label": "general_night",
+      "jd_utc": 2461056.333333333,
+      "utc": "2026-01-15 20:00",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 297.279583,
+        "dec_ast_deg": -21.071611,
+        "ra_app_deg": 297.658833,
+        "dec_app_deg": -21.0075,
+        "az_deg": 290.368839,
+        "el_deg": -43.876401,
+        "delta_au": 0.983758609,
+        "ecl_lon_deg": 295.680463,
+        "ecl_lat_deg": -0.001236
+      },
+      "moon": {
+        "ra_ast_deg": 260.505875,
+        "dec_ast_deg": -28.495806,
+        "ra_app_deg": 260.9135,
+        "dec_app_deg": -28.520972,
+        "az_deg": 336.652393,
+        "el_deg": -68.229531,
+        "delta_au": 0.002736467,
+        "ecl_lon_deg": 261.988967,
+        "ecl_lat_deg": -5.335119
+      },
+      "derived": {
+        "illuminated_fraction": 0.086221,
+        "phase_angle_deg": 145.8487,
+        "elongation_deg": 34.0618,
+        "phase": 0.906413,
+        "waxing": false,
+        "position_angle_bright_limb_deg": 85.6798,
+        "parallactic_angle_deg": 17.2156
+      }
+    },
+    {
+      "label": "general_evening",
+      "jd_utc": 2461146.3125,
+      "utc": "2026-04-15 19:30",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 23.609208,
+        "dec_ast_deg": 9.847111,
+        "ra_app_deg": 23.952,
+        "dec_app_deg": 9.980528,
+        "az_deg": 306.806989,
+        "el_deg": -15.7589,
+        "delta_au": 1.003376663,
+        "ecl_lon_deg": 25.834603,
+        "ecl_lat_deg": -0.001315
+      },
+      "moon": {
+        "ra_ast_deg": 1.407958,
+        "dec_ast_deg": 2.360556,
+        "ra_app_deg": 1.741417,
+        "dec_app_deg": 2.505389,
+        "az_deg": 324.562771,
+        "el_deg": -32.598943,
+        "delta_au": 0.002501645,
+        "ecl_lon_deg": 2.594107,
+        "ecl_lat_deg": 1.606238
+      },
+      "derived": {
+        "illuminated_fraction": 0.040948,
+        "phase_angle_deg": 156.6504,
+        "elongation_deg": 23.293,
+        "phase": 0.935443,
+        "waxing": false,
+        "position_angle_bright_limb_deg": 70.3013,
+        "parallactic_angle_deg": 22.3815
+      }
+    },
+    {
+      "label": "lat_equator",
+      "jd_utc": 2461237.208333333,
+      "utc": "2026-07-15 17:00",
+      "lat_deg": 0.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 114.67875,
+        "dec_ast_deg": 21.498722,
+        "ra_app_deg": 115.068542,
+        "dec_app_deg": 21.439056,
+        "az_deg": 291.439805,
+        "el_deg": 0.470924,
+        "delta_au": 1.016428922,
+        "ecl_lon_deg": 113.227633,
+        "ecl_lat_deg": -0.000295
+      },
+      "moon": {
+        "ra_ast_deg": 132.901583,
+        "dec_ast_deg": 19.199417,
+        "ra_app_deg": 133.276708,
+        "dec_app_deg": 19.100889,
+        "az_deg": 290.08387,
+        "el_deg": 17.648789,
+        "delta_au": 0.002420485,
+        "ecl_lon_deg": 130.391691,
+        "ecl_lat_deg": 1.52367
+      },
+      "derived": {
+        "illuminated_fraction": 0.022542,
+        "phase_angle_deg": 162.7299,
+        "elongation_deg": 17.2296,
+        "phase": 0.047678,
+        "waxing": true,
+        "position_angle_bright_limb_deg": 280.9076,
+        "parallactic_angle_deg": 96.3264
+      }
+    },
+    {
+      "label": "lat_35s",
+      "jd_utc": 2461237.208333333,
+      "utc": "2026-07-15 17:00",
+      "lat_deg": -35.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 114.679208,
+        "dec_ast_deg": 21.499972,
+        "ra_app_deg": 115.069042,
+        "dec_app_deg": 21.440306,
+        "az_deg": 288.095848,
+        "el_deg": -11.707797,
+        "delta_au": 1.016437874,
+        "ecl_lon_deg": 113.227845,
+        "ecl_lat_deg": 0.001028
+      },
+      "moon": {
+        "ra_ast_deg": 133.082417,
+        "dec_ast_deg": 19.722306,
+        "ra_app_deg": 133.458542,
+        "dec_app_deg": 19.623444,
+        "az_deg": 296.795405,
+        "el_deg": 3.281845,
+        "delta_au": 0.002430881,
+        "ecl_lon_deg": 130.413921,
+        "ecl_lat_deg": 2.073212
+      },
+      "derived": {
+        "illuminated_fraction": 0.022743,
+        "phase_angle_deg": 162.6524,
+        "elongation_deg": 17.3068,
+        "phase": 0.047739,
+        "waxing": true,
+        "position_angle_bright_limb_deg": 279.2205,
+        "parallactic_angle_deg": 129.0797
+      }
+    },
+    {
+      "label": "lat_69_6n",
+      "jd_utc": 2461237.208333333,
+      "utc": "2026-07-15 17:00",
+      "lat_deg": 69.6,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 114.680417,
+        "dec_ast_deg": 21.496611,
+        "ra_app_deg": 115.07025,
+        "dec_app_deg": 21.436917,
+        "az_deg": 277.326297,
+        "el_deg": 20.2079,
+        "delta_au": 1.016414603,
+        "ecl_lon_deg": 113.22953,
+        "ecl_lat_deg": -0.002117
+      },
+      "moon": {
+        "ra_ast_deg": 133.559333,
+        "dec_ast_deg": 18.238417,
+        "ra_app_deg": 133.932042,
+        "dec_app_deg": 18.138583,
+        "az_deg": 258.224758,
+        "el_deg": 23.681461,
+        "delta_au": 0.002416351,
+        "ecl_lon_deg": 131.253102,
+        "ecl_lat_deg": 0.768695
+      },
+      "derived": {
+        "illuminated_fraction": 0.024693,
+        "phase_angle_deg": 161.9182,
+        "elongation_deg": 18.0395,
+        "phase": 0.050065,
+        "waxing": true,
+        "position_angle_bright_limb_deg": 283.6531,
+        "parallactic_angle_deg": 21.0435
+      }
+    },
+    {
+      "label": "lat_78n",
+      "jd_utc": 2461237.208333333,
+      "utc": "2026-07-15 17:00",
+      "lat_deg": 78.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 114.680792,
+        "dec_ast_deg": 21.496528,
+        "ra_app_deg": 115.070583,
+        "dec_app_deg": 21.436833,
+        "az_deg": 274.173703,
+        "el_deg": 21.051238,
+        "delta_au": 1.016414015,
+        "ecl_lon_deg": 113.22988,
+        "ecl_lat_deg": -0.002156
+      },
+      "moon": {
+        "ra_ast_deg": 133.700917,
+        "dec_ast_deg": 18.184556,
+        "ra_app_deg": 134.073458,
+        "dec_app_deg": 18.084472,
+        "az_deg": 254.647792,
+        "el_deg": 21.693601,
+        "delta_au": 0.002417711,
+        "ecl_lon_deg": 131.397232,
+        "ecl_lat_deg": 0.753836
+      },
+      "derived": {
+        "illuminated_fraction": 0.025083,
+        "phase_angle_deg": 161.7748,
+        "elongation_deg": 18.1826,
+        "phase": 0.050465,
+        "waxing": true,
+        "position_angle_bright_limb_deg": 283.7603,
+        "parallactic_angle_deg": 12.1756
+      }
+    },
+    {
+      "label": "year_1900",
+      "jd_utc": 2415186.0,
+      "utc": "1900-06-15 12:00",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 84.858958,
+        "dec_ast_deg": 23.367222,
+        "ra_app_deg": 83.344958,
+        "dec_app_deg": 23.309222,
+        "az_deg": 211.844049,
+        "el_deg": 61.390096,
+        "delta_au": 1.015923941,
+        "ecl_lon_deg": 83.890305,
+        "ecl_lat_deg": -0.000896
+      },
+      "moon": {
+        "ra_ast_deg": 296.271833,
+        "dec_ast_deg": -18.09,
+        "ra_app_deg": 294.841833,
+        "dec_app_deg": -18.32675,
+        "az_deg": 332.29529,
+        "el_deg": -56.861905,
+        "delta_au": 0.002533159,
+        "ecl_lon_deg": 293.540465,
+        "ecl_lat_deg": 3.116352
+      },
+      "derived": {
+        "illuminated_fraction": 0.934196,
+        "phase_angle_deg": 29.7277,
+        "elongation_deg": 150.2014,
+        "phase": 0.582362,
+        "waxing": false,
+        "position_angle_bright_limb_deg": 74.9074,
+        "parallactic_angle_deg": 18.7466
+      }
+    },
+    {
+      "label": "year_2100",
+      "jd_utc": 2488235.0,
+      "utc": "2100-06-15 12:00",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 82.517292,
+        "dec_ast_deg": 23.246667,
+        "ra_app_deg": 84.038958,
+        "dec_app_deg": 23.314194,
+        "az_deg": 211.593361,
+        "el_deg": 61.444052,
+        "delta_au": 1.01559142,
+        "ecl_lon_deg": 84.527223,
+        "ecl_lat_deg": -0.0012
+      },
+      "moon": {
+        "ra_ast_deg": 174.954417,
+        "dec_ast_deg": 0.362222,
+        "ra_app_deg": 176.243292,
+        "dec_app_deg": -0.195889,
+        "az_deg": 100.490799,
+        "el_deg": 8.737684,
+        "delta_au": 0.002481329,
+        "ecl_lon_deg": 176.630002,
+        "ecl_lat_deg": -1.67257
+      },
+      "derived": {
+        "illuminated_fraction": 0.519558,
+        "phase_angle_deg": 87.7583,
+        "elongation_deg": 92.1018,
+        "phase": 0.255841,
+        "waxing": true,
+        "position_angle_bright_limb_deg": 293.3231,
+        "parallactic_angle_deg": 319.827
+      }
+    },
+    {
+      "label": "year_1900_start",
+      "jd_utc": 2415020.5,
+      "utc": "1900-01-01 00:00",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 282.55975,
+        "dec_ast_deg": -22.950667,
+        "ra_app_deg": 281.046333,
+        "dec_app_deg": -23.064,
+        "az_deg": 30.180357,
+        "el_deg": -61.441142,
+        "delta_au": 0.983303708,
+        "ecl_lon_deg": 280.15358,
+        "ecl_lat_deg": -0.001054
+      },
+      "moon": {
+        "ra_ast_deg": 274.405375,
+        "dec_ast_deg": -22.742028,
+        "ra_app_deg": 272.890375,
+        "dec_app_deg": -22.776833,
+        "az_deg": 43.43708,
+        "el_deg": -57.968502,
+        "delta_au": 0.002498528,
+        "ecl_lon_deg": 272.664965,
+        "ecl_lat_deg": 0.648072
+      },
+      "derived": {
+        "illuminated_fraction": 0.004318,
+        "phase_angle_deg": 172.4644,
+        "elongation_deg": 7.5165,
+        "phase": 0.979198,
+        "waxing": false,
+        "position_angle_bright_limb_deg": 93.776,
+        "parallactic_angle_deg": 330.7142
+      }
+    },
+    {
+      "label": "year_2100_end",
+      "jd_utc": 2488434.458333333,
+      "utc": "2100-12-31 23:00",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 279.699667,
+        "dec_ast_deg": -23.127972,
+        "ra_app_deg": 281.226042,
+        "dec_app_deg": -23.028139,
+        "az_deg": 0.491778,
+        "el_deg": -64.027487,
+        "delta_au": 0.983458263,
+        "ecl_lon_deg": 280.321226,
+        "ecl_lat_deg": -0.001068
+      },
+      "moon": {
+        "ra_ast_deg": 294.054292,
+        "dec_ast_deg": -25.067194,
+        "ra_app_deg": 295.582917,
+        "dec_app_deg": -24.833694,
+        "az_deg": 330.329205,
+        "el_deg": -63.427003,
+        "delta_au": 0.002493721,
+        "ecl_lon_deg": 293.115879,
+        "ecl_lat_deg": -3.434278
+      },
+      "derived": {
+        "illuminated_fraction": 0.013357,
+        "phase_angle_deg": 166.7268,
+        "elongation_deg": 13.2398,
+        "phase": 0.035541,
+        "waxing": true,
+        "position_angle_bright_limb_deg": 274.8683,
+        "parallactic_angle_deg": 20.9702
+      }
+    }
+  ],
+  "events": [
+    {
+      "label": "summer",
+      "year": 2026,
+      "month": 7,
+      "day": 15,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "utc_offset_minutes": 120,
+      "use_eu_dst": false,
+      "day_start_jd_utc": 2461236.4166666665,
+      "day_end_jd_utc": 2461237.4166666665,
+      "sun": {
+        "rise_jd_utc": 2461236.630448916,
+        "set_jd_utc": 2461237.288576798,
+        "transit_jd_utc": 2461236.9596816036,
+        "transit_alt_deg": 62.478825796689755,
+        "rises_jd_utc": [
+          2461236.630448916
+        ],
+        "sets_jd_utc": [
+          2461237.288576798
+        ],
+        "always_up": false,
+        "always_down": false,
+        "solar_midnight_jd_utc": 2461236.4598078863,
+        "solar_midnight_alt_deg": -19.442273535682812,
+        "day_length_hours": 15.79506916925311,
+        "civil": {
+          "dawn_jd_utc": 2461236.602207688,
+          "dusk_jd_utc": 2461237.31669737
+        },
+        "nautical": {
+          "dawn_jd_utc": 2461236.563489816,
+          "dusk_jd_utc": 2461237.355137507
+        },
+        "astronomical": {
+          "dawn_jd_utc": 2461236.5044412413,
+          "dusk_jd_utc": 2461237.4128632154
+        }
+      },
+      "moon": {
+        "rise_jd_utc": 2461236.667539907,
+        "set_jd_utc": 2461237.3291458846,
+        "transit_jd_utc": 2461237.00352623,
+        "transit_alt_deg": 61.04615304824485,
+        "rises_jd_utc": [
+          2461236.667539907
+        ],
+        "sets_jd_utc": [
+          2461237.3291458846
+        ],
+        "always_up": false,
+        "always_down": false
+      }
+    },
+    {
+      "label": "winter",
+      "year": 2026,
+      "month": 1,
+      "day": 15,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "utc_offset_minutes": 60,
+      "use_eu_dst": false,
+      "day_start_jd_utc": 2461055.4583333335,
+      "day_end_jd_utc": 2461056.4583333335,
+      "sun": {
+        "rise_jd_utc": 2461055.7810750916,
+        "set_jd_utc": 2461056.14334161,
+        "transit_jd_utc": 2461055.9622054906,
+        "transit_alt_deg": 19.924480232888627,
+        "rises_jd_utc": [
+          2461055.7810750916
+        ],
+        "sets_jd_utc": [
+          2461056.14334161
+        ],
+        "always_up": false,
+        "always_down": false,
+        "solar_midnight_jd_utc": 2461055.4618893303,
+        "solar_midnight_alt_deg": -62.167537817412175,
+        "day_length_hours": 8.694396447390318,
+        "civil": {
+          "dawn_jd_utc": 2461055.756099367,
+          "dusk_jd_utc": 2461056.1683245567
+        },
+        "nautical": {
+          "dawn_jd_utc": 2461055.728693609,
+          "dusk_jd_utc": 2461056.1957411957
+        },
+        "astronomical": {
+          "dawn_jd_utc": 2461055.702372306,
+          "dusk_jd_utc": 2461056.222076371
+        }
+      },
+      "moon": {
+        "rise_jd_utc": 2461055.6913899877,
+        "set_jd_utc": 2461055.993531256,
+        "transit_jd_utc": 2461055.8424620545,
+        "transit_alt_deg": 13.210587869467808,
+        "rises_jd_utc": [
+          2461055.6913899877
+        ],
+        "sets_jd_utc": [
+          2461055.993531256
+        ],
+        "always_up": false,
+        "always_down": false
+      }
+    },
+    {
+      "label": "dst_spring",
+      "year": 2026,
+      "month": 3,
+      "day": 29,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "utc_offset_minutes": null,
+      "use_eu_dst": true,
+      "day_start_jd_utc": 2461128.4583333335,
+      "day_end_jd_utc": 2461129.4166666665,
+      "sun": {
+        "rise_jd_utc": 2461128.694570312,
+        "set_jd_utc": 2461129.2238071617,
+        "transit_jd_utc": 2461128.959039827,
+        "transit_alt_deg": 44.4754948949616,
+        "rises_jd_utc": [
+          2461128.694570312
+        ],
+        "sets_jd_utc": [
+          2461129.2238071617
+        ],
+        "always_up": false,
+        "always_down": false,
+        "solar_midnight_jd_utc": 2461128.4583333335,
+        "solar_midnight_alt_deg": -37.71912024242382,
+        "day_length_hours": 12.701684396713972,
+        "civil": {
+          "dawn_jd_utc": 2461128.6724346434,
+          "dusk_jd_utc": 2461129.246020287
+        },
+        "nautical": {
+          "dawn_jd_utc": 2461128.6460461067,
+          "dusk_jd_utc": 2461129.2725295597
+        },
+        "astronomical": {
+          "dawn_jd_utc": 2461128.6183256,
+          "dusk_jd_utc": 2461129.3004257
+        }
+      },
+      "moon": {
+        "rise_jd_utc": 2461129.0559468907,
+        "set_jd_utc": null,
+        "transit_jd_utc": 2461129.3576377365,
+        "transit_alt_deg": 52.9639701594944,
+        "rises_jd_utc": [
+          2461129.0559468907
+        ],
+        "sets_jd_utc": [
+          2461128.640072229
+        ],
+        "always_up": false,
+        "always_down": false
+      }
+    },
+    {
+      "label": "dst_autumn",
+      "year": 2026,
+      "month": 10,
+      "day": 25,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "utc_offset_minutes": null,
+      "use_eu_dst": true,
+      "day_start_jd_utc": 2461338.4166666665,
+      "day_end_jd_utc": 2461339.4583333335,
+      "sun": {
+        "rise_jd_utc": 2461338.730494573,
+        "set_jd_utc": 2461339.158019183,
+        "transit_jd_utc": 2461338.9443025873,
+        "transit_alt_deg": 28.820393766893233,
+        "rises_jd_utc": [
+          2461338.730494573
+        ],
+        "sets_jd_utc": [
+          2461339.158019183
+        ],
+        "always_up": false,
+        "always_down": false,
+        "solar_midnight_jd_utc": 2461339.444608171,
+        "solar_midnight_alt_deg": -53.35106086300579,
+        "day_length_hours": 10.26059065014124,
+        "civil": {
+          "dawn_jd_utc": 2461338.70785355,
+          "dusk_jd_utc": 2461339.1806329666
+        },
+        "nautical": {
+          "dawn_jd_utc": 2461338.682149948,
+          "dusk_jd_utc": 2461339.2062972332
+        },
+        "astronomical": {
+          "dawn_jd_utc": 2461338.656698562,
+          "dusk_jd_utc": 2461339.2316965936
+        }
+      },
+      "moon": {
+        "rise_jd_utc": 2461339.1265776022,
+        "set_jd_utc": null,
+        "transit_jd_utc": 2461339.4336625845,
+        "transit_alt_deg": 56.36817379479218,
+        "rises_jd_utc": [
+          2461339.1265776022
+        ],
+        "sets_jd_utc": [
+          2461338.691352739
+        ],
+        "always_up": false,
+        "always_down": false
+      }
+    },
+    {
+      "label": "polar_night_69",
+      "year": 2026,
+      "month": 12,
+      "day": 21,
+      "lat_deg": 69.6,
+      "lon_deg": 16.0,
+      "utc_offset_minutes": 60,
+      "use_eu_dst": false,
+      "day_start_jd_utc": 2461395.4583333335,
+      "day_end_jd_utc": 2461396.4583333335,
+      "sun": {
+        "rise_jd_utc": null,
+        "set_jd_utc": null,
+        "transit_jd_utc": 2461395.9542026473,
+        "transit_alt_deg": -3.0367495869058545,
+        "rises_jd_utc": [],
+        "sets_jd_utc": [],
+        "always_up": false,
+        "always_down": true,
+        "solar_midnight_jd_utc": 2461396.454374559,
+        "solar_midnight_alt_deg": -43.837384579111486,
+        "day_length_hours": 0.0,
+        "civil": {
+          "dawn_jd_utc": 2461395.86253925,
+          "dusk_jd_utc": 2461396.0458565135
+        },
+        "nautical": {
+          "dawn_jd_utc": 2461395.7903460064,
+          "dusk_jd_utc": 2461396.1180491108
+        },
+        "astronomical": {
+          "dawn_jd_utc": 2461395.7360718027,
+          "dusk_jd_utc": 2461396.1723220325
+        }
+      },
+      "moon": {
+        "rise_jd_utc": null,
+        "set_jd_utc": null,
+        "transit_jd_utc": 2461396.3616911136,
+        "transit_alt_deg": 45.251974722590084,
+        "rises_jd_utc": [],
+        "sets_jd_utc": [],
+        "always_up": true,
+        "always_down": false
+      }
+    },
+    {
+      "label": "midnight_sun_69",
+      "year": 2026,
+      "month": 6,
+      "day": 21,
+      "lat_deg": 69.6,
+      "lon_deg": 16.0,
+      "utc_offset_minutes": 120,
+      "use_eu_dst": false,
+      "day_start_jd_utc": 2461212.4166666665,
+      "day_end_jd_utc": 2461213.4166666665,
+      "sun": {
+        "rise_jd_utc": null,
+        "set_jd_utc": null,
+        "transit_jd_utc": 2461212.9568165187,
+        "transit_alt_deg": 43.837891900053314,
+        "rises_jd_utc": [],
+        "sets_jd_utc": [],
+        "always_up": true,
+        "always_down": false,
+        "solar_midnight_jd_utc": 2461212.456736284,
+        "solar_midnight_alt_deg": 3.0374247294370114,
+        "day_length_hours": 24.0,
+        "civil": {
+          "dawn_jd_utc": null,
+          "dusk_jd_utc": null
+        },
+        "nautical": {
+          "dawn_jd_utc": null,
+          "dusk_jd_utc": null
+        },
+        "astronomical": {
+          "dawn_jd_utc": null,
+          "dusk_jd_utc": null
+        }
+      },
+      "moon": {
+        "rise_jd_utc": 2461212.937949767,
+        "set_jd_utc": null,
+        "transit_jd_utc": 2461213.1900128084,
+        "transit_alt_deg": 19.270611788927578,
+        "rises_jd_utc": [
+          2461212.937949767
+        ],
+        "sets_jd_utc": [
+          2461212.4504837096
+        ],
+        "always_up": false,
+        "always_down": false
+      }
+    },
+    {
+      "label": "polar_night_78",
+      "year": 2026,
+      "month": 12,
+      "day": 21,
+      "lat_deg": 78.0,
+      "lon_deg": 16.0,
+      "utc_offset_minutes": 60,
+      "use_eu_dst": false,
+      "day_start_jd_utc": 2461395.4583333335,
+      "day_end_jd_utc": 2461396.4583333335,
+      "sun": {
+        "rise_jd_utc": null,
+        "set_jd_utc": null,
+        "transit_jd_utc": 2461395.954202588,
+        "transit_alt_deg": -11.436739986033082,
+        "rises_jd_utc": [],
+        "sets_jd_utc": [],
+        "always_up": false,
+        "always_down": true,
+        "solar_midnight_jd_utc": 2461396.4543746067,
+        "solar_midnight_alt_deg": -35.43737418321697,
+        "day_length_hours": 0.0,
+        "civil": {
+          "dawn_jd_utc": null,
+          "dusk_jd_utc": null
+        },
+        "nautical": {
+          "dawn_jd_utc": 2461395.9034063127,
+          "dusk_jd_utc": 2461396.004983688
+        },
+        "astronomical": {
+          "dawn_jd_utc": 2461395.7730317353,
+          "dusk_jd_utc": 2461396.135355562
+        }
+      },
+      "moon": {
+        "rise_jd_utc": null,
+        "set_jd_utc": null,
+        "transit_jd_utc": 2461396.3647622215,
+        "transit_alt_deg": 36.85690897264132,
+        "rises_jd_utc": [],
+        "sets_jd_utc": [],
+        "always_up": true,
+        "always_down": false
+      }
+    },
+    {
+      "label": "midnight_sun_78",
+      "year": 2026,
+      "month": 6,
+      "day": 21,
+      "lat_deg": 78.0,
+      "lon_deg": 16.0,
+      "utc_offset_minutes": 120,
+      "use_eu_dst": false,
+      "day_start_jd_utc": 2461212.4166666665,
+      "day_end_jd_utc": 2461213.4166666665,
+      "sun": {
+        "rise_jd_utc": null,
+        "set_jd_utc": null,
+        "transit_jd_utc": 2461212.9568165042,
+        "transit_alt_deg": 35.43789484713125,
+        "rises_jd_utc": [],
+        "sets_jd_utc": [],
+        "always_up": true,
+        "always_down": false,
+        "solar_midnight_jd_utc": 2461212.4567404753,
+        "solar_midnight_alt_deg": 11.437404887908686,
+        "day_length_hours": 24.0,
+        "civil": {
+          "dawn_jd_utc": null,
+          "dusk_jd_utc": null
+        },
+        "nautical": {
+          "dawn_jd_utc": null,
+          "dusk_jd_utc": null
+        },
+        "astronomical": {
+          "dawn_jd_utc": null,
+          "dusk_jd_utc": null
+        }
+      },
+      "moon": {
+        "rise_jd_utc": 2461212.9360031234,
+        "set_jd_utc": null,
+        "transit_jd_utc": 2461213.184289072,
+        "transit_alt_deg": 10.887975779250436,
+        "rises_jd_utc": [
+          2461212.9360031234
+        ],
+        "sets_jd_utc": [
+          2461212.4684485346
+        ],
+        "always_up": false,
+        "always_down": false
+      }
+    },
+    {
+      "label": "southern_35s",
+      "year": 2026,
+      "month": 7,
+      "day": 15,
+      "lat_deg": -35.0,
+      "lon_deg": 16.0,
+      "utc_offset_minutes": 60,
+      "use_eu_dst": false,
+      "day_start_jd_utc": 2461236.4583333335,
+      "day_end_jd_utc": 2461237.4583333335,
+      "sun": {
+        "rise_jd_utc": 2461236.751072655,
+        "set_jd_utc": 2461237.16855009,
+        "transit_jd_utc": 2461236.9598125834,
+        "transit_alt_deg": 33.521199962836356,
+        "rises_jd_utc": [
+          2461236.751072655
+        ],
+        "sets_jd_utc": [
+          2461237.16855009
+        ],
+        "always_up": false,
+        "always_down": false,
+        "solar_midnight_jd_utc": 2461236.459676973,
+        "solar_midnight_alt_deg": -76.55773261298471,
+        "day_length_hours": 10.019458439201117,
+        "civil": {
+          "dawn_jd_utc": 2461236.7318917806,
+          "dusk_jd_utc": 2461237.187731495
+        },
+        "nautical": {
+          "dawn_jd_utc": 2461236.7102344157,
+          "dusk_jd_utc": 2461237.2093901234
+        },
+        "astronomical": {
+          "dawn_jd_utc": 2461236.6890650243,
+          "dusk_jd_utc": 2461237.2305613672
+        }
+      },
+      "moon": {
+        "rise_jd_utc": 2461236.7913163644,
+        "set_jd_utc": 2461237.224576171,
+        "transit_jd_utc": 2461237.0079973587,
+        "transit_alt_deg": 34.96512740874679,
+        "rises_jd_utc": [
+          2461236.7913163644
+        ],
+        "sets_jd_utc": [
+          2461237.224576171
+        ],
+        "always_up": false,
+        "always_down": false
+      }
+    },
+    {
+      "label": "equator",
+      "year": 2026,
+      "month": 7,
+      "day": 15,
+      "lat_deg": 0.0,
+      "lon_deg": 16.0,
+      "utc_offset_minutes": 0,
+      "use_eu_dst": false,
+      "day_start_jd_utc": 2461236.5,
+      "day_end_jd_utc": 2461237.5,
+      "sun": {
+        "rise_jd_utc": 2461236.707229573,
+        "set_jd_utc": 2461237.2122385683,
+        "transit_jd_utc": 2461236.9597630976,
+        "transit_alt_deg": 68.52118988857153,
+        "rises_jd_utc": [
+          2461236.707229573
+        ],
+        "sets_jd_utc": [
+          2461237.2122385683
+        ],
+        "always_up": false,
+        "always_down": false,
+        "solar_midnight_jd_utc": 2461237.4597971556,
+        "solar_midnight_alt_deg": -68.60163293307149,
+        "day_length_hours": 12.120215892791748,
+        "civil": {
+          "dawn_jd_utc": 2461236.6917949063,
+          "dusk_jd_utc": 2461237.2276640316
+        },
+        "nautical": {
+          "dawn_jd_utc": 2461236.6738406424,
+          "dusk_jd_utc": 2461237.2456059223
+        },
+        "astronomical": {
+          "dawn_jd_utc": 2461236.655819446,
+          "dusk_jd_utc": 2461237.263612572
+        }
+      },
+      "moon": {
+        "rise_jd_utc": 2461236.7458694843,
+        "set_jd_utc": 2461237.2647514916,
+        "transit_jd_utc": 2461237.0063056084,
+        "transit_alt_deg": 69.96085411881904,
+        "rises_jd_utc": [
+          2461236.7458694843
+        ],
+        "sets_jd_utc": [
+          2461237.2647514916
+        ],
+        "always_up": false,
+        "always_down": false
+      }
+    },
+    {
+      "label": "year_end",
+      "year": 2026,
+      "month": 12,
+      "day": 31,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "utc_offset_minutes": 60,
+      "use_eu_dst": false,
+      "day_start_jd_utc": 2461405.4583333335,
+      "day_end_jd_utc": 2461406.4583333335,
+      "sun": {
+        "rise_jd_utc": 2461405.78477063,
+        "set_jd_utc": 2461406.130556079,
+        "transit_jd_utc": 2461405.957664609,
+        "transit_alt_deg": 17.921828620635026,
+        "rises_jd_utc": [
+          2461405.78477063
+        ],
+        "sets_jd_utc": [
+          2461406.130556079
+        ],
+        "always_up": false,
+        "always_down": false,
+        "solar_midnight_jd_utc": 2461405.4583333335,
+        "solar_midnight_alt_deg": -64.11329636858554,
+        "day_length_hours": 8.298850782215595,
+        "civil": {
+          "dawn_jd_utc": 2461405.7589310906,
+          "dusk_jd_utc": 2461406.156397949
+        },
+        "nautical": {
+          "dawn_jd_utc": 2461405.7308588503,
+          "dusk_jd_utc": 2461406.1844737483
+        },
+        "astronomical": {
+          "dawn_jd_utc": 2461405.7041078573,
+          "dusk_jd_utc": 2461406.2112292694
+        }
+      },
+      "moon": {
+        "rise_jd_utc": 2461405.481706077,
+        "set_jd_utc": 2461405.932374964,
+        "transit_jd_utc": 2461405.7079299414,
+        "transit_alt_deg": 31.466773015324147,
+        "rises_jd_utc": [
+          2461405.481706077
+        ],
+        "sets_jd_utc": [
+          2461405.932374964
+        ],
+        "always_up": false,
+        "always_down": false
+      }
+    },
+    {
+      "label": "new_year",
+      "year": 2027,
+      "month": 1,
+      "day": 1,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "utc_offset_minutes": 60,
+      "use_eu_dst": false,
+      "day_start_jd_utc": 2461406.4583333335,
+      "day_end_jd_utc": 2461407.4583333335,
+      "sun": {
+        "rise_jd_utc": 2461406.784773964,
+        "set_jd_utc": 2461407.1312227873,
+        "transit_jd_utc": 2461406.95799786,
+        "transit_alt_deg": 18.000434817484685,
+        "rises_jd_utc": [
+          2461406.784773964
+        ],
+        "sets_jd_utc": [
+          2461407.1312227873
+        ],
+        "always_up": false,
+        "always_down": false,
+        "solar_midnight_jd_utc": 2461406.4583333335,
+        "solar_midnight_alt_deg": -64.03929511684169,
+        "day_length_hours": 8.314771760255098,
+        "civil": {
+          "dawn_jd_utc": 2461406.758971363,
+          "dusk_jd_utc": 2461407.1570290443
+        },
+        "nautical": {
+          "dawn_jd_utc": 2461406.730927658,
+          "dusk_jd_utc": 2461407.1850761836
+        },
+        "astronomical": {
+          "dawn_jd_utc": 2461406.7041952843,
+          "dusk_jd_utc": 2461407.211813503
+        }
+      },
+      "moon": {
+        "rise_jd_utc": 2461406.5328820213,
+        "set_jd_utc": 2461406.944389023,
+        "transit_jd_utc": 2461406.739102397,
+        "transit_alt_deg": 25.950178235001907,
+        "rises_jd_utc": [
+          2461406.5328820213
+        ],
+        "sets_jd_utc": [
+          2461406.944389023
+        ],
+        "always_up": false,
+        "always_down": false
+      }
+    },
+    {
+      "year": 2026,
+      "month": 3,
+      "day": 1,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "utc_offset_minutes": 60,
+      "use_eu_dst": false,
+      "day_start_jd_utc": 2461100.4583333335,
+      "day_end_jd_utc": 2461101.4583333335,
+      "sun": {
+        "rise_jd_utc": 2461100.7349864906,
+        "set_jd_utc": 2461101.193786912,
+        "transit_jd_utc": 2461100.9643171187,
+        "transit_alt_deg": 33.510835727359144,
+        "rises_jd_utc": [
+          2461100.7349864906
+        ],
+        "sets_jd_utc": [
+          2461101.193786912
+        ],
+        "always_up": false,
+        "always_down": false,
+        "solar_midnight_jd_utc": 2461100.463998318,
+        "solar_midnight_alt_deg": -48.67914055010358,
+        "day_length_hours": 11.0112101174891,
+        "civil": {
+          "dawn_jd_utc": 2461100.712933209,
+          "dusk_jd_utc": 2461101.2158800596
+        },
+        "nautical": {
+          "dawn_jd_utc": 2461100.687541765,
+          "dusk_jd_utc": 2461101.241330427
+        },
+        "astronomical": {
+          "dawn_jd_utc": 2461100.662027755,
+          "dusk_jd_utc": 2461101.266922873
+        }
+      },
+      "moon": {
+        "rise_jd_utc": 2461101.09433516,
+        "set_jd_utc": null,
+        "transit_jd_utc": 2461101.411281882,
+        "transit_alt_deg": 56.7668668335677,
+        "rises_jd_utc": [
+          2461101.09433516
+        ],
+        "sets_jd_utc": [
+          2461100.705337232
+        ],
+        "always_up": false,
+        "always_down": false
+      },
+      "label": "moon_partial_day"
+    }
+  ],
+  "queries": [
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-01-01+00%3A00%27&STOP_TIME=%272026-02-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "31",
+      "start": "2026-01-01 00:00",
+      "stop": "2026-02-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-01-01+00%3A00%27&STOP_TIME=%272026-02-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "31",
+      "start": "2026-01-01 00:00",
+      "stop": "2026-02-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-01+00%3A00%27&STOP_TIME=%272026-03-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "31",
+      "start": "2026-02-01 00:00",
+      "stop": "2026-03-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-01+00%3A00%27&STOP_TIME=%272026-03-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "31",
+      "start": "2026-02-01 00:00",
+      "stop": "2026-03-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-03-01+00%3A00%27&STOP_TIME=%272026-04-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "31",
+      "start": "2026-03-01 00:00",
+      "stop": "2026-04-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-03-01+00%3A00%27&STOP_TIME=%272026-04-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "31",
+      "start": "2026-03-01 00:00",
+      "stop": "2026-04-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-04-01+00%3A00%27&STOP_TIME=%272026-05-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "31",
+      "start": "2026-04-01 00:00",
+      "stop": "2026-05-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-04-01+00%3A00%27&STOP_TIME=%272026-05-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "31",
+      "start": "2026-04-01 00:00",
+      "stop": "2026-05-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-05-01+00%3A00%27&STOP_TIME=%272026-06-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "31",
+      "start": "2026-05-01 00:00",
+      "stop": "2026-06-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-05-01+00%3A00%27&STOP_TIME=%272026-06-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "31",
+      "start": "2026-05-01 00:00",
+      "stop": "2026-06-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-06-01+00%3A00%27&STOP_TIME=%272026-07-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "31",
+      "start": "2026-06-01 00:00",
+      "stop": "2026-07-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-06-01+00%3A00%27&STOP_TIME=%272026-07-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "31",
+      "start": "2026-06-01 00:00",
+      "stop": "2026-07-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-07-01+00%3A00%27&STOP_TIME=%272026-08-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "31",
+      "start": "2026-07-01 00:00",
+      "stop": "2026-08-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-07-01+00%3A00%27&STOP_TIME=%272026-08-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "31",
+      "start": "2026-07-01 00:00",
+      "stop": "2026-08-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-08-01+00%3A00%27&STOP_TIME=%272026-09-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "31",
+      "start": "2026-08-01 00:00",
+      "stop": "2026-09-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-08-01+00%3A00%27&STOP_TIME=%272026-09-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "31",
+      "start": "2026-08-01 00:00",
+      "stop": "2026-09-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-09-01+00%3A00%27&STOP_TIME=%272026-10-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "31",
+      "start": "2026-09-01 00:00",
+      "stop": "2026-10-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-09-01+00%3A00%27&STOP_TIME=%272026-10-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "31",
+      "start": "2026-09-01 00:00",
+      "stop": "2026-10-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-10-01+00%3A00%27&STOP_TIME=%272026-11-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "31",
+      "start": "2026-10-01 00:00",
+      "stop": "2026-11-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-10-01+00%3A00%27&STOP_TIME=%272026-11-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "31",
+      "start": "2026-10-01 00:00",
+      "stop": "2026-11-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-11-01+00%3A00%27&STOP_TIME=%272026-12-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "31",
+      "start": "2026-11-01 00:00",
+      "stop": "2026-12-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-11-01+00%3A00%27&STOP_TIME=%272026-12-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "31",
+      "start": "2026-11-01 00:00",
+      "stop": "2026-12-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-12-01+00%3A00%27&STOP_TIME=%272027-01-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "31",
+      "start": "2026-12-01 00:00",
+      "stop": "2027-01-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-12-01+00%3A00%27&STOP_TIME=%272027-01-01+00%3A00%27&STEP_SIZE=%273h%27&QUANTITIES=%2731%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "31",
+      "start": "2026-12-01 00:00",
+      "stop": "2027-01-01 00:00",
+      "step": "3h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-17+13%3A04%27&STOP_TIME=%272026-02-17+13%3A05%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-02-17 13:04",
+      "stop": "2026-02-17 13:05",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-17+13%3A04%27&STOP_TIME=%272026-02-17+13%3A05%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-02-17 13:04",
+      "stop": "2026-02-17 13:05",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-24+11%3A33%27&STOP_TIME=%272026-02-24+11%3A34%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-02-24 11:33",
+      "stop": "2026-02-24 11:34",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-24+11%3A33%27&STOP_TIME=%272026-02-24+11%3A34%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-02-24 11:33",
+      "stop": "2026-02-24 11:34",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-01+21%3A21%27&STOP_TIME=%272026-02-01+21%3A22%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-02-01 21:21",
+      "stop": "2026-02-01 21:22",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-01+21%3A21%27&STOP_TIME=%272026-02-01+21%3A22%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-02-01 21:21",
+      "stop": "2026-02-01 21:22",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-09+13%3A20%27&STOP_TIME=%272026-02-09+13%3A21%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-02-09 13:20",
+      "stop": "2026-02-09 13:21",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-09+13%3A20%27&STOP_TIME=%272026-02-09+13%3A21%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-02-09 13:20",
+      "stop": "2026-02-09 13:21",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-20+00%3A00%27&STOP_TIME=%272026-02-20+23%3A00%27&STEP_SIZE=%271h%27&QUANTITIES=%274%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "4",
+      "start": "2026-02-20 00:00",
+      "stop": "2026-02-20 23:00",
+      "step": "1h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-20+14%3A00%27&STOP_TIME=%272026-02-20+14%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-02-20 14:00",
+      "stop": "2026-02-20 14:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-20+14%3A00%27&STOP_TIME=%272026-02-20+14%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-02-20 14:00",
+      "stop": "2026-02-20 14:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-14+00%3A00%27&STOP_TIME=%272026-02-14+23%3A00%27&STEP_SIZE=%271h%27&QUANTITIES=%274%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "4",
+      "start": "2026-02-14 00:00",
+      "stop": "2026-02-14 23:00",
+      "step": "1h",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-14+09%3A00%27&STOP_TIME=%272026-02-14+09%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-02-14 09:00",
+      "stop": "2026-02-14 09:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-14+09%3A00%27&STOP_TIME=%272026-02-14+09%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-02-14 09:00",
+      "stop": "2026-02-14 09:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-07-15+00%3A00%27&STOP_TIME=%272026-07-15+00%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-07-15 00:00",
+      "stop": "2026-07-15 00:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-07-15+00%3A00%27&STOP_TIME=%272026-07-15+00%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-07-15 00:00",
+      "stop": "2026-07-15 00:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-03-20+14%3A48%27&STOP_TIME=%272026-03-20+14%3A49%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-03-20 14:48",
+      "stop": "2026-03-20 14:49",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-03-20+14%3A48%27&STOP_TIME=%272026-03-20+14%3A49%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-03-20 14:48",
+      "stop": "2026-03-20 14:49",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-06-21+08%3A23%27&STOP_TIME=%272026-06-21+08%3A24%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-06-21 08:23",
+      "stop": "2026-06-21 08:24",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-06-21+08%3A23%27&STOP_TIME=%272026-06-21+08%3A24%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-06-21 08:23",
+      "stop": "2026-06-21 08:24",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-09-23+00%3A03%27&STOP_TIME=%272026-09-23+00%3A04%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-09-23 00:03",
+      "stop": "2026-09-23 00:04",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-09-23+00%3A03%27&STOP_TIME=%272026-09-23+00%3A04%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-09-23 00:03",
+      "stop": "2026-09-23 00:04",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-12-21+20%3A51%27&STOP_TIME=%272026-12-21+20%3A52%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-12-21 20:51",
+      "stop": "2026-12-21 20:52",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-12-21+20%3A51%27&STOP_TIME=%272026-12-21+20%3A52%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-12-21 20:51",
+      "stop": "2026-12-21 20:52",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-07-15+10%3A00%27&STOP_TIME=%272026-07-15+10%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-07-15 10:00",
+      "stop": "2026-07-15 10:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-07-15+10%3A00%27&STOP_TIME=%272026-07-15+10%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-07-15 10:00",
+      "stop": "2026-07-15 10:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-01-15+20%3A00%27&STOP_TIME=%272026-01-15+20%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-01-15 20:00",
+      "stop": "2026-01-15 20:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-01-15+20%3A00%27&STOP_TIME=%272026-01-15+20%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-01-15 20:00",
+      "stop": "2026-01-15 20:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-04-15+19%3A30%27&STOP_TIME=%272026-04-15+19%3A31%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-04-15 19:30",
+      "stop": "2026-04-15 19:31",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-04-15+19%3A30%27&STOP_TIME=%272026-04-15+19%3A31%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-04-15 19:30",
+      "stop": "2026-04-15 19:31",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C0%2C0%27&START_TIME=%272026-07-15+17%3A00%27&STOP_TIME=%272026-07-15+17%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-07-15 17:00",
+      "stop": "2026-07-15 17:01",
+      "step": "1m",
+      "lat_deg": 0.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C0%2C0%27&START_TIME=%272026-07-15+17%3A00%27&STOP_TIME=%272026-07-15+17%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-07-15 17:00",
+      "stop": "2026-07-15 17:01",
+      "step": "1m",
+      "lat_deg": 0.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C-35%2C0%27&START_TIME=%272026-07-15+17%3A00%27&STOP_TIME=%272026-07-15+17%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-07-15 17:00",
+      "stop": "2026-07-15 17:01",
+      "step": "1m",
+      "lat_deg": -35.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C-35%2C0%27&START_TIME=%272026-07-15+17%3A00%27&STOP_TIME=%272026-07-15+17%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-07-15 17:00",
+      "stop": "2026-07-15 17:01",
+      "step": "1m",
+      "lat_deg": -35.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C69.6%2C0%27&START_TIME=%272026-07-15+17%3A00%27&STOP_TIME=%272026-07-15+17%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-07-15 17:00",
+      "stop": "2026-07-15 17:01",
+      "step": "1m",
+      "lat_deg": 69.6,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C69.6%2C0%27&START_TIME=%272026-07-15+17%3A00%27&STOP_TIME=%272026-07-15+17%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-07-15 17:00",
+      "stop": "2026-07-15 17:01",
+      "step": "1m",
+      "lat_deg": 69.6,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C78%2C0%27&START_TIME=%272026-07-15+17%3A00%27&STOP_TIME=%272026-07-15+17%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-07-15 17:00",
+      "stop": "2026-07-15 17:01",
+      "step": "1m",
+      "lat_deg": 78.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C78%2C0%27&START_TIME=%272026-07-15+17%3A00%27&STOP_TIME=%272026-07-15+17%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2026-07-15 17:00",
+      "stop": "2026-07-15 17:01",
+      "step": "1m",
+      "lat_deg": 78.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%271900-06-15+12%3A00%27&STOP_TIME=%271900-06-15+12%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "1900-06-15 12:00",
+      "stop": "1900-06-15 12:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%271900-06-15+12%3A00%27&STOP_TIME=%271900-06-15+12%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "1900-06-15 12:00",
+      "stop": "1900-06-15 12:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272100-06-15+12%3A00%27&STOP_TIME=%272100-06-15+12%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2100-06-15 12:00",
+      "stop": "2100-06-15 12:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272100-06-15+12%3A00%27&STOP_TIME=%272100-06-15+12%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2100-06-15 12:00",
+      "stop": "2100-06-15 12:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%271900-01-01+00%3A00%27&STOP_TIME=%271900-01-01+00%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "1900-01-01 00:00",
+      "stop": "1900-01-01 00:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%271900-01-01+00%3A00%27&STOP_TIME=%271900-01-01+00%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "1900-01-01 00:00",
+      "stop": "1900-01-01 00:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272100-12-31+23%3A00%27&STOP_TIME=%272100-12-31+23%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20,31",
+      "start": "2100-12-31 23:00",
+      "stop": "2100-12-31 23:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272100-12-31+23%3A00%27&STOP_TIME=%272100-12-31+23%3A01%27&STEP_SIZE=%271m%27&QUANTITIES=%271%2C2%2C4%2C20%2C31%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20,31",
+      "start": "2100-12-31 23:00",
+      "stop": "2100-12-31 23:01",
+      "step": "1m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-28+23%3A00%27&STOP_TIME=%272026-03-01+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20",
+      "start": "2026-02-28 23:00",
+      "stop": "2026-03-01 23:00",
+      "step": "2m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-02-28+23%3A00%27&STOP_TIME=%272026-03-01+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20",
+      "start": "2026-02-28 23:00",
+      "stop": "2026-03-01 23:00",
+      "step": "2m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-07-14+21%3A59%27&STOP_TIME=%272026-07-15+21%3A59%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20",
+      "start": "2026-07-14 21:59",
+      "stop": "2026-07-15 21:59",
+      "step": "2m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-07-14+21%3A59%27&STOP_TIME=%272026-07-15+21%3A59%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20",
+      "start": "2026-07-14 21:59",
+      "stop": "2026-07-15 21:59",
+      "step": "2m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-01-14+23%3A00%27&STOP_TIME=%272026-01-15+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20",
+      "start": "2026-01-14 23:00",
+      "stop": "2026-01-15 23:00",
+      "step": "2m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-01-14+23%3A00%27&STOP_TIME=%272026-01-15+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20",
+      "start": "2026-01-14 23:00",
+      "stop": "2026-01-15 23:00",
+      "step": "2m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-03-28+23%3A00%27&STOP_TIME=%272026-03-29+21%3A59%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20",
+      "start": "2026-03-28 23:00",
+      "stop": "2026-03-29 21:59",
+      "step": "2m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-03-28+23%3A00%27&STOP_TIME=%272026-03-29+21%3A59%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20",
+      "start": "2026-03-28 23:00",
+      "stop": "2026-03-29 21:59",
+      "step": "2m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-10-24+21%3A59%27&STOP_TIME=%272026-10-25+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20",
+      "start": "2026-10-24 21:59",
+      "stop": "2026-10-25 23:00",
+      "step": "2m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-10-24+21%3A59%27&STOP_TIME=%272026-10-25+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20",
+      "start": "2026-10-24 21:59",
+      "stop": "2026-10-25 23:00",
+      "step": "2m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C69.6%2C0%27&START_TIME=%272026-12-20+23%3A00%27&STOP_TIME=%272026-12-21+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20",
+      "start": "2026-12-20 23:00",
+      "stop": "2026-12-21 23:00",
+      "step": "2m",
+      "lat_deg": 69.6,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C69.6%2C0%27&START_TIME=%272026-12-20+23%3A00%27&STOP_TIME=%272026-12-21+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20",
+      "start": "2026-12-20 23:00",
+      "stop": "2026-12-21 23:00",
+      "step": "2m",
+      "lat_deg": 69.6,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C69.6%2C0%27&START_TIME=%272026-06-20+21%3A59%27&STOP_TIME=%272026-06-21+21%3A59%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20",
+      "start": "2026-06-20 21:59",
+      "stop": "2026-06-21 21:59",
+      "step": "2m",
+      "lat_deg": 69.6,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C69.6%2C0%27&START_TIME=%272026-06-20+21%3A59%27&STOP_TIME=%272026-06-21+21%3A59%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20",
+      "start": "2026-06-20 21:59",
+      "stop": "2026-06-21 21:59",
+      "step": "2m",
+      "lat_deg": 69.6,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C78%2C0%27&START_TIME=%272026-12-20+23%3A00%27&STOP_TIME=%272026-12-21+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20",
+      "start": "2026-12-20 23:00",
+      "stop": "2026-12-21 23:00",
+      "step": "2m",
+      "lat_deg": 78.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C78%2C0%27&START_TIME=%272026-12-20+23%3A00%27&STOP_TIME=%272026-12-21+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20",
+      "start": "2026-12-20 23:00",
+      "stop": "2026-12-21 23:00",
+      "step": "2m",
+      "lat_deg": 78.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C78%2C0%27&START_TIME=%272026-06-20+21%3A59%27&STOP_TIME=%272026-06-21+21%3A59%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20",
+      "start": "2026-06-20 21:59",
+      "stop": "2026-06-21 21:59",
+      "step": "2m",
+      "lat_deg": 78.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C78%2C0%27&START_TIME=%272026-06-20+21%3A59%27&STOP_TIME=%272026-06-21+21%3A59%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20",
+      "start": "2026-06-20 21:59",
+      "stop": "2026-06-21 21:59",
+      "step": "2m",
+      "lat_deg": 78.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C-35%2C0%27&START_TIME=%272026-07-14+23%3A00%27&STOP_TIME=%272026-07-15+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20",
+      "start": "2026-07-14 23:00",
+      "stop": "2026-07-15 23:00",
+      "step": "2m",
+      "lat_deg": -35.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C-35%2C0%27&START_TIME=%272026-07-14+23%3A00%27&STOP_TIME=%272026-07-15+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20",
+      "start": "2026-07-14 23:00",
+      "stop": "2026-07-15 23:00",
+      "step": "2m",
+      "lat_deg": -35.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C0%2C0%27&START_TIME=%272026-07-15+00%3A00%27&STOP_TIME=%272026-07-16+00%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20",
+      "start": "2026-07-15 00:00",
+      "stop": "2026-07-16 00:00",
+      "step": "2m",
+      "lat_deg": 0.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C0%2C0%27&START_TIME=%272026-07-15+00%3A00%27&STOP_TIME=%272026-07-16+00%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20",
+      "start": "2026-07-15 00:00",
+      "stop": "2026-07-16 00:00",
+      "step": "2m",
+      "lat_deg": 0.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-12-30+23%3A00%27&STOP_TIME=%272026-12-31+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20",
+      "start": "2026-12-30 23:00",
+      "stop": "2026-12-31 23:00",
+      "step": "2m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-12-30+23%3A00%27&STOP_TIME=%272026-12-31+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20",
+      "start": "2026-12-30 23:00",
+      "stop": "2026-12-31 23:00",
+      "step": "2m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%2710%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-12-31+23%3A00%27&STOP_TIME=%272027-01-01+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "10",
+      "quantities": "1,2,4,20",
+      "start": "2026-12-31 23:00",
+      "stop": "2027-01-01 23:00",
+      "step": "2m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    },
+    {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27301%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27OBSERVER%27&CENTER=%27coord%40399%27&SITE_COORD=%2716%2C49%2C0%27&START_TIME=%272026-12-31+23%3A00%27&STOP_TIME=%272027-01-01+23%3A00%27&STEP_SIZE=%272m%27&QUANTITIES=%271%2C2%2C4%2C20%27&CSV_FORMAT=%27YES%27",
+      "command": "301",
+      "quantities": "1,2,4,20",
+      "start": "2026-12-31 23:00",
+      "stop": "2027-01-01 23:00",
+      "step": "2m",
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "alt_m": 0.0
+    }
+  ]
+}

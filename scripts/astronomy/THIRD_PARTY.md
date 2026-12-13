@@ -1,0 +1,50 @@
+# Třetí strany – astronomický model (`scripts/astronomy/`)
+
+## Astronomy Engine – Měsíc (`CalcMoon` v `sun_moon.gd`)
+
+Algoritmus geocentrické polohy Měsíce v `sun_moon.gd` (trigonometrická řada
+s fundamentálními argumenty L, L′, F, D) je port části knihovny
+[Astronomy Engine](https://github.com/cosinekitty/astronomy) od Dona Crosse
+(MIT License, níže). Převzata je pouze malá část pro polohu Měsíce
+(koeficienty a postup řady `CalcMoon`); zbytek knihovny (planety, zatmění,
+hvězdy) není součástí projektu.
+
+MIT License
+
+Copyright (c) 2019-2025 Don Cross <cosinekitty@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Vědecké formulace (bez přejímaného kódu)
+
+- Slunce a střední šikmost ekliptiky: Jean Meeus, *Astronomical Algorithms*,
+  2. vyd., kap. 25 a 22 (nízkopřesné zdánlivé místo Slunce).
+- ΔT (TT−UTC): polynomy Espenak–Meeus (tabulka NASA pro zatmění), použité
+  jako uzavřené vzorce podle let.
+- Refrakce: Bennett (1982) / Saemundsson, R(h) = 1,02 / tan(h + 10,3/(h+5,11))
+  [arcminuty], standardní publikovaná aproximace.
+- Topocentrická paralaxa Měsíce: přesný vektorový odečet geocentrické polohy
+  pozorovatele (Meeus kap. 40, geometrie elipsoidu Země); žádný přejímaný kód.
+
+## Referenční data (pouze vývoj, nejsou součástí runtime)
+
+- NASA JPL Horizons API (DE441, veřejná doména USA) přes
+  `tools/astronomy/fetch_sun_moon_references.py`; výsledek
+  `tools/astronomy/sun_moon_references.json` slouží jen jako nezávislé
+  zkušební hodnoty pro `tests/sun_moon_checks.gd`. Hra síť nikdy nepoužívá.

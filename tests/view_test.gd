@@ -108,6 +108,7 @@ func _run() -> void:
 	preload("res://tests/ballast_bed_checks.gd").run(self, _check)
 	preload("res://tests/rail_strip_checks.gd").run(_check)
 	preload("res://tests/astronomy_checks.gd").run(_check)
+	preload("res://tests/sun_moon_checks.gd").run(_check)
 	_grove_cache_checks()
 	toolbar.activate(Action.WORLD)
 	await process_frame
