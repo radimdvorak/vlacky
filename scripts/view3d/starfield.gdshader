@@ -7,7 +7,8 @@ shader_type spatial;
 // the sphere by the sidereal Basis, centres it on the camera and scales it
 // just inside camera.far; here every quad is billboarded toward the camera
 // with depth testing on and depth writing off, so landscape geometry
-// occludes stars exactly at any camera far setting (250 overview, 12 cab).
+// occludes stars exactly at any camera far setting (far = 250 in both the
+// overview and the cab view; the sphere scales just inside it).
 // Works in gl_compatibility (OpenGL ES 3.0).
 render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
 

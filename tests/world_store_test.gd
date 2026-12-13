@@ -140,6 +140,24 @@ func _run() -> void:
 	_check(not actual.has("music_enabled") and not actual.has("music_volume") and not actual.has("playlist_id"), "The shared world snapshot carries no audio settings")
 	_check(not _world._soundscape.enabled and _world._toolbar._music.icon_action == Action.MUSIC_OFF, "Actual JSON restart keeps music off from audio.cfg and shows the crossed-out note")
 	_check(is_equal_approx(_world._soundscape.volume, 0.23) and is_equal_approx(float(_world._audio.values.music_volume), 0.23), "Actual JSON restart restores the independent music volume from audio.cfg")
+	# Night through a real disk round trip + undo/redo traversal in the
+	# reloaded world (beyond the in-memory HistoryState checks above).
+	_check(_world._day_phase == "evening", "Reloaded world keeps the saved evening phase")
+	_world.record_object_history = true
+	_world._set_day_phase("night")
+	_check(_world._day_phase == "night" and _world._evening, "Loaded world switches to night (evening bool stays true)")
+	_check(_world._save_world() == OK, "Night world saves to disk")
+	_check(Store.load_world(path).data.day_phase == "night", "Night phase survives the JSON round trip")
+	_world._undo_last_track()
+	_check(_world._day_phase == "evening", "Undo in the loaded world returns to evening")
+	_world._redo_last_action()
+	_check(_world._day_phase == "night", "Redo in the loaded world returns to night")
+	_world._set_day_phase("evening")
+	_check(_world._save_world() == OK, "Evening restored and saved again for the checks below")
+	_world.record_object_history = false
+	_world._history.clear()
+	_world._redo_stack.clear()
+	_world._update_history_buttons()
 	var old_volume := expected.duplicate(true)
 	old_volume.version = 21
 	old_volume.erase("music_volume")

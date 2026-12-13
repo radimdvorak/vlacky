@@ -354,8 +354,8 @@ func refresh(source: State, delta: float, snap := false) -> void:
 		progress = clampf(1.0 - source.season_auto_remaining / interval, 0.0, 1.0) if interval > 0.0 else 0.0
 	var jd: float = state.resolve_jd_utc(source.season, source.season_auto, progress)
 	# Centre the (unit) star sphere on the camera and scale it just inside
-	# the far plane: one setting serves the 250-unit overview and the
-	# 12-unit cab camera, with natural depth so geometry occludes stars.
+	# the far plane (far = 250 in both the overview and the cab view),
+	# with natural depth so geometry occludes stars exactly.
 	var center := Vector3.ZERO
 	var radius := 225.0
 	if is_inside_tree():
