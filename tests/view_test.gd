@@ -559,7 +559,22 @@ func _day_clock_checks(toolbar) -> void:
 	var manual_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
 	_world.set_day_auto(true, 10)
 	var auto_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
-	_check(absf((auto_jd - manual_jd) * 86400.0) < 3.0, "Manual to automatic keeps the same instant")
+	_check(absf((auto_jd - manual_jd) * 86400.0) < 1.0, "Manual to automatic keeps the same instant (under one second)")
+	# Night anchor sits before the cycle midnight: enabling automatic
+	# from it must invert into the previous cycle, not clip to 0.
+	_world._set_day_phase("night")
+	manual_jd = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.set_day_auto(true, 10)
+	auto_jd = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((auto_jd - manual_jd) * 86400.0) < 1.0, "Manual Night to automatic keeps the instant (no 90-minute clip)")
+	# First sample after a jump derives direction locally: at an
+	# evening instant with no previous sample it must not assume rising.
+	_world._sun_alt_prev = NAN
+	_world._day_last_jd = NAN
+	time.set_clock_progress(0.75)
+	_world._day_progress = 0.75
+	_world._refresh_day_light(true)
+	_check(_world._day_phase == "evening" and bool(_world.world_state.day_light_sample.get("time_jump", false)), "First sample at evening derives Evening locally and flags the jump")
 	time.day_date_offset = 0
 	time.set_clock_progress(0.0)
 	_world._day_progress = 0.0
@@ -648,6 +663,59 @@ func _day_clock_checks(toolbar) -> void:
 	for i in 20:
 		await process_frame
 	_check(_world._day_progress != map_progress, "Automatic clock advances on the 2D map")
+	# Paused simulation freezes the automatic clock in the `real`
+	# source too (injected system time across the CET/CEST fall-back):
+	# no sampling, no phase/lamp flips, panel status stays frozen.
+	var fake_holder := {"unix": float(Time.get_unix_time_from_datetime_dict({"year": 2026, "month": 10, "day": 25, "hour": 0, "minute": 30, "second": 0}))}
+	_world.sky_state.time_mode = "real"
+	_world.sky_state.time.real_now_provider = func(): return float(fake_holder["unix"])
+	_world.set_day_auto(true, 10)
+	_world._refresh_day_light(true)
+	var real_jd0: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var real_phase0: String = _world._day_phase
+	var real_progress0: float = _world._day_progress
+	var paused_status: Dictionary = _world.sky_panel_status()
+	_world.set_simulation_paused(true)
+	fake_holder["unix"] = float(fake_holder["unix"]) + 7200.0
+	var paused_refreshed: bool = _world._refresh_day_light()
+	var paused_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var paused_status2: Dictionary = _world.sky_panel_status()
+	_check(not paused_refreshed and _world._day_phase == real_phase0 and is_equal_approx(_world._day_progress, real_progress0)
+		and absf((paused_jd - real_jd0) * 86400.0) < 0.01, "Paused simulation freezes the real-source clock (no sampling ahead)")
+	_check(paused_status2["date"] == paused_status["date"] and paused_status2["time"] == paused_status["time"], "Panel status derives from the frozen JD while paused (%s %s)" % [paused_status2["date"], paused_status2["time"]])
+	_world.set_simulation_paused(false)
+	_world._refresh_day_light(true)
+	var unpaused_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((unpaused_jd - real_jd0) * 86400.0 - 7200.0) < 2.0, "Unpaused real clock follows the injected time across the DST fall-back")
+	_world.sky_state.time.real_now_provider = Callable()
+	_world.sky_state.time_mode = "game"
+	_world._set_day_phase("day")
+	# Both automatics together: JD never runs backwards across the
+	# season transition (one calendar authority under season_auto).
+	_world._set_season("winter")
+	_world._set_season_auto(true)
+	_world.set_day_auto(true, 10)
+	_world._season_auto_remaining = 30.0
+	var season0: String = _world._season
+	var mono_prev := -INF
+	var mono_ok := true
+	var crossed := false
+	var after_cross := 0
+	for i in 400:
+		_world.advance_season_cycle(0.5)
+		_world.advance_day_clock(0.5)
+		var jd_now: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		if jd_now < mono_prev - 1e-7:
+			mono_ok = false
+			break
+		mono_prev = jd_now
+		if _world._season != season0:
+			crossed = true
+			after_cross += 1
+			if after_cross >= 10:
+				break
+	_check(mono_ok and crossed, "JD stays monotonic across the winter->spring transition with both automatics")
+	_world._set_season_auto(false)
 	# Determinism at Main level: ten days in variable steps.
 	_world.set_day_auto(true, 20)
 	time.day_date_offset = 0

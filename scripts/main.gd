@@ -60,6 +60,7 @@ const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 const SkyState := preload("res://scripts/astronomy/sky_state.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
 const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 const DayLight := preload("res://scripts/astronomy/day_light.gd")
 const RoadSidewalks := preload("res://scripts/road_sidewalks.gd")
@@ -277,6 +278,12 @@ var _was_3d := false
 var _day_prefetch_task := 0
 var _day_prefetch_key := ""
 var _day_prefetch_holder: Dictionary = {}
+## Review follow-up: last sampled JD (time-jump detection and local Sun
+## direction), today's culmination altitude from the events (DayLight
+## branch cross-fade), and the per-date Sun-events cache (prev/cur/next).
+var _day_last_jd := NAN
+var _day_transit_alt := NAN
+var _day_events_cache: Dictionary = {}
 ## The child's Christmas choice; see `christmas_active` for what is shown.
 var _christmas: bool:
 	get: return world_state.christmas
@@ -869,9 +876,7 @@ func _exit_tree() -> void:
 	if _save_job.active(): _save_job.finish(true)
 	# Same for the Sun-events prefetch worker (a crash at quit was
 	# observed with it still running); its result is plain data.
-	if _day_prefetch_task != 0:
-		WorkerThreadPool.wait_for_task_completion(_day_prefetch_task)
-		_day_prefetch_task = 0
+	_retire_day_prefetch()
 
 
 func _close_and_save() -> void:
@@ -883,6 +888,10 @@ func _close_and_save() -> void:
 
 func set_simulation_paused(value: bool) -> void:
 	simulation_paused = value
+	# Review P1.2: the day clock freezes with the simulation in every
+	# source (the `real` source included) — SkyTime resolves the frozen
+	# JD and `_refresh_day_light` does not sample while paused.
+	sky_state.time.clock_paused = value
 	if _toolbar != null: _toolbar.set_simulation_paused(value)
 	if _soundscape != null: _soundscape.set_paused(value)
 	_sync_screen_awake()
@@ -4017,22 +4026,54 @@ func _apply_sky_preference() -> void:
 
 ## Status block for the advanced sky panel: local civil date/time of the
 ## day-clock instant, that date's sunrise/sunset (local, "—" in polar
-## day/night) and the Moon's illuminated share in percent.
+## day/night) and the Moon's illuminated share in percent. Everything
+## derives from the displayed (possibly frozen) JD: the offset is the
+## one in force at that instant and the events are those of its civil
+## date, never of the still-running source behind a pause.
 func sky_panel_status() -> Dictionary:
 	_ensure_day_events()
 	var time := sky_state.time
 	var progress := _season_progress_for_sky()
-	var offset := time.clock_offset_minutes(_season, _season_auto, progress)
 	var jd := sky_state.resolve_jd_utc(_season, _season_auto, progress)
+	var offset := time.offset_at_jd(jd)
 	var fields := SkyMath.calendar_from_julian_date(jd + float(offset) / 1440.0)
+	var shown_date := [int(fields["year"]), int(fields["month"]), int(fields["day"])]
+	var events := _events_for_display_date(shown_date, jd)
 	var moon: Dictionary = SunMoon.moon_state(jd, sky_state.latitude_deg, sky_state.longitude_deg)
 	return {
 		"date": "%d. %d. %d" % [int(fields["day"]), int(fields["month"]), int(fields["year"])],
 		"time": "%02d:%02d" % [int(fields["hour"]), int(fields["minute"])],
-		"sunrise": _local_time_text(time.clock_events.get("sunrise_jd_utc"), offset),
-		"sunset": _local_time_text(time.clock_events.get("sunset_jd_utc"), offset),
+		"sunrise": _local_time_text(_event_on_date(events.get("rises_jd_utc", []), shown_date, offset), offset),
+		"sunset": _local_time_text(_event_on_date(events.get("sets_jd_utc", []), shown_date, offset), offset),
 		"moon_percent": roundi(clampf(float(moon.get("illuminated_fraction", 0.0)), 0.0, 1.0) * 100.0),
 	}
+
+
+## The stored Sun events whose civil day contains the displayed JD
+## (prev/cur/next of the day clock); empty when none matches.
+func _events_for_display_date(shown_date: Array, jd: float) -> Dictionary:
+	var key := _day_key_for_date(shown_date)
+	if _day_events_cache.has(key):
+		return _day_events_cache[key]
+	for events in [sky_state.time.clock_events_prev, sky_state.time.clock_events, sky_state.time.clock_events_next]:
+		if events.is_empty():
+			continue
+		var start = events.get("day_start_jd_utc")
+		var end = events.get("day_end_jd_utc")
+		if (start is float or start is int) and (end is float or end is int) and float(start) <= jd and jd < float(end):
+			return events
+	return {}
+
+
+## First event of a rises/sets list falling on the shown civil date.
+static func _event_on_date(list: Array, shown_date: Array, offset_minutes: int) -> Variant:
+	for value in list:
+		if not (value is float or value is int) or not is_finite(float(value)):
+			continue
+		var fields := SkyMath.calendar_from_julian_date(float(value) + float(offset_minutes) / 1440.0)
+		if int(fields["year"]) == int(shown_date[0]) and int(fields["month"]) == int(shown_date[1]) and int(fields["day"]) == int(shown_date[2]):
+			return float(value)
+	return null
 
 
 func _local_time_text(jd_value, offset_minutes: int) -> String:
@@ -4092,6 +4133,14 @@ func set_day_auto(enabled: bool, minutes := -1) -> void:
 		sky_state.time.reset_manual_clock()
 		_day_auto = true
 		if minutes >= 0: _day_auto_minutes = minutes
+		# An anchor before today's cycle midnight (the Night anchor)
+		# inverts into the previous cycle: shift the civil date back
+		# a day so the automatic mapping reproduces the same instant
+		# instead of landing a day later at the same progress.
+		var cycle_midnight := sky_state.time._cycle_midnight_jd()
+		if is_finite(cycle_midnight) and jd < cycle_midnight:
+			sky_state.time.day_date_offset -= 1
+			_day_events_key = ""
 		_day_progress = sky_state.time.progress_for_jd(jd)
 		sky_state.time.set_clock_progress(_day_progress)
 	else:
@@ -4122,7 +4171,7 @@ func _advance_day_clock(seconds: float, force_sample: bool) -> void:
 		sky_state.time.clock_mode = "auto"
 		match sky_state.time_mode:
 			"real":
-				var now_unix := Time.get_unix_time_from_system()
+				var now_unix := sky_state.time.now_unix()
 				if _day_last_real_unix > 0.0 and absf(now_unix - _day_last_real_unix) > seconds + 120.0:
 					_day_snap = true
 				_day_last_real_unix = now_unix
@@ -4130,7 +4179,14 @@ func _advance_day_clock(seconds: float, force_sample: bool) -> void:
 				pass  # Fixed moment: renders/tests keep their instant.
 			_:
 				var minutes := _day_auto_minutes if _day_auto_minutes in WorldState.DAY_AUTO_INTERVALS else WorldState.DAY_AUTO_DEFAULT_MINUTES
-				sky_state.time.add_clock_progress(seconds / (float(minutes) * 60.0))
+				# Under season_auto the season fraction is the single
+				# calendar authority (review P2.5): progress wraps
+				# without a rollover offset, so the two automatic
+				# calendars never add up to a rewinding date jump.
+				if _season_auto:
+					sky_state.time.add_clock_progress_unoffset(seconds / (float(minutes) * 60.0))
+				else:
+					sky_state.time.add_clock_progress(seconds / (float(minutes) * 60.0))
 				_day_progress = sky_state.time.clock_progress
 	else:
 		sky_state.time.clock_mode = "manual"
@@ -4149,32 +4205,85 @@ func _season_progress_for_sky() -> float:
 	return clampf(1.0 - _season_auto_remaining / interval, 0.0, 1.0) if interval > 0.0 else 0.0
 
 
-## Sun events of the current civil date, cached by date + place + zone
-## (one ~5 ms computation per date change; the mapping itself is free).
-## The next date's events are prefetched on a worker thread right after
-## a date lands, so the midnight rollover never pays the computation
-## inside a frame (Tab A7 measured the rollover step in the same class
-## of hitch as the phase transition). A season change restarts the
-## whole-day rollover counter.
+## Sun events of the current civil date plus both neighbours, cached
+## by date + place + zone (SkyTime builds its ascending cycle
+## boundaries around today's noon from the neighbours' event lists).
+## The next date's events are prefetched on a worker thread right
+## after a date lands, so the midnight rollover never pays the
+## computation inside a frame. A season change restarts the
+## whole-day rollover counter (manual-season mode only; under
+## season_auto the fraction alone drives the date).
 func _ensure_day_events() -> String:
 	var time := sky_state.time
 	if _season != _day_last_season:
-		time.day_date_offset = 0
+		# Manual-season rollovers belong to the old season's date; under
+		# season_auto the offset only carries a toggle adjustment and
+		# stays (resetting it there would jump the date by a day).
+		if not _season_auto:
+			time.day_date_offset = 0
 		_day_last_season = _season
 	var progress := _season_progress_for_sky()
-	var key := time.clock_date_key(_season, _season_auto, progress) + "|%.4f|%.4f" % [sky_state.latitude_deg, sky_state.longitude_deg]
+	var date := time.clock_civil_date(_season, _season_auto, progress)
+	var key := _day_key_for_date(date)
 	if key != _day_events_key:
-		var date := time.clock_civil_date(_season, _season_auto, progress)
-		var events := _take_day_prefetch(key)
-		if events.is_empty():
-			events = SunMoon.sun_events(int(date[0]), int(date[1]), int(date[2]), sky_state.latitude_deg, sky_state.longitude_deg,
-				time.clock_offset_minutes(_season, _season_auto, progress), time.clock_use_eu_dst())
+		var prev_date := _shift_date(date, -1)
+		var next_date := _shift_date(date, 1)
+		var events_prev := _events_for_date(prev_date)
+		var events := _events_for_date(date)
+		var events_next := _events_for_date(next_date)
+		var keep := [_day_key_for_date(prev_date), key, _day_key_for_date(next_date)]
+		for cached_key in _day_events_cache.keys():
+			if cached_key not in keep:
+				_day_events_cache.erase(cached_key)
 		_day_events_key = key
-		time.set_clock_events(key, events)
-		_start_next_day_prefetch(date)
+		time.set_clock_events(key, events, events_prev, events_next)
+		_day_transit_alt = float(events.get("transit_alt_deg", NAN)) if events.get("transit_alt_deg") is float or events.get("transit_alt_deg") is int else NAN
+		_start_next_day_prefetch(next_date)
 	else:
-		_start_next_day_prefetch(time.clock_civil_date(_season, _season_auto, progress))
+		_start_next_day_prefetch(_shift_date(date, 1))
 	return key
+
+
+static func _shift_date(date: Array, days: int) -> Array:
+	var noon := SkyMath.julian_date(int(date[0]), int(date[1]), int(date[2]), 12, 0, 0.0, 0) + float(days)
+	var fields := SkyMath.calendar_from_julian_date(noon)
+	return [int(fields["year"]), int(fields["month"]), int(fields["day"])]
+
+
+func _day_offset_for_date(date: Array) -> int:
+	var time := sky_state.time
+	if time.clock_use_eu_dst():
+		return SkyTime.eu_dst_offset_minutes(int(date[0]), int(date[1]), int(date[2]))
+	if sky_state.time_mode == "real":
+		return time.clock_offset_minutes(_season, _season_auto, _season_progress_for_sky())
+	return int(time.utc_offset_minutes)
+
+
+func _day_key_for_date(date: Array) -> String:
+	return "%d-%02d-%02d|%d|%.4f|%.4f" % [int(date[0]), int(date[1]), int(date[2]), _day_offset_for_date(date), sky_state.latitude_deg, sky_state.longitude_deg]
+
+
+func _events_for_date(date: Array) -> Dictionary:
+	var key := _day_key_for_date(date)
+	if _day_events_cache.has(key):
+		return _day_events_cache[key]
+	var events := _take_day_prefetch(key)
+	if events.is_empty():
+		events = SunMoon.sun_events(int(date[0]), int(date[1]), int(date[2]), sky_state.latitude_deg, sky_state.longitude_deg,
+			_day_offset_for_date(date), sky_state.time.clock_use_eu_dst())
+	_day_events_cache[key] = events
+	return events
+
+
+## Waits for the current prefetch task (even when stale) and clears it:
+## every started task id is retired through the pool exactly once, so
+## completed ids never accumulate across date changes.
+func _retire_day_prefetch() -> void:
+	if _day_prefetch_task != 0:
+		WorkerThreadPool.wait_for_task_completion(_day_prefetch_task)
+		_day_prefetch_task = 0
+	_day_prefetch_key = ""
+	_day_prefetch_holder = {}
 
 
 ## Consumes a finished prefetch for exactly this cache key, if ready.
@@ -4183,6 +4292,7 @@ func _take_day_prefetch(key: String) -> Dictionary:
 		return {}
 	if not WorkerThreadPool.is_task_completed(_day_prefetch_task):
 		return {}
+	WorkerThreadPool.wait_for_task_completion(_day_prefetch_task)
 	var raw = _day_prefetch_holder.get("events", {})
 	_day_prefetch_task = 0
 	_day_prefetch_key = ""
@@ -4190,30 +4300,22 @@ func _take_day_prefetch(key: String) -> Dictionary:
 	return raw if raw is Dictionary else {}
 
 
-## Starts the worker computation of the following civil date's events
-## (one at a time; SunMoon events are pure static math). The result is
-## picked up by `_take_day_prefetch` when the rollover reaches it; a
-## stale result for another date is simply never consumed.
-func _start_next_day_prefetch(date: Array) -> void:
+## Starts the worker computation of the given following civil date's
+## events (one at a time; SunMoon events are pure static math). A
+## previous unfinished task is waited out first (only on date jumps).
+func _start_next_day_prefetch(next_date: Array) -> void:
 	if _day_prefetch_task != 0 and not WorkerThreadPool.is_task_completed(_day_prefetch_task):
 		return
-	var time := sky_state.time
-	var noon := SkyMath.julian_date(int(date[0]), int(date[1]), int(date[2]), 12, 0, 0.0, 0) + 1.0
-	var fields := SkyMath.calendar_from_julian_date(noon)
-	var y := int(fields["year"])
-	var m := int(fields["month"])
-	var d := int(fields["day"])
-	var offset := time.eu_dst_offset_minutes(y, m, d) if time.clock_use_eu_dst() else time.clock_offset_minutes(_season, _season_auto, _season_progress_for_sky())
-	var key := "%d-%02d-%02d|%d|%.4f|%.4f" % [y, m, d, offset, sky_state.latitude_deg, sky_state.longitude_deg]
-	if key == _day_prefetch_key and _day_prefetch_task != 0:
+	if _day_prefetch_task != 0 and _day_prefetch_key == _day_key_for_date(next_date):
 		return
+	_retire_day_prefetch()
 	var holder: Dictionary = {"events": null}
 	_day_prefetch_holder = holder
-	_day_prefetch_key = key
+	_day_prefetch_key = _day_key_for_date(next_date)
 	# Static bound callable, never a lambda: a lambda created here binds
 	# this Main instance, and executing it on the worker after the
 	# instance is freed crashed the process at quit (0xC0000005).
-	_day_prefetch_task = WorkerThreadPool.add_task(Callable(SunMoon, "prefetch_events_into").bind(holder, y, m, d, sky_state.latitude_deg, sky_state.longitude_deg, offset, time.clock_use_eu_dst()))
+	_day_prefetch_task = WorkerThreadPool.add_task(Callable(SunMoon, "prefetch_events_into").bind(holder, int(next_date[0]), int(next_date[1]), int(next_date[2]), sky_state.latitude_deg, sky_state.longitude_deg, _day_offset_for_date(next_date), sky_state.time.clock_use_eu_dst()))
 
 
 ## Samples Sun/Moon and DayLight at the current clock instant. In manual
@@ -4222,8 +4324,14 @@ func _start_next_day_prefetch(date: Array) -> void:
 ## Returns true when the phase or the lamp state changed (the caller
 ## then applies the environment); color-only changes ride on the sample
 ## the views read (WorldView throttles/quantizes, Atmosphere every frame).
-func _refresh_day_light() -> bool:
+## While either pause is active the periodic sampling stops entirely
+## (the `real` source included — resolving ahead would flip phases and
+## lamps behind the player's back); forced calls from player actions
+## (`_apply_environment`, weather) still sample at the frozen JD.
+func _refresh_day_light(force := false) -> bool:
 	if _day_refreshing:
+		return false
+	if not force and (simulation_paused or sky_state.time.time_paused or sky_state.time.clock_paused):
 		return false
 	_day_refreshing = true
 	var time := sky_state.time
@@ -4241,15 +4349,26 @@ func _refresh_day_light() -> bool:
 	var sun: Dictionary = SunMoon.sun_state(jd, sky_state.latitude_deg, sky_state.longitude_deg)
 	var moon: Dictionary = SunMoon.moon_state(jd, sky_state.latitude_deg, sky_state.longitude_deg)
 	var sun_alt := float(sun["alt_deg"])
-	# An unchanged instant (re-sample inside _apply_environment, pause)
-	# keeps the last travel direction instead of reading as "rising".
-	var rising := _sun_rising_prev if is_finite(_sun_alt_prev) and sun_alt == _sun_alt_prev else (not is_finite(_sun_alt_prev) or sun_alt > _sun_alt_prev)
+	# A discontinuous instant (first sample, phase/season jump, real
+	# clock leap) gets its travel direction locally from the Sun's
+	# altitude a few minutes either side, never from a stale previous
+	# sample; steady sampling keeps the comparison (an unchanged
+	# instant keeps the last direction instead of reading as rising).
+	var time_jump := not is_finite(_day_last_jd) or absf(jd - _day_last_jd) * 86400.0 > 180.0
+	var rising := false
+	if time_jump:
+		var ahead: Dictionary = SunMoon.sun_state(jd + 240.0 / 86400.0, sky_state.latitude_deg, sky_state.longitude_deg)
+		var behind: Dictionary = SunMoon.sun_state(jd - 240.0 / 86400.0, sky_state.latitude_deg, sky_state.longitude_deg)
+		rising = float(ahead["alt_deg"]) >= float(behind["alt_deg"])
+	else:
+		rising = _sun_rising_prev if is_finite(_sun_alt_prev) and sun_alt == _sun_alt_prev else (not is_finite(_sun_alt_prev) or sun_alt > _sun_alt_prev)
 	_sun_rising_prev = rising
 	_sun_alt_prev = sun_alt
+	_day_last_jd = jd
 	var previous: Dictionary = world_state.day_light_sample
 	var shadow_prev := bool(previous.get("shadow_low", false)) if not previous.is_empty() else _day_phase != "day"
 	var sample := DayLight.sample(sun_alt, rising, float(moon["alt_deg"]), float(moon["illuminated_fraction"]),
-		_day_auto, _day_phase, _weather, true, shadow_prev)
+		_day_auto, _day_phase, _weather, true, shadow_prev, 0.0, _day_transit_alt, time_jump)
 	if DayLight.sample_changed(previous, sample):
 		world_state.day_light_revision += 1
 	world_state.day_light_sample = sample
@@ -4373,7 +4492,7 @@ func _set_weather(value: String) -> void:
 	_weather = value
 	# The DayLight sample depends on the weather: refresh it at once so
 	# views never apply a stale-weather sample (shadow fog/strength).
-	_refresh_day_light()
+	_refresh_day_light(true)
 	# Screen decoration does not invalidate terrain, vehicles or bridge art.
 	_toolbar.set_weather(_weather)
 	_weather_effects.set_weather(_weather)
@@ -4661,7 +4780,7 @@ func _apply_environment() -> void:
 	# II-C: refresh the DayLight sample for the (possibly just restored)
 	# phase/clock mode; in automatic mode this may derive a new phase and
 	# lamp state, which the redraws below then pick up.
-	_refresh_day_light()
+	_refresh_day_light(true)
 	# Snowmen are built in winter only: leaving winter drops the snowman tool back to Hand.
 	if _tool == Toolbar.Action.SNOWMAN and _season != "winter": _select_tool(Toolbar.Action.HAND)
 	if _soundscape != null: _soundscape.set_season(_season)
