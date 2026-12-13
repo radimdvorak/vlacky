@@ -4,6 +4,12 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+Přibylo třetí světlo Noc s opravdovými hvězdami na obloze.
+
+- V nabídce Prostředí je teď vedle Dne a Večera i Noc: tmavě modrá malebná noc, ve které dál svítí lampy, okna domů i světla vlaků a aut. Ve 2D i 3D zůstává krajina i stavění dobře čitelné.
+- Ve 3D večer i noc ukazují skutečné hvězdy na správných místech podle ročního období a denní doby: za soumraku se nejdřív objeví ty nejjasnější a v noci nad krajinou zazáří celá obloha včetně Velkého vozu a Polárky. V nabídce Prostředí jde obloha přepnout zpět na klasickou.
+- Nad hvězdami se při zapnutém Večeru nebo Noci objeví malé tlačítko s hvězdou: otevře nenápadný panel pro hraní si s oblohou (roční období, noční hodina, pauza běhu oblohy, stylizace hvězd a datum s časem).
+
 ## [0.37.0] – 2026-12-13
 
 Roční období se mohou sama střídat, kolotoč se roztočí s příchozí postavičkou a na hřiště i do zahrady se chodí vchodem.

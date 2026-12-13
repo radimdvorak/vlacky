@@ -150,4 +150,31 @@ Projekt Vláčky je licencován pod **MIT License** (`LICENSE`). Veškerá runti
 
 ## 5. Výsledky prototypů, měření a review (Etapa I)
 
-*(Tato sekce bude doplněna o skutečně naměřená data z prototypů A/B/C, nezávislých referenčních testů, vizuálních renderů, PC/Tab A7 A/B benchmarků a nálezů review Sol 6.2 Medium.)*
+### 5.1 Realizace Etapy I (větev experiment/astronomical-sky nad e3bdbfb)
+
+- **Katalog BSC5:** `tools/astronomy/build_star_catalog.py` (čistý Python 3) stáhl oficiální CDS V/50 (fallbacky v pořadí: CDS, CDS `/ftp/cats/`, Harvard ADC — z této sítě bylo CDS nedostupné, manifest zaznamenává skutečně použitý zdroj), sloupce ověřil proti staženému ReadMe a zapsal `data/astronomy/bsc5_stars.bin` (5 080 hvězd s Vmag ≤ 6,0; 81 296 B) + `MANIFEST.json` (SHA-256 vstupu i výstupu, kontrolní hvězdy) + `ATTRIBUTION.txt`. Offline replay: `--input <catalog.gz>`.
+- **Čistý model** `scripts/astronomy/` (0 závislostí na `view3d/`/`Node`): `sky_math.gd` (JD proleptický gregoriánský, GMST IAU 2006 polynom, precesní matice IAU 1976 Lieske, pravotočivá Basis det = +1 s `N = -Z`, B-V barvy Ballesteros/Planck), `star_catalog.gd` (validace AST1), `sky_time.gd` (režimy game/real/custom/real_date_game_time, EU DST CES/CEST helper, pauza simulace), `sky_state.gd` (CLI `--sky-*`, preference přes `GraphicsSettings` sekci `[sky]`, atomický zápis; nikdy do uloženého světa).
+- **Nezávislé reference:** `tools/astronomy/verify_references.py` — nezávislá implementace Meeus, *Astronomical Algorithms* 2. vyd. (JD kap. 7, HP kap. 12, horizontální souřadnice kap. 13) + precesní matice přes pasivní rotace; křížová kontrola Slunce proti **NASA JPL Horizons API** (DE441) 2026-07-15 10:00 UTC na 49°N 16°E sedí na 0,007°. Výstup `references.json` je zdrojem tolerancí (0,1°) v `tests/astronomy_checks.gd` (sada `view`, profily UI i Full).
+- **Režim Noc (sjednoceno s bodem v PLAN.md):** kanonický `WorldState.day_phase` (`day`/`evening`/`night`, budoucí cyklus ráno→den→večer→noc→ráno připravený přes `twilight_factor`/`star_visibility`), zpětně kompatibilní `evening` getter (true i v Noci — všechna světla svítí bez nového dynamického světla), `WorldStore.VERSION := 42` s migrací v41→v42, paritní testy v `world_store_test.gd`. Večer je 100 % zachován; v astronomickém režimu se v něm při `star_visibility ≈ 0,28` objevují jen nejjasnější hvězdy (práh ~2,0 mag) a při Večer↔Noc plynule přibývají. Noc: malebná půlnoční modř 3D (`#0c1830`/`#1e3150`, zataženo `#182438`/`#28364c`, ambient `#7b95c4` ×0,21, klíčové „měsíční“ světlo ze stávajícího `sun` `#9bb4dc` ×0,11, natočení −38°), 2D závoj `Color(0.05, 0.10, 0.24, 0.52)`. **Vizuální režim je nezávislý na astronomickém čase:** Noc ukáže hvězdy pro čas z `SkyTime` i při hře ve skutečném dni.
+- **Renderer A v produkci:** `scripts/view3d/astronomical_sky.gd` + `starfield.gdshader` — 1× ArrayMesh (Vmag ≤ 5,5; 2 887 hvězd), 0 uzlů na hvězdu, rotace jedné Basis, extinkce u horizontu, útlum počasím, 3 stylizace, jemné blikání nejjasnějších. **Nález z PC renderů:** přímý přepis `POSITION.z = POSITION.w * 0.9999` v `gl_compatibility` (reversed-Z) hvězdy nesprávně umisťoval; proto je sféra vycentrovaná na kameru a škálovaná těsně pod `camera.far` (250 nadhled, 12 kabina) s přirozenou hloubkou — geometrie hvězdy přesně zakrývá (ověřeno na renderech: střechy, domky, kabina), pod horizontem nejsou vidět.
+- **Fallback bez shaderu** (`pick_renderer`, vzor `PersonWalk.pick_technique`): na PowerVR BXM-8-256 (`DeviceProfile.shadow_workaround_required`) volí `auto` cestu `standard` — `StandardMaterial3D` (unshaded, additive, vertex colours, 16×16 měkká tečka z kódu) na 1 sloučeném meshi jen hvězd nad horizontem (`y > 0,015`, extinkce a práh magnitudy zapečené do alfa), sféra 180 (u kabiny těsně pod far), přestavba jen při otočení sféry/kamery ≥ 0,15° nebo změně viditelnosti/stylu/počasí. Vynucení přes `--sky-renderer=`. Porovnání `fallback_standard.png`.
+- **Ovládání:** 3. řádek Prostředí má `[Den, Večer, Noc, Obloha]` (stále 3 řádky); ve 3D Večeru/Noci s astronomickou oblohou nenápadné tlačítko otevírá kompaktní panel (Den/Večer/Noc, období, noční hodiny 21/23/01/03 ±1h, pauza, stylizace, blikání, obloha, stavový řádek). Výchozí `sky_mode = "astronomical"`; režim `classic` zachovává původní večerní oblohu beze změny.
+- **Rendery** (`tools/astronomical_sky_capture.gd`, vždy `model_lod_enabled = true`, 22:30): `%TEMP%\vlacky-astronomical-sky-renders\` — 4 období v Noci, classic vs astronomical, kabina, horizont, 3 styly, sever s Polárkou, fallback a Den/Večer/Noc ve 3D i 2D (19 snímků).
+
+### 5.2 Srovnání prototypů A/B/C (PC, RTX 4060 Laptop, 1600×900, stejný svět a kamera)
+
+Sonda `experiments/view3d/sky_variants_probe.gd` (výstupy `%TEMP%\vlacky-sky-variants\`); baseline scény 39 draw calls.
+
+| Varianta | Draw calls přidané | Čas snímku mean / P95 | Asset / VRAM odhad | Vizuální kvalita |
+|---|---|---|---|---|
+| A: katalog mesh + shader | +1 teoreticky (API delta 0 v kompatibilním rendereru) | 8,33 / 8,52 ms | bin 81 KB, mesh ~338 KB | měkké kulaté body v každém rozlišení |
+| B: textura 2048×1024 | +1 naměřeno | 8,33 / 8,51 ms | ~8 MB (+mipmapy) | hranaté obdélníkové hvězdy |
+| C: textura 1024×512 + jasný mesh | +1 naměřeno (teoreticky 2) | 8,40 / 8,48 ms | ~2 MB + ~20 KB | hranaté pozadí, ostré popředí |
+
+Časy jsou na PC stropu vsync 120 Hz, scéna je malá — nerozhoduje na PC, rozhodne Galaxy Tab A7 (benchmark navazuje po kontrole renderů). **Zvolena Varianta A pro Etapu I** (nejostřejší v každém rozlišení, nulový přenos textury, připravená na budoucí mléčnou dráhu z C v Etapě III); B/C by na slabém GPU ušetřily vertex shader, ale platí se VRAM a rozmazáním/hranatostí při otáčení pohledu.
+
+### 5.3 Otevřená rizika (Etapa I)
+
+- A/B benchmark na Galaxy Tab A7 a ověření fallbacku `standard` na skutečném PowerVR zařízení zatím chybí (ověřeno jen cestou kódu a PC renderem).
+- Equirekt prototypů B/C je srovnávací, ne produkční (orientace UV sféry jen přibližná).
+- UT1 ≈ UTC (chyba < 1 s), bez nutace a bez vlastní paralaxy — pro malebnou oblohu postačující; přesná Poloha v testech má toleranci 0,1°.
