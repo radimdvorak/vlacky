@@ -254,6 +254,7 @@ var _day_sample_timer := 0.0
 var _day_events_key := ""
 var _day_last_season := ""
 var _sun_alt_prev := NAN
+var _sun_rising_prev := true
 var _day_refreshing := false
 var _day_snap := false
 var _day_last_real_unix := 0.0
@@ -4076,7 +4077,7 @@ func _ensure_day_events() -> String:
 		time.day_date_offset = 0
 		_day_last_season = _season
 	var progress := _season_progress_for_sky()
-	var key := time.clock_date_key(_season, _season_auto, progress)
+	var key := time.clock_date_key(_season, _season_auto, progress) + "|%.4f|%.4f" % [sky_state.latitude_deg, sky_state.longitude_deg]
 	if key != _day_events_key:
 		var date := time.clock_civil_date(_season, _season_auto, progress)
 		var events := SunMoon.sun_events(int(date[0]), int(date[1]), int(date[2]), sky_state.latitude_deg, sky_state.longitude_deg,
@@ -4111,7 +4112,10 @@ func _refresh_day_light() -> bool:
 	var sun: Dictionary = SunMoon.sun_state(jd, sky_state.latitude_deg, sky_state.longitude_deg)
 	var moon: Dictionary = SunMoon.moon_state(jd, sky_state.latitude_deg, sky_state.longitude_deg)
 	var sun_alt := float(sun["alt_deg"])
-	var rising := not is_finite(_sun_alt_prev) or sun_alt >= _sun_alt_prev
+	# An unchanged instant (re-sample inside _apply_environment, pause)
+	# keeps the last travel direction instead of reading as "rising".
+	var rising := _sun_rising_prev if is_finite(_sun_alt_prev) and sun_alt == _sun_alt_prev else (not is_finite(_sun_alt_prev) or sun_alt > _sun_alt_prev)
+	_sun_rising_prev = rising
 	_sun_alt_prev = sun_alt
 	var previous: Dictionary = world_state.day_light_sample
 	var shadow_prev := bool(previous.get("shadow_low", false)) if not previous.is_empty() else _day_phase != "day"

@@ -140,9 +140,11 @@ static func _frame(ambient_color: Color, ambient_energy: float, sun_color: Color
 ## Full sample: manual mode returns the phase keyframe verbatim (plus
 ## moon_light and the single-phase blend); automatic mode blends the
 ## keyframes by Sun altitude/direction. `shadow_low_prev` feeds the
-## mask-set hysteresis (ignored in manual mode).
+## mask-set hysteresis (ignored in manual mode). `sun_az_deg` is part
+## of the II-C input contract but unused for now: the key-light
+## direction stays in the two S1 shadow steps (see ground_shadows).
 static func sample(sun_alt_deg: float, sun_rising: bool, moon_alt_deg: float, moon_illuminated: float,
-		automatic: bool, manual_phase: String, weather: String, soft_daylight: bool, shadow_low_prev := false) -> Dictionary:
+		automatic: bool, manual_phase: String, weather: String, soft_daylight: bool, shadow_low_prev := false, _sun_az_deg := 0.0) -> Dictionary:
 	var eff := moonlight(moon_alt_deg, moon_illuminated, weather)
 	if not automatic:
 		var phase := manual_phase if manual_phase in PHASES else "day"

@@ -109,6 +109,7 @@ func _run() -> void:
 	preload("res://tests/rail_strip_checks.gd").run(_check)
 	preload("res://tests/astronomy_checks.gd").run(_check)
 	preload("res://tests/sun_moon_checks.gd").run(_check)
+	_day_clock_checks(toolbar)
 	_palette_layer_checks()
 	_grove_cache_checks()
 	toolbar.activate(Action.WORLD)
@@ -143,6 +144,7 @@ func _run() -> void:
 	toolbar.activate(Action.HOME)
 	_check(_world.in_3d() and _world.view_mode._focus.is_finite() and is_finite(_world.view_mode._distance), "Focusing an empty landscape stays in 3D with a usable camera")
 	_check(not _world.view_mode.view.sun.shadow_enabled, "First 3D entry respects disabled shadows before its warm-up frames")
+	await _day_clock_3d_checks()
 	toolbar.activate(Action.VIEW_MAP)
 	_check(not _world.in_3d() and root.canvas_cull_mask == ViewMode.ALL_LAYERS and toolbar._panel.visible, "Map restores 2D drawing and the building tools")
 
@@ -508,6 +510,163 @@ func _culled_figure_checks(toolbar) -> void:
 		_world._cargo.erase(node)
 		node.queue_free()
 	await process_frame
+
+
+## II-C day clock in the live Main: manual anchors follow the Sun
+## events, automatic mode traverses a whole day in order without
+## flicker or shadow-set thrash, auto<->manual switches do not jump,
+## pause/speed/season_auto compose, the clock flows in 2D and 3D, polar
+## latitudes stay finite and CLI overrides parse session-only.
+func _day_clock_checks(toolbar) -> void:
+	var SunMoon = preload("res://scripts/astronomy/sun_moon.gd")
+	var time = _world.sky_state.time
+	_world.sky_state.time_mode = "game"
+	_world.sky_state.latitude_deg = 49.0
+	_world.sky_state.longitude_deg = 16.0
+	_world.sky_state.seasonal_day_length = false
+	_world._set_season("summer")
+	_world._set_day_phase("morning")
+	_check(_world._day_phase == "morning" and _world._evening and _world.world_state.lights_on, "Manual Morning in Main burns lamps")
+	var date: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var events: Dictionary = SunMoon.sun_events(int(date[0]), int(date[1]), int(date[2]), 49.0, 16.0, time.clock_offset_minutes(_world._season, _world._season_auto, _world._season_progress_for_sky()), time.clock_use_eu_dst())
+	var jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((jd - float(events["sunrise_jd_utc"])) * 86400.0 + 600.0) < 3.0, "Main manual Morning sits at sunrise minus ten minutes")
+	_world._set_day_phase("night")
+	jd = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((jd - float(events["solar_midnight_jd_utc"])) * 86400.0 + 5400.0) < 3.0, "Main manual Night sits ninety minutes before solar midnight")
+	# Manual window: time flows 1x, then stops at the window edge.
+	_world._set_day_phase("evening")
+	var start_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.advance_day_clock(60.0)
+	var flowed_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((flowed_jd - start_jd) * 86400.0 - 60.0) < 0.5, "Manual Evening time flows at 1x")
+	_world.advance_day_clock(100000.0)
+	var capped_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(capped_jd > flowed_jd and absf((capped_jd - start_jd) * 86400.0 - time.manual_window_seconds()) < 0.5, "Manual Evening stops at its window edge")
+	# Manual -> automatic starts at the anchor progress (no jump).
+	_world._set_day_phase("day")
+	var manual_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.set_day_auto(true, 10)
+	var auto_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((auto_jd - manual_jd) * 86400.0) < 3.0, "Manual to automatic keeps the same instant")
+	time.day_date_offset = 0
+	time.set_clock_progress(0.0)
+	_world._day_progress = 0.0
+	_world._day_events_key = ""
+	_world._refresh_day_light()
+	var visits: Array = []
+	var phase_now := ""
+	var shadow_prev: bool = bool(_world.world_state.day_light_sample.get("shadow_low", false))
+	var shadow_switches := 0
+	for step in 200:
+		_world.advance_day_clock(3.0)
+		if _world._day_phase != phase_now:
+			phase_now = _world._day_phase
+			visits.append(phase_now)
+		var low_now: bool = bool(_world.world_state.day_light_sample.get("shadow_low", false))
+		if low_now != shadow_prev:
+			shadow_switches += 1
+			shadow_prev = low_now
+	_check(visits == ["night", "morning", "day", "evening", "night"], "Automatic traversal visits phases in order without flicker (got %s)" % str(visits))
+	_check(shadow_switches <= 2, "Automatic day switches the shadow mask set at most twice (got %d)" % shadow_switches)
+	_check(_world._day_progress < 0.01, "Automatic traversal of one day wraps back to its start")
+	# Automatic -> manual keeps the derived phase (and its anchor).
+	var derived_phase := _world._day_phase
+	_world._set_day_phase(derived_phase)
+	_check(not _world._day_auto and _world._day_phase == derived_phase, "Automatic to manual keeps the derived phase")
+	# Pause freezes the clock in both modes.
+	_world.set_day_auto(true, 10)
+	var paused_progress := _world._day_progress
+	_world.set_simulation_paused(true)
+	_world.advance_day_clock(600.0)
+	_check(is_equal_approx(_world._day_progress, paused_progress), "Paused simulation freezes the automatic clock")
+	_world.set_simulation_paused(false)
+	# Speed change keeps the progress; the new speed applies at once.
+	var speed_progress := _world._day_progress
+	_world.set_day_auto(true, 20)
+	_check(is_equal_approx(_world._day_progress, speed_progress), "Changing automatic speed keeps day_progress")
+	_world.advance_day_clock(120.0)
+	_check(absf(_world._day_progress - fposmod(speed_progress + 0.1, 1.0)) < 0.000001, "New automatic speed advances at the new rate")
+	# Season auto runs beside the day clock.
+	_world._set_season_auto(true)
+	var season_progress_before := _world._day_progress
+	_world.advance_season_cycle(30.0)
+	_world.advance_day_clock(30.0)
+	_check(_world._day_auto and not is_equal_approx(_world._day_progress, season_progress_before), "Season auto and day auto advance together")
+	_world._set_season_auto(false)
+	# Manual season change keeps the phase on the new date's anchor.
+	_world._set_day_phase("morning")
+	_world._set_season("winter")
+	var winter_date: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var winter_events: Dictionary = SunMoon.sun_events(int(winter_date[0]), int(winter_date[1]), int(winter_date[2]), 49.0, 16.0, time.clock_offset_minutes(_world._season, _world._season_auto, _world._season_progress_for_sky()), time.clock_use_eu_dst())
+	jd = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(_world._day_phase == "morning" and absf((jd - float(winter_events["sunrise_jd_utc"])) * 86400.0 + 600.0) < 3.0, "Manual season change re-anchors Morning on the new date")
+	_world._set_season("summer")
+	# Polar latitude: every manual anchor and the automatic JD stay finite.
+	_world.sky_state.latitude_deg = 78.0
+	_world._day_events_key = ""
+	var polar_ok := true
+	for phase in ["morning", "day", "evening", "night"]:
+		_world._set_day_phase(phase)
+		polar_ok = polar_ok and time.manual_anchor_jd() > 0.0 and is_finite(_world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky()))
+	_world.set_day_auto(true, 10)
+	_world.advance_day_clock(60.0)
+	polar_ok = polar_ok and is_finite(_world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky()))
+	_check(polar_ok, "Polar latitude keeps day-clock anchors and automatic time finite")
+	_world.sky_state.latitude_deg = 49.0
+	_world._day_events_key = ""
+	_world._set_day_phase("day")
+	# The clock flows in the map and in 3D alike (Main owns it).
+	_world.set_day_auto(true, 10)
+	var map_progress := _world._day_progress
+	for i in 20:
+		await process_frame
+	_check(_world._day_progress != map_progress, "Automatic clock advances on the 2D map")
+	# Determinism at Main level: ten days in variable steps.
+	_world.set_day_auto(true, 20)
+	time.day_date_offset = 0
+	time.set_clock_progress(0.37)
+	_world._day_progress = 0.37
+	var steps: Array = []
+	var step_total := 0.0
+	for w in [7.3, 61.9, 0.4, 333.3, 12.0, 99.9, 3.3, 250.0, 41.0, 8.8]:
+		steps.append(w)
+		step_total += w
+	for i in 40:
+		var w := 5.0 + float((i * 37) % 23)
+		steps.append(w)
+		step_total += w
+	for w in steps:
+		_world.advance_day_clock(float(w) / step_total * 12000.0)
+	_check(absf(_world._day_progress - 0.37) < 0.001 and time.day_date_offset == 10, "Main automatic clock over ten variable days ends where it started (progress %f, offset %d)" % [_world._day_progress, time.day_date_offset])
+	# Session-only CLI overrides apply and reject garbage quietly.
+	_world._apply_day_cli(PackedStringArray(["--day-phase=morning", "--day-auto-minutes=40", "--day-progress=0.5", "--seasonal-day-length=1"]))
+	_check(_world._day_phase == "morning" and not _world._day_auto and _world._day_auto_minutes == 40 and is_equal_approx(_world._day_progress, 0.5) and _world.sky_state.seasonal_day_length, "Day CLI overrides apply to the session")
+	_world._apply_day_cli(PackedStringArray(["--day-phase=bogus", "--day-auto-minutes=15", "--day-progress=abc"]))
+	_check(_world._day_phase == "morning" and _world._day_auto_minutes == 40 and is_equal_approx(_world._day_progress, 0.5), "Invalid day CLI values are ignored")
+	# Restore a plain summer day for the checks that follow.
+	_world.sky_state.seasonal_day_length = false
+	time.day_date_offset = 0
+	_world._set_day_phase("day")
+	_world._set_season("summer")
+
+
+## II-C: the automatic clock keeps flowing while the 3D view shows (it
+## lives in Main, not in a view), and the horizon ring is not rebuilt
+## for every sampled light change.
+func _day_clock_3d_checks() -> void:
+	_world.set_day_auto(true, 10)
+	var before := _world._day_progress
+	for i in 20:
+		await process_frame
+	_check(_world.in_3d() and _world._day_progress != before, "Automatic clock advances while 3D is showing")
+	var view = _world.view_mode.view
+	var builds_before: int = view.horizon_builds
+	for i in 30:
+		_world.advance_day_clock(3.0)
+		view._sync_environment()
+	_check(view.horizon_builds - builds_before <= 3, "Horizon ring rebuilds rarely during automatic light flow (%d in 30 samples)" % (view.horizon_builds - builds_before))
+	_world.set_day_auto(false)
 
 
 ## Automatic seasons across views: the countdown alone never rebuilds the

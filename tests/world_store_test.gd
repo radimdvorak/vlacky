@@ -154,6 +154,74 @@ func _run() -> void:
 	_check(_world._day_phase == "night", "Redo in the loaded world returns to night")
 	_world._set_day_phase("evening")
 	_check(_world._save_world() == OK, "Evening restored and saved again for the checks below")
+	# II-C: Morning phase, v43 day fields, migration and validation.
+	_world._set_day_phase("morning")
+	_check(_world._day_phase == "morning" and _world._evening and _world.world_state.lights_on, "Manual Morning keeps lamps burning like Evening")
+	_check(not _world._day_auto, "Manual Morning leaves automatic mode off")
+	var morning_saved := Store.capture(_world)
+	_check(int(morning_saved.version) == 43 and morning_saved.day_phase == "morning" and morning_saved.evening == true
+		and morning_saved.day_auto == false and int(morning_saved.day_auto_minutes) == 20 and morning_saved.has("day_progress"), "Version-43 snapshot carries the day choice fields and day_progress")
+	var history_snapshot := Main.HistoryState.capture(_world)
+	_check(not history_snapshot.has("day_progress"), "Undo snapshots never carry day_progress")
+	var v42_world := morning_saved.duplicate(true)
+	v42_world.version = 42
+	v42_world.erase("day_auto")
+	v42_world.erase("day_auto_minutes")
+	v42_world.erase("day_progress")
+	v42_world = Store._upgrade(v42_world)
+	_check(Store.validate(v42_world) and int(v42_world.version) == 43 and v42_world.day_auto == false
+		and int(v42_world.day_auto_minutes) == 20 and is_equal_approx(float(v42_world.day_progress), 0.176), "Version-42 Morning migrates to v43 defaults with the phase anchor progress")
+	var v42_night := morning_saved.duplicate(true)
+	v42_night.version = 42
+	v42_night.day_phase = "night"
+	v42_night.erase("day_auto")
+	v42_night.erase("day_auto_minutes")
+	v42_night.erase("day_progress")
+	v42_night = Store._upgrade(v42_night)
+	_check(Store.validate(v42_night) and is_equal_approx(float(v42_night.day_progress), 0.943), "Version-42 Night migrates with the night anchor progress")
+	for change in [["day_auto", "yes"], ["day_auto_minutes", 15], ["day_auto_minutes", 20.5], ["day_progress", 1.0], ["day_progress", -0.1], ["day_progress", "soon"], ["day_progress", NAN]]:
+		var broken_day: Dictionary = morning_saved.duplicate(true)
+		broken_day[change[0]] = change[1]
+		_check(not Store.validate(broken_day), "Malformed day-cycle value is rejected: %s=%s" % [change[0], str(change[1])])
+	var inconsistent_morning: Dictionary = morning_saved.duplicate(true)
+	inconsistent_morning.evening = false
+	_check(not Store.validate(inconsistent_morning), "Morning contradicting the saved evening bool is rejected")
+	# Automatic mode: progress advances, but minutes of it create no
+	# history steps and no save requests; an undo of another step keeps
+	# the derived phase, while explicit day choices stay undoable.
+	_world._set_day_phase("day")
+	_world.set_day_auto(true, 20)
+	_check(_world._day_auto and _world._day_auto_minutes == 20, "Automatic day mode switches on at twenty minutes")
+	var progress_before := _world._day_progress
+	_world._history.clear()
+	_world._redo_stack.clear()
+	_world._save_dirty = false
+	_world.advance_day_clock(300.0)
+	_check(absf(_world._day_progress - fposmod(progress_before + 0.25, 1.0)) < 0.000001, "Automatic clock advances day_progress by elapsed day share")
+	_check(_world._history.is_empty(), "Minutes of automatic day create no history steps")
+	_check(not _world._save_dirty, "Minutes of automatic day request no save")
+	_world.advance_day_clock(300.0)
+	var phase_after_auto := _world._day_phase
+	_world._set_weather("rain")
+	_world.advance_day_clock(240.0)
+	var live_phase := _world._day_phase
+	_world._undo_last_track()
+	_check(_world._day_phase == live_phase and _world._day_auto, "Undo of a non-day step keeps the live automatic phase (was %s, live %s)" % [phase_after_auto, live_phase])
+	_world._set_day_phase("night")
+	_check(not _world._day_auto and _world._day_phase == "night", "Picking a phase by hand leaves automatic mode")
+	_world._undo_last_track()
+	_check(_world._day_auto and _world._day_phase == live_phase, "Undo restores the automatic choice and its phase")
+	_world._redo_last_action()
+	_check(not _world._day_auto and _world._day_phase == "night", "Redo restores the manual night choice")
+	_world.set_day_auto(true, 40)
+	_world.advance_day_clock(120.0)
+	var auto_progress := _world._day_progress
+	_check(_world._save_world() == OK, "Automatic day world saves to disk")
+	await _fresh_world(path)
+	_check(_world._day_auto and _world._day_auto_minutes == 40 and absf(_world._day_progress - auto_progress) < 0.01, "Reloaded world keeps automatic mode, speed and day_progress (live clock may drift a frame or two)")
+	_world.record_object_history = true
+	_world._set_day_phase("evening")
+	_check(_world._save_world() == OK, "Manual evening after the automatic checks saves again")
 	_world.record_object_history = false
 	_world._history.clear()
 	_world._redo_stack.clear()

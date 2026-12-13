@@ -359,7 +359,16 @@ func clock_use_eu_dst() -> bool:
 ## Civil offset (minutes) of the day-clock date, for SunMoon events.
 func clock_offset_minutes(season := "summer", season_auto := false, season_progress := 0.0) -> int:
 	if clock_use_eu_dst():
-		var date := clock_civil_date(season, season_auto, season_progress)
+		return _offset_for_date(clock_civil_date(season, season_auto, season_progress))
+	if time_mode == "real":
+		var zone := Time.get_time_zone_from_system()
+		if zone.has("bias"):
+			return clampi(int(zone["bias"]), -720, 840)
+	return utc_offset_minutes
+
+
+func _offset_for_date(date: Array) -> int:
+	if clock_use_eu_dst():
 		return eu_dst_offset_minutes(int(date[0]), int(date[1]), int(date[2]))
 	if time_mode == "real":
 		var zone := Time.get_time_zone_from_system()
@@ -407,7 +416,7 @@ func _balanced_boundaries_jd() -> Array:
 
 func _auto_day_jd(season: String, season_auto: bool, season_progress: float) -> float:
 	var date := clock_civil_date(season, season_auto, season_progress)
-	var offset := clock_offset_minutes(season, season_auto, season_progress)
+	var offset := _offset_for_date(date)
 	var window := _civil_window_jd_at(int(date[0]), int(date[1]), int(date[2]), offset, clock_use_eu_dst())
 	var midnight := _event_jd("solar_midnight_jd_utc")
 	if seasonal_day_length:
