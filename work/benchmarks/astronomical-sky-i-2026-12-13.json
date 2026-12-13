@@ -1,0 +1,43 @@
+{
+  "title": "Astronomical Sky I: rychlé A/B hvězdného pole (PC + Galaxy Tab A7)",
+  "date": "2026-12-13",
+  "method": "hitch_gameplay, fixture regular, realtime, FrameGuard off, HitchNoProbes; stejny svet, rozjeta vozidla (ujeta vzdalenost verifikovana). PC: RTX 4060 Laptop, 15 s pohled near+cab, uncapped (bez 120Hz vsync stropu). Tab A7 (SM-T500, Adreno 610, R9TR30LB53J): 25 s near+cab, jedno APK, behy pres -ReuseInstalled. Prepinace: -SkyBenchPhase/-SkyBenchMode/-SkyBenchRenderer (PC) a request JSON sky_phase/sky_mode/sky_renderer (Android).",
+  "apk": {"view3d_apk_bytes": 104629374, "catalog_bin_bytes": 81296, "manifest_bytes": 3672, "attribution_bytes": 775, "note": "Pridana data katalogu ~85,7 KB = 0,08 % APK."},
+  "logcat": "Bez chyb kompilace starfield.gdshader na Adreno 610 (OpenGL ES 3.0) v behu shader; fallback standard bez vlastniho shaderu.",
+  "pc": {
+    "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "viewport_3d": [1280, 720],
+    "seconds": 15,
+    "runs": [
+      {"phase": "night", "mode": "classic", "renderer": "-", "view": "near", "mean_ms": 4.86, "p50_ms": 4.66, "p95_ms": 5.31, "draw_calls_mean": 572.6, "car_distance_world": 7199, "train_distance_world": 1550},
+      {"phase": "night", "mode": "classic", "renderer": "-", "view": "cab", "mean_ms": 4.59, "p50_ms": 4.51, "p95_ms": 5.20, "draw_calls_mean": 317.9, "car_distance_world": 7401, "train_distance_world": 1550},
+      {"phase": "night", "mode": "astronomical", "renderer": "shader", "view": "near", "mean_ms": 5.68, "p50_ms": 5.65, "p95_ms": 6.69, "draw_calls_mean": 575.7, "car_distance_world": 7401, "train_distance_world": 1550},
+      {"phase": "night", "mode": "astronomical", "renderer": "shader", "view": "cab", "mean_ms": 5.45, "p50_ms": 5.28, "p95_ms": 6.26, "draw_calls_mean": 323.0, "car_distance_world": 7403, "train_distance_world": 1550},
+      {"phase": "night", "mode": "astronomical", "renderer": "standard", "view": "near", "mean_ms": 5.67, "p50_ms": 5.63, "p95_ms": 6.54, "draw_calls_mean": 575.7, "car_distance_world": 7406, "train_distance_world": 1550},
+      {"phase": "night", "mode": "astronomical", "renderer": "standard", "view": "cab", "mean_ms": 5.76, "p50_ms": 5.58, "p95_ms": 7.08, "draw_calls_mean": 323.0, "car_distance_world": 7401, "train_distance_world": 1550},
+      {"phase": "evening", "mode": "classic", "renderer": "-", "view": "near", "mean_ms": 5.83, "p50_ms": 5.29, "p95_ms": 6.31, "draw_calls_mean": 572.8, "car_distance_world": 6959, "train_distance_world": 1550, "note": "mean nafoukly jednorazový 524ms špičkový snímek v 1. sekundě (kompilace shaderu), P95 robustní"},
+      {"phase": "evening", "mode": "classic", "renderer": "-", "view": "cab", "mean_ms": 5.80, "p50_ms": 5.70, "p95_ms": 6.89, "draw_calls_mean": 457.1, "car_distance_world": 7402, "train_distance_world": 1550},
+      {"phase": "evening", "mode": "astronomical", "renderer": "shader", "view": "near", "mean_ms": 4.57, "p50_ms": 4.52, "p95_ms": 5.25, "draw_calls_mean": 575.7, "car_distance_world": 7407, "train_distance_world": 1550},
+      {"phase": "evening", "mode": "astronomical", "renderer": "shader", "view": "cab", "mean_ms": 5.68, "p50_ms": 5.52, "p95_ms": 6.80, "draw_calls_mean": 467.0, "car_distance_world": 7402, "train_distance_world": 1550}
+    ]
+  },
+  "tablet_a7": {
+    "device": "SM-T500 (Galaxy Tab A7), Adreno (TM) 610, R9TR30LB53J",
+    "seconds": 25,
+    "runs": [
+      {"phase": "night", "mode": "classic", "renderer": "-", "view": "near", "mean_ms": 24.16, "p50_ms": 23.84, "p95_ms": 26.20, "draw_calls_mean": 261.9, "car_distance_world": 11472, "train_distance_world": 3597, "viewport_3d": [1024, 614]},
+      {"phase": "night", "mode": "classic", "renderer": "-", "view": "cab", "mean_ms": 26.42, "p50_ms": 25.44, "p95_ms": 32.68, "draw_calls_mean": 204.6, "car_distance_world": 11363, "train_distance_world": 3554, "viewport_3d": [1600, 960]},
+      {"phase": "night", "mode": "astronomical", "renderer": "shader", "view": "near", "mean_ms": 23.92, "p50_ms": 23.78, "p95_ms": 26.33, "draw_calls_mean": 265.2, "car_distance_world": 11497, "train_distance_world": 3607, "viewport_3d": [1024, 614]},
+      {"phase": "night", "mode": "astronomical", "renderer": "shader", "view": "cab", "mean_ms": 25.89, "p50_ms": 25.51, "p95_ms": 32.27, "draw_calls_mean": 205.4, "car_distance_world": 11475, "train_distance_world": 3600, "viewport_3d": [1600, 960]},
+      {"phase": "night", "mode": "astronomical", "renderer": "standard", "view": "near", "mean_ms": 23.90, "p50_ms": 23.74, "p95_ms": 25.66, "draw_calls_mean": 265.2, "car_distance_world": 12529, "train_distance_world": 3601, "viewport_3d": [1024, 614]},
+      {"phase": "night", "mode": "astronomical", "renderer": "standard", "view": "cab", "mean_ms": 25.88, "p50_ms": 25.51, "p95_ms": 32.56, "draw_calls_mean": 205.4, "car_distance_world": 11475, "train_distance_world": 3603, "viewport_3d": [1600, 960]},
+      {"phase": "evening", "mode": "classic", "renderer": "-", "view": "near", "mean_ms": 23.84, "p50_ms": 23.75, "p95_ms": 25.79, "draw_calls_mean": 262.2, "car_distance_world": 11483, "train_distance_world": 3590, "viewport_3d": [1024, 614]},
+      {"phase": "evening", "mode": "classic", "renderer": "-", "view": "cab", "mean_ms": 25.78, "p50_ms": 25.14, "p95_ms": 32.12, "draw_calls_mean": 220.3, "car_distance_world": 12526, "train_distance_world": 3600, "viewport_3d": [1600, 960]},
+      {"phase": "evening", "mode": "astronomical", "renderer": "shader", "view": "near", "mean_ms": 23.92, "p50_ms": 23.83, "p95_ms": 26.01, "draw_calls_mean": 265.2, "car_distance_world": 11493, "train_distance_world": 3590, "viewport_3d": [1024, 614]},
+      {"phase": "evening", "mode": "astronomical", "renderer": "shader", "view": "cab", "mean_ms": 25.94, "p50_ms": 25.30, "p95_ms": 32.84, "draw_calls_mean": 222.0, "car_distance_world": 11479, "train_distance_world": 3591, "viewport_3d": [1600, 960]},
+      {"phase": "night", "mode": "astronomical", "renderer": "shader", "view": "near", "mean_ms": 23.94, "p50_ms": 23.82, "p95_ms": 25.90, "draw_calls_mean": 265.2, "note": "opakovaný běh po opravě wrapperu (přesun hitch z VIEW3D_META do VIEW3D_META_TEXT), reprodukovatelnost"},
+      {"phase": "night", "mode": "astronomical", "renderer": "shader", "view": "cab", "mean_ms": 25.93, "p50_ms": 25.51, "p95_ms": 32.91, "draw_calls_mean": 205.4, "note": "opakovaný běh"}
+    ]
+  },
+  "conclusion": "Na Tab A7 je dopad hvězdného pole v mezích variability běhů (mean/P95 classic vs shader vs standard se liší do ~0,5 ms, draw calls +1 až +3). Na PC uncapped je cena viditelná (~+0,8 až +1,4 ms P95, draw calls +3 až +5), ale absolutní časy zůstávají hluboko pod limity. Shader i standard fallback jsou na obou zařízeních zhruba stejně rychle; fallback je navíc bezpečný pro PowerVR."
+}

@@ -38,6 +38,11 @@ var request_hitch_walk_limit := -1
 var request_hitch_walk_shader := false
 var request_hitch_traffic_off := false
 var request_hitch_viewport_scale := 1.0
+## Astronomical-sky A/B switches from the request JSON (hitch_gameplay only;
+## empty keeps the fixture world and the player's sky preferences).
+var request_sky_phase := ""
+var request_sky_mode := ""
+var request_sky_renderer := ""
 const REQUEST_PATH := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-request.json"
 
 func _ready() -> void:
@@ -503,6 +508,18 @@ func _maybe_run_request() -> void:
 	request_hitch_walk_shader = bool(parsed.get("hitch_walk_shader", false))
 	request_hitch_traffic_off = bool(parsed.get("hitch_traffic_off", false))
 	request_hitch_viewport_scale = clampf(float(parsed.get("hitch_viewport_scale", 1.0)), 0.25, 1.0)
+	request_sky_phase = str(parsed.get("sky_phase", "")).to_lower()
+	if request_sky_phase != "" and request_sky_phase not in ["day", "evening", "night"]:
+		print("VIEW3D_FAILED ", fixture, " (neznámá fáze oblohy: ", parsed.get("sky_phase"), ")")
+		return
+	request_sky_mode = str(parsed.get("sky_mode", "")).to_lower()
+	if request_sky_mode != "" and request_sky_mode not in ["classic", "astronomical"]:
+		print("VIEW3D_FAILED ", fixture, " (neznámý režim oblohy: ", parsed.get("sky_mode"), ")")
+		return
+	request_sky_renderer = str(parsed.get("sky_renderer", "")).to_lower()
+	if request_sky_renderer != "" and request_sky_renderer not in ["auto", "shader", "standard"]:
+		print("VIEW3D_FAILED ", fixture, " (neznámý renderer oblohy: ", parsed.get("sky_renderer"), ")")
+		return
 	request_steady_from = float(parsed.get("steady_from", 0.0))
 	request_vc_season = str(parsed.get("vc_season", ""))
 	request_vc_christmas = str(parsed.get("vc_christmas", ""))
@@ -670,6 +687,9 @@ func start(action: String) -> void:
 		comparison.hitch_walk_shader = request_hitch_walk_shader
 		comparison.hitch_traffic_paused = request_hitch_traffic_off
 		comparison.hitch_viewport_scale = request_hitch_viewport_scale
+		comparison.sky_bench_phase = request_sky_phase
+		comparison.sky_bench_mode = request_sky_mode
+		comparison.sky_bench_renderer = request_sky_renderer
 	if action == "breakdown":
 		comparison.profile = "tablet"
 		comparison.profile_label = "breakdown"
@@ -830,5 +850,10 @@ func _print_meta(metadata: Dictionary) -> void:
 	main.erase("method")
 	main.erase("method_revision")
 	main.erase("switch_diag")
+	if metadata.has("hitch"):
+		# The hitch switches (incl. the sky A/B fields) ride the text line:
+		# logcat cuts one entry around 1 KB and the main line is already long.
+		text["hitch"] = metadata["hitch"]
+		main.erase("hitch")
 	print("VIEW3D_META ", JSON.stringify(main))
 	print("VIEW3D_META_TEXT ", JSON.stringify(text))

@@ -64,7 +64,12 @@ param(
     [ValidateSet('','off','on')][string]$HitchShadows = '',
     [ValidateSet('','0','8','16','32')][string]$HitchWalkLimit = '',
     [switch]$HitchTrafficOff,
-    [ValidateRange(0.25,1.0)][double]$HitchViewportScale = 1.0
+    [ValidateRange(0.25,1.0)][double]$HitchViewportScale = 1.0,
+    # Astronomical-sky A/B for hitch_gameplay (empty keeps fixture defaults):
+    # light phase, sky mode and star renderer, one run per combination.
+    [ValidateSet('','day','evening','night')][string]$SkyBenchPhase = '',
+    [ValidateSet('','classic','astronomical')][string]$SkyBenchMode = '',
+    [ValidateSet('','auto','shader','standard')][string]$SkyBenchRenderer = ''
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
@@ -108,6 +113,10 @@ if ($HitchGameplay -and $Fixture -eq 'demo') { throw 'hitch_gameplay vyžaduje -
 if ($HitchNoProbes -and -not $HitchGameplay) { throw '-HitchNoProbes platí jen s -HitchGameplay.' }
 if (-not $HitchGameplay -and ($HitchThreshold -gt 0 -or $HitchMinorThreshold -gt 0 -or $HitchSeconds -gt 0 -or $HitchViews -ne 'both')) { throw 'Hitch parametry platí jen s -HitchGameplay.' }
 if (-not $HitchGameplay -and ($HitchShadows -or $HitchWalkLimit -ne '' -or $HitchTrafficOff -or $HitchViewportScale -lt 1.0)) { throw 'Hitch přepínače platí jen s -HitchGameplay.' }
+if (-not $HitchGameplay -and ($SkyBenchPhase -or $SkyBenchMode -or $SkyBenchRenderer)) { throw '-SkyBenchPhase/-SkyBenchMode/-SkyBenchRenderer platí jen s -HitchGameplay.' }
+$SkyBenchPhase = $SkyBenchPhase.ToLowerInvariant()
+$SkyBenchMode = $SkyBenchMode.ToLowerInvariant()
+$SkyBenchRenderer = $SkyBenchRenderer.ToLowerInvariant()
 if ($HitchGameplay -and $RenderScale -lt 1.0) { throw '-RenderScale pro hitch_gameplay nepoužívejte; použijte -HitchViewportScale (fyzický rozměr viewportu).' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople je alias varianty C; nekombinujte ho s variantou D.' }
 if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
@@ -159,6 +168,9 @@ if ($HitchGameplay) {
     if ($HitchMinorThreshold -gt 0) { $userArguments += ('"--hitch-minor-threshold={0}"' -f $HitchMinorThreshold.ToString([Globalization.CultureInfo]::InvariantCulture)) }
     if ($HitchSeconds -gt 0) { $userArguments += ('"--hitch-seconds={0}"' -f $HitchSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)) }
     if ($HitchViews -ne 'both') { $userArguments += ('"--hitch-views={0}"' -f $HitchViews) }
+    if ($SkyBenchPhase) { $userArguments += ('"--sky-bench-phase={0}"' -f $SkyBenchPhase) }
+    if ($SkyBenchMode) { $userArguments += ('"--sky-bench-mode={0}"' -f $SkyBenchMode) }
+    if ($SkyBenchRenderer) { $userArguments += ('"--sky-bench-renderer={0}"' -f $SkyBenchRenderer) }
     if ($HitchShadows) { $userArguments += ('"--hitch-shadows={0}"' -f $HitchShadows) }
     if ($HitchWalkLimit -ne '') { $userArguments += ('"--hitch-walk-limit={0}"' -f $HitchWalkLimit) }
     if ($HitchTrafficOff) { $userArguments += '--hitch-traffic-off' }
