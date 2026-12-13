@@ -111,9 +111,7 @@ var _sky_panel: PanelContainer
 var _sky_status: Label
 var _sky_open := false
 var _sky_clock := 0.0
-var _sky_phase_buttons: Array[Button] = []
 var _sky_season_buttons: Array[Button] = []
-var _sky_hour_buttons: Array[Button] = []
 var _sky_style_buttons: Array[Button] = []
 var _sky_pause_button: Button
 var _sky_twinkle_button: Button
@@ -529,8 +527,10 @@ func _toy_button(icon: String, tip: String, action: Callable) -> Button:
 
 ## Compact experiment panel for the astronomical sky. Collapsed behind one
 ## star toggle (top right, 3D Evening/Night with the astronomical sky on);
-## it only drives the shared SkyState and world phase/season, so the
-## children's toolbar keeps its exact shape.
+## it only drives the shared SkyState and world season, so the children's
+## toolbar keeps its exact shape. II-F: the day phases live only in the
+## Environment menu, and the Etapa I night hour is gone from here too —
+## after II-C the phase anchors override `night_hour`, so it moved nothing.
 func _build_sky_panel() -> void:
 	_sky_toggle = CabPicker.ToyButton.new()
 	_sky_toggle.icon_name = Icons.STAR
@@ -562,10 +562,7 @@ func _build_sky_panel() -> void:
 	_sky_status.add_theme_font_size_override("font_size", 13)
 	_sky_status.add_theme_color_override("font_color", Color("b9c9e6"))
 	box.add_child(_sky_status)
-	_sky_phase_buttons = _sky_row(box, ["Den", "Večer", "Noc"], func(index: int): _sky_set_phase(index))
 	_sky_season_buttons = _sky_row(box, ["Jaro", "Léto", "Podzim", "Zima"], func(index: int): _sky_set_season(index))
-	_sky_hour_buttons = _sky_row(box, ["21:00", "23:00", "01:00", "03:00"], func(index: int): _sky_set_night_hour([21.0, 23.0, 1.0, 3.0][index]))
-	_sky_row(box, ["−1 h", "+1 h"], func(index: int): _sky_shift_night_hour(-1.0 if index == 0 else 1.0))
 	_sky_pause_button = _sky_button(box, "Pauza", func(): _sky_toggle_pause())
 	_sky_style_buttons = _sky_row(box, ["Jemná", "Malebná", "Výrazná"], func(index: int): _sky_set_style(index))
 	_sky_twinkle_button = _sky_button(box, "Blikání", func(): _sky_toggle_twinkle())
@@ -609,32 +606,10 @@ func _sky_state():
 	return world.get("sky_state") if world != null else null
 
 
-func _sky_set_phase(index: int) -> void:
-	var phases := ["day", "evening", "night"]
-	if world.has_method("_set_day_phase"):
-		world._set_day_phase(phases[index])
-
-
 func _sky_set_season(index: int) -> void:
 	var seasons := ["spring", "summer", "autumn", "winter"]
 	if world.has_method("_set_season"):
 		world._set_season(seasons[index])
-
-
-func _sky_set_night_hour(hour: float) -> void:
-	var state = _sky_state()
-	if state == null: return
-	state.time_mode = "game"
-	state.night_hour = hour
-	state.time.game_elapsed_seconds = 0.0
-
-
-func _sky_shift_night_hour(by_hours: float) -> void:
-	var state = _sky_state()
-	if state == null: return
-	state.time_mode = "game"
-	state.night_hour = fposmod(state.night_hour + by_hours, 24.0)
-	state.time.game_elapsed_seconds = 0.0
 
 
 func _sky_toggle_pause() -> void:
@@ -678,14 +653,9 @@ func _update_sky_panel(delta: float) -> void:
 	if _sky_clock < 0.25:
 		return
 	_sky_clock = 0.0
-	var phases := ["day", "evening", "night"]
-	for index in _sky_phase_buttons.size():
-		_sky_phase_buttons[index].button_pressed = world._day_phase == phases[index]
 	var seasons := ["spring", "summer", "autumn", "winter"]
 	for index in _sky_season_buttons.size():
 		_sky_season_buttons[index].button_pressed = world._season == seasons[index]
-	for button in _sky_hour_buttons:
-		button.button_pressed = false
 	_sky_pause_button.button_pressed = state.time_paused
 	_sky_pause_button.text = "Pauza běhu oblohy" if state.time_paused else "Pauza"
 	for index in _sky_style_buttons.size():

@@ -8,6 +8,11 @@ func _run() -> void:
 	_saved_buses = _bus_levels()
 	_suite_label = "Advanced play"
 	await _fresh()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--sky-ui-screenshot="):
+			await _sky_ui_screenshots(arg.trim_prefix("--sky-ui-screenshot="))
+			await _finish()
+			return
 	_stroke([Vector2(200, 350), Vector2(1100, 350)])
 	var track = _world._tracks[0]
 	var original = track.curve
@@ -55,7 +60,7 @@ func _run() -> void:
 		_characters_and_menu, _world_upload, _upload_probe, _upload_probe_profile, _hand_mode, _selection_timeout, _hand_carry_camera, _sound_and_music,
 		_music_catalog, _seasonal_music, _music_playlists, _music_transitions, _music_loader, _music_widget, _audio_settings_panel, _audio_panel_narrow,
 		_menu_touch_scroll, _train_in_hand, _train_transfer_safety, _train_capacity, _switch_motion_refresh, _short_network_approach, _pause_play,
-		_switch_join_undo, _switch_end_reversal, _branch_network, _living_world, _traffic_regressions, _world_reset
+		_switch_join_undo, _switch_end_reversal, _branch_network, _living_world, _traffic_regressions, _world_reset, _day_controls, _sky_panel_checks
 	]
 	if "--smoke" in OS.get_cmdline_user_args():
 		scenarios = [_multiple_stations, _consists_and_people, _branch_network, _world_reset]
@@ -286,6 +291,195 @@ func _run() -> void:
 			await RenderingServer.frame_post_draw
 			root.get_texture().get_image().save_png(arg.trim_prefix("--tunnel-screenshot="))
 	await _finish()
+
+## II-F simple day controls: the five-button row (Ráno, Den, Večer, Noc,
+## Automaticky) by real touch taps, manual highlight vs. soft automatic
+## glow, Zpět/Znovu around the auto switch, no history from the automatic
+## flow itself, and the tight narrow fit.
+func _day_controls() -> void:
+	await _fresh()
+	var toolbar = _world._toolbar
+	_control_tap(Action.ENVIRONMENT, true)
+	await process_frame
+	_check(toolbar.environment_menu_open() and toolbar._environment_rows.size() == 3, "Environment opens with three rows")
+	_check(toolbar._buttons[Action.MORNING].is_visible_in_tree() and toolbar._buttons[Action.DAY_AUTO].is_visible_in_tree(), "Morning and Automaticky buttons are visible")
+	_check(toolbar._day_phase_grid.columns == 5, "Day row holds five buttons")
+	for pair in [[Action.MORNING, "morning"], [Action.DAY, "day"], [Action.EVENING, "evening"], [Action.NIGHT, "night"]]:
+		_control_tap(pair[0], true)
+		await process_frame
+		_check(_world._day_phase == pair[1] and not _world._day_auto, "Tap sets phase %s and leaves automatic mode" % pair[1])
+		_check(toolbar._buttons[pair[0]].selected and not toolbar._buttons[pair[0]].soft_selected, "Manual phase %s is fully highlighted" % pair[1])
+		_check(toolbar.environment_menu_open(), "Environment menu stays open after the %s tap" % pair[1])
+	_control_tap(Action.DAY_AUTO, true)
+	await process_frame
+	_check(_world._day_auto and toolbar._buttons[Action.DAY_AUTO].selected, "Automaticky tap enables the day cycle")
+	_world.advance_day_clock(600.0)
+	var soft_action: int = {Action.MORNING: Action.MORNING, "morning": Action.MORNING, "day": Action.DAY, "evening": Action.EVENING, "night": Action.NIGHT}[_world._day_phase]
+	_check(toolbar._buttons[soft_action].soft_selected and not toolbar._buttons[soft_action].selected, "In automatic mode the current phase (%s) glows softly" % _world._day_phase)
+	_control_tap(Action.NIGHT, true)
+	await process_frame
+	_check(not _world._day_auto and _world._day_phase == "night", "Phase tap in automatic mode leaves the cycle")
+	_world._undo_last_track()
+	_check(_world._day_auto, "Undo of the manual phase restores automatic mode")
+	_world._redo_last_action()
+	_check(not _world._day_auto and _world._day_phase == "night", "Redo restores the manual night")
+	_world.set_day_auto(true, 20)
+	var history_size := _world._history.size()
+	_world.advance_day_clock(5000.0)
+	_check(_world._history.size() == history_size, "Automatic flow adds no history steps")
+	root.size = Vector2i(320, 360)
+	await process_frame
+	await process_frame
+	if not toolbar.environment_menu_open(): _control_tap(Action.ENVIRONMENT, true)
+	await process_frame
+	var panel: Rect2 = toolbar._environment_panel.get_global_rect()
+	var gap: float = panel.end.y - toolbar._buttons[Action.DAY].get_global_rect().end.y
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel) and toolbar._environment_rows.size() == 3 and gap >= 0.0 and gap <= 12.0 * toolbar._ui_scale, "Environment fits the narrow viewport tightly")
+	toolbar.close_menus()
+	await _fresh()
+
+
+## II-F advanced sky panel (☰ → Obloha) in the 2D map: every control by
+## its target name, status data, world choices through the II-C API,
+## preferences persisted to a temp GraphicsSettings file, and the II-B
+## moon-style button harmless while the field does not exist yet.
+func _sky_panel_checks() -> void:
+	await _fresh()
+	var toolbar = _world._toolbar
+	var panel = _world._sky_panel
+	var state = _world.sky_state
+	_control_tap(Action.WORLD, true)
+	await process_frame
+	_check(toolbar.group_menu_open(Action.WORLD) and toolbar._buttons[Action.SKY_SETTINGS].is_visible_in_tree(), "Game menu offers the Obloha settings")
+	_control_tap(Action.SKY_SETTINGS, true)
+	await process_frame
+	_check(panel.opened and not toolbar.picker_open(), "Obloha button opens the advanced sky panel")
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel._panel), "Sky panel fits the viewport")
+	_check(panel.target_names().has("sky_mode") and panel.target_names().has("preset_norway") and panel.target_names().has("custom_day_plus") and panel.target_names().has("moon_style"), "Sky panel exposes sky, place, custom-time and Moon targets")
+	_check(not panel.target_names().has("phase_morning") and not panel.target_names().has("night_hour_21") and not panel.target_names().has("night_plus"), "Sky panel has no phase or night-hour controls")
+	var status: Dictionary = _world.sky_panel_status()
+	_check(str(status["date"]).contains(".") and str(status["time"]).contains(":") and str(status["sunrise"]).contains(":") and int(status["moon_percent"]) >= 0 and int(status["moon_percent"]) <= 100, "Sky status reports date, sunrise and Moon percent (%s)" % str(status))
+	var sky_point: Vector2 = panel.target_rect("sky_mode").get_center()
+	_mouse(true, sky_point)
+	_mouse(false, sky_point)
+	_check(state.sky_mode == "classic" and not toolbar._sky_astronomical, "Real tap on the panel switches to the classic sky")
+	panel.press("sky_mode")
+	_check(state.sky_mode == "astronomical" and toolbar._sky_astronomical, "Panel switches back to the astronomical sky")
+	panel.press("style_subtle")
+	_check(state.style_preset == "subtle", "Panel sets the subtle star style")
+	panel.press("twinkle")
+	_check(not state.twinkle_enabled, "Panel switches twinkle off")
+	panel.press("time_real")
+	_check(state.time_mode == "real", "Panel selects the real time source")
+	state.set_custom_datetime(2026, 7, 15, 22, 30, 0.0, 60)
+	panel.press("custom_day_plus")
+	_check(state.custom_day == 16 and state.time_mode == "custom", "Custom day step rolls the date and selects the custom source")
+	panel.press("custom_day_minus")
+	_check(state.custom_day == 15, "Custom day step goes back")
+	panel.press("custom_month_plus")
+	_check(state.custom_month == 8, "Custom month step advances")
+	panel.press("custom_hour_minus")
+	_check(state.custom_hour == 21, "Custom hour step goes back")
+	panel.press("custom_hour_plus")
+	_check(state.custom_hour == 22, "Custom hour step advances")
+	state.time_mode = "game"
+	panel.press("day_minutes_40")
+	_check(_world._day_auto_minutes == 40, "Day length choice reaches the world cycle")
+	panel.press("day_auto_toggle")
+	_check(_world._day_auto, "Panel toggles the automatic day on")
+	_world._undo_last_track()
+	_check(not _world._day_auto, "Undo reverses the panel automatic-day toggle")
+	panel.press("seasonal_length")
+	_check(state.seasonal_day_length, "Panel enables the seasonal day length")
+	panel.press("preset_norway")
+	_check(is_equal_approx(state.latitude_deg, 69.6) and is_equal_approx(state.longitude_deg, 16.0), "Panel preset selects northern Norway")
+	panel.press("lat_plus")
+	_check(is_equal_approx(state.latitude_deg, 70.6), "Latitude step moves by one degree")
+	panel.press("lat_minus")
+	_check(is_equal_approx(state.latitude_deg, 69.6), "Latitude step goes back")
+	state.latitude_deg = 89.5
+	panel.press("lat_plus")
+	_check(is_equal_approx(state.latitude_deg, 90.0), "Latitude step clamps at the pole")
+	panel.press("preset_europe")
+	_check(is_equal_approx(state.latitude_deg, 49.0) and is_equal_approx(state.longitude_deg, 16.0), "Panel preset restores central Europe")
+	panel.press("season_winter")
+	_check(_world._season == "winter", "Panel season comparison changes the world season")
+	panel.press("sky_pause")
+	_check(state.time_paused, "Panel pauses the sky time")
+	var progress_before := _world._day_progress
+	_world.advance_day_clock(600.0)
+	_check(is_equal_approx(_world._day_progress, progress_before), "Paused sky time freezes the day clock")
+	panel.press("sky_pause")
+	var moon_before := str(state.moon_style)
+	panel.press("moon_style")
+	_check(panel.opened and str(state.moon_style) != moon_before and str(state.moon_style) in ["A", "B", "C"], "Moon style button cycles the II-B moon_style field (%s -> %s)" % [moon_before, str(state.moon_style)])
+	var directory := OS.get_cache_dir().path_join("vlacky-ii-f-checks")
+	DirAccess.make_dir_recursive_absolute(directory)
+	var path := directory.path_join("graphics.cfg")
+	var old_path := _world.graphics_settings_path
+	var old_save := _world.save_path
+	_world.graphics_settings_path = path
+	_world.save_path = directory.path_join("world.json")
+	_world.persistence_enabled = true
+	panel.press("style_vivid")
+	panel.press("preset_south")
+	panel.press("moon_style")
+	_world.persistence_enabled = false
+	_world.graphics_settings_path = old_path
+	_world.save_path = old_save
+	var stored := Main.GraphicsSettings.load_sky(path)
+	_check(stored.get("style_preset") == "vivid" and is_equal_approx(float(stored.get("latitude_deg", 0.0)), -35.0), "Panel preferences persist to a temp GraphicsSettings file")
+	_check(str(stored.get("moon_style", "")) == str(state.moon_style) and str(state.moon_style) in ["A", "B", "C"], "Moon style choice survives the GraphicsSettings round-trip (%s)" % str(stored.get("moon_style", "?")))
+	DirAccess.remove_absolute(path)
+	panel.press("close")
+	_check(not panel.opened, "Close button closes the sky panel")
+	await _fresh()
+
+
+## II-F render captures (windowed run, not headless): the Environment
+## menu open in Day, Night and automatic mode, plus the advanced panel,
+## at the `--sky-shot-size=WxH` size. Files land next to the base name as
+## `<base>-a-day.png` and siblings.
+func _sky_ui_screenshots(base: String) -> void:
+	var size := Vector2i(2400, 1080)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--sky-shot-size="):
+			var parts := arg.trim_prefix("--sky-shot-size=").split("x")
+			size = Vector2i(parts[0].to_int(), parts[1].to_int())
+	root.size = size
+	await process_frame
+	await process_frame
+	var toolbar = _world._toolbar
+	_world._set_day_phase("day")
+	if not toolbar.environment_menu_open(): _control_tap(Action.ENVIRONMENT, true)
+	await process_frame
+	var env_rect: Rect2 = toolbar._environment_panel.get_global_rect()
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(env_rect), "Environment menu fits at %s" % str(size))
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(base.replace(".png", "-a-day.png"))
+	_world._set_day_phase("night")
+	await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(base.replace(".png", "-a-night.png"))
+	_world.set_day_auto(true, 20)
+	_world.advance_day_clock(840.0)
+	await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(base.replace(".png", "-a-auto.png"))
+	toolbar.close_menus()
+	_world._set_day_phase("night")
+	_world._open_sky_settings()
+	await process_frame
+	await process_frame
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(_world._sky_panel._panel), "Sky panel fits %s" % str(size))
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(base.replace(".png", "-panel.png"))
+	_world._sky_panel.scroll_body(760.0)
+	await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(base.replace(".png", "-panel-scrolled.png"))
+	_world._sky_panel.close()
+
 
 func _directional_driving() -> void:
 	await _fresh()

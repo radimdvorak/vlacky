@@ -25,6 +25,12 @@ signal redo_requested
 signal evening_requested
 signal day_requested
 signal night_requested
+## II-F: the simple day controls. A phase tap always means "set this phase
+## by hand" (it also leaves automatic mode); the legacy signals above stay
+## emitted for compatibility, Main listens to this one.
+signal day_phase_requested(phase: String)
+signal day_auto_requested(enabled: bool)
+signal sky_settings_requested
 signal sky_mode_requested(astronomical: bool)
 signal season_requested(season: String)
 signal season_auto_requested(enabled: bool)
@@ -50,7 +56,7 @@ signal pause_requested
 signal christmas_requested
 signal audio_settings_requested
 
-enum Action { NONE = -1, TRACK, TRAIN, STATION, ERASE, UNDO, BLOCKED, HOME, REPAIR, REDO, WAGON, PERSON, SWITCH, CROSSING, TUNNEL, BRIDGE, ANIMAL, EVENING, RESET, CONFIRM_RESET, CANCEL_RESET, PASSENGERS, CAT, DOG, TURTLE, DEER, LANDSCAPE, FOREST, FIELD, MEADOW, ENVIRONMENT, SPRING, SUMMER, AUTUMN, WINTER, DAY, AUTO_APPEARANCE, LIGHT_APPEARANCE, DARK_APPEARANCE, COTTAGE, TOWNHOUSE, FARM, SMALL_STATION, RAIL_TOOLS, STREAM, STREAM_ERASE, ROADS, ROAD, ROAD_ERASE, CAR, MUSIC_ON, MUSIC_OFF, WORLD, GENERATE, UPDATE, HAND, CINEMA, PAUSE, RESUME, BUS, BUS_STOP, WEATHER_CLEAR, RAIN, SNOW, FOG, MUSIC, BATTERY, VIEW, VIEW_MAP, VIEW_LANDSCAPE, VIEW_CAB, DIAGNOSTICS, SHADOWS_3D, PARKING, DEPOT, ROCKS, UPLOAD, VIEW_3D, BUS_TERMINAL, PLAYGROUND, LAMP, GARDEN, FOREST_ROAD, PERFORMANCE_INFO, WALKWAYS, WALKWAY, WALKWAY_ERASE, FUEL, LAKE, BOAT, PIER, POND, SIGNS, SIGN_MAIN, SIGN_STOP, SIGN_ERASE, WATER, PLACES, CHRISTMAS, AUDIO, GRID_AID, MAGNET_AID, SIDEWALK_AID, SNOWMAN, SNOWMAN_CHARACTER, SEASON_AUTO, SEASON_FAST, SEASON_NORMAL, SEASON_SLOW, NIGHT, SKY_MODE }
+enum Action { NONE = -1, TRACK, TRAIN, STATION, ERASE, UNDO, BLOCKED, HOME, REPAIR, REDO, WAGON, PERSON, SWITCH, CROSSING, TUNNEL, BRIDGE, ANIMAL, EVENING, RESET, CONFIRM_RESET, CANCEL_RESET, PASSENGERS, CAT, DOG, TURTLE, DEER, LANDSCAPE, FOREST, FIELD, MEADOW, ENVIRONMENT, SPRING, SUMMER, AUTUMN, WINTER, DAY, AUTO_APPEARANCE, LIGHT_APPEARANCE, DARK_APPEARANCE, COTTAGE, TOWNHOUSE, FARM, SMALL_STATION, RAIL_TOOLS, STREAM, STREAM_ERASE, ROADS, ROAD, ROAD_ERASE, CAR, MUSIC_ON, MUSIC_OFF, WORLD, GENERATE, UPDATE, HAND, CINEMA, PAUSE, RESUME, BUS, BUS_STOP, WEATHER_CLEAR, RAIN, SNOW, FOG, MUSIC, BATTERY, VIEW, VIEW_MAP, VIEW_LANDSCAPE, VIEW_CAB, DIAGNOSTICS, SHADOWS_3D, PARKING, DEPOT, ROCKS, UPLOAD, VIEW_3D, BUS_TERMINAL, PLAYGROUND, LAMP, GARDEN, FOREST_ROAD, PERFORMANCE_INFO, WALKWAYS, WALKWAY, WALKWAY_ERASE, FUEL, LAKE, BOAT, PIER, POND, SIGNS, SIGN_MAIN, SIGN_STOP, SIGN_ERASE, WATER, PLACES, CHRISTMAS, AUDIO, GRID_AID, MAGNET_AID, SIDEWALK_AID, SNOWMAN, SNOWMAN_CHARACTER, SEASON_AUTO, SEASON_FAST, SEASON_NORMAL, SEASON_SLOW, NIGHT, SKY_MODE, MORNING, DAY_AUTO, SKY_SETTINGS }
 const CHARACTER_ACTIONS := {Action.PERSON: "person", Action.CAT: "cat", Action.DOG: "dog", Action.TURTLE: "turtle", Action.DEER: "deer", Action.ANIMAL: "rabbit", Action.SNOWMAN_CHARACTER: "snowman"}
 const LANDSCAPE_ACTIONS := {Action.FOREST: "forest", Action.FIELD: "field", Action.MEADOW: "meadow"}
 const WATER_ACTIONS := {Action.STREAM: "stream", Action.LAKE: "lake", Action.STREAM_ERASE: "stream_erase"}
@@ -89,7 +95,9 @@ const WORLD_SECTIONS := [
 	["Nový svět", [Action.RESET, Action.GENERATE]],
 	["Vzhled ovládání", [Action.AUTO_APPEARANCE, Action.LIGHT_APPEARANCE, Action.DARK_APPEARANCE]],
 	["Vzhled a výkon", [Action.SHADOWS_3D, Action.BATTERY, Action.PERFORMANCE_INFO]],
-	["Pro rodiče", [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action.UPLOAD]],
+	# II-F: Obloha sits in the parents' row (it wraps 3+2 like the row did
+	# at four buttons), so the menu keeps its exact height in 2D and 3D.
+	["Pro rodiče", [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS]],
 ]
 ## Held for a moment (an adult's gesture) before they react.
 const PARENT_ACTIONS := [Action.AUDIO, Action.UPDATE, Action.DIAGNOSTICS, Action.UPLOAD]
@@ -111,12 +119,13 @@ const ICON_ACTIONS := {
  Action.REPAIR: Icons.REPAIR, Action.UNDO: Icons.UNDO, Action.REDO: Icons.REDO,
  Action.HOME: Icons.HOME, Action.RESET: Icons.RESET, Action.WORLD: Icons.MENU, Action.UPDATE: Icons.DOWNLOAD, Action.AUDIO: Icons.MUSIC,Action.BATTERY: Icons.BATTERY, Action.DIAGNOSTICS: Icons.TABLET, Action.UPLOAD: Icons.UPLOAD, Action.SHADOWS_3D: Icons.VIEW_LANDSCAPE, Action.PERFORMANCE_INFO: Icons.TABLET, Action.VIEW_MAP: Icons.VIEW_MAP, Action.VIEW_3D: Icons.VIEW_LANDSCAPE, Action.VIEW_LANDSCAPE: Icons.VIEW_LANDSCAPE, Action.VIEW_CAB: Icons.VIEW_CAB, Action.CONFIRM_RESET: Icons.RESET, Action.CANCEL_RESET: Icons.CLOSE,
  Action.ENVIRONMENT: Icons.SUN, Action.SUMMER: Icons.SUN, Action.DAY: Icons.SUN, Action.LIGHT_APPEARANCE: Icons.SUN, Action.SEASON_AUTO: Icons.SEASON_AUTO,
- Action.EVENING: Icons.ENVIRONMENT, Action.NIGHT: Icons.MOON, Action.SKY_MODE: Icons.STAR, Action.DARK_APPEARANCE: Icons.MOON, Action.AUTO_APPEARANCE: Icons.AUTO,
+ Action.EVENING: Icons.ENVIRONMENT, Action.NIGHT: Icons.MOON, Action.SKY_MODE: Icons.STAR, Action.SKY_SETTINGS: Icons.STAR, Action.DARK_APPEARANCE: Icons.MOON, Action.AUTO_APPEARANCE: Icons.AUTO,
 	Action.BOAT: Icons.BOAT,
 	Action.PIER: Icons.PIER
 }
 var _evening := false
 var _day_phase := "day"
+var _day_auto := false
 var _sky_astronomical := true
 var _season := "summer"
 var _season_auto := false
@@ -206,6 +215,8 @@ var _environment_panel: PanelContainer
 var _environment_rows: Array[GridContainer] = []
 ## Speed choices under the season row, shown only while automatic cycling runs.
 var _season_speed_row: HBoxContainer
+## II-F day row grid (Ráno, Den, Večer, Noc, Automaticky in one row).
+var _day_phase_grid: GridContainer
 var _environment_labels: Array[Label] = []
 var _group_panels: Dictionary = {}
 var _hand_panel: PanelContainer
@@ -475,10 +486,10 @@ func _layout() -> void:
 		if group_of(action) != Action.NONE or HAND_MENU_ACTIONS.has(action): target = Vector2(option_width, 52.0 if compact else button_size.y)
 		if compact and CHARACTER_ACTIONS.has(action): target = Vector2(minf(44.0, option_width), 52)
 		if _environment_action(action): target = Vector2(48, 44) if env_compact else Vector2(68, 80)
-		if APPEARANCE_ACTIONS.has(action) or action in [Action.RESET, Action.GENERATE, Action.UPDATE, Action.AUDIO, Action.BATTERY, Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.DIAGNOSTICS, Action.UPLOAD, Action.CONFIRM_RESET, Action.CANCEL_RESET]:
+		if APPEARANCE_ACTIONS.has(action) or action in [Action.RESET, Action.GENERATE, Action.UPDATE, Action.AUDIO, Action.BATTERY, Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS, Action.CONFIRM_RESET, Action.CANCEL_RESET]:
 			target.x = 92.0 if compact else 136.0
 		if button.icon_only: target = Vector2.ONE * (48 if compact else 60)
-		if compact and (APPEARANCE_ACTIONS.has(action) or action in [Action.RESET, Action.GENERATE, Action.UPDATE, Action.AUDIO, Action.BATTERY, Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.DIAGNOSTICS, Action.UPLOAD]): target.y = 44  # Four rows still fit a phone.
+		if compact and (APPEARANCE_ACTIONS.has(action) or action in [Action.RESET, Action.GENERATE, Action.UPDATE, Action.AUDIO, Action.BATTERY, Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS]): target.y = 44  # Four rows still fit a phone.
 		if button.custom_minimum_size != target * scale:
 			button.custom_minimum_size = target * scale
 		button.queue_redraw()
@@ -802,6 +813,7 @@ func set_tool(tool: int) -> void:
 	if tool_group != Action.NONE: _group_last[tool_group] = tool
 	for action in _buttons:
 		_buttons[action].selected = action == _tool or (action == Action.EVENING and _day_phase == "evening") or (action == Action.NIGHT and _day_phase == "night") or (action == Action.SKY_MODE and _sky_astronomical)
+		_buttons[action].soft_selected = false
 		if action == Action.GRID_AID:
 			_buttons[action].selected = grid_mode > 0
 			_buttons[action].grid_mode = grid_mode
@@ -821,7 +833,13 @@ func set_tool(tool: int) -> void:
 			_buttons[action].visible = _season_auto
 		if WEATHER_ACTIONS.has(action): _buttons[action].selected = WEATHER_ACTIONS[action] == _weather
 		if APPEARANCE_ACTIONS.has(action): _buttons[action].selected = APPEARANCE_ACTIONS[action] == _appearance_mode
-		if action == Action.DAY: _buttons[action].selected = _day_phase == "day"
+		# II-F day row: a manual phase is fully selected; in automatic mode the
+		# Automaticky button is selected and the current phase only glows softly.
+		var day_phase_of := {Action.MORNING: "morning", Action.DAY: "day", Action.EVENING: "evening", Action.NIGHT: "night"}
+		if day_phase_of.has(action):
+			_buttons[action].selected = not _day_auto and _day_phase == day_phase_of[action]
+			_buttons[action].soft_selected = _day_auto and _day_phase == day_phase_of[action]
+		if action == Action.DAY_AUTO: _buttons[action].selected = _day_auto
 		if action == Action.MUSIC_ON: _buttons[action].selected = _music_enabled
 		if action == Action.MUSIC_OFF: _buttons[action].selected = not _music_enabled
 		if action == Action.ENVIRONMENT: _buttons[action].selected = environment_menu_open()
@@ -939,7 +957,7 @@ func environment_menu_open() -> bool:
 
 
 func _environment_action(action: int) -> bool:
-	return WEATHER_ACTIONS.has(action) or SEASON_ACTIONS.has(action) or SEASON_MINUTE_ACTIONS.has(action) or action in [Action.DAY, Action.EVENING, Action.NIGHT, Action.SKY_MODE, Action.SEASON_AUTO]
+	return WEATHER_ACTIONS.has(action) or SEASON_ACTIONS.has(action) or SEASON_MINUTE_ACTIONS.has(action) or action in [Action.MORNING, Action.DAY, Action.EVENING, Action.NIGHT, Action.DAY_AUTO, Action.SKY_MODE, Action.SEASON_AUTO]
 
 
 func _build_environment_menu(root: Control) -> void:
@@ -960,7 +978,7 @@ func _build_environment_menu(root: Control) -> void:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_environment_panel.add_child(box)
 	var titles := ["Roční období", "Počasí", "Světlo ve scéně"]
-	var groups := [SEASON_ACTIONS.keys(), WEATHER_ACTIONS.keys(), [Action.DAY, Action.EVENING, Action.NIGHT, Action.SKY_MODE]]
+	var groups := [SEASON_ACTIONS.keys(), WEATHER_ACTIONS.keys()]
 	for i in groups.size():
 		var label := Label.new()
 		label.text = titles[i]
@@ -997,7 +1015,34 @@ func _build_environment_menu(root: Control) -> void:
 				speed_button.visible = _season_auto
 				_season_speed_row.add_child(speed_button)
 				_buttons[action] = speed_button
+	# II-F day row: Ráno, Den, Večer, Noc, Automaticky in one row of five
+	# (like the season row with its Auto). The classic/astronomical Obloha
+	# switch moved to the advanced sky panel (☰ → Obloha).
+	var day_label := Label.new()
+	day_label.text = titles[2]
+	day_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(day_label)
+	_environment_labels.append(day_label)
+	_day_phase_grid = GridContainer.new()
+	_day_phase_grid.columns = 5
+	_day_phase_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_day_phase_grid)
+	_environment_rows.append(_day_phase_grid)
+	for action in [Action.MORNING, Action.DAY, Action.EVENING, Action.NIGHT, Action.DAY_AUTO]:
+		var day_button := ToolButton.new()
+		day_button.action = action
+		day_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		day_button.focus_mode = Control.FOCUS_NONE
+		if action == Action.DAY_AUTO: day_button.tooltip_text = "Automaticky"
+		_day_phase_grid.add_child(day_button)
+		_buttons[action] = day_button
 	_environment_overlay.hide()
+
+
+## Toolbar-side mirror of the world's automatic day (Main is the owner).
+func set_day_auto(value: bool) -> void:
+	_day_auto = value
+	set_tool(_tool)
 
 
 func _build_reset_confirmation(root: Control) -> void:
@@ -1095,12 +1140,13 @@ func set_sky_astronomical(value: bool) -> void:
 	set_tool(_tool)
 
 
-func set_environment(season: String, evening: bool, season_auto := false, season_auto_minutes := 10, day_phase := "") -> void:
+func set_environment(season: String, evening: bool, season_auto := false, season_auto_minutes := 10, day_phase := "", day_auto := false) -> void:
 	var was_winter := _season == "winter"
 	var was_auto := _season_auto
 	_season = season
 	_season_auto = season_auto
 	_season_auto_minutes = season_auto_minutes
+	_day_auto = day_auto
 	if _season_speed_row != null: _season_speed_row.visible = season_auto
 	# The picker remembers its last tool; a snowman left there would be out of reach until winter.
 	if season != "winter" and _group_last[Action.PLACES] in WINTER_ACTIONS: _group_last[Action.PLACES] = Action.COTTAGE
@@ -1330,10 +1376,16 @@ func activate(action: int) -> void:
 		elif SEASON_MINUTE_ACTIONS.has(action): season_auto_minutes_requested.emit(SEASON_MINUTE_ACTIONS[action])
 		elif SEASON_ACTIONS.has(action): season_requested.emit(SEASON_ACTIONS[action])
 		elif action in [Action.MUSIC_ON, Action.MUSIC_OFF]: music_requested.emit(action == Action.MUSIC_ON)
-		elif action == Action.DAY: day_requested.emit()
-		elif action == Action.NIGHT: night_requested.emit()
+		elif action == Action.DAY_AUTO: day_auto_requested.emit(not _day_auto)
 		elif action == Action.SKY_MODE: sky_mode_requested.emit(not _sky_astronomical)
-		elif _day_phase != "evening": evening_requested.emit()
+		elif action in [Action.MORNING, Action.DAY, Action.EVENING, Action.NIGHT]:
+			# A phase tap sets that phase by hand (leaving automatic mode);
+			# the legacy per-phase signals ride along for compatibility.
+			var phase: String = {Action.MORNING: "morning", Action.DAY: "day", Action.EVENING: "evening", Action.NIGHT: "night"}[action]
+			if action == Action.DAY: day_requested.emit()
+			elif action == Action.NIGHT: night_requested.emit()
+			elif action == Action.EVENING: evening_requested.emit()
+			day_phase_requested.emit(phase)
 		return
 	close_menus()
 	if action == Action.PAUSE:
@@ -1354,6 +1406,8 @@ func activate(action: int) -> void:
 		generate_requested.emit()
 	elif action == Action.AUDIO:
 		audio_settings_requested.emit()
+	elif action == Action.SKY_SETTINGS:
+		sky_settings_requested.emit()
 	elif action == Action.UPDATE:
 		update_requested.emit()
 	elif action == Action.DIAGNOSTICS:
@@ -1386,6 +1440,9 @@ class ToolButton extends Button:
 	var ui_scale := 1.0
 	var dark := false
 	var icon_action := Action.NONE
+	## Gentle highlight: the current day phase while automatic mode runs
+	## (the Automaticky button itself carries the full selection).
+	var soft_selected := false
 	## Footpath state drawn by the sidewalk aid (see Toolbar.sidewalk_mode).
 	var sidewalk_mode := 0
 	## Grid state drawn by the grid aid (see Toolbar.grid_mode): 0 faint grid, 1 right angles, 2 with diagonals.
@@ -1454,6 +1511,10 @@ class ToolButton extends Button:
 		var plate := StyleBoxFlat.new()
 		plate.set_corner_radius_all(14)
 		plate.bg_color = (Color("4c665a") if selected else Color("3b4b49")) if dark else (Color("d5e5ba") if selected else Color("fff6df"))
+		if soft_selected and not selected:
+			plate.bg_color = plate.bg_color.lerp(Color("4c665a") if dark else Color("d5e5ba"), 0.45)
+			plate.set_border_width_all(1)
+			plate.border_color = Color("a4c58a") if dark else Color("608450")
 		if held:
 			plate.bg_color = plate.bg_color.darkened(0.08)
 		if selected:
@@ -1590,6 +1651,10 @@ class ToolButton extends Button:
 						var ray := Vector2.from_angle(i * TAU / 6)
 						draw_line(center, center + ray * 22, ink, 2.5, true)
 						for side in [-1, 1]: draw_line(center + ray * 13, center + ray * 13 + ray.rotated(side * PI / 3) * 7, ink, 2, true)
+				Action.MORNING:
+					Icons.draw_morning(self, center, ink)
+				Action.DAY_AUTO:
+					Icons.draw_day_auto(self, center, ink)
 				Action.SEASON_FAST, Action.SEASON_NORMAL, Action.SEASON_SLOW:
 					# More and taller bars mean a faster season change; no reading needed.
 					var bars := 3 if drawn_action == Action.SEASON_FAST else (2 if drawn_action == Action.SEASON_NORMAL else 1)
@@ -1624,7 +1689,7 @@ class ToolButton extends Button:
 		if not icon_only and (action in [Action.ENVIRONMENT, Action.HAND] or GROUP_ROWS.has(action)):
 			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE * ui_scale)
 			Icons.draw_icon(self, Icons.CHEVRON, Rect2(bounds.x - 23, 1, 20, 16), ink)
-		var label: String = {Action.GRID_AID: "Grid", Action.MAGNET_AID: "Magnet", Action.SIDEWALK_AID: "Chodník", Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.SNOWMAN_CHARACTER: "Sněhošlápek", Action.EVENING: "Večer", Action.NIGHT: "Noc", Action.SKY_MODE: "Obloha", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.UPDATE: "Aktualizace", Action.AUDIO: "Zvuk",Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.SNOWMAN: "Sněhulák", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.SEASON_AUTO: "Auto", Action.SEASON_FAST: "Rychle", Action.SEASON_NORMAL: "Normálně", Action.SEASON_SLOW: "Pomalu", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka", Action.CHRISTMAS: "Vánoce"}[drawn_action if action == Action.PAUSE else action]
+		var label: String = {Action.GRID_AID: "Grid", Action.MAGNET_AID: "Magnet", Action.SIDEWALK_AID: "Chodník", Action.MUSIC: "Hudba", Action.TRACK: "Koleje", Action.TRAIN: "Vlak", Action.STATION: "Stanice", Action.ERASE: "Guma", Action.UNDO: "Zpět", Action.HOME: "Ke kolejišti", Action.REPAIR: "Oprava", Action.REDO: "Znovu", Action.WAGON: "Vagony", Action.PERSON: "Člověk", Action.SWITCH: "Odbočka", Action.CROSSING: "Přejezd", Action.TUNNEL: "Tunel", Action.BRIDGE: "Most", Action.ANIMAL: "Králík", Action.SNOWMAN_CHARACTER: "Sněhošlápek", Action.EVENING: "Večer", Action.NIGHT: "Noc", Action.SKY_MODE: "Obloha", Action.MORNING: "Ráno", Action.DAY_AUTO: "Auto", Action.SKY_SETTINGS: "Obloha", Action.RESET: "Prázdná louka", Action.WORLD: "Nový svět", Action.GENERATE: "Náhodná krajina", Action.UPDATE: "Aktualizace", Action.AUDIO: "Zvuk",Action.BATTERY: "Šetřit baterii", Action.DIAGNOSTICS: "Hlášení chyb", Action.UPLOAD: "Posílání", Action.SHADOWS_3D: "3D stíny", Action.ROCKS: "Skály", Action.BUS_TERMINAL: "Točna", Action.PLAYGROUND: "Hřiště", Action.LAMP: "Lampa", Action.SNOWMAN: "Sněhulák", Action.GARDEN: "Zahrada", Action.PARKING: "Parkoviště", Action.FUEL: "Čerpací stanice", Action.DEPOT: "Depo", Action.VIEW: "Pohled", Action.VIEW_MAP: "Mapa", Action.VIEW_3D: "3D", Action.VIEW_LANDSCAPE: "Krajina", Action.VIEW_CAB: "Kabina", Action.CONFIRM_RESET: "Nový svět", Action.CANCEL_RESET: "Zrušit", Action.PASSENGERS: "Cestující", Action.CAT: "Kočka", Action.DOG: "Pes", Action.TURTLE: "Želva", Action.DEER: "Srnka", Action.LANDSCAPE: "Krajina", Action.FOREST: "Les", Action.FIELD: "Pole", Action.MEADOW: "Louka", Action.ENVIRONMENT: "Prostředí", Action.SPRING: "Jaro", Action.SUMMER: "Léto", Action.AUTUMN: "Podzim", Action.WINTER: "Zima", Action.SEASON_AUTO: "Auto", Action.SEASON_FAST: "Rychle", Action.SEASON_NORMAL: "Normálně", Action.SEASON_SLOW: "Pomalu", Action.DAY: "Den", Action.AUTO_APPEARANCE: "Auto", Action.LIGHT_APPEARANCE: "Světlý", Action.DARK_APPEARANCE: "Tmavý", Action.COTTAGE: "Chalupa", Action.TOWNHOUSE: "Dům", Action.FARM: "Statek", Action.SMALL_STATION: "Zastávka", Action.RAIL_TOOLS: "Železnice", Action.WATER: "Voda", Action.PLACES: "Místa", Action.STREAM: "Potok", Action.LAKE: "Jezírko", Action.STREAM_ERASE: "Guma", Action.ROADS: "Silnice", Action.ROAD: "Silnice", Action.SIGNS: "Doprava", Action.SIGN_MAIN: "Hlavní silnice", Action.SIGN_STOP: "STOP", Action.SIGN_ERASE: "Guma", Action.FOREST_ROAD: "Lesní cesta", Action.WALKWAYS: "Chodníky", Action.WALKWAY: "Chodník", Action.WALKWAY_ERASE: "Guma", Action.PERFORMANCE_INFO: "FPS", Action.ROAD_ERASE: "Guma", Action.CAR: "Auto", Action.MUSIC_ON: "Zapnout", Action.MUSIC_OFF: "Vypnout", Action.HAND: "Ruka", Action.CINEMA: "Kino", Action.PAUSE: "Pauza", Action.RESUME: "Spustit", Action.BUS: "Autobus", Action.BUS_STOP: "Zastávka", Action.WEATHER_CLEAR: "Sucho", Action.RAIN: "Déšť", Action.SNOW: "Sníh", Action.FOG: "Mlha", Action.BOAT: "Loďka", Action.PIER: "Molo", Action.POND: "Tůňka", Action.CHRISTMAS: "Vánoce"}[drawn_action if action == Action.PAUSE else action]
 		if action == Action.SHADOWS_3D: label = "3D stíny: ano" if selected else "3D stíny: ne"
 		if action == Action.PERFORMANCE_INFO: label = "FPS: ano" if selected else "FPS: ne"
 		if action == Action.UPLOAD: label = "Posílání: ano" if selected else "Posílání: ne"
