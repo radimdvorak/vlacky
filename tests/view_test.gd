@@ -3512,6 +3512,87 @@ func _time_sky_fix_checks() -> void:
 	jd_after = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
 	_check(jd_after > jd_before and (jd_after - jd_before) * 86400.0 < 7200.0 and time.day_date_offset == 1,
 		"Day wrap without season_auto rolls the date and keeps the JD monotonic (step %.1f s)" % ((jd_after - jd_before) * 86400.0))
+	# (1b) Review fix3 P1: the FIRST NORMAL frame (`_process`, not the
+	# forced `advance_day_clock`) after a wrap must already resolve
+	# against the new date's events. The sample timer is held below
+	# the 250 ms sampling gate, so no `_refresh_day_light` runs in
+	# this frame: if the wrap only published progress+date and left
+	# the events for the next sample, this frame would resolve the
+	# new ~0 progress against the old boundaries and land almost a
+	# day in the past.
+	_world._set_season_auto(false)
+	time.day_date_offset = 0
+	_world._day_events_key = ""
+	_world._day_progress = 0.99
+	time.set_clock_progress(0.99)
+	_world._refresh_day_light(true)
+	_world._day_progress = 0.9999
+	time.set_clock_progress(0.9999)
+	var frame_before: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world._day_sample_timer = 0.0
+	_world._day_snap = false
+	_world._process(0.1)
+	var frame_after: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(frame_after > frame_before and (frame_after - frame_before) * 86400.0 < 600.0 and time.day_date_offset == 1,
+		"First normal _process frame after the wrap publishes new events atomically (step %.1f s, offset %d)" % [(frame_after - frame_before) * 86400.0, time.day_date_offset])
+	# (2b) Review fix3 P1: several whole seasons with the automatic
+	# day at 10 min — the JD never runs backwards and the civil date
+	# stays inside the running season's window ± 1 day at every
+	# sample (the former cumulative wrap offset drifted out of the
+	# window across season transitions). The preview override
+	# shortens one season to 120 s so the run covers many seasons
+	# and day wraps; the production ratio is wider still (slowest
+	# season 20 min vs fastest day 10 min ≈ 45 seasonal days per
+	# day cycle).
+	var saved_override: float = _world.season_cycle_override_seconds
+	var saved_cycle_year: int = time._cycle_year
+	var saved_last_season: String = time._last_season
+	_world.season_cycle_override_seconds = 120.0
+	_world._set_season("spring")
+	_world._set_season_auto(true)
+	_world.set_day_auto(true, 10)
+	time.day_date_offset = 0
+	_world._day_events_key = ""
+	_world._refresh_day_light(true)
+	var drift_prev := -INF
+	var drift_ok := true
+	var drift_detail := ""
+	var drift_seasons: Dictionary = {}
+	var drift_wraps := 0
+	var drift_prev_progress: float = _world._day_progress
+	for step in 60:
+		_world.advance_season_cycle(60.0)
+		_world.advance_day_clock(60.0)
+		if time.day_date_offset > 1 or time.day_date_offset < 0:
+			drift_ok = false
+			drift_detail = "offset %d at step %d (cumulative drift)" % [time.day_date_offset, step]
+			break
+		if _world._day_progress < drift_prev_progress - 0.5:
+			drift_wraps += 1
+		drift_prev_progress = _world._day_progress
+		drift_seasons[_world._season] = true
+		var drift_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		if drift_jd < drift_prev - 1e-7:
+			drift_ok = false
+			drift_detail = "JD backwards at step %d" % step
+			break
+		drift_prev = drift_jd
+		var drift_window: Dictionary = time._season_window_jd(_world._season, time.anchor_year + time._cycle_year)
+		var drift_date: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		var drift_noon := SkyMath.julian_date(int(drift_date[0]), int(drift_date[1]), int(drift_date[2]), 12, 0, 0.0, 0)
+		if drift_noon < float(drift_window["start"]) - 1.0 or drift_noon > float(drift_window["end"]) + 1.0:
+			drift_ok = false
+			drift_detail = "date %s outside %s window +/-1 day at step %d" % [str(drift_date), _world._season, step]
+			break
+	_check(drift_ok and drift_seasons.size() == 4 and drift_wraps >= 4,
+		"Season-auto drift: monotonic JD and date in window over several seasons at 10-min day (seasons %d, wraps %d, %s)" % [drift_seasons.size(), drift_wraps, drift_detail])
+	_world.season_cycle_override_seconds = saved_override
+	_world._set_season_auto(false)
+	# The drift run legitimately advanced the season-cycle year
+	# (winter -> spring wraps in SkyTime); restore it so the DST
+	# panel cases below stay in 2026 as they set up to be.
+	time._cycle_year = saved_cycle_year
+	time._last_season = saved_last_season
 	# (2) Panel DST formatting: spring-forward morning (displayed CET,
 	# sunrise already CEST) and fall-back day (displayed early CEST,
 	# sunset already CET). Expected texts are computed independently

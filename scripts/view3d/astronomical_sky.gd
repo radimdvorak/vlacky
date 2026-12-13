@@ -595,7 +595,11 @@ func refresh(source: State, delta: float, snap := false) -> void:
 		visible = false
 		return
 	if renderer_kind == "standard":
-		_refresh_standard(source, jd, basis, center, radius, style, snap)
+		# Same one-time snap as the discs above (review fix3 P2): a
+		# consumed DayLight time jump (`jump_now`) rebuilds the
+		# fallback mesh at the jumped instant exactly once, instead
+		# of leaving it throttled on the pre-jump basis/JD.
+		_refresh_standard(source, jd, basis, center, radius, style, snap or jump_now)
 		return
 	transform = Transform3D(basis.scaled(Vector3.ONE * radius), center)
 	visible = _built and _visibility > 0.002

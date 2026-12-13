@@ -111,13 +111,26 @@ var real_offset_provider: Callable = Callable()
 var _frozen_offset_minutes := 0
 var _last_real_offset_minutes := 0
 var _last_real_offset_valid := false
-## Whole game days rolled over from clock_progress wraps, added to the
-## source civil date (session state; the saved world keeps only the
-## fractional progress). A day wrap ALWAYS rolls the date by one day —
-## under `season_auto` too (the season fraction is a continuous base,
-## the wrap adds its whole day on top), so the resolved JD never jumps
-## back to the start of the same cycle at the wrap (review P1/P2).
-var day_date_offset := 0
+## Whole days between the seasonal base date and the current cycle
+## date (session state; the saved world keeps only the fractional
+## progress). At a day wrap the new cycle date is
+## `max(seasonal date, previous cycle date + 1 day)` and no cumulative
+## offset is kept beyond that (review fix3 P1): when the seasonal base
+## runs faster than one day per cycle (in production always — see
+## `_roll_day_date`) the date returns to the seasonal date at every
+## wrap, so the deviation stays within a day instead of piling up
+## across season transitions. `_prev_cycle_date` pins the date the
+## last wrap assigned; an outside write to this offset (manual season
+## reset in Main, the Night-anchor shift in `set_day_auto`, test
+## setups) drops the pin so the next wrap re-derives the previous
+## cycle date from the live date instead of a stale one.
+var day_date_offset := 0:
+	set(value):
+		day_date_offset = value
+		if not _offset_internal_write:
+			_prev_cycle_date = []
+var _prev_cycle_date: Array = []
+var _offset_internal_write := false
 var manual_elapsed_seconds := 0.0
 var _manual_anchor_jd := 0.0
 var _manual_window_seconds := 0.0
@@ -353,23 +366,68 @@ func set_clock_progress(value: float) -> void:
 
 
 ## Advances the automatic clock by a progress delta (Main computes
-## delta / (day_auto_minutes * 60)); whole-day wraps ALWAYS roll the
-## civil date forward by the wrap count — under `season_auto` too,
-## where the season fraction is a continuous base instant and each
-## wrap adds its whole day on top. Wrapping without the rollover
-## (the former unoffset path) returned the JD to the start of the
-## same cycle whenever the seasonal date stayed put, breaking
-## monotonicity (review P1/P2). Returns the wrap count.
-func add_clock_progress(delta: float) -> int:
+## delta / (day_auto_minutes * 60) and passes the current season state
+## so a wrap can apply the rollover rule). A wrap ALWAYS moves the
+## cycle date forward — by the max rule in `_roll_day_date`, never by
+## blindly stacking whole days on the seasonal base (the former
+## cumulative offset drifted across season transitions under
+## `season_auto`). Returns the wrap count; Main publishes the new
+## date's events in the same step when it is non-zero.
+func add_clock_progress(delta: float, season := "summer", season_auto := false, season_progress := 0.0) -> int:
 	if not is_finite(delta) or delta == 0.0:
 		return 0
 	var total := clock_progress + delta
 	var wraps := floori(total)
 	clock_progress = total - float(wraps)
-	day_date_offset += wraps
+	if wraps > 0:
+		_roll_day_date(wraps, season, season_auto, season_progress)
+	elif wraps < 0:
+		_offset_internal_write = true
+		day_date_offset += wraps
+		_offset_internal_write = false
+		_prev_cycle_date = []
 	if wraps != 0:
 		_manual_anchor_jd = 0.0
 	return wraps
+
+
+static func _date_noon_jd(date: Array) -> float:
+	return SkyMath.julian_date(int(date[0]), int(date[1]), int(date[2]), 12, 0, 0.0, 0)
+
+
+static func _date_from_noon_jd(jd: float) -> Array:
+	var fields := SkyMath.calendar_from_julian_date(jd)
+	return [int(fields["year"]), int(fields["month"]), int(fields["day"])]
+
+
+## Rollover rule (review fix3 P1), applied once per wrap inside
+## `add_clock_progress` so progress, cycle date and offset change in
+## the same step: the new cycle date is
+## `max(seasonal date at the wrap, previous cycle date + 1 day)`.
+## In production the seasonal base always wins: the slowest season
+## tempo is 20 min per ~90-day window against the fastest day cycle
+## of 10 min, so the seasonal date advances ~45 days per day cycle —
+## far more than the one day a wrap must add. The offset therefore
+## resets to 0 at (almost) every wrap instead of accumulating, the
+## date stays within a day of the season window, and only a held
+## seasonal fraction (tests/renders) lets the +1 branch walk the date
+## forward day by day, which monotonicity needs there.
+func _roll_day_date(wraps: int, season: String, season_auto: bool, season_progress: float) -> void:
+	var seasonal_jd := _date_noon_jd(_base_civil_date(season, season_auto, season_progress))
+	for i in wraps:
+		var prev_jd: float
+		if _prev_cycle_date.is_empty():
+			# No wrap-assigned date yet (session start or an outside
+			# offset write dropped the pin): the previous cycle is
+			# the live date just before this wrap.
+			prev_jd = seasonal_jd + float(day_date_offset)
+		else:
+			prev_jd = _date_noon_jd(_prev_cycle_date)
+		var new_jd := maxf(seasonal_jd, prev_jd + 1.0)
+		_prev_cycle_date = _date_from_noon_jd(new_jd)
+		_offset_internal_write = true
+		day_date_offset = int(round(new_jd - seasonal_jd))
+		_offset_internal_write = false
 
 
 ## Stores the Sun events of the current civil date plus its neighbours
@@ -439,33 +497,38 @@ func manual_window_seconds() -> float:
 	return _manual_window_seconds
 
 
-## Civil date [year, month, day] the day clock currently sits on: the
-## source date (season window / today / custom) plus whole-day rollovers
-## from day-clock wraps. One rule everywhere: every wrap adds its day
-## to `day_date_offset`, also under `season_auto` — the season fraction
-## stays a continuous base (continuous across the season transition,
-## where the next window starts exactly at the previous window's end)
-## and the wrap days stack on top of it, so a wrap inside one seasonal
-## date still lands on the next civil date and the JD never rewinds.
-func clock_civil_date(season := "summer", season_auto := false, season_progress := 0.0) -> Array:
-	var base: Array
+## Source civil date [year, month, day] without any day-clock
+## rollover offset: the season window fraction (or its mid-season
+## date), today (real sources) or the custom date.
+func _base_civil_date(season: String, season_auto: bool, season_progress: float) -> Array:
 	match time_mode:
 		"custom":
-			base = [custom_year, custom_month, custom_day]
+			return [custom_year, custom_month, custom_day]
 		"real", "real_date_game_time":
 			var today := Time.get_datetime_dict_from_unix_time(int(now_unix()))
-			base = [int(today["year"]), int(today["month"]), int(today["day"])]
+			return [int(today["year"]), int(today["month"]), int(today["day"])]
 		_:
 			_track_season(season, season_auto)
 			var fraction := clampf(season_progress, 0.0, 1.0) if season_auto else 0.5
 			var window := _season_window_jd(season, anchor_year + _cycle_year)
 			var instant: float = lerpf(float(window["start"]), float(window["end"]), fraction)
 			var fields := SkyMath.calendar_from_julian_date(instant)
-			base = [int(fields["year"]), int(fields["month"]), int(fields["day"])]
+			return [int(fields["year"]), int(fields["month"]), int(fields["day"])]
+
+
+## Civil date [year, month, day] the day clock currently sits on: the
+## seasonal base date (continuous under `season_auto`, including
+## across a season transition, where the next window starts exactly
+## at the previous window's end) plus `day_date_offset`. The offset
+## is NOT a cumulative wrap counter any more: `_roll_day_date`
+## recomputes it at every wrap as `max(0, previous cycle date + 1 -
+## seasonal date)`, so under a running `season_auto` it is 0 or 1 and
+## the date never drifts out of the season window; only a held
+## seasonal fraction lets it grow, day by day, as monotonicity needs.
+func clock_civil_date(season := "summer", season_auto := false, season_progress := 0.0) -> Array:
+	var base := _base_civil_date(season, season_auto, season_progress)
 	if day_date_offset != 0:
-		var noon := SkyMath.julian_date(int(base[0]), int(base[1]), int(base[2]), 12, 0, 0.0, 0) + float(day_date_offset)
-		var shifted := SkyMath.calendar_from_julian_date(noon)
-		base = [int(shifted["year"]), int(shifted["month"]), int(shifted["day"])]
+		return _date_from_noon_jd(_date_noon_jd(base) + float(day_date_offset))
 	return base
 
 
@@ -623,10 +686,23 @@ func _cycle_midnight_jd() -> float:
 	return _event_jd("solar_midnight_jd_utc")
 
 
-func _auto_day_jd(season: String, season_auto: bool, season_progress: float) -> float:
+## Civil-day window [start, end] UTC JD of the current clock date.
+## Built only by the uniform-mapping fallbacks in `_auto_day_jd`
+## that actually interpolate inside it (review fix3 P2): the cached
+## boundaries of the stored events answer every steady frame, and
+## materialising the date/window there cost calendar conversions
+## per resolution for nothing.
+func _clock_civil_window(season: String, season_auto: bool, season_progress: float) -> Dictionary:
 	var date := clock_civil_date(season, season_auto, season_progress)
 	var offset := _offset_for_date(date)
-	var window := _civil_window_jd_at(int(date[0]), int(date[1]), int(date[2]), offset, clock_use_eu_dst())
+	return _civil_window_jd_at(int(date[0]), int(date[1]), int(date[2]), offset, clock_use_eu_dst())
+
+
+func _auto_day_jd(season: String, season_auto: bool, season_progress: float) -> float:
+	# Season-cycle tracking only (a string compare): the winter ->
+	# spring cycle year must advance even on frames the cached
+	# boundaries answer without materialising the civil date/window.
+	_track_season(season, season_auto)
 	# One boundaries fetch per resolution (cached with the events):
 	# the cycle midnight is bounds[0], never a second rebuild.
 	var bounds := _current_boundaries()
@@ -634,11 +710,13 @@ func _auto_day_jd(season: String, season_auto: bool, season_progress: float) -> 
 	if seasonal_day_length:
 		if is_finite(midnight):
 			return midnight + clock_progress
+		var window := _clock_civil_window(season, season_auto, season_progress)
 		return lerpf(float(window["start_jd_utc"]), float(window["end_jd_utc"]), clock_progress)
 	if bounds.is_empty():
 		if is_finite(midnight):
 			return midnight + clock_progress
-		return lerpf(float(window["start_jd_utc"]), float(window["end_jd_utc"]), clock_progress)
+		var fallback_window := _clock_civil_window(season, season_auto, season_progress)
+		return lerpf(float(fallback_window["start_jd_utc"]), float(fallback_window["end_jd_utc"]), clock_progress)
 	for i in BALANCED_BOUNDARIES.size() - 1:
 		var p0: float = BALANCED_BOUNDARIES[i]
 		var p1: float = BALANCED_BOUNDARIES[i + 1]
