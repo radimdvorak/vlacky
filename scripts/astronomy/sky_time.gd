@@ -47,6 +47,15 @@ var custom_second := 0.0
 var game_elapsed_seconds := 0.0
 var time_scale := 1.0
 var time_paused := false
+## Frozen JD while time_paused (held across ALL time modes, so a paused
+## sky never drifts even in "real" mode across device midnight).
+var _frozen_jd_utc := 0.0
+var _frozen_valid := false
+## Continuous season cycle: after a winter -> spring wrap under
+## season_auto the spring window anchors one year later, so the flowing
+## JD never jumps back a year at the turn of the cycle.
+var _cycle_year := 0
+var _last_season := ""
 
 
 static func is_leap_year(year: int) -> bool:
@@ -61,9 +70,9 @@ static func days_in_month(year: int, month: int) -> int:
 
 
 ## EU daylight saving for a civil date: CEST (+120) from the last Sunday of
-## March to the last Sunday of October, CET (+60) otherwise. The switch
-## happens at 01:00 UTC; a night-hour sky date is unaffected by the exact
-## hour, so the date alone decides here.
+## March to the last Sunday of October, CET (+60) otherwise. Date-only
+## helper (status labels); the game-mode resolver evaluates the DST rule
+## at the resulting UTC instant via eu_dst_offset_minutes_at_jd.
 static func eu_dst_offset_minutes(year: int, month: int, day: int) -> int:
 	if month > 3 and month < 10:
 		return 120
@@ -73,6 +82,17 @@ static func eu_dst_offset_minutes(year: int, month: int, day: int) -> int:
 	if month == 3:
 		return 120 if day >= boundary_day else 60
 	return 120 if day < boundary_day else 60
+
+
+## EU DST offset at a UTC instant: CEST from the last Sunday of March
+## 01:00 UTC (inclusive) to the last Sunday of October 01:00 UTC
+## (exclusive), CET outside that window.
+static func eu_dst_offset_minutes_at_jd(jd_utc: float) -> int:
+	var fields := SkyMath.calendar_from_julian_date(jd_utc)
+	var year := int(fields["year"])
+	var start := SkyMath.julian_date(year, 3, _last_sunday_of_month(year, 3), 1, 0, 0.0, 0)
+	var end := SkyMath.julian_date(year, 10, _last_sunday_of_month(year, 10), 1, 0, 0.0, 0)
+	return 120 if jd_utc >= start and jd_utc < end else 60
 
 
 static func _last_sunday_of_month(year: int, month: int) -> int:
@@ -99,7 +119,19 @@ func advance(delta: float, simulation_paused: bool) -> void:
 ## UTC Julian Date for the current state. `season_progress` is the fraction
 ## of the current season-auto interval already elapsed (0 = season start,
 ## 1 = next season); it only matters in "game" mode with an active cycle.
+## While time_paused is set the result is frozen at the pause instant in
+## every mode (game incl. season_auto flow, real, real_date_game_time).
 func resolve_jd_utc(season := "summer", season_auto := false, season_progress := 0.0) -> float:
+	if time_paused:
+		if not _frozen_valid:
+			_frozen_jd_utc = _resolve_jd_utc_unfrozen(season, season_auto, season_progress)
+			_frozen_valid = true
+		return _frozen_jd_utc
+	_frozen_valid = false
+	return _resolve_jd_utc_unfrozen(season, season_auto, season_progress)
+
+
+func _resolve_jd_utc_unfrozen(season: String, season_auto: bool, season_progress: float) -> float:
 	match time_mode:
 		"real":
 			return SkyMath.julian_date_from_unix(Time.get_unix_time_from_system())
@@ -113,28 +145,48 @@ func resolve_jd_utc(season := "summer", season_auto := false, season_progress :=
 			return _game_jd(season, season_auto, season_progress)
 
 
-func _season_window_jd(season: String, year: int, offset_minutes: int) -> Vector2:
+## Season window as civil-calendar JD numbers (offset 0 spelling). A plain
+## Dictionary of 64-bit floats: Vector2 would store 32-bit floats and round
+## a JD near 2.46M to whole 6-hour steps, silently dropping the zone
+## offset (a ~30 degree sphere error).
+func _season_window_jd(season: String, year: int) -> Dictionary:
 	var start: Array = SEASON_START.get(season, [6, 1])
 	var index := SEASON_ORDER.find(season)
 	var next_season: String = SEASON_ORDER[(index + 1) % SEASON_ORDER.size()] if index >= 0 else "summer"
 	var next_start: Array = SEASON_START[next_season]
 	var next_year := year + 1 if next_season == "spring" else year
-	var jd_start := SkyMath.julian_date(year, int(start[0]), int(start[1]), 0, 0, 0.0, offset_minutes)
-	var jd_end := SkyMath.julian_date(next_year, int(next_start[0]), int(next_start[1]), 0, 0, 0.0, offset_minutes)
-	return Vector2(jd_start, jd_end)
+	var jd_start := SkyMath.julian_date(year, int(start[0]), int(start[1]), 0, 0, 0.0, 0)
+	var jd_end := SkyMath.julian_date(next_year, int(next_start[0]), int(next_start[1]), 0, 0, 0.0, 0)
+	return {"start": jd_start, "end": jd_end}
+
+
+## Civil time (local wall clock as JD numbers) of the game-mode night:
+## season window fraction + night hour + elapsed simulated seconds.
+func _game_civil_jd(season: String, season_auto: bool, season_progress: float) -> float:
+	if season_auto and _last_season == "winter" and season == "spring":
+		_cycle_year += 1
+	_last_season = season
+	var fraction := clampf(season_progress, 0.0, 1.0) if season_auto else 0.5
+	var window := _season_window_jd(season, anchor_year + _cycle_year)
+	var civil_midnight: float = lerpf(float(window["start"]), float(window["end"]), fraction)
+	return civil_midnight + night_hour / 24.0 + game_elapsed_seconds / 86400.0
 
 
 func _game_jd(season: String, season_auto: bool, season_progress: float) -> float:
-	var offset_minutes := utc_offset_minutes
-	var window := _season_window_jd(season, anchor_year, 0)
-	var fraction := clampf(season_progress, 0.0, 1.0) if season_auto else 0.5
-	var naive_midnight := window.x + fraction * (window.y - window.x)
-	if game_dst_eu:
-		var fields := SkyMath.calendar_from_julian_date(naive_midnight)
-		offset_minutes = eu_dst_offset_minutes(int(fields["year"]), int(fields["month"]), int(fields["day"]))
-		window = _season_window_jd(season, anchor_year, offset_minutes)
-		naive_midnight = window.x + fraction * (window.y - window.x)
-	return naive_midnight + night_hour / 24.0 + game_elapsed_seconds / 86400.0
+	var civil_jd := _game_civil_jd(season, season_auto, season_progress)
+	if not game_dst_eu:
+		return civil_jd - float(utc_offset_minutes) / 1440.0
+	# Evaluate EU DST at the resulting UTC instant (not the pre-shift
+	# date): guess from the civil date, then settle at the fixed point.
+	var fields := SkyMath.calendar_from_julian_date(civil_jd)
+	var offset := eu_dst_offset_minutes(int(fields["year"]), int(fields["month"]), int(fields["day"]))
+	for _step in 3:
+		var at_utc := civil_jd - float(offset) / 1440.0
+		var settled := eu_dst_offset_minutes_at_jd(at_utc)
+		if settled == offset:
+			break
+		offset = settled
+	return civil_jd - float(offset) / 1440.0
 
 
 ## Effective civil offset (minutes) for a game-mode date, honouring the
@@ -142,6 +194,6 @@ func _game_jd(season: String, season_auto: bool, season_progress: float) -> floa
 func effective_offset_minutes(season := "summer", season_auto := false, season_progress := 0.0) -> int:
 	if time_mode == "game" and game_dst_eu:
 		var jd := resolve_jd_utc(season, season_auto, season_progress)
-		var fields := SkyMath.calendar_from_julian_date(jd + float(utc_offset_minutes) / 1440.0)
-		return eu_dst_offset_minutes(int(fields["year"]), int(fields["month"]), int(fields["day"]))
+		var civil_jd := _game_civil_jd(season, season_auto, season_progress)
+		return int(roundi((civil_jd - jd) * 1440.0))
 	return utc_offset_minutes

@@ -245,6 +245,42 @@ static func _time_checks(check: Callable) -> void:
 	game_time.time_paused = true
 	game_time.advance(120.0, false)
 	check.call(absf(game_time.game_elapsed_seconds - 120.0) < 1e-9, "Paused sky time does not advance either")
+	# Exact UTC instants in game mode: the season window must survive in
+	# 64-bit JD (a 32-bit Vector2 rounded it to 6-hour steps, eating the
+	# zone offset). Summer mid-window is 17 Jul 22:00 CEST = 20:00 UTC;
+	# winter mid-window is 15 Jan 22:00 CET = 21:00 UTC.
+	var exact_time = SkyTime.new()
+	var summer_jd: float = exact_time.resolve_jd_utc("summer", false, 0.0)
+	check.call(absf(summer_jd - SkyMath.julian_date(2026, 7, 17, 20, 0, 0.0, 0)) < 1e-6, "Game summer 22:00 CEST is exactly 20:00 UTC (got %.6f)" % summer_jd)
+	var winter_jd: float = exact_time.resolve_jd_utc("winter", false, 0.0)
+	check.call(absf(winter_jd - SkyMath.julian_date(2027, 1, 15, 21, 0, 0.0, 0)) < 1e-6, "Game winter 22:00 CET is exactly 21:00 UTC (got %.6f)" % winter_jd)
+	# EU DST evaluated at the UTC instant: last Sunday of March 2026 is the
+	# 29th, last Sunday of October the 25th; switch at 01:00 UTC sharp.
+	check.call(SkyTime.eu_dst_offset_minutes_at_jd(SkyMath.julian_date(2026, 3, 29, 0, 59, 59.0, 0)) == 60, "CET holds until 01:00 UTC on the last Sunday of March")
+	check.call(SkyTime.eu_dst_offset_minutes_at_jd(SkyMath.julian_date(2026, 3, 29, 1, 0, 0.0, 0)) == 120, "CEST starts at 01:00 UTC on the last Sunday of March")
+	check.call(SkyTime.eu_dst_offset_minutes_at_jd(SkyMath.julian_date(2026, 10, 25, 0, 59, 59.0, 0)) == 120, "CEST holds until 01:00 UTC on the last Sunday of October")
+	check.call(SkyTime.eu_dst_offset_minutes_at_jd(SkyMath.julian_date(2026, 10, 25, 1, 0, 0.0, 0)) == 60, "CET resumes at 01:00 UTC on the last Sunday of October")
+	# Winter -> spring under season_auto flows forward with no year jump.
+	var cycle_time = SkyTime.new()
+	var late_winter: float = cycle_time.resolve_jd_utc("winter", true, 0.999)
+	var early_spring: float = cycle_time.resolve_jd_utc("spring", true, 0.001)
+	check.call(early_spring > late_winter and early_spring - late_winter < 1.0, "season_auto winter->spring is continuous (no backward year jump)")
+	# Midnight crossing by elapsed simulated seconds stays continuous.
+	var flow_time = SkyTime.new()
+	flow_time.night_hour = 23.9
+	var flow_before: float = flow_time.resolve_jd_utc("summer", false, 0.0)
+	flow_time.advance(720.0, false)
+	var flow_after: float = flow_time.resolve_jd_utc("summer", false, 0.0)
+	check.call(absf((flow_after - flow_before) - 720.0 / 86400.0) < 1e-9, "Game time flows across midnight without a jump")
+	# Pause freezes the resolved JD in every mode, even when the inputs
+	# (season progress, real clock) keep changing underneath.
+	for mode in ["game", "real", "real_date_game_time"]:
+		var frozen_time = SkyTime.new()
+		frozen_time.time_mode = mode
+		frozen_time.time_paused = true
+		var frozen_a: float = frozen_time.resolve_jd_utc("summer", true, 0.1)
+		var frozen_b: float = frozen_time.resolve_jd_utc("winter", true, 0.9)
+		check.call(frozen_a == frozen_b, "Paused sky time freezes the JD in mode %s" % mode)
 	# CLI overrides: applied when valid, ignored when not, never fatal.
 	var cli = SkyState.new()
 	check.call(cli.apply_cli_arguments(PackedStringArray(["--sky-datetime=2026-07-15T22:30:00", "--sky-tz=120", "--sky-style=vivid", "--sky-lat=49.5", "--sky-lon=16.5", "--sky-twinkle=0", "--sky-time-scale=60"])), "Valid --sky-* CLI overrides apply")
