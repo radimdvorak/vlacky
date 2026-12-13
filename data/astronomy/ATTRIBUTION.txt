@@ -1,0 +1,14 @@
+Yale Bright Star Catalogue, 5th Revised Edition
+CDS VizieR V/50 -- Hoffleit, D. & Warren, W. H. Jr. (1991)
+
+The star positions, magnitudes and colours in data/astronomy/bsc5_stars.bin
+were derived from the Bright Star Catalogue, 5th Revised Ed. (Hoffleit &
+Warren 1991), distributed by the NASA Astronomical Data Center (ADC) and
+the Centre de Donnees astronomiques de Strasbourg (CDS) as VizieR V/50.
+
+The source catalogue is a United States Government work (NASA/GSFC ADC)
+in the public domain. This derived binary catalog may be redistributed
+under the MIT License of this project with this attribution retained.
+
+Suggested scientific citation: Hoffleit, D. & Warren, W. H. Jr. 1991,
+The Bright Star Catalogue, 5th Revised Ed. (Yale University Observatory).

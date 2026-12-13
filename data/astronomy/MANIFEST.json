@@ -1,0 +1,174 @@
+{
+  "format": "AST1 version 1: header (magic, version, count, reserved) + 16-byte little-endian records (ra_rad f32, dec_rad f32, vmag_milli i16, bv_milli i16, hr_id u16, flags u16)",
+  "source_url": "http://tdc-www.harvard.edu/catalogs/bsc5.dat.gz",
+  "cds_version": "VizieR V/50 (Bright Star Catalogue, 5th Revised Ed., Hoffleit & Warren 1991)",
+  "license": "Public Domain (U.S. Government work, NASA/ADC)",
+  "attribution": "Hoffleit & Warren 1991, Bright Star Catalogue 5th Revised Ed.; CDS VizieR V/50",
+  "input_sha256": "0471ced07fc241e625613baa689b2fa5f4b59fd733f731003e57d2d436036cdb",
+  "output_sha256": "a35816e1b20ad86aaf78ba05eb7f7599ba9f44fcfe3ca2403cd61a4b4341281a",
+  "star_count": 5080,
+  "max_mag": 6.0,
+  "magnitude_range": {
+    "min": -1.46,
+    "max": 6.0
+  },
+  "skipped": {
+    "invalid": 0,
+    "duplicate": 0,
+    "too_faint": 4016,
+    "no_magnitude": 14
+  },
+  "columns_1_based": {
+    "HR": [
+      1,
+      4
+    ],
+    "Name": [
+      5,
+      14
+    ],
+    "RAh": [
+      76,
+      77
+    ],
+    "RAm": [
+      78,
+      79
+    ],
+    "RAs": [
+      80,
+      83
+    ],
+    "DE-": [
+      84,
+      84
+    ],
+    "DEd": [
+      85,
+      86
+    ],
+    "DEm": [
+      87,
+      88
+    ],
+    "DEs": [
+      89,
+      90
+    ],
+    "Vmag": [
+      103,
+      107
+    ],
+    "B-V": [
+      110,
+      114
+    ]
+  },
+  "control_stars": [
+    {
+      "hr_id": 424,
+      "name": "1Alp UMi",
+      "vmag": 2.02,
+      "bv": 0.6,
+      "ra_deg": 37.952917,
+      "dec_deg": 89.264167
+    },
+    {
+      "hr_id": 2491,
+      "name": "9Alp CMa",
+      "vmag": -1.46,
+      "bv": 0.0,
+      "ra_deg": 101.287083,
+      "dec_deg": -16.716111
+    },
+    {
+      "hr_id": 7001,
+      "name": "3Alp Lyr",
+      "vmag": 0.03,
+      "bv": 0.0,
+      "ra_deg": 279.234583,
+      "dec_deg": 38.783611
+    },
+    {
+      "hr_id": 2061,
+      "name": "58Alp Ori",
+      "vmag": 0.5,
+      "bv": 1.85,
+      "ra_deg": 88.792917,
+      "dec_deg": 7.406944
+    },
+    {
+      "hr_id": 1713,
+      "name": "19Bet Ori",
+      "vmag": 0.12,
+      "bv": -0.03,
+      "ra_deg": 78.634583,
+      "dec_deg": -8.201667
+    },
+    {
+      "hr_id": 7924,
+      "name": "50Alp Cyg",
+      "vmag": 1.25,
+      "bv": 0.09,
+      "ra_deg": 310.357917,
+      "dec_deg": 45.280278
+    },
+    {
+      "hr_id": 7557,
+      "name": "53Alp Aql",
+      "vmag": 0.77,
+      "bv": 0.22,
+      "ra_deg": 297.695833,
+      "dec_deg": 8.868333
+    },
+    {
+      "hr_id": 5340,
+      "name": "16Alp Boo",
+      "vmag": -0.04,
+      "bv": 1.23,
+      "ra_deg": 213.915417,
+      "dec_deg": 19.1825
+    },
+    {
+      "hr_id": 4301,
+      "name": "50Alp UMa",
+      "vmag": 1.79,
+      "bv": 1.07,
+      "ra_deg": 165.932083,
+      "dec_deg": 61.750833
+    },
+    {
+      "hr_id": 5191,
+      "name": "85Eta UMa",
+      "vmag": 1.86,
+      "bv": -0.19,
+      "ra_deg": 206.885,
+      "dec_deg": 49.313333
+    },
+    {
+      "hr_id": 1708,
+      "name": "13Alp Aur",
+      "vmag": 0.08,
+      "bv": 0.8,
+      "ra_deg": 79.1725,
+      "dec_deg": 45.998056
+    },
+    {
+      "hr_id": 3982,
+      "name": "32Alp Leo",
+      "vmag": 1.35,
+      "bv": -0.11,
+      "ra_deg": 152.092917,
+      "dec_deg": 11.967222
+    },
+    {
+      "hr_id": 1457,
+      "name": "87Alp Tau",
+      "vmag": 0.85,
+      "bv": 1.54,
+      "ra_deg": 68.98,
+      "dec_deg": 16.509167
+    }
+  ],
+  "build_command": "python tools/astronomy/build_star_catalog.py --input <catalog.gz> (offline replay) or without --input to download from CDS"
+}
