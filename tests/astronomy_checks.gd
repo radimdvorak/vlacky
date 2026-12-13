@@ -65,6 +65,8 @@ static func run(check: Callable) -> void:
 	_palette_checks(check)
 	_daylight_checks(check)
 	_review_checks(check)
+	_dst_offset_checks(check)
+	_jump_delivery_checks(check)
 
 
 static func _altaz_deg(jd_utc: float, ref: Array, catalog, lat := 49.0, lon := 16.0) -> Vector2:
@@ -738,6 +740,13 @@ static func _body_checks(check: Callable) -> void:
 	fb_sky._fb_last_msec -= 300
 	fb_sky.update_bodies(fb_jd + 3.0 / 24.0, LAT, LON, 0.0, "clear", true)
 	check.call(fb_sky.fallback_moon_regens == 3 and fb_sky._moon_std_material.albedo_texture != fb_tex_before, "Fallback Moon texture rebakes on style switch at frozen time (regens %d)" % fb_sky.fallback_moon_regens)
+	# Review P2: a style switch INSIDE the 250 ms throttle window (no
+	# _fb_last_msec rewind) must still rebake at once — the old code
+	# returned early and the previous style's texture stayed.
+	var fb_tex_c = fb_sky._moon_std_material.albedo_texture
+	fb_sky.state.moon_style = "A"
+	fb_sky.update_bodies(fb_jd + 3.0 / 24.0, LAT, LON, 0.0, "clear", true)
+	check.call(fb_sky.fallback_moon_regens == 4 and fb_sky._moon_std_material.albedo_texture != fb_tex_c, "Fallback Moon texture rebakes immediately on style switch inside the throttle (regens %d)" % fb_sky.fallback_moon_regens)
 	fb_sky.state.moon_style = "B"
 	var fb_material: StandardMaterial3D = fb_sky._make_moon_std_material()
 	check.call(fb_material.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and fb_material.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_ALWAYS and fb_material.cull_mode == BaseMaterial3D.CULL_DISABLED, "Fallback Moon material is unshaded, depth-writing and double-sided")
@@ -1053,6 +1062,39 @@ static func _daylight_checks(check: Callable) -> void:
 	if absf(clock.clock_progress - analytic) > 0.5:
 		error_seconds = (1.0 - absf(clock.clock_progress - analytic)) * 1200.0
 	check.call(error_seconds < 1.0 and clock.day_date_offset == 10, "Ten variable-delta days stay deterministic (error %.4f s, offset %d)" % [error_seconds, clock.day_date_offset])
+	# Review P1/P2: a day wrap inside ONE fixed seasonal date (the
+	# season_auto fraction held) always rolls the civil date by a day,
+	# so the JD crosses 0.999 -> 0.001 monotonically once the next
+	# date's events replace the cache (Main refreshes on rollover;
+	# mirrored here). The former unoffset wrap under season_auto
+	# returned to the same cycle's start, ~a day backwards.
+	for season_auto_now in [true, false]:
+		var wrap_time = SkyTime.new()
+		wrap_time.clock_mode = "auto"
+		wrap_time.set_clock_progress(0.999)
+		var wdate: Array = wrap_time.clock_civil_date("summer", season_auto_now, 0.5)
+		var woff: int = wrap_time.clock_offset_minutes("summer", season_auto_now, 0.5)
+		var w_triple := func(at_date: Array) -> Array:
+			var noon := SkyMath.julian_date(int(at_date[0]), int(at_date[1]), int(at_date[2]), 12, 0, 0.0, 0)
+			var pf2 := SkyMath.calendar_from_julian_date(noon - 1.0)
+			var nf2 := SkyMath.calendar_from_julian_date(noon + 1.0)
+			return [
+				SunMoon.sun_events(int(pf2["year"]), int(pf2["month"]), int(pf2["day"]), 49.0, 16.0, woff, true),
+				SunMoon.sun_events(int(at_date[0]), int(at_date[1]), int(at_date[2]), 49.0, 16.0, woff, true),
+				SunMoon.sun_events(int(nf2["year"]), int(nf2["month"]), int(nf2["day"]), 49.0, 16.0, woff, true),
+			]
+		var w_events: Array = w_triple.call(wdate)
+		wrap_time.set_clock_events("wrap", w_events[1], w_events[0], w_events[2])
+		var wrap_before: float = wrap_time.resolve_jd_utc("summer", season_auto_now, 0.5)
+		var wraps_now: int = wrap_time.add_clock_progress(0.002)
+		var ndate: Array = wrap_time.clock_civil_date("summer", season_auto_now, 0.5)
+		var n_events: Array = w_triple.call(ndate)
+		wrap_time.set_clock_events("wrap-next", n_events[1], n_events[0], n_events[2])
+		var wrap_after: float = wrap_time.resolve_jd_utc("summer", season_auto_now, 0.5)
+		var shifted := SkyMath.calendar_from_julian_date(SkyMath.julian_date(int(wdate[0]), int(wdate[1]), int(wdate[2]), 12, 0, 0.0, 0) + 1.0)
+		var expect_next := [int(shifted["year"]), int(shifted["month"]), int(shifted["day"])]
+		check.call(wraps_now == 1 and ndate == expect_next and wrap_after > wrap_before and (wrap_after - wrap_before) * 86400.0 < 7200.0,
+			"Day wrap 0.999 -> 0.001 rolls the civil date and stays monotonic (season_auto=%s, step %.1f s)" % [str(season_auto_now), (wrap_after - wrap_before) * 86400.0])
 
 
 ## Independent-review regressions (Codex Sol, aae78df): balanced-day
@@ -1126,3 +1168,89 @@ static func _review_checks(check: Callable) -> void:
 	# The time-jump flag rides on the sample for light, stars and discs.
 	var jumped: Dictionary = DayLight.sample(0.0, false, 10.0, 0.5, true, "evening", "clear", true, false, 0.0, NAN, true)
 	check.call(bool(jumped.get("time_jump", false)), "DayLight sample carries the time-jump flag")
+
+
+## Review P1 (DST offsets): every displayed event carries the offset
+## of its own instant (spring sunrise is already CEST while the
+## displayed hour is still CET; autumn sunset is CET while the early
+## morning is still CEST), and a frozen "real" sky keeps the offset
+## of the frozen instant across a DST change instead of following
+## the live system bias.
+static func _dst_offset_checks(check: Callable) -> void:
+	var eu_time = SkyTime.new()
+	var spring_early := SkyMath.julian_date(2026, 3, 29, 0, 30, 0.0, 0)
+	var spring_late := SkyMath.julian_date(2026, 3, 29, 1, 30, 0.0, 0)
+	check.call(eu_time.offset_at_jd(spring_early) == 60 and eu_time.offset_at_jd(spring_late) == 120,
+		"EU offset flips at the spring transition instant (2026-03-29 01:00 UTC)")
+	var spring_events: Dictionary = SunMoon.sun_events(2026, 3, 29, 49.0, 16.0, 60, true)
+	var spring_rise := float(spring_events["sunrise_jd_utc"])
+	check.call(eu_time.offset_at_jd(spring_rise) == 120,
+		"Spring sunrise on the DST day formats with its own CEST offset")
+	var rise_cet := SkyMath.calendar_from_julian_date(spring_rise + 60.0 / 1440.0)
+	var rise_cest := SkyMath.calendar_from_julian_date(spring_rise + 120.0 / 1440.0)
+	check.call(int(rise_cest["hour"]) == int(rise_cet["hour"]) + 1,
+		"Per-event offset moves the spring sunrise by exactly the DST hour")
+	var autumn_early := SkyMath.julian_date(2026, 10, 25, 0, 30, 0.0, 0)
+	var autumn_late := SkyMath.julian_date(2026, 10, 25, 1, 30, 0.0, 0)
+	check.call(eu_time.offset_at_jd(autumn_early) == 120 and eu_time.offset_at_jd(autumn_late) == 60,
+		"EU offset flips at the autumn transition instant (2026-10-25 01:00 UTC)")
+	var autumn_events: Dictionary = SunMoon.sun_events(2026, 10, 25, 49.0, 16.0, 120, true)
+	var autumn_set := float(autumn_events["sunset_jd_utc"])
+	check.call(eu_time.offset_at_jd(autumn_set) == 60,
+		"Autumn sunset on the DST day formats with its own CET offset")
+	# Frozen "real" source across the spring transition: the injected
+	# providers place the live clock before/after 01:00 UTC while the
+	# pause holds the frozen JD (and its CET offset) in between.
+	var holder := {"unix": SkyMath.unix_from_calendar(2026, 3, 29, 0, 30, 0.0, 0)}
+	var real_time = SkyTime.new()
+	real_time.time_mode = "real"
+	real_time.real_now_provider = func() -> float: return float(holder["unix"])
+	real_time.real_offset_provider = func(unix_sec: float) -> int:
+		return SkyTime.eu_dst_offset_minutes_at_jd(SkyMath.julian_date_from_unix(unix_sec))
+	var real_jd0: float = real_time.resolve_jd_utc()
+	check.call(real_time.offset_at_jd(real_jd0) == 60, "Real source before the spring transition reads CET")
+	real_time.time_paused = true
+	var frozen_jd: float = real_time.resolve_jd_utc()
+	holder["unix"] = float(holder["unix"]) + 7200.0
+	check.call(is_equal_approx(frozen_jd, real_jd0) and real_time.offset_at_jd(frozen_jd) == 60,
+		"Frozen real JD keeps its CET offset after the DST change")
+	check.call(real_time.offset_at_jd(SkyMath.julian_date_from_unix(float(holder["unix"]))) == 120,
+		"Per-instant real offset answers CEST after the transition")
+	real_time.time_paused = false
+	var live_jd: float = real_time.resolve_jd_utc()
+	check.call(absf((live_jd - real_jd0) * 86400.0 - 7200.0) < 1.0 and real_time.offset_at_jd(live_jd) == 120,
+		"Unfrozen real source follows the injected clock into CEST")
+
+
+## Review P2 (jump delivery): a DayLight time jump is consumed by the
+## sky exactly once per jump id — the fade snaps and the discs
+## resample on that frame (even a 30-minute leap, below the 1-hour
+## BODY_JUMP and inside the 250 ms throttle), and the flag idling in
+## the stored sample does not force a body pass every frame.
+static func _jump_delivery_checks(check: Callable) -> void:
+	var sky = AstronomicalSky.new()
+	sky.state = SkyState.new()
+	sky.state.set_custom_datetime(2026, 7, 15, 22, 0, 0.0, 120)
+	var source = WorldState.new()
+	source.day_phase = "night"
+	source.day_light_sample = {"star_visibility": 1.0, "twilight_factor": 0.0, "moon_light": 0.0, "time_jump": true, "time_jump_id": 7}
+	source.day_light_revision = 3
+	sky.refresh(source, 0.0, false)
+	var samples_first: int = sky.body_samples
+	check.call(samples_first >= 1 and sky.body_updates == 1 and is_equal_approx(sky._visibility, 1.0),
+		"First jump sample snaps the fade and samples the discs (samples %d, updates %d)" % [samples_first, sky.body_updates])
+	for i in 5:
+		sky.refresh(source, 0.0, false)
+	check.call(sky.body_updates == 1 and sky.body_samples == samples_first,
+		"Stored jump flag does not re-deliver per frame (updates %d, samples %d)" % [sky.body_updates, sky.body_samples])
+	# A 30-minute leap (under BODY_JUMP_JD, inside the real throttle)
+	# with a fresh jump id must resample exactly at the new instant.
+	sky.state.set_custom_datetime(2026, 7, 15, 22, 30, 0.0, 120)
+	source.day_light_sample = {"star_visibility": 1.0, "twilight_factor": 0.0, "moon_light": 0.0, "time_jump": true, "time_jump_id": 8}
+	sky.refresh(source, 0.0, false)
+	check.call(sky.body_samples == samples_first + 1 and sky.body_updates == 2,
+		"30-minute jump resamples the discs once despite the throttle (samples %d, updates %d)" % [sky.body_samples, sky.body_updates])
+	for i in 3:
+		sky.refresh(source, 0.0, false)
+	check.call(sky.body_updates == 2, "Second jump also delivers exactly once (updates %d)" % sky.body_updates)
+	sky.free()

@@ -401,6 +401,7 @@ func _run() -> void:
 	await preload("res://tests/christmas_view_checks.gd").run(self)
 	await preload("res://tests/smoke_variants_checks.gd").run(self)
 	await _render_options_checks()
+	_time_sky_fix_checks()
 	await _finish()
 
 
@@ -3351,3 +3352,97 @@ func _ballast_bed(view) -> MeshInstance3D:
 		var material = node.get_active_material(0)
 		if material is StandardMaterial3D and material.albedo_texture != null and material.albedo_texture.resource_path.contains("ballast"): return node
 	return null
+
+
+## Review regressions for the time/sky fixes (findings 1–4), appended
+## as one new function for an easy merge: (1) a day wrap under a held
+## seasonal date rolls the civil date and keeps the JD monotonic with
+## `season_auto` on and off; (2) the sky panel formats sunrise/sunset
+## with the offset of the event instant on both 2026 DST days;
+## (4) a 150 s real-clock leap (past the unified 120 s threshold,
+## below the former 180 s JD threshold) flags exactly one jump.
+func _time_sky_fix_checks() -> void:
+	var SunMoon = preload("res://scripts/astronomy/sun_moon.gd")
+	var SkyMath = preload("res://scripts/astronomy/sky_math.gd")
+	var SkyTime = preload("res://scripts/astronomy/sky_time.gd")
+	var time = _world.sky_state.time
+	_world.sky_state.time_mode = "game"
+	_world.sky_state.latitude_deg = 49.0
+	_world.sky_state.longitude_deg = 16.0
+	_world.sky_state.seasonal_day_length = false
+	_world._set_season("summer")
+	_world.set_day_auto(true, 10)
+	# (1) Wrap with season_auto held at a fixed fraction (the seasonal
+	# date does not move during the wrap): JD must cross monotonically.
+	_world._set_season_auto(true)
+	_world._season_auto_remaining = _world.season_auto_interval_seconds() * 0.5
+	time.day_date_offset = 0
+	_world._day_events_key = ""
+	_world._day_progress = 0.999
+	time.set_clock_progress(0.999)
+	_world._refresh_day_light(true)
+	var jd_before: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var date_before: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.advance_day_clock(6.0)
+	var jd_after: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var date_after: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var shifted_fields := SkyMath.calendar_from_julian_date(SkyMath.julian_date(int(date_before[0]), int(date_before[1]), int(date_before[2]), 12, 0, 0.0, 0) + 1.0)
+	var expect_next := [int(shifted_fields["year"]), int(shifted_fields["month"]), int(shifted_fields["day"])]
+	_check(jd_after > jd_before and (jd_after - jd_before) * 86400.0 < 7200.0 and date_after == expect_next and time.day_date_offset == 1,
+		"Day wrap under held season_auto rolls the date and keeps the JD monotonic (step %.1f s, offset %d)" % [(jd_after - jd_before) * 86400.0, time.day_date_offset])
+	# Same wrap without season_auto (the control case of the same rule).
+	_world._set_season_auto(false)
+	time.day_date_offset = 0
+	_world._day_events_key = ""
+	_world._day_progress = 0.999
+	time.set_clock_progress(0.999)
+	_world._refresh_day_light(true)
+	jd_before = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.advance_day_clock(6.0)
+	jd_after = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(jd_after > jd_before and (jd_after - jd_before) * 86400.0 < 7200.0 and time.day_date_offset == 1,
+		"Day wrap without season_auto rolls the date and keeps the JD monotonic (step %.1f s)" % ((jd_after - jd_before) * 86400.0))
+	# (2) Panel DST formatting: spring-forward morning (displayed CET,
+	# sunrise already CEST) and fall-back day (displayed early CEST,
+	# sunset already CET). Expected texts are computed independently
+	# from the events with the EU offset at the event instant.
+	for dst_case in [
+		["spring", 0.3098, 0.03, 2026, 3, 29, "sunrise_jd_utc", "sunrise"],
+		["autumn", 0.599, 0.01, 2026, 10, 25, "sunset_jd_utc", "sunset"],
+	]:
+		_world._set_season(dst_case[0])
+		_world._set_season_auto(true)
+		_world._season_auto_remaining = _world.season_auto_interval_seconds() * (1.0 - float(dst_case[1]))
+		time.day_date_offset = 0
+		_world._day_events_key = ""
+		_world._day_progress = float(dst_case[2])
+		time.set_clock_progress(float(dst_case[2]))
+		_world._refresh_day_light(true)
+		var status: Dictionary = _world.sky_panel_status()
+		var dst_events: Dictionary = SunMoon.sun_events(int(dst_case[3]), int(dst_case[4]), int(dst_case[5]), 49.0, 16.0, 60, true)
+		var event_jd := float(dst_events[dst_case[6]])
+		var event_offset: int = SkyTime.eu_dst_offset_minutes_at_jd(event_jd)
+		var event_fields := SkyMath.calendar_from_julian_date(event_jd + float(event_offset) / 1440.0)
+		var expect_text := "%02d:%02d" % [int(event_fields["hour"]), int(event_fields["minute"])]
+		_check(int(event_fields["day"]) == int(dst_case[5]) and String(status[dst_case[7]]) == expect_text,
+			"Panel %s on the %s DST day uses the event offset (%s, expect %s)" % [dst_case[7], dst_case[0], str(status[dst_case[7]]), expect_text])
+	# (4) Unified jump threshold: a 150 s leap of the injected real
+	# clock is past 120 s (the shared threshold) but below the former
+	# 180 s JD threshold — the sample must flag exactly one new jump.
+	_world._set_season_auto(false)
+	_world.sky_state.time_mode = "real"
+	var leap_holder := {"unix": float(Time.get_unix_time_from_datetime_dict({"year": 2026, "month": 7, "day": 15, "hour": 12, "minute": 0, "second": 0}))}
+	_world.sky_state.time.real_now_provider = func(): return float(leap_holder["unix"])
+	_world.set_day_auto(true, 10)
+	_world._day_last_real_unix = 0.0
+	_world._day_snap = false
+	_world.advance_day_clock(1.0)
+	var jump_id0: int = _world._day_jump_id
+	leap_holder["unix"] = float(leap_holder["unix"]) + 150.0
+	_world.advance_day_clock(1.0)
+	_check(bool(_world.world_state.day_light_sample.get("time_jump", false)) and _world._day_jump_id == jump_id0 + 1 and not _world._day_snap,
+		"150 s real leap flags one unified time jump (id %d -> %d)" % [jump_id0, _world._day_jump_id])
+	_world.sky_state.time.real_now_provider = Callable()
+	_world.sky_state.time_mode = "game"
+	_world._set_day_phase("day")
+	_world._set_season("summer")

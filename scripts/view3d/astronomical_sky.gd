@@ -73,6 +73,18 @@ var renderer_resolved := false
 ## steady frames and camera-only movement must not move this counter.
 var uniform_writes := 0
 var _uniform_cache := {}
+## Last star-material inputs actually written: refresh separates the
+## material handling from camera movement, so a camera-only frame
+## re-places the transform and never re-evaluates the uniforms.
+var _mat_vis := NAN
+var _mat_weather := ""
+var _mat_style := ""
+var _mat_twinkle := false
+var _mat_valid := false
+## time_jump_id of the last DayLight jump this sky consumed: a jump
+## sample snaps the fade and forces exactly one disc resample, then
+## the flag idles in the stored sample without re-delivering.
+var _consumed_jump_id := -1
 var standard_material: StandardMaterial3D
 var _visibility := 0.0
 var _built := false
@@ -162,6 +174,12 @@ var _fb_last_screen := 0.0
 var _fb_last_msec := 0
 var _fb_last_style := ""
 var _fb_last_q := -999.0
+## A fallback bake was throttled (geometry moved inside the 250 ms
+## window): refresh keeps re-placing the bodies until the window
+## opens and the pending bake lands, instead of dropping it (review
+## P2: a frozen instant never places again on its own).
+var _fb_pending := false
+var _last_body_style := ""
 ## Last DayLight revision / camera centre the bodies were placed at;
 ## refresh skips the body update entirely while neither moved (and the
 ## JD stayed inside the sampled bracket), so steady frames allocate
@@ -253,6 +271,7 @@ func _requested_renderer() -> String:
 func set_renderer_kind(kind: String) -> void:
 	renderer_kind = kind if kind in ["shader", "standard", "off"] else "shader"
 	renderer_resolved = true
+	_mat_valid = false
 	_std_built = false
 	_std_has_surface = false
 	_std_was_visible = false
@@ -453,10 +472,17 @@ func build_standard_mesh(basis: Basis, radius: float, visibility: float, mag_lim
 ## material; camera-only movement re-places transforms every frame but
 ## must not rewrite uniforms. `uniform_writes` counts real writes.
 func _write_uniform(mat: Material, key: String, value: Variant) -> void:
-	var cache_key := "%d:%s" % [mat.get_instance_id(), key]
-	if _uniform_cache.has(cache_key) and _uniform_cache[cache_key] == value:
+	# Nested per-material cache (instance id -> key -> value): the flat
+	# "%d:%s" cache key formatted a fresh string on every call, i.e. an
+	# allocation per uniform per frame even when nothing was written.
+	var mat_id := mat.get_instance_id()
+	var by_mat = _uniform_cache.get(mat_id)
+	if by_mat == null:
+		by_mat = {}
+		_uniform_cache[mat_id] = by_mat
+	if by_mat.has(key) and by_mat[key] == value:
 		return
-	_uniform_cache[cache_key] = value
+	by_mat[key] = value
 	uniform_writes += 1
 	if mat is ShaderMaterial:
 		(mat as ShaderMaterial).set_shader_parameter(key, value)
@@ -492,14 +518,21 @@ func refresh(source: State, delta: float, snap := false) -> void:
 	var target := target_visibility(source.day_phase)
 	# II-C: the DayLight sample (continuous twilight / moon dimming) wins
 	# over the discrete phase target when Main has sampled it. A sample
-	# time jump (review P2.6) snaps the fade, like an explicit snap.
+	# time jump (review P2.6) snaps the fade, like an explicit snap —
+	# but exactly once per jump id: the flag idles in the stored sample
+	# until the next sample overwrites it, and re-delivering it every
+	# frame forced a body pass per frame (review P2).
 	var sample_jump := false
+	var jump_now := false
 	if state.is_astronomical() and "day_light_sample" in source:
 		var live_sample = source.get("day_light_sample")
 		if live_sample is Dictionary and live_sample.has("star_visibility"):
 			target = clampf(float(live_sample["star_visibility"]), 0.0, 1.0)
 			sample_jump = bool(live_sample.get("time_jump", false))
-	if snap or not smooth or sample_jump:
+			if sample_jump and int(live_sample.get("time_jump_id", 0)) != _consumed_jump_id:
+				jump_now = true
+				_consumed_jump_id = int(live_sample.get("time_jump_id", 0))
+	if snap or not smooth or jump_now:
 		_visibility = target
 	elif delta > 0.0:
 		_visibility = move_toward(_visibility, target, delta * FADE_PER_SECOND)
@@ -525,28 +558,37 @@ func refresh(source: State, delta: float, snap := false) -> void:
 					revision = int(source.get("day_light_revision"))
 		# Real-time throttle: leaving the bracket only wakes the bodies
 		# ~4x per real second (fast auto timelapse included); a time jump
-		# (backwards JD, >1h from the last sample) or a new DayLight
-		# revision (manual phase / date change resamples in Main) wakes
-		# them at once. Weather/camera/brightness stay immediate because
-		# they only re-place and re-tint from the current bracket.
+		# (backwards JD, >1h from the last sample, or a consumed DayLight
+		# jump) or a new DayLight revision (manual phase / date change
+		# resamples in Main) wakes them at once. Weather/camera/
+		# brightness stay immediate because they only re-place and
+		# re-tint from the current bracket. A consumed jump is forwarded
+		# as `snap` so `update_bodies` resamples exactly at the instant
+		# even for a 3–59 minute leap inside the throttle window (the
+		# former code forced the refresh-side pass with the flag but
+		# handed the discs the original `snap`, so the resample was
+		# throttled away).
 		var prev_jd := float(_prev_body.get("jd", jd))
 		var jd_jump := _prev_body.is_empty() or jd < prev_jd \
 			or not is_finite(_body_last_sample_jd) or absf(jd - _body_last_sample_jd) > BODY_JUMP_JD \
-			or sample_jump
+			or jump_now
 		var real_due := Time.get_ticks_msec() - _body_last_sample_msec >= BODY_MIN_INTERVAL_MSEC
 		var outside_bracket := jd < prev_jd or jd > float(_next_body.get("jd", jd))
 		var need_bodies := snap or revision != _last_body_revision or jd_jump \
 			or (outside_bracket and real_due) \
 			or center.distance_squared_to(_last_body_center) > 0.0001 \
 			or source.weather != _last_body_weather \
+			or _current_moon_style() != _last_body_style \
+			or (_fb_pending and renderer_kind == "standard") \
 			or absf(body_brightness - _body_sky_brightness) > 0.001
 		if need_bodies:
 			_last_body_revision = revision
 			_last_body_center = center
 			_last_body_weather = source.weather
+			_last_body_style = _current_moon_style()
 			_bodies_center = center
 			_bodies_radius = radius
-			update_bodies(jd, state.latitude_deg, state.longitude_deg, body_brightness, source.weather, snap)
+			update_bodies(jd, state.latitude_deg, state.longitude_deg, body_brightness, source.weather, snap or jump_now)
 	else:
 		_hide_bodies()
 	if renderer_kind == "off":
@@ -559,13 +601,24 @@ func refresh(source: State, delta: float, snap := false) -> void:
 	visible = _built and _visibility > 0.002
 	if not _built:
 		return
-	_write_uniform(material, "visibility", _visibility)
-	_write_uniform(material, "cloud_attenuation", weather_attenuation(source.weather))
-	_write_uniform(material, "mag_limit", mag_limit_for(_visibility) + float(style.get("mag_bias", 0.0)))
-	_write_uniform(material, "twinkle", state.twinkle_enabled)
-	_write_uniform(material, "brightness_scale", float(style["brightness"]))
-	_write_uniform(material, "size_scale", float(style["size"]))
-	_write_uniform(material, "saturation", float(style["saturation"]))
+	# Material handling separated from camera movement: the transform
+	# above re-places every frame, but the uniforms are only evaluated
+	# when one of their inputs actually changed (the per-material cache
+	# in `_write_uniform` then still guards the real writes).
+	if not _mat_valid or _mat_vis != _visibility or _mat_weather != source.weather \
+			or _mat_style != state.style_preset or _mat_twinkle != state.twinkle_enabled:
+		_write_uniform(material, "visibility", _visibility)
+		_write_uniform(material, "cloud_attenuation", weather_attenuation(source.weather))
+		_write_uniform(material, "mag_limit", mag_limit_for(_visibility) + float(style.get("mag_bias", 0.0)))
+		_write_uniform(material, "twinkle", state.twinkle_enabled)
+		_write_uniform(material, "brightness_scale", float(style["brightness"]))
+		_write_uniform(material, "size_scale", float(style["size"]))
+		_write_uniform(material, "saturation", float(style["saturation"]))
+		_mat_vis = _visibility
+		_mat_weather = source.weather
+		_mat_style = state.style_preset
+		_mat_twinkle = state.twinkle_enabled
+		_mat_valid = true
 
 
 ## The standard-material fallback frame: the merged mesh sits on the
@@ -964,6 +1017,11 @@ func _place_bodies() -> void:
 			_refresh_fallback_moon()
 			var tint := Color(1.0, 1.0, 1.0).lerp(Color(1.15, 0.85, 0.62), moon_warm * 0.7)
 			_write_uniform(_moon_std_material, "albedo_color", Color(tint.r, tint.g, tint.b, moon_alpha))
+	else:
+		# Below the horizon (or by day) nothing bakes: drop the pending
+		# flag so refresh does not force a body pass per frame until
+		# the Moon rises — the needs-regen check rebakes then anyway.
+		_fb_pending = false
 	# Sun: a cheap disc with a soft glow, warmer and larger at the horizon,
 	# hidden below it and under cloudy weather. It lights nothing.
 	var sun_fade := smoothstep(-2.0, -0.2, sun_alt_deg)
@@ -1047,13 +1105,22 @@ func _fallback_moon_needs_regen() -> bool:
 
 func _refresh_fallback_moon() -> void:
 	if _moon_std_material == null or not _fallback_moon_needs_regen():
+		_fb_pending = false
 		return
 	# Same 250 ms real-time throttle as the star fallback mesh: under a
 	# fast season_auto timelapse the phase geometry crosses the 1-degree
-	# threshold every frame, and rebaking per frame would hitch.
+	# threshold every frame, and rebaking per frame would hitch. Two
+	# exceptions (review P2): a style switch rebakes IMMEDIATELY (it is
+	# a deliberate user change at a possibly frozen instant — throttling
+	# it left the old contrast texture in place until some unrelated
+	# placement), and a throttled geometry bake stays pending so the
+	# next placement after the window lands it instead of dropping it.
+	var style_changed := _fb_last_k >= 0.0 and _current_moon_style() != _fb_last_style
 	var now := Time.get_ticks_msec()
-	if fallback_moon_regens > 0 and now - _fb_last_msec < 250:
+	if fallback_moon_regens > 0 and not style_changed and now - _fb_last_msec < 250:
+		_fb_pending = true
 		return
+	_fb_pending = false
 	_fb_last_msec = now
 	var image := build_fallback_moon_image(moon_sun_local, moon_q_deg, moon_style_contrast(_current_moon_style()))
 	_moon_std_material.albedo_texture = ImageTexture.create_from_image(image)
