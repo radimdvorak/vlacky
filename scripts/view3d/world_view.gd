@@ -1952,8 +1952,8 @@ func _sync_environment() -> void:
 		_sun_energy = 0.11
 		sky_top = Color("182438") if cloudy else Color("0c1830")
 		horizon = Color("28364c") if cloudy else Color("1e3150")
-		_ground_lit = Color(0.30, 0.36, 0.50)
-		_ground_far_lit = Color(0.42, 0.50, 0.66)
+		_ground_lit = Color(0.13, 0.18, 0.30)
+		_ground_far_lit = Color(0.16, 0.22, 0.36)
 	elif dusk:
 		environment.ambient_light_color = Color("b6bfd7")
 		environment.ambient_light_energy = 0.32

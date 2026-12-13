@@ -276,7 +276,7 @@ static func _renderer_checks(check: Callable, catalog) -> void:
 	var jd: float = sky.state.resolve_jd_utc()
 	var basis := SkyMath.j2000_to_world_basis(jd, 49.0, 16.0, true)
 	var radius := 180.0
-	var mesh: ArrayMesh = sky.build_standard_mesh(basis, radius, Vector3.RIGHT, Vector3.UP, 1.0, 6.5, 1.0, 1.0)
+	var mesh: ArrayMesh = sky.build_standard_mesh(basis, radius, 1.0, 6.5, 1.0, 1.0)
 	check.call(mesh.get_surface_count() == 1, "Standard fallback is a single merged mesh (one draw call)")
 	var arrays: Array = mesh.surface_get_arrays(0)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -297,12 +297,40 @@ static func _renderer_checks(check: Callable, catalog) -> void:
 		if centroid.normalized().y <= 0.015:
 			below = true
 	check.call(not below, "No standard-fallback star sits at or below the horizon")
-	var evening_mesh: ArrayMesh = sky.build_standard_mesh(basis, radius, Vector3.RIGHT, Vector3.UP, 0.28, 2.0, 1.0, 1.0)
+	var evening_mesh: ArrayMesh = sky.build_standard_mesh(basis, radius, 0.28, 2.0, 1.0, 1.0)
 	var evening_arrays: Array = evening_mesh.surface_get_arrays(0)
 	var evening_vertices: PackedVector3Array = evening_arrays[Mesh.ARRAY_VERTEX]
 	check.call(evening_vertices.size() > 0 and evening_vertices.size() < vertices.size(), "Evening twilight fallback shows only the bright stars")
 	var material: StandardMaterial3D = sky._make_standard_material()
 	check.call(material.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and material.blend_mode == BaseMaterial3D.BLEND_MODE_ADD and material.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_DISABLED and material.cull_mode == BaseMaterial3D.CULL_DISABLED and material.vertex_color_use_as_albedo and material.albedo_texture != null, "Standard fallback material is unshaded additive with vertex colours and a soft-dot texture")
+	# Tangent quads: every corner offset from its quad centre is perpendicular
+	# to the star direction, so the quad faces the camera (sphere centre) at
+	# any camera orientation and a rebuild on camera turn is never needed.
+	var tangent_ok := true
+	for q in vertices.size() / 4:
+		var center: Vector3 = (vertices[q * 4] + vertices[q * 4 + 1] + vertices[q * 4 + 2] + vertices[q * 4 + 3]) * 0.25
+		var dir := center.normalized()
+		if absf((vertices[q * 4] - center).dot(dir)) > 0.01 * radius * 0.01:
+			tangent_ok = false
+	check.call(tangent_ok, "Standard fallback quads are tangent to the sky sphere")
+	# Zero rebuilds on camera turn: with the sphere, visibility, style,
+	# weather and radius unchanged, the rebuild predicate stays false; only
+	# a sidereal turn of the sphere itself (>= 0.25 deg) forces a rebuild.
+	sky._std_built = true
+	sky._std_built_jd = jd
+	sky._std_built_vis = 1.0
+	sky._std_built_style = sky.state.style_preset
+	sky._std_built_weather = "clear"
+	sky._std_built_radius = radius
+	sky._visibility = 1.0
+	check.call(not sky._standard_needs_rebuild(jd, "clear", radius), "Standard fallback needs no rebuild at the built instant (camera turn changes nothing)")
+	check.call(not sky._standard_needs_rebuild(jd + 0.1 / 360.9856, "clear", radius), "Standard fallback tolerates a small sidereal turn without rebuild")
+	check.call(sky._standard_needs_rebuild(jd + 0.3 / 360.9856, "clear", radius), "Standard fallback rebuilds after a 0.25+ degree sidereal turn")
+	check.call(sky._standard_needs_rebuild(jd, "fog", radius), "Standard fallback rebuilds when the weather changes")
+	# Shared perceptual curves (shader and fallback agree by construction).
+	check.call(AstronomicalSky.star_size_rad(-1.46, 1.0) >= 0.0094, "Sirius-size stars cap at the bright glow radius")
+	check.call(AstronomicalSky.star_size_rad(2.0, 1.0) >= 0.0044 and AstronomicalSky.star_size_rad(2.0, 1.0) <= 0.0062, "Constellation stars keep a readable angular radius")
+	check.call(is_equal_approx(AstronomicalSky.star_size_rad(5.5, 1.0), 0.0028), "Faintest stars keep the 0.0028 rad floor")
 	sky.free()
 
 

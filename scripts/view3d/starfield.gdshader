@@ -9,7 +9,7 @@ shader_type spatial;
 // with depth testing on and depth writing off, so landscape geometry
 // occludes stars exactly at any camera far setting (250 overview, 12 cab).
 // Works in gl_compatibility (OpenGL ES 3.0).
-render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
+render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
 
 uniform float visibility : hint_range(0.0, 1.0) = 1.0;
 uniform float mag_limit = 6.5;
@@ -42,7 +42,12 @@ void vertex() {
 	}
 	vec4 mv = VIEW_MATRIX * MODEL_MATRIX * vec4(VERTEX, 1.0);
 	float dist = length(mv.xyz);
-	float size_rad = 0.0032 * pow(10.0, -0.2 * (vmag - 2.0)) * size_scale;
+	// Perceptual size curve (shared with the standard-material fallback):
+	// first-magnitude stars glow at 0.0078-0.0095 rad, constellation stars
+	// (mag 1.5-3.2) stay readable at 0.0044-0.0065 rad and the faintest
+	// catalog stars keep a 0.0028 rad floor so they never vanish into
+	// sub-pixel noise at tablet render scales.
+	float size_rad = clamp(0.0078 * pow(10.0, -0.135 * (vmag - 1.0)), 0.0028, 0.0095) * size_scale;
 	float size_world = size_rad * dist;
 	vec3 mv_pos = mv.xyz + (vec3(1.0, 0.0, 0.0) * UV.x + vec3(0.0, 1.0, 0.0) * UV.y) * size_world;
 	POSITION = PROJECTION_MATRIX * vec4(mv_pos, 1.0);
@@ -57,9 +62,12 @@ void vertex() {
 }
 
 void fragment() {
+	// Additive glow (blend_add, like the standard-material fallback): the
+	// soft halo carries the star colour, star_alpha carries visibility,
+	// extinction and the magnitude fade — no dark rim against the sky.
 	float d = length(corner);
 	float core = 1.0 - smoothstep(0.0, 1.0, d);
-	float intensity = pow(core, 1.6) * 0.75 + (1.0 - smoothstep(0.0, 0.35, d)) * 0.45;
-	ALBEDO = star_color.rgb;
-	ALPHA = clamp(star_alpha * intensity, 0.0, 1.0);
+	float glow = pow(core, 1.8) * 0.8 + (1.0 - smoothstep(0.0, 0.32, d)) * 0.5;
+	ALBEDO = star_color.rgb * glow;
+	ALPHA = clamp(star_alpha, 0.0, 1.0);
 }

@@ -13,7 +13,8 @@ extends Node3D
 ## Renderer choice follows PersonWalk.pick_technique: pick_renderer maps
 ## the requested mode plus device capability to "shader", "standard" (the
 ## built-in-material fallback for shader-unsafe PowerVR devices, one
-## merged above-horizon mesh rebuilt at most every 0.15 degrees) or "off".
+## merged above-horizon mesh whose tangent quads need no rebuild when the
+## camera turns) or "off".
 
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const StarCatalog := preload("res://scripts/astronomy/star_catalog.gd")
@@ -26,12 +27,16 @@ const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.
 const MESH_MAX_MAG := 5.5
 ## Seconds for a full Evening <-> Night star fade at time_scale 1.
 const FADE_PER_SECOND := 0.55
-## Brightness here includes the 2.22x compensation for the 0.45x range baked
-## into vertex colours (byte-normalized mesh colours clamp at 1.0).
+## Brightness here includes the compensation for the 0.45x range baked
+## into vertex colours (byte-normalized mesh colours clamp at 1.0). The
+## presets are deliberately distinct: subtle is calm with a tighter
+## magnitude limit, storybook (the default) makes the constellations read
+## at a glance, vivid is richer and more saturated. "mag_bias" shifts the
+## twilight magnitude limit of the phase.
 const STYLE_PARAMS := {
-	"subtle": {"brightness": 1.82, "size": 0.85, "saturation": 0.30},
-	"storybook": {"brightness": 2.22, "size": 1.0, "saturation": 0.52},
-	"vivid": {"brightness": 2.93, "size": 1.22, "saturation": 0.80},
+	"subtle": {"brightness": 1.70, "size": 0.78, "saturation": 0.30, "mag_bias": -1.0},
+	"storybook": {"brightness": 2.70, "size": 1.0, "saturation": 0.52, "mag_bias": -0.3},
+	"vivid": {"brightness": 3.60, "size": 1.18, "saturation": 0.85, "mag_bias": 0.0},
 }
 
 var state: SkyState
@@ -53,7 +58,6 @@ var _std_built_vis := -1.0
 var _std_built_style := ""
 var _std_built_weather := ""
 var _std_built_radius := 0.0
-var _std_built_fwd := Vector3.ZERO
 
 
 ## Maps a renderer request plus device capability to the renderer that
@@ -62,7 +66,8 @@ var _std_built_fwd := Vector3.ZERO
 ## chooses the shader-free standard material where custom shaders are
 ## unsafe (PowerVR BXM-8-256: DeviceProfile.shadow_workaround_required)
 ## and the custom shader elsewhere; an explicit "shader" falls back to
-## "standard" when the shader itself is unavailable.
+## "standard" when the shader itself is unavailable. The fallback's quads
+## are tangent to the sky sphere, so turning the camera never rebuilds it.
 static func pick_renderer(requested: String, shader_unsafe: bool, shader_available := true) -> String:
 	match requested:
 		"off":
@@ -148,7 +153,7 @@ func _make_standard_material() -> StandardMaterial3D:
 	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.albedo_texture = ImageTexture.create_from_image(image)
-	mat.albedo_color = Color(2.22, 2.22, 2.22, 1.0)
+	mat.albedo_color = Color(2.70, 2.70, 2.70, 1.0)
 	return mat
 
 
@@ -182,6 +187,23 @@ static func weather_attenuation(weather: String) -> float:
 			return 1.0
 
 
+## Perceptual brightness baked into vertex colours (shared by the shader
+## mesh and the standard fallback): physical flux compressed so that
+## constellation stars (mag 1.5-3.2) land near 0.75-1.35 after the preset
+## brightness scale, first-magnitude stars glow brighter and the faintest
+## catalog stars keep a readable floor. The 0.45 factor keeps the fastest
+## star inside the byte-normalized vertex colour range.
+static func _baked_brightness(vmag: float) -> float:
+	return clampf(pow(10.0, -0.12 * (vmag - 1.5)), 0.45, 2.2) * 0.45
+
+
+## Angular radius of a star quad in radians (shared curve with
+## starfield.gdshader): 0.0028 floor for the faintest stars, readable
+## constellation sizes in between, capped glow for the brightest.
+static func star_size_rad(vmag: float, size_scale: float) -> float:
+	return clampf(0.0078 * pow(10.0, -0.135 * (vmag - 1.0)), 0.0028, 0.0095) * size_scale
+
+
 func _build_mesh(max_mag: float) -> ArrayMesh:
 	var count: int = catalog.count_below(max_mag)
 	var vertices := PackedVector3Array()
@@ -196,7 +218,7 @@ func _build_mesh(max_mag: float) -> ArrayMesh:
 	for i in count:
 		var dir: Vector3 = catalog.vectors[i]
 		var vmag: float = catalog.magnitudes[i]
-		var brightness: float = clampf(pow(10.0, -0.4 * (vmag - 2.0)), 0.30, 2.6) * 0.45
+		var brightness: float = _baked_brightness(vmag)
 		var color := SkyMath.bv_to_color(float(catalog.bv_values[i])) * brightness
 		color.a = (vmag + 2.0) / 9.0
 		for corner_index in 4:
@@ -225,18 +247,22 @@ func _build_mesh(max_mag: float) -> ArrayMesh:
 ## Builds the shader-free fallback mesh for one instant: only stars above
 ## the horizon (world_dir.y > 0.015) with twilight extinction, the evening
 ## magnitude limit and weather attenuation baked into vertex alpha, on a
-## sphere of `radius` around the camera (cam_right/cam_up orient the
-## quads). One merged ArrayMesh: one draw call, no node per star. The
-## renderer rebuilds it only when the sphere moved >= 0.15 degrees or the
-## visibility/style/weather changed (see _standard_needs_rebuild).
-func build_standard_mesh(basis: Basis, radius: float, cam_right: Vector3, cam_up: Vector3, visibility: float, mag_limit: float, attenuation: float, size_scale: float) -> ArrayMesh:
+## sphere of `radius` around the camera. Every quad is tangent to the sky
+## sphere at its star direction, so it stays face-on to the view ray from
+## the sphere centre (the camera) for ANY camera orientation: turning the
+## camera needs no rebuild, only a sidereal turn of >= 0.25 degrees or a
+## visibility/style/weather change does (see _standard_needs_rebuild).
+## Brightness reaches the baked colour through the shared perceptual
+## curve; the preset brightness scale goes to the material albedo and the
+## preset saturation into bv_to_color, exactly like the shader path.
+## One merged ArrayMesh: one draw call, no node per star.
+func build_standard_mesh(basis: Basis, radius: float, visibility: float, mag_limit: float, attenuation: float, size_scale: float, saturation := 0.52) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
 	if catalog == null:
 		return ArrayMesh.new()
-	var style_size := size_scale
 	const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]
 	var quad := 0
 	var count: int = catalog.count_below(MESH_MAX_MAG)
@@ -250,14 +276,16 @@ func build_standard_mesh(basis: Basis, radius: float, cam_right: Vector3, cam_up
 		var alpha: float = visibility * attenuation * extinction * mag_fade
 		if alpha < 0.004:
 			continue
-		var brightness: float = clampf(pow(10.0, -0.4 * (vmag - 2.0)), 0.30, 2.6) * 0.45
-		var color := SkyMath.bv_to_color(float(catalog.bv_values[i])) * brightness
+		var color := SkyMath.bv_to_color(float(catalog.bv_values[i]), saturation) * _baked_brightness(vmag)
 		color.a = alpha
-		var size_world: float = 0.0032 * pow(10.0, -0.2 * (vmag - 2.0)) * style_size * radius
+		var size_world: float = star_size_rad(vmag, size_scale) * radius
 		var center: Vector3 = dir * radius
+		var ref := Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT
+		var tangent := dir.cross(ref).normalized()
+		var bitangent := dir.cross(tangent).normalized()
 		for corner_index in 4:
 			var corner: Vector2 = CORNERS[corner_index]
-			vertices.append(center + (cam_right * corner.x + cam_up * corner.y) * size_world)
+			vertices.append(center + (tangent * corner.x + bitangent * corner.y) * size_world)
 			colors.append(color)
 			uvs.append((corner + Vector2.ONE) * 0.5)
 		var base := quad * 4
@@ -318,7 +346,7 @@ func refresh(source: State, delta: float, snap := false) -> void:
 		return
 	material.set_shader_parameter("visibility", _visibility)
 	material.set_shader_parameter("cloud_attenuation", weather_attenuation(source.weather))
-	material.set_shader_parameter("mag_limit", mag_limit_for(_visibility))
+	material.set_shader_parameter("mag_limit", mag_limit_for(_visibility) + float(style.get("mag_bias", 0.0)))
 	material.set_shader_parameter("twinkle", state.twinkle_enabled)
 	material.set_shader_parameter("brightness_scale", float(style["brightness"]))
 	material.set_shader_parameter("size_scale", float(style["size"]))
@@ -326,38 +354,34 @@ func refresh(source: State, delta: float, snap := false) -> void:
 
 
 ## The standard-material fallback frame: the merged mesh sits on the
-## camera (identity rotation; vertices already carry world directions),
-## rebuilt only when the sphere or camera turned >= 0.15 degrees or the
-## baked visibility/style/weather changed. Twinkle is shader-only; the
-## fallback bakes the steady brightness (documented tradeoff).
+## camera (identity rotation; vertices already carry world directions and
+## tangent quads). Turning the camera never rebuilds it — the quads stay
+## perpendicular to the view ray from the sphere centre. It rebuilds only
+## when the star sphere itself turned >= 0.25 degrees or the baked
+## visibility/style/weather changed. The preset brightness scale rides on
+## the material albedo; saturation is baked per star. Twinkle is
+## shader-only; the fallback bakes the steady brightness (tradeoff).
 func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, far_radius: float, style: Dictionary) -> void:
 	transform = Transform3D.IDENTITY
 	mesh_instance.transform = Transform3D(Basis.IDENTITY, center)
 	var radius: float = minf(180.0, far_radius)
-	var cam_right := Vector3.RIGHT
-	var cam_up := Vector3.UP
-	var cam_fwd := Vector3.BACK
-	if is_inside_tree():
-		var cam := get_viewport().get_camera_3d()
-		if cam != null:
-			var cam_basis := cam.global_transform.basis
-			cam_right = cam_basis.x.normalized()
-			cam_up = cam_basis.y.normalized()
-			cam_fwd = -cam_basis.z.normalized()
 	var weather := source.weather
-	if _standard_needs_rebuild(jd, weather, radius, cam_fwd):
-		mesh_instance.mesh = build_standard_mesh(basis, radius, cam_right, cam_up, _visibility, mag_limit_for(_visibility), weather_attenuation(weather), float(style["size"]))
+	var style_brightness := float(style["brightness"])
+	if standard_material != null:
+		standard_material.albedo_color = Color(style_brightness, style_brightness, style_brightness, 1.0)
+	if _standard_needs_rebuild(jd, weather, radius):
+		var mag_limit: float = mag_limit_for(_visibility) + float(style.get("mag_bias", 0.0))
+		mesh_instance.mesh = build_standard_mesh(basis, radius, _visibility, mag_limit, weather_attenuation(weather), float(style["size"]), float(style["saturation"]))
 		_std_built = true
 		_std_built_jd = jd
 		_std_built_vis = _visibility
 		_std_built_style = state.style_preset
 		_std_built_weather = weather
 		_std_built_radius = radius
-		_std_built_fwd = cam_fwd
 	visible = _built and _visibility > 0.002
 
 
-func _standard_needs_rebuild(jd: float, weather: String, radius: float, cam_fwd: Vector3) -> bool:
+func _standard_needs_rebuild(jd: float, weather: String, radius: float) -> bool:
 	if not _std_built:
 		return true
 	if absf(_visibility - _std_built_vis) > 0.02:
@@ -366,9 +390,9 @@ func _standard_needs_rebuild(jd: float, weather: String, radius: float, cam_fwd:
 		return true
 	if absf(radius - _std_built_radius) > 0.5:
 		return true
-	if absf(jd - _std_built_jd) * 360.9856 >= 0.15:
-		return true
-	return cam_fwd.angle_to(_std_built_fwd) >= deg_to_rad(0.15)
+	# Only the sidereal turn of the sphere itself counts (0.25 degrees);
+	# camera orientation is irrelevant thanks to the tangent quads.
+	return absf(jd - _std_built_jd) * 360.9856 >= 0.25
 
 
 ## Instant deterministic update for tests and captures.

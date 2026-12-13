@@ -47,7 +47,9 @@ func run() -> void:
 	world._set_weather("clear")
 	print("World: %d tracks, %d trains, %d features" % [world._tracks.size(), world._trains.size(), world._features.size()])
 
-	# Four seasons at Night, same camera (3D overview looking north-ish).
+	# Four seasons at Night, same camera (3D overview looking south-east:
+	# winter shows Orion+Sirius, spring Leo/Arcturus, summer the Summer
+	# Triangle, autumn Pegasus — sky fills the upper ~60 % of the frame).
 	world._set_day_phase("night")
 	for season in ["spring", "summer", "autumn", "winter"]:
 		await _season_night(season)
@@ -102,7 +104,7 @@ func run() -> void:
 	await _shot("horizon_view")
 
 	# Three style presets at the same summer night.
-	_frame_landscape(-0.5, 36.0, 0.42)
+	_frame_landscape(-2.97, 22.0, 0.02)
 	for preset in ["subtle", "storybook", "vivid"]:
 		sky_state.style_preset = preset
 		_snap_sky()
@@ -111,7 +113,7 @@ func run() -> void:
 	sky_state.style_preset = "storybook"
 
 	# Day vs Evening vs Night, same world and camera, 3D then 2D.
-	_frame_landscape(-0.5, 36.0, 0.42)
+	_frame_landscape(-2.97, 22.0, 0.02)
 	for phase in ["day", "evening", "night"]:
 		world._set_day_phase(phase)
 		_snap_sky()
@@ -171,7 +173,7 @@ func _season_night(season: String) -> void:
 	await _ready_3d()
 	_enter_3d()
 	_setup_sky(season, "astronomical")
-	_frame_landscape(-0.5, 36.0, 0.42)
+	_frame_landscape(-2.97, 22.0, 0.02)
 	await _frames(6)
 
 
