@@ -4570,8 +4570,8 @@ func _finish_feature_placement() -> void:
 			walkways_changed = true
 		if walkways_changed: _walkways.refresh()
 	_commit_object_action()
-	# Figures walking to the moved object keep stale world points; send them anew.
-	if not was_new and not old_xform.is_equal_approx(_feature_original.transform) and _walks != null:
+	# Figures walking across the placed or moved object keep stale world points; send them anew.
+	if (was_new or not old_xform.is_equal_approx(_feature_original.transform)) and _walks != null:
 		_walks.reroute_feature(_feature_original)
 	_landscape.invalidate_clearance()
 	_return_to_hand()

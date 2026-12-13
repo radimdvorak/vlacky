@@ -1681,6 +1681,7 @@ func _walking_figures() -> void:
 	_check(not walks._approach_clear(inside_garden + Vector2(-200, 0), inside_garden, person), "The same garden blocks a walk to another destination")
 	_check(not walks._approach_clear(gardens[0].to_global(Vector2(29, 170)), gardens[0].to_global(Vector2(29, 40)), person, gardens[0]), "An approach through a garden gate post is refused")
 	_check(walks._approach_clear(gardens[0].to_global(Vector2(0, 170)), gardens[0].to_global(Vector2(0, 40)), person, gardens[0]), "An approach through the middle of the gate is allowed")
+	_check(not walks._approach_clear(gardens[0].to_global(Vector2(28, 106)), gardens[0].to_global(Vector2(32, 106)), person, gardens[0]), "A step across a garden gate post body is refused")
 	_check(not walks._approach_clear(gardens[0].to_global(Vector2(-155, 0)), gardens[0].to_global(Vector2(-135, 0)), person), "A short step through a foreign garden fence is refused")
 	var goals: Array = walks._goals(person)
 	_check(goals.size() > 4 and goals[3].feature == gardens[0].get_instance_id(), "The nearer garden has at least four places")
@@ -2173,6 +2174,22 @@ func _yard_entrance_walks() -> void:
 	_stroke([Vector2(380, 200), bin2])
 	Support.settle_animations(self)
 	_check(not arriving.is_moving() and arriving.get_parent() == _world._cargo_layer and arriving.walk_goal.is_empty(), "Deleting the station stops the figure walking to it")
+	# One footpath component whose nearest goal node is stranded behind filtered
+	# fence edges: the search falls back to a farther reachable goal node.
+	await _fresh()
+	_tool(Action.GARDEN)
+	_stroke([Vector2(600, 350)])
+	var looped = _world._features.filter(func(feature): return feature.kind == "garden")[0]
+	_world._walkways.paths.append(PackedVector2Array([Vector2(600, 700), Vector2(600, 454), Vector2(500, 350), Vector2(300, 350), Vector2(600, 200), Vector2(642, 320)]))
+	_world._walkways.refresh()
+	var looper = _walker_at(Vector2(600, 700))
+	var tree_pt: Vector2 = looped.to_global(looped.Art.project(looped.Art.slot_pose("tree_b")))
+	var found: PackedVector2Array = _world._walkways.route(looper.global_position, tree_pt, 240.0, 150.0, Callable(), Callable(_world._walks, "_segment_fence_clear"), Callable(_world._walks, "_goal_link_clear").bind(tree_pt, looper, {}, looped))
+	_check(not found.is_empty(), "The search falls back to a farther reachable goal node in the same component")
+	var found_samples: Array = Array(found)
+	found_samples.append(tree_pt)
+	_check(_passed_near(looped.to_global(Vector2(0, 104.0)), found_samples, 20.0), "The fallback route passes through the gate")
+	_check(_yard_crossings_at_gate(looped, found_samples), "The fallback route does not cross the fence")
 
 
 func _walking_arrival_safety() -> void:

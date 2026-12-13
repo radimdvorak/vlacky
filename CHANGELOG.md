@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Postavičky teď chodí na hřiště a do zahrady vždy vchodem v plotě místo přes plot, a stejně tak z nich vchodem zase vycházejí.
+
 ## [0.36.0] – 2026-12-12
 
 Postavičky i zvířátka ve 3D chodí, mosty jsou nižší a na tabletu ubylo záseků.

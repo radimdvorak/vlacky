@@ -916,7 +916,10 @@ func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, appro
 			admissible.append(node_at)
 		if admissible.is_empty(): continue
 		var remaining: Dictionary = {}
-		for node_at in admissible: remaining[node_at] = true
+		var admissible_index: Dictionary = {}
+		for k in admissible.size():
+			remaining[admissible[k]] = true
+			admissible_index[admissible[k]] = k
 		var cost: Dictionary = {start: 0.0}
 		var came: Dictionary = {}
 		var open: Array = [start]
@@ -928,6 +931,15 @@ func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, appro
 			var current: int = open.pop_at(best)
 			done[current] = true
 			remaining.erase(current)
+			# Once the best-ranked admissible goal not yet done is itself done,
+			# it is the pick: no need to explore on for the stranded ones.
+			if admissible_index.has(current):
+				var preferred := true
+				for k in admissible_index[current]:
+					if not done.has(admissible[k]):
+						preferred = false
+						break
+				if preferred: break
 			for next in _links[current]:
 				if done.has(next): continue
 				if edge_ok.is_valid():

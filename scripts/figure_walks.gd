@@ -449,26 +449,32 @@ func _yard_fence(yard) -> Array:
 
 
 ## The yards of the world, prepared once per planning attempt (see `_begin_yards`).
+## The ready flag separates a prepared empty list (a world without yards) from
+## no preparation at all, so an empty world is not rescanned on every check.
 var _yards_now: Array = []
+var _yards_ready := false
 
 
 func _yards() -> Array:
-	if not _yards_now.is_empty(): return _yards_now
+	if _yards_ready: return _yards_now
 	var result: Array = []
 	for feature in world._features:
 		if is_instance_valid(feature) and "kind" in feature and feature.kind in ["garden", "playground"]: result.append(feature)
 	return result
 
 
-func _begin_yards() -> Array:
-	var previous: Array = _yards_now
+func _begin_yards() -> Dictionary:
+	var previous := {"list": _yards_now, "ready": _yards_ready}
 	_yards_now = []
-	_yards_now = _yards()
+	_yards_ready = true
+	for feature in world._features:
+		if is_instance_valid(feature) and "kind" in feature and feature.kind in ["garden", "playground"]: _yards_now.append(feature)
 	return previous
 
 
-func _end_yards(previous: Array) -> void:
-	_yards_now = previous
+func _end_yards(previous: Dictionary) -> void:
+	_yards_now = previous.list
+	_yards_ready = previous.ready
 
 
 ## The yard whose fenced plot contains `point`, judged by position alone (a
@@ -516,7 +522,8 @@ func _crosses_yard_fence(from: Vector2, to: Vector2, yard) -> bool:
 	for point in fence:
 		low = low.min(point)
 		high = high.max(point)
-	if not Rect2(low, high - low).intersects(Rect2(a, b - a).abs().grow(0.5)): return false
+	# The grow covers the garden gate posts, which stand proud of the fence line.
+	if not Rect2(low, high - low).intersects(Rect2(a, b - a).abs().grow(3.0)): return false
 	for i in fence.size() - 1:
 		if _segments_cross(a, b, fence[i], fence[i + 1]): return true
 	# The garden gate posts stand 5 wide on the fence line at x = ±30: the walk
