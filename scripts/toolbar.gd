@@ -1134,6 +1134,26 @@ func set_day_phase(phase: String) -> void:
 	set_tool(_tool)
 
 
+## Light phase refresh for the automatic cycle (Main._apply_light_change):
+## updates only the day-row buttons instead of re-styling every control
+## through set_tool (the Tab A7 hitch measured ~1 ms PC / far more on
+## the tablet just for set_environment at each automatic transition).
+func set_day_phase_light(phase: String, auto: bool) -> void:
+	if phase in ["morning", "day", "evening", "night"]:
+		_day_phase = phase
+	_day_auto = auto
+	_evening = _day_phase != "day"
+	var day_phase_of := {Action.MORNING: "morning", Action.DAY: "day", Action.EVENING: "evening", Action.NIGHT: "night"}
+	for action in day_phase_of:
+		if not _buttons.has(action): continue
+		_buttons[action].selected = not _day_auto and _day_phase == day_phase_of[action]
+		_buttons[action].soft_selected = _day_auto and _day_phase == day_phase_of[action]
+		_buttons[action].queue_redraw()
+	if _buttons.has(Action.DAY_AUTO):
+		_buttons[Action.DAY_AUTO].selected = _day_auto
+		_buttons[Action.DAY_AUTO].queue_redraw()
+
+
 ## The Obloha switch: selected while the astronomical sky is on.
 func set_sky_astronomical(value: bool) -> void:
 	_sky_astronomical = value

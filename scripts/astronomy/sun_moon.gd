@@ -764,6 +764,13 @@ static func _twilight_pair(samples: Dictionary, alt_func: Callable, threshold_de
 ## day_start_jd_utc, day_end_jd_utc. Threshold: geocentric altitude
 ## -0.833 deg (upper limb with refraction). Search: 10-minute sampling
 ## plus bisection, robust for polar and midnight-crossing days.
+## Worker-thread entry for Main's next-date prefetch: computes the
+## events and stores them into a plain holder dictionary, so the task
+## callable never needs to capture (and keep alive) a scene instance.
+static func prefetch_events_into(holder: Dictionary, year: int, month: int, day: int, lat_deg: float, lon_deg: float, utc_offset_minutes := 60, use_eu_dst := false) -> void:
+	holder["events"] = sun_events(year, month, day, lat_deg, lon_deg, utc_offset_minutes, use_eu_dst)
+
+
 static func sun_events(year: int, month: int, day: int, lat_deg: float, lon_deg: float, utc_offset_minutes := 60, use_eu_dst := false) -> Dictionary:
 	var window := civil_day_window_jd(year, month, day, utc_offset_minutes, use_eu_dst)
 	var alt_func := func(t: float) -> float: return sun_geocentric_altitude_deg(t, lat_deg, lon_deg)
