@@ -102,12 +102,14 @@ func run() -> void:
 	await _frames(6)
 	await _shot("astronomical")
 	# Shader-free standard-material fallback at the same instant/camera.
+	await _await_view()
 	var sky_node = world.view_mode.view.astronomical_sky
+	var prev_kind: String = sky_node.renderer_kind
 	sky_node.set_renderer_kind("standard")
 	_snap_sky()
 	await _frames(6)
 	await _shot("fallback_standard")
-	sky_node.set_renderer_kind("shader")
+	sky_node.set_renderer_kind(prev_kind)
 	_snap_sky()
 
 	# Cab view looking up at the sky (fixture train).
@@ -154,7 +156,7 @@ func run() -> void:
 	for phase in ["day", "evening", "night"]:
 		world._set_day_phase(phase)
 		_snap_sky()
-		await _frames(6)
+		await _await_ground_settled()
 		await _shot("mode_" + phase + "_3d")
 	world._toolbar.visible = true
 	world.view_mode.set_mode(0)
@@ -219,10 +221,12 @@ func _body_shots() -> void:
 	await _body_shot("moon_wax_crescent_c", 2026, 1, 21, 18, 0, 60, "night", "moon", -6.0)
 	sky_state.moon_style = "B"
 	# Shader-free fallback at the same instant.
+	await _await_view()
 	var sky_node = world.view_mode.view.astronomical_sky
+	var prev_kind2: String = sky_node.renderer_kind
 	sky_node.set_renderer_kind("standard")
 	await _body_shot("moon_full_fallback", 2026, 2, 1, 19, 15, 60, "night", "moon", -7.0)
-	sky_node.set_renderer_kind("shader")
+	sky_node.set_renderer_kind(prev_kind2)
 	# Sunrise and sunset from SunMoon.sun_events (disc just clear of / on
 	# the horizon), framed on the Sun itself.
 	var events = SunMoon.sun_events(2026, 7, 15, 49.0, 16.0, 120, true)
@@ -400,15 +404,15 @@ func _village_shots() -> void:
 	sky_state.set_custom_datetime(2026, 2, 1, 19, 15, 0.0, 60)
 	world._set_day_phase("night")
 	_snap_sky()
-	await _frames(6)
+	await _await_ground_settled()
 	await _shot("village_night")
 	world._set_day_phase("evening")
 	_snap_sky()
-	await _frames(6)
+	await _await_ground_settled()
 	await _shot("village_evening")
 	world._set_day_phase("day")
 	_snap_sky()
-	await _frames(6)
+	await _await_ground_settled()
 	await _shot("village_day")
 	world._set_day_phase("night")
 	_snap_sky()
@@ -515,6 +519,9 @@ func _frame_landscape(yaw: float, distance: float, lift: float) -> void:
 ## render in this project) and hide the controls for clean sky shots.
 func _enter_3d() -> void:
 	world.view_mode.view.model_lod_enabled = true
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--soft-daylight=off":
+			world.view_mode.view.soft_daylight = false
 	world._toolbar.visible = false
 	world.view_mode._controls.visible = false
 
@@ -549,6 +556,31 @@ func _shot(name: String) -> void:
 	var path := destination.path_join(name + ".png")
 	var error := image.save_png(path)
 	print("%s %s %s" % [name, image.get_size(), "OK" if error == OK else "ERROR %d" % error])
+
+
+## Waits until the sliced ground-shadow build finishes (tiles stream in
+## over many frames; a fixed frame count races it on slower frames, which
+## showed the flat plate box instead of the textured tiles).
+func _await_ground_settled() -> void:
+	var view = world.view_mode.view
+	if view != null:
+		for i in 1800:
+			var deferred: bool = bool(view.get("ground_shadows_deferred"))
+			var pending: bool = bool(view.ground_shadows.get("pending"))
+			if not deferred and not pending:
+				break
+			await process_frame
+	await _frames(3)
+
+
+## Waits until a 3D view exists (a rebuild frees and recreates it; reading
+## it mid-swap aborts the capture coroutine on a Nil access).
+func _await_view() -> void:
+	for i in 900:
+		if world.view_mode != null and world.view_mode.view != null:
+			return
+		await process_frame
+	push_error("3D view never appeared")
 
 
 func _frames(count: int) -> void:
