@@ -118,7 +118,7 @@ var _ballast_style := 0
 # Set before building to force either path in an isolated diagnostic scene.
 var shadow_compatibility := ShadowCompatibility.detect()
 var environment := Environment.new()
-var _environment_evening := false
+var _environment_phase := "day"
 var _environment_weather := ""
 var _environment_soft := false
 var _environment_set := false
@@ -1916,14 +1916,15 @@ func set_sky(enabled: bool) -> void:
 
 
 func _sync_environment() -> void:
-	if _environment_set and _environment_evening == source.evening and _environment_weather == source.weather and _environment_soft == soft_daylight: return
+	if _environment_set and _environment_phase == source.day_phase and _environment_weather == source.weather and _environment_soft == soft_daylight: return
 	_environment_set = true
-	_environment_evening = source.evening
+	_environment_phase = source.day_phase
 	_sync_christmas_lights(source.evening)
-	chimney_smoke.set_evening(source.evening)
+	chimney_smoke.set_day_phase(source.day_phase)
 	_environment_weather = source.weather
 	_environment_soft = soft_daylight
-	var dusk := source.evening
+	var night := source.day_phase == "night"
+	var dusk := source.is_evening()
 	var cloudy := Weather.is_cloudy(source.weather)
 	var sky_top: Color
 	var horizon: Color
@@ -1931,7 +1932,18 @@ func _sync_environment() -> void:
 	# flat top face gets about 1.7 * ambient + 1.9 * sun. Levels are chosen so a lit
 	# top stays near 1.0 (palette colours are not clipped, which used to turn the
 	# grass into flat lime): a warm sun against a cool ambient shade.
-	if dusk:
+	if night:
+		# A readable storybook midnight blue, never black: cool ambient plus
+		# the existing sun as a faint moonlight key (no new dynamic lights).
+		environment.ambient_light_color = Color("7b95c4")
+		environment.ambient_light_energy = 0.21
+		sun.light_color = Color("9bb4dc")
+		_sun_energy = 0.11
+		sky_top = Color("182438") if cloudy else Color("0c1830")
+		horizon = Color("28364c") if cloudy else Color("1e3150")
+		_ground_lit = Color(0.30, 0.36, 0.50)
+		_ground_far_lit = Color(0.42, 0.50, 0.66)
+	elif dusk:
 		environment.ambient_light_color = Color("b6bfd7")
 		environment.ambient_light_energy = 0.32
 		sun.light_color = Color("efbb94")
@@ -1967,7 +1979,7 @@ func _sync_environment() -> void:
 		horizon = Color("dcebf0")
 		_ground_lit = Color(1.15, 1.18, 1.08)
 		_ground_far_lit = Color(1.77, 1.92, 1.41)
-	sun.rotation_degrees.x = -22 if dusk else -55
+	sun.rotation_degrees.x = -38 if night else (-22 if dusk else -55)
 	refresh_sun()
 	if painted_shadows or hybrid_shadows: ground_shadows.refresh(self)
 	_sky_material.sky_top_color = sky_top
@@ -1982,7 +1994,7 @@ func _sync_environment() -> void:
 	environment.fog_enabled = source.weather == "fog"
 	environment.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	environment.fog_light_color = horizon
-	environment.fog_light_energy = 0.85
+	environment.fog_light_energy = 0.65 if night else 0.85
 	environment.fog_density = 0.025
 	environment.fog_sky_affect = 1.0
 

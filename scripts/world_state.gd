@@ -60,7 +60,53 @@ var season_auto := false
 var season_auto_minutes := 10
 var season_auto_remaining := 600.0
 var weather := "clear"
-var evening := false
+## Canonical light phase of the world: "day", "evening" or "night". The set
+## is ready for the Etapa II cycle morning -> day -> evening -> night ->
+## morning with a continuous twilight_factor / star_visibility.
+const DAY_PHASES := ["day", "evening", "night"]
+var day_phase := "day"
+## Live 0..1 derivations of the phase, maintained by Main on every phase
+## change (never saved): twilight 0 day / 0.5 evening / 1 night; star
+## visibility 0 / 0.28 (first evening stars) / 1 (full night).
+var twilight_factor := 0.0
+var star_visibility := 0.0
+## Backwards-compatible view of the phase: true for both "evening" and
+## "night", so every existing lamp/window/light check keeps working in the
+## Night phase without new dynamic lights. Setting true from "day" enters
+## "evening" (from "night" it stays "night"); setting false enters "day".
+var evening: bool:
+	get: return day_phase != "day"
+	set(value):
+		if value:
+			if day_phase == "day": day_phase = "evening"
+		else:
+			day_phase = "day"
+
+
+func is_evening() -> bool:
+	return day_phase == "evening"
+
+
+func is_night() -> bool:
+	return day_phase == "night"
+
+
+## Sets the phase and its live derivations. Returns false (no change) for a
+## phase outside DAY_PHASES.
+func set_day_phase(phase: String) -> bool:
+	if phase not in DAY_PHASES: return false
+	day_phase = phase
+	match phase:
+		"evening":
+			twilight_factor = 0.5
+			star_visibility = 0.28
+		"night":
+			twilight_factor = 1.0
+			star_visibility = 1.0
+		_:
+			twilight_factor = 0.0
+			star_visibility = 0.0
+	return true
 ## Vánoční mód: the child's choice, saved and undoable. It shows only in winter in December,
 ## see `christmas_active`.
 var christmas := false

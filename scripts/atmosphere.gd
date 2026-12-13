@@ -30,7 +30,9 @@ class EveningPaint extends Node2D:
 
 	func _draw() -> void:
 		if world.in_3d(): return  # A redraw queued just before switching views.
-		draw_rect(get_viewport_rect(), Color(0.08, 0.13, 0.25, 0.38))
+		# Evening keeps its warm dusk veil; Night deepens it (still readable).
+		var veil := Color(0.05, 0.10, 0.24, 0.52) if world._day_phase == "night" else Color(0.08, 0.13, 0.25, 0.38)
+		draw_rect(get_viewport_rect(), veil)
 		# Street lamps glow above the evening tint, so the pool stays warm and visible.
 		var zoom: float = world.get_canvas_transform().get_scale().x
 		var view := get_viewport_rect().grow(120.0 * zoom)

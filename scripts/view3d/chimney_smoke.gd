@@ -365,13 +365,23 @@ func _write_clouds(camera_at: Vector3) -> void:
 
 
 func set_evening(evening: bool) -> void:
-	_evening = evening
+	set_day_phase("evening" if evening else "day")
+
+
+## Day / Evening / Night smoke tint: night smoke is a darker blue-grey.
+func set_day_phase(phase: String) -> void:
+	_evening = phase != "day"
 	if _cloud_material != null:
-		_cloud_material.set_shader_parameter("tint", _evening_tint(evening))
+		_cloud_material.set_shader_parameter("tint", _phase_tint(phase))
+
+
+static func _phase_tint(phase: String) -> Vector3:
+	if phase == "night": return Vector3(0.36, 0.42, 0.56)
+	return Vector3(0.60, 0.63, 0.72) if phase == "evening" else Vector3.ONE
 
 
 static func _evening_tint(evening: bool) -> Vector3:
-	return Vector3(0.60, 0.63, 0.72) if evening else Vector3.ONE
+	return _phase_tint("evening" if evening else "day")
 
 
 func _clear_clouds() -> void:

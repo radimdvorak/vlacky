@@ -230,6 +230,11 @@ var _features: Array[Node2D]:
 var _evening: bool:
 	get: return world_state.evening
 	set(value): world_state.evening = value
+## Canonical light phase ("day" / "evening" / "night"); `_evening` above is
+## its backwards-compatible bool view.
+var _day_phase: String:
+	get: return world_state.day_phase
+	set(value): world_state.day_phase = value
 ## The child's Christmas choice; see `christmas_active` for what is shown.
 var _christmas: bool:
 	get: return world_state.christmas
@@ -559,12 +564,14 @@ func _ready() -> void:
 	_toolbar.season_auto_requested.connect(_set_season_auto)
 	_toolbar.season_auto_minutes_requested.connect(_set_season_auto_minutes)
 	_toolbar.weather_requested.connect(_set_weather)
-	_toolbar.day_requested.connect(func(): _set_evening(false))
+	_toolbar.day_requested.connect(func(): _set_day_phase("day"))
+	_toolbar.night_requested.connect(func(): _set_day_phase("night"))
 	_toolbar.appearance_requested.connect(_set_appearance)
 	_toolbar.music_requested.connect(_set_music)
 	_toolbar.battery_saver_requested.connect(set_battery_saver)
 	_toolbar.shadows_3d_requested.connect(set_shadows_3d)
 	_toolbar.performance_info_requested.connect(set_performance_info)
+	_toolbar.sky_mode_requested.connect(_set_sky_astronomical)
 	if persistence_enabled:
 		_uploader = WorldUploader.new()
 		add_child(_uploader)
@@ -574,6 +581,10 @@ func _ready() -> void:
 	_toolbar.set_shadows_3d(shadows_3d)
 	if persistence_enabled: set_performance_info(GraphicsSettings.load_performance_info(graphics_settings_path), false)
 	if persistence_enabled: chase_camera = GraphicsSettings.load_chase(graphics_settings_path)
+	if persistence_enabled:
+		var sky_prefs := GraphicsSettings.load_sky(graphics_settings_path)
+		sky_astronomical = sky_prefs.get("sky_mode", "astronomical") != "classic"
+	_toolbar.set_sky_astronomical(sky_astronomical)
 	if persistence_enabled:
 		var aids := GraphicsSettings.load_building_aids(graphics_settings_path)
 		_toolbar.grid_mode = aids.grid
@@ -3903,9 +3914,34 @@ func _toggle_evening() -> void:
 
 
 func _set_evening(value: bool) -> void:
-	if _evening == value: return
+	# The bool view: true enters "evening" from "day" (and stays in "night"
+	# when already there, matching the WorldState setter); false is "day".
+	if value:
+		if _day_phase == "day": _set_day_phase("evening")
+	else:
+		_set_day_phase("day")
+
+
+## The Obloha switch: flips between the astronomical and the classic sky
+## and stores the choice as a device preference (never in the world save).
+func _set_sky_astronomical(value: bool) -> void:
+	if sky_astronomical == value: return
+	sky_astronomical = value
+	_toolbar.set_sky_astronomical(value)
+	if persistence_enabled:
+		var values := GraphicsSettings.load_sky(graphics_settings_path)
+		values["sky_mode"] = "astronomical" if value else "classic"
+		GraphicsSettings.save_sky(graphics_settings_path, values)
+	if view_mode != null and is_instance_valid(view_mode) and view_mode.has_method("apply_sky_mode"):
+		view_mode.apply_sky_mode()
+
+
+## Day / Evening / Night: one undoable, savable environment change. Night
+## keeps every existing lamp and window lit through the `evening` view.
+func _set_day_phase(phase: String) -> void:
+	if phase not in WorldState.DAY_PHASES or _day_phase == phase: return
 	var before := HistoryState.capture(self)
-	_evening = value
+	world_state.set_day_phase(phase)
 	_apply_environment()
 	if record_object_history:
 		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
@@ -4082,6 +4118,11 @@ var chase_camera := false
 var graphics_settings_path := "user://graphics.cfg"
 ## The FPS and picture size readout in the top left corner (a device setting).
 var performance_info := false
+## Astronomical (real star positions) vs classic evening sky; a device
+## preference in GraphicsSettings [sky], applied to the 3D view when built.
+## The full sky state (time modes, styles) lives in SkyState from Etapa I
+## onward; this mirrors its sky_mode for the toolbar switch.
+var sky_astronomical := true
 var _performance_clock := 0.0
 
 
@@ -4247,6 +4288,9 @@ func _apply_appearance() -> void:
 
 
 func _apply_environment() -> void:
+	# Keep the live twilight/star derivations in step with the phase, also
+	# when the phase was assigned directly (tests, restore, reset).
+	world_state.set_day_phase(world_state.day_phase)
 	# Snowmen are built in winter only: leaving winter drops the snowman tool back to Hand.
 	if _tool == Toolbar.Action.SNOWMAN and _season != "winter": _select_tool(Toolbar.Action.HAND)
 	if _soundscape != null: _soundscape.set_season(_season)
@@ -4262,7 +4306,7 @@ func _apply_environment() -> void:
 	if _station_preview != null:
 		_station_preview.winter = _season == "winter"
 		_station_preview.set_christmas(christmas_active(), _evening)
-	_toolbar.set_environment(_season, _evening, _season_auto, _season_auto_minutes)
+	_toolbar.set_environment(_season, _evening, _season_auto, _season_auto_minutes, _day_phase)
 	_toolbar.set_christmas(christmas_offered(), christmas_active())
 	for item in _cargo: item.queue_redraw()
 	_toolbar.set_weather(_weather)
@@ -5376,7 +5420,7 @@ func _reset_world(generated := false) -> void:
 	_upload_current_world("generated" if generated else "reset")
 	var before := HistoryState.capture(self)
 	before["view"] = {"position": _camera.position, "zoom": _camera.zoom}
-	var empty := {"tracks": [], "trains": [], "stations": [], "cargo": [], "loose": [], "switches": [], "features": [], "evening": false, "season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES, "color": 0, "landscape": {},
+	var empty := {"tracks": [], "trains": [], "stations": [], "cargo": [], "loose": [], "switches": [], "features": [], "evening": false, "day_phase": "day", "season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES, "color": 0, "landscape": {},
 		"view": {"position": Vector2.ZERO, "zoom": Vector2.ONE}}
 	if generated:
 		var seed_value := randi()
