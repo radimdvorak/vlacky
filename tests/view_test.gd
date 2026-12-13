@@ -1044,6 +1044,12 @@ func _day_clock_3d_checks(toolbar) -> void:
 	view._sync_night_windows()
 	if view._night_windows != null:
 		_check(view._night_windows.material_override == view._window_night_material(), "Night windows use the warm material at full intensity")
+	# The DayLight sample's continuous window_warmth (II-C) scales the
+	# Morning+Night weight; manual Evening keeps the legacy glass.
+	_world.world_state.day_light_sample = {"phase": "morning", "phase_blend": {"morning": 1.0}, "lights_on": true, "window_warmth": 0.5}
+	_check(is_equal_approx(view._windows_intensity(), 0.5), "Morning windows follow the sample window_warmth (got %.2f)" % view._windows_intensity())
+	_world._set_day_phase("evening")
+	_check(_world.world_state.day_light_sample.has("window_warmth") and view._windows_intensity() == 0.0, "Manual Evening keeps the legacy window glass despite lit lamps (got %.2f)" % view._windows_intensity())
 	view.painted_shadows = was_painted
 	_world._set_day_phase("day")
 	_world.set_day_auto(false)

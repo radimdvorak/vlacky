@@ -3013,13 +3013,11 @@ func _build_window_batch() -> void:
 	_night_windows = batch
 
 
-## Warm-window intensity (II-D3D + II-C, review P2): windows follow the
-## DayLight sample, not a phase weight. When II-C's explicit
-## `window_intensity` key lands in the sample it wins; until then it is
-## derived as (morning+night blend weight) gated by the sample's
-## `lights_on`, so windows go dark as soon as the lamps do in the
-## morning instead of staying warm for the rest of the phase. Manual
-## Day/Evening keep the exact legacy glass (weight 0).
+## Warm-window intensity (II-D3D + II-C, review P2): the Morning+Night
+## blend weight (manual Day/Evening keep the exact legacy glass, weight 0)
+## scaled by the DayLight sample's continuous `window_warmth` (follows the
+## lamps: fades out as the morning Sun rises past the lights-off threshold).
+## Samples without `window_warmth` fall back to the boolean `lights_on`.
 func _windows_intensity() -> float:
 	if source == null:
 		return 0.0
@@ -3028,13 +3026,13 @@ func _windows_intensity() -> float:
 	if "day_light_sample" in source:
 		var live = source.get("day_light_sample")
 		if live is Dictionary and not live.is_empty():
-			if live.has("window_intensity"):
-				return clampf(float(live["window_intensity"]), 0.0, 1.0)
 			var blend = live.get("phase_blend", {})
 			if blend is Dictionary and not blend.is_empty():
 				warm_weight = float(blend.get("morning", 0.0)) + float(blend.get("night", 0.0))
 			elif live.has("phase"):
 				warm_weight = 1.0 if str(live["phase"]) in ["morning", "night"] else 0.0
+			if live.has("window_warmth"):
+				return clampf(warm_weight * float(live["window_warmth"]), 0.0, 1.0)
 			if live.has("lights_on"):
 				lights = bool(live["lights_on"])
 			return warm_weight if lights else 0.0
