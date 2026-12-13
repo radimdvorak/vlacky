@@ -52,7 +52,6 @@ function Invoke-Godot([string[]]$GodotArgs, [string]$LogPath, [int]$TimeoutSec =
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
-    $psi.CreateNoNewWindow = $true
     $proc = New-Object Diagnostics.Process
     $proc.StartInfo = $psi
     [void]$proc.Start()
