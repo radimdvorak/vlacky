@@ -54,6 +54,7 @@ static func run(check: Callable) -> void:
 	_time_checks(check)
 	_renderer_checks(check, catalog)
 	_body_checks(check)
+	_glint_checks(check)
 	_preference_checks(check)
 	_palette_checks(check)
 
@@ -549,7 +550,7 @@ static func _body_checks(check: Callable) -> void:
 				if p.length() > 1.0:
 					continue
 				total += 1
-				# 0.07 is the production curve's terminator level (nd == 0).
+				# Above the production curve's terminator glow (nd > ~0).
 				if AstronomicalSky.moon_illumination_at(p, sky.moon_sun_local) > 0.07:
 					lit += 1
 		var frac := float(lit) / float(maxi(total, 1))
@@ -646,6 +647,39 @@ static func _body_checks(check: Callable) -> void:
 static func _wrap180(angle_deg: float) -> float:
 	var wrapped := fposmod(angle_deg + 180.0, 360.0) - 180.0
 	return 180.0 if wrapped == -180.0 else wrapped
+
+
+## II-E Moon glint law: off below the horizon and by day, strongest for a
+## high full Moon on clear night water, damped by weather, and only a
+## faint matte sheen on winter ice. The instance path reads the live
+## interpolated Moon state and stays off for the shader-free renderer.
+static func _glint_checks(check: Callable) -> void:
+	var strength = func(alt: float, phase: float, brightness: float, weather: String, frozen: bool) -> float:
+		return AstronomicalSky.moon_glint_strength(alt, phase, brightness, weather, frozen)
+	check.call(strength.call(-2.0, 1.0, 0.0, "clear", false) == 0.0, "Moon glint is off below the horizon")
+	check.call(strength.call(25.0, 1.0, 1.0, "clear", false) == 0.0, "Moon glint is off by day")
+	check.call(strength.call(25.0, 1.0, 0.5, "clear", false) > 0.0 and strength.call(25.0, 1.0, 0.5, "clear", false) < strength.call(25.0, 1.0, 0.0, "clear", false), "Moon glint at evening brightness sits between day-off and full night")
+	var full: float = strength.call(25.0, 1.0, 0.0, "clear", false)
+	check.call(full > 0.85, "Full Moon high at night gives a strong glint (got %.2f)" % full)
+	check.call(strength.call(25.0, 0.2, 0.0, "clear", false) < full * 0.45, "A crescent phase factor dims the glint below half of full")
+	check.call(strength.call(25.0, 1.0, 0.0, "fog", false) == 0.0, "Moon glint is off in fog")
+	check.call(strength.call(25.0, 1.0, 0.0, "rain", false) < full * 0.15, "Moon glint is damped to a trace in rain")
+	check.call(strength.call(25.0, 1.0, 0.0, "snow", false) < full * 0.5, "Moon glint is damped in snowfall")
+	var frozen: float = strength.call(25.0, 1.0, 0.0, "clear", true)
+	check.call(frozen > 0.0 and frozen <= full * 0.3, "Frozen water keeps only a faint matte glint (got %.2f of %.2f)" % [frozen, full])
+	check.call(strength.call(1.0, 1.0, 0.0, "clear", false) < full * 0.3, "A Moon grazing the horizon gives only a weak glint")
+	var sky = AstronomicalSky.new()
+	sky.state = SkyState.new()
+	sky.update_bodies(2461073.26042, 49.0, 16.0, 0.0, "clear", true)
+	var live: Dictionary = sky.moon_glint_state(false)
+	check.call(float(live["strength"]) > 0.7 and (live["moon_dir"] as Vector3).angle_to(sky.moon_dir) < 0.001, "Live glint state follows the interpolated Moon at the full-Moon instant (got %.2f)" % float(live["strength"]))
+	check.call(float(sky.moon_glint_state(true)["strength"]) <= float(live["strength"]) * 0.3, "Live glint on ice drops to the matte level")
+	sky.set_renderer_kind("standard")
+	check.call(float(sky.moon_glint_state(false)["strength"]) == 0.0, "The shader-free fallback renderer has no water glint")
+	sky.set_moon_light(0.0)
+	sky.set_renderer_kind("shader")
+	check.call(float(sky.moon_glint_state(false)["strength"]) == 0.0, "An explicit zero moonlight input switches the glint off")
+	sky.free()
 
 
 ## II-D2D 2D palette: Day stays veil-free and Evening is pixel-identical to

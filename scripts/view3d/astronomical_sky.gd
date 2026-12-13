@@ -643,6 +643,43 @@ func effective_moon_light() -> float:
 	return clampf(moon_k, 0.0, 1.0) * clampf(1.0 - _body_sky_brightness, 0.0, 1.0)
 
 
+## Water-glint strength law (II-E), pure and testable: zero below the
+## horizon and by day (sky_brightness > 0.65), scaled by the Moonlit
+## phase factor (0.15..1 from k, or the DayLight input), softening near
+## the horizon, killed by fog, damped in rain and snow, and reduced to a
+## faint matte sheen on winter ice. `frozen` mirrors the winter water
+## colours in scenery.gd.
+static func moon_glint_strength(moon_alt_deg_value: float, phase_factor: float, sky_brightness: float, weather: String, frozen: bool) -> float:
+	if moon_alt_deg_value < 0.5 or sky_brightness > 0.65:
+		return 0.0
+	var night_factor := clampf((0.65 - sky_brightness) / 0.65, 0.0, 1.0)
+	var alt_factor := smoothstep(0.5, 12.0, moon_alt_deg_value) * (1.0 - 0.45 * smoothstep(55.0, 80.0, moon_alt_deg_value))
+	var weather_factor := 1.0
+	match weather:
+		"rain":
+			weather_factor = 0.08
+		"fog":
+			weather_factor = 0.0
+		"snow":
+			weather_factor = 0.35
+	var strength := night_factor * alt_factor * clampf(phase_factor, 0.0, 1.0) * weather_factor
+	if frozen:
+		strength *= 0.25
+	return clampf(strength, 0.0, 1.0)
+
+
+## Live glint state for world_view: strength plus the ice factor for the
+## shader. The shader-free standard renderer (PowerVR) gets no glint at
+## all — a textured strip would cost a rebake per phase change for a
+## sheen the analytic pass gives for free where shaders are safe.
+func moon_glint_state(frozen: bool) -> Dictionary:
+	var phase_factor := _moon_light_input if _moon_light_input >= 0.0 else 0.15 + 0.85 * clampf(moon_k, 0.0, 1.0)
+	var strength := 0.0
+	if state != null and state.is_astronomical() and renderer_kind == "shader":
+		strength = moon_glint_strength(moon_alt_deg, phase_factor, _body_sky_brightness, _body_weather, frozen)
+	return {"strength": strength, "ice": 1.0 if frozen else 0.0, "moon_dir": moon_dir}
+
+
 ## One SunMoon evaluation pair for the interpolation bracket.
 func _sample_bodies(jd_value: float, lat: float, lon: float) -> Dictionary:
 	body_samples += 1
@@ -779,7 +816,7 @@ static func moon_illumination_at(p: Vector2, sun_local: Vector3) -> float:
 	if r2 > 1.0:
 		return 0.0
 	var n := Vector3(p.x, p.y, sqrt(1.0 - r2))
-	return clampf(n.dot(sun_local) * 1.18 + 0.07, 0.0, 1.25)
+	return pow(clampf(n.dot(sun_local), 0.0, 1.0), 0.55) * 1.3
 
 
 ## Places both discs on the camera-centred sky sphere (just inside the

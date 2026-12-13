@@ -132,6 +132,7 @@ func run() -> void:
 	# sunset, the shader-free fallback and weather attenuation, all framed
 	# from the cab toward the true SunMoon azimuth/altitude of the instant.
 	await _body_shots()
+	await _glint_shots()
 
 	for player in world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
@@ -221,6 +222,58 @@ func _body_shot(name: String, year: int, month: int, day: int, hour: int, minute
 func _sun_event_shot(name: String, jd_utc: float, phase: String) -> void:
 	var fields := SkyMath.calendar_from_julian_date(jd_utc + 120.0 / 1440.0)
 	await _body_shot(name, int(fields["year"]), int(fields["month"]), int(fields["day"]), int(fields["hour"]), int(fields["minute"]), 120, phase, "sun", -3.0)
+
+
+## II-E lake shots: a real lake (plus a boat for the occlusion check) on
+## the capture world, the February full Moon over it in summer, then the
+## same instant frozen in winter. The camera sits west of the lake looking
+## east across the water toward the Moon's azimuth, where the analytic
+## glitter path falls.
+func _glint_shots() -> void:
+	var lake := PackedVector2Array()
+	for i in 28:
+		var angle := TAU * float(i) / 28.0
+		lake.append(Vector2(1050, 430) + Vector2(cos(angle) * 95.0, sin(angle) * 58.0))
+	world._streams.lakes.append(lake)
+	world._streams.refresh()
+	world._place_boat(Vector2(1050, 430))
+	print("GLINT lake added, boats=", world._boats.size())
+	world.world_state.notify_edited()
+	world._set_weather("clear")
+	world._set_season("summer")
+	world.set_view_mode(1)
+	await _ready_3d()
+	_enter_3d()
+	await _frames(30)
+	world._set_day_phase("night")
+	sky_state.sky_mode = "astronomical"
+	sky_state.set_custom_datetime(2026, 2, 1, 19, 15, 0.0, 60)
+	_snap_sky()
+	await _frame_glint_lake()
+	await _frames(8)
+	await _shot("lake_glint_full")
+	world._set_season("winter")
+	world.world_state.notify_edited()
+	await _frames(40)
+	_snap_sky()
+	await _frame_glint_lake()
+	await _frames(8)
+	await _shot("lake_glint_frozen")
+	world._set_season("summer")
+	world.world_state.notify_edited()
+	await _frames(20)
+
+
+func _frame_glint_lake() -> void:
+	var jd: float = sky_state.resolve_jd_utc()
+	var moon_state = SunMoon.moon_state(jd, 49.0, 16.0)
+	print("GLINT frame malt=%.1f maz=%.1f k=%.3f" % [float(moon_state["alt_deg"]), float(moon_state["az_deg"]), float(moon_state["k"])])
+	var mode = world.view_mode
+	mode._yaw = -deg_to_rad(float(moon_state["az_deg"]))
+	mode.landscape_lift = 0.07
+	mode._focus = mode.View.point(Vector2(1020, 430), 0.4)
+	mode._distance = 9.0
+	mode._update_camera(0.0)
 
 
 ## A small lit settlement on the empty fresh world: one straight track with

@@ -53,7 +53,7 @@ void fragment() {
 	float lum = dot(surf, vec3(0.2126, 0.7152, 0.0722));
 	surf = mix(vec3(lum), surf, 0.72);
 	surf = clamp((surf - 0.42) * contrast + 0.42, 0.0, 1.4);
-	float diffuse = clamp(nd * 1.18 + 0.07, 0.0, 1.25);
+	float diffuse = pow(clamp(nd, 0.0, 1.0), 0.55) * 1.3;
 	// The LROC albedo is dark in linear space; the gain keeps a full disc
 	// bright silver against the star field without clipping the maria.
 	vec3 col = surf * diffuse * vec3(1.02, 1.0, 0.96) * 1.9;

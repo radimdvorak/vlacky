@@ -11,9 +11,17 @@ const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const PersonOutfits := preload("res://scripts/person_outfits.gd")
 const ChimneySmoke := preload("res://scripts/view3d/chimney_smoke.gd")
 const SmokeVariants := preload("res://scripts/smoke_variants.gd")
+const MoonGlintShader := preload("res://scripts/view3d/moon_glint.gdshader")
 var chimney_smoke := ChimneySmoke.new()
 var chimney_tops := {}  # House instance id -> 3D point of its chimney top. Set by the scenery; cached chunks keep it, so it is not cleared on rebuild (ids are unique).
 var _smoke_chimneys: Array = []
+## Moon-glint overlays on the glossy water surfaces (II-E): one shared
+## shader material, nodes hidden unless the Moon is up at night.
+var _moon_glint_material: ShaderMaterial
+var _glint_overlays: Array = []
+var _glint_last_strength := -1.0
+var _glint_last_moon_dir := Vector3.ZERO
+var _glint_last_ice := -1.0
 var _smoke_locomotives: Array = []
 ## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
 var christmas := false
@@ -614,6 +622,7 @@ func rebuild(state: State, cold := false) -> void:
 		static_root.remove_child(child)
 		child.queue_free()
 	_switches.clear()
+	_glint_overlays.clear()
 	var paths: Array = []
 	var elevations: Array = []
 	var first := true
@@ -1547,6 +1556,18 @@ func _surface_water(surface: SurfaceTool, color: Color) -> void:
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.set_meta("unmerged", true)
 	static_root.add_child(node)
+	# II-E: a glint twin of the glossy surface, lifted 1.5 mm so the two
+	# never z-fight; boats and piers still occlude it by depth. Hidden
+	# (zero draw calls) until _sync_moon_glint turns the Moon path on.
+	var overlay := MeshInstance3D.new()
+	overlay.mesh = node.mesh
+	overlay.material_override = _moon_glint_shader_material()
+	overlay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	overlay.position = Vector3(0, 0.0015, 0)
+	overlay.visible = false
+	overlay.set_meta("unmerged", true)
+	static_root.add_child(overlay)
+	_glint_overlays.append(overlay)
 
 
 func _flush_surfaces() -> void:
@@ -1804,6 +1825,7 @@ func sync(delta := 0.0) -> void:
 	Probe.end()
 	if astronomical_sky != null:
 		astronomical_sky.refresh(source, delta, delta <= 0.0)
+	_sync_moon_glint()
 	if _geometry_dirty:
 		var builds := geometry_builds
 		ensure_built(source)
@@ -2616,6 +2638,45 @@ func figure_eye_position(pose: State.PayloadPose, frame: Transform3D) -> Vector3
 ## Where a boat's root node stands, from its 2D pose (the same transform _sync_boats sets).
 func boat_frame(transform: Transform2D) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, -transform.get_rotation()), point(transform.origin, options.water_layer_heights[2]))
+
+
+## Shared glint material for the water overlays (created on first water).
+func _moon_glint_shader_material() -> ShaderMaterial:
+	if _moon_glint_material == null:
+		_moon_glint_material = ShaderMaterial.new()
+		_moon_glint_material.shader = MoonGlintShader
+		_moon_glint_material.render_priority = 1
+	return _moon_glint_material
+
+
+## II-E per-frame glint drive: reads the live Moon state from the
+## astronomical sky (strength law there) and shows/hides the water
+## overlays. Off (day, Moon down, thick weather, classic sky, shader-free
+## renderer) means hidden nodes — no draw calls, no shader cost. Uniforms
+## upload only when the state actually moves.
+func _sync_moon_glint() -> void:
+	if _glint_overlays.is_empty() or not is_instance_valid(astronomical_sky) or source == null:
+		return
+	var frozen := source.season == "winter"
+	var glint: Dictionary = astronomical_sky.moon_glint_state(frozen)
+	var strength: float = glint.get("strength", 0.0)
+	var moon_dir: Vector3 = glint.get("moon_dir", Vector3.UP)
+	var ice: float = glint.get("ice", 0.0)
+	var show := strength > 0.01
+	for overlay in _glint_overlays:
+		if is_instance_valid(overlay) and overlay.visible != show:
+			overlay.visible = show
+	if not show:
+		_glint_last_strength = 0.0
+		return
+	if absf(strength - _glint_last_strength) > 0.002 or moon_dir.distance_squared_to(_glint_last_moon_dir) > 1e-6 or absf(ice - _glint_last_ice) > 0.001:
+		var material := _moon_glint_shader_material()
+		material.set_shader_parameter("moon_dir", moon_dir)
+		material.set_shader_parameter("strength", strength)
+		material.set_shader_parameter("ice_factor", ice)
+		_glint_last_strength = strength
+		_glint_last_moon_dir = moon_dir
+		_glint_last_ice = ice
 
 
 func _sync_christmas_lights(evening: bool) -> void:
