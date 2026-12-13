@@ -22,6 +22,12 @@ var _glint_overlays: Array = []
 var _glint_last_strength := -1.0
 var _glint_last_moon_dir := Vector3.ZERO
 var _glint_last_ice := -1.0
+## Batched house windows (II-D3D): one MultiMesh for the whole built
+## world; its material swaps to warm amber at night only.
+var _night_windows: MultiMeshInstance3D
+var _windows_night_cached := false
+var _window_day_mat: StandardMaterial3D
+var _window_night_mat: StandardMaterial3D
 var _smoke_locomotives: Array = []
 ## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
 var christmas := false
@@ -767,6 +773,7 @@ func rebuild(state: State, cold := false) -> void:
 	_flush_surfaces()
 	_merge_static()
 	await _phase("merge")
+	_build_window_batch()
 	var lamps: Array = []
 	for feature in geometry.features:
 		if feature.kind == "lamp": lamps.append({"position": feature.transform.origin, "outward": -feature.transform.x.normalized(), "height": 0.0})
@@ -1826,6 +1833,7 @@ func sync(delta := 0.0) -> void:
 	if astronomical_sky != null:
 		astronomical_sky.refresh(source, delta, delta <= 0.0)
 	_sync_moon_glint()
+	_sync_night_windows()
 	if _geometry_dirty:
 		var builds := geometry_builds
 		ensure_built(source)
@@ -2679,13 +2687,69 @@ func _sync_moon_glint() -> void:
 		_glint_last_ice = ice
 
 
+## Day/evening window glass: the legacy pale colour, normally shaded.
+func _window_day_material() -> StandardMaterial3D:
+	if _window_day_mat == null:
+		_window_day_mat = StandardMaterial3D.new()
+		_window_day_mat.albedo_color = scenery.window_day_color()
+	return _window_day_mat
+
+
+## Night window amber: unshaded and HDR so lit windows read against the
+## cold dark while the walls stay with the (II-C owned) ambient.
+func _window_night_material() -> StandardMaterial3D:
+	if _window_night_mat == null:
+		_window_night_mat = StandardMaterial3D.new()
+		_window_night_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_window_night_mat.albedo_color = scenery.window_night_color()
+	return _window_night_mat
+
+
+## One MultiMesh of every house window from the finished build (II-D3D).
+## Rebuilt with the static world; the lamp bake only re-layers it.
+func _build_window_batch() -> void:
+	_night_windows = null
+	if scenery == null or scenery._window_transforms.is_empty():
+		return
+	var window_mesh := BoxMesh.new()
+	window_mesh.size = Vector3(0.22, 0.25, 0.04)
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.mesh = window_mesh
+	multi.instance_count = scenery._window_transforms.size()
+	for i in scenery._window_transforms.size():
+		multi.set_instance_transform(i, scenery._window_transforms[i])
+	var batch := MultiMeshInstance3D.new()
+	batch.multimesh = multi
+	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_windows_night_cached = source != null and source.day_phase == "night"
+	batch.material_override = _window_night_material() if _windows_night_cached else _window_day_material()
+	static_root.add_child(batch)
+	_night_windows = batch
+
+
+## Night-only window swap (II-D3D): fires once per phase crossing;
+## day and evening keep the legacy glass untouched.
+func _sync_night_windows() -> void:
+	if not is_instance_valid(_night_windows) or source == null:
+		return
+	var night := source.day_phase == "night"
+	if night == _windows_night_cached:
+		return
+	_windows_night_cached = night
+	_night_windows.material_override = _window_night_material() if night else _window_day_material()
+
+
 func _sync_christmas_lights(evening: bool) -> void:
+	# II-D3D: deep night burns the decorations a step brighter; evening
+	# (and day) keep the exact legacy materials via the night_boost key.
+	var night_boost := source != null and source.day_phase == "night"
 	for child in static_root.get_children():
 		if not child.has_meta("christmas") or not (child is MeshInstance3D) or child.mesh == null: continue
 		for surface in child.mesh.get_surface_count():
 			var mat := child.mesh.surface_get_material(surface) as StandardMaterial3D
 			if mat != null and mat.emission_enabled and not mat.emission_on_uv2:
-				child.mesh.surface_set_material(surface, ChristmasModels.light(mat.albedo_color, evening))
+				child.mesh.surface_set_material(surface, ChristmasModels.light(mat.albedo_color, evening, night_boost))
 
 
 func _road_markings(geometry: State.Geometry) -> void:

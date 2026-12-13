@@ -10,6 +10,8 @@ var _head_material: StandardMaterial3D
 var _halos: Node3D
 var _heads: Node3D
 var _lit := false
+var _lit_night := false
+var _pool_material: ShaderMaterial
 var selection_changes := 0
 var hybrid := false
 var baked_only := false
@@ -50,6 +52,7 @@ func configure(renderer, poses: Array, limit: int) -> void:
 		patch.size = Vector2.ONE * 2.7
 		patch_material = ShaderMaterial.new()
 		patch_material.shader = preload("res://scripts/view3d/lamp_pool.gdshader")
+		_pool_material = patch_material
 	var regions := {}
 	for entry in entries:
 		var inward: Vector2 = -entry.outward
@@ -122,18 +125,45 @@ func _batch(parent: Node3D, mesh: Mesh, material: Material, poses: Array) -> voi
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(node)
 
+## II-D3D night look (materials and existing lights only): at night the
+## lamp heads burn warmer/brighter, the ground pools deepen and the
+## existing bounded spots run hotter. Day and evening keep the legacy
+## values exactly; the boost keys off the phase, ready for II-C morning.
+static func head_color(night: bool) -> Color:
+	return Color(1.30, 1.02, 0.62) if night else Color("ffe6a9")
+
+
+static func pool_strength(night: bool) -> float:
+	return 0.26 if night else 0.16
+
+
+static func slot_energy(night: bool) -> float:
+	return 0.85 if night else 0.65
+
+
+## Phase of a view source that may be a WorldState or a plain stub
+## Dictionary in tests (older stubs have no day_phase key at all).
+static func phase_of(source) -> String:
+	if source == null:
+		return ""
+	return str(source.get("day_phase"))
+
+
 func _update_lit(static_done := false) -> void:
 	_lit = view.source.evening
-	_head_material.albedo_color = Color("ffe6a9") if _lit else Color("b9c4bc")
+	_lit_night = phase_of(view.source) == "night"
+	_head_material.albedo_color = head_color(_lit_night) if _lit else Color("b9c4bc")
 	_halos.visible = _lit and not hybrid
+	if _pool_material != null:
+		_pool_material.set_shader_parameter("strength", pool_strength(_lit_night))
 	if _lit: _ensure_slots()
 	# bake() already applied the evening state to the static light; do not repeat it
 	# during configure().
-	if not static_done and is_instance_valid(static_light): static_light.set_lit(_lit)
+	if not static_done and is_instance_valid(static_light): static_light.set_lit(_lit, _lit_night)
 
 func _process(delta: float) -> void:
 	if view == null: return
-	if _lit != view.source.evening: _update_lit()
+	if _lit != view.source.evening or _lit_night != (phase_of(view.source) == "night"): _update_lit()
 	_next_selection -= delta
 	if _next_selection <= 0:
 		_next_selection = 0.25
@@ -166,7 +196,7 @@ func _process(delta: float) -> void:
 				slot.node.position = entries[index].head
 				selection_changes += 1
 				break
-		slot.node.light_energy = 0.65 * slot.fade
+		slot.node.light_energy = slot_energy(_lit_night) * slot.fade
 		slot.node.visible = slot.fade > 0
 
 func active_lights() -> int:

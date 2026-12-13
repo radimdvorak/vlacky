@@ -133,6 +133,7 @@ func run() -> void:
 	# from the cab toward the true SunMoon azimuth/altitude of the instant.
 	await _body_shots()
 	await _glint_shots()
+	await _village_shots()
 
 	for player in world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
@@ -274,6 +275,69 @@ func _frame_glint_lake() -> void:
 	mode._focus = mode.View.point(Vector2(1020, 430), 0.4)
 	mode._distance = 9.0
 	mode._update_camera(0.0)
+
+
+## A dense village along the straight track for the II-D3D night shots:
+## two rows of houses with lamps between them, built only for the last
+## section so earlier shots keep their baselines.
+func _populate_dense_village() -> void:
+	for i in 13:
+		var x := 700.0 + float(i) * 62.0
+		_village_place(Main.Toolbar.Action.TOWNHOUSE if i % 2 == 0 else Main.Toolbar.Action.COTTAGE, Vector2(x, 585))
+		_village_place(Main.Toolbar.Action.COTTAGE if i % 2 == 0 else Main.Toolbar.Action.TOWNHOUSE, Vector2(x + 30.0, 695))
+		if i % 2 == 0:
+			_village_place(Main.Toolbar.Action.LAMP, Vector2(x + 18.0, 618))
+			_village_place(Main.Toolbar.Action.LAMP, Vector2(x + 48.0, 662))
+	world._select_tool(Main.Toolbar.Action.HAND)
+	world.world_state.notify_edited()
+	print("VILLAGE features=", world._features.size())
+
+
+func _village_place(action: int, at: Vector2) -> void:
+	world._select_tool(action)
+	world._begin_feature(at)
+	world._finish_feature()
+
+
+## II-D3D shots: the dense village by night (overview + cab), with the
+## same overview at evening and day so the preserved phases can be
+## compared pixel-wise against the night change.
+func _village_shots() -> void:
+	_populate_dense_village()
+	world._set_weather("clear")
+	world._set_season("summer")
+	world.world_state.notify_edited()
+	world.set_view_mode(1)
+	await _ready_3d()
+	_enter_3d()
+	await _frames(30)
+	_frame_landscape(0.0, 13.0, 0.38)
+	sky_state.sky_mode = "astronomical"
+	sky_state.set_custom_datetime(2026, 2, 1, 19, 15, 0.0, 60)
+	world._set_day_phase("night")
+	_snap_sky()
+	await _frames(6)
+	await _shot("village_night")
+	world._set_day_phase("evening")
+	_snap_sky()
+	await _frames(6)
+	await _shot("village_evening")
+	world._set_day_phase("day")
+	_snap_sky()
+	await _frames(6)
+	await _shot("village_day")
+	world._set_day_phase("night")
+	_snap_sky()
+	await _frames(4)
+	var train_id: int = world._trains[0].cars[0].get_instance_id()
+	world.view_mode.set_mode(2, train_id)
+	await _frames(10)
+	world.view_mode._look_yaw = deg_to_rad(270.0) - PI / 2.0 - world.view_mode._cab_angle
+	world.view_mode._look_pitch = deg_to_rad(-8.0) - world.view_mode._cab_pitch
+	world.view_mode._update_camera(0.0)
+	await _frames(6)
+	await _shot("village_cab_night")
+	world.view_mode.set_mode(0)
 
 
 ## A small lit settlement on the empty fresh world: one straight track with

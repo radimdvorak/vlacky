@@ -12,6 +12,10 @@ const SkyState := preload("res://scripts/astronomy/sky_state.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
 const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+const Scenery := preload("res://scripts/view3d/scenery.gd")
+const LampLighting := preload("res://scripts/view3d/lamp_lighting.gd")
+const StaticLampLight := preload("res://scripts/view3d/static_lamp_light.gd")
+const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const WorldState := preload("res://scripts/world_state.gd")
 const DayPalette2D := preload("res://scripts/day_palette_2d.gd")
 
@@ -55,6 +59,7 @@ static func run(check: Callable) -> void:
 	_renderer_checks(check, catalog)
 	_body_checks(check)
 	_glint_checks(check)
+	_night_lights_checks(check)
 	_preference_checks(check)
 	_palette_checks(check)
 
@@ -680,6 +685,28 @@ static func _glint_checks(check: Callable) -> void:
 	sky.set_renderer_kind("shader")
 	check.call(float(sky.moon_glint_state(false)["strength"]) == 0.0, "An explicit zero moonlight input switches the glint off")
 	sky.free()
+
+
+## II-D3D warm night lights: night-only boosts through existing
+## materials/lights. Day and evening must keep the exact legacy values
+## (lamp head ffe6a9, pool 0.16, spot 0.65, static field 1.0, window
+## glass 86b8c1, christmas emission 1.6); night is warmer and brighter.
+static func _night_lights_checks(check: Callable) -> void:
+	var day_head := LampLighting.head_color(false)
+	var night_head := LampLighting.head_color(true)
+	check.call(day_head == Color("ffe6a9"), "Lamp head keeps the legacy evening colour by day/evening")
+	check.call(night_head.r > day_head.r and night_head.r > night_head.g and night_head.g > night_head.b, "Lamp head at night is brighter and warmer")
+	check.call(LampLighting.pool_strength(false) == 0.16 and LampLighting.pool_strength(true) > LampLighting.pool_strength(false) and LampLighting.pool_strength(true) <= 0.30, "Lamp ground pool deepens at night only (0.16 legacy)")
+	check.call(LampLighting.slot_energy(false) == 0.65 and LampLighting.slot_energy(true) == 0.85, "Existing lamp spots run hotter at night (0.65 legacy)")
+	check.call(StaticLampLight.lit_energy(false) == 1.0 and StaticLampLight.lit_energy(true) == 1.3, "Baked lamp field keeps 1.0 by day/evening and 1.3 at night")
+	var day_window := Scenery.window_day_color()
+	var night_window := Scenery.window_night_color()
+	check.call(day_window == Color("86b8c1"), "House window glass keeps the legacy colour by day/evening")
+	check.call(night_window.r > 1.0 and night_window.r > night_window.g and night_window.g > night_window.b, "House windows turn warm amber at night only")
+	var christmas_day := ChristmasModels.light(Color("ff8040"), true, false)
+	var christmas_night := ChristmasModels.light(Color("ff8040"), true, true)
+	check.call(is_equal_approx(christmas_day.emission_energy_multiplier, 1.6) and is_equal_approx(christmas_night.emission_energy_multiplier, 2.0), "Christmas lights keep evening 1.6 and deepen to 2.0 at night")
+	check.call(ChristmasModels.light(Color("ff8040"), false, true).emission_energy_multiplier == 0.0, "Christmas night boost stays off outside evening/night")
 
 
 ## II-D2D 2D palette: Day stays veil-free and Evening is pixel-identical to

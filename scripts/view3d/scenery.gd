@@ -47,6 +47,10 @@ var meadow_count := 0
 var railside_count := 0
 var house_count := 0
 var house_shadows: Array[PackedVector3Array] = []
+## World-space house window quads collected during build(); world_view
+## batches them into one MultiMesh (II-D3D) so the night material swap
+## costs one draw call for the whole village instead of one per house.
+var _window_transforms: Array[Transform3D] = []
 var water_count := 0
 var chunk_count := 0
 ## Results of the terrain chunks and meadow blocks by a key of everything their
@@ -136,6 +140,7 @@ func build(renderer, data) -> void:
 	meadow_count = 0
 	house_count = 0
 	house_shadows.clear()
+	_window_transforms.clear()
 	water_count = 0
 	hlod_far_parts_ms = 0.0
 	_segments.clear()
@@ -1606,6 +1611,16 @@ func _blob(chunk: Vector2i, at: Vector2, width: float, height: float, y: float, 
 	var centre: Vector3 = view.point(at, y) + Vector3(away.x, 0.0, away.y) * length * 0.5
 	_add("blob", chunk, Transform3D(turn.scaled_local(Vector3(width, 0.004, width + length)), centre), color)
 
+## II-D3D window colours: the legacy pale glass by day and evening, a
+## warm lit amber at night (unshaded HDR, like the 2D lit windows).
+static func window_day_color() -> Color:
+	return Color("86b8c1")
+
+
+static func window_night_color() -> Color:
+	return Color(1.30, 0.92, 0.44)
+
+
 func _house(feature) -> void:
 	house_count += 1
 	var house := Node3D.new()
@@ -1627,7 +1642,10 @@ func _house(feature) -> void:
 	door.set_meta("detail_style", "wood")
 	for x in [-width * 0.3, width * 0.3]:
 		for row in (2 if feature.kind == "townhouse" else 1):
-			view.box(house, Vector3(0.22, 0.25, 0.04), Vector3(x, 0.65 + row * 0.75, 0.58), Color("86b8c1"))
+			# II-D3D: windows are no longer packed into the house mesh; the
+			# world-space transform feeds the shared window batch whose
+			# material turns warm at night (day/evening keep this colour).
+			_window_transforms.append(house.transform * Transform3D(Basis.IDENTITY, Vector3(x, 0.65 + row * 0.75, 0.58)))
 	_roof(house, width + 0.18, 0.8, height, Color("edf0e8") if geometry.season == "winter" else roof_tone)
 	view.box(house, Vector3(0.18, 0.5, 0.2), Vector3(width * 0.28, height + 0.42, 0.12), Color("8a7662"))
 	# The smoke starts at the top of this chimney, in the same frame as the box above.
