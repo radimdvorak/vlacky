@@ -440,7 +440,10 @@ try {
             if ($HitchThreshold -gt 0 -and [Math]::Abs([double]$metadata.hitch.threshold_ms - $HitchThreshold) -gt 0.001) { throw "hitch_gameplay used threshold $($metadata.hitch.threshold_ms), not $HitchThreshold`: $directory" }
             if ($DayAuto -ne '' -and $null -ne $metadata.hitch.PSObject.Properties['day_auto'] -and [bool]$metadata.hitch.day_auto -ne ($DayAuto -eq '1')) { throw "hitch_gameplay day_auto mismatch: $directory" }
             if ($DayAutoMinutes -gt 0 -and $null -ne $metadata.hitch.PSObject.Properties['day_auto_minutes'] -and [int]$metadata.hitch.day_auto_minutes -ne $DayAutoMinutes) { throw "hitch_gameplay day_auto_minutes mismatch: $directory" }
-            if ($SkyBenchWeather -and $null -ne $metadata.hitch.PSObject.Properties['sky_weather'] -and $metadata.hitch.sky_weather -ne $SkyBenchWeather) { throw "hitch_gameplay sky_weather mismatch: $directory" }
+            # An APK without the sky_weather switch ignores the request and
+            # would pass silently; refuse the run instead (review P2).
+            if ($SkyBenchWeather -and $null -eq $metadata.hitch.PSObject.Properties['sky_weather']) { throw "Installed APK does not support -SkyBenchWeather (no sky_weather in metadata); rebuild it: $directory" }
+            if ($SkyBenchWeather -and $metadata.hitch.sky_weather -ne $SkyBenchWeather) { throw "hitch_gameplay sky_weather mismatch: $directory" }
         }
         $windows = @($lines | Where-Object { $_ -match 'BENCH_3D_WINDOW \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WINDOW ', '') | ConvertFrom-Json })
         $hitches = @($lines | Where-Object { $_ -match 'BENCH_HITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_HITCH ', '') | ConvertFrom-Json })

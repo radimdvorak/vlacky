@@ -8,7 +8,7 @@ the solstice day-length table parsed from the SunMoon probe log.
 Usage:
   python tools/asky2_final_images.py --raw <raw-dir> --out <final-dir>
       [--modes-ii <dir>] [--old038 <dir>] [--probe-log <file>]
-      [--video <mp4>] [--gif <gif>]
+      [--video <mp4>] [--gif <gif>] [--require-newer-than <unix-seconds>]
 Raw captures come from tools/asky2_final_capture.gd; --modes-ii is
 tools/astronomical_sky_capture.gd --only=modes in this branch and
 --old038 the same tool run unmodified at a514c18 (0.38.0).
@@ -114,20 +114,41 @@ def get_font(size: int) -> ImageFont.ImageFont:
     return ImageFont.load_default()
 
 
-def copy_inputs(raw: Path, modes_ii: Path | None, old038: Path | None, images: Path) -> list[str]:
+def copy_inputs(raw: Path, modes_ii: Path | None, old038: Path | None, images: Path,
+                require_newer_than: float | None = None) -> list[str]:
     missing = []
+    stale = []
     images.mkdir(parents=True, exist_ok=True)
+
+    def fresh(src: Path) -> bool:
+        # A file older than the run start is a leftover from an earlier
+        # run: report it missing instead of indexing it as fresh (P2).
+        if require_newer_than is None or src.stat().st_mtime >= require_newer_than:
+            return True
+        stale.append(src.name)
+        return False
+
+    def copy_if_fresh(src: Path, dst: Path) -> None:
+        if fresh(src):
+            shutil.copy2(src, dst)
+        elif dst.exists():
+            # Never leave a previous run's copy to be indexed as fresh.
+            dst.unlink()
+
     for src in sorted(raw.glob("g*.png")):
         if src.name.startswith("_"):
             continue
-        shutil.copy2(src, images / src.name)
+        copy_if_fresh(src, images / src.name)
     for prefix, folder in (("g3_ii", modes_ii), ("g3_legacy038", old038)):
         if folder is None:
             continue
         for phase in ("day_3d", "evening_3d", "night_3d", "day_2d", "evening_2d", "night_2d"):
             src = folder / f"mode_{phase}.png"
             if src.exists():
-                shutil.copy2(src, images / f"{prefix}_{phase}.png")
+                copy_if_fresh(src, images / f"{prefix}_{phase}.png")
+    if stale:
+        print("STALE (older than run start, treated as missing):", ", ".join(sorted(stale)))
+        missing.extend(sorted(set(stale)))
     for entries in GROUPS.values():
         for name, _ in entries[1]:
             if not (images / name).exists():
@@ -386,13 +407,16 @@ def main() -> int:
     ap.add_argument("--probe-log")
     ap.add_argument("--video")
     ap.add_argument("--gif")
+    ap.add_argument("--require-newer-than", type=float, default=None,
+                    help="unix seconds; inputs older than this count as missing")
     args = ap.parse_args()
     out = Path(args.out)
     images = out / "images"
     sheets = out / "sheets"
     raw = Path(args.raw)
     missing = copy_inputs(raw, Path(args.modes_ii) if args.modes_ii else None,
-                          Path(args.old038) if args.old038 else None, images)
+                          Path(args.old038) if args.old038 else None, images,
+                          args.require_newer_than)
     made = composite_paths(images)
     crops = make_crops(images)
     print("crops:", ", ".join(crops) if crops else "none")

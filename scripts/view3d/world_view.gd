@@ -185,6 +185,15 @@ var _horizon_ring := MeshInstance3D.new()
 var _horizon_std_material: StandardMaterial3D
 var _horizon_baked_plate := Color(-1.0, -1.0, -1.0)
 var _horizon_baked_horizon := Color(-1.0, -1.0, -1.0)
+var _horizon_baked_lit := Color(-1.0, -1.0, -1.0)
+var _horizon_baked_far_lit := Color(-1.0, -1.0, -1.0)
+## One gradient image/texture pair for the ring's whole life: a light
+## change rewrites the pixels and calls ImageTexture.update(), so it
+## allocates no new Image or texture (tests read both counters).
+var _horizon_image: Image
+var _horizon_texture: ImageTexture
+var horizon_texture_creates := 0
+var horizon_texture_updates := 0
 var _horizon_color := Color("dcebf0")
 # Estimate of how much the light brightens the ground, in linear space:
 # the plate's shown color (and the ring's inner end) is its palette
@@ -2216,6 +2225,9 @@ func _build_horizon_standard() -> void:
 		_horizon_std_material = StandardMaterial3D.new()
 		_horizon_std_material.albedo_color = Color.WHITE
 		_horizon_std_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+		# No wrap: near V 0/1 the default repeat would blend the far-edge
+		# row into the plate edge (and vice versa) under linear filtering.
+		_horizon_std_material.texture_repeat = false
 		_horizon_std_material.roughness = 0.95
 		_horizon_std_material.metallic_specular = 0.15
 		if matte_lighting: _horizon_std_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
@@ -2261,14 +2273,21 @@ func _build_horizon_standard() -> void:
 ## colours were. No mipmaps: at grazing angles a mip level would blur
 ## the gradient across stations and reopen the seam band.
 func _update_horizon_standard_texture(plate: Color) -> void:
-	if _color_close(plate, _horizon_baked_plate) and _color_close(_horizon_color, _horizon_baked_horizon):
+	# The cache key covers every input of the gradient: the plate end,
+	# the horizon colour and both light estimates the ring divides by
+	# (a far-light-only change must rewrite the texture too).
+	if _color_close(plate, _horizon_baked_plate) and _color_close(_horizon_color, _horizon_baked_horizon) \
+			and _color_close(_ground_lit, _horizon_baked_lit) and _color_close(_ground_far_lit, _horizon_baked_far_lit):
 		return
 	_horizon_baked_plate = plate
 	_horizon_baked_horizon = _horizon_color
+	_horizon_baked_lit = _ground_lit
+	_horizon_baked_far_lit = _ground_far_lit
 	var horizon_linear := _horizon_color.srgb_to_linear()
 	var ring_width: float = HORIZON_OFFSETS[HORIZON_OFFSETS.size() - 1]
 	var rows := 512
-	var img := Image.create(1, rows, false, Image.FORMAT_RGBA8)
+	if _horizon_image == null:
+		_horizon_image = Image.create(1, rows, false, Image.FORMAT_RGBA8)
 	for j in rows:
 		var offset := ring_width * float(j) / float(rows - 1)
 		var seg := 0
@@ -2278,8 +2297,14 @@ func _update_horizon_standard_texture(plate: Color) -> void:
 		var outer_offset: float = HORIZON_OFFSETS[seg + 1]
 		var t := clampf((offset - inner_offset) / maxf(outer_offset - inner_offset, 0.001), 0.0, 1.0)
 		var fade := lerpf(float(HORIZON_FADE[seg]), float(HORIZON_FADE[seg + 1]), t)
-		img.set_pixel(0, j, _ring_albedo(plate.lerp(horizon_linear, fade), _ring_light(fade)))
-	_horizon_std_material.albedo_texture = ImageTexture.create_from_image(img)
+		_horizon_image.set_pixel(0, j, _ring_albedo(plate.lerp(horizon_linear, fade), _ring_light(fade)))
+	if _horizon_texture == null:
+		_horizon_texture = ImageTexture.create_from_image(_horizon_image)
+		_horizon_std_material.albedo_texture = _horizon_texture
+		horizon_texture_creates += 1
+	else:
+		_horizon_texture.update(_horizon_image)
+		horizon_texture_updates += 1
 
 
 static func _color_close(a: Color, b: Color) -> bool:
@@ -3026,7 +3051,11 @@ func _windows_intensity() -> float:
 
 
 ## Window material for a warm intensity: exact legacy materials at both
-## ends, one unshaded blend in between (auto transitions only).
+## ends. In between (auto transitions only) one shaded glass with the
+## day albedo and a warm emission growing with the intensity, so the
+## shown brightness moves continuously from the shaded day glass
+## (emission 0) toward the unshaded night amber instead of jumping
+## from shaded to unshaded at the first nonzero step.
 func _window_material_for(intensity: float) -> Material:
 	if intensity <= 0.02:
 		return _window_day_material()
@@ -3034,8 +3063,10 @@ func _window_material_for(intensity: float) -> Material:
 		return _window_night_material()
 	if _window_blend_mat == null:
 		_window_blend_mat = StandardMaterial3D.new()
-		_window_blend_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_window_blend_mat.albedo_color = _window_day_material().albedo_color.lerp(_window_night_material().albedo_color, intensity)
+		_window_blend_mat.albedo_color = _window_day_material().albedo_color
+		_window_blend_mat.emission_enabled = true
+		_window_blend_mat.emission = _window_night_material().albedo_color
+	_window_blend_mat.emission_energy_multiplier = intensity
 	return _window_blend_mat
 
 

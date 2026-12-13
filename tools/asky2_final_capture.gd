@@ -17,10 +17,14 @@ extends SceneTree
 ##     --script res://tools/asky2_final_capture.gd -- \
 ##     --output=<folder> [--only=g1|g2|g3|g4|g5]
 ## Default output: %TEMP%\vlacky-asky2-final\raw. Every 3D shot uses
-## view.model_lod_enabled = true (project rule); the simulation is paused
-## and the sky state is pinned per shot (custom instants verified with
-## tools/asky2_sunmoon_probe.gd; BODY/AUTO log lines print the true
-## altitude/azimuth/illumination that each shot framed).
+## view.model_lod_enabled = true (project rule); traffic stays paused
+## while the sky clock is unfreezed and each custom instant is forced
+## and verified per shot (a frame whose effective JD differs from the
+## desired one by over a minute is rejected, never saved). Custom
+## instants were verified with tools/asky2_sunmoon_probe.gd; the
+## PIN/BODY/AUTO log lines print the true JD, altitude, azimuth and
+## illumination each shot framed. Group g3f (in the full run) shoots
+## the shader-free fallback twins in a fresh standard-first scene.
 
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
@@ -37,6 +41,12 @@ var only := ""
 var world
 var sky_state
 var atmosphere
+## Desired UTC JD of the pinned instant being framed (0 = no gate, the
+## 2D preview shots). _shot refuses to save a frame whose effective JD
+## differs by more than one minute (review P1: the paused clock froze
+## every custom instant at the pause moment).
+var _desired_jd := 0.0
+var _rejected := 0
 
 
 func _initialize() -> void:
@@ -80,12 +90,14 @@ func run() -> void:
 		await _g4_seasons()
 	if _wanted("g5"):
 		await _g5_day_sequence()
+	if _wanted("g3f"):
+		await _g3_fallback_session()
 	for player in world.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
 	world.queue_free()
 	await process_frame
-	print("Final set renders written to ", destination)
-	quit()
+	print("Final set renders written to ", destination, " rejected=", _rejected)
+	quit(1 if _rejected > 0 else 0)
 
 
 ## The one dense village shared by every group, built through the game's
@@ -202,8 +214,59 @@ func _frames(count: int) -> void:
 		await RenderingServer.frame_post_draw
 
 
+## The paused simulation freezes SkyTime at the pause instant, so the
+## capture unfreezes only the sky clock (traffic and Main's periodic
+## sampler stay stopped) and forces each pin explicitly. The effective
+## JD is then verified against the desired one before every save.
+func _unfreeze_sky_clock() -> void:
+	sky_state.time.clock_paused = false
+	sky_state.time.time_paused = false
+
+
+func _desired_for(year: int, month: int, day: int, hour: int, minute: int, offset: int) -> float:
+	_desired_jd = SkyMath.julian_date(year, month, day, hour, minute, 0.0, offset)
+	return _desired_jd
+
+
+func _jd_delta_min() -> float:
+	if _desired_jd <= 0.0:
+		return 0.0
+	return absf(float(sky_state.resolve_jd_utc()) - _desired_jd) * 1440.0
+
+
+## Manual-phase pin: the phase's forced sample at its anchor is
+## discarded, the custom instant wins, and the sky snaps to it.
+func _pin_manual_instant(phase: String, year: int, month: int, day: int, hour: int, minute: int, offset: int) -> void:
+	world._set_day_phase(phase)
+	world.world_state.day_light_sample = {}
+	sky_state.sky_mode = "astronomical"
+	sky_state.set_custom_datetime(year, month, day, hour, minute, 0.0, offset)
+	_desired_for(year, month, day, hour, minute, offset)
+	_unfreeze_sky_clock()
+	_snap_sky()
+	print("PIN manual %s desired_jd=%.5f effective_jd=%.5f delta_min=%.3f" % [phase, _desired_jd, float(sky_state.resolve_jd_utc()), _jd_delta_min()])
+
+
+## Automatic pin: force Main's sampler at the custom instant (the
+## periodic one never runs while paused) and snap the sky to it.
+func _pin_auto_instant(year: int, month: int, day: int, hour: int, minute: int, offset: int) -> void:
+	sky_state.sky_mode = "astronomical"
+	sky_state.set_custom_datetime(year, month, day, hour, minute, 0.0, offset)
+	_desired_for(year, month, day, hour, minute, offset)
+	_unfreeze_sky_clock()
+	world.set_day_auto(true)
+	world._refresh_day_light(true)
+	_snap_sky()
+	print("PIN auto desired_jd=%.5f effective_jd=%.5f delta_min=%.3f phase=%s" % [_desired_jd, float(sky_state.resolve_jd_utc()), _jd_delta_min(), str(world.world_state.day_light_sample.get("phase", "?"))])
+
+
 func _shot(name: String) -> void:
 	await _frames(2)
+	if _desired_jd > 0.0 and _jd_delta_min() > 1.0:
+		_rejected += 1
+		push_error("REJECT %s: effective JD %.5f differs from desired %.5f by %.1f min" % [name, float(sky_state.resolve_jd_utc()), _desired_jd, _jd_delta_min()])
+		print("REJECT %s delta_min=%.1f" % [name, _jd_delta_min()])
+		return
 	var image := root.get_texture().get_image()
 	var path := destination.path_join(name + ".png")
 	var error := image.save_png(path)
@@ -233,6 +296,7 @@ func _to_3d() -> void:
 
 
 func _to_2d() -> void:
+	_desired_jd = 0.0
 	world._toolbar.visible = false
 	world.view_mode.set_mode(0)
 	await _frames(6)
@@ -295,11 +359,7 @@ func _enter_cab() -> void:
 ## tools/astronomical_sky_capture.gd _body_shot): prints the true
 ## alt/az/k of the instant as framing evidence.
 func _body_shot(name: String, year: int, month: int, day: int, hour: int, minute: int, offset: int, phase: String, target: String, pitch_offset: float, yaw_offset_deg: float = 0.0) -> void:
-	world._set_day_phase(phase)
-	world.world_state.day_light_sample = {}
-	sky_state.sky_mode = "astronomical"
-	sky_state.set_custom_datetime(year, month, day, hour, minute, 0.0, offset)
-	_snap_sky()
+	_pin_manual_instant(phase, year, month, day, hour, minute, offset)
 	var jd: float = sky_state.resolve_jd_utc()
 	var moon_state = SunMoon.moon_state(jd, LAT, LON)
 	var sun_state = SunMoon.sun_state(jd, LAT, LON)
@@ -323,11 +383,7 @@ func _jd_shot(name: String, jd_utc: float, offset: int, phase: String, target: S
 func _jd_overview_shot(name: String, jd_utc: float, offset: int, phase: String) -> void:
 	await _to_3d()
 	var fields := SkyMath.calendar_from_julian_date(jd_utc + float(offset) / 1440.0)
-	world._set_day_phase(phase)
-	world.world_state.day_light_sample = {}
-	sky_state.sky_mode = "astronomical"
-	sky_state.set_custom_datetime(int(fields["year"]), int(fields["month"]), int(fields["day"]), int(fields["hour"]), int(fields["minute"]), 0.0, offset)
-	_snap_sky()
+	_pin_manual_instant(phase, int(fields["year"]), int(fields["month"]), int(fields["day"]), int(fields["hour"]), int(fields["minute"]), offset)
 	_frame_overview()
 	await _frames(6)
 	await _shot(name)
@@ -349,15 +405,11 @@ func _frame_cab_south() -> void:
 ## instants in time order keeps the travel direction correct. Prints the
 ## derived sample as evidence.
 func _auto_instant(year: int, month: int, day: int, hour: int, minute: int, offset: int) -> void:
-	sky_state.sky_mode = "astronomical"
-	sky_state.set_custom_datetime(year, month, day, hour, minute, 0.0, offset)
-	world._day_sample_timer = 999.0
+	_pin_auto_instant(year, month, day, hour, minute, offset)
 	await _frames(10)
-	var sky = world.view_mode.view.astronomical_sky
-	if sky != null:
-		sky.snap_to(world.world_state)
-	print("AUTO %04d-%02d-%02d %02d:%02d phase=%s twilight=%.2f lights_on=%s moon_light=%.3f salt=%.1f" % [
+	print("AUTO %04d-%02d-%02d %02d:%02d jd=%.5f delta_min=%.3f phase=%s twilight=%.2f lights_on=%s moon_light=%.3f salt=%.1f" % [
 		year, month, day, hour, minute,
+		float(sky_state.resolve_jd_utc()), _jd_delta_min(),
 		str(world.world_state.day_light_sample.get("phase", "?")),
 		float(world.world_state.day_light_sample.get("twilight_factor", -1.0)),
 		str(world.world_state.lights_on),
@@ -403,9 +455,7 @@ func _g2_day_phases() -> void:
 	await _frames(20)
 	_frame_overview()
 	for spec in [["morning", 2026, 7, 15, 5, 0, 120], ["day", 2026, 7, 15, 10, 30, 120], ["evening", 2026, 7, 15, 21, 10, 120], ["night", 2026, 7, 15, 23, 30, 120]]:
-		world._set_day_phase(spec[0])
-		sky_state.set_custom_datetime(int(spec[1]), int(spec[2]), int(spec[3]), int(spec[4]), int(spec[5]), 0.0, int(spec[6]))
-		_snap_sky()
+		_pin_manual_instant(spec[0], int(spec[1]), int(spec[2]), int(spec[3]), int(spec[4]), int(spec[5]), int(spec[6]))
 		await _frames(6)
 		await _shot("g2_phase_" + spec[0] + "_3d")
 	await _to_2d()
@@ -419,11 +469,7 @@ func _g2_day_phases() -> void:
 
 
 func _overview_instant(name: String, spec: Array, phase: String) -> void:
-	world._set_day_phase(phase)
-	world.world_state.day_light_sample = {}
-	sky_state.sky_mode = "astronomical"
-	sky_state.set_custom_datetime(int(spec[0]), int(spec[1]), int(spec[2]), int(spec[3]), int(spec[4]), 0.0, int(spec[5]))
-	_snap_sky()
+	_pin_manual_instant(phase, int(spec[0]), int(spec[1]), int(spec[2]), int(spec[3]), int(spec[4]), int(spec[5]))
 	_frame_overview()
 	await _frames(6)
 	await _shot(name)
@@ -446,52 +492,41 @@ func _g3_night_lighting() -> void:
 	await _frames(20)
 	await _overview_instant("g3_night_new_3d", NEW_MOON_NIGHT, "night")
 	await _overview_instant("g3_night_full_3d", FULL_MOON, "night")
-	# Shader-free twin of the full-Moon overview, same camera.
+	# The shader twin of the full-Moon overview, same camera. The
+	# shader-free (standard) twins live in _g3_fallback_session: a fresh
+	# scene built with standard from the start, so no Etapa II shader
+	# material (glint included) is ever created for them (review P2).
 	await _overview_instant("g3_shader_night_3d", FULL_MOON, "night")
-	var sky_node = world.view_mode.view.astronomical_sky
-	sky_node.set_renderer_kind("standard")
-	await _overview_instant("g3_fallback_night_3d", FULL_MOON, "night")
-	sky_node.set_renderer_kind("shader")
-	_snap_sky()
 	# Cab at the west end looking east along the track into the dense
 	# village (houses, lamps and the station ahead), full then new Moon.
 	await _enter_cab()
 	for spec in [["g3_cab_village_full", FULL_MOON], ["g3_cab_village_new", NEW_MOON_NIGHT]]:
-		world._set_day_phase("night")
-		world.world_state.day_light_sample = {}
-		sky_state.set_custom_datetime(int(spec[1][0]), int(spec[1][1]), int(spec[1][2]), int(spec[1][3]), int(spec[1][4]), 0.0, int(spec[1][5]))
-		_snap_sky()
+		_pin_manual_instant("night", int(spec[1][0]), int(spec[1][1]), int(spec[1][2]), int(spec[1][3]), int(spec[1][4]), int(spec[1][5]))
 		world.view_mode._look_yaw = deg_to_rad(90.0) - PI / 2.0 - world.view_mode._cab_angle
 		world.view_mode._look_pitch = deg_to_rad(-8.0) - world.view_mode._cab_pitch
 		world.view_mode._update_camera(0.0)
 		await _frames(6)
 		await _shot(spec[0])
-	# Shader-free Moon disc from the cab at the same full instant.
-	sky_node.set_renderer_kind("standard")
-	await _body_shot("g3_fallback_moon_full", 2026, 2, 1, 19, 15, 60, "night", "moon", -7.0)
-	sky_node.set_renderer_kind("shader")
 	world.view_mode.set_mode(0)
-	# Pond glint (full Moon) and frozen pond (winter, same instant).
+	# Pond glint (full Moon) and frozen pond (winter, same instant): the
+	# glint law needs the live DayLight moon_light, so the instant goes
+	# through the automatic pin (forced sample at the custom JD).
 	await _to_3d()
 	await _frames(20)
-	# Mirror _glint_shots in tools/astronomical_sky_capture.gd: keep the
-	# manual-night DayLight sample (clearing it zeroes the glint law).
-	world._set_day_phase("night")
-	sky_state.set_custom_datetime(2026, 2, 1, 19, 15, 0.0, 60)
-	world._day_sample_timer = 999.0
+	_pin_auto_instant(2026, 2, 1, 19, 15, 60)
 	await _frames(10)
 	print("LAKE sample moon_light=", float(world.world_state.day_light_sample.get("moon_light", -1.0)))
-	_snap_sky()
 	_frame_lake()
 	await _frames(8)
 	await _shot("g3_lake_glint_full")
 	world._set_season("winter")
 	world.world_state.notify_edited()
 	await _frames(40)
-	_snap_sky()
+	_pin_auto_instant(2026, 2, 1, 19, 15, 60)
 	_frame_lake()
 	await _frames(8)
 	await _shot("g3_lake_frozen")
+	world.set_day_auto(false)
 	# Winter night with snow, 3D overview then 2D.
 	await _overview_instant("g3_winter_night_3d", FULL_MOON, "night")
 	world._set_season("winter")
@@ -537,6 +572,42 @@ func _g3_night_lighting() -> void:
 		world._set_season("summer")
 		await _frames(30)
 	_set_preview("", -1.0)
+
+
+## G3 fallback twins in a fresh scene built with the shader-free
+## standard renderer from the start (review P2): the request is forced
+## before the first 3D entry, so the sky node resolves standard at
+## _ready and no Etapa II shader material (starfield, discs, glint) is
+## ever created. The original request is restored afterwards instead
+## of forcing the shader kind on the live node.
+func _g3_fallback_session() -> void:
+	var prev_request: String = str(sky_state.sky_renderer_request)
+	world = await Support.fresh_world(self, world)
+	root.size = Vector2i(1600, 900)
+	sky_state = world.sky_state
+	sky_state.sky_renderer_request = "standard"
+	_populate_village()
+	await _frames(8)
+	world.set_simulation_paused(true)
+	world._set_weather("clear")
+	world._set_season("summer")
+	world.world_state.notify_edited()
+	atmosphere = _find_atmosphere()
+	sky_state.sky_mode = "astronomical"
+	sky_state.moon_style = "B"
+	await _to_3d()
+	await _frames(20)
+	var sky_node = world.view_mode.view.astronomical_sky
+	print("FALLBACK fresh-scene renderer_kind=", str(sky_node.renderer_kind))
+	if str(sky_node.renderer_kind) != "standard":
+		_rejected += 1
+		push_error("FALLBACK fresh scene did not resolve to standard (got %s)" % str(sky_node.renderer_kind))
+	await _overview_instant("g3_fallback_night_3d", FULL_MOON, "night")
+	await _enter_cab()
+	await _body_shot("g3_fallback_moon_full", 2026, 2, 1, 19, 15, 60, "night", "moon", -7.0)
+	world.view_mode.set_mode(0)
+	sky_state.sky_renderer_request = prev_request
+	print("FALLBACK restored sky_renderer_request=", prev_request)
 
 
 ## G4 -- seasons: the Sun at solar noon and at sunset on the summer
@@ -608,7 +679,3 @@ func _g5_day_sequence() -> void:
 		await _shot("g5_frame_%03d" % index)
 		index += 1
 	world.set_day_auto(false)
-
-
-
-
