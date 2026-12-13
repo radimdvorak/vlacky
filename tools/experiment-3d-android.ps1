@@ -45,7 +45,7 @@ param(
     [ValidateRange(0,600)][double]$SteadyFromSeconds = 0,
     [ValidateRange(1,1000)][double]$HitchThreshold = 0,
     [ValidateRange(1,1000)][double]$HitchMinorThreshold = 0,
-    [ValidateSet('near','cab','both')][string]$HitchViews = 'both',
+    [ValidateSet('near','cab','both','map')][string]$HitchViews = 'both',
     [switch]$HitchNoProbes,
     # VII-A one-factor hitch switches (hitch_gameplay only; defaults are production).
     [ValidateSet('','off','on')][string]$HitchShadows = '',
@@ -62,6 +62,15 @@ param(
     [ValidateSet('','day','evening','night')][string]$SkyBenchPhase = '',
     [ValidateSet('','classic','astronomical')][string]$SkyBenchMode = '',
     [ValidateSet('','auto','shader','standard')][string]$SkyBenchRenderer = '',
+    # Fixed sky datetime (hitch_gameplay only): YYYY-MM-DDTHH:MM:SS civil
+    # time applied via the game's --sky-datetime= before the phase anchor.
+    [string]$SkyBenchDatetime = '',
+    # Astronomical Sky II-C automatic cycle (hitch_gameplay only; production
+    # API II-C+): the request JSON carries day_auto/day_auto_minutes/
+    # day_progress, so one APK serves fixed phases and the flowing cycle.
+    [ValidateSet('','0','1')][string]$DayAuto = '',
+    [ValidateRange(0,60)][int]$DayAutoMinutes = 0,
+    [ValidateRange(-1.0,1.0)][double]$DayProgress = -1.0,
     # Skip the automatic MODEL_CAPTURE screencap pull (the in-app wait stays).
     [switch]$NoScreenshots,
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300,
@@ -94,7 +103,9 @@ if ($HitchWalkShader -and ($HitchWalkLimit -ne '16' -or -not ($RequestProfiles -
 if ($HitchWalkLimit -ne '' -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchWalkLimit applies only to -Profile hitch_gameplay.' }
 if ($HitchTrafficOff -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchTrafficOff applies only to -Profile hitch_gameplay.' }
 if ($HitchViewportScale -lt 1.0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchViewportScale applies only to -Profile hitch_gameplay.' }
-if (($SkyBenchPhase -or $SkyBenchMode -or $SkyBenchRenderer) -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-SkyBenchPhase/-SkyBenchMode/-SkyBenchRenderer apply only to -Profile hitch_gameplay.' }
+if (($SkyBenchPhase -or $SkyBenchMode -or $SkyBenchRenderer -or $SkyBenchDatetime) -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-SkyBenchPhase/-SkyBenchMode/-SkyBenchRenderer/-SkyBenchDatetime apply only to -Profile hitch_gameplay.' }
+if (($DayAuto -ne '' -or $DayAutoMinutes -gt 0 -or $DayProgress -ge 0.0) -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-DayAuto/-DayAutoMinutes/-DayProgress apply only to -Profile hitch_gameplay.' }
+if ($DayAutoMinutes -gt 0 -and $DayAutoMinutes -notin @(10, 20, 40, 60)) { throw '-DayAutoMinutes must be one of 10, 20, 40, 60.' }
 $SkyBenchPhase = $SkyBenchPhase.ToLowerInvariant()
 $SkyBenchMode = $SkyBenchMode.ToLowerInvariant()
 $SkyBenchRenderer = $SkyBenchRenderer.ToLowerInvariant()
@@ -246,6 +257,10 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     if ($SkyBenchPhase) { $request.sky_phase = $SkyBenchPhase }
     if ($SkyBenchMode) { $request.sky_mode = $SkyBenchMode }
     if ($SkyBenchRenderer) { $request.sky_renderer = $SkyBenchRenderer }
+    if ($SkyBenchDatetime) { $request.sky_datetime = $SkyBenchDatetime }
+    if ($DayAuto -ne '') { $request.day_auto = ($DayAuto -eq '1') }
+    if ($DayAutoMinutes -gt 0) { $request.day_auto_minutes = $DayAutoMinutes }
+    if ($DayProgress -ge 0.0) { $request.day_progress = $DayProgress }
     if ($HitchNoProbes) { $request.hitch_no_probes = $true }
     if ($HitchShadows) { $request.hitch_shadows = if ($HitchShadows -eq 'off') { 0 } else { 1 } }
     if ($HitchWalkLimit -ne '') { $request.hitch_walk_limit = [int]$HitchWalkLimit }
@@ -418,6 +433,8 @@ try {
             if ($null -ne $metadata.hitch.PSObject.Properties['traffic_paused'] -and $metadata.hitch.traffic_paused -ne [bool]$HitchTrafficOff) { throw "hitch_gameplay traffic pause mismatch: $directory" }
             if ($null -ne $metadata.hitch.PSObject.Properties['viewport_scale'] -and [Math]::Abs([double]$metadata.hitch.viewport_scale - $HitchViewportScale) -gt 0.001) { throw "hitch_gameplay did not run viewport scale $HitchViewportScale`: $directory" }
             if ($HitchThreshold -gt 0 -and [Math]::Abs([double]$metadata.hitch.threshold_ms - $HitchThreshold) -gt 0.001) { throw "hitch_gameplay used threshold $($metadata.hitch.threshold_ms), not $HitchThreshold`: $directory" }
+            if ($DayAuto -ne '' -and $null -ne $metadata.hitch.PSObject.Properties['day_auto'] -and [bool]$metadata.hitch.day_auto -ne ($DayAuto -eq '1')) { throw "hitch_gameplay day_auto mismatch: $directory" }
+            if ($DayAutoMinutes -gt 0 -and $null -ne $metadata.hitch.PSObject.Properties['day_auto_minutes'] -and [int]$metadata.hitch.day_auto_minutes -ne $DayAutoMinutes) { throw "hitch_gameplay day_auto_minutes mismatch: $directory" }
         }
         $windows = @($lines | Where-Object { $_ -match 'BENCH_3D_WINDOW \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WINDOW ', '') | ConvertFrom-Json })
         $hitches = @($lines | Where-Object { $_ -match 'BENCH_HITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_HITCH ', '') | ConvertFrom-Json })

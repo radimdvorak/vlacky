@@ -1,0 +1,1028 @@
+{
+ "title": "Astronomical Sky II (prubezne): A/B ABBA na Galaxy Tab A7 + automaticky cyklus B + kontrola shaderu C",
+ "date": "2026-12-13",
+ "method": "hitch_gameplay, fixture regular, realny cas, FrameGuard off, HitchNoProbes, HitchWalkLimit 0, HitchThreshold 45 ms, rozjeta vozidla overena ujetou vzdalenosti ve vsech behach. Kazdy scenar A/B v poradi A, B, B, A (ABBA), 25 s na pohlad. B je 7db7742 s minimálním benchmark patchem (viz nize), A je cisty a514c18 (jeho APK) — patch meni jen benchmark/tranzitni logovani, ne produkcni kod; 2D mapa bezi pres hitch_views=[map] primo v neupravené aplikaci A (request JSON). Zarizeni Galaxy Tab A7 (SM-T500, Adreno 610) R9TR30LB53J, SDK adb, -KeepInstalled -Device vzdy; benchmark cz.vlacky.hra.benchmark zustal nainstalovany, bezna hra nedotcena.",
+ "revisions": {
+  "A_baseline_0.38.0": "a514c180cec5d075bdaadc0ddcaa4ca6ff943198",
+  "B_IIA_IID2D_IIC_daycycle_v43": "7db7742578a93e3309b25f986f697d9acab2833b",
+  "C_IIB_sun_moon_discs_WIP": "74c03b8b4d88affdae0342de942953060b1fa014"
+ },
+ "benchmark_patch": {
+  "files": [
+   "tools/experiment-3d-android.ps1",
+   "experiments/view3d/tablet_entry.gd",
+   "experiments/view3d/comparison.gd"
+  ],
+  "changes": [
+   "-DayAuto/-DayAutoMinutes/-DayProgress (request day_auto/day_auto_minutes/day_progress) pro hitch_gameplay; aplikace pres Main.set_day_auto + explicitni _day_progress (guard has_method, na bazi bez II-C inertni)",
+   "-SkyBenchDatetime (request sky_datetime) aplikovane pres SkyState.apply_cli_arguments --sky-datetime= pred kotvou faze",
+   "-HitchViews rozsireno o 'map' (2D mapa pres stejny recorder jako 3D pohledy)",
+   "BENCH_DAY_PHASE log (fazovy prechod na case recorderu t) + day_*/sky_datetime v hitch metadatech"
+  ],
+  "note": "Patch je v teto vetvi committnuty; APK revize B a C byly sestaveny z worktree s timto patchem (jen benchmark kod), APK revize A je cisty a514c18."
+ },
+ "apk_sizes_bytes": {
+  "A_a514c18": 104640668,
+  "B_7db7742": 104708044,
+  "B_minus_A": 67376,
+  "C_74c03b8": 104766332,
+  "C_minus_B": 58288,
+  "note": "B-A = +67 376 B (+0,064 %); C je WIP vcetne moon_surface_512.png."
+ },
+ "abba_night": {
+  "near": {
+   "A1": {
+    "mode": "near",
+    "mean_ms": 23.9,
+    "p50_ms": 23.72,
+    "p95_ms": 26.01,
+    "p99_ms": 28.71,
+    "max_ms": 62.81,
+    "frames": 1047,
+    "draw_calls_mean": 265.16,
+    "car_distance": 11490.14,
+    "train_distance": 3591.57,
+    "viewport_3d": [
+     1024,
+     614
+    ],
+    "over_50": 2,
+    "slow_frames_ge_threshold": 2,
+    "worst_top1": {
+     "class": "H4",
+     "wall_ms": 1797172451866.97,
+     "frame": 326,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 62.811,
+     "t": 7.546,
+     "dominant": ""
+    }
+   },
+   "B1": {
+    "mode": "near",
+    "mean_ms": 23.46,
+    "p50_ms": 23.3,
+    "p95_ms": 25.65,
+    "p99_ms": 27.55,
+    "max_ms": 49.85,
+    "frames": 1066,
+    "draw_calls_mean": 231.14,
+    "car_distance": 12519.89,
+    "train_distance": 3595.36,
+    "viewport_3d": [
+     1024,
+     614
+    ],
+    "over_50": 0,
+    "slow_frames_ge_threshold": 1,
+    "worst_top1": {
+     "class": "H4",
+     "wall_ms": 1797172890728.01,
+     "frame": 65,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 49.855,
+     "t": 1.168,
+     "dominant": ""
+    }
+   },
+   "B2": {
+    "mode": "near",
+    "mean_ms": 23.36,
+    "p50_ms": 23.25,
+    "p95_ms": 25.49,
+    "p99_ms": 27.29,
+    "max_ms": 50.3,
+    "frames": 1071,
+    "draw_calls_mean": 231.14,
+    "car_distance": 11484.44,
+    "train_distance": 3589.18,
+    "viewport_3d": [
+     1024,
+     614
+    ],
+    "over_50": 1,
+    "slow_frames_ge_threshold": 1,
+    "worst_top1": {
+     "class": "H4",
+     "wall_ms": 1797173000717.85,
+     "frame": 67,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 50.295,
+     "t": 1.171,
+     "dominant": ""
+    }
+   },
+   "A2": {
+    "mode": "near",
+    "mean_ms": 23.89,
+    "p50_ms": 23.76,
+    "p95_ms": 26.04,
+    "p99_ms": 28.59,
+    "max_ms": 51.96,
+    "frames": 1047,
+    "draw_calls_mean": 265.16,
+    "car_distance": 11492.61,
+    "train_distance": 3596.31,
+    "viewport_3d": [
+     1024,
+     614
+    ],
+    "over_50": 1,
+    "slow_frames_ge_threshold": 1,
+    "worst_top1": {
+     "class": "H4",
+     "wall_ms": 1797173113688.81,
+     "frame": 65,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 51.962,
+     "t": 1.162,
+     "dominant": ""
+    }
+   }
+  },
+  "cab": {
+   "A1": {
+    "mode": "cab",
+    "mean_ms": 25.89,
+    "p50_ms": 25.47,
+    "p95_ms": 32.88,
+    "p99_ms": 38.28,
+    "max_ms": 63.12,
+    "frames": 966,
+    "draw_calls_mean": 221.92,
+    "car_distance": 11475.16,
+    "train_distance": 3599.9,
+    "viewport_3d": [
+     1600,
+     960
+    ],
+    "over_50": 2,
+    "slow_frames_ge_threshold": 4,
+    "worst_top1": {
+     "class": "H4",
+     "wall_ms": 1797172499603.65,
+     "frame": 712,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 63.123,
+     "t": 17.504,
+     "dominant": ""
+    }
+   },
+   "B1": {
+    "mode": "cab",
+    "mean_ms": 25.5,
+    "p50_ms": 24.9,
+    "p95_ms": 31.79,
+    "p99_ms": 40.31,
+    "max_ms": 51.65,
+    "frames": 981,
+    "draw_calls_mean": 206.17,
+    "car_distance": 12529.64,
+    "train_distance": 3591.26,
+    "viewport_3d": [
+     1600,
+     960
+    ],
+    "over_50": 1,
+    "slow_frames_ge_threshold": 4,
+    "worst_top1": {
+     "class": "H4",
+     "wall_ms": 1797172944833.01,
+     "frame": 724,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 51.654,
+     "t": 17.476,
+     "dominant": ""
+    }
+   },
+   "B2": {
+    "mode": "cab",
+    "mean_ms": 25.37,
+    "p50_ms": 24.71,
+    "p95_ms": 31.81,
+    "p99_ms": 38.07,
+    "max_ms": 52.45,
+    "frames": 986,
+    "draw_calls_mean": 204.85,
+    "car_distance": 11504.74,
+    "train_distance": 3592.54,
+    "viewport_3d": [
+     1600,
+     960
+    ],
+    "over_50": 1,
+    "slow_frames_ge_threshold": 2,
+    "worst_top1": {
+     "class": "H4",
+     "wall_ms": 1797173054823.17,
+     "frame": 728,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 52.452,
+     "t": 17.502,
+     "dominant": ""
+    }
+   },
+   "A2": {
+    "mode": "cab",
+    "mean_ms": 25.92,
+    "p50_ms": 25.57,
+    "p95_ms": 31.87,
+    "p99_ms": 39.49,
+    "max_ms": 53.41,
+    "frames": 965,
+    "draw_calls_mean": 223.2,
+    "car_distance": 12517.22,
+    "train_distance": 3602.21,
+    "viewport_3d": [
+     1600,
+     960
+    ],
+    "over_50": 1,
+    "slow_frames_ge_threshold": 2,
+    "worst_top1": {
+     "class": "H4",
+     "wall_ms": 1797173167786.49,
+     "frame": 715,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 53.412,
+     "t": 17.513,
+     "dominant": ""
+    }
+   }
+  },
+  "direction": "B rychlejsi nez A konzistentne v obou nebezich: near mean -0,44/-0,54 ms, P95 -0,36/-0,55 ms; cab mean -0,39/-0,55 ms, P95 -1,09/+0,06 ms (A2 cab P95 31,87 ≈ B). Draw cally B nizssi: near 231,1 vs A 265,2; cab ~205-206 vs ~222-223."
+ },
+ "abba_day_near": {
+  "legs": {
+   "A1": {
+    "mode": "near",
+    "mean_ms": 23.71,
+    "p50_ms": 23.63,
+    "p95_ms": 25.56,
+    "p99_ms": 26.97,
+    "max_ms": 49.02,
+    "frames": 1055,
+    "draw_calls_mean": 261.06,
+    "car_distance": 11485.75,
+    "train_distance": 3590.67,
+    "viewport_3d": [
+     1024,
+     614
+    ],
+    "over_50": 0,
+    "slow_frames_ge_threshold": 1,
+    "worst_top1": {
+     "class": "H4",
+     "wall_ms": 1797173642732.62,
+     "frame": 67,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 49.016,
+     "t": 1.17,
+     "dominant": ""
+    }
+   },
+   "B1": {
+    "mode": "near",
+    "mean_ms": 23.85,
+    "p50_ms": 23.69,
+    "p95_ms": 26.03,
+    "p99_ms": 29.0,
+    "max_ms": 56.71,
+    "frames": 1049,
+    "draw_calls_mean": 261.06,
+    "car_distance": 11494.58,
+    "train_distance": 3596.82,
+    "viewport_3d": [
+     1024,
+     614
+    ],
+    "over_50": 1,
+    "slow_frames_ge_threshold": 2,
+    "worst_top1": {
+     "class": "H4",
+     "wall_ms": 1797173880454.79,
+     "frame": 369,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 56.713,
+     "t": 8.378,
+     "dominant": ""
+    }
+   },
+   "B2": {
+    "mode": "near",
+    "mean_ms": 23.82,
+    "p50_ms": 23.73,
+    "p95_ms": 25.84,
+    "p99_ms": 27.69,
+    "max_ms": 50.41,
+    "frames": 1050,
+    "draw_calls_mean": 261.06,
+    "car_distance": 11477.81,
+    "train_distance": 3591.45,
+    "viewport_3d": [
+     1024,
+     614
+    ],
+    "over_50": 1,
+    "slow_frames_ge_threshold": 1,
+    "worst_top1": {
+     "class": "H4",
+     "wall_ms": 1797173944980.1,
+     "frame": 67,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 50.413,
+     "t": 1.155,
+     "dominant": ""
+    }
+   },
+   "A2": {
+    "mode": "near",
+    "mean_ms": 23.79,
+    "p50_ms": 23.66,
+    "p95_ms": 25.88,
+    "p99_ms": 27.74,
+    "max_ms": 57.38,
+    "frames": 1051,
+    "draw_calls_mean": 261.06,
+    "car_distance": 11479.67,
+    "train_distance": 3602.91,
+    "viewport_3d": [
+     1024,
+     614
+    ],
+    "over_50": 2,
+    "slow_frames_ge_threshold": 2,
+    "worst_top1": {
+     "class": "H4",
+     "wall_ms": 1797174029533.97,
+     "frame": 324,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 57.375,
+     "t": 7.301,
+     "dominant": ""
+    }
+   }
+  },
+  "direction": "Bez konzistentniho smeru: mean A 23,71/23,79 vs B 23,85/23,82 (rozdil do 0,14 ms), P95 propletene 25,56-26,03 ms, draw cally shodne 261,1 ve vsech bezich. II-C denni keyframe na A7 bez meritelne ceny."
+ },
+ "abba_2d_night_map": {
+  "legs": {
+   "A1": {
+    "mode": "map",
+    "mean_ms": 24.53,
+    "p50_ms": 23.94,
+    "p95_ms": 27.2,
+    "p99_ms": 30.21,
+    "max_ms": 201.52,
+    "frames": 1020,
+    "draw_calls_mean": 550.33,
+    "car_distance": 12469.42,
+    "train_distance": 3565.44,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "over_50": 1,
+    "slow_frames_ge_threshold": 1,
+    "worst_top1": {
+     "class": "H5",
+     "wall_ms": 1797174581263.79,
+     "frame": 91,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 201.518,
+     "t": 1.437,
+     "dominant": ""
+    }
+   },
+   "B1": {
+    "mode": "map",
+    "mean_ms": 26.04,
+    "p50_ms": 25.3,
+    "p95_ms": 29.34,
+    "p99_ms": 35.61,
+    "max_ms": 202.15,
+    "frames": 960,
+    "draw_calls_mean": 575.47,
+    "car_distance": 12464.38,
+    "train_distance": 3566.01,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "over_50": 2,
+    "slow_frames_ge_threshold": 3,
+    "worst_top1": {
+     "class": "H5",
+     "wall_ms": 1797174663172.79,
+     "frame": 85,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 202.147,
+     "t": 1.428,
+     "dominant": ""
+    }
+   },
+   "B2": {
+    "mode": "map",
+    "mean_ms": 25.8,
+    "p50_ms": 25.26,
+    "p95_ms": 28.39,
+    "p99_ms": 33.04,
+    "max_ms": 201.28,
+    "frames": 969,
+    "draw_calls_mean": 575.87,
+    "car_distance": 12470.85,
+    "train_distance": 3568.91,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "over_50": 2,
+    "slow_frames_ge_threshold": 2,
+    "worst_top1": {
+     "class": "H5",
+     "wall_ms": 1797174734511.93,
+     "frame": 83,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 201.284,
+     "t": 1.449,
+     "dominant": ""
+    }
+   },
+   "A2": {
+    "mode": "map",
+    "mean_ms": 24.62,
+    "p50_ms": 24.07,
+    "p95_ms": 27.61,
+    "p99_ms": 31.93,
+    "max_ms": 199.83,
+    "frames": 1016,
+    "draw_calls_mean": 550.4,
+    "car_distance": 12462.5,
+    "train_distance": 3573.23,
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "over_50": 1,
+    "slow_frames_ge_threshold": 1,
+    "worst_top1": {
+     "class": "H5",
+     "wall_ms": 1797174810481.75,
+     "frame": 88,
+     "viewport_gpu_ms": -1,
+     "viewport_cpu_ms": -1,
+     "frame_ms": 199.832,
+     "t": 1.446,
+     "dominant": ""
+    }
+   }
+  },
+  "direction": "B konzistentne pomalejsi: mean +1,51/+1,18 ms, P50 +1,36/+1,18 ms, P95 +2,15/+0,78 ms, draw cally +25 (575-576 vs 550). Nova 2D paleta (II-D2D + II-C) je na A7 meritelny vykonnostni naklad, stale hluboko pod limitem P95 40 ms (B nejhorsi leg 29,34 ms). Nejhorsi snimek ~200 ms ve vsech bezich je jeden snimek v t≈1,4 s na zacatku okna (shodny i v A), ne vliv palety."
+ },
+ "automatic_cycle_B": {
+  "run": {
+   "label": "B1-cyklus",
+   "battery_temp_c_after": 27.5,
+   "metadata_hitch": {
+    "day_auto": true,
+    "day_auto_minutes": 10,
+    "day_progress": 0.76,
+    "gameplay": true,
+    "minor_threshold_ms": 45.0,
+    "no_probes": true,
+    "probe_mode": false,
+    "seconds": 75.0,
+    "shadows": -1,
+    "sky_mode": "astronomical",
+    "sky_phase": "",
+    "sky_renderer": "auto",
+    "sky_renderer_resolved": "shader",
+    "threshold_ms": 45.0,
+    "traffic_paused": false,
+    "viewport_scale": 1.0,
+    "views": [
+     "near"
+    ],
+    "walk_limit": 0
+   },
+   "cases": [
+    {
+     "mode": "near",
+     "mean_ms": 23.7,
+     "p50_ms": 23.55,
+     "p95_ms": 26.13,
+     "p99_ms": 28.36,
+     "max_ms": 132.92,
+     "frames": 3165,
+     "draw_calls_mean": 253.37,
+     "car_distance": 37384.69,
+     "train_distance": 11767.77,
+     "viewport_3d": [
+      1024,
+      614
+     ],
+     "over_50": 4,
+     "slow_frames_ge_threshold": 4,
+     "worst_top1": {
+      "class": "H5",
+      "wall_ms": 1797174937578.52,
+      "frame": 2153,
+      "viewport_gpu_ms": -1,
+      "viewport_cpu_ms": -1,
+      "frame_ms": 132.917,
+      "t": 51.129,
+      "dominant": ""
+     }
+    }
+   ],
+   "logcat_error_lines": []
+  },
+  "config": "near, 75 s, --day-auto=1 pres request day_auto=true day_auto_minutes=10 day_progress=0.76 (10min den), sky astronomical/auto",
+  "phase_events": [
+   {
+    "mode": "near",
+    "phase": "evening",
+    "progress": 0.760039351851852,
+    "t": 0.04
+   },
+   {
+    "mode": "near",
+    "phase": "night",
+    "progress": 0.845026984127038,
+    "t": 51.13
+   }
+  ],
+  "transition": "Vecer->Noc v t=51,13 s pri progress 0,8450 — presne predpovedena sondou nad SkyTime/DayLight pro letni datum fixture (prechod pri vysce Slunce -12 deg, derive_phase). Zacatek okna vecer (progress 0,7600).",
+  "windows": {
+   "overall_75s": {
+    "frames": 3164,
+    "mean_ms": 23.7,
+    "p95_ms": 26.13,
+    "max_ms": 132.92,
+    "over_50": 4
+   },
+   "transition_pm_2s": {
+    "frames": 163,
+    "mean_ms": 24.53,
+    "p95_ms": 25.36,
+    "max_ms": 132.92,
+    "over_50": 3
+   },
+   "transition_pm_0_5s": {
+    "frames": 35,
+    "mean_ms": 28.7,
+    "p95_ms": 66.93,
+    "max_ms": 132.92,
+    "over_50": 3
+   },
+   "before_5s_excl_transition_frame": {
+    "frames": 205,
+    "mean_ms": 23.74,
+    "p95_ms": 25.95,
+    "max_ms": 38.98,
+    "over_50": 0
+   },
+   "after_5s": {
+    "frames": 211,
+    "mean_ms": 23.58,
+    "p95_ms": 24.76,
+    "max_ms": 66.93,
+    "over_50": 2
+   }
+  },
+  "worst_frames": [
+   {
+    "t_s": 51.13,
+    "frame_ms": 132.9,
+    "note": "snimek koncici presne v okamziku prechodu faze; update 123,6 ms (prepis prostredi pri zmene faze)"
+   },
+   {
+    "t_s": 51.22,
+    "frame_ms": 66.9,
+    "note": "catch-up snimek (before 44,7 ms)"
+   },
+   {
+    "t_s": 51.28,
+    "frame_ms": 62.5,
+    "note": "catch-up snimek (before 32,9 ms)"
+   },
+   {
+    "t_s": 1.17,
+    "frame_ms": 60.0,
+    "note": "jediny dalsi snimek >50 ms za 75 s, mimo prechod"
+   }
+  ],
+  "conclusion": "Stabilni percentile nejsou prechodem dotceny (P95 okna ±2 s kolem prechodu 25,36 ms; cely beh P95 26,13 ms). Jednorazova cena prechodu: jeden snimek 132,9 ms + 2 catch-up snimky 66,9/62,5 ms, celkem 4 snimky >50 ms z 3165 (0,13 %). Pri 10min dni je to jeden viditelny zachvyk za denni cyklus."
+ },
+ "c_checks": {
+  "shader_logcat": "Ve vsech behach C bez chyb kompilace: zadny radek 'ERROR:'/'SCRIPT ERROR' ani zminka moon_disc/starfield/sun_disc v logu. Kotouce shaderem (moon_disc.gdshader, sun_disc.gdshader) i fallback standard probehly na Adreno 610 bez chyboveho vystupu.",
+  "runs": {
+   "C1_shader_datum_screenshoty": {
+    "label": "C1-noc-shader",
+    "battery_temp_c_after": 28.0,
+    "metadata_hitch": {
+     "day_auto": false,
+     "day_auto_minutes": 0,
+     "day_progress": -1.0,
+     "gameplay": true,
+     "minor_threshold_ms": 45.0,
+     "no_probes": true,
+     "probe_mode": false,
+     "seconds": 25.0,
+     "shadows": -1,
+     "sky_datetime": "2026-12-24T22:00:00",
+     "sky_mode": "astronomical",
+     "sky_phase": "night",
+     "sky_renderer": "auto",
+     "sky_renderer_resolved": "shader",
+     "threshold_ms": 45.0,
+     "traffic_paused": false,
+     "viewport_scale": 1.0,
+     "views": [
+      "near"
+     ],
+     "walk_limit": 0
+    },
+    "cases": [
+     {
+      "mode": "near",
+      "mean_ms": 38.48,
+      "p50_ms": 32.94,
+      "p95_ms": 71.28,
+      "p99_ms": 85.94,
+      "max_ms": 93.31,
+      "frames": 650,
+      "draw_calls_mean": 265.68,
+      "car_distance": 12372.32,
+      "train_distance": 3598.65,
+      "viewport_3d": [
+       1024,
+       614
+      ],
+      "over_50": 149,
+      "slow_frames_ge_threshold": 180,
+      "worst_top1": {
+       "class": "H5",
+       "wall_ms": 1797175539176.53,
+       "frame": 57,
+       "viewport_gpu_ms": -1,
+       "viewport_cpu_ms": -1,
+       "frame_ms": 93.306,
+       "t": 1.98,
+       "dominant": ""
+      }
+     }
+    ],
+    "logcat_error_lines": []
+   },
+   "C2_standard_datum": {
+    "label": "C2-noc-standard",
+    "battery_temp_c_after": 26.5,
+    "metadata_hitch": {
+     "day_auto": false,
+     "day_auto_minutes": 0,
+     "day_progress": -1.0,
+     "gameplay": true,
+     "minor_threshold_ms": 45.0,
+     "no_probes": true,
+     "probe_mode": false,
+     "seconds": 25.0,
+     "shadows": -1,
+     "sky_datetime": "2026-12-24T22:00:00",
+     "sky_mode": "astronomical",
+     "sky_phase": "night",
+     "sky_renderer": "standard",
+     "sky_renderer_resolved": "standard",
+     "threshold_ms": 45.0,
+     "traffic_paused": false,
+     "viewport_scale": 1.0,
+     "views": [
+      "near"
+     ],
+     "walk_limit": 0
+    },
+    "cases": [
+     {
+      "mode": "near",
+      "mean_ms": 23.79,
+      "p50_ms": 23.69,
+      "p95_ms": 25.68,
+      "p99_ms": 27.87,
+      "max_ms": 50.43,
+      "frames": 1051,
+      "draw_calls_mean": 265.16,
+      "car_distance": 11480.17,
+      "train_distance": 3591.64,
+      "viewport_3d": [
+       1024,
+       614
+      ],
+      "over_50": 1,
+      "slow_frames_ge_threshold": 1,
+      "worst_top1": {
+       "class": "H4",
+       "wall_ms": 1797175801663.7,
+       "frame": 63,
+       "viewport_gpu_ms": -1,
+       "viewport_cpu_ms": -1,
+       "frame_ms": 50.427,
+       "t": 1.158,
+       "dominant": ""
+      }
+     }
+    ],
+    "logcat_error_lines": []
+   },
+   "C3_shader_fixture_kontrola": {
+    "label": "C3-noc-shader-fixture",
+    "battery_temp_c_after": 27.0,
+    "metadata_hitch": {
+     "day_auto": false,
+     "day_auto_minutes": 0,
+     "day_progress": -1.0,
+     "gameplay": true,
+     "minor_threshold_ms": 45.0,
+     "no_probes": true,
+     "probe_mode": false,
+     "seconds": 25.0,
+     "shadows": -1,
+     "sky_datetime": "",
+     "sky_mode": "astronomical",
+     "sky_phase": "night",
+     "sky_renderer": "auto",
+     "sky_renderer_resolved": "shader",
+     "threshold_ms": 45.0,
+     "traffic_paused": false,
+     "viewport_scale": 1.0,
+     "views": [
+      "near"
+     ],
+     "walk_limit": 0
+    },
+    "cases": [
+     {
+      "mode": "near",
+      "mean_ms": 23.96,
+      "p50_ms": 23.79,
+      "p95_ms": 26.46,
+      "p99_ms": 30.18,
+      "max_ms": 63.2,
+      "frames": 1044,
+      "draw_calls_mean": 265.16,
+      "car_distance": 11486.84,
+      "train_distance": 3592.14,
+      "viewport_3d": [
+       1024,
+       614
+      ],
+      "over_50": 2,
+      "slow_frames_ge_threshold": 2,
+      "worst_top1": {
+       "class": "H4",
+       "wall_ms": 1797176300338.37,
+       "frame": 219,
+       "viewport_gpu_ms": -1,
+       "viewport_cpu_ms": -1,
+       "frame_ms": 63.198,
+       "t": 4.925,
+       "dominant": ""
+      }
+     }
+    ],
+    "logcat_error_lines": []
+   },
+   "C5_shader_datum_bez_screenshotu": {
+    "label": "C5-noc-shader-datum",
+    "battery_temp_c_after": 26.5,
+    "metadata_hitch": {
+     "day_auto": false,
+     "day_auto_minutes": 0,
+     "day_progress": -1.0,
+     "gameplay": true,
+     "minor_threshold_ms": 45.0,
+     "no_probes": true,
+     "probe_mode": false,
+     "seconds": 25.0,
+     "shadows": -1,
+     "sky_datetime": "2026-12-24T22:00:00",
+     "sky_mode": "astronomical",
+     "sky_phase": "night",
+     "sky_renderer": "auto",
+     "sky_renderer_resolved": "shader",
+     "threshold_ms": 45.0,
+     "traffic_paused": false,
+     "viewport_scale": 1.0,
+     "views": [
+      "near"
+     ],
+     "walk_limit": 0
+    },
+    "cases": [
+     {
+      "mode": "near",
+      "mean_ms": 23.85,
+      "p50_ms": 23.74,
+      "p95_ms": 25.48,
+      "p99_ms": 27.83,
+      "max_ms": 53.63,
+      "frames": 1049,
+      "draw_calls_mean": 265.15,
+      "car_distance": 12516.96,
+      "train_distance": 3597.22,
+      "viewport_3d": [
+       1024,
+       614
+      ],
+      "over_50": 1,
+      "slow_frames_ge_threshold": 1,
+      "worst_top1": {
+       "class": "H4",
+       "wall_ms": 1797176403380.47,
+       "frame": 66,
+       "viewport_gpu_ms": -1,
+       "viewport_cpu_ms": -1,
+       "frame_ms": 53.627,
+       "t": 1.168,
+       "dominant": ""
+      }
+     }
+    ],
+    "logcat_error_lines": []
+   },
+   "C6_shader_datum_se_screenshoty_opakovani_C1": {
+    "label": "C6-noc-shader-datum-shot",
+    "battery_temp_c_after": 27.0,
+    "metadata_hitch": {
+     "day_auto": false,
+     "day_auto_minutes": 0,
+     "day_progress": -1.0,
+     "gameplay": true,
+     "minor_threshold_ms": 45.0,
+     "no_probes": true,
+     "probe_mode": false,
+     "seconds": 25.0,
+     "shadows": -1,
+     "sky_datetime": "2026-12-24T22:00:00",
+     "sky_mode": "astronomical",
+     "sky_phase": "night",
+     "sky_renderer": "auto",
+     "sky_renderer_resolved": "shader",
+     "threshold_ms": 45.0,
+     "traffic_paused": false,
+     "viewport_scale": 1.0,
+     "views": [
+      "near"
+     ],
+     "walk_limit": 0
+    },
+    "cases": [
+     {
+      "mode": "near",
+      "mean_ms": 23.83,
+      "p50_ms": 23.73,
+      "p95_ms": 25.54,
+      "p99_ms": 27.39,
+      "max_ms": 51.45,
+      "frames": 1049,
+      "draw_calls_mean": 265.16,
+      "car_distance": 12511.17,
+      "train_distance": 3588.49,
+      "viewport_3d": [
+       1024,
+       614
+      ],
+      "over_50": 1,
+      "slow_frames_ge_threshold": 1,
+      "worst_top1": {
+       "class": "H4",
+       "wall_ms": 1797176575379.68,
+       "frame": 65,
+       "viewport_gpu_ms": -1,
+       "viewport_cpu_ms": -1,
+       "frame_ms": 51.455,
+       "t": 1.17,
+       "dominant": ""
+      }
+     }
+    ],
+    "logcat_error_lines": []
+   },
+   "C4_classic_kontrola": {
+    "label": "C4-noc-classic",
+    "battery_temp_c_after": 26.0,
+    "metadata_hitch": {
+     "day_auto": false,
+     "day_auto_minutes": 0,
+     "day_progress": -1.0,
+     "gameplay": true,
+     "minor_threshold_ms": 45.0,
+     "no_probes": true,
+     "probe_mode": false,
+     "seconds": 25.0,
+     "shadows": -1,
+     "sky_datetime": "",
+     "sky_mode": "classic",
+     "sky_phase": "night",
+     "sky_renderer": "",
+     "sky_renderer_resolved": "",
+     "threshold_ms": 45.0,
+     "traffic_paused": false,
+     "viewport_scale": 1.0,
+     "views": [
+      "near"
+     ],
+     "walk_limit": 0
+    },
+    "cases": [
+     {
+      "mode": "near",
+      "mean_ms": 23.72,
+      "p50_ms": 23.63,
+      "p95_ms": 25.54,
+      "p99_ms": 27.84,
+      "max_ms": 52.02,
+      "frames": 1054,
+      "draw_calls_mean": 262.15,
+      "car_distance": 11481.41,
+      "train_distance": 3586.36,
+      "viewport_3d": [
+       1024,
+       614
+      ],
+      "over_50": 1,
+      "slow_frames_ge_threshold": 1,
+      "worst_top1": {
+       "class": "H4",
+       "wall_ms": 1797177168320.89,
+       "frame": 68,
+       "viewport_gpu_ms": -1,
+       "viewport_cpu_ms": -1,
+       "frame_ms": 52.025,
+       "t": 1.178,
+       "dominant": ""
+      }
+     }
+    ],
+    "logcat_error_lines": []
+   }
+  },
+  "datetime_choice": "2026-12-24T22:00:00 pres --sky-datetime= (request sky_datetime): datum uplnku, Mesic je u slunecni pulnoci vysoko nad obzorem; kotva rucni Noci = slunecni pulnoc -1,5 h. Overeno behy C2/C5/C6 (stejny datum, rychle) — scenar Mesice nad obzorem je timto datem pokryty.",
+  "diagnosis_C1": "C1 dal near mean 38,48 / P95 71,28 ms (650 snimku za 25 s, 149 >50 ms), ale vsechny kontrolni behy tehoz APK jsou rychle: C5 (identicka konfigurace vcetne data bez screenshotu) P95 25,48 ms, C6 (presne opakovani C1 vcetne screenshotu) P95 25,54 ms, C3 (fixture datum, shader) P95 26,46 ms, C4 (classic, bez telese/hvezd) P95 25,54 ms, C2 (standard) P95 25,68 ms. Zpomaleni C1 tedy NENI reprodukovatelne a nesouvisi s II-B kotouci, shaderem ani datem uplnku; neslo o screenshoty. K behu C1 bezprostredne predchazel zaseklej prvni pokus (ukonceny rucne po >10 min bez vystupu) — pravdepodobny docasny stav zarizeni/procesu pri prvnim behu po instalaci (napr. dobihajici kompilace shaderu nebo zbytkovy proces). C1 je v surovych datech evidovany zvlast a do verdiktu o II-B nevstupuje; jako rezerva je uvedena nejistota priciny.",
+  "draw_calls_note": "Behy C maji near draw cally 262-266 oproti 231 u B (vcetne C4 classic 262,1), tedy +31 draw callu je vlastnost vetve C (rozpracovane II-B) bez ohledu na rezim oblohy; casy tim nejsou dotceny (P95 shodne).",
+  "screenshot_note": "near.png behu C1 zachycuje scenu pred aplikovanim Noci (denni jas), neslouzi jako dukaz Mesice v zaberu; Mesic nad obzorem je overen volbou uplnkového data a spojenim s tim, ze shader i standard probehly bez chyb."
+ },
+ "logcat": "Ve vsech archivovanych behach A/B/C nulovy pocet radku SCRIPT ERROR / ERROR: / VIEW3D_FAILED. Nahodne selhani wrapperu behem behu C (3x vypadek adb daemonu 'cannot connect to daemon' / zhanged wrapper po zapsanych vysledcich) byla infrastrukturalni, opakovane behy pak prosly; detaily v runs u jednotlivych behu.",
+ "commands": [
+  "tools/experiment-3d-android.ps1 -Fixture regular -Profile hitch_gameplay -Device R9TR30LB53J -KeepInstalled -NoScreenshots -FrameGuard off -MeasureSeconds 25 -HitchThreshold 45 -HitchViews both -HitchNoProbes -HitchWalkLimit 0 -SkyBenchPhase night -SkyBenchMode astronomical -SkyBenchRenderer auto [-Apk <apk>] [-ReuseInstalled]",
+  "… -HitchViews near -SkyBenchPhase day … (Den near)",
+  "… -HitchViews map -SkyBenchPhase night … (2D Noc; v A jen diky rozsirenemu ValidateSet v ps1, aplikace cista)",
+  "… -MeasureSeconds 75 -HitchViews near -DayAuto 1 -DayAutoMinutes 10 -DayProgress 0.76 (automaticky cyklus B)",
+  "C: … -SkyBenchPhase night -SkyBenchMode astronomical -SkyBenchRenderer auto|standard -SkyBenchDatetime 2026-12-24T22:00:00 (kontroly C1/C2/C5/C6), bez data (C3), -SkyBenchMode classic (C4)"
+ ],
+ "raw_data_dir": "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-asky2-bench\\runs\\ (kazdy beh: results.json, hitch_gameplay.log, hitch JSON, summary-*.json, battery-after.txt); APKy apk-a514c18.apk / apk-7db7742.apk / apk-74c03b8.apk tamtez",
+ "temperatures_c_after_runs": {
+  "A1-noc": 25.5,
+  "B1-noc": 26.0,
+  "B2-noc": 27.0,
+  "A2-noc": 26.0,
+  "A1-den": 26.0,
+  "B1-den": 26.5,
+  "B2-den": 26.5,
+  "A2-den": 26.0,
+  "A1-2dnoc": 26.5,
+  "B1-2dnoc": 27.0,
+  "B2-2dnoc": 27.0,
+  "A2-2dnoc": 27.0,
+  "B1-cyklus": 27.5,
+  "C1-noc-shader": 28.0,
+  "C2-noc-standard": 26.5,
+  "C3-noc-shader-fixture": 27.0,
+  "C5-noc-shader-datum": 26.5,
+  "C6-noc-shader-datum-shot": 27.0,
+  "C4-noc-classic": 26.0
+ },
+ "conclusion": "ABBA na stejnem zarizeni a behu: Noc 3D je B o ~0,4-0,5 ms mean rychlejsi nez A a ma o 17-34 draw callu mene; Den near je A≈B bez konzistentniho rozdilu; 2D Noc je B konzistentne pomalejsi o ~+1,2-1,5 ms mean a +25 draw callu (nova 2D paleta), stale s rezervou pod limitem 40 ms. Automaticky 10min cyklus B drzi P95 26,13 ms; prechod Vecer->Noc stoji jeden 133ms snimek + 2 catch-up snimky. II-B (C) kompiluje shader na Adreno 610 bez chyb a v kontrolnich bezich nema meritelny vykonnostni dopad (vsechny P95 25,5-26,5 ms); jediny extremni beh C1 (71,28 ms) se v 3 kontrolnich opakovani nereprodukoval.",
+ "risks": [
+  "2D Noc v B: +25 draw callu a +1,2-1,5 ms mean je konzistentni (ABBA) — sledovat pri dalsim zdrazovani 2D palety; rezerva do 40 ms zatim ~11 ms na P95.",
+  "Prechod faze v automatickem cyklu: jeden ~133ms snimek (update 123,6 ms) pri kazdem Vecer->Noc; pri 20/40/60min dni riziko stejne na prechod (provedeni nezavisle na rychlosti cyklu?). Ostatni hranice (Rano->Den pres shadow hysterezi 12/18 deg) nebyly mereny.",
+  "C1 extremni beh: pricina neprokazana (nereprodukovano ve 3 kontrolach vcetne presneho opakovani podminek); pokud se objevi pri prvnim behu po instalaci i jinde, proverit kompilaci shaderu pri warmupu.",
+  "Vedra vetve C: +31 draw callu proti B i v classic rezimu — nesouvisejici se shaderem oblohy; cas dopad nema, ale patri do II-B review.",
+  "Mesic v zaberu pohledu near nebyl vizualne overen (screenshot vznikl pred aplikovanim Noci); overen je datum uplnku + bezchybny beh shaderu i fallbacku. Vizuální kontrolu kotouce v kabine/pohledem nahoru doporucuji v II-B review.",
+  "Nahodne vypadky adb daemonu (3x) behem behu: infrastrukturalni flak, behy opakovany; zadne mereni tim nebylo zkresleno (kazdy beh overen ujetou vzdalenosti a poctem snimku)."
+ ]
+}
