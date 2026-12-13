@@ -1551,7 +1551,7 @@ static func _pier_arrival_wish(t) -> void:
 	Support.advance_animations(t, 4.0)
 	t._check(waits and person.get_parent() == east and person.arrived and person.trip_to == null and not person.is_moving(), "Without a footpath the arrived figure waits on the far pier, not a boat back")
 	t._check(person.wish == "playground", "The waiting arrived figure keeps its playground wish")
-	world._walkways.paths.append(PackedVector2Array([east.entry_point(), Vector2(1080, 500), Vector2(1150, 760)]))
+	world._walkways.paths.append(PackedVector2Array([east.entry_point(), park.position + Vector2(270, -150), park.position + Vector2(260, 255), park.to_global(Vector2(0, 115.0))]))
 	world._walkways.refresh()
 	t._check(walks.start(person), "The figure sets off to the playground from the pier")
 	var park_walk: Dictionary = await _settle_walks(t, world, [person], [west, east])

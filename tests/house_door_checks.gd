@@ -214,8 +214,7 @@ static func run(t) -> void:
 	world._refresh_wishes()
 	t._check(path_walker.wish == "playground", "A figure standing on a footpath wishes for the playground")
 	var path_park = world._features[0]
-	var path_spot: Dictionary = world.play_spots(path_walker).filter(func(entry): return entry.feature == path_park.get_instance_id() and entry.slot != "door" and entry.free)[0]
-	world._walkways.paths.append(PackedVector2Array([path_walker.global_position, Vector2(820, 300), path_spot.point]))
+	world._walkways.paths.append(PackedVector2Array([path_walker.global_position, Vector2(820, 300), path_park.position + Vector2(-260, -160), path_park.position + Vector2(-300, 295), path_park.to_global(Vector2(0, 115.0))]))
 	world._walkways.refresh()
 	var path_engine = world._walks
 	path_engine.set_process(false)
@@ -390,8 +389,9 @@ static func run(t) -> void:
 	world._process(Main.PLAY_WISH_SECONDS)
 	world._refresh_wishes()
 	t._check(walker.wish == "house", "The playing figure wishes to go home")
-	# A footpath from the playground to the door: the figure walks home by itself.
-	world._walkways.paths.append(PackedVector2Array([walker.global_position, house2.door_global()]))
+	# A footpath from the playground gate to the door: the figure walks home by itself.
+	var yard_gate: Vector2 = yard.to_global(Vector2(0, 115.0))
+	world._walkways.paths.append(PackedVector2Array([walker.global_position, yard_gate, yard_gate + Vector2(-260, 140), house2.door_global()]))
 	world._walkways.refresh()
 	var walks = world._walks
 	walks.set_process(false)

@@ -1852,6 +1852,8 @@ func _remove_carried() -> void:
 		_feature_original.modulate = Color.WHITE
 		_feature_original.hide()
 		_features.erase(_feature_original)
+		# Figures walking to the removed object stop where they stand.
+		if _walks != null: _walks.reroute_feature(_feature_original)
 		# A removed bridge, tunnel or level crossing changes what a footpath may
 		# cross; the derived crossings are rebuilt from the remaining world.
 		if target.kind in ["bridge", "tunnel", "crossing"]: _streams.refresh()
@@ -1878,6 +1880,8 @@ func _remove_carried() -> void:
 		_stations.erase(target)
 		if _station == target: _station = _stations.back() if not _stations.is_empty() else null
 		target.hide()
+		# Figures walking to the removed station stop where they stand.
+		if _walks != null: _walks.reroute_feature(target)
 		_cancel_station_placement()
 	_refresh_station_stops()
 	_commit_object_action()
@@ -4660,6 +4664,9 @@ func _finish_feature_placement() -> void:
 			walkways_changed = true
 		if walkways_changed: _walkways.refresh()
 	_commit_object_action()
+	# Figures walking across the placed or moved object keep stale world points; send them anew.
+	if (was_new or not old_xform.is_equal_approx(_feature_original.transform)) and _walks != null:
+		_walks.reroute_feature(_feature_original)
 	_landscape.invalidate_clearance()
 	_return_to_hand()
 	_streams.refresh()
@@ -6538,7 +6545,7 @@ func play_spots(item, piers = null) -> Array:
 			var free := true
 			for other in feature.get_children():
 				if other != item and "play_slot" in other and other.visible and other.play_slot == slot: free = false
-			result.append({"feature": feature.get_instance_id(), "slot": slot, "point": feature.to_global(feature.Art.project(pose)), "height": pose.z * 0.02, "free": free})
+			result.append({"feature": feature.get_instance_id(), "slot": slot, "point": feature.to_global(feature.Art.project(pose)), "approach": BuildingAids.entrance_start(feature), "height": pose.z * 0.02, "free": free})
 	# The doors: the figure's own house first, then the other free houses, so
 	# that a figure without a home (an older world) still has a way back.
 	var own := item.home as RailFeature

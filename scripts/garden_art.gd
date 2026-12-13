@@ -4,6 +4,9 @@ const Toy := preload("res://scripts/playground_art.gd")
 const LandscapeArt := preload("res://scripts/landscape_art.gd")
 const FOOTPRINT := Rect2(-150, -116, 300, 232)
 const BOUNDS := Rect2(-154, -145, 308, 266)
+## The fence itself: two rails around a chamfered plot, from one gate post to
+## the other. The opening between the posts is the entrance figures walk through.
+const FENCE := [Vector2(-30, 104), Vector2(-113, 104), Vector2(-140, 77), Vector2(-140, -77), Vector2(-113, -104), Vector2(113, -104), Vector2(140, -77), Vector2(140, 77), Vector2(113, 104), Vector2(30, 104)]
 const TREE_SITES := [Vector2(-89, -64), Vector2(78, -68)]
 const TREE_HEIGHT := 1.2
 const TREE_WIDTH := 0.68
@@ -135,8 +138,7 @@ static func parts(season: String, growth := [1.0, 1.0], wet := [0.0, 0.0]) -> Ar
 	var parts: Array = []
 	var winter := season == "winter"
 	var top := SNOW if winter else WOOD
-	# Two rails around a chamfered plot, with a clear front entrance.
-	var fence := [Vector2(-30,104),Vector2(-113,104),Vector2(-140,77),Vector2(-140,-77),Vector2(-113,-104),Vector2(113,-104),Vector2(140,-77),Vector2(140,77),Vector2(113,104),Vector2(30,104)]
+	var fence := FENCE
 	for i in fence.size() - 1:
 		var a: Vector2 = fence[i]
 		var b: Vector2 = fence[i+1]

@@ -313,7 +313,8 @@ static func run(t) -> void:
 	var seat_point: Vector2 = walk_park.to_global(walk_park.Art.project(walk_park.slot_pose(walk_park.Art.CAROUSEL_SLOT)))
 	var walks = world._walks
 	walks.set_process(false)
-	world._walkways.paths.append(PackedVector2Array([walker_from + Vector2(-20, 0), Vector2(walker_from.x + 200, walker_from.y), Vector2(seat_point.x - 150, seat_point.y), seat_point + Vector2(20, 0)]))
+	var entrance_point: Vector2 = walk_park.to_global(Vector2(0, 130))
+	world._walkways.paths.append(PackedVector2Array([walker_from + Vector2(-20, 0), Vector2(walker_from.x + 200, walker_from.y), Vector2(walker_from.x + 200, entrance_point.y), entrance_point]))
 	world._walkways.refresh()
 	for i in 10: walks._process(0.5)
 	t._check(walker.walk_goal.get("node") == walk_park and walker.walk_goal.get("slot") == walk_park.Art.CAROUSEL_SLOT, "The walking figure heads for the carousel seat")

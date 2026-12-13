@@ -10,6 +10,9 @@ const LandscapeArt := preload("res://scripts/landscape_art.gd")
 const ChristmasArt := preload("res://scripts/christmas_art.gd")
 const FOOTPRINT := Rect2(-170, -100, 360, 225)
 const BOUNDS := Rect2(-178, -132, 376, 262)
+## The perimeter figures must enter by: the footprint's sides and back, with the
+## gate opening in the front line at the entrance (BuildingAids.PLAYGROUND_GATE_Y).
+const FENCE := [Vector2(-30, 115), Vector2(-170, 115), Vector2(-170, -100), Vector2(190, -100), Vector2(190, 115), Vector2(30, 115)]
 const TREE_SITES := [Vector2(-128, -65), Vector2(146, -70)]
 const FOLIAGE := {"spring": Color("80ae65"), "summer": Color("57835c"), "autumn": Color("c58d4d"), "winter": Color("aabcb0")}
 const SLOTS := {"tower": Vector3(55, 0, 30), "bridge": Vector3(0, -14, 30), "slide": Vector3(-55, 1, 30), "swing": Vector3(138, 28, 20), "bench": Vector3(-132, 98, 24),

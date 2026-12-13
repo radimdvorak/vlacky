@@ -141,17 +141,17 @@ func _footpath_play() -> void:
 	_world._cargo.append(person)
 	_world._refresh_wishes()
 	_check(person.wish == "playground", "The figure at the door wishes for the playground")
-	var spot: Dictionary = _world.play_spots(person).filter(func(entry): return entry.feature == park.get_instance_id() and entry.slot != "door" and entry.free)[0]
-	_world._walkways.paths.append(PackedVector2Array([door + Vector2(0, 30), Vector2(600, 320), spot.point + Vector2(-120, 0), spot.point + Vector2(20, 0)]))
+	var gate: Vector2 = park.to_global(Vector2(0, 115.0))
+	_world._walkways.paths.append(PackedVector2Array([door + Vector2(0, 30), Vector2(600, 320), gate + Vector2(-260, 140), gate]))
 	_world._walkways.refresh()
-	await _simulate(18.0)
+	await _simulate(22.0)
 	_check(person.get_parent() == park and not person.play_slot.is_empty(), "The figure walks to the playground and starts playing")
-	await _simulate(25.0)
+	await _simulate(28.0)
 	_check(person.play_time > 30.0, "The figure plays for a while")
 	_check(person.wish == "house", "After playing the figure wishes to go home")
 	# A footpath back home from where the figure plays: it walks to its own door.
 	var home: Dictionary = _world.play_spots(person).filter(func(entry): return entry.slot == "door" and entry.get("own", false))[0]
-	_world._walkways.paths.append(PackedVector2Array([person.global_position, Vector2(600, 320), door + Vector2(0, 30), door]))
+	_world._walkways.paths.append(PackedVector2Array([person.global_position, gate, gate + Vector2(-260, 140), Vector2(600, 320), door + Vector2(0, 30), door]))
 	_world._walkways.refresh()
 	await _simulate(60.0)
 	_dump("footpath play")
@@ -326,12 +326,12 @@ func _garden_water() -> void:
 	_world._cargo.append(person)
 	_world._refresh_wishes()
 	_check(person.wish == "garden", "The figure at the door wishes for the garden")
-	var spot: Dictionary = _world.play_spots(person).filter(func(entry): return entry.feature == garden.get_instance_id() and entry.slot != "door" and entry.free)[0]
-	_world._walkways.paths.append(PackedVector2Array([door + Vector2(0, 30), Vector2(600, 320), spot.point]))
+	var gate: Vector2 = garden.to_global(Vector2(0, 104.0))
+	_world._walkways.paths.append(PackedVector2Array([door + Vector2(0, 30), Vector2(600, 320), gate + Vector2(-260, 140), gate]))
 	_world._walkways.refresh()
-	await _simulate(18.0)
+	await _simulate(22.0)
 	_check(person.get_parent() == garden, "The figure walks to the garden")
-	await _simulate(28.0)
+	await _simulate(32.0)
 	_check(person.get_parent() == garden, "The figure stays in the garden")
 	_check(person.wish == "house", "After watering the figure wishes to go home")
 	await _simulate(30.0)
@@ -356,8 +356,8 @@ func _full_chain() -> void:
 	_world._cargo.append(person)
 	_world._refresh_wishes()
 	_check(person.wish == "playground", "The figure at the door wishes for the playground")
-	var bench: Dictionary = _world.play_spots(person).filter(func(entry): return entry.feature == park.get_instance_id() and entry.slot == "bench")[0]
-	_world._walkways.paths.append(PackedVector2Array([door + Vector2(0, 30), Vector2(600, 340), bench.point + Vector2(-40, 0), bench.point]))
+	var gate: Vector2 = park.to_global(Vector2(0, 115.0))
+	_world._walkways.paths.append(PackedVector2Array([door + Vector2(0, 30), Vector2(600, 340), gate + Vector2(-260, 140), gate]))
 	_world._walkways.refresh()
 	await _simulate(20.0)
 	_dump("full chain")
@@ -425,8 +425,8 @@ func _new_home() -> void:
 	_world._cargo.append(person)
 	_world._refresh_wishes()
 	_check(person.home == home, "The figure at the door takes the house for its own")
-	var spot: Dictionary = _world.play_spots(person).filter(func(entry): return entry.feature == park.get_instance_id() and entry.slot != "door" and entry.free)[0]
-	_world._walkways.paths.append(PackedVector2Array([door + Vector2(0, 30), Vector2(480, 420), spot.point]))
+	var gate: Vector2 = park.to_global(Vector2(0, 115.0))
+	_world._walkways.paths.append(PackedVector2Array([door + Vector2(0, 30), Vector2(430, 420), gate + Vector2(-260, 140), gate]))
 	_world._walkways.refresh()
 	await _simulate(30.0)
 	_check(person.get_parent() == park, "The figure plays in the playground")
@@ -439,7 +439,7 @@ func _new_home() -> void:
 	await _simulate(40.0)
 	_check(person.wish == "house", "The figure wishes for a house again")
 	# A footpath to the other house: the figure moves in there.
-	_world._walkways.paths.append(PackedVector2Array([person.global_position, Vector2(800, 400), other.door_global()]))
+	_world._walkways.paths.append(PackedVector2Array([person.global_position, gate, gate + Vector2(-260, 140), Vector2(760, 640), Vector2(900, 700), other.door_global()]))
 	_world._walkways.refresh()
 	await _simulate(40.0)
 	_check(person.inside() and person.get_parent() == other, "The figure walks to the free house and moves in")
@@ -494,7 +494,8 @@ func _yard_story(name: String) -> Dictionary:
 	_world._cargo.append(person)
 	_world._refresh_wishes()
 	var spot: Dictionary = _world.play_spots(person).filter(func(entry): return entry.feature == park.get_instance_id() and entry.slot == "bench")[0]
-	_world._walkways.paths.append(PackedVector2Array([door + Vector2(0, 30), Vector2(600, 340), spot.point + Vector2(-40, 0), spot.point]))
+	var gate: Vector2 = park.to_global(Vector2(0, 115.0))
+	_world._walkways.paths.append(PackedVector2Array([door + Vector2(0, 30), Vector2(600, 340), gate + Vector2(-260, 140), gate]))
 	_world._walkways.refresh()
 	return {"house": house, "park": park, "person": person, "door": door, "spot": spot}
 
@@ -623,8 +624,8 @@ func _crowd() -> void:
 		person.place(_world._cargo_layer, _world._cargo_layer.to_local(door + Vector2(-60 + i * 30, 40)), false)
 		_world._cargo.append(person)
 	_world._refresh_wishes()
-	var spot: Dictionary = _world.play_spots(_figures()[0]).filter(func(entry): return entry.feature == park.get_instance_id() and entry.slot != "door")[0]
-	_world._walkways.paths.append(PackedVector2Array([door + Vector2(0, 40), Vector2(600, 340), spot.point + Vector2(-40, 0), spot.point]))
+	var gate: Vector2 = park.to_global(Vector2(0, 115.0))
+	_world._walkways.paths.append(PackedVector2Array([door + Vector2(0, 40), Vector2(600, 340), gate + Vector2(-260, 140), gate]))
 	_world._walkways.refresh()
 	await _simulate(240.0)
 	_dump("crowd")
@@ -892,7 +893,8 @@ func _boat_trip() -> void:
 	_check(person.get_parent() == east and person.arrived, "The boat carries the figure to the other pier")
 	await _simulate(3.0)
 	_check(person.wish == "playground", "After leaving the boat the figure wishes for the playground")
-	_world._walkways.paths.append(PackedVector2Array([east.entry_point(), Vector2(1040, 360), park.to_global(Vector2(0, park.art_bounds().end.y - 4.0))]))
+	var boat_gate: Vector2 = park.to_global(Vector2(0, 115.0))
+	_world._walkways.paths.append(PackedVector2Array([east.entry_point(), park.position + Vector2(-260, 255), boat_gate]))
 	_world._walkways.refresh()
 	# The figure arrives within seconds and plays for PLAY_WISH_SECONDS before it wishes
 	# to go home (then it walks to the pier and rides the boat to its house's shore), so both checks run in that window.
@@ -903,7 +905,7 @@ func _boat_trip() -> void:
 		await _simulate(1.0)
 		if person.wish == "house": home_wish = true
 	_check(home_wish, "After playing the figure wishes to go home")
-	_world._walkways.paths.append(PackedVector2Array([person.global_position, Vector2(600, 300), door]))
+	_world._walkways.paths.append(PackedVector2Array([person.global_position, boat_gate, boat_gate + Vector2(-260, 140), Vector2(600, 300), door]))
 	_world._walkways.refresh()
 	await _simulate(60.0)
 	_check(person.inside() and person.get_parent() == house, "The figure walks home from the playground")
@@ -1362,23 +1364,34 @@ func _aids_midwalk_infra_move() -> void:
 	_stroke([Vector2(cut.x, 360), Vector2(cut.x, 420)])
 	_check(_walkway_points() < points_before, "Erasing removes part of the footpath during the walk")
 	_check(child in _figures() and child.get_parent() != null, "The figure is not lost when its footpath is erased")
-	# The figure may not walk on along the footpath line past the middle of the erased gap. Its reroute leaves the
-	# footpath at the gap's edge and reaches the playground over the yard, which is the approach the game allows there.
+	# Its reroute leaves the footpath at the gap's edge and reaches the playground through its gate over the
+	# yard, instead of walking on along the erased course or cutting through the fence. The diagonal to the
+	# gate crosses the erased course once, briefly; walking on along it would stay in the band sample after sample.
+	var gate_at: Vector2 = park.to_global(Vector2(0, 115.0))
+	var through_gate := false
 	var crossed_gap := false
+	var along_gap := 0
 	for i in 16:
 		await _simulate(0.5)
 		var at: Vector2 = child.global_position
-		if at.x > cut.x and absf(at.y - 400.0) <= 8.0: crossed_gap = true
+		if at.distance_to(gate_at) <= 30.0: through_gate = true
+		if at.x > cut.x and absf(at.y - 400.0) <= 8.0:
+			along_gap += 1
+			if along_gap >= 3: crossed_gap = true
+		else:
+			along_gap = 0
 	_check(not crossed_gap, "A figure whose footpath is erased under it does not walk on along the erased gap")
 	_check(child in _figures() and child.get_parent() != null, "The figure is still in the world after the erase")
 	steps.append("Chodník pod postavičkou smazán Gumou za chůze: postavička mezeru nepřešla=%s" % str(not crossed_gap))
 	var on_park := false
 	for i in 160:
 		await _simulate(0.5)
+		if child.global_position.distance_to(gate_at) <= 30.0: through_gate = true
 		if child.get_parent() == park and not child.play_slot.is_empty():
 			on_park = true
 			break
 	_check(on_park, "The figure goes on around the erased gap to the playground")
+	_check(through_gate, "After the erase the figure reaches the playground through its gate")
 	steps.append("Postavička po smazání dál k hřišti: dorazila=%s" % str(on_park))
 	if not on_park:
 		_story_end(story, steps)
