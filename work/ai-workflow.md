@@ -22,11 +22,11 @@ Muse Ember používej prostřednictvím poskytovatele `muse` v Relay; přesné I
 | DeepSeek V4.1 Flash 1017 High (OpenCode Go, jen dokud předplatné běží) | Pracovní: jednodušší změny, testy, benchmarky, analýza výsledků, dokumentace |
 | Codex Sol 6.2 Medium (ChatGPT Plus) | Vedoucí v Relay; nezávislé review; technické analýzy; diagnostika; složitější návrhy |
 | Codex Sol 6.2 High | Eskalace nejasných chyb, společná architektura, náročná geometrie a výkon |
-| Gemini 4 Neon Medium (Antigravity / Google AI Pro) | Druhý vedoucí; analýzy, návrhy, review; High pro obtížnější problémy |
+| Gemini 4 Neon Medium (Antigravity / Google AI Pro) | Vedoucí pro rychlé, dobře vymezené úlohy; analýzy, návrhy a review; High pro obtížnější problémy |
 | ChatGPT | Návrhové konzultace, diagnostická zadání, screenshoty, vyhodnocení s uživatelem |
 | Codex Terra 6.1 Medium / High (ChatGPT Plus) | Pracovní: průzkum, testy, dokumentace, běžné implementace; High složitější. Sdílí kapacitu Codexu se Solem |
 | Gemini 4 Hydrogen Medium / High (Antigravity / Google AI Pro) | Pracovní: průzkum, testy, běžné implementace; High složitější. Sdílí kapacitu Gemini s Neonem |
-| Claude Sonnet 5.5 Medium / High (Claude Code / Claude Pro, nebo Antigravity) | Třetí vedoucí a review: Medium plánování, koordinace, review; High obtížnější analýzy. V Antigravity samostatná kvóta |
+| Claude Sonnet 5.5 Medium / High (Claude Code / Claude Pro, nebo Antigravity) | Silná alternativa pro vedení a review. Medium pro plánování, koordinaci a review, High pro obtížnější analýzy. V Antigravity samostatná kvóta |
 | Claude Opus 5.5 High (Claude Code / Claude Pro, nebo Antigravity) | Expertní eskalace, složitá architektura, obtížný debugging, kritické review. Ne výchozí vedoucí kvůli kvótě |
 | Claude Haiku 5.5 Medium / High / Xhigh (Claude Code / Claude Pro, volitelně) | Pracovní, preferovaně High/Xhigh: High běžné implementace, opravy, testy; Xhigh (případně Max) složitější vymezené úlohy; Medium jen lehký průzkum a dokumentace. Sdílí kapacitu Claude se Sonnetem a Opusem |
 
@@ -50,6 +50,7 @@ Muse Ember používej prostřednictvím poskytovatele `muse` v Relay; přesné I
 ### 3.1 Vedoucí, výběr a delegování
 
 - **Vedoucí:** Gemini Neon Medium/High (návrhy, architektura a koordinace), Claude Sonnet 5.5 Medium/High (vedoucí a nezávislé review; přes Claude Pro nebo Antigravity) a Codex Sol Medium jako výchozí reasoning pro běžnou koordinaci, delegování a review. Sol High jen na náročnější diagnostiku, architekturu, složité algoritmy a riziková rozhodnutí – při koordinaci spotřebovává výraznou část týdenní kvóty, nepoužívej ho automaticky jen proto, že jde o vedoucího. Opus High je expertní eskalace, ne výchozí volba.
+- **Zkušenost z benchmarku kolotoče:** Sol Medium je výchozí vedoucí, Neon Medium se osvědčil pro rychlé úlohy a Sonnet je silná alternativa i reviewer. Jeden úkol dává vodítko pro výběr. Rozhoduj průběžně podle náročnosti, dostupnosti a kvót. [Výsledky benchmarku](ai-leader-benchmark.md)
 - **Výběr pracovníka:** vedoucí vybírá sám, pokud uživatel nerozhodne. Výslovnou volbu respektuj; při nedostupnosti ji nezaměňuj bez souhlasu. Malý jasný úkol může uživatel zadat přímo pracovníkovi; hierarchie není povinná.
 - **Delegování:** samostatná vlákna Relay (`start_threads`). Poskytovatele, model a reasoning vedoucí určí podle katalogu (`list_agents`), bez rutinního dotazu na uživatele. Pracovní pořadí viz §1. Používej jen aktivní předplatná: Ember v Muse Code (poskytovatel `muse`; přesné ID ověř v `list_agents`, výchozí Max), Hydrogen v Antigravity / Gemini s Google AI Pro, Terru v Codexu s ChatGPT Plus, Haiku v Claude Code jen s Claude Pro, DeepSeek v OpenCode Go jen dokud předplatné běží. Ne placené API ekvivalenty.
 - **Claude v Antigravity:** v předplatném Google AI Pro lze přes `agent: "antigravity"` bez dodatečných kreditů spouštět `claude-sonnet-5-5` a `claude-opus-5-5`. Podmínka pro Claude Code platí i pro Sonnet a Opus jako vedoucí nebo reviewery.
