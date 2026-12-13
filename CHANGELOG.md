@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Noční krajina ve 2D pohledu je teď malebnější: studenější modré odstíny, výrazněji svítící lampy, okna domků a světla vlaků i aut, zatímco Den a Večer zůstávají beze změny. Stavební náhledy při stavbě v noci navíc už nejsou potemnělé závojem jako zbytek krajiny.
+
 ## [0.38.0] – 2026-12-13
 
 Přibyl režim Noc a skutečná noční obloha s více než 5 000 hvězdami, které se mění podle ročního období a času.

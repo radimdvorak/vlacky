@@ -428,6 +428,7 @@ var _camera: Camera2D
 var _track_layer: Node2D
 var _crossings: Node2D
 var _snap_hints: Node2D
+var _preview_layer: CanvasLayer
 var _hint_clock := 0.0
 var _train_layer: Node2D
 var _cargo_layer: Node2D
@@ -507,11 +508,18 @@ func _ready() -> void:
 	_crossings.world = self
 	_crossings.z_index = 1
 	_track_layer.add_child(_crossings)
+	# Building previews and hints sit above the evening veil (Atmosphere,
+	# layer 15), so they never darken; follow_viewport keeps their world
+	# coordinates, and the default visibility layer culls them in 3D.
+	_preview_layer = CanvasLayer.new()
+	_preview_layer.layer = 18
+	_preview_layer.follow_viewport_enabled = true
+	add_child(_preview_layer)
 	# While drawing, free ends and joinable rails pulse above everything else.
 	_snap_hints = Node2D.new()
 	_snap_hints.z_index = 12
 	_snap_hints.draw.connect(_draw_snap_hints)
-	add_child(_snap_hints)
+	_preview_layer.add_child(_snap_hints)
 	_house_rotation = HouseRotation.new()
 	_house_rotation.world = self
 	# Editing controls remain legible above evening and night overlays.
@@ -528,7 +536,7 @@ func _ready() -> void:
 	_erase_overlay = ErasePreview.new()
 	_erase_overlay.z_index = 12
 	_erase_overlay.visible = false
-	add_child(_erase_overlay)
+	_preview_layer.add_child(_erase_overlay)
 	_train_layer = Node2D.new()
 	add_child(_train_layer)
 	_cargo_layer = Node2D.new()
@@ -539,7 +547,7 @@ func _ready() -> void:
 	add_child(_smoke)
 	_placement_preview = preload("res://scripts/placement_preview.gd").new()
 	_placement_preview.world = self
-	add_child(_placement_preview)
+	_preview_layer.add_child(_placement_preview)
 
 	_pop.stream = preload("res://sounds/pop.wav")
 	_pop.volume_db = -6.0
@@ -4430,7 +4438,7 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 		var contacts: Array = _roads._crossing_contacts().filter(func(contact): return contact.track == _feature_original.attached_track and _feature_original._spine_distance(_feature_original.to_local(contact.position)) < 2)
 		contacts.sort_custom(func(a, b): return a.position.distance_squared_to(pos) < b.position.distance_squared_to(pos))
 		if not contacts.is_empty(): _feature_grab = contacts[0].position - pos
-	add_child(_feature_preview)
+	_preview_layer.add_child(_feature_preview)
 	# A lamp pressed beside a playground goes to its socket instead of lining a road.
 	if kind == "lamp" and _feature_original == null and Lamp.socket_near(self, pos, [_feature_preview]).is_empty():
 		_lamp_stroke = LampStroke.new(self, pos, _feature_preview, _aid_feature_grid_mode, _aid_feature_magnet)
@@ -5007,7 +5015,7 @@ func _begin_station_placement(world_pos: Vector2, existing: Station = null) -> v
 	_station_preview.winter = _season == "winter"
 	_station_preview.set_christmas(christmas_active(), _evening)
 	_station_preview.small = _tool == Toolbar.Action.SMALL_STATION
-	add_child(_station_preview)
+	_preview_layer.add_child(_station_preview)
 	_station_drag_offset = Vector2.ZERO
 	_moving_station = existing if existing != null else (_station if not multiple_stations_enabled else null)
 	if _moving_station != null:
@@ -5126,7 +5134,7 @@ func _update_station_preview(world_pos: Vector2) -> void:
 		_station_preview_valid = not _streams.footprint_wet(_station_preview, _station_preview.bounds_rect()) and not _roads.footprint_blocked(_station_preview, _station_preview.bounds_rect()) and not _station_on_ramp
 		_station_preview.modulate = Color(1, 1, 1, 0.6) if _station_preview_valid else Color(1, 0.55, 0.45, 0.5)
 	else:
-		_station_preview.global_position = target - _station_preview.building_center()
+		_station_preview.position = target - _station_preview.building_center()
 		_station_preview.rotation = 0.0
 		_station_preview.modulate = Color(1, 0.55, 0.45, 0.5)
 	_station_preview.z_index = 12

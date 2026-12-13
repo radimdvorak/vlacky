@@ -108,6 +108,7 @@ func _run() -> void:
 	preload("res://tests/ballast_bed_checks.gd").run(self, _check)
 	preload("res://tests/rail_strip_checks.gd").run(_check)
 	preload("res://tests/astronomy_checks.gd").run(_check)
+	_palette_layer_checks()
 	_grove_cache_checks()
 	toolbar.activate(Action.WORLD)
 	await process_frame
@@ -1996,6 +1997,29 @@ func _picking_checks(view: ViewMode) -> void:
 	_check(view.mode == ViewMode.LANDSCAPE, "A two-finger gesture never selects a cab")
 	_tap(Vector2(10, 220))
 	_check(view.mode == ViewMode.LANDSCAPE, "Tapping empty sky leaves the landscape view unchanged")
+
+
+## II-D2D layering: the evening veil (Atmosphere, layer 15) tints only the
+## world canvas (0). Building previews/hints live on the preview layer
+## above it, selection brackets and house controls above those, and the
+## toolbar above everything, so none of them ever darken at night.
+func _palette_layer_checks() -> void:
+	var atmosphere: CanvasLayer = null
+	for node in _world.find_children("*", "CanvasLayer", true, false):
+		var script: Script = node.get_script()
+		if script != null and script.resource_path == "res://scripts/atmosphere.gd":
+			atmosphere = node
+	_check(atmosphere != null and atmosphere.layer == 15, "Evening veil stays on CanvasLayer 15")
+	_check(_world._preview_layer.layer > atmosphere.layer and _world._preview_layer.follow_viewport_enabled, "Building previews live on a follow-viewport layer above the veil")
+	_check(_world._placement_preview.get_parent() == _world._preview_layer and _world._snap_hints.get_parent() == _world._preview_layer and _world._erase_overlay.get_parent() == _world._preview_layer, "Placement preview, snap hints and erase overlay sit above the veil")
+	_check(_world._selection_hint.get_parent() is CanvasLayer and (_world._selection_hint.get_parent() as CanvasLayer).layer > atmosphere.layer, "Selection brackets stay above the veil with the house controls")
+	_check(_world._toolbar.layer > atmosphere.layer, "Toolbar (UI) is never darkened by the veil")
+	_check(_world._weather_effects.layer < atmosphere.layer, "Weather stays below the veil as in 0.38.0")
+	_world._select_tool(Main.Toolbar.Action.LAMP)
+	_world._begin_feature(Vector2(300, 300))
+	_check(_world._feature_preview != null and _world._feature_preview.get_parent() == _world._preview_layer, "Feature building preview sits above the veil")
+	_world._cancel_feature()
+	_world._select_tool(Main.Toolbar.Action.HAND)
 
 
 func _graphics_settings_checks() -> void:
