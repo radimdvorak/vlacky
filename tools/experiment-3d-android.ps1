@@ -65,6 +65,9 @@ param(
     # Fixed sky datetime (hitch_gameplay only): YYYY-MM-DDTHH:MM:SS civil
     # time applied via the game's --sky-datetime= before the phase anchor.
     [string]$SkyBenchDatetime = '',
+    # Fixed sky weather (hitch_gameplay only): clear|rain|snow|fog travels in
+    # the request JSON (sky_weather) and is applied through Main._set_weather.
+    [ValidateSet('','clear','rain','snow','fog')][string]$SkyBenchWeather = '',
     # Astronomical Sky II-C automatic cycle (hitch_gameplay only; production
     # API II-C+): the request JSON carries day_auto/day_auto_minutes/
     # day_progress, so one APK serves fixed phases and the flowing cycle.
@@ -103,12 +106,13 @@ if ($HitchWalkShader -and ($HitchWalkLimit -ne '16' -or -not ($RequestProfiles -
 if ($HitchWalkLimit -ne '' -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchWalkLimit applies only to -Profile hitch_gameplay.' }
 if ($HitchTrafficOff -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchTrafficOff applies only to -Profile hitch_gameplay.' }
 if ($HitchViewportScale -lt 1.0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchViewportScale applies only to -Profile hitch_gameplay.' }
-if (($SkyBenchPhase -or $SkyBenchMode -or $SkyBenchRenderer -or $SkyBenchDatetime) -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-SkyBenchPhase/-SkyBenchMode/-SkyBenchRenderer/-SkyBenchDatetime apply only to -Profile hitch_gameplay.' }
+if (($SkyBenchPhase -or $SkyBenchMode -or $SkyBenchRenderer -or $SkyBenchDatetime -or $SkyBenchWeather) -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-SkyBenchPhase/-SkyBenchMode/-SkyBenchRenderer/-SkyBenchDatetime/-SkyBenchWeather apply only to -Profile hitch_gameplay.' }
 if (($DayAuto -ne '' -or $DayAutoMinutes -gt 0 -or $DayProgress -ge 0.0) -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-DayAuto/-DayAutoMinutes/-DayProgress apply only to -Profile hitch_gameplay.' }
 if ($DayAutoMinutes -gt 0 -and $DayAutoMinutes -notin @(10, 20, 40, 60)) { throw '-DayAutoMinutes must be one of 10, 20, 40, 60.' }
 $SkyBenchPhase = $SkyBenchPhase.ToLowerInvariant()
 $SkyBenchMode = $SkyBenchMode.ToLowerInvariant()
 $SkyBenchRenderer = $SkyBenchRenderer.ToLowerInvariant()
+$SkyBenchWeather = $SkyBenchWeather.ToLowerInvariant()
 if (@($RequestProfiles | Where-Object { $_ -eq 'hitch_gameplay' }).Count -and $RenderScale -lt 1.0) { throw '-RenderScale does not resize the Compatibility viewport; use -HitchViewportScale for hitch_gameplay.' }
 if ($MeasureSeconds -gt 0 -and -not (@($RequestProfiles | Where-Object { $_ -eq 'hitch_gameplay' -or $_.StartsWith('gameplay') }).Count)) { throw '-MeasureSeconds applies to -Profile hitch_gameplay and to the gameplay profiles.' }
 # The pattern ignores case; the request and the variant check use upper case.
@@ -258,6 +262,7 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     if ($SkyBenchMode) { $request.sky_mode = $SkyBenchMode }
     if ($SkyBenchRenderer) { $request.sky_renderer = $SkyBenchRenderer }
     if ($SkyBenchDatetime) { $request.sky_datetime = $SkyBenchDatetime }
+    if ($SkyBenchWeather) { $request.sky_weather = $SkyBenchWeather }
     if ($DayAuto -ne '') { $request.day_auto = ($DayAuto -eq '1') }
     if ($DayAutoMinutes -gt 0) { $request.day_auto_minutes = $DayAutoMinutes }
     if ($DayProgress -ge 0.0) { $request.day_progress = $DayProgress }
@@ -435,6 +440,7 @@ try {
             if ($HitchThreshold -gt 0 -and [Math]::Abs([double]$metadata.hitch.threshold_ms - $HitchThreshold) -gt 0.001) { throw "hitch_gameplay used threshold $($metadata.hitch.threshold_ms), not $HitchThreshold`: $directory" }
             if ($DayAuto -ne '' -and $null -ne $metadata.hitch.PSObject.Properties['day_auto'] -and [bool]$metadata.hitch.day_auto -ne ($DayAuto -eq '1')) { throw "hitch_gameplay day_auto mismatch: $directory" }
             if ($DayAutoMinutes -gt 0 -and $null -ne $metadata.hitch.PSObject.Properties['day_auto_minutes'] -and [int]$metadata.hitch.day_auto_minutes -ne $DayAutoMinutes) { throw "hitch_gameplay day_auto_minutes mismatch: $directory" }
+            if ($SkyBenchWeather -and $null -ne $metadata.hitch.PSObject.Properties['sky_weather'] -and $metadata.hitch.sky_weather -ne $SkyBenchWeather) { throw "hitch_gameplay sky_weather mismatch: $directory" }
         }
         $windows = @($lines | Where-Object { $_ -match 'BENCH_3D_WINDOW \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WINDOW ', '') | ConvertFrom-Json })
         $hitches = @($lines | Where-Object { $_ -match 'BENCH_HITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_HITCH ', '') | ConvertFrom-Json })

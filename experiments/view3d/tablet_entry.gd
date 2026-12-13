@@ -51,6 +51,9 @@ var request_day_progress := -1.0
 ## Fixed sky datetime from the request JSON (hitch_gameplay only; empty
 ## keeps the fixture date). Format-checked here, parsed by the game.
 var request_sky_datetime := ""
+## Fixed sky weather from the request JSON (hitch_gameplay only; empty
+## keeps the fixture weather). Applied through Main._set_weather.
+var request_sky_weather := ""
 const REQUEST_PATH := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-request.json"
 
 func _ready() -> void:
@@ -549,6 +552,10 @@ func _maybe_run_request() -> void:
 		if datetime_re.search(request_sky_datetime) == null:
 			print("VIEW3D_FAILED ", fixture, " (neznámé datum oblohy: ", parsed.get("sky_datetime"), ")")
 			return
+	request_sky_weather = str(parsed.get("sky_weather", "")).to_lower()
+	if request_sky_weather != "" and request_sky_weather not in ["clear", "rain", "snow", "fog"]:
+		print("VIEW3D_FAILED ", fixture, " (neznámé počasí oblohy: ", parsed.get("sky_weather"), ")")
+		return
 	request_steady_from = float(parsed.get("steady_from", 0.0))
 	request_vc_season = str(parsed.get("vc_season", ""))
 	request_vc_christmas = str(parsed.get("vc_christmas", ""))
@@ -723,6 +730,7 @@ func start(action: String) -> void:
 		comparison.sky_bench_day_auto_minutes = request_day_auto_minutes
 		comparison.sky_bench_day_progress = request_day_progress
 		comparison.sky_bench_datetime = request_sky_datetime
+		comparison.sky_bench_weather = request_sky_weather
 	if action == "breakdown":
 		comparison.profile = "tablet"
 		comparison.profile_label = "breakdown"
