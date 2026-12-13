@@ -79,13 +79,27 @@ func _process(_delta: float) -> void:
 ## Live palette for the current world state (tool/preview overrides win over
 ## the saved phase; nothing here is ever written back to the world). Cached
 ## by its inputs, so the per-frame redraw adds no palette recomputation.
+## II-C: without preview overrides the DayLight sample feeds the blend,
+## moonlight and lamp state (automatic Morning with the Sun up has its
+## lamps off); the single-phase legacy path serves bare test worlds.
 func params() -> Dictionary:
+	var sample: Dictionary = {}
+	if "day_light_sample" in world.world_state:
+		var value = world.world_state.get("day_light_sample")
+		if value is Dictionary:
+			sample = value
+	var has_sample := not sample.is_empty() and preview_phase.is_empty() and preview_moon_light < 0.0
 	var phase: String = preview_phase if preview_phase in Palette.PHASES else world._day_phase
-	var moon: float = preview_moon_light if preview_moon_light >= 0.0 else Palette.DEFAULT_MOON_LIGHT
-	var key: Array = [phase, moon, preview_variant, world.world_state.season, world.world_state.weather]
+	var moon: float = preview_moon_light if preview_moon_light >= 0.0 else (float(sample.get("moon_light", Palette.DEFAULT_MOON_LIGHT)) if has_sample else Palette.DEFAULT_MOON_LIGHT)
+	var lights_dimmer := 1.0
+	if has_sample and sample.has("lights_on"):
+		lights_dimmer = 1.0 if bool(sample["lights_on"]) else 0.0
+	var blend: Dictionary = sample.get("phase_blend", {}) if has_sample and sample.get("phase_blend") is Dictionary else Palette.blend_for(phase)
+	var moon_key := roundi(moon * 32.0)
+	var key: Array = [phase, moon_key, lights_dimmer, blend, preview_variant, world.world_state.season, world.world_state.weather]
 	if key != _params_key:
 		_params_key = key
-		_params = Palette.sample(Palette.blend_for(phase), moon, 1.0, world.world_state.season, world.world_state.weather, preview_variant)
+		_params = Palette.sample(blend, moon, lights_dimmer, world.world_state.season, world.world_state.weather, preview_variant)
 	return _params
 
 

@@ -96,6 +96,7 @@ static func sky_defaults() -> Dictionary:
 		"custom_hour": 22,
 		"custom_minute": 30,
 		"custom_second": 0.0,
+		"seasonal_day_length": false,
 	}
 
 

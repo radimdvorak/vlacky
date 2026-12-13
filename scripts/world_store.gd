@@ -31,7 +31,8 @@ const Boat := preload("res://scripts/boat.gd")
 const Soundscape := preload("res://scripts/soundscape.gd")
 const EntityState := preload("res://scripts/entity_state.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
-const VERSION := 42
+const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
+const VERSION := 43
 ## Passing pools (tůňky) a stream may hold; each is a centre point on the stream.
 const MAX_POOLS := 16
 const MAX_FILE_BYTES := 64 * 1024 * 1024
@@ -191,6 +192,11 @@ static func capture(world, include_landscape := true) -> Dictionary:
 	var minutes := int(world._season_auto_minutes) if world._season_auto_minutes in Appearance.SEASON_AUTO_INTERVALS else Appearance.SEASON_AUTO_DEFAULT_MINUTES
 	snapshot["season_auto_minutes"] = minutes
 	snapshot["season_auto_remaining"] = clampf(float(world._season_auto_remaining), 0.0, float(minutes) * 60.0) if is_finite(float(world._season_auto_remaining)) else float(minutes) * 60.0
+	# The game-day clock position is saved with the world only (like the
+	# season countdown above), never in an undo snapshot.
+	var day_minutes := int(world._day_auto_minutes) if world._day_auto_minutes in [10, 20, 40, 60] else 20
+	snapshot["day_auto_minutes"] = day_minutes
+	snapshot["day_progress"] = fposmod(float(world._day_progress), 1.0) if is_finite(float(world._day_progress)) else SkyTime.ANCHOR_PROGRESS.get(world._day_phase, SkyTime.ANCHOR_PROGRESS["day"])
 	return snapshot
 
 
@@ -650,6 +656,12 @@ static func _upgrade(data: Dictionary) -> Dictionary:
 	if data.get("version") == 41:
 		data.version = 42  # The light phase is explicit now: day, evening or night.
 		data["day_phase"] = "evening" if data.get("evening", false) else "day"
+	if data.get("version") == 42:
+		data.version = 43  # Morning joins the cycle; the day may cycle automatically.
+		data["day_auto"] = false
+		data["day_auto_minutes"] = 20
+		var phase: String = data.get("day_phase", "day") if data.get("day_phase", "day") in ["morning", "day", "evening", "night"] else "day"
+		data["day_progress"] = SkyTime.ANCHOR_PROGRESS.get(phase, SkyTime.ANCHOR_PROGRESS["day"])
 	return data
 
 

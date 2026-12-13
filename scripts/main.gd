@@ -58,6 +58,8 @@ const WorldGenerator := preload("res://scripts/world_generator.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 const SkyState := preload("res://scripts/astronomy/sky_state.gd")
+const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+const DayLight := preload("res://scripts/astronomy/day_light.gd")
 const RoadSidewalks := preload("res://scripts/road_sidewalks.gd")
 const Updater := preload("res://scripts/updates/updater.gd")
 var _updater: Node
@@ -231,11 +233,31 @@ var _features: Array[Node2D]:
 var _evening: bool:
 	get: return world_state.evening
 	set(value): world_state.evening = value
-## Canonical light phase ("day" / "evening" / "night"); `_evening` above is
-## its backwards-compatible bool view.
+## Canonical light phase ("morning" / "day" / "evening" / "night");
+## `_evening` above is its live lamp-state bool view.
 var _day_phase: String:
 	get: return world_state.day_phase
 	set(value): world_state.day_phase = value
+var _day_auto: bool:
+	get: return world_state.day_auto
+	set(value): world_state.day_auto = value
+var _day_auto_minutes: int:
+	get: return world_state.day_auto_minutes
+	set(value): world_state.day_auto_minutes = value
+var _day_progress: float:
+	get: return world_state.day_progress
+	set(value): world_state.day_progress = value
+## II-C day-clock bookkeeping (session only; the saved state lives in
+## WorldState): Sun/Moon sampling throttle (~4x/s), the events cache key,
+## the previous Sun altitude (rise/fall) and the real-clock jump flag.
+var _day_sample_timer := 0.0
+var _day_events_key := ""
+var _day_last_season := ""
+var _sun_alt_prev := NAN
+var _sun_rising_prev := true
+var _day_refreshing := false
+var _day_snap := false
+var _day_last_real_unix := 0.0
 ## The child's Christmas choice; see `christmas_active` for what is shown.
 var _christmas: bool:
 	get: return world_state.christmas
@@ -646,6 +668,7 @@ func _ready() -> void:
 		# A preview run starts each season from the shortened interval; the
 		# saved minutes and the saved on/off choice stay untouched.
 		_season_auto_remaining = season_cycle_override_seconds
+	_apply_day_cli(OS.get_cmdline_user_args())
 	_apply_environment()
 	_sync_screen_awake()
 
@@ -846,6 +869,15 @@ func _process(delta: float) -> void:
 	# Season countdown follows active simulation time; one frame never counts
 	# more than a tenth of a second, so waking up cannot skip a season.
 	advance_season_cycle(minf(delta, 0.1))
+	# II-C day clock: same cap; Sun/Moon sampling at most ~4x/s.
+	_advance_day_clock(minf(delta, 0.1), false)
+	_day_sample_timer += delta
+	if _day_sample_timer >= 0.25 or _day_snap:
+		_day_sample_timer = 0.0
+		var snap := _day_snap
+		_day_snap = false
+		if _refresh_day_light() or snap:
+			_apply_environment()
 	_wish_clock += delta
 	# A figure that plays for a while starts to wish for its home.
 	if not simulation_paused:
@@ -3943,16 +3975,203 @@ func _set_sky_astronomical(value: bool) -> void:
 		view_mode.apply_sky_mode()
 
 
-## Day / Evening / Night: one undoable, savable environment change. Night
-## keeps every existing lamp and window lit through the `evening` view.
+## Morning / Day / Evening / Night: one undoable, savable environment
+## change. Picking a phase by hand always leaves automatic mode (the
+## current derived phase and its anchor stay, the clock restarts at the
+## phase anchor so re-enabling Auto later continues without a jump).
+## Lamps and windows follow the live `lights_on` through the `evening`
+## view: manual Morning burns like Evening and Night.
 func _set_day_phase(phase: String) -> void:
-	if phase not in WorldState.DAY_PHASES or _day_phase == phase: return
+	if phase not in WorldState.DAY_PHASES: return
+	if not _day_auto and _day_phase == phase: return
 	var before := HistoryState.capture(self)
+	_day_auto = false
 	world_state.set_day_phase(phase)
+	_ensure_day_events()
+	sky_state.time.set_manual_phase(phase)
+	_day_progress = sky_state.time.progress_for_jd(sky_state.time.manual_anchor_jd()) if sky_state.time.manual_anchor_jd() > 0.0 else sky_state.time.anchor_progress(phase)
+	sky_state.time.set_clock_progress(_day_progress)
 	_apply_environment()
 	if record_object_history:
 		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
 	_request_save()
+
+
+## Automatic day/night cycle (II-C): one undoable, savable choice like
+## `season_auto`. Enabling starts from the progress of the current
+## manual anchor (no time jump); changing only the speed keeps
+## `day_progress`. The cycle itself never creates history steps or
+## saves — see `_advance_day_clock`.
+func set_day_auto(enabled: bool, minutes := -1) -> void:
+	if minutes >= 0 and minutes not in WorldState.DAY_AUTO_INTERVALS: return
+	var new_minutes := minutes if minutes >= 0 else _day_auto_minutes
+	if enabled == _day_auto and new_minutes == _day_auto_minutes: return
+	var before := HistoryState.capture(self)
+	if enabled and not _day_auto:
+		_ensure_day_events()
+		sky_state.time.set_manual_phase(_day_phase, true)
+		var jd := sky_state.resolve_jd_utc(_season, _season_auto, _season_progress_for_sky())
+		sky_state.time.reset_manual_clock()
+		_day_auto = true
+		if minutes >= 0: _day_auto_minutes = minutes
+		_day_progress = sky_state.time.progress_for_jd(jd)
+		sky_state.time.set_clock_progress(_day_progress)
+	else:
+		_day_auto = enabled
+		if minutes >= 0: _day_auto_minutes = minutes
+	_apply_environment()
+	if record_object_history:
+		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+	_request_save()
+
+
+## Deterministic day-clock step for tests (the `_process` twin): advances
+## manual time inside its window or automatic progress, then samples the
+## Sun/Moon/DayLight at once. A paused simulation ignores the step.
+func advance_day_clock(seconds: float) -> void:
+	_advance_day_clock(seconds, true)
+
+
+func _advance_day_clock(seconds: float, force_sample: bool) -> void:
+	if simulation_paused or not is_finite(seconds) or seconds <= 0.0:
+		return
+	sky_state.time.clock_phase = _day_phase
+	sky_state.time.set_clock_progress(_day_progress)
+	if _day_auto:
+		sky_state.time.clock_mode = "auto"
+		match sky_state.time_mode:
+			"real":
+				var now_unix := Time.get_unix_time_from_system()
+				if _day_last_real_unix > 0.0 and absf(now_unix - _day_last_real_unix) > seconds + 120.0:
+					_day_snap = true
+				_day_last_real_unix = now_unix
+			"custom":
+				pass  # Fixed moment: renders/tests keep their instant.
+			_:
+				var minutes := _day_auto_minutes if _day_auto_minutes in WorldState.DAY_AUTO_INTERVALS else WorldState.DAY_AUTO_DEFAULT_MINUTES
+				sky_state.time.add_clock_progress(seconds / (float(minutes) * 60.0))
+				_day_progress = sky_state.time.clock_progress
+	else:
+		sky_state.time.clock_mode = "manual"
+		if sky_state.time.manual_anchor_jd() <= 0.0:
+			_ensure_day_events()
+			sky_state.time.set_manual_phase(_day_phase, true)
+		sky_state.time.advance_manual_clock(seconds, simulation_paused)
+	if force_sample and _refresh_day_light():
+		_apply_environment()
+
+
+func _season_progress_for_sky() -> float:
+	if not _season_auto:
+		return 0.0
+	var interval := season_auto_interval_seconds()
+	return clampf(1.0 - _season_auto_remaining / interval, 0.0, 1.0) if interval > 0.0 else 0.0
+
+
+## Sun events of the current civil date, cached by date + place + zone
+## (one ~13 ms computation per date change; the mapping itself is free).
+## A season change restarts the whole-day rollover counter.
+func _ensure_day_events() -> String:
+	var time := sky_state.time
+	if _season != _day_last_season:
+		time.day_date_offset = 0
+		_day_last_season = _season
+	var progress := _season_progress_for_sky()
+	var key := time.clock_date_key(_season, _season_auto, progress) + "|%.4f|%.4f" % [sky_state.latitude_deg, sky_state.longitude_deg]
+	if key != _day_events_key:
+		var date := time.clock_civil_date(_season, _season_auto, progress)
+		var events := SunMoon.sun_events(int(date[0]), int(date[1]), int(date[2]), sky_state.latitude_deg, sky_state.longitude_deg,
+			time.clock_offset_minutes(_season, _season_auto, progress), time.clock_use_eu_dst())
+		_day_events_key = key
+		time.set_clock_events(key, events)
+	return key
+
+
+## Samples Sun/Moon and DayLight at the current clock instant. In manual
+## mode the phase is the player's choice; in automatic mode the phase is
+## derived (hysteresis) and written without a history step or a save.
+## Returns true when the phase or the lamp state changed (the caller
+## then applies the environment); color-only changes ride on the sample
+## the views read (WorldView throttles/quantizes, Atmosphere every frame).
+func _refresh_day_light() -> bool:
+	if _day_refreshing:
+		return false
+	_day_refreshing = true
+	var time := sky_state.time
+	time.clock_mode = "auto" if _day_auto else "manual"
+	time.clock_phase = _day_phase
+	time.set_clock_progress(_day_progress)
+	_ensure_day_events()
+	if not _day_auto:
+		time.set_manual_phase(_day_phase, true)
+	if _day_auto and sky_state.time_mode in ["real", "custom"]:
+		var source_jd := sky_state.resolve_jd_utc(_season, _season_auto, _season_progress_for_sky())
+		_day_progress = time.progress_for_jd(source_jd)
+		time.set_clock_progress(_day_progress)
+	var jd := sky_state.resolve_jd_utc(_season, _season_auto, _season_progress_for_sky())
+	var sun: Dictionary = SunMoon.sun_state(jd, sky_state.latitude_deg, sky_state.longitude_deg)
+	var moon: Dictionary = SunMoon.moon_state(jd, sky_state.latitude_deg, sky_state.longitude_deg)
+	var sun_alt := float(sun["alt_deg"])
+	# An unchanged instant (re-sample inside _apply_environment, pause)
+	# keeps the last travel direction instead of reading as "rising".
+	var rising := _sun_rising_prev if is_finite(_sun_alt_prev) and sun_alt == _sun_alt_prev else (not is_finite(_sun_alt_prev) or sun_alt > _sun_alt_prev)
+	_sun_rising_prev = rising
+	_sun_alt_prev = sun_alt
+	var previous: Dictionary = world_state.day_light_sample
+	var shadow_prev := bool(previous.get("shadow_low", false)) if not previous.is_empty() else _day_phase != "day"
+	var sample := DayLight.sample(sun_alt, rising, float(moon["alt_deg"]), float(moon["illuminated_fraction"]),
+		_day_auto, _day_phase, _weather, true, shadow_prev)
+	if DayLight.sample_changed(previous, sample):
+		world_state.day_light_revision += 1
+	world_state.day_light_sample = sample
+	var changed := false
+	if _day_auto:
+		var derived := DayLight.derive_phase(sun_alt, rising, _day_phase)
+		if derived != _day_phase:
+			world_state.set_day_phase(derived)
+			changed = true
+	var lights := bool(sample["lights_on"])
+	if lights != world_state.lights_on:
+		world_state.lights_on = lights
+		changed = true
+	world_state.star_visibility = float(sample["star_visibility"])
+	world_state.twilight_factor = float(sample["twilight_factor"])
+	_day_refreshing = false
+	return changed
+
+
+## Session-only day overrides for tests and renders (like the sky CLI
+## and `--season-cycle-seconds`): `--day-phase=`, `--day-auto=`,
+## `--day-auto-minutes=`, `--day-progress=`, `--seasonal-day-length=`.
+## They never write history or the saved world; the following
+## `_apply_environment` in `_ready` samples them.
+func _apply_day_cli(arguments: PackedStringArray) -> void:
+	for argument in arguments:
+		if argument.begins_with("--day-phase="):
+			var phase := argument.trim_prefix("--day-phase=")
+			if phase in WorldState.DAY_PHASES:
+				_day_auto = false
+				world_state.set_day_phase(phase)
+		elif argument.begins_with("--day-auto="):
+			var value := argument.trim_prefix("--day-auto=").to_lower()
+			if value in ["1", "true", "yes"]:
+				_day_auto = true
+			elif value in ["0", "false", "no"]:
+				_day_auto = false
+		elif argument.begins_with("--day-auto-minutes="):
+			var raw := argument.trim_prefix("--day-auto-minutes=")
+			if raw.is_valid_int() and raw.to_int() in WorldState.DAY_AUTO_INTERVALS:
+				_day_auto_minutes = raw.to_int()
+		elif argument.begins_with("--day-progress="):
+			var raw := argument.trim_prefix("--day-progress=")
+			if raw.is_valid_float() and is_finite(raw.to_float()):
+				_day_progress = raw.to_float()
+		elif argument.begins_with("--seasonal-day-length="):
+			var value := argument.trim_prefix("--seasonal-day-length=").to_lower()
+			if value in ["1", "true", "yes"]:
+				sky_state.seasonal_day_length = true
+			elif value in ["0", "false", "no"]:
+				sky_state.seasonal_day_length = false
 
 
 ## Vánoční mód: switched by the button in the top left corner, undoable like the season.
@@ -4023,6 +4242,9 @@ func _set_weather(value: String) -> void:
 	if value not in Weather.KINDS or _weather == value: return
 	var before := HistoryState.capture(self)
 	_weather = value
+	# The DayLight sample depends on the weather: refresh it at once so
+	# views never apply a stale-weather sample (shadow fog/strength).
+	_refresh_day_light()
 	# Screen decoration does not invalidate terrain, vehicles or bridge art.
 	_toolbar.set_weather(_weather)
 	_weather_effects.set_weather(_weather)
@@ -4301,6 +4523,10 @@ func _apply_environment() -> void:
 	# Keep the live twilight/star derivations in step with the phase, also
 	# when the phase was assigned directly (tests, restore, reset).
 	world_state.set_day_phase(world_state.day_phase)
+	# II-C: refresh the DayLight sample for the (possibly just restored)
+	# phase/clock mode; in automatic mode this may derive a new phase and
+	# lamp state, which the redraws below then pick up.
+	_refresh_day_light()
 	# Snowmen are built in winter only: leaving winter drops the snowman tool back to Hand.
 	if _tool == Toolbar.Action.SNOWMAN and _season != "winter": _select_tool(Toolbar.Action.HAND)
 	if _soundscape != null: _soundscape.set_season(_season)
@@ -4964,8 +5190,10 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 	var merged: Dictionary = target.duplicate()
 	var full := bool(frame.get("full_environment", false))
 	if not full:
-		var defaults := {"season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES}
-		var live := {"season": _season, "season_auto": _season_auto, "season_auto_minutes": _season_auto_minutes}
+		var defaults := {"season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES,
+			"day_phase": "day", "day_auto": false, "day_auto_minutes": WorldState.DAY_AUTO_DEFAULT_MINUTES}
+		var live := {"season": _season, "season_auto": _season_auto, "season_auto_minutes": _season_auto_minutes,
+			"day_phase": _day_phase, "day_auto": _day_auto, "day_auto_minutes": _day_auto_minutes}
 		for field in live:
 			if before.get(field, defaults[field]) == after.get(field, defaults[field]):
 				merged[field] = live[field]
@@ -5002,6 +5230,9 @@ func _redo_last_action() -> void:
 		merged["season"] = _season
 		merged["season_auto"] = _season_auto
 		merged["season_auto_minutes"] = _season_auto_minutes
+		merged["day_phase"] = _day_phase
+		merged["day_auto"] = _day_auto
+		merged["day_auto_minutes"] = _day_auto_minutes
 		HistoryState.apply(self, merged)
 	_history.append(frame)
 	_update_history_buttons()
@@ -5430,7 +5661,7 @@ func _reset_world(generated := false) -> void:
 	_upload_current_world("generated" if generated else "reset")
 	var before := HistoryState.capture(self)
 	before["view"] = {"position": _camera.position, "zoom": _camera.zoom}
-	var empty := {"tracks": [], "trains": [], "stations": [], "cargo": [], "loose": [], "switches": [], "features": [], "evening": false, "day_phase": "day", "season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES, "color": 0, "landscape": {},
+	var empty := {"tracks": [], "trains": [], "stations": [], "cargo": [], "loose": [], "switches": [], "features": [], "evening": false, "day_phase": "day", "day_auto": false, "day_auto_minutes": WorldState.DAY_AUTO_DEFAULT_MINUTES, "season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES, "color": 0, "landscape": {},
 		"view": {"position": Vector2.ZERO, "zoom": Vector2.ONE}}
 	if generated:
 		var seed_value := randi()

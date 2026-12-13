@@ -74,6 +74,12 @@ var custom_minute: int:
 var custom_second: float:
 	get: return time.custom_second
 	set(value): time.custom_second = value
+## II-C: true = game hours run uniformly in civil time (real seasonal
+## day length); false (default) = balanced distortion between the Sun
+## events (see SkyTime). A device preference, never in a saved world.
+var seasonal_day_length: bool:
+	get: return time.seasonal_day_length
+	set(value): time.seasonal_day_length = value
 
 
 func is_astronomical() -> bool:
@@ -119,6 +125,7 @@ func to_dict() -> Dictionary:
 		"custom_hour": custom_hour,
 		"custom_minute": custom_minute,
 		"custom_second": custom_second,
+		"seasonal_day_length": seasonal_day_length,
 	}
 
 
@@ -141,6 +148,8 @@ func from_dict(values: Dictionary) -> void:
 		utc_offset_minutes = clampi(values["utc_offset_minutes"], -720, 840)
 	if values.get("night_hour") is float or values.get("night_hour") is int:
 		night_hour = clampf(float(values["night_hour"]), 0.0, 24.0)
+	if values.get("seasonal_day_length") is bool:
+		seasonal_day_length = values["seasonal_day_length"]
 	# Custom-mode civil datetime (validated as a real calendar moment).
 	var year_value = values.get("custom_year")
 	var month_value = values.get("custom_month")
@@ -197,7 +206,8 @@ static func parse_sky_datetime(text: String) -> Dictionary:
 ## ignored (never fatal). Returns true when at least one override applied.
 ## Supported: --sky-mode=, --sky-time-mode=, --sky-datetime=, --sky-tz=,
 ## --sky-lat=, --sky-lon=, --sky-style=, --sky-twinkle=, --sky-time-scale=,
-## --sky-renderer=auto|shader|standard|off, --moon-style=A|B|C.
+## --sky-renderer=auto|shader|standard|off, --moon-style=A|B|C,
+## --seasonal-day-length=, --sky-seasonal-day-length=.
 func apply_cli_arguments(arguments: PackedStringArray) -> bool:
 	var applied := false
 	for argument in arguments:
@@ -253,6 +263,14 @@ func apply_cli_arguments(arguments: PackedStringArray) -> bool:
 			var value := argument.trim_prefix("--sky-renderer=")
 			if value in ["auto", "shader", "standard", "off"]:
 				sky_renderer_request = value
+				applied = true
+		elif argument.begins_with("--seasonal-day-length=") or argument.begins_with("--sky-seasonal-day-length="):
+			var value := argument.split("=", true, 1)[1].to_lower()
+			if value in ["1", "true", "yes"]:
+				seasonal_day_length = true
+				applied = true
+			elif value in ["0", "false", "no"]:
+				seasonal_day_length = false
 				applied = true
 		elif argument.begins_with("--sky-time-scale="):
 			var value := argument.trim_prefix("--sky-time-scale=")
