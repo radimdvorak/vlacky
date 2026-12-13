@@ -58,6 +58,15 @@ var _std_built_vis := -1.0
 var _std_built_style := ""
 var _std_built_weather := ""
 var _std_built_radius := 0.0
+var _std_built_basis := Basis.IDENTITY
+var _std_built_mag_limit := -1.0
+var _std_has_surface := false
+var _std_was_visible := false
+var _std_last_frame_jd := 0.0
+var _std_last_rebuild_msec := 0
+## How many times the standard fallback mesh was actually rebuilt (tests
+## and the benchmark report read this; smooth flow must keep it near 1/s).
+var standard_rebuilds := 0
 
 
 ## Maps a renderer request plus device capability to the renderer that
@@ -87,19 +96,37 @@ func _ready() -> void:
 		state = SkyState.new()
 	renderer_kind = pick_renderer(_requested_renderer(), ShadowCompatibility.detect(), StarfieldShader != null)
 	catalog = StarCatalog.new()
+	catalog.load_catalog()
 	mesh_instance = MeshInstance3D.new()
 	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mesh_instance.extra_cull_margin = 16384.0
 	mesh_instance.ignore_occlusion_culling = true
 	add_child(mesh_instance)
-	material = ShaderMaterial.new()
-	material.shader = StarfieldShader
-	standard_material = _make_standard_material()
-	if catalog.load_catalog():
-		_shader_mesh = _build_mesh(MESH_MAX_MAG)
-		_built = _shader_mesh != null
+	# Lazy creation: only the active renderer's material/mesh is built now;
+	# "off" builds nothing and a later switch creates on demand.
+	if renderer_kind == "shader":
+		_ensure_shader()
+	elif renderer_kind == "standard":
+		_ensure_standard()
 	set_renderer_kind(renderer_kind)
 	visible = false
+
+
+## Creates the shader material and mesh on first use (never for the
+## standard fallback or "off").
+func _ensure_shader() -> void:
+	if material == null:
+		material = ShaderMaterial.new()
+		material.shader = StarfieldShader
+	if _shader_mesh == null and catalog != null and catalog.star_count() > 0:
+		_shader_mesh = _build_mesh(MESH_MAX_MAG)
+		_built = _shader_mesh != null
+
+
+## Creates the shader-free fallback material on first use.
+func _ensure_standard() -> void:
+	if standard_material == null:
+		standard_material = _make_standard_material()
 
 
 ## The requested renderer: a CLI-forced value in SkyState wins over the
@@ -123,13 +150,18 @@ func _requested_renderer() -> String:
 func set_renderer_kind(kind: String) -> void:
 	renderer_kind = kind if kind in ["shader", "standard", "off"] else "shader"
 	_std_built = false
+	_std_has_surface = false
+	_std_was_visible = false
+	_std_last_frame_jd = 0.0
 	if mesh_instance == null:
 		return
 	mesh_instance.transform = Transform3D.IDENTITY
 	if renderer_kind == "shader":
+		_ensure_shader()
 		mesh_instance.material_override = material
 		mesh_instance.mesh = _shader_mesh
 	elif renderer_kind == "standard":
+		_ensure_standard()
 		mesh_instance.material_override = standard_material
 		mesh_instance.mesh = null
 
@@ -263,6 +295,9 @@ func build_standard_mesh(basis: Basis, radius: float, visibility: float, mag_lim
 	var indices := PackedInt32Array()
 	if catalog == null:
 		return ArrayMesh.new()
+	# quad == 0 (nothing above the horizon / daytime fade): return a mesh
+	# with no surfaces instead of calling add_surface_from_arrays with
+	# empty arrays; callers treat that as "nothing to draw".
 	const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]
 	var quad := 0
 	var count: int = catalog.count_below(MESH_MAX_MAG)
@@ -291,6 +326,8 @@ func build_standard_mesh(basis: Basis, radius: float, visibility: float, mag_lim
 		var base := quad * 4
 		indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
 		quad += 1
+	if quad == 0:
+		return ArrayMesh.new()
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -338,7 +375,7 @@ func refresh(source: State, delta: float, snap := false) -> void:
 		visible = false
 		return
 	if renderer_kind == "standard":
-		_refresh_standard(source, jd, basis, center, radius, style)
+		_refresh_standard(source, jd, basis, center, radius, style, snap)
 		return
 	transform = Transform3D(basis.scaled(Vector3.ONE * radius), center)
 	visible = _built and _visibility > 0.002
@@ -354,41 +391,72 @@ func refresh(source: State, delta: float, snap := false) -> void:
 
 
 ## The standard-material fallback frame: the merged mesh sits on the
-## camera (identity rotation; vertices already carry world directions and
-## tangent quads). Turning the camera never rebuilds it — the quads stay
-## perpendicular to the view ray from the sphere centre. It rebuilds only
-## when the star sphere itself turned >= 0.25 degrees or the baked
-## visibility/style/weather changed. The preset brightness scale rides on
-## the material albedo; saturation is baked per star. Twinkle is
-## shader-only; the fallback bakes the steady brightness (tradeoff).
-func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, far_radius: float, style: Dictionary) -> void:
+## camera; its vertices are tangent quads in world directions of the
+## build instant, and between rebuilds the mesh instance rotates by
+## `basis * _std_built_basis.inverse()` so the sphere turns smoothly at
+## frame rate with NO mesh rebuild (camera turns never rebuild either —
+## tangent quads stay face-on from the sphere centre). Rebuilds are
+## throttled: at most one per 1000 ms of smooth flow (sidereal drift),
+## one per 250 ms for a >= 0.5 mag limit change during the twilight fade
+## (the fade itself rides on the material albedo alpha every frame), and
+## immediately on snap, style/weather change, radius change, a >= 2 degree
+## per-frame jump, or the hidden <-> visible crossing. The preset
+## brightness rides on the material albedo; saturation is baked per star.
+## Twinkle is shader-only; the fallback bakes steady brightness.
+func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, far_radius: float, style: Dictionary, snap := false) -> void:
+	if mesh_instance == null:
+		return
+	_ensure_standard()
 	transform = Transform3D.IDENTITY
-	mesh_instance.transform = Transform3D(Basis.IDENTITY, center)
 	var radius: float = minf(180.0, far_radius)
 	var weather := source.weather
-	var style_brightness := float(style["brightness"])
-	if standard_material != null:
-		standard_material.albedo_color = Color(style_brightness, style_brightness, style_brightness, 1.0)
-	if _standard_needs_rebuild(jd, weather, radius):
-		var mag_limit: float = mag_limit_for(_visibility) + float(style.get("mag_bias", 0.0))
-		mesh_instance.mesh = build_standard_mesh(basis, radius, _visibility, mag_limit, weather_attenuation(weather), float(style["size"]), float(style["saturation"]))
+	var mag_limit: float = mag_limit_for(_visibility) + float(style.get("mag_bias", 0.0))
+	var target_visible := _visibility > 0.002
+	var now := Time.get_ticks_msec()
+	var since_rebuild := now - _std_last_rebuild_msec
+	var hard := snap or not _std_built or state.style_preset != _std_built_style or weather != _std_built_weather or absf(radius - _std_built_radius) > 0.5 or target_visible != _std_was_visible
+	var frame_jump_deg := 0.0
+	if _std_last_frame_jd != 0.0:
+		frame_jump_deg = absf(jd - _std_last_frame_jd) * 360.9856
+	var sidereal_due := _std_built and absf(jd - _std_built_jd) * 360.9856 >= 0.25 and since_rebuild >= 1000
+	var mag_due := _std_built and _std_built_mag_limit >= 0.0 and absf(mag_limit - _std_built_mag_limit) >= 0.5 and since_rebuild >= 250
+	if hard or frame_jump_deg >= 2.0 or sidereal_due or mag_due:
+		var built_mesh := build_standard_mesh(basis, radius, _visibility, mag_limit, weather_attenuation(weather), float(style["size"]), float(style["saturation"]))
+		standard_rebuilds += 1
+		_std_last_rebuild_msec = now
 		_std_built = true
 		_std_built_jd = jd
 		_std_built_vis = _visibility
 		_std_built_style = state.style_preset
 		_std_built_weather = weather
 		_std_built_radius = radius
-	visible = _built and _visibility > 0.002
+		_std_built_basis = basis
+		_std_built_mag_limit = mag_limit
+		_std_has_surface = built_mesh != null and built_mesh.get_surface_count() > 0
+		mesh_instance.mesh = built_mesh if _std_has_surface else null
+	_std_last_frame_jd = jd
+	_std_was_visible = target_visible
+	mesh_instance.transform = Transform3D(basis * _std_built_basis.inverse(), center)
+	# Smooth twilight fade without rebuilds: the material alpha scales the
+	# baked visibility toward the live one (capped at the built level).
+	var style_brightness := float(style["brightness"])
+	if standard_material != null:
+		var fade := clampf(_visibility / maxf(_std_built_vis, 0.001), 0.0, 1.0) if _std_built else 1.0
+		standard_material.albedo_color = Color(style_brightness, style_brightness, style_brightness, fade)
+	visible = target_visible and _std_has_surface
 
 
+## Whether the built fallback mesh is stale enough to want a rebuild,
+## ignoring the time throttle (tests read this; _refresh_standard applies
+## the throttle on top).
 func _standard_needs_rebuild(jd: float, weather: String, radius: float) -> bool:
 	if not _std_built:
-		return true
-	if absf(_visibility - _std_built_vis) > 0.02:
 		return true
 	if state.style_preset != _std_built_style or weather != _std_built_weather:
 		return true
 	if absf(radius - _std_built_radius) > 0.5:
+		return true
+	if absf(_visibility - _std_built_vis) > 0.02:
 		return true
 	# Only the sidereal turn of the sphere itself counts (0.25 degrees);
 	# camera orientation is irrelevant thanks to the tangent quads.

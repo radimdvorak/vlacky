@@ -11,6 +11,7 @@ const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
 const SkyState := preload("res://scripts/astronomy/sky_state.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
+const WorldState := preload("res://scripts/world_state.gd")
 
 const TOL_DEG := 0.1
 # Independent references (tools/astronomy/verify_references.py output):
@@ -370,7 +371,33 @@ static func _renderer_checks(check: Callable, catalog) -> void:
 	check.call(AstronomicalSky.star_size_rad(-1.46, 1.0) >= 0.0094, "Sirius-size stars cap at the bright glow radius")
 	check.call(AstronomicalSky.star_size_rad(2.0, 1.0) >= 0.0044 and AstronomicalSky.star_size_rad(2.0, 1.0) <= 0.0062, "Constellation stars keep a readable angular radius")
 	check.call(is_equal_approx(AstronomicalSky.star_size_rad(5.5, 1.0), 0.0028), "Faintest stars keep the 0.0028 rad floor")
+	# Zero visibility builds no surface at all (never an empty
+	# add_surface_from_arrays call).
+	var empty_mesh: ArrayMesh = sky.build_standard_mesh(basis, radius, 0.0, 6.5, 1.0, 1.0)
+	check.call(empty_mesh.get_surface_count() == 0, "Standard fallback at zero visibility is an empty mesh")
 	sky.free()
+	# Rebuild throttle under season_auto flow: 60 smooth steps (1 s of game
+	# time at a 10-minute season) must rebuild at most twice, not per frame
+	# — the sphere turns via the mesh instance basis in between.
+	var source = WorldState.new()
+	source.set_day_phase("night")
+	source.season = "summer"
+	source.season_auto = true
+	source.season_auto_minutes = 10
+	source.weather = "clear"
+	var throttle_sky = AstronomicalSky.new()
+	throttle_sky.catalog = catalog
+	throttle_sky.state = SkyState.new()
+	throttle_sky.mesh_instance = MeshInstance3D.new()
+	throttle_sky.set_renderer_kind("standard")
+	for step in 60:
+		source.season_auto_remaining = 600.0 - float(step) / 60.0
+		throttle_sky.refresh(source, 1.0 / 60.0, false)
+	check.call(throttle_sky.standard_rebuilds <= 2, "season_auto flow rebuilds the standard fallback at most twice in 60 steps (got %d)" % throttle_sky.standard_rebuilds)
+	check.call(throttle_sky.mesh_instance.mesh != null and throttle_sky.mesh_instance.mesh.get_surface_count() == 1, "Throttled standard fallback still draws its merged mesh")
+	throttle_sky.mesh_instance.mesh = null
+	throttle_sky.mesh_instance.free()
+	throttle_sky.free()
 
 
 static func _preference_checks(check: Callable) -> void:
