@@ -4197,14 +4197,24 @@ func _advance_day_clock(seconds: float, force_sample: bool) -> void:
 				pass  # Fixed moment: renders/tests keep their instant.
 			_:
 				var minutes := _day_auto_minutes if _day_auto_minutes in WorldState.DAY_AUTO_INTERVALS else WorldState.DAY_AUTO_DEFAULT_MINUTES
-				# One rollover rule (review P1/P2): a day wrap ALWAYS
-				# rolls the civil date by a day, also under
-				# season_auto — the season fraction is the continuous
-				# base and the wrap adds its day on top, so the JD
-				# stays monotonic across 0.999 -> 0.001 even while the
-				# seasonal date itself does not move.
-				sky_state.time.add_clock_progress(seconds / (float(minutes) * 60.0))
+				# Rollover rule (review fix3 P1, in SkyTime): the new
+				# cycle date is max(seasonal date, previous cycle
+				# date + 1 day) — no cumulative offset is kept, so
+				# under a running season_auto the date returns to
+				# the seasonal date at (almost) every wrap instead
+				# of drifting out of the season window.
+				var wraps := sky_state.time.add_clock_progress(seconds / (float(minutes) * 60.0), _season, _season_auto, _season_progress_for_sky())
 				_day_progress = sky_state.time.clock_progress
+				if wraps != 0:
+					# Atomic publish (review fix3 P1): progress wrapped
+					# inside `add_clock_progress` together with the
+					# new cycle date, so the new date's Sun events
+					# must land HERE, in the same step — not at the
+					# next ~250 ms DayLight sample. Until then the
+					# 3D sky would resolve the new ~0 progress
+					# against the old boundaries and jump back
+					# almost a day for up to a quarter second.
+					_ensure_day_events()
 	else:
 		sky_state.time.clock_mode = "manual"
 		if sky_state.time.manual_anchor_jd() <= 0.0:
@@ -4228,10 +4238,12 @@ func _season_progress_for_sky() -> float:
 ## The next date's events are prefetched on a worker thread right
 ## after a date lands, so the midnight rollover never pays the
 ## computation inside a frame. A manual season change restarts the
-## whole-day rollover counter (the rollovers belong to the old
-## season's date); under `season_auto` the season transition is
-## continuous (the next window starts where the previous ended), so
-## the wrap counter stays and the date never jumps.
+## rollover offset (the rollovers belong to the old season's date;
+## the write also drops SkyTime's pinned previous-cycle date);
+## under `season_auto` the season transition is continuous (the
+## next window starts where the previous ended) and the wrap rule
+## re-derives the offset from the seasonal date at every wrap, so
+## nothing accumulates across the transition.
 func _ensure_day_events() -> String:
 	var time := sky_state.time
 	if _season != _day_last_season:

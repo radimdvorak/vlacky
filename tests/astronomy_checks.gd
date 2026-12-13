@@ -474,6 +474,33 @@ static func _renderer_checks(check: Callable, catalog) -> void:
 	throttle_sky.mesh_instance.mesh = null
 	throttle_sky.mesh_instance.free()
 	throttle_sky.free()
+	# One-time snap on a consumed DayLight time jump (review fix3 P2):
+	# the discs already receive `snap or jump_now`; the standard
+	# fallback mesh must rebuild exactly once for a new jump id even
+	# inside the 250 ms movement throttle at an unchanged JD, and
+	# not again when the same jump id is presented once more.
+	var snap_source = WorldState.new()
+	snap_source.set_day_phase("night")
+	snap_source.season = "summer"
+	snap_source.season_auto = false
+	snap_source.weather = "clear"
+	snap_source.day_light_sample = {"star_visibility": 1.0, "time_jump": true, "time_jump_id": 41}
+	var snap_sky = AstronomicalSky.new()
+	snap_sky.catalog = catalog
+	snap_sky.state = SkyState.new()
+	snap_sky.mesh_instance = MeshInstance3D.new()
+	snap_sky.set_renderer_kind("standard")
+	snap_sky.refresh(snap_source, 0.0, false)
+	snap_sky.refresh(snap_source, 0.0, false)
+	var snap_rebuilds: int = snap_sky.standard_rebuilds
+	snap_source.day_light_sample = {"star_visibility": 1.0, "time_jump": true, "time_jump_id": 42}
+	snap_sky.refresh(snap_source, 0.0, false)
+	check.call(snap_sky.standard_rebuilds == snap_rebuilds + 1, "Consumed DayLight jump rebuilds the standard fallback once (got %d -> %d)" % [snap_rebuilds, snap_sky.standard_rebuilds])
+	snap_sky.refresh(snap_source, 0.0, false)
+	check.call(snap_sky.standard_rebuilds == snap_rebuilds + 1, "Same jump id does not rebuild the standard fallback again (got %d)" % snap_sky.standard_rebuilds)
+	snap_sky.mesh_instance.mesh = null
+	snap_sky.mesh_instance.free()
+	snap_sky.free()
 	# Fast 5-minute season_auto at 25 ms and 40 ms frames: the sphere moves
 	# ~2.8-4.3 degrees per frame, yet rebuilds stay throttled to ~4/s (never
 	# per frame), and once the drift passes 1.5 degrees the mesh instance
@@ -1107,6 +1134,33 @@ static func _daylight_checks(check: Callable) -> void:
 		var expect_next := [int(shifted["year"]), int(shifted["month"]), int(shifted["day"])]
 		check.call(wraps_now == 1 and ndate == expect_next and wrap_after > wrap_before and (wrap_after - wrap_before) * 86400.0 < 7200.0,
 			"Day wrap 0.999 -> 0.001 rolls the civil date and stays monotonic (season_auto=%s, step %.1f s)" % [str(season_auto_now), (wrap_after - wrap_before) * 86400.0])
+	# Review fix3 P1: the wrap rule is max(seasonal date, previous
+	# cycle date + 1) with NO cumulative offset kept. Summer window
+	# 2026-06-01..09-01 (92 days): fraction 0.10 sits on Jun 10,
+	# fraction 0.50 on Jul 17.
+	var rule_time = SkyTime.new()
+	rule_time.clock_mode = "auto"
+	rule_time.set_clock_progress(0.99)
+	var rule_wraps1: int = rule_time.add_clock_progress(0.02, "summer", true, 0.10)
+	var rule_date1: Array = rule_time.clock_civil_date("summer", true, 0.10)
+	check.call(rule_wraps1 == 1 and rule_date1 == [2026, 6, 11] and rule_time.day_date_offset == 1, "First wrap at fraction 0.10 lands on seasonal date + 1 (got %s, offset %d)" % [str(rule_date1), rule_time.day_date_offset])
+	rule_time.set_clock_progress(0.99)
+	var rule_wraps2: int = rule_time.add_clock_progress(0.02, "summer", true, 0.50)
+	var rule_date2: Array = rule_time.clock_civil_date("summer", true, 0.50)
+	check.call(rule_wraps2 == 1 and rule_date2 == [2026, 7, 17] and rule_time.day_date_offset == 0, "Seasonal date ahead of previous cycle + 1 resets the offset to 0, no drift (got %s, offset %d)" % [str(rule_date2), rule_time.day_date_offset])
+	rule_time.set_clock_progress(0.99)
+	rule_time.add_clock_progress(0.02, "summer", true, 0.50)
+	var rule_date3: Array = rule_time.clock_civil_date("summer", true, 0.50)
+	check.call(rule_date3 == [2026, 7, 18] and rule_time.day_date_offset == 1, "Held seasonal fraction walks the date by one day per wrap (got %s, offset %d)" % [str(rule_date3), rule_time.day_date_offset])
+	# An outside write to the offset (Main manual season reset /
+	# Night-anchor shift) drops the pinned previous-cycle date: the
+	# next wrap re-derives it from the live date, not the stale pin
+	# (which would land on Jul 19 here).
+	rule_time.day_date_offset = 0
+	rule_time.set_clock_progress(0.99)
+	rule_time.add_clock_progress(0.02, "summer", true, 0.50)
+	var rule_date4: Array = rule_time.clock_civil_date("summer", true, 0.50)
+	check.call(rule_date4 == [2026, 7, 18] and rule_time.day_date_offset == 1, "Outside offset write drops the pinned cycle date (got %s, offset %d)" % [str(rule_date4), rule_time.day_date_offset])
 
 
 ## Independent-review regressions (Codex Sol, aae78df): balanced-day
