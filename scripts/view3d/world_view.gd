@@ -3051,7 +3051,11 @@ func _windows_intensity() -> float:
 
 
 ## Window material for a warm intensity: exact legacy materials at both
-## ends, one unshaded blend in between (auto transitions only).
+## ends. In between (auto transitions only) one shaded glass with the
+## day albedo and a warm emission growing with the intensity, so the
+## shown brightness moves continuously from the shaded day glass
+## (emission 0) toward the unshaded night amber instead of jumping
+## from shaded to unshaded at the first nonzero step.
 func _window_material_for(intensity: float) -> Material:
 	if intensity <= 0.02:
 		return _window_day_material()
