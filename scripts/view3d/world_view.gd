@@ -1990,7 +1990,10 @@ func _sync_environment() -> void:
 		horizon = Color("dcebf0")
 		_ground_lit = Color(1.15, 1.18, 1.08)
 		_ground_far_lit = Color(1.77, 1.92, 1.41)
-	sun.rotation_degrees.x = -38 if night else (-22 if dusk else -55)
+	# Night shares the evening sun pitch (-22): painted shadow masks and
+	# live hybrid/cab shadows then have identical length, and the
+	# Evening <-> Night switch needs no second mask set baked.
+	sun.rotation_degrees.x = -22 if (night or dusk) else -55
 	refresh_sun()
 	if painted_shadows or hybrid_shadows: ground_shadows.refresh(self)
 	_sky_material.sky_top_color = sky_top
