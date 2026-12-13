@@ -346,15 +346,25 @@ def refine_extremum(samples, values, find_max):
 
 
 def pick_rise_set(rises, sets):
-    """Model contract: first rise; the set after it, else the first set."""
+    """Civil-day summary from the Horizons-derived crossings directly:
+    the FIRST rise and the FIRST set in the day, independently (a day
+    may start with the body up and set in the morning)."""
     rise = rises[0] if rises else None
-    moon_set = None
+    sunset = sets[0] if sets else None
+    return rise, sunset
+
+
+def paired_rise_set(rises, sets):
+    """Matched up-interval (first rise + first set after it), used here
+    only for the Sun's day_length_hours."""
+    rise = rises[0] if rises else None
+    sunset = None
     if rise is not None:
         after = [s for s in sets if s > rise]
-        moon_set = after[0] if after else None
+        sunset = after[0] if after else None
     elif sets:
-        moon_set = sets[0]
-    return rise, moon_set
+        sunset = sets[0]
+    return rise, sunset
 
 
 def analyse_body(samples, geo_alts, dists_km, is_moon):
@@ -415,8 +425,10 @@ def fetch_event_day(client, year, month, day, lat_deg, lon_deg,
     midnight_jd, midnight_alt = refine_extremum(sun_samples, sun_alts, False)
     sun["solar_midnight_jd_utc"] = midnight_jd
     sun["solar_midnight_alt_deg"] = midnight_alt
-    if sun["rise_jd_utc"] is not None and sun["set_jd_utc"] is not None:
-        sun["day_length_hours"] = (sun["set_jd_utc"] - sun["rise_jd_utc"]) * 24.0
+    paired_rise, paired_set = paired_rise_set(sun["rises_jd_utc"],
+                                              sun["sets_jd_utc"])
+    if paired_rise is not None and paired_set is not None:
+        sun["day_length_hours"] = (paired_set - paired_rise) * 24.0
     elif sun["always_up"]:
         sun["day_length_hours"] = 24.0
     elif sun["always_down"]:
@@ -504,7 +516,8 @@ def discover_phase_and_season_instants(client):
 
 
 def discover_moon_partial_day(client):
-    """First March 2026 day at 49N/16E (CET) lacking moonrise or moonset."""
+    """First March 2026 day at 49N/16E (CET) whose Moon has a rise but
+    no set, or a set but no rise, in the civil day (summary fields)."""
     for day in range(1, 32):
         case = fetch_event_day(client, 2026, 3, day, 49.0, 16.0, 60, False)
         moon = case["moon"]

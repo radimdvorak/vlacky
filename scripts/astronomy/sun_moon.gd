@@ -39,40 +39,49 @@ const MOON_H0_CONST_DEG := -0.5667
 const EVENT_SAMPLE_SECONDS := 600.0
 
 
-## TT - UTC in seconds (Espenak-Meeus polynomial pieces, Meeus "Astronomical
-## Algorithms" appendix / NASA eclipse polynomial table). Piecewise in
-## fractional year; outside 1800-2150 the year is clamped to the nearest
-## piece, so values far outside the supported range are best-effort only.
+## Delta-T in seconds: TT - UT1, with UT1 approximated by UTC (the
+## UT1-UTC variation is under a second, far below ephemeris needs here).
+## Coefficients are the Espenak-Meeus polynomial pieces of the NASA
+## Five Millennium Canon table (eclipse.gsfc.nasa.gov/SEcat5/
+## deltatpoly.html), piecewise in fractional year. Outside 1600-2150
+## the year is clamped to the nearest piece (best-effort only; the
+## supported accuracy range is 1900-2100).
 static func delta_t_seconds(jd_utc: float) -> float:
 	var year := 2000.0 + (jd_utc - 2451545.0) / 365.25
-	var y := clampf(year, 1800.0, 2150.0)
+	var y := clampf(year, 1600.0, 2150.0)
+	if y < 1700.0:
+		var t := y - 1600.0
+		return 120.0 - 0.9808 * t - 0.01532 * t * t + t * t * t / 7129.0
+	if y < 1800.0:
+		var t := y - 1700.0
+		return 8.83 + 0.1603 * t - 0.0059285 * t * t + 0.00013336 * t * t * t \
+			- pow(t, 4.0) / 1174000.0
 	if y < 1860.0:
 		var t := y - 1800.0
-		return 13.72 - 0.332447 * t + 0.0068612 * t * t - 0.0041116 * t * t * t \
+		return 13.72 - 0.332447 * t + 0.0068612 * t * t + 0.0041116 * t * t * t \
 			- 0.00037436 * t * t * t * t + 0.0000121272 * pow(t, 5.0) \
 			- 0.0000001699 * pow(t, 6.0) + 0.000000000875 * pow(t, 7.0)
 	if y < 1900.0:
 		var t := y - 1860.0
-		return 7.62 - 0.5737 * t + 0.251754 * t * t - 0.01680668 * t * t * t \
-			- 0.0004473624 * pow(t, 4.0) + 0.0000170606 * pow(t, 5.0) \
-			- 0.0000002663 * pow(t, 6.0)
+		return 7.62 + 0.5737 * t - 0.251754 * t * t + 0.01680668 * t * t * t \
+			- 0.0004473624 * pow(t, 4.0) + pow(t, 5.0) / 233174.0
 	if y < 1920.0:
-		var u := y - 1900.0
-		return -2.79 + 1.4583 * u - 0.0091837 * u * u + 0.000230747 * u * u * u \
-			- 0.000000857466 * pow(u, 4.0) + 0.000000003216535 * pow(u, 5.0)
+		var t := y - 1900.0
+		return -2.79 + 1.494119 * t - 0.0598939 * t * t + 0.0061966 * t * t * t \
+			- 0.000197 * pow(t, 4.0)
 	if y < 1941.0:
-		var u := y - 1920.0
-		return 21.20 + 0.84493 * u - 0.076100 * u * u + 0.0020936 * u * u * u
+		var t := y - 1920.0
+		return 21.20 + 0.84493 * t - 0.076100 * t * t + 0.0020936 * t * t * t
 	if y < 1961.0:
 		var t := y - 1950.0
-		return 29.07 + 0.407 * t - t * t * t / 214.0
+		return 29.07 + 0.407 * t - t * t / 233.0 + t * t * t / 2547.0
 	if y < 1986.0:
 		var t := y - 1975.0
-		return 45.45 + 1.064 * t - t * t / 238.0 + t * t * t / 627.0
+		return 45.45 + 1.067 * t - t * t / 260.0 - t * t * t / 718.0
 	if y < 2005.0:
 		var t := y - 2000.0
-		return 63.86 + 0.3345 * t - 0.0596 * t * t + 0.0036 * t * t * t \
-			+ 0.000258 * pow(t, 4.0)
+		return 63.86 + 0.3345 * t - 0.060374 * t * t + 0.0017275 * t * t * t \
+			+ 0.000651814 * pow(t, 4.0) + 0.00002373599 * pow(t, 5.0)
 	if y < 2050.0:
 		var t := y - 2000.0
 		return 62.92 + 0.32217 * t + 0.005589 * t * t
@@ -80,7 +89,8 @@ static func delta_t_seconds(jd_utc: float) -> float:
 	return -20.0 + 32.0 * u * u - 0.5628 * (2150.0 - y)
 
 
-## Terrestrial Time Julian Date for ephemeris evaluation (TT = UTC + DT).
+## Terrestrial Time Julian Date for ephemeris evaluation
+## (TT = UT1 + Delta-T; UT1 is approximated by UTC, see delta_t_seconds).
 static func jd_tt_from_utc(jd_utc: float) -> float:
 	return jd_utc + delta_t_seconds(jd_utc) / 86400.0
 
@@ -655,22 +665,52 @@ static func _find_crossings(samples: Dictionary, func_at: Callable) -> Dictionar
 	var rises: Array = []
 	var sets: Array = []
 	for i in times.size() - 1:
-		var a := float(vals[i])
-		var b := float(vals[i + 1])
-		if a < 0.0 and b >= 0.0:
-			rises.append(_bisect(func_at, float(times[i]), float(times[i + 1]), a))
-		elif a >= 0.0 and b < 0.0:
-			sets.append(_bisect(func_at, float(times[i]), float(times[i + 1]), a))
+		_collect_crossings(func_at, float(times[i]), float(times[i + 1]),
+			float(vals[i]), float(vals[i + 1]), 0, rises, sets)
 	return {"rises": rises, "sets": sets}
 
 
-static func _pick_rises_sets(crossings: Dictionary) -> Dictionary:
-	# {"rise_jd_utc", "set_jd_utc"} with null for "absent" (JD values must
-	# stay in 64-bit containers, never Vector2): first rise, and the set
-	# after it — or the first set when there is no rise in this civil day
-	# (the Moon commonly has only one of the two).
+## One sample interval: bisect a sign change, or -- when both ends share
+## a sign but the midpoint overshoots toward zero beyond both ends (a
+## local extremum between samples, e.g. the Sun grazing the horizon at a
+## polar tangent, where a brief excursion can hide between two 10-minute
+## samples) -- recurse into both halves (down to ~600/16 s intervals).
+static func _collect_crossings(func_at: Callable, t0: float, t1: float, v0: float, v1: float, depth: int, rises: Array, sets: Array) -> void:
+	if v0 < 0.0 and v1 >= 0.0:
+		rises.append(_bisect(func_at, t0, t1, v0))
+	elif v0 >= 0.0 and v1 < 0.0:
+		sets.append(_bisect(func_at, t0, t1, v0))
+	elif depth < 4:
+		var tm := 0.5 * (t0 + t1)
+		var vm := float(func_at.call(tm))
+		var toward_zero := (v0 < 0.0 and v1 < 0.0 and vm > maxf(v0, v1)) \
+			or (v0 >= 0.0 and v1 >= 0.0 and vm < minf(v0, v1))
+		if toward_zero:
+			_collect_crossings(func_at, t0, tm, v0, vm, depth + 1, rises, sets)
+			_collect_crossings(func_at, tm, t1, vm, v1, depth + 1, rises, sets)
+
+
+## Civil-day summary selection: the FIRST rise and the FIRST set in the
+## day, chosen independently (JD values stay in 64-bit containers, never
+## Vector2). A day can start with the body already up and set in the
+## morning, then rise again in the evening (common for the Moon, and
+## possible for the Sun near a polar transition); pairing them would
+## discard that valid morning set. {"rise_jd_utc", "set_jd_utc"} with
+## null for "absent". Callers that assume rise < set (SkyTime balanced
+## boundaries and manual anchors, the sky panel times in Main) see the
+## ordinary ordering on normal days; only grazing/polar days differ.
+static func _first_rise_set(crossings: Dictionary) -> Dictionary:
 	var rises: Array = crossings["rises"]
 	var sets: Array = crossings["sets"]
+	var rise: Variant = float(rises[0]) if not rises.is_empty() else null
+	var sunset: Variant = float(sets[0]) if not sets.is_empty() else null
+	return {"rise_jd_utc": rise, "set_jd_utc": sunset}
+
+
+## Matched pair for callers that need one daily up-interval: first rise
+## and the first set after it (nulls when absent). Kept separate from
+## the civil-day summary above; sun_events uses it only for day_length.
+static func paired_rise_set(rises: Array, sets: Array) -> Dictionary:
 	var rise: Variant = null
 	var sunset: Variant = null
 	if not rises.is_empty():
@@ -754,16 +794,23 @@ static func _twilight_pair(samples: Dictionary, alt_func: Callable, threshold_de
 
 ## Sun events of one local civil day (year/month/day at the place, fixed
 ## utc_offset_minutes or EU DST when use_eu_dst). Event times are UTC JDs
-## or null when absent that day. Keys: sunrise_jd_utc, sunset_jd_utc,
+## or null when absent that day. Keys: sunrise_jd_utc, sunset_jd_utc
+## (FIRST rise and FIRST set in [day_start, day_end), chosen
+## independently -- on a grazing polar day the first set can precede the
+## first rise; see _first_rise_set. SkyTime's balanced boundaries and
+## manual anchors and Main's sky panel sunrise/sunset text read these
+## fields and assume the ordinary rise < set order of normal days),
 ## transit_jd_utc, transit_alt_deg (geocentric), solar_noon_jd_utc (same
 ## as transit), solar_midnight_jd_utc, solar_midnight_alt_deg,
-## always_up, always_down, day_length_hours (null when exactly one of
-## rise/set falls in the day), civil_dawn_jd_utc / civil_dusk_jd_utc,
+## always_up, always_down, day_length_hours (from the paired
+## rise+following set, null when no such pair falls in the day),
+## civil_dawn_jd_utc / civil_dusk_jd_utc,
 ## nautical_*, astronomical_* (thresholds -6/-12/-18 deg; dawn = first
 ## rising crossing, dusk = first setting crossing, null when absent),
 ## day_start_jd_utc, day_end_jd_utc. Threshold: geocentric altitude
 ## -0.833 deg (upper limb with refraction). Search: 10-minute sampling
-## plus bisection, robust for polar and midnight-crossing days.
+## plus bisection with local-extremum refinement between samples (see
+## _collect_crossings), robust for polar and midnight-crossing days.
 ## Worker-thread entry for Main's next-date prefetch: computes the
 ## events and stores them into a plain holder dictionary, so the task
 ## callable never needs to capture (and keep alive) a scene instance.
@@ -780,16 +827,17 @@ static func sun_events(year: int, month: int, day: int, lat_deg: float, lon_deg:
 	var samples := _sample_day(float(window["start_jd_utc"]), float(window["end_jd_utc"]), sample_func)
 	var rising_func := func(t: float) -> float: return sun_geocentric_altitude_deg(t, lat_deg, lon_deg) - SUN_H0_DEG
 	var crossings := _find_crossings(samples, rising_func)
-	var pair := _pick_rises_sets(crossings)
+	var pair := _first_rise_set(crossings)
 	var flags := _event_flags(samples["vals"], crossings["rises"], crossings["sets"])
 	var transit := _refine_extremum(samples, alt_func, true)
 	var midnight := _refine_extremum(samples, alt_func, false)
 	var civil := _twilight_pair(samples, alt_func, -6.0)
 	var nautical := _twilight_pair(samples, alt_func, -12.0)
 	var astronomical := _twilight_pair(samples, alt_func, -18.0)
+	var matched := paired_rise_set(crossings["rises"], crossings["sets"])
 	var day_length: Variant = null
-	if pair["rise_jd_utc"] != null and pair["set_jd_utc"] != null:
-		day_length = (float(pair["set_jd_utc"]) - float(pair["rise_jd_utc"])) * 24.0
+	if matched["rise_jd_utc"] != null and matched["set_jd_utc"] != null:
+		day_length = (float(matched["set_jd_utc"]) - float(matched["rise_jd_utc"])) * 24.0
 	elif flags.x > 0.5:
 		day_length = 24.0
 	elif flags.y > 0.5:
@@ -810,9 +858,10 @@ static func sun_events(year: int, month: int, day: int, lat_deg: float, lon_deg:
 
 
 ## Moon events of one local civil day, same day/offset conventions as
-## sun_events. Keys: moonrise_jd_utc, moonset_jd_utc (first rise and the
-## set after it, else first set; either may be null — the Moon often has
-## only one or neither event in a civil day), transit_jd_utc,
+## sun_events. Keys: moonrise_jd_utc, moonset_jd_utc (FIRST rise and
+## FIRST set in [day_start, day_end), chosen independently -- a day
+## commonly starts with the Moon up, sets in the morning and rises again
+## in the evening; either may be null), transit_jd_utc,
 ## transit_alt_deg (geocentric), always_up, always_down, rises_jd_utc,
 ## sets_jd_utc (all crossings), day_start_jd_utc, day_end_jd_utc.
 ## Threshold: geocentric altitude 0.7275*pi - 0.5667 deg with pi the
@@ -827,7 +876,7 @@ static func moon_events(year: int, month: int, day: int, lat_deg: float, lon_deg
 	var samples := _sample_day(float(window["start_jd_utc"]), float(window["end_jd_utc"]), sample_func)
 	var rising_func := func(t: float) -> float: return _moon_event_value_deg(t, lat_deg, lon_deg)
 	var crossings := _find_crossings(samples, rising_func)
-	var pair := _pick_rises_sets(crossings)
+	var pair := _first_rise_set(crossings)
 	var flags := _event_flags(samples["vals"], crossings["rises"], crossings["sets"])
 	var transit := _refine_extremum(samples, alt_func, true)
 	return {

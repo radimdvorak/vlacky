@@ -29,6 +29,7 @@ static func run(check: Callable) -> void:
 		_season_shape_checks(check, references["positions"])
 	_geometry_checks(check, references)
 	_civil_day_checks(check)
+	_summary_and_tangent_checks(check)
 	_timing_checks(check)
 
 
@@ -121,10 +122,21 @@ static func _delta_t_checks(check: Callable) -> void:
 	var dt_2026 := SunMoon.delta_t_seconds(jd_2026)
 	check.call(dt_2026 > 65.0 and dt_2026 < 80.0, "Delta-T in 2026 is about 69 s (got %.2f)" % dt_2026)
 	check.call(absf((SunMoon.jd_tt_from_utc(jd_2026) - jd_2026) * 86400.0 - dt_2026) < 0.001, "TT = UTC + Delta-T")
-	var dt_1900 := SunMoon.delta_t_seconds(SkyMath.julian_date(1900, 6, 15, 12, 0, 0.0, 0))
-	check.call(dt_1900 > -5.0 and dt_1900 < 1.0, "Delta-T in 1900 is about -2 s (got %.2f)" % dt_1900)
-	var dt_2100 := SunMoon.delta_t_seconds(SkyMath.julian_date(2100, 6, 15, 12, 0, 0.0, 0))
-	check.call(dt_2100 > 190.0 and dt_2100 < 215.0, "Delta-T in 2100 is about 203 s (got %.2f)" % dt_2100)
+	# Fixed control values of the NASA Espenak-Meeus polynomial pieces
+	# (eclipse.gsfc.nasa.gov/SEcat5/deltatpoly.html) at 15 July 12:00 UTC,
+	# evaluated with the same fractional-year definition as the model:
+	# [year, expected seconds]. Tolerance 0.02 s pins the coefficients
+	# (including the 1941-1961 and 1961-1986 pieces) exactly.
+	var controls := [
+		[1905, 4.5121], [1930, 24.1032], [1950, 29.2867], [1960, 33.3412],
+		[1975, 46.0191], [1990, 57.2488], [2000, 64.0224], [2020, 71.8935],
+		[2040, 85.1636], [2100, 203.9981],
+	]
+	for control in controls:
+		var expected := float(control[1])
+		var got := SunMoon.delta_t_seconds(SkyMath.julian_date(int(control[0]), 7, 15, 12, 0, 0.0, 0))
+		check.call(absf(got - expected) <= 0.02,
+			"Delta-T polynomial control %d is %.4f s (got %.4f)" % [int(control[0]), expected, got])
 	check.call(SunMoon.delta_t_seconds(jd_2026 + 30.0) > SunMoon.delta_t_seconds(jd_2026), "Delta-T grows slowly with the years")
 
 
@@ -350,24 +362,97 @@ static func _civil_day_checks(check: Callable) -> void:
 		"Midnight sun day: always up, 24 h, no twilight crossings")
 
 
+## Review regression: the civil-day summary must return the first rise
+## and the first set independently. On 2026-03-01 at 49N/16E the Moon
+## sets at about 05:55 CET and rises again the same afternoon; the old
+## paired selection discarded that morning set (returned null).
+static func _summary_and_tangent_checks(check: Callable) -> void:
+	var moon: Dictionary = SunMoon.moon_events(2026, 3, 1, 49.0, 16.0, 60, false)
+	check.call(moon["moonset_jd_utc"] != null and moon["moonrise_jd_utc"] != null,
+		"2026-03-01 summary keeps both the morning moonset and the afternoon moonrise")
+	check.call(float(moon["moonset_jd_utc"]) < float(moon["moonrise_jd_utc"]),
+		"2026-03-01 morning moonset precedes the same-day moonrise in the summary")
+	var set_local_min := (float(moon["moonset_jd_utc"]) - float(moon["day_start_jd_utc"])) * 1440.0
+	check.call(absf(set_local_min - 355.0) <= 4.0,
+		"2026-03-01 moonset is at about 05:55 CET (got %.1f min after midnight)" % set_local_min)
+	check.call(_jd_minutes_diff(moon["moonset_jd_utc"], (moon["sets_jd_utc"] as Array)[0]) <= 0.01
+		and _jd_minutes_diff(moon["moonrise_jd_utc"], (moon["rises_jd_utc"] as Array)[0]) <= 0.01,
+		"Summary fields are the first crossings of their kind that day")
+	var paired: Dictionary = SunMoon.paired_rise_set(moon["rises_jd_utc"], moon["sets_jd_utc"])
+	check.call(paired["rise_jd_utc"] != null and paired["set_jd_utc"] == null,
+		"paired_rise_set stays a separate matched-pair helper (no set follows the rise that day)")
+	# Synthetic polar-tangent: a 100 s excursion below zero between the
+	# 600 s and 1200 s samples (all sample values positive) must still
+	# yield both crossings through midpoint refinement.
+	var jd0 := SkyMath.julian_date(2026, 5, 18, 0, 0, 0.0, 0)
+	var quad := func(t: float) -> float:
+		var s := (t - jd0) * 86400.0
+		return (s - 850.0) * (s - 950.0) / 1000000.0
+	var samples := {
+		"times": [jd0, jd0 + 600.0 / 86400.0, jd0 + 1200.0 / 86400.0],
+		"vals": [quad.call(jd0), quad.call(jd0 + 600.0 / 86400.0), quad.call(jd0 + 1200.0 / 86400.0)],
+	}
+	var crossings: Dictionary = SunMoon._find_crossings(samples, quad)
+	var cross_sets: Array = crossings["sets"]
+	var cross_rises: Array = crossings["rises"]
+	check.call(cross_sets.size() == 1 and cross_rises.size() == 1,
+		"Brief excursion between samples yields one set and one rise (got %d/%d)" % [cross_sets.size(), cross_rises.size()])
+	if cross_sets.size() == 1 and cross_rises.size() == 1:
+		check.call(absf((float(cross_sets[0]) - jd0) * 86400.0 - 850.0) <= 2.0,
+			"Refined set lands at the excursion start (got %.1f s)" % ((float(cross_sets[0]) - jd0) * 86400.0))
+		check.call(absf((float(cross_rises[0]) - jd0) * 86400.0 - 950.0) <= 2.0,
+			"Refined rise lands at the excursion end (got %.1f s)" % ((float(cross_rises[0]) - jd0) * 86400.0))
+	# Ephemeris tangent at 69.6N: on 2026-05-18 the Sun briefly dips
+	# below -0.833 deg around solar midnight (39 min below threshold);
+	# the day must contain that set+rise pair and the summary takes the
+	# first set (before the first rise) independently.
+	var polar: Dictionary = SunMoon.sun_events(2026, 5, 18, 69.6, 16.0, 0, true)
+	var p_sets: Array = polar["sets_jd_utc"]
+	var p_rises: Array = polar["rises_jd_utc"]
+	var gap_min := INF
+	var pair_mid := 0.0
+	for s in p_sets:
+		for r in p_rises:
+			var gap := (float(r) - float(s)) * 1440.0
+			if gap > 0.0 and gap < gap_min:
+				gap_min = gap
+				pair_mid = 0.5 * (float(s) + float(r))
+	check.call(gap_min < 45.0, "69.6N polar tangent day has a brief below-horizon pair (gap %.1f min)" % gap_min)
+	check.call(SunMoon.sun_geocentric_altitude_deg(pair_mid, 69.6, 16.0) < SunMoon.SUN_H0_DEG,
+		"Sun is below the -0.833 deg threshold between the tangent pair")
+	check.call(polar["sunset_jd_utc"] != null and polar["sunrise_jd_utc"] != null
+	 and float(polar["sunset_jd_utc"]) < float(polar["sunrise_jd_utc"]),
+		"Polar tangent summary: first set precedes first rise, both present")
+
+
 static func _timing_checks(check: Callable) -> void:
 	var jd0 := SkyMath.julian_date(2026, 7, 15, 17, 0, 0.0, 0)
 	# Warm up once so first-call costs do not dominate the average.
 	var _warm_sun: Dictionary = SunMoon.sun_state(jd0, 49.0, 16.0)
 	var _warm_moon: Dictionary = SunMoon.moon_state(jd0, 49.0, 16.0)
-	var iterations := 3000
-	var started := Time.get_ticks_usec()
+	# Median of repeated batches, so a concurrently loaded machine cannot
+	# flake this guard (the plain mean over one run failed under load in
+	# review): 15 batches of 200 pairs, assert the median batch average.
 	var sink := 0.0
-	for i in iterations:
-		var jd := jd0 + float(i % 97) * 0.01
-		sink += float(SunMoon.sun_state(jd, 49.0, 16.0)["alt_deg"])
-		sink += float(SunMoon.moon_state(jd, 49.0, 16.0)["alt_deg"])
-	var elapsed_us := float(Time.get_ticks_usec() - started)
-	var pair_us := elapsed_us / float(iterations)
-	print("SunMoon timing: sun_state+moon_state avg %.1f us over %d pairs (sink %.1f)" % [pair_us, iterations, sink])
+	var batch_us: Array[float] = []
+	var batch_pairs := 200
+	for batch in 15:
+		var started := Time.get_ticks_usec()
+		for i in batch_pairs:
+			var jd := jd0 + float((batch * batch_pairs + i) % 97) * 0.01
+			sink += float(SunMoon.sun_state(jd, 49.0, 16.0)["alt_deg"])
+			sink += float(SunMoon.moon_state(jd, 49.0, 16.0)["alt_deg"])
+		batch_us.append(float(Time.get_ticks_usec() - started) / float(batch_pairs))
+	batch_us.sort()
+	var median_us: float = batch_us[batch_us.size() / 2]
+	var mean_us := 0.0
+	for value in batch_us:
+		mean_us += value
+	mean_us /= float(batch_us.size())
+	print("SunMoon timing: sun_state+moon_state median %.1f us, mean %.1f us over 15x200 pairs (sink %.1f)" % [median_us, mean_us, sink])
 	# Contract target is < 50 us on a PC; headless debug GDScript is slower,
 	# so this guard allows debug overhead while still catching regressions.
-	check.call(pair_us < 250.0, "sun+moon state pair stays fast (avg %.1f us, target < 50 us in release)" % pair_us)
+	check.call(median_us < 250.0, "sun+moon state pair stays fast (median %.1f us, target < 50 us in release)" % median_us)
 	var ev_started := Time.get_ticks_usec()
 	var _ev_sun: Dictionary = SunMoon.sun_events(2026, 7, 15, 49.0, 16.0, 120, false)
 	var _ev_moon: Dictionary = SunMoon.moon_events(2026, 7, 15, 49.0, 16.0, 120, false)
