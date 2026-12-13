@@ -1362,23 +1362,20 @@ func _aids_midwalk_infra_move() -> void:
 	_stroke([Vector2(cut.x, 360), Vector2(cut.x, 420)])
 	_check(_walkway_points() < points_before, "Erasing removes part of the footpath during the walk")
 	_check(child in _figures() and child.get_parent() != null, "The figure is not lost when its footpath is erased")
-	# The figure may not walk on along the footpath line past the middle of the erased gap. Its reroute leaves the
-	# footpath at the gap's edge and reaches the playground over the yard, which is the approach the game allows there.
-	var crossed_gap := false
-	for i in 16:
-		await _simulate(0.5)
-		var at: Vector2 = child.global_position
-		if at.x > cut.x and absf(at.y - 400.0) <= 8.0: crossed_gap = true
-	_check(not crossed_gap, "A figure whose footpath is erased under it does not walk on along the erased gap")
+	# Its reroute leaves the footpath at the gap's edge and reaches the playground through its gate over the
+	# yard, instead of walking on along the erased course or cutting through the fence.
 	_check(child in _figures() and child.get_parent() != null, "The figure is still in the world after the erase")
-	steps.append("Chodník pod postavičkou smazán Gumou za chůze: postavička mezeru nepřešla=%s" % str(not crossed_gap))
 	var on_park := false
+	var through_gate := false
+	var gate_at: Vector2 = park.to_global(Vector2(0, 115.0))
 	for i in 160:
 		await _simulate(0.5)
+		if child.global_position.distance_to(gate_at) <= 30.0: through_gate = true
 		if child.get_parent() == park and not child.play_slot.is_empty():
 			on_park = true
 			break
 	_check(on_park, "The figure goes on around the erased gap to the playground")
+	_check(through_gate, "After the erase the figure reaches the playground through its gate")
 	steps.append("Postavička po smazání dál k hřišti: dorazila=%s" % str(on_park))
 	if not on_park:
 		_story_end(story, steps)

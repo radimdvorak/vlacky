@@ -6407,7 +6407,7 @@ func play_spots(item, piers = null) -> Array:
 			var free := true
 			for other in feature.get_children():
 				if other != item and "play_slot" in other and other.visible and other.play_slot == slot: free = false
-			result.append({"feature": feature.get_instance_id(), "slot": slot, "point": feature.to_global(feature.Art.project(pose)), "height": pose.z * 0.02, "free": free})
+			result.append({"feature": feature.get_instance_id(), "slot": slot, "point": feature.to_global(feature.Art.project(pose)), "approach": BuildingAids.entrance_start(feature), "height": pose.z * 0.02, "free": free})
 	# The doors: the figure's own house first, then the other free houses, so
 	# that a figure without a home (an older world) still has a way back.
 	var own := item.home as RailFeature

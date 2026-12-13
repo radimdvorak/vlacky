@@ -11,10 +11,14 @@ const PATIENCE := 3.0
 const PATIENCE_TRIP := 8.0
 const REACH_START := 48.0
 const REACH_GOAL := 70.0
-## A figure on a platform walks across it to the footpath, and a footpath that ends at the
+## A figure on a platform walks across it to the footpath, and a footpath that ends near the
 ## gate of a garden or a playground leads on across it: those reach further than a door.
 const REACH_PLATFORM := 140.0
-const REACH_GROUNDS := 150.0
+const REACH_GROUNDS := 240.0
+## A footpath drawn into a yard may end this far from the place itself.
+const REACH_GROUNDS_PLACE := 150.0
+## Half the width of the gate gap in a yard's front fence, in the yard's frame.
+const GATE_HALF := 30.0
 const REACH_APPROACH := 240.0
 const WALK_SPEED := 70.0
 const Boat := preload("res://scripts/boat.gd")
@@ -185,6 +189,10 @@ func _start_wish(item) -> bool:
 	var from: Vector2 = parent.entry_point() if _is_pier(parent) else item.global_position
 	for spot in _goals(item):
 		var destination = instance_from_id(spot.feature)
+		var via := _route_to_yard_place(item, spot, from, REACH_APPROACH, destination, approaches)
+		if not via.is_empty():
+			_set_off(item, via.spot, via.route)
+			return true
 		var route: PackedVector2Array = world._walkways.route(from, spot.get("approach", spot.point), REACH_APPROACH, _reach_goal(spot), _cached_approach.bind(item, approaches, destination))
 		if route.is_empty(): continue
 		if not _approach_clear(route[route.size() - 1], spot.get("approach", spot.point), item, destination): continue
@@ -385,6 +393,10 @@ func _reach_start(item) -> float:
 func _approach_clear(from: Vector2, to: Vector2, item, destination = null) -> bool:
 	var distance := from.distance_to(to)
 	var parent = item.get_parent()
+	# A garden or playground can be entered or left only through the gate in its
+	# front fence, whether the yard is where the figure stands or where it goes.
+	if _crosses_yard_fence(from, to, parent): return false
+	if destination != parent and _crosses_yard_fence(from, to, destination): return false
 	var over_pier: bool = _is_pier(parent) or _is_pier(destination)
 	if distance <= 4.0: return true
 	if not over_pier and distance <= _reach_start(item):
@@ -423,6 +435,49 @@ func _segment_wet(from: Vector2, to: Vector2) -> bool:
 	return false
 
 
+## Whether the straight walk from `from` to `to` crosses the fence of `yard`
+## anywhere but the gate in its front (+y) edge. The yard boundary is its
+## placement footprint and the gate sits in the middle of that edge, so the
+## check reads the same in the yard's own frame at any rotation.
+func _crosses_yard_fence(from: Vector2, to: Vector2, yard) -> bool:
+	if yard == null or not is_instance_valid(yard): return false
+	if not "kind" in yard or not yard.kind in ["garden", "playground"]: return false
+	var rect: Rect2 = yard.placement_footprint()
+	var a: Vector2 = yard.to_local(from)
+	var b: Vector2 = yard.to_local(to)
+	if rect.has_point(a) and rect.has_point(b): return false
+	var steps := maxi(1, ceili(a.distance_to(b) / 8.0))
+	var prev: Vector2 = a
+	var prev_inside := rect.has_point(a)
+	var corners: Array[Vector2] = [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]
+	for i in range(1, steps + 1):
+		var point: Vector2 = a.lerp(b, float(i) / steps)
+		var inside := rect.has_point(point)
+		if inside != prev_inside:
+			for e in corners.size():
+				var hit = Geometry2D.segment_intersects_segment(prev, point, corners[e], corners[(e + 1) % corners.size()])
+				if hit == null: continue
+				if absf(hit.y - rect.end.y) > 1.0 or absf(hit.x) > GATE_HALF: return true
+		prev = point
+		prev_inside = inside
+	return false
+
+
+## A route straight to a yard place along a footpath drawn into the yard, or
+## ending at its gate, when the short final walk off the footpath stays inside
+## the fence. The returned spot carries no gate approach, so the figure walks
+## the route and then straight to its place. Empty when no such route leads there;
+## the caller then routes in through the gate instead.
+func _route_to_yard_place(item, spot: Dictionary, from: Vector2, reach_from: float, destination, approaches: Dictionary) -> Dictionary:
+	if not spot.has("approach") or destination == null or not is_instance_valid(destination): return {}
+	if not "kind" in destination or not destination.kind in ["garden", "playground"]: return {}
+	var direct: PackedVector2Array = world._walkways.route(from, spot.point, reach_from, REACH_GROUNDS_PLACE, _cached_approach.bind(item, approaches, destination))
+	if direct.is_empty() or not _approach_clear(direct[direct.size() - 1], spot.point, item, destination): return {}
+	var placed: Dictionary = spot.duplicate()
+	placed.erase("approach")
+	return {"route": direct, "spot": placed}
+
+
 func _reach_goal(spot: Dictionary) -> float:
 	if spot.slot == "platform": return REACH_PLATFORM
 	# The path ends at the dry entry; the walk over the planks follows.
@@ -444,7 +499,12 @@ func _set_off(item, spot: Dictionary, route: PackedVector2Array) -> void:
 	var points: Array = Array(route)
 	if dry_start.is_finite(): points.push_front(dry_start)
 	# A pier goal ends at the dry entry; the walk over the planks follows there.
-	points.append(spot.get("approach", spot.point))
+	# A yard goal ends at the gate; the figure walks in through it to its place.
+	if spot.has("approach") and spot.slot != "pier_entry":
+		points.append(spot.approach)
+		points.append(spot.point)
+	else:
+		points.append(spot.get("approach", spot.point))
 	_step(item, spot, points, 0)
 
 
@@ -560,6 +620,11 @@ func resume_all() -> void:
 		if not is_instance_valid(item) or item.get_parent() != world._cargo_layer or not is_instance_valid(goal.node): continue
 		var spot := _spot_of(item, goal)
 		if spot.is_empty(): continue
+		if world._walkways != null:
+			var via := _route_to_yard_place(item, spot, item.global_position, REACH_APPROACH, goal.node, {})
+			if not via.is_empty():
+				_set_off(item, via.spot, via.route)
+				continue
 		var route: PackedVector2Array = world._walkways.route(item.global_position, spot.get("approach", spot.point), REACH_APPROACH, _reach_goal(spot), _approach_clear.bind(item, goal.node)) if world._walkways != null else PackedVector2Array()
 		if route.is_empty(): continue
 		if not _approach_clear(route[route.size() - 1], spot.get("approach", spot.point), item, goal.node): continue
@@ -581,6 +646,10 @@ func reroute_all() -> void:
 		var spot := _spot_of(item, goal)
 		if spot.is_empty() or world._walkways == null:
 			_halt(item)
+			continue
+		var via := _route_to_yard_place(item, spot, item.global_position, REACH_START, goal.node, {})
+		if not via.is_empty():
+			_set_off(item, via.spot, via.route)
 			continue
 		var route: PackedVector2Array = world._walkways.route(item.global_position, spot.get("approach", spot.point), REACH_START, _reach_goal(spot), _approach_clear.bind(item, goal.node))
 		if route.is_empty() or not _approach_clear(route[route.size() - 1], spot.get("approach", spot.point), item, goal.node):
