@@ -53,6 +53,12 @@ var landscape_cells: Dictionary = {}
 var generated_ground := false
 var paused := false
 var season := "summer"
+## Automatic season cycling: off by default, one season every ten minutes.
+## `season_auto_remaining` is saved with the world but kept out of undo
+## snapshots, so undoing a build never hands back elapsed cycle time.
+var season_auto := false
+var season_auto_minutes := 10
+var season_auto_remaining := 600.0
 var weather := "clear"
 var evening := false
 ## Vánoční mód: the child's choice, saved and undoable. It shows only in winter in December,

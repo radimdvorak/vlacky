@@ -2,7 +2,12 @@ extends Node
 ## Follow the device theme, falling back to local time only without OS support.
 signal changed
 const MODES := ["auto", "light", "dark"]
-const SEASONS := ["spring", "summer", "autumn", "winter"]
+## The automatic season cycle runs in this order and wraps back to spring.
+const SEASON_CYCLE_ORDER := ["spring", "summer", "autumn", "winter"]
+const SEASONS := SEASON_CYCLE_ORDER
+## Lengths of one season under automatic cycling, in minutes.
+const SEASON_AUTO_INTERVALS := [5, 10, 20]
+const SEASON_AUTO_DEFAULT_MINUTES := 10
 const PALETTES := {
 	"spring": ["c4dda7", "8eb66e", "acc98f", "b9cd91", "74a75f", "98bc78", "8caa68", "bbd77f"],
 	"summer": ["bddb99", "8cbf73", "a8c58a", "d9c887", "5d925b", "7da364", "b18c48", "f4dfa0"],

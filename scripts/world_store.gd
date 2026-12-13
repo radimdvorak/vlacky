@@ -31,7 +31,7 @@ const Boat := preload("res://scripts/boat.gd")
 const Soundscape := preload("res://scripts/soundscape.gd")
 const EntityState := preload("res://scripts/entity_state.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
-const VERSION := 40
+const VERSION := 41
 ## Passing pools (tůňky) a stream may hold; each is a centre point on the stream.
 const MAX_POOLS := 16
 const MAX_FILE_BYTES := 64 * 1024 * 1024
@@ -185,6 +185,12 @@ static func capture(world, include_landscape := true) -> Dictionary:
 	var snapshot := {"version": VERSION, "tracks": tracks, "trains": trains, "stations": stations, "cargo": cargo, "switches": switches, "landscape": landscape,
 		"streams": streams, "lakes": lakes, "pools": pools, "generated_ground": world._landscape.generated, "roads": roads, "forest_roads": forest, "road_signs": signs, "walkways": walkways, "cars": cars, "boats": boats, "features": features, "appearance": world._appearance.mode, "battery_saver": world.battery_saver, "loose_wagons": loose, "camera": {"position": _v(world._camera.position), "zoom": world._camera.zoom.x}, "color_index": world._color_i, "look_counter": world.look_counter}
 	snapshot.merge(EntityState.capture_environment(world))
+	# The cycle countdown is saved with the world (never in undo snapshots) and
+	# clamped to the chosen interval, so a preview override cannot write a
+	# remaining time that validation would reject on the next load.
+	var minutes := int(world._season_auto_minutes) if world._season_auto_minutes in Appearance.SEASON_AUTO_INTERVALS else Appearance.SEASON_AUTO_DEFAULT_MINUTES
+	snapshot["season_auto_minutes"] = minutes
+	snapshot["season_auto_remaining"] = clampf(float(world._season_auto_remaining), 0.0, float(minutes) * 60.0) if is_finite(float(world._season_auto_remaining)) else float(minutes) * 60.0
 	return snapshot
 
 
@@ -636,6 +642,11 @@ static func _upgrade(data: Dictionary) -> Dictionary:
 		data.version = 39  # Music settings moved to audio.cfg; old music fields are ignored.
 	if data.get("version") == 39:
 		data.version = 40  # Snowmen are a new toy the child builds; the winter look is shown from the season.
+	if data.get("version") == 40:
+		data.version = 41  # Automatic season cycling starts off, ten minutes per season.
+		data["season_auto"] = false
+		data["season_auto_minutes"] = Appearance.SEASON_AUTO_DEFAULT_MINUTES
+		data["season_auto_remaining"] = float(Appearance.SEASON_AUTO_DEFAULT_MINUTES) * 60.0
 	return data
 
 

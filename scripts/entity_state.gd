@@ -13,13 +13,21 @@ const Station := preload("res://scripts/station.gd")
 const WEATHERS := ["clear", "rain", "snow", "fog"]
 
 
+## `season_auto_remaining` is deliberately absent: it belongs to the saved
+## world only, never to an undo snapshot (see WorldStore.capture).
 static func capture_environment(world) -> Dictionary:
-	return {"evening": world._evening, "season": world._season, "christmas": world._christmas, "weather": world._weather}
+	return {"evening": world._evening, "season": world._season, "season_auto": world._season_auto,
+		"season_auto_minutes": world._season_auto_minutes, "christmas": world._christmas, "weather": world._weather}
 
 
 static func apply_environment(world, record: Dictionary) -> void:
 	world._evening = record.get("evening", false)
 	world._season = record.get("season", "summer")
+	world._season_auto = record.get("season_auto", false) == true
+	var minutes := int(record.get("season_auto_minutes", Appearance.SEASON_AUTO_DEFAULT_MINUTES))
+	world._season_auto_minutes = minutes if minutes in Appearance.SEASON_AUTO_INTERVALS else Appearance.SEASON_AUTO_DEFAULT_MINUTES
+	if record.has("season_auto_remaining") and _number(record.season_auto_remaining):
+		world._season_auto_remaining = clampf(float(record.season_auto_remaining), 0.0, float(world._season_auto_minutes) * 60.0)
 	world._christmas = record.get("christmas", false)
 	world._weather = record.get("weather", "clear")
 	world._apply_environment()
@@ -28,6 +36,14 @@ static func apply_environment(world, record: Dictionary) -> void:
 static func validate_environment(data: Dictionary) -> bool:
 	if not data.get("evening") is bool: return false
 	if data.get("season") not in Appearance.SEASONS: return false
+	if not data.get("season_auto") is bool: return false
+	# JSON numbers arrive as floats in Godot, so accept an integral float.
+	var minutes = data.get("season_auto_minutes")
+	if not (minutes is int or minutes is float) or not is_finite(float(minutes)): return false
+	if float(minutes) != floorf(float(minutes)) or int(minutes) not in Appearance.SEASON_AUTO_INTERVALS: return false
+	if not _number(data.get("season_auto_remaining")): return false
+	var remaining := float(data.season_auto_remaining)
+	if remaining < 0.0 or remaining > float(int(minutes)) * 60.0: return false
 	if not data.get("christmas") is bool: return false
 	if data.get("weather") not in WEATHERS: return false
 	return true

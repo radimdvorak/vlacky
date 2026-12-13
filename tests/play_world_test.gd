@@ -14,7 +14,7 @@ func _run() -> void:
 		_walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips,
 		_transit_journeys, _walking_figures, _play_waits_for_footpath_home, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _produce_takers,
 		_platform_to_garden, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions,
-		_crossing_cache_regressions, _building_under_vehicles, _environment_and_appearance, _structures_and_houses, _rotating_houses, _rock_clusters,
+		_crossing_cache_regressions, _building_under_vehicles, _environment_and_appearance, _season_auto_ui, _structures_and_houses, _rotating_houses, _rock_clusters,
 		_tunnel_resize_input
 	]
 	if "--streams-only" in OS.get_cmdline_user_args(): scenarios = [_streams_and_bridges]
@@ -294,6 +294,45 @@ func _environment_and_appearance() -> void:
 		_check(Main.Appearance.resolve("auto", false, false, hour) == (hour < 7 or hour >= 19), "Unsupported system theme falls back to local hour: " + str(hour))
 	_check(Main.Appearance.resolve("auto", true, true, 12) and not Main.Appearance.resolve("auto", true, false, 23), "Supported device theme takes precedence over local time")
 	_check(Main.Appearance.resolve("dark", true, false, 12) and not Main.Appearance.resolve("light", true, true, 23), "Explicit appearance overrides both device and clock")
+
+
+## Automatic seasons in the environment menu: Auto lights up together with the
+## running season, speeds appear only while it runs, and the open menu still
+## fits a narrow window with touchable targets.
+func _season_auto_ui() -> void:
+	await _fresh()
+	var toolbar = _world._toolbar
+	_control_tap(Action.ENVIRONMENT)
+	await process_frame
+	_check(toolbar.environment_menu_open() and toolbar._buttons[Action.SEASON_AUTO].is_visible_in_tree() and not _world._season_auto and not toolbar._buttons[Action.SEASON_AUTO].selected, "Environment menu offers the Auto cycle switch, off at first")
+	_check(not toolbar._season_speed_row.visible and not toolbar._buttons[Action.SEASON_FAST].is_visible_in_tree(), "Speed choices are hidden while Auto is off")
+	_control_tap(Action.SEASON_AUTO)
+	await process_frame
+	_check(_world._season_auto and toolbar._buttons[Action.SEASON_AUTO].selected and toolbar._season_speed_row.visible and toolbar._buttons[Action.SEASON_NORMAL].selected and not toolbar._buttons[Action.SEASON_FAST].selected, "Auto on shows the speeds with ten minutes normal selected")
+	_check(toolbar._buttons[Action.SUMMER].selected, "The running season stays marked while Auto runs")
+	_world.advance_season_cycle(600.0)
+	await process_frame
+	_check(_world._season == "autumn" and toolbar._buttons[Action.AUTUMN].selected and not toolbar._buttons[Action.SUMMER].selected, "An automatic switch moves the season mark")
+	_control_tap(Action.SEASON_FAST, true)
+	_check(_world._season_auto_minutes == 5 and is_equal_approx(_world._season_auto_remaining, 300.0) and toolbar._buttons[Action.SEASON_FAST].selected and not toolbar._buttons[Action.SEASON_NORMAL].selected, "Touch chooses the fast five minutes and restarts the interval")
+	_control_tap(Action.SEASON_SLOW)
+	_check(_world._season_auto_minutes == 20 and is_equal_approx(_world._season_auto_remaining, 1200.0) and toolbar._buttons[Action.SEASON_SLOW].selected, "Choosing slow twenty minutes restarts the interval again")
+	_control_tap(Action.AUTUMN)
+	_check(not _world._season_auto and _world._season == "autumn" and not toolbar._buttons[Action.SEASON_AUTO].selected and not toolbar._season_speed_row.visible, "Choosing the running season switches Auto off and hides the speeds")
+	_control_tap(Action.SEASON_AUTO)
+	await process_frame
+	root.size = Vector2i(320, 360)
+	await process_frame
+	await process_frame
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(toolbar._environment_panel.get_global_rect()), "Environment menu with Auto and speeds fits a narrow window")
+	var targets_ok := true
+	for action in [Action.SEASON_AUTO, Action.SEASON_FAST, Action.SEASON_NORMAL, Action.SEASON_SLOW, Action.SPRING, Action.WINTER]:
+		var button: Control = toolbar._buttons[action]
+		targets_ok = targets_ok and button.size.x >= 40.0 and button.size.y >= 40.0 and button.is_visible_in_tree()
+	_check(targets_ok, "Season and speed buttons keep touchable sizes on a narrow window")
+	toolbar.close_menus()
+	root.size = Vector2i(1280, 720)
+	await process_frame
 
 
 func _weather_play() -> void:

@@ -514,6 +514,7 @@ func _run() -> void:
 	await _terminal_save()
 	await _playground_save()
 	await _christmas_save()
+	await _season_auto_save()
 	await _walk_goal_capture()
 	await _garden_save()
 	await _save_history_parity()
@@ -1434,6 +1435,39 @@ func _christmas_save() -> void:
 	_check(not Store.validate(broken), "A Christmas flag that is not a boolean is rejected")
 
 
+## Automatic season cycling survives a restart from the saved remaining time
+## (never from wall-clock catch-up), older worlds migrate to off at ten
+## minutes, and malformed cycle values are rejected before writing.
+func _season_auto_save() -> void:
+	var path := _directory.path_join("season_auto.json")
+	await _fresh_world(path)
+	_check(not _world._season_auto and _world._season_auto_minutes == 10 and is_equal_approx(_world._season_auto_remaining, 600.0), "A new world starts with automatic seasons off at ten minutes")
+	_world._set_season("spring")
+	_world._set_season_auto(true)
+	_world.advance_season_cycle(250.0)
+	_check(_world._season == "spring" and is_equal_approx(_world._season_auto_remaining, 350.0), "The countdown runs inside the current season")
+	_check(_world._save_world() == OK, "Season cycle world saves to its private file")
+	var saved := Store.load_world(path)
+	_check(saved.status == "loaded" and saved.data.season == "spring" and saved.data.season_auto == true and int(saved.data.season_auto_minutes) == 10 and is_equal_approx(float(saved.data.season_auto_remaining), 350.0), "The saved world records the cycle switch, interval and remaining seconds")
+	await _fresh_world(path)
+	_check(_world._season == "spring" and _world._season_auto and _world._season_auto_minutes == 10 and _world._season_auto_remaining > 349.0 and _world._season_auto_remaining <= 350.0, "A restart continues the countdown from the saved remaining time")
+	for change in [["season_auto", "yes"], ["season_auto_minutes", 7], ["season_auto_minutes", 0], ["season_auto_minutes", 30], ["season_auto_minutes", 10.5], ["season_auto_minutes", "10"], ["season_auto_remaining", -1.0], ["season_auto_remaining", 601.0], ["season_auto_remaining", "600"], ["season_auto_remaining", NAN]]:
+		var broken: Dictionary = saved.data.duplicate(true)
+		broken[change[0]] = change[1]
+		_check(not Store.validate(broken), "Malformed season cycle value is rejected: %s=%s" % [change[0], str(change[1])])
+	var whole: Dictionary = saved.data.duplicate(true)
+	whole.season_auto_minutes = 20.0
+	whole.season_auto_remaining = 1200.0
+	_check(Store.validate(whole), "Integral float minutes from JSON validate at their own interval")
+	var old: Dictionary = saved.data.duplicate(true)
+	old.version = 40
+	old.erase("season_auto")
+	old.erase("season_auto_minutes")
+	old.erase("season_auto_remaining")
+	old = Store._upgrade(old)
+	_check(Store.validate(old) and old.version == 41 and old.season == "spring" and old.season_auto == false and int(old.season_auto_minutes) == 10 and is_equal_approx(float(old.season_auto_remaining), 600.0), "Version 40 worlds migrate to the cycle off at ten minutes and keep their season")
+
+
 ## A figure walking to a playground or to a station is saved with its goal. The station list is typed,
 ## so searching it for a playground once logged an engine error; any ERROR line fails this suite.
 func _walk_goal_capture() -> void:
@@ -1649,7 +1683,7 @@ func _look_save_checks() -> void:
 	_check(crate_records.all(func(record): return not record.has("look")),
 		"Only people carry the look key in a saved world")
 	_check(snapshot.has("look_counter") and snapshot.look_counter == 4 and snapshot.version == Store.VERSION,
-		"The snapshot stores the counter and keeps world format version 40")
+		"The snapshot stores the counter and keeps world format version 41")
 	_check(Store.validate(snapshot) and Store.save_world(path, snapshot) == OK,
 		"A world with saved looks and the counter validates and writes")
 	await _fresh_world(path, false)

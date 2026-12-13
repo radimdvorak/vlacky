@@ -55,6 +55,7 @@ const SUN := "sun"
 const MOON := "moon"
 const TABLET := "tablet"
 const AUTO := "auto"
+const SEASON_AUTO := "season_auto"
 const ENVIRONMENT := "environment"
 const SWITCH := "switch"
 const CHEVRON := "chevron"
@@ -112,6 +113,7 @@ const TEXTURES := {
 	MOON: preload("res://assets/icons/tabler/moon.svg"),
 	TABLET: preload("res://assets/icons/tabler/device-tablet.svg"),
 	AUTO: preload("res://assets/icons/tabler/contrast.svg"),
+	SEASON_AUTO: preload("res://assets/icons/tabler/refresh.svg"),
 	ENVIRONMENT: preload("res://assets/icons/tabler/sun-moon.svg"),
 	SWITCH: preload("res://assets/icons/tabler/git-branch.svg"),
 	CHEVRON: preload("res://assets/icons/tabler/chevron-up.svg")

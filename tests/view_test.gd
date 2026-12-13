@@ -361,6 +361,7 @@ func _run() -> void:
 	var after := Main.WorldStore.capture(_world)
 	_check(after.tracks == before.tracks and after.roads == before.roads, "Switching views never edits the railway")
 	await _culled_figure_checks(toolbar)
+	await _season_auto_view_checks(toolbar)
 	await _crossing_gate_checks()
 	var cull_checks = load("res://tests/cull_render_checks.gd")
 	var perf_fixes = load("res://experiments/view3d/perf_fixes.gd")
@@ -504,6 +505,33 @@ func _culled_figure_checks(toolbar) -> void:
 		_world._cargo.erase(node)
 		node.queue_free()
 	await process_frame
+
+
+## Automatic seasons across views: the countdown alone never rebuilds the
+## 3D world, switching 2D/3D neither resets nor hurries it, and crossing into
+## a new season rebuilds the 3D world in that season while 3D is showing.
+func _season_auto_view_checks(toolbar) -> void:
+	var saved_season: String = _world._season
+	_world._set_season("spring")
+	_world._set_season_auto(true)
+	await _enter_prepared_3d(toolbar)
+	var view = _world.view_mode.view
+	_check(_world.in_3d() and view.season == "spring" and not view.needs_build(_world.world_state), "3D starts built in the running season")
+	_world._season_auto_remaining = 30.0
+	_world.advance_season_cycle(29.5)
+	_check(_world._season == "spring" and not view.needs_build(_world.world_state), "Counting down alone does not rebuild the 3D world")
+	await _leave_to_map(toolbar)
+	_check(_world._season == "spring" and _world._season_auto and _world._season_auto_remaining > 0.0 and _world._season_auto_remaining < 1.0, "Returning to the map keeps the countdown where it was")
+	await _enter_prepared_3d(toolbar)
+	_check(_world._season == "spring" and _world._season_auto_remaining > 0.0 and _world._season_auto_remaining < 1.0 and view.season == "spring", "Re-entering 3D neither resets nor hurries the countdown")
+	_world._season_auto_remaining = 0.5
+	_world.advance_season_cycle(0.5)
+	for i in 600:
+		if view.season == "summer" and not view.needs_build(_world.world_state): break
+		await process_frame
+	_check(_world._season == "summer" and view.season == "summer" and not view.needs_build(_world.world_state), "Crossing into summer rebuilds the showing 3D world in summer")
+	await _leave_to_map(toolbar)
+	_world._set_season(saved_season)
 
 
 ## Switches to 3D and waits until a rebuild (e.g. after a season change) has finished,

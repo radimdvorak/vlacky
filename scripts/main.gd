@@ -208,6 +208,18 @@ var _appearance: Node
 var _season: String:
 	get: return world_state.season
 	set(value): world_state.season = value
+var _season_auto: bool:
+	get: return world_state.season_auto
+	set(value): world_state.season_auto = value
+var _season_auto_minutes: int:
+	get: return world_state.season_auto_minutes
+	set(value): world_state.season_auto_minutes = value
+var _season_auto_remaining: float:
+	get: return world_state.season_auto_remaining
+	set(value): world_state.season_auto_remaining = value
+## PC preview only: `--season-cycle-seconds=<N>` shortens one season to N
+## seconds in this run. It never changes the saved interval choice.
+var season_cycle_override_seconds := 0.0
 var _landscape: Node2D
 var _painting := false
 var _terrain_before: Dictionary = {}
@@ -544,6 +556,8 @@ func _ready() -> void:
 	_toolbar.evening_requested.connect(_toggle_evening)
 	_toolbar.christmas_requested.connect(_toggle_christmas)
 	_toolbar.season_requested.connect(_set_season)
+	_toolbar.season_auto_requested.connect(_set_season_auto)
+	_toolbar.season_auto_minutes_requested.connect(_set_season_auto_minutes)
 	_toolbar.weather_requested.connect(_set_weather)
 	_toolbar.day_requested.connect(func(): _set_evening(false))
 	_toolbar.appearance_requested.connect(_set_appearance)
@@ -607,6 +621,11 @@ func _ready() -> void:
 	add_child(_updater)
 	_toolbar.update_requested.connect(_updater.show_updates)
 	_updater.available_changed.connect(_toolbar.set_update_available)
+	season_cycle_override_seconds = parse_season_cycle_override(OS.get_cmdline_user_args())
+	if season_cycle_override_seconds > 0.0:
+		# A preview run starts each season from the shortened interval; the
+		# saved minutes and the saved on/off choice stay untouched.
+		_season_auto_remaining = season_cycle_override_seconds
 	_apply_environment()
 	_sync_screen_awake()
 
@@ -804,6 +823,9 @@ func _sync_screen_awake() -> void:
 
 
 func _process(delta: float) -> void:
+	# Season countdown follows active simulation time; one frame never counts
+	# more than a tenth of a second, so waking up cannot skip a season.
+	advance_season_cycle(minf(delta, 0.1))
 	_wish_clock += delta
 	# A figure that plays for a while starts to wish for its home.
 	if not simulation_paused:
@@ -3961,10 +3983,80 @@ func _set_weather(value: String) -> void:
 	_request_save()
 
 
+## Seconds one season lasts under automatic cycling: the PC preview override
+## when given, otherwise the chosen minutes. Pure of saved state; tests and
+## the countdown read it through here.
+func season_auto_interval_seconds() -> float:
+	if season_cycle_override_seconds > 0.0 and is_finite(season_cycle_override_seconds):
+		return season_cycle_override_seconds
+	var minutes := _season_auto_minutes if _season_auto_minutes in Appearance.SEASON_AUTO_INTERVALS else Appearance.SEASON_AUTO_DEFAULT_MINUTES
+	return float(minutes) * 60.0
+
+
+## Parses `--season-cycle-seconds=<N>` from user arguments; 0 means no override.
+## An invalid, non-positive or non-finite value is ignored, never fatal.
+static func parse_season_cycle_override(arguments: PackedStringArray) -> float:
+	var prefix := "--season-cycle-seconds="
+	for argument in arguments:
+		if not argument.begins_with(prefix): continue
+		var value := float(argument.trim_prefix(prefix))
+		return value if is_finite(value) and value > 0.0 else 0.0
+	return 0.0
+
+
+## Deterministic countdown step for tests: subtracts active simulation seconds
+## and applies every crossed season boundary, keeping any leftover time.
+## A paused simulation or a switched-off cycle ignores the step entirely.
+func advance_season_cycle(seconds: float) -> void:
+	if not _season_auto or simulation_paused: return
+	if not is_finite(seconds) or seconds <= 0.0: return
+	var interval := season_auto_interval_seconds()
+	if interval <= 0.0: return
+	_season_auto_remaining -= seconds
+	var changed := false
+	while _season_auto_remaining <= 0.0:
+		_season_auto_remaining += interval
+		var index := Appearance.SEASON_CYCLE_ORDER.find(_season)
+		_season = Appearance.SEASON_CYCLE_ORDER[(index + 1) % Appearance.SEASON_CYCLE_ORDER.size()] if index >= 0 else Appearance.SEASON_CYCLE_ORDER[0]
+		_apply_environment()
+		changed = true
+	if changed:
+		# One edit notice per crossed boundary batch: a showing 3D view
+		# rebuilds for the new season, while plain counting stays silent.
+		world_state.notify_edited()
+		_request_save()
+
+
+func _set_season_auto(value: bool) -> void:
+	if _season_auto == value: return
+	var before := HistoryState.capture(self)
+	_season_auto = value
+	if value: _season_auto_remaining = season_auto_interval_seconds()
+	_apply_environment()
+	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+	_request_save()
+
+
+func _set_season_auto_minutes(value: int) -> void:
+	if value not in Appearance.SEASON_AUTO_INTERVALS or _season_auto_minutes == value: return
+	var before := HistoryState.capture(self)
+	_season_auto_minutes = value
+	# A new length starts a full interval from the season that is running now.
+	_season_auto_remaining = season_auto_interval_seconds()
+	_apply_environment()
+	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+	_request_save()
+
+
 func _set_season(value: String) -> void:
-	if value not in Appearance.SEASONS or _season == value: return
+	if value not in Appearance.SEASONS: return
+	# Picking any season by hand switches automatic cycling off, even picking
+	# the season that is already running.
+	if _season == value and not _season_auto: return
 	var before := HistoryState.capture(self)
 	_season = value
+	_season_auto = false
+	_season_auto_remaining = season_auto_interval_seconds()
 	_apply_environment()
 	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
 	_request_save()
@@ -4164,7 +4256,7 @@ func _apply_environment() -> void:
 	if _station_preview != null:
 		_station_preview.winter = _season == "winter"
 		_station_preview.set_christmas(christmas_active(), _evening)
-	_toolbar.set_environment(_season, _evening)
+	_toolbar.set_environment(_season, _evening, _season_auto, _season_auto_minutes)
 	_toolbar.set_christmas(christmas_offered(), christmas_active())
 	for item in _cargo: item.queue_redraw()
 	_toolbar.set_weather(_weather)
@@ -4796,6 +4888,33 @@ func _update_history_buttons() -> void:
 	_toolbar.set_can_redo(not _redo_stack.is_empty())
 
 
+## Applies a "state" history frame without letting automatic season cycling
+## be undone by accident: a season field this step did not change keeps its
+## live value, so an automatic switch that happened after the step survives
+## undo and redo of the step. Explicit changes differ between before and
+## after, so they stay fully undoable; turning the cycle back on or changing
+## its length restarts the countdown. The countdown itself is never restored
+## from a snapshot. A world reset (`full_environment`) restores everything.
+func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
+	var before: Dictionary = frame.get("before", {})
+	var after: Dictionary = frame.get("after", {})
+	var merged: Dictionary = target.duplicate()
+	var full := bool(frame.get("full_environment", false))
+	if not full:
+		var defaults := {"season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES}
+		var live := {"season": _season, "season_auto": _season_auto, "season_auto_minutes": _season_auto_minutes}
+		for field in live:
+			if before.get(field, defaults[field]) == after.get(field, defaults[field]):
+				merged[field] = live[field]
+	var was_auto := _season_auto
+	var was_minutes := _season_auto_minutes
+	HistoryState.apply(self, merged)
+	if full and not merged.has("season_auto_remaining"):
+		_season_auto_remaining = season_auto_interval_seconds()
+	elif _season_auto != was_auto or _season_auto_minutes != was_minutes:
+		_season_auto_remaining = season_auto_interval_seconds()
+
+
 func _redo_last_action() -> void:
 	if _active_index != -1 or _drawing != null or _erasing:
 		_cancel_interaction()
@@ -4810,8 +4929,10 @@ func _redo_last_action() -> void:
 	elif frame.kind == "landscape":
 		_landscape.cells = frame.after.duplicate()
 		_landscape.queue_redraw()
+	elif frame.kind == "state":
+		_apply_history_state(frame, frame.after)
 	else:
-		HistoryState.apply(self, frame.after if frame.kind == "state" else frame.redo_state)
+		HistoryState.apply(self, frame.redo_state)
 	_history.append(frame)
 	_update_history_buttons()
 	_request_save()
@@ -5239,7 +5360,7 @@ func _reset_world(generated := false) -> void:
 	_upload_current_world("generated" if generated else "reset")
 	var before := HistoryState.capture(self)
 	before["view"] = {"position": _camera.position, "zoom": _camera.zoom}
-	var empty := {"tracks": [], "trains": [], "stations": [], "cargo": [], "loose": [], "switches": [], "features": [], "evening": false, "color": 0, "landscape": {},
+	var empty := {"tracks": [], "trains": [], "stations": [], "cargo": [], "loose": [], "switches": [], "features": [], "evening": false, "season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES, "color": 0, "landscape": {},
 		"view": {"position": Vector2.ZERO, "zoom": Vector2.ONE}}
 	if generated:
 		var seed_value := randi()
@@ -5248,8 +5369,9 @@ func _reset_world(generated := false) -> void:
 		empty.merge(WorldGenerator.generate(seed_value), true)
 		empty.view = {"position": -_toolbar.safe_view_rect().get_center(), "zoom": Vector2.ONE}
 	HistoryState.apply(self, empty)
+	_season_auto_remaining = season_auto_interval_seconds()
 	world_state.generation += 1
-	_push_history({"kind": "state", "before": before, "after": empty})
+	_push_history({"kind": "state", "before": before, "after": empty, "full_environment": true})
 	for player in find_children("*", "AudioStreamPlayer", true, false):
 		if player.get_parent() != _soundscape: player.stop()
 	_smoke.clear()
@@ -5957,7 +6079,7 @@ func _undo_last_track() -> void:
 		_update_history_buttons()
 		return
 	if frame.kind == "state":
-		HistoryState.apply(self, frame.before)
+		_apply_history_state(frame, frame.before)
 		_update_history_buttons()
 		return
 	if frame.kind == "landscape":
