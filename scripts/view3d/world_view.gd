@@ -176,33 +176,23 @@ var astronomical_sky = null
 const HORIZON_OFFSETS := [0.0, 8.0, 20.0, 45.0, 90.0, 160.0, 280.0]
 const HORIZON_FADE := [0.0, 0.03, 0.1, 0.25, 0.5, 0.78, 1.0]
 var _horizon_ring := MeshInstance3D.new()
-## Unshaded gradient shader: vertex color carries only the fade factor,
-## the two end colors are uniforms, so a light change costs two
-## set_shader_parameter calls and never a mesh rebuild.
-var _horizon_material: ShaderMaterial
-## Shader-free horizon variant for the standard (PowerVR) renderer: the
-## 0.38.0 lit StandardMaterial ring with gradient colors baked per
-## vertex (review P1 — no custom shader may be created on that path).
+## The 0.38.0 lit StandardMaterial ring on both renderer paths, with
+## the gradient in a material texture (review P1): no custom horizon
+## shader is created anywhere. A custom-shader ring was measured to
+## light ~4% darker than the built-in material in the compatibility
+## renderer; the texture (no mipmaps, so grazing angles cannot blur
+## stations together) reproduces the 0.38.0 vertex-colour gradient.
 var _horizon_std_material: StandardMaterial3D
 var _horizon_baked_plate := Color(-1.0, -1.0, -1.0)
 var _horizon_baked_horizon := Color(-1.0, -1.0, -1.0)
-const HORIZON_SHADER := """
-shader_type spatial;
-render_mode unshaded, cull_disabled;
-uniform vec3 plate_linear = vec3(1.0);
-uniform vec3 horizon_linear = vec3(1.0);
-varying float fade_v;
-void vertex() { fade_v = COLOR.r; }
-void fragment() { ALBEDO = mix(plate_linear, horizon_linear, fade_v); }
-"""
 var _horizon_color := Color("dcebf0")
 # Estimate of how much the light brightens the ground, in linear space:
 # the plate's shown color (and the ring's inner end) is its palette
 # color times this.
 var _ground_lit := Color(1.15, 1.18, 1.08)
 # The same light estimate at the far edge of the ring, kept from the
-# DayLight sample for diagnostics; the shader ring outputs its wanted
-# gradient directly and needs no light division any more.
+# DayLight sample; both ring variants divide the wanted gradient by
+# the lerp of the two estimates, as the 0.38.0 lit ring did.
 var _ground_far_lit := Color(1.77, 1.92, 1.41)
 var _ground_plate := Rect2()
 var _ground_color := Color.WHITE
@@ -2197,74 +2187,35 @@ func _sky_shader_renderer() -> bool:
 	return AstronomicalSky.pick_renderer(requested, shadow_compatibility) == "shader"
 
 
-## Ring around the ground plate: the shader fades from the lit ground
-## colour to the horizon colour, so the plate has no visible edge. The
-## mesh is built only when the plate rectangle changes (`horizon_builds`
-## counts those builds); light changes only rewrite the two uniforms.
-## The wanted end colours are the same estimates the lit ring used
-## before (palette colour times its light), output unshaded because
-## the old lit material divided them by that light again. It casts no
-## shadow and receives none (unshaded).
+## Ring around the ground plate: the lit material fades from the lit
+## ground colour to the horizon colour, so the plate has no visible
+## edge. The mesh is built only when the plate rectangle changes
+## (`horizon_builds` counts those builds); light changes only rewrite
+## the gradient texture through the material, never the mesh. The
+## texture stores the 0.38.0 lit ring's albedo (wanted colour divided
+## by the estimated ring light, clamped, interpolated between the
+## fade stations exactly as the old vertex colours were): the engine
+## lights it with the same up-facing sun and ambient as the plate, so
+## the displayed gradient matches 0.38.0 pixel-wise and the seam
+## stays closed in every phase, fog included. Earlier variants
+## (unshaded shader showing the wanted gradient, then a lit custom
+## shader) exposed the light estimate's error / a ~4% darker lighting
+## scale as a seam and a 41% Day diff vs 0.38.0 (bisected to
+## 84c649c); the textured lit ring is the 0.38.0 construction.
 func _build_horizon() -> void:
 	if not _ground_plate.has_area(): return
-	if not _sky_shader_renderer():
-		_build_horizon_standard()
-		return
-	if _horizon_material == null:
-		var shader := Shader.new()
-		shader.code = HORIZON_SHADER
-		_horizon_material = ShaderMaterial.new()
-		_horizon_material.shader = shader
-		_horizon_ring.material_override = _horizon_material
-	_update_horizon_uniforms()
-	if _horizon_built_rect == _ground_plate:
-		_horizon_ring.material_override = _horizon_material
-		return
-	horizon_builds += 1
-	_horizon_built_rect = _ground_plate
-	var low := _ground_plate.position * SCALE
-	var high := _ground_plate.end * SCALE
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in HORIZON_OFFSETS.size() - 1:
-		var inner_offset: float = HORIZON_OFFSETS[i]
-		var outer_offset: float = HORIZON_OFFSETS[i + 1]
-		var inner_color := Color(HORIZON_FADE[i], HORIZON_FADE[i], HORIZON_FADE[i])
-		var outer_color := Color(HORIZON_FADE[i + 1], HORIZON_FADE[i + 1], HORIZON_FADE[i + 1])
-		var inner := _rect_corners(low, high, inner_offset)
-		var outer := _rect_corners(low, high, outer_offset)
-		for k in 4:
-			var n := (k + 1) % 4
-			# Wound so the face looks up.
-			for vertex in [[inner[k], inner_color], [outer[n], outer_color], [inner[n], inner_color], [inner[k], inner_color], [outer[k], outer_color], [outer[n], outer_color]]:
-				surface.set_color(vertex[1])
-				surface.set_normal(Vector3.UP)
-				surface.add_vertex(vertex[0])
-	_horizon_ring.mesh = surface.commit()
-	_horizon_ring.material_override = _horizon_material
+	_build_horizon_standard()
 
 
-## The two ring end colors in linear space: the plate's shown color
-## (its palette color times the estimated ground light) and the
-## horizon color. Two uniform writes, no allocation beyond the Colors.
-func _update_horizon_uniforms() -> void:
-	if _horizon_material == null:
-		return
-	var ground_linear := _ground_color.srgb_to_linear()
-	_horizon_material.set_shader_parameter("plate_linear", Color(
-		ground_linear.r * _ground_lit.r, ground_linear.g * _ground_lit.g, ground_linear.b * _ground_lit.b))
-	_horizon_material.set_shader_parameter("horizon_linear", _horizon_color.srgb_to_linear())
-
-
-## Shader-free horizon (standard/PowerVR path): the 0.38.0 lit ring —
-## vertex colors carry the wanted gradient divided by the ring light,
-## rebaked only when the plate rectangle or the end colors move.
+## The unified lit ring (both renderer paths): the 0.38.0 construction.
+## A gradient texture on the material carries the colours; a light
+## change rewrites only that texture (no geometry rebuild, no new
+## mesh) — the mesh itself rebuilds solely when the plate rect moves.
 func _build_horizon_standard() -> void:
 	if _horizon_std_material == null:
 		_horizon_std_material = StandardMaterial3D.new()
 		_horizon_std_material.albedo_color = Color.WHITE
-		_horizon_std_material.vertex_color_use_as_albedo = true
-		_horizon_std_material.vertex_color_is_srgb = true
+		_horizon_std_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 		_horizon_std_material.roughness = 0.95
 		_horizon_std_material.metallic_specular = 0.15
 		if matte_lighting: _horizon_std_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
@@ -2273,34 +2224,62 @@ func _build_horizon_standard() -> void:
 		if shadow_compatibility: ShadowCompatibility.configure_opaque(_horizon_std_material)
 	var ground_linear := _ground_color.srgb_to_linear()
 	var plate := Color(ground_linear.r * _ground_lit.r, ground_linear.g * _ground_lit.g, ground_linear.b * _ground_lit.b)
-	var colors_moved := not _color_close(plate, _horizon_baked_plate) or not _color_close(_horizon_color, _horizon_baked_horizon)
-	if _horizon_built_rect == _ground_plate and not colors_moved:
+	_update_horizon_standard_texture(plate)
+	if _horizon_built_rect == _ground_plate:
 		_horizon_ring.material_override = _horizon_std_material
 		return
 	horizon_builds += 1
 	_horizon_built_rect = _ground_plate
-	_horizon_baked_plate = plate
-	_horizon_baked_horizon = _horizon_color
-	var horizon_linear := _horizon_color.srgb_to_linear()
 	var low := _ground_plate.position * SCALE
 	var high := _ground_plate.end * SCALE
+	var ring_width: float = HORIZON_OFFSETS[HORIZON_OFFSETS.size() - 1]
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in HORIZON_OFFSETS.size() - 1:
 		var inner_offset: float = HORIZON_OFFSETS[i]
 		var outer_offset: float = HORIZON_OFFSETS[i + 1]
-		var inner_color := _ring_albedo(plate.lerp(horizon_linear, HORIZON_FADE[i]), _ring_light(HORIZON_FADE[i]))
-		var outer_color := _ring_albedo(plate.lerp(horizon_linear, HORIZON_FADE[i + 1]), _ring_light(HORIZON_FADE[i + 1]))
+		var inner_uv := Vector2(0.5, inner_offset / ring_width)
+		var outer_uv := Vector2(0.5, outer_offset / ring_width)
 		var inner := _rect_corners(low, high, inner_offset)
 		var outer := _rect_corners(low, high, outer_offset)
 		for k in 4:
 			var n := (k + 1) % 4
-			for vertex in [[inner[k], inner_color], [outer[n], outer_color], [inner[n], inner_color], [inner[k], inner_color], [outer[k], outer_color], [outer[n], outer_color]]:
-				surface.set_color(vertex[1])
+			# Wound so the face looks up (0.38.0 order).
+			for vertex in [[inner[k], inner_uv], [outer[n], outer_uv], [inner[n], inner_uv], [inner[k], inner_uv], [outer[k], outer_uv], [outer[n], outer_uv]]:
+				surface.set_uv(vertex[1])
 				surface.set_normal(Vector3.UP)
 				surface.add_vertex(vertex[0])
 	_horizon_ring.mesh = surface.commit()
 	_horizon_ring.material_override = _horizon_std_material
+
+
+## Rewrites the ring's gradient texture through the material when the
+## end colours moved; the mesh is untouched (it rebuilds solely when
+## the plate rect moves). Each texture row is the 0.38.0 station albedo
+## (wanted colour divided by the estimated ring light) at that row's
+## offset, interpolated between stations exactly as the old vertex
+## colours were. No mipmaps: at grazing angles a mip level would blur
+## the gradient across stations and reopen the seam band.
+func _update_horizon_standard_texture(plate: Color) -> void:
+	if _color_close(plate, _horizon_baked_plate) and _color_close(_horizon_color, _horizon_baked_horizon):
+		return
+	_horizon_baked_plate = plate
+	_horizon_baked_horizon = _horizon_color
+	var horizon_linear := _horizon_color.srgb_to_linear()
+	var ring_width: float = HORIZON_OFFSETS[HORIZON_OFFSETS.size() - 1]
+	var rows := 512
+	var img := Image.create(1, rows, false, Image.FORMAT_RGBA8)
+	for j in rows:
+		var offset := ring_width * float(j) / float(rows - 1)
+		var seg := 0
+		while seg < HORIZON_OFFSETS.size() - 2 and offset > float(HORIZON_OFFSETS[seg + 1]):
+			seg += 1
+		var inner_offset: float = HORIZON_OFFSETS[seg]
+		var outer_offset: float = HORIZON_OFFSETS[seg + 1]
+		var t := clampf((offset - inner_offset) / maxf(outer_offset - inner_offset, 0.001), 0.0, 1.0)
+		var fade := lerpf(float(HORIZON_FADE[seg]), float(HORIZON_FADE[seg + 1]), t)
+		img.set_pixel(0, j, _ring_albedo(plate.lerp(horizon_linear, fade), _ring_light(fade)))
+	_horizon_std_material.albedo_texture = ImageTexture.create_from_image(img)
 
 
 static func _color_close(a: Color, b: Color) -> bool:
@@ -2316,14 +2295,19 @@ func _ring_light(fade: float) -> Color:
 		lerpf(_ground_lit.b, _ground_far_lit.b, fade))
 
 
-## Wanted ring color as albedo: divided by the ring light so the lit
-## material shows the wanted gradient, clamped, back to sRGB for the
-## vertex-color-is-srgb material (0.38.0 formula).
-func _ring_albedo(wanted: Color, light: Color) -> Color:
+## Wanted ring color as linear albedo: divided by the ring light so
+## the lit material shows the wanted gradient, clamped (0.38.0).
+func _ring_albedo_linear(wanted: Color, light: Color) -> Color:
 	return Color(
 		minf(wanted.r / maxf(light.r, 0.01), 1.0),
 		minf(wanted.g / maxf(light.g, 0.01), 1.0),
-		minf(wanted.b / maxf(light.b, 0.01), 1.0)).linear_to_srgb()
+		minf(wanted.b / maxf(light.b, 0.01), 1.0))
+
+
+## The same albedo encoded to sRGB, as the 0.38.0 vertex colors were
+## stored for the vertex-color-is-srgb material.
+func _ring_albedo(wanted: Color, light: Color) -> Color:
+	return _ring_albedo_linear(wanted, light).linear_to_srgb()
 
 
 static func _rect_corners(low: Vector2, high: Vector2, offset: float) -> Array[Vector3]:

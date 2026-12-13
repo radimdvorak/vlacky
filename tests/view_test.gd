@@ -1069,6 +1069,35 @@ func _day_clock_3d_checks(toolbar) -> void:
 	# after this one run fine from the map, as they did before II-C).
 	_world._set_day_phase("day")
 	_world.set_day_auto(false)
+	# 0.38.0 anchor (pixel-diff task): manual Day and Evening must apply
+	# exactly the 0.38.0 environment and light constants through BOTH
+	# paths (DayLight sample with soft daylight on, legacy branch with
+	# it off), including the ground-light estimates the horizon ring
+	# divides by. Evening ignores the soft toggle in both revs.
+	_world._set_weather("clear")
+	var anchor_cases := [
+		["day", true, Color("c5d0df"), 0.49, Color("fff0db"), 0.27, Color("86b6e4"), Color("dcebf0"), Color(1.10, 1.14, 1.09), Color(1.69, 1.85, 1.43), -55.0],
+		["day", false, Color("b9c9e6"), 0.41, Color("ffeccc"), 0.36, Color("86b6e4"), Color("dcebf0"), Color(1.15, 1.18, 1.08), Color(1.77, 1.92, 1.41), -55.0],
+		["evening", true, Color("b6bfd7"), 0.32, Color("efbb94"), 0.28, Color("46598c"), Color("c99f9d"), Color(0.59, 0.48, 0.47), Color(0.80, 0.70, 0.59), -22.0],
+		["evening", false, Color("b6bfd7"), 0.32, Color("efbb94"), 0.28, Color("46598c"), Color("c99f9d"), Color(0.59, 0.48, 0.47), Color(0.80, 0.70, 0.59), -22.0],
+	]
+	for ac in anchor_cases:
+		view.soft_daylight = bool(ac[1])
+		_world._set_day_phase(ac[0])
+		view._env_last_apply_msec = 0
+		view._sync_environment()
+		var env: Environment = view.environment
+		var tag := "%s soft=%s" % [ac[0], ac[1]]
+		_check(env.ambient_light_color == ac[2] and is_equal_approx(env.ambient_light_energy, ac[3]), "0.38.0 anchor %s ambient (%s/%.2f, got %s/%.2f)" % [tag, ac[2], ac[3], env.ambient_light_color, env.ambient_light_energy])
+		_check(view.sun.light_color == ac[4] and is_equal_approx(view._sun_energy, ac[5]), "0.38.0 anchor %s sun (%s/%.2f, got %s/%.2f)" % [tag, ac[4], ac[5], view.sun.light_color, view._sun_energy])
+		_check(is_equal_approx(view.sun.rotation_degrees.x, ac[10]), "0.38.0 anchor %s sun pitch (got %.1f)" % [tag, view.sun.rotation_degrees.x])
+		_check(view._ground_lit == ac[8] and view._ground_far_lit == ac[9], "0.38.0 anchor %s ground light estimates (got %s/%s)" % [tag, view._ground_lit, view._ground_far_lit])
+		_check(view._horizon_color == ac[7] and env.background_color == ac[7], "0.38.0 anchor %s horizon color (got %s)" % [tag, view._horizon_color])
+		_check(view._sky_material.sky_top_color == ac[6] and view._sky_material.sky_horizon_color == ac[7], "0.38.0 anchor %s sky colors (got %s/%s)" % [tag, view._sky_material.sky_top_color, view._sky_material.sky_horizon_color])
+	view.soft_daylight = true
+	_world._set_day_phase("day")
+	view._env_last_apply_msec = 0
+	view._sync_environment()
 
 
 ## Automatic seasons across views: the countdown alone never rebuilds the
