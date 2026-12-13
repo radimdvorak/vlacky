@@ -283,3 +283,88 @@ static func run(t) -> void:
 	world = t._world
 	Main.WorldStore.restore(world, negative)
 	t._check(is_equal_approx(world._features[0].carousel_angle, TAU - 0.5), "Reloading normalizes the turn of the carousel")
+
+	# A figure that walks to the carousel seat by itself (the other places are
+	# taken, so the seat is its goal) sets the carousel turning, rides
+	# around with the seat, and after the ride it slows down by itself and
+	# the figure stays seated.
+	await t._fresh()
+	world = t._world
+	t._tool(Action.PLAYGROUND)
+	t._stroke([Vector2(900, 400)])
+	t._tool(Action.COTTAGE)
+	t._stroke([Vector2(300, 400)])
+	var walk_park = world._features.filter(func(feature): return feature.kind == "playground")[0]
+	var house = world._features.filter(func(feature): return feature.is_house())[0]
+	var walker := Main.Cargo.new()
+	walker.character_kind = "person"
+	world._cargo_layer.add_child(walker)
+	var walker_from: Vector2 = house.door_global() + Vector2(0, 40)
+	walker.place(world._cargo_layer, world._cargo_layer.to_local(walker_from), false)
+	world._cargo.append(walker)
+	world._refresh_wishes()
+	t._check(walker.wish == "playground", "A figure at the door wishes for the playground")
+	for slot in ["tower", "bridge", "slide", "swing", "bench"]:
+		var filler := Main.Cargo.new()
+		filler.character_kind = "person"
+		world._cargo_layer.add_child(filler)
+		world._cargo.append(filler)
+		walk_park.attach(filler, slot)
+	var seat_point: Vector2 = walk_park.to_global(walk_park.Art.project(walk_park.slot_pose(walk_park.Art.CAROUSEL_SLOT)))
+	var walks = world._walks
+	walks.set_process(false)
+	world._walkways.paths.append(PackedVector2Array([walker_from + Vector2(-20, 0), Vector2(walker_from.x + 200, walker_from.y), Vector2(seat_point.x - 150, seat_point.y), seat_point + Vector2(20, 0)]))
+	world._walkways.refresh()
+	for i in 10: walks._process(0.5)
+	t._check(walker.walk_goal.get("node") == walk_park and walker.walk_goal.get("slot") == walk_park.Art.CAROUSEL_SLOT, "The walking figure heads for the carousel seat")
+	for i in 80:
+		Support.advance_animations(t, 0.5)
+		if walker.play_slot == walk_park.Art.CAROUSEL_SLOT: break
+	t._check(walker.get_parent() == walk_park and walker.play_slot == walk_park.Art.CAROUSEL_SLOT, "The figure walks to the playground and occupies the carousel seat")
+	walk_park.set_process(false)
+	var walk_seat_before: Vector2 = walker.position
+	var travelled := 0.0
+	var previous_angle: float = walk_park.carousel_angle
+	for i in 120:
+		walk_park.step(0.05)
+		travelled += absf(angle_difference(walk_park.carousel_angle, previous_angle))
+		previous_angle = walk_park.carousel_angle
+	t._check(travelled > 1.0, "A figure arriving by itself sets the carousel turning")
+	t._check(walker.position != walk_seat_before and walker.position.is_equal_approx(walk_park.Art.project(walk_park.slot_pose(walk_park.Art.CAROUSEL_SLOT))), "The figure rides along with the turning seat")
+	t._check(is_zero_approx(walk_park.carousel_speed), "After the ride the carousel slows down by itself and stops")
+	t._check(walker.play_slot == walk_park.Art.CAROUSEL_SLOT and walker.get_parent() == walk_park and walker.position.is_equal_approx(walk_park.Art.project(walk_park.slot_pose(walk_park.Art.CAROUSEL_SLOT))), "The figure stays seated after the carousel stops")
+
+	# Seating on a carousel that is already turning keeps its motion: the
+	# direction and speed of a running spin survive; only a resting carousel
+	# is set turning by the seat.
+	await t._fresh()
+	world = t._world
+	t._tool(Action.PLAYGROUND)
+	t._stroke([Vector2(600, 350)])
+	var spin_park = world._features[0]
+	spin_park.carousel_speed = -1.0
+	var spin_seat_at: Vector2 = spin_park.to_global(spin_park.Art.project(spin_park.slot_pose(spin_park.Art.CAROUSEL_SLOT)))
+	t._tool(Action.PERSON)
+	t._stroke([spin_seat_at])
+	spin_park.set_process(false)
+	var spinner = world._cargo[0]
+	t._check(spinner.play_slot == spin_park.Art.CAROUSEL_SLOT and is_equal_approx(spin_park.carousel_speed, -1.0), "Seating on a counter-turning carousel keeps its speed")
+	var spin_angle_before: float = spin_park.carousel_angle
+	spin_park.step(0.4)
+	t._check(angle_difference(spin_angle_before, spin_park.carousel_angle) < -0.1, "The carousel keeps turning the way it was spinning")
+	# While the carousel is held by hand, seating a figure does not kick it:
+	# the hand keeps control of the motion until it lets go.
+	await t._fresh()
+	world = t._world
+	t._tool(Action.PLAYGROUND)
+	t._stroke([Vector2(600, 350)])
+	var held_park = world._features[0]
+	held_park.set_process(false)
+	held_park.begin_carousel()
+	var held_person := Main.Cargo.new()
+	held_person.character_kind = "person"
+	world._cargo_layer.add_child(held_person)
+	world._cargo.append(held_person)
+	held_park.attach(held_person, held_park.Art.CAROUSEL_SLOT)
+	t._check(held_person.play_slot == held_park.Art.CAROUSEL_SLOT and held_park.carousel_speed == 0.0, "Seating under the holding hand does not start the carousel")
+	held_park.cancel_play()

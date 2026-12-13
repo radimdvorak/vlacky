@@ -210,6 +210,28 @@ static func _tap_checks(t, world, view, park) -> void:
 	mover.select(homeless.get_instance_id())
 	var homeless_places: Array = mover._spots.map(func(spot): return spot.slot)
 	t._check(homeless_places.has("door"), "A figure without a house of its own still sees the doors")
+	# Sending the picked figure to the carousel seat in 3D sets it turning,
+	# and the seat mesh and rider follow in the 3D view. Earlier phases of
+	# this fixture leave the carousel turning (its first rider was seated
+	# above) parked at a set angle, so calm it first and prove the resting
+	# start before sending anyone to the free seat.
+	park.carousel_speed = 0.0
+	park.carousel_held = false
+	t._check(is_zero_approx(park.carousel_speed) and not park.carousel_held and homeless_places.has(park.Art.CAROUSEL_SLOT), "The carousel rests with its seat free before the arrival in 3D")
+	var seat_spot: Dictionary = mover._spots.filter(func(spot): return spot.slot == park.Art.CAROUSEL_SLOT)[0]
+	var seat_screen: Vector2 = view.camera.unproject_position(view.point(seat_spot.point, seat_spot.height + 0.05))
+	var angle_before: float = park.carousel_angle
+	t._check(mover.send_to(seat_screen) and homeless.play_slot == park.Art.CAROUSEL_SLOT and homeless.get_parent() == park, "Tapping the carousel ring sends the figure to its seat")
+	t._check(absf(park.carousel_speed) > 1.0, "Coming to the carousel seat in 3D sets it turning clearly")
+	view.sync()
+	var payload_before: Vector3 = view.payloads[homeless.get_instance_id()].position
+	var builds_before: int = view.geometry_builds
+	park.set_process(false)
+	park.step(0.5)
+	view.sync()
+	var carousel_node: Node3D = view.scenery._playground_carousels.get(park.get_instance_id())
+	t._check(absf(angle_difference(angle_before, park.carousel_angle)) > 0.3 and is_equal_approx(carousel_node.rotation.y, -park.carousel_angle), "The carousel turns in 3D after the figure arrives")
+	t._check(view.payloads[homeless.get_instance_id()].position != payload_before and view.geometry_builds == builds_before, "The 3D rider moves along with the turning seat without a rebuild")
 	mover.clear()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--playground-renders="):

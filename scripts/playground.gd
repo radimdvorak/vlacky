@@ -17,6 +17,9 @@ const DRIVE_LIMIT := 0.45
 const FADE_DAMPING := 1.0
 ## How fast the carousel loses its speed; it stops slowly.
 const CAROUSEL_BRAKE := 0.35
+## Speed a tap gives the carousel. A child taking the seat sets it turning
+## the same way; it then slows down on its own.
+const CAROUSEL_TAP_SPEED := 1.6
 var swing_drive := 0.0
 var swing_assisted := false
 ## A small carousel that turns when the child drags it and slows down on its own.
@@ -80,8 +83,10 @@ func attach(item, slot: String) -> void:
 		swing_assisted = true
 		if absf(swing_speed) < 0.5: swing_speed = 0.5
 	elif slot == Art.CAROUSEL_SLOT:
-		# A child on a seat gives the carousel a gentle turn.
-		if absf(carousel_speed) < 0.4: carousel_speed = 0.4
+		# A child on a seat sets a resting carousel turning like a tap does; it
+		# then slows down on its own in step(). A carousel already turning, or
+		# held by hand, keeps the motion it has.
+		if carousel_speed == 0.0 and not carousel_held: carousel_speed = CAROUSEL_TAP_SPEED
 	refresh()
 
 func payload_pose(item) -> Vector3:
@@ -265,7 +270,7 @@ func finish_swing(tap := false) -> void:
 ## A tap sets the carousel turning; a drag leaves it with the speed of the hand.
 func finish_carousel(tap := false) -> void:
 	carousel_held = false
-	if tap: carousel_speed = 1.6
+	if tap: carousel_speed = CAROUSEL_TAP_SPEED
 	refresh()
 
 
