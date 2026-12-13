@@ -1048,6 +1048,9 @@ func _gesture(event: InputEvent) -> bool:
 		return true
 	if event is InputEventMouseButton:
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			# Wheel over an overlay (e.g. the sky experiment panel) belongs
+			# to the overlay, not to the landscape zoom.
+			if _blocked(event.position): return false
 			_tap_possible = false
 			_tap_snapshot.clear()
 			if mode == LANDSCAPE:
