@@ -194,9 +194,12 @@ func _body_shots() -> void:
 	await _sun_event_shot("sun_sunrise", float(events["sunrise_jd_utc"]) + 6.0 / 1440.0, "day")
 	await _sun_event_shot("sun_sunset", float(events["sunset_jd_utc"]) - 4.0 / 1440.0, "evening")
 	# Morning (II-C phase): the sunrise disc and a waning crescent just
-	# before sunrise, framed from the cab like the night shots.
-	await _sun_event_shot("morning_sun", float(events["sunrise_jd_utc"]) + 6.0 / 1440.0, "morning")
-	await _body_shot("morning_moon", 2026, 5, 14, 4, 45, 120, "morning", "moon", -4.0)
+	# before sunrise, framed from the cab like the night shots. These go
+	# through day_auto so the derived sample (phase, twilight, moonlight)
+	# comes from the true Sun altitude at the pinned instant instead of
+	# the manual-phase fallback.
+	await _auto_sun_event_shot("morning_sun", float(events["sunrise_jd_utc"]) + 6.0 / 1440.0)
+	await _auto_body_shot("morning_moon", 2026, 5, 14, 4, 45, 120, 2026, 5, 14, 3, 15, 120, "moon", -4.0)
 	# Weather attenuation of the discs at the full-moon instant.
 	for weather in ["rain", "fog", "snow"]:
 		world._set_weather(weather)
@@ -232,6 +235,43 @@ func _body_shot(name: String, year: int, month: int, day: int, hour: int, minute
 func _sun_event_shot(name: String, jd_utc: float, phase: String) -> void:
 	var fields := SkyMath.calendar_from_julian_date(jd_utc + 120.0 / 1440.0)
 	await _body_shot(name, int(fields["year"]), int(fields["month"]), int(fields["day"]), int(fields["hour"]), int(fields["minute"]), 120, phase, "sun", -3.0)
+
+
+## Body shot driven by day_auto (II-C): prime the sampler 90 minutes
+## earlier (lower Sun) so the derived travel direction reads rising,
+## then pin the target instant; the sample phase/twilight/moonlight at
+## the target is printed as evidence. Manual phase shots cannot do
+## this: their sample is anchored to the game date, not the instant.
+func _auto_body_shot(name: String, year: int, month: int, day: int, hour: int, minute: int, offset: int, p_year: int, p_month: int, p_day: int, p_hour: int, p_minute: int, p_offset: int, target: String, pitch_offset: float) -> void:
+	world.set_day_auto(true)
+	sky_state.sky_mode = "astronomical"
+	sky_state.set_custom_datetime(p_year, p_month, p_day, p_hour, p_minute, 0.0, p_offset)
+	world._day_sample_timer = 999.0
+	await _frames(10)
+	sky_state.set_custom_datetime(year, month, day, hour, minute, 0.0, offset)
+	world._day_sample_timer = 999.0
+	await _frames(12)
+	print("AUTO-BODY %s sample phase=%s twilight=%.2f lights_on=%s moon_light=%.3f" % [name, str(world.world_state.day_light_sample.get("phase", "?")), float(world.world_state.day_light_sample.get("twilight_factor", -1.0)), str(world.world_state.lights_on), float(world.world_state.day_light_sample.get("moon_light", -1.0))])
+	var sky = world.view_mode.view.astronomical_sky
+	if sky != null:
+		sky.snap_to(world.world_state)
+	var jd: float = sky_state.resolve_jd_utc()
+	var moon_state = SunMoon.moon_state(jd, 49.0, 16.0)
+	var sun_state = SunMoon.sun_state(jd, 49.0, 16.0)
+	var focus: Dictionary = moon_state if target == "moon" else sun_state
+	print("BODY %s jd=%.5f malt=%.1f maz=%.1f k=%.3f salt=%.1f saz=%.1f" % [name, jd, float(moon_state["alt_deg"]), float(moon_state["az_deg"]), float(moon_state["k"]), float(sun_state["alt_deg"]), float(sun_state["az_deg"])])
+	world.view_mode._look_yaw = deg_to_rad(float(focus["az_deg"])) - PI / 2.0 - world.view_mode._cab_angle
+	world.view_mode._look_pitch = deg_to_rad(clampf(float(focus["alt_deg"]) + pitch_offset, -60.0, 78.0)) - world.view_mode._cab_pitch
+	world.view_mode._update_camera(0.0)
+	await _frames(6)
+	await _shot(name)
+	world.set_day_auto(false)
+
+
+func _auto_sun_event_shot(name: String, jd_utc: float) -> void:
+	var fields := SkyMath.calendar_from_julian_date(jd_utc + 120.0 / 1440.0)
+	var prime := SkyMath.calendar_from_julian_date(jd_utc - 90.0 / 1440.0 + 120.0 / 1440.0)
+	await _auto_body_shot(name, int(fields["year"]), int(fields["month"]), int(fields["day"]), int(fields["hour"]), int(fields["minute"]), 120, int(prime["year"]), int(prime["month"]), int(prime["day"]), int(prime["hour"]), int(prime["minute"]), 120, "sun", -3.0)
 
 
 ## II-E lake shots: a real lake (plus a boat for the occlusion check) on
@@ -365,15 +405,18 @@ func _auto_shots() -> void:
 	# Resume Main's DayLight sampler (held off by _snap_sky) and prime the
 	# travel direction with a dusk instant before the evening still, so
 	# the derived phase reads falling, not the previous shot's rising.
-	world._day_sample_timer = 0.0
-	sky_state.set_custom_datetime(2026, 7, 15, 21, 0, 0.0, 120)
+	# Timer 999 forces a sample on the next frame (0.25 s throttle).
+	world._day_sample_timer = 999.0
+	sky_state.set_custom_datetime(2026, 7, 15, 20, 30, 0.0, 120)
 	await _frames(10)
-	sky_state.set_custom_datetime(2026, 7, 15, 22, 15, 0.0, 120)
-	await _frames(14)
-	print("AUTO evening sample phase=%s twilight=%.2f lights_on=%s" % [str(world.world_state.day_light_sample.get("phase", "?")), float(world.world_state.day_light_sample.get("twilight_factor", -1.0)), str(world.world_state.lights_on)])
+	sky_state.set_custom_datetime(2026, 7, 15, 21, 15, 0.0, 120)
+	world._day_sample_timer = 999.0
+	await _frames(12)
+	print("AUTO evening sample phase=%s blend=%s twilight=%.2f lights_on=%s salt=%.1f rising=%s day_phase=%s" % [str(world.world_state.day_light_sample.get("phase", "?")), str(world.world_state.day_light_sample.get("phase_blend", {})), float(world.world_state.day_light_sample.get("twilight_factor", -1.0)), str(world.world_state.lights_on), float(SunMoon.sun_state(sky_state.resolve_jd_utc(), 49.0, 16.0)["alt_deg"]), str(world._sun_rising_prev), world.world_state.day_phase])
 	await _shot("auto_evening")
 	sky_state.set_custom_datetime(2026, 7, 15, 23, 30, 0.0, 120)
-	await _frames(14)
+	world._day_sample_timer = 999.0
+	await _frames(12)
 	print("AUTO night sample phase=%s twilight=%.2f lights_on=%s" % [str(world.world_state.day_light_sample.get("phase", "?")), float(world.world_state.day_light_sample.get("twilight_factor", -1.0)), str(world.world_state.lights_on)])
 	await _shot("auto_night")
 	world.set_day_auto(false)
