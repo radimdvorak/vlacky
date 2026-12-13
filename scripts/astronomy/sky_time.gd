@@ -126,6 +126,11 @@ func resolve_jd_utc(season := "summer", season_auto := false, season_progress :=
 		if not _frozen_valid:
 			_frozen_jd_utc = _resolve_jd_utc_unfrozen(season, season_auto, season_progress)
 			_frozen_valid = true
+		elif time_mode == "game":
+			# Keep the season cycle tracking current even while frozen, so
+			# unpausing after a winter -> spring wrap during the pause
+			# never lands a year in the past.
+			_track_season(season, season_auto)
 		return _frozen_jd_utc
 	_frozen_valid = false
 	return _resolve_jd_utc_unfrozen(season, season_auto, season_progress)
@@ -162,10 +167,16 @@ func _season_window_jd(season: String, year: int) -> Dictionary:
 
 ## Civil time (local wall clock as JD numbers) of the game-mode night:
 ## season window fraction + night hour + elapsed simulated seconds.
-func _game_civil_jd(season: String, season_auto: bool, season_progress: float) -> float:
+## Season-cycle bookkeeping: a winter -> spring wrap under season_auto
+## advances the anchor year so the flowing civil JD never jumps back.
+func _track_season(season: String, season_auto: bool) -> void:
 	if season_auto and _last_season == "winter" and season == "spring":
 		_cycle_year += 1
 	_last_season = season
+
+
+func _game_civil_jd(season: String, season_auto: bool, season_progress: float) -> float:
+	_track_season(season, season_auto)
 	var fraction := clampf(season_progress, 0.0, 1.0) if season_auto else 0.5
 	var window := _season_window_jd(season, anchor_year + _cycle_year)
 	var civil_midnight: float = lerpf(float(window["start"]), float(window["end"]), fraction)

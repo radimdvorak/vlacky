@@ -277,7 +277,8 @@ func _build_mesh(max_mag: float) -> ArrayMesh:
 
 
 ## Builds the shader-free fallback mesh for one instant: only stars above
-## the horizon (world_dir.y > 0.015) with twilight extinction, the evening
+## the horizon guard band (world_dir.y > 0.025, ~1.43 degrees where the
+## extinction starts from zero) with twilight extinction, the evening
 ## magnitude limit and weather attenuation baked into vertex alpha, on a
 ## sphere of `radius` around the camera. Every quad is tangent to the sky
 ## sphere at its star direction, so it stays face-on to the view ray from
@@ -303,11 +304,11 @@ func build_standard_mesh(basis: Basis, radius: float, visibility: float, mag_lim
 	var count: int = catalog.count_below(MESH_MAX_MAG)
 	for i in count:
 		var dir: Vector3 = basis * catalog.vectors[i]
-		if dir.y <= 0.015:
+		if dir.y <= 0.025:
 			continue
 		var vmag: float = catalog.magnitudes[i]
 		var mag_fade: float = 1.0 - smoothstep(mag_limit - 0.25, mag_limit + 0.45, vmag)
-		var extinction: float = smoothstep(0.015, 0.14, dir.y)
+		var extinction: float = smoothstep(0.025, 0.14, dir.y)
 		var alpha: float = visibility * attenuation * extinction * mag_fade
 		if alpha < 0.004:
 			continue
@@ -402,10 +403,12 @@ func refresh(source: State, delta: float, snap := false) -> void:
 ## immediately on snap, style/weather change, radius change or the
 ## hidden <-> visible crossing. The twilight fade itself rides on the
 ## material albedo alpha every frame. The between-rebuild basis delta is
-## applied only while the drift from the build basis stays <= 1.5
-## degrees; beyond that the last horizon-clean mesh is held unrotated
-## until the next throttled rebuild, so no baked star can ever rotate
-## below the horizon. The preset
+## applied only while the drift from the build basis stays <= 0.30
+## degrees; combined with the 0.025 build horizon band (and the largest
+## star quad ~0.54 degrees), every quad vertex then stays mathematically
+## above the horizon (>= ~0.59 degrees) even at the equator. Beyond the
+## limit the last horizon-clean mesh is held unrotated until the next
+## throttled rebuild. The preset
 ## brightness rides on the material albedo; saturation is baked per star.
 ## Twinkle is shader-only; the fallback bakes steady brightness.
 func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, far_radius: float, style: Dictionary, snap := false) -> void:
@@ -442,9 +445,9 @@ func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, 
 	_std_last_frame_jd = jd
 	_std_was_visible = target_visible
 	# Horizon guard: rotate between rebuilds only for small drifts; beyond
-	# 1.5 degrees hold the horizon-clean built mesh unrotated so baked
+	# 0.30 degrees hold the horizon-clean built mesh unrotated so baked
 	# stars never swing below the horizon during fast season_auto flow.
-	if _std_built and absf(jd - _std_built_jd) * 360.9856 <= 1.5:
+	if _std_built and absf(jd - _std_built_jd) * 360.9856 <= 0.30:
 		mesh_instance.transform = Transform3D(basis * _std_built_basis.inverse(), center)
 	else:
 		mesh_instance.transform = Transform3D(Basis.IDENTITY, center)

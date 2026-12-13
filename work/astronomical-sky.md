@@ -196,3 +196,15 @@ Večer classic vs shader: Tab A7 near 23,84/25,79 vs 23,92/26,01 ms, cab 25,78/3
 - Ověření fallbacku `standard` na skutečném PowerVR zařízení (Moto G73) zatím chybí — na Tab A7 (Adreno) běží stejně rychle jako shader; na PowerVR je určen právě jako bezpečná cesta bez vlastního shaderu.
 - Equirekt prototypů B/C je srovnávací, ne produkční (orientace UV sféry jen přibližná).
 - UT1 ≈ UTC (chyba < 1 s), bez nutace a bez vlastní paralaxy — pro malebnou oblohu postačující; přesná Poloha v testech má toleranci 0,1°.
+
+### 5.5 Průběh nezávislého review (Sol 6.2 Medium)
+
+Verdikt prvního kola zněl „Schválit po opravě“ (stav `bfce54b`). Vypořádané nálezy:
+
+- **[Bloker] Licence katalogu:** BSC5 zamítnut po auditu (NASA HEASARC u BSC5P nedokládá práva Yale/autorů) → přechod na **HYG Database v4.1** pod CC BY-SA 4.0 výslovně jen pro datový soubor `hyg_stars.bin` (kód hry zůstává MIT), vč. `data/astronomy/LICENSE` s úplným zněním licence.
+- **[Vysoké] 32bit JD:** okno sezóny v `Vector2` zaokrouhlovalo JD na 6hodinové kroky a zahazovalo pásmo → `Dictionary` 64bit floatů + přesné UTC testy (CET/CEST).
+- **[Vysoké] Přestavby fallbacku:** `season_auto` a fade Večer↔Noc přestavovaly mesh každý snímek → rotace přes `basis * built_basis.inverse()`, časový throttle, počítadlo `standard_rebuilds` a test ≤2 přestaveb za 60 kroků.
+- **[Střední] Časy:** DST vyhodnocováno nad výsledným UTC okamžikem, spojitý cyklus zima→jaro bez skoku o rok, pauza zamrazí JD ve všech režimech (vč. panelového údaje).
+- **[Střední] Ostatní:** prázdný mesh a lazy inicializace rendereru, noční stíny −22° shodné s večerem, benchmark `auto` přes `pick_renderer` + `sky_renderer_resolved`, `SkyState` bez závislosti na `view3d` (`to_dict`/`from_dict` + perzistence custom času), GMST správně označeno IAU 1982 (+ pevné hodnoty ERFA gmst82 a reference Mintaky), kolečko myši nad panelem spotřebováno, paritní test Noci přes disk + Zpět/Znovu, `far` dokumentováno správně.
+
+Druhé ověřovací kolo (`4ccd8fd`) potvrdilo všechna hlavní vypořádání a potvrzovací Tab A7 běhy zůstaly v mezích variability; třetí kolo (`3acf8eb`) dotáhlo hraniční detaily: čistý 250ms throttle fallbacku při 5min `season_auto`, horizontální guard rozdílné rotace (≤0,30°, spodní pásmo meshe `dir.y > 0,025`, takže žádný vrchol nikdy neklesne pod horizont), monotónní mapování jarní DST mezery a deterministický CET v podzimní dvojznačné hodině, panelový údaj odvozený ze zmrazeného JD a spotřebování kolečka nad panelem (bez propadu do 2D zoomu). Po tomto kole je sada review nálezů vyčerpána; regresní `Full` profil drží 100 % PASS.

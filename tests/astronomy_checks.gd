@@ -273,6 +273,15 @@ static func _time_checks(check: Callable) -> void:
 	var late_winter: float = cycle_time.resolve_jd_utc("winter", true, 0.999)
 	var early_spring: float = cycle_time.resolve_jd_utc("spring", true, 0.001)
 	check.call(early_spring > late_winter and early_spring - late_winter < 1.0, "season_auto winter->spring is continuous (no backward year jump)")
+	# The same wrap while PAUSED still advances the cycle tracking, so
+	# unpausing lands just after the frozen winter end, not a year back.
+	var paused_cycle = SkyTime.new()
+	paused_cycle.time_paused = true
+	var frozen_winter_end: float = paused_cycle.resolve_jd_utc("winter", true, 0.999)
+	paused_cycle.resolve_jd_utc("spring", true, 0.0)
+	paused_cycle.time_paused = false
+	var unfrozen_spring: float = paused_cycle.resolve_jd_utc("spring", true, 0.001)
+	check.call(unfrozen_spring > frozen_winter_end and unfrozen_spring - frozen_winter_end < 1.0, "Unpausing after a paused winter->spring wrap never jumps back a year")
 	# Midnight crossing by elapsed simulated seconds stays continuous.
 	var flow_time = SkyTime.new()
 	flow_time.night_hour = 23.9
@@ -371,14 +380,14 @@ static func _renderer_checks(check: Callable, catalog) -> void:
 	for i in count:
 		var dir: Vector3 = basis * catalog.vectors[i]
 		var mag_fade: float = 1.0 - smoothstep(6.25, 6.95, float(catalog.magnitudes[i]))
-		var extinction: float = smoothstep(0.015, 0.14, dir.y)
-		if dir.y > 0.015 and extinction * mag_fade > 0.004:
+		var extinction: float = smoothstep(0.025, 0.14, dir.y)
+		if dir.y > 0.025 and extinction * mag_fade > 0.004:
 			expected_quads += 1
 	check.call(vertices.size() / 4 == expected_quads, "Standard fallback includes exactly the above-horizon stars (%d vs %d)" % [vertices.size() / 4, expected_quads])
 	var below := false
 	for q in vertices.size() / 4:
 		var centroid: Vector3 = (vertices[q * 4] + vertices[q * 4 + 1] + vertices[q * 4 + 2] + vertices[q * 4 + 3]) * 0.25
-		if centroid.normalized().y <= 0.015:
+		if centroid.normalized().y <= 0.025:
 			below = true
 	check.call(not below, "No standard-fallback star sits at or below the horizon")
 	var evening_mesh: ArrayMesh = sky.build_standard_mesh(basis, radius, 0.28, 2.0, 1.0, 1.0)
@@ -397,6 +406,14 @@ static func _renderer_checks(check: Callable, catalog) -> void:
 		if absf((vertices[q * 4] - center).dot(dir)) > 0.01 * radius * 0.01:
 			tangent_ok = false
 	check.call(tangent_ok, "Standard fallback quads are tangent to the sky sphere")
+	# Worst-case delta rotation (0.30 degrees either way): with the 0.025
+	# build horizon band no quad vertex may drop to or below y = 0.
+	var worst_y := 1.0
+	for tilt_axis in [Vector3.RIGHT, Vector3.BACK]:
+		var tilt := Basis(tilt_axis, deg_to_rad(0.30))
+		for vpos in vertices:
+			worst_y = minf(worst_y, (tilt * vpos).normalized().y)
+	check.call(worst_y > 0.0, "No fallback vertex drops below the horizon under a maximal 0.30 degree delta rotation (worst y %.5f)" % worst_y)
 	# Zero rebuilds on camera turn: with the sphere, visibility, style,
 	# weather and radius unchanged, the rebuild predicate stays false; only
 	# a sidereal turn of the sphere itself (>= 0.25 deg) forces a rebuild.
@@ -467,7 +484,7 @@ static func _renderer_checks(check: Callable, catalog) -> void:
 			if step == 1:
 				held_identity = fast_sky.mesh_instance.transform.basis == Basis.IDENTITY
 		check.call(fast_sky.standard_rebuilds <= 6 and fast_sky.standard_rebuilds < 40, "5-minute season_auto at %d ms frames rebuilds %d times in 40 steps (never per frame)" % [frame_ms, fast_sky.standard_rebuilds])
-		check.call(held_identity, "Standard fallback holds identity basis beyond 1.5 degrees of drift (%d ms frames)" % frame_ms)
+		check.call(held_identity, "Standard fallback holds identity basis beyond 0.30 degrees of drift (%d ms frames)" % frame_ms)
 		fast_sky.mesh_instance.mesh = null
 		fast_sky.mesh_instance.free()
 		fast_sky.free()
