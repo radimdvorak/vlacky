@@ -4,6 +4,14 @@ Doporučený postup, ne pevná vazba na modely. Model vybírej podle úlohy (ná
 
 ## 1. Role modelů
 
+**Výchozí sestava napříč projektem:**
+
+- **Vedoucí:** Gemini 4 Neon Medium (pro komplexnější úkoly zvyš na Gemini 4 Neon High, ale zachovej Sol Medium jako primárního reviewera).
+- **Pracovník:** Muse Ember 1.1 Max.
+- **Primární nezávislý reviewer:** GPT-6.2 Sol Medium (Codex).
+
+Důvod preference Sol Medium pro review: prakticky ověřené výsledky, rychlost review, schopnost odhalovat hraniční případy a příznivá spotřeba kvóty. Tato pravidla mají přednost před starším rozdělením reviewerů.
+
 Preferované pořadí pracovních agentů (preference, nikoliv pevná posloupnost):
 
 1. Muse Ember 1.1 Max – hlavní pracovní agent pro implementaci, opravy, průzkum, testování a benchmarky.
@@ -20,9 +28,9 @@ Muse Ember používej prostřednictvím poskytovatele `muse` v Relay; přesné I
 | Muse Ember 1.1 Max (Muse Code, poskytovatel `muse` v Relay) | Hlavní pracovní: implementace, opravy, průzkum, testování a benchmarky. Výchozí Max; High experimentálně pro rutinu při šetření kapacity |
 | DeepSeek V4.1 Flash 1017 Max (OpenCode Go, jen dokud předplatné běží) | Pracovní: běžné až středně složité funkce, cílené opravy, menší refaktoringy |
 | DeepSeek V4.1 Flash 1017 High (OpenCode Go, jen dokud předplatné běží) | Pracovní: jednodušší změny, testy, benchmarky, analýza výsledků, dokumentace |
-| Codex Sol 6.2 Medium (ChatGPT Plus) | Vedoucí v Relay; nezávislé review; technické analýzy; diagnostika; složitější návrhy |
-| Codex Sol 6.2 High | Eskalace nejasných chyb, společná architektura, náročná geometrie a výkon |
-| Gemini 4 Neon Medium (Antigravity / Google AI Pro) | Vedoucí pro rychlé, dobře vymezené úlohy; analýzy, návrhy a review; High pro obtížnější problémy |
+| Codex Sol 6.2 Medium (ChatGPT Plus) | **Primární nezávislý reviewer** napříč projektem; technické analýzy; diagnostika; vedoucí v Relay |
+| Codex Sol 6.2 High | Mimořádně složité, architektonicky významné nebo rizikové review; eskalace nejasných chyb, společná architektura, náročná geometrie a výkon |
+| Gemini 4 Neon Medium (Antigravity / Google AI Pro) | **Výchozí vedoucí**; analýzy, návrhy, koordinace; High pro komplexnější úkoly nebo jako alternativní reviewer při nedostupnosti Sol |
 | ChatGPT | Návrhové konzultace, diagnostická zadání, screenshoty, vyhodnocení s uživatelem |
 | Codex Terra 6.1 Medium / High (ChatGPT Plus) | Pracovní: průzkum, testy, dokumentace, běžné implementace; High složitější. Sdílí kapacitu Codexu se Solem |
 | Gemini 4 Hydrogen Medium / High (Antigravity / Google AI Pro) | Pracovní: průzkum, testy, běžné implementace; High složitější. Sdílí kapacitu Gemini s Neonem |
@@ -36,7 +44,16 @@ Muse Ember používej prostřednictvím poskytovatele `muse` v Relay; přesné I
    - **Výjimka: vedoucí implementuje sám**, jen pokud platí **všechny** podmínky: příčina známá a ověřená (ne hypotéza); potřebný kontext už načtený; změna lokální; regresní riziko nízké; ověření jednoduché (cílený test nebo profil); režie delegování by byla nepřiměřená. Rozhoduje posouzení, ne počet řádků. Chybí-li kterákoli, deleguje. V závěru krátce zdůvodní, proč byly podmínky splněné, a o review rozhodne podle bodu 3.
    - **Vždy delegovat:** změny sdílené simulace (doprava, vlaky, postavičky, kolize, rezervace), architektury, ukládání a formátu světa, složitých algoritmů a geometrie. Vedoucí navrhne a vymezí, implementuje pracovník.
 2. **Náročný návrh a diagnostika → Sol, Neon nebo Sonnet.** Medium; High při vysoké složitosti nebo nestačí-li Medium; Opus pro mimořádně obtížné úlohy, je-li dostupný. Sol Medium je výchozí i pro běžnou koordinaci a review; Sol High jen na náročnější diagnostiku, architekturu, složité algoritmy a riziková rozhodnutí – při koordinaci spotřebovává výraznou část týdenní kvóty, nepoužívej ho automaticky jen proto, že jde o vedoucího.
-3. **Nezávislé review → Sol, Neon nebo Sonnet Medium podle rizika.** Reviewuje agent, který změnu neimplementoval (i u změny vedoucího): diff proti cílové větvi, související soubory, regresní rizika, testy. Potvrzené nálezy obvykle opraví původní pracovník. U rizikových změn nebo sporných závěrů High, Opus nebo jiný nezávislý model. Drobné rutinní úpravy review nepotřebují.
+3. **Primární nezávislý reviewer → GPT-6.2 Sol Medium (Codex).**
+   - Sol Medium je první volbou pro nezávislé review všech netriviálních produkčních změn (i u změny vedoucího).
+   - Review prováděj přednostně v samostatném `readOnly: true` vlákně s čistým kontextem, zadáním a příslušným diffem (diff proti cílové větvi, související soubory, regresní rizika, testy).
+   - Reviewer nesmí sám opravovat posuzovaný kód; opravy deleguje vedoucí na implementačního pracovníka.
+   - Po opravě závažných nálezů požaduj opakované nezávislé review výsledného diffu.
+   - Sol High používej pro mimořádně složité, architektonicky významné nebo rizikové změny.
+   - Pokud je Sol zároveň vedoucím nebo implementačním agentem, preferuj review jinou modelovou rodinou.
+   - Neon High, Claude Sonnet nebo Opus ponech jako alternativní reviewery při nedostupnosti Sol nebo vyčerpání jeho kvóty.
+   - U čistě dokumentačních a triviálních změn může postačovat kontrola vedoucím agentem.
+   - Vedoucí zůstává odpovědný za posouzení relevance nálezů, kvalitu oprav, výsledky testů a konečné rozhodnutí o začlenění změny.
 4. **Screenshoty a vizuální kvalita → uživatel.** Vzhled, čitelnost a dojem „působí to jako hračka“ posuzuje uživatel (případně s ChatGPT). Agent připraví srovnání, ale sám nerozhoduje, že vzhled je v pořádku.
 5. **Benchmarky a ověření → pracovní agent:** Ember (Max, pro rutinu i High), Hydrogen Medium, Terra Medium, Haiku Medium/High, případně DeepSeek High jen s běžícím OpenCode Go, podle zavedených skriptů. Naměřená čísla se neupravují odhadem.
    - **Telefon a tablet: nejdřív PC v rozlišení zařízení.** Potřebuje-li agent ze zařízení snímek, video nebo jiný výstup v jeho rozlišení, nejdřív scénář, kameru a postup odladí na PC v okně stejného rozlišení (`--resolution`; Moto G73 2400×1080, Galaxy Tab A7 2000×1200) a teprve hotový postup přenese na zařízení, ať je cyklus vývoj → sestavení → testování rychlejší. Nevejde-li se okno na obrazovku, stačí stejný poměr stran. Pravidla podle grafiky se na PC sama nezapnou, vynuť je parametrem (např. pevné části). Náhled z PC nenahrazuje ověření na zařízení (GPU, shadery, výkon, dotyk) a ve výsledku se tak označí.
@@ -49,7 +66,7 @@ Muse Ember používej prostřednictvím poskytovatele `muse` v Relay; přesné I
 
 ### 3.1 Vedoucí, výběr a delegování
 
-- **Vedoucí:** Gemini Neon Medium/High (návrhy, architektura a koordinace), Claude Sonnet 5.5 Medium/High (vedoucí a nezávislé review; přes Claude Pro nebo Antigravity) a Codex Sol Medium jako výchozí reasoning pro běžnou koordinaci, delegování a review. Sol High jen na náročnější diagnostiku, architekturu, složité algoritmy a riziková rozhodnutí – při koordinaci spotřebovává výraznou část týdenní kvóty, nepoužívej ho automaticky jen proto, že jde o vedoucího. Opus High je expertní eskalace, ne výchozí volba.
+- **Výchozí sestava a vedoucí:** výchozí vedoucí je **Gemini 4 Neon Medium** (pro komplexnější úkoly **Neon High**), výchozí pracovník **Muse Ember 1.1 Max** a primární nezávislý reviewer **GPT-6.2 Sol Medium** (Codex). Claude Sonnet 5.5 Medium/High a Codex Sol Medium zůstávají dostupné jako alternativní vedoucí. Sol High používej jen na mimořádně složité, architektonicky významné nebo rizikové review a diagnostiku – při běžné koordinaci spotřebovává výraznou část týdenní kvóty. Opus High je expertní eskalace, ne výchozí volba.
 - **Zkušenost z benchmarku kolotoče:** Sol Medium je výchozí vedoucí, Neon Medium se osvědčil pro rychlé úlohy a Sonnet je silná alternativa i reviewer. Jeden úkol dává vodítko pro výběr. Rozhoduj průběžně podle náročnosti, dostupnosti a kvót. [Výsledky benchmarku](ai-leader-benchmark.md)
 - **Výběr pracovníka:** vedoucí vybírá sám, pokud uživatel nerozhodne. Výslovnou volbu respektuj; při nedostupnosti ji nezaměňuj bez souhlasu. Malý jasný úkol může uživatel zadat přímo pracovníkovi; hierarchie není povinná.
 - **Delegování:** samostatná vlákna Relay (`start_threads`). Poskytovatele, model a reasoning vedoucí určí podle katalogu (`list_agents`), bez rutinního dotazu na uživatele. Pracovní pořadí viz §1. Používej jen aktivní předplatná: Ember v Muse Code (poskytovatel `muse`; přesné ID ověř v `list_agents`, výchozí Max), Hydrogen v Antigravity / Gemini s Google AI Pro, Terru v Codexu s ChatGPT Plus, Haiku v Claude Code jen s Claude Pro, DeepSeek v OpenCode Go jen dokud předplatné běží. Ne placené API ekvivalenty.
@@ -88,7 +105,7 @@ Muse Ember používej prostřednictvím poskytovatele `muse` v Relay; přesné I
 
 - Aktuálně `claude-sonnet-5-5` a `claude-opus-5-5`. GPT modely v katalogu nejsou; pokud přibudou, platí totéž.
 - Součást předplatného Google AI Pro bez dodatečných kreditů, s **vlastní kvótou (5h + týdenní)** oddělenou od Gemini i od přímého Claude Pro.
-- Používej cíleně, primárně na **nezávislé review** (`readOnly: true`, diff a související soubory) nebo úzkou eskalaci, ne na rutinní implementaci. Výchozí `claude-sonnet-5-5` (`medium`); `claude-opus-5-5` jen při vysokém riziku.
+- Používej cíleně, primárně jako **alternativní nezávislé review** při nedostupnosti Sol nebo vyčerpání jeho kvóty (`readOnly: true`, diff a související soubory) nebo na úzkou eskalaci, ne na rutinní implementaci. Výchozí `claude-sonnet-5-5` (`medium`); `claude-opus-5-5` jen při vysokém riziku.
 - Kvótu Antigravity nezjišťuj neoficiálními skripty; údaj může dodat uživatel. U snímku zohledni čas pořízení, zda značí vyčerpanou nebo zbývající kvótu a kdy se okno obnoví.
 
 ### 3.6 Neznámá a vyčerpaná kvóta, fallback
@@ -101,7 +118,7 @@ Muse Ember používej prostřednictvím poskytovatele `muse` v Relay; přesné I
 | Extra Usage, placené kredity, změna účtu, placené API | Jen s výslovným souhlasem uživatele; nikdy automaticky |
 | OpenCode Go skončilo | DeepSeek automaticky vynech; pokračuj dalšími pracovníky z §1, pokud zbývá kapacita v povolených předplatných |
 | Vhodný model není v předplatném | Informuj uživatele |
-| Náhradní reviewer (vyčerpaný Claude v Antigravity) | Gemini Neon Medium nebo Claude Code se Sonnetem Medium. Vyber agenta, který změnu neimplementoval a má kapacitu do obnovy i pro rozsah review. Při srovnatelné kapacitě jiná rodina než implementátor. Sol použij podle rezervy; při napjatém týdnu ho šetři na koordinaci |
+| Náhradní reviewer (nedostupný nebo vyčerpaný Sol) | Gemini Neon High, Claude Sonnet 5.5 (Antigravity nebo Claude Code) nebo Opus podle rizika. Vyber agenta, který změnu neimplementoval a má kapacitu do obnovy i pro rozsah review. Při srovnatelné kapacitě jiná rodina než implementátor |
 
 ### 3.7 Zadání, podklady, izolace a spotřeba
 
