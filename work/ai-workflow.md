@@ -135,6 +135,14 @@ Muse Ember používej prostřednictvím poskytovatele `muse` v Relay; přesné I
 - U významnějších změn ověří diff proti výchozí revizi, závislosti a regresní rizika, bez opakování průzkumu či implementace.
 - Rizikovější změnu, kterou implementoval vedoucí, reviewuje jiný agent. U kosmetické nebo zjevně izolované drobnosti review vynech.
 - Potvrzené nálezy opraví původní pracovník, případně jiný podle kapacity.
+- **Zkušenosti z Astronomical Sky II (2026-12):**
+  - Muse Ember Max se osvědčil v samostatných implementačních úkolech, včetně více paralelních vláken s oddělenými soubory.
+  - Delegovaný úkol musí mít jednoznačná akceptační kritéria: měřitelné tolerance (např. „≤ 1 % pixelů > 3/255“), požadované testy a profily a co znamená hotovo. Bez tolerance se pracovník u pixelové shody zacyklí.
+  - Pracovník nesmí úkol označit za dokončený, dokud má necommitnuté změny, nedoběhlé testy nebo jen slíbené budoucí výsledky („běží“, „pošlu po dokončení“).
+  - Vedoucí ověřuje skutečný stav: `git status` a `git log` ve worktree, běžící procesy a `results.json` testů. Na rozběhnutý Full počká sám a pak požádá jen o commit a report.
+  - Po třech neúspěšných pokusech o tutéž opravu musí pracovník změnit postup nebo eskalovat vedoucímu.
+  - Timeouty ve `Full` s více workery nejsou důkaz regrese. Rozhoduje sekvenční A/B (`-Jobs 1`).
+  - Sol Medium zůstává primárním nezávislým reviewerem. Opakovaná cílená kola na diff od poslední revize zachytila i chybu v pravidle navrženém vedoucím.
 
 ### 3.9 Úsporná koordinace a čekání
 

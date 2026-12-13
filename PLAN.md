@@ -20,7 +20,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 
 - **Astronomical Sky (skutečná noční obloha a nebeské jevy ve 3D):** pětietapová koncepce ([work/astronomical-sky.md](work/astronomical-sky.md)). **Etapa I – Starfield + režim Noc** je vydaná ve `0.38.0`; **Etapa II – Moon & Sun** je hotová na experimentální větvi `experiment/astronomical-sky-ii` a čeká na vizuální posouzení (souhrn v §11). Zbývá:
   1. **Etapa II – dokončení:** vizuální posouzení uživatelem (styl Měsíce A/B/C a čitelnost srpku, okna kabiny v noci, loďka na zamrzlém jezeře, čitelnost vzdálených kolejí v noci, světlejší 2D Večer), případné úpravy, sloučení do `main` a delší živé ověření automatického dne a dotykového ovládání na Androidu.
-  2. **Etapa III – Deep Sky:** Mléčná dráha ve skutečné orientaci (NASA SVS 4851), viditelné planety (Venuše jako Jitřenka/Večernice), vliv měsíčního svitu, mlhy a oblačnosti.
+  2. **Etapa III – Deep Sky:** Mléčná dráha ve skutečné astronomické orientaci (NASA SVS 4851) jako levná samostatná vrstva s nejvýše jedním dalším draw callem a variantou bez shaderu; viditelné planety, Venuše jako Jitřenka a Večernice; vliv měsíčního světla a jasu oblohy na viditelnost hvězd a Mléčné dráhy; vliv počasí. Výkon měřit na Galaxy Tab A7, zejména při novu.
   3. **Etapa IV – Planetarium:** spojnice a lokalizované názvy souhvězdí, režim pozorování oblohy, identifikace hvězd/planet a jednoduché dětské popisky.
   4. **Etapa V – Sky Events:** padající hvězdy a meteorické roje se skutečnými radianty, konjunkce planet, zatmění Měsíce/Slunce a jemná volitelná upozornění.
 - **Intenzita srážek:** možnost nastavit intenzitu deště / sněžení.
