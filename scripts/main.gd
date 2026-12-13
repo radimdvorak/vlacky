@@ -4237,20 +4237,20 @@ func _season_progress_for_sky() -> float:
 ## boundaries around today's noon from the neighbours' event lists).
 ## The next date's events are prefetched on a worker thread right
 ## after a date lands, so the midnight rollover never pays the
-## computation inside a frame. A manual season change restarts the
-## rollover offset (the rollovers belong to the old season's date;
-## the write also drops SkyTime's pinned previous-cycle date);
-## under `season_auto` the season transition is continuous (the
-## next window starts where the previous ended) and the wrap rule
-## re-derives the offset from the seasonal date at every wrap, so
-## nothing accumulates across the transition.
+## computation inside a frame. A manual season change (auto off)
+## resets the day-clock cycle floor to the new season's date; the
+## setters and the load/undo paths reset it too, this branch is the
+## safety net for season changes that bypass them. Under
+## `season_auto` the season transition is continuous (the next
+## window starts where the previous ended) and the floor simply
+## carries, so nothing accumulates across the transition.
 func _ensure_day_events() -> String:
 	var time := sky_state.time
+	var progress := _season_progress_for_sky()
 	if _season != _day_last_season:
 		if not _season_auto:
-			time.day_date_offset = 0
+			time.reset_cycle_floor(_season, _season_auto, progress)
 		_day_last_season = _season
-	var progress := _season_progress_for_sky()
 	var date := time.clock_civil_date(_season, _season_auto, progress)
 	var key := _day_key_for_date(date)
 	if key != _day_events_key:
@@ -4589,6 +4589,11 @@ func _set_season_auto(value: bool) -> void:
 	var before := HistoryState.capture(self)
 	_season_auto = value
 	if value: _season_auto_remaining = season_auto_interval_seconds()
+	# Season-date source change (review fix3 point 2): the day-clock
+	# floor resets to the NEW source's seasonal date, so turning the
+	# cycle off mid-season returns the date to mid-season instead of
+	# carrying the flowing date into the next wrap.
+	sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	_apply_environment()
 	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
 	_request_save()
@@ -4600,6 +4605,9 @@ func _set_season_auto_minutes(value: int) -> void:
 	_season_auto_minutes = value
 	# A new length starts a full interval from the season that is running now.
 	_season_auto_remaining = season_auto_interval_seconds()
+	# The progress restart moves the seasonal base back to the season
+	# start: reset the day-clock floor to match (fix3 point 2).
+	sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	_apply_environment()
 	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
 	_request_save()
@@ -4614,6 +4622,9 @@ func _set_season(value: String) -> void:
 	_season = value
 	_season_auto = false
 	_season_auto_remaining = season_auto_interval_seconds()
+	# Manual pick is a season-date source change: reset the day-clock
+	# floor to the new season's date (fix3 point 2).
+	sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	_apply_environment()
 	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
 	_request_save()
@@ -5518,6 +5529,7 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 		for field in live:
 			if before.get(field, defaults[field]) == after.get(field, defaults[field]):
 				merged[field] = live[field]
+	var was_season := _season
 	var was_auto := _season_auto
 	var was_minutes := _season_auto_minutes
 	HistoryState.apply(self, merged)
@@ -5525,6 +5537,11 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 		_season_auto_remaining = season_auto_interval_seconds()
 	elif _season_auto != was_auto or _season_auto_minutes != was_minutes:
 		_season_auto_remaining = season_auto_interval_seconds()
+	# The countdown restart above may have moved the seasonal base
+	# after EntityState's reset inside HistoryState.apply: reset the
+	# day-clock floor once more with the final state (fix3 point 2).
+	if full or _season != was_season or _season_auto != was_auto or _season_auto_minutes != was_minutes:
+		sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 
 
 func _redo_last_action() -> void:
@@ -5992,6 +6009,9 @@ func _reset_world(generated := false) -> void:
 		empty.view = {"position": -_toolbar.safe_view_rect().get_center(), "zoom": Vector2.ONE}
 	HistoryState.apply(self, empty)
 	_season_auto_remaining = season_auto_interval_seconds()
+	# A fresh world is a season-date source change even when the
+	# previous world happened to sit on the same fields (fix3 point 2).
+	sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	world_state.generation += 1
 	_push_history({"kind": "state", "before": before, "after": empty, "full_environment": true})
 	for player in find_children("*", "AudioStreamPlayer", true, false):

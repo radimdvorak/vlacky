@@ -1100,7 +1100,7 @@ static func _daylight_checks(check: Callable) -> void:
 	var error_seconds := absf(clock.clock_progress - analytic) * 1200.0
 	if absf(clock.clock_progress - analytic) > 0.5:
 		error_seconds = (1.0 - absf(clock.clock_progress - analytic)) * 1200.0
-	check.call(error_seconds < 1.0 and clock.day_date_offset == 10, "Ten variable-delta days stay deterministic (error %.4f s, offset %d)" % [error_seconds, clock.day_date_offset])
+	check.call(error_seconds < 1.0 and clock.clock_civil_date("summer", false, 0.0) == [2026, 7, 27], "Ten variable-delta days stay deterministic (error %.4f s, date %s)" % [error_seconds, str(clock.clock_civil_date("summer", false, 0.0))])
 	# Review P1/P2: a day wrap inside ONE fixed seasonal date (the
 	# season_auto fraction held) always rolls the civil date by a day,
 	# so the JD crosses 0.999 -> 0.001 monotonically once the next
@@ -1134,8 +1134,9 @@ static func _daylight_checks(check: Callable) -> void:
 		var expect_next := [int(shifted["year"]), int(shifted["month"]), int(shifted["day"])]
 		check.call(wraps_now == 1 and ndate == expect_next and wrap_after > wrap_before and (wrap_after - wrap_before) * 86400.0 < 7200.0,
 			"Day wrap 0.999 -> 0.001 rolls the civil date and stays monotonic (season_auto=%s, step %.1f s)" % [str(season_auto_now), (wrap_after - wrap_before) * 86400.0])
-	# Review fix3 P1: the wrap rule is max(seasonal date, previous
-	# cycle date + 1) with NO cumulative offset kept. Summer window
+	# Review fix3 corrected rule: used = max(seasonal date now,
+	# cycle_floor) everywhere, and a wrap sets the floor to
+	# used-at-the-end-of-the-ending-cycle + 1. Summer window
 	# 2026-06-01..09-01 (92 days): fraction 0.10 sits on Jun 10,
 	# fraction 0.50 on Jul 17.
 	var rule_time = SkyTime.new()
@@ -1143,24 +1144,36 @@ static func _daylight_checks(check: Callable) -> void:
 	rule_time.set_clock_progress(0.99)
 	var rule_wraps1: int = rule_time.add_clock_progress(0.02, "summer", true, 0.10)
 	var rule_date1: Array = rule_time.clock_civil_date("summer", true, 0.10)
-	check.call(rule_wraps1 == 1 and rule_date1 == [2026, 6, 11] and rule_time.day_date_offset == 1, "First wrap at fraction 0.10 lands on seasonal date + 1 (got %s, offset %d)" % [str(rule_date1), rule_time.day_date_offset])
+	check.call(rule_wraps1 == 1 and rule_date1 == [2026, 6, 11] and rule_time.day_date_offset == 0, "First wrap at fraction 0.10 floors the next cycle at Jun 11 (got %s, offset %d)" % [str(rule_date1), rule_time.day_date_offset])
+	# Mid-cycle the used date follows the seasonal date past the
+	# floor (the former wrap-assigned pin rewound this at wrap 2).
+	var rule_mid: Array = rule_time.clock_civil_date("summer", true, 0.50)
+	check.call(rule_mid == [2026, 7, 17], "Mid-cycle used date follows the seasonal date past the floor (got %s)" % str(rule_mid))
 	rule_time.set_clock_progress(0.99)
 	var rule_wraps2: int = rule_time.add_clock_progress(0.02, "summer", true, 0.50)
 	var rule_date2: Array = rule_time.clock_civil_date("summer", true, 0.50)
-	check.call(rule_wraps2 == 1 and rule_date2 == [2026, 7, 17] and rule_time.day_date_offset == 0, "Seasonal date ahead of previous cycle + 1 resets the offset to 0, no drift (got %s, offset %d)" % [str(rule_date2), rule_time.day_date_offset])
+	check.call(rule_wraps2 == 1 and rule_date2 == [2026, 7, 18] and rule_time.day_date_offset == 0, "Second wrap floors at used-at-end + 1 (Jul 18), never rewinding to the first wrap's date (got %s, offset %d)" % [str(rule_date2), rule_time.day_date_offset])
 	rule_time.set_clock_progress(0.99)
 	rule_time.add_clock_progress(0.02, "summer", true, 0.50)
 	var rule_date3: Array = rule_time.clock_civil_date("summer", true, 0.50)
-	check.call(rule_date3 == [2026, 7, 18] and rule_time.day_date_offset == 1, "Held seasonal fraction walks the date by one day per wrap (got %s, offset %d)" % [str(rule_date3), rule_time.day_date_offset])
-	# An outside write to the offset (Main manual season reset /
-	# Night-anchor shift) drops the pinned previous-cycle date: the
-	# next wrap re-derives it from the live date, not the stale pin
-	# (which would land on Jul 19 here).
+	check.call(rule_date3 == [2026, 7, 19] and rule_time.day_date_offset == 0, "Held seasonal fraction walks the date by one day per wrap (got %s, offset %d)" % [str(rule_date3), rule_time.day_date_offset])
+	# An outside write to the signed shift drops the floor: the next
+	# wrap re-derives used-at-end from the live date (Jul 17), not
+	# the stale floor (Jul 19 would land on Jul 20 here).
 	rule_time.day_date_offset = 0
 	rule_time.set_clock_progress(0.99)
 	rule_time.add_clock_progress(0.02, "summer", true, 0.50)
 	var rule_date4: Array = rule_time.clock_civil_date("summer", true, 0.50)
-	check.call(rule_date4 == [2026, 7, 18] and rule_time.day_date_offset == 1, "Outside offset write drops the pinned cycle date (got %s, offset %d)" % [str(rule_date4), rule_time.day_date_offset])
+	check.call(rule_date4 == [2026, 7, 18] and rule_time.day_date_offset == 0, "Outside shift write drops the cycle floor (got %s, offset %d)" % [str(rule_date4), rule_time.day_date_offset])
+	# Explicit source-change reset: floor := seasonal date now, the
+	# used date returns to it, and the next wrap adds exactly one day.
+	rule_time.reset_cycle_floor("summer", true, 0.50)
+	var rule_date5: Array = rule_time.clock_civil_date("summer", true, 0.50)
+	check.call(rule_date5 == [2026, 7, 17], "reset_cycle_floor returns the used date to the seasonal date (got %s)" % str(rule_date5))
+	rule_time.set_clock_progress(0.99)
+	rule_time.add_clock_progress(0.02, "summer", true, 0.50)
+	var rule_date6: Array = rule_time.clock_civil_date("summer", true, 0.50)
+	check.call(rule_date6 == [2026, 7, 18], "Wrap after reset adds exactly one day (got %s)" % str(rule_date6))
 
 
 ## Independent-review regressions (Codex Sol, aae78df): balanced-day

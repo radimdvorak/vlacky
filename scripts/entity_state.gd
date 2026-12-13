@@ -31,6 +31,9 @@ static func apply_environment(world, record: Dictionary) -> void:
 	# records carry day_phase directly (WorldStore migrates files to v43,
 	# so this fallback serves history snapshots and partial records).
 	var phase = record.get("day_phase", "")
+	var was_season: String = world._season
+	var was_auto: bool = world._season_auto
+	var was_minutes: int = world._season_auto_minutes
 	world._day_phase = phase if phase in ["morning", "day", "evening", "night"] else ("evening" if record.get("evening", false) == true else "day")
 	world._day_auto = record.get("day_auto", false) == true
 	var day_minutes := int(record.get("day_auto_minutes", 20))
@@ -45,6 +48,15 @@ static func apply_environment(world, record: Dictionary) -> void:
 		world._season_auto_remaining = clampf(float(record.season_auto_remaining), 0.0, float(world._season_auto_minutes) * 60.0)
 	world._christmas = record.get("christmas", false)
 	world._weather = record.get("weather", "clear")
+	# World load, reset and undo/redo all land here (HistoryState
+	# applies through this function). When the record actually
+	# changes the season-date source — the fields differ, or the
+	# record is a saved world carrying its own countdown — the day
+	# clock's cycle floor resets to the NEW state's seasonal date
+	# (review fix3 point 2); an undo that keeps the live season
+	# fields leaves the running floor alone.
+	if world._season != was_season or world._season_auto != was_auto or world._season_auto_minutes != was_minutes or record.has("season_auto_remaining"):
+		world.sky_state.time.reset_cycle_floor(world._season, world._season_auto, world._season_progress_for_sky())
 	world._apply_environment()
 
 
