@@ -1,0 +1,516 @@
+extends RefCounted
+## Astronomical-sky model checks: Julian dates, sidereal time, precession,
+## star positions against the independent Python references in
+## tools/astronomy/references.json (Meeus formulas, JPL Horizons-checked),
+## catalog loading and preference round-trips. Headless, offline, no
+## user:// storage: preferences use a cache temp folder only.
+
+const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+const StarCatalog := preload("res://scripts/astronomy/star_catalog.gd")
+const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
+const SkyState := preload("res://scripts/astronomy/sky_state.gd")
+const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
+const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
+const WorldState := preload("res://scripts/world_state.gd")
+
+const TOL_DEG := 0.1
+# Independent references (tools/astronomy/verify_references.py output):
+# [label, year, month, day, hour, minute, utc_offset, expected JD,
+#  {star name: [hr, alt_deg, az_deg]}]
+const REFERENCES := [
+	["spring", 2026, 4, 15, 22, 30, 120, 2461146.3541666665, {
+		"Polaris": [424, 48.6746, 359.1853], "Sirius": [2491, 2.2232, 241.0432],
+		"Vega": [7001, 16.3748, 48.8815], "Betelgeuse": [2061, 13.2132, 266.0904],
+		"Deneb": [7924, 9.7146, 25.3525], "Altair": [7557, -17.679, 52.0346],
+		"Arcturus": [5340, 42.1931, 111.7745], "Dubhe": [4301, 77.374, 357.441]}],
+	["summer", 2026, 7, 15, 22, 30, 120, 2461237.3541666665, {
+		"Polaris": [424, 48.4596, 0.4799], "Sirius": [2491, -52.1543, 319.89],
+		"Vega": [7001, 71.1099, 114.2846], "Betelgeuse": [2061, -32.6263, 345.8913],
+		"Deneb": [7924, 54.2966, 75.0342], "Altair": [7557, 37.4282, 125.6074],
+		"Arcturus": [5340, 44.4376, 244.477], "Dubhe": [4301, 41.2396, 320.7807]}],
+	["autumn", 2026, 10, 15, 22, 30, 120, 2461329.3541666665, {
+		"Polaris": [424, 49.3203, 0.8213], "Sirius": [2491, -28.0341, 83.3971],
+		"Vega": [7001, 41.3749, 285.0532], "Betelgeuse": [2061, -1.7098, 76.6441],
+		"Deneb": [7924, 64.657, 276.0645], "Altair": [7557, 32.3445, 243.3732],
+		"Arcturus": [5340, -10.4635, 315.9388], "Dubhe": [4301, 20.613, 0.7833]}],
+	["winter", 2026, 1, 15, 22, 30, 60, 2461056.3958333335, {
+		"Polaris": [424, 49.4233, 359.2895], "Sirius": [2491, 23.8964, 171.896],
+		"Vega": [7001, -2.0524, 355.628], "Betelgeuse": [2061, 48.2213, 187.0012],
+		"Deneb": [7924, 9.6603, 334.7719], "Altair": [7557, -28.2985, 332.6572],
+		"Arcturus": [5340, -3.8469, 54.8096], "Dubhe": [4301, 49.2714, 44.0224],
+		"Mintaka": [1852, 39.8915, 193.7507]}],
+]
+
+
+static func run(check: Callable) -> void:
+	_jd_checks(check)
+	var catalog = StarCatalog.new()
+	check.call(catalog.load_catalog(), "HYG catalog loads from res:// (offline)")
+	_catalog_checks(check, catalog)
+	_reference_checks(check, catalog)
+	_orientation_checks(check, catalog)
+	_time_checks(check)
+	_renderer_checks(check, catalog)
+	_preference_checks(check)
+
+
+static func _altaz_deg(jd_utc: float, ref: Array, catalog, lat := 49.0, lon := 16.0) -> Vector2:
+	var basis := SkyMath.j2000_to_world_basis(jd_utc, lat, lon, true)
+	return _altaz_of_basis(basis, catalog, int(ref[0]))
+
+
+static func _altaz_of_basis(basis: Basis, catalog, hr_id: int) -> Vector2:
+	var index: int = catalog.find_by_hr(hr_id)
+	var altaz := SkyMath.world_dir_to_alt_az(basis * catalog.vectors[index])
+	return Vector2(rad_to_deg(altaz.x), rad_to_deg(altaz.y))
+
+
+static func _az_diff(a: float, b: float) -> float:
+	return absf(fposmod(a - b + 180.0, 360.0) - 180.0)
+
+
+static func _jd_checks(check: Callable) -> void:
+	check.call(absf(SkyMath.julian_date(2000, 1, 1, 12, 0, 0.0, 0) - 2451545.0) < 1e-9, "JD of 2000-01-01 12:00 UTC is 2451545.0")
+	check.call(absf(SkyMath.julian_date(1970, 1, 1, 0, 0, 0.0, 0) - 2440587.5) < 1e-9, "JD of the Unix epoch is 2440587.5")
+	check.call(absf(SkyMath.unix_from_calendar(2000, 1, 1, 12, 0, 0.0, 0) - 946728000.0) < 0.001, "Unix time of J2000 noon")
+	check.call(absf(rad_to_deg(SkyMath.gmst_rad(2451545.0)) - 280.46061837) < 1e-6, "GMST at J2000.0 matches the tabulated value")
+	# Fixed IAU 1982 GMST (ERFA gmst82 form) values away from J2000, from
+	# the independent Meeus ch. 12 evaluation in verify_references.py
+	# (whose whole JD/GMST/horizontal chain the JPL Horizons Sun check
+	# confirms to 0.007 deg): JD 2460000.5 -> 154.60194482 deg.
+	check.call(absf(rad_to_deg(SkyMath.gmst_rad(2460000.5)) - 154.60194482) < 1e-6, "GMST82 at JD 2460000.5 matches the independent value")
+	check.call(absf(rad_to_deg(SkyMath.gmst_rad(2461237.3541666665)) - 241.20400316) < 1e-6, "GMST82 at the summer capture instant matches the independent value")
+	# The same instant in CET, CEST, UTC and a negative zone is one JD.
+	var cest := SkyMath.julian_date(2026, 7, 15, 22, 30, 0.0, 120)
+	check.call(absf(cest - SkyMath.julian_date(2026, 7, 15, 20, 30, 0.0, 0)) < 1e-9, "CEST and UTC spellings give the same JD")
+	check.call(absf(cest - SkyMath.julian_date(2026, 7, 15, 15, 30, 0.0, -300)) < 1e-9, "Negative UTC offset gives the same JD")
+	# Midnight, year-end and leap-year crossings stay continuous.
+	var before_midnight := SkyMath.julian_date(2026, 12, 31, 23, 59, 0.0, 60)
+	var after_midnight := SkyMath.julian_date(2027, 1, 1, 0, 1, 0.0, 60)
+	check.call(absf(after_midnight - before_midnight - 2.0 / 1440.0) < 1e-9, "JD crosses 31.12. -> 1.1. without a jump")
+	check.call(absf(SkyMath.julian_date(2028, 3, 1, 0, 0, 0.0, 0) - SkyMath.julian_date(2028, 2, 28, 0, 0, 0.0, 0) - 2.0) < 1e-9, "Leap year 2028 has 29 February")
+	check.call(absf(SkyMath.julian_date(2026, 3, 1, 0, 0, 0.0, 0) - SkyMath.julian_date(2026, 2, 28, 0, 0, 0.0, 0) - 1.0) < 1e-9, "Common year 2026 February has 28 days")
+	var fields := SkyMath.calendar_from_julian_date(SkyMath.julian_date(2026, 12, 31, 23, 30, 15.0, 60) + 120.0 / 1440.0)
+	check.call(int(fields["year"]) == 2027 and int(fields["month"]) == 1 and int(fields["day"]) == 1 and int(fields["hour"]) == 0, "Calendar inverse crosses into the new year: %s" % fields)
+	# EU daylight-saving boundaries (last Sundays of March and October).
+	check.call(SkyTime.eu_dst_offset_minutes(2026, 1, 15) == 60, "EU winter offset is CET (+60)")
+	check.call(SkyTime.eu_dst_offset_minutes(2026, 7, 15) == 120, "EU summer offset is CEST (+120)")
+	check.call(SkyTime.eu_dst_offset_minutes(2026, 3, 28) == 60 and SkyTime.eu_dst_offset_minutes(2026, 3, 29) == 120, "EU DST starts on the last Sunday of March 2026")
+	check.call(SkyTime.eu_dst_offset_minutes(2026, 10, 24) == 120 and SkyTime.eu_dst_offset_minutes(2026, 10, 25) == 60, "EU DST ends on the last Sunday of October 2026")
+
+
+static func _catalog_checks(check: Callable, catalog) -> void:
+	check.call(catalog.star_count() == 5070, "Catalog holds 5070 stars with Vmag <= 6.0 (got %d)" % catalog.star_count())
+	check.call(catalog.count_below(5.505) == 2865, "Stars with Vmag <= 5.5 form a 2865-star prefix")
+	check.call(catalog.count_below(4.805) == 1295, "Stars with Vmag <= 4.8 form a 1295-star prefix")
+	var sorted := true
+	for i in range(0, catalog.star_count() - 1, 137):
+		sorted = sorted and catalog.magnitudes[i] <= catalog.magnitudes[i + 1]
+	check.call(sorted and absf(catalog.magnitudes[0] + 1.44) < 0.001, "Catalog is sorted by Vmag ascending, brightest first")
+	var sirius: int = catalog.find_by_hr(2491)
+	check.call(sirius == 0 and absf(catalog.magnitudes[sirius] + 1.44) < 0.001 and absf(catalog.bv_values[sirius] - 0.009) < 0.002, "HR 2491 is Sirius, the brightest star")
+	for hr_id in [424, 7001, 2061, 1713, 7924, 7557, 5340, 4301, 5191, 1708, 3982, 1457, 1852]:
+		check.call(catalog.find_by_hr(hr_id) >= 0, "Control star HR %d is in the catalog" % hr_id)
+	# Mintaka (HR 1852, delta Ori) sits just south of the equator: dec -0.299 deg.
+	var mintaka_vec: Vector3 = catalog.vectors[catalog.find_by_hr(1852)]
+	check.call(absf(rad_to_deg(asin(clampf(mintaka_vec.z, -1.0, 1.0))) + 0.2991) < 0.001, "Mintaka J2000 declination is -00 17 57")
+	check.call(catalog.find_by_hr(99999) == -1, "Unknown HR id is not found")
+	var polaris_vec: Vector3 = catalog.vectors[catalog.find_by_hr(424)]
+	check.call(absf(rad_to_deg(asin(clampf(polaris_vec.z, -1.0, 1.0))) - 89.2642) < 0.01, "Polaris J2000 declination is +89.26 deg")
+	var broken = StarCatalog.new()
+	check.call(not broken.load_catalog("res://data/astronomy/does-not-exist.bin"), "A missing catalog file fails cleanly")
+	# B-V colours run blue-white to orange-red.
+	check.call(SkyMath.bv_to_color(-0.2).b > SkyMath.bv_to_color(-0.2).r, "Blue stars (B-V < 0) are blue-white")
+	var betelgeuse_color := SkyMath.bv_to_color(1.85)
+	check.call(betelgeuse_color.r > betelgeuse_color.g and betelgeuse_color.g > betelgeuse_color.b, "Red stars (B-V > 1.2) are orange-red")
+	var neutral := SkyMath.bv_to_color(0.45)
+	check.call(maxf(neutral.r, maxf(neutral.g, neutral.b)) - minf(neutral.r, minf(neutral.g, neutral.b)) < 0.3, "The 0.45 fallback colour stays near-neutral warm")
+
+
+static func _reference_checks(check: Callable, catalog) -> void:
+	for ref in REFERENCES:
+		var jd := SkyMath.julian_date(ref[1], ref[2], ref[3], ref[4], ref[5], 0.0, ref[6])
+		check.call(absf(jd - ref[7]) < 1e-6, "%s JD matches the independent reference" % ref[0])
+		for star_name in ref[8]:
+			var expected: Array = ref[8][star_name]
+			var actual := _altaz_deg(jd, expected, catalog)
+			check.call(absf(actual.x - expected[1]) < TOL_DEG and _az_diff(actual.y, expected[2]) < TOL_DEG,
+				"%s %s alt/az matches independent Meeus reference (got %.2f/%.2f, want %.2f/%.2f)" % [ref[0], star_name, actual.x, actual.y, expected[1], expected[2]])
+	# Seasons really differ: Vega culminates high in summer, is gone in winter.
+	var winter_vega := _altaz_deg(SkyMath.julian_date(2026, 1, 15, 22, 30, 0.0, 60), [7001], catalog)
+	var summer_vega := _altaz_deg(SkyMath.julian_date(2026, 7, 15, 22, 30, 0.0, 120), [7001], catalog)
+	check.call(winter_vega.x < 0.0 and summer_vega.x > 60.0, "Vega is below the horizon on a winter night and high on a summer night")
+	# Constellation geometry: Dubhe-Merak keep their catalog separation.
+	var dubhe: int = catalog.find_by_hr(4301)
+	var merak: int = catalog.find_by_hr(4295)
+	var catalog_sep := rad_to_deg(catalog.vectors[dubhe].angle_to(catalog.vectors[merak]))
+	check.call(catalog_sep > 5.2 and catalog_sep < 5.7, "Dubhe-Merak separation is about 5.4 deg (got %.2f)" % catalog_sep)
+	var basis := SkyMath.j2000_to_world_basis(SkyMath.julian_date(2026, 1, 15, 22, 30, 0.0, 60), 49.0, 16.0, true)
+	var world_sep := rad_to_deg((basis * catalog.vectors[dubhe]).angle_to(basis * catalog.vectors[merak]))
+	check.call(absf(world_sep - catalog_sep) < 0.001, "The sky Basis preserves constellation separations")
+	# Precession matters: Polaris stands closer to the pole in 2026 than J2000.
+	var precessed: Vector3 = SkyMath.precession_matrix_j2000_to_date(SkyMath.julian_date(2026, 7, 15, 12, 0, 0.0, 0)) * polaris_vector(catalog)
+	check.call(rad_to_deg(asin(clampf(precessed.z, -1.0, 1.0))) > 89.30 and rad_to_deg(asin(clampf(precessed.z, -1.0, 1.0))) < 89.44, "Precession moves Polaris to dec about +89.37 deg in 2026")
+
+
+static func polaris_vector(catalog) -> Vector3:
+	return catalog.vectors[catalog.find_by_hr(424)]
+
+
+static func _orientation_checks(check: Callable, catalog) -> void:
+	var jd := SkyMath.julian_date(2026, 7, 15, 22, 30, 0.0, 120)
+	var basis := SkyMath.j2000_to_world_basis(jd, 49.0, 16.0, true)
+	check.call(absf(basis.determinant() - 1.0) < 1e-6, "Celestial-to-world Basis is right-handed (det = +1)")
+	check.call(absf(basis.x.dot(basis.y)) < 1e-9 and absf(basis.x.dot(basis.z)) < 1e-9 and absf(basis.y.dot(basis.z)) < 1e-9, "Celestial-to-world Basis is orthonormal")
+	# The north celestial pole stands due north at altitude = latitude.
+	var pole := SkyMath.celestial_to_world_basis(1.234, deg_to_rad(49.0)) * Vector3(0, 0, 1)
+	var pole_altaz := SkyMath.world_dir_to_alt_az(pole)
+	check.call(absf(rad_to_deg(pole_altaz.x) - 49.0) < 1e-3 and _az_diff(rad_to_deg(pole_altaz.y), 0.0) < 1e-3, "North celestial pole is at alt = latitude, az = 0 (north, -Z)")
+	# Polaris stays near the pole position all night and year.
+	for ref in REFERENCES:
+		var ref_jd := SkyMath.julian_date(ref[1], ref[2], ref[3], ref[4], ref[5], 0.0, ref[6])
+		var altaz := _altaz_deg(ref_jd, [424], catalog)
+		check.call(absf(altaz.x - 49.0) < 1.5 and _az_diff(altaz.y, 0.0) < 2.0, "Polaris stands at about 49 deg in the north (%s: %.2f/%.2f)" % [ref[0], altaz.x, altaz.y])
+	# Equatorial <-> horizontal conversions agree with the Basis route.
+	var ra := deg_to_rad(101.287083)
+	var dec := deg_to_rad(-16.716111)
+	var lst := SkyMath.lst_rad(jd, 16.0)
+	var via_formulas := SkyMath.equatorial_to_horizontal(ra, dec, lst, deg_to_rad(49.0))
+	var via_basis := SkyMath.world_dir_to_alt_az(SkyMath.celestial_to_world_basis(lst, deg_to_rad(49.0)) * SkyMath.j2000_unit_vector(ra, dec))
+	check.call(absf(via_formulas.x - via_basis.x) < 1e-5 and _az_diff(rad_to_deg(via_formulas.y), rad_to_deg(via_basis.y)) < 1e-3, "Equatorial-to-horizontal formulas match the Basis route")
+	var round_trip := SkyMath.world_dir_to_alt_az(SkyMath.horizontal_to_world_dir(via_formulas.x, via_formulas.y))
+	check.call(absf(round_trip.x - via_formulas.x) < 1e-5 and absf(round_trip.y - via_formulas.y) < 1e-5, "Horizontal conversions round-trip")
+	# Other latitudes: equator, north pole, southern hemisphere.
+	var equator_polaris := _altaz_deg(jd, [424], catalog, 0.0, 16.0)
+	check.call(absf(equator_polaris.x) < 1.5, "At the equator Polaris stands on the northern horizon (alt %.2f)" % equator_polaris.x)
+	var pole_polaris := _altaz_deg(jd, [424], catalog, 90.0, 16.0)
+	check.call(pole_polaris.x > 88.0, "At the north pole Polaris stands near the zenith (alt %.2f)" % pole_polaris.x)
+	var south_polaris := _altaz_deg(jd, [424], catalog, -33.9, 16.0)
+	check.call(absf(south_polaris.x + 33.3) < 1.5 and south_polaris.x < 0.0, "At 33.9S Polaris is below the horizon (alt %.2f)" % south_polaris.x)
+	# Stars circle Polaris counter-clockwise while facing north: the
+	# position angle of Dubhe around the pole grows steadily.
+	var start_jd := SkyMath.julian_date(2026, 1, 15, 20, 30, 0.0, 60)
+	var previous_angle := 0.0
+	var net_turn := 0.0
+	var monotonic := true
+	for step in 25:
+		var sample_jd := start_jd + float(step) * 600.0 / 86400.0
+		var sample_basis := SkyMath.j2000_to_world_basis(sample_jd, 49.0, 16.0, true)
+		var pole_dir: Vector3 = sample_basis * polaris_vector(catalog)
+		var dubhe_dir: Vector3 = sample_basis * catalog.vectors[catalog.find_by_hr(4301)]
+		var fwd := pole_dir.normalized()
+		var right := fwd.cross(Vector3.UP).normalized()
+		var up := right.cross(fwd).normalized()
+		var rel := dubhe_dir - pole_dir
+		var angle := rad_to_deg(atan2(rel.dot(up), rel.dot(right)))
+		if step > 0:
+			var delta := fposmod(angle - previous_angle + 180.0, 360.0) - 180.0
+			monotonic = monotonic and delta > -0.5
+			net_turn += delta
+		previous_angle = angle
+	check.call(monotonic and net_turn > 20.0, "Dubhe circles Polaris counter-clockwise facing north (net %.1f deg in 4 h)" % net_turn)
+	# Smooth motion: one minute of sidereal time moves a star about 0.25 deg.
+	var vega_index: int = catalog.find_by_hr(7001)
+	var step_a: Vector3 = basis * catalog.vectors[vega_index]
+	var step_b: Vector3 = SkyMath.j2000_to_world_basis(jd + 60.0 / 86400.0, 49.0, 16.0, true) * catalog.vectors[vega_index]
+	var minute_move := rad_to_deg(step_a.angle_to(step_b))
+	check.call(minute_move > 0.1 and minute_move < 0.5, "One minute moves Vega smoothly by %.3f deg" % minute_move)
+	# Deterministic: identical inputs reproduce the identical Basis.
+	check.call(SkyMath.j2000_to_world_basis(jd, 49.0, 16.0, true) == basis, "Same instant and place reproduce the same sky Basis")
+	# Precession on/off differs for real stars by 2026.
+	var no_prec := SkyMath.j2000_to_world_basis(jd, 49.0, 16.0, false)
+	var with_prec_altaz := _altaz_of_basis(basis, catalog, 2491)
+	var no_prec_altaz := _altaz_of_basis(no_prec, catalog, 2491)
+	check.call(Vector2(absf(with_prec_altaz.x - no_prec_altaz.x), _az_diff(with_prec_altaz.y, no_prec_altaz.y)).length() > 0.02, "Precession measurably moves Sirius by 2026")
+
+
+static func _time_checks(check: Callable) -> void:
+	var state = SkyState.new()
+	check.call(state.sky_mode == "astronomical" and state.style_preset == "storybook", "Default sky mode is astronomical with the storybook style")
+	check.call(state.latitude_deg == 49.0 and state.longitude_deg == 16.0 and state.utc_offset_minutes == 60, "Default virtual place is 49N 16E at CET (+60)")
+	state.sky_mode = "classic"
+	check.call(not state.is_astronomical(), "Classic mode disables the astronomical sky")
+	# Custom mode is deterministic and crosses the year end cleanly.
+	state.sky_mode = "astronomical"
+	state.set_custom_datetime(2026, 12, 31, 23, 30, 0.0, 60)
+	var jd_custom := state.resolve_jd_utc()
+	var crossed := SkyMath.calendar_from_julian_date(jd_custom + 3600.0 / 86400.0 + 60.0 / 1440.0)
+	check.call(int(crossed["year"]) == 2027 and int(crossed["month"]) == 1 and int(crossed["day"]) == 1 and int(crossed["hour"]) == 0, "Custom time flows across 31.12. -> 1.1. (got %s)" % crossed)
+	check.call(state.resolve_jd_utc() == jd_custom, "Custom mode repeats the same JD deterministically")
+	# Game mode: mid-season dates differ, season_auto flows through the window.
+	var game_time = SkyTime.new()
+	var spring_start := game_time.resolve_jd_utc("spring", true, 0.0)
+	var spring_mid := game_time.resolve_jd_utc("spring", true, 0.5)
+	var spring_end := game_time.resolve_jd_utc("spring", true, 1.0)
+	check.call(spring_mid > spring_start + 40.0 and spring_end > spring_mid + 40.0, "season_auto progress flows through the 91-day season window")
+	var winter_fields := SkyMath.calendar_from_julian_date(game_time.resolve_jd_utc("winter", false, 0.0) + 60.0 / 1440.0)
+	check.call(int(winter_fields["month"]) == 1, "Game winter night falls in January (got %s)" % winter_fields)
+	# Paused simulation (or paused sky time) does not advance game time.
+	game_time.advance(120.0, true)
+	check.call(game_time.game_elapsed_seconds == 0.0, "Paused simulation does not advance the night hour")
+	game_time.advance(120.0, false)
+	check.call(absf(game_time.game_elapsed_seconds - 120.0) < 1e-9, "Running simulation advances the night hour")
+	game_time.time_paused = true
+	game_time.advance(120.0, false)
+	check.call(absf(game_time.game_elapsed_seconds - 120.0) < 1e-9, "Paused sky time does not advance either")
+	# Exact UTC instants in game mode: the season window must survive in
+	# 64-bit JD (a 32-bit Vector2 rounded it to 6-hour steps, eating the
+	# zone offset). Summer mid-window is 17 Jul 22:00 CEST = 20:00 UTC;
+	# winter mid-window is 15 Jan 22:00 CET = 21:00 UTC.
+	var exact_time = SkyTime.new()
+	var summer_jd: float = exact_time.resolve_jd_utc("summer", false, 0.0)
+	check.call(absf(summer_jd - SkyMath.julian_date(2026, 7, 17, 20, 0, 0.0, 0)) < 1e-6, "Game summer 22:00 CEST is exactly 20:00 UTC (got %.6f)" % summer_jd)
+	var winter_jd: float = exact_time.resolve_jd_utc("winter", false, 0.0)
+	check.call(absf(winter_jd - SkyMath.julian_date(2027, 1, 15, 21, 0, 0.0, 0)) < 1e-6, "Game winter 22:00 CET is exactly 21:00 UTC (got %.6f)" % winter_jd)
+	# EU DST evaluated at the UTC instant: last Sunday of March 2026 is the
+	# 29th, last Sunday of October the 25th; switch at 01:00 UTC sharp.
+	check.call(SkyTime.eu_dst_offset_minutes_at_jd(SkyMath.julian_date(2026, 3, 29, 0, 59, 59.0, 0)) == 60, "CET holds until 01:00 UTC on the last Sunday of March")
+	check.call(SkyTime.eu_dst_offset_minutes_at_jd(SkyMath.julian_date(2026, 3, 29, 1, 0, 0.0, 0)) == 120, "CEST starts at 01:00 UTC on the last Sunday of March")
+	check.call(SkyTime.eu_dst_offset_minutes_at_jd(SkyMath.julian_date(2026, 10, 25, 0, 59, 59.0, 0)) == 120, "CEST holds until 01:00 UTC on the last Sunday of October")
+	check.call(SkyTime.eu_dst_offset_minutes_at_jd(SkyMath.julian_date(2026, 10, 25, 1, 0, 0.0, 0)) == 60, "CET resumes at 01:00 UTC on the last Sunday of October")
+	# Winter -> spring under season_auto flows forward with no year jump.
+	var cycle_time = SkyTime.new()
+	var late_winter: float = cycle_time.resolve_jd_utc("winter", true, 0.999)
+	var early_spring: float = cycle_time.resolve_jd_utc("spring", true, 0.001)
+	check.call(early_spring > late_winter and early_spring - late_winter < 1.0, "season_auto winter->spring is continuous (no backward year jump)")
+	# The same wrap while PAUSED still advances the cycle tracking, so
+	# unpausing lands just after the frozen winter end, not a year back.
+	var paused_cycle = SkyTime.new()
+	paused_cycle.time_paused = true
+	var frozen_winter_end: float = paused_cycle.resolve_jd_utc("winter", true, 0.999)
+	paused_cycle.resolve_jd_utc("spring", true, 0.0)
+	paused_cycle.time_paused = false
+	var unfrozen_spring: float = paused_cycle.resolve_jd_utc("spring", true, 0.001)
+	check.call(unfrozen_spring > frozen_winter_end and unfrozen_spring - frozen_winter_end < 1.0, "Unpausing after a paused winter->spring wrap never jumps back a year")
+	# Midnight crossing by elapsed simulated seconds stays continuous.
+	var flow_time = SkyTime.new()
+	flow_time.night_hour = 23.9
+	var flow_before: float = flow_time.resolve_jd_utc("summer", false, 0.0)
+	flow_time.advance(720.0, false)
+	var flow_after: float = flow_time.resolve_jd_utc("summer", false, 0.0)
+	check.call(absf((flow_after - flow_before) - 720.0 / 86400.0) < 1e-9, "Game time flows across midnight without a jump")
+	# Pause freezes the resolved JD in every mode, even when the inputs
+	# (season progress, real clock) keep changing underneath.
+	for mode in ["game", "real", "real_date_game_time"]:
+		var frozen_time = SkyTime.new()
+		frozen_time.time_mode = mode
+		frozen_time.time_paused = true
+		var frozen_a: float = frozen_time.resolve_jd_utc("summer", true, 0.1)
+		var frozen_b: float = frozen_time.resolve_jd_utc("winter", true, 0.9)
+		check.call(frozen_a == frozen_b, "Paused sky time freezes the JD in mode %s" % mode)
+	# DST edges through the real game conversion: the spring gap hour maps
+	# monotonically onto the 01:00 UTC transition; the autumn fold hour
+	# deterministically picks CET. Civil cases are reached via season_auto
+	# progress 0 plus elapsed seconds from the season window start.
+	var dst_cases := [
+		["spring", 2026, 3, 29, 1, 30, 2026, 3, 29, 0, 30],
+		["spring", 2026, 3, 29, 2, 30, 2026, 3, 29, 1, 0],
+		["spring", 2026, 3, 29, 3, 0, 2026, 3, 29, 1, 0],
+		["spring", 2026, 3, 29, 3, 30, 2026, 3, 29, 1, 30],
+		["autumn", 2026, 10, 25, 1, 30, 2026, 10, 24, 23, 30],
+		["autumn", 2026, 10, 25, 2, 30, 2026, 10, 25, 1, 30],
+		["autumn", 2026, 10, 25, 3, 30, 2026, 10, 25, 2, 30],
+	]
+	var season_starts := {"spring": [2026, 3, 1], "autumn": [2026, 9, 1]}
+	var previous_by_season := {}
+	for case in dst_cases:
+		var start_fields: Array = season_starts[case[0]]
+		var window_start := SkyMath.julian_date(int(start_fields[0]), int(start_fields[1]), int(start_fields[2]), 0, 0, 0.0, 0)
+		var civil_target := SkyMath.julian_date(int(case[1]), int(case[2]), int(case[3]), int(case[4]), int(case[5]), 0.0, 0)
+		var dst_time = SkyTime.new()
+		dst_time.night_hour = 0.0
+		dst_time.game_elapsed_seconds = (civil_target - window_start) * 86400.0
+		var resolved: float = dst_time.resolve_jd_utc(case[0], true, 0.0)
+		var expected := SkyMath.julian_date(int(case[6]), int(case[7]), int(case[8]), int(case[9]), int(case[10]), 0.0, 0)
+		check.call(absf(resolved - expected) < 1e-9, "DST edge %s %02d:%02d civil resolves to the expected UTC instant" % [case[0], int(case[4]), int(case[5])])
+		if previous_by_season.has(case[0]):
+			check.call(resolved >= float(previous_by_season[case[0]]), "DST edge sequence for %s never jumps back" % case[0])
+		previous_by_season[case[0]] = resolved
+	# While paused, the panel text and its zone offset come from the same
+	# frozen JD even as season_auto progress keeps changing underneath.
+	var paused_panel = SkyState.new()
+	paused_panel.time_paused = true
+	var panel_text_a: String = paused_panel.status_text("summer", true, 0.10)
+	var panel_jd: float = paused_panel.resolve_jd_utc("summer", true, 0.10)
+	var panel_text_b: String = paused_panel.status_text("winter", true, 0.90)
+	check.call(panel_text_a == panel_text_b, "Paused panel text stays frozen under season_auto")
+	check.call(paused_panel.time.effective_offset_minutes("winter", true, 0.90) == SkyTime.eu_dst_offset_minutes_at_jd(panel_jd), "Paused panel offset comes from the frozen JD")
+	# CLI overrides: applied when valid, ignored when not, never fatal.
+	var cli = SkyState.new()
+	check.call(cli.apply_cli_arguments(PackedStringArray(["--sky-datetime=2026-07-15T22:30:00", "--sky-tz=120", "--sky-style=vivid", "--sky-lat=49.5", "--sky-lon=16.5", "--sky-twinkle=0", "--sky-time-scale=60"])), "Valid --sky-* CLI overrides apply")
+	check.call(cli.time_mode == "custom" and cli.custom_month == 7 and cli.utc_offset_minutes == 120 and cli.style_preset == "vivid" and not cli.twinkle_enabled and absf(cli.time_scale - 60.0) < 1e-9, "CLI datetime, zone, style, twinkle and scale land in the state")
+	check.call(absf(cli.resolve_jd_utc() - SkyMath.julian_date(2026, 7, 15, 22, 30, 0.0, 120)) < 1e-9, "CLI custom instant resolves to the requested JD")
+	cli.apply_cli_arguments(PackedStringArray(["--sky-renderer=standard"]))
+	check.call(cli.sky_renderer_request == "standard", "CLI --sky-renderer forces the standard fallback")
+	cli.apply_cli_arguments(PackedStringArray(["--sky-renderer=warp"]))
+	check.call(cli.sky_renderer_request == "standard", "An unknown --sky-renderer value is ignored")
+	var untouched: String = cli.style_preset
+	cli.apply_cli_arguments(PackedStringArray(["--sky-datetime=2026-13-40T99:99:99", "--sky-style=neon", "--sky-lat=abc"]))
+	check.call(cli.style_preset == untouched and cli.custom_month == 7, "Invalid CLI overrides are ignored")
+	check.call(SkyState.parse_sky_datetime("2028-02-29T23:59:58").get("day", 0) == 29, "CLI datetime accepts a leap day")
+	check.call(SkyState.parse_sky_datetime("2026-02-29T00:00:00").is_empty(), "CLI datetime rejects 29 February in a common year")
+
+
+static func _renderer_checks(check: Callable, catalog) -> void:
+	# pick_renderer matrix, including the PowerVR shader-unsafe device.
+	check.call(AstronomicalSky.pick_renderer("off", true) == "off", "Renderer request off always wins")
+	check.call(AstronomicalSky.pick_renderer("standard", false) == "standard", "Renderer request standard always wins")
+	check.call(AstronomicalSky.pick_renderer("shader", true) == "shader", "An explicit shader request is honoured when the shader loads")
+	check.call(AstronomicalSky.pick_renderer("shader", true, false) == "standard", "A missing shader falls back to standard")
+	check.call(AstronomicalSky.pick_renderer("auto", true) == "standard", "Auto on a shader-unsafe (PowerVR) device picks standard")
+	check.call(AstronomicalSky.pick_renderer("auto", false) == "shader", "Auto on a safe device picks the shader")
+	check.call(AstronomicalSky.pick_renderer("auto", false, false) == "standard", "Auto with a missing shader picks standard")
+	check.call(AstronomicalSky.pick_renderer("nonsense", true) == "standard", "An unknown request follows the auto rule")
+	# The shader-free fallback mesh: one merged mesh, nothing below horizon.
+	var sky = AstronomicalSky.new()
+	sky.catalog = catalog
+	sky.state = SkyState.new()
+	sky.state.set_custom_datetime(2026, 7, 15, 22, 30, 0.0, 120)
+	var jd: float = sky.state.resolve_jd_utc()
+	var basis := SkyMath.j2000_to_world_basis(jd, 49.0, 16.0, true)
+	var radius := 180.0
+	var mesh: ArrayMesh = sky.build_standard_mesh(basis, radius, 1.0, 6.5, 1.0, 1.0)
+	check.call(mesh.get_surface_count() == 1, "Standard fallback is a single merged mesh (one draw call)")
+	var arrays: Array = mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	check.call(vertices.size() > 0 and vertices.size() % 4 == 0 and indices.size() == vertices.size() / 4 * 6, "Standard fallback carries only star quads")
+	var expected_quads := 0
+	var count: int = catalog.count_below(AstronomicalSky.MESH_MAX_MAG)
+	for i in count:
+		var dir: Vector3 = basis * catalog.vectors[i]
+		var mag_fade: float = 1.0 - smoothstep(6.25, 6.95, float(catalog.magnitudes[i]))
+		var extinction: float = smoothstep(0.025, 0.14, dir.y)
+		if dir.y > 0.025 and extinction * mag_fade > 0.004:
+			expected_quads += 1
+	check.call(vertices.size() / 4 == expected_quads, "Standard fallback includes exactly the above-horizon stars (%d vs %d)" % [vertices.size() / 4, expected_quads])
+	var below := false
+	for q in vertices.size() / 4:
+		var centroid: Vector3 = (vertices[q * 4] + vertices[q * 4 + 1] + vertices[q * 4 + 2] + vertices[q * 4 + 3]) * 0.25
+		if centroid.normalized().y <= 0.025:
+			below = true
+	check.call(not below, "No standard-fallback star sits at or below the horizon")
+	var evening_mesh: ArrayMesh = sky.build_standard_mesh(basis, radius, 0.28, 2.0, 1.0, 1.0)
+	var evening_arrays: Array = evening_mesh.surface_get_arrays(0)
+	var evening_vertices: PackedVector3Array = evening_arrays[Mesh.ARRAY_VERTEX]
+	check.call(evening_vertices.size() > 0 and evening_vertices.size() < vertices.size(), "Evening twilight fallback shows only the bright stars")
+	var material: StandardMaterial3D = sky._make_standard_material()
+	check.call(material.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and material.blend_mode == BaseMaterial3D.BLEND_MODE_ADD and material.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_DISABLED and material.cull_mode == BaseMaterial3D.CULL_DISABLED and material.vertex_color_use_as_albedo and material.albedo_texture != null, "Standard fallback material is unshaded additive with vertex colours and a soft-dot texture")
+	# Tangent quads: every corner offset from its quad centre is perpendicular
+	# to the star direction, so the quad faces the camera (sphere centre) at
+	# any camera orientation and a rebuild on camera turn is never needed.
+	var tangent_ok := true
+	for q in vertices.size() / 4:
+		var center: Vector3 = (vertices[q * 4] + vertices[q * 4 + 1] + vertices[q * 4 + 2] + vertices[q * 4 + 3]) * 0.25
+		var dir := center.normalized()
+		if absf((vertices[q * 4] - center).dot(dir)) > 0.01 * radius * 0.01:
+			tangent_ok = false
+	check.call(tangent_ok, "Standard fallback quads are tangent to the sky sphere")
+	# Worst-case delta rotation (0.30 degrees either way): with the 0.025
+	# build horizon band no quad vertex may drop to or below y = 0.
+	var worst_y := 1.0
+	for tilt_axis in [Vector3.RIGHT, Vector3.BACK]:
+		var tilt := Basis(tilt_axis, deg_to_rad(0.30))
+		for vpos in vertices:
+			worst_y = minf(worst_y, (tilt * vpos).normalized().y)
+	check.call(worst_y > 0.0, "No fallback vertex drops below the horizon under a maximal 0.30 degree delta rotation (worst y %.5f)" % worst_y)
+	# Zero rebuilds on camera turn: with the sphere, visibility, style,
+	# weather and radius unchanged, the rebuild predicate stays false; only
+	# a sidereal turn of the sphere itself (>= 0.25 deg) forces a rebuild.
+	sky._std_built = true
+	sky._std_built_jd = jd
+	sky._std_built_vis = 1.0
+	sky._std_built_style = sky.state.style_preset
+	sky._std_built_weather = "clear"
+	sky._std_built_radius = radius
+	sky._visibility = 1.0
+	check.call(not sky._standard_needs_rebuild(jd, "clear", radius), "Standard fallback needs no rebuild at the built instant (camera turn changes nothing)")
+	check.call(not sky._standard_needs_rebuild(jd + 0.1 / 360.9856, "clear", radius), "Standard fallback tolerates a small sidereal turn without rebuild")
+	check.call(sky._standard_needs_rebuild(jd + 0.3 / 360.9856, "clear", radius), "Standard fallback rebuilds after a 0.25+ degree sidereal turn")
+	check.call(sky._standard_needs_rebuild(jd, "fog", radius), "Standard fallback rebuilds when the weather changes")
+	# Shared perceptual curves (shader and fallback agree by construction).
+	check.call(AstronomicalSky.star_size_rad(-1.46, 1.0) >= 0.0094, "Sirius-size stars cap at the bright glow radius")
+	check.call(AstronomicalSky.star_size_rad(2.0, 1.0) >= 0.0044 and AstronomicalSky.star_size_rad(2.0, 1.0) <= 0.0062, "Constellation stars keep a readable angular radius")
+	check.call(is_equal_approx(AstronomicalSky.star_size_rad(5.5, 1.0), 0.0028), "Faintest stars keep the 0.0028 rad floor")
+	# Zero visibility builds no surface at all (never an empty
+	# add_surface_from_arrays call).
+	var empty_mesh: ArrayMesh = sky.build_standard_mesh(basis, radius, 0.0, 6.5, 1.0, 1.0)
+	check.call(empty_mesh.get_surface_count() == 0, "Standard fallback at zero visibility is an empty mesh")
+	sky.free()
+	# Rebuild throttle under season_auto flow: 60 smooth steps (1 s of game
+	# time at a 10-minute season) must rebuild at most twice, not per frame
+	# — the sphere turns via the mesh instance basis in between.
+	var source = WorldState.new()
+	source.set_day_phase("night")
+	source.season = "summer"
+	source.season_auto = true
+	source.season_auto_minutes = 10
+	source.weather = "clear"
+	var throttle_sky = AstronomicalSky.new()
+	throttle_sky.catalog = catalog
+	throttle_sky.state = SkyState.new()
+	throttle_sky.mesh_instance = MeshInstance3D.new()
+	throttle_sky.set_renderer_kind("standard")
+	for step in 60:
+		source.season_auto_remaining = 600.0 - float(step) / 60.0
+		throttle_sky.refresh(source, 1.0 / 60.0, false)
+	check.call(throttle_sky.standard_rebuilds <= 2, "season_auto flow rebuilds the standard fallback at most twice in 60 steps (got %d)" % throttle_sky.standard_rebuilds)
+	check.call(throttle_sky.mesh_instance.mesh != null and throttle_sky.mesh_instance.mesh.get_surface_count() == 1, "Throttled standard fallback still draws its merged mesh")
+	throttle_sky.mesh_instance.mesh = null
+	throttle_sky.mesh_instance.free()
+	throttle_sky.free()
+	# Fast 5-minute season_auto at 25 ms and 40 ms frames: the sphere moves
+	# ~2.8-4.3 degrees per frame, yet rebuilds stay throttled to ~4/s (never
+	# per frame), and once the drift passes 1.5 degrees the mesh instance
+	# holds Basis.IDENTITY so no baked star rotates below the horizon.
+	# The rebuild stamp is aged by the frame duration to simulate wall time.
+	for frame_ms in [25, 40]:
+		var fast_source = WorldState.new()
+		fast_source.set_day_phase("night")
+		fast_source.season = "summer"
+		fast_source.season_auto = true
+		fast_source.season_auto_minutes = 5
+		fast_source.weather = "clear"
+		var fast_sky = AstronomicalSky.new()
+		fast_sky.catalog = catalog
+		fast_sky.state = SkyState.new()
+		fast_sky.mesh_instance = MeshInstance3D.new()
+		fast_sky.set_renderer_kind("standard")
+		var held_identity := false
+		for step in 40:
+			fast_sky._std_last_rebuild_msec -= frame_ms
+			fast_source.season_auto_remaining = 300.0 - float(step * frame_ms) / 1000.0
+			fast_sky.refresh(fast_source, float(frame_ms) / 1000.0, false)
+			if step == 1:
+				held_identity = fast_sky.mesh_instance.transform.basis == Basis.IDENTITY
+		check.call(fast_sky.standard_rebuilds <= 6 and fast_sky.standard_rebuilds < 40, "5-minute season_auto at %d ms frames rebuilds %d times in 40 steps (never per frame)" % [frame_ms, fast_sky.standard_rebuilds])
+		check.call(held_identity, "Standard fallback holds identity basis beyond 0.30 degrees of drift (%d ms frames)" % frame_ms)
+		fast_sky.mesh_instance.mesh = null
+		fast_sky.mesh_instance.free()
+		fast_sky.free()
+
+
+static func _preference_checks(check: Callable) -> void:
+	var directory := OS.get_cache_dir().path_join("vlacky-astronomy-checks")
+	DirAccess.make_dir_recursive_absolute(directory)
+	var path := directory.path_join("graphics.cfg")
+	var state = SkyState.new()
+	state.sky_mode = "classic"
+	state.style_preset = "vivid"
+	state.twinkle_enabled = false
+	state.time_mode = "custom"
+	state.latitude_deg = 48.5
+	state.longitude_deg = 17.25
+	state.utc_offset_minutes = 120
+	state.night_hour = 21.5
+	state.set_custom_datetime(2028, 2, 29, 23, 59, 58.5, -300)
+	check.call(GraphicsSettings.save_sky(path, state.to_dict()) == OK, "Sky preferences save through GraphicsSettings (temp dir)")
+	var stored := GraphicsSettings.load_sky(path)
+	check.call(stored.get("sky_mode") == "classic" and stored.get("style_preset") == "vivid" and stored.get("twinkle_enabled") == false, "GraphicsSettings [sky] section holds the saved keys")
+	var reloaded = SkyState.new()
+	reloaded.from_dict(GraphicsSettings.load_sky(path))
+	check.call(reloaded.sky_mode == "classic" and reloaded.style_preset == "vivid" and reloaded.time_mode == "custom" and absf(reloaded.latitude_deg - 48.5) < 1e-9 and reloaded.utc_offset_minutes == -300 and absf(reloaded.night_hour - 21.5) < 1e-9, "Sky preferences reload into a fresh state")
+	check.call(reloaded.custom_year == 2028 and reloaded.custom_month == 2 and reloaded.custom_day == 29 and reloaded.custom_hour == 23 and reloaded.custom_minute == 59 and absf(reloaded.custom_second - 58.5) < 1e-9, "Custom datetime and its zone persist through the preference dict")
+	var defaults := GraphicsSettings.load_sky(directory.path_join("missing.cfg"))
+	check.call(defaults.get("sky_mode") == "astronomical" and defaults.get("style_preset") == "storybook", "A missing preferences file yields the astronomical defaults")
+	DirAccess.remove_absolute(path)

@@ -172,6 +172,30 @@ func run() -> void:
 		if arg.begins_with("--hitch-seconds="): comparison.hitch_seconds = clampf(float(arg.trim_prefix("--hitch-seconds=")), 1.0, 600.0)
 		if arg.begins_with("--hitch-views="): comparison.hitch_gameplay_views = Array(PackedStringArray(arg.trim_prefix("--hitch-views=").split(",", false)))
 		if arg.begins_with("--hitch-dir="): comparison.hitch_output_dir = arg.trim_prefix("--hitch-dir=")
+		if arg.begins_with("--sky-bench-phase="):
+			var sky_phase_value: String = arg.trim_prefix("--sky-bench-phase=").to_lower()
+			if sky_phase_value not in ["day", "evening", "night"]:
+				push_error("Unknown --sky-bench-phase; use day, evening or night")
+				comparison.free()
+				quit(1)
+				return
+			comparison.sky_bench_phase = sky_phase_value
+		if arg.begins_with("--sky-bench-mode="):
+			var sky_mode_value: String = arg.trim_prefix("--sky-bench-mode=").to_lower()
+			if sky_mode_value not in ["classic", "astronomical"]:
+				push_error("Unknown --sky-bench-mode; use classic or astronomical")
+				comparison.free()
+				quit(1)
+				return
+			comparison.sky_bench_mode = sky_mode_value
+		if arg.begins_with("--sky-bench-renderer="):
+			var sky_renderer_value: String = arg.trim_prefix("--sky-bench-renderer=").to_lower()
+			if sky_renderer_value not in ["auto", "shader", "standard"]:
+				push_error("Unknown --sky-bench-renderer; use auto, shader or standard")
+				comparison.free()
+				quit(1)
+				return
+			comparison.sky_bench_renderer = sky_renderer_value
 		if arg.begins_with("--steady-from="): comparison.steady_from = clampf(float(arg.trim_prefix("--steady-from=")), 0.0, 600.0)
 		if arg.begins_with("--perf-fixes=") and not PerfFixes.apply(arg.trim_prefix("--perf-fixes=")):
 			push_error("Unknown --perf-fixes: " + arg)
@@ -215,6 +239,11 @@ func run() -> void:
 		return
 	elif comparison.hitch_no_probes:
 		push_error("--hitch-no-probes requires --hitch-gameplay")
+		comparison.free()
+		quit(1)
+		return
+	elif not comparison.sky_bench_phase.is_empty() or not comparison.sky_bench_mode.is_empty() or not comparison.sky_bench_renderer.is_empty():
+		push_error("--sky-bench-phase/--sky-bench-mode/--sky-bench-renderer require --hitch-gameplay")
 		comparison.free()
 		quit(1)
 		return

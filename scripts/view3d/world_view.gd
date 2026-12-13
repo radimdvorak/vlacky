@@ -110,6 +110,7 @@ const HouseArt := preload("res://scripts/house_art.gd")
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
 const SurfaceDetails := preload("res://scripts/view3d/surface_details.gd")
 const SignModels := preload("res://scripts/view3d/sign_models.gd")
+const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
 var distance_details := SurfaceDetails.supported(OS.get_name(), RenderingServer.get_video_adapter_name())
 var textured_details := distance_details
 var _detail_material: StandardMaterial3D
@@ -118,12 +119,16 @@ var _ballast_style := 0
 # Set before building to force either path in an isolated diagnostic scene.
 var shadow_compatibility := ShadowCompatibility.detect()
 var environment := Environment.new()
-var _environment_evening := false
+var _environment_phase := "day"
 var _environment_weather := ""
 var _environment_soft := false
 var _environment_set := false
 # Gradient sky; its colours follow time of day and weather (see _sync_environment).
 var _sky_material := ProceduralSkyMaterial.new()
+## Shared sky state (owned by Main, passed by ViewMode before _ready) and
+## the star sphere node built from it; null state gets a default in the sky.
+var sky_state = null
+var astronomical_sky = null
 # The ground fades into the horizon colour beyond the scenery with vertex
 # colours only: screen-space fog cost several ms on the phone GPU.
 const HORIZON_OFFSETS := [0.0, 8.0, 20.0, 45.0, 90.0, 160.0, 280.0]
@@ -372,6 +377,10 @@ func _ready() -> void:
 	add_child(boat_root)
 	_horizon_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_horizon_ring)
+	astronomical_sky = AstronomicalSky.new()
+	astronomical_sky.state = sky_state
+	add_child(astronomical_sky)
+	sky_state = astronomical_sky.state
 	var env := WorldEnvironment.new()
 	var settings := environment
 	settings.background_mode = Environment.BG_SKY
@@ -1787,12 +1796,14 @@ func pose_for(id: int):
 	return pose if pose != null else _live_payload_poses.get(id)
 
 
-func sync() -> void:
+func sync(delta := 0.0) -> void:
 	if source == null or build_running: return
 	Probe.begin("view.sync")
 	Probe.begin("view.environment")
 	_sync_environment()
 	Probe.end()
+	if astronomical_sky != null:
+		astronomical_sky.refresh(source, delta, delta <= 0.0)
 	if _geometry_dirty:
 		var builds := geometry_builds
 		ensure_built(source)
@@ -1916,14 +1927,15 @@ func set_sky(enabled: bool) -> void:
 
 
 func _sync_environment() -> void:
-	if _environment_set and _environment_evening == source.evening and _environment_weather == source.weather and _environment_soft == soft_daylight: return
+	if _environment_set and _environment_phase == source.day_phase and _environment_weather == source.weather and _environment_soft == soft_daylight: return
 	_environment_set = true
-	_environment_evening = source.evening
+	_environment_phase = source.day_phase
 	_sync_christmas_lights(source.evening)
-	chimney_smoke.set_evening(source.evening)
+	chimney_smoke.set_day_phase(source.day_phase)
 	_environment_weather = source.weather
 	_environment_soft = soft_daylight
-	var dusk := source.evening
+	var night := source.day_phase == "night"
+	var dusk := source.is_evening()
 	var cloudy := Weather.is_cloudy(source.weather)
 	var sky_top: Color
 	var horizon: Color
@@ -1931,7 +1943,18 @@ func _sync_environment() -> void:
 	# flat top face gets about 1.7 * ambient + 1.9 * sun. Levels are chosen so a lit
 	# top stays near 1.0 (palette colours are not clipped, which used to turn the
 	# grass into flat lime): a warm sun against a cool ambient shade.
-	if dusk:
+	if night:
+		# A readable storybook midnight blue, never black: cool ambient plus
+		# the existing sun as a faint moonlight key (no new dynamic lights).
+		environment.ambient_light_color = Color("7b95c4")
+		environment.ambient_light_energy = 0.21
+		sun.light_color = Color("9bb4dc")
+		_sun_energy = 0.11
+		sky_top = Color("182438") if cloudy else Color("0c1830")
+		horizon = Color("28364c") if cloudy else Color("1e3150")
+		_ground_lit = Color(0.13, 0.18, 0.30)
+		_ground_far_lit = Color(0.16, 0.22, 0.36)
+	elif dusk:
 		environment.ambient_light_color = Color("b6bfd7")
 		environment.ambient_light_energy = 0.32
 		sun.light_color = Color("efbb94")
@@ -1967,7 +1990,10 @@ func _sync_environment() -> void:
 		horizon = Color("dcebf0")
 		_ground_lit = Color(1.15, 1.18, 1.08)
 		_ground_far_lit = Color(1.77, 1.92, 1.41)
-	sun.rotation_degrees.x = -22 if dusk else -55
+	# Night shares the evening sun pitch (-22): painted shadow masks and
+	# live hybrid/cab shadows then have identical length, and the
+	# Evening <-> Night switch needs no second mask set baked.
+	sun.rotation_degrees.x = -22 if (night or dusk) else -55
 	refresh_sun()
 	if painted_shadows or hybrid_shadows: ground_shadows.refresh(self)
 	_sky_material.sky_top_color = sky_top
@@ -1982,7 +2008,7 @@ func _sync_environment() -> void:
 	environment.fog_enabled = source.weather == "fog"
 	environment.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	environment.fog_light_color = horizon
-	environment.fog_light_energy = 0.85
+	environment.fog_light_energy = 0.65 if night else 0.85
 	environment.fog_density = 0.025
 	environment.fog_sky_affect = 1.0
 

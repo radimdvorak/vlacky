@@ -100,6 +100,34 @@ func _run() -> void:
 	expected.landscape = [[-4, 5, "forest"], [7, -9, "field"]]
 	_world._landscape.cells = {Vector2i(-4, 5): "forest", Vector2i(7, -9): "field"}
 	_check(Store.validate(expected), "Complex completed world validates")
+	_check(expected.evening and expected.day_phase == "evening", "Saved world carries both the evening bool and day_phase")
+	var v41_evening := expected.duplicate(true)
+	v41_evening.version = 41
+	v41_evening.erase("day_phase")
+	v41_evening = Store._upgrade(v41_evening)
+	_check(Store.validate(v41_evening) and v41_evening.day_phase == "evening", "Version-41 evening world migrates to day_phase evening")
+	var v41_day := expected.duplicate(true)
+	v41_day.version = 41
+	v41_day.evening = false
+	v41_day.erase("day_phase")
+	v41_day = Store._upgrade(v41_day)
+	_check(Store.validate(v41_day) and v41_day.day_phase == "day", "Version-41 day world migrates to day_phase day")
+	var bad_phase := expected.duplicate(true)
+	bad_phase.day_phase = "midnight"
+	_check(not Store.validate(bad_phase), "Invalid day_phase is rejected")
+	var inconsistent_phase := expected.duplicate(true)
+	inconsistent_phase.day_phase = "night"
+	inconsistent_phase.evening = false
+	_check(not Store.validate(inconsistent_phase), "day_phase contradicting the evening bool is rejected")
+	var evening_snapshot := Main.HistoryState.capture(_world)
+	_world._set_day_phase("night")
+	_check(_world._day_phase == "night" and _world._evening and Store.capture(_world).day_phase == "night", "Night phase saves while the evening bool stays true for old readers")
+	var night_snapshot := Main.HistoryState.capture(_world)
+	Main.HistoryState.apply(_world, evening_snapshot)
+	_check(_world._day_phase == "evening", "Undo snapshot restores the evening phase")
+	Main.HistoryState.apply(_world, night_snapshot)
+	_check(_world._day_phase == "night", "Redo snapshot restores the night phase")
+	_world._set_day_phase("evening")
 	_check(expected.tracks.size() == 4 and _world._track_layer.get_child_count() > 4, "Snapshot excludes hidden history paths")
 	_check(expected.cargo[0].parent == "wagon" and expected.cargo[1].parent == "ground" and expected.cargo[2].parent == "station", "Snapshot retains all cargo parent types")
 	_check(_world._save_world() == OK and FileAccess.file_exists(path), "Save creates primary JSON file")
@@ -112,6 +140,24 @@ func _run() -> void:
 	_check(not actual.has("music_enabled") and not actual.has("music_volume") and not actual.has("playlist_id"), "The shared world snapshot carries no audio settings")
 	_check(not _world._soundscape.enabled and _world._toolbar._music.icon_action == Action.MUSIC_OFF, "Actual JSON restart keeps music off from audio.cfg and shows the crossed-out note")
 	_check(is_equal_approx(_world._soundscape.volume, 0.23) and is_equal_approx(float(_world._audio.values.music_volume), 0.23), "Actual JSON restart restores the independent music volume from audio.cfg")
+	# Night through a real disk round trip + undo/redo traversal in the
+	# reloaded world (beyond the in-memory HistoryState checks above).
+	_check(_world._day_phase == "evening", "Reloaded world keeps the saved evening phase")
+	_world.record_object_history = true
+	_world._set_day_phase("night")
+	_check(_world._day_phase == "night" and _world._evening, "Loaded world switches to night (evening bool stays true)")
+	_check(_world._save_world() == OK, "Night world saves to disk")
+	_check(Store.load_world(path).data.day_phase == "night", "Night phase survives the JSON round trip")
+	_world._undo_last_track()
+	_check(_world._day_phase == "evening", "Undo in the loaded world returns to evening")
+	_world._redo_last_action()
+	_check(_world._day_phase == "night", "Redo in the loaded world returns to night")
+	_world._set_day_phase("evening")
+	_check(_world._save_world() == OK, "Evening restored and saved again for the checks below")
+	_world.record_object_history = false
+	_world._history.clear()
+	_world._redo_stack.clear()
+	_world._update_history_buttons()
 	var old_volume := expected.duplicate(true)
 	old_volume.version = 21
 	old_volume.erase("music_volume")
@@ -1471,7 +1517,7 @@ func _season_auto_save() -> void:
 	old.erase("season_auto_minutes")
 	old.erase("season_auto_remaining")
 	old = Store._upgrade(old)
-	_check(Store.validate(old) and old.version == 41 and old.season == "spring" and old.season_auto == false and int(old.season_auto_minutes) == 10 and is_equal_approx(float(old.season_auto_remaining), 600.0), "Version 40 worlds migrate to the cycle off at ten minutes and keep their season")
+	_check(Store.validate(old) and old.version == 42 and old.season == "spring" and old.season_auto == false and int(old.season_auto_minutes) == 10 and is_equal_approx(float(old.season_auto_remaining), 600.0), "Version 40 worlds migrate to the cycle off at ten minutes and keep their season")
 
 
 ## A figure walking to a playground or to a station is saved with its goal. The station list is typed,

@@ -76,6 +76,52 @@ static func save_shadows(path: String, enabled: bool) -> Error:
 	return _save_config(path, config)
 
 
+## Astronomical-sky preferences (section [sky]): a device preference like
+## the graphics keys above, never part of a saved world. Missing or invalid
+## keys fall back to the defaults in `sky_defaults`.
+static func sky_defaults() -> Dictionary:
+	return {
+		"sky_mode": "astronomical",
+		"sky_time_mode": "game",
+		"style_preset": "storybook",
+		"twinkle_enabled": true,
+		"latitude_deg": 49.0,
+		"longitude_deg": 16.0,
+		"utc_offset_minutes": 60,
+		"night_hour": 22.0,
+		"custom_year": 2026,
+		"custom_month": 7,
+		"custom_day": 15,
+		"custom_hour": 22,
+		"custom_minute": 30,
+		"custom_second": 0.0,
+	}
+
+
+static func load_sky(path: String) -> Dictionary:
+	var values := sky_defaults()
+	var config := ConfigFile.new()
+	if config.load(path) != OK: return values
+	for key in values:
+		var value = config.get_value("sky", key, values[key])
+		if typeof(value) == typeof(values[key]):
+			values[key] = value
+	return values
+
+
+## Stores only the known [sky] keys, through the same atomic tmp+rename
+## write as every other device preference in this file.
+static func save_sky(path: String, values: Dictionary) -> Error:
+	var config := ConfigFile.new()
+	var load_error := config.load(path)
+	# A file that exists but cannot be parsed keeps its content; only a missing file starts empty.
+	if load_error != OK and load_error != ERR_FILE_NOT_FOUND: return load_error
+	for key in sky_defaults():
+		if values.has(key):
+			config.set_value("sky", key, values[key])
+	return _save_config(path, config)
+
+
 static func _save_config(path: String, config: ConfigFile) -> Error:
 	var temporary := path + ".tmp"
 	var error := config.save(temporary)

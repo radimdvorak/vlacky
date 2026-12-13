@@ -1,0 +1,13 @@
+HYG Database v4.1 -- David Nash / Astronomy Nexus
+https://github.com/astronexus/HYG-Database
+
+The star positions, magnitudes and colours in data/astronomy/hyg_stars.bin
+were derived from the HYG Database v4.1 (hygdata_v41.csv), a curated
+compilation based on the Hipparcos, Yale Bright Star, Gliese and other
+catalogues. HYG v4.1 and this derived data file are licensed under the
+Creative Commons Attribution-ShareAlike 4.0 International License
+(CC BY-SA 4.0); see data/astronomy/LICENSE for the full license text and
+the scope note (the game code itself remains MIT-licensed).
+
+Suggested citation: Nash, D. (Astronomy Nexus), HYG Database v4.1,
+https://github.com/astronexus/HYG-Database (CC BY-SA 4.0).

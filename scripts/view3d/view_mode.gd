@@ -104,6 +104,20 @@ var _auto_button: Button
 ## Quick switch between the bird's-eye view and the cab, big and always at the bottom.
 var _bird_button: Button
 var _cab_button: Button
+## Collapsed-by-default experiment panel for the astronomical sky (3D only,
+## Evening/Night only); the toggle stays out of the children's way.
+var _sky_toggle: Button
+var _sky_panel: PanelContainer
+var _sky_status: Label
+var _sky_open := false
+var _sky_clock := 0.0
+var _sky_phase_buttons: Array[Button] = []
+var _sky_season_buttons: Array[Button] = []
+var _sky_hour_buttons: Array[Button] = []
+var _sky_style_buttons: Array[Button] = []
+var _sky_pause_button: Button
+var _sky_twinkle_button: Button
+var _sky_mode_button: Button
 const CHASE_DISTANCE := {"car": 2.1, "bus": 3.2, "locomotive": 4.4, "boat": 2.3}
 const CHASE_HEIGHT := {"car": 0.5, "bus": 0.9, "locomotive": 1.1, "boat": 0.85}
 ## A figure is smaller than a vehicle: the camera stands closer and lower behind it.
@@ -192,6 +206,7 @@ func _ready() -> void:
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	container.add_child(viewport)
 	view = View.new()
+	view.sky_state = world.get("sky_state")
 	view.options = render_options.copy()
 	view.model_lod_enabled = view.options.uses_model_lod()
 	if view.options.uses_painted_ground(OS.get_name(), RenderingServer.get_video_adapter_name()): view.use_painted_shadows()
@@ -258,6 +273,7 @@ func _ready() -> void:
 	_notice.add_child(notice_box)
 	_controls.add_child(_notice)
 	_notice.hide()
+	_build_sky_panel()
 	view.build_progress_changed.connect(_set_notice_progress)
 	container.hide()
 	_look_reset.hide()
@@ -511,6 +527,177 @@ func _toy_button(icon: String, tip: String, action: Callable) -> Button:
 	return button
 
 
+## Compact experiment panel for the astronomical sky. Collapsed behind one
+## star toggle (top right, 3D Evening/Night with the astronomical sky on);
+## it only drives the shared SkyState and world phase/season, so the
+## children's toolbar keeps its exact shape.
+func _build_sky_panel() -> void:
+	_sky_toggle = CabPicker.ToyButton.new()
+	_sky_toggle.icon_name = Icons.STAR
+	_sky_toggle.tooltip_text = "Obloha"
+	_sky_toggle.focus_mode = Control.FOCUS_NONE
+	_sky_toggle.custom_minimum_size = Vector2(52, 52)
+	_sky_toggle.pressed.connect(func(): _sky_open = not _sky_open)
+	_sky_toggle.mouse_filter = Control.MOUSE_FILTER_STOP
+	_sky_toggle.mouse_force_pass_scroll_events = false
+	_controls.add_child(_sky_toggle)
+	_sky_toggle.hide()
+	_sky_panel = PanelContainer.new()
+	_sky_panel.mouse_force_pass_scroll_events = false
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.09, 0.14, 0.22, 0.94)
+	style.set_corner_radius_all(14)
+	style.set_content_margin_all(12)
+	_sky_panel.add_theme_stylebox_override("panel", style)
+	_controls.add_child(_sky_panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 7)
+	_sky_panel.add_child(box)
+	var title := Label.new()
+	title.text = "Noční obloha"
+	title.add_theme_font_size_override("font_size", 15)
+	title.add_theme_color_override("font_color", Color("eef2e6"))
+	box.add_child(title)
+	_sky_status = Label.new()
+	_sky_status.add_theme_font_size_override("font_size", 13)
+	_sky_status.add_theme_color_override("font_color", Color("b9c9e6"))
+	box.add_child(_sky_status)
+	_sky_phase_buttons = _sky_row(box, ["Den", "Večer", "Noc"], func(index: int): _sky_set_phase(index))
+	_sky_season_buttons = _sky_row(box, ["Jaro", "Léto", "Podzim", "Zima"], func(index: int): _sky_set_season(index))
+	_sky_hour_buttons = _sky_row(box, ["21:00", "23:00", "01:00", "03:00"], func(index: int): _sky_set_night_hour([21.0, 23.0, 1.0, 3.0][index]))
+	_sky_row(box, ["−1 h", "+1 h"], func(index: int): _sky_shift_night_hour(-1.0 if index == 0 else 1.0))
+	_sky_pause_button = _sky_button(box, "Pauza", func(): _sky_toggle_pause())
+	_sky_style_buttons = _sky_row(box, ["Jemná", "Malebná", "Výrazná"], func(index: int): _sky_set_style(index))
+	_sky_twinkle_button = _sky_button(box, "Blikání", func(): _sky_toggle_twinkle())
+	_sky_mode_button = _sky_button(box, "Astronomická obloha", func(): _sky_toggle_mode())
+	_sky_panel.hide()
+
+
+func _sky_row(parent: Container, texts: Array, action: Callable) -> Array[Button]:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	parent.add_child(row)
+	var buttons: Array[Button] = []
+	for index in texts.size():
+		var button := Button.new()
+		button.text = texts[index]
+		button.toggle_mode = true
+		button.focus_mode = Control.FOCUS_NONE
+		button.custom_minimum_size = Vector2(0, 36)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size", 13)
+		button.pressed.connect(action.bind(index))
+		row.add_child(button)
+		buttons.append(button)
+	return buttons
+
+
+func _sky_button(parent: Container, text: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.toggle_mode = true
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(0, 36)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.add_theme_font_size_override("font_size", 13)
+	button.pressed.connect(action)
+	parent.add_child(button)
+	return button
+
+
+func _sky_state():
+	return world.get("sky_state") if world != null else null
+
+
+func _sky_set_phase(index: int) -> void:
+	var phases := ["day", "evening", "night"]
+	if world.has_method("_set_day_phase"):
+		world._set_day_phase(phases[index])
+
+
+func _sky_set_season(index: int) -> void:
+	var seasons := ["spring", "summer", "autumn", "winter"]
+	if world.has_method("_set_season"):
+		world._set_season(seasons[index])
+
+
+func _sky_set_night_hour(hour: float) -> void:
+	var state = _sky_state()
+	if state == null: return
+	state.time_mode = "game"
+	state.night_hour = hour
+	state.time.game_elapsed_seconds = 0.0
+
+
+func _sky_shift_night_hour(by_hours: float) -> void:
+	var state = _sky_state()
+	if state == null: return
+	state.time_mode = "game"
+	state.night_hour = fposmod(state.night_hour + by_hours, 24.0)
+	state.time.game_elapsed_seconds = 0.0
+
+
+func _sky_toggle_pause() -> void:
+	var state = _sky_state()
+	if state != null:
+		state.time_paused = not state.time_paused
+
+
+func _sky_set_style(index: int) -> void:
+	var state = _sky_state()
+	if state != null:
+		state.style_preset = ["subtle", "storybook", "vivid"][index]
+
+
+func _sky_toggle_twinkle() -> void:
+	var state = _sky_state()
+	if state != null:
+		state.twinkle_enabled = not state.twinkle_enabled
+
+
+func _sky_toggle_mode() -> void:
+	var state = _sky_state()
+	if state != null and world.has_method("_set_sky_astronomical"):
+		world._set_sky_astronomical(not state.is_astronomical())
+
+
+## Main calls this after the Obloha switch flips: snap the sphere now.
+func apply_sky_mode() -> void:
+	if view == null or view.astronomical_sky == null or view.source == null: return
+	view.astronomical_sky.snap_to(view.source)
+
+
+func _update_sky_panel(delta: float) -> void:
+	var state = _sky_state()
+	var show: bool = mode != MAP and not preparing and state != null and state.is_astronomical() and world._day_phase != "day"
+	_sky_toggle.visible = show
+	_sky_panel.visible = show and _sky_open
+	if not _sky_panel.visible:
+		return
+	_sky_clock += delta
+	if _sky_clock < 0.25:
+		return
+	_sky_clock = 0.0
+	var phases := ["day", "evening", "night"]
+	for index in _sky_phase_buttons.size():
+		_sky_phase_buttons[index].button_pressed = world._day_phase == phases[index]
+	var seasons := ["spring", "summer", "autumn", "winter"]
+	for index in _sky_season_buttons.size():
+		_sky_season_buttons[index].button_pressed = world._season == seasons[index]
+	for button in _sky_hour_buttons:
+		button.button_pressed = false
+	_sky_pause_button.button_pressed = state.time_paused
+	_sky_pause_button.text = "Pauza běhu oblohy" if state.time_paused else "Pauza"
+	for index in _sky_style_buttons.size():
+		_sky_style_buttons[index].button_pressed = state.style_preset == ["subtle", "storybook", "vivid"][index]
+	_sky_twinkle_button.button_pressed = state.twinkle_enabled
+	_sky_mode_button.button_pressed = state.is_astronomical()
+	_sky_mode_button.text = "Astronomická obloha" if state.is_astronomical() else "Klasická obloha"
+	var interval: float = float(world._season_auto_minutes) * 60.0 if world._season_auto_minutes in [5, 10, 20] else 600.0
+	var progress: float = clampf(1.0 - world._season_auto_remaining / interval, 0.0, 1.0) if world._season_auto and interval > 0.0 else 0.0
+	_sky_status.text = state.status_text(world._season, world._season_auto, progress)
+
+
 ## Third person (behind the vehicle) or from inside the cab; the choice is remembered.
 func toggle_chase() -> void:
 	world.set_chase_camera(not world.chase_camera)
@@ -573,6 +760,7 @@ func _drive_vehicle(vehicle_id: int, action: String) -> void:
 
 
 func _process(delta: float) -> void:
+	_update_sky_panel(delta)
 	if mode == MAP or preparing: return
 	# Season changes can also need new masks. Keep the old picture under the
 	# preparation notice while that work is spread over frames.
@@ -581,7 +769,7 @@ func _process(delta: float) -> void:
 		return
 	var started := Time.get_ticks_usec()
 	Probe.begin("controller.process")
-	view.sync()
+	view.sync(delta)
 	view.update_live(delta, world.simulation_paused)
 	Probe.begin("controller.camera")
 	var subject = view.pose_for(subject_id) if mode == CAB else null
@@ -862,6 +1050,10 @@ func _gesture(event: InputEvent) -> bool:
 		return true
 	if event is InputEventMouseButton:
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			# Wheel over an overlay (e.g. the sky experiment panel) is
+			# consumed here: consumed means set_input_as_handled() upstream,
+			# so the wheel never falls through to the 2D zoom either.
+			if _blocked(event.position): return true
 			_tap_possible = false
 			_tap_snapshot.clear()
 			if mode == LANDSCAPE:
@@ -933,6 +1125,8 @@ func _pick_cab(position: Vector2) -> void:
 
 func _blocked(position: Vector2) -> bool:
 	if input_blocker.is_valid() and input_blocker.call(position): return true
+	if _sky_toggle != null and _sky_toggle.visible and _sky_toggle.get_global_rect().has_point(position): return true
+	if _sky_panel != null and _sky_panel.visible and _sky_panel.get_global_rect().has_point(position): return true
 	return world._toolbar.contains(position) or world._toolbar.picker_open() or _cab_picker.hit_test(position) or [_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _bird_button, _cab_button].any(func(button): return button.visible and button.get_global_rect().has_point(position))
 
 
@@ -1134,6 +1328,18 @@ func _resize() -> void:
 	_bird_button.position = Vector2(mode_left, mode_bottom)
 	_cab_button.position = Vector2(mode_left + wide.x + gap, mode_bottom)
 	if _notice != null: _notice.position = (size - _notice.get_combined_minimum_size()) * 0.5
+	if _sky_toggle != null:
+		var sky_unit := 52.0 * scale
+		_sky_toggle.custom_minimum_size = Vector2(sky_unit, sky_unit)
+		_sky_toggle.size = Vector2(sky_unit, sky_unit)
+		var sky_top: float = world._toolbar.home_rect().end.y + 12.0 * scale if show_game_toolbar else 12.0 * scale
+		_sky_toggle.position = Vector2(size.x - sky_unit - 12.0 * scale, sky_top)
+		if _sky_panel != null:
+			var panel_size := _sky_panel.get_combined_minimum_size()
+			_sky_panel.size = panel_size
+			_sky_panel.position = Vector2(
+				clampf(size.x - panel_size.x - 12.0 * scale, 8.0 * scale, maxf(8.0 * scale, size.x - panel_size.x - 8.0 * scale)),
+				clampf(sky_top + sky_unit + 8.0 * scale, 8.0 * scale, maxf(8.0 * scale, size.y - panel_size.y - 8.0 * scale)))
 
 
 func _mark_overlay(node: Node) -> void:

@@ -56,6 +56,7 @@ Naměřená čísla a profily. Čísla se neupravují odhadem; nová měření p
 Koncepty a rozhodnutí o funkcích hry.
 
 - Lodičky a plachetnice: `boats-concept.md`, `boats-free-sailing.md`, `boats-model-proposal.md`, `boats-passengers-mvp.md`, `boats-piers.md`, `boat-streams.md`
+- Astronomická obloha: `astronomical-sky.md` (koncepce Astronomical Sky I–V, průzkum datových zdrojů, architektura, prototypy a výsledky Etapy I); A/B benchmark výkonu PC + Tab A7: [benchmarks/astronomical-sky-i-2026-12-13.json](benchmarks/astronomical-sky-i-2026-12-13.json)
 - Prvky krajiny a hry: `garden.md`, `playground.md`, `rocks.md`, `road-geometry.md`
 - Tablet a ovládání: `3d-gameplay-tablet.md` (parkoviště, depo, cestující), `3d-cab-selection.md` (přepínání kabin)
 

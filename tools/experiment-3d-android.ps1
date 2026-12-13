@@ -56,6 +56,12 @@ param(
     # -RenderScale only sets scaling_3d_scale, which does not resize the
     # Compatibility viewport, so hitch runs must use this switch instead.
     [ValidateRange(0.25,1.0)][double]$HitchViewportScale = 1.0,
+    # Astronomical-sky A/B for hitch_gameplay (empty keeps fixture defaults):
+    # light phase, sky mode and star renderer travel in the request JSON, so
+    # one installed APK serves the whole A/B (classic vs shader vs standard).
+    [ValidateSet('','day','evening','night')][string]$SkyBenchPhase = '',
+    [ValidateSet('','classic','astronomical')][string]$SkyBenchMode = '',
+    [ValidateSet('','auto','shader','standard')][string]$SkyBenchRenderer = '',
     # Skip the automatic MODEL_CAPTURE screencap pull (the in-app wait stays).
     [switch]$NoScreenshots,
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300,
@@ -88,6 +94,10 @@ if ($HitchWalkShader -and ($HitchWalkLimit -ne '16' -or -not ($RequestProfiles -
 if ($HitchWalkLimit -ne '' -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchWalkLimit applies only to -Profile hitch_gameplay.' }
 if ($HitchTrafficOff -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchTrafficOff applies only to -Profile hitch_gameplay.' }
 if ($HitchViewportScale -lt 1.0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchViewportScale applies only to -Profile hitch_gameplay.' }
+if (($SkyBenchPhase -or $SkyBenchMode -or $SkyBenchRenderer) -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-SkyBenchPhase/-SkyBenchMode/-SkyBenchRenderer apply only to -Profile hitch_gameplay.' }
+$SkyBenchPhase = $SkyBenchPhase.ToLowerInvariant()
+$SkyBenchMode = $SkyBenchMode.ToLowerInvariant()
+$SkyBenchRenderer = $SkyBenchRenderer.ToLowerInvariant()
 if (@($RequestProfiles | Where-Object { $_ -eq 'hitch_gameplay' }).Count -and $RenderScale -lt 1.0) { throw '-RenderScale does not resize the Compatibility viewport; use -HitchViewportScale for hitch_gameplay.' }
 if ($MeasureSeconds -gt 0 -and -not (@($RequestProfiles | Where-Object { $_ -eq 'hitch_gameplay' -or $_.StartsWith('gameplay') }).Count)) { throw '-MeasureSeconds applies to -Profile hitch_gameplay and to the gameplay profiles.' }
 # The pattern ignores case; the request and the variant check use upper case.
@@ -233,6 +243,9 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     if ($HitchThreshold -gt 0) { $request.hitch_threshold = $HitchThreshold }
     if ($HitchMinorThreshold -gt 0) { $request.hitch_minor_threshold = $HitchMinorThreshold }
     if ($HitchViews -ne 'both') { $request.hitch_views = @($HitchViews) }
+    if ($SkyBenchPhase) { $request.sky_phase = $SkyBenchPhase }
+    if ($SkyBenchMode) { $request.sky_mode = $SkyBenchMode }
+    if ($SkyBenchRenderer) { $request.sky_renderer = $SkyBenchRenderer }
     if ($HitchNoProbes) { $request.hitch_no_probes = $true }
     if ($HitchShadows) { $request.hitch_shadows = if ($HitchShadows -eq 'off') { 0 } else { 1 } }
     if ($HitchWalkLimit -ne '') { $request.hitch_walk_limit = [int]$HitchWalkLimit }

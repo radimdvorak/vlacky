@@ -1,0 +1,139 @@
+{
+  "format": "AST1 version 1: header (magic, version, count, reserved) + 16-byte little-endian records (ra_rad f32, dec_rad f32, vmag_milli i16, bv_milli i16, hr_id u16, flags u16)",
+  "source": "HYG Database v4.1 (Astronomy Nexus, David Nash)",
+  "source_url": "https://raw.githubusercontent.com/astronexus/HYG-Database/main/hyg/CURRENT/hygdata_v41.csv",
+  "license": "CC BY-SA 4.0 (data file hyg_stars.bin only; game code remains MIT)",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0/legalcode",
+  "attribution": "David Nash / Astronomy Nexus; HYG v4.1 compiled from Hipparcos, Yale Bright Star, Gliese and other catalogues",
+  "input_sha256": "d9f69fd86bbf90a4e4d52b4c5c53eacfa6dfc0bfdef85bfd94f095e0bebe4ebd",
+  "output_sha256": "b8cc4691a6dc833418954769f0ea7097f5983ebefc93f9e54dc165bceb6475a6",
+  "star_count": 5070,
+  "max_mag": 6.0,
+  "magnitude_range": {
+    "min": -1.44,
+    "max": 6.0
+  },
+  "skipped": {
+    "sun": 1,
+    "invalid": 0,
+    "duplicate": 0,
+    "too_faint": 114555,
+    "no_magnitude": 0
+  },
+  "units": "HYG ra in hours (0..24) -> ra_rad = ra * pi/12; dec in degrees -> dec_rad = radians(dec); ci = B-V (empty -> fallback 0.45, flag bit 0 = 0); hr empty -> 0",
+  "control_stars": [
+    {
+      "hr_id": 424,
+      "name": "Polaris",
+      "vmag": 1.97,
+      "bv": 0.636,
+      "ra_hours": 2.52975,
+      "dec_deg": 89.264109
+    },
+    {
+      "hr_id": 2491,
+      "name": "Sirius",
+      "vmag": -1.44,
+      "bv": 0.009,
+      "ra_hours": 6.752481,
+      "dec_deg": -16.716116
+    },
+    {
+      "hr_id": 7001,
+      "name": "Vega",
+      "vmag": 0.03,
+      "bv": -0.001,
+      "ra_hours": 18.61564,
+      "dec_deg": 38.783692
+    },
+    {
+      "hr_id": 2061,
+      "name": "Betelgeuse",
+      "vmag": 0.45,
+      "bv": 1.5,
+      "ra_hours": 5.919529,
+      "dec_deg": 7.407063
+    },
+    {
+      "hr_id": 1713,
+      "name": "Rigel",
+      "vmag": 0.18,
+      "bv": -0.03,
+      "ra_hours": 5.242298,
+      "dec_deg": -8.20164
+    },
+    {
+      "hr_id": 7924,
+      "name": "Deneb",
+      "vmag": 1.25,
+      "bv": 0.092,
+      "ra_hours": 20.690532,
+      "dec_deg": 45.280338
+    },
+    {
+      "hr_id": 7557,
+      "name": "Altair",
+      "vmag": 0.76,
+      "bv": 0.221,
+      "ra_hours": 19.846388,
+      "dec_deg": 8.868322
+    },
+    {
+      "hr_id": 5340,
+      "name": "Arcturus",
+      "vmag": -0.05,
+      "bv": 1.239,
+      "ra_hours": 14.26103,
+      "dec_deg": 19.18241
+    },
+    {
+      "hr_id": 4301,
+      "name": "Dubhe",
+      "vmag": 1.81,
+      "bv": 1.061,
+      "ra_hours": 11.062155,
+      "dec_deg": 61.751033
+    },
+    {
+      "hr_id": 5191,
+      "name": "Alkaid",
+      "vmag": 1.85,
+      "bv": -0.099,
+      "ra_hours": 13.792354,
+      "dec_deg": 49.313265
+    },
+    {
+      "hr_id": 1708,
+      "name": "Capella",
+      "vmag": 0.08,
+      "bv": 0.795,
+      "ra_hours": 5.27815,
+      "dec_deg": 45.997991
+    },
+    {
+      "hr_id": 3982,
+      "name": "Regulus",
+      "vmag": 1.36,
+      "bv": -0.087,
+      "ra_hours": 10.139532,
+      "dec_deg": 11.967207
+    },
+    {
+      "hr_id": 1457,
+      "name": "Aldebaran",
+      "vmag": 0.87,
+      "bv": 1.538,
+      "ra_hours": 4.598677,
+      "dec_deg": 16.509301
+    },
+    {
+      "hr_id": 1852,
+      "name": "Mintaka",
+      "vmag": 2.25,
+      "bv": -0.175,
+      "ra_hours": 5.533445,
+      "dec_deg": -0.299092
+    }
+  ],
+  "build_command": "python tools/astronomy/build_star_catalog.py --input <hygdata_v41.csv> (offline replay) or without --input to download v4.1"
+}

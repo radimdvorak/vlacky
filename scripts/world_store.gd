@@ -31,7 +31,7 @@ const Boat := preload("res://scripts/boat.gd")
 const Soundscape := preload("res://scripts/soundscape.gd")
 const EntityState := preload("res://scripts/entity_state.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
-const VERSION := 41
+const VERSION := 42
 ## Passing pools (tůňky) a stream may hold; each is a centre point on the stream.
 const MAX_POOLS := 16
 const MAX_FILE_BYTES := 64 * 1024 * 1024
@@ -647,6 +647,9 @@ static func _upgrade(data: Dictionary) -> Dictionary:
 		data["season_auto"] = false
 		data["season_auto_minutes"] = Appearance.SEASON_AUTO_DEFAULT_MINUTES
 		data["season_auto_remaining"] = float(Appearance.SEASON_AUTO_DEFAULT_MINUTES) * 60.0
+	if data.get("version") == 41:
+		data.version = 42  # The light phase is explicit now: day, evening or night.
+		data["day_phase"] = "evening" if data.get("evening", false) else "day"
 	return data
 
 

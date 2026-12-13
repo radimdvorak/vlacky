@@ -53,6 +53,7 @@ const TRASH_BODY := "trash_body"
 const TRASH_LID := "trash_lid"
 const SUN := "sun"
 const MOON := "moon"
+const STAR := "star"
 const TABLET := "tablet"
 const AUTO := "auto"
 const SEASON_AUTO := "season_auto"
@@ -111,6 +112,7 @@ const TEXTURES := {
 	TRASH_LID: preload("res://assets/icons/tabler/trash-lid.svg"),
 	SUN: preload("res://assets/icons/tabler/sun.svg"),
 	MOON: preload("res://assets/icons/tabler/moon.svg"),
+	STAR: preload("res://assets/icons/custom/star.svg"),
 	TABLET: preload("res://assets/icons/tabler/device-tablet.svg"),
 	AUTO: preload("res://assets/icons/tabler/contrast.svg"),
 	SEASON_AUTO: preload("res://assets/icons/tabler/refresh.svg"),
