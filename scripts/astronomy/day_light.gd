@@ -124,8 +124,8 @@ static func keyframe(phase: String, weather: String, soft_daylight: bool, moon_a
 			var horizon := Color("28364c") if cloudy else Color("1e3150")
 			var bright := 0.70 + 0.50 * eff
 			var frame := _frame(Color("7b95c4"), 0.21 * k, Color("9bb4dc"), 0.11 * k if moon_alt_deg > 0.0 else 0.0,
-				top * (0.78 + 0.35 * eff), horizon * (0.78 + 0.35 * eff),
-				Color(0.13, 0.18, 0.30) * bright, Color(0.16, 0.22, 0.36) * bright,
+				_rgb_scaled(top, 0.78 + 0.35 * eff), _rgb_scaled(horizon, 0.78 + 0.35 * eff),
+				_rgb_scaled(Color(0.13, 0.18, 0.30), bright), _rgb_scaled(Color(0.16, 0.22, 0.36), bright),
 				true, 0.0, clampf(1.0 - 0.25 * eff, 0.0, 1.0), true, 1.0)
 			frame["shadow_strength"] = (0.25 * k if moon_alt_deg > 0.0 else 0.0) * (0.52 if cloudy else 1.0)
 			frame["moon_light"] = eff
@@ -211,6 +211,12 @@ static func sample(sun_alt_deg: float, sun_rising: bool, moon_alt_deg: float, mo
 			dominant = phase
 	result["phase"] = dominant
 	return result
+
+
+## Scales only the RGB channels (`Color * float` would scale alpha too
+## and leave the night colors slightly non-opaque).
+static func _rgb_scaled(color: Color, factor: float) -> Color:
+	return Color(color.r * factor, color.g * factor, color.b * factor, color.a)
 
 
 static func _scaled(color: Color, weight: float) -> Color:

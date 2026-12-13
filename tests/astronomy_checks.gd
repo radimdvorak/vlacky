@@ -922,11 +922,17 @@ static func _preference_checks(check: Callable) -> void:
 ## stay finite and progress accumulation is deterministic over 10 days.
 static func _daylight_checks(check: Callable) -> void:
 	for alt in [-20.0, -4.0, 0.0, 6.0, 30.0]:
-		var auto_sample: Dictionary = DayLight.sample(alt, true, 20.0, 0.5, true, "", "clear", true)
+		var auto_sample: Dictionary = DayLight.sample(alt, true, 20.0, 0.5, true, "", "clear" if alt > -10.0 else "fog", true)
 		var opaque := true
 		for key in ["ambient_color", "sun_color", "sky_top", "sky_horizon", "ground_lit", "ground_far_lit"]:
 			opaque = opaque and is_equal_approx(Color(auto_sample[key]).a, 1.0)
 		check.call(opaque, "Automatic DayLight colors stay opaque (alpha 1) at Sun altitude %.0f" % alt)
+	for moon_k in [0.0, 1.0]:
+		var manual_night: Dictionary = DayLight.sample(-30.0, false, 40.0, moon_k, false, "night", "clear", true)
+		var night_opaque := true
+		for key in ["ambient_color", "sun_color", "sky_top", "sky_horizon", "ground_lit", "ground_far_lit"]:
+			night_opaque = night_opaque and is_equal_approx(Color(manual_night[key]).a, 1.0)
+		check.call(night_opaque, "Manual Night colors stay opaque (alpha 1) at moon illumination %.0f" % moon_k)
 	var day: Dictionary = DayLight.sample(40.0, true, 30.0, 0.5, false, "day", "clear", false)
 	check.call(day["ambient_color"] == Color("b9c9e6") and is_equal_approx(day["ambient_energy"], 0.41)
 		and day["sun_color"] == Color("ffeccc") and is_equal_approx(day["sun_energy"], 0.36)
