@@ -1098,6 +1098,27 @@ func _day_clock_3d_checks(toolbar) -> void:
 	_world._set_day_phase("day")
 	view._env_last_apply_msec = 0
 	view._sync_environment()
+	# Horizon gradient texture (review P2): the material never wraps the
+	# gradient, a light change reuses the one image/texture through
+	# update() (zero new allocations), and a far-light-only change still
+	# rewrites the gradient (every input is in the cache key).
+	_check(view._horizon_std_material != null and not view._horizon_std_material.texture_repeat, "Horizon gradient texture does not wrap (repeat disabled)")
+	var hz_creates: int = view.horizon_texture_creates
+	var hz_updates: int = view.horizon_texture_updates
+	var hz_texture = view._horizon_std_material.albedo_texture
+	_world._set_day_phase("evening")
+	view._env_last_apply_msec = 0
+	view._sync_environment()
+	_check(view.horizon_texture_creates == hz_creates and view.horizon_texture_updates > hz_updates and view._horizon_std_material.albedo_texture == hz_texture, "Light change updates the horizon texture in place (%d creates, %d updates)" % [view.horizon_texture_creates, view.horizon_texture_updates])
+	hz_updates = view.horizon_texture_updates
+	var hz_far_before: Color = view._ground_far_lit
+	view._ground_far_lit = hz_far_before * 0.9
+	view._build_horizon()
+	_check(view.horizon_texture_updates > hz_updates and view.horizon_texture_creates == hz_creates, "Far-light-only change rewrites the horizon gradient")
+	view._ground_far_lit = hz_far_before
+	_world._set_day_phase("day")
+	view._env_last_apply_msec = 0
+	view._sync_environment()
 
 
 ## Automatic seasons across views: the countdown alone never rebuilds the
