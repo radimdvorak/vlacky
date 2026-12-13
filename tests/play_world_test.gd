@@ -239,7 +239,7 @@ func _environment_and_appearance() -> void:
 	_control_tap(Action.DAY)
 	_check(not _world._evening and _world._appearance.dark, "Scene daylight remains independent of dark game appearance")
 	await process_frame
-	var shade: Node = _world.get_children().filter(func(node): return "_paint" in node and node != _world._audio_panel)[0]
+	var shade: Node = _world.get_children().filter(func(node): return "_paint" in node and node != _world._audio_panel and node != _world._sky_panel)[0]
 	_check(not shade.visible, "Dark game appearance does not dim the daytime 2D scene")
 	_world._set_evening(true)
 	await process_frame

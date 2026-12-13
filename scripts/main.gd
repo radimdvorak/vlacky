@@ -54,10 +54,12 @@ var _weather: String:
 const Soundscape := preload("res://scripts/soundscape.gd")
 const AudioSettings := preload("res://scripts/audio_settings.gd")
 const AudioSettingsPanel := preload("res://scripts/audio_settings_panel.gd")
+const SkySettingsPanel := preload("res://scripts/sky_settings_panel.gd")
 const WorldGenerator := preload("res://scripts/world_generator.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 const SkyState := preload("res://scripts/astronomy/sky_state.gd")
+const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 const DayLight := preload("res://scripts/astronomy/day_light.gd")
 const RoadSidewalks := preload("res://scripts/road_sidewalks.gd")
@@ -72,6 +74,8 @@ var audio_settings_path := "user://audio.cfg"
 var android_import_source := ""
 var _audio := AudioSettings.new()
 var _audio_panel: CanvasLayer
+## Pokročilý panel Obloha (☰ → Obloha, II-F); preference drží sky_state.
+var _sky_panel: CanvasLayer
 ## Session-only simulation gate. UI, editing, camera and saving keep running.
 ## New autonomous simulation processors should observe this alongside vehicles.
 var simulation_paused: bool:
@@ -589,14 +593,16 @@ func _ready() -> void:
 	_toolbar.undo_requested.connect(_undo_last_track)
 	_toolbar.return_requested.connect(_return_to_railway)
 	_toolbar.redo_requested.connect(_redo_last_action)
-	_toolbar.evening_requested.connect(_toggle_evening)
 	_toolbar.christmas_requested.connect(_toggle_christmas)
 	_toolbar.season_requested.connect(_set_season)
 	_toolbar.season_auto_requested.connect(_set_season_auto)
 	_toolbar.season_auto_minutes_requested.connect(_set_season_auto_minutes)
 	_toolbar.weather_requested.connect(_set_weather)
-	_toolbar.day_requested.connect(func(): _set_day_phase("day"))
-	_toolbar.night_requested.connect(func(): _set_day_phase("night"))
+	# II-F: one phase signal for the simple day row (a tap always sets the
+	# phase by hand and leaves automatic mode); Automaticky toggles II-C.
+	_toolbar.day_phase_requested.connect(_set_day_phase)
+	_toolbar.day_auto_requested.connect(func(enabled: bool): set_day_auto(enabled))
+	_toolbar.sky_settings_requested.connect(_open_sky_settings)
 	_toolbar.appearance_requested.connect(_set_appearance)
 	_toolbar.music_requested.connect(_set_music)
 	_toolbar.battery_saver_requested.connect(set_battery_saver)
@@ -636,6 +642,9 @@ func _ready() -> void:
 	_audio_panel.playlist_requested.connect(_set_audio_playlist)
 	_audio_panel.gesture_ended.connect(_flush_audio)
 	_audio_panel.closed.connect(_flush_audio)
+	_sky_panel = SkySettingsPanel.new()
+	add_child(_sky_panel)
+	_sky_panel.preference_changed.connect(_apply_sky_preference)
 	_apply_audio_settings()
 	_appearance.changed.connect(_apply_appearance)
 	_toolbar.reset_requested.connect(_request_world_reset)
@@ -3963,6 +3972,49 @@ func _set_evening(value: bool) -> void:
 		_set_day_phase("day")
 
 
+func _open_sky_settings() -> void:
+	_sky_panel.open(self, _toolbar.ui_scale())
+
+
+## II-F advanced sky panel: a device preference changed in `sky_state`
+## (place, time source, star style, seasonal day length…). Persist it like
+## the Obloha switch, drop the cached Sun events (place/date may have
+## moved) and re-sample the light so both views follow at once.
+func _apply_sky_preference() -> void:
+	if persistence_enabled:
+		GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
+	_day_events_key = ""
+	_apply_environment()
+	if view_mode != null and is_instance_valid(view_mode) and view_mode.has_method("apply_sky_mode"):
+		view_mode.apply_sky_mode()
+
+
+## Status block for the advanced sky panel: local civil date/time of the
+## day-clock instant, that date's sunrise/sunset (local, "—" in polar
+## day/night) and the Moon's illuminated share in percent.
+func sky_panel_status() -> Dictionary:
+	_ensure_day_events()
+	var time := sky_state.time
+	var progress := _season_progress_for_sky()
+	var offset := time.clock_offset_minutes(_season, _season_auto, progress)
+	var jd := sky_state.resolve_jd_utc(_season, _season_auto, progress)
+	var fields := SkyMath.calendar_from_julian_date(jd + float(offset) / 1440.0)
+	var moon: Dictionary = SunMoon.moon_state(jd, sky_state.latitude_deg, sky_state.longitude_deg)
+	return {
+		"date": "%d. %d. %d" % [int(fields["day"]), int(fields["month"]), int(fields["year"])],
+		"time": "%02d:%02d" % [int(fields["hour"]), int(fields["minute"])],
+		"sunrise": _local_time_text(time.clock_events.get("sunrise_jd_utc"), offset),
+		"sunset": _local_time_text(time.clock_events.get("sunset_jd_utc"), offset),
+		"moon_percent": roundi(clampf(float(moon.get("illuminated_fraction", 0.0)), 0.0, 1.0) * 100.0),
+	}
+
+
+func _local_time_text(jd_value, offset_minutes: int) -> String:
+	if not (jd_value is float or jd_value is int) or not is_finite(float(jd_value)): return "—"
+	var fields := SkyMath.calendar_from_julian_date(float(jd_value) + float(offset_minutes) / 1440.0)
+	return "%02d:%02d" % [int(fields["hour"]), int(fields["minute"])]
+
+
 ## The Obloha switch: flips between the astronomical and the classic sky
 ## and stores the choice as a device preference (never in the world save).
 func _set_sky_astronomical(value: bool) -> void:
@@ -4033,7 +4085,10 @@ func advance_day_clock(seconds: float) -> void:
 
 
 func _advance_day_clock(seconds: float, force_sample: bool) -> void:
-	if simulation_paused or not is_finite(seconds) or seconds <= 0.0:
+	# II-F: the Etapa I sky pause freezes the automatic clock too (manual
+	# already stopped inside `advance_manual_clock`); without this the
+	# progress ran on behind the frozen JD and jumped on unpause.
+	if simulation_paused or sky_state.time.time_paused or not is_finite(seconds) or seconds <= 0.0:
 		return
 	sky_state.time.clock_phase = _day_phase
 	sky_state.time.set_clock_progress(_day_progress)
@@ -4410,6 +4465,9 @@ func set_view_mode(value: int) -> void:
 		if value == ViewMode.MAP: return
 		view_mode = ViewMode.new(self)
 		add_child(view_mode)
+		# II-F: the modal sky panel owns its touches in 3D as well.
+		view_mode.input_blocker = func(point: Vector2) -> bool:
+			return _sky_panel != null and _sky_panel.opened and _sky_panel.contains_point(point)
 	view_mode.set_mode(value)
 
 
@@ -4514,6 +4572,7 @@ func _apply_appearance() -> void:
 	_toolbar.set_appearance(_appearance.mode, _appearance.dark)
 	if _updater != null: _updater.panel.set_dark(_appearance.dark)
 	if _crash_reports != null: _crash_reports.panel.set_dark(_appearance.dark)
+	if _sky_panel != null: _sky_panel.set_dark(_appearance.dark)
 	for car in _cars: car.queue_redraw()
 	for feature in _features:
 		if feature.can_rotate(): feature.refresh()
@@ -4542,7 +4601,7 @@ func _apply_environment() -> void:
 	if _station_preview != null:
 		_station_preview.winter = _season == "winter"
 		_station_preview.set_christmas(christmas_active(), _evening)
-	_toolbar.set_environment(_season, _evening, _season_auto, _season_auto_minutes, _day_phase)
+	_toolbar.set_environment(_season, _evening, _season_auto, _season_auto_minutes, _day_phase, _day_auto)
 	_toolbar.set_christmas(christmas_offered(), christmas_active())
 	for item in _cargo: item.queue_redraw()
 	_toolbar.set_weather(_weather)
