@@ -4,8 +4,12 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-- Když postavička sama přijde na kolotoč a sedne si, kolotoč se roztočí a pomalu zase zastaví, ve 2D i 3D.
+## [0.37.0] – 2026-12-13
+
+Roční období se mohou sama střídat, kolotoč se roztočí s příchozí postavičkou a na hřiště i do zahrady se chodí vchodem.
+
 - Roční období se v nabídce Prostředí mohou sama střídat: tlačítko Auto nechá krajinu, stromy i postavičky přejít z jara přes léto a podzim až do zimy a zpět. Tempo (rychle, normálně, pomalu) se ukáže jen při zapnutém Auto; ruční volbou období se automatika vypne.
+- Když postavička sama přijde na kolotoč a sedne si, kolotoč se roztočí a pomalu zase zastaví, ve 2D i 3D.
 - Postavičky teď chodí na hřiště a do zahrady vždy vchodem v plotě místo přes plot, a stejně tak z nich vchodem zase vycházejí.
 
 ## [0.36.0] – 2026-12-12
