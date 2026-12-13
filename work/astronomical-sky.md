@@ -116,7 +116,7 @@ Projekt Vláčky je licencován pod **MIT License** (`LICENSE`). Veškerá runti
 - **Výkonový dopad:** Cíl ≤ 0,5–1,0 ms na snímek na Tab A7, 1 draw call, ~80 KB v APK.
 - **Testování:** Nová tematická sada / kontroly astronomie + `world_store` + `view` + `UI` + plná regrese `Full` a `Play` + A/B benchmark PC/Tab A7.
 
-### Etapa II – Moon & Sun *(připravováno; neimplementovat před praktickým vyzkoušením Etapy I)*
+### Etapa II – Moon & Sun *(implementováno na experimentální větvi `experiment/astronomical-sky-ii`, čeká na vizuální posouzení uživatelem; výsledky v §11)*
 - **Rozsah:** Skutečná poloha Slunce a Měsíce (algoritmy MIT `cosinekitty/astronomy` v čistém GDScriptu); fáze Měsíce (osvětlený srpek/úplněk s realistickou orientací vůči Slunci — shader na 1 quadu); východ a západ Slunce i Měsíce; přirozený soumrak (občanský/nautický/astronomický) a plynulé rozsvěcení hvězd podle výšky Slunce; přiměřené jemné měsíční osvětlení scény; volitelná sezónní délka dne a noci (dlouhé letní večery, dlouhé zimní noci) a plynulý cyklus `ráno → den → večer → noc → ráno` při plném zachování nezávislého herního přepínače Den/Večer/Noc.
 - **Podněty z vizuálního hodnocení Etapy I (k řešení v Etapě II, v rámci výkonnostního rozpočtu Galaxy Tab A7 bez plošného přidávání nákladných dynamických světel):**
   1. Doladit noční atmosféru ve 2D, která nyní působí spíše jako potemnělý den.
@@ -321,7 +321,7 @@ Všechny tři části běží na rozhraní z §7 přes `AstronomicalSky.update_b
 - **Integrace s II-C (sloučeno `2beb08b`, konflikty vyřešeny se zachováním obou stran):** `AstronomicalSky` bere živý vzorek z `WorldState.day_light_sample` – jas těles = `1 − twilight_factor`, měsíční světlo přes `set_moon_light(sample.moon_light)`; zdroj bez vzorku drží fázový fallback výše. Aktualizace těles je gated na novou `day_light_revision`, JD mimo navzorkovaný bracket, pohyb středu sféry, změnu počasí nebo změnu jasu > 0,001 (efemeridy dál nejvýš co 0,25 s herního času) – klidné snímky tělesa vůbec nepočítají a nealokují. Teplá světla klíčují na vzorek: okna teplá v Ránu i Noci podle fáze vzorku (`world_view._windows_warm`), lampy/stanice přes `WorldState.lights_on`, který `Main` aktualizuje ze vzorku; Den a Večer drží legacy hodnoty přesně.
 - **Odlesk po integraci:** všechny vodní plochy kreslí **jeden sloučený mesh** (`world_view._build_glint_mesh`, +1 draw call zapnutý / 0 vypnutý místo overlaye na plochu); uniformy se nahrávají jen při změně stavu a síla jde ze zákona napájeného vzorkem (`moon_light`). `world_view._sync_moon_glint` běží z environment syncu a při vypnutém stavu jen skrývá uzel.
 - **Draw cally před/po integraci (PC, `hitch_gameplay` regular, 15 s, near/cab):** Den 573,6/275,9 → 573,5/275,1; Noc s Měsícem 582,8/477,6 → 577,7/466,6; Noc bez Měsíce 576,8/457,5 → 576,6/464,9. Původních +9 v noci (near, měření před integrací) se skládalo z hvězdné sféry, obou kotoučů a **jednoho overlaye odlesku na každou viditelnou vodní plochu**; sloučením odlesku do jednoho meshe noční přírůstek proti klasické obloze klesl na jednotky draw callů (rozpočet Etapy II +2 až +3 v noci je tak splněn v rámci variability měření). Dávka oken (+1 MultiMesh) nahradila dřívější balení oken do domů, takže čistý přírůstek nepřináší. Cab čísla mezi běhy kolísají podle ujeté vzdálenosti.
-- **Opravy z review (Codex Sol):** na standardní (PowerVR) cestě nevzniká žádný nový ShaderMaterial Etapy II – horizont má 0.38.0 litou StandardMaterial variantu s pečeným gradientem (pixelový diff Dne/Večera proti `a514c18`: pás oblohy a horizontu řádky 0–439 bitově shodný ve Dni, max. odchylka 3/255 a 99,995 % shodných pixelů ve Večeru; rozdíl celého snímku 41 % pochází z terénu pod horizontem z II-C a pro shader cestu je stejný), odlesk se nesbírá ani nestaví (test chodí strom čerstvého světa s vynuceným `standard`). Teplá okna jdou podle intenzity ze vzorku (`lights_on` × váha rána/noci, dokud II-C nepřidá vlastní klíč), zápisy uniform kotoučů a hvězd mají cache podle hodnoty (transformace kamery běží dál, parametry se přepisují jen při změně; počítadlo `uniform_writes`), fallback textura Měsíce se peče i po změně stylu a natočení mapy, masky stínů drží obě sady současně s počítadly a test na skutečném automatickém dni, a licenční oznámení MIT + kredit NASA SVS jsou součástí distribuce jako `data/astronomy/THIRD_PARTY_NOTICES.txt` v `include_filter` všech presetů (ověřeno v PCK Android presetu).
+- **Opravy z review (Codex Sol):** na standardní (PowerVR) cestě nevzniká žádný nový ShaderMaterial Etapy II – horizont je na obou cestách lit `StandardMaterial3D` prstenec 0.38.0 s gradientem v materiálové textuře 1×512 bez mipmap (změna světla přepisuje jen texturu, mesh se staví jen při změně desky; viz §11 – původně hlášený 41% rozdíl pod horizontem byl bisekcí přiřazen k unshaded shaderu prstence `84c649c`, ne k II-C), odlesk se nesbírá ani nestaví (test chodí strom čerstvého světa s vynuceným `standard`). Teplá okna jdou podle intenzity ze vzorku (`lights_on` × váha rána/noci, dokud II-C nepřidá vlastní klíč), zápisy uniform kotoučů a hvězd mají cache podle hodnoty (transformace kamery běží dál, parametry se přepisují jen při změně; počítadlo `uniform_writes`), fallback textura Měsíce se peče i po změně stylu a natočení mapy, masky stínů drží obě sady současně s počítadly a test na skutečném automatickém dni, a licenční oznámení MIT + kredit NASA SVS jsou součástí distribuce jako `data/astronomy/THIRD_PARTY_NOTICES.txt` v `include_filter` všech presetů (ověřeno v PCK Android presetu).
 - **Otevřená rizika:** srpek u varianty B je v herním rozlišení jen 1–2 px (volba B/C je na uživateli). Molo (`pier`) vizuálně nezachyceno (jen hloubková logika + loďka na snímku). Poloha povrchové mapy ignoruje libraci (≤ ~8°, při malém kotouči neviditelné) a její osa je stylizovaná podle nebeského severu – srpek je geometricky přesný, poziční úhel skutečné osy Měsíce se nepřidává (review P3, zdokumentováno i v `moon_disc.gdshader`). Tablet neměřen (samostatný pozdější krok dle zadání); cab draw cally jsou při jízdě variabilní.
 ---
 
@@ -339,3 +339,56 @@ Implementováno podle kontraktu §6 na větvi z tipu `2beb08b`. Logika času a s
 - **Vztah k `season_auto`:** nezávislé cykly. `season_auto` (tlačítka období v Prostředí) posouvá datum uvnitř okna období a zdroj „herní“ z něj odvozuje datum; automatický den běží nad tím plynule dál a vzájemně se neruší (test II-C v `view` to kryje dál). Ruční volba období v panelu (jako v Prostředí) `season_auto` vypne stávajícím chováním `_set_season`; volba fáze/automatu `season_auto` nedotýká.
 - **Opravená chyba II-C (minimální, s testem):** pauza času oblohy (`time_paused`, panel Etapy I i nový panel) v automatu nezastavovala `day_progress` — JD zamrzl, ale průběh běžel dál a po puštění skočil. `Main._advance_day_clock` teď v pauze oblohy vrací hned (manuální větev už zastavovala uvnitř `advance_manual_clock`); kryto v `view_test` (auto i manuál) a v `advanced_play` (panelová pauza).
 - **Testy:** `advanced_play_test.gd` — `_day_controls` (dotyk na každou fázi a Automaticky, plné vs. jemné zvýraznění, Zpět/Znovu kolem automatu, 0 kroků historie za automatický průběh, těsné usazení na 320×360) a `_sky_panel_checks` (otevření z ☰, skutečný dotyk na panelu, všechny ovládací cíle včetně vlastního data, předvoleb, sevření na pólu, pauzy, absence fází i noční hodiny v panelu, uložení preferencí do dočasného `GraphicsSettings` souboru, neškodné tlačítko Měsíce bez II-B); `view_test.gd` — pauza oblohy v obou režimech hodin a `_sky_panel_3d_checks` (panel ve 3D). 3D panel kryje `_env_panel_3d_checks` v `view_test` (viditelnost v kabině i nadhledu každé fáze, dotyk na každou fázi a na období Zima/Jaro/Auto ve 3D, jemné zvýraznění v automatu, Zpět/Znovu, ťuk mimo panel beze změny kamery, kolečko bez zoomu, rozměry 2400×1080/2000×1200/1280×720 a stav po návratu do 2D včetně zvýraznění v 2D menu). Profil `UI` (world_input 292 + building 970 + view 6918 = **8180 kontrol, 0 selhání**) i závěrečný profil `Full` (**12 428 kontrol, 0 selhání**, 14 sad, `-Jobs 2`) procházejí; limit sady view v `tests/run.ps1` je kvůli přestavbám sezón v nových kontrolách 150 s. Při bězích pod zatížením paralelních worktree časovací guard Slunce/Měsíce v sadě view hlásil 254–359 µs proti limitu 250 µs (nedotčený kód II-A, v klidu 88–161 µs). Screenshoty řady pěti tlačítek (Den/Noc/automat) a panelu na 2400×1080 a 2000×1200: `%TEMP%\vlacky-asky2-f\phone-*.png`, `tablet-*.png` (`--sky-ui-screenshot=` v `advanced_play_test`) a 3D panelu (nadhled/kabina v Noci i Dni) `phone3d-*.png`, `tablet3d-*.png` (`--sky-ui-3d-screenshot=` ve `view_test`).
+
+---
+
+## 11. Etapa II – souhrn výsledků, měření a review (vedoucí, 2026-12-13)
+
+Integrační větev `experiment/astronomical-sky-ii` nad `a514c18` (0.38.0). Sloučeno do ní: II-A (§7), II-D2D, II-C (§8), II-B/E/D3D (§9), II-F (§10), opravy review, měření A7 a G73. Main, verze ani tag se nemění, dokud uživatel neposoudí vzhled.
+
+- **Horizont (konečný stav, nahrazuje popis prstence v §8):** na obou cestách rendereru je to lit `StandardMaterial3D` prstenec jako v 0.38.0. Gradient nese materiálová textura 1×512 bez mipmap. Změna světla přepisuje jen texturu, při posunu konců nad 0,004; mesh se staví jen při změně obdélníku desky. Na standardní (PowerVR) cestě nevzniká žádný vlastní shader horizontu.
+  - Původní unshaded shader prstence (`84c649c`) způsoboval šev na hraně desky a 41 % rozdílných pixelů Dne pod horizontem; příčinu našla bisekce.
+  - Stav po opravě proti `a514c18`, podíl pixelů pod horizontem s rozdílem > 3/255: Den 3D 0,69 %, Večer 3D 0,67 %. Zbytek je jednopixelová linie na hraně desky (jiná interpolace textury než vertex barev na diagonále velkých trojúhelníků).
+  - 2D Den je bitově shodný. 2D Večer se liší v 1,9 % pixelů (> 8/255): záměrně světlejší zdi a teplá okna z II-C, k posouzení uživatelem.
+- **Okna:** `world_view._windows_intensity` čte `window_warmth` ze vzorku `DayLight` × váha rána a noci; ruční Večer drží sklo 0.38.0. Dřív se četl neexistující klíč `window_intensity`. Reverzní ověření: bez opravy sada view selže.
+- **Testy (tip `0ad7772`):** Full PASS 12 606 kontrol, 0 selhaných sad. Na `8dd1651` view PASS 7095, UI PASS 8357, Play PASS 3289.
+- **Galaxy Tab A7 (A = `a514c18`, B = `aae78df`, ABBA, reálný provoz; `work/benchmarks/astronomical-sky-ii-a7-2026-12-13.json`):**
+
+  | Scénář | Δ mean / Δ P95 (ms) | Δ draw cally |
+  |---|---|---|
+  | Noc near, úplněk | −0,57 / −0,57 | +1,9 |
+  | Noc kabina, úplněk | −0,07 / +0,13 | +2,7 |
+  | 2D mapa, Noc | +0,44 / +0,49 | +2,1 |
+  | Den near | −0,39 / +0,03 | +3 |
+  | Večer near | −0,49 / −0,52 | +2 |
+  | Noc near, nov | −1,12 / −1,27 | −33 |
+  | Mlha kabina, Noc | −0,82 / −0,80 | — |
+  | Stress near, Noc | +0,27 / +0,72 | — |
+
+  - Rozpočet +1–2 ms je splněný.
+  - Mlha v kabině má P95 43,4 / 42,6 ms a stress 42,0 / 42,7 ms v obou revizích. Limit 40 ms tyto scény překračují už v 0.38.0, takže nejde o regresi Etapy II.
+  - Automatické přechody fází: žádný snímek nad 50 ms. Desetiminutový běh automatu má P95 25,24 ms.
+  - Varianta `standard` na Adrenu má P95 25,77 ms. Teplota tabletu 25 → 30,5 °C.
+  - Pokles o 33 draw callů za novu zůstává nevysvětlený (pravděpodobně skrytý kotouč a odlesk spolu s jiným řazením dávek); není to riziko.
+  - Opravu horizontu (`8dd1651`) na tabletu znovu neměřeno: mění jen materiál jednoho prstence, který byl v 0.38.0 stejný.
+- **Moto G73 (`aae78df`; `work/benchmarks/astronomical-sky-ii-g73-2026-12-13.json`):**
+  - Skutečný PowerVR fallback ověřen: Měsíc i Slunce zachycené z kabiny, bez chyb v logu.
+  - Noc near ABBA má P95 ≈ 19,1–20,0 ms.
+  - Noc v kabině má celkové P95 ≈ 36 ms v obou revizích (špička zahřívání při vstupu do kabiny); ustálený stav ≈ 32,1–32,8 ms.
+  - Nejhorší snímek automatického přechodu 44,4 ms.
+- **Review (Codex Sol 6.2 Medium, jen čtení):**
+  - První kolo na `aae78df`: „Schválit po opravě“, s pěti nálezy P1, osmi P2 a čtyřmi P3; všechny opraveny (souhrn v §8–§9).
+  - Navazující kolo na `0ad7772`: viz záznam níže.
+- **Otevřené body k vizuálnímu posouzení uživatelem:**
+  - Srpek je i ve stylu C jen několik px.
+  - Okna kabiny jsou v noci velké ploché žluté plochy.
+  - Loďka v zimě stojí na ledu.
+  - Vzdálené koleje jsou na nočním přehledu hůř čitelné.
+  - 2D Večer má světlejší zdi.
+- **Známé předexistující riziko API:** `Main._begin_feature` se STATION padá na indexu mimo rozsah (`main.gd:4770`). Mimo rozsah Etapy II, jen nahlášeno.
+- **Doporučení pro Etapu III (Deep Sky):**
+  - Navázat na `SkyTime` (jediný zdroj JD) a na `day_light_sample.star_visibility` / `twilight_factor`. Mléčnou dráhu kreslit jako jednu texturovanou sféru se stejným hloubkovým pořadím jako hvězdy, aby ji Měsíc a terén přirozeně kryly.
+  - Fallback bez shaderu udělat statickou texturou s throttlem jako u fallbacku Měsíce.
+  - Rozpočet: +1 draw call a 0 ms CPU za snímek.
+  - Měřit na A7 v Noci za novu, která má nejvíc hvězd.
+  - Před zahájením nejdřív rozhodnout o vzhledu Etapy II.

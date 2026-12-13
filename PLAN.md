@@ -18,8 +18,8 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 
 ## Nápady s prioritou (po postavičkách)
 
-- **Astronomical Sky (skutečná noční obloha a nebeské jevy ve 3D):** pětietapová koncepce ([work/astronomical-sky.md](work/astronomical-sky.md)). **Etapa I – Starfield + režim Noc** je dokončená a vydaná ve `0.38.0`; zbývají otevřené etapy II–V:
-  1. **Etapa II – Moon & Sun:** skutečná poloha a fáze Měsíce, jemné stříbrné odlesky Měsíce na vodní hladině, poloha Slunce a soumrak, volitelná sezónní délka dne a noci a plynulý cyklus `ráno → den → večer → noc → ráno` při zachování nezávislého herního přepínače. Navazuje na podněty z vizuálního hodnocení Etapy I (vše v rámci výkonnostního rozpočtu Galaxy Tab A7 bez plošného přidávání nákladných dynamických světel): doladit 2D noční atmosféru (méně „potemnělý den“), posílit ve 3D kontrast mezi studenou modrou nocí a teplým světlem oken/lamp/stanic/vláčků při zachování čitelnosti krajiny, kolejí, silnic a náhledů stavění, prověřit noční stíny podle polohy a fáze Měsíce, ověřit noc v mlze/dešti/sněžení a jízdu z kabiny v husté zástavbě, oddělit jednoduché dětské ovládání od pokročilého astronomického nastavení, ověřit PowerVR fallback na Moto G73 a provést delší živé ověření `season_auto` a dotykového ovládání na Androidu.
+- **Astronomical Sky (skutečná noční obloha a nebeské jevy ve 3D):** pětietapová koncepce ([work/astronomical-sky.md](work/astronomical-sky.md)). **Etapa I – Starfield + režim Noc** je vydaná ve `0.38.0`; **Etapa II – Moon & Sun** je hotová na experimentální větvi `experiment/astronomical-sky-ii` a čeká na vizuální posouzení (souhrn v §11). Zbývá:
+  1. **Etapa II – dokončení:** vizuální posouzení uživatelem (styl Měsíce A/B/C a čitelnost srpku, okna kabiny v noci, loďka na zamrzlém jezeře, čitelnost vzdálených kolejí v noci, světlejší 2D Večer), případné úpravy, sloučení do `main` a delší živé ověření automatického dne a dotykového ovládání na Androidu.
   2. **Etapa III – Deep Sky:** Mléčná dráha ve skutečné orientaci (NASA SVS 4851), viditelné planety (Venuše jako Jitřenka/Večernice), vliv měsíčního svitu, mlhy a oblačnosti.
   3. **Etapa IV – Planetarium:** spojnice a lokalizované názvy souhvězdí, režim pozorování oblohy, identifikace hvězd/planet a jednoduché dětské popisky.
   4. **Etapa V – Sky Events:** padající hvězdy a meteorické roje se skutečnými radianty, konjunkce planet, zatmění Měsíce/Slunce a jemná volitelná upozornění.
@@ -158,8 +158,6 @@ První etapa i Etapy E, F a G (Mřížka 90°/45° pro silnice/cesty/chodníky, 
 - Zúžená autobusová točna ve tvaru kapky ([studie](work/bus-turnaround-concepts.html)).
 - Více postav (např. medvěd), lavičky a další malé reakce zvířat či cestujících.
 - Ruční závory a návěstidla; páčka výhybky a volba směru auta na křižovatce.
-- Pohyb sluníčka pro přechod do večera a rozsvěcení oken.
-- **Astronomická obloha a Noc (jednotný plán, viz [work/astronomical-sky.md](work/astronomical-sky.md)).** Noc je třetí světelný režim vedle Dne a Večera: základní 2D/3D noc (modrá noční obloha, čitelné koleje a cesty, teplé ostrůvky pod lampami), skutečné hvězdy z katalogu BSC5 a jejich soumrakové objevování ve Večeru patří do Etapy I; 3D Měsíc, stříbrný odlesk měsíce na vodě a automatický cyklus ráno → den → večer → noc → ráno do Etapy II.
 - Úprava břehů jezer štětcem a přesouvání vodních toků.
 - **Lodě na jezírku — další etapy.** Parník s pomalými oběžnými koly, bafáním, krátkým zahoukáním a osvětlenou kabinou v noci. Drobnost: změření integrované loďky s cestujícím na Moto G73.
 - Volitelné automatické přidání vlaku a stanice, jemné přichycení zoomu kolem 100 %.
