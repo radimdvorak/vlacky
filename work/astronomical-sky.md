@@ -219,3 +219,55 @@ Verdikt prvního kola zněl „Schválit po opravě“ (stav `bfce54b`). Vypoř�
 - **[Střední] Ostatní:** prázdný mesh a lazy inicializace rendereru, noční stíny −22° shodné s večerem, benchmark `auto` přes `pick_renderer` + `sky_renderer_resolved`, `SkyState` bez závislosti na `view3d` (`to_dict`/`from_dict` + perzistence custom času), GMST správně označeno IAU 1982 (+ pevné hodnoty ERFA gmst82 a reference Mintaky), kolečko myši nad panelem spotřebováno, paritní test Noci přes disk + Zpět/Znovu, `far` dokumentováno správně.
 
 Druhé ověřovací kolo (`4ccd8fd`) potvrdilo všechna hlavní vypořádání a potvrzovací Tab A7 běhy zůstaly v mezích variability; třetí kolo (`3acf8eb`) dotáhlo hraniční detaily: čistý 250ms throttle fallbacku při 5min `season_auto`, horizontální guard rozdílné rotace (≤0,30°, spodní pásmo meshe `dir.y > 0,025`, takže žádný vrchol nikdy neklesne pod horizont), monotónní mapování jarní DST mezery a deterministický CET v podzimní dvojznačné hodině, panelový údaj odvozený ze zmrazeného JD a spotřebování kolečka nad panelem (bez propadu do 2D zoomu). Po tomto kole je sada review nálezů vyčerpána; regresní `Full` profil drží 100 % PASS.
+
+---
+
+## 6. Etapa II – architektonický kontrakt (vedoucí, 2026-12-13)
+
+Závazné zadání pro všechna vlákna Etapy II (větev `experiment/astronomical-sky-ii` z `a514c18`). Změnu kontraktu schvaluje vedoucí; nesrovnalost se hlásí, neobchází.
+
+### 6.1 Vrstvy
+
+```
+SkyTime (zdroj data a času, UTC JD)  ──►  SunMoon (čistý model, scripts/astronomy/sun_moon.gd)
+       ▲ den. hodiny (Main/WorldState)          │ sun/moon: alt, az, dir (N=−Z, E=+X, Up=+Y), fáze, χ, události dne
+       │                                         ▼
+WorldState.day_phase + day_auto ◄── DayLight (čistý model, scripts/astronomy/day_light.gd)
+                                         │ spojité parametry světla (bez uzlů a Godot zdrojů)
+                                         ▼
+            WorldView/_sync_environment (3D), Atmosphere (2D), AstronomicalSky (hvězdy, Slunce, Měsíc), voda
+```
+
+- `SunMoon` a `DayLight` jsou `RefCounted`, bez `Node`, scén a `view3d/`; preload jen ze `scripts/astronomy/`.
+- Efemeridy se nepočítají v renderovací smyčce: stav Slunce a Měsíce nejvýš ~4× za sekundu (a při skoku času), události dne (východy, západy, soumraky) jednou při změně data, polohy nebo režimu.
+- Vizuální hodnoty se mezi vzorky interpolují; žádná per-frame alokace ani přestavba.
+
+### 6.2 Denní fáze a zdroj pravdy času
+
+- `WorldState.DAY_PHASES := ["morning", "day", "evening", "night"]` (Ráno, Den, Večer, Noc). Uložená volba a nový `WorldStore.VERSION := 43` s migrací v42→v43 (nové fáze nelze číst starší verzí). `evening` getter = „svítí lampy a okna“: pravda pro Večer a Noc a pro Ráno, dokud je Slunce pod obzorem (živé pole `lights_on`, neukládá se; v ručním Ránu svítí).
+- **Jediný zdroj pravdy data a času je `SkyTime`** (UTC JD). Datum dál určuje režim zdroje (`game` ze `season` + `season_auto` průběhu, `real`, `custom`, `real_date_game_time`); druhý kalendář nevzniká.
+- **Ruční režim (výchozí pro nové i staré světy):** zvolená fáze ukotví denní hodinu ke kotvě vypočtené astronomicky pro aktuální datum a polohu: Ráno = východ Slunce − ~10 min (růžové rozednění), Den = dopoledne se Sluncem vysoko (výchozí vzhled Dne zůstává), Večer = západ + ~15 min, Noc = sluneční půlnoc − ~1,5 h (jako dosud „pozdní večer“). Uvnitř fáze čas plyne 1× (hvězdy se otáčejí jako v Etapě I), nejvýš do okraje okna fáze, pak stojí. **Ruční fáze má vždy přednost před hodinou ze zdroje** (i v režimu `real`): ze zdroje se bere jen datum. Nemůže tak vzniknout noční krajina s poledním Sluncem. Polární den/noc: kotva = nejnižší/nejvyšší Slunce dne, vzhled fáze zůstává výtvarný.
+- **Automatický režim (`day_auto`, volba světa jako `season_auto`):** herní denní hodiny plynou rychlostí `24 h / day_auto_minutes` (předvolby 10 / 20 / 40 / 60 min, výchozí 20). Fáze se odvozuje z výšky a směru pohybu Slunce s hysterezí (orientačně Den ≥ +8°, Ráno/Večer −8°…+8° podle stoupání/klesání, Noc < −8°) a zapisuje se do `day_phase` **bez kroku historie a bez okamžitého uložení**. Zdroj `real` v automatu = skutečný čas zařízení (předvolba délky dne se neuplatní); `custom` = pevný okamžik (rendery, testy).
+- **Sezónní délka dne (`seasonal_day_length`, preference):** zapnuto = herní hodiny plynou rovnoměrně v civilním čase (skutečně dlouhé letní dny, dlouhé zimní noci). Vypnuto (výchozí) = vyvážené časové zkreslení po úsecích mezi astronomickými událostmi (svítání, východ, poledne, západ, soumrak, půlnoc) s pevnými podíly herního dne; bez událostí (polární den/noc) rovnoměrně.
+- **Ukládání:** `day_phase`, `day_auto`, `day_auto_minutes` jsou hodnotová pole prostředí v `EntityState` (uložení, Zpět/Znovu jako volba hráče). Herní denní hodiny (`day_clock`) ukládá jen `WorldStore` (jako `season_auto_remaining`), nikdy snímek historie; pole prostředí, která krok nemění, zůstávají při Zpět/Znovu živá (stávající mechanismus `Main._apply_history_state`). Automatický průběh nezakládá kroky historie ani mimořádná uložení (jen běžný autosave).
+- **Pauza:** zastaví herní hodiny i datum (shodně s Etapou I, `simulation_paused`). **2D/3D:** hodiny žijí v `Main`/`WorldState`, ne v pohledu, a plynou v obou. **Restart:** obnoví `day_auto` a `day_clock` ze světa, `real` ze systému. **Ruční změna období:** datum skočí do nového okna, denní hodina zůstane. **Změna systémového času (`real`):** přepočet; skok > 2 min = okamžitý přechod bez pomalého prolnutí a nové vyhodnocení událostí dne.
+- Preference oblohy (styl, poloha, zdroj času, sezónní délka dne, varianta Měsíce) zůstávají v `GraphicsSettings` `[sky]` (zařízení), ne ve světě.
+
+### 6.3 Světlo, stíny, Slunce a Měsíc
+
+- `DayLight` vrací pro (výška/azimut Slunce, výška a osvětlení Měsíce, fáze, režim, počasí) spojité parametry: barvy oblohy a horizontu, ambient, barvu/energii klíčového světla, `star_visibility`, `lights_on`, sílu stínů, sílu měsíčního odlesku a 2D paletu. Ruční fáze mají pevné klíčové snímky (Den a Večer odpovídají 0.38.0, nové Ráno, Noc s měsíční modulací); automat mezi nimi spojitě interpoluje.
+- Noc: výtvarně komprimovaný měsíční svit (úplněk stříbřitě světlejší, nov tmavší) s pevnou minimální hratelnou úrovní; Měsíc pod obzorem nedává přímé světlo ani stín.
+- **Stíny (výchozí strategie S1):** malované masky `ground_shadows` zůstávají ve dvou předpečených sadách (vysoké a nízké světlo); výběr sady podle výšky zdroje, síla stínu spojitě podle výšky Slunce/Měsíce, fáze Měsíce a počasí. Vizuální kotouč Slunce a Měsíce je vždy astronomicky přesný; směr herních stínů je aproximace. Přepékání masek při plynulém pohybu je zakázané; jiné strategie (kvantovaný azimut s pečením na pozadí) jen jako měřený experiment.
+- Měsíc: 1 quad se shaderem stínujícím kouli podle skutečného směru ke Slunci (fáze i natočení srpku vycházejí z geometrie); shader-free cesta = malá CPU textura fáze přegenerovaná jen při změně > 1° / 0,5 %. Stylizace A/B/C mění jen zdánlivou velikost, kontrast a detail.
+- Rozpočet: +≤ 1–2 ms P95 na Galaxy Tab A7 proti 0.38.0 ve stejném režimu, žádná invalidace sky radiance každý snímek, žádná nová dynamická světla.
+
+### 6.4 Rozdělení práce
+
+| Část | Obsah | Závislost |
+|---|---|---|
+| II-A | `SunMoon` + nezávislé reference (JPL Horizons) + testy | — |
+| II-D2D | 2D paleta Ráno/Den/Večer/Noc, teplé ostrůvky, čitelnost, varianty | — (parametry jako vstup) |
+| II-C | fáze Ráno, `day_auto`, `day_clock`, v43, `DayLight`, spojité 3D/2D prostředí, stíny S1 | II-A |
+| II-B + II-E + II-D3D | Slunce a Měsíc ve 3D (varianty A/B/C, fallback), měsíční odlesk, noční 3D kontrast | II-C |
+| II-F | jednoduché ovládání (2 varianty) + pokročilý panel | II-C |
+| Ověření | rendery, A/B PC + Tab A7 (+ Moto G73), Full/Play, review Sol | vše |
