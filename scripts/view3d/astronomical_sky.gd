@@ -354,7 +354,7 @@ func refresh(source: State, delta: float, snap := false) -> void:
 		progress = clampf(1.0 - source.season_auto_remaining / interval, 0.0, 1.0) if interval > 0.0 else 0.0
 	var jd: float = state.resolve_jd_utc(source.season, source.season_auto, progress)
 	# Centre the (unit) star sphere on the camera and scale it just inside
-	# the far plane (far = 250 in both the overview and the cab view),
+	# the far plane (cab far = 250; overview far = max(250, distance * 3)),
 	# with natural depth so geometry occludes stars exactly.
 	var center := Vector3.ZERO
 	var radius := 225.0
@@ -396,11 +396,16 @@ func refresh(source: State, delta: float, snap := false) -> void:
 ## `basis * _std_built_basis.inverse()` so the sphere turns smoothly at
 ## frame rate with NO mesh rebuild (camera turns never rebuild either —
 ## tangent quads stay face-on from the sphere centre). Rebuilds are
-## throttled: at most one per 1000 ms of smooth flow (sidereal drift),
-## one per 250 ms for a >= 0.5 mag limit change during the twilight fade
-## (the fade itself rides on the material albedo alpha every frame), and
-## immediately on snap, style/weather change, radius change, a >= 2 degree
-## per-frame jump, or the hidden <-> visible crossing. The preset
+## throttled: movement rebuilds at most once per 250 ms of real time (so
+## even a 5-minute season_auto at 25-40 ms frames rebuilds ~4x/s, never
+## per frame; at normal speed that is at most once a minute), and
+## immediately on snap, style/weather change, radius change or the
+## hidden <-> visible crossing. The twilight fade itself rides on the
+## material albedo alpha every frame. The between-rebuild basis delta is
+## applied only while the drift from the build basis stays <= 1.5
+## degrees; beyond that the last horizon-clean mesh is held unrotated
+## until the next throttled rebuild, so no baked star can ever rotate
+## below the horizon. The preset
 ## brightness rides on the material albedo; saturation is baked per star.
 ## Twinkle is shader-only; the fallback bakes steady brightness.
 func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, far_radius: float, style: Dictionary, snap := false) -> void:
@@ -415,12 +420,12 @@ func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, 
 	var now := Time.get_ticks_msec()
 	var since_rebuild := now - _std_last_rebuild_msec
 	var hard := snap or not _std_built or state.style_preset != _std_built_style or weather != _std_built_weather or absf(radius - _std_built_radius) > 0.5 or target_visible != _std_was_visible
-	var frame_jump_deg := 0.0
-	if _std_last_frame_jd != 0.0:
-		frame_jump_deg = absf(jd - _std_last_frame_jd) * 360.9856
-	var sidereal_due := _std_built and absf(jd - _std_built_jd) * 360.9856 >= 0.25 and since_rebuild >= 1000
-	var mag_due := _std_built and _std_built_mag_limit >= 0.0 and absf(mag_limit - _std_built_mag_limit) >= 0.5 and since_rebuild >= 250
-	if hard or frame_jump_deg >= 2.0 or sidereal_due or mag_due:
+	# Pure time throttle for movement rebuilds: no per-frame jump trigger
+	# (a 5-minute season_auto moves 2.77 degrees per 25 ms frame and must
+	# not rebuild every frame — the basis delta below carries the motion).
+	var drift_deg := absf(jd - _std_built_jd) * 360.9856 if _std_built else 0.0
+	var movement_due := _std_built and since_rebuild >= 250 and (drift_deg >= 0.25 or (_std_built_mag_limit >= 0.0 and absf(mag_limit - _std_built_mag_limit) >= 0.5))
+	if hard or movement_due:
 		var built_mesh := build_standard_mesh(basis, radius, _visibility, mag_limit, weather_attenuation(weather), float(style["size"]), float(style["saturation"]))
 		standard_rebuilds += 1
 		_std_last_rebuild_msec = now
@@ -436,7 +441,13 @@ func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, 
 		mesh_instance.mesh = built_mesh if _std_has_surface else null
 	_std_last_frame_jd = jd
 	_std_was_visible = target_visible
-	mesh_instance.transform = Transform3D(basis * _std_built_basis.inverse(), center)
+	# Horizon guard: rotate between rebuilds only for small drifts; beyond
+	# 1.5 degrees hold the horizon-clean built mesh unrotated so baked
+	# stars never swing below the horizon during fast season_auto flow.
+	if _std_built and absf(jd - _std_built_jd) * 360.9856 <= 1.5:
+		mesh_instance.transform = Transform3D(basis * _std_built_basis.inverse(), center)
+	else:
+		mesh_instance.transform = Transform3D(Basis.IDENTITY, center)
 	# Smooth twilight fade without rebuilds: the material alpha scales the
 	# baked visibility toward the live one (capped at the built level).
 	var style_brightness := float(style["brightness"])
