@@ -86,6 +86,11 @@ var lights_on := false
 ## never saved): filled by Main, empty in bare WorldState tests, where
 ## views keep their legacy phase keyframes.
 var day_light_sample: Dictionary = {}
+## Integer revision of `day_light_sample`, bumped by Main only when the
+## sample actually changes (DayLight.sample_changed quantization). Lets
+## WorldView skip its per-frame environment sync with a bare integer
+## compare and zero allocations. Live only, never saved.
+var day_light_revision := 0
 ## Live 0..1 derivations of the phase, maintained by Main on every phase
 ## change (never saved): twilight 0 day / 0.5 evening / 1 night; star
 ## visibility 0 / 0.28 (first evening stars) / 1 (full night).

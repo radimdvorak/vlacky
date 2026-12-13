@@ -123,18 +123,24 @@ var _environment_phase := "day"
 var _environment_weather := ""
 var _environment_soft := false
 var _environment_set := false
-## II-C DayLight sample application: quantized key of the last applied
-## sample and its wall-clock stamp (automatic updates at most ~4x/s;
-## manual phase changes apply at once). `horizon_builds` counts ring
-## rebuilds so tests/benchmarks can prove the ring is not rebuilt per
-## sample.
+## II-C DayLight sample application: the per-frame fast path compares
+## only `WorldState.day_light_revision` (plus phase/weather/soft) and
+## returns with zero allocations; the quantized key below is built at
+## most once per new revision (automatic updates at most ~4x/s; manual
+## phase changes apply at once). `horizon_builds` counts actual ring
+## geometry builds (plate changes only; colors ride on shader uniforms).
 var _env_last_key: Array = []
+var _env_last_revision := -1
+var _env_pending_key: Array = []
 var _env_last_apply_msec := 0
+var env_applies := 0
+var env_shadow_refreshes := 0
+var _applied_shadow_low := false
+var _applied_shadow_strength_q := -1
+var _applied_shadow_weather := ""
+var _env_shadow_valid := false
 var horizon_builds := 0
-var _horizon_built_valid := false
-var _horizon_built_color := Color(0, 0, 0)
-var _horizon_built_lit := Color(0, 0, 0)
-var _horizon_built_far := Color(0, 0, 0)
+var _horizon_built_rect := Rect2()
 # Gradient sky; its colours follow time of day and weather (see _sync_environment).
 var _sky_material := ProceduralSkyMaterial.new()
 ## Shared sky state (owned by Main, passed by ViewMode before _ready) and
@@ -146,17 +152,28 @@ var astronomical_sky = null
 const HORIZON_OFFSETS := [0.0, 8.0, 20.0, 45.0, 90.0, 160.0, 280.0]
 const HORIZON_FADE := [0.0, 0.03, 0.1, 0.25, 0.5, 0.78, 1.0]
 var _horizon_ring := MeshInstance3D.new()
-var _horizon_material: StandardMaterial3D
+## Unshaded gradient shader: vertex color carries only the fade factor,
+## the two end colors are uniforms, so a light change costs two
+## set_shader_parameter calls and never a mesh rebuild.
+var _horizon_material: ShaderMaterial
+const HORIZON_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+uniform vec3 plate_linear = vec3(1.0);
+uniform vec3 horizon_linear = vec3(1.0);
+varying float fade_v;
+void vertex() { fade_v = COLOR.r; }
+void fragment() { ALBEDO = mix(plate_linear, horizon_linear, fade_v); }
+"""
 var _horizon_color := Color("dcebf0")
-# Estimate of how much the light brightens the ground, in linear space. The ring
-# is lit like the plate, so its far edge needs the sky colour divided by this.
+# Estimate of how much the light brightens the ground, in linear space:
+# the plate's shown color (and the ring's inner end) is its palette
+# color times this.
 var _ground_lit := Color(1.15, 1.18, 1.08)
-# The same light at the far edge of the ring: there the ground lies at the
-# horizon and catches the bright sky around it, so it is lit more. The desktop
-# compatibility renderer adds that sky light, the one on Android does not, so
-# there the far edge needs less of it.
+# The same light estimate at the far edge of the ring, kept from the
+# DayLight sample for diagnostics; the shader ring outputs its wanted
+# gradient directly and needs no light division any more.
 var _ground_far_lit := Color(1.77, 1.92, 1.41)
-var _far_light_scale := Vector3.ONE if OS.get_name() != "Android" else Vector3(0.66, 0.63, 0.73)
 var _ground_plate := Rect2()
 var _ground_color := Color.WHITE
 var shadows_enabled := true
@@ -1945,13 +1962,9 @@ func _env_sample_key(sample: Dictionary) -> Array:
 	return [source.day_phase, source.weather, bool(sample.get("shadow_low", false)),
 		quantize.call(sample.get("sky_top", Color(0, 0, 0))), quantize.call(sample.get("sky_horizon", Color(0, 0, 0))),
 		quantize.call(sample.get("ground_lit", Color(0, 0, 0))), quantize.call(sample.get("ground_far_lit", Color(0, 0, 0))),
-		quantize.call(sample.get("ambient_color", Color(0, 0, 0))),
+		quantize.call(sample.get("ambient_color", Color(0, 0, 0))), quantize.call(sample.get("sun_color", Color(0, 0, 0))),
 		roundi(float(sample.get("ambient_energy", 0.0)) * 100.0), roundi(float(sample.get("sun_energy", 0.0)) * 100.0),
 		roundi(float(sample.get("shadow_strength", 0.0)) * 100.0)]
-
-
-static func _color_far(a: Color, b: Color) -> bool:
-	return absf(a.r - b.r) > 0.03 or absf(a.g - b.g) > 0.03 or absf(a.b - b.b) > 0.03
 
 
 func _sync_environment() -> void:
@@ -1966,12 +1979,28 @@ func _sync_environment() -> void:
 			sample = value
 	if not sample.is_empty() and soft_daylight:
 		var automatic := "day_auto" in source and bool(source.get("day_auto"))
-		var key := _env_sample_key(sample)
+		var revision := int(source.get("day_light_revision")) if "day_light_revision" in source else -1
 		var now := Time.get_ticks_msec()
-		if _environment_set and key == _env_last_key:
-			return
-		if automatic and _environment_set and source.day_phase == _environment_phase and now - _env_last_apply_msec < 250:
-			return
+		var same_context := _environment_set and _environment_phase == source.day_phase and _environment_weather == source.weather and _environment_soft == soft_daylight
+		var key: Array
+		if same_context and revision >= 0 and revision == _env_last_revision:
+			# Hot path: nothing changed since the last consideration.
+			# Zero allocations beyond this integer compare.
+			if _env_pending_key.is_empty():
+				return
+			if automatic and now - _env_last_apply_msec < 250:
+				return
+			key = _env_pending_key
+		else:
+			key = _env_sample_key(sample)
+			if _environment_set and key == _env_last_key:
+				_env_last_revision = revision
+				_env_pending_key = []
+				return
+			if automatic and _environment_set and source.day_phase == _environment_phase and now - _env_last_apply_msec < 250:
+				_env_pending_key = key
+				_env_last_revision = revision
+				return
 		_environment_set = true
 		_environment_phase = source.day_phase
 		_sync_christmas_lights(source.evening)
@@ -1979,14 +2008,27 @@ func _sync_environment() -> void:
 		_environment_weather = source.weather
 		_environment_soft = soft_daylight
 		_env_last_key = key
+		_env_last_revision = revision
+		_env_pending_key = []
 		_env_last_apply_msec = now
+		env_applies += 1
 		environment.ambient_light_color = sample.get("ambient_color", Color(0, 0, 0))
 		environment.ambient_light_energy = float(sample.get("ambient_energy", 0.0))
 		sun.light_color = sample.get("sun_color", Color(1, 1, 1))
 		_sun_energy = float(sample.get("sun_energy", 0.0))
-		sun.rotation_degrees.x = -22 if bool(sample.get("shadow_low", false)) else -55
+		var shadow_low_now := bool(sample.get("shadow_low", false))
+		sun.rotation_degrees.x = -22 if shadow_low_now else -55
 		refresh_sun()
-		if painted_shadows or hybrid_shadows: ground_shadows.refresh(self)
+		# Shadow masks restyle only when the set or the quantized
+		# strength (0.02 steps) actually changed, not on color flow.
+		var strength_q := roundi(float(sample.get("shadow_strength", 0.0)) * 50.0)
+		if (painted_shadows or hybrid_shadows) and (not _env_shadow_valid or shadow_low_now != _applied_shadow_low or strength_q != _applied_shadow_strength_q or source.weather != _applied_shadow_weather):
+			ground_shadows.refresh(self)
+			env_shadow_refreshes += 1
+		_applied_shadow_low = shadow_low_now
+		_applied_shadow_strength_q = strength_q
+		_applied_shadow_weather = source.weather
+		_env_shadow_valid = true
 		var horizon: Color = sample.get("sky_horizon", Color(0, 0, 0))
 		_sky_material.sky_top_color = sample.get("sky_top", Color(0, 0, 0))
 		_sky_material.sky_horizon_color = horizon
@@ -1996,14 +2038,9 @@ func _sync_environment() -> void:
 		_horizon_color = horizon
 		_ground_lit = sample.get("ground_lit", _ground_lit)
 		_ground_far_lit = sample.get("ground_far_lit", _ground_far_lit)
-		# The ring bakes its vertex colours from these three colours;
-		# rebuild only on a visible change, not on every 4 Hz sample.
-		if not _horizon_built_valid or _color_far(_horizon_color, _horizon_built_color) or _color_far(_ground_lit, _horizon_built_lit) or _color_far(_ground_far_lit, _horizon_built_far):
-			_build_horizon()
-			_horizon_built_valid = true
-			_horizon_built_color = _horizon_color
-			_horizon_built_lit = _ground_lit
-			_horizon_built_far = _ground_far_lit
+		# Colors ride on the ring shader uniforms; the mesh itself is
+		# rebuilt only when the ground plate changes.
+		_build_horizon()
 		environment.fog_enabled = source.weather == "fog"
 		environment.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 		environment.fog_light_color = horizon
@@ -2018,6 +2055,12 @@ func _sync_environment() -> void:
 	chimney_smoke.set_day_phase(source.day_phase)
 	_environment_weather = source.weather
 	_environment_soft = soft_daylight
+	# Legacy application invalidates the sample fast path (e.g. after a
+	# hard-daylight diagnostic toggle back to soft).
+	_env_last_revision = -1
+	_env_last_key = []
+	_env_pending_key = []
+	_env_shadow_valid = false
 	var night := source.day_phase == "night"
 	var dusk := source.is_evening()
 	var cloudy := Weather.is_cloudy(source.weather)
@@ -2097,46 +2140,41 @@ func _sync_environment() -> void:
 	environment.fog_sky_affect = 1.0
 
 
-## Ring around the ground plate: vertex colours fade from the lit ground to the
-## horizon colour, so the plate has no visible edge. It casts no shadow.
+## Ring around the ground plate: the shader fades from the lit ground
+## colour to the horizon colour, so the plate has no visible edge. The
+## mesh is built only when the plate rectangle changes (`horizon_builds`
+## counts those builds); light changes only rewrite the two uniforms.
+## The wanted end colours are the same estimates the lit ring used
+## before (palette colour times its light), output unshaded because
+## the old lit material divided them by that light again. It casts no
+## shadow and receives none (unshaded).
 func _build_horizon() -> void:
 	if not _ground_plate.has_area(): return
-	horizon_builds += 1
 	if _horizon_material == null:
-		_horizon_material = StandardMaterial3D.new()
-		# The ring is lit like the plate, so at the plate edge it shows exactly the
-		# plate's colour. An unlit ring would need a hand-picked colour there and
-		# the straight edge of the world board would show as a seam.
-		_horizon_material.albedo_color = Color.WHITE
-		_horizon_material.vertex_color_use_as_albedo = true
-		_horizon_material.vertex_color_is_srgb = true
-		_horizon_material.roughness = 0.95
-		_horizon_material.metallic_specular = 0.15
-		if matte_lighting: _horizon_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-		# Nothing stands on the ring, so it must not fall into the shadow of the
-		# scenery or of the ground plate itself.
-		_horizon_material.disable_receive_shadows = true
-		_horizon_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		if shadow_compatibility: ShadowCompatibility.configure_opaque(_horizon_material)
+		var shader := Shader.new()
+		shader.code = HORIZON_SHADER
+		_horizon_material = ShaderMaterial.new()
+		_horizon_material.shader = shader
+		_horizon_ring.material_override = _horizon_material
+	_update_horizon_uniforms()
+	if _horizon_built_rect == _ground_plate:
+		return
+	horizon_builds += 1
+	_horizon_built_rect = _ground_plate
 	var low := _ground_plate.position * SCALE
 	var high := _ground_plate.end * SCALE
-	var ground_linear := _ground_color.srgb_to_linear()
-	var horizon_linear := _horizon_color.srgb_to_linear()
-	# The colour the plate really shows: its palette colour times the light.
-	var plate := Color(ground_linear.r * _ground_lit.r, ground_linear.g * _ground_lit.g, ground_linear.b * _ground_lit.b)
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in HORIZON_OFFSETS.size() - 1:
 		var inner_offset: float = HORIZON_OFFSETS[i]
 		var outer_offset: float = HORIZON_OFFSETS[i + 1]
-		var inner_color := _ring_albedo(plate.lerp(horizon_linear, HORIZON_FADE[i]), _ring_light(HORIZON_FADE[i]))
-		var outer_color := _ring_albedo(plate.lerp(horizon_linear, HORIZON_FADE[i + 1]), _ring_light(HORIZON_FADE[i + 1]))
+		var inner_color := Color(HORIZON_FADE[i], HORIZON_FADE[i], HORIZON_FADE[i])
+		var outer_color := Color(HORIZON_FADE[i + 1], HORIZON_FADE[i + 1], HORIZON_FADE[i + 1])
 		var inner := _rect_corners(low, high, inner_offset)
 		var outer := _rect_corners(low, high, outer_offset)
 		for k in 4:
 			var n := (k + 1) % 4
-			# Wound so the face looks up: a back-facing triangle has its normal
-			# flipped and the ring would stay in shade.
+			# Wound so the face looks up.
 			for vertex in [[inner[k], inner_color], [outer[n], outer_color], [inner[n], inner_color], [inner[k], inner_color], [outer[k], outer_color], [outer[n], outer_color]]:
 				surface.set_color(vertex[1])
 				surface.set_normal(Vector3.UP)
@@ -2145,23 +2183,14 @@ func _build_horizon() -> void:
 	_horizon_ring.material_override = _horizon_material
 
 
-## The light on the ring: on the plate it is the usual daylight, but the far edge
-## lies at the horizon, where the ground catches the bright sky around it.
-func _ring_light(fade: float) -> Color:
-	var far := Vector3(_ground_far_lit.r * _far_light_scale.x, _ground_far_lit.g * _far_light_scale.y, _ground_far_lit.b * _far_light_scale.z)
-	return Color(
-		lerpf(_ground_lit.r, far.x, fade),
-		lerpf(_ground_lit.g, far.y, fade),
-		lerpf(_ground_lit.b, far.z, fade))
-
-
-## The colour of a ring vertex as albedo: the wanted colour divided by the light
-## that falls on it, so the ring shows exactly the colour it was asked for.
-func _ring_albedo(wanted: Color, light: Color) -> Color:
-	return Color(
-		minf(wanted.r / maxf(light.r, 0.01), 1.0),
-		minf(wanted.g / maxf(light.g, 0.01), 1.0),
-		minf(wanted.b / maxf(light.b, 0.01), 1.0)).linear_to_srgb()
+## The two ring end colors in linear space: the plate's shown color
+## (its palette color times the estimated ground light) and the
+## horizon color. Two uniform writes, no allocation beyond the Colors.
+func _update_horizon_uniforms() -> void:
+	var ground_linear := _ground_color.srgb_to_linear()
+	_horizon_material.set_shader_parameter("plate_linear", Color(
+		ground_linear.r * _ground_lit.r, ground_linear.g * _ground_lit.g, ground_linear.b * _ground_lit.b))
+	_horizon_material.set_shader_parameter("horizon_linear", _horizon_color.srgb_to_linear())
 
 
 static func _rect_corners(low: Vector2, high: Vector2, offset: float) -> Array[Vector3]:

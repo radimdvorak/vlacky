@@ -186,3 +186,37 @@ static func sample(sun_alt_deg: float, sun_rising: bool, moon_alt_deg: float, mo
 
 static func _scaled(color: Color, weight: float) -> Color:
 	return Color(color.r * weight, color.g * weight, color.b * weight, color.a * weight)
+
+
+## Quantized equality of two samples (the same steps WorldView applies
+## with: colors 1/64, energies/strengths/star/twilight 0.01, moonlight
+## 1/32, blend weights 1/64). Main bumps `WorldState.day_light_revision`
+## only when this reports a change, so an unchanged revision guarantees
+## an unchanged quantized view key at the same phase and weather.
+static func sample_changed(previous: Dictionary, current: Dictionary) -> bool:
+	if previous.is_empty() or current.is_empty():
+		return previous.is_empty() != current.is_empty()
+	if str(current.get("phase", "")) != str(previous.get("phase", "")):
+		return true
+	for key in ["sky_top", "sky_horizon", "ground_lit", "ground_far_lit", "ambient_color", "sun_color"]:
+		if _color_quantized_changed(previous.get(key, Color(0, 0, 0)), current.get(key, Color(0, 0, 0))):
+			return true
+	for key in ["ambient_energy", "sun_energy", "shadow_strength", "star_visibility", "twilight_factor"]:
+		if roundi(float(current.get(key, 0.0)) * 100.0) != roundi(float(previous.get(key, 0.0)) * 100.0):
+			return true
+	if roundi(float(current.get("moon_light", 0.0)) * 32.0) != roundi(float(previous.get("moon_light", 0.0)) * 32.0):
+		return true
+	if bool(current.get("shadow_low", false)) != bool(previous.get("shadow_low", false)):
+		return true
+	if bool(current.get("lights_on", false)) != bool(previous.get("lights_on", false)):
+		return true
+	var current_blend: Dictionary = current.get("phase_blend", {})
+	var previous_blend: Dictionary = previous.get("phase_blend", {})
+	for phase in PHASES:
+		if roundi(float(current_blend.get(phase, 0.0)) * 64.0) != roundi(float(previous_blend.get(phase, 0.0)) * 64.0):
+			return true
+	return false
+
+
+static func _color_quantized_changed(a: Color, b: Color) -> bool:
+	return roundi(a.r * 64.0) != roundi(b.r * 64.0) or roundi(a.g * 64.0) != roundi(b.g * 64.0) or roundi(a.b * 64.0) != roundi(b.b * 64.0)

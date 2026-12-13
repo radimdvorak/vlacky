@@ -661,11 +661,57 @@ func _day_clock_3d_checks() -> void:
 		await process_frame
 	_check(_world.in_3d() and _world._day_progress != before, "Automatic clock advances while 3D is showing")
 	var view = _world.view_mode.view
-	var builds_before: int = view.horizon_builds
+	# Revision fast path: re-syncing without a new sample applies nothing.
+	view._sync_environment()
+	var applies_before: int = view.env_applies
 	for i in 30:
-		_world.advance_day_clock(3.0)
 		view._sync_environment()
-	_check(view.horizon_builds - builds_before <= 3, "Horizon ring rebuilds rarely during automatic light flow (%d in 30 samples)" % (view.horizon_builds - builds_before))
+	_check(view.env_applies == applies_before, "Environment sync without a new sample revision applies nothing (%d extra)" % (view.env_applies - applies_before))
+	# A full automatic day (20 min at 5 s steps, throttle bypassed):
+	# the ring geometry never rebuilds (colors ride on uniforms; the
+	# pre-rework threshold build measured 50 builds/day on PC).
+	_world.set_day_auto(true, 20)
+	_world.sky_state.time.day_date_offset = 0
+	_world.sky_state.time.set_clock_progress(0.0)
+	_world._day_progress = 0.0
+	_world._refresh_day_light()
+	var builds_before: int = view.horizon_builds
+	for i in 240:
+		_world.advance_day_clock(5.0)
+		view._env_last_apply_msec = 0
+		view._sync_environment()
+	_check(view.horizon_builds - builds_before <= 2, "Horizon ring geometry builds at most twice per automatic day (%d)" % (view.horizon_builds - builds_before))
+	var revision_before: int = _world.world_state.day_light_revision
+	_world.advance_day_clock(300.0)
+	_check(_world.world_state.day_light_revision > revision_before, "Automatic progress bumps the sample revision on real light change")
+	_world._refresh_day_light()
+	var revision_settled: int = _world.world_state.day_light_revision
+	_world._refresh_day_light()
+	_check(_world.world_state.day_light_revision == revision_settled, "Re-sampling the same instant keeps the sample revision")
+	# Shadow restyle gating: color flow alone never restyles the masks;
+	# only a set switch or a quantized strength step does.
+	var was_painted: bool = view.painted_shadows
+	var was_built: bool = view.ground_shadows._built
+	view.painted_shadows = true
+	# Keep refresh() a pure restyle here: with _built off it cannot
+	# start a background mask build that would leak into later checks.
+	view.ground_shadows._built = false
+	_world._set_day_phase("day")
+	view._env_last_apply_msec = 0
+	view._sync_environment()
+	var refreshes_before: int = view.env_shadow_refreshes
+	for i in 10:
+		_world.advance_day_clock(6.0)
+		view._env_last_apply_msec = 0
+		view._sync_environment()
+	_check(view.env_shadow_refreshes == refreshes_before, "Manual day flow without strength change never restyles shadows (%d extra)" % (view.env_shadow_refreshes - refreshes_before))
+	_world._set_day_phase("evening")
+	view._env_last_apply_msec = 0
+	view._sync_environment()
+	_check(view.env_shadow_refreshes > refreshes_before, "Switching to the low shadow set restyles the masks once")
+	view.painted_shadows = was_painted
+	view.ground_shadows._built = was_built
+	_world._set_day_phase("day")
 	_world.set_day_auto(false)
 
 

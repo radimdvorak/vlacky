@@ -4121,6 +4121,8 @@ func _refresh_day_light() -> bool:
 	var shadow_prev := bool(previous.get("shadow_low", false)) if not previous.is_empty() else _day_phase != "day"
 	var sample := DayLight.sample(sun_alt, rising, float(moon["alt_deg"]), float(moon["illuminated_fraction"]),
 		_day_auto, _day_phase, _weather, true, shadow_prev)
+	if DayLight.sample_changed(previous, sample):
+		world_state.day_light_revision += 1
 	world_state.day_light_sample = sample
 	var changed := false
 	if _day_auto:
@@ -4240,6 +4242,9 @@ func _set_weather(value: String) -> void:
 	if value not in Weather.KINDS or _weather == value: return
 	var before := HistoryState.capture(self)
 	_weather = value
+	# The DayLight sample depends on the weather: refresh it at once so
+	# views never apply a stale-weather sample (shadow fog/strength).
+	_refresh_day_light()
 	# Screen decoration does not invalidate terrain, vehicles or bridge art.
 	_toolbar.set_weather(_weather)
 	_weather_effects.set_weather(_weather)
