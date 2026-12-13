@@ -60,27 +60,59 @@ var season_auto := false
 var season_auto_minutes := 10
 var season_auto_remaining := 600.0
 var weather := "clear"
-## Canonical light phase of the world: "day", "evening" or "night". The set
-## is ready for the Etapa II cycle morning -> day -> evening -> night ->
-## morning with a continuous twilight_factor / star_visibility.
-const DAY_PHASES := ["day", "evening", "night"]
+## Canonical light phase of the world: "morning", "day", "evening" or
+## "night" (Astronomical Sky II-C). In automatic mode (`day_auto`) Main
+## derives the phase continuously from the Sun; the saved choice fields
+## are `day_phase`, `day_auto` and `day_auto_minutes`, while the game-day
+## clock position `day_progress` is saved by WorldStore only (like
+## `season_auto_remaining`, never in an undo snapshot).
+const DAY_PHASES := ["morning", "day", "evening", "night"]
+const DAY_AUTO_INTERVALS := [10, 20, 40, 60]
+const DAY_AUTO_DEFAULT_MINUTES := 20
 var day_phase := "day"
+var day_auto := false
+var day_auto_minutes := DAY_AUTO_DEFAULT_MINUTES
+## Game-day clock position in [0, 1): 0 is solar midnight. Saved with the
+## world only; undo snapshots never carry it (see EntityState).
+var day_progress := 0.0:
+	set(value):
+		day_progress = fposmod(value, 1.0) if is_finite(value) else 0.0
+## Live lamp/window state (never saved): true in Evening and Night, and in
+## Morning while the Sun is near or below the horizon (in manual Morning
+## the lamps always burn). Main refreshes it from DayLight on every
+## sample; `set_day_phase` alone applies the manual-phase default.
+var lights_on := false
+## Latest DayLight sample (continuous light parameters for the views,
+## never saved): filled by Main, empty in bare WorldState tests, where
+## views keep their legacy phase keyframes.
+var day_light_sample: Dictionary = {}
+## Integer revision of `day_light_sample`, bumped by Main only when the
+## sample actually changes (DayLight.sample_changed quantization). Lets
+## WorldView skip its per-frame environment sync with a bare integer
+## compare and zero allocations. Live only, never saved.
+var day_light_revision := 0
 ## Live 0..1 derivations of the phase, maintained by Main on every phase
 ## change (never saved): twilight 0 day / 0.5 evening / 1 night; star
 ## visibility 0 / 0.28 (first evening stars) / 1 (full night).
 var twilight_factor := 0.0
 var star_visibility := 0.0
-## Backwards-compatible view of the phase: true for both "evening" and
-## "night", so every existing lamp/window/light check keeps working in the
-## Night phase without new dynamic lights. Setting true from "day" enters
-## "evening" (from "night" it stays "night"); setting false enters "day".
+## Backwards-compatible view of the light state: true while lamps and
+## windows burn, so every existing lamp/window/light check keeps working
+## in Morning, Evening and Night without new dynamic lights. Setting true
+## from "day" enters "evening" (from "night"/"morning" it stays in that
+## phase); setting false enters "day".
 var evening: bool:
-	get: return day_phase != "day"
+	get: return lights_on
 	set(value):
 		if value:
-			if day_phase == "day": day_phase = "evening"
+			if day_phase == "day": set_day_phase("evening")
+			else: lights_on = true
 		else:
-			day_phase = "day"
+			set_day_phase("day")
+
+
+func is_morning() -> bool:
+	return day_phase == "morning"
 
 
 func is_evening() -> bool:
@@ -97,15 +129,22 @@ func set_day_phase(phase: String) -> bool:
 	if phase not in DAY_PHASES: return false
 	day_phase = phase
 	match phase:
+		"morning":
+			twilight_factor = 0.25
+			star_visibility = 0.28
+			lights_on = true
 		"evening":
 			twilight_factor = 0.5
 			star_visibility = 0.28
+			lights_on = true
 		"night":
 			twilight_factor = 1.0
 			star_visibility = 1.0
+			lights_on = true
 		_:
 			twilight_factor = 0.0
 			star_visibility = 0.0
+			lights_on = false
 	return true
 ## Vánoční mód: the child's choice, saved and undoable. It shows only in winter in December,
 ## see `christmas_active`.

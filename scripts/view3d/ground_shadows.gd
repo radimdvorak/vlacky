@@ -27,9 +27,16 @@ var _generation := 0
 ## Every build start supersedes the previous one; a superseded background build stops
 ## without touching the tiles of the newer build.
 var _serial := 0
-## Masks are drawn only for the time of day of the build (day or evening); the other
-## set is drawn in the background when the evening is switched.
+## Masks are drawn only for the light of the build (high set by day,
+## low set at dawn/dusk/night); the other set is drawn in the background
+## when the set switches. II-C: the set follows DayLight `shadow_low`
+## (hysteresis in DayLight.sample), falling back to `source.evening`
+## for sources without a sample. `built_dusk` keeps its historic name
+## and now means "the low set was built".
 var built_dusk := false
+## Background rebuilds triggered by mask-set switches (never by smooth
+## light movement; benchmarks/tests read this).
+var shadow_set_switches := 0
 var _built := false
 ## True while a background build attaches its tiles over several frames.
 var pending := false
@@ -80,7 +87,7 @@ func build(view, sliced := false) -> void:
 	pending = sliced
 	_work_usec = 0
 	_upload_usec = 0
-	var dusk_now: bool = view.source != null and view.source.evening
+	var dusk_now: bool = _shadow_low_now(view)
 	built_dusk = dusk_now
 	_built = true
 	nodes.clear()
@@ -459,11 +466,27 @@ static func _cover(image: Image, x: int, y: int, left: float, right: float) -> v
 	if value > roundi(image.get_pixel(x, y).r * 255.0):
 		image.set_pixel(x, y, Color.from_rgba8(value, value, value))
 
+## Low mask set (-22 degrees) or high set (-55): DayLight decides when
+## Main sampled it; `source.evening` (the live lamp state) is the legacy
+## fallback for bare test sources.
+static func _shadow_low_now(view) -> bool:
+	if view == null or view.get("source") == null:
+		return false
+	var source = view.source
+	if "day_light_sample" in source:
+		var sample = source.get("day_light_sample")
+		if sample is Dictionary and sample.has("shadow_low"):
+			return bool(sample["shadow_low"])
+	return bool(source.evening)
+
+
 func refresh(view) -> void:
-	var dusk: bool = view.source != null and view.source.evening
-	# The evening was switched: draw its masks in the background. A 3D build in
-	# progress draws them itself.
+	var dusk: bool = _shadow_low_now(view)
+	# The mask set switched: draw its masks in the background. A 3D build in
+	# progress draws them itself. Smooth light movement never reaches
+	# this branch (DayLight hysteresis bounds switches to ~2 per day).
 	if _built and dusk != built_dusk and not view.get("build_running"):
+		shadow_set_switches += 1
 		build_later(view)
 		return
 	for node in nodes:
@@ -471,11 +494,17 @@ func refresh(view) -> void:
 
 func _style(view, node) -> void:
 	if not is_instance_valid(node): return
-	var dusk: bool = view.source != null and view.source.evening
+	var dusk: bool = _shadow_low_now(view)
 	var cloudy: bool = view.source != null and Weather.is_cloudy(view.source.weather)
 	node.visible = view.shadows_enabled and node.get_meta("shadow_dusk") == dusk and (not view.hybrid_shadows or view.landscape_shadows_active)
 	if view.hybrid_shadows:
 		var reach: float = view.sun.directional_shadow_max_distance
 		node.material_override.set_shader_parameter("depth_fade", Vector2(reach * view.sun.directional_shadow_fade_start, reach))
-	node.material_override.set_shader_parameter("strength", 0.13 if cloudy else (0.25 if dusk else 0.3))
+	var strength := 0.13 if cloudy else (0.25 if dusk else 0.3)
+	if view.get("source") != null and "day_light_sample" in view.source:
+		var sample = view.source.get("day_light_sample")
+		if sample is Dictionary and sample.has("shadow_strength"):
+			strength = float(sample["shadow_strength"])
+	node.visible = node.visible and strength > 0.001
+	node.material_override.set_shader_parameter("strength", strength)
 	node.material_override.set_shader_parameter("fog_density", 0.025 if view.source != null and view.source.weather == "fog" else 0.0)

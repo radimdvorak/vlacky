@@ -13,19 +13,30 @@ const Station := preload("res://scripts/station.gd")
 const WEATHERS := ["clear", "rain", "snow", "fog"]
 
 
-## `season_auto_remaining` is deliberately absent: it belongs to the saved
-## world only, never to an undo snapshot (see WorldStore.capture).
+## `season_auto_remaining` and `day_progress` are deliberately absent:
+## they belong to the saved world only, never to an undo snapshot (see
+## WorldStore.capture). The saved `evening` bool stays compatible with
+## older readers: it is exactly `day_phase != "day"`, even when the live
+## `lights_on` differs (automatic Morning with the Sun already up).
 static func capture_environment(world) -> Dictionary:
-	return {"evening": world._evening, "day_phase": world._day_phase, "season": world._season, "season_auto": world._season_auto,
+	var phase: String = world._day_phase
+	return {"evening": phase != "day", "day_phase": phase, "day_auto": world._day_auto == true,
+		"day_auto_minutes": world._day_auto_minutes if world._day_auto_minutes in [10, 20, 40, 60] else 20,
+		"season": world._season, "season_auto": world._season_auto,
 		"season_auto_minutes": world._season_auto_minutes, "christmas": world._christmas, "weather": world._weather}
 
 
 static func apply_environment(world, record: Dictionary) -> void:
 	# Older records carry only the bool: derive the phase from it. Newer
-	# records carry day_phase directly (WorldStore migrates files to v42,
+	# records carry day_phase directly (WorldStore migrates files to v43,
 	# so this fallback serves history snapshots and partial records).
 	var phase = record.get("day_phase", "")
-	world._day_phase = phase if phase in ["day", "evening", "night"] else ("evening" if record.get("evening", false) == true else "day")
+	world._day_phase = phase if phase in ["morning", "day", "evening", "night"] else ("evening" if record.get("evening", false) == true else "day")
+	world._day_auto = record.get("day_auto", false) == true
+	var day_minutes := int(record.get("day_auto_minutes", 20))
+	world._day_auto_minutes = day_minutes if day_minutes in [10, 20, 40, 60] else 20
+	if record.has("day_progress") and _number(record.day_progress):
+		world._day_progress = fposmod(float(record.day_progress), 1.0)
 	world._season = record.get("season", "summer")
 	world._season_auto = record.get("season_auto", false) == true
 	var minutes := int(record.get("season_auto_minutes", Appearance.SEASON_AUTO_DEFAULT_MINUTES))
@@ -40,8 +51,17 @@ static func apply_environment(world, record: Dictionary) -> void:
 static func validate_environment(data: Dictionary) -> bool:
 	if not data.get("evening") is bool: return false
 	if data.has("day_phase"):
-		if data.day_phase not in ["day", "evening", "night"]: return false
+		if data.day_phase not in ["morning", "day", "evening", "night"]: return false
 		if data.evening != (data.day_phase != "day"): return false
+	# v43 choice fields (WorldStore migration supplies the defaults, so a
+	# current-version document must carry them validly).
+	if not data.get("day_auto") is bool: return false
+	var day_minutes = data.get("day_auto_minutes")
+	if not (day_minutes is int or day_minutes is float) or not is_finite(float(day_minutes)): return false
+	if float(day_minutes) != floorf(float(day_minutes)) or int(day_minutes) not in [10, 20, 40, 60]: return false
+	if not _number(data.get("day_progress")): return false
+	var progress := float(data.day_progress)
+	if progress < 0.0 or progress >= 1.0: return false
 	if data.get("season") not in Appearance.SEASONS: return false
 	if not data.get("season_auto") is bool: return false
 	# JSON numbers arrive as floats in Godot, so accept an integral float.

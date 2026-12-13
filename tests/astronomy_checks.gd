@@ -13,6 +13,8 @@ const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
 const WorldState := preload("res://scripts/world_state.gd")
 const DayPalette2D := preload("res://scripts/day_palette_2d.gd")
+const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+const DayLight := preload("res://scripts/astronomy/day_light.gd")
 
 const TOL_DEG := 0.1
 # Independent references (tools/astronomy/verify_references.py output):
@@ -54,6 +56,7 @@ static func run(check: Callable) -> void:
 	_renderer_checks(check, catalog)
 	_preference_checks(check)
 	_palette_checks(check)
+	_daylight_checks(check)
 
 
 static func _altaz_deg(jd_utc: float, ref: Array, catalog, lat := 49.0, lon := 16.0) -> Vector2:
@@ -563,3 +566,143 @@ static func _preference_checks(check: Callable) -> void:
 	var defaults := GraphicsSettings.load_sky(directory.path_join("missing.cfg"))
 	check.call(defaults.get("sky_mode") == "astronomical" and defaults.get("style_preset") == "storybook", "A missing preferences file yields the astronomical defaults")
 	DirAccess.remove_absolute(path)
+
+
+## II-C DayLight + SkyTime day clock: manual Day/Evening are exactly the
+## 0.38.0 keyframes, Night is moon-modulated with a playable floor and
+## no direct light below the horizon, phase/shadow derivations do not
+## flicker, manual anchors follow the Sun events of the clock date, the
+## balanced/seasonal progress mappings land on the events, polar dates
+## stay finite and progress accumulation is deterministic over 10 days.
+static func _daylight_checks(check: Callable) -> void:
+	var day: Dictionary = DayLight.sample(40.0, true, 30.0, 0.5, false, "day", "clear", false)
+	check.call(day["ambient_color"] == Color("b9c9e6") and is_equal_approx(day["ambient_energy"], 0.41)
+		and day["sun_color"] == Color("ffeccc") and is_equal_approx(day["sun_energy"], 0.36)
+		and day["sky_top"] == Color("86b6e4") and day["sky_horizon"] == Color("dcebf0")
+		and day["ground_lit"] == Color(1.15, 1.18, 1.08) and day["ground_far_lit"] == Color(1.77, 1.92, 1.41)
+		and not day["shadow_low"] and is_equal_approx(day["shadow_strength"], 0.3)
+		and is_equal_approx(day["star_visibility"], 0.0) and not day["lights_on"], "Manual Day is exactly the 0.38.0 hard-daylight keyframe")
+	var soft_day: Dictionary = DayLight.sample(40.0, true, 30.0, 0.5, false, "day", "clear", true)
+	check.call(soft_day["ambient_color"] == Color("c5d0df") and is_equal_approx(soft_day["ambient_energy"], 0.49)
+		and soft_day["sun_color"] == Color("fff0db") and is_equal_approx(soft_day["sun_energy"], 0.27)
+		and soft_day["ground_lit"] == Color(1.10, 1.14, 1.09) and soft_day["ground_far_lit"] == Color(1.69, 1.85, 1.43), "Manual soft Day is exactly the 0.38.0 soft-daylight keyframe")
+	var cloudy_day: Dictionary = DayLight.sample(40.0, true, 30.0, 0.5, false, "day", "rain", true)
+	check.call(cloudy_day["ambient_color"] == Color("d3d9de") and is_equal_approx(cloudy_day["ambient_energy"], 0.58)
+		and cloudy_day["sun_color"] == Color("e8eef4") and is_equal_approx(cloudy_day["sun_energy"], 0.12)
+		and cloudy_day["sky_top"] == Color("9eaab6") and cloudy_day["sky_horizon"] == Color("cdd6dc")
+		and cloudy_day["ground_lit"] == Color(0.88, 0.93, 0.95) and is_equal_approx(cloudy_day["shadow_strength"], 0.13), "Manual cloudy Day is exactly the 0.38.0 cloudy keyframe")
+	for weather in ["clear", "fog"]:
+		var evening: Dictionary = DayLight.sample(-4.0, false, 30.0, 0.5, false, "evening", weather, true)
+		check.call(evening["ambient_color"] == Color("b6bfd7") and is_equal_approx(evening["ambient_energy"], 0.32)
+			and evening["sun_color"] == Color("efbb94") and is_equal_approx(evening["sun_energy"], 0.28)
+			and evening["sky_top"] == Color("46598c") and evening["sky_horizon"] == Color("c99f9d")
+			and evening["ground_lit"] == Color(0.59, 0.48, 0.47) and evening["ground_far_lit"] == Color(0.80, 0.70, 0.59)
+			and evening["shadow_low"] and evening["lights_on"] and is_equal_approx(evening["star_visibility"], 0.28), "Manual Evening is exactly the 0.38.0 keyframe in %s" % weather)
+	var morning: Dictionary = DayLight.sample(-4.0, true, -8.0, 0.2, false, "morning", "clear", true)
+	var morning_horizon: Color = morning["sky_horizon"]
+	check.call(morning_horizon.r > morning_horizon.g and morning_horizon.g > morning_horizon.b and morning_horizon.r > 0.8
+		and morning["lights_on"] and morning["shadow_low"] and is_equal_approx(morning["star_visibility"], 0.28), "Manual Morning is a rose-gold dawn with lamps on")
+	check.call(morning["sky_horizon"] != Color("c99f9d"), "Morning keyframe differs from Evening")
+	var full_night: Dictionary = DayLight.sample(-30.0, false, 40.0, 1.0, false, "night", "clear", true)
+	var new_night: Dictionary = DayLight.sample(-30.0, false, 40.0, 0.0, false, "night", "clear", true)
+	check.call(float(full_night["ambient_energy"]) > float(new_night["ambient_energy"]) + 0.03
+		and float(full_night["sun_energy"]) > float(new_night["sun_energy"]) + 0.03
+		and (full_night["sky_top"] as Color).get_luminance() > (new_night["sky_top"] as Color).get_luminance(), "Full-moon night is silvery brighter than new-moon night")
+	check.call(float(new_night["ambient_energy"]) > 0.05 and float(new_night["sun_energy"]) > 0.02, "New-moon night keeps a playable light minimum")
+	var moon_down: Dictionary = DayLight.sample(-30.0, false, -10.0, 1.0, false, "night", "clear", true)
+	check.call(is_equal_approx(moon_down["sun_energy"], 0.0) and is_equal_approx(moon_down["shadow_strength"], 0.0)
+		and is_equal_approx(moon_down["moon_light"], 0.0), "Moon below the horizon gives no direct light, no shadow and no moonlight")
+	# Phase derivation over one rise+set sweep: exact order, no flicker.
+	var rising_expect := {"-25": "night", "-13": "night", "-12": "night", "-7": "night", "-6": "morning", "0": "morning", "9": "morning", "10": "day", "40": "day"}
+	for alt_text in rising_expect:
+		check.call(DayLight.derive_phase(float(alt_text), true) == rising_expect[alt_text], "Rising phase at alt %s is %s" % [alt_text, rising_expect[alt_text]])
+	var setting_expect := {"40": "day", "10": "day", "9": "evening", "0": "evening", "-6": "evening", "-12": "night", "-25": "night"}
+	for alt_text in setting_expect:
+		check.call(DayLight.derive_phase(float(alt_text), false) == setting_expect[alt_text], "Setting phase at alt %s is %s" % [alt_text, setting_expect[alt_text]])
+	var visits: Array = []
+	var phase_now := ""
+	var shadow_prev := false
+	var shadow_switches := 0
+	for step in 241:
+		var alt := -25.0 + float(step) * (85.0 / 120.0) if step <= 120 else 60.0 - float(step - 120) * (85.0 / 120.0)
+		var rising := step <= 120
+		var derived := DayLight.derive_phase(alt, rising, phase_now)
+		if derived != phase_now:
+			phase_now = derived
+			visits.append(derived)
+		var sampled: Dictionary = DayLight.sample(alt, rising, 30.0, 0.5, true, phase_now, "clear", true, shadow_prev)
+		if bool(sampled["shadow_low"]) != shadow_prev and step > 0:
+			shadow_switches += 1
+		shadow_prev = bool(sampled["shadow_low"])
+	check.call(visits == ["night", "morning", "day", "evening", "night"], "Automatic phase order over a full Sun sweep is night-morning-day-evening-night (got %s)" % str(visits))
+	check.call(shadow_switches <= 2, "Shadow mask set switches at most twice per automatic day (got %d)" % shadow_switches)
+	var dawn_blend: Dictionary = DayLight.sample(-4.0, true, -8.0, 0.2, true, "night", "clear", true)
+	var blend: Dictionary = dawn_blend["phase_blend"]
+	check.call(is_equal_approx(float(blend.get("morning", 0.0)) + float(blend.get("day", 0.0)), 1.0) and float(blend.get("morning", 0.0)) > 0.2
+		and bool(dawn_blend["lights_on"]), "Automatic dawn blends Morning into Day with lamps on")
+	var noon_auto: Dictionary = DayLight.sample(35.0, true, 30.0, 0.5, true, "night", "clear", true)
+	check.call(noon_auto["phase_blend"] == {"day": 1.0} and not noon_auto["lights_on"] and not noon_auto["shadow_low"], "Automatic noon is the pure Day keyframe with lamps off and the high shadow set")
+	# SkyTime day clock on the summer clock date.
+	var time = SkyTime.new()
+	var date: Array = time.clock_civil_date("summer", false, 0.0)
+	var events: Dictionary = SunMoon.sun_events(int(date[0]), int(date[1]), int(date[2]), 49.0, 16.0, time.clock_offset_minutes("summer", false, 0.0), time.clock_use_eu_dst())
+	var minute := 1.0 / 1440.0
+	time.set_clock_events(time.clock_date_key("summer", false, 0.0), events)
+	time.clock_mode = "manual"
+	time.set_manual_phase("morning")
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(events["sunrise_jd_utc"])) * 86400.0 + 600.0) < 2.0, "Manual Morning anchors at sunrise minus ten minutes")
+	time.set_manual_phase("evening")
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(events["sunset_jd_utc"])) * 86400.0 - 900.0) < 2.0, "Manual Evening anchors at sunset plus fifteen minutes")
+	time.set_manual_phase("night")
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(events["solar_midnight_jd_utc"])) * 86400.0 + 5400.0) < 2.0, "Manual Night anchors at solar midnight minus ninety minutes")
+	time.set_manual_phase("day")
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(events["transit_jd_utc"])) * 86400.0 + 7200.0) < 2.0, "Manual Day anchors two hours before solar noon")
+	time.set_manual_phase("morning")
+	var window: float = time.manual_window_seconds()
+	time.advance_manual_clock(1000000.0, false)
+	check.call(is_equal_approx(time.manual_elapsed_seconds, window) and window > 0.0 and absf((time.resolve_jd_utc("summer", false, 0.0) - time.manual_anchor_jd()) * 86400.0 - window) < 0.01, "Manual time flows 1x and stops at the phase window edge")
+	time.clock_mode = "auto"
+	time.set_clock_progress(SkyTime.BALANCED_BOUNDARIES[2])
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(events["sunrise_jd_utc"])) * 86400.0) < 2.0, "Balanced progress at the sunrise boundary lands on sunrise")
+	time.set_clock_progress(SkyTime.BALANCED_BOUNDARIES[4])
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(events["sunset_jd_utc"])) * 86400.0) < 2.0, "Balanced progress at the sunset boundary lands on sunset")
+	time.seasonal_day_length = true
+	time.set_clock_progress(0.25)
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(events["solar_midnight_jd_utc"])) * 86400.0 - 21600.0) < 2.0, "Seasonal mapping runs uniformly from solar midnight")
+	time.seasonal_day_length = false
+	check.call(absf(time.progress_for_jd(float(events["sunrise_jd_utc"])) - SkyTime.BALANCED_BOUNDARIES[2]) < 0.001, "Progress inverse lands sunrise on its boundary")
+	# Polar dates: anchors and automatic resolution stay finite.
+	for polar_date in [[2026, 6, 21], [2026, 12, 21]]:
+		var polar_time = SkyTime.new()
+		polar_time.set_clock_events("polar", SunMoon.sun_events(polar_date[0], polar_date[1], polar_date[2], 78.0, 16.0, 120, true))
+		polar_time.clock_mode = "manual"
+		var polar_ok := true
+		for phase in ["morning", "day", "evening", "night"]:
+			polar_time.set_manual_phase(phase)
+			polar_ok = polar_ok and is_finite(polar_time.manual_anchor_jd()) and polar_time.manual_anchor_jd() > 0.0 and polar_time.manual_window_seconds() > 0.0 and is_finite(polar_time.resolve_jd_utc("summer", false, 0.0))
+		polar_time.clock_mode = "auto"
+		polar_time.set_clock_progress(0.4)
+		polar_ok = polar_ok and is_finite(polar_time.resolve_jd_utc("summer", false, 0.0))
+		check.call(polar_ok, "Polar date %s-%02d-%02d keeps manual anchors and automatic time finite" % [polar_date[0], polar_date[1], polar_date[2]])
+	# Deterministic progress accumulation: variable deltas over ten
+	# 20-minute days agree with the analytic sum far below one second.
+	var clock = SkyTime.new()
+	clock.set_clock_progress(0.37)
+	var total_seconds := 0.0
+	var seed := 12345
+	var weights: Array = []
+	var weight_sum := 0.0
+	for i in 97:
+		seed = (1103515245 * seed + 12345) % 2147483648
+		var w := 0.25 + float(seed % 1000) / 250.0
+		weights.append(w)
+		weight_sum += w
+	for w in weights:
+		var step_seconds: float = float(w) / weight_sum * 12000.0
+		total_seconds += step_seconds
+		clock.add_clock_progress(step_seconds / 1200.0)
+	var analytic := fposmod(0.37 + total_seconds / 1200.0, 1.0)
+	var error_seconds := absf(clock.clock_progress - analytic) * 1200.0
+	if absf(clock.clock_progress - analytic) > 0.5:
+		error_seconds = (1.0 - absf(clock.clock_progress - analytic)) * 1200.0
+	check.call(error_seconds < 1.0 and clock.day_date_offset == 10, "Ten variable-delta days stay deterministic (error %.4f s, offset %d)" % [error_seconds, clock.day_date_offset])

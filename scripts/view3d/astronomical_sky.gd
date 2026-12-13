@@ -366,6 +366,12 @@ func refresh(source: State, delta: float, snap := false) -> void:
 			radius = cam.far * 0.9
 	var basis := SkyMath.j2000_to_world_basis(jd, state.latitude_deg, state.longitude_deg, true)
 	var target := target_visibility(source.day_phase)
+	# II-C: the DayLight sample (continuous twilight / moon dimming) wins
+	# over the discrete phase target when Main has sampled it.
+	if state.is_astronomical() and "day_light_sample" in source:
+		var live_sample = source.get("day_light_sample")
+		if live_sample is Dictionary and live_sample.has("star_visibility"):
+			target = clampf(float(live_sample["star_visibility"]), 0.0, 1.0)
 	if snap or not smooth:
 		_visibility = target
 	elif delta > 0.0:

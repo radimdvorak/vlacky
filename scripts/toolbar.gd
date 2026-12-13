@@ -1084,7 +1084,7 @@ func set_evening(value: bool) -> void:
 
 
 func set_day_phase(phase: String) -> void:
-	_day_phase = phase if phase in ["day", "evening", "night"] else ("evening" if _evening else "day")
+	_day_phase = phase if phase in ["morning", "day", "evening", "night"] else ("evening" if _evening else "day")
 	_evening = _day_phase != "day"
 	set_tool(_tool)
 
@@ -1104,7 +1104,7 @@ func set_environment(season: String, evening: bool, season_auto := false, season
 	if _season_speed_row != null: _season_speed_row.visible = season_auto
 	# The picker remembers its last tool; a snowman left there would be out of reach until winter.
 	if season != "winter" and _group_last[Action.PLACES] in WINTER_ACTIONS: _group_last[Action.PLACES] = Action.COTTAGE
-	if day_phase in ["day", "evening", "night"]:
+	if day_phase in ["morning", "day", "evening", "night"]:
 		set_day_phase(day_phase)
 	else:
 		set_evening(evening)
