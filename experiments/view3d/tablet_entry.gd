@@ -43,6 +43,14 @@ var request_hitch_viewport_scale := 1.0
 var request_sky_phase := ""
 var request_sky_mode := ""
 var request_sky_renderer := ""
+## Astronomical Sky II-C automatic-cycle switches from the request JSON
+## (hitch_gameplay only; -1/0 unset keeps the fixture world defaults).
+var request_day_auto := -1
+var request_day_auto_minutes := 0
+var request_day_progress := -1.0
+## Fixed sky datetime from the request JSON (hitch_gameplay only; empty
+## keeps the fixture date). Format-checked here, parsed by the game.
+var request_sky_datetime := ""
 const REQUEST_PATH := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-request.json"
 
 func _ready() -> void:
@@ -520,6 +528,27 @@ func _maybe_run_request() -> void:
 	if request_sky_renderer != "" and request_sky_renderer not in ["auto", "shader", "standard"]:
 		print("VIEW3D_FAILED ", fixture, " (neznámý renderer oblohy: ", parsed.get("sky_renderer"), ")")
 		return
+	var day_auto_value = parsed.get("day_auto")
+	if day_auto_value is bool:
+		request_day_auto = 1 if day_auto_value else 0
+	elif day_auto_value != null:
+		print("VIEW3D_FAILED ", fixture, " (neznámý automatický denní cyklus: ", day_auto_value, ")")
+		return
+	request_day_auto_minutes = int(parsed.get("day_auto_minutes", 0))
+	if request_day_auto_minutes != 0 and request_day_auto_minutes not in [10, 20, 40, 60]:
+		print("VIEW3D_FAILED ", fixture, " (neznámá délka dne v minutách: ", parsed.get("day_auto_minutes"), ")")
+		return
+	request_day_progress = float(parsed.get("day_progress", -1.0))
+	if request_day_progress != -1.0 and not (request_day_progress >= 0.0 and request_day_progress < 1.0):
+		print("VIEW3D_FAILED ", fixture, " (neznámá pozice v denním cyklu: ", parsed.get("day_progress"), ")")
+		return
+	request_sky_datetime = str(parsed.get("sky_datetime", ""))
+	if request_sky_datetime != "":
+		var datetime_re := RegEx.new()
+		datetime_re.compile("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$")
+		if datetime_re.search(request_sky_datetime) == null:
+			print("VIEW3D_FAILED ", fixture, " (neznámé datum oblohy: ", parsed.get("sky_datetime"), ")")
+			return
 	request_steady_from = float(parsed.get("steady_from", 0.0))
 	request_vc_season = str(parsed.get("vc_season", ""))
 	request_vc_christmas = str(parsed.get("vc_christmas", ""))
@@ -690,6 +719,10 @@ func start(action: String) -> void:
 		comparison.sky_bench_phase = request_sky_phase
 		comparison.sky_bench_mode = request_sky_mode
 		comparison.sky_bench_renderer = request_sky_renderer
+		comparison.sky_bench_day_auto = request_day_auto
+		comparison.sky_bench_day_auto_minutes = request_day_auto_minutes
+		comparison.sky_bench_day_progress = request_day_progress
+		comparison.sky_bench_datetime = request_sky_datetime
 	if action == "breakdown":
 		comparison.profile = "tablet"
 		comparison.profile_label = "breakdown"

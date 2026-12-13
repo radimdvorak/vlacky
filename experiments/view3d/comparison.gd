@@ -179,6 +179,20 @@ var hitch_viewport_scale := 1.0
 var sky_bench_phase := ""
 var sky_bench_mode := ""
 var sky_bench_renderer := ""
+## Astronomical Sky II-C automatic-cycle A/B (hitch_gameplay only): the
+## request carries day_auto (-1 unset, 0/1), day_auto_minutes (0 unset,
+## else 10/20/40/60) and day_progress (-1 unset, else 0..1). Applied
+## through Main.set_day_auto when the production API exists (II-C+);
+## older bases ignore the switches and report them unset.
+var sky_bench_day_auto := -1
+var sky_bench_day_auto_minutes := 0
+var sky_bench_day_progress := -1.0
+## Fixed civil datetime for the sky clock (`YYYY-MM-DDTHH:MM:SS`, empty
+## keeps the fixture date): applied through the game's own
+## SkyState.apply_cli_arguments (`--sky-datetime=`) before the phase
+## anchor, so a manual Night on a chosen date (e.g. a full-moon night
+## for the II-B Moon disc check) measures that date's sky.
+var sky_bench_datetime := ""
 ## The renderer "auto" actually resolved to on this device (shader or
 ## standard); recorded in the hitch metadata so A/B runs are attributable.
 var sky_renderer_resolved := ""
@@ -1207,6 +1221,8 @@ func _run_inner() -> Dictionary:
 			# APIs after the view exists: light phase, sky mode and the star
 			# renderer kind. The sky is snapped so the measurement window
 			# starts at the full target visibility, not mid-fade.
+			if not sky_bench_datetime.is_empty() and world.sky_state != null:
+				world.sky_state.apply_cli_arguments(PackedStringArray(["--sky-datetime=" + sky_bench_datetime]))
 			if not sky_bench_phase.is_empty(): world._set_day_phase(sky_bench_phase)
 			if not sky_bench_mode.is_empty() and world.sky_state != null: world.sky_state.sky_mode = sky_bench_mode
 			if not sky_bench_renderer.is_empty() and experiment.view.astronomical_sky != null:
@@ -1217,6 +1233,18 @@ func _run_inner() -> Dictionary:
 				experiment.view.astronomical_sky.set_renderer_kind(sky_renderer_resolved)
 			if (not sky_bench_phase.is_empty() or not sky_bench_mode.is_empty()) and experiment.view.astronomical_sky != null:
 				experiment.view.astronomical_sky.snap_to(world.world_state)
+			# II-C automatic cycle (II-C+ production API only): enabling the
+			# cycle keeps the manual anchor's progress, then an explicit
+			# day_progress places the clock so the measured window straddles
+			# a phase boundary (e.g. Evening -> Night). Guarded by
+			# has_method so this benchmark also runs on pre-II-C bases.
+			if sky_bench_day_auto >= 0 and world.has_method("set_day_auto"):
+				world.set_day_auto(sky_bench_day_auto == 1, sky_bench_day_auto_minutes if sky_bench_day_auto_minutes > 0 else -1)
+				if sky_bench_day_progress >= 0.0:
+					world._day_progress = sky_bench_day_progress
+					world.sky_state.time.set_clock_progress(sky_bench_day_progress)
+					world._refresh_day_light()
+					world._apply_environment()
 		if hitch_gameplay_cases and not hitch_no_probes and experiment.viewport_3d != null:
 			# Real engine render times for the recorder rows; a renderer that
 			# cannot measure GPU time reports -1, which is recorded as-is.
@@ -1351,6 +1379,7 @@ func _run_inner() -> Dictionary:
 		# The whole case: the per-frame delta above is for the recorder only.
 		var lod_changes_case: int = experiment.view.model_lod.changes
 		var recorder: HitchRecorder = null
+		var bench_phase_last := ""
 		var drive_params := {}
 		if hitch_world_cases or hitch_gameplay_cases:
 			if not config.get("recorder_off", false):
@@ -1470,6 +1499,13 @@ func _run_inner() -> Dictionary:
 						viewport_cpu_ms = RenderingServer.viewport_get_measured_render_time_cpu(experiment.viewport_3d.get_viewport_rid())
 						viewport_gpu_ms = RenderingServer.viewport_get_measured_render_time_gpu(experiment.viewport_3d.get_viewport_rid())
 					recorder.record((now - measured_from) / 1000000.0, shown.frame_ms, shown.main_update_ms, shown.render_phase_ms, shown.before_step_ms, experiment.view.model_lod.changes, experiment.view.geometry_builds, experiment.controller.frame_guard.level, experiment.viewport_3d.size.x, experiment._focus, experiment._distance, experiment.controller._yaw, shown.get("draw_wait_ms", 0.0), traffic_delta_ms, i, Time.get_unix_time_from_system() * 1000.0, viewport_cpu_ms, viewport_gpu_ms)
+					# Day-phase transitions on the recorder's t basis, so slow
+					# frames around an automatic-cycle boundary can be located
+					# exactly (the first measured frame logs the initial phase).
+					var phase_now: String = world._day_phase
+					if phase_now != bench_phase_last:
+						bench_phase_last = phase_now
+						print("BENCH_DAY_PHASE ", JSON.stringify({"mode": case[0], "t": snappedf((now - measured_from) / 1000000.0, 0.01), "phase": phase_now, "progress": world._day_progress if world.has_method("set_day_auto") else -1.0}))
 				if hitch_cases:
 					var sample: Dictionary = samples[-1]
 					sample.lod_changes = experiment.view.model_lod.changes - previous_lod_changes
@@ -2094,7 +2130,7 @@ func _run_inner() -> Dictionary:
 		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
 	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "animal_model": "C", "animal_crowd": character_art_animals, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 	if hitch_gameplay_cases or hitch_world_cases:
-		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios, "shadows": hitch_shadows, "walk_limit": hitch_walk_limit, "traffic_paused": hitch_traffic_paused and hitch_gameplay_cases, "viewport_scale": hitch_viewport_scale, "sky_phase": sky_bench_phase, "sky_mode": sky_bench_mode, "sky_renderer": sky_bench_renderer, "sky_renderer_resolved": sky_renderer_resolved}
+		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios, "shadows": hitch_shadows, "walk_limit": hitch_walk_limit, "traffic_paused": hitch_traffic_paused and hitch_gameplay_cases, "viewport_scale": hitch_viewport_scale, "sky_phase": sky_bench_phase, "sky_mode": sky_bench_mode, "sky_renderer": sky_bench_renderer, "sky_renderer_resolved": sky_renderer_resolved, "day_auto": sky_bench_day_auto == 1, "day_auto_minutes": sky_bench_day_auto_minutes, "day_progress": sky_bench_day_progress, "sky_datetime": sky_bench_datetime}
 	if steady_from > 0.0: out["steady_from_s"] = steady_from
 	if not extra_report.is_empty(): out.merge(extra_report)
 	return out
