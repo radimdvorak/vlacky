@@ -445,7 +445,7 @@ func _aid_panel_overlap() -> void:
 func _season_auto_cycle() -> void:
 	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
 	_check(not _world._season_auto and _world._season_auto_minutes == 10 and is_equal_approx(_world._season_auto_remaining, 600.0), "Automatic seasons start off at ten minutes")
-	_check(Main.parse_season_cycle_override(PackedStringArray(["--season-cycle-seconds=8"])) == 8.0 and Main.parse_season_cycle_override(PackedStringArray()) == 0.0 and Main.parse_season_cycle_override(PackedStringArray(["--season-cycle-seconds=0"])) == 0.0 and Main.parse_season_cycle_override(PackedStringArray(["--season-cycle-seconds=abc"])) == 0.0 and Main.parse_season_cycle_override(PackedStringArray(["--season-cycle-seconds=-3"])) == 0.0, "The preview override parses seconds and ignores invalid values")
+	_check(Main.parse_season_cycle_override(PackedStringArray(["--season-cycle-seconds=8"])) == 8.0 and Main.parse_season_cycle_override(PackedStringArray()) == 0.0 and Main.parse_season_cycle_override(PackedStringArray(["--season-cycle-seconds=0"])) == 0.0 and Main.parse_season_cycle_override(PackedStringArray(["--season-cycle-seconds=abc"])) == 0.0 and Main.parse_season_cycle_override(PackedStringArray(["--season-cycle-seconds=-3"])) == 0.0 and Main.parse_season_cycle_override(PackedStringArray(["--season-cycle-seconds=8abc"])) == 0.0, "The preview override parses seconds and ignores invalid values")
 	_world._set_season("spring")
 	_world._set_season_auto(true)
 	for season in ["summer", "autumn", "winter", "spring"]:
@@ -529,6 +529,13 @@ func _season_auto_cycle() -> void:
 	_check(_world._tool == Main.Toolbar.Action.HAND, "Leaving winter drops the snowman tool back to hand")
 	_world.advance_season_cycle(1800.0)
 	_check(_world._season == "winter" and _world.christmas_active(), "Cycling back to December winter shows Christmas again")
+	_world._set_season_auto_minutes(20)
+	_world._reset_world()
+	_check(_world._season == "summer" and not _world._season_auto and _world._season_auto_minutes == 10 and is_equal_approx(_world._season_auto_remaining, 600.0), "A new world resets the season cycle to off at ten minutes")
+	_world._undo_last_track()
+	_check(_world._season == "winter" and _world._season_auto and _world._season_auto_minutes == 20 and is_equal_approx(_world._season_auto_remaining, 1200.0), "Undoing the reset restores the running season, Auto and its interval")
+	_world._redo_last_action()
+	_check(_world._season == "summer" and not _world._season_auto and _world._season_auto_minutes == 10, "Redoing the reset restores the new world environment again")
 	_world._set_season_auto(false)
 	_world.set_calendar_month(0)
 

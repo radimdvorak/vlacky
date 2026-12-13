@@ -3999,7 +3999,9 @@ static func parse_season_cycle_override(arguments: PackedStringArray) -> float:
 	var prefix := "--season-cycle-seconds="
 	for argument in arguments:
 		if not argument.begins_with(prefix): continue
-		var value := float(argument.trim_prefix(prefix))
+		var raw := argument.trim_prefix(prefix)
+		if not raw.is_valid_float(): return 0.0
+		var value := float(raw)
 		return value if is_finite(value) and value > 0.0 else 0.0
 	return 0.0
 
@@ -4018,9 +4020,9 @@ func advance_season_cycle(seconds: float) -> void:
 		_season_auto_remaining += interval
 		var index := Appearance.SEASON_CYCLE_ORDER.find(_season)
 		_season = Appearance.SEASON_CYCLE_ORDER[(index + 1) % Appearance.SEASON_CYCLE_ORDER.size()] if index >= 0 else Appearance.SEASON_CYCLE_ORDER[0]
-		_apply_environment()
 		changed = true
 	if changed:
+		_apply_environment()
 		# One edit notice per crossed boundary batch: a showing 3D view
 		# rebuilds for the new season, while plain counting stays silent.
 		world_state.notify_edited()

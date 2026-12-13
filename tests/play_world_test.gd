@@ -1,5 +1,6 @@
 extends "res://tests/play_suite_base.gd"
 ## Svět: krajina, vodní toky a mosty, stavby, zahrady, hřiště, domy, chodníky a pěší. Silnice a křižovatky jsou v play_roads_test.gd.
+const BoatSupport := preload("res://tests/boat_test_support.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 const CrossingRules := preload("res://scripts/walkway_crossings.gd")
 
@@ -14,7 +15,7 @@ func _run() -> void:
 		_walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips,
 		_transit_journeys, _walking_figures, _play_waits_for_footpath_home, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _produce_takers,
 		_platform_to_garden, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions,
-		_crossing_cache_regressions, _building_under_vehicles, _environment_and_appearance, _season_auto_ui, _structures_and_houses, _rotating_houses, _rock_clusters,
+		_crossing_cache_regressions, _building_under_vehicles, _environment_and_appearance, _season_auto_ui, _season_auto_boat, _structures_and_houses, _rotating_houses, _rock_clusters,
 		_tunnel_resize_input
 	]
 	if "--streams-only" in OS.get_cmdline_user_args(): scenarios = [_streams_and_bridges]
@@ -330,9 +331,39 @@ func _season_auto_ui() -> void:
 		var button: Control = toolbar._buttons[action]
 		targets_ok = targets_ok and button.size.x >= 40.0 and button.size.y >= 40.0 and button.is_visible_in_tree()
 	_check(targets_ok, "Season and speed buttons keep touchable sizes on a narrow window")
+	root.size = Vector2i(1000, 520)
+	await process_frame
+	await process_frame
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(toolbar._environment_panel.get_global_rect()) and not toolbar._environment_panel.get_global_rect().intersects(toolbar._panel.get_global_rect()), "Environment menu with Auto fits a short 1000x520 window above the bottom toolbar")
+	root.size = Vector2i(640, 360)
+	await process_frame
+	await process_frame
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(toolbar._environment_panel.get_global_rect()) and not toolbar._environment_panel.get_global_rect().intersects(toolbar._panel.get_global_rect()), "Environment menu with Auto fits a compact 640x360 window above the bottom toolbar")
 	toolbar.close_menus()
 	root.size = Vector2i(1280, 720)
 	await process_frame
+
+
+## Automatic cycling across the lake: the boat freezes when the cycle reaches
+## winter and floats again when it wraps back to spring.
+func _season_auto_boat() -> void:
+	await _fresh()
+	BoatSupport.lake(self)
+	var boat = BoatSupport.boat_on(self, BoatSupport.WATER)
+	_check(boat != null and _world._boats.size() == 1, "A boat floats on the test lake")
+	if boat == null: return
+	boat.set_process(false)
+	_world._set_season("spring")
+	_world._set_season_auto(true)
+	boat._process(0.1)
+	_check(not boat.frozen, "The boat floats in the running spring")
+	_world.advance_season_cycle(1800.0)
+	boat._process(0.1)
+	_check(_world._season == "winter" and boat.frozen, "Automatic winter freezes the boat")
+	_world.advance_season_cycle(600.0)
+	boat._process(0.1)
+	_check(_world._season == "spring" and not boat.frozen, "Automatic spring thaws the boat again")
+	_world._set_season_auto(false)
 
 
 func _weather_play() -> void:

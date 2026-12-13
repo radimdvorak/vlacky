@@ -447,6 +447,9 @@ func _layout() -> void:
 	_ui_scale = scale
 	var available := viewport_width / scale
 	var compact := available < 600.0 or viewport_size.y / scale < 500.0
+	# The speed row makes the environment panel one row taller; on a short
+	# (but not compact) window it would climb over the bottom toolbar.
+	var env_compact := compact or (_season_auto and viewport_size.y / scale < 570.0)
 	var button_size := Vector2(48, 58) if compact else Vector2(68, 80)
 	var main_size := Vector2(44, 58) if compact else button_size
 	var tool_gap := 3 if compact else 6
@@ -467,7 +470,7 @@ func _layout() -> void:
 		if action in TOOLS: target = main_size
 		if group_of(action) != Action.NONE or HAND_MENU_ACTIONS.has(action): target = Vector2(option_width, 52.0 if compact else button_size.y)
 		if compact and CHARACTER_ACTIONS.has(action): target = Vector2(minf(44.0, option_width), 52)
-		if _environment_action(action): target = Vector2(48, 44) if compact else Vector2(68, 80)
+		if _environment_action(action): target = Vector2(48, 44) if env_compact else Vector2(68, 80)
 		if APPEARANCE_ACTIONS.has(action) or action in [Action.RESET, Action.GENERATE, Action.UPDATE, Action.AUDIO, Action.BATTERY, Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.DIAGNOSTICS, Action.UPLOAD, Action.CONFIRM_RESET, Action.CANCEL_RESET]:
 			target.x = 92.0 if compact else 136.0
 		if button.icon_only: target = Vector2.ONE * (48 if compact else 60)
@@ -567,8 +570,8 @@ func _layout() -> void:
 	_environment_panel.get_theme_stylebox("panel").set_content_margin_all(8 * scale)
 	for row in _environment_rows: row.add_theme_constant_override("h_separation", roundi(6 * scale))
 	if _season_speed_row != null: _season_speed_row.add_theme_constant_override("separation", roundi(6 * scale))
-	for label in _environment_labels: label.add_theme_font_size_override("font_size", roundi((12 if compact else 16) * scale))
-	_environment_panel.get_child(0).add_theme_constant_override("separation", roundi((2 if compact else 4) * scale))
+	for label in _environment_labels: label.add_theme_font_size_override("font_size", roundi((12 if env_compact else 16) * scale))
+	_environment_panel.get_child(0).add_theme_constant_override("separation", roundi((2 if env_compact else 4) * scale))
 	var environment_size := _environment_panel.get_combined_minimum_size()
 	_environment_panel.size = environment_size
 	var environment_anchor: Vector2 = _buttons[Action.ENVIRONMENT].get_global_rect().get_center()

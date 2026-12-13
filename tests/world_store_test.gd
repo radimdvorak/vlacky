@@ -1451,6 +1451,12 @@ func _season_auto_save() -> void:
 	_check(saved.status == "loaded" and saved.data.season == "spring" and saved.data.season_auto == true and int(saved.data.season_auto_minutes) == 10 and is_equal_approx(float(saved.data.season_auto_remaining), 350.0), "The saved world records the cycle switch, interval and remaining seconds")
 	await _fresh_world(path)
 	_check(_world._season == "spring" and _world._season_auto and _world._season_auto_minutes == 10 and _world._season_auto_remaining > 349.0 and _world._season_auto_remaining <= 350.0, "A restart continues the countdown from the saved remaining time")
+	_world.advance_season_cycle(50.0)
+	_world.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	var paused_saved := Store.load_world(path)
+	_check(_world.simulation_paused and paused_saved.status == "loaded" and float(paused_saved.data.season_auto_remaining) > 295.0 and float(paused_saved.data.season_auto_remaining) <= 300.0, "Application pause saves the elapsed countdown with no other edit")
+	await _fresh_world(path)
+	_check(_world._season_auto and _world._season_auto_remaining > 295.0 and _world._season_auto_remaining <= 300.0, "A restart after the pause continues from the paused remaining time")
 	for change in [["season_auto", "yes"], ["season_auto_minutes", 7], ["season_auto_minutes", 0], ["season_auto_minutes", 30], ["season_auto_minutes", 10.5], ["season_auto_minutes", "10"], ["season_auto_remaining", -1.0], ["season_auto_remaining", 601.0], ["season_auto_remaining", "600"], ["season_auto_remaining", NAN]]:
 		var broken: Dictionary = saved.data.duplicate(true)
 		broken[change[0]] = change[1]
