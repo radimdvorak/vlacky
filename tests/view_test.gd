@@ -155,6 +155,7 @@ func _run() -> void:
 	_check(not _world.view_mode.view.sun.shadow_enabled, "First 3D entry respects disabled shadows before its warm-up frames")
 	await _day_clock_3d_checks(toolbar)
 	await _sky_panel_3d_checks()
+	await _standard_renderer_tree_checks(toolbar)
 	toolbar.activate(Action.VIEW_MAP)
 	_check(not _world.in_3d() and root.canvas_cull_mask == ViewMode.ALL_LAYERS and toolbar._panel.visible, "Map restores 2D drawing and the building tools")
 
@@ -697,6 +698,55 @@ func _day_clock_checks(toolbar) -> void:
 
 ## II-F: the advanced sky panel opens over the 3D view, fits the viewport
 ## and drives the same SkyState preferences there (presets, custom time).
+## Review P1: on the shader-unsafe (standard) renderer the 3D tree must
+## contain no ShaderMaterial from the Etapa II sky shaders (horizon,
+## glint, discs, starfield) — the horizon falls back to a lit
+## StandardMaterial ring and the glint mesh is never collected or built.
+func _standard_renderer_tree_checks(toolbar) -> void:
+	await _leave_to_map(toolbar)
+	# A second fresh world: the shared fixture's sky node was already
+	# resolved to the shader kind, so only a fresh build under the
+	# forced request proves nothing shader-based is created (the same
+	# pick path a PowerVR adapter takes).
+	var world2 = await TestSupport.fresh_world(self, null)
+	world2.set_simulation_paused(true)
+	world2.sky_state.sky_renderer_request = "standard"
+	var lake := PackedVector2Array()
+	for i in 20:
+		var angle := TAU * float(i) / 20.0
+		lake.append(Vector2(900, 400) + Vector2(cos(angle) * 70.0, sin(angle) * 45.0))
+	world2._streams.lakes.append(lake)
+	world2._streams.refresh()
+	world2.world_state.notify_edited()
+	world2.set_view_mode(1)
+	for i in 300:
+		await process_frame
+		if world2.view_mode.active() and not world2.view_mode.preparing:
+			break
+	var view = world2.view_mode.view
+	_check(view != null and view.astronomical_sky != null and view.astronomical_sky.renderer_kind == "standard", "Forced standard renderer resolves on the sky node")
+	var offenders: Array = []
+	if view != null:
+		for node in world2.find_children("*", "MeshInstance3D", true, false):
+			var mat = node.material_override
+			if mat is ShaderMaterial:
+				var shader: Shader = mat.shader
+				var path := shader.resource_path if shader != null else ""
+				var code := shader.code if shader != null else ""
+				if path.contains("moon_glint") or path.contains("moon_disc") or path.contains("sun_disc") or path.contains("starfield") or code.contains("plate_linear"):
+					offenders.append(node.name)
+	_check(offenders.is_empty(), "Standard renderer builds no Etapa II ShaderMaterial in the 3D tree (%s)" % str(offenders))
+	if view != null:
+		_check(view._glint_instance == null and view._glint_arrays.is_empty(), "Standard renderer collects and builds no glint mesh")
+		_check(view._horizon_ring.material_override is StandardMaterial3D, "Standard renderer horizon uses a StandardMaterial3D")
+	world2.set_view_mode(0)
+	await process_frame
+	world2.queue_free()
+	await process_frame
+	await process_frame
+	await _leave_to_map(toolbar)
+
+
 func _sky_panel_3d_checks() -> void:
 	var panel = _world._sky_panel
 	var state = _world.sky_state
@@ -876,13 +926,12 @@ func _day_clock_3d_checks(toolbar) -> void:
 	_world._refresh_day_light()
 	_check(_world.world_state.day_light_revision == revision_settled, "Re-sampling the same instant keeps the sample revision")
 	# Shadow restyle gating: color flow alone never restyles the masks;
-	# only a set switch or a quantized strength step does.
+	# only a set switch or a quantized strength step does. Both mask
+	# sets are built with the view (review P2), so refresh() is a pure
+	# restyle even on a switch — no _built=false cheat needed.
 	var was_painted: bool = view.painted_shadows
-	var was_built: bool = view.ground_shadows._built
+	var masks_built: bool = view.ground_shadows._built
 	view.painted_shadows = true
-	# Keep refresh() a pure restyle here: with _built off it cannot
-	# start a background mask build that would leak into later checks.
-	view.ground_shadows._built = false
 	_world._set_day_phase("day")
 	view._env_last_apply_msec = 0
 	view._sync_environment()
@@ -896,8 +945,38 @@ func _day_clock_3d_checks(toolbar) -> void:
 	view._env_last_apply_msec = 0
 	view._sync_environment()
 	_check(view.env_shadow_refreshes > refreshes_before, "Switching to the low shadow set restyles the masks once")
+	# Real automatic day against the built masks (review P2): switches
+	# restyle visibility only — no tile is created or rasterized again,
+	# and steady restyles write no uniform twice.
+	var gs = view.ground_shadows
+	_world.set_day_auto(true, 10)
+	var gs_switches_before: int = gs.shadow_set_switches
+	var gs_tiles_before: int = gs.tiles_created
+	var gs_raster_before: int = gs.rasterizations
+	var gs_writes_before: int = gs.material_writes
+	for i in 200:
+		_world.advance_day_clock(3.0)
+		view._env_last_apply_msec = 0
+		view._sync_environment()
+	_check(gs.shadow_set_switches - gs_switches_before <= 2, "Real automatic day switches shadow sets at most twice (%d)" % (gs.shadow_set_switches - gs_switches_before))
+	if masks_built:
+		_check(gs.tiles_created == gs_tiles_before, "Shadow set switches create no tiles over a real day (%d extra)" % (gs.tiles_created - gs_tiles_before))
+		_check(gs.rasterizations == gs_raster_before, "Shadow set switches rasterize nothing over a real day (%d extra)" % (gs.rasterizations - gs_raster_before))
+	_check(gs.material_writes - gs_writes_before <= 4 * maxi(gs.nodes.size(), 1), "Real-day shadow restyles stay bounded (%d writes for %d nodes)" % [gs.material_writes - gs_writes_before, gs.nodes.size()])
+	# Windows follow the sample lights_on, not the phase weight (review
+	# P2): a morning sample with lamps already off keeps day glass.
+	_world._set_day_phase("morning")
+	_check(view._windows_intensity() > 0.9, "Manual morning windows start warm with lights on (got %.2f)" % view._windows_intensity())
+	_world.world_state.day_light_sample = {"phase": "morning", "phase_blend": {"morning": 1.0}, "lights_on": false}
+	view._sync_night_windows()
+	_check(view._windows_intensity() == 0.0, "Morning windows go dark when the sample turns lights off (got %.2f)" % view._windows_intensity())
+	if view._night_windows != null:
+		_check(view._night_windows.material_override == view._window_day_material(), "Dark morning windows use the exact day glass material")
+	_world.world_state.day_light_sample = {"phase": "night", "phase_blend": {"night": 1.0}, "lights_on": true}
+	view._sync_night_windows()
+	if view._night_windows != null:
+		_check(view._night_windows.material_override == view._window_night_material(), "Night windows use the warm material at full intensity")
 	view.painted_shadows = was_painted
-	view.ground_shadows._built = was_built
 	_world._set_day_phase("day")
 	_world.set_day_auto(false)
 	# Deferred 2D redraws flush exactly once on the way back to the map.

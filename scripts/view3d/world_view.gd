@@ -36,6 +36,8 @@ var _night_windows: MultiMeshInstance3D
 var _windows_night_cached := false
 var _window_day_mat: StandardMaterial3D
 var _window_night_mat: StandardMaterial3D
+var _window_blend_mat: StandardMaterial3D
+var _windows_intensity_cached := -1.0
 var _smoke_locomotives: Array = []
 ## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
 var christmas := false
@@ -178,6 +180,12 @@ var _horizon_ring := MeshInstance3D.new()
 ## the two end colors are uniforms, so a light change costs two
 ## set_shader_parameter calls and never a mesh rebuild.
 var _horizon_material: ShaderMaterial
+## Shader-free horizon variant for the standard (PowerVR) renderer: the
+## 0.38.0 lit StandardMaterial ring with gradient colors baked per
+## vertex (review P1 — no custom shader may be created on that path).
+var _horizon_std_material: StandardMaterial3D
+var _horizon_baked_plate := Color(-1.0, -1.0, -1.0)
+var _horizon_baked_horizon := Color(-1.0, -1.0, -1.0)
 const HORIZON_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled;
@@ -1604,8 +1612,11 @@ func _surface_water(surface: SurfaceTool, color: Color) -> void:
 	static_root.add_child(node)
 	# II-E: this surface's arrays join the single merged glint mesh
 	# (_build_glint_mesh after the scenery pass); boats and piers still
-	# occlude it by depth. Hidden (zero draw calls) until night.
-	_glint_arrays.append(arrays)
+	# occlude it by depth. Hidden (zero draw calls) until night. On the
+	# standard (shader-unsafe) renderer the glint never exists, so the
+	# arrays are not even collected (review P1).
+	if _sky_shader_renderer():
+		_glint_arrays.append(arrays)
 
 
 func _flush_surfaces() -> void:
@@ -2172,6 +2183,20 @@ func _sync_environment() -> void:
 	environment.fog_sky_affect = 1.0
 
 
+## Whether the effective sky renderer is the custom-shader one. The
+## resolved kind on the sky node wins; before its _ready resolves it
+## (geometry builds can race node readiness), recompute with the same
+## pick_renderer inputs the sky node itself uses.
+func _sky_shader_renderer() -> bool:
+	if astronomical_sky != null and is_instance_valid(astronomical_sky):
+		if bool(astronomical_sky.get("renderer_resolved")):
+			return str(astronomical_sky.renderer_kind) == "shader"
+	var requested := "auto"
+	if sky_state != null and "sky_renderer_request" in sky_state:
+		requested = str(sky_state.sky_renderer_request)
+	return AstronomicalSky.pick_renderer(requested, shadow_compatibility) == "shader"
+
+
 ## Ring around the ground plate: the shader fades from the lit ground
 ## colour to the horizon colour, so the plate has no visible edge. The
 ## mesh is built only when the plate rectangle changes (`horizon_builds`
@@ -2182,6 +2207,9 @@ func _sync_environment() -> void:
 ## shadow and receives none (unshaded).
 func _build_horizon() -> void:
 	if not _ground_plate.has_area(): return
+	if not _sky_shader_renderer():
+		_build_horizon_standard()
+		return
 	if _horizon_material == null:
 		var shader := Shader.new()
 		shader.code = HORIZON_SHADER
@@ -2190,6 +2218,7 @@ func _build_horizon() -> void:
 		_horizon_ring.material_override = _horizon_material
 	_update_horizon_uniforms()
 	if _horizon_built_rect == _ground_plate:
+		_horizon_ring.material_override = _horizon_material
 		return
 	horizon_builds += 1
 	_horizon_built_rect = _ground_plate
@@ -2219,10 +2248,82 @@ func _build_horizon() -> void:
 ## (its palette color times the estimated ground light) and the
 ## horizon color. Two uniform writes, no allocation beyond the Colors.
 func _update_horizon_uniforms() -> void:
+	if _horizon_material == null:
+		return
 	var ground_linear := _ground_color.srgb_to_linear()
 	_horizon_material.set_shader_parameter("plate_linear", Color(
 		ground_linear.r * _ground_lit.r, ground_linear.g * _ground_lit.g, ground_linear.b * _ground_lit.b))
 	_horizon_material.set_shader_parameter("horizon_linear", _horizon_color.srgb_to_linear())
+
+
+## Shader-free horizon (standard/PowerVR path): the 0.38.0 lit ring —
+## vertex colors carry the wanted gradient divided by the ring light,
+## rebaked only when the plate rectangle or the end colors move.
+func _build_horizon_standard() -> void:
+	if _horizon_std_material == null:
+		_horizon_std_material = StandardMaterial3D.new()
+		_horizon_std_material.albedo_color = Color.WHITE
+		_horizon_std_material.vertex_color_use_as_albedo = true
+		_horizon_std_material.vertex_color_is_srgb = true
+		_horizon_std_material.roughness = 0.95
+		_horizon_std_material.metallic_specular = 0.15
+		if matte_lighting: _horizon_std_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+		_horizon_std_material.disable_receive_shadows = true
+		_horizon_std_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if shadow_compatibility: ShadowCompatibility.configure_opaque(_horizon_std_material)
+	var ground_linear := _ground_color.srgb_to_linear()
+	var plate := Color(ground_linear.r * _ground_lit.r, ground_linear.g * _ground_lit.g, ground_linear.b * _ground_lit.b)
+	var colors_moved := not _color_close(plate, _horizon_baked_plate) or not _color_close(_horizon_color, _horizon_baked_horizon)
+	if _horizon_built_rect == _ground_plate and not colors_moved:
+		_horizon_ring.material_override = _horizon_std_material
+		return
+	horizon_builds += 1
+	_horizon_built_rect = _ground_plate
+	_horizon_baked_plate = plate
+	_horizon_baked_horizon = _horizon_color
+	var horizon_linear := _horizon_color.srgb_to_linear()
+	var low := _ground_plate.position * SCALE
+	var high := _ground_plate.end * SCALE
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in HORIZON_OFFSETS.size() - 1:
+		var inner_offset: float = HORIZON_OFFSETS[i]
+		var outer_offset: float = HORIZON_OFFSETS[i + 1]
+		var inner_color := _ring_albedo(plate.lerp(horizon_linear, HORIZON_FADE[i]), _ring_light(HORIZON_FADE[i]))
+		var outer_color := _ring_albedo(plate.lerp(horizon_linear, HORIZON_FADE[i + 1]), _ring_light(HORIZON_FADE[i + 1]))
+		var inner := _rect_corners(low, high, inner_offset)
+		var outer := _rect_corners(low, high, outer_offset)
+		for k in 4:
+			var n := (k + 1) % 4
+			for vertex in [[inner[k], inner_color], [outer[n], outer_color], [inner[n], inner_color], [inner[k], inner_color], [outer[k], outer_color], [outer[n], outer_color]]:
+				surface.set_color(vertex[1])
+				surface.set_normal(Vector3.UP)
+				surface.add_vertex(vertex[0])
+	_horizon_ring.mesh = surface.commit()
+	_horizon_ring.material_override = _horizon_std_material
+
+
+static func _color_close(a: Color, b: Color) -> bool:
+	return absf(a.r - b.r) <= 0.004 and absf(a.g - b.g) <= 0.004 and absf(a.b - b.b) <= 0.004 and absf(a.a - b.a) <= 0.004
+
+
+## The light on the standard ring: plate light near, far-edge light far
+## (the 0.38.0 estimates, now fed by the DayLight sample).
+func _ring_light(fade: float) -> Color:
+	return Color(
+		lerpf(_ground_lit.r, _ground_far_lit.r, fade),
+		lerpf(_ground_lit.g, _ground_far_lit.g, fade),
+		lerpf(_ground_lit.b, _ground_far_lit.b, fade))
+
+
+## Wanted ring color as albedo: divided by the ring light so the lit
+## material shows the wanted gradient, clamped, back to sRGB for the
+## vertex-color-is-srgb material (0.38.0 formula).
+func _ring_albedo(wanted: Color, light: Color) -> Color:
+	return Color(
+		minf(wanted.r / maxf(light.r, 0.01), 1.0),
+		minf(wanted.g / maxf(light.g, 0.01), 1.0),
+		minf(wanted.b / maxf(light.b, 0.01), 1.0)).linear_to_srgb()
 
 
 static func _rect_corners(low: Vector2, high: Vector2, offset: float) -> Array[Vector3]:
@@ -2779,6 +2880,9 @@ func _moon_glint_shader_material() -> ShaderMaterial:
 ## never z-fight, and boats/piers still occlude by depth.
 func _build_glint_mesh() -> void:
 	_glint_instance = null
+	if not _sky_shader_renderer():
+		_glint_arrays.clear()
+		return
 	if _glint_arrays.is_empty():
 		return
 	var merged: Array = []
@@ -2902,35 +3006,67 @@ func _build_window_batch() -> void:
 	var batch := MultiMeshInstance3D.new()
 	batch.multimesh = multi
 	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_windows_night_cached = _windows_warm()
-	batch.material_override = _window_night_material() if _windows_night_cached else _window_day_material()
+	_windows_intensity_cached = roundi(_windows_intensity() * 20.0) / 20.0
+	_windows_night_cached = _windows_intensity_cached >= 0.98
+	batch.material_override = _window_material_for(_windows_intensity_cached)
 	static_root.add_child(batch)
 	_night_windows = batch
 
 
-## Warm-window phase (II-D3D + II-C): windows glow amber in Morning and
-## Night (the DayLight sample phase when present, else the source phase);
-## Day and Evening keep the legacy glass untouched.
-func _windows_warm() -> bool:
+## Warm-window intensity (II-D3D + II-C, review P2): windows follow the
+## DayLight sample, not a phase weight. When II-C's explicit
+## `window_intensity` key lands in the sample it wins; until then it is
+## derived as (morning+night blend weight) gated by the sample's
+## `lights_on`, so windows go dark as soon as the lamps do in the
+## morning instead of staying warm for the rest of the phase. Manual
+## Day/Evening keep the exact legacy glass (weight 0).
+func _windows_intensity() -> float:
 	if source == null:
-		return false
-	var phase := source.day_phase
+		return 0.0
+	var lights := bool(source.lights_on) if "lights_on" in source else false
+	var warm_weight := 0.0
 	if "day_light_sample" in source:
 		var live = source.get("day_light_sample")
-		if live is Dictionary and live.has("phase"):
-			phase = str(live["phase"])
-	return phase == "night" or phase == "morning"
+		if live is Dictionary and not live.is_empty():
+			if live.has("window_intensity"):
+				return clampf(float(live["window_intensity"]), 0.0, 1.0)
+			var blend = live.get("phase_blend", {})
+			if blend is Dictionary and not blend.is_empty():
+				warm_weight = float(blend.get("morning", 0.0)) + float(blend.get("night", 0.0))
+			elif live.has("phase"):
+				warm_weight = 1.0 if str(live["phase"]) in ["morning", "night"] else 0.0
+			if live.has("lights_on"):
+				lights = bool(live["lights_on"])
+			return warm_weight if lights else 0.0
+	if source.day_phase in ["morning", "night"]:
+		warm_weight = 1.0
+	return warm_weight if lights else 0.0
 
 
-## Warm-window swap: fires once per phase crossing.
+## Window material for a warm intensity: exact legacy materials at both
+## ends, one unshaded blend in between (auto transitions only).
+func _window_material_for(intensity: float) -> Material:
+	if intensity <= 0.02:
+		return _window_day_material()
+	if intensity >= 0.98:
+		return _window_night_material()
+	if _window_blend_mat == null:
+		_window_blend_mat = StandardMaterial3D.new()
+		_window_blend_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_window_blend_mat.albedo_color = _window_day_material().albedo_color.lerp(_window_night_material().albedo_color, intensity)
+	return _window_blend_mat
+
+
+## Warm-window swap: fires when the quantized intensity moves.
 func _sync_night_windows() -> void:
 	if not is_instance_valid(_night_windows) or source == null:
 		return
-	var warm := _windows_warm()
-	if warm == _windows_night_cached:
+	var intensity := roundi(_windows_intensity() * 20.0) / 20.0
+	if is_equal_approx(intensity, _windows_intensity_cached):
 		return
-	_windows_night_cached = warm
-	_night_windows.material_override = _window_night_material() if warm else _window_day_material()
+	_windows_intensity_cached = intensity
+	_windows_night_cached = intensity >= 0.98
+	_night_windows.material_override = _window_material_for(intensity)
 
 
 func _sync_christmas_lights(evening: bool) -> void:

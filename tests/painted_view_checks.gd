@@ -756,20 +756,23 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	check.call(view.ground_shadows.batch_misses > 0 and view.ground_shadows._house_cache.has("rev") and _same_masks(sync_masks, _shadow_masks(view)), "A background build projects and draws on worker threads the same masks as a build in one go")
 	await view.rebuild(world.world_state)
 	check.call(view.ground_shadows.batch_misses == 0 and view.ground_shadows.misses == 0, "A later build reuses the projections and masks of the background build")
+	# Both mask sets are built once and kept (review P2): the visible
+	# set follows the phase, switches only restyle visibility.
 	var day_tiles := view.ground_shadows.nodes.size()
-	check.call(day_tiles > 0 and view.ground_shadows.nodes.all(func(node): return not node.get_meta("shadow_dusk")) and view.ground_shadows.cache.keys().all(func(key): return not key[0]), "A daytime build draws only the daytime masks")
+	var day_visible := view.ground_shadows.nodes.filter(func(node): return node.visible)
+	check.call(not day_visible.is_empty() and day_visible.all(func(node): return not node.get_meta("shadow_dusk")) and view.ground_shadows.cache.keys().any(func(key): return key[0]) and view.ground_shadows.cache.keys().any(func(key): return not key[0]), "A daytime build keeps both mask sets and shows only the daytime masks")
+	var tiles_before_switch: int = view.ground_shadows.tiles_created
 	world._set_evening(true)
 	var switched := Time.get_ticks_usec()
 	view.sync()
-	check.call(view.ground_shadows.built_dusk and (Time.get_ticks_usec() - switched) / 1000.0 < 50.0, "Switching to the evening draws its masks in the background without blocking the frame")
+	check.call(view.ground_shadows.built_dusk and (Time.get_ticks_usec() - switched) / 1000.0 < 50.0, "Switching to the evening restyles the kept masks without blocking the frame")
 	while view.ground_shadows.pending: await tree.process_frame
-	var evening := not view.ground_shadows.nodes.is_empty()
-	for node in view.ground_shadows.nodes: evening = evening and node.visible and bool(node.get_meta("shadow_dusk")) and is_instance_valid(node.get_parent())
-	check.call(evening and view.ground_shadows.misses > 0, "The evening masks replace the daytime tiles once drawn")
+	var evening_visible := view.ground_shadows.nodes.filter(func(node): return node.visible)
+	check.call(not evening_visible.is_empty() and evening_visible.all(func(node): return bool(node.get_meta("shadow_dusk"))) and view.ground_shadows.tiles_created == tiles_before_switch, "The evening switch shows the kept evening masks and creates no tiles")
 	world._set_evening(false)
 	view.sync()
 	while view.ground_shadows.pending: await tree.process_frame
-	check.call(view.ground_shadows.misses == 0 and view.ground_shadows.nodes.size() == day_tiles and view.ground_shadows.nodes.all(func(node): return node.visible and not node.get_meta("shadow_dusk")), "Switching back to the day reuses its kept masks")
+	check.call(view.ground_shadows.misses == 0 and view.ground_shadows.nodes.size() == day_tiles and view.ground_shadows.tiles_created == tiles_before_switch and view.ground_shadows.nodes.filter(func(node): return node.visible).all(func(node): return not node.get_meta("shadow_dusk")), "Switching back to the day reuses its kept masks")
 	world._set_evening(true)
 	view.sync()
 	while view.ground_shadows.pending: await tree.process_frame
