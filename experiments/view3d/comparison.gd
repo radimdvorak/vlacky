@@ -179,6 +179,9 @@ var hitch_viewport_scale := 1.0
 var sky_bench_phase := ""
 var sky_bench_mode := ""
 var sky_bench_renderer := ""
+## Optional fixed sky instant for the A/B (empty keeps the fixture date):
+## lets the Moon be placed above or below the horizon on demand.
+var sky_bench_datetime := ""
 ## The renderer "auto" actually resolved to on this device (shader or
 ## standard); recorded in the hitch metadata so A/B runs are attributable.
 var sky_renderer_resolved := ""
@@ -1208,6 +1211,10 @@ func _run_inner() -> Dictionary:
 			# renderer kind. The sky is snapped so the measurement window
 			# starts at the full target visibility, not mid-fade.
 			if not sky_bench_phase.is_empty(): world._set_day_phase(sky_bench_phase)
+			if not sky_bench_datetime.is_empty() and world.sky_state != null:
+				var bench_fields: Dictionary = world.sky_state.parse_sky_datetime(sky_bench_datetime)
+				if not bench_fields.is_empty():
+					world.sky_state.set_custom_datetime(bench_fields["year"], bench_fields["month"], bench_fields["day"], bench_fields["hour"], bench_fields["minute"], bench_fields["second"], world.sky_state.utc_offset_minutes)
 			if not sky_bench_mode.is_empty() and world.sky_state != null: world.sky_state.sky_mode = sky_bench_mode
 			if not sky_bench_renderer.is_empty() and experiment.view.astronomical_sky != null:
 				# "auto" must resolve through the same device rule the game
@@ -1215,7 +1222,7 @@ func _run_inner() -> Dictionary:
 				# the resolved kind is what the report records.
 				sky_renderer_resolved = AstronomicalSky.pick_renderer(sky_bench_renderer, ShadowCompatibility.detect())
 				experiment.view.astronomical_sky.set_renderer_kind(sky_renderer_resolved)
-			if (not sky_bench_phase.is_empty() or not sky_bench_mode.is_empty()) and experiment.view.astronomical_sky != null:
+			if (not sky_bench_phase.is_empty() or not sky_bench_mode.is_empty() or not sky_bench_datetime.is_empty()) and experiment.view.astronomical_sky != null:
 				experiment.view.astronomical_sky.snap_to(world.world_state)
 		if hitch_gameplay_cases and not hitch_no_probes and experiment.viewport_3d != null:
 			# Real engine render times for the recorder rows; a renderer that
@@ -2094,7 +2101,7 @@ func _run_inner() -> Dictionary:
 		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
 	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "animal_model": "C", "animal_crowd": character_art_animals, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 	if hitch_gameplay_cases or hitch_world_cases:
-		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios, "shadows": hitch_shadows, "walk_limit": hitch_walk_limit, "traffic_paused": hitch_traffic_paused and hitch_gameplay_cases, "viewport_scale": hitch_viewport_scale, "sky_phase": sky_bench_phase, "sky_mode": sky_bench_mode, "sky_renderer": sky_bench_renderer, "sky_renderer_resolved": sky_renderer_resolved}
+		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios, "shadows": hitch_shadows, "walk_limit": hitch_walk_limit, "traffic_paused": hitch_traffic_paused and hitch_gameplay_cases, "viewport_scale": hitch_viewport_scale, "sky_phase": sky_bench_phase, "sky_mode": sky_bench_mode, "sky_renderer": sky_bench_renderer, "sky_datetime": sky_bench_datetime, "sky_renderer_resolved": sky_renderer_resolved}
 	if steady_from > 0.0: out["steady_from_s"] = steady_from
 	if not extra_report.is_empty(): out.merge(extra_report)
 	return out

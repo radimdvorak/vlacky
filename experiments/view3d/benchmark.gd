@@ -196,6 +196,8 @@ func run() -> void:
 				quit(1)
 				return
 			comparison.sky_bench_renderer = sky_renderer_value
+		if arg.begins_with("--sky-bench-datetime="):
+			comparison.sky_bench_datetime = arg.trim_prefix("--sky-bench-datetime=")
 		if arg.begins_with("--steady-from="): comparison.steady_from = clampf(float(arg.trim_prefix("--steady-from=")), 0.0, 600.0)
 		if arg.begins_with("--perf-fixes=") and not PerfFixes.apply(arg.trim_prefix("--perf-fixes=")):
 			push_error("Unknown --perf-fixes: " + arg)
