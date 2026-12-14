@@ -4,6 +4,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Opraveno ťuknutí na sněhuláka postaveného u vánočního: teď se nakloní a dá se odnést.
+- Postavičky už nestojí na sobě a nezaseknou se u dveří domu.
+- Auta a autobusy se už nezaseknou u křižovatky s krátkou odbočkou.
+
 ## [0.40.0] – 2026-12-14
 
 Na 3D noční obloze přibyla skutečná Mléčná dráha a planety s přirozenou viditelností podle soumraku, Měsíce a počasí.
