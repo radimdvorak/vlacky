@@ -269,9 +269,23 @@ skutečných offsetech (velikost min. ~6 px, jinak by zmizely);
 hvězdy do mag 8 lazy kuželem (přestavba jen při posunu >0,4°,
 změně zoomu >25 % nebo vynuceně, throttle 200 ms). Hvězdy mají
 ve všech pohledech konstantní velikost v pixelech: hlavní pole
-přepíná `pixel_mode` (shader přes projekční matici; standard
-přestavuje mřížku s px velikostmi, throttle stejný jako rebuildy),
-slabé hvězdy kužele se kreslí rovnou v px velikostech.
+přepíná `pixel_mode` (shader přes uniform `pixel_focal`
+počítaný z VFOV v GDScriptu – `PROJECTION_MATRIX[1][1]` se
+v SubViewportu ukázala nespolehlivá a hvězdy při FOV ~1° zaplavily
+pole bílou; standard přestavuje mřížku s px velikostmi, throttle
+stejný jako rebuildy), slabé hvězdy kužele se kreslí rovnou
+v px velikostech měkkou tečkovou texturou (bez ní šly vidět jako
+tvrdé čtverce) s dalekohledovou strmější jasnostní/velikostní
+křivkou podle magnitudy (mag 2,9 ~1,7× jasu a ~2,6× velikosti
+oproti mag 8) a minimální velikostí ~3 px; jasní členové Plejád
+tak čtou jako kulaté modrobílé body znatelně nad slabým
+pozadím. Maska vně okuláru je plně neprůhledná. Po dobu otevřeného dalekohledu
+jsou potlačeny stylizované planetní body (jejich záře by při
+malém poli zaplavila obraz), čáry souhvězdí (úhlová šířka →
+plný pruh přes okulár), ilustrace souhvězdí a pás Mléčné dráhy;
+efemeridy/deskriptory běží dál živě. 3D uzly dalekohledu žijí
+v SubViewport světě (`_vm.view`) – v hlavním stromě je kreslí
+hlavní kamera a v okuláru nejsou vidět (nalezeno bisectem).
 
 Detail (jen planety, viditelně stylizovaný): vstup pinch za limit
 skutečného pohledu (nejbližší jasná planeta středu) nebo ťukem na
@@ -279,7 +293,10 @@ planetu v okuláru; kotouč přes ~55 % okuláru (pinch 30–80 %),
 textura/fáze/prstence, u Jupiteru měsíce ve stejném měřítku
 (pokud se vejdou), orientace přes paralaktický úhel (test ±2°
 proti nezávislému přepočtu). Odlišení: teplý jantarový rámeček +
-symbol lupy – nikdy nemůže splést se skutečnou optikou. Ťuk mimo
+symbol lupy – nikdy nemůže splést se skutečnou optikou. Malý
+oranžový kroužek uvnitř rámečku vpravo nahoře je právě ta lupa
+(záměrný marker stylizovaného detailu, kreslený celý uvnitř
+okuláru). Ťuk mimo
 kotouč, šipka zpět nebo Esc se vrací do skutečného pohledu.
 
 Slunce: střed okuláru do 8° od viditelného Slunce zavře clonu
@@ -296,8 +313,8 @@ Výkon/fallback: `standard` kreslí texturované sféry bez měkkého
 terminátoru (fáze jen u Měsíce stávajícím baked postupem), jinak
 funkčně stejné (prstence, měsíce body, slabé hvězdy, blokace).
 Měření na PC (capture `tools/asky_telescope_capture.gd`, tablet
-2000×1200): první (studené) otevření 42 ms, draw cally skutečný
-pohled 113 a detail 120 (`metadata.json` v iv-e). Měsíc má
+2000×1200): první (studené) otevření ~50 ms, draw cally skutečný
+pohled 116 a detail 117 (`metadata.json` v iv-e). Měsíc má
 v dalekohledu skutečnou úhlovou velikost (multiplikátor ruší
 stylový škálovací faktor A/B/C až 4,375×) a 2K povrch se
 ztlumeným ziskem (`texture_gain` 0,72), aby se nepřepálil.
@@ -312,7 +329,8 @@ Saturnových prstenců, identita planety v detailu, 2K textura
 Měsíce a její vrácení, konstantní px hvězd (standard mřížka +
 shader uniform), blokace Slunce, zastavení na horizontu,
 uvolnění textur po zavření, klasická obloha = konec obojího.
-Výsledek: view PASS (10490 kontrol). Rendery iv-e/tablet
+Výsledek: view PASS (10505 kontrol), Full PASS (16464
+kontrol, 14 suit). Rendery iv-e/tablet
 (16 snímků vč. variant okuláru, srovnání pohledů a sekvence
 přiblížení) v `%TEMP%\vlacky-asky4-renders\iv-e\tablet\`.
 
