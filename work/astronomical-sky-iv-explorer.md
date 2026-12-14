@@ -4,9 +4,10 @@ Pracovní dokument pracovního agenta pro vedoucího. Větev
 `relay/jsi-pracovn-agent-projektu-vl-ky-godot-4-25` nad
 `origin/experiment/astronomical-sky-iv` (`47bcc3f` nad main `9cd057d`,
 vydání 0.40.0). Do `experiment/astronomical-sky-iv` ani `main` se
-nepushovalo. Paralelní větev souhvězdí (IV-A) tímto nedotčena:
-`constellation_catalog.gd`, `constellation_layer.gd` ani `data/astronomy/*`
-nevznikly ani se needitovaly.
+nepushovalo. Po dokončení jádra IV-C byla sloučena přijatá IV-A/B
+(`5538a75`, merge `c66a349`; jediný konflikt `sky_state.gd` vyřešen
+součtem obou stran — preference IV-C i souhvězdí vedle sebe) a vrstva
+souhvězdí je napojená (integrační commit `05ddfb1`, viz níže).
 
 ## Co vzniklo
 
@@ -107,13 +108,12 @@ uvnitř skupiny úhlová vzdálenost se sčítáním `0,25° × clamp(vmag, −4
 pak vzdálenost, pak id (deterministické). Opakované ťuknutí do 64 px a
 1,5 s od předešlého cykluje pořadím (`cycle` index modulo počet).
 
-Souhvězdí pro IV-A: deskriptor `{kind: "constellation", dir, angular_radius_deg}`
-s referenčním směrem; kandidát je paprsek v poloměru + toleranci,
+Souhvězdí pro IV-A/B: deskriptor `{kind: "constellation", dir, radius_deg}`
+s referenčním směrem (vrstva ho od mergi vrací z
+`visible_sky_objects()`); kandidát je paprsek v poloměru + toleranci,
 efektivní vzdálenost `max(0, dist − radius)`, skupina poslední.
-Bez poloměru nikdy kandidát. Vedoucí vrstvu napojí tak, že deskriptory
-přidá do seznamu předaného pickeru (explorer dnes volá
-`visible_sky_objects(true, 3.0)` a doplní poloměry) — místo je
-`SkyExplorer.tap_at`.
+Bez poloměru nikdy kandidát. Napojení běží v `SkyExplorer.tap_at`
+(viz sekce Ikony).
 
 Okluze terénem/stavbou (průzkum i rozhodnutí): fyzikální collision ve
 3D světě není; `VehiclePick` už ale obsahuje levný mesh raycast
@@ -155,19 +155,38 @@ Preference `compass` (výchozí zapnuto): přepínač v ☰ → Pro rodiče →
 Obloha,sekce „Pozorování oblohy" (společně s Názvy objektů), a ikona
 kompasu v režimu. Bez magnetometru/GPS.
 
-## Ikony v režimu a body napojení
+## Ikony v režimu a napojení souhvězdí (IV-A/B)
 
 V režimu nejvýš 5 prvků: [zpět] vlevo dole (76 px), vpravo sloupec:
-kompas disk, pod ním ikony [kompas] (přepínač, aktivní podle
-preference), [spojnice] a [obrázky] šedé neaktivní sloty. [dalekohled]
-není — skrytý až do IV-E. Slotové cíle se spotřebovávají (ťuk za ikonou
-nevybere oblohu) a resolving běží v `SkyExplorer._activate`; vedoucí
-IV-A nastaví `explorer.constellation_layer_available = true` a větve
-`lines`/`pictures` napojí na svou vrstvu. Rozložení počítá z logical
-velikosti a scale faktoru stejným vzorem jako ostatní HUD; ověřeno
-renderem na 2000×1200 i 2400×1080 (ikony čitelné, nepřekrývají
-střed). `camera.far` v režimu drží 250 (sféra těsně pod far jako
-v kabině; okluze terénem jako dosud, ověřeno snímky).
+kompas disk, pod ním ikony [kompas] (přepínač viditelnosti kompasu),
+[spojnice] a [obrázky]. [dalekohled] není — skrytý až do IV-E.
+Rozložení počítá z logical velikosti a scale faktoru stejným vzorem
+jako ostatní HUD; ověřeno renderem na 2000×1200 i 2400×1080.
+`camera.far` v režimu drží 250 (sféra těsně pod far jako v kabině;
+okluze terénem jako dosud).
+
+Souhvězdí (napojeno po mergi IV-A/B přes convenience API
+`AstronomicalSky.set_constellation_*`, které zapisuje do `SkyState` —
+jediného zdroje, z něhož `refresh()` vrstvu každé frame synchronizuje;
+vrstva vzniká lazy při prvním zapnutém módu):
+
+- **Vstup do režimu** nastaví pozorovací defaulty: katalog `kids`,
+  spojnice `all`, obrázky `selected` (jen vybrané souhvězdí), výběr
+  vyčistí. **Návrat** obnoví módy/styl/rozsah/výběr uložené při vstupu
+  (mimo režim tedy platí preference z panelu; výchozí `off`/`off`).
+- **[spojnice]** cykluje `all → selected → off → all`, **[obrázky]**
+  `selected → all → off → selected`. Jas ikony odráží mód (plný/all,
+  tlumený/selected, bledý/off).
+- **Výběr**: ťuk do `radius_deg` souhvězdí vybírá pod bodovými objekty
+  (picker skupina 2); explorer pak nastaví styl `C`, u zapnutých
+  obrázků jen pro vybrané, a `set_selected(body_key)` — vrstva fade
+  ilustraci sama plynule objeví (~0,8 s). Výběr bodového objektu nebo
+  ťuk na prázdno souhvězdí zase zruší (skrytí). Okluze se pro
+  souhvězdí testuje na referenčním bodu (středu), ne na celém ploše —
+  souhvězdí částečně za domkem může být přeskočené, když je střed
+  zakrytý.
+- Volitelný název kreslí přednostně `name_cs` deskriptoru, jinak
+  tabulku `display_name`.
 
 ## Testy
 
@@ -186,13 +205,19 @@ Nové kontroly v existujících sadách (`tests/run.ps1`):
   (custom + automatický den = pevný okamžik), signály, prázdná
   obloha ruší výběr, žádné stavění (entiti/historie beze změny po
   sérii gest), kompas geometrie + severní tap + toggle, návrat
-  tlačítkem i Esc s obnovou kamery/vozidla/nástroje/pauzy) a
-  `_sky_explorer_cab_checks` (vstup z kabiny, oko lokomotivy, drag,
-  návrat s obnovou subjektu, pohledu a FOV).
+  tlačítkem i Esc s obnovou kamery/vozidla/nástroje/pauzy,
+  souhvězdí: defaulty při vstupu, lazy vznik vrstvy, cykly ikon
+  spojnic/obrázků včetně wrapu přes `off`, výběr souhvězdí pod
+  bodovými objekty se stylem C, skrytí po výběru bodového objektu
+  i po návratu) a `_sky_explorer_cab_checks` (vstup z kabiny, oko
+  lokomotivy, drag, defaulty souhvězdí, návrat s obnovou subjektu,
+  pohledu, FOV a módů souhvězdí).
 
-Běhy: view **9874 kontrol PASS** (báze před IV-C 9780; +94), profil UI
-**11176 PASS**, profil Full **15437 kontrol PASS, 0 failed suites**
-(`%TEMP%\vlacky-tests-0673848bce4e400d9f8e86d49a5a9409\results.json`).
+Běhy: po mergi IV-A/B view **10148 kontrol PASS** (zahrnuje i
+`constellation_checks` IV-A/B), profil Full **15711 kontrol PASS,
+0 failed suites**
+(`%TEMP%\vlacky-tests-d896af84e9464a01979bd51ad2968473\results.json`).
+Před mergí bylo view 9874 a Full 15437 (stejné zprávy).
 Astronomical Sky I–III beze změny potvrzeno regresí view/Full
 (deep-sky kontroly uvnitř view sady). Test kompasu „pohled na −Z ⇒
 sever nahoře; na +X ⇒ východ" je statická geometrie
@@ -206,9 +231,10 @@ pauza pro determinismus; vstup/namíření přes API exploreru, ne tapy):
 (2400×1080), každý: `entry_landscape`, `entry_cab`, `explore_south`,
 `explore_north` (Polárka), `explore_zenith`, `explore_zoom`,
 `selection_planet`, `selection_moon` (s názvem — volba zapnuta jen pro
-tento snímek), `parents_sky` + `metadata.json` (JD, lokální čas, poloha
-49/16, póza kamery, az/el/fov exploreru, výběr, revize gitu — snímky
-vznikly před commity, revize v metadatech je proto báze `47bcc3f`).
+tento snímek), `selection_constellation` (Rak ve stylu C se spojnicemi
+ostatních kids souhvězdí), `parents_sky` + `metadata.json` (JD, lokální
+čas, poloha 49/16, póza kamery, az/el/fov exploreru, výběr,
+stav souhvězdí, revize gitu `05ddfb1`).
 
 ## Rizika a neověřené body
 
@@ -228,7 +254,8 @@ vznikly před commity, revize v metadatech je proto báze `47bcc3f`).
 
 ## Čas a kola
 
-Práce na větvi v jednom tahu: 9 kol sady view (z toho 1 porovnání
-s čistou bází bez změn), 1× profil UI, 1× Full, 4 běhy renderů
-(2 rozlišení × 2 pokusy po opravě času), 3 sondy. Doba běhu testů
-40+ minut čistého času stroje; odhad celkové práce agenta ~3 hodiny.
+Jádro IV-C: 9 kol sady view (z toho 1 porovnání s čistou bází bez
+změn), 1× profil UI, 1× Full, 4 běhy renderů, 3 sondy. Integrace
+IV-A/B po mergi: 2 kola view, 2 běhy renderů, 1× Full. Doba běhu
+testů ~50 minut čistého času stroje; odhad celkové práce agenta
+~3,5 hodiny.
