@@ -126,8 +126,8 @@ TTS_OVERRIDES = {
     "star.procyon": "To je Prokyon.",
 }
 
-LICENSE_TEXT = """Czech spoken sky names for Vlacecky (data/voice/cs/*.ogg)
-==========================================================
+LICENSE_TEXT = """Czech spoken sky names for Vláčky (data/voice/cs/*.ogg)
+=======================================================
 
 Short Czech sentences ("To je Lev." and similar) synthesised offline with
 the Piper TTS engine (piper1-gpl, GPL-3.0-or-later; the engine itself is
@@ -140,6 +140,16 @@ Voice model provenance (see VOICE_MANIFEST.json for URLs and hashes):
   Corporation, CC BY 4.0 (https://www.openslr.org/109/). This attribution
   is required by that licence: the base voice in the training chain of
   cs_CZ-jirka-medium is the voice of Cori Samuel from Hi-Fi TTS.
+
+Licence of the base dataset: Creative Commons Attribution 4.0 International
+(CC BY 4.0), https://creativecommons.org/licenses/by/4.0/ (dataset page:
+https://www.openslr.org/109/).
+
+Changes made for the Vláčky game (CC BY "indicate changes"): the Czech
+sentences were synthesised with the Piper engine from the CC0 Czech
+recordings fine-tuned from the base above, loudness-normalised and
+encoded to OGG/Vorbis. No part of the English Hi-Fi TTS recordings is
+redistributed in the game.
 
 The retrained jirka-medium has no lessac ancestry; the older lessac-based
 copies of the same file name and cs_CZ-jirka-low were deliberately not
@@ -316,10 +326,12 @@ def check_outputs(manifest_path: Path) -> int:
 
 def main(argv) -> int:
     args = argv[1:]
-    model_info = ensure_model(force="--force" in args)
     manifest_path = OUT_DIR / "VOICE_MANIFEST.json"
     if "--check" in args:
+        # Offline verification of the shipped OGG files only: the
+        # downloaded ONNX model must not be required (review P1 #4).
         return check_outputs(manifest_path)
+    model_info = ensure_model(force="--force" in args)
     limit = None
     for arg in args:
         if arg.startswith("--limit="):

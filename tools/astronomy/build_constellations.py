@@ -401,7 +401,10 @@ released under the Free Art License 1.3 (see LICENSE-FAL-1.3.txt).
 Modifications made for this game (FAL art. 2.3): the grayscale artwork was
 taken from the source WebP files, downscaled with Lanczos where it exceeded
 the per-tier cap (kids 1024 px / rest 512 px longest side, never upscaled),
-and re-encoded as PNG; the drawing itself was not altered. Originals:
+and re-encoded as PNG; the drawing itself was not altered.
+Modified for the Vláčky game by Radim Dvorak (FAL art. 2.2):
+luminance extraction, optional Lanczos downscale to the tier cap,
+PNG re-encode. Originals:
 https://github.com/Stellarium/stellarium-skycultures/tree/2d80ce70984c14bba7da2d31a0f9b27e292861c9/western/illustrations
 Author page: https://johanmeuris.eu/work/stellarium-constellation-art/
 
@@ -567,7 +570,9 @@ def main(argv=None) -> int:
     cst_path = out / "constellation_stars.bin"
     cst_sha = write_cst_bin(cst_path, extras)
 
-    tiers = {
+    # --no-art builds skip the artwork encode entirely (review P1 #4):
+    # tier accounting must not depend on illustration files then.
+    tiers = {} if args.no_art else {
         "A_kids1024_rest512": tier_totals(index, illustrations, args.kids_cap, args.rest_cap),
         "B_kids512_rest256": tier_totals(index, illustrations, 512, 256),
     }
@@ -622,9 +627,12 @@ def main(argv=None) -> int:
     print(f"constellations: {len(records)} (+1 asterism BDr), segments: {total_segments}, "
           f"referenced stars: {len(resolution)}, extra bin stars: {len(extras)} "
           f"({[s['hip'] for s in extras]})")
-    print(f"artwork files: {len(tiles)}, repo PNG total: "
-          f"{tiers['A_kids1024_rest512']['total']['repo_png_bytes']} B (tier A), "
-          f"{tiers['B_kids512_rest256']['total']['repo_png_bytes']} B (tier B)")
+    if tiers:
+        print(f"artwork files: {len(tiles)}, repo PNG total: "
+              f"{tiers['A_kids1024_rest512']['total']['repo_png_bytes']} B (tier A), "
+              f"{tiers['B_kids512_rest256']['total']['repo_png_bytes']} B (tier B)")
+    else:
+        print("artwork files: 0 (--no-art build)")
     print(f"wrote {catalog_path} sha256={manifest['outputs']['constellations.json']['sha256']}")
     print(f"index sha256={index_sha256} from {western_origin}")
     return 0
