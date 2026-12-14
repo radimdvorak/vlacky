@@ -40,6 +40,7 @@ extends Node
 
 const SkyPicker := preload("res://scripts/astronomy/sky_picker.gd")
 const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
+const SkyVoiceScript := preload("res://scripts/sky_voice.gd")
 
 signal sky_object_selected(descriptor: Dictionary)
 signal sky_selection_cleared
@@ -104,6 +105,17 @@ var _rects: Dictionary = {}
 ## Constellation id highlighted only because the picked point
 ## object lies inside it (cleared with the next selection change).
 var _highlighted := ""
+## A constellation pick forced style C only in selected-art mode;
+## the pre-pick style is restored when the pick clears (nested
+## picks keep the first saved style).
+var _style_forced := false
+var _pre_pick_style := ""
+## Live-selection refresh throttle (200 ms): re-reads the picked
+## object's direction by id while time flows (review P2 #8).
+var _selected_refresh_msec := 0
+## Etapa IV-D voice node, created lazily at the first actual play;
+## null while the preference is off (nothing loaded then).
+var _voice: Node = null
 var _last_tap_point := Vector2(-10000, -10000)
 var _last_tap_msec := 0
 var _cycle := 0
@@ -249,12 +261,43 @@ static func compass_point(world_az_deg: float, camera_az_deg: float, center: Vec
 ## already-sampled sky state. The star shows in landscape and cab
 ## alike when the astronomical sky has something to see and the
 ## day phase is not manual Day (classic sky: never).
+## Any open menu surface that owns the screen corners: the toolbar
+## slot menu (picker_open), the cab subject picker, the cinema
+## letterbox and the Environment popover. While one is open the
+## entry star neither draws nor takes taps (review P1 #3), so it
+## never steals a tap meant for a menu button underneath.
+func _popovers_open() -> bool:
+	if _vm == null:
+		return false
+	var world = _vm.world
+	if _vm._env_open:
+		return true
+	if world != null and world._cinema:
+		return true
+	if world != null and world._toolbar != null and world._toolbar.picker_open():
+		return true
+	if _vm._cab_picker != null and _vm._cab_picker.opened:
+		return true
+	return false
+
+
 func refresh_entry() -> void:
+	# Auto-exit (review P2 #13): the sky went classic or off, or the
+	# manual day phase emptied the sky - the observation mode ends
+	# itself (with the usual state restore) instead of showing an
+	# empty sky in a mode the child cannot leave but backwards.
+	if active and _vm != null:
+		var world_now = _vm.world
+		var sky_now = _vm.view.astronomical_sky if _vm.view != null else null
+		if sky_now == null or not sky_now.explorer_available() \
+				or str(world_now._day_phase) == "day":
+			exit()
+			return
 	var show := false
 	# The Environment popover hangs over this corner of the sky:
 	# while it is open the star neither draws nor takes taps, so
 	# popover buttons under it stay reachable (regression IV-C).
-	if not active and _vm != null and _vm.active() and not _vm.preparing and not _vm._env_open:
+	if not active and _vm != null and _vm.active() and not _vm.preparing and not _popovers_open():
 		var world = _vm.world
 		var sky = _vm.view.astronomical_sky if _vm.view != null else null
 		if sky != null and str(world._day_phase) != "day":
@@ -289,6 +332,17 @@ func enter() -> bool:
 	if active or _vm == null or _vm.mode == _vm.MAP or _vm.preparing:
 		return false
 	var world = _vm.world
+	# Entering the observation mode closes every open menu surface
+	# (review P1 #3): the explorer owns the whole screen now.
+	if world != null:
+		if world._toolbar != null:
+			world._toolbar.close_menus()
+		if world._cinema:
+			world._stop_cinema()
+	if _vm._env_open and world.has_method("_close_environment"):
+		world._close_environment()
+	if _vm._cab_picker != null and _vm._cab_picker.opened:
+		_vm._cab_picker.close()
 	var sky = _vm.view.astronomical_sky
 	if sky == null or not sky.explorer_available():
 		return false
@@ -332,7 +386,11 @@ func enter() -> bool:
 	_drag_pointer = -2
 	_mouse_drag = false
 	_press_target = ""
+	_style_forced = false
+	_pre_pick_style = ""
+	_selected_refresh_msec = 0
 	_apply_constellation_defaults()
+	_set_highlighted_layer("")
 	_vm._explorer_started()
 	if _overlay != null:
 		_overlay.queue_redraw()
@@ -355,8 +413,14 @@ func exit(restore := true) -> void:
 	_vel_el = 0.0
 	_highlighted = ""
 	_goto_north = false
+	_style_forced = false
+	_pre_pick_style = ""
 	_clear_selection()
+	_set_highlighted_layer("")
+	_stop_voice()
 	_restore_constellation(_saved.get("constellation", {}))
+	if _vm != null:
+		_vm._restore_auto_accept_quit()
 	var world = _vm.world
 	world._toolbar.visible = bool(_saved.get("toolbar_visible", true))
 	if restore and not _saved.is_empty():
@@ -455,6 +519,7 @@ func update_camera(delta: float) -> void:
 	if _vm._camera_pose_set:
 		_vm._camera_pose = pose
 		_vm._camera_pose_set = true
+	refresh_selection_dir()
 	if _overlay != null:
 		_overlay.queue_redraw()
 
@@ -466,25 +531,37 @@ func handle_input(event: InputEvent) -> bool:
 		return false
 	if not active:
 		return _handle_entry(event)
+	# While active the explorer owns the input stream (review
+	# P2 #12): every pointer, touch and key event is consumed here
+	# so nothing leaks into Main, the toolbar or the builders.
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
 		exit()
 		return true
+	if event is InputEventKey or event is InputEventMouseButton \
+			or event is InputEventMouseMotion or event is InputEventScreenTouch \
+			or event is InputEventScreenDrag or event is InputEventMagnifyGesture \
+			or event is InputEventPanGesture:
+		_consume(event)
+		return true
+	return false
+
+
+## Gesture plumbing for one consumed event; the return value of
+## handle_input (consumed) is decided by the caller, never here.
+func _consume(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
-		return _touch(event)
-	if event is InputEventScreenDrag:
-		return _screen_drag(event)
-	if event is InputEventMouseButton:
-		return _mouse_button(event)
-	if event is InputEventMouseMotion and _mouse_drag:
+		_touch(event)
+	elif event is InputEventScreenDrag:
+		_screen_drag(event)
+	elif event is InputEventMouseButton:
+		_mouse_button(event)
+	elif event is InputEventMouseMotion and _mouse_drag:
 		if event.button_mask == 0:
 			_mouse_drag = false
-			return false
-		if _press_target == "":
+		elif _press_target == "":
 			_apply_drag(event.relative)
 			if event.position.distance_to(_tap_start) > TAP_MAX_PX:
 				_tap_possible = false
-		return true
-	return false
 
 
 func _handle_entry(event: InputEvent) -> bool:
@@ -588,6 +665,10 @@ func _toggle_pictures() -> void:
 			var saved: Dictionary = _saved.get("constellation", {})
 			var style := str(saved.get("style", "B"))
 			sky.set_constellation_style(style if style in ["A", "B", "C"] else "B")
+	# The user now owns the style choice again; a later constellation
+	# clear must not restore the entry style over this.
+	_style_forced = false
+	_pre_pick_style = ""
 	if _overlay != null:
 		_overlay.queue_redraw()
 
@@ -600,8 +681,9 @@ func _touch(event: InputEventScreenTouch) -> bool:
 			_touches.erase(event.index)
 			_tap_possible = false
 		if _touches.size() >= 2:
-			# A third finger joins nothing; the pinch keeps its pair.
-			_touches[event.index] = event.position
+			# A third finger joins nothing (review P3): it is not
+			# tracked at all, so releasing it cannot break the
+			# pinch of the first pair and its release is ignored.
 			return true
 		_touches[event.index] = event.position
 		if _touches.size() == 1:
@@ -807,7 +889,11 @@ func tap_at(point: Vector2) -> Dictionary:
 		var target: Vector3 = descriptor.get("dir", Vector3.ZERO)
 		if target.length_squared() <= 0.0:
 			continue
-		if VehiclePick.occludes(_vm.view, _eye, target.normalized(), SKY_FAR * 0.98):
+		# Occlusion ray: the tap ray itself for constellations (the
+		# finger's actual direction, review P3), each point object's
+		# own direction otherwise.
+		var ray_dir := dir if str(descriptor.get("kind", "")) == "constellation" else target.normalized()
+		if VehiclePick.occludes(_vm.view, _eye, ray_dir, SKY_FAR * 0.98):
 			continue
 		var previous_kind := str(selected.get("kind", ""))
 		selected = descriptor.duplicate()
@@ -815,6 +901,7 @@ func tap_at(point: Vector2) -> Dictionary:
 		if str(selected.get("kind", "")) != "constellation":
 			containing = _containing_constellation(target, ranked)
 		_sync_constellation_selection(previous_kind, containing)
+		_play_voice_for(selected)
 		sky_object_selected.emit(selected.duplicate())
 		if _overlay != null:
 			_overlay.queue_redraw()
@@ -852,27 +939,155 @@ func _containing_constellation(obj_dir: Vector3, ranked: Array) -> String:
 	return best
 
 
-## Drives the constellation layer selection from the tap outcome:
-## a constellation pick reveals its style-C artwork (the layer
-## fades it in itself); a point pick inside a constellation marks
-## it gently (lines boost, no style force); any other pick or a
-## clear hides the highlight again.
+## Drives the constellation layer from the tap outcome:
+## - a constellation pick selects it on the layer (artwork reveal);
+##   the style-C reveal applies only while the art mode shows the
+##   selected constellation alone - in "all" mode the gentle style
+##   is never overridden (review P2 #6);
+## - a point pick inside a constellation highlights its lines only,
+##   via the defensive set_highlighted API when the parallel layer
+##   thread has landed it (never via set_selected: no artwork);
+## - any other pick or a clear hides both again, and restores the
+##   style that was live before the pick forced C.
 func _sync_constellation_selection(previous_kind: String, containing_id := "") -> void:
 	var sky = _constellation_sky()
 	if sky == null:
 		return
 	if str(selected.get("kind", "")) == "constellation":
 		_highlighted = ""
-		sky.set_constellation_style("C")
-		if sky.state != null and str(sky.state.constellation_art_mode) == "off":
+		_set_highlighted_layer("")
+		var art_mode := str(sky.state.constellation_art_mode) if sky.state != null else "selected"
+		if art_mode == "off":
 			sky.set_constellation_art_mode("selected")
+			art_mode = "selected"
+		if art_mode == "selected":
+			if not _style_forced:
+				_pre_pick_style = str(sky.state.constellation_style) if sky.state != null else "B"
+			_style_forced = true
+			sky.set_constellation_style("C")
 		sky.set_constellation_selected(str(selected.get("body_key", "")))
 	elif not containing_id.is_empty():
+		_restore_pick_style()
+		if previous_kind == "constellation":
+			sky.set_constellation_selected("")
 		_highlighted = containing_id
-		sky.set_constellation_selected(containing_id)
+		_set_highlighted_layer(containing_id)
 	elif previous_kind == "constellation" or not _highlighted.is_empty():
 		_highlighted = ""
+		_set_highlighted_layer("")
+		_restore_pick_style()
 		sky.set_constellation_selected("")
+
+
+## Defensive call of the parallel thread's ConstellationLayer
+## set_highlighted(id) (lines only, no artwork). Returns true when
+## the layer accepted the id; the explorer mirrors it in
+## _highlighted either way for tests and the ring logic.
+func _set_highlighted_layer(body_key: String) -> bool:
+	var sky = _constellation_sky()
+	if sky == null:
+		return false
+	var layer = sky.constellation_layer
+	if layer != null and layer.has_method("set_highlighted"):
+		layer.call("set_highlighted", body_key)
+		return true
+	return false
+
+
+## Restores the constellation style that was live before a pick
+## forced style C (only when this explorer forced it).
+func _restore_pick_style() -> void:
+	if not _style_forced:
+		return
+	_style_forced = false
+	var style := _pre_pick_style
+	_pre_pick_style = ""
+	if style not in ["A", "B", "C"]:
+		return
+	var sky = _constellation_sky()
+	if sky != null:
+		sky.set_constellation_style(style)
+
+
+## --- Spoken names (Etapa IV-D) ---
+##
+## The voice node is created lazily at the first real play; with the
+## default-off preference nothing is loaded and no player exists.
+## The live SkyState preference is synced into the node before
+## every play (SkyVoice reads no file). A fast new pick replaces
+## the previous sentence inside the single player (no pile-up),
+## and muted SFX is honored by SkyVoice itself.
+
+
+## True when the spoken-names preference is on (live SkyState read).
+func voice_enabled() -> bool:
+	return _vm != null and _vm.world != null and _vm.world.sky_state != null \
+		and _vm.world.sky_state.voice_enabled
+
+
+## The lazy voice node, or null while never played (tests/diagnostics).
+func voice_node() -> Node:
+	return _voice
+
+
+## Plays the spoken name for a fresh pick when the preference is
+## on; a no-op in the default-off state.
+func _play_voice_for(descriptor: Dictionary) -> void:
+	if not voice_enabled():
+		return
+	var key := SkyVoiceScript.voice_key_for(descriptor)
+	if key.is_empty():
+		return
+	if _voice == null:
+		_voice = SkyVoiceScript.new()
+		add_child(_voice)
+	_voice.voice_enabled = true
+	_voice.play(key)
+
+
+## Stops any playing sentence (mode exit, preference turned off).
+func _stop_voice() -> void:
+	if _voice != null:
+		_voice.stop()
+
+
+## --- Live selection (review P2 #8) ---
+
+## Re-reads the picked object's direction (and constellation
+## fields) by id from a fresh visible_sky_objects() snapshot,
+## throttled to 200 ms and driven from update_camera. The pick
+## clears itself when the object sets below the horizon or
+## vanishes (day break, classic sky); the ring then follows the
+## object as time flows instead of freezing at the tap moment.
+func refresh_selection_dir() -> void:
+	if not active or selected.is_empty():
+		return
+	var now := Time.get_ticks_msec()
+	if _selected_refresh_msec != 0 and now - _selected_refresh_msec < 200:
+		return
+	_selected_refresh_msec = now
+	var sky = _vm.view.astronomical_sky if _vm.view != null else null
+	if sky == null:
+		return
+	var selected_id := str(selected.get("id", ""))
+	for entry in sky.visible_sky_objects(true, SkyPicker.DEFAULT_STAR_MAG_LIMIT):
+		var fresh: Dictionary = entry
+		if str(fresh.get("id", "")) != selected_id:
+			continue
+		var kind := str(fresh.get("kind", ""))
+		if kind == "moon":
+			fresh["angular_radius_deg"] = rad_to_deg(sky.moon_angular_radius_rad())
+		elif kind == "sun":
+			fresh["angular_radius_deg"] = rad_to_deg(sky.sun_angular_radius_rad())
+		elif kind == "constellation":
+			var radius := float(fresh.get("radius_deg", fresh.get("angular_radius_deg", 0.0)))
+			if radius > 0.0:
+				fresh["angular_radius_deg"] = radius
+		selected = fresh.duplicate()
+		return
+	# Vanished from the visible snapshot: day broke, the sky went
+	# classic, or the object set below the horizon.
+	_clear_selection()
 
 
 func _clear_selection() -> void:
@@ -884,6 +1099,50 @@ func _clear_selection() -> void:
 	sky_selection_cleared.emit()
 	if _overlay != null:
 		_overlay.queue_redraw()
+
+
+## Exact inverse of _to_viewport_point (container offset divided
+## out, viewport scale divided back): SubViewport pixels to the
+## logical overlay point - used for the selection ring so it sits
+## exactly where the projection puts the object (review P2 #8).
+func _to_logical_point(point: Vector2) -> Vector2:
+	var container: SubViewportContainer = _vm.container
+	var viewport: SubViewport = _vm.viewport
+	var scale := Vector2(viewport.size) / (container.size * container.scale)
+	return point / scale + container.position
+
+
+## Selection ring geometry in logical overlay pixels: {center,
+## radius} of the picked point object, or {} when nothing is
+## picked, a constellation is picked (its artwork and lines are
+## the feedback - no big ring, lead's cosmetic note), or the
+## object is behind the camera.
+func selection_ring() -> Dictionary:
+	if selected.is_empty() or str(selected.get("kind", "")) == "constellation":
+		return {}
+	var dir_value = selected.get("dir", Vector3.ZERO)
+	if not dir_value is Vector3:
+		return {}
+	var dir: Vector3 = dir_value
+	if dir.length_squared() <= 0.0:
+		return {}
+	var camera: Camera3D = _vm.view.camera
+	var target := _eye + dir.normalized() * 100.0
+	if camera.is_position_behind(target):
+		return {}
+	var center: Vector2 = _to_logical_point(camera.unproject_position(target))
+	var radius_deg := SkyPicker.angular_radius_of(selected)
+	if radius_deg <= 0.0:
+		radius_deg = 0.18
+	# Radius from the projection of a point offset by the angular
+	# radius (the exact inverse of the forward mapping, not an
+	# fov approximation): a right-vector offset of tan(radius).
+	var right := camera.global_transform.basis.x.normalized()
+	var edge := _eye + (dir.normalized() + right * tan(deg_to_rad(radius_deg))) * 100.0
+	var edge_point: Vector2 = _to_logical_point(camera.unproject_position(edge))
+	var radius_px := center.distance_to(edge_point)
+	var radius := clampf(radius_px, 18.0 * _scale, 110.0 * _scale)
+	return {"center": center, "radius": radius}
 
 
 ## Logical canvas point to SubViewport pixels, the same mapping
@@ -914,8 +1173,8 @@ func _paint() -> void:
 	if state != null and state.compass:
 		_draw_compass()
 	_draw_slot("compass_toggle", 1.0 if state != null and state.compass else 0.38)
-	_draw_slot("lines", _mode_alpha("constellation_lines_mode"))
-	_draw_slot("pictures", _mode_alpha("constellation_art_mode"))
+	_draw_slot("lines", _mode_alpha("lines"))
+	_draw_slot("pictures", _mode_alpha("art"))
 	_draw_back()
 
 
@@ -963,6 +1222,7 @@ func _draw_back() -> void:
 
 ## Layer-mode alpha for the slot icons: full for "all", dimmed for
 ## "selected", faint for "off" (and whenever the API is absent).
+## Field names are the keys of _constellation_modes() ("lines"/"art").
 func _mode_alpha(field: String) -> float:
 	var modes := _constellation_modes()
 	if modes.is_empty():
@@ -1043,25 +1303,11 @@ func _draw_compass() -> void:
 
 
 func _draw_selection_ring() -> void:
-	if selected.is_empty():
+	var ring := selection_ring()
+	if ring.is_empty():
 		return
-	var dir_value = selected.get("dir", Vector3.ZERO)
-	if not dir_value is Vector3:
-		return
-	var dir: Vector3 = dir_value
-	if dir.length_squared() <= 0.0:
-		return
-	var camera: Camera3D = _vm.view.camera
-	var target := _eye + dir.normalized() * 100.0
-	if camera.is_position_behind(target):
-		return
-	var viewport_factor := maxf(0.01, float(_vm.viewport.size.x) / maxf(1.0, _size.x))
-	var sp: Vector2 = camera.unproject_position(target) / viewport_factor
-	var radius_deg := SkyPicker.angular_radius_of(selected)
-	if radius_deg <= 0.0:
-		radius_deg = 0.18
-	var r_px := tan(deg_to_rad(radius_deg)) / tan(deg_to_rad(fov_deg * 0.5)) * float(_vm.viewport.size.y) * 0.5
-	var r := clampf(r_px / viewport_factor, 18.0 * _scale, 110.0 * _scale)
+	var sp: Vector2 = ring["center"]
+	var r: float = ring["radius"]
 	_overlay.draw_circle(sp, r, Color(1.0, 0.95, 0.80, 0.10))
 	_overlay.draw_arc(sp, r, 0.0, TAU, 48, Color(1.0, 0.97, 0.88, 0.95), maxf(1.5, 3.0 * _scale), true)
 	var state = _vm.world.sky_state
