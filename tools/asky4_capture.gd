@@ -15,7 +15,7 @@ extends SceneTree
 ## Needs a real renderer (NEVER --headless):
 ##   godot --path <project> --resolution 2000x1200 \
 ##     --script res://tools/asky4_capture.gd -- \
-##     --output=%TEMP%\vlacky-asky4-renders\iv-c\tablet
+##     --output=%TEMP%\vlacky-asky4-renders\iv-c2\tablet
 ## --output is validated before the first write (outside %TEMP%,
 ## inside the project, or through a symlink/junction segment is
 ## refused). Shots land as <name>.tmp.png and are renamed onto their
@@ -148,35 +148,50 @@ func run() -> void:
 	await _frames(10)
 	await _shot("selection_moon", "Výběr Měsíce s volitelným českým názvem (volba názvy zapnuta)")
 	sky_state.names_enabled = false
-	# Constellation pick (IV-A/B merged): a tap inside the radius of
-	# a kids constellation with artwork reveals it in style C.
+	# Constellation picks (IV-A/B merged): Leo, Orion and Ursa Major
+	# on this January night; a tap inside each radius reveals its
+	# style-C artwork over the gentle lines of all the others. The
+	# aim offsets fall back around a bright point object if one sits
+	# on the reference centre.
 	var sky_objects: Array = world.view_mode.view.astronomical_sky.visible_sky_objects(true, 3.0)
-	var chosen: Dictionary = {}
-	var point_dirs: Array = []
-	for entry in sky_objects:
-		var found: Dictionary = entry
-		if str(found.get("kind", "")) in ["moon", "planet", "star"]:
-			point_dirs.append(found["dir"])
-	for entry in sky_objects:
-		var found: Dictionary = entry
-		if str(found.get("kind", "")) != "constellation" or not bool(found.get("has_art", false)):
-			continue
-		var far_from_points := true
-		for point_dir in point_dirs:
-			if (found["dir"] as Vector3).angle_to(point_dir as Vector3) < deg_to_rad(5.0):
-				far_from_points = false
+	var constellation_shots := [
+		["Leo", "selection_leo", "Výběr souhvězdí Lev (styl C)"],
+		["Orion", "selection_orion", "Výběr souhvězdí Orion (styl C)"],
+		["UMa", "selection_uma", "Výběr souhvězdí Velká medvědice (styl C)"],
+	]
+	for spec in constellation_shots:
+		var wanted: String = spec[0]
+		var chosen: Dictionary = {}
+		for entry in sky_objects:
+			var found: Dictionary = entry
+			if str(found.get("kind", "")) == "constellation" and str(found.get("body_key", "")) == wanted:
+				chosen = found
 				break
-		if far_from_points and (chosen.is_empty() or str(found.get("body_key", "")) == "UMa"):
-			chosen = found
-	if chosen.is_empty():
-		push_error("ASKY4 missing a pickable kids constellation with artwork")
-		_rejected += 1
-		_finish()
-		return
-	_aim_dir(chosen, 45.0)
-	explorer.tap_at(root.get_visible_rect().size * 0.5)
-	await _frames(120)
-	await _shot("selection_constellation", "Výběr souhvězdí (spojnice všech dostupných, obrázek vybraného ve stylu C)")
+		if chosen.is_empty() or not bool(chosen.get("has_art", false)):
+			push_error("ASKY4 missing constellation %s with artwork" % wanted)
+			_rejected += 1
+			continue
+		var dir: Vector3 = chosen["dir"]
+		var base_az := fposmod(rad_to_deg(atan2(dir.x, -dir.z)), 360.0)
+		var base_el := float(chosen["alt_deg"])
+		var picked_ok := false
+		for offset in [Vector2(0, 0), Vector2(6, 0), Vector2(-6, 0), Vector2(0, 6), Vector2(0, -6), Vector2(10, 4), Vector2(-10, -4)]:
+			_aim(fposmod(base_az + offset.x, 360.0), clampf(base_el + offset.y, -15.0, 90.0), 45.0)
+			explorer.tap_at(root.get_visible_rect().size * 0.5)
+			if str((explorer.selected as Dictionary).get("body_key", "")) == wanted:
+				picked_ok = true
+				break
+		if not picked_ok:
+			push_error("ASKY4 tap did not select %s (got %s)" % [wanted, str((explorer.selected as Dictionary).get("id", ""))])
+			_rejected += 1
+			continue
+		await _frames(120)
+		await _shot(spec[1], spec[2])
+	# All-available artwork (gentle saved style through the toggle).
+	explorer._toggle_pictures()
+	_aim(195.0, 38.0, 55.0)
+	await _frames(150)
+	await _shot("explore_all_art", "Režim všech obrázků (jemný uložený styl)")
 	explorer.exit()
 	await _frames(10)
 	world.set_view_mode(0)
